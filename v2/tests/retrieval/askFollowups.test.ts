@@ -288,7 +288,7 @@ test('a provider failure keeps fresh matching search results with the error', as
   } finally { s.close() }
 })
 
-test('Ask says when the record goes to Claude to be read: after a follow-up is rewritten, before the answer is asked for, and never without a key', async () => {
+test('Ask Daylens signals reading after rewriting a follow-up, before requesting the answer, and never without a key', async () => {
   const s = setup()
   const steps: string[] = []
   const f = model((rec) => (steps.push('rewrite'), { question: rec.question }), () => (steps.push('answer'), { answerable: false, statements: [], missing: 'x' }))
