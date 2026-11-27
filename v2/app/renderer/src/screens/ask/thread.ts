@@ -7,6 +7,7 @@ export interface Turn {
   id: number
   question: string
   asked_at: number
+  reading: boolean
   streamed: Statement[]
   result: AskResult | null
   error: string | null
@@ -36,7 +37,7 @@ export function beginTurn(turns: readonly Turn[], id: number, ask: string | Turn
   if (index < 0) return null
   const { question, asked_at } = typeof ask === 'string' ? { question: ask, asked_at: Date.now() } : ask
   const next = turns.slice()
-  next[index] = { id, question, asked_at, streamed: [], result: null, error: null, stale: false, outdated: null }
+  next[index] = { id, question, asked_at, reading: false, streamed: [], result: null, error: null, stale: false, outdated: null }
   return { next, question, asked_at, earlier: earlierOf(turns.slice(0, index)) }
 }
 
