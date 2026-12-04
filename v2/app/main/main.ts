@@ -7,6 +7,7 @@ import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
+import type { KeyCheckResult } from '../../engine/backends.ts'
 import { registerMacBrowserHosts } from '../../capture/browserHosts.ts'
 import type { AssistantRequest } from '../shared/assistants.ts'
 import type { Action, ActionResult, DayView, Query, RecordingView, ShellState } from '../shared/types.ts'
@@ -85,6 +86,22 @@ function query<T>(q: Query): Promise<T> {
   })
 }
 
+function recordKeyUsage(check: KeyCheckResult): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (!reader) return reject(new Error('reader_unavailable'))
+    const id = nextQuery++
+    const timer = setTimeout(() => {
+      queries.delete(id)
+      reject(new Error('key_usage_timeout'))
+    }, 10_000)
+    queries.set(id, r => {
+      clearTimeout(timer)
+      r.ok ? resolve() : reject(new Error('key_usage_failed'))
+    })
+    reader.postMessage({ type: 'key_test_usage', id, check })
+  })
+}
+
 function startReader(): void {
   reader = utilityProcess.fork(paths.reader, [], { serviceName: 'Daylens Reader', stdio: 'inherit' })
   reader.postMessage({ type: 'init', dataDir: dataDir() })
@@ -99,6 +116,11 @@ function startReader(): void {
     } else if (data?.e === 'changed' && (data.kinds as string[]).some((k) => k === 'assistant_request' || k === 'connected' || k === 'reset')) void requests.refresh()
   })
   port2.start()
+  reader.on('message', data => {
+    if (data?.type !== 'key_test_usage') return
+    queries.get(data.id)?.(data)
+    queries.delete(data.id)
+  })
   reader.on('exit', (code) => {
     if (quitting) return
     log(`reader exited code=${code}`)
@@ -268,6 +290,7 @@ const ctx: Ctx = {
   capture,
   win: () => win,
   query,
+  recordKeyUsage,
   savePrefs,
   pushShell,
   quit: () => void quit(),

@@ -432,6 +432,27 @@ const siteDeletionsEnd: Migration = {
   up: (db) => db.exec(`UPDATE deletions SET to_wall_ms = created_wall_ms WHERE kind = 'site' AND to_wall_ms IS NULL`),
 }
 
+const keyTestUsage: Migration = {
+  name: 'key_test_usage',
+  up: (db) => db.exec(`
+    CREATE TABLE usage_ledger_with_tests (
+      id INTEGER PRIMARY KEY,
+      at_wall_ms INTEGER NOT NULL,
+      kind TEXT NOT NULL CHECK (kind IN ('answer', 'hour', 'key_test')),
+      provider TEXT NOT NULL,
+      model TEXT NOT NULL,
+      input_tokens INTEGER NOT NULL,
+      output_tokens INTEGER NOT NULL,
+      cost_micro_usd INTEGER NOT NULL,
+      ref TEXT
+    );
+    INSERT INTO usage_ledger_with_tests SELECT * FROM usage_ledger;
+    DROP TABLE usage_ledger;
+    ALTER TABLE usage_ledger_with_tests RENAME TO usage_ledger;
+    CREATE INDEX usage_ledger_at ON usage_ledger(at_wall_ms);
+  `),
+}
+
 export const STORAGE_MIGRATIONS: readonly Migration[] = [
   changeLogMigration,
   intervals,
@@ -466,4 +487,5 @@ export const STORAGE_MIGRATIONS: readonly Migration[] = [
   siteDeletionsEnd,
   assistantRequestsMigration,
   { name: 'hour_edit_groups', up: (db) => db.exec('ALTER TABLE corrections ADD COLUMN edit_id INTEGER') },
+  keyTestUsage,
 ]

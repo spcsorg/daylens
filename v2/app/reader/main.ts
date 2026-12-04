@@ -5,6 +5,7 @@ import type Database from 'better-sqlite3'
 import { existsSync } from 'node:fs'
 import path from 'node:path'
 import type { MessagePortMain } from 'electron'
+import type { KeyCheckResult } from '../../engine/backends.ts'
 import { DB_FILE } from '../../capture/store.ts'
 import { openReadOnly, Reader as RetrievalReader } from '../../retrieval/reader.ts'
 import { ChangeWatcher } from '../../storage/changes.ts'
@@ -13,12 +14,13 @@ import { answer, setKey } from './ask.ts'
 import { apps } from './apps.ts'
 import { assistants } from './assistants.ts'
 import { Reader, type Handlers, type Sources } from './queries.ts'
+import { recordKeyUsage } from './keyUsage.ts'
 import { search } from './search.ts'
 import { settings } from './settings.ts'
 import { today } from './today.ts'
 
 type Init = { type: 'init'; dataDir: string }
-type Parent = Init | { type: 'activity' } | { type: 'port' } | { type: 'ai'; key: string | null }
+type Parent = Init | { type: 'activity' } | { type: 'port' } | { type: 'ai'; key: string | null } | { type: 'key_test_usage'; id: number; check: KeyCheckResult }
 
 let reader: Reader | null = null
 let finder: RetrievalReader | null = null
@@ -98,12 +100,21 @@ function attach(port: MessagePortMain): void {
   port.start()
 }
 
-process.parentPort.on('message', (e: { data: Parent; ports: MessagePortMain[] }) => {
+process.parentPort.on('message', async (e: { data: Parent; ports: MessagePortMain[] }) => {
   const msg = e.data
   if (msg.type === 'init') open(msg.dataDir)
   else if (msg.type === 'activity') broadcast({ e: 'activity' })
   else if (msg.type === 'port') for (const p of e.ports) attach(p)
   else if (msg.type === 'ai') setKey(msg.key)
+  else if (msg.type === 'key_test_usage') {
+    await ready()
+    try {
+      recordKeyUsage(file!, msg.check)
+      process.parentPort.postMessage({ type: msg.type, id: msg.id, ok: true })
+    } catch {
+      process.parentPort.postMessage({ type: msg.type, id: msg.id, ok: false })
+    }
+  }
 })
 
 process.on('exit', () => {

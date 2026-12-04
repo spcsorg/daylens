@@ -14,7 +14,7 @@ export const WHAT_GOES_TO_AI =
 const KEYS_URL = 'https://console.anthropic.com/settings/keys'
 
 /** Paste a key, check it with Anthropic, save it. Used here, in Ask and in onboarding. */
-export function KeyForm({ onSaved, autoFocus }: { onSaved: () => void; autoFocus?: boolean }) {
+export function KeyForm({ onSaved, autoFocus, onCancel }: { onSaved: () => void; autoFocus?: boolean; onCancel?: () => void }) {
   const [key, setKey] = useState('')
   const [checking, setChecking] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -25,11 +25,16 @@ export function KeyForm({ onSaved, autoFocus }: { onSaved: () => void; autoFocus
         e.preventDefault()
         setChecking(true)
         setError(null)
-        const r = await act({ a: 'ai_key_save', key })
-        setChecking(false)
-        if (!r.ok) return setError(r.error)
-        setKey('')
-        onSaved()
+        try {
+          const r = await act({ a: 'ai_key_save', key })
+          if (!r.ok) return setError(r.error)
+          setKey('')
+          onSaved()
+        } catch {
+          setError('The key couldn’t be saved. Try again.')
+        } finally {
+          setChecking(false)
+        }
       }}
     >
       <div className="key-form-row">
@@ -41,26 +46,29 @@ export function KeyForm({ onSaved, autoFocus }: { onSaved: () => void; autoFocus
           autoComplete="off"
           spellCheck={false}
           autoFocus={autoFocus}
+          disabled={checking}
           value={key}
           onChange={(e) => (setKey(e.target.value), setError(null))}
         />
         <Button kind="primary" size="regular" type="submit" disabled={!key.trim() || checking}>
           {checking ? <Icon name="spinner" className="spin" /> : 'Save'}
         </Button>
+        {onCancel && <Button type="button" disabled={checking} onClick={onCancel}>Cancel</Button>}
       </div>
-      {error ? (
+      <span className="key-form-note">Saving or testing sends a tiny paid request to Anthropic. No activity is sent.</span>
+      {onCancel && <span className="key-form-note">Your saved key stays in place until the replacement works.</span>}
+      {error && (
         <span className="key-form-note error" role="alert">
           {error}
         </span>
-      ) : (
-        <span className="key-form-note">
+      )}
+      <span className="key-form-note">
           Get one in the{' '}
           <button type="button" className="link" onClick={() => void act({ a: 'open_url', url: KEYS_URL })}>
             Anthropic Console
           </button>
           . It’s kept encrypted on this computer.
-        </span>
-      )}
+      </span>
     </form>
   )
 }
@@ -69,51 +77,75 @@ export function AiTab() {
   const [status, setStatus] = useState<AiStatus | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
   const [note, setNote] = useState<string | null>(null)
-  const [testing, setTesting] = useState(false)
-  const load = () =>
+  const [busy, setBusy] = useState<'test' | 'remove' | null>(null)
+  const [replacing, setReplacing] = useState(false)
+  const load = () => {
     void act({ a: 'ai_status' }).then((r) => {
-      if (r.ok) setStatus(r.result as AiStatus)
-      else setProblem(r.error)
-    })
+      if (r.ok) {
+        setStatus(r.result as AiStatus)
+        setProblem(null)
+      } else setProblem(r.error)
+    }, () => setProblem('The saved key couldn’t be checked. Try again.'))
+  }
   useEffect(load, [])
 
-  // A saved key that can't be read is entered again here.
   if (problem)
     return (
       <div className="settings-row settings-key">
-        <p className="settings-problem">{problem}</p>
-        <KeyForm onSaved={() => (setProblem(null), load())} />
+        <p className="settings-problem" role="alert">{problem}</p>
+        <Button onClick={load}>Retry</Button>
+        <KeyForm onSaved={load} />
       </div>
     )
   if (!status) return null
   return (
     <div className="settings-group">
       {status.saved ? (
-        <Row label="Anthropic API key" detail={note ?? 'Saved. Claude Opus 5.5 writes your hours and answers Ask.'}>
-          <div className="settings-actions">
-            <Button
-              disabled={testing}
-              onClick={async () => {
-                setTesting(true)
-                const r = await act({ a: 'ai_key_test' })
-                setTesting(false)
-                setNote(r.ok ? 'Anthropic accepted the key.' : r.error)
-              }}
-            >
-              {testing ? 'Testing…' : 'Test'}
-            </Button>
-            <Button
-              kind="quiet"
-              onClick={async () => {
-                await act({ a: 'ai_key_clear' })
-                setNote(null)
-                load()
-              }}
-            >
-              Remove
-            </Button>
-          </div>
-        </Row>
+        <>
+          <Row label="Anthropic API key" detail="Saved. Claude Opus 5.5 writes your hours and answers Ask. Testing sends a tiny paid request.">
+            {!replacing && <div className="settings-actions">
+              <Button disabled={busy !== null} onClick={() => { setReplacing(true); setNote(null) }}>Replace</Button>
+              <Button
+                disabled={busy !== null}
+                onClick={async () => {
+                  setBusy('test')
+                  setNote(null)
+                  try {
+                    const r = await act({ a: 'ai_key_test' })
+                    setNote(r.ok ? 'The key works with Claude.' : r.error)
+                  } catch {
+                    setNote('The key couldn’t be tested. Try again.')
+                  } finally {
+                    setBusy(null)
+                  }
+                }}
+              >
+                {busy === 'test' ? 'Testing…' : 'Test'}
+              </Button>
+              <Button
+                kind="quiet"
+                disabled={busy !== null}
+                onClick={async () => {
+                  setBusy('remove')
+                  setNote(null)
+                  try {
+                    const r = await act({ a: 'ai_key_clear' })
+                    if (!r.ok) return setNote(r.error)
+                    setStatus({ saved: false })
+                  } catch {
+                    setNote('The key couldn’t be removed. Try again.')
+                  } finally {
+                    setBusy(null)
+                  }
+                }}
+              >
+                {busy === 'remove' ? 'Removing…' : 'Remove'}
+              </Button>
+            </div>}
+          </Row>
+          {note && <div className="settings-row" role="status">{note}</div>}
+          {replacing && <div className="settings-row settings-key"><KeyForm autoFocus onCancel={() => setReplacing(false)} onSaved={() => { setReplacing(false); setNote('Replacement saved.'); load() }} /></div>}
+        </>
       ) : (
         <div className="settings-row settings-key">
           <div className="settings-row-text">

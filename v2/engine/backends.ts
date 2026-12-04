@@ -78,7 +78,7 @@ function apiClient(opts: ApiOptions): Anthropic {
     (process.env.ANTHROPIC_CUSTOM_HEADERS ?? '').split('\n').flatMap((l) => (l.includes(':') ? [[l.slice(0, l.indexOf(':')).trim(), null]] : [])),
   )
   const defaultHeaders = { ...inherited, 'X-Api-Key': opts.apiKey, Authorization: null }
-  return new Anthropic({ apiKey: opts.apiKey, authToken: null, baseURL: opts.baseURL ?? null, timeout: opts.timeoutMs, defaultHeaders })
+  return new Anthropic({ apiKey: opts.apiKey, authToken: null, baseURL: opts.baseURL ?? null, timeout: opts.timeoutMs, defaultHeaders, logLevel: 'off' })
 }
 
 // The network itself is gone: no name lookup, no route. A refused, reset or TLS-failed connection is not offline.
@@ -97,17 +97,33 @@ function apiError(e: unknown): { error: string; quota: boolean } {
   if (e instanceof Anthropic.AuthenticationError) return { error: 'the API key was refused', quota: false }
   // A timeout is also a connection error to the SDK, but it says the network is slow, not gone.
   if (e instanceof Anthropic.APIConnectionError && !(e instanceof Anthropic.APIConnectionTimeoutError)) return { error: offline(e) ? 'no internet connection' : 'could not connect to Anthropic', quota: false }
-  if (e instanceof Anthropic.APIError) return { error: `${e.status ?? 'no status'}: ${e.message}`, quota: e.status === 429 || QUOTA.test(e.message) }
-  return { error: (e as Error).message, quota: false }
+  if (e instanceof Anthropic.APIConnectionTimeoutError) return { error: 'Anthropic request timed out', quota: false }
+  if (e instanceof Anthropic.APIError) {
+    if (/credit balance/i.test(e.message)) return { error: 'credit balance is too low', quota: true }
+    if (e.status === 429) return { error: '429: rate limit reached', quota: true }
+    if (e.status === 529) return { error: '529: Anthropic is overloaded', quota: false }
+    if (e.status === 404 || /model.*(?:retired|deprecated|not found|not available|does not exist)/i.test(e.message)) return { error: 'the model is unavailable', quota: false }
+    return { error: `${e.status ?? 'no status'}: Anthropic request failed`, quota: QUOTA.test(e.message) }
+  }
+  return { error: 'Anthropic request failed', quota: false }
 }
 
-/** Whether the API accepts the key, without a billed call: null when it does, else why not. */
-export async function checkKey(opts: ApiOptions): Promise<string | null> {
+export interface KeyCheckResult {
+  error: string | null
+  usage: Usage | null
+  model: string | null
+}
+
+/** One bounded, billed request proves the key can use the app's model, not just list models. */
+export async function checkKey(opts: ApiOptions, model: string): Promise<KeyCheckResult> {
   try {
-    await apiClient(opts).models.list({ limit: 1 })
-    return null
+    const m = await apiClient(opts).messages.create({ model, max_tokens: 1, messages: [{ role: 'user', content: 'Reply OK.' }] }, { maxRetries: 0, timeout: opts.timeoutMs })
+    const u = m.usage
+    const cacheRead = u.cache_read_input_tokens ?? 0
+    const cacheWrite = u.cache_creation_input_tokens ?? 0
+    return { error: null, usage: { input: u.input_tokens + cacheRead + cacheWrite, cached_input: cacheRead, cache_write: cacheWrite, output: u.output_tokens, reasoning: null }, model: m.model }
   } catch (e) {
-    return apiError(e).error
+    return { error: apiError(e).error, usage: null, model: null }
   }
 }
 

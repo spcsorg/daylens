@@ -55,7 +55,7 @@ export function nextLocalMidnight(nowMs: number): number {
 }
 
 export interface UsageEntry {
-  kind: 'answer' | 'hour'
+  kind: 'answer' | 'hour' | 'key_test'
   provider: string
   model: string
   input_tokens: number

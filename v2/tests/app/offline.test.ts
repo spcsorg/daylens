@@ -28,13 +28,13 @@ async function refusedUrl(): Promise<string> {
 }
 
 test('offline, saving or testing a key says so instead of the raw connection error', async () => {
-  const text = keyCheckFailure(await checkKey({ apiKey: 'sk-test', baseURL: OFFLINE_URL, timeoutMs: 5000 }))
+  const text = keyCheckFailure((await checkKey({ apiKey: 'sk-test', baseURL: OFFLINE_URL, timeoutMs: 5000 }, 'claude-opus-5-5')).error)
   assert.match(text ?? '', /offline/i)
   assert.doesNotMatch(text ?? '', /Connection error|no status/)
 })
 
 test('a refused connection says Anthropic couldn’t be reached, not that you’re offline', async () => {
-  const text = keyCheckFailure(await checkKey({ apiKey: 'sk-test', baseURL: await refusedUrl(), timeoutMs: 5000 }))
+  const text = keyCheckFailure((await checkKey({ apiKey: 'sk-test', baseURL: await refusedUrl(), timeoutMs: 5000 }, 'claude-opus-5-5')).error)
   assert.equal(text, 'Couldn’t reach Anthropic. Check your connection and try again.')
 })
 
@@ -44,7 +44,7 @@ test('a key check that times out says Anthropic couldn’t be reached, without t
   await new Promise<void>((done) => server.listen(0, '127.0.0.1', done))
   try {
     const { port } = server.address() as { port: number }
-    const text = keyCheckFailure(await checkKey({ apiKey: 'sk-test', baseURL: `http://127.0.0.1:${port}`, timeoutMs: 200 }))
+    const text = keyCheckFailure((await checkKey({ apiKey: 'sk-test', baseURL: `http://127.0.0.1:${port}`, timeoutMs: 200 }, 'claude-opus-5-5')).error)
     assert.equal(text, 'Couldn’t reach Anthropic. Check your connection and try again.')
   } finally {
     for (const s of sockets) s.destroy()

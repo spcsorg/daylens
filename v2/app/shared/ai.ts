@@ -38,7 +38,11 @@ export function askFailure(message: string): string {
 /** What the key form says when Anthropic didn't accept a key, from checkKey's reason; null when it did. */
 export function keyCheckFailure(err: string | null): string | null {
   if (err === null) return null
-  if (err === 'the API key was refused') return 'Anthropic didn’t accept this key. Check it and try again.'
+  if (err === 'the API key was refused') return 'Anthropic didn’t accept this key. It may be invalid or revoked. Check it and try again.'
+  if (/credit balance/i.test(err)) return 'Your Anthropic account is out of credit. Add credit in the Anthropic Console, then try again.'
+  if (/429|rate limit/i.test(err)) return 'Anthropic’s rate limit was reached. Wait a moment, then try again.'
+  if (/529|overloaded/i.test(err)) return 'Anthropic is busy right now. Try again in a moment.'
+  if (/model is unavailable/i.test(err)) return 'Daylens’s Claude model is unavailable. Check for a Daylens update, then try again.'
   if (NO_INTERNET.test(err)) return OFFLINE
   if (NO_ANTHROPIC.test(err)) return UNREACHABLE
   return 'Anthropic couldn’t check the key right now. Try again in a moment.'

@@ -1,5 +1,6 @@
 // What an action handler can reach in the shell. Each screen's actions live in their own file under ipc/.
 import type { BrowserWindow } from 'electron'
+import type { KeyCheckResult } from '../../../engine/backends.ts'
 import type { Action, ActionResult, Query } from '../../shared/types.ts'
 import type { AssistantRequests } from '../assistantRequests.ts'
 import type { Capture } from '../capture.ts'
@@ -9,6 +10,7 @@ export interface Ctx {
   capture: Capture
   win(): BrowserWindow | null
   query<T>(q: Query): Promise<T>
+  recordKeyUsage(check: KeyCheckResult): Promise<void>
   savePrefs(next: Partial<Prefs>): void
   pushShell(): void
   quit(): void
