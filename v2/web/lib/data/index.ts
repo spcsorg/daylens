@@ -7,6 +7,7 @@ import { attendance, catalog, me, overview, people, person, settings, timesheetQ
 export { approveTimesheets, rejectTimesheet, reopenTimesheet } from "./review";
 export { recordLeave, removeLeave, updateLeave } from "./leave";
 export { setMemberActive, updateMember, updatePolicy } from "./settings";
+export { getDirectory, getWork, recordAsk } from "./ask";
 export { assign, createClient, createProject, setClientArchived, setProjectArchived, unassign, updateAssignment, updateClient, updateProject, ValidationError } from "./catalog";
 
 /**

@@ -8,7 +8,7 @@ const ACTIVE_WINDOW_MS = 5 * 60_000;
 
 export type Range = { from: string; to: string };
 
-function checkRange({ from, to }: Range) {
+export function checkRange({ from, to }: Range) {
   const date = /^\d{4}-\d{2}-\d{2}$/;
   if (!date.test(from) || !date.test(to) || from > to) throw new AccessError("That date range isn’t valid");
   if (datesBetween(from, to).length > 62) throw new AccessError("Pick a range of two months or less");
@@ -36,7 +36,7 @@ function teamsByMember(t: Tables, orgId: string) {
   return out;
 }
 
-function projectLabel(t: Tables, projectId: string) {
+export function projectLabel(t: Tables, projectId: string) {
   const p = t.projects.find((x) => x.id === projectId);
   const c = p && t.clients.find((x) => x.id === p.clientId);
   return { name: p?.name ?? "", code: p?.code ?? "", clientId: p?.clientId ?? "", clientName: c?.name ?? "", internal: c?.billable === false, billable: p?.billable ?? false };

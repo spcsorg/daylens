@@ -40,6 +40,7 @@ export function Sidebar({
       {nav("/clients", "Clients and projects", "briefcase")}
       {nav("/timesheets", "Timesheets", "timesheet", waiting)}
       {nav("/attendance", "Attendance and leave", "calendar")}
+      {nav("/ask", "Ask", "ask")}
       <span className="spacer" />
       {nav("/settings", "Settings", "settings")}
       <div style={{ position: "relative" }}>

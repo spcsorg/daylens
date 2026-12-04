@@ -6,11 +6,15 @@ const rect = (x: number, y: number, w: number, h: number, r: number) =>
   `M${x + r} ${y}H${x + w - r}A${r} ${r} 0 0 1 ${x + w} ${y + r}V${y + h - r}A${r} ${r} 0 0 1 ${x + w - r} ${y + h}H${x + r}A${r} ${r} 0 0 1 ${x} ${y + h - r}V${y + r}A${r} ${r} 0 0 1 ${x + r} ${y}Z`;
 const disc = (cx: number, cy: number, r: number) => `M${cx - r} ${cy}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0Z`;
 const TRACKS = "M2.5 5H13.5M2.5 11H13.5";
+const BUBBLE = "M3 4.5C3 3.67157 3.67157 3 4.5 3H11.5C12.3284 3 13 3.67157 13 4.5V9.5C13 10.3284 12.3284 11 11.5 11H7.25L4.5 13.25V11C3.67157 11 3 10.3284 3 9.5V4.5Z";
+const BUBBLE_DOTS = "M5.75 6.1a.9.9 0 1 1 0 1.8a.9.9 0 1 1 0-1.8Z M8 6.1a.9.9 0 1 1 0 1.8a.9.9 0 1 1 0-1.8Z M10.25 6.1a.9.9 0 1 1 0 1.8a.9.9 0 1 1 0-1.8Z";
 const RING = "M8 13.75C11.1756 13.75 13.75 11.1756 13.75 8C13.75 4.82436 11.1756 2.25 8 2.25C4.82436 2.25 2.25 4.82436 2.25 8C2.25 11.1756 4.82436 13.75 8 13.75Z";
 
 const outline = {
   alert: d(RING) + solid(rect(7.2, 4.5, 1.6, 4.75, 0.8)) + dot(8, 11, 0.95),
   "arrow-right": d("M3.5 8H12.5M9 11.5L12.5 8L9 4.5"),
+  "arrow-up": d("M8 12.5V3.5M4.5 7L8 3.5L11.5 7"),
+  ask: d(BUBBLE) + solid(BUBBLE_DOTS),
   briefcase: d(rect(2.25, 5, 11.5, 8.25, 1.75) + "|M6 5V3.75C6 3.2 6.45 2.75 7 2.75H9C9.55 2.75 10 3.2 10 3.75V5") + solid(rect(6.75, 8, 2.5, 2, 0.6)),
   calendar: d("M2.5 7V11.5C2.5 12.6046 3.39543 13.5 4.5 13.5H11.5C12.6046 13.5 13.5 12.6046 13.5 11.5V7|M5.5 1.5V3M10.5 1.5V3") + solid("M1.75 7.5V5.5A2.75 2.75 0 0 1 4.5 2.75H11.5A2.75 2.75 0 0 1 14.25 5.5V7.5Z"),
   check: d("M3.5 8.5L6.25 11.25L12.5 5"),
@@ -30,6 +34,7 @@ const outline = {
 };
 
 const filled: Partial<Record<IconName, string>> = {
+  ask: d(BUBBLE) + solid(BUBBLE + BUBBLE_DOTS),
   calendar: solid("M1.75 5.5A2.75 2.75 0 0 1 4.5 2.75H11.5A2.75 2.75 0 0 1 14.25 5.5V11.5A2.75 2.75 0 0 1 11.5 14.25H4.5A2.75 2.75 0 0 1 1.75 11.5Z") + d("M5.5 1.5V3M10.5 1.5V3"),
   settings: `<path d="${TRACKS}" stroke-width="2"/>` + dot(10.25, 5, 2.75) + dot(5.75, 11, 2.75),
   briefcase: solid(rect(1.75, 4.75, 12.5, 9, 2) + "M5.5 4.75V3.75A1.5 1.5 0 0 1 7 2.25H9A1.5 1.5 0 0 1 10.5 3.75V4.75H9.25V3.75A.25.25 0 0 0 9 3.5H7A.25.25 0 0 0 6.75 3.75V4.75Z"),

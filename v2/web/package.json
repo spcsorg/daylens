@@ -20,6 +20,7 @@
     "db:restore": "tsx scripts/restore.ts"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "1.17.0",
     "drizzle-orm": "0.45.4",
     "next": "16.4.6",
     "pg": "8.23.1",
