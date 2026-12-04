@@ -1,0 +1,225 @@
+# DayLens Enterprise SRS v0.1
+
+Version 0.1, 27 Nov 2026. Owner: Christian Tonny. Status: draft for the dev team.
+
+Targets: public beta Tue 29 Dec 2026, general launch Tue 26 Jan 2027. Launch customer: Andersen Rwanda.
+
+## 1. Purpose and scope
+
+DayLens Enterprise turns the DayLens desktop app into a firm-wide product. Employees sign in with their work Microsoft account. The app captures their work, attributes it to clients and projects, and drafts their timesheet. Admins get a web dashboard with time breakdowns for every employee, AI summaries, and a chat to ask questions about the firm's data.
+
+In scope: Entra SSO, orgs and teams, agent data sync, admin dashboard, admin AI Q&A, client and project model with assignment and attribution, timesheets, AI summaries, exports to Excel and Odoo.
+
+Out of scope for January: Google Workspace and Okta SSO, payroll, mobile apps, screenshots or screen recording for admins, invoicing.
+
+## 2. Current state (repo `spcsorg/daylens`, main at PR #74, 25 Nov)
+
+- Electron desktop app v1.0.45 for macOS, Windows and Linux. React renderer, local SQLite (`better-sqlite3`), native capture helpers (Swift, C#).
+- Data spine: `app_sessions`, `website_visits`, `activity_state_events` feed `timeline_blocks`, corrections, entities and memory. Only foreground time counts.
+- Attribution already exists locally: `clients`, `projects`, aliases, `attribution_rules`, `segment_attributions`, `work_sessions` (`src/main/services/attribution.ts`, confidence threshold 0.75).
+- AI: in-app agent on Anthropic (OpenAI also wired), local MCP server, MiniLM embeddings on device.
+- Web: `apps/web` is Next.js 16 plus Convex. Workspaces, devices (with unused `orgId` and `userId` fields), day snapshots, filtered day sync, web AI. Frozen, no new features.
+- Billing service in `services/billing`. Windows Store MSIX build merged 25 Nov.
+- Quality (V2 journal eval): names the work 85%, never names a tool 97%, honest about gaps 95%.
+- Gaps for enterprise: no SSO, no org model, no admin surface, no timesheets, sync is personal and frozen.
+
+## 3. Users and roles
+
+| Role | Who | Can do |
+|---|---|---|
+| Employee | Any staff member | Install the agent, sign in, view own timeline and timesheet, correct attributions, submit timesheets |
+| Admin | Managers, partners, HR | Everything employees see for the people in their scope, all dashboards, AI Q&A, assign projects, approve timesheets, export |
+| Org owner | The firm's sponsor or IT lead | Everything admins do, plus SSO setup, roles, teams, policy, retention, billing |
+
+## 4. Functional requirements
+
+### 4.1 SSO (Microsoft Entra ID)
+
+- FR-1 Employees and admins sign in with Microsoft Entra ID using OIDC with PKCE through the system browser on desktop and a redirect flow on web.
+- FR-2 DayLens is a multi-tenant Entra app. The org owner grants admin consent once for the tenant.
+- FR-3 A user whose verified email domain matches an org's domain joins that org automatically as Employee.
+- FR-4 Entra groups can map to DayLens teams and roles (configurable by org owner).
+- FR-5 Sessions refresh silently; removing a user in Entra or in DayLens stops sync within 1 hour.
+- FR-6 SCIM provisioning is a post-launch item.
+
+### 4.2 Org and team model
+
+- FR-7 An org has teams, members, roles, clients, projects, policy and retention settings.
+- FR-8 A member belongs to one or more teams. Admin scope is the whole org or selected teams.
+- FR-9 Org owner can invite, deactivate and change roles of members.
+- FR-10 Org policy sets core hours, working days, time zone and leave types.
+- FR-11 Every org action is written to an audit log (who, what, when).
+
+### 4.3 Agent data sync
+
+- FR-12 The desktop agent, once signed in to an org, uploads per-employee activity: work blocks with start, end, app, document or site title, inferred client and project, confidence, labels and idle periods.
+- FR-13 Sync is incremental and idempotent: each record has a stable id and revision, uploads resume after failure, and duplicates are ignored.
+- FR-14 Sync runs at least every 15 minutes while online plus a live heartbeat for presence. Offline data queues locally and uploads on reconnect.
+- FR-15 Employee corrections (relabels, reattributions) sync as new revisions and update admin views.
+- FR-16 The agent pulls org config: client and project list, assignments, policy, attribution rules.
+- FR-17 Raw keystrokes, screen content and full browser history are never uploaded.
+- FR-18 Org admins can see everything synced for employees in their scope. Employees see in the app exactly what their admins see. Firms are expected to disclose DayLens monitoring to their staff.
+
+### 4.4 Admin dashboard and per-employee time breakdowns
+
+- FR-19 Firm overview: total hours, hours by client and project, billable share, core-hours coverage, who is active now.
+- FR-20 Per-employee view for any day, week or month: timeline of blocks, time by app, site, document, client and project, idle and evening time.
+- FR-21 Filters on every view: team, employee, client, project, date range, billable flag.
+- FR-22 Team comparison table: hours, coverage, timesheet status per employee.
+- FR-23 Attendance and leave: days with no activity, leave days recorded versus activity on those days.
+- FR-24 Any table exports to Excel (.xlsx) and CSV.
+
+### 4.5 Admin AI Q&A
+
+- FR-25 Admins ask questions in natural language over org data, for example "who worked on Client X last month" or "how much time did the audit team spend in email this week".
+- FR-26 Answers cite the underlying blocks, people and date ranges and link to the dashboard view.
+- FR-27 Q&A respects admin scope; an admin never gets data outside their teams.
+- FR-28 Numbers in answers come from database queries, never from model estimation.
+- FR-29 Every question and answer is logged per admin.
+
+### 4.6 Client and project model, assignment, attribution
+
+- FR-30 Admins create clients and projects (name, code, billable flag, aliases, keywords, domains, file paths, email domains).
+- FR-31 Admins assign projects to users or teams with optional start and end dates.
+- FR-32 The agent attributes each work block to a client and project using: assignments (prior), org attribution rules, aliases and keywords in document and site titles, email and meeting participants' domains, calendar events, and the user's past corrections.
+- FR-33 Each attribution stores a confidence and the evidence used. Below threshold the block is marked unattributed and queued for the employee to confirm.
+- FR-34 Employee and admin corrections become rules or training examples that improve future attribution for that org.
+- FR-35 Admins can filter every dashboard and Q&A result by project, client and assignee.
+- FR-36 An attribution report shows accuracy per org: share auto-attributed, share corrected, share unattributed.
+
+### 4.7 Timesheets
+
+- FR-37 The agent auto-drafts a weekly timesheet per employee from attributed blocks: rows by client, project and day, with short AI descriptions.
+- FR-38 Employees review, edit and submit by a configurable deadline (default Friday 18:00 local).
+- FR-39 Admins approve, reject with a comment, or bulk approve. States: draft, submitted, approved, rejected.
+- FR-40 Reminders go to employees with unsubmitted timesheets and admins with pending approvals.
+- FR-41 Approved timesheets export to Excel and push to Odoo timesheets (`account.analytic.line`) through the Odoo API, mapping projects by code.
+- FR-42 Approved timesheets are locked; changes need a reopen by an admin and are audited.
+
+### 4.8 AI summaries
+
+- FR-43 Daily and weekly summary per employee: what they worked on, by client and project, in plain language.
+- FR-44 Weekly team and firm digest for admins: hours, top clients, notable changes, unattributed time, overdue timesheets.
+- FR-45 Per-client summary for a date range, usable as a billing narrative.
+- FR-46 Summaries are generated from stored facts with every number grounded in the data (reuse the desktop fact-table approach).
+- FR-47 Admins can schedule digests by email.
+
+## 5. Non-functional requirements
+
+| Area | Requirement |
+|---|---|
+| Security | TLS 1.2+ in transit, encryption at rest, per-org data isolation enforced in every query, role checks on every endpoint, audit log, secrets in a managed vault, SOC 2 style controls documented by launch |
+| Data residency | EU region by default for January (Convex EU). Plan an Azure region option for firms that require it. Data export and deletion per org on request |
+| Retention | Org sets retention (default 13 months for activity, 7 years for approved timesheets) |
+| Performance | Dashboard views load under 2 s for an org of 500 users over 3 months; Q&A answers under 10 s; agent uses under 3% CPU and 300 MB RAM on average |
+| Scale | Launch: 5 orgs, 500 users. Design for 10,000 users and about 200 blocks per user per day |
+| Availability | 99.5% for the web and ingest API at launch; agent works fully offline and catches up |
+| Compatibility | Windows 10 and 11 (MSIX, Intune), macOS 13+, Chrome and Edge for the dashboard |
+| Cost | AI cost under USD 1.50 per user per month at launch volumes |
+
+## 6. Data model sketch (cloud)
+
+- `orgs` (id, name, domains, entraTenantId, policy, retention)
+- `members` (id, orgId, entraObjectId, email, name, role, status)
+- `teams`, `team_members` (teamId, memberId, isAdminScope)
+- `devices` (id, memberId, platform, appVersion, lastSeenAt)
+- `clients` (id, orgId, name, code, aliases, domains, billable)
+- `projects` (id, orgId, clientId, name, code, keywords, billable, odooId)
+- `assignments` (id, projectId, memberId or teamId, startsAt, endsAt)
+- `attribution_rules` (id, orgId, signalType, pattern, projectId, weight, source)
+- `blocks` (id, orgId, memberId, deviceId, start, end, kind, label, app, title, siteDomain, clientId, projectId, confidence, evidence, revision, deleted)
+- `presence` (memberId, deviceId, state, heartbeatAt)
+- `daily_rollups` (orgId, memberId, date, projectId, seconds, billableSeconds)
+- `timesheets` (id, memberId, weekStart, status, submittedAt, approvedBy, approvedAt)
+- `timesheet_lines` (timesheetId, date, projectId, hours, description)
+- `summaries` (id, orgId, scope, scopeId, period, text, factsJson)
+- `qa_log` (id, adminId, question, sqlOrToolCalls, answer, citations)
+- `audit_log` (id, orgId, actorId, action, target, at)
+
+## 7. Architecture
+
+```
+Desktop agent (Electron, local SQLite, attribution)
+   -> Ingest API (Convex HTTP actions, Entra token check, contract v3)
+   -> Store (Convex tables, org-scoped; rollups by scheduled functions)
+   -> Admin dashboard (Next.js 16 in apps/web, new /org routes)
+   -> AI services (Convex actions calling Anthropic: summaries, Q&A agent)
+   -> Exports (xlsx generation, Odoo XML-RPC/JSON-RPC push)
+```
+
+Recommended stack, consistent with current code:
+
+- Desktop: keep Electron, SQLite and the existing attribution pipeline. Add an org mode, MSAL-style OIDC sign-in, and a new sync module on `packages/remote-contract` (new version).
+- Backend: Convex (already in `apps/web`), deployed in EU region, new org-scoped schema alongside the frozen personal tables.
+- Web: Next.js 16 in `apps/web`, new authenticated `/org` area.
+- Auth: Entra ID OIDC, validated in Convex custom auth. Add WorkOS later if more identity providers are needed.
+- AI: Anthropic (current provider) with prompt caching; small model for summaries, larger model for Q&A.
+- If Convex query limits block large analytics, add a Postgres read replica (Supabase or Azure Postgres) for rollups and Q&A SQL. Decide by 18 Dec based on load test.
+
+## 8. Key engineering challenges
+
+1. Attribution accuracy. Multitaskers sit near 60% today. Approach: assignments as priors, org rules, title and domain matching, calendar and email participants, then a per-org learned layer from corrections. Unattributed beats wrong: confidence threshold plus an employee confirm queue. Measure with FR-36 and a labelled pilot week.
+2. Q&A over activity data. Use a tool-calling SQL agent over rollups and blocks, not pure RAG: the model picks from safe, parameterised query tools (time by person, by project, by app, list blocks) with org and scope injected server-side. Use embeddings only for fuzzy lookup of titles and summaries. Every number comes from a query result.
+3. Cost. Summaries run on rollups, not raw blocks, batched nightly. Cache prompts per org. Cap Q&A per admin per day. Track AI spend per org (reuse `aiSpendGuardrails`).
+4. Sync at scale and correctness. Idempotent upserts by id and revision, server-side rollups, backfill on first sign-in limited to 30 days.
+5. Agent footprint and deployment. Signed MSIX through Intune, silent updates, no admin rights needed.
+
+## 9. Approach strategy
+
+### Workstreams
+
+| Workstream | Scope | Owner |
+|---|---|---|
+| A. Identity and org | Entra SSO desktop and web, orgs, teams, roles, audit | TBD |
+| B. Agent sync | Org mode in desktop, contract v3, ingest API, presence | TBD |
+| C. Admin dashboard | Overview, per-employee breakdowns, filters, exports | TBD |
+| D. Attribution | Cloud client and project model, assignments, rules sync, confirm queue, accuracy report | Tonny |
+| E. Timesheets and Odoo | Draft, submit, approve, Excel, Odoo push | TBD |
+| F. AI | Summaries, digests, Q&A agent, cost controls | TBD |
+| G. Release | Signing, MSIX and Intune, onboarding, pilot support | TBD |
+
+### Milestones
+
+| Milestone | Date | Done when |
+|---|---|---|
+| M0 Spec and design | Fri 4 Dec | This SRS accepted, Figma for dashboard and agent org mode, Entra app registered |
+| M1 Sign-in and sync | Fri 11 Dec | A test tenant user signs in on desktop and web, blocks reach Convex |
+| M2 Dashboard MVP | Fri 18 Dec | Admin sees overview and per-employee breakdowns with filters; load test done |
+| M3 Timesheets and projects | Thu 24 Dec | Projects assigned, blocks attributed, timesheet drafted, submitted, approved, exported |
+| Public beta | Tue 29 Dec | Andersen pilot (10 to 15 users) live, waitlist teams invited |
+| M4 AI | Fri 15 Jan | Summaries, weekly digest and Q&A live for pilot admins |
+| M5 Odoo and hardening | Fri 22 Jan | Odoo push, Intune rollout, accuracy report, fixes from beta |
+| General launch | Tue 26 Jan | Firm-wide at Andersen, self-serve sign-up for teams |
+
+### First 2 weeks of tickets (27 Nov to 11 Dec)
+
+| # | Ticket | Stream | Due |
+|---|---|---|---|
+| T-01 | Register multi-tenant Entra app (dev and prod), redirect URIs for desktop loopback and web | A | 30 Nov |
+| T-02 | Convex org schema: orgs, members, teams, team_members, devices, audit_log | A | 2 Dec |
+| T-03 | Entra OIDC on web: sign-in, token validation in Convex custom auth, domain auto-join | A | 4 Dec |
+| T-04 | Entra OIDC on desktop: system browser plus PKCE, token storage in OS keychain, silent refresh | A | 8 Dec |
+| T-05 | Define remote contract v3 for org blocks, presence and config pull, with contract tests | B | 2 Dec |
+| T-06 | Ingest HTTP actions: upsert blocks by id and revision, heartbeat, config endpoint, auth and scope checks | B | 7 Dec |
+| T-07 | Desktop org-mode sync module: queue, 15-minute schedule, retry, 30-day backfill | B | 10 Dec |
+| T-08 | Daily rollups scheduled function (member, date, project, seconds) | C | 9 Dec |
+| T-09 | Figma: admin overview, per-employee view, timesheet review, agent sign-in and "what my admin sees" | C | 4 Dec |
+| T-10 | Dashboard shell in `apps/web/app/(org)`: nav, role guard, team and date filters | C | 9 Dec |
+| T-11 | Per-employee breakdown page from rollups and blocks | C | 11 Dec |
+| T-12 | Cloud clients, projects, assignments tables plus admin CRUD UI | D | 8 Dec |
+| T-13 | Sync org clients, projects, assignments and rules to the desktop attribution pipeline | D | 11 Dec |
+| T-14 | Labelled pilot dataset: 1 week from 3 volunteers for attribution accuracy baseline | D | 11 Dec |
+| T-15 | Timesheet data model and draft generator from attributed blocks (backend only) | E | 11 Dec |
+| T-16 | Windows signing certificate and Intune deployment test of the MSIX | G | 11 Dec |
+| T-17 | Update privacy spec and in-app disclosure for org mode per FR-18 | G | 4 Dec |
+| T-18 | Load test harness: 500 synthetic users, 3 months of blocks | C | 11 Dec |
+
+## 10. Open questions
+
+1. Data residency: is Convex EU acceptable for Andersen for the pilot, or is an Azure region required before launch?
+2. Pricing for Teams and Enterprise, and terms for the Andersen pilot.
+3. Windows only for January, or macOS too?
+4. Should employees be able to pause tracking, and does a pause show to admins?
+5. Odoo version and access at Andersen (Online or self-hosted, API user).
+6. Who staffs workstreams A, B, C, E, F and G?
+7. Timesheet granularity: hours rounded to 0.25 or exact minutes?
