@@ -28,7 +28,7 @@ export type HourKind = 'written' | 'facts' | 'current' | 'gap' | 'filled'
 
 /** One hour of the day: its time, a title, a line under it and the apps it was spent in. A gap is one quiet line, and
  * `time` names the range when it covers several hours. An hour from browser history shows its browser in its note. */
-export function Hour({ start, time, kind, current, title, summary, apps = [], note, open, onToggle }: { start: number; time?: string; kind: HourKind; current?: boolean; title: string; summary?: string | null; apps?: AppTime[]; note?: string | null; open?: boolean; onToggle?: () => void }) {
+export function Hour({ start, time, kind, current, title, summary, apps = [], note, tag, open, onToggle }: { start: number; time?: string; kind: HourKind; current?: boolean; title: string; summary?: string | null; apps?: AppTime[]; note?: string | null; tag?: ReactNode; open?: boolean; onToggle?: () => void }) {
   if (kind === 'gap')
     return (
       <div className="hour gap" data-hour={start}>
@@ -44,13 +44,14 @@ export function Hour({ start, time, kind, current, title, summary, apps = [], no
           <Written text={title} />
         </span>
         {summary && <span className="hour-summary">{summary}</span>}
-        {apps.length > 0 && kind !== 'filled' && (
+        {(apps.length > 0 || tag) && kind !== 'filled' && (
           <span className="hour-apps">
             {apps.map((a) => (
               <span key={a.id} title={`${a.name} · ${duration(a.ms)}`}>
                 <AppIcon id={a.id} size={16} />
               </span>
             ))}
+            {tag}
           </span>
         )}
         {note && (

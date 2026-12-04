@@ -1,0 +1,188 @@
+/* The week's timesheet and its confirm queue, from the Enterprise prototype's screen 9. */
+.ts-head {
+  display: flex;
+  flex-direction: column;
+}
+.ts-sub {
+  font: var(--label-regular);
+  color: var(--text-2);
+  white-space: nowrap;
+}
+.ts-page {
+  max-width: 980px;
+}
+.ts-note {
+  margin-bottom: var(--space-24);
+}
+.ts-note b {
+  font: var(--label);
+}
+.cq {
+  margin-top: 0;
+  margin-bottom: var(--space-32);
+}
+.cq-total {
+  color: var(--text-3);
+  font: var(--caption);
+}
+.cq-why {
+  color: var(--text-3);
+  font: var(--caption);
+  padding: 0 10px var(--space-8);
+  margin: 0;
+}
+.cq-row {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: var(--space-12) 10px;
+  border-top: 1px solid var(--line);
+}
+.cq-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.cq-when {
+  font: var(--caption-strong);
+  color: var(--text-3);
+}
+.cq-what {
+  font: var(--body);
+}
+.cq-picks {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.cq-more {
+  position: relative;
+  display: inline-flex;
+}
+.cq-more .popover {
+  max-height: 320px;
+  overflow: auto;
+  min-width: 240px;
+}
+.cq-more .menu-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+}
+.ts-table td {
+  height: auto;
+  padding: 10px 6px;
+}
+.ts-table th {
+  padding: 0 6px var(--space-8);
+}
+.ts-table tbody tr {
+  cursor: default;
+}
+.ts-table tbody tr:hover {
+  background: transparent;
+}
+.ts-proj {
+  white-space: normal !important;
+  min-width: 260px;
+  padding-left: var(--space-12) !important;
+}
+.ts-name {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.ts-name b {
+  font: var(--label);
+}
+.ts-nonbill {
+  color: var(--text-3);
+  font: var(--caption);
+}
+.ts-desc {
+  font: var(--caption);
+  margin-top: 2px;
+}
+.ts-desc-in {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  font: var(--caption);
+  color: var(--text-2);
+  padding: 3px 0;
+  margin-top: 2px;
+  border-bottom: 1px dashed transparent;
+  outline: none;
+}
+.ts-desc-in:hover {
+  border-bottom-color: var(--line-strong);
+}
+.ts-desc-in:focus {
+  border-bottom-color: var(--text);
+  color: var(--text);
+}
+.ts-cell {
+  width: 56px;
+  height: 32px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  text-align: right;
+  padding: 0 8px;
+  font: var(--label-regular);
+  font-variant-numeric: tabular-nums;
+  outline: none;
+}
+.ts-cell:hover {
+  border-color: var(--line);
+}
+.ts-cell:focus {
+  border-color: var(--text);
+  background: var(--bg-raised);
+}
+.ts-cell.bad {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+.ts-rm {
+  width: 36px;
+}
+.ts-line-total {
+  font: var(--label);
+}
+.ts-pending td {
+  color: var(--text-3);
+}
+.ts-foot-add {
+  padding: var(--space-12) 0 var(--space-12) var(--space-12);
+  font: var(--label);
+}
+.ts-day-total {
+  padding: var(--space-12) 6px;
+  font: var(--label);
+}
+.ts-day-total.bad {
+  color: var(--danger);
+}
+.ts-grand {
+  padding: var(--space-12) 6px;
+  font: var(--heading);
+}
+.ts-over {
+  color: var(--danger);
+  font: var(--label-regular);
+  margin-top: var(--space-8);
+}
+.ts-foot {
+  color: var(--text-3);
+  font: var(--caption);
+  margin-top: var(--space-12);
+}
+.empty .lede {
+  font: var(--lede-serif);
+  color: var(--text);
+}

@@ -1,24 +1,29 @@
 // Settings: a row of tabs, each in its own file.
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { RecordingView, ShellState } from '../../../../shared/types.ts'
 import { Button } from '../../ui/controls.tsx'
 import { AiTab } from './AiTab.tsx'
 import { AssistantsTab } from './AssistantsTab.tsx'
 import { GeneralTab } from './GeneralTab.tsx'
+import { OrgTab } from './OrgTab.tsx'
 import { RecordingTab } from './RecordingTab.tsx'
 import './settings.css'
 
-type Tab = 'recording' | 'general' | 'assistants' | 'ai'
+type Tab = 'recording' | 'general' | 'assistants' | 'ai' | 'org'
 
-const TABS: { value: Tab; label: string }[] = [
-  { value: 'recording', label: 'Recording & privacy' },
-  { value: 'general', label: 'General' },
-  { value: 'assistants', label: 'Assistants' },
-  { value: 'ai', label: 'AI' },
-]
-
-export function Settings({ shell, rec }: { shell: ShellState | null; rec: RecordingView | null }) {
+export function Settings({ shell, rec, openTab, onOpenTimesheet }: { shell: ShellState | null; rec: RecordingView | null; openTab?: { tab: 'org'; n: number }; onOpenTimesheet: () => void }) {
+  const orgName = shell?.org.state === 'connected' ? (shell.org.org?.shortName ?? 'Organisation') : 'Organisation'
+  const TABS: { value: Tab; label: string }[] = [
+    { value: 'recording', label: 'Recording & privacy' },
+    { value: 'general', label: 'General' },
+    { value: 'assistants', label: 'Assistants' },
+    { value: 'ai', label: 'AI' },
+    { value: 'org', label: orgName },
+  ]
   const [tab, setTab] = useState<Tab>('recording')
+  useEffect(() => {
+    if (openTab) setTab(openTab.tab)
+  }, [openTab])
   const [done, setDone] = useState<string | null>(null)
   const tabs = useRef<HTMLDivElement>(null)
   const [line, setLine] = useState<{ left: number; width: number } | null>(null)
@@ -61,6 +66,7 @@ export function Settings({ shell, rec }: { shell: ShellState | null; rec: Record
               {tab === 'general' && <GeneralTab shell={shell} />}
               {tab === 'assistants' && <AssistantsTab />}
               {tab === 'ai' && <AiTab />}
+              {tab === 'org' && <OrgTab shell={shell} onOpenTimesheet={onOpenTimesheet} />}
             </>
           )}
         </div>

@@ -2,7 +2,7 @@
 // in their own processes, and routes the interface's actions. It never opens the database.
 // First, so the environment and the clock are settled before any other module reads them.
 import { TEST_BUILD, testOffsetMs } from './testEnv.ts'
-import { BrowserWindow, Menu, MessageChannelMain, Notification, Tray, app, dialog, ipcMain, nativeImage, nativeTheme, protocol, utilityProcess, type UtilityProcess } from 'electron'
+import { BrowserWindow, Menu, MessageChannelMain, Notification, Tray, app, dialog, ipcMain, nativeImage, nativeTheme, protocol, safeStorage, shell, utilityProcess, type UtilityProcess } from 'electron'
 import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import path from 'node:path'
@@ -19,6 +19,8 @@ import { act } from './ipc/index.ts'
 import type { Ctx } from './ipc/context.ts'
 import { appData, dataDir, MOVE_FIRST, PACKAGED_HELPER, paths, STORE } from './paths.ts'
 import { loadPrefs, writePrefs, type Prefs } from './prefs.ts'
+import { keyStore } from '../../retrieval/apiKey.ts'
+import { OrgService } from './org/service.ts'
 import { createTray } from './tray.ts'
 import { installUpdate, startUpdates } from './updates.ts'
 import { OFFSET_ARG } from '../shared/clock.ts'
@@ -72,6 +74,24 @@ async function setupBrowserHosts(): Promise<ActionResult> {
 // start clean.
 const capture = new Capture({ service: paths.service, helper: paths.helper, helperArgs: paths.helperArgs, dataDir: dataDir(), v1AppData: app.isPackaged && !TEST_BUILD ? appData() : undefined, log })
 
+// The firm's connection: token in the platform's secure storage, its state beside the record.
+const orgService = new OrgService({
+  dir: dataDir(),
+  secrets: keyStore(path.join(dataDir(), 'org-token'), safeStorage),
+  fetch: (url, init) => fetch(url, init),
+  base: process.env.DAYLENS_ORG_URL ?? 'https://web-production-d8dc4462.up.railway.app',
+  open: (url) => shell.openExternal(url),
+  spans: (from, to) => query({ q: 'org_spans', from, to }),
+  recording: async () => capture.state === 'running' && (await query<RecordingView>({ q: 'recording' })).pause === null,
+  device: {
+    name: os.hostname(),
+    platform: process.platform === 'win32' ? 'windows' : process.platform === 'darwin' ? 'macos' : 'linux',
+    appVersion: app.getVersion(),
+  },
+  onChange: () => pushShell(),
+  log,
+})
+
 // The shell's own channel to the reader, for the menu bar item and app icons.
 let mainPort: Electron.MessagePortMain | null = null
 let nextQuery = 1
@@ -96,7 +116,11 @@ function startReader(): void {
     if (typeof data?.id === 'number') {
       queries.get(data.id)?.(data)
       queries.delete(data.id)
-    } else if (data?.e === 'changed' && (data.kinds as string[]).some((k) => k === 'assistant_request' || k === 'connected' || k === 'reset')) void requests.refresh()
+    } else if (data?.e === 'changed') {
+      const kinds = data.kinds as string[]
+      if (kinds.some((k) => k === 'assistant_request' || k === 'connected' || k === 'reset')) void requests.refresh()
+      if (kinds.some((k) => k === 'deletion' || k === 'exclusion' || k === 'retention' || k === 'reset')) orgService.recordChanged()
+    }
   })
   port2.start()
   reader.on('exit', (code) => {
@@ -128,6 +152,7 @@ function shellState(): ShellState {
     capture_error: capture.error,
     browser_host_error: browserHostError,
     bench: BENCH,
+    org: orgService.view(),
   }
 }
 
@@ -265,6 +290,7 @@ const requests = new AssistantRequests({
 
 const ctx: Ctx = {
   retryBrowserHosts: setupBrowserHosts,
+  org: () => orgService,
   capture,
   win: () => win,
   query,
@@ -277,6 +303,7 @@ const ctx: Ctx = {
 async function quit(): Promise<void> {
   if (quitting) return
   quitting = true
+  orgService.stop()
   await capture.stop()
   reader?.kill()
   app.exit(0)
@@ -324,6 +351,7 @@ app.whenReady().then(() => {
   capture.on('activity', () => reader?.postMessage({ type: 'activity' }))
   capture.start()
   startReader()
+  orgService.start()
   // Requests filed while Daylens was closed: those still in time run or show, the rest expire.
   void requests.refresh()
   // Opened at login, Daylens starts in the menu bar; the window opens from there or from the Dock.

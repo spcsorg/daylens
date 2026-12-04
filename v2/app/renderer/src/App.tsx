@@ -9,6 +9,7 @@ import { Onboarding } from './screens/onboarding/Onboarding.tsx'
 import { SearchOverlay } from './screens/search/Search.tsx'
 import { opensSearch } from './screens/search/shortcut.ts'
 import { Settings } from './screens/settings/Settings.tsx'
+import { Timesheet } from './screens/timesheet/Timesheet.tsx'
 import { Today, type TodayNav } from './screens/today/Today.tsx'
 import { Sidebar, type Screen } from './shell/Sidebar.tsx'
 import { ToastHost, useToast } from './ui/overlays.tsx'
@@ -30,6 +31,7 @@ function Shell() {
   const [onboarded, setOnboarded] = useState<boolean | null>(null)
   const [todayNav, setTodayNav] = useState<TodayNav>({ date: dateKey(new Date()), scope: 'day', openHour: null })
   const [appsNav, setAppsNav] = useState<AppsNav>({ date: dateKey(new Date()), scope: 'day', app: null })
+  const [settingsTab, setSettingsTab] = useState<{ tab: 'org'; n: number }>()
   const { data: rec } = useQuery({ q: 'recording' }, { live: true })
   const toast = useToast()
   const benchRan = useRef(false)
@@ -96,9 +98,19 @@ function Shell() {
 
   return (
     <div className="window">
-      <Sidebar screen={screen} onScreen={go} />
+      <Sidebar
+        screen={screen}
+        org={shell?.org ?? null}
+        onScreen={go}
+        onShared={() => {
+          setSearch(false)
+          setScreen('settings')
+          setSettingsTab({ tab: 'org', n: Date.now() })
+        }}
+      />
       <main className="main">
-        {screen === 'today' && <Today nav={todayNav} setNav={setTodayNav} shell={shell} rec={rec} onMark={onMark} />}
+        {screen === 'today' && <Today nav={todayNav} setNav={setTodayNav} shell={shell} rec={rec} onMark={onMark} onPickProject={() => go('timesheet')} />}
+        {screen === 'timesheet' && shell?.org.state === 'connected' && <Timesheet org={shell.org} />}
         {screen === 'apps' && <Apps nav={appsNav} setNav={setAppsNav} firstDay={rec?.first_day ?? null} onMark={onMark} />}
         {screen === 'ask' && (
           <Ask
@@ -108,7 +120,7 @@ function Shell() {
             }}
           />
         )}
-        {screen === 'settings' && <Settings shell={shell} rec={rec} />}
+        {screen === 'settings' && <Settings shell={shell} rec={rec} openTab={settingsTab} onOpenTimesheet={() => go('timesheet')} />}
       </main>
       {search && (
         <SearchOverlay

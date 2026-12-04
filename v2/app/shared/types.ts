@@ -4,6 +4,7 @@ import type { AiAction, AskEvent, AskQuery, AskResults } from './ai.ts'
 import type { AppsQuery, AppsResults } from './apps.ts'
 import type { AssistantsAction, AssistantsQuery, AssistantsResults } from './assistants.ts'
 import type { OnboardingAction } from './onboarding.ts'
+import type { OrgAction, OrgQuery, OrgResults, OrgView } from './org.ts'
 import type { SearchQuery, SearchResultsByQuery } from './search.ts'
 import type { SettingsAction, SettingsQuery, SettingsResults } from './settings.ts'
 import type { TodayAction, TodayQuery, TodayResults } from './today.ts'
@@ -89,9 +90,9 @@ interface CoreResults {
   document: { path: string; app_path: string | null } | null
 }
 
-export type Query = CoreQuery | TodayQuery | AppsQuery | SearchQuery | SettingsQuery | AskQuery | AssistantsQuery
+export type Query = CoreQuery | TodayQuery | AppsQuery | SearchQuery | SettingsQuery | AskQuery | AssistantsQuery | OrgQuery
 
-export interface QueryResult extends CoreResults, TodayResults, AppsResults, SearchResultsByQuery, SettingsResults, AskResults, AssistantsResults {}
+export interface QueryResult extends CoreResults, TodayResults, AppsResults, SearchResultsByQuery, SettingsResults, AskResults, AssistantsResults, OrgResults {}
 
 // Changes the reader announces so screens refetch: activity (new observations), or a shared-state change.
 export type ReaderEvent = { e: 'changed'; kinds: string[] } | { e: 'activity' } | AskEvent
@@ -116,7 +117,7 @@ type CoreAction =
   | { a: 'restart_capture' }
   | { a: 'bench'; marks: Record<string, number> }
 
-export type Action = CoreAction | SettingsAction | OnboardingAction | AiAction | AssistantsAction | TodayAction
+export type Action = CoreAction | SettingsAction | OnboardingAction | AiAction | AssistantsAction | TodayAction | OrgAction
 
 export interface ShellState {
   platform: string
@@ -129,6 +130,7 @@ export interface ShellState {
   capture_error: string | null
   browser_host_error: string | null
   bench: boolean
+  org: OrgView
 }
 
 export type ActionResult = { ok: true; result?: unknown } | { ok: false; error: string }

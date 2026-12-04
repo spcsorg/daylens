@@ -5,10 +5,11 @@ import { assistants } from './assistants.ts'
 import type { ActionHandlers, Ctx } from './context.ts'
 import { core } from './core.ts'
 import { onboarding } from './onboarding.ts'
+import { org } from './org.ts'
 import { settings } from './settings.ts'
 import { today } from './today.ts'
 
-const handlers: ActionHandlers<Action> = { ...core, ...settings, ...onboarding, ...ai, ...assistants, ...today }
+const handlers: ActionHandlers<Action> = { ...core, ...settings, ...onboarding, ...ai, ...assistants, ...today, ...org }
 
 export function act(ctx: Ctx, a: Action): Promise<ActionResult> {
   const run = handlers[a.a] as (ctx: Ctx, a: Action) => Promise<ActionResult>

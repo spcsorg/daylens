@@ -1,4 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import type { OrgDayHour } from '../../../../shared/org.ts'
 import type { MonthView, WeekView } from '../../../../shared/today.ts'
 import type { DayView, GapReason, HourRow, RecordingView, ShellState } from '../../../../shared/types.ts'
 import { act, useQuery } from '../../lib/api.ts'
@@ -8,6 +9,7 @@ import { Button, IconButton, Segmented } from '../../ui/controls.tsx'
 import { Popover, useToast } from '../../ui/overlays.tsx'
 import { AppIcon, Hour, SourceRow, WeekBlock } from '../../ui/records.tsx'
 import { EmptyState, errorText, recordingState, StatusNotice } from '../../ui/status.tsx'
+import { ProjectTag, workColors } from '../../ui/org.tsx'
 import { dayRows, historyLines, kindOf } from './rows.ts'
 import './today.css'
 
@@ -39,7 +41,7 @@ function factsSummary(h: HourRow, rec: RecordingView | null, stopped: boolean): 
   return h.facts.titles.slice(0, 2).join(', ')
 }
 
-export function Today({ nav, setNav, shell, rec, onMark }: { nav: TodayNav; setNav: (n: TodayNav) => void; shell: ShellState | null; rec: RecordingView | null; onMark: (name: string) => void }) {
+export function Today({ nav, setNav, shell, rec, onMark, onPickProject }: { nav: TodayNav; setNav: (n: TodayNav) => void; shell: ShellState | null; rec: RecordingView | null; onMark: (name: string) => void; onPickProject: () => void }) {
   const [picker, setPicker] = useState(false)
   const today = dateKey(new Date())
   const { date, scope } = nav
@@ -89,15 +91,39 @@ export function Today({ nav, setNav, shell, rec, onMark }: { nav: TodayNav; setN
       <div className="today-notice">
         <StatusNotice shell={shell} rec={rec} />
       </div>
-      {scope === 'day' && <DayList key={nav.date} nav={nav} setNav={setNav} rec={rec} stopped={recordingState(shell, rec) === 'stopped'} onMark={onMark} />}
+      {scope === 'day' && <DayList key={nav.date} nav={nav} setNav={setNav} rec={rec} stopped={recordingState(shell, rec) === 'stopped'} onMark={onMark} shell={shell} onPickProject={onPickProject} />}
       {scope === 'week' && <WeekGrid start={ws} setNav={setNav} onMark={onMark} />}
       {scope === 'month' && <MonthGrid month={monthOf(date)} setNav={setNav} onMark={onMark} />}
     </>
   )
 }
 
-function DayList({ nav, setNav, rec, stopped, onMark }: { nav: TodayNav; setNav: (n: TodayNav) => void; rec: RecordingView | null; stopped: boolean; onMark: (name: string) => void }) {
+function DayList({ nav, setNav, rec, stopped, onMark, shell, onPickProject }: { nav: TodayNav; setNav: (n: TodayNav) => void; rec: RecordingView | null; stopped: boolean; onMark: (name: string) => void; shell: ShellState | null; onPickProject: () => void }) {
   const { data } = useQuery({ q: 'day', date: nav.date }, { live: true })
+  // Org mode: each hour's project tag, from the firm's view of the day as drafted on this computer.
+  const connected = shell?.org.state === 'connected'
+  const [tags, setTags] = useState<Map<number, string | null> | null>(null)
+  useEffect(() => {
+    if (!connected) {
+      setTags(null)
+      return
+    }
+    let live = true
+    void act({ a: 'org_day', date: nav.date }).then((r) => {
+      if (live) setTags(r.ok ? new Map((r.result as OrgDayHour[]).map((h) => [h.start_ms, h.project_id])) : null)
+    })
+    return () => {
+      live = false
+    }
+  }, [connected, nav.date])
+  const projects = useMemo(() => (connected ? shell!.org.projects : []), [connected, shell])
+  const colors = useMemo(() => workColors([...(tags ?? [])].map(([, projectId]) => ({ projectId, ms: 1 })), projects), [tags, projects])
+  const projectById = useMemo(() => new Map(projects.map((p) => [p.id, p])), [projects])
+  const tagFor = (h: HourRow): ReactNode | undefined => {
+    const id = tags?.get(h.start_ms)
+    if (id === undefined) return undefined
+    return <ProjectTag project={id === null ? null : (projectById.get(id) ?? null)} colors={colors} onClick={id === null ? onPickProject : undefined} />
+  }
   const scroller = useRef<HTMLDivElement>(null)
   const scrolledFor = useRef<string | null>(null)
   const day = data && data.date === nav.date ? data : null
@@ -127,6 +153,7 @@ function DayList({ nav, setNav, rec, stopped, onMark }: { nav: TodayNav; setNav:
               open={nav.openHour === r.h.start_ms}
               onToggle={() => setNav({ ...nav, openHour: nav.openHour === r.h.start_ms ? null : r.h.start_ms })}
               onMark={onMark}
+              tag={tagFor(r.h)}
             />
           ),
         )}
@@ -151,7 +178,7 @@ function LeftOff({ today }: { today: string }) {
   )
 }
 
-function HourItem({ h, day, rec, stopped, open, onToggle, onMark }: { h: HourRow; day: DayView; rec: RecordingView | null; stopped: boolean; open: boolean; onToggle: () => void; onMark: (name: string) => void }) {
+function HourItem({ h, day, rec, stopped, open, onToggle, onMark, tag }: { h: HourRow; day: DayView; rec: RecordingView | null; stopped: boolean; open: boolean; onToggle: () => void; onMark: (name: string) => void; tag?: ReactNode }) {
   const kind = kindOf(h)
   const history = kind === 'filled' ? historyLines(h) : null
   const note = [history?.where, h.edited ? 'Edited' : null].filter(Boolean).join(' · ') || null
@@ -167,6 +194,7 @@ function HourItem({ h, day, rec, stopped, open, onToggle, onMark }: { h: HourRow
         summary={h.summary ?? (history ? history.summary : factsSummary(h, rec, stopped))}
         apps={h.facts.apps}
         note={note}
+        tag={tag}
         open={open}
         onToggle={onToggle}
       />

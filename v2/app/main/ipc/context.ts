@@ -3,6 +3,7 @@ import type { BrowserWindow } from 'electron'
 import type { Action, ActionResult, Query } from '../../shared/types.ts'
 import type { AssistantRequests } from '../assistantRequests.ts'
 import type { Capture } from '../capture.ts'
+import type { OrgService } from '../org/service.ts'
 import type { Prefs } from '../prefs.ts'
 
 export interface Ctx {
@@ -14,6 +15,7 @@ export interface Ctx {
   quit(): void
   requests: AssistantRequests
   retryBrowserHosts(): Promise<ActionResult>
+  org(): OrgService
 }
 
 export type ActionHandlers<A extends Action> = { [K in A['a']]: (ctx: Ctx, a: Extract<A, { a: K }>) => Promise<ActionResult> }
