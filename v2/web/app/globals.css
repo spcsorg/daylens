@@ -171,6 +171,14 @@ a.month-cell:hover { background: var(--bg-hover); }
 .signin h1 { font: var(--title-serif); }
 .signin .app-row { cursor: pointer; }
 .signin .app-row:hover { background: var(--bg-hover); }
+.connect .app-row { cursor: default; }
+.connect .app-row:hover { background: none; }
+.connect details { font: var(--label-regular); color: var(--text-2); }
+.connect summary { cursor: pointer; font: var(--label); color: var(--text); width: fit-content; }
+.connect-lists { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-24); padding-top: var(--space-12); }
+.connect-lists h2 { font: var(--label); color: var(--text); padding-bottom: var(--space-4); }
+.connect-lists ul { margin: 0; padding-left: 1.1em; display: flex; flex-direction: column; gap: var(--space-4); }
+.connect-actions { display: flex; gap: var(--space-8); padding-top: var(--space-8); }
 
 /* Clients and projects (from the admin prototype, screen 4) */
 .split { display: grid; grid-template-columns: 340px minmax(0, 1fr); gap: var(--space-32); align-items: start; }

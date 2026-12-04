@@ -25,6 +25,7 @@ export function seedTables(now: number, weeks = 4): Tables {
       leaveTypes: ["Annual leave", "Sick leave", "Study leave", "Compassionate leave"],
     },
     retention: { activityMonths: 13, timesheetYears: 7 },
+    titleSharing: "full",
   };
   const t: Tables = {
     orgs: [org],
@@ -50,6 +51,7 @@ export function seedTables(now: number, weeks = 4): Tables {
       id: id("device_" + m.key),
       orgId,
       memberId: id(m.key),
+      name: `KV-LT-${String(101 + i).padStart(4, "0")}`,
       platform: "windows",
       appVersion: "2.0.0-beta.1",
       lastSeenAt: m.activeNow ? now - Math.floor(rng(i)() * 4) * 60_000 : now - 3 * 3_600_000,

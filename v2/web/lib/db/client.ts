@@ -22,11 +22,20 @@ export function appDb(): Db {
   return shared;
 }
 
-/** Runs fn as the daylens_app role with the admin set, so row-level security checks every read again. */
-export function asAdmin<T>(db: Db, adminId: string, fn: (tx: Tx) => Promise<T>): Promise<T> {
+function asApp<T>(db: Db, setting: "app.admin_id" | "app.member_id", id: string, fn: (tx: Tx) => Promise<T>): Promise<T> {
   return db.transaction(async (tx) => {
     await tx.execute(sql`set local role daylens_app`);
-    await tx.execute(sql`select set_config('app.admin_id', ${adminId}, true)`);
+    await tx.execute(sql`select set_config(${setting}, ${id}, true)`);
     return fn(tx);
   });
+}
+
+/** Runs fn as the daylens_app role with the admin set, so row-level security checks every read again. */
+export function asAdmin<T>(db: Db, adminId: string, fn: (tx: Tx) => Promise<T>): Promise<T> {
+  return asApp(db, "app.admin_id", adminId, fn);
+}
+
+/** Runs fn as the daylens_app role for a person's own computer: row-level security lets it reach only that person's rows. */
+export function asMember<T>(db: Db, memberId: string, fn: (tx: Tx) => Promise<T>): Promise<T> {
+  return asApp(db, "app.member_id", memberId, fn);
 }

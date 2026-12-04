@@ -226,6 +226,7 @@ export function person(t: Tables, session: Session | null, args: Range & { membe
       const top = day.filter((r) => r.projectId).sort((a, b) => b.seconds - a.seconds)[0];
       return { date, seconds: sum(day, (r) => r.seconds), topProjectId: top?.projectId ?? null };
     }),
+    computers: t.devices.filter((d) => d.memberId === member.id).map((d) => ({ id: d.id, name: d.name, platform: d.platform, appVersion: d.appVersion, lastSeenAt: d.lastSeenAt })),
     entries: timeline(blocks),
     firstSeen: work[0]?.start ?? null,
     lastSeen: work.at(-1)?.end ?? null,

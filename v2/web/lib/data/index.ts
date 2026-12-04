@@ -1,11 +1,12 @@
 import { addDays, dayStart, datesBetween, DAY_MS, mondayOf } from "../domain/time";
 import { appDb, asAdmin, type Db } from "../db/client";
-import { loadAssignments, loadBlocks, loadDevices, loadFirstDays, loadLastReview, loadLeave, loadOrg, loadRollups, loadTimesheet, loadTimesheets, loadWaiting } from "../db/store";
+import { loadAssignments, loadBlocks, loadDevices, loadFirstDays, loadLastReview, loadLeave, loadMemberDevices, loadOrg, loadRollups, loadTimesheet, loadTimesheets, loadWaiting } from "../db/store";
 import { AccessError, membersInScope, requireAdmin, requireMemberInScope, type Session } from "./access";
 import { attendance, catalog, me, overview, people, person, settings, timesheetQueue, timesheetReview, type AttendanceArgs, type OverviewArgs, type PeopleArgs, type Range } from "./queries";
 
 export { approveTimesheets, rejectTimesheet, reopenTimesheet } from "./review";
 export { recordLeave, removeLeave, updateLeave } from "./leave";
+export { revokeDevice } from "./devices";
 export { setMemberActive, updateMember, updatePolicy } from "./settings";
 export { assign, createClient, createProject, setClientArchived, setProjectArchived, unassign, updateAssignment, updateClient, updateProject, ValidationError } from "./catalog";
 
@@ -63,6 +64,7 @@ export function getPerson(session: Session, args: Range & { memberId: string }, 
       await loadBlocks(tx, t, access.org.id, dayStart(args.from, tz), dayStart(args.to, tz) + DAY_MS, [id]);
     }
     if (isWeek(args)) await loadTimesheets(tx, t, access.org.id, args.from, [id], true);
+    await loadMemberDevices(tx, t, access.org.id, id);
     return person(t, session, args, now);
   });
 }

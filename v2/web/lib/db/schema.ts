@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { boolean, check, date, index, uniqueIndex, integer, jsonb, pgEnum, pgTable, real, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import { boolean, check, date, index, uniqueIndex, integer, jsonb, pgEnum, pgTable, primaryKey, real, text, timestamp, uuid } from "drizzle-orm/pg-core";
 
 export const role = pgEnum("member_role", ["owner", "admin", "employee"]);
 export const adminScope = pgEnum("admin_scope", ["org", "teams"]);
@@ -20,6 +20,8 @@ export const orgs = pgTable("orgs", {
   entraTenantId: text().notNull().unique(),
   policy: jsonb().$type<{ timeZone: string; coreStart: number; coreEnd: number; workingDays: number[]; leaveTypes: string[] }>().notNull(),
   retention: jsonb().$type<{ activityMonths: number; timesheetYears: number }>().notNull(),
+  /** "minimised" keeps window and page titles off the server: the app uploads none and the server drops any that arrive. */
+  titleSharing: text().$type<"full" | "minimised">().notNull().default("full"),
 });
 
 export const members = pgTable(
@@ -64,12 +66,29 @@ export const devices = pgTable(
     id: id(),
     orgId: orgId(),
     memberId: memberId(),
+    name: text().notNull(),
     platform: text().$type<"windows" | "macos" | "linux">().notNull(),
     appVersion: text().notNull(),
     lastSeenAt: at().notNull(),
+    /** SHA-256 of the computer's bearer token; the token itself is never stored. */
+    tokenHash: text().unique(),
+    revokedAt: at(),
   },
-  (t) => [index().on(t.orgId, t.lastSeenAt)],
+  (t) => [index().on(t.orgId, t.lastSeenAt), index().on(t.memberId)],
 );
+
+/** One-time codes from the connect page, exchanged with PKCE for a computer's token within a minute. */
+export const connectCodes = pgTable("connect_codes", {
+  codeHash: text().primaryKey(),
+  orgId: orgId(),
+  memberId: memberId(),
+  codeChallenge: text().notNull(),
+  redirectUri: text().notNull(),
+  deviceName: text().notNull(),
+  platform: text().$type<"windows" | "macos" | "linux">().notNull(),
+  appVersion: text().notNull(),
+  expiresAt: at().notNull(),
+});
 
 export const clients = pgTable(
   "clients",
@@ -124,7 +143,8 @@ export const assignments = pgTable(
 export const blocks = pgTable(
   "blocks",
   {
-    id: text().primaryKey(),
+    /** Made by the app; unique among one person's blocks, so a computer that reconnects replaces what it sent before. */
+    id: text().notNull(),
     orgId: orgId(),
     memberId: memberId(),
     deviceId: uuid().notNull().references(() => devices.id, { onDelete: "cascade" }),
@@ -143,7 +163,7 @@ export const blocks = pgTable(
     evidence: text().array(),
     deleted: boolean().notNull().default(false),
   },
-  (t) => [index().on(t.orgId, t.memberId, t.start)],
+  (t) => [primaryKey({ columns: [t.memberId, t.id] }), index().on(t.orgId, t.memberId, t.start)],
 );
 
 export const dailyRollups = pgTable(
@@ -179,7 +199,7 @@ export const timesheets = pgTable(
   },
   (t) => [
     index().on(t.orgId, t.weekStart),
-    index().on(t.memberId, t.weekStart),
+    uniqueIndex().on(t.memberId, t.weekStart),
     check("timesheets_rejected_has_note", sql`${t.status} <> 'rejected' or coalesce(${t.reviewNote}, '') ~ '\\S'`),
     check("timesheets_approved_has_approver", sql`${t.status} <> 'approved' or (${t.approvedBy} is not null and ${t.approvedAt} is not null)`),
   ],

@@ -10,6 +10,7 @@ import { period } from "@/lib/period";
 import { loadMe, requireSession, today } from "@/lib/session";
 import { Icon } from "../../../ui/Icon";
 import { AppIcon, Empty, Header, Panel, ProjectTag, Segmented, Share, Stat, Steps, TimesheetStatus } from "../../../ui/parts";
+import { Computers } from "./Computers";
 
 type Params = Record<string, string | undefined>;
 type Colour = (clientId: string | undefined) => string;
@@ -304,6 +305,9 @@ export default async function PersonPage({ params, searchParams }: { params: Pro
         ) : (
           <Month data={data} id={id} from={p.from} today={now} />
         )}
+        <div style={{ maxWidth: 560, marginTop: 8 }}>
+          <Computers first={first} computers={data.computers} tz={me.org.timeZone} now={Date.now()} />
+        </div>
       </div>
     </>
   );

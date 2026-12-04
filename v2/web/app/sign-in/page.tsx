@@ -5,7 +5,8 @@ import { Empty } from "../ui/parts";
 
 export const dynamic = "force-dynamic";
 
-export default async function SignIn() {
+export default async function SignIn({ searchParams }: { searchParams: Promise<{ next?: string }> }) {
+  const { next } = await searchParams;
   if (!devSignInEnabled()) {
     return (
       <main className="signin">
@@ -21,7 +22,7 @@ export default async function SignIn() {
       {choices.length === 0 && <Empty lede="No one to sign in as" line="Seed the database first: npm run db:seed." />}
       <div>
         {choices.map((c) => (
-          <form key={c.id} action={signIn.bind(null, c.id)}>
+          <form key={c.id} action={signIn.bind(null, c.id, next)}>
             <button type="submit" className="app-row">
               <span className="avatar">{initials(c.name)}</span>
               <span className="app-row-text">

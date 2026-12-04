@@ -1,5 +1,5 @@
-import { and, desc, eq, gte, inArray, lt, lte, sql } from "drizzle-orm";
-import type { Block, Tables, Timesheet } from "../domain/model";
+import { and, desc, eq, gte, inArray, isNull, lt, lte, sql } from "drizzle-orm";
+import type { Block, Device, Tables, Timesheet } from "../domain/model";
 import type { Db, Tx } from "./client";
 import * as s from "./schema";
 
@@ -83,13 +83,33 @@ export async function loadRollups(tx: Tx, t: Tables, orgId: string, from: string
   t.dailyRollups.push(...rows.map((r) => ({ ...r, projectId: opt(r.projectId) })));
 }
 
+const device = (d: typeof s.devices.$inferSelect): Device => ({
+  id: d.id,
+  orgId: d.orgId,
+  memberId: d.memberId,
+  name: d.name,
+  platform: d.platform,
+  appVersion: d.appVersion,
+  lastSeenAt: d.lastSeenAt.getTime(),
+});
+
 export async function loadDevices(tx: Tx, t: Tables, orgId: string, seenSince: number, memberIds: string[]) {
   if (!memberIds.length) return;
   const rows = await tx
     .select()
     .from(s.devices)
-    .where(and(eq(s.devices.orgId, orgId), gte(s.devices.lastSeenAt, new Date(seenSince)), inArray(s.devices.memberId, memberIds)));
-  t.devices = rows.map((d) => ({ ...d, lastSeenAt: d.lastSeenAt.getTime() }));
+    .where(and(eq(s.devices.orgId, orgId), gte(s.devices.lastSeenAt, new Date(seenSince)), inArray(s.devices.memberId, memberIds), isNull(s.devices.revokedAt)));
+  t.devices = rows.map(device);
+}
+
+/** Every connected computer of one member, newest activity first. Revoked ones leave the dashboard. */
+export async function loadMemberDevices(tx: Tx, t: Tables, orgId: string, memberId: string) {
+  const rows = await tx
+    .select()
+    .from(s.devices)
+    .where(and(eq(s.devices.orgId, orgId), eq(s.devices.memberId, memberId), isNull(s.devices.revokedAt)))
+    .orderBy(desc(s.devices.lastSeenAt));
+  t.devices = rows.map(device);
 }
 
 export async function loadBlocks(tx: Tx, t: Tables, orgId: string, from: number, to: number, memberIds: string[]) {
