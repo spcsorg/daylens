@@ -9,7 +9,7 @@ const ms = (d: Date | null) => (d ? d.getTime() : undefined);
 const date = (x: number | undefined) => (x === undefined ? null : new Date(x));
 
 export function emptyTables(): Tables {
-  return { orgs: [], members: [], teams: [], teamMembers: [], devices: [], clients: [], projects: [], assignments: [], blocks: [], dailyRollups: [], timesheets: [], timesheetLines: [], leave: [], auditLog: [] };
+  return { orgs: [], members: [], teams: [], teamMembers: [], devices: [], clients: [], clientAssignments: [], projects: [], assignments: [], blocks: [], dailyRollups: [], timesheets: [], timesheetLines: [], leave: [], auditLog: [] };
 }
 
 async function insertAll<T>(rows: T[], insert: (batch: T[]) => Promise<unknown>) {
@@ -26,6 +26,7 @@ export async function replaceAll(db: Db, t: Tables) {
     await insertAll(t.teamMembers, (b) => tx.insert(s.teamMembers).values(b));
     await insertAll(t.devices, (b) => tx.insert(s.devices).values(b.map((d) => ({ ...d, lastSeenAt: new Date(d.lastSeenAt) }))));
     await insertAll(t.clients, (b) => tx.insert(s.clients).values(b.map((x) => ({ ...x, archivedAt: date(x.archivedAt) }))));
+    await insertAll(t.clientAssignments, (b) => tx.insert(s.clientAssignments).values(b));
     await insertAll(t.projects, (b) => tx.insert(s.projects).values(b.map((x) => ({ ...x, archivedAt: date(x.archivedAt) }))));
     await insertAll(t.assignments, (b) => tx.insert(s.assignments).values(b));
     await insertAll(t.blocks, (b) => tx.insert(s.blocks).values(b.map((x) => ({ ...x, start: new Date(x.start), end: new Date(x.end) }))));
@@ -67,6 +68,10 @@ export async function loadOrg(tx: Tx, adminId: string): Promise<Tables> {
   t.clients = clients.map((c) => ({ ...c, archivedAt: ms(c.archivedAt) }));
   t.projects = projects.map((p) => ({ ...p, odooId: opt(p.odooId), archivedAt: ms(p.archivedAt) }));
   return t;
+}
+
+export async function loadClientAssignments(tx: Tx, t: Tables, orgId: string) {
+  t.clientAssignments = await tx.select().from(s.clientAssignments).where(eq(s.clientAssignments.orgId, orgId));
 }
 
 export async function loadAssignments(tx: Tx, t: Tables, orgId: string) {

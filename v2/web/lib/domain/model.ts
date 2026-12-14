@@ -1,6 +1,10 @@
 /** The org data model from SRS section 6, kept independent of the database that will store it. */
 
-export type Role = "owner" | "admin" | "employee";
+export type Role = "owner" | "admin" | "employee" | "approver";
+export function roleLabel(role: Role) {
+  return role === "employee" ? "Employee" : role === "approver" ? "Approver" : "Admin";
+}
+
 export type BlockKind = "work" | "idle" | "away";
 export type TimesheetStatus = "draft" | "submitted" | "approved" | "rejected";
 
@@ -9,7 +13,7 @@ export type Org = {
   name: string;
   shortName: string;
   domains: string[];
-  entraTenantId: string;
+  entraTenantId?: string | null;
   policy: { timeZone: string; coreStart: number; coreEnd: number; workingDays: number[]; leaveTypes: string[] };
   retention: { activityMonths: number; timesheetYears: number };
 };
@@ -17,7 +21,9 @@ export type Org = {
 export type Member = {
   id: string;
   orgId: string;
-  entraObjectId: string;
+  entraObjectId?: string | null;
+  clerkSubject?: string | null;
+  approverId?: string | null;
   email: string;
   name: string;
   title: string;
@@ -29,6 +35,7 @@ export type Member = {
 
 export type Team = { id: string; orgId: string; name: string };
 export type TeamMember = { orgId: string; teamId: string; memberId: string; isAdminScope: boolean };
+export type ClientAssignment = { orgId: string; memberId: string; clientId: string };
 export type Device = { id: string; orgId: string; memberId: string; platform: "windows" | "macos" | "linux"; appVersion: string; lastSeenAt: number };
 /** An archived client or project leaves the pickers but keeps its history; neither is ever deleted. */
 export type Client = { id: string; orgId: string; name: string; code: string; aliases: string[]; domains: string[]; emailDomains: string[]; billable: boolean; archivedAt?: number };
@@ -92,6 +99,7 @@ export type Tables = {
   teamMembers: TeamMember[];
   devices: Device[];
   clients: Client[];
+  clientAssignments: ClientAssignment[];
   projects: Project[];
   assignments: Assignment[];
   blocks: Block[];

@@ -1,11 +1,11 @@
 /* Kestrel & Vale Advisory: the invented firm from the design prototype. No real people, clients or days. */
 import { addDays, dayStart, isoWeekday } from "./time";
+import type { Role } from "./model";
 
 export const ORG = {
   name: "Kestrel & Vale Advisory",
   shortName: "Kestrel & Vale",
   domain: "kestrelvale.example",
-  tenant: "00000000-0000-4000-8000-00000000c0de",
   timeZone: "Africa/Kigali",
   coreStart: 8 * 60 + 30,
   coreEnd: 17 * 60 + 30,
@@ -110,10 +110,9 @@ export type SeedMember = {
   key: string;
   name: string;
   email: string;
-  oid: string;
   team: Team;
   title: string;
-  role: "owner" | "admin" | "employee";
+  role: Role;
   adminOf: Team[];
   primary: string;
   secondary: string;
@@ -130,10 +129,9 @@ export const MEMBERS: SeedMember[] = NAMES.map((name, i) => {
     key: "m" + i,
     name,
     email: name.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/ /g, ".") + "@" + ORG.domain,
-    oid: `00000000-0000-4000-8000-${String(i + 1).padStart(12, "0")}`,
     team,
     title,
-    role: i === 35 ? "owner" : i === 6 ? "admin" : "employee",
+    role: i === 35 ? "owner" : i === 6 ? "admin" : [3, 5, 9, 18].includes(i) ? "approver" : "employee",
     adminOf: i === 6 ? ["Audit", "Tax"] : [],
     primary: i === 0 ? "lkb-aud" : primary,
     secondary: SECONDARY[team][primary === SECONDARY[team][0] ? 1 : 0],

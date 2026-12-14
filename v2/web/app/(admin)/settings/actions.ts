@@ -40,7 +40,7 @@ export async function saveMember(id: string, input: { role?: unknown; adminScope
   const adminScope = str(input.adminScope);
   return run("save the change", (s) =>
     updateMember(s, str(id), {
-      role: role === "owner" || role === "admin" || role === "employee" ? role : ("" as "employee"),
+      role: role === "owner" || role === "admin" || role === "approver" || role === "employee" ? role : ("" as "employee"),
       adminScope: adminScope === "org" || adminScope === "teams" ? adminScope : null,
       teamIds: strs(input.teamIds),
       adminTeamIds: strs(input.adminTeamIds),

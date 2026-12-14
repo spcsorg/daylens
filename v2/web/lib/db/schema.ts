@@ -1,7 +1,7 @@
 import { sql } from "drizzle-orm";
-import { boolean, check, date, index, uniqueIndex, integer, jsonb, pgEnum, pgTable, real, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import { boolean, check, date, foreignKey, index, uniqueIndex, integer, jsonb, pgEnum, pgTable, primaryKey, real, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
 
-export const role = pgEnum("member_role", ["owner", "admin", "employee"]);
+export const role = pgEnum("member_role", ["owner", "admin", "employee", "approver"]);
 export const adminScope = pgEnum("admin_scope", ["org", "teams"]);
 export const memberStatus = pgEnum("member_status", ["active", "deactivated"]);
 export const blockKind = pgEnum("block_kind", ["work", "idle", "away"]);
@@ -17,7 +17,7 @@ export const orgs = pgTable("orgs", {
   name: text().notNull(),
   shortName: text().notNull(),
   domains: text().array().notNull(),
-  entraTenantId: text().notNull().unique(),
+  entraTenantId: text().unique(),
   policy: jsonb().$type<{ timeZone: string; coreStart: number; coreEnd: number; workingDays: number[]; leaveTypes: string[] }>().notNull(),
   retention: jsonb().$type<{ activityMonths: number; timesheetYears: number }>().notNull(),
 });
@@ -27,7 +27,9 @@ export const members = pgTable(
   {
     id: id(),
     orgId: orgId(),
-    entraObjectId: text().notNull(),
+    entraObjectId: text(),
+    clerkSubject: text().unique(),
+    approverId: uuid(),
     email: text().notNull(),
     name: text().notNull(),
     title: text().notNull(),
@@ -35,7 +37,13 @@ export const members = pgTable(
     adminScope: adminScope(),
     status: memberStatus().notNull(),
   },
-  (t) => [index().on(t.orgId), uniqueIndex().on(t.orgId, t.entraObjectId)],
+  (t) => [
+    unique().on(t.orgId, t.id),
+    uniqueIndex().on(t.orgId, t.entraObjectId),
+    uniqueIndex("members_org_email").on(t.orgId, sql`lower(btrim(${t.email}))`),
+    foreignKey({ columns: [t.orgId, t.approverId], foreignColumns: [t.orgId, t.id] }),
+    check("members_no_self_approval", sql`${t.approverId} <> ${t.id}`),
+  ],
 );
 
 /** Dev sign-in sessions now; the same shape as Auth.js database sessions, so its adapter can own them later. */
@@ -45,17 +53,23 @@ export const sessions = pgTable("sessions", {
   expires: at().notNull(),
 });
 
-export const teams = pgTable("teams", { id: id(), orgId: orgId(), name: text().notNull() }, (t) => [index().on(t.orgId)]);
+export const teams = pgTable("teams", { id: id(), orgId: orgId(), name: text().notNull() }, (t) => [unique().on(t.orgId, t.id)]);
 
 export const teamMembers = pgTable(
   "team_members",
   {
     orgId: orgId(),
-    teamId: uuid().notNull().references(() => teams.id, { onDelete: "cascade" }),
-    memberId: memberId(),
+    teamId: uuid().notNull(),
+    memberId: uuid().notNull(),
     isAdminScope: boolean().notNull(),
   },
-  (t) => [index().on(t.teamId), index().on(t.memberId)],
+  (t) => [
+    primaryKey({ columns: [t.orgId, t.teamId, t.memberId] }),
+    index().on(t.teamId),
+    index().on(t.memberId),
+    foreignKey({ columns: [t.orgId, t.teamId], foreignColumns: [teams.orgId, teams.id] }).onDelete("cascade"),
+    foreignKey({ columns: [t.orgId, t.memberId], foreignColumns: [members.orgId, members.id] }).onDelete("cascade"),
+  ],
 );
 
 export const devices = pgTable(
@@ -84,7 +98,17 @@ export const clients = pgTable(
     billable: boolean().notNull(),
     archivedAt: at(),
   },
-  (t) => [index().on(t.orgId), uniqueIndex("clients_org_id_code_index").on(t.orgId, sql`lower(${t.code})`)],
+  (t) => [unique().on(t.orgId, t.id), uniqueIndex("clients_org_id_code_index").on(t.orgId, sql`lower(${t.code})`)],
+);
+
+export const clientAssignments = pgTable(
+  "client_assignments",
+  { orgId: orgId(), memberId: uuid().notNull(), clientId: uuid().notNull() },
+  (t) => [
+    primaryKey({ columns: [t.orgId, t.memberId, t.clientId] }),
+    foreignKey({ columns: [t.orgId, t.memberId], foreignColumns: [members.orgId, members.id] }).onDelete("cascade"),
+    foreignKey({ columns: [t.orgId, t.clientId], foreignColumns: [clients.orgId, clients.id] }).onDelete("cascade"),
+  ],
 );
 
 export const projects = pgTable(
@@ -92,7 +116,7 @@ export const projects = pgTable(
   {
     id: id(),
     orgId: orgId(),
-    clientId: uuid().notNull().references(() => clients.id, { onDelete: "cascade" }),
+    clientId: uuid().notNull(),
     name: text().notNull(),
     code: text().notNull(),
     keywords: text().array().notNull(),
@@ -100,7 +124,11 @@ export const projects = pgTable(
     odooId: integer(),
     archivedAt: at(),
   },
-  (t) => [index().on(t.orgId), uniqueIndex("projects_org_id_code_index").on(t.orgId, sql`lower(${t.code})`)],
+  (t) => [
+    unique().on(t.orgId, t.id),
+    uniqueIndex("projects_org_id_code_index").on(t.orgId, sql`lower(${t.code})`),
+    foreignKey({ columns: [t.orgId, t.clientId], foreignColumns: [clients.orgId, clients.id] }).onDelete("cascade"),
+  ],
 );
 
 export const assignments = pgTable(
@@ -108,14 +136,17 @@ export const assignments = pgTable(
   {
     id: id(),
     orgId: orgId(),
-    projectId: uuid().notNull().references(() => projects.id, { onDelete: "cascade" }),
-    memberId: uuid().references(() => members.id, { onDelete: "cascade" }),
-    teamId: uuid().references(() => teams.id, { onDelete: "cascade" }),
+    projectId: uuid().notNull(),
+    memberId: uuid(),
+    teamId: uuid(),
     startsAt: date({ mode: "string" }),
     endsAt: date({ mode: "string" }),
   },
   (t) => [
     index().on(t.projectId),
+    foreignKey({ columns: [t.orgId, t.projectId], foreignColumns: [projects.orgId, projects.id] }).onDelete("cascade"),
+    foreignKey({ columns: [t.orgId, t.memberId], foreignColumns: [members.orgId, members.id] }).onDelete("cascade"),
+    foreignKey({ columns: [t.orgId, t.teamId], foreignColumns: [teams.orgId, teams.id] }).onDelete("cascade"),
     check("assignments_one_assignee", sql`(${t.memberId} is null) <> (${t.teamId} is null)`),
     check("assignments_dates_in_order", sql`${t.endsAt} is null or ${t.startsAt} is null or ${t.endsAt} >= ${t.startsAt}`),
   ],

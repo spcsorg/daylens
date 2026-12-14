@@ -8,7 +8,7 @@ import { connect } from "@/lib/db/client";
 import { backupDb, restoreDb } from "@/lib/db/ops";
 import { freshDatabase, NOW, seededDatabase } from "./db";
 
-const TABLES = ["orgs", "members", "teams", "team_members", "devices", "clients", "projects", "assignments", "blocks", "daily_rollups", "timesheets", "timesheet_lines", "audit_log"];
+const TABLES = ["orgs", "members", "teams", "team_members", "devices", "clients", "client_assignments", "projects", "assignments", "blocks", "daily_rollups", "timesheets", "timesheet_lines", "audit_log"];
 const cleanup: (() => Promise<void>)[] = [];
 
 afterAll(async () => {

@@ -2,6 +2,7 @@
 
 import { useCallback, useState, useTransition } from "react";
 import type { Settings, SettingsMember } from "@/lib/data/queries";
+import { roleLabel } from "@/lib/domain/model";
 import { coreHours, initials } from "@/lib/format";
 import { Dialog, Field, ToastView, useToast, type Toast } from "../../ui/controls";
 import { Icon } from "../../ui/Icon";
@@ -155,8 +156,8 @@ export function PolicyTab({ data }: { data: Settings }) {
 }
 
 function roleText(m: SettingsMember, teams: Map<string, string>) {
-  if (m.role === "owner") return "Owner";
-  if (m.role === "employee") return "Employee";
+  if (m.role === "owner") return "Admin · whole firm and settings";
+  if (m.role !== "admin") return roleLabel(m.role);
   return m.adminScope === "org" ? "Admin · whole firm" : `Admin · ${m.adminTeamIds.map((id) => teams.get(id)).sort().join(", ") || "no teams"}`;
 }
 
@@ -250,7 +251,7 @@ function MemberDialog({ member, data, onClose, notify }: { member: SettingsMembe
     return (
       <Dialog title={`Deactivate ${member.name}?`} onClose={() => setConfirm(false)} onSubmit={toggleActive}>
         <p className="muted">
-          {name} leaves People, Timesheets and Attendance{member.role === "employee" ? "" : " and can’t open the dashboard"}. Their history stays, and you can reactivate them here.
+          {name} leaves People, Timesheets and Attendance{member.role === "owner" || member.role === "admin" ? " and can’t open the dashboard" : ""}. Their history stays, and you can reactivate them here.
         </p>
         <div className="dialog-actions">
           <button type="button" className="btn quiet small" onClick={() => setConfirm(false)}>Cancel</button>
@@ -265,9 +266,10 @@ function MemberDialog({ member, data, onClose, notify }: { member: SettingsMembe
       <p className="muted" style={{ marginTop: -8 }}>{member.email}{member.active ? "" : " · Deactivated"}</p>
       <Field label="Role" error={fields.role}>
         <select className="field" value={role} onChange={(e) => setRole(e.target.value as SettingsMember["role"])} aria-invalid={!!fields.role}>
-          <option value="employee">Employee: uses the Daylens app</option>
-          <option value="admin">Admin: sees and reviews people in their scope</option>
-          <option value="owner">Owner: sees everyone and changes settings</option>
+          <option value="employee">Employee</option>
+          <option value="approver">Approver</option>
+          <option value="admin">Admin · whole firm or chosen teams</option>
+          <option value="owner">Admin · whole firm and settings</option>
         </select>
       </Field>
       {role === "admin" && (

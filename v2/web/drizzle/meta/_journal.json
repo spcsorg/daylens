@@ -64,6 +64,13 @@
       "when": 1795790554746,
       "tag": "0008_leave_settings_policies",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797263075234,
+      "tag": "0009_enterprise_directory",
+      "breakpoints": true
     }
   ]
 }

@@ -1,4 +1,4 @@
-import type { DailyRollup, Org, Tables, TimesheetStatus } from "../domain/model";
+import { roleLabel, type DailyRollup, type Org, type Tables, type TimesheetStatus } from "../domain/model";
 import { coreSecondsPerDay } from "../domain/rollup";
 import { addDays, dayStart, datesBetween, DAY_MS, isoWeekday, localDate, mondayOf } from "../domain/time";
 import { timeline, totalsBy } from "../domain/timeline";
@@ -29,8 +29,8 @@ function rollups(t: Tables, orgId: string, { from, to }: Range, members: Set<str
   return t.dailyRollups.filter((r) => r.orgId === orgId && r.date >= from && r.date <= to && members.has(r.memberId));
 }
 
-function teamsByMember(t: Tables, orgId: string) {
-  const names = new Map(t.teams.filter((x) => x.orgId === orgId).map((x) => [x.id, x.name]));
+function teamsByMember(t: Tables, orgId: string, teamIds: string[] | null = null) {
+  const names = new Map(t.teams.filter((x) => x.orgId === orgId && (!teamIds || teamIds.includes(x.id))).map((x) => [x.id, x.name]));
   const out = new Map<string, string[]>();
   for (const l of t.teamMembers) if (names.has(l.teamId)) out.set(l.memberId, [...(out.get(l.memberId) ?? []), names.get(l.teamId)!]);
   return out;
@@ -60,6 +60,32 @@ export function me(t: Tables, session: Session | null) {
 }
 
 export type Me = ReturnType<typeof me>;
+
+/** Direct client assignments are independent of project work and team membership. */
+export function directory(t: Tables, session: Session) {
+  const access = requireAdmin(t, session);
+  const { org, teamIds } = access;
+  const members = membersInScope(t, access).sort((a, b) => a.name.localeCompare(b.name));
+  const approvers = new Map(members.filter((m) => m.role === "approver").map((m) => [m.id, m.name]));
+  const teams = teamsByMember(t, org.id, teamIds);
+  const assigned = new Map(members.map((m) => [m.id, new Set<string>()]));
+  for (const a of t.clientAssignments) if (a.orgId === org.id) assigned.get(a.memberId)?.add(a.clientId);
+  const visible = new Set([...assigned.values()].flatMap((ids) => [...ids]));
+  const clients = t.clients
+    .filter((c) => c.orgId === org.id && !c.archivedAt && (!teamIds || visible.has(c.id)))
+    .map(({ id, name }) => ({ id, name }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+  const people = members.map((m) => ({
+    id: m.id,
+    name: m.name,
+    email: m.email,
+    role: roleLabel(m.role),
+    teams: (teams.get(m.id) ?? []).sort(),
+    approver: m.approverId ? approvers.get(m.approverId) ?? null : null,
+    clients: clients.filter((c) => assigned.get(m.id)?.has(c.id)),
+  }));
+  return { orgName: org.name, people, clients };
+}
 
 export type OverviewArgs = Range & { teamId?: string; clientId?: string; projectId?: string; billable?: boolean };
 

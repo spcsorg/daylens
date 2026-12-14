@@ -1,4 +1,5 @@
 import { devSignInEnabled, signInChoices } from "@/lib/auth";
+import { roleLabel } from "@/lib/domain/model";
 import { initials } from "@/lib/format";
 import { signIn } from "../actions";
 import { Empty } from "../ui/parts";
@@ -9,7 +10,7 @@ export default async function SignIn() {
   if (!devSignInEnabled()) {
     return (
       <main className="signin">
-        <Empty lede="Sign-in isn’t set up here" line="Daylens Enterprise signs people in with their work Microsoft account. That arrives with the Entra sign-in; this server only has the dev sign-in, and it’s off." />
+        <Empty lede="Sign-in isn’t set up here" line="Dev sign-in is turned off on this server." />
       </main>
     );
   }
@@ -17,7 +18,7 @@ export default async function SignIn() {
   return (
     <main className="signin">
       <h1>Dev sign-in</h1>
-      <p className="muted">Pick someone from the invented firm. Only owners and admins can open the dashboard; picking anyone else shows what they would see.</p>
+      <p className="muted">Choose someone from the sample firm. Only admins can open the dashboard.</p>
       {choices.length === 0 && <Empty lede="No one to sign in as" line="Seed the database first: npm run db:seed." />}
       <div>
         {choices.map((c) => (
@@ -27,7 +28,7 @@ export default async function SignIn() {
               <span className="app-row-text">
                 <span className="app-row-name">{c.name}</span>
                 <span className="app-row-detail">
-                  {c.title} · {c.role === "owner" ? "Owner" : c.role === "admin" ? "Admin" : "Employee"} · {c.org}
+                  {c.title} · {roleLabel(c.role)} · {c.org}
                 </span>
               </span>
             </button>

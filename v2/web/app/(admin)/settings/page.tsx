@@ -12,7 +12,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
   const tab = params.tab === "members" ? "members" : "policy";
   return (
     <>
-      <Header title="Settings" sub={data.canEdit ? "Firm policy, people and roles" : "Only an owner can change these. You can see them."} />
+      <Header title="Settings" sub={data.canEdit ? "Firm policy, people and roles" : "You have read-only access to these settings."} />
       <div className="scroll">
         <nav className="settings-tabs" aria-label="Settings">
           <Link href="/settings" aria-current={tab === "policy" ? "page" : undefined}>Policy</Link>

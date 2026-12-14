@@ -1,0 +1,99 @@
+import { randomUUID } from "node:crypto";
+import { sql } from "drizzle-orm";
+import { afterAll, beforeAll, expect, it } from "vitest";
+import { getDirectory } from "@/lib/data";
+import { AccessError } from "@/lib/data/access";
+import { asAdmin } from "@/lib/db/client";
+import { seededDatabase } from "./db";
+
+let env: Awaited<ReturnType<typeof seededDatabase>>;
+const member = (name: string) => env.tables.members.find((m) => m.name === name)!;
+const directory = (name: string) => getDirectory({ memberId: member(name).id }, env.db);
+const otherOrg = randomUUID();
+const otherOwner = randomUUID();
+const otherClient = randomUUID();
+const client = randomUUID();
+
+beforeAll(async () => {
+  env = await seededDatabase();
+  const { pool } = env;
+  const grace = member("Grace Mukamana");
+  await pool.query("insert into orgs (id, name, short_name, domains, policy, retention) values ($1, 'Other firm', 'Other', '{}', '{}', '{}')", [otherOrg]);
+  await pool.query(`insert into members (id, org_id, email, name, title, role, status, clerk_subject)
+    values ($1, $2, $3, 'Other owner', 'Partner', 'owner', 'active', 'user_other')`, [otherOwner, otherOrg, grace.email]);
+  await pool.query(`insert into clients (id, org_id, name, code, aliases, domains, billable) values
+    ($1, $2, 'Fern Books', 'FERN', '{}', '{}', true), ($3, $4, 'Other client', 'FERN', '{}', '{}', true)`,
+    [client, grace.orgId, otherClient, otherOrg]);
+  await pool.query("delete from client_assignments where member_id = $1", [grace.id]);
+  await pool.query(`insert into client_assignments (org_id, member_id, client_id) values
+    ($1, $2, $3), ($1, $4, $3), ($5, $6, $7)`,
+    [grace.orgId, grace.id, client, member("Tomás Herrera").id, otherOrg, otherOwner, otherClient]);
+});
+
+afterAll(async () => {
+  await env.pool.end();
+  await env.drop();
+});
+
+it("gives each sample team one approver and names that approver for each employee", async () => {
+  const { people } = await directory("Paul Mwangi");
+  for (const team of env.tables.teams) {
+    const rows = people.filter((p) => p.teams.includes(team.name));
+    const approvers = rows.filter((p) => p.role === "Approver");
+    expect(approvers, team.name).toHaveLength(1);
+    for (const employee of rows.filter((p) => p.role === "Employee")) {
+      expect(employee.approver, employee.name).toBe(approvers[0]!.name);
+    }
+  }
+});
+
+it("shows direct client assignments separately from project work and keeps each directory in its organisation", async () => {
+  const grace = member("Grace Mukamana");
+  const { people, clients } = await directory("Paul Mwangi");
+  expect(people.find((p) => p.id === grace.id)).toEqual({
+    id: grace.id, name: grace.name, email: grace.email, role: "Employee", teams: ["Audit"],
+    approver: expect.any(String), clients: [{ id: client, name: "Fern Books" }],
+  });
+  expect(people.find((p) => p.name === "Paul Mwangi")?.role).toBe("Admin");
+  expect(people.some((p) => p.id === otherOwner)).toBe(false);
+  expect(clients.some((c) => c.id === otherClient)).toBe(false);
+  const other = await getDirectory({ memberId: otherOwner }, env.db);
+  expect(other.orgName).toBe("Other firm");
+  expect(other.people.map((p) => p.id)).toEqual([otherOwner]);
+  expect(other.clients).toEqual([{ id: otherClient, name: "Other client" }]);
+});
+
+it("limits a team admin's directory and client assignment rows to the same people", async () => {
+  const { people } = await directory("Diane Ingabire");
+  expect(people.some((p) => p.id === member("Grace Mukamana").id)).toBe(true);
+  expect(people.some((p) => p.id === member("Tomás Herrera").id)).toBe(false);
+  const rows = await asAdmin(env.db, member("Diane Ingabire").id, (tx) =>
+    tx.execute(sql`select member_id from client_assignments where client_id in (${client}, ${otherClient})`));
+  expect(rows.rows).toEqual([{ member_id: member("Grace Mukamana").id }]);
+});
+
+it("does not give employees or approvers admin access, even through a direct client query", async () => {
+  const approver = env.tables.members.find((m) => m.role === "approver")!;
+  for (const name of ["Grace Mukamana", approver.name]) {
+    await expect(directory(name)).rejects.toThrow(AccessError);
+    const rows = await asAdmin(env.db, member(name).id, (tx) => tx.execute(sql`select id from clients`));
+    expect(rows.rows).toEqual([]);
+  }
+});
+
+it("rejects duplicate assignments and cross-organisation clients, members and approvers in Postgres", async () => {
+  const { pool } = env;
+  const grace = member("Grace Mukamana");
+  const assign = (person: string, account: string) =>
+    pool.query("insert into client_assignments (org_id, member_id, client_id) values ($1, $2, $3)", [grace.orgId, person, account]);
+  await expect(assign(grace.id, client)).rejects.toMatchObject({ code: "23505" });
+  await expect(assign(grace.id, otherClient)).rejects.toMatchObject({ code: "23503" });
+  await expect(assign(otherOwner, client)).rejects.toMatchObject({ code: "23503" });
+  await expect(pool.query("update members set approver_id = $1 where id = $2", [otherOwner, grace.id])).rejects.toMatchObject({ code: "23503" });
+});
+
+it("keeps normalised emails unique within a firm and sign-in identities unique across firms", async () => {
+  const grace = member("Grace Mukamana");
+  await expect(env.pool.query("update members set email = $1 where id = $2", [` ${grace.email.toUpperCase()} `, member("Eric Nkurunziza").id])).rejects.toMatchObject({ code: "23505" });
+  await expect(env.pool.query("update members set clerk_subject = 'user_other' where id = $1", [grace.id])).rejects.toMatchObject({ code: "23505" });
+});
