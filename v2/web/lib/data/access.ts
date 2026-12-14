@@ -1,6 +1,6 @@
 import type { Member, Org, Tables } from "../domain/model";
 
-/** Who a session belongs to. The dev sign-in writes it today; Auth.js with Microsoft Entra ID will later. */
+/** The member a signed-in session belongs to. */
 export type Session = { memberId: string };
 
 export class AccessError extends Error {}
@@ -16,7 +16,7 @@ export function requireAdmin(t: Tables, session: Session | null): Access {
   if (!session) throw new AccessError("Not signed in");
   const member = t.members.find((m) => m.id === session.memberId);
   if (!member || member.status !== "active") throw new AccessError("You’re not a member of this organisation");
-  if (member.role === "employee") throw new AccessError("Only admins can open the dashboard");
+  if (member.role !== "owner" && member.role !== "admin") throw new AccessError("Only admins can open the dashboard");
   const org = t.orgs.find((o) => o.id === member.orgId);
   if (!org) throw new AccessError("You’re not a member of this organisation");
   if (member.role === "owner" || member.adminScope === "org") return { org, member, teamIds: null };

@@ -1,5 +1,14 @@
 # DayLens Enterprise SRS v0.1
 
+## Launch direction
+
+These decisions take precedence over the earlier draft below.
+
+- Employees and Approvers have no admin access. An Admin can manage the whole organisation or selected teams. At least one active Admin must have access to the whole firm and settings. Internally, that role is called `owner`.
+- Postgres checks that team memberships, named approvers and client and project assignments stay within one organisation. Work email is unique within the organisation, ignoring case and surrounding spaces. Each linked Clerk subject identifies one member. Entra IDs are optional.
+- Postgres limits member and direct client assignment rows to an admin’s scope. The client catalogue remains available to admins across the firm. In the directory, an organisation admin sees all active clients. A team admin sees only active clients directly assigned to active people in scope. Project assignments stay separate.
+- The directory shows an employee’s named approver only when that person is an active Approver in the admin’s scope.
+
 Version 0.1, 27 Nov 2026. Owner: Christian Tonny. Status: draft for the dev team.
 
 Targets: public beta Tue 29 Dec 2026, general launch Tue 26 Jan 2027. Launch customer: Andersen Rwanda.

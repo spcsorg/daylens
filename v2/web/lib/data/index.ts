@@ -1,8 +1,8 @@
 import { addDays, dayStart, datesBetween, DAY_MS, mondayOf } from "../domain/time";
 import { appDb, asAdmin, type Db } from "../db/client";
-import { loadAssignments, loadBlocks, loadDevices, loadFirstDays, loadLastReview, loadLeave, loadOrg, loadRollups, loadTimesheet, loadTimesheets, loadWaiting } from "../db/store";
+import { loadAssignments, loadBlocks, loadClientAssignments, loadDevices, loadFirstDays, loadLastReview, loadLeave, loadOrg, loadRollups, loadTimesheet, loadTimesheets, loadWaiting } from "../db/store";
 import { AccessError, membersInScope, requireAdmin, requireMemberInScope, type Session } from "./access";
-import { attendance, catalog, me, overview, people, person, settings, timesheetQueue, timesheetReview, type AttendanceArgs, type OverviewArgs, type PeopleArgs, type Range } from "./queries";
+import { attendance, catalog, directory, me, overview, people, person, settings, timesheetQueue, timesheetReview, type AttendanceArgs, type OverviewArgs, type PeopleArgs, type Range } from "./queries";
 
 export { approveTimesheets, rejectTimesheet, reopenTimesheet } from "./review";
 export { recordLeave, removeLeave, updateLeave } from "./leave";
@@ -24,6 +24,15 @@ export function getMe(session: Session, db: Db = appDb()) {
     const access = requireAdmin(t, session);
     const waiting = await loadWaiting(tx, access.org.id, membersInScope(t, access).map((m) => m.id));
     return { ...out, waitingTimesheets: waiting.reduce((a, w) => a + w.count, 0) };
+  });
+}
+
+export function getDirectory(session: Session, db: Db = appDb()) {
+  return asAdmin(db, session.memberId, async (tx) => {
+    const t = await loadOrg(tx, session.memberId);
+    const { org } = requireAdmin(t, session);
+    await loadClientAssignments(tx, t, org.id);
+    return directory(t, session);
   });
 }
 

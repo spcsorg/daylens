@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
+import { roleLabel, type Role } from "@/lib/domain/model";
 import { initials } from "@/lib/format";
 import { Icon, Mark, type IconName } from "./Icon";
 
@@ -14,7 +15,7 @@ export function Sidebar({
 }: {
   org: string;
   waiting: number;
-  admin: { name: string; role: string; scope: string[] | null };
+  admin: { name: string; role: Role; scope: string[] | null };
   signOut: () => Promise<void>;
 }) {
   const path = usePathname();
@@ -36,7 +37,8 @@ export function Sidebar({
         {org}
       </div>
       {nav("/overview", "Overview", "overview")}
-      {nav("/people", "People", "people")}
+      {nav("/people", "People report", "overview")}
+      {nav("/directory", "People & clients", "people")}
       {nav("/clients", "Clients and projects", "briefcase")}
       {nav("/timesheets", "Timesheets", "timesheet", waiting)}
       {nav("/attendance", "Attendance and leave", "calendar")}
@@ -53,7 +55,7 @@ export function Sidebar({
           <span>
             <b>{admin.name}</b>
             <small>
-              {admin.role === "owner" ? "Owner" : "Admin"} · {admin.scope ? admin.scope.join(", ") : "Whole firm"}
+              {roleLabel(admin.role)} · {admin.scope ? admin.scope.join(", ") : "Whole firm"}
             </small>
           </span>
         </button>

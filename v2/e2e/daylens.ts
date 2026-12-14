@@ -58,9 +58,16 @@ export async function close(d: Daylens): Promise<void> {
 // The window's content at the fixtures' size, measured from inside the page.
 export async function sized(d: Daylens): Promise<void> {
   const { width, height } = fixtures.window
-  await d.app.evaluate(({ BrowserWindow }, s) => BrowserWindow.getAllWindows()[0]!.setContentSize(s.width, s.height), { width, height })
-  await expect.poll(() => d.window.evaluate(() => [window.innerWidth, window.innerHeight])).toEqual([width, height])
+  // macOS can restore the launch size while the window is first appearing.
   await expect.poll(() => d.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.isVisible())).toBe(true)
+  await expect.poll(async () => {
+    await d.app.evaluate(({ BrowserWindow }, s) => {
+      const win = BrowserWindow.getAllWindows()[0]!
+      const [w, h] = win.getContentSize()
+      if (w !== s.width || h !== s.height) win.setContentSize(s.width, s.height)
+    }, { width, height })
+    return d.window.evaluate(() => [window.innerWidth, window.innerHeight])
+  }).toEqual([width, height])
   await d.window.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
 }
 

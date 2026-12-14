@@ -18,10 +18,10 @@ export type MemberInput = { role: Role; adminScope: "org" | "teams" | null; team
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const hhmm = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
 const days = (xs: number[]) => xs.map((d) => WEEKDAYS[d - 1]).join(", ");
-const first = (name: string) => name.split(" ")[0];
+const LAST_ADMIN = "Give another admin access to settings first.";
 
 function requireOwner(access: Access) {
-  if (access.member.role !== "owner") throw new AccessError("Only an owner can change settings");
+  if (access.member.role !== "owner") throw new AccessError("You need admin access to the whole firm and settings");
 }
 
 function validZone(zone: string) {
@@ -101,7 +101,7 @@ export function updateMember(session: Session, id: string, input: MemberInput, d
     const member = findMember(t, access, id);
     const teams = new Map(t.teams.filter((x) => x.orgId === access.org.id).map((x) => [x.id, x.name]));
     const errors: Fields = {};
-    if (!["owner", "admin", "employee"].includes(input.role)) errors.role = "Pick a role.";
+    if (!["owner", "admin", "employee", "approver"].includes(input.role)) errors.role = "Pick a role.";
     const adminScope = input.role === "admin" ? input.adminScope : null;
     if (input.role === "admin" && adminScope !== "org" && adminScope !== "teams") errors.adminScope = "Pick what they admin.";
     const adminTeamIds = adminScope === "teams" ? [...new Set(input.adminTeamIds)] : [];
@@ -109,7 +109,7 @@ export function updateMember(session: Session, id: string, input: MemberInput, d
     if (teamIds.some((x) => !teams.has(x))) errors.teams = "One of those teams no longer exists. Reload and try again.";
     if (adminScope === "teams" && !adminTeamIds.length) errors.adminScope = "Pick at least one team they admin.";
     if (member.role === "owner" && input.role !== "owner" && member.status === "active" && !otherActiveOwner(t, access, id)) {
-      errors.role = `${first(member.name)} is the only owner. Make someone else an owner first.`;
+      errors.role = LAST_ADMIN;
     }
     if (Object.keys(errors).length) throw new ValidationError(errors);
 
@@ -137,9 +137,9 @@ export function setMemberActive(session: Session, id: string, active: boolean, d
     requireOwner(access);
     const member = findMember(t, access, id);
     if (member.status === (active ? "active" : "deactivated")) return;
-    if (!active && id === access.member.id) throw new ValidationError({ form: "You can’t deactivate yourself. Ask another owner." });
+    if (!active && id === access.member.id) throw new ValidationError({ form: "You can’t deactivate yourself. Ask another admin with access to settings." });
     if (!active && member.role === "owner" && !otherActiveOwner(t, access, id)) {
-      throw new ValidationError({ form: `${first(member.name)} is the only owner. Make someone else an owner first.` });
+      throw new ValidationError({ form: LAST_ADMIN });
     }
     await audit(tx, access, active ? "member.reactivated" : "member.deactivated", `member:${id}`);
     const changed = await tx.update(s.members).set({ status: active ? "active" : "deactivated" }).where(and(eq(s.members.id, id), eq(s.members.orgId, access.org.id))).returning({ id: s.members.id });

@@ -205,7 +205,7 @@ describe("settings", () => {
     const paul = id("Paul Mwangi");
     const audit = env.tables.teams.find((t) => t.name === "Audit")!.id;
     await expect(setMemberActive(as("Paul Mwangi"), paul, false, env.db)).rejects.toThrow(ValidationError);
-    await expect(updateMember(as("Paul Mwangi"), paul, { role: "admin", adminScope: "org", teamIds: [audit], adminTeamIds: [] }, env.db)).rejects.toThrow(/only owner/);
+    await expect(updateMember(as("Paul Mwangi"), paul, { role: "admin", adminScope: "org", teamIds: [audit], adminTeamIds: [] }, env.db)).rejects.toThrow("Give another admin access to settings first.");
 
     const demoted = pgError(asAdmin(env.db, paul, (tx) => tx.update(s.members).set({ role: "employee" }).where(sql`id = ${paul}`)));
     expect(await demoted).toMatch(/at least one active owner/);

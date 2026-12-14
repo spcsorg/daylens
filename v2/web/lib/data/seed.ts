@@ -11,12 +11,13 @@ export function seedTables(now: number, weeks = 4): Tables {
   const ids = new Map<string, string>();
   const id = (key: string) => ids.get(key) ?? (ids.set(key, randomUUID()), ids.get(key)!);
   const orgId = id("org");
+  const clientOf = new Map(PROJECTS.map((p) => [p.key, p.client]));
+  const approvers = new Map(MEMBERS.filter((m) => m.role === "approver").map((m) => [m.team, id(m.key)]));
   const org: Org = {
     id: orgId,
     name: ORG.name,
     shortName: ORG.shortName,
     domains: [ORG.domain],
-    entraTenantId: ORG.tenant,
     policy: {
       timeZone: ORG.timeZone,
       coreStart: ORG.coreStart,
@@ -34,7 +35,7 @@ export function seedTables(now: number, weeks = 4): Tables {
     members: MEMBERS.map((m) => ({
       id: id(m.key),
       orgId,
-      entraObjectId: m.oid,
+      approverId: m.role === "employee" ? approvers.get(m.team) : undefined,
       email: m.email,
       name: m.name,
       title: m.title,
@@ -54,6 +55,11 @@ export function seedTables(now: number, weeks = 4): Tables {
       appVersion: "2.0.0-beta.1",
       lastSeenAt: m.activeNow ? now - Math.floor(rng(i)() * 4) * 60_000 : now - 3 * 3_600_000,
     })),
+    clientAssignments: MEMBERS.flatMap((m) =>
+      [...new Set([clientOf.get(m.primary), clientOf.get(m.secondary)])]
+        .filter((key) => key !== "int")
+        .map((key) => ({ orgId, memberId: id(m.key), clientId: id("client_" + key) })),
+    ),
     assignments: PROJECTS.filter((p) => p.client !== "int").flatMap((p) =>
       TEAMS.filter((team) => MEMBERS.some((m) => m.team === team && m.primary === p.key)).map((team) => ({
         id: randomUUID(),
@@ -103,7 +109,6 @@ export function seedTables(now: number, weeks = 4): Tables {
     (who === noActivity.memberId && date === noActivity.date) || t.leave.some((l) => l.memberId === who && l.startsOn <= date && l.endsOn >= date);
   const dates = datesBetween(addDays(thisWeek, -7 * weeks), today);
   const graceDate = graceDateFor(today);
-  const clientOf = new Map(PROJECTS.map((p) => [p.key, p.client]));
   const owner = id(MEMBERS.find((m) => m.role === "owner")!.key);
 
   for (const [i, m] of MEMBERS.entries()) {
