@@ -34,8 +34,8 @@ const GAP_TEXT: Record<GapReason, string> = {
   nothing: 'Nothing recorded',
 }
 
-function factsSummary(h: HourRow, rec: RecordingView | null, stopped: boolean): string {
-  if (h.current) return h.recorded_until_ms ? `Recorded until ${clock(h.recorded_until_ms)}.` : stopped ? 'Not recording.' : rec?.pause ? 'Paused.' : 'Recording now.'
+function factsSummary(h: HourRow, stopped: boolean): string {
+  if (h.current) return h.recorded_until_ms ? `Recorded until ${clock(h.recorded_until_ms)}.` : stopped ? 'Not recording.' : ''
   return h.facts.titles.slice(0, 2).join(', ')
 }
 
@@ -89,14 +89,14 @@ export function Today({ nav, setNav, shell, rec, onMark }: { nav: TodayNav; setN
       <div className="today-notice">
         <StatusNotice shell={shell} rec={rec} />
       </div>
-      {scope === 'day' && <DayList key={nav.date} nav={nav} setNav={setNav} rec={rec} stopped={recordingState(shell, rec) === 'stopped'} onMark={onMark} />}
+      {scope === 'day' && <DayList key={nav.date} nav={nav} setNav={setNav} stopped={recordingState(shell, rec) === 'stopped'} onMark={onMark} />}
       {scope === 'week' && <WeekGrid start={ws} setNav={setNav} onMark={onMark} />}
       {scope === 'month' && <MonthGrid month={monthOf(date)} setNav={setNav} onMark={onMark} />}
     </>
   )
 }
 
-function DayList({ nav, setNav, rec, stopped, onMark }: { nav: TodayNav; setNav: (n: TodayNav) => void; rec: RecordingView | null; stopped: boolean; onMark: (name: string) => void }) {
+function DayList({ nav, setNav, stopped, onMark }: { nav: TodayNav; setNav: (n: TodayNav) => void; stopped: boolean; onMark: (name: string) => void }) {
   const { data } = useQuery({ q: 'day', date: nav.date }, { live: true })
   const scroller = useRef<HTMLDivElement>(null)
   const scrolledFor = useRef<string | null>(null)
@@ -122,7 +122,6 @@ function DayList({ nav, setNav, rec, stopped, onMark }: { nav: TodayNav; setNav:
               key={r.h.start_ms}
               h={r.h}
               day={day}
-              rec={rec}
               stopped={stopped}
               open={nav.openHour === r.h.start_ms}
               onToggle={() => setNav({ ...nav, openHour: nav.openHour === r.h.start_ms ? null : r.h.start_ms })}
@@ -151,7 +150,7 @@ function LeftOff({ today }: { today: string }) {
   )
 }
 
-function HourItem({ h, day, rec, stopped, open, onToggle, onMark }: { h: HourRow; day: DayView; rec: RecordingView | null; stopped: boolean; open: boolean; onToggle: () => void; onMark: (name: string) => void }) {
+function HourItem({ h, day, stopped, open, onToggle, onMark }: { h: HourRow; day: DayView; stopped: boolean; open: boolean; onToggle: () => void; onMark: (name: string) => void }) {
   const kind = kindOf(h)
   const history = kind === 'filled' ? historyLines(h) : null
   const note = [history?.where, h.edited ? 'Edited' : null].filter(Boolean).join(' · ') || null
@@ -164,7 +163,7 @@ function HourItem({ h, day, rec, stopped, open, onToggle, onMark }: { h: HourRow
         kind={kind}
         current={h.current}
         title={title}
-        summary={h.summary ?? (history ? history.summary : factsSummary(h, rec, stopped))}
+        summary={h.summary ?? (history ? history.summary : factsSummary(h, stopped))}
         apps={h.facts.apps}
         note={note}
         open={open}

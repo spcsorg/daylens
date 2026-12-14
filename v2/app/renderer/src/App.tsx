@@ -96,7 +96,7 @@ function Shell() {
 
   return (
     <div className="window">
-      <Sidebar screen={screen} onScreen={go} />
+      <Sidebar screen={screen} onScreen={go} paused={!!rec?.pause} />
       <main className="main">
         {screen === 'today' && <Today nav={todayNav} setNav={setTodayNav} shell={shell} rec={rec} onMark={onMark} />}
         {screen === 'apps' && <Apps nav={appsNav} setNav={setAppsNav} firstDay={rec?.first_day ?? null} onMark={onMark} />}
