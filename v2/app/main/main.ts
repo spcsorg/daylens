@@ -2,7 +2,7 @@
 // in their own processes, and routes the interface's actions. It never opens the database.
 // First, so the environment and the clock are settled before any other module reads them.
 import { TEST_BUILD, testOffsetMs } from './testEnv.ts'
-import { BrowserWindow, Menu, MessageChannelMain, Notification, Tray, app, dialog, ipcMain, nativeImage, nativeTheme, protocol, utilityProcess, type UtilityProcess } from 'electron'
+import { BrowserWindow, Menu, MessageChannelMain, Notification, Tray, app, dialog, ipcMain, nativeImage, nativeTheme, powerMonitor, protocol, utilityProcess, type UtilityProcess } from 'electron'
 import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import path from 'node:path'
@@ -18,6 +18,7 @@ import { onKeyChange, savedKey } from './ipc/ai.ts'
 import { act } from './ipc/index.ts'
 import type { Ctx } from './ipc/context.ts'
 import { appData, dataDir, MOVE_FIRST, PACKAGED_HELPER, paths, STORE } from './paths.ts'
+import { pauseReminders } from './pauseReminder.ts'
 import { loadPrefs, writePrefs, type Prefs } from './prefs.ts'
 import { createTray } from './tray.ts'
 import { installUpdate, startUpdates } from './updates.ts'
@@ -33,6 +34,7 @@ const BENCH = process.env.DAYLENS_BENCH === '1'
 const log = (line: string) => process.stderr.write(`${line}\n`)
 
 app.setName('Daylens')
+if (process.platform === 'win32' && app.isPackaged && !STORE) app.setAppUserModelId('com.daylens.desktop')
 app.setPath('userData', process.env.DAYLENS_SHELL_DIR ?? path.join(appData(), BENCH ? 'Daylens V2 Dev Shell Bench' : paths.shellName))
 
 if (!BENCH && !app.requestSingleInstanceLock()) app.exit(0)
@@ -96,9 +98,14 @@ function startReader(): void {
     if (typeof data?.id === 'number') {
       queries.get(data.id)?.(data)
       queries.delete(data.id)
-    } else if (data?.e === 'changed' && (data.kinds as string[]).some((k) => k === 'assistant_request' || k === 'connected' || k === 'reset')) void requests.refresh()
+    } else if (data?.e === 'changed') {
+      const kinds = data.kinds as string[]
+      if (kinds.some((k) => k === 'assistant_request' || k === 'connected' || k === 'reset')) void requests.refresh()
+      if (kinds.includes('pause') || kinds.includes('reset')) void refreshPause()
+    }
   })
   port2.start()
+  void refreshPause()
   reader.on('exit', (code) => {
     if (quitting) return
     log(`reader exited code=${code}`)
@@ -249,11 +256,36 @@ function clockLabel(ms: number): string {
   return new Date(ms).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
 }
 
+const currentPause = async () => (await query<RecordingView>({ q: 'recording' })).pause
+
+const refreshPause = pauseReminders(currentPause, (since, hours) => {
+  if (!Notification.isSupported()) return
+  const n = new Notification({
+    title: 'Daylens is still paused',
+    body: `Paused for ${hours} hours. Nothing is being recorded.`,
+    actions: process.platform === 'linux' ? [] : [{ type: 'button', text: 'Resume' }, { type: 'button', text: 'Keep paused' }],
+  })
+  n.on('click', showToday)
+  n.on('action', async ({ actionIndex }) => {
+    if (actionIndex !== 0) return
+    try {
+      if ((await currentPause())?.since_ms !== since) return
+      if ((await act(ctx, { a: 'resume' })).ok) return
+    } catch (err) {
+      log(`Resume failed: ${err}`)
+    }
+    void dialog.showMessageBox({ type: 'error', message: 'Daylens couldn’t resume recording.', detail: 'Try again from Settings › Recording & privacy.' })
+  })
+  n.on('failed', (_, error) => log(`Pause reminder failed: ${error}`))
+  n.show()
+  return () => n.close()
+}, log)
+
 const requests = new AssistantRequests({
   pending: () => query<AssistantRequest[]>({ q: 'assistant_requests' }),
   control: (op) => capture.request(op),
   act: (a) => act(ctx, a),
-  paused: async () => (await query<RecordingView>({ q: 'recording' })).pause !== null,
+  paused: async () => (await currentPause()) !== null,
   notify: (r) => {
     if (!Notification.isSupported()) return
     const n = new Notification({ title: `${r.assistant} asks Daylens`, body: `${describeRequest(r.change)}. Open Daylens to answer.` })
@@ -324,6 +356,7 @@ app.whenReady().then(() => {
   capture.on('activity', () => reader?.postMessage({ type: 'activity' }))
   capture.start()
   startReader()
+  powerMonitor.on('resume', refreshPause)
   // Requests filed while Daylens was closed: those still in time run or show, the rest expire.
   void requests.refresh()
   // Opened at login, Daylens starts in the menu bar; the window opens from there or from the Dock.
@@ -335,12 +368,12 @@ app.whenReady().then(() => {
       now: async () => {
         const day = await query<DayView>({ q: 'day', date: new Date().toLocaleDateString('en-CA') })
         const h = day.hours.at(-1)
-        const rec = await query<{ pause: { until_ms: number | null } | null }>({ q: 'recording' })
+        const paused = await currentPause()
         const names = h ? h.title ?? h.facts.apps.slice(0, 3).map((x) => x.name).join(' · ') : ''
         const title = h ? `${hourLabel(h.start_ms)}${names ? ` · ${names}` : ''}` : 'Daylens'
-        const summary = rec.pause ? (rec.pause.until_ms ? `Paused until ${clockLabel(rec.pause.until_ms)}` : 'Paused until you resume') : 'Recording now'
+        const summary = paused ? (paused.until_ms ? `Paused until ${clockLabel(paused.until_ms)}` : 'Paused until you resume') : ''
         const asking = (await query<AssistantRequest[]>({ q: 'assistant_requests' }).catch(() => [])).filter((r) => r.state === 'pending' && !runsWithoutAsking(r.change)).length
-        return { title, summary, paused: rec.pause, asking }
+        return { title, summary, paused, asking }
       },
       pause: async (until) => (await act(ctx, { a: 'pause', until })).ok,
       resume: async () => (await act(ctx, { a: 'resume' })).ok,

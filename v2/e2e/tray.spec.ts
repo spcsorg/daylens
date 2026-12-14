@@ -57,8 +57,11 @@ test('the tray menu: the current hour, the three pauses, deleting the last 10 mi
 
     const recording = await menu(d)
     expect(recording[0]!.label.startsWith(`${fixtures.tray.hour} · `), recording[0]!.label).toBe(true)
-    expect(recording[1]).toEqual({ label: 'Recording now', enabled: false })
-    expect(recording.slice(2)).toEqual(fixtures.tray.recording.map((label) => ({ label, enabled: true })))
+    expect(recording.slice(1)).toEqual(fixtures.tray.recording.map((label) => ({ label, enabled: true })))
+    const sidebar = d.window.getByRole('navigation')
+    const resume = sidebar.getByRole('button', { name: 'Resume' })
+    await expect(d.window.getByText('Recording now.', { exact: true })).toHaveCount(0)
+    await expect(sidebar.getByRole('button', { name: /pause|resume/i })).toHaveCount(0)
 
     for (const p of fixtures.tray.pauses) {
       const at = await click(d, p.item)
@@ -72,9 +75,13 @@ test('the tray menu: the current hour, the three pauses, deleting the last 10 mi
       const paused = await menu(d)
       expect(paused[1]!.label.startsWith(p.summary), paused[1]!.label).toBe(true)
       expect(paused.slice(2)).toEqual(['Resume', ...fixtures.tray.recording.slice(3)].map((label) => ({ label, enabled: true })))
-      await click(d, 'Resume')
+      await expect(sidebar.getByText('Paused', { exact: true })).toBeVisible()
+      await expect(d.window.getByRole('main').getByRole('button', { name: 'Resume' })).toHaveCount(0)
+      if (p.until === null) await resume.click()
+      else await click(d, 'Resume')
       await expect.poll(() => pause(d)).toBeNull()
-      expect((await menu(d))[1]!.label).toBe('Recording now')
+      await expect(resume).toHaveCount(0)
+      expect((await menu(d)).slice(1)).toEqual(recording.slice(1))
     }
 
     // Asked first, then gone from disk: no observation is left in the 10 minutes before the click.

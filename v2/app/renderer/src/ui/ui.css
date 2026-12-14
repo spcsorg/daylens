@@ -340,6 +340,14 @@
   background: var(--bg-hover);
 }
 
+.notice.paused {
+  min-height: 36px;
+  padding: 0 10px;
+  gap: 10px;
+  color: var(--text-2);
+  -webkit-app-region: no-drag;
+}
+
 .notice.paused > svg {
   color: var(--paused);
 }

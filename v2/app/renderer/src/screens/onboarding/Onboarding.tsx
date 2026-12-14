@@ -156,7 +156,7 @@ function Morning({ onBack, onDone }: { onBack?: () => void; onDone: () => void }
           {hours.map((h) => (
             <div className="morning-row" key={h.start_ms}>
               <span className="time">{hourLabel(h.start_ms)}</span>
-              <span className="names">{h.gap ? 'Nothing recorded' : factsTitle(h) || 'Recording now'}</span>
+              <span className="names">{h.gap ? 'Nothing recorded' : factsTitle(h) || 'No apps recorded'}</span>
               {h.from_history && <span className="ob-detail">From browser history</span>}
               <span className="ob-icons">
                 {h.facts.apps.slice(0, 4).map((a) => (

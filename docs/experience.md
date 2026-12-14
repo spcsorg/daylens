@@ -148,6 +148,8 @@ The current hour's title, pause options (one hour, until tomorrow, until resumed
 
 A morning note to pick up where you left off and an evening note when the day is written up. Times follow the day's start and end and can be changed in Settings.
 
+While paused, Daylens sends a reminder every two hours, even overnight. The clock starts when you pause and survives a restart. A one-hour pause ends before the first reminder. “Daylens is still paused” says “Paused for 2 hours. Nothing is being recorded.” The next says 4 hours, then 6, and so on. Click the notification to open Daylens. On macOS and Windows, **Resume** starts recording again and **Keep paused** leaves the next reminder on schedule. Linux opens Daylens, where you can resume from the sidebar.
+
 ## Onboarding
 
 Onboarding is where Daylens wins or loses a user. It must feel effortless and polished.

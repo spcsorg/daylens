@@ -27,13 +27,18 @@ export function errorText(code: string): string {
   }
 }
 
-function Notice({ kind, text, action, onAction }: { kind: 'paused' | 'problem'; text: string; action?: string; onAction?: () => void }) {
+function Notice({ kind, text, action, request }: { kind: 'paused' | 'problem'; text: string; action?: string; request?: Parameters<typeof act>[0] }) {
+  const toast = useToast()
+  const run = async (a: Parameters<typeof act>[0]) => {
+    const r = await act(a)
+    if (!r.ok) toast({ text: errorText(r.error), error: true })
+  }
   return (
     <div className={`notice ${kind}`} role="status">
       <Icon name={kind === 'paused' ? 'pause' : 'alert'} />
       <span className="grow">{text}</span>
-      {action && (
-        <button type="button" className="notice-action" onClick={onAction}>
+      {request && (
+        <button type="button" className="notice-action" onClick={() => void run(request)}>
           {action}
         </button>
       )}
@@ -67,21 +72,18 @@ export function recordingState(shell: ShellState | null, rec: RecordingView | nu
   return 'ok'
 }
 
-/** Recording status shows only when Daylens is paused or something is wrong. */
+export function PausedNotice() {
+  return <Notice kind="paused" text="Paused" action="Resume" request={{ a: 'resume' }} />
+}
+
 export function StatusNotice({ shell, rec }: { shell: ShellState | null; rec: RecordingView | null }) {
-  const toast = useToast()
   const state = recordingState(shell, rec)
-  const run = async (a: Parameters<typeof act>[0]) => {
-    const r = await act(a)
-    if (!r.ok) toast({ text: errorText(r.error), error: true })
-  }
   if (state === 'stopped' && shell?.capture_error === 'no_helper') return <Notice kind="problem" text="Daylens can’t record on Linux yet." />
   if (state === 'stopped') {
     const since = rec?.stopped_since_ms
     const text = shell?.capture_error === 'another_writer' ? 'Another copy of Daylens is recording, so this one isn’t.' : since ? `Daylens stopped recording at ${clock(since)}.` : 'Daylens stopped recording.'
-    return <Notice kind="problem" text={text} action="Restart" onAction={() => void run({ a: 'restart_capture' })} />
+    return <Notice kind="problem" text={text} action="Restart" request={{ a: 'restart_capture' }} />
   }
-  if (state === 'paused' && rec?.pause) return <Notice kind="paused" text={`${pauseText(rec.pause)} Nothing is recorded.`} action="Resume" onAction={() => void run({ a: 'resume' })} />
-  if (state === 'no_titles') return <Notice kind="problem" text="Window titles are off, so Daylens sees which app is in front but not its windows." action="Allow" onAction={() => void run({ a: 'open_settings_privacy' })} />
+  if (state === 'no_titles') return <Notice kind="problem" text="Window titles are off, so Daylens sees which app is in front but not its windows." action="Allow" request={{ a: 'open_settings_privacy' }} />
   return null
 }
