@@ -1,7 +1,7 @@
 // Enterprise Settings (Figma 09 and 09b): a window over the app with General, Recording and Account.
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import type { RecordingView, ShellState } from '../../../../shared/types.ts'
+import type { RecordingView, ShellState, WorkMember } from '../../../../shared/types.ts'
 import { act, useQuery } from '../../lib/api.ts'
 import { Button, Toggle } from '../../ui/controls.tsx'
 import { EnterpriseIcon, type EnterpriseIconName } from '../../ui/Icon.tsx'
@@ -87,7 +87,7 @@ export function EnterpriseSettings({ tab: target, onTab, onClose, shell, rec }: 
           <h2 className="ent-panel-title">{label}</h2>
           {tab === 'general' && <General shell={shell} rec={rec} appearanceOpen={target === 'appearance'} />}
           {tab === 'recording' && <Recording shell={shell} rec={rec} />}
-          {tab === 'account' && <Account />}
+          {tab === 'account' && <Account member={shell?.workAccount?.member} />}
         </div>
         <button type="button" className="ent-close" aria-label="Close settings" onClick={onClose}>
           <EnterpriseIcon name="close" />
@@ -240,12 +240,22 @@ function Recording({ shell, rec }: { shell: ShellState | null; rec: RecordingVie
   )
 }
 
-// The work account signs in on this computer in a later release; until then this says what is true today. The
-// Anthropic key saved from Ask is seen and removed here.
-function Account() {
+function Account({ member }: { member?: WorkMember | null }) {
+  const toast = useToast()
+  const [busy, setBusy] = useState(false)
+  const signOut = async () => {
+    setBusy(true)
+    const result = await act({ a: 'work_sign_out' }).catch(() => null)
+    if (!result?.ok) {
+      setBusy(false)
+      toast({ text: 'Daylens couldn’t sign you out. Try again.', error: true })
+    }
+  }
   return (
     <>
-      <Line label="Work account" detail="Not signed in on this computer." />
+      <Line label={member?.name ?? 'Work account'} detail={member?.email ?? 'Not signed in on this computer.'}>
+        {member && <Button loading={busy} onClick={() => void signOut()}>Sign out</Button>}
+      </Line>
       <Line label="Your activity" detail="Stays on this computer. Nothing is sent to your firm." />
       <AiTab />
       <Line label="What goes to AI" detail={WHAT_GOES_TO_AI} />

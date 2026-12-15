@@ -1,0 +1,178 @@
+// Clerk Frontend API 2026-08-20. The native client token stays in main. Only Daylens receives a session JWT.
+import type { KeyStore } from '../../retrieval/apiKey.ts'
+import type { WorkMember } from '../shared/onboarding.ts'
+
+export type { WorkMember }
+type Reason = 'wrong' | 'expired' | 'network' | 'denied'
+
+export class WorkEmailError extends Error {
+  readonly code: Reason
+  constructor(code: Reason) {
+    super(code)
+    this.code = code
+  }
+}
+
+interface SignIn {
+  id: string
+  status: string
+  supported_first_factors?: { strategy: string; email_address_id?: string }[]
+  first_factor_verification?: { strategy: string; status: string }
+  created_session_id?: string
+}
+
+type Session = { token: string; session: string }
+type Options = { publishableKey: string; server: string; vault: KeyStore; fetch?: typeof fetch }
+
+function requireValid(ok: unknown): asserts ok {
+  if (!ok) throw new WorkEmailError('denied')
+}
+
+function text(value: unknown): value is string {
+  return typeof value === 'string' && value.trim().length > 0
+}
+
+function memberOf({ memberId, orgId, name, email, role, orgName }: WorkMember): WorkMember {
+  requireValid([memberId, orgId, name, email, orgName].every(text) && ['owner', 'admin', 'employee', 'approver'].includes(role))
+  return { memberId, orgId, name, email, role, orgName }
+}
+
+export function createWorkEmail({ publishableKey, server, vault, fetch: request = fetch }: Options) {
+  const key = /^pk_(?:live|test)_([a-zA-Z0-9_-]+={0,2})$/.exec(publishableKey)
+  const host = Buffer.from(key?.[1] ?? '', 'base64url').toString()
+  requireValid(/^(?:[a-zA-Z0-9-]+\.)+[a-zA-Z0-9-]+\$$/.test(host))
+  const issuer = 'https://' + host.slice(0, -1)
+  const api = URL.parse(server)
+  requireValid(api && !api.username && !api.password)
+  const local = publishableKey.startsWith('pk_test_') && ['localhost', '127.0.0.1', '[::1]'].includes(api.hostname)
+  requireValid(api.protocol === 'https:' || (local && api.protocol === 'http:'))
+  const me = api.origin + '/api/desktop/me'
+  let pending: { id: string; token: string; email: string } | null = null
+  let generation = 0
+
+  async function call<T>(url: string, token: string, fields?: Record<string, string>, rotate?: (token: string) => void): Promise<T> {
+    try {
+      const response = await request(url, {
+        method: fields ? 'POST' : 'GET',
+        headers: { Origin: 'daylens://app', ...(token && { Authorization: 'Bearer ' + token }) },
+        body: fields && new URLSearchParams(fields),
+        redirect: 'error', credentials: 'omit', signal: AbortSignal.timeout(12_000),
+      })
+      const next = response.headers.get('Authorization')?.replace(/^Bearer /i, '')
+      if (next) rotate?.(next)
+      if (response.status >= 500 || response.status === 429) throw new WorkEmailError('network')
+      const data = await response.json() as T & { errors?: { code?: string }[] }
+      if (!response.ok) {
+        const reason = data?.errors?.[0]?.code
+        if (reason === 'form_code_incorrect') throw new WorkEmailError('wrong')
+        if (reason === 'verification_expired') throw new WorkEmailError('expired')
+        throw new WorkEmailError('denied')
+      }
+      requireValid(data && typeof data === 'object')
+      return data
+    } catch (e) {
+      if (e instanceof WorkEmailError) throw e
+      throw new WorkEmailError(e instanceof SyntaxError ? 'denied' : 'network')
+    }
+  }
+
+  function clerk(client: { token: string }, path: string, fields: Record<string, string> = {}) {
+    const url = issuer + '/v1/client/' + path + '?_is_native=1&__clerk_api_version=2026-08-20'
+    return call<{ response?: SignIn; jwt?: string }>(url, client.token, fields, (token) => { client.token = token })
+  }
+
+  function load(): Session | null {
+    try {
+      const raw = vault.load()
+      if (raw === null) return null
+      const saved = JSON.parse(raw)
+      requireValid(saved.issuer === issuer && saved.me === me && text(saved.token) && text(saved.session))
+      return { token: saved.token, session: saved.session }
+    } catch {
+      throw new WorkEmailError('denied')
+    }
+  }
+
+  function clear() {
+    try {
+      vault.clear()
+    } catch {
+      throw new WorkEmailError('denied')
+    }
+  }
+
+  async function authorize(client: Session, id: number, email?: string): Promise<WorkMember> {
+    const { jwt } = await clerk(client, 'sessions/' + encodeURIComponent(client.session) + '/tokens')
+    requireValid(id === generation && text(jwt))
+    const member = memberOf(await call<WorkMember>(me, jwt))
+    requireValid(id === generation && (!email || member.email.toLowerCase() === email.toLowerCase()))
+    try {
+      vault.save(JSON.stringify({ ...client, issuer, me }))
+    } catch {
+      throw new WorkEmailError('denied')
+    }
+    return member
+  }
+
+  return {
+    async send(email: string) {
+      pending = null
+      const id = ++generation
+      requireValid(text(email) && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()))
+      const client = { token: '' }
+      const { response: attempt } = await clerk(client, 'sign_ins', { identifier: email.trim() })
+      requireValid(id === generation && client.token && attempt?.status === 'needs_first_factor' && text(attempt.id))
+      const factors = attempt.supported_first_factors
+      const factor = Array.isArray(factors) && factors.find((f) => f?.strategy === 'email_code')
+      requireValid(factor && text(factor.email_address_id))
+      const { response } = await clerk(client, 'sign_ins/' + encodeURIComponent(attempt.id) + '/prepare_first_factor', {
+        strategy: 'email_code', email_address_id: factor.email_address_id,
+      })
+      const check = response?.first_factor_verification
+      requireValid(id === generation && response?.id === attempt.id && response.status === 'needs_first_factor' && check?.strategy === 'email_code' && check.status === 'unverified')
+      pending = { id: attempt.id, token: client.token, email: email.trim() }
+    },
+
+    async verify(code: string) {
+      const attempt = pending
+      if (!attempt) throw new WorkEmailError('expired')
+      if (typeof code !== 'string' || !/^\d{6}$/.test(code)) throw new WorkEmailError('wrong')
+      pending = null
+      const id = generation
+      const path = 'sign_ins/' + encodeURIComponent(attempt.id) + '/attempt_first_factor'
+      const { response } = await clerk(attempt, path, { strategy: 'email_code', code }).catch((e) => {
+        if (id === generation && (e.code === 'wrong' || e.code === 'network')) pending = attempt
+        throw e
+      })
+      const check = response?.first_factor_verification
+      requireValid(id === generation && response?.id === attempt.id && response.status === 'complete' && check?.strategy === 'email_code' && check.status === 'verified' && text(response.created_session_id))
+      return authorize({ token: attempt.token, session: response.created_session_id }, id, attempt.email)
+    },
+
+    async resume() {
+      const id = generation
+      try {
+        const client = load()
+        return client ? await authorize(client, id) : null
+      } catch (e) {
+        if (id === generation && !(e instanceof WorkEmailError && e.code === 'network')) clear()
+        throw e
+      }
+    },
+
+    async signOut() {
+      generation++
+      pending = null
+      let client: Session | null
+      try {
+        client = load()
+      } catch {
+        client = null
+      } finally {
+        clear()
+      }
+      // Offline sign-out must still remove the local credential.
+      if (client) await clerk(client, 'sessions/' + encodeURIComponent(client.session) + '/remove').catch(() => {})
+    },
+  }
+}

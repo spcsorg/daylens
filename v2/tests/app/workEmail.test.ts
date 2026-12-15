@@ -1,0 +1,130 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { createWorkEmail, WorkEmailError } from '../../app/main/workEmail.ts'
+
+const publishableKey = 'pk_test_' + Buffer.from('clerk.example.com$').toString('base64url')
+const server = 'https://work.example.com'
+const member = { memberId: 'member_1', orgId: 'org_1', name: 'Example Employee', email: 'staff@example.com', role: 'employee', orgName: 'Example' }
+const factor = { strategy: 'email_code', email_address_id: 'idn_1' }
+const start = { id: 'sia_1', status: 'needs_first_factor', supported_first_factors: [factor] }
+const ready = { ...start, first_factor_verification: { strategy: 'email_code', status: 'unverified' } }
+const complete = { ...start, status: 'complete', created_session_id: 'sess_1', first_factor_verification: { strategy: 'email_code', status: 'verified' } }
+
+function signIn(response: unknown, token: string) {
+  return Response.json({ response }, { headers: { Authorization: token } })
+}
+
+function fixture() {
+  let saved: string | null = null
+  const vault = { load: () => saved, save: (value: string) => { saved = value }, clear: () => { saved = null } }
+  const calls: Request[] = []
+  const replies = [signIn(start, 'Bearer first'), signIn(ready, 'second')]
+  const fetcher: typeof fetch = async (input, init) => {
+    calls.push(new Request(input, init))
+    const reply = replies.shift()
+    if (!reply) throw new Error('sensitive network details')
+    return reply
+  }
+  const client = () => createWorkEmail({ publishableKey, server, vault, fetch: fetcher })
+  return { client, vault, calls, replies }
+}
+
+const fails = (code: string) => (err: unknown) => err instanceof WorkEmailError && err.code === code && err.message === code
+
+test('email code uses the native client, rotates credentials and persists only after Daylens verifies membership', async () => {
+  const { client, vault, calls, replies } = fixture()
+  const auth = client()
+  assert.equal(await auth.resume(), null)
+  await auth.send(member.email)
+  assert.equal(vault.load(), null)
+  assert.equal(await calls[0]!.text(), 'identifier=staff%40example.com')
+  assert.deepEqual(Object.fromEntries(new URLSearchParams(await calls[1]!.text())), factor)
+  replies.push(signIn(complete, 'Bearer third'), Response.json({ jwt: 'short-lived' }, { headers: { Authorization: 'fourth' } }), Response.json({ ...member, secret: 'private' }))
+  assert.deepEqual(await auth.verify('123456'), member)
+  assert.deepEqual(calls.map((r) => new URL(r.url).pathname), [
+    '/v1/client/sign_ins', '/v1/client/sign_ins/sia_1/prepare_first_factor', '/v1/client/sign_ins/sia_1/attempt_first_factor',
+    '/v1/client/sessions/sess_1/tokens', '/api/desktop/me',
+  ])
+  assert.deepEqual(Object.fromEntries(new URLSearchParams(await calls[2]!.text())), { strategy: 'email_code', code: '123456' })
+  assert.deepEqual(calls.map((r) => r.headers.get('authorization')), [null, 'Bearer first', 'Bearer second', 'Bearer third', 'Bearer short-lived'])
+  for (const r of calls) {
+    assert.equal(r.redirect, 'error')
+    assert.equal(r.credentials, 'omit')
+    assert.equal(r.headers.get('origin'), 'daylens://app')
+    if (r.method === 'POST') {
+      assert.equal(new URL(r.url).origin, 'https://clerk.example.com')
+      assert.equal(new URL(r.url).searchParams.get('_is_native'), '1')
+    } else assert.equal(r.url, server + '/api/desktop/me')
+  }
+  assert.match(vault.load()!, /fourth/)
+  assert.doesNotMatch(vault.load()!, /123456|short-lived|staff@/)
+  replies.push(Response.json({ jwt: 'fresh' }, { headers: { Authorization: 'fifth' } }), Response.json(member), Response.json({}))
+  const reopened = client()
+  assert.deepEqual(await reopened.resume(), member)
+  await reopened.signOut()
+  assert.deepEqual(calls.slice(5).map((r) => r.headers.get('authorization')), ['Bearer fourth', 'Bearer fresh', 'Bearer fifth'])
+  assert.equal(new URL(calls.at(-1)!.url).pathname, '/v1/client/sessions/sess_1/remove')
+  assert.equal(vault.load(), null)
+})
+
+test('only six digits reach Clerk, wrong codes can be retried and expired codes require another email', async () => {
+  const { client, replies, calls, vault } = fixture()
+  const auth = client()
+  await auth.send(member.email)
+  await assert.rejects(auth.verify('12345x'), fails('wrong'))
+  assert.equal(calls.length, 2)
+  replies.push(Response.json({ errors: [{ code: 'form_code_incorrect' }] }, { status: 422, headers: { Authorization: 'rotated' } }))
+  await assert.rejects(auth.verify('111111'), fails('wrong'))
+  replies.push(Response.json({ errors: [{ code: 'verification_expired' }] }, { status: 422 }))
+  await assert.rejects(auth.verify('222222'), fails('expired'))
+  assert.equal(calls.at(-1)!.headers.get('authorization'), 'Bearer rotated')
+  await assert.rejects(auth.verify('333333'), fails('expired'))
+  assert.equal(calls.length, 4)
+  assert.equal(vault.load(), null)
+})
+
+test('SSO, a second factor, incomplete verification and rejected membership never open a session', async () => {
+  const { client, replies, calls } = fixture()
+  replies[0] = signIn({ ...start, supported_first_factors: [{ strategy: 'enterprise_sso' }] }, 'first')
+  await assert.rejects(client().send(member.email), fails('denied'))
+  assert.equal(calls.length, 1)
+  for (const response of [{ ...complete, status: 'needs_second_factor' }, { ...complete, first_factor_verification: null }, complete]) {
+    const f = fixture()
+    const auth = f.client()
+    await auth.send(member.email)
+    f.replies.push(signIn(response, 'third'), Response.json({ jwt: 'short-lived' }), Response.json({ error: 'private' }, { status: 403 }))
+    await assert.rejects(auth.verify('123456'), fails('denied'))
+    await assert.rejects(auth.verify('123456'), fails('expired'))
+    assert.equal(f.vault.load(), null)
+    assert.equal(f.calls.length, response === complete ? 5 : 3)
+  }
+})
+
+test('offline errors do not expose network details and signing out invalidates a pending verification', async () => {
+  const { client, replies, vault } = fixture()
+  const auth = client()
+  await auth.send(member.email)
+  await assert.rejects(auth.verify('123456'), fails('network'))
+  await auth.signOut()
+  replies.push(signIn(start, 'first'), signIn(ready, 'second'), signIn(complete, 'third'), Response.json({ jwt: 'short-lived' }), Response.json(member))
+  await auth.send(member.email)
+  const pending = auth.verify('123456')
+  await auth.signOut()
+  await assert.rejects(pending, fails('denied'))
+  assert.equal(vault.load(), null)
+})
+
+test('revoked membership clears saved credentials and network failure cannot prevent local sign-out', async () => {
+  const { client, replies, vault } = fixture()
+  const auth = client()
+  await auth.send(member.email)
+  replies.push(signIn(complete, 'third'), Response.json({ jwt: 'short-lived' }), Response.json(member))
+  await auth.verify('123456')
+  const saved = vault.load()!
+  replies.push(Response.json({ jwt: 'fresh' }), Response.json({}, { status: 403 }))
+  await assert.rejects(client().resume(), fails('denied'))
+  assert.equal(vault.load(), null)
+  vault.save(saved)
+  await client().signOut()
+  assert.equal(vault.load(), null)
+})

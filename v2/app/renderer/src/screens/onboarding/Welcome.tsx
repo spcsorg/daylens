@@ -7,6 +7,7 @@ import logo from './welcome/logo.svg'
 import './welcome.css'
 
 export interface WelcomeAuth {
+  error?: string
   send(email: string): Promise<void>
   verify(code: string): Promise<void>
 }
@@ -51,7 +52,7 @@ export function Welcome({ onDone, auth }: { onDone: () => Promise<void> | void; 
                   Back
                 </Button>
               )}
-              <Button kind="primary" className="wl-continue" autoFocus={verified} loading={busy} onClick={() => void next()}>
+              <Button kind="primary" className="wl-continue" autoFocus loading={busy} onClick={() => void next()}>
                 Continue
               </Button>
             </div>
