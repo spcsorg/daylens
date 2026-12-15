@@ -1,0 +1,233 @@
+/* Enterprise Today, from the Enterprise Desktop Figma (06 Today). */
+.ent-today {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 44px 32px 0;
+}
+
+.ent-header {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  margin-bottom: 32px;
+  position: relative;
+  -webkit-app-region: drag;
+}
+
+.ent-header button {
+  -webkit-app-region: no-drag;
+}
+
+.ent-heading {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ent-title {
+  font: 400 28px/34px var(--serif);
+  color: var(--ent-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ent-sub {
+  font: 400 13px/normal var(--sans);
+  color: var(--ent-muted);
+}
+
+.ent-switcher {
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  background: var(--ent-surface);
+  border: 1px solid var(--ent-line);
+  border-radius: 10px;
+}
+
+.ent-switcher button {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 28px;
+  border-radius: 8px;
+  color: var(--ent-secondary);
+}
+
+.ent-switcher .ent-switcher-now {
+  width: auto;
+  min-width: 64px;
+  padding: 0 10px;
+  font: 500 12.5px/normal var(--sans);
+  color: var(--ent-ink);
+}
+
+.ent-switcher button:hover:not(:disabled) {
+  background: var(--ent-hover);
+}
+
+.ent-switcher button:disabled {
+  opacity: 0.4;
+}
+
+.ent-ask {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 14px 0 12px;
+  background: var(--ent-selection);
+  border: 1px solid var(--ent-line);
+  border-radius: 10px;
+  font: 500 13px/normal var(--sans);
+  color: var(--ent-action);
+}
+
+.ent-ask:hover {
+  background: color-mix(in srgb, var(--ent-selection) 80%, var(--ent-action));
+}
+
+.ent-notice:not(:empty) {
+  margin: -16px 0 16px;
+}
+
+.ent-today .scroll {
+  margin: -10px -16px 0 0;
+  padding: 18px 16px 16px 0;
+  scroll-padding-top: 18px;
+  mask-image: linear-gradient(transparent, black 10px);
+}
+
+.ent-today .totals {
+  max-width: none;
+}
+
+.ent-timeline {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/* An open hour grows its row and moves the later blocks, labels and now line together. */
+.ent-timeline > * {
+  position: relative;
+  grid-column: 1;
+}
+
+.ent-hour::after {
+  content: '';
+  position: absolute;
+  left: 52px;
+  right: 0;
+  height: 1px;
+  background: var(--ent-line);
+}
+
+.ent-hour span {
+  position: absolute;
+  top: -7px;
+  font: 400 11.5px/normal var(--sans);
+  color: var(--ent-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.ent-slot {
+  margin: 2px 0 2px 60px;
+  min-width: 0;
+}
+
+.ent-slot .hour-open {
+  padding: 12px 0;
+}
+
+.ent-slot .hour:hover,
+.ent-slot .hour[aria-expanded='true'] {
+  box-shadow: inset 0 0 0 1px var(--ent-border);
+}
+
+.ent-slot .ent-block {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+  padding: 8px 12px;
+  overflow: hidden;
+  border-bottom: 0;
+  border-radius: 10px;
+  background: var(--ent-fill-4);
+}
+
+.ent-block[data-fill='1'] { background: var(--ent-fill-1); }
+.ent-block[data-fill='2'] { background: var(--ent-fill-2); }
+.ent-block[data-fill='3'] { background: var(--ent-fill-3); }
+
+.ent-block-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ent-secondary);
+}
+
+.ent-block-title {
+  flex: 1;
+  min-width: 0;
+  font: 500 13px/normal var(--sans);
+  color: var(--ent-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ent-block-time,
+.ent-block-meta {
+  font: 400 12px/normal var(--sans);
+  color: var(--ent-secondary);
+  white-space: nowrap;
+}
+
+.ent-block-meta {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ent-slot .ent-away {
+  height: 100%;
+  align-items: center;
+  justify-content: center;
+  background: var(--ent-surface);
+  border: 1px dashed var(--ent-line);
+  font: 400 12px/normal var(--sans);
+  color: var(--ent-muted);
+}
+
+/* Now: a dot on the hour column's edge and a line across the day. */
+.ent-now {
+  margin-left: 48px;
+  height: 8px;
+  pointer-events: none;
+}
+
+.ent-now::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--ent-action);
+}
+
+.ent-now::after {
+  content: '';
+  position: absolute;
+  left: 8px;
+  right: 0;
+  top: 3.25px;
+  height: 1.5px;
+  background: var(--ent-action);
+}

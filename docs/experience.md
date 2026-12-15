@@ -43,7 +43,9 @@ Answers that fail these rules don't ship. Ask has an evaluation that checks them
 
 ## Navigation
 
-A sidebar with Today, Apps and Ask, and Settings at the bottom. Search has no sidebar item: it opens from anywhere with Cmd+K on macOS and Ctrl+K on Windows and Linux, as in Raycast, Linear and Arc. (Ctrl+K stays free on a Mac, where it deletes to the end of a line in a text field.) So a mouse can find it too, "Search…" with its shortcut is in the Mac menu bar's Edit menu and in the tray or menu bar menu.
+**Enterprise desktop.** The collapsible sidebar opens Today and Week. Ask Daylens sits beside the date controls. The profile menu opens Profile, Personalization, Settings and Help; Profile goes to Account, which also shows the Anthropic key saved from Ask, with Remove, and what goes to AI. Personalization goes straight to Appearance in General. General also shows the language, startup options, the first day of the week (Monday by default, or Sunday) and how long to keep data on this computer. Shortening the history asks first if it would delete anything now. Recording holds pause and exclusions. Opening Search closes Settings, so the two never stack.
+
+**Personal desktop.** A sidebar with Today, Apps and Ask, and Settings at the bottom. Search has no sidebar item: it opens from anywhere with Cmd+K on macOS and Ctrl+K on Windows and Linux, as in Raycast, Linear and Arc. (Ctrl+K stays free on a Mac, where it deletes to the end of a line in a text field.) So a mouse can find it too, "Search…" with its shortcut is in the Mac menu bar's Edit menu and in the tray or menu bar menu.
 
 There is no permanent "Recording" indicator. Recording status appears in the app only when Daylens is paused or something is broken. Pausing lives in the tray or menu bar menu and in Settings.
 

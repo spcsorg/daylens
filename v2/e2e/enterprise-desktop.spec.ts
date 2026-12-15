@@ -1,0 +1,207 @@
+// Daylens Enterprise's desktop (Figma 06, 08, 09 and 09b): the rail, the profile menu, Today and Settings. Only an
+// Enterprise build has them, so a personal build skips this file.
+import { expect, test } from '@playwright/test'
+import { close, launch, openSearch, sized, takeErrors, type Daylens } from './daylens.ts'
+import fixtures from './fixtures.json' with { type: 'json' }
+
+test.skip(process.env.VITE_DAYLENS_ENTERPRISE !== '1', 'needs an Enterprise build: VITE_DAYLENS_ENTERPRISE=1 npm run app:build')
+
+interface Bridge {
+  daylens: { query(q: { q: 'recording' }): Promise<{ pause: { until_ms: number | null } | null }> }
+}
+
+let d: Daylens
+
+test.beforeAll(async () => {
+  d = await launch()
+})
+
+test.afterAll(async () => {
+  await close(d)
+})
+
+// Each test starts at the fixtures' window size and ends with no console error in the window.
+test.beforeEach(async () => {
+  await sized(d)
+  expect(takeErrors(d)).toEqual([])
+})
+
+test.afterEach(async () => {
+  expect(takeErrors(d)).toEqual([])
+})
+
+const rail = () => d.window.getByRole('navigation')
+const main = () => d.window.getByRole('main')
+const settings = () => d.window.getByRole('dialog', { name: 'Settings' })
+const pause = () => d.window.evaluate(async () => (await (window as unknown as Bridge).daylens.query({ q: 'recording' })).pause)
+
+test('the rail: Today and Week, a profile row with no made-up name, and a collapse button', async () => {
+  await expect(rail().getByRole('button', { name: 'Today', exact: true })).toHaveAttribute('aria-current', 'page')
+  await expect(rail().getByRole('button', { name: 'Week', exact: true })).toBeVisible()
+  await expect(rail().getByRole('button', { name: /^(Apps|Ask|Settings)$/ })).toHaveCount(0)
+  await expect(rail().getByRole('button', { name: 'Profile and settings' })).toHaveText(/Not signed in/)
+  await expect(rail().getByRole('button', { name: 'Resume' })).toHaveCount(0)
+
+  const width = () => rail().evaluate((el) => el.getBoundingClientRect().width)
+  expect(await width()).toBe(232)
+  await rail().getByRole('button', { name: 'Collapse sidebar' }).click()
+  await expect.poll(width).toBe(64)
+  await rail().getByRole('button', { name: 'Expand sidebar' }).click()
+  await expect.poll(width).toBe(232)
+})
+
+test('Today: the day as a timeline up to now, the day switcher, Week, and Ask Daylens', async () => {
+  const day = fixtures.today[0]!
+  await expect(main().getByRole('heading', { level: 1 })).toHaveText(day.title)
+  const timeline = main().getByRole('region', { name: 'Timeline' })
+  await expect(timeline.getByRole('img', { name: 'Now' })).toBeVisible()
+  await expect(timeline).toContainText('Answered the Thursday review notes')
+
+  await main().getByRole('button', { name: 'Previous day' }).click()
+  await expect(main().getByRole('heading', { level: 1 })).not.toHaveText(day.title)
+  await main().getByRole('button', { name: 'Today', exact: true }).click()
+  await expect(main().getByRole('heading', { level: 1 })).toHaveText(day.title)
+
+  const week = fixtures.today.find((f) => f.scope === 'Week')!
+  await rail().getByRole('button', { name: 'Week', exact: true }).click()
+  await expect(rail().getByRole('button', { name: 'Week', exact: true })).toHaveAttribute('aria-current', 'page')
+  for (let i = 0; i < week.back; i++) await main().getByRole('button', { name: 'Previous week' }).click()
+  await expect(main().getByRole('heading', { level: 1 })).toHaveText(week.title)
+  await expect(main()).toContainText(week.expect[0]!)
+
+  await rail().getByRole('button', { name: 'Today', exact: true }).click()
+  await main().getByRole('button', { name: 'Ask Daylens' }).click()
+  await expect(main().getByPlaceholder('Ask about any day')).toBeVisible()
+  await expect(rail().getByRole('button', { name: 'Today', exact: true })).not.toHaveAttribute('aria-current', 'page')
+  await rail().getByRole('button', { name: 'Today', exact: true }).click()
+  await expect(main().getByRole('heading', { level: 1 })).toHaveText(day.title)
+})
+
+test('the profile menu opens Profile and Settings; Escape and Ctrl+, behave', async () => {
+  const row = rail().getByRole('button', { name: 'Profile and settings' })
+  const menu = d.window.getByRole('menu', { name: 'Profile' })
+  await row.click()
+  await expect(menu.getByRole('menuitem')).toHaveText(['Profile', 'Personalization', /^Settings/, 'Help'])
+  await d.window.keyboard.press('Escape')
+  await expect(menu).toHaveCount(0)
+  await expect(row).toBeFocused()
+
+  await row.click()
+  await menu.getByRole('menuitem', { name: /^Settings/ }).click()
+  await expect(settings().getByRole('tab', { name: 'General' })).toHaveAttribute('aria-selected', 'true')
+  await expect(settings().getByRole('tabpanel', { name: 'General' })).toContainText('Appearance')
+  await d.window.keyboard.press('Shift+Tab')
+  await expect(settings().getByRole('button', { name: 'Close settings' })).toBeFocused()
+  await d.window.keyboard.press('Tab')
+  await expect(settings().getByRole('tab', { name: 'General' })).toBeFocused()
+  await settings().getByRole('button', { name: 'Close settings' }).click()
+  await expect(settings()).toHaveCount(0)
+
+  await row.click()
+  await menu.getByRole('menuitem', { name: 'Personalization' }).click()
+  await settings().getByRole('button', { name: 'Dark' }).click()
+  await expect(settings().getByRole('button', { name: 'Dark' })).toHaveAttribute('aria-expanded', 'false')
+  await settings().getByRole('button', { name: 'Dark' }).click()
+  await settings().getByRole('button', { name: 'System' }).click()
+  await d.window.keyboard.press('Escape')
+
+  await row.click()
+  await menu.getByRole('menuitem', { name: 'Help' }).click()
+  const help = d.window.getByRole('dialog', { name: 'Daylens help' })
+  await expect(help).toContainText('Ask Daylens')
+  await help.getByRole('button', { name: 'Close' }).click()
+
+  await row.click()
+  await menu.getByRole('menuitem', { name: 'Profile' }).click()
+  await expect(settings().getByRole('tab', { name: 'Account' })).toHaveAttribute('aria-selected', 'true')
+  await expect(settings()).toContainText('Not signed in on this computer.')
+  await d.window.keyboard.press('Escape')
+  await expect(settings()).toHaveCount(0)
+
+  await d.window.keyboard.press('Control+Comma')
+  await expect(settings().getByRole('tab', { name: 'General' })).toHaveAttribute('aria-selected', 'true')
+  await settings().getByRole('button', { name: 'Close settings' }).click()
+  await expect(settings()).toHaveCount(0)
+})
+
+test('Account shows the Anthropic key and what goes to AI, and Search replaces Settings', async () => {
+  await rail().getByRole('button', { name: 'Profile and settings' }).click()
+  await d.window.getByRole('menu', { name: 'Profile' }).getByRole('menuitem', { name: 'Profile' }).click()
+  await expect(settings().getByRole('tab')).toHaveText(['General', 'Recording', 'Account'])
+  const account = settings().getByRole('tabpanel', { name: 'Account' })
+  await expect(account.getByLabel('Anthropic API key')).toBeVisible()
+  await expect(account).toContainText('What goes to AI')
+
+  await openSearch(d)
+  await expect(settings()).toHaveCount(0)
+  const field = d.window.getByRole('dialog', { name: 'Search' }).getByRole('textbox', { name: 'Search everything you saw' })
+  await expect(field).toBeFocused()
+  await d.window.keyboard.press('Escape')
+  await expect(d.window.getByRole('dialog', { name: 'Search' })).toHaveCount(0)
+})
+
+test('General remembers the first day of the week and the local retention period', async () => {
+  await rail().getByRole('button', { name: 'Week', exact: true }).click()
+  await d.window.keyboard.press('Control+Comma')
+  const general = settings().getByRole('tabpanel', { name: 'General' })
+  await expect(general.getByText('English')).toBeVisible()
+  await general.getByRole('button', { name: 'Monday' }).click()
+  await general.getByRole('button', { name: 'Sunday' }).click()
+  await expect(main().getByRole('heading', { level: 1 })).toHaveText('2–8 March')
+  const keep = general.locator('.ent-row', { hasText: 'Keep data on this computer for' })
+  await expect(keep).toContainText('permanently delete')
+  await keep.getByRole('button', { name: 'Keep everything' }).click()
+  await keep.getByRole('button', { name: '90 days' }).click()
+  await expect(keep.getByRole('button')).toHaveText('90 days')
+  await settings().getByRole('tab', { name: 'Recording' }).click()
+  await expect(settings()).not.toContainText('Keep data on this computer for')
+  await d.window.keyboard.press('Escape')
+
+  await d.window.keyboard.press('Control+Comma')
+  await keep.getByRole('button', { name: '90 days' }).click()
+  await keep.getByRole('button', { name: 'Keep everything' }).click()
+  await general.getByRole('button', { name: 'Sunday' }).click()
+  await general.getByRole('button', { name: 'Monday' }).click()
+  await expect(main().getByRole('heading', { level: 1 })).toHaveText('3–9 March')
+  await d.window.keyboard.press('Escape')
+  await rail().getByRole('button', { name: 'Today', exact: true }).click()
+})
+
+test('Settings › Recording: pausing shows Paused in the rail only while paused, and Resume ends it', async () => {
+  await d.window.keyboard.press('Control+Comma')
+  await settings().getByRole('tab', { name: 'Recording' }).click()
+  await expect(rail().getByRole('button', { name: 'Resume' })).toHaveCount(0)
+
+  await settings().getByRole('button', { name: 'Choose…' }).click()
+  await settings().getByRole('button', { name: 'Until you resume' }).click()
+  await expect.poll(pause).toEqual(expect.objectContaining({ until_ms: null }))
+  await expect(settings()).toContainText('Paused until you resume.')
+  await expect(rail().getByRole('button', { name: 'Resume' })).toBeVisible()
+
+  await settings().getByRole('button', { name: 'Resume' }).click()
+  await expect.poll(pause).toBeNull()
+  await expect(rail().getByRole('button', { name: 'Resume' })).toHaveCount(0)
+  await expect(settings().getByRole('button', { name: 'Choose…' })).toBeVisible()
+
+  await settings().locator('.ent-row', { hasText: 'Never record' }).getByRole('button').click()
+  await expect(settings()).toContainText('Password managers')
+  await settings().getByRole('button', { name: 'Close settings' }).click()
+  await expect(settings()).toHaveCount(0)
+})
+
+test('Today opens and closes an hour, and Week opens that same hour with its sources', async () => {
+  await rail().getByRole('button', { name: 'Today', exact: true }).click()
+  const hour = main().locator('button.hour', { hasText: fixtures.hour.open })
+  const detail = main().locator('.hour-sheet .hour-open')
+  await hour.click()
+  await expect(hour).toHaveAttribute('aria-expanded', 'true')
+  await expect(detail.getByRole('button', { name: 'Edit', exact: true })).toBeVisible()
+  await hour.press('Enter')
+  await expect(detail).toHaveCount(0)
+
+  await rail().getByRole('button', { name: 'Week', exact: true }).click()
+  await main().getByTitle(fixtures.hour.open, { exact: true }).click()
+  await expect(hour).toHaveAttribute('aria-expanded', 'true')
+  await expect(hour).toBeInViewport()
+  for (const text of fixtures.hour.expect) await expect(detail).toContainText(text)
+})

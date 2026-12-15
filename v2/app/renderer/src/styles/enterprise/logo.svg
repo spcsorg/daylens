@@ -1,0 +1,12 @@
+<svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="64" height="64" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="Logo / Daylens">
+<path id="Vector" d="M50 0H14C6.26801 0 0 6.26801 0 14V50C0 57.732 6.26801 64 14 64H50C57.732 64 64 57.732 64 50V14C64 6.26801 57.732 0 50 0Z" fill="#6AA7F5"/>
+<path id="Vector_2" d="M19 17H45C47.2091 17 49 18.7909 49 21V43C49 45.2091 47.2091 47 45 47H19C16.7909 47 15 45.2091 15 43V21C15 18.7909 16.7909 17 19 17Z" stroke-width="3" stroke="white"/>
+<g id="Vector_3">
+<path d="M15 25H49Z" fill="black"/>
+<path d="M15 25H49" stroke-width="3" stroke="white"/>
+</g>
+<path id="Vector_4" d="M20.5 22.4C21.2732 22.4 21.9 21.7732 21.9 21C21.9 20.2268 21.2732 19.6 20.5 19.6C19.7268 19.6 19.1 20.2268 19.1 21C19.1 21.7732 19.7268 22.4 20.5 22.4Z" fill="white"/>
+<path id="Vector_5" d="M25 22.4C25.7732 22.4 26.4 21.7732 26.4 21C26.4 20.2268 25.7732 19.6 25 19.6C24.2268 19.6 23.6 20.2268 23.6 21C23.6 21.7732 24.2268 22.4 25 22.4Z" fill="white"/>
+</g>
+</svg>
