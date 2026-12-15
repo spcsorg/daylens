@@ -142,6 +142,7 @@ function Shell() {
       {ENTERPRISE ? (
         <Rail
           member={work?.member}
+          accessDenied={work?.sync?.state === 'denied'}
           place={screen !== 'today' ? null : todayNav.scope === 'week' ? 'week' : 'today'}
           onPlace={(p) => {
             setScreen('today')
