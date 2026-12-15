@@ -23,7 +23,7 @@ export interface TodayNav {
   jump?: number
 }
 
-const GAP_TEXT: Record<GapReason, string> = {
+export const GAP_TEXT: Record<GapReason, string> = {
   asleep: 'Your computer was asleep',
   locked: 'Your screen was locked',
   idle: 'Away from the computer',
@@ -174,7 +174,7 @@ function HourItem({ h, day, stopped, open, onToggle, onMark }: { h: HourRow; day
   )
 }
 
-function HourOpen({ start, day, history, title, summary, onMark }: { start: number; day: DayView; history: boolean; title: string; summary: string; onMark: (name: string) => void }) {
+export function HourOpen({ start, day, history, title, summary, onMark }: { start: number; day: DayView; history: boolean; title: string; summary: string; onMark: (name: string) => void }) {
   const { data } = useQuery({ q: 'hour', start_ms: start }, { live: true })
   const [edit, setEdit] = useState<{ title: string; summary: string } | null>(null)
   const [busy, setBusy] = useState(false)
@@ -263,7 +263,7 @@ function ByApp({ apps }: { apps: { id: string; name: string; ms: number }[] }) {
   )
 }
 
-function WeekGrid({ start, setNav, onMark }: { start: string; setNav: (n: TodayNav) => void; onMark: (name: string) => void }) {
+export function WeekGrid({ start, setNav, onMark }: { start: string; setNav: (n: TodayNav) => void; onMark: (name: string) => void }) {
   const { data } = useQuery({ q: 'week', start }, { live: true })
   const week: WeekView | null = data && data.start === start ? data : null
   useLayoutEffect(() => {
@@ -300,10 +300,14 @@ function WeekGrid({ start, setNav, onMark }: { start: string; setNav: (n: TodayN
   )
 }
 
+export function axisHour(hour: number): string {
+  return import.meta.env.VITE_DAYLENS_ENTERPRISE === '1' ? `${String(hour).padStart(2, '0')}:00` : hourLabel(new Date(2000, 0, 1, hour).getTime())
+}
+
 function WeekRow({ hour, week, setNav }: { hour: number; week: WeekView; setNav: (n: TodayNav) => void }) {
   return (
     <>
-      <div className="week-hour">{hourLabel(new Date(2000, 0, 1, hour).getTime())}</div>
+      <div className="week-hour">{axisHour(hour)}</div>
       {week.days.map((d) => {
         const b = d.blocks.find((x) => new Date(x.start_ms).getHours() === hour)
         return (

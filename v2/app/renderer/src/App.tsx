@@ -1,17 +1,24 @@
 // The app shell: the sidebar, the screen beside it and Search over both. Each screen owns its folder under screens/.
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { act, bridge, query, useQuery, useShell } from './lib/api.ts'
-import { dateKey } from './lib/format.ts'
+import { addDays, dateKey } from './lib/format.ts'
 import { Apps, type AppsNav } from './screens/apps/Apps.tsx'
 import { Ask } from './screens/ask/Ask.tsx'
 import { AssistantRequests } from './screens/assistants/AssistantRequests.tsx'
 import { Onboarding } from './screens/onboarding/Onboarding.tsx'
 import { SearchOverlay } from './screens/search/Search.tsx'
 import { opensSearch } from './screens/search/shortcut.ts'
+import { EnterpriseSettings, type SettingsTab } from './screens/settings/EnterpriseSettings.tsx'
 import { Settings } from './screens/settings/Settings.tsx'
+import { EnterpriseToday } from './screens/today/EnterpriseToday.tsx'
 import { Today, type TodayNav } from './screens/today/Today.tsx'
+import { Rail } from './shell/Rail.tsx'
 import { Sidebar, type Screen } from './shell/Sidebar.tsx'
 import { ToastHost, useToast } from './ui/overlays.tsx'
+
+// Daylens Enterprise is its own build (VITE_DAYLENS_ENTERPRISE=1): its rail, Today and Settings replace the personal ones.
+const ENTERPRISE = import.meta.env.VITE_DAYLENS_ENTERPRISE === '1'
+if (ENTERPRISE) document.documentElement.dataset.edition = 'enterprise'
 
 const marks: Record<string, number> = {}
 
@@ -27,12 +34,15 @@ function Shell() {
   const shell = useShell()
   const [screen, setScreen] = useState<Screen>('today')
   const [search, setSearch] = useState(false)
+  // Enterprise Settings is a window over the app, open on a tab, rather than a screen.
+  const [settings, setSettings] = useState<SettingsTab | null>(null)
   const [onboarded, setOnboarded] = useState<boolean | null>(null)
   const [todayNav, setTodayNav] = useState<TodayNav>({ date: dateKey(new Date()), scope: 'day', openHour: null })
   const [appsNav, setAppsNav] = useState<AppsNav>({ date: dateKey(new Date()), scope: 'day', app: null })
   const { data: rec } = useQuery({ q: 'recording' }, { live: true })
   const toast = useToast()
   const benchRan = useRef(false)
+  const closeSettings = useCallback(() => setSettings(null), [])
 
   useEffect(() => {
     if (shell && onboarded === null) setOnboarded(shell.onboarded || shell.bench)
@@ -42,15 +52,21 @@ function Shell() {
     () =>
       bridge.onNavigate((to) => {
         if (to === 'today') {
+          setSettings(null)
+          setSearch(false)
           setScreen('today')
-          setTodayNav({ date: dateKey(new Date()), scope: 'day', openHour: null })
+          setTodayNav({ date: dateKey(new Date()), scope: 'day', openHour: null, jump: Date.now() })
         }
         if (to === 'settings') {
           setSearch(false)
-          setScreen('settings')
+          if (ENTERPRISE) setSettings('general')
+          else setScreen('settings')
         }
-        if (to === 'search') setSearch(true)
-        if (to === 'search-toggle') setSearch((s) => !s)
+        // Search replaces Settings rather than stacking on it, whose focus trap would otherwise keep the keys.
+        if (to === 'search' || to === 'search-toggle') {
+          setSettings(null)
+          setSearch((s) => to === 'search' || !s)
+        }
       }),
     [],
   )
@@ -61,7 +77,14 @@ function Shell() {
     const onKey = (e: KeyboardEvent) => {
       if (opensSearch(e, bridge.platform)) {
         e.preventDefault()
+        setSettings(null)
         setSearch((s) => !s)
+      }
+      // On macOS ⌘, is the Settings… menu item's, which arrives through onNavigate.
+      if (ENTERPRISE && e.key === ',' && e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) {
+        e.preventDefault()
+        setSearch(false)
+        setSettings('general')
       }
     }
     window.addEventListener('keydown', onKey)
@@ -94,31 +117,38 @@ function Shell() {
     setScreen(s)
   }
 
+  const openHour = (start: number) => {
+    setScreen('today')
+    setTodayNav({ date: dateKey(new Date(start)), scope: 'day', openHour: start, jump: Date.now() })
+  }
   return (
     <div className="window">
-      <Sidebar screen={screen} onScreen={go} paused={!!rec?.pause} />
+      {ENTERPRISE ? (
+        <Rail
+          place={screen !== 'today' ? null : todayNav.scope === 'week' ? 'week' : 'today'}
+          onPlace={(p) => {
+            setScreen('today')
+            setTodayNav({ date: dateKey(new Date()), scope: p === 'week' ? 'week' : 'day', openHour: null, jump: Date.now() })
+          }}
+          paused={!!rec?.pause}
+          onSettings={setSettings}
+        />
+      ) : (
+        <Sidebar screen={screen} onScreen={go} paused={!!rec?.pause} />
+      )}
       <main className="main">
-        {screen === 'today' && <Today nav={todayNav} setNav={setTodayNav} shell={shell} rec={rec} onMark={onMark} />}
+        {screen === 'today' &&
+          (ENTERPRISE ? (
+            <EnterpriseToday nav={todayNav} setNav={setTodayNav} shell={shell} rec={rec} onMark={onMark} onAsk={() => setScreen('ask')} />
+          ) : (
+            <Today nav={todayNav} setNav={setTodayNav} shell={shell} rec={rec} onMark={onMark} />
+          ))}
         {screen === 'apps' && <Apps nav={appsNav} setNav={setAppsNav} firstDay={rec?.first_day ?? null} onMark={onMark} />}
-        {screen === 'ask' && (
-          <Ask
-            onOpenHour={(start) => {
-              setScreen('today')
-              setTodayNav({ date: dateKey(new Date(start)), scope: 'day', openHour: start, jump: Date.now() })
-            }}
-          />
-        )}
+        {screen === 'ask' && <Ask onOpenHour={openHour} />}
         {screen === 'settings' && <Settings shell={shell} rec={rec} />}
       </main>
-      {search && (
-        <SearchOverlay
-          onClose={() => setSearch(false)}
-          onOpenHour={(start) => {
-            setScreen('today')
-            setTodayNav({ date: dateKey(new Date(start)), scope: 'day', openHour: start, jump: Date.now() })
-          }}
-        />
-      )}
+      {ENTERPRISE && settings && <EnterpriseSettings tab={settings} onTab={setSettings} onClose={closeSettings} shell={shell} rec={rec} />}
+      {search && <SearchOverlay onClose={() => setSearch(false)} onOpenHour={openHour} />}
       <AssistantRequests />
     </div>
   )
@@ -150,14 +180,16 @@ async function runBench({ setScreen, setTodayNav }: { setScreen: (s: Screen) => 
     out[name] = (await done) - start
   }
   const today = dateKey(new Date())
-  const yesterday = dateKey(new Date(Date.now() - 86_400_000))
+  const yesterday = addDays(today, -1)
   await time('switch_day_ms', 'day_painted', () => setTodayNav({ date: yesterday, scope: 'day', openHour: null }))
   await time('back_to_today_ms', 'day_painted', () => setTodayNav({ date: today, scope: 'day', openHour: null }))
   const hour = document.querySelector<HTMLElement>('[data-current="true"]')?.dataset.hour
   if (hour) await time('open_hour_ms', 'hour_painted', () => setTodayNav({ date: today, scope: 'day', openHour: Number(hour) }))
   await time('week_view_ms', 'week_painted', () => setTodayNav({ date: today, scope: 'week', openHour: null }))
-  await time('month_view_ms', 'month_painted', () => setTodayNav({ date: today, scope: 'month', openHour: null }))
-  await time('apps_view_ms', 'apps_painted', () => setScreen('apps'))
+  if (!ENTERPRISE) {
+    await time('month_view_ms', 'month_painted', () => setTodayNav({ date: today, scope: 'month', openHour: null }))
+    await time('apps_view_ms', 'apps_painted', () => setScreen('apps'))
+  }
   for (const text of ['order', 'order form', 'invoice october']) {
     const start = performance.now()
     await query({ q: 'search', text, per_group: 5 })

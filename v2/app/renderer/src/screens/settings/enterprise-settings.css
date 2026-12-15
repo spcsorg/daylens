@@ -1,0 +1,226 @@
+/* Enterprise Settings, from the Enterprise Desktop Figma (09 Settings, 09b Recording). Under the app's dialogs (z 20),
+   so a confirmation opened from here sits on top. */
+.ent-dim {
+  position: fixed;
+  inset: 0;
+  z-index: 15;
+  display: grid;
+  place-items: center;
+  background: var(--ent-dim);
+  animation: fade var(--quick) var(--ease);
+  -webkit-app-region: no-drag;
+}
+
+.ent-settings {
+  position: relative;
+  display: flex;
+  width: 760px;
+  max-width: calc(100% - 48px);
+  height: 392px;
+  max-height: calc(100% - 48px);
+  overflow: hidden;
+  background: var(--ent-surface);
+  border-radius: 16px;
+  box-shadow: 0 1px 3px rgb(18 43 71 / 0.06), 0 24px 48px -8px rgb(18 43 71 / 0.16);
+  animation: float-in var(--reveal) var(--ease);
+}
+
+.ent-tabs {
+  flex: none;
+  width: 200px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 22px 8px 14px;
+  background: var(--ent-canvas);
+  border-right: 1px solid var(--ent-line);
+}
+
+.ent-tab {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 8px;
+  font: 400 13px/normal var(--sans);
+  color: var(--ent-secondary);
+  text-align: left;
+}
+
+.ent-tab:hover,
+.ent-tab[aria-selected='true'] {
+  background: var(--ent-hover);
+}
+
+.ent-tab[aria-selected='true'] {
+  font-weight: 500;
+  color: var(--ent-ink);
+}
+
+.ent-panel {
+  flex: 1;
+  min-width: 0;
+  overflow-y: auto;
+  padding: 20px 24px;
+}
+
+.ent-panel-title {
+  font: 600 16px/normal var(--sans);
+  color: var(--ent-ink);
+  margin-bottom: 12px;
+}
+
+.ent-close {
+  position: absolute;
+  top: 16px;
+  right: 20px;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  color: var(--ent-secondary);
+}
+
+.ent-close:hover {
+  background: var(--ent-hover);
+}
+
+.ent-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--ent-line);
+}
+
+.ent-row-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ent-row-label {
+  font: 400 13.5px/normal var(--sans);
+  color: var(--ent-ink);
+}
+
+.ent-row-detail {
+  font: 400 12px/normal var(--sans);
+  color: var(--ent-muted);
+}
+
+.ent-value {
+  font: 400 13px/normal var(--sans);
+  color: var(--ent-secondary);
+}
+
+.ent-select {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 6px;
+  margin-right: -6px;
+  border-radius: 7px;
+  font: 400 13px/normal var(--sans);
+  color: var(--ent-secondary);
+  white-space: nowrap;
+}
+
+.ent-select .ent-icon {
+  color: var(--ent-muted);
+}
+
+.ent-select:hover:not(:disabled),
+.ent-select[aria-expanded='true'] {
+  background: var(--ent-hover);
+}
+
+.ent-select:disabled {
+  opacity: 0.5;
+}
+
+.popover.ent-menu {
+  width: 200px;
+  padding: 6px 0;
+  border: 1px solid var(--ent-line);
+  border-radius: 10px;
+  box-shadow: 0 6px 20px rgb(18 43 71 / 0.12);
+}
+
+.popover.ent-retention {
+  top: auto !important;
+  bottom: calc(100% + 4px);
+  width: max-content;
+  min-width: 200px;
+}
+
+.ent-menu .menu-item {
+  height: auto;
+  padding: 8px 12px;
+  border-radius: 0;
+  font: 400 13px/normal var(--sans);
+  color: var(--ent-ink);
+}
+
+.ent-settings .toggle {
+  height: 20px;
+  background: var(--ent-border);
+}
+
+.ent-settings .toggle::after {
+  width: 16px;
+  height: 16px;
+  box-shadow: none;
+}
+
+.ent-settings .toggle:active::after {
+  width: 20px;
+}
+
+.ent-settings .toggle[aria-checked='true'] {
+  background: var(--ent-action);
+}
+
+.ent-settings .toggle[aria-checked='true']::after {
+  transform: translateX(16px);
+}
+
+.ent-settings .toggle[aria-checked='true']:active::after {
+  transform: translateX(12px);
+}
+
+.ent-never {
+  padding: 12px 0;
+}
+
+/* Settings › AI's key rows, reused in Account, drawn as Account's own rows. */
+.ent-panel .settings-group {
+  padding: 0;
+  background: none;
+  border: 0;
+  border-radius: 0;
+}
+
+.ent-panel .settings-row,
+.ent-panel .settings-group > .settings-row:last-child {
+  gap: 12px;
+  min-height: 52px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--ent-line);
+}
+
+.ent-panel .settings-row-label {
+  font: 400 13.5px/normal var(--sans);
+  color: var(--ent-ink);
+}
+
+.ent-panel .settings-row-detail {
+  font: 400 12px/normal var(--sans);
+  color: var(--ent-muted);
+}

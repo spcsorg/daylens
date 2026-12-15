@@ -1,0 +1,99 @@
+/* Daylens Enterprise: the Enterprise Desktop Figma variables, and the shared tokens redrawn in them so reused parts
+   (Search, the week grid, notices, dialogs) match. Applies only when App sets data-edition on the root. */
+:root[data-edition='enterprise'] {
+  --ent-ink: #122b47;
+  --ent-secondary: #405a74;
+  --ent-muted: #566c83;
+  --ent-line: #dde7f1;
+  --ent-border: #c1d2e5;
+  --ent-rail: #f3f6f9;
+  --ent-hover: #e9eef4;
+  --ent-selection: #e1ecff;
+  --ent-bubble: #ecf4ff;
+  --ent-action: #1565d8;
+  --ent-accent: #437cef;
+  --ent-canvas: #f9fbfc;
+  --ent-surface: #ffffff;
+  --ent-dim: rgb(18 43 71 / 0.32);
+  --ent-fill-1: #e7effd;
+  --ent-fill-2: #e1f3ee;
+  --ent-fill-3: #eee9fb;
+  --ent-fill-4: #edf1f5;
+
+  --bg-window: var(--ent-surface);
+  --bg-sidebar: var(--ent-rail);
+  --bg-raised: var(--ent-surface);
+  --bg-float: var(--ent-surface);
+  --bg-hover: var(--ent-hover);
+  --sel: var(--ent-selection);
+  --line: var(--ent-line);
+  --line-strong: var(--ent-border);
+  --text: var(--ent-ink);
+  --text-2: var(--ent-secondary);
+  --text-3: var(--ent-muted);
+  --accent: var(--ent-accent);
+  --focus: var(--ent-accent);
+  --primary: var(--ent-action);
+  --block: var(--ent-fill-4);
+  --btn-primary: var(--ent-action);
+  --btn-primary-hover: color-mix(in srgb, var(--ent-action) 88%, black);
+  --btn-primary-press: color-mix(in srgb, var(--ent-action) 78%, black);
+}
+
+:root[data-edition='enterprise'][data-theme='dark'] {
+  --ent-ink: #eceef0;
+  --ent-secondary: #b4b9bf;
+  --ent-muted: #8d939a;
+  --ent-line: #2a2e33;
+  --ent-border: #3a3f45;
+  --ent-rail: #1c1f23;
+  --ent-hover: #262a30;
+  --ent-selection: rgb(67 124 239 / 0.24);
+  --ent-bubble: rgb(67 124 239 / 0.18);
+  --ent-action: #437cef;
+  --ent-canvas: #1c1f23;
+  --ent-surface: #141619;
+  --ent-dim: rgb(0 0 0 / 0.55);
+  --ent-fill-1: rgb(67 124 239 / 0.18);
+  --ent-fill-2: rgb(42 169 140 / 0.18);
+  --ent-fill-3: rgb(154 122 216 / 0.2);
+  --ent-fill-4: #212429;
+  --btn-primary-hover: color-mix(in srgb, var(--ent-action) 88%, white);
+  --btn-primary-press: color-mix(in srgb, var(--ent-action) 78%, white);
+}
+
+/* The Figma icons, drawn in the colour of the text around them. */
+.ent-icon {
+  display: inline-block;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  background: currentColor;
+  mask: var(--icon) center / contain no-repeat;
+}
+
+.ent-icon.small {
+  width: 14px;
+  height: 14px;
+}
+
+.ent-icon.ask { --icon: url('./enterprise/ask.svg'); }
+.ent-icon.chevron-down { --icon: url('./enterprise/chevron-down.svg'); }
+.ent-icon.chevron-left { --icon: url('./enterprise/chevron-left.svg'); }
+.ent-icon.chevron-right { --icon: url('./enterprise/chevron-right.svg'); }
+.ent-icon.chevron-up-down { --icon: url('./enterprise/chevron-up-down.svg'); }
+.ent-icon.close { --icon: url('./enterprise/close.svg'); }
+.ent-icon.doc { --icon: url('./enterprise/doc.svg'); }
+.ent-icon.record { --icon: url('./enterprise/record.svg'); }
+.ent-icon.settings { --icon: url('./enterprise/settings.svg'); }
+.ent-icon.sidebar { --icon: url('./enterprise/sidebar.svg'); }
+.ent-icon.today { --icon: url('./enterprise/today.svg'); }
+.ent-icon.user { --icon: url('./enterprise/user.svg'); }
+.ent-icon.week { --icon: url('./enterprise/week.svg'); }
+
+.ent-logo {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  background: url('./enterprise/logo.svg') center / contain no-repeat;
+}

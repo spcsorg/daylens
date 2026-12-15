@@ -94,7 +94,7 @@ if (import.meta.main) {
   } catch (err) {
     problems.push(`it did not run: ${err instanceof Error ? err.message : String(err)}`)
   } finally {
-    rmSync(world.root, { recursive: true, force: true })
+    rmSync(world.root, { recursive: true, force: true, maxRetries: 10 })
   }
 
   process.stdout.write(problems.length ? `${app} is not a ${test ? 'test' : 'release'} build:\n${problems.map((p) => `  ${p}\n`).join('')}` : `${app}: a ${test ? 'test' : 'release'} build\n`)

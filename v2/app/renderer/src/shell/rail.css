@@ -1,0 +1,238 @@
+/* Enterprise rail, from the Enterprise Desktop Figma (Rail / Employee). Collapses from 232 to 64. */
+.rail {
+  width: 232px;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  padding: 10px 12px 12px;
+  background: var(--ent-rail);
+  overflow: hidden;
+  transition: width 220ms ease-out;
+  -webkit-app-region: drag;
+}
+
+/* macOS draws its window buttons over the top left. */
+:root[data-platform='darwin'] .rail {
+  padding-top: 40px;
+}
+
+.rail.collapsed {
+  width: 64px;
+}
+
+.rail button {
+  -webkit-app-region: no-drag;
+}
+
+.rail-label {
+  min-width: 0;
+  white-space: nowrap;
+  transition: opacity 220ms ease-out;
+}
+
+.rail.collapsed .rail-label {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.rail-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 4px 0 6px;
+  margin-bottom: 16px;
+  position: relative;
+}
+
+.rail-name {
+  flex: 1;
+  font: 600 14px/normal var(--sans);
+  color: var(--ent-ink);
+}
+
+.rail-collapse {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  margin: -4px;
+  border-radius: 6px;
+  color: var(--ent-muted);
+}
+
+.rail-collapse:hover {
+  background: var(--ent-hover);
+}
+
+/* Collapsed, the button takes the logo's place so it stays in reach. */
+.rail.collapsed .rail-collapse {
+  position: absolute;
+  left: 4px;
+  margin: 0;
+  background: var(--ent-rail);
+}
+
+.rail-items {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.rail-nav {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 8px;
+  font: 400 13px/normal var(--sans);
+  color: var(--ent-secondary);
+  text-align: left;
+}
+
+.rail-nav:hover,
+.rail-nav[aria-current='page'] {
+  background: var(--ent-hover);
+}
+
+.rail-nav[aria-current='page'] {
+  font-weight: 500;
+  color: var(--ent-ink);
+}
+
+.rail-spacer {
+  flex: 1;
+  min-height: 8px;
+}
+
+.rail-paused {
+  margin-bottom: 8px;
+}
+
+.rail.collapsed .rail-paused .notice {
+  position: relative;
+  justify-content: center;
+}
+
+.rail.collapsed .rail-paused .grow {
+  display: none;
+}
+
+/* The existing Resume button covers the pause icon and keeps its accessible name. */
+.rail.collapsed .rail-paused .notice-action {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  font-size: 0;
+}
+
+.rail-profile {
+  position: relative;
+}
+
+.rail-profile-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  height: 44px;
+  padding: 0 8px 0 6px;
+  border-radius: 10px;
+  text-align: left;
+}
+
+.rail-profile-row:hover,
+.rail-profile-row[aria-expanded='true'] {
+  background: var(--ent-hover);
+}
+
+.rail-avatar {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 99px;
+  background: var(--ent-bubble);
+  color: var(--ent-action);
+}
+
+.rail-who {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.rail-who-name {
+  font: 500 13px/normal var(--sans);
+  color: var(--ent-ink);
+}
+
+.rail-who-sub {
+  font: 400 12px/normal var(--sans);
+  color: var(--ent-muted);
+}
+
+.rail-updown {
+  display: flex;
+  color: var(--ent-muted);
+}
+
+/* The menu extends past the rail when it is collapsed. */
+.rail-menu {
+  position: fixed;
+  bottom: 64px;
+  left: 11px;
+  z-index: 30;
+  width: 216px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px;
+  background: var(--ent-surface);
+  border: 1px solid var(--ent-line);
+  border-radius: 14px;
+  box-shadow: 0 1px 3px rgb(18 43 71 / 0.08), 0 12px 32px -4px rgb(18 43 71 / 0.14);
+}
+
+.rail-help {
+  border: 0;
+  color: var(--text);
+  animation: none;
+  -webkit-app-region: no-drag;
+}
+
+.rail-help:not([open]) {
+  display: none;
+}
+
+.rail-help::backdrop {
+  background: var(--scrim);
+  backdrop-filter: blur(var(--scrim-blur));
+}
+
+.rail-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 8px;
+  font: 400 13px/normal var(--sans);
+  color: var(--ent-ink);
+  text-align: left;
+}
+
+.rail-menu-item:hover,
+.rail-menu-item:focus-visible {
+  background: var(--ent-hover);
+}
+
+.rail-menu-keys {
+  font: 400 12px/normal var(--sans);
+  color: var(--ent-muted);
+}

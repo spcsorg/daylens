@@ -1,11 +1,12 @@
 // Settings › Recording & privacy.
 import { useState } from 'react'
-import type { Exclusion } from '../../../../shared/settings.ts'
+import type { Exclusion, PrivacyView } from '../../../../shared/settings.ts'
 import type { DeleteWhat, RecordingView, ShellState } from '../../../../shared/types.ts'
 import { act, useQuery } from '../../lib/api.ts'
 import { addDays, dateKey, dayMonth, parseKey, plainDay, rangeTitle, span } from '../../lib/format.ts'
 import { CalendarPicker } from '../../ui/CalendarPicker.tsx'
 import { Button } from '../../ui/controls.tsx'
+import { EnterpriseIcon } from '../../ui/Icon.tsx'
 import { Dialog, Popover, useToast } from '../../ui/overlays.tsx'
 import { errorText, pauseText, recordingState } from '../../ui/status.tsx'
 import { WHAT_GOES_TO_AI } from './AiTab.tsx'
@@ -42,9 +43,7 @@ const KEEP: { days: number | null; label: string }[] = [
 
 export function RecordingTab({ shell, rec, onDeleted }: { shell: ShellState | null; rec: RecordingView | null; onDeleted: (text: string) => void }) {
   const { data: privacy, error: privacyError } = useQuery({ q: 'privacy' })
-  const [keepOpen, setKeepOpen] = useState(false)
   const [pauseOpen, setPauseOpen] = useState(false)
-  const [shorten, setShorten] = useState<{ days: number; label: string; deletes: string } | null>(null)
   const [deleting, setDeleting] = useState(false)
   const [linking, setLinking] = useState(false)
   const toast = useToast()
@@ -64,9 +63,7 @@ export function RecordingTab({ shell, rec, onDeleted }: { shell: ShellState | nu
       setLinking(false)
     }
   }
-  const keep = KEEP.find((k) => k.days === (privacy?.retention_days ?? null))
   const today = dateKey(new Date())
-  const deletesNow = (days: number | null) => retentionCuts(rec?.first_day ?? null, days, Date.now())
   return (
     <>
       <Section title="Recording">
@@ -136,29 +133,7 @@ export function RecordingTab({ shell, rec, onDeleted }: { shell: ShellState | nu
       </Section>
       <Section title="History">
         <Row label="Keep history for" detail="Older days are deleted for good. Shortening this deletes them right away.">
-          <div className="settings-anchor">
-            <Button disabled={!rec || !privacy} onClick={() => setKeepOpen((o) => !o)}>
-              {keep?.label ?? `${privacy?.retention_days} days`}
-            </Button>
-            <Popover open={keepOpen} onClose={() => setKeepOpen(false)}>
-              {KEEP.map((k) => (
-                <button
-                  key={k.label}
-                  className="menu-item"
-                  aria-current={k.days === (privacy?.retention_days ?? null)}
-                  onClick={() => {
-                    setKeepOpen(false)
-                    const deletes = deletesNow(k.days)
-                    if (deletes && k.days !== null) setShorten({ days: k.days, label: k.label, deletes })
-                    else void run(act({ a: 'retention', days: k.days }))
-                  }}
-                >
-                  {k.label}
-                  {deletesNow(k.days) && ` · deletes ${deletesNow(k.days)}`}
-                </button>
-              ))}
-            </Popover>
-          </div>
+          <KeepHistory rec={rec} privacy={privacy} />
         </Row>
         <Row label="Delete history" detail="Choose a range: the last 10 minutes up to everything.">
           <Button onClick={() => setDeleting(true)}>
@@ -166,28 +141,6 @@ export function RecordingTab({ shell, rec, onDeleted }: { shell: ShellState | nu
           </Button>
         </Row>
       </Section>
-      {shorten && (
-        <Dialog onClose={() => setShorten(null)} label="Keep history for less">
-          <p>
-            Keep history for {shorten.label.toLowerCase()}? Daylens deletes {shorten.deletes} from this computer now, and it can’t be brought back.
-          </p>
-          <div className="dialog-actions">
-            <Button
-              kind="danger"
-              onClick={() => {
-                const days = shorten.days
-                setShorten(null)
-                void run(act({ a: 'retention', days }))
-              }}
-            >
-              Delete
-            </Button>
-            <Button onClick={() => setShorten(null)} autoFocus>
-              Cancel
-            </Button>
-          </div>
-        </Dialog>
-      )}
       {deleting && (
         <DeleteHistory
           firstDay={rec?.first_day ?? today}
@@ -202,13 +155,83 @@ export function RecordingTab({ shell, rec, onDeleted }: { shell: ShellState | nu
   )
 }
 
+/** How long history is kept: a menu of lengths, and a warning before a shorter one deletes days now. `select` draws the
+ * trigger as Enterprise Settings' plain select. */
+export function KeepHistory({ rec, privacy, select = false }: { rec: RecordingView | null; privacy: PrivacyView | null; select?: boolean }) {
+  const [open, setOpen] = useState(false)
+  const [shorten, setShorten] = useState<{ days: number; label: string; deletes: string } | null>(null)
+  const toast = useToast()
+  const options = select ? KEEP.map((k) => k.days === null ? k : { days: k.days, label: `${k.days} days` }) : KEEP
+  const keep = options.find((k) => k.days === (privacy?.retention_days ?? null))
+  const label = keep?.label ?? `${privacy?.retention_days} days`
+  const deletesNow = (days: number | null) => retentionCuts(rec?.first_day ?? null, days, Date.now())
+  const save = async (days: number | null) => {
+    const r = await act({ a: 'retention', days })
+    if (!r.ok) toast({ text: errorText(r.error), error: true })
+  }
+  return (
+    <div className="settings-anchor">
+      {select ? (
+        <button type="button" className="ent-select" aria-expanded={open} disabled={!rec || !privacy} onClick={() => setOpen((o) => !o)}>
+          {privacy ? label : '…'}
+          <EnterpriseIcon name="chevron-down" small />
+        </button>
+      ) : (
+        <Button disabled={!rec || !privacy} onClick={() => setOpen((o) => !o)}>
+          {label}
+        </Button>
+      )}
+      <Popover open={open} onClose={() => setOpen(false)} className={select ? 'ent-menu ent-retention' : ''}>
+        {options.map((k) => (
+          <button
+            key={k.label}
+            className="menu-item"
+            aria-current={k.days === (privacy?.retention_days ?? null)}
+            onClick={() => {
+              setOpen(false)
+              const deletes = deletesNow(k.days)
+              if (deletes && k.days !== null) setShorten({ days: k.days, label: k.label, deletes })
+              else void save(k.days)
+            }}
+          >
+            {k.label}
+            {deletesNow(k.days) && ` · deletes ${deletesNow(k.days)}`}
+          </button>
+        ))}
+      </Popover>
+      {shorten && (
+        <Dialog onClose={() => setShorten(null)} label="Keep history for less">
+          <p>
+            Keep history for {shorten.label.toLowerCase()}? Daylens deletes {shorten.deletes} from this computer now, and it can’t be brought back.
+          </p>
+          <div className="dialog-actions">
+            <Button
+              kind="danger"
+              onClick={() => {
+                const days = shorten.days
+                setShorten(null)
+                void save(days)
+              }}
+            >
+              Delete
+            </Button>
+            <Button onClick={() => setShorten(null)} autoFocus>
+              Cancel
+            </Button>
+          </div>
+        </Dialog>
+      )}
+    </div>
+  )
+}
+
 function siteOf(text: string): string | null {
   let t = text.trim().toLowerCase()
   t = t.replace(/^[a-z]+:\/\//, '').replace(/[/?#].*$/, '').replace(/^www\./, '').replace(/\.+$/, '')
   return /^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(t) ? t : null
 }
 
-function NeverRecord({ exclusions, defaults: all, seen, platform }: { exclusions: Exclusion[]; defaults: Omit<Exclusion, 'is_default'>[]; seen: { id: string; name: string }[]; platform: string }) {
+export function NeverRecord({ exclusions, defaults: all, seen, platform }: { exclusions: Exclusion[]; defaults: Omit<Exclusion, 'is_default'>[]; seen: { id: string; name: string }[]; platform: string }) {
   const [adding, setAdding] = useState(false)
   const [confirming, setConfirming] = useState(false)
   const [text, setText] = useState('')
@@ -295,7 +318,10 @@ function NeverRecord({ exclusions, defaults: all, seen, platform }: { exclusions
                 }}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') void add()
-                  if (e.key === 'Escape') setAdding(false)
+                  if (e.key === 'Escape') {
+                    e.stopPropagation()
+                    setAdding(false)
+                  }
                 }}
               />
               <Button kind="primary" onClick={() => void add()} disabled={!text.trim()}>
