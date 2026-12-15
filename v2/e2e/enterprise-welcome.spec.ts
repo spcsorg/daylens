@@ -1,9 +1,10 @@
 // Enterprise first run: the three welcome steps, Back and Continue, then the existing finish to Today. Runs only on a
 // build made with VITE_DAYLENS_ENTERPRISE=1; the standard build keeps the personal onboarding.
 import { test, expect, type Locator } from '@playwright/test'
+import { execFile } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
-import { close, launch, sized, takeErrors, type Daylens } from './daylens.ts'
+import { close, launch, sized, takeErrors, welcomeSignIn, type Daylens } from './daylens.ts'
 
 test.skip(process.env.VITE_DAYLENS_ENTERPRISE !== '1', 'enterprise build only')
 
@@ -19,9 +20,160 @@ async function onStep(main: Locator, i: number): Promise<void> {
   await expect(main.getByText(lead, { exact: true })).toBeVisible()
   await expect(main.getByRole('img', { name: `Step ${i + 1} of 3` })).toBeVisible()
   await expect(main.getByRole('button', { name: 'Back', exact: true })).toHaveCount(i === 0 ? 0 : 1)
+  await expect(main.locator('canvas.wl-sky')).toHaveAttribute('data-phase', String(i + 1))
 }
 
 const onboarded = (d: Daylens) => (JSON.parse(readFileSync(path.join(d.world.shell, 'shell.json'), 'utf8')) as { onboarded: boolean }).onboarded
+
+async function cpu(d: Daylens) {
+  return d.app.evaluate(({ app }) => {
+    const usage = app.getAppMetrics()
+    const percent = (type?: string) => usage.filter((p) => !type || p.type === type).reduce((sum, p) => sum + p.cpu.percentCPUUsage, 0)
+    return { total: percent(), renderer: percent('Tab'), gpuProcess: percent('GPU') }
+  })
+}
+
+// Windows reports one counter per engine. Keep the busiest for Electron's GPU process, including a real zero.
+async function windowsGpu(d: Daylens) {
+  const pid = await d.app.evaluate(({ app }) => app.getAppMetrics().find((p) => p.type === 'GPU')?.pid)
+  if (!pid) return 'unavailable'
+  const counter = String.raw`
+    $samples = (Get-Counter '\GPU Engine(*)\Utilization Percentage' -ErrorAction Stop).CounterSamples |
+      Where-Object { $_.InstanceName -like 'pid_${pid}_*' -and $_.Status -eq 0 }
+    if ($samples) { ($samples | Measure-Object CookedValue -Maximum).Maximum.ToString([cultureinfo]::InvariantCulture) }
+  `
+  const sample = () => new Promise<number | 'unavailable'>((resolve) => {
+    execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', counter], { timeout: 6000, windowsHide: true }, (error, out) => {
+      resolve(!error && out.trim() && Number.isFinite(Number(out)) ? Number(out) : 'unavailable')
+    })
+  })
+  const idle = await sample()
+  if (idle === 'unavailable') return idle
+  const main = d.window.getByRole('main')
+  await main.getByRole('button', { name: 'Back', exact: true }).click()
+  const moving = sample()
+  await onStep(main, 1)
+  await main.getByRole('button', { name: 'Continue', exact: true }).click()
+  return { moving: await moving, idle }
+}
+
+for (const motion of ['no-preference', 'reduce'] as const) {
+  test(`enterprise sign-in: wrong code, automatic verification and a settled sky (motion: ${motion})`, async ({}, info) => {
+    test.skip(!!process.env.DAYLENS_E2E_APP, 'Sign-in fixtures are only injected from source')
+    const d = await launch({ world: 'empty', onboarded: false })
+    try {
+      await sized(d)
+      await d.window.emulateMedia({ reducedMotion: motion })
+      await welcomeSignIn(d)
+      const main = d.window.getByRole('main')
+      const sky = main.locator('canvas.wl-sky')
+      const next = main.getByRole('button', { name: 'Continue', exact: true })
+      await expect(sky).toHaveAttribute('data-phase', '0')
+      await expect(sky).toHaveAttribute('data-renderer', /^(webgl|fallback)$/)
+      await expect(main.locator('.wl-card')).toHaveCount(0)
+      await main.getByRole('textbox', { name: 'Work email' }).fill('staff@example.com')
+      await next.click()
+      const code = main.locator('input[autocomplete="one-time-code"]')
+      await expect(code).toBeFocused()
+      await expect(main.getByRole('button', { name: /Resend code/ })).toBeDisabled()
+      await d.window.evaluate(() => {
+        document.addEventListener('animationstart', (e) => {
+          if (e.animationName === 'wl-bounce') performance.mark('bounce')
+        })
+      })
+      await code.fill('111111')
+      await expect(main.getByRole('alert')).toContainText('That code didn’t work.')
+      await expect(code).toHaveAttribute('aria-invalid', 'true')
+      await expect(sky).toHaveAttribute('data-phase', '0')
+      await expect.poll(() => d.window.evaluate(() => performance.getEntriesByName('bounce').length)).toBe(motion === 'reduce' ? 0 : 1)
+      await d.window.screenshot({ path: info.outputPath('enterprise-welcome-wrong-code.png'), animations: 'disabled' })
+      await d.window.evaluate(() => {
+        // Sample display frames independently of the app's own animation requests, including on the CSS fallback.
+        const request = window.requestAnimationFrame.bind(window)
+        window.requestAnimationFrame = (callback) => request((time) => {
+          performance.mark('app-frame')
+          callback(time)
+        })
+        const sample = (time: number) => {
+          performance.mark('display-frame', { startTime: time })
+          if (!document.querySelector('canvas.wl-sky[data-phase="3"]') || document.getAnimations().length) request(sample)
+        }
+        request(sample)
+      })
+      await cpu(d) // Electron measures from the preceding getAppMetrics call.
+      await code.fill('424242')
+      for (let i = 0; i < STEPS.length; i++) {
+        if (i) await next.click()
+        await onStep(main, i)
+        await expect(main.locator('.wl-people > span')).toHaveCount([0, 2, 3][i]!)
+        await expect(main.locator('.wl-ask')).toHaveCount(i === 2 ? 1 : 0)
+        const stage = main.locator('.wl-stage')
+        if (motion === 'reduce') expect(await stage.evaluate((el) => el.getAnimations({ subtree: true }).length)).toBe(0)
+        await expect.poll(() => stage.evaluate((el) => el.getAnimations({ subtree: true }).length)).toBe(0)
+      }
+      await expect.poll(() => d.window.evaluate(() => document.getAnimations().length)).toBe(0)
+      const moving = await cpu(d)
+      const frames = await d.window.evaluate(() => {
+        const times = performance.getEntriesByName('display-frame').map((m) => m.startTime)
+        const gaps = times.slice(1).map((t, i) => t - times[i]!).sort((a, b) => a - b)
+        return { samples: gaps.length, p50: gaps[Math.floor(gaps.length / 2)], p95: gaps[Math.floor(gaps.length * 0.95)], max: gaps.at(-1), appFrames: performance.getEntriesByName('app-frame').length }
+      })
+      if (motion === 'reduce') expect(frames.appFrames).toBe(0)
+      // An idle CPU sample needs a full interval without the frame sampler itself running.
+      await d.window.waitForTimeout(1000)
+      const idle = await cpu(d)
+      expect(await d.window.evaluate(() => performance.getEntriesByName('app-frame').length)).toBe(frames.appFrames)
+      const gpu = await d.app.evaluate(async ({ app }) => {
+        const info = await app.getGPUInfo('complete') as { auxAttributes?: { glRenderer?: string } }
+        return { glRenderer: info.auxAttributes?.glRenderer ?? 'unknown', webgl: app.getGPUFeatureStatus().webgl }
+      })
+      console.log('Enterprise welcome', JSON.stringify({ platform: process.platform, motion, sky: await sky.getAttribute('data-renderer'), gpu, frameMs: frames, cpuPercent: { moving, idle } }))
+      if (process.platform === 'win32' && motion === 'no-preference') console.log('Busiest GPU engine (%)', await windowsGpu(d))
+      expect(onboarded(d)).toBe(false)
+      expect(takeErrors(d)).toEqual([])
+    } finally {
+      await close(d)
+    }
+  })
+}
+
+test('a late Windows permission result still lets Continue retry a failed automatic save', async () => {
+  const d = await launch({ world: 'empty', onboarded: false })
+  try {
+    await sized(d)
+    const main = d.window.getByRole('main')
+    await onStep(main, 0)
+    await d.app.evaluate(({ BrowserWindow, ipcMain }) => {
+      const wc = BrowserWindow.getAllWindows()[0]!.webContents
+      const send = wc.send.bind(wc)
+      let attempts = 0
+      let accessibility: 'not_applicable' | null = null
+      wc.send = (channel, ...args) => {
+        if (channel === 'test-windows-permission-ready') accessibility = 'not_applicable'
+        else if (channel !== 'shell') return send(channel, ...args)
+        send('shell', { onboarded: false, helper: { running: true, accessibility, titles: null } })
+      }
+      wc.send('shell')
+      ipcMain.removeHandler('action')
+      ipcMain.handle('action', (_, action) => ({ ok: action.a === 'onboarded' && ++attempts === 2, error: 'save_failed' }))
+    })
+    const next = main.getByRole('button', { name: 'Continue', exact: true })
+    await next.click()
+    await next.click()
+    await next.click()
+    await expect(main.locator('.welcome')).toHaveCount(0)
+    await d.app.evaluate(({ BrowserWindow }) => {
+      BrowserWindow.getAllWindows()[0]!.webContents.send('test-windows-permission-ready')
+    })
+    await expect(d.window.getByRole('status')).toHaveText('That didn’t work. Try again.')
+    await expect(main.getByRole('button', { name: 'Open System Settings' })).toHaveCount(0)
+    await next.click()
+    await expect(d.window.getByRole('navigation').getByRole('button', { name: 'Today', exact: true })).toHaveAttribute('aria-current', 'page')
+    expect(takeErrors(d)).toEqual([])
+  } finally {
+    await close(d)
+  }
+})
 
 test('enterprise welcome: three steps with Back, then Today, remembered on disk', async ({}, info) => {
   const d = await launch({ world: 'empty', onboarded: false })

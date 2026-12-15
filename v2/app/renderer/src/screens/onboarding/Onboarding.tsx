@@ -9,7 +9,7 @@ import { useToast } from '../../ui/overlays.tsx'
 import { AppIcon } from '../../ui/records.tsx'
 import { errorText } from '../../ui/status.tsx'
 import { KeyForm } from '../settings/AiTab.tsx'
-import { Welcome } from './Welcome.tsx'
+import { Welcome, type WelcomeAuth } from './Welcome.tsx'
 import './onboarding.css'
 
 function StatusIcon({ state }: { state: 'waiting' | 'allowed' | 'off' }) {
@@ -35,6 +35,8 @@ function StatusIcon({ state }: { state: 'waiting' | 'allowed' | 'off' }) {
 }
 
 const ENTERPRISE = import.meta.env.VITE_DAYLENS_ENTERPRISE === '1'
+// Only the isolated test clock can receive Playwright's callbacks. Release builds discard the clock in testEnv.ts.
+const testAuth = ENTERPRISE && bridge.testOffsetMs ? (window as Window & { daylensTestWelcomeAuth?: WelcomeAuth }).daylensTestWelcomeAuth : undefined
 
 /**
  * Window-title permission, then the user's own hours so far, then Today. Enterprise builds open on the welcome steps
@@ -43,11 +45,14 @@ const ENTERPRISE = import.meta.env.VITE_DAYLENS_ENTERPRISE === '1'
 export function Onboarding({ shell, onDone }: { shell: ShellState | null; onDone: () => void }) {
   const [step, setStep] = useState<'welcome' | 'permission' | 'morning'>(ENTERPRISE ? 'welcome' : 'permission')
   const [visited, setVisited] = useState(false)
+  const [saving, setSaving] = useState(false)
   const allowed = shell?.helper.accessibility === 'granted'
   const notApplicable = shell?.helper.accessibility === 'not_applicable'
   const toast = useToast()
   const finish = async () => {
+    setSaving(true)
     const r = await act({ a: 'onboarded' })
+    setSaving(false)
     if (!r.ok) return toast({ text: errorText(r.error), error: true })
     onDone()
   }
@@ -60,7 +65,18 @@ export function Onboarding({ shell, onDone }: { shell: ShellState | null; onDone
     if (allowed) setVisited(false)
   }, [allowed])
   if (shell?.capture_error === 'no_helper') return <NoRecording onDone={onDone} />
-  if (ENTERPRISE && step === 'welcome') return <Welcome onDone={() => (allowed || notApplicable ? finish() : setStep('permission'))} />
+  if (ENTERPRISE && step === 'welcome') return <Welcome auth={testAuth} onDone={() => (allowed || notApplicable ? finish() : setStep('permission'))} />
+  if (ENTERPRISE && notApplicable)
+    return (
+      <div className="onboarding">
+        <div className="onboarding-col">
+          <h1>You’re ready to go</h1>
+          <Button kind="primary" size="large" enter loading={saving} onClick={() => void finish()}>
+            Continue
+          </Button>
+        </div>
+      </div>
+    )
   if (step === 'morning') return <Morning onBack={notApplicable ? undefined : () => setStep('permission')} onDone={onDone} />
   const openSettings = async () => {
     const r = await act({ a: 'open_settings_privacy' })

@@ -191,10 +191,14 @@ jobs:
         env:
           DAYLENS_E2E_APP: ${{ github.workspace }}/v2/build/test/win-unpacked/Daylens.exe
           DAYLENS_NATIVE_PACKAGE_SMOKE: '1'
-      - name: Enterprise welcome from source on Windows
+      - name: Enterprise screens from source on Windows
         env:
           VITE_DAYLENS_ENTERPRISE: '1'
-        run: npm run app:build && npm run e2e -- enterprise- --output build/e2e/windows-enterprise
+        run: npm run app:build && npm run e2e -- 'enterprise-[^/\\]*\.spec\.ts$' --output build/e2e/windows-enterprise
+      - name: Build and check the Enterprise release folder on Windows
+        env:
+          VITE_DAYLENS_ENTERPRISE: '1'
+        run: npm run app:package -- --dir && node app/package/checkRelease.ts
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:

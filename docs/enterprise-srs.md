@@ -9,6 +9,12 @@ These decisions take precedence over the earlier draft below.
 - Postgres limits member and direct client assignment rows to an admin’s scope. The client catalogue remains available to admins across the firm. In the directory, an organisation admin sees all active clients. A team admin sees only active clients directly assigned to active people in scope. Project assignments stay separate.
 - The directory shows an employee’s named approver only when that person is an active Approver in the admin’s scope.
 
+### Enterprise welcome
+
+Daylight follows the welcome steps. The sky moves from dawn at sign-in through the morning calendar and midday Teams call to golden light when someone edits the call. It stops drawing when each step settles. Reduced motion switches straight to the new sky. A static gradient covers systems without usable WebGL.
+
+Only the isolated Playwright tests run from source simulate sending and verifying a work email code. They send no email and create no session. Until desktop authentication is connected, the Enterprise release opens on the first calendar step. Personal onboarding stays the same.
+
 ### Windows desktop build
 
 From `v2/` on Windows x64, run `npm ci` and `npm run build:sqlite`. In PowerShell, build Enterprise and check the welcome flow with invented data.
@@ -16,10 +22,12 @@ From `v2/` on Windows x64, run `npm ci` and `npm run build:sqlite`. In PowerShel
 ```powershell
 $env:VITE_DAYLENS_ENTERPRISE = '1'
 npm run app:build
-npm run e2e -- enterprise- --output build/e2e/windows-enterprise
+npm run e2e -- 'enterprise-[^/\\]*\.spec\.ts$' --output build/e2e/windows-enterprise
+npm run app:package -- --dir
+node app/package/checkRelease.ts
 ```
 
-Keep the flag set for `npm run app:package -- --dir` because packaging rebuilds the renderer. For an MSIX, follow the [Windows Store build](operations/windows-store.md) with the same flag. To return to the personal build, run `Remove-Item Env:VITE_DAYLENS_ENTERPRISE` and `npm run app:build`.
+Keep the flag set because packaging rebuilds the renderer. For an MSIX, follow the [Windows Store build](operations/windows-store.md) with the same flag. To return to the personal build, run `Remove-Item Env:VITE_DAYLENS_ENTERPRISE` and `npm run app:build`.
 
 ---
 

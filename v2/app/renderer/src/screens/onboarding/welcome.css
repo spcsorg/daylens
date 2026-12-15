@@ -1,4 +1,4 @@
-/* Enterprise first run, from the Daylens Enterprise Figma (03 to 05). Light only, in the enterprise palette. */
+/* Enterprise first run, from the Daylens Enterprise Figma (01 to 05). Light only, in the enterprise palette. */
 .welcome {
   --ink: #122b47;
   --secondary: #405a74;
@@ -6,7 +6,6 @@
   --action: #1565d8;
   --brand: #437cef;
   --border: #c1d2e5;
-  --bubble: #ecf4ff;
   /* The app's Button reads these, so it takes the enterprise colours here only. */
   --btn-primary: var(--action);
   --btn-primary-hover: color-mix(in srgb, var(--action) 92%, var(--ink));
@@ -15,7 +14,6 @@
   --text-2: var(--secondary);
   --bg-hover: #e9eef4;
   --sel: #e9eef4;
-  --wl-move: 700ms ease-in-out;
   flex: 1;
   min-height: 0;
   display: flex;
@@ -39,7 +37,7 @@
 }
 
 .wl-content {
-  width: 400px;
+  width: min(400px, 100% - 16px);
   display: flex;
   flex-direction: column;
   gap: 24px;
@@ -97,8 +95,8 @@
   border-radius: 3px;
   background: var(--border);
   transition:
-    width var(--wl-move),
-    background-color var(--wl-move);
+    width var(--settle) ease-in-out,
+    background-color var(--settle) ease-in-out;
 }
 
 .wl-steps .on {
@@ -106,208 +104,11 @@
   background: var(--action);
 }
 
-/* The stage is drawn at 704px wide; everything on it keeps its place from the centre as the window resizes. */
 .wl-stage {
-  --card-top: min(335px, 100% - 337px);
   flex: 1;
   min-width: 0;
   position: relative;
+  container-type: size;
   overflow: hidden;
   border-radius: 20px;
-  background: linear-gradient(#e6efff, #fbf8f2 50%, #ffebd0);
-}
-
-.wl-stage > * {
-  position: absolute;
-}
-
-/* Only the artwork shrinks so the cards keep their type size. */
-.wl-arc,
-.wl-daylight {
-  zoom: clamp(0.5, (100vh - 400px) / 330px, 1);
-}
-
-.wl-arc {
-  left: calc(50% - 332px);
-  top: 147px;
-}
-
-/* The Figma layer is 520px; its SVG carries 28px of halo on each side. */
-.wl-daylight {
-  left: calc(50% - 380px);
-  top: -28px;
-  transform: translate(-26.16px, -44.8px);
-  transition: transform var(--wl-move);
-}
-
-.welcome[data-step='1'] .wl-daylight {
-  transform: translate(84px, -113px);
-}
-
-.welcome[data-step='2'] .wl-daylight {
-  transform: translate(194.16px, -44.8px);
-}
-
-.wl-card {
-  left: calc(50% - 198px);
-  width: 380px;
-  display: flex;
-  flex-direction: column;
-  background: #ffffff;
-  border-radius: 18px;
-  box-shadow:
-    0 1px 2px rgb(18 43 71 / 0.05),
-    0 18px 40px -8px rgb(18 43 71 / 0.1);
-}
-
-.wl-day {
-  top: var(--card-top);
-  gap: 8px;
-  padding: 16px;
-}
-
-.wl-day-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 0 2px 6px;
-  white-space: nowrap;
-}
-
-.wl-day-head span:first-child {
-  font: 400 20px/normal var(--serif);
-}
-
-.wl-day-head span:last-child {
-  font: 400 12px/normal var(--sans);
-  color: var(--muted);
-}
-
-.wl-block {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  height: 56px;
-  padding: 8px 12px;
-  border-radius: 10px;
-}
-
-.wl-block.lakeview {
-  background: #e7effd;
-}
-
-.wl-block.nyungwe {
-  background: #e1f3ee;
-}
-
-.wl-block.akagera {
-  background: #eee9fb;
-}
-
-.wl-call {
-  gap: 4px;
-  height: 88px;
-  padding: 10px 12px;
-  transition: box-shadow var(--wl-move);
-}
-
-.welcome[data-step='1'] .wl-call {
-  box-shadow:
-    0 8px 24px rgb(255 180 92 / 0.35),
-    0 0 0 3px rgb(255 180 92 / 0.45);
-}
-
-.wl-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.wl-title {
-  flex: 1;
-  min-width: 0;
-  font: 500 13px/normal var(--sans);
-}
-
-.wl-meta {
-  font: 400 12px/normal var(--sans);
-  color: var(--secondary);
-  white-space: nowrap;
-}
-
-.wl-people {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.wl-faces {
-  display: flex;
-}
-
-.wl-faces span {
-  display: grid;
-  place-items: center;
-  width: 22px;
-  height: 22px;
-  border: 1.5px solid #ffffff;
-  border-radius: 99px;
-  background: var(--bubble);
-  color: var(--action);
-  font: 500 10px/normal var(--sans);
-}
-
-.wl-faces span + span {
-  margin-left: -6px;
-}
-
-.wl-ask {
-  top: calc(var(--card-top) + 206px);
-  align-items: flex-end;
-  gap: 10px;
-  padding: 14px;
-  opacity: 0;
-  transition: opacity var(--wl-move);
-}
-
-.welcome[data-step='2'] .wl-ask {
-  opacity: 1;
-}
-
-.wl-you {
-  padding: 8px 12px;
-  border-radius: 14px;
-  background: var(--bubble);
-  font: 400 13px/normal var(--sans);
-  white-space: nowrap;
-}
-
-/* Figma sets the reply 340px wide inside 2px of padding. */
-.wl-ask p {
-  align-self: stretch;
-  padding: 0 10px 0 2px;
-  font: 400 13px/19px var(--sans);
-}
-
-/* Reduced motion: the daylight fades in at each new place instead of travelling. */
-@media (prefers-reduced-motion: reduce) {
-  .welcome .wl-daylight {
-    animation: wl-sun-a var(--wl-move);
-  }
-
-  .welcome[data-step='1'] .wl-daylight {
-    animation-name: wl-sun-b;
-  }
-
-  @keyframes wl-sun-a {
-    from {
-      opacity: 0;
-    }
-  }
-
-  @keyframes wl-sun-b {
-    from {
-      opacity: 0;
-    }
-  }
 }
