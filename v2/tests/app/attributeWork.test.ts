@@ -67,6 +67,40 @@ test('past corrections override matching evidence only within the current assign
   assert.equal(block({ site: 'hub.office.example' }, [{ ...rule, match: 'site', value: 'office.example' }]).projectId, 'plan')
 })
 
+test('an explicit edit wins across the hour and undo restores automatic attribution from the same spans', () => {
+  const spans = [{ ...span, title: 'Pine Works' }, { ...span, s: start + 100_000, e: start + 120_000, site: 'reed.example' }]
+  const changed = { ...hour, edited: true, title: 'Pine Works', summary: 'Client: Reed Bay · Project: Annual plan\nChecked the draft.' }
+  const snapshot = (h: HourRow) => daySnapshot({ ...day, hours: [h] }, config, [], spans)
+  const original = snapshot(hour)
+  const corrected = snapshot(changed)
+  assert.deepEqual(corrected.map((b) => b.id), original.map((b) => b.id))
+  assert.deepEqual(corrected.map((b) => [b.clientId, b.projectId, b.confidence]), [['reed', 'plan', 1], ['reed', 'plan', 1]])
+  assert.deepEqual(snapshot({ ...changed, edited: false }), original)
+  assert.deepEqual(original.map((b) => [b.clientId, b.confidence]), [['pine', null], ['reed', null]])
+})
+
+test('explicit client and project names must resolve uniquely within current assignments', () => {
+  function match(summary: string, assignments = config) {
+    const edited = { ...hour, title: 'Notes', edited: true, summary }
+    const [b] = daySnapshot({ ...day, hours: [edited] }, assignments, [], [{ ...span, title: 'Baylight QR-11' }])
+    return [b!.clientId, b!.projectId, b!.confidence]
+  }
+  const none = [null, null, null]
+  assert.deepEqual(match('Client: Pine Works'), ['pine', null, 1])
+  assert.deepEqual(match('Project: ANNUAL PLAN'), ['reed', 'plan', 1])
+  assert.deepEqual(match('Reviewed a draft.\nProject: Quarterly review'), ['reed', 'review', null])
+  for (const summary of ['Client: Baylight', 'Client: RB-21', 'Client: Pine', 'Project: margin study', 'Project: Old project',
+    'Project: Annual plan meeting', 'Client: Pine Works · Project: Annual plan', 'Client: Reed Bay · Project:']) {
+    assert.deepEqual(match(summary), none, summary)
+  }
+  const projects = [...config.projects, { ...config.projects[1]!, clientId: 'pine', id: 'pine-plan' }]
+  assert.deepEqual(match('Project: Annual plan', { ...config, projects }), none)
+  assert.deepEqual(match('Client: Pine Works · Project: Annual plan', { ...config, projects }), ['pine', 'pine-plan', 1])
+  const clients = [...config.clients, { ...config.clients[0]!, name: 'REED BAY', id: 'duplicate' }]
+  assert.deepEqual(match('Client: Reed Bay', { ...config, clients }), none)
+  assert.deepEqual(match('Client: Pine Works', { ...config, clients: config.clients.slice(0, 1) }), none)
+})
+
 test('keeps real foreground boundaries across gaps and counts overlapping spans only once', () => {
   const pieces = [{ ...span, s: start + 80_000 }, { ...span, e: start + 20_000 }, { ...span, s: start + 15_000, e: start + 31_000 }]
   const rows = daySnapshot(day, config, [], pieces)

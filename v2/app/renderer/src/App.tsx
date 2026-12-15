@@ -165,7 +165,7 @@ function Shell() {
         {screen === 'ask' && <Ask onOpenHour={openHour} />}
         {screen === 'settings' && <Settings shell={shell} rec={rec} />}
       </main>
-      {ENTERPRISE && askOpen && <AskPanel onOpenHour={openHour} onClose={() => setAsk(false)} />}
+      {ENTERPRISE && askOpen && <AskPanel date={screen === 'today' && todayNav.scope === 'day' ? todayNav.date : null} onOpenHour={openHour} onClose={() => setAsk(false)} />}
       {ENTERPRISE && settings && <EnterpriseSettings tab={settings} onTab={setSettings} onClose={closeSettings} shell={shell} rec={rec} />}
       {search && <SearchOverlay onClose={() => setSearch(false)} onOpenHour={openHour} />}
       <AssistantRequests />

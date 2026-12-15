@@ -16,7 +16,7 @@ const ARROW_UP = (
   </svg>
 )
 
-export function AskPanel({ onOpenHour, onClose }: { onOpenHour: (start: number) => void; onClose: () => void }) {
+export function AskPanel({ date, onOpenHour, onClose }: { date: string | null; onOpenHour: (start: number) => void; onClose: () => void }) {
   return (
     <aside
       className="ask-panel"
@@ -33,7 +33,7 @@ export function AskPanel({ onOpenHour, onClose }: { onOpenHour: (start: number) 
           {SIDEBAR}
         </button>
       </header>
-      <Conversation onOpenHour={onOpenHour} suggestionCount={2} sendIcon={ARROW_UP} />
+      <Conversation editDate={date} onOpenHour={onOpenHour} suggestionCount={2} sendIcon={ARROW_UP} />
     </aside>
   )
 }
