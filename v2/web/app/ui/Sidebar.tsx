@@ -53,7 +53,7 @@ export function Sidebar({
       <hr />
       {nav("/directory", "People & clients", "people")}
       {nav("/timesheets", "Approvals", "approvals", waiting)}
-      {nav("/overview", "Reports", "overview")}
+      {nav("/reports", "Reports", "overview")}
     </div>
   );
   return (
@@ -80,6 +80,7 @@ export function Sidebar({
           <small>{org} · {roleLabel(admin.role)} · {admin.scope ? admin.scope.join(", ") : "Whole firm"}</small>
         </div>
         {links}
+        {nav("/overview", "Overview", "overview")}
         {nav("/clients", "Clients and projects", "briefcase")}
         {nav("/settings", "Settings", "settings")}
         <hr />

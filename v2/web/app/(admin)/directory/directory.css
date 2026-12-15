@@ -33,7 +33,6 @@
 .directory .segmented button[aria-pressed="true"] { background: var(--bg-raised); color: var(--ink); box-shadow: 0 1px 2px #122b4714; }
 .directory .header .btn { height: 36px; border-radius: 10px; border: 1px solid var(--outline); padding: 0 15px; }
 .directory .header .directory-ask { height: 35px; padding: 0 12px; border-color: var(--line); }
-.directory .header .directory-ask:disabled { color: var(--muted); cursor: not-allowed; }
 .directory-ask svg { color: var(--secondary); }
 .directory .header .btn:not(:disabled):hover, .directory .icon-btn:hover, .directory .segmented button:hover { background: var(--bg-hover); }
 .directory .scroll { padding: 0 24px 20px 32px; }

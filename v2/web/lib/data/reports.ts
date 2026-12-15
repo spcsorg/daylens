@@ -1,0 +1,128 @@
+import { sql } from "drizzle-orm";
+import { appDb, asAdmin, type Db, type Tx } from "../db/client";
+import { loadOrg, loadTimesheets } from "../db/store";
+import { addDays, dayStart, mondayOf } from "../domain/time";
+import { AccessError, membersInScope, requireAdmin, type Session } from "./access";
+import { validDate } from "./catalog";
+
+type Named = { id: string; name: string };
+type Compared = Named & { seconds: number; previousSeconds: number };
+export type ReportTotals = { seconds: number; billableSeconds: number; approved: number; unattributedSeconds: number };
+export type ReportClient = {
+  id: string | null; name: string; internal: boolean; seconds: number; previousSeconds: number;
+  projects: Compared[]; contributors: Compared[];
+};
+export type ReportPerson = Compared & {
+  team: string; billableSeconds: number; previousBillableSeconds: number; approved: boolean; previousApproved: boolean;
+};
+export type Reports = {
+  orgName: string; weekStart: string; previousWeekStart: string; current: ReportTotals; previous: ReportTotals;
+  teams: Named[]; clients: ReportClient[]; people: ReportPerson[];
+};
+export type ReportArgs = { weekStart: string; teamId?: string; clientId?: string };
+
+type Work = {
+  member_id: string; project_id: string | null; client_id: string | null;
+  this_week: boolean; seconds: number; billable: number;
+};
+
+async function work(tx: Tx, orgId: string, ids: string[], week: string, zone: string) {
+  if (!ids.length) return [];
+  const previous = addDays(week, -7);
+  const next = addDays(week, 7);
+  const midnight = (day: string) => new Date(dayStart(day, zone)).toISOString();
+  // Projectless rollups mix direct client work with unattributed time. Replace just that bucket, in the same snapshot.
+  const { rows } = await tx.execute<Work>(sql`
+    select member_id, project_id, null::uuid as client_id, date >= ${week} as this_week,
+           sum(seconds::float8) as seconds, sum(billable_seconds::float8) as billable
+    from daily_rollups
+    where org_id = ${orgId} and member_id in ${ids} and project_id is not null
+      and date >= ${previous} and date < ${next}
+    group by member_id, project_id, this_week
+    union all
+    select b.member_id, null::uuid, b.client_id, w.this_week,
+           sum(extract(epoch from least(b."end", w.finish) - greatest(b.start, w.beginning)))::float8, 0
+    from blocks b join (values
+      (false, ${midnight(previous)}::timestamptz, ${midnight(week)}::timestamptz),
+      (true, ${midnight(week)}::timestamptz, ${midnight(next)}::timestamptz)
+    ) w(this_week, beginning, finish) on b.start < w.finish and b."end" > w.beginning
+    where b.org_id = ${orgId} and b.member_id in ${ids} and b.project_id is null
+      and b.kind = 'work' and not b.deleted
+    group by b.member_id, b.client_id, w.this_week`);
+  return rows;
+}
+
+const byName = (a: Named, b: Named) => a.name.localeCompare(b.name, "en") || a.id.localeCompare(b.id);
+const byHours = (a: Compared, b: Compared) => b.seconds - a.seconds || b.previousSeconds - a.previousSeconds || byName(a, b);
+
+function add(rows: Map<string, Compared>, item: Named, row: Work) {
+  const value = rows.get(item.id) ?? { id: item.id, name: item.name, seconds: 0, previousSeconds: 0 };
+  value[row.this_week ? "seconds" : "previousSeconds"] += row.seconds;
+  rows.set(item.id, value);
+}
+
+export async function getReports(session: Session, { weekStart, teamId, clientId }: ReportArgs, db: Db = appDb()): Promise<Reports> {
+  if (!validDate(weekStart) || mondayOf(weekStart) !== weekStart) throw new AccessError("Choose a Monday to start the week.");
+  const previousWeekStart = addDays(weekStart, -7);
+  return asAdmin(db, session.memberId, async (tx) => {
+    const t = await loadOrg(tx, session.memberId);
+    const access = requireAdmin(t, session);
+    const { org, teamIds } = access;
+    const teams = t.teams.filter((v) => !teamIds || teamIds.includes(v.id)).map(({ id, name }) => ({ id, name })).sort(byName);
+    if (teamId && !teams.some((v) => v.id === teamId)) throw new AccessError("That team is outside your admin scope");
+    const members = membersInScope(t, access, teamId);
+    const ids = members.map((m) => m.id);
+    const approvals = async (week: string) => {
+      await loadTimesheets(tx, t, org.id, week, ids, false);
+      return new Set(t.timesheets.filter((s) => s.status === "approved").map((s) => s.memberId));
+    };
+    const approved = await approvals(weekStart);
+    const previousApproved = await approvals(previousWeekStart);
+    const staff = new Map<string, ReportPerson>();
+    const membership = new Set(t.teamMembers.map((r) => r.memberId + r.teamId));
+    for (const { id, name } of members) {
+      const team = teams.filter((v) => (!teamId || v.id === teamId) && membership.has(id + v.id)).map((v) => v.name).join(", ");
+      staff.set(id, { id, name, team, approved: approved.has(id), previousApproved: previousApproved.has(id),
+        seconds: 0, previousSeconds: 0, billableSeconds: 0, previousBillableSeconds: 0 });
+    }
+
+    const projects = new Map(t.projects.map((p) => [p.id, p]));
+    const clients = new Map(t.clients.map((c) => [c.id, c]));
+    const grouped = new Map<string, { total: Compared; projects: Map<string, Compared>; contributors: Map<string, Compared> }>();
+    const current = { seconds: 0, billableSeconds: 0, unattributedSeconds: 0, approved: 0 };
+    const previous = { ...current };
+    for (const row of await work(tx, org.id, ids, weekStart, org.policy.timeZone)) {
+      const person = staff.get(row.member_id);
+      const project = row.project_id && projects.get(row.project_id);
+      const id = project ? project.clientId : row.client_id;
+      const client = id && clients.get(id);
+      if (!person || row.seconds <= 0 || (row.project_id && !project) || (id && !client)) continue;
+      const key = id ?? "unattributed";
+      if (clientId && key !== clientId) continue;
+      const billable = project ? row.billable : client && client.billable ? row.seconds : 0;
+      const total = row.this_week ? current : previous;
+      total.seconds += row.seconds;
+      total.billableSeconds += billable;
+      if (!client) total.unattributedSeconds += row.seconds;
+      const field = row.this_week ? "seconds" : "previousSeconds";
+      person[field] += row.seconds;
+      person[row.this_week ? "billableSeconds" : "previousBillableSeconds"] += billable;
+      const group = grouped.get(key) ?? {
+        total: { id: key, name: client ? client.name : "Unattributed", seconds: 0, previousSeconds: 0 },
+        projects: new Map(), contributors: new Map(),
+      };
+      group.total[field] += row.seconds;
+      if (project) add(group.projects, project, row);
+      add(group.contributors, person, row);
+      grouped.set(key, group);
+    }
+    const people = [...staff.values()].filter((p) => !clientId || p.seconds || p.previousSeconds).sort(byHours);
+    current.approved = people.filter((p) => p.approved).length;
+    previous.approved = people.filter((p) => p.previousApproved).length;
+    const byClient = [...grouped.values()].sort((a, b) => byHours(a.total, b.total)).map(({ total, projects, contributors }) => ({
+      ...total, id: total.id === "unattributed" ? null : total.id, internal: clients.get(total.id)?.billable === false,
+      projects: [...projects.values()].sort(byHours), contributors: [...contributors.values()].sort(byHours),
+    }));
+    return { orgName: org.name, weekStart, previousWeekStart, current, previous, teams, clients: byClient, people };
+  });
+}
