@@ -40,6 +40,8 @@ test('the Windows package records with its included native helper, reads the sto
     const file = path.join(world.data, DB_FILE)
     await expect.poll(() => existsSync(file)).toBe(true)
     db = new Database(file, { readonly: true, fileMustExist: true })
+    // The file appears before its schema, and a query that throws ends expect.poll instead of retrying it.
+    await expect.poll(() => db!.prepare("SELECT count(*) AS n FROM sqlite_schema WHERE type = 'table' AND name = 'capture_runs'").get()).toEqual({ n: 1 })
     await expect.poll(() => db!.prepare("SELECT helper, platform FROM capture_runs WHERE helper = 'daylens-capture-windows'").get()).toEqual({ helper: 'daylens-capture-windows', platform: 'windows' })
     await expect.poll(() => (db!.prepare("SELECT count(*) AS n FROM observations WHERE platform = 'windows' AND kind = 'focus' AND title = 'Invented capture window'").get() as { n: number }).n, { timeout: 30_000 }).toBeGreaterThan(0)
     const day = await page.evaluate(async () => {
@@ -59,6 +61,6 @@ test('the Windows package records with its included native helper, reads the sto
   } finally {
     if (other?.pid !== undefined && other.exitCode === null) spawnSync('taskkill', ['/pid', String(other.pid), '/T', '/F'], { windowsHide: true })
     try { await app?.close() }
-    finally { db?.close(); rmSync(world.root, { recursive: true, force: true }) }
+    finally { db?.close(); rmSync(world.root, { recursive: true, force: true, maxRetries: 10 }) }
   }
 })
