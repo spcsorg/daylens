@@ -1,5 +1,6 @@
 // The Enterprise rail: Today and Week, and a profile row at the bottom whose menu holds Settings.
 import { useEffect, useRef, useState } from 'react'
+import type { WorkMember } from '../../../shared/types.ts'
 import { bridge } from '../lib/api.ts'
 import type { SettingsTab } from '../screens/settings/EnterpriseSettings.tsx'
 import { EnterpriseIcon, type EnterpriseIconName } from '../ui/Icon.tsx'
@@ -12,7 +13,9 @@ export type Place = 'today' | 'week'
 
 const SETTINGS_KEYS = bridge.platform === 'darwin' ? '⌘,' : 'Ctrl+,'
 
-export function Rail({ place, onPlace, paused, onSettings }: { place: Place | null; onPlace: (p: Place) => void; paused: boolean; onSettings: (tab: SettingsTab) => void }) {
+type ProfileProps = { member?: WorkMember | null; onSettings: (tab: SettingsTab) => void }
+
+export function Rail({ place, onPlace, paused, member, onSettings }: ProfileProps & { place: Place | null; onPlace: (p: Place) => void; paused: boolean }) {
   const [collapsed, setCollapsed] = useState(false)
   const item = (p: Place, icon: EnterpriseIconName, label: string) => (
     <button type="button" className="rail-nav" aria-current={place === p ? 'page' : undefined} title={collapsed ? label : undefined} onClick={() => onPlace(p)}>
@@ -39,13 +42,12 @@ export function Rail({ place, onPlace, paused, onSettings }: { place: Place | nu
           <PausedNotice />
         </div>
       )}
-      <Profile onSettings={onSettings} />
+      <Profile member={member} onSettings={onSettings} />
     </nav>
   )
 }
 
-// Until the work account signs in on this computer there is no name to show, so the row says so instead of making one up.
-function Profile({ onSettings }: { onSettings: (tab: SettingsTab) => void }) {
+function Profile({ member, onSettings }: ProfileProps) {
   const [open, setOpen] = useState(false)
   const help = useRef<HTMLDialogElement>(null)
   const root = useRef<HTMLDivElement>(null)
@@ -116,8 +118,8 @@ function Profile({ onSettings }: { onSettings: (tab: SettingsTab) => void }) {
           <EnterpriseIcon name="user" small />
         </span>
         <span className="rail-label rail-who">
-          <span className="rail-who-name">Not signed in</span>
-          <span className="rail-who-sub">On this computer</span>
+          <span className="rail-who-name">{member?.name ?? 'Not signed in'}</span>
+          <span className="rail-who-sub">{member?.orgName ?? 'On this computer'}</span>
         </span>
         <span className="rail-label rail-updown">
           <EnterpriseIcon name="chevron-up-down" small />

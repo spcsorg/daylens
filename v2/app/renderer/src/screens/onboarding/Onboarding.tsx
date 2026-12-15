@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { AiStatus } from '../../../../shared/ai.ts'
+import type { WorkAction } from '../../../../shared/onboarding.ts'
 import type { ShellState } from '../../../../shared/types.ts'
 import { act, bridge, useQuery } from '../../lib/api.ts'
 import { dateKey, factsTitle, hourLabel, longDay } from '../../lib/format.ts'
@@ -38,6 +39,16 @@ const ENTERPRISE = import.meta.env.VITE_DAYLENS_ENTERPRISE === '1'
 // Only the isolated test clock can receive Playwright's callbacks. Release builds discard the clock in testEnv.ts.
 const testAuth = ENTERPRISE && bridge.testOffsetMs ? (window as Window & { daylensTestWelcomeAuth?: WelcomeAuth }).daylensTestWelcomeAuth : undefined
 
+async function workAction(action: WorkAction) {
+  const result = await act(action)
+  if (!result.ok) throw new Error(result.error)
+}
+
+const workAuth: WelcomeAuth = {
+  send: (email) => workAction({ a: 'work_send', email }),
+  verify: (code) => workAction({ a: 'work_verify', code }),
+}
+
 /**
  * Window-title permission, then the user's own hours so far, then Today. Enterprise builds open on the welcome steps
  * instead, ask for the permission only while it is still missing, and go straight to Today after it.
@@ -64,8 +75,13 @@ export function Onboarding({ shell, onDone }: { shell: ShellState | null; onDone
   useEffect(() => {
     if (allowed) setVisited(false)
   }, [allowed])
-  if (shell?.capture_error === 'no_helper') return <NoRecording onDone={onDone} />
-  if (ENTERPRISE && step === 'welcome') return <Welcome auth={testAuth} onDone={() => (allowed || notApplicable ? finish() : setStep('permission'))} />
+  const work = shell?.workAccount
+  const signedOut = !!work && !work.member
+  if (!signedOut && shell?.capture_error === 'no_helper') return <NoRecording onDone={onDone} />
+  if (signedOut || (ENTERPRISE && step === 'welcome')) {
+    const auth = signedOut ? { ...workAuth, error: work.error } : work ? undefined : testAuth
+    return <Welcome auth={auth} onDone={() => (allowed || notApplicable ? finish() : setStep('permission'))} />
+  }
   if (ENTERPRISE && notApplicable)
     return (
       <div className="onboarding">

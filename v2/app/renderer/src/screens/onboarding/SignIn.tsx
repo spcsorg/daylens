@@ -5,12 +5,33 @@ import './sign-in.css'
 
 const WRONG_CODE = 'That code didn’t work. Check the latest email and try again.'
 
+function signInError(reason: unknown) {
+  switch (reason) {
+    case 'wrong':
+    case 'invalid':
+      return WRONG_CODE
+    case 'denied':
+      return 'This work email doesn’t have access to Daylens. Ask your admin for access.'
+    case 'configuration':
+      return 'Work sign-in isn’t set up on this computer. Contact your admin.'
+    case 'expired':
+      return 'That code expired. Request a new code and try again.'
+    case 'network':
+      return 'We couldn’t connect to Daylens. Check your connection and try again.'
+    default:
+      return 'We couldn’t sign you in. Try again.'
+  }
+}
+
 export function SignIn({ auth, onVerified }: { auth: WelcomeAuth; onVerified: () => void }) {
   const [email, setEmail] = useState('')
   const [checking, setChecking] = useState(false)
   const [code, setCode] = useState('')
   const [busy, setBusy] = useState<'send' | 'verify' | null>(null)
-  const [error, setError] = useState('')
+  const [actionError, setError] = useState<string>()
+  // A saved session that lapses on startup also reports 'denied'; that person was approved, so don't say otherwise.
+  const error = actionError ?? (auth.error && (auth.error === 'denied' ? 'Sign in again to continue.' : signInError(auth.error)))
+  const missingConfig = auth.error === 'configuration'
   const [seconds, setSeconds] = useState(0)
   const field = useRef<HTMLInputElement>(null)
   const [cursor, setCursor] = useState(0)
@@ -32,7 +53,7 @@ export function SignIn({ auth, onVerified }: { auth: WelcomeAuth; onVerified: ()
     setCursor(0)
   }
   const send = async () => {
-    if (busy || waiting) return
+    if (busy || waiting || missingConfig) return
     setError('')
     setBusy('send')
     try {
@@ -43,8 +64,8 @@ export function SignIn({ auth, onVerified }: { auth: WelcomeAuth; onVerified: ()
       setCursor(0)
       setSeconds(60)
       field.current?.focus()
-    } catch {
-      setError('We couldn’t send a code. Check your email address and connection, then try again.')
+    } catch (e) {
+      setError(signInError(e instanceof Error ? e.message : e))
     } finally {
       setBusy(null)
     }
@@ -58,11 +79,8 @@ export function SignIn({ auth, onVerified }: { auth: WelcomeAuth; onVerified: ()
       onVerified()
     } catch (e) {
       const reason = e instanceof Error ? e.message : e
-      if (reason === 'network') setError('We couldn’t check your code. Check your connection and try again.')
-      else if (reason === 'expired') {
-        setError('That code expired. Request a new code and try again.')
-        setSeconds(0)
-      } else setError(WRONG_CODE)
+      setError(signInError(reason))
+      if (reason === 'expired') setSeconds(0)
       field.current?.select()
     } finally {
       setBusy(null)
@@ -130,6 +148,7 @@ export function SignIn({ auth, onVerified }: { auth: WelcomeAuth; onVerified: ()
               autoFocus
               type="email"
               autoComplete="email"
+              disabled={missingConfig}
               required
               readOnly={!!busy}
               value={email}
@@ -144,7 +163,7 @@ export function SignIn({ auth, onVerified }: { auth: WelcomeAuth; onVerified: ()
         {error && <p id="wl-error" role="alert">{error}</p>}
       </div>
       <div className="wl-actions">
-        <Button type="submit" kind="primary" className="wl-continue" loading={busy === (checking ? 'verify' : 'send')} disabled={!!busy || (checking && code.length !== 6)}>
+        <Button type="submit" kind="primary" className="wl-continue" loading={busy === (checking ? 'verify' : 'send')} disabled={missingConfig || !!busy || (checking && code.length !== 6)}>
           Continue
         </Button>
       </div>

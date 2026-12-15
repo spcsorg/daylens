@@ -13,7 +13,15 @@ These decisions take precedence over the earlier draft below.
 
 Daylight follows the welcome steps. The sky moves from dawn at sign-in through the morning calendar and midday Teams call to golden light when someone edits the call. It stops drawing when each step settles. Reduced motion switches straight to the new sky. A static gradient covers systems without usable WebGL.
 
-Only the isolated Playwright tests run from source simulate sending and verifying a work email code. They send no email and create no session. Until desktop authentication is connected, the Enterprise release opens on the first calendar step. Personal onboarding stays the same.
+### Work email sign-in
+
+For launch, Clerk’s six-digit work email code supersedes the Entra plan below. Enable email codes and the Native API for desktop in Clerk. Allow `daylens://app` as the origin. Sign-in must finish with the code alone. SSO and additional factors are unsupported.
+
+Provision an active Daylens member with the Clerk user ID and matching verified primary email before sign-in. The server checks both at sign-in and on restart. Until it confirms membership, capture, history and the tray stay off. Each member has a separate local record.
+
+Set `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` for both the web server and desktop build, `CLERK_SECRET_KEY` on the server only, and `DAYLENS_WEB_URL` to the web app’s HTTPS origin for the build. The build reads its two public values from the environment or `v2/web/.env.local` and packages only the public key and origin.
+
+The isolated source test uses invented members and simulated Clerk and server responses. It checks access, recording and sign-out. Live email delivery and the deployed Clerk configuration need a separate check.
 
 ### Windows desktop build
 

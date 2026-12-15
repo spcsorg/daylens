@@ -3,10 +3,12 @@
 import type { AiAction, AskEvent, AskQuery, AskResults } from './ai.ts'
 import type { AppsQuery, AppsResults } from './apps.ts'
 import type { AssistantsAction, AssistantsQuery, AssistantsResults } from './assistants.ts'
-import type { OnboardingAction } from './onboarding.ts'
+import type { OnboardingAction, WorkMember } from './onboarding.ts'
 import type { SearchQuery, SearchResultsByQuery } from './search.ts'
 import type { SettingsAction, SettingsQuery, SettingsResults } from './settings.ts'
 import type { TodayAction, TodayQuery, TodayResults } from './today.ts'
+
+export type { WorkMember } from './onboarding.ts'
 
 export interface AppTime {
   id: string
@@ -119,6 +121,7 @@ type CoreAction =
 export type Action = CoreAction | SettingsAction | OnboardingAction | AiAction | AssistantsAction | TodayAction
 
 export interface ShellState {
+  workAccount?: { member: WorkMember | null; error?: string }
   platform: string
   // null when Windows owns it: the Store package's startup task, which only Windows Settings turns on and off.
   login_item: boolean | null

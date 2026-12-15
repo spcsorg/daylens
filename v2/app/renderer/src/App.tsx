@@ -41,10 +41,13 @@ function Shell() {
   const askOpen = ask ?? wide
   // Enterprise Settings is a window over the app, open on a tab, rather than a screen.
   const [settings, setSettings] = useState<SettingsTab | null>(null)
-  const [onboarded, setOnboarded] = useState<boolean | null>(null)
+  const [finished, setFinished] = useState(false)
+  const work = shell?.workAccount
+  const loading = ENTERPRISE && !shell
+  const signedOut = !!work && !work.member
   const [todayNav, setTodayNav] = useState<TodayNav>({ date: dateKey(new Date()), scope: 'day', openHour: null })
   const [appsNav, setAppsNav] = useState<AppsNav>({ date: dateKey(new Date()), scope: 'day', app: null })
-  const { data: rec } = useQuery({ q: 'recording' }, { live: true })
+  const { data: rec } = useQuery(loading || signedOut ? null : { q: 'recording' }, { live: true })
   const toast = useToast()
   const benchRan = useRef(false)
   const closeSettings = useCallback(() => setSettings(null), [])
@@ -56,13 +59,11 @@ function Shell() {
     return () => sideBySide.removeEventListener('change', resize)
   }, [])
 
-  useEffect(() => {
-    if (shell && onboarded === null) setOnboarded(shell.onboarded || shell.bench)
-  }, [shell, onboarded])
-
   useEffect(
-    () =>
-      bridge.onNavigate((to) => {
+    () => {
+      if (loading) return
+      return bridge.onNavigate((to) => {
+        if (signedOut) return
         if (to === 'today') {
           setSettings(null)
           setSearch(false)
@@ -79,13 +80,15 @@ function Shell() {
           setSettings(null)
           setSearch((s) => to === 'search' || !s)
         }
-      }),
-    [],
+      })
+    },
+    [loading, signedOut],
   )
 
   useEffect(() => bridge.onDeletionFailed(() => toast({ text: 'A deletion didn’t finish. Daylens will try again when it next starts.', error: true })), [toast])
 
   useEffect(() => {
+    if (loading || signedOut) return
     const onKey = (e: KeyboardEvent) => {
       if (opensSearch(e, bridge.platform)) {
         e.preventDefault()
@@ -101,7 +104,7 @@ function Shell() {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [])
+  }, [loading, signedOut])
 
   const onMark = useCallback((name: string) => {
     marks[name] ??= performance.now()
@@ -114,12 +117,12 @@ function Shell() {
     void runBench({ setScreen, setTodayNav })
   }, [shell?.bench])
 
-  if (onboarded === null) return <div className="window" />
-  if (!onboarded)
+  if (!shell) return <div className="window" />
+  if (signedOut || (!shell.onboarded && !shell.bench && !finished))
     return (
       <div className="window">
         <main className="main">
-          <Onboarding shell={shell} onDone={() => setOnboarded(true)} />
+          <Onboarding shell={shell} onDone={() => setFinished(true)} />
         </main>
       </div>
     )
@@ -138,6 +141,7 @@ function Shell() {
     <div className={ENTERPRISE && !wide ? 'window ask-overlay' : 'window'}>
       {ENTERPRISE ? (
         <Rail
+          member={work?.member}
           place={screen !== 'today' ? null : todayNav.scope === 'week' ? 'week' : 'today'}
           onPlace={(p) => {
             setScreen('today')

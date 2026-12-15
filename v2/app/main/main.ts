@@ -8,6 +8,7 @@ import { existsSync } from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
 import { registerMacBrowserHosts } from '../../capture/browserHosts.ts'
+import type { WorkAction, WorkMember } from '../shared/onboarding.ts'
 import type { AssistantRequest } from '../shared/assistants.ts'
 import type { Action, ActionResult, DayView, Query, RecordingView, ShellState } from '../shared/types.ts'
 import { describeRequest, runsWithoutAsking } from '../../storage/assistantRequests.ts'
@@ -17,11 +18,12 @@ import { chrome, followTheme } from './chrome.ts'
 import { onKeyChange, savedKey } from './ipc/ai.ts'
 import { act } from './ipc/index.ts'
 import type { Ctx } from './ipc/context.ts'
-import { appData, dataDir, MOVE_FIRST, PACKAGED_HELPER, paths, STORE } from './paths.ts'
+import { appData, dataDir, MOVE_FIRST, PACKAGED_HELPER, paths, selectWorkMember, STORE } from './paths.ts'
 import { pauseReminders } from './pauseReminder.ts'
 import { loadPrefs, writePrefs, type Prefs } from './prefs.ts'
 import { createTray } from './tray.ts'
 import { installUpdate, startUpdates } from './updates.ts'
+import { mode, openWorkEmail, workError } from './workAccount.ts'
 import { OFFSET_ARG } from '../shared/clock.ts'
 
 // A hand-written assistant config that starts the MCP server without ELECTRON_RUN_AS_NODE lands here; it must never open the window.
@@ -30,18 +32,26 @@ if (process.argv.some((a) => a.endsWith('mcp/main.js'))) {
   app.exit(1)
 }
 
-const BENCH = process.env.DAYLENS_BENCH === '1'
+const BENCH = mode === 'bench'
+const work: ShellState['workAccount'] = mode === 'work' || mode === 'work-test' ? { member: null } : undefined
+let auth: ReturnType<typeof openWorkEmail> | undefined
+let authorizing = false
+let manualSignIn = false
+let resumeTimer: ReturnType<typeof setTimeout> | undefined
 const log = (line: string) => process.stderr.write(`${line}\n`)
 
 app.setName('Daylens')
 if (process.platform === 'win32' && app.isPackaged && !STORE) app.setAppUserModelId('com.daylens.desktop')
-app.setPath('userData', process.env.DAYLENS_SHELL_DIR ?? path.join(appData(), BENCH ? 'Daylens V2 Dev Shell Bench' : paths.shellName))
+const shellName = BENCH ? 'Daylens V2 Dev Shell Bench' : work ? `${paths.shellName} Enterprise` : paths.shellName
+const shellDir = process.env.DAYLENS_SHELL_DIR
+app.setPath('userData', shellDir ? (work ? path.join(shellDir, 'Enterprise') : shellDir) : path.join(appData(), shellName))
+if (work) selectWorkMember(null)
 
 if (!BENCH && !app.requestSingleInstanceLock()) app.exit(0)
 
 protocol.registerSchemesAsPrivileged([{ scheme: 'daylens-icon', privileges: { standard: true, secure: true, supportFetchAPI: true } }])
 
-let prefs = loadPrefs()
+let prefs: Prefs = work ? { onboarded: false, appearance: 'system' } : loadPrefs()
 function savePrefs(next: Partial<Prefs>): void {
   prefs = { ...prefs, ...next }
   writePrefs(prefs)
@@ -72,7 +82,15 @@ async function setupBrowserHosts(): Promise<ActionResult> {
 }
 // Installed over V1 as the same app, the first run keeps V1's pause and exclusions. Runs from source and test builds
 // start clean.
-const capture = new Capture({ service: paths.service, helper: paths.helper, helperArgs: paths.helperArgs, dataDir: dataDir(), v1AppData: app.isPackaged && !TEST_BUILD ? appData() : undefined, log })
+const capture = new Capture({
+  service: paths.service,
+  helper: paths.helper,
+  helperArgs: paths.helperArgs,
+  // A work record has no path until the server has verified the member.
+  get dataDir() { return dataDir() },
+  v1AppData: !work && app.isPackaged && !TEST_BUILD ? appData() : undefined,
+  log,
+})
 
 // The shell's own channel to the reader, for the menu bar item and app icons.
 let mainPort: Electron.MessagePortMain | null = null
@@ -88,6 +106,7 @@ function query<T>(q: Query): Promise<T> {
 }
 
 function startReader(): void {
+  if (quitting) return
   reader = utilityProcess.fork(paths.reader, [], { serviceName: 'Daylens Reader', stdio: 'inherit' })
   reader.postMessage({ type: 'init', dataDir: dataDir() })
   reader.postMessage({ type: 'ai', key: savedKey() })
@@ -126,6 +145,7 @@ function connectWindow(w: BrowserWindow): void {
 
 function shellState(): ShellState {
   return {
+    ...(work && { workAccount: work }),
     platform: process.platform,
     login_item: STORE ? null : app.getLoginItemSettings().openAtLogin,
     appearance: prefs.appearance,
@@ -166,7 +186,8 @@ function createWindow(): BrowserWindow {
   w.on('close', (e) => {
     if (quitting || BENCH) return
     e.preventDefault()
-    w.hide()
+    if (work && !work.member) void quit()
+    else w.hide()
   })
   const unfollow = followTheme(w)
   w.on('closed', () => {
@@ -179,9 +200,11 @@ function createWindow(): BrowserWindow {
 
 // A window still loading gets the message once it has loaded; the preload holds it until the page listens.
 function showAndNavigate(to: 'today' | 'search' | 'search-toggle' | 'settings'): void {
+  if (quitting) return
   if (!win) win = createWindow()
   win.show()
   win.focus()
+  if (work && !work.member) return
   const w = win
   if (w.webContents.isLoading()) w.webContents.once('did-finish-load', () => w.webContents.send('navigate', to))
   else w.webContents.send('navigate', to)
@@ -295,7 +318,65 @@ const requests = new AssistantRequests({
   log,
 })
 
+async function resumeWork(delay = 5_000): Promise<void> {
+  if (!work || !auth || work.member || manualSignIn || quitting) return
+  let member: WorkMember | null = null
+  try {
+    member = await auth.resume()
+  } catch (err) {
+    if (manualSignIn || quitting) return
+    work.error = workError(err)
+    if (work.error === 'network') resumeTimer = setTimeout(() => void resumeWork(Math.min(delay * 3, 120_000)), delay)
+  }
+  if (manualSignIn || quitting) return
+  if (member) startServices(member)
+  else if (win) pushShell()
+  else win = createWindow()
+}
+
+async function workAction(action: WorkAction): Promise<ActionResult> {
+  if (!work || authorizing || quitting) return { ok: false, error: 'denied' }
+  if (!auth) return { ok: false, error: 'configuration' }
+  authorizing = true
+  try {
+    if (action.a === 'work_sign_out') {
+      if (!work.member) return { ok: false, error: 'denied' }
+      // signOut clears the local vault synchronously before attempting remote revocation.
+      const revoked = auth.signOut()
+      quitting = true
+      // Closing the last window can quit Electron before the capture service has stopped.
+      win?.hide()
+      tray?.destroy()
+      reader?.kill()
+      reader = null
+      work.member = null
+      const stopped = await Promise.allSettled([revoked, capture.stop()])
+      if (stopped.some((r) => r.status === 'rejected')) {
+        await dialog.showMessageBox({ type: 'error', message: 'Daylens couldn’t finish signing out. Reopen Daylens and try again.' })
+      } else if (app.isPackaged && !TEST_BUILD) app.relaunch()
+      app.exit(0)
+    } else {
+      if (work.member) return { ok: false, error: 'denied' }
+      if (action.a === 'work_send') {
+        manualSignIn = true
+        clearTimeout(resumeTimer)
+        delete work.error
+        await auth.send(action.email)
+      } else {
+        const member = await auth.verify(action.code)
+        if (!quitting) startServices(member)
+      }
+    }
+    return { ok: true }
+  } catch (err) {
+    return { ok: false, error: workError(err) }
+  } finally {
+    authorizing = false
+  }
+}
+
 const ctx: Ctx = {
+  work: workAction,
   retryBrowserHosts: setupBrowserHosts,
   capture,
   win: () => win,
@@ -309,6 +390,7 @@ const ctx: Ctx = {
 async function quit(): Promise<void> {
   if (quitting) return
   quitting = true
+  clearTimeout(resumeTimer)
   await capture.stop()
   reader?.kill()
   app.exit(0)
@@ -338,12 +420,45 @@ app.on('before-quit', (e) => {
 app.whenReady().then(() => {
   nativeTheme.themeSource = prefs.appearance
   protocol.handle('daylens-icon', async (req) => {
+    if (work && !work.member) return new Response(null, { status: 404 })
     const id = decodeURIComponent(new URL(req.url).pathname.slice(1))
     const png = await appIcon(id)
-    return png ? new Response(new Uint8Array(png), { headers: { 'content-type': 'image/png', 'cache-control': 'max-age=86400' } }) : new Response(null, { status: 404 })
+    return png ? new Response(new Uint8Array(png), { headers: { 'content-type': 'image/png', 'cache-control': work ? 'no-store' : 'max-age=86400' } }) : new Response(null, { status: 404 })
   })
-  ipcMain.handle('action', (_e, a: Action) => act(ctx, a).catch((err: unknown): ActionResult => ({ ok: false, error: err instanceof Error ? err.message : 'failed' })))
+  ipcMain.handle('action', (_e, a: Action) => {
+    if (quitting || typeof a?.a !== 'string' || (work && !work.member && a.a !== 'work_send' && a.a !== 'work_verify')) return { ok: false, error: 'denied' }
+    if (work && ['assistant_apps', 'assistant_connect', 'assistant_test', 'assistant_copy_setup'].includes(a.a)) return { ok: false, error: 'denied' }
+    return act(ctx, a).catch((err: unknown): ActionResult => ({ ok: false, error: err instanceof Error ? err.message : 'failed' }))
+  })
   ipcMain.handle('shell', () => shellState())
+  setAppMenu()
+  const interactive = !(app.isPackaged && app.getLoginItemSettings().wasOpenedAtLogin)
+  if (work) {
+    if (interactive && !win) win = createWindow()
+    try {
+      auth = openWorkEmail()
+    } catch {
+      work.error = 'configuration'
+      if (!win) win = createWindow()
+      else pushShell()
+      return
+    }
+    void resumeWork()
+  } else {
+    startServices(null)
+    if (interactive && !win) win = createWindow()
+  }
+})
+
+function startServices(member: WorkMember | null): void {
+  if (work) {
+    if (!member || work.member) return
+    selectWorkMember(member)
+    work.member = member
+    delete work.error
+    prefs = loadPrefs()
+    nativeTheme.themeSource = prefs.appearance
+  }
   capture.on('state', () => {
     pushShell()
     if (capture.state === 'running') void capture.request({ op: 'ai', key: savedKey() })
@@ -359,9 +474,7 @@ app.whenReady().then(() => {
   powerMonitor.on('resume', refreshPause)
   // Requests filed while Daylens was closed: those still in time run or show, the rest expire.
   void requests.refresh()
-  // Opened at login, Daylens starts in the menu bar; the window opens from there or from the Dock.
-  setAppMenu()
-  if (!(app.isPackaged && app.getLoginItemSettings().wasOpenedAtLogin)) win = createWindow()
+  if (win && !win.webContents.isLoading()) connectWindow(win)
   void setupBrowserHosts()
   if (!BENCH) {
     tray = createTray(paths.trayIcon, {
@@ -386,11 +499,11 @@ app.whenReady().then(() => {
     })
     // The tray end-to-end test opens this menu; a release build never exposes it.
     if (TEST_BUILD || !app.isPackaged) (globalThis as { daylensTray?: Tray }).daylensTray = tray
-    startUpdates({
+    if (mode === 'personal') startUpdates({
       log,
       onReady: (version) => {
         updateReady = version
       },
     })
   }
-})
+}

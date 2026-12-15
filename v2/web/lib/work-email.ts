@@ -1,0 +1,51 @@
+import { createClerkClient } from "@clerk/backend";
+import { isClerkAPIResponseError, TokenVerificationErrorReason as Reason } from "@clerk/backend/errors";
+import { parsePublishableKey } from "@clerk/shared/keys";
+import { and, eq, sql } from "drizzle-orm";
+import { appDb } from "./db/client";
+import { members, orgs } from "./db/schema";
+import type { Role } from "./domain/model";
+
+const origin = "daylens://app";
+const unavailable = new Set(["unexpected-error", Reason.InvalidSecretKey, Reason.JWKFailedToResolve, Reason.RemoteJWKFailedToLoad, Reason.RemoteJWKInvalid, Reason.RemoteJWKMissing]);
+
+type DesktopMember = { memberId: string; orgId: string; name: string; email: string; orgName: string; role: Role };
+type DesktopIdentity = { status: 200; member: DesktopMember } | { status: 401 | 403 | 503 };
+
+/** Desktop requests use only the signed-in person's token. A matching email never links a new identity. */
+export async function authenticateDesktop(request: Request): Promise<DesktopIdentity> {
+  const token = /^Bearer ([\w-]+\.[\w-]+\.[\w-]+)$/i.exec(request.headers.get("authorization") ?? "")?.[1];
+  if (!token || request.headers.get("origin") !== origin) return { status: 401 };
+
+  const publishableKey = process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY;
+  const secretKey = process.env.CLERK_SECRET_KEY;
+  const instance = parsePublishableKey(publishableKey);
+  if (!instance || !secretKey) return { status: 503 };
+  const issuer = `https://${instance.frontendApi}`;
+  try {
+    const clerk = createClerkClient({ publishableKey, secretKey, telemetry: { disabled: true } });
+    // Keep cookies, refresh tokens and handshake parameters out of Clerk's browser authentication flow.
+    const bearer = new Request(new URL("/", request.url), { headers: { Authorization: `Bearer ${token}` } });
+    const state = await clerk.authenticateRequest(bearer, { acceptsToken: "session_token", issuer, authorizedParties: [origin] });
+    if (!state.isAuthenticated) return { status: unavailable.has(state.reason) ? 503 : 401 };
+    const claims = state.toAuth().sessionClaims;
+    if (!claims?.sid || !claims.sub || claims.iss !== issuer || claims.azp !== origin || claims.sts === "pending" || claims.act) return { status: 401 };
+
+    const session = await clerk.sessions.getSession(claims.sid);
+    if (session.status !== "active" || session.id !== claims.sid || session.userId !== claims.sub || session.actor) return { status: 401 };
+    const user = await clerk.users.getUser(claims.sub);
+    if (user.id !== claims.sub || user.banned || user.locked || user.deprovisioned) return { status: 401 };
+    const primary = user.primaryEmailAddress;
+    if (primary?.verification?.status !== "verified" || !primary.emailAddress.trim()) return { status: 401 };
+
+    const email = sql<string>`lower(btrim(${members.email}))`;
+    const [member] = await appDb()
+      .select({ memberId: members.id, orgId: members.orgId, name: members.name, email, orgName: orgs.name, role: members.role })
+      .from(members)
+      .innerJoin(orgs, eq(orgs.id, members.orgId))
+      .where(and(eq(members.clerkSubject, claims.sub), eq(members.status, "active"), eq(email, sql`lower(btrim(${primary.emailAddress}))`)));
+    return member ? { status: 200, member } : { status: 403 };
+  } catch (error) {
+    return { status: isClerkAPIResponseError(error) && error.status === 404 ? 401 : 503 };
+  }
+}

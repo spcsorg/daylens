@@ -1,6 +1,8 @@
 import { app } from 'electron'
+import { createHash } from 'node:crypto'
 import os from 'node:os'
 import path from 'node:path'
+import type { WorkMember } from '../shared/onboarding.ts'
 import { helperPath } from './helperPath.ts'
 
 // From source this is v2/; packaged it is the compiled copy of v2/ inside app.asar, laid out the same way.
@@ -17,9 +19,22 @@ export const STORE = process.windowsStore
 // Packaged builds keep their data apart from runs from source, so the two never contend for one database.
 const DATA_NAME = app.isPackaged ? 'Daylens V2' : 'Daylens V2 Dev'
 
+// Undefined uses the personal path. Null keeps the work record inaccessible until verification.
+let memberDir: string | null | undefined
+export function selectWorkMember(member: WorkMember | null): void {
+  if (!member) {
+    memberDir = null
+    return
+  }
+  const folder = createHash('sha256').update(JSON.stringify([member.orgId, member.memberId])).digest('hex')
+  memberDir = path.join(app.getPath('userData'), 'members', folder)
+}
+
 // The same folder capture/store.ts's defaultDataDir picks for runs from source; repeated here so the shell never loads
 // the database driver.
 export function dataDir(): string {
+  if (memberDir === null) throw new Error('denied')
+  if (memberDir) return memberDir
   if (process.env.DAYLENS_V2_DATA_DIR) return process.env.DAYLENS_V2_DATA_DIR
   if (process.platform === 'darwin') return path.join(os.homedir(), 'Library', 'Application Support', DATA_NAME)
   if (process.platform === 'win32') return path.join(process.env.APPDATA ?? path.join(os.homedir(), 'AppData', 'Roaming'), DATA_NAME)
@@ -47,5 +62,5 @@ export const paths = {
   helperDrag: process.env.DAYLENS_HELPER ?? (app.isPackaged ? HELPER_APP : path.join(V2, 'native', 'macos', '.build', 'release', 'daylens-capture-macos')),
   trayIcon: app.isPackaged ? path.join(process.resourcesPath, 'trayTemplate.png') : path.join(V2, '..', 'build', 'trayTemplate.png'),
   appIcon: app.isPackaged ? path.join(process.resourcesPath, 'icon.png') : path.join(V2, '..', 'build', 'icon.png'),
-  prefs: () => path.join(app.getPath('userData'), 'shell.json'),
+  prefs: () => path.join(memberDir ?? app.getPath('userData'), 'shell.json'),
 }
