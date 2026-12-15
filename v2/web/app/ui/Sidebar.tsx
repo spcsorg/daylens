@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { roleLabel, type Role } from "@/lib/domain/model";
 import { initials } from "@/lib/format";
 import { Icon, Mark, type IconName } from "./Icon";
@@ -16,7 +16,7 @@ export function Sidebar({
   org: string;
   waiting: number;
   admin: { name: string; role: Role; scope: string[] | null };
-  signOut: () => Promise<void>;
+  signOut: ReactNode;
 }) {
   const path = usePathname();
   const [menu, setMenu] = useState(false);
@@ -46,9 +46,7 @@ export function Sidebar({
       {nav("/settings", "Settings", "settings")}
       <div style={{ position: "relative" }}>
         {menu && (
-          <form action={signOut} className="popover" style={{ top: "auto", bottom: "calc(100% + 6px)" }}>
-            <button type="submit" className="menu-item">Sign out</button>
-          </form>
+          <div className="popover" style={{ top: "auto", bottom: "calc(100% + 6px)" }}>{signOut}</div>
         )}
         <button type="button" className="admin" aria-expanded={menu} onClick={() => setMenu(!menu)}>
           <span className="avatar">{initials(admin.name)}</span>

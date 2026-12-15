@@ -2,18 +2,26 @@ import { randomUUID } from "node:crypto";
 import { ClerkAPIResponseError, TokenVerificationErrorReason } from "@clerk/backend/errors";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { GET } from "@/app/api/desktop/me/route";
+import { currentSession, devSignInEnabled, endSession, startSession } from "@/lib/auth";
+import { getMe } from "@/lib/data";
+import { AccessError } from "@/lib/data/access";
 import { appDb } from "@/lib/db/client";
 import { seededDatabase } from "./db";
 
 const clerk = vi.hoisted(() => ({
+  auth: vi.fn(),
+  cookies: vi.fn(),
   authenticateRequest: vi.fn(),
   sessions: { getSession: vi.fn() },
   users: { getUser: vi.fn() },
 }));
 vi.mock("@clerk/backend", () => ({ createClerkClient: () => clerk }));
+vi.mock("@clerk/nextjs/server", () => ({ auth: clerk.auth, clerkClient: async () => clerk }));
+vi.mock("next/headers", () => ({ cookies: clerk.cookies }));
 vi.mock("@/lib/db/client", async (original) => ({ ...(await original<typeof import("@/lib/db/client")>()), appDb: vi.fn() }));
 
 const origin = "daylens://app";
+const web = "https://work.example.test";
 const issuer = "https://login.example.test";
 const claims = { sid: "sess_example", sub: "user_example", iss: issuer, azp: origin };
 const authorization = "Bearer sample.session.signature";
@@ -43,6 +51,8 @@ function signIn(sub: string, emailAddress: string) {
 }
 
 beforeEach(() => {
+  vi.stubEnv("DAYLENS_WEB_URL", web);
+  vi.stubEnv("DAYLENS_DEV_SIGN_IN", "1");
   vi.stubEnv("NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY", "pk_test_" + Buffer.from("login.example.test$").toString("base64"));
   vi.stubEnv("CLERK_SECRET_KEY", "test-only");
   vi.mocked(appDb).mockReturnValue(env.db);
@@ -137,4 +147,81 @@ it("returns an opaque 503 for unavailable dependencies", async () => {
   await me(503);
   vi.mocked(appDb).mockImplementationOnce(() => { throw new Error("Database unavailable"); });
   await me(503);
+});
+
+function webSession(sub: string, changes: Record<string, unknown> = {}) {
+  clerk.auth.mockResolvedValue({
+    isAuthenticated: true, userId: sub, sessionId: claims.sid,
+    sessionClaims: { ...claims, sub, azp: web, ...changes },
+  });
+}
+
+it("signs in provisioned staff but only gives dashboard access to admins and owners", async () => {
+  for (const role of ["owner", "admin", "approver", "employee"]) {
+    const member = env.tables.members.find((m) => m.role === role)!;
+    const sub = role === "employee" ? claims.sub : "user_web_" + role;
+    await env.pool.query("update members set clerk_subject = $1 where id = $2", [sub, member.id]);
+    signIn(sub, member.email);
+    webSession(sub);
+    const session = await currentSession();
+    expect(session).toEqual({ memberId: member.id });
+    if (role === "owner" || role === "admin") await expect(getMe(session!, env.db)).resolves.toMatchObject({ member: { role } });
+    else await expect(getMe(session!, env.db)).rejects.toThrow(AccessError);
+  }
+  expect(clerk.cookies).not.toHaveBeenCalled();
+});
+
+it("rejects wrong origins, impersonation, inactive sessions and mismatched or unverified primary addresses on web", async () => {
+  for (const change of [{ azp: undefined }, { azp: origin }, { iss: "https://wrong.example" }, { act: { sub: "user_actor" } }, { sts: "pending" }]) {
+    webSession(claims.sub, change);
+    expect(await currentSession()).toBeNull();
+  }
+  expect(clerk.sessions.getSession).not.toHaveBeenCalled();
+  webSession(claims.sub);
+  for (const change of [{ actor: { sub: "user_actor" } }, { status: "revoked" }]) {
+    clerk.sessions.getSession.mockResolvedValueOnce({ id: claims.sid, userId: claims.sub, status: "active", ...change });
+    expect(await currentSession()).toBeNull();
+  }
+  clerk.users.getUser.mockResolvedValueOnce({ id: claims.sub, primaryEmailAddress: { emailAddress: employee().email, verification: { status: "skipped" } } });
+  expect(await currentSession()).toBeNull();
+  signIn(claims.sub, "changed@example.test");
+  expect(await currentSession()).toBeNull();
+  signIn("user_former", "former@example.test");
+  webSession("user_former");
+  expect(await currentSession()).toBeNull();
+  expect(clerk.cookies).not.toHaveBeenCalled();
+});
+
+it("ignores dev cookies in live, partially configured and production environments", async () => {
+  clerk.auth.mockResolvedValue({ isAuthenticated: false });
+  expect(await currentSession()).toBeNull();
+  clerk.auth.mockRejectedValueOnce(new Error("Unavailable"));
+  expect(await currentSession()).toBeNull();
+  await expect(startSession(employee().id)).rejects.toThrow("off");
+  vi.stubEnv("CLERK_SECRET_KEY", undefined);
+  expect(await currentSession()).toBeNull();
+  vi.stubEnv("NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY", undefined);
+  vi.stubEnv("DAYLENS_WEB_URL", undefined);
+  vi.stubEnv("NODE_ENV", "production");
+  expect(await currentSession()).toBeNull();
+  expect(clerk.cookies).not.toHaveBeenCalled();
+});
+
+it("still signs a fixture in and out only in explicitly enabled development mode", async () => {
+  vi.stubEnv("NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY", undefined);
+  vi.stubEnv("CLERK_SECRET_KEY", undefined);
+  vi.stubEnv("DAYLENS_WEB_URL", undefined);
+  vi.stubEnv("NODE_ENV", "development");
+  vi.stubEnv("DAYLENS_DEV_SIGN_IN", undefined);
+  expect(devSignInEnabled()).toBe(false);
+  vi.stubEnv("DAYLENS_DEV_SIGN_IN", "1");
+  const jar = { set: vi.fn(), get: vi.fn(), delete: vi.fn() };
+  clerk.cookies.mockResolvedValue(jar);
+  await startSession(employee().id);
+  jar.get.mockReturnValue({ value: jar.set.mock.calls[0]![1] });
+  expect(await currentSession()).toEqual({ memberId: employee().id });
+  await endSession();
+  expect(jar.delete).toHaveBeenCalledWith("daylens_session");
+  expect(await currentSession()).toBeNull();
+  expect(clerk.auth).not.toHaveBeenCalled();
 });

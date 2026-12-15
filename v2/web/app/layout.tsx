@@ -1,5 +1,7 @@
+import { ClerkProvider } from "@clerk/nextjs";
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
+import { webSignIn } from "@/lib/web-config";
 import "./globals.css";
 
 export const metadata: Metadata = { title: "Daylens Enterprise" };
@@ -12,7 +14,9 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME }} />
       </head>
-      <body>{children}</body>
+      <body>
+        {webSignIn() ? <ClerkProvider signInUrl="/sign-in" afterSignOutUrl="/sign-in">{children}</ClerkProvider> : children}
+      </body>
     </html>
   );
 }

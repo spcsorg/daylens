@@ -1,0 +1,40 @@
+@import "../../../app/renderer/src/screens/onboarding/welcome.css";
+@import "../../../app/renderer/src/screens/onboarding/sign-in.css";
+
+.web-login { min-height: 100svh; color-scheme: light; }
+.web-login .login-logo {
+  width: 28px;
+  height: 28px;
+  background: url("../../../app/renderer/src/screens/onboarding/welcome/logo.svg") center / contain no-repeat;
+}
+.web-login .wl-left { gap: 12px; padding-left: clamp(24px, 12.5vw - 88px, 72px); }
+.web-login .wl-code[aria-invalid], .web-login .wl-heading { animation: none; }
+.web-login .btn { transition: none; }
+.web-login .wl-code input { font: inherit; }
+.web-login .wl-stage {
+  background:
+    linear-gradient(to bottom, transparent 63%, #e6dce0 63%, #d1d8e6 100%),
+    radial-gradient(ellipse 110% 68% at 23% 63%, #ffffc4, #ffd5b0a6 48%, transparent 100%),
+    linear-gradient(#749fe5, #d4b9d5 28%, #ffccae 51%, #ffdfab 63%);
+}
+.web-login .wl-stage::before {
+  content: "";
+  position: absolute;
+  left: 21%;
+  bottom: 37%;
+  width: 18px;
+  height: 12px;
+  background: white;
+  border-radius: 10px 10px 0 0;
+}
+@media (max-width: 800px) {
+  .web-login { padding: 28px 24px; justify-content: center; }
+  .web-login .wl-stage { display: none; }
+  .web-login .wl-left { width: min(100%, 400px); padding: 0 0 28px; }
+  .web-login .wl-content { width: 100%; }
+  .web-login .wl-email input { font-size: 16px; }
+  .web-login .wl-code { gap: 6px; }
+  .web-login .wl-code span { height: clamp(44px, 14vw, 60px); }
+  .web-login .wl-code-links { flex-wrap: wrap; gap: 16px; }
+  .web-login .wl-actions .btn { height: 44px; }
+}
