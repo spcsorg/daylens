@@ -1,0 +1,20 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { AccessError } from "@/lib/data/access";
+import { ValidationError } from "@/lib/data/catalog";
+import { saveMyWeek, type WeekInput } from "@/lib/data/my-week";
+import { requireSession } from "@/lib/session";
+
+export async function saveWeek(input: WeekInput) {
+  const session = await requireSession();
+  try {
+    await saveMyWeek(session, input);
+  } catch (error) {
+    if (error instanceof ValidationError || error instanceof AccessError) return error.message;
+    console.error(error);
+    return "We couldn’t save your week. Try again in a moment.";
+  }
+  revalidatePath("/", "layout");
+  return null;
+}

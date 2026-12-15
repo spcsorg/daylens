@@ -1,21 +1,12 @@
-import { SignOutButton } from "@clerk/nextjs";
+import Link from "next/link";
 import type { ReactNode } from "react";
-import { webSignIn } from "@/lib/web-config";
 import { AccessError } from "@/lib/data/access";
 import { loadViewer } from "@/lib/session";
-import { signOut } from "../actions";
+import { Exit } from "../my-week/Exit";
 import { Sidebar } from "../ui/Sidebar";
 import { Empty } from "../ui/parts";
 
 export const dynamic = "force-dynamic";
-
-function Exit({ className }: { className: string }) {
-  return webSignIn() ? (
-    <SignOutButton redirectUrl="/sign-in"><button type="button" className={className}>Sign out</button></SignOutButton>
-  ) : (
-    <form action={signOut}><button type="submit" className={className}>Sign out</button></form>
-  );
-}
 
 export default async function AdminLayout({ children }: { children: ReactNode }) {
   let viewer;
@@ -27,8 +18,8 @@ export default async function AdminLayout({ children }: { children: ReactNode })
       <main className="signin">
         <Empty
           lede={e.message}
-          line="The dashboard is for admins and approvers. Your own day is in the Daylens app on your computer."
-          action={<Exit className="btn secondary small" />}
+          line="Ask your admin to check your membership."
+          action={<Exit />}
         />
       </main>
     );
@@ -39,7 +30,8 @@ export default async function AdminLayout({ children }: { children: ReactNode })
       <header className="toolbar" style={{ padding: "10px 16px", borderBottom: "1px solid var(--line)" }}>
         <span className="rail-logo" aria-hidden="true" />
         <span className="grow">{reviewer.name} · {reviewer.orgName}</span>
-        <Exit className="btn secondary small" />
+        <Link href="/my-week" className="btn quiet small">My week</Link>
+        <Exit />
       </header>
       <main className="main">{children}</main>
     </div>

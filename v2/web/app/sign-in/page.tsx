@@ -15,7 +15,7 @@ export default async function SignIn() {
   const web = webSignIn();
   if (web) {
     const identity = await webIdentity(web);
-    if (identity?.status === 200) redirect("/overview");
+    if (identity?.status === 200) redirect(identity.member.role === "employee" ? "/my-week" : "/overview");
     const unavailable = identity?.status === 503;
     return (
       <main className="welcome web-login">
@@ -51,7 +51,7 @@ export default async function SignIn() {
   return (
     <main className="signin">
       <h1>Dev sign-in</h1>
-      <p className="muted">Choose someone from the sample firm. Only admins can open the dashboard.</p>
+      <p className="muted">Choose someone from the sample firm to see their workspace.</p>
       {choices.length === 0 && <Empty lede="No one to sign in as" line="Seed the database first: npm run db:seed." />}
       <div>
         {choices.map((c) => (
