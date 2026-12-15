@@ -55,6 +55,24 @@ export async function close(d: Daylens): Promise<void> {
   rmSync(d.world.root, { recursive: true, force: true, maxRetries: 10 })
 }
 
+// Only source tests opt into the sign-in screens. No code is sent and no session is created.
+export async function welcomeSignIn(d: Daylens): Promise<void> {
+  if (process.env.DAYLENS_E2E_APP) throw new Error('Welcome sign-in fixtures require a source launch')
+  await d.window.addInitScript(() => {
+    Object.assign(window, {
+      daylensTestWelcomeAuth: {
+        async send(email: string) {
+          if (!email) throw new Error('missing email')
+        },
+        async verify(code: string) {
+          if (code !== '424242') throw new Error('invalid')
+        },
+      },
+    })
+  })
+  await d.window.reload()
+}
+
 // The window's content at the fixtures' size, measured from inside the page.
 export async function sized(d: Daylens): Promise<void> {
   const { width, height } = fixtures.window

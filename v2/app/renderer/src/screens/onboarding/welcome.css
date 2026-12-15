@@ -1,0 +1,114 @@
+/* Enterprise first run, from the Daylens Enterprise Figma (01 to 05). Light only, in the enterprise palette. */
+.welcome {
+  --ink: #122b47;
+  --secondary: #405a74;
+  --muted: #566c83;
+  --action: #1565d8;
+  --brand: #437cef;
+  --border: #c1d2e5;
+  /* The app's Button reads these, so it takes the enterprise colours here only. */
+  --btn-primary: var(--action);
+  --btn-primary-hover: color-mix(in srgb, var(--action) 92%, var(--ink));
+  --btn-primary-press: color-mix(in srgb, var(--action) 80%, var(--ink));
+  --on-primary: #ffffff;
+  --text-2: var(--secondary);
+  --bg-hover: #e9eef4;
+  --sel: #e9eef4;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  padding: 40px 16px 16px 0;
+  background: #ffffff;
+  color: var(--ink);
+  overflow: hidden;
+}
+
+.wl-left {
+  width: min(560px, 30vw + 180px);
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  padding: 16px 0 24px min(72px, 12.5vw - 88px);
+}
+
+.wl-spacer {
+  flex: 1;
+}
+
+.wl-content {
+  width: min(400px, 100% - 16px);
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.wl-heading {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  animation: fade var(--settle) ease-in-out;
+}
+
+.wl-heading h1 {
+  font: 400 34px/40px var(--serif);
+  color: var(--ink);
+}
+
+.wl-heading p {
+  font: 400 15px/23px var(--sans);
+  color: var(--secondary);
+}
+
+.wl-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.welcome .wl-actions .btn {
+  height: 36px;
+  padding: 0 16px;
+  border-radius: 10px;
+  font: 500 13px/16px var(--sans);
+  -webkit-app-region: no-drag;
+}
+
+.welcome .wl-actions .btn:focus-visible {
+  outline: none;
+  box-shadow:
+    inset 0 0 0 1.5px var(--brand),
+    0 0 0 3px rgb(67 124 239 / 0.18);
+}
+
+.welcome .wl-actions .wl-continue {
+  flex: 1;
+}
+
+.wl-steps {
+  display: flex;
+  gap: 6px;
+  height: 6px;
+}
+
+.wl-steps span {
+  width: 6px;
+  border-radius: 3px;
+  background: var(--border);
+  transition:
+    width var(--settle) ease-in-out,
+    background-color var(--settle) ease-in-out;
+}
+
+.wl-steps .on {
+  width: 18px;
+  background: var(--action);
+}
+
+.wl-stage {
+  flex: 1;
+  min-width: 0;
+  position: relative;
+  container-type: size;
+  overflow: hidden;
+  border-radius: 20px;
+}

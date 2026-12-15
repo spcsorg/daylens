@@ -1,0 +1,163 @@
+import { useEffect, useRef, useState } from 'react'
+import { Button } from '../../ui/controls.tsx'
+import type { WelcomeAuth } from './Welcome.tsx'
+import './sign-in.css'
+
+const WRONG_CODE = 'That code didn’t work. Check the latest email and try again.'
+
+export function SignIn({ auth, onVerified }: { auth: WelcomeAuth; onVerified: () => void }) {
+  const [email, setEmail] = useState('')
+  const [checking, setChecking] = useState(false)
+  const [code, setCode] = useState('')
+  const [busy, setBusy] = useState<'send' | 'verify' | null>(null)
+  const [error, setError] = useState('')
+  const [seconds, setSeconds] = useState(0)
+  const field = useRef<HTMLInputElement>(null)
+  const [cursor, setCursor] = useState(0)
+  const waiting = seconds > 0
+
+  useEffect(() => {
+    if (!waiting) return
+    const until = Date.now() + 60_000
+    const timer = setInterval(() => setSeconds(Math.max(0, Math.ceil((until - Date.now()) / 1000))), 1000)
+    return () => clearInterval(timer)
+  }, [waiting])
+
+  const edit = () => {
+    if (busy) return
+    setChecking(false)
+    setError('')
+    setSeconds(0)
+    setCode('')
+    setCursor(0)
+  }
+  const send = async () => {
+    if (busy || waiting) return
+    setError('')
+    setBusy('send')
+    try {
+      await auth.send(email.trim())
+      setEmail(email.trim())
+      setChecking(true)
+      setCode('')
+      setCursor(0)
+      setSeconds(60)
+      field.current?.focus()
+    } catch {
+      setError('We couldn’t send a code. Check your email address and connection, then try again.')
+    } finally {
+      setBusy(null)
+    }
+  }
+  const verify = async (digits: string) => {
+    if (busy || digits.length !== 6) return
+    setError('')
+    setBusy('verify')
+    try {
+      await auth.verify(digits)
+      onVerified()
+    } catch (e) {
+      const reason = e instanceof Error ? e.message : e
+      if (reason === 'network') setError('We couldn’t check your code. Check your connection and try again.')
+      else if (reason === 'expired') {
+        setError('That code expired. Request a new code and try again.')
+        setSeconds(0)
+      } else setError(WRONG_CODE)
+      field.current?.select()
+    } finally {
+      setBusy(null)
+    }
+  }
+  const inputCode = (value: string) => {
+    const digits = value.replace(/\D/g, '').slice(0, 6)
+    setCode(digits)
+    setError('')
+    setCursor(digits.length)
+    if (digits.length === 6) void verify(digits)
+  }
+  const invalid = error === WRONG_CODE
+  return (
+    <form
+      className="wl-content wl-sign-in"
+      aria-busy={!!busy}
+      onSubmit={(event) => {
+        event.preventDefault()
+        if (checking) void verify(code)
+        else void send()
+      }}
+      onKeyDown={(event) => {
+        if (checking && event.key === 'Escape') edit()
+      }}
+    >
+      <div className="wl-heading" key={String(checking)}>
+        <h1>{checking ? 'Check your email' : 'Sign in'}</h1>
+        <p>{checking ? `Enter the 6-digit code sent to ${email}.` : 'Use your work email and we’ll send you a code.'}</p>
+      </div>
+      <div className="wl-field">
+        {checking ? (
+          <div className="wl-code" aria-invalid={invalid}>
+            <input
+              ref={field}
+              autoFocus
+              aria-label="6-digit code"
+              aria-invalid={invalid}
+              aria-describedby={error ? 'wl-error' : undefined}
+              autoComplete="one-time-code"
+              inputMode="numeric"
+              maxLength={6}
+              readOnly={!!busy}
+              value={code}
+              onChange={(event) => inputCode(event.target.value)}
+              onSelect={(event) => setCursor(event.currentTarget.selectionStart ?? 0)}
+              onPaste={(event) => {
+                const digits = event.clipboardData.getData('text').replace(/\D/g, '')
+                if (!busy && digits.length === 6) {
+                  event.preventDefault()
+                  inputCode(digits)
+                }
+              }}
+            />
+            {Array.from({ length: 6 }, (_, i) => (
+              <span key={i} aria-hidden="true" className={i === cursor ? 'current' : undefined}>
+                {code[i]}
+              </span>
+            ))}
+          </div>
+        ) : (
+          <label className="wl-email">
+            Work email
+            <input
+              autoFocus
+              type="email"
+              autoComplete="email"
+              required
+              readOnly={!!busy}
+              value={email}
+              aria-describedby={error ? 'wl-error' : undefined}
+              onChange={(event) => {
+                setError('')
+                setEmail(event.target.value)
+              }}
+            />
+          </label>
+        )}
+        {error && <p id="wl-error" role="alert">{error}</p>}
+      </div>
+      <div className="wl-actions">
+        <Button type="submit" kind="primary" className="wl-continue" loading={busy === (checking ? 'verify' : 'send')} disabled={!!busy || (checking && code.length !== 6)}>
+          Continue
+        </Button>
+      </div>
+      {checking && (
+        <div className="wl-code-links">
+          <button type="button" disabled={!!busy || waiting} onClick={() => void send()}>
+            {waiting ? `Resend code in ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}` : 'Resend code'}
+          </button>
+          <button type="button" disabled={!!busy} onClick={edit}>
+            Use a different email
+          </button>
+        </div>
+      )}
+    </form>
+  )
+}
