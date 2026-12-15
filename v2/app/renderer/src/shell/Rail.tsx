@@ -4,7 +4,6 @@ import { bridge } from '../lib/api.ts'
 import type { SettingsTab } from '../screens/settings/EnterpriseSettings.tsx'
 import { EnterpriseIcon, type EnterpriseIconName } from '../ui/Icon.tsx'
 import { Button } from '../ui/controls.tsx'
-import { Dialog } from '../ui/overlays.tsx'
 import { PausedNotice } from '../ui/status.tsx'
 import '../styles/enterprise.css'
 import './rail.css'
@@ -36,7 +35,7 @@ export function Rail({ place, onPlace, paused, onSettings }: { place: Place | nu
       </div>
       <div className="rail-spacer" />
       {paused && (
-        <div className="rail-paused">
+        <div className="rail-paused" title={collapsed ? 'Paused · Resume' : undefined}>
           <PausedNotice />
         </div>
       )}
@@ -48,7 +47,7 @@ export function Rail({ place, onPlace, paused, onSettings }: { place: Place | nu
 // Until the work account signs in on this computer there is no name to show, so the row says so instead of making one up.
 function Profile({ onSettings }: { onSettings: (tab: SettingsTab) => void }) {
   const [open, setOpen] = useState(false)
-  const [help, setHelp] = useState(false)
+  const help = useRef<HTMLDialogElement>(null)
   const root = useRef<HTMLDivElement>(null)
   const row = useRef<HTMLButtonElement>(null)
   useEffect(() => {
@@ -74,7 +73,7 @@ function Profile({ onSettings }: { onSettings: (tab: SettingsTab) => void }) {
   const choose = (tab: SettingsTab | 'help') => {
     setOpen(false)
     row.current?.focus()
-    if (tab === 'help') setHelp(true)
+    if (tab === 'help') help.current?.showModal()
     else onSettings(tab)
   }
   return (
@@ -103,17 +102,15 @@ function Profile({ onSettings }: { onSettings: (tab: SettingsTab) => void }) {
           </button>
         </div>
       )}
-      {help && (
-        <Dialog label="Daylens help" onClose={() => setHelp(false)}>
-          <h2>Daylens help</h2>
-          <p>Open Today to see your timeline. Choose Week to compare days, then select a day to open it.</p>
-          <p>To find something you worked on, open Ask Daylens or press {bridge.platform === 'darwin' ? '⌘K' : 'Ctrl+K'} to search.</p>
-          <p>To pause or keep an app or site out of your history, open Settings ({SETTINGS_KEYS}) and choose Recording.</p>
-          <div className="dialog-actions">
-            <Button autoFocus onClick={() => setHelp(false)}>Close</Button>
-          </div>
-        </Dialog>
-      )}
+      <dialog ref={help} className="dialog rail-help" aria-label="Daylens help" closedby="any" onClose={() => row.current?.focus()}>
+        <h2>Daylens help</h2>
+        <p>Open Today to see your timeline. Choose Week to compare days, then select a day to open it.</p>
+        <p>To find something you worked on, open Ask Daylens or press {bridge.platform === 'darwin' ? '⌘K' : 'Ctrl+K'} to search.</p>
+        <p>To pause or keep an app or site out of your history, open Settings ({SETTINGS_KEYS}) and choose Recording.</p>
+        <div className="dialog-actions">
+          <Button onClick={() => help.current?.close()}>Close</Button>
+        </div>
+      </dialog>
       <button ref={row} type="button" className="rail-profile-row" aria-label="Profile and settings" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
         <span className="rail-avatar">
           <EnterpriseIcon name="user" small />

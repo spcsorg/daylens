@@ -6,11 +6,15 @@ import { addDays, dateKey, duration, factsTitle, longDay, parseKey, rangeTitle, 
 import { EnterpriseIcon } from '../../ui/Icon.tsx'
 import { EmptyState, StatusNotice } from '../../ui/status.tsx'
 import { dayRows, historyLines, kindOf } from './rows.ts'
-import { axisHour, GAP_TEXT, HourOpen, WeekGrid, type TodayNav } from './Today.tsx'
+import { GAP_TEXT, HourOpen, WeekGrid, type TodayNav } from './Today.tsx'
 import './enterprise-today.css'
 
-const HOUR_MS = 3_600_000
 const HOUR_PX = 80
+
+function nextHour(ms: number): number {
+  const d = new Date(ms)
+  return d.setHours(d.getHours() + 1, 0, 0, 0)
+}
 
 type Block =
   | { kind: 'work'; h: HourRow; start: number; end: number; title: string; meta: string | null; ms: number; fill: number }
@@ -102,7 +106,9 @@ function Timeline({ day, nav, setNav, onMark }: { day: DayView | null; nav: Toda
   const scroller = useRef<HTMLDivElement>(null)
   const [, repaint] = useReducer((tick: number) => tick + 1, 0)
   const now = Date.now()
-  const blocks = day ? dayBlocks(day.hours, now) : []
+  // The reader's consecutive local hour starts can be 30 or 90 minutes apart at a clock change.
+  const hours = day?.hours.map((h, i, rows) => ({ ...h, end_ms: rows[i + 1]?.start_ms ?? nextHour(h.start_ms) })) ?? []
+  const blocks = dayBlocks(hours, now)
   const isToday = day?.date === dateKey(new Date(now))
   useEffect(() => {
     if (!isToday) return
@@ -126,21 +132,26 @@ function Timeline({ day, nav, setNav, onMark }: { day: DayView | null; nav: Toda
     )
   const from = blocks[0]!.start
   const until = Math.max(blocks.at(-1)!.end, isToday ? now : 0)
-  const row = (ms: number) => Math.floor((ms - from) / HOUR_MS) + 1
-  const lines = Array.from({ length: Math.ceil((until - from) / HOUR_MS) + 1 }, (_, i) => from + i * HOUR_MS)
+  const lines = [from]
+  for (const h of hours) if (h.start_ms >= from && h.start_ms < until) lines.push(h.end_ms)
+  while (lines.at(-1)! < until) lines.push(nextHour(lines.at(-1)!))
+  const row = (ms: number) => lines.findLastIndex((start) => start <= ms) + 1
+  const nowRow = Math.max(1, row(now))
+  const nowStart = lines[nowRow - 1]!
+  const fraction = isToday && now > nowStart ? (now - nowStart) / (lines[nowRow]! - nowStart) : 0
   return (
     <div className="scroll ent-scroll" ref={scroller}>
       <section className="ent-timeline" aria-label="Timeline">
-        {lines.map((ms) => (
-          <div key={ms} className="ent-hour" style={{ gridRow: row(ms), height: ms < until ? HOUR_PX : 1 }}>
-            <span>{axisHour(new Date(ms).getHours())}</span>
+        {lines.map((ms, i) => (
+          <div key={ms} className="ent-hour" style={{ gridRow: i + 1, height: ms < until ? HOUR_PX : 1 }}>
+            <span>{new Date(ms).toTimeString().slice(0, 5)}</span>
           </div>
         ))}
         {blocks.map((b) => {
-          const hours = (b.end - b.start) / HOUR_MS
-          const gridRow = `${row(b.start)} / span ${Math.max(1, Math.ceil(hours))}`
+          const start = row(b.start)
+          const gridRow = `${start} / span ${b.kind === 'gap' ? row(b.end) - start : 1}`
           const current = b.kind === 'work' && b.h.current
-          const height = hours * HOUR_PX - (current ? 0 : 4)
+          const height = current ? (b.end - b.start) / (b.h.end_ms - b.start) * HOUR_PX : HOUR_PX - 4
           const open = nav.openHour === b.start
           return (
             <div key={b.start} className={open ? 'ent-slot hour-sheet' : 'ent-slot'} style={{ gridRow, marginBlock: current ? 0 : undefined }}>
@@ -165,7 +176,7 @@ function Timeline({ day, nav, setNav, onMark }: { day: DayView | null; nav: Toda
             </div>
           )
         })}
-        {isToday && <div className="ent-now" role="img" aria-label="Now" style={{ gridRow: row(now), top: ((now - from) % HOUR_MS) / HOUR_MS * HOUR_PX - 4 }} />}
+        {isToday && <div className="ent-now" role="img" aria-label="Now" style={{ gridRow: nowRow, top: fraction * HOUR_PX - 4 }} />}
       </section>
     </div>
   )

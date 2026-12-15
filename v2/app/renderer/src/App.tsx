@@ -52,6 +52,8 @@ function Shell() {
     () =>
       bridge.onNavigate((to) => {
         if (to === 'today') {
+          setSettings(null)
+          setSearch(false)
           setScreen('today')
           setTodayNav({ date: dateKey(new Date()), scope: 'day', openHour: null, jump: Date.now() })
         }

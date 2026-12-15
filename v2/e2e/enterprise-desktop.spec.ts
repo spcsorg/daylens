@@ -124,8 +124,27 @@ test('the profile menu opens Profile and Settings; Escape and Ctrl+, behave', as
   await expect(settings()).toHaveCount(0)
 })
 
+test('Settings moves focus with the vertical tabs and clicking an open select closes it', async () => {
+  await d.window.keyboard.press('Control+Comma')
+  await expect(settings().getByRole('tab', { name: 'General' })).toBeFocused()
+  for (const [key, name] of [['ArrowUp', 'Account'], ['ArrowDown', 'General'], ['End', 'Account'], ['Home', 'General'], ['ArrowDown', 'Recording']] as const) {
+    await d.window.keyboard.press(key)
+    const tab = settings().getByRole('tab', { name })
+    await expect(tab).toBeFocused()
+    await expect(tab).toHaveAttribute('aria-selected', 'true')
+    await expect(settings().locator('[role="tab"][tabindex="0"]')).toHaveText(name)
+    await expect(settings().getByRole('tabpanel', { name })).toHaveAttribute('id', (await tab.getAttribute('aria-controls'))!)
+  }
+  const choose = settings().getByRole('button', { name: 'Choose…' })
+  await choose.click()
+  await expect(choose).toHaveAttribute('aria-expanded', 'true')
+  await choose.click()
+  await expect(choose).toHaveAttribute('aria-expanded', 'false')
+  await d.window.keyboard.press('Escape')
+})
+
 for (const name of ['Settings', 'Search']) {
-  test(`Opening ${name} while the profile menu is open dismisses the menu`, async () => {
+  test(`Opening ${name} closes the profile menu and Open Today dismisses ${name}`, async () => {
     const row = rail().getByRole('button', { name: 'Profile and settings' })
     const menu = rail().getByRole('menu', { name: 'Profile' })
     await row.click()
@@ -136,8 +155,9 @@ for (const name of ['Settings', 'Search']) {
     await expect(dialog).toBeVisible()
     await expect(menu).toHaveCount(0)
     await expect(row).toHaveAttribute('aria-expanded', 'false')
-    await d.window.keyboard.press('Escape')
+    await d.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.webContents.send('navigate', 'today'))
     await expect(dialog).toHaveCount(0)
+    await expect(rail().getByRole('button', { name: 'Today', exact: true })).toHaveAttribute('aria-current', 'page')
   })
 }
 
@@ -217,8 +237,18 @@ test('Settings › Recording: pausing shows Paused in the rail only while paused
 
   await settings().locator('.ent-row', { hasText: 'Never record' }).getByRole('button').click()
   await expect(settings()).toContainText('Password managers')
+  await settings().getByRole('button', { name: 'Choose…' }).click()
+  await settings().getByRole('button', { name: 'For an hour' }).click()
   await settings().getByRole('button', { name: 'Close settings' }).click()
   await expect(settings()).toHaveCount(0)
+  await rail().getByRole('button', { name: 'Collapse sidebar' }).click()
+  await expect.poll(() => rail().evaluate((el) => el.clientWidth)).toBe(64)
+  const resume = rail().getByRole('button', { name: 'Resume' })
+  await expect(resume).toBeVisible()
+  await expect(resume).toBeInViewport({ ratio: 1 })
+  await resume.click()
+  await expect.poll(pause).toBeNull()
+  await rail().getByRole('button', { name: 'Expand sidebar' }).click()
 })
 
 test('Today opens and closes an hour, and Week opens that same hour with its sources', async () => {

@@ -36,7 +36,7 @@ export function EnterpriseSettings({ tab: target, onTab, onClose, shell, rec }: 
         if (top === self.current) onClose()
         return
       }
-      const stops = [...top.querySelectorAll<HTMLElement>('button:enabled, input:enabled, [tabindex="0"]')]
+      const stops = [...top.querySelectorAll<HTMLElement>('button:enabled:not([tabindex="-1"]), input:enabled, [tabindex="0"]')]
       const first = stops[0]
       const last = stops.at(-1)
       if (!first || !last) return
@@ -56,15 +56,34 @@ export function EnterpriseSettings({ tab: target, onTab, onClose, shell, rec }: 
   return createPortal(
     <div className="ent-dim" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className="ent-settings" role="dialog" aria-modal="true" aria-label="Settings" ref={self}>
-        <div className="ent-tabs" role="tablist" aria-label="Settings" aria-orientation="vertical">
+        <div className="ent-tabs" role="tablist" aria-label="Settings" aria-orientation="vertical" onKeyDown={(e) => {
+          const i = TABS.findIndex((t) => t.value === tab)
+          let next: number
+          if (e.key === 'ArrowDown') next = (i + 1) % TABS.length
+          else if (e.key === 'ArrowUp') next = (i + TABS.length - 1) % TABS.length
+          else if (e.key === 'Home') next = 0
+          else if (e.key === 'End') next = TABS.length - 1
+          else return
+          e.preventDefault()
+          onTab(TABS[next]!.value)
+          e.currentTarget.querySelectorAll('button')[next]?.focus()
+        }}>
           {TABS.map((t) => (
-            <button type="button" key={t.value} role="tab" aria-selected={t.value === tab} className="ent-tab" onClick={() => onTab(t.value)}>
+            <button type="button" key={t.value} role="tab" id={`ent-tab-${t.value}`} aria-controls="ent-settings-panel"
+              aria-selected={t.value === tab} tabIndex={t.value === tab ? 0 : -1} className="ent-tab" onClick={() => onTab(t.value)}>
               <EnterpriseIcon name={t.icon} />
               {t.label}
             </button>
           ))}
         </div>
-        <div className="ent-panel" role="tabpanel" aria-label={label}>
+        <div className="ent-panel" id="ent-settings-panel" role="tabpanel" aria-labelledby={`ent-tab-${tab}`} onPointerDown={(e) => {
+          // Skip Popover's outside mousedown when the trigger's own click will close it.
+          const open = (e.target as Element).closest<HTMLButtonElement>('.settings-anchor > .ent-select[aria-expanded="true"]')
+          if (open && e.button === 0) {
+            e.preventDefault()
+            open.focus()
+          }
+        }}>
           <h2 className="ent-panel-title">{label}</h2>
           {tab === 'general' && <General shell={shell} rec={rec} appearanceOpen={target === 'appearance'} />}
           {tab === 'recording' && <Recording shell={shell} rec={rec} />}
