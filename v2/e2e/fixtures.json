@@ -33,7 +33,7 @@
   "search": [
     { "query": "pricing memo", "expect": ["Spring pricing memo – Google Docs", "Pricing memo comments", "4 PM · Comments on the pricing memo", "10 AM · Spring pricing memo"] },
     { "query": "invoice 1042", "expect": ["Invoice 1042 – Harbor Studio", "1 PM · Sent invoice 1042, then back on the memo"] },
-    { "query": "Kestrel", "expect": ["Per-seat or usage pricing? – Kestrel", "2 PM · Pricing tiers with Claude", "10 AM · Spring pricing memo and Q2 numbers"] },
+    { "query": "Kestrel", "expect": ["Per-seat or usage pricing? – Kestrel", "2 PM · Drafted the pricing tiers", "10 AM · Spring pricing memo and Q2 numbers"] },
     { "query": "zebra crossing", "expect": ["Nothing you saw matches “zebra crossing”."] }
   ],
   "searchKeyboard": {
@@ -50,16 +50,16 @@
     { "question": "What did I work on yesterday afternoon?", "expect": ["Call with Harbor Studio", "Pricing tiers component", "Annual plan discount", "Comments on the pricing memo", "Plans for the rest of the week"] },
     { "question": "What took most of my time yesterday?", "expect": ["Weekly standup and notes", "Spring pricing memo", "Q2 budget", "Call with Harbor Studio", "Comments on the pricing memo"] }
   ],
-  "askWithoutKey": "Add your Anthropic API key and Claude writes the answer from your record.",
+  "askWithoutKey": "Add your Anthropic API key to get answers from Ask Daylens.",
   "settings": [
     { "tab": "Recording & privacy", "expect": ["Window titles", "Browser history", "Pause", "Password managers", "Private and incognito windows", "What goes to AI", "Keep history for", "Delete history"] },
     { "tab": "General", "expect": ["Open at login", "Appearance", "Light", "Dark", "Match system"] },
     { "tab": "Assistants", "expect": ["Another app", "Daylens’s server"] },
-    { "tab": "AI", "expect": ["Anthropic API key", "Without one, hours show what Daylens recorded and nothing is sent."] }
+    { "tab": "AI", "expect": ["Anthropic API key", "Your key enables hourly summaries and answers from Ask Daylens.", "Without one, hours show what Daylens recorded and nothing is sent."] }
   ],
   "onboarding": {
     "permission": ["Let Daylens see your windows", "Windows and their titles", "Allowed"],
-    "morning": ["Your day so far", "Tuesday, 4 March", "Hours appear here from now on.", "Write these hours with Claude"],
+    "morning": ["Your day so far", "Tuesday, 4 March", "Hours appear here from now on.", "Hourly summaries and Ask Daylens"],
     "no_helper": ["Daylens can’t record on Linux yet", "Your days stay empty here for now."],
     "recovery": ["Turn on Daylens in the list", "Drag Daylens into the list", "Already on? Remove Daylens from the list, then add it again."]
   },

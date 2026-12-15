@@ -4,6 +4,7 @@ import { act, bridge, query, useQuery, useShell } from './lib/api.ts'
 import { addDays, dateKey } from './lib/format.ts'
 import { Apps, type AppsNav } from './screens/apps/Apps.tsx'
 import { Ask } from './screens/ask/Ask.tsx'
+import { AskPanel } from './screens/ask/AskPanel.tsx'
 import { AssistantRequests } from './screens/assistants/AssistantRequests.tsx'
 import { Onboarding } from './screens/onboarding/Onboarding.tsx'
 import { SearchOverlay } from './screens/search/Search.tsx'
@@ -18,6 +19,7 @@ import { ToastHost, useToast } from './ui/overlays.tsx'
 
 // Daylens Enterprise is its own build (VITE_DAYLENS_ENTERPRISE=1): its rail, Today and Settings replace the personal ones.
 const ENTERPRISE = import.meta.env.VITE_DAYLENS_ENTERPRISE === '1'
+const sideBySide = ENTERPRISE ? window.matchMedia('(min-width: 1200px)') : null
 if (ENTERPRISE) document.documentElement.dataset.edition = 'enterprise'
 
 const marks: Record<string, number> = {}
@@ -34,6 +36,9 @@ function Shell() {
   const shell = useShell()
   const [screen, setScreen] = useState<Screen>('today')
   const [search, setSearch] = useState(false)
+  const [wide, setWide] = useState(sideBySide?.matches ?? false)
+  const [ask, setAsk] = useState<boolean | null>(null)
+  const askOpen = ask ?? wide
   // Enterprise Settings is a window over the app, open on a tab, rather than a screen.
   const [settings, setSettings] = useState<SettingsTab | null>(null)
   const [onboarded, setOnboarded] = useState<boolean | null>(null)
@@ -43,6 +48,13 @@ function Shell() {
   const toast = useToast()
   const benchRan = useRef(false)
   const closeSettings = useCallback(() => setSettings(null), [])
+
+  useEffect(() => {
+    if (!sideBySide) return
+    const resize = () => setWide(sideBySide.matches)
+    sideBySide.addEventListener('change', resize)
+    return () => sideBySide.removeEventListener('change', resize)
+  }, [])
 
   useEffect(() => {
     if (shell && onboarded === null) setOnboarded(shell.onboarded || shell.bench)
@@ -118,11 +130,12 @@ function Shell() {
   }
 
   const openHour = (start: number) => {
+    if (ENTERPRISE && !wide && askOpen) setAsk(false)
     setScreen('today')
     setTodayNav({ date: dateKey(new Date(start)), scope: 'day', openHour: start, jump: Date.now() })
   }
   return (
-    <div className="window">
+    <div className={ENTERPRISE && !wide ? 'window ask-overlay' : 'window'}>
       {ENTERPRISE ? (
         <Rail
           place={screen !== 'today' ? null : todayNav.scope === 'week' ? 'week' : 'today'}
@@ -139,7 +152,7 @@ function Shell() {
       <main className="main">
         {screen === 'today' &&
           (ENTERPRISE ? (
-            <EnterpriseToday nav={todayNav} setNav={setTodayNav} shell={shell} rec={rec} onMark={onMark} onAsk={() => setScreen('ask')} />
+            <EnterpriseToday nav={todayNav} setNav={setTodayNav} shell={shell} rec={rec} onMark={onMark} onAsk={() => setAsk(!askOpen)} />
           ) : (
             <Today nav={todayNav} setNav={setTodayNav} shell={shell} rec={rec} onMark={onMark} />
           ))}
@@ -147,6 +160,7 @@ function Shell() {
         {screen === 'ask' && <Ask onOpenHour={openHour} />}
         {screen === 'settings' && <Settings shell={shell} rec={rec} />}
       </main>
+      {ENTERPRISE && askOpen && <AskPanel onOpenHour={openHour} onClose={() => setAsk(false)} />}
       {ENTERPRISE && settings && <EnterpriseSettings tab={settings} onTab={setSettings} onClose={closeSettings} shell={shell} rec={rec} />}
       {search && <SearchOverlay onClose={() => setSearch(false)} onOpenHour={openHour} />}
       <AssistantRequests />

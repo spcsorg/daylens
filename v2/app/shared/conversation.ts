@@ -1,5 +1,5 @@
-// What Ask carries of the conversation before a question, bounded the same way in the interface, over IPC and in the
-// reader. No Node or database code, so the interface can use it.
+// What Ask carries of the conversation before a question: every exchange, whole, checked the same way wherever it
+// crosses into the reader. No Node or database code, so the interface can use it.
 
 /** Where the record stood when an answer was read: the change log's last entry and the last deletion begun. */
 export interface Stamp {
@@ -17,10 +17,19 @@ export interface Earlier {
   stamp: Stamp
 }
 
-// The most of the conversation a question carries: its latest exchanges, each cut to a length.
-export const EARLIER_LIMIT = { exchanges: 3, chars: 600 }
+const isStamp = (s: unknown): s is Stamp =>
+  typeof s === 'object' && s !== null && Number.isSafeInteger((s as Stamp).changes) && Number.isSafeInteger((s as Stamp).deletions)
 
-export function bounded(earlier: readonly Earlier[]): Earlier[] {
-  const cut = (t: string) => t.slice(0, EARLIER_LIMIT.chars)
-  return earlier.slice(-EARLIER_LIMIT.exchanges).map((e) => ({ question: cut(e.question), answer: e.answer === null ? null : cut(e.answer), asked_at: e.asked_at, stamp: e.stamp }))
+const isEarlier = (e: unknown): e is Earlier =>
+  typeof e === 'object' &&
+  e !== null &&
+  typeof (e as Earlier).question === 'string' &&
+  ((e as Earlier).answer === null || typeof (e as Earlier).answer === 'string') &&
+  Number.isFinite((e as Earlier).asked_at) &&
+  isStamp((e as Earlier).stamp)
+
+/** The conversation a question arrived with, refused whole if any exchange is malformed, and copied without anything else it carried. */
+export function parseEarlier(earlier: unknown): Earlier[] {
+  if (!Array.isArray(earlier) || !earlier.every(isEarlier)) throw new TypeError('Ask got a conversation it can’t read.')
+  return earlier.map((e) => ({ question: e.question, answer: e.answer, asked_at: e.asked_at, stamp: { changes: e.stamp.changes, deletions: e.stamp.deletions } }))
 }

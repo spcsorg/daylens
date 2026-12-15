@@ -1,16 +1,16 @@
-// Ask: questions about any day, answered from the record like a message thread. Your question sits on the right; the
-// answer arrives on the left as one message, a sentence at a time as it streams.
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+// Ask Daylens: questions about any day, answered from the record like a message thread. Your question sits on the
+// right; the answer arrives on the left as one message, a sentence at a time as it streams. The same thread shows as a
+// screen of its own or, in Daylens Enterprise, as a panel beside the screen you are on.
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { askFailure, type Citation, type Statement, type Visual } from '../../../../shared/ai.ts'
-import { bounded, type Earlier } from '../../../../shared/conversation.ts'
 import { act, bridge, query } from '../../lib/api.ts'
 import { hourLabel, seenAt } from '../../lib/format.ts'
-import { IconButton } from '../../ui/controls.tsx'
+import { Button, IconButton } from '../../ui/controls.tsx'
 import { Icon } from '../../ui/Icon.tsx'
 import { useToast } from '../../ui/overlays.tsx'
 import { errorText } from '../../ui/status.tsx'
 import { KeyForm } from '../settings/AiTab.tsx'
-import { corrected, earlierOf, questionOf, type Turn } from './thread.ts'
+import { beginTurn, corrected, type Turn } from './thread.ts'
 import { AnswerVisual, dayWord, FoundCard, opened } from './Visual.tsx'
 import './ask.css'
 
@@ -23,37 +23,33 @@ let turns: Turn[] = []
 let nextId = 1
 const subs = new Set<() => void>()
 const subscribe = (f: () => void) => (subs.add(f), () => void subs.delete(f))
+function setTurns(next: Turn[]): void {
+  turns = next
+  for (const s of subs) s()
+}
 // An answer can show what was then deleted, so a deletion clears the thread, and an answer still on its way lands nowhere.
 const ERASING = new Set(['deletion', 'retention', 'reset'])
 bridge.onReader((e) => {
   if (e.e !== 'changed') return
-  if (e.kinds.some((k) => ERASING.has(k))) turns = []
-  else if (e.kinds.includes('correction')) turns = corrected(turns)
-  else return
-  for (const s of subs) s()
+  if (e.kinds.some((k) => ERASING.has(k))) setTurns([])
+  else if (e.kinds.includes('correction')) setTurns(corrected(turns))
 })
 function update(id: number, f: (t: Turn) => Turn): void {
-  turns = turns.map((t) => (t.id === id && !t.stale ? f(t) : t))
-  for (const s of subs) s()
+  const index = turns.findIndex((t) => t.id === id && !t.stale)
+  if (index >= 0) setTurns(turns.with(index, f(turns[index]!)))
 }
 
-// Asked again (after a failure, or once a key is saved): the new answer takes the old one's place, asked after the
-// conversation the question first followed.
-function again(t: Turn): void {
-  turns = turns.filter((x) => x.id !== t.id)
-  void send(t.question, t.earlier, t.asked_at)
-}
-
-async function send(question: string, earlier: Earlier[] = earlierOf(turns), asked_at = Date.now()): Promise<void> {
-  earlier = bounded(earlier)
+async function send(ask: string | Turn): Promise<void> {
   const id = nextId++
-  turns = [...turns, { id, question, asked_at, earlier, streamed: [], result: null, error: null, stale: false, outdated: null }]
-  for (const s of subs) s()
+  const started = beginTurn(turns, id, ask)
+  if (!started) return
+  const { question, asked_at, earlier } = started
+  setTurns(started.next)
   const off = bridge.onReader((e) => {
     if (e.e === 'ask' && e.ask_id === id) update(id, (t) => ({ ...t, streamed: [...t.streamed, e.statement] }))
   })
   try {
-    const result = await query({ q: 'ask', ask_id: id, ...questionOf({ question, asked_at, earlier }) })
+    const result = await query({ q: 'ask', ask_id: id, question, asked_at, earlier })
     update(id, (t) => ({ ...t, result }))
   } catch (err) {
     update(id, (t) => ({ ...t, error: askFailure((err as Error).message) }))
@@ -80,14 +76,28 @@ function usePaced(total: number): number {
 }
 
 export function Ask({ onOpenHour }: { onOpenHour: (start: number) => void }) {
+  return (
+    <div className="ask">
+      <Conversation onOpenHour={onOpenHour} sendIcon={<Icon name="arrow-right" />} />
+    </div>
+  )
+}
+
+export function Conversation({ onOpenHour, suggestionCount, sendIcon }: { onOpenHour: (start: number) => void; suggestionCount?: number; sendIcon: ReactNode }) {
   const thread = useSyncExternalStore(subscribe, () => turns)
   const [text, setText] = useState('')
   const scroller = useRef<HTMLDivElement>(null)
   const input = useRef<HTMLInputElement>(null)
+  const newChat = () => {
+    setTurns([])
+    setText('')
+    input.current?.focus()
+  }
   const ask = (q: string) => {
     const question = q.trim()
     if (!question) return
     setText('')
+    input.current?.focus()
     pinned.current = true
     void send(question)
   }
@@ -108,7 +118,7 @@ export function Ask({ onOpenHour }: { onOpenHour: (start: number) => void }) {
   }, [started])
 
   return (
-    <div className="ask">
+    <>
       <div
         className="scroll ask-scroll"
         ref={scroller}
@@ -120,11 +130,11 @@ export function Ask({ onOpenHour }: { onOpenHour: (start: number) => void }) {
           lastTop.current = el.scrollTop
         }}
       >
-        {thread.length === 0 ? (
+        {!started ? (
           <div className="ask-start">
             <p className="ask-start-lede">Ask about any day.</p>
             <div className="ask-try">
-              {TRY.map((t) => (
+              {TRY.slice(0, suggestionCount).map((t) => (
                 <button type="button" key={t} className="ask-suggestion" onClick={() => ask(t)}>
                   {t}
                 </button>
@@ -134,34 +144,38 @@ export function Ask({ onOpenHour }: { onOpenHour: (start: number) => void }) {
         ) : (
           <div className="ask-thread">
             {thread.map((t) => (
-              <Exchange key={t.id} turn={t} onOpenHour={onOpenHour} onRetry={() => ((pinned.current = true), again(t))} />
+              <Exchange key={t.id} turn={t} onOpenHour={onOpenHour} onRetry={() => void send(t)} />
             ))}
-            {lastNoKey && <NoKey onSaved={() => ((pinned.current = true), again(lastNoKey))} />}
+            {lastNoKey && <NoKey onSaved={() => void send(lastNoKey)} />}
           </div>
         )}
       </div>
       <div className="ask-bottom">
+        {started && (
+          <div className="ask-new">
+            <Button kind="quiet" onClick={newChat}>New chat</Button>
+          </div>
+        )}
         <form
           className="ask-composer"
           onSubmit={(e) => {
             e.preventDefault()
             ask(text)
-            input.current?.focus()
           }}
         >
-          <input ref={input} className="ask-field" placeholder="Ask about any day" value={text} autoFocus onChange={(e) => setText(e.target.value)} />
-          <button type="submit" className="ask-send" aria-label="Ask" disabled={!text.trim()}>
-            <Icon name="arrow-right" />
+          <input ref={input} className="ask-field" placeholder="Ask Daylens" aria-label="Ask Daylens" value={text} autoFocus onChange={(e) => setText(e.target.value)} />
+          <button type="submit" className="ask-send" aria-label="Send" disabled={!text.trim()}>
+            {sendIcon}
           </button>
         </form>
       </div>
-    </div>
+    </>
   )
 }
 
 function Exchange({ turn, onOpenHour, onRetry }: { turn: Turn; onOpenHour: (start: number) => void; onRetry: () => void }) {
   const r = turn.result
-  // The whole answer replaces what streamed: a statement can be withdrawn by a deletion made while Claude answered.
+  // The whole answer replaces what streamed: a statement can be withdrawn by a deletion made while Daylens answered.
   const statements = r ? (r.kind === 'answer' ? r.statements : []) : turn.streamed
   const error = r?.kind === 'failed' ? askFailure(r.message) : turn.error
   const shown = usePaced(statements.length)
@@ -210,7 +224,7 @@ function Exchange({ turn, onOpenHour, onRetry }: { turn: Turn; onOpenHour: (star
 
 function Typing() {
   return (
-    <div className="bubble theirs typing" aria-label="Claude is answering">
+    <div className="bubble theirs typing" aria-label="Ask Daylens is answering">
       <span />
       <span />
       <span />
@@ -221,7 +235,7 @@ function Typing() {
 function NoKey({ onSaved }: { onSaved: () => void }) {
   return (
     <div className="bubble theirs ask-nokey">
-      <span>Add your Anthropic API key and Claude writes the answer from your record. Only the parts a question needs are sent.</span>
+      <span>Add your Anthropic API key to get answers from Ask Daylens. Anthropic receives your question, relevant activity and earlier questions and answers in this chat.</span>
       <KeyForm onSaved={onSaved} />
     </div>
   )

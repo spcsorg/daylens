@@ -128,7 +128,7 @@ for (const f of fixtures.apps)
 for (const f of fixtures.ask)
   test(`Ask without a key: ${f.question}`, async ({ window }) => {
     await window.reload()
-    await screen(window, 'Ask')
+    await screen(window, 'Ask Daylens')
     await main(window).getByRole('button', { name: f.question, exact: true }).click()
     const answer = main(window).locator('.ask-exchange').last()
     await shows(answer, [f.question, ...f.expect])

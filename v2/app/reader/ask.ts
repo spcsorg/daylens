@@ -1,13 +1,14 @@
 // Ask, in the reader: the record is read here, the question goes to the AI on the person's key, and each checked
 // statement is posted to the asking screen as it streams. What was sent is logged on a connection of its own, since
 // the reader's is read-only.
+import { createHash } from 'node:crypto'
 import type { MessagePortMain } from 'electron'
 import { anthropicApi, ASK_EFFORT, ASK_MODEL } from '../../retrieval/anthropicApi.ts'
 import { ask, AskError, type AskResult } from '../../retrieval/ask.ts'
 import { AssistantStore } from '../../retrieval/assistantStore.ts'
 import type { Reader } from '../../retrieval/reader.ts'
 import type { AskQuery } from '../shared/ai.ts'
-import { bounded, type Earlier } from '../shared/conversation.ts'
+import { parseEarlier, type Earlier } from '../shared/conversation.ts'
 
 // hours-gold's measured limits for the invented record.
 const LIMITS = { maxHours: 12, maxSources: 40, perGroup: 8 }
@@ -26,11 +27,14 @@ export function setKey(k: string | null): void {
 /** Which question an answer is to: the same words after the same conversation, on the same day. */
 export function askedAs(question: string, earlier: readonly Earlier[], nowMs: number): string {
   // "Today" means another day after midnight, though nothing new was recorded.
-  return JSON.stringify([new Date(nowMs).toDateString(), question.trim().toLowerCase(), bounded(earlier)])
+  return createHash('sha256').update(JSON.stringify([new Date(nowMs).toDateString(), question.trim().toLowerCase(), earlier])).digest('hex')
 }
 
 export async function answer(file: string, finder: Reader, port: MessagePortMain, id: number, q: AskQuery): Promise<void> {
   try {
+    // The interface is not trusted to send a well-formed question; nothing malformed reaches the cache, the log or the provider.
+    if (typeof q.question !== 'string' || !q.question.trim() || !Number.isFinite(q.asked_at)) throw new TypeError('Ask got a question it can’t read.')
+    const earlier = parseEarlier(q.earlier)
     log ??= AssistantStore.open(file)
     const store = log
     const usage = store.db.prepare(
@@ -38,7 +42,7 @@ export async function answer(file: string, finder: Reader, port: MessagePortMain
     )
     // Heartbeats extend an observation in place, so the newest sighting of any of them counts as a change too.
     const state = String(store.db.prepare(`SELECT (SELECT coalesce(max(id), 0) || ':' || coalesce(max(last_seen_wall_ms), 0) FROM observations) || '/' || (SELECT coalesce(max(seq), 0) FROM change_log) || '/' || (SELECT coalesce(max(id), 0) FROM deletions)`).pluck().get())
-    const asked = askedAs(q.question, q.earlier, q.asked_at)
+    const asked = askedAs(q.question, earlier, q.asked_at)
     const before = answered.get(asked)
     if (before?.state === state) return void port.postMessage({ id, ok: true, result: before.result })
     const result = await ask(
@@ -54,7 +58,7 @@ export async function answer(file: string, finder: Reader, port: MessagePortMain
         onStatement: (statement) => port.postMessage({ e: 'ask', ask_id: q.ask_id, statement }),
       },
       LIMITS,
-      q.earlier,
+      earlier,
     )
     if (result.kind === 'answer' || result.kind === 'no_answer') answered.set(asked, { state, result })
     port.postMessage({ id, ok: true, result })

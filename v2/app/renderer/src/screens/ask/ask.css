@@ -11,6 +11,7 @@
 
 .ask-thread,
 .ask-start,
+.ask-new,
 .ask-composer {
   width: 100%;
   max-width: 680px;
@@ -204,6 +205,11 @@
 .ask-bottom {
   flex: none;
   padding: var(--space-12) var(--space-32) var(--space-24) var(--space-48);
+}
+
+.ask-new {
+  text-align: right;
+  margin-bottom: var(--space-4);
 }
 
 .ask-composer {

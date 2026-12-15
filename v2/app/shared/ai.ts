@@ -28,13 +28,13 @@ const NO_ANTHROPIC = /could not connect to Anthropic|timed? ?out/i
 
 /** What Ask says when it couldn't answer, from the reason the call failed. */
 export function askFailure(message: string): string {
-  if (/key was refused/.test(message)) return 'Anthropic didn’t accept your key. Check it in Settings › AI.'
-  if (/429|rate limit|credit balance|quota/i.test(message)) return 'Your Anthropic account is out of credit or over its limit, so Claude couldn’t answer.'
+  if (/key was refused/.test(message)) return 'Anthropic didn’t accept your key. Check it in Settings.'
+  if (/429|rate limit|credit balance|quota/i.test(message)) return 'Your Anthropic account is out of credit or over its limit, so Ask Daylens couldn’t answer.'
   if (NO_INTERNET.test(message)) return OFFLINE
   if (NO_ANTHROPIC.test(message)) return UNREACHABLE
   if (/record changed/i.test(message)) return 'Your record changed. Ask again.'
   if (/being deleted|deletion began/.test(message)) return 'Part of your record is being deleted. Ask again in a moment.'
-  return 'Claude couldn’t answer that. Try again.'
+  return 'Ask Daylens couldn’t answer that. Try again.'
 }
 
 /** What the key form says when Anthropic didn't accept a key, from checkKey's reason; null when it did. */

@@ -72,7 +72,7 @@ test('an answer keeps only statements that cite what the AI was given, and each 
   assert.ok(res.results.pages.length > 0, 'search results come with the answer')
 
   assert.equal(readsAtCall, 1, 'what is sent is logged before the AI is called')
-  assert.deepEqual(s.reads().map((x) => [x.assistant, x.tool, x.query]), [['Ask (Fake)', 'ask', 'what did I do on the budget yesterday?']])
+  assert.deepEqual(s.reads().map((x) => [x.assistant, x.tool, x.query]), [['Ask Daylens', 'ask', 'what did I do on the budget yesterday?']])
   const items = s.items()
   assert.ok(items.some((i) => i.hour_id === s.r.storage.hourAt(T0)!.id))
   assert.ok(items.some((i) => i.app_id === 'com.example.editor'))
