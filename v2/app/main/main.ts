@@ -9,6 +9,7 @@ import { existsSync } from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
 import { registerMacBrowserHosts } from '../../capture/browserHosts.ts'
+import { enterprise } from '../package/windowsEnterprise.ts'
 import type { WorkAction, WorkMember } from '../shared/onboarding.ts'
 import type { AssistantRequest } from '../shared/assistants.ts'
 import type { Action, ActionResult, DayView, Query, RecordingView, ShellState } from '../shared/types.ts'
@@ -42,8 +43,9 @@ let manualSignIn = false
 let resumeTimer: ReturnType<typeof setTimeout> | undefined
 const log = (line: string) => process.stderr.write(`${line}\n`)
 
-app.setName('Daylens')
-if (process.platform === 'win32' && app.isPackaged && !STORE) app.setAppUserModelId('com.daylens.desktop')
+const windowsWork = process.platform === 'win32' && app.isPackaged && !STORE && !TEST_BUILD && !!work
+app.setName(windowsWork ? enterprise.productName : 'Daylens')
+if (process.platform === 'win32' && app.isPackaged && !STORE) app.setAppUserModelId(windowsWork ? enterprise.appId : 'com.daylens.desktop')
 const shellName = BENCH ? 'Daylens V2 Dev Shell Bench' : work ? `${paths.shellName} Enterprise` : paths.shellName
 const shellDir = process.env.DAYLENS_SHELL_DIR
 app.setPath('userData', shellDir ? (work ? path.join(shellDir, 'Enterprise') : shellDir) : path.join(appData(), shellName))

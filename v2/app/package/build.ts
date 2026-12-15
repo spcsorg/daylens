@@ -1,6 +1,7 @@
-// Builds macOS apps or the Windows x64 Store package (MSIX) into v2/build/release. Build on the target OS.
-// Usage: node app/package/build.ts [--dir] [--test]
+// Builds macOS apps, the Windows x64 Store package (MSIX) or Windows Enterprise (NSIS). Build on the target OS.
+// Usage: node app/package/build.ts [--dir] [--test] [--prepackaged]
 //   --dir stops at the app folder, without making archives.
+//   --prepackaged reuses the Windows Enterprise folder from --dir for its installer.
 //   --test builds this platform’s test app into v2/build/test, which honours the
 //   test switches a release drops (DAYLENS_TEST_NOW, the data, shell and helper overrides; app/main/testEnv.ts) and
 //   lets a debugger attach. checkRelease.ts proves the difference.
@@ -29,8 +30,9 @@ import { parseArgs } from 'node:util'
 import { Arch, Platform, build, type Configuration } from 'electron-builder'
 import { assertArm64 } from './arm64.ts'
 import { localIdentity, type LocalIdentity } from './localSigning.ts'
+import { enterprise, pilotSettings } from './windowsEnterprise.ts'
 
-const { values } = parseArgs({ options: { dir: { type: 'boolean', default: false }, test: { type: 'boolean', default: false } } })
+const { values } = parseArgs({ options: { dir: { type: 'boolean' }, test: { type: 'boolean', default: false }, prepackaged: { type: 'boolean' } } })
 const TEST = values.test!
 const WINDOWS = process.platform === 'win32'
 if (!WINDOWS && process.platform !== 'darwin') throw new Error('packaging is supported on macOS and Windows only')
@@ -40,6 +42,10 @@ const V2 = path.resolve(import.meta.dirname, '..', '..')
 const ROOT = path.join(V2, '..')
 const PKG = import.meta.dirname
 const OUT = path.join(V2, 'build')
+const pilot = WINDOWS && !TEST && process.env.VITE_DAYLENS_ENTERPRISE === '1' ? pilotSettings() : null
+const output = path.join(OUT, TEST ? 'test' : pilot ? 'enterprise' : 'release')
+const installer = 'Daylens-Enterprise-' + (pilot?.server ? 'pilot' : 'unconfigured-test') + '-${version}-win-x64.exe'
+if (values.prepackaged && (!pilot || values.dir)) throw new Error('--prepackaged needs a Windows Enterprise installer build')
 const version = (JSON.parse(readFileSync(path.join(V2, 'package.json'), 'utf8')) as { version: string }).version
 const run = (cmd: string, args: string[]) => execFileSync(cmd, args, { cwd: V2, stdio: 'inherit' })
 
@@ -146,10 +152,10 @@ function helper(): void {
 function config(sign: { teamId: string } | null, local: LocalIdentity | null, store: StoreIdentity | null): Configuration {
   const helperPath = 'Contents/Helpers/Daylens.app'
   return {
-    appId: 'com.daylens.desktop',
-    productName: 'Daylens',
+    appId: pilot ? enterprise.appId : 'com.daylens.desktop',
+    productName: pilot ? enterprise.productName : 'Daylens',
     copyright: 'Copyright © 2026 Daylens',
-    directories: { output: path.join(OUT, TEST ? 'test' : 'release'), buildResources: PKG },
+    directories: { output, buildResources: PKG },
     files: [
       'package.json',
       'build/app/**/*',
@@ -161,7 +167,7 @@ function config(sign: { teamId: string } | null, local: LocalIdentity | null, st
       '!node_modules/node-addon-api/**',
     ],
     // A separate name keeps electron-updater's cache apart from V1's.
-    extraMetadata: { name: 'daylens-v2', main: 'build/app/app/main/main.js', ...(TEST && { daylensTestBuild: true }) },
+    extraMetadata: { name: pilot ? enterprise.name : 'daylens-v2', main: 'build/app/app/main/main.js', ...(TEST && { daylensTestBuild: true }) },
     asar: true,
     asarUnpack: ['node_modules/better-sqlite3/build/Release/better_sqlite3.node'],
     npmRebuild: false,
@@ -185,11 +191,13 @@ function config(sign: { teamId: string } | null, local: LocalIdentity | null, st
     ],
     extraFiles: WINDOWS ? [] : [{ from: path.join(OUT, 'helper', 'Daylens.app'), to: 'Helpers/Daylens.app' }],
     win: {
+      ...(pilot && { signExecutable: false }),
       icon: path.join(ROOT, 'build', 'icon.png'),
       requestedExecutionLevel: 'asInvoker',
       // A package carries one signature, so it cannot take the default SHA-1 and SHA-256 pair.
       signtoolOptions: { signingHashAlgorithms: ['sha256'] },
     },
+    ...(pilot && { nsis: { artifactName: installer, perMachine: false, runAfterFinish: false, packElevateHelper: false, differentialPackage: false } }),
     // The logos are in appx/, drawn from build/icon.png by appx.py.
     appx: store && {
       ...store,
@@ -246,23 +254,40 @@ function config(sign: { teamId: string } | null, local: LocalIdentity | null, st
     afterSign: (ctx) => {
       if (ctx.arch === Arch.universal) assertArm64(path.join(ctx.appOutDir, 'Daylens.app'))
     },
-    publish: { provider: 'github', owner: 'spcsorg', repo: 'daylens', releaseType: 'prerelease' },
+    publish: pilot ? null : { provider: 'github', owner: 'spcsorg', repo: 'daylens', releaseType: 'prerelease' },
   }
 }
 
 const DIR = values.dir || TEST
 const sign = WINDOWS ? null : signing()
-const store = WINDOWS && !DIR ? storeIdentity() : null
+const store = WINDOWS && !DIR && !pilot ? storeIdentity() : null
 const local = !WINDOWS && !sign && process.env.DAYLENS_MAC_LOCAL_SIGN === '1' ? localIdentity() : null
-sqlite()
-js()
-helper()
+const prepackaged = values.prepackaged ? path.join(output, 'win-unpacked') : undefined
+if (prepackaged) {
+  const { extractFile } = await import('@electron/asar')
+  const archive = path.join(prepackaged, 'resources', 'app.asar')
+  const settings = extractFile(archive, path.normalize('build/app/app/renderer/dist/enterprise.json')).toString()
+  const pkg = JSON.parse(extractFile(archive, 'package.json').toString())
+  if (pkg.name !== enterprise.name || pkg.version !== version || pkg.daylensTestBuild || settings !== JSON.stringify(pilot)) {
+    throw new Error('The Enterprise folder does not match this build. Run app:package -- --dir again.')
+  }
+} else {
+  if (pilot) {
+    process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY = pilot.publishableKey
+    process.env.DAYLENS_WEB_URL = pilot.server
+  }
+  sqlite()
+  js()
+  helper()
+}
 // A test build stops at the app folder; it is never a release artifact.
-await build({ projectDir: V2, targets: (WINDOWS ? Platform.WINDOWS : Platform.MAC).createTarget(DIR ? ['dir'] : WINDOWS ? ['appx'] : ['dmg', 'zip'], ARCH), config: config(sign, local, store), publish: 'never' })
+const targets = DIR ? ['dir'] : pilot ? ['nsis'] : WINDOWS ? ['appx'] : ['dmg', 'zip']
+await build({ projectDir: V2, prepackaged, targets: (WINDOWS ? Platform.WINDOWS : Platform.MAC).createTarget(targets, ARCH), config: config(sign, local, store), publish: 'never' })
 
 if (WINDOWS) {
-  const out = path.join(OUT, TEST ? 'test' : 'release')
-  process.stdout.write(store ? `${path.join(out, `Daylens-${version}-win-x64.msix`)}\n${process.env.CSC_LINK ? `signed as ${store.publisher}` : 'unsigned, for the Store to sign'}\n` : `${path.join(out, 'win-unpacked', 'Daylens.exe')}\n`)
+  if (pilot && !DIR) process.stdout.write(`${path.join(output, installer.replace('${version}', version))}\nunsigned\n`)
+  else if (store) process.stdout.write(`${path.join(output, `Daylens-${version}-win-x64.msix`)}\n${process.env.CSC_LINK ? `signed as ${store.publisher}` : 'unsigned, for the Store to sign'}\n`)
+  else process.stdout.write(`${path.join(output, 'win-unpacked', pilot ? enterprise.productName + '.exe' : 'Daylens.exe')}\n`)
 } else {
   const app = path.join(OUT, TEST ? 'test' : 'release', ARCH === Arch.x64 ? 'mac' : `mac-${Arch[ARCH]}`, 'Daylens.app')
   run('codesign', ['--verify', '--deep', '--strict', '--verbose=2', app])

@@ -1,0 +1,21 @@
+export const enterprise = {
+  appId: 'com.daylens.enterprise',
+  productName: 'Daylens Enterprise',
+  name: 'daylens-enterprise',
+}
+
+// Missing settings produce an explicitly unconfigured installer. Never fall back to a developer's local web configuration.
+export function pilotSettings() {
+  const publishableKey = process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY
+  const url = process.env.DAYLENS_WEB_URL
+  if (!publishableKey || !url) return { publishableKey: '', server: '' }
+  const key = /^pk_(?:test|live)_([\w-]+={0,2})$/.exec(publishableKey)
+  if (!key || !/^(?:[a-zA-Z0-9-]+\.)+[a-zA-Z0-9-]+\$$/.test(Buffer.from(key[1]!, 'base64url').toString())) {
+    throw new Error('Enterprise needs a Clerk publishable key')
+  }
+  const server = URL.parse(url)
+  if (server?.protocol !== 'https:' || server.origin !== url.replace(/\/$/, '')) {
+    throw new Error('DAYLENS_WEB_URL must be a bare HTTPS origin')
+  }
+  return { publishableKey, server: server.origin }
+}
