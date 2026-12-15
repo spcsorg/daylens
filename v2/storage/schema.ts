@@ -466,4 +466,6 @@ export const STORAGE_MIGRATIONS: readonly Migration[] = [
   siteDeletionsEnd,
   assistantRequestsMigration,
   { name: 'hour_edit_groups', up: (db) => db.exec('ALTER TABLE corrections ADD COLUMN edit_id INTEGER') },
+  // Older grouped edits copied both fields, so neither can be assumed to be the person's words.
+  { name: 'hour_edit_fields', up: (db) => db.exec('ALTER TABLE corrections ADD COLUMN field_edited INTEGER NOT NULL DEFAULT 0') },
 ]

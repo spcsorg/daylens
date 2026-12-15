@@ -290,9 +290,14 @@ export class Reader {
     for (const { id } of ids) {
       const h = readHour(this.db, id)
       if (!h || (h.status !== 'written' && h.corrected.length === 0)) continue
+      // Only the visible revision counts. Single-field corrections predate grouped edits and are explicit.
+      const fields = correctedOnly && h.corrected.length ? this.db.prepare(`
+        SELECT field FROM corrections WHERE (edit_id IS NULL OR field_edited = 1)
+        AND id IN (SELECT max(id) FROM corrections WHERE hour_id = ? AND undone_wall_ms IS NULL GROUP BY field)
+      `).pluck().all(id) : h.corrected
       out.set(h.start_wall_ms, {
-        title: !correctedOnly || h.corrected.includes('title') ? h.title : null,
-        summary: !correctedOnly || h.corrected.includes('summary') ? h.summary : null,
+        title: !correctedOnly || fields.includes('title') ? h.title : null,
+        summary: !correctedOnly || fields.includes('summary') ? h.summary : null,
         detail: correctedOnly ? null : h.detail,
         edited: h.corrected.length > 0,
         has_sources: h.sources.length > 0 || h.observations.length > 0,

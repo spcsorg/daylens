@@ -176,7 +176,11 @@ function HourItem({ h, day, stopped, open, onToggle, onMark }: { h: HourRow; day
 
 export function HourOpen({ start, day, history, title, summary, onMark }: { start: number; day: DayView; history: boolean; title: string; summary: string; onMark: (name: string) => void }) {
   const { data } = useQuery({ q: 'hour', start_ms: start }, { live: true })
-  const [edit, setEdit] = useState<{ title: string; summary: string } | null>(null)
+  const [edit, setEdit] = useState<{ title: string; summary: string; originalTitle: string; originalSummary: string } | null>(null)
+  // The generated text can change while the editor is open. Only submit changes to the original draft.
+  const changedTitle = edit && edit.title.trim() !== edit.originalTitle.trim() ? edit.title : undefined
+  const changedSummary = edit && edit.summary.trim() !== edit.originalSummary.trim() ? edit.summary : undefined
+  const unchanged = changedTitle === undefined && changedSummary === undefined
   const [busy, setBusy] = useState(false)
   const root = useRef<HTMLDivElement>(null)
   const toast = useToast()
@@ -197,10 +201,10 @@ export function HourOpen({ start, day, history, title, summary, onMark }: { star
     }
   }
   const save = async () => {
-    if (!edit) return
+    if (!edit || unchanged) return
     setBusy(true)
     try {
-      const r = await act({ a: 'edit_hour', start_ms: start, title: edit.title, summary: edit.summary })
+      const r = await act({ a: 'edit_hour', start_ms: start, title: changedTitle, summary: changedSummary })
       if (!r.ok) return toast({ text: errorText(r.error), error: true })
       const id = (r.result as { edit_id: number }).edit_id
       closeEditor()
@@ -222,13 +226,13 @@ export function HourOpen({ start, day, history, title, summary, onMark }: { star
           <label>What were you doing?<input autoFocus value={edit.title} maxLength={200} disabled={busy} onChange={(e) => setEdit({ ...edit, title: e.target.value })} /></label>
           <label>Anything to add?<textarea value={edit.summary} maxLength={512} rows={2} disabled={busy} onChange={(e) => setEdit({ ...edit, summary: e.target.value })} /></label>
           <div className="hour-edit-actions">
-            <Button type="submit" kind="primary" loading={busy} disabled={!edit.title.trim()}>Save</Button>
+            <Button type="submit" kind="primary" loading={busy} disabled={unchanged || !edit.title.trim()}>Save</Button>
             <Button disabled={busy} onClick={closeEditor}>Cancel</Button>
           </div>
         </form>
       ) : (
         <div className="hour-edit-actions">
-          <Button onClick={() => setEdit({ title, summary })}>Edit</Button>
+          <Button onClick={() => setEdit({ title, summary, originalTitle: title, originalSummary: summary })}>Edit</Button>
           {detail.edit_id !== null && <Button kind="quiet" loading={busy} onClick={() => void undo(detail.edit_id!)}>Undo edit</Button>}
         </div>
       )}
