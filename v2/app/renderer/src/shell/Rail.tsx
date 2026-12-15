@@ -53,7 +53,7 @@ function Profile({ onSettings }: { onSettings: (tab: SettingsTab) => void }) {
   const row = useRef<HTMLButtonElement>(null)
   useEffect(() => {
     if (!open) return
-    const onDown = (e: MouseEvent) => {
+    const onOutside = (e: Event) => {
       if (!root.current?.contains(e.target as Node)) setOpen(false)
     }
     const onKey = (e: KeyboardEvent) => {
@@ -62,10 +62,12 @@ function Profile({ onSettings }: { onSettings: (tab: SettingsTab) => void }) {
       setOpen(false)
       row.current?.focus()
     }
-    window.addEventListener('mousedown', onDown, true)
+    window.addEventListener('mousedown', onOutside, true)
+    window.addEventListener('focusin', onOutside, true)
     window.addEventListener('keydown', onKey, true)
     return () => {
-      window.removeEventListener('mousedown', onDown, true)
+      window.removeEventListener('mousedown', onOutside, true)
+      window.removeEventListener('focusin', onOutside, true)
       window.removeEventListener('keydown', onKey, true)
     }
   }, [open])

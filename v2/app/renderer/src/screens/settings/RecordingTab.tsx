@@ -318,7 +318,10 @@ export function NeverRecord({ exclusions, defaults: all, seen, platform }: { exc
                 }}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') void add()
-                  if (e.key === 'Escape') setAdding(false)
+                  if (e.key === 'Escape') {
+                    e.stopPropagation()
+                    setAdding(false)
+                  }
                 }}
               />
               <Button kind="primary" onClick={() => void add()} disabled={!text.trim()}>

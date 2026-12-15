@@ -124,6 +124,38 @@ test('the profile menu opens Profile and Settings; Escape and Ctrl+, behave', as
   await expect(settings()).toHaveCount(0)
 })
 
+for (const name of ['Settings', 'Search']) {
+  test(`Opening ${name} while the profile menu is open dismisses the menu`, async () => {
+    const row = rail().getByRole('button', { name: 'Profile and settings' })
+    const menu = rail().getByRole('menu', { name: 'Profile' })
+    await row.click()
+    await expect(menu).toBeVisible()
+    if (name === 'Settings') await d.window.keyboard.press('Control+Comma')
+    else await openSearch(d)
+    const dialog = d.window.getByRole('dialog', { name })
+    await expect(dialog).toBeVisible()
+    await expect(menu).toHaveCount(0)
+    await expect(row).toHaveAttribute('aria-expanded', 'false')
+    await d.window.keyboard.press('Escape')
+    await expect(dialog).toHaveCount(0)
+  })
+}
+
+test('Escape in Never record cancels adding an exclusion and leaves Recording open', async () => {
+  await d.window.keyboard.press('Control+Comma')
+  await settings().getByRole('tab', { name: 'Recording' }).click()
+  await settings().locator('.ent-row', { hasText: 'Never record' }).getByRole('button').click()
+  const add = settings().getByRole('button', { name: 'Add an app or site' })
+  await add.click()
+  const field = settings().getByPlaceholder('An app or a site')
+  await field.fill('example.test')
+  await field.press('Escape')
+  await expect(field).toHaveCount(0)
+  await expect(add).toBeVisible()
+  await d.window.keyboard.press('Escape')
+  await expect(settings()).toHaveCount(0)
+})
+
 test('Account shows the Anthropic key and what goes to AI, and Search replaces Settings', async () => {
   await rail().getByRole('button', { name: 'Profile and settings' }).click()
   await d.window.getByRole('menu', { name: 'Profile' }).getByRole('menuitem', { name: 'Profile' }).click()
@@ -204,4 +236,69 @@ test('Today opens and closes an hour, and Week opens that same hour with its sou
   await expect(hour).toHaveAttribute('aria-expanded', 'true')
   await expect(hour).toBeInViewport()
   for (const text of fixtures.hour.expect) await expect(detail).toContainText(text)
+})
+
+test('Today keeps adjacent hours accessible and advances Now past a stopped recording', async () => {
+  await rail().getByRole('button', { name: 'Week', exact: true }).click()
+  await expect(main().getByRole('group', { name: 'Week' })).toBeVisible()
+  // A quiet reader: the clock advances without another activity update.
+  await d.app.evaluate(({ BrowserWindow, MessageChannelMain }, now) => {
+    const hour = 3_600_000
+    const start = Math.floor(now / hour) * hour
+    const facts = { apps: [{ id: 'browser', name: 'Browser', ms: 0 }], titles: ['Budget notes'] }
+    const hours = [-3, -2, -1, 0].map((i) => ({
+      start_ms: start + i * hour, end_ms: start + (i + 1) * hour, current: i === 0,
+      title: i === -1 ? null : i === 0 ? 'Project review' : 'Budget notes',
+      summary: i === -2 ? 'Updated the estimate' : null, edited: i === -2, from_history: i === -1,
+      facts, gap: null, recorded_until_ms: i === 0 ? start + 18 * 60_000 : null,
+    }))
+    const { port1, port2 } = new MessageChannelMain()
+    port1.on('message', ({ data: { id, query } }) => {
+      if (query.q === 'day') port1.postMessage({ id, ok: true, result: { date: query.date, today: query.date, hours, total_ms: 0, first_day: query.date } })
+    })
+    port1.start()
+    BrowserWindow.getAllWindows()[0]!.webContents.postMessage('reader-port', null, [port2])
+  }, Date.parse(fixtures.now))
+  try {
+    const clock = await d.window.evaluateHandle((time) => {
+      const schedule = (window as Window).setInterval.bind(window)
+      let tick: (() => void) | undefined
+      Date.now = () => time
+      Object.assign(window, {
+        setInterval(callback: TimerHandler, delay?: number, ...args: unknown[]) {
+          if (delay !== 60_000 || typeof callback !== 'function') return schedule(callback, delay, ...args)
+          tick = () => callback(...args)
+          return -1
+        },
+      })
+      return {
+        ready: () => !!tick,
+        advance: () => {
+          time += 60_000
+          tick!()
+        },
+      }
+    }, Date.parse(fixtures.now))
+    await rail().getByRole('button', { name: 'Today', exact: true }).click()
+    const current = main().locator('button.hour', { hasText: 'Project review' })
+    await expect(current).toBeVisible()
+    const hourHeight = await main().locator('.ent-hour').first().evaluate((el) => el.clientHeight)
+    const now = main().getByRole('img', { name: 'Now' })
+    const position = () => now.evaluate((el) => parseFloat((el as HTMLElement).style.top))
+    await expect.poll(() => clock.evaluate((c) => c.ready())).toBe(true)
+    const before = await position()
+    await clock.evaluate((c) => c.advance())
+    await expect.poll(async () => (await position()) - before).toBeCloseTo(hourHeight / 60, 1)
+    expect((await current.boundingBox())!.height).toBeCloseTo(hourHeight * 18 / 60, 1)
+    const repeated = main().locator('button.hour', { has: d.window.locator('.ent-block-title', { hasText: /^Budget notes$/ }) })
+    await expect(repeated).toHaveCount(3)
+    await expect(repeated.nth(1)).toContainText('Edited')
+    await expect(repeated.nth(1)).toContainText('Updated the estimate')
+    await expect(repeated.nth(2)).toContainText('from browser history')
+    await repeated.nth(1).click()
+    await expect(repeated.nth(1)).toHaveAttribute('aria-expanded', 'true')
+  } finally {
+    // A fresh renderer restores both the normal reader port and the app's own clock.
+    await d.window.reload()
+  }
 })

@@ -1,5 +1,5 @@
 // Enterprise Today (Figma 06): the day as a timeline of blocks of work, or the week as the shared grid.
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react'
 import type { DayView, HourRow, RecordingView, ShellState } from '../../../../shared/types.ts'
 import { useQuery } from '../../lib/api.ts'
 import { addDays, dateKey, duration, factsTitle, longDay, parseKey, rangeTitle, weekStart } from '../../lib/format.ts'
@@ -28,27 +28,19 @@ function blockOf(h: HourRow, now: number): Block {
   const history = kind === 'filled' ? historyLines(h) : null
   const title = h.title ?? history?.title ?? (factsTitle(h) || 'No apps recorded')
   const meta = h.summary ?? history?.where ?? (kind === 'facts' && !h.edited ? h.facts.titles.slice(0, 2).join(', ') : factsTitle(h))
-  // The current hour ends now, drawn at least half an hour tall so its title fits.
-  const end = h.current ? Math.max(Math.min(h.end_ms, now), h.start_ms + HOUR_MS / 2) : h.end_ms
+  const end = h.current ? Math.max(h.start_ms, Math.min(h.end_ms, now, h.recorded_until_ms ?? now)) : h.end_ms
   return { kind: 'work', h, start: h.start_ms, end, title, meta: meta && meta !== title ? meta : null, ms: h.facts.apps.reduce((s, a) => s + a.ms, 0), fill: fillOf(h.facts.apps[0]?.id ?? '') }
 }
 
-/** The day's blocks: back-to-back hours with the same title read as one piece of work; quiet stretches before the first
- * and after the last recorded hour are left off. */
-function dayBlocks(hours: readonly HourRow[], now: number, openHour: number | null): Block[] {
+/** Only gaps merge. Each worked hour has its own sources and edits, even when the titles match. */
+function dayBlocks(hours: readonly HourRow[], now: number): Block[] {
   const out: Block[] = []
   for (const r of dayRows(hours)) {
     if (r.kind === 'gap') {
       out.push({ kind: 'gap', start: r.start_ms, end: r.end_ms, text: GAP_TEXT[r.reason] })
       continue
     }
-    const b = blockOf(r.h, now)
-    const last = out.at(-1)
-    // A citation can point into the middle of a run. Keep the selected hour separate for editing.
-    if (b.kind === 'work' && last?.kind === 'work' && last.title === b.title && last.end === b.start && b.start !== openHour && last.start !== openHour) {
-      last.end = b.end
-      last.ms += b.ms
-    } else out.push(b)
+    out.push(blockOf(r.h, now))
   }
   while (out[0]?.kind === 'gap') out.shift()
   while (out.at(-1)?.kind === 'gap') out.pop()
@@ -108,9 +100,15 @@ export function EnterpriseToday({ nav, setNav, shell, rec, onMark, onAsk }: { na
 
 function Timeline({ day, nav, setNav, onMark }: { day: DayView | null; nav: TodayNav; setNav: (n: TodayNav) => void; onMark: (name: string) => void }) {
   const scroller = useRef<HTMLDivElement>(null)
+  const [, repaint] = useReducer((tick: number) => tick + 1, 0)
   const now = Date.now()
-  const blocks = day ? dayBlocks(day.hours, now, nav.openHour) : []
-  const isToday = day !== null && day.date === day.today
+  const blocks = day ? dayBlocks(day.hours, now) : []
+  const isToday = day?.date === dateKey(new Date(now))
+  useEffect(() => {
+    if (!isToday) return
+    const timer = setInterval(repaint, 60_000)
+    return () => clearInterval(timer)
+  }, [isToday])
   useLayoutEffect(() => {
     if (!day) return
     onMark('day_painted')
@@ -140,16 +138,18 @@ function Timeline({ day, nav, setNav, onMark }: { day: DayView | null; nav: Toda
         ))}
         {blocks.map((b) => {
           const hours = (b.end - b.start) / HOUR_MS
-          const gridRow = `${row(b.start)} / span ${Math.ceil(hours)}`
+          const gridRow = `${row(b.start)} / span ${Math.max(1, Math.ceil(hours))}`
+          const current = b.kind === 'work' && b.h.current
+          const height = hours * HOUR_PX - (current ? 0 : 4)
           const open = nav.openHour === b.start
           return (
-            <div key={b.start} className={open ? 'ent-slot hour-sheet' : 'ent-slot'} style={{ gridRow }}>
+            <div key={b.start} className={open ? 'ent-slot hour-sheet' : 'ent-slot'} style={{ gridRow, marginBlock: current ? 0 : undefined }}>
               {b.kind === 'gap' ? (
                 <div className="ent-block ent-away">{b.text} · {duration(b.end - b.start)}</div>
               ) : (
                 <>
                   <button type="button" className="hour ent-block" data-hour={b.start} data-fill={b.fill} aria-expanded={open}
-                    style={{ height: hours * HOUR_PX - 4 }}
+                    style={{ height }} data-size={height < 24 ? 'short' : height < 52 ? 'compact' : undefined}
                     onClick={() => setNav({ ...nav, openHour: open ? null : b.start, jump: open ? nav.jump : Date.now() })}>
                     <span className="ent-block-top">
                       <EnterpriseIcon name="doc" small />
@@ -157,7 +157,7 @@ function Timeline({ day, nav, setNav, onMark }: { day: DayView | null; nav: Toda
                       {b.h.edited && <span className="ent-block-time">Edited</span>}
                       {b.ms > 0 && <span className="ent-block-time">{duration(b.ms)}</span>}
                     </span>
-                    {b.meta && <span className="ent-block-meta">{b.meta}</span>}
+                    {height >= 52 && b.meta && <span className="ent-block-meta">{b.meta}</span>}
                   </button>
                   {open && <HourOpen start={b.start} day={day} history={b.h.from_history} title={b.title} summary={b.h.summary ?? ''} onMark={onMark} />}
                 </>
