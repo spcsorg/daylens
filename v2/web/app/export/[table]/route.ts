@@ -1,14 +1,13 @@
 import { currentSession } from "@/lib/auth";
+import { reviewRows, tabs } from "@/app/(admin)/timesheets/queue";
 import { getAttendance, getMe, getPeople, getTimesheets } from "@/lib/data";
 import { AccessError, type Session } from "@/lib/data/access";
 import { localDate } from "@/lib/domain/time";
 import { download } from "@/lib/export";
 import { period } from "@/lib/period";
-import { attendanceTable, inTab, peopleTable, sortPeople, timesheetsTable, type Table, type Tab } from "@/lib/tables";
+import { attendanceTable, peopleTable, sortPeople, timesheetsTable, type Table } from "@/lib/tables";
 
 export const dynamic = "force-dynamic";
-
-const TABS: Tab[] = ["submitted", "rejected", "approved", "missing"];
 
 /** The table a screen shows, from the same URL parameters, as Excel or CSV. */
 async function build(session: Session, table: string, q: Record<string, string | undefined>): Promise<{ data: Table; file: string } | null> {
@@ -22,9 +21,9 @@ async function build(session: Session, table: string, q: Record<string, string |
   }
   if (table === "timesheets") {
     const p = period("week", q.date, today);
-    const tab = TABS.find((t) => t === q.tab) ?? "submitted";
+    const tab = q.tab === "all" ? "all" : tabs.find((t) => t === q.tab) ?? "submitted";
     const queue = await getTimesheets(session, { weekStart: p.from, teamId: q.team });
-    return { data: timesheetsTable(queue.people.filter((r) => inTab(tab, r)), p.label, timeZone), file: `timesheets-${p.from}-${tab}` };
+    return { data: timesheetsTable(reviewRows(queue.people, tab), p.label, timeZone), file: `timesheets-${p.from}-${tab}` };
   }
   if (table === "attendance") {
     const p = period("month", q.date, today);

@@ -1,9 +1,11 @@
-import { and, eq, inArray } from "drizzle-orm";
-import { appDb, type Db, type Tx } from "../db/client";
+import { and, eq, inArray, sql } from "drizzle-orm";
+import { appDb, asAdmin, type Db, type Tx } from "../db/client";
 import * as s from "../db/schema";
+import { emptyTables, loadOrg } from "../db/store";
 import type { Tables, TimesheetStatus } from "../domain/model";
-import { AccessError, requireAssignee, type Access, type Session } from "./access";
+import { AccessError, requireAdmin, requireAssignee, type Access, type Session } from "./access";
 import { asWriter, audit, ValidationError } from "./catalog";
+import type { ProjectLabel } from "./queries";
 
 /**
  * Reviewing timesheets: approve, send back with a comment, or reopen an approved one with a reason (FR-39, FR-42).
@@ -13,24 +15,64 @@ import { asWriter, audit, ValidationError } from "./catalog";
 
 export type Seen = { id: string; version: number };
 
+type Reviewer = { orgId: string; name: string; orgName: string; timeZone: string; workingDays: number[] };
+type Detail = {
+  memberId: string; name: string; teams: string[];
+  projects: Record<string, ProjectLabel> | null;
+  tracked: { date: string; seconds: number; unassigned: boolean }[] | null;
+};
+export type ReviewAccess = Access | {
+  member: { id: string };
+  org: { id: string; policy: { workingDays: number[] } };
+  details: Detail[];
+};
+
+async function reviewer(tx: Tx) {
+  return (await tx.execute<Reviewer>(sql`select * from app_reviewer()`)).rows[0];
+}
+
+export function getReviewer(session: Session, db: Db = appDb()) {
+  return asAdmin(db, session.memberId, async (tx) => {
+    const account = await reviewer(tx);
+    return account ? { name: account.name, orgName: account.orgName, timeZone: account.timeZone } : null;
+  });
+}
+
+export function asReviewer<T>(session: Session, db: Db, fn: (tx: Tx, t: Tables, access: ReviewAccess) => Promise<T>) {
+  return asAdmin(db, session.memberId, async (tx) => {
+    const account = await reviewer(tx);
+    if (account) {
+      const org = { id: account.orgId, policy: { workingDays: account.workingDays } };
+      return fn(tx, emptyTables(), { member: { id: session.memberId }, org, details: [] });
+    }
+    const t = await loadOrg(tx, session.memberId);
+    return fn(tx, t, requireAdmin(t, session));
+  });
+}
+
+export async function reviewDetails(tx: Tx, ids: string[]) {
+  if (!ids.length) return [];
+  return (await tx.execute<Detail>(sql`select * from app_review_details(${sql.param(ids)}::uuid[])`)).rows;
+}
+
 const NOTE_MAX = 2000;
 
 const VERB: Record<string, string> = { approved: "nothing was approved", rejected: "it wasn’t sent back", submitted: "it wasn’t reopened" };
 
-async function load(tx: Tx, t: Tables, access: Access, seen: Seen[]) {
+async function load(tx: Tx, t: Tables, access: ReviewAccess, seen: Seen[]) {
   const ids = [...new Set(seen.map((x) => x.id))];
   const rows = ids.length ? await tx.select().from(s.timesheets).where(and(inArray(s.timesheets.id, ids), eq(s.timesheets.orgId, access.org.id))) : [];
   return ids.map((id) => {
     const row = rows.find((r) => r.id === id);
     if (!row) throw new AccessError("That timesheet is outside your admin scope");
-    requireAssignee(t, access, { memberId: row.memberId }, false);
-    const name = t.members.find((m) => m.id === row.memberId)!.name;
+    if ("teamIds" in access) requireAssignee(t, access, { memberId: row.memberId }, false);
+    const name = t.members.find((m) => m.id === row.memberId)?.name ?? "This person";
     return { row, name, version: seen.find((x) => x.id === id)!.version };
   });
 }
 
 /** Moves each timesheet from one status to the next, only if it's still the version the admin saw. */
-async function move(tx: Tx, t: Tables, access: Access, seen: Seen[], from: TimesheetStatus, to: TimesheetStatus, set: Partial<typeof s.timesheets.$inferInsert>, detail?: string) {
+async function move(tx: Tx, t: Tables, access: ReviewAccess, seen: Seen[], from: TimesheetStatus, to: TimesheetStatus, set: Partial<typeof s.timesheets.$inferInsert>, detail?: string) {
   const sheets = await load(tx, t, access, seen);
   for (const { row, name, version } of sheets) {
     const changed = () => new ValidationError({ form: `${name}’s timesheet changed since you opened it, so ${VERB[to]}. It’s up to date now; check it again.` });
@@ -59,14 +101,14 @@ function note(value: string, field: string, missing: string) {
 
 /** Approves one or many submitted timesheets together: all of them, or none if any changed. */
 export function approveTimesheets(session: Session, seen: Seen[], db: Db = appDb()) {
-  return asWriter(session, db, async (tx, t, access) => {
+  return asReviewer(session, db, async (tx, t, access) => {
     if (!seen.length) throw new ValidationError({ form: "Pick the timesheets to approve." });
     return move(tx, t, access, seen, "submitted", "approved", { approvedBy: access.member.id, approvedAt: new Date(), reviewNote: null });
   });
 }
 
 export function rejectTimesheet(session: Session, seen: Seen, comment: string, db: Db = appDb()) {
-  return asWriter(session, db, async (tx, t, access) => {
+  return asReviewer(session, db, async (tx, t, access) => {
     const v = note(comment, "comment", "Say what should change, so they know what to fix.");
     await move(tx, t, access, [seen], "submitted", "rejected", { reviewNote: v }, v);
   });

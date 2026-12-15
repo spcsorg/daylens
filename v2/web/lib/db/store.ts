@@ -138,12 +138,12 @@ const sheet = (x: typeof s.timesheets.$inferSelect): Timesheet => ({
   reviewNote: opt(x.reviewNote),
 });
 
-export async function loadTimesheets(tx: Tx, t: Tables, orgId: string, weekStart: string, memberIds: string[], withLines: boolean) {
-  if (!memberIds.length) return;
+export async function loadTimesheets(tx: Tx, t: Tables, orgId: string, weekStart: string, memberIds: string[] | null, withLines: boolean) {
+  if (memberIds?.length === 0) return;
   const rows = await tx
     .select()
     .from(s.timesheets)
-    .where(and(eq(s.timesheets.orgId, orgId), eq(s.timesheets.weekStart, weekStart), inArray(s.timesheets.memberId, memberIds)));
+    .where(and(eq(s.timesheets.orgId, orgId), eq(s.timesheets.weekStart, weekStart), memberIds ? inArray(s.timesheets.memberId, memberIds) : undefined));
   t.timesheets = rows.map(sheet);
   if (withLines && rows.length) {
     t.timesheetLines = await tx.select().from(s.timesheetLines).where(inArray(s.timesheetLines.timesheetId, rows.map((x) => x.id)));
@@ -177,12 +177,12 @@ export async function loadLeave(tx: Tx, t: Tables, orgId: string, from: string, 
 }
 
 /** Submitted timesheets per week, for the people given: what's waiting for the admin. */
-export async function loadWaiting(tx: Tx, orgId: string, memberIds: string[]) {
-  if (!memberIds.length) return [];
+export async function loadWaiting(tx: Tx, orgId: string, memberIds: string[] | null) {
+  if (memberIds?.length === 0) return [];
   return tx
     .select({ weekStart: s.timesheets.weekStart, count: sql<number>`count(*)::int` })
     .from(s.timesheets)
-    .where(and(eq(s.timesheets.orgId, orgId), eq(s.timesheets.status, "submitted"), inArray(s.timesheets.memberId, memberIds)))
+    .where(and(eq(s.timesheets.orgId, orgId), eq(s.timesheets.status, "submitted"), memberIds ? inArray(s.timesheets.memberId, memberIds) : undefined))
     .groupBy(s.timesheets.weekStart)
     .orderBy(s.timesheets.weekStart);
 }
