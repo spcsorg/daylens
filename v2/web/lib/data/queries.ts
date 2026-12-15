@@ -66,8 +66,12 @@ export function directory(t: Tables, session: Session) {
   const access = requireAdmin(t, session);
   const { org, teamIds } = access;
   const members = membersInScope(t, access).sort((a, b) => a.name.localeCompare(b.name));
-  const approvers = new Map(members.filter((m) => m.role === "approver").map((m) => [m.id, m.name]));
-  const teams = teamsByMember(t, org.id, teamIds);
+  const canManage = teamIds === null;
+  const approvers = members.filter((m) => m.role === "approver").map(({ id, name }) => ({ id, name }));
+  const teams = t.teams.filter((x) => x.orgId === org.id && (!teamIds || teamIds.includes(x.id)))
+    .map(({ id, name }) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name));
+  const joined = new Map(members.map((m) => [m.id, new Set<string>()]));
+  for (const r of t.teamMembers) if (r.orgId === org.id) joined.get(r.memberId)?.add(r.teamId);
   const assigned = new Map(members.map((m) => [m.id, new Set<string>()]));
   for (const a of t.clientAssignments) if (a.orgId === org.id) assigned.get(a.memberId)?.add(a.clientId);
   const visible = new Set([...assigned.values()].flatMap((ids) => [...ids]));
@@ -75,16 +79,23 @@ export function directory(t: Tables, session: Session) {
     .filter((c) => c.orgId === org.id && !c.archivedAt && (!teamIds || visible.has(c.id)))
     .map(({ id, name }) => ({ id, name }))
     .sort((a, b) => a.name.localeCompare(b.name));
-  const people = members.map((m) => ({
-    id: m.id,
-    name: m.name,
-    email: m.email,
-    role: roleLabel(m.role),
-    teams: (teams.get(m.id) ?? []).sort(),
-    approver: m.approverId ? approvers.get(m.approverId) ?? null : null,
-    clients: clients.filter((c) => assigned.get(m.id)?.has(c.id)),
-  }));
-  return { orgName: org.name, people, clients };
+  const people = members.map((m) => {
+    const ownTeams = teams.filter((x) => joined.get(m.id)?.has(x.id));
+    const approver = approvers.find((a) => a.id === m.approverId);
+    return {
+      id: m.id,
+      name: m.name,
+      email: m.email,
+      role: roleLabel(m.role),
+      editable: canManage && (m.role === "employee" || m.role === "approver"),
+      teams: ownTeams.map((x) => x.name),
+      teamIds: ownTeams.map((x) => x.id),
+      approver: approver?.name ?? null,
+      approverId: approver?.id ?? null,
+      clients: clients.filter((c) => assigned.get(m.id)?.has(c.id)),
+    };
+  });
+  return { orgName: org.name, people, clients, canManage, teams, approvers };
 }
 
 export type OverviewArgs = Range & { teamId?: string; clientId?: string; projectId?: string; billable?: boolean };
