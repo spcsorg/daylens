@@ -69,6 +69,10 @@ export class ReaderSync {
 
     catchUp()
     while (this.full || this.dirty.size) {
+      // Derivation clears its mark with the last intervals. Keep the full scan pending for the next retry.
+      if (this.full && this.reader.db.prepare(`SELECT 1 FROM meta WHERE key IN ('derive_from', 'derive_backfill_from') LIMIT 1`).get()) {
+        throw new Error('sync_derivation_pending')
+      }
       const dates = this.full ? this.backfill(this.dirty) : this.dirty
       this.dirty = new Set()
       this.full = false
