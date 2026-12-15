@@ -266,27 +266,49 @@ export class Reader {
     return Number.isFinite(first) ? dateOf(first) : null
   }
 
+  /** Seek the next interval instead of walking through empty months. A span may straddle midnight. */
+  *activityDays(): Generator<string> {
+    const first = this.firstDay()
+    const now = this.now()
+    let from = this.cutoff() ?? (first ? startOf(first) : now)
+    const next = this.db.prepare(`SELECT start_wall_ms FROM intervals
+      WHERE start_wall_ms >= ? AND start_wall_ms < ? AND end_wall_ms > ? ORDER BY start_wall_ms LIMIT 1`).pluck()
+    while (from < now) {
+      const at = next.get(from - MAX_INTERVAL_MS, now, from) as number | undefined
+      if (at === undefined) break
+      const date = dateOf(Math.max(from, at))
+      yield date
+      from = startOf(date, 1)
+    }
+  }
+
   /** Written hours, and facts hours a person corrected: a correction shows whether or not AI wrote the hour. */
-  writtenHours(from: number, to: number): Map<number, { title: string | null; summary: string | null; detail: string | null; edited: boolean; has_sources: boolean }> {
+  writtenHours(from: number, to: number, correctedOnly = false): Map<number, { title: string | null; summary: string | null; detail: string | null; edited: boolean; has_sources: boolean }> {
     const out = new Map<number, { title: string | null; summary: string | null; detail: string | null; edited: boolean; has_sources: boolean }>()
     const cutoff = this.cutoff()
     const ids = this.db.prepare('SELECT id FROM hours WHERE start_wall_ms >= ? AND start_wall_ms < ?').all(cutoff === null ? from : Math.max(from, cutoff), to) as { id: number }[]
     for (const { id } of ids) {
       const h = readHour(this.db, id)
       if (!h || (h.status !== 'written' && h.corrected.length === 0)) continue
-      out.set(h.start_wall_ms, { title: h.title, summary: h.summary, detail: h.detail, edited: h.corrected.length > 0, has_sources: h.sources.length > 0 || h.observations.length > 0 })
+      out.set(h.start_wall_ms, {
+        title: !correctedOnly || h.corrected.includes('title') ? h.title : null,
+        summary: !correctedOnly || h.corrected.includes('summary') ? h.summary : null,
+        detail: correctedOnly ? null : h.detail,
+        edited: h.corrected.length > 0,
+        has_sources: h.sources.length > 0 || h.observations.length > 0,
+      })
     }
     return out
   }
 
-  day(date: string): DayView {
+  day(date: string, sync?: { spans: Span[] }): DayView {
     const now = this.now()
     const today = dateOf(now)
     const from = startOf(date)
     const to = Math.min(startOf(date, 1), now)
-    const spans = to > from ? this.spans(from, to) : []
-    const visits = to > from ? this.visits(from, to) : []
-    const written = to > from ? this.writtenHours(from, to) : new Map()
+    const spans = sync?.spans ?? (to > from ? this.spans(from, to) : [])
+    const visits = !sync && to > from ? this.visits(from, to) : []
+    const written = to > from ? this.writtenHours(from, to, !!sync) : new Map()
     const firstDay = this.firstDay()
     const isToday = date === today
     const hours: HourRow[] = []

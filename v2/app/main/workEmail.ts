@@ -1,5 +1,6 @@
 // Clerk Frontend API 2026-08-20. The native client token stays in main. Only Daylens receives a session JWT.
 import type { KeyStore } from '../../retrieval/apiKey.ts'
+import type { SyncConfig, SyncPayload } from '../shared/desktopSync.ts'
 import type { WorkMember } from '../shared/onboarding.ts'
 
 export type { WorkMember }
@@ -23,6 +24,7 @@ interface SignIn {
 
 type Session = { token: string; session: string }
 type Options = { publishableKey: string; server: string; vault: KeyStore; fetch?: typeof fetch }
+type Call = { body?: string | URLSearchParams; headers?: Record<string, string>; signal?: AbortSignal; rotate?: (token: string) => void }
 
 function requireValid(ok: unknown): asserts ok {
   if (!ok) throw new WorkEmailError('denied')
@@ -47,22 +49,24 @@ export function createWorkEmail({ publishableKey, server, vault, fetch: request 
   const local = publishableKey.startsWith('pk_test_') && ['localhost', '127.0.0.1', '[::1]'].includes(api.hostname)
   requireValid(api.protocol === 'https:' || (local && api.protocol === 'http:'))
   const me = api.origin + '/api/desktop/me'
+  const syncURL = api.origin + '/api/desktop/sync'
   let pending: { id: string; token: string; email: string } | null = null
   let generation = 0
 
-  async function call<T>(url: string, token: string, fields?: Record<string, string>, rotate?: (token: string) => void): Promise<T> {
+  async function call<T>(url: string, token: string, { body, headers, signal, rotate }: Call = {}): Promise<T> {
     try {
+      const timeout = AbortSignal.timeout(12_000)
       const response = await request(url, {
-        method: fields ? 'POST' : 'GET',
-        headers: { Origin: 'daylens://app', ...(token && { Authorization: 'Bearer ' + token }) },
-        body: fields && new URLSearchParams(fields),
-        redirect: 'error', credentials: 'omit', signal: AbortSignal.timeout(12_000),
+        method: body ? 'POST' : 'GET',
+        headers: { Origin: 'daylens://app', ...(token && { Authorization: 'Bearer ' + token }), ...headers },
+        body, redirect: 'error', credentials: 'omit', signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
       })
       const next = response.headers.get('Authorization')?.replace(/^Bearer /i, '')
       if (next) rotate?.(next)
       if (response.status >= 500 || response.status === 429) throw new WorkEmailError('network')
-      const data = await response.json() as T & { errors?: { code?: string }[] }
+      const data = await response.json() as T & { error?: string; errors?: { code?: string }[] }
       if (!response.ok) {
+        if (url === syncURL && body && response.status === 400 && data?.error === 'invalid_attribution') return data
         const reason = data?.errors?.[0]?.code
         if (reason === 'form_code_incorrect') throw new WorkEmailError('wrong')
         if (reason === 'verification_expired') throw new WorkEmailError('expired')
@@ -76,9 +80,11 @@ export function createWorkEmail({ publishableKey, server, vault, fetch: request 
     }
   }
 
-  function clerk(client: { token: string }, path: string, fields: Record<string, string> = {}) {
+  function clerk(client: { token: string }, path: string, fields: Record<string, string> = {}, signal?: AbortSignal) {
     const url = issuer + '/v1/client/' + path + '?_is_native=1&__clerk_api_version=2026-08-20'
-    return call<{ response?: SignIn; jwt?: string }>(url, client.token, fields, (token) => { client.token = token })
+    return call<{ response?: SignIn; jwt?: string }>(url, client.token, {
+      body: new URLSearchParams(fields), signal, rotate: (token) => { client.token = token },
+    })
   }
 
   function load(): Session | null {
@@ -101,17 +107,19 @@ export function createWorkEmail({ publishableKey, server, vault, fetch: request 
     }
   }
 
-  async function authorize(client: Session, id: number, email?: string): Promise<WorkMember> {
-    const { jwt } = await clerk(client, 'sessions/' + encodeURIComponent(client.session) + '/tokens')
-    requireValid(id === generation && text(jwt))
-    const member = memberOf(await call<WorkMember>(me, jwt))
-    requireValid(id === generation && (!email || member.email.toLowerCase() === email.toLowerCase()))
+  async function authorize(client: Session, id: number, expected?: string | WorkMember, signal?: AbortSignal) {
+    const { jwt } = await clerk(client, 'sessions/' + encodeURIComponent(client.session) + '/tokens', {}, signal)
+    requireValid(!signal?.aborted && id === generation && text(jwt))
+    const member = memberOf(await call<WorkMember>(me, jwt, { signal }))
+    requireValid(!signal?.aborted && id === generation)
+    if (typeof expected === 'string') requireValid(member.email.toLowerCase() === expected.toLowerCase())
+    else if (expected) requireValid(member.orgId === expected.orgId && member.memberId === expected.memberId)
     try {
       vault.save(JSON.stringify({ ...client, issuer, me }))
     } catch {
       throw new WorkEmailError('denied')
     }
-    return member
+    return { member, jwt }
   }
 
   return {
@@ -146,17 +154,48 @@ export function createWorkEmail({ publishableKey, server, vault, fetch: request 
       })
       const check = response?.first_factor_verification
       requireValid(id === generation && response?.id === attempt.id && response.status === 'complete' && check?.strategy === 'email_code' && check.status === 'verified' && text(response.created_session_id))
-      return authorize({ token: attempt.token, session: response.created_session_id }, id, attempt.email)
+      return (await authorize({ token: attempt.token, session: response.created_session_id }, id, attempt.email)).member
     },
 
     async resume() {
       const id = generation
       try {
         const client = load()
-        return client ? await authorize(client, id) : null
+        return client ? (await authorize(client, id)).member : null
       } catch (e) {
         if (id === generation && !(e instanceof WorkEmailError && e.code === 'network')) clear()
         throw e
+      }
+    },
+
+    sync(expected: WorkMember) {
+      const id = generation
+      const headers = { 'X-Daylens-Org': expected.orgId, 'X-Daylens-Member': expected.memberId }
+      let token = ''
+      let minted = 0
+      async function send<T>(signal: AbortSignal, payload?: SyncPayload) {
+        requireValid(!signal.aborted && id === generation)
+        const now = Date.now()
+        if (!token || now < minted || now - minted >= 30_000) {
+          const client = load()
+          requireValid(client)
+          const { jwt } = await authorize(client, id, expected, signal)
+          token = jwt
+          minted = now
+        }
+        requireValid(!signal.aborted && id === generation)
+        return call<T>(syncURL, token, {
+          signal, headers: payload ? { ...headers, 'Content-Type': 'application/json' } : headers,
+          body: payload && JSON.stringify(payload),
+        })
+      }
+      return {
+        async config(signal: AbortSignal): Promise<SyncConfig> {
+          const { clients, projects, timeZone } = await send<SyncConfig>(signal)
+          if (!Array.isArray(clients) || !Array.isArray(projects) || !text(timeZone)) throw new WorkEmailError('network')
+          return { clients, projects, timeZone }
+        },
+        upload: (payload: SyncPayload, signal: AbortSignal) => send<{ ok: true } | { error: 'invalid_attribution' }>(signal, payload),
       }
     },
 

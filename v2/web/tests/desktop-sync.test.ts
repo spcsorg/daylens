@@ -1,0 +1,173 @@
+import { randomUUID } from "node:crypto";
+import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
+import { GET, POST } from "@/app/api/desktop/sync/route";
+import { appDb } from "@/lib/db/client";
+import { authenticateDesktop } from "@/lib/work-email";
+import { seededDatabase } from "./db";
+
+vi.mock("@/lib/work-email", () => ({ authenticateDesktop: vi.fn() }));
+vi.mock("@/lib/db/client", async (original) => ({ ...(await original<typeof import("@/lib/db/client")>()), appDb: vi.fn() }));
+
+const url = "https://work.example.com/api/desktop/sync";
+const memberId = randomUUID();
+const otherOrg = randomUUID();
+const otherMember = randomUUID();
+const otherClient = randomUUID();
+const otherProject = randomUUID();
+const teamId = randomUUID();
+const midnight = Date.parse("2026-11-27T22:00:00Z"); // Midnight in the sample firm's time zone.
+const minute = 60_000;
+let env: Awaited<ReturnType<typeof seededDatabase>>;
+const org = () => env.tables.orgs[0]!;
+const project = (index: number) => env.tables.projects[index]!;
+const identity = () => ({ memberId, orgId: org().id, name: "Example employee", email: "staff@example.com", role: "employee" as const, orgName: org().name });
+const accountHeaders = () => ({ "X-Daylens-Org": org().id, "X-Daylens-Member": memberId });
+
+beforeAll(async () => {
+  env = await seededDatabase();
+  const { pool } = env;
+  const oid = org().id;
+  await pool.query("insert into orgs (id, name, short_name, domains, policy, retention) select $1, 'Other firm', 'Other', '{}', policy, retention from orgs where id = $2", [otherOrg, oid]);
+  await pool.query(`insert into members (id, org_id, email, name, title, role, status) values
+    ($1, $2, 'staff@example.com', 'Example employee', 'Staff', 'employee', 'active'),
+    ($3, $4, 'staff@example.com', 'Other employee', 'Staff', 'employee', 'active')`, [memberId, oid, otherMember, otherOrg]);
+  await pool.query("insert into teams (id, org_id, name) values ($1, $2, 'Example team')", [teamId, oid]);
+  await pool.query("insert into team_members (org_id, team_id, member_id, is_admin_scope) values ($1, $2, $3, false)", [oid, teamId, memberId]);
+  await pool.query("insert into clients (id, org_id, name, code, aliases, domains, billable) values ($1, $2, 'Other client', 'OTHER', '{}', '{}', true)", [otherClient, otherOrg]);
+  await pool.query("insert into projects (id, org_id, client_id, name, code, billable, keywords) values ($1, $2, $3, 'Other project', 'OTHER', true, '{}')", [otherProject, otherOrg, otherClient]);
+  await pool.query("insert into client_assignments (org_id, member_id, client_id) values ($1, $2, $3)", [oid, memberId, project(2).clientId]);
+  await pool.query(`insert into assignments (org_id, member_id, team_id, project_id, starts_at, ends_at) values
+    ($1, null, $2, $4, null, null),
+    ($1, $3, null, $5, '2026-11-28', '2026-11-28'),
+    ($1, $3, null, $6, null, '2026-11-27'),
+    ($1, $3, null, $7, '2026-11-29', null),
+    ($8, $9, null, $10, null, null)`,
+    [oid, teamId, memberId, project(0).id, project(1).id, project(2).id, project(3).id, otherOrg, otherMember, otherProject]);
+});
+
+beforeEach(() => {
+  vi.spyOn(Date, "now").mockReturnValue(midnight + minute);
+  vi.mocked(appDb).mockReturnValue(env.db);
+  vi.mocked(authenticateDesktop).mockResolvedValue({ status: 200, member: identity() });
+});
+
+afterAll(async () => {
+  vi.restoreAllMocks();
+  await env.pool.end();
+  await env.drop();
+});
+
+function block() {
+  return {
+    id: "local-1", revision: 1, startMs: midnight - minute, endMs: midnight + minute, kind: "work",
+    label: "Reviewed figures", summary: "Checked totals", app: "Example app", clientId: project(0).clientId,
+    projectId: project(0).id, confidence: 0.9, deleted: false,
+  };
+}
+const batch = (deviceId: string, ...blocks: unknown[]) => ({ deviceId, platform: "macos", appVersion: "2.0", blocks });
+async function send(body: unknown, status = 200, headers: HeadersInit = accountHeaders()) {
+  const response = await POST(new Request(url, { method: "POST", headers, body: JSON.stringify(body) }));
+  expect(response.headers.get("cache-control")).toBe("no-store");
+  expect(response.status).toBe(status);
+  const data = await response.json();
+  if (status === 200) expect(data).toEqual({ ok: true });
+  return data;
+}
+
+it("returns active individual and team projects plus direct clients on the firm's local date", async () => {
+  const response = await GET(new Request(url, { headers: accountHeaders() }));
+  expect(response.status).toBe(200);
+  expect(response.headers.get("cache-control")).toBe("no-store");
+  const data = await response.json();
+  const clients = env.tables.clients.filter((c) => [0, 1, 2].some((i) => project(i).clientId === c.id))
+    .map(({ id, name, code, domains, aliases, emailDomains }) => ({ id, name, code, domains, aliases, emailDomains }));
+  const projects = [project(0), project(1)].map(({ id, clientId, name, code, keywords }) => ({ id, clientId, name, code, keywords }));
+  expect(data).toEqual({ clients: expect.arrayContaining(clients), projects: expect.arrayContaining(projects), timeZone: org().policy.timeZone });
+  expect(data.clients).toHaveLength(clients.length);
+  expect(data.projects).toHaveLength(projects.length);
+});
+
+it("recounts both dates, ignores stale retries and clears prior content even after an assignment ends", async () => {
+  const device = randomUUID();
+  const totals = async () => (await env.pool.query("select date::text, seconds, billable_seconds from daily_rollups where member_id = $1 and project_id = $2 order by date", [memberId, project(1).id])).rows;
+  const input = { ...block(), projectId: project(1).id, clientId: project(1).clientId };
+  await send(batch(device, input));
+  await send(batch(device, input));
+  expect(await totals()).toEqual([
+    { date: "2026-11-27", seconds: 60, billable_seconds: 60 },
+    { date: "2026-11-28", seconds: 60, billable_seconds: 60 },
+  ]);
+  const moved = { ...input, revision: 2, startMs: midnight, endMs: midnight + minute * 3 };
+  await send(batch(device, moved, input));
+  vi.mocked(Date.now).mockReturnValue(midnight + 24 * 60 * minute);
+  await send(batch(device, input));
+  expect(await totals()).toEqual([{ date: "2026-11-28", seconds: 180, billable_seconds: 180 }]);
+  await send(batch(device, { ...moved, revision: 3, deleted: true }));
+  await send(batch(device, moved));
+  expect(await totals()).toEqual([]);
+  const stored = await env.pool.query("select revision, deleted, label, summary, app, title, site_domain, evidence, client_id, project_id, confidence from blocks where device_id = $1", [device]);
+  expect(stored.rows).toEqual([{ revision: 3, deleted: true, label: null, summary: null, app: null, title: null, site_domain: null, evidence: null, client_id: null, project_id: null, confidence: null }]);
+});
+
+it("keeps the same local ID distinct on two devices and serializes concurrent totals and heartbeats", async () => {
+  const one = randomUUID();
+  const two = randomUUID();
+  await Promise.all([send(batch(one, block())), send(batch(two, block()))]);
+  const totals = await env.pool.query("select seconds from daily_rollups where member_id = $1 and project_id = $2", [memberId, project(0).id]);
+  expect(totals.rows).toEqual([{ seconds: 120 }, { seconds: 120 }]);
+  vi.mocked(Date.now).mockReturnValue(midnight + 2 * minute);
+  await send({ ...batch(one), appVersion: "2.1" });
+  const device = await env.pool.query("select app_version, member_id, org_id, last_seen_at from devices where id = $1", [one]);
+  expect(device.rows).toEqual([{ app_version: "2.1", member_id: memberId, org_id: org().id, last_seen_at: new Date(midnight + 2 * minute) }]);
+});
+
+it("accepts a direct client without a project and counts idle and away time separately from work", async () => {
+  const item = { ...block(), projectId: null, clientId: null, confidence: null, label: null, summary: null, app: null };
+  await send(batch(randomUUID(),
+    { ...item, clientId: project(2).clientId, startMs: midnight },
+    { ...item, id: "break", kind: "idle", startMs: midnight + minute, endMs: midnight + 2 * minute },
+    { ...item, id: "away", kind: "away", startMs: midnight + 2 * minute, endMs: midnight + 3 * minute },
+  ));
+  const totals = await env.pool.query("select seconds, idle_seconds from daily_rollups where member_id = $1 and project_id is null", [memberId]);
+  expect(totals.rows).toEqual([{ seconds: 60, idle_seconds: 120 }]);
+});
+
+it("refuses foreign IDs and any unassigned project, rolling back the whole upload", async () => {
+  const device = randomUUID();
+  const item = block();
+  for (const change of [{ clientId: otherClient, projectId: otherProject }, { clientId: project(2).clientId, projectId: project(2).id }, { clientId: project(2).clientId }]) {
+    const error = await send(batch(device, item, { ...item, id: "local-2", ...change }), 400);
+    expect(error).toEqual({ error: "invalid_attribution" });
+  }
+  expect((await env.pool.query("select id from devices where id = $1", [device])).rows).toEqual([]);
+  await send(batch(device));
+  vi.mocked(authenticateDesktop).mockResolvedValueOnce({ status: 200, member: { ...identity(), memberId: otherMember, orgId: otherOrg } });
+  await send(batch(device), 400, { "X-Daylens-Org": otherOrg, "X-Daylens-Member": otherMember });
+  expect((await env.pool.query("select member_id from devices where id = $1", [device])).rows).toEqual([{ member_id: memberId }]);
+});
+
+it("requires both desktop account headers to match the authenticated membership on reads and uploads", async () => {
+  const device = randomUUID();
+  for (const [name, wrong] of [["X-Daylens-Org", otherOrg], ["X-Daylens-Member", otherMember]] as const) {
+    const headers = new Headers(accountHeaders());
+    for (const value of [null, wrong]) {
+      if (value === null) headers.delete(name);
+      else headers.set(name, value);
+      expect((await GET(new Request(url, { headers }))).status).toBe(403);
+      expect(await send(batch(device), 403, headers)).toEqual({ error: "denied" });
+    }
+  }
+  expect((await env.pool.query("select id from devices where id = $1", [device])).rows).toEqual([]);
+});
+
+it("rejects unauthenticated requests, extra fields, invalid times and oversize batches", async () => {
+  vi.mocked(authenticateDesktop).mockResolvedValueOnce({ status: 401 });
+  expect((await GET(new Request(url))).status).toBe(401);
+  const device = randomUUID();
+  vi.mocked(authenticateDesktop).mockResolvedValueOnce({ status: 403 });
+  await send(batch(device), 403);
+  await send({ ...batch(device), orgId: otherOrg }, 400);
+  await send(batch(device, { ...block(), title: "Never sent" }), 400);
+  await send(batch(device, { ...block(), endMs: 0 }), 400);
+  await send(batch(device, ...Array(101).fill(block())), 400);
+});

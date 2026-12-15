@@ -1,6 +1,8 @@
 import { expect, test } from '@playwright/test'
-import { existsSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { copyFileSync, existsSync, mkdirSync, renameSync } from 'node:fs'
 import path from 'node:path'
+import type { SyncConfig, SyncPayload } from '../app/shared/desktopSync.ts'
 import type { ShellState } from '../app/shared/types.ts'
 import { close, launch, sized, takeErrors, type Daylens } from './daylens.ts'
 
@@ -8,9 +10,13 @@ test.skip(process.env.VITE_DAYLENS_ENTERPRISE !== '1' || !!process.env.DAYLENS_E
 
 const member = { memberId: 'member_1', orgId: 'org_1', name: 'Example Employee', email: 'staff@example.com', orgName: 'Example Firm', role: 'employee' }
 
+const attach = async (d: Daylens, name: string) => test.info().attach(name, {
+  body: await d.window.screenshot({ path: test.info().outputPath(name + '.png'), animations: 'disabled', scale: 'css' }), contentType: 'image/png',
+})
+
 // Keep the real account, IPC and vault paths. Only the network and OS keyring are stand-ins.
-async function fakeServices(d: Daylens) {
-  await d.app.evaluate(({ safeStorage }, person) => {
+async function fakeServices(d: Daylens, offline = false) {
+  return d.app.evaluateHandle(({ safeStorage }, { person, offline }) => {
     safeStorage.isEncryptionAvailable = () => true
     if (process.platform === 'linux') safeStorage.getSelectedStorageBackend = () => 'gnome_libsecret'
     safeStorage.encryptString = (value) => Buffer.from(value).reverse()
@@ -18,6 +24,7 @@ async function fakeServices(d: Daylens) {
     const factor = { strategy: 'email_code', email_address_id: 'idn_1' }
     const start = { id: 'sia_1', status: 'needs_first_factor', supported_first_factors: [factor] }
     const headers = { Authorization: 'Bearer fixture-client-token' }
+    const sync = { offline, reads: 0, failed: [] as SyncPayload[], accepted: [] as SyncPayload[] }
     let email: string | null = null
     globalThis.fetch = async (input, init) => {
       const request = new Request(input, init)
@@ -26,6 +33,27 @@ async function fakeServices(d: Daylens) {
       if (request.headers.get('origin') !== 'daylens://app') throw new Error('Unexpected origin')
       if (request.method === 'GET' && request.url === 'https://work.example.com/api/desktop/me' && auth === 'Bearer fixture-session-token') {
         return email === person.email ? Response.json(person) : Response.json({}, { status: 403 })
+      }
+      if (request.url === 'https://work.example.com/api/desktop/sync') {
+        if (email !== person.email || auth !== 'Bearer fixture-session-token' || request.headers.get('X-Daylens-Org') !== person.orgId ||
+            request.headers.get('X-Daylens-Member') !== person.memberId) return Response.json({}, { status: 403 })
+        if (request.method === 'GET') {
+          sync.reads++
+          return Response.json({
+            clients: [{ id: 'cafe', name: 'Corner Café', code: 'CAF', aliases: [], domains: ['cornercafe.example'], emailDomains: [] }],
+            projects: [{ id: 'billing', clientId: 'cafe', name: 'Billing', code: 'BIL', keywords: ['invoice for October'] }],
+            timeZone: 'America/Phoenix',
+          } satisfies SyncConfig)
+        }
+        if (request.method === 'POST' && request.headers.get('content-type') === 'application/json') {
+          const payload = await request.json() as SyncPayload
+          if (sync.offline) {
+            sync.failed.push(payload)
+            return Response.json({}, { status: 503 })
+          }
+          sync.accepted.push(payload)
+          return Response.json({ ok: true })
+        }
       }
       if (request.method !== 'POST' || url.origin !== 'https://clerk.example.com' || url.searchParams.get('_is_native') !== '1') throw new Error('Unexpected request')
       const fields = new URLSearchParams(await request.text())
@@ -45,15 +73,13 @@ async function fakeServices(d: Daylens) {
       if (url.pathname === '/v1/client/sessions/sess_1/remove') return Response.json({})
       throw new Error('Unexpected Clerk request')
     }
-  }, member)
+    return sync
+  }, { person: member, offline })
 }
 
 test('only a verified work member can start capture, see history and open Settings', async () => {
   const d = await launch({ world: 'empty', onboarded: false }, (w) => { w.env.DAYLENS_TEST_WORK_ACCOUNT = '1' })
   const page = d.window
-  const attach = async (name: string) => test.info().attach(name, {
-    body: await page.screenshot({ animations: 'disabled', scale: 'css' }), contentType: 'image/png',
-  })
   const vault = path.join(d.world.shell, 'Enterprise', 'work-session')
   const shell = () => page.evaluate(() => (window as unknown as { daylens: { shell(): Promise<ShellState> } }).daylens.shell())
   const locked = async () => {
@@ -75,16 +101,16 @@ test('only a verified work member can start capture, see history and open Settin
     const next = page.getByRole('button', { name: 'Continue', exact: true })
     await expect(email).toBeVisible()
     await expect(page.locator('canvas.wl-sky')).toHaveAttribute('data-renderer', /^(webgl|fallback)$/)
-    await attach('work-email')
+    await attach(d, 'work-email')
     await locked()
     await email.fill('unassigned@example.com')
     await next.click()
     await code.fill('111111')
     await expect(page.getByRole('alert')).toContainText('That code didn’t work.')
-    await attach('wrong-code')
+    await attach(d, 'wrong-code')
     await code.fill('424242')
     await expect(page.getByRole('alert')).toContainText('This work email doesn’t have access')
-    await attach('access-denied')
+    await attach(d, 'access-denied')
     await locked()
 
     await page.getByRole('button', { name: 'Use a different email' }).click()
@@ -111,12 +137,53 @@ test('only a verified work member can start capture, see history and open Settin
     const account = page.getByRole('tabpanel', { name: 'Account' })
     await expect(account).toContainText(member.name)
     await expect(account).toContainText(member.email)
-    await attach('work-account')
+    await attach(d, 'work-account')
     const renderer = await page.evaluate(() => JSON.stringify([document.body.innerHTML, localStorage, sessionStorage, document.cookie]))
     expect(renderer + JSON.stringify(await shell())).not.toMatch(/fixture-(client|session)-token/)
     expect(takeErrors(d)).toEqual([])
     await Promise.all([d.app.waitForEvent('close'), account.getByRole('button', { name: 'Sign out' }).click({ noWaitAfter: true })])
     expect(existsSync(vault)).toBe(false)
+  } finally {
+    await close(d)
+  }
+})
+
+test('Account shows the failed upload, then retries the same attributed work automatically', async () => {
+  const d = await launch({ world: 'bakery' }, (w) => {
+    w.env.DAYLENS_TEST_WORK_ACCOUNT = '1'
+    // Seed a returning member's own folder, leaving the signed-out app with no session.
+    const id = createHash('sha256').update(JSON.stringify([member.orgId, member.memberId])).digest('hex')
+    const members = path.join(w.shell, 'Enterprise', 'members')
+    mkdirSync(members, { recursive: true })
+    renameSync(w.data, path.join(members, id))
+    copyFileSync(path.join(w.shell, 'shell.json'), path.join(members, id, 'shell.json'))
+  })
+  const page = d.window
+  try {
+    const sync = await fakeServices(d, true)
+    await sized(d, { width: 1120, height: 800 })
+    await page.getByRole('textbox', { name: 'Work email' }).fill(member.email)
+    await page.getByRole('button', { name: 'Continue', exact: true }).click()
+    await page.locator('input[autocomplete="one-time-code"]').fill('424242')
+    await page.getByRole('button', { name: 'Profile and settings' }).click()
+    await page.getByRole('menuitem', { name: 'Profile' }).click()
+    const account = page.getByRole('tabpanel', { name: 'Account' })
+    await expect(account).toContainText('Offline. Daylens will retry automatically.')
+    await attach(d, 'work-retry')
+    await sync.evaluate((service) => { service.offline = false })
+    await expect(account).toContainText('Last synced on', { timeout: 25_000 })
+    await expect(account).not.toContainText('Offline')
+    await attach(d, 'work-synced')
+
+    const { reads, failed, accepted } = await sync.jsonValue()
+    expect(reads).toBeGreaterThanOrEqual(2)
+    const original = failed[0]!
+    const invoice = original.blocks.find((b) => b.projectId === 'billing')
+    expect(invoice).toMatchObject({ clientId: 'cafe', kind: 'work', app: 'Mail', label: 'Email', summary: null, deleted: false })
+    expect(accepted[0]?.deviceId).toBe(original.deviceId)
+    expect(accepted.flatMap((batch) => batch.blocks)).toContainEqual(invoice)
+    expect(JSON.stringify([failed, accepted])).not.toMatch(/Corner Café|invoice for October|cornercafe\.example|fixture-(client|session)-token/)
+    expect(takeErrors(d)).toEqual([])
   } finally {
     await close(d)
   }

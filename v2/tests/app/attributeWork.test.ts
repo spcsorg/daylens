@@ -1,0 +1,92 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { daySnapshot, type AttributionCorrection } from '../../app/main/attributeWork.ts'
+import type { Span } from '../../app/reader/queries.ts'
+import type { SyncConfig } from '../../app/shared/desktopSync.ts'
+import type { DayView, HourRow } from '../../app/shared/types.ts'
+
+const config: SyncConfig = {
+  timeZone: 'UTC',
+  clients: [
+    { id: 'reed', name: 'Reed Bay', code: 'RB-21', aliases: ['Baylight'], domains: ['reed.example'], emailDomains: ['reedmail.example'] },
+    { id: 'pine', name: 'Pine Works', code: 'PW-43', aliases: ['Pine'], domains: [], emailDomains: [] },
+  ],
+  projects: [
+    { id: 'review', clientId: 'reed', name: 'Quarterly review', code: 'QR-11', keywords: ['margin study'] },
+    { id: 'plan', clientId: 'reed', name: 'Annual plan', code: 'AP-44', keywords: [] },
+    { id: 'retired', clientId: 'inactive', name: 'Old project', code: 'OLD-12', keywords: [] },
+  ],
+}
+const start = Date.UTC(2031, 1, 10, 9)
+const hour: HourRow = {
+  start_ms: start, end_ms: start + 3_600_000, current: false, gap: null, recorded_until_ms: null, from_history: false,
+  title: 'Generated title', summary: 'Generated details', edited: false,
+  facts: { apps: [{ id: 'writer', name: 'Writer', ms: 90_000 }, { id: 'browser', name: 'Browser', ms: 0 }], titles: ['Baylight history visit'] },
+}
+const day: DayView = { date: '2031-02-10', today: '2031-02-11', total_ms: 90_000, first_day: null, hours: [hour] }
+const span: Span = { s: start + 1000, e: start + 91_000, app_id: 'writer', app_name: 'Writer', title: null, url: null, site: null }
+
+function block(changes: Partial<Span>, corrections: AttributionCorrection[] = []) {
+  return daySnapshot(day, config, corrections, [{ ...span, ...changes }])[0]!
+}
+
+test('identifies assigned clients and projects locally and sends only display fields', () => {
+  const meeting = block({ app_name: 'Teams', title: 'Baylight meeting about QR-11 with editor@reedmail.example' })
+  assert.deepEqual(meeting, {
+    id: String(span.s), startMs: span.s, endMs: span.e, kind: 'work', app: 'Teams', label: 'Meeting', summary: null,
+    clientId: 'reed', projectId: 'review', confidence: null,
+  })
+  assert.equal(block({ title: 'RB-21 budget.xlsx' }).clientId, 'reed')
+  assert.equal(block({ title: 'MARGIN study.pdf' }).projectId, 'review')
+  assert.equal(block({ app_name: 'Pine Works' }).clientId, 'pine')
+  const web = block({ site: 'Docs.Reed.example.', url: 'https://docs.reed.example/private', title: 'Proposal.docx' })
+  assert.equal(web.clientId, 'reed')
+  assert.doesNotMatch(JSON.stringify(web), /docs|proposal|private|example|generated|history/i)
+  for (const app_name of ['/Apps/Editor', 'private.example', 'notes.pdf']) assert.equal(block({ app_name }).app, null)
+})
+
+test('requires complete words and domain boundaries, and leaves conflicts unassigned', () => {
+  assert.equal(block({ title: 'Meeting with editor@staff.reedmail.example' }).clientId, 'reed')
+  for (const site of ['notreed.example', 'reed.example.other']) assert.equal(block({ site }).clientId, null)
+  for (const title of ['editor@notreedmail.example', 'editor@reedmail.example.other', 'Baylighter', 'QR-110', 'Baylight and Pine', 'Pine QR-11', 'QR-11 AP-44', 'OLD-12']) {
+    const result = block({ title })
+    assert.equal(result.clientId, null, title)
+    assert.equal(result.projectId, null, title)
+  }
+})
+
+test('past corrections override matching evidence only within the current assignments', () => {
+  const rule: AttributionCorrection = { match: 'title', value: 'Planning meeting', clientId: 'reed', projectId: 'plan' }
+  const item = { title: 'PLANNING MEETING', app_name: 'Teams' }
+  const result = block(item, [rule])
+  assert.equal(result.projectId, 'plan')
+  assert.equal(result.confidence, 1)
+  assert.equal(block(item, [{ ...rule, clientId: 'pine' }]).clientId, null)
+  assert.equal(block(item, [{ ...rule, projectId: 'retired' }]).projectId, null)
+  assert.equal(block(item, [rule, { ...rule, match: 'app', value: 'Teams', projectId: 'review' }]).clientId, null)
+  assert.equal(block({ site: 'hub.office.example' }, [{ ...rule, match: 'site', value: 'office.example' }]).projectId, 'plan')
+})
+
+test('keeps real foreground boundaries across gaps and counts overlapping spans only once', () => {
+  const pieces = [{ ...span, s: start + 80_000 }, { ...span, e: start + 20_000 }, { ...span, s: start + 15_000, e: start + 31_000 }]
+  const rows = daySnapshot(day, config, [], pieces)
+  assert.deepEqual(rows.map((b) => [b.startMs - start, b.endMs - start]), [[1000, 31_000], [80_000, 91_000]])
+  const changed = { ...hour, edited: true, title: 'Annual plan', summary: 'Reviewed the draft.' }
+  const edited = daySnapshot({ ...day, hours: [changed] }, config, [], pieces)
+  assert.deepEqual(edited.map((b) => b.id), rows.map((b) => b.id))
+  assert.equal(edited[0]!.label, changed.title)
+  assert.equal(edited[0]!.summary, changed.summary)
+  assert.equal(edited[0]!.projectId, 'plan')
+  assert.deepEqual(daySnapshot(day, config, [], []), [])
+})
+
+test('hourly totals never fill gaps, turn visits into work or count time after a pause', () => {
+  const [row] = daySnapshot(day, config)
+  assert.equal(row!.endMs - row!.startMs, 90_000)
+  assert.equal(row!.clientId, null)
+  for (const change of [{ from_history: true }, { gap: 'paused' as const }, { facts: { apps: [], titles: ['Annual plan'] } }]) {
+    assert.deepEqual(daySnapshot({ ...day, hours: [{ ...hour, ...change }] }, config), [])
+  }
+  const paused = { ...day, hours: [{ ...hour, current: true, recorded_until_ms: start + 34_500 }] }
+  assert.equal(daySnapshot(paused, config, [], [span])[0]!.endMs, start + 34_500)
+})
