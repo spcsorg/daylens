@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { GET, POST } from "@/app/api/desktop/sync/route";
+import { updateProject } from "@/lib/data/catalog";
 import { appDb } from "@/lib/db/client";
 import { authenticateDesktop } from "@/lib/work-email";
 import { seededDatabase } from "./db";
@@ -170,4 +171,26 @@ it("rejects unauthenticated requests, extra fields, invalid times and oversize b
   await send(batch(device, { ...block(), title: "Never sent" }), 400);
   await send(batch(device, { ...block(), endMs: 0 }), 400);
   await send(batch(device, ...Array(101).fill(block())), 400);
+});
+
+it("updates both stored days when billing changes, even with an unchanged retry or concurrent upload", async () => {
+  const admin = { memberId: env.tables.members.find((m) => m.role === "admin")!.id };
+  const job = project(1);
+  const device = randomUUID();
+  const input = { ...block(), projectId: job.id, clientId: job.clientId };
+  const totals = async () => (await env.pool.query(
+    "select seconds, billable_seconds from daily_rollups where org_id = $1 and member_id = $2 and project_id = $3 order by date",
+    [org().id, memberId, job.id],
+  )).rows;
+  await send(batch(device, input));
+  expect(await totals()).toEqual(Array(2).fill({ seconds: 60, billable_seconds: 60 }));
+  await updateProject(admin, job.id, { billable: false }, env.db);
+  expect(await totals()).toEqual(Array(2).fill({ seconds: 60, billable_seconds: 0 }));
+  await send(batch(device, input));
+  expect(await totals()).toEqual(Array(2).fill({ seconds: 60, billable_seconds: 0 }));
+  await Promise.all([
+    updateProject(admin, job.id, { billable: true }, env.db),
+    send(batch(device, { ...input, revision: 2, endMs: midnight + 2 * minute })),
+  ]);
+  expect(await totals()).toEqual([{ seconds: 60, billable_seconds: 60 }, { seconds: 120, billable_seconds: 120 }]);
 });
