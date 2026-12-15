@@ -792,9 +792,10 @@ export class Storage {
     })
   }
 
-  editHour(start: number, title: string, summary: string): number {
+  editHour(start: number, title?: string, summary?: string): number {
     if (!Number.isSafeInteger(start) || start < 0 || start >= this.now() || start < (this.cutoff() ?? 0)) throw new Error('no_hour')
-    if (typeof title !== 'string' || !title.trim() || title.trim().length > 200 || typeof summary !== 'string' || summary.trim().length > 512) throw new Error('bad_correction')
+    if (title !== undefined && (typeof title !== 'string' || !title.trim() || title.trim().length > 200)) throw new Error('bad_correction')
+    if (summary !== undefined && (typeof summary !== 'string' || summary.trim().length > 512)) throw new Error('bad_correction')
     this.flushOrThrow()
     const end = start + HOUR_MS
     return this.bus.commit('correction', { start_wall_ms: start }, () => {
@@ -811,9 +812,15 @@ export class Storage {
       const now = this.now()
       const id = existing?.id ?? Number(this.db.prepare("INSERT INTO hours (start_wall_ms, end_wall_ms, tz, status, sources, observations, updated_wall_ms) VALUES (?, ?, ?, 'facts', ?, ?, ?)").run(start, end, Intl.DateTimeFormat().resolvedOptions().timeZone, JSON.stringify(sources), JSON.stringify(observations), now).lastInsertRowid)
       if (existing) this.db.prepare('UPDATE hours SET sources = ?, observations = ? WHERE id = ?').run(JSON.stringify(sources), JSON.stringify([...new Set([...existing.observations, ...observations])]), id)
-      const edit = Number(this.db.prepare("INSERT INTO corrections (hour_id, field, text, created_wall_ms) VALUES (?, 'title', ?, ?)").run(id, title.trim(), now).lastInsertRowid)
+      const insert = this.db.prepare('INSERT INTO corrections (hour_id, field, text, created_wall_ms, edit_id, field_edited) VALUES (?, ?, ?, ?, ?, 1)')
+      let edit: number | null = null
+      for (const [field, text] of [['title', title], ['summary', summary]] as const) {
+        if (text === undefined || text.trim() === (existing?.[field] ?? '').trim()) continue
+        const row = insert.run(id, field, text.trim(), now, edit)
+        edit ??= Number(row.lastInsertRowid)
+      }
+      if (edit === null) throw new Error('bad_correction')
       this.db.prepare('UPDATE corrections SET edit_id = ? WHERE id = ?').run(edit, edit)
-      this.db.prepare("INSERT INTO corrections (hour_id, field, text, created_wall_ms, edit_id) VALUES (?, 'summary', ?, ?, ?)").run(id, summary.trim(), now, edit)
       indexHour(this.db, id)
       return edit
     })

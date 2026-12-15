@@ -1,0 +1,105 @@
+import type { Span } from '../reader/queries.ts'
+import type { DayBlock, SyncConfig } from '../shared/desktopSync.ts'
+import type { DayView, HourRow } from '../shared/types.ts'
+
+export interface AttributionCorrection {
+  match: 'title' | 'site' | 'app'
+  value: string
+  clientId: string | null
+  projectId: string | null
+}
+
+const unassigned = { clientId: null, projectId: null, confidence: null }
+const display = (s: string | null, limit: number) => s?.replaceAll('\0', '').trim().slice(0, limit).toWellFormed() || null
+const fold = (s: string) => s.normalize('NFKC').toLowerCase().trim()
+const words = (s: string) => fold(s).replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
+const host = (s: string) => fold(s).replace(/^@/, '').replace(/\.+$/, '')
+
+function within(site: string, domain: string): boolean {
+  const suffix = host(domain)
+  return !!suffix && (site === suffix || site.endsWith('.' + suffix))
+}
+
+function matcher(config: SyncConfig, corrections: readonly AttributionCorrection[]) {
+  const ids = new Set(config.clients.map((c) => c.id))
+  const clients = config.clients.map((c) => ({ ...c, terms: [c.name, c.code, ...c.aliases].map(words).filter(Boolean) }))
+  const projects = config.projects.filter((p) => ids.has(p.clientId)).map((p) => ({ ...p, terms: [p.name, p.code, ...p.keywords].map(words).filter(Boolean) }))
+
+  return (title: string, app: string, site: string, edit: string) => {
+    const rules = corrections.filter((rule) => {
+      if (rule.match === 'site') return within(site, rule.value)
+      const value = fold(rule.value)
+      return value && value === fold(rule.match === 'title' ? title : app)
+    })
+    if (rules.length) {
+      const { clientId, projectId } = rules[0]!
+      if (!clientId || !ids.has(clientId) || rules.some((r) => r.clientId !== clientId || r.projectId !== projectId)) return unassigned
+      if (projectId !== null && !projects.some((p) => p.id === projectId && p.clientId === clientId)) return unassigned
+      return { clientId, projectId, confidence: 1 }
+    }
+
+    // A mailbox or URL containing a client name is not a second, independent alias match.
+    const emails: string[] = []
+    const input = [title, edit, app].map((s) => {
+      const text = s.replace(/https?:\/\/\S+/gi, ' ').replace(/(?<![\w.+%-])[\w.+%-]+@([\p{L}\p{N}.-]+)/gu, (_, domain: string) => {
+        emails.push(host(domain))
+        return ' '
+      })
+      return ' ' + words(text) + ' '
+    })
+    const matches = (term: string) => input.some((s) => s.includes(' ' + term + ' '))
+    const hits = clients.filter((c) => c.terms.some(matches) || c.domains.some((d) => within(site, d)) || c.emailDomains.some((d) => emails.some((e) => within(e, d))))
+    const jobs = projects.filter((p) => p.terms.some(matches))
+    const clientId = hits[0]?.id ?? jobs[0]?.clientId
+    if (!clientId || hits.length > 1 || jobs.length > 1 || (jobs[0] && jobs[0].clientId !== clientId)) return unassigned
+    return { clientId, projectId: jobs[0]?.id ?? null, confidence: null }
+  }
+}
+
+function activity(app: string, site: string, title: string): string {
+  if (/\b(meeting|call|standup|conference)\b/i.test(title) || /^(zoom|google meet)$/i.test(app) || within(site, 'meet.google.com')) return 'Meeting'
+  if (/\b(outlook|mail|thunderbird)\b/i.test(app) || within(site, 'mail.google.com')) return 'Email'
+  if (site) return 'Web activity'
+  if (/\b(word|excel|powerpoint|pages|numbers|keynote)\b/i.test(app)) return 'Document'
+  return 'App activity'
+}
+
+// A day without spans has measured totals but no exact positions. Its titles can include untimed history visits.
+function totals(hour: HourRow): Span[] {
+  const apps = hour.facts.apps.filter((a) => a.ms > 0)
+  const app = apps.length === 1 ? apps[0] : null
+  const ms = apps.reduce((n, a) => n + a.ms, 0)
+  return [{ s: hour.start_ms, e: hour.start_ms + ms, app_id: app?.id ?? '', app_name: app?.name ?? '', title: null, site: null, url: null }]
+}
+
+export function daySnapshot(day: DayView, config: SyncConfig, corrections: readonly AttributionCorrection[] = [], spans?: readonly Span[]): DayBlock[] {
+  const attribute = matcher(config, corrections)
+  const ordered = spans?.slice().sort((a, b) => a.s - b.s || a.e - b.e)
+  const blocks: DayBlock[] = []
+  let cursor = 0
+  for (const hour of day.hours) {
+    if (hour.gap || hour.from_history) continue
+    const label = hour.edited ? display(hour.title, 2048) : null
+    const summary = hour.edited ? display(hour.summary, 8192) : null
+    const until = Math.min(hour.end_ms, hour.recorded_until_ms ?? hour.end_ms)
+    for (const span of ordered ?? totals(hour)) {
+      const startMs = Math.max(hour.start_ms, span.s, cursor)
+      const endMs = Math.min(until, span.e)
+      if (endMs <= startMs) continue
+      cursor = endMs
+      const app = span.app_name === span.app_id || /[\\/:@]|\.\w+$/.test(span.app_name) ? null : display(span.app_name, 512)
+      const site = host(span.site ?? '')
+      const title = span.title ?? ''
+      const match = attribute(title, app ?? '', site, [label, summary].join('\n'))
+      const description = label || activity(app ?? '', site, title)
+      const prev = blocks.at(-1)
+      if (prev && prev.startMs >= hour.start_ms && prev.endMs === startMs && prev.app === app && prev.label === description &&
+          prev.clientId === match.clientId && prev.projectId === match.projectId && prev.confidence === match.confidence) {
+        prev.endMs = endMs
+      } else {
+        blocks.push({ id: String(startMs), startMs, endMs, kind: 'work', app, label: description, summary, ...match })
+      }
+    }
+  }
+  return blocks
+}

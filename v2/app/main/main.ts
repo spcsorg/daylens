@@ -4,6 +4,7 @@
 import { TEST_BUILD, testOffsetMs } from './testEnv.ts'
 import { BrowserWindow, Menu, MessageChannelMain, Notification, Tray, app, dialog, ipcMain, nativeImage, nativeTheme, powerMonitor, protocol, utilityProcess, type UtilityProcess } from 'electron'
 import { execFile } from 'node:child_process'
+import { once } from 'node:events'
 import { existsSync } from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
@@ -24,6 +25,7 @@ import { loadPrefs, writePrefs, type Prefs } from './prefs.ts'
 import { createTray } from './tray.ts'
 import { installUpdate, startUpdates } from './updates.ts'
 import { mode, openWorkEmail, workError } from './workAccount.ts'
+import { startWorkSync } from './workSync.ts'
 import { OFFSET_ARG } from '../shared/clock.ts'
 
 // A hand-written assistant config that starts the MCP server without ELECTRON_RUN_AS_NODE lands here; it must never open the window.
@@ -61,6 +63,7 @@ let win: BrowserWindow | null = null
 // Held for the life of the app: a tray nothing references is collected and leaves the menu bar.
 let tray: Tray | null = null
 let reader: UtilityProcess | null = null
+let sync: ReturnType<typeof startWorkSync> | undefined
 let quitting = false
 let updateReady: string | null = null
 let browserHostError: string | null = null
@@ -112,6 +115,23 @@ function startReader(): void {
   reader.postMessage({ type: 'ai', key: savedKey() })
   const { port1, port2 } = new MessageChannelMain()
   reader.postMessage({ type: 'port' }, [port1])
+  if (work?.member && auth && work.sync?.state !== 'denied') {
+    const child = reader
+    sync = startWorkSync({
+      ...auth.sync(work.member),
+      appVersion: app.getVersion(),
+      lastSyncMs: work.sync?.lastSyncMs,
+      async read(message, signal) {
+        child.postMessage(message)
+        const [response] = await once(child, 'message', { signal })
+        return response
+      },
+      status(value) {
+        work.sync = value
+        pushShell()
+      },
+    })
+  }
   mainPort = port2
   port2.on('message', ({ data }) => {
     if (typeof data?.id === 'number') {
@@ -121,11 +141,14 @@ function startReader(): void {
       const kinds = data.kinds as string[]
       if (kinds.some((k) => k === 'assistant_request' || k === 'connected' || k === 'reset')) void requests.refresh()
       if (kinds.includes('pause') || kinds.includes('reset')) void refreshPause()
+      if (kinds.some((k) => ['correction', 'deletion', 'retention', 'hour', 'reset'].includes(k))) sync?.refresh()
     }
   })
   port2.start()
   void refreshPause()
   reader.on('exit', (code) => {
+    sync?.stop()
+    sync = undefined
     if (quitting) return
     log(`reader exited code=${code}`)
     mainPort = null
@@ -341,6 +364,7 @@ async function workAction(action: WorkAction): Promise<ActionResult> {
   try {
     if (action.a === 'work_sign_out') {
       if (!work.member) return { ok: false, error: 'denied' }
+      sync?.stop()
       // signOut clears the local vault synchronously before attempting remote revocation.
       const revoked = auth.signOut()
       quitting = true
@@ -391,6 +415,7 @@ async function quit(): Promise<void> {
   if (quitting) return
   quitting = true
   clearTimeout(resumeTimer)
+  sync?.stop()
   await capture.stop()
   reader?.kill()
   app.exit(0)
@@ -472,6 +497,7 @@ function startServices(member: WorkMember | null): void {
   capture.start()
   startReader()
   powerMonitor.on('resume', refreshPause)
+  if (work) powerMonitor.on('resume', () => sync?.refresh())
   // Requests filed while Daylens was closed: those still in time run or show, the rest expire.
   void requests.refresh()
   if (win && !win.webContents.isLoading()) connectWindow(win)

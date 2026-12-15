@@ -8,6 +8,7 @@ import type { MessagePortMain } from 'electron'
 import { DB_FILE } from '../../capture/store.ts'
 import { openReadOnly, Reader as RetrievalReader } from '../../retrieval/reader.ts'
 import { ChangeWatcher } from '../../storage/changes.ts'
+import { SyncQueue } from '../main/syncQueue.ts'
 import type { Query, ReaderEvent } from '../shared/types.ts'
 import { answer, setKey } from './ask.ts'
 import { apps } from './apps.ts'
@@ -15,16 +16,20 @@ import { assistants } from './assistants.ts'
 import { Reader, type Handlers, type Sources } from './queries.ts'
 import { search } from './search.ts'
 import { settings } from './settings.ts'
+import { ReaderSync, type SyncRequest } from './sync.ts'
 import { today } from './today.ts'
 
 type Init = { type: 'init'; dataDir: string }
-type Parent = Init | { type: 'activity' } | { type: 'port' } | { type: 'ai'; key: string | null }
+type Parent = Init | { type: 'activity' } | { type: 'port' } | { type: 'ai'; key: string | null } | SyncRequest
 
 let reader: Reader | null = null
 let finder: RetrievalReader | null = null
 let db: Database.Database | null = null
 let file: string | null = null
 let watcher: ChangeWatcher | null = null
+let queue: SyncQueue | null = null
+let sync: ReaderSync | null = null
+let sending = Promise.resolve()
 const ports = new Set<MessagePortMain>()
 const waiting: (() => void)[] = []
 
@@ -66,12 +71,14 @@ function open(dataDir: string, waitMs = 50): void {
     dataDir,
     (c) => {
       reader!.invalidate()
+      sync?.changed(c)
       broadcast({ e: 'changed', kinds: [c.kind] })
     },
     'now',
     {
       onReset: () => {
         reader!.invalidate()
+        sync?.changed()
         broadcast({ e: 'changed', kinds: ['reset'] })
       },
     },
@@ -104,9 +111,22 @@ process.parentPort.on('message', (e: { data: Parent; ports: MessagePortMain[] })
   else if (msg.type === 'activity') broadcast({ e: 'activity' })
   else if (msg.type === 'port') for (const p of e.ports) attach(p)
   else if (msg.type === 'ai') setKey(msg.key)
+  else if (msg.type === 'sync' || msg.type === 'sync-ack') {
+    // Only the main process requests sync, after it has selected the verified member's folder.
+    sending = sending.then(async () => {
+      await ready()
+      if (!sync) {
+        if (msg.type !== 'sync') throw new Error('sync_not_started')
+        queue = new SyncQueue(path.join(path.dirname(file!), 'sync.sqlite'))
+        sync = new ReaderSync(reader!, queue)
+      }
+      process.parentPort.postMessage(await sync.batch(msg, () => watcher!.catchUp()))
+    }).catch(() => process.parentPort.postMessage({ type: 'sync-error' }))
+  }
 })
 
 process.on('exit', () => {
   watcher?.stop()
+  queue?.close()
   db?.close()
 })

@@ -21,7 +21,7 @@ export type ControlMsg =
   | { op: 'retention'; id: string; days: number | null }
   | { op: 'setting'; id: string; key: string; value: unknown }
   | { op: 'correct'; id: string; hour_id: number; field: HourField; text: string }
-  | { op: 'edit_hour'; id: string; start_ms: number; title: string; summary: string }
+  | { op: 'edit_hour'; id: string; start_ms: number; title?: string; summary?: string }
   | { op: 'undo_hour_edit'; id: string; start_ms: number; edit_id: number }
   | { op: 'assistant_request'; id: string; request_id: number; state: 'running' | 'done' | 'declined' | 'failed' | 'expired'; error?: string }
 

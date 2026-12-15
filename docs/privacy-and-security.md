@@ -1,6 +1,6 @@
 # Privacy and security
 
-Your record stays on your computer, and you decide what Daylens sees. It never records what you type, and it records the screen or audio only if the user turns that on.
+Your personal record stays on your computer, and you decide what Daylens sees. [Work accounts](#work-account-sync) also share work blocks with your organisation. Daylens never records what you type, and it records the screen or audio only if the user turns that on.
 
 ## In the beta
 
@@ -32,7 +32,7 @@ This document describes the finished product. The beta differs in these ways:
 
 ## Where data lives and what can leave the computer
 
-The record is stored in a local database on the user's computer. There is no Daylens cloud copy of anyone's day.
+The record is stored in a local database on the user's computer. The personal app keeps no Daylens cloud copy of your day.
 
 | What | Goes to | When | How to stop it |
 |---|---|---|---|
@@ -48,6 +48,14 @@ The record is stored in a local database on the user's computer. There is no Day
 - What an assistant reads can be kept by that assistant's AI service, and Daylens cannot recall it afterwards. This is stated on the Terms and Privacy page and when connecting.
 - Screenshots and audio themselves never leave the computer.
 - Nothing else from the record leaves the computer.
+
+### Work account sync
+
+The Enterprise app keeps a separate record and upload queue for each organisation and member. It sends your organisation a random device ID, operating system, app version and work blocks. Each block includes an ID, revision, start and end times, activity type and label. It can include the app name, client and project IDs, and a confidence score.
+
+If you edit an hour’s title or summary, the text you save goes with its work blocks. Otherwise the app uses a general label such as “Meeting”. Work sync leaves captured window and page titles, addresses, browsing history, file paths, screenshots, audio and unedited AI text on the computer. The separate AI requests above have their own rules.
+
+The queue keeps each pending change until the server confirms its revision. Deleting work or shortening retention updates the organisation’s copy only after a successful sync. For a removed block, the app sends its ID, revision, times and type with a deletion flag. The server clears the times and content, recalculates daily totals and keeps a deletion marker so an old upload cannot restore it. Signing out stops uploads and leaves the local queue in place.
 
 ## Controls
 

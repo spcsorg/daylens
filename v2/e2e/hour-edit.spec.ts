@@ -10,6 +10,7 @@ for (const failure of ['reply', 'throw'] as const) test(`a Save ${failure} failu
       ipcMain.removeHandler('action')
       ipcMain.handle('action', async (_event, action) => {
         if (action.a !== 'edit_hour') return { ok: true }
+        if (action.title !== undefined || action.summary !== 'Changed just the summary.') throw new Error('Expected a summary-only edit')
         return new Promise((resolve, reject) => {
           (globalThis as { finishSave?: () => void }).finishSave = () => failure === 'reply' ? resolve({ ok: false, error: 'capture_stopped' }) : reject(new Error('save failed'))
         })
@@ -18,6 +19,8 @@ for (const failure of ['reply', 'throw'] as const) test(`a Save ${failure} failu
     await d.window.getByText(fixtures.hour.open, { exact: true }).click()
     const sheet = d.window.locator('.hour-sheet')
     await sheet.getByRole('button', { name: 'Edit', exact: true }).click()
+    await expect(sheet.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+    await sheet.getByLabel('Anything to add?').fill('Changed just the summary.')
     await sheet.getByRole('button', { name: 'Save', exact: true }).click()
     await expect.poll(() => d.app.evaluate(() => typeof (globalThis as { finishSave?: () => void }).finishSave)).toBe('function')
     await screen(d.window, 'Settings')

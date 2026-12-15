@@ -1,8 +1,9 @@
 // Enterprise Settings (Figma 09 and 09b): a window over the app with General, Recording and Account.
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import type { RecordingView, ShellState, WorkMember } from '../../../../shared/types.ts'
+import type { RecordingView, ShellState, WorkSyncStatus } from '../../../../shared/types.ts'
 import { act, useQuery } from '../../lib/api.ts'
+import { clock, dateKey, dayMonth } from '../../lib/format.ts'
 import { Button, Toggle } from '../../ui/controls.tsx'
 import { EnterpriseIcon, type EnterpriseIconName } from '../../ui/Icon.tsx'
 import { Popover, useToast } from '../../ui/overlays.tsx'
@@ -87,7 +88,7 @@ export function EnterpriseSettings({ tab: target, onTab, onClose, shell, rec }: 
           <h2 className="ent-panel-title">{label}</h2>
           {tab === 'general' && <General shell={shell} rec={rec} appearanceOpen={target === 'appearance'} />}
           {tab === 'recording' && <Recording shell={shell} rec={rec} />}
-          {tab === 'account' && <Account member={shell?.workAccount?.member} />}
+          {tab === 'account' && <Account work={shell?.workAccount} />}
         </div>
         <button type="button" className="ent-close" aria-label="Close settings" onClick={onClose}>
           <EnterpriseIcon name="close" />
@@ -240,7 +241,19 @@ function Recording({ shell, rec }: { shell: ShellState | null; rec: RecordingVie
   )
 }
 
-function Account({ member }: { member?: WorkMember | null }) {
+function syncText({ state, lastSyncMs }: WorkSyncStatus) {
+  const last = lastSyncMs === null ? '' : `Last synced on ${dayMonth(dateKey(new Date(lastSyncMs)))} at ${clock(lastSyncMs)}.`
+  if (state === 'synced') return last || 'Up to date.'
+  const message = {
+    syncing: 'Syncing…',
+    offline: 'Offline. Daylens will retry automatically.',
+    denied: 'Sync stopped. Ask your admin to check your access.',
+  }
+  return [message[state], last].filter(Boolean).join(' ')
+}
+
+function Account({ work }: { work: ShellState['workAccount'] }) {
+  const member = work?.member
   const toast = useToast()
   const [busy, setBusy] = useState(false)
   const signOut = async () => {
@@ -256,7 +269,10 @@ function Account({ member }: { member?: WorkMember | null }) {
       <Line label={member?.name ?? 'Work account'} detail={member?.email ?? 'Not signed in on this computer.'}>
         {member && <Button loading={busy} onClick={() => void signOut()}>Sign out</Button>}
       </Line>
-      <Line label="Your activity" detail="Stays on this computer. Nothing is sent to your firm." />
+      <Line label="Your activity" detail={work
+        ? 'Your firm gets each work block’s start and end times, app name, client and project, plus labels and notes you edit. Window titles and browsing history stay on this computer.'
+        : 'Stays on this computer. Nothing is sent to your firm.'} />
+      {work?.sync && <Line label="Sync" detail={syncText(work.sync)} />}
       <AiTab />
       <Line label="What goes to AI" detail={WHAT_GOES_TO_AI} />
     </>

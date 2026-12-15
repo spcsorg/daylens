@@ -23,6 +23,14 @@ Set `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` for both the web server and desktop buil
 
 The isolated source test uses invented members and simulated Clerk and server responses. It checks access, recording and sign-out. Live email delivery and the deployed Clerk configuration need a separate check.
 
+### Desktop work sync
+
+After sign-in, the desktop app checks in at startup, on wake, after edits or deletions and every 15 minutes while online. A check-in updates the device’s last contact even with no new work. The app builds [work blocks](privacy-and-security.md#work-account-sync) from recorded activity across the member’s retained history. It skips gaps and visits known only from browser history.
+
+The server checks the organisation and member on every request. The app matches work locally against current client and project assignments, leaving ambiguous matches unassigned. The server checks assignments again before accepting changes. If a match is no longer valid, the app refreshes assignments and scans again.
+
+An already signed-in app can keep recording offline. It queues revisions using the last available assignments and retries with increasing delays up to two minutes. Without a first download, work stays in the local record until the app can build blocks. Restart requires online verification. Sign-out or an access denial stops sync.
+
 ### Windows desktop build
 
 From `v2/` on Windows x64, run `npm ci` and `npm run build:sqlite`. In PowerShell, build Enterprise and check the welcome flow with invented data.

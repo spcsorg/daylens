@@ -120,8 +120,13 @@ type CoreAction =
 
 export type Action = CoreAction | SettingsAction | OnboardingAction | AiAction | AssistantsAction | TodayAction
 
+export interface WorkSyncStatus {
+  state: 'syncing' | 'offline' | 'synced' | 'denied'
+  lastSyncMs: number | null
+}
+
 export interface ShellState {
-  workAccount?: { member: WorkMember | null; error?: string }
+  workAccount?: { member: WorkMember | null; error?: string; sync?: WorkSyncStatus }
   platform: string
   // null when Windows owns it: the Store package's startup task, which only Windows Settings turns on and off.
   login_item: boolean | null
