@@ -1,7 +1,7 @@
 // The app shell: the sidebar, the screen beside it and Search over both. Each screen owns its folder under screens/.
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { act, bridge, query, useQuery, useShell } from './lib/api.ts'
-import { dateKey } from './lib/format.ts'
+import { addDays, dateKey } from './lib/format.ts'
 import { Apps, type AppsNav } from './screens/apps/Apps.tsx'
 import { Ask } from './screens/ask/Ask.tsx'
 import { AssistantRequests } from './screens/assistants/AssistantRequests.tsx'
@@ -178,14 +178,16 @@ async function runBench({ setScreen, setTodayNav }: { setScreen: (s: Screen) => 
     out[name] = (await done) - start
   }
   const today = dateKey(new Date())
-  const yesterday = dateKey(new Date(Date.now() - 86_400_000))
+  const yesterday = addDays(today, -1)
   await time('switch_day_ms', 'day_painted', () => setTodayNav({ date: yesterday, scope: 'day', openHour: null }))
   await time('back_to_today_ms', 'day_painted', () => setTodayNav({ date: today, scope: 'day', openHour: null }))
   const hour = document.querySelector<HTMLElement>('[data-current="true"]')?.dataset.hour
   if (hour) await time('open_hour_ms', 'hour_painted', () => setTodayNav({ date: today, scope: 'day', openHour: Number(hour) }))
   await time('week_view_ms', 'week_painted', () => setTodayNav({ date: today, scope: 'week', openHour: null }))
-  await time('month_view_ms', 'month_painted', () => setTodayNav({ date: today, scope: 'month', openHour: null }))
-  await time('apps_view_ms', 'apps_painted', () => setScreen('apps'))
+  if (!ENTERPRISE) {
+    await time('month_view_ms', 'month_painted', () => setTodayNav({ date: today, scope: 'month', openHour: null }))
+    await time('apps_view_ms', 'apps_painted', () => setScreen('apps'))
+  }
   for (const text of ['order', 'order form', 'invoice october']) {
     const start = performance.now()
     await query({ q: 'search', text, per_group: 5 })

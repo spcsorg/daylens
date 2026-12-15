@@ -148,7 +148,7 @@ function Timeline({ day, nav, setNav, onMark }: { day: DayView | null; nav: Toda
                 <div className="ent-block ent-away">{b.text} · {duration(b.end - b.start)}</div>
               ) : (
                 <>
-                  <button type="button" className="hour ent-block" data-hour={b.start} data-fill={b.fill} aria-expanded={open}
+                  <button type="button" className="hour ent-block" data-hour={b.start} data-current={current} data-fill={b.fill} aria-expanded={open}
                     style={{ height }} data-size={height < 24 ? 'short' : height < 52 ? 'compact' : undefined}
                     onClick={() => setNav({ ...nav, openHour: open ? null : b.start, jump: open ? nav.jump : Date.now() })}>
                     <span className="ent-block-top">
