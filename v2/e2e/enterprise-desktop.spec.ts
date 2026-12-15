@@ -71,9 +71,11 @@ test('Today: the day as a timeline up to now, the day switcher, Week, and Ask Da
 
   await rail().getByRole('button', { name: 'Today', exact: true }).click()
   await main().getByRole('button', { name: 'Ask Daylens' }).click()
-  await expect(main().getByPlaceholder('Ask about any day')).toBeVisible()
-  await expect(rail().getByRole('button', { name: 'Today', exact: true })).not.toHaveAttribute('aria-current', 'page')
-  await rail().getByRole('button', { name: 'Today', exact: true }).click()
+  const panel = d.window.getByRole('complementary', { name: 'Ask Daylens' })
+  await expect(panel.getByRole('textbox', { name: 'Ask Daylens' })).toBeVisible()
+  await expect(rail().getByRole('button', { name: 'Today', exact: true })).toHaveAttribute('aria-current', 'page')
+  await panel.getByRole('button', { name: 'Close Ask Daylens' }).click()
+  await expect(panel).toHaveCount(0)
   await expect(main().getByRole('heading', { level: 1 })).toHaveText(day.title)
 })
 

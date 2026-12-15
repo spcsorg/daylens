@@ -4,7 +4,7 @@
 // the statement names. Daylens's own written hour text is not evidence; the person's corrections are. Answers are
 // returned, never stored. A follow-up is first rewritten to stand on its own; the conversation is never evidence.
 import { dateOf, factsTitle, hourStarts, Reader as ScreenReader } from '../app/reader/queries.ts'
-import { bounded, type Earlier, type Stamp } from '../app/shared/conversation.ts'
+import type { Earlier, Stamp } from '../app/shared/conversation.ts'
 import type { HourSource } from '../storage/hours.ts'
 import type { AssistantRead, UsageEntry } from '../storage/index.ts'
 import { deletionCovers, type HourView, type ReadSpan, type Reader, type Sighting } from './reader.ts'
@@ -47,7 +47,7 @@ export class ModelError extends Error {
 }
 
 export interface AskModel {
-  // Shown in the log, as "Ask (<name>)".
+  // Used in diagnostics. Usage records keep the actual provider and model.
   name: string
   provider: string
   // onText, when the model streams, gets each piece of the answer as it arrives.
@@ -526,12 +526,12 @@ export async function ask(question: string, deps: AskDeps, limits: AskLimits, co
     }
   }
   if (original) deps = { ...deps, model: { ...original, run: (request, onText) => original.run({ ...request, beforeSend: unchanged }, onText) } }
-  const earlier = deps.model ? current(deps.reader, stamp, bounded(conversation)) : []
+  const earlier = deps.model ? current(deps.reader, stamp, conversation) : []
   if (!deps.model || earlier.length === 0) return { ...(await answer(question, deps, limits)), stamp }
   const model = deps.model
   const now = (deps.now ?? Date.now)()
   // What is sent is logged before it is sent; a deletion begun since the stamp refuses it.
-  const readId = deps.log.recordRead({ assistant: `Ask (${model.name})`, tool: earlier.some((e) => e.answer !== null) ? 'ask_followup' : 'ask_followup_questions', from_wall_ms: now, to_wall_ms: now, query: question }, stamp.deletions)
+  const readId = deps.log.recordRead({ assistant: 'Ask Daylens', tool: earlier.some((e) => e.answer !== null) ? 'ask_followup' : 'ask_followup_questions', from_wall_ms: now, to_wall_ms: now, query: question }, stamp.deletions)
   const bill = (b: Omit<AskReply, 'output'>) =>
     deps.log.recordUsage({ kind: 'answer', provider: model.provider, model: b.model, input_tokens: b.input_tokens, output_tokens: b.output_tokens, cost_micro_usd: b.cost_micro_usd, ref: `read:${readId}` })
   const sent = { question, now: askedOn(now), earlier: earlier.map((e) => ({ asked: askedOn(e.asked_at), question: e.question, ...(e.answer === null ? {} : { answer: e.answer }) })) }
@@ -722,7 +722,7 @@ async function answer(question: string, deps: AskDeps, limits: AskLimits): Promi
   ].map((app_id) => ({ app_id }))
   for (const site of new Set(sources.map((s) => siteOf(s.url)).filter((s): s is string => s !== null))) readSources.push({ site })
   const readId = deps.log.recordRead({
-    assistant: `Ask (${deps.model.name})`,
+    assistant: 'Ask Daylens',
     tool: 'ask',
     from_wall_ms: Math.min(...spans),
     to_wall_ms: Math.max(...spans),

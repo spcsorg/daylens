@@ -169,8 +169,8 @@ const K = {
   tiers: {
     segs: [[0, chrome, 'Pricing tiers draft – Claude'], [25, chrome, 'Per-seat or usage pricing? – Kestrel'], [35, chrome, 'Pricing tiers draft – Claude'], [50, chrome, 'Spring pricing memo – Google Docs']],
     written: {
-      title: 'Pricing tiers with Claude',
-      summary: 'You drafted the pricing tiers with Claude, going back to Kestrel’s post on per-seat or usage pricing.',
+      title: 'Drafted the pricing tiers',
+      summary: 'You drafted the pricing tiers and checked Kestrel’s comparison of per-seat and usage pricing.',
       detail: 'About 40 minutes on the tiers draft and 10 rereading the Kestrel post, then 10 minutes in the memo.',
     },
   },

@@ -96,7 +96,8 @@ export function AssistantsTab() {
   }
 
   const entries = [
-    ...(log?.reads ?? []).map((r) => ({ key: `r${r.id}`, at: r.at_wall_ms, who: r.assistant, text: readText(r) })),
+    // Older Ask entries named the model. Keep third-party assistants' own names.
+    ...(log?.reads ?? []).map((r) => ({ key: `r${r.id}`, at: r.at_wall_ms, who: r.tool === 'ask' || r.tool.startsWith('ask_followup') ? 'Ask Daylens' : r.assistant, text: readText(r) })),
     ...(log?.requests ?? []).map((r) => ({ key: `q${r.id}`, at: r.at_wall_ms, who: r.assistant, text: `Asked to ${describeRequest(r.change).replace(/^./, (c) => c.toLowerCase())} · ${OUTCOME[r.state]}` })),
   ].sort((a, b) => b.at - a.at)
 

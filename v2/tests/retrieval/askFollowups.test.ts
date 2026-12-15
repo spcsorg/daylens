@@ -3,7 +3,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import path from 'node:path'
-import { bounded, EARLIER_LIMIT, type Earlier } from '../../app/shared/conversation.ts'
+import type { Earlier } from '../../app/shared/conversation.ts'
 import { DB_FILE } from '../../capture/store.ts'
 import { AssistantStore } from '../../retrieval/assistantStore.ts'
 import { ask, AskError, ModelError, RESOLVE_PROMPT, RESOLVE_SCHEMA, RESOLVED_MAX_CHARS, type AskLog, type AskModel, type AskReply, type AskRequest } from '../../retrieval/ask.ts'
@@ -138,15 +138,13 @@ test('earlier exchanges keep the day they were asked on, so a retry after midnig
   s.close()
 })
 
-test('only the latest exchanges are sent, each cut short, and a rewrite that is too long or not text fails as Ask’s error, with its usage kept', async () => {
+test('every exchange is sent whole, and a rewrite that is too long or not text fails as Ask’s error, with its usage kept', async () => {
   const s = setup()
-  const many = Array.from({ length: EARLIER_LIMIT.exchanges + 3 }, (_, i) => s.said(`${BUDGET} ${i}`, `${i} `.repeat(5000)))
-  assert.equal(bounded(many).length, EARLIER_LIMIT.exchanges)
+  const many = Array.from({ length: 6 }, (_, i) => s.said(`${BUDGET} ${i}`, `${i} `.repeat(5000)))
   const f = model((rec) => ({ question: rec.question }))
   await s.run('How long did that take?', f.m, many)
   const sent = f.rewrites()[0]!.earlier
-  assert.deepEqual(sent.map((e) => e.question), many.slice(-EARLIER_LIMIT.exchanges).map((e) => e.question))
-  assert.ok(sent.every((e) => e.answer!.length <= EARLIER_LIMIT.chars))
+  assert.deepEqual(sent.map((e) => [e.question, e.answer]), many.map((e) => [e.question, e.answer]))
   const before = s.usage().length
   for (const bad of [{ question: 'x'.repeat(RESOLVED_MAX_CHARS + 1) }, { question: 5 }, { question: '  ' }, null]) {
     const g = model(() => bad)

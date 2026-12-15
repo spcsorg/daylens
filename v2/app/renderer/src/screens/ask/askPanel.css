@@ -1,0 +1,238 @@
+/* Ask Daylens as a 360px panel at the window's right edge, measured from Figma 07 Today · Ask Daylens edit (27:663). */
+.ask-panel {
+  --ask-ink: #122b47;
+  --ask-secondary: #405a74;
+  --ask-muted: #566c83;
+  --ask-bubble: #ecf4ff;
+  --ask-action: #1565d8;
+  --ask-focus: #437cef;
+  --ask-line: #dde7f1;
+  --ask-border: #c1d2e5;
+  --ask-surface: #ffffff;
+  position: relative;
+  width: 360px;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 40px var(--space-16) var(--space-16);
+  background: var(--ask-surface);
+  border-left: 1px solid var(--ask-line);
+  color: var(--ask-ink);
+}
+
+.ask-overlay .ask-panel {
+  position: absolute;
+  inset: 0 0 0 auto;
+  z-index: 1;
+  box-shadow: -4px 0 16px rgb(18 43 71 / 0.08);
+}
+
+:root[data-theme='dark'] .ask-panel {
+  --ask-ink: var(--text);
+  --ask-secondary: var(--text-2);
+  --ask-muted: var(--text-3);
+  --ask-bubble: var(--bg-hover);
+  --ask-action: #437cef;
+  --ask-line: var(--line);
+  --ask-border: var(--line-strong);
+  --ask-surface: var(--bg-window);
+}
+
+/* The panel's top edge drags the window like the screen beside it; Windows draws its controls over this strip. */
+.ask-panel::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  height: 36px;
+  -webkit-app-region: drag;
+}
+
+.ask-panel-head {
+  display: flex;
+  align-items: center;
+  padding: 0 0 var(--space-12) var(--space-4);
+  flex: none;
+}
+
+.ask-panel-title {
+  flex: 1;
+  min-width: 0;
+  font: 600 14px/normal var(--sans);
+}
+
+.ask-panel-close {
+  width: 28px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 7px;
+  color: var(--ask-secondary);
+  -webkit-app-region: no-drag;
+  transition: background-color var(--quick) var(--ease);
+}
+
+.ask-panel-close:hover {
+  background: var(--ask-bubble);
+}
+
+.ask-panel :focus-visible:not(.ask-field) {
+  outline: 2px solid var(--ask-focus);
+  outline-offset: 2px;
+}
+
+.ask-panel .scroll.ask-scroll {
+  margin-right: calc(-1 * var(--space-12));
+  padding: var(--space-8) var(--space-12) var(--space-8) 0;
+  scrollbar-width: thin;
+  mask-image: linear-gradient(transparent, #000 var(--space-8));
+}
+
+.ask-panel .ask-start {
+  padding: var(--space-12) var(--space-4);
+  gap: var(--space-12);
+}
+
+.ask-panel .ask-start-lede {
+  color: var(--ask-secondary);
+  font: 400 13.5px/21px var(--sans);
+  letter-spacing: normal;
+}
+
+.ask-panel .ask-suggestion {
+  padding: var(--space-8) var(--space-12);
+  font: 400 13.5px/20px var(--sans);
+  color: var(--ask-ink);
+  background: var(--ask-surface);
+  border-color: var(--ask-line);
+}
+
+.ask-panel .ask-suggestion:hover {
+  background: var(--ask-bubble);
+}
+
+.ask-panel .ask-thread,
+.ask-panel .ask-exchange {
+  gap: 14px;
+}
+
+.ask-panel .bubble {
+  font: 400 13.5px/21px var(--sans);
+  color: var(--ask-ink);
+}
+
+.ask-panel .bubble.mine {
+  max-width: 296px;
+  margin: 0;
+  padding: var(--space-8) var(--space-12);
+  border-radius: 14px;
+  background: var(--ask-bubble);
+  line-height: 20px;
+}
+
+/* Daylens's words sit on the panel itself, not in a bubble. */
+.ask-panel .bubble.theirs {
+  max-width: none;
+  padding: 0 var(--space-4);
+  border-radius: 0;
+  background: none;
+}
+
+.ask-panel .bubble.theirs.problem,
+.ask-panel .bubble.theirs.ask-nokey {
+  width: auto;
+  padding: var(--space-8) var(--space-12);
+  border-radius: 14px;
+}
+
+.ask-panel .bubble.theirs.problem {
+  background: var(--danger-soft);
+}
+
+.ask-panel .bubble.theirs.ask-nokey {
+  background: var(--ask-bubble);
+}
+
+.ask-panel .typing {
+  padding: var(--space-8) var(--space-4);
+}
+
+.ask-panel .ask-card {
+  width: 100%;
+  margin: 0;
+  border-color: var(--ask-line);
+  border-radius: 12px;
+}
+
+.ask-panel .ask-found-row .source-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+/* Where an answer came from, as the link under it in 12b: an hour opens in Today, a page in the browser. */
+.ask-panel .ask-sources {
+  max-width: none;
+  margin: 0;
+  padding: 0 var(--space-4);
+  gap: var(--space-4) var(--space-12);
+}
+
+.ask-panel .ask-chip {
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  font: 500 12.5px/normal var(--sans);
+  color: var(--ask-action);
+}
+
+.ask-panel .ask-chip svg {
+  display: none;
+}
+
+.ask-panel .ask-chip:hover {
+  background: none;
+  text-decoration: underline;
+}
+
+.ask-panel .ask-actions {
+  margin: 0;
+}
+
+/* The composer: 48 high, 16 radius, 32 send button, the same everywhere (Figma Composer 24:69). */
+.ask-panel .ask-bottom {
+  padding: 0;
+}
+
+.ask-panel .ask-field {
+  height: 48px;
+  border-radius: 16px;
+  border: 1px solid var(--ask-border);
+  background: var(--ask-surface);
+  box-shadow: 0 2px 6px rgb(18 43 71 / 0.05);
+  padding: 0 48px 0 14px;
+  font: 400 13.5px/normal var(--sans);
+  color: var(--ask-ink);
+}
+
+.ask-panel .ask-field::placeholder {
+  color: var(--ask-muted);
+}
+
+.ask-panel .ask-field:focus {
+  border-color: var(--ask-focus);
+}
+
+.ask-panel .ask-send {
+  background: var(--ask-action);
+  color: #ffffff;
+}
+
+.ask-panel .ask-send:disabled {
+  background: var(--ask-line);
+  color: var(--ask-muted);
+}

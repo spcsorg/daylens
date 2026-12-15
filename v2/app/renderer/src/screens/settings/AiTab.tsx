@@ -1,4 +1,4 @@
-// Settings › AI: the person's own Anthropic key, which writes their hours and answers Ask.
+// Settings › AI: the person's own Anthropic key for hourly summaries and Ask Daylens.
 import { useEffect, useState } from 'react'
 import type { AiStatus } from '../../../../shared/ai.ts'
 import { act } from '../../lib/api.ts'
@@ -9,7 +9,7 @@ import './ai.css'
 
 // Settings › Recording & privacy shows this.
 export const WHAT_GOES_TO_AI =
-  'When you ask a question, only the parts of your record it needs, and for a follow-up your last few questions and answers. When an hour is written, that hour’s apps, window and page titles, and times. Your record stays on this computer.'
+  'Ask Daylens sends Anthropic your question and relevant activity. For follow-ups it also sends the earlier questions and answers in this chat. Hourly summaries use that hour’s apps, window and page titles, and times.'
 
 const KEYS_URL = 'https://console.anthropic.com/settings/keys'
 
@@ -89,7 +89,7 @@ export function AiTab() {
   return (
     <div className="settings-group">
       {status.saved ? (
-        <Row label="Anthropic API key" detail={note ?? 'Saved. Claude Opus 5.5 writes your hours and answers Ask.'}>
+        <Row label="Anthropic API key" detail={note ?? 'Saved. Hourly summaries and Ask Daylens use this key.'}>
           <div className="settings-actions">
             <Button
               disabled={testing}
@@ -118,7 +118,7 @@ export function AiTab() {
         <div className="settings-row settings-key">
           <div className="settings-row-text">
             <span className="settings-row-label">Anthropic API key</span>
-            <span className="settings-row-detail">With your key, Claude writes each hour and answers Ask. Without one, hours show what Daylens recorded and nothing is sent.</span>
+            <span className="settings-row-detail">Your key enables hourly summaries and answers from Ask Daylens. Without one, hours show what Daylens recorded and nothing is sent.</span>
           </div>
           <KeyForm onSaved={load} />
         </div>

@@ -73,9 +73,8 @@ export async function welcomeSignIn(d: Daylens): Promise<void> {
   await d.window.reload()
 }
 
-// The window's content at the fixtures' size, measured from inside the page.
-export async function sized(d: Daylens): Promise<void> {
-  const { width, height } = fixtures.window
+// The window's content at the fixtures' size, or the one given, measured from inside the page.
+export async function sized(d: Daylens, { width, height } = fixtures.window): Promise<void> {
   // macOS can restore the launch size while the window is first appearing.
   await expect.poll(() => d.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.isVisible())).toBe(true)
   await expect.poll(async () => {
@@ -100,7 +99,7 @@ export async function shows(where: Locator, texts: string[]): Promise<void> {
   for (const text of texts) await expect(where).toContainText(text, { useInnerText: true })
 }
 
-export async function screen(window: Page, name: 'Today' | 'Apps' | 'Ask' | 'Settings'): Promise<void> {
+export async function screen(window: Page, name: 'Today' | 'Apps' | 'Ask Daylens' | 'Settings'): Promise<void> {
   await window.getByRole('navigation').getByRole('button', { name, exact: true }).click()
 }
 

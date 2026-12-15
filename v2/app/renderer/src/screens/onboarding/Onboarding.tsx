@@ -204,12 +204,12 @@ function Morning({ onBack, onDone }: { onBack?: () => void; onDone: () => void }
         </p>
         <div className="ob-card">
           <div className="ob-row ob-stack">
-            <span className="ob-label">Write these hours with Claude</span>
+            <span className="ob-label">Hourly summaries and Ask Daylens</span>
             {keySaved ? (
-              <span className="ob-detail">Saved. Claude writes each hour a few minutes after it ends, and answers Ask.</span>
+              <span className="ob-detail">Key saved. Ask Daylens is ready. Each hour’s summary appears a few minutes after it ends.</span>
             ) : (
               <>
-                <span className="ob-detail">Add your Anthropic API key, or skip it: hours then show what Daylens recorded, and nothing is sent.</span>
+                <span className="ob-detail">Add your Anthropic API key to send relevant activity and your conversation to Anthropic. Skip this to keep everything on this computer.</span>
                 <KeyForm onSaved={() => setKeySaved(true)} />
               </>
             )}

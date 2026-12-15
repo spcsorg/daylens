@@ -19,7 +19,7 @@ export function Sidebar({ screen, onScreen, paused }: { screen: Screen; onScreen
     <nav className="sidebar">
       {place('today', 'today', 'Today')}
       {place('apps', 'apps', 'Apps')}
-      {place('ask', 'ask', 'Ask')}
+      {place('ask', 'ask', 'Ask Daylens')}
       <div className="spacer" />
       {paused && <PausedNotice />}
       {place('settings', 'settings', 'Settings')}
