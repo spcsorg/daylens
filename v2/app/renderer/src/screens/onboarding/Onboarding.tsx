@@ -9,6 +9,7 @@ import { useToast } from '../../ui/overlays.tsx'
 import { AppIcon } from '../../ui/records.tsx'
 import { errorText } from '../../ui/status.tsx'
 import { KeyForm } from '../settings/AiTab.tsx'
+import { Welcome } from './Welcome.tsx'
 import './onboarding.css'
 
 function StatusIcon({ state }: { state: 'waiting' | 'allowed' | 'off' }) {
@@ -33,21 +34,33 @@ function StatusIcon({ state }: { state: 'waiting' | 'allowed' | 'off' }) {
   )
 }
 
-/** Window-title permission, then the user's own hours so far, then Today. */
+const ENTERPRISE = import.meta.env.VITE_DAYLENS_ENTERPRISE === '1'
+
+/**
+ * Window-title permission, then the user's own hours so far, then Today. Enterprise builds open on the welcome steps
+ * instead, ask for the permission only while it is still missing, and go straight to Today after it.
+ */
 export function Onboarding({ shell, onDone }: { shell: ShellState | null; onDone: () => void }) {
-  const [step, setStep] = useState<'permission' | 'morning'>('permission')
+  const [step, setStep] = useState<'welcome' | 'permission' | 'morning'>(ENTERPRISE ? 'welcome' : 'permission')
   const [visited, setVisited] = useState(false)
   const allowed = shell?.helper.accessibility === 'granted'
   const notApplicable = shell?.helper.accessibility === 'not_applicable'
   const toast = useToast()
+  const finish = async () => {
+    const r = await act({ a: 'onboarded' })
+    if (!r.ok) return toast({ text: errorText(r.error), error: true })
+    onDone()
+  }
+  const afterPermission = () => (ENTERPRISE ? void finish() : setStep('morning'))
   useEffect(() => {
-    if (notApplicable) setStep('morning')
-  }, [notApplicable])
+    if (notApplicable && step === 'permission') afterPermission()
+  }, [notApplicable, step])
   // The drag tile closes once access arrives; it turns green by itself.
   useEffect(() => {
     if (allowed) setVisited(false)
   }, [allowed])
   if (shell?.capture_error === 'no_helper') return <NoRecording onDone={onDone} />
+  if (ENTERPRISE && step === 'welcome') return <Welcome onDone={() => (allowed || notApplicable ? finish() : setStep('permission'))} />
   if (step === 'morning') return <Morning onBack={notApplicable ? undefined : () => setStep('permission')} onDone={onDone} />
   const openSettings = async () => {
     const r = await act({ a: 'open_settings_privacy' })
@@ -72,7 +85,7 @@ export function Onboarding({ shell, onDone }: { shell: ShellState | null; onDone
         <p className="ob-detail">Pause or delete any time from the menu bar.</p>
         <div className="ob-actions">
           {allowed ? (
-            <Button kind="primary" size="large" enter onClick={() => setStep('morning')}>
+            <Button kind="primary" size="large" enter onClick={afterPermission}>
               Continue
             </Button>
           ) : (
@@ -81,7 +94,7 @@ export function Onboarding({ shell, onDone }: { shell: ShellState | null; onDone
                 Open System Settings
               </Button>
               {visited && (
-                <Button size="large" onClick={() => setStep('morning')}>
+                <Button size="large" onClick={afterPermission}>
                   Continue without
                 </Button>
               )}

@@ -9,6 +9,20 @@ These decisions take precedence over the earlier draft below.
 - Postgres limits member and direct client assignment rows to an admin’s scope. The client catalogue remains available to admins across the firm. In the directory, an organisation admin sees all active clients. A team admin sees only active clients directly assigned to active people in scope. Project assignments stay separate.
 - The directory shows an employee’s named approver only when that person is an active Approver in the admin’s scope.
 
+### Windows desktop build
+
+From `v2/` on Windows x64, run `npm ci` and `npm run build:sqlite`. In PowerShell, build Enterprise and check the welcome flow with invented data.
+
+```powershell
+$env:VITE_DAYLENS_ENTERPRISE = '1'
+npm run app:build
+npm run e2e -- enterprise- --output build/e2e/windows-enterprise
+```
+
+Keep the flag set for `npm run app:package -- --dir` because packaging rebuilds the renderer. For an MSIX, follow the [Windows Store build](operations/windows-store.md) with the same flag. To return to the personal build, run `Remove-Item Env:VITE_DAYLENS_ENTERPRISE` and `npm run app:build`.
+
+---
+
 Version 0.1, 27 Nov 2026. Owner: Christian Tonny. Status: draft for the dev team.
 
 Targets: public beta Tue 29 Dec 2026, general launch Tue 26 Jan 2027. Launch customer: Andersen Rwanda.
