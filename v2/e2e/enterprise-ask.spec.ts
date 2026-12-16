@@ -1,6 +1,7 @@
 // Daylens Enterprise: Ask Daylens opens as a panel beside Today (Figma 07), Today stays where it was, and a follow-up
 // carries the whole conversation before it. Runs only on a build made with VITE_DAYLENS_ENTERPRISE=1.
 import { test, expect } from '@playwright/test'
+import type { DayView } from '../app/shared/types.ts'
 import { close, launch, shows, sized, takeErrors } from './daylens.ts'
 import fixtures from './fixtures.json' with { type: 'json' }
 
@@ -55,6 +56,59 @@ test('Ask Daylens opens beside Today, answers a follow-up, and closes with Today
     await toggle.click()
     await panel.getByRole('button', { name: 'Close Ask Daylens', exact: true }).click()
     await expect(panel).toHaveCount(0)
+    expect(takeErrors(d)).toEqual([])
+  } finally {
+    await close(d)
+  }
+})
+
+test('Ask previews, applies and undoes edits to the Zoom call and pricing memo', async () => {
+  const d = await launch()
+  try {
+    await sized(d, FIGMA)
+    const panel = d.window.getByRole('complementary', { name: 'Ask Daylens' })
+    const field = panel.getByRole('textbox', { name: 'Ask Daylens' })
+    const shot = async (name: string) => test.info().attach(name, {
+      body: await d.window.screenshot({ path: test.info().outputPath(name + '.png'), animations: 'disabled', scale: 'css' }), contentType: 'image/png',
+    })
+    const read = (start: number) => d.window.evaluate(async start => {
+      const { daylens } = window as unknown as { daylens: { query(q: { q: 'day'; date: string }): Promise<DayView> } }
+      const day = await daylens.query({ q: 'day', date: '2031-03-04' })
+      const { title, summary, edited } = day.hours.find(hour => hour.start_ms === start)!
+      return { title, summary, edited }
+    }, start)
+    const call = ONE_PM - 2 * 3_600_000
+    const memo = ONE_PM - 3 * 3_600_000
+    for (const [start, question, change] of [
+      [call, 'Add Aline from Nyungwe to the 11:00 call', 'Aline from Nyungwe joined the call.'],
+      [memo, 'Assign the 10:00 block to client Nyungwe and project Audit', 'Client: Nyungwe · Project: Audit'],
+    ] as const) {
+      const block = d.window.locator(`.ent-block[data-hour="${start}"]`)
+      await block.scrollIntoViewIfNeeded()
+      const before = await read(start)
+      expect(before.edited).toBe(false)
+      expect(before.summary).toContain(start === call ? 'Zoom' : 'spring pricing memo')
+      const summary = (start === call ? [before.summary, change] : [change, before.summary]).join('\n')
+      await field.fill(question)
+      await field.press('Enter')
+      const reply = panel.locator('.ask-exchange').last()
+      await expect(reply.getByText('Preview', { exact: true })).toBeVisible()
+      await expect(reply.locator('.ask-edit-summary')).toHaveText(summary)
+      expect(await read(start)).toEqual(before)
+      if (start === call) await shot('edit-preview')
+
+      await reply.getByRole('button', { name: 'Apply', exact: true }).click()
+      await expect(reply.getByText('Hour updated', { exact: true })).toBeVisible()
+      await expect(block).toContainText(change)
+      await expect.poll(() => read(start)).toEqual({ ...before, summary, edited: true })
+      if (start === call) await shot('edit-applied')
+
+      await reply.getByRole('button', { name: 'Undo', exact: true }).click()
+      await expect(reply.getByText('Edit undone', { exact: true })).toBeVisible()
+      await expect(block).not.toContainText(change)
+      await expect.poll(() => read(start)).toEqual(before)
+      if (start === call) await shot('edit-undone')
+    }
     expect(takeErrors(d)).toEqual([])
   } finally {
     await close(d)

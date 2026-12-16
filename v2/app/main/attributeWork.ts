@@ -1,6 +1,7 @@
 import type { Span } from '../reader/queries.ts'
 import type { DayBlock, SyncConfig } from '../shared/desktopSync.ts'
 import type { DayView, HourRow } from '../shared/types.ts'
+import { readAssignment } from '../shared/workEdit.ts'
 
 export interface AttributionCorrection {
   match: 'title' | 'site' | 'app'
@@ -18,6 +19,21 @@ const host = (s: string) => fold(s).replace(/^@/, '').replace(/\.+$/, '')
 function within(site: string, domain: string): boolean {
   const suffix = host(domain)
   return !!suffix && (site === suffix || site.endsWith('.' + suffix))
+}
+
+// An unresolved correction must not fall through to the guess it was meant to replace.
+function editedAssignment(config: SyncConfig, summary: string | null) {
+  if (!summary) return
+  const edit = readAssignment(summary)
+  if (!edit) return /^(client|project)\s*:/i.test(summary) ? unassigned : undefined
+  const client = edit.client && fold(edit.client)
+  const project = edit.project && fold(edit.project)
+  const clients = client ? config.clients.filter((c) => fold(c.name) === client) : config.clients
+  if (client && clients.length !== 1) return unassigned
+  if (!project) return client ? { clientId: clients[0]!.id, projectId: null, confidence: 1 } : unassigned
+  const matches = config.projects.filter((p) => fold(p.name) === project && clients.some((c) => c.id === p.clientId))
+  if (matches.length !== 1) return unassigned
+  return { clientId: matches[0]!.clientId, projectId: matches[0]!.id, confidence: 1 }
 }
 
 function matcher(config: SyncConfig, corrections: readonly AttributionCorrection[]) {
@@ -81,6 +97,7 @@ export function daySnapshot(day: DayView, config: SyncConfig, corrections: reado
     if (hour.gap || hour.from_history) continue
     const label = hour.edited ? display(hour.title, 2048) : null
     const summary = hour.edited ? display(hour.summary, 8192) : null
+    const assignment = hour.edited ? editedAssignment(config, hour.summary) : undefined
     const until = Math.min(hour.end_ms, hour.recorded_until_ms ?? hour.end_ms)
     for (const span of ordered ?? totals(hour)) {
       const startMs = Math.max(hour.start_ms, span.s, cursor)
@@ -90,7 +107,7 @@ export function daySnapshot(day: DayView, config: SyncConfig, corrections: reado
       const app = span.app_name === span.app_id || /[\\/:@]|\.\w+$/.test(span.app_name) ? null : display(span.app_name, 512)
       const site = host(span.site ?? '')
       const title = span.title ?? ''
-      const match = attribute(title, app ?? '', site, [label, summary].join('\n'))
+      const match = assignment ?? attribute(title, app ?? '', site, [label, summary].join('\n'))
       const description = label || activity(app ?? '', site, title)
       const prev = blocks.at(-1)
       if (prev && prev.startMs >= hour.start_ms && prev.endMs === startMs && prev.app === app && prev.label === description &&

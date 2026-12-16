@@ -3,8 +3,9 @@
 // screen of its own or, in Daylens Enterprise, as a panel beside the screen you are on.
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { askFailure, type Citation, type Statement, type Visual } from '../../../../shared/ai.ts'
+import { isWorkEdit, proposeWorkEdit, readAssignment } from '../../../../shared/workEdit.ts'
 import { act, bridge, query } from '../../lib/api.ts'
-import { hourLabel, seenAt } from '../../lib/format.ts'
+import { dateKey, hourLabel, seenAt } from '../../lib/format.ts'
 import { Button, IconButton } from '../../ui/controls.tsx'
 import { Icon } from '../../ui/Icon.tsx'
 import { useToast } from '../../ui/overlays.tsx'
@@ -39,11 +40,22 @@ function update(id: number, f: (t: Turn) => Turn): void {
   if (index >= 0) setTurns(turns.with(index, f(turns[index]!)))
 }
 
-async function send(ask: string | Turn): Promise<void> {
+async function send(ask: string | Turn, editDate?: string | null): Promise<void> {
   const id = nextId++
   const started = beginTurn(turns, id, ask)
   if (!started) return
   const { question, asked_at, earlier } = started
+  if (editDate !== undefined && isWorkEdit(question)) {
+    started.next.at(-1)!.edit = { busy: true }
+    setTurns(started.next)
+    try {
+      const preview = editDate ? proposeWorkEdit(question, await query({ q: 'day', date: editDate })) : 'Open a day in Today to edit a block.'
+      update(id, t => ({ ...t, edit: typeof preview === 'string' ? { message: preview } : { preview } }))
+    } catch {
+      update(id, t => ({ ...t, edit: { message: 'I couldn’t read this day. Try again.' } }))
+    }
+    return
+  }
   setTurns(started.next)
   const off = bridge.onReader((e) => {
     if (e.e === 'ask' && e.ask_id === id) update(id, (t) => ({ ...t, streamed: [...t.streamed, e.statement] }))
@@ -83,7 +95,7 @@ export function Ask({ onOpenHour }: { onOpenHour: (start: number) => void }) {
   )
 }
 
-export function Conversation({ onOpenHour, suggestionCount, sendIcon }: { onOpenHour: (start: number) => void; suggestionCount?: number; sendIcon: ReactNode }) {
+export function Conversation({ onOpenHour, suggestionCount, sendIcon, editDate }: { onOpenHour: (start: number) => void; suggestionCount?: number; sendIcon: ReactNode; editDate?: string | null }) {
   const thread = useSyncExternalStore(subscribe, () => turns)
   const [text, setText] = useState('')
   const scroller = useRef<HTMLDivElement>(null)
@@ -99,7 +111,7 @@ export function Conversation({ onOpenHour, suggestionCount, sendIcon }: { onOpen
     setText('')
     input.current?.focus()
     pinned.current = true
-    void send(question)
+    void send(question, editDate)
   }
 
   // Follow the newest message as it grows, unless the person has scrolled up to read.
@@ -144,7 +156,7 @@ export function Conversation({ onOpenHour, suggestionCount, sendIcon }: { onOpen
         ) : (
           <div className="ask-thread">
             {thread.map((t) => (
-              <Exchange key={t.id} turn={t} onOpenHour={onOpenHour} onRetry={() => void send(t)} />
+              t.edit ? <EditExchange key={t.id} turn={t} date={editDate} /> : <Exchange key={t.id} turn={t} onOpenHour={onOpenHour} onRetry={() => void send(t)} />
             ))}
             {lastNoKey && <NoKey onSaved={() => void send(lastNoKey)} />}
           </div>
@@ -170,6 +182,53 @@ export function Conversation({ onOpenHour, suggestionCount, sendIcon }: { onOpen
         </form>
       </div>
     </>
+  )
+}
+
+function EditExchange({ turn, date }: { turn: Turn; date: string | null | undefined }) {
+  const edit = turn.edit!
+  const { preview, busy, message, editId } = edit
+  const current = preview && dateKey(new Date(preview.start_ms)) === date
+  const set = (next: Turn['edit']) => update(turn.id, t => ({ ...t, edit: next }))
+  const save = async () => {
+    if (!preview || busy || !date || !current) return
+    const { start_ms, title, summary } = preview
+    set({ ...edit, busy: true })
+    try {
+      if (editId === undefined) {
+        const latest = proposeWorkEdit(turn.question, await query({ q: 'day', date }))
+        if (typeof latest === 'string' || latest.start_ms !== start_ms || latest.title !== title || latest.before !== preview.before || latest.summary !== summary) {
+          return set({ message: 'This hour changed. Ask again to see a fresh preview.' })
+        }
+      } else if ((await query({ q: 'hour', start_ms })).edit_id !== editId) {
+        return set({ message: 'This edit is no longer the latest. Check the hour in Today.' })
+      }
+      if (!turns.some(t => t.id === turn.id)) return
+      const result = await act(editId === undefined ? { a: 'edit_hour', start_ms, summary } : { a: 'undo_hour_edit', start_ms, edit_id: editId })
+      if (!result.ok) return set({ ...edit, message: errorText(result.error) })
+      if (editId !== undefined) return set({ message: 'Edit undone' })
+      set({ preview, editId: (result.result as { edit_id: number }).edit_id, message: 'Hour updated' })
+    } catch {
+      set({ ...edit, message: 'I couldn’t change that hour. Try again.' })
+    }
+  }
+  return (
+    <div className="ask-exchange">
+      <div className="bubble mine">{turn.question}</div>
+      <div className="bubble theirs ask-edit" aria-live="polite">
+        <strong>{message ?? (preview ? 'Preview' : 'Checking the day…')}</strong>
+        {preview && <>
+          <div>{seenAt(preview.start_ms)} · {preview.title}</div>
+          <div className="ask-edit-summary">{preview.summary}</div>
+          {readAssignment(preview.summary) && <small>Daylens matches exact names when you sync. Unclear matches stay unassigned.</small>}
+          {current ? (
+            <Button kind={editId === undefined ? 'primary' : 'secondary'} loading={busy} onClick={() => void save()}>
+              {editId === undefined ? 'Apply' : 'Undo'}
+            </Button>
+          ) : <small>Return to this day to change the hour.</small>}
+        </>}
+      </div>
+    </div>
   )
 }
 

@@ -150,6 +150,25 @@
   background: var(--danger-soft);
 }
 
+.ask-panel .bubble.theirs.ask-edit {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-8);
+  padding: var(--space-12);
+  border: 1px solid var(--ask-line);
+  border-radius: 12px;
+}
+
+.ask-edit-summary {
+  white-space: pre-line;
+  color: var(--ask-secondary);
+}
+
+.ask-edit small {
+  color: var(--ask-muted);
+  font: 400 12px/17px var(--sans);
+}
+
 .ask-panel .bubble.theirs.ask-nokey {
   background: var(--ask-bubble);
 }

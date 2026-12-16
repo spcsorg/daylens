@@ -1,6 +1,7 @@
 // Ask's thread, as data: what a question carries of the conversation before it, and what a correction leaves of it.
 import type { AskResult, Statement } from '../../../../shared/ai.ts'
 import type { Earlier } from '../../../../shared/conversation.ts'
+import type { WorkEdit } from '../../../../shared/workEdit.ts'
 
 export interface Turn {
   id: number
@@ -12,6 +13,7 @@ export interface Turn {
   stale: boolean
   // Since a correction: the exchange as it was answered, carried on without its answer.
   outdated: Earlier | null
+  edit?: { preview?: WorkEdit; busy?: boolean; message?: string; editId?: number }
 }
 
 /** The exchange a turn adds to the conversation: one the person saw answered, or saw search results for. */
@@ -41,6 +43,7 @@ export function beginTurn(turns: readonly Turn[], id: number, ask: string | Turn
 /** After a correction every answer may be wrong, so none is shown or carried; the questions stay. */
 export function corrected(turns: readonly Turn[]): Turn[] {
   return turns.map((t) => {
+    if (t.edit) return t
     const e = exchange(t)
     return { ...t, outdated: e && { ...e, answer: null }, result: null, streamed: [], error: null, stale: true }
   })
