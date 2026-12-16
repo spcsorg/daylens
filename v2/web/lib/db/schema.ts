@@ -46,7 +46,7 @@ export const members = pgTable(
   ],
 );
 
-/** Dev sign-in sessions now; the same shape as Auth.js database sessions, so its adapter can own them later. */
+/** Local sample sign-ins only. Clerk manages work sessions. */
 export const sessions = pgTable("sessions", {
   sessionToken: text().primaryKey(),
   memberId: memberId(),

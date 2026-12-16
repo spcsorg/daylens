@@ -1,16 +1,49 @@
-import { devSignInEnabled, signInChoices } from "@/lib/auth";
+import { SignOutButton } from "@clerk/nextjs";
+import { redirect } from "next/navigation";
+import { devSignInEnabled, signInChoices, webIdentity } from "@/lib/auth";
+import { webSignIn } from "@/lib/web-config";
 import { roleLabel } from "@/lib/domain/model";
 import { initials } from "@/lib/format";
 import { signIn } from "../actions";
 import { Empty } from "../ui/parts";
+import { WorkEmail } from "./WorkEmail";
+import "./work-email.css";
 
 export const dynamic = "force-dynamic";
 
 export default async function SignIn() {
+  const web = webSignIn();
+  if (web) {
+    const identity = await webIdentity(web);
+    if (identity?.status === 200) redirect("/overview");
+    const unavailable = identity?.status === 503;
+    return (
+      <main className="welcome web-login">
+        <div className="wl-left">
+          <span role="img" aria-label="Daylens" className="login-logo" />
+          <div className="wl-spacer" />
+          {identity ? (
+            <div className="wl-content">
+              <div className="wl-heading">
+                <h1>{unavailable ? "We couldn’t check your access" : "You don’t have access"}</h1>
+                <p>{unavailable ? "Try again in a moment." : "Ask your admin to add your work email to Daylens."}</p>
+              </div>
+              <div className="wl-actions">
+                {unavailable && <form><button className="btn primary">Try again</button></form>}
+                <SignOutButton redirectUrl="/sign-in"><button className="btn primary">Sign out</button></SignOutButton>
+              </div>
+            </div>
+          ) : <WorkEmail />}
+          <div className="wl-spacer" />
+        </div>
+        <div className="wl-stage" aria-hidden="true" />
+      </main>
+    );
+  }
   if (!devSignInEnabled()) {
     return (
       <main className="signin">
-        <Empty lede="Sign-in isn’t set up here" line="Dev sign-in is turned off on this server." />
+        <Empty lede="Sign-in isn’t set up here" line="Contact your Daylens admin." />
       </main>
     );
   }

@@ -1,6 +1,7 @@
-import { createClerkClient } from "@clerk/backend";
+import { createClerkClient, type ClerkClient } from "@clerk/backend";
 import { isClerkAPIResponseError, TokenVerificationErrorReason as Reason } from "@clerk/backend/errors";
 import { parsePublishableKey } from "@clerk/shared/keys";
+import type { JwtPayload } from "@clerk/shared/types";
 import { and, eq, sql } from "drizzle-orm";
 import { appDb } from "./db/client";
 import { members, orgs } from "./db/schema";
@@ -9,11 +10,11 @@ import type { Role } from "./domain/model";
 const origin = "daylens://app";
 const unavailable = new Set(["unexpected-error", Reason.InvalidSecretKey, Reason.JWKFailedToResolve, Reason.RemoteJWKFailedToLoad, Reason.RemoteJWKInvalid, Reason.RemoteJWKMissing]);
 
-type DesktopMember = { memberId: string; orgId: string; name: string; email: string; orgName: string; role: Role };
-type DesktopIdentity = { status: 200; member: DesktopMember } | { status: 401 | 403 | 503 };
+type WorkMember = { memberId: string; orgId: string; name: string; email: string; orgName: string; role: Role };
+type WorkIdentity = { status: 200; member: WorkMember } | { status: 401 | 403 | 503 };
 
 /** Desktop requests use only the signed-in person's token. A matching email never links a new identity. */
-export async function authenticateDesktop(request: Request): Promise<DesktopIdentity> {
+export async function authenticateDesktop(request: Request): Promise<WorkIdentity> {
   const token = /^Bearer ([\w-]+\.[\w-]+\.[\w-]+)$/i.exec(request.headers.get("authorization") ?? "")?.[1];
   if (!token || request.headers.get("origin") !== origin) return { status: 401 };
 
@@ -28,9 +29,16 @@ export async function authenticateDesktop(request: Request): Promise<DesktopIden
     const bearer = new Request(new URL("/", request.url), { headers: { Authorization: `Bearer ${token}` } });
     const state = await clerk.authenticateRequest(bearer, { acceptsToken: "session_token", issuer, authorizedParties: [origin] });
     if (!state.isAuthenticated) return { status: unavailable.has(state.reason) ? 503 : 401 };
-    const claims = state.toAuth().sessionClaims;
-    if (!claims?.sid || !claims.sub || claims.iss !== issuer || claims.azp !== origin || claims.sts === "pending" || claims.act) return { status: 401 };
+    return verifiedMember(clerk, state.toAuth().sessionClaims, { issuer, origin });
+  } catch {
+    return { status: 503 };
+  }
+}
 
+/** Both clients require an active session and an existing membership matching the verified primary address and subject. */
+export async function verifiedMember(clerk: ClerkClient, claims: JwtPayload | null, expected: { issuer: string; origin: string }): Promise<WorkIdentity> {
+  if (!claims?.sid || !claims.sub || claims.iss !== expected.issuer || claims.azp !== expected.origin || claims.sts === "pending" || claims.act) return { status: 401 };
+  try {
     const session = await clerk.sessions.getSession(claims.sid);
     if (session.status !== "active" || session.id !== claims.sid || session.userId !== claims.sub || session.actor) return { status: 401 };
     const user = await clerk.users.getUser(claims.sub);
