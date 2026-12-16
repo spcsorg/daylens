@@ -131,7 +131,7 @@ export function updateMember(session: Session, id: string, input: MemberInput, d
       const changed = await tx.update(s.members).set({ role: input.role, adminScope }).where(and(eq(s.members.id, id), eq(s.members.orgId, access.org.id))).returning({ id: s.members.id });
       if (!changed.length) throw new ValidationError({ form: "Someone changed that person's role while you were editing it." });
     }
-  });
+  }, { memberId: id });
 }
 
 export function setMemberActive(session: Session, id: string, active: boolean, db: Db = appDb()) {

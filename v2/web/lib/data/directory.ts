@@ -57,5 +57,5 @@ export function editDirectory(session: Session, input: DirectoryEdit, db: Db = a
         : await tx.delete(clientAssignments).where(and(eq(clientAssignments.orgId, orgId), eq(clientAssignments.memberId, memberId), eq(clientAssignments.clientId, clientId)));
       if (result.rowCount) await audit(tx, access, assigned ? "client.assigned" : "client.unassigned", target, clientId);
     } else throw new ValidationError({ form: "Choose a directory change." });
-  });
+  }, input.kind === "createTeam" ? "create" : input.kind === "team" ? input : undefined);
 }

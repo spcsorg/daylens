@@ -26,6 +26,27 @@ afterAll(async () => {
   await env.drop();
 });
 
+async function overlap(first: DirectoryEdit, second: DirectoryEdit) {
+  // Hold both transactions open until each is waiting on the audit log or the other writer.
+  const gate = await env.pool.connect();
+  try {
+    await gate.query("begin");
+    await gate.query("lock table audit_log in share mode");
+    const writes = Promise.allSettled([
+      editDirectory({ memberId: admin }, first, env.db),
+      editDirectory({ memberId: owner() }, second, env.db),
+    ]);
+    await expect.poll(async () => {
+      const waiting = await env.pool.query("select count(*)::int n from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'");
+      return waiting.rows[0].n;
+    }, { timeout: 5000 }).toBe(2);
+    return writes;
+  } finally {
+    await gate.query("rollback");
+    gate.release();
+  }
+}
+
 it("lets a whole-firm admin change staff assignments and records each change once", async () => {
   const { db, tables } = env;
   const actor = { memberId: admin };
@@ -99,4 +120,25 @@ it("only provisions active staff with a linked identity and approved email domai
   await expect(insert(admin, "employee", "unapproved.example")).rejects.toMatchObject(denied);
   await expect(insert(admin, "employee", undefined, " ")).rejects.toMatchObject(denied);
   await expect(insert(admin, "employee", undefined, undefined, "deactivated")).rejects.toMatchObject(denied);
+});
+
+it("creates a normalized team name once when two admins submit it together", async () => {
+  const writes = await overlap({ kind: "createTeam", name: "Strategy" }, { kind: "createTeam", name: "  STRATEGY  " });
+  expect(writes.filter((w) => w.status === "fulfilled")).toHaveLength(1);
+  expect(writes.find((w) => w.status === "rejected")).toMatchObject({
+    reason: { fields: { name: "There’s already a team with that name." } },
+  });
+});
+
+it("keeps one team when two admins replace the same person's membership together", async () => {
+  const memberId = staff().id;
+  const actor = { memberId: admin };
+  await editDirectory(actor, { kind: "team", memberId, teamId: null }, env.db);
+  const choices = env.tables.teams.slice(0, 2).map((team) => team.id);
+  const writes = await overlap({ kind: "team", memberId, teamId: choices[0]! }, { kind: "team", memberId, teamId: choices[1]! });
+  expect(writes.map((w) => w.status)).toEqual(["fulfilled", "fulfilled"]);
+  const person = (await getDirectory(actor, env.db)).people.find((p) => p.id === memberId)!;
+  expect(person.teamIds).toHaveLength(1);
+  expect(choices).toContain(person.teamIds[0]);
+  await editDirectory(actor, { kind: "team", memberId, teamId: person.teamIds[0]! }, env.db);
 });
