@@ -1,106 +1,66 @@
-/* Enterprise Today, from the Enterprise Desktop Figma (06 Today). */
+/* Enterprise Today, from the Enterprise Desktop Figma (06 Today). The date controls live in the titlebar; the sheet
+   opens on the day's title and its total on one line. */
 .ent-today {
   flex: 1;
   min-height: 0;
   display: flex;
   flex-direction: column;
-  padding: 44px 32px 0;
+  padding: 22px 28px 0 32px;
 }
 
 .ent-header {
   display: flex;
-  align-items: flex-end;
-  gap: 8px;
-  margin-bottom: 32px;
-  position: relative;
-  -webkit-app-region: drag;
-}
-
-.ent-header button {
-  -webkit-app-region: no-drag;
-}
-
-.ent-heading {
-  flex: 1;
+  align-items: baseline;
+  gap: 12px;
+  margin-bottom: 18px;
   min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
 }
 
 .ent-title {
-  font: 400 28px/34px var(--serif);
+  min-width: 0;
+  font: 400 26px/32px var(--serif);
+  letter-spacing: -0.01em;
   color: var(--ent-ink);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .ent-sub {
-  font: 400 13px/normal var(--sans);
+  flex: none;
+  font: 500 13px/normal var(--sans);
   color: var(--ent-muted);
+  font-variant-numeric: tabular-nums;
 }
 
 .ent-switcher {
   display: flex;
-  gap: 2px;
-  padding: 2px;
-  background: var(--ent-surface);
-  border: 1px solid var(--ent-line);
-  border-radius: 10px;
+  align-items: center;
 }
 
 .ent-switcher button {
   display: grid;
   place-items: center;
-  width: 30px;
-  height: 28px;
   border-radius: 8px;
   color: var(--ent-secondary);
+  transition: background-color var(--quick) var(--ease);
 }
 
 .ent-switcher .ent-switcher-now {
-  width: auto;
-  min-width: 64px;
-  padding: 0 10px;
-  font: 500 12.5px/normal var(--sans);
   color: var(--ent-ink);
 }
 
-.ent-switcher button:hover:not(:disabled) {
-  background: var(--ent-hover);
-}
-
 .ent-switcher button:disabled {
-  opacity: 0.4;
-}
-
-.ent-ask {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  height: 34px;
-  padding: 0 14px 0 12px;
-  background: var(--ent-selection);
-  border: 1px solid var(--ent-line);
-  border-radius: 10px;
-  font: 500 13px/normal var(--sans);
-  color: var(--ent-action);
-}
-
-.ent-ask:hover {
-  background: color-mix(in srgb, var(--ent-selection) 80%, var(--ent-action));
+  opacity: 0.35;
 }
 
 .ent-notice:not(:empty) {
-  margin: -16px 0 16px;
+  margin: -6px 0 14px;
 }
 
 .ent-today .scroll {
   margin: -10px -16px 0 0;
-  padding: 18px 16px 16px 0;
+  padding: 18px 16px 24px 0;
   scroll-padding-top: 18px;
-  mask-image: linear-gradient(transparent, black 10px);
+  mask-image: linear-gradient(transparent, black 14px);
+  overscroll-behavior-y: contain;
 }
 
 .ent-today .totals {
@@ -121,7 +81,7 @@
 .ent-hour::after {
   content: '';
   position: absolute;
-  left: 52px;
+  left: 56px;
   right: 0;
   height: 1px;
   background: var(--ent-line);
@@ -130,13 +90,16 @@
 .ent-hour span {
   position: absolute;
   top: -7px;
-  font: 400 11.5px/normal var(--sans);
+  width: 46px;
+  text-align: right;
+  font: 500 11px/normal var(--sans);
+  letter-spacing: 0.01em;
   color: var(--ent-muted);
   font-variant-numeric: tabular-nums;
 }
 
 .ent-slot {
-  margin: 2px 0 2px 60px;
+  margin: 3px 0 3px 64px;
   min-width: 0;
 }
 
@@ -144,9 +107,21 @@
   padding: 12px 0;
 }
 
-.ent-slot .hour:hover,
+.ent-slot .hour:hover {
+  background: var(--ent-block-hover);
+}
+
+.ent-slot .hour:active {
+  transform: scale(0.995);
+}
+
 .ent-slot .hour[aria-expanded='true'] {
   box-shadow: inset 0 0 0 1px var(--ent-border);
+}
+
+.ent-slot .hour:focus-visible {
+  outline: 2px solid var(--ent-accent);
+  outline-offset: 2px;
 }
 
 .ent-slot .ent-block {
@@ -158,12 +133,14 @@
   overflow: hidden;
   border-bottom: 0;
   border-radius: 10px;
-  background: var(--ent-fill-4);
+  background: var(--ent-block);
+  transition: background-color var(--quick) var(--ease), transform 120ms var(--ease);
 }
 
-.ent-block[data-fill='1'] { background: var(--ent-fill-1); }
-.ent-block[data-fill='2'] { background: var(--ent-fill-2); }
-.ent-block[data-fill='3'] { background: var(--ent-fill-3); }
+/* The hour in progress is the one block in the accent tint, edged where it is still growing. */
+.ent-slot .ent-block[data-current='true'] {
+  background: var(--ent-block-now);
+}
 
 .ent-slot .ent-block[data-size] {
   padding-block: 0;
@@ -196,11 +173,12 @@
 .ent-block-title {
   flex: 1;
   min-width: 0;
-  font: 500 13px/normal var(--sans);
+  font: 500 13px/18px var(--sans);
   color: var(--ent-ink);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+}
+
+.ent-block-top .app-icon {
+  border-radius: 4px;
 }
 
 .ent-block-time,
@@ -211,23 +189,26 @@
 }
 
 .ent-block-meta {
-  overflow: hidden;
-  text-overflow: ellipsis;
+  padding-left: 24px;
+}
+
+.ent-block-time {
+  font-variant-numeric: tabular-nums;
 }
 
 .ent-slot .ent-away {
   height: 100%;
   align-items: center;
   justify-content: center;
-  background: var(--ent-surface);
-  border: 1px dashed var(--ent-line);
+  background: repeating-linear-gradient(-45deg, transparent 0 6px, var(--ent-hover) 6px 7px);
+  border: 0;
   font: 400 12px/normal var(--sans);
   color: var(--ent-muted);
 }
 
 /* Now: a dot on the hour column's edge and a line across the day. */
 .ent-now {
-  margin-left: 48px;
+  margin-left: 52px;
   height: 8px;
   pointer-events: none;
 }
@@ -251,4 +232,79 @@
   top: 3.25px;
   height: 1.5px;
   background: var(--ent-action);
+}
+
+/* The week, as Enterprise draws it: blocks in the block tone, titles that fade where they don't fit, and the time per
+   piece of work under the grid. */
+.ent-today .week {
+  grid-template-columns: 52px repeat(7, minmax(0, 1fr));
+}
+
+.ent-today .week-hour {
+  font: 500 11px/normal var(--sans);
+  letter-spacing: 0.01em;
+  color: var(--ent-muted);
+  text-align: right;
+  padding-right: 10px;
+}
+
+.ent-today .week-head .faint {
+  font-variant-numeric: tabular-nums;
+}
+
+.ent-today .week-block {
+  background: var(--ent-block);
+  color: var(--ent-ink);
+  font: 500 12px/16px var(--sans);
+}
+
+.ent-today .week-block:hover {
+  background: var(--ent-block-hover);
+}
+
+.ent-today .week-block.current {
+  background: var(--ent-block-now);
+}
+
+/* Two lines, then the second fades out at its end instead of an ellipsis. */
+.ent-today .week-block-text {
+  display: block;
+  -webkit-line-clamp: none;
+  white-space: normal;
+}
+
+.ent-today .week-block-text[data-clipped] {
+  mask:
+    linear-gradient(#000 0 0) top / 100% calc(100% - 1lh) no-repeat,
+    linear-gradient(to right, #000 calc(100% - 22px), transparent) bottom / 100% 1lh no-repeat;
+}
+
+.ent-today .by-work .total-row {
+  align-items: center;
+  gap: 16px;
+}
+
+.ent-today .by-work .grow {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.total-title {
+  display: block;
+}
+
+.total-bar {
+  display: block;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--ent-accent);
+  opacity: 0.85;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ent-slot .hour:active {
+    transform: none;
+  }
 }

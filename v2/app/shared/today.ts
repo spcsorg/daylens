@@ -13,6 +13,8 @@ export type TodayAction = { a: 'edit_hour'; start_ms: number; title?: string; su
 export interface WeekBlock {
   start_ms: number
   title: string
+  // Time recorded in the hour, so the week can say how long each piece of work took.
+  ms: number
 }
 
 export interface WeekView {

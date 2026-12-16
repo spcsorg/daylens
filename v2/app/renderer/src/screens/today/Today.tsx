@@ -5,10 +5,12 @@ import { act, useQuery } from '../../lib/api.ts'
 import { addDays, addMonths, clock, dateKey, duration, factsTitle, hourLabel, longDay, monthOf, monthTitle, parseKey, rangeTitle, shortDay, span, weekStart } from '../../lib/format.ts'
 import { CalendarPicker } from '../../ui/CalendarPicker.tsx'
 import { Button, IconButton, Segmented } from '../../ui/controls.tsx'
+import { Fade } from '../../ui/Fade.tsx'
 import { Popover, useToast } from '../../ui/overlays.tsx'
 import { AppIcon, Hour, SourceRow, WeekBlock } from '../../ui/records.tsx'
 import { EmptyState, errorText, recordingState, StatusNotice } from '../../ui/status.tsx'
 import { dayRows, historyLines, kindOf } from './rows.ts'
+import { weekPieces, weekTotal, type Piece } from './weekSummary.ts'
 import './today.css'
 
 const HOUR_MS = 3_600_000
@@ -258,7 +260,7 @@ function ByApp({ apps }: { apps: { id: string; name: string; ms: number }[] }) {
       <h2 className="section-label">Time by app</h2>
       {apps.map((a) => (
         <div className="total-row" key={a.id}>
-          <AppIcon id={a.id} size={16} />
+          <AppIcon id={a.id} name={a.name} size={16} />
           <span className="grow">{a.name}</span>
           <span className="ms">{duration(a.ms)}</span>
         </div>
@@ -267,12 +269,13 @@ function ByApp({ apps }: { apps: { id: string; name: string; ms: number }[] }) {
   )
 }
 
-export function WeekGrid({ start, setNav, onMark }: { start: string; setNav: (n: TodayNav) => void; onMark: (name: string) => void }) {
+export function WeekGrid({ start, setNav, onMark, onTotal }: { start: string; setNav: (n: TodayNav) => void; onMark: (name: string) => void; onTotal?: (ms: number | null) => void }) {
   const { data } = useQuery({ q: 'week', start }, { live: true })
   const week: WeekView | null = data && data.start === start ? data : null
   useLayoutEffect(() => {
     if (week) onMark('week_painted')
-  }, [week, onMark])
+    onTotal?.(week ? weekTotal(week) : null)
+  }, [week, onMark, onTotal])
   if (!week) return <div className="scroll" />
   const hours = week.days.flatMap((d) => d.blocks.map((b) => new Date(b.start_ms).getHours()))
   if (hours.length === 0)
@@ -299,19 +302,34 @@ export function WeekGrid({ start, setNav, onMark }: { start: string; setNav: (n:
           <WeekRow key={h} hour={h} week={week} setNav={setNav} />
         ))}
       </div>
-      <ByApp apps={week.apps} />
+      {import.meta.env.VITE_DAYLENS_ENTERPRISE === '1' ? <ByWork pieces={weekPieces(week)} /> : <ByApp apps={week.apps} />}
     </div>
   )
 }
 
-export function axisHour(hour: number): string {
-  return import.meta.env.VITE_DAYLENS_ENTERPRISE === '1' ? `${String(hour).padStart(2, '0')}:00` : hourLabel(new Date(2000, 0, 1, hour).getTime())
+function ByWork({ pieces }: { pieces: Piece[] }) {
+  if (pieces.length === 0) return null
+  const top = pieces[0]!.ms
+  return (
+    <div className="totals by-work">
+      <h2 className="section-label">Time by piece of work</h2>
+      {pieces.map((p) => (
+        <div className="total-row" key={p.title}>
+          <span className="grow">
+            <Fade className="total-title">{p.title}</Fade>
+            <span className="total-bar" style={{ width: `${(p.ms / top) * 100}%` }} />
+          </span>
+          <span className="ms">{duration(p.ms)}</span>
+        </div>
+      ))}
+    </div>
+  )
 }
 
 function WeekRow({ hour, week, setNav }: { hour: number; week: WeekView; setNav: (n: TodayNav) => void }) {
   return (
     <>
-      <div className="week-hour">{axisHour(hour)}</div>
+      <div className="week-hour">{hourLabel(new Date(2000, 0, 1, hour).getTime())}</div>
       {week.days.map((d) => {
         const b = d.blocks.find((x) => new Date(x.start_ms).getHours() === hour)
         return (
