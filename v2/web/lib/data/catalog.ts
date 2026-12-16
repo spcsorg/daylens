@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import type { Access } from "./access";
 import { requireAdmin, requireAssignee, type Session } from "./access";
 import { appDb, asAdmin, type Db, type Tx } from "../db/client";
@@ -123,8 +123,13 @@ export async function audit(tx: Tx, access: Access, action: string, target: stri
   await tx.insert(s.auditLog).values({ orgId: access.org.id, actorId: access.member.id, action, target, detail });
 }
 
-export function asWriter<T>(session: Session, db: Db, fn: (tx: Tx, t: Tables, access: Access) => Promise<T>) {
+export function asWriter<T>(session: Session, db: Db, fn: (tx: Tx, t: Tables, access: Access) => Promise<T>, teamLock?: "create" | { memberId: string }) {
   return asAdmin(db, session.memberId, async (tx) => {
+    // Only owners can lock org or member rows for update. Serialize before reading the directory.
+    if (teamLock) {
+      const key = teamLock === "create" ? ":teams" : `:teams:${teamLock.memberId}`;
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(app_org_id()::text || ${key}, 0))`);
+    }
     const t = await loadOrg(tx, session.memberId);
     const access = requireAdmin(t, session);
     return fn(tx, t, access);

@@ -78,6 +78,13 @@
       "when": 1797335233000,
       "tag": "0010_project_billing",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1797335234000,
+      "tag": "0011_directory_edits",
+      "breakpoints": true
     }
   ]
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 import { Icon } from "./Icon";
 
 export function Toggle({ checked, label, onChange, disabled }: { checked: boolean; label: string; onChange: (next: boolean) => void; disabled?: boolean }) {
@@ -12,17 +12,21 @@ const FOCUSABLE = "input:not([disabled]), select:not([disabled]), textarea, butt
 /** A modal form: Escape or a click outside closes it, Enter submits, Tab stays inside it, and focus goes back where it was. */
 export function Dialog({ title, heading, wide, onClose, onSubmit, children }: { title: string; heading?: ReactNode; wide?: boolean; onClose: () => void; onSubmit: () => void; children: ReactNode }) {
   const ref = useRef<HTMLFormElement>(null);
+  const escape = useEffectEvent(onClose);
   useEffect(() => {
     const opener = document.activeElement as HTMLElement | null;
     (ref.current?.querySelector<HTMLElement>("input, select, textarea") ?? ref.current?.querySelector<HTMLElement>(FOCUSABLE))?.focus();
     const key = (e: KeyboardEvent) => {
-      if (e.key === "Escape") return onClose();
+      if (e.key === "Escape") return escape();
       if (e.key !== "Tab" || !ref.current) return;
       const inside = [...ref.current.querySelectorAll<HTMLElement>(FOCUSABLE)];
       const first = inside[0];
       const last = inside.at(-1);
       if (!first || !last) return;
-      if (e.shiftKey && document.activeElement === first) {
+      if (!inside.some((item) => item === document.activeElement)) {
+        e.preventDefault();
+        (e.shiftKey ? last : first).focus();
+      } else if (e.shiftKey && document.activeElement === first) {
         e.preventDefault();
         last.focus();
       } else if (!e.shiftKey && document.activeElement === last) {
@@ -35,7 +39,7 @@ export function Dialog({ title, heading, wide, onClose, onSubmit, children }: { 
       document.removeEventListener("keydown", key);
       if (opener?.isConnected) opener.focus();
     };
-  }, [onClose]);
+  }, []);
   return (
     <div className="scrim" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <form

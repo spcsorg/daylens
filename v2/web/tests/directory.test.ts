@@ -52,7 +52,8 @@ it("shows direct client assignments separately from project work and keeps each 
   const { people, clients } = await directory("Paul Mwangi");
   expect(people.find((p) => p.id === grace.id)).toEqual({
     id: grace.id, name: grace.name, email: grace.email, role: "Employee", teams: ["Audit"],
-    approver: expect.any(String), clients: [{ id: client, name: "Fern Books" }],
+    editable: true, teamIds: [env.tables.teams.find((t) => t.name === "Audit")!.id],
+    approver: expect.any(String), approverId: grace.approverId, clients: [{ id: client, name: "Fern Books" }],
   });
   expect(people.find((p) => p.name === "Paul Mwangi")?.role).toBe("Admin");
   expect(people.some((p) => p.id === otherOwner)).toBe(false);
