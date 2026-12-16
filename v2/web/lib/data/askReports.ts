@@ -24,7 +24,7 @@ function describe(client: ReportClient): Answer {
 export function askReports(data: Reports, question: string): Answer {
   const q = question.toLowerCase().trim().replace(/[?.!]+$/, "").replace(/\s+/g, " ").replace(/ this week$/, "");
   const { current, previous, people } = data;
-  const clients = data.clients.filter((c) => c.id && !c.internal);
+  const clients = data.clients.filter((c) => c.id);
   if (/^(which|what) client (grew|increased|gained|fell|dropped|declined)( by)? (the )?most( hours)?$/.test(q)) {
     const down = /fell|dropped|declined/.test(q);
     const change = (c: ReportClient) => (c.seconds - c.previousSeconds) * (down ? -1 : 1);

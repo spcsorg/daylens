@@ -4,6 +4,7 @@ import { AccessError } from "@/lib/data/access";
 import { askReports } from "@/lib/data/askReports";
 import { getReports } from "@/lib/data/reports";
 import { appDb } from "@/lib/db/client";
+import * as store from "@/lib/db/store";
 import { desktopSync } from "@/lib/desktop-sync";
 import { dayStart } from "@/lib/domain/time";
 import { seededDatabase } from "./db";
@@ -61,6 +62,42 @@ it("keeps team scope on the people, client details and answers and denies staff 
   await expect(getReports(owner(), { weekStart: "2026-11-24" }, env.db)).rejects.toThrow(AccessError);
 });
 
+it("keeps every client option in the selected team's two weeks after filtering", async () => {
+  const teamId = team("Audit");
+  const all = await getReports(admin(), { weekStart, teamId }, env.db);
+  const [first, second] = all.clients.filter((c) => c.id);
+  const filtered = await getReports(admin(), { weekStart, teamId, clientId: first!.id! }, env.db);
+  expect(filtered.clients).toEqual([first]);
+  expect(filtered.clientOptions).toContainEqual({ id: second!.id, name: second!.name });
+  expect(filtered.clientOptions).toEqual(all.clientOptions);
+  expect(filtered.clientOptions).toHaveLength(all.clients.length);
+});
+
+it("answers client comparisons for a selected internal client with recorded hours", async () => {
+  const all = await getReports(owner(), { weekStart }, env.db);
+  const internal = all.clients.find((c) => c.internal && c.seconds > 0)!;
+  const filtered = await getReports(owner(), { weekStart, clientId: internal.id! }, env.db);
+  expect(askReports(filtered, "Which client recorded the most hours?").client).toEqual(internal);
+});
+
+it("keeps one snapshot when a new rollup commits after the firm policy is read", async () => {
+  const weekStart = "2031-03-10";
+  const project = env.tables.projects[0]!;
+  const load = store.loadOrg;
+  const spy = vi.spyOn(store, "loadOrg").mockImplementationOnce(async (tx, adminId) => {
+    const data = await load(tx, adminId);
+    await env.pool.query(`insert into daily_rollups (org_id, member_id, project_id, date, seconds, billable_seconds, core_seconds, idle_seconds)
+      values ($1,$2,$3,$4,3600,3600,0,0)`, [project.orgId, as("Grace Mukamana").memberId, project.id, weekStart]);
+    return data;
+  });
+  try {
+    expect((await getReports(owner(), { weekStart }, env.db)).current.seconds).toBe(0);
+    expect((await getReports(owner(), { weekStart }, env.db)).current.seconds).toBe(3600);
+  } finally {
+    spy.mockRestore();
+  }
+});
+
 it("excludes another firm's hours and names, even when its client ID is supplied", async () => {
   const orgId = randomUUID(), memberId = randomUUID(), clientId = randomUUID(), projectId = randomUUID();
   const { pool } = env;
@@ -73,6 +110,7 @@ it("excludes another firm's hours and names, even when its client ID is supplied
     values ($1,$2,$3,$4,7200,7200,0,0)`, [orgId, memberId, projectId, weekStart]);
   expect(await getReports(owner(), { weekStart }, env.db)).toEqual(before);
   const filtered = await getReports(owner(), { weekStart, clientId }, env.db);
+  expect(filtered.clientOptions).toEqual(before.clientOptions);
   expect(filtered.clients).toEqual([]);
   expect(filtered.people).toEqual([]);
 });

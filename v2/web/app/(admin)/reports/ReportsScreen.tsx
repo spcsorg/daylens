@@ -165,7 +165,7 @@ export function ReportsScreen({ data, now, team, client, initialAsk }: Props) {
           </select></label>
           <label>Client<select name="client" defaultValue={client ?? ""}>
             <option value="">All clients</option>
-            {clients.map((c) => <option key={c.id ?? "unattributed"} value={c.id ?? "unattributed"}>{c.name}</option>)}
+            {data.clientOptions.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
           </select></label>
           <div><Link href={`/reports?date=${mondayOf(now)}`} onClick={(e) => e.currentTarget.closest("form")?.hidePopover()}>Reset</Link>
             <button type="submit" className="btn small">Apply</button></div>

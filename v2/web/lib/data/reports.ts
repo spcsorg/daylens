@@ -17,7 +17,7 @@ export type ReportPerson = Compared & {
 };
 export type Reports = {
   orgName: string; weekStart: string; previousWeekStart: string; current: ReportTotals; previous: ReportTotals;
-  teams: Named[]; clients: ReportClient[]; people: ReportPerson[];
+  teams: Named[]; clientOptions: Named[]; clients: ReportClient[]; people: ReportPerson[];
 };
 export type ReportArgs = { weekStart: string; teamId?: string; clientId?: string };
 
@@ -88,6 +88,7 @@ export async function getReports(session: Session, { weekStart, teamId, clientId
 
     const projects = new Map(t.projects.map((p) => [p.id, p]));
     const clients = new Map(t.clients.map((c) => [c.id, c]));
+    const options = new Map<string, Named>();
     const grouped = new Map<string, { total: Compared; projects: Map<string, Compared>; contributors: Map<string, Compared> }>();
     const current = { seconds: 0, billableSeconds: 0, unattributedSeconds: 0, approved: 0 };
     const previous = { ...current };
@@ -98,6 +99,8 @@ export async function getReports(session: Session, { weekStart, teamId, clientId
       const client = id && clients.get(id);
       if (!person || row.seconds <= 0 || (row.project_id && !project) || (id && !client)) continue;
       const key = id ?? "unattributed";
+      const name = client ? client.name : "Unattributed";
+      options.set(key, { id: key, name });
       if (clientId && key !== clientId) continue;
       const billable = project ? row.billable : client && client.billable ? row.seconds : 0;
       const total = row.this_week ? current : previous;
@@ -108,7 +111,7 @@ export async function getReports(session: Session, { weekStart, teamId, clientId
       person[field] += row.seconds;
       person[row.this_week ? "billableSeconds" : "previousBillableSeconds"] += billable;
       const group = grouped.get(key) ?? {
-        total: { id: key, name: client ? client.name : "Unattributed", seconds: 0, previousSeconds: 0 },
+        total: { id: key, name, seconds: 0, previousSeconds: 0 },
         projects: new Map(), contributors: new Map(),
       };
       group.total[field] += row.seconds;
@@ -123,6 +126,7 @@ export async function getReports(session: Session, { weekStart, teamId, clientId
       ...total, id: total.id === "unattributed" ? null : total.id, internal: clients.get(total.id)?.billable === false,
       projects: [...projects.values()].sort(byHours), contributors: [...contributors.values()].sort(byHours),
     }));
-    return { orgName: org.name, weekStart, previousWeekStart, current, previous, teams, clients: byClient, people };
-  });
+    const clientOptions = [...options.values()].sort(byName);
+    return { orgName: org.name, weekStart, previousWeekStart, current, previous, teams, clientOptions, clients: byClient, people };
+  }, { isolationLevel: "repeatable read" });
 }
