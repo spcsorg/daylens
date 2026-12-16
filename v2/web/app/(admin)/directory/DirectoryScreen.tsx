@@ -32,7 +32,7 @@ function ClientSummary({ clients, color }: { clients: Directory["clients"]; colo
   );
 }
 
-export function DirectoryScreen({ data }: { data: Directory }) {
+export function DirectoryScreen({ data, sample }: { data: Directory; sample: boolean }) {
   const { orgName, people, clients, canManage } = data;
   const [byClient, setByClient] = useState(false);
   const [selected, setSelected] = useState<string | null>();
@@ -129,10 +129,10 @@ export function DirectoryScreen({ data }: { data: Directory }) {
       }}>
         <PersonDetails key={person.id} person={person} data={data} onClose={() => setSelected(null)} />
       </aside>}
-      {form && <DirectoryDialog form={form} teams={data.teams} onClose={closeForm} onSaved={(name, id) => {
+      {form && <DirectoryDialog sample={sample} form={form} teams={data.teams} onClose={closeForm} onSaved={(name, id) => {
         closeForm();
         if (form === "invite" && id) setSelected(id);
-        notify({ text: form === "invite" ? `${name} can now sign in with their work email.` : `Created ${name}.` });
+        notify({ text: form === "invite" ? (sample ? `Added ${name} to the sample directory.` : `${name} can now sign in with their work email.`) : `Created ${name}.` });
       }} />}
       <ToastView toast={toast} />
     </div>
@@ -202,8 +202,8 @@ function PersonDetails({ person, data, onClose }: { person: Person; data: Direct
   );
 }
 
-function DirectoryDialog({ form, teams, onClose, onSaved }: {
-  form: Form; teams: Directory["teams"]; onClose: () => void; onSaved: (name: string, id?: string) => void;
+function DirectoryDialog({ form, teams, sample, onClose, onSaved }: {
+  sample: boolean; form: Form; teams: Directory["teams"]; onClose: () => void; onSaved: (name: string, id?: string) => void;
 }) {
   const invite = form === "invite";
   const nameInput = useRef<HTMLInputElement>(null);
@@ -227,7 +227,7 @@ function DirectoryDialog({ form, teams, onClose, onSaved }: {
   };
   return (
     <Dialog title={invite ? "Invite people" : "Create team"} onClose={() => { if (!busy) onClose(); }} onSubmit={submit}>
-      {invite && <p>They can sign in with their work email. Daylens won’t send an invitation email.</p>}
+      {invite && <p>{sample ? "Sample directory only. No work account or invitation will be created." : "They can sign in with their work email. Daylens won’t send an invitation email."}</p>}
       <Field label={invite ? "Name" : "Team name"}>
         <input ref={nameInput} className="field" required readOnly={busy} value={name} onChange={(e) => setName(e.target.value)} />
       </Field>

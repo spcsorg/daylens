@@ -84,6 +84,21 @@ it.each(["NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY", "CLERK_SECRET_KEY"])("cannot provi
   expect(users.createUser).not.toHaveBeenCalled();
 });
 
+it("adds local sample members without contacting Clerk only in the dev sign-in", async () => {
+  vi.stubEnv("NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY", "");
+  vi.stubEnv("CLERK_SECRET_KEY", "");
+  vi.stubEnv("DAYLENS_DEV_SIGN_IN", "1");
+  const sample = { ...input, email: "sample@kestrelvale.example" };
+  vi.stubEnv("NODE_ENV", "production");
+  await expect(inviteMember(as("owner"), sample, env.db)).rejects.toThrow("Set up work email");
+  vi.stubEnv("NODE_ENV", "development");
+  const id = await inviteMember(as("owner"), sample, env.db);
+  const result = await env.pool.query("select clerk_subject from members where id = $1", [id]);
+  expect(result.rows).toEqual([{ clerk_subject: expect.stringMatching(/^sample:/) }]);
+  expect(users.getUserList).not.toHaveBeenCalled();
+  expect(users.createUser).not.toHaveBeenCalled();
+});
+
 it("rejects secondary, unverified, locked or ambiguous identities without creating a replacement", async () => {
   const person = { ...input, email: "check@kestrelvale.example" };
   const user = profile("user_check", person.email);

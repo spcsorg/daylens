@@ -10,7 +10,7 @@ import { attendanceTable, peopleTable, sortPeople, timesheetsTable, type Table }
 
 export const dynamic = "force-dynamic";
 
-/** The table a screen shows, from the same URL parameters, as Excel or CSV. */
+/** The table a screen shows, from the same URL parameters, as Excel, CSV or PDF. */
 async function build(session: Session, table: string, q: Record<string, string | undefined>): Promise<{ data: Table; file: string } | null> {
   const timeZone = (await getMe(session)).org.timeZone;
   const today = localDate(Date.now(), timeZone);
@@ -38,9 +38,11 @@ export async function GET(request: Request, { params }: { params: Promise<{ tabl
   const session = await currentSession();
   if (!session) return new Response("Couldn’t export: you’re signed out. Sign in again.", { status: 401 });
   const url = new URL(request.url);
-  const format = url.searchParams.get("format") === "csv" ? "csv" : "xlsx";
+  const { table } = await params;
+  const requested = url.searchParams.get("format");
+  const format = requested === "csv" || (requested === "pdf" && table === "timesheets") ? requested : "xlsx";
   try {
-    const built = await build(session, (await params).table, Object.fromEntries(url.searchParams));
+    const built = await build(session, table, Object.fromEntries(url.searchParams));
     if (!built) return new Response("Couldn’t export: there’s no such table.", { status: 404 });
     return await download(built.data, format, built.file);
   } catch (e) {

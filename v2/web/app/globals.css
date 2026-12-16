@@ -72,6 +72,9 @@ h1, h2, h3, p { margin: 0; }
   #rail-menu .rail-links { display: flex; }
   #rail-menu .nav, #rail-menu .menu-item { height: 44px; font-size: 14px; }
   .main .header { padding: 20px 16px 16px; flex-wrap: wrap; }
+  .header:has(+ .overview) .grow { flex-basis: 100%; }
+  .header:has(+ .overview) .toolbar { margin-left: auto; }
+  .overview .overview-links .btn.small { height: 40px; }
   .main .scroll { padding-inline: 16px; }
   .main .stats, .main .grid-2 { grid-template-columns: minmax(0, 1fr); }
 }
@@ -159,6 +162,8 @@ a.stat:hover { background: var(--bg-hover); }
 .panel-head .faint { font: var(--caption); margin-left: auto; }
 .grid-2 { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: var(--space-24); align-items: start; }
 .stack { display: flex; flex-direction: column; gap: var(--space-24); }
+.overview-links { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: var(--space-16); }
+.overview .panel { overflow-x: auto; }
 .digest { font: var(--lede-serif); color: var(--text); max-width: 860px; margin-bottom: var(--space-32); }
 .digest a { text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 3px; }
 .digest a:hover { text-decoration-color: var(--text); }

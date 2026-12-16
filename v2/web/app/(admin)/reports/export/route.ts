@@ -24,7 +24,7 @@ export async function GET(request: Request) {
       for (const p of people) table.rows.push([week, "Person", p.name.trim(), p.team.trim(), hours(current ? p.seconds : p.previousSeconds),
         hours(current ? p.billableSeconds : p.previousBillableSeconds), Number(current ? p.approved : p.previousApproved), null]);
     }
-    return await download(table, "csv", `daylens-reports-${data.weekStart}`);
+    return await download(table, q.get("format") === "pdf" ? "pdf" : "csv", `daylens-reports-${data.weekStart}`);
   } catch (error) {
     if (error instanceof AccessError) return new Response(error.message, { status: 403 });
     return new Response("Daylens couldn’t export this report. Try again.", { status: 500 });

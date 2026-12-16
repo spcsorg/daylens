@@ -1,9 +1,9 @@
 import writeXlsxFile from "write-excel-file/node";
 import type { Table } from "./tables";
 
-/** The one way a table leaves Daylens (FR-24): Excel or CSV, built on the server from the rows the screen shows. */
+/** The one way a table leaves Daylens (FR-24): Excel, CSV or PDF, built on the server from the rows the screen shows. */
 
-export type Format = "xlsx" | "csv";
+export type Format = "xlsx" | "csv" | "pdf";
 
 /** CSV text a spreadsheet would run as a formula starts with a quote instead. Excel cells are written as text, so they never run. */
 const inert = (v: string) => (/^[=+\-@\t\r\n|\uFF1D\uFF0B\uFF0D\uFF20]/.test(v) ? `'${v}` : v);
@@ -29,7 +29,12 @@ export async function toXlsx(table: Table): Promise<Buffer> {
 
 /** A download response: `file` is the name without its extension. */
 export async function download(table: Table, format: Format, file: string): Promise<Response> {
-  const body = format === "csv" ? toCsv(table) : new Uint8Array(await toXlsx(table));
-  const type = format === "csv" ? "text/csv; charset=utf-8" : "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+  const type = {
+    csv: "text/csv; charset=utf-8",
+    xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    pdf: "application/pdf",
+  }[format];
+  const body = format === "csv" ? toCsv(table)
+    : new Uint8Array(format === "pdf" ? await (await import("./pdf")).toPdf(table) : await toXlsx(table));
   return new Response(body, { headers: { "content-type": type, "content-disposition": `attachment; filename="${file}.${format}"`, "cache-control": "no-store" } });
 }

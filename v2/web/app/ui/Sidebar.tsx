@@ -48,6 +48,7 @@ export function Sidebar({
   };
   const links = (
     <div className="rail-links">
+      {nav("/overview", admin.scope ? "My Team" : "My Firm", "overview")}
       {nav("/my-week", "My week", "timesheet")}
       {nav("/attendance", "Attendance and leave", "calendar")}
       {nav("/people", "People report", "columns")}
@@ -81,7 +82,6 @@ export function Sidebar({
           <small>{org} · {roleLabel(admin.role)} · {admin.scope ? admin.scope.join(", ") : "Whole firm"}</small>
         </div>
         {links}
-        {nav("/overview", "Overview", "overview")}
         {nav("/clients", "Clients and projects", "briefcase")}
         {nav("/settings", "Settings", "settings")}
         <hr />

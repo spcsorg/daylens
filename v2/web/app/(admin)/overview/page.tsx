@@ -43,17 +43,23 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
   const maxDay = Math.max(1, ...days.map((d) => d.seconds));
   const billShare = o.withProjectSeconds > 0 ? o.billableSeconds / o.withProjectSeconds : 0;
   const clientMax = o.byClient[0]?.seconds ?? 1;
+  const report = new URLSearchParams();
+  if (params.date) report.set("date", params.date);
+  if (team) report.set("team", team.id);
+  const approvals = report.size ? `/timesheets?${report}` : "/timesheets";
+  report.set("ask", "1");
+  if (params.client) report.set("client", params.client);
   const clientTotal = o.byClient.reduce((a, c) => a + c.seconds, 0);
 
   return (
     <>
-      <Header title="Overview" sub={sub}>
+      <Header title={me.member.scope ? "My Team" : "My Firm"} sub={sub}>
         <Segmented
           options={(["day", "week", "month"] as const).map((k) => ({ label: k[0]!.toUpperCase() + k.slice(1), href: href(params, { period: k, date: undefined }), current: p.kind === k }))}
         />
         <Steps earlier={href(params, { date: p.earlier })} later={p.later && href(params, { date: p.later })} />
       </Header>
-      <div className="scroll">
+      <div className="scroll overview">
         <AutoRefresh seconds={30} />
         <Filters
           filters={[
@@ -63,6 +69,10 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
             { key: "billable", label: "Billable", all: "Billable and not", options: [{ value: "billable", label: "Billable" }, { value: "non-billable", label: "Non-billable" }] },
           ]}
         />
+        <div className="overview-links">
+          <Link className="btn small secondary" href={approvals}>Weekly approvals</Link>
+          <Link className="btn small secondary" href={`/reports?${report}`}>Ask Daylens</Link>
+        </div>
         {o.totalSeconds === 0 ? (
           <Empty
             lede={`Nothing recorded this ${unit}${p.current ? " yet" : ""}`}
@@ -81,7 +91,7 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
             </p>
             <div className="stats">
               <Stat href="/people" label="Total hours" value={wholeHours(o.totalSeconds)} unit="h" note={`${o.people} people · ${hrs(o.totalSeconds / Math.max(1, o.people))} each on average`} />
-              <Stat label="Billable" value={pct(billShare)} share={billShare} note={`${wholeHours(o.billableSeconds)} h billable of ${wholeHours(o.withProjectSeconds)} h with a project`} />
+              <Stat label="Billable project time" value={pct(billShare)} share={billShare} note={`${wholeHours(o.billableSeconds)} h billable of ${wholeHours(o.withProjectSeconds)} h with a project`} />
               <Stat
                 label="Core-hours coverage"
                 value={o.coverage === null ? "—" : pct(o.coverage)}

@@ -5,17 +5,13 @@ import { cookies } from "next/headers";
 import { appDb } from "./db/client";
 import { members, orgs, sessions } from "./db/schema";
 import type { Session } from "./data/access";
-import { webSignIn } from "./web-config";
+import { devSignInEnabled, webSignIn } from "./web-config";
 import { verifiedMember } from "./work-email";
 
 const COOKIE = "daylens_session";
 const LIFETIME_MS = 12 * 3_600_000;
 
-/** The dev sign-in, which picks a seeded member. Off unless DAYLENS_DEV_SIGN_IN=1, and never on in production. */
-export function devSignInEnabled(): boolean {
-  return process.env.DAYLENS_DEV_SIGN_IN === "1" && process.env.NODE_ENV !== "production" &&
-    !process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY && !process.env.CLERK_SECRET_KEY;
-}
+export { devSignInEnabled };
 
 export async function webIdentity(web: NonNullable<ReturnType<typeof webSignIn>>) {
   try {
