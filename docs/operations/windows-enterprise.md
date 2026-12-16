@@ -20,6 +20,16 @@ If either public value is missing, both are left blank. The output is labelled `
 
 Packaging does not sign or publish. Keep these builds out of public releases.
 
+## Local Windows pilot
+
+Run the [web app](../../v2/web/README.md) on the same PC with a development database. Set `DAYLENS_WEB_URL=http://localhost:3000` and the Clerk development key pair on the server. Leave `DAYLENS_DEV_SIGN_IN`, PostHog and Sentry unset. From `v2/web/`, start it with `npm run dev -- --hostname localhost --port 3000`. Keep it running while testing.
+
+Use `localhost` consistently for the server, browser and desktop so Clerk’s development redirects work.
+
+Enable email codes and the Native API for `daylens://app` in Clerk. Provision an active sample member with the matching Clerk user ID and verified primary email. Sign-in still contacts Clerk.
+
+In a separate PowerShell window, use the build steps above with `$env:DAYLENS_WEB_URL = 'http://localhost:3000'` and the matching `pk_test_` publishable key. Leave telemetry unset here too. HTTP requires a bare loopback origin on `127.0.0.1`, `localhost` or `[::1]`. The private installer is `build/enterprise/Daylens-Enterprise-local-<version>-win-x64.exe`.
+
 ## Enterprise analytics
 
 Analytics are off by default. Set both public variables in the Windows build environment and the Vercel build environment for `v2/web`. Use separate projects for testing and production.

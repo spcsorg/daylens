@@ -1,7 +1,7 @@
 // Clerk Frontend API 2026-08-20. The native client token stays in main. Only Daylens receives a session JWT.
 import type { KeyStore } from '../../retrieval/apiKey.ts'
 import type { SyncConfig, SyncPayload } from '../shared/desktopSync.ts'
-import { workPages, type WorkMember, type WorkPage } from '../shared/onboarding.ts'
+import { workPages, workServer, type WorkMember, type WorkPage } from '../shared/onboarding.ts'
 
 export type { WorkMember }
 type Reason = 'wrong' | 'expired' | 'network' | 'denied'
@@ -44,10 +44,8 @@ export function createWorkEmail({ publishableKey, server, vault, fetch: request 
   const host = Buffer.from(key?.[1] ?? '', 'base64url').toString()
   requireValid(/^(?:[a-zA-Z0-9-]+\.)+[a-zA-Z0-9-]+\$$/.test(host))
   const issuer = 'https://' + host.slice(0, -1)
-  const api = URL.parse(server)
-  requireValid(api && !api.username && !api.password)
-  const local = publishableKey.startsWith('pk_test_') && ['localhost', '127.0.0.1', '[::1]'].includes(api.hostname)
-  requireValid(api.protocol === 'https:' || (local && api.protocol === 'http:'))
+  const api = workServer(server, publishableKey)
+  requireValid(api)
   const origin = api.origin
   const me = origin + '/api/desktop/me'
   const syncURL = origin + '/api/desktop/sync'
