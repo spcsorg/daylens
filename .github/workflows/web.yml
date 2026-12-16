@@ -5,6 +5,7 @@ on:
     paths:
       - "v2/web/**"
       - "v2/app/shared/productEvents.ts"
+      - "v2/app/shared/crashReports.ts"
       - "v2/app/renderer/src/styles/**"
       - "v2/app/renderer/src/fonts/**"
       - ".github/workflows/web.yml"
@@ -13,6 +14,7 @@ on:
     paths:
       - "v2/web/**"
       - "v2/app/shared/productEvents.ts"
+      - "v2/app/shared/crashReports.ts"
       - "v2/app/renderer/src/styles/**"
       - "v2/app/renderer/src/fonts/**"
       - ".github/workflows/web.yml"

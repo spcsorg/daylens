@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { recordLeave, removeLeave, updateLeave, ValidationError } from "@/lib/data";
 import { AccessError, type Session } from "@/lib/data/access";
 import type { Fields } from "@/lib/data/catalog";
+import { serverFailure } from "@/lib/serverFailures";
 import { requireSession } from "@/lib/session";
 
 export type Result = { ok: true } | { ok: false; message: string; fields?: Fields };
@@ -19,7 +20,7 @@ async function run(what: string, write: (session: Session) => Promise<unknown>):
   } catch (e) {
     if (e instanceof ValidationError) return { ok: false, message: e.message, fields: e.fields };
     if (e instanceof AccessError) return { ok: false, message: `Couldn’t ${what}. ${e.message}.` };
-    console.error(e);
+    serverFailure("AttendanceWrite");
     return { ok: false, message: `Couldn’t ${what}: Daylens didn’t answer. Try again.` };
   }
 }

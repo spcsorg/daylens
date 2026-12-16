@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { parseEnv } from 'node:util'
 import { defineConfig } from 'vite'
-import { buildAnalytics } from './package/windowsEnterprise.ts'
+import { buildTelemetry } from './package/windowsEnterprise.ts'
 
 function enterpriseConfig() {
   const file = path.resolve(import.meta.dirname, '../web/.env.local')
@@ -15,7 +15,7 @@ function enterpriseConfig() {
   return JSON.stringify({
     publishableKey: /^pk_(test|live)_[\w=-]+$/.test(key) ? key : '',
     server: server && !server.username && !server.password && (server.protocol === 'https:' || (server.protocol === 'http:' && localTest)) ? server.origin : '',
-    analytics: key && url ? buildAnalytics() : undefined,
+    ...(key && url ? buildTelemetry() : {}),
   })
 }
 

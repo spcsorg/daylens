@@ -1,4 +1,5 @@
 import { desktopSync, SyncError } from "@/lib/desktop-sync";
+import { serverFailure } from "@/lib/serverFailures";
 import { authenticateDesktop } from "@/lib/work-email";
 
 const headers = { "Cache-Control": "no-store" };
@@ -15,6 +16,7 @@ async function sync(request: Request) {
     return Response.json(await desktopSync(auth.member, body), { headers });
   } catch (error) {
     if (error instanceof SyncError) return Response.json({ error: error.message }, { status: error.message === "denied" ? 403 : 400, headers });
+    serverFailure("SyncFailed");
     return Response.json({ error: "unavailable" }, { status: 503, headers });
   }
 }

@@ -37,3 +37,11 @@ Use a provisioned test account and invented data. Verify the [capture requests](
 2. Check `sync_succeeded` and `sync_failed` on changes of sync outcome. Block only the sync endpoint to reproduce failure. Confirm recovery. Ask Daylens emits `ask_requested` even for a cache hit. Only a usage ledger entry emits `ask_usage` with `input_tokens`, `output_tokens` and `cost_micro_usd`. Cost uses the ledger’s rates and may differ from the invoice.
 3. Check web `reports_opened`, `reports_asked` and `report_exported`. Check server `member_provisioned`, `directory_updated`, `week_submitted`, `week_approved`, `week_returned` and `week_reopened` on committed actions. A bulk approval counts once.
 4. Block PostHog and confirm sign-in, work and submissions still succeed. Offline events can be lost. The desktop launch, Ask process, browser page and each server write have separate random IDs. Use event counts for totals and limit funnels to one visit.
+
+## Enterprise error reports
+
+Sentry is independent of PostHog and off by default. Set `NEXT_PUBLIC_SENTRY_DSN` to the public Sentry Cloud project DSN in each build environment. Use dedicated test and production projects, disable IP storage in Sentry and check the event quota before enabling delivery. Keep the value unchanged through Windows packaging and verification. Remove it and replace the builds to disable delivery.
+
+Reports use [Sentry envelopes](https://develop.sentry.dev/sdk/foundations/envelopes/) with fixed categories, an event ID and time, and the desktop version when available. Process exits include a known reason. Each reporter sends at most one event per category per minute. Delivery is best effort. An abrupt main-process or machine shutdown can leave no report. A stopped native helper is a health signal and does not prove a crash.
+
+Before go-live, use an isolated Windows test build and web deployment with invented data. Verify a synthetic renderer error, a test renderer crash and a failed server action reach the intended project. Check the raw events for the expected category and absence of request data, staff details, stack frames, attachments and memory dumps. Block Sentry and confirm the original error handling still works.

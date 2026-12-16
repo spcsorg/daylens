@@ -10,6 +10,7 @@ import path from 'node:path'
 import os from 'node:os'
 import { registerMacBrowserHosts } from '../../capture/browserHosts.ts'
 import { enterprise } from '../package/windowsEnterprise.ts'
+import { crashReporter } from '../shared/crashReports.ts'
 import type { WorkAction, WorkMember } from '../shared/onboarding.ts'
 import type { AssistantRequest } from '../shared/assistants.ts'
 import type { Action, ActionResult, DayView, Query, RecordingView, ShellState } from '../shared/types.ts'
@@ -468,6 +469,30 @@ async function restartToUpdate(): Promise<void> {
   })
 }
 
+function watchFailures(dsn?: string) {
+  const report = crashReporter(dsn, app.getVersion())
+  if (!report) return
+  // This monitor leaves Node's normal exception handling intact. A dying process may not finish its request.
+  process.on('uncaughtExceptionMonitor', () => { void report('MainException') })
+  ipcMain.on('renderer-error', (event) => {
+    if (!quitting && event.sender === win?.webContents && event.senderFrame === event.sender.mainFrame) void report('RendererException')
+  })
+  app.on('render-process-gone', (_event, _contents, { reason }) => {
+    if (!quitting) void report('RendererExit', reason)
+  })
+  app.on('child-process-gone', (_event, { type, name, reason }) => {
+    if (quitting) return
+    const source = type === 'GPU' ? 'GpuExit' : name === 'Daylens Capture' ? 'CaptureExit' : name === 'Daylens Reader' ? 'ReaderExit' : 'UtilityExit'
+    void report(source, reason)
+  })
+  app.on('web-contents-created', (_event, contents) => {
+    contents.on('preload-error', () => { void report('PreloadFailed') })
+  })
+  capture.on('helper', () => {
+    if (!quitting && capture.state === 'running' && !capture.helper.running) void report('HelperStopped')
+  })
+}
+
 app.on('second-instance', () => showToday())
 app.on('activate', () => showToday())
 app.on('before-quit', (e) => {
@@ -494,7 +519,6 @@ app.whenReady().then(() => {
   setAppMenu()
   const interactive = !(app.isPackaged && app.getLoginItemSettings().wasOpenedAtLogin)
   if (work) {
-    if (interactive && !win) win = createWindow()
     try {
       auth = openWorkEmail()
     } catch {
@@ -503,6 +527,8 @@ app.whenReady().then(() => {
       else pushShell()
       return
     }
+    watchFailures(auth.sentryDsn)
+    if (interactive && !win) win = createWindow()
     void resumeWork()
   } else {
     startServices(null)

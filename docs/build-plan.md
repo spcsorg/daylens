@@ -47,6 +47,6 @@ V2 is released only when every item below is done and proven. No item is skipped
 - [ ] A Windows gold day recorded on the physical laptop from the Store build.
 - [ ] Billing in production mode with confirmed webhooks, and prices set.
 - [ ] Operations runbooks checked against the code.
-- [ ] For Enterprise, [verify PostHog delivery](operations/windows-enterprise.md#enterprise-analytics) from the Windows package, web app and server with invented data before go-live.
+- [ ] For Enterprise, verify [PostHog delivery](operations/windows-enterprise.md#enterprise-analytics) and [Sentry error reports](operations/windows-enterprise.md#enterprise-error-reports) from the Windows package, web app and server with invented data before go-live.
 - [ ] V1 users' existing data opens in V2.
 - [ ] V2 is published from a new public repo that starts from a clean copy of the code with no earlier history, so nothing from past commits is public. The current repo is made private before the new one is made public.

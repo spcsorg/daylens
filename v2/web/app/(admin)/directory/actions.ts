@@ -6,6 +6,7 @@ import { ValidationError } from "@/lib/data/catalog";
 import { editDirectory, type DirectoryEdit } from "@/lib/data/directory";
 import { inviteMember, type InviteInput } from "@/lib/data/invite";
 import { serverEvent } from "@/lib/serverEvents";
+import { serverFailure } from "@/lib/serverFailures";
 import { requireSession } from "@/lib/session";
 
 type Invite = InviteInput & { kind: "invite" };
@@ -24,6 +25,7 @@ export async function saveDirectory(input: DirectoryEdit | Invite): Promise<Resu
     return { ok: true, id };
   } catch (error) {
     if (error instanceof ValidationError || error instanceof AccessError) return { ok: false, message: error.message };
+    serverFailure("DirectoryWrite");
     return { ok: false, message: "Daylens couldn’t save the change. Try again." };
   }
 }

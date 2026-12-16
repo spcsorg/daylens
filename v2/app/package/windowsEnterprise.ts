@@ -1,7 +1,11 @@
+import { publicDsn } from '../shared/crashReports.ts'
 import { project } from '../shared/productEvents.ts'
 
-export function buildAnalytics() {
-  return project(process.env.NEXT_PUBLIC_POSTHOG_KEY, process.env.NEXT_PUBLIC_POSTHOG_HOST)
+export function buildTelemetry() {
+  return {
+    analytics: project(process.env.NEXT_PUBLIC_POSTHOG_KEY, process.env.NEXT_PUBLIC_POSTHOG_HOST),
+    sentryDsn: publicDsn(process.env.NEXT_PUBLIC_SENTRY_DSN),
+  }
 }
 
 export const enterprise = {
@@ -23,5 +27,5 @@ export function pilotSettings() {
   if (server?.protocol !== 'https:' || server.origin !== url.replace(/\/$/, '')) {
     throw new Error('DAYLENS_WEB_URL must be a bare HTTPS origin')
   }
-  return { publishableKey, server: server.origin, analytics: buildAnalytics() }
+  return { publishableKey, server: server.origin, ...buildTelemetry() }
 }
