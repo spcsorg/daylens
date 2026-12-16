@@ -2,7 +2,7 @@
 // in their own processes, and routes the interface's actions. It never opens the database.
 // First, so the environment and the clock are settled before any other module reads them.
 import { TEST_BUILD, testOffsetMs } from './testEnv.ts'
-import { BrowserWindow, Menu, MessageChannelMain, Notification, Tray, app, dialog, ipcMain, nativeImage, nativeTheme, powerMonitor, protocol, utilityProcess, type UtilityProcess } from 'electron'
+import { BrowserWindow, Menu, MessageChannelMain, Notification, Tray, app, dialog, ipcMain, nativeImage, nativeTheme, powerMonitor, protocol, shell, utilityProcess, type UtilityProcess } from 'electron'
 import { execFile } from 'node:child_process'
 import { once } from 'node:events'
 import { existsSync } from 'node:fs'
@@ -118,7 +118,12 @@ function startReader(): void {
   if (work?.member && auth && work.sync?.state !== 'denied') {
     const child = reader
     sync = startWorkSync({
-      ...auth.sync(work.member),
+      ...auth.sync(work.member, (member) => {
+        if (work.member && member.role !== work.member.role) {
+          work.member = member
+          pushShell()
+        }
+      }),
       appVersion: app.getVersion(),
       lastSyncMs: work.sync?.lastSyncMs,
       async read(message, signal) {
@@ -360,6 +365,16 @@ async function resumeWork(delay = 5_000): Promise<void> {
 async function workAction(action: WorkAction): Promise<ActionResult> {
   if (!work || authorizing || quitting) return { ok: false, error: 'denied' }
   if (!auth) return { ok: false, error: 'configuration' }
+  if (action.a === 'work_open') {
+    const url = work.member && auth.pageURL(work.member.role, action.page)
+    if (!url || work.sync?.state === 'denied') return { ok: false, error: 'denied' }
+    try {
+      await shell.openExternal(url)
+      return { ok: true }
+    } catch {
+      return { ok: false, error: 'work_page_unavailable' }
+    }
+  }
   authorizing = true
   try {
     if (action.a === 'work_sign_out') {
@@ -450,8 +465,9 @@ app.whenReady().then(() => {
     const png = await appIcon(id)
     return png ? new Response(new Uint8Array(png), { headers: { 'content-type': 'image/png', 'cache-control': work ? 'no-store' : 'max-age=86400' } }) : new Response(null, { status: 404 })
   })
-  ipcMain.handle('action', (_e, a: Action) => {
+  ipcMain.handle('action', (event, a: Action) => {
     if (quitting || typeof a?.a !== 'string' || (work && !work.member && a.a !== 'work_send' && a.a !== 'work_verify')) return { ok: false, error: 'denied' }
+    if (a.a === 'work_open' && (event.sender !== win?.webContents || event.senderFrame !== event.sender.mainFrame)) return { ok: false, error: 'denied' }
     if (work && ['assistant_apps', 'assistant_connect', 'assistant_test', 'assistant_copy_setup'].includes(a.a)) return { ok: false, error: 'denied' }
     return act(ctx, a).catch((err: unknown): ActionResult => ({ ok: false, error: err instanceof Error ? err.message : 'failed' }))
   })

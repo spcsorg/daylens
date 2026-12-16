@@ -23,6 +23,8 @@ Set `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` for both the web server and desktop buil
 
 The isolated source test uses invented members and simulated Clerk and server responses. It checks access, recording and sign-out. Live email delivery and the deployed Clerk configuration need a separate check.
 
+Signed-in staff can open My timesheet from their profile. Approvers also see Approvals in the sidebar. Admins and owners see People & clients, Approvals and Reports. These links open a fixed page on `DAYLENS_WEB_URL` in the default browser. The web app uses a separate Clerk session and may ask you to sign in again. The desktop app sends no email, account ID or token in the link.
+
 ### Desktop work sync
 
 After sign-in, the desktop app checks in at startup, on wake, after edits or deletions and every 15 minutes while online. A check-in updates the device’s last contact even with no new work. The app builds [work blocks](privacy-and-security.md#work-account-sync) from recorded activity across the member’s retained history. It skips gaps and visits known only from browser history.

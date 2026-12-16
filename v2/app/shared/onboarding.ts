@@ -7,6 +7,18 @@ export interface WorkMember {
   orgName: string
 }
 
-export type WorkAction = { a: 'work_send'; email: string } | { a: 'work_verify'; code: string } | { a: 'work_sign_out' }
+export type WorkPage = 'directory' | 'timesheets' | 'reports' | 'my-week'
+
+export function workPages(role?: WorkMember['role']): WorkPage[] {
+  if (role === 'admin' || role === 'owner') return ['directory', 'timesheets', 'reports', 'my-week']
+  if (role === 'approver') return ['timesheets', 'my-week']
+  return role === 'employee' ? ['my-week'] : []
+}
+
+export type WorkAction =
+  | { a: 'work_send'; email: string }
+  | { a: 'work_verify'; code: string }
+  | { a: 'work_sign_out' }
+  | { a: 'work_open'; page: WorkPage }
 
 export type OnboardingAction = { a: 'drag_helper' } | { a: 'onboarded' } | WorkAction

@@ -79,6 +79,16 @@
   gap: 2px;
 }
 
+.rail-items hr {
+  border: 0;
+  border-top: 1px solid var(--ent-line);
+  margin: 8px;
+}
+
+.rail-nav svg {
+  flex: none;
+}
+
 .rail-nav {
   display: flex;
   align-items: center;

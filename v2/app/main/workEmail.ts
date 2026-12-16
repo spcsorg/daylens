@@ -1,7 +1,7 @@
 // Clerk Frontend API 2026-08-20. The native client token stays in main. Only Daylens receives a session JWT.
 import type { KeyStore } from '../../retrieval/apiKey.ts'
 import type { SyncConfig, SyncPayload } from '../shared/desktopSync.ts'
-import type { WorkMember } from '../shared/onboarding.ts'
+import { workPages, type WorkMember, type WorkPage } from '../shared/onboarding.ts'
 
 export type { WorkMember }
 type Reason = 'wrong' | 'expired' | 'network' | 'denied'
@@ -48,8 +48,9 @@ export function createWorkEmail({ publishableKey, server, vault, fetch: request 
   requireValid(api && !api.username && !api.password)
   const local = publishableKey.startsWith('pk_test_') && ['localhost', '127.0.0.1', '[::1]'].includes(api.hostname)
   requireValid(api.protocol === 'https:' || (local && api.protocol === 'http:'))
-  const me = api.origin + '/api/desktop/me'
-  const syncURL = api.origin + '/api/desktop/sync'
+  const origin = api.origin
+  const me = origin + '/api/desktop/me'
+  const syncURL = origin + '/api/desktop/sync'
   let pending: { id: string; token: string; email: string } | null = null
   let generation = 0
 
@@ -168,7 +169,11 @@ export function createWorkEmail({ publishableKey, server, vault, fetch: request 
       }
     },
 
-    sync(expected: WorkMember) {
+    pageURL(role: WorkMember['role'], page: WorkPage) {
+      return workPages(role).includes(page) ? origin + '/' + page : null
+    },
+
+    sync(expected: WorkMember, refreshed?: (member: WorkMember) => void) {
       const id = generation
       const headers = { 'X-Daylens-Org': expected.orgId, 'X-Daylens-Member': expected.memberId }
       let token = ''
@@ -179,7 +184,8 @@ export function createWorkEmail({ publishableKey, server, vault, fetch: request 
         if (!token || now < minted || now - minted >= 30_000) {
           const client = load()
           requireValid(client)
-          const { jwt } = await authorize(client, id, expected, signal)
+          const { jwt, member } = await authorize(client, id, expected, signal)
+          if (!signal.aborted && id === generation) refreshed?.(member)
           token = jwt
           minted = now
         }

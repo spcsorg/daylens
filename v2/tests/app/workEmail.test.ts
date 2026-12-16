@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { createWorkEmail, WorkEmailError } from '../../app/main/workEmail.ts'
+import type { WorkMember, WorkPage } from '../../app/shared/onboarding.ts'
 
 const publishableKey = 'pk_test_' + Buffer.from('clerk.example.com$').toString('base64url')
 const server = 'https://work.example.com'
@@ -30,6 +31,25 @@ function fixture() {
 }
 
 const fails = (code: string) => (err: unknown) => err instanceof WorkEmailError && err.code === code && err.message === code
+
+test('work pages use the configured origin and allow only known paths for the verified role', () => {
+  const { vault } = fixture()
+  const { pageURL } = createWorkEmail({ publishableKey, server: server + '/ignored?x=1#fragment', vault })
+  for (const role of ['owner', 'admin', 'approver', 'employee'] as const) {
+    const admin = role === 'owner' || role === 'admin'
+    assert.equal(pageURL(role, 'directory'), admin ? server + '/directory' : null)
+    assert.equal(pageURL(role, 'reports'), admin ? server + '/reports' : null)
+    assert.equal(pageURL(role, 'timesheets'), role === 'employee' ? null : server + '/timesheets')
+    assert.equal(pageURL(role, 'my-week'), server + '/my-week')
+  }
+  assert.equal(pageURL('unknown' as WorkMember['role'], 'my-week'), null)
+  for (const page of ['//other.example', 'https://other.example', '/reports', '../reports', 'reports?x=1', 'my-week#token', '__proto__']) {
+    assert.equal(pageURL('owner', page as WorkPage), null)
+  }
+  for (const invalid of ['http://work.example.com', 'https://user@work.example.com', 'file:///reports']) {
+    assert.throws(() => createWorkEmail({ publishableKey, server: invalid, vault }), WorkEmailError)
+  }
+})
 
 test('email code uses the native client, rotates credentials and persists only after Daylens verifies membership', async () => {
   const { client, vault, calls, replies } = fixture()

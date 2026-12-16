@@ -1,10 +1,11 @@
 // The Enterprise rail: Today and Week, and a profile row at the bottom whose menu holds Settings.
 import { useEffect, useRef, useState } from 'react'
-import type { WorkMember } from '../../../shared/types.ts'
-import { bridge } from '../lib/api.ts'
+import { workPages, type WorkMember, type WorkPage } from '../../../shared/onboarding.ts'
+import { act, bridge } from '../lib/api.ts'
 import type { SettingsTab } from '../screens/settings/EnterpriseSettings.tsx'
-import { EnterpriseIcon, type EnterpriseIconName } from '../ui/Icon.tsx'
+import { EnterpriseIcon, Icon, type EnterpriseIconName } from '../ui/Icon.tsx'
 import { Button } from '../ui/controls.tsx'
+import { useToast } from '../ui/overlays.tsx'
 import { PausedNotice } from '../ui/status.tsx'
 import '../styles/enterprise.css'
 import './rail.css'
@@ -12,11 +13,19 @@ import './rail.css'
 export type Place = 'today' | 'week'
 
 const SETTINGS_KEYS = bridge.platform === 'darwin' ? '⌘,' : 'Ctrl+,'
+const labels = { directory: 'People & clients', timesheets: 'Approvals', reports: 'Reports' }
 
 type ProfileProps = { member?: WorkMember | null; onSettings: (tab: SettingsTab) => void }
 
-export function Rail({ place, onPlace, paused, member, onSettings }: ProfileProps & { place: Place | null; onPlace: (p: Place) => void; paused: boolean }) {
+export function Rail({ place, onPlace, paused, member, accessDenied, onSettings }: ProfileProps & { place: Place | null; onPlace: (p: Place) => void; paused: boolean; accessDenied: boolean }) {
   const [collapsed, setCollapsed] = useState(false)
+  const toast = useToast()
+  const pages = workPages(accessDenied ? undefined : member?.role)
+  const links = pages.filter((page) => page !== 'my-week')
+  const openPage = async (page: WorkPage) => {
+    const result = await act({ a: 'work_open', page }).catch(() => null)
+    if (!result?.ok) toast({ text: 'Daylens couldn’t open that page in your browser. Check your work account and try again.', error: true })
+  }
   const item = (p: Place, icon: EnterpriseIconName, label: string) => (
     <button type="button" className="rail-nav" aria-current={place === p ? 'page' : undefined} title={collapsed ? label : undefined} onClick={() => onPlace(p)}>
       <EnterpriseIcon name={icon} />
@@ -35,6 +44,13 @@ export function Rail({ place, onPlace, paused, member, onSettings }: ProfileProp
       <div className="rail-items">
         {item('today', 'today', 'Today')}
         {item('week', 'week', 'Week')}
+        {links.length > 0 && <hr />}
+        {links.map((page) => (
+          <button key={page} type="button" className="rail-nav" title={`${labels[page]} · Open in browser`} onClick={() => void openPage(page)}>
+            <Icon name={page} strokeWidth={1.75} />
+            <span className="rail-label">{labels[page]}</span>
+          </button>
+        ))}
       </div>
       <div className="rail-spacer" />
       {paused && (
@@ -42,12 +58,12 @@ export function Rail({ place, onPlace, paused, member, onSettings }: ProfileProp
           <PausedNotice />
         </div>
       )}
-      <Profile member={member} onSettings={onSettings} />
+      <Profile member={member} onSettings={onSettings} onTimesheet={pages.includes('my-week') ? () => void openPage('my-week') : undefined} />
     </nav>
   )
 }
 
-function Profile({ member, onSettings }: ProfileProps) {
+function Profile({ member, onSettings, onTimesheet }: ProfileProps & { onTimesheet?: () => void }) {
   const [open, setOpen] = useState(false)
   const help = useRef<HTMLDialogElement>(null)
   const root = useRef<HTMLDivElement>(null)
@@ -72,10 +88,11 @@ function Profile({ member, onSettings }: ProfileProps) {
       window.removeEventListener('keydown', onKey, true)
     }
   }, [open])
-  const choose = (tab: SettingsTab | 'help') => {
+  const choose = (tab: SettingsTab | 'help' | 'my-week') => {
     setOpen(false)
     row.current?.focus()
     if (tab === 'help') help.current?.showModal()
+    else if (tab === 'my-week') onTimesheet?.()
     else onSettings(tab)
   }
   return (
@@ -86,6 +103,13 @@ function Profile({ member, onSettings }: ProfileProps) {
             <EnterpriseIcon name="user" />
             <span className="grow">Profile</span>
           </button>
+          {onTimesheet && (
+            <button type="button" role="menuitem" className="rail-menu-item" title="Open in browser" onClick={() => choose('my-week')}>
+              <EnterpriseIcon name="week" />
+              <span className="grow">My timesheet</span>
+              <Icon name="open" />
+            </button>
+          )}
           <button type="button" role="menuitem" className="rail-menu-item" onClick={() => choose('appearance')}>
             <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
               <circle cx="8" cy="8" r="5.75" />

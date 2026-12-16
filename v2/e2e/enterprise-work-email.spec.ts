@@ -14,9 +14,9 @@ const attach = async (d: Daylens, name: string) => test.info().attach(name, {
   body: await d.window.screenshot({ path: test.info().outputPath(name + '.png'), animations: 'disabled', scale: 'css' }), contentType: 'image/png',
 })
 
-// Keep the real account, IPC and vault paths. Only the network and OS keyring are stand-ins.
-async function fakeServices(d: Daylens, offline = false) {
-  return d.app.evaluateHandle(({ safeStorage }, { person, offline }) => {
+// Keep the real account, IPC and vault paths. Stub the network, browser and OS keyring.
+async function fakeServices(d: Daylens, offline = false, person = member) {
+  return d.app.evaluateHandle(({ safeStorage, shell }, { person, offline }) => {
     safeStorage.isEncryptionAvailable = () => true
     if (process.platform === 'linux') safeStorage.getSelectedStorageBackend = () => 'gnome_libsecret'
     safeStorage.encryptString = (value) => Buffer.from(value).reverse()
@@ -24,7 +24,11 @@ async function fakeServices(d: Daylens, offline = false) {
     const factor = { strategy: 'email_code', email_address_id: 'idn_1' }
     const start = { id: 'sia_1', status: 'needs_first_factor', supported_first_factors: [factor] }
     const headers = { Authorization: 'Bearer fixture-client-token' }
-    const sync = { offline, reads: 0, failed: [] as SyncPayload[], accepted: [] as SyncPayload[] }
+    const sync = { offline, reads: 0, failed: [] as SyncPayload[], accepted: [] as SyncPayload[], opened: [] as string[], failOpen: false }
+    shell.openExternal = async (url) => {
+      if (sync.failOpen) throw new Error('Browser unavailable')
+      sync.opened.push(url)
+    }
     let email: string | null = null
     globalThis.fetch = async (input, init) => {
       const request = new Request(input, init)
@@ -74,7 +78,14 @@ async function fakeServices(d: Daylens, offline = false) {
       throw new Error('Unexpected Clerk request')
     }
     return sync
-  }, { person: member, offline })
+  }, { person, offline })
+}
+
+function forgedLink(d: Daylens, page: string) {
+  return d.window.evaluate(page => {
+    const { daylens } = window as unknown as { daylens: { action(input: unknown): Promise<unknown> } }
+    return daylens.action({ a: 'work_open', page, role: 'owner' })
+  }, page)
 }
 
 test('only a verified work member can start capture, see history and open Settings', async () => {
@@ -92,9 +103,10 @@ test('only a verified work member can start capture, see history and open Settin
     await page.keyboard.press('Control+k')
     await expect(page.getByRole('dialog')).toHaveCount(0)
     await expect(page.getByRole('navigation')).toHaveCount(0)
+    expect(await forgedLink(d, 'my-week')).toEqual({ ok: false, error: 'denied' })
   }
   try {
-    await fakeServices(d)
+    const service = await fakeServices(d)
     await sized(d)
     const email = page.getByRole('textbox', { name: 'Work email' })
     const code = page.locator('input[autocomplete="one-time-code"]')
@@ -132,6 +144,11 @@ test('only a verified work member can start capture, see history and open Settin
     await expect(rail.getByRole('button', { name: 'Today', exact: true })).toHaveAttribute('aria-current', 'page')
     const profile = rail.getByRole('button', { name: 'Profile and settings' })
     await expect(profile).toContainText(member.name)
+    await expect(rail.getByRole('button', { name: /People & clients|Approvals|Reports/ })).toHaveCount(0)
+    expect(await forgedLink(d, 'reports')).toEqual({ ok: false, error: 'denied' })
+    await profile.click()
+    await page.getByRole('menuitem', { name: 'My timesheet' }).click()
+    await expect.poll(() => service.evaluate(s => s.opened)).toEqual(['https://work.example.com/my-week'])
     await profile.click()
     await page.getByRole('menuitem', { name: 'Profile' }).click()
     const account = page.getByRole('tabpanel', { name: 'Account' })
@@ -160,11 +177,23 @@ test('Account shows the failed upload, then retries the same attributed work aut
   })
   const page = d.window
   try {
-    const sync = await fakeServices(d, true)
-    await sized(d, { width: 1120, height: 800 })
+    const sync = await fakeServices(d, true, { ...member, role: 'admin', name: 'Example Admin' })
+    await sized(d, { width: 1280, height: 800 })
     await page.getByRole('textbox', { name: 'Work email' }).fill(member.email)
     await page.getByRole('button', { name: 'Continue', exact: true }).click()
     await page.locator('input[autocomplete="one-time-code"]').fill('424242')
+    const rail = page.getByRole('navigation')
+    const reports = rail.getByRole('button', { name: 'Reports', exact: true })
+    await expect(reports).toBeVisible()
+    await expect(page.locator('.ent-block[data-hour]').first()).toBeVisible()
+    await attach(d, 'work-admin-rail')
+    expect(await forgedLink(d, '//other.example')).toEqual({ ok: false, error: 'denied' })
+    for (const name of ['People & clients', 'Approvals', 'Reports']) {
+      await rail.getByRole('button', { name, exact: true }).click()
+    }
+    await expect.poll(() => sync.evaluate(s => s.opened)).toEqual([
+      'https://work.example.com/directory', 'https://work.example.com/timesheets', 'https://work.example.com/reports',
+    ])
     await page.getByRole('button', { name: 'Profile and settings' }).click()
     await page.getByRole('menuitem', { name: 'Profile' }).click()
     const account = page.getByRole('tabpanel', { name: 'Account' })
@@ -174,6 +203,10 @@ test('Account shows the failed upload, then retries the same attributed work aut
     await expect(account).toContainText('Last synced on', { timeout: 25_000 })
     await expect(account).not.toContainText('Offline')
     await attach(d, 'work-synced')
+    await page.keyboard.press('Escape')
+    await sync.evaluate(s => { s.failOpen = true })
+    await reports.click()
+    await expect(page.getByText(/Daylens couldn’t open that page/)).toBeVisible()
 
     const { reads, failed, accepted } = await sync.jsonValue()
     expect(reads).toBeGreaterThanOrEqual(2)
