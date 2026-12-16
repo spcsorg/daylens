@@ -30,7 +30,7 @@ This document describes the finished product. Where a promise isn't built yet, i
 - Keystrokes or anything typed.
 - Screenshots or audio, unless the user turns them on. Even then, never from private windows, excluded apps or sites, or paused time.
 - File contents.
-- Pages and titles from private and incognito windows.
+- Pages and titles from private and incognito windows. On Windows the capture helper reads the active app and window title even in private windows. Daylens discards recognised browsers’ window titles before storage, and the extension cannot run in private windows.
 - Anything in an excluded app or site.
 
 ## Where data lives and what can leave the computer
@@ -110,7 +110,7 @@ A plain-language page reachable from onboarding and Settings that states the abo
 
 What the code on `main` stores and sends today, table by table. When this section and the code disagree, the code is right and this section is corrected. Every path below is relative to the repository.
 
-The personal record lives in `~/Library/Application Support/Daylens V2` on macOS, `%APPDATA%\Daylens V2` on Windows, and `daylens-v2` under `$XDG_DATA_HOME` (or `~/.local/share`) on Linux (`v2/app/main/paths.ts`). Inside the Store package, Windows redirects that folder into the package's private folder under `%LOCALAPPDATA%\Packages`, and uninstalling the package removes it.
+The personal record lives in `~/Library/Application Support/Daylens V2` on macOS, `%APPDATA%\Daylens V2` on Windows, and `daylens-v2` under `$XDG_DATA_HOME` (or `~/.local/share`) on Linux (`v2/app/main/paths.ts`). Inside the Store package, Windows redirects that folder into the package's private folder under `%LOCALAPPDATA%\Packages`. Uninstalling the package removes that folder. [Browser pairing secrets](#other-files) remain in Windows Credential Manager and in the browser’s extension storage.
 
 Work accounts keep a separate local record and sync queue under `Daylens V2 Shell Enterprise/members/` in the app data folder. Each subfolder is named with a hash of the organisation and member IDs. The organisation’s server stores devices, work blocks and daily totals in PostgreSQL (`v2/web/lib/desktop-sync.ts`). See [Work account sync](#work-account-sync) for deletion and sign-out behaviour.
 
@@ -180,6 +180,7 @@ Daylens has no embedding store.
 | Ask | The question and the excerpts it needs; for a follow-up, also the earlier questions and answers, to rewrite it | Same | When Ask is used with a key saved | `v2/retrieval/anthropicApi.ts:9`, `v2/retrieval/ask.ts:534` |
 | Key check | A minimal request that proves the key works | Same | When the user saves or tests a key | `v2/app/main/ipc/ai.ts:49-65` |
 | Connected assistants | Whatever an assistant reads through the MCP server; the assistant decides where it goes next | That assistant's own AI service | When the assistant reads, with or without an AI key | `v2/mcp/server.ts` |
+| Personal macOS updates | Release feed requests and downloads of available updates | GitHub releases for `spcsorg/daylens` | Packaged personal builds signed with Developer ID check about 10 seconds after launch and every four hours after that | `v2/app/main/main.ts`, `v2/app/main/updates.ts`, `v2/app/package/build.ts` |
 | Work sign-in | Work email and one-time code to Clerk, session credentials to Clerk and a session token to the organisation’s server | Clerk and the organisation’s Daylens server | At work sign-in and when checking the session | `v2/app/main/workEmail.ts` |
 | Work sync | Organisation and member IDs, session token, device details, [work blocks and deletion markers](#work-account-sync) | The organisation’s Daylens server | While signed in, at startup, on wake, after changes and every 15 minutes, with retries after failures | `v2/app/main/workSync.ts`, `v2/app/main/workEmail.ts` |
 | Enterprise analytics | Product milestone, source, temporary random ID and time. Ask usage events include token counts and cost from the ledger. | PostHog | Only when [enabled at build time](operations/windows-enterprise.md#enterprise-analytics) for the desktop or web deployment | `v2/app/shared/productEvents.ts`, `v2/web/lib/serverEvents.ts` |

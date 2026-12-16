@@ -92,7 +92,7 @@ No keystrokes are captured on any platform. Screen images and audio are captured
 
 ### Linux
 
-On X11, capture works like the other platforms. On Wayland, apps cannot read the active window without the desktop's help. Daylens supports Wayland desktops through a small desktop extension where one exists (GNOME Shell extension, KWin script, wlroots foreign-toplevel). Where none exists, Daylens records only what it can and says so in Settings. It never pretends to have a full record.
+**Not built yet.** Linux has no capture helper (`v2/app/main/helperPath.ts`). The plan is to support X11 and use desktop integrations on Wayland (GNOME Shell extension, KWin script, wlroots foreign-toplevel). Settings should explain any gaps in capture.
 
 ### Browsers
 
