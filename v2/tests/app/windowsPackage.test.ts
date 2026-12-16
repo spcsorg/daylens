@@ -8,13 +8,25 @@ const V2 = path.resolve(import.meta.dirname, '..', '..')
 
 interface PackageRun {
   commands: { command: string; args: string[] }[]
-  config: { extraResources: { from: string; to: string }[]; appx: Record<string, string> | null }
+  targets: { names: string[]; arch: number }
+  prepackaged?: string
+  publish: string
+  config: {
+    extraResources: { from: string; to: string }[]
+    appx: Record<string, string> | null
+    appId: string
+    productName: string
+    extraMetadata: { name: string; daylensTestBuild?: boolean }
+    nsis: { artifactName: string; runAfterFinish: boolean }
+    win: { signExecutable?: boolean }
+    publish: unknown
+  }
 }
 
 const IDENTITY = { DAYLENS_STORE_IDENTITY_NAME: 'Example.Daylens', DAYLENS_STORE_PUBLISHER: 'CN=Example', DAYLENS_STORE_PUBLISHER_DISPLAY_NAME: 'Example' }
 
 // Run the build entry point, but intercept every command and filesystem effect so no native binary is changed or run.
-function windowsPackage(testBuild: boolean, env: NodeJS.ProcessEnv = IDENTITY): PackageRun {
+function windowsPackage(testBuild: boolean, env: NodeJS.ProcessEnv = IDENTITY, flags: string[] = []): PackageRun {
   const modules = {
     'node:child_process': `export function execFileSync(command, args) { globalThis.commands.push({ command, args }) }`,
     'node:fs': `
@@ -25,8 +37,13 @@ function windowsPackage(testBuild: boolean, env: NodeJS.ProcessEnv = IDENTITY): 
     `,
     'electron-builder': `
       export const Arch = { x64: 1, arm64: 3, universal: 4 }
-      export const Platform = { WINDOWS: { createTarget: () => ({}) } }
-      export async function build({ config }) { globalThis.packageConfig = config }
+      export const Platform = { WINDOWS: { createTarget: (names, arch) => ({ names, arch }) } }
+      export async function build(options) { globalThis.packageOptions = options }
+    `,
+    '@electron/asar': `
+      export const extractFile = (_, file) => file === 'package.json'
+        ? '{"name":"daylens-enterprise","version":"2.0.0-beta.1"}'
+        : '{"publishableKey":"","server":""}'
     `,
     './arm64.ts': `export function assertArm64() { throw new Error('Windows must not inspect a Mac bundle') }`,
     './localSigning.ts': `export function localIdentity() { throw new Error('Windows must not sign a Mac bundle') }`,
@@ -37,15 +54,15 @@ function windowsPackage(testBuild: boolean, env: NodeJS.ProcessEnv = IDENTITY): 
     globalThis.commands = []
     Object.defineProperty(process, 'platform', { value: 'win32' })
     Object.defineProperty(process, 'arch', { value: 'x64' })
-    process.argv = [process.execPath, ...${JSON.stringify(testBuild ? ['--test'] : [])}]
+    process.argv = [process.execPath, ...${JSON.stringify(testBuild ? ['--test'] : flags)}]
     registerHooks({
       resolve(s, c, next) { return Object.hasOwn(modules, s) ? { url: 'test:' + s, shortCircuit: true } : next(s, c) },
       load(u, c, next) { return u.startsWith('test:') ? { format: 'module', source: modules[u.slice(5)], shortCircuit: true } : next(u, c) }
     })
     await import(${JSON.stringify(pathToFileURL(path.join(V2, 'app', 'package', 'build.ts')).href)})
-    console.log('PACKAGE_RUN ' + JSON.stringify({ commands, config: packageConfig }))
+    console.log('PACKAGE_RUN ' + JSON.stringify({ commands, ...packageOptions }))
   `
-  const output = execFileSync(process.execPath, ['--input-type=module', '-e', script], { encoding: 'utf8', timeout: 10_000, env: { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('DAYLENS_STORE_'))), ...env }, stdio: 'pipe' })
+  const output = execFileSync(process.execPath, ['--input-type=module', '-e', script], { encoding: 'utf8', timeout: 10_000, env: { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('DAYLENS_STORE_'))), VITE_DAYLENS_ENTERPRISE: '', NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: '', DAYLENS_WEB_URL: '', ...env }, stdio: 'pipe' })
   const result = output.split('\n').find(line => line.startsWith('PACKAGE_RUN '))
   assert.ok(result, output)
   return JSON.parse(result.slice('PACKAGE_RUN '.length)) as PackageRun
@@ -75,11 +92,44 @@ test('Windows release and test packages bundle native runtime libraries into the
 })
 
 test('the Windows release is the Store package, named by the identity from the environment', () => {
+  assert.deepEqual(packages[0]!.targets.names, ['appx'])
+  assert.equal(packages[0]!.config.appId, 'com.daylens.desktop')
   const appx = packages[0]!.config.appx!
   assert.equal(appx.identityName, 'Example.Daylens')
   assert.equal(appx.publisher, 'CN=Example')
   assert.equal(appx.publisherDisplayName, 'Example')
   assert.equal(packages[1]!.config.appx, null)
+})
+
+const ENTERPRISE = { VITE_DAYLENS_ENTERPRISE: '1' }
+const PILOT = { ...ENTERPRISE, DAYLENS_WEB_URL: 'https://work.example.com', NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: 'pk_test_' + Buffer.from('accounts.example.com$').toString('base64url') }
+
+test('the Enterprise installer uses a separate unsigned Windows identity and no personal update feed', () => {
+  const run = windowsPackage(false, PILOT)
+  assert.deepEqual(run.targets, { names: ['nsis'], arch: 1 })
+  assert.equal(run.config.appId, 'com.daylens.enterprise')
+  assert.equal(run.config.productName, 'Daylens Enterprise')
+  assert.equal(run.config.extraMetadata.name, 'daylens-enterprise')
+  assert.equal(run.config.extraMetadata.daylensTestBuild, undefined)
+  assert.equal(run.config.appx, null)
+  assert.equal(run.config.win.signExecutable, false)
+  assert.equal(run.config.nsis.runAfterFinish, false)
+  assert.match(run.config.nsis.artifactName, /-pilot-.*-win-x64\.exe$/)
+  assert.equal(run.config.publish, null)
+  assert.equal(run.publish, 'never')
+})
+
+test('an unconfigured Enterprise installer is labelled as a test and can reuse the checked folder', () => {
+  const folder = windowsPackage(false, ENTERPRISE, ['--dir'])
+  assert.deepEqual(folder.targets.names, ['dir'])
+  const setup = windowsPackage(false, ENTERPRISE, ['--prepackaged'])
+  assert.equal(setup.prepackaged, path.join(V2, 'build', 'enterprise', 'win-unpacked'))
+  assert.deepEqual(setup.commands, [])
+  assert.match(setup.config.nsis.artifactName, /-unconfigured-test-/)
+  assert.equal(setup.config.extraMetadata.daylensTestBuild, undefined)
+  assert.throws(() => windowsPackage(false, PILOT, ['--prepackaged']), /does not match this build/)
+  assert.throws(() => windowsPackage(false, { ...PILOT, NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: 'sk_test_invalid' }), /publishable key/)
+  assert.throws(() => windowsPackage(false, { ...PILOT, DAYLENS_WEB_URL: 'http:\/\/work.example.com' }), /HTTPS/)
 })
 
 test('the Store package refuses to build without its identity, and names what is missing', () => {

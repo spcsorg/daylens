@@ -3,7 +3,7 @@
 // the real time, its own default data and shell folders and its own helper. --test proves a test build the other way
 // round.
 // Usage: node app/package/checkRelease.ts [--test] [<Daylens.app>]   (default: what app:package [--test] builds)
-import { listPackage } from '@electron/asar'
+import { extractFile, listPackage } from '@electron/asar'
 import { FuseV1Options, getCurrentFuseWire } from '@electron/fuses'
 import Database from 'better-sqlite3'
 import { spawn, spawnSync } from 'node:child_process'
@@ -13,6 +13,7 @@ import { createInterface } from 'node:readline'
 import { parseArgs } from 'node:util'
 import { DB_FILE } from '../../capture/store.ts'
 import { makeWorld } from '../tools/world.ts'
+import { enterprise, pilotSettings } from './windowsEnterprise.ts'
 
 export interface BenchRun {
   now_ms: number
@@ -56,8 +57,10 @@ if (import.meta.main) {
   const test = values.test!
   const V2 = path.resolve(import.meta.dirname, '..', '..')
   const windows = process.platform === 'win32'
-  const app = positionals[0] ?? (windows ? path.join(V2, 'build', test ? 'test' : 'release', 'win-unpacked') : path.join(V2, 'build', test ? 'test' : 'release', test ? (process.arch === 'arm64' ? 'mac-arm64' : 'mac') : 'mac-universal', 'Daylens.app'))
-  const binary = windows ? path.join(app, 'Daylens.exe') : path.join(app, 'Contents', 'MacOS', 'Daylens')
+  const work = windows && !test && process.env.VITE_DAYLENS_ENTERPRISE === '1'
+  const output = path.join(V2, 'build', test ? 'test' : work ? 'enterprise' : 'release')
+  const app = positionals[0] ?? (windows ? path.join(output, 'win-unpacked') : path.join(output, test ? (process.arch === 'arm64' ? 'mac-arm64' : 'mac') : 'mac-universal', 'Daylens.app'))
+  const binary = windows ? path.join(app, work ? enterprise.productName + '.exe' : 'Daylens.exe') : path.join(app, 'Contents', 'MacOS', 'Daylens')
   if (!existsSync(binary)) throw new Error(`no app at ${app}`)
   const problems: string[] = []
 
@@ -65,7 +68,13 @@ if (import.meta.main) {
   const inspector = (await getCurrentFuseWire(binary))[FuseV1Options.EnableNodeCliInspectArguments] === '1'.charCodeAt(0)
   if (inspector !== test) problems.push(`the Node inspector fuse is ${inspector ? 'on' : 'off'}`)
 
-  const tools = toolCode(listPackage(path.join(app, ...(windows ? ['resources'] : ['Contents', 'Resources']), 'app.asar'), { isPack: false }))
+  const archive = path.join(app, ...(windows ? ['resources'] : ['Contents', 'Resources']), 'app.asar')
+  if (work) {
+    const settings = extractFile(archive, path.normalize('build/app/app/renderer/dist/enterprise.json')).toString()
+    if (settings !== JSON.stringify(pilotSettings())) problems.push('unexpected Enterprise configuration')
+    if (existsSync(path.join(app, 'resources', 'app-update.yml'))) problems.push('unexpected update feed')
+  }
+  const tools = toolCode(listPackage(archive, { isPack: false }))
   if (tools.length) problems.push(`app.asar holds tool code: ${tools.join(', ')}`)
 
   const TEST_NOW = '2001-01-01T12:00:00Z'

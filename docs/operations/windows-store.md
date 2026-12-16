@@ -1,6 +1,6 @@
 # Windows Store package
 
-On Windows, Daylens ships only through the Microsoft Store, as a full-trust MSIX whose only restricted capability is `runFullTrust`. The Store signs what is uploaded and installs its updates.
+On Windows, personal Daylens ships through the Microsoft Store as a full-trust MSIX whose only restricted capability is `runFullTrust`. The Store signs what is uploaded and installs its updates. The [Enterprise pilot](windows-enterprise.md) has its own installer.
 
 ## Building it
 
