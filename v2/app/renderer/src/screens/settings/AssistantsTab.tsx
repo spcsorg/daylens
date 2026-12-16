@@ -108,7 +108,7 @@ export function AssistantsTab() {
         {apps?.length === 0 && <Row label="No assistant apps found" detail="Claude, Claude Code, Codex, Cursor, VS Code, Windsurf and Gemini CLI connect here once installed." />}
         {apps?.map((app) => (
           <div className="settings-row" key={app.id}>
-            <AppIcon id={ICONS[app.id] ?? null} size={28} />
+            <AppIcon id={ICONS[app.id] ?? null} name={app.name} size={28} />
             <div className="settings-row-text">
               <span className="settings-row-label">{app.name}</span>
               <span className="settings-row-detail">{STATE[app.state]}</span>

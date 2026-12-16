@@ -518,7 +518,14 @@
 }
 
 .app-icon.blank {
+  display: grid;
+  place-items: center;
   background: var(--sel);
+  color: var(--text-2);
+  font-family: var(--sans);
+  font-weight: 600;
+  line-height: 1;
+  border-radius: 22%;
 }
 
 /* Hour */
@@ -719,6 +726,10 @@ button.hour:hover .hour-title {
   -webkit-box-orient: vertical;
   overflow: hidden;
   max-height: 2lh;
+}
+
+.week-block-text.fade-end {
+  white-space: normal;
 }
 
 .week-block:hover {

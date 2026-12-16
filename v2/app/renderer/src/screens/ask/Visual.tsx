@@ -196,7 +196,7 @@ export function FoundCard({ results, onOpenHour }: { results: SearchResults; onO
   return (
     <div className="ask-card ask-found">
       {results.looser && <p className="ask-found-note">Nothing had every word, so these have some of them.</p>}
-      {things.map((i) => row(`${i.kind}|${i.app_id}|${i.url ?? ''}|${i.file ?? ''}|${i.title}`, <AppIcon id={i.app_id} size={20} />, i.title, `${KIND[i.kind]} in ${i.app_name ?? i.app_id} · ${seenAt(i.last_wall_ms)}`, i.open))}
+      {things.map((i) => row(`${i.kind}|${i.app_id}|${i.url ?? ''}|${i.file ?? ''}|${i.title}`, <AppIcon id={i.app_id} name={i.app_name ?? undefined} size={20} />, i.title, `${KIND[i.kind]} in ${i.app_name ?? i.app_id} · ${seenAt(i.last_wall_ms)}`, i.open))}
       {hours.map((h: FoundHour) => row(`hour|${h.start_wall_ms}`, <Icon name="today" size={20} />, h.title ?? h.summary ?? hourLabel(h.start_wall_ms), `Hour · ${seenAt(h.start_wall_ms)}`, h.open))}
     </div>
   )

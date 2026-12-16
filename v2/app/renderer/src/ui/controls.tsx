@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type MouseEvent, type ReactNode } from 'react'
 import { Icon, type IconName } from './Icon.tsx'
 
 type ButtonProps = {
@@ -38,7 +38,7 @@ export function Button({ kind = 'secondary', size = 'small', loading = false, en
   )
 }
 
-export function IconButton({ icon, label, onClick, disabled }: { icon: IconName; label: string; onClick?: () => void; disabled?: boolean }) {
+export function IconButton({ icon, label, onClick, disabled }: { icon: IconName; label: string; onClick?: (e: MouseEvent<HTMLButtonElement>) => void; disabled?: boolean }) {
   return (
     <button type="button" className="icon-btn" title={label} aria-label={label} onClick={onClick} disabled={disabled}>
       <Icon name={icon} />

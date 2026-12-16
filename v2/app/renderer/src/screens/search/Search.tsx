@@ -138,8 +138,8 @@ export function SearchOverlay({ onClose, onOpenHour }: { onClose: () => void; on
       'hour' in r
         ? [tile(<Icon name="today" />), `${hourLabel(r.hour.start_wall_ms)} · ${r.hour.title ?? r.hour.summary ?? 'Hour'}`, `Hour · ${seenAt(r.hour.start_wall_ms).split(',')[0]}`]
         : 'recent' in r
-          ? [tile(<AppIcon id={r.recent.app.id} size={20} />), r.recent.title, `${r.recent.site ?? r.recent.app.name} · ${clock(r.recent.last_ms)}`]
-          : [tile(<AppIcon id={r.item.app_id} size={20} />), r.item.title, `${KIND[r.item.kind]} in ${r.item.app_name ?? r.item.app_id} · ${seenAt(Math.max(r.item.last_wall_ms, ...r.item.seen_in.map((h) => h.hour_start_wall_ms)))}`]
+          ? [tile(<AppIcon id={r.recent.app.id} name={r.recent.app.name} size={20} />), r.recent.title, `${r.recent.site ?? r.recent.app.name} · ${clock(r.recent.last_ms)}`]
+          : [tile(<AppIcon id={r.item.app_id} name={r.item.app_name ?? undefined} size={20} />), r.item.title, `${KIND[r.item.kind]} in ${r.item.app_name ?? r.item.app_id} · ${seenAt(Math.max(r.item.last_wall_ms, ...r.item.seen_in.map((h) => h.hour_start_wall_ms)))}`]
     return <SearchResult key={r.key} icon={icon} title={name} meta={sub} selected={i === active} onHover={() => setActiveKey(r.key)} onClick={() => void open(r)} />
   }
 

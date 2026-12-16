@@ -183,7 +183,7 @@ function Detail({ id, from, days, when, live }: { id: string; from: string; days
     <div className="app-detail">
       <div className="app-head">
         <span className="app-tile">
-          <AppIcon id={d.app.id} size={32} />
+          <AppIcon id={d.app.id} name={d.app.name} size={32} />
         </span>
         <div className="grow">
           <h2 className="app-name">{d.app.name}</h2>

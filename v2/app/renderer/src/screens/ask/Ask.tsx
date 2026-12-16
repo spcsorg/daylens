@@ -8,6 +8,7 @@ import { act, bridge, query } from '../../lib/api.ts'
 import { dateKey, hourLabel, seenAt } from '../../lib/format.ts'
 import { Button, IconButton } from '../../ui/controls.tsx'
 import { Icon } from '../../ui/Icon.tsx'
+import { pulse } from '../../ui/motion.ts'
 import { useToast } from '../../ui/overlays.tsx'
 import { errorText } from '../../ui/status.tsx'
 import { KeyForm } from '../settings/AiTab.tsx'
@@ -106,9 +107,11 @@ export function Conversation({ onOpenHour, suggestionCount, sendIcon, editDate }
     setText('')
     input.current?.focus()
   }
+  const sendButton = useRef<HTMLButtonElement>(null)
   const ask = (q: string) => {
     const question = q.trim()
     if (!question) return
+    pulse(sendButton.current)
     setText('')
     input.current?.focus()
     pinned.current = true
@@ -183,7 +186,7 @@ export function Conversation({ onOpenHour, suggestionCount, sendIcon, editDate }
           }}
         >
           <input ref={input} className="ask-field" placeholder="Ask Daylens" aria-label="Ask Daylens" value={text} autoFocus onChange={(e) => setText(e.target.value)} />
-          <button type="submit" className="ask-send" aria-label="Send" disabled={!text.trim()}>
+          <button ref={sendButton} type="submit" className="ask-send" aria-label="Send" disabled={!text.trim()}>
             {sendIcon}
           </button>
         </form>
@@ -197,6 +200,7 @@ function EditExchange({ turn, date }: { turn: Turn; date: string | null | undefi
   const { preview, busy, message, editId } = edit
   const current = preview && dateKey(new Date(preview.start_ms)) === date
   const set = (next: Turn['edit']) => update(turn.id, t => ({ ...t, edit: next }))
+  const applied = useRef<HTMLDivElement>(null)
   const save = async () => {
     if (!preview || busy || !date || !current) return
     const { start_ms, title, summary } = preview
@@ -213,6 +217,7 @@ function EditExchange({ turn, date }: { turn: Turn; date: string | null | undefi
       if (!turns.some(t => t.id === turn.id)) return
       const result = await act(editId === undefined ? { a: 'edit_hour', start_ms, summary } : { a: 'undo_hour_edit', start_ms, edit_id: editId })
       if (!result.ok) return set({ ...edit, message: errorText(result.error) })
+      pulse(applied.current)
       if (editId !== undefined) return set({ message: 'Edit undone' })
       set({ preview, editId: (result.result as { edit_id: number }).edit_id, message: 'Hour updated' })
     } catch {
@@ -222,7 +227,7 @@ function EditExchange({ turn, date }: { turn: Turn; date: string | null | undefi
   return (
     <div className="ask-exchange">
       <div className="bubble mine">{turn.question}</div>
-      <div className="bubble theirs ask-edit" aria-live="polite">
+      <div ref={applied} className="bubble theirs ask-edit" aria-live="polite">
         <strong>{message ?? (preview ? 'Preview' : 'Checking the day…')}</strong>
         {preview && <>
           <div>{seenAt(preview.start_ms)} · {preview.title}</div>
@@ -341,12 +346,13 @@ function Copy({ text }: { text: string }) {
       <IconButton
         icon="copy"
         label="Copy"
-        onClick={() =>
+        onClick={(e) => {
+          const button = e.currentTarget
           void navigator.clipboard.writeText(text).then(
-            () => toast({ text: 'Copied' }),
+            () => pulse(button),
             () => toast({ text: 'Couldn’t copy the answer.', error: true }),
           )
-        }
+        }}
       />
     </div>
   )

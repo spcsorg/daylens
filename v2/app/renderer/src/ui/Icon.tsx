@@ -91,5 +91,5 @@ export type EnterpriseIconName = 'ask' | 'chevron-down' | 'chevron-left' | 'chev
 
 /** An Enterprise Desktop icon from Figma (styles/enterprise.css), in the text colour around it. */
 export function EnterpriseIcon({ name, small = false }: { name: EnterpriseIconName; small?: boolean }) {
-  return <span className={`ent-icon ${name}${small ? ' small' : ''}`} aria-hidden="true" />
+  return <span className={`ent-icon ent-icon-${name}${small ? ' small' : ''}`} aria-hidden="true" />
 }
