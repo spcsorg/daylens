@@ -13,7 +13,7 @@ import { getReports } from "../lib/data/reports.ts";
 const origin = "http://localhost:3131";
 const out = process.env.DAYLENS_PROOF_DIR;
 const mode = process.argv[2] ?? "all";
-assert(["all", "admin", "lead", "phone", "partner", "mobileReports", "timings"].includes(mode));
+assert(["all", "admin", "lead", "phone", "partner", "mobileReports", "secondary", "timings"].includes(mode));
 assert(out && process.env.DAYLENS_DEV_SIGN_IN === "1" && !process.env.CLERK_SECRET_KEY && !process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY);
 const url = new URL(process.env.DATABASE_URL);
 assert(url.hostname === "localhost" && url.username === "fixture" && url.searchParams.get("host") === `/tmp/daylens-check-${url.port}`);
@@ -30,7 +30,7 @@ const lead = "Diane Ingabire", partner = "Paul Mwangi";
 const button = (area, name) => area.getByRole("button", { name, exact: typeof name === "string" });
 async function shot(page, slug, check = true) {
   await page.evaluate(() => document.fonts.ready);
-  const overflow = await page.evaluate(() => Array.from(document.querySelectorAll("html, .window, .main, .main > .scroll, .main > .header .title, .approval-queue, .approval-review, .report-body, #report-ask"))
+  const overflow = await page.evaluate(() => Array.from(document.querySelectorAll("html, .window, .main, .main > .scroll, .main > .header .title, .main > .header .subhead, .dialog, .approval-queue, .approval-review, .report-body, #report-ask"))
     .filter(el => el.clientWidth && el.scrollWidth > el.clientWidth + 1).map(el => [el.className, el.clientWidth, el.scrollWidth]));
   const name = `${page.viewportSize().width === 390 ? "phone" : "desktop"}-${slug}`;
   await page.screenshot({ path: join(out, name + ".png"), animations: "disabled" });
@@ -56,12 +56,52 @@ async function nav(page, label) {
   if (page.viewportSize().width === 390) await button(page, "Navigation menu").click();
   await page.getByRole("link", {name: label}).click();
 }
+async function secondary() {
+  const page = await login(partner, true);
+  const errors = [];
+  page.on("pageerror", error => errors.push(error.name));
+  await nav(page, "People report");
+  const person = page.locator(".row-link", { hasText: "Aline Uwera" });
+  await person.waitFor();
+  await shot(page, "people");
+  await person.click();
+  await page.locator(".week").waitFor();
+  await shot(page, "person-week");
+  await page.locator(".week-block").first().click();
+  await page.locator(".hour").first().waitFor();
+  await shot(page, "person-day");
+  await page.getByRole("link", { name: "Month" }).click();
+  await page.locator(".month").waitFor();
+  await shot(page, "person-month");
+  await nav(page, "Clients and projects");
+  const item = page.locator(".list-panel button.app-row:has(.app-row-name)").nth(1);
+  const project = await item.locator(".app-row-name").innerText();
+  await item.click();
+  await page.locator(".detail-head h2", { hasText: project }).waitFor();
+  await shot(page, "project");
+  await nav(page, "Attendance and leave");
+  await page.locator(".att-table").waitFor();
+  await shot(page, "attendance");
+  await nav(page, /^Settings/);
+  await page.getByLabel("Time zone").waitFor();
+  await shot(page, "settings");
+  await page.getByRole("link", { name: /^Members/ }).click();
+  await page.locator(".who").first().waitFor();
+  await shot(page, "members");
+  await button(page, "Edit").first().click();
+  await page.getByRole("dialog").waitFor();
+  await shot(page, "edit-member");
+  await button(page, "Cancel").click();
+  assert.deepEqual(errors, []);
+  await page.close();
+}
 async function run() {
   await mkdir(out, {recursive:true});
   const check = await one(`select current_user = 'fixture' and current_database() = 'postgres' and inet_server_addr() is null and
     count(*) >= 40 and bool_and(email like '%@kestrelvale.example' and (clerk_subject is null or clerk_subject like 'sample:%')) as safe from members`);
   assert(check.safe);
   browser = await chromium.launch({headless:true, executablePath:process.env.HEADLESS_SHELL});
+  if (mode === "secondary" || mode === "all") await secondary();
   if (mode === "admin" || mode === "all") await directory();
   for (const mobile of [false, true]) {
     if (mode === "all" || mode === (mobile ? "phone" : "lead")) await approvals(mobile);

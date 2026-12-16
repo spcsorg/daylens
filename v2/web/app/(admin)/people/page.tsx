@@ -47,6 +47,7 @@ export default async function PeoplePage({ searchParams }: { searchParams: Promi
             action={<Link className="btn secondary small" href={href(params, { team: undefined, client: undefined })}>Clear filters</Link>}
           />
         ) : (
+          <div className="people-table" role="region" aria-label="People and hours" tabIndex={0}>
           <table className="table">
             <thead>
               <tr>
@@ -108,6 +109,7 @@ export default async function PeoplePage({ searchParams }: { searchParams: Promi
               </tr>
             </tfoot>
           </table>
+          </div>
         )}
       </div>
     </>

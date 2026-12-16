@@ -168,7 +168,7 @@ export function MembersTab({ data }: { data: Settings }) {
   const teams = new Map(data.teams.map((t) => [t.id, t.name]));
   return (
     <>
-      <table className="table">
+      <table className="table settings-members">
         <thead>
           <tr>
             <th>Person</th>
