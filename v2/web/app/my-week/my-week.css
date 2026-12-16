@@ -1,0 +1,78 @@
+.my-week {
+  --ink: #122b47; --secondary: #405a74; --muted: #566c83; --line: #dbe6f4; --tint: #f8fafc; --focus: #1565d8;
+  color: var(--ink); font: var(--label-regular);
+}
+[data-theme="dark"] .my-week {
+  --ink: var(--text); --secondary: var(--text-2); --muted: var(--text-3); --line: inherit; --tint: var(--bg-subtle);
+}
+.my-week main { max-width: 1024px; margin: auto; padding: 36px 32px 56px; }
+.week-account, .week-heading, .week-actions, .week-dates, .week-summary, .week-day-head, .week-detail {
+  display: flex; align-items: center; gap: 10px;
+}
+.week-account { padding: 10px 24px; border-bottom: 1px solid var(--line); background: var(--tint); }
+.week-account .rail-logo { flex: none; margin-right: 14px; }
+.week-account .avatar { background: #e1ecff; color: #1466da; }
+.week-account b, .week-account small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.my-week b, .my-week strong { font-weight: 500; }
+.my-week small { color: var(--muted); font: var(--caption); }
+.week-heading { flex-wrap: wrap; gap: 14px; }
+.week-heading .grow { flex-basis: 245px; }
+.week-heading .title { font-size: 28px; line-height: 34px; }
+.week-dates { color: var(--muted); margin-top: 2px; }
+.week-dates .toolbar { gap: 0; }
+.week-state {
+  display: inline-flex; align-items: center; gap: 6px; background: var(--bg-hover); color: var(--secondary);
+  font: 500 12px/24px var(--sans); padding: 0 10px; border-radius: 99px; white-space: nowrap;
+}
+.week-state::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.week-state.submitted { color: #1466da; background: #e1ecff; }
+.week-state.approved { color: #10774e; background: #e1f3ea; }
+.week-state.rejected { color: #bc2d2d; background: #fce8e8; }
+.my-week .btn.small { height: 36px; padding: 0 14px; border-radius: 10px; font-weight: 500; }
+.my-week .btn.primary { background: #1565d8; color: white; }
+.my-week .btn.primary:hover { background: #0e55bd; }
+.my-week .btn.secondary { background: var(--bg-window); border: 1px solid var(--line); color: var(--ink); }
+.my-week .btn.secondary:hover { background: var(--bg-hover); }
+.my-week button:disabled { opacity: 0.55; cursor: progress; }
+.week-note { margin-top: 16px; padding: 12px 16px; border-radius: 10px; background: var(--tint); white-space: pre-wrap; overflow-wrap: anywhere; }
+.week-note b { display: block; margin-bottom: 3px; }
+.week-summary { margin: 20px 0 4px; color: var(--secondary); justify-content: space-between; flex-wrap: wrap; }
+.week-summary b { color: var(--ink); }
+.week-help { color: var(--muted); }
+.my-week .notice { margin: 12px 0; padding-block: 8px; }
+.my-week fieldset { border: 0; margin: 20px 0 0; padding: 0; min-width: 0; }
+.week-day { border: 1px solid var(--line); border-radius: 14px; margin-bottom: 14px; font-variant-numeric: tabular-nums; }
+.week-day-head { border-radius: 14px 14px 0 0; padding: 10px 16px; background: var(--tint); }
+.week-day-head:only-child { border-radius: 14px; }
+.week-day-head h2 { font: var(--label); }
+.week-day-head .btn { color: var(--secondary); }
+.week-line, .week-detail { padding: 12px 16px; border-top: 1px solid var(--line); }
+.week-line { display: grid; align-items: start; gap: 10px; grid-template-columns: 1fr 88px 1.4fr 36px; }
+.week-line .field { color: var(--ink); border-color: var(--line); font: var(--label-regular); }
+.week-line .field:focus { border-color: var(--focus); }
+.week-line .field[aria-invalid="true"] { border-color: var(--danger); }
+.week-line textarea.field { min-height: 40px; field-sizing: content; }
+.week-line .icon-btn { width: 36px; height: 40px; }
+.week-line .field-error { grid-column: 1 / -1; }
+.week-detail p { color: var(--secondary); white-space: pre-wrap; }
+.week-detail .grow { overflow-wrap: anywhere; }
+
+@media (max-width: 700px) {
+  .my-week main { padding: 20px 16px 40px; }
+  .week-account { padding: 8px 16px; gap: 6px; }
+  .week-account .rail-logo { margin-right: 6px; }
+  .week-account .avatar { display: none; }
+  .my-week .btn.small { padding: 0 10px; height: 42px; }
+  .week-actions { width: 100%; }
+  .week-actions .btn { flex: 1; }
+  .week-dates .icon-btn { width: 36px; height: 38px; }
+  .week-heading { gap: 8px; }
+  .week-heading .grow { flex-basis: 214px; }
+  .week-day-head { flex-wrap: wrap; padding: 10px 12px; gap: 6px; }
+  .week-day-head .grow { flex-basis: 130px; }
+  .week-day-head .btn { gap: 3px; }
+  .week-line { padding: 12px; grid-template-columns: 1fr 74px 36px; gap: 8px; }
+  .week-line .field { font-size: 16px; min-height: 44px; padding-inline: 8px; }
+  .week-line .icon-btn { grid-area: 1 / 3; height: 44px; }
+  .week-line textarea.field { grid-column: 1 / -1; }
+}

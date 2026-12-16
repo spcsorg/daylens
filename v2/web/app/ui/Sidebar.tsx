@@ -48,6 +48,7 @@ export function Sidebar({
   };
   const links = (
     <div className="rail-links">
+      {nav("/my-week", "My week", "timesheet")}
       {nav("/attendance", "Attendance and leave", "calendar")}
       {nav("/people", "People report", "columns")}
       <hr />

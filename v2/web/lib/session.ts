@@ -3,6 +3,7 @@ import { cache } from "react";
 import { currentSession } from "./auth";
 import { getMe, getReviewer } from "./data";
 import { AccessError } from "./data/access";
+import { getMyRole } from "./data/my-week";
 import { localDate } from "./domain/time";
 
 /** The signed-in member for this request, or a trip to the sign-in page. */
@@ -14,14 +15,14 @@ export const requireSession = cache(async () => {
 
 export const loadViewer = cache(async () => {
   const session = await requireSession();
-  try {
-    return { admin: await getMe(session), reviewer: null };
-  } catch (error) {
-    if (!(error instanceof AccessError)) throw error;
+  const role = await getMyRole(session);
+  if (role === "employee") redirect("/my-week");
+  if (role === "approver") {
     const reviewer = await getReviewer(session);
-    if (!reviewer) throw error;
-    return { admin: null, reviewer };
+    if (reviewer) return { admin: null, reviewer };
   }
+  if (role === "owner" || role === "admin") return { admin: await getMe(session), reviewer: null };
+  throw new AccessError("You don’t have access to this organisation.");
 });
 
 export const loadMe = cache(async () => {

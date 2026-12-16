@@ -1,0 +1,142 @@
+"use client";
+
+import { useEffect, useState, useTransition } from "react";
+import type { MyWeek, WeekLine } from "@/lib/data/my-week";
+import { addDays } from "@/lib/domain/time";
+import { dayRange, hm, longDate } from "@/lib/format";
+import { Icon } from "../ui/Icon";
+import { Steps } from "../ui/parts";
+import { saveWeek } from "./actions";
+
+const states = { draft: "Draft", submitted: "Waiting for approval", rejected: "Sent back", approved: "Approved" };
+const hours = (lines: WeekLine[]) => hm(lines.reduce((sum, line) => sum + line.hours * 3600, 0));
+
+export function WeekEditor({ week, current }: { week: MyWeek; current: string }) {
+  const [draft, setDraft] = useState<WeekLine[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
+  const [busy, start] = useTransition();
+  const { weekStart, status, projects } = week;
+  const lines = draft ?? week.lines;
+  const editable = status === "draft" || status === "rejected";
+  const end = addDays(weekStart, 6);
+  const recorded = week.tracked.reduce((sum, day) => sum + day.seconds, 0);
+  const unused = !projects.some((project) => project.dates.length);
+  const link = (offset: number) => "/my-week?date=" + addDays(weekStart, offset);
+
+  useEffect(() => {
+    if (!draft) return;
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [draft]);
+
+  function change(next: WeekLine[]) {
+    setError(null);
+    setSaved(false);
+    setDraft(next);
+  }
+
+  function save(submit: boolean) {
+    setError(null);
+    start(async () => {
+      const failure = await saveWeek({ weekStart, version: week.version, lines, submit })
+        .catch(() => "We couldn’t reach Daylens. Check your connection and try again.");
+      if (failure) return setError(failure);
+      setDraft(null);
+      setSaved(!submit);
+    });
+  }
+
+  return (
+    <main>
+      <form onSubmit={(event) => {
+        event.preventDefault();
+        if (editable && !busy) save((event.nativeEvent as SubmitEvent).submitter?.getAttribute("name") === "submitWeek");
+      }}>
+        <div className="week-heading">
+          <div className="grow">
+            <h1 className="title">My week</h1>
+            <div className="week-dates" onClickCapture={(event) => {
+              if ((event.target as Element).closest("a") && (busy || (draft && !window.confirm("Discard your unsaved changes?")))) event.preventDefault();
+            }}>
+              {dayRange(weekStart, end)} {end.slice(0, 4)}
+              <Steps earlier={link(-7)} later={weekStart < current ? link(7) : null} />
+            </div>
+          </div>
+          <span className={`week-state ${status}`}>{states[status]}</span>
+          {editable && <div className="week-actions">
+            <button type="submit" className="btn secondary small" disabled={busy}>Save draft</button>
+            <button type="submit" name="submitWeek" className="btn primary small" disabled={busy}>
+              {status === "rejected" ? "Resubmit week" : "Submit week"}
+            </button>
+          </div>}
+        </div>
+        {week.reviewNote && <p className="week-note"><b>{status === "rejected" ? "Sent back for changes" : "Reopened for review"}</b>{week.reviewNote}</p>}
+        <div className="week-summary">
+          <span><b>{hours(lines)} entered</b> · {hm(recorded)} recorded</span>
+          <span role="status">{busy ? "Saving…" : draft ? "Unsaved changes" : saved ? "Draft saved" : ""}</span>
+        </div>
+        {editable && <p className="week-help">{unused
+          ? "No projects are assigned for this week. Ask your admin to check your assignments."
+          : "Enter hours in quarter-hour steps. Changes here only affect your timesheet."}</p>}
+        {error && <p role="alert" className="notice problem">{error}</p>}
+        <fieldset disabled={busy}>
+          {week.tracked.map(({ date, seconds, unassignedSeconds }) => {
+            const day = longDate(date);
+            const rows = lines.filter((line) => line.date === date);
+            const available = projects.filter((p) => p.dates.includes(date));
+            const choices = available.filter((p) => !rows.some((r) => r.projectId === p.id));
+            return (
+              <section className="week-day" key={date} aria-label={day}>
+                <div className="week-day-head">
+                  <div className="grow">
+                    <h2>{day}</h2>
+                    <small>{hm(seconds)} recorded{!!unassignedSeconds && ` · ${hm(unassignedSeconds)} without a project`}</small>
+                  </div>
+                  <strong>{hours(rows)}</strong>
+                  {editable && !!choices.length && !rows.some((r) => !r.projectId) && <button type="button" className="btn quiet small" onClick={() =>
+                    change([...lines, { date, projectId: "", description: "", hours: 0 }])}>
+                    <Icon name="plus" />Add entry
+                  </button>}
+                </div>
+                {rows.map((line, i) => {
+                  const project = projects.find((p) => p.id === line.projectId);
+                  const label = project ? project.clientName + " · " + project.name : "Unavailable project";
+                  const expired = !!line.projectId && !project?.dates.includes(date);
+                  const update = (patch: Partial<WeekLine>) => change(lines.map((r) => r === line ? { ...line, ...patch } : r));
+                  if (!editable) return (
+                    <div className="week-detail" key={line.projectId}>
+                      <div className="grow"><b>{label}</b><p>{line.description}</p></div>
+                      {hm(line.hours * 3600)}
+                    </div>
+                  );
+                  return (
+                    <div className="week-line" key={i}>
+                      <select required className="field" aria-label={`Project for ${day}, entry ${i + 1}`} value={line.projectId}
+                        aria-invalid={expired} onChange={(e) => update({ projectId: e.target.value })}>
+                        <option value="" disabled>Choose a project</option>
+                        {expired && <option disabled value={line.projectId}>{label}</option>}
+                        {available.map((p) => <option key={p.id} value={p.id} disabled={p.id !== line.projectId && !choices.includes(p)}>
+                          {p.clientName} · {p.name}
+                        </option>)}
+                      </select>
+                      <input required className="field" type="number" min="0.25" max="24" step="0.25" inputMode="decimal"
+                        aria-label={`Hours for ${day}, entry ${i + 1}`} placeholder="Hours" value={line.hours || ""}
+                        onChange={(e) => update({ hours: Number(e.target.value) })} />
+                      <textarea className="field" rows={1} maxLength={2000} aria-label={`Description for ${day}, entry ${i + 1}`}
+                        placeholder="What did you work on?" value={line.description} onChange={(e) => update({ description: e.target.value })} />
+                      <button type="button" className="icon-btn" aria-label={`Remove entry ${i + 1} for ${day}`} title="Remove entry"
+                        onClick={() => change(lines.filter((r) => r !== line))}><Icon name="x" /></button>
+                      {expired && <p className="field-error">This project is no longer assigned. Choose another project or remove this entry.</p>}
+                    </div>
+                  );
+                })}
+              </section>
+            );
+          })}
+        </fieldset>
+      </form>
+    </main>
+  );
+}

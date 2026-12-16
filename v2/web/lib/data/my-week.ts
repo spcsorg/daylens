@@ -1,0 +1,112 @@
+import { and, eq, sql } from "drizzle-orm";
+import { appDb, asAdmin, type Db, type Tx } from "../db/client";
+import { members } from "../db/schema";
+import type { Role, TimesheetStatus } from "../domain/model";
+import { addDays, isoWeekday } from "../domain/time";
+import { AccessError, type Session } from "./access";
+import { validDate, ValidationError } from "./catalog";
+
+export type WeekLine = { date: string; projectId: string; hours: number; description: string };
+export type WeekInput = { weekStart: string; version: number; submit: boolean; lines: WeekLine[] };
+export type MyWeek = {
+  name: string; orgName: string; role: Role; timeZone: string; weekStart: string;
+  id: string | null; version: number; status: TimesheetStatus; reviewNote: string | null;
+  projects: { id: string; name: string; code: string; clientId: string; clientName: string; billable: boolean; dates: string[] }[];
+  tracked: { date: string; seconds: number; unassignedSeconds: number }[];
+  lines: WeekLine[];
+};
+
+type Snapshot = Omit<MyWeek, "tracked"> & {
+  activity: { date: string; seconds: number; projectId: string | null; description: string | null }[];
+};
+
+export function getMyRole(session: Session, db: Db = appDb()): Promise<Role | null> {
+  return asAdmin(db, session.memberId, async (tx) => {
+    const [me] = await tx.select({ role: members.role }).from(members)
+      .where(and(eq(members.id, session.memberId), eq(members.status, "active")));
+    return me?.role ?? null;
+  });
+}
+
+function checkMonday(day: string) {
+  if (typeof day !== "string" || !validDate(day) || isoWeekday(day) !== 1) {
+    throw new ValidationError({ form: "Choose a Monday to start the week." });
+  }
+}
+
+async function read(tx: Tx, weekStart?: string): Promise<MyWeek> {
+  const { rows } = await tx.execute<{ week: Snapshot | null }>(sql`select app_my_week(${weekStart ?? null}::date) as week`);
+  if (!rows[0]?.week) throw new AccessError("You need an active work account to open your week.");
+  const { activity, ...week } = rows[0].week;
+  const tracked = Array.from({ length: 7 }, (_, day) => ({ date: addDays(week.weekStart, day), seconds: 0, unassignedSeconds: 0 }));
+  for (const day of tracked) {
+    const rows = activity.filter((a) => a.date === day.date);
+    day.seconds = rows.reduce((n, a) => n + a.seconds, 0);
+    // Projectless rollups include work matched to a client only.
+    day.unassignedSeconds = rows.reduce((n, a) => a.projectId ? n : n + a.seconds, 0);
+    if (week.id) continue;
+
+    // Round once per day, then award remaining quarters to the largest remainders.
+    const assigned = day.seconds - day.unassignedSeconds;
+    const unit = Math.max(900, assigned / 96);
+    let remaining = Math.min(96, Math.round(assigned / 900));
+    const shares = rows.flatMap(({ projectId, description, seconds }) => {
+      if (!projectId) return [];
+      const quarters = Math.floor(seconds / unit);
+      remaining -= quarters;
+      return [{ projectId, description, quarters, remainder: seconds - quarters * unit }];
+    });
+    shares.sort((a, b) => b.remainder - a.remainder || a.projectId.localeCompare(b.projectId));
+    for (const share of shares) {
+      const units = share.quarters + (remaining-- > 0 ? 1 : 0);
+      if (!units) continue;
+      week.lines.push({
+        date: day.date, projectId: share.projectId, hours: units / 4,
+        description: share.description || week.projects.find((p) => p.id === share.projectId)?.name || "",
+      });
+    }
+  }
+  return { ...week, tracked };
+}
+
+/** A week without a saved sheet is a live draft. A saved sheet keeps the employee's edits as new blocks arrive. */
+export async function getMyWeek(session: Session, weekStart?: string, db: Db = appDb()): Promise<MyWeek> {
+  if (weekStart !== undefined) checkMonday(weekStart);
+  return asAdmin(db, session.memberId, (tx) => read(tx, weekStart));
+}
+
+export async function saveMyWeek(session: Session, input: WeekInput, db: Db = appDb()): Promise<MyWeek> {
+  if (!input || Object.keys(input).some((key) => !["weekStart", "version", "submit", "lines"].includes(key)) ||
+      !Number.isInteger(input.version) || input.version < 0 || input.version > 2147483647 ||
+      typeof input.submit !== "boolean" || !Array.isArray(input.lines) || input.lines.length > 7 * 96) {
+    throw new ValidationError({ form: "Check your week and try again." });
+  }
+  const { weekStart, submit, version } = input;
+  checkMonday(weekStart);
+  if (submit && !input.lines.length) throw new ValidationError({ form: "Add time to a project before submitting your week." });
+  const lines = input.lines.map((line) => {
+    if (!line || Object.keys(line).some((key) => !["date", "projectId", "hours", "description"].includes(key)) ||
+        typeof line.date !== "string" || !validDate(line.date) || typeof line.projectId !== "string" ||
+        !/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(line.projectId)) {
+      throw new ValidationError({ form: "Choose a project and a date in this week." });
+    }
+    if (typeof line.hours !== "number" || line.hours <= 0 || line.hours > 24 || !Number.isInteger(line.hours * 4)) {
+      throw new ValidationError({ form: "Enter hours in 15-minute steps, up to 24 hours per day." });
+    }
+    if (typeof line.description !== "string" || line.description.trim().length > 2000 || line.description.includes("\0")) {
+      throw new ValidationError({ form: "Keep each description to 2,000 characters or fewer." });
+    }
+    return { ...line, description: line.description.trim() };
+  });
+  return asAdmin(db, session.memberId, async (tx) => {
+    const { rows } = await tx.execute<{ result: string }>(sql`
+      select app_save_my_week(${weekStart}::date, ${version}, ${submit}, ${JSON.stringify(lines)}::jsonb) as result`);
+    switch (rows[0]?.result) {
+      case "ok": return read(tx, weekStart);
+      case "denied": throw new AccessError("You need an active work account to save your week.");
+      case "changed": throw new ValidationError({ form: "This week changed since you opened it. Reload before saving." });
+      case "locked": throw new ValidationError({ form: "This week is already submitted or approved and can’t be edited." });
+      default: throw new ValidationError({ form: "Use one entry per assigned project and day, up to 24 hours a day." });
+    }
+  });
+}

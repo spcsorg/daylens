@@ -1,0 +1,148 @@
+import { randomUUID } from "node:crypto";
+import { afterAll, beforeAll, expect, it, vi } from "vitest";
+import { approveTimesheets, getTimesheetReview, rejectTimesheet, ValidationError } from "@/lib/data";
+import { AccessError } from "@/lib/data/access";
+import { getMyRole, getMyWeek, saveMyWeek, type WeekInput } from "@/lib/data/my-week";
+import { appDb } from "@/lib/db/client";
+import { desktopSync } from "@/lib/desktop-sync";
+import { dayStart } from "@/lib/domain/time";
+import { seededDatabase } from "./db";
+
+vi.mock("@/lib/db/client", async (original) => ({ ...(await original<typeof import("@/lib/db/client")>()), appDb: vi.fn() }));
+
+let env: Awaited<ReturnType<typeof seededDatabase>>;
+const as = (name: string) => ({ memberId: env.tables.members.find((m) => m.name === name)!.id });
+const employee = () => as("Grace Mukamana");
+const reviewer = () => as("Patrick Mugisha");
+const project = () => env.tables.projects.find((p) => p.code === "LKB-AUD-26")!;
+
+beforeAll(async () => {
+  env = await seededDatabase();
+  vi.mocked(appDb).mockReturnValue(env.db);
+});
+afterAll(async () => {
+  await env.pool.end();
+  await env.drop();
+});
+
+it("drafts from synced work, preserves edits and locks a revised week after approval", async () => {
+  const { db, pool } = env;
+  const me = employee();
+  const weekStart = "2031-02-10";
+  const org = env.tables.orgs[0]!;
+  const start = dayStart(weekStart, org.policy.timeZone) + 8 * 3_600_000;
+  const clientId = randomUUID();
+  await pool.query("insert into clients (id,org_id,name,code,aliases,domains,billable) values ($1,$2,'Sample bakery','BAKE','{}','{}',true)", [clientId, org.id]);
+  await pool.query("insert into client_assignments (org_id,member_id,client_id) values ($1,$2,$3)", [org.id, me.memberId, clientId]);
+  const deviceId = randomUUID();
+  const send = (...blocks: unknown[]) => desktopSync({ ...me, orgId: org.id }, { deviceId, platform: "linux", appVersion: "2", blocks });
+  const block = {
+    id: "first", startMs: start, endMs: start + 83 * 60_000, kind: "work", app: "Writer",
+    label: "Checked the ledger", summary: null, confidence: null, revision: 1, deleted: false,
+    projectId: project().id, clientId: project().clientId,
+  };
+  await send(block, { ...block, id: "direct", startMs: block.endMs, endMs: block.endMs + 35 * 60_000, projectId: null, clientId },
+    { ...block, id: "idle", startMs: start + 120 * 60_000, endMs: start + 135 * 60_000, kind: "idle", projectId: null, clientId: null });
+  const open = () => getMyWeek(me, weekStart, db);
+  const draft = await open();
+  expect(draft).toMatchObject({ id: null, status: "draft", version: 0, role: "employee", name: "Grace Mukamana" });
+  expect(draft.projects.find((p) => p.id === block.projectId)).toMatchObject({ clientName: "Lakeside Breweries", name: project().name });
+  expect(draft.tracked[0]).toEqual({ date: weekStart, seconds: 118 * 60, unassignedSeconds: 35 * 60 });
+  expect(draft.lines).toEqual([{ date: weekStart, projectId: block.projectId, hours: 1.5, description: block.label }]);
+
+  const edited = { ...draft.lines[0]!, hours: 1.75, description: "Reviewed the ledger and the supporting receipts" };
+  const save = (version: number, submit: boolean, hours = edited.hours) =>
+    saveMyWeek(me, { weekStart, version, submit, lines: [{ ...edited, hours }] }, db);
+  const saved = await save(0, false);
+  const id = saved.id!;
+  await expect(getTimesheetReview(reviewer(), id, db)).rejects.toThrow(AccessError);
+  await send({ ...block, revision: 2, endMs: start + 3_600_000 });
+  expect((await open()).lines).toEqual([edited]);
+  await expect(save(0, true)).rejects.toThrow("changed");
+  const submitted = await save(saved.version, true);
+  expect(submitted.status).toBe("submitted");
+  await expect(save(submitted.version, false)).rejects.toThrow("submitted");
+  expect((await getTimesheetReview(reviewer(), id, db)).rows[0]).toMatchObject({ total: 1.75, descriptions: [edited.description] });
+  const comment = "Please check the hours again.";
+  await rejectTimesheet(reviewer(), { id, version: submitted.version }, comment, db);
+  const returned = await open();
+  expect(returned).toMatchObject({ status: "rejected", reviewNote: comment });
+  const corrected = await save(returned.version, false, 1);
+  expect(corrected.reviewNote).toBe(comment);
+  const resubmitted = await save(corrected.version, true, 1);
+  expect(resubmitted).toMatchObject({ id, status: "submitted", reviewNote: null });
+  await expect(approveTimesheets(reviewer(), [{ id, version: submitted.version }], db)).rejects.toThrow("changed");
+  await approveTimesheets(reviewer(), [{ id, version: resubmitted.version }], db);
+  const approved = await open();
+  expect(approved).toMatchObject({ status: "approved", lines: [{ hours: 1 }] });
+  await expect(save(approved.version, false)).rejects.toThrow("approved");
+  const { rows } = await pool.query("select action, actor_id from audit_log where target = $1 order by at", ["timesheet:" + id]);
+  expect(rows.map((r) => r.action)).toEqual(["timesheet.saved", "timesheet.submitted", "timesheet.rejected", "timesheet.saved", "timesheet.resubmitted", "timesheet.approved"]);
+  expect(rows.map((r) => r.actor_id)).toEqual([me.memberId, me.memberId, reviewer().memberId, me.memberId, me.memberId, reviewer().memberId]);
+});
+
+it("allows only one concurrent first save and uses the signed-in person even when another employee opens that week", async () => {
+  const weekStart = "2031-02-17";
+  const input = { weekStart, submit: false, version: 0, lines: [{ date: weekStart, projectId: project().id, hours: 1, description: "Reconciliation" }] };
+  const save = () => saveMyWeek(employee(), input, env.db);
+  const results = await Promise.allSettled([save(), save()]);
+  expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+  expect(results.find((r) => r.status === "rejected")?.reason).toBeInstanceOf(ValidationError);
+  expect((await env.pool.query("select id from timesheets where member_id = $1 and week_start = $2", [employee().memberId, weekStart])).rows).toHaveLength(1);
+  expect((await getMyWeek(as("Eric Nkurunziza"), weekStart, env.db)).lines).toEqual([]);
+  await expect(saveMyWeek(as("Eric Nkurunziza"), { ...input, memberId: employee().memberId } as WeekInput, env.db)).rejects.toThrow(ValidationError);
+});
+
+it("refuses foreign, unassigned, inactive and out-of-date projects and invalid line totals", async () => {
+  const weekStart = "2031-02-24";
+  const { db, pool } = env;
+  const me = employee();
+  const other = randomUUID(), client = randomUUID(), foreign = randomUUID();
+  await pool.query("insert into orgs (id,name,short_name,domains,policy,retention) values ($1,'Other firm','Other','{}','{}','{}')", [other]);
+  await pool.query("insert into clients (id,org_id,name,code,aliases,domains,billable) values ($1,$2,'Other client','OTHER','{}','{}',true)", [client, other]);
+  await pool.query("insert into projects (id,org_id,client_id,name,code,keywords,billable) values ($1,$2,$3,'Other project','JOB','{}',true)", [foreign, other, client]);
+  const limited = env.tables.projects.find((p) => p.code === "KV-ADM")!;
+  const line = { date: weekStart, projectId: project().id, hours: 1, description: "" };
+  const special = { ...line, projectId: limited.id };
+  const submit = (...lines: typeof line[]) => saveMyWeek(me, { weekStart, submit: true, version: 0, lines }, db);
+  await expect(submit({ ...line, projectId: foreign })).rejects.toThrow(ValidationError);
+  await expect(submit(special)).rejects.toThrow(ValidationError);
+  await pool.query("insert into assignments (org_id,member_id,project_id,starts_at,ends_at) values ($1,$2,$3,$4,$4)", [limited.orgId, me.memberId, limited.id, weekStart]);
+  const week = await getMyWeek(me, weekStart, db);
+  expect(week.projects.find((p) => p.id === limited.id)?.dates).toEqual([weekStart]);
+  expect(week.projects.some((p) => p.id === foreign)).toBe(false);
+  for (const lines of [[], [line, line], [line, { ...special, hours: 24 }], [{ ...special, date: "2031-02-25" }],
+    [{ ...line, hours: 0.2 }], [{ ...line, hours: 0 }], [{ ...line, date: "2031-03-03" }]]) {
+    await expect(submit(...lines)).rejects.toThrow(ValidationError);
+  }
+  await pool.query("update projects set archived_at = now() where id = $1", [limited.id]);
+  await expect(submit(special)).rejects.toThrow(ValidationError);
+  expect((await getMyWeek(me, weekStart, db)).id).toBeNull();
+});
+
+it("rounds assigned time once per day and breaks equal remainders by project ID", async () => {
+  const me = employee();
+  const weekStart = "2031-03-10";
+  const ids = (await getMyWeek(me, weekStart, env.db)).projects.filter((p) => p.dates.length === 7).map((p) => p.id).sort().slice(0, 2);
+  expect(ids).toHaveLength(2);
+  for (const [date, minutes] of [["2031-03-10", 7], ["2031-03-11", 8]] as const) {
+    await env.pool.query(`insert into daily_rollups (org_id, member_id, date, project_id, seconds, billable_seconds, core_seconds, idle_seconds)
+      values ($1,$2,$3,$4,$6,0,0,0), ($1,$2,$3,$5,$6,0,0,0), ($1,$2,$3,null,600,0,0,0)`,
+    [project().orgId, me.memberId, date, ids[0], ids[1], minutes * 60]);
+  }
+  const draft = await getMyWeek(me, weekStart, env.db);
+  expect(draft.lines).toMatchObject([
+    { projectId: ids[0], date: "2031-03-10", hours: 0.25 },
+    { projectId: ids[0], date: "2031-03-11", hours: 0.25 },
+  ]);
+  expect(draft.tracked.slice(0, 2).map((d) => d.unassignedSeconds)).toEqual([600, 600]);
+});
+
+it("blocks a deactivated account on both reads and saves", async () => {
+  const me = as("Tomás Herrera");
+  expect(await getMyRole(me, env.db)).toBe("employee");
+  await env.pool.query("update members set status = 'deactivated' where id = $1", [me.memberId]);
+  expect(await getMyRole(me, env.db)).toBeNull();
+  await expect(getMyWeek(me, undefined, env.db)).rejects.toThrow(AccessError);
+  await expect(saveMyWeek(me, { weekStart: "2031-02-10", version: 0, submit: false, lines: [] }, env.db)).rejects.toThrow(AccessError);
+});
