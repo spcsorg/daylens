@@ -64,6 +64,7 @@ function savePrefs(next: Partial<Prefs>): void {
 }
 
 let win: BrowserWindow | null = null
+let loadedWindow: BrowserWindow | null = null
 // Held for the life of the app: a tray nothing references is collected and leaves the menu bar.
 let tray: Tray | null = null
 let reader: UtilityProcess | null = null
@@ -168,7 +169,7 @@ function startReader(): void {
     mainPort = null
     setTimeout(() => {
       startReader()
-      if (win) connectWindow(win)
+      if (loadedWindow) connectWindow(loadedWindow)
     }, 500)
   })
 }
@@ -217,6 +218,7 @@ function createWindow(): BrowserWindow {
   w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   // Every load (a reload too) gets a fresh port to the reader.
   w.webContents.on('did-finish-load', () => {
+    loadedWindow = w
     connectWindow(w)
     pushShell()
   })
@@ -229,6 +231,7 @@ function createWindow(): BrowserWindow {
   const unfollow = followTheme(w)
   w.on('closed', () => {
     unfollow()
+    if (loadedWindow === w) loadedWindow = null
     if (win === w) win = null
   })
   void w.loadFile(paths.renderer)
@@ -561,7 +564,8 @@ function startServices(member: WorkMember | null): void {
   if (work) powerMonitor.on('resume', () => sync?.refresh())
   // Requests filed while Daylens was closed: those still in time run or show, the rest expire.
   void requests.refresh()
-  if (win && !win.webContents.isLoading()) connectWindow(win)
+  // A signed-out document may already have finished loading while resources are still in flight.
+  if (loadedWindow) connectWindow(loadedWindow)
   void setupBrowserHosts()
   if (!BENCH) {
     tray = createTray(paths.trayIcon, {
