@@ -11,7 +11,7 @@ These decisions take precedence over the earlier draft below.
 
 ### Enterprise welcome
 
-Daylight follows the welcome steps. The sky moves from dawn at sign-in through the morning calendar and midday Teams call to golden light when someone edits the call. It stops drawing when each step settles. Reduced motion switches straight to the new sky. A static gradient covers systems without usable WebGL.
+Daylight follows the welcome steps. The sky moves from dawn at sign-in through the morning calendar and midday Teams call to golden light when someone edits the call. The sun rides one smooth arc across the steps rather than cutting corners between them. It stops drawing when each step settles. Reduced motion switches straight to the new sky. A static gradient covers systems without usable WebGL.
 
 ### Work email sign-in
 

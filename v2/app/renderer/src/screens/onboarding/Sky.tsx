@@ -1,12 +1,6 @@
 import { useEffect, useRef } from 'react'
+import { LOOK, sunAt } from './sunPath.ts'
 
-// Sun and horizon positions are fractions of the frame. Elevation is in radians.
-const LOOK = [
-  { x: 0.23, y: 0.625, turbidity: 1.5, exposure: 1.1, elevation: 0.066, horizon: 0.63, ambient: 0.85 },
-  { x: 0.3, y: 0.19, turbidity: 1.14, exposure: 1.38, elevation: 0.35, horizon: 1.01, ambient: 0.64 },
-  { x: 0.53, y: 0.1, turbidity: 0.49, exposure: 1.17, elevation: 1.0, horizon: 1.06, ambient: 0.5 },
-  { x: 0.8, y: 0.21, turbidity: 2, exposure: 1.15, elevation: 0.098, horizon: 1.03, ambient: 0.72 },
-]
 const sunDot = (x: string, y: string) =>
   `radial-gradient(circle at ${x} ${y}, #fffdf7 0 1.45cqh, rgba(255,244,226,0.78) 1.65cqh, rgba(255,240,220,0) 24cqh)`
 const FALLBACK = [
@@ -176,7 +170,8 @@ export function Sky({ phase }: { phase: number }) {
         const at = (key: keyof typeof a) => a[key] + (b[key] - a[key]) * (phase - i)
         gl.viewport(0, 0, canvas.width, canvas.height)
         gl.uniform2f(uRes, canvas.width, canvas.height)
-        gl.uniform2f(uSun, at('x'), at('y'))
+        const [sx, sy] = sunAt(phase)
+        gl.uniform2f(uSun, sx, sy)
         gl.uniform4f(uLook, at('turbidity'), at('exposure'), at('elevation'), at('horizon'))
         gl.uniform1f(uAmb, at('ambient'))
         gl.drawArrays(gl.TRIANGLES, 0, 3)
