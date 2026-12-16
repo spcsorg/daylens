@@ -195,19 +195,19 @@ function General({ shell, rec, appearanceOpen }: { shell: ShellState | null; rec
   )
 }
 
-const PAUSE: { value: 'hour' | 'tomorrow' | 'until_resumed'; label: string; done: string }[] = [
-  { value: 'hour', label: 'For an hour', done: 'Paused for an hour.' },
-  { value: 'tomorrow', label: 'Until tomorrow', done: 'Paused until tomorrow.' },
-  { value: 'until_resumed', label: 'Until you resume', done: 'Paused until you resume.' },
+const PAUSE: { value: 'hour' | 'tomorrow' | 'until_resumed'; label: string }[] = [
+  { value: 'hour', label: 'For an hour' },
+  { value: 'tomorrow', label: 'Until tomorrow' },
+  { value: 'until_resumed', label: 'Until you resume' },
 ]
 
 function Recording({ shell, rec }: { shell: ShellState | null; rec: RecordingView | null }) {
   const { data: privacy, error } = useQuery({ q: 'privacy' })
   const [never, setNever] = useState(false)
   const toast = useToast()
-  const run = async (a: Parameters<typeof act>[0], done: string) => {
+  const run = async (a: Parameters<typeof act>[0]) => {
     const r = await act(a)
-    toast(r.ok ? { text: done } : { text: errorText(r.error), error: true })
+    if (!r.ok) toast({ text: errorText(r.error), error: true })
   }
   const platform = shell?.platform ?? ''
   const kept = privacy?.exclusions.filter((e) => platform === 'win32' || e.match !== 'exe') ?? []
@@ -218,11 +218,11 @@ function Recording({ shell, rec }: { shell: ShellState | null; rec: RecordingVie
     <>
       {rec?.pause ? (
         <Line label="Pause recording" detail={pauseText(rec.pause)}>
-          <Button onClick={() => void run({ a: 'resume' }, 'Recording again.')}>Resume</Button>
+          <Button onClick={() => void run({ a: 'resume' })}>Resume</Button>
         </Line>
       ) : (
         <Line label="Pause recording">
-          <Select value="Choose…" options={PAUSE} disabled={!rec} onPick={(until) => void run({ a: 'pause', until }, PAUSE.find((p) => p.value === until)!.done)} />
+          <Select value="Choose…" options={PAUSE} disabled={!rec} onPick={(until) => void run({ a: 'pause', until })} />
         </Line>
       )}
       <Line label="Never record">
