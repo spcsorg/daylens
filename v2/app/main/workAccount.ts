@@ -11,10 +11,11 @@ import { createWorkEmail, WorkEmailError } from './workEmail.ts'
 const config = path.join(path.dirname(paths.renderer), 'enterprise.json')
 
 // Keep the edition marker separate so a missing or corrupt config never enables the personal record.
+export const enterpriseEdition = existsSync(config) || readFileSync(paths.renderer, 'utf8').includes('name="daylens-enterprise"')
+
 function startupMode() {
-  const enterprise = existsSync(config) || readFileSync(paths.renderer, 'utf8').includes('name="daylens-enterprise"')
   const bench = process.env.DAYLENS_BENCH === '1'
-  if (!enterprise) return bench ? 'bench' : 'personal'
+  if (!enterpriseEdition) return bench ? 'bench' : 'personal'
 
   const env = process.env
   const isolated = env.DAYLENS_V2_HISTORY_HOME === os.homedir() && env.DAYLENS_V2_BROWSER_SOCKET

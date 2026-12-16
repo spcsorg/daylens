@@ -1,23 +1,21 @@
-/* Enterprise rail, from the Enterprise Desktop Figma (Rail / Employee). Collapses from 232 to 64. */
+/* Enterprise rail, from the Enterprise Desktop Figma (Rail / Employee). Sits under the titlebar in the chrome tone,
+   drags between 200 and 320 wide and collapses to 56. */
 .rail {
-  width: 232px;
+  position: relative;
   flex: none;
   display: flex;
   flex-direction: column;
-  padding: 10px 12px 12px;
+  padding: 6px 10px 10px;
   background: var(--ent-rail);
-  overflow: hidden;
-  transition: width 220ms ease-out;
-  -webkit-app-region: drag;
+  transition: width var(--ent-settle) var(--ent-spring);
 }
 
-/* macOS draws its window buttons over the top left. */
-:root[data-platform='darwin'] .rail {
-  padding-top: 40px;
+.rail[data-dragging] {
+  transition: none;
 }
 
-.rail.collapsed {
-  width: 64px;
+.rail-edge {
+  right: -5px;
 }
 
 .rail button {
@@ -27,50 +25,13 @@
 .rail-label {
   min-width: 0;
   white-space: nowrap;
-  transition: opacity 220ms ease-out;
+  overflow: hidden;
+  transition: opacity 180ms var(--ease);
 }
 
 .rail.collapsed .rail-label {
   opacity: 0;
   pointer-events: none;
-}
-
-.rail-brand {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  height: 32px;
-  padding: 0 4px 0 6px;
-  margin-bottom: 16px;
-  position: relative;
-}
-
-.rail-name {
-  flex: 1;
-  font: 600 14px/normal var(--sans);
-  color: var(--ent-ink);
-}
-
-.rail-collapse {
-  display: grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  margin: -4px;
-  border-radius: 6px;
-  color: var(--ent-muted);
-}
-
-.rail-collapse:hover {
-  background: var(--ent-hover);
-}
-
-/* Collapsed, the button takes the logo's place so it stays in reach. */
-.rail.collapsed .rail-collapse {
-  position: absolute;
-  left: 4px;
-  margin: 0;
-  background: var(--ent-rail);
 }
 
 .rail-items {
@@ -102,9 +63,20 @@
   text-align: left;
 }
 
-.rail-nav:hover,
-.rail-nav[aria-current='page'] {
+.rail-nav {
+  transition: background-color var(--quick) var(--ease), color var(--quick) var(--ease);
+}
+
+.rail-nav:hover {
   background: var(--ent-hover);
+}
+
+.rail-nav:active {
+  background: var(--ent-press);
+}
+
+.rail-nav[aria-current='page'] {
+  background: var(--ent-selection);
 }
 
 .rail-nav[aria-current='page'] {
@@ -167,6 +139,14 @@
   border-radius: 99px;
   background: var(--ent-bubble);
   color: var(--ent-action);
+  font: 600 11px/1 var(--sans);
+  letter-spacing: 0.02em;
+}
+
+.rail-avatar.large {
+  width: 36px;
+  height: 36px;
+  font-size: 13px;
 }
 
 .rail-who {
@@ -191,21 +171,61 @@
   color: var(--ent-muted);
 }
 
-/* The menu extends past the rail when it is collapsed. */
+/* The popover extends past the rail when it is collapsed, and grows out of the profile row it belongs to. */
 .rail-menu {
   position: fixed;
-  bottom: 64px;
-  left: 11px;
+  bottom: 60px;
+  left: 10px;
   z-index: 30;
-  width: 216px;
+  width: 248px;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 1px;
   padding: 6px;
-  background: var(--ent-surface);
-  border: 1px solid var(--ent-line);
+  background: var(--ent-raised);
   border-radius: 14px;
-  box-shadow: 0 1px 3px rgb(18 43 71 / 0.08), 0 12px 32px -4px rgb(18 43 71 / 0.14);
+  box-shadow: 0 0 0 1px var(--ent-line), var(--ent-shadow);
+  transform-origin: 24px 100%;
+  animation: rail-menu-in 180ms var(--ent-spring);
+}
+
+@keyframes rail-menu-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.96);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rail-menu {
+    animation-name: rail-menu-fade;
+  }
+  @keyframes rail-menu-fade {
+    from {
+      opacity: 0;
+    }
+  }
+}
+
+.rail-menu-who {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 8px 10px;
+}
+
+.rail-menu-id {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.rail-menu hr {
+  border: 0;
+  border-top: 1px solid var(--ent-line);
+  margin: 0 4px 4px;
 }
 
 .rail-help {
@@ -237,9 +257,20 @@
   text-align: left;
 }
 
+.rail-menu-item {
+  height: 34px;
+  color: var(--ent-ink);
+  transition: background-color var(--quick) var(--ease);
+}
+
 .rail-menu-item:hover,
 .rail-menu-item:focus-visible {
   background: var(--ent-hover);
+  outline: none;
+}
+
+.rail-menu-item > :first-child {
+  color: var(--ent-secondary);
 }
 
 .rail-menu-keys {

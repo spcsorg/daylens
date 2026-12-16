@@ -1,5 +1,5 @@
 // The app shell: the sidebar, the screen beside it and Search over both. Each screen owns its folder under screens/.
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react'
 import { act, bridge, query, useQuery, useShell } from './lib/api.ts'
 import { addDays, dateKey } from './lib/format.ts'
 import { Apps, type AppsNav } from './screens/apps/Apps.tsx'
@@ -13,9 +13,13 @@ import { EnterpriseSettings, type SettingsTab } from './screens/settings/Enterpr
 import { Settings } from './screens/settings/Settings.tsx'
 import { EnterpriseToday } from './screens/today/EnterpriseToday.tsx'
 import { Today, type TodayNav } from './screens/today/Today.tsx'
+import { ASK, RAIL } from './shell/panes.ts'
 import { Rail } from './shell/Rail.tsx'
+import { Titlebar } from './shell/Titlebar.tsx'
+import { usePane } from './shell/usePane.ts'
 import { Sidebar, type Screen } from './shell/Sidebar.tsx'
 import { ToastHost, useToast } from './ui/overlays.tsx'
+import './shell/titlebar.css'
 
 // Daylens Enterprise is its own build (VITE_DAYLENS_ENTERPRISE=1): its rail, Today and Settings replace the personal ones.
 const ENTERPRISE = import.meta.env.VITE_DAYLENS_ENTERPRISE === '1'
@@ -39,6 +43,15 @@ function Shell() {
   const [wide, setWide] = useState(sideBySide?.matches ?? false)
   const [ask, setAsk] = useState<boolean | null>(null)
   const askOpen = ask ?? wide
+  const askShown = useLeaving(askOpen, 240)
+  const [railCollapsed, setRailCollapsed] = useState(() => localStorage.getItem('daylens.railCollapsed') === '1')
+  const collapseRail = useCallback((collapsed: boolean) => {
+    setRailCollapsed(collapsed)
+    localStorage.setItem('daylens.railCollapsed', collapsed ? '1' : '0')
+  }, [])
+  const rail = usePane(RAIL, 'right', useCallback(() => collapseRail(true), [collapseRail]))
+  const askPane = usePane(ASK, 'left')
+  const [navSlot, setNavSlot] = useState<HTMLDivElement | null>(null)
   // Enterprise Settings is a window over the app, open on a tab, rather than a screen.
   const [settings, setSettings] = useState<SettingsTab | null>(null)
   const [finished, setFinished] = useState(false)
@@ -95,6 +108,10 @@ function Shell() {
         setSettings(null)
         setSearch((s) => !s)
       }
+      if (ENTERPRISE && e.key.toLowerCase() === 'j' && (bridge.platform === 'darwin' ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey) && !e.altKey && !e.shiftKey) {
+        e.preventDefault()
+        setAsk((a) => !(a ?? sideBySide?.matches ?? false))
+      }
       // On macOS ⌘, is the Settings… menu item's, which arrives through onNavigate.
       if (ENTERPRISE && e.key === ',' && e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) {
         e.preventDefault()
@@ -137,40 +154,84 @@ function Shell() {
     setScreen('today')
     setTodayNav({ date: dateKey(new Date(start)), scope: 'day', openHour: start, jump: Date.now() })
   }
-  return (
-    <div className={ENTERPRISE && !wide ? 'window ask-overlay' : 'window'}>
-      {ENTERPRISE ? (
-        <Rail
-          member={work?.member}
-          accessDenied={work?.sync?.state === 'denied'}
-          place={screen !== 'today' ? null : todayNav.scope === 'week' ? 'week' : 'today'}
-          onPlace={(p) => {
-            setScreen('today')
-            setTodayNav({ date: dateKey(new Date()), scope: p === 'week' ? 'week' : 'day', openHour: null, jump: Date.now() })
+  if (ENTERPRISE) {
+    const place = screen !== 'today' ? null : todayNav.scope === 'week' ? 'week' : 'today'
+    return (
+      <div className="window ent-window" style={{ '--rail-w': `${railCollapsed ? 56 : rail.width}px` } as CSSProperties} data-dragging={rail.dragging || askPane.dragging || undefined}>
+        <Titlebar
+          collapsed={railCollapsed}
+          onToggleRail={() => collapseRail(!railCollapsed)}
+          askOpen={askOpen}
+          onToggleAsk={() => setAsk(!askOpen)}
+          onSearch={() => {
+            setSettings(null)
+            setSearch(true)
           }}
-          paused={!!rec?.pause}
-          onSettings={setSettings}
+          navSlot={setNavSlot}
         />
-      ) : (
-        <Sidebar screen={screen} onScreen={go} paused={!!rec?.pause} />
-      )}
+        <div className="ent-body">
+          <Rail
+            member={work?.member}
+            accessDenied={work?.sync?.state === 'denied'}
+            place={place}
+            onPlace={(p) => {
+              setScreen('today')
+              setTodayNav({ date: dateKey(new Date()), scope: p === 'week' ? 'week' : 'day', openHour: null, jump: Date.now() })
+            }}
+            paused={!!rec?.pause}
+            onSettings={setSettings}
+            collapsed={railCollapsed}
+            edge={{ width: rail.width, dragging: rail.dragging, onResize: rail.start, onReset: rail.reset }}
+          />
+          <div className="ent-sheet">
+            <main className="main">
+              <EnterpriseToday nav={todayNav} setNav={setTodayNav} shell={shell} rec={rec} onMark={onMark} navSlot={navSlot} />
+            </main>
+            {askShown && (
+              <AskPanel
+                date={screen === 'today' && todayNav.scope === 'day' ? todayNav.date : null}
+                onOpenHour={openHour}
+                onClose={() => setAsk(false)}
+                closing={!askOpen}
+                overlay={!wide}
+                edge={{ width: askPane.width, dragging: askPane.dragging, onResize: askPane.start, onReset: askPane.reset }}
+              />
+            )}
+          </div>
+        </div>
+        {settings && <EnterpriseSettings tab={settings} onTab={setSettings} onClose={closeSettings} shell={shell} rec={rec} />}
+        {search && <SearchOverlay onClose={() => setSearch(false)} onOpenHour={openHour} />}
+        <AssistantRequests />
+      </div>
+    )
+  }
+  return (
+    <div className="window">
+      <Sidebar screen={screen} onScreen={go} paused={!!rec?.pause} />
       <main className="main">
-        {screen === 'today' &&
-          (ENTERPRISE ? (
-            <EnterpriseToday nav={todayNav} setNav={setTodayNav} shell={shell} rec={rec} onMark={onMark} onAsk={() => setAsk(!askOpen)} />
-          ) : (
-            <Today nav={todayNav} setNav={setTodayNav} shell={shell} rec={rec} onMark={onMark} />
-          ))}
+        {screen === 'today' && <Today nav={todayNav} setNav={setTodayNav} shell={shell} rec={rec} onMark={onMark} />}
         {screen === 'apps' && <Apps nav={appsNav} setNav={setAppsNav} firstDay={rec?.first_day ?? null} onMark={onMark} />}
         {screen === 'ask' && <Ask onOpenHour={openHour} />}
         {screen === 'settings' && <Settings shell={shell} rec={rec} />}
       </main>
-      {ENTERPRISE && askOpen && <AskPanel date={screen === 'today' && todayNav.scope === 'day' ? todayNav.date : null} onOpenHour={openHour} onClose={() => setAsk(false)} />}
-      {ENTERPRISE && settings && <EnterpriseSettings tab={settings} onTab={setSettings} onClose={closeSettings} shell={shell} rec={rec} />}
       {search && <SearchOverlay onClose={() => setSearch(false)} onOpenHour={openHour} />}
       <AssistantRequests />
     </div>
   )
+}
+
+/** Keeps something on screen for its leaving animation after it is turned off. */
+function useLeaving(on: boolean, ms: number): boolean {
+  const [shown, setShown] = useState(on)
+  useEffect(() => {
+    if (on) {
+      setShown(true)
+      return
+    }
+    const timer = setTimeout(() => setShown(false), ms)
+    return () => clearTimeout(timer)
+  }, [on, ms])
+  return on || shown
 }
 
 // DAYLENS_BENCH=1: times the first paint of Today, then each action from click to the frame that shows its result.

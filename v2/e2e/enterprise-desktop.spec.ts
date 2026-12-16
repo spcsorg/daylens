@@ -65,6 +65,7 @@ test.afterEach(async () => {
 
 const rail = () => d.window.getByRole('navigation')
 const main = () => d.window.getByRole('main')
+const titlebar = () => d.window.getByRole('banner')
 const settings = () => d.window.getByRole('dialog', { name: 'Settings' })
 const pause = () => d.window.evaluate(async () => (await (window as unknown as Bridge).daylens.query({ q: 'recording' })).pause)
 
@@ -77,9 +78,14 @@ test('the rail: Today and Week, a profile row with no made-up name, and a collap
 
   const width = () => rail().evaluate((el) => el.getBoundingClientRect().width)
   expect(await width()).toBe(232)
-  await rail().getByRole('button', { name: 'Collapse sidebar' }).click()
-  await expect.poll(width).toBe(64)
-  await rail().getByRole('button', { name: 'Expand sidebar' }).click()
+  // An icon's name is never a class another style owns, so each one draws at its own size.
+  const icons = await d.window.locator('.ent-icon').evaluateAll((els) => els.map((el) => [el.className, el.getBoundingClientRect().width, el.getBoundingClientRect().height]))
+  expect(icons.length).toBeGreaterThan(3)
+  for (const [name, w, h] of icons) expect([name, w, h]).toEqual([name, expect.any(Number), w])
+  for (const [name, w] of icons) expect([name, w <= 16]).toEqual([name, true])
+  await titlebar().getByRole('button', { name: 'Collapse sidebar' }).click()
+  await expect.poll(width).toBe(56)
+  await titlebar().getByRole('button', { name: 'Expand sidebar' }).click()
   await expect.poll(width).toBe(232)
 })
 
@@ -90,9 +96,9 @@ test('Today: the day as a timeline up to now, the day switcher, Week, and Ask Da
   await expect(timeline.getByRole('img', { name: 'Now' })).toBeVisible()
   await expect(timeline).toContainText('Answered the Thursday review notes')
 
-  await main().getByRole('button', { name: 'Previous day' }).click()
+  await titlebar().getByRole('button', { name: 'Previous day' }).click()
   await expect(main().getByRole('heading', { level: 1 })).not.toHaveText(day.title)
-  await main().getByRole('button', { name: 'Today', exact: true }).click()
+  await titlebar().getByRole('button', { name: 'Today', exact: true }).click()
   await expect(main().getByRole('heading', { level: 1 })).toHaveText(day.title)
 
   const week = fixtures.today.find((f) => f.scope === 'Week')!
@@ -100,12 +106,12 @@ test('Today: the day as a timeline up to now, the day switcher, Week, and Ask Da
   const idleKiB = benchmark ? await workingSetKiB() : 0
   const weekMs = await clickToPaint(rail().getByRole('button', { name: 'Week', exact: true }), '.week-block:enabled', '.week-head:enabled')
   await expect(rail().getByRole('button', { name: 'Week', exact: true })).toHaveAttribute('aria-current', 'page')
-  for (let i = 0; i < week.back; i++) await main().getByRole('button', { name: 'Previous week' }).click()
+  for (let i = 0; i < week.back; i++) await titlebar().getByRole('button', { name: 'Previous week' }).click()
   await expect(main().getByRole('heading', { level: 1 })).toHaveText(week.title)
   await expect(main()).toContainText(week.expect[0]!)
 
   const todayMs = await clickToPaint(rail().getByRole('button', { name: 'Today', exact: true }), '.ent-sub', '.ent-block:enabled')
-  const askMs = await clickToPaint(main().getByRole('button', { name: 'Ask Daylens' }), '.ask-suggestion:enabled', '.ask-field:enabled')
+  const askMs = await clickToPaint(titlebar().getByRole('button', { name: 'Ask Daylens', exact: true }), '.ask-suggestion:enabled', '.ask-field:enabled')
   const panel = d.window.getByRole('complementary', { name: 'Ask Daylens' })
   await expect(panel.getByRole('textbox', { name: 'Ask Daylens' })).toBeVisible()
   if (benchmark) console.log('DAYLENS_ENTERPRISE_PERF ' + JSON.stringify({ coldTodayMs, weekMs, todayMs, askMs, idleKiB, activeKiB: await workingSetKiB() }))
@@ -113,6 +119,44 @@ test('Today: the day as a timeline up to now, the day switcher, Week, and Ask Da
   await panel.getByRole('button', { name: 'Close Ask Daylens' }).click()
   await expect(panel).toHaveCount(0)
   await expect(main().getByRole('heading', { level: 1 })).toHaveText(day.title)
+})
+
+test('the rail and Ask drag to a new width, give a little past their limits, settle inside them and keep it', async () => {
+  const drag = async (name: string, by: number) => {
+    const edge = d.window.getByRole('separator', { name })
+    const box = (await edge.boundingBox())!
+    await d.window.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+    await d.window.mouse.down()
+    await d.window.mouse.move(box.x + box.width / 2 + by, box.y + box.height / 2, { steps: 8 })
+    return edge
+  }
+  const railWidth = () => rail().evaluate((el) => Math.round(el.getBoundingClientRect().width))
+
+  await drag('Resize sidebar', 48)
+  await d.window.mouse.up()
+  await expect.poll(railWidth).toBe(280)
+  expect(await d.window.evaluate(() => localStorage.getItem('daylens.railWidth'))).toBe('280')
+
+  // Past 320 the rail gives a fifth of the overshoot while held, then settles back to 320.
+  await drag('Resize sidebar', 140)
+  expect(await railWidth()).toBeGreaterThan(320)
+  expect(await railWidth()).toBeLessThanOrEqual(344)
+  await d.window.mouse.up()
+  await expect.poll(railWidth).toBe(320)
+
+  await d.window.getByRole('separator', { name: 'Resize sidebar' }).dblclick()
+  await expect.poll(railWidth).toBe(232)
+
+  const panel = d.window.getByRole('complementary', { name: 'Ask Daylens' })
+  await d.window.keyboard.press(process.platform === 'darwin' ? 'Meta+J' : 'Control+J')
+  await expect(panel).toBeVisible()
+  await expect(titlebar().getByRole('button', { name: 'Ask Daylens', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await drag('Resize Ask Daylens', -60)
+  await d.window.mouse.up()
+  await expect.poll(() => panel.evaluate((el) => Math.round(el.getBoundingClientRect().width))).toBe(420)
+  await d.window.keyboard.press(process.platform === 'darwin' ? 'Meta+J' : 'Control+J')
+  await expect(panel).toHaveCount(0)
+  await d.window.evaluate(() => localStorage.removeItem('daylens.askWidth'))
 })
 
 test('the profile menu opens Profile and Settings; Escape and Ctrl+, behave', async () => {
@@ -289,8 +333,8 @@ test('Settings › Recording: pausing shows Paused in the rail only while paused
   const resume = rail().getByRole('button', { name: 'Resume' })
   await expect(resume).toBeVisible()
   await shot('paused')
-  await rail().getByRole('button', { name: 'Collapse sidebar' }).click()
-  await expect.poll(() => rail().evaluate((el) => el.clientWidth)).toBe(64)
+  await titlebar().getByRole('button', { name: 'Collapse sidebar' }).click()
+  await expect.poll(() => rail().evaluate((el) => el.clientWidth)).toBe(56)
   await expect(resume).toBeVisible()
   await expect(resume).toBeInViewport({ ratio: 1 })
   await resume.click()
@@ -298,7 +342,7 @@ test('Settings › Recording: pausing shows Paused in the rail only while paused
   await expect(resume).toHaveCount(0)
   // An auto-retrying assertion would pass when the stale success toast expires.
   expect(await pauseToasts.count()).toBe(0)
-  await rail().getByRole('button', { name: 'Expand sidebar' }).click()
+  await titlebar().getByRole('button', { name: 'Expand sidebar' }).click()
   await expect.poll(() => rail().evaluate((el) => el.clientWidth)).toBe(232)
   await shot('resumed')
 })
@@ -322,7 +366,7 @@ test('Today opens and closes an hour, and Week opens that same hour with its sou
 
 test('Today keeps adjacent hours accessible and advances Now past a stopped recording', async () => {
   await rail().getByRole('button', { name: 'Week', exact: true }).click()
-  await expect(main().getByRole('group', { name: 'Week' })).toBeVisible()
+  await expect(titlebar().getByRole('group', { name: 'Week' })).toBeVisible()
   // A quiet reader: the clock advances without another activity update.
   await d.app.evaluate(({ BrowserWindow, MessageChannelMain }, now) => {
     const hour = 3_600_000
