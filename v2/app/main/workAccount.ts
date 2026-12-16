@@ -32,14 +32,16 @@ function startupMode() {
 
 export const mode = startupMode()
 
+type Settings = { publishableKey: string; server: string; analytics?: Project; sentryDsn?: string }
+
 export function openWorkEmail() {
   const vault = keyStore(path.join(app.getPath('userData'), 'work-session'), safeStorage)
-  const { publishableKey, server, analytics }: { publishableKey: string; server: string; analytics?: Project } = mode === 'work-test' ? {
+  const { publishableKey, server, analytics, sentryDsn }: Settings = mode === 'work-test' ? {
     publishableKey: 'pk_test_' + Buffer.from('clerk.example.com$').toString('base64url'),
     server: 'https://work.example.com',
   } : JSON.parse(readFileSync(config, 'utf8'))
   const request: typeof fetch | undefined = mode === 'work-test' ? (input, init) => globalThis.fetch(input, init) : undefined
-  return { ...createWorkEmail({ publishableKey, server, fetch: request, vault }), analytics, track: productEvents('desktop', analytics) }
+  return { ...createWorkEmail({ publishableKey, server, fetch: request, vault }), analytics, sentryDsn, track: productEvents('desktop', analytics) }
 }
 
 export const workError = (e: unknown) => e instanceof WorkEmailError ? e.code : 'denied'

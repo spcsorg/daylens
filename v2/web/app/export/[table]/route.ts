@@ -5,6 +5,7 @@ import { AccessError, type Session } from "@/lib/data/access";
 import { localDate } from "@/lib/domain/time";
 import { download } from "@/lib/export";
 import { period } from "@/lib/period";
+import { serverFailure } from "@/lib/serverFailures";
 import { attendanceTable, peopleTable, sortPeople, timesheetsTable, type Table } from "@/lib/tables";
 
 export const dynamic = "force-dynamic";
@@ -44,7 +45,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ tabl
     return await download(built.data, format, built.file);
   } catch (e) {
     if (e instanceof AccessError) return new Response(`Couldn’t export. ${e.message}.`, { status: 403 });
-    console.error(e);
+    serverFailure("ExportFailed");
     return new Response("Couldn’t export: the file didn’t build. Try again.", { status: 500 });
   }
 }

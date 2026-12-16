@@ -7,6 +7,7 @@ interface Bridge {
   query(q: Query): Promise<unknown>
   onReader(fn: (e: ReaderEvent) => void): () => void
   action(a: Action): Promise<ActionResult>
+  rendererError(): void
   shell(): Promise<ShellState>
   onShell(fn: (s: ShellState) => void): () => void
   onNavigate(fn: (to: string) => void): () => void

@@ -46,6 +46,7 @@ contextBridge.exposeInMainWorld('daylens', {
     return () => listeners.delete(fn)
   },
   action: (a) => ipcRenderer.invoke('action', a),
+  rendererError: () => ipcRenderer.send('renderer-error'),
   shell: () => ipcRenderer.invoke('shell'),
   onShell: (fn) => {
     const h = (_e, s) => fn(s)

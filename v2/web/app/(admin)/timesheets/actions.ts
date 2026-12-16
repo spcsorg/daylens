@@ -6,6 +6,7 @@ import { AccessError, type Session } from "@/lib/data/access";
 import type { Fields } from "@/lib/data/catalog";
 import type { Seen } from "@/lib/data/review";
 import { serverEvent } from "@/lib/serverEvents";
+import { serverFailure } from "@/lib/serverFailures";
 import { requireSession } from "@/lib/session";
 
 export type Result = { ok: true } | { ok: false; message: string; fields?: Fields };
@@ -25,7 +26,7 @@ async function run(what: "approve" | "send it back" | "reopen it", write: (sessi
   } catch (e) {
     if (e instanceof ValidationError) return { ok: false, message: e.message, fields: e.fields };
     if (e instanceof AccessError) return { ok: false, message: `Couldn’t ${what}. ${e.message}.` };
-    console.error(e);
+    serverFailure("TimesheetReview");
     return { ok: false, message: `Couldn’t ${what}: Daylens didn’t answer. Try again.` };
   } finally {
     revalidatePath("/", "layout");
