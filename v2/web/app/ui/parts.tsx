@@ -71,7 +71,7 @@ export function Stat({ label, value, unit, share, note, href }: { label: string;
         {value}
         {unit && <small>{unit}</small>}
       </span>
-      {share !== undefined && <Share value={share} color="var(--text)" />}
+      {share !== undefined && <Share value={share} color="var(--ent-action)" />}
       <span className="stat-note">{note}</span>
     </>
   );

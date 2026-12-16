@@ -1,5 +1,6 @@
 /* V2's tokens and fonts, shared with the desktop app; the classes below follow the admin prototype and V2's stylesheets. */
 @import "../../app/renderer/src/styles/tokens.css";
+@import "../../app/renderer/src/styles/enterprise.css";
 
 * { box-sizing: border-box; }
 html, body { height: 100%; margin: 0; }
@@ -20,14 +21,10 @@ h1, h2, h3, p { margin: 0; }
 /* Shell (shell/shell.css) */
 .window { display: flex; height: 100dvh; background: var(--bg-window); }
 .sidebar {
-  --ink: #122b47; --secondary: #405a74; --muted: #566c83; --line: #dde7f1;
-  --bg-sidebar: #f3f6f9; --bg-hover: #e9eef4; --focus: #1565d8;
+  --ink: var(--ent-ink); --secondary: var(--ent-secondary); --muted: var(--ent-muted); --line: var(--ent-line);
+  --bg-sidebar: var(--ent-chrome); --bg-hover: var(--ent-hover); --focus: var(--ent-action);
   width: 232px; flex: none; display: flex; flex-direction: column; padding: 10px 12px 12px;
   background: var(--bg-sidebar); color: var(--ink);
-}
-[data-theme="dark"] .sidebar {
-  --ink: var(--text); --secondary: var(--text-2); --muted: var(--text-3);
-  --line: inherit; --bg-sidebar: inherit; --bg-hover: inherit;
 }
 .rail-brand { display: flex; align-items: center; gap: 8px; height: 32px; flex: none; padding-left: 6px; margin-bottom: 16px; font: 600 14px var(--sans); }
 .rail-logo { width: 20px; height: 20px; background: url("../../app/renderer/src/styles/enterprise/logo.svg") center / contain no-repeat; }
@@ -39,9 +36,9 @@ h1, h2, h3, p { margin: 0; }
 .sidebar .icon-btn:hover, .admin:hover, .sidebar:has(:popover-open) .admin, .nav:hover, .nav[aria-current="page"] { background: var(--bg-hover); }
 .nav[aria-current="page"] { color: var(--ink); font-weight: 500; }
 .rail-links .nav:focus-visible { outline-offset: -2px; }
-.nav .count { margin-left: auto; min-width: 18px; text-align: center; border-radius: 99px; font: 500 11px/16px var(--sans); background: #e1ecff; color: #1565d8; }
+.nav .count { margin-left: auto; min-width: 18px; text-align: center; border-radius: 99px; font: 500 11px/16px var(--sans); background: var(--ent-selection); color: var(--ent-action); font-variant-numeric: tabular-nums; }
 .admin { margin-top: auto; height: 44px; padding: 0 8px 0 6px; border-radius: 10px; color: var(--muted); }
-.admin .avatar { color: #1565d8; background: #ecf4ff; font-weight: 500; }
+.admin .avatar { color: var(--ent-action); background: var(--ent-bubble); font-weight: 500; }
 .sidebar b, .sidebar small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: var(--label); color: var(--ink); }
 .sidebar small, .sidebar kbd { color: var(--muted); font: var(--caption); }
 .sidebar kbd { margin-left: auto; }
@@ -71,13 +68,15 @@ h1, h2, h3, p { margin: 0; }
   #rail-menu { inset: 52px 8px auto auto; width: min(300px, 100% - 16px); max-height: calc(100dvh - 60px); }
   #rail-menu .rail-links { display: flex; }
   #rail-menu .nav, #rail-menu .menu-item { height: 44px; font-size: 14px; }
-  .main .header { padding: 20px 16px 16px; flex-wrap: wrap; }
+  .main .header { padding: 20px 16px 16px; flex-wrap: wrap; row-gap: 12px; }
   .main > .header .grow { flex-basis: 100%; }
   .main > .header .avatar + .grow { flex-basis: calc(100% - 104px); }
   .main > .header .subhead { white-space: normal; overflow-wrap: anywhere; }
   .main > .header .btn.small { height: 38px; padding-inline: 11px; }
   .header:has(+ .overview) .toolbar { margin-left: auto; }
   .overview .overview-links .btn.small { height: 40px; }
+  .main .header .segmented { flex: 1; }
+  .main .header .segmented a { flex: 1; text-align: center; }
   .main .scroll { padding-inline: 16px; }
   .main .stats, .main .grid-2 { grid-template-columns: minmax(0, 1fr); }
 }
