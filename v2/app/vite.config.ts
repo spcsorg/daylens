@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { parseEnv } from 'node:util'
 import { defineConfig } from 'vite'
+import { buildAnalytics } from './package/windowsEnterprise.ts'
 
 function enterpriseConfig() {
   const file = path.resolve(import.meta.dirname, '../web/.env.local')
@@ -10,10 +11,11 @@ function enterpriseConfig() {
   const url = process.env.DAYLENS_WEB_URL ?? local.DAYLENS_WEB_URL ?? ''
   const server = URL.parse(url)
   const localTest = server && key.startsWith('pk_test_') && ['localhost', '127.0.0.1', '[::1]'].includes(server.hostname)
-  // Only Clerk's public identifier and a bare origin may enter the packaged app.
+  // Only validated public settings may enter the packaged app.
   return JSON.stringify({
     publishableKey: /^pk_(test|live)_[\w=-]+$/.test(key) ? key : '',
     server: server && !server.username && !server.password && (server.protocol === 'https:' || (server.protocol === 'http:' && localTest)) ? server.origin : '',
+    analytics: key && url ? buildAnalytics() : undefined,
   })
 }
 

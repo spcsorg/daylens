@@ -3,6 +3,7 @@ import { existsSync, readFileSync, realpathSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { keyStore } from '../../retrieval/apiKey.ts'
+import { productEvents, type Project } from '../shared/productEvents.ts'
 import { paths } from './paths.ts'
 import { TEST_BUILD, testOffsetMs } from './testEnv.ts'
 import { createWorkEmail, WorkEmailError } from './workEmail.ts'
@@ -33,16 +34,12 @@ export const mode = startupMode()
 
 export function openWorkEmail() {
   const vault = keyStore(path.join(app.getPath('userData'), 'work-session'), safeStorage)
-  if (mode === 'work-test') {
-    return createWorkEmail({
-      publishableKey: 'pk_test_' + Buffer.from('clerk.example.com$').toString('base64url'),
-      server: 'https://work.example.com',
-      fetch: (input, init) => globalThis.fetch(input, init),
-      vault,
-    })
-  }
-  const { publishableKey, server } = JSON.parse(readFileSync(config, 'utf8')) as { publishableKey: string; server: string }
-  return createWorkEmail({ publishableKey, server, vault })
+  const { publishableKey, server, analytics }: { publishableKey: string; server: string; analytics?: Project } = mode === 'work-test' ? {
+    publishableKey: 'pk_test_' + Buffer.from('clerk.example.com$').toString('base64url'),
+    server: 'https://work.example.com',
+  } : JSON.parse(readFileSync(config, 'utf8'))
+  const request: typeof fetch | undefined = mode === 'work-test' ? (input, init) => globalThis.fetch(input, init) : undefined
+  return { ...createWorkEmail({ publishableKey, server, fetch: request, vault }), analytics, track: productEvents('desktop', analytics) }
 }
 
 export const workError = (e: unknown) => e instanceof WorkEmailError ? e.code : 'denied'

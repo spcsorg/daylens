@@ -7,7 +7,7 @@ Your personal record stays on your computer, and you decide what Daylens sees. [
 This document describes the finished product. The beta differs in these ways:
 
 - **Not notarized, macOS only.** The app is signed with a local identity, so macOS asks the user to choose Open Anyway the first time. Updates are off; new versions come from GitHub releases.
-- **No usage analytics.** The beta sends no usage data to Daylens.
+- **No personal beta analytics.** Enterprise deployments can enable the product events described below.
 - **No Daylens AI and no billing.** AI runs on the user's own API key, or not at all.
 - **No log of what was sent to AI yet.** Settings doesn't show it in the beta.
 - **The record isn't encrypted by Daylens.** It's a database in the user's Library folder, in a folder only the user's account can open; Daylens makes it owner-only and tightens it on every start. Other accounts on the computer can't open it; any program running as the user can. With FileVault on, macOS encrypts it at rest.
@@ -41,7 +41,9 @@ The record is stored in a local database on the user's computer. The personal ap
 | The question, rewritten for a follow-up, and the relevant excerpts up to Ask’s limits. These cover the days named, or today if there is no date or search term. Otherwise they cover matching hours, including other hours a matching page was open at the same address. Excerpts include apps, gaps, pages, files, windows and the person’s corrections. Daylens leaves out its own written hour text and the conversation. A test checks the exact request. | The chosen AI provider, directly | When Ask requests an answer | Choose no AI. Ask then searches instead. |
 | What an assistant reads | That assistant's own AI service | When a connected assistant reads days | Disconnect it. Every read is logged in Settings. |
 | Account, plan, usage and payments | The Daylens billing service | When the user has an account or plan | Never includes activity, prompts or answers |
-| Usage analytics: features and screens used, milestones, errors, speed, AI usage and cost, app version and operating system, under a random install ID | Daylens | On by default | Turn off in Settings › Recording and privacy. Never the record: titles, addresses, file names, commit messages, screen text, transcripts, prompts or answers. |
+| Enterprise product milestones and Ask token counts and cost from the usage ledger | PostHog | Off unless enabled in the [deployment](operations/windows-enterprise.md#enterprise-analytics) | Remove the project settings and rebuild the affected apps. |
+
+- Enterprise analytics use temporary random IDs. Events omit names, accounts, organisation and client IDs, work records, prompts, answers, URLs and errors. Daylens requests no person profiles or location enrichment. It sends no cookies or referrer and records no sessions. As with any direct network request, the receiving service can see the connection’s IP address.
 
 - Ask checks the record before sending a follow-up. A correction removes earlier answers from the conversation sent to Anthropic and keeps the questions. A deletion, retention change or replaced record excludes the entire earlier conversation. If any of these changes happen while Ask is answering, it stops before sending another request or retry. Only the record and the person’s corrections count as evidence. Settings › Assistants logs each request with the original question. Daylens never saves earlier answers or the rewrite in the log.
 - With Daylens AI, the billing service issues a short-lived token for one request, and the app calls the model provider directly. An hour's content never passes through Daylens servers.

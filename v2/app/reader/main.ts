@@ -9,6 +9,7 @@ import { DB_FILE } from '../../capture/store.ts'
 import { openReadOnly, Reader as RetrievalReader } from '../../retrieval/reader.ts'
 import { ChangeWatcher } from '../../storage/changes.ts'
 import { SyncQueue } from '../main/syncQueue.ts'
+import { productEvents, type Project } from '../shared/productEvents.ts'
 import type { Query, ReaderEvent } from '../shared/types.ts'
 import { answer, setKey } from './ask.ts'
 import { apps } from './apps.ts'
@@ -19,9 +20,10 @@ import { settings } from './settings.ts'
 import { ReaderSync, type SyncRequest } from './sync.ts'
 import { today } from './today.ts'
 
-type Init = { type: 'init'; dataDir: string }
+type Init = { type: 'init'; dataDir: string; analytics?: Project }
 type Parent = Init | { type: 'activity' } | { type: 'port' } | { type: 'ai'; key: string | null } | SyncRequest
 
+let track = productEvents('desktop')
 let reader: Reader | null = null
 let finder: RetrievalReader | null = null
 let db: Database.Database | null = null
@@ -91,7 +93,7 @@ function attach(port: MessagePortMain): void {
   ports.add(port)
   port.on('message', async ({ data }: { data: { id: number; query: Query } }) => {
     await ready()
-    if (data.query.q === 'ask') return void answer(file!, finder!, port, data.id, data.query)
+    if (data.query.q === 'ask') return void answer(file!, finder!, port, data.id, data.query, track)
     const t0 = performance.now()
     try {
       const run = handlers[data.query.q] as (src: Sources, q: Query) => unknown
@@ -107,8 +109,10 @@ function attach(port: MessagePortMain): void {
 
 process.parentPort.on('message', (e: { data: Parent; ports: MessagePortMain[] }) => {
   const msg = e.data
-  if (msg.type === 'init') open(msg.dataDir)
-  else if (msg.type === 'activity') broadcast({ e: 'activity' })
+  if (msg.type === 'init') {
+    track = productEvents('desktop', msg.analytics)
+    open(msg.dataDir)
+  } else if (msg.type === 'activity') broadcast({ e: 'activity' })
   else if (msg.type === 'port') for (const p of e.ports) attach(p)
   else if (msg.type === 'ai') setKey(msg.key)
   else if (msg.type === 'sync' || msg.type === 'sync-ack') {

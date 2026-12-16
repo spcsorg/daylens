@@ -7,6 +7,7 @@ import { anthropicApi, ASK_EFFORT, ASK_MODEL } from '../../retrieval/anthropicAp
 import { ask, AskError, type AskResult } from '../../retrieval/ask.ts'
 import { AssistantStore } from '../../retrieval/assistantStore.ts'
 import type { Reader } from '../../retrieval/reader.ts'
+import type { productEvents } from '../shared/productEvents.ts'
 import type { AskQuery } from '../shared/ai.ts'
 import { parseEarlier, type Earlier } from '../shared/conversation.ts'
 
@@ -30,11 +31,12 @@ export function askedAs(question: string, earlier: readonly Earlier[], nowMs: nu
   return createHash('sha256').update(JSON.stringify([new Date(nowMs).toDateString(), question.trim().toLowerCase(), earlier])).digest('hex')
 }
 
-export async function answer(file: string, finder: Reader, port: MessagePortMain, id: number, q: AskQuery): Promise<void> {
+export async function answer(file: string, finder: Reader, port: MessagePortMain, id: number, q: AskQuery, track?: ReturnType<typeof productEvents>): Promise<void> {
   try {
     // The interface is not trusted to send a well-formed question; nothing malformed reaches the cache, the log or the provider.
     if (typeof q.question !== 'string' || !q.question.trim() || !Number.isFinite(q.asked_at)) throw new TypeError('Ask got a question it can’t read.')
     const earlier = parseEarlier(q.earlier)
+    void track?.('ask_requested')
     log ??= AssistantStore.open(file)
     const store = log
     const usage = store.db.prepare(
@@ -53,7 +55,11 @@ export async function answer(file: string, finder: Reader, port: MessagePortMain
         model: key ? anthropicApi(ASK_MODEL, { apiKey: key, timeoutMs: TIMEOUT_MS, effort: ASK_EFFORT }) : null,
         log: {
           recordRead: (r, mark) => store.recordRead(r, mark),
-          recordUsage: (u) => Number(usage.run(Date.now(), u.kind, u.provider, u.model, u.input_tokens, u.output_tokens, u.cost_micro_usd, u.ref ?? null).lastInsertRowid),
+          recordUsage: (u) => {
+            const row = usage.run(Date.now(), u.kind, u.provider, u.model, u.input_tokens, u.output_tokens, u.cost_micro_usd, u.ref ?? null)
+            void track?.('ask_usage', u)
+            return Number(row.lastInsertRowid)
+          },
         },
         onStatement: (statement) => port.postMessage({ e: 'ask', ask_id: q.ask_id, statement }),
       },

@@ -20,5 +20,6 @@ export type WorkAction =
   | { a: 'work_verify'; code: string }
   | { a: 'work_sign_out' }
   | { a: 'work_open'; page: WorkPage }
+  | { a: 'work_welcome'; step: 1 | 2 | 3 }
 
 export type OnboardingAction = { a: 'drag_helper' } | { a: 'onboarded' } | WorkAction

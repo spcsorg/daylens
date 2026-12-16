@@ -1,0 +1,40 @@
+import { afterEach, expect, it, vi } from "vitest";
+
+const mocks = vi.hoisted(() => ({ write: vi.fn(), after: vi.fn() }));
+vi.mock("next/server", () => ({ after: mocks.after }));
+vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+vi.mock("@/lib/session", () => ({ requireSession: async () => ({ memberId: "sample-member" }) }));
+vi.mock("@/lib/data/my-week", () => ({ saveMyWeek: mocks.write }));
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+  vi.resetAllMocks();
+  vi.resetModules();
+});
+
+it("schedules an anonymous event only after a submitted week commits", async () => {
+  vi.stubEnv("NEXT_PUBLIC_POSTHOG_KEY", "phc_" + "sample".repeat(5));
+  vi.stubEnv("NEXT_PUBLIC_POSTHOG_HOST", "https://eu.i.posthog.com");
+  const send = vi.fn().mockResolvedValue(new Response());
+  vi.stubGlobal("fetch", send);
+  const { saveWeek } = await import("@/app/my-week/actions");
+  const { AccessError } = await import("@/lib/data/access");
+  const input = { weekStart: "2031-01-06", version: 0, submit: true, lines: [] };
+  mocks.write.mockRejectedValueOnce(new AccessError("denied"));
+  expect(await saveWeek(input)).toBe("denied");
+  expect(await saveWeek({ ...input, submit: false })).toBeNull();
+  expect(mocks.after).not.toHaveBeenCalled();
+  expect(await saveWeek(input)).toBeNull();
+  expect(mocks.after).toHaveBeenCalledOnce();
+  expect(send).not.toHaveBeenCalled();
+  await mocks.after.mock.calls[0]![0]();
+  expect(send).toHaveBeenCalledOnce();
+  const body = send.mock.calls[0]![1].body;
+  expect(JSON.parse(body)).toMatchObject({ event: "week_submitted", properties: { source: "server" } });
+  expect(body).not.toContain("sample-member");
+  expect(body).not.toContain(input.weekStart);
+
+  mocks.after.mockImplementation(() => { throw new Error("unavailable"); });
+  expect(await saveWeek(input)).toBeNull();
+});
