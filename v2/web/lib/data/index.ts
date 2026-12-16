@@ -2,9 +2,10 @@ import { addDays, dayStart, datesBetween, DAY_MS, mondayOf } from "../domain/tim
 import { appDb, asAdmin, type Db } from "../db/client";
 import { loadAssignments, loadBlocks, loadClientAssignments, loadDevices, loadFirstDays, loadLastReview, loadLeave, loadOrg, loadRollups, loadTimesheet, loadTimesheets, loadWaiting } from "../db/store";
 import { AccessError, membersInScope, requireAdmin, requireMemberInScope, type Session } from "./access";
+import { asReviewer, reviewDetails } from "./review";
 import { attendance, catalog, directory, me, overview, people, person, settings, timesheetQueue, timesheetReview, type AttendanceArgs, type OverviewArgs, type PeopleArgs, type Range } from "./queries";
 
-export { approveTimesheets, rejectTimesheet, reopenTimesheet } from "./review";
+export { approveTimesheets, getReviewer, rejectTimesheet, reopenTimesheet } from "./review";
 export { recordLeave, removeLeave, updateLeave } from "./leave";
 export { setMemberActive, updateMember, updatePolicy } from "./settings";
 export { assign, createClient, createProject, setClientArchived, setProjectArchived, unassign, updateAssignment, updateClient, updateProject, ValidationError } from "./catalog";
@@ -87,25 +88,24 @@ export function getCatalog(session: Session, range: Range, db: Db = appDb()) {
 }
 
 export function getTimesheets(session: Session, args: { weekStart: string; teamId?: string }, db: Db = appDb()) {
-  return asAdmin(db, session.memberId, async (tx) => {
-    const t = await loadOrg(tx, session.memberId);
-    const access = requireAdmin(t, session);
-    const ids = membersInScope(t, access, args.teamId).map((m) => m.id);
+  return asReviewer(session, db, async (tx, t, access) => {
+    if ("details" in access && args.teamId) throw new AccessError("Only admins can filter by team.");
+    const ids = "details" in access ? null : membersInScope(t, access, args.teamId).map((m) => m.id);
     await loadTimesheets(tx, t, access.org.id, args.weekStart, ids, true);
-    await loadRollups(tx, t, access.org.id, args.weekStart, addDays(args.weekStart, 6), ids);
-    return timesheetQueue(t, session, args, await loadWaiting(tx, access.org.id, ids));
+    if ("details" in access) access.details = await reviewDetails(tx, t.timesheets.map((s) => s.id));
+    else if (ids) await loadRollups(tx, t, access.org.id, args.weekStart, addDays(args.weekStart, 6), ids);
+    return timesheetQueue(t, access, args, await loadWaiting(tx, access.org.id, ids));
   });
 }
 
 export function getTimesheetReview(session: Session, id: string, db: Db = appDb()) {
-  return asAdmin(db, session.memberId, async (tx) => {
-    const t = await loadOrg(tx, session.memberId);
-    const access = requireAdmin(t, session);
+  return asReviewer(session, db, async (tx, t, access) => {
     if (!/^[0-9a-f-]{36}$/i.test(id)) throw new AccessError("That timesheet is outside your admin scope");
     await loadTimesheet(tx, t, access.org.id, id);
     const sheet = t.timesheets[0];
-    if (sheet) await loadRollups(tx, t, access.org.id, sheet.weekStart, addDays(sheet.weekStart, 6), [sheet.memberId]);
-    return timesheetReview(t, session, id, await loadLastReview(tx, access.org.id, id));
+    if ("details" in access) access.details = await reviewDetails(tx, [id]);
+    else if (sheet) await loadRollups(tx, t, access.org.id, sheet.weekStart, addDays(sheet.weekStart, 6), [sheet.memberId]);
+    return timesheetReview(t, access, id, await loadLastReview(tx, access.org.id, id));
   });
 }
 

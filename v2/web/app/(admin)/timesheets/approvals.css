@@ -1,0 +1,88 @@
+.approvals {
+  --ink: #122b47; --secondary: #405a74; --muted: #566c83; --line: #dbe6f4;
+  --tint: #f8fafc; --bg-hover: #e9eef4; --focus: #1565d8;
+  display: flex; flex: 1; min-height: 0; container-type: inline-size; color: var(--ink);
+}
+[data-theme="dark"] .approvals {
+  --ink: var(--text); --secondary: var(--text-2); --muted: var(--text-3);
+  --tint: var(--bg-subtle); --line: inherit; --bg-hover: inherit;
+}
+.approvals .subhead { color: var(--muted); white-space: normal; margin-top: 3px; }
+.approvals .btn.small { height: 36px; border-radius: 10px; font-weight: 500; }
+.approvals .btn.primary { background: #1565d8; color: white; }
+.approvals .btn.primary:hover { background: #0e55bd; }
+.approvals .btn.secondary, .approvals .approval-ask { background: transparent; border: 1px solid var(--line); color: var(--ink); }
+.approvals .btn.secondary:hover, .approval-entry:hover, .approval-entry[data-active="true"] { background: var(--bg-hover); }
+.approval-head, .approval-entry, .approval-person, .approval-filters, .approval-bulk, .approval-footer, .approval-meta {
+  display: flex; align-items: center; gap: 8px;
+}
+.approval-queue {
+  display: flex; flex-direction: column; flex: none; width: 288px; padding: 44px 12px 12px 16px;
+  background: var(--tint); border-right: 1px solid var(--line); overflow-y: auto;
+}
+.approval-queue .title { font-size: 28px; line-height: 34px; }
+.approval-filters { margin: 14px 0 10px; }
+.approval-filters select {
+  flex: 1; min-width: 0; height: 30px; border: 1px solid var(--line); background: var(--bg-window);
+  border-radius: 8px; font: var(--caption); color: var(--secondary); padding: 0 6px;
+}
+.approval-rows { flex: 1; min-height: 104px; overflow-y: auto; }
+.approval-entry { border-radius: 10px; margin-bottom: 2px; gap: 0; }
+.approval-person { min-width: 0; flex: 1; gap: 10px; min-height: 52px; padding: 6px 10px 6px 8px; border-radius: inherit; }
+.approval-person:focus-visible { outline-offset: -2px; }
+.approval-person .avatar { background: #ecf4ff; color: #1565d8; font-weight: 500; }
+.approval-person b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: var(--label); }
+.approval-person small, .approval-grid small { display: block; font: var(--caption); color: var(--muted); }
+.approval-state {
+  display: inline-flex; align-items: center; gap: 5px; background: var(--bg-hover); color: var(--secondary);
+  font: 500 11.5px/20px var(--sans); padding: 0 8px; border-radius: 99px; white-space: nowrap;
+}
+.approval-state::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.approval-state.submitted { color: #1466da; background: #e1ecff; }
+.approval-state.approved { color: #10774e; background: #e1f3ea; }
+.approval-state.rejected { color: #bc2d2d; background: #fce8e8; }
+.approval-bulk, .approval-meta { justify-content: space-between; font: var(--label-regular); color: var(--secondary); }
+.approval-bulk label { display: flex; align-items: center; gap: 6px; }
+.approval-queue input { width: 16px; height: 16px; accent-color: #1565d8; }
+.approval-earlier { margin: 10px 0; color: var(--secondary); text-decoration: underline; font: var(--caption); }
+.approval-footer { padding-top: 10px; border-top: 1px solid var(--line); }
+.approval-footer .btn.small { padding: 0 10px; }
+
+.approval-review { flex: 1; min-width: 0; overflow: auto; padding: 44px 32px 32px; }
+.approval-review .approval-head { flex-wrap: wrap; margin-bottom: 20px; }
+.approval-review .approval-head .grow { flex-basis: 220px; overflow-wrap: anywhere; }
+.approval-head h2 { font: 600 20px/26px var(--sans); letter-spacing: -0.4px; }
+.approval-back { display: none; }
+.approval-grid { overflow-x: auto; border-radius: 14px; border: 1px solid var(--line); }
+.approval-grid .table :is(th, td) { padding: 6px 10px; text-align: right; }
+.approval-grid .table th:first-child { padding-left: 16px; text-align: left; }
+.approval-grid .table :is(td, th):last-child { padding-right: 20px; }
+.approval-grid .table :is(thead, tfoot) { background: var(--tint); }
+.approval-grid .table thead th { height: 40px; color: var(--muted); }
+.approval-grid .table tbody td { height: 60px; }
+.approval-grid .table tbody th, .approval-grid .table tfoot th {
+  min-width: 146px; white-space: normal; overflow-wrap: anywhere; color: var(--ink); font: var(--label);
+}
+.approval-grid details { font: var(--caption); color: var(--secondary); }
+.approval-grid summary { cursor: pointer; }
+.approval-grid .table td:last-child { font-weight: 600; }
+.approval-grid .table tfoot :is(th, td) { height: 44px; border: 0; }
+.approval-grid .table tfoot tr + tr :is(th, td) { color: var(--muted); border-top: 1px solid var(--line); font: var(--caption); }
+.approval-review .notice { margin-top: 16px; min-height: 38px; background: var(--tint); color: var(--secondary); padding: 10px 12px; overflow-wrap: anywhere; }
+.approval-meta { margin-top: 12px; flex-wrap: wrap; overflow-wrap: anywhere; color: var(--muted); }
+.approvals .dialog { max-width: calc(100% - 32px); margin-top: min(120px, 10vh); }
+.approvals .toast { width: max-content; max-width: calc(100% - 32px); white-space: normal; height: auto; min-height: 36px; padding-block: 8px; }
+
+@container (max-width: 900px) {
+  .approvals[data-open="false"] .approval-review, .approvals[data-open="true"] .approval-queue { display: none; }
+  .approval-queue { flex: 1; border-right: 0; padding: 20px 16px 12px; }
+  .approval-filters select { height: 38px; }
+  .approval-review { padding: 12px 16px 24px; }
+  .approval-back { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; margin-bottom: 8px; color: var(--secondary); }
+}
+@container (max-width: 630px) {
+  .approval-review .approval-head .grow { flex-basis: 100%; }
+  .approval-review .approval-head .btn.small { padding: 0 10px; gap: 5px; height: 40px; }
+  .approval-grid .table th:first-child { position: sticky; left: 0; background: var(--tint); min-width: 115px; max-width: 135px; padding-left: 10px; }
+  .approval-grid .table tbody th:first-child { background: var(--bg-window); }
+}

@@ -119,7 +119,7 @@ async function codeConflict<T>(what: "client" | "project", codeValue: string, wr
   }
 }
 
-export async function audit(tx: Tx, access: Access, action: string, target: string, detail?: string) {
+export async function audit(tx: Tx, access: { org: { id: string }; member: { id: string } }, action: string, target: string, detail?: string) {
   await tx.insert(s.auditLog).values({ orgId: access.org.id, actorId: access.member.id, action, target, detail });
 }
 
