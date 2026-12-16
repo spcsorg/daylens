@@ -8,6 +8,7 @@ export interface AttributionCorrection {
   value: string
   clientId: string | null
   projectId: string | null
+  source?: { appId: string; site: string; after: number }
 }
 
 const unassigned = { clientId: null, projectId: null, confidence: null }
@@ -36,23 +37,44 @@ function editedAssignment(config: SyncConfig, summary: string | null) {
   return { clientId: matches[0]!.clientId, projectId: matches[0]!.id, confidence: 1 }
 }
 
+// An hour-wide edit is evidence for a repeat only when it describes one identifiable foreground item.
+export function correctionExample(config: SyncConfig, summary: string, spans: Span[], after: number): AttributionCorrection | undefined {
+  const first = spans[0]
+  if (!first?.title || words(first.title).split(' ').length < 2) return
+  const site = host(first.site ?? '')
+  const value = fold(first.title)
+  if (spans.some(s => s.app_id !== first.app_id || host(s.site ?? '') !== site || fold(s.title ?? '') !== value)) return
+  const assigned = editedAssignment(config, summary)
+  if (!assigned?.clientId) return
+  return { match: 'title', value, clientId: assigned.clientId, projectId: assigned.projectId, source: { appId: first.app_id, site, after } }
+}
+
 function matcher(config: SyncConfig, corrections: readonly AttributionCorrection[]) {
   const ids = new Set(config.clients.map((c) => c.id))
   const clients = config.clients.map((c) => ({ ...c, terms: [c.name, c.code, ...c.aliases].map(words).filter(Boolean) }))
   const projects = config.projects.filter((p) => ids.has(p.clientId)).map((p) => ({ ...p, terms: [p.name, p.code, ...p.keywords].map(words).filter(Boolean) }))
 
-  return (title: string, app: string, site: string, edit: string) => {
-    const rules = corrections.filter((rule) => {
+  const rules = corrections.filter(r => !r.source)
+  const examples = new Map<string, AttributionCorrection[]>()
+  for (const rule of corrections) {
+    if (!rule.source) continue
+    if (!examples.has(rule.value)) examples.set(rule.value, [])
+    examples.get(rule.value)!.push(rule)
+  }
+  function consensus(matches: AttributionCorrection[], confidence: number | null) {
+    const { clientId, projectId } = matches[0]!
+    if (!clientId || !ids.has(clientId) || matches.some(r => r.clientId !== clientId || r.projectId !== projectId)) return unassigned
+    if (projectId !== null && !projects.some(p => p.id === projectId && p.clientId === clientId)) return unassigned
+    return { clientId, projectId, confidence }
+  }
+
+  return (title: string, app: string, site: string, edit: string, appId: string, at: number) => {
+    const explicit = rules.filter((rule) => {
       if (rule.match === 'site') return within(site, rule.value)
       const value = fold(rule.value)
       return value && value === fold(rule.match === 'title' ? title : app)
     })
-    if (rules.length) {
-      const { clientId, projectId } = rules[0]!
-      if (!clientId || !ids.has(clientId) || rules.some((r) => r.clientId !== clientId || r.projectId !== projectId)) return unassigned
-      if (projectId !== null && !projects.some((p) => p.id === projectId && p.clientId === clientId)) return unassigned
-      return { clientId, projectId, confidence: 1 }
-    }
+    if (explicit.length) return consensus(explicit, 1)
 
     // A mailbox or URL containing a client name is not a second, independent alias match.
     const emails: string[] = []
@@ -65,10 +87,23 @@ function matcher(config: SyncConfig, corrections: readonly AttributionCorrection
     })
     const matches = (term: string) => input.some((s) => s.includes(' ' + term + ' '))
     const hits = clients.filter((c) => c.terms.some(matches) || c.domains.some((d) => within(site, d)) || c.emailDomains.some((d) => emails.some((e) => within(e, d))))
-    const jobs = projects.filter((p) => p.terms.some(matches))
-    const clientId = hits[0]?.id ?? jobs[0]?.clientId
-    if (!clientId || hits.length > 1 || jobs.length > 1 || (jobs[0] && jobs[0].clientId !== clientId)) return unassigned
-    return { clientId, projectId: jobs[0]?.id ?? null, confidence: null }
+    if (hits.length > 1) return unassigned
+    const terms = projects.flatMap(p => p.terms.filter(matches))
+    if (terms.length) {
+      // A common service name can occur at several firms. Every clue must fit the same engagement.
+      const jobs = projects.filter(p => (!hits.length || p.clientId === hits[0]!.id) && terms.every(term => p.terms.includes(term)))
+      if (jobs.length !== 1) return unassigned
+      return { clientId: jobs[0]!.clientId, projectId: jobs[0]!.id, confidence: null }
+    }
+    // Even a repeatedly corrected template can move between clients. Require independent client evidence.
+    if (!hits.length) return unassigned
+    const clientId = hits[0]!.id
+    const past = examples.get(fold(title))?.filter(r => r.source && r.source.after <= at && r.source.appId === appId && r.source.site === site)
+    if (past && past.length >= 2) {
+      const inferred = consensus(past, null)
+      if (inferred.clientId === clientId) return inferred
+    }
+    return { clientId, projectId: null, confidence: null }
   }
 }
 
@@ -107,7 +142,7 @@ export function daySnapshot(day: DayView, config: SyncConfig, corrections: reado
       const app = span.app_name === span.app_id || /[\\/:@]|\.\w+$/.test(span.app_name) ? null : display(span.app_name, 512)
       const site = host(span.site ?? '')
       const title = span.title ?? ''
-      const match = assignment ?? attribute(title, app ?? '', site, [label, summary].join('\n'))
+      const match = assignment ?? attribute(title, app ?? '', site, [label, summary].join('\n'), span.app_id, startMs)
       const description = label || activity(app ?? '', site, title)
       const prev = blocks.at(-1)
       if (prev && prev.startMs >= hour.start_ms && prev.endMs === startMs && prev.app === app && prev.label === description &&
