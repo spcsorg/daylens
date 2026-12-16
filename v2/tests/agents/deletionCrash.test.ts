@@ -108,6 +108,9 @@ const named = (d: Record<string, unknown[]>, table: string) => [...new Set((d[ta
 
 for (const kind of ['range', 'app', 'everything'] as const) {
   test(`a ${kind} deletion cut short before any of its transactions ends, once run again, as one never cut short`, (t) => {
+    // Exceed the 20 ms batch budget on each tick so every run has the same transaction boundaries.
+    let elapsed = 0
+    t.mock.method(performance, 'now', () => (elapsed += 25))
     const clean = scenario(kind)
     const full = run(clean.dir, clean.tombstone, null)
     t.diagnostic(`transactions=${full.transactions}`)
