@@ -156,3 +156,24 @@ it("splits direct client work at local midnight, applies corrections and answers
   expect(updated.previous.seconds).toBe(0);
   expect(askReports(updated, "Which client grew most this week?").client?.id).toBe(direct);
 });
+
+it("compares the active subject against the same filtered snapshot and loses it outside the filter", async () => {
+  const data = await getReports(owner(), { weekStart }, env.db);
+  const hours = askReports(data, "How many hours did the firm record this week?");
+  expect(hours.metric).toMatchObject({ seconds: data.current.seconds, previousSeconds: data.previous.seconds });
+  const comparison = askReports(data, "Compare that with last week", hours);
+  expect(comparison.rows).toEqual(data.clients);
+  expect(comparison.comparison).toBe(true);
+  expect(askReports(data, "What about last week?").topic).toBeUndefined();
+  const first = askReports(data, "Which client had the most hours?");
+  const client = data.clients.find(c => c.id)!;
+  const projects = askReports(data, "Show projects", first);
+  expect(projects.rows).toEqual(client.projects);
+  const contributors = askReports(data, "Who worked on it?", projects);
+  expect(contributors.rows).toEqual(client.contributors);
+  const filtered = await getReports(owner(), { weekStart, clientId: "unattributed" }, env.db);
+  expect(askReports(filtered, "Compare it to last week", first).client).toBeUndefined();
+  expect(askReports(filtered, "Show projects", first).rows).toBeUndefined();
+  expect(askReports(filtered, "How about last week?", hours).metric?.seconds).toBe(filtered.current.seconds);
+  expect(askReports(data, "Compare that to last year", first).topic).toBeUndefined();
+});

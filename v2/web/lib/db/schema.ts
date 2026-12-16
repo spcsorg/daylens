@@ -174,7 +174,11 @@ export const blocks = pgTable(
     evidence: text().array(),
     deleted: boolean().notNull().default(false),
   },
-  (t) => [index().on(t.orgId, t.memberId, t.start)],
+  (t) => [
+    index().on(t.orgId, t.memberId, t.start),
+    index("blocks_projectless_work_end").on(t.orgId, t.memberId, t.end)
+      .where(sql`${t.projectId} is null and ${t.kind} = 'work' and not ${t.deleted}`),
+  ],
 );
 
 export const dailyRollups = pgTable(
