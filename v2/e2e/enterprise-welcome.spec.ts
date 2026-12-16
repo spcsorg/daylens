@@ -137,38 +137,53 @@ for (const motion of ['no-preference', 'reduce'] as const) {
   })
 }
 
-test('a late Windows permission result still lets Continue retry a failed automatic save', async () => {
-  const d = await launch({ world: 'empty', onboarded: false })
+for (const [permission, title] of [
+  ['granted', 'a late permission grant opens Today without a fourth Continue'],
+  ['not_applicable', 'a late Windows permission result still lets Continue retry a failed automatic save'],
+] as const) test(title, async ({}, info) => {
+  const retry = permission === 'not_applicable'
+  const d = await launch({ world: retry ? 'empty' : 'pricing', onboarded: false })
   try {
     await sized(d)
     const main = d.window.getByRole('main')
     await onStep(main, 0)
-    await d.app.evaluate(({ BrowserWindow, ipcMain }) => {
+    const gate = await d.app.evaluateHandle(({ BrowserWindow, ipcMain }, retry) => {
       const wc = BrowserWindow.getAllWindows()[0]!.webContents
       const send = wc.send.bind(wc)
       let attempts = 0
-      let accessibility: 'not_applicable' | null = null
+      let accessibility: string | null = null
       wc.send = (channel, ...args) => {
-        if (channel === 'test-windows-permission-ready') accessibility = 'not_applicable'
-        else if (channel !== 'shell') return send(channel, ...args)
+        if (channel !== 'shell') return send(channel, ...args)
         send('shell', { onboarded: false, helper: { running: true, accessibility, titles: null } })
       }
       wc.send('shell')
       ipcMain.removeHandler('action')
-      ipcMain.handle('action', (_, action) => ({ ok: action.a === 'onboarded' && ++attempts === 2, error: 'save_failed' }))
-    })
+      ipcMain.handle('action', (_, action) => ({ ok: action.a === 'onboarded' && ++attempts === (retry ? 2 : 1), error: 'save_failed' }))
+      return {
+        attempts: () => attempts,
+        release(value: string) {
+          accessibility = value
+          wc.send('shell')
+        },
+      }
+    }, retry)
     const next = main.getByRole('button', { name: 'Continue', exact: true })
     await next.click()
     await next.click()
     await next.click()
-    await expect(main.locator('.welcome')).toHaveCount(0)
-    await d.app.evaluate(({ BrowserWindow }) => {
-      BrowserWindow.getAllWindows()[0]!.webContents.send('test-windows-permission-ready')
-    })
-    await expect(d.window.getByRole('status')).toHaveText('That didn’t work. Try again.')
-    await expect(main.getByRole('button', { name: 'Open System Settings' })).toHaveCount(0)
-    await next.click()
+    await expect(main.getByRole('heading', { name: 'Let Daylens see your windows' })).toBeVisible()
+    await gate.evaluate((g, permission) => g.release(permission), permission)
+    if (retry) {
+      await expect(d.window.getByRole('status')).toHaveText('That didn’t work. Try again.')
+      await expect(main.getByRole('button', { name: 'Open System Settings' })).toHaveCount(0)
+      await next.click()
+    }
     await expect(d.window.getByRole('navigation').getByRole('button', { name: 'Today', exact: true })).toHaveAttribute('aria-current', 'page')
+    expect(await gate.evaluate(g => g.attempts())).toBe(retry ? 2 : 1)
+    if (!retry) {
+      await expect(main.getByRole('region', { name: 'Timeline' })).toBeVisible()
+      await d.window.screenshot({ path: info.outputPath('enterprise-welcome-today.png'), animations: 'disabled' })
+    }
     expect(takeErrors(d)).toEqual([])
   } finally {
     await close(d)
