@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { daySnapshot, type AttributionCorrection } from '../../app/main/attributeWork.ts'
+import { correctionExample, daySnapshot, type AttributionCorrection } from '../../app/main/attributeWork.ts'
 import type { Span } from '../../app/reader/queries.ts'
 import type { SyncConfig } from '../../app/shared/desktopSync.ts'
 import type { DayView, HourRow } from '../../app/shared/types.ts'
@@ -123,4 +123,32 @@ test('hourly totals never fill gaps, turn visits into work or count time after a
   }
   const paused = { ...day, hours: [{ ...hour, current: true, recorded_until_ms: start + 34_500 }] }
   assert.equal(daySnapshot(paused, config, [], [span])[0]!.endMs, start + 34_500)
+})
+
+test('a named client or unique project code disambiguates a shared service without ignoring conflicting evidence', () => {
+  const common = { ...config.projects[0]!, id: 'pine-review', clientId: 'pine', code: 'PR-51' }
+  const both = { ...config, projects: [...config.projects, common] }
+  const decide = (title: string) => daySnapshot(day, both, [], [{ ...span, title }])[0]!
+  assert.equal(decide('Pine Works quarterly review.docx').projectId, 'pine-review')
+  assert.equal(decide('Quarterly review QR-11').projectId, 'review')
+  assert.equal(decide('Quarterly review').clientId, null)
+  assert.equal(decide('Pine Works quarterly review QR-11').clientId, null)
+  assert.equal(decide('Baylight + Pine quarterly review').clientId, null)
+})
+
+test('a repeated template never establishes a client and conflicting or stale edits cannot fill the project', () => {
+  const summary = 'Client: Reed Bay · Project: Annual plan'
+  const past = (title: string) => [1, 2].map(i => correctionExample(config, summary, [{ ...span, title }], start - i * 3_600_000)!)
+  for (const title of ['Balance sheet.xlsx', 'Steering committee call', 'Budget.docx']) {
+    assert.equal(block({ title }, past(title)).clientId, null)
+  }
+  assert.equal(block({ title: 'Pine template' }, past('Pine template')).projectId, null)
+  const title = 'Baylight estimates'
+  const rules = past(title)
+  assert.equal(block({ title }).projectId, null)
+  assert.equal(block({ title }, rules.slice(0, 1)).projectId, null)
+  assert.equal(block({ title }, rules).projectId, 'plan')
+  assert.equal(block({ title }, [...rules, { ...rules[0]!, projectId: 'review' }]).projectId, null)
+  assert.equal(block({ title }, rules.map(r => ({ ...r, projectId: 'retired' }))).projectId, null)
+  assert.equal(correctionExample(config, summary, [{ ...span, title }, { ...span, title: 'Anything else' }], start), undefined)
 })

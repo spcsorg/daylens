@@ -132,3 +132,50 @@ test('reader sync submits only corrected fields and reconciles older work before
   assert.equal(deletion.blocks[0]?.summary, null)
   assert.equal(deletion.blocks[0]?.revision, 4)
 })
+
+test('two explicit corrections teach only future repeats in the same app, and undo removes the inference', async t => {
+  resetSeq()
+  const r = rig()
+  const queue = new SyncQueue(':memory:')
+  t.after(() => { queue.close(); r.close() })
+  const title = 'Pine Works quarter end schedules.xlsx'
+  const times = Array.from({ length: 6 }, (_, i) => T0 + (9 + 24 * i) * HOUR)
+  const insert = r.storage.db.prepare("INSERT INTO intervals (obs_id,start_wall_ms,end_wall_ms,tz_offset_min,app_id,app_name,title,title_state) VALUES (?,?,?,-300,?,?,?,'ok')")
+  for (const [i, at] of times.entries()) {
+    const tool = i === 4 ? 'Teams' : 'Excel'
+    insert.run(i, at + 5 * MIN, at + 25 * MIN, 'app.' + tool, tool, title)
+  }
+  const correct = (i: number, when: number) => {
+    r.clock.t = when
+    const at = times[i]!
+    const row = r.storage.writeHour({ start_wall_ms: at, tz: 'Example/Town', status: 'facts' }, r.storage.hourBasis(at))
+    return r.storage.correct(row.id, 'summary', 'Client: Pine Works · Project: Annual plan')
+  }
+  correct(0, times[0]! + HOUR)
+  const second = correct(2, times[3]! + HOUR)
+  r.clock.t = times.at(-1)! + 72 * HOUR
+  const config: SyncConfig = {
+    clients: [{ id: 'pine', name: 'Pine Works', code: 'PW', aliases: [], domains: [], emailDomains: [] }],
+    projects: [{ id: 'plan', clientId: 'pine', name: 'Annual plan', code: 'PL', keywords: [] }], timeZone: 'Etc/GMT+5',
+  }
+  const sync = new ReaderSync(new Reader(r.storage.db, () => r.clock.t), queue)
+  let seq = 0
+  const run = () => sync.batch({ type: 'sync', config }, () => {
+    for (const change of changesSince(r.storage.db, seq)) {
+      seq = change.seq
+      sync.changed(change)
+    }
+  })
+  const initial = await run()
+  const at = (i: number) => initial.blocks.find(b => b.startMs === times[i]! + 5 * MIN)
+  assert.equal(at(0)?.projectId, 'plan')
+  assert.equal(at(1)?.projectId, null)
+  assert.equal(at(3)?.projectId, null)
+  assert.equal(at(4)?.projectId, null)
+  assert.equal(at(5)?.projectId, 'plan')
+  assert.equal(at(5)?.summary, null)
+  assert.doesNotMatch(JSON.stringify(initial), /quarter end/i)
+  queue.ack(initial.blocks)
+  r.storage.undoCorrection(second)
+  assert.equal((await run()).blocks.find(b => b.startMs === times[5]! + 5 * MIN)?.projectId, null)
+})
