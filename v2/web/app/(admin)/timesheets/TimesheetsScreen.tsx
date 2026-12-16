@@ -190,12 +190,12 @@ function Review({ review, row, admin, timeZone, onClose, notify }: {
           <button type="button" className="btn primary small" disabled={busy} aria-busy={busy} onClick={doApprove}>Approve week</button>
         </>}
         {admin && review.status === "approved" && <button type="button" className="btn secondary small" onClick={() => setStep("reopen")}>Reopen</button>}
-        <button type="button" className="btn small approval-ask" disabled title="Ask Daylens will be available with Reports.">
+        {admin && <Link className="btn small approval-ask" href="/reports?ask=1">
           <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" aria-hidden="true">
             <path d="M5 13.3 2 14l.8-3A6 6 0 1 1 5 13.3Z" />
           </svg>
           Ask Daylens
-        </button>
+        </Link>}
       </div>
       {!review.rows.length ? <p className="muted">No hours on it yet.</p> : (
         <div className="approval-grid" role="region" aria-label="Hours by client and day" tabIndex={0}>

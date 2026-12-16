@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
+import type { PgTransactionConfig } from "drizzle-orm/pg-core";
 import { Pool } from "pg";
 import * as schema from "./schema";
 
@@ -23,10 +24,10 @@ export function appDb(): Db {
 }
 
 /** Runs fn as the daylens_app role with the admin set, so row-level security checks every read again. */
-export function asAdmin<T>(db: Db, adminId: string, fn: (tx: Tx) => Promise<T>): Promise<T> {
+export function asAdmin<T>(db: Db, adminId: string, fn: (tx: Tx) => Promise<T>, config?: PgTransactionConfig): Promise<T> {
   return db.transaction(async (tx) => {
     await tx.execute(sql`set local role daylens_app`);
     await tx.execute(sql`select set_config('app.admin_id', ${adminId}, true)`);
     return fn(tx);
-  });
+  }, config);
 }

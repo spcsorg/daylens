@@ -67,12 +67,12 @@ export function DirectoryScreen({ data }: { data: Directory }) {
           {canManage && (byClient
             ? <Link href="/clients" className="btn small">Manage clients</Link>
             : <button type="button" className="btn small" onClick={() => setForm("invite")}>Invite people</button>)}
-          <button type="button" className="btn small directory-ask" disabled title="Ask Daylens will be available with Reports.">
+          <Link href="/reports?ask=1" className="btn small directory-ask">
             <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" aria-hidden="true">
               <path d="M5 13.3 2 14l.8-3A6 6 0 1 1 5 13.3Z" />
             </svg>
             Ask Daylens
-          </button>
+          </Link>
         </Header>
         <div className="scroll">
           {byClient ? (
