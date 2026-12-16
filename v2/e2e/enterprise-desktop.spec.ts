@@ -1,6 +1,6 @@
 // Daylens Enterprise's desktop (Figma 06, 08, 09 and 09b): the rail, the profile menu, Today and Settings. Only an
 // Enterprise build has them, so a personal build skips this file.
-import { expect, test } from '@playwright/test'
+import { expect, test, type Locator } from '@playwright/test'
 import { close, launch, openSearch, sized, takeErrors, type Daylens } from './daylens.ts'
 import fixtures from './fixtures.json' with { type: 'json' }
 
@@ -11,9 +11,42 @@ interface Bridge {
 }
 
 let d: Daylens
+const benchmark = process.platform === 'win32' && !process.env.DAYLENS_E2E_APP
+let coldTodayMs = 0
+
+const workingSetKiB = () => d.app.evaluate(({ app }) => app.getAppMetrics().reduce((sum, p) => sum + p.memory.workingSetSize, 0))
+
+// Measure in the renderer so the Playwright round trip isn't counted as part of the click.
+async function clickToPaint(button: Locator, content: string, control: string) {
+  if (!benchmark) return button.click()
+  await button.evaluate((element, { content, control }) => {
+    performance.clearMeasures('enterprise-click')
+    element.addEventListener('click', (event) => {
+      if (!event.isTrusted) return
+      const check = () => {
+        const item = document.querySelector(content)
+        if (!item?.textContent?.trim() || !item.checkVisibility() || !document.querySelector(control)?.checkVisibility()) {
+          requestAnimationFrame(check)
+          return
+        }
+        requestAnimationFrame(() => performance.measure('enterprise-click', { start: event.timeStamp }))
+      }
+      requestAnimationFrame(check)
+    }, { once: true, capture: true })
+  }, { content, control })
+  await button.click()
+  const measure = await d.window.waitForFunction(() => performance.getEntriesByName('enterprise-click')[0]?.duration ?? 0)
+  return Math.round(await measure.jsonValue())
+}
 
 test.beforeAll(async () => {
-  d = await launch()
+  let start = 0
+  d = await launch({}, () => { start = performance.now() }) // After seeding, immediately before Electron launch.
+  if (benchmark) {
+    await d.window.waitForFunction(() => document.querySelector('.ent-block:enabled .ent-block-title:not(:empty)')?.checkVisibility())
+    await d.window.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
+    coldTodayMs = Math.round(performance.now() - start)
+  }
 })
 
 test.afterAll(async () => {
@@ -63,16 +96,19 @@ test('Today: the day as a timeline up to now, the day switcher, Week, and Ask Da
   await expect(main().getByRole('heading', { level: 1 })).toHaveText(day.title)
 
   const week = fixtures.today.find((f) => f.scope === 'Week')!
-  await rail().getByRole('button', { name: 'Week', exact: true }).click()
+  if (benchmark) await d.window.waitForTimeout(3000)
+  const idleKiB = benchmark ? await workingSetKiB() : 0
+  const weekMs = await clickToPaint(rail().getByRole('button', { name: 'Week', exact: true }), '.week-block:enabled', '.week-head:enabled')
   await expect(rail().getByRole('button', { name: 'Week', exact: true })).toHaveAttribute('aria-current', 'page')
   for (let i = 0; i < week.back; i++) await main().getByRole('button', { name: 'Previous week' }).click()
   await expect(main().getByRole('heading', { level: 1 })).toHaveText(week.title)
   await expect(main()).toContainText(week.expect[0]!)
 
-  await rail().getByRole('button', { name: 'Today', exact: true }).click()
-  await main().getByRole('button', { name: 'Ask Daylens' }).click()
+  const todayMs = await clickToPaint(rail().getByRole('button', { name: 'Today', exact: true }), '.ent-sub', '.ent-block:enabled')
+  const askMs = await clickToPaint(main().getByRole('button', { name: 'Ask Daylens' }), '.ask-suggestion:enabled', '.ask-field:enabled')
   const panel = d.window.getByRole('complementary', { name: 'Ask Daylens' })
   await expect(panel.getByRole('textbox', { name: 'Ask Daylens' })).toBeVisible()
+  if (benchmark) console.log('DAYLENS_ENTERPRISE_PERF ' + JSON.stringify({ coldTodayMs, weekMs, todayMs, askMs, idleKiB, activeKiB: await workingSetKiB() }))
   await expect(rail().getByRole('button', { name: 'Today', exact: true })).toHaveAttribute('aria-current', 'page')
   await panel.getByRole('button', { name: 'Close Ask Daylens' }).click()
   await expect(panel).toHaveCount(0)
