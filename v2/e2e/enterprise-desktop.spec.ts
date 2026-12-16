@@ -1,6 +1,6 @@
 // Daylens Enterprise's desktop (Figma 06, 08, 09 and 09b): the rail, the profile menu, Today and Settings. Only an
 // Enterprise build has them, so a personal build skips this file.
-import { expect, test } from '@playwright/test'
+import { expect, test, type Locator } from '@playwright/test'
 import { close, launch, openSearch, sized, takeErrors, type Daylens } from './daylens.ts'
 import fixtures from './fixtures.json' with { type: 'json' }
 
@@ -11,9 +11,42 @@ interface Bridge {
 }
 
 let d: Daylens
+const benchmark = process.platform === 'win32' && !process.env.DAYLENS_E2E_APP
+let coldTodayMs = 0
+
+const workingSetKiB = () => d.app.evaluate(({ app }) => app.getAppMetrics().reduce((sum, p) => sum + p.memory.workingSetSize, 0))
+
+// Measure in the renderer so the Playwright round trip isn't counted as part of the click.
+async function clickToPaint(button: Locator, content: string, control: string) {
+  if (!benchmark) return button.click()
+  await button.evaluate((element, { content, control }) => {
+    performance.clearMeasures('enterprise-click')
+    element.addEventListener('click', (event) => {
+      if (!event.isTrusted) return
+      const check = () => {
+        const item = document.querySelector(content)
+        if (!item?.textContent?.trim() || !item.checkVisibility() || !document.querySelector(control)?.checkVisibility()) {
+          requestAnimationFrame(check)
+          return
+        }
+        requestAnimationFrame(() => performance.measure('enterprise-click', { start: event.timeStamp }))
+      }
+      requestAnimationFrame(check)
+    }, { once: true, capture: true })
+  }, { content, control })
+  await button.click()
+  const measure = await d.window.waitForFunction(() => performance.getEntriesByName('enterprise-click')[0]?.duration ?? 0)
+  return Math.round(await measure.jsonValue())
+}
 
 test.beforeAll(async () => {
-  d = await launch()
+  let start = 0
+  d = await launch({}, () => { start = performance.now() }) // After seeding, immediately before Electron launch.
+  if (benchmark) {
+    await d.window.waitForFunction(() => document.querySelector('.ent-block:enabled .ent-block-title:not(:empty)')?.checkVisibility())
+    await d.window.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
+    coldTodayMs = Math.round(performance.now() - start)
+  }
 })
 
 test.afterAll(async () => {
@@ -63,16 +96,19 @@ test('Today: the day as a timeline up to now, the day switcher, Week, and Ask Da
   await expect(main().getByRole('heading', { level: 1 })).toHaveText(day.title)
 
   const week = fixtures.today.find((f) => f.scope === 'Week')!
-  await rail().getByRole('button', { name: 'Week', exact: true }).click()
+  if (benchmark) await d.window.waitForTimeout(3000)
+  const idleKiB = benchmark ? await workingSetKiB() : 0
+  const weekMs = await clickToPaint(rail().getByRole('button', { name: 'Week', exact: true }), '.week-block:enabled', '.week-head:enabled')
   await expect(rail().getByRole('button', { name: 'Week', exact: true })).toHaveAttribute('aria-current', 'page')
   for (let i = 0; i < week.back; i++) await main().getByRole('button', { name: 'Previous week' }).click()
   await expect(main().getByRole('heading', { level: 1 })).toHaveText(week.title)
   await expect(main()).toContainText(week.expect[0]!)
 
-  await rail().getByRole('button', { name: 'Today', exact: true }).click()
-  await main().getByRole('button', { name: 'Ask Daylens' }).click()
+  const todayMs = await clickToPaint(rail().getByRole('button', { name: 'Today', exact: true }), '.ent-sub', '.ent-block:enabled')
+  const askMs = await clickToPaint(main().getByRole('button', { name: 'Ask Daylens' }), '.ask-suggestion:enabled', '.ask-field:enabled')
   const panel = d.window.getByRole('complementary', { name: 'Ask Daylens' })
   await expect(panel.getByRole('textbox', { name: 'Ask Daylens' })).toBeVisible()
+  if (benchmark) console.log('DAYLENS_ENTERPRISE_PERF ' + JSON.stringify({ coldTodayMs, weekMs, todayMs, askMs, idleKiB, activeKiB: await workingSetKiB() }))
   await expect(rail().getByRole('button', { name: 'Today', exact: true })).toHaveAttribute('aria-current', 'page')
   await panel.getByRole('button', { name: 'Close Ask Daylens' }).click()
   await expect(panel).toHaveCount(0)
@@ -221,36 +257,50 @@ test('General remembers the first day of the week and the local retention period
   await rail().getByRole('button', { name: 'Today', exact: true }).click()
 })
 
-test('Settings › Recording: pausing shows Paused in the rail only while paused, and Resume ends it', async () => {
+test('Settings › Recording: pausing shows Paused in the rail only while paused, and Resume ends it', async ({}, info) => {
+  const shot = (name: string) => d.window.screenshot({ path: info.outputPath(name + '.png'), animations: 'disabled', scale: 'css' })
+  const pauseToasts = d.window.locator('.toast', { hasText: /Paused|Recording again/ })
+  await expect(main().locator('.ent-block-title').first()).toBeVisible()
+  await shot('before-pause')
   await d.window.keyboard.press('Control+Comma')
   await settings().getByRole('tab', { name: 'Recording' }).click()
   await expect(rail().getByRole('button', { name: 'Resume' })).toHaveCount(0)
 
   await settings().getByRole('button', { name: 'Choose…' }).click()
-  await settings().getByRole('button', { name: 'Until you resume' }).click()
-  await expect.poll(pause).toEqual(expect.objectContaining({ until_ms: null }))
-  await expect(settings()).toContainText('Paused until you resume.')
+  await settings().getByRole('button', { name: 'For an hour' }).click()
+  await expect.poll(pause).toEqual(expect.objectContaining({ until_ms: expect.any(Number) }))
+  await expect(settings()).toContainText('Paused until ')
   await expect(rail().getByRole('button', { name: 'Resume' })).toBeVisible()
 
   await settings().getByRole('button', { name: 'Resume' }).click()
   await expect.poll(pause).toBeNull()
   await expect(rail().getByRole('button', { name: 'Resume' })).toHaveCount(0)
   await expect(settings().getByRole('button', { name: 'Choose…' })).toBeVisible()
+  expect(await pauseToasts.count()).toBe(0)
 
   await settings().locator('.ent-row', { hasText: 'Never record' }).getByRole('button').click()
   await expect(settings()).toContainText('Password managers')
   await settings().getByRole('button', { name: 'Choose…' }).click()
-  await settings().getByRole('button', { name: 'For an hour' }).click()
+  await settings().getByRole('button', { name: 'Until you resume' }).click()
+  await expect.poll(pause).toEqual(expect.objectContaining({ until_ms: null }))
+  await expect(settings()).toContainText('Paused until you resume.')
   await settings().getByRole('button', { name: 'Close settings' }).click()
   await expect(settings()).toHaveCount(0)
+  const resume = rail().getByRole('button', { name: 'Resume' })
+  await expect(resume).toBeVisible()
+  await shot('paused')
   await rail().getByRole('button', { name: 'Collapse sidebar' }).click()
   await expect.poll(() => rail().evaluate((el) => el.clientWidth)).toBe(64)
-  const resume = rail().getByRole('button', { name: 'Resume' })
   await expect(resume).toBeVisible()
   await expect(resume).toBeInViewport({ ratio: 1 })
   await resume.click()
   await expect.poll(pause).toBeNull()
+  await expect(resume).toHaveCount(0)
+  // An auto-retrying assertion would pass when the stale success toast expires.
+  expect(await pauseToasts.count()).toBe(0)
   await rail().getByRole('button', { name: 'Expand sidebar' }).click()
+  await expect.poll(() => rail().evaluate((el) => el.clientWidth)).toBe(232)
+  await shot('resumed')
 })
 
 test('Today opens and closes an hour, and Week opens that same hour with its sources', async () => {

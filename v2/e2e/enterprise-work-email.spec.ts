@@ -181,11 +181,23 @@ test('Account shows the failed upload, then retries the same attributed work aut
     await sized(d, { width: 1280, height: 800 })
     await page.getByRole('textbox', { name: 'Work email' }).fill(member.email)
     await page.getByRole('button', { name: 'Continue', exact: true }).click()
+    // The sign-in document has loaded, but Electron can still report background resources loading.
+    await page.waitForLoadState('load')
+    const restore = await d.app.evaluateHandle(({ BrowserWindow }) => {
+      const contents = BrowserWindow.getAllWindows()[0]!.webContents
+      const original = Object.getOwnPropertyDescriptor(contents, 'isLoading')
+      Object.defineProperty(contents, 'isLoading', { configurable: true, value: () => true })
+      return () => {
+        if (original) Object.defineProperty(contents, 'isLoading', original)
+        else Reflect.deleteProperty(contents, 'isLoading')
+      }
+    })
     await page.locator('input[autocomplete="one-time-code"]').fill('424242')
     const rail = page.getByRole('navigation')
     const reports = rail.getByRole('button', { name: 'Reports', exact: true })
     await expect(reports).toBeVisible()
     await expect(page.locator('.ent-block[data-hour]').first()).toBeVisible()
+    await restore.evaluate(reset => reset())
     await attach(d, 'work-admin-rail')
     expect(await forgedLink(d, '//other.example')).toEqual({ ok: false, error: 'denied' })
     for (const name of ['People & clients', 'Approvals', 'Reports']) {
