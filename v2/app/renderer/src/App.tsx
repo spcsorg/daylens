@@ -1,5 +1,5 @@
 // The app shell: the sidebar, the screen beside it and Search over both. Each screen owns its folder under screens/.
-import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react'
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react'
 import { act, bridge, query, useQuery, useShell } from './lib/api.ts'
 import { addDays, dateKey } from './lib/format.ts'
 import { Apps, type AppsNav } from './screens/apps/Apps.tsx'
@@ -24,6 +24,12 @@ import './shell/titlebar.css'
 // Daylens Enterprise is its own build (VITE_DAYLENS_ENTERPRISE=1): its rail, Today and Settings replace the personal ones.
 const ENTERPRISE = import.meta.env.VITE_DAYLENS_ENTERPRISE === '1'
 const sideBySide = ENTERPRISE ? window.matchMedia('(min-width: 1200px)') : null
+// Read through the store so a resize between first render and subscribing (the window is sized as it opens) isn't missed.
+const onWidth = (change: () => void) => {
+  sideBySide?.addEventListener('change', change)
+  return () => sideBySide?.removeEventListener('change', change)
+}
+const isWide = () => sideBySide?.matches ?? false
 if (ENTERPRISE) document.documentElement.dataset.edition = 'enterprise'
 
 const marks: Record<string, number> = {}
@@ -40,7 +46,7 @@ function Shell() {
   const shell = useShell()
   const [screen, setScreen] = useState<Screen>('today')
   const [search, setSearch] = useState(false)
-  const [wide, setWide] = useState(sideBySide?.matches ?? false)
+  const wide = useSyncExternalStore(onWidth, isWide)
   const [ask, setAsk] = useState<boolean | null>(null)
   const askOpen = ask ?? wide
   const askShown = useLeaving(askOpen, 240)
@@ -64,13 +70,6 @@ function Shell() {
   const toast = useToast()
   const benchRan = useRef(false)
   const closeSettings = useCallback(() => setSettings(null), [])
-
-  useEffect(() => {
-    if (!sideBySide) return
-    const resize = () => setWide(sideBySide.matches)
-    sideBySide.addEventListener('change', resize)
-    return () => sideBySide.removeEventListener('change', resize)
-  }, [])
 
   useEffect(
     () => {

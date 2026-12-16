@@ -23,8 +23,9 @@ test('Ask Daylens opens beside Today, answers a follow-up, and closes with Today
     const toggle = d.window.getByRole('button', { name: 'Ask Daylens', exact: true })
     await expect(panel).toBeVisible()
     // Under the 38px titlebar, inside the sheet's 1px edge.
-    expect(await panel.boundingBox()).toMatchObject({ width: 360, height: FIGMA.height - 39 })
-    expect((await main.boundingBox())!.width).toBe(FIGMA.width - 232 - 1 - 360)
+    // The dock grows in, so its size is read once it settles.
+    await expect.poll(() => panel.boundingBox()).toMatchObject({ width: 360, height: FIGMA.height - 39 })
+    await expect.poll(async () => (await main.boundingBox())!.width).toBe(FIGMA.width - 232 - 1 - 360)
     const field = panel.getByRole('textbox', { name: 'Ask Daylens' })
     const send = panel.getByRole('button', { name: 'Send', exact: true })
     await expect(field).toBeFocused()
