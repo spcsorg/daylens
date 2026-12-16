@@ -1,4 +1,5 @@
 import type { SignInFutureResource } from "@clerk/shared/types";
+import { webEvent } from "@/lib/productEvents";
 
 type Attempt = Pick<SignInFutureResource, "create" | "emailCode" | "status" | "finalize">;
 export const wrongCode = "That code didn’t work. Check the latest email and try again.";
@@ -17,6 +18,9 @@ export async function verifyCode(signIn: Attempt, code: string) {
   const { error } = await signIn.emailCode.verifyCode({ code });
   if (error) return error.code === "verification_expired" ? expiredCode : wrongCode;
   if (signIn.status !== "complete") return "Your account needs another sign-in step. Contact your admin.";
-  const result = await signIn.finalize({ navigate: ({ decorateUrl }) => window.location.replace(decorateUrl("/overview")) });
+  const result = await signIn.finalize({ navigate: ({ decorateUrl }) => {
+    void webEvent("code_verified");
+    window.location.replace(decorateUrl("/overview"));
+  } });
   return result.error ? unavailable : null;
 }

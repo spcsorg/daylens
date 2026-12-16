@@ -1,3 +1,9 @@
+import { project } from '../shared/productEvents.ts'
+
+export function buildAnalytics() {
+  return project(process.env.NEXT_PUBLIC_POSTHOG_KEY, process.env.NEXT_PUBLIC_POSTHOG_HOST)
+}
+
 export const enterprise = {
   appId: 'com.daylens.enterprise',
   productName: 'Daylens Enterprise',
@@ -17,5 +23,5 @@ export function pilotSettings() {
   if (server?.protocol !== 'https:' || server.origin !== url.replace(/\/$/, '')) {
     throw new Error('DAYLENS_WEB_URL must be a bare HTTPS origin')
   }
-  return { publishableKey, server: server.origin }
+  return { publishableKey, server: server.origin, analytics: buildAnalytics() }
 }

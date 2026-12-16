@@ -59,6 +59,7 @@ let prefs: Prefs = work ? { onboarded: false, appearance: 'system' } : loadPrefs
 function savePrefs(next: Partial<Prefs>): void {
   prefs = { ...prefs, ...next }
   writePrefs(prefs)
+  if (next.onboarded) void auth?.track('welcome_completed')
 }
 
 let win: BrowserWindow | null = null
@@ -113,12 +114,13 @@ function query<T>(q: Query): Promise<T> {
 function startReader(): void {
   if (quitting) return
   reader = utilityProcess.fork(paths.reader, [], { serviceName: 'Daylens Reader', stdio: 'inherit' })
-  reader.postMessage({ type: 'init', dataDir: dataDir() })
+  reader.postMessage({ type: 'init', dataDir: dataDir(), analytics: auth?.analytics })
   reader.postMessage({ type: 'ai', key: savedKey() })
   const { port1, port2 } = new MessageChannelMain()
   reader.postMessage({ type: 'port' }, [port1])
   if (work?.member && auth && work.sync?.state !== 'denied') {
     const child = reader
+    let lastOutcome: string | undefined
     sync = startWorkSync({
       ...auth.sync(work.member, (member) => {
         if (work.member && member.role !== work.member.role) {
@@ -134,6 +136,10 @@ function startReader(): void {
         return response
       },
       status(value) {
+        if (value.state !== 'syncing' && value.state !== lastOutcome) {
+          lastOutcome = value.state
+          void auth?.track(value.state === 'synced' ? 'sync_succeeded' : 'sync_failed')
+        }
         work.sync = value
         pushShell()
       },
@@ -367,6 +373,13 @@ async function resumeWork(delay = 5_000): Promise<void> {
 async function workAction(action: WorkAction): Promise<ActionResult> {
   if (!work || authorizing || quitting) return { ok: false, error: 'denied' }
   if (!auth) return { ok: false, error: 'configuration' }
+  if (action.a === 'work_welcome') {
+    if (!work.member || prefs.onboarded) return { ok: false, error: 'denied' }
+    if (action.step === 1) void auth.track('welcome_calendar')
+    if (action.step === 2) void auth.track('welcome_capture')
+    if (action.step === 3) void auth.track('welcome_ask')
+    return { ok: true }
+  }
   if (action.a === 'work_open') {
     const url = work.member && auth.pageURL(work.member.role, action.page)
     if (!url || work.sync?.state === 'denied') return { ok: false, error: 'denied' }
@@ -402,14 +415,18 @@ async function workAction(action: WorkAction): Promise<ActionResult> {
         manualSignIn = true
         clearTimeout(resumeTimer)
         delete work.error
+        void auth.track('code_requested')
         await auth.send(action.email)
+        void auth.track('code_sent')
       } else {
         const member = await auth.verify(action.code)
+        void auth.track('code_verified')
         if (!quitting) startServices(member)
       }
     }
     return { ok: true }
   } catch (err) {
+    if (action.a !== 'work_sign_out') void auth.track('sign_in_failed')
     return { ok: false, error: workError(err) }
   } finally {
     authorizing = false

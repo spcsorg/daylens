@@ -5,6 +5,7 @@ import { approveTimesheets, rejectTimesheet, reopenTimesheet, ValidationError } 
 import { AccessError, type Session } from "@/lib/data/access";
 import type { Fields } from "@/lib/data/catalog";
 import type { Seen } from "@/lib/data/review";
+import { serverEvent } from "@/lib/serverEvents";
 import { requireSession } from "@/lib/session";
 
 export type Result = { ok: true } | { ok: false; message: string; fields?: Fields };
@@ -15,10 +16,11 @@ const seen = (x: unknown): Seen => {
 };
 
 /** Every outcome re-reads the screen and the sidebar count, so a refused review shows what changed. */
-async function run(what: string, write: (session: Session) => Promise<unknown>): Promise<Result> {
+async function run(what: "approve" | "send it back" | "reopen it", write: (session: Session) => Promise<unknown>): Promise<Result> {
   const session = await requireSession();
   try {
     await write(session);
+    serverEvent(what === "approve" ? "week_approved" : what === "send it back" ? "week_returned" : "week_reopened");
     return { ok: true };
   } catch (e) {
     if (e instanceof ValidationError) return { ok: false, message: e.message, fields: e.fields };

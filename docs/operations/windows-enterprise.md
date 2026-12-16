@@ -19,3 +19,21 @@ Keep the same environment through all three packaging steps. The last step wraps
 If either public value is missing, both are left blank. The output is labelled `unconfigured-test` and cannot sign in. CI builds only this version. It installs silently, checks the installed app under a temporary home with the native capture helper, then uninstalls it. The `windows-enterprise-x64-unconfigured-test` artifact stays in Actions for seven days.
 
 Packaging does not sign or publish. Keep these builds out of public releases.
+
+## Enterprise analytics
+
+Analytics are off by default. Set both public variables in the Windows build environment and the Vercel build environment for `v2/web`. Use separate projects for testing and production.
+
+- `NEXT_PUBLIC_POSTHOG_KEY` is the public project token beginning with `phc_`. Never use a personal API key.
+- `NEXT_PUBLIC_POSTHOG_HOST` is the project’s ingestion origin, either `https://eu.i.posthog.com` or `https://us.i.posthog.com`, without a trailing slash.
+
+Keep the variables set through packaging and verification. A missing or invalid pair disables delivery. To disable later, remove both and rebuild and replace the web and desktop deployments. Installed copies retain their original settings until replaced.
+
+### Before go-live
+
+Use a provisioned test account and invented data. Verify the [capture requests](https://posthog.com/docs/api/capture) in PostHog’s live events for the intended project. Check each source and the [privacy boundary](../privacy-and-security.md#where-data-lives-and-what-can-leave-the-computer). Only the event, source, temporary ID, timestamp, privacy controls and numeric Ask usage belong in the payload alongside the public token.
+
+1. Build a desktop funnel from `code_requested`, `code_sent`, `code_verified`, `welcome_calendar`, `welcome_capture`, `welcome_ask` and `welcome_completed`. The middle three record Continue. Check the first three on web too. A refused attempt emits `sign_in_failed`.
+2. Check `sync_succeeded` and `sync_failed` on changes of sync outcome. Block only the sync endpoint to reproduce failure. Confirm recovery. Ask Daylens emits `ask_requested` even for a cache hit. Only a usage ledger entry emits `ask_usage` with `input_tokens`, `output_tokens` and `cost_micro_usd`. Cost uses the ledger’s rates and may differ from the invoice.
+3. Check web `reports_opened`, `reports_asked` and `report_exported`. Check server `member_provisioned`, `directory_updated`, `week_submitted`, `week_approved`, `week_returned` and `week_reopened` on committed actions. A bulk approval counts once.
+4. Block PostHog and confirm sign-in, work and submissions still succeed. Offline events can be lost. The desktop launch, Ask process, browser page and each server write have separate random IDs. Use event counts for totals and limit funnels to one visit.

@@ -6,6 +6,7 @@ import { askReports } from "@/lib/data/askReports";
 import type { ReportClient, Reports } from "@/lib/data/reports";
 import { addDays, mondayOf } from "@/lib/domain/time";
 import { dayOfMonth, initials, shortDate } from "@/lib/format";
+import { webEvent } from "@/lib/productEvents";
 import { Icon } from "../../ui/Icon";
 import { Header } from "../../ui/parts";
 import { columns, orderedPeople, type Sort } from "./order";
@@ -103,6 +104,8 @@ export function ReportsScreen({ data, now, team, client, initialAsk }: Props) {
   const sub = [data.orgName, count, teamName, client && (clients[0]?.name ?? "Filtered client")].filter(Boolean).join(" · ");
   const pct = billable(current), lastPct = billable(previous);
 
+  useEffect(() => { void webEvent("reports_opened"); }, []);
+
   function toggleAsk() {
     if (!open) params.set("ask", "1");
     window.history.replaceState(null, "", "/reports?" + params);
@@ -117,6 +120,7 @@ export function ReportsScreen({ data, now, team, client, initialAsk }: Props) {
 
   function ask(text: string) {
     if (!text.trim()) return;
+    void webEvent("reports_asked");
     setChat((list) => [...list, { question: text.trim(), ...askReports(data, text) }]);
     setQuestion("");
   }
@@ -131,6 +135,7 @@ export function ReportsScreen({ data, now, team, client, initialAsk }: Props) {
       const link = Object.assign(document.createElement("a"), { href: url, download: `daylens-reports-${weekStart}.csv` });
       link.click();
       URL.revokeObjectURL(url);
+      void webEvent("report_exported");
     } catch {
       setFailed(true);
     } finally {

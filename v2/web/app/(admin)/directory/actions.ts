@@ -5,6 +5,7 @@ import { AccessError } from "@/lib/data/access";
 import { ValidationError } from "@/lib/data/catalog";
 import { editDirectory, type DirectoryEdit } from "@/lib/data/directory";
 import { inviteMember, type InviteInput } from "@/lib/data/invite";
+import { serverEvent } from "@/lib/serverEvents";
 import { requireSession } from "@/lib/session";
 
 type Invite = InviteInput & { kind: "invite" };
@@ -16,6 +17,7 @@ export async function saveDirectory(input: DirectoryEdit | Invite): Promise<Resu
     const id = input.kind === "invite"
       ? await inviteMember(session, { name: input.name, email: input.email, role: input.role, teamId: input.teamId })
       : await editDirectory(session, input);
+    serverEvent(input.kind === "invite" ? "member_provisioned" : "directory_updated");
     revalidatePath("/directory");
     revalidatePath("/clients");
     revalidatePath("/settings");

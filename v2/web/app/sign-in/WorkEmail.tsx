@@ -2,6 +2,7 @@
 
 import { ClerkFailed, useClerk, useSignIn } from "@clerk/nextjs";
 import { useEffect, useRef, useState } from "react";
+import { webEvent } from "@/lib/productEvents";
 import { expiredCode, sendCode, verifyCode, wrongCode } from "./code";
 
 export function WorkEmail() {
@@ -26,13 +27,16 @@ export function WorkEmail() {
     setBusy(true);
     setError(null);
     try {
+      if (digits === undefined) void webEvent("code_requested");
       const address = email.trim();
       const message = digits === undefined ? await sendCode(signIn, address) : await verifyCode(signIn, digits);
       if (message) {
+        void webEvent("sign_in_failed");
         setError(message);
         if (message === expiredCode) setSeconds(0);
         field.current?.select();
       } else if (digits === undefined) {
+        void webEvent("code_sent");
         setEmail(address);
         setCode("");
         setChecking(true);
@@ -40,6 +44,7 @@ export function WorkEmail() {
         field.current?.focus();
       }
     } catch {
+      void webEvent("sign_in_failed");
       setError("We couldn’t connect. Check your connection and try again.");
     } finally {
       setBusy(false);

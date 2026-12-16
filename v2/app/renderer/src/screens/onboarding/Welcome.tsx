@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { act } from '../../lib/api.ts'
 import { Button } from '../../ui/controls.tsx'
 import { Preview } from './Preview.tsx'
 import { SignIn } from './SignIn.tsx'
@@ -25,6 +26,7 @@ export function Welcome({ onDone, auth }: { onDone: () => Promise<void> | void; 
   const s = STEPS[step]!
   const phase = auth && !verified ? 0 : s.phase
   const next = async () => {
+    void act({ a: 'work_welcome', step: s.phase }).catch(() => {})
     if (step < STEPS.length - 1) return setStep(step + 1)
     setBusy(true)
     try {

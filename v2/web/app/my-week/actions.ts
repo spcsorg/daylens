@@ -4,12 +4,14 @@ import { revalidatePath } from "next/cache";
 import { AccessError } from "@/lib/data/access";
 import { ValidationError } from "@/lib/data/catalog";
 import { saveMyWeek, type WeekInput } from "@/lib/data/my-week";
+import { serverEvent } from "@/lib/serverEvents";
 import { requireSession } from "@/lib/session";
 
 export async function saveWeek(input: WeekInput) {
   const session = await requireSession();
   try {
     await saveMyWeek(session, input);
+    if (input.submit) serverEvent("week_submitted");
   } catch (error) {
     if (error instanceof ValidationError || error instanceof AccessError) return error.message;
     console.error(error);
