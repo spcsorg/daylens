@@ -3,18 +3,17 @@ import path from 'node:path'
 import { parseEnv } from 'node:util'
 import { defineConfig } from 'vite'
 import { buildTelemetry } from './package/windowsEnterprise.ts'
+import { workServer } from './shared/onboarding.ts'
 
 function enterpriseConfig() {
   const file = path.resolve(import.meta.dirname, '../web/.env.local')
   const local: NodeJS.ProcessEnv = existsSync(file) ? parseEnv(readFileSync(file, 'utf8')) : {}
   const key = process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY ?? local.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY ?? ''
   const url = process.env.DAYLENS_WEB_URL ?? local.DAYLENS_WEB_URL ?? ''
-  const server = URL.parse(url)
-  const localTest = server && key.startsWith('pk_test_') && ['localhost', '127.0.0.1', '[::1]'].includes(server.hostname)
   // Only validated public settings may enter the packaged app.
   return JSON.stringify({
     publishableKey: /^pk_(test|live)_[\w=-]+$/.test(key) ? key : '',
-    server: server && !server.username && !server.password && (server.protocol === 'https:' || (server.protocol === 'http:' && localTest)) ? server.origin : '',
+    server: workServer(url, key)?.origin ?? '',
     ...(key && url ? buildTelemetry() : {}),
   })
 }

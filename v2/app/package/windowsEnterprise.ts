@@ -1,4 +1,5 @@
 import { publicDsn } from '../shared/crashReports.ts'
+import { workServer } from '../shared/onboarding.ts'
 import { project } from '../shared/productEvents.ts'
 
 export function buildTelemetry() {
@@ -23,9 +24,9 @@ export function pilotSettings() {
   if (!key || !/^(?:[a-zA-Z0-9-]+\.)+[a-zA-Z0-9-]+\$$/.test(Buffer.from(key[1]!, 'base64url').toString())) {
     throw new Error('Enterprise needs a Clerk publishable key')
   }
-  const server = URL.parse(url)
-  if (server?.protocol !== 'https:' || server.origin !== url.replace(/\/$/, '')) {
-    throw new Error('DAYLENS_WEB_URL must be a bare HTTPS origin')
+  const server = workServer(url, publishableKey)
+  if (!server || server.origin !== url.replace(/\/$/, '')) {
+    throw new Error('DAYLENS_WEB_URL needs a bare HTTPS origin or a loopback HTTP origin with a Clerk test key')
   }
   return { publishableKey, server: server.origin, ...buildTelemetry() }
 }

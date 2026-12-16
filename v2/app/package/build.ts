@@ -44,7 +44,8 @@ const PKG = import.meta.dirname
 const OUT = path.join(V2, 'build')
 const pilot = WINDOWS && !TEST && process.env.VITE_DAYLENS_ENTERPRISE === '1' ? pilotSettings() : null
 const output = path.join(OUT, TEST ? 'test' : pilot ? 'enterprise' : 'release')
-const installer = 'Daylens-Enterprise-' + (pilot?.server ? 'pilot' : 'unconfigured-test') + '-${version}-win-x64.exe'
+const edition = !pilot?.server ? 'unconfigured-test' : pilot.server.startsWith('http:') ? 'local' : 'pilot'
+const installer = 'Daylens-Enterprise-' + edition + '-${version}-win-x64.exe'
 if (values.prepackaged && (!pilot || values.dir)) throw new Error('--prepackaged needs a Windows Enterprise installer build')
 const version = (JSON.parse(readFileSync(path.join(V2, 'package.json'), 'utf8')) as { version: string }).version
 const run = (cmd: string, args: string[]) => execFileSync(cmd, args, { cwd: V2, stdio: 'inherit' })

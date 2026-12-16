@@ -119,6 +119,22 @@ test('the Enterprise installer uses a separate unsigned Windows identity and no 
   assert.equal(run.publish, 'never')
 })
 
+test('private HTTP installers are labelled local and require a Clerk test key and a bare loopback origin', () => {
+  for (const host of ['127.0.0.1', 'localhost', '[::1]']) {
+    const run = windowsPackage(false, { ...PILOT, DAYLENS_WEB_URL: `http://${host}:3000` })
+    assert.match(run.config.nsis.artifactName, /^Daylens-Enterprise-local-.*-win-x64\.exe$/)
+    assert.equal(run.publish, 'never')
+  }
+  const live = PILOT.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY.replace('pk_test_', 'pk_live_')
+  assert.throws(() => windowsPackage(false, { ...PILOT, DAYLENS_WEB_URL: 'http://127.0.0.1:3000', NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: live }), /HTTPS/)
+  for (const url of [
+    'http://work.example.com', 'http://localhost.example.com', 'http://127.1', 'http://[::1', 'https://work..example.com',
+    'http://user@localhost', 'http://localhost/path', 'http://localhost?x=1', 'http://localhost#here',
+  ]) {
+    assert.throws(() => windowsPackage(false, { ...PILOT, DAYLENS_WEB_URL: url }), /HTTPS/, url)
+  }
+})
+
 test('an unconfigured Enterprise installer is labelled as a test and can reuse the checked folder', () => {
   const folder = windowsPackage(false, ENTERPRISE, ['--dir'])
   assert.deepEqual(folder.targets.names, ['dir'])
@@ -129,7 +145,6 @@ test('an unconfigured Enterprise installer is labelled as a test and can reuse t
   assert.equal(setup.config.extraMetadata.daylensTestBuild, undefined)
   assert.throws(() => windowsPackage(false, PILOT, ['--prepackaged']), /does not match this build/)
   assert.throws(() => windowsPackage(false, { ...PILOT, NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: 'sk_test_invalid' }), /publishable key/)
-  assert.throws(() => windowsPackage(false, { ...PILOT, DAYLENS_WEB_URL: 'http:\/\/work.example.com' }), /HTTPS/)
 })
 
 test('the Store package refuses to build without its identity, and names what is missing', () => {
