@@ -87,6 +87,52 @@ test('email code uses the native client, rotates credentials and persists only a
   assert.equal(vault.load(), null)
 })
 
+test('the first sync takes the verified token once and keeps its original expiry', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'] })
+  const { client, calls, replies } = fixture()
+  const auth = client()
+  const signal = new AbortController().signal
+  const catalog = { clients: [], projects: [], timeZone: 'UTC' }
+  await auth.send(member.email)
+  replies.push(signIn(complete, 'third'), Response.json({ jwt: 'initial' }), Response.json(member))
+  const verified = await auth.verify('123456')
+  t.mock.timers.tick(29_999)
+  const sync = auth.sync(verified)
+  replies.push(Response.json(catalog))
+  assert.deepEqual(await sync.config(signal), catalog)
+  assert.equal(calls.length, 6)
+  assert.equal(calls.at(-1)!.headers.get('authorization'), 'Bearer initial')
+  replies.push(Response.json({ jwt: 'restart' }), Response.json(member), Response.json(catalog))
+  await auth.sync(verified).config(signal)
+  assert.equal(calls.at(-1)!.headers.get('authorization'), 'Bearer restart')
+  t.mock.timers.tick(1)
+  replies.push(Response.json({ jwt: 'renewed' }), Response.json(member), Response.json(catalog))
+  await sync.config(signal)
+  assert.equal(calls.at(-1)!.headers.get('authorization'), 'Bearer renewed')
+})
+
+test('a resumed token cannot cross a membership, abort or sign-out', async () => {
+  const { client, calls, replies } = fixture()
+  const auth = client()
+  const signal = new AbortController().signal
+  await auth.send(member.email)
+  replies.push(signIn(complete, 'third'), Response.json({ jwt: 'initial' }), Response.json(member))
+  const verified = await auth.verify('123456')
+  for (const mismatch of [{ orgId: 'other' }, { memberId: 'other' }]) {
+    replies.push(Response.json({ jwt: 'resumed' }), Response.json(member))
+    await auth.resume()
+    replies.push(Response.json({ jwt: 'new' }), Response.json(member))
+    await assert.rejects(auth.sync({ ...verified, ...mismatch }).config(signal), fails('denied'))
+  }
+  replies.push(Response.json({ jwt: 'resumed' }), Response.json(member), Response.json({}))
+  await auth.resume()
+  const sync = auth.sync(verified)
+  await assert.rejects(sync.config(AbortSignal.abort()), fails('denied'))
+  await auth.signOut()
+  await assert.rejects(sync.config(signal), fails('denied'))
+  assert.ok(!calls.some(r => r.url.endsWith('/sync')))
+})
+
 test('only six digits reach Clerk, wrong codes can be retried and expired codes require another email', async () => {
   const { client, replies, calls, vault } = fixture()
   const auth = client()
