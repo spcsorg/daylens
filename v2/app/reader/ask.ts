@@ -62,6 +62,7 @@ export async function answer(file: string, finder: Reader, port: MessagePortMain
           },
         },
         onStatement: (statement) => port.postMessage({ e: 'ask', ask_id: q.ask_id, statement }),
+        onReading: () => port.postMessage({ e: 'ask_reading', ask_id: q.ask_id }),
       },
       LIMITS,
       earlier,
