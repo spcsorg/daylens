@@ -39,13 +39,14 @@ export function DirectoryScreen({ data }: { data: Directory }) {
   const [form, setForm] = useState<Form | null>(null);
   const details = useRef<HTMLElement>(null);
   const opener = useRef<HTMLButtonElement>(null);
+  const activeView = useRef<HTMLButtonElement>(null);
   const pick = (button: HTMLButtonElement, id: string) => {
     opener.current = button;
     setSelected(id);
   };
   useEffect(() => {
     if (selected) details.current?.focus();
-    else opener.current?.focus();
+    else if (selected === null) (opener.current?.isConnected ? opener.current : activeView.current)?.focus();
   }, [selected]);
   const closeForm = useCallback(() => setForm(null), []);
   const [toast, notify] = useToast();
@@ -60,8 +61,8 @@ export function DirectoryScreen({ data }: { data: Directory }) {
       <section className="directory-list">
         <Header title="People & clients" sub={count}>
           <div className="segmented" role="group" aria-label="View by">
-            <button type="button" aria-pressed={!byClient} onClick={() => setByClient(false)}>People</button>
-            <button type="button" aria-pressed={byClient} onClick={() => setByClient(true)}>Clients</button>
+            <button type="button" ref={!byClient ? activeView : null} aria-pressed={!byClient} onClick={() => setByClient(false)}>People</button>
+            <button type="button" ref={byClient ? activeView : null} aria-pressed={byClient} onClick={() => setByClient(true)}>Clients</button>
           </div>
           {canManage && (byClient
             ? <Link href="/clients" className="btn small">Manage clients</Link>
@@ -205,15 +206,16 @@ function DirectoryDialog({ form, teams, onClose, onSaved }: {
   form: Form; teams: Directory["teams"]; onClose: () => void; onSaved: (name: string, id?: string) => void;
 }) {
   const invite = form === "invite";
+  const nameInput = useRef<HTMLInputElement>(null);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<"employee" | "approver">("employee");
   const [teamId, setTeamId] = useState("");
   const [error, setError] = useState("");
   const [busy, start] = useTransition();
-  const cancel = useCallback(() => { if (!busy) onClose(); }, [busy, onClose]);
   const submit = () => {
     if (busy) return;
+    nameInput.current?.focus();
     setError("");
     start(async () => {
       const result = await save(invite
@@ -224,10 +226,10 @@ function DirectoryDialog({ form, teams, onClose, onSaved }: {
     });
   };
   return (
-    <Dialog title={invite ? "Invite people" : "Create team"} onClose={cancel} onSubmit={submit}>
+    <Dialog title={invite ? "Invite people" : "Create team"} onClose={() => { if (!busy) onClose(); }} onSubmit={submit}>
       {invite && <p>They can sign in with their work email. Daylens won’t send an invitation email.</p>}
       <Field label={invite ? "Name" : "Team name"}>
-        <input className="field" required disabled={busy} value={name} onChange={(e) => setName(e.target.value)} />
+        <input ref={nameInput} className="field" required readOnly={busy} value={name} onChange={(e) => setName(e.target.value)} />
       </Field>
       {invite && <>
         <Field label="Work email">
