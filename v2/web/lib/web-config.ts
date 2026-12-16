@@ -1,5 +1,11 @@
 import { parsePublishableKey } from "@clerk/shared/keys";
 
+/** The dev sign-in, which picks a seeded member. Off unless DAYLENS_DEV_SIGN_IN=1, and never on in production. */
+export function devSignInEnabled(): boolean {
+  return process.env.DAYLENS_DEV_SIGN_IN === "1" && process.env.NODE_ENV !== "production" &&
+    !process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY && !process.env.CLERK_SECRET_KEY;
+}
+
 /** Never infer a trusted token origin from the request's Host header. */
 export function webSignIn() {
   const instance = parsePublishableKey(process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY);

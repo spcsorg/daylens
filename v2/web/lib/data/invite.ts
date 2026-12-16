@@ -3,6 +3,7 @@ import { createClerkClient } from "@clerk/backend";
 import { parsePublishableKey } from "@clerk/shared/keys";
 import { sql } from "drizzle-orm";
 import { appDb, type Db } from "../db/client";
+import { devSignInEnabled } from "../web-config";
 import { teamMembers } from "../db/schema";
 import { AccessError, type Session } from "./access";
 import { asWriter, audit, type Fields, ValidationError } from "./catalog";
@@ -10,6 +11,7 @@ import { asWriter, audit, type Fields, ValidationError } from "./catalog";
 export type InviteInput = { name: string; email: string; role: "employee" | "approver"; teamId: string | null };
 
 async function provision(email: string) {
+  if (devSignInEnabled() && email.endsWith(".example")) return `sample:${randomUUID()}`;
   const publishableKey = process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY;
   const secretKey = process.env.CLERK_SECRET_KEY;
   if (!parsePublishableKey(publishableKey) || !secretKey?.trim()) {

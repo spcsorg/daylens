@@ -171,8 +171,8 @@ function Week({ data, id, tz, from, today: now }: { data: Person; id: string; tz
   const days = [0, 1, 2, 3, 4].map((i) => addDays(from, i));
   const sheet = data.timesheet;
   return (
-    <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) 340px", gap: 32, alignItems: "start" }}>
-      <div className="week">
+    <div className="person-week">
+      <div className="week" role="region" aria-label="Week calendar" tabIndex={0}>
         <div />
         {days.map((d) => (
           <div key={d} className={`week-day${d === now ? " today" : ""}`}>

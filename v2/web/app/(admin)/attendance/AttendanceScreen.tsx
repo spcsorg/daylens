@@ -99,7 +99,7 @@ export function AttendanceScreen({ data, month, sub, controls, filters, today }:
                 </tbody>
               </table>
             </div>
-            <div className="grid-2" style={{ gridTemplateColumns: "1fr 1fr" }}>
+            <div className="grid-2 attendance-panels">
               <Panel title="Doesn’t add up" figure={data.flags.length ? `${data.flags.length} day${data.flags.length === 1 ? "" : "s"}` : undefined}>
                 {data.flags.length === 0 ? (
                   <p className="muted" style={{ padding: "0 12px 8px" }}>Every working day in {month} so far has activity or recorded leave.</p>

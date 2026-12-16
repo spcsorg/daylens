@@ -45,8 +45,8 @@
 .approval-bulk label { display: flex; align-items: center; gap: 6px; }
 .approval-queue input { width: 16px; height: 16px; accent-color: #1565d8; }
 .approval-earlier { margin: 10px 0; color: var(--secondary); text-decoration: underline; font: var(--caption); }
-.approval-footer { padding-top: 10px; border-top: 1px solid var(--line); }
-.approval-footer .btn.small { padding: 0 10px; }
+.approval-footer { gap: 4px; flex-wrap: wrap; padding-top: 10px; border-top: 1px solid var(--line); }
+.approval-footer .btn.small { padding: 0 8px; }
 
 .approval-review { flex: 1; min-width: 0; overflow: auto; padding: 44px 32px 32px; }
 .approval-review .approval-head { flex-wrap: wrap; margin-bottom: 20px; }
