@@ -1,11 +1,12 @@
-import { and, desc, eq, gte, inArray, lt, lte, sql } from "drizzle-orm";
+import { and, desc, eq, getTableColumns, gte, inArray, lt, lte, sql } from "drizzle-orm";
+import { alias, type PgColumn, type PgTable } from "drizzle-orm/pg-core";
 import type { Block, Tables, Timesheet } from "../domain/model";
 import type { Db, Tx } from "./client";
 import * as s from "./schema";
 
 const BATCH = 1000;
 const opt = <T>(v: T | null) => v ?? undefined;
-const ms = (d: Date | null) => (d ? d.getTime() : undefined);
+const ms = (d: Date | string | null) => (typeof d === "string" ? Date.parse(d) : d?.getTime());
 const date = (x: number | undefined) => (x === undefined ? null : new Date(x));
 
 export function emptyTables(): Tables {
@@ -53,15 +54,24 @@ export async function replaceAll(db: Db, t: Tables) {
 /** The admin's org with its people, teams, clients and projects, as row-level security lets the admin see them. */
 export async function loadOrg(tx: Tx, adminId: string): Promise<Tables> {
   const t = emptyTables();
-  const [admin] = await tx.select({ orgId: s.members.orgId }).from(s.members).where(eq(s.members.id, adminId));
-  if (!admin) return t;
-  const org = admin.orgId;
-  t.orgs = await tx.select().from(s.orgs).where(eq(s.orgs.id, org));
-  const members = await tx.select().from(s.members).where(eq(s.members.orgId, org));
-  const teams = await tx.select().from(s.teams).where(eq(s.teams.orgId, org));
-  const links = await tx.select().from(s.teamMembers).where(eq(s.teamMembers.orgId, org));
-  const clients = await tx.select().from(s.clients).where(eq(s.clients.orgId, org));
-  const projects = await tx.select().from(s.projects).where(eq(s.projects.orgId, org));
+  const viewer = alias(s.members, "viewer");
+  // Aggregate each relation separately so a single round trip doesn't multiply people by projects.
+  function rows<T extends PgTable>(table: T, org: PgColumn) {
+    type Row = T["$inferSelect"];
+    type JsonRow = { [K in keyof Row]: Row[K] extends Date | null ? string | null : Row[K] };
+    const fields = Object.entries(getTableColumns(table)).map(([key, column]) => sql`${column} as ${sql.identifier(key)}`);
+    return sql<JsonRow[]>`(select coalesce(json_agg(r), '[]') from (
+      select ${sql.join(fields, sql`, `)} from ${table} where ${eq(org, viewer.orgId)}
+    ) r)`;
+  }
+  const [data] = await tx.select({
+    orgs: rows(s.orgs, s.orgs.id), members: rows(s.members, s.members.orgId),
+    teams: rows(s.teams, s.teams.orgId), links: rows(s.teamMembers, s.teamMembers.orgId),
+    clients: rows(s.clients, s.clients.orgId), projects: rows(s.projects, s.projects.orgId),
+  }).from(viewer).where(eq(viewer.id, adminId));
+  if (!data) return t;
+  const { members, teams, links, clients, projects } = data;
+  t.orgs = data.orgs;
   t.members = members.map((m) => ({ ...m, adminScope: opt(m.adminScope) }));
   t.teams = teams;
   t.teamMembers = links;

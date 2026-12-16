@@ -1,9 +1,11 @@
 import { randomUUID } from "node:crypto";
+import { drizzle } from "drizzle-orm/node-postgres";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { AccessError } from "@/lib/data/access";
 import { askReports } from "@/lib/data/askReports";
 import { getReports } from "@/lib/data/reports";
 import { appDb } from "@/lib/db/client";
+import * as schema from "@/lib/db/schema";
 import * as store from "@/lib/db/store";
 import { desktopSync } from "@/lib/desktop-sync";
 import { dayStart } from "@/lib/domain/time";
@@ -25,6 +27,14 @@ beforeAll(async () => {
 afterAll(async () => {
   await env.pool.end();
   await env.drop();
+});
+
+it("loads both weeks in at most three reads plus transaction and scope setup", async () => {
+  const logQuery = vi.fn();
+  const db = drizzle(env.pool, { schema, casing: "snake_case", logger: { logQuery } });
+  await getReports(owner(), { weekStart }, db);
+  // BEGIN, role, member, organisation, approvals, hours, COMMIT.
+  expect(logQuery.mock.calls.length).toBeLessThanOrEqual(7);
 });
 
 it("reconciles recorded, billable and internal time and approved weeks once per person across both weeks", async () => {

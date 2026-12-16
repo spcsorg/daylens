@@ -1,6 +1,7 @@
-import { sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { appDb, asAdmin, type Db, type Tx } from "../db/client";
-import { loadOrg, loadTimesheets } from "../db/store";
+import { timesheets } from "../db/schema";
+import { loadOrg } from "../db/store";
 import { addDays, dayStart, mondayOf } from "../domain/time";
 import { AccessError, membersInScope, requireAdmin, type Session } from "./access";
 import { validDate } from "./catalog";
@@ -72,12 +73,13 @@ export async function getReports(session: Session, { weekStart, teamId, clientId
     if (teamId && !teams.some((v) => v.id === teamId)) throw new AccessError("That team is outside your admin scope");
     const members = membersInScope(t, access, teamId);
     const ids = members.map((m) => m.id);
-    const approvals = async (week: string) => {
-      await loadTimesheets(tx, t, org.id, week, ids, false);
-      return new Set(t.timesheets.filter((s) => s.status === "approved").map((s) => s.memberId));
-    };
-    const approved = await approvals(weekStart);
-    const previousApproved = await approvals(previousWeekStart);
+    const approvals = await tx.select({ memberId: timesheets.memberId, week: timesheets.weekStart })
+      .from(timesheets).where(and(
+        eq(timesheets.orgId, org.id), eq(timesheets.status, "approved"),
+        inArray(timesheets.memberId, ids), inArray(timesheets.weekStart, [weekStart, previousWeekStart]),
+      ));
+    const approved = new Set<string>(), previousApproved = new Set<string>();
+    for (const row of approvals) (row.week === weekStart ? approved : previousApproved).add(row.memberId);
     const staff = new Map<string, ReportPerson>();
     const membership = new Set(t.teamMembers.map((r) => r.memberId + r.teamId));
     for (const { id, name } of members) {
