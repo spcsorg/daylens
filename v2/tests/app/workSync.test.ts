@@ -91,7 +91,7 @@ test('overlapping refreshes coalesce and stopping cancels the upload without ack
   assert.equal(reads.length, 1)
 })
 
-test('only a short-lived bearer reaches the sync endpoint, and a different member on refresh stops uploads', async (t) => {
+test('sync reuses the resumed bearer, and a different member on refresh stops uploads', async (t) => {
   const clock = t.mock.timers
   clock.enable({ apis: ['Date', 'setTimeout'] })
   const member: WorkMember = { memberId: 'one', orgId: 'org', name: 'Test User', email: 'test@example.com', role: 'employee', orgName: 'Test' }
@@ -111,6 +111,7 @@ test('only a short-lived bearer reaches the sync endpoint, and a different membe
       return replies.shift()!
     },
   })
+  assert.deepEqual(await auth.resume(), member)
   const reads: SyncRequest[] = []
   const states: WorkSyncStatus[] = []
   const sync = startWorkSync({

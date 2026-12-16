@@ -50,6 +50,7 @@ export function createWorkEmail({ publishableKey, server, vault, fetch: request 
   const me = origin + '/api/desktop/me'
   const syncURL = origin + '/api/desktop/sync'
   let pending: { id: string; token: string; email: string } | null = null
+  let firstSync: { orgId: string; memberId: string; jwt: string; minted: number } | undefined
   let generation = 0
 
   async function call<T>(url: string, token: string, { body, headers, signal, rotate }: Call = {}): Promise<T> {
@@ -107,6 +108,7 @@ export function createWorkEmail({ publishableKey, server, vault, fetch: request 
   }
 
   async function authorize(client: Session, id: number, expected?: string | WorkMember, signal?: AbortSignal) {
+    const minted = Date.now()
     const { jwt } = await clerk(client, 'sessions/' + encodeURIComponent(client.session) + '/tokens', {}, signal)
     requireValid(!signal?.aborted && id === generation && text(jwt))
     const member = memberOf(await call<WorkMember>(me, jwt, { signal }))
@@ -118,12 +120,15 @@ export function createWorkEmail({ publishableKey, server, vault, fetch: request 
     } catch {
       throw new WorkEmailError('denied')
     }
+    // Hand off only the sign-in or resume token. Each sync request still verifies membership on the server.
+    if (typeof expected !== 'object') firstSync = { orgId: member.orgId, memberId: member.memberId, jwt, minted }
     return { member, jwt }
   }
 
   return {
     async send(email: string) {
       pending = null
+      firstSync = undefined
       const id = ++generation
       requireValid(text(email) && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()))
       const client = { token: '' }
@@ -157,6 +162,7 @@ export function createWorkEmail({ publishableKey, server, vault, fetch: request 
     },
 
     async resume() {
+      firstSync = undefined
       const id = generation
       try {
         const client = load()
@@ -174,8 +180,9 @@ export function createWorkEmail({ publishableKey, server, vault, fetch: request 
     sync(expected: WorkMember, refreshed?: (member: WorkMember) => void) {
       const id = generation
       const headers = { 'X-Daylens-Org': expected.orgId, 'X-Daylens-Member': expected.memberId }
-      let token = ''
-      let minted = 0
+      let token = firstSync?.orgId === expected.orgId && firstSync.memberId === expected.memberId ? firstSync.jwt : ''
+      let minted = firstSync?.minted ?? 0
+      firstSync = undefined
       async function send<T>(signal: AbortSignal, payload?: SyncPayload) {
         requireValid(!signal.aborted && id === generation)
         const now = Date.now()
@@ -206,6 +213,7 @@ export function createWorkEmail({ publishableKey, server, vault, fetch: request 
     async signOut() {
       generation++
       pending = null
+      firstSync = undefined
       let client: Session | null
       try {
         client = load()
