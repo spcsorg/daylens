@@ -1,6 +1,16 @@
 import type { ReportClient, Reports } from "./reports";
 
-type Answer = { text: string; client?: ReportClient };
+type Topic = "hours" | "billable" | "people" | "client" | "projects" | "unattributed" | "approved";
+type Pair = { name: string; seconds: number; previousSeconds: number };
+export type Answer = {
+  text: string;
+  topic?: Topic;
+  client?: ReportClient;
+  metric?: Pair;
+  rows?: Pair[];
+  dimension?: "Clients" | "People" | "Projects";
+  comparison?: boolean;
+};
 
 function hours(seconds: number) {
   const s = Math.round(seconds);
@@ -17,14 +27,38 @@ function describe(client: ReportClient): Answer {
     : `${client.name} accounted for ${hours(client.seconds)} in both weeks.`];
   if (project?.seconds) details.push(`${project.name} accounted for ${hours(project.seconds)}.`);
   if (names.length) details.push(`${names.join(" and ")} logged the most time for this client.`);
-  return { text: details.join(" "), client };
+  return { text: details.join(" "), client, topic: "client", metric: client, rows: client.contributors, dimension: "People" };
+}
+
+function projects(client: ReportClient): Answer {
+  const text = client.projects.length ? `Projects with time recorded for ${client.name}. Direct client time is excluded.` : `No project hours were recorded for ${client.name}.`;
+  return { text, client, topic: "projects", dimension: "Projects", rows: client.projects, comparison: true };
 }
 
 /** Answers only the questions this filtered, two-week report can substantiate. */
-export function askReports(data: Reports, question: string): Answer {
+export function askReports(data: Reports, question: string, prior?: Answer): Answer {
   const q = question.toLowerCase().trim().replace(/[?.!]+$/, "").replace(/\s+/g, " ").replace(/ this week$/, "");
   const { current, previous, people } = data;
   const clients = data.clients.filter((c) => c.id);
+  // Resolve the subject again in the current scope. Never carry totals or names between filtered reports.
+  const subject = prior?.client && clients.find(c => c.id === prior.client?.id);
+  const comparison = /^(?:and )?(?:compare(?: (?:it|that|them|those|this))?(?: (?:to|with|against|vs))?|what about|how about|vs|how (?:does|did) (?:that|it|this) compare (?:to|with)) (?:last|the previous) week$/.test(q);
+  if (comparison && prior?.topic && (!prior.client || subject)) {
+    const base = subject ? describe(subject) : askReports(data, {
+      hours: "total hours", billable: "billable", people: "top people", approved: "approvals", unattributed: "unattributed",
+      client: "", projects: "",
+    }[prior.topic]);
+    const currentAnswer = prior.topic === "projects" && subject ? projects(subject) : base;
+    const metric = currentAnswer.metric;
+    if (!metric) return currentAnswer;
+    const delta = metric.seconds - metric.previousSeconds;
+    const text = delta ? `${metric.name} was ${hours(Math.abs(delta))} ${delta > 0 ? "higher" : "lower"} than last week.` : `${metric.name} was unchanged from last week.`;
+    return { ...currentAnswer, comparison: true, text };
+  }
+  if (subject && /^(?:which projects|show (?:the )?projects|(?:break (?:it |that )?down )?by project)$/.test(q)) return projects(subject);
+  if (subject && /^(who (?:worked on|contributed to) (?:it|that|that client)|show (?:the )?contributors|by person)$/.test(q)) {
+    return { ...describe(subject), comparison: true, text: `People who recorded time for ${subject.name} in either week.` };
+  }
   if (/^(which|what) client (grew|increased|gained|fell|dropped|declined)( by)? (the )?most( hours)?$/.test(q)) {
     const down = /fell|dropped|declined/.test(q);
     const change = (c: ReportClient) => (c.seconds - c.previousSeconds) * (down ? -1 : 1);
@@ -37,20 +71,23 @@ export function askReports(data: Reports, question: string): Answer {
   }
   if (/^(who (worked|recorded|logged|had) (the )?most( time| hours)?|top people)$/.test(q)) {
     const top = people.filter((p) => p.seconds > 0).slice(0, 3);
-    return { text: top.length ? top.map((p) => `${p.name} recorded ${hours(p.seconds)}, compared with ${hours(p.previousSeconds)} last week.`).join(" ") : "No one recorded time this week." };
+    return { topic: "people", rows: top, dimension: "People", comparison: true, text: top.length ? top.map((p) => `${p.name} recorded ${hours(p.seconds)}, compared with ${hours(p.previousSeconds)} last week.`).join(" ") : "No one recorded time this week." };
   }
   if (/^(how much (time )?was billable|what (percentage|share) (of (our )?(time|hours) )?was billable|billable( hours| share)?)$/.test(q)) {
     const share = (s: typeof current) => s.seconds ? `${Math.round(100 * s.billableSeconds / s.seconds)}% (${hours(s.billableSeconds)})` : "no recorded time";
-    return { text: `Billable time was ${share(current)} this week, compared with ${share(previous)} last week.` };
+    return { topic: "billable", metric: { name: "Billable time", seconds: current.billableSeconds, previousSeconds: previous.billableSeconds },
+      rows: people.map(p => ({ name: p.name, seconds: p.billableSeconds, previousSeconds: p.previousBillableSeconds })).filter(p => p.seconds || p.previousSeconds).sort((a, b) => b.seconds - a.seconds), dimension: "People",
+      text: `Billable time was ${share(current)} this week, compared with ${share(previous)} last week.` };
   }
   if (/^(how many (weeks|timesheets) (are|were) approved|weeks approved|approvals)$/.test(q)) {
-    return { text: `${current.approved} of ${people.length} weeks were approved, compared with ${previous.approved} last week.` };
+    return { topic: "approved", text: `${current.approved} of ${people.length} weeks were approved, compared with ${previous.approved} last week.` };
   }
   if (/^(how much time (is|was) unattributed|how many hours (are|were) unattributed|unattributed( hours| time)?)$/.test(q)) {
-    return { text: `${hours(current.unattributedSeconds)} was unattributed, compared with ${hours(previous.unattributedSeconds)} last week.` };
+    return { topic: "unattributed", metric: { name: "Unattributed time", seconds: current.unattributedSeconds, previousSeconds: previous.unattributedSeconds }, text: `${hours(current.unattributedSeconds)} was unattributed, compared with ${hours(previous.unattributedSeconds)} last week.` };
   }
-  if (/^(how many hours (did we (record|log|work)|were (recorded|logged))|total hours|hours recorded)$/.test(q)) {
-    return { text: `The team recorded ${hours(current.seconds)}, compared with ${hours(previous.seconds)} last week.` };
+  if (/^(how many hours (did (we|the firm|our firm|the team) (record|log|work)|were (recorded|logged))|(?:total |firm )?hours(?: by client)?|hours recorded|(?:break (?:it |that )?down )?by client|show (?:the )?(?:top )?clients)$/.test(q)) {
+    return { topic: "hours", metric: { name: "Recorded time", seconds: current.seconds, previousSeconds: previous.seconds },
+      rows: data.clients, dimension: "Clients", text: `The team recorded ${hours(current.seconds)} this week.` };
   }
   return { text: "I can’t answer that from this report. I can compare hours, clients, top people, billable time, approved weeks and unattributed time for the two weeks shown." };
 }

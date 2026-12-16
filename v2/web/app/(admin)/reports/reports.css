@@ -119,3 +119,22 @@
   .report-table td small { display: block; overflow-wrap: anywhere; }
   .report-table td { font-size: 12px; }
 }
+
+.report-answer .metric { border: 0; padding: 0; }
+.report-answer .metric + * { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 12px; }
+.report-answer .report-key { gap: 8px; }
+.report-answer .report-key h2 { font: var(--caption-strong); }
+.report-answer .report-bar { height: 6px; margin: 6px 0 12px; }
+.report-answer .report-bar i { height: 10px; }
+.answer-row b span { white-space: nowrap; }
+.report-comparison { max-height: 240px; overflow: auto; font-variant-numeric: tabular-nums; }
+.report-comparison table { border-spacing: 0; width: 100%; text-align: left; font: var(--caption); }
+.report-comparison :is(td, th) { padding: 7px 0; }
+.report-comparison :is(td, th):not(:first-child) { text-align: right; padding-left: 8px; white-space: nowrap; }
+.report-comparison td { border-top: 1px solid var(--line); }
+.report-comparison th { position: sticky; top: 0; background: var(--bg-window); }
+.report-comparison th button { display: inline; margin: 0; padding: 0; background: none; font: inherit; }
+@container (max-width: 572px) {
+  .report-export svg { display: none; }
+  .reports .header { gap: 6px; }
+}

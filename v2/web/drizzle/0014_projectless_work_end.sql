@@ -1,0 +1,1 @@
+CREATE INDEX "blocks_projectless_work_end" ON "blocks" USING btree ("org_id","member_id","end") WHERE "blocks"."project_id" is null and "blocks"."kind" = 'work' and not "blocks"."deleted";

@@ -39,9 +39,16 @@ export async function authenticateDesktop(request: Request): Promise<WorkIdentit
 export async function verifiedMember(clerk: ClerkClient, claims: JwtPayload | null, expected: { issuer: string; origin: string }): Promise<WorkIdentity> {
   if (!claims?.sid || !claims.sub || claims.iss !== expected.issuer || claims.azp !== expected.origin || claims.sts === "pending" || claims.act) return { status: 401 };
   try {
-    const session = await clerk.sessions.getSession(claims.sid);
+    // Both IDs are signed. Keep session failures first even when the user lookup fails sooner.
+    const [sessionRead, userRead] = await Promise.allSettled([
+      clerk.sessions.getSession(claims.sid),
+      clerk.users.getUser(claims.sub),
+    ]);
+    if (sessionRead.status === "rejected") throw sessionRead.reason;
+    const session = sessionRead.value;
     if (session.status !== "active" || session.id !== claims.sid || session.userId !== claims.sub || session.actor) return { status: 401 };
-    const user = await clerk.users.getUser(claims.sub);
+    if (userRead.status === "rejected") throw userRead.reason;
+    const user = userRead.value;
     if (user.id !== claims.sub || user.banned || user.locked || user.deprovisioned) return { status: 401 };
     const primary = user.primaryEmailAddress;
     if (primary?.verification?.status !== "verified" || !primary.emailAddress.trim()) return { status: 401 };

@@ -103,6 +103,31 @@ it("rejects failed verification, incorrect issuers, missing or wrong authorized 
     await me(401);
   }
   expect(clerk.sessions.getSession).not.toHaveBeenCalled();
+  expect(clerk.users.getUser).not.toHaveBeenCalled();
+});
+
+it("starts the user lookup while the verified token’s session lookup is pending", async () => {
+  const gate = Promise.withResolvers<void>();
+  clerk.sessions.getSession.mockImplementationOnce(async () => {
+    await gate.promise;
+    return { id: claims.sid, userId: claims.sub, status: "active" };
+  });
+  const request = me(200);
+  await vi.waitFor(() => expect(clerk.sessions.getSession).toHaveBeenCalled());
+  const started = clerk.users.getUser.mock.calls.length;
+  gate.resolve();
+  await request;
+  expect(started).toBe(1);
+});
+
+it("preserves the session result when both identity reads fail", async () => {
+  clerk.sessions.getSession.mockResolvedValueOnce({ id: claims.sid, userId: claims.sub, status: "revoked" });
+  clerk.users.getUser.mockRejectedValueOnce(new Error("User unavailable"));
+  await me(401);
+  clerk.sessions.getSession.mockRejectedValueOnce(new Error("Session unavailable"));
+  clerk.users.getUser.mockRejectedValueOnce(new ClerkAPIResponseError("Deleted", { status: 404, data: [] }));
+  await me(503);
+  expect(appDb).not.toHaveBeenCalled();
 });
 
 it("rejects revoked, mismatched and deleted Clerk identities and requires a verified primary address", async () => {
@@ -113,6 +138,10 @@ it("rejects revoked, mismatched and deleted Clerk identities and requires a veri
   clerk.users.getUser.mockRejectedValueOnce(new ClerkAPIResponseError("Deleted", { status: 404, data: [] }));
   await me(401);
   const secondary = { emailAddress: employee().email, verification: { status: "verified" } };
+  for (const flag of ["banned", "locked", "deprovisioned"]) {
+    clerk.users.getUser.mockResolvedValueOnce({ id: claims.sub, [flag]: true, primaryEmailAddress: secondary });
+    await me(401);
+  }
   for (const verification of [null, { status: "unverified" }, { status: "skipped" }]) {
     clerk.users.getUser.mockResolvedValueOnce({ id: claims.sub, primaryEmailAddress: { ...secondary, verification }, emailAddresses: [secondary] });
     await me(401);

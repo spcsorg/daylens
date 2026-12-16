@@ -1,9 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
-import { askReports } from "@/lib/data/askReports";
-import type { ReportClient, Reports } from "@/lib/data/reports";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { askReports, type Answer } from "@/lib/data/askReports";
+import type { Reports } from "@/lib/data/reports";
 import { addDays, mondayOf } from "@/lib/domain/time";
 import { dayOfMonth, initials, shortDate } from "@/lib/format";
 import { webEvent } from "@/lib/productEvents";
@@ -39,12 +39,53 @@ function Metric({ label, value, previous, change, unit = "", lower = false }: {
   );
 }
 
-function Bar({ row, max }: { row: ReportClient; max: number }) {
+function Bar({ row, max }: { row: { seconds: number; previousSeconds: number }; max: number }) {
   return (
     <span className="report-bar" aria-hidden="true">
       <span style={{ width: (100 * row.seconds / max) + "%" }} />
       <i style={{ left: (100 * row.previousSeconds / max) + "%" }} />
     </span>
+  );
+}
+
+function AnswerView({ answer }: { answer: Answer }) {
+  const { metric, rows, dimension, comparison } = answer;
+  const [sort, setSort] = useState<"seconds" | "previousSeconds">("seconds");
+  const [asc, setAsc] = useState(false);
+  const visible = rows?.slice(0, 4) ?? [];
+  const max = visible.reduce((n, r) => Math.max(n, r.seconds, r.previousSeconds), 1) * 1.04;
+  if (!metric && !rows?.length) return null;
+  return (
+    <div className="report-answer">
+      {metric && <Metric label={metric.name} value={hours(metric.seconds)} previous={hours(metric.previousSeconds)}
+        change={growth(metric.seconds, metric.previousSeconds)} unit="%" lower={answer.topic === "unattributed"} />}
+      {!!rows?.length && (comparison ? (
+        <div className="report-comparison">
+          <table aria-label={`${dimension} comparison`}>
+            <thead><tr><th>{dimension}</th>
+              {(["seconds", "previousSeconds"] as const).map(key => (
+                <th key={key} aria-sort={key === sort ? asc ? "ascending" : "descending" : "none"}>
+                  <button onClick={() => { setAsc(key === sort && !asc); setSort(key); }}>
+                    {key === "seconds" ? "This week" : "Last week"}{key === sort && (asc ? " ↑" : " ↓")}
+                  </button>
+                </th>
+              ))}
+            </tr></thead>
+            <tbody>{[...rows].sort((a,b) => (a[sort] - b[sort]) * (asc ? 1 : -1)).map((r, i) => (
+              <tr key={i}><td>{r.name}</td><td>{hours(r.seconds)}</td><td>{hours(r.previousSeconds)}</td></tr>
+            ))}</tbody>
+          </table>
+        </div>
+      ) : (
+        <>
+          <div className="report-key"><h2>{dimension}</h2><span>This week</span><span>Last week</span></div>
+          {visible.map((r, i) => <div key={i} className="answer-row" aria-label={`${r.name}, ${hours(r.seconds)} this week, ${hours(r.previousSeconds)} last week`}>
+            <b>{r.name}<span>{hours(r.seconds)}</span></b>
+            <Bar row={r} max={max} />
+          </div>)}
+        </>
+      ))}
+    </div>
   );
 }
 
@@ -86,7 +127,17 @@ export function ReportsScreen({ data, now, team, client, initialAsk }: Props) {
   const [question, setQuestion] = useState("");
   const [exporting, setExporting] = useState(false);
   const [failed, setFailed] = useState(false);
-  const [chat, setChat] = useState<({ question: string } & ReturnType<typeof askReports>)[]>([]);
+  const [questions, setQuestions] = useState<string[]>([]);
+  const chat = useMemo(() => {
+    let prior: Answer | undefined;
+    const turns = [];
+    for (const question of questions) {
+      const answer = askReports(data, question, prior);
+      if (answer.topic) prior = answer;
+      turns.push({ question, answer });
+    }
+    return turns;
+  }, [questions, data]);
   const input = useRef<HTMLInputElement>(null);
   const messages = useRef<HTMLDivElement>(null);
   const askButton = useRef<HTMLButtonElement>(null);
@@ -121,18 +172,18 @@ export function ReportsScreen({ data, now, team, client, initialAsk }: Props) {
   function ask(text: string) {
     if (!text.trim()) return;
     void webEvent("reports_asked");
-    setChat((list) => [...list, { question: text.trim(), ...askReports(data, text) }]);
+    setQuestions((list) => [...list, text.trim()]);
     setQuestion("");
   }
 
-  async function exportCsv() {
+  async function exportReport(format: "csv" | "pdf") {
     setExporting(true);
     setFailed(false);
     try {
-      const response = await fetch(`/reports/export?${params}&sort=${sort}&dir=${dir}`);
-      if (!response.ok || !response.headers.get("content-type")?.startsWith("text/csv")) throw new Error();
+      const response = await fetch(`/reports/export?${params}&sort=${sort}&dir=${dir}&format=${format}`);
+      if (!response.ok || !response.headers.get("content-type")?.startsWith(format === "pdf" ? "application/pdf" : "text/csv")) throw new Error();
       const url = URL.createObjectURL(await response.blob());
-      const link = Object.assign(document.createElement("a"), { href: url, download: `daylens-reports-${weekStart}.csv` });
+      const link = Object.assign(document.createElement("a"), { href: url, download: `daylens-reports-${weekStart}.${format}` });
       link.click();
       URL.revokeObjectURL(url);
       void webEvent("report_exported");
@@ -152,7 +203,10 @@ export function ReportsScreen({ data, now, team, client, initialAsk }: Props) {
           <button className="btn small report-dates" popoverTarget="report-filters" aria-label="Choose week and filters">
             {weekLabel(weekStart)} <span>vs {weekLabel(previousWeekStart)}</span> <Icon name="chevron-down" size={12} />
           </button>
-          <button className="btn small" disabled={exporting} aria-busy={exporting} onClick={exportCsv}><Icon name="download" />Export</button>
+          {(["csv", "pdf"] as const).map(format => <button key={format} className="btn small report-export" disabled={exporting}
+            aria-label={`Export ${format.toUpperCase()}`} aria-busy={exporting} onClick={() => exportReport(format)}>
+            <Icon name="download" />{format.toUpperCase()}
+          </button>)}
           <button ref={askButton} className="btn small" aria-expanded={open} aria-controls="report-ask" onClick={toggleAsk}>
             <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" aria-hidden="true">
               <path d="M5 13.3 2 14l.8-3A6 6 0 1 1 5 13.3Z" />
@@ -212,21 +266,20 @@ export function ReportsScreen({ data, now, team, client, initialAsk }: Props) {
           <div ref={messages} className="report-messages" role="log" aria-label="Report conversation">
             {!chat.length && <>
               <p>Ask about the two weeks in this report.</p>
-              {["Which client grew most this week?", "Who recorded the most hours?", "How much was billable?"].map((q) => (
+              {["How many hours did the firm record?", "Which client grew most this week?", "Who recorded the most hours?", "How much was billable?"].map((q) => (
                 <button key={q} onClick={() => ask(q)}>{q}</button>
               ))}
             </>}
-            {chat.map(({ question, text, client: row }, i) => (
+            {chat.map(({ question, answer }, i) => (
               <div key={i}>
                 <p className="report-question">{question}</p>
-                <p>{text}</p>
-                {row && <>
-                  <div className="report-answer">
-                    <b>{row.name}<span>{hours(row.seconds)}</span></b>
-                    <Bar row={row} max={Math.max(1, row.seconds, row.previousSeconds) * 1.04} />
-                    <small>Last week {hours(row.previousSeconds)}{row.projects.filter((p) => p.seconds > 0).map((p) => ` · ${p.name} ${hours(p.seconds)}`)}</small>
-                  </div>
-                  <Link href={filterBy(row.id ?? "unattributed")} onClick={toggleAsk}>Filter by {row.name}</Link>
+                <p>{answer.text}</p>
+                <AnswerView answer={answer} />
+                {answer.client && <Link href={filterBy(answer.client.id ?? "unattributed")} onClick={toggleAsk}>Filter by {answer.client.name}</Link>}
+                {i === chat.length - 1 && <>
+                  {answer.metric && !answer.comparison && <button onClick={() => ask("Compare that with last week")}>Compare with last week</button>}
+                  {answer.topic === "client" && <button onClick={() => ask("Show projects")}>Show projects</button>}
+                  {answer.topic === "projects" && <button onClick={() => ask("Who worked on it?")}>Who worked on it?</button>}
                 </>}
               </div>
             ))}
