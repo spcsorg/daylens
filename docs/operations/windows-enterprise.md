@@ -4,7 +4,11 @@ Daylens Enterprise is an unsigned per-user x64 installer for internal testing. I
 
 ## Build a desktop installer for a hosted server
 
-For the [local pilot](#local-windows-pilot), use the installers from GitHub Actions instead.
+For a hosted pilot with monitoring, set the GitHub Actions repository secrets `DAYLENS_WEB_URL`, `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`, `NEXT_PUBLIC_POSTHOG_KEY`, `NEXT_PUBLIC_POSTHOG_HOST` and `NEXT_PUBLIC_SENTRY_DSN` to the dashboard’s public settings. All five are readable in the installer. Never include a server key or database URL.
+
+Run **Hosted Windows pilot** on `main`. The workflow checks the packaged settings and release safeguards before and after installation, then uninstalls the app. Download `windows-enterprise-x64-pilot` within one day. The artifact is accessible to readers of this public repository. For loopback, use the [local pilot](#local-windows-pilot) instead.
+
+### Build on a Windows PC
 
 Use Windows x64 with Node 24, the .NET 10 SDK and the native build tools for SQLite. From `v2/` in PowerShell 7, set the two **public** values for the intended environment. Keep the Clerk secret on the server. The Windows installer ignores the web app’s local environment file.
 
