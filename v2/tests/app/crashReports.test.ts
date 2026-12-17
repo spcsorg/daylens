@@ -46,6 +46,21 @@ test('only a fixed failure and reason enter the event, without stack traces or m
   ])
 })
 
+test('a failed review gets time for a cold connection while awaited request errors stay short', async t => {
+  const timeout = t.mock.method(AbortSignal, 'timeout')
+  const signals: (AbortSignal | null | undefined)[] = []
+  t.mock.method(globalThis, 'fetch', async (_url: string, init: RequestInit) => {
+    signals.push(init.signal)
+    return new Response()
+  })
+  const report = crashReporter(dsn)!
+  await report('TimesheetReview')
+  await report('NextAction')
+  assert.deepEqual(timeout.mock.calls.map(c => c.arguments[0]), [8_000, 1_500])
+  assert.equal(signals.length, 2)
+  signals.forEach((signal, i) => assert.equal(signal, timeout.mock.calls[i]!.result))
+})
+
 test('reporting failures stay isolated and back off across categories after rate limiting', async t => {
   let sent = 0
   t.mock.method(globalThis, 'fetch', async () => {

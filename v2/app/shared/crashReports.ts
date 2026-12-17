@@ -35,7 +35,8 @@ export function crashReporter(value?: string, version?: string) {
       const response = await fetch(origin + '/api' + pathname + '/envelope/', {
         method: 'POST', credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer',
         body: [JSON.stringify({ event_id, dsn }), '{"type":"event"}', JSON.stringify(event)].join('\n'),
-        signal: AbortSignal.timeout(1500), keepalive: true,
+        // Next awaits onRequestError before responding. Background reports can wait for a cold connection.
+        signal: AbortSignal.timeout(failure.startsWith('Next') ? 1_500 : 8_000), keepalive: true,
       })
       if (response.status === 429) pausedUntil = Date.now() + (Number(response.headers.get('Retry-After')) || 60) * 1000
     } catch {
