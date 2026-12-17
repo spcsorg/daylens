@@ -210,7 +210,7 @@ export function HourOpen({ start, day, history, title, summary, onMark }: { star
       if (!r.ok) return toast({ text: errorText(r.error), error: true })
       const id = (r.result as { edit_id: number }).edit_id
       closeEditor()
-      toast({ text: 'Hour updated', action: { label: 'Undo', run: () => void undo(id) } })
+      toast({ text: 'Hour updated', action: { label: 'Undo', run: () => void undo(id) }, from: root.current?.parentElement?.querySelector('.hour') })
     } catch {
       toast({ text: 'Couldn’t save the hour. Try again.', error: true })
     } finally {

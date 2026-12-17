@@ -47,6 +47,8 @@ test('edit an hour, find it everywhere, reopen it and undo the edit', async ({},
     await sheet.getByLabel('Anything to add?').fill('Agreed the delivery route.')
     await sheet.getByRole('button', { name: 'Save', exact: true }).click()
     await shows(sheet, ['Planned the bakery deliveries', 'Agreed the delivery route.', 'Edited'])
+    // The Undo toast rises from the hour it changed.
+    await expect(d.window.locator('.toast', { hasText: 'Hour updated' })).toHaveClass(/\brisen\b/)
     await d.window.screenshot({ path: info.outputPath('edited-hour.png'), animations: 'disabled' })
     await openSearch(d)
     const search = d.window.getByRole('dialog', { name: 'Search' })
