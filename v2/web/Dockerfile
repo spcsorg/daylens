@@ -8,6 +8,7 @@ COPY web/app ./app
 COPY web/lib ./lib
 COPY app/shared/crashReports.ts app/shared/productEvents.ts /build/app/shared/
 COPY app/renderer/src/styles /build/app/renderer/src/styles
+COPY app/renderer/src/fonts /build/app/renderer/src/fonts
 COPY app/renderer/src/screens/onboarding/welcome.css app/renderer/src/screens/onboarding/sign-in.css /build/app/renderer/src/screens/onboarding/
 COPY app/renderer/src/screens/onboarding/welcome/logo.svg /build/app/renderer/src/screens/onboarding/welcome/
 RUN DAYLENS_LOCAL_BUILD=1 NEXT_TELEMETRY_DISABLED=1 npm run build
