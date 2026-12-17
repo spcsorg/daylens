@@ -6,6 +6,7 @@ import { roleLabel } from "@/lib/domain/model";
 import { initials } from "@/lib/format";
 import { signIn } from "../actions";
 import { Empty } from "../ui/parts";
+import { SignInShell } from "./SignInStage";
 import { WorkEmail } from "./WorkEmail";
 import "./work-email.css";
 
@@ -16,28 +17,21 @@ export default async function SignIn() {
   if (web) {
     const identity = await webIdentity(web);
     if (identity?.status === 200) redirect(identity.member.role === "employee" ? "/my-week" : "/overview");
-    const unavailable = identity?.status === 503;
+    if (!identity) return <WorkEmail />;
+    const unavailable = identity.status === 503;
     return (
-      <main className="welcome web-login">
-        <div className="wl-left">
-          <span role="img" aria-label="Daylens" className="login-logo" />
-          <div className="wl-spacer" />
-          {identity ? (
-            <div className="wl-content">
-              <div className="wl-heading">
-                <h1>{unavailable ? "We couldn’t check your access" : "You don’t have access"}</h1>
-                <p>{unavailable ? "Try again in a moment." : "Ask your admin to add your work email to Daylens."}</p>
-              </div>
-              <div className="wl-actions">
-                {unavailable && <form><button className="btn primary">Try again</button></form>}
-                <SignOutButton redirectUrl="/sign-in"><button className="btn primary">Sign out</button></SignOutButton>
-              </div>
-            </div>
-          ) : <WorkEmail />}
-          <div className="wl-spacer" />
+      <SignInShell step="email">
+        <div className="wl-content">
+          <div className="wl-heading">
+            <h1>{unavailable ? "We couldn’t check your access" : "You don’t have access"}</h1>
+            <p>{unavailable ? "Try again in a moment." : "Ask your admin to add your work email to Daylens."}</p>
+          </div>
+          <div className="wl-actions">
+            {unavailable && <form><button className="btn primary">Try again</button></form>}
+            <SignOutButton redirectUrl="/sign-in"><button className="btn primary">Sign out</button></SignOutButton>
+          </div>
         </div>
-        <div className="wl-stage" aria-hidden="true" />
-      </main>
+      </SignInShell>
     );
   }
   if (!devSignInEnabled()) {

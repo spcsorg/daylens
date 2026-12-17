@@ -53,7 +53,14 @@ export function Preview({ phase }: { phase: number }) {
   )
 }
 
-type BlockProps = { i: number; tint: string; at: string; icon: string; title: string; time: string; meta: string; children?: ReactNode }
+type StaticAsset = string | { readonly src: string }
+
+// Vite returns a URL string for imported SVGs; Next returns a StaticImageData object.
+export function assetUrl(asset: StaticAsset): string {
+  return typeof asset === 'string' ? asset : asset.src
+}
+
+type BlockProps = { i: number; tint: string; at: string; icon: StaticAsset; title: string; time: string; meta: string; children?: ReactNode }
 
 function Block({ i, tint, at, icon, title, time, meta, children }: BlockProps) {
   return (
@@ -61,7 +68,7 @@ function Block({ i, tint, at, icon, title, time, meta, children }: BlockProps) {
       <span className="pv-at">{at}</span>
       <div className="pv-body">
         <div className="pv-row">
-          <img src={icon} width={14} height={14} alt="" />
+          <img src={assetUrl(icon)} width={14} height={14} alt="" />
           <span className="pv-title">{title}</span>
           <span className="pv-at">{time}</span>
         </div>

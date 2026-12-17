@@ -6,7 +6,8 @@ const config: NextConfig = {
   devIndicators: false,
   serverExternalPackages: ["pdfkit"],
   outputFileTracingIncludes: { "/*": ["node_modules/next/dist/compiled/@vercel/og/Geist-Regular.ttf"] },
-  // The stylesheet imports V2's tokens and fonts from v2/app, outside this folder.
+  // Shared stylesheets, fonts and onboarding/Ask components live in v2/app, outside this folder.
+  experimental: { externalDir: true },
   turbopack: { root: path.resolve(import.meta.dirname, "..") },
   outputFileTracingRoot: path.resolve(import.meta.dirname, ".."),
 };

@@ -1,6 +1,20 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { unstable_doesMiddlewareMatch } from "next/experimental/testing/server";
 import { afterEach, expect, it, vi } from "vitest";
+import { assetUrl } from "../../app/renderer/src/screens/onboarding/Preview";
 import { sendCode, verifyCode, wrongCode } from "@/app/sign-in/code";
+import {
+  applyOtpInput,
+  clearOtpAfterAnimation,
+  INITIAL_OTP,
+  otpClassName,
+  pastedCode,
+  WRONG_CODE_HOLD_MS,
+} from "@/app/sign-in/otp";
+import { signInPhases, SignInShell } from "@/app/sign-in/SignInStage";
 import { webSignIn } from "@/lib/web-config";
 import { config } from "@/proxy";
 
@@ -47,4 +61,73 @@ it("sends only an email code and activates only a complete sign-in with six digi
   expect(await verifyCode(signIn, "424242")).toBeNull();
   expect(signIn.emailCode.verifyCode).toHaveBeenLastCalledWith({ code: "424242" });
   expect(signIn.finalize).toHaveBeenCalledOnce();
+});
+
+it("renders the desktop Sky and Preview cards during SSR and progresses from email dawn to code morning", () => {
+  expect(assetUrl("/assets/doc.svg")).toBe("/assets/doc.svg");
+  expect(assetUrl({ src: "/_next/static/media/doc.svg" })).toBe("/_next/static/media/doc.svg");
+  expect(signInPhases("email")).toEqual({ sky: 0, preview: 1 });
+  expect(signInPhases("code")).toEqual({ sky: 1, preview: 2 });
+
+  const emailProps = { step: "email" as const, children: "form" };
+  const emailHtml = renderToStaticMarkup(createElement(SignInShell, emailProps));
+  expect(emailHtml).toContain('data-phase="0"');
+  expect(emailHtml).toContain('data-sky-phase="0"');
+  expect(emailHtml).toContain('data-preview-phase="1"');
+  expect(emailHtml).not.toContain('class="wl-sky"');
+  expect(emailHtml).toContain("Reviewed sales forecasts");
+  expect(emailHtml).toContain("2h 45m");
+  expect(emailHtml).not.toContain("Tax planning call");
+  expect(emailHtml).not.toContain("[object Object]");
+
+  const codeProps = { step: "code" as const, children: "code" };
+  const codeHtml = renderToStaticMarkup(createElement(SignInShell, codeProps));
+  expect(codeHtml).toContain('data-phase="1"');
+  expect(codeHtml).toContain('data-sky-phase="1"');
+  expect(codeHtml).toContain('data-preview-phase="2"');
+  expect(codeHtml).not.toContain('class="wl-sky"');
+  expect(codeHtml).toContain("Tax planning call");
+  expect(codeHtml).toContain("3h 45m");
+  expect(codeHtml).not.toContain("[object Object]");
+});
+
+it("handles animated OTP typing, pasting, deleting and wrong-code clearing state transitions", () => {
+  expect(WRONG_CODE_HOLD_MS).toBe(700);
+  expect(pastedCode("424 242")).toBe("424242");
+  expect(pastedCode("424-242")).toBe("424242");
+  expect(pastedCode("12345")).toBeNull();
+  expect(pastedCode("1234567")).toBeNull();
+
+  let state = applyOtpInput(INITIAL_OTP, "12a3", false);
+  expect(state).toEqual({ code: "123", cursor: 3, clearing: false, attempt: 0 });
+  state = applyOtpInput(state, "12", false);
+  expect(state).toEqual({ code: "12", cursor: 2, clearing: false, attempt: 0 });
+
+  expect(otpClassName("verify", false)).toBe("wl-code checking");
+  expect(otpClassName(null, true)).toBe("wl-code clearing");
+  expect(otpClassName(null, false)).toBe("wl-code");
+
+  const clearing = { ...applyOtpInput(state, "111111", false), clearing: true };
+  expect(clearOtpAfterAnimation(clearing)).toEqual({ code: "", cursor: 0, clearing: false, attempt: 0 });
+
+  const retried = applyOtpInput(clearing, "4", true);
+  expect(retried).toEqual({ code: "4", cursor: 1, clearing: false, attempt: 1 });
+});
+
+it("preserves web sign-in animations, dark-mode card ink and Docker/TS shared onboarding wiring", () => {
+  const webRoot = path.resolve(import.meta.dirname, "..");
+  const css = readFileSync(path.join(webRoot, "app/sign-in/work-email.css"), "utf8");
+  expect(css).not.toContain("animation: none");
+  expect(css).not.toContain("transition: none");
+  expect(css).not.toContain("color-scheme: light");
+  expect(css).not.toContain(".wl-stage::before");
+  expect(css).toContain("--ink: #122b47");
+
+  const dockerfile = readFileSync(path.join(webRoot, "Dockerfile"), "utf8");
+  for (const needed of ["Sky.tsx", "sunPath.ts", "Preview.tsx", "preview.css", "welcome.css", "sign-in.css", "onboarding/welcome"]) {
+    expect(dockerfile).toContain(needed);
+  }
+
+  const tsconfig = JSON.parse(readFileSync(path.join(webRoot, "tsconfig.json"), "utf8")) as { compilerOptions?: { allowImportingTsExtensions?: boolean } };
+  expect(tsconfig.compilerOptions?.allowImportingTsExtensions).toBe(true);
 });

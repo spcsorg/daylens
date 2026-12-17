@@ -1,20 +1,39 @@
 "use client";
 
 import { ClerkFailed, useClerk, useSignIn } from "@clerk/nextjs";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { webEvent } from "@/lib/productEvents";
 import { expiredCode, sendCode, verifyCode, wrongCode } from "./code";
+import {
+  applyOtpInput,
+  clearOtpAfterAnimation,
+  digitsOnly,
+  INITIAL_OTP,
+  otpClassName,
+  pastedCode,
+  WRONG_CODE_HOLD_MS,
+  type OtpState,
+} from "./otp";
+import { SignInShell } from "./SignInStage";
 
 export function WorkEmail() {
   const { signIn } = useSignIn();
   const { loaded } = useClerk();
   const [email, setEmail] = useState("");
   const [checking, setChecking] = useState(false);
-  const [code, setCode] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [otp, setOtp] = useState<OtpState>(INITIAL_OTP);
+  const [busy, setBusy] = useState<"send" | "verify" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [seconds, setSeconds] = useState(0);
   const field = useRef<HTMLInputElement>(null);
+  const hold = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+
+  const keepCode = () => {
+    clearTimeout(hold.current);
+    setOtp((state) => (state.clearing ? { ...state, clearing: false } : state));
+  };
+
+  useEffect(() => () => clearTimeout(hold.current), []);
 
   useEffect(() => {
     if (!seconds) return;
@@ -24,7 +43,10 @@ export function WorkEmail() {
 
   async function submit(digits?: string) {
     if (busy || !loaded) return;
-    setBusy(true);
+    if (digits === undefined && checking && seconds > 0) return;
+    if (digits !== undefined && digits.length !== 6) return;
+    keepCode();
+    setBusy(digits === undefined ? "send" : "verify");
     setError(null);
     try {
       if (digits === undefined) void webEvent("code_requested");
@@ -35,10 +57,13 @@ export function WorkEmail() {
         setError(message);
         if (message === expiredCode) setSeconds(0);
         field.current?.select();
+        if (message === wrongCode) {
+          hold.current = setTimeout(() => setOtp((state) => ({ ...state, clearing: true })), WRONG_CODE_HOLD_MS);
+        }
       } else if (digits === undefined) {
         void webEvent("code_sent");
         setEmail(address);
-        setCode("");
+        setOtp(INITIAL_OTP);
         setChecking(true);
         setSeconds(60);
         field.current?.focus();
@@ -47,63 +72,123 @@ export function WorkEmail() {
       void webEvent("sign_in_failed");
       setError("We couldn’t connect. Check your connection and try again.");
     } finally {
-      setBusy(false);
+      setBusy(null);
     }
+  }
+
+  const invalid = error === wrongCode;
+
+  function inputCode(value: string) {
+    clearTimeout(hold.current);
+    const digits = digitsOnly(value);
+    setOtp((state) => applyOtpInput(state, value, invalid));
+    setError(null);
+    if (digits.length === 6) void submit(digits);
   }
 
   function changeEmail() {
     if (busy) return;
+    clearTimeout(hold.current);
     void signIn.reset();
     setChecking(false);
     setSeconds(0);
-    setCode("");
+    setOtp(INITIAL_OTP);
     setError(null);
   }
 
+  const submitting = busy === (checking ? "verify" : "send");
+
   return (
-    <form className="wl-content wl-sign-in" aria-busy={busy}
-      onSubmit={(event) => { event.preventDefault(); void submit(checking ? code : undefined); }}
-      onKeyDown={(event) => { if (checking && event.key === "Escape") changeEmail(); }}>
-      <div className="wl-heading">
-        <h1>{checking ? "Check your email" : "Sign in"}</h1>
-        <p>{checking ? `Enter the 6-digit code sent to ${email}.` : "Use your work email and we’ll send you a code."}</p>
-      </div>
-      <div className="wl-field">
-        {checking ? (
-          <div className="wl-code" aria-invalid={error === wrongCode}>
-            <input ref={field} autoFocus inputMode="numeric" autoComplete="one-time-code" aria-label="6-digit code"
-              aria-invalid={error === wrongCode} aria-describedby={error ? "login-error" : undefined}
-              readOnly={busy} value={code} onChange={(event) => {
-                const digits = event.target.value.replace(/\D/g, "").slice(0, 6);
-                setCode(digits);
-                setError(null);
-                if (digits.length === 6) void submit(digits);
-              }} />
-            {Array.from({ length: 6 }, (_, i) => (
-              <span key={i} aria-hidden="true" className={i === code.length ? "current" : undefined}>{code[i]}</span>
-            ))}
-          </div>
-        ) : (
-          <label className="wl-email">
-            Work email
-            <input autoFocus type="email" autoComplete="email" required maxLength={254} readOnly={busy} value={email}
-              aria-describedby={error ? "login-error" : undefined} onChange={(event) => { setError(null); setEmail(event.target.value); }} />
-          </label>
-        )}
-        {error && <p id="login-error" role="alert">{error}</p>}
-        <ClerkFailed><p role="alert">Sign-in couldn’t load. Refresh this page and try again.</p></ClerkFailed>
-      </div>
-      <div className="wl-actions">
-        <button className="btn primary wl-continue" type="submit" disabled={!loaded || busy || (checking && code.length !== 6)}>Continue</button>
-      </div>
-      {checking && (
-        <div className="wl-code-links">
-          <button type="button" disabled={busy || seconds > 0} onClick={() => void submit()}>
-            {seconds ? `Resend code in ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}` : "Resend code"}
-          </button>
-          <button type="button" disabled={busy} onClick={changeEmail}>Use a different email</button>
+    <SignInShell step={checking ? "code" : "email"}>
+      <form
+        className="wl-content wl-sign-in"
+        aria-busy={!!busy}
+        onSubmit={(event) => { event.preventDefault(); void submit(checking ? otp.code : undefined); }}
+        onKeyDown={(event) => { if (checking && event.key === "Escape") changeEmail(); }}
+      >
+        <div className="wl-heading" key={String(checking)}>
+          <h1>{checking ? "Check your email" : "Sign in"}</h1>
+          <p>{checking ? `Enter the 6-digit code sent to ${email}.` : "Use your work email and we’ll send you a code."}</p>
         </div>
-      )}
-    </form>
+        <div className="wl-field">
+          {checking ? (
+            <div className={otpClassName(busy, otp.clearing)} aria-invalid={invalid}>
+              <input
+                ref={field}
+                autoFocus
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                maxLength={6}
+                aria-label="6-digit code"
+                aria-invalid={invalid}
+                aria-describedby={error ? "login-error" : undefined}
+                readOnly={!!busy}
+                value={otp.code}
+                onChange={(event) => inputCode(event.target.value)}
+                onSelect={(event) => {
+                  const pos = event.currentTarget.selectionStart ?? 0;
+                  setOtp((state) => (state.cursor === pos ? state : { ...state, cursor: pos }));
+                }}
+                onPaste={(event) => {
+                  const digits = pastedCode(event.clipboardData.getData("text"));
+                  if (!busy && digits) {
+                    event.preventDefault();
+                    inputCode(digits);
+                  }
+                }}
+              />
+              {Array.from({ length: 6 }, (_, i) => (
+                <span
+                  key={i}
+                  aria-hidden="true"
+                  className={i === otp.cursor ? "current" : undefined}
+                  style={{ "--i": i } as CSSProperties}
+                  onAnimationEnd={(event) => {
+                    if (i === 0 && event.animationName === "wl-code-clear") setOtp(clearOtpAfterAnimation);
+                  }}
+                >
+                  {otp.code[i] && <i key={`${otp.attempt}:${i}`}>{otp.code[i]}</i>}
+                </span>
+              ))}
+            </div>
+          ) : (
+            <label className="wl-email">
+              Work email
+              <input
+                autoFocus
+                type="email"
+                autoComplete="email"
+                required
+                maxLength={254}
+                readOnly={!!busy}
+                value={email}
+                aria-describedby={error ? "login-error" : undefined}
+                onChange={(event) => { setError(null); setEmail(event.target.value); }}
+              />
+            </label>
+          )}
+          {error && <p id="login-error" role="alert">{error}</p>}
+          <ClerkFailed><p role="alert">Sign-in couldn’t load. Refresh this page and try again.</p></ClerkFailed>
+        </div>
+        <div className="wl-actions">
+          <button
+            className="btn primary wl-continue"
+            type="submit"
+            aria-busy={submitting || undefined}
+            disabled={!loaded || !!busy || (checking && otp.code.length !== 6)}
+          >
+            Continue
+          </button>
+        </div>
+        {checking && (
+          <div className="wl-code-links">
+            <button type="button" disabled={!!busy || seconds > 0} onClick={() => void submit()}>
+              {seconds ? `Resend code in ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}` : "Resend code"}
+            </button>
+            <button type="button" disabled={!!busy} onClick={changeEmail}>Use a different email</button>
+          </div>
+        )}
+      </form>
+    </SignInShell>
   );
 }
