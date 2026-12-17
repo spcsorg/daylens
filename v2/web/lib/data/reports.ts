@@ -2,7 +2,8 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import { appDb, asAdmin, type Db, type Tx } from "../db/client";
 import { timesheets } from "../db/schema";
 import { loadOrg } from "../db/store";
-import { addDays, dayStart, mondayOf } from "../domain/time";
+import { addDays, dayStart, localDate, mondayOf } from "../domain/time";
+import { period } from "../period";
 import { AccessError, membersInScope, requireAdmin, type Session } from "./access";
 import { validDate } from "./catalog";
 
@@ -20,7 +21,9 @@ export type Reports = {
   orgName: string; weekStart: string; previousWeekStart: string; current: ReportTotals; previous: ReportTotals;
   teams: Named[]; clientOptions: Named[]; clients: ReportClient[]; people: ReportPerson[];
 };
-export type ReportArgs = { weekStart: string; teamId?: string; clientId?: string };
+type Filters = { teamId?: string; clientId?: string };
+export type ReportArgs = Filters & { weekStart: string };
+type PageArgs = Filters & { date?: string };
 
 type Work = {
   member_id: string; project_id: string | null; client_id: string | null;
@@ -62,13 +65,28 @@ function add(rows: Map<string, Compared>, item: Named, row: Work) {
   rows.set(item.id, value);
 }
 
-export async function getReports(session: Session, { weekStart, teamId, clientId }: ReportArgs, db: Db = appDb()): Promise<Reports> {
-  if (!validDate(weekStart) || mondayOf(weekStart) !== weekStart) throw new AccessError("Choose a Monday to start the week.");
-  const previousWeekStart = addDays(weekStart, -7);
+export async function getReports(session: Session, args: ReportArgs, db: Db = appDb()): Promise<Reports> {
+  if (!validDate(args.weekStart) || mondayOf(args.weekStart) !== args.weekStart) throw new AccessError("Choose a Monday to start the week.");
+  const result = await readReports(session, args, db, Date.now());
+  if (typeof result === "string") throw new AccessError("Only admins can open the dashboard");
+  return result.data;
+}
+
+export function getReportPage(session: Session, args: PageArgs, db: Db = appDb(), now = Date.now()) {
+  return readReports(session, args, db, now);
+}
+
+function readReports(session: Session, args: ReportArgs | PageArgs, db: Db, instant: number) {
+  const { teamId, clientId } = args;
   return asAdmin(db, session.memberId, async (tx) => {
     const t = await loadOrg(tx, session.memberId);
+    const viewer = t.members.find((m) => m.id === session.memberId);
+    if (viewer?.status === "active" && (viewer.role === "employee" || viewer.role === "approver")) return viewer.role;
     const access = requireAdmin(t, session);
     const { org, teamIds } = access;
+    const now = localDate(instant, org.policy.timeZone);
+    const weekStart = "weekStart" in args ? args.weekStart : period("week", args.date && validDate(args.date) ? args.date : undefined, now).from;
+    const previousWeekStart = addDays(weekStart, -7);
     const teams = t.teams.filter((v) => !teamIds || teamIds.includes(v.id)).map(({ id, name }) => ({ id, name })).sort(byName);
     if (teamId && !teams.some((v) => v.id === teamId)) throw new AccessError("That team is outside your admin scope");
     const members = membersInScope(t, access, teamId);
@@ -129,6 +147,6 @@ export async function getReports(session: Session, { weekStart, teamId, clientId
       projects: [...projects.values()].sort(byHours), contributors: [...contributors.values()].sort(byHours),
     }));
     const clientOptions = [...options.values()].sort(byName);
-    return { orgName: org.name, weekStart, previousWeekStart, current, previous, teams, clientOptions, clients: byClient, people };
+    return { now, data: { orgName: org.name, weekStart, previousWeekStart, current, previous, teams, clientOptions, clients: byClient, people } };
   }, { isolationLevel: "repeatable read" });
 }

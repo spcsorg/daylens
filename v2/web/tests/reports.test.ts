@@ -3,7 +3,7 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { AccessError } from "@/lib/data/access";
 import { askReports } from "@/lib/data/askReports";
-import { getReports } from "@/lib/data/reports";
+import { getReportPage, getReports } from "@/lib/data/reports";
 import { appDb } from "@/lib/db/client";
 import * as schema from "@/lib/db/schema";
 import * as store from "@/lib/db/store";
@@ -35,6 +35,24 @@ it("loads both weeks in at most three reads plus transaction and scope setup", a
   await getReports(owner(), { weekStart }, db);
   // BEGIN, role, member, organisation, approvals, hours, COMMIT.
   expect(logQuery.mock.calls.length).toBeLessThanOrEqual(7);
+});
+
+it("opens Reports in one scoped transaction using the firm's Monday and clamps a future date", async () => {
+  const logQuery = vi.fn();
+  const db = drizzle(env.pool, { schema, casing: "snake_case", logger: { logQuery } });
+  const now = Date.parse("2026-11-22T22:30:00Z");
+  const teamId = team("Audit");
+  const page = await getReportPage(admin(), { date: "2026-12-01", teamId }, db, now);
+  expect(logQuery.mock.calls.length).toBeLessThanOrEqual(7);
+  expect(page).toEqual({ now: weekStart, data: await getReports(admin(), { weekStart, teamId }, env.db) });
+  await expect(getReportPage(admin(), { date: "2026-11-19" }, db, now)).resolves.toMatchObject({ data: { weekStart: "2026-11-16" } });
+  await expect(getReportPage(admin(), { teamId: team("Advisory") }, db, now)).rejects.toThrow(AccessError);
+});
+
+it("sends employees and approvers back to their own screens without loading report totals", async () => {
+  await expect(getReportPage(as("Grace Mukamana"), {}, env.db)).resolves.toBe("employee");
+  await expect(getReportPage(as("Patrick Mugisha"), {}, env.db)).resolves.toBe("approver");
+  await expect(getReportPage({ memberId: randomUUID() }, {}, env.db)).rejects.toThrow(AccessError);
 });
 
 it("reconciles recorded, billable and internal time and approved weeks once per person across both weeks", async () => {
