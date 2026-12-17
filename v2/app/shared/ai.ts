@@ -28,6 +28,12 @@ const NO_ANTHROPIC = /could not connect to Anthropic|timed? ?out/i
 
 /** What Ask says when it couldn't answer, from the reason the call failed. */
 export function askFailure(message: string): string {
+  if (/Claude Code: not installed/.test(message)) return 'Install Claude Code to use your subscription.'
+  if (/Claude Code signed out/.test(message)) return 'Sign in to Claude Code to use your subscription.'
+  const limit = /Claude Code usage limit(?: resets (\d{1,2}(?::\d\d)?\s*(?:am|pm)?))?/i.exec(message)
+  if (limit) return `You’ve reached your Claude Code usage limit.${limit[1] ? ` It resets at ${limit[1]}.` : ' Try again later.'}`
+  if (/Claude Code timed out/.test(message)) return 'Claude Code took too long to answer. Try again.'
+  if (/Claude Code could not answer|could not start Claude Code|no answer from Claude Code/.test(message)) return 'Claude Code couldn’t answer. Check that it works in your terminal.'
   if (/key was refused/.test(message)) return 'Anthropic didn’t accept your key. Check it in Settings.'
   if (/429|rate limit|credit balance|quota/i.test(message)) return 'Your Anthropic account is out of credit or over its limit, so Ask Daylens couldn’t answer.'
   if (NO_INTERNET.test(message)) return OFFLINE
