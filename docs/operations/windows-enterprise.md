@@ -22,22 +22,36 @@ Packaging does not sign or publish. Keep these builds out of public releases.
 
 ## Local Windows pilot
 
-Run the [web app](../../v2/web/README.md) on the same PC with a development database. Set `DAYLENS_WEB_URL=http://localhost:3000` and the Clerk development key pair on the server. Leave `DAYLENS_DEV_SIGN_IN`, PostHog and Sentry unset. From `v2/web/`, start it with `npm run dev -- --hostname localhost --port 3000`. Keep it running while testing.
+### Start the local dashboard
 
-Use `localhost` consistently for the server, browser and desktop so Clerk’s development redirects work.
+Use one trusted Windows x64 PC for the dashboard and desktop pilot. The dashboard runs on this PC without a hosting subscription. It needs Clerk and a PostgreSQL database. Other PCs and phones cannot reach this loopback server. Never distribute the server credentials to employee machines.
 
-Enable email codes and the Native API for `daylens://app` in Clerk. Provision an active sample member with the matching Clerk user ID and verified primary email. Sign-in still contacts Clerk.
+1. In GitHub Actions, open the successful **Web** run for the chosen commit, download `daylens-dashboard-windows-x64` and extract the whole archive. It includes Node. To build it yourself on Windows x64 with Node 24, run `npm ci` then `npm run package:local` from `v2/web/`. The output is `v2/web/.next/dashboard/`.
+2. Use a [migrated development database](../../v2/web/README.md) with a provisioned sample member whose Clerk user ID and verified primary email match. In the Clerk development instance, enable email codes and the Native API for `daylens://app`.
+3. In the trusted Windows user's profile, create `%LOCALAPPDATA%\Daylens Dashboard\.env`. Keep this file private, outside the extracted folder. Replace the placeholders below.
+4. Double-click `Daylens Dashboard.cmd`. The dashboard opens in a Microsoft Edge app window. If Edge is unavailable, open the local address printed in the console. Keep that console open while using Daylens. Press Ctrl+C in it to stop the server.
 
-In a separate PowerShell window, use the build steps above with `$env:DAYLENS_WEB_URL = 'http://localhost:3000'` and the matching `pk_test_` publishable key. Leave telemetry unset here too. HTTP requires a bare loopback origin on `127.0.0.1`, `localhost` or `[::1]`. The private installer is `build/enterprise/Daylens-Enterprise-local-<version>-win-x64.exe`.
+```dotenv
+DAYLENS_WEB_URL=http://localhost:3000
+DATABASE_URL=postgresql://<development connection>
+NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=pk_test_<publishable key>
+CLERK_SECRET_KEY=sk_test_<secret key>
+```
+
+The dashboard runs in production mode with the sample account picker disabled. Sign in with a work email and the code from Clerk. If the port is busy, close the program using it before starting the dashboard. Use `localhost` and the same port in both apps. An IP address changes the sign-in origin.
+
+### Connect the desktop
+
+Use the build steps above with `$env:DAYLENS_WEB_URL = 'http://localhost:3000'` and the same `pk_test_` publishable key. Keep the secret key and database URL out of the desktop build. The private installer is `build/enterprise/Daylens-Enterprise-local-<version>-win-x64.exe`.
 
 ## Enterprise analytics
 
-Analytics are off by default. Set both public variables in the Windows build environment and the Vercel build environment for `v2/web`. Use separate projects for testing and production.
+Analytics are off by default. For the portable dashboard, set both public variables in its private `.env` and restart the dashboard. For the desktop installer, set them at build time. Use separate projects for testing and production.
 
 - `NEXT_PUBLIC_POSTHOG_KEY` is the public project token beginning with `phc_`. Never use a personal API key.
 - `NEXT_PUBLIC_POSTHOG_HOST` is the project’s ingestion origin, either `https://eu.i.posthog.com` or `https://us.i.posthog.com`, without a trailing slash.
 
-Keep the variables set through packaging and verification. A missing or invalid pair disables delivery. To disable later, remove both and rebuild and replace the web and desktop deployments. Installed copies retain their original settings until replaced.
+A missing or invalid pair disables delivery. Changes to the desktop settings require a new installer.
 
 ### Before go-live
 
@@ -50,7 +64,7 @@ Use a provisioned test account and invented data. Verify the [capture requests](
 
 ## Enterprise error reports
 
-Sentry is independent of PostHog and off by default. Set `NEXT_PUBLIC_SENTRY_DSN` to the public Sentry Cloud project DSN in each build environment. Use dedicated test and production projects, disable IP storage in Sentry and check the event quota before enabling delivery. Keep the value unchanged through Windows packaging and verification. Remove it and replace the builds to disable delivery.
+Sentry is independent of PostHog and off by default. Set `NEXT_PUBLIC_SENTRY_DSN` to the public Sentry Cloud project DSN in the dashboard's private `.env` or in the desktop build environment. Use dedicated test and production projects, disable IP storage in Sentry and check the event quota before enabling delivery. After changing it, restart the dashboard or rebuild and replace the desktop installer, as appropriate.
 
 Reports use [Sentry envelopes](https://develop.sentry.dev/sdk/foundations/envelopes/) with fixed categories, an event ID and time, and the desktop version when available. Process exits include a known reason. Each reporter sends at most one event per category per minute. Delivery is best effort. An abrupt main-process or machine shutdown can leave no report. A stopped native helper is a health signal and does not prove a crash.
 
