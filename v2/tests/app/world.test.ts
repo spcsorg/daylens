@@ -124,7 +124,8 @@ test('the service runs the Node stand-in in its isolated world and shuts it down
 test('release startup strips every world override, including helper arguments; test packages keep them', () => {
   const w = makeWorld({ world: 'empty', now: TEST_NOW })
   worlds.push(w)
-  const overrides = ['DAYLENS_TEST_NOW', 'DAYLENS_V2_DATA_DIR', 'DAYLENS_SHELL_DIR', 'DAYLENS_HELPER', 'DAYLENS_HELPER_ARGS']
+  const overrides = ['DAYLENS_TEST_NOW', 'DAYLENS_V2_DATA_DIR', 'DAYLENS_SHELL_DIR', 'DAYLENS_HELPER', 'DAYLENS_HELPER_ARGS', 'DAYLENS_WINDOW_AT']
+  const env: NodeJS.ProcessEnv = { ...w.env, DAYLENS_WINDOW_AT: '0,-1050' }
   for (const testBuild of [false, true]) {
     const script = `
       import { registerHooks } from 'node:module'
@@ -139,9 +140,24 @@ test('release startup strips every world override, including helper arguments; t
       await import(${JSON.stringify(pathToFileURL(path.join(import.meta.dirname, '../../app/main/testEnv.ts')).href)})
       console.log(JSON.stringify(Object.fromEntries(${JSON.stringify(overrides)}.filter(k => process.env[k] !== undefined).map(k => [k, process.env[k]]))))`
     writeFileSync(path.join(w.root, 'package.json'), JSON.stringify({ daylensTestBuild: testBuild }))
-    const result = execFileSync(process.execPath, ['--input-type=module', '-e', script], { env: w.env, encoding: 'utf8' })
-    assert.deepEqual(JSON.parse(result), testBuild ? Object.fromEntries(overrides.map(k => [k, w.env[k]])) : {})
+    const result = execFileSync(process.execPath, ['--input-type=module', '-e', script], { env, encoding: 'utf8' })
+    assert.deepEqual(JSON.parse(result), testBuild ? Object.fromEntries(overrides.map(k => [k, env[k]])) : {})
   }
+})
+
+test('a window placement that is not "x,y" stops startup with a clear message', () => {
+  const w = makeWorld({ world: 'empty', now: TEST_NOW })
+  worlds.push(w)
+  const script = `
+    import { registerHooks } from 'node:module'
+    registerHooks({
+      resolve(s, c, next) { return s === 'electron' ? { url: 'test:electron', shortCircuit: true } : next(s, c) },
+      load(u, c, next) { return u === 'test:electron' ? { format: 'module', source: 'export const app = { isPackaged: false }', shortCircuit: true } : next(u, c) }
+    })
+    await import(${JSON.stringify(pathToFileURL(path.join(import.meta.dirname, '../../app/main/testEnv.ts')).href)})`
+  const run = spawnSync(process.execPath, ['--input-type=module', '-e', script], { env: { ...w.env, DAYLENS_WINDOW_AT: 'oops' }, encoding: 'utf8' })
+  assert.equal(run.status, 64)
+  assert.match(run.stderr, /DAYLENS_WINDOW_AT is not "x,y"/)
 })
 
 test('Windows shell data honours APPDATA so an isolated world never writes to the real profile', () => {
