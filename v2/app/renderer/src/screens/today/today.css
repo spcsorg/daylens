@@ -59,17 +59,28 @@
   margin-left: -4px;
 }
 
-/* An open hour is a sheet pulled out of the day: the hour on top, what was in it below. No top margin and no movement
-   of its own, so the hour's text stays where it was; only what opens rises in. */
+/* An open hour is a soft card in the day, as in an accordion: the hour on top, what was in it below. The hour's text
+   stays where it was; what's in it grows in below (Today.tsx), and the card's tone comes and goes with it. */
+.today-day > .hour-item {
+  border-radius: 12px;
+  transition: background-color 280ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
 .today-day > .hour-sheet {
   max-width: calc(680px + 24px);
-  margin: 0 -12px var(--space-12);
-  padding: 0 12px var(--space-8);
-  background: var(--bg-raised);
-  border-radius: 12px;
-  box-shadow:
-    0 0 0 1px var(--line),
-    var(--shadow-lift);
+  margin: 0 -12px;
+  padding: 0 12px;
+  background: var(--bg-subtle);
+}
+
+/* The card has its own tone, between the window and a hover, so hovers on it still read; app icons ring in it. */
+.today-day > .hour-sheet .hour-apps > span {
+  box-shadow: 0 0 0 1.5px var(--bg-subtle);
+}
+
+.today-day > .hour-sheet.closing {
+  background: transparent;
+  transition-duration: 160ms;
 }
 
 .hour-sheet > .hour {
@@ -82,6 +93,12 @@
   flex-direction: column;
   gap: var(--space-12);
   animation: rise var(--reveal) var(--ease);
+}
+
+.hour-open.folds {
+  box-sizing: border-box;
+  padding-bottom: var(--space-20);
+  animation: none;
 }
 
 .hour-open > p {

@@ -200,4 +200,5 @@ Onboarding is where Daylens wins or loses a user. It must feel effortless and po
 - An app this computer has no icon for (it isn't installed here, or the record came from another computer) is drawn as its initial on a tile, never an empty square.
 - Enterprise's day and week axes read in 12-hour time ("9 AM", "12 PM"), like the rest of Daylens.
 - When an hour's title changes after it first appeared, the new words write themselves in from left to right behind an amber caret. Nothing animates on first load.
+- Opening an hour on Today works like an accordion: the hour becomes a soft card and what's in it grows in below while it comes into focus, and the hour that was open folds away at the same time, its text gone first. Both take 280ms, eased out, with no overshoot. With reduced motion the open hour closes at once and what's in the new one fades in.
 - With reduced motion on, movement goes (slides, scales, the writing sweep) and fades and colour changes stay. Spinners keep turning. Ask shows the current step with a still window and text, and skips the Reports animation.

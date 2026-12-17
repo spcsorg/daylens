@@ -3,6 +3,7 @@ import type { MonthView, WeekView } from '../../../../shared/today.ts'
 import type { DayView, GapReason, HourRow, RecordingView, ShellState } from '../../../../shared/types.ts'
 import { act, useQuery } from '../../lib/api.ts'
 import { addDays, addMonths, clock, dateKey, duration, factsTitle, hourLabel, longDay, monthOf, monthTitle, parseKey, rangeTitle, shortDay, span, weekStart } from '../../lib/format.ts'
+import { ACCORDION, accordionFrames } from '../../ui/accordion.ts'
 import { CalendarPicker } from '../../ui/CalendarPicker.tsx'
 import { Button, IconButton, Segmented } from '../../ui/controls.tsx'
 import { Fade } from '../../ui/Fade.tsx'
@@ -153,13 +154,20 @@ function LeftOff({ today }: { today: string }) {
 }
 
 function HourItem({ h, day, stopped, open, onToggle, onMark }: { h: HourRow; day: DayView; stopped: boolean; open: boolean; onToggle: () => void; onMark: (name: string) => void }) {
+  // A closing hour keeps what's in it until it has folded away.
+  const [closing, setClosing] = useState(false)
+  const [wasOpen, setWasOpen] = useState(open)
+  if (open !== wasOpen) {
+    setWasOpen(open)
+    setClosing(!open)
+  }
   const kind = kindOf(h)
   const history = kind === 'filled' ? historyLines(h) : null
   const note = [history?.where, h.edited ? 'Edited' : null].filter(Boolean).join(' · ') || null
   const title = h.title ?? history?.title ?? (factsTitle(h) || 'No apps recorded')
   // Open, the hour and what's in it are one sheet pulled out of the day. The wrapper stays either way, so the hour keeps its focus.
   return (
-    <div className={open ? 'hour-item hour-sheet' : 'hour-item'}>
+    <div className={open ? 'hour-item hour-sheet' : closing ? 'hour-item hour-sheet closing' : 'hour-item'}>
       <Hour
         start={h.start_ms}
         kind={kind}
@@ -171,12 +179,13 @@ function HourItem({ h, day, stopped, open, onToggle, onMark }: { h: HourRow; day
         open={open}
         onToggle={onToggle}
       />
-      {open && <HourOpen start={h.start_ms} day={day} history={h.from_history} title={title} summary={h.summary ?? ''} onMark={onMark} />}
+      {(open || closing) && <HourOpen start={h.start_ms} day={day} history={h.from_history} title={title} summary={h.summary ?? ''} onMark={onMark} fold={open ? 'open' : 'close'} onClosed={() => setClosing(false)} />}
     </div>
   )
 }
 
-export function HourOpen({ start, day, history, title, summary, onMark }: { start: number; day: DayView; history: boolean; title: string; summary: string; onMark: (name: string) => void }) {
+/** What's in an hour. In the day's list it opens and closes as an accordion (`fold`); elsewhere it rises in. */
+export function HourOpen({ start, day, history, title, summary, onMark, fold, onClosed }: { start: number; day: DayView; history: boolean; title: string; summary: string; onMark: (name: string) => void; fold?: 'open' | 'close'; onClosed?: () => void }) {
   const { data } = useQuery({ q: 'hour', start_ms: start }, { live: true })
   const [edit, setEdit] = useState<{ title: string; summary: string; originalTitle: string; originalSummary: string } | null>(null)
   // The generated text can change while the editor is open. Only submit changes to the original draft.
@@ -220,9 +229,23 @@ export function HourOpen({ start, day, history, title, summary, onMark }: { star
   useLayoutEffect(() => {
     if (detail) onMark('hour_painted')
   }, [detail, onMark])
+  const shown = !!detail
+  useLayoutEffect(() => {
+    const el = root.current
+    if (!fold) return
+    const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    if (!el || !shown || (still && fold === 'close')) return void (fold === 'close' && onClosed?.())
+    el.style.overflow = 'hidden'
+    const a = el.animate(accordionFrames(el.offsetHeight, parseFloat(getComputedStyle(el).paddingBottom), fold === 'open', still), { duration: still ? ACCORDION.ms / 2 : ACCORDION.ms, easing: ACCORDION.easing, fill: fold === 'close' ? 'forwards' : 'none' })
+    void a.finished.then(() => (fold === 'close' ? onClosed?.() : (el.style.overflow = '')), () => {})
+    return () => {
+      a.cancel()
+      el.style.overflow = ''
+    }
+  }, [fold, shown])
   if (!detail) return <div className="hour-open" />
   return (
-    <div className="hour-open" ref={root}>
+    <div className={fold ? 'hour-open folds' : 'hour-open'} ref={root}>
       {edit ? (
         <form className="hour-editor" onSubmit={(e) => { e.preventDefault(); void save() }}>
           <label>What were you doing?<input autoFocus value={edit.title} maxLength={200} disabled={busy} onChange={(e) => setEdit({ ...edit, title: e.target.value })} /></label>
