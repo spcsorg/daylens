@@ -4,7 +4,8 @@
 import { createHash } from 'node:crypto'
 import type { MessagePortMain } from 'electron'
 import { anthropicApi, ASK_EFFORT, ASK_MODEL } from '../../retrieval/anthropicApi.ts'
-import { ask, AskError, type AskResult } from '../../retrieval/ask.ts'
+import { ask, AskError, type AskModel, type AskResult } from '../../retrieval/ask.ts'
+import { claudeCli } from '../../retrieval/claudeCli.ts'
 import { AssistantStore } from '../../retrieval/assistantStore.ts'
 import type { Reader } from '../../retrieval/reader.ts'
 import type { productEvents } from '../shared/productEvents.ts'
@@ -15,13 +16,14 @@ import { parseEarlier, type Earlier } from '../shared/conversation.ts'
 const LIMITS = { maxHours: 12, maxSources: 40, perGroup: 8 }
 const TIMEOUT_MS = 60_000
 
-let key: string | null = null
+let model: AskModel | null = null
 let log: AssistantStore | null = null
 // The same question after the same conversation, asked again before anything new is recorded or deleted, gets the answer it got before.
 const answered = new Map<string, { state: string; result: AskResult }>()
 
-export function setKey(k: string | null): void {
-  key = k
+export function setModel(key: string | null, claude?: string): void {
+  const opts = { timeoutMs: TIMEOUT_MS, effort: ASK_EFFORT } as const
+  model = claude ? claudeCli({ ...opts, command: claude, model: ASK_MODEL }) : key ? anthropicApi(ASK_MODEL, { ...opts, apiKey: key }) : null
   answered.clear()
 }
 
@@ -52,7 +54,7 @@ export async function answer(file: string, finder: Reader, port: MessagePortMain
       {
         reader: finder,
         now: () => q.asked_at,
-        model: key ? anthropicApi(ASK_MODEL, { apiKey: key, timeoutMs: TIMEOUT_MS, effort: ASK_EFFORT }) : null,
+        model,
         log: {
           recordRead: (r, mark) => store.recordRead(r, mark),
           recordUsage: (u) => {

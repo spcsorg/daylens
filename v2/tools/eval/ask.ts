@@ -1,7 +1,7 @@
 // Ask's evaluation: questions about the invented seed day, each asked twice through the real pipeline, every answer
 // graded for how a person would want to hear it. Ask changes merge only when every question passes.
 // Usage: DAYLENS_TEST_ANTHROPIC_API_KEY=… node tools/eval/ask.ts [--seed <dir> --now <ISO time>] [--only <question number>]
-//   [--model <id>] [--effort <level>]
+//   [--model <id>] [--effort <level>] [--claude-cli instead of a key, including for grading]
 // Prints JSON (every answer, what it cites, a pass or fail per rule) and exits non-zero on any failure.
 import { execFileSync } from 'node:child_process'
 import { mkdtempSync } from 'node:fs'
@@ -11,6 +11,7 @@ import { parseArgs } from 'node:util'
 import { DB_FILE } from '../../capture/store.ts'
 import { anthropicClient, type ApiOptions } from '../../engine/backends.ts'
 import { anthropicApi, ASK_EFFORT, ASK_MODEL } from '../../retrieval/anthropicApi.ts'
+import { claudeCli, claudeClient } from '../../retrieval/claudeCli.ts'
 import { ask, type AskResult, type Citation, type Visual } from '../../retrieval/ask.ts'
 import { openReadOnly, Reader } from '../../retrieval/reader.ts'
 
@@ -111,10 +112,11 @@ function evalNow(): number {
 
 async function main(): Promise<void> {
   const { values } = parseArgs({
-    options: { seed: { type: 'string' }, now: { type: 'string' }, only: { type: 'string' }, effort: { type: 'string', default: ASK_EFFORT }, model: { type: 'string', default: ASK_MODEL } },
+    options: { 'claude-cli': { type: 'boolean' }, seed: { type: 'string' }, now: { type: 'string' }, only: { type: 'string' }, effort: { type: 'string', default: ASK_EFFORT }, model: { type: 'string', default: ASK_MODEL } },
   })
-  const apiKey = process.env.DAYLENS_TEST_ANTHROPIC_API_KEY
-  if (!apiKey) throw new Error('set DAYLENS_TEST_ANTHROPIC_API_KEY')
+  const cli = values['claude-cli']
+  const apiKey = cli ? '' : process.env.DAYLENS_TEST_ANTHROPIC_API_KEY ?? ''
+  if (!cli && !apiKey) throw new Error('set DAYLENS_TEST_ANTHROPIC_API_KEY')
   if (values.seed && values.now === undefined) throw new Error('--seed needs --now, the time it was seeded as')
   const now = values.now !== undefined ? Date.parse(values.now) : evalNow()
   if (!Number.isFinite(now)) throw new Error('--now must be a time')
@@ -122,15 +124,21 @@ async function main(): Promise<void> {
   if (!values.seed) execFileSync(process.execPath, [path.join(import.meta.dirname, '../../app/tools/seed.ts'), '--data-dir', dir, '--world', 'bakery', '--now', new Date(now).toISOString()], { stdio: 'ignore' })
   const reader = new Reader(openReadOnly(path.join(dir, DB_FILE)))
   const effort = values.effort as ApiOptions['effort']
-  const model = anthropicApi(values.model, { apiKey, timeoutMs: 60_000, effort })
-  const grader = anthropicClient(GRADER, { apiKey, timeoutMs: 120_000, effort: 'high' })
+  const model = cli ? claudeCli({ command: 'claude', model: values.model, timeoutMs: 60_000, effort }) : anthropicApi(values.model, { apiKey, timeoutMs: 60_000, effort })
+  const grader = cli ? claudeClient({ command: 'claude', model: GRADER, timeoutMs: 120_000, effort: 'high' }) : anthropicClient(GRADER, { apiKey, timeoutMs: 120_000, effort: 'high' })
   const log = { recordRead: () => 1, recordUsage: () => 1 }
   const picked = values.only ? [QUESTIONS[Number(values.only) - 1]!] : QUESTIONS
 
   const results = await Promise.all(
     picked.map(async (item) => {
-      const runs: ReturnType<typeof run>[] = []
-      for (let i = 0; i < REPEATS; i++) runs.push(await ask(item.q, { reader, model, log, now: () => now }, LIMITS).then(run, (e: Error) => ({ text: `(error: ${e.message})`, sources: [], visual: 'none', visual_kind: null })))
+      const runs: (ReturnType<typeof run> & { first_statement_ms: number | null; latency_ms: number })[] = []
+      for (let i = 0; i < REPEATS; i++) {
+        const start = performance.now()
+        let first_statement_ms: number | null = null
+        const onStatement = () => { first_statement_ms ??= Math.round(performance.now() - start) }
+        const answer = await ask(item.q, { reader, model, log, onStatement, now: () => now }, LIMITS).then(run, (e: Error) => ({ text: `(error: ${e.message})`, sources: [], visual: 'none', visual_kind: null }))
+        runs.push({ ...answer, first_statement_ms, latency_ms: Math.round(performance.now() - start) })
+      }
       const r = await grader({ system: ASK_GRADER_PROMPT, message: JSON.stringify({ today: new Date(now).toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' }), question: item.q, kind: item.kind, expect: item.expect, answers: runs.map((x) => ({ text: x.text, visual: x.visual })) }), schema: GRADE_SCHEMA })
       const g = JSON.parse(r.text ?? '{}') as Grade
       const fits = visualFits(item.kind, runs)
