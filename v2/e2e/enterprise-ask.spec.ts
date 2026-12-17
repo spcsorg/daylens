@@ -218,3 +218,61 @@ test('a follow-up carries every exchange before it, whole, and a cited hour open
     await close(d)
   }
 })
+
+test('Ask follows the reader and shows the first sentence before the next paint', async () => {
+  const d = await launch()
+  try {
+    await sized(d, FIGMA)
+    const panel = d.window.getByRole('complementary', { name: 'Ask Daylens' })
+    const field = panel.getByRole('textbox', { name: 'Ask Daylens' })
+    await expect(field).toBeVisible()
+    const reader = await d.app.evaluateHandle(({ MessageChannelMain, BrowserWindow }) => {
+      const { port1, port2 } = new MessageChannelMain()
+      const question = new Promise<{ id: number; query: { ask_id: number } }>(resolve => {
+        port1.on('message', ({ data }) => {
+          if (data.query.q === 'ask') resolve(data)
+        })
+      })
+      port1.start()
+      BrowserWindow.getAllWindows()[0]!.webContents.postMessage('reader-port', null, [port2])
+      return { port: port1, question }
+    })
+    await field.fill('What did I write this morning?')
+    await field.press('Enter')
+    const motion = panel.locator('.ask-motion')
+    const status = panel.getByRole('status')
+    await expect(status).toHaveText('Working out your question')
+    await expect(motion.locator('[data-active=true]')).toHaveText('Working out your question')
+    await expect(motion).toHaveAttribute('aria-hidden', 'true')
+    await reader.evaluate(async ({ port, question }) => port.postMessage({ e: 'ask_reading', ask_id: (await question).query.ask_id }))
+    await expect(status).toHaveText('Reading your day')
+    await expect(motion.locator('[data-active=true]')).toHaveText('Reading your day')
+    await d.window.emulateMedia({ reducedMotion: 'reduce' })
+    expect(await motion.evaluate(el => el.getAnimations({ subtree: true }).length)).toBe(0)
+
+    const firstPaint = await d.window.evaluateHandle(() => {
+      const { daylens } = window as unknown as { daylens: { onReader(fn: (event: { e: string }) => void): () => void } }
+      return { text: new Promise(resolve => {
+        const off = daylens.onReader(event => {
+          if (event.e !== 'ask') return
+          off()
+          requestAnimationFrame(() => resolve(document.querySelector('.ask-sentence')?.textContent?.trim()))
+        })
+      }) }
+    })
+    const text = 'You wrote the pricing memo.'
+    await reader.evaluate(async ({ port, question }, text) => {
+      port.postMessage({ e: 'ask', ask_id: (await question).query.ask_id, statement: { text, cites: [] } })
+    }, text)
+    expect(await firstPaint.evaluate(paint => paint.text)).toBe(text)
+    await expect(status).toHaveText('Writing')
+    await expect(motion.locator('.ask-mark.writing')).toBeVisible()
+    await reader.evaluate(async ({ port, question }) => port.postMessage({ id: (await question).id, ok: true, result: { kind: 'withdrawn' } }))
+    await expect(motion).toHaveCount(0)
+    await expect(status).toBeEmpty()
+    await expect(panel).not.toContainText(text)
+    expect(takeErrors(d)).toEqual([])
+  } finally {
+    await close(d)
+  }
+})

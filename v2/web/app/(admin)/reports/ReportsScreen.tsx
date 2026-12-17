@@ -1,5 +1,6 @@
 "use client";
 
+import { AskMotion } from "../../../../app/renderer/src/screens/ask/AskMotion";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { askReports, type Answer } from "@/lib/data/askReports";
@@ -124,6 +125,7 @@ export function ReportsScreen({ data, now, team, client, initialAsk }: Props) {
   const [sort, setSort] = useState<Sort>("seconds");
   const [dir, setDir] = useState("desc");
   const [open, setOpen] = useState(initialAsk);
+  const [answered, setAnswered] = useState(false);
   const [question, setQuestion] = useState("");
   const [exporting, setExporting] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -160,6 +162,7 @@ export function ReportsScreen({ data, now, team, client, initialAsk }: Props) {
   function toggleAsk() {
     if (!open) params.set("ask", "1");
     window.history.replaceState(null, "", "/reports?" + params);
+    setAnswered(false);
     setOpen(!open);
     if (open) requestAnimationFrame(() => askButton.current?.focus());
   }
@@ -172,6 +175,7 @@ export function ReportsScreen({ data, now, team, client, initialAsk }: Props) {
   function ask(text: string) {
     if (!text.trim()) return;
     void webEvent("reports_asked");
+    setAnswered(true);
     setQuestions((list) => [...list, text.trim()]);
     setQuestion("");
   }
@@ -262,7 +266,11 @@ export function ReportsScreen({ data, now, team, client, initialAsk }: Props) {
       </div>
       {open && (
         <aside id="report-ask" aria-label="Ask Daylens">
-          <header><h2>Ask Daylens</h2><button className="icon-btn" aria-label="Close Ask Daylens" onClick={toggleAsk}><Icon name="sidebar" /></button></header>
+          <header>
+            <h2>Ask Daylens</h2>
+            {answered && <AskMotion key={chat.length} stage="answered" />}
+            <button className="icon-btn" aria-label="Close Ask Daylens" onClick={toggleAsk}><Icon name="sidebar" /></button>
+          </header>
           <div ref={messages} className="report-messages" role="log" aria-label="Report conversation">
             {!chat.length && <>
               <p>Ask about the two weeks in this report.</p>
@@ -273,7 +281,7 @@ export function ReportsScreen({ data, now, team, client, initialAsk }: Props) {
             {chat.map(({ question, answer }, i) => (
               <div key={i}>
                 <p className="report-question">{question}</p>
-                <p>{answer.text}</p>
+                <p className={answered && i === chat.length - 1 ? "report-reply" : undefined}>{answer.text}</p>
                 <AnswerView answer={answer} />
                 {answer.client && <Link href={filterBy(answer.client.id ?? "unattributed")} onClick={toggleAsk}>Filter by {answer.client.name}</Link>}
                 {i === chat.length - 1 && <>
