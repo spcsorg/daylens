@@ -13,7 +13,7 @@ export function AppIcon({ id, name, size = 20 }: { id: string | null; name?: str
   const [failed, setFailed] = useState(false)
   if (!id || failed)
     return (
-      <span className="app-icon blank" style={{ width: size, height: size, fontSize: Math.round(size * 0.56) }}>
+      <span className="app-icon blank" aria-hidden="true" style={{ width: size, height: size, fontSize: Math.round(size * 0.56) }}>
         {monogram(name ?? id)}
       </span>
     )

@@ -95,6 +95,9 @@ test('Today: the day as a timeline up to now, the day switcher, Week, and Ask Da
   const timeline = main().getByRole('region', { name: 'Timeline' })
   await expect(timeline.getByRole('img', { name: 'Now' })).toBeVisible()
   await expect(timeline).toContainText('Answered the Thursday review notes')
+  // An app's initial stands in for its icon, so like the icon it stays out of the hour's accessible name.
+  await expect(timeline.locator('.app-icon.blank').first()).toBeVisible()
+  await expect(timeline.locator('.app-icon.blank:not([aria-hidden="true"])')).toHaveCount(0)
 
   await titlebar().getByRole('button', { name: 'Previous day' }).click()
   await expect(main().getByRole('heading', { level: 1 })).not.toHaveText(day.title)
