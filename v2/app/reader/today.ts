@@ -1,6 +1,6 @@
 // Today's reads: an open hour, where you left off, the week and the month.
 import type { Source } from '../shared/types.ts'
-import type { HourDetail, MonthView, TodayQuery, WeekView } from '../shared/today.ts'
+import type { DayPiece, HourDetail, MonthView, TodayQuery, WeekBlock, WeekView } from '../shared/today.ts'
 import { HOUR_MS, dateOf, factsTitle, hourStarts, startOf, type Handlers, type Reader, type Span } from './queries.ts'
 
 export function hour(r: Reader, startMs: number): HourDetail {
@@ -47,6 +47,32 @@ export function leftOff(r: Reader): Source[] {
   return r.sources(picked, picked).map((s) => ({ ...s, ms: 0 })).sort((a, b) => b.last_ms - a.last_ms)
 }
 
+/** An hour's block for each hour from `from` to `to` with anything in it: its written title, or its facts' title. */
+function blocks(r: Reader, from: number, to: number, spans: readonly Span[]): WeekBlock[] {
+  const visits = r.visits(from, to)
+  const written = r.writtenHours(from, to)
+  const out: WeekBlock[] = []
+  for (const h of hourStarts(from, to)) {
+    const live = r.facts(spans.filter((x) => x.e > h && x.s < h + HOUR_MS).map((x) => ({ ...x, s: Math.max(x.s, h), e: Math.min(x.e, h + HOUR_MS) })))
+    const f = r.withVisits(live, visits.filter((v) => v.t >= h && v.t < h + HOUR_MS))
+    const w = written.get(h)
+    if (f.apps.length === 0 && !w) continue
+    out.push({ start_ms: h, title: w?.title ?? factsTitle(f.apps), ms: live.total_ms, written: w?.title != null })
+  }
+  return out
+}
+
+/** A day's three longest pieces of work: its blocks gathered by title, longest first (ties keep the order they first appeared in), each opening at its first hour. */
+function dayPieces(day: readonly WeekBlock[]): DayPiece[] {
+  const byTitle = new Map<string, DayPiece>()
+  for (const b of day) {
+    const p = byTitle.get(b.title)
+    if (p) p.ms += b.ms
+    else byTitle.set(b.title, { title: b.title, ms: b.ms, start_ms: b.start_ms })
+  }
+  return [...byTitle.values()].sort((a, b) => b.ms - a.ms).slice(0, 3)
+}
+
 export function week(r: Reader, start: string): WeekView {
   const now = r.now()
   const days: WeekView['days'] = []
@@ -61,17 +87,7 @@ export function week(r: Reader, start: string): WeekView {
     }
     const spans = r.spans(from, to)
     all.push(...spans)
-    const visits = r.visits(from, to)
-    const written = r.writtenHours(from, to)
-    const blocks: WeekView['days'][number]['blocks'] = []
-    for (const h of hourStarts(from, to)) {
-      const live = r.facts(spans.filter((x) => x.e > h && x.s < h + HOUR_MS).map((x) => ({ ...x, s: Math.max(x.s, h), e: Math.min(x.e, h + HOUR_MS) })))
-      const f = r.withVisits(live, visits.filter((v) => v.t >= h && v.t < h + HOUR_MS))
-      const w = written.get(h)
-      if (f.apps.length === 0 && !w) continue
-      blocks.push({ start_ms: h, title: w?.title ?? factsTitle(f.apps), ms: live.total_ms, written: w?.title != null })
-    }
-    days.push({ date, total_ms: r.facts(spans).total_ms, blocks })
+    days.push({ date, total_ms: r.facts(spans).total_ms, blocks: blocks(r, from, to, spans) })
   }
   const apps = r.appTotals(all)
   return { start, days, apps, total_ms: apps.reduce((n, a) => n + a.ms, 0), first_day: r.firstDay(), today: dateOf(now) }
@@ -89,10 +105,7 @@ export function month(r: Reader, month: string): MonthView {
     const to = Math.min(startOf(first, i + 1), now)
     const spans = to > from ? r.spans(from, to) : []
     all.push(...spans)
-    const apps = r.appTotals(spans)
-    const total = apps.reduce((n, a) => n + a.ms, 0)
-    for (const v of to > from ? r.visits(from, to) : []) if (!apps.some((a) => a.id === v.app_id)) apps.push({ id: v.app_id, name: v.app_name, ms: 0 })
-    days.push({ date, total_ms: total, apps })
+    days.push({ date, total_ms: r.appTotals(spans).reduce((n, a) => n + a.ms, 0), pieces: to > from ? dayPieces(blocks(r, from, to, spans)) : [] })
   }
   const apps = r.appTotals(all)
   return { month, days, apps, total_ms: apps.reduce((n, a) => n + a.ms, 0), first_day: r.firstDay(), today: dateOf(now) }

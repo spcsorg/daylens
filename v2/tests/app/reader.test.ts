@@ -164,6 +164,32 @@ test('in the week, an hour AI has not written counts as written only once the pe
   r.close()
 })
 
+test('in the month, a day carries its longest pieces of work, each opening at its first hour', async () => {
+  resetSeq()
+  const r = rig()
+  work(r, T0 + 9 * HOUR, [
+    [sheets, 'Flour costs', 60],
+    [sheets, 'Flour costs', 50],
+    [notes, 'Delivery list', 20],
+    [notes, 'Order list', 40],
+  ])
+  r.clock.t = T0 + 12 * HOUR + 10 * MIN
+  r.storage.start()
+  await r.storage.derivationSettled()
+  for (const [h, title] of [[9, 'Costed the bakery order'], [10, 'Costed the bakery order']] as const) {
+    r.storage.writeHour({ start_wall_ms: T0 + h * HOUR, tz: 'Example/Town', status: 'written', title }, r.storage.hourBasis(T0 + h * HOUR))
+  }
+  const { reader, db } = readOnly(r)
+  const day = today.month(reader, DAY.slice(0, 7)).days.find((d) => d.date === DAY)!
+  assert.deepEqual(day.pieces.map((p) => [p.title, Math.round(p.ms / MIN), (p.start_ms - T0) / HOUR]), [
+    ['Costed the bakery order', 120, 9],
+    ['Notes', 50, 11],
+  ])
+  assert.deepEqual(today.month(reader, DAY.slice(0, 7)).days.find((d) => d.date === '2026-10-15')!.pieces, [])
+  db.close()
+  r.close()
+})
+
 test('a corrected hour whose recorded part was deleted keeps its title and Edited mark on Today, inside the day or at its end', async () => {
   resetSeq()
   const r = rig()

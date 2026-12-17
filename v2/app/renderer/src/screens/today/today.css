@@ -239,58 +239,262 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Month */
-.month-head {
+/* Month: each recorded day a folder of its longest pieces of work, measured from the reference clip in folder units
+   (the folder is 367 wide), so it scales with its cell. */
+.month-frame {
+  /* Room for the first row's cards to fan up. */
+  padding-top: 3%;
+}
+
+.month-head,
+.month {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
+  column-gap: var(--space-16);
 }
 
 .month-dow {
   font: var(--caption);
   color: var(--text-3);
-  padding: 0 var(--space-8) var(--space-6);
+  padding-bottom: var(--space-8);
 }
 
 .month {
-  display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
-  border-top: 1px solid var(--line);
-  border-left: 1px solid var(--line);
+  row-gap: var(--space-20);
 }
 
 .month-day {
-  border-right: 1px solid var(--line);
-  border-bottom: 1px solid var(--line);
-  min-height: 92px;
-  padding: var(--space-8);
+  container-type: inline-size;
+  position: relative;
+  aspect-ratio: 367 / 294;
+  z-index: 0;
+  /* A folder that was lifted stays above its neighbours until its cards have folded back. */
+  transition: z-index 0s 620ms;
+}
+
+.month-day:has(> [data-lifted]) {
+  z-index: 2;
+  transition: none;
+}
+
+.month-plain {
+  width: 100%;
+  height: 100%;
+  border-radius: calc(100cqw * 22 / 367);
+  background: var(--bg-subtle);
+  font: var(--label);
+  color: var(--text-2);
   text-align: left;
+  vertical-align: top;
+  padding: var(--space-8) var(--space-12);
   display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  min-width: 0;
+  align-items: flex-start;
   transition: background-color var(--quick) var(--ease);
 }
 
-.month-day:hover:not(:disabled) {
+.month-plain:hover:not(:disabled) {
   background: var(--bg-hover);
 }
 
-.month-day .n {
-  font: var(--label);
+.month-plain:disabled {
+  background: none;
+  color: var(--text-3);
 }
 
-.month-day.today .n {
+.month-plain.today {
   color: var(--accent);
 }
 
-.month-day .t {
+.df-shapes {
+  position: absolute;
+}
+
+.day-folder {
+  --u: calc(100cqw / 367);
+  position: absolute;
+  inset: 0;
+  isolation: isolate;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.df-base,
+.df-back,
+.df-cards,
+.df-shadow {
+  position: absolute;
+  inset: 0;
+  border-radius: calc(22 * var(--u));
+}
+
+.df-base {
+  z-index: 1;
+}
+
+.df-base:focus-visible,
+.df-card:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
+}
+
+.df-shadow {
+  inset: calc(244 * var(--u)) calc(31 * var(--u)) calc(1 * var(--u));
+  background: rgb(20 22 25 / 0.18);
+  filter: blur(calc(18 * var(--u)));
+  transform: translateY(calc(13 * var(--u)));
+}
+
+.df-back {
+  clip-path: url(#df-back);
+  background: linear-gradient(165deg, color-mix(in srgb, var(--text) 9%, var(--bg-window)), color-mix(in srgb, var(--text) 20%, var(--bg-window)));
+  box-shadow: inset 0 1px 2px rgb(255 255 255 / 0.5);
+}
+
+.df-cards {
+  z-index: 2;
+  pointer-events: none;
+  /* Cards rise and spread out of the pocket but never show below it. */
+  clip-path: inset(-100cqw -60cqw calc(8 * var(--u)));
+}
+
+.df-card {
+  position: absolute;
+  top: 0;
+  left: calc(31 * var(--u));
+  width: calc(305 * var(--u));
+  height: calc(202 * var(--u));
+  border-radius: calc(16 * var(--u));
+  padding: calc(16 * var(--u)) calc(18 * var(--u));
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: var(--space-2);
+  overflow: hidden;
+  text-align: left;
+  color: var(--text);
+  background: color-mix(in srgb, var(--work) 16%, var(--bg-raised));
+  box-shadow: 0 2px 5px rgb(20 22 25 / 0.07), 0 6px 17px rgb(20 22 25 / 0.12), inset 0 0 0 1px color-mix(in srgb, var(--work) 22%, transparent);
+  will-change: transform;
+}
+
+.df-card.work-1 {
+  --work: var(--work-1);
+}
+
+.df-card.work-2 {
+  --work: var(--work-2);
+}
+
+.df-card.work-3 {
+  --work: var(--work-3);
+}
+
+.day-folder[data-open] .df-card {
+  pointer-events: auto;
+}
+
+/* At rest only the cards' edges show above the lip; their words come up as the folder lifts. */
+.df-card > span {
+  opacity: 0;
+  transition: opacity var(--reveal) var(--ease);
+}
+
+.day-folder[data-lifted] .df-card > span {
+  opacity: 1;
+}
+
+.df-card-title.fade-end {
+  font: var(--caption-strong);
+  white-space: normal;
+  max-height: 32px;
+}
+
+.df-card-meta {
+  font: var(--caption);
+  color: var(--text-2);
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.df-face {
+  position: absolute;
+  inset: calc(88 * var(--u)) 0 0;
+  z-index: 3;
+  pointer-events: none;
+  transform-origin: 50% 100%;
+  will-change: transform;
+}
+
+.df-glass,
+.df-face svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.df-glass {
+  clip-path: url(#df-face);
+  pointer-events: auto;
+  backdrop-filter: blur(calc(26 * var(--u))) saturate(135%);
+  background: linear-gradient(color-mix(in srgb, var(--bg-window) 44%, transparent), color-mix(in srgb, var(--bg-window) 72%, transparent) 54%, color-mix(in srgb, var(--bg-window) 90%, transparent) 94%);
+}
+
+.df-face svg {
+  pointer-events: none;
+}
+
+.df-label {
+  position: absolute;
+  left: calc(26 * var(--u));
+  top: calc(40 * var(--u));
+  display: flex;
+  flex-direction: column;
+  pointer-events: none;
+}
+
+.df-n {
+  font: var(--heading);
+}
+
+.day-folder.today .df-n {
+  color: var(--accent);
+}
+
+.df-t {
   font: var(--caption);
   color: var(--text-2);
 }
 
-.month-day .w {
-  font: var(--caption);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+/* In narrow windows the text keeps its size and the folder gives up lines: the time beside the date, and the cards'
+   titles without their hour. */
+@container (width < 110px) {
+  .df-label {
+    flex-direction: row;
+    align-items: baseline;
+    gap: var(--space-6);
+  }
+
+  .df-card {
+    padding: var(--space-4) var(--space-6);
+  }
+
+  .df-card-meta {
+    display: none;
+  }
+}
+
+@container (width < 80px) {
+  .df-card-title.fade-end {
+    white-space: nowrap;
+    max-height: 16px;
+  }
+}
+
+:root[data-theme='dark'] .df-back {
+  box-shadow: inset 0 1px 1px rgb(255 255 255 / 0.12);
+}
+
+:root[data-theme='dark'] .df-face svg {
+  opacity: 0.35;
 }
