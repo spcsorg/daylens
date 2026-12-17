@@ -12,13 +12,12 @@ import { pulse } from '../../ui/motion.ts'
 import { useToast } from '../../ui/overlays.tsx'
 import { errorText } from '../../ui/status.tsx'
 import { KeyForm } from '../settings/AiTab.tsx'
+import { AskMotion, SAYS } from './AskMotion.tsx'
 import { beginTurn, corrected, type Turn } from './thread.ts'
 import { AnswerVisual, dayWord, FoundCard, opened } from './Visual.tsx'
 import './ask.css'
 
 const TRY = ['What did I do this morning?', 'What did I work on yesterday afternoon?', 'What took most of my time yesterday?']
-// A new statement waits this long after the one before, so a burst still arrives one by one.
-const PACE_MS = 220
 
 // The thread lives outside the screen, so an answer still lands while another screen is open.
 let turns: Turn[] = []
@@ -72,23 +71,6 @@ async function send(ask: string | Turn, editDate?: string | null): Promise<void>
   }
 }
 
-/** How many of `total` items to show: one more every PACE_MS until all are out. */
-function usePaced(total: number): number {
-  const [shown, setShown] = useState(total)
-  const first = useRef(true)
-  useEffect(() => {
-    // An answer already in the thread when the screen opens shows at once.
-    if (first.current) {
-      first.current = false
-      return
-    }
-    if (shown >= total) return void (shown > total && setShown(total))
-    const t = setTimeout(() => setShown((n) => n + 1), shown === 0 ? 0 : PACE_MS)
-    return () => clearTimeout(t)
-  }, [shown, total])
-  return Math.min(shown, total)
-}
-
 export function Ask({ onOpenHour }: { onOpenHour: (start: number) => void }) {
   return (
     <div className="ask">
@@ -126,12 +108,15 @@ export function Conversation({ onOpenHour, suggestionCount, sendIcon, editDate }
   const lastNoKey = thread.findLast((t) => t.result?.kind === 'search_only')
   // Screen readers hear each step from a region that is always there; one inserted with its first words isn't read.
   const last = thread.at(-1)
-  const step = !last || last.result || last.error || last.stale ? null : last.streamed.length > 0 ? 'writing' : last.reading ? 'reading' : 'thinking'
+  const step = last && stageOf(last)
   useEffect(() => {
     const el = scroller.current
     const content = el?.firstElementChild
     if (!el || !content) return
-    const follow = new ResizeObserver(() => pinned.current && el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' }))
+    const reduced = matchMedia('(prefers-reduced-motion: reduce)')
+    const follow = new ResizeObserver(() => {
+      if (pinned.current) el.scrollTo({ top: el.scrollHeight, behavior: reduced.matches ? 'instant' : 'smooth' })
+    })
     follow.observe(content)
     return () => follow.disconnect()
   }, [started])
@@ -244,39 +229,37 @@ function EditExchange({ turn, date }: { turn: Turn; date: string | null | undefi
   )
 }
 
+function stageOf(turn: Turn) {
+  if (turn.edit || turn.result || turn.error || turn.stale) return null
+  return turn.streamed.length ? 'writing' : turn.reading ? 'reading' : 'thinking'
+}
+
 function Exchange({ turn, onOpenHour, onRetry }: { turn: Turn; onOpenHour: (start: number) => void; onRetry: () => void }) {
   const r = turn.result
   // The whole answer replaces what streamed: a statement can be withdrawn by a deletion made while Daylens answered.
   const statements = r ? (r.kind === 'answer' ? r.statements : []) : turn.streamed
+  const stage = stageOf(turn)
   const error = r?.kind === 'failed' ? askFailure(r.message) : turn.error
-  const shown = usePaced(statements.length)
-  const done = r !== null || turn.error !== null || turn.stale
-  const settled = done && shown === statements.length
   return (
     <div className="ask-exchange">
       <div className="bubble mine">{turn.question}</div>
-      {shown > 0 && (
-        <div className="bubble theirs">
-          {statements.slice(0, shown).map((s, i) => (
+      {statements.length > 0 && (
+        <div className="bubble theirs ask-reply">
+          {statements.map((s, i) => (
             <span className="ask-sentence" key={i}>
               {s.text}{' '}
             </span>
           ))}
-          {!settled && <Mark stage="writing" />}
         </div>
       )}
-      {shown === 0 && !settled && (
-        <div className="bubble theirs ask-waiting">
-          <Mark stage={turn.reading ? 'reading' : 'thinking'} />
-        </div>
-      )}
-      {settled && turn.stale && (
+      {stage && <AskMotion stage={stage} />}
+      {turn.stale && (
         <div className="bubble theirs">
           Your record changed. Ask again.{' '}
           <button type="button" className="link" onClick={onRetry}>Try again</button>
         </div>
       )}
-      {settled && error && (
+      {error && (
         <div className="bubble theirs problem" role="alert">
           {error}{' '}
           <button type="button" className="link" onClick={onRetry}>
@@ -284,10 +267,10 @@ function Exchange({ turn, onOpenHour, onRetry }: { turn: Turn; onOpenHour: (star
           </button>
         </div>
       )}
-      {settled && r?.kind === 'no_answer' && <div className="bubble theirs">{r.missing ?? 'Your record doesn’t show that.'}</div>}
-      {settled && r?.kind === 'withdrawn' && <div className="bubble theirs">What answered this was just deleted, so there’s nothing left to show.</div>}
-      {settled && (r?.kind === 'search_only' || r?.kind === 'failed') && <FoundCard results={r.results} onOpenHour={onOpenHour} />}
-      {settled && r?.kind === 'answer' && (
+      {r?.kind === 'no_answer' && <div className="bubble theirs">{r.missing ?? 'Your record doesn’t show that.'}</div>}
+      {r?.kind === 'withdrawn' && <div className="bubble theirs">What answered this was just deleted, so there’s nothing left to show.</div>}
+      {(r?.kind === 'search_only' || r?.kind === 'failed') && <FoundCard results={r.results} onOpenHour={onOpenHour} />}
+      {r?.kind === 'answer' && (
         <>
           {r.visual && <AnswerVisual visual={r.visual} onOpenHour={onOpenHour} />}
           <Sources statements={r.statements} visual={r.visual} onOpenHour={onOpenHour} />
@@ -295,32 +278,6 @@ function Exchange({ turn, onOpenHour, onRetry }: { turn: Turn; onOpenHour: (star
         </>
       )}
     </div>
-  )
-}
-
-const SAYS = { thinking: 'Working out your question', reading: 'Reading your day', writing: 'Writing' }
-
-/**
- * Daylens's window, moving with what Ask is doing: its dots gather while the question is worked out, a line scans it
- * while Ask Daylens reads the record, and lines write into it while the answer arrives.
- */
-function Mark({ stage }: { stage: keyof typeof SAYS }) {
-  return (
-    <svg className={`ask-mark ${stage}`} viewBox="0 0 24 20" role="img" aria-label={SAYS[stage]}>
-      <rect className="frame" x="1" y="1" width="22" height="18" rx="4" />
-      <path className="frame" d="M1 6.5h22" />
-      <g>
-        <circle className="dot" cx="5" cy="3.75" r="1.3" />
-        <circle className="dot" cx="8.5" cy="3.75" r="1.3" />
-        <circle className="dot" cx="12" cy="3.75" r="1.3" />
-      </g>
-      <rect className="scan" x="4" y="9" width="16" height="1.6" rx="0.8" />
-      <g>
-        <rect className="line" x="4" y="9.5" width="16" height="1.6" rx="0.8" />
-        <rect className="line" x="4" y="12.5" width="12" height="1.6" rx="0.8" />
-        <rect className="line" x="4" y="15.5" width="8" height="1.6" rx="0.8" />
-      </g>
-    </svg>
   )
 }
 

@@ -1,0 +1,241 @@
+.ask-motion {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  width: min(100%, 328px);
+  padding: 12px 12px 50px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--ent-chrome, var(--bg-subtle));
+  color: var(--text);
+  font: var(--label);
+}
+
+.ask-phase {
+  display: grid;
+}
+
+.ask-phase span {
+  grid-area: 1 / 1;
+  transition: opacity 467ms ease, filter 467ms ease;
+}
+
+.ask-phase [data-active='false'] {
+  opacity: 0;
+  filter: blur(1.5px);
+}
+
+.ask-motion[data-compact] {
+  padding: 0 4px;
+  height: 27px;
+  border: 0;
+  background: none;
+  color: var(--text-2);
+  font: var(--caption);
+}
+
+.ask-motion[data-compact] .ask-mark {
+  width: 19px;
+  height: 16px;
+}
+
+.ask-dots {
+  position: absolute;
+  inset: auto 0 0;
+  height: 46px;
+  mask-image: linear-gradient(to right, transparent, black 24% 68%, transparent);
+}
+
+[data-compact] .ask-dots {
+  inset: 0 0 0 38%;
+  height: auto;
+}
+
+.ask-dots::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(ellipse 66% 95% at 25% 115%, color-mix(in srgb, var(--work-1) 32%, transparent), transparent),
+    radial-gradient(ellipse 57% 95% at 80% 115%, color-mix(in srgb, var(--work-3) 30%, transparent), transparent);
+  animation: ask-glow 4s ease-in-out infinite;
+}
+
+/* Only the opacity of each row moves. The two masks keep the squares fixed and vary their strength. */
+.ask-dots i {
+  display: block;
+  height: 3px;
+  margin: 4px 0 5px;
+  background: linear-gradient(to right, var(--work-1), var(--work-2) 32%, var(--work-1) 56%, var(--work-3));
+  mask-image: repeating-linear-gradient(to right, black 0 3px, transparent 3px 8px),
+    repeating-linear-gradient(to right, #0008, transparent 13px, #000a 19px, #0003 27px, transparent 40px, #0009 46px, #0002 53px);
+  mask-composite: intersect;
+  animation: ask-wave 4s linear infinite;
+}
+
+.ask-dots i:nth-child(even) { mask-position: 0, 23px; }
+.ask-dots i:nth-child(3n) { mask-position: 0, 37px; }
+
+@keyframes ask-wave {
+  0%, 100% { opacity: 0.02; }
+  11% { opacity: 0.18; }
+  27% { opacity: 0.85; }
+  41% { opacity: 1; }
+  53% { opacity: 0.33; }
+  70% { opacity: 0; }
+}
+
+@keyframes ask-glow {
+  0%, 44%, 100% { opacity: 0; }
+  65%, 70% { opacity: 1; }
+  92% { opacity: 0.03; }
+}
+
+.ask-mark {
+  display: block;
+  width: 26px;
+  height: 22px;
+  overflow: visible;
+}
+
+.ask-mark .frame {
+  fill: none;
+  stroke: var(--text-3);
+  stroke-width: 1.75;
+}
+
+.ask-mark .dot {
+  fill: var(--text-3);
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.ask-mark .scan,
+.ask-mark .line {
+  fill: var(--focus);
+  opacity: 0;
+  transform-box: fill-box;
+}
+
+/* Thinking: the outer dots gather on the middle one and part again. */
+.ask-mark.thinking .dot {
+  fill: var(--focus);
+}
+
+.ask-mark.thinking .dot:nth-child(1) {
+  animation: mark-gather-right 1.2s var(--ease) infinite;
+}
+
+.ask-mark.thinking .dot:nth-child(3) {
+  animation: mark-gather-left 1.2s var(--ease) infinite;
+}
+
+@keyframes mark-gather-right {
+  45%,
+  60% {
+    transform: translateX(3.5px);
+  }
+}
+
+@keyframes mark-gather-left {
+  45%,
+  60% {
+    transform: translateX(-3.5px);
+  }
+}
+
+/* Reading: a line runs down the window, top to bottom. */
+.ask-mark.reading .scan {
+  animation: mark-scan 1.4s var(--ease) infinite;
+}
+
+@keyframes mark-scan {
+  from {
+    opacity: 0;
+    transform: translateY(0);
+  }
+  20% {
+    opacity: 1;
+  }
+  80% {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+    transform: translateY(6.5px);
+  }
+}
+
+/* Writing: lines draw in left to right, one after another, then clear. */
+.ask-mark.writing .line {
+  transform-origin: left center;
+  animation: mark-write 1.8s var(--ease) infinite both;
+}
+
+.ask-mark.writing .line:nth-child(2) {
+  animation-delay: 0.2s;
+}
+
+.ask-mark.writing .line:nth-child(3) {
+  animation-delay: 0.4s;
+}
+
+@keyframes mark-write {
+  from {
+    opacity: 1;
+    transform: scaleX(0);
+  }
+  35%,
+  80% {
+    opacity: 1;
+    transform: scaleX(1);
+  }
+  to {
+    opacity: 0;
+    transform: scaleX(1);
+  }
+}
+
+.ask-motion[data-stage='answered'] {
+  flex: 1;
+  opacity: 0;
+  animation: ask-answered 1.2s ease;
+}
+
+[data-stage='answered'] .ask-dots {
+  left: 24px;
+}
+
+[data-stage='answered'] .ask-dots::before,
+[data-stage='answered'] .ask-dots i,
+[data-stage='answered'] .ask-mark .line {
+  opacity: 0;
+  animation-fill-mode: none;
+  animation-iteration-count: 1;
+  animation-duration: 1.2s;
+}
+
+@keyframes ask-answered {
+  0%, 100% { opacity: 0; }
+  20%, 66% { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ask-motion[data-stage='answered'] { display: none; }
+  .ask-phase span { transition-property: none !important; }
+  .ask-dots i,
+  .ask-dots::before {
+    animation: none;
+    opacity: 0.4;
+  }
+  .ask-mark.thinking .dot:nth-child(1),
+  .ask-mark.thinking .dot:nth-child(3),
+  .ask-mark.reading .scan,
+  .ask-mark.writing .line {
+    animation: none;
+    opacity: 1;
+  }
+  .ask-mark.reading .scan { transform: translateY(3px); }
+}

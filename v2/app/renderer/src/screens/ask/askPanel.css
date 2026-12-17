@@ -262,10 +262,6 @@
   background: var(--ask-bubble);
 }
 
-.ask-panel .typing {
-  padding: var(--space-8) var(--space-4);
-}
-
 .ask-panel .ask-card {
   width: 100%;
   margin: 0;

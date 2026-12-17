@@ -79,7 +79,21 @@ try {
       await input.press("Enter");
       await log.getByText(text,{exact:true}).waitFor();
     };
+    await input.waitFor();
+    const reduced = screen === "phone";
+    await page.emulateMedia({ reducedMotion: reduced ? "reduce" : "no-preference" });
+    const firstPaint = await page.evaluateHandle(() => ({
+      answer: new Promise(resolve => document.querySelector("#report-ask form").addEventListener("submit", () => {
+        requestAnimationFrame(() => resolve({
+          text: document.querySelector(".report-reply")?.textContent,
+          moving: document.querySelector("#report-ask header").getAnimations({ subtree: true }).length > 0,
+        }));
+      }, { once: true })),
+    }));
     await ask("How many hours did the firm record this week?");
+    const painted = await firstPaint.evaluate(p => p.answer);
+    assert.ok(painted.text);
+    assert.equal(painted.moving, !reduced);
     const metric = log.locator(".metric");
     assert.equal(await metric.locator("strong").innerText(),hours(current.seconds));
     assert.ok((await metric.innerText()).includes(hours(previous.seconds)));
