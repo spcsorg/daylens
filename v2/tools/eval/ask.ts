@@ -136,21 +136,21 @@ async function main(): Promise<void> {
   const width = cli ? 3 : picked.length
   try {
     for (let offset = 0; offset < picked.length; offset += width) {
-    results.push(...await Promise.all(picked.slice(offset, offset + width).map(async (item) => {
-      const runs: (ReturnType<typeof run> & { first_statement_ms: number | null; latency_ms: number })[] = []
-      for (let i = 0; i < REPEATS; i++) {
-        const start = performance.now()
-        let first_statement_ms: number | null = null
-        const onStatement = () => { first_statement_ms ??= Math.round(performance.now() - start) }
-        const answer = await ask(item.q, { reader, model, log, onStatement, now: () => now }, LIMITS).then(run, (e: Error) => ({ text: `(error: ${e.message})`, sources: [], visual: 'none', visual_kind: null }))
-        runs.push({ ...answer, first_statement_ms, latency_ms: Math.round(performance.now() - start) })
-      }
-      const r = await grader({ system: ASK_GRADER_PROMPT, message: JSON.stringify({ today: new Date(now).toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' }), question: item.q, kind: item.kind, expect: item.expect, answers: runs.map((x) => ({ text: x.text, visual: x.visual })) }), schema: GRADE_SCHEMA })
-      const g = JSON.parse(r.text ?? '{}') as Grade
-      const fits = visualFits(item.kind, runs)
-      const pass = r.error === null && !g.by_clock_hour && !g.lists_windows && g.leads_with_answer && g.correct && g.consistent && g.sounds_like_a_person && g.visual_agrees && fits
-      return { question: item.q, kind: item.kind, runs, pass, rules: { ...g, visual_fits: fits }, grader_error: r.error }
-    })))
+      results.push(...await Promise.all(picked.slice(offset, offset + width).map(async (item) => {
+        const runs: (ReturnType<typeof run> & { first_statement_ms: number | null; latency_ms: number })[] = []
+        for (let i = 0; i < REPEATS; i++) {
+          const start = performance.now()
+          let first_statement_ms: number | null = null
+          const onStatement = () => { first_statement_ms ??= Math.round(performance.now() - start) }
+          const answer = await ask(item.q, { reader, model, log, onStatement, now: () => now }, LIMITS).then(run, (e: Error) => ({ text: `(error: ${e.message})`, sources: [], visual: 'none', visual_kind: null }))
+          runs.push({ ...answer, first_statement_ms, latency_ms: Math.round(performance.now() - start) })
+        }
+        const r = await grader({ system: ASK_GRADER_PROMPT, message: JSON.stringify({ today: new Date(now).toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' }), question: item.q, kind: item.kind, expect: item.expect, answers: runs.map((x) => ({ text: x.text, visual: x.visual })) }), schema: GRADE_SCHEMA })
+        const g = JSON.parse(r.text ?? '{}') as Grade
+        const fits = visualFits(item.kind, runs)
+        const pass = r.error === null && !g.by_clock_hour && !g.lists_windows && g.leads_with_answer && g.correct && g.consistent && g.sounds_like_a_person && g.visual_agrees && fits
+        return { question: item.q, kind: item.kind, runs, pass, rules: { ...g, visual_fits: fits }, grader_error: r.error }
+      })))
     }
   } finally {
     server?.close()

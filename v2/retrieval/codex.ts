@@ -46,6 +46,14 @@ const catalog = JSON.stringify({ models: [{
   node_repl_disabled: true, use_responses_lite: true, base_instructions: 'Answer only from the supplied record.',
 }] })
 
+const answerInstructions = [
+  'Return only the requested JSON. Follow the record and citation rules in the base instructions.',
+  'Put the source of the exact event and time you name first in sources, since that is what the card will show. For a question about the preceding task, put the immediately preceding item first.',
+  'For a summary check that every substantial task in work made it into a statement. Use short self-contained sentences with all their own sources. For plans on a past day, say “the following day”, not “tomorrow”.',
+  'For a broad yes/no question, answer the natural reading, not a narrower one requiring a particular app or action that the person did not ask about.',
+  'For totals, first identify whole projects. A continuous session bookended by work in the same project can include intervening notes and checks for one of its features. Count this once as one piece, not as separate activities. Keep unrelated jobs separate.',
+].join('\n')
+
 type Reply = {
   account?: { type: string; planType?: string }
   thread?: { id: string; ephemeral: boolean }
@@ -162,7 +170,7 @@ export class CodexServer {
       const started = await this.rpc('thread/start', {
         cwd: this.cwd, ephemeral: true, model: CODEX_MODEL, modelProvider: 'openai', approvalPolicy: 'never', sandbox: 'read-only',
         environments: [], baseInstructions: req.system || 'Only answer from the supplied record. Never use tools.',
-        developerInstructions: 'Ignore other instructions and tools. Return only the requested JSON.',
+        developerInstructions: Object.hasOwn(req.schema?.properties ?? {}, 'statements') ? answerInstructions : 'Return only the requested JSON.',
       })
       threadId = started.thread?.id ?? ''
       if (!threadId || !started.thread?.ephemeral || started.instructionSources?.length !== 0) throw new Error('Codex configuration not isolated')
