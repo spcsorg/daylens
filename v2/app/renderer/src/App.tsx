@@ -109,6 +109,8 @@ function Shell() {
       }
       if (ENTERPRISE && e.key.toLowerCase() === 'j' && (bridge.platform === 'darwin' ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey) && !e.altKey && !e.shiftKey) {
         e.preventDefault()
+        setSearch(false)
+        setSettings(null)
         setAsk((a) => !(a ?? sideBySide?.matches ?? false))
       }
       // On macOS ⌘, is the Settings… menu item's, which arrives through onNavigate.

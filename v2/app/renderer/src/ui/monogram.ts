@@ -6,7 +6,7 @@ const SKIPPED = new Set([...TOP_LEVEL, 'www'])
 export function monogram(label: string | null): string {
   if (!label) return ''
   const parts = label.split('.').filter(Boolean)
-  const reversed = parts.length > 1 && TOP_LEVEL.has(parts[0]!.toLowerCase())
+  const reversed = parts.length > 1 && TOP_LEVEL.has(parts[0]!.toLowerCase()) && !TOP_LEVEL.has(parts.at(-1)!.toLowerCase())
   const word = label.includes(' ') ? label : reversed ? parts.at(-1)! : (parts.find((w) => !SKIPPED.has(w.toLowerCase())) ?? label)
   return word.match(/[\p{L}\p{N}]/u)?.[0]?.toUpperCase() ?? ''
 }

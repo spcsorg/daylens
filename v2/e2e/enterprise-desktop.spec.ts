@@ -82,7 +82,7 @@ test('the rail: Today and Week, a profile row with no made-up name, and a collap
   const icons = await d.window.locator('.ent-icon').evaluateAll((els) => els.map((el) => [el.className, el.getBoundingClientRect().width, el.getBoundingClientRect().height]))
   expect(icons.length).toBeGreaterThan(3)
   for (const [name, w, h] of icons) expect([name, w, h]).toEqual([name, expect.any(Number), w])
-  for (const [name, w] of icons) expect([name, w <= 16]).toEqual([name, true])
+  for (const [name, w] of icons) expect([name, w]).toEqual([name, name.endsWith('small') ? 14 : 16])
   await titlebar().getByRole('button', { name: 'Collapse sidebar' }).click()
   await expect.poll(width).toBe(56)
   await titlebar().getByRole('button', { name: 'Expand sidebar' }).click()
@@ -148,7 +148,9 @@ test('the rail and Ask drag to a new width, give a little past their limits, set
   await expect.poll(railWidth).toBe(232)
 
   const panel = d.window.getByRole('complementary', { name: 'Ask Daylens' })
+  await openSearch(d)
   await d.window.keyboard.press(process.platform === 'darwin' ? 'Meta+J' : 'Control+J')
+  await expect(d.window.getByRole('dialog', { name: 'Search' })).toHaveCount(0)
   await expect(panel).toBeVisible()
   await expect(titlebar().getByRole('button', { name: 'Ask Daylens', exact: true })).toHaveAttribute('aria-pressed', 'true')
   await drag('Resize Ask Daylens', -60)

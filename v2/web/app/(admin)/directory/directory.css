@@ -42,7 +42,7 @@
 .directory-member[aria-pressed="true"] { background: var(--sel); }
 .directory .row-link { gap: 10px; font: var(--label); color: var(--ink); text-align: left; }
 .directory .avatar { font: 500 11px var(--sans); color: var(--ent-action); background: var(--ent-bubble); }
-.directory-chip { color: var(--ent-ink); font: 500 12px/16px var(--sans); border-radius: 99px; padding: 2px 8px; }
+.directory-chip { color: #122b47; font: 500 12px/16px var(--sans); border-radius: 99px; padding: 2px 8px; }
 .directory-people .chips { flex-wrap: nowrap; }
 .directory-people .directory-chip { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .directory-more { flex: none; font: var(--caption-strong); color: var(--muted); }

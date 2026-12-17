@@ -14,6 +14,7 @@ test('a bundle id gives the app part, an address its first meaningful part', () 
   assert.equal(monogram('com.microsoft.teams2'), 'T')
   assert.equal(monogram('docs.example.com'), 'D')
   assert.equal(monogram('www.notion.so'), 'N')
+  assert.equal(monogram('app.example.com'), 'E')
 })
 
 test('nothing to go on gives no letter', () => {

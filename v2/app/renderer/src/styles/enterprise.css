@@ -118,10 +118,3 @@
 .ent-icon-today { --icon: url('./enterprise/today.svg'); }
 .ent-icon-user { --icon: url('./enterprise/user.svg'); }
 .ent-icon-week { --icon: url('./enterprise/week.svg'); }
-
-.ent-logo {
-  flex: none;
-  width: 20px;
-  height: 20px;
-  background: url('./enterprise/logo.svg') center / contain no-repeat;
-}

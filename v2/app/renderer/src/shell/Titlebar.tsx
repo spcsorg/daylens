@@ -19,7 +19,7 @@ export function Titlebar({ collapsed, onToggleRail, askOpen, onToggleAsk, onSear
         <button type="button" className="tb-icon" aria-label="Search" title={`Search (${MOD}K)`} onClick={onSearch}>
           <Icon name="search" />
         </button>
-        <button type="button" className="tb-icon tb-ask" aria-label="Ask Daylens" aria-pressed={askOpen} aria-keyshortcuts={bridge.platform === 'darwin' ? 'Meta+J' : 'Control+J'} title={`Ask Daylens (${MOD}J)`} onClick={onToggleAsk}>
+        <button type="button" className="tb-icon" aria-label="Ask Daylens" aria-pressed={askOpen} aria-keyshortcuts={bridge.platform === 'darwin' ? 'Meta+J' : 'Control+J'} title={`Ask Daylens (${MOD}J)`} onClick={onToggleAsk}>
           <span className="tb-swap" data-on={!askOpen}>
             <Icon name="ask" />
           </span>

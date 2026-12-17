@@ -11,8 +11,7 @@ export function usePane(pane: Pane, edge: 'left' | 'right', onCollapse?: () => v
     (e: ReactPointerEvent<HTMLElement>) => {
       if (e.button !== 0) return
       e.preventDefault()
-      const handle = e.currentTarget
-      handle.setPointerCapture(e.pointerId)
+      e.currentTarget.setPointerCapture(e.pointerId)
       const x0 = e.clientX
       const w0 = width
       let raw = w0
@@ -22,18 +21,19 @@ export function usePane(pane: Pane, edge: 'left' | 'right', onCollapse?: () => v
         setWidth(dragWidth(raw, pane))
       }
       const end = () => {
-        handle.removeEventListener('pointermove', move)
-        handle.removeEventListener('pointerup', end)
-        handle.removeEventListener('pointercancel', end)
+        window.removeEventListener('pointermove', move)
+        window.removeEventListener('pointerup', end)
+        window.removeEventListener('pointercancel', end)
         setDragging(false)
         const settled = releaseWidth(raw, pane)
         setWidth(settled.width)
         localStorage.setItem(pane.key, String(settled.width))
         if (settled.collapsed) onCollapse?.()
       }
-      handle.addEventListener('pointermove', move)
-      handle.addEventListener('pointerup', end)
-      handle.addEventListener('pointercancel', end)
+      // On the window, so the drag still ends if the handle unmounts mid-drag (Cmd/Ctrl+J closing Ask).
+      window.addEventListener('pointermove', move)
+      window.addEventListener('pointerup', end)
+      window.addEventListener('pointercancel', end)
     },
     [edge, onCollapse, pane, width],
   )
