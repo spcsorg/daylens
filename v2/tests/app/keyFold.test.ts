@@ -15,8 +15,8 @@ test('a key that already shows four dots or fewer has nothing to fold', () => {
   assert.deepEqual(foldDelays(5), [null, null, 0, null, null])
 })
 
-test('the fold and the closing line each take under 400ms, one after the other', () => {
+test('the whole fold, the closing line included, is over within 400ms, so what the key was for never waits long', () => {
   const fold = Math.max(Math.max(...(foldDelays(60).filter((x) => x !== null) as number[])) + FOLD.fade, FOLD.slideAt + FOLD.slide)
-  assert.ok(fold < 400)
-  assert.ok(FOLD.closeAt >= fold && FOLD.close < 400 && FOLD.glide < 400)
+  assert.ok(Math.max(fold, FOLD.closeAt + FOLD.close) <= 400)
+  assert.ok(FOLD.glide < 400)
 })

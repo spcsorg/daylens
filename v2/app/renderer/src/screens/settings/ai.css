@@ -70,19 +70,6 @@
   display: inline-block;
 }
 
-.key-said {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-
-.settings-key .key-form-row .settings-actions {
-  flex: none;
-}
-
 /* After a save here the rest of the saved row comes in once the key has folded. */
 .key-arrived .settings-row-detail,
 .key-arrived .settings-actions {

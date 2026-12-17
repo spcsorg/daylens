@@ -1,6 +1,7 @@
 // A saved key folds into four dots: the first two and the last two stay, the ones between leave from the centre out, and
-// the last two slide in beside the first.
-export const FOLD = { fade: 140, spread: 160, slideAt: 160, slide: 230, closeAt: 680, close: 120, glide: 240 }
+// the last two slide in beside the first while the line under the field closes. All of it is over in 390ms, before what
+// the key was for goes ahead.
+export const FOLD = { fade: 140, spread: 160, slideAt: 160, slide: 230, closeAt: 270, close: 120, glide: 240 }
 
 /** When each dot of a masked key starts to leave, in ms; null for the four that stay. */
 export function foldDelays(count: number): (number | null)[] {

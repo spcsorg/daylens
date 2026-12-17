@@ -17,20 +17,22 @@ const still = () => window.matchMedia('(prefers-reduced-motion: reduce)').matche
 
 // As many dots as the field shows: a long key scrolls, so its field is full of them.
 function dotsShown(input: HTMLInputElement, length: number): number {
-  const ctx = document.createElement('canvas').getContext('2d')
+  const ctx = document.createElement('canvas').getContext('2d')!
   const style = getComputedStyle(input)
-  if (!ctx) return Math.min(length, 4)
   ctx.font = style.font
   const room = input.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)
   return Math.max(4, Math.min(length, Math.floor(room / ctx.measureText('•').width)))
 }
 
-/** Paste a key, check it with Anthropic, save it. Once saved the key folds into four dots and the line under it closes, then onSaved with where the folded key sits. Used here, in Ask and in onboarding. */
+/** Paste a key, check it with Anthropic, save it. Once saved the key folds into four dots and the line under it closes,
+ * then onSaved with where the folded key sits. With reduced motion the four dots are there at once. Used here, in Ask and
+ * in onboarding. */
 export function KeyForm({ onSaved, autoFocus }: { onSaved: (folded: DOMRect) => void; autoFocus?: boolean }) {
   const [key, setKey] = useState('')
   const [checking, setChecking] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [folding, setFolding] = useState<number | null>(null)
+  const [said, setSaid] = useState('')
   const input = useRef<HTMLInputElement>(null)
   const form = useRef<HTMLFormElement>(null)
   const saved = useRef(onSaved)
@@ -44,8 +46,10 @@ export function KeyForm({ onSaved, autoFocus }: { onSaved: (folded: DOMRect) => 
     const leaving = dots.filter((_, i) => delays[i] !== null)
     const shift = leaving.reduce((w, d) => w + d.getBoundingClientRect().width, 0)
     const out = [{ opacity: 1, filter: 'blur(0)' }, { opacity: 0, filter: 'blur(3px)' }]
+    // The status region is already on the page; setting its text now is what a screen reader announces.
+    setSaid('Key saved')
     const fold = still()
-      ? [f.querySelector('.key-mask')!.animate(out.map(({ opacity }) => ({ opacity })), { duration: FOLD.fade, fill: 'forwards' })]
+      ? []
       : [
           ...leaving.map((d) => d.animate(out, { duration: FOLD.fade, delay: delays[dots.indexOf(d)]!, easing: 'ease-out', fill: 'forwards' })),
           f.querySelector('.key-tail')!.animate([{ transform: 'none' }, { transform: `translateX(${-shift}px)` }], { duration: FOLD.slide, delay: FOLD.slideAt, easing: 'cubic-bezier(0.4, 0, 0.2, 1)', fill: 'forwards' }),
@@ -72,7 +76,7 @@ export function KeyForm({ onSaved, autoFocus }: { onSaved: (folded: DOMRect) => 
         const r = await act({ a: 'ai_key_save', key })
         setChecking(false)
         if (!r.ok) return setError(r.error)
-        setFolding(input.current ? dotsShown(input.current, key.trim().length) : 4)
+        setFolding(input.current && !still() ? dotsShown(input.current, key.trim().length) : 4)
         setKey('')
       }}
     >
@@ -91,8 +95,7 @@ export function KeyForm({ onSaved, autoFocus }: { onSaved: (folded: DOMRect) => 
             onChange={(e) => (setKey(e.target.value), setError(null))}
           />
         ) : (
-          <span className="field grow key-mask" role="status">
-            <span className="key-said">Key saved</span>
+          <span className="field grow key-mask">
             {Array.from({ length: folding - 2 }, (_, i) => (
               <span key={i} className="key-dot" aria-hidden="true">
                 •
@@ -107,6 +110,9 @@ export function KeyForm({ onSaved, autoFocus }: { onSaved: (folded: DOMRect) => 
           {checking ? <Icon name="spinner" className="spin" /> : 'Save'}
         </Button>
       </div>
+      <span className="visually-hidden" role="status">
+        {said}
+      </span>
       {error ? (
         <span className="key-form-note error" role="alert">
           {error}
@@ -164,8 +170,9 @@ export function AiTab() {
             <span className="settings-row-detail">{note ?? 'Saved. Hourly summaries and Ask Daylens use this key.'}</span>
           </div>
           <div className="key-form-row">
-            <span ref={mask} className="field grow key-mask" aria-label="Saved key">
-              ••••
+            <span ref={mask} className="field grow key-mask">
+              <span className="visually-hidden">Saved key</span>
+              <span aria-hidden="true">••••</span>
             </span>
             <div className="settings-actions">
               <Button
