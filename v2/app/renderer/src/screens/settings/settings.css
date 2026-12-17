@@ -264,3 +264,51 @@
 .mini.dark .mini-main > span:first-child {
   background: #eceef0;
 }
+
+/* Copy setup: on success its icon crossfades to a check with a little scale and blur, and the check draws in as it
+   fades in, so the slot is never empty. */
+.icon-swap {
+  display: grid;
+}
+
+.icon-swap > svg {
+  grid-area: 1 / 1;
+  transition:
+    opacity 100ms ease-out,
+    transform 160ms var(--ease),
+    filter 100ms ease-out;
+}
+
+.icon-swap > svg[data-on='false'] {
+  opacity: 0;
+  transform: scale(0.6);
+  filter: blur(3px);
+}
+
+.icon-check[data-on='true'] path {
+  stroke-dasharray: 13;
+  animation: check-draw 200ms ease-out;
+}
+
+@keyframes check-draw {
+  from {
+    stroke-dashoffset: 13;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  /* Without movement, one icon goes before the other comes, so they never sit on top of each other. */
+  .icon-swap > svg[data-on='false'] {
+    transform: none;
+    filter: none;
+    transition-duration: 60ms;
+  }
+
+  .icon-swap > svg[data-on='true'] {
+    transition-delay: 60ms;
+  }
+
+  .icon-check[data-on='true'] path {
+    animation: none;
+  }
+}

@@ -167,6 +167,33 @@ for (const f of fixtures.settings)
     await shows(main(window), f.expect)
   })
 
+test('Settings: Copy setup confirms by turning its icon into a check, with no toast', async ({ window }) => {
+  await screen(window, 'Settings')
+  await main(window).getByRole('tab', { name: 'Assistants', exact: true }).click()
+  const button = main(window).getByRole('button', { name: 'Copy setup' })
+  // The check fades in where the copy icon was, and every copy is announced, a second one too.
+  await window.evaluate(() => {
+    const seen = { fades: 0, said: 0 }
+    Object.assign(globalThis, { copySeen: seen })
+    document.addEventListener('transitionrun', (e) => {
+      if ((e.target as Element).classList.contains('icon-check') && e.propertyName === 'opacity') seen.fades++
+    })
+    new MutationObserver((changes) => {
+      for (const c of changes) if (c.target instanceof HTMLElement && c.target.matches('[role="status"]') && c.target.textContent === 'Copied') seen.said++
+    }).observe(document.querySelector('main')!, { subtree: true, childList: true })
+  })
+  const seen = () => window.evaluate(() => (globalThis as unknown as { copySeen: { fades: number; said: number } }).copySeen)
+  await button.click()
+  await expect(main(window).getByRole('status').filter({ hasText: /^Copied$/ })).toHaveCount(1)
+  await expect(button.locator('.icon-check')).toHaveAttribute('data-on', 'true')
+  expect((await seen()).fades).toBeGreaterThan(0)
+  await expect.poll(async () => (await seen()).said).toBe(1)
+  await button.click()
+  await expect.poll(async () => (await seen()).said).toBe(2)
+  await expect(window.locator('.toast')).toHaveCount(0)
+  await expect(button.locator('.icon-check')).toHaveAttribute('data-on', 'false')
+})
+
 test('Settings: Daylens never turns on open at login by itself', async ({ daylens, window }) => {
   await screen(window, 'Settings')
   await main(window).getByRole('tab', { name: 'General', exact: true }).click()
