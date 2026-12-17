@@ -14,7 +14,7 @@ import { errorText } from '../../ui/status.tsx'
 import { KeyForm } from '../settings/AiTab.tsx'
 import { AskMotion, SAYS } from './AskMotion.tsx'
 import { beginTurn, corrected, type Turn } from './thread.ts'
-import { AnswerVisual, dayWord, FoundCard, opened } from './Visual.tsx'
+import { AnswerVisual, dayWord, FoundCard, opened, opener } from './Visual.tsx'
 import './ask.css'
 
 const TRY = ['What did I do this morning?', 'What did I work on yesterday afternoon?', 'What took most of my time yesterday?']
@@ -317,37 +317,46 @@ function Copy({ text }: { text: string }) {
 /**
  * The hours and pages the answer cites, once each, in the order it cites them: an hour opens in Today, a page in the
  * browser. What the visual already opens is left out. While the answer is written each chip rises in as the sentence
- * that first cites it arrives, and when the visual comes in above them, the chips glide down to make room.
+ * that first cites it arrives, and when the visual comes in above them, the chips glide down to make room. A focused
+ * chip the visual takes hands focus to the card's control for the same thing.
  */
 function Sources({ statements, visual, onOpenHour }: { statements: Statement[]; visual: Visual | null; onOpenHour: (start: number) => void }) {
   const toast = useToast()
   const row = useRef<HTMLDivElement>(null)
   const top = useRef<number | null>(null)
+  const exchange = useRef<HTMLElement | null>(null)
+  // How many steps each chip waits before it rises: chips that arrive together follow one another, none waiting more than three.
+  const waits = useRef(new Map<number | string, number>())
+  // The chip that has focus as this render starts, read before the render can take it away.
+  const focused = row.current?.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.source : undefined
+  const chips = new Map<number | string, Citation>()
+  const shown = visual ? opened(visual) : new Set<number | string>()
+  for (const c of statements.flatMap((s) => s.cites)) {
+    const id = c.kind === 'hour' ? c.start_wall_ms : c.kind === 'page' ? c.url : null
+    if (id != null && !shown.has(id) && !chips.has(id)) chips.set(id, c)
+  }
+  let fresh = 0
+  for (const id of chips.keys()) if (!waits.current.has(id)) waits.current.set(id, Math.min(fresh++, 3))
+  useLayoutEffect(() => {
+    const taken = focused === undefined ? undefined : [...shown].find((id) => String(id) === focused)
+    const card = exchange.current?.querySelector('.ask-card')
+    if (taken !== undefined && card && (!document.activeElement || document.activeElement === document.body)) opener(card, taken)?.focus()
+  })
   useLayoutEffect(() => {
     const el = row.current
     if (!el) return void (top.current = null)
+    exchange.current = el.parentElement
     const was = top.current
     top.current = visual ? null : el.offsetTop
     if (!visual || was === null || was === el.offsetTop || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
     el.animate([{ transform: `translateY(${was - el.offsetTop}px)` }, { transform: 'none' }], { duration: 260, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' })
   })
-  // Each chip with its place among the chips its sentence brought in, so those come in one after another.
-  const chips = new Map<number | string, { c: Citation; k: number }>()
-  const shown = visual ? opened(visual) : new Set()
-  for (const s of statements) {
-    let k = 0
-    for (const c of s.cites) {
-      const id = c.kind === 'hour' ? c.start_wall_ms : c.kind === 'page' ? c.url : null
-      if (id == null || shown.has(id) || chips.has(id)) continue
-      chips.set(id, { c, k: k++ })
-    }
-  }
   if (chips.size === 0) return null
   return (
     <div className="ask-sources" ref={row}>
-      {[...chips].map(([id, { c, k }]) =>
+      {[...chips].map(([id, c]) =>
         c.kind === 'hour' ? (
-          <button type="button" key={id} className="ask-chip" style={{ '--k': k } as CSSProperties} title={c.title ?? undefined} onClick={() => onOpenHour(c.start_wall_ms)}>
+          <button type="button" key={id} className="ask-chip" data-source={id} style={{ '--k': waits.current.get(id) } as CSSProperties} title={c.title ?? undefined} onClick={() => onOpenHour(c.start_wall_ms)}>
             <Icon name="today" size={14} />
             <span>{when(c.start_wall_ms)}</span>
           </button>
@@ -356,7 +365,8 @@ function Sources({ statements, visual, onOpenHour }: { statements: Statement[]; 
             type="button"
             key={id}
             className="ask-chip"
-            style={{ '--k': k } as CSSProperties}
+            data-source={id}
+            style={{ '--k': waits.current.get(id) } as CSSProperties}
             onClick={async () => {
               const r = await act({ a: 'open_url', url: c.url! })
               if (!r.ok) toast({ text: errorText(r.error), error: true })

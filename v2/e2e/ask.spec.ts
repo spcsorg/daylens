@@ -54,22 +54,41 @@ test('a provider credit failure leaves matching search results and a useful erro
   }
 })
 
+type Daylens = Awaited<ReturnType<typeof launch>>
+
+// Stands in for the reader: asks on Ask, then sends its sentences one at a time and its answer whenever the test says.
+async function asking(d: Daylens, question: string) {
+  const reader = await d.app.evaluateHandle(({ MessageChannelMain, BrowserWindow }) => {
+    const { port1, port2 } = new MessageChannelMain()
+    const question = new Promise<{ id: number; query: { ask_id: number } }>((resolve) => {
+      port1.on('message', ({ data }) => {
+        if (data.query.q === 'ask') resolve(data)
+      })
+    })
+    port1.start()
+    BrowserWindow.getAllWindows()[0]!.webContents.postMessage('reader-port', null, [port2])
+    return { port: port1, question }
+  })
+  await d.window.getByPlaceholder('Ask Daylens').fill(question)
+  await d.window.getByRole('main').getByRole('button', { name: 'Send', exact: true }).click()
+  const none = { pages: [], files: [], windows: [], hours: [], more: [], looser: false }
+  return {
+    say: (statement: unknown) => reader.evaluate(async ({ port, question }, statement) => port.postMessage({ e: 'ask', ask_id: (await question).query.ask_id, statement }), statement),
+    answer: (statements: unknown[], visual: unknown = null) =>
+      reader.evaluate(async ({ port, question }, result) => port.postMessage({ id: (await question).id, ok: true, result }), { kind: 'answer', statements, visual, dropped: 0, withdrawn: 0, results: none, stamp: { changes: 1, deletions: 0 } }),
+  }
+}
+
+const hour = Date.parse(fixtures.now) - 2 * 3_600_000
+const memo = { kind: 'hour', start_wall_ms: hour, end_wall_ms: hour + 3_600_000, hour_id: null, title: 'Spring pricing memo', open: null }
+const page = (name: string) => ({ kind: 'page', title: name, url: `https://${name.toLowerCase()}.example/`, file: null, app_name: 'Google Chrome', open: null })
+const kestrel = { ...page('Kestrel'), title: 'Per-seat or usage pricing? – Kestrel', url: 'https://kestrel.example/pricing' }
+
 test('each source chip rises in as the sentence that cites it arrives, and stays when the answer is complete', async () => {
   const d = await launch()
   try {
     await sized(d)
     await screen(d.window, 'Ask Daylens')
-    const reader = await d.app.evaluateHandle(({ MessageChannelMain, BrowserWindow }) => {
-      const { port1, port2 } = new MessageChannelMain()
-      const question = new Promise<{ id: number; query: { ask_id: number } }>((resolve) => {
-        port1.on('message', ({ data }) => {
-          if (data.query.q === 'ask') resolve(data)
-        })
-      })
-      port1.start()
-      BrowserWindow.getAllWindows()[0]!.webContents.postMessage('reader-port', null, [port2])
-      return { port: port1, question }
-    })
     await d.window.evaluate(() => {
       const risen: string[] = []
       Object.assign(globalThis, { risen })
@@ -78,15 +97,10 @@ test('each source chip rises in as the sentence that cites it arrives, and stays
       })
     })
     const risen = () => d.window.evaluate(() => (globalThis as unknown as { risen: string[] }).risen)
-    const hour = Date.parse(fixtures.now) - 2 * 3_600_000
-    const memo = { kind: 'hour', start_wall_ms: hour, end_wall_ms: hour + 3_600_000, hour_id: null, title: 'Spring pricing memo', open: null }
-    const kestrel = { kind: 'page', title: 'Per-seat or usage pricing? – Kestrel', url: 'https://kestrel.example/pricing', file: null, app_name: 'Google Chrome', open: null }
     const first = { text: 'You worked on the spring pricing memo.', cites: [memo] }
     const second = { text: 'You also read Kestrel’s post on pricing.', cites: [memo, kestrel] }
-    await d.window.getByPlaceholder('Ask Daylens').fill('What did I do this afternoon?')
-    await d.window.getByRole('main').getByRole('button', { name: 'Send', exact: true }).click()
+    const { say, answer } = await asking(d, 'What did I do this afternoon?')
     const chips = d.window.locator('.ask-exchange .ask-chip')
-    const say = (statement: unknown) => reader.evaluate(async ({ port, question }, statement) => port.postMessage({ e: 'ask', ask_id: (await question).query.ask_id, statement }), statement)
 
     await say(first)
     await expect(chips).toHaveCount(1)
@@ -97,11 +111,51 @@ test('each source chip rises in as the sentence that cites it arrives, and stays
     await expect(chips.nth(1)).toContainText('Kestrel')
     await expect.poll(async () => (await risen()).length).toBe(2)
 
-    const none = { pages: [], files: [], windows: [], hours: [], more: [], looser: false }
-    await reader.evaluate(async ({ port, question }, result) => port.postMessage({ id: (await question).id, ok: true, result }), { kind: 'answer', statements: [first, second], visual: null, dropped: 0, withdrawn: 0, results: none, stamp: { changes: 1, deletions: 0 } })
+    await answer([first, second])
     await expect(d.window.locator('.ask-motion')).toHaveCount(0)
     await expect(chips).toHaveCount(2)
     expect(await risen()).toHaveLength(2)
+    expect(takeErrors(d)).toEqual([])
+  } finally {
+    await close(d)
+  }
+})
+
+test('chips that arrive together follow one another across sentences, none waiting more than 120ms', async () => {
+  const d = await launch()
+  try {
+    await sized(d)
+    await screen(d.window, 'Ask Daylens')
+    const { answer } = await asking(d, 'What did I read this afternoon?')
+    const [a, b, c, e, f] = ['Alder', 'Birch', 'Cedar', 'Elm', 'Fir'].map(page)
+    await answer([
+      { text: 'You read three posts on pricing.', cites: [a, b, c] },
+      { text: 'Then two on hiring.', cites: [e, f] },
+    ])
+    const chips = d.window.locator('.ask-exchange .ask-chip')
+    await expect(chips).toHaveCount(5)
+    expect(await chips.evaluateAll((els) => els.map((el) => getComputedStyle(el).animationDelay))).toEqual(['0s', '0.04s', '0.08s', '0.12s', '0.12s'])
+    expect(takeErrors(d)).toEqual([])
+  } finally {
+    await close(d)
+  }
+})
+
+test('a focused chip that the card takes hands focus to the card\'s control for the same page', async () => {
+  const d = await launch()
+  try {
+    await sized(d)
+    await screen(d.window, 'Ask Daylens')
+    const docs = { ...page('Docs'), title: 'Spring pricing memo – Google Docs', url: 'https://docs.example/memo' }
+    const said = [{ text: 'You worked on the spring pricing memo.', cites: [memo, docs, kestrel] }]
+    const { say, answer } = await asking(d, 'What did I do this afternoon?')
+    const chips = d.window.locator('.ask-exchange .ask-chip')
+    await say(said[0])
+    await expect(chips).toHaveCount(3)
+    await chips.nth(1).focus()
+    await answer(said, { kind: 'thing', thing: { cite: docs, app_id: null, from_wall_ms: hour + 60_000, to_wall_ms: hour + 1_800_000 } })
+    await expect(chips).toHaveCount(1)
+    await expect(d.window.locator('.ask-thing .source-main')).toBeFocused()
     expect(takeErrors(d)).toEqual([])
   } finally {
     await close(d)
