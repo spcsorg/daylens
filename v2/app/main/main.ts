@@ -29,6 +29,7 @@ import { installUpdate, startUpdates } from './updates.ts'
 import { DashboardConfigurationError } from './localDashboard.ts'
 import { enterpriseEdition, mode, openWorkEmail, workError } from './workAccount.ts'
 import { startWorkSync } from './workSync.ts'
+import { windowAt } from './windowAt.ts'
 import { OFFSET_ARG } from '../shared/clock.ts'
 
 // A hand-written assistant config that starts the MCP server without ELECTRON_RUN_AS_NODE lands here; it must never open the window.
@@ -209,6 +210,7 @@ function createWindow(): BrowserWindow {
     minHeight: 560,
     show: false,
     title: 'Daylens',
+    ...windowAt(process.env.DAYLENS_WINDOW_AT),
     ...chrome(enterpriseEdition),
     webPreferences: { preload: paths.preload, contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false, additionalArguments: testOffsetMs ? [`${OFFSET_ARG}${testOffsetMs}`] : [] },
   })
