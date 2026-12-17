@@ -5,7 +5,7 @@ import { weekPieces, weekTotal } from '../../app/renderer/src/screens/today/week
 import type { WeekView } from '../../app/shared/today.ts'
 
 const MIN = 60_000
-const block = (title: string, min: number, start = 0) => ({ start_ms: start, title, ms: min * MIN })
+const block = (title: string, min: number, written = true) => ({ start_ms: 0, title, ms: min * MIN, written })
 
 function week(days: { total: number; blocks: ReturnType<typeof block>[] }[]): WeekView {
   return {
@@ -36,4 +36,9 @@ test('pieces of work gather the same title across days, longest first, ties in f
     ['Annual plan', 30],
   ])
   assert.equal(weekPieces(w, 2).length, 2)
+})
+
+test('hours AI has not written are left out of pieces of work', () => {
+  const w = week([{ total: 0, blocks: [block('Chrome · Slack', 600, false), block('Proposal for Acme', 45)] }])
+  assert.deepEqual(weekPieces(w).map((p) => p.title), ['Proposal for Acme'])
 })

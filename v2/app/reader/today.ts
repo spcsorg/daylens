@@ -69,7 +69,7 @@ export function week(r: Reader, start: string): WeekView {
       const f = r.withVisits(live, visits.filter((v) => v.t >= h && v.t < h + HOUR_MS))
       const w = written.get(h)
       if (f.apps.length === 0 && !w) continue
-      blocks.push({ start_ms: h, title: w?.title ?? factsTitle(f.apps), ms: live.total_ms })
+      blocks.push({ start_ms: h, title: w?.title ?? factsTitle(f.apps), ms: live.total_ms, written: !!w })
     }
     days.push({ date, total_ms: r.facts(spans).total_ms, blocks })
   }
