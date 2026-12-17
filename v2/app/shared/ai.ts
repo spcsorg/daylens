@@ -28,6 +28,10 @@ const NO_ANTHROPIC = /could not connect to Anthropic|timed? ?out/i
 
 /** What Ask says when it couldn't answer, from the reason the call failed. */
 export function askFailure(message: string): string {
+  if (/Codex signed out/.test(message)) return 'Sign in to Codex with ChatGPT to use your subscription.'
+  if (/Codex configuration not isolated/.test(message)) return 'Daylens couldn’t isolate your Codex settings. Choose another provider.'
+  if (/Codex usage limit/.test(message)) return 'You’ve reached your ChatGPT usage limit. Try again later.'
+  if (/Codex could not answer/.test(message)) return 'Codex couldn’t answer. Check that it works in your terminal.'
   if (/Claude Code: not installed/.test(message)) return 'Install Claude Code to use your subscription.'
   if (/Claude Code signed out/.test(message)) return 'Sign in to Claude Code to use your subscription.'
   const limit = /Claude Code usage limit(?: resets (\d{1,2}(?::\d\d)?\s*(?:am|pm)?))?/i.exec(message)

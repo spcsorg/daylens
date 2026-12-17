@@ -33,6 +33,9 @@ import { Storage } from '../storage/index.ts'
 import { anthropicApi, textWriter } from '../engine/backends.ts'
 import { HOUR_MODEL, HourWriting } from '../engine/hourWriter.ts'
 import { claudeClient } from '../retrieval/claudeCli.ts'
+import type { MessagePortMain } from 'electron'
+import { CODEX_MODEL } from '../retrieval/codex.ts'
+import { codexClient } from '../retrieval/codexPort.ts'
 
 const { values } = parseArgs({
   options: {
@@ -199,7 +202,7 @@ process.on('SIGHUP', () => void shutdown('SIGHUP'))
 if (process.platform === 'win32') process.on('SIGBREAK', () => void shutdown('SIGBREAK'))
 // Windows has no SIGTERM: the parent stops capture by closing this pipe, and a parent that dies closes it too.
 // A utility process has no stdin; Electron ends it with its parent.
-const parentPort = (process as { parentPort?: { on(e: 'message', f: (m: { data: unknown }) => void): void } }).parentPort
+const parentPort = (process as { parentPort?: { on(e: 'message', f: (m: { data: unknown; ports: MessagePortMain[] }) => void): void } }).parentPort
 if (!parentPort && (process.platform === 'win32' || process.env.DAYLENS_CAPTURE_EXIT_ON_STDIN_EOF === '1')) process.stdin.on('end', () => void shutdown('stdin_eof')).resume()
 
 log(`started pid=${process.pid}`)
@@ -223,7 +226,8 @@ if (localEnabled()) {
 }
 // Only the parent (the Daylens app) writes here: control ops from the interface, and daylens://pair links the operating
 // system delivered to it. Run as an Electron utility process, the parent sends each line as a message instead.
-function onControl(raw: string): void {
+let server: MessagePortMain | undefined
+function onControl(raw: string, codex?: MessagePortMain): void {
   let msg: { op?: unknown; link?: unknown; id?: unknown; allow?: unknown; key?: unknown; claude?: unknown }
   try {
     msg = JSON.parse(raw)
@@ -233,8 +237,13 @@ function onControl(raw: string): void {
   if (!msg || typeof msg !== 'object' || Array.isArray(msg)) return void log('control rejected reason=not_object')
   if (msg.op === 'stop') return void shutdown('stop')
   if (handleControl(storage, msg, out)) return
-  if (msg.op === 'ai' && (typeof msg.key === 'string' || msg.key === null || (typeof msg.claude === 'string' && msg.claude))) {
-    if (typeof msg.claude === 'string' && msg.claude) {
+  if (msg.op === 'ai' && (codex || typeof msg.key === 'string' || msg.key === null || (typeof msg.claude === 'string' && msg.claude))) {
+    server?.close()
+    server = codex
+    if (codex) {
+      const call = codexClient(codex)
+      hours.setWriter({ ...textWriter({ name: `codex:${CODEX_MODEL}`, call: (message) => call({ message }) }), provider: 'codex' })
+    } else if (typeof msg.claude === 'string' && msg.claude) {
       const call = claudeClient({ command: msg.claude, model: HOUR_MODEL, timeoutMs: 120_000 })
       hours.setWriter({ ...textWriter({ name: `claude:${HOUR_MODEL}`, call: (message) => call({ message }) }), provider: 'claude-cli' })
     } else hours.setWriter(typeof msg.key === 'string' && msg.key ? textWriter(anthropicApi(HOUR_MODEL, { apiKey: msg.key, timeoutMs: 120_000 })) : null)
@@ -245,7 +254,7 @@ function onControl(raw: string): void {
   else if (msg.op === 'pair_decision' && typeof msg.id === 'string' && typeof msg.allow === 'boolean' && browserLocal) browserLocal.decide(msg.id, msg.allow)
   else log('control rejected reason=unknown_op')
 }
-if (parentPort) parentPort.on('message', ({ data }) => {
-  if (typeof data === 'string') onControl(data)
+if (parentPort) parentPort.on('message', ({ data, ports }) => {
+  if (typeof data === 'string') onControl(data, ports[0])
 })
 else createInterface({ input: process.stdin, crlfDelay: Infinity }).on('line', onControl)

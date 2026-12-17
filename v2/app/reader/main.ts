@@ -114,7 +114,7 @@ process.parentPort.on('message', (e: { data: Parent; ports: MessagePortMain[] })
     open(msg.dataDir)
   } else if (msg.type === 'activity') broadcast({ e: 'activity' })
   else if (msg.type === 'port') for (const p of e.ports) attach(p)
-  else if (msg.type === 'ai') setModel(msg.key, msg.claude)
+  else if (msg.type === 'ai') setModel(msg.key, msg.claude, e.ports[0])
   else if (msg.type === 'sync' || msg.type === 'sync-ack') {
     // Only the main process requests sync, after it has selected the verified member's folder.
     sending = sending.then(async () => {
