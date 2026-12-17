@@ -77,8 +77,11 @@ for (const motion of ['no-preference', 'reduce'] as const) {
       await expect(code).toBeFocused()
       await expect(main.getByRole('button', { name: /Resend code/ })).toBeDisabled()
       await d.window.evaluate(() => {
+        const cleared: number[] = []
+        Object.assign(window, { cleared })
         document.addEventListener('animationstart', (e) => {
           if (e.animationName === 'wl-bounce') performance.mark('bounce')
+          if (e.animationName === 'wl-code-clear') cleared.push([...document.querySelectorAll('.wl-code span')].indexOf(e.target as Element))
         })
       })
       await code.fill('111111')
@@ -87,6 +90,12 @@ for (const motion of ['no-preference', 'reduce'] as const) {
       await expect(sky).toHaveAttribute('data-phase', '0')
       await expect.poll(() => d.window.evaluate(() => performance.getEntriesByName('bounce').length)).toBe(motion === 'reduce' ? 0 : 1)
       await d.window.screenshot({ path: info.outputPath('enterprise-welcome-wrong-code.png'), animations: 'disabled' })
+      // The wrong code clears from the right, box by box, or all at once with reduced motion; the message stays.
+      await expect(code).toHaveValue('')
+      const cleared = await d.window.evaluate(() => (window as Window & { cleared?: number[] }).cleared)
+      expect(motion === 'reduce' ? cleared?.toSorted() : cleared).toEqual(motion === 'reduce' ? [0, 1, 2, 3, 4, 5] : [5, 4, 3, 2, 1, 0])
+      await expect(main.getByRole('alert')).toContainText('That code didn’t work.')
+      await expect(main.locator('.wl-code span:not(:empty)')).toHaveCount(0)
       await d.window.evaluate(() => {
         // Sample display frames independently of the app's own animation requests, including on the CSS fallback.
         const request = window.requestAnimationFrame.bind(window)

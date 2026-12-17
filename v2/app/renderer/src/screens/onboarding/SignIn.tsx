@@ -1,9 +1,11 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { Button } from '../../ui/controls.tsx'
 import type { WelcomeAuth } from './Welcome.tsx'
 import './sign-in.css'
 
 const WRONG_CODE = 'That code didn’t work. Check the latest email and try again.'
+// How long a wrong code stays on screen, red, before it clears from the right (sign-in.css).
+const WRONG_CODE_HOLD_MS = 700
 
 function signInError(reason: unknown) {
   switch (reason) {
@@ -37,7 +39,15 @@ export function SignIn({ auth, onVerified }: { auth: WelcomeAuth; onVerified: ()
   const [seconds, setSeconds] = useState(0)
   const field = useRef<HTMLInputElement>(null)
   const [cursor, setCursor] = useState(0)
+  const [clearing, setClearing] = useState(false)
+  const hold = useRef<ReturnType<typeof setTimeout>>(undefined)
   const waiting = seconds > 0
+
+  const keepCode = () => {
+    clearTimeout(hold.current)
+    setClearing(false)
+  }
+  useEffect(() => () => clearTimeout(hold.current), [])
 
   useEffect(() => {
     if (!waiting) return
@@ -48,6 +58,7 @@ export function SignIn({ auth, onVerified }: { auth: WelcomeAuth; onVerified: ()
 
   const edit = () => {
     if (busy) return
+    keepCode()
     setChecking(false)
     setError('')
     setSeconds(0)
@@ -56,6 +67,7 @@ export function SignIn({ auth, onVerified }: { auth: WelcomeAuth; onVerified: ()
   }
   const send = async () => {
     if (busy || waiting || missingConfig) return
+    keepCode()
     setError('')
     setBusy('send')
     try {
@@ -84,18 +96,27 @@ export function SignIn({ auth, onVerified }: { auth: WelcomeAuth; onVerified: ()
       setError(signInError(reason))
       if (reason === 'expired') setSeconds(0)
       field.current?.select()
+      if (signInError(reason) === WRONG_CODE) hold.current = setTimeout(() => setClearing(true), WRONG_CODE_HOLD_MS)
     } finally {
       setBusy(null)
     }
   }
   const inputCode = (value: string) => {
     const digits = value.replace(/\D/g, '').slice(0, 6)
+    keepCode()
     setCode(digits)
     setError('')
     setCursor(digits.length)
     if (digits.length === 6) void verify(digits)
   }
   const invalid = error === WRONG_CODE
+  // The wrong code has cleared, box by box from the right; the first box is the last to go.
+  const cleared = () => {
+    setClearing(false)
+    setCode('')
+    setCursor(0)
+    field.current?.setSelectionRange(0, 0)
+  }
   return (
     <form
       className="wl-content wl-sign-in"
@@ -115,7 +136,7 @@ export function SignIn({ auth, onVerified }: { auth: WelcomeAuth; onVerified: ()
       </div>
       <div className="wl-field">
         {checking ? (
-          <div className="wl-code" aria-invalid={invalid}>
+          <div className={busy === 'verify' ? 'wl-code checking' : clearing ? 'wl-code clearing' : 'wl-code'} aria-invalid={invalid}>
             <input
               ref={field}
               autoFocus
@@ -138,8 +159,16 @@ export function SignIn({ auth, onVerified }: { auth: WelcomeAuth; onVerified: ()
               }}
             />
             {Array.from({ length: 6 }, (_, i) => (
-              <span key={i} aria-hidden="true" className={i === cursor ? 'current' : undefined}>
-                {code[i]}
+              <span
+                key={i}
+                aria-hidden="true"
+                className={i === cursor ? 'current' : undefined}
+                style={{ '--i': i } as CSSProperties}
+                onAnimationEnd={(event) => {
+                  if (i === 0 && event.animationName === 'wl-code-clear') cleared()
+                }}
+              >
+                {code[i] && <i key={code[i]}>{code[i]}</i>}
               </span>
             ))}
           </div>
