@@ -36,7 +36,7 @@ export interface TextBackend {
 
 export interface HourWriter {
   readonly name: string
-  readonly provider?: 'claude-cli'
+  readonly provider?: 'claude-cli' | 'codex'
   write(packet: Packet): Promise<CallResult>
 }
 

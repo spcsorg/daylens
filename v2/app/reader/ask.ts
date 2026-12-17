@@ -3,7 +3,9 @@
 // the reader's is read-only.
 import { createHash } from 'node:crypto'
 import type { MessagePortMain } from 'electron'
-import { anthropicApi, ASK_EFFORT, ASK_MODEL } from '../../retrieval/anthropicApi.ts'
+import { anthropicApi, askModel, ASK_EFFORT, ASK_MODEL } from '../../retrieval/anthropicApi.ts'
+import { CODEX_MODEL } from '../../retrieval/codex.ts'
+import { codexClient } from '../../retrieval/codexPort.ts'
 import { ask, AskError, type AskModel, type AskResult } from '../../retrieval/ask.ts'
 import { claudeCli } from '../../retrieval/claudeCli.ts'
 import { AssistantStore } from '../../retrieval/assistantStore.ts'
@@ -17,13 +19,18 @@ const LIMITS = { maxHours: 12, maxSources: 40, perGroup: 8 }
 const TIMEOUT_MS = 60_000
 
 let model: AskModel | null = null
+let server: MessagePortMain | undefined
 let log: AssistantStore | null = null
 // The same question after the same conversation, asked again before anything new is recorded or deleted, gets the answer it got before.
 const answered = new Map<string, { state: string; result: AskResult }>()
 
-export function setModel(key: string | null, claude?: string): void {
+export function setModel(key: string | null, claude?: string, codex?: MessagePortMain): void {
+  server?.close()
+  server = codex
   const opts = { timeoutMs: TIMEOUT_MS, effort: ASK_EFFORT } as const
-  model = claude ? claudeCli({ ...opts, command: claude, model: ASK_MODEL }) : key ? anthropicApi(ASK_MODEL, { ...opts, apiKey: key }) : null
+  model = codex ? askModel('Codex', 'codex', CODEX_MODEL, codexClient(codex))
+    : claude ? claudeCli({ ...opts, command: claude, model: ASK_MODEL })
+    : key ? anthropicApi(ASK_MODEL, { ...opts, apiKey: key }) : null
   answered.clear()
 }
 
