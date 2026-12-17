@@ -233,11 +233,11 @@ function onControl(raw: string): void {
   if (!msg || typeof msg !== 'object' || Array.isArray(msg)) return void log('control rejected reason=not_object')
   if (msg.op === 'stop') return void shutdown('stop')
   if (handleControl(storage, msg, out)) return
-  if (msg.op === 'ai' && (typeof msg.key === 'string' || msg.key === null)) {
+  if (msg.op === 'ai' && (typeof msg.key === 'string' || msg.key === null || (typeof msg.claude === 'string' && msg.claude))) {
     if (typeof msg.claude === 'string' && msg.claude) {
       const call = claudeClient({ command: msg.claude, model: HOUR_MODEL, timeoutMs: 120_000 })
       hours.setWriter({ ...textWriter({ name: `claude:${HOUR_MODEL}`, call: (message) => call({ message }) }), provider: 'claude-cli' })
-    } else hours.setWriter(msg.key ? textWriter(anthropicApi(HOUR_MODEL, { apiKey: msg.key, timeoutMs: 120_000 })) : null)
+    } else hours.setWriter(typeof msg.key === 'string' && msg.key ? textWriter(anthropicApi(HOUR_MODEL, { apiKey: msg.key, timeoutMs: 120_000 })) : null)
     return void out({ op: 'reply', id: msg.id, ok: true })
   }
   if (msg.op === 'pair' && typeof msg.link === 'string' && browserLocal) browserLocal.addPairLink(msg.link)

@@ -110,7 +110,7 @@ export class HourWriting {
       }
       if (writer !== this.writer) return
       if (outcome === 'limit') {
-        this.waitUntil = now + LIMIT_WAIT_MS
+        this.waitUntil = (this.o.now ?? Date.now)() + LIMIT_WAIT_MS
         return
       }
       if (outcome === 'failed') {

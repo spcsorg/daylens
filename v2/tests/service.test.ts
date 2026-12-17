@@ -74,6 +74,22 @@ function setup() {
   return { work, dataDir: path.join(work, 'data') }
 }
 
+test('the service accepts a subscription command without an API key field', async () => {
+  const { dataDir } = setup()
+  const proc = spawn(process.execPath, [SERVICE, '--helper', process.execPath, '--helper-arg', FAKE, '--data-dir', dataDir])
+  let out = ''
+  let log = ''
+  proc.stdout.on('data', (chunk) => { out += chunk })
+  proc.stderr.on('data', (chunk) => { log += chunk })
+  try {
+    proc.stdin.write(JSON.stringify({ op: 'ai', id: 'setup', claude: 'missing-daylens-test-binary' }) + '\n')
+    await waitFor(() => out.includes('"id":"setup"') || log.includes('unknown_op'))
+    assert.ok(out.includes('"id":"setup","ok":true'))
+  } finally {
+    await stopService(proc)
+  }
+})
+
 test('the service tells the app its capture health on stdout', async () => {
   const { work, dataDir } = setup()
   const proc = spawn(process.execPath, [SERVICE, '--helper', process.execPath, '--helper-arg', FAKE, '--data-dir', dataDir, '--deletion-stall-ms', 'Infinity', '--heartbeat-s', '1', '--tick-ms', '100'], {

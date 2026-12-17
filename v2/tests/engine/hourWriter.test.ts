@@ -103,6 +103,7 @@ test('a subscription usage limit pauses writing for an hour without billing the 
   let calls = 0
   const call = claudeClient({ command: 'claude', timeoutMs: 5000, model: 'claude-opus-5-5' }, (_, args, opts) => {
     calls++
+    now += 10 * MIN
     assert.ok(!args.includes('--json-schema'))
     return spawn(process.execPath, ['-e', `
       process.stdin.resume()
