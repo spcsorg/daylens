@@ -117,6 +117,9 @@ export function claudeClient(opts: Options, launch: Launch = spawn) {
     } finally {
       rmSync(cwd, { recursive: true, force: true })
     }
+    out.quota = out.error?.startsWith('Claude Code usage limit') ?? false
+    if (out.error === 'Claude Code signed out') out.unavailable = 'signed_out'
+    if (out.error?.includes('not installed')) out.unavailable = 'not_installed'
     out.latency_ms = Math.round(performance.now() - start)
     return out
   }

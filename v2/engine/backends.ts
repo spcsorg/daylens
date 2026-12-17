@@ -14,6 +14,7 @@ export interface Usage {
 }
 
 export interface CallResult {
+  unavailable?: 'signed_out' | 'not_installed'
   text: string | null
   error: string | null
   // The call stopped on a usage or quota limit; retrying will not help until it resets.
@@ -35,10 +36,11 @@ export interface TextBackend {
 
 export interface HourWriter {
   readonly name: string
+  readonly provider?: 'claude-cli'
   write(packet: Packet): Promise<CallResult>
 }
 
-const QUOTA = /rate limit|quota|credit balance/i
+export const QUOTA = /rate limit|usage limit|quota|credit balance|hit your .*limit/i
 
 // US dollars per million tokens, standard tier, from the Anthropic model pricing table (as of 2026-10-06).
 export const ANTHROPIC_RATES: Record<string, { input: number; output: number }> = {
