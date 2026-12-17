@@ -6,9 +6,10 @@ test('saving a key folds it, announces it and shows the saved key with Test and 
   const d = await launch()
   try {
     await sized(d)
-    // Anthropic accepts any key, and the key is kept in memory instead of the keychain.
+    // Anthropic accepts any key, and the key is kept in memory instead of the keychain (on Linux, as if a keyring ran).
     await d.app.evaluate(({ safeStorage }) => {
       safeStorage.isEncryptionAvailable = () => true
+      safeStorage.getSelectedStorageBackend = () => 'gnome_libsecret'
       safeStorage.encryptString = (s: string) => Buffer.from(s)
       safeStorage.decryptString = (b: Buffer) => b.toString()
       globalThis.fetch = async () => new Response(JSON.stringify({ data: [], has_more: false, first_id: null, last_id: null }), { status: 200, headers: { 'content-type': 'application/json' } })
