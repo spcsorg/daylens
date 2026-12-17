@@ -3,6 +3,7 @@
 import { useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type PointerEvent } from 'react'
 import type { DayPiece } from '../../../../shared/today.ts'
 import { duration, hourLabel, longDay } from '../../lib/format.ts'
+import { Fade } from '../../ui/Fade.tsx'
 import { FAN, LIFT, PEEK, PRESS, halt, move, type Posed } from '../../ui/spring.ts'
 import { cardPose, DWELL_MS, LINGER_MS, type FolderState } from './folderPose.ts'
 
@@ -69,6 +70,12 @@ export function DayFolder({ date, isToday, total, pieces, onDay, onHour }: { dat
 
   useLayoutEffect(() => {
     const quiet = still()
+    // A card that left the top three starts afresh if it comes back.
+    for (const [title, key] of poses.current) {
+      if (stack.some((p) => p.title === title)) continue
+      halt(key)
+      poses.current.delete(title)
+    }
     stack.forEach((p, i) => {
       const el = cards.current.get(p.title)
       if (!el) return
@@ -159,10 +166,7 @@ export function DayFolder({ date, isToday, total, pieces, onDay, onHour }: { dat
             key={p.title}
             ref={(el) => {
               if (el) cards.current.set(p.title, el)
-              else {
-                cards.current.delete(p.title)
-                poses.current.delete(p.title)
-              }
+              else cards.current.delete(p.title)
             }}
             type="button"
             className={`df-card work-${stack.length - i}`}
@@ -175,7 +179,7 @@ export function DayFolder({ date, isToday, total, pieces, onDay, onHour }: { dat
             onBlur={() => now.current.raised === i && raise(null)}
             onClick={() => onHour(p.start_ms)}
           >
-            <span className="df-card-title">{p.title}</span>
+            <Fade className="df-card-title">{p.title}</Fade>
             <span className="df-card-meta">{p.ms > 0 ? `${hourLabel(p.start_ms)} · ${duration(p.ms)}` : hourLabel(p.start_ms)}</span>
           </button>
         ))}
@@ -185,8 +189,10 @@ export function DayFolder({ date, isToday, total, pieces, onDay, onHour }: { dat
         <svg viewBox="0 0 1 1" preserveAspectRatio="none" aria-hidden="true">
           <path d={FACE} stroke="url(#df-edge)" strokeWidth="1.5" vectorEffect="non-scaling-stroke" fill="none" />
         </svg>
-        <span className="df-n" aria-hidden="true">{Number(date.slice(8))}</span>
-        <span className="df-t" aria-hidden="true">{duration(total)}</span>
+        <span className="df-label" aria-hidden="true">
+          <span className="df-n">{Number(date.slice(8))}</span>
+          <span className="df-t">{duration(total)}</span>
+        </span>
       </div>
     </div>
   )
