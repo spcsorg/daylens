@@ -85,6 +85,30 @@ test('Today: an hour opens to what was in it', async ({ window }) => {
   await shows(sheet, fixtures.hour.expect)
 })
 
+test('Today: opening another hour folds the open one away as the new one opens', async ({ window }) => {
+  await screen(window, 'Today')
+  await main(window).getByText(fixtures.hour.open, { exact: true }).click()
+  await expect(main(window).locator('.hour-sheet .hour-open .hour-edit-actions')).toBeVisible()
+  const during = await main(window).locator('.hour-sheet + .hour-item button.hour').evaluate(async (next: HTMLElement) => {
+    next.click()
+    await new Promise(requestAnimationFrame)
+    return { closing: document.querySelectorAll('.hour-sheet.closing .hour-open').length, open: document.querySelectorAll('.hour-sheet:not(.closing)').length }
+  })
+  expect(during).toEqual({ closing: 1, open: 1 })
+  await expect(main(window).locator('.hour-sheet')).toHaveCount(1)
+  await expect(main(window).locator('.hour-sheet.closing')).toHaveCount(0)
+
+  // With reduced motion the open hour closes at once.
+  await window.emulateMedia({ reducedMotion: 'reduce' })
+  try {
+    await main(window).locator('button.hour', { hasText: fixtures.hour.open }).click()
+    await expect(main(window).locator('.hour-sheet')).toHaveCount(1)
+    await expect(main(window).locator('.hour-sheet.closing')).toHaveCount(0)
+  } finally {
+    await window.emulateMedia({ reducedMotion: null })
+  }
+})
+
 for (const f of fixtures.search)
   test(`Search: ${f.query}`, async ({ daylens, window }, info) => {
     await openSearch(daylens)
