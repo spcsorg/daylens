@@ -26,10 +26,6 @@
   }
 }
 
-.ask-dock[data-dragging] {
-  animation: none;
-}
-
 .ask-dock .ask-panel {
   animation: ask-content-in var(--ent-settle) var(--ent-spring);
 }

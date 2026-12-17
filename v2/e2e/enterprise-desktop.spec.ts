@@ -158,6 +158,18 @@ test('the rail and Ask drag to a new width, give a little past their limits, set
   await expect.poll(() => panel.evaluate((el) => Math.round(el.getBoundingClientRect().width))).toBe(420)
   await d.window.keyboard.press(process.platform === 'darwin' ? 'Meta+J' : 'Control+J')
   await expect(panel).toHaveCount(0)
+
+  // Docked, releasing a resize keeps the dock's width instead of replaying its opening animation from zero.
+  await sized(d, { width: 1280, height: 800 })
+  await d.window.keyboard.press(process.platform === 'darwin' ? 'Meta+J' : 'Control+J')
+  const dock = d.window.locator('.ask-dock')
+  const growing = () => dock.evaluate((el) => el.getAnimations().filter((a) => a instanceof CSSAnimation && a.animationName === 'ask-grow').length)
+  await expect.poll(growing).toBe(0)
+  await drag('Resize Ask Daylens', -20)
+  await d.window.mouse.up()
+  expect(await growing()).toBe(0)
+  await d.window.keyboard.press(process.platform === 'darwin' ? 'Meta+J' : 'Control+J')
+  await expect(panel).toHaveCount(0)
   await d.window.evaluate(() => localStorage.removeItem('daylens.askWidth'))
 })
 

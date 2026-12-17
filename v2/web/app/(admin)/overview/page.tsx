@@ -169,7 +169,7 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
                         <div className="bar" key={d.date}>
                           <span className="v">{Math.round(d.seconds / 3600)} h</span>
                           <div className="col" style={{ height: (d.seconds / maxDay) * 110 }}>
-                            <span style={{ height: `${d.seconds ? (d.billableSeconds / d.seconds) * 100 : 0}%`, background: d.date === now ? "var(--ent-action)" : "color-mix(in srgb, var(--ent-action) 55%, transparent)" }} />
+                            <span style={{ height: `${d.seconds ? (d.billableSeconds / d.seconds) * 100 : 0}%`, background: d.date === now ? "var(--ent-action)" : "var(--ent-accent)" }} />
                             <span style={{ height: `${d.seconds ? 100 - (d.billableSeconds / d.seconds) * 100 : 0}%`, background: "var(--ent-border)" }} />
                           </div>
                           <span className="d">{p.kind === "month" ? Number(d.date.slice(8)) : weekdayShort(d.date)}</span>
