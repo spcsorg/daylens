@@ -1,11 +1,11 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { cliEnv, findCli, invocation, launchCli } from '../../retrieval/cli.ts'
-import { claudeStatus, login, selectProvider, subscription } from '../../app/main/subscriptions.ts'
+import { claudeStatus, login, selectProvider, stopServer, subscription } from '../../app/main/subscriptions.ts'
 
 test('a short desktop PATH finds the local install and ignores relative entries', async (t) => {
   const home = mkdtempSync(path.join(os.tmpdir(), 'cli home '))
@@ -65,6 +65,27 @@ test('discovery is not consent and losing a subscription never switches to a pai
   assert.equal(selectProvider('codex', false, true), 'none')
   assert.equal(selectProvider('codex', false, false), 'none')
   assert.equal(selectProvider('none', true, true), 'none')
+})
+
+test('a login wrapper cannot hold the status pipes open past the timeout', { skip: process.platform === 'win32' }, async (t) => {
+  const home = mkdtempSync(path.join(os.tmpdir(), 'cli timeout '))
+  t.after(() => rmSync(home, { recursive: true, force: true }))
+  writeFileSync(path.join(home, 'codex'), '#!/bin/sh\n/bin/sleep 5 &\nwait\n', { mode: 0o755 })
+  const start = Date.now()
+  const r = await login('codex', { HOME: home, PATH: home }, 1500)
+  assert.deepEqual(r, { ok: false, error: 'Codex sign-in timed out. Try again.' })
+  assert.ok(Date.now() - start < 4000)
+})
+
+test('switching away while finding Codex prevents the stale probe from launching a server', { skip: process.platform === 'win32' }, async (t) => {
+  const home = mkdtempSync(path.join(os.tmpdir(), 'cli stale '))
+  t.after(() => rmSync(home, { recursive: true, force: true }))
+  const marker = path.join(home, 'started')
+  writeFileSync(path.join(home, 'codex'), `#!/bin/sh\n: > "${marker}"\n`, { mode: 0o755 })
+  const probe = subscription('codex', true, { HOME: home, PATH: home })
+  stopServer()
+  await probe
+  assert.equal(existsSync(marker), false)
 })
 
 test('login and a cold status check find node beside a local npm install without starting the server', { skip: process.platform === 'win32' }, async (t) => {

@@ -13,7 +13,7 @@ export interface AskResults {
 
 // Ask Daylens signals when it starts reading the record, then sends each statement once it passes the checks.
 export type AskEvent = { e: 'ask'; ask_id: number; statement: Statement } | { e: 'ask_reading'; ask_id: number }
-  | { e: 'ai_unavailable'; provider: string; reason: ProviderProblem }
+  | { e: 'ai_unavailable'; provider: string; reason: ProviderProblem; revision: number }
 
 export type Subscription = 'claude' | 'codex'
 export type AiProvider = Subscription | 'api' | 'none'

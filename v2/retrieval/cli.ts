@@ -61,7 +61,7 @@ export function invocation(command: string, args: string[], platform = process.p
 export function launchCli(command: string, args: string[], opts: { cwd: string; env: NodeJS.ProcessEnv; windowsHide: boolean }) {
   const cmd = invocation(command, args)
   const env = commandEnv(command, opts.env)
-  return spawn(cmd.command, cmd.args, { ...opts, env, windowsVerbatimArguments: cmd.windowsVerbatimArguments })
+  return spawn(cmd.command, cmd.args, { ...opts, env, detached: process.platform !== 'win32', windowsVerbatimArguments: cmd.windowsVerbatimArguments })
 }
 
 export function commandEnv(command: string, env: NodeJS.ProcessEnv) {

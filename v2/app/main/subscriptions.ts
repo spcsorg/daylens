@@ -22,33 +22,39 @@ async function run(command: string, args: string[], env: NodeJS.ProcessEnv, time
   child.stdout.setEncoding('utf8').on('data', read)
   if (args.includes('--json')) child.stderr.resume()
   else child.stderr.setEncoding('utf8').on('data', read)
-  let timedOut = false
-  const timer = setTimeout(() => { timedOut = true; stopCli(child) }, timeout)
+  const { promise, resolve, reject } = Promise.withResolvers<'ok' | 'timeout' | 'failed'>()
+  const timer = setTimeout(() => {
+    resolve('timeout')
+    stopCli(child)
+  }, timeout)
   try {
-    return await new Promise<'ok' | 'timeout' | 'failed'>((resolve, reject) => {
-      child.once('error', reject)
-      child.once('close', (code) => resolve(timedOut ? 'timeout' : code === 0 ? 'ok' : 'failed'))
-    })
+    child.once('error', reject)
+    child.once('close', (code) => resolve(code === 0 ? 'ok' : 'failed'))
+    return await promise
   } finally {
     clearTimeout(timer)
   }
 }
 
 let server: CodexServer | undefined
+let generation = 0
 
 export function stopServer(): void {
+  generation++
   server?.close()
   server = undefined
 }
 
 export async function subscription(provider: Subscription, selected = false, env = cliEnv()): Promise<{ status: ProviderStatus; claude?: string; codex?: CodexServer; isolationFailed?: boolean }> {
+  const started = generation
   const command = await findCli(provider, env)
   const status = { installed: !!command, signedIn: false, plan: null }
   if (!command) return { status }
   try {
     if (provider === 'claude') {
       let out = ''
-      await run(command, ['auth', 'status', '--json'], env, 10_000, (part) => { out += part })
+      const result = await run(command, ['auth', 'status', '--json'], env, 10_000, (part) => { out += part })
+      if (result !== 'ok') return { status }
       return { status: { installed: true, ...claudeStatus(JSON.parse(out)) }, claude: command }
     }
     if (!selected) {
@@ -56,6 +62,7 @@ export async function subscription(provider: Subscription, selected = false, env
       const result = await run(command, ['login', 'status'], env, 10_000, (part) => { chatgpt ||= /logged in using ChatGPT/i.test(part) })
       return { status: { ...status, signedIn: result === 'ok' && chatgpt } }
     }
+    if (started !== generation) return { status }
     const codex = server ??= new CodexServer(command)
     return { status: { installed: true, ...await codex.account() }, codex }
   } catch (e) {

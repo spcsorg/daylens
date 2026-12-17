@@ -8,6 +8,7 @@ import type { MessagePortMain } from 'electron'
 import test from 'node:test'
 import { ANSWER_SCHEMA } from '../../retrieval/ask.ts'
 import { askFailure } from '../../app/shared/ai.ts'
+import { invocation } from '../../retrieval/cli.ts'
 import { CodexServer, launchCodex } from '../../retrieval/codex.ts'
 import { codexClient, serveCodex } from '../../retrieval/codexPort.ts'
 
@@ -53,6 +54,19 @@ test('user instructions and MCP configuration are invisible to the process, or i
   if (process.platform !== 'darwin') return assert.throws(launch, /not isolated/)
   const child = launch()
   assert.equal((await once(child, 'close'))[0], 0)
+})
+
+test('the absolute model catalog path survives a Windows npm shim without shell metacharacters', async (t) => {
+  const temp = mkdtempSync(path.join(os.tmpdir(), 'user! & 10% ^'))
+  t.after(() => rmSync(temp, { recursive: true, force: true }))
+  t.mock.method(os, 'tmpdir', () => temp)
+  const server = new CodexServer('codex.cmd', (command, args, opts) => {
+    invocation(command, args, 'win32')
+    const quoted = args.at(-1)!.slice('model_catalog_json='.length)
+    assert.equal(JSON.parse(quoted), path.join(opts.cwd, 'model.json'))
+    throw new Error('checked launch arguments')
+  })
+  await assert.rejects(server.account(), /checked launch arguments/)
 })
 
 test('one warm server isolates ephemeral turns, streams only to the right caller and interrupts a cancelled turn', async (t) => {

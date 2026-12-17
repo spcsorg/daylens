@@ -31,7 +31,7 @@ export const launchCodex: Launch = (command, argv, opts) => {
   const home = opts.env.CODEX_HOME ?? path.join(os.homedir(), '.codex')
   if (process.platform === 'darwin') {
     const root = existsSync(home) ? realpathSync(home) : home
-    return spawn('/usr/bin/sandbox-exec', ['-D', `ROOT=${root}`, '-p', profile, command, ...argv], { ...opts, env: commandEnv(command, opts.env) })
+    return spawn('/usr/bin/sandbox-exec', ['-D', `ROOT=${root}`, '-p', profile, command, ...argv], { ...opts, detached: true, env: commandEnv(command, opts.env) })
   }
   if (files.some((f) => existsSync(path.join(home, f)))) throw new Error('Codex configuration not isolated')
   return launchCli(command, argv, opts)
@@ -100,7 +100,8 @@ export class CodexServer {
     try {
       const file = path.join(cwd, 'model.json')
       writeFileSync(file, catalog)
-      child = this.child = this.launch(this.command, [...args, '-c', `model_catalog_json=${JSON.stringify(file)}`], { cwd, env: cliEnv(), windowsHide: true })
+      const quoted = JSON.stringify(file).replace(/[&|<>^%!]/g, (c) => `\\u00${c.charCodeAt(0).toString(16)}`)
+      child = this.child = this.launch(this.command, [...args, '-c', `model_catalog_json=${quoted}`], { cwd, env: cliEnv(), windowsHide: true })
     } catch (error) {
       rmSync(cwd, { recursive: true, force: true })
       throw error

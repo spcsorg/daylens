@@ -168,7 +168,7 @@ function startReader(): void {
       queries.get(data.id)?.(data)
       queries.delete(data.id)
     } else if (data?.e === 'ai_unavailable') {
-      aiUnavailable(data.provider, data.reason)
+      aiUnavailable(data.provider, data.reason, data.revision)
     } else if (data?.e === 'changed') {
       const kinds = data.kinds as string[]
       if (kinds.some((k) => k === 'assistant_request' || k === 'connected' || k === 'reset')) void requests.refresh()

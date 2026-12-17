@@ -19,12 +19,14 @@ const LIMITS = { maxHours: 12, maxSources: 40, perGroup: 8 }
 const TIMEOUT_MS = 60_000
 
 let model: AskModel | null = null
+let revision = 0
 let server: MessagePortMain | undefined
 let log: AssistantStore | null = null
 // The same question after the same conversation, asked again before anything new is recorded or deleted, gets the answer it got before.
 const answered = new Map<string, { state: string; result: AskResult }>()
 
-export function setModel(key: string | null, claude?: string, codex?: MessagePortMain): void {
+export function setModel(id: number, key: string | null, claude?: string, codex?: MessagePortMain): void {
+  revision = id
   server?.close()
   server = codex
   const opts = { timeoutMs: TIMEOUT_MS, effort: ASK_EFFORT } as const
@@ -84,7 +86,7 @@ export async function answer(file: string, finder: Reader, port: MessagePortMain
       if (current && current === model && current.provider !== 'anthropic') {
         const reason = /signed out/.test(err.message) ? 'signed_out' : /not installed/.test(err.message) ? 'not_installed'
           : /not isolated/.test(err.message) ? 'not_isolated' : null
-        if (reason) report?.({ e: 'ai_unavailable', provider: current.provider, reason })
+        if (reason) report?.({ e: 'ai_unavailable', provider: current.provider, reason, revision })
       }
       try {
         const fallback = err.results ?? (await ask(q.question, { reader: finder, model: null, log: { recordRead: () => 0, recordUsage: () => 0 }, now: () => q.asked_at }, LIMITS)).results

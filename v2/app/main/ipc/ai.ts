@@ -21,7 +21,7 @@ const keys = () => (store ??= keyStore(path.join(dataDir(), 'anthropic-key'), sa
 let active: AiProvider = 'none'
 let problem: ProviderProblem | null = null
 let selected: AiProvider | undefined
-let route: { key: string | null; claude?: string; codex?: CodexServer } = { key: null }
+let route: { revision: number; key: string | null; claude?: string; codex?: CodexServer } = { revision: 0, key: null }
 let notify: (() => void) | undefined
 let revision = 0
 
@@ -32,11 +32,11 @@ export function startAi(choice: AiProvider | undefined, fn: () => void): void {
 }
 
 export function aiConnection() {
-  const { key, claude, codex } = route
-  if (!codex) return { message: { key, claude }, ports: [] }
+  const { revision, key, claude, codex } = route
+  if (!codex) return { message: { revision, key, claude }, ports: [] }
   const { port1, port2 } = new MessageChannelMain()
   serveCodex(port1, codex)
-  return { message: { key: null }, ports: [port2] }
+  return { message: { revision, key: null }, ports: [port2] }
 }
 
 function savedKey(): string | null {
@@ -47,8 +47,8 @@ function savedKey(): string | null {
   }
 }
 
-export function aiUnavailable(provider: string, reason: ProviderProblem): void {
-  if (active !== (provider === 'claude-cli' ? 'claude' : provider)) return
+export function aiUnavailable(provider: string, reason: ProviderProblem, reported: number): void {
+  if (reported !== revision || active !== (provider === 'claude-cli' ? 'claude' : provider)) return
   void changed(undefined, reason)
 }
 
@@ -63,8 +63,7 @@ async function changed(verified?: Awaited<ReturnType<typeof subscription>>, fail
     : failure ?? (!sub.status.signedIn ? 'signed_out' : null)
   active = selectProvider(choice, !!sub && !problem, !!key)
   if (active !== 'codex') stopServer()
-  route = active === 'claude' ? { key: null, claude: sub?.claude }
-    : active === 'codex' ? { key: null, codex: sub?.codex } : { key }
+  route = { revision, key, claude: active === 'claude' ? sub?.claude : undefined, codex: active === 'codex' ? sub?.codex : undefined }
   notify?.()
 }
 

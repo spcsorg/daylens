@@ -93,7 +93,8 @@ if (!values.helper) process.exit(64)
 // A first read cut short after its merge leaves its staging copy; with or without agent access it is removed here.
 removeStaging(dataDir)
 storage.onDeleted = () => stopBackfills()
-const hours = new HourWriting(storage, { log, unavailable: (provider, reason) => out({ op: 'ai_unavailable', provider, reason }) })
+let aiRevision = 0
+const hours = new HourWriting(storage, { log, unavailable: (provider, reason) => out({ op: 'ai_unavailable', provider, reason, revision: aiRevision }) })
 const privacy = new Privacy(store.exclusions())
 const pages = new BrowserPages(store, privacy, { log })
 let supervisor: Supervisor | null = null
@@ -228,7 +229,7 @@ if (localEnabled()) {
 // system delivered to it. Run as an Electron utility process, the parent sends each line as a message instead.
 let server: MessagePortMain | undefined
 function onControl(raw: string, codex?: MessagePortMain): void {
-  let msg: { op?: unknown; link?: unknown; id?: unknown; allow?: unknown; key?: unknown; claude?: unknown }
+  let msg: { op?: unknown; link?: unknown; id?: unknown; allow?: unknown; key?: unknown; claude?: unknown; revision?: number }
   try {
     msg = JSON.parse(raw)
   } catch {
@@ -238,6 +239,7 @@ function onControl(raw: string, codex?: MessagePortMain): void {
   if (msg.op === 'stop') return void shutdown('stop')
   if (handleControl(storage, msg, out)) return
   if (msg.op === 'ai' && (codex || typeof msg.key === 'string' || msg.key === null || (typeof msg.claude === 'string' && msg.claude))) {
+    aiRevision = msg.revision ?? 0
     server?.close()
     server = codex
     if (codex) {
