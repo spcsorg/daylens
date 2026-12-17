@@ -28,9 +28,17 @@ export interface WeekView {
   today: string
 }
 
+// One piece of a day's work in the month: an hour title and the time recorded under it that day, opening at its first hour.
+export interface DayPiece {
+  title: string
+  ms: number
+  start_ms: number
+}
+
 export interface MonthView {
   month: string
-  days: { date: string; total_ms: number; apps: AppTime[] }[]
+  // Each day's longest pieces of work, longest first, at most three: the cards in its folder.
+  days: { date: string; total_ms: number; pieces: DayPiece[] }[]
   apps: AppTime[]
   total_ms: number
   first_day: string | null

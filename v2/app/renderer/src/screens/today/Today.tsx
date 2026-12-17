@@ -10,6 +10,7 @@ import { Fade } from '../../ui/Fade.tsx'
 import { Popover, useToast } from '../../ui/overlays.tsx'
 import { AppIcon, Hour, SourceRow, WeekBlock } from '../../ui/records.tsx'
 import { EmptyState, errorText, recordingState, StatusNotice } from '../../ui/status.tsx'
+import { DayFolder, FolderShapes } from './DayFolder.tsx'
 import { dayRows, historyLines, kindOf } from './rows.ts'
 import { weekPieces, weekTotal, type Piece } from './weekSummary.ts'
 import './today.css'
@@ -375,28 +376,31 @@ function MonthGrid({ month, setNav, onMark }: { month: string; setNav: (n: Today
   const lead = (parseKey(`${month}-01`).getDay() + 6) % 7
   return (
     <div className="scroll">
-      <div className="month-head">
-        {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((d) => (
-          <span key={d} className="month-dow">
-            {d}
-          </span>
-        ))}
-      </div>
-      <div className="month">
-        {Array.from({ length: lead }, (_, i) => (
-          <div key={`e${i}`} className="month-day outside" />
-        ))}
-        {view.days.map((d) => (
-          <button key={d.date} className={`month-day${d.date === view.today ? ' today' : ''}`} disabled={d.date > view.today} onClick={() => setNav({ date: d.date, scope: 'day', openHour: null })}>
-            <span className="n">{parseKey(d.date).getDate()}</span>
-            {d.total_ms > 0 && <span className="t">{duration(d.total_ms)}</span>}
-            {d.apps.slice(0, 2).map((a) => (
-              <span key={a.id} className="w">
-                {a.name}
-              </span>
-            ))}
-          </button>
-        ))}
+      <div className="month-frame">
+        <FolderShapes />
+        <div className="month-head">
+          {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((d) => (
+            <span key={d} className="month-dow">
+              {d}
+            </span>
+          ))}
+        </div>
+        <div className="month">
+          {Array.from({ length: lead }, (_, i) => (
+            <div key={`e${i}`} className="month-day" />
+          ))}
+          {view.days.map((d) => (
+            <div key={d.date} className="month-day">
+              {d.pieces.length > 0 ? (
+                <DayFolder date={d.date} isToday={d.date === view.today} total={d.total_ms} pieces={d.pieces} onDay={() => setNav({ date: d.date, scope: 'day', openHour: null })} onHour={(start) => setNav({ date: d.date, scope: 'day', openHour: start })} />
+              ) : (
+                <button type="button" className={`month-plain${d.date === view.today ? ' today' : ''}`} disabled={d.date > view.today} onClick={() => setNav({ date: d.date, scope: 'day', openHour: null })}>
+                  {parseKey(d.date).getDate()}
+                </button>
+              )}
+            </div>
+          ))}
+        </div>
       </div>
       <ByApp apps={view.apps} />
     </div>
