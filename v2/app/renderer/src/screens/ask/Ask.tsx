@@ -123,7 +123,7 @@ export function Conversation({ onOpenHour, suggestionCount, sendIcon, editDate }
 
   return (
     <>
-      <p className="ask-status" role="status">
+      <p className="visually-hidden" role="status">
         {step && SAYS[step]}
       </p>
       <div

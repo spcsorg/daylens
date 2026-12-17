@@ -1,6 +1,6 @@
 // Settings › Assistants: the MCP apps on this computer, each connected in one click; setup for any other app; and
 // what assistants read and asked to change.
-import { useEffect, useState, type MouseEvent } from 'react'
+import { memo, useEffect, useState, type MouseEvent } from 'react'
 import { describeRequest, quoted, type RequestState } from '../../../../../storage/assistantRequests.ts'
 import type { AssistantApp, AssistantAppState, ReadEntry } from '../../../../shared/assistants.ts'
 import { act, useQuery } from '../../lib/api.ts'
@@ -66,6 +66,16 @@ function readText(r: ReadEntry): string {
   }
 }
 
+// Rendered again only when `copied` changes: an icon rendered again redraws its paths, which would restart the check.
+const CopyIcon = memo(function CopyIcon({ copied }: { copied: boolean }) {
+  return (
+    <span className="icon-swap" aria-hidden="true">
+      <Icon name="copy" data-on={!copied} />
+      <Icon name="check" className="icon-check" data-on={copied} />
+    </span>
+  )
+})
+
 export function AssistantsTab() {
   const [apps, setApps] = useState<AssistantApp[] | null>(null)
   const [listError, setListError] = useState<string | null>(null)
@@ -95,10 +105,19 @@ export function AssistantsTab() {
   // Copied: the button pulses and its icon turns into a check for a moment; screen readers hear "Copied".
   const [copies, setCopies] = useState(0)
   const [copied, setCopied] = useState(false)
+  const [said, setSaid] = useState('')
   useEffect(() => {
     if (!copies) return
-    const t = setTimeout(() => setCopied(false), 1600)
-    return () => clearTimeout(t)
+    // The status was just cleared, so setting it again is heard again on every copy.
+    const say = setTimeout(() => setSaid('Copied'), 100)
+    const done = setTimeout(() => {
+      setCopied(false)
+      setSaid('')
+    }, 1600)
+    return () => {
+      clearTimeout(say)
+      clearTimeout(done)
+    }
   }, [copies])
   const copy = async (e: MouseEvent<HTMLButtonElement>) => {
     const button = e.currentTarget
@@ -106,6 +125,7 @@ export function AssistantsTab() {
     if (!r.ok) return toast({ text: r.error, error: true })
     pulse(button)
     setCopied(true)
+    setSaid('')
     setCopies((n) => n + 1)
   }
 
@@ -136,14 +156,11 @@ export function AssistantsTab() {
         ))}
         <Row label="Another app" detail="Copy the setup and paste it into the app’s MCP settings.">
           <Button onClick={(e) => void copy(e)}>
-            <span className="icon-swap" aria-hidden="true">
-              <Icon name="copy" data-on={!copied} />
-              <Icon key={copies} name="check" className="icon-check" data-on={copied} />
-            </span>
+            <CopyIcon copied={copied} />
             Copy setup
           </Button>
-          <span className="settings-said" role="status">
-            {copied ? 'Copied' : ''}
+          <span className="visually-hidden" role="status">
+            {said}
           </span>
         </Row>
         <Row label="Daylens’s server" detail={busy ? 'Testing…' : (test ?? 'Test starts it the way an assistant does.')}>

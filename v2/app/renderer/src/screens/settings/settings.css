@@ -265,7 +265,8 @@
   background: #eceef0;
 }
 
-/* Copy setup: on success its icon crossfades to a check with a little scale and blur, and the check draws in. */
+/* Copy setup: on success its icon crossfades to a check with a little scale and blur, and the check draws in as it
+   fades in, so the slot is never empty. */
 .icon-swap {
   display: grid;
 }
@@ -284,13 +285,9 @@
   filter: blur(3px);
 }
 
-.icon-swap > svg[data-on='true'] {
-  transition-delay: 60ms;
-}
-
 .icon-check[data-on='true'] path {
   stroke-dasharray: 13;
-  animation: check-draw 100ms 160ms ease-out backwards;
+  animation: check-draw 200ms ease-out;
 }
 
 @keyframes check-draw {
@@ -299,18 +296,16 @@
   }
 }
 
-.settings-said {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-
 @media (prefers-reduced-motion: reduce) {
+  /* Without movement, one icon goes before the other comes, so they never sit on top of each other. */
   .icon-swap > svg[data-on='false'] {
     transform: none;
+    filter: none;
+    transition-duration: 60ms;
+  }
+
+  .icon-swap > svg[data-on='true'] {
+    transition-delay: 60ms;
   }
 
   .icon-check[data-on='true'] path {
