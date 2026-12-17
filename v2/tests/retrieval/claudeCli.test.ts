@@ -3,7 +3,8 @@ import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import test from 'node:test'
 import { ANSWER_SCHEMA } from '../../retrieval/ask.ts'
-import { claudeCli, claudeClient, cliEnv } from '../../retrieval/claudeCli.ts'
+import { claudeCli, claudeClient } from '../../retrieval/claudeCli.ts'
+import { cliEnv } from '../../retrieval/cli.ts'
 import { askFailure } from '../../app/shared/ai.ts'
 
 const request = { system: 'Use the record', prompt: 'invented record', schema: ANSWER_SCHEMA }

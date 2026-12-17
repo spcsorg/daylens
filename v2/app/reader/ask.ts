@@ -11,7 +11,7 @@ import { claudeCli } from '../../retrieval/claudeCli.ts'
 import { AssistantStore } from '../../retrieval/assistantStore.ts'
 import type { Reader } from '../../retrieval/reader.ts'
 import type { productEvents } from '../shared/productEvents.ts'
-import type { AskQuery } from '../shared/ai.ts'
+import type { AskEvent, AskQuery } from '../shared/ai.ts'
 import { parseEarlier, type Earlier } from '../shared/conversation.ts'
 
 // hours-gold's measured limits for the invented record.
@@ -19,12 +19,14 @@ const LIMITS = { maxHours: 12, maxSources: 40, perGroup: 8 }
 const TIMEOUT_MS = 60_000
 
 let model: AskModel | null = null
+let revision = 0
 let server: MessagePortMain | undefined
 let log: AssistantStore | null = null
 // The same question after the same conversation, asked again before anything new is recorded or deleted, gets the answer it got before.
 const answered = new Map<string, { state: string; result: AskResult }>()
 
-export function setModel(key: string | null, claude?: string, codex?: MessagePortMain): void {
+export function setModel(id: number, key: string | null, claude?: string, codex?: MessagePortMain): void {
+  revision = id
   server?.close()
   server = codex
   const opts = { timeoutMs: TIMEOUT_MS, effort: ASK_EFFORT } as const
@@ -40,7 +42,8 @@ export function askedAs(question: string, earlier: readonly Earlier[], nowMs: nu
   return createHash('sha256').update(JSON.stringify([new Date(nowMs).toDateString(), question.trim().toLowerCase(), earlier])).digest('hex')
 }
 
-export async function answer(file: string, finder: Reader, port: MessagePortMain, id: number, q: AskQuery, track?: ReturnType<typeof productEvents>): Promise<void> {
+export async function answer(file: string, finder: Reader, port: MessagePortMain, id: number, q: AskQuery, track?: ReturnType<typeof productEvents>, report?: (event: AskEvent) => void): Promise<void> {
+  const current = model
   try {
     // The interface is not trusted to send a well-formed question; nothing malformed reaches the cache, the log or the provider.
     if (typeof q.question !== 'string' || !q.question.trim() || !Number.isFinite(q.asked_at)) throw new TypeError('Ask got a question it can’t read.')
@@ -76,10 +79,15 @@ export async function answer(file: string, finder: Reader, port: MessagePortMain
       LIMITS,
       earlier,
     )
-    if (result.kind === 'answer' || result.kind === 'no_answer') answered.set(asked, { state, result })
+    if (model === current && (result.kind === 'answer' || result.kind === 'no_answer')) answered.set(asked, { state, result })
     port.postMessage({ id, ok: true, result })
   } catch (err) {
     if (err instanceof AskError) {
+      if (current && current === model && current.provider !== 'anthropic') {
+        const reason = /signed out/.test(err.message) ? 'signed_out' : /not installed/.test(err.message) ? 'not_installed'
+          : /not isolated/.test(err.message) ? 'not_isolated' : null
+        if (reason) report?.({ e: 'ai_unavailable', provider: current.provider, reason, revision })
+      }
       try {
         const fallback = err.results ?? (await ask(q.question, { reader: finder, model: null, log: { recordRead: () => 0, recordUsage: () => 0 }, now: () => q.asked_at }, LIMITS)).results
         return void port.postMessage({ id, ok: true, result: { kind: 'failed', message: err.message, results: fallback, stamp: finder.stamp() } satisfies AskResult })

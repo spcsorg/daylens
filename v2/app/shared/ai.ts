@@ -13,8 +13,19 @@ export interface AskResults {
 
 // Ask Daylens signals when it starts reading the record, then sends each statement once it passes the checks.
 export type AskEvent = { e: 'ask'; ask_id: number; statement: Statement } | { e: 'ask_reading'; ask_id: number }
+  | { e: 'ai_unavailable'; provider: string; reason: ProviderProblem; revision: number }
 
-export type AiAction = { a: 'ai_status' } | { a: 'ai_key_save'; key: string } | { a: 'ai_key_test' } | { a: 'ai_key_clear' }
+export type Subscription = 'claude' | 'codex'
+export type AiProvider = Subscription | 'api' | 'none'
+export type ProviderStatus = { installed: boolean; signedIn: boolean; plan: string | null }
+export type ProviderProblem = 'signed_out' | 'not_installed' | 'not_isolated'
+export type AiProviders = Record<Subscription, ProviderStatus> & { selected: AiProvider; active: AiProvider; saved: boolean; problem: ProviderProblem | null }
+
+export type AiAction =
+  | { a: 'ai_status' } | { a: 'ai_key_save'; key: string } | { a: 'ai_key_test' } | { a: 'ai_key_clear' }
+  | { a: 'ai_providers' }
+  | { a: 'ai_login'; provider: Subscription }
+  | { a: 'ai_select'; provider: AiProvider }
 
 export interface AiStatus {
   saved: boolean

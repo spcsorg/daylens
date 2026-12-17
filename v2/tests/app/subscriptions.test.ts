@@ -1,0 +1,111 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { once } from 'node:events'
+import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { cliEnv, findCli, invocation, launchCli } from '../../retrieval/cli.ts'
+import { claudeStatus, login, selectProvider, stopServer, subscription } from '../../app/main/subscriptions.ts'
+
+test('a short desktop PATH finds the local install and ignores relative entries', async (t) => {
+  const home = mkdtempSync(path.join(os.tmpdir(), 'cli home '))
+  t.after(() => rmSync(home, { recursive: true, force: true }))
+  const dir = path.join(home, '.local', 'bin')
+  mkdirSync(dir, { recursive: true })
+  const binary = path.join(dir, process.platform === 'win32' ? 'claude.cmd' : 'claude')
+  writeFileSync(binary, '', { mode: 0o755 })
+  assert.equal(await findCli('claude', { PATH: '.', HOME: home }), binary)
+})
+
+test('the Windows npm shim preserves empty arguments and rejects shell input', () => {
+  const file = 'C:\\Program Files\\npm\\claude.cmd'
+  const cmd = invocation(file, ['--tools', '', '--json-schema', '{"type":"object"}'], 'win32')
+  assert.match(cmd.command, /cmd\.exe$/i)
+  assert.match(cmd.args.at(-1)!, /"--tools" "" "--json-schema"/)
+  assert.throws(() => invocation(file, ['& bad'], 'win32'))
+  assert.deepEqual(invocation('codex.exe', ['app-server'], 'win32').args, ['app-server'])
+})
+
+test('the interactive login shell can find an nvm installation outside the desktop PATH', { skip: process.platform === 'win32' }, async (t) => {
+  const home = mkdtempSync(path.join(os.tmpdir(), 'shell fixture '))
+  t.after(() => rmSync(home, { recursive: true, force: true }))
+  const shell = path.join(home, 'shell')
+  const cli = path.join(home, 'codex')
+  writeFileSync(cli, '', { mode: 0o755 })
+  writeFileSync(shell, '#!/bin/sh\n[ "$1" = "-ilc" ] && [ "$2" = "command -v codex" ] && echo "$HOME/codex"\n', { mode: 0o755 })
+  assert.equal(await findCli('codex', { PATH: '/usr/bin:/bin', HOME: home, SHELL: shell }), cli)
+})
+
+test('the installed command receives the schema and empty tool list intact', async (t) => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'cli fixture '))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const windows = process.platform === 'win32'
+  const file = path.join(dir, windows ? 'claude.cmd' : 'claude')
+  const echo = `#!/usr/bin/env node\nconsole.log(JSON.stringify(process.argv.slice(2)))\n`
+  if (windows) writeFileSync(path.join(dir, 'fixture.cjs'), echo)
+  writeFileSync(file, windows ? '@echo off\r\nnode "%~dp0fixture.cjs" %*\r\n' : echo, { mode: 0o755 })
+  const args = ['--tools', '', '--json-schema', '{"type":"object"}']
+  const child = launchCli(file, args, { cwd: dir, env: cliEnv(), windowsHide: true })
+  let out = ''
+  child.stdout.on('data', (chunk) => { out += chunk })
+  child.stdin.end()
+  assert.equal((await once(child, 'close'))[0], 0)
+  assert.deepEqual(JSON.parse(out), args)
+})
+
+test('only a subscription login counts and no personal account fields are returned', () => {
+  assert.deepEqual(claudeStatus({ loggedIn: true, authMethod: 'claude.ai', subscriptionType: 'max', email: 'test@example.invalid' }), { signedIn: true, plan: 'max' })
+  assert.deepEqual(claudeStatus({ loggedIn: true, authMethod: 'api_key' }), { signedIn: false, plan: null })
+})
+
+test('discovery is not consent and losing a subscription never switches to a paid key', () => {
+  assert.equal(selectProvider(undefined, true, false), 'none')
+  assert.equal(selectProvider(undefined, true, true), 'api')
+  assert.equal(selectProvider('claude', true, true), 'claude')
+  assert.equal(selectProvider('codex', false, true), 'none')
+  assert.equal(selectProvider('codex', false, false), 'none')
+  assert.equal(selectProvider('none', true, true), 'none')
+})
+
+test('a login wrapper cannot hold the status pipes open past the timeout', { skip: process.platform === 'win32' }, async (t) => {
+  const home = mkdtempSync(path.join(os.tmpdir(), 'cli timeout '))
+  t.after(() => rmSync(home, { recursive: true, force: true }))
+  writeFileSync(path.join(home, 'codex'), '#!/bin/sh\n/bin/sleep 5 &\nwait\n', { mode: 0o755 })
+  const start = Date.now()
+  const r = await login('codex', { HOME: home, PATH: home }, 1500)
+  assert.deepEqual(r, { ok: false, error: 'Codex sign-in timed out. Try again.' })
+  assert.ok(Date.now() - start < 4000)
+})
+
+test('switching away while finding Codex prevents the stale probe from launching a server', { skip: process.platform === 'win32' }, async (t) => {
+  const home = mkdtempSync(path.join(os.tmpdir(), 'cli stale '))
+  t.after(() => rmSync(home, { recursive: true, force: true }))
+  const marker = path.join(home, 'started')
+  writeFileSync(path.join(home, 'codex'), `#!/bin/sh\n: > "${marker}"\n`, { mode: 0o755 })
+  const probe = subscription('codex', true, { HOME: home, PATH: home })
+  stopServer()
+  await probe
+  assert.equal(existsSync(marker), false)
+})
+
+test('login and a cold status check find node beside a local npm install without starting the server', { skip: process.platform === 'win32' }, async (t) => {
+  const home = mkdtempSync(path.join(os.tmpdir(), 'cli login '))
+  t.after(() => rmSync(home, { recursive: true, force: true }))
+  const bin = path.join(home, '.local', 'bin')
+  mkdirSync(bin, { recursive: true })
+  symlinkSync(process.execPath, path.join(bin, 'node'))
+  const codex = path.join(bin, 'codex')
+  writeFileSync(codex, `#!/usr/bin/env node
+    if (process.argv[2] !== 'login') process.exit(2)
+    if (process.argv[3] === 'status') console.error('Logged in using ChatGPT')
+  `, { mode: 0o755 })
+  const env = { PATH: '/usr/bin:/bin', HOME: home }
+  assert.deepEqual(await login('codex', env), { ok: true })
+  const result = await subscription('codex', false, env)
+  assert.equal(result.status.signedIn, true)
+  assert.equal(result.codex, undefined)
+  writeFileSync(codex, '#!/usr/bin/env node\nsetInterval(() => {}, 5000)')
+  const timeout = await login('codex', env, 50)
+  assert.equal(timeout.ok, false)
+  if (!timeout.ok) assert.match(timeout.error, /timed out/)
+})

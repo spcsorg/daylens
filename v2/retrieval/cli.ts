@@ -1,0 +1,71 @@
+import { execFile, spawn } from 'node:child_process'
+import { constants } from 'node:fs'
+import { access, stat } from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
+import { promisify } from 'node:util'
+
+const ENV = ['PATH', 'HOME', 'USER', 'LOGNAME', 'SHELL', 'TMPDIR', 'LANG', 'LC_ALL', 'LC_CTYPE', 'TERM',
+  'HTTPS_PROXY', 'HTTP_PROXY', 'NO_PROXY', 'NODE_EXTRA_CA_CERTS', 'CLAUDE_CONFIG_DIR', 'CODEX_HOME',
+  'USERPROFILE', 'APPDATA', 'LOCALAPPDATA', 'SystemRoot', 'ComSpec', 'PATHEXT', 'TEMP', 'TMP', 'DISPLAY', 'WAYLAND_DISPLAY', 'XDG_RUNTIME_DIR', 'DBUS_SESSION_BUS_ADDRESS']
+
+export function cliEnv(from = process.env): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = {}
+  for (const key of ENV) if (from[key] !== undefined) env[key] = from[key]
+  return env
+}
+
+async function executable(file: string): Promise<boolean> {
+  if (!path.isAbsolute(file)) return false
+  try {
+    await access(file, constants.X_OK)
+    return (await stat(file)).isFile()
+  } catch {
+    return false
+  }
+}
+
+export async function findCli(name: 'claude' | 'codex', env = cliEnv()): Promise<string | null> {
+  const home = env.HOME ?? env.USERPROFILE ?? os.homedir()
+  const windows = process.platform === 'win32'
+  const dirs = [...(env.PATH ?? '').split(path.delimiter), path.join(home, '.local', 'bin')]
+  if (windows) dirs.push(path.join(env.APPDATA ?? path.join(home, 'AppData', 'Roaming'), 'npm'))
+  for (const dir of dirs) {
+    if (!path.isAbsolute(dir)) continue
+    for (const suffix of windows ? ['.exe', '.cmd'] : ['']) {
+      const file = path.join(dir, name + suffix)
+      if (await executable(file)) return file
+    }
+  }
+  if (!windows && env.SHELL && path.isAbsolute(env.SHELL)) {
+    try {
+      const { stdout } = await promisify(execFile)(env.SHELL, ['-ilc', `command -v ${name}`], { env, cwd: home, timeout: 3000 })
+      const file = stdout.trim().split('\n').at(-1)!
+      if (path.basename(file) === name && await executable(file)) return file
+    } catch {}
+  }
+  if (!windows) for (const dir of ['/opt/homebrew/bin', '/usr/local/bin']) {
+    const file = path.join(dir, name)
+    if (await executable(file)) return file
+  }
+  return null
+}
+
+export function invocation(command: string, args: string[], platform = process.platform) {
+  if (platform !== 'win32' || !/\.cmd$/i.test(command)) return { command, args, windowsVerbatimArguments: false }
+  if (/["%\r\n]/.test(command) || args.some((arg) => /[&|<>^%!\r\n]/.test(arg))) throw new Error('Unsupported command argument')
+  const quoted = args.map((a) => `"${a.replaceAll('"', '\\"')}"`).join(' ')
+  return { command: process.env.ComSpec ?? 'cmd.exe', args: ['/d', '/v:off', '/s', '/c', `""${command}" ${quoted}"`], windowsVerbatimArguments: true }
+}
+
+export function launchCli(command: string, args: string[], opts: { cwd: string; env: NodeJS.ProcessEnv; windowsHide: boolean }) {
+  const cmd = invocation(command, args)
+  const env = commandEnv(command, opts.env)
+  return spawn(cmd.command, cmd.args, { ...opts, env, detached: process.platform !== 'win32', windowsVerbatimArguments: cmd.windowsVerbatimArguments })
+}
+
+export function commandEnv(command: string, env: NodeJS.ProcessEnv) {
+  const dirs = [path.isAbsolute(command) && path.dirname(command), env.PATH]
+  if (process.platform !== 'win32') dirs.push('/opt/homebrew/bin', '/usr/local/bin')
+  return { ...env, PATH: dirs.filter(Boolean).join(path.delimiter) }
+}

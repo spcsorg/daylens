@@ -18,7 +18,8 @@ import { describeRequest, runsWithoutAsking } from '../../storage/assistantReque
 import { AssistantRequests } from './assistantRequests.ts'
 import { Capture } from './capture.ts'
 import { chrome, followTheme } from './chrome.ts'
-import { onKeyChange, savedKey } from './ipc/ai.ts'
+import { aiConnection, aiUnavailable, startAi } from './ipc/ai.ts'
+import { stopServer } from './subscriptions.ts'
 import { act } from './ipc/index.ts'
 import type { Ctx } from './ipc/context.ts'
 import { appData, dataDir, MOVE_FIRST, PACKAGED_HELPER, paths, selectWorkMember, STORE } from './paths.ts'
@@ -115,11 +116,23 @@ function query<T>(q: Query): Promise<T> {
   })
 }
 
+function configureReader(): void {
+  if (!reader) return
+  const { message, ports } = aiConnection()
+  reader.postMessage({ type: 'ai', ...message }, ports)
+}
+
+function configureHours(): void {
+  if (capture.state !== 'running') return
+  const { message, ports } = aiConnection()
+  void capture.request({ op: 'ai', ...message }, undefined, ports)
+}
+
 function startReader(): void {
   if (quitting) return
   reader = utilityProcess.fork(paths.reader, [], { serviceName: 'Daylens Reader', stdio: 'inherit' })
   reader.postMessage({ type: 'init', dataDir: dataDir(), analytics: auth?.analytics })
-  reader.postMessage({ type: 'ai', key: savedKey() })
+  configureReader()
   const { port1, port2 } = new MessageChannelMain()
   reader.postMessage({ type: 'port' }, [port1])
   if (work?.member && auth && work.sync?.state !== 'denied') {
@@ -154,6 +167,8 @@ function startReader(): void {
     if (typeof data?.id === 'number') {
       queries.get(data.id)?.(data)
       queries.delete(data.id)
+    } else if (data?.e === 'ai_unavailable') {
+      aiUnavailable(data.provider, data.reason, data.revision)
     } else if (data?.e === 'changed') {
       const kinds = data.kinds as string[]
       if (kinds.some((k) => k === 'assistant_request' || k === 'connected' || k === 'reset')) void requests.refresh()
@@ -405,6 +420,7 @@ async function workAction(action: WorkAction): Promise<ActionResult> {
       // signOut clears the local vault synchronously before attempting remote revocation.
       const revoked = auth.signOut()
       quitting = true
+      stopServer()
       // Closing the last window can quit Electron before the capture service has stopped.
       win?.hide()
       tray?.destroy()
@@ -455,6 +471,7 @@ const ctx: Ctx = {
 async function quit(): Promise<void> {
   if (quitting) return
   quitting = true
+  stopServer()
   clearTimeout(resumeTimer)
   sync?.stop()
   await capture.stop()
@@ -465,6 +482,7 @@ async function quit(): Promise<void> {
 async function restartToUpdate(): Promise<void> {
   if (quitting) return
   quitting = true
+  stopServer()
   await capture.stop()
   reader?.kill()
   await installUpdate(async (err) => {
@@ -553,12 +571,13 @@ function startServices(member: WorkMember | null): void {
   }
   capture.on('state', () => {
     pushShell()
-    if (capture.state === 'running') void capture.request({ op: 'ai', key: savedKey() })
+    configureHours()
   })
-  onKeyChange((key) => {
-    reader?.postMessage({ type: 'ai', key })
-    void capture.request({ op: 'ai', key })
+  startAi(prefs.aiProvider, () => {
+    configureReader()
+    configureHours()
   })
+  capture.on('ai_unavailable', aiUnavailable)
   capture.on('helper', pushShell)
   capture.on('activity', () => reader?.postMessage({ type: 'activity' }))
   capture.start()

@@ -103,6 +103,8 @@ export class Capture extends EventEmitter {
       clearTimeout(p.timer)
       this.pending.delete(msg.id)
       p.resolve(msg as Reply)
+    } else if (msg.op === 'ai_unavailable') {
+      this.emit('ai_unavailable', msg.provider, msg.reason, msg.revision)
     } else if (msg.op === 'deletion' && typeof msg.id === 'string') {
       this.deletions.get(msg.id)?.(String(msg.state))
       if (msg.state !== 'done') this.deletions.delete(msg.id)
@@ -142,7 +144,7 @@ export class Capture extends EventEmitter {
   }
 
   /** Sends one control op and waits for its reply. */
-  request(op: Record<string, unknown>, onDeletion?: (state: string) => void): Promise<Reply> {
+  request(op: Record<string, unknown>, onDeletion?: (state: string) => void, ports: Electron.MessagePortMain[] = []): Promise<Reply> {
     const child = this.child
     if (!child) return Promise.resolve({ op: 'reply', id: '', ok: false, error: this.o.helper === null ? 'no_helper' : 'capture_stopped' })
     const id = String(this.nextId++)
@@ -153,7 +155,7 @@ export class Capture extends EventEmitter {
         resolve({ op: 'reply', id, ok: false, error: 'timeout' })
       }, 10_000)
       this.pending.set(id, { resolve, timer })
-      child.postMessage(JSON.stringify({ ...op, id }))
+      child.postMessage(JSON.stringify({ ...op, id }), ports)
     })
   }
 

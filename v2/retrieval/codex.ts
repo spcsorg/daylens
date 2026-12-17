@@ -4,7 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { createInterface } from 'node:readline'
 import { QUOTA, type ApiRequest, type CallResult } from '../engine/backends.ts'
-import { cliEnv } from './claudeCli.ts'
+import { cliEnv, commandEnv, launchCli } from './cli.ts'
 import { stopCli } from './cliProcess.ts'
 
 export const CODEX_MODEL = 'gpt-6.3-astra'
@@ -31,10 +31,10 @@ export const launchCodex: Launch = (command, argv, opts) => {
   const home = opts.env.CODEX_HOME ?? path.join(os.homedir(), '.codex')
   if (process.platform === 'darwin') {
     const root = existsSync(home) ? realpathSync(home) : home
-    return spawn('/usr/bin/sandbox-exec', ['-D', `ROOT=${root}`, '-p', profile, command, ...argv], opts)
+    return spawn('/usr/bin/sandbox-exec', ['-D', `ROOT=${root}`, '-p', profile, command, ...argv], { ...opts, detached: true, env: commandEnv(command, opts.env) })
   }
   if (files.some((f) => existsSync(path.join(home, f)))) throw new Error('Codex configuration not isolated')
-  return spawn(command, argv, opts)
+  return launchCli(command, argv, opts)
 }
 
 // The server registers apply_patch and clock from model metadata even with shell and agent features disabled.
@@ -100,7 +100,8 @@ export class CodexServer {
     try {
       const file = path.join(cwd, 'model.json')
       writeFileSync(file, catalog)
-      child = this.child = this.launch(this.command, [...args, '-c', `model_catalog_json=${JSON.stringify(file)}`], { cwd, env: cliEnv(), windowsHide: true })
+      const quoted = JSON.stringify(file).replace(/[&|<>^%!]/g, (c) => `\\u00${c.charCodeAt(0).toString(16)}`)
+      child = this.child = this.launch(this.command, [...args, '-c', `model_catalog_json=${quoted}`], { cwd, env: cliEnv(), windowsHide: true })
     } catch (error) {
       rmSync(cwd, { recursive: true, force: true })
       throw error

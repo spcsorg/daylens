@@ -1,5 +1,5 @@
-import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
-import { mkdtempSync, rmSync } from 'node:fs'
+import type { ChildProcessWithoutNullStreams } from 'node:child_process'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { createInterface } from 'node:readline'
@@ -8,15 +8,7 @@ import { askModel } from './anthropicApi.ts'
 import type { AskModel } from './ask.ts'
 import { stopCli } from './cliProcess.ts'
 
-const ENV = ['PATH', 'HOME', 'USER', 'LOGNAME', 'SHELL', 'TMPDIR', 'LANG', 'LC_ALL', 'LC_CTYPE', 'TERM',
-  'HTTPS_PROXY', 'HTTP_PROXY', 'NO_PROXY', 'NODE_EXTRA_CA_CERTS', 'CLAUDE_CONFIG_DIR', 'CODEX_HOME',
-  'USERPROFILE', 'APPDATA', 'LOCALAPPDATA', 'SystemRoot', 'ComSpec', 'PATHEXT', 'TEMP', 'TMP']
-
-export function cliEnv(from = process.env): NodeJS.ProcessEnv {
-  const env: NodeJS.ProcessEnv = {}
-  for (const key of ENV) if (from[key] !== undefined) env[key] = from[key]
-  return env
-}
+import { cliEnv, launchCli } from './cli.ts'
 
 type Options = Pick<ApiOptions, 'timeoutMs' | 'effort'> & { command: string; model: string }
 type Launch = (command: string, args: string[], opts: { cwd: string; env: NodeJS.ProcessEnv; windowsHide: boolean }) => ChildProcessWithoutNullStreams
@@ -35,20 +27,24 @@ function failure(result: unknown, code?: string): string {
   return 'Claude Code could not answer'
 }
 
-export function claudeClient(opts: Options, launch: Launch = spawn) {
+export function claudeClient(opts: Options, launch: Launch = launchCli) {
   return async (req: ApiRequest): Promise<CallResult> => {
     const start = performance.now()
     const out: CallResult = { text: null, error: null, quota: false, latency_ms: 0, first_token_ms: null, usage: null, model: null, tool_calls: [] }
     const args = [
       '-p', '--model', opts.model, '--output-format', 'stream-json', '--verbose', '--include-partial-messages',
       '--tools', '', '--strict-mcp-config', '--safe-mode', '--setting-sources', '', '--disable-slash-commands',
-      '--no-session-persistence', '--system-prompt', req.system ?? '',
+      '--no-session-persistence',
       ...(opts.effort ? ['--effort', opts.effort] : []),
       ...(req.schema ? ['--json-schema', JSON.stringify(req.schema)] : []),
     ]
     const cwd = mkdtempSync(path.join(os.tmpdir(), 'daylens-'))
     try {
       req.signal?.throwIfAborted()
+      if (req.system && process.platform === 'win32' && /\.cmd$/i.test(opts.command)) {
+        writeFileSync(path.join(cwd, 'instructions.txt'), req.system)
+        args.push('--system-prompt-file', 'instructions.txt')
+      } else args.push('--system-prompt', req.system ?? '')
       req.beforeSend?.()
       const child = launch(opts.command, args, { cwd, env: cliEnv(), windowsHide: true })
       await new Promise<void>((resolve) => {

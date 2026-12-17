@@ -21,7 +21,7 @@ import { ReaderSync, type SyncRequest } from './sync.ts'
 import { today } from './today.ts'
 
 type Init = { type: 'init'; dataDir: string; analytics?: Project }
-type Parent = Init | { type: 'activity' } | { type: 'port' } | { type: 'ai'; key: string | null; claude?: string } | SyncRequest
+type Parent = Init | { type: 'activity' } | { type: 'port' } | { type: 'ai'; revision: number; key: string | null; claude?: string } | SyncRequest
 
 let track = productEvents('desktop')
 let reader: Reader | null = null
@@ -93,7 +93,7 @@ function attach(port: MessagePortMain): void {
   ports.add(port)
   port.on('message', async ({ data }: { data: { id: number; query: Query } }) => {
     await ready()
-    if (data.query.q === 'ask') return void answer(file!, finder!, port, data.id, data.query, track)
+    if (data.query.q === 'ask') return void answer(file!, finder!, port, data.id, data.query, track, broadcast)
     const t0 = performance.now()
     try {
       const run = handlers[data.query.q] as (src: Sources, q: Query) => unknown
@@ -114,7 +114,7 @@ process.parentPort.on('message', (e: { data: Parent; ports: MessagePortMain[] })
     open(msg.dataDir)
   } else if (msg.type === 'activity') broadcast({ e: 'activity' })
   else if (msg.type === 'port') for (const p of e.ports) attach(p)
-  else if (msg.type === 'ai') setModel(msg.key, msg.claude, e.ports[0])
+  else if (msg.type === 'ai') setModel(msg.revision, msg.key, msg.claude, e.ports[0])
   else if (msg.type === 'sync' || msg.type === 'sync-ack') {
     // Only the main process requests sync, after it has selected the verified member's folder.
     sending = sending.then(async () => {
