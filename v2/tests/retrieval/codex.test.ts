@@ -1,10 +1,14 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { EventEmitter } from 'node:events'
+import { EventEmitter, once } from 'node:events'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import type { MessagePortMain } from 'electron'
 import test from 'node:test'
 import { ANSWER_SCHEMA } from '../../retrieval/ask.ts'
-import { CodexServer } from '../../retrieval/codex.ts'
+import { askFailure } from '../../app/shared/ai.ts'
+import { CodexServer, launchCodex } from '../../retrieval/codex.ts'
 import { codexClient, serveCodex } from '../../retrieval/codexPort.ts'
 
 const fixture = `
@@ -15,10 +19,10 @@ const fixture = `
     const reply = result => send({id, result})
     if (method === 'initialize') reply({})
     if (method === 'account/read') reply({ account: { type: 'chatgpt', planType: 'plus' } })
-    if (method === 'mcpServerStatus/list') reply({data:[{name:'fixture',runtimeStatus:p.threadId?'disabled':null}]})
+    if (method === 'mcpServerStatus/list') process.exit(6)
     if (method === 'thread/start') {
-      if (!p.ephemeral || p.approvalPolicy !== 'never' || p.sandbox !== 'read-only' || p.config.mcp_servers.fixture.enabled !== false || p.baseInstructions !== 'system') process.exit(2)
-      reply({thread:{id:String(++threads),ephemeral:true},model:'fixture'})
+      if (!p.ephemeral || p.approvalPolicy !== 'never' || p.sandbox !== 'read-only' || p.baseInstructions !== 'system') process.exit(2)
+      reply({thread:{id:String(++threads),ephemeral:true},model:'fixture',instructionSources:[]})
     }
     if (method === 'turn/start') {
       const threadId = p.threadId
@@ -36,12 +40,27 @@ const fixture = `
   })
 `
 
+test('user instructions and MCP configuration are invisible to the process, or it does not launch', async (t) => {
+  const cwd = mkdtempSync(path.join(os.tmpdir(), 'codex fixture '))
+  t.after(() => rmSync(cwd, { recursive: true, force: true }))
+  const files = ['AGENTS.md', 'AGENTS.override.md', 'config.toml']
+  for (const file of files) writeFileSync(path.join(cwd, file), 'private fixture')
+  const launch = () => launchCodex(process.execPath, ['-e', `
+    const fs = require('node:fs')
+    if (process.cwd() !== fs.realpathSync(process.env.CODEX_HOME)) process.exit(2)
+    for (const file of ${JSON.stringify(files)}) if (fs.existsSync(file)) process.exit(3)
+  `], { cwd, env: { CODEX_HOME: cwd }, windowsHide: true })
+  if (process.platform !== 'darwin') return assert.throws(launch, /not isolated/)
+  const child = launch()
+  assert.equal((await once(child, 'close'))[0], 0)
+})
+
 test('one warm server isolates ephemeral turns, streams only to the right caller and interrupts a cancelled turn', async (t) => {
   let starts = 0
   const server = new CodexServer('codex', (_, args, opts) => {
     starts++
     assert.equal(args[0], 'app-server')
-    for (const tool of ['shell_tool', 'unified_exec', 'hooks', 'apps', 'plugins']) assert.ok(args.includes(tool))
+    for (const tool of ['shell_tool', 'unified_exec', 'hooks', 'apps', 'plugins', 'code_mode_host', 'guardian_approval']) assert.ok(args.includes(tool))
     return spawn(process.execPath, ['-e', fixture], opts)
   })
   t.after(() => server.close())
@@ -55,6 +74,20 @@ test('one warm server isolates ephemeral turns, streams only to the right caller
   assert.equal(cancelled.text, null)
   assert.equal((await server.call(req)).text, '11')
   assert.equal(starts, 1)
+})
+
+test('an inherited instruction or signed-out account never receives a record', async (t) => {
+  for (const [script, expected] of [
+    [fixture.replace('instructionSources:[]', 'instructionSources:["AGENTS.md"]'), /isolate/],
+    [fixture.replace("type: 'chatgpt'", "type: 'apiKey'"), /Sign in to Codex/],
+  ] as const) {
+    const server = new CodexServer('codex', (_, __, opts) => spawn(process.execPath, ['-e', script], opts))
+    t.after(() => server.close())
+    let sent = false
+    const r = await server.call({ system: 'system', message: 'private', beforeSend: () => { sent = true } })
+    assert.equal(sent, false)
+    assert.match(askFailure(r.error!), expected)
+  }
 })
 
 test('the reader checks for deletion after server setup, before handing over the record', async (t) => {
