@@ -11,7 +11,7 @@ import { ChangeWatcher } from '../../storage/changes.ts'
 import { SyncQueue } from '../main/syncQueue.ts'
 import { productEvents, type Project } from '../shared/productEvents.ts'
 import type { Query, ReaderEvent } from '../shared/types.ts'
-import { answer, setKey } from './ask.ts'
+import { answer, setModel } from './ask.ts'
 import { apps } from './apps.ts'
 import { assistants } from './assistants.ts'
 import { Reader, type Handlers, type Sources } from './queries.ts'
@@ -21,7 +21,7 @@ import { ReaderSync, type SyncRequest } from './sync.ts'
 import { today } from './today.ts'
 
 type Init = { type: 'init'; dataDir: string; analytics?: Project }
-type Parent = Init | { type: 'activity' } | { type: 'port' } | { type: 'ai'; key: string | null } | SyncRequest
+type Parent = Init | { type: 'activity' } | { type: 'port' } | { type: 'ai'; key: string | null; claude?: string } | SyncRequest
 
 let track = productEvents('desktop')
 let reader: Reader | null = null
@@ -114,7 +114,7 @@ process.parentPort.on('message', (e: { data: Parent; ports: MessagePortMain[] })
     open(msg.dataDir)
   } else if (msg.type === 'activity') broadcast({ e: 'activity' })
   else if (msg.type === 'port') for (const p of e.ports) attach(p)
-  else if (msg.type === 'ai') setKey(msg.key)
+  else if (msg.type === 'ai') setModel(msg.key, msg.claude)
   else if (msg.type === 'sync' || msg.type === 'sync-ack') {
     // Only the main process requests sync, after it has selected the verified member's folder.
     sending = sending.then(async () => {
