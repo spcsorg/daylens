@@ -413,6 +413,11 @@
   color: var(--danger);
 }
 
+/* Rising from the row that changed, the toast's entrance is drawn in overlays.tsx. */
+.toast.risen {
+  animation: none;
+}
+
 @keyframes toast-in {
   from {
     opacity: 0;

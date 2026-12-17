@@ -1,5 +1,5 @@
 // Settings › Recording & privacy.
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import type { Exclusion, PrivacyView } from '../../../../shared/settings.ts'
 import type { DeleteWhat, RecordingView, ShellState } from '../../../../shared/types.ts'
 import { act, useQuery } from '../../lib/api.ts'
@@ -234,6 +234,7 @@ function siteOf(text: string): string | null {
 export function NeverRecord({ exclusions, defaults: all, seen, platform }: { exclusions: Exclusion[]; defaults: Omit<Exclusion, 'is_default'>[]; seen: { id: string; name: string }[]; platform: string }) {
   const [adding, setAdding] = useState(false)
   const [confirming, setConfirming] = useState(false)
+  const managers = useRef<HTMLElement | null>(null)
   const [text, setText] = useState('')
   const [problem, setProblem] = useState<string | null>(null)
   const toast = useToast()
@@ -256,7 +257,7 @@ export function NeverRecord({ exclusions, defaults: all, seen, platform }: { exc
       const r = await act({ a: 'unexclude', match: e.match, value: e.value })
       if (!r.ok) return toast({ text: errorText(r.error), error: true })
     }
-    toast({ text: 'Password managers are recorded again.', action: { label: 'Undo', run: () => void addAll(taken) } })
+    toast({ text: 'Password managers are recorded again.', action: { label: 'Undo', run: () => void addAll(taken) }, from: managers.current })
   }
   const choose = async () => {
     const r = await act({ a: 'pick_app' })
@@ -286,7 +287,7 @@ export function NeverRecord({ exclusions, defaults: all, seen, platform }: { exc
       <div className="settings-card">
         {missing.length === 0 ? (
           <Row label="Password managers" detail={`${defaultNames.join(', ')} · on from the start`}>
-            <Button kind="quiet" onClick={() => setConfirming(true)}>
+            <Button kind="quiet" onClick={(e) => ((managers.current = e.currentTarget.closest('.settings-row')), setConfirming(true))}>
               Remove
             </Button>
           </Row>

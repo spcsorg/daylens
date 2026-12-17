@@ -1,6 +1,7 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Icon } from './Icon.tsx'
+import { RISE, riseFrom } from './toastRise.ts'
 
 export function Dialog({ children, onClose, label }: { children: ReactNode; onClose: () => void; label: string }) {
   useEffect(() => {
@@ -58,15 +59,32 @@ interface ToastMsg {
   error?: boolean
   // One step back, such as Undo; the toast stays a little longer to give time for it.
   action?: { label: string; run: () => void }
+  // The row that changed: the toast rises from it instead of from the bottom edge.
+  from?: Element | null
 }
 
 const ToastContext = createContext<(t: ToastMsg) => void>(() => {})
 
 export function ToastHost({ children }: { children: ReactNode }) {
-  const [toast, setToast] = useState<(ToastMsg & { n: number }) | null>(null)
+  const [toast, setToast] = useState<(ToastMsg & { n: number; rises: boolean }) | null>(null)
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const box = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    if (!toast?.rises || !toast.from || !box.current) return
+    const { dx, dy, scale } = riseFrom(toast.from.getBoundingClientRect(), box.current.getBoundingClientRect())
+    box.current.animate(
+      [
+        { transform: `translate(calc(-50% + ${dx}px), ${dy}px) scale(${scale})`, opacity: 0, filter: 'blur(4px)' },
+        { opacity: 1, offset: 0.4 },
+        { transform: 'translate(-50%, 0)', opacity: 1, filter: 'blur(0)' },
+      ],
+      { duration: RISE.ms, easing: RISE.easing },
+    )
+  }, [toast])
   const show = useCallback((t: ToastMsg) => {
-    setToast((prev) => ({ ...t, n: (prev?.n ?? 0) + 1 }))
+    // With reduced motion, or once its row has gone, the toast keeps the ordinary entrance (a fade with reduced motion).
+    const rises = !!t.from?.isConnected && !window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    setToast((prev) => ({ ...t, rises, n: (prev?.n ?? 0) + 1 }))
     if (timer.current) clearTimeout(timer.current)
     timer.current = setTimeout(() => setToast(null), t.error || t.action ? 6000 : 4000)
   }, [])
@@ -74,7 +92,7 @@ export function ToastHost({ children }: { children: ReactNode }) {
     <ToastContext.Provider value={show}>
       {children}
       {toast && (
-        <div key={toast.n} className={`toast${toast.error ? ' error' : ''}`} role="status">
+        <div key={toast.n} ref={box} className={`toast${toast.error ? ' error' : ''}${toast.rises ? ' risen' : ''}`} role="status">
           <Icon name={toast.error ? 'alert' : 'check'} />
           {toast.text}
           {toast.action && (
