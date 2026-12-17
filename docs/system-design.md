@@ -2,7 +2,7 @@
 
 Daylens V2 is one desktop app on Windows, macOS and Linux. A small native helper on each platform records activity. Everything else is shared code: storage, the engine that writes the day, search, the MCP server, AI access, billing and the interface.
 
-This document describes the design. Parts that aren't built yet are marked **Not built yet**. Today there is a macOS helper and a Windows helper, and no Linux helper. AI runs only on the user's own Anthropic key, and there is no billing service. What the code stores and sends is listed in the [data inventory](privacy-and-security.md#data-inventory).
+This document describes the design. Parts that aren't built yet are marked **Not built yet**. Today there is a macOS helper and a Windows helper, and no Linux helper. AI runs on the user's own subscription or Anthropic key, and there is no billing service. What the code stores and sends is listed in the [data inventory](privacy-and-security.md#data-inventory).
 
 ## Budgets
 
@@ -244,7 +244,8 @@ An MCP server lets any MCP app read days, hours, apps, search results and source
 | Choice | How it works |
 |---|---|
 | Daylens AI | The billing service checks the plan and issues a short-lived token scoped to one request and its cost; the app calls the model provider directly with it, so the hour's content never passes through Daylens servers. Usage is metered from the token's spend. Default. **Not built yet.** |
-| Your own key | Built today, for Anthropic only; None is the other choice built. The main process keeps the key and hands it to the reader, which answers Ask, and to the capture service, which writes hours; each calls the provider's API directly, streaming, with no tools. The key is encrypted with Electron's `safeStorage`, as VS Code and other Electron apps keep secrets: its encryption key lives in the Keychain on macOS, user-scoped DPAPI on Windows, and the Secret Service or KWallet on Linux. On Linux with no keyring running, `safeStorage` falls back to a fixed password, so Daylens refuses to save the key and says why. The interface never receives a stored secret. |
+| Your subscription | The main process checks the installed command's account status. The reader and capture can each run Claude Code or use private message ports to the same Codex app server. [Engine](engine.md#using-a-subscription) covers streaming, sign-in and configuration limits. |
+| Your own key | Anthropic only. The main process keeps the key and hands it to the reader, which answers Ask, and to the capture service, which writes hours; each calls the provider's API directly, streaming, with no tools. The key is encrypted with Electron's `safeStorage`, as VS Code and other Electron apps keep secrets: its encryption key lives in the Keychain on macOS, user-scoped DPAPI on Windows, and the Secret Service or KWallet on Linux. On Linux with no keyring running, `safeStorage` falls back to a fixed password, so Daylens refuses to save the key and says why. The interface never receives a stored secret. |
 | None | Hours stay as facts. Ask searches instead of answering. |
 
 The model used to write hours is chosen by evaluation, not preference. See [Engine](engine.md).
