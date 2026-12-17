@@ -70,7 +70,12 @@
   max-width: calc(680px + 24px);
   margin: 0 -12px;
   padding: 0 12px;
-  background: var(--bg-hover);
+  background: var(--bg-subtle);
+}
+
+/* The card has its own tone, between the window and a hover, so hovers on it still read; app icons ring in it. */
+.today-day > .hour-sheet .hour-apps > span {
+  box-shadow: 0 0 0 1.5px var(--bg-subtle);
 }
 
 .today-day > .hour-sheet.closing {
