@@ -154,7 +154,8 @@ test('a focused chip that the card takes hands focus to the card\'s control for 
     await expect(chips).toHaveCount(3)
     await chips.nth(1).focus()
     await answer(said, { kind: 'thing', thing: { cite: docs, app_id: null, from_wall_ms: hour + 60_000, to_wall_ms: hour + 1_800_000 } })
-    await expect(chips).toHaveCount(1)
+    await expect(chips).toHaveCount(2)
+    await expect(chips.nth(1)).toContainText('Kestrel')
     await expect(d.window.locator('.ask-thing .source-main')).toBeFocused()
     expect(takeErrors(d)).toEqual([])
   } finally {
