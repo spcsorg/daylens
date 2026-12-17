@@ -1,6 +1,46 @@
-import { test, expect } from '@playwright/test'
+import { test, expect, type Page } from '@playwright/test'
 import { close, launch, openSearch, screen, shows, sized, takeErrors } from './daylens.ts'
 import fixtures from './fixtures.json' with { type: 'json' }
+
+// Records each toast's entrance as it starts: 'rise' from the row that changed, or the CSS animation's name.
+async function watchToastEntrances(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const seen: string[] = []
+    Object.assign(window, { toastEntrances: seen })
+    document.addEventListener('animationstart', (e) => {
+      if ((e.target as Element).classList.contains('toast')) seen.push(e.animationName)
+    })
+    const animate = Element.prototype.animate
+    Element.prototype.animate = function (this: Element, ...args: Parameters<Element['animate']>) {
+      if (this.classList.contains('toast')) seen.push('rise')
+      return animate.apply(this, args)
+    }
+  })
+}
+
+const toastEntrances = (page: Page) => page.evaluate(() => (window as Window & { toastEntrances?: string[] }).toastEntrances)
+
+test('with reduced motion the Undo toast fades in where it settles', async () => {
+  const d = await launch()
+  try {
+    await sized(d)
+    await d.window.emulateMedia({ reducedMotion: 'reduce' })
+    await screen(d.window, 'Today')
+    await d.window.getByText(fixtures.hour.open, { exact: true }).click()
+    const sheet = d.window.locator('.hour-sheet')
+    await sheet.getByRole('button', { name: 'Edit', exact: true }).click()
+    await sheet.getByLabel('What were you doing?').fill('Planned the bakery deliveries')
+    await watchToastEntrances(d.window)
+    await sheet.getByRole('button', { name: 'Save', exact: true }).click()
+    const toast = d.window.locator('.toast', { hasText: 'Hour updated' })
+    await expect(toast).toBeVisible()
+    await expect(toast).not.toHaveClass(/\brisen\b/)
+    await expect.poll(() => toastEntrances(d.window)).toEqual(['toast-in'])
+    expect(takeErrors(d)).toEqual([])
+  } finally {
+    await close(d)
+  }
+})
 
 for (const failure of ['reply', 'throw'] as const) test(`a Save ${failure} failure remains visible after leaving the hour`, async () => {
   const d = await launch()
@@ -45,10 +85,12 @@ test('edit an hour, find it everywhere, reopen it and undo the edit', async ({},
     await sheet.getByRole('button', { name: 'Edit', exact: true }).click()
     await sheet.getByLabel('What were you doing?').fill('Planned the bakery deliveries')
     await sheet.getByLabel('Anything to add?').fill('Agreed the delivery route.')
+    await watchToastEntrances(d.window)
     await sheet.getByRole('button', { name: 'Save', exact: true }).click()
     await shows(sheet, ['Planned the bakery deliveries', 'Agreed the delivery route.', 'Edited'])
-    // The Undo toast rises from the hour it changed.
+    // The Undo toast rises from the hour it changed, and only that entrance plays.
     await expect(d.window.locator('.toast', { hasText: 'Hour updated' })).toHaveClass(/\brisen\b/)
+    expect(await toastEntrances(d.window)).toEqual(['rise'])
     await d.window.screenshot({ path: info.outputPath('edited-hour.png'), animations: 'disabled' })
     await openSearch(d)
     const search = d.window.getByRole('dialog', { name: 'Search' })

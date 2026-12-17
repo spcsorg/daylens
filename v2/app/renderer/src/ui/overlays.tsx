@@ -63,17 +63,15 @@ interface ToastMsg {
   from?: Element | null
 }
 
-
 const ToastContext = createContext<(t: ToastMsg) => void>(() => {})
 
 export function ToastHost({ children }: { children: ReactNode }) {
-  const [toast, setToast] = useState<(ToastMsg & { n: number }) | null>(null)
+  const [toast, setToast] = useState<(ToastMsg & { n: number; rises: boolean }) | null>(null)
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const box = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
-    const from = toast?.from
-    if (!from?.isConnected || !box.current || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
-    const { dx, dy, scale } = riseFrom(from.getBoundingClientRect(), box.current.getBoundingClientRect())
+    if (!toast?.rises || !toast.from || !box.current) return
+    const { dx, dy, scale } = riseFrom(toast.from.getBoundingClientRect(), box.current.getBoundingClientRect())
     box.current.animate(
       [
         { transform: `translate(calc(-50% + ${dx}px), ${dy}px) scale(${scale})`, opacity: 0, filter: 'blur(4px)' },
@@ -84,7 +82,9 @@ export function ToastHost({ children }: { children: ReactNode }) {
     )
   }, [toast])
   const show = useCallback((t: ToastMsg) => {
-    setToast((prev) => ({ ...t, n: (prev?.n ?? 0) + 1 }))
+    // With reduced motion, or once its row has gone, the toast keeps the ordinary entrance (a fade with reduced motion).
+    const rises = !!t.from?.isConnected && !window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    setToast((prev) => ({ ...t, rises, n: (prev?.n ?? 0) + 1 }))
     if (timer.current) clearTimeout(timer.current)
     timer.current = setTimeout(() => setToast(null), t.error || t.action ? 6000 : 4000)
   }, [])
@@ -92,7 +92,7 @@ export function ToastHost({ children }: { children: ReactNode }) {
     <ToastContext.Provider value={show}>
       {children}
       {toast && (
-        <div key={toast.n} ref={box} className={`toast${toast.error ? ' error' : ''}${toast.from?.isConnected ? ' risen' : ''}`} role="status">
+        <div key={toast.n} ref={box} className={`toast${toast.error ? ' error' : ''}${toast.rises ? ' risen' : ''}`} role="status">
           <Icon name={toast.error ? 'alert' : 'check'} />
           {toast.text}
           {toast.action && (
