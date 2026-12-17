@@ -45,7 +45,7 @@
   }
 }
 
-.settings-key {
+.settings-row.settings-key {
   flex-direction: column;
   align-items: stretch;
   gap: var(--space-12);
@@ -55,4 +55,43 @@
   display: flex;
   gap: var(--space-8);
   flex: none;
+}
+
+/* A saved key: four dots in the field, the same place the key was typed. */
+.key-mask {
+  display: flex;
+  align-items: center;
+  user-select: none;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.key-tail {
+  display: inline-block;
+}
+
+.key-said {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.settings-key .key-form-row .settings-actions {
+  flex: none;
+}
+
+/* After a save here the rest of the saved row comes in once the key has folded. */
+.key-arrived .settings-row-detail,
+.key-arrived .settings-actions {
+  animation: key-arrive 120ms ease-out both;
+}
+
+@keyframes key-arrive {
+  from {
+    opacity: 0;
+    filter: blur(3px);
+  }
 }
