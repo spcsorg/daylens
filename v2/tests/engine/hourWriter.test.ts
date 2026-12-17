@@ -1,5 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
+import { claudeClient } from '../../retrieval/claudeCli.ts'
 import { AgentStore } from '../../capture/agents/store.ts'
 import type { AgentRecord } from '../../capture/agents/types.ts'
 import { factsHour, type CallResult, type HourWriter } from '../../engine/backends.ts'
@@ -92,6 +94,33 @@ test('a spent balance or rate limit stops writing until it can help, and a new k
   hours.setWriter(writer(seen))
   await hours.run()
   assert.equal(s.r.storage.hourAt(T0)!.status, 'written')
+})
+
+test('a subscription usage limit pauses writing for an hour without billing the API', async () => {
+  const s = setup()
+  let now = T0 + HOUR + WRITE_DELAY_MS
+  const hours = new HourWriting(s.r.storage, { log: (l) => s.logs.push(l), now: () => now })
+  let calls = 0
+  const call = claudeClient({ command: 'claude', timeoutMs: 5000, model: 'claude-opus-5-5' }, (_, args, opts) => {
+    calls++
+    assert.ok(!args.includes('--json-schema'))
+    return spawn(process.execPath, ['-e', `
+      process.stdin.resume()
+      console.log(JSON.stringify({ type: 'result', is_error: true, result: 'Usage limit reached', usage: { input_tokens: 100 } }))
+      process.exitCode = 1
+    `], opts)
+  })
+  hours.setWriter({ name: 'claude:claude-opus-5-5', provider: 'claude-cli', write: () => call({ message: 'invented hour' }) })
+  await hours.run()
+  assert.deepEqual(s.logs, ['hour write stopped: usage limit'])
+  assert.equal(s.usage()[0]?.cost_micro_usd, 0)
+  assert.deepEqual(s.r.q('SELECT provider FROM usage_ledger'), [{ provider: 'claude-cli' }])
+  now += HOUR - 1
+  await hours.run()
+  assert.equal(calls, 1)
+  now++
+  await hours.run()
+  assert.equal(calls, 2)
 })
 
 test('an hour the person corrected is left as they wrote it', async () => {

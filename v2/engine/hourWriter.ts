@@ -122,7 +122,7 @@ export class HourWriting {
     if (r.usage) {
       const model = r.model ?? HOUR_MODEL
       const rate = ANTHROPIC_RATES[model] ?? ANTHROPIC_RATES[HOUR_MODEL]!
-      this.storage.recordUsage({ kind: 'hour', provider: 'anthropic', model, input_tokens: r.usage.input, output_tokens: r.usage.output, cost_micro_usd: Math.round(r.usage.input * rate.input + r.usage.output * rate.output), ref: `hour:${start}` })
+      this.storage.recordUsage({ kind: 'hour', provider: writer.provider ?? 'anthropic', model, input_tokens: r.usage.input, output_tokens: r.usage.output, cost_micro_usd: writer.provider ? 0 : Math.round(r.usage.input * rate.input + r.usage.output * rate.output), ref: `hour:${start}` })
     }
     // The key was removed or changed while this hour was being written: what came back is not stored.
     if (writer !== this.writer) return 'failed'
