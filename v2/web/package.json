@@ -9,6 +9,7 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
+    "package:local": "node local/package.cjs",
     "start": "next start",
     "typecheck": "tsc --noEmit -p .",
     "lint": "eslint . --max-warnings 0",

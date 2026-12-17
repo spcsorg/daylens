@@ -2,10 +2,12 @@ import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { parseEnv } from 'node:util'
 import { defineConfig } from 'vite'
-import { buildTelemetry } from './package/windowsEnterprise.ts'
+import { buildTelemetry, localDashboardSettings } from './package/windowsEnterprise.ts'
 import { workServer } from './shared/onboarding.ts'
 
 function enterpriseConfig() {
+  const localDashboard = localDashboardSettings()
+  if (localDashboard) return JSON.stringify(localDashboard)
   const file = path.resolve(import.meta.dirname, '../web/.env.local')
   const local: NodeJS.ProcessEnv = existsSync(file) ? parseEnv(readFileSync(file, 'utf8')) : {}
   const key = process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY ?? local.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY ?? ''

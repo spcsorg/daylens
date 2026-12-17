@@ -38,3 +38,28 @@ it("schedules an anonymous event only after a submitted week commits", async () 
   mocks.after.mockImplementation(() => { throw new Error("unavailable"); });
   expect(await saveWeek(input)).toBeNull();
 });
+
+it("uses the dashboard's public settings when the browser bundle was built without keys", async () => {
+  vi.stubEnv("NEXT_PUBLIC_POSTHOG_KEY", undefined);
+  vi.stubEnv("NEXT_PUBLIC_POSTHOG_HOST", undefined);
+  vi.stubEnv("NEXT_PUBLIC_SENTRY_DSN", undefined);
+  const dataset = {
+    posthogKey: "phc_" + "sample".repeat(5),
+    posthogHost: "https://us.i.posthog.com",
+    sentryDsn: "https://" + "b".repeat(32) + "@o1.ingest.us.sentry.io/42",
+  };
+  const send = vi.fn().mockResolvedValue(new Response());
+  const browser = new EventTarget();
+  vi.stubGlobal("fetch", send);
+  vi.stubGlobal("window", browser);
+  vi.stubGlobal("document", { documentElement: { dataset } });
+  const { webEvent } = await import("@/lib/productEvents");
+  await import("@/instrumentation-client");
+  await webEvent("reports_opened");
+  browser.dispatchEvent(new Event("error"));
+  expect(send.mock.calls.map(([url]) => url)).toEqual([
+    "https://us.i.posthog.com/i/v0/e/",
+    "https://o1.ingest.us.sentry.io/api/42/envelope/",
+  ]);
+  expect(JSON.parse(send.mock.calls[0]![1].body)).toMatchObject({ api_key: dataset.posthogKey, properties: { source: "web" } });
+});

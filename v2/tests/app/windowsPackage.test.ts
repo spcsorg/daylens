@@ -26,7 +26,7 @@ interface PackageRun {
 const IDENTITY = { DAYLENS_STORE_IDENTITY_NAME: 'Example.Daylens', DAYLENS_STORE_PUBLISHER: 'CN=Example', DAYLENS_STORE_PUBLISHER_DISPLAY_NAME: 'Example' }
 
 // Run the build entry point, but intercept every command and filesystem effect so no native binary is changed or run.
-function windowsPackage(testBuild: boolean, env: NodeJS.ProcessEnv = IDENTITY, flags: string[] = []): PackageRun {
+function windowsPackage(testBuild: boolean, env: NodeJS.ProcessEnv = IDENTITY, flags: string[] = [], settings: object = { publishableKey: '', server: '' }): PackageRun {
   const modules = {
     'node:child_process': `export function execFileSync(command, args) { globalThis.commands.push({ command, args }) }`,
     'node:fs': `
@@ -43,7 +43,7 @@ function windowsPackage(testBuild: boolean, env: NodeJS.ProcessEnv = IDENTITY, f
     '@electron/asar': `
       export const extractFile = (_, file) => file === 'package.json'
         ? '{"name":"daylens-enterprise","version":"2.0.0-beta.1"}'
-        : '{"publishableKey":"","server":""}'
+        : ${JSON.stringify(JSON.stringify(settings))}
     `,
     './arm64.ts': `export function assertArm64() { throw new Error('Windows must not inspect a Mac bundle') }`,
     './localSigning.ts': `export function localIdentity() { throw new Error('Windows must not sign a Mac bundle') }`,
@@ -62,7 +62,7 @@ function windowsPackage(testBuild: boolean, env: NodeJS.ProcessEnv = IDENTITY, f
     await import(${JSON.stringify(pathToFileURL(path.join(V2, 'app', 'package', 'build.ts')).href)})
     console.log('PACKAGE_RUN ' + JSON.stringify({ commands, ...packageOptions }))
   `
-  const output = execFileSync(process.execPath, ['--input-type=module', '-e', script], { encoding: 'utf8', timeout: 10_000, env: { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('DAYLENS_STORE_'))), VITE_DAYLENS_ENTERPRISE: '', NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: '', DAYLENS_WEB_URL: '', ...env }, stdio: 'pipe' })
+  const output = execFileSync(process.execPath, ['--input-type=module', '-e', script], { encoding: 'utf8', timeout: 10_000, env: { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('DAYLENS_STORE_'))), VITE_DAYLENS_ENTERPRISE: '', DAYLENS_LOCAL_DASHBOARD: '', NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: '', DAYLENS_WEB_URL: '', ...env }, stdio: 'pipe' })
   const result = output.split('\n').find(line => line.startsWith('PACKAGE_RUN '))
   assert.ok(result, output)
   return JSON.parse(result.slice('PACKAGE_RUN '.length)) as PackageRun
@@ -133,6 +133,16 @@ test('private HTTP installers are labelled local and require a Clerk test key an
   ]) {
     assert.throws(() => windowsPackage(false, { ...PILOT, DAYLENS_WEB_URL: url }), /HTTPS/, url)
   }
+})
+
+test('the local dashboard installer requires only its explicit marker, even with private pilot settings present', () => {
+  const env = { ...PILOT, DAYLENS_LOCAL_DASHBOARD: '1' }
+  const marker = { localDashboard: true }
+  const setup = windowsPackage(false, env, ['--prepackaged'], marker)
+  assert.match(setup.config.nsis.artifactName, /^Daylens-Enterprise-local-.*-win-x64\.exe$/)
+  assert.equal(setup.publish, 'never')
+  assert.throws(() => windowsPackage(false, env, ['--prepackaged'], { ...marker, server: PILOT.DAYLENS_WEB_URL }), /does not match this build/)
+  assert.throws(() => windowsPackage(false, ENTERPRISE, ['--prepackaged'], marker), /does not match this build/)
 })
 
 test('an unconfigured Enterprise installer is labelled as a test and can reuse the checked folder', () => {

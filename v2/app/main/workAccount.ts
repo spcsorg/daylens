@@ -3,7 +3,8 @@ import { existsSync, readFileSync, realpathSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { keyStore } from '../../retrieval/apiKey.ts'
-import { productEvents, type Project } from '../shared/productEvents.ts'
+import { productEvents } from '../shared/productEvents.ts'
+import { dashboardSettings } from './localDashboard.ts'
 import { paths } from './paths.ts'
 import { TEST_BUILD, testOffsetMs } from './testEnv.ts'
 import { createWorkEmail, WorkEmailError } from './workEmail.ts'
@@ -33,14 +34,18 @@ function startupMode() {
 
 export const mode = startupMode()
 
-type Settings = { publishableKey: string; server: string; analytics?: Project; sentryDsn?: string }
+function readDesktop() {
+  const dir = process.env.LOCALAPPDATA
+  if (process.platform !== 'win32' || !dir || !/^[a-z]:[\\/]/i.test(dir)) throw new Error('Missing local app directory')
+  return readFileSync(path.join(dir, 'Daylens Dashboard', 'desktop.json'), 'utf8')
+}
 
 export function openWorkEmail() {
   const vault = keyStore(path.join(app.getPath('userData'), 'work-session'), safeStorage)
-  const { publishableKey, server, analytics, sentryDsn }: Settings = mode === 'work-test' ? {
+  const { publishableKey, server, analytics, sentryDsn } = mode === 'work-test' ? {
     publishableKey: 'pk_test_' + Buffer.from('clerk.example.com$').toString('base64url'),
     server: 'https://work.example.com',
-  } : JSON.parse(readFileSync(config, 'utf8'))
+  } : dashboardSettings(readFileSync(config, 'utf8'), readDesktop)
   const request: typeof fetch | undefined = mode === 'work-test' ? (input, init) => globalThis.fetch(input, init) : undefined
   return { ...createWorkEmail({ publishableKey, server, fetch: request, vault }), analytics, sentryDsn, track: productEvents('desktop', analytics) }
 }

@@ -195,18 +195,26 @@ jobs:
         env:
           VITE_DAYLENS_ENTERPRISE: '1'
         run: npm run app:build && npm run e2e -- 'enterprise-[^/\\]*\.spec\.ts$' --output build/e2e/windows-enterprise
-      - name: Build and check the Enterprise release folder on Windows
+      - name: Build and check the Enterprise release folder for the local dashboard
         env:
           VITE_DAYLENS_ENTERPRISE: '1'
-        run: npm run app:package -- --dir && node app/package/checkRelease.ts
-      - name: Install, check and uninstall the unconfigured Enterprise x64 installer
+          DAYLENS_LOCAL_DASHBOARD: '1'
+        run: |
+          npm run app:package -- --dir
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ((Get-Content -Raw app/renderer/dist/enterprise.json) -cne '{"localDashboard":true}') {
+            throw 'Expected only the local dashboard marker in the Enterprise configuration'
+          }
+          node app/package/checkRelease.ts
+      - name: Install, check and uninstall the local Enterprise x64 installer
         env:
           VITE_DAYLENS_ENTERPRISE: '1'
+          DAYLENS_LOCAL_DASHBOARD: '1'
         run: |
           npm run app:package -- --prepackaged
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $setup = @(Get-ChildItem 'build\enterprise\Daylens-Enterprise-unconfigured-test-*-win-x64.exe')
-          if ($setup.Count -ne 1) { throw 'Expected one unconfigured Enterprise installer' }
+          $setup = @(Get-ChildItem 'build\enterprise\Daylens-Enterprise-local-*-win-x64.exe')
+          if ($setup.Count -ne 1) { throw 'Expected one local Enterprise installer' }
           $folder = Join-Path $env:LOCALAPPDATA 'Programs\daylens-enterprise'
           $install = Start-Process -FilePath $setup[0].FullName -ArgumentList '/S' -Wait -PassThru
           if ($install.ExitCode -ne 0) { throw "Installation failed with code $($install.ExitCode)" }
@@ -219,8 +227,8 @@ jobs:
           }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: windows-enterprise-x64-unconfigured-test
-          path: v2/build/enterprise/Daylens-Enterprise-unconfigured-test-*-win-x64.exe
+          name: windows-enterprise-x64-local
+          path: v2/build/enterprise/Daylens-Enterprise-local-*-win-x64.exe
           if-no-files-found: error
           retention-days: 7
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

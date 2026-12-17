@@ -15,8 +15,14 @@ export const enterprise = {
   name: 'daylens-enterprise',
 }
 
+export function localDashboardSettings() {
+  if (process.env.DAYLENS_LOCAL_DASHBOARD === '1') return { localDashboard: true }
+}
+
 // Missing settings produce an explicitly unconfigured installer. Never fall back to a developer's local web configuration.
 export function pilotSettings() {
+  const local = localDashboardSettings()
+  if (local) return local
   const publishableKey = process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY
   const url = process.env.DAYLENS_WEB_URL
   if (!publishableKey || !url) return { publishableKey: '', server: '' }
