@@ -1,7 +1,7 @@
 // Ask Daylens: questions about any day, answered from the record like a message thread. Your question sits on the
 // right; the answer arrives on the left as one message, a sentence at a time as it streams. The same thread shows as a
 // screen of its own or, in Daylens Enterprise, as a panel beside the screen you are on.
-import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react'
 import { askFailure, type Citation, type Statement, type Visual } from '../../../../shared/ai.ts'
 import { isWorkEdit, proposeWorkEdit, readAssignment } from '../../../../shared/workEdit.ts'
 import { act, bridge, query } from '../../lib/api.ts'
@@ -240,6 +240,9 @@ function Exchange({ turn, onOpenHour, onRetry }: { turn: Turn; onOpenHour: (star
   const statements = r ? (r.kind === 'answer' ? r.statements : []) : turn.streamed
   const stage = stageOf(turn)
   const error = r?.kind === 'failed' ? askFailure(r.message) : turn.error
+  const visual = r?.kind === 'answer' ? r.visual : null
+  // Sources come in with the sentences that cite them, and stay for an answer.
+  const sourced = r ? r.kind === 'answer' : !turn.error && !turn.stale
   return (
     <div className="ask-exchange">
       <div className="bubble mine">{turn.question}</div>
@@ -252,6 +255,8 @@ function Exchange({ turn, onOpenHour, onRetry }: { turn: Turn; onOpenHour: (star
           ))}
         </div>
       )}
+      {visual && <AnswerVisual visual={visual} onOpenHour={onOpenHour} />}
+      {sourced && <Sources statements={statements} visual={visual} onOpenHour={onOpenHour} />}
       {stage && <AskMotion stage={stage} />}
       {turn.stale && (
         <div className="bubble theirs">
@@ -270,13 +275,7 @@ function Exchange({ turn, onOpenHour, onRetry }: { turn: Turn; onOpenHour: (star
       {r?.kind === 'no_answer' && <div className="bubble theirs">{r.missing ?? 'Your record doesn’t show that.'}</div>}
       {r?.kind === 'withdrawn' && <div className="bubble theirs">What answered this was just deleted, so there’s nothing left to show.</div>}
       {(r?.kind === 'search_only' || r?.kind === 'failed') && <FoundCard results={r.results} onOpenHour={onOpenHour} />}
-      {r?.kind === 'answer' && (
-        <>
-          {r.visual && <AnswerVisual visual={r.visual} onOpenHour={onOpenHour} />}
-          <Sources statements={r.statements} visual={r.visual} onOpenHour={onOpenHour} />
-          <Copy text={r.statements.map((s) => s.text).join(' ')} />
-        </>
-      )}
+      {r?.kind === 'answer' && <Copy text={r.statements.map((s) => s.text).join(' ')} />}
     </div>
   )
 }
@@ -317,40 +316,57 @@ function Copy({ text }: { text: string }) {
 
 /**
  * The hours and pages the answer cites, once each, in the order it cites them: an hour opens in Today, a page in the
- * browser. What the visual already opens is left out.
+ * browser. What the visual already opens is left out. While the answer is written each chip rises in as the sentence
+ * that first cites it arrives, and when the visual comes in above them, the chips glide down to make room.
  */
 function Sources({ statements, visual, onOpenHour }: { statements: Statement[]; visual: Visual | null; onOpenHour: (start: number) => void }) {
   const toast = useToast()
-  const hours = new Map<number, Extract<Citation, { kind: 'hour' }>>()
-  const pages = new Map<string, Exclude<Citation, { kind: 'hour' }>>()
+  const row = useRef<HTMLDivElement>(null)
+  const top = useRef<number | null>(null)
+  useLayoutEffect(() => {
+    const el = row.current
+    if (!el) return void (top.current = null)
+    const was = top.current
+    top.current = visual ? null : el.offsetTop
+    if (!visual || was === null || was === el.offsetTop || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    el.animate([{ transform: `translateY(${was - el.offsetTop}px)` }, { transform: 'none' }], { duration: 260, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' })
+  })
+  // Each chip with its place among the chips its sentence brought in, so those come in one after another.
+  const chips = new Map<number | string, { c: Citation; k: number }>()
   const shown = visual ? opened(visual) : new Set()
-  for (const c of statements.flatMap((s) => s.cites)) {
-    if (c.kind === 'hour' && !shown.has(c.start_wall_ms)) hours.set(c.start_wall_ms, c)
-    else if (c.kind === 'page' && c.url && !shown.has(c.url)) pages.set(c.url, c)
+  for (const s of statements) {
+    let k = 0
+    for (const c of s.cites) {
+      const id = c.kind === 'hour' ? c.start_wall_ms : c.kind === 'page' ? c.url : null
+      if (id == null || shown.has(id) || chips.has(id)) continue
+      chips.set(id, { c, k: k++ })
+    }
   }
-  if (hours.size === 0 && pages.size === 0) return null
+  if (chips.size === 0) return null
   return (
-    <div className="ask-sources">
-      {[...hours.values()].map((c) => (
-        <button type="button" key={c.start_wall_ms} className="ask-chip" title={c.title ?? undefined} onClick={() => onOpenHour(c.start_wall_ms)}>
-          <Icon name="today" size={14} />
-          <span>{when(c.start_wall_ms)}</span>
-        </button>
-      ))}
-      {[...pages.values()].map((c) => (
-        <button
-          type="button"
-          key={c.url}
-          className="ask-chip"
-          onClick={async () => {
-            const r = await act({ a: 'open_url', url: c.url! })
-            if (!r.ok) toast({ text: errorText(r.error), error: true })
-          }}
-        >
-          <Icon name="globe" size={14} />
-          <span>{c.title ?? c.url}</span>
-        </button>
-      ))}
+    <div className="ask-sources" ref={row}>
+      {[...chips].map(([id, { c, k }]) =>
+        c.kind === 'hour' ? (
+          <button type="button" key={id} className="ask-chip" style={{ '--k': k } as CSSProperties} title={c.title ?? undefined} onClick={() => onOpenHour(c.start_wall_ms)}>
+            <Icon name="today" size={14} />
+            <span>{when(c.start_wall_ms)}</span>
+          </button>
+        ) : (
+          <button
+            type="button"
+            key={id}
+            className="ask-chip"
+            style={{ '--k': k } as CSSProperties}
+            onClick={async () => {
+              const r = await act({ a: 'open_url', url: c.url! })
+              if (!r.ok) toast({ text: errorText(r.error), error: true })
+            }}
+          >
+            <Icon name="globe" size={14} />
+            <span>{c.title ?? c.url}</span>
+          </button>
+        ),
+      )}
     </div>
   )
 }
