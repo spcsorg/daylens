@@ -44,7 +44,8 @@ const PKG = import.meta.dirname
 const OUT = path.join(V2, 'build')
 const pilot = WINDOWS && !TEST && process.env.VITE_DAYLENS_ENTERPRISE === '1' ? pilotSettings() : null
 const output = path.join(OUT, TEST ? 'test' : pilot ? 'enterprise' : 'release')
-const edition = !pilot?.server ? 'unconfigured-test' : pilot.server.startsWith('http:') ? 'local' : 'pilot'
+const edition = pilot && 'localDashboard' in pilot ? 'local'
+  : !pilot?.server ? 'unconfigured-test' : pilot.server.startsWith('http:') ? 'local' : 'pilot'
 const installer = 'Daylens-Enterprise-' + edition + '-${version}-win-x64.exe'
 if (values.prepackaged && (!pilot || values.dir)) throw new Error('--prepackaged needs a Windows Enterprise installer build')
 const version = (JSON.parse(readFileSync(path.join(V2, 'package.json'), 'utf8')) as { version: string }).version
@@ -273,7 +274,7 @@ if (prepackaged) {
     throw new Error('The Enterprise folder does not match this build. Run app:package -- --dir again.')
   }
 } else {
-  if (pilot) {
+  if (pilot && !('localDashboard' in pilot)) {
     process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY = pilot.publishableKey
     process.env.DAYLENS_WEB_URL = pilot.server
   }

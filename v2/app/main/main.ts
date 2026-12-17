@@ -26,6 +26,7 @@ import { pauseReminders } from './pauseReminder.ts'
 import { loadPrefs, writePrefs, type Prefs } from './prefs.ts'
 import { createTray } from './tray.ts'
 import { installUpdate, startUpdates } from './updates.ts'
+import { DashboardConfigurationError } from './localDashboard.ts'
 import { enterpriseEdition, mode, openWorkEmail, workError } from './workAccount.ts'
 import { startWorkSync } from './workSync.ts'
 import { OFFSET_ARG } from '../shared/clock.ts'
@@ -524,8 +525,8 @@ app.whenReady().then(() => {
   if (work) {
     try {
       auth = openWorkEmail()
-    } catch {
-      work.error = 'configuration'
+    } catch (error) {
+      work.error = error instanceof DashboardConfigurationError ? 'local-dashboard' : 'configuration'
       if (!win) win = createWindow()
       else pushShell()
       return

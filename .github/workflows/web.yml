@@ -101,7 +101,7 @@ jobs:
           @'
           DAYLENS_WEB_URL=http://localhost:3133
           DATABASE_URL=postgres://fixture@127.0.0.1:5432/daylens
-          NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=pk_test_bG9naW4uZXhhbXBsZS50ZXN0JA
+          NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=pk_test_ZXhhbXBsZS5jbGVyay5hY2NvdW50cy5kZXYk
           CLERK_SECRET_KEY=sk_test_smoke
           '@ | Set-Content $config
           $log = "$env:RUNNER_TEMP\dashboard.log"

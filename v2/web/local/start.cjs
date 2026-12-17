@@ -2,7 +2,8 @@
 const { spawn } = require("node:child_process");
 const { channel } = require("node:diagnostics_channel");
 const { lookup } = require("node:dns");
-const { existsSync, readFileSync } = require("node:fs");
+const { randomUUID } = require("node:crypto");
+const { existsSync, lstatSync, readFileSync, renameSync, rmSync, writeFileSync } = require("node:fs");
 const { createServer } = require("node:net");
 const path = require("node:path");
 const { parseArgs, parseEnv } = require("node:util");
@@ -29,7 +30,10 @@ function settings() {
     fail("Set DAYLENS_WEB_URL to http://localhost:3000 or another port on localhost.");
   }
   const key = env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY ?? "";
-  if (!/^pk_test_[\w-]+={0,2}$/.test(key) || !/^[a-z\d.-]+\.[a-z]+\$$/i.test(Buffer.from(key.slice(8), "base64url").toString()) ||
+  const encoded = /^pk_test_([\w-]+)={0,2}$/.exec(key)?.[1];
+  const issuer = Buffer.from(encoded ?? "", "base64url");
+  if (issuer.toString("base64url") !== encoded ||
+      !/^(?!-)[a-z0-9-]{1,63}(?<!-)(?:\.clerk)?\.accounts\.dev\$$/.test(issuer.toString()) ||
       !/^sk_test_\S+$/.test(env.CLERK_SECRET_KEY)) {
     fail("Check the Clerk test key pair in the private .env file.");
   }
@@ -45,7 +49,32 @@ function settings() {
   }
   delete process.env.DAYLENS_DEV_SIGN_IN;
   Object.assign(process.env, { NODE_ENV: "production", HOSTNAME: url.hostname, PORT: url.port, DAYLENS_WEB_URL: url.origin });
-  return { url, open: !values["no-open"] };
+  const open = !values["no-open"];
+  const desktopDir = process.platform === "win32" && !values.config ? path.dirname(file) : null;
+  const desktop = { server: url.origin, publishableKey: key };
+  // The standalone launcher has no TypeScript dependencies. Match project() and publicDsn().
+  const { NEXT_PUBLIC_POSTHOG_KEY: token, NEXT_PUBLIC_POSTHOG_HOST: host, NEXT_PUBLIC_SENTRY_DSN: dsn } = env;
+  if (/^phc_[A-Za-z0-9_-]{20,100}$/.test(token) && ["https://eu.i.posthog.com", "https://us.i.posthog.com"].includes(host)) {
+    desktop.analytics = { key: token, host };
+  }
+  if (/^https:\/\/[a-f0-9]{32}@o\d+\.ingest(?:\.(?:us|de))?\.sentry\.io\/\d+$/.test(dsn)) desktop.sentryDsn = dsn;
+  return { url, open, desktopDir, desktop };
+}
+
+function publishDesktop(dir, desktop) {
+  // Replace the directory entry instead of writing through an existing link.
+  const temp = path.join(dir, randomUUID() + ".tmp");
+  try {
+    if (!lstatSync(dir).isDirectory()) fail("Use a private Daylens Dashboard folder in your Windows profile.");
+    writeFileSync(temp, JSON.stringify(desktop), { flag: "wx", mode: 0o600 });
+    try {
+      renameSync(temp, path.join(dir, "desktop.json"));
+    } finally {
+      rmSync(temp, { force: true });
+    }
+  } catch {
+    fail("Check write access to desktop.json in your Daylens Dashboard folder.");
+  }
 }
 
 function openWindow(origin) {
@@ -61,7 +90,7 @@ function openWindow(origin) {
   browser.unref();
 }
 
-const { url, open } = settings();
+const { url, open, desktopDir, desktop } = settings();
 function bindError(err) {
   if (err.code === "EADDRINUSE") fail("Port " + url.port + " is already in use. Close the other application and try again.");
   fail("Could not listen on port " + url.port + ". Check the configured address and port.");
@@ -74,6 +103,7 @@ async function ready() {
   } catch {
     fail("The sign-in page did not respond.");
   }
+  if (desktopDir) publishDesktop(desktopDir, desktop);
   console.log("Daylens Dashboard ready at " + url.origin);
   if (open) openWindow(url.origin);
 }

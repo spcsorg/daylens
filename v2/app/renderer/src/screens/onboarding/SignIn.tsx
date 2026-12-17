@@ -12,6 +12,8 @@ function signInError(reason: unknown) {
       return WRONG_CODE
     case 'denied':
       return 'This work email doesn’t have access to Daylens. Ask your admin for access.'
+    case 'local-dashboard':
+      return 'Start Daylens Dashboard on this computer, then restart Daylens Enterprise. If you still can’t sign in, contact your admin.'
     case 'configuration':
       return 'Work sign-in isn’t set up on this computer. Contact your admin.'
     case 'expired':
@@ -31,7 +33,7 @@ export function SignIn({ auth, onVerified }: { auth: WelcomeAuth; onVerified: ()
   const [actionError, setError] = useState<string>()
   // A saved session that lapses on startup also reports 'denied'; that person was approved, so don't say otherwise.
   const error = actionError ?? (auth.error && (auth.error === 'denied' ? 'Sign in again to continue.' : signInError(auth.error)))
-  const missingConfig = auth.error === 'configuration'
+  const missingConfig = auth.error === 'configuration' || auth.error === 'local-dashboard'
   const [seconds, setSeconds] = useState(0)
   const field = useRef<HTMLInputElement>(null)
   const [cursor, setCursor] = useState(0)
