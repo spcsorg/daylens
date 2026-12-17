@@ -264,3 +264,56 @@
 .mini.dark .mini-main > span:first-child {
   background: #eceef0;
 }
+
+/* Copy setup: on success its icon crossfades to a check with a little scale and blur, and the check draws in. */
+.icon-swap {
+  display: grid;
+}
+
+.icon-swap > svg {
+  grid-area: 1 / 1;
+  transition:
+    opacity 100ms ease-out,
+    transform 160ms var(--ease),
+    filter 100ms ease-out;
+}
+
+.icon-swap > svg[data-on='false'] {
+  opacity: 0;
+  transform: scale(0.6);
+  filter: blur(3px);
+}
+
+.icon-swap > svg[data-on='true'] {
+  transition-delay: 60ms;
+}
+
+.icon-check[data-on='true'] path {
+  stroke-dasharray: 13;
+  animation: check-draw 100ms 160ms ease-out backwards;
+}
+
+@keyframes check-draw {
+  from {
+    stroke-dashoffset: 13;
+  }
+}
+
+.settings-said {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .icon-swap > svg[data-on='false'] {
+    transform: none;
+  }
+
+  .icon-check[data-on='true'] path {
+    animation: none;
+  }
+}

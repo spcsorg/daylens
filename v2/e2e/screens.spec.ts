@@ -167,6 +167,17 @@ for (const f of fixtures.settings)
     await shows(main(window), f.expect)
   })
 
+test('Settings: Copy setup confirms by turning its icon into a check, with no toast', async ({ window }) => {
+  await screen(window, 'Settings')
+  await main(window).getByRole('tab', { name: 'Assistants', exact: true }).click()
+  const button = main(window).getByRole('button', { name: 'Copy setup' })
+  await button.click()
+  await expect(main(window).getByRole('status').filter({ hasText: /^Copied$/ })).toHaveCount(1)
+  await expect(button.locator('.icon-check')).toHaveAttribute('data-on', 'true')
+  await expect(window.locator('.toast')).toHaveCount(0)
+  await expect(button.locator('.icon-check')).toHaveAttribute('data-on', 'false')
+})
+
 test('Settings: Daylens never turns on open at login by itself', async ({ daylens, window }) => {
   await screen(window, 'Settings')
   await main(window).getByRole('tab', { name: 'General', exact: true }).click()

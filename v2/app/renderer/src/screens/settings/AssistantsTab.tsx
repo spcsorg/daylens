@@ -1,11 +1,13 @@
 // Settings › Assistants: the MCP apps on this computer, each connected in one click; setup for any other app; and
 // what assistants read and asked to change.
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type MouseEvent } from 'react'
 import { describeRequest, quoted, type RequestState } from '../../../../../storage/assistantRequests.ts'
 import type { AssistantApp, AssistantAppState, ReadEntry } from '../../../../shared/assistants.ts'
 import { act, useQuery } from '../../lib/api.ts'
 import { dateKey, plainDay, rangeTitle, seenAt, span } from '../../lib/format.ts'
 import { Button } from '../../ui/controls.tsx'
+import { Icon } from '../../ui/Icon.tsx'
+import { pulse } from '../../ui/motion.ts'
 import { useToast } from '../../ui/overlays.tsx'
 import { AppIcon } from '../../ui/records.tsx'
 import { Row } from './Row.tsx'
@@ -90,9 +92,21 @@ export function AssistantsTab() {
     setBusy(false)
     setTest(r.ok ? `Works. Assistants can use ${(r.result as string[]).length} tools.` : `Didn’t start: ${r.error}`)
   }
-  const copy = async () => {
+  // Copied: the button pulses and its icon turns into a check for a moment; screen readers hear "Copied".
+  const [copies, setCopies] = useState(0)
+  const [copied, setCopied] = useState(false)
+  useEffect(() => {
+    if (!copies) return
+    const t = setTimeout(() => setCopied(false), 1600)
+    return () => clearTimeout(t)
+  }, [copies])
+  const copy = async (e: MouseEvent<HTMLButtonElement>) => {
+    const button = e.currentTarget
     const r = await act({ a: 'assistant_copy_setup' })
-    toast(r.ok ? { text: 'Copied. Paste it into the app’s MCP settings.' } : { text: r.error, error: true })
+    if (!r.ok) return toast({ text: r.error, error: true })
+    pulse(button)
+    setCopied(true)
+    setCopies((n) => n + 1)
   }
 
   const entries = [
@@ -121,7 +135,16 @@ export function AssistantsTab() {
           </div>
         ))}
         <Row label="Another app" detail="Copy the setup and paste it into the app’s MCP settings.">
-          <Button onClick={() => void copy()}>Copy setup</Button>
+          <Button onClick={(e) => void copy(e)}>
+            <span className="icon-swap" aria-hidden="true">
+              <Icon name="copy" data-on={!copied} />
+              <Icon key={copies} name="check" className="icon-check" data-on={copied} />
+            </span>
+            Copy setup
+          </Button>
+          <span className="settings-said" role="status">
+            {copied ? 'Copied' : ''}
+          </span>
         </Row>
         <Row label="Daylens’s server" detail={busy ? 'Testing…' : (test ?? 'Test starts it the way an assistant does.')}>
           <Button onClick={() => void runTest()} loading={busy}>

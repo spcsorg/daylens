@@ -195,7 +195,7 @@ Onboarding is where Daylens wins or loses a user. It must feel effortless and po
 - The Return hint is printed only on onboarding's main button, where Return advances every step. Nowhere else prints a shortcut.
 - Floating layers (Search, dialogs) sit on a scrim that dims and slightly blurs the page; menus and popovers get a shadow with a hairline ring instead of a border.
 - A title that doesn't fit fades out over its last few letters instead of ending in "…". Text that fits is never faded.
-- When something succeeds, its button pulses (a small swell and a ring that fades) instead of swapping its label for "Copied" or "Saved".
+- When something succeeds, its button pulses (a small swell and a ring that fades) instead of swapping its label for "Copied" or "Saved". A Copy button also turns its icon into a check for a moment (a crossfade with a little scale and blur, the check drawing itself as it comes in), and screen readers hear "Copied".
 - A toast with Undo rises from the row it changed (the hour just edited, the password managers row) and settles at the bottom of the window in 250ms, with no overshoot. Only its entrance moves. With reduced motion it fades in where it settles.
 - An app this computer has no icon for (it isn't installed here, or the record came from another computer) is drawn as its initial on a tile, never an empty square.
 - Enterprise's day and week axes read in 12-hour time ("9 AM", "12 PM"), like the rest of Daylens.
