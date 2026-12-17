@@ -172,6 +172,7 @@ export function AiTab() {
   const wanted = useRef<AiProvider | null>(null)
   const saving = useRef(false)
   const settle = useRef<ReturnType<typeof setTimeout>>(undefined)
+  const flush = useRef(() => {})
   const cancelled = useRef(new Set<Subscription>())
 
   const load = useCallback(async () => {
@@ -193,7 +194,8 @@ export function AiTab() {
     window.addEventListener('focus', again)
     return () => {
       window.removeEventListener('focus', again)
-      clearTimeout(settle.current)
+      // A choice made just before leaving is saved, not dropped.
+      if (settle.current !== undefined) (clearTimeout(settle.current), flush.current())
     }
   }, [load])
   // A button that went away with what it did hands focus to what replaced it, never to the page.
@@ -233,6 +235,7 @@ export function AiTab() {
     setBusy((b) => ({ ...b, [label]: true }))
     setNote(null)
     const r = await act({ a: 'ai_login', provider: id }).catch(() => ({ ok: false as const, error: 'Sign-in didn’t finish. Try again.' }))
+    setP((was) => was && { ...was, signingIn: was.signingIn.filter((s) => s !== id) })
     setBusy(({ [label]: _, ...b }) => b)
     if (cancelled.current.delete(id)) setNote(null)
     else setNote({ option: id, text: r.ok ? `Signed in to ${SUBSCRIPTIONS[id].cli}.` : r.error, error: !r.ok })
@@ -247,18 +250,33 @@ export function AiTab() {
     seq.current++
     const r = await act({ a: 'ai_select', provider: want }).catch(() => ({ ok: false as const, error: 'Couldn’t save this choice.' }))
     if (!r.ok) setNote({ option: want, text: r.error, error: true })
+    // Saved, so it stays chosen even if the check after it fails.
+    else setP((was) => was && { ...was, selected: want })
     await load()
     saving.current = false
     if (wanted.current !== want) return void save()
     wanted.current = null
     setChoice(null)
   }
+  flush.current = () => void save()
   const choose = (id: AiProvider) => {
     setNote(null)
     setChoice(id)
     wanted.current = id
     clearTimeout(settle.current)
-    settle.current = setTimeout(() => void save(), SETTLE_MS)
+    settle.current = setTimeout(() => {
+      settle.current = undefined
+      void save()
+    }, SETTLE_MS)
+  }
+  const cancelSignIn = (id: Subscription) => {
+    if (busy[`login-${id}`]) return (cancelled.current.add(id), void act({ a: 'ai_login_cancel', provider: id }))
+    // A sign-in started before Settings was last opened: nothing here waits for it, so check again once it stops.
+    void act({ a: 'ai_login_cancel', provider: id }).then(async () => {
+      seq.current++
+      await load()
+      setRefocus(id)
+    })
   }
 
   if (!p)
@@ -278,16 +296,16 @@ export function AiTab() {
     // The choice that was saved, but isn't what's being used: say why, whatever the check of the command says.
     const broken = p.selected === id && (p.active !== id || p.problem !== null)
     const why = broken ? (p.problem ?? (!s.installed ? 'not_installed' : 'signed_out')) : !s.installed ? 'not_installed' : !s.signedIn ? 'signed_out' : null
-    if (busy[`login-${id}`])
+    if (busy[`login-${id}`] || p.signingIn.includes(id))
       return option(id, title, `Finish signing in to ${cli} in your browser.`, {
         available: false,
         action: (
           <Button
-            autoFocus
+            autoFocus={!!busy[`login-${id}`]}
             aria-label={`Cancel signing in to ${cli}`}
-            onClick={() => {
-              cancelled.current.add(id)
-              void act({ a: 'ai_login_cancel', provider: id })
+            onClick={(e) => {
+              // The second click of a double-click on Sign in lands here; only a click of its own cancels.
+              if (e.detail < 2) cancelSignIn(id)
             }}
           >
             Cancel
@@ -318,9 +336,11 @@ export function AiTab() {
     return option(id, title, `Your ${title} subscription${planName(s.plan)}`, { available: true })
   }
   const keyBroken = p.selected === 'api' && p.active !== 'api'
-  const keyDetail = p.saved
-    ? keyBroken ? 'Daylens couldn’t use the saved key, so nothing is sent. Test it, or remove it and add it again.' : 'Saved. Billed to your Anthropic account.'
-    : keyBroken ? 'No key saved. Nothing is sent until you add one.' : 'No key saved.'
+  const keyDetail =
+    p.keyError ??
+    (p.saved
+      ? keyBroken ? 'Daylens couldn’t use the saved key, so nothing is sent. Test it, or remove it and add it again.' : 'Saved. Billed to your Anthropic account.'
+      : keyBroken ? 'No key saved. Nothing is sent until you add one.' : 'No key saved.')
   return (
     <div className="settings-group ai-options" role="radiogroup" aria-label="AI for summaries and Ask" ref={group}>
       <Row label="AI for summaries and Ask" detail="Daylens uses the one you choose. Nothing is sent until you choose." />
@@ -336,10 +356,10 @@ export function AiTab() {
       {subscription('codex')}
       {option('api', 'Anthropic API key', keyDetail, {
         available: p.saved,
-        error: keyBroken,
+        error: keyBroken || !!p.keyError,
         arrived: !!arrived,
         action: !p.saved && !adding && (
-          <Button kind={keyBroken ? 'primary' : 'secondary'} onClick={() => setAdding(true)}>
+          <Button kind={keyBroken || p.keyError ? 'primary' : 'secondary'} onClick={() => setAdding(true)}>
             Add key
           </Button>
         ),

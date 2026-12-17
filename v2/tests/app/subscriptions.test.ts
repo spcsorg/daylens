@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync 
 import os from 'node:os'
 import path from 'node:path'
 import { cliEnv, findCli, invocation, launchCli } from '../../retrieval/cli.ts'
-import { claudeStatus, login, selectProvider, stopServer, subscription } from '../../app/main/subscriptions.ts'
+import { cancelSignIn, claudeStatus, login, selectProvider, signIn, signingIn, stopServer, subscription } from '../../app/main/subscriptions.ts'
 
 test('a short desktop PATH finds the local install and ignores relative entries', async (t) => {
   const home = mkdtempSync(path.join(os.tmpdir(), 'cli home '))
@@ -123,4 +123,22 @@ test('login and a cold status check find node beside a local npm install without
   assert.deepEqual(await finding, { ok: false, error: 'Codex sign-in was cancelled.' })
   assert.ok(Date.now() - before < 2_000, `took ${Date.now() - before} ms`)
   assert.equal(existsSync(ran), false)
+})
+
+test('signing in again while a sign-in runs starts over, and the one running can be found and cancelled', { skip: process.platform === 'win32' }, async (t) => {
+  const home = mkdtempSync(path.join(os.tmpdir(), 'cli sign in '))
+  t.after(() => rmSync(home, { recursive: true, force: true }))
+  const bin = path.join(home, '.local', 'bin')
+  mkdirSync(bin, { recursive: true })
+  symlinkSync(process.execPath, path.join(bin, 'node'))
+  writeFileSync(path.join(bin, 'codex'), '#!/usr/bin/env node\nsetInterval(() => {}, 5000)', { mode: 0o755 })
+  const env = { PATH: '/usr/bin:/bin', HOME: home }
+  const first = signIn('codex', env, 60_000)
+  assert.deepEqual(signingIn(), ['codex'])
+  const second = signIn('codex', env, 60_000)
+  assert.deepEqual(await first, { ok: false, error: 'Codex sign-in was cancelled.' })
+  assert.deepEqual(signingIn(), ['codex'])
+  cancelSignIn('codex')
+  assert.deepEqual(await second, { ok: false, error: 'Codex sign-in was cancelled.' })
+  assert.deepEqual(signingIn(), [])
 })

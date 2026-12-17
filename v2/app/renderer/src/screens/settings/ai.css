@@ -153,3 +153,7 @@
 .ai-option > .key-form {
   padding-left: 28px;
 }
+
+.ai-option > .ai-key {
+  align-items: center;
+}

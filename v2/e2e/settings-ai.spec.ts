@@ -8,6 +8,8 @@ import type { AiProviders } from '../app/shared/ai.ts'
 // makes checks fail, and `refuse` refuses that action.
 type Stub = { providers: AiProviders; actions: { a: string; provider?: string; url?: string }[]; refuse: string | null; hold: boolean; slow: number; failChecks: boolean }
 
+type Shown = Omit<AiProviders, 'keyError' | 'signingIn'> & Partial<AiProviders>
+
 async function stub(d: Daylens, providers: AiProviders): Promise<void> {
   await d.app.evaluate(({ ipcMain }, providers) => {
     const s = { providers, actions: [], refuse: null, hold: false, slow: 0, failChecks: false } as Stub
@@ -25,8 +27,8 @@ async function stub(d: Daylens, providers: AiProviders): Promise<void> {
         return s.failChecks ? { ok: false, error: 'Try again.' } : { ok: true, result: answer }
       }
       if (s.refuse === action.a) return { ok: false, error: 'Couldn’t save this choice.' }
-      if (action.a === 'ai_login' && s.hold) return new Promise((resolve) => (signingIn = resolve))
-      if (action.a === 'ai_login_cancel') return (signingIn?.({ ok: false, error: 'Claude Code sign-in was cancelled.' }), { ok: true })
+      if (action.a === 'ai_login' && s.hold) return (p.signingIn = [action.provider], new Promise((resolve) => (signingIn = resolve)))
+      if (action.a === 'ai_login_cancel') return (p.signingIn = [], signingIn?.({ ok: false, error: 'Claude Code sign-in was cancelled.' }), { ok: true })
       if (action.a === 'ai_login') {
         p[action.provider as 'claude' | 'codex'] = { installed: true, signedIn: true, plan: 'max' }
         if (p.selected === action.provider) (p.active = action.provider, p.problem = null)
@@ -44,10 +46,14 @@ const seen = (d: Daylens) => d.app.evaluate(() => (globalThis as unknown as { ai
 const checks = (d: Daylens) => d.app.evaluate(() => (globalThis as unknown as { ai: Stub }).ai.actions.filter((a) => a.a === 'ai_providers').length)
 const focused = (d: Daylens) => d.window.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.tagName.toLowerCase())
 
-async function aiTab(d: Daylens, providers: AiProviders) {
+async function aiTab(d: Daylens, providers: Shown) {
   await sized(d)
-  await stub(d, providers)
+  await stub(d, { keyError: null, signingIn: [], ...providers })
   await screen(d.window, 'Settings')
+  return openAi(d)
+}
+
+async function openAi(d: Daylens) {
   await d.window.getByRole('tab', { name: 'AI', exact: true }).click()
   const ai = d.window.getByRole('radiogroup', { name: 'AI for summaries and Ask' })
   await expect(ai.getByRole('radio')).toHaveCount(4)
@@ -199,6 +205,78 @@ test('adding a key when nothing is chosen saves it and chooses it, and a failed 
     await expect(radio(ai, 'Anthropic API key')).toHaveAccessibleDescription('Saved. Billed to your Anthropic account.')
     expect((await seen(d)).map((a) => a.a)).toEqual(['ai_key_save', 'ai_select'])
     expect(await focused(d)).not.toBe('body')
+  } finally {
+    await close(d)
+  }
+})
+
+test('double-clicking Sign in starts the sign-in and does not cancel it', async () => {
+  const d = await launch()
+  try {
+    const ai = await aiTab(d, { claude: signedOut, codex: signedOut, selected: 'none', active: 'none', saved: false, problem: null })
+    await set(d, { hold: true })
+    await ai.getByRole('button', { name: 'Sign in to Claude Code' }).dblclick()
+    await d.window.waitForTimeout(300)
+    await expect(radio(ai, 'Claude')).toHaveAccessibleDescription('Finish signing in to Claude Code in your browser.')
+    expect((await seen(d)).map((a) => a.a)).toEqual(['ai_login'])
+  } finally {
+    await close(d)
+  }
+})
+
+test('leaving Settings › AI during a sign-in and coming back still shows it, and it can be cancelled', async () => {
+  const d = await launch()
+  try {
+    const ai = await aiTab(d, { claude: signedOut, codex: signedOut, selected: 'none', active: 'none', saved: false, problem: null })
+    await set(d, { hold: true })
+    await ai.getByRole('button', { name: 'Sign in to Claude Code' }).click()
+    await expect(radio(ai, 'Claude')).toHaveAccessibleDescription('Finish signing in to Claude Code in your browser.')
+    await d.window.getByRole('tab', { name: 'General', exact: true }).click()
+    await expect(ai).toHaveCount(0)
+    const back = await openAi(d)
+    await expect(radio(back, 'Claude')).toHaveAccessibleDescription('Finish signing in to Claude Code in your browser.')
+    await back.getByRole('button', { name: 'Cancel signing in to Claude Code' }).click()
+    await expect(back.getByRole('button', { name: 'Sign in to Claude Code' })).toBeVisible()
+    expect(await focused(d)).not.toBe('body')
+    expect((await seen(d)).map((a) => a.a)).toEqual(['ai_login', 'ai_login_cancel'])
+  } finally {
+    await close(d)
+  }
+})
+
+test('a choice made just before leaving Settings › AI is saved', async () => {
+  const d = await launch()
+  try {
+    const ai = await aiTab(d, { claude: ok, codex: ok, selected: 'claude', active: 'claude', saved: false, problem: null })
+    await radio(ai, 'ChatGPT').click()
+    await d.window.getByRole('tab', { name: 'General', exact: true }).click()
+    await expect.poll(async () => (await seen(d)).map((a) => a.provider)).toEqual(['codex'])
+    await expect(radio(await openAi(d), 'ChatGPT')).toBeChecked()
+  } finally {
+    await close(d)
+  }
+})
+
+test('a saved choice stays chosen when the check after it fails', async () => {
+  const d = await launch()
+  try {
+    const ai = await aiTab(d, { claude: ok, codex: ok, selected: 'claude', active: 'claude', saved: false, problem: null })
+    await set(d, { failChecks: true })
+    await radio(ai, 'ChatGPT').click()
+    await expect(ai.getByRole('alert')).toContainText('Daylens couldn’t check your AI options.')
+    await expect(radio(ai, 'ChatGPT')).toBeChecked()
+  } finally {
+    await close(d)
+  }
+})
+
+test('a saved key that cannot be read says so instead of no key saved', async () => {
+  const d = await launch()
+  try {
+    const keyError = 'The saved key can’t be read on this computer. Enter it again.'
+    const ai = await aiTab(d, { claude: missing, codex: missing, selected: 'api', active: 'none', saved: false, keyError, problem: null })
+    await expect(radio(ai, 'Anthropic API key')).toHaveAccessibleDescription(keyError)
+    await expect(ai.getByRole('button', { name: 'Add key' })).toBeVisible()
   } finally {
     await close(d)
   }

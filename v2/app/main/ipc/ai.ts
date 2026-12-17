@@ -4,10 +4,10 @@ import { MessageChannelMain, safeStorage } from 'electron'
 import path from 'node:path'
 import { checkKey } from '../../../engine/backends.ts'
 import { keyStore, KeyStoreError, type KeyStore } from '../../../retrieval/apiKey.ts'
-import { keyCheckFailure, type AiAction, type AiProvider, type AiProviders, type AiStatus, type ProviderProblem, type Subscription } from '../../shared/ai.ts'
+import { keyCheckFailure, type AiAction, type AiProvider, type AiProviders, type AiStatus, type ProviderProblem } from '../../shared/ai.ts'
 import { serveCodex } from '../../../retrieval/codexPort.ts'
 import type { CodexServer } from '../../../retrieval/codex.ts'
-import { login, selectProvider, stopServer, subscription } from '../subscriptions.ts'
+import { cancelSignIn, selectProvider, signIn, signingIn, stopServer, subscription } from '../subscriptions.ts'
 import type { ActionResult } from '../../shared/types.ts'
 import { dataDir } from '../paths.ts'
 import type { ActionHandlers } from './context.ts'
@@ -24,8 +24,6 @@ let selected: AiProvider | undefined
 let route: { revision: number; key: string | null; claude?: string; codex?: CodexServer } = { revision: 0, key: null }
 let notify: (() => void) | undefined
 let revision = 0
-// The sign-ins running now, so Settings can cancel one and a second click doesn't start another.
-const logins = new Map<Subscription, AbortController>()
 
 export function startAi(choice: AiProvider | undefined, fn: () => void): void {
   selected = choice
@@ -76,26 +74,27 @@ const failed = (err: unknown): ActionResult => ({ ok: false, error: err instance
 export const ai: ActionHandlers<AiAction> = {
   ai_providers: async () => {
     const [claude, codex] = await Promise.all([subscription('claude'), subscription('codex', active === 'codex')])
-    const saved = savedKey() !== null
-    return { ok: true, result: { claude: claude.status, codex: codex.status, selected: selected ?? (saved ? 'api' : 'none'), active, saved, problem } satisfies AiProviders }
+    let saved = false
+    let keyError: string | null = null
+    try {
+      saved = keys().load() !== null
+    } catch (err) {
+      keyError = err instanceof KeyStoreError ? err.message : 'The saved key can’t be read on this computer. Enter it again.'
+    }
+    const result: AiProviders = { claude: claude.status, codex: codex.status, selected: selected ?? (saved ? 'api' : 'none'), active, saved, keyError, problem, signingIn: signingIn() }
+    return { ok: true, result }
   },
   ai_login: async (_, { provider }) => {
     if (provider !== 'claude' && provider !== 'codex') return { ok: false, error: 'Choose a subscription.' }
-    if (logins.has(provider)) return { ok: false, error: 'Sign-in is already open in your browser.' }
-    const signing = new AbortController()
-    logins.set(provider, signing)
     try {
-      const result = await login(provider, undefined, undefined, signing.signal)
+      const result = await signIn(provider)
       if (result.ok && selected === provider) await changed()
       return result
-    } catch {
-    } finally {
-      logins.delete(provider)
-    }
+    } catch {}
     return { ok: false, error: 'Sign-in didn’t finish. Check the installed app and try again.' }
   },
   ai_login_cancel: async (_, { provider }) => {
-    logins.get(provider)?.abort()
+    cancelSignIn(provider)
     return { ok: true }
   },
   ai_select: async (ctx, { provider }) => {

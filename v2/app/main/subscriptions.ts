@@ -95,3 +95,22 @@ export async function login(provider: Subscription, env = cliEnv(), timeout = 30
   if (provider === 'codex') stopServer()
   return (await subscription(provider, false, env)).status.signedIn ? { ok: true } : { ok: false, error }
 }
+
+// The sign-ins running now, so Settings can show and cancel one after it was closed and opened again.
+const signings = new Map<Subscription, AbortController>()
+
+/** Signs in with the command's own login. Signing in again while one runs stops that one and starts over. */
+export async function signIn(provider: Subscription, env = cliEnv(), timeout = 300_000): Promise<ActionResult> {
+  signings.get(provider)?.abort()
+  const signing = new AbortController()
+  signings.set(provider, signing)
+  try {
+    return await login(provider, env, timeout, signing.signal)
+  } finally {
+    if (signings.get(provider) === signing) signings.delete(provider)
+  }
+}
+
+export const cancelSignIn = (provider: Subscription): void => signings.get(provider)?.abort()
+
+export const signingIn = (): Subscription[] => [...signings.keys()]
