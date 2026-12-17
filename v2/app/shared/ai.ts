@@ -19,12 +19,21 @@ export type Subscription = 'claude' | 'codex'
 export type AiProvider = Subscription | 'api' | 'none'
 export type ProviderStatus = { installed: boolean; signedIn: boolean; plan: string | null }
 export type ProviderProblem = 'signed_out' | 'not_installed' | 'not_isolated'
-export type AiProviders = Record<Subscription, ProviderStatus> & { selected: AiProvider; active: AiProvider; saved: boolean; problem: ProviderProblem | null }
+// keyError: why a saved key couldn't be read. signingIn: the sign-ins still running, so Settings can show one again.
+export type AiProviders = Record<Subscription, ProviderStatus> & {
+  selected: AiProvider
+  active: AiProvider
+  saved: boolean
+  keyError: string | null
+  problem: ProviderProblem | null
+  signingIn: Subscription[]
+}
 
 export type AiAction =
   | { a: 'ai_status' } | { a: 'ai_key_save'; key: string } | { a: 'ai_key_test' } | { a: 'ai_key_clear' }
   | { a: 'ai_providers' }
   | { a: 'ai_login'; provider: Subscription }
+  | { a: 'ai_login_cancel'; provider: Subscription }
   | { a: 'ai_select'; provider: AiProvider }
 
 export interface AiStatus {

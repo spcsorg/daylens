@@ -45,12 +45,6 @@
   }
 }
 
-.settings-row.settings-key {
-  flex-direction: column;
-  align-items: stretch;
-  gap: var(--space-12);
-}
-
 .settings-actions {
   display: flex;
   gap: var(--space-8);
@@ -81,4 +75,85 @@
     opacity: 0;
     filter: blur(3px);
   }
+}
+
+/* Which AI to use: a radio per option, what it needs, and the button that fixes it. */
+.settings-row.ai-option {
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-12);
+}
+
+.ai-option-line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+}
+
+.ai-option-line .settings-row-text {
+  margin-right: var(--space-12);
+}
+
+/* 16px radios, drawn so an option that can't be chosen yet never looks like one that's simply not chosen. */
+.ai-option input[type='radio'] {
+  flex: none;
+  align-self: flex-start;
+  width: 16px;
+  height: 16px;
+  margin: 2px 0 0;
+  appearance: none;
+  border: 1.5px solid var(--text-2);
+  border-radius: 50%;
+  background: var(--bg-raised);
+  transition: border-color var(--quick) var(--ease), background-color var(--quick) var(--ease);
+}
+
+.ai-option input[type='radio']:checked {
+  border-color: var(--primary);
+  background: radial-gradient(circle, var(--bg-raised) 0 3px, var(--primary) 3.5px);
+}
+
+.ai-option input[type='radio']:disabled {
+  border: 1.5px dashed var(--line);
+  background: var(--bg-hover);
+}
+
+.ai-option input[type='radio']:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.ai-option:has(input:disabled) .settings-row-label {
+  color: var(--text-2);
+}
+
+.ai-option .settings-row-detail.error,
+.ai-option-note.error,
+.ai-recheck {
+  color: var(--danger);
+}
+
+.ai-option-note {
+  font: var(--caption);
+  color: var(--text-2);
+  padding-left: 28px;
+}
+
+.ai-recheck {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-12);
+  padding: var(--space-8) 0;
+  font: var(--caption);
+}
+
+/* A saved key's dots, and the key form, sit under the option's words. */
+.ai-option > .ai-key,
+.ai-option > .key-form {
+  padding-left: 28px;
+}
+
+.ai-option > .ai-key {
+  align-items: center;
 }
