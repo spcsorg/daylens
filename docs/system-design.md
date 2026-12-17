@@ -2,7 +2,7 @@
 
 Daylens V2 is one desktop app on Windows, macOS and Linux. A small native helper on each platform records activity. Everything else is shared code: storage, the engine that writes the day, search, the MCP server, AI access, billing and the interface.
 
-This document describes the design. Parts that aren't built yet are marked **Not built yet**. Today there is a macOS helper and a Windows helper, and no Linux helper. AI runs only on the user's own Anthropic key, and there is no billing service. What the code stores and sends is listed in the [data inventory](privacy-and-security.md#data-inventory).
+This document describes the design. Parts that aren't built yet are marked **Not built yet**. Today there is a macOS helper and a Windows helper, and no Linux helper. There is no billing service. What the code stores and sends is listed in the [data inventory](privacy-and-security.md#data-inventory).
 
 ## Budgets
 
@@ -179,13 +179,13 @@ One SQLite database on the user's machine is the single source of truth. Every s
 | Threads | Ongoing pieces of work across hours, with stable IDs owned by the database |
 | Corrections | What the user said about an hour. Always wins over written text |
 | Deletions | Tombstones, so deleted material is never imported again |
-| Exclusions and settings | Including retention and AI choice |
-| Usage ledger | Every AI answer and hour written, with its cost |
+| Exclusions and settings | Including retention and recording preferences |
+| Usage ledger | Token counts and API cost for answers and written hours. Subscription calls have zero API cost |
 | Plan cache | Entitlement as last confirmed by the billing service. The table exists, but nothing fills it until billing is built |
 | Assistant reads | What each assistant read and when |
 | Search index | Full-text index over titles, addresses, file names and hour text |
 
-A change to any shared state (a correction, deletion, exclusion, AI choice, plan, usage, pause) is written once and announced to every reader. This is how a correction appears everywhere and a deletion reaches every copy.
+A change to shared database state (a correction, deletion, exclusion, plan, usage, pause) is written once and announced to every reader. This is how a correction appears everywhere and a deletion reaches every copy. The main process saves the provider choice in `shell.json` and sends it to the reader and capture service.
 
 ## Engine
 
@@ -241,13 +241,17 @@ An MCP server lets any MCP app read days, hours, apps, search results and source
 
 ## AI access
 
+Settings › AI offers Claude, ChatGPT, Anthropic API key or No AI. An installation with a saved key and no saved choice keeps using that key. Choosing No AI leaves the key saved but unused. Adding a key in Settings with No AI selected switches to that key, but adding one while a subscription is selected leaves the subscription in place.
+
 | Choice | How it works |
 |---|---|
 | Daylens AI | The billing service checks the plan and issues a short-lived token scoped to one request and its cost; the app calls the model provider directly with it, so the hour's content never passes through Daylens servers. Usage is metered from the token's spend. Default. **Not built yet.** |
-| Your own key | Built today, for Anthropic only; None is the other choice built. The main process keeps the key and hands it to the reader, which answers Ask, and to the capture service, which writes hours; each calls the provider's API directly, streaming, with no tools. The key is encrypted with Electron's `safeStorage`, as VS Code and other Electron apps keep secrets: its encryption key lives in the Keychain on macOS, user-scoped DPAPI on Windows, and the Secret Service or KWallet on Linux. On Linux with no keyring running, `safeStorage` falls back to a fixed password, so Daylens refuses to save the key and says why. The interface never receives a stored secret. |
-| None | Hours stay as facts. Ask searches instead of answering. |
+| Claude | The reader and capture run the installed Claude Code command on the person's subscription. The main process checks sign-in through `claude auth status --json`. |
+| ChatGPT | The main process checks `codex login status` when idle. Only when selected, one Codex app server handles `account/read` and serves the reader and capture through private message ports. Switching away closes the server. [Engine](engine.md#using-a-subscription) covers streaming, sign-in and configuration limits. |
+| Anthropic API key | The main process keeps the key and hands it to the reader, which answers Ask, and to the capture service, which writes hours; each calls the provider's API directly, streaming, with no tools. The key is encrypted with Electron's `safeStorage`, as VS Code and other Electron apps keep secrets: its encryption key lives in the Keychain on macOS, user-scoped DPAPI on Windows, and the Secret Service or KWallet on Linux. On Linux with no keyring running, `safeStorage` falls back to a fixed password, so Daylens refuses to save the key and says why. The interface never receives a stored secret. |
+| No AI | Hours stay as facts. Ask searches instead of answering. |
 
-The model used to write hours is chosen by evaluation, not preference. See [Engine](engine.md).
+See [Engine](engine.md) for how the models were evaluated and which checks remain.
 
 ## Billing service
 

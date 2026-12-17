@@ -61,16 +61,27 @@ A written hour reads the way "How Daylens talks" in `experience.md` says: the ti
 
 ## Choosing the models
 
-The model that writes hours is chosen by running candidates on the same frozen packets and scoring every hour against a frozen answer key, with cost and latency recorded per call. A model is chosen for correctness first (no wrong hours, no unsupported claims), then cost, then speed. The choice is revisited whenever the packet format, the gold days or the available models change.
+To compare hour writers, run candidates on the same frozen packets and score every hour against a frozen answer key, with cost and latency recorded per call. Rank correctness first (no wrong hours, no unsupported claims), then cost, then speed. Revisit the choice whenever the packet format, the gold days or the available models change.
 
-Current choice, on your own Anthropic key:
+Daylens requests the same Claude model through Claude Code (`--model claude-opus-5-5`) and an Anthropic API key. The prices below apply only to API calls:
 
 | Job | Model | Why |
 |---|---|---|
 | Writing hours | Claude Opus 5.5 (`claude-opus-5-5`), default effort | Most correct on the gold day: 10 of 16 hours right minus wrong, against 9 for Sonnet 5.5 and 6 for facts alone, with the fewest unsupported claims. About $0.59 for a 16-hour day; it runs in the background, so its 12 s per hour doesn't matter. |
 | Answering Ask | Claude Opus 5.5 (`claude-opus-5-5`), low effort | Ask's evaluation (18 questions on the invented day, each asked twice) judges answers the way a person would want to hear them. Opus 5.5 at low effort passes all 18 on most runs where Sonnet 5.5 passes about 11. Before a summary or a how-long answer it lists the pieces of work and their minutes, so the same question gets the same pieces; that puts a summary's first sentence at about 4 to 6 s, other answers at about 2 to 3 s. |
 
-Both choices rest on one gold day and are rerun on the next. The subscription command-line route (Claude Code or Codex run headlessly) was tried and dropped: a call takes several seconds longer, nothing streams, and it needs a signed-in tool on the machine.
+Both choices rest on one gold day and are rerun on the next.
+
+## Using a subscription
+
+Settings › AI offers one choice for Ask and hourly summaries: **Claude**, **ChatGPT**, **Anthropic API key** or **No AI**. In Enterprise the same choice is in Account. Finding a signed-in command does not select it. If a command goes missing or a sign-in expires, Daylens stops writing and reports the problem in Settings. It never switches from a subscription to a paid key on its own. With No AI selected, Ask searches locally and hours stay as facts. A usage limit pauses writing for an hour from the rejection. Corrected hours are never sent for writing.
+
+The record goes over stdin, not on the command line. Ask still selects the evidence, checks for deletions and checks each statement before showing it. A finished hour still has to pass validation. Daylens records subscription usage separately, with no API charge. The command handles sign-in. Daylens does not read or copy its credentials or pass along API keys, tokens or provider URLs from the environment.
+
+- **Claude Code.** `claude -p` runs in a temporary directory with `--safe-mode`, empty setting sources, tools and MCP off, and `--no-session-persistence`. Ask supplies its JSON schema and streams partial structured output. In `v2/`, `node tools/eval/ask.ts --claude-cli` uses the subscription for both answers and grading. On the invented bakery day, 18/18 questions passed with two runs each. Median first checked statement was 3.94 s across 32 streamed answers. The four answers about when something was last open waited for the final check. Median completion was 5.66 s across all 36.
+- **ChatGPT.** The main process shares one `codex app-server` between the reader and capture. Each request starts a new thread with `ephemeral: true`, explicit `baseInstructions` and `gpt-6.3-astra` at low effort. Ask streams message deltas. Cancellation uses `turn/interrupt`. `node tools/eval/ask.ts --codex` passed 18/18 on the same invented day. Median first checked statement was 6.09 s across 32 streamed answers and median completion was 6.21 s across all 36. Hour writing still needs a full gold-day evaluation.
+
+**Codex isolation.** An empty working directory and a zero project document limit do not exclude global instructions. On macOS the system sandbox hides the user's `config.toml`, `AGENTS.md` and `AGENTS.override.md` from the server without changing the login location. On Windows and Linux, Daylens refuses to start the server if any of these files exist. Daylens does not request MCP discovery. It disables tool features and supplies a model catalog with no shell or patch tool. Before sending a record it checks that the thread is ephemeral and reports no instruction sources.
 
 ## What is not in V2
 

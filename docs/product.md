@@ -105,8 +105,8 @@ On your computer, in a database on your own disk. There's no Daylens cloud copy 
 
 | What | Goes to | When | How to stop it |
 |---|---|---|---|
-| One hour's facts: window and page titles, addresses, app names and times, agent sessions and their projects, commit messages, calendar events, the previous hour's text, open threads and corrections from nearby hours, plus screen text and transcripts if you turned them on | The AI you chose, directly | Each hour, while AI is on | Choose no AI. Hours stay as plain facts. |
-| The hours relevant to a question, and for a follow-up the last few questions and answers before it | The AI you chose, directly | When you use Ask | Choose no AI. Ask then searches instead. |
+| One hour's facts: window and page titles, addresses, app names and times, agent sessions and their projects, commit messages, calendar events, the previous hour's text, open threads and corrections from nearby hours, plus screen text and transcripts if you turned them on | The AI you chose, directly | Each hour, while AI is on | Choose **No AI**. Hours stay as plain facts. |
+| The hours relevant to a question, and for a follow-up the earlier questions and answers in that conversation | The AI you chose, directly | When you use Ask | Choose **No AI**. Ask then searches instead. |
 | What an assistant reads | That assistant's own AI service | When an assistant you connected reads your days | Disconnect it. Every read is logged in Settings. |
 | Account, plan, usage and payments | Daylens billing | If you have a plan | Never includes activity, prompts or answers |
 | How you use the app: features and screens used, errors, speed, AI usage, app version and system, under a random ID | Daylens | On by default | Turn it off in Settings. Never your record: titles, addresses, file names, screen text, transcripts, prompts or answers. |
@@ -153,7 +153,7 @@ Daylens speaks to the user as "you", in plain words and short sentences.
 | Screen and audio recording, off unless turned on in Settings | |
 | Menu bar and tray menu, morning and evening notifications | |
 | Assistants over MCP | |
-| AI choice: Daylens AI, your own key, or none | |
+| Settings › AI: Claude, ChatGPT, Anthropic API key or No AI for both Ask and hourly summaries | Daylens AI |
 | Plans and payments by card and mobile money | |
 | The browser extension for Chrome, Edge and Firefox | |
 | Onboarding | |
