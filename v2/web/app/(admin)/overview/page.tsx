@@ -161,16 +161,16 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
                 {p.kind !== "day" && (
                   <Panel title="By day">
                     <div className="legend" style={{ marginBottom: 12 }}>
-                      <span><span className="swatch" style={{ background: "var(--text)" }} />Billable</span>
-                      <span><span className="swatch" style={{ background: "var(--line-strong)" }} />Non-billable</span>
+                      <span><span className="swatch" style={{ background: "var(--ent-action)" }} />Billable</span>
+                      <span><span className="swatch" style={{ background: "var(--ent-border)" }} />Non-billable</span>
                     </div>
                     <div className="bars">
                       {days.map((d) => (
                         <div className="bar" key={d.date}>
                           <span className="v">{Math.round(d.seconds / 3600)} h</span>
                           <div className="col" style={{ height: (d.seconds / maxDay) * 110 }}>
-                            <span style={{ height: `${d.seconds ? (d.billableSeconds / d.seconds) * 100 : 0}%`, background: d.date === now ? "var(--text)" : "var(--text-2)" }} />
-                            <span style={{ height: `${d.seconds ? 100 - (d.billableSeconds / d.seconds) * 100 : 0}%`, background: "var(--line-strong)" }} />
+                            <span style={{ height: `${d.seconds ? (d.billableSeconds / d.seconds) * 100 : 0}%`, background: d.date === now ? "var(--ent-action)" : "var(--ent-accent)" }} />
+                            <span style={{ height: `${d.seconds ? 100 - (d.billableSeconds / d.seconds) * 100 : 0}%`, background: "var(--ent-border)" }} />
                           </div>
                           <span className="d">{p.kind === "month" ? Number(d.date.slice(8)) : weekdayShort(d.date)}</span>
                         </div>

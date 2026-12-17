@@ -1,0 +1,186 @@
+/* The Enterprise window: a 38px titlebar over the rail and the sheet the screen sits on. The titlebar and rail share
+   the chrome tone; the sheet is one step lighter (one step deeper in Dark) with a rounded corner where they meet. */
+.ent-window {
+  flex-direction: column;
+  background: var(--ent-chrome);
+}
+
+.ent-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+
+.ent-sheet {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  position: relative;
+  background: var(--ent-surface);
+  border-top: 1px solid var(--ent-line);
+  border-left: 1px solid var(--ent-line);
+  border-top-left-radius: 12px;
+  overflow: hidden;
+}
+
+.titlebar {
+  flex: none;
+  height: var(--ent-titlebar);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  /* Windows draws its caption buttons in the titlebar area's right end; these env() values say how much is left. */
+  padding-right: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw) + 10px);
+  -webkit-app-region: drag;
+  user-select: none;
+}
+
+.titlebar button {
+  -webkit-app-region: no-drag;
+}
+
+.tb-lead {
+  flex: none;
+  width: var(--rail-w);
+  display: flex;
+  align-items: center;
+  padding-left: 10px;
+  transition: width var(--ent-settle) var(--ent-spring);
+}
+
+/* macOS draws its traffic lights over the titlebar's left end. */
+:root[data-platform='darwin'] .tb-lead {
+  width: max(var(--rail-w), 120px);
+  padding-left: 82px;
+}
+
+.ent-window[data-dragging] .tb-lead {
+  transition: none;
+}
+
+.tb-nav {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-left: 14px;
+}
+
+.tb-actions {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.tb-icon {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 28px;
+  border-radius: 8px;
+  color: var(--ent-muted);
+  transition: background-color var(--quick) var(--ease), color var(--quick) var(--ease);
+}
+
+.tb-icon:hover {
+  background: var(--ent-hover);
+  color: var(--ent-ink);
+}
+
+.tb-icon:active {
+  background: var(--ent-press);
+}
+
+.tb-icon[aria-pressed='true'] {
+  color: var(--ent-action);
+}
+
+.tb-icon:focus-visible {
+  outline: 2px solid var(--ent-accent);
+  outline-offset: 1px;
+}
+
+/* Two icons in one place: the one on screen crossfades with a little scale and blur. */
+.tb-swap {
+  grid-area: 1 / 1;
+  display: grid;
+  transition: opacity 160ms var(--ease), transform 220ms var(--ent-spring), filter 160ms var(--ease);
+}
+
+.tb-swap[data-on='false'] {
+  opacity: 0;
+  transform: scale(0.6);
+  filter: blur(3px);
+}
+
+/* The day switcher, as it sits in the titlebar. */
+.tb-nav .ent-switcher {
+  border: 0;
+  padding: 0;
+  background: none;
+  gap: 0;
+}
+
+.tb-nav .ent-switcher button {
+  height: 28px;
+  width: 28px;
+}
+
+.tb-nav .ent-switcher .ent-switcher-now {
+  width: auto;
+  min-width: 0;
+  padding: 0 10px;
+  white-space: nowrap;
+  font: 500 12.5px/normal var(--sans);
+}
+
+.tb-nav .ent-switcher button:hover:not(:disabled) {
+  background: var(--ent-hover);
+}
+
+.tb-nav .ent-switcher button:active:not(:disabled) {
+  background: var(--ent-press);
+}
+
+/* A pane's draggable edge: a wide invisible target with a hairline that shows on hover. */
+.pane-edge {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 3;
+  width: 9px;
+  cursor: col-resize;
+  -webkit-app-region: no-drag;
+  touch-action: none;
+}
+
+.pane-edge::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 4px;
+  width: 1px;
+  background: var(--ent-accent);
+  opacity: 0;
+  transition: opacity 120ms var(--ease) 80ms;
+}
+
+.pane-edge:hover::after,
+.pane-edge[data-active]::after {
+  opacity: 0.6;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tb-lead,
+  .tb-swap {
+    transition: opacity 160ms var(--ease);
+  }
+  .tb-swap[data-on='false'] {
+    transform: none;
+    filter: none;
+  }
+}

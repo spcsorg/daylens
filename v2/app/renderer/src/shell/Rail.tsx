@@ -1,12 +1,15 @@
-// The Enterprise rail: Today and Week, and a profile row at the bottom whose menu holds Settings.
-import { useEffect, useRef, useState } from 'react'
+// The Enterprise rail: Today and Week, and a profile row at the bottom whose popover holds the account and Settings.
+// Its right edge drags to resize it; the titlebar's toggle collapses it to icons.
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { workPages, type WorkMember, type WorkPage } from '../../../shared/onboarding.ts'
 import { act, bridge } from '../lib/api.ts'
 import type { SettingsTab } from '../screens/settings/EnterpriseSettings.tsx'
+import { Fade } from '../ui/Fade.tsx'
 import { EnterpriseIcon, Icon, type EnterpriseIconName } from '../ui/Icon.tsx'
 import { Button } from '../ui/controls.tsx'
 import { useToast } from '../ui/overlays.tsx'
 import { PausedNotice } from '../ui/status.tsx'
+import { RAIL_COLLAPSED } from './panes.ts'
 import '../styles/enterprise.css'
 import './rail.css'
 
@@ -17,8 +20,9 @@ const labels = { directory: 'People & clients', timesheets: 'Approvals', reports
 
 type ProfileProps = { member?: WorkMember | null; onSettings: (tab: SettingsTab) => void }
 
-export function Rail({ place, onPlace, paused, member, accessDenied, onSettings }: ProfileProps & { place: Place | null; onPlace: (p: Place) => void; paused: boolean; accessDenied: boolean }) {
-  const [collapsed, setCollapsed] = useState(false)
+type Edge = { width: number; dragging: boolean; onResize: (e: ReactPointerEvent<HTMLElement>) => void; onReset: () => void }
+
+export function Rail({ place, onPlace, paused, member, accessDenied, onSettings, collapsed, edge }: ProfileProps & { place: Place | null; onPlace: (p: Place) => void; paused: boolean; accessDenied: boolean; collapsed: boolean; edge: Edge }) {
   const toast = useToast()
   const pages = workPages(accessDenied ? undefined : member?.role)
   const links = pages.filter((page) => page !== 'my-week')
@@ -33,21 +37,14 @@ export function Rail({ place, onPlace, paused, member, accessDenied, onSettings 
     </button>
   )
   return (
-    <nav className={`rail${collapsed ? ' collapsed' : ''}`}>
-      <div className="rail-brand">
-        <span className="ent-logo" />
-        <span className="rail-label rail-name">Daylens</span>
-        <button type="button" className="rail-collapse" aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'} aria-expanded={!collapsed} onClick={() => setCollapsed((c) => !c)}>
-          <EnterpriseIcon name="sidebar" />
-        </button>
-      </div>
+    <nav className={`rail${collapsed ? ' collapsed' : ''}`} style={{ width: collapsed ? RAIL_COLLAPSED : edge.width }} data-dragging={edge.dragging || undefined}>
       <div className="rail-items">
         {item('today', 'today', 'Today')}
         {item('week', 'week', 'Week')}
         {links.length > 0 && <hr />}
         {links.map((page) => (
           <button key={page} type="button" className="rail-nav" title={`${labels[page]} · Open in browser`} onClick={() => void openPage(page)}>
-            <Icon name={page} strokeWidth={1.75} />
+            <Icon name={page} />
             <span className="rail-label">{labels[page]}</span>
           </button>
         ))}
@@ -59,6 +56,7 @@ export function Rail({ place, onPlace, paused, member, accessDenied, onSettings 
         </div>
       )}
       <Profile member={member} onSettings={onSettings} onTimesheet={pages.includes('my-week') ? () => void openPage('my-week') : undefined} />
+      {!collapsed && <span className="pane-edge rail-edge" role="separator" aria-orientation="vertical" aria-label="Resize sidebar" data-active={edge.dragging || undefined} onPointerDown={edge.onResize} onDoubleClick={edge.onReset} />}
     </nav>
   )
 }
@@ -99,6 +97,14 @@ function Profile({ member, onSettings, onTimesheet }: ProfileProps & { onTimeshe
     <div className="rail-profile" ref={root}>
       {open && (
         <div className="rail-menu" role="menu" aria-label="Profile">
+          <div className="rail-menu-who">
+            <span className="rail-avatar large">{member ? initials(member.name) : <EnterpriseIcon name="user" small />}</span>
+            <span className="rail-menu-id">
+              <Fade className="rail-who-name">{member?.name ?? 'Not signed in'}</Fade>
+              <Fade className="rail-who-sub">{member?.email ?? 'On this computer'}</Fade>
+            </span>
+          </div>
+          <hr />
           <button type="button" role="menuitem" className="rail-menu-item" autoFocus onClick={() => choose('account')}>
             <EnterpriseIcon name="user" />
             <span className="grow">Profile</span>
@@ -138,12 +144,10 @@ function Profile({ member, onSettings, onTimesheet }: ProfileProps & { onTimeshe
         </div>
       </dialog>
       <button ref={row} type="button" className="rail-profile-row" aria-label="Profile and settings" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
-        <span className="rail-avatar">
-          <EnterpriseIcon name="user" small />
-        </span>
+        <span className="rail-avatar">{member ? initials(member.name) : <EnterpriseIcon name="user" small />}</span>
         <span className="rail-label rail-who">
-          <span className="rail-who-name">{member?.name ?? 'Not signed in'}</span>
-          <span className="rail-who-sub">{member?.orgName ?? 'On this computer'}</span>
+          <Fade className="rail-who-name">{member?.name ?? 'Not signed in'}</Fade>
+          <Fade className="rail-who-sub">{member?.orgName ?? 'On this computer'}</Fade>
         </span>
         <span className="rail-label rail-updown">
           <EnterpriseIcon name="chevron-up-down" small />
@@ -151,4 +155,8 @@ function Profile({ member, onSettings, onTimesheet }: ProfileProps & { onTimeshe
       </button>
     </div>
   )
+}
+
+function initials(name: string): string {
+  return name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join('')
 }

@@ -10,7 +10,7 @@ const THEME = `(() => { const m = matchMedia("(prefers-color-scheme: dark)"); co
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html lang="en-GB" suppressHydrationWarning>
+    <html lang="en-GB" data-edition="enterprise" suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME }} />
       </head>

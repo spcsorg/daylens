@@ -26,7 +26,7 @@ import { pauseReminders } from './pauseReminder.ts'
 import { loadPrefs, writePrefs, type Prefs } from './prefs.ts'
 import { createTray } from './tray.ts'
 import { installUpdate, startUpdates } from './updates.ts'
-import { mode, openWorkEmail, workError } from './workAccount.ts'
+import { enterpriseEdition, mode, openWorkEmail, workError } from './workAccount.ts'
 import { startWorkSync } from './workSync.ts'
 import { OFFSET_ARG } from '../shared/clock.ts'
 
@@ -208,7 +208,7 @@ function createWindow(): BrowserWindow {
     minHeight: 560,
     show: false,
     title: 'Daylens',
-    ...chrome(),
+    ...chrome(enterpriseEdition),
     webPreferences: { preload: paths.preload, contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false, additionalArguments: testOffsetMs ? [`${OFFSET_ARG}${testOffsetMs}`] : [] },
   })
   w.once('ready-to-show', () => {
@@ -228,7 +228,7 @@ function createWindow(): BrowserWindow {
     if (work && !work.member) void quit()
     else w.hide()
   })
-  const unfollow = followTheme(w)
+  const unfollow = followTheme(w, enterpriseEdition)
   w.on('closed', () => {
     unfollow()
     if (loadedWindow === w) loadedWindow = null

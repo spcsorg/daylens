@@ -2,14 +2,21 @@
 import { useRef, useState, type ReactNode } from 'react'
 import type { AppTime, DeleteWhat, Source } from '../../../shared/types.ts'
 import { act } from '../lib/api.ts'
+import { Fade } from './Fade.tsx'
+import { monogram } from './monogram.ts'
 import { addDays, clock, dayMonth, duration, hourLabel, parseKey, span } from '../lib/format.ts'
 import { Button, Checkbox, IconButton } from './controls.tsx'
 import { Dialog, Popover, useToast } from './overlays.tsx'
 import { errorText } from './status.tsx'
 
-export function AppIcon({ id, size = 20 }: { id: string | null; size?: number }) {
+export function AppIcon({ id, name, size = 20 }: { id: string | null; name?: string; size?: number }) {
   const [failed, setFailed] = useState(false)
-  if (!id || failed) return <span className="app-icon blank" style={{ width: size, height: size }} />
+  if (!id || failed)
+    return (
+      <span className="app-icon blank" aria-hidden="true" style={{ width: size, height: size, fontSize: Math.round(size * 0.56) }}>
+        {monogram(name ?? id)}
+      </span>
+    )
   return <img className="app-icon" width={size} height={size} src={`daylens-icon://app/${encodeURIComponent(id)}`} alt="" onError={() => setFailed(true)} />
 }
 
@@ -48,7 +55,7 @@ export function Hour({ start, time, kind, current, title, summary, apps = [], no
           <span className="hour-apps">
             {apps.map((a) => (
               <span key={a.id} title={`${a.name} · ${duration(a.ms)}`}>
-                <AppIcon id={a.id} size={16} />
+                <AppIcon id={a.id} name={a.name} size={16} />
               </span>
             ))}
           </span>
@@ -67,7 +74,7 @@ export function Hour({ start, time, kind, current, title, summary, apps = [], no
 export function WeekBlock({ title, current, onClick }: { title: string; current?: boolean; onClick: () => void }) {
   return (
     <button type="button" className={`week-block${current ? ' current' : ''}`} title={title} onClick={onClick}>
-      <span className="week-block-text">{title}</span>
+      <Fade className="week-block-text">{title}</Fade>
     </button>
   )
 }
@@ -76,7 +83,7 @@ export function WeekBlock({ title, current, onClick }: { title: string; current?
 export function AppRow({ app, detail, share, selected, onClick }: { app: AppTime; detail?: string; share?: number; selected?: boolean; onClick: () => void }) {
   return (
     <button type="button" className="app-row" aria-current={selected} onClick={onClick}>
-      <AppIcon id={app.id} size={24} />
+      <AppIcon id={app.id} name={app.name} size={24} />
       <span className="app-row-text">
         <span className="app-row-name">{app.name}</span>
         {share !== undefined && (
@@ -184,7 +191,7 @@ export function SourceRow({ s, date, sub, range }: { s: Source; date: string; su
   return (
     <div className={`source-row${menu ? ' menu-open' : ''}`}>
       <button type="button" className="source-main" onClick={() => void open()}>
-        <AppIcon id={s.app.id} size={18} />
+        <AppIcon id={s.app.id} name={s.app.name} size={18} />
         <span className="source-text">
           <span className="source-title">{s.title}</span>
           <span className="source-where">{where}</span>

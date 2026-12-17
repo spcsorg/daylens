@@ -1,9 +1,6 @@
 .my-week {
-  --ink: #122b47; --secondary: #405a74; --muted: #566c83; --line: #dbe6f4; --tint: #f8fafc; --focus: #1565d8;
+  --ink: var(--ent-ink); --secondary: var(--ent-secondary); --muted: var(--ent-muted); --line: var(--ent-line); --tint: var(--ent-chrome); --focus: var(--ent-action);
   color: var(--ink); font: var(--label-regular);
-}
-[data-theme="dark"] .my-week {
-  --ink: var(--text); --secondary: var(--text-2); --muted: var(--text-3); --line: inherit; --tint: var(--bg-subtle);
 }
 .my-week main { max-width: 1024px; margin: auto; padding: 36px 32px 56px; }
 .week-account, .week-heading, .week-actions, .week-dates, .week-summary, .week-day-head, .week-detail {
@@ -11,7 +8,7 @@
 }
 .week-account { padding: 10px 24px; border-bottom: 1px solid var(--line); background: var(--tint); }
 .week-account .rail-logo { flex: none; margin-right: 14px; }
-.week-account .avatar { background: #e1ecff; color: #1466da; }
+.week-account .avatar { background: var(--ent-selection); color: var(--ent-action); }
 .week-account b, .week-account small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .my-week b, .my-week strong { font-weight: 500; }
 .my-week small { color: var(--muted); font: var(--caption); }
@@ -25,12 +22,14 @@
   font: 500 12px/24px var(--sans); padding: 0 10px; border-radius: 99px; white-space: nowrap;
 }
 .week-state::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
-.week-state.submitted { color: #1466da; background: #e1ecff; }
+.week-state.submitted { color: var(--ent-action); background: var(--ent-selection); }
 .week-state.approved { color: #10774e; background: #e1f3ea; }
 .week-state.rejected { color: #bc2d2d; background: #fce8e8; }
+[data-theme="dark"] .week-state.approved { color: #5fd3a0; background: rgb(16 119 78 / 0.22); }
+[data-theme="dark"] .week-state.rejected { color: #f08a8a; background: rgb(188 45 45 / 0.22); }
 .my-week .btn.small { height: 36px; padding: 0 14px; border-radius: 10px; font-weight: 500; }
-.my-week .btn.primary { background: #1565d8; color: white; }
-.my-week .btn.primary:hover { background: #0e55bd; }
+.my-week .btn.primary { background: var(--ent-action); color: white; }
+.my-week .btn.primary:hover { background: var(--btn-primary-hover); }
 .my-week .btn.secondary { background: var(--bg-window); border: 1px solid var(--line); color: var(--ink); }
 .my-week .btn.secondary:hover { background: var(--bg-hover); }
 .my-week button:disabled { opacity: 0.55; cursor: progress; }

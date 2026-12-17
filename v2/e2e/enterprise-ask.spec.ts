@@ -20,10 +20,12 @@ test('Ask Daylens opens beside Today, answers a follow-up, and closes with Today
     const main = d.window.getByRole('main')
     await expect(main.getByRole('heading', { level: 1 })).toHaveText(DAY)
     const panel = d.window.getByRole('complementary', { name: 'Ask Daylens' })
-    const toggle = main.getByRole('button', { name: 'Ask Daylens', exact: true })
+    const toggle = d.window.getByRole('button', { name: 'Ask Daylens', exact: true })
     await expect(panel).toBeVisible()
-    expect(await panel.boundingBox()).toMatchObject({ width: 360, height: FIGMA.height })
-    expect((await main.boundingBox())!.width).toBe(FIGMA.width - 232 - 360)
+    // Under the 38px titlebar, inside the sheet's 1px edge.
+    // The dock grows in, so its size is read once it settles.
+    await expect.poll(() => panel.boundingBox()).toMatchObject({ width: 360, height: FIGMA.height - 39 })
+    await expect.poll(async () => (await main.boundingBox())!.width).toBe(FIGMA.width - 232 - 1 - 360)
     const field = panel.getByRole('textbox', { name: 'Ask Daylens' })
     const send = panel.getByRole('button', { name: 'Send', exact: true })
     await expect(field).toBeFocused()
@@ -186,14 +188,14 @@ test('a follow-up carries every exchange before it, whole, and a cited hour open
     await block.click()
     await expect(block).toHaveAttribute('aria-expanded', 'false')
     const width = (await main.boundingBox())!.width
-    await main.getByRole('button', { name: 'Ask Daylens', exact: true }).click()
+    await d.window.getByRole('button', { name: 'Ask Daylens', exact: true }).click()
     await expect(panel.locator('.ask-exchange')).toHaveCount(questions.length)
     expect((await main.boundingBox())!.width).toBe(width)
     await openLatestCitation()
     await expect(panel).toHaveCount(0)
     await expect(block).toHaveAttribute('aria-expanded', 'true')
 
-    await main.getByRole('button', { name: 'Ask Daylens', exact: true }).click()
+    await d.window.getByRole('button', { name: 'Ask Daylens', exact: true }).click()
     const exchanges = panel.locator('.ask-exchange')
     await expect(exchanges).toHaveCount(questions.length)
     await field.fill(pending)

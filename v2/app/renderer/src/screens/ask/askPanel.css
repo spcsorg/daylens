@@ -1,51 +1,140 @@
-/* Ask Daylens as a 360px panel at the window's right edge, measured from Figma 07 Today · Ask Daylens edit (27:663). */
-.ask-panel {
-  --ask-ink: #122b47;
-  --ask-secondary: #405a74;
-  --ask-muted: #566c83;
-  --ask-bubble: #ecf4ff;
-  --ask-action: #1565d8;
-  --ask-focus: #437cef;
-  --ask-line: #dde7f1;
-  --ask-border: #c1d2e5;
-  --ask-surface: #ffffff;
+/* Ask Daylens as a panel at the window's right edge, measured from Figma 07 Today · Ask Daylens edit (27:663). The dock
+   is the space it takes in the layout; the panel inside keeps its width, so opening reveals it from the right edge like
+   a mask rather than squeezing its text. */
+.ask-dock {
   position: relative;
-  width: 360px;
+  flex: none;
+  display: flex;
+  justify-content: flex-start;
+  overflow: hidden;
+  animation: ask-grow var(--ent-settle) var(--ent-spring);
+}
+
+.ask-dock[data-closing] {
+  animation: ask-shrink 240ms var(--ent-spring) forwards;
+}
+
+@keyframes ask-grow {
+  from {
+    width: 0;
+  }
+}
+
+@keyframes ask-shrink {
+  to {
+    width: 0;
+  }
+}
+
+.ask-dock .ask-panel {
+  animation: ask-content-in var(--ent-settle) var(--ent-spring);
+}
+
+.ask-dock[data-closing] .ask-panel {
+  animation: ask-content-out 200ms var(--ease) forwards;
+}
+
+@keyframes ask-content-in {
+  from {
+    opacity: 0;
+    filter: blur(4px);
+  }
+}
+
+@keyframes ask-content-out {
+  to {
+    opacity: 0;
+    filter: blur(4px);
+  }
+}
+
+/* On a narrow window the panel floats over the screen, which dims behind it. */
+.ask-dock[data-overlay] {
+  position: absolute;
+  inset: 0 0 0 auto;
+  z-index: 4;
+  box-shadow: var(--ent-shadow);
+  animation-name: ask-slide-in;
+}
+
+.ask-dock[data-overlay][data-closing] {
+  animation-name: ask-slide-out;
+}
+
+@keyframes ask-slide-in {
+  from {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes ask-slide-out {
+  to {
+    transform: translateX(100%);
+  }
+}
+
+.ask-scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  background: var(--ent-dim);
+  animation: ask-scrim-in 240ms var(--ease);
+}
+
+.ask-scrim[data-closing] {
+  animation: ask-scrim-out 200ms var(--ease) forwards;
+}
+
+@keyframes ask-scrim-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes ask-scrim-out {
+  to {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ask-dock,
+  .ask-dock[data-overlay] {
+    animation-name: ask-scrim-in;
+  }
+  .ask-dock[data-closing],
+  .ask-dock[data-overlay][data-closing] {
+    animation-name: ask-scrim-out;
+  }
+  .ask-dock .ask-panel,
+  .ask-dock[data-closing] .ask-panel {
+    animation: none;
+  }
+}
+
+.ask-panel {
+  --ask-ink: var(--ent-ink);
+  --ask-secondary: var(--ent-secondary);
+  --ask-muted: var(--ent-muted);
+  --ask-bubble: var(--ent-bubble);
+  --ask-action: var(--ent-action);
+  --ask-focus: var(--ent-accent);
+  --ask-line: var(--ent-line);
+  --ask-border: var(--ent-border);
+  --ask-surface: var(--ent-surface);
+  position: relative;
   flex: none;
   display: flex;
   flex-direction: column;
   min-height: 0;
-  padding: 40px var(--space-16) var(--space-16);
+  padding: 10px var(--space-16) var(--space-16);
   background: var(--ask-surface);
   border-left: 1px solid var(--ask-line);
   color: var(--ask-ink);
 }
 
-.ask-overlay .ask-panel {
-  position: absolute;
-  inset: 0 0 0 auto;
-  z-index: 1;
-  box-shadow: -4px 0 16px rgb(18 43 71 / 0.08);
-}
-
-:root[data-theme='dark'] .ask-panel {
-  --ask-ink: var(--text);
-  --ask-secondary: var(--text-2);
-  --ask-muted: var(--text-3);
-  --ask-bubble: var(--bg-hover);
-  --ask-action: #437cef;
-  --ask-line: var(--line);
-  --ask-border: var(--line-strong);
-  --ask-surface: var(--bg-window);
-}
-
-/* The panel's top edge drags the window like the screen beside it; Windows draws its controls over this strip. */
-.ask-panel::before {
-  content: '';
-  position: absolute;
-  inset: 0 0 auto;
-  height: 36px;
-  -webkit-app-region: drag;
+.ask-edge {
+  left: -5px;
 }
 
 .ask-panel-head {

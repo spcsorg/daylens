@@ -43,7 +43,7 @@ Answers that fail these rules don't ship. Ask has an evaluation that checks them
 
 ## Navigation
 
-**Enterprise desktop.** The collapsible sidebar opens Today and Week. Ask Daylens sits beside the date controls. The profile menu opens Profile, Personalization, Settings and Help; Profile goes to Account, which also shows the Anthropic key saved from Ask, with Remove, and what goes to AI. Personalization goes straight to Appearance in General. General also shows the language, startup options, the first day of the week (Monday by default, or Sunday) and how long to keep data on this computer. Shortening the history asks first if it would delete anything now. Recording holds pause and exclusions. Opening Search closes Settings, so the two never stack.
+**Enterprise desktop.** One 38px titlebar runs across the window, as in Claude and Codex desktop: the sidebar toggle by the window controls, the day or week controls beside it, and two quiet icons at the right end, Search (Cmd/Ctrl+K) and Ask Daylens (Cmd/Ctrl+J). Each icon's tooltip names its shortcut. The sidebar opens Today and Week; its edge drags it between 200 and 320 wide (dragging well under that collapses it to icons, a double-click puts it back to 232), and Ask Daylens opens as a panel at the right that drags between 320 and 560 wide. Both widths and the collapsed state are kept between launches. On a window narrower than 1200 Ask floats over the screen, which dims behind it. The titlebar and sidebar share one chrome tone and the screen sits on a lighter sheet with a rounded corner where they meet; in Dark the same three steps are drawn in the brand's navy. The profile menu opens Profile, Personalization, Settings and Help; Profile goes to Account, which also shows the Anthropic key saved from Ask, with Remove, and what goes to AI. Personalization goes straight to Appearance in General. General also shows the language, startup options, the first day of the week (Monday by default, or Sunday) and how long to keep data on this computer. Shortening the history asks first if it would delete anything now. Recording holds pause and exclusions. Opening Search closes Settings, so the two never stack.
 
 **Personal desktop.** A sidebar with Today, Apps and Ask, and Settings at the bottom. Search has no sidebar item: it opens from anywhere with Cmd+K on macOS and Ctrl+K on Windows and Linux, as in Raycast, Linear and Arc. (Ctrl+K stays free on a Mac, where it deletes to the end of a line in a text field.) So a mouse can find it too, "Search…" with its shortcut is in the Mac menu bar's Edit menu and in the tray or menu bar menu.
 
@@ -73,10 +73,10 @@ Today is home.
 
 The week and the month are the same calendar, stepped back.
 
-- **Week.** Seven days side by side, hours running down like a calendar week. Each hour is a block titled by its work. Clicking a block opens that hour.
+- **Week.** Seven days side by side, hours running down like a calendar week. Each hour is a block titled by its work. Clicking a block opens that hour. The week's total beside its title is the day totals added up, so it always matches the days shown.
 - **Month.** Each day shows its main pieces of work and its recorded time. Clicking a day opens it.
 - **Facts first.** Hours AI has not written yet show their facts, as on Today. A week or month never waits on AI.
-- **Time per piece of work.** Each view shows how long each piece of work took across that week or month, labeled, so it can be compared with how long it felt.
+- **Time per piece of work.** Each view shows how long each piece of work took across that week or month, labeled, so it can be compared with how long it felt. Enterprise's week gathers its written hours by title, longest first, each with a bar; grouping by client and project follows once the desktop reads the firm's assignments.
 
 ## Search
 
@@ -193,5 +193,9 @@ Onboarding is where Daylens wins or loses a user. It must feel effortless and po
 - Buttons darken on hover, darken further and sink slightly when pressed, and show a spinner in place of the label while they work, at the same width. A disabled main button keeps its fill and dims its label, so it doesn't jump when it enables.
 - The Return hint is printed only on onboarding's main button, where Return advances every step. Nowhere else prints a shortcut.
 - Floating layers (Search, dialogs) sit on a scrim that dims and slightly blurs the page; menus and popovers get a shadow with a hairline ring instead of a border.
+- A title that doesn't fit fades out over its last few letters instead of ending in "…". Text that fits is never faded.
+- When something succeeds, its button pulses (a small swell and a ring that fades) instead of swapping its label for "Copied" or "Saved".
+- An app this computer has no icon for (it isn't installed here, or the record came from another computer) is drawn as its initial on a tile, never an empty square.
+- Enterprise's day and week axes read in 12-hour time ("9 AM", "12 PM"), like the rest of Daylens.
 - When an hour's title changes after it first appeared, the new words write themselves in from left to right behind an amber caret. Nothing animates on first load.
 - With reduced motion on, movement goes (slides, scales, the writing sweep) and fades and colour changes stay. Spinners keep turning, because a still spinner looks stuck, and Ask's moving window keeps going as fades.

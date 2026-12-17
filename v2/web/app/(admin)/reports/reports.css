@@ -1,12 +1,11 @@
 .reports {
-  --ink: #122b47; --secondary: #405a74; --muted: #566c83; --line: #dbe6f4; --outline: #bad2f8;
-  --canvas: #f9fbfc; --wash: #ecf4ff; --active: #e1ecff; --blue: #1466da; --pale: #c1d2e5;
+  --ink: var(--ent-ink); --secondary: var(--ent-secondary); --muted: var(--ent-muted); --line: var(--ent-line); --outline: var(--ent-border);
+  --canvas: var(--ent-surface); --wash: var(--ent-bubble); --active: var(--ent-selection); --blue: var(--ent-action); --pale: var(--ent-border);
   display: flex; height: 100%; min-height: 0; color: var(--ink); background: var(--canvas);
   font: var(--label-regular); container-type: inline-size;
 }
 [data-theme="dark"] .reports {
-  --ink: var(--text); --secondary: var(--text-2); --muted: var(--text-3); --line: inherit; --outline: var(--line-strong);
-  --canvas: #141619; --wash: #203044; --active: #233e60; --blue: #82b2ff; --pale: #50647d;
+  --blue: #82b2ff;
 }
 .reports :is(button, a) { transition: none; }
 .reports h2 { font: 600 14px/20px var(--sans); }
@@ -25,7 +24,7 @@
   border-radius: 14px; border: 1px solid var(--line); background: var(--bg-window); color: var(--ink);
   box-shadow: var(--shadow-pop); padding: 20px; width: min(320px, 100% - 24px); max-height: calc(100dvh - 24px);
 }
-#report-filters::backdrop { background: #122b4726; }
+#report-filters::backdrop { background: var(--ent-dim); }
 #report-filters label { display: block; margin: 14px 0; color: var(--secondary); }
 #report-filters :is(input, select) { display: block; width: 100%; margin-top: 6px; border: 1px solid var(--outline); border-radius: 9px; height: 38px; padding: 0 10px; color: var(--ink); background: var(--bg-window); font: inherit; }
 #report-filters div, .report-answer b, #report-ask header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
