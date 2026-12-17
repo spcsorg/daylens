@@ -16,23 +16,31 @@ export function claudeStatus(status: Record<string, unknown>) {
   return { signedIn, plan: signedIn && typeof status.subscriptionType === 'string' ? status.subscriptionType : null }
 }
 
-async function run(command: string, args: string[], env: NodeJS.ProcessEnv, timeout: number, read: (part: string) => void) {
+async function run(command: string, args: string[], env: NodeJS.ProcessEnv, timeout: number, read: (part: string) => void, signal?: AbortSignal) {
+  // Cancelled while the command was being found: never start it, so no browser opens.
+  if (signal?.aborted) return 'cancelled'
   const child = launchCli(command, args, { cwd: os.tmpdir(), env, windowsHide: true })
   child.stdin.end()
   child.stdout.setEncoding('utf8').on('data', read)
   if (args.includes('--json')) child.stderr.resume()
   else child.stderr.setEncoding('utf8').on('data', read)
-  const { promise, resolve, reject } = Promise.withResolvers<'ok' | 'timeout' | 'failed'>()
+  const { promise, resolve, reject } = Promise.withResolvers<'ok' | 'timeout' | 'failed' | 'cancelled'>()
   const timer = setTimeout(() => {
     resolve('timeout')
     stopCli(child)
   }, timeout)
+  const cancel = () => {
+    resolve('cancelled')
+    stopCli(child)
+  }
+  signal?.addEventListener('abort', cancel, { once: true })
   try {
     child.once('error', reject)
     child.once('close', (code) => resolve(code === 0 ? 'ok' : 'failed'))
     return await promise
   } finally {
     clearTimeout(timer)
+    signal?.removeEventListener('abort', cancel)
   }
 }
 
@@ -70,7 +78,7 @@ export async function subscription(provider: Subscription, selected = false, env
   }
 }
 
-export async function login(provider: Subscription, env = cliEnv(), timeout = 300_000): Promise<ActionResult> {
+export async function login(provider: Subscription, env = cliEnv(), timeout = 300_000, signal?: AbortSignal): Promise<ActionResult> {
   const file = await findCli(provider, env)
   const name = provider === 'claude' ? 'Claude Code' : 'Codex'
   if (!file) return { ok: false, error: `Install ${name} before signing in.` }
@@ -80,7 +88,8 @@ export async function login(provider: Subscription, env = cliEnv(), timeout = 30
     if (/cancelled|canceled|access denied/i.test(part)) error = `${name} sign-in was cancelled.`
     if (/could not open|failed to open|unable to open/i.test(part)) error = `${name} couldn’t open your browser. Sign in from your terminal.`
     if (/network error|connection failed|offline/i.test(part)) error = `Check your connection and sign in to ${name} again.`
-  })
+  }, signal)
+  if (result === 'cancelled') return { ok: false, error: `${name} sign-in was cancelled.` }
   if (result === 'timeout') return { ok: false, error: `${name} sign-in timed out. Try again.` }
   if (result !== 'ok') return { ok: false, error }
   if (provider === 'codex') stopServer()

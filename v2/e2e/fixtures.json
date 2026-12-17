@@ -55,7 +55,7 @@
     { "tab": "Recording & privacy", "expect": ["Window titles", "Browser history", "Pause", "Password managers", "Private and incognito windows", "What goes to AI", "Keep history for", "Delete history"] },
     { "tab": "General", "expect": ["Open at login", "Appearance", "Light", "Dark", "Match system"] },
     { "tab": "Assistants", "expect": ["Another app", "Daylens’s server"] },
-    { "tab": "AI", "expect": ["Anthropic API key", "Your key enables hourly summaries and answers from Ask Daylens.", "Without one, hours show what Daylens recorded and nothing is sent."] }
+    { "tab": "AI", "expect": ["AI for summaries and Ask", "Daylens uses the one you choose. Nothing is sent until you choose.", "Claude", "ChatGPT", "Anthropic API key", "No AI"] }
   ],
   "onboarding": {
     "permission": ["Let Daylens see your windows", "Windows and their titles", "Allowed"],

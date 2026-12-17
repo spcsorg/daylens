@@ -275,12 +275,12 @@ test('Escape in Never record cancels adding an exclusion and leaves Recording op
   await expect(settings()).toHaveCount(0)
 })
 
-test('Account shows the Anthropic key and what goes to AI, and Search replaces Settings', async () => {
+test('Account shows the AI choice and what goes to AI, and Search replaces Settings', async () => {
   await rail().getByRole('button', { name: 'Profile and settings' }).click()
   await d.window.getByRole('menu', { name: 'Profile' }).getByRole('menuitem', { name: 'Profile' }).click()
   await expect(settings().getByRole('tab')).toHaveText(['General', 'Recording', 'Account'])
   const account = settings().getByRole('tabpanel', { name: 'Account' })
-  await expect(account.getByLabel('Anthropic API key')).toBeVisible()
+  await expect(account.getByRole('radiogroup', { name: 'AI for summaries and Ask' }).getByRole('radio')).toHaveCount(4)
   await expect(account).toContainText('What goes to AI')
 
   await openSearch(d)

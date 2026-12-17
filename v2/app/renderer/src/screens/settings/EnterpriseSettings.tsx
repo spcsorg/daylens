@@ -266,6 +266,8 @@ function Account({ work }: { work: ShellState['workAccount'] }) {
   }
   return (
     <>
+      <AiTab />
+      <Line label="What goes to AI" detail={WHAT_GOES_TO_AI} />
       <Line label={member?.name ?? 'Work account'} detail={member?.email ?? 'Not signed in on this computer.'}>
         {member && <Button loading={busy} onClick={() => void signOut()}>Sign out</Button>}
       </Line>
@@ -273,8 +275,6 @@ function Account({ work }: { work: ShellState['workAccount'] }) {
         ? 'Your firm gets each work block’s start and end times, app name, client and project, plus labels and notes you edit. Window titles and browsing history stay on this computer.'
         : 'Stays on this computer. Nothing is sent to your firm.'} />
       {work?.sync && <Line label="Sync" detail={syncText(work.sync)} />}
-      <AiTab />
-      <Line label="What goes to AI" detail={WHAT_GOES_TO_AI} />
     </>
   )
 }
