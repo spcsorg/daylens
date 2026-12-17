@@ -8,7 +8,7 @@ This document describes the finished product. Where a promise isn't built yet, i
 
 - **Not notarized, macOS only.** The app is signed with a local identity, so macOS asks the user to choose Open Anyway the first time. Updates are off; new versions come from GitHub releases. The Windows package builds and passes certification in CI, but it hasn't been submitted to the Store or tested on a Windows 11 client ([Windows Store package](operations/windows-store.md)).
 - **No personal beta analytics.** Enterprise deployments can enable the product events described below.
-- **No Daylens AI and no billing.** AI runs on the user's own Claude or ChatGPT subscription, their Anthropic API key, or not at all. The installed command handles subscription sign-in and credentials. See [configuration limits](engine.md#using-a-subscription).
+- **No Daylens AI and no billing.** AI runs on the user's Anthropic API key or not at all. **Not built yet:** the Claude or ChatGPT subscription choice in Settings. The installed command handles sign-in and credentials. See [configuration limits](engine.md#using-a-subscription).
 - **No log of what was sent to AI yet.** Settings doesn't show it in the beta.
 - **The record isn't encrypted by Daylens.** On macOS it's a database in the user's Library folder, in a folder only the user's account can open; Daylens makes it owner-only and tightens it on every start. Other accounts on the computer can't open it; any program running as the user can. With FileVault on, macOS encrypts it at rest. On Windows the folder isn't tightened (`v2/capture/store.ts:296`): it keeps the access the user profile gives it, so the user, local administrators and any program running as the user can read it, and only BitLocker encrypts it at rest.
 - **No commits, calendar, screenshots or audio.** None of these are recorded yet, and the hour writer receives none of them.
@@ -81,6 +81,7 @@ The queue keeps each pending change until the server confirms its revision. Dele
 - **No feedback loops.** Daylens's written text is never used as evidence for later writing.
 - **Secrets** (API keys, account tokens) are stored in the platform's secure storage and never written to logs or the database.
 - **Claude Code account email.** When used for Ask or a finished hour, Claude Code adds the signed-in account's email address to the model's context. It goes only to Anthropic.
+- **Codex instructions.** Daylens checks that the thread has no instruction sources before sending a record. It blocks the user's global instructions and configuration on macOS and refuses the route if those files exist on Windows or Linux.
 - **Signing.** Releases are signed on every platform with a stable identity: Developer ID with notarization on macOS, signed packages on Linux. The macOS beta is signed with a local identity, and no Windows or Linux release exists yet. On Windows, Daylens ships through the Microsoft Store, which signs the package and installs its updates. Any Windows build distributed outside the Store is Authenticode-signed (installer, app and helper, timestamped and verified after packaging), and its updates refuse to install when the publisher cannot be verified.
 - **Updates** are signed and verified before install.
 - **The MCP server** is local to the machine. Its reads change nothing. Its writes only file requests: an assistant can pause recording or exclude an app or site on its own, and anything that deletes, records more or changes the record waits for the person's yes on a card in Daylens, which an assistant can't give. See [System design](system-design.md#assistants).
@@ -177,7 +178,7 @@ Daylens has no embedding store.
 
 | Flow | What is sent | To | When | Code |
 |---|---|---|---|---|
-| Hour writing | One hour's packet: window and page titles, addresses, apps and times, agent projects, gaps, the previous hour's text, open threads and corrections | Anthropic or OpenAI through the user's installed command, or Anthropic's API on their own key | Each finished hour with activity that isn't written or corrected yet, while AI is on | `v2/engine/hourWriter.ts`, `v2/capture/service.ts` |
+| Hour writing | One hour's packet: window and page titles, addresses, apps and times, agent projects, gaps, the previous hour's text, open threads and corrections | Anthropic's API on the user's own key. **Not built yet:** the subscription selector for Anthropic or OpenAI through the installed command | Each finished hour with activity that isn't written or corrected yet, while AI is on | `v2/engine/hourWriter.ts`, `v2/capture/service.ts` |
 | Ask | The question and the excerpts it needs; for a follow-up, also the earlier questions and answers, to rewrite it | Same | When Ask is used with AI on | `v2/app/reader/ask.ts`, `v2/retrieval/ask.ts` |
 | Key check | A minimal request that proves the key works | Anthropic's API | When the user saves or tests a key | `v2/app/main/ipc/ai.ts` |
 | Connected assistants | Whatever an assistant reads through the MCP server; the assistant decides where it goes next | That assistant's own AI service | When the assistant reads, with or without an AI key | `v2/mcp/server.ts` |

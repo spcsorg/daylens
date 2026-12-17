@@ -63,7 +63,7 @@ A written hour reads the way "How Daylens talks" in `experience.md` says: the ti
 
 The model that writes hours is chosen by running candidates on the same frozen packets and scoring every hour against a frozen answer key, with cost and latency recorded per call. A model is chosen for correctness first (no wrong hours, no unsupported claims), then cost, then speed. The choice is revisited whenever the packet format, the gold days or the available models change.
 
-Current choices for Claude, through a subscription or an Anthropic key. Prices below are API prices:
+Current choices for Claude on an Anthropic key. The subscription selector is **Not built yet**. Prices below are API prices:
 
 | Job | Model | Why |
 |---|---|---|
@@ -74,14 +74,14 @@ Both choices rest on one gold day and are rerun on the next.
 
 ## Using a subscription
 
-Ask and finished hours use the same choice. Finding a signed-in command does not turn it on. With a subscription selected, Daylens runs the person's installed command. If it is unavailable at setup, a saved Anthropic key is the fallback. Without either, or with None selected, Ask searches locally and hours stay as facts. At a usage limit, Daylens pauses hour writing for an hour instead of retrying on a paid key. Corrected hours are never sent for writing.
+**Not built yet:** the subscription choice in Settings. The engine supports the following behavior. Ask and finished hours use the same choice. Finding a signed-in command does not turn it on. With a subscription selected, Daylens runs the person's installed command. A missing command or expired sign-in stops writing and reports the problem to Settings. A saved Anthropic key is a separate choice, never an automatic switch from a subscription. Without either, or with None selected, Ask searches locally and hours stay as facts. A usage limit pauses hour writing for an hour. Corrected hours are never sent for writing.
 
 The record goes over stdin, not on the command line. Ask still selects the evidence, checks for deletions and checks each statement before showing it. A finished hour still has to pass validation. Daylens records subscription usage separately, with no API charge. The command handles sign-in. Daylens does not read or copy its credentials or pass along API keys, tokens or provider URLs from the environment.
 
 - **Claude Code.** `claude -p` runs in a temporary directory with `--safe-mode`, empty setting sources, tools and MCP off, and `--no-session-persistence`. Ask supplies its JSON schema and streams partial structured output. In `v2/`, `node tools/eval/ask.ts --claude-cli` uses the subscription for both answers and grading. On the invented bakery day, 18/18 questions passed with two runs each. Median first checked statement was 3.94 s across 32 streamed answers. The four answers about when something was last open waited for the final check. Median completion was 5.66 s across all 36.
-- **ChatGPT.** The main process shares one `codex app-server` between the reader and capture. Each request starts a new thread with `ephemeral: true`, explicit `baseInstructions` and `gpt-6.3-astra` at low effort. Ask streams message deltas. Cancellation uses `turn/interrupt`. Two invented questions completed in 13.97 s and 12.26 s. A seeded hour passed validation in 14.10 s. This model choice is provisional, pending the full evaluation.
+- **ChatGPT.** The main process shares one `codex app-server` between the reader and capture. Each request starts a new thread with `ephemeral: true`, explicit `baseInstructions` and `gpt-6.3-astra` at low effort. Ask streams message deltas. Cancellation uses `turn/interrupt`. `node tools/eval/ask.ts --codex` passed 18/18 on the same invented day. Median first checked statement was 6.09 s across 32 streamed answers and median completion was 6.21 s across all 36. Hour writing still needs a full gold-day evaluation.
 
-**Codex still reads user configuration.** The app server does not accept `--ignore-user-config`. Even an empty working directory and a zero project document limit did not exclude a global `AGENTS.md`. Discovery can start configured MCP servers before a record is supplied. Daylens disables them by name for the thread and checks that each is disabled before sending the record. It also turns off shell, browser, plugins, hooks and other optional tools. This is not a separate configuration profile.
+**Codex isolation.** An empty working directory and a zero project document limit do not exclude global instructions. On macOS the system sandbox hides the user's `config.toml`, `AGENTS.md` and `AGENTS.override.md` from the server without changing the login location. On Windows and Linux, Daylens refuses to start the server if any of these files exist. Daylens does not request MCP discovery. It disables tool features and supplies a model catalog with no shell or patch tool. Before sending a record it checks that the thread is ephemeral and reports no instruction sources.
 
 ## What is not in V2
 
