@@ -1,8 +1,10 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { paths } from './paths.ts'
+import type { AiProvider } from '../shared/ai.ts'
 
 export interface Prefs {
+  aiProvider?: AiProvider
   appearance: 'light' | 'dark' | 'system'
   onboarded: boolean
 }

@@ -4,7 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { createInterface } from 'node:readline'
 import { QUOTA, type ApiRequest, type CallResult } from '../engine/backends.ts'
-import { cliEnv } from './claudeCli.ts'
+import { cliEnv, launchCli } from './cli.ts'
 import { stopCli } from './cliProcess.ts'
 
 export const CODEX_MODEL = 'gpt-6.3-astra'
@@ -34,7 +34,7 @@ export const launchCodex: Launch = (command, argv, opts) => {
     return spawn('/usr/bin/sandbox-exec', ['-D', `ROOT=${root}`, '-p', profile, command, ...argv], opts)
   }
   if (files.some((f) => existsSync(path.join(home, f)))) throw new Error('Codex configuration not isolated')
-  return spawn(command, argv, opts)
+  return launchCli(command, argv, opts)
 }
 
 // The server registers apply_patch and clock from model metadata even with shell and agent features disabled.
