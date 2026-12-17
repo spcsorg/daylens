@@ -40,6 +40,8 @@ export function SignIn({ auth, onVerified }: { auth: WelcomeAuth; onVerified: ()
   const field = useRef<HTMLInputElement>(null)
   const [cursor, setCursor] = useState(0)
   const [clearing, setClearing] = useState(false)
+  // Typing over a wrong code starts a new attempt, so each digit typed rises into its box, even one that was already there.
+  const [attempt, setAttempt] = useState(0)
   const hold = useRef<ReturnType<typeof setTimeout>>(undefined)
   const waiting = seconds > 0
 
@@ -86,6 +88,7 @@ export function SignIn({ auth, onVerified }: { auth: WelcomeAuth; onVerified: ()
   }
   const verify = async (digits: string) => {
     if (busy || digits.length !== 6) return
+    keepCode()
     setError('')
     setBusy('verify')
     try {
@@ -101,21 +104,21 @@ export function SignIn({ auth, onVerified }: { auth: WelcomeAuth; onVerified: ()
       setBusy(null)
     }
   }
+  const invalid = error === WRONG_CODE
   const inputCode = (value: string) => {
     const digits = value.replace(/\D/g, '').slice(0, 6)
     keepCode()
+    if (invalid) setAttempt((n) => n + 1)
     setCode(digits)
     setError('')
     setCursor(digits.length)
     if (digits.length === 6) void verify(digits)
   }
-  const invalid = error === WRONG_CODE
   // The wrong code has cleared, box by box from the right; the first box is the last to go.
   const cleared = () => {
     setClearing(false)
     setCode('')
     setCursor(0)
-    field.current?.setSelectionRange(0, 0)
   }
   return (
     <form
@@ -168,7 +171,7 @@ export function SignIn({ auth, onVerified }: { auth: WelcomeAuth; onVerified: ()
                   if (i === 0 && event.animationName === 'wl-code-clear') cleared()
                 }}
               >
-                {code[i] && <i key={code[i]}>{code[i]}</i>}
+                {code[i] && <i key={`${attempt}:${i}`}>{code[i]}</i>}
               </span>
             ))}
           </div>

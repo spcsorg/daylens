@@ -146,6 +146,68 @@ for (const motion of ['no-preference', 'reduce'] as const) {
   })
 }
 
+// Opens the code step and records each box the wrong-code clear starts on, in order.
+async function codeStep(d: Daylens) {
+  await sized(d)
+  await welcomeSignIn(d)
+  const main = d.window.getByRole('main')
+  await main.getByRole('textbox', { name: 'Work email' }).fill('staff@example.com')
+  await main.getByRole('button', { name: 'Continue', exact: true }).click()
+  const code = main.locator('input[autocomplete="one-time-code"]')
+  await expect(code).toBeFocused()
+  await d.window.evaluate(() => {
+    const cleared: number[] = []
+    Object.assign(globalThis, { cleared })
+    document.addEventListener('animationstart', (e) => {
+      if (e.animationName === 'wl-code-clear') cleared.push([...document.querySelectorAll('.wl-code span')].indexOf(e.target as Element))
+    })
+  })
+  const cleared = () => d.window.evaluate(() => (globalThis as unknown as { cleared: number[] }).cleared)
+  return { main, code, cleared }
+}
+
+test('enterprise sign-in: Enter during a wrong code\'s hold checks it again, and the code clears once', async () => {
+  test.skip(!!process.env.DAYLENS_E2E_APP, 'Sign-in fixtures are only injected from source')
+  const d = await launch({ world: 'empty', onboarded: false })
+  try {
+    const { main, code, cleared } = await codeStep(d)
+    await code.fill('111111')
+    await expect(main.getByRole('alert')).toContainText('That code didn’t work.')
+    await d.window.waitForTimeout(500)
+    await code.press('Enter')
+    await expect(code).toHaveValue('')
+    expect(await cleared()).toEqual([5, 4, 3, 2, 1, 0])
+    await d.window.waitForTimeout(1000)
+    expect(await cleared()).toHaveLength(6)
+    await expect(main.locator('.wl-code span:not(:empty)')).toHaveCount(0)
+    expect(takeErrors(d)).toEqual([])
+  } finally {
+    await close(d)
+  }
+})
+
+test('enterprise sign-in: typing during a wrong code\'s hold keeps what you type, and the digit rises in', async () => {
+  test.skip(!!process.env.DAYLENS_E2E_APP, 'Sign-in fixtures are only injected from source')
+  const d = await launch({ world: 'empty', onboarded: false })
+  try {
+    const { main, code, cleared } = await codeStep(d)
+    await code.fill('222222')
+    await expect(main.getByRole('alert')).toContainText('That code didn’t work.')
+    // The digit is new to its box even when it is the one that was there.
+    const first = await main.locator('.wl-code span > i').first().elementHandle()
+    await code.press('2')
+    await expect(main.locator('.wl-code span:not(:empty)')).toHaveCount(1)
+    expect(await first!.evaluate((i) => i.isConnected)).toBe(false)
+    await d.window.waitForTimeout(1500)
+    await expect(code).toHaveValue('2')
+    expect(await cleared()).toEqual([])
+    await expect(main.locator('.wl-code span:not(:empty)')).toHaveCount(1)
+    expect(takeErrors(d)).toEqual([])
+  } finally {
+    await close(d)
+  }
+})
+
 for (const [permission, title] of [
   ['granted', 'a late permission grant opens Today without a fourth Continue'],
   ['not_applicable', 'a late Windows permission result still lets Continue retry a failed automatic save'],
