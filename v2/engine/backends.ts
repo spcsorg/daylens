@@ -14,6 +14,7 @@ export interface Usage {
 }
 
 export interface CallResult {
+  unavailable?: 'signed_out' | 'not_installed'
   text: string | null
   error: string | null
   // The call stopped on a usage or quota limit; retrying will not help until it resets.

@@ -123,6 +123,34 @@ test('a subscription usage limit pauses writing for an hour without billing the 
   assert.equal(calls, 2)
 })
 
+test('a rate-limit warning on stderr does not turn a failed CLI call into a usage pause', async () => {
+  const call = claudeClient({ command: 'claude', timeoutMs: 5000, model: 'claude-opus-5-5' }, (_, __, opts) => spawn(process.execPath, ['-e', `
+    process.stdin.resume()
+    console.error('retrying after a rate limit')
+    console.log(JSON.stringify({ type: 'result', is_error: true, result: 'connection failed' }))
+    process.exitCode = 1
+  `], opts))
+  const result = await call({ message: 'invented hour' })
+  assert.equal(result.quota, false)
+  assert.equal(result.error, 'Claude Code could not answer')
+})
+
+for (const problem of ['signed_out', 'not_installed'] as const) {
+  test(`a ${problem} subscription stops the hour queue and reports why`, async () => {
+    const s = setup()
+    let now = T0 + HOUR + WRITE_DELAY_MS
+    const seen: Packet[] = []
+    const problems: string[] = []
+    const hours = new HourWriting(s.r.storage, { log: () => {}, now: () => now, unavailable: (_, reason) => problems.push(reason) })
+    hours.setWriter({ ...writer(seen, () => ({ unavailable: problem, error: 'unavailable', usage: null })), provider: 'claude-cli' })
+    await hours.run()
+    now += 2 * HOUR
+    await hours.run()
+    assert.equal(seen.length, 1)
+    assert.deepEqual(problems, [problem])
+  })
+}
+
 test('an hour the person corrected is left as they wrote it', async () => {
   const s = setup()
   const h = s.r.storage.writeHour({ start_wall_ms: T0, tz: 'Example/Town', status: 'facts' }, s.r.storage.hourBasis(T0))

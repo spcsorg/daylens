@@ -90,7 +90,7 @@ if (!values.helper) process.exit(64)
 // A first read cut short after its merge leaves its staging copy; with or without agent access it is removed here.
 removeStaging(dataDir)
 storage.onDeleted = () => stopBackfills()
-const hours = new HourWriting(storage, { log })
+const hours = new HourWriting(storage, { log, unavailable: (provider, reason) => out({ op: 'ai_unavailable', provider, reason }) })
 const privacy = new Privacy(store.exclusions())
 const pages = new BrowserPages(store, privacy, { log })
 let supervisor: Supervisor | null = null

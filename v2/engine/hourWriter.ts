@@ -3,7 +3,7 @@
 // as facts; a rejected or failed hour stays as facts too.
 import { HOUR_MS } from '../storage/derive.ts'
 import type { Storage } from '../storage/index.ts'
-import { ANTHROPIC_RATES, type HourWriter } from './backends.ts'
+import { ANTHROPIC_RATES, type CallResult, type HourWriter } from './backends.ts'
 import { buildPacket, type PacketOptions } from './packet.ts'
 import { validateHour } from './validate.ts'
 
@@ -35,6 +35,13 @@ export function dueHours(now: number): number[] {
   return out
 }
 
+type Options = {
+  log: (line: string) => void
+  now?: () => number
+  tz?: string
+  unavailable?: (provider: NonNullable<HourWriter['provider']>, reason: NonNullable<CallResult['unavailable']>) => void
+}
+
 export class HourWriting {
   private writer: HourWriter | null = null
   private timer: ReturnType<typeof setInterval> | null = null
@@ -43,9 +50,9 @@ export class HourWriting {
   private readonly failed = new Map<number, { tries: number; next: number }>()
   private waitUntil = 0
   private readonly storage: Storage
-  private readonly o: { log: (line: string) => void; now?: () => number; tz?: string }
+  private readonly o: Options
 
-  constructor(storage: Storage, o: { log: (line: string) => void; now?: () => number; tz?: string }) {
+  constructor(storage: Storage, o: Options) {
     this.storage = storage
     this.o = o
   }
@@ -126,6 +133,11 @@ export class HourWriting {
     }
     // The key was removed or changed while this hour was being written: what came back is not stored.
     if (writer !== this.writer) return 'failed'
+    if (writer.provider && r.unavailable) {
+      this.writer = null
+      this.o.unavailable?.(writer.provider, r.unavailable)
+      return 'failed'
+    }
     if (r.quota) {
       this.o.log('hour write stopped: usage limit')
       return 'limit'
