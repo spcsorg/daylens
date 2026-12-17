@@ -75,6 +75,12 @@ export function opened(visual: Visual): Set<number | string> {
   return new Set(rows.length > 1 ? rows.map((r) => r.hours[0]!) : [])
 }
 
+/** The control in a card that opens what a source chip opened, for focus to move to when the card takes the chip. */
+export function opener(card: Element, id: number | string): HTMLElement | null {
+  if (card.matches('.ask-thing')) return card.querySelector(typeof id === 'number' ? '.icon-btn' : '.source-main')
+  return card.querySelector(`.ask-piece[data-hour="${id}"]`)
+}
+
 export function AnswerVisual({ visual, onOpenHour }: { visual: Visual; onOpenHour: (start: number) => void }) {
   return visual.kind === 'work' ? <WorkCard pieces={visual.pieces} onOpenHour={onOpenHour} /> : <ThingCard thing={visual.thing} onOpenHour={onOpenHour} />
 }
@@ -136,7 +142,7 @@ function WorkCard({ pieces, onOpenHour }: { pieces: Piece[]; onOpenHour: (start:
       {!single && (
         <div className="ask-pieces">
           {rows.map((r, i) => (
-            <button type="button" key={i} className="ask-piece" onMouseEnter={() => setHot(i)} onMouseLeave={() => setHot(null)} onFocus={() => setHot(i)} onBlur={() => setHot(null)} onClick={() => onOpenHour(r.hours[0]!)}>
+            <button type="button" key={i} className="ask-piece" data-hour={r.hours[0]} onMouseEnter={() => setHot(i)} onMouseLeave={() => setHot(null)} onFocus={() => setHot(i)} onBlur={() => setHot(null)} onClick={() => onOpenHour(r.hours[0]!)}>
               <span className="ask-swatch" style={{ background: r.colour }} />
               <span className="ask-piece-label">{r.label}</span>
               <span className="ask-piece-time">{duration(r.minutes * 60_000)}</span>

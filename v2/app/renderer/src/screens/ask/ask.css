@@ -139,7 +139,6 @@
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-6);
-  animation: bubble-in var(--settle) var(--ease) both;
 }
 
 .ask-chip {
@@ -152,7 +151,11 @@
   border-radius: var(--radius-pill);
   font: var(--label-regular);
   color: var(--text-2);
+  /* Opaque, so nothing under a chip shows through while the row glides down past the card. */
+  background: var(--bg-window);
   transition: background-color var(--quick) var(--ease), color var(--quick) var(--ease);
+  /* A chip rises in out of a blur as the sentence that cites it arrives; chips that arrive together follow one another. */
+  animation: chip-in 260ms cubic-bezier(0.22, 1, 0.36, 1) calc(var(--k, 0) * 40ms) both;
 }
 
 .ask-chip span {
@@ -169,6 +172,14 @@
 .ask-chip:hover {
   background: var(--bg-hover);
   color: var(--text);
+}
+
+@keyframes chip-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+    filter: blur(4px);
+  }
 }
 
 .ask-bottom {
@@ -224,9 +235,14 @@
 
 @media (prefers-reduced-motion: reduce) {
   .bubble,
-  .ask-sentence,
-  .ask-sources {
+  .ask-sentence {
     animation: none;
+  }
+
+  @keyframes chip-in {
+    from {
+      opacity: 0;
+    }
   }
 }
 

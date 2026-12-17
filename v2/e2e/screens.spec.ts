@@ -171,9 +171,9 @@ test('Settings: Copy setup confirms by turning its icon into a check, with no to
   await screen(window, 'Settings')
   await main(window).getByRole('tab', { name: 'Assistants', exact: true }).click()
   const button = main(window).getByRole('button', { name: 'Copy setup' })
-  // The check fades in where the copy icon was, and every copy is announced, a second one too.
+  // The check fades in where the copy icon was, every copy is announced, a second one too, and no toast ever shows.
   await window.evaluate(() => {
-    const seen = { fades: 0, said: 0 }
+    const seen = { fades: 0, said: 0, toasts: 0 }
     Object.assign(globalThis, { copySeen: seen })
     document.addEventListener('transitionrun', (e) => {
       if ((e.target as Element).classList.contains('icon-check') && e.propertyName === 'opacity') seen.fades++
@@ -181,8 +181,11 @@ test('Settings: Copy setup confirms by turning its icon into a check, with no to
     new MutationObserver((changes) => {
       for (const c of changes) if (c.target instanceof HTMLElement && c.target.matches('[role="status"]') && c.target.textContent === 'Copied') seen.said++
     }).observe(document.querySelector('main')!, { subtree: true, childList: true })
+    new MutationObserver((changes) => {
+      for (const c of changes) for (const n of c.addedNodes) if (n instanceof Element && (n.matches('.toast') || n.querySelector('.toast'))) seen.toasts++
+    }).observe(document.body, { subtree: true, childList: true })
   })
-  const seen = () => window.evaluate(() => (globalThis as unknown as { copySeen: { fades: number; said: number } }).copySeen)
+  const seen = () => window.evaluate(() => (globalThis as unknown as { copySeen: { fades: number; said: number; toasts: number } }).copySeen)
   await button.click()
   await expect(main(window).getByRole('status').filter({ hasText: /^Copied$/ })).toHaveCount(1)
   await expect(button.locator('.icon-check')).toHaveAttribute('data-on', 'true')
@@ -190,8 +193,8 @@ test('Settings: Copy setup confirms by turning its icon into a check, with no to
   await expect.poll(async () => (await seen()).said).toBe(1)
   await button.click()
   await expect.poll(async () => (await seen()).said).toBe(2)
-  await expect(window.locator('.toast')).toHaveCount(0)
   await expect(button.locator('.icon-check')).toHaveAttribute('data-on', 'false')
+  expect((await seen()).toasts).toBe(0)
 })
 
 test('Settings: Daylens never turns on open at login by itself', async ({ daylens, window }) => {
