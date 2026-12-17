@@ -5,11 +5,20 @@ import { app } from 'electron'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { OFFSET_ENV, shiftClock } from '../shared/clock.ts'
+import { windowAt } from './windowAt.ts'
 
 // app:package --test marks the package.json it builds.
 export const TEST_BUILD = app.isPackaged && (JSON.parse(readFileSync(path.join(app.getAppPath(), 'package.json'), 'utf8')) as { daylensTestBuild?: unknown }).daylensTestBuild === true
 
-if (app.isPackaged && !TEST_BUILD) for (const k of ['DAYLENS_TEST_NOW', 'DAYLENS_V2_DATA_DIR', 'DAYLENS_SHELL_DIR', 'DAYLENS_HELPER', 'DAYLENS_HELPER_ARGS']) delete process.env[k]
+if (app.isPackaged && !TEST_BUILD) for (const k of ['DAYLENS_TEST_NOW', 'DAYLENS_V2_DATA_DIR', 'DAYLENS_SHELL_DIR', 'DAYLENS_HELPER', 'DAYLENS_HELPER_ARGS', 'DAYLENS_WINDOW_AT']) delete process.env[k]
+
+// A window placed somewhere unreadable would open nowhere with capture already running, so a bad value stops here.
+try {
+  windowAt(process.env.DAYLENS_WINDOW_AT)
+} catch {
+  process.stderr.write('DAYLENS_WINDOW_AT is not "x,y"\n')
+  process.exit(64)
+}
 
 const testNow = process.env.DAYLENS_TEST_NOW === undefined ? null : Date.parse(process.env.DAYLENS_TEST_NOW)
 if (testNow !== null && !Number.isFinite(testNow)) {
