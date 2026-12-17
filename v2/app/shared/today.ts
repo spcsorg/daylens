@@ -15,7 +15,7 @@ export interface WeekBlock {
   title: string
   // Time recorded in the hour, so the week can say how long each piece of work took.
   ms: number
-  // AI has written this hour; facts-only hours stay in the grid but are not pieces of work.
+  // AI or the person wrote the hour's title; hours titled from their facts stay in the grid but are not pieces of work.
   written: boolean
 }
 

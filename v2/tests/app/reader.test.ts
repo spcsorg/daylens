@@ -146,6 +146,24 @@ test('a correction to an hour AI has not written shows on Today, marked Edited, 
   r.close()
 })
 
+test('in the week, an hour AI has not written counts as written only once the person gives it a title', async () => {
+  resetSeq()
+  const r = rig()
+  const end = work(r, T0 + 9 * HOUR, [[notes, 'Order list', 50]])
+  r.clock.t = end + 5 * MIN
+  r.storage.start()
+  await r.storage.derivationSettled()
+  const fixed = r.storage.writeHour({ start_wall_ms: T0 + 9 * HOUR, tz: 'Example/Town', status: 'facts' }, r.storage.hourBasis(T0 + 9 * HOUR))
+  r.storage.correct(fixed.id, 'summary', 'Went through the order list')
+  const { reader, db } = readOnly(r)
+  const block = () => today.week(reader, DAY).days[0]!.blocks[0]!
+  assert.deepEqual([block().title, block().written], ['Notes', false])
+  r.storage.correct(fixed.id, 'title', 'Costed the bakery order')
+  assert.deepEqual([block().title, block().written], ['Costed the bakery order', true])
+  db.close()
+  r.close()
+})
+
 test('a corrected hour whose recorded part was deleted keeps its title and Edited mark on Today, inside the day or at its end', async () => {
   resetSeq()
   const r = rig()
