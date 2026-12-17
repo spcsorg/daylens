@@ -135,6 +135,8 @@ test('chips that arrive together follow one another across sentences, none waiti
     const chips = d.window.locator('.ask-exchange .ask-chip')
     await expect(chips).toHaveCount(5)
     expect(await chips.evaluateAll((els) => els.map((el) => getComputedStyle(el).animationDelay))).toEqual(['0s', '0.04s', '0.08s', '0.12s', '0.12s'])
+    // A chip is opaque, so a card it glides past never shows through it.
+    expect(await chips.first().evaluate((el) => getComputedStyle(el).backgroundColor)).not.toBe('rgba(0, 0, 0, 0)')
     expect(takeErrors(d)).toEqual([])
   } finally {
     await close(d)
