@@ -30,7 +30,6 @@ export async function findCli(name: 'claude' | 'codex', env = cliEnv()): Promise
   const windows = process.platform === 'win32'
   const dirs = [...(env.PATH ?? '').split(path.delimiter), path.join(home, '.local', 'bin')]
   if (windows) dirs.push(path.join(env.APPDATA ?? path.join(home, 'AppData', 'Roaming'), 'npm'))
-  else dirs.push('/opt/homebrew/bin', '/usr/local/bin')
   for (const dir of dirs) {
     if (!path.isAbsolute(dir)) continue
     for (const suffix of windows ? ['.exe', '.cmd'] : ['']) {
@@ -40,10 +39,14 @@ export async function findCli(name: 'claude' | 'codex', env = cliEnv()): Promise
   }
   if (!windows && env.SHELL && path.isAbsolute(env.SHELL)) {
     try {
-      const { stdout } = await promisify(execFile)(env.SHELL, ['-lc', `command -v ${name}`], { env, cwd: home, timeout: 3000 })
+      const { stdout } = await promisify(execFile)(env.SHELL, ['-ilc', `command -v ${name}`], { env, cwd: home, timeout: 3000 })
       const file = stdout.trim().split('\n').at(-1)!
       if (path.basename(file) === name && await executable(file)) return file
     } catch {}
+  }
+  if (!windows) for (const dir of ['/opt/homebrew/bin', '/usr/local/bin']) {
+    const file = path.join(dir, name)
+    if (await executable(file)) return file
   }
   return null
 }
@@ -57,7 +60,12 @@ export function invocation(command: string, args: string[], platform = process.p
 
 export function launchCli(command: string, args: string[], opts: { cwd: string; env: NodeJS.ProcessEnv; windowsHide: boolean }) {
   const cmd = invocation(command, args)
-  const env = { ...opts.env }
-  if (path.isAbsolute(command)) env.PATH = [path.dirname(command), env.PATH].filter(Boolean).join(path.delimiter)
+  const env = commandEnv(command, opts.env)
   return spawn(cmd.command, cmd.args, { ...opts, env, windowsVerbatimArguments: cmd.windowsVerbatimArguments })
+}
+
+export function commandEnv(command: string, env: NodeJS.ProcessEnv) {
+  const dirs = [path.isAbsolute(command) && path.dirname(command), env.PATH]
+  if (process.platform !== 'win32') dirs.push('/opt/homebrew/bin', '/usr/local/bin')
+  return { ...env, PATH: dirs.filter(Boolean).join(path.delimiter) }
 }

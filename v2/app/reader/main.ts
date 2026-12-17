@@ -93,7 +93,7 @@ function attach(port: MessagePortMain): void {
   ports.add(port)
   port.on('message', async ({ data }: { data: { id: number; query: Query } }) => {
     await ready()
-    if (data.query.q === 'ask') return void answer(file!, finder!, port, data.id, data.query, track)
+    if (data.query.q === 'ask') return void answer(file!, finder!, port, data.id, data.query, track, broadcast)
     const t0 = performance.now()
     try {
       const run = handlers[data.query.q] as (src: Sources, q: Query) => unknown

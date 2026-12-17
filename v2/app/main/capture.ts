@@ -103,6 +103,8 @@ export class Capture extends EventEmitter {
       clearTimeout(p.timer)
       this.pending.delete(msg.id)
       p.resolve(msg as Reply)
+    } else if (msg.op === 'ai_unavailable') {
+      this.emit('ai_unavailable', msg.provider, msg.reason)
     } else if (msg.op === 'deletion' && typeof msg.id === 'string') {
       this.deletions.get(msg.id)?.(String(msg.state))
       if (msg.state !== 'done') this.deletions.delete(msg.id)

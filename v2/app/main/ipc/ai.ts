@@ -4,10 +4,10 @@ import { MessageChannelMain, safeStorage } from 'electron'
 import path from 'node:path'
 import { checkKey } from '../../../engine/backends.ts'
 import { keyStore, KeyStoreError, type KeyStore } from '../../../retrieval/apiKey.ts'
-import { keyCheckFailure, type AiAction, type AiProvider, type AiProviders, type AiStatus } from '../../shared/ai.ts'
+import { keyCheckFailure, type AiAction, type AiProvider, type AiProviders, type AiStatus, type ProviderProblem } from '../../shared/ai.ts'
 import { serveCodex } from '../../../retrieval/codexPort.ts'
 import type { CodexServer } from '../../../retrieval/codex.ts'
-import { login, selectProvider, subscription } from '../subscriptions.ts'
+import { login, selectProvider, stopServer, subscription } from '../subscriptions.ts'
 import type { ActionResult } from '../../shared/types.ts'
 import { dataDir } from '../paths.ts'
 import type { ActionHandlers } from './context.ts'
@@ -19,6 +19,7 @@ let store: KeyStore | null = null
 const keys = () => (store ??= keyStore(path.join(dataDir(), 'anthropic-key'), safeStorage))
 
 let active: AiProvider = 'none'
+let problem: ProviderProblem | null = null
 let selected: AiProvider | undefined
 let route: { key: string | null; claude?: string; codex?: CodexServer } = { key: null }
 let notify: (() => void) | undefined
@@ -46,13 +47,22 @@ function savedKey(): string | null {
   }
 }
 
-async function changed(verified?: Awaited<ReturnType<typeof subscription>>): Promise<void> {
+export function aiUnavailable(provider: string, reason: ProviderProblem): void {
+  if (active !== (provider === 'claude-cli' ? 'claude' : provider)) return
+  void changed(undefined, reason)
+}
+
+async function changed(verified?: Awaited<ReturnType<typeof subscription>>, failure?: ProviderProblem): Promise<void> {
   const id = ++revision
   const choice = selected
-  const sub = choice === 'claude' || choice === 'codex' ? verified ?? await subscription(choice) : null
+  if (choice !== 'codex' || failure) stopServer()
+  const sub = choice === 'claude' || choice === 'codex' ? verified ?? await subscription(choice, !failure) : null
   if (id !== revision) return
-  const key = choice === 'none' || sub?.status.signedIn ? null : savedKey()
-  active = selectProvider(choice, !!sub?.status.signedIn, !!key)
+  const key = choice === 'none' || sub ? null : savedKey()
+  problem = !sub ? null : sub.isolationFailed ? 'not_isolated' : !sub.status.installed ? 'not_installed'
+    : failure ?? (!sub.status.signedIn ? 'signed_out' : null)
+  active = selectProvider(choice, !!sub && !problem, !!key)
+  if (active !== 'codex') stopServer()
   route = active === 'claude' ? { key: null, claude: sub?.claude }
     : active === 'codex' ? { key: null, codex: sub?.codex } : { key }
   notify?.()
@@ -64,31 +74,35 @@ const failed = (err: unknown): ActionResult => ({ ok: false, error: err instance
 
 export const ai: ActionHandlers<AiAction> = {
   ai_providers: async () => {
-    const [claude, codex] = await Promise.all([subscription('claude'), subscription('codex')])
+    const [claude, codex] = await Promise.all([subscription('claude'), subscription('codex', active === 'codex')])
     const saved = savedKey() !== null
-    return { ok: true, result: { claude: claude.status, codex: codex.status, selected: selected ?? (saved ? 'api' : 'none'), active, saved } satisfies AiProviders }
+    return { ok: true, result: { claude: claude.status, codex: codex.status, selected: selected ?? (saved ? 'api' : 'none'), active, saved, problem } satisfies AiProviders }
   },
   ai_login: async (_, { provider }) => {
     if (provider !== 'claude' && provider !== 'codex') return { ok: false, error: 'Choose a subscription.' }
     try {
-      if (await login(provider)) {
-        if (selected === provider) await changed()
-        return { ok: true }
-      }
+      const result = await login(provider)
+      if (result.ok && selected === provider) await changed()
+      return result
     } catch {}
     return { ok: false, error: 'Sign-in didn’t finish. Check the installed app and try again.' }
   },
   ai_select: async (ctx, { provider }) => {
     let verified
     if (provider === 'claude' || provider === 'codex') {
-      verified = await subscription(provider)
-      if (!verified.status.signedIn) return { ok: false, error: 'Sign in to that subscription first.' }
+      verified = await subscription(provider, true)
+      if (!verified.status.signedIn) {
+        if (provider === 'codex' && active !== 'codex') stopServer()
+        if (verified.isolationFailed) return { ok: false, error: 'Daylens couldn’t isolate your Codex settings. Choose another provider.' }
+        return { ok: false, error: 'Sign in to that subscription first.' }
+      }
     } else if (provider === 'api') {
       if (!savedKey()) return { ok: false, error: 'No key is saved.' }
     } else if (provider !== 'none') return { ok: false, error: 'Choose a provider.' }
     try {
       ctx.savePrefs({ aiProvider: provider })
     } catch {
+      if (active !== 'codex') stopServer()
       return { ok: false, error: 'Couldn’t save this choice.' }
     }
     selected = provider
