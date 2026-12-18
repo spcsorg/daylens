@@ -173,14 +173,54 @@ test('waiting for the usage limit, an API retry, or the person to answer is not 
     claude.system(c, sec(3680), 'api_error', { level: 'error', retryInMs: 1000 }),
     claude.assistant(c, sec(3700), 'end_turn'),
   ])
+  // A question and a usage limit are written open when they begin, so a session stopped at one says so.
   assert.deepEqual(of(recs, 'wait').map((w) => [w.reason, w.start, w.end]), [
+    ['question', sec(5), null],
     ['question', sec(5), sec(65)],
+    ['usage_limit', sec(70), null],
     ['usage_limit', sec(70), sec(3670)],
     ['api_error', sec(3680), sec(3700)],
   ])
   assert.deepEqual(of(recs, 'user').map((u) => [u.act, u.at]), [
     ['prompt', sec(0)],
     ['answer', sec(65)],
+  ])
+})
+
+test('a usage limit the CLI writes as its reply is a wait from then, with when it resets, until the agent replies again', () => {
+  const c = claudeCtx()
+  const resets = Math.floor(sec(7200) / 1000)
+  const recs = run(parser(c), [
+    claude.prompt(c, sec(0), 'go', { uuid: 'p1' }),
+    claude.assistant(c, sec(5), 'stop_sequence', { text: 'limit notice', limit: { resetsAt: resets } }),
+    claude.system(c, sec(6), 'stop_hook_summary'),
+    // Asked again while still limited: the same limit, not a new one.
+    claude.prompt(c, sec(600), 'still there?', { uuid: 'p2' }),
+    claude.assistant(c, sec(601), 'stop_sequence', { text: 'limit notice', limit: { resetsAt: resets } }),
+    claude.prompt(c, sec(7300), 'continue', { uuid: 'p3' }),
+    claude.assistant(c, sec(7310), 'end_turn'),
+  ])
+  const key = `${c.session}:limit:${sec(5)}`
+  assert.deepEqual(of(recs, 'wait').map((w) => [w.key, w.reason, w.start, w.end, w.until]), [
+    [key, 'usage_limit', sec(5), null, sec(7200)],
+    [key, 'usage_limit', sec(5), sec(7310), undefined],
+  ])
+  assert.deepEqual(of(recs, 'end').map((e) => [e.key, e.state]), [['p1', 'failed'], ['p2', 'failed']])
+  // A limit without a reset time, from a CLI that only says it was reached, is still a limit.
+  const older = run(parser(c), [claude.prompt(c, sec(0), 'go'), claude.assistant(c, sec(5), 'stop_sequence', { limit: { resetsAt: null } })])
+  assert.deepEqual(of(older, 'wait').map((w) => [w.reason, w.start, w.end, w.until]), [['usage_limit', sec(5), null, null]])
+})
+
+test('a question left unanswered when its turn ends stops waiting there', () => {
+  const c = claudeCtx()
+  const recs = run(parser(c), [
+    claude.prompt(c, sec(0), 'go', { uuid: 'p1' }),
+    claude.assistant(c, sec(5), 'tool_use', { tools: [{ id: 'q1', name: 'AskUserQuestion' }] }),
+    claude.prompt(c, sec(40), [{ type: 'text', text: '[Request interrupted by user for tool use]' }], { origin: null }),
+  ])
+  assert.deepEqual(of(recs, 'wait').map((w) => [w.reason, w.start, w.end]), [
+    ['question', sec(5), null],
+    ['question', sec(5), sec(40)],
   ])
 })
 
@@ -253,7 +293,7 @@ test('only a person-driven session answers questions, and only a successful resu
   const c = claudeCtx()
   const failed = ask(c, parser(c), true)
   assert.deepEqual(of(failed, 'user').map((u) => u.act), ['prompt'], 'a failed question is not an answer')
-  assert.equal(of(failed, 'wait').length, 1, 'the agent still waited for it')
+  assert.deepEqual(of(failed, 'wait').map((w) => [w.reason, w.end]), [['question', null], ['question', sec(9)]], 'the agent still waited for it')
   const answered = ask(c, parser(c), false)
   assert.deepEqual(of(answered, 'user').map((u) => u.act), ['prompt', 'answer'])
 })

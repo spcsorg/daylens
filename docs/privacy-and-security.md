@@ -148,7 +148,7 @@ One SQLite file, `daylens-v2.sqlite` (`v2/capture/store.ts:10`), in WAL mode (`v
 | `assistant_requests` | Changes an assistant asked for, including proposed correction text, and how each ended | Settled requests older than a day are removed when the next request is filed | Itself | `v2/storage/assistantRequests.ts:10,42` |
 | `change_log` | Announcements of changes for other processes: IDs, ranges and keys. Never titles or addresses | Pruned in the background | Itself | `v2/storage/changes.ts:25` |
 | `migrations` | Names of applied schema changes | Kept | Not removed | `v2/storage/migrations.ts:15` |
-| `agent_sessions`, `agent_turns`, `agent_events` | Claude Code and Codex sessions: project folder, branch, turn times, and keyed fingerprints of submitted messages. Never what was said | Pruned past retention | Delete | `v2/capture/agents/store.ts:71,85,103` |
+| `agent_sessions`, `agent_turns`, `agent_events` | Claude Code and Codex sessions: project folder, branch, turn times, when the agent waited and why (a question, a usage limit and when it resets), and keyed fingerprints of submitted messages. Never what was said | Pruned past retention | Delete | `v2/capture/agents/store.ts:71,85,103` |
 | `agent_sources`, `agent_hosts`, `agent_health` | Which session logs were read and how far, where each session ran (WSL included), and reader health | `agent_sources` read state is cleared and `agent_hosts` trimmed past retention; `agent_health` is kept | Delete, except `agent_health` | `v2/capture/agents/store.ts:118,270,135` |
 | `agent_deleted_sessions`, `agent_deleted_spans`, `agent_deleted_records` | Tombstones for deleted agent sessions, so they aren't read in again | Kept | Not removed | `v2/capture/agents/store.ts:164,194,243` |
 

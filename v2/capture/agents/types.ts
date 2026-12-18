@@ -56,7 +56,8 @@ export type AgentRecord =
   | { t: 'activity'; key: string; session: string; at: number }
   | { t: 'end'; key: string; state: TurnEndState; at: number | null }
   | { t: 'user'; key: string; session: string; turn: string | null; act: UserAct; basis: Basis; at: number; source?: string }
-  | { t: 'wait'; key: string; session: string; turn: string | null; reason: WaitReason; start: number; end: number | null }
+  // Written open (end null) when it begins and again when it ends. until: when a usage limit resets, if the log says.
+  | { t: 'wait'; key: string; session: string; turn: string | null; reason: WaitReason; start: number; end: number | null; until?: number | null }
 
 // Counts a parser keeps per batch so the reader can tell a quiet log from one it can no longer understand.
 export interface ParseCounts {

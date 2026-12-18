@@ -297,6 +297,73 @@ test('a message at the very start of a deleted range goes with it, pending or do
   }
 })
 
+test('agent work says where each session stands and how to pick it up, from metadata alone', () => {
+  const s = setup()
+  const agents = new AgentStore(s.r.store.database)
+  const dir = '~/code/invented-project'
+  const session = (id: string, opts: { client?: string; parent?: string } = {}): AgentRecord => ({ t: 'session', session: id, origin: opts.parent ? 'subagent' : 'interactive', parent: opts.parent ?? null, client: opts.client ?? 'cli', dir, branch: 'fix-login', at: T0 })
+  const open = (key: string, id: string, start: number, last: number): AgentRecord[] => [
+    { t: 'turn', key, session: id, dir, branch: 'fix-login', opener: 'user', start, replayed: false },
+    { t: 'activity', key, session: id, at: last },
+  ]
+  const ended = (key: string, id: string, start: number, end: number, state: 'completed' | 'aborted' | 'failed'): AgentRecord[] => [...open(key, id, start, end), { t: 'end', key, state, at: end }]
+  const limitWait = (until?: number): AgentRecord => ({ t: 'wait', key: 'limit-w', session: 'limit', turn: 'l1', reason: 'usage_limit', start: T0 + 2 * HOUR + MIN, end: null, ...(until !== undefined ? { until } : {}) })
+  agents.apply('claude_code', [
+    session('work'), ...open('w1', 'work', T0 + 2 * HOUR + 50 * MIN, T0 + 3 * HOUR - 2 * MIN),
+    session('idle'), ...open('i1', 'idle', T0 + HOUR, T0 + HOUR + 20 * MIN),
+    session('limit', { client: 'claude-desktop' }), ...ended('l1', 'limit', T0 + 2 * HOUR, T0 + 2 * HOUR + MIN, 'failed'), limitWait(T0 + 4 * HOUR),
+    session('ask'), ...open('a1', 'ask', T0 + 2 * HOUR + 30 * MIN, T0 + 2 * HOUR + 40 * MIN),
+    { t: 'wait', key: 'ask-w', session: 'ask', turn: 'a1', reason: 'question', start: T0 + 2 * HOUR + 40 * MIN, end: null },
+    session('cut'), ...ended('c1', 'cut', T0 + HOUR, T0 + HOUR + 30 * MIN, 'aborted'),
+    session('broke'), ...ended('b1', 'broke', T0 + 2 * HOUR, T0 + 2 * HOUR + 10 * MIN, 'failed'),
+    session('done'), ...ended('d1', 'done', T0 + 30 * MIN, T0 + 50 * MIN, 'completed'),
+    // A session waiting on its subagent is working while the subagent is.
+    session('lead'), ...open('p1', 'lead', T0 + HOUR, T0 + 2 * HOUR),
+    session('helper', { parent: 'lead' }), ...open('h1', 'helper', T0 + 2 * HOUR, T0 + 3 * HOUR - MIN),
+  ])
+  // Read again, the limit's closing record carries no reset time; the one already kept stays.
+  agents.apply('claude_code', [limitWait()])
+  agents.apply('codex', [{ t: 'session', session: 'cx', origin: 'interactive', parent: null, client: 'Codex Desktop', dir, branch: 'main', at: T0 }, ...ended('x1', 'cx', T0 + HOUR, T0 + HOUR + 5 * MIN, 'completed')])
+  s.r.clock.t = T0 + 3 * HOUR
+
+  type Out = { session_id: string; status: string; stopped_at: string | null; resets_at: string | null; last_activity: string; resume_command: string; pickup_note: string }
+  const work = runReadTool('get_agent_work', { date: DATE }, s.ctx) as { sessions: Out[] }
+  const hm = (iso: string | null) => iso?.slice(11, 16) ?? null
+  assert.deepEqual(Object.fromEntries(work.sessions.map((x) => [x.session_id, [x.status, hm(x.stopped_at), hm(x.resets_at), hm(x.last_activity)]])), {
+    work: ['working', null, null, '03:58'],
+    idle: ['stalled', '02:20', null, '02:20'],
+    limit: ['usage_limit', '03:01', '05:00', '03:01'],
+    ask: ['waiting_on_you', '03:40', null, '03:40'],
+    cut: ['waiting_on_you', '02:30', null, '02:30'],
+    broke: ['stalled', '03:10', null, '03:10'],
+    done: ['finished', '01:50', null, '01:50'],
+    lead: ['working', null, null, '03:59'],
+    helper: ['working', null, null, '03:59'],
+    cx: ['finished', '02:05', null, '02:05'],
+  })
+  const of = (id: string) => work.sessions.find((x) => x.session_id === id)!
+  assert.equal(of('limit').resume_command, 'claude --resume limit')
+  assert.equal(of('cx').resume_command, 'codex resume cx')
+  assert.equal(
+    of('limit').pickup_note,
+    [
+      'Claude Code session limit in ~/code/invented-project, on branch fix-login, started in the Claude app.',
+      'It stopped at a usage limit at 2026-10-16 03:01. The limit resets at 2026-10-16 05:00.',
+      'To pick it up, run this in ~/code/invented-project:',
+      'claude --resume limit',
+    ].join('\n'),
+  )
+  assert.match(of('ask').pickup_note, /^It asked a question at 2026-10-16 03:40 and is waiting for an answer\.$/m)
+  assert.match(of('idle').pickup_note, /^Its turn has had no activity since 2026-10-16 02:20\.$/m)
+  assert.match(of('cx').pickup_note, /^Codex session cx in ~\/code\/invented-project, on branch fix-login, started in the Codex app\.\nIt finished its turn at 2026-10-16 02:05\./)
+
+  // Once the limit has reset, the note says it can go on.
+  s.r.clock.t = T0 + 5 * HOUR
+  const later = runReadTool('get_agent_work', { date: DATE }, s.ctx) as { sessions: Out[] }
+  assert.match(later.sessions.find((x) => x.session_id === 'limit')!.pickup_note, /The limit reset at 2026-10-16 05:00\./)
+  s.close()
+})
+
 test('input is checked, the longest span is the one the person set, and limits have no defaults', () => {
   const s = setup()
   assert.throws(() => runReadTool('get_day', { date: '2026-02-30' }, s.ctx), ToolInputError)

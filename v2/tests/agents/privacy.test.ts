@@ -15,6 +15,7 @@ const CANARIES = {
   output: 'CANARY-tool-output-2d4e',
   reply: 'CANARY-reply-5a1f',
   title: 'CANARY-title-c0de',
+  limit: 'CANARY-limit-notice-b3e9',
   codexPrompt: 'CANARY-codex-prompt-44aa',
   codexOutput: 'CANARY-codex-output-77ee',
 }
@@ -35,6 +36,8 @@ test('no prompt, reply, title or tool output reaches the database or its sidecar
       claude.toolResult(c, sec(3), 't', CANARIES.output),
       claude.queuedCommand(c, sec(2), CANARIES.queued),
       claude.assistant(c, sec(4), 'end_turn', { text: CANARIES.reply }),
+      claude.prompt(c, sec(5), CANARIES.prompt),
+      claude.assistant(c, sec(6), 'stop_sequence', { text: CANARIES.limit, limit: { resetsAt: Math.floor(sec(3600) / 1000) } }),
       claude.meta(c, 'last-prompt', { lastPrompt: CANARIES.prompt }),
       claude.meta(c, 'custom-title', { customTitle: CANARIES.title }),
       claude.meta(c, 'ai-title', { aiTitle: CANARIES.title }),

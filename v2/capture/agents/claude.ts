@@ -340,6 +340,12 @@ export class ClaudeParser implements LineParser {
       out.push({ t: 'wait', key: `${this.session}:retry:${this.s.retrySince}`, session: this.session, turn: this.s.turn?.key ?? null, reason: 'api_error', start: this.s.retrySince, end: env.at })
       this.s.retrySince = null
     }
+    // A usage limit is written as the reply; it holds until the agent replies again.
+    if (o.isApiErrorMessage === true && o.error === 'rate_limit') {
+      const info = (o.apiErrorParams as { rate_limit_info?: { resetsAt?: unknown } } | undefined)?.rate_limit_info
+      const resets = info?.resetsAt ?? (o.quotaLimits as { resetsAt?: unknown } | undefined)?.resetsAt
+      out.push(...this.limitReached(env.at, typeof resets === 'number' && Number.isFinite(resets) ? resets * 1000 : null))
+    } else out.push(...this.limitOver(env.at))
     const t = this.s.turn
     if (t) {
       t.msg = msg
@@ -349,7 +355,10 @@ export class ClaudeParser implements LineParser {
     }
     if (Array.isArray(message?.content)) {
       for (const c of message.content as { type?: unknown; name?: unknown; id?: unknown }[]) {
-        if (c?.type === 'tool_use' && c.name === 'AskUserQuestion' && typeof c.id === 'string') this.s.questions[c.id] = env.at
+        if (c?.type === 'tool_use' && c.name === 'AskUserQuestion' && typeof c.id === 'string') {
+          this.s.questions[c.id] = env.at
+          out.push({ t: 'wait', key: `${this.session}:q:${c.id}`, session: this.session, turn: this.s.turn?.key ?? null, reason: 'question', start: env.at, end: null })
+        }
       }
     }
     return out
@@ -370,11 +379,8 @@ export class ClaudeParser implements LineParser {
       return out
     }
     if (sub === 'informational' && typeof o.content === 'string') {
-      if (o.content.startsWith('Usage limit reached')) this.s.limitSince ??= env.at
-      else if (o.content.startsWith('Usage limit reset') && this.s.limitSince !== null) {
-        out.push({ t: 'wait', key: `${this.session}:limit:${this.s.limitSince}`, session: this.session, turn: this.s.turn?.key ?? null, reason: 'usage_limit', start: this.s.limitSince, end: env.at })
-        this.s.limitSince = null
-      }
+      if (o.content.startsWith('Usage limit reached')) out.push(...this.limitReached(env.at, null))
+      else if (o.content.startsWith('Usage limit reset')) out.push(...this.limitOver(env.at))
       return out
     }
     if (sub === 'local_command' || sub === 'away_summary' || sub === 'bridge_status' || sub === 'scheduled_task_fire') return out
@@ -452,15 +458,30 @@ export class ClaudeParser implements LineParser {
     return out
   }
 
+  private limitReached(at: number, until: number | null): AgentRecord[] {
+    if (this.s.limitSince !== null) return []
+    this.s.limitSince = at
+    return [{ t: 'wait', key: `${this.session}:limit:${at}`, session: this.session, turn: this.s.turn?.key ?? null, reason: 'usage_limit', start: at, end: null, until }]
+  }
+
+  private limitOver(at: number): AgentRecord[] {
+    const since = this.s.limitSince
+    if (since === null) return []
+    this.s.limitSince = null
+    return [{ t: 'wait', key: `${this.session}:limit:${since}`, session: this.session, turn: this.s.turn?.key ?? null, reason: 'usage_limit', start: since, end: at }]
+  }
+
   // A turn without an end record keeps the time of its last activity; nothing is added after it.
   private close(state: 'completed' | 'aborted' | 'failed' | 'missing', at: number | null): AgentRecord[] {
     const t = this.s.turn
     if (!t) return []
     this.s.turn = null
+    // A question still unanswered when its turn ends is no longer waited on.
+    const out: AgentRecord[] = Object.entries(this.s.questions).map(([id, asked]) => ({ t: 'wait', key: `${this.session}:q:${id}`, session: this.session, turn: t.key, reason: 'question', start: asked, end: Math.max(asked, at ?? t.last) }))
     this.s.questions = {}
     this.s.retrySince = null
-    if (state === 'missing' && finished(t)) return [{ t: 'end', key: t.key, state: t.stop === 'error' ? 'failed' : 'completed', at: t.last }]
-    return [{ t: 'end', key: t.key, state, at: state === 'missing' ? null : at }]
+    if (state === 'missing' && finished(t)) return [...out, { t: 'end', key: t.key, state: t.stop === 'error' ? 'failed' : 'completed', at: t.last }]
+    return [...out, { t: 'end', key: t.key, state, at: state === 'missing' ? null : at }]
   }
 
   // `sameReply`: a further block of the reply that finished the turn, the only thing a finished turn still takes.
