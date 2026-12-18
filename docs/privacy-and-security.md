@@ -106,7 +106,7 @@ Each of these has an automated test before release. See [Testing](testing.md#acc
 
 A plain-language page reachable from onboarding and Settings that states the above: what is recorded, what never is, what can leave the computer, and how to control it.
 
-The privacy policy is published at [christian-tonny.dev/daylens/privacy](https://christian-tonny.dev/daylens/privacy) (`apps/site/app/(launch)/privacy/page.tsx`). Onboarding's "Your day so far" step, Settings › Recording & privacy and Enterprise Settings › Account link to it and open it in the browser. **Not built yet:** the Terms page.
+The privacy policy is published at [christian-tonny.dev/daylens/privacy](https://christian-tonny.dev/daylens/privacy) (`apps/site/app/(launch)/privacy/page.tsx`). Onboarding's "Your day so far" step and Settings › Recording & privacy link to it and open it in the browser. **Not built yet:** the Terms page, and an Enterprise policy that covers work sync; the published policy describes the personal app only, so Enterprise Settings doesn't link to it.
 
 ## Data inventory
 
