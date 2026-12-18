@@ -15,7 +15,7 @@ export const WHAT_GOES_TO_AI =
 
 const KEYS_URL = 'https://console.anthropic.com/settings/keys'
 
-export const PRIVACY_URL = 'https://christian-tonny.dev/daylens/privacy'
+const PRIVACY_URL = 'https://christian-tonny.dev/daylens/privacy'
 
 /** Opens the published privacy policy in the browser, and says so when it can't. Onboarding and Settings link to it. */
 export function useOpenPrivacy(): () => void {
