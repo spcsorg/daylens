@@ -425,19 +425,23 @@ export class Reader {
       }
     }
     const until = this.db.prepare(`SELECT 1 FROM pragma_table_info('agent_events') WHERE name = 'until_wall_ms'`).get() !== undefined ? 'until_wall_ms' : 'NULL'
-    // The waits in the turns read, open ones included.
-    const waits = this.db.prepare(
-      `SELECT detail AS reason, wall_ms AS start_wall_ms, end_wall_ms, ${until} AS until_wall_ms FROM agent_events
-       WHERE kind = 'wait' AND agent = ? AND session_id = ? AND wall_ms >= ? AND wall_ms < ? AND (end_wall_ms IS NULL OR end_wall_ms >= ?) ORDER BY wall_ms`,
-    )
-    for (const s of sessions.values()) {
-      for (const w of waits.all(s.agent, s.session_id, s.turns[0]!.start_wall_ms, to, from) as AgentWait[]) {
-        // As the deletion does: a wait begun in the range goes, and one that ran into it ends where it begins.
-        const plans = plansOf(s.agent, s.session_id, null)
-        if (plans.some((p) => w.start_wall_ms >= p.from && w.start_wall_ms < p.to)) continue
-        for (const p of plans) if (w.start_wall_ms < p.from && w.end_wall_ms !== null && w.end_wall_ms > p.from) w.end_wall_ms = p.from
-        s.waits.push(w)
-      }
+    if (sessions.size === 0) return []
+    // The waits in the turns read, open ones included, in one read over the time index.
+    const first = Math.min(...[...sessions.values()].map((s) => s.turns[0]!.start_wall_ms))
+    const waits = this.db
+      .prepare(
+        `SELECT agent, session_id, detail AS reason, wall_ms AS start_wall_ms, end_wall_ms, ${until} AS until_wall_ms FROM agent_events
+         WHERE wall_ms >= ? AND wall_ms < ? AND kind = 'wait' AND (end_wall_ms IS NULL OR end_wall_ms >= ?) ORDER BY wall_ms`,
+      )
+      .all(first, to, from) as (AgentWait & { agent: Agent; session_id: string })[]
+    for (const { agent, session_id, ...w } of waits) {
+      const s = sessions.get(`${agent}\u0000${session_id}`)
+      if (!s || w.start_wall_ms < s.turns[0]!.start_wall_ms) continue
+      // As the deletion does: a wait begun in the range goes, and one that ran into it ends where it begins.
+      const plans = plansOf(agent, session_id, null)
+      if (plans.some((p) => w.start_wall_ms >= p.from && w.start_wall_ms < p.to)) continue
+      for (const p of plans) if (w.start_wall_ms < p.from && w.end_wall_ms !== null && w.end_wall_ms > p.from) w.end_wall_ms = p.from
+      s.waits.push(w)
     }
     return [...sessions.values()]
   }

@@ -310,7 +310,10 @@ test('agent work says where each session stands and how to pick it up, from meta
   const limitWait = (until?: number): AgentRecord => ({ t: 'wait', key: 'limit-w', session: 'limit', turn: 'l1', reason: 'usage_limit', start: T0 + 2 * HOUR + MIN, end: null, ...(until !== undefined ? { until } : {}) })
   agents.apply('claude_code', [
     session('work'), ...open('w1', 'work', T0 + 2 * HOUR + 50 * MIN, T0 + 3 * HOUR - 2 * MIN),
+    // A running command records nothing until it ends; 12 quiet minutes is still work.
+    session('build'), ...open('u1', 'build', T0 + 2 * HOUR, T0 + 3 * HOUR - 12 * MIN),
     session('idle'), ...open('i1', 'idle', T0 + HOUR, T0 + HOUR + 20 * MIN),
+    session('early'), ...open('e1', 'early', T0 + 40 * MIN, T0 + 55 * MIN),
     session('limit', { client: 'claude-desktop' }), ...ended('l1', 'limit', T0 + 2 * HOUR, T0 + 2 * HOUR + MIN, 'failed'), limitWait(T0 + 4 * HOUR),
     session('ask'), ...open('a1', 'ask', T0 + 2 * HOUR + 30 * MIN, T0 + 2 * HOUR + 40 * MIN),
     { t: 'wait', key: 'ask-w', session: 'ask', turn: 'a1', reason: 'question', start: T0 + 2 * HOUR + 40 * MIN, end: null },
@@ -331,7 +334,9 @@ test('agent work says where each session stands and how to pick it up, from meta
   const hm = (iso: string | null) => iso?.slice(11, 16) ?? null
   assert.deepEqual(Object.fromEntries(work.sessions.map((x) => [x.session_id, [x.status, hm(x.stopped_at), hm(x.resets_at), hm(x.last_activity)]])), {
     work: ['working', null, null, '03:58'],
+    build: ['working', null, null, '03:48'],
     idle: ['stalled', '02:20', null, '02:20'],
+    early: ['stalled', '01:55', null, '01:55'],
     limit: ['usage_limit', '03:01', '05:00', '03:01'],
     ask: ['waiting_on_you', '03:40', null, '03:40'],
     cut: ['waiting_on_you', '02:30', null, '02:30'],
@@ -361,6 +366,9 @@ test('agent work says where each session stands and how to pick it up, from meta
   s.r.clock.t = T0 + 5 * HOUR
   const later = runReadTool('get_agent_work', { date: DATE }, s.ctx) as { sessions: Out[] }
   assert.match(later.sessions.find((x) => x.session_id === 'limit')!.pickup_note, /The limit reset at 2026-10-16 05:00\./)
+  // A span that ended earlier says where each session stood at its end.
+  const hour = runReadTool('get_hour', { date: DATE, hour: 1 }, s.ctx) as { agent_work: Out[] }
+  assert.deepEqual(hour.agent_work.map((x) => [x.session_id, x.status]), [['done', 'finished'], ['early', 'working']])
   s.close()
 })
 

@@ -352,6 +352,8 @@ export class ClaudeParser implements LineParser {
       t.replied = true
       out.push(...this.activity(env.at, true))
       t.stop = o.isApiErrorMessage === true ? 'error' : typeof message?.stop_reason === 'string' ? message.stop_reason : t.stop
+      // The end marker is not always written (never in a subagent's file); a later end of the same kind moves it on.
+      if (finished(t)) out.push({ t: 'end', key: t.key, state: t.stop === 'error' ? 'failed' : 'completed', at: env.at })
     }
     if (Array.isArray(message?.content)) {
       for (const c of message.content as { type?: unknown; name?: unknown; id?: unknown }[]) {

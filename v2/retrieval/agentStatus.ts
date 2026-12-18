@@ -3,9 +3,9 @@ import type { AgentSessionWork } from './reader.ts'
 
 export type AgentStatus = 'working' | 'waiting_on_you' | 'usage_limit' | 'stalled' | 'finished'
 
-// An open turn with nothing recorded for this long has stalled: longer than Claude Code lets one command run (its Bash
-// tool's 10 minute ceiling) and twice Codex's 5 minute stream idle timeout. A session counts its subagents' activity.
-export const STALLED_AFTER_MS = 10 * 60_000
+// An open turn with nothing recorded for this long has stalled. A running command records nothing until it ends, so
+// this is twice the longest command Claude Code runs by default (10 minutes). A session counts its subagents' activity.
+export const STALLED_AFTER_MS = 20 * 60_000
 
 export interface SessionState {
   status: AgentStatus
@@ -22,7 +22,7 @@ export interface SessionState {
 const key = (agent: string, session: string) => `${agent}\u0000${session}`
 const lastOf = (s: AgentSessionWork) => Math.max(...s.turns.map((t) => t.end_wall_ms))
 
-/** Each session's state at `now`, from its latest turn and its waits. Every session has at least one turn. */
+/** Each session's state at `now` from the turns and waits read, so as of the end of a span that ends earlier. Every session has at least one turn. */
 export function sessionStates(sessions: readonly AgentSessionWork[], now: number): Map<AgentSessionWork, SessionState> {
   const children = new Map<string, AgentSessionWork[]>()
   for (const s of sessions) if (s.parent_session_id !== null) children.set(key(s.agent, s.parent_session_id), [...(children.get(key(s.agent, s.parent_session_id)) ?? []), s])

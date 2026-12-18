@@ -422,10 +422,10 @@ const SQL = {
   deletedSession: 'SELECT 1 FROM agent_deleted_sessions WHERE agent = ? AND session_id = ?',
   turnSpan: 'SELECT session_id AS session, source_session AS source, max(last_activity_wall_ms, coalesce(end_wall_ms, 0)) AS last FROM agent_turns WHERE agent = @agent AND turn_key = @key',
   deletedSpans: 'SELECT from_wall_ms AS "from", to_wall_ms AS "to", app_id AS app FROM agent_deleted_spans WHERE agent = ? AND session_id = ?',
-  // The first real end wins; 'missing' only ever gives way to a real one.
+  // The first real end wins, though a later end of the same kind moves it on; 'missing' only ever gives way to a real one.
   // The end is kept apart from the last activity: a turn that fails after a stalled request ended late but did nothing since.
   end: `UPDATE agent_turns SET end_state = @state, end_wall_ms = CASE WHEN @at IS NULL THEN NULL ELSE max(@at, start_wall_ms) END
-    WHERE agent = @agent AND turn_key = @key AND (end_state IS NULL OR (end_state = 'missing' AND @state != 'missing'))`,
+    WHERE agent = @agent AND turn_key = @key AND (end_state IS NULL OR (end_state = 'missing' AND @state != 'missing') OR (end_state = @state AND @at > end_wall_ms))`,
   user: `INSERT INTO agent_events (agent, event_key, session_id, turn_key, kind, detail, basis, wall_ms, recorded_wall_ms, source_session)
     VALUES (@agent, @key, @session, @turn, 'user', @act, @basis, @at, @now, @source) ON CONFLICT (agent, event_key) DO NOTHING`,
   wait: `INSERT INTO agent_events (agent, event_key, session_id, turn_key, kind, detail, basis, wall_ms, end_wall_ms, until_wall_ms, recorded_wall_ms)

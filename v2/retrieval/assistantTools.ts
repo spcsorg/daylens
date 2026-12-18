@@ -195,7 +195,8 @@ function agentSessions(reader: Reader, from: number, to: number, shown: Shown, n
       : all
           .map((s) => ({ ...s, turns: s.turns.filter((t) => t.start_wall_ms >= since), user_messages_wall_ms: s.user_messages_wall_ms.filter((t) => t >= since), waits: s.waits.filter((w) => w.start_wall_ms >= since) }))
           .filter((s) => s.turns.length > 0)
-  const states = sessionStates(work, now)
+  const at = Math.min(now, to)
+  const states = sessionStates(work, at)
   return work.map((s) => {
     shown.app(s.app_id)
     const st = states.get(s)!
@@ -211,7 +212,7 @@ function agentSessions(reader: Reader, from: number, to: number, shown: Shown, n
       resets_at: st.until_wall_ms === null ? null : localIso(st.until_wall_ms),
       last_activity: localIso(st.last_activity_wall_ms),
       resume_command: resumeCommand(s),
-      pickup_note: pickupNote(s, st, now),
+      pickup_note: pickupNote(s, st, at),
       start: localIso(s.turns[0]!.start_wall_ms),
       end: localIso(Math.max(...s.turns.map((t) => t.end_wall_ms))),
       turns: s.turns.map((t) => ({ start: localIso(t.start_wall_ms), end: localIso(t.end_wall_ms), end_state: t.end_state })),
@@ -384,7 +385,7 @@ export const READ_TOOLS: readonly ReadTool[] = [
     name: 'get_agent_work',
     title: 'Read agent work',
     description:
-      'Claude Code and Codex sessions on a local date, or from `from` to `to` (inclusive): session id, project folder, branch, the client it started in, whether a person, a script or another agent drove it, each turn’s start and end, and when the person sent a message. Each session has a status as of now: working, waiting_on_you (it asked a question, or the person stopped it), usage_limit (stopped at a usage limit, with when it resets if known), stalled (an open turn with no activity for 10 minutes, or a failed turn) or finished, with when it stopped, its last activity, the command that resumes it (run in its project folder) and a pickup_note another agent can resume from. What was said is never recorded.',
+      'Claude Code and Codex sessions on a local date, or from `from` to `to` (inclusive): session id, project folder, branch, the client it started in, whether a person, a script or another agent drove it, each turn’s start and end, and when the person sent a message. Each session has a status as of now, or as of the end of a span that ended earlier: working, waiting_on_you (it asked a question, or the person stopped it), usage_limit (stopped at a usage limit, with when it resets if known), stalled (an open turn with no activity for 20 minutes, or a failed turn) or finished, with when it stopped, its last activity, the command that resumes it (run in its project folder) and a pickup_note another agent can resume from. What was said is never recorded.',
     inputSchema: { type: 'object', properties: { date: DATE, from: DATE, to: DATE }, additionalProperties: false },
     run(args, ctx, mark) {
       let from: number

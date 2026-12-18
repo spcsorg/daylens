@@ -1,7 +1,9 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { ClaudeParser } from '../../capture/agents/claude.ts'
-import { claude, claudeCtx, of, run, sec } from './fixtures.ts'
+import { AgentStore } from '../../capture/agents/store.ts'
+import { Store } from '../../capture/store.ts'
+import { claude, claudeCtx, of, run, sec, tmp } from './fixtures.ts'
 
 const parser = (c = claudeCtx()) => new ClaudeParser(c.session, null, null)
 
@@ -21,7 +23,11 @@ test('a typed prompt opens a turn that ends at the turn marker, with one act at 
   assert.equal(session!.dir, c.cwd)
   assert.deepEqual(of(recs, 'turn').map((t) => [t.key, t.opener, t.start]), [['p1', 'user', sec(0)]])
   assert.deepEqual(of(recs, 'user').map((u) => [u.act, u.basis, u.at, u.turn]), [['prompt', 'marked', sec(0), 'p1']])
-  assert.deepEqual(of(recs, 'end'), [{ t: 'end', key: 'p1', state: 'completed', at: sec(41) }])
+  // Ended by the finishing reply, then moved on by the marker.
+  assert.deepEqual(of(recs, 'end'), [
+    { t: 'end', key: 'p1', state: 'completed', at: sec(40) },
+    { t: 'end', key: 'p1', state: 'completed', at: sec(41) },
+  ])
   assert.equal(Math.max(...of(recs, 'activity').map((a) => a.at)), sec(40))
 })
 
@@ -205,10 +211,23 @@ test('a usage limit the CLI writes as its reply is a wait from then, with when i
     [key, 'usage_limit', sec(5), null, sec(7200)],
     [key, 'usage_limit', sec(5), sec(7310), undefined],
   ])
-  assert.deepEqual(of(recs, 'end').map((e) => [e.key, e.state]), [['p1', 'failed'], ['p2', 'failed']])
+  assert.deepEqual(of(recs, 'end').map((e) => [e.key, e.state, e.at]), [['p1', 'failed', sec(5)], ['p1', 'failed', sec(6)], ['p2', 'failed', sec(601)], ['p2', 'failed', sec(601)], ['p3', 'completed', sec(7310)]])
   // A limit without a reset time, from a CLI that only says it was reached, is still a limit.
   const older = run(parser(c), [claude.prompt(c, sec(0), 'go'), claude.assistant(c, sec(5), 'stop_sequence', { limit: { resetsAt: null } })])
   assert.deepEqual(of(older, 'wait').map((w) => [w.reason, w.start, w.end, w.until]), [['usage_limit', sec(5), null, null]])
+})
+
+test('a turn its last reply finished is stored as ended though no end marker follows, and a marker moves its end on', () => {
+  const store = new Store(tmp())
+  const agents = new AgentStore(store.database)
+  const c = claudeCtx()
+  const p = parser(c)
+  const ended = () => store.query<{ end_state: string | null; end_wall_ms: number | null }>('SELECT end_state, end_wall_ms FROM agent_turns')
+  agents.apply('claude_code', run(p, [claude.prompt(c, sec(0), 'go', { uuid: 'p1' }), claude.assistant(c, sec(9), 'end_turn')]))
+  assert.deepEqual(ended(), [{ end_state: 'completed', end_wall_ms: sec(9) }])
+  agents.apply('claude_code', run(p, [claude.system(c, sec(11), 'turn_duration')]))
+  assert.deepEqual(ended(), [{ end_state: 'completed', end_wall_ms: sec(11) }])
+  store.close()
 })
 
 test('a question left unanswered when its turn ends stops waiting there', () => {
@@ -265,7 +284,7 @@ test('state saved mid-turn resumes the same turn after a restart', () => {
   const p2 = new ClaudeParser(c.session, null, p1.state())
   const recs = run(p2, [claude.toolResult(c, sec(60), 't', 'ok'), claude.assistant(c, sec(61), 'end_turn'), claude.system(c, sec(62), 'turn_duration')])
   assert.equal(of(recs, 'turn').length, 0)
-  assert.deepEqual(of(recs, 'end'), [{ t: 'end', key: 'p1', state: 'completed', at: sec(62) }])
+  assert.deepEqual(of(recs, 'end').map((e) => [e.key, e.state, e.at]), [['p1', 'completed', sec(61)], ['p1', 'completed', sec(62)]])
 })
 
 test('unparseable lines and unknown record types are counted for health', () => {
