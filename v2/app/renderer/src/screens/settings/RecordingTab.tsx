@@ -9,7 +9,7 @@ import { Button } from '../../ui/controls.tsx'
 import { EnterpriseIcon } from '../../ui/Icon.tsx'
 import { Dialog, Popover, useToast } from '../../ui/overlays.tsx'
 import { errorText, pauseText, recordingState } from '../../ui/status.tsx'
-import { WHAT_GOES_TO_AI } from './AiTab.tsx'
+import { useOpenPrivacy, WHAT_GOES_TO_AI } from './AiTab.tsx'
 import { retentionCuts } from './retention.ts'
 import { Row, Section } from './Row.tsx'
 
@@ -47,6 +47,7 @@ export function RecordingTab({ shell, rec, onDeleted }: { shell: ShellState | nu
   const [deleting, setDeleting] = useState(false)
   const [linking, setLinking] = useState(false)
   const toast = useToast()
+  const openPrivacy = useOpenPrivacy()
   const state = recordingState(shell, rec)
   const run = async (p: Promise<{ ok: boolean; error?: string }>, success?: string) => {
     const r = await p
@@ -130,6 +131,9 @@ export function RecordingTab({ shell, rec, onDeleted }: { shell: ShellState | nu
       <Section title="Privacy">
         <Row label="Private and incognito windows" detail="Never recorded, in every browser." />
         <Row label="What goes to AI" detail={WHAT_GOES_TO_AI} />
+        <Row label="Privacy policy" detail="What Daylens records, what stays on this computer, and how you control it.">
+          <Button onClick={openPrivacy}>Read</Button>
+        </Row>
       </Section>
       <Section title="History">
         <Row label="Keep history for" detail="Older days are deleted for good. Shortening this deletes them right away.">

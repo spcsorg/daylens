@@ -8,7 +8,7 @@ import { Button, Toggle } from '../../ui/controls.tsx'
 import { EnterpriseIcon, type EnterpriseIconName } from '../../ui/Icon.tsx'
 import { Popover, useToast } from '../../ui/overlays.tsx'
 import { errorText, pauseText } from '../../ui/status.tsx'
-import { AiTab, WHAT_GOES_TO_AI } from './AiTab.tsx'
+import { AiTab, useOpenPrivacy, WHAT_GOES_TO_AI } from './AiTab.tsx'
 import { KeepHistory, NeverRecord } from './RecordingTab.tsx'
 import '../../styles/enterprise.css'
 import './settings.css'
@@ -256,6 +256,7 @@ function Account({ work }: { work: ShellState['workAccount'] }) {
   const member = work?.member
   const toast = useToast()
   const [busy, setBusy] = useState(false)
+  const openPrivacy = useOpenPrivacy()
   const signOut = async () => {
     setBusy(true)
     const result = await act({ a: 'work_sign_out' }).catch(() => null)
@@ -268,6 +269,9 @@ function Account({ work }: { work: ShellState['workAccount'] }) {
     <>
       <AiTab />
       <Line label="What goes to AI" detail={WHAT_GOES_TO_AI} />
+      <Line label="Privacy policy" detail="What Daylens records, what stays on this computer, and how you control it.">
+        <Button onClick={openPrivacy}>Read</Button>
+      </Line>
       <Line label={member?.name ?? 'Work account'} detail={member?.email ?? 'Not signed in on this computer.'}>
         {member && <Button loading={busy} onClick={() => void signOut()}>Sign out</Button>}
       </Line>

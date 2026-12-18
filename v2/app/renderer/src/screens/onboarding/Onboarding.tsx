@@ -9,7 +9,7 @@ import { Icon } from '../../ui/Icon.tsx'
 import { useToast } from '../../ui/overlays.tsx'
 import { AppIcon } from '../../ui/records.tsx'
 import { errorText } from '../../ui/status.tsx'
-import { KeyForm } from '../settings/AiTab.tsx'
+import { KeyForm, useOpenPrivacy } from '../settings/AiTab.tsx'
 import { Welcome, type WelcomeAuth } from './Welcome.tsx'
 import './onboarding.css'
 
@@ -189,6 +189,7 @@ function Morning({ onBack, onDone }: { onBack?: () => void; onDone: () => void }
   const { data } = useQuery({ q: 'day', date: today }, { live: true })
   const hours = data?.hours ?? []
   const [keySaved, setKeySaved] = useState(false)
+  const openPrivacy = useOpenPrivacy()
   useEffect(() => void act({ a: 'ai_status' }).then((r) => r.ok && setKeySaved((r.result as AiStatus).saved)), [])
   return (
     <div className="onboarding">
@@ -236,6 +237,11 @@ function Morning({ onBack, onDone }: { onBack?: () => void; onDone: () => void }
             )}
           </div>
         </div>
+        <p className="ob-detail">
+          <button type="button" className="link" onClick={openPrivacy}>
+            Read the privacy policy
+          </button>
+        </p>
         <div>
           <Button
             kind="primary"

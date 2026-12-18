@@ -282,6 +282,7 @@ test('Account shows the AI choice and what goes to AI, and Search replaces Setti
   const account = settings().getByRole('tabpanel', { name: 'Account' })
   await expect(account.getByRole('radiogroup', { name: 'AI for summaries and Ask' }).getByRole('radio')).toHaveCount(4)
   await expect(account).toContainText('What goes to AI')
+  await expect(account).toContainText('Privacy policy')
 
   await openSearch(d)
   await expect(settings()).toHaveCount(0)

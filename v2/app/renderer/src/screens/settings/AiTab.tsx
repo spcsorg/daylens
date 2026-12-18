@@ -5,6 +5,7 @@ import { act } from '../../lib/api.ts'
 import { Button } from '../../ui/controls.tsx'
 import { Icon } from '../../ui/Icon.tsx'
 import { FOLD, foldDelays } from '../../ui/keyFold.ts'
+import { useToast } from '../../ui/overlays.tsx'
 import { Row } from './Row.tsx'
 import './ai.css'
 
@@ -13,6 +14,17 @@ export const WHAT_GOES_TO_AI =
   'Ask Daylens sends the AI you choose your question and relevant activity. For follow-ups it also sends the earlier questions and answers in this chat. Hourly summaries use that hour’s apps, window and page titles, and times.'
 
 const KEYS_URL = 'https://console.anthropic.com/settings/keys'
+
+export const PRIVACY_URL = 'https://christian-tonny.dev/daylens/privacy'
+
+/** Opens the published privacy policy in the browser, and says so when it can't. Onboarding and Settings link to it. */
+export function useOpenPrivacy(): () => void {
+  const toast = useToast()
+  return () =>
+    void act({ a: 'open_url', url: PRIVACY_URL })
+      .catch(() => null)
+      .then((r) => r?.ok || toast({ text: 'Daylens couldn’t open the privacy policy. Try again.', error: true }))
+}
 
 const still = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
