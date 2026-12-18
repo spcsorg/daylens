@@ -53,7 +53,7 @@ The record is stored in a local database on the user's computer. The personal ap
 
 - Ask checks the record before sending a follow-up. A correction removes earlier answers from the conversation sent to the provider and keeps the questions. A deletion, retention change or replaced record excludes the entire earlier conversation. If any of these changes happen while Ask is answering, it stops before sending another request or retry. Only the record and the person’s corrections count as evidence. Settings › Assistants logs each request with the original question. Daylens never saves earlier answers or the rewrite in the log.
 - With Daylens AI (**not built yet**), the billing service issues a short-lived token for one request, and the app calls the model provider directly. The billing service never receives the hour's content.
-- What an assistant reads can be kept by that assistant's AI service, and Daylens cannot recall it afterwards. This is to be stated on the Terms and Privacy page (not built yet) and when connecting.
+- What an assistant reads can be kept by that assistant's AI service, and Daylens cannot recall it afterwards. The [privacy policy](https://christian-tonny.dev/daylens/privacy) states this; saying it when connecting is not built yet.
 - Screenshots and audio themselves never leave the computer.
 - Nothing else from the record leaves the computer.
 
@@ -104,9 +104,9 @@ Each of these has an automated test before release. See [Testing](testing.md#acc
 
 ## Terms and Privacy page
 
-**Not built yet:** onboarding and Settings link to no such page.
-
 A plain-language page reachable from onboarding and Settings that states the above: what is recorded, what never is, what can leave the computer, and how to control it.
+
+The privacy policy is published at [christian-tonny.dev/daylens/privacy](https://christian-tonny.dev/daylens/privacy) (`apps/site/app/(launch)/privacy/page.tsx`). Onboarding's "Your day so far" step and Settings › Recording & privacy link to it and open it in the browser. **Not built yet:** the Terms page, and an Enterprise policy that covers work sync; the published policy describes the personal app only, so Enterprise Settings doesn't link to it.
 
 ## Data inventory
 

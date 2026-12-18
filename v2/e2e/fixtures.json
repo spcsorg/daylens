@@ -52,14 +52,14 @@
   ],
   "askWithoutKey": "Add your Anthropic API key to get answers from Ask Daylens.",
   "settings": [
-    { "tab": "Recording & privacy", "expect": ["Window titles", "Browser history", "Pause", "Password managers", "Private and incognito windows", "What goes to AI", "Keep history for", "Delete history"] },
+    { "tab": "Recording & privacy", "expect": ["Window titles", "Browser history", "Pause", "Password managers", "Private and incognito windows", "What goes to AI", "Privacy policy", "Keep history for", "Delete history"] },
     { "tab": "General", "expect": ["Open at login", "Appearance", "Light", "Dark", "Match system"] },
     { "tab": "Assistants", "expect": ["Another app", "Daylens’s server"] },
     { "tab": "AI", "expect": ["AI for summaries and Ask", "Daylens uses the one you choose. Nothing is sent until you choose.", "Claude", "ChatGPT", "Anthropic API key", "No AI"] }
   ],
   "onboarding": {
     "permission": ["Let Daylens see your windows", "Windows and their titles", "Allowed"],
-    "morning": ["Your day so far", "Tuesday, 4 March", "Hours appear here from now on.", "Hourly summaries and Ask Daylens"],
+    "morning": ["Your day so far", "Tuesday, 4 March", "Hours appear here from now on.", "Hourly summaries and Ask Daylens", "Read the privacy policy"],
     "no_helper": ["Daylens can’t record on Linux yet", "Your days stay empty here for now."],
     "recovery": ["Turn on Daylens in the list", "Drag Daylens into the list", "Already on? Remove Daylens from the list, then add it again."]
   },

@@ -4,7 +4,7 @@ import { docMetadata } from "../_launch/doc";
 import { CONTACT_EMAIL, GITHUB_URL } from "../_launch/site";
 import { Footer, Nav } from "../_launch/Chrome";
 
-const UPDATED = "October 28, 2026";
+const UPDATED = "December 19, 2026";
 
 export const metadata: Metadata = docMetadata(
   "/privacy",
@@ -116,7 +116,8 @@ export default function PrivacyPage() {
               <strong>No usage analytics.</strong> The beta sends no usage data to us.
             </li>
             <li>
-              <strong>No Daylens AI and no billing.</strong> AI runs on your own API key, or not at all.
+              <strong>No Daylens AI and no billing.</strong> AI runs on your Claude or ChatGPT subscription, through Claude Code or Codex
+              installed on your computer, on your own Anthropic API key, or not at all.
             </li>
             <li>
               <strong>No log of what was sent to AI yet.</strong> Settings doesn&rsquo;t show it in the beta.
@@ -207,7 +208,7 @@ export default function PrivacyPage() {
               you chose, under your agreement with them. It never touches our servers.
             </li>
             <li>
-              <strong>An AI tool on your computer</strong> (not in the beta yet). Daylens runs a command-line AI tool you have installed,
+              <strong>An AI tool on your computer.</strong> Daylens runs a command-line AI tool you have installed (Claude Code or Codex),
               which sends the request to its own provider under your subscription. It never touches our servers.
             </li>
             <li>
@@ -291,7 +292,7 @@ export default function PrivacyPage() {
             </li>
             <li>
               <strong>AI.</strong> Switch between Daylens AI, your own key, an AI tool on your computer, or none. In the
-              beta: your own key or none.
+              beta: your Claude or ChatGPT subscription, your own key, or none.
             </li>
             <li>
               <strong>Assistants.</strong> See what each one read, and disconnect any of them.
