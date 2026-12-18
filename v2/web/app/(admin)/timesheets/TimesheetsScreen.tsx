@@ -82,7 +82,8 @@ export function TimesheetsScreen({ queue, review, problem, tab, week, timeZone, 
         <div className="approval-head">
           <div className="grow">
             <h1 className="title">Approvals</h1>
-            <p className="subhead">Week of {dayOfMonth(week.from)} {monthName(week.from)} · Due {weekdayShort(dueDay)} {shortDate(dueDay)}, {clock(queue.due, timeZone)}</p>
+            <p className="subhead">Week of {dayOfMonth(week.from)} {monthName(week.from)}</p>
+            <p className="subhead">Due {weekdayShort(dueDay)} {shortDate(dueDay)}, {clock(queue.due, timeZone)}</p>
           </div>
           <Steps earlier={link({ date: week.earlier })} later={week.later && link({ date: week.later })} />
         </div>
