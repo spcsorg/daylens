@@ -3,7 +3,7 @@
 import { useEffect, useState, useTransition } from "react";
 import type { MyWeek, WeekLine } from "@/lib/data/my-week";
 import { addDays } from "@/lib/domain/time";
-import { dayRange, hm, longDate } from "@/lib/format";
+import { dayRange, dueAt, hm, longDate } from "@/lib/format";
 import { Icon } from "../ui/Icon";
 import { Steps } from "../ui/parts";
 import { saveWeek } from "./actions";
@@ -63,6 +63,7 @@ export function WeekEditor({ week, current }: { week: MyWeek; current: string })
               {dayRange(weekStart, end)} {end.slice(0, 4)}
               <Steps earlier={link(-7)} later={weekStart < current ? link(7) : null} />
             </div>
+            {editable && <p className="week-help">Due {dueAt(week.due, week.timeZone)}</p>}
           </div>
           <span className={`week-state ${status}`}>{states[status]}</span>
           {editable && <div className="week-actions">

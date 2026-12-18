@@ -2,7 +2,7 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import { appDb, asAdmin, type Db, type Tx } from "../db/client";
 import * as s from "../db/schema";
 import { emptyTables, loadOrg } from "../db/store";
-import type { Tables, TimesheetStatus } from "../domain/model";
+import type { Org, Tables, TimesheetStatus } from "../domain/model";
 import { AccessError, requireAdmin, requireAssignee, type Access, type Session } from "./access";
 import { asWriter, audit, ValidationError } from "./catalog";
 import type { ProjectLabel } from "./queries";
@@ -15,7 +15,7 @@ import type { ProjectLabel } from "./queries";
 
 export type Seen = { id: string; version: number };
 
-type Reviewer = { orgId: string; name: string; orgName: string; timeZone: string; workingDays: number[] };
+type Reviewer = { orgId: string; name: string; orgName: string; timeZone: string; workingDays: number[]; deadlineDay: number; deadlineTime: number };
 type Detail = {
   memberId: string; name: string; teams: string[];
   projects: Record<string, ProjectLabel> | null;
@@ -23,7 +23,7 @@ type Detail = {
 };
 export type ReviewAccess = Access | {
   member: { id: string };
-  org: { id: string; policy: { workingDays: number[] } };
+  org: { id: string; policy: Pick<Org["policy"], "timeZone" | "workingDays" | "deadlineDay" | "deadlineTime"> };
   details: Detail[];
 };
 
@@ -42,7 +42,8 @@ export function asReviewer<T>(session: Session, db: Db, fn: (tx: Tx, t: Tables, 
   return asAdmin(db, session.memberId, async (tx) => {
     const account = await reviewer(tx);
     if (account) {
-      const org = { id: account.orgId, policy: { workingDays: account.workingDays } };
+      const { orgId: id, timeZone, workingDays, deadlineDay, deadlineTime } = account;
+      const org = { id, policy: { timeZone, workingDays, deadlineDay, deadlineTime } };
       return fn(tx, emptyTables(), { member: { id: session.memberId }, org, details: [] });
     }
     const t = await loadOrg(tx, session.memberId);

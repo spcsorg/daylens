@@ -5,7 +5,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useState, useTransition } from "react";
 import type { Me, QueueRow, TimesheetQueue, TimesheetReview } from "@/lib/data/queries";
 import { localDate } from "@/lib/domain/time";
-import { dayOfMonth, initials, monthName, shortDate, weekdayName, weekdayShort } from "@/lib/format";
+import { clock, dayOfMonth, initials, monthName, shortDate, weekdayName, weekdayShort } from "@/lib/format";
 import type { Period } from "@/lib/period";
 import { inTab, sentAt, timesheetFlags, type Tab } from "@/lib/tables";
 import { Dialog, Field, ToastView, useToast, type Toast } from "../../ui/controls";
@@ -63,6 +63,7 @@ export function TimesheetsScreen({ queue, review, problem, tab, week, timeZone, 
   const selected = selectable.filter((s) => picked.get(s.id) === s.version);
   const all = selectable.length > 0 && selected.length === selectable.length;
   const earlier = queue.waitingElsewhere[0];
+  const dueDay = localDate(queue.due, timeZone);
   const elsewhere = queue.waitingElsewhere.reduce((a, w) => a + w.count, 0);
   const close = () => router.replace(link({}), { scroll: false });
   const bulk = () =>
@@ -81,7 +82,7 @@ export function TimesheetsScreen({ queue, review, problem, tab, week, timeZone, 
         <div className="approval-head">
           <div className="grow">
             <h1 className="title">Approvals</h1>
-            <p className="subhead">Week of {dayOfMonth(week.from)} {monthName(week.from)}</p>
+            <p className="subhead">Week of {dayOfMonth(week.from)} {monthName(week.from)} · Due {weekdayShort(dueDay)} {shortDate(dueDay)}, {clock(queue.due, timeZone)}</p>
           </div>
           <Steps earlier={link({ date: week.earlier })} later={week.later && link({ date: week.later })} />
         </div>

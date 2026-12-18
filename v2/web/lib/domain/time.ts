@@ -44,6 +44,11 @@ export function mondayOf(date: string): string {
   return addDays(date, 1 - isoWeekday(date));
 }
 
+/** When the timesheet for the week starting on a Monday is due, under the firm's policy. */
+export function timesheetDue(policy: { timeZone: string; deadlineDay: number; deadlineTime: number }, weekStart: string): number {
+  return atLocalTime(addDays(weekStart, policy.deadlineDay - 1), policy.deadlineTime, policy.timeZone);
+}
+
 export function datesBetween(from: string, to: string): string[] {
   const out: string[] = [];
   for (let d = from; d <= to; d = addDays(d, 1)) out.push(d);

@@ -18,6 +18,7 @@ export type MemberInput = { role: Role; adminScope: "org" | "teams" | null; team
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const hhmm = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
 const days = (xs: number[]) => xs.map((d) => WEEKDAYS[d - 1]).join(", ");
+const deadline = (p: Policy) => `${p.deadlineDay > 7 ? "next " : ""}${WEEKDAYS[(p.deadlineDay - 1) % 7]} ${hhmm(p.deadlineTime)}`;
 const LAST_ADMIN = "Give another admin access to settings first.";
 
 function requireOwner(access: Access) {
@@ -47,8 +48,10 @@ function checkPolicy(input: Policy): Policy {
   const leaveTypes = input.leaveTypes.map((x) => x.trim()).filter((x) => x && !seen.has(x.toLowerCase()) && seen.add(x.toLowerCase()));
   if (!leaveTypes.length) errors.leaveTypes = "Keep at least one type of leave.";
   else if (leaveTypes.some((x) => x.length > 40)) errors.leaveTypes = "Keep each type under 40 characters.";
+  if (!Number.isInteger(input.deadlineDay) || input.deadlineDay < 1 || input.deadlineDay > 14) errors.deadlineDay = "Pick the day timesheets are due.";
+  if (!minute(input.deadlineTime) || input.deadlineTime === 24 * 60) errors.deadlineTime = "Pick the time timesheets are due.";
   if (Object.keys(errors).length) throw new ValidationError(errors);
-  return { timeZone, coreStart: input.coreStart, coreEnd: input.coreEnd, workingDays, leaveTypes };
+  return { timeZone, coreStart: input.coreStart, coreEnd: input.coreEnd, workingDays, leaveTypes, deadlineDay: input.deadlineDay, deadlineTime: input.deadlineTime };
 }
 
 /** Rebuilds every member's rollups from their blocks under the new policy, so core-hours coverage and local days follow it. */
@@ -77,6 +80,7 @@ export function updatePolicy(session: Session, input: Policy, db: Db = appDb()) 
       (old.coreStart !== next.coreStart || old.coreEnd !== next.coreEnd) && `core hours ${hhmm(old.coreStart)}–${hhmm(old.coreEnd)} to ${hhmm(next.coreStart)}–${hhmm(next.coreEnd)}`,
       days(old.workingDays) !== days(next.workingDays) && `working days ${days(old.workingDays)} to ${days(next.workingDays)}`,
       old.leaveTypes.join("|") !== next.leaveTypes.join("|") && `leave types ${old.leaveTypes.join(", ")} to ${next.leaveTypes.join(", ")}`,
+      deadline(old) !== deadline(next) && `timesheet deadline ${deadline(old)} to ${deadline(next)}`,
     ].filter((x): x is string => !!x);
     if (!changes.length) return;
     await tx.update(s.orgs).set({ policy: next }).where(eq(s.orgs.id, access.org.id));

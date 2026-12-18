@@ -24,6 +24,8 @@ export function seedTables(now: number, weeks = 4): Tables {
       coreEnd: ORG.coreEnd,
       workingDays: [1, 2, 3, 4, 5],
       leaveTypes: ["Annual leave", "Sick leave", "Study leave", "Compassionate leave"],
+      deadlineDay: 5,
+      deadlineTime: 18 * 60,
     },
     retention: { activityMonths: 13, timesheetYears: 7 },
   };

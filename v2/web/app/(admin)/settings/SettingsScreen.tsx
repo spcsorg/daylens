@@ -11,6 +11,7 @@ import { saveMember, savePolicy, setActive, type Result } from "./actions";
 type Notify = (t: Toast) => void;
 
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+const DUE_DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 const failed = (): Result => ({ ok: false, message: "Couldn’t save: Daylens didn’t answer. Try again." });
 const first = (name: string) => name.split(" ")[0];
 const hhmm = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
@@ -36,6 +37,8 @@ export function PolicyTab({ data }: { data: Settings }) {
   const [end, setEnd] = useState(hhmm(p.coreEnd));
   const [days, setDays] = useState(p.workingDays);
   const [types, setTypes] = useState(p.leaveTypes);
+  const [dueDay, setDueDay] = useState(p.deadlineDay);
+  const [dueTime, setDueTime] = useState(hhmm(p.deadlineTime));
   const [adding, setAdding] = useState<string | null>(null);
   const [result, setResult] = useState<Result | null>(null);
   const [busy, run] = useTransition();
@@ -44,7 +47,7 @@ export function PolicyTab({ data }: { data: Settings }) {
   const fields = result && !result.ok ? (result.fields ?? {}) : {};
   const off = !data.canEdit || busy;
   const recounts = timeZone !== p.timeZone || minutes(start) !== p.coreStart || minutes(end) !== p.coreEnd || [...days].sort().join() !== [...p.workingDays].sort().join();
-  const dirty = recounts || types.join("|") !== p.leaveTypes.join("|");
+  const dirty = recounts || types.join("|") !== p.leaveTypes.join("|") || dueDay !== p.deadlineDay || minutes(dueTime) !== p.deadlineTime;
 
   const addType = () => {
     const v = adding?.trim();
@@ -54,7 +57,7 @@ export function PolicyTab({ data }: { data: Settings }) {
 
   const save = () =>
     run(async () => {
-      const r = await savePolicy({ timeZone, coreStart: minutes(start), coreEnd: minutes(end), workingDays: days, leaveTypes: types }).catch(failed);
+      const r = await savePolicy({ timeZone, coreStart: minutes(start), coreEnd: minutes(end), workingDays: days, leaveTypes: types, deadlineDay: dueDay, deadlineTime: minutes(dueTime) }).catch(failed);
       setResult(r);
       if (!r.ok) return notify({ text: r.message, error: true });
       notify({ text: recounts ? "Saved. Core-hours coverage is recounted on every screen" : "Saved" });
@@ -90,6 +93,24 @@ export function PolicyTab({ data }: { data: Settings }) {
                   {w}
                 </button>
               ))}
+            </span>
+          </Row>
+        </div>
+      </div>
+      <div>
+        <p className="settings-heading">Timesheets</p>
+        <div className="settings-card">
+          <Row label="Due" detail="When each week’s timesheet is due, in the firm’s time zone. Late ones can still be sent." error={fields.deadlineDay ?? fields.deadlineTime}>
+            <span className="toolbar">
+              <select className="field small" style={{ width: 170 }} value={dueDay} disabled={off} aria-label="Day timesheets are due" onChange={(e) => setDueDay(Number(e.target.value))}>
+                <optgroup label="The same week">
+                  {DUE_DAYS.map((d, i) => <option key={d} value={i + 1}>{d}</option>)}
+                </optgroup>
+                <optgroup label="The week after">
+                  {DUE_DAYS.map((d, i) => <option key={d} value={i + 8}>{d} after</option>)}
+                </optgroup>
+              </select>
+              <input className="field small" style={{ width: 120 }} type="time" step={300} value={dueTime} disabled={off} aria-label="Time timesheets are due" onChange={(e) => setDueTime(e.target.value)} />
             </span>
           </Row>
         </div>
@@ -142,7 +163,7 @@ export function PolicyTab({ data }: { data: Settings }) {
         <div className="toolbar">
           {recounts && <span className="muted" style={{ font: "var(--caption)" }}>Saving recounts core-hours coverage for every day Daylens still has activity for.</span>}
           <span className="grow" />
-          <button type="button" className="btn quiet small" disabled={!dirty || busy} onClick={() => { setTimeZone(p.timeZone); setStart(hhmm(p.coreStart)); setEnd(hhmm(p.coreEnd)); setDays(p.workingDays); setTypes(p.leaveTypes); setResult(null); }}>
+          <button type="button" className="btn quiet small" disabled={!dirty || busy} onClick={() => { setTimeZone(p.timeZone); setStart(hhmm(p.coreStart)); setEnd(hhmm(p.coreEnd)); setDays(p.workingDays); setTypes(p.leaveTypes); setDueDay(p.deadlineDay); setDueTime(hhmm(p.deadlineTime)); setResult(null); }}>
             Undo changes
           </button>
           <button type="submit" className="btn primary small" disabled={!dirty || busy} aria-busy={busy}>

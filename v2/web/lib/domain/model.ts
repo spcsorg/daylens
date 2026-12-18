@@ -14,7 +14,8 @@ export type Org = {
   shortName: string;
   domains: string[];
   entraTenantId?: string | null;
-  policy: { timeZone: string; coreStart: number; coreEnd: number; workingDays: number[]; leaveTypes: string[] };
+  /** Timesheets are due on deadlineDay, the week's Monday being 1 and the Sunday after 14, at deadlineTime minutes after local midnight. */
+  policy: { timeZone: string; coreStart: number; coreEnd: number; workingDays: number[]; leaveTypes: string[]; deadlineDay: number; deadlineTime: number };
   retention: { activityMonths: number; timesheetYears: number };
 };
 

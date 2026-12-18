@@ -2,21 +2,22 @@ import { and, eq, sql } from "drizzle-orm";
 import { appDb, asAdmin, type Db, type Tx } from "../db/client";
 import { members } from "../db/schema";
 import type { Role, TimesheetStatus } from "../domain/model";
-import { addDays, isoWeekday } from "../domain/time";
+import { addDays, isoWeekday, timesheetDue } from "../domain/time";
 import { AccessError, type Session } from "./access";
 import { validDate, ValidationError } from "./catalog";
 
 export type WeekLine = { date: string; projectId: string; hours: number; description: string };
 export type WeekInput = { weekStart: string; version: number; submit: boolean; lines: WeekLine[] };
 export type MyWeek = {
-  name: string; orgName: string; role: Role; timeZone: string; weekStart: string;
+  name: string; orgName: string; role: Role; timeZone: string; weekStart: string; due: number;
   id: string | null; version: number; status: TimesheetStatus; reviewNote: string | null;
   projects: { id: string; name: string; code: string; clientId: string; clientName: string; billable: boolean; dates: string[] }[];
   tracked: { date: string; seconds: number; unassignedSeconds: number }[];
   lines: WeekLine[];
 };
 
-type Snapshot = Omit<MyWeek, "tracked"> & {
+type Snapshot = Omit<MyWeek, "tracked" | "due"> & {
+  deadlineDay: number; deadlineTime: number;
   activity: { date: string; seconds: number; projectId: string | null; description: string | null }[];
 };
 
@@ -37,7 +38,7 @@ function checkMonday(day: string) {
 async function read(tx: Tx, weekStart?: string): Promise<MyWeek> {
   const { rows } = await tx.execute<{ week: Snapshot | null }>(sql`select app_my_week(${weekStart ?? null}::date) as week`);
   if (!rows[0]?.week) throw new AccessError("You need an active work account to open your week.");
-  const { activity, ...week } = rows[0].week;
+  const { activity, deadlineDay, deadlineTime, ...week } = rows[0].week;
   const tracked = Array.from({ length: 7 }, (_, day) => ({ date: addDays(week.weekStart, day), seconds: 0, unassignedSeconds: 0 }));
   for (const day of tracked) {
     const rows = activity.filter((a) => a.date === day.date);
@@ -66,7 +67,7 @@ async function read(tx: Tx, weekStart?: string): Promise<MyWeek> {
       });
     }
   }
-  return { ...week, tracked };
+  return { ...week, tracked, due: timesheetDue({ timeZone: week.timeZone, deadlineDay, deadlineTime }, week.weekStart) };
 }
 
 /** A week without a saved sheet is a live draft. A saved sheet keeps the employee's edits as new blocks arrive. */
