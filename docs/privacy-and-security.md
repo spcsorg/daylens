@@ -9,7 +9,6 @@ This document describes the finished product. Where a promise isn't built yet, i
 - **Not notarized, macOS only.** The app is signed with a local identity, so macOS asks the user to choose Open Anyway the first time. Updates are off; new versions come from GitHub releases. The Windows package builds and passes certification in CI, but it hasn't been submitted to the Store or tested on a Windows 11 client ([Windows Store package](operations/windows-store.md)).
 - **No personal beta analytics.** Enterprise deployments can enable the product events described below.
 - **No Daylens AI and no billing.** Settings › AI offers Claude, ChatGPT, Anthropic API key or No AI. For subscriptions the installed command handles sign-in and credentials. No AI keeps Ask local and hours as facts, even with a key saved. See [configuration limits](engine.md#using-a-subscription).
-- **No log of what was sent to AI yet.** Settings doesn't show it in the beta.
 - **The record isn't encrypted by Daylens.** On macOS it's a database in the user's Library folder, in a folder only the user's account can open; Daylens makes it owner-only and tightens it on every start. Other accounts on the computer can't open it; any program running as the user can. With FileVault on, macOS encrypts it at rest. On Windows the folder isn't tightened (`v2/capture/store.ts:296`): it keeps the access the user profile gives it, so the user, local administrators and any program running as the user can read it, and only BitLocker encrypts it at rest.
 - **No commits, calendar, screenshots or audio.** None of these are recorded yet, and the hour writer receives none of them.
 - **Browser history is read on macOS only.** On Windows, pages come only from the Daylens browser extension. Linux records nothing yet: it has no capture helper.
@@ -72,7 +71,7 @@ The queue keeps each pending change until the server confirms its revision. Dele
 - Retention: how long history is kept.
 - Delete the last ten minutes, an hour, a day, a range, or everything. Deletion reaches observations, hours, the search index, Ask answers that cited the material, and day notes (day notes aren't built yet). Tombstones stop deleted material from being imported again.
 - Disconnect any assistant.
-- Settings shows what was sent to AI and when, and every read by each assistant. **Partly built:** Settings › Assistants shows assistant reads and requests, and each Ask question with its time. No log shows what was sent to write each hour.
+- Settings shows what was sent to AI and when, and every read by each assistant. Settings › AI lists the last 50 sends the AI answered, newest first: each hour sent for its summary and each Ask question (a follow-up's rewrite is part of its question's row), with where it went (Claude, ChatGPT or the Anthropic API) and when. It is read from the usage ledger (`v2/app/reader/settings.ts`), so it keeps what left the computer after the hour or question is deleted, showing only "A question in Ask Daylens" once the question itself is gone. Settings › Assistants shows assistant reads and requests. **Not built yet:** a send that fails before the provider reports usage (a timeout, a dropped connection, a Claude Code or Codex run that ends early) isn't listed, and Enterprise Account doesn't show the list.
 - Answer what an assistant asks to change: delete, resume, record an app again, correct an hour, or change retention. Nothing happens without a yes.
 
 ## Security requirements
@@ -190,4 +189,4 @@ Daylens has no embedding store.
 | Enterprise error reports | Fixed failure category, severity, random event ID and time, plus desktop version and process exit reason when available. No exception text, stacks or memory dumps. | Sentry | Only when [configured separately](operations/windows-enterprise.md#enterprise-error-reports) for the desktop or web deployment. A sudden shutdown can prevent delivery. | `v2/app/shared/crashReports.ts`, `v2/app/main/main.ts`, `v2/web/instrumentation-client.ts`, `v2/web/instrumentation.ts`, `v2/web/lib/serverFailures.ts` |
 | Website waitlist | An email address, platform and signup source, from the marketing site, not the app | Resend | When someone joins the waitlist | `apps/site/app/api/waitlist/route.ts:4,72-80` |
 
-Nothing else leaves the computer. **Not built yet:** a log in Settings of what was sent to AI and when.
+Nothing else leaves the computer.

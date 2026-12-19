@@ -2,7 +2,7 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import type { RecordingView, ShellState } from '../../../../shared/types.ts'
 import { Button } from '../../ui/controls.tsx'
-import { AiTab } from './AiTab.tsx'
+import { AiTab, SentToAi } from './AiTab.tsx'
 import { AssistantsTab } from './AssistantsTab.tsx'
 import { GeneralTab } from './GeneralTab.tsx'
 import { RecordingTab } from './RecordingTab.tsx'
@@ -60,7 +60,12 @@ export function Settings({ shell, rec }: { shell: ShellState | null; rec: Record
               {tab === 'recording' && <RecordingTab shell={shell} rec={rec} onDeleted={setDone} />}
               {tab === 'general' && <GeneralTab shell={shell} />}
               {tab === 'assistants' && <AssistantsTab />}
-              {tab === 'ai' && <AiTab />}
+              {tab === 'ai' && (
+                <>
+                  <AiTab />
+                  <SentToAi />
+                </>
+              )}
             </>
           )}
         </div>

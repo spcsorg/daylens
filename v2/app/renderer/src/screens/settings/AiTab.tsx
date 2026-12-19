@@ -1,7 +1,9 @@
 // Settings › AI: which AI writes hourly summaries and answers Ask Daylens, and the person's own Anthropic key.
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import type { AiProvider, AiProviders, Subscription } from '../../../../shared/ai.ts'
-import { act } from '../../lib/api.ts'
+import type { AiSend } from '../../../../shared/settings.ts'
+import { act, useQuery } from '../../lib/api.ts'
+import { dateKey, dayMonth, hourLabel, seenAt } from '../../lib/format.ts'
 import { Button } from '../../ui/controls.tsx'
 import { Icon } from '../../ui/Icon.tsx'
 import { FOLD, foldDelays } from '../../ui/keyFold.ts'
@@ -24,6 +26,32 @@ export function useOpenPrivacy(): () => void {
     void act({ a: 'open_url', url: PRIVACY_URL })
       .catch(() => null)
       .then((r) => r?.ok || toast({ text: 'Daylens couldn’t open the privacy policy. Try again.', error: true }))
+}
+
+const SENT_TO: Record<string, string> = { 'claude-cli': 'Claude', codex: 'ChatGPT', anthropic: 'Anthropic API' }
+
+function sentText(s: AiSend): string {
+  if (s.kind === 'answer') return s.question ? `Ask Daylens: ${s.question}` : 'A question in Ask Daylens'
+  if (s.hour_start_wall_ms === null) return 'An hour, for its summary'
+  const day = dateKey(new Date(s.hour_start_wall_ms))
+  return `Summary of the ${hourLabel(s.hour_start_wall_ms)} hour${day === dateKey(new Date(s.at_wall_ms)) ? '' : ` on ${dayMonth(day)}`}`
+}
+
+/** What was sent to AI and when, newest first: each hour's summary and each answer in Ask Daylens. */
+export function SentToAi() {
+  const { data, error } = useQuery({ q: 'ai_sent' }, { live: true })
+  if (error) return <p className="settings-problem">Daylens couldn’t load what was sent to AI. Close Settings and open it again.</p>
+  if (!data?.length) return null
+  return (
+    <div>
+      <h2 className="settings-heading">Sent to AI</h2>
+      <div className="settings-card">
+        {data.map((s) => (
+          <Row key={s.id} label={sentText(s)} detail={`${SENT_TO[s.provider] ?? s.provider} · ${seenAt(s.at_wall_ms)}`} />
+        ))}
+      </div>
+    </div>
+  )
 }
 
 const still = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
