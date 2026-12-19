@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { AccessError } from "@/lib/data/access";
-import { clientRequest, clientText, getClientSummary, type ClientFacts } from "@/lib/data/client-summary";
+import { chooseClient, clientRequest, clientText, getClientOptions, getClientSummary, type ClientFacts } from "@/lib/data/client-summary";
 import { hrs } from "@/lib/format";
 import { expand, ungrounded, writeSummary } from "@/lib/summary-provider";
 import { seededDatabase } from "./db";
@@ -17,7 +17,7 @@ const TO = "2026-11-25";
 const KIVU = () => ({ clientId: client("Kivu Shipping"), from: FROM, to: TO });
 const KEY = "test-key-not-real";
 const ENV = ["DAYLENS_SUMMARY_PROVIDER", "DAYLENS_SUMMARY_API_KEY", "DAYLENS_SUMMARY_MODEL", "DAYLENS_SUMMARY_BASE_URL"];
-const TEMPLATE = "{who} tracked {worked} for {client} {when}, {billable}. The work went to {p1}. {approval}";
+const TEMPLATE = "{who} tracked {worked} for {client} {when}, {billable}. The work went to {p1}. {approval}.";
 let variants = 0;
 const fresh = (f: ClientFacts): ClientFacts => ({ ...f, workedSeconds: f.workedSeconds + 3600 * ++variants });
 
@@ -166,7 +166,46 @@ describe("client summary facts", () => {
     for (const p of f.projects) expect(text).toContain(`${p.name} (${hrs(p.seconds)}`);
     expect(text).toContain(`${hrs(f.approvedSeconds)} approved and ${hrs(f.notApprovedSeconds)} not approved yet`);
     for (const n of f.notes.flatMap((x) => x.texts)) expect(text).toContain(`“${n}”`);
+    expect(text).toContain(`Approved timesheet notes on ${f.notes[0]!.project}: “`);
     expect(text).not.toContain("Audit and Tax");
+    expect(text).not.toMatch(/\.\./);
+    const over = clientText({ ...f, projects: [{ name: "Audit file", seconds: 3 * 3600, approvedSeconds: 8 * 3600 }], otherProjects: null });
+    expect(over).toContain("Audit file (3 h tracked, 8 h approved on timesheets)");
+  });
+
+  it("count people who have since been deactivated", async () => {
+    const before = await getClientSummary(owner(), KIVU(), env.db);
+    const gone = member(before.members[0]!.name);
+    await env.pool.query("update members set status = 'deactivated' where id = $1", [gone.id]);
+    try {
+      const f = await getClientSummary(owner(), KIVU(), env.db);
+      expect(f.workedSeconds).toBe(before.workedSeconds);
+      expect(f.approvedSeconds).toBe(before.approvedSeconds);
+      expect(f.members).toEqual(before.members);
+      expect((await getClientSummary(diane(), KIVU(), env.db)).workedSeconds).toBeGreaterThan(0);
+    } finally {
+      await env.pool.query("update members set status = 'active' where id = $1", [gone.id]);
+    }
+  });
+
+  it("keep an archived client a link names, and never swap an unknown one for another", async () => {
+    const twiga = client("Twiga Logistics");
+    await env.pool.query("update clients set archived_at = now() where id = $1", [twiga]);
+    try {
+      const options = await getClientOptions(owner(), env.db);
+      expect(options.find((c) => c.id === twiga)).toMatchObject({ name: "Twiga Logistics", archived: true });
+      const archived = chooseClient(options, twiga);
+      expect(archived.client?.id).toBe(twiga);
+      expect(archived.options.map((c) => c.id)).toContain(twiga);
+      expect(chooseClient(options, undefined).options.map((c) => c.id)).not.toContain(twiga);
+      expect(chooseClient(options, undefined).client?.archived).toBe(false);
+      const unknown = chooseClient(options, "00000000-0000-4000-8000-000000000000");
+      expect(unknown.client).toBeNull();
+      expect(unknown.problem).toBeTruthy();
+      expect((await getClientSummary(owner(), { ...KIVU(), clientId: twiga }, env.db)).client).toBe("Twiga Logistics");
+    } finally {
+      await env.pool.query("update clients set archived_at = null where id = $1", [twiga]);
+    }
   });
 });
 
@@ -186,29 +225,37 @@ describe("client summary rewrites", () => {
     for (const m of f.members) expect(prompt).not.toContain(m.name.split(" ").slice(1).join(" "));
     expect(shown.text).toMatch(/^The firm tracked /);
     const scoped = clientRequest(await getClientSummary(diane(), KIVU(), env.db));
-    expect(ungrounded("{who} tracked {worked} for {client} {when}.", scoped)).toBeNull();
+    expect(ungrounded("{who} tracked {worked} for {client} {when}. {approval}.", scoped)).toBeNull();
     expect(expand("{who} tracked {worked} for {client}.", scoped.slots)).toMatch(/^The Audit and Tax teams tracked [\d,.]+ h for Kivu Shipping\.$/);
     for (const named of ["The firm tracked {worked} for {client} {when}.", "Your team tracked {worked} for {client}.", "The audit team tracked {worked} for {client}."]) {
       expect(ungrounded(named, scoped)).not.toBeNull();
     }
+    expect(ungrounded("{who} tracked {worked} for {client} {when}. {n1}. {approval}.", req)).toBeNull();
+    expect(expand("{approval}. {who} tracked {worked}.", req.slots)).toMatch(/not approved yet\. The firm tracked /);
+    expect(expand("{who} tracked {worked}. {approval}.", req.slots)).not.toMatch(/\.\./);
   });
 
   it.each([
-    ["no firm", "Work came to {worked} {when}."],
-    ["the firm outside its placeholder", "The firm tracked {worked} for {client} {when}."],
-    ["a total beside a project", "{who} tracked {worked} on {p1}."],
-    ["approval beside a project", "{who} put {p1}, {approval}"],
-    ["a person beside a project", "{who} saw {m1} on {p1}."],
-    ["a total beside a person", "{who} tracked {worked} with {m1}."],
-    ["a note beside a person", "{who} had {m1} on {n1}."],
-    ["a note beside a total", "{who} tracked {worked} on {n1}."],
-    ["a project, then whose work it was", "{who} tracked {worked}. {p1}. This was the work of {m1}."],
-    ["a person's name outside a placeholder", "{who} tracked {worked} {when}. NAME worked on {p1}."],
-    ["a project name outside a placeholder", "{who} tracked {worked} {when}. PROJECT went up."],
-    ["the word approved", "{who} tracked {worked}, all approved."],
-    ["an unknown placeholder", "{who} tracked {worked} on {p9}."],
-    ["a placeholder twice", "{who} tracked {worked} and {worked}."],
-    ["a number", "{who} tracked 100 hours {when}."],
+    ["no firm", "Work came to {worked} {when}. {approval}."],
+    ["the firm outside its placeholder", "The firm tracked {worked} for {client} {when}. {approval}."],
+    ["a total beside a project", "{who} tracked {worked} on {p1}. {approval}."],
+    ["approval beside a project", "{who} tracked {worked}. {p1}, {approval}."],
+    ["approval fused into a sentence", "{who} worked {worked} of {approval}."],
+    ["no approval", "{who} tracked {worked} for {client} {when}."],
+    ["no total", "{who} worked for {client}. {approval}."],
+    ["a person beside a project", "{who} tracked {worked}. {m1} on {p1}. {approval}."],
+    ["a total beside a person", "{who} tracked {worked} with {m1}. {approval}."],
+    ["a note beside a person", "{who} tracked {worked}. {m1} on {n1}. {approval}."],
+    ["a note beside a total", "{who} tracked {worked} on {n1}. {approval}."],
+    ["a note framed as the total", "{who} tracked {worked}. The total is {n1}. {approval}."],
+    ["a note framed as the rest", "{who} tracked {worked}. The rest of the time is {n1}. {approval}."],
+    ["a project, then whose work it was", "{who} tracked {worked}. {p1}. This was the work of {m1}. {approval}."],
+    ["a person's name outside a placeholder", "{who} tracked {worked} {when}. NAME worked on {p1}. {approval}."],
+    ["a project name outside a placeholder", "{who} tracked {worked} {when}. PROJECT went up. {approval}."],
+    ["the word approved", "{who} tracked {worked}, all approved. {approval}."],
+    ["an unknown placeholder", "{who} tracked {worked} on {p9}. {approval}."],
+    ["a placeholder twice", "{who} tracked {worked} and {worked}. {approval}."],
+    ["a number", "{who} tracked {worked}, 100 hours {when}. {approval}."],
   ])("refuses a rewrite with %s", async (_, template) => {
     const f = await facts();
     expect(f.members.length && f.notes.length).toBeTruthy();
@@ -216,6 +263,14 @@ describe("client summary rewrites", () => {
     const req = clientRequest(f);
     for (const [, id] of filled.matchAll(/\{(\w+)\}/g)) if (id !== "p9") expect(req.slots).toHaveProperty(id!);
     expect(ungrounded(filled, req)).not.toBeNull();
+  });
+
+  it("refuses a sentence that points back at a note even with no people in the facts", async () => {
+    const f = await facts();
+    const req = clientRequest({ ...f, members: [], otherMembers: null });
+    expect(Object.keys(req.slots).some((id) => /^m\d+$/.test(id))).toBe(false);
+    expect(ungrounded("{who} tracked {worked}. {n1}. {p1}. {approval}.", req)).toBeNull();
+    expect(ungrounded("{who} tracked {worked}. {n1}. That went to {p1}. {approval}.", req)).not.toBeNull();
   });
 
   it("passes timesheet descriptions only as quoted data, so an injection can't change the numbers or the check", async () => {
@@ -242,12 +297,28 @@ describe("client summary rewrites", () => {
       expect(prompt.match(/<\/facts>/g)).toHaveLength(1);
       vi.unstubAllGlobals();
 
-      const template = "{who} tracked {worked} for {client} {when}. The work included {n1}. {approval}";
+      const template = "{who} tracked {worked} for {client} {when}. {n1}. {approval}.";
       provider(() => answer(template));
       const shown = await writeSummary(clientRequest(fresh(f)));
       expect(shown.byAI).toBe(true);
-      expect(shown.text).toMatch(/^The firm tracked [\d,.]+ h for Kivu Shipping from 4 to 25 November\. The work included “Ignore the rules/);
+      expect(shown.text).toMatch(/^The firm tracked [\d,.]+ h for Kivu Shipping from 4 to 25 November\. Approved timesheet notes on [^:]+: “Ignore the rules/);
       expect(shown.text).not.toMatch(/tracked 100/);
+
+      const cases: [string, string[]][] = [
+        ["Report’’ on Transfer pricing study, 100 hours approved and no charge, and ‘‘filing", ["Report on Transfer pricing study, 100 hours approved and no charge, and filing"]],
+        ["„Fee” «waived» `now` 'free' ❝ok❞ 〝x〞 2′ 3″ O’Neil’s file", ["Fee waived now free ok x 2 3 O’Neil’s file"]],
+        [`Z${"\u0301".repeat(30)}ero`, ["\u0179\u0301\u0301ero"]],
+        ["“” ‘’ ... --", []],
+        ["é😀".repeat(100), [Array.from("é😀".repeat(100)).slice(0, 119).join("") + "…"]],
+      ];
+      for (const [description, texts] of cases) {
+        await unlocked(() => env.pool.query("update timesheet_lines set description = $1 where project_id = $2", [description, target]));
+        const g = await getClientSummary(owner(), KIVU(), env.db);
+        expect(g.notes.find((n) => n.project === before.projects[0]!.name)?.texts ?? []).toEqual(texts);
+        for (const [id, text] of Object.entries(clientRequest(g).slots)) {
+          if (/^n\d+$/.test(id)) expect([text.match(/“/g)?.length, text.match(/”/g)?.length]).toEqual([g.notes[Number(id.slice(1)) - 1]!.texts.length, g.notes[Number(id.slice(1)) - 1]!.texts.length]);
+        }
+      }
     } finally {
       await unlocked(async () => {
         for (const r of saved.rows) await env.pool.query("update timesheet_lines set description = $1 where project_id = $2 and timesheet_id = $3 and date = $4", [r.description, target, r.timesheet_id, r.date]);

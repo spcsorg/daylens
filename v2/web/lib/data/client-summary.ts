@@ -6,7 +6,7 @@ import { loadOrg, loadRollups } from "../db/store";
 import { datesBetween, mondayOf } from "../domain/time";
 import { dayOfMonth, hrs, monthName } from "../format";
 import type { Slots, SummaryRequest } from "../summary-provider";
-import { AccessError, membersInScope, requireAdmin, type Session } from "./access";
+import { AccessError, requireAdmin, type Session } from "./access";
 import { ValidationError, validDate } from "./catalog";
 import { count, first, list, scopeName, sharedFirstNames, upper } from "./digest";
 
@@ -56,10 +56,23 @@ export function rangeProblem(from: unknown, to: unknown): string | null {
   return null;
 }
 
-/** A timesheet description kept as data: one line, without braces or angle brackets that could pass for a placeholder or a tag. */
+const QUOTES = /[\p{Pi}\p{Pf}„‚‟❝❞〝〞′″`'"]/gu;
+/**
+ * A timesheet description kept as data, to sit inside the quotes the server adds: one line, with no braces or angle brackets that
+ * could pass for a placeholder or a tag, no quote marks that could close those quotes (an apostrophe stays between two letters),
+ * no long runs of combining marks, and something to read.
+ */
 function note(text: string) {
-  const line = text.normalize("NFKC").replace(/[\p{C}{}<>“”"]/gu, " ").replace(/\s+/g, " ").trim();
-  return line.length > NOTE_CHARS ? `${line.slice(0, NOTE_CHARS - 1).trimEnd()}…` : line;
+  const line = text
+    .normalize("NFKC")
+    .replace(/[\p{C}{}<>]/gu, " ")
+    .replace(QUOTES, (c: string, at: number, all: string) => (c === "’" && /\p{L}/u.test(all[at - 1] ?? "") && /\p{L}/u.test(all[at + 1] ?? "") ? c : " "))
+    .replace(/(\p{M}{2})\p{M}+/gu, "$1")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!/[\p{L}\p{N}]/u.test(line)) return "";
+  const chars = Array.from(line);
+  return chars.length > NOTE_CHARS ? `${chars.slice(0, NOTE_CHARS - 1).join("").trimEnd()}…` : line;
 }
 
 const bySize = <T extends Hours>(a: T, b: T) => b.seconds - a.seconds || a.name.localeCompare(b.name, "en");
@@ -79,7 +92,10 @@ export async function getClientSummary(session: Session, args: { clientId: strin
     if (access.teamIds?.length === 0) throw new AccessError("You don’t look after any teams yet");
     const client = t.clients.find((c) => c.id === args.clientId && c.orgId === org.id);
     if (!client) throw new AccessError("That client doesn’t exist");
-    const members = membersInScope(t, access);
+    // People who have since left still count: last month's bill includes their time.
+    const teamIds = access.teamIds;
+    const inTeams = teamIds && new Set(t.teamMembers.filter((r) => teamIds.includes(r.teamId)).map((r) => r.memberId));
+    const members = t.members.filter((m) => m.orgId === org.id && (!inTeams || inTeams.has(m.id)));
     const ids = members.map((m) => m.id);
     const projects = new Map(t.projects.filter((p) => p.clientId === client.id).map((p) => [p.id, p.name]));
     await loadRollups(tx, t, org.id, from, to, ids);
@@ -132,7 +148,7 @@ export async function getClientSummary(session: Session, args: { clientId: strin
       const texts = [...(described.get(id) ?? [])].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "en")).slice(0, NOTES).map(([text]) => text);
       return texts.length ? [{ project: p.name, texts }] : [];
     });
-    const teams = access.teamIds;
+    const teams = teamIds;
 
     return {
       key: `client:${org.id}:${teams?.join(",") ?? "firm"}:${client.id}:${from}:${to}`,
@@ -173,7 +189,10 @@ function slots(f: ClientFacts): Slots {
     s.billable = Math.round(f.billableSeconds / 360) ? `${hrs(f.billableSeconds)} of it billable` : "none of it billable";
   }
   let n = 0;
-  for (const p of f.projects) s[`p${++n}`] = `${p.name} (${hrs(p.seconds)}, ${p.approvedSeconds ? `${hrs(p.approvedSeconds)} approved` : "none approved yet"})`;
+  for (const p of f.projects) {
+    const approved = p.approvedSeconds > p.seconds ? `${hrs(p.seconds)} tracked, ${hrs(p.approvedSeconds)} approved on timesheets` : `${hrs(p.seconds)}, ${p.approvedSeconds ? `${hrs(p.approvedSeconds)} approved` : "none approved yet"}`;
+    s[`p${++n}`] = `${p.name} (${approved})`;
+  }
   if (f.otherProjects) s[`p${++n}`] = `${count(f.otherProjects.count, "other project")} (${hrs(f.otherProjects.seconds)})`;
   n = 0;
   for (const m of f.members) s[`m${++n}`] = `${name(m.name)} (${hrs(m.seconds)})`;
@@ -181,9 +200,9 @@ function slots(f: ClientFacts): Slots {
   const onSheets = f.approvedSeconds + f.notApprovedSeconds;
   if (onSheets) {
     const split = f.notApprovedSeconds ? `${hrs(f.approvedSeconds)} approved and ${hrs(f.notApprovedSeconds)} not approved yet` : "all of it approved";
-    s.approval = `Timesheets for these days hold ${hrs(onSheets)} for ${f.client}: ${split}.`;
-  } else if (s.worked) s.approval = "None of these hours are on a timesheet yet.";
-  f.notes.forEach((x, i) => (s[`n${i + 1}`] = `${list(x.texts.map((text) => `“${text}”`))} on ${x.project}`));
+    s.approval = `Timesheets for these days hold ${hrs(onSheets)} for ${f.client}: ${split}`;
+  } else if (s.worked) s.approval = "None of these hours are on a timesheet yet";
+  f.notes.forEach((x, i) => (s[`n${i + 1}`] = `Approved timesheet notes on ${x.project}: ${list(x.texts.map((text) => `“${text}”`))}`));
   return s;
 }
 
@@ -200,9 +219,8 @@ export function clientText(f: ClientFacts): string {
     out.push(`By project: ${list(all(s, "p"))}.`);
     out.push(`By person: ${list(all(s, "m"))}.`);
   }
-  if (s.approval) out.push(s.approval);
-  const notes = all(s, "n");
-  if (notes.length) out.push(`Approved timesheets describe the work as ${list(notes)}.`);
+  for (const n of all(s, "n")) out.push(`${n}.`);
+  if (s.approval) out.push(`${s.approval}.`);
   if (f.scope) out.push(`This counts only ${s.who}${s.who!.endsWith("s") ? "’" : "’s"} time.`);
   return out.join(" ");
 }
@@ -214,7 +232,30 @@ export function clientRequest(f: ClientFacts): SummaryRequest {
     about: "Write about the work {who} did for {client}, for a bill, naming them only through those placeholders.",
     names: [],
     subject: "who",
+    required: ["worked", "approval"].filter((id) => id in slots(f)),
+    sentences: 6,
+    maxChars: 1400,
     slots: slots(f),
     fallback: clientText(f),
   };
+}
+
+export type ClientOption = { id: string; name: string; archived: boolean };
+
+/** Every client in the org, archived ones too, for the page's picker. */
+export function getClientOptions(session: Session, db: Db = appDb()): Promise<ClientOption[]> {
+  return asAdmin(db, session.memberId, async (tx) => {
+    const t = await loadOrg(tx, session.memberId);
+    const { org } = requireAdmin(t, session);
+    return t.clients.filter((c) => c.orgId === org.id).map((c) => ({ id: c.id, name: c.name, archived: !!c.archivedAt })).sort((a, b) => a.name.localeCompare(b.name, "en"));
+  });
+}
+
+/** The client a link asks for, archived or not, and never another in its place; with none asked for, the first active one. */
+export function chooseClient(options: ClientOption[], requested?: string) {
+  const active = options.filter((c) => !c.archived);
+  if (!requested) return { client: active[0] ?? null, options: active };
+  const client = options.find((c) => c.id === requested) ?? null;
+  if (!client) return { client, options: active, problem: "That client isn’t in Daylens. Pick one from the list." };
+  return { client, options: client.archived ? [...active, client] : active };
 }

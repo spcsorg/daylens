@@ -270,6 +270,8 @@ describe("digest rewrites", () => {
     const req = digestRequest(f);
     expect(req.slots.overdue).toBeDefined();
     expect(ungrounded("{who} logged {worked} {when}. {overdue}", req)).toBeNull();
+    expect(expand("{overdue} {who} logged {worked}.", req.slots)).toMatch(/others\. The firm logged /);
+    expect(expand("{overdue}.", req.slots)).not.toMatch(/\.\./);
     expect(ungrounded("{who} logged {worked} {when}. {overdue} They logged {unassigned}.", req)).not.toBeNull();
     expect(ungrounded("{who} logged {worked} {when}. {overdue}. They also had {unassigned}.", req)).not.toBeNull();
   });

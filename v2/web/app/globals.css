@@ -166,7 +166,7 @@ a.stat:hover { background: var(--bg-hover); }
 .stack { display: flex; flex-direction: column; gap: var(--space-24); }
 .overview-links { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: var(--space-16); }
 .overview .panel { overflow-x: auto; }
-.digest { font: var(--lede-serif); color: var(--text); max-width: 860px; margin-bottom: var(--space-32); }
+.digest { font: var(--lede-serif); color: var(--text); max-width: 860px; margin-bottom: var(--space-32); overflow-wrap: anywhere; }
 .digest a { text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 3px; }
 .digest a:hover { text-decoration-color: var(--text); }
 .digest-by { display: block; margin-top: var(--space-8); font: var(--caption); color: var(--text-3); }
