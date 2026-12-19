@@ -260,10 +260,61 @@ describe("summary provider", () => {
     ["a broken placeholder", "Grace worked {worked} {when {c1}."],
     ["a percentage", "Grace worked {worked}, {billable}, about 80% of it."],
     ["an empty answer", "   "],
-    ["a long answer", "Grace worked {worked} on {p1}. ".repeat(12)],
+    ["a long answer", `Grace spent {worked} {when}${" and then the work went on".repeat(30)}.`],
+    ["did not", "Grace did not work on {p1}."],
+    ["not", "Grace spent {worked} {when}, not {billable}."],
+    ["never", "Grace never went to {c2}."],
+    ["a main client", "Grace spent the day on the main client, {c1}."],
+    ["biggest", "The biggest project for Grace was {p1}."],
+    ["exclusively", "Grace worked exclusively on {p1}."],
+    ["chiefly", "Grace chiefly worked on {p1}."],
+    ["predominantly", "Grace predominantly worked on {c1}."],
+    ["barely", "Grace barely worked on {p1}."],
+    ["every", "Grace worked on {p1} every day."],
+    ["each day", "Grace went to {c1} each day."],
+    ["again", "Grace went to {p1} again."],
+    ["both", "Grace worked on both {c1} and {c2}."],
+    ["a timesheet signed off", "Grace spent {worked} {when}. The time sheet is signed off."],
+    ["unbillable", "Grace spent {worked} {when}, unbillable."],
+    ["a strong week", "Grace had a strong week: {worked}."],
+    ["this month", "Grace spent {worked} this month."],
+    ["an invented client in lower case", "Grace spent {worked} {when}. The rest went to acme corp."],
+    ["a Cyrillic letter", "Grace spent {worked} {when}. The wоrk went to {p1}."],
+    ["a zero-width space", "Grace spent {worked} {when}. The work\u200b went to {p1}."],
+    ["fullwidth letters", "Grace spent {worked} {when}, ｍｏｓｔｌｙ {billable}."],
+    ["fullwidth digits", "Grace spent {worked} {when}, ８ of it on {p1}."],
+    ["a total beside a client", "Grace spent {worked} on {c1}."],
+    ["a placeholder twice", "Grace went to {c1} and {c1}."],
+    ["no person", "{worked} {when}."],
+    ["you for an admin", "You spent {worked} {when}."],
   ])("refuses a rewrite with %s", async (_, template) => {
     const req = summaryRequest(await facts());
     expect(ungrounded(template, req)).not.toBeNull();
+  });
+
+  it("refuses a change put beside a client", async () => {
+    const week = await getPersonSummary(owner(), { memberId: member("Grace Mukamana").id, kind: "week", date: WEEK }, NOW, env.db);
+    const req = summaryRequest(week);
+    expect(req.slots).toHaveProperty("change");
+    expect(ungrounded("Grace’s work on {c1} was {change}.", req)).toMatch(/sentence/);
+    expect(ungrounded("Grace worked {worked} {when}, {change}. The work went to {c1}.", req)).toBeNull();
+  });
+
+  it("refuses a long rewrite for its length", async () => {
+    const req = summaryRequest(await facts());
+    expect(ungrounded(`Grace spent {worked} {when}${" and then the work went on".repeat(30)}.`, req)).toMatch(/long/);
+  });
+
+  it.each([
+    ["the day template", DAY_TEMPLATE, "Grace"],
+    ["you", "You spent {worked} {when}, {billable}. Your work went to {p1}, then {c2}.", null],
+    ["a hyphenated first name", "Mary-Jane spent {worked} {when}. The work went to {p1}.", "Mary-Jane"],
+    ["an apostrophe in a first name", "O’Neil spent {worked} {when}. Their work went to {c1} and {c2}.", "O’Neil"],
+    ["a client called Work", "The work Grace put in {when} came to {worked}. It went to {c1}.", "Grace", "Work"],
+  ])("accepts a rewrite with %s", async (_, template, person, client?: string) => {
+    const req = { ...summaryRequest(await facts()), person };
+    if (client) req.slots = { ...req.slots, c1: `${client} (4 h 43 min)` };
+    expect(ungrounded(template, req)).toBeNull();
   });
 
   it("refuses a rewrite that isn't grounded, or is cut off, and shows the facts", async () => {
@@ -293,6 +344,7 @@ describe("summary provider", () => {
     enable();
     const f = await facts();
     for (const reply of [
+      () => new Response(JSON.stringify({ type: "error", error: { type: "invalid_request_error", message: "bad request" } }), { status: 400 }),
       () => new Response("overloaded", { status: 529 }),
       () => Promise.reject(new TypeError("fetch failed")),
       () => new Response("not json", { status: 200 }),

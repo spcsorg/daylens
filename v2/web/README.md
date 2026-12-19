@@ -27,7 +27,7 @@ Open http://localhost:3000, pick Paul Mwangi (owner, whole firm) or Diane Ingabi
 | `DAYLENS_WEB_URL` | Trusted origin for web sessions, such as `https://work.example.com` or `http://localhost:3000` for development. |
 | `DAYLENS_SUMMARY_PROVIDER` | Server-only. `anthropic` turns on AI rewrites of the day and week summaries on People and My week. Unset, or any other value, keeps them off: summaries are written from the facts alone. What is sent: [privacy](../../docs/privacy-and-security.md#what-leaves-the-computer-today). |
 | `DAYLENS_SUMMARY_API_KEY` | Server-only. The provider's API key. Rewrites stay off without it. Never logged. |
-| `DAYLENS_SUMMARY_MODEL` | Optional. The model to ask; defaults to `claude-haiku-5-5`, which is sent with thinking off. Other models keep thinking and may need more than the 8-second limit. |
+| `DAYLENS_SUMMARY_MODEL` | Optional. The model to ask; defaults to `claude-haiku-5-5`, sent with thinking off. Only `claude-haiku*` models are supported for now: others keep thinking on and will mostly time out and fall back to the facts text. A rewrite that fails the grounding check isn't asked for again until the facts change or the server restarts. |
 | `DAYLENS_SUMMARY_BASE_URL` | For tests and a local stand-in provider only. Replaces `https://api.anthropic.com`; the key is sent to it. It must be https, or http on `localhost` or `127.0.0.1`, or rewrites stay off. Leave unset in deployments. |
 | `BACKUP_DIR` | Where `db:backup` writes, if no directory is passed. Defaults to `backups/`. |
 

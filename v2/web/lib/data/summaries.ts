@@ -252,13 +252,12 @@ export function factsText(f: SummaryFacts): string {
   return out.join(" ");
 }
 
-/** What the provider is asked to rewrite: the facts as placeholders, the names they hold, and the facts text to fall back on. */
+/** What the provider is asked to rewrite: the facts as placeholders, who it's about, and the facts text to fall back on. */
 export function summaryRequest(f: SummaryFacts): SummaryRequest {
   return {
     key: `member:${f.memberId}:${f.kind}:${f.from}`,
     person: f.person,
     slots: slots(f),
-    names: f.clients.flatMap((c) => [c.name, ...c.projects.map((p) => p.name)]),
     fallback: factsText(f),
   };
 }
