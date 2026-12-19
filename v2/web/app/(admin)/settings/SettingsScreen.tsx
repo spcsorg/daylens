@@ -61,7 +61,11 @@ export function PolicyTab({ data }: { data: Settings }) {
 
   const save = () =>
     run(async () => {
-      const r = await savePolicy({ timeZone, coreStart: minutes(start), coreEnd: minutes(end), workingDays: days, leaveTypes: types, deadlineDay: dueDay, deadlineTime: minutes(dueTime), activityMonths: Number(months), timesheetYears: Number(years) }).catch(failed);
+      const r = await savePolicy({ timeZone, coreStart: minutes(start), coreEnd: minutes(end), workingDays: days, leaveTypes: types, deadlineDay: dueDay, deadlineTime: minutes(dueTime),
+        // Only limits changed here, so a save from an older tab can't shorten what another tab set.
+        activityMonths: Number(months) !== data.retention.activityMonths ? Number(months) : undefined,
+        timesheetYears: Number(years) !== data.retention.timesheetYears ? Number(years) : undefined,
+      }).catch(failed);
       setResult(r);
       if (!r.ok) return notify({ text: r.message, error: true });
       notify({ text: recounts ? "Saved. Core-hours coverage is recounted on every screen" : "Saved" });
@@ -128,9 +132,9 @@ export function PolicyTab({ data }: { data: Settings }) {
               <span className="faint">months</span>
             </span>
           </Row>
-          <Row label="Approved timesheets" detail="Also timesheets sent and waiting for approval. Kept longer, for billing and audits." error={fields.timesheetYears}>
+          <Row label="Sent timesheets" detail="Approved, waiting or sent back. Older ones are deleted." error={fields.timesheetYears}>
             <span className="toolbar">
-              <input className="field small" style={{ width: 80 }} type="number" required min={1} max={30} step={1} value={years} disabled={off} aria-label="Years to keep approved timesheets" onChange={(e) => setYears(e.target.value)} />
+              <input className="field small" style={{ width: 80 }} type="number" required min={1} max={30} step={1} value={years} disabled={off} aria-label="Years to keep sent timesheets" onChange={(e) => setYears(e.target.value)} />
               <span className="faint">years</span>
             </span>
           </Row>

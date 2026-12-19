@@ -28,13 +28,13 @@ export function requireOwner(access: Access) {
 
 type Retention = Org["retention"];
 
-function checkRetention(r: Retention, errors: Fields) {
+function checkRetention(r: Partial<Retention>, errors: Fields) {
   const whole = (n: number, max: number) => Number.isInteger(n) && n >= 1 && n <= max;
-  if (!whole(r.activityMonths, 120)) errors.activityMonths = "Keep activity for 1 to 120 months.";
-  if (!whole(r.timesheetYears, 30)) errors.timesheetYears = "Keep approved timesheets for 1 to 30 years.";
+  if (r.activityMonths !== undefined && !whole(r.activityMonths, 120)) errors.activityMonths = "Keep activity for 1 to 120 months.";
+  if (r.timesheetYears !== undefined && !whole(r.timesheetYears, 30)) errors.timesheetYears = "Keep sent timesheets for 1 to 30 years.";
 }
 
-function checkPolicy(input: Policy & { retention?: Retention }): Policy {
+function checkPolicy(input: Policy & { retention?: Partial<Retention> }): Policy {
   const errors: Fields = {};
   const timeZone = input.timeZone.trim();
   if (!validZone(timeZone)) errors.timeZone = "Pick a time zone.";
@@ -69,8 +69,8 @@ async function rebuildOrgRollups(tx: Tx, t: Tables, org: Org) {
   }
 }
 
-/** The policy, and how long the firm's data is kept when retention is given. db:prune does the deleting. */
-export function updatePolicy(session: Session, input: Policy & { retention?: Retention }, db: Db = appDb()) {
+/** The policy, and how long the firm's data is kept for the limits given; the other limit stays as saved. db:prune does the deleting. */
+export function updatePolicy(session: Session, input: Policy & { retention?: Partial<Retention> }, db: Db = appDb()) {
   return asWriter(session, db, async (tx, t, access) => {
     requireOwner(access);
     const next = checkPolicy(input);
@@ -78,7 +78,7 @@ export function updatePolicy(session: Session, input: Policy & { retention?: Ret
     if (!locked) throw new ValidationError({ form: "That firm isn’t there any more." });
     const old = locked.policy;
     const kept = locked.retention;
-    const retention = input.retention ? { activityMonths: input.retention.activityMonths, timesheetYears: input.retention.timesheetYears } : kept;
+    const retention = { activityMonths: input.retention?.activityMonths ?? kept.activityMonths, timesheetYears: input.retention?.timesheetYears ?? kept.timesheetYears };
     const changes = [
       old.timeZone !== next.timeZone && `time zone ${old.timeZone} to ${next.timeZone}`,
       (old.coreStart !== next.coreStart || old.coreEnd !== next.coreEnd) && `core hours ${hhmm(old.coreStart)}–${hhmm(old.coreEnd)} to ${hhmm(next.coreStart)}–${hhmm(next.coreEnd)}`,
@@ -86,10 +86,10 @@ export function updatePolicy(session: Session, input: Policy & { retention?: Ret
       old.leaveTypes.join("|") !== next.leaveTypes.join("|") && `leave types ${old.leaveTypes.join(", ")} to ${next.leaveTypes.join(", ")}`,
       deadline(old) !== deadline(next) && `timesheet deadline ${deadline(old)} to ${deadline(next)}`,
       kept.activityMonths !== retention.activityMonths && `activity kept ${kept.activityMonths} to ${retention.activityMonths} months`,
-      kept.timesheetYears !== retention.timesheetYears && `approved timesheets kept ${kept.timesheetYears} to ${retention.timesheetYears} years`,
+      kept.timesheetYears !== retention.timesheetYears && `sent timesheets kept ${kept.timesheetYears} to ${retention.timesheetYears} years`,
     ].filter((x): x is string => !!x);
     if (!changes.length) return;
-    await tx.update(s.orgs).set({ policy: next, ...(input.retention && { retention }) }).where(eq(s.orgs.id, access.org.id));
+    await tx.update(s.orgs).set({ policy: next, retention }).where(eq(s.orgs.id, access.org.id));
     const recount = old.timeZone !== next.timeZone || old.coreStart !== next.coreStart || old.coreEnd !== next.coreEnd || days(old.workingDays) !== days(next.workingDays);
     if (recount) await rebuildOrgRollups(tx, t, { ...access.org, policy: next });
     await audit(tx, access, "org.policy_changed", `org:${access.org.id}`, changes.join("; "));

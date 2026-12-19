@@ -44,12 +44,15 @@ it("lets an owner set how long activity and approved timesheets are kept, with a
     expect((await updatePolicy(as("Paul Mwangi"), { ...policy, retention }, env.db).catch((e) => e)).fields).toEqual({ activityMonths: "Keep activity for 1 to 120 months." });
   }
   expect((await updatePolicy(as("Paul Mwangi"), { ...policy, retention: { activityMonths: 13, timesheetYears: 31 } }, env.db).catch((e) => e)).fields)
-    .toEqual({ timesheetYears: "Keep approved timesheets for 1 to 30 years." });
+    .toEqual({ timesheetYears: "Keep sent timesheets for 1 to 30 years." });
   await updatePolicy(as("Paul Mwangi"), policy, env.db);
   expect((await getSettings(as("Diane Ingabire"), env.db)).retention).toEqual({ activityMonths: 24, timesheetYears: 10 });
   expect(await q("select detail from audit_log where action = 'org.policy_changed'")).toEqual([
-    { detail: "activity kept 13 to 24 months; approved timesheets kept 7 to 10 years" },
+    { detail: "activity kept 13 to 24 months; sent timesheets kept 7 to 10 years" },
   ]);
+  await updatePolicy(as("Paul Mwangi"), { ...settings.policy, deadlineTime: 17 * 60 }, env.db);
+  await updatePolicy(as("Paul Mwangi"), { ...settings.policy, retention: { timesheetYears: 8 } }, env.db);
+  expect((await getSettings(as("Paul Mwangi"), env.db)).retention).toEqual({ activityMonths: 24, timesheetYears: 8 });
   await updatePolicy(as("Paul Mwangi"), { ...policy, retention: { activityMonths: 13, timesheetYears: 7 } }, env.db);
 });
 
@@ -161,13 +164,15 @@ it("deletes a firm only when its exact name is given twice, says what goes first
 });
 
 it("the delete script needs both names and is a dry run unless given --apply", async () => {
-  const bare = await script("delete-org.ts", ["--name", "Other firm"]);
+  await env.pool.query("insert into orgs (name, short_name, domains, policy, retention) select 'Script firm', 'Script', '{script.example}', policy, retention from orgs limit 1");
+  await env.pool.query("insert into members (org_id, email, name, title, role, status) select id, 'ana@script.example', 'Ana', '', 'owner', 'active' from orgs where name = 'Script firm'");
+  const bare = await script("delete-org.ts", ["--name", "Script firm"]);
   expect(bare.code).toBe(1);
   expect(bare.stderr).toMatch(/^Usage: npm run db:delete-org/);
-  const dry = await script("delete-org.ts", ["--name", "Other firm", "--confirm", "Other firm"]);
+  const dry = await script("delete-org.ts", ["--name", "Script firm", "--confirm", "Script firm"]);
   expect(dry.code).toBe(0);
-  expect(dry.stdout).toContain("Would delete Other firm:");
+  expect(dry.stdout).toContain("Would delete Script firm:");
   expect(dry.stdout).toContain("  members: 1");
   expect(dry.stdout).toContain("Dry run: nothing was deleted. Run again with --apply to delete it.");
-  expect(await count("orgs where name = 'Other firm'")).toBe(1);
+  expect(await count("orgs where name = 'Script firm'")).toBe(1);
 }, 60_000);

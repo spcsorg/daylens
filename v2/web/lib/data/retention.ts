@@ -30,24 +30,24 @@ const usable = (r: Org["retention"]) => Number.isInteger(r?.activityMonths) && r
  * timesheet limit, by whole weeks. Deletion markers stay: they stop a device re-sending a block its owner deleted.
  */
 export async function pruneOrgs(db: Db, { now = Date.now(), apply = false, report }: { now?: number; apply?: boolean; report?: (r: Pruned) => void } = {}): Promise<Pruned[]> {
-  const { rows: orgs } = await db.execute<Pick<Org, "id" | "name" | "policy" | "retention">>(sql`select id, name, policy, retention from orgs order by name`);
+  const { rows: orgs } = await db.execute<{ id: string }>(sql`select id from orgs order by name`);
   const out: Pruned[] = [];
-  for (const org of orgs) {
-    if (!usable(org.retention)) {
-      out.push({ org: org.name, skipped: `Its retention setting isn’t usable: ${JSON.stringify(org.retention)}. Fix it in Settings.` });
-      report?.(out.at(-1)!);
-      continue;
-    }
-    const today = localDate(now, org.policy.timeZone);
-    const activityBefore = monthsBefore(today, org.retention.activityMonths);
-    const timesheetsBefore = monthsBefore(today, org.retention.timesheetYears * 12);
-    const where = {
-      blocks: sql`blocks where org_id = ${org.id} and not deleted and "end" < ${new Date(dayStart(activityBefore, org.policy.timeZone)).toISOString()}`,
-      rollups: sql`daily_rollups where org_id = ${org.id} and date < ${activityBefore}`,
-      timesheets: sql`timesheets where org_id = ${org.id} and week_start < case when status = 'draft'
-        then ${addDays(activityBefore, -6)}::date else ${addDays(timesheetsBefore, -6)}::date end`,
-    };
+  for (const { id } of orgs) {
+    // The setting is read in the same transaction, under the firm's lock, so a limit an owner just lengthened applies.
     out.push(await db.transaction(async (tx) => {
+      const [org] = (await tx.execute<Pick<Org, "id" | "name" | "policy" | "retention">>(sql`select id, name, policy, retention from orgs
+        where id = ${id} ${apply ? sql`for update` : sql``}`)).rows;
+      if (!org) return { org: id, skipped: "It was deleted while pruning ran." };
+      if (!usable(org.retention)) return { org: org.name, skipped: `Its retention setting isn’t usable: ${JSON.stringify(org.retention)}. Fix it in Settings.` };
+      const today = localDate(now, org.policy.timeZone);
+      const activityBefore = monthsBefore(today, org.retention.activityMonths);
+      const timesheetsBefore = monthsBefore(today, org.retention.timesheetYears * 12);
+      const where = {
+        blocks: sql`blocks where org_id = ${org.id} and not deleted and "end" < ${new Date(dayStart(activityBefore, org.policy.timeZone)).toISOString()}`,
+        rollups: sql`daily_rollups where org_id = ${org.id} and date < ${activityBefore}`,
+        timesheets: sql`timesheets where org_id = ${org.id} and week_start < case when status = 'draft'
+          then ${addDays(activityBefore, -6)}::date else ${addDays(timesheetsBefore, -6)}::date end`,
+      };
       const n = async (from: typeof where.blocks) => apply
         ? (await tx.execute(sql`delete from ${from}`)).rowCount ?? 0
         : (await tx.execute<{ n: number }>(sql`select count(*)::int as n from ${from}`)).rows[0]!.n;
