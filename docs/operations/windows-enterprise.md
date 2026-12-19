@@ -53,6 +53,8 @@ The dashboard runs in production mode with the sample account picker disabled. S
 2. In GitHub Actions, open the successful **E2E** run for the same commit and download `windows-enterprise-x64-local`. Extract the archive and run `Daylens-Enterprise-local-<version>-win-x64.exe` on the same PC under the same Windows account.
 3. Open Daylens Enterprise from Start. Sign in with the provisioned work email and the code sent by Clerk. If the dashboard settings change, restart the dashboard first and then the desktop app.
 
+To update, update the dashboard first: run `npm run db:migrate` against its database from the new commit's `v2/web`, start the new dashboard, then install the desktop from the same commit. An older dashboard can refuse fields a newer desktop sends, such as who attributed each block; the desktop then shows sync as offline and keeps its queue until the dashboard catches up.
+
 The local installer uses `DAYLENS_LOCAL_DASHBOARD=1` at build time. It reads the public connection file at launch. The dashboard keeps the database URL, the Clerk secret and the Odoo key secret private. Both apps start with telemetry off unless you enable it below.
 
 ## Enterprise analytics

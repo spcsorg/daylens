@@ -243,7 +243,7 @@ it("infers who attributed work from older desktops, counts only this week's live
     desktopSync(scope, { deviceId, platform: "linux", appVersion: "2", blocks });
   const device = randomUUID();
   await send(grace, device,
-    block(-1, 1, { attribution: "auto" }),
+    block(1 - 31 * 24, 1, { attribution: "auto" }),
     block(1, 2, { attribution: "corrected", confidence: 1 }),
     block(2, 3, { confidence: 1 }),
     block(3, 4, { confidence: 0.8 }),

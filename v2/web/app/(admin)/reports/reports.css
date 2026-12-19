@@ -86,7 +86,8 @@
 .attribution-shares b { color: var(--muted); }
 .attribution-shares p, .report-card .attribution-note { margin-top: 4px; font: var(--caption); color: var(--muted); }
 .report-card .attribution-note { margin-top: 16px; padding: 10px 12px; border-radius: 10px; background: var(--canvas); color: var(--secondary); }
-.attribution-table { margin-top: 12px; }
+.attribution-people { margin-top: 20px; font: var(--caption-strong); color: var(--secondary); }
+.attribution-table { margin-top: 4px; }
 .attribution-table td:nth-child(2) { color: var(--ink); font-weight: 500; text-align: right; }
 .attribution-table td:nth-child(3) { font-weight: 400; }
 .attribution-table :is(td, th):last-child { color: inherit; }

@@ -42,6 +42,7 @@ async function work(tx: Tx, orgId: string, ids: string[], week: string, zone: st
   const midnight = (day: string) => new Date(dayStart(day, zone)).toISOString();
   // Projectless rollups mix direct client work with unattributed time. Replace just that bucket, in the same snapshot.
   // Rows with a share split this week's work by who attributed it, guessing from confidence for desktops that don't say.
+  // Sync caps a block at 31 days, so the lower bound on start lets the (org, member, start) index serve the week.
   const { rows } = await tx.execute<Work>(sql`
     select member_id, project_id, null::uuid as client_id, date >= ${week} as this_week,
            sum(seconds::float8) as seconds, sum(billable_seconds::float8) as billable, null as share, false as inferred
@@ -68,6 +69,7 @@ async function work(tx: Tx, orgId: string, ids: string[], week: string, zone: st
            client_id is not null and attribution is null
     from blocks
     where org_id = ${orgId} and member_id in ${ids} and kind = 'work' and not deleted
+      and start >= ${new Date(dayStart(week, zone) - 31 * DAY_MS).toISOString()}::timestamptz
       and start < ${midnight(next)}::timestamptz and "end" > ${midnight(week)}::timestamptz
     group by 1, 3, 7, 8`);
   return rows;
