@@ -11,6 +11,7 @@ import { ChangeWatcher } from '../../storage/changes.ts'
 import { SyncQueue } from '../main/syncQueue.ts'
 import { productEvents, type Project } from '../shared/productEvents.ts'
 import type { Query, ReaderEvent } from '../shared/types.ts'
+import { agents } from './agents.ts'
 import { answer, setModel } from './ask.ts'
 import { apps } from './apps.ts'
 import { assistants } from './assistants.ts'
@@ -48,7 +49,7 @@ const core: Handlers<Extract<Query, { q: 'day' | 'recorded_days' | 'recording' |
 }
 
 // Ask answers asynchronously, over the network, so it is not a handler here.
-const handlers: Handlers<Exclude<Query, { q: 'ask' }>> = { ...core, ...today, ...apps, ...search, ...settings, ...assistants }
+const handlers: Handlers<Exclude<Query, { q: 'ask' }>> = { ...core, ...today, ...apps, ...agents, ...search, ...settings, ...assistants }
 
 function ready(): Promise<void> {
   return reader ? Promise.resolve() : new Promise((resolve) => waiting.push(resolve))

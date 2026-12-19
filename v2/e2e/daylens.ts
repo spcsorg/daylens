@@ -99,7 +99,7 @@ export async function shows(where: Locator, texts: string[]): Promise<void> {
   for (const text of texts) await expect(where).toContainText(text, { useInnerText: true })
 }
 
-export async function screen(window: Page, name: 'Today' | 'Apps' | 'Ask Daylens' | 'Settings'): Promise<void> {
+export async function screen(window: Page, name: 'Today' | 'Apps' | 'Agents' | 'Ask Daylens' | 'Settings'): Promise<void> {
   await window.getByRole('navigation').getByRole('button', { name, exact: true }).click()
 }
 

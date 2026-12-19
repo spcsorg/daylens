@@ -1,4 +1,6 @@
 // The invented worlds app/tools/seed.ts fills a data folder with. Nothing here is anyone's real day.
+import path from 'node:path'
+import type { Agent, AgentRecord } from '../../capture/agents/types.ts'
 import type { AppIdentity } from '../../capture/protocol.ts'
 
 /** [minutes into the hour, app, window or page title] */
@@ -49,6 +51,58 @@ export const PAGES: Record<string, string> = {
   'Pricing – Larkspur (staging)': 'https://staging.larkspur.example/pricing',
   'Riverside loop – Trailmap': 'https://trailmap.example/routes/riverside-loop',
   'Weather – Riverside': 'https://weather.example/riverside',
+}
+
+// --- Coding agents: today's sessions on the website ----------------------------------------------------------------
+
+const MIN = 60_000
+
+/**
+ * Today's Claude Code and Codex sessions on the Larkspur website and docs, as the agent readers would record them, one
+ * in each state the Agents screen shows: stopped at a usage limit, stalled, waiting on you, working (with a subagent)
+ * and finished. Times are minutes before `now`.
+ */
+export function agentSessions(now: number, code: string): [Agent, AgentRecord[]][] {
+  const at = (minsAgo: number) => now - minsAgo * MIN
+  const session = (id: string, project: string, branch: string, client: string, start: number, parent: string | null = null): AgentRecord[] => {
+    const dir = path.join(code, project)
+    return [{ t: 'session', session: id, origin: parent ? 'subagent' : 'interactive', parent, client, dir, branch, at: start }]
+  }
+  const turn = (id: string, key: string, project: string, branch: string, start: number, last: number, end?: 'completed' | 'failed'): AgentRecord[] => [
+    { t: 'turn', key, session: id, dir: path.join(code, project), branch, opener: 'user', start, replayed: false },
+    { t: 'user', key: `${key}-p`, session: id, turn: key, act: 'prompt', basis: 'marked', at: start },
+    { t: 'activity', key, session: id, at: last },
+    ...(end ? [{ t: 'end', key, state: end, at: last } as AgentRecord] : []),
+  ]
+  const limited = '0b6f2c1e-4a7d-4e59-9c3a-5d18e7f0a241'
+  const asking = '5e2d9a70-81c4-4f3b-a6d2-0c9b7e14f8d3'
+  const working = 'c41a7e08-2f95-4b6d-8e17-93d0a5b6c2fe'
+  return [
+    [
+      'claude_code',
+      [
+        ...session(limited, 'larkspur-web', 'usage-meter-rounding', 'claude-desktop', at(205)),
+        ...turn(limited, 'limited-1', 'larkspur-web', 'usage-meter-rounding', at(205), at(130), 'failed'),
+        { t: 'wait', key: `${limited}:limit`, session: limited, turn: 'limited-1', reason: 'usage_limit', start: at(130), end: null, until: at(-70) },
+        ...session(asking, 'larkspur-web', 'pricing-tiers-copy', 'cli', at(30)),
+        ...turn(asking, 'asking-1', 'larkspur-web', 'pricing-tiers-copy', at(30), at(8)),
+        { t: 'wait', key: `${asking}:q`, session: asking, turn: 'asking-1', reason: 'question', start: at(8), end: null },
+        ...session(working, 'larkspur-docs', 'annual-discount', 'claude-desktop', at(25)),
+        ...turn(working, 'working-1', 'larkspur-docs', 'annual-discount', at(25), at(1)),
+        ...session('agent-a3f9c2', 'larkspur-docs', 'annual-discount', 'claude-desktop', at(12), working),
+        ...turn('agent-a3f9c2', 'helper-1', 'larkspur-docs', 'annual-discount', at(12), at(2), 'completed'),
+      ],
+    ],
+    [
+      'codex',
+      [
+        ...session('019a4c2e-7f1b-7d30-b8e4-2c6f9a0d5e17', 'larkspur-web', 'checkout-tests', 'codex-tui', at(90)),
+        ...turn('019a4c2e-7f1b-7d30-b8e4-2c6f9a0d5e17', 'stalled-1', 'larkspur-web', 'checkout-tests', at(90), at(45)),
+        ...session('019a4b91-3d6e-7a28-9f05-b7e1c4d2a863', 'larkspur-web', 'main', 'Codex Desktop', at(380)),
+        ...turn('019a4b91-3d6e-7a28-9f05-b7e1c4d2a863', 'finished-1', 'larkspur-web', 'main', at(380), at(340), 'completed'),
+      ],
+    ],
+  ]
 }
 
 // --- The bakery: the evaluations' world -----------------------------------------------------------------------------

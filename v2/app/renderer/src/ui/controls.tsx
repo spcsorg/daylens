@@ -1,5 +1,6 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type MouseEvent, type ReactNode } from 'react'
+import { memo, useEffect, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type MouseEvent, type ReactNode } from 'react'
 import { Icon, type IconName } from './Icon.tsx'
+import { pulse } from './motion.ts'
 
 type ButtonProps = {
   kind?: 'primary' | 'secondary' | 'quiet' | 'danger'
@@ -43,6 +44,55 @@ export function IconButton({ icon, label, onClick, disabled }: { icon: IconName;
     <button type="button" className="icon-btn" title={label} aria-label={label} onClick={onClick} disabled={disabled}>
       <Icon name={icon} />
     </button>
+  )
+}
+
+// Rendered again only when `copied` changes: an icon rendered again redraws its paths, which would restart the check.
+const CopyIcon = memo(function CopyIcon({ copied }: { copied: boolean }) {
+  return (
+    <span className="icon-swap" aria-hidden="true">
+      <Icon name="copy" data-on={!copied} />
+      <Icon name="check" className="icon-check" data-on={copied} />
+    </span>
+  )
+})
+
+/** A button that copies: on success it pulses and its icon turns into a check for a moment; screen readers hear "Copied". `copy` says whether it worked. */
+export function CopyButton({ copy, label, children }: { copy: () => Promise<boolean>; label?: string; children: ReactNode }) {
+  const [copies, setCopies] = useState(0)
+  const [copied, setCopied] = useState(false)
+  const [said, setSaid] = useState('')
+  useEffect(() => {
+    if (!copies) return
+    // The status was just cleared, so setting it again is heard again on every copy.
+    const say = setTimeout(() => setSaid('Copied'), 100)
+    const done = setTimeout(() => {
+      setCopied(false)
+      setSaid('')
+    }, 1600)
+    return () => {
+      clearTimeout(say)
+      clearTimeout(done)
+    }
+  }, [copies])
+  const run = async (e: MouseEvent<HTMLButtonElement>) => {
+    const button = e.currentTarget
+    if (!(await copy())) return
+    pulse(button)
+    setCopied(true)
+    setSaid('')
+    setCopies((n) => n + 1)
+  }
+  return (
+    <>
+      <Button aria-label={label} onClick={(e) => void run(e)}>
+        <CopyIcon copied={copied} />
+        {children}
+      </Button>
+      <span className="visually-hidden" role="status">
+        {said}
+      </span>
+    </>
   )
 }
 

@@ -86,6 +86,8 @@ export interface AgentSessionWork {
   session_id: string
   origin: string
   parent_session_id: string | null
+  // The session at the top of its parents: a subagent is resumed through it.
+  root_session_id: string
   // Claude Code's entrypoint or Codex's originator when the session began.
   client: string | null
   project_dir: string | null
@@ -410,7 +412,7 @@ export class Reader {
       let s = sessions.get(key)
       if (!s) {
         const host = after ? resolveHost(after, t.agent, t.session_id, t.start_wall_ms) : null
-        sessions.set(key, (s = { agent: t.agent, session_id: t.session_id, origin: t.origin, parent_session_id: t.parent_session_id, client: t.client, project_dir: t.project_dir, branch: t.branch, app_id: host?.app_id ?? null, turns: [], user_messages_wall_ms: [], waits: [] }))
+        sessions.set(key, (s = { agent: t.agent, session_id: t.session_id, origin: t.origin, parent_session_id: t.parent_session_id, root_session_id: t.session_id, client: t.client, project_dir: t.project_dir, branch: t.branch, app_id: host?.app_id ?? null, turns: [], user_messages_wall_ms: [], waits: [] }))
       }
       s.turns.push({ start_wall_ms: t.start_wall_ms, end_wall_ms: end, end_state: kept.end_state })
     }
@@ -426,6 +428,11 @@ export class Reader {
     }
     const until = this.db.prepare(`SELECT 1 FROM pragma_table_info('agent_events') WHERE name = 'until_wall_ms'`).get() !== undefined ? 'until_wall_ms' : 'NULL'
     if (sessions.size === 0) return []
+    const parentOf = this.db.prepare('SELECT parent_session_id FROM agent_sessions WHERE agent = ? AND session_id = ?').pluck()
+    for (const s of sessions.values()) {
+      const seen = new Set([s.session_id])
+      for (let p = s.parent_session_id; p !== null && !seen.has(p); p = (parentOf.get(s.agent, p) as string | null | undefined) ?? null) seen.add((s.root_session_id = p))
+    }
     // The waits in the turns read, open ones included, in one read over the time index.
     const first = Math.min(...[...sessions.values()].map((s) => s.turns[0]!.start_wall_ms))
     const waits = this.db

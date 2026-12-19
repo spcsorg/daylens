@@ -349,6 +349,9 @@ test('agent work says where each session stands and how to pick it up, from meta
   const of = (id: string) => work.sessions.find((x) => x.session_id === id)!
   assert.equal(of('limit').resume_command, 'claude --resume limit')
   assert.equal(of('cx').resume_command, 'codex resume cx')
+  // A subagent is picked up through the session that started it.
+  assert.equal(of('helper').resume_command, 'claude --resume lead')
+  assert.match(of('helper').pickup_note, /^Claude Code subagent helper of session lead in ~\/code\/invented-project, /)
   assert.equal(
     of('limit').pickup_note,
     [

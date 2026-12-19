@@ -59,9 +59,12 @@ const CLIENT_NAMES: Record<string, Record<string, string>> = {
 
 export const agentName = (agent: string) => AGENT_NAMES[agent] ?? agent
 
-/** The command that resumes the session; run it in the session's project folder. */
+/** The client the session started in, named as a person would. */
+export const clientName = (s: AgentSessionWork) => (s.client === null ? null : (CLIENT_NAMES[s.agent]?.[s.client] ?? s.client))
+
+/** The command that resumes the session, a subagent through the session at its top; run it in the project folder. */
 export function resumeCommand(s: AgentSessionWork): string {
-  return s.agent === 'codex' ? `codex resume ${s.session_id}` : `claude --resume ${s.session_id}`
+  return s.agent === 'codex' ? `codex resume ${s.root_session_id}` : `claude --resume ${s.root_session_id}`
 }
 
 function localTime(ms: number): string {
@@ -72,8 +75,9 @@ function localTime(ms: number): string {
 
 /** A note another agent can resume the session from: where it is, where it stopped and the command that resumes it. */
 export function pickupNote(s: AgentSessionWork, st: SessionState, now: number): string {
-  const client = s.client === null ? null : (CLIENT_NAMES[s.agent]?.[s.client] ?? s.client)
-  const head = [`${agentName(s.agent)} session ${s.session_id}`, s.project_dir && `in ${s.project_dir}`, s.branch && `on branch ${s.branch}`, client && `started in ${client}`].filter(Boolean)
+  const client = clientName(s)
+  const who = s.root_session_id === s.session_id ? `session ${s.session_id}` : `subagent ${s.session_id} of session ${s.root_session_id}`
+  const head = [`${agentName(s.agent)} ${who}`, s.project_dir && `in ${s.project_dir}`, s.branch && `on branch ${s.branch}`, client && `started in ${client}`].filter(Boolean)
   const at = st.stopped_wall_ms === null ? '' : localTime(st.stopped_wall_ms)
   const until = st.until_wall_ms === null ? '' : ` The limit ${st.until_wall_ms > now ? 'resets' : 'reset'} at ${localTime(st.until_wall_ms)}.`
   const where = {
