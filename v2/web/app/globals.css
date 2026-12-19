@@ -172,6 +172,9 @@ a.stat:hover { background: var(--bg-hover); }
 .digest-by { display: block; margin-top: var(--space-8); font: var(--caption); color: var(--text-3); }
 .digest-loading { min-height: 56px; }
 .digest-failed { font: var(--label-regular); color: var(--text-2); }
+.summary-range { display: flex; flex-wrap: wrap; align-items: end; gap: var(--space-12); margin-bottom: var(--space-24); }
+.summary-range label { display: grid; gap: 4px; font: var(--caption-strong); color: var(--text-2); min-width: 160px; }
+.summary-note { max-width: 860px; font: var(--caption); color: var(--text-3); }
 .dot-now { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); flex: none; }
 .avatar { width: 28px; height: 28px; border-radius: 50%; background: var(--sel); color: var(--text-2); display: inline-flex; align-items: center; justify-content: center; font: 600 11px/1 var(--sans); flex: none; }
 .avatar.lg { width: 44px; height: 44px; font: 600 15px/1 var(--sans); }
