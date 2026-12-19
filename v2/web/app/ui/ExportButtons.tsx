@@ -5,7 +5,7 @@ import { Icon } from "./Icon";
 import { ToastView, useToast } from "./controls";
 
 /** Downloads of the table on screen, with the same filters. A failed export says so instead of saving an error page. */
-export function ExportButtons({ table, params, disabled }: { table: "people" | "timesheets" | "attendance"; params: Record<string, string | undefined>; disabled?: boolean }) {
+export function ExportButtons({ table, params, disabled }: { table: "people" | "timesheets" | "attendance" | "audit"; params: Record<string, string | undefined>; disabled?: boolean }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [toast, notify] = useToast();
   const query = new URLSearchParams(Object.entries(params).filter((e): e is [string, string] => !!e[1]));

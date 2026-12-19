@@ -1,12 +1,12 @@
 import { currentSession } from "@/lib/auth";
 import { reviewRows, tabs } from "@/app/(admin)/timesheets/queue";
-import { getAttendance, getMe, getPeople, getTimesheets } from "@/lib/data";
+import { getAttendance, getAudit, getMe, getPeople, getTimesheets } from "@/lib/data";
 import { AccessError, type Session } from "@/lib/data/access";
 import { localDate } from "@/lib/domain/time";
 import { download } from "@/lib/export";
 import { period } from "@/lib/period";
 import { serverFailure } from "@/lib/serverFailures";
-import { attendanceTable, peopleTable, sortPeople, timesheetsTable, type Table } from "@/lib/tables";
+import { attendanceTable, auditTable, peopleTable, sortPeople, timesheetsTable, type Table } from "@/lib/tables";
 
 export const dynamic = "force-dynamic";
 
@@ -30,6 +30,11 @@ async function build(session: Session, table: string, q: Record<string, string |
     const p = period("month", q.date, today);
     const data = await getAttendance(session, { from: p.from, to: p.to, teamId: q.team });
     return { data: attendanceTable(data, p.label), file: `attendance-${p.from.slice(0, 7)}` };
+  }
+  if (table === "audit") {
+    const p = period("month", q.date, today);
+    const view = await getAudit(session, { from: p.from, to: p.to, person: q.person, action: q.action }, Infinity);
+    return { data: auditTable(view, p.label), file: `audit-log-${p.from.slice(0, 7)}` };
   }
   return null;
 }

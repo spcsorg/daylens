@@ -1,3 +1,4 @@
+import type { AuditView } from "./data/audit";
 import type { Attendance, PersonRow, QueueRow } from "./data/queries";
 import { localDate } from "./domain/time";
 import { clock, dayOfMonth, hm, hrs, weekdayShort } from "./format";
@@ -115,5 +116,13 @@ export function attendanceTable(a: Attendance, month: string): Table {
       p.daysWorked,
       p.leaveDays,
     ]),
+  };
+}
+
+export function auditTable(view: AuditView, month: string): Table {
+  return {
+    name: `Audit log ${month}`,
+    columns: ["When", "Who", "What", "About", "Detail"],
+    rows: view.rows.map((r) => [r.when, r.who, r.what, r.target, r.detail || null]),
   };
 }
