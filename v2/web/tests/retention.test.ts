@@ -69,6 +69,7 @@ it("only counts in a dry run, then deletes activity and drafts past the limit, k
   await env.pool.query(`insert into audit_log (org_id, actor_id, action, target, detail, at) values
     ($1, $2::uuid, 'report.asked', 'ask:' || $2::text, 'An old question', '2026-10-02T09:00:00Z'),
     ($1, $2::uuid, 'report.asked', 'ask:' || $2::text, 'Just before the limit', '2026-11-16T21:59:00Z'),
+    ($1, $2::uuid, 'report.asked', 'ask:' || $2::text, 'At the limit', '2026-11-16T22:00:00Z'),
     ($1, $2::uuid, 'report.asked', 'ask:' || $2::text, 'Just after the limit', '2026-11-16T22:01:00Z'),
     ($1, $2::uuid, 'member.added', 'member:' || $2::text, 'An old change', '2026-10-02T09:00:00Z')`, [org().id, asker]);
   const oldAsks = "audit_log where org_id = $1 and action = 'report.asked' and at < '2026-11-16T22:00:00Z'";
@@ -98,7 +99,7 @@ it("only counts in a dry run, then deletes activity and drafts past the limit, k
   expect(await count("blocks where id = 'deleted-today'")).toBe(1);
   expect(await count("blocks where org_id = $1", [org().id])).toBe(keptBlocks);
   expect(await count(oldAsks, [org().id])).toBe(0);
-  expect(await q("select detail from audit_log where action = 'report.asked' and at < '2026-12-01' order by at")).toEqual([{ detail: "Just after the limit" }]);
+  expect(await q("select detail from audit_log where action = 'report.asked' and at < '2026-12-01' order by at")).toEqual([{ detail: "At the limit" }, { detail: "Just after the limit" }]);
   expect(await count("audit_log where action = 'member.added' and detail = 'An old change'")).toBe(1);
   expect(await q("select detail from audit_log where action = 'org.pruned'")).toEqual([
     { detail: `${before.blocks} blocks, ${before.rollups} daily totals, ${before.timesheets} timesheets and 2 logged Reports questions, by the retention setting` },
@@ -112,6 +113,18 @@ it("skips a firm whose retention setting isn’t usable instead of guessing", as
     { org: org().name, skipped: "Its retention setting isn’t usable: {\"activityMonths\":0,\"timesheetYears\":7}. Fix it in Settings." },
   ]);
   expect(await count("blocks where org_id = $1", [org().id])).toBe(blocks);
+});
+
+it("records a run that deletes only old Reports questions", async () => {
+  await setRetention(1, 7);
+  await env.pool.query("insert into audit_log (org_id, actor_id, action, target, detail, at) values ($1, $2::uuid, 'report.asked', 'ask:' || $2::text, 'A question from 2019', '2019-12-02T09:00:00Z')",
+    [org().id, member("Diane Ingabire").id]);
+  const pruned = await count("audit_log where action = 'org.pruned'");
+  expect(await pruneOrgs(env.db, { now: Date.parse("2020-02-01T08:00:00Z"), apply: true })).toMatchObject([{ blocks: 0, rollups: 0, timesheets: 0, asks: 1 }]);
+  expect(await count("audit_log where detail = 'A question from 2019'")).toBe(0);
+  expect(await count("audit_log where action = 'org.pruned'")).toBe(pruned + 1);
+  expect(await count("audit_log where action = 'org.pruned' and detail = '0 blocks, 0 daily totals, 0 timesheets and 1 logged Reports questions, by the retention setting'")).toBe(1);
+  await setRetention(13, 7);
 });
 
 it("deletes approved timesheets and their lines once they're past the timesheet limit", async () => {
@@ -131,6 +144,7 @@ it("the prune script is a dry run unless given --apply", async () => {
   const dry = await script("prune.ts", []);
   expect(dry.code).toBe(0);
   expect(dry.stdout).toContain(`${org().name}: activity before`);
+  expect(dry.stdout).toMatch(/\d+ timesheets, \d+ logged Reports questions\n/);
   expect(dry.stdout).toContain("Dry run: nothing was deleted. Run again with --apply to delete it.");
   expect(await count("daily_rollups where date = '2020-01-06'")).toBe(1);
   expect((await script("prune.ts", ["--apply"])).stdout).toContain("Deleted.");
