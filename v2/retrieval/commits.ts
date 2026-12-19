@@ -1,8 +1,9 @@
-// What an agent session committed: the commits made on its branch in its project folder during its turns, from the
-// branch's reflog, which records each commit made in that checkout and when. A rebase or a merge records no commit, so
-// work that came in from another branch is never the session's. Read when the Agents screen asks and never stored.
+// What an agent session committed: the commits made in its project folder's checkout during its turns, from the
+// checkout's HEAD reflog, which records each commit made there and when, whatever the branch. A rebase, merge or reset
+// records no commit, so work that came in from another branch is never the session's. Read when the Agents screen asks
+// and never stored.
 import { execFile } from 'node:child_process'
-import { existsSync } from 'node:fs'
+import { access } from 'node:fs/promises'
 import { devNull } from 'node:os'
 
 export interface SessionCommit {
@@ -13,13 +14,13 @@ export interface SessionCommit {
   agent: boolean
 }
 
-export type Shipped = { commits: SessionCommit[] } | { unavailable: 'git' | 'folder' | 'branch' | 'unreadable' }
+export type Shipped = { commits: SessionCommit[] } | { unavailable: 'git' | 'folder' | 'unreadable' }
 
 const AGENT = /\[bot\]|^(claude|codex)\b|noreply@anthropic\.com/i
 const LINK = /\b[a-z][\w+.-]*:\/\/\S+/gi
-const COMMIT = /^commit(?: \((initial|amend)\))?: (.*)$/s
-// The reflog's time, its subject, the author and any co-authors, one entry to a record.
-const FORMAT = '%gd%x1f%gs%x1f%an <%ae>%x1f%(trailers:key=Co-authored-by,valueonly,separator=%x1f)%x1e'
+const COMMIT = /^(?:commit(?: \((initial|amend)\))?|cherry-pick|revert): (.*)$/
+// One entry to a line: the reflog's time, its subject, the author and any co-authors, split by NUL, which no commit holds.
+const FORMAT = '%gd%x00%gs%x00%an <%ae>%x00%(trailers:key=Co-authored-by,valueonly,unfold,separator=%x00)'
 
 // /usr/bin/git on a Mac without the developer tools asks to install them instead of running.
 let tools = process.platform !== 'darwin'
@@ -27,11 +28,12 @@ const hasTools = () => new Promise<boolean>((resolve) => execFile('/usr/bin/xcod
 
 /**
  * A read that writes nothing and runs nothing the folder's own config names: no hooks, pager, signature check
- * (gpg.program), file monitor, optional locks or fetch of missing objects.
+ * (gpg.program), file monitor, optional locks, or fetch of missing objects over any transport (core.sshCommand). The
+ * app's own GIT_ variables are dropped, so they can't point the read anywhere else.
  */
-function log(dir: string, ref: string): Promise<{ out: string } | { code?: string | number; killed?: boolean; stderr: string }> {
-  const args = ['-C', dir, '-c', 'core.fsmonitor=false', '-c', `core.hooksPath=${devNull}`, '--no-pager', 'log', '--no-show-signature', '-g', '--date=unix', '-n', '500', `--format=${FORMAT}`, ref, '--']
-  const env = { ...process.env, GIT_OPTIONAL_LOCKS: '0', GIT_NO_LAZY_FETCH: '1', GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C' }
+function log(dir: string): Promise<{ out: string } | { code?: string | number; killed?: boolean; stderr: string }> {
+  const args = ['-C', dir, '-c', 'core.fsmonitor=false', '-c', `core.hooksPath=${devNull}`, '-c', 'protocol.allow=never', '--no-pager', 'log', '--no-show-signature', '-g', '--date=unix', '-n', '500', `--format=${FORMAT}`, 'HEAD', '--']
+  const env = { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('GIT_'))), GIT_OPTIONAL_LOCKS: '0', GIT_NO_LAZY_FETCH: '1', GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C' }
   return new Promise((resolve) =>
     execFile('git', args, { env, timeout: 5000, maxBuffer: 4 << 20, windowsHide: true }, (err, out, stderr) =>
       resolve(err ? { code: (err as NodeJS.ErrnoException).code, killed: err.killed, stderr } : { out }),
@@ -39,21 +41,21 @@ function log(dir: string, ref: string): Promise<{ out: string } | { code?: strin
   )
 }
 
-export async function sessionCommits(dir: string | null, branch: string | null, turns: readonly { start_wall_ms: number; end_wall_ms: number }[]): Promise<Shipped> {
+export async function sessionCommits(dir: string | null, turns: readonly { start_wall_ms: number; end_wall_ms: number }[]): Promise<Shipped> {
   if (dir === null) return { commits: [] }
-  if (!existsSync(dir)) return { unavailable: 'folder' }
+  if (!(await access(dir).then(() => true, () => false))) return { unavailable: 'folder' }
   if (!tools && !(tools = await hasTools())) return { unavailable: 'git' }
-  const r = await log(dir, branch === null ? 'HEAD' : `refs/heads/${branch}`)
+  const r = await log(dir)
   if (!('out' in r)) {
     if (r.code === 'ENOENT') return { unavailable: 'git' }
-    if (!r.killed && /not a git repository/.test(r.stderr)) return { commits: [] }
-    if (!r.killed && /unknown revision|bad revision/.test(r.stderr)) return { unavailable: 'branch' }
+    // Not a repository, or one with no commits yet.
+    if (!r.killed && /not a git repository|bad revision 'HEAD'/.test(r.stderr)) return { commits: [] }
     return { unavailable: 'unreadable' }
   }
   const commits: SessionCommit[] = []
   let kept = false
-  for (const record of r.out.split('\x1e').reverse()) {
-    const [selector = '', subject = '', ...authors] = record.trim().split('\x1f')
+  for (const line of r.out.split('\n').reverse()) {
+    const [selector = '', subject = '', ...authors] = line.split('\0')
     const m = COMMIT.exec(subject)
     if (!m) {
       kept = false

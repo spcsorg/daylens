@@ -29,7 +29,6 @@ function where(s: AgentSessionRow): string {
 const UNAVAILABLE = {
   git: 'Git isn’t installed, so its commits can’t be shown.',
   folder: 'Its folder can’t be found, so its commits can’t be shown.',
-  branch: 'Its branch is gone, so its commits can’t be shown.',
   unreadable: 'Its commits couldn’t be read.',
 }
 const SHOWN = 3
@@ -39,8 +38,8 @@ function Commits({ r }: { r: ShippedRow }) {
   if (r.commits.length === 0) return null
   return (
     <ul className="agent-commits" aria-label="Commits">
-      {r.commits.slice(0, SHOWN).map((c) => (
-        <li key={`${c.at_ms}|${c.subject}`}>
+      {r.commits.slice(0, SHOWN).map((c, i) => (
+        <li key={i}>
           <span className="agent-commit-subject">{c.subject}</span>
           <span className="agent-commit-time">{`${clock(c.at_ms)}${c.agent ? ', by an agent' : ''}`}</span>
         </li>

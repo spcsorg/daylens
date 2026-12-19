@@ -5,6 +5,7 @@
 //   so nothing calls an AI, and today's coding agent sessions on the website. `npm run demo` starts the app on it.
 //   bakery: the evaluations' world, the same day twice, 8 AM to 6 PM, nothing written. Their questions are graded on it.
 // Usage: node app/tools/seed.ts --data-dir <dir> [--world pricing|bakery] [--now <ISO time>]
+//   pricing only: [--repos] the agent sessions' git folders too, under the home folder, which must be a throwaway one
 //   bakery only: [--days 2] [--switch-s 45] [--history]
 //   --switch-s: a busier day, a new window title that often
 //   --now: seed as of that moment, so an evaluation always sees the same day
@@ -25,7 +26,7 @@ import { Storage } from '../../storage/index.ts'
 import { AGENT_COMMITS, agentSessions, bakery, PAGES, pricing, type WorldDay } from './worlds.ts'
 
 const { values } = parseArgs({
-  options: { 'data-dir': { type: 'string' }, world: { type: 'string', default: 'pricing' }, days: { type: 'string', default: '2' }, 'switch-s': { type: 'string' }, now: { type: 'string' }, history: { type: 'boolean', default: false } },
+  options: { 'data-dir': { type: 'string' }, world: { type: 'string', default: 'pricing' }, repos: { type: 'boolean', default: false }, days: { type: 'string', default: '2' }, 'switch-s': { type: 'string' }, now: { type: 'string' }, history: { type: 'boolean', default: false } },
 })
 const dir = values['data-dir']
 if (!dir || (values.world !== 'pricing' && values.world !== 'bakery')) {
@@ -151,12 +152,12 @@ if (values.world === 'pricing') {
   const code = path.join(os.homedir(), 'code')
   for (const [agent, records] of agentSessions(now, code)) agents.apply(agent, records)
   // Their folders, each commit made on its branch at its time.
-  for (const [project, branch, minsAgo, subject, claude] of AGENT_COMMITS) {
+  for (const [project, branch, minsAgo, subject, claude] of values.repos ? AGENT_COMMITS : []) {
     const dir = path.join(code, project)
     const date = `@${Math.floor((now - minsAgo * MIN) / 1000)} +0000`
     const git = (...args: string[]) =>
       execFileSync('git', ['-C', dir, '-c', 'user.name=Avery Example', '-c', 'user.email=avery@example.com', '-c', 'commit.gpgsign=false', ...args], {
-        env: { ...process.env, GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date },
+        env: { ...process.env, GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date },
         stdio: 'ignore',
       })
     if (!existsSync(dir)) {

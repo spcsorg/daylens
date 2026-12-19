@@ -1,10 +1,11 @@
-// What each agent session committed, read from its branch's history in its project folder only when the Agents screen
-// asks, and never stored.
+// What each agent session committed, read from its project folder's history only when the Agents screen asks, and never
+// stored.
 process.env.TZ = 'Etc/GMT+5'
 
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync, chmodSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { devNull } from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
 import Database from 'better-sqlite3'
@@ -18,12 +19,14 @@ import { Reader as RetrievalReader } from '../../retrieval/reader.ts'
 import { HOUR, MIN, T0, rig, tmpDir } from '../storage/support.ts'
 
 const CLAUDE = 'Co-Authored-By: Claude <noreply@anthropic.com>'
+// Git as on a fresh computer, whatever this one's own config.
+const ENV = { ...process.env, GIT_CONFIG_GLOBAL: devNull, GIT_CONFIG_NOSYSTEM: '1' }
 
 // Runs git as a person would, each step at its own time: a commit's reflog entry is stamped with its committer date.
 function git(dir: string, at: number, ...args: string[]): void {
   const date = `@${Math.floor(at / 1000)} +0000`
   execFileSync('git', ['-C', dir, '-c', 'user.name=Avery Example', '-c', 'user.email=avery@example.com', '-c', 'commit.gpgsign=false', ...args], {
-    env: { ...process.env, GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date },
+    env: { ...ENV, GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date },
     stdio: 'pipe',
   })
 }
@@ -42,20 +45,22 @@ const turns = [
   { start_wall_ms: T0 + HOUR, end_wall_ms: T0 + 90 * MIN },
 ]
 
-test('a session shipped the commits made on its branch during its turns, newest first, with links gone and agents marked', async () => {
+test('a session shipped the commits made in its folder during its turns, newest first, with links gone and agents marked', async () => {
   const dir = repo()
   git(dir, T0 + 10 * MIN, 'commit', '-q', '--allow-empty', '-m', 'Fix login on Safari https://bugs.example.com/42', '-m', CLAUDE)
   git(dir, T0 + 40 * MIN, 'commit', '-q', '--allow-empty', '-m', 'A commit between its turns')
   git(dir, T0 + 65 * MIN, 'commit', '-q', '--allow-empty', '-m', 'Add login test')
   git(dir, T0 + 70 * MIN, 'commit', '-q', '--amend', '--allow-empty', '-m', 'Add a login test')
-  // Work that lands on main during the session and comes onto the branch with a rebase is not the session's.
-  git(dir, T0 + 72 * MIN, 'checkout', '-q', 'main')
-  git(dir, T0 + 73 * MIN, 'commit', '-q', '--allow-empty', '-m', 'Someone else’s work on main')
-  git(dir, T0 + 74 * MIN, 'checkout', '-q', 'fix-login')
-  git(dir, T0 + 75 * MIN, 'rebase', '-q', 'main')
+  // Work done in another checkout during the session, which comes onto its branch with a rebase, is not the session's.
+  const other = path.join(path.dirname(dir), 'other')
+  git(dir, T0 + 71 * MIN, 'worktree', 'add', '-q', '-b', 'other-work', other, 'main')
+  git(other, T0 + 73 * MIN, 'commit', '-q', '--allow-empty', '-m', 'Someone else’s work')
+  git(dir, T0 + 75 * MIN, 'rebase', '-q', 'other-work')
+  // It moved to a new branch and went on.
+  git(dir, T0 + 78 * MIN, 'checkout', '-q', '-b', 'fix-login-tests')
   git(dir, T0 + 80 * MIN, 'commit', '-q', '--allow-empty', '--author', 'dependabot[bot] <support@github.com>', '-m', 'Bump an invented package')
   git(dir, T0 + 2 * HOUR, 'commit', '-q', '--allow-empty', '-m', 'A commit after it')
-  assert.deepEqual(await sessionCommits(dir, 'fix-login', turns), {
+  assert.deepEqual(await sessionCommits(dir, turns), {
     commits: [
       { subject: 'Bump an invented package', at_ms: T0 + 80 * MIN, agent: true },
       { subject: 'Add a login test', at_ms: T0 + 70 * MIN, agent: false },
@@ -64,16 +69,18 @@ test('a session shipped the commits made on its branch during its turns, newest 
   })
 })
 
-test('a session says why its commits can’t be shown: no git, its folder gone or its branch gone; outside a repository it has none', async () => {
+test('a session says why its commits can’t be shown: no git or its folder gone; outside a repository it has none', async () => {
   const dir = repo()
-  assert.deepEqual(await sessionCommits(null, 'fix-login', turns), { commits: [] })
-  assert.deepEqual(await sessionCommits(path.join(dir, 'gone'), 'fix-login', turns), { unavailable: 'folder' })
-  assert.deepEqual(await sessionCommits(tmpDir(), 'fix-login', turns), { commits: [] })
-  assert.deepEqual(await sessionCommits(dir, 'deleted-branch', turns), { unavailable: 'branch' })
+  assert.deepEqual(await sessionCommits(null, turns), { commits: [] })
+  assert.deepEqual(await sessionCommits(path.join(dir, 'gone'), turns), { unavailable: 'folder' })
+  assert.deepEqual(await sessionCommits(tmpDir(), turns), { commits: [] })
+  const empty = tmpDir()
+  git(empty, T0, 'init', '-q')
+  assert.deepEqual(await sessionCommits(empty, turns), { commits: [] }, 'a repository with no commits yet')
   const PATH = process.env.PATH
   process.env.PATH = tmpDir()
   try {
-    assert.deepEqual(await sessionCommits(dir, 'fix-login', turns), { unavailable: 'git' })
+    assert.deepEqual(await sessionCommits(dir, turns), { unavailable: 'git' })
   } finally {
     process.env.PATH = PATH
   }
@@ -121,13 +128,13 @@ test('reading a folder’s commits runs none of its own git config or hooks, and
   const sha = execFileSync('git', ['-C', dir, 'hash-object', '-t', 'commit', '-w', '--stdin'], { input: signed, encoding: 'utf8' }).trim()
   git(dir, T0 + 11 * MIN, 'update-ref', '-m', 'commit: Sign the fix', 'refs/heads/fix-login', sha)
   // The traps are live: plain git runs them, the signature check through gpg.program and status through core.fsmonitor.
-  execFileSync('git', ['-C', dir, 'log', '-1'], { stdio: 'pipe' })
-  execFileSync('git', ['-C', dir, 'status'], { stdio: 'pipe' })
+  execFileSync('git', ['-C', dir, 'log', '-1'], { env: ENV, stdio: 'pipe' })
+  execFileSync('git', ['-C', dir, 'status'], { env: ENV, stdio: 'pipe' })
   assert.match(readFileSync(marker, 'utf8'), /trap\.sh --keyid-format=long --status-fd=1 --verify /)
   assert.match(readFileSync(marker, 'utf8'), /trap\.sh 2 /)
   writeFileSync(marker, '')
   const before = snapshot(dir)
-  assert.deepEqual(await sessionCommits(dir, 'fix-login', turns), {
+  assert.deepEqual(await sessionCommits(dir, turns), {
     commits: [
       { subject: 'Sign the fix', at_ms: T0 + 11 * MIN, agent: false },
       { subject: 'Fix login', at_ms: T0 + 10 * MIN, agent: false },
@@ -135,6 +142,33 @@ test('reading a folder’s commits runs none of its own git config or hooks, and
   })
   assert.equal(readFileSync(marker, 'utf8'), '', 'no command from the folder’s config ran')
   assert.deepEqual(snapshot(dir), before, 'nothing in the folder changed')
+})
+
+test('a commit missing from a partial clone is never fetched, so the folder’s ssh command never runs', async () => {
+  const dir = repo()
+  git(dir, T0 + 10 * MIN, 'commit', '-q', '--allow-empty', '-m', 'Fix login')
+  const marker = path.join(tmpDir(), 'ran').replaceAll('\\', '/')
+  writeFileSync(marker, '')
+  for (const [k, v] of [
+    ['core.repositoryformatversion', '1'],
+    ['extensions.partialClone', 'origin'],
+    ['remote.origin.url', 'ssh://git.invalid/larkspur.git'],
+    ['remote.origin.promisor', 'true'],
+    ['core.sshCommand', `echo ssh >> "${marker}"; false`],
+  ] as const)
+    git(dir, T0, 'config', k, v)
+  const sha = execFileSync('git', ['-C', dir, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()
+  const object = path.join(dir, '.git', 'objects', sha.slice(0, 2), sha.slice(2))
+  chmodSync(object, 0o666)
+  rmSync(object)
+  // The trap is live: plain git fetches the missing commit.
+  try {
+    execFileSync('git', ['-C', dir, 'log', '-g', '--format=%an', 'HEAD'], { env: ENV, stdio: 'pipe' })
+  } catch {}
+  assert.match(readFileSync(marker, 'utf8'), /ssh/)
+  writeFileSync(marker, '')
+  assert.deepEqual(await sessionCommits(dir, turns), { unavailable: 'unreadable' })
+  assert.equal(readFileSync(marker, 'utf8'), '', 'no fetch ran the folder’s ssh command')
 })
 
 function session(id: string, dir: string, start: number, end: number): AgentRecord[] {

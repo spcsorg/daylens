@@ -75,7 +75,7 @@ export function makeWorld(o: WorldOptions = {}): World {
       ...(o.now !== undefined && { DAYLENS_TEST_NOW: o.now }),
     }
     if (o.world !== 'empty') {
-      const seed = [path.join(V2, 'app', 'tools', 'seed.ts'), '--data-dir', data, '--world', o.world ?? 'pricing', ...(o.now !== undefined ? ['--now', o.now] : [])]
+      const seed = [path.join(V2, 'app', 'tools', 'seed.ts'), '--data-dir', data, '--world', o.world ?? 'pricing', '--repos', ...(o.now !== undefined ? ['--now', o.now] : [])]
       execFileSync(process.execPath, seed, { env, stdio: ['ignore', 'ignore', 'inherit'] })
     }
     if (o.paused) {
