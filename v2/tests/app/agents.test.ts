@@ -54,3 +54,42 @@ test('the Agents screen lists today’s sessions a person drove, newest first, e
   close()
   r.close()
 })
+
+test('a session still unfinished from last night stays listed, and one its subagent keeps working across midnight', () => {
+  const r = rig()
+  const midnight = T0 - HOUR
+  new AgentStore(r.store.database).apply('claude_code', [
+    ...session('asking', midnight - 30 * MIN, null),
+    { t: 'wait', key: 'asking:q', session: 'asking', turn: 'asking-t', reason: 'question', start: midnight - 25 * MIN, end: null },
+    ...session('lead', midnight - 40 * MIN, null),
+    ...session('helper', midnight - 10 * MIN, null, { origin: 'subagent', parent: 'lead' }),
+    { t: 'activity', key: 'helper-t', session: 'helper', at: midnight + 10 * MIN },
+    ...session('done', midnight - 50 * MIN, midnight - 20 * MIN),
+  ])
+  r.clock.t = midnight + 12 * MIN
+  r.store.flush()
+  const db = new Database(path.join(r.dir, DB_FILE), { readonly: true })
+  const rows = agents.agents({ record: new Reader(db, () => r.clock.t), finder: new RetrievalReader(db) }, { q: 'agents' })
+  assert.deepEqual(rows!.map((s) => [s.session_id, s.status]), [
+    ['lead', 'working'],
+    ['asking', 'waiting_on_you'],
+  ], 'yesterday’s finished session is not today’s')
+  db.close()
+  r.close()
+})
+
+test('a subagent resumes through the session at the top, though the one between them is outside the read', () => {
+  const r = rig()
+  new AgentStore(r.store.database).apply('claude_code', [
+    ...session('lead', T0, null),
+    { t: 'activity', key: 'lead-t', session: 'lead', at: T0 + 3 * HOUR },
+    ...session('mid', T0, T0 + 10 * MIN, { origin: 'subagent', parent: 'lead' }),
+    ...session('leaf', T0 + 2 * HOUR, null, { origin: 'subagent', parent: 'mid' }),
+  ])
+  r.store.flush()
+  const db = new Database(path.join(r.dir, DB_FILE), { readonly: true })
+  const work = new RetrievalReader(db).agentWork(T0 + HOUR, T0 + 4 * HOUR)!
+  assert.deepEqual(work.map((s) => [s.session_id, s.root_session_id]), [['lead', 'lead'], ['leaf', 'lead']])
+  db.close()
+  r.close()
+})

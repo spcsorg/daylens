@@ -211,7 +211,7 @@ function agentSessions(reader: Reader, from: number, to: number, shown: Shown, n
       stopped_at: st.stopped_wall_ms === null ? null : localIso(st.stopped_wall_ms),
       resets_at: st.until_wall_ms === null ? null : localIso(st.until_wall_ms),
       last_activity: localIso(st.last_activity_wall_ms),
-      resume_command: resumeCommand(s, st),
+      resume_command: resumeCommand(s),
       pickup_note: pickupNote(s, st, at),
       start: localIso(s.turns[0]!.start_wall_ms),
       end: localIso(Math.max(...s.turns.map((t) => t.end_wall_ms))),
