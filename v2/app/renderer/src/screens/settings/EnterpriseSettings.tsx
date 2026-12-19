@@ -8,7 +8,7 @@ import { Button, Toggle } from '../../ui/controls.tsx'
 import { EnterpriseIcon, type EnterpriseIconName } from '../../ui/Icon.tsx'
 import { Popover, useToast } from '../../ui/overlays.tsx'
 import { errorText, pauseText } from '../../ui/status.tsx'
-import { AiTab, WHAT_GOES_TO_AI } from './AiTab.tsx'
+import { AiTab, SentToAi, WHAT_GOES_TO_AI } from './AiTab.tsx'
 import { KeepHistory, NeverRecord } from './RecordingTab.tsx'
 import '../../styles/enterprise.css'
 import './settings.css'
@@ -275,6 +275,9 @@ function Account({ work }: { work: ShellState['workAccount'] }) {
         ? 'Your firm gets each work block’s start and end times, app name, client and project, plus labels and notes you edit. Window titles and browsing history stay on this computer.'
         : 'Stays on this computer. Nothing is sent to your firm.'} />
       {work?.sync && <Line label="Sync" detail={syncText(work.sync)} />}
+      <div className="ent-sent">
+        <SentToAi />
+      </div>
     </>
   )
 }
