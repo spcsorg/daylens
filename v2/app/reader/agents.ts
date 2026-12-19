@@ -37,8 +37,8 @@ export const agents: Handlers<{ q: 'agents' }> = {
           until_ms: st.until_wall_ms,
           last_ms: st.last_activity_wall_ms,
           note: pickupNote(s, st, now),
-          // A finished session leaves at midnight, and any once its own turns are past the last day.
-          changes_ms: Math.min(changesAt(st, now) ?? Infinity, st.status === 'finished' ? midnight : Infinity, Math.max(...s.turns.map((t) => t.end_wall_ms)) + DAY_MS + 1),
+          // A finished session leaves at midnight, and each of its turns, with its commits, once past the last day.
+          changes_ms: Math.min(changesAt(st, now) ?? Infinity, st.status === 'finished' ? midnight : Infinity, Math.min(...s.turns.map((t) => t.end_wall_ms)) + DAY_MS + 1),
         }))
         .sort((a, b) => b.last_ms - a.last_ms) ?? null
     )

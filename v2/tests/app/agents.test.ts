@@ -104,6 +104,10 @@ test('each row says when it next changes with nothing new recorded, and a read t
     { t: 'wait', key: 'limited:limit', session: 'limited', turn: 'limited-t', reason: 'usage_limit', start: T0 + 3 * HOUR + 5 * MIN, end: null, until: T0 + 6 * HOUR },
     ...session('done', T0 + HOUR, T0 + 2 * HOUR),
     ...session('stuck', T0 - 10 * HOUR, null),
+    // An earlier turn leaves the last day on its own, taking its commits with it.
+    ...session('long', T0 - 20 * HOUR, T0 - 19 * HOUR),
+    { t: 'turn', key: 'long-t2', session: 'long', dir: '/home/me/code/invented-project', branch: 'fix-login', opener: 'user', start: T0 + HOUR, replayed: false },
+    { t: 'activity', key: 'long-t2', session: 'long', at: T0 + HOUR + 5 * MIN },
   ])
   r.store.flush()
   const db = new Database(path.join(r.dir, DB_FILE), { readonly: true })
@@ -112,6 +116,9 @@ test('each row says when it next changes with nothing new recorded, and a read t
     return Object.fromEntries(agents.agents({ record: new Reader(db, () => r.clock.t), finder: new RetrievalReader(db) }, { q: 'agents' })!.map((s) => [s.session_id, s]))
   }
   const now = read(T0 + 5 * HOUR)
+  for (const s of Object.values(now)) assert.ok(s.changes_ms > T0 + 5 * HOUR, `${s.session_id} changes after now, so the screen never reads again at once`)
+  const longNow = now.long!
+  delete now.long
   assert.deepEqual(
     Object.fromEntries(Object.entries(now).map(([id, s]) => [id, [s.status, s.changes_ms]])),
     {
@@ -126,6 +133,8 @@ test('each row says when it next changes with nothing new recorded, and a read t
   assert.equal(read(now.working!.changes_ms).working!.status, 'stalled')
   assert.match(read(now.limited!.changes_ms).limited!.note, /The limit reset at /)
   assert.equal(read(midnight).done, undefined)
+  assert.equal(longNow.changes_ms, T0 - 19 * HOUR + 24 * HOUR + 1, 'its first turn leaves the last day')
+  assert.equal(longNow.last_ms, T0 + HOUR + 5 * MIN)
   assert.ok(read(now.stuck!.changes_ms - 1).stuck)
   assert.equal(read(now.stuck!.changes_ms).stuck, undefined)
   db.close()
