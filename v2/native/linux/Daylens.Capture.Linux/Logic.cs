@@ -159,7 +159,7 @@ public static partial class Proc
         var (inline, valued) = Options(m.Groups[1].Value);
         for (var i = 1; i < args.Length; i++)
         {
-            if (inline.Contains(args[i])) return null;
+            if (inline.Any(o => args[i] == o || (o.Length == 2 && args[i].StartsWith(o)))) return null;
             if (valued.Contains(args[i])) i++;
             else if (!args[i].StartsWith('-')) return Path.IsPathRooted(args[i]) ? args[i] : null;
         }

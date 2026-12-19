@@ -144,6 +144,8 @@ public class ProcTests
         Assert.Equal("/usr/bin/app", Proc.Script("python3\0-I\0/usr/bin/app\0"));
         Assert.Equal("/usr/share/app/main.js", Proc.Script("gjs\0-m\0/usr/share/app/main.js\0"));
         Assert.Null(Proc.Script("gjs\0-c\0print(1)\0"));
+        Assert.Null(Proc.Script("python3\0-cprint(1)\0/tmp/notes.txt\0"));
+        Assert.Null(Proc.Script("perl\0-eprint 1\0/tmp/notes.txt\0"));
     }
 
     [Fact]

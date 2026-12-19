@@ -10,7 +10,7 @@ Every native helper (macOS, Windows, Linux) speaks this protocol to the capture 
 - stderr carries only fixed diagnostic codes (`code=value` tokens). It never contains titles, paths, app names or exception messages. The service drops any stderr line that is not in that form.
 - stdin carries control lines:
   - `{"op":"shutdown"}`: exit cleanly, ending with `bye`.
-  - `{"op":"snapshot"}`: re-emit the display's current state as `power` with `snapshot: true` (when the helper knows it), then `session`, `focus` and `input`, with `trigger: "snapshot"` / `snapshot: true`. The display and the lock come first because the service records nothing while it cannot tell whether the display is on or the screen unlocked. The service asks for one after lost lines and after resume.
+  - `{"op":"snapshot"}`: re-emit the display's current state as `power` with `snapshot: true` (when the helper knows it), then `session`, then `focus` and `input` in either order (the app in front can be worked out off the helper's main thread), with `trigger: "snapshot"` / `snapshot: true`. The display and the lock come first because the service records nothing while it cannot tell whether the display is on or the screen unlocked. The service asks for one after lost lines and after resume.
   - End of file: the capture service is gone. Exit at once.
 
 ## Envelope

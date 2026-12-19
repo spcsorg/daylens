@@ -39,7 +39,6 @@ public sealed class Emitter
         {
             // bye is the last line, whichever thread still has something to say.
             if (_closed) return;
-            _closed = kind == "bye";
             var seq = _seq++;
             var limit = priority == Priority.Critical ? _capacity + _reserve : _capacity;
             // The line being written still holds its slot, as in the Swift emitter.
@@ -49,6 +48,7 @@ public sealed class Emitter
                 return;
             }
             _queue.Enqueue(Envelope.Line(Run, seq, Boot, time, Platform, source, kind, obs));
+            _closed = kind == "bye";
             Monitor.PulseAll(_gate);
         }
     }

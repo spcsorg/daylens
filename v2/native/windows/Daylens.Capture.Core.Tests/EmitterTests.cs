@@ -49,6 +49,22 @@ public class EmitterTests
         Assert.Equal(0, e.Dropped);
     }
 
+    [Fact]
+    public void AByeThatCouldNotBeQueuedLeavesTheEmitterOpenForAnother()
+    {
+        var sink = new Sink();
+        var e = Make(sink, capacity: 2, reserve: 1);
+        HoldWriterOnFirstLine(sink, e);
+        Critical(e);
+        Critical(e);
+        e.Emit("bye", "helper", Time, Obs.Bye("shutdown"), Emitter.Priority.Critical);
+        sink.Open.Set();
+        e.Flush(Long);
+        e.Emit("bye", "helper", Time, Obs.Bye("shutdown"), Emitter.Priority.Critical);
+        e.Flush(Long);
+        Assert.Equal("bye", JsonDocument.Parse(sink.Lines[^1]).RootElement.GetProperty("kind").GetString());
+    }
+
     /// Holds the writer inside its first write, so exactly one line is in flight.
     static void HoldWriterOnFirstLine(Sink sink, Emitter e)
     {

@@ -69,10 +69,7 @@ const MOCK = 'org.freedesktop.DBus.Mock'
 
 /** One private bus standing in for both the system and the session bus, whose logind holds one session, c1. */
 async function desktopBus(procs: ChildProcess[], base: NodeJS.ProcessEnv) {
-  const bus = run('dbus-daemon', ['--session', '--nofork', '--print-address=1'])
-  procs.push(bus.proc)
-  await until(() => bus.out().includes('\n'), 10_000, () => `dbus-daemon did not start: ${bus.err()}`)
-  const address = bus.out().trim()
+  const address = `unix:path=${path.join(tempDir('daylens-v2-bus-'), 'bus')}`
   const env = { ...base, DBUS_SYSTEM_BUS_ADDRESS: address, DBUS_SESSION_BUS_ADDRESS: address, XDG_SESSION_ID: 'c1' }
   const mock = (code: string) => {
     const r = spawnSync('python3', ['-c', `import dbus\nb = dbus.bus.BusConnection("${address}")\nobj = lambda p, n="org.freedesktop.login1": b.get_object(n, p)\nMOCK = "${MOCK}"\n${code}`], { env, encoding: 'utf8' })
@@ -91,10 +88,22 @@ async function desktopBus(procs: ChildProcess[], base: NodeJS.ProcessEnv) {
       }
     }, 10_000, () => `${args.join(' ')} did not start: ${p.err()}`)
   }
-  await service(['--system', '--template', 'logind'], 'obj("/org/freedesktop/login1")')
-  mock(`obj("/org/freedesktop/login1").AddSession("c1", "seat0", dbus.UInt32(${process.getuid!()}), "tester", True, dbus_interface=MOCK)`)
+  let ours: ChildProcess[] = []
+  const start = async () => {
+    const from = procs.length
+    const bus = run('dbus-daemon', ['--session', '--nofork', `--address=${address}`, '--print-address=1'])
+    procs.push(bus.proc)
+    await until(() => bus.out().includes('\n'), 10_000, () => `dbus-daemon did not start: ${bus.err()}`)
+    await service(['--system', '--template', 'logind'], 'obj("/org/freedesktop/login1")')
+    mock(`obj("/org/freedesktop/login1").AddSession("c1", "seat0", dbus.UInt32(${process.getuid!()}), "tester", True, dbus_interface=MOCK)`)
+    ours = procs.slice(from)
+  }
+  await start()
   return {
     env,
+    /** The bus and logind go away and come back, as when the system bus restarts. */
+    dropBus: () => ours.forEach(stop),
+    restoreBus: start,
     mock,
     service,
     lock: (locked: boolean) => mock(`obj("/org/freedesktop/login1/session/c1").SetLockedHint(${locked ? 'True' : 'False'}, dbus_interface="org.freedesktop.login1.Session")`),
@@ -256,6 +265,30 @@ test('the real Linux helper reports the window in front, idle, the lock and slee
     assert.deepEqual(await Promise.race([helper.closed, sleep(5000).then(() => 'timeout')]), { code: 0, signal: null })
     assert.equal(lines().at(-1)?.kind, 'bye')
     assert.equal(helper.err().split('\n').filter(Boolean).filter((l) => !/^[a-z0-9_]+=\S+$/.test(l)).length, 0, 'stderr holds only diagnostic codes')
+  } finally {
+    stop(helper.proc)
+    w.close()
+  }
+})
+
+test('when the bus to logind goes away the lock is unknown and sleep is over, and when it is back the lock is reported again', { skip, timeout: 90_000 }, async () => {
+  assert.ok(existsSync(HELPER), `no published helper at ${HELPER}`)
+  const w = await world()
+  const helper = run(HELPER, ['--heartbeat-s', '1', '--idle-threshold-s', '120', '--reconcile-s', '600'], w.env)
+  try {
+    const lines = linesOf(helper)
+    const has = (pred: (l: Line) => boolean, what: string) => until(() => lines().some(pred), 15_000, () => `no ${what}:\n${helper.out()}${helper.err()}`)
+    await has((l) => l.kind === 'session' && l.obs.state === 'unlocked' && l.obs.snapshot, 'session snapshot')
+    w.sleep(true)
+    await has((l) => l.kind === 'power' && l.obs.state === 'sleep', 'sleep')
+    w.dropBus()
+    await has((l) => l.kind === 'session' && l.obs.state === 'unknown' && l.obs.snapshot, 'the lock unknown once logind is gone')
+    await has((l) => l.kind === 'power' && l.obs.state === 'resume', 'resume, since the helper is running')
+    await has((l) => l.kind === 'heartbeat' && l.obs.registrations.session === false, 'a heartbeat without the lock')
+    const lost = lines().length
+    await w.restoreBus()
+    await until(() => lines().slice(lost).some((l) => l.kind === 'session' && l.obs.state === 'unlocked' && l.obs.snapshot), 15_000, () => `no lock snapshot once logind is back:\n${helper.out()}${helper.err()}`)
+    await until(() => lines().slice(lost).some((l) => l.kind === 'heartbeat' && l.obs.registrations.session === true), 15_000, () => `no heartbeat with the lock back:\n${helper.out()}${helper.err()}`)
   } finally {
     stop(helper.proc)
     w.close()

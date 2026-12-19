@@ -231,7 +231,7 @@ internal static unsafe class Program
         });
         _nextRegisterMs = r.NextDelayMs is long ms ? Clock.AwakeUs() / 1000 + ms : long.MaxValue;
         foreach (var s in r.Recovered) Diag.Write($"{s.ToString().ToLowerInvariant()}_recovered");
-        if (r.SnapshotSession) SessionChanged();
+        if (r.SnapshotSession) SessionSnapshot();
     }
 
     // The bus to logind went away; lock and sleep are retried like a failed start.
@@ -240,8 +240,15 @@ internal static unsafe class Program
         var now = Clock.AwakeUs() / 1000;
         _registrations.Lost(RegistrationRetry.Source.Session, now);
         _registrations.Lost(RegistrationRetry.Source.Power, now);
+        _session = null;
+        _watch.NoteLock(Sessions.State(null));
+        Emit("session", "logind", Obs.Session(Sessions.State(null), true));
         // A wake would have come on that bus; this code running is the machine awake.
-        if (_asleep) Woke();
+        if (_asleep)
+        {
+            Emit("power", "helper", Obs.Power("resume"));
+            Woke();
+        }
         RetryRegistrations();
     }
 
@@ -250,13 +257,18 @@ internal static unsafe class Program
     static void Snapshot()
     {
         Emit("power", _x != 0 ? "dpms" : Gnome.Connection is not null ? "mutter" : "helper", Obs.Power(_watch.SnapshotDisplay(DisplayState()), snapshot: true));
+        SessionSnapshot();
+        if (_x != 0) Focus(FocusTrigger.Snapshot);
+        CheckIdle(snapshot: true);
+    }
+
+    static void SessionSnapshot()
+    {
         _session = Logind.ReadSession();
         var state = Sessions.State(_session);
         _watch.NoteLock(state);
         SetLocked(_session?.Locked == true);
         Emit("session", "logind", Obs.Session(state, true));
-        if (_x != 0) Focus(FocusTrigger.Snapshot);
-        CheckIdle(snapshot: true);
     }
 
     // A notice can be missed while the machine stays awake, so the display, the lock and the window are read again.
@@ -272,8 +284,8 @@ internal static unsafe class Program
             Emit("session", "reconcile", Obs.Session(state, true));
         }
         if (_x != 0) Focus(FocusTrigger.Reconcile);
-        // An idle watch can be missed too, and under Wayland the desktop's idle monitor may not have answered at login.
-        if (_idleSource is null && _x == 0) OpenDesktopIdle();
+        // An idle watch can be missed too, and GNOME's idle monitor may not have answered at login or its bus may be back.
+        if (_idleSource is null && Gnome.Open(IdleChanged, DisplayChanged)) _idleSource = new GnomeIdle();
         if (!_locked && !_asleep) CheckIdle();
     }
 
