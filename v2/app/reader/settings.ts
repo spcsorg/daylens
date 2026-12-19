@@ -1,7 +1,7 @@
-// Settings' reads: what is kept out and how long history is kept.
+// Settings' reads: what is kept out, how long history is kept, and what was sent to AI.
 import { DEFAULT_EXCLUSIONS } from '../../capture/defaults.ts'
 import { DAY_MS } from '../../storage/rules.ts'
-import type { Exclusion, PrivacyView, SettingsQuery } from '../shared/settings.ts'
+import type { AiSend, Exclusion, PrivacyView, SettingsQuery } from '../shared/settings.ts'
 import type { Handlers, Reader } from './queries.ts'
 
 function privacy(r: Reader): PrivacyView {
@@ -16,6 +16,18 @@ function privacy(r: Reader): PrivacyView {
   return { exclusions, retention_days: row ? (JSON.parse(row.value) as number | null) : null, seen_apps: r.appTotals(r.spans(now - 14 * DAY_MS, now)), defaults: [...DEFAULT_EXCLUSIONS] }
 }
 
+const SENT_ROWS = 50
+
 export const settings: Handlers<SettingsQuery> = {
   privacy: ({ record }) => privacy(record),
+  ai_sent: ({ record }) =>
+    record.db
+      .prepare(
+        `SELECT u.kind, u.provider, u.at_wall_ms,
+                CASE WHEN u.ref LIKE 'hour:%' THEN CAST(substr(u.ref, 6) AS INTEGER) END AS hour_start_wall_ms,
+                r.query AS question
+         FROM usage_ledger u LEFT JOIN assistant_reads r ON u.ref LIKE 'read:%' AND r.id = CAST(substr(u.ref, 6) AS INTEGER)
+         ORDER BY u.at_wall_ms DESC, u.id DESC LIMIT ?`,
+      )
+      .all(SENT_ROWS) as AiSend[],
 }

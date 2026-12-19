@@ -120,9 +120,6 @@ export default function PrivacyPage() {
               installed on your computer, on your own Anthropic API key, or not at all.
             </li>
             <li>
-              <strong>No log of what was sent to AI yet.</strong> Settings doesn&rsquo;t show it in the beta.
-            </li>
-            <li>
               <strong>The record isn&rsquo;t encrypted by Daylens.</strong> It&rsquo;s a database in your Library
               folder. Other accounts on the computer can&rsquo;t open it; any program running as you can. Turn on
               FileVault to encrypt it at rest.

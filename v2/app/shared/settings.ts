@@ -17,10 +17,21 @@ export interface PrivacyView {
   defaults: Omit<Exclusion, 'is_default'>[]
 }
 
-export type SettingsQuery = { q: 'privacy' }
+// One call to an AI: an hour's summary, or an answer in Ask Daylens with the question when its read is still kept.
+// provider is as recorded: 'claude-cli', 'codex' or 'anthropic'.
+export interface AiSend {
+  kind: 'hour' | 'answer'
+  provider: string
+  at_wall_ms: number
+  hour_start_wall_ms: number | null
+  question: string | null
+}
+
+export type SettingsQuery = { q: 'privacy' } | { q: 'ai_sent' }
 
 export interface SettingsResults {
   privacy: PrivacyView
+  ai_sent: AiSend[]
 }
 
 export type SettingsAction =
