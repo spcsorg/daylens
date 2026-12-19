@@ -1,4 +1,5 @@
-// Builds macOS apps, the Windows x64 Store package (MSIX) or Windows Enterprise (NSIS). Build on the target OS.
+// Builds macOS apps, the Windows x64 Store package (MSIX), Windows Enterprise (NSIS) or the Linux .deb for this
+// machine's architecture (x64 or arm64). Build on the target OS.
 // Usage: node app/package/build.ts [--dir] [--test] [--prepackaged]
 //   --dir stops at the app folder, without making archives.
 //   --prepackaged reuses the Windows Enterprise folder from --dir for its installer.
@@ -35,9 +36,12 @@ import { enterprise, pilotSettings } from './windowsEnterprise.ts'
 const { values } = parseArgs({ options: { dir: { type: 'boolean' }, test: { type: 'boolean', default: false }, prepackaged: { type: 'boolean' } } })
 const TEST = values.test!
 const WINDOWS = process.platform === 'win32'
-if (!WINDOWS && process.platform !== 'darwin') throw new Error('packaging is supported on macOS and Windows only')
+const LINUX = process.platform === 'linux'
+const MAC = process.platform === 'darwin'
+if (!WINDOWS && !LINUX && !MAC) throw new Error('packaging is supported on macOS, Windows and Linux only')
 if (WINDOWS && process.arch !== 'x64') throw new Error('the Windows package currently supports x64 only')
-const ARCH = WINDOWS ? Arch.x64 : TEST ? (process.arch === 'arm64' ? Arch.arm64 : Arch.x64) : Arch.universal
+if (LINUX && process.arch !== 'x64' && process.arch !== 'arm64') throw new Error('the Linux package supports x64 and arm64 only')
+const ARCH = WINDOWS ? Arch.x64 : TEST || LINUX ? (process.arch === 'arm64' ? Arch.arm64 : Arch.x64) : Arch.universal
 const V2 = path.resolve(import.meta.dirname, '..', '..')
 const ROOT = path.join(V2, '..')
 const PKG = import.meta.dirname
@@ -84,8 +88,8 @@ const SQLITE_BINARY = path.join(SQLITE, 'build', 'Release', 'better_sqlite3.node
 // (tools/buildSqlite.ts), joined into one universal binary. The app ships only that one, where better-sqlite3 looks
 // when it has no prebuilt binary: macOS flags any app holding an Intel-only binary, even one Apple silicon never loads.
 function sqlite(): void {
-  if (WINDOWS) {
-    const file = path.join(SQLITE, 'prebuilds', 'win32-x64.node')
+  if (!MAC) {
+    const file = path.join(SQLITE, 'prebuilds', `${process.platform}-${process.arch}.node`)
     if (!readFileSync(file).includes('ENABLE_DBPAGE_VTAB')) throw new Error('run npm run build:sqlite before packaging')
     mkdirSync(path.dirname(SQLITE_BINARY), { recursive: true })
     copyFileSync(file, SQLITE_BINARY)
@@ -114,6 +118,10 @@ function js(): void {
 function helper(): void {
   if (WINDOWS) {
     run('dotnet', ['publish', 'native/windows/Daylens.Capture.Windows', '-c', 'Release', '-r', 'win-x64', '-o', 'native/windows/publish', '-p:IncludeNativeLibrariesForSelfExtract=true'])
+    return
+  }
+  if (LINUX) {
+    run('dotnet', ['publish', 'native/linux/Daylens.Capture.Linux', '-c', 'Release', '-r', `linux-${process.arch}`, '-o', 'native/linux/publish'])
     return
   }
   const archs = TEST ? [process.arch === 'arm64' ? 'arm64' : 'x86_64'] : ['arm64', 'x86_64']
@@ -169,7 +177,7 @@ function config(sign: { teamId: string } | null, local: LocalIdentity | null, st
       '!node_modules/node-addon-api/**',
     ],
     // A separate name keeps electron-updater's cache apart from V1's.
-    extraMetadata: { name: pilot ? enterprise.name : 'daylens-v2', main: 'build/app/app/main/main.js', ...(TEST && { daylensTestBuild: true }) },
+    extraMetadata: { name: pilot ? enterprise.name : 'daylens-v2', main: 'build/app/app/main/main.js', ...(TEST && { daylensTestBuild: true }), ...(LINUX && { homepage: 'https://github.com/spcsorg/daylens', license: 'MIT' }) },
     asar: true,
     asarUnpack: ['node_modules/better-sqlite3/build/Release/better_sqlite3.node'],
     npmRebuild: false,
@@ -190,8 +198,9 @@ function config(sign: { teamId: string } | null, local: LocalIdentity | null, st
       { from: path.join(ROOT, 'build', 'trayTemplate@2x.png'), to: 'trayTemplate@2x.png' },
       { from: path.join(ROOT, 'build', 'icon.png'), to: 'icon.png' },
       ...(WINDOWS ? [{ from: path.join(V2, 'native', 'windows', 'publish', 'daylens-capture-windows.exe'), to: 'daylens-capture-windows.exe' }] : []),
+      ...(LINUX ? [{ from: path.join(V2, 'native', 'linux', 'publish', 'daylens-capture-linux'), to: 'daylens-capture-linux' }] : []),
     ],
-    extraFiles: WINDOWS ? [] : [{ from: path.join(OUT, 'helper', 'Daylens.app'), to: 'Helpers/Daylens.app' }],
+    extraFiles: MAC ? [{ from: path.join(OUT, 'helper', 'Daylens.app'), to: 'Helpers/Daylens.app' }] : [],
     win: {
       ...(pilot && { signExecutable: false }),
       icon: path.join(ROOT, 'build', 'icon.png'),
@@ -212,6 +221,19 @@ function config(sign: { teamId: string } | null, local: LocalIdentity | null, st
       minVersion: '10.0.17763.0',
       maxVersionTested: '10.0.26100.0',
     },
+    linux: {
+      icon: path.join(ROOT, 'build', 'icon.png'),
+      category: 'Utility',
+      executableName: 'daylens',
+      maintainer: 'Daylens',
+      synopsis: 'A calendar of what you did.',
+      description: 'Daylens records the apps, windows and pages you use and turns them into a calendar of what you did, one you can ask anything.',
+      // Named like the macOS and Windows packages; electron-builder's own name says amd64 for x64.
+      artifactName: `Daylens-\${version}-linux-${Arch[ARCH]}.\${ext}`,
+    },
+    // electron-builder's defaults leave out two libraries Electron loads, which a minimal Ubuntu doesn't have. The
+    // version keeps apt from choosing OSS's libasound2 stand-in, which lacks symbols Electron needs.
+    deb: { depends: ['libgtk-3-0', 'libnotify4', 'libnss3', 'libxss1', 'libxtst6', 'xdg-utils', 'libatspi2.0-0', 'libuuid1', 'libsecret-1-0', 'libgbm1', 'libasound2 (>= 1.0.17)'] },
     mac: {
       icon: path.join(ROOT, 'build', 'icon.icns'),
       category: 'public.app-category.productivity',
@@ -261,9 +283,9 @@ function config(sign: { teamId: string } | null, local: LocalIdentity | null, st
 }
 
 const DIR = values.dir || TEST
-const sign = WINDOWS ? null : signing()
+const sign = MAC ? signing() : null
 const store = WINDOWS && !DIR && !pilot ? storeIdentity() : null
-const local = !WINDOWS && !sign && process.env.DAYLENS_MAC_LOCAL_SIGN === '1' ? localIdentity() : null
+const local = MAC && !sign && process.env.DAYLENS_MAC_LOCAL_SIGN === '1' ? localIdentity() : null
 const prepackaged = values.prepackaged ? path.join(output, 'win-unpacked') : undefined
 if (prepackaged) {
   const { extractFile } = await import('@electron/asar')
@@ -283,13 +305,15 @@ if (prepackaged) {
   helper()
 }
 // A test build stops at the app folder; it is never a release artifact.
-const targets = DIR ? ['dir'] : pilot ? ['nsis'] : WINDOWS ? ['appx'] : ['dmg', 'zip']
-await build({ projectDir: V2, prepackaged, targets: (WINDOWS ? Platform.WINDOWS : Platform.MAC).createTarget(targets, ARCH), config: config(sign, local, store), publish: 'never' })
+const targets = DIR ? ['dir'] : pilot ? ['nsis'] : WINDOWS ? ['appx'] : LINUX ? ['deb'] : ['dmg', 'zip']
+await build({ projectDir: V2, prepackaged, targets: (WINDOWS ? Platform.WINDOWS : LINUX ? Platform.LINUX : Platform.MAC).createTarget(targets, ARCH), config: config(sign, local, store), publish: 'never' })
 
 if (WINDOWS) {
   if (pilot && !DIR) process.stdout.write(`${path.join(output, installer.replace('${version}', version))}\nunsigned\n`)
   else if (store) process.stdout.write(`${path.join(output, `Daylens-${version}-win-x64.msix`)}\n${process.env.CSC_LINK ? `signed as ${store.publisher}` : 'unsigned, for the Store to sign'}\n`)
   else process.stdout.write(`${path.join(output, 'win-unpacked', pilot ? enterprise.productName + '.exe' : 'Daylens.exe')}\n`)
+} else if (LINUX) {
+  process.stdout.write(`${DIR ? path.join(output, ARCH === Arch.x64 ? 'linux-unpacked' : 'linux-arm64-unpacked') : path.join(output, `Daylens-${version}-linux-${Arch[ARCH]}.deb`)}\nunsigned\n`)
 } else {
   const app = path.join(OUT, TEST ? 'test' : 'release', ARCH === Arch.x64 ? 'mac' : `mac-${Arch[ARCH]}`, 'Daylens.app')
   run('codesign', ['--verify', '--deep', '--strict', '--verbose=2', app])
