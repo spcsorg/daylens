@@ -20,6 +20,7 @@ export interface PrivacyView {
 // One call to an AI: an hour's summary, or an answer in Ask Daylens with the question when its read is still kept.
 // provider is as recorded: 'claude-cli', 'codex' or 'anthropic'.
 export interface AiSend {
+  id: number
   kind: 'hour' | 'answer'
   provider: string
   at_wall_ms: number

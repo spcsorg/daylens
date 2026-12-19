@@ -47,7 +47,7 @@ export function SentToAi() {
       <h2 className="settings-heading">Sent to AI</h2>
       <div className="settings-card">
         {data.map((s) => (
-          <Row key={`${s.kind}${s.at_wall_ms}${s.provider}`} label={sentText(s)} detail={`${SENT_TO[s.provider] ?? s.provider} · ${seenAt(s.at_wall_ms)}`} />
+          <Row key={s.id} label={sentText(s)} detail={`${SENT_TO[s.provider] ?? s.provider} · ${seenAt(s.at_wall_ms)}`} />
         ))}
       </div>
     </div>
