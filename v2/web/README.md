@@ -50,7 +50,7 @@ With `--apply` it creates the owner's Clerk account if there isn't one. The owne
 
 ## Keep data to each firm's retention setting
 
-Each firm's owner sets how long activity and sent timesheets are kept, in Settings › Policy. This deletes what's older, for every firm in the database:
+Each firm's owner sets how long activity (including questions logged in Reports) and sent timesheets are kept, in Settings › Policy. This deletes what's older, for every firm in the database:
 
 ```sh
 npm run db:prune             # dry run: prints, per firm, what it would delete

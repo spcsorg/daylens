@@ -8,7 +8,8 @@ import { ValidationError } from "./catalog";
 
 /**
  * Operator scripts on the server's own connection: db:prune keeps each firm to its retention setting, and db:delete-org
- * removes a firm on request. Both only count unless apply is set. Audit log and leave are the firm's records and stay.
+ * removes a firm on request. Both only count unless apply is set. Audit log and leave are the firm's records and stay, apart from
+ * logged Reports answers, which are activity.
  */
 
 function monthsBefore(date: string, months: number) {
@@ -20,13 +21,13 @@ function monthsBefore(date: string, months: number) {
   return `${year}-${String(month + 1).padStart(2, "0")}-${String(Math.min(d, last)).padStart(2, "0")}`;
 }
 
-export type Pruned = { org: string; activityBefore: string; timesheetsBefore: string; blocks: number; rollups: number; timesheets: number; applied: boolean } | { org: string; skipped: string };
+export type Pruned = { org: string; activityBefore: string; timesheetsBefore: string; blocks: number; rollups: number; timesheets: number; asks: number; applied: boolean } | { org: string; skipped: string };
 
 const usable = (r: Org["retention"]) => Number.isInteger(r?.activityMonths) && r.activityMonths >= 1 && r.activityMonths <= 120 &&
   Number.isInteger(r?.timesheetYears) && r.timesheetYears >= 1 && r.timesheetYears <= 30;
 
 /**
- * Activity (blocks, daily totals, draft timesheets) before the activity limit, and every timesheet that was sent before the
+ * Activity (blocks, daily totals, draft timesheets, logged Reports questions) before the activity limit, and every timesheet that was sent before the
  * timesheet limit, by whole weeks. Deletion markers stay: they stop a device re-sending a block its owner deleted.
  */
 export async function pruneOrgs(db: Db, { now = Date.now(), apply = false, report }: { now?: number; apply?: boolean; report?: (r: Pruned) => void } = {}): Promise<Pruned[]> {
@@ -42,19 +43,22 @@ export async function pruneOrgs(db: Db, { now = Date.now(), apply = false, repor
       const today = localDate(now, org.policy.timeZone);
       const activityBefore = monthsBefore(today, org.retention.activityMonths);
       const timesheetsBefore = monthsBefore(today, org.retention.timesheetYears * 12);
+      const activityStart = new Date(dayStart(activityBefore, org.policy.timeZone)).toISOString();
       const where = {
-        blocks: sql`blocks where org_id = ${org.id} and not deleted and "end" < ${new Date(dayStart(activityBefore, org.policy.timeZone)).toISOString()}`,
+        blocks: sql`blocks where org_id = ${org.id} and not deleted and "end" < ${activityStart}`,
         rollups: sql`daily_rollups where org_id = ${org.id} and date < ${activityBefore}`,
         timesheets: sql`timesheets where org_id = ${org.id} and week_start < case when status = 'draft'
           then ${addDays(activityBefore, -6)}::date else ${addDays(timesheetsBefore, -6)}::date end`,
+        asks: sql`audit_log where org_id = ${org.id} and action = 'report.asked' and at < ${activityStart}`,
       };
       const n = async (from: typeof where.blocks) => apply
         ? (await tx.execute(sql`delete from ${from}`)).rowCount ?? 0
         : (await tx.execute<{ n: number }>(sql`select count(*)::int as n from ${from}`)).rows[0]!.n;
-      const result = { org: org.name, activityBefore, timesheetsBefore, blocks: await n(where.blocks), rollups: await n(where.rollups), timesheets: await n(where.timesheets), applied: apply };
-      if (apply && result.blocks + result.rollups + result.timesheets) {
+      const result = { org: org.name, activityBefore, timesheetsBefore, blocks: await n(where.blocks), rollups: await n(where.rollups), timesheets: await n(where.timesheets),
+        asks: await n(where.asks), applied: apply };
+      if (apply && result.blocks + result.rollups + result.timesheets + result.asks) {
         await tx.execute(sql`insert into audit_log (org_id, action, target, detail) values (${org.id}, 'org.pruned', ${`org:${org.id}`},
-          ${`${result.blocks} blocks, ${result.rollups} daily totals and ${result.timesheets} timesheets, by the retention setting`})`);
+          ${`${result.blocks} blocks, ${result.rollups} daily totals, ${result.timesheets} timesheets and ${result.asks} logged Reports questions, by the retention setting`})`);
       }
       return result;
     }, apply ? undefined : { accessMode: "read only" }));
