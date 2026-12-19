@@ -141,6 +141,13 @@
       "when": 1797653753895,
       "tag": "0019_retention_setting",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1797659372646,
+      "tag": "0020_audit_scope",
+      "breakpoints": true
     }
   ]
 }

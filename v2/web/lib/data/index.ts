@@ -9,6 +9,7 @@ export { approveTimesheets, getReviewer, rejectTimesheet, reopenTimesheet } from
 export { recordLeave, removeLeave, updateLeave } from "./leave";
 export { setMemberActive, updateMember, updatePolicy } from "./settings";
 export { getOdoo, saveOdoo, sendToOdoo, type OdooResult } from "./odoo";
+export { getAudit } from "./audit";
 export { assign, createClient, createProject, setClientArchived, setProjectArchived, unassign, updateAssignment, updateClient, updateProject, ValidationError } from "./catalog";
 
 /**
