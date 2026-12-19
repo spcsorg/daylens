@@ -60,9 +60,10 @@
   "onboarding": {
     "permission": ["Let Daylens see your windows", "Windows and their titles", "Allowed"],
     "morning": ["Your day so far", "Tuesday, 4 March", "Hours appear here from now on.", "Hourly summaries and Ask Daylens", "Read the privacy policy"],
-    "no_helper": ["Daylens can’t record on Linux yet", "Your days stay empty here for now."],
+    "wayland": ["Daylens can’t see your apps in this session", "Wayland doesn’t let Daylens see which app is in front, so your days stay empty."],
     "recovery": ["Turn on Daylens in the list", "Drag Daylens into the list", "Already on? Remove Daylens from the list, then add it again."]
   },
+  "wayland_notice": "Daylens can’t see which app is in front in a Wayland session, so your days stay empty. To record your apps, log out and choose an Xorg session.",
   "tray": {
     "hour": "5 PM",
     "recording": ["Pause for 1 hour", "Pause until tomorrow", "Pause until I resume", "Delete the last 10 minutes", "Open Today", "Search…", "Quit Daylens"],

@@ -26,6 +26,16 @@ public sealed class RegistrationRetry(long firstDelayMs = 5_000, long maxDelayMs
 
     public Registrations Report() => new(IsRegistered(Source.Focus), IsRegistered(Source.Session), IsRegistered(Source.Power));
 
+    /// A source that was in place and is gone (its connection closed): retried like a failed one, from the first delay.
+    public void Lost(Source s, long nowMs)
+    {
+        ref var slot = ref _slots[(int)s];
+        if (!slot.Registered) return;
+        slot.Registered = false;
+        slot.DelayMs = firstDelayMs;
+        slot.DueMs = nowMs + firstDelayMs;
+    }
+
     /// Attempts every source that is due: all of them on the first run, then each failed one on its own backoff.
     public Result Run(long nowMs, Func<Source, bool> register)
     {

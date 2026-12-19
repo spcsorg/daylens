@@ -122,6 +122,8 @@ export interface HelperStatus {
   running: boolean
   accessibility: PermissionState | null
   titles: ChannelState | null
+  // Whether the helper can see the window in front; false in a Wayland session. Known from the first heartbeat.
+  windows: boolean | null
 }
 
 export class Supervisor {
@@ -296,7 +298,7 @@ export class Supervisor {
   private onExit(child: ChildProcess, code: number | null, signal: NodeJS.Signals | null): void {
     if (this.child !== child) return
     this.child = null
-    this.onStatus({ running: false, accessibility: null, titles: null })
+    this.onStatus({ running: false, accessibility: null, titles: null, windows: null })
     // A half-written last line is lost with the process; it is not a protocol error.
     this.stdoutBuf = ''
     if (this.stopping) return
@@ -504,7 +506,7 @@ export class Supervisor {
     this.run = line.run
     this.o.log(`helper hello pid=${line.obs.pid} accessibility=${line.obs.permissions.accessibility}`)
     this.store.startRun(line)
-    this.onStatus({ running: true, accessibility: line.obs.permissions.accessibility, titles: null })
+    this.onStatus({ running: true, accessibility: line.obs.permissions.accessibility, titles: null, windows: null })
     this.awakeSilenceMs = 0
     this.linesSinceHello = 0
     const point: GapPoint = { wall_ms: line.t.wall_ms, mono_us: line.t.mono_us, boot: line.boot }
@@ -571,7 +573,7 @@ export class Supervisor {
     this.normalizer.onRegistrations(line.obs.registrations.session, line)
     this.checkUnknownState(point)
     this.normalizer.onTitleChannel(line.obs.titles, line.t.wall_ms)
-    this.onStatus({ running: true, accessibility: line.obs.permissions.accessibility, titles: line.obs.titles })
+    this.onStatus({ running: true, accessibility: line.obs.permissions.accessibility, titles: line.obs.titles, windows: line.obs.registrations.focus })
     // The main loop is alive but the title worker is stuck in one call: only a restart frees it.
     if (line.obs.stall_ms >= this.o.hangAfterMs && this.child) {
       this.stats.hangs++

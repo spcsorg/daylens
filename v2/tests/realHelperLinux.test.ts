@@ -4,7 +4,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import Database from 'better-sqlite3'
@@ -16,7 +16,7 @@ import { tempDir } from './support/tmp.ts'
 const V2 = fileURLToPath(new URL('..', import.meta.url))
 const HELPER = helperPath('linux', false, V2, '') ?? ''
 const SERVICE = fileURLToPath(new URL('../capture/service.ts', import.meta.url))
-const TOOLS = ['Xvfb', 'openbox', 'xdotool', 'xterm', 'xprop', 'dbus-daemon', 'unshare']
+const TOOLS = ['Xvfb', 'openbox', 'xdotool', 'xterm', 'xprop', 'dbus-daemon', 'unshare', 'sway', 'wtype']
 const missing = process.platform !== 'linux' ? [] : [
   ...TOOLS.filter((t) => spawnSync('sh', ['-c', `command -v ${t}`]).status !== 0),
   ...(spawnSync('python3', ['-c', 'import dbusmock']).status === 0 ? [] : ['python3-dbusmock']),
@@ -54,44 +54,64 @@ const stop = (p: ChildProcess) => {
   } catch {}
 }
 
-/** An X server with a window manager, and a system bus whose logind is a stand-in holding one session, c1. */
-async function world() {
+/** Processes started for one test, all stopped if setting them up fails. */
+async function fixture<T>(build: (procs: ChildProcess[]) => Promise<T>): Promise<T> {
   const procs: ChildProcess[] = []
   try {
-    return await start(procs)
+    return await build(procs)
   } catch (e) {
     procs.forEach(stop)
     throw e
   }
 }
 
-async function start(procs: ChildProcess[]) {
-  const xvfb = run('Xvfb', ['-displayfd', '1', '-screen', '0', '1280x800x24', '-nolisten', 'tcp'])
-  procs.push(xvfb.proc)
-  await until(() => /^\d+\n/.test(xvfb.out()), 10_000, () => `Xvfb did not start: ${xvfb.err()}`)
-  const display = `:${xvfb.out().trim()}`
+const MOCK = 'org.freedesktop.DBus.Mock'
+
+/** One private bus standing in for both the system and the session bus, whose logind holds one session, c1. */
+async function desktopBus(procs: ChildProcess[], base: NodeJS.ProcessEnv) {
   const bus = run('dbus-daemon', ['--session', '--nofork', '--print-address=1'])
   procs.push(bus.proc)
   await until(() => bus.out().includes('\n'), 10_000, () => `dbus-daemon did not start: ${bus.err()}`)
   const address = bus.out().trim()
-  const env = { ...process.env, WAYLAND_DISPLAY: '', DISPLAY: display, DBUS_SYSTEM_BUS_ADDRESS: address, DBUS_SESSION_BUS_ADDRESS: address, XDG_SESSION_ID: 'c1', XDG_SESSION_TYPE: 'x11' }
-  procs.push(run('openbox', [], env).proc)
-  const logind = run('python3', ['-m', 'dbusmock', '--system', '--template', 'logind'], env)
-  procs.push(logind.proc)
-  await until(() => spawnSync('xprop', ['-root', '_NET_SUPPORTING_WM_CHECK'], { env, encoding: 'utf8' }).stdout.includes('window id'), 10_000, () => 'openbox did not start')
+  const env = { ...base, DBUS_SYSTEM_BUS_ADDRESS: address, DBUS_SESSION_BUS_ADDRESS: address, XDG_SESSION_ID: 'c1' }
   const mock = (code: string) => {
-    const r = spawnSync('python3', ['-c', `import dbus\nb = dbus.bus.BusConnection("${address}")\nobj = lambda p: b.get_object("org.freedesktop.login1", p)\n${code}`], { env, encoding: 'utf8' })
-    if (r.status !== 0) throw new Error(`logind stand-in: ${r.stderr}`)
+    const r = spawnSync('python3', ['-c', `import dbus\nb = dbus.bus.BusConnection("${address}")\nobj = lambda p, n="org.freedesktop.login1": b.get_object(n, p)\nMOCK = "${MOCK}"\n${code}`], { env, encoding: 'utf8' })
+    if (r.status !== 0) throw new Error(`bus stand-in: ${r.stderr}`)
   }
-  await until(() => {
-    try {
-      mock('obj("/org/freedesktop/login1")')
-      return true
-    } catch {
-      return false
-    }
-  }, 10_000, () => `the logind stand-in did not start: ${logind.err()}`)
-  mock(`obj("/org/freedesktop/login1").AddSession("c1", "seat0", dbus.UInt32(${process.getuid!()}), "tester", True, dbus_interface="org.freedesktop.DBus.Mock")`)
+  /** A stand-in service from python-dbusmock, once it answers. */
+  const service = async (args: string[], probe: string) => {
+    const p = run('python3', ['-m', 'dbusmock', ...args], env)
+    procs.push(p.proc)
+    await until(() => {
+      try {
+        mock(probe)
+        return true
+      } catch {
+        return false
+      }
+    }, 10_000, () => `${args.join(' ')} did not start: ${p.err()}`)
+  }
+  await service(['--system', '--template', 'logind'], 'obj("/org/freedesktop/login1")')
+  mock(`obj("/org/freedesktop/login1").AddSession("c1", "seat0", dbus.UInt32(${process.getuid!()}), "tester", True, dbus_interface=MOCK)`)
+  return {
+    env,
+    mock,
+    service,
+    lock: (locked: boolean) => mock(`obj("/org/freedesktop/login1/session/c1").SetLockedHint(${locked ? 'True' : 'False'}, dbus_interface="org.freedesktop.login1.Session")`),
+    sleep: (start: boolean) => mock(`obj("/org/freedesktop/login1").EmitSignal("org.freedesktop.login1.Manager", "PrepareForSleep", "b", [${start ? 'True' : 'False'}], dbus_interface=MOCK)`),
+    close: () => procs.forEach(stop),
+  }
+}
+
+/** An X server with a window manager, on the stand-in bus. */
+const world = () => fixture(async (procs) => {
+  const xvfb = run('Xvfb', ['-displayfd', '1', '-screen', '0', '1280x800x24', '-nolisten', 'tcp'])
+  procs.push(xvfb.proc)
+  await until(() => /^\d+\n/.test(xvfb.out()), 10_000, () => `Xvfb did not start: ${xvfb.err()}`)
+  const d = await desktopBus(procs, { ...process.env, WAYLAND_DISPLAY: '', DISPLAY: `:${xvfb.out().trim()}`, XDG_SESSION_TYPE: 'x11' })
+  const env = d.env
+  procs.push(run('openbox', [], env).proc)
+  await until(() => spawnSync('xprop', ['-root', '_NET_SUPPORTING_WM_CHECK'], { env, encoding: 'utf8' }).stdout.includes('window id'), 10_000, () => 'openbox did not start')
   const window = (title: string) => procs.push(run('xterm', ['-T', title, '-e', 'sleep', '600'], env).proc)
   // As a Flatpak app runs: in its own process namespace, where the process ID it puts on its window means nothing outside.
   const sandboxed = (title: string) => {
@@ -103,15 +123,66 @@ async function start(procs: ChildProcess[]) {
     const r = spawnSync('xdotool', args, { env, encoding: 'utf8' })
     if (r.status !== 0) throw new Error(`xdotool ${args.join(' ')}: ${r.stderr}`)
   }
+  return { ...d, window, sandboxed, xdotool }
+})
+
+const WAYLAND = { ...process.env, DISPLAY: '', WAYLAND_DISPLAY: '', XDG_SESSION_TYPE: 'wayland' }
+
+/** GNOME under Wayland, as far as the helper sees it: Mutter's idle monitor and display settings on the session bus. */
+const gnome = () => fixture(async (procs) => {
+  const d = await desktopBus(procs, WAYLAND)
+  const idle = 'obj("/org/gnome/Mutter/IdleMonitor/Core", "org.gnome.Mutter.IdleMonitor")'
+  const display = 'obj("/org/gnome/Mutter/DisplayConfig", "org.gnome.Mutter.DisplayConfig")'
+  await d.service(['--session', 'org.gnome.Mutter.IdleMonitor', '/org/gnome/Mutter/IdleMonitor/Core', 'org.gnome.Mutter.IdleMonitor'], idle)
+  d.mock(`o = ${idle}
+o.AddProperty("org.gnome.Mutter.IdleMonitor", "Idle", dbus.UInt64(0), dbus_interface=MOCK)
+o.AddMethods("org.gnome.Mutter.IdleMonitor", [
+  ("GetIdletime", "", "t", "ret = self.props['org.gnome.Mutter.IdleMonitor']['Idle']"),
+  ("AddIdleWatch", "t", "u", "ret = 7"),
+  ("AddUserActiveWatch", "", "u", "ret = 8"),
+  ("RemoveWatch", "u", "", ""),
+], dbus_interface=MOCK)`)
+  await d.service(['--session', 'org.gnome.Mutter.DisplayConfig', '/org/gnome/Mutter/DisplayConfig', 'org.gnome.Mutter.DisplayConfig'], display)
+  d.mock(`${display}.AddProperty("org.gnome.Mutter.DisplayConfig", "PowerSaveMode", dbus.Int32(0), dbus_interface=MOCK)`)
   return {
-    env,
-    window,
-    sandboxed,
-    xdotool,
-    lock: (locked: boolean) => mock(`obj("/org/freedesktop/login1/session/c1").SetLockedHint(${locked ? 'True' : 'False'}, dbus_interface="org.freedesktop.login1.Session")`),
-    sleep: (start: boolean) => mock(`obj("/org/freedesktop/login1").EmitSignal("org.freedesktop.login1.Manager", "PrepareForSleep", "b", [${start ? 'True' : 'False'}], dbus_interface="org.freedesktop.DBus.Mock")`),
-    close: () => procs.forEach(stop),
+    ...d,
+    /** Sets the idle time and fires the watch Mutter would: 7 is the threshold watch, 8 the next input. */
+    idle: (ms: number, watch: number) => d.mock(`o = ${idle}
+o.UpdateProperties("org.gnome.Mutter.IdleMonitor", {"Idle": dbus.UInt64(${ms})}, dbus_interface=MOCK)
+o.EmitSignal("org.gnome.Mutter.IdleMonitor", "WatchFired", "u", [dbus.UInt32(${watch})], dbus_interface=MOCK)`),
+    powerSave: (mode: number) => d.mock(`${display}.UpdateProperties("org.gnome.Mutter.DisplayConfig", {"PowerSaveMode": dbus.Int32(${mode})}, dbus_interface=MOCK)`),
   }
+})
+
+/** A Wayland compositor with the idle protocol: sway with no screen or input devices, typed into with wtype. */
+const sway = () => fixture(async (procs) => {
+  const runtime = tempDir('daylens-v2-wayland-')
+  chmodSync(runtime, 0o700)
+  const config = path.join(runtime, 'config')
+  writeFileSync(config, 'xwayland disable\n')
+  const d = await desktopBus(procs, { ...WAYLAND, XDG_RUNTIME_DIR: runtime })
+  const compositor = run('sway', ['-c', config], { ...d.env, WLR_BACKENDS: 'headless', WLR_LIBINPUT_NO_DEVICES: '1', WLR_RENDERER: 'pixman' })
+  procs.push(compositor.proc)
+  await until(() => readdirSync(runtime).some((f) => /^wayland-\d+$/.test(f)), 10_000, () => `sway did not start: ${compositor.err()}`)
+  const env = { ...d.env, WAYLAND_DISPLAY: readdirSync(runtime).find((f) => /^wayland-\d+$/.test(f))! }
+  return {
+    ...d,
+    env,
+    type: (text: string) => {
+      const r = spawnSync('wtype', [text], { env, encoding: 'utf8' })
+      if (r.status !== 0) throw new Error(`wtype: ${r.stderr}`)
+    },
+  }
+})
+
+/** The helper's lines, each checked against the protocol. */
+function linesOf(helper: ReturnType<typeof run>): () => Line[] {
+  return () =>
+    helper.out().split('\n').filter(Boolean).map((l, i) => {
+      const r = parseLine(l)
+      assert.ok(r.ok, `line ${i}: ${r.ok ? '' : r.reason + ' ' + r.detail}`)
+      return r.line
+    })
 }
 
 test('the real Linux helper reports the window in front, idle, the lock and sleep, every line valid, ending with a shutdown bye', { skip, timeout: 90_000 }, async () => {
@@ -120,12 +191,7 @@ test('the real Linux helper reports the window in front, idle, the lock and slee
   const w = await world()
   const helper = run(HELPER, ['--heartbeat-s', '1', '--idle-threshold-s', '2', '--reconcile-s', '1'], w.env)
   try {
-    const lines = (): Line[] =>
-      helper.out().split('\n').filter(Boolean).map((l, i) => {
-        const r = parseLine(l)
-        assert.ok(r.ok, `line ${i}: ${r.ok ? '' : r.reason + ' ' + r.detail}`)
-        return r.line
-      })
+    const lines = linesOf(helper)
     const has = (pred: (l: Line) => boolean, what: string) => until(() => lines().some(pred), 15_000, () => `no ${what}:\n${helper.out()}${helper.err()}`)
     await has((l) => l.kind === 'heartbeat', 'heartbeat')
     const focusOn = (title: string) => (l: Line): l is Extract<Line, { kind: 'focus' }> => l.kind === 'focus' && l.obs.window.title === title
@@ -172,8 +238,11 @@ test('the real Linux helper reports the window in front, idle, the lock and slee
 
     const before = lines().length
     helper.proc.stdin!.write('{"op":"snapshot"}\n')
-    await until(() => lines().slice(before).some((l) => l.kind === 'input' && l.obs.snapshot), 15_000, () => `no snapshot:\n${helper.out()}`)
-    assert.deepEqual(lines().slice(before).filter((l) => l.kind !== 'heartbeat').map((l) => l.kind), ['power', 'session', 'focus', 'input'], 'the display and the lock come first')
+    const snapshotDone = () => lines().slice(before).some((l) => l.kind === 'input' && l.obs.snapshot) && lines().slice(before).some((l) => l.kind === 'focus' && l.obs.trigger === 'snapshot')
+    await until(snapshotDone, 15_000, () => `no snapshot:\n${helper.out()}`)
+    const kinds = lines().slice(before).filter((l) => l.kind !== 'heartbeat').map((l) => l.kind)
+    assert.deepEqual(kinds.slice(0, 2), ['power', 'session'], 'the display and the lock come first')
+    assert.deepEqual([...kinds.slice(2)].sort(), ['focus', 'input'], 'then the window, from the resolver thread, and input')
     const snap = lines().slice(before)
     assert.ok(snap.some((l) => l.kind === 'power' && l.obs.state === 'display_on' && l.obs.snapshot))
     assert.ok(snap.some((l) => l.kind === 'session' && l.obs.state === 'unlocked' && l.obs.snapshot))
@@ -238,6 +307,79 @@ test('the capture service runs the real Linux helper and records the window in f
     assert.ok(titles.includes('Quarterly plan'), `a terminal's title is kept: ${JSON.stringify(titles)}`)
   } finally {
     stop(svc.proc)
+    w.close()
+  }
+})
+
+/** Starts the helper on a Wayland desktop and checks what every Wayland session shares: no window, ever. */
+async function waylandHelper(env: NodeJS.ProcessEnv) {
+  const helper = run(HELPER, ['--heartbeat-s', '1', '--idle-threshold-s', '2', '--reconcile-s', '1'], env)
+  const lines = linesOf(helper)
+  const has = (pred: (l: Line) => boolean, what: string) => until(() => lines().some(pred), 15_000, () => `no ${what}:\n${helper.out()}${helper.err()}`)
+  await has((l) => l.kind === 'heartbeat', 'heartbeat')
+  const heartbeat = lines().find((l) => l.kind === 'heartbeat')!
+  assert.ok(heartbeat.kind === 'heartbeat')
+  assert.deepEqual(heartbeat.obs.registrations, { focus: false, session: true, power: true }, 'no window to follow, the lock and sleep in place')
+  assert.match(helper.err(), /^wayland_session=/m)
+  const end = async () => {
+    assert.ok(lines().every((l) => l.kind !== 'focus'), 'no window is reported under Wayland')
+    helper.proc.stdin!.write('{"op":"shutdown"}\n')
+    assert.deepEqual(await Promise.race([helper.closed, sleep(5000).then(() => 'timeout')]), { code: 0, signal: null })
+    assert.equal(lines().at(-1)?.kind, 'bye')
+  }
+  return { helper, lines, has, end }
+}
+
+test('on GNOME under Wayland, the real helper reports idle and the display from GNOME, and the lock and sleep from logind', { skip, timeout: 90_000 }, async () => {
+  assert.ok(existsSync(HELPER), `no published helper at ${HELPER}`)
+  const w = await gnome()
+  const h = await waylandHelper(w.env)
+  try {
+    const { lines, has } = h
+    await has((l) => l.kind === 'input' && l.obs.snapshot, 'input snapshot')
+    assert.ok(lines().some((l) => l.kind === 'power' && l.source === 'mutter' && l.obs.state === 'display_on' && l.obs.snapshot))
+    assert.ok(lines().some((l) => l.kind === 'input' && l.source === 'mutter' && l.obs.state === 'active'))
+    w.idle(3000, 7)
+    await has((l) => l.kind === 'input' && l.obs.state === 'idle' && !l.obs.snapshot, 'idle when the threshold watch fires')
+    const idle = lines().findLast((l) => l.kind === 'input')!
+    assert.ok(idle.kind === 'input' && Math.abs(idle.t.wall_ms - 3000 - idle.obs.last_input_wall_ms) < 1000, 'the last input is the idle time back')
+    w.idle(0, 8)
+    await has((l) => l.kind === 'input' && l.obs.state === 'active' && !l.obs.snapshot, 'active on the next input')
+    w.powerSave(3)
+    await has((l) => l.kind === 'power' && l.obs.state === 'display_off', 'the display off')
+    w.powerSave(0)
+    await has((l) => l.kind === 'power' && l.obs.state === 'display_on' && !l.obs.snapshot, 'the display on')
+    w.lock(true)
+    await has((l) => l.kind === 'session' && l.obs.state === 'locked', 'locked')
+    w.lock(false)
+    await has((l) => l.kind === 'session' && l.obs.state === 'unlocked' && !l.obs.snapshot, 'unlocked')
+    w.sleep(true)
+    await has((l) => l.kind === 'power' && l.obs.state === 'sleep', 'sleep')
+    w.sleep(false)
+    await has((l) => l.kind === 'power' && l.obs.state === 'resume', 'resume')
+    await h.end()
+  } finally {
+    stop(h.helper.proc)
+    w.close()
+  }
+})
+
+test('on a Wayland desktop with the idle protocol (sway), the real helper reports idle from the compositor', { skip, timeout: 90_000 }, async () => {
+  assert.ok(existsSync(HELPER), `no published helper at ${HELPER}`)
+  const w = await sway()
+  const h = await waylandHelper(w.env)
+  try {
+    const { lines, has } = h
+    await has((l) => l.kind === 'input' && l.obs.snapshot, 'input snapshot')
+    assert.ok(lines().some((l) => l.kind === 'power' && l.obs.state === 'display_unknown' && l.obs.snapshot), 'sway\'s display state is not read')
+    await has((l) => l.kind === 'input' && l.source === 'ext_idle' && l.obs.state === 'idle' && !l.obs.snapshot, 'idle after 2 s without input')
+    w.type('x')
+    await has((l) => l.kind === 'input' && l.obs.state === 'active' && !l.obs.snapshot, 'active on typing')
+    const active = lines().findLast((l) => l.kind === 'input')!
+    assert.ok(active.kind === 'input' && Math.abs(active.t.wall_ms - active.obs.last_input_wall_ms) < 1000, 'the input is now')
+    await h.end()
+  } finally {
+    stop(h.helper.proc)
     w.close()
   }
 })

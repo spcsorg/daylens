@@ -8,7 +8,7 @@ import { CalendarPicker } from '../../ui/CalendarPicker.tsx'
 import { Button } from '../../ui/controls.tsx'
 import { EnterpriseIcon } from '../../ui/Icon.tsx'
 import { Dialog, Popover, useToast } from '../../ui/overlays.tsx'
-import { errorText, pauseText, recordingState } from '../../ui/status.tsx'
+import { errorText, NO_WINDOWS, pauseText, recordingState, seesNoWindows } from '../../ui/status.tsx'
 import { useOpenPrivacy, WHAT_GOES_TO_AI } from './AiTab.tsx'
 import { retentionCuts } from './retention.ts'
 import { Row, Section } from './Row.tsx'
@@ -71,8 +71,8 @@ export function RecordingTab({ shell, rec, onDeleted }: { shell: ShellState | nu
         <Row
           label="Window titles"
           detail={
-            shell?.capture_error === 'no_helper'
-              ? 'Daylens can’t record on Linux yet.'
+            seesNoWindows(shell)
+              ? NO_WINDOWS
               : shell?.helper.running === false && state === 'stopped'
                 ? 'Daylens isn’t recording right now.'
                 : shell?.helper.accessibility === 'denied'
@@ -80,7 +80,7 @@ export function RecordingTab({ shell, rec, onDeleted }: { shell: ShellState | nu
                   : 'Allowed. Daylens notes the app in front and its window title.'
           }
         >
-          {state === 'stopped' && shell?.capture_error !== 'no_helper' ? (
+          {state === 'stopped' ? (
             <Button onClick={() => void act({ a: 'restart_capture' })}>
               Restart recording
             </Button>

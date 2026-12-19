@@ -53,12 +53,13 @@ jobs:
       - name: Publish the Windows helper
         if: runner.os == 'Windows'
         run: dotnet publish native/windows/Daylens.Capture.Windows -c Release -r win-x64 -o native/windows/publish
-      # tests/realHelperLinux.test.ts runs the published helper under Xvfb and openbox, with a stand-in logind.
+      # tests/realHelperLinux.test.ts runs the published helper under Xvfb and openbox, and on Wayland under stand-in GNOME
+      # services and a headless sway, each with a stand-in logind.
       - name: Publish the Linux helper and install its test desktop
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends xvfb openbox xdotool xterm x11-utils libxres1 dbus python3-dbusmock
+          sudo apt-get install -y --no-install-recommends xvfb openbox xdotool xterm x11-utils libxres1 dbus python3-dbusmock sway wtype
           # The test runs a window in its own process namespace, as Flatpak does, which Ubuntu restricts by default.
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           dotnet publish native/linux/Daylens.Capture.Linux -c Release -r linux-x64 -o native/linux/publish

@@ -21,6 +21,7 @@ export interface HelperStatus {
   running: boolean
   accessibility: string | null
   titles: string | null
+  windows: boolean | null
 }
 
 type Reply = { op: 'reply'; id: string; ok: boolean; result?: unknown; error?: string }
@@ -30,7 +31,7 @@ const RESTART_MS = [500, 2000, 5000, 15000, 30000]
 export class Capture extends EventEmitter {
   state: 'starting' | 'running' | 'stopped' | 'failed' = 'stopped'
   error: string | null = null
-  helper: HelperStatus = { running: false, accessibility: null, titles: null }
+  helper: HelperStatus = { running: false, accessibility: null, titles: null, windows: null }
   private child: UtilityProcess | null = null
   private init: UtilityProcess | null = null
   private readonly o: CaptureOptions
@@ -109,7 +110,7 @@ export class Capture extends EventEmitter {
       this.deletions.get(msg.id)?.(String(msg.state))
       if (msg.state !== 'done') this.deletions.delete(msg.id)
     } else if (msg.op === 'helper_status') {
-      this.helper = { running: Boolean(msg.running), accessibility: (msg.accessibility as string) ?? null, titles: (msg.titles as string) ?? null }
+      this.helper = { running: Boolean(msg.running), accessibility: (msg.accessibility as string) ?? null, titles: (msg.titles as string) ?? null, windows: typeof msg.windows === 'boolean' ? msg.windows : null }
       this.emit('helper')
     } else if (msg.op === 'activity') {
       this.emit('activity')
@@ -121,7 +122,7 @@ export class Capture extends EventEmitter {
   private onExit(child: UtilityProcess, code: number): void {
     if (this.child !== child) return
     this.child = null
-    this.helper = { running: false, accessibility: null, titles: null }
+    this.helper = { running: false, accessibility: null, titles: null, windows: null }
     for (const [id, p] of this.pending) {
       clearTimeout(p.timer)
       p.resolve({ op: 'reply', id, ok: false, error: 'capture_stopped' })

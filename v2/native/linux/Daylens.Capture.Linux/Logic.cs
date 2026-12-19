@@ -146,6 +146,22 @@ public static partial class Proc
         return null;
     }
 
+    /// Programs that run a script named on their command line.
+    public static bool IsInterpreter(string program) => Interpreter().IsMatch(program);
+
+    /// The script an interpreter runs, from /proc/<pid>/cmdline (arguments ending in NULs): the first argument that is
+    /// not an option. Null for code given inline or a module, and for a relative path.
+    public static string? Script(string cmdline)
+    {
+        var args = cmdline.Split('\0', StringSplitOptions.RemoveEmptyEntries);
+        for (var i = 1; i < args.Length; i++)
+        {
+            if (args[i] is "-c" or "-m" or "-e" or "--eval" or "-p" or "--print") return null;
+            if (!args[i].StartsWith('-')) return Path.IsPathRooted(args[i]) ? args[i] : null;
+        }
+        return null;
+    }
+
     /// Whether a window's WM_CLIENT_MACHINE names this computer, which may report its name with or without a domain.
     public static bool SameHost(string clientMachine, string hostName) =>
         string.Equals(clientMachine.Split('.')[0], hostName.Split('.')[0], StringComparison.OrdinalIgnoreCase);
@@ -166,6 +182,9 @@ public static partial class Proc
         var fields = stat[(close + 1)..].Split(' ', StringSplitOptions.RemoveEmptyEntries);
         return fields.Length > 19 && long.TryParse(fields[19], out var t) ? t : null;
     }
+
+    [GeneratedRegex(@"^(python|perl|ruby|node|nodejs|gjs)[0-9.]*$")]
+    private static partial Regex Interpreter();
 
     [GeneratedRegex(@"^/snap/([^/]+)/\d+/")]
     private static partial Regex SnapRevision();
@@ -201,6 +220,16 @@ public static class IdleWatch
     /// counter falling) while idle or until the first input after a resume.
     public static (long Value, bool Rising) Next(bool idle, bool awaitingReturn, long idleMs, long thresholdMs) =>
         idle || awaitingReturn ? (idleMs, false) : (thresholdMs, true);
+}
+
+/// Idle time from a compositor that only says when input stopped for the threshold and when input came back. While it
+/// has not said idle, the last input known is a lower bound and stays under the threshold, so no idle is invented and
+/// no input after a wake is claimed before one is seen.
+public readonly record struct IdleEstimate(long ThresholdMs, long LastInputMs, long IdledAtMs = -1)
+{
+    public long IdleMs(long nowMs) => IdledAtMs >= 0 ? ThresholdMs + nowMs - IdledAtMs : Math.Min(nowMs - LastInputMs, ThresholdMs - 1);
+    public IdleEstimate Idled(long nowMs) => this with { IdledAtMs = nowMs, LastInputMs = nowMs - ThresholdMs };
+    public IdleEstimate Input(long nowMs) => this with { IdledAtMs = -1, LastInputMs = nowMs };
 }
 
 public static class WallClock
