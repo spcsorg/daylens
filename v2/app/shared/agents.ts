@@ -19,6 +19,8 @@ export interface AgentSessionRow {
   until_ms: number | null
   last_ms: number
   note: string
+  // When the row next changes with nothing new recorded, so the screen reads again then.
+  changes_ms: number
 }
 
 // What a session committed, and its pickup note with them, keyed by the agent's name and the session id.

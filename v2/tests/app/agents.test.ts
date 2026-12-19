@@ -93,3 +93,41 @@ test('a subagent resumes through the session at the top, though the one between 
   db.close()
   r.close()
 })
+
+test('each row says when it next changes with nothing new recorded, and a read then shows the change', () => {
+  const r = rig()
+  const midnight = T0 + 23 * HOUR
+  new AgentStore(r.store.database).apply('claude_code', [
+    ...session('working', T0 + 4 * HOUR, null),
+    { t: 'activity', key: 'working-t', session: 'working', at: T0 + 5 * HOUR - 5 * MIN },
+    ...session('limited', T0 + 3 * HOUR, null),
+    { t: 'wait', key: 'limited:limit', session: 'limited', turn: 'limited-t', reason: 'usage_limit', start: T0 + 3 * HOUR + 5 * MIN, end: null, until: T0 + 6 * HOUR },
+    ...session('done', T0 + HOUR, T0 + 2 * HOUR),
+    ...session('stuck', T0 - 10 * HOUR, null),
+  ])
+  r.store.flush()
+  const db = new Database(path.join(r.dir, DB_FILE), { readonly: true })
+  const read = (t: number) => {
+    r.clock.t = t
+    return Object.fromEntries(agents.agents({ record: new Reader(db, () => r.clock.t), finder: new RetrievalReader(db) }, { q: 'agents' })!.map((s) => [s.session_id, s]))
+  }
+  const now = read(T0 + 5 * HOUR)
+  assert.deepEqual(
+    Object.fromEntries(Object.entries(now).map(([id, s]) => [id, [s.status, s.changes_ms]])),
+    {
+      working: ['working', T0 + 5 * HOUR + 15 * MIN],
+      limited: ['usage_limit', T0 + 6 * HOUR],
+      done: ['finished', midnight],
+      stuck: ['stalled', T0 - 10 * HOUR + 5 * MIN + 24 * HOUR + 1],
+    },
+    'working turns stalled, the limit resets, a finished session leaves at midnight, and one past the last day leaves it',
+  )
+  assert.equal(read(now.working!.changes_ms - 1).working!.status, 'working')
+  assert.equal(read(now.working!.changes_ms).working!.status, 'stalled')
+  assert.match(read(now.limited!.changes_ms).limited!.note, /The limit reset at /)
+  assert.equal(read(midnight).done, undefined)
+  assert.ok(read(now.stuck!.changes_ms - 1).stuck)
+  assert.equal(read(now.stuck!.changes_ms).stuck, undefined)
+  db.close()
+  r.close()
+})

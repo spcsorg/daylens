@@ -1,5 +1,5 @@
 // Agents: today's Claude Code and Codex sessions, the stuck ones first, each with a note another agent can pick it up from.
-import { useLayoutEffect } from 'react'
+import { useEffect, useLayoutEffect } from 'react'
 import type { AgentSessionRow, AgentStatus, ShippedRow } from '../../../../shared/agents.ts'
 import { useQuery } from '../../lib/api.ts'
 import { clock } from '../../lib/format.ts'
@@ -77,9 +77,18 @@ function Session({ s, shipped }: { s: AgentSessionRow; shipped: ShippedRow | und
 }
 
 export function Agents({ onMark }: { onMark: (name: string) => void }) {
-  const { data, error, current } = useQuery({ q: 'agents' }, { live: true })
+  const { data, error, current, refetch } = useQuery({ q: 'agents' }, { live: true })
   // Commits come after the rows are on screen: reading them runs git.
-  const { data: shipped } = useQuery(current && data ? { q: 'shipped' } : null, { live: true })
+  const { data: shipped, refetch: refetchShipped } = useQuery(current && data ? { q: 'shipped' } : null, { live: true })
+  // Time alone moves a session on (working turns stalled, a limit resets), so read again when the next row changes.
+  useEffect(() => {
+    if (!data?.length) return
+    const t = setTimeout(() => {
+      refetch()
+      refetchShipped()
+    }, Math.max(0, Math.min(...data.map((s) => s.changes_ms)) - Date.now()))
+    return () => clearTimeout(t)
+  }, [data, refetch, refetchShipped])
   useLayoutEffect(() => {
     if (current) onMark('agents_painted')
   }, [current, data, onMark])
