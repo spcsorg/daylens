@@ -20,6 +20,7 @@ const TOOLS = ['Xvfb', 'openbox', 'xdotool', 'xterm', 'xprop', 'dbus-daemon', 'u
 const missing = process.platform !== 'linux' ? [] : [
   ...TOOLS.filter((t) => spawnSync('sh', ['-c', `command -v ${t}`]).status !== 0),
   ...(spawnSync('python3', ['-c', 'import dbusmock']).status === 0 ? [] : ['python3-dbusmock']),
+  ...(spawnSync('unshare', ['--user', '--map-current-user', '--pid', '--fork', 'true']).status === 0 ? [] : ['unprivileged namespaces']),
 ]
 const skip =
   process.platform !== 'linux' ? 'the Linux helper runs only on Linux'
@@ -56,6 +57,15 @@ const stop = (p: ChildProcess) => {
 /** An X server with a window manager, and a system bus whose logind is a stand-in holding one session, c1. */
 async function world() {
   const procs: ChildProcess[] = []
+  try {
+    return await start(procs)
+  } catch (e) {
+    procs.forEach(stop)
+    throw e
+  }
+}
+
+async function start(procs: ChildProcess[]) {
   const xvfb = run('Xvfb', ['-displayfd', '1', '-screen', '0', '1280x800x24', '-nolisten', 'tcp'])
   procs.push(xvfb.proc)
   await until(() => /^\d+\n/.test(xvfb.out()), 10_000, () => `Xvfb did not start: ${xvfb.err()}`)
@@ -64,7 +74,7 @@ async function world() {
   procs.push(bus.proc)
   await until(() => bus.out().includes('\n'), 10_000, () => `dbus-daemon did not start: ${bus.err()}`)
   const address = bus.out().trim()
-  const env = { ...process.env, DISPLAY: display, DBUS_SYSTEM_BUS_ADDRESS: address, DBUS_SESSION_BUS_ADDRESS: address, XDG_SESSION_ID: 'c1', XDG_SESSION_TYPE: 'x11' }
+  const env = { ...process.env, WAYLAND_DISPLAY: '', DISPLAY: display, DBUS_SYSTEM_BUS_ADDRESS: address, DBUS_SESSION_BUS_ADDRESS: address, XDG_SESSION_ID: 'c1', XDG_SESSION_TYPE: 'x11' }
   procs.push(run('openbox', [], env).proc)
   const logind = run('python3', ['-m', 'dbusmock', '--system', '--template', 'logind'], env)
   procs.push(logind.proc)

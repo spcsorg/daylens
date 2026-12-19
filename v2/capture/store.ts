@@ -227,6 +227,7 @@ export interface StoreOptions {
 
 // A new store that must start paused; the service pauses it before capture starts, and clears this once it has.
 export const PAUSE_OWED_KEY = 'pause_owed'
+const LINUX_EXCLUSIONS_KEY = 'linux_exclusions_seeded'
 
 // Errors from a single bad statement; retrying the batch would fail forever.
 function isStatementError(code: string): boolean {
@@ -414,7 +415,7 @@ export class Store implements Sink {
 
   private seedExclusions(firstSeed?: StoreOptions['firstSeed']): void {
     const seeded = this.db.prepare(`SELECT value FROM meta WHERE key = 'exclusions_seeded'`).get()
-    if (seeded) return
+    if (seeded) return this.seedLinuxExclusions()
     const seed = firstSeed?.() ?? null
     const ins = this.db.prepare('INSERT OR IGNORE INTO exclusions (match, value, label, is_default) VALUES (?, ?, ?, ?)')
     this.db.transaction(() => {
@@ -422,6 +423,17 @@ export class Store implements Sink {
       for (const r of seed?.rules ?? []) ins.run(r.match, r.value, r.label, 0)
       if (seed?.paused) this.db.prepare(`INSERT INTO meta (key, value) VALUES (?, '1')`).run(PAUSE_OWED_KEY)
       this.db.prepare(`INSERT INTO meta (key, value) VALUES ('exclusions_seeded', '1')`).run()
+      this.db.prepare(`INSERT INTO meta (key, value) VALUES (?, '1')`).run(LINUX_EXCLUSIONS_KEY)
+    })()
+  }
+
+  // A store seeded before the Linux helper gains its password managers once; one the user removes later stays removed.
+  private seedLinuxExclusions(): void {
+    if (this.db.prepare(`SELECT 1 FROM meta WHERE key = ?`).get(LINUX_EXCLUSIONS_KEY)) return
+    const ins = this.db.prepare('INSERT OR IGNORE INTO exclusions (match, value, label, is_default) VALUES (?, ?, ?, 1)')
+    this.db.transaction(() => {
+      for (const r of DEFAULT_EXCLUSIONS) if (r.match === 'exe' && !r.value.endsWith('.exe')) ins.run(r.match, r.value, r.label)
+      this.db.prepare(`INSERT INTO meta (key, value) VALUES (?, '1')`).run(LINUX_EXCLUSIONS_KEY)
     })()
   }
 

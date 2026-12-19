@@ -98,7 +98,7 @@ The Linux helper (`v2/native/linux`) is a .NET program that shares the protocol 
 - **Browser engine.** Found from the files beside the executable, as on Windows, or, for a program in a shared folder such as `/usr/bin`, from the libraries its file names.
 - **Idle (X11).** The XSync `IDLETIME` counter with alarms, so the helper wakes only when the threshold is crossed or input returns.
 - **Lock, sleep and wake.** logind on the system bus: the session's `LockedHint` and `Active`, and `PrepareForSleep`.
-- **Wayland.** **Not built yet.** A Wayland session (`XDG_SESSION_TYPE` or `WAYLAND_DISPLAY`) gets no X connection, since XWayland sees only X apps. The helper still reports lock, sleep and wake, but it can't read the display there, and the service records nothing while the display is unknown. Idle, lock and the display through the desktop's own interfaces come next, then Settings explains what isn't recorded.
+- **Wayland.** **Not built yet.** A Wayland session (`XDG_SESSION_TYPE` or `WAYLAND_DISPLAY`) gets no X connection, since XWayland sees only X apps. The helper still reports lock, sleep and wake, but it can't read the display there, and while the display is unknown the service stores those lines and counts no time. Idle, lock and the display through the desktop's own interfaces come next, then Settings explains what isn't recorded.
 - **Package.** **Not built yet.** A nightly `.deb` for x64 and arm64.
 
 ### Browsers

@@ -42,7 +42,7 @@ internal sealed class Resolver
         var started = Read($"/proc/{pid}/stat") is { } stat ? Proc.StartTime(stat) : null;
         (int, long, FileStamp)? key = started is long s && stamp is { } f ? (pid, s, f) : null;
         if (key is { } k && _engines.TryGetValue(k, out var cached)) return cached;
-        var engine = LinuxEngines.InSharedFolder(exe) ? LinuxEngines.FromBinary(Head(exe)) : LinuxEngines.FromFolder(Engines.Scan(Path.GetDirectoryName(exe)!));
+        var engine = LinuxEngines.Of(exe, () => Engines.Scan(Path.GetDirectoryName(exe)!), () => Head(exe));
         if (_engines.Count > 512) _engines.Clear();
         if (engine != Engine.Unknown && key is { } k2) _engines[k2] = engine;
         return engine;
@@ -66,7 +66,7 @@ internal sealed class Resolver
         _desktop ??= ReadDesktop(now);
         var entry = _desktop.Find(appId, wmClass, wmInstance, program);
         // An app installed since the last read is found by reading again, at most once a minute.
-        if (entry is null && now - _desktopReadMs > 60_000) entry = (_desktop = ReadDesktop(now)).Find(appId, wmClass, wmInstance, program);
+        if ((entry is null || !_desktopComplete) && now - _desktopReadMs > 60_000) entry = (_desktop = ReadDesktop(now)).Find(appId, wmClass, wmInstance, program);
         return entry;
     }
 

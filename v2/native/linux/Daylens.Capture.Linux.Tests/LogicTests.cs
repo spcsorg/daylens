@@ -63,6 +63,8 @@ public class DesktopEntryTests
 
 public class EngineTests
 {
+    static byte[] Elf(string libs) => [0x7f, (byte)'E', (byte)'L', (byte)'F', .. Encoding.ASCII.GetBytes("\0\0libc.so.6\0" + libs + "\0")];
+
     [Theory]
     [InlineData(Engine.Browser, "chrome", "icudtl.dat", "resources.pak", "locales/en-US.pak")]
     [InlineData(Engine.Browser, "firefox", "browser/omni.ja", "libxul.so")]
@@ -72,6 +74,16 @@ public class EngineTests
     [InlineData(Engine.None, "app", "lib/libfoo.so", "share/icon.png")]
     public void A_folder_says_what_web_engine_its_app_ships(Engine expected, params string[] entries) =>
         Assert.Equal(expected, LinuxEngines.FromFolder(entries));
+
+    [Fact]
+    public void A_program_whose_folder_shows_no_engine_is_known_by_the_libraries_it_loads()
+    {
+        var webkit = Elf("libwebkit2gtk-4.1.so.0");
+        Assert.Equal(Engine.AppRuntime, LinuxEngines.Of("/opt/example/example", () => ["example", "lib/"], () => webkit));
+        Assert.Equal(Engine.Browser, LinuxEngines.Of("/opt/example/example", () => ["resources.pak"], () => throw new InvalidOperationException("not read")));
+        Assert.Equal(Engine.AppRuntime, LinuxEngines.Of("/usr/bin/example", () => throw new InvalidOperationException("not listed"), () => webkit));
+        Assert.Equal(Engine.Unknown, LinuxEngines.Of("/opt/example/example", () => null, () => webkit));
+    }
 
     [Fact]
     public void A_folder_that_could_not_be_listed_is_uncertain() => Assert.Equal(Engine.Unknown, LinuxEngines.FromFolder(null));
@@ -86,7 +98,6 @@ public class EngineTests
     [Fact]
     public void A_program_that_loads_a_web_engine_library_is_a_web_runtime()
     {
-        static byte[] Elf(string libs) => [0x7f, (byte)'E', (byte)'L', (byte)'F', .. Encoding.ASCII.GetBytes("\0\0libc.so.6\0" + libs + "\0")];
         Assert.Equal(Engine.AppRuntime, LinuxEngines.FromBinary(Elf("libwebkit2gtk-4.1.so.0")));
         Assert.Equal(Engine.AppRuntime, LinuxEngines.FromBinary(Elf("libQt6WebEngineCore.so.6")));
         Assert.Equal(Engine.None, LinuxEngines.FromBinary(Elf("libgtk-4.so.1")));
@@ -148,6 +159,13 @@ public class StateTests
         Assert.Equal(["console_connect", "locked"], Sessions.Changes(new(false, false), new(true, true)));
         Assert.Equal(["unlocked"], Sessions.Changes(new(true, true), new(false, true)));
         Assert.Empty(Sessions.Changes(new(true, true), new(true, true)));
+    }
+
+    [Fact]
+    public void A_session_change_ends_on_the_state_it_leaves_so_a_locked_or_disconnected_session_stays_blocked()
+    {
+        Assert.Equal(["console_connect", "locked"], Sessions.Changes(new(true, false), new(true, true)));
+        Assert.Equal(["unlocked", "console_disconnect"], Sessions.Changes(new(true, false), new(false, false)));
     }
 
     [Fact]

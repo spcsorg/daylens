@@ -100,6 +100,14 @@ public static class LinuxEngines
     /// A program in a folder shared by many apps: its neighbours say nothing about it.
     public static bool InSharedFolder(string exe) => SharedFolders.Contains(Path.GetDirectoryName(exe));
 
+    /// The engine of the program at exe: the files beside it, unless it sits in a shared folder or they show none, then
+    /// the libraries its file names.
+    public static Engine Of(string exe, Func<IEnumerable<string>?> folder, Func<byte[]> head)
+    {
+        var beside = InSharedFolder(exe) ? Engine.None : FromFolder(folder());
+        return beside == Engine.None ? FromBinary(head()) : beside;
+    }
+
     /// <param name="entries">Paths relative to the executable's folder, two levels deep (Engines.Scan); null when it could not be listed.</param>
     public static Engine FromFolder(IEnumerable<string>? entries)
     {
@@ -181,6 +189,8 @@ public static class Sessions
         var changes = new List<string>();
         if (before.Active != after.Active) changes.Add(after.Active ? "console_connect" : "console_disconnect");
         if (before.Locked != after.Locked) changes.Add(after.Locked ? "locked" : "unlocked");
+        // Each line moves the service's stop, so the last must leave it where the session now is.
+        if (changes.Count > 0 && changes[^1] != State(after) && State(after) != "unlocked") changes.Add(State(after));
         return changes;
     }
 }

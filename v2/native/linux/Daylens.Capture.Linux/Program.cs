@@ -218,7 +218,7 @@ internal static unsafe class Program
         var read = Logind.ReadSession();
         var time = Clock.Now();
         if (read is { } now && _session is { } before) foreach (var change in Sessions.Changes(before, now)) Emit("session", "logind", Obs.Session(change, false), time);
-        else if (_watch.Lock != Sessions.State(read)) Emit("session", "logind", Obs.Session(Sessions.State(read), false), time);
+        else if (_watch.Lock != Sessions.State(read)) Emit("session", "logind", Obs.Session(Sessions.State(read), read is null), time);
         _session = read;
         _watch.NoteLock(Sessions.State(read));
         SetLocked(read?.Locked == true);
@@ -387,7 +387,8 @@ internal static unsafe class Program
         FocusTrigger? trigger = asked switch
         {
             FocusTrigger.Snapshot => FocusTrigger.Snapshot,
-            _ when _app is null || app.AppId != _app.AppId || app.Pid != _app.Pid || app.IdentityState != _app.IdentityState => asked ?? FocusTrigger.AppChanged,
+            // Any change to the app, its link handling and engine included, since privacy is decided from them.
+            _ when app != _app => asked ?? FocusTrigger.AppChanged,
             _ when window.Window != _window?.Window => asked ?? FocusTrigger.WindowChanged,
             _ when window.Title != _window?.Title || window.TitleState != _window?.TitleState => asked ?? FocusTrigger.TitleChanged,
             _ => null,
