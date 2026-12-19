@@ -162,7 +162,7 @@ export function TimesheetsScreen({ queue, review, problem, tab, week, timeZone, 
   );
 }
 
-/** Sends the week's approved timesheets on open, then says what Odoo took, who it couldn't take, or Odoo's own error. */
+/** Sends the week's approved timesheets when asked, then says what Odoo took, who it couldn't take, or Odoo's own error. */
 function OdooDialog({ weekStart, teamId, onClose }: { weekStart: string; teamId?: string; onClose: () => void }) {
   const [outcome, setOutcome] = useState<{ ok: true; result: OdooResult } | { ok: false; message: string } | null>(null);
   const [busy, start] = useTransition();
@@ -172,7 +172,7 @@ function OdooDialog({ weekStart, teamId, onClose }: { weekStart: string; teamId?
   const skipped = new Map<string, string[]>();
   for (const x of result?.skipped ?? []) skipped.set(x.reason, [...(skipped.get(x.reason) ?? []), x.name]);
   return (
-    <Dialog title="Send approved timesheets to Odoo" onClose={onClose} onSubmit={outcome?.ok ? onClose : send}>
+    <Dialog title="Send approved timesheets to Odoo" onClose={() => !busy && onClose()} onSubmit={outcome?.ok ? onClose : send}>
       {!outcome && <p className="muted">Approved timesheets for the week of {dayOfMonth(weekStart)} {monthName(weekStart)}{teamId ? " in this team" : ""} go to Odoo as timesheet lines. Sending again updates them instead of adding copies.</p>}
       {outcome && !outcome.ok && <p className="form-error" role="alert" style={{ whiteSpace: "pre-line" }}>{outcome.message}</p>}
       {result && <p>{result.sent.length ? `Sent ${result.sent.length} timesheet${result.sent.length === 1 ? "" : "s"}, ${lines} line${lines === 1 ? "" : "s"} in all.` : "Nothing was sent."}</p>}
@@ -184,7 +184,7 @@ function OdooDialog({ weekStart, teamId, onClose }: { weekStart: string; teamId?
       </>}
       <div className="dialog-actions">
         {outcome?.ok ? <button type="submit" className="btn primary small">Done</button> : <>
-          <button type="button" className="btn quiet small" onClick={onClose}>Cancel</button>
+          <button type="button" className="btn quiet small" disabled={busy} onClick={onClose}>Cancel</button>
           <button type="submit" className="btn primary small" disabled={busy} aria-busy={busy}>{outcome ? "Try again" : "Send"}</button>
         </>}
       </div>

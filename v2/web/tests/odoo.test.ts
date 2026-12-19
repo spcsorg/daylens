@@ -1,3 +1,5 @@
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { approveTimesheets, reopenTimesheet, ValidationError } from "@/lib/data";
@@ -64,10 +66,20 @@ describe("the Odoo connection", () => {
     expect(await pgError(asAdmin(env.db, as("Paul Mwangi").memberId, (tx) => tx.execute(sql`select api_key from odoo_connections`)))).toMatch(/permission denied/);
 
     await saveOdoo(as("Paul Mwangi"), { ...connection(), login: login.login, apiKey: "" }, env.db);
+    await expect(saveOdoo(as("Paul Mwangi"), { ...connection(), url: "https://elsewhere.example", apiKey: "" }, env.db)).rejects.toThrow(/Paste the API key again/);
     const audit = (await env.db.execute(sql`select action, detail from audit_log where action = 'org.odoo_changed' order by at`)).rows as { detail: string }[];
     expect(audit).toHaveLength(1);
     expect(audit[0]!.detail).toContain(odoo.url);
     expect(JSON.stringify(audit)).not.toContain(login.apiKey);
+  });
+
+  it("doesn't follow a redirect, so the key goes only to the address the owner typed", async () => {
+    const hop = createServer((_req, res) => res.writeHead(307, { Location: odoo.url + "/jsonrpc" }).end());
+    await new Promise<void>((resolve) => hop.listen(0, "127.0.0.1", resolve));
+    const url = `http://127.0.0.1:${(hop.address() as AddressInfo).port}`;
+    await expect(saveOdoo(as("Paul Mwangi"), { ...connection(), url }, env.db)).rejects.toThrow(`Odoo at ${url} redirects to ${odoo.url}/jsonrpc`);
+    hop.close();
+    expect((await getOdoo(as("Paul Mwangi"), env.db))?.url).toBe(odoo.url);
   });
 });
 
@@ -112,6 +124,14 @@ describe("sending approved timesheets", () => {
     const mine = [...odoo.lines.values()].filter((l) => l.employee_id === odooEmployee(changed!.email));
     expect(sorted(mine.map((l) => [l.date, l.unit_amount]))).toEqual(sorted((await lines([changed!.id])).map((l) => [l.date, l.hours])));
     expect([...odoo.lines.values()].some((l) => l.employee_id === deleted.employee_id && l.date === deleted.date && l.project_id === deleted.project_id)).toBe(true);
+  });
+
+  it("refuses a second send while one is running, so no line is created twice", async () => {
+    const lines = odoo.lines.size;
+    const both = await Promise.allSettled([0, 1].map(() => sendToOdoo(as("Paul Mwangi"), { weekStart: WEEK }, env.db)));
+    expect(both.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    expect(both.find((r) => r.status === "rejected")?.reason?.message).toMatch(/already sending to Odoo/);
+    expect(odoo.lines.size).toBe(lines);
   });
 
   it("sends only a team admin's own teams, and never for an approver", async () => {

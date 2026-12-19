@@ -1,4 +1,4 @@
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { appDb, type Db } from "../db/client";
 import * as s from "../db/schema";
 import { loadTimesheets } from "../db/store";
@@ -25,9 +25,14 @@ async function connect(login: Login): Promise<Call> {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ jsonrpc: "2.0", method: "call", params: { service, method, args }, id: 1 }),
         signal: AbortSignal.timeout(30_000),
+        redirect: "manual",
       });
     } catch (e) {
       throw new ValidationError({ form: `Couldn’t reach Odoo at ${login.url}: ${(e as Error).message}` });
+    }
+    if (res.status >= 300 && res.status < 400) {
+      const to = new URL(res.headers.get("location") ?? "", login.url + "/jsonrpc").href;
+      throw new ValidationError({ form: `Odoo at ${login.url} redirects to ${to}, so Daylens didn’t send the key there. Check the address.` });
     }
     const body = (await res.json().catch(() => null)) as { result?: unknown; error?: { message?: string; data?: { message?: string } } } | null;
     if (!res.ok || !body) throw new ValidationError({ form: `Odoo at ${login.url} answered ${res.status} ${res.statusText}.` });
@@ -79,8 +84,8 @@ export async function saveOdoo(session: Session, input: OdooInput, db: Db = appD
     const [row] = await tx.select(fields).from(s.odooConnections).where(eq(s.odooConnections.orgId, access.org.id));
     return { orgId: access.org.id, old: row ?? null };
   });
-  const key = next.apiKey || (await apiKey(db, orgId));
-  if (!key) throw new ValidationError({ apiKey: "Paste the API key from your Odoo user’s Account Security tab." });
+  const key = next.apiKey || (old?.url === next.url ? await apiKey(db, orgId) : null);
+  if (!key) throw new ValidationError({ apiKey: old ? "Paste the API key again to use a new address." : "Paste the API key from your Odoo user’s Account Security tab." });
   await connect({ ...next, apiKey: key });
   await asWriter(session, db, async (tx, _t, access) => {
     requireOwner(access);
@@ -102,7 +107,16 @@ const m2o = (v: unknown) => (Array.isArray(v) ? v[0] : v) as number;
 export type OdooResult = { sent: { name: string; lines: number }[]; skipped: { name: string; reason: string }[] };
 
 /** Sends the week's approved timesheets in the admin's scope. Sending again updates what's in Odoo instead of duplicating it. */
-export async function sendToOdoo(session: Session, args: { weekStart: string; teamId?: string }, db: Db = appDb()): Promise<OdooResult> {
+export function sendToOdoo(session: Session, args: { weekStart: string; teamId?: string }, db: Db = appDb()): Promise<OdooResult> {
+  // One send per org at a time: two at once would both create the same lines.
+  return db.transaction(async (lock) => {
+    const [row] = (await lock.execute(sql`select pg_try_advisory_xact_lock(hashtextextended('odoo:' || org_id::text, 0)) as locked from members where id = ${session.memberId}`)).rows;
+    if (row && !row.locked) throw new ValidationError({ form: "Someone is already sending to Odoo. Try again once it’s done." });
+    return send(session, args, db);
+  });
+}
+
+async function send(session: Session, args: { weekStart: string; teamId?: string }, db: Db): Promise<OdooResult> {
   const plan = await asWriter(session, db, async (tx, t, access) => {
     if (mondayOf(args.weekStart) !== args.weekStart) throw new ValidationError({ form: "Choose a Monday to start the week." });
     const [conn] = await tx.select(fields).from(s.odooConnections).where(eq(s.odooConnections.orgId, access.org.id));
