@@ -75,7 +75,7 @@ app on the same computer, which stores it on that computer. The developer receiv
 - Not used or transferred for purposes unrelated to the extension's single purpose.
 - Not used or transferred to determine creditworthiness or for lending.
 
-Privacy policy: the public Daylens privacy policy page (required by every store, not published yet).
+Privacy policy: https://christian-tonny.dev/daylens/privacy (required by every store).
 
 ## Reviewer notes
 
