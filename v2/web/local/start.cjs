@@ -42,7 +42,7 @@ function settings() {
     fail("Set DATABASE_URL to the firm's PostgreSQL connection string.");
   }
 
-  for (const name of ["DATABASE_URL", "CLERK_SECRET_KEY", "NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY",
+  for (const name of ["DATABASE_URL", "CLERK_SECRET_KEY", "ODOO_KEY_SECRET", "NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY",
     "NEXT_PUBLIC_POSTHOG_KEY", "NEXT_PUBLIC_POSTHOG_HOST", "NEXT_PUBLIC_SENTRY_DSN"]) {
     if (env[name]) process.env[name] = env[name];
     else delete process.env[name];
@@ -84,6 +84,7 @@ function openWindow(origin) {
   if (!edge) return fallback();
   const env = { ...process.env };
   delete env.CLERK_SECRET_KEY;
+  delete env.ODOO_KEY_SECRET;
   delete env.DATABASE_URL;
   const browser = spawn(edge, ["--app=" + origin], { detached: true, stdio: "ignore", env });
   browser.on("error", fallback);

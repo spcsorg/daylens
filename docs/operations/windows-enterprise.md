@@ -42,6 +42,7 @@ DAYLENS_WEB_URL=http://localhost:3000
 DATABASE_URL=postgresql://<development connection>
 NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=pk_test_<publishable key>
 CLERK_SECRET_KEY=sk_test_<secret key>
+ODOO_KEY_SECRET=<32 random bytes in base64, only to connect Odoo>
 ```
 
 The dashboard runs in production mode with the sample account picker disabled. Sign in with a work email and the code from Clerk. If the port is busy, close the program using it before starting the dashboard. Use `localhost` and the same port in both apps. An IP address changes the sign-in origin.
@@ -52,7 +53,7 @@ The dashboard runs in production mode with the sample account picker disabled. S
 2. In GitHub Actions, open the successful **E2E** run for the same commit and download `windows-enterprise-x64-local`. Extract the archive and run `Daylens-Enterprise-local-<version>-win-x64.exe` on the same PC under the same Windows account.
 3. Open Daylens Enterprise from Start. Sign in with the provisioned work email and the code sent by Clerk. If the dashboard settings change, restart the dashboard first and then the desktop app.
 
-The local installer uses `DAYLENS_LOCAL_DASHBOARD=1` at build time. It reads the public connection file at launch. The dashboard keeps the database URL and Clerk secret private. Both apps start with telemetry off unless you enable it below.
+The local installer uses `DAYLENS_LOCAL_DASHBOARD=1` at build time. It reads the public connection file at launch. The dashboard keeps the database URL, the Clerk secret and the Odoo key secret private. Both apps start with telemetry off unless you enable it below.
 
 ## Enterprise analytics
 

@@ -127,6 +127,13 @@
       "when": 1797645851594,
       "tag": "0017_odoo_push_policies",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1797649439809,
+      "tag": "0018_odoo_key_sealed",
+      "breakpoints": true
     }
   ]
 }

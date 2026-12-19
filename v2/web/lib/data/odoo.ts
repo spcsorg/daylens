@@ -3,6 +3,7 @@ import { appDb, type Db } from "../db/client";
 import * as s from "../db/schema";
 import { loadTimesheets } from "../db/store";
 import { mondayOf } from "../domain/time";
+import { KeyError, openKey, sealKey } from "../odoo-key";
 import { membersInScope, type Session } from "./access";
 import { asWriter, audit, ValidationError, type Fields } from "./catalog";
 import { requireOwner } from "./settings";
@@ -47,7 +48,16 @@ async function connect(login: Login): Promise<Call> {
 /** Read by the server's own connection: the app role can't select the key. */
 async function apiKey(db: Db, orgId: string) {
   const [row] = await db.select({ apiKey: s.odooConnections.apiKey }).from(s.odooConnections).where(eq(s.odooConnections.orgId, orgId));
-  return row?.apiKey ?? null;
+  return row ? usable(() => openKey(row.apiKey, orgId)) : null;
+}
+
+/** A missing or changed ODOO_KEY_SECRET reaches the screen as a message for whoever runs the server. */
+function usable<T>(fn: () => T) {
+  try {
+    return fn();
+  } catch (e) {
+    throw e instanceof KeyError ? new ValidationError({ form: e.message }) : e;
+  }
 }
 
 const fields = { url: s.odooConnections.url, database: s.odooConnections.database, login: s.odooConnections.login };
@@ -86,6 +96,7 @@ export async function saveOdoo(session: Session, input: OdooInput, db: Db = appD
   });
   const key = next.apiKey || (old?.url === next.url ? await apiKey(db, orgId) : null);
   if (!key) throw new ValidationError({ apiKey: old ? "Paste the API key again to use a new address." : "Paste the API key from your Odoo user’s Account Security tab." });
+  const sealed = usable(() => sealKey(key, orgId));
   await connect({ ...next, apiKey: key });
   await asWriter(session, db, async (tx, _t, access) => {
     requireOwner(access);
@@ -96,8 +107,8 @@ export async function saveOdoo(session: Session, input: OdooInput, db: Db = appD
       next.apiKey && "a new API key",
     ].filter(Boolean);
     if (!changes.length) return;
-    await tx.insert(s.odooConnections).values({ orgId: access.org.id, ...next, apiKey: key })
-      .onConflictDoUpdate({ target: s.odooConnections.orgId, set: { url: next.url, database: next.database, login: next.login, apiKey: key } });
+    await tx.insert(s.odooConnections).values({ orgId: access.org.id, ...next, apiKey: sealed })
+      .onConflictDoUpdate({ target: s.odooConnections.orgId, set: { url: next.url, database: next.database, login: next.login, apiKey: sealed } });
     await audit(tx, access, "org.odoo_changed", `org:${access.org.id}`, changes.join("; "));
   });
 }
