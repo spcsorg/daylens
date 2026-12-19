@@ -18,9 +18,12 @@ export type ReportClient = {
 export type ReportPerson = Compared & {
   team: string; billableSeconds: number; previousBillableSeconds: number; approved: boolean; previousApproved: boolean;
 };
+/** This week's work time by who attributed it (FR-36). Inferred is the attributed part from desktops that don't say. */
+export type AttributionShares = { autoSeconds: number; correctedSeconds: number; unattributedSeconds: number; inferredSeconds: number };
+export type Attribution = AttributionShares & { people: (Named & AttributionShares)[] };
 export type Reports = {
   orgName: string; weekStart: string; previousWeekStart: string; current: ReportTotals; previous: ReportTotals;
-  teams: Named[]; clientOptions: Named[]; clients: ReportClient[]; people: ReportPerson[];
+  teams: Named[]; clientOptions: Named[]; clients: ReportClient[]; people: ReportPerson[]; attribution: Attribution;
 };
 type Filters = { teamId?: string; clientId?: string };
 export type ReportArgs = Filters & { weekStart: string };
@@ -29,6 +32,7 @@ type PageArgs = Filters & { date?: string };
 type Work = {
   member_id: string; project_id: string | null; client_id: string | null;
   this_week: boolean; seconds: number; billable: number;
+  share: "auto" | "corrected" | "unattributed" | null; inferred: boolean;
 };
 
 async function work(tx: Tx, orgId: string, ids: string[], week: string, zone: string) {
@@ -37,23 +41,37 @@ async function work(tx: Tx, orgId: string, ids: string[], week: string, zone: st
   const next = addDays(week, 7);
   const midnight = (day: string) => new Date(dayStart(day, zone)).toISOString();
   // Projectless rollups mix direct client work with unattributed time. Replace just that bucket, in the same snapshot.
+  // Rows with a share split this week's work by who attributed it, guessing from confidence for desktops that don't say.
+  // Sync caps a block at 31 days, so the lower bound on start lets the (org, member, start) index serve the week.
   const { rows } = await tx.execute<Work>(sql`
     select member_id, project_id, null::uuid as client_id, date >= ${week} as this_week,
-           sum(seconds::float8) as seconds, sum(billable_seconds::float8) as billable
+           sum(seconds::float8) as seconds, sum(billable_seconds::float8) as billable, null as share, false as inferred
     from daily_rollups
     where org_id = ${orgId} and member_id in ${ids} and project_id is not null
       and date >= ${previous} and date < ${next}
     group by member_id, project_id, this_week
     union all
     select b.member_id, null::uuid, b.client_id, w.this_week,
-           sum(extract(epoch from least(b."end", w.finish) - greatest(b.start, w.beginning)))::float8, 0
+           sum(extract(epoch from least(b."end", w.finish) - greatest(b.start, w.beginning)))::float8, 0, null, false
     from blocks b join (values
       (false, ${midnight(previous)}::timestamptz, ${midnight(week)}::timestamptz),
       (true, ${midnight(week)}::timestamptz, ${midnight(next)}::timestamptz)
     ) w(this_week, beginning, finish) on b.start < w.finish and b."end" > w.beginning
     where b.org_id = ${orgId} and b.member_id in ${ids} and b.project_id is null
       and b.kind = 'work' and not b.deleted
-    group by b.member_id, b.client_id, w.this_week`);
+    group by b.member_id, b.client_id, w.this_week
+    union all
+    select member_id, null::uuid, client_id, true,
+           sum(extract(epoch from least("end", ${midnight(next)}::timestamptz) - greatest(start, ${midnight(week)}::timestamptz)))::float8, 0,
+           case when client_id is null then 'unattributed'
+                when coalesce(attribution::text, case when confidence = 1 then 'corrected' end) = 'corrected' then 'corrected'
+                else 'auto' end,
+           client_id is not null and attribution is null
+    from blocks
+    where org_id = ${orgId} and member_id in ${ids} and kind = 'work' and not deleted
+      and start >= ${new Date(dayStart(week, zone) - 31 * DAY_MS).toISOString()}::timestamptz
+      and start < ${midnight(next)}::timestamptz and "end" > ${midnight(week)}::timestamptz
+    group by 1, 3, 7, 8`);
   return rows;
 }
 
@@ -135,6 +153,8 @@ function readReports(session: Session, args: ReportArgs | PageArgs, db: Db, inst
     const grouped = new Map<string, { total: Compared; projects: Map<string, Compared>; contributors: Map<string, Compared> }>();
     const current = { seconds: 0, billableSeconds: 0, unattributedSeconds: 0, approved: 0 };
     const previous = { ...current };
+    const shares = { autoSeconds: 0, correctedSeconds: 0, unattributedSeconds: 0, inferredSeconds: 0 };
+    const sharesBy = new Map<string, Named & AttributionShares>();
     for (const row of await work(tx, org.id, ids, weekStart, org.policy.timeZone)) {
       const person = staff.get(row.member_id);
       const project = row.project_id && projects.get(row.project_id);
@@ -142,6 +162,16 @@ function readReports(session: Session, args: ReportArgs | PageArgs, db: Db, inst
       const client = id && clients.get(id);
       if (!person || row.seconds <= 0 || (row.project_id && !project) || (id && !client)) continue;
       const key = id ?? "unattributed";
+      if (row.share) {
+        if (clientId && key !== clientId) continue;
+        const own = sharesBy.get(person.id) ?? { id: person.id, name: person.name, autoSeconds: 0, correctedSeconds: 0, unattributedSeconds: 0, inferredSeconds: 0 };
+        for (const total of [shares, own]) {
+          total[`${row.share}Seconds`] += row.seconds;
+          if (row.inferred) total.inferredSeconds += row.seconds;
+        }
+        sharesBy.set(person.id, own);
+        continue;
+      }
       const name = client ? client.name : "Unattributed";
       options.set(key, { id: key, name });
       if (clientId && key !== clientId) continue;
@@ -170,6 +200,8 @@ function readReports(session: Session, args: ReportArgs | PageArgs, db: Db, inst
       projects: [...projects.values()].sort(byHours), contributors: [...contributors.values()].sort(byHours),
     }));
     const clientOptions = [...options.values()].sort(byName);
-    return { now, data: { orgName: org.name, weekStart, previousWeekStart, current, previous, teams, clientOptions, clients: byClient, people } };
+    const worked = (p: AttributionShares) => p.autoSeconds + p.correctedSeconds + p.unattributedSeconds;
+    const attribution = { ...shares, people: [...sharesBy.values()].sort((a, b) => worked(b) - worked(a) || byName(a, b)) };
+    return { now, data: { orgName: org.name, weekStart, previousWeekStart, current, previous, teams, clientOptions, clients: byClient, people, attribution } };
   }, { isolationLevel: "repeatable read" });
 }

@@ -205,3 +205,73 @@ it("compares the active subject against the same filtered snapshot and loses it 
   expect(askReports(filtered, "How about last week?", hours).metric?.seconds).toBe(filtered.current.seconds);
   expect(askReports(data, "Compare that to last year", first).topic).toBeUndefined();
 });
+
+it("splits the week's work into auto, corrected and unattributed hours that add up to the report's own totals", async () => {
+  const report = await getReports(owner(), { weekStart }, env.db);
+  const { attribution, current } = report;
+  const shares = ["autoSeconds", "correctedSeconds", "unattributedSeconds", "inferredSeconds"] as const;
+  expect(attribution.autoSeconds + attribution.correctedSeconds + attribution.unattributedSeconds).toBeCloseTo(current.seconds, 0);
+  expect(attribution.unattributedSeconds).toBeCloseTo(current.unattributedSeconds, 0);
+  for (const key of shares) {
+    expect(attribution[key]).toBeGreaterThan(0);
+    expect(attribution.people.reduce((n, p) => n + p[key], 0)).toBeCloseTo(attribution[key], 0);
+  }
+  expect(attribution.autoSeconds).toBeGreaterThan(attribution.correctedSeconds);
+  for (const person of attribution.people) {
+    const row = report.people.find((p) => p.id === person.id)!;
+    expect(person.autoSeconds + person.correctedSeconds + person.unattributedSeconds).toBeCloseTo(row.seconds, 0);
+  }
+  expect(attribution.people.length).toBe(report.people.filter((p) => p.seconds > 0).length);
+});
+
+it("infers who attributed work from older desktops, counts only this week's live work and keeps to the admin's scope", async () => {
+  const weekStart = "2031-05-05";
+  const org = env.tables.orgs[0]!;
+  const start = dayStart(weekStart, org.policy.timeZone);
+  const grace = { orgId: org.id, ...as("Grace Mukamana") };
+  const tomas = { orgId: org.id, ...as("Tomás Herrera") };
+  const direct = randomUUID();
+  await env.pool.query("insert into clients (id,org_id,name,code,aliases,domains,billable) values ($1,$2,'Atelier','ATEL','{}','{}',true)", [direct, org.id]);
+  for (const who of [grace, tomas]) {
+    await env.pool.query("insert into client_assignments (org_id,member_id,client_id) values ($1,$2,$3)", [org.id, who.memberId, direct]);
+  }
+  const block = (from: number, to: number, changes: Record<string, unknown> = {}) => ({
+    id: String(from), revision: 1, startMs: start + from * 3_600_000, endMs: start + to * 3_600_000, kind: "work",
+    clientId: direct, projectId: null, app: null, label: "Sample work", summary: null, deleted: false, confidence: null, ...changes,
+  });
+  const send = (scope: typeof grace, deviceId: string, ...blocks: unknown[]) =>
+    desktopSync(scope, { deviceId, platform: "linux", appVersion: "2", blocks });
+  const device = randomUUID();
+  await send(grace, device,
+    block(1 - 31 * 24, 1, { attribution: "auto" }),
+    block(1, 2, { attribution: "corrected", confidence: 1 }),
+    block(2, 3, { confidence: 1 }),
+    block(3, 4, { confidence: 0.8 }),
+    block(4, 5, { clientId: null }),
+    block(5, 6, { clientId: null, attribution: "corrected" }),
+    block(6, 7, { kind: "idle", clientId: null, attribution: null }),
+    block(7, 8, { attribution: "auto" }),
+  );
+  await send(grace, device, block(7, 8, { revision: 2, deleted: true, clientId: null, attribution: null }));
+  await send(tomas, randomUUID(), block(0, 2, { attribution: "auto" }));
+
+  const hour = 3600;
+  const graceRow = { id: grace.memberId, name: "Grace Mukamana", autoSeconds: 2 * hour, correctedSeconds: 2 * hour, unattributedSeconds: 2 * hour, inferredSeconds: 2 * hour };
+  const tomasRow = { id: tomas.memberId, name: "Tomás Herrera", autoSeconds: 2 * hour, correctedSeconds: 0, unattributedSeconds: 0, inferredSeconds: 0 };
+  const firm = await getReports(owner(), { weekStart }, env.db);
+  expect(firm.attribution).toEqual({ autoSeconds: 4 * hour, correctedSeconds: 2 * hour, unattributedSeconds: 2 * hour, inferredSeconds: 2 * hour, people: [graceRow, tomasRow] });
+  expect(firm.current.seconds).toBe(8 * hour);
+
+  const scoped = await getReports(admin(), { weekStart }, env.db);
+  expect(scoped.attribution).toEqual({ autoSeconds: 2 * hour, correctedSeconds: 2 * hour, unattributedSeconds: 2 * hour, inferredSeconds: 2 * hour, people: [graceRow] });
+  expect(JSON.stringify(scoped.attribution)).not.toContain("Tomás Herrera");
+  expect((await getReports(owner(), { weekStart, teamId: team("Advisory") }, env.db)).attribution.people).toEqual([tomasRow]);
+
+  const atelier = await getReports(owner(), { weekStart, clientId: direct }, env.db);
+  expect(atelier.attribution).toMatchObject({ autoSeconds: 4 * hour, correctedSeconds: 2 * hour, unattributedSeconds: 0, inferredSeconds: 2 * hour });
+  const unattributed = await getReports(admin(), { weekStart, clientId: "unattributed" }, env.db);
+  expect(unattributed.attribution).toEqual({
+    autoSeconds: 0, correctedSeconds: 0, unattributedSeconds: 2 * hour, inferredSeconds: 0,
+    people: [{ ...graceRow, autoSeconds: 0, correctedSeconds: 0, inferredSeconds: 0 }],
+  });
+});

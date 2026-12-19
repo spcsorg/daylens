@@ -135,6 +135,7 @@ export async function loadBlocks(tx: Tx, t: Tables, orgId: string, from: number,
       clientId: opt(b.clientId),
       projectId: opt(b.projectId),
       confidence: opt(b.confidence),
+      attribution: opt(b.attribution),
       evidence: opt(b.evidence),
     }),
   );

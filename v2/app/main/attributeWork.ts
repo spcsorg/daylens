@@ -143,13 +143,15 @@ export function daySnapshot(day: DayView, config: SyncConfig, corrections: reado
       const site = host(span.site ?? '')
       const title = span.title ?? ''
       const match = assignment ?? attribute(title, app ?? '', site, [label, summary].join('\n'), span.app_id, startMs)
+      const attribution = assignment ? 'corrected' : match.clientId ? 'auto' : null
       const description = label || activity(app ?? '', site, title)
       const prev = blocks.at(-1)
       if (prev && prev.startMs >= hour.start_ms && prev.endMs === startMs && prev.app === app && prev.label === description &&
-          prev.clientId === match.clientId && prev.projectId === match.projectId && prev.confidence === match.confidence) {
+          prev.clientId === match.clientId && prev.projectId === match.projectId && prev.confidence === match.confidence &&
+          prev.attribution === attribution) {
         prev.endMs = endMs
       } else {
-        blocks.push({ id: String(startMs), startMs, endMs, kind: 'work', app, label: description, summary, ...match })
+        blocks.push({ id: String(startMs), startMs, endMs, kind: 'work', app, label: description, summary, ...match, attribution })
       }
     }
   }

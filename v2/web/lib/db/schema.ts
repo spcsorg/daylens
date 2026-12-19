@@ -5,6 +5,7 @@ export const role = pgEnum("member_role", ["owner", "admin", "employee", "approv
 export const adminScope = pgEnum("admin_scope", ["org", "teams"]);
 export const memberStatus = pgEnum("member_status", ["active", "deactivated"]);
 export const blockKind = pgEnum("block_kind", ["work", "idle", "away"]);
+export const blockAttribution = pgEnum("block_attribution", ["auto", "corrected"]);
 export const timesheetStatus = pgEnum("timesheet_status", ["draft", "submitted", "approved", "rejected"]);
 
 const id = () => uuid().primaryKey().defaultRandom();
@@ -171,6 +172,7 @@ export const blocks = pgTable(
     clientId: uuid().references(() => clients.id),
     projectId: uuid().references(() => projects.id),
     confidence: real(),
+    attribution: blockAttribution(),
     evidence: text().array(),
     deleted: boolean().notNull().default(false),
   },

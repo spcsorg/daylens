@@ -138,6 +138,7 @@ export function seedTables(now: number, weeks = 4): Tables {
           projectId: b.projectKey && id("project_" + b.projectKey),
           clientId: b.projectKey && id("client_" + clientOf.get(b.projectKey)),
           confidence: b.confidence,
+          attribution: m.olderDesktop ? undefined : b.attribution,
           evidence: b.evidence,
           deleted: false,
         }),

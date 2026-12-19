@@ -11,7 +11,7 @@ const catalog = { clients: [], projects: [], timeZone: 'UTC' }
 const deviceId = '81818181-1111-4111-8111-919191919191'
 const block: SyncBlock = {
   id: 'test', revision: 2, deleted: true, startMs: 1, endMs: 2, kind: 'work', app: null,
-  label: null, summary: null, clientId: null, projectId: null, confidence: null,
+  label: null, summary: null, clientId: null, projectId: null, confidence: null, attribution: null,
 }
 
 test('offline edits stay queued, a stale assignment forces a rescan, and only confirmed revisions are acknowledged', async (t) => {

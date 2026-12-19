@@ -72,6 +72,27 @@
 .report-person { display: flex; align-items: center; gap: 8px; min-width: 122px; overflow-wrap: anywhere; }
 .report-person .avatar { width: 24px; height: 24px; font: 500 11px var(--sans); background: var(--wash); color: var(--blue); }
 .report-table td small { display: none; }
+.report-attribution { margin-top: 16px; }
+.report-attribution .report-key small { color: var(--muted); }
+.attribution-bar { display: flex; height: 8px; border-radius: 8px; overflow: hidden; background: var(--canvas); margin: 6px 0 16px; }
+[data-share="autoSeconds"] { --share: var(--blue); }
+[data-share="correctedSeconds"] { --share: color-mix(in srgb, var(--blue) 40%, var(--bg-window)); }
+[data-share="unattributedSeconds"] { --share: var(--pale); }
+.attribution-bar span { background: var(--share); }
+.attribution-shares { display: grid; gap: 12px; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.attribution-shares h3 { display: flex; align-items: center; gap: 6px; color: var(--secondary); font: var(--caption-strong); }
+.attribution-shares h3::before { content: ""; width: 10px; height: 10px; border-radius: 3px; background: var(--share); }
+.attribution-shares strong { font: 400 30px/36px var(--serif); letter-spacing: -.45px; }
+.attribution-shares b { color: var(--muted); }
+.attribution-shares p, .report-card .attribution-note { margin-top: 4px; font: var(--caption); color: var(--muted); }
+.report-card .attribution-note { margin-top: 16px; padding: 10px 12px; border-radius: 10px; background: var(--canvas); color: var(--secondary); }
+.attribution-people { margin-top: 20px; font: var(--caption-strong); color: var(--secondary); }
+.attribution-table { margin-top: 4px; }
+.attribution-table td:nth-child(2) { color: var(--ink); font-weight: 500; text-align: right; }
+.attribution-table td:nth-child(3) { font-weight: 400; }
+.attribution-table :is(td, th):last-child { color: inherit; }
+.attribution-table th:not(:first-child) { text-align: right; }
+.attribution-table td > span:not(.report-person) { display: inline-block; min-width: 38px; color: var(--muted); }
 #report-ask { flex: none; width: 360px; display: flex; flex-direction: column; background: var(--bg-window); border-left: 1px solid var(--line); }
 #report-ask header { margin: 40px 16px 18px 20px; }
 .report-messages { flex: 1; min-height: 0; overflow-y: auto; padding: 2px 20px 12px; font: 400 13.5px/21px var(--sans); overflow-wrap: anywhere; }
@@ -121,6 +142,8 @@
   .report-person { min-width: 76px; }
   .report-table td small { display: block; overflow-wrap: anywhere; }
   .report-table td { font-size: 12px; }
+  .attribution-shares { grid-template-columns: minmax(0, 1fr); }
+  .attribution-table :is(td, th):nth-child(2) { display: table-cell; }
 }
 
 .report-answer .metric { border: 0; padding: 0; }

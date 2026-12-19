@@ -1,6 +1,6 @@
 /* Kestrel & Vale Advisory: the invented firm from the design prototype. No real people, clients or days. */
 import { addDays, dayStart, isoWeekday } from "./time";
-import type { Role } from "./model";
+import type { Block, Role } from "./model";
 
 export const ORG = {
   name: "Kestrel & Vale Advisory",
@@ -118,6 +118,8 @@ export type SeedMember = {
   secondary: string;
   eveningRate: number;
   activeNow: boolean;
+  /** Runs a desktop from before blocks said who attributed them, so Reports infers it. */
+  olderDesktop: boolean;
 };
 
 export const MEMBERS: SeedMember[] = NAMES.map((name, i) => {
@@ -137,6 +139,7 @@ export const MEMBERS: SeedMember[] = NAMES.map((name, i) => {
     secondary: SECONDARY[team][primary === SECONDARY[team][0] ? 1 : 0],
     eveningRate: i === 13 ? 0.9 : r() < 0.3 ? 0.5 : 0.08,
     activeNow: i === 0 || (i !== 17 && r() < 0.62),
+    olderDesktop: i === 12 || i === 26,
   };
 });
 
@@ -151,28 +154,34 @@ export type SeedBlock = {
   siteDomain?: string;
   projectKey?: string;
   confidence?: number;
+  attribution?: Block["attribution"];
   evidence?: string[];
 };
 
 const MIN = 60_000;
 
-function pickWork(m: SeedMember, r: () => number): { projectKey?: string; work: Work; evidence: string[]; confidence: number } {
+type Picked = { projectKey?: string; work: Work; evidence: string[]; confidence: number; attribution?: Block["attribution"] };
+
+function pickWork(m: SeedMember, r: () => number): Picked {
   const x = r();
   const project = (key: string) => PROJECTS.find((p) => p.key === key)!;
   const choose = <T,>(list: T[]) => list[Math.floor(r() * list.length)]!;
   if (x < 0.05) return { work: choose(UNATTRIBUTED), evidence: [], confidence: 0.4 + r() * 0.2 };
   const key = x < 0.66 ? m.primary : x < 0.9 ? m.secondary : choose(["kv-trn", "kv-adm", "kv-bd"]);
   const assigned = key === m.primary || key === m.secondary;
-  return {
+  const picked: Picked = {
     projectKey: key,
     work: choose(project(key).work),
     evidence: assigned ? ["assignment", "title"] : ["keyword"],
     confidence: assigned ? 0.88 + r() * 0.1 : 0.78 + r() * 0.12,
+    attribution: "auto",
   };
+  // About one stretch in seven is one the person set the client or project for in an hour edit.
+  return (x >= 0.56 && x < 0.66) || (x >= 0.85 && x < 0.9) ? { ...picked, confidence: 1, attribution: "corrected" } : picked;
 }
 
 function segment(m: SeedMember, start: number, end: number, r: () => number): SeedBlock[] {
-  const { projectKey, work, evidence, confidence } = pickWork(m, r);
+  const { projectKey, work, evidence, confidence, attribution } = pickWork(m, r);
   const parts = Math.min(work.apps.length, 1 + Math.floor(r() * 3));
   const out: SeedBlock[] = [];
   const step = Math.round((end - start) / parts / MIN) * MIN;
@@ -190,6 +199,7 @@ function segment(m: SeedMember, start: number, end: number, r: () => number): Se
       siteDomain: browser ? work.site : undefined,
       projectKey,
       confidence: Math.round(confidence * 100) / 100,
+      attribution,
       evidence,
     });
   }
@@ -211,7 +221,7 @@ const at = (base: number, h: number, min: number) => base + (h * 60 + min) * MIN
 /** Grace's Thursday from the prototype, kept exact so the person view can be checked against it. */
 function graceThursday(base: number): SeedBlock[] {
   const w = (s: [number, number], e: [number, number], projectKey: string | undefined, label: string, summary: string, app: string, title: string, confidence: number, evidence: string[], siteDomain?: string): SeedBlock =>
-    ({ start: at(base, ...s), end: at(base, ...e), kind: "work", projectKey, label, summary, app, title, confidence, evidence, siteDomain });
+    ({ start: at(base, ...s), end: at(base, ...e), kind: "work", projectKey, label, summary, app, title, confidence, evidence, siteDomain, attribution: projectKey ? "auto" : undefined });
   const lkb = ["assignment", "title"];
   return [
     w([8, 12], [9, 10], "lkb-aud", "Lakeside stock count reconciliation", "Matched the warehouse count sheets against the stock report and flagged two bins that don’t agree.", "Excel", "Stock count reconciliation FY26.xlsx", 0.96, lkb),
