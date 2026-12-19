@@ -468,11 +468,16 @@ test('the drift check is an indexed lookup whose cost does not grow with the num
   const state = JSON.stringify({ session: 's', origin: 'interactive', dir: '/home/me/code/project-beta', branch: 'main', turn: null, recentUsers: Array.from({ length: 64 }, (_, i) => `${i}`.padStart(16, '0')), _readCounts: { lines: 900, bad: 0, unknown: 3, recognized: 897, turns: 12, orphan: 0 }, _drift: 0 })
   const insert = r.store.database.prepare(`INSERT INTO agent_sources (path, agent, root, session_id, dev, ino, offset, size, state, updated_wall_ms) VALUES (?, 'codex', ?, ?, '1', ?, 10, 10, ?, 0)`)
   const grow = (from: number, to: number) => r.store.database.transaction(() => { for (let i = from; i < to; i++) insert.run(path.join(root, `rollout-${i}.jsonl`), root, `s${i}`, String(i), state) })()
+  // The fastest of several rounds, so a pause on a busy runner isn't read as the lookup's cost.
   const perCall = () => {
     for (let i = 0; i < 50; i++) r.agents.hasTurnlessSource(root)
-    const t0 = performance.now()
-    for (let i = 0; i < 500; i++) r.agents.hasTurnlessSource(root)
-    return (performance.now() - t0) / 500
+    let best = Infinity
+    for (let round = 0; round < 5; round++) {
+      const t0 = performance.now()
+      for (let i = 0; i < 500; i++) r.agents.hasTurnlessSource(root)
+      best = Math.min(best, (performance.now() - t0) / 500)
+    }
+    return best
   }
   grow(0, 1_000)
   const small = perCall()
