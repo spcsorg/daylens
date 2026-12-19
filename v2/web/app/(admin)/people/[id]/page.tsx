@@ -4,7 +4,7 @@ import { clientColors } from "@/lib/colors";
 import { getPerson } from "@/lib/data";
 import { AccessError } from "@/lib/data/access";
 import type { Person, ProjectLabel } from "@/lib/data/queries";
-import { addDays, dayStart, isoWeekday } from "@/lib/domain/time";
+import { addDays, dayEnd, dayStart, isoWeekday, wallHours } from "@/lib/domain/time";
 import { clock, dayOfMonth, hm, hrs, pct, span, weekdayName, weekdayShort } from "@/lib/format";
 import { period } from "@/lib/period";
 import { loadMe, requireSession, today } from "@/lib/session";
@@ -61,8 +61,7 @@ function projectItems(data: Person, color: Colour) {
 
 function Day({ data, first, tz, date, core }: { data: Person; first: string; tz: string; date: string; core: [number, number] }) {
   const color = colours(data);
-  const base = dayStart(date, tz);
-  const left = (ms: number) => ((ms - base) / 3_600_000 - 7) / 14 * 100;
+  const left = (ms: number) => (wallHours(ms, date, tz) - 7) / 14 * 100;
   const width = (a: number, b: number) => ((b - a) / 3_600_000 / 14) * 100;
   const top = data.byProject.filter((x) => x.projectId).slice(0, 2).map((x) => label(data.projects[x.projectId!]));
   const billable = data.totals.seconds ? data.totals.billableSeconds / data.totals.seconds : 0;
@@ -82,7 +81,7 @@ function Day({ data, first, tz, date, core }: { data: Person; first: string; tz:
       </div>
       <div className="panel" style={{ marginBottom: 24, padding: "16px 24px 12px" }}>
         <div className="strip">
-          <div className="core" style={{ left: `${left(base + core[0] * 60_000)}%`, width: `${width(base + core[0] * 60_000, base + core[1] * 60_000)}%` }} />
+          <div className="core" style={{ left: `${(core[0] / 60 - 7) / 14 * 100}%`, width: `${(core[1] - core[0]) / 60 / 14 * 100}%` }} />
           {data.entries.map((e, i) =>
             e.kind === "work" ? (
               <a
@@ -186,12 +185,12 @@ function Week({ data, id, tz, from, today: now }: { data: Person; id: string; tz
           ))}
         </div>
         {days.map((d) => {
-          const base = dayStart(d, tz);
-          const top = (ms: number) => Math.max(0, ((ms - base) / 3_600_000 - FIRST_HOUR) * HOUR_PX);
+          const [from, to] = [dayStart(d, tz), dayEnd(d, tz)];
+          const top = (ms: number) => Math.max(0, (wallHours(ms, d, tz) - FIRST_HOUR) * HOUR_PX);
           return (
             <div key={d} className="week-col" style={{ height: (LAST_HOUR - FIRST_HOUR) * HOUR_PX }}>
               {data.entries.map((e, i) =>
-                e.kind === "work" && e.start >= base && e.start < base + 86_400_000 ? (
+                e.kind === "work" && e.start >= from && e.start < to ? (
                   <Link
                     key={i}
                     href={`/people/${id}?range=day&date=${d}`}

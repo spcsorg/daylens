@@ -3,7 +3,7 @@ import { appDb, asAdmin, type Db } from "../db/client";
 import * as s from "../db/schema";
 import { loadOrg } from "../db/store";
 import type { Tables } from "../domain/model";
-import { addDays, dayStart, localDate } from "../domain/time";
+import { dayEnd, dayStart, localDate } from "../domain/time";
 import { clock, shortDate } from "../format";
 import { requireAdmin, type Access, type Session } from "./access";
 
@@ -167,7 +167,7 @@ export function getAudit(session: Session, args: AuditArgs, shown = AUDIT_SHOWN,
       .where(and(
         eq(s.auditLog.orgId, org.id),
         gte(s.auditLog.at, new Date(dayStart(args.from, tz))),
-        lt(s.auditLog.at, new Date(dayStart(addDays(args.to, 1), tz))),
+        lt(s.auditLog.at, new Date(dayEnd(args.to, tz))),
         args.action ? eq(s.auditLog.action, args.action) : undefined,
       ))
       .orderBy(desc(s.auditLog.at), desc(s.auditLog.id))).map((r) => ({ ...r, at: r.at.getTime() }));

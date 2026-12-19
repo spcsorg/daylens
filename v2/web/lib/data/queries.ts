@@ -1,6 +1,6 @@
 import { owesTimesheet, roleLabel, type DailyRollup, type Org, type Tables, type TimesheetStatus } from "../domain/model";
 import { coreSecondsPerDay } from "../domain/rollup";
-import { addDays, dayStart, datesBetween, DAY_MS, isoWeekday, localDate, mondayOf, timesheetDue } from "../domain/time";
+import { addDays, dayEnd, dayStart, datesBetween, isoWeekday, localDate, mondayOf, timesheetDue } from "../domain/time";
 import { timeline, totalsBy } from "../domain/timeline";
 import { AccessError, membersInScope, requireAdmin, requireAssignee, requireMemberInScope, type Session } from "./access";
 import type { ReviewAccess } from "./review";
@@ -233,7 +233,7 @@ export function person(t: Tables, session: Session | null, args: Range & { membe
   const rows = t.dailyRollups.filter((r) => r.memberId === member.id && r.date >= args.from && r.date <= args.to);
   const short = datesBetween(args.from, args.to).length <= 7;
   const from = dayStart(args.from, org.policy.timeZone);
-  const to = dayStart(args.to, org.policy.timeZone) + DAY_MS;
+  const to = dayEnd(args.to, org.policy.timeZone);
   const blocks = short ? t.blocks.filter((b) => b.memberId === member.id && !b.deleted && b.start >= from && b.start < to).sort((a, b) => a.start - b.start) : [];
   const work = blocks.filter((b) => b.kind === "work");
 
