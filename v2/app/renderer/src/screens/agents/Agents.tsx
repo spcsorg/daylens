@@ -17,7 +17,8 @@ const GROUPS: [AgentStatus, string][] = [
 
 function where(s: AgentSessionRow): string {
   const at = clock(s.stopped_ms ?? s.last_ms)
-  if (s.status === 'usage_limit') return s.until_ms === null ? `Stopped at ${at}` : `Stopped at ${at}, limit ${s.until_ms > Date.now() ? 'resets' : 'reset'} at ${clock(s.until_ms)}`
+  // The group already says it stopped at a limit; when it lifts is what matters.
+  if (s.status === 'usage_limit') return s.until_ms === null ? `Stopped at ${at}` : `Limit ${s.until_ms > Date.now() ? 'resets' : 'reset'} at ${clock(s.until_ms)}`
   if (s.status === 'stalled') return `Nothing since ${at}`
   if (s.status === 'waiting_on_you') return `Waiting since ${at}`
   if (s.status === 'working') return `Last active at ${at}`

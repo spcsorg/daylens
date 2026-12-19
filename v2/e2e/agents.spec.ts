@@ -11,7 +11,7 @@ test('Agents lists today’s sessions by where they stand and copies a pickup no
     await expect(main.getByRole('heading', { level: 1 })).toHaveText('Agents')
     const groups = main.getByRole('region')
     await expect(groups).toHaveText([
-      /^Stopped at a usage limit.*larkspur-webusage-meter-rounding.*Claude Code in the Claude app · Stopped at 3:20 PM, limit resets at 6:40 PM/,
+      /^Stopped at a usage limit.*larkspur-webusage-meter-rounding.*Claude Code in the Claude app · Limit resets at 6:40 PM/,
       /^Stalled.*checkout-tests.*Codex in a terminal · Nothing since 4:45 PM/,
       /^Waiting on you.*pricing-tiers-copy.*Claude Code in a terminal · Waiting since 5:22 PM/,
       /^Working.*larkspur-docsannual-discount.*Claude Code in the Claude app · Last active at 5:29 PM/,

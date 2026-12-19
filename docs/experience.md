@@ -127,7 +127,7 @@ Ask answers questions about any day from the same record.
 ## Agents
 
 - Today's Claude Code and Codex sessions a person ran, grouped by where each stands, the ones that need you first: stopped at a usage limit, stalled, waiting on you, working, finished. Within a group the most recent comes first. Sessions a script or another agent ran aren't listed; a subagent's work keeps its session working.
-- Each session shows its project folder's name and branch, the agent and the app it started in, and one line on where it is: "Stopped at 3:20 PM, limit resets at 6:40 PM", "Nothing since 4:45 PM", "Waiting since 5:22 PM", "Last active at 5:29 PM", "Finished at 11:50 AM".
+- Each session shows its project folder's name and branch, the agent and the app it started in, and one line on where it is: "Limit resets at 6:40 PM" (or "Stopped at 3:20 PM" when the log doesn't say when), "Nothing since 4:45 PM", "Waiting since 5:22 PM", "Last active at 5:29 PM", "Finished at 11:50 AM".
 - **Copy pickup note** copies a few lines another agent can resume the session from: the agent, session, folder, branch, where it stopped and when, and the command that resumes it in that folder. The button pulses and its icon turns into a check; a copy that fails says so.
 - Nothing said in a session is shown or kept. How each state is read is in [system design](system-design.md#ai-agent-sessions).
 
