@@ -1,15 +1,16 @@
 import Link from "next/link";
-import { getSettings } from "@/lib/data";
+import { getOdoo, getSettings } from "@/lib/data";
 import { requireSession } from "@/lib/session";
 import { Header } from "../../ui/parts";
-import { MembersTab, PolicyTab } from "./SettingsScreen";
+import { MembersTab, OdooTab, PolicyTab } from "./SettingsScreen";
 
 type Params = Record<string, string | undefined>;
 
 export default async function SettingsPage({ searchParams }: { searchParams: Promise<Params> }) {
   const params = await searchParams;
-  const data = await getSettings(await requireSession());
-  const tab = params.tab === "members" ? "members" : "policy";
+  const session = await requireSession();
+  const data = await getSettings(session);
+  const tab = params.tab === "members" || params.tab === "odoo" ? params.tab : "policy";
   return (
     <>
       <Header title="Settings" sub={data.canEdit ? "Firm policy, people and roles" : "You have read-only access to these settings."} />
@@ -19,8 +20,11 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
           <Link href="/settings?tab=members" aria-current={tab === "members" ? "page" : undefined}>
             Members <span className="faint">{data.members.filter((m) => m.active).length}</span>
           </Link>
+          <Link href="/settings?tab=odoo" aria-current={tab === "odoo" ? "page" : undefined}>Odoo</Link>
         </nav>
-        {tab === "policy" ? <PolicyTab data={data} /> : <MembersTab data={data} />}
+        {tab === "policy" && <PolicyTab data={data} />}
+        {tab === "members" && <MembersTab data={data} />}
+        {tab === "odoo" && <OdooTab odoo={await getOdoo(session)} canEdit={data.canEdit} />}
       </div>
     </>
   );

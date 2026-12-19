@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { approveTimesheets, rejectTimesheet, reopenTimesheet, ValidationError } from "@/lib/data";
+import { approveTimesheets, rejectTimesheet, reopenTimesheet, sendToOdoo, ValidationError, type OdooResult } from "@/lib/data";
 import { AccessError, type Session } from "@/lib/data/access";
 import type { Fields } from "@/lib/data/catalog";
 import type { Seen } from "@/lib/data/review";
@@ -44,4 +44,17 @@ export async function sendBack(sheet: unknown, comment: unknown) {
 
 export async function reopen(sheet: unknown, reason: unknown) {
   return run("reopen it", (s) => reopenTimesheet(s, seen(sheet), typeof reason === "string" ? reason : ""));
+}
+
+/** Odoo's own words come back on a refusal, so the admin can fix it there. */
+export async function sendOdoo(weekStart: unknown, teamId: unknown): Promise<{ ok: true; result: OdooResult } | { ok: false; message: string }> {
+  const session = await requireSession();
+  try {
+    return { ok: true, result: await sendToOdoo(session, { weekStart: typeof weekStart === "string" ? weekStart : "", teamId: typeof teamId === "string" && teamId ? teamId : undefined }) };
+  } catch (e) {
+    if (e instanceof ValidationError) return { ok: false, message: e.message };
+    if (e instanceof AccessError) return { ok: false, message: `Couldn’t send to Odoo. ${e.message}.` };
+    serverFailure("TimesheetReview");
+    return { ok: false, message: "Couldn’t send to Odoo: Daylens didn’t answer. Try again." };
+  }
 }

@@ -1,0 +1,174 @@
+import { and, eq, inArray } from "drizzle-orm";
+import { appDb, type Db } from "../db/client";
+import * as s from "../db/schema";
+import { loadTimesheets } from "../db/store";
+import { mondayOf } from "../domain/time";
+import { membersInScope, type Session } from "./access";
+import { asWriter, audit, ValidationError, type Fields } from "./catalog";
+import { requireOwner } from "./settings";
+
+/**
+ * Approved timesheets go to Odoo as timesheet lines (account.analytic.line) over Odoo's JSON-RPC API (FR-41).
+ * Projects match by the code on their analytic account, people by work email. Odoo's own error text reaches the screen.
+ */
+
+export type OdooInput = { url: string; database: string; login: string; apiKey: string };
+type Login = OdooInput;
+type Call = (model: string, method: string, args: unknown[], kwargs?: Record<string, unknown>) => Promise<unknown>;
+
+async function connect(login: Login): Promise<Call> {
+  async function rpc(service: string, method: string, args: unknown[]) {
+    let res: Response;
+    try {
+      res = await fetch(login.url + "/jsonrpc", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", method: "call", params: { service, method, args }, id: 1 }),
+        signal: AbortSignal.timeout(30_000),
+      });
+    } catch (e) {
+      throw new ValidationError({ form: `Couldn’t reach Odoo at ${login.url}: ${(e as Error).message}` });
+    }
+    const body = (await res.json().catch(() => null)) as { result?: unknown; error?: { message?: string; data?: { message?: string } } } | null;
+    if (!res.ok || !body) throw new ValidationError({ form: `Odoo at ${login.url} answered ${res.status} ${res.statusText}.` });
+    if (body.error) throw new ValidationError({ form: `Odoo said: ${body.error.data?.message || body.error.message}` });
+    return body.result;
+  }
+  const uid = await rpc("common", "authenticate", [login.database, login.login, login.apiKey, {}]);
+  if (typeof uid !== "number") throw new ValidationError({ form: `Odoo didn’t accept that login and API key for the database ${login.database}.` });
+  return (model, method, args, kwargs = {}) => rpc("object", "execute_kw", [login.database, uid, login.apiKey, model, method, args, kwargs]);
+}
+
+/** Read by the server's own connection: the app role can't select the key. */
+async function apiKey(db: Db, orgId: string) {
+  const [row] = await db.select({ apiKey: s.odooConnections.apiKey }).from(s.odooConnections).where(eq(s.odooConnections.orgId, orgId));
+  return row?.apiKey ?? null;
+}
+
+const fields = { url: s.odooConnections.url, database: s.odooConnections.database, login: s.odooConnections.login };
+
+/** The connection without its API key, for Settings. Admins see it; only owners change it. */
+export function getOdoo(session: Session, db: Db = appDb()) {
+  return asWriter(session, db, async (tx, _t, access) => {
+    const [row] = await tx.select(fields).from(s.odooConnections).where(eq(s.odooConnections.orgId, access.org.id));
+    return row ?? null;
+  });
+}
+
+function checkInput(input: OdooInput) {
+  const errors: Fields = {};
+  const url = URL.parse(input.url.trim());
+  const local = url && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
+  if (!url || url.username || url.password || !(url.protocol === "https:" || (url.protocol === "http:" && local))) {
+    errors.url = "Enter your Odoo address, starting with https://.";
+  }
+  const database = input.database.trim();
+  const login = input.login.trim();
+  if (!database || database.length > 200) errors.database = "Enter the Odoo database name.";
+  if (!login || login.length > 200) errors.login = "Enter the Odoo user that owns the API key.";
+  if (input.apiKey.length > 500) errors.apiKey = "That API key is too long.";
+  if (Object.keys(errors).length) throw new ValidationError(errors);
+  return { url: url!.origin + url!.pathname.replace(/\/+$/, ""), database, login, apiKey: input.apiKey.trim() };
+}
+
+/** Saves the connection once Odoo accepts it. An empty API key keeps the saved one. */
+export async function saveOdoo(session: Session, input: OdooInput, db: Db = appDb()) {
+  const next = checkInput(input);
+  const { orgId, old } = await asWriter(session, db, async (tx, _t, access) => {
+    requireOwner(access);
+    const [row] = await tx.select(fields).from(s.odooConnections).where(eq(s.odooConnections.orgId, access.org.id));
+    return { orgId: access.org.id, old: row ?? null };
+  });
+  const key = next.apiKey || (await apiKey(db, orgId));
+  if (!key) throw new ValidationError({ apiKey: "Paste the API key from your Odoo user’s Account Security tab." });
+  await connect({ ...next, apiKey: key });
+  await asWriter(session, db, async (tx, _t, access) => {
+    requireOwner(access);
+    const changes = [
+      old?.url !== next.url && `address ${next.url}`,
+      old?.database !== next.database && `database ${next.database}`,
+      old?.login !== next.login && `login ${next.login}`,
+      next.apiKey && "a new API key",
+    ].filter(Boolean);
+    if (!changes.length) return;
+    await tx.insert(s.odooConnections).values({ orgId: access.org.id, ...next, apiKey: key })
+      .onConflictDoUpdate({ target: s.odooConnections.orgId, set: { url: next.url, database: next.database, login: next.login, apiKey: key } });
+    await audit(tx, access, "org.odoo_changed", `org:${access.org.id}`, changes.join("; "));
+  });
+}
+
+const m2o = (v: unknown) => (Array.isArray(v) ? v[0] : v) as number;
+
+export type OdooResult = { sent: { name: string; lines: number }[]; skipped: { name: string; reason: string }[] };
+
+/** Sends the week's approved timesheets in the admin's scope. Sending again updates what's in Odoo instead of duplicating it. */
+export async function sendToOdoo(session: Session, args: { weekStart: string; teamId?: string }, db: Db = appDb()): Promise<OdooResult> {
+  const plan = await asWriter(session, db, async (tx, t, access) => {
+    if (mondayOf(args.weekStart) !== args.weekStart) throw new ValidationError({ form: "Choose a Monday to start the week." });
+    const [conn] = await tx.select(fields).from(s.odooConnections).where(eq(s.odooConnections.orgId, access.org.id));
+    if (!conn) throw new ValidationError({ form: "Connect Odoo in Settings first." });
+    await loadTimesheets(tx, t, access.org.id, args.weekStart, membersInScope(t, access, args.teamId).map((m) => m.id), true);
+    const sheets = t.timesheets.filter((x) => x.status === "approved").map((x) => {
+      const m = t.members.find((y) => y.id === x.memberId)!;
+      const lines = t.timesheetLines.filter((l) => l.timesheetId === x.id).map((l) => ({ ...l, project: t.projects.find((p) => p.id === l.projectId)! }));
+      return { id: x.id, name: m.name, email: m.email, lines };
+    }).sort((a, b) => a.name.localeCompare(b.name));
+    const ids = sheets.map((x) => x.id);
+    const sent = ids.length ? await tx.select().from(s.odooLines).where(inArray(s.odooLines.timesheetId, ids)) : [];
+    return { orgId: access.org.id, conn, sheets, sent };
+  });
+  const result: OdooResult = { sent: [], skipped: [] };
+  if (!plan.sheets.length) return result;
+  const key = await apiKey(db, plan.orgId);
+  if (!key) throw new ValidationError({ form: "Connect Odoo in Settings first." });
+  const call = await connect({ ...plan.conn, apiKey: key });
+
+  // Odoo 18 renamed project.project's analytic_account_id to account_id.
+  const codes = [...new Set(plan.sheets.flatMap((x) => x.lines.map((l) => l.project.code)))];
+  const accounts = await call("account.analytic.account", "search_read", [[["code", "in", codes]]], { fields: ["id", "code"] }) as { id: number; code: string }[];
+  const field = "account_id" in (await call("project.project", "fields_get", [], { attributes: ["type"] }) as object) ? "account_id" : "analytic_account_id";
+  const projects = await call("project.project", "search_read", [[[field, "in", accounts.map((a) => a.id)]]], { fields: ["id", field] }) as Record<string, unknown>[];
+  const projectByCode = new Map(accounts.flatMap((a) => {
+    const p = projects.find((x) => m2o(x[field]) === a.id);
+    return p ? [[a.code, p.id as number]] : [];
+  }));
+  const emails = [...new Set(plan.sheets.map((x) => x.email))];
+  const domain = [...emails.slice(1).map(() => "|"), ...emails.map((e) => ["work_email", "=ilike", e])];
+  const employees = await call("hr.employee", "search_read", [domain], { fields: ["id", "work_email"] }) as { id: number; work_email: string }[];
+  const employeeByEmail = new Map(employees.map((e) => [String(e.work_email).toLowerCase(), e.id]));
+  const recorded = plan.sent.map((r) => r.odooId);
+  const alive = new Set(recorded.length ? await call("account.analytic.line", "search", [[["id", "in", recorded]]]) as number[] : []);
+
+  const record = (fn: Parameters<typeof asWriter>[2]) => asWriter(session, db, fn);
+  for (const sheet of plan.sheets) {
+    const employee = employeeByEmail.get(sheet.email.toLowerCase());
+    const missing = sheet.lines.find((l) => !projectByCode.has(l.project.code));
+    if (!employee) result.skipped.push({ name: sheet.name, reason: `Odoo has no employee with the work email ${sheet.email}.` });
+    else if (missing) result.skipped.push({ name: sheet.name, reason: `Odoo has no project with the code ${missing.project.code}.` });
+    if (!employee || missing) continue;
+    const before = plan.sent.filter((r) => r.timesheetId === sheet.id);
+    for (const line of sheet.lines) {
+      const vals = { date: line.date, unit_amount: line.hours, name: line.description || line.project.name, project_id: projectByCode.get(line.project.code), employee_id: employee };
+      const known = before.find((r) => r.date === line.date && r.projectId === line.projectId);
+      if (known && alive.has(known.odooId)) {
+        await call("account.analytic.line", "write", [[known.odooId], vals]);
+        continue;
+      }
+      const odooId = m2o(await call("account.analytic.line", "create", [vals]));
+      // Recorded at once, so a push that fails later doesn't create this line again.
+      await record((tx, _t, access) => tx.insert(s.odooLines).values({ orgId: access.org.id, timesheetId: sheet.id, date: line.date, projectId: line.projectId, odooId })
+        .onConflictDoUpdate({ target: [s.odooLines.timesheetId, s.odooLines.date, s.odooLines.projectId], set: { odooId } }));
+    }
+    const removed = before.filter((r) => !sheet.lines.some((l) => l.date === r.date && l.projectId === r.projectId));
+    const stale = removed.map((r) => r.odooId).filter((id) => alive.has(id));
+    if (stale.length) await call("account.analytic.line", "unlink", [stale]);
+    await record(async (tx, _t, access) => {
+      for (const r of removed) {
+        await tx.delete(s.odooLines).where(and(eq(s.odooLines.timesheetId, sheet.id), eq(s.odooLines.date, r.date), eq(s.odooLines.projectId, r.projectId)));
+      }
+      await audit(tx, access, "timesheet.sent_to_odoo", `timesheet:${sheet.id}`, `${sheet.lines.length} lines to ${plan.conn.url}`);
+    });
+    result.sent.push({ name: sheet.name, lines: sheet.lines.length });
+  }
+  return result;
+}

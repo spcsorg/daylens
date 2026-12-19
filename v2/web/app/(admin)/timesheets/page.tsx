@@ -1,4 +1,4 @@
-import { getTimesheetReview, getTimesheets } from "@/lib/data";
+import { getOdoo, getTimesheetReview, getTimesheets } from "@/lib/data";
 import { AccessError } from "@/lib/data/access";
 import { period } from "@/lib/period";
 import { loadViewer, requireSession, today } from "@/lib/session";
@@ -37,6 +37,7 @@ export default async function TimesheetsPage({ searchParams }: { searchParams: P
       review={review}
       problem={problem}
       timeZone={timeZone}
+      odoo={!!admin && !!(await getOdoo(session))}
     />
   );
 }

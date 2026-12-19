@@ -8,6 +8,7 @@ import { attendance, catalog, directory, me, overview, people, person, settings,
 export { approveTimesheets, getReviewer, rejectTimesheet, reopenTimesheet } from "./review";
 export { recordLeave, removeLeave, updateLeave } from "./leave";
 export { setMemberActive, updateMember, updatePolicy } from "./settings";
+export { getOdoo, saveOdoo, sendToOdoo, type OdooResult } from "./odoo";
 export { assign, createClient, createProject, setClientArchived, setProjectArchived, unassign, updateAssignment, updateClient, updateProject, ValidationError } from "./catalog";
 
 /**

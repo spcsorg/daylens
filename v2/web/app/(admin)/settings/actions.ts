@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { setMemberActive, updateMember, updatePolicy, ValidationError } from "@/lib/data";
+import { saveOdoo, setMemberActive, updateMember, updatePolicy, ValidationError } from "@/lib/data";
 import { AccessError, type Session } from "@/lib/data/access";
 import type { Fields } from "@/lib/data/catalog";
 import { serverFailure } from "@/lib/serverFailures";
@@ -54,4 +54,8 @@ export async function saveMember(id: string, input: { role?: unknown; adminScope
 
 export async function setActive(id: string, active: boolean) {
   return run(active ? "reactivate them" : "deactivate them", (s) => setMemberActive(s, str(id), active === true));
+}
+
+export async function saveOdooConnection(input: { url?: unknown; database?: unknown; login?: unknown; apiKey?: unknown }) {
+  return run("save the Odoo connection", (s) => saveOdoo(s, { url: str(input.url), database: str(input.database), login: str(input.login), apiKey: str(input.apiKey) }));
 }
