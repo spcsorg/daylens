@@ -35,6 +35,36 @@ public class EmitterTests
     static void Normal(Emitter e) => e.Emit("focus", "win_event", Time, Obs.Power("x"), Emitter.Priority.Normal);
     static void Critical(Emitter e) => e.Emit("power", "power", Time, Obs.Power("x"), Emitter.Priority.Critical);
 
+    [Fact]
+    public void NothingFollowsBye()
+    {
+        var sink = new Sink();
+        var e = Make(sink);
+        Normal(e);
+        e.Emit("bye", "helper", Time, Obs.Bye("shutdown"), Emitter.Priority.Critical);
+        Normal(e);
+        Critical(e);
+        e.Flush(Long);
+        Assert.Equal([0L, 1L], sink.Seqs());
+        Assert.Equal(0, e.Dropped);
+    }
+
+    [Fact]
+    public void AByeThatCouldNotBeQueuedLeavesTheEmitterOpenForAnother()
+    {
+        var sink = new Sink();
+        var e = Make(sink, capacity: 2, reserve: 1);
+        HoldWriterOnFirstLine(sink, e);
+        Critical(e);
+        Critical(e);
+        e.Emit("bye", "helper", Time, Obs.Bye("shutdown"), Emitter.Priority.Critical);
+        sink.Open.Set();
+        e.Flush(Long);
+        e.Emit("bye", "helper", Time, Obs.Bye("shutdown"), Emitter.Priority.Critical);
+        e.Flush(Long);
+        Assert.Equal("bye", JsonDocument.Parse(sink.Lines[^1]).RootElement.GetProperty("kind").GetString());
+    }
+
     /// Holds the writer inside its first write, so exactly one line is in flight.
     static void HoldWriterOnFirstLine(Sink sink, Emitter e)
     {

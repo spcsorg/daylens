@@ -1,5 +1,6 @@
 // Daylens V2 capture helper for Linux. Reports facts as protocol v1 lines on stdout; decides nothing.
-// Spec: v2/protocol/PROTOCOL.md. The window in front and idle come from X11; the lock and sleep from logind.
+// Spec: v2/protocol/PROTOCOL.md. The window in front comes from X11; idle from X11, GNOME or the Wayland idle protocol;
+// the lock and sleep from logind.
 
 using System.Collections.Concurrent;
 using System.Runtime.InteropServices;
@@ -10,20 +11,26 @@ namespace Daylens.Capture.Linux;
 internal static unsafe class Program
 {
     const string Version = "2.0.0-dev";
+    // A blocked call cannot be cancelled; restarting the helper frees it.
+    const long ResolverStuckExitMs = 30_000;
+    // DPMS sends no event when the display turns off, so it is read this often.
+    const long DisplayCheckMs = 5_000;
 
     static Emitter _emitter = null!;
-    static readonly Resolver _resolver = new();
+    static Resolver _resolver = null!;
     static IdleScheduler _idle = null!;
+    static IIdleSource? _idleSource;
     static readonly StateWatch _watch = new();
+    static readonly RegistrationRetry _registrations = new();
     static readonly ConcurrentQueue<string> _ops = new();
     static volatile bool _shutdownRequested;
     static int _heartbeatS, _idleThresholdS, _reconcileS, _wakeRead, _wakeWrite = -1, _clockFd = -1;
-    static long _wallOffsetMs;
+    static long _wallOffsetMs, _nextRegisterMs = long.MaxValue;
     static Stream _stdout = null!;
 
     // X11: null when there is no X server to read (a Wayland session, or no display).
     static nint _x;
-    static nuint _root, _active, _alarm, _idleCounter;
+    static nuint _root, _active;
     static nuint _netActiveWindow, _netWmName, _wmName, _utf8String, _wmClientMachine, _wmClass;
     static int _syncEventBase = -1;
     static bool _dpms, _xres;
@@ -31,9 +38,6 @@ internal static unsafe class Program
     const long NoneSettleMs = 300;
     static long _noneDueMs = long.MaxValue;
 
-    // What was last reported.
-    static AppInfo? _app;
-    static WindowInfo? _window;
     static SessionRead? _session;
     static bool _locked, _asleep;
 
@@ -57,12 +61,15 @@ internal static unsafe class Program
         _stdout = Console.OpenStandardOutput();
         var bootId = Clock.BootId();
         _emitter = new Emitter(Guid.NewGuid().ToString(), bootId, "linux", WriteStdout);
+        _resolver = new Resolver(_emitter);
         _idle = new IdleScheduler(_idleThresholdS);
         Emit("hello", "helper", Obs.Hello(Clock.AwakeUs(), "daylens-capture-linux", Version, Environment.ProcessId, RuntimeInformation.OSDescription, _heartbeatS, _idleThresholdS, _reconcileS, BootIdentity.IsFromKernel(bootId)));
 
-        OpenX();
-        try { Logind.Open(SessionChanged, Sleep); }
-        catch (DllNotFoundException) { Diag.Write("logind_unavailable"); }
+        if (Wayland.IsSession()) Diag.Write("wayland_session");
+        else OpenX();
+        if (_idleSource is null) OpenDesktopIdle();
+        Logind.Init(SessionChanged, Sleep);
+        RetryRegistrations();
         _session = Logind.ReadSession();
         _locked = _session?.Locked == true;
         OpenClockWatch();
@@ -72,6 +79,8 @@ internal static unsafe class Program
         new Thread(ReadControl) { IsBackground = true, Name = "daylens.capture.stdin" }.Start();
 
         Snapshot();
+        // Straight away, so the app learns what this session can record before the first interval.
+        Heartbeat();
         Diag.Write("started");
         Run();
         return 0;
@@ -96,22 +105,32 @@ internal static unsafe class Program
     static void Emit(string kind, string source, Action<System.Text.Json.Utf8JsonWriter> obs, EventTime? time = null) =>
         _emitter.Emit(kind, source, time ?? Clock.Now(), obs, kind is "focus" or "input" ? Emitter.Priority.Normal : Emitter.Priority.Critical);
 
-    static Registrations Registered => new(Focus: _x != 0, Session: Logind.HasSession, Power: Logind.Connected);
+    static void Heartbeat()
+    {
+        var stall = _resolver.StallMs;
+        if (stall > ResolverStuckExitMs)
+        {
+            Diag.Write("resolver_stuck_exit");
+            Environment.Exit(70);
+        }
+        Emit("heartbeat", "helper", Obs.Heartbeat(Clock.AwakeUs(), _registrations.Report(), TitleChannel.State(stall, false), stall, _emitter.Dropped));
+    }
 
-    // --- the main loop: X events, logind, control lines, clock changes and timers, all on this thread -------------
+    // --- the main loop: X events, the buses, Wayland, control lines, clock changes and timers, all on this thread ----
 
     static void Run()
     {
         var awake = Clock.AwakeUs() / 1000;
         long nextHeartbeat = awake + _heartbeatS * 1000L, nextReconcile = awake + _reconcileS * 1000L;
-        var fds = stackalloc Libc.PollFd[4];
+        var nextDisplay = _dpms ? awake + DisplayCheckMs : long.MaxValue;
+        var fds = stackalloc Libc.PollFd[6];
         while (true)
         {
             if (_x != 0) DrainX();
             var now = Clock.AwakeUs() / 1000;
             if (now >= nextHeartbeat)
             {
-                Emit("heartbeat", "helper", Obs.Heartbeat(Clock.AwakeUs(), Registered, ChannelState.Ok, 0, _emitter.Dropped));
+                Heartbeat();
                 nextHeartbeat = now + _heartbeatS * 1000L;
             }
             if (now >= nextReconcile)
@@ -119,23 +138,41 @@ internal static unsafe class Program
                 Reconcile();
                 nextReconcile = now + _reconcileS * 1000L;
             }
+            if (now >= nextDisplay)
+            {
+                if (_watch.ReadDisplay(DisplayState()) is { } display) Emit("power", "dpms", Obs.Power(display, snapshot: true));
+                nextDisplay = now + DisplayCheckMs;
+            }
+            if (now >= _nextRegisterMs) RetryRegistrations();
             if (now >= _noneDueMs)
             {
                 _noneDueMs = long.MaxValue;
                 Focus(null, settled: true);
             }
-            var timeout = (int)Math.Max(0, Math.Min(Math.Min(nextHeartbeat, nextReconcile), _noneDueMs) - now);
-            if (Logind.TimeoutMs() is >= 0 and var t) timeout = Math.Min(timeout, t);
-            var n = 0;
-            fds[n++] = new Libc.PollFd { Fd = _wakeRead, Events = Libc.POLLIN };
-            fds[n++] = new Libc.PollFd { Fd = _x == 0 ? -1 : X.XConnectionNumber(_x), Events = Libc.POLLIN };
-            fds[n++] = new Libc.PollFd { Fd = Logind.Fd, Events = Logind.Events };
-            fds[n++] = new Libc.PollFd { Fd = _clockFd, Events = Libc.POLLIN };
+            var due = Math.Min(Math.Min(Math.Min(nextHeartbeat, nextReconcile), Math.Min(nextDisplay, _nextRegisterMs)), _noneDueMs);
+            var timeout = (int)Math.Clamp(due - now, 0, int.MaxValue);
+            var system = Logind.Connection;
+            var session = Gnome.Connection;
+            if (system?.TimeoutMs() is >= 0 and var ts) timeout = Math.Min(timeout, ts);
+            if (session?.TimeoutMs() is >= 0 and var tu) timeout = Math.Min(timeout, tu);
+            fds[0] = new Libc.PollFd { Fd = _wakeRead, Events = Libc.POLLIN };
+            fds[1] = new Libc.PollFd { Fd = _x == 0 ? -1 : X.XConnectionNumber(_x), Events = Libc.POLLIN };
+            fds[2] = new Libc.PollFd { Fd = system?.Fd ?? -1, Events = system?.Events ?? 0 };
+            fds[3] = new Libc.PollFd { Fd = session?.Fd ?? -1, Events = session?.Events ?? 0 };
+            fds[4] = new Libc.PollFd { Fd = _clockFd, Events = Libc.POLLIN };
+            fds[5] = new Libc.PollFd { Fd = Wayland.BeforePoll(), Events = Libc.POLLIN };
             if (_x != 0 && X.XPending(_x) > 0) timeout = 0;
-            if (Libc.poll(fds, (nuint)n, timeout) < 0 && Marshal.GetLastPInvokeError() != Libc.EINTR) { Diag.Write("poll_failed"); Thread.Sleep(100); }
+            if (Libc.poll(fds, 6, timeout) < 0 && Marshal.GetLastPInvokeError() != Libc.EINTR) { Diag.Write("poll_failed"); Thread.Sleep(100); }
+            Wayland.AfterPoll((fds[5].Revents & Libc.POLLIN) != 0);
             if ((fds[0].Revents & Libc.POLLIN) != 0) DrainControl();
-            Logind.Process();
-            if ((fds[3].Revents & Libc.POLLIN) != 0) ClockChanged();
+            if (!Logind.Process()) LoggedOut();
+            if (session is not null && !session.Process())
+            {
+                Diag.Write("gnome_bus_lost");
+                Gnome.Close();
+                _idleSource = null;
+            }
+            if ((fds[4].Revents & Libc.POLLIN) != 0) ClockChanged();
         }
     }
 
@@ -181,19 +218,57 @@ internal static unsafe class Program
         Libc.write(_wakeWrite, &b, 1);
     }
 
+    // --- registrations --------------------------------------------------------------------------------------------
+
+    static void RetryRegistrations()
+    {
+        var r = _registrations.Run(Clock.AwakeUs() / 1000, s => s switch
+        {
+            RegistrationRetry.Source.Focus => _x != 0,
+            RegistrationRetry.Source.Session => Logind.RegisterSession(),
+            RegistrationRetry.Source.Power => Logind.RegisterPower(),
+            _ => true,
+        });
+        _nextRegisterMs = r.NextDelayMs is long ms ? Clock.AwakeUs() / 1000 + ms : long.MaxValue;
+        foreach (var s in r.Recovered) Diag.Write($"{s.ToString().ToLowerInvariant()}_recovered");
+        if (r.SnapshotSession) SessionSnapshot();
+    }
+
+    // The bus to logind went away; lock and sleep are retried like a failed start.
+    static void LoggedOut()
+    {
+        var now = Clock.AwakeUs() / 1000;
+        _registrations.Lost(RegistrationRetry.Source.Session, now);
+        _registrations.Lost(RegistrationRetry.Source.Power, now);
+        _session = null;
+        _watch.NoteLock(Sessions.State(null));
+        Emit("session", "logind", Obs.Session(Sessions.State(null), true));
+        // A wake would have come on that bus; this code running is the machine awake.
+        if (_asleep)
+        {
+            Emit("power", "helper", Obs.Power("resume"));
+            Woke();
+        }
+        RetryRegistrations();
+    }
+
     // --- snapshot and reconcile -----------------------------------------------------------------------------------
 
     static void Snapshot()
     {
-        Emit("power", "dpms", Obs.Power(_watch.SnapshotDisplay(DisplayState()), snapshot: true));
+        Emit("power", _x != 0 ? "dpms" : Gnome.Connection is not null ? "mutter" : "helper", Obs.Power(_watch.SnapshotDisplay(DisplayState()), snapshot: true));
+        SessionSnapshot();
+        if (_x != 0) Focus(FocusTrigger.Snapshot);
+        CheckIdle(snapshot: true);
+    }
+
+    static void SessionSnapshot()
+    {
         _session = Logind.ReadSession();
         var state = Sessions.State(_session);
         _watch.NoteLock(state);
         SetLocked(_session?.Locked == true);
         Emit("session", "logind", Obs.Session(state, true));
-        if (_x == 0) return;
-        Focus(FocusTrigger.Snapshot);
-        CheckIdle(snapshot: true);
     }
 
     // A notice can be missed while the machine stays awake, so the display, the lock and the window are read again.
@@ -209,6 +284,9 @@ internal static unsafe class Program
             Emit("session", "reconcile", Obs.Session(state, true));
         }
         if (_x != 0) Focus(FocusTrigger.Reconcile);
+        // An idle watch can be missed too, and GNOME's idle monitor may not have answered at login or its bus may be back.
+        if (_idleSource is null && Gnome.Open(IdleChanged, DisplayChanged)) _idleSource = new GnomeIdle();
+        if (!_locked && !_asleep) CheckIdle();
     }
 
     // --- logind ---------------------------------------------------------------------------------------------------
@@ -227,13 +305,21 @@ internal static unsafe class Program
     static void Sleep(bool start)
     {
         Emit("power", "logind", Obs.Power(start ? "sleep" : "resume"));
-        _asleep = start;
-        if (start) ArmIdle();
-        else
+        if (start)
         {
-            _idle.MarkResume(Clock.MonoUs());
-            CheckIdle();
+            _asleep = true;
+            ArmIdle();
         }
+        else Woke();
+    }
+
+    static void Woke()
+    {
+        _asleep = false;
+        _idle.Reset();
+        _idle.MarkResume(Clock.MonoUs());
+        (_idleSource as WaylandIdle)?.Woke();
+        CheckIdle();
     }
 
     // While the screen is locked or the machine asleep, idle is not watched; the first check after reports it.
@@ -274,12 +360,28 @@ internal static unsafe class Program
         ArmClockWatch();
     }
 
+    // --- the display ----------------------------------------------------------------------------------------------
+
+    static string? DisplayState()
+    {
+        if (_x != 0)
+        {
+            if (!_dpms || Xext.DPMSCapable(_x) == 0) return Displays.State(false, false, 0);
+            return Xext.DPMSInfo(_x, out var level, out var enabled) != 0 ? Displays.State(true, enabled != 0, level) : null;
+        }
+        return Gnome.Display();
+    }
+
+    static void DisplayChanged()
+    {
+        // A state that could not be read is only ever a snapshot.
+        if (_watch.ReadDisplay(DisplayState()) is { } display) Emit("power", "mutter", Obs.Power(display, snapshot: display == "display_unknown"));
+    }
+
     // --- X11: the window in front ---------------------------------------------------------------------------------
 
     static void OpenX()
     {
-        // Under Wayland, DISPLAY is XWayland, which sees only the windows of X apps.
-        if (Environment.GetEnvironmentVariable("XDG_SESSION_TYPE") == "wayland" || Environment.GetEnvironmentVariable("WAYLAND_DISPLAY") is { Length: > 0 }) { Diag.Write("wayland_session"); return; }
         try { _x = X.XOpenDisplay(0); }
         catch (DllNotFoundException) { Diag.Write("x11_unavailable"); return; }
         if (_x == 0) { Diag.Write("x11_open_failed"); return; }
@@ -299,7 +401,7 @@ internal static unsafe class Program
         try
         {
             _dpms = Xext.DPMSQueryExtension(_x, out _, out _) != 0;
-            OpenIdle();
+            OpenXIdle();
         }
         catch (DllNotFoundException) { Diag.Write("xext_unavailable"); }
     }
@@ -354,11 +456,12 @@ internal static unsafe class Program
 
     static string? Title(nuint window) => Text(window, _netWmName) ?? Text(window, _wmName);
 
+    // The window and its title are read here; who owns it is worked out on the resolver's thread, which can block.
     static void Focus(FocusTrigger? asked, bool settled = false)
     {
         var time = Clock.Now();
         var active = Cardinal(_root, _netActiveWindow) is long w ? (nuint)w : 0;
-        if (active == 0 && asked is not FocusTrigger.Snapshot && !settled && _app is { IdentityState: not IdentityState.None })
+        if (active == 0 && asked is not FocusTrigger.Snapshot && !settled && _active != 0)
         {
             if (_noneDueMs == long.MaxValue) _noneDueMs = Clock.AwakeUs() / 1000 + NoneSettleMs;
             return;
@@ -369,34 +472,29 @@ internal static unsafe class Program
             _active = active;
             if (active != 0) X.XSelectInput(_x, active, (nint)X.PropertyChangeMask);
         }
-        AppInfo app;
-        WindowInfo window;
         if (active == 0)
         {
-            app = AppInfo.NoneInFront;
-            window = new WindowInfo(null, null, TitleState.NoWindow);
+            Submit(new FocusWork(asked, active, null, null, null, null, new WindowInfo(null, null, TitleState.NoWindow), time, _resolver.Generation));
+            return;
         }
-        else
+        // WM_CLASS is the instance name and the class name, each ending in a NUL.
+        var cls = Property(active, _wmClass, out _, out _) is { } c ? System.Text.Encoding.Latin1.GetString(c).Split('\0') : [];
+        static string? Part(string[] parts, int i) => i < parts.Length && parts[i].Length > 0 ? parts[i] : null;
+        var window = WindowInfo.Read($"0x{active:x}", Title(active));
+        Submit(new FocusWork(asked, active, Pid(active), Text(active, _wmClientMachine), Part(cls, 1), Part(cls, 0), window, time, _resolver.Generation));
+    }
+
+    static void Submit(FocusWork work)
+    {
+        // A stuck resolver must not hold back focus changes; they are reported without the app meanwhile.
+        if (_resolver.StallMs > TitleChannel.StalledAfterMs)
         {
-            // WM_CLASS is the instance name and the class name, each ending in a NUL.
-            var cls = Property(active, _wmClass, out _, out _) is { } c ? System.Text.Encoding.Latin1.GetString(c).Split('\0') : [];
-            static string? Part(string[] parts, int i) => i < parts.Length && parts[i].Length > 0 ? parts[i] : null;
-            app = _resolver.Resolve(Pid(active), Text(active, _wmClientMachine), Part(cls, 1), Part(cls, 0));
-            window = WindowInfo.Read($"0x{active:x}", Title(active));
+            _resolver.Abandon();
+            var app = work.Window == 0 ? AppInfo.NoneInFront : AppInfo.Unknown(work.Pid, IdentityState.Timeout);
+            Emit("focus", work.Asked == FocusTrigger.Reconcile ? "reconcile" : "x11", Obs.Focus(work.Asked ?? FocusTrigger.AppChanged, app, work.Info), work.Time);
+            return;
         }
-        FocusTrigger? trigger = asked switch
-        {
-            FocusTrigger.Snapshot => FocusTrigger.Snapshot,
-            // Any change to the app, its link handling and engine included, since privacy is decided from them.
-            _ when app != _app => asked ?? FocusTrigger.AppChanged,
-            _ when window.Window != _window?.Window => asked ?? FocusTrigger.WindowChanged,
-            _ when window.Title != _window?.Title || window.TitleState != _window?.TitleState => asked ?? FocusTrigger.TitleChanged,
-            _ => null,
-        };
-        if (trigger is not { } t) return;
-        _app = app;
-        _window = window;
-        Emit("focus", t == FocusTrigger.Reconcile ? "reconcile" : "x11", Obs.Focus(t, app, window), time);
+        _resolver.Submit(work);
     }
 
     // Not _NET_WM_PID, which a sandboxed app (Flatpak) sets from inside its own process namespace.
@@ -414,62 +512,62 @@ internal static unsafe class Program
         finally { XRes.XResClientIdsDestroy(count, ids); }
     }
 
-    static string? DisplayState()
-    {
-        if (_x == 0) return null;
-        if (!_dpms || Xext.DPMSCapable(_x) == 0) return Displays.State(false, false, 0);
-        return Xext.DPMSInfo(_x, out var level, out var enabled) != 0 ? Displays.State(true, enabled != 0, level) : null;
-    }
+    // --- idle -----------------------------------------------------------------------------------------------------
 
-    // --- X11: idle, from the server's IDLETIME counter and an alarm on it ----------------------------------------
-
-    static void OpenIdle()
+    static void OpenXIdle()
     {
         if (Xext.XSyncQueryExtension(_x, out var eventBase, out _) == 0 || Xext.XSyncInitialize(_x, out _, out _) == 0) { Diag.Write("xsync_unavailable"); return; }
+        nuint counter = 0;
         var list = Xext.XSyncListSystemCounters(_x, out var count);
         for (var i = 0; i < count; i++)
-            if (Marshal.PtrToStringAnsi(list[i].Name) == "IDLETIME") _idleCounter = list[i].Counter;
+            if (Marshal.PtrToStringAnsi(list[i].Name) == "IDLETIME") counter = list[i].Counter;
         if (list != null) Xext.XSyncFreeSystemCounterList(list);
-        if (_idleCounter == 0) { Diag.Write("idletime_unavailable"); return; }
+        if (counter == 0) { Diag.Write("idletime_unavailable"); return; }
         _syncEventBase = eventBase;
+        _idleSource = new XSyncIdle(_x, counter);
     }
 
-    static long IdleMs() => Xext.XSyncQueryCounter(_x, _idleCounter, out var v) != 0 ? ((long)v.Hi << 32) | v.Lo : 0;
+    // Wayland has no shared idle time: GNOME's monitor where it answers, else the Wayland idle protocol.
+    static void OpenDesktopIdle()
+    {
+        if (Gnome.Open(IdleChanged, DisplayChanged)) _idleSource = new GnomeIdle();
+        else if (Wayland.Open(_idleThresholdS * 1000L, WaylandIdleChanged)) _idleSource = new WaylandIdle(_idleThresholdS * 1000L);
+        else Diag.Write("idle_unavailable");
+    }
+
+    static void IdleChanged()
+    {
+        if (!_locked && !_asleep) CheckIdle();
+    }
+
+    static void WaylandIdleChanged(Wayland.Watch watch, bool idled)
+    {
+        if (_idleSource is not WaylandIdle source) return;
+        source.Saw(watch, idled);
+        IdleChanged();
+    }
 
     static void CheckIdle(bool snapshot = false)
     {
-        if (_idleCounter == 0) return;
+        if (_idleSource?.IdleMs() is not long idleMs) return;
         var time = Clock.Now();
-        var idleMs = IdleMs();
         var d = _idle.Evaluate(idleMs / 1000.0, time.MonoUs);
         var report = d.Emit ?? (snapshot || d.Returned ? _idle.Idle : null);
-        if (report is bool idle) Emit("input", "xsync", Obs.Input(idle, time.WallMs - idleMs, _idleThresholdS, snapshot && !d.Returned), time);
+        if (report is bool idle) Emit("input", _idleSource.Source, Obs.Input(idle, time.WallMs - idleMs, _idleThresholdS, snapshot && !d.Returned), time);
         ArmIdle(idleMs);
     }
 
     static void ArmIdle(long? idleMs = null)
     {
-        if (_idleCounter == 0) return;
+        if (_idleSource is not { } source) return;
         if (_locked || _asleep)
         {
-            if (_alarm != 0) Xext.XSyncDestroyAlarm(_x, _alarm);
-            _alarm = 0;
-            X.XFlush(_x);
+            source.Disarm();
             return;
         }
-        var (value, rising) = IdleWatch.Next(_idle.Idle == true, _idle.ResumeBoundaryUs is not null, idleMs ?? IdleMs(), _idleThresholdS * 1000L);
-        var attrs = new Xext.AlarmAttributes
-        {
-            Counter = _idleCounter,
-            ValueType = Xext.Absolute,
-            WaitValue = new Xext.SyncValue { Hi = (int)(value >> 32), Lo = (uint)value },
-            TestType = rising ? Xext.PositiveComparison : Xext.NegativeTransition,
-            Events = 1,
-        };
-        if (_alarm == 0) _alarm = Xext.XSyncCreateAlarm(_x, Xext.AllAlarmFields, &attrs);
-        else Xext.XSyncChangeAlarm(_x, _alarm, Xext.AllAlarmFields, &attrs);
-        X.XFlush(_x);
-        // Input after the read and before the alarm was set has already brought the counter below it, so it never fires.
-        if (!rising && IdleMs() < value) CheckIdle();
+        var (value, rising) = IdleWatch.Next(_idle.Idle == true, _idle.ResumeBoundaryUs is not null, idleMs ?? source.IdleMs() ?? 0, _idleThresholdS * 1000L);
+        source.Arm(value, rising);
+        // Input or idleness that arrived between the read and the watch has already passed it, so it never fires.
+        if (source.IdleMs() is long now && (rising ? now >= value : now < value)) CheckIdle();
     }
 }

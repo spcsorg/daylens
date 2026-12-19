@@ -115,6 +115,39 @@ public class ProcTests
     public void A_snap_path_names_the_current_revision_so_its_id_survives_updates() =>
         Assert.Equal("/snap/firefox/current/usr/lib/firefox/firefox", Proc.StablePath("/snap/firefox/5437/usr/lib/firefox/firefox"));
 
+    [Theory]
+    [InlineData("python3", true)]
+    [InlineData("python3.12", true)]
+    [InlineData("perl", true)]
+    [InlineData("gjs", true)]
+    [InlineData("pythonista", false)]
+    [InlineData("firefox", false)]
+    public void Interpreters_are_known_by_name(string program, bool interpreter) => Assert.Equal(interpreter, Proc.IsInterpreter(program));
+
+    [Fact]
+    public void An_interpreted_app_is_the_script_it_runs()
+    {
+        Assert.Equal("/usr/bin/qutebrowser", Proc.Script("/usr/bin/python3\0-s\0/usr/bin/qutebrowser\0--untrusted-args\0"));
+        Assert.Null(Proc.Script("python3\0-m\0http.server\0"));
+        Assert.Null(Proc.Script("node\0-e\0console.log(1)\0"));
+        Assert.Null(Proc.Script("python3\0tool.py\0"));
+        Assert.Null(Proc.Script("python3\0"));
+    }
+
+    [Fact]
+    public void An_option_that_takes_a_value_is_not_the_script()
+    {
+        Assert.Equal("/usr/bin/app", Proc.Script("perl\0-I\0/opt/lib\0/usr/bin/app\0"));
+        Assert.Equal("/usr/bin/app", Proc.Script("ruby\0-I\0/opt/lib\0/usr/bin/app\0"));
+        Assert.Equal("/opt/app/main.js", Proc.Script("/usr/bin/node\0-r\0/opt/app/hook.js\0/opt/app/main.js\0"));
+        Assert.Equal("/usr/bin/app", Proc.Script("python3\0-W\0ignore\0/usr/bin/app\0"));
+        Assert.Equal("/usr/bin/app", Proc.Script("python3\0-I\0/usr/bin/app\0"));
+        Assert.Equal("/usr/share/app/main.js", Proc.Script("gjs\0-m\0/usr/share/app/main.js\0"));
+        Assert.Null(Proc.Script("gjs\0-c\0print(1)\0"));
+        Assert.Null(Proc.Script("python3\0-cprint(1)\0/tmp/notes.txt\0"));
+        Assert.Null(Proc.Script("perl\0-eprint 1\0/tmp/notes.txt\0"));
+    }
+
     [Fact]
     public void A_window_from_this_computer_is_known_with_or_without_the_domain()
     {
@@ -183,6 +216,37 @@ public class StateTests
         Assert.False(WallClock.WasSet(before, WallClock.Offset(1_797_003_600_000, 8_600_000_000)), "an hour asleep moves both clocks");
         Assert.True(WallClock.WasSet(before, WallClock.Offset(1_797_003_600_000, 5_000_000_000)), "the wall clock set an hour ahead");
         Assert.False(WallClock.WasSet(before, WallClock.Offset(1_797_000_000_400, 5_000_000_000)), "under a second is drift being corrected");
+    }
+
+    [Fact]
+    public void Idle_from_a_compositor_that_only_says_idled_and_resumed_never_invents_idleness_or_input()
+    {
+        var e = new IdleEstimate(ThresholdMs: 120_000, LastInputMs: 1_000);
+        Assert.Equal(119_999, e.IdleMs(500_000));
+        e = e.Idled(121_000);
+        Assert.Equal(120_000, e.IdleMs(121_000));
+        Assert.Equal(150_000, e.IdleMs(151_000));
+        e = e.Input(200_000);
+        Assert.Equal(0, e.IdleMs(200_000));
+        Assert.Equal(5_000, e.IdleMs(205_000));
+    }
+
+    [Fact]
+    public void After_a_wake_no_input_is_claimed_until_one_is_seen()
+    {
+        // Active up to the sleep, which the awake clock does not count: idle stood just under the threshold.
+        var e = IdleEstimate.Start(120_000, 1_000).Woke(500_000);
+        Assert.Equal(119_999, e.IdleMs(500_000));
+        Assert.Equal(149_999, e.IdleMs(530_000));
+        e = e.Input(531_000);
+        Assert.Equal(0, e.IdleMs(531_000));
+        Assert.Equal(119_999, e.IdleMs(900_000));
+        // Input seen 10 s before the sleep: idle runs on from there.
+        e = e.Input(990_000).Woke(1_000_000);
+        Assert.Equal(210_000, e.IdleMs(1_200_000));
+        // Already idle at the sleep: unchanged.
+        var idle = IdleEstimate.Start(120_000, 1_000).Idled(200_000);
+        Assert.Equal(idle, idle.Woke(300_000));
     }
 
     [Fact]

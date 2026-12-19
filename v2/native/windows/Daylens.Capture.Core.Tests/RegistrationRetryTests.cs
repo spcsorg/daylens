@@ -35,6 +35,27 @@ public class RegistrationRetryTests
     }
 
     [Fact]
+    public void ALostSourceIsRetriedFromTheFirstDelayAndItsRecoverySnapshotsTheSession()
+    {
+        var h = new Harness((s, n) => s != Source.Session || n != 1);
+        h.Run();
+        h.NowMs = 100_000;
+        h.Retry.Lost(Source.Session, h.NowMs);
+        Assert.Equal(new Registrations(Focus: true, Session: false, Power: true), h.Retry.Report());
+
+        var failed = h.Run();
+        Assert.Equal(5_000, failed.NextDelayMs);
+        Assert.Single(h.AttemptTimes(Source.Session));
+        h.NowMs += 5_000;
+        Assert.Equal(10_000, h.Run().NextDelayMs);
+        h.NowMs += 10_000;
+        var recovered = h.Run();
+        Assert.Equal([Source.Session], recovered.Recovered);
+        Assert.True(recovered.SnapshotSession);
+        Assert.Equal([0L, 105_000L, 115_000L], h.AttemptTimes(Source.Session));
+    }
+
+    [Fact]
     public void SessionFailsOnceThenSucceeds()
     {
         var h = new Harness((s, n) => s != Source.Session || n >= 1);

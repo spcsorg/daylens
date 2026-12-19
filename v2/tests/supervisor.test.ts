@@ -349,8 +349,19 @@ function fed() {
     store.flush()
     return store.query<{ reason: string; scope: string; s: number; e: number | null; detail: string | null }>('SELECT reason, scope, start_wall_ms - ? AS s, end_wall_ms - ? AS e, detail FROM capture_gaps ORDER BY id', T, T)
   }
-  return { open, heartbeat, seen, feed, gaps, editor, sent, close: () => store.close() }
+  return { sup, open, heartbeat, seen, feed, gaps, editor, sent, close: () => store.close() }
 }
+
+test('the app hears from each heartbeat whether the helper can see the window in front (not under Wayland)', () => {
+  const s = fed()
+  const statuses: unknown[] = []
+  s.sup.onStatus = (status) => statuses.push(status)
+  s.open()
+  assert.deepEqual(statuses.at(-1), { running: true, accessibility: 'granted', titles: null, windows: null }, 'not known before a heartbeat')
+  s.feed('heartbeat', { awake_us: 15_000_000, permissions: { accessibility: 'not_applicable' }, registrations: { focus: false, session: true, power: true }, titles: 'ok', stall_ms: 0, dropped: 0 }, 15_000)
+  assert.deepEqual(statuses.at(-1), { running: true, accessibility: 'not_applicable', titles: 'ok', windows: false })
+  s.close()
+})
 
 test('a heartbeat after a sleep the helper never reported does not carry the row through it', () => {
   const s = fed()

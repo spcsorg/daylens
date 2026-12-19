@@ -133,7 +133,7 @@ export interface ShellState {
   login_item: boolean | null
   appearance: 'light' | 'dark' | 'system'
   onboarded: boolean
-  helper: { running: boolean; accessibility: string | null; titles: string | null }
+  helper: { running: boolean; accessibility: string | null; titles: string | null; windows: boolean | null }
   capture: 'starting' | 'running' | 'stopped' | 'failed'
   capture_error: string | null
   browser_host_error: string | null

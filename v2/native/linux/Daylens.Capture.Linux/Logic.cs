@@ -146,6 +146,35 @@ public static partial class Proc
         return null;
     }
 
+    /// Programs that run a script named on their command line.
+    public static bool IsInterpreter(string program) => Interpreter().IsMatch(program);
+
+    /// The script an interpreter runs, from /proc/<pid>/cmdline (arguments ending in NULs): the first argument that is
+    /// neither an option nor an option's value. Null for code given inline or a module, for a relative path, and for an
+    /// interpreter the first argument does not name.
+    public static string? Script(string cmdline)
+    {
+        var args = cmdline.Split('\0', StringSplitOptions.RemoveEmptyEntries);
+        if (args.Length == 0 || Interpreter().Match(Path.GetFileName(args[0])) is not { Success: true } m) return null;
+        var (inline, valued) = Options(m.Groups[1].Value);
+        for (var i = 1; i < args.Length; i++)
+        {
+            if (inline.Any(o => args[i] == o || (o.Length == 2 && args[i].StartsWith(o)))) return null;
+            if (valued.Contains(args[i])) i++;
+            else if (!args[i].StartsWith('-')) return Path.IsPathRooted(args[i]) ? args[i] : null;
+        }
+        return null;
+    }
+
+    static (string[] Inline, string[] Valued) Options(string interpreter) => interpreter switch
+    {
+        "python" => (["-c", "-m"], ["-W", "-X"]),
+        "perl" => (["-e", "-E"], ["-I"]),
+        "ruby" => (["-e"], ["-I", "-r", "-C", "-E"]),
+        "gjs" => (["-c", "--command"], ["-I", "--include-path"]),
+        _ => (["-e", "--eval", "-p", "--print"], ["-r", "--require", "--import", "--loader", "--experimental-loader", "-C", "--conditions"]),
+    };
+
     /// Whether a window's WM_CLIENT_MACHINE names this computer, which may report its name with or without a domain.
     public static bool SameHost(string clientMachine, string hostName) =>
         string.Equals(clientMachine.Split('.')[0], hostName.Split('.')[0], StringComparison.OrdinalIgnoreCase);
@@ -166,6 +195,9 @@ public static partial class Proc
         var fields = stat[(close + 1)..].Split(' ', StringSplitOptions.RemoveEmptyEntries);
         return fields.Length > 19 && long.TryParse(fields[19], out var t) ? t : null;
     }
+
+    [GeneratedRegex(@"^(python|perl|ruby|node|nodejs|gjs)[0-9.]*$")]
+    private static partial Regex Interpreter();
 
     [GeneratedRegex(@"^/snap/([^/]+)/\d+/")]
     private static partial Regex SnapRevision();
@@ -201,6 +233,24 @@ public static class IdleWatch
     /// counter falling) while idle or until the first input after a resume.
     public static (long Value, bool Rising) Next(bool idle, bool awaitingReturn, long idleMs, long thresholdMs) =>
         idle || awaitingReturn ? (idleMs, false) : (thresholdMs, true);
+}
+
+/// Idle time from a compositor that only says when input stopped for the threshold and when input came back. While it
+/// has not said idle, the user counts as active: idle stays just under the threshold, so no idle is invented. From a
+/// wake until input is seen, idle runs on from where it stood at the wake, so no input after the wake is claimed.
+public readonly record struct IdleEstimate(long ThresholdMs, long LastInputMs, long IdledAtMs = -1, bool AwaitingInput = false)
+{
+    public static IdleEstimate Start(long thresholdMs, long nowMs) => new(thresholdMs, nowMs - thresholdMs + 1);
+
+    public long IdleMs(long nowMs) =>
+        IdledAtMs >= 0 ? ThresholdMs + nowMs - IdledAtMs
+        : AwaitingInput ? nowMs - LastInputMs
+        : Math.Min(nowMs - LastInputMs, ThresholdMs - 1);
+
+    public IdleEstimate Idled(long nowMs) => this with { IdledAtMs = nowMs, LastInputMs = nowMs - ThresholdMs };
+    public IdleEstimate Input(long nowMs) => this with { IdledAtMs = -1, LastInputMs = nowMs, AwaitingInput = false };
+    // The awake clock stood still through the sleep, so now is where the estimate stood when the machine slept.
+    public IdleEstimate Woke(long nowMs) => IdledAtMs >= 0 ? this : this with { LastInputMs = nowMs - IdleMs(nowMs), AwaitingInput = true };
 }
 
 public static class WallClock

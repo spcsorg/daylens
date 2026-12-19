@@ -116,6 +116,10 @@ internal static unsafe partial class SdBus
     [StructLayout(LayoutKind.Sequential)] public struct Error { public nint Name; public nint Message; public int NeedFree; }
 
     [LibraryImport(Lib)] public static partial int sd_bus_open_system(nint* bus);
+    [LibraryImport(Lib)] public static partial int sd_bus_open_user(nint* bus);
+    [LibraryImport(Lib)] public static partial nint sd_bus_flush_close_unref(nint bus);
+    [LibraryImport(Lib)] public static partial int sd_bus_set_method_call_timeout(nint bus, ulong usec);
+    [LibraryImport(Lib)] public static partial nint sd_bus_slot_unref(nint slot);
     [LibraryImport(Lib)] public static partial int sd_bus_get_fd(nint bus);
     [LibraryImport(Lib)] public static partial int sd_bus_get_events(nint bus);
     [LibraryImport(Lib)] public static partial int sd_bus_get_timeout(nint bus, ulong* usec);
@@ -132,4 +136,39 @@ internal static unsafe partial class SdBus
     [LibraryImport(Lib)] public static partial int sd_bus_message_read_basic(nint message, byte type, void* value);
     [LibraryImport(Lib)] public static partial nint sd_bus_message_unref(nint message);
     [LibraryImport(Lib)] public static partial void sd_bus_error_free(Error* error);
+}
+
+/// libwayland-client, through its array marshalling (no varargs). Interfaces not in the library are described by hand.
+internal static unsafe partial class Wl
+{
+    const string Lib = "libwayland-client.so.0";
+    public const uint MarshalDestroy = 1;
+
+    [StructLayout(LayoutKind.Explicit, Size = 8)]
+    public struct Argument
+    {
+        [FieldOffset(0)] public uint U;
+        [FieldOffset(0)] public nint P;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Message { public nint Name, Signature, Types; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Interface { public nint Name; public int Version, MethodCount; public Message* Methods; public int EventCount; public Message* Events; }
+
+    [LibraryImport(Lib)] public static partial nint wl_display_connect(nint name);
+    [LibraryImport(Lib)] public static partial void wl_display_disconnect(nint display);
+    [LibraryImport(Lib)] public static partial int wl_display_get_fd(nint display);
+    [LibraryImport(Lib)] public static partial int wl_display_roundtrip(nint display);
+    [LibraryImport(Lib)] public static partial int wl_display_dispatch_pending(nint display);
+    [LibraryImport(Lib)] public static partial int wl_display_prepare_read(nint display);
+    [LibraryImport(Lib)] public static partial int wl_display_read_events(nint display);
+    [LibraryImport(Lib)] public static partial void wl_display_cancel_read(nint display);
+    [LibraryImport(Lib)] public static partial int wl_display_flush(nint display);
+    [LibraryImport(Lib)] public static partial nint wl_proxy_marshal_array_flags(nint proxy, uint opcode, Interface* iface, uint version, uint flags, Argument* args);
+    [LibraryImport(Lib)] public static partial int wl_proxy_add_listener(nint proxy, nint* implementation, nint data);
+    [LibraryImport(Lib)] public static partial uint wl_proxy_get_version(nint proxy);
+
+    public static Interface* Export(string name) => (Interface*)NativeLibrary.GetExport(NativeLibrary.Load(Lib), name);
 }

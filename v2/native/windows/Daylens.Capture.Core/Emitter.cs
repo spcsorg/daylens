@@ -16,6 +16,7 @@ public sealed class Emitter
     readonly Thread _writer;
     long _seq;
     long _dropped;
+    bool _closed;
 
     public string Run { get; }
     public string Boot { get; }
@@ -36,6 +37,8 @@ public sealed class Emitter
         // Built under the lock so lines reach the queue in seq order whichever thread emits.
         lock (_gate)
         {
+            // bye is the last line, whichever thread still has something to say.
+            if (_closed) return;
             var seq = _seq++;
             var limit = priority == Priority.Critical ? _capacity + _reserve : _capacity;
             // The line being written still holds its slot, as in the Swift emitter.
@@ -45,6 +48,7 @@ public sealed class Emitter
                 return;
             }
             _queue.Enqueue(Envelope.Line(Run, seq, Boot, time, Platform, source, kind, obs));
+            _closed = kind == "bye";
             Monitor.PulseAll(_gate);
         }
     }

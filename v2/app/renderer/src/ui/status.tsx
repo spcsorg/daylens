@@ -10,7 +10,7 @@ export function errorText(code: string): string {
     case 'capture_stopped':
       return 'Daylens isn’t recording right now, so that couldn’t be saved. Restart recording and try again.'
     case 'no_helper':
-      return 'Daylens can’t record on Linux yet, so that couldn’t be saved.'
+      return 'Daylens can’t record on this computer, so that couldn’t be saved.'
     case 'timeout':
       return 'Daylens didn’t answer in time. Try again.'
     case 'no_hour':
@@ -64,6 +64,13 @@ export function pauseText(p: { until_ms: number | null }): string {
 
 type RecordingState = 'stopped' | 'paused' | 'no_titles' | 'ok'
 
+/** A Wayland session, where the helper records idle, the lock and sleep but can't see which window is in front. */
+export function seesNoWindows(shell: ShellState | null): boolean {
+  return shell?.platform === 'linux' && shell.helper.windows === false
+}
+
+export const NO_WINDOWS = 'Daylens can’t see which app is in front in this session, so your days stay empty. Wayland sessions keep it hidden. If your desktop offers an Xorg session when you sign in, Daylens records your apps there.'
+
 export function recordingState(shell: ShellState | null, rec: RecordingView | null): RecordingState {
   if (shell && (shell.capture === 'failed' || shell.capture_error === 'another_writer')) return 'stopped'
   if (rec?.stopped_since_ms) return 'stopped'
@@ -78,12 +85,12 @@ export function PausedNotice() {
 
 export function StatusNotice({ shell, rec }: { shell: ShellState | null; rec: RecordingView | null }) {
   const state = recordingState(shell, rec)
-  if (state === 'stopped' && shell?.capture_error === 'no_helper') return <Notice kind="problem" text="Daylens can’t record on Linux yet." />
   if (state === 'stopped') {
     const since = rec?.stopped_since_ms
     const text = shell?.capture_error === 'another_writer' ? 'Another copy of Daylens is recording, so this one isn’t.' : since ? `Daylens stopped recording at ${clock(since)}.` : 'Daylens stopped recording.'
     return <Notice kind="problem" text={text} action="Restart" request={{ a: 'restart_capture' }} />
   }
+  if (seesNoWindows(shell)) return <Notice kind="problem" text={NO_WINDOWS} />
   if (state === 'no_titles') return <Notice kind="problem" text="Window titles are off, so Daylens sees which app is in front but not its windows." action="Allow" request={{ a: 'open_settings_privacy' }} />
   return null
 }
