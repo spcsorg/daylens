@@ -158,6 +158,22 @@ test('exclusions match Windows executables and packaged app ids', () => {
   assert.equal(sink.gaps[0]!.reason, 'excluded')
 })
 
+test('Linux browsers and password managers are known by their executable or Flatpak ID', () => {
+  const p = new Privacy()
+  const native = (path: string) => app(path, { path })
+  for (const path of ['/usr/lib/firefox/firefox', '/opt/google/chrome/chrome', '/usr/lib/chromium/chromium', '/opt/microsoft/msedge/msedge', '/opt/brave.com/brave/brave', '/opt/vivaldi/vivaldi-bin', '/usr/lib/x86_64-linux-gnu/opera/opera']) {
+    assert.equal(p.classify(native(path)).title, 'withheld_browser', path)
+  }
+  for (const id of ['org.mozilla.firefox', 'com.microsoft.Edge', 'com.opera.Opera', 'app.zen_browser.zen', 'one.ablaze.floorp']) {
+    assert.equal(p.classify(app(id, { path: '/app/bin/browser' })).title, 'withheld_browser', id)
+  }
+  for (const path of ['/usr/bin/keepassxc', '/opt/1Password/1password', '/opt/Bitwarden/bitwarden', '/opt/enpass/Enpass']) {
+    assert.equal(p.classify(native(path)).excluded, true, path)
+  }
+  assert.equal(p.classify(app('org.keepassxc.KeePassXC', { path: '/app/bin/keepassxc' })).excluded, true)
+  assert.deepEqual(p.classify(native('/usr/bin/xterm')), { excluded: false, title: 'allowed' })
+})
+
 test('interrupt closes an open excluded gap so gaps never overlap', () => {
   const { sink, n } = setup()
   n.handle(focus(app('com.bitwarden.desktop'), CANARY, T0))

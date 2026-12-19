@@ -11,6 +11,7 @@ import { assertNotV1, DB_FILE, Store, type StoreHealth } from '../capture/store.
 import { wireStorageRecovery } from '../capture/supervisor.ts'
 import { app, focus, line } from './support/lines.ts'
 import { tempDir } from './support/tmp.ts'
+import { DEFAULT_EXCLUSIONS } from '../capture/defaults.ts'
 
 const T0 = 1_792_130_000_000
 const CANARY = 'CANARY-5c1d-browser-title'
@@ -339,3 +340,25 @@ test('the data folder is readable by its owner alone, made that way and tightene
   assert.equal(statSync(existing).mode & 0o777, 0o700)
 })
 
+
+test('a store seeded before Linux gains the Linux password managers once, and one the user removes stays removed', () => {
+  const dir = tempDir('daylens-v2-store-linux-')
+  new Store(dir).close()
+  const linux = DEFAULT_EXCLUSIONS.filter((r) => r.match === 'exe' && !r.value.endsWith('.exe')).map((r) => r.value)
+  assert.deepEqual(linux, ['1password', 'bitwarden', 'keepassxc', 'enpass'])
+  const db = new Database(path.join(dir, DB_FILE))
+  db.prepare(`DELETE FROM exclusions WHERE match = 'exe' AND value NOT LIKE '%.exe'`).run()
+  db.prepare(`DELETE FROM meta WHERE key = 'linux_exclusions_seeded'`).run()
+  db.prepare(`INSERT INTO exclusions (match, value, label, is_default) VALUES ('exe', 'mine', 'Mine', 0)`).run()
+  db.close()
+  const exe = (s: Store) => s.exclusions().filter((r) => r.match === 'exe' && !r.value.endsWith('.exe')).map((r) => r.value).sort()
+  let store = new Store(dir)
+  assert.deepEqual(exe(store), [...linux, 'mine'].sort())
+  store.close()
+  const again = new Database(path.join(dir, DB_FILE))
+  again.prepare(`DELETE FROM exclusions WHERE value = 'keepassxc'`).run()
+  again.close()
+  store = new Store(dir)
+  assert.deepEqual(exe(store), ['1password', 'bitwarden', 'enpass', 'mine'])
+  store.close()
+})

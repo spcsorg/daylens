@@ -17,7 +17,11 @@ test('Windows starts the published C# helper, never the Mac one', () => {
   assert.equal(helperPath('win32', true, V2, RESOURCES), path.join(RESOURCES, 'daylens-capture-windows.exe'))
 })
 
-test('Linux has no capture helper yet, so none is chosen', () => {
-  assert.equal(helperPath('linux', false, V2, RESOURCES), null)
-  assert.equal(helperPath('linux', true, V2, RESOURCES), null)
+test('Linux starts the published C# Linux helper', () => {
+  assert.equal(helperPath('linux', false, V2, RESOURCES), path.join(V2, 'native', 'linux', 'publish', 'daylens-capture-linux'))
+  assert.equal(helperPath('linux', true, V2, RESOURCES), path.join(RESOURCES, 'daylens-capture-linux'))
+})
+
+test('a platform with no helper gets none, never another platform’s', () => {
+  assert.equal(helperPath('freebsd', false, V2, RESOURCES), null)
 })

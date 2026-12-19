@@ -11,7 +11,7 @@ This document describes the finished product. Where a promise isn't built yet, i
 - **No Daylens AI and no billing.** Settings › AI offers Claude, ChatGPT, Anthropic API key or No AI. For subscriptions the installed command handles sign-in and credentials. No AI keeps Ask local and hours as facts, even with a key saved. See [configuration limits](engine.md#using-a-subscription).
 - **The record isn't encrypted by Daylens.** On macOS it's a database in the user's Library folder, in a folder only the user's account can open; Daylens makes it owner-only and tightens it on every start. Other accounts on the computer can't open it; any program running as the user can. With FileVault on, macOS encrypts it at rest. On Windows the folder isn't tightened (`v2/capture/store.ts:296`): it keeps the access the user profile gives it, so the user, local administrators and any program running as the user can read it, and only BitLocker encrypts it at rest.
 - **No commits, calendar, screenshots or audio in the record.** None of these are recorded yet, and the hour writer receives none of them. The Agents screen reads each agent session's own commits from its folder when it opens and keeps none of them.
-- **Browser history is read on macOS only.** On Windows, pages come only from the Daylens browser extension. Linux records nothing yet: it has no capture helper.
+- **Browser history is read on macOS only.** On Windows, pages come only from the Daylens browser extension. Linux reads no browser history and has no extension connection yet.
 - **No Terms and Privacy page yet.**
 
 ## What Daylens records

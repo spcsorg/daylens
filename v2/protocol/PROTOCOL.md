@@ -1,6 +1,6 @@
 # Capture helper protocol, version 1
 
-Every native helper (macOS, Windows, later Linux) speaks this protocol to the capture service. Helpers report facts only. Every decision (cleaning, merging, privacy, exclusions, health) is made in shared code in `v2/capture/`.
+Every native helper (macOS, Windows, Linux) speaks this protocol to the capture service. Helpers report facts only. Every decision (cleaning, merging, privacy, exclusions, health) is made in shared code in `v2/capture/`.
 
 ## Transport
 

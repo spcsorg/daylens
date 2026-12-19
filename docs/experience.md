@@ -182,7 +182,7 @@ Onboarding is where Daylens wins or loses a user. It must feel effortless and po
 - Assistants on the machine are found automatically and connected with one button, plus setup for any other MCP app. When Claude Code or Codex is found, the same step has one toggle to read their session logs, on by default, with one line saying only times, project folders and branches are read, never what was said.
 - AI: adding a key is optional. Settings › AI offers Claude, ChatGPT, Anthropic API key or No AI. Daylens AI joins later.
 - Onboarding ends on the user's own morning, already filled in and named, then opens Today.
-- Where Daylens can't record yet (Linux), onboarding is one step that says so and opens Today, with no permission to ask for.
+- Where Daylens has no capture helper for the platform, onboarding is one step that says so and opens Today, with no permission to ask for.
 - No pricing, no "what happens next" lists, no questions Daylens can answer by observing.
 
 ## Plans and payment screens
