@@ -75,7 +75,7 @@ jobs:
             sleep 1
           done
           [ -n "$found" ] || { cat daylens.log; exit 1; }
-          pkill -f '^/opt/Daylens/daylens'
+          pkill -o -f '^/opt/Daylens/daylens'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: daylens-linux-${{ matrix.arch }}
