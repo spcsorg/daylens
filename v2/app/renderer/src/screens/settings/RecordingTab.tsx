@@ -33,7 +33,7 @@ function AddonRow({ addon, seen }: { addon: NonNullable<ShellState['wayland_addo
   const detail = !addon.on
     ? `Off by default. Adds a small ${name} that shows Daylens which app is in front and its window title, so your time is counted.`
     : seen ? `On. The ${name} shows Daylens which app is in front and its window title.`
-    : addon.desktop === 'gnome' ? 'On. Sign out and back in so GNOME loads the extension.'
+    : addon.desktop === 'gnome' ? 'On. Waiting for GNOME to load the extension. If you turned this on since you signed in, sign out and back in.'
     : 'On. Waiting for KWin to show Daylens which app is in front.'
   return (
     <Row label={ADDON_LABEL} detail={detail}>

@@ -8,12 +8,23 @@ export default class DaylensExtension extends Extension {
     enable() {
         this._tracker = Shell.WindowTracker.get_default();
         this._focusId = global.display.connect('notify::focus-window', () => this._follow());
+        // Daylens may start after GNOME, and must know the extension still runs: it hears the window in front as soon as
+        // it is on the bus, and again every few seconds.
+        this._watchId = Gio.bus_watch_name(Gio.BusType.SESSION, 'app.daylens.Capture1', Gio.BusNameWatcherFlags.NONE, () => this._report(), null);
+        this._timerId = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, 5, () => {
+            this._report();
+            return GLib.SOURCE_CONTINUE;
+        });
         this._follow();
     }
 
     disable() {
+        GLib.source_remove(this._timerId);
+        Gio.bus_unwatch_name(this._watchId);
         global.display.disconnect(this._focusId);
         this._unfollow();
+        // Nothing in front, so the window last reported stops counting.
+        this._report();
         this._tracker = null;
     }
 

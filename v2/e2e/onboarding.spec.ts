@@ -78,7 +78,7 @@ test('onboarding: a failed finish keeps the Wayland step open and shows an error
 
 // GNOME under Wayland, where a switch installs the extension that shows Daylens the window in front. The shell state
 // and the action stand in for main, which would install it and restart capture.
-test('onboarding: on GNOME under Wayland it points to the switch, which Today and Settings turn on and off', async ({}, info) => {
+test('onboarding: on GNOME under Wayland it points to the switch, which Today and Settings turn on and off, saying honestly whether GNOME reports', async ({}, info) => {
   const d = await launch({ world: 'empty', onboarded: false })
   try {
     const main = d.window.getByRole('main')
@@ -107,12 +107,12 @@ test('onboarding: on GNOME under Wayland it points to the switch, which Today an
     await expect(main.getByRole('heading', { level: 1 })).toHaveText(fixtures.today[0]!.title)
     await shows(main, [f.off])
     await main.getByRole('button', { name: 'Turn on', exact: true }).click()
-    await shows(main, [f.sign_out])
+    await shows(main, [f.waiting])
     await expect(main.getByRole('button', { name: 'Turn on', exact: true })).toHaveCount(0)
     await screen(d.window, 'Settings')
     const toggle = main.getByRole('switch', { name: 'See the app in front' })
     await expect(toggle).toHaveAttribute('aria-checked', 'true')
-    await shows(main, [f.setting_sign_out])
+    await shows(main, [f.setting_waiting])
     // After signing in again the extension reports, and the helper says it sees windows.
     await d.app.evaluate(({ BrowserWindow }) => {
       const g = globalThis as { e2eShell?: { helper: object } }
@@ -120,7 +120,7 @@ test('onboarding: on GNOME under Wayland it points to the switch, which Today an
       BrowserWindow.getAllWindows()[0]!.webContents.send('shell', {})
     })
     await shows(main, [f.setting_seen])
-    await expect(main).not.toContainText(f.sign_out)
+    await expect(main).not.toContainText(f.waiting)
     await d.window.screenshot({ path: info.outputPath('settings-wayland-addon.png'), animations: 'disabled' })
     await toggle.click()
     await expect(toggle).toHaveAttribute('aria-checked', 'false')

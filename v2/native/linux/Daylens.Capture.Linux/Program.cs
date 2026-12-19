@@ -118,6 +118,7 @@ internal static unsafe class Program
             Diag.Write("resolver_stuck_exit");
             Environment.Exit(70);
         }
+        if (_x == 0) Compositor.CheckSilent(Clock.AwakeUs() / 1000);
         var registrations = _registrations.Report();
         if (_x == 0) registrations = registrations with { Focus = registrations.Focus && Compositor.Reported };
         Emit("heartbeat", "helper", Obs.Heartbeat(Clock.AwakeUs(), registrations, TitleChannel.State(stall, false), stall, _emitter.Dropped));
@@ -235,7 +236,7 @@ internal static unsafe class Program
     {
         var r = _registrations.Run(Clock.AwakeUs() / 1000, s => s switch
         {
-            RegistrationRetry.Source.Focus => _x != 0 || (_wayland && Compositor.Open(CompositorFocus)),
+            RegistrationRetry.Source.Focus => _x != 0 || (_wayland && Compositor.Open(CompositorFocus, FrontGone)),
             RegistrationRetry.Source.Session => Logind.RegisterSession(),
             RegistrationRetry.Source.Power => Logind.RegisterPower(),
             _ => true,
@@ -553,11 +554,19 @@ internal static unsafe class Program
         Submit(new FocusWork(asked, front.Source, front.Pid, null, front.App, null, front.Info, Clock.Now(), _resolver.Generation));
     }
 
+    // The add-on stopped: what it last reported is no longer known to be in front.
+    static void FrontGone()
+    {
+        if (_front is { } front && _frontShown) Submit(new FocusWork(null, front.Source, null, null, null, null, new WindowInfo(null, null, TitleState.NoWindow), Clock.Now(), _resolver.Generation));
+        (_front, _frontShown, _noneDueMs) = (null, false, long.MaxValue);
+    }
+
     // The bus went away, and the name with it: the compositor's next report, once the name is back, shows the window again.
     static void CompositorLost()
     {
         Diag.Write("compositor_bus_lost");
         Compositor.Close();
+        FrontGone();
         _registrations.Lost(RegistrationRetry.Source.Focus, Clock.AwakeUs() / 1000);
         RetryRegistrations();
     }

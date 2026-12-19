@@ -1,19 +1,34 @@
 // Under Wayland no app can see which window is in front. GNOME Shell's extension or KWin's script, shipped with Daylens
 // (native/linux/desktop), tells the capture helper; this installs and removes them, off unless the user turns them on.
-import { execFile } from 'node:child_process'
+import { execFile, execFileSync } from 'node:child_process'
 import { cpSync, existsSync, rmSync } from 'node:fs'
-import path from 'node:path'
+// Linux only, so its paths are POSIX paths wherever it is tested.
+import { posix as path } from 'node:path'
 
 export type WaylandDesktop = 'gnome' | 'kde'
 
 const UUID = 'capture@daylens.app'
 const SCRIPT = 'daylens-capture'
 
-/** The desktop whose add-on can show Daylens the window in front: a Wayland session on GNOME or KDE, else null. */
-export function waylandDesktop(env: NodeJS.ProcessEnv = process.env): WaylandDesktop | null {
+let gnomeVersion: string | null | undefined
+function readGnomeVersion(): string | null {
+  if (gnomeVersion === undefined) {
+    try {
+      gnomeVersion = execFileSync('gnome-shell', ['--version'], { encoding: 'utf8', timeout: 2000 })
+    } catch {
+      gnomeVersion = null
+    }
+  }
+  return gnomeVersion
+}
+
+/** The desktop whose add-on can show Daylens the window in front: a Wayland session on KDE, or on GNOME 45 or later
+ * (the first to load the extension's kind of module), else null. */
+export function waylandDesktop(env: NodeJS.ProcessEnv = process.env, gnomeShellVersion: () => string | null = readGnomeVersion): WaylandDesktop | null {
   if (env.XDG_SESSION_TYPE !== 'wayland' && !env.WAYLAND_DISPLAY) return null
   const desktops = (env.XDG_CURRENT_DESKTOP ?? '').split(':')
-  return desktops.includes('GNOME') ? 'gnome' : desktops.includes('KDE') ? 'kde' : null
+  if (desktops.includes('KDE')) return 'kde'
+  return desktops.includes('GNOME') && Number(/GNOME Shell (\d+)/.exec(gnomeShellVersion() ?? '')?.[1] ?? 0) >= 45 ? 'gnome' : null
 }
 
 function installed(desktop: WaylandDesktop, env: NodeJS.ProcessEnv): string {
@@ -36,35 +51,61 @@ async function editList(key: string, change: (list: string[]) => string[], env: 
   if (next.length !== list.length || next.some((v, i) => v !== list[i])) await run('gsettings', ['set', 'org.gnome.shell', key, `[${next.map((v) => `'${v}'`).join(', ')}]`], env)
 }
 
-/** Installs and enables the desktop's add-on from source (the folder native/linux/desktop ships as), or disables and removes it. */
-export async function setAddon(desktop: WaylandDesktop, on: boolean, source: string, env: NodeJS.ProcessEnv = process.env): Promise<void> {
+function steps(desktop: WaylandDesktop, source: string, env: NodeJS.ProcessEnv): { on: (() => Promise<unknown>)[]; off: (() => Promise<unknown>)[] } {
   const target = installed(desktop, env)
-  if (desktop === 'gnome') {
-    if (on) {
-      rmSync(target, { recursive: true, force: true })
-      cpSync(path.join(source, 'gnome-shell', UUID), target, { recursive: true })
-      // GNOME loads an extension installed while it runs only at the next sign-in.
-      await editList('enabled-extensions', (l) => (l.includes(UUID) ? l : [...l, UUID]), env)
-      await editList('disabled-extensions', (l) => l.filter((u) => u !== UUID), env)
-    } else {
-      await editList('enabled-extensions', (l) => l.filter((u) => u !== UUID), env)
-      rmSync(target, { recursive: true, force: true })
+  const remove = async () => rmSync(target, { recursive: true, force: true })
+  if (desktop === 'gnome')
+    return {
+      on: [
+        async () => {
+          await remove()
+          cpSync(path.join(source, 'gnome-shell', UUID), target, { recursive: true })
+        },
+        // GNOME loads an extension installed while it runs only at the next sign-in.
+        () => editList('enabled-extensions', (l) => (l.includes(UUID) ? l : [...l, UUID]), env),
+        () => editList('disabled-extensions', (l) => l.filter((u) => u !== UUID), env),
+      ],
+      off: [() => editList('enabled-extensions', (l) => l.filter((u) => u !== UUID), env), remove],
     }
-    return
-  }
   const plasma = env.KDE_SESSION_VERSION === '6' ? '6' : '5'
   const enable = (value: boolean) => run(`kwriteconfig${plasma}`, ['--file', 'kwinrc', '--group', 'Plugins', '--key', `${SCRIPT}Enabled`, String(value)], env)
   // kwinrc decides which scripts KWin loads when it starts. While it runs, it loads one only when told where it is, and
   // keeps one kwinrc disables until it is unloaded.
   const scripting = (...args: string[]) => run('dbus-send', ['--session', '--print-reply', '--type=method_call', '--dest=org.kde.KWin', '/Scripting', ...args], env)
-  if (on) {
-    await run(`kpackagetool${plasma}`, ['--type', 'KWin/Script', existsSync(target) ? '--upgrade' : '--install', path.join(source, 'kwin', SCRIPT)], env)
-    await enable(true)
-    await scripting('org.kde.kwin.Scripting.loadScript', `string:${path.join(target, 'contents', 'code', 'main.js')}`, `string:${SCRIPT}`)
-    await scripting('org.kde.kwin.Scripting.start')
-  } else {
-    await enable(false)
-    await scripting('org.kde.kwin.Scripting.unloadScript', `string:${SCRIPT}`)
-    await run(`kpackagetool${plasma}`, ['--type', 'KWin/Script', '--remove', SCRIPT], env)
+  return {
+    on: [
+      () => run(`kpackagetool${plasma}`, ['--type', 'KWin/Script', existsSync(target) ? '--upgrade' : '--install', path.join(source, 'kwin', SCRIPT)], env),
+      () => enable(true),
+      () => scripting('org.kde.kwin.Scripting.loadScript', `string:${path.join(target, 'contents', 'code', 'main.js')}`, `string:${SCRIPT}`),
+      () => scripting('org.kde.kwin.Scripting.start'),
+    ],
+    off: [() => enable(false), () => scripting('org.kde.kwin.Scripting.unloadScript', `string:${SCRIPT}`), () => run(`kpackagetool${plasma}`, ['--type', 'KWin/Script', '--remove', SCRIPT], env)],
   }
+}
+
+// Every step is tried, so as much as can be is removed; the first failure is reported.
+async function undo(off: (() => Promise<unknown>)[]): Promise<void> {
+  let failed: unknown = null
+  for (const step of off) await step().catch((e: unknown) => (failed ??= e))
+  if (failed) throw failed
+}
+
+let queue: Promise<unknown> = Promise.resolve()
+
+/** Installs and enables the desktop's add-on from source (the folder native/linux/desktop ships as), or disables and
+ * removes it. A failure turning it on undoes what was done. Changes run one at a time. */
+export function setAddon(desktop: WaylandDesktop, on: boolean, source: string, env: NodeJS.ProcessEnv = process.env): Promise<void> {
+  const change = async () => {
+    const s = steps(desktop, source, env)
+    if (!on) return undo(s.off)
+    try {
+      for (const step of s.on) await step()
+    } catch (e) {
+      await undo(s.off).catch(() => {})
+      throw e
+    }
+  }
+  const next = queue.then(change)
+  queue = next.catch(() => {})
+  return next
 }

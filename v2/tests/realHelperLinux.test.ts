@@ -5,7 +5,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
-import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import Database from 'better-sqlite3'
@@ -505,14 +505,29 @@ const kwin = () => fixture((procs) => compositor(procs, 'KDE', async (env) => {
   await until(() => spawnSync('dbus-send', ['--session', '--print-reply', '--dest=org.kde.KWin', '/Scripting', 'org.freedesktop.DBus.Introspectable.Introspect'], { env }).status === 0, 30_000, () => `KWin did not start: ${k.err().slice(-2000)}`)
 }))
 
-/** Calls the helper's Focus method from dbus-send, run under the given program name, as a compositor's add-on would. */
-function reporter(env: NodeJS.ProcessEnv, name: string) {
-  const dir = tempDir('daylens-v2-reporter-')
-  const exe = path.join(dir, name)
-  copyFileSync(spawnSync('sh', ['-c', 'command -v dbus-send'], { encoding: 'utf8' }).stdout.trim(), exe)
-  chmodSync(exe, 0o755)
-  return (window: string, appId: string, title: string, pid: number) =>
-    spawnSync(exe, ['--session', '--print-reply', '--dest=app.daylens.Capture1', '/app/daylens/Capture1', 'app.daylens.Capture1.Focus', `string:${window}`, `string:${appId}`, `string:${title}`, `int32:${pid}`], { env, encoding: 'utf8' })
+// One connection that calls the helper's Focus method, as a compositor's add-on would, under the process name given.
+const REPORTER = `import ctypes, json, sys, dbus
+ctypes.CDLL(None).prctl(15, sys.argv[2].encode(), 0, 0, 0)
+bus = dbus.bus.BusConnection(sys.argv[1])
+for line in sys.stdin:
+    call = json.loads(line)
+    try:
+        bus.call_blocking('app.daylens.Capture1', '/app/daylens/Capture1', 'app.daylens.Capture1', 'Focus', call[0], call[1:])
+        print('ok', flush=True)
+    except dbus.DBusException as e:
+        print(e.get_dbus_name(), flush=True)`
+
+function reporter(env: NodeJS.ProcessEnv, name: string, procs: ChildProcess[]) {
+  const p = run('python3', ['-c', REPORTER, env.DBUS_SESSION_BUS_ADDRESS!, name], env)
+  procs.push(p.proc)
+  /** The answer to one call: ok, or the D-Bus error's name. */
+  const call = async (signature: string, ...args: (string | number)[]) => {
+    const answered = p.out().split('\n').length
+    p.proc.stdin!.write(JSON.stringify([signature, ...args]) + '\n')
+    await until(() => p.out().split('\n').length > answered, 5000, () => `no answer: ${p.err()}`)
+    return p.out().split('\n').at(-2)
+  }
+  return { call, focus: (window: string, appId: string, title: string, pid: number) => call('sssi', window, appId, title, pid), quit: () => p.proc.stdin!.end() }
 }
 
 test('under Wayland the helper takes the window in front from the compositor only, through the same resolver as X11', { skip, timeout: 90_000 }, async () => {
@@ -528,13 +543,14 @@ test('under Wayland the helper takes the window in front from the compositor onl
     const mail = run('tail', ['-f', '/dev/null'])
     b.procs.push(notes.proc, mail.proc)
 
-    const forged = reporter(b.env, 'dbus-send')('7', 'org.example.Notes.desktop', 'Invoice draft', notes.proc.pid!)
-    assert.notEqual(forged.status, 0, 'another program is refused')
-    assert.match(forged.stderr, /AccessDenied/)
+    assert.equal(await reporter(b.env, 'notes-app', b.procs).focus('7', 'org.example.Notes.desktop', 'Invoice draft', notes.proc.pid!), 'org.freedesktop.DBus.Error.AccessDenied', 'another program is refused')
     await until(() => /^compositor_call_refused=/m.test(helper.err()), 5000, () => helper.err())
 
-    const gnome = reporter(b.env, 'gnome-shell')
-    assert.equal(gnome('7', 'org.example.Notes.desktop', 'Invoice draft', notes.proc.pid!).status, 0)
+    const shell = reporter(b.env, 'gnome-shell', b.procs)
+    const gnome = shell.focus
+    assert.equal(await shell.call('sssd', '7', 'org.example.Notes.desktop', 'Invoice draft', 1.5), 'org.freedesktop.DBus.Error.InvalidArgs')
+    await until(() => /^compositor_call_invalid=/m.test(helper.err()), 5000, () => helper.err())
+    assert.equal(await gnome('7', 'org.example.Notes.desktop', 'Invoice draft', notes.proc.pid!), 'ok')
     const focusOn = (title: string) => (l: Line): l is Extract<Line, { kind: 'focus' }> => l.kind === 'focus' && l.obs.window.title === title
     await has(focusOn('Invoice draft'), 'focus from GNOME Shell')
     const first = lines().find(focusOn('Invoice draft'))!
@@ -550,45 +566,59 @@ test('under Wayland the helper takes the window in front from the compositor onl
     gnome('7', 'org.example.Notes.desktop', 'Invoice draft, final', notes.proc.pid!)
     await has((l) => focusOn('Invoice draft, final')(l) && l.obs.trigger === 'title_changed', 'the renamed title')
 
-    reporter(b.env, 'kwin_wayland')('{0c1d}', 'org.example.Mail', 'Pricing memo', mail.proc.pid!)
+    await reporter(b.env, 'kwin_wayland', b.procs).focus('{0c1d}', 'org.example.Mail', 'Pricing memo', mail.proc.pid!)
     await has((l) => focusOn('Pricing memo')(l) && l.source === 'kwin' && l.obs.trigger === 'app_changed', 'focus from KWin')
     assert.equal(path.basename(lines().findLast(focusOn('Pricing memo'))!.obs.app.path ?? ''), 'tail')
 
     // Nothing in front for a moment while switching is not reported; once it lasts, it is.
-    gnome('', '', '', 0)
-    gnome('7', 'org.example.Notes.desktop', 'Invoice draft, final', notes.proc.pid!)
+    await gnome('', '', '', 0)
+    await gnome('7', 'org.example.Notes.desktop', 'Invoice draft, final', notes.proc.pid!)
     await until(() => lines().filter(focusOn('Invoice draft, final')).length >= 2, 15_000, () => helper.out())
     assert.ok(lines().every((l) => l.kind !== 'focus' || l.obs.app.identity_state !== 'none'), 'no moment with nothing in front while switching')
-    gnome('', '', '', 0)
+    await gnome('', '', '', 0)
     await has((l) => l.kind === 'focus' && l.obs.app.identity_state === 'none' && l.obs.window.title_state === 'no_window', 'nothing in front')
 
-    gnome('7', 'org.example.Notes.desktop', 'Invoice draft, final', notes.proc.pid!)
-    const before = lines().length
+    await gnome('7', 'org.example.Notes.desktop', 'Invoice draft, final', notes.proc.pid!)
+    let before = lines().length
     helper.proc.stdin!.write('{"op":"snapshot"}\n')
     await until(() => lines().slice(before).some((l) => focusOn('Invoice draft, final')(l) && l.obs.trigger === 'snapshot' && l.source === 'gnome_shell'), 15_000, () => `no snapshot:\n${helper.out()}`)
+
+    // The reporter leaves the bus: the window it reported is no longer in front, and no window is seen.
+    before = lines().length
+    shell.quit()
+    await until(() => lines().slice(before).some((l) => l.kind === 'focus' && l.obs.app.identity_state === 'none' && l.source === 'gnome_shell'), 5000, () => `the window stayed in front:\n${helper.out()}`)
+    await until(() => lines().slice(before).some((l) => l.kind === 'heartbeat' && !l.obs.registrations.focus), 5000, () => `windows still seen:\n${helper.out()}`)
+    before = lines().length
+    helper.proc.stdin!.write('{"op":"snapshot"}\n')
+    await until(() => lines().slice(before).some((l) => l.kind === 'session' && l.obs.snapshot), 5000, () => helper.out())
+    await sleep(500)
+    assert.ok(lines().slice(before).every((l) => l.kind !== 'focus'), 'a snapshot repeats no window from a reporter that left')
 
     helper.proc.stdin!.write('{"op":"shutdown"}\n')
     assert.deepEqual(await Promise.race([helper.closed, sleep(5000).then(() => 'timeout')]), { code: 0, signal: null })
     assert.equal(lines().at(-1)?.kind, 'bye')
     assert.equal(helper.err().split('\n').filter(Boolean).filter((l) => !/^[a-z0-9_]+=\S+$/.test(l)).length, 0, 'stderr holds only diagnostic codes')
     assert.doesNotMatch(helper.err(), /Invoice|Pricing|example/)
+    assert.match(helper.err(), /^compositor_reporter_left=/m)
   } finally {
     stop(helper.proc)
     b.close()
   }
 })
 
-/** The helper on a real compositor: the window in front, its title, nothing in front once it closes, and the add-on turned off. */
+/** The helper on a real compositor, started after the add-on and a window: the window in front, its title, nothing in
+ * front once it closes, and, once the add-on is turned off outside Daylens, no window in front and none seen. */
 async function realCompositor(c: Awaited<ReturnType<typeof gnomeShell>>, source: string, turnOn: () => Promise<void>, turnOff: () => Promise<void>) {
+  await turnOn()
+  const notes = c.window('Invoice draft')
+  await sleep(1500)
   const helper = run(HELPER, ['--heartbeat-s', '1', '--idle-threshold-s', '120', '--reconcile-s', '600'], c.env)
   try {
     const lines = linesOf(helper)
-    const has = (pred: (l: Line) => boolean, what: string) => until(() => lines().some(pred), 20_000, () => `no ${what}:\n${helper.out()}${helper.err()}`)
-    await has((l) => l.kind === 'heartbeat', 'heartbeat')
-    await turnOn()
+    const has = (pred: (l: Line) => boolean, what: string, ms = 20_000) => until(() => lines().some(pred), ms, () => `no ${what}:\n${helper.out()}${helper.err()}`)
     const focusOn = (title: string) => (l: Line): l is Extract<Line, { kind: 'focus' }> => l.kind === 'focus' && l.obs.window.title === title
-    const notes = c.window('Invoice draft')
-    await has(focusOn('Invoice draft'), `focus from ${source}`)
+    // The add-on was running first; it reports to the helper once the helper is on the bus.
+    await has(focusOn('Invoice draft'), `focus from ${source} within a few seconds of the helper starting`, 8000)
     const first = lines().find(focusOn('Invoice draft'))!
     assert.equal(first.source, source)
     assert.equal(first.obs.trigger, 'app_changed')
@@ -601,16 +631,18 @@ async function realCompositor(c: Awaited<ReturnType<typeof gnomeShell>>, source:
     notes.proc.stdin!.end()
     await has((l) => l.kind === 'focus' && l.obs.app.identity_state === 'none' && l.source === source, 'nothing in front once the window closed')
 
-    await turnOff()
     const memo = c.window('Pricing memo')
-    await sleep(3000)
-    assert.ok(!lines().some(focusOn('Pricing memo')), 'turned off, the compositor reports nothing')
+    await has(focusOn('Pricing memo'), 'focus on the second window')
+    const before = lines().length
+    await turnOff()
+    await until(() => lines().slice(before).some((l) => l.kind === 'focus' && l.obs.app.identity_state === 'none'), 35_000, () => `the window stayed in front once the add-on stopped:\n${helper.out()}`)
+    await until(() => lines().slice(before).some((l) => l.kind === 'heartbeat' && !l.obs.registrations.focus), 35_000, () => `windows still seen once the add-on stopped:\n${helper.out()}`)
     memo.proc.stdin!.end()
     helper.proc.stdin!.write('{"op":"shutdown"}\n')
     assert.deepEqual(await Promise.race([helper.closed, sleep(5000).then(() => 'timeout')]), { code: 0, signal: null })
     assert.equal(lines().at(-1)?.kind, 'bye')
     assert.equal(helper.err().split('\n').filter(Boolean).filter((l) => !/^[a-z0-9_]+=\S+$/.test(l)).length, 0, 'stderr holds only diagnostic codes')
-    assert.doesNotMatch(helper.err(), /compositor_call_refused/)
+    assert.doesNotMatch(helper.err(), /compositor_call_refused|compositor_call_invalid/)
     return lines()
   } finally {
     stop(helper.proc)
@@ -618,14 +650,14 @@ async function realCompositor(c: Awaited<ReturnType<typeof gnomeShell>>, source:
   }
 }
 
-test('on GNOME Shell under Wayland, the extension Daylens installs reports the window in front to the real helper', { skip, timeout: 120_000 }, async () => {
+test('on GNOME Shell under Wayland, the extension Daylens installs reports the window in front to the real helper started after it', { skip, timeout: 120_000 }, async () => {
   assert.ok(existsSync(HELPER), `no published helper at ${HELPER}`)
   const c = await gnomeShell()
   const lines = await realCompositor(c, 'gnome_shell', async () => {}, () => setAddon('gnome', false, DESKTOP, c.env))
   assert.ok(lines.some((l) => l.kind === 'input' && l.source === 'mutter'), 'idle from the same GNOME')
 })
 
-test('on KWin under Wayland, the script Daylens installs starts at once and reports the window in front to the real helper', { skip, timeout: 120_000 }, async () => {
+test('on KWin under Wayland, the script Daylens installs starts at once and reports the window in front to the real helper started after it', { skip, timeout: 120_000 }, async () => {
   assert.ok(existsSync(HELPER), `no published helper at ${HELPER}`)
   const c = await kwin()
   await realCompositor(c, 'kwin', () => setAddon('kde', true, DESKTOP, c.env), () => setAddon('kde', false, DESKTOP, c.env))

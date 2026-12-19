@@ -66,9 +66,9 @@
   "wayland_notice": "Daylens can’t see which app is in front in this session, so your days stay empty. Wayland sessions keep it hidden. If your desktop offers an Xorg session when you sign in, Daylens records your apps there.",
   "wayland_addon": {
     "off": "Daylens can’t see which app is in front in this session, so your days stay empty. Wayland hides it from apps. Turn on “See the app in front” in Settings › Recording & privacy to add a small GNOME extension that shows it to Daylens.",
-    "sign_out": "Sign out and back in so GNOME loads the Daylens extension. Until then Daylens can’t see which app is in front, so your days stay empty.",
+    "waiting": "Waiting for GNOME to load the Daylens extension, so your days stay empty for now. If you turned it on since you signed in, sign out and back in.",
     "setting_off": "Off by default. Adds a small GNOME extension that shows Daylens which app is in front and its window title, so your time is counted.",
-    "setting_sign_out": "On. Sign out and back in so GNOME loads the extension.",
+    "setting_waiting": "On. Waiting for GNOME to load the extension. If you turned this on since you signed in, sign out and back in.",
     "setting_seen": "On. The GNOME extension shows Daylens which app is in front and its window title."
   },
   "tray": {

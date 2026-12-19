@@ -11,11 +11,20 @@ function report() {
 }
 
 function follow(window) {
-    if (current) current.captionChanged.disconnect(report);
+    try {
+        if (current) current.captionChanged.disconnect(report);
+    } catch (e) {
+        // A window being destroyed may have lost its signals already.
+    }
     current = window || null;
     if (current) current.captionChanged.connect(report);
     report();
 }
 
 activated.connect(follow);
+// Daylens may start after KWin, and must know the script still runs: the window in front is reported every few seconds.
+const timer = new QTimer();
+timer.interval = 5000;
+timer.timeout.connect(report);
+timer.start();
 follow(workspace.activeWindow !== undefined ? workspace.activeWindow : workspace.activeClient);

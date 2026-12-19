@@ -38,19 +38,20 @@ internal sealed unsafe class Bus
         return true;
     }
 
-    /// An empty reply to a method call.
+    /// An empty reply to a method call, unless its caller asked for none.
     public void Reply(nint call)
     {
         nint reply;
-        if (SdBus.sd_bus_message_new_method_return(call, &reply) < 0) return;
+        if (SdBus.sd_bus_message_get_expect_reply(call) <= 0 || SdBus.sd_bus_message_new_method_return(call, &reply) < 0) return;
         SdBus.sd_bus_send(_bus, reply, null);
         SdBus.sd_bus_message_unref(reply);
     }
 
-    /// The process behind the connection that sent message, as the bus saw it connect.
-    public int? SenderPid(nint message)
+    public static string? Sender(nint message) => Marshal.PtrToStringUTF8(SdBus.sd_bus_message_get_sender(message));
+
+    /// The process behind a connection, by its unique name, as the bus saw it connect.
+    public int? Pid(string sender)
     {
-        if (Marshal.PtrToStringUTF8(SdBus.sd_bus_message_get_sender(message)) is not { } sender) return null;
         var pid = 0;
         return Call("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "GetConnectionUnixProcessID", sender, r => ReadInt(r, 'u', out pid)) ? pid : null;
     }
