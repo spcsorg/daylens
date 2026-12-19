@@ -1,0 +1,13 @@
+{
+  "KPlugin": {
+    "Id": "daylens-capture",
+    "Name": "Daylens",
+    "Description": "Tells Daylens which app is in front and its window title, so it can count your time under Wayland.",
+    "License": "MIT",
+    "Website": "https://github.com/spcsorg/daylens",
+    "ServiceTypes": ["KWin/Script"]
+  },
+  "KPackageStructure": "KWin/Script",
+  "X-Plasma-API": "javascript",
+  "X-Plasma-MainScript": "code/main.js"
+}

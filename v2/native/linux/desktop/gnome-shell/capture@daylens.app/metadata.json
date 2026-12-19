@@ -1,0 +1,7 @@
+{
+  "uuid": "capture@daylens.app",
+  "name": "Daylens",
+  "description": "Tells Daylens which app is in front and its window title, so it can count your time under Wayland.",
+  "url": "https://github.com/spcsorg/daylens",
+  "shell-version": ["45", "46", "47", "48", "49", "50", "51"]
+}

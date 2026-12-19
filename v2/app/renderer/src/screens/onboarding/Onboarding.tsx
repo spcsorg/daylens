@@ -8,7 +8,7 @@ import { Button } from '../../ui/controls.tsx'
 import { Icon } from '../../ui/Icon.tsx'
 import { useToast } from '../../ui/overlays.tsx'
 import { AppIcon } from '../../ui/records.tsx'
-import { errorText, NO_WINDOWS, seesNoWindows } from '../../ui/status.tsx'
+import { errorText, noWindowsText, seesNoWindows } from '../../ui/status.tsx'
 import { KeyForm, useOpenPrivacy } from '../settings/AiTab.tsx'
 import { Welcome, type WelcomeAuth } from './Welcome.tsx'
 import './onboarding.css'
@@ -81,7 +81,7 @@ export function Onboarding({ shell, onDone }: { shell: ShellState | null; onDone
   }, [allowed])
   const work = shell?.workAccount
   const signedOut = !!work && !work.member
-  if (!signedOut && seesNoWindows(shell)) return <NoWindows onDone={onDone} />
+  if (!signedOut && seesNoWindows(shell)) return <NoWindows text={noWindowsText(shell)} onDone={onDone} />
   if (signedOut || (ENTERPRISE && step === 'welcome')) {
     const auth = signedOut ? { ...workAuth, error: work.error } : work ? undefined : testAuth
     return <Welcome auth={auth} onDone={() => (allowed || notApplicable ? finish() : setStep(permission ? 'permission' : 'waiting'))} />
@@ -158,13 +158,13 @@ export function Onboarding({ shell, onDone }: { shell: ShellState | null; onDone
   )
 }
 
-function NoWindows({ onDone }: { onDone: () => void }) {
+function NoWindows({ text, onDone }: { text: string; onDone: () => void }) {
   const toast = useToast()
   return (
     <div className="onboarding">
       <div className="onboarding-col">
         <h1>Daylens can’t see your apps in this session</h1>
-        <p className="lead">{NO_WINDOWS}</p>
+        <p className="lead">{text}</p>
         <div className="ob-actions">
           <Button
             kind="primary"

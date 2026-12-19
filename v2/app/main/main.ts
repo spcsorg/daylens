@@ -31,6 +31,7 @@ import { installUpdate, startUpdates } from './updates.ts'
 import { DashboardConfigurationError } from './localDashboard.ts'
 import { enterpriseEdition, mode, openWorkEmail, workError } from './workAccount.ts'
 import { timesheetReminder } from './timesheetReminder.ts'
+import { addonOn, waylandDesktop } from './waylandWindows.ts'
 import { startWorkSync } from './workSync.ts'
 import { windowAt } from './windowAt.ts'
 import { OFFSET_ARG } from '../shared/clock.ts'
@@ -211,8 +212,14 @@ function shellState(): ShellState {
     capture: capture.state,
     capture_error: capture.error,
     browser_host_error: browserHostError,
+    wayland_addon: waylandAddon(),
     bench: BENCH,
   }
+}
+
+function waylandAddon(): ShellState['wayland_addon'] {
+  const desktop = process.platform === 'linux' ? waylandDesktop() : null
+  return desktop && { desktop, on: addonOn(desktop) }
 }
 
 function pushShell(): void {

@@ -3,8 +3,9 @@ import { app, dialog, nativeTheme, shell } from 'electron'
 import { execFile } from 'node:child_process'
 import path from 'node:path'
 import type { SettingsAction } from '../../shared/settings.ts'
-import { STORE } from '../paths.ts'
+import { paths, STORE } from '../paths.ts'
 import { TEST_BUILD } from '../testEnv.ts'
+import { setAddon, waylandDesktop } from '../waylandWindows.ts'
 import { capture, type ActionHandlers } from './context.ts'
 
 export const settings: ActionHandlers<SettingsAction> = {
@@ -29,6 +30,15 @@ export const settings: ActionHandlers<SettingsAction> = {
   open_startup_settings: async () => {
     await shell.openExternal('ms-settings:startupapps')
     return { ok: true }
+  },
+  wayland_addon: async (ctx, a) => {
+    const desktop = process.platform === 'linux' ? waylandDesktop() : null
+    if (!desktop) return { ok: false, error: 'wayland_addon_failed' }
+    const done = await setAddon(desktop, a.on, paths.linuxDesktop).then(() => true, () => false)
+    // The helper keeps the last window it was told of; started again, it waits for the compositor to report.
+    if (done && !a.on) ctx.capture.restart()
+    ctx.pushShell()
+    return done ? { ok: true } : { ok: false, error: 'wayland_addon_failed' }
   },
   appearance: async (ctx, a) => {
     nativeTheme.themeSource = a.mode

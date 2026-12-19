@@ -20,6 +20,8 @@ export function errorText(code: string): string {
       return 'That app isn’t on this computer anymore.'
     case 'not_an_app':
       return 'That isn’t an app Daylens can keep out. Choose one from Applications.'
+    case 'wayland_addon_failed':
+      return 'Daylens couldn’t change that on this desktop. Try again.'
     case 'login_item_refused':
       return 'macOS didn’t allow that. Change it in System Settings › General › Login Items.'
     default:
@@ -69,7 +71,18 @@ export function seesNoWindows(shell: ShellState | null): boolean {
   return shell?.platform === 'linux' && shell.helper.windows === false
 }
 
-export const NO_WINDOWS = 'Daylens can’t see which app is in front in this session, so your days stay empty. Wayland sessions keep it hidden. If your desktop offers an Xorg session when you sign in, Daylens records your apps there.'
+const NO_WINDOWS = 'Daylens can’t see which app is in front in this session, so your days stay empty. Wayland sessions keep it hidden. If your desktop offers an Xorg session when you sign in, Daylens records your apps there.'
+
+export const ADDON_LABEL = 'See the app in front'
+export const ADDON = { gnome: 'GNOME extension', kde: 'KWin script' } as const
+
+/** Why no app is seen, and on GNOME or KDE how to change that. */
+export function noWindowsText(shell: ShellState | null): string {
+  const addon = shell?.wayland_addon
+  if (!addon) return NO_WINDOWS
+  if (!addon.on) return `Daylens can’t see which app is in front in this session, so your days stay empty. Wayland hides it from apps. Turn on “${ADDON_LABEL}” in Settings › Recording & privacy to add a small ${ADDON[addon.desktop]} that shows it to Daylens.`
+  return addon.desktop === 'gnome' ? 'Sign out and back in so GNOME loads the Daylens extension. Until then Daylens can’t see which app is in front, so your days stay empty.' : 'Waiting for KWin to show Daylens which app is in front. Until then your days stay empty.'
+}
 
 export function recordingState(shell: ShellState | null, rec: RecordingView | null): RecordingState {
   if (shell && (shell.capture === 'failed' || shell.capture_error === 'another_writer')) return 'stopped'
@@ -90,7 +103,8 @@ export function StatusNotice({ shell, rec }: { shell: ShellState | null; rec: Re
     const text = shell?.capture_error === 'another_writer' ? 'Another copy of Daylens is recording, so this one isn’t.' : since ? `Daylens stopped recording at ${clock(since)}.` : 'Daylens stopped recording.'
     return <Notice kind="problem" text={text} action="Restart" request={{ a: 'restart_capture' }} />
   }
-  if (seesNoWindows(shell)) return <Notice kind="problem" text={NO_WINDOWS} />
+  if (seesNoWindows(shell))
+    return shell?.wayland_addon?.on === false ? <Notice kind="problem" text={noWindowsText(shell)} action="Turn on" request={{ a: 'wayland_addon', on: true }} /> : <Notice kind="problem" text={noWindowsText(shell)} />
   if (state === 'no_titles') return <Notice kind="problem" text="Window titles are off, so Daylens sees which app is in front but not its windows." action="Allow" request={{ a: 'open_settings_privacy' }} />
   return null
 }

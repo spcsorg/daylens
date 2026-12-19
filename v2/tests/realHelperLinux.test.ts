@@ -1,14 +1,16 @@
 // The real Linux helper, started the way the app starts it, under a real X server and window manager (Xvfb and
-// openbox) and a stand-in logind (python-dbusmock) on a private bus. Linux CI publishes the helper and installs these
+// openbox) and a stand-in logind (python-dbusmock) on a private bus, and under Wayland with stand-ins, sway, and GNOME
+// Shell and KWin with Daylens's own extension and script. Linux CI publishes the helper and installs these
 // first, so there a missing piece fails; a run from source without them skips, and other platforms always skip.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs'
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import Database from 'better-sqlite3'
 import { helperPath } from '../app/main/helperPath.ts'
+import { setAddon } from '../app/main/waylandWindows.ts'
 import { DB_FILE } from '../capture/store.ts'
 import { parseLine, type Line } from '../capture/protocol.ts'
 import { tempDir } from './support/tmp.ts'
@@ -16,10 +18,12 @@ import { tempDir } from './support/tmp.ts'
 const V2 = fileURLToPath(new URL('..', import.meta.url))
 const HELPER = helperPath('linux', false, V2, '') ?? ''
 const SERVICE = fileURLToPath(new URL('../capture/service.ts', import.meta.url))
-const TOOLS = ['Xvfb', 'openbox', 'xdotool', 'xterm', 'xprop', 'dbus-daemon', 'unshare', 'sway', 'wtype']
+const PLASMA = spawnSync('sh', ['-c', 'command -v kpackagetool6']).status === 0 ? '6' : '5'
+const TOOLS = ['Xvfb', 'openbox', 'xdotool', 'xterm', 'xprop', 'dbus-daemon', 'dbus-send', 'unshare', 'sway', 'wtype', 'gnome-shell', 'gsettings', 'gdbus', 'kwin_wayland', `kpackagetool${PLASMA}`, `kwriteconfig${PLASMA}`]
 const missing = process.platform !== 'linux' ? [] : [
   ...TOOLS.filter((t) => spawnSync('sh', ['-c', `command -v ${t}`]).status !== 0),
   ...(spawnSync('python3', ['-c', 'import dbusmock']).status === 0 ? [] : ['python3-dbusmock']),
+  ...(spawnSync('python3', ['-c', 'import gi; gi.require_version("Gtk", "3.0"); from gi.repository import Gtk']).status === 0 ? [] : ['GTK 3 for Python']),
   ...(spawnSync('unshare', ['--user', '--map-current-user', '--pid', '--fork', 'true']).status === 0 ? [] : ['unprivileged namespaces']),
 ]
 const skip =
@@ -423,4 +427,206 @@ test('on a Wayland desktop with the idle protocol (sway), the real helper report
     stop(h.helper.proc)
     w.close()
   }
+})
+
+/** A session bus, and the user's runtime folder, with nothing on them but what a test starts: no desktop and no logind. */
+async function sessionBus(procs: ChildProcess[]) {
+  const address = `unix:path=${path.join(tempDir('daylens-v2-bus-'), 'bus')}`
+  const bus = run('dbus-daemon', ['--session', '--nofork', `--address=${address}`, '--print-address=1'])
+  procs.push(bus.proc)
+  await until(() => bus.out().includes('\n'), 10_000, () => `dbus-daemon did not start: ${bus.err()}`)
+  const runtime = tempDir('daylens-v2-runtime-')
+  chmodSync(runtime, 0o700)
+  return { ...WAYLAND, XDG_RUNTIME_DIR: runtime, DBUS_SESSION_BUS_ADDRESS: address, DBUS_SYSTEM_BUS_ADDRESS: address }
+}
+
+const bareBus = () => fixture(async (procs) => ({ env: await sessionBus(procs), procs, close: () => procs.forEach(stop) }))
+
+const DESKTOP = path.join(V2, 'native', 'linux', 'desktop')
+
+/** A Wayland compositor started headless on a fresh home, with Wayland windows opened from GTK. */
+async function compositor(procs: ChildProcess[], desktop: string, start: (env: NodeJS.ProcessEnv) => Promise<void>) {
+  const home = tempDir('daylens-v2-home-')
+  const env = { ...(await sessionBus(procs)), HOME: home, XDG_DATA_HOME: path.join(home, 'data'), XDG_CONFIG_HOME: path.join(home, 'config'), XDG_CURRENT_DESKTOP: desktop }
+  await start(env)
+  const display = { ...env, WAYLAND_DISPLAY: 'wayland-0' }
+  return {
+    env: display,
+    /** A window titled title; each line written to it is its next title, and ending its input closes it. */
+    window: (title: string) => {
+      const p = run('python3', ['-c', CLIENT, title], { ...display, GDK_BACKEND: 'wayland' })
+      procs.push(p.proc)
+      return p
+    },
+    close: () => procs.forEach(stop),
+  }
+}
+
+const CLIENT = `import sys, gi
+gi.require_version('Gtk', '3.0')
+from gi.repository import Gtk, GLib
+w = Gtk.Window(title=sys.argv[1])
+w.show_all()
+def line(source, condition):
+    l = sys.stdin.readline()
+    if not l:
+        Gtk.main_quit()
+        return False
+    w.set_title(l.strip())
+    return True
+GLib.io_add_watch(sys.stdin, GLib.IO_IN | GLib.IO_HUP, line)
+Gtk.main()`
+
+/** GNOME Shell, headless, started after the extension was turned on, as at the next sign-in. Settings live in a file. */
+const gnomeShell = () => fixture((procs) => compositor(procs, 'GNOME', async (env) => {
+  env.GSETTINGS_BACKEND = 'keyfile'
+  await setAddon('gnome', true, DESKTOP, env)
+  const shell = run('gnome-shell', ['--headless', '--wayland', '--no-x11', '--virtual-monitor', '1280x800'], env)
+  procs.push(shell.proc)
+  // GNOME starts on the overview, where a new window is not focused, and shows it once its startup animation ends.
+  const gdbus = (...args: string[]) => spawnSync('gdbus', ['call', '--session', '--dest', 'org.gnome.Shell', '--object-path', '/org/gnome/Shell', '--method', ...args], { env, encoding: 'utf8' })
+  const overview = () => gdbus('org.freedesktop.DBus.Properties.Get', 'org.gnome.Shell', 'OverviewActive').stdout
+  let closedSince = 0
+  await until(() => {
+    const state = overview()
+    if (state.includes('true')) {
+      gdbus('org.freedesktop.DBus.Properties.Set', 'org.gnome.Shell', 'OverviewActive', '<false>')
+      closedSince = 0
+    } else if (state.includes('false') && closedSince === 0) closedSince = Date.now()
+    return closedSince > 0 && Date.now() - closedSince > 2000
+  }, 30_000, () => `GNOME Shell did not start: ${shell.err().slice(-2000)}`)
+}))
+
+/** KWin, headless, with its scripting on the bus, so the script can be turned on while it runs. */
+const kwin = () => fixture((procs) => compositor(procs, 'KDE', async (env) => {
+  env.KDE_SESSION_VERSION = PLASMA
+  const k = run('kwin_wayland', ['--virtual', '--no-lockscreen', '--socket', 'wayland-0', '--width', '1280', '--height', '800'], env)
+  procs.push(k.proc)
+  await until(() => spawnSync('dbus-send', ['--session', '--print-reply', '--dest=org.kde.KWin', '/Scripting', 'org.freedesktop.DBus.Introspectable.Introspect'], { env }).status === 0, 30_000, () => `KWin did not start: ${k.err().slice(-2000)}`)
+}))
+
+/** Calls the helper's Focus method from dbus-send, run under the given program name, as a compositor's add-on would. */
+function reporter(env: NodeJS.ProcessEnv, name: string) {
+  const dir = tempDir('daylens-v2-reporter-')
+  const exe = path.join(dir, name)
+  copyFileSync(spawnSync('sh', ['-c', 'command -v dbus-send'], { encoding: 'utf8' }).stdout.trim(), exe)
+  chmodSync(exe, 0o755)
+  return (window: string, appId: string, title: string, pid: number) =>
+    spawnSync(exe, ['--session', '--print-reply', '--dest=app.daylens.Capture1', '/app/daylens/Capture1', 'app.daylens.Capture1.Focus', `string:${window}`, `string:${appId}`, `string:${title}`, `int32:${pid}`], { env, encoding: 'utf8' })
+}
+
+test('under Wayland the helper takes the window in front from the compositor only, through the same resolver as X11', { skip, timeout: 90_000 }, async () => {
+  assert.ok(existsSync(HELPER), `no published helper at ${HELPER}`)
+  const b = await bareBus()
+  const helper = run(HELPER, ['--heartbeat-s', '1', '--idle-threshold-s', '120', '--reconcile-s', '600'], b.env)
+  try {
+    const lines = linesOf(helper)
+    const has = (pred: (l: Line) => boolean, what: string) => until(() => lines().some(pred), 15_000, () => `no ${what}:\n${helper.out()}${helper.err()}`)
+    await has((l) => l.kind === 'heartbeat', 'heartbeat')
+    assert.ok(lines().filter((l) => l.kind === 'heartbeat').every((l) => l.kind === 'heartbeat' && !l.obs.registrations.focus), 'nothing reported yet, so no window is seen')
+    const notes = run('sleep', ['600'])
+    const mail = run('tail', ['-f', '/dev/null'])
+    b.procs.push(notes.proc, mail.proc)
+
+    const forged = reporter(b.env, 'dbus-send')('7', 'org.example.Notes.desktop', 'Invoice draft', notes.proc.pid!)
+    assert.notEqual(forged.status, 0, 'another program is refused')
+    assert.match(forged.stderr, /AccessDenied/)
+    await until(() => /^compositor_call_refused=/m.test(helper.err()), 5000, () => helper.err())
+
+    const gnome = reporter(b.env, 'gnome-shell')
+    assert.equal(gnome('7', 'org.example.Notes.desktop', 'Invoice draft', notes.proc.pid!).status, 0)
+    const focusOn = (title: string) => (l: Line): l is Extract<Line, { kind: 'focus' }> => l.kind === 'focus' && l.obs.window.title === title
+    await has(focusOn('Invoice draft'), 'focus from GNOME Shell')
+    const first = lines().find(focusOn('Invoice draft'))!
+    assert.equal(first.source, 'gnome_shell')
+    assert.equal(first.obs.trigger, 'app_changed')
+    assert.equal(first.obs.window.window, '7')
+    assert.equal(first.obs.app.identity_state, 'ok')
+    assert.equal(first.obs.app.pid, notes.proc.pid)
+    assert.equal(path.basename(first.obs.app.path ?? ''), 'sleep', 'the app is the process the compositor named, read from /proc')
+    assert.equal(lines().filter((l) => l.kind === 'focus').length, 1, 'the refused call made no line')
+    await has((l) => l.kind === 'heartbeat' && l.obs.registrations.focus, 'a heartbeat that sees windows')
+
+    gnome('7', 'org.example.Notes.desktop', 'Invoice draft, final', notes.proc.pid!)
+    await has((l) => focusOn('Invoice draft, final')(l) && l.obs.trigger === 'title_changed', 'the renamed title')
+
+    reporter(b.env, 'kwin_wayland')('{0c1d}', 'org.example.Mail', 'Pricing memo', mail.proc.pid!)
+    await has((l) => focusOn('Pricing memo')(l) && l.source === 'kwin' && l.obs.trigger === 'app_changed', 'focus from KWin')
+    assert.equal(path.basename(lines().findLast(focusOn('Pricing memo'))!.obs.app.path ?? ''), 'tail')
+
+    // Nothing in front for a moment while switching is not reported; once it lasts, it is.
+    gnome('', '', '', 0)
+    gnome('7', 'org.example.Notes.desktop', 'Invoice draft, final', notes.proc.pid!)
+    await until(() => lines().filter(focusOn('Invoice draft, final')).length >= 2, 15_000, () => helper.out())
+    assert.ok(lines().every((l) => l.kind !== 'focus' || l.obs.app.identity_state !== 'none'), 'no moment with nothing in front while switching')
+    gnome('', '', '', 0)
+    await has((l) => l.kind === 'focus' && l.obs.app.identity_state === 'none' && l.obs.window.title_state === 'no_window', 'nothing in front')
+
+    gnome('7', 'org.example.Notes.desktop', 'Invoice draft, final', notes.proc.pid!)
+    const before = lines().length
+    helper.proc.stdin!.write('{"op":"snapshot"}\n')
+    await until(() => lines().slice(before).some((l) => focusOn('Invoice draft, final')(l) && l.obs.trigger === 'snapshot' && l.source === 'gnome_shell'), 15_000, () => `no snapshot:\n${helper.out()}`)
+
+    helper.proc.stdin!.write('{"op":"shutdown"}\n')
+    assert.deepEqual(await Promise.race([helper.closed, sleep(5000).then(() => 'timeout')]), { code: 0, signal: null })
+    assert.equal(lines().at(-1)?.kind, 'bye')
+    assert.equal(helper.err().split('\n').filter(Boolean).filter((l) => !/^[a-z0-9_]+=\S+$/.test(l)).length, 0, 'stderr holds only diagnostic codes')
+    assert.doesNotMatch(helper.err(), /Invoice|Pricing|example/)
+  } finally {
+    stop(helper.proc)
+    b.close()
+  }
+})
+
+/** The helper on a real compositor: the window in front, its title, nothing in front once it closes, and the add-on turned off. */
+async function realCompositor(c: Awaited<ReturnType<typeof gnomeShell>>, source: string, turnOn: () => Promise<void>, turnOff: () => Promise<void>) {
+  const helper = run(HELPER, ['--heartbeat-s', '1', '--idle-threshold-s', '120', '--reconcile-s', '600'], c.env)
+  try {
+    const lines = linesOf(helper)
+    const has = (pred: (l: Line) => boolean, what: string) => until(() => lines().some(pred), 20_000, () => `no ${what}:\n${helper.out()}${helper.err()}`)
+    await has((l) => l.kind === 'heartbeat', 'heartbeat')
+    await turnOn()
+    const focusOn = (title: string) => (l: Line): l is Extract<Line, { kind: 'focus' }> => l.kind === 'focus' && l.obs.window.title === title
+    const notes = c.window('Invoice draft')
+    await has(focusOn('Invoice draft'), `focus from ${source}`)
+    const first = lines().find(focusOn('Invoice draft'))!
+    assert.equal(first.source, source)
+    assert.equal(first.obs.trigger, 'app_changed')
+    assert.equal(first.obs.app.identity_state, 'ok')
+    assert.equal(first.obs.app.pid, notes.proc.pid, 'the window\'s own process, from the compositor')
+    assert.match(path.basename(first.obs.app.path ?? ''), /^python3/)
+    await has((l) => l.kind === 'heartbeat' && l.obs.registrations.focus, 'a heartbeat that sees windows')
+    notes.proc.stdin!.write('Invoice draft, final\n')
+    await has((l) => focusOn('Invoice draft, final')(l) && l.obs.trigger === 'title_changed' && l.source === source, 'the renamed title')
+    notes.proc.stdin!.end()
+    await has((l) => l.kind === 'focus' && l.obs.app.identity_state === 'none' && l.source === source, 'nothing in front once the window closed')
+
+    await turnOff()
+    const memo = c.window('Pricing memo')
+    await sleep(3000)
+    assert.ok(!lines().some(focusOn('Pricing memo')), 'turned off, the compositor reports nothing')
+    memo.proc.stdin!.end()
+    helper.proc.stdin!.write('{"op":"shutdown"}\n')
+    assert.deepEqual(await Promise.race([helper.closed, sleep(5000).then(() => 'timeout')]), { code: 0, signal: null })
+    assert.equal(lines().at(-1)?.kind, 'bye')
+    assert.equal(helper.err().split('\n').filter(Boolean).filter((l) => !/^[a-z0-9_]+=\S+$/.test(l)).length, 0, 'stderr holds only diagnostic codes')
+    assert.doesNotMatch(helper.err(), /compositor_call_refused/)
+    return lines()
+  } finally {
+    stop(helper.proc)
+    c.close()
+  }
+}
+
+test('on GNOME Shell under Wayland, the extension Daylens installs reports the window in front to the real helper', { skip, timeout: 120_000 }, async () => {
+  assert.ok(existsSync(HELPER), `no published helper at ${HELPER}`)
+  const c = await gnomeShell()
+  const lines = await realCompositor(c, 'gnome_shell', async () => {}, () => setAddon('gnome', false, DESKTOP, c.env))
+  assert.ok(lines.some((l) => l.kind === 'input' && l.source === 'mutter'), 'idle from the same GNOME')
+})
+
+test('on KWin under Wayland, the script Daylens installs starts at once and reports the window in front to the real helper', { skip, timeout: 120_000 }, async () => {
+  assert.ok(existsSync(HELPER), `no published helper at ${HELPER}`)
+  const c = await kwin()
+  await realCompositor(c, 'kwin', () => setAddon('kde', true, DESKTOP, c.env), () => setAddon('kde', false, DESKTOP, c.env))
 })

@@ -57,6 +57,8 @@ export const paths = {
   preload: path.join(V2, 'app', 'preload', 'preload.cjs'),
   renderer: path.join(V2, 'app', 'renderer', 'dist', 'index.html'),
   helper: process.env.DAYLENS_HELPER ?? helperPath(process.platform, app.isPackaged, V2, process.resourcesPath),
+  // The GNOME Shell extension and KWin script that show the helper the window in front under Wayland.
+  linuxDesktop: app.isPackaged ? path.join(process.resourcesPath, 'desktop') : path.join(V2, 'native', 'linux', 'desktop'),
   helperArgs: JSON.parse(process.env.DAYLENS_HELPER_ARGS ?? '[]') as string[],
   // What onboarding's drag tile hands to System Settings › Accessibility.
   helperDrag: process.env.DAYLENS_HELPER ?? (app.isPackaged ? HELPER_APP : path.join(V2, 'native', 'macos', '.build', 'release', 'daylens-capture-macos')),
