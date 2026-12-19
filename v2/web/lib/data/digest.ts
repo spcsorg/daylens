@@ -19,9 +19,12 @@ export type DigestFacts = {
   key: string;
   /** Team names, or null for the whole firm. */
   scope: string[] | null;
+  /** First names two or more people in scope share, so those people are written by full name. */
+  sharedFirstNames: string[];
   from: string;
   to: string;
   current: boolean;
+  /** People in scope who logged time that week. */
   people: number;
   workedSeconds: number;
   billableSeconds: number;
@@ -45,14 +48,16 @@ const isNotable = (c: Change) => {
   const diff = Math.abs(c.seconds - c.previousSeconds);
   return diff >= 4 * 3600 && diff >= c.previousSeconds / 4;
 };
+const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name, "en");
+const first = (name: string) => name.split(" ")[0]!;
 const sum = <T>(rows: T[], pick: (r: T) => number) => rows.reduce((a, r) => a + pick(r), 0);
 
 function notable(rows: Change[]): Change[] {
   const diff = (c: Change) => c.seconds - c.previousSeconds;
   const big = rows.filter(isNotable);
   return [
-    ...big.filter((c) => diff(c) > 0).sort((a, b) => diff(b) - diff(a)).slice(0, CHANGES),
-    ...big.filter((c) => diff(c) < 0).sort((a, b) => diff(a) - diff(b)).slice(0, CHANGES),
+    ...big.filter((c) => diff(c) > 0).sort((a, b) => diff(b) - diff(a) || byName(a, b)).slice(0, CHANGES),
+    ...big.filter((c) => diff(c) < 0).sort((a, b) => diff(a) - diff(b) || byName(a, b)).slice(0, CHANGES),
   ];
 }
 
@@ -64,11 +69,13 @@ export function getDigest(session: Session, args: { weekStart: string; teamId?: 
     const t = await loadOrg(tx, session.memberId);
     const access = requireAdmin(t, session);
     const { org } = access;
+    if (args.teamId && !t.teams.some((x) => x.id === args.teamId)) throw new AccessError("That team doesn’t exist");
+    if (access.teamIds?.length === 0) throw new AccessError("You don’t look after any teams yet");
     const members = membersInScope(t, access, args.teamId);
     const ids = members.map((m) => m.id);
     await loadRollups(tx, t, org.id, addDays(from, -7), to, ids);
     await loadTimesheets(tx, t, org.id, from, ids, false);
-    await loadLeave(tx, t, org.id, from, to, ids);
+    await loadLeave(tx, t, org.id, addDays(from, -7), to, ids);
     const o = overview(t, session, { from, to, teamId: args.teamId }, now);
     const today = localDate(now, org.policy.timeZone);
     const current = today >= from && today <= to;
@@ -76,6 +83,7 @@ export function getDigest(session: Session, args: { weekStart: string; teamId?: 
     const clientOf = new Map(t.projects.map((p) => [p.id, p.clientId]));
     const clientName = new Map(t.clients.map((c) => [c.id, c.name]));
     const memberName = new Map(members.map((m) => [m.id, m.name]));
+    const firsts = members.map((m) => first(m.name));
     const byClient = new Map<string, Change>();
     const byMember = new Map<string, Change>(members.map((m) => [m.id, { name: m.name, seconds: 0, previousSeconds: 0 }]));
     for (const r of t.dailyRollups) {
@@ -87,29 +95,45 @@ export function getDigest(session: Session, args: { weekStart: string; teamId?: 
       c[key] += r.seconds;
       byClient.set(client, c);
     }
-    const clients = [...byClient.values()].filter((c) => c.seconds > 0).sort((a, b) => b.seconds - a.seconds);
+    const clients = [...byClient.values()].filter((c) => c.seconds > 0).sort((a, b) => b.seconds - a.seconds || byName(a, b));
     const rest = clients.slice(TOP);
 
     const leave = new Map<string, { name: string; type: string; days: number }>();
-    for (const date of datesBetween(from, to)) {
+    const away = new Map<string, { days: number; previousDays: number }>();
+    for (const date of datesBetween(addDays(from, -7), to)) {
       if (!org.policy.workingDays.includes(isoWeekday(date))) continue;
       for (const l of t.leave.filter((x) => x.startsOn <= date && x.endsOn >= date)) {
-        const e = leave.get(l.memberId + l.type) ?? { name: memberName.get(l.memberId) ?? "", type: l.type, days: 0 };
+        const a = away.get(l.memberId) ?? { days: 0, previousDays: 0 };
+        away.set(l.memberId, a);
+        if (date < from) {
+          a.previousDays++;
+          continue;
+        }
+        a.days++;
+        const key = `${l.memberId}\0${l.type}`;
+        const e = leave.get(key) ?? { name: memberName.get(l.memberId) ?? "", type: l.type, days: 0 };
         e.days++;
-        leave.set(l.memberId + l.type, e);
+        leave.set(key, e);
       }
     }
-    const onLeave = [...leave.values()].sort((a, b) => a.name.localeCompare(b.name));
-    const away = new Set(onLeave.map((l) => l.name));
+    const onLeave = [...leave.values()].sort((a, b) => byName(a, b) || a.type.localeCompare(b.type));
+    const coreDay = (org.policy.coreEnd - org.policy.coreStart) * 60;
+    // Leave explains a fall in hours, or a rise after it, up to a day's core hours for each working day of it.
+    const unexplained = ([id, p]: [string, Change]) => {
+      const a = away.get(id);
+      const diff = p.seconds - p.previousSeconds;
+      return diff >= 0 ? diff > (a?.previousDays ?? 0) * coreDay : -diff > (a?.days ?? 0) * coreDay;
+    };
     const teams = args.teamId ? [args.teamId] : access.teamIds;
 
     return {
       key: `digest:${org.id}:${teams?.join(",") ?? "firm"}:${from}`,
       scope: teams && t.teams.filter((x) => teams.includes(x.id)).map((x) => x.name).sort(),
+      sharedFirstNames: [...new Set(firsts.filter((n, i) => firsts.indexOf(n) !== i))],
       from,
       to,
       current,
-      people: o.people,
+      people: [...byMember.values()].filter((p) => p.seconds > 0).length,
       workedSeconds: o.totalSeconds,
       billableSeconds: o.billableSeconds,
       unattributedSeconds: o.unattributedSeconds,
@@ -117,8 +141,7 @@ export function getDigest(session: Session, args: { weekStart: string; teamId?: 
       clients: clients.slice(0, TOP).map((c) => ({ ...c, previousSeconds: current ? null : c.previousSeconds })),
       otherClients: rest.length ? { count: rest.length, seconds: sum(rest, (c) => c.seconds) } : null,
       clientChanges: current ? [] : notable([...byClient.values()]),
-      // Fewer hours over recorded leave are the leave, not a change worth naming.
-      peopleChanges: current ? [] : notable([...byMember.values()].filter((p) => p.seconds >= p.previousSeconds || !away.has(p.name))),
+      peopleChanges: current ? [] : notable([...byMember].filter(unexplained).map(([, p]) => p)),
       overdue: timesheetQueue(t, access, { weekStart: from, teamId: args.teamId }, [], now).people.filter((p) => p.late).map((p) => p.name),
       onLeave,
     } satisfies DigestFacts;
@@ -129,38 +152,34 @@ const count = (n: number, one: string, many = one + "s") => `${n} ${n === 1 ? on
 const list = (xs: string[]) => (xs.length > 1 ? `${xs.slice(0, -1).join(", ")} and ${xs.at(-1)}` : (xs[0] ?? ""));
 const upper = (s: string) => s[0]!.toUpperCase() + s.slice(1);
 const lower = (s: string) => (/^\p{Lu}\p{Ll}/u.test(s) ? s[0]!.toLowerCase() + s.slice(1) : s);
-const scopeName = (f: DigestFacts) => (f.scope ? `the ${list(f.scope).toLowerCase()} team${f.scope.length > 1 ? "s" : ""}` : "the firm");
+const scopeName = (f: DigestFacts) => (f.scope ? `the ${list(f.scope)} team${f.scope.length > 1 ? "s" : ""}` : "the firm");
 const against = (seconds: number, previous: number) => {
   const diff = Math.round((seconds - previous) / 360) / 10;
-  if (!previous) return "none the week before";
   return diff ? `${hrs(Math.abs(seconds - previous))} ${diff > 0 ? "more" : "less"} than the week before` : "the same as the week before";
 };
-
-/** First names, or the full name where two people in the digest share one. */
-function shortNames(f: DigestFacts) {
-  const all = [...new Set([...f.peopleChanges.map((p) => p.name), ...f.overdue, ...f.onLeave.map((l) => l.name)])];
-  const first = (name: string) => name.split(" ")[0]!;
-  return (name: string) => (all.filter((n) => first(n) === first(name)).length > 1 ? name : first(name));
-}
+/** A name with its hours and, for a past week, how they compare with the week before. */
+const compared = (name: string, seconds: number, previous: number | null) =>
+  previous === null ? `${name} (${hrs(seconds)})` : previous ? `${name} (${hrs(seconds)}, ${against(seconds, previous)})` : `${name}, new this week (${hrs(seconds)})`;
 
 /** Each fact as the dashboard writes it, bound to its names: what the facts text says and what a provider's placeholders expand to. */
 function slots(f: DigestFacts): Slots {
   const s: Slots = {};
-  const name = shortNames(f);
+  const name = (full: string) => (f.sharedFirstNames.includes(first(full)) ? full : first(full));
+  s.who = scopeName(f);
   s.when = f.current ? "so far this week" : `in the week of ${dayRange(f.from, addDays(f.from, 4))}`;
   if (Math.round(f.workedSeconds / 360)) {
     s.worked = hrs(f.workedSeconds);
     s.people = count(f.people, "person", "people");
     s.billable = Math.round(f.billableSeconds / 360) ? `${hrs(f.billableSeconds)} of it billable` : "none of it billable";
   }
-  if (f.previousWorkedSeconds !== null && Math.round((f.workedSeconds - f.previousWorkedSeconds) / 360)) s.change = against(f.workedSeconds, f.previousWorkedSeconds);
-  f.clients.forEach((c, i) => (s[`c${i + 1}`] = `${c.name} (${hrs(c.seconds)}${c.previousSeconds === null ? "" : `, ${against(c.seconds, c.previousSeconds)}`})`));
+  if (f.previousWorkedSeconds && Math.round((f.workedSeconds - f.previousWorkedSeconds) / 360)) s.change = against(f.workedSeconds, f.previousWorkedSeconds);
+  f.clients.forEach((c, i) => (s[`c${i + 1}`] = compared(c.name, c.seconds, c.previousSeconds)));
   if (f.otherClients) s.otherClients = `${count(f.otherClients.count, "other client")} (${hrs(f.otherClients.seconds)})`;
   f.clientChanges.forEach((c, i) => {
     const up = c.seconds > c.previousSeconds;
-    s[`x${i + 1}`] = `${c.name}, ${up ? "up" : "down"} ${hrs(Math.abs(c.seconds - c.previousSeconds))} to ${hrs(c.seconds)}`;
+    s[`x${i + 1}`] = c.previousSeconds ? `${c.name}, ${up ? "up" : "down"} ${hrs(Math.abs(c.seconds - c.previousSeconds))} to ${hrs(c.seconds)}` : `${c.name}, new this week (${hrs(c.seconds)})`;
   });
-  f.peopleChanges.forEach((p, i) => (s[`m${i + 1}`] = `${name(p.name)} (${hrs(p.seconds)}, ${against(p.seconds, p.previousSeconds)})`));
+  f.peopleChanges.forEach((p, i) => (s[`m${i + 1}`] = compared(name(p.name), p.seconds, p.previousSeconds)));
   if (f.unattributedSeconds >= 3600) s.unassigned = `${hrs(f.unattributedSeconds)} without a project`;
   if (f.overdue.length) {
     const names = f.overdue.length > 6 ? [...f.overdue.slice(0, 5).map(name), `${f.overdue.length - 5} others`] : f.overdue.map(name);
@@ -173,7 +192,7 @@ function slots(f: DigestFacts): Slots {
 /** The digest written from the facts alone, shown whenever no provider is set or its rewrite is refused. */
 export function digestText(f: DigestFacts): string {
   const s = slots(f);
-  const who = upper(scopeName(f));
+  const who = upper(s.who!);
   const have = f.scope && f.scope.length > 1 ? "have" : "has";
   const out: string[] = [];
   if (!s.worked) {
@@ -194,14 +213,13 @@ export function digestText(f: DigestFacts): string {
   return out.join(" ");
 }
 
-/** What the provider is asked to rewrite: the facts as placeholders, the scope's name, and the facts text to fall back on. */
+/** What the provider is asked to rewrite: the facts as placeholders, the scope bound to {who}, and the facts text to fall back on. */
 export function digestRequest(f: DigestFacts): SummaryRequest {
-  const name = scopeName(f);
   return {
     key: f.key,
-    about: `Write about ${name}: call ${f.scope ? "them" : "it"} ${name} or your ${f.scope ? "team" : "firm"}.`,
-    names: f.scope ? [...f.scope.flatMap((x) => x.match(/\p{L}+/gu) ?? []), "team", "teams"] : ["firm"],
-    extra: ["your"],
+    about: "Write about {who}, naming them only through that placeholder.",
+    names: [],
+    subject: "who",
     slots: slots(f),
     fallback: digestText(f),
   };

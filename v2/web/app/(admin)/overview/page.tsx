@@ -32,12 +32,12 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
   const [session, me, now] = [await requireSession(), await loadMe(), await today()];
   const p = period(params.period, params.date, now);
   const billable = params.billable === "billable" ? true : params.billable === "non-billable" ? false : undefined;
+  const team = me.teams.find((t) => t.id === params.team);
   const [o, late] = await Promise.all([
-    getOverview(session, { from: p.from, to: p.to, teamId: params.team, clientId: params.client, projectId: params.project, billable }),
+    getOverview(session, { from: p.from, to: p.to, teamId: team?.id, clientId: params.client, projectId: params.project, billable }),
     getLateTimesheets(session),
   ]);
   const color = clientColors(o.byClient);
-  const team = me.teams.find((t) => t.id === params.team);
   const teams = team ? [team.name] : me.member.scope;
   const scope = teams ? `The ${teams.join(" and ").toLowerCase()} team${teams.length > 1 ? "s" : ""}` : "The firm";
   const unit = p.kind === "day" ? "day" : p.kind;
