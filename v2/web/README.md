@@ -23,6 +23,7 @@ Open http://localhost:3000, pick Paul Mwangi (owner, whole firm) or Diane Ingabi
 | `DAYLENS_DEV_SIGN_IN` | `1` enables sample members only outside production when neither Clerk key is configured. |
 | `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` | Public key for the same Clerk instance as the desktop app. The standalone server reads this at launch. |
 | `CLERK_SECRET_KEY` | Server-only key for that instance. |
+| `ODOO_KEY_SECRET` | Server-only. 32 random bytes in base64 (`openssl rand -base64 32`) that encrypt the firm's Odoo API key. Needed to save or use an Odoo connection, and by `db:migrate` if an older key is stored unencrypted. Use the same value wherever the server and `db:migrate` run, and back it up separately from the database backups, in a secrets manager. Without it, a saved key can't be read and an owner has to paste it again. |
 | `DAYLENS_WEB_URL` | Trusted origin for web sessions, such as `https://work.example.com` or `http://localhost:3000` for development. |
 | `BACKUP_DIR` | Where `db:backup` writes, if no directory is passed. Defaults to `backups/`. |
 
@@ -32,7 +33,7 @@ For work sign-in, configure both keys and the web origin. Enable email codes in 
 
 Use `/v2` as the service root and `web/Dockerfile` as the Dockerfile path. To build the same image locally, run `docker build -f web/Dockerfile -t daylens-web .` from `v2/`. Only the web package installs dependencies. The standalone server listens on Railway’s `PORT`.
 
-Set `DATABASE_URL` to the migrated staging database, `DAYLENS_WEB_URL` to the HTTPS origin and both Clerk keys on the service. Leave `DAYLENS_DEV_SIGN_IN` unset. To enable staging telemetry, set `NEXT_PUBLIC_POSTHOG_KEY`, `NEXT_PUBLIC_POSTHOG_HOST` and `NEXT_PUBLIC_SENTRY_DSN` there too. Keep all settings out of the image. Verify `/sign-in` and open Reports as a provisioned firm owner.
+Set `DATABASE_URL` to the migrated staging database, `DAYLENS_WEB_URL` to the HTTPS origin, both Clerk keys and `ODOO_KEY_SECRET` on the service. When an update encrypts stored data, as the Odoo key change does, set the secret first, then run `db:migrate` with the same value, then deploy; Odoo is unavailable in between. Leave `DAYLENS_DEV_SIGN_IN` unset. To enable staging telemetry, set `NEXT_PUBLIC_POSTHOG_KEY`, `NEXT_PUBLIC_POSTHOG_HOST` and `NEXT_PUBLIC_SENTRY_DSN` there too. Keep all settings out of the image. Verify `/sign-in` and open Reports as a provisioned firm owner.
 
 ## Checks
 

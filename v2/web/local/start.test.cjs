@@ -25,6 +25,7 @@ function fixture(t, origin, telemetry = "") {
   writeFileSync(path.join(dir, "web/server.js"), `
     const e = process.env;
     require("node:http").createServer((req, res) => {
+      if (req.url === "/odoo") return res.end(e.ODOO_KEY_SECRET ?? "unset");
       res.end([e.NODE_ENV, e.HOSTNAME, e.PORT, e.DAYLENS_DEV_SIGN_IN].join("/"));
     }).listen(Number(e.PORT), e.HOSTNAME);
   `);
@@ -93,6 +94,19 @@ test("localhost starts production on the configured loopback port only", { timeo
       assert.equal(await response.text(), "production/localhost/" + port + "/");
     }
   });
+});
+
+test("the server gets ODOO_KEY_SECRET from the private file and nowhere else", { timeout: 10000 }, async t => {
+  const secret = Buffer.alloc(32, 7).toString("base64");
+  for (const [extra, expected, inherited] of [["ODOO_KEY_SECRET=" + secret, secret, undefined], ["", "unset", secret]]) {
+    const port = await freePort();
+    const args = fixture(t, "http://localhost:" + port, extra);
+    const env = { ...process.env };
+    if (inherited) env.ODOO_KEY_SECRET = inherited;
+    await checkReady(spawn(process.execPath, args, { env }), async () => {
+      assert.equal(await (await fetch("http://127.0.0.1:" + port + "/odoo")).text(), expected);
+    });
+  }
 });
 
 async function checkDesktop(t, telemetry, extra, args = []) {
