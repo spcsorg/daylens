@@ -74,7 +74,7 @@ function localTime(ms: number): string {
 }
 
 /** A note another agent can resume the session from: where it is, where it stopped and the command that resumes it. */
-export function pickupNote(s: AgentSessionWork, st: SessionState, now: number): string {
+export function pickupNote(s: AgentSessionWork, st: SessionState, now: number, commits: readonly { subject: string; at_ms: number }[] = []): string {
   const client = clientName(s)
   const who = s.root_session_id === s.session_id ? `session ${s.session_id}` : `subagent ${s.session_id} of session ${s.root_session_id}`
   const head = [`${agentName(s.agent)} ${who}`, s.project_dir && `in ${s.project_dir}`, s.branch && `on branch ${s.branch}`, client && `started in ${client}`].filter(Boolean)
@@ -91,6 +91,7 @@ export function pickupNote(s: AgentSessionWork, st: SessionState, now: number): 
   return [
     `${[head[0], head.slice(1).join(', ')].filter(Boolean).join(' ')}.`,
     st.why === null ? `It is working. Its last activity was at ${localTime(st.last_activity_wall_ms)}.` : where[st.why],
+    ...(commits.length > 0 ? ['Commits made during the session:', ...commits.map((c) => `- ${c.subject} (${localTime(c.at_ms)})`)] : []),
     s.project_dir ? `To pick it up, run this in ${s.project_dir}:` : 'To pick it up, run:',
     resumeCommand(s),
   ].join('\n')

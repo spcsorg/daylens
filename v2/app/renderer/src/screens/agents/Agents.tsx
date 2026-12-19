@@ -1,5 +1,6 @@
 // Agents: today's Claude Code and Codex sessions, the stuck ones first, each with a note another agent can pick it up from.
-import type { AgentSessionRow, AgentStatus } from '../../../../shared/agents.ts'
+import { useLayoutEffect } from 'react'
+import type { AgentSessionRow, AgentStatus, ShippedRow } from '../../../../shared/agents.ts'
 import { useQuery } from '../../lib/api.ts'
 import { clock } from '../../lib/format.ts'
 import { CopyButton } from '../../ui/controls.tsx'
@@ -25,10 +26,33 @@ function where(s: AgentSessionRow): string {
   return `Finished at ${at}`
 }
 
-function Session({ s }: { s: AgentSessionRow }) {
+const UNAVAILABLE = {
+  git: 'Git isn’t installed, so its commits can’t be shown.',
+  folder: 'Its folder can’t be found, so its commits can’t be shown.',
+  unreadable: 'Its commits couldn’t be read.',
+}
+const SHOWN = 3
+
+function Commits({ r }: { r: ShippedRow }) {
+  if ('unavailable' in r) return <span className="agent-row-detail">{UNAVAILABLE[r.unavailable]}</span>
+  if (r.commits.length === 0) return null
+  return (
+    <ul className="agent-commits" aria-label="Commits">
+      {r.commits.slice(0, SHOWN).map((c, i) => (
+        <li key={i}>
+          <span className="agent-commit-subject">{c.subject}</span>
+          <span className="agent-commit-time">{`${clock(c.at_ms)}${c.agent ? ', by an agent' : ''}`}</span>
+        </li>
+      ))}
+      {r.commits.length > SHOWN && <li className="agent-commit-time">{`${r.commits.length - SHOWN} more`}</li>}
+    </ul>
+  )
+}
+
+function Session({ s, shipped }: { s: AgentSessionRow; shipped: ShippedRow | undefined }) {
   const toast = useToast()
   const copy = () =>
-    navigator.clipboard.writeText(s.note).then(
+    navigator.clipboard.writeText(shipped?.note ?? s.note).then(
       () => true,
       () => {
         toast({ text: 'Couldn’t copy the pickup note.', error: true })
@@ -43,6 +67,7 @@ function Session({ s }: { s: AgentSessionRow }) {
           {s.branch && <span className="agent-row-branch">{s.branch}</span>}
         </span>
         <span className="agent-row-detail">{`${s.agent}${s.client ? ` in ${s.client}` : ''} · ${where(s)}`}</span>
+        {shipped && <Commits r={shipped} />}
       </div>
       <CopyButton copy={copy} label={`Copy pickup note for ${s.project ?? s.agent}`}>
         Copy pickup note
@@ -51,8 +76,16 @@ function Session({ s }: { s: AgentSessionRow }) {
   )
 }
 
-export function Agents() {
+export function Agents({ onMark }: { onMark: (name: string) => void }) {
   const { data, error, current } = useQuery({ q: 'agents' }, { live: true })
+  // Commits come after the rows are on screen: reading them runs git.
+  const { data: shipped } = useQuery(current && data ? { q: 'shipped' } : null, { live: true })
+  useLayoutEffect(() => {
+    if (current) onMark('agents_painted')
+  }, [current, data, onMark])
+  useLayoutEffect(() => {
+    if (shipped) onMark('agents_shipped')
+  }, [shipped, onMark])
   return (
     <>
       <div className="header">
@@ -70,7 +103,7 @@ export function Agents() {
                 <section className="agents-group" key={status} aria-label={label}>
                   <h2 className="section-label">{label}</h2>
                   {rows.map((s) => (
-                    <Session key={`${s.agent}|${s.session_id}`} s={s} />
+                    <Session key={`${s.agent}|${s.session_id}`} s={s} shipped={shipped?.[`${s.agent}|${s.session_id}`]} />
                   ))}
                 </section>
               )

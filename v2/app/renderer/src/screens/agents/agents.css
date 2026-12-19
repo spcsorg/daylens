@@ -48,3 +48,34 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+.agent-commits {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: var(--space-4) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.agent-commits li {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-8);
+  min-width: 0;
+}
+
+.agent-commit-subject {
+  min-width: 0;
+  font: var(--caption);
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.agent-commit-time {
+  flex: none;
+  font: var(--caption);
+  color: var(--text-2);
+}

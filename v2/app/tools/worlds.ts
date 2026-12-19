@@ -105,6 +105,21 @@ export function agentSessions(now: number, code: string): [Agent, AgentRecord[]]
   ]
 }
 
+/**
+ * What those sessions' folders hold: [project, branch, minutes before now, subject, co-authored by Claude Code]. Each
+ * session shows the commits made on its branch during its turns; the first commit in each folder came before any.
+ */
+export const AGENT_COMMITS: [string, string, number, string, boolean][] = [
+  ['larkspur-web', 'main', 400, 'Start the Larkspur website', false],
+  ['larkspur-web', 'main', 355, 'Show annual prices on the pricing page', false],
+  ['larkspur-web', 'usage-meter-rounding', 190, 'Round usage meter totals to the cent', true],
+  ['larkspur-web', 'usage-meter-rounding', 150, 'Test rounding at each tier boundary', true],
+  ['larkspur-web', 'checkout-tests', 70, 'Cover checkout with a declined card', false],
+  ['larkspur-web', 'pricing-tiers-copy', 20, 'Rename the pricing tiers', true],
+  ['larkspur-docs', 'main', 400, 'Start the Larkspur docs', false],
+  ['larkspur-docs', 'annual-discount', 15, 'Document the annual discount', true],
+]
+
 // --- The bakery: the evaluations' world -----------------------------------------------------------------------------
 
 // [minutes into the hour, app, window title], one hour's worth of focus changes, 8 AM to 6 PM.

@@ -5,11 +5,13 @@
 //   so nothing calls an AI, and today's coding agent sessions on the website. `npm run demo` starts the app on it.
 //   bakery: the evaluations' world, the same day twice, 8 AM to 6 PM, nothing written. Their questions are graded on it.
 // Usage: node app/tools/seed.ts --data-dir <dir> [--world pricing|bakery] [--now <ISO time>]
+//   pricing only: [--repos] the agent sessions' git folders too, under the home folder, which must be a throwaway one
 //   bakery only: [--days 2] [--switch-s 45] [--history]
 //   --switch-s: a busier day, a new window title that often
 //   --now: seed as of that moment, so an evaluation always sees the same day
 //   --history: today also has a page read at 1 AM and an early morning known only from browser history, while Daylens
 //   wasn't running
+import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -21,10 +23,10 @@ import { Store } from '../../capture/store.ts'
 import { buildPacket } from '../../engine/packet.ts'
 import { PACKET } from '../../engine/hourWriter.ts'
 import { Storage } from '../../storage/index.ts'
-import { agentSessions, bakery, PAGES, pricing, type WorldDay } from './worlds.ts'
+import { AGENT_COMMITS, agentSessions, bakery, PAGES, pricing, type WorldDay } from './worlds.ts'
 
 const { values } = parseArgs({
-  options: { 'data-dir': { type: 'string' }, world: { type: 'string', default: 'pricing' }, days: { type: 'string', default: '2' }, 'switch-s': { type: 'string' }, now: { type: 'string' }, history: { type: 'boolean', default: false } },
+  options: { 'data-dir': { type: 'string' }, world: { type: 'string', default: 'pricing' }, repos: { type: 'boolean', default: false }, days: { type: 'string', default: '2' }, 'switch-s': { type: 'string' }, now: { type: 'string' }, history: { type: 'boolean', default: false } },
 })
 const dir = values['data-dir']
 if (!dir || (values.world !== 'pricing' && values.world !== 'bakery')) {
@@ -147,7 +149,26 @@ for (const [i, d] of starts.entries()) {
 // In the folders a person would keep them in, under this run's home folder.
 if (values.world === 'pricing') {
   const agents = new AgentStore(store.database)
-  for (const [agent, records] of agentSessions(now, path.join(os.homedir(), 'code'))) agents.apply(agent, records)
+  const code = path.join(os.homedir(), 'code')
+  for (const [agent, records] of agentSessions(now, code)) agents.apply(agent, records)
+  // Their folders, each commit made on its branch at its time, with none of this computer's own git setup.
+  const env = { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('GIT_'))), GIT_CONFIG_NOSYSTEM: '1' }
+  const created = new Set<string>()
+  for (const [project, branch, minsAgo, subject, claude] of values.repos ? AGENT_COMMITS : []) {
+    const dir = path.join(code, project)
+    const date = `@${Math.floor((now - minsAgo * MIN) / 1000)} +0000`
+    const git = (...args: string[]) =>
+      execFileSync('git', ['-C', dir, '-c', 'user.name=Avery Example', '-c', 'user.email=avery@example.com', '-c', 'commit.gpgsign=false', ...args], {
+        env: { ...env, GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date },
+        stdio: 'ignore',
+      })
+    if (!existsSync(dir)) {
+      mkdirSync(dir, { recursive: true })
+      git('init', '-q', '-b', branch)
+    } else git('checkout', '-q', ...(created.has(`${project}|${branch}`) ? [branch] : ['-b', branch, 'main']))
+    created.add(`${project}|${branch}`)
+    git('commit', '-q', '--allow-empty', '-m', subject, ...(claude ? ['-m', 'Co-Authored-By: Claude <noreply@anthropic.com>'] : []))
+  }
 }
 storage.stop()
 store.close()
