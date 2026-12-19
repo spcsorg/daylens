@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useRef, useState, useTransition, type ReactNode } from "react";
 import { clientColors } from "@/lib/colors";
 import type { Catalog, CatalogClient, CatalogProject } from "@/lib/data/queries";
@@ -249,6 +250,13 @@ function ProjectDetail({ project, client, notify, open }: { project: CatalogProj
               <span className="settings-row-detail">Approved hours go to the Odoo project with the same code</span>
             </div>
             <span className="muted">{project.code}</span>
+          </div>
+          <div className="settings-row">
+            <div className="settings-row-text">
+              <span className="settings-row-label">Client summary</span>
+              <span className="settings-row-detail">{client.name}’s hours, approvals and timesheet notes over a range, in words for a bill</span>
+            </div>
+            <Link className="btn secondary small" href={`/clients/summary?client=${client.id}`}>Open</Link>
           </div>
         </div>
       </div>

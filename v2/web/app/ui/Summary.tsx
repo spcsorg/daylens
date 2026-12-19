@@ -1,4 +1,5 @@
 import { Suspense, type CSSProperties } from "react";
+import { AccessError } from "@/lib/data/access";
 import { summaryProvider, writeSummary, type SummaryRequest } from "@/lib/summary-provider";
 
 type Props = { load: () => Promise<SummaryRequest>; style?: CSSProperties };
@@ -23,7 +24,8 @@ async function Loaded({ load, style }: Props) {
     req = await load();
   } catch (e) {
     console.error(e);
-    return <p className="digest digest-failed" style={style} role="status">The summary couldn’t load. Reload the page to try again.</p>;
+    const message = e instanceof AccessError ? e.message : "The summary couldn’t load. Reload the page to try again.";
+    return <p className="digest digest-failed" style={style} role="status">{message}</p>;
   }
   const plain = <Digest text={req.fallback} byAI={false} style={style} />;
   if (!summaryProvider()) return plain;

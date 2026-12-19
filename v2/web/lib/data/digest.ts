@@ -49,7 +49,9 @@ const isNotable = (c: Change) => {
   return diff >= 4 * 3600 && diff >= c.previousSeconds / 4;
 };
 const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name, "en");
-const first = (name: string) => name.split(" ")[0]!;
+export const first = (name: string) => name.split(" ")[0]!;
+/** First names two or more of these people share. */
+export const sharedFirstNames = (names: string[]) => [...new Set(names.map(first).filter((n, i, all) => all.indexOf(n) !== i))];
 const sum = <T>(rows: T[], pick: (r: T) => number) => rows.reduce((a, r) => a + pick(r), 0);
 
 function notable(rows: Change[]): Change[] {
@@ -83,7 +85,6 @@ export function getDigest(session: Session, args: { weekStart: string; teamId?: 
     const clientOf = new Map(t.projects.map((p) => [p.id, p.clientId]));
     const clientName = new Map(t.clients.map((c) => [c.id, c.name]));
     const memberName = new Map(members.map((m) => [m.id, m.name]));
-    const firsts = members.map((m) => first(m.name));
     const byClient = new Map<string, Change>();
     const byMember = new Map<string, Change>(members.map((m) => [m.id, { name: m.name, seconds: 0, previousSeconds: 0 }]));
     for (const r of t.dailyRollups) {
@@ -129,7 +130,7 @@ export function getDigest(session: Session, args: { weekStart: string; teamId?: 
     return {
       key: `digest:${org.id}:${teams?.join(",") ?? "firm"}:${from}`,
       scope: teams && t.teams.filter((x) => teams.includes(x.id)).map((x) => x.name).sort(),
-      sharedFirstNames: [...new Set(firsts.filter((n, i) => firsts.indexOf(n) !== i))],
+      sharedFirstNames: sharedFirstNames(members.map((m) => m.name)),
       from,
       to,
       current,
@@ -148,11 +149,12 @@ export function getDigest(session: Session, args: { weekStart: string; teamId?: 
   });
 }
 
-const count = (n: number, one: string, many = one + "s") => `${n} ${n === 1 ? one : many}`;
-const list = (xs: string[]) => (xs.length > 1 ? `${xs.slice(0, -1).join(", ")} and ${xs.at(-1)}` : (xs[0] ?? ""));
-const upper = (s: string) => s[0]!.toUpperCase() + s.slice(1);
+export const count = (n: number, one: string, many = one + "s") => `${n} ${n === 1 ? one : many}`;
+export const list = (xs: string[]) => (xs.length > 1 ? `${xs.slice(0, -1).join(", ")} and ${xs.at(-1)}` : (xs[0] ?? ""));
+export const upper = (s: string) => s[0]!.toUpperCase() + s.slice(1);
 const lower = (s: string) => (/^\p{Lu}\p{Ll}/u.test(s) ? s[0]!.toLowerCase() + s.slice(1) : s);
-const scopeName = (f: DigestFacts) => (f.scope ? `the ${list(f.scope)} team${f.scope.length > 1 ? "s" : ""}` : "the firm");
+/** How a summary names the admin's scope: the firm, or their teams by name. */
+export const scopeName = (scope: string[] | null) => (scope ? `the ${list(scope)} team${scope.length > 1 ? "s" : ""}` : "the firm");
 const against = (seconds: number, previous: number) => {
   const diff = Math.round((seconds - previous) / 360) / 10;
   return diff ? `${hrs(Math.abs(seconds - previous))} ${diff > 0 ? "more" : "less"} than the week before` : "the same as the week before";
@@ -165,7 +167,7 @@ const compared = (name: string, seconds: number, previous: number | null) =>
 function slots(f: DigestFacts): Slots {
   const s: Slots = {};
   const name = (full: string) => (f.sharedFirstNames.includes(first(full)) ? full : first(full));
-  s.who = scopeName(f);
+  s.who = scopeName(f.scope);
   s.when = f.current ? "so far this week" : `in the week of ${dayRange(f.from, addDays(f.from, 4))}`;
   if (Math.round(f.workedSeconds / 360)) {
     s.worked = hrs(f.workedSeconds);
