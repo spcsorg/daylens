@@ -23,7 +23,8 @@ test('Agents lists today’s sessions by where they stand and copies a pickup no
     await d.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.focus())
     await main.getByRole('button', { name: 'Copy pickup note for larkspur-web' }).first().click()
     await expect(main.getByRole('status').first()).toHaveText('Copied')
-    const note = await d.app.evaluate(({ clipboard }) => clipboard.readText())
+    // Windows keeps text on the clipboard with CRLF line ends.
+    const note = (await d.app.evaluate(({ clipboard }) => clipboard.readText())).replaceAll('\r\n', '\n')
     expect(note).toMatch(/^Claude Code session 0b6f2c1e-4a7d-4e59-9c3a-5d18e7f0a241 in .*larkspur-web, on branch usage-meter-rounding, started in the Claude app\.\nIt stopped at a usage limit at 2031-03-04 15:20\. The limit resets at 2031-03-04 18:40\.\nTo pick it up, run this in .*larkspur-web:\nclaude --resume 0b6f2c1e-4a7d-4e59-9c3a-5d18e7f0a241$/)
     expect(takeErrors(d)).toEqual([])
   } finally {
