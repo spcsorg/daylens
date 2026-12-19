@@ -3,8 +3,9 @@ import { createClerkClient } from "@clerk/backend";
 import { parsePublishableKey } from "@clerk/shared/keys";
 import { sql } from "drizzle-orm";
 import { appDb, type Db } from "../db/client";
+import { validZone } from "../domain/time";
 import { devSignInEnabled } from "../web-config";
-import { members, orgs, teamMembers } from "../db/schema";
+import { auditLog, members, orgs, teamMembers } from "../db/schema";
 import { AccessError, type Session } from "./access";
 import { asWriter, audit, DOMAIN, type Fields, ValidationError } from "./catalog";
 
@@ -71,17 +72,19 @@ export function inviteMember(session: Session, input: InviteInput, db: Db = appD
 
 export type OrgInput = { name: string; shortName?: string; domains: string[]; timeZone: string; ownerName: string; ownerEmail: string };
 
-function validZone(zone: string) {
-  try {
-    new Intl.DateTimeFormat("en-GB", { timeZone: zone });
-    return zone.length > 0;
-  } catch {
-    return false;
-  }
-}
+export type OrgPlan = {
+  applied: boolean;
+  org: Pick<typeof orgs.$inferInsert, "name" | "shortName" | "domains" | "policy" | "retention">;
+  owner: { name: string; email: string };
+  orgId?: string;
+  ownerId?: string;
+};
 
-/** A new firm and its first owner, for the operator setting a firm up. Runs on the server's own connection: there's no admin yet. */
-export function createOrg(input: OrgInput, db: Db = appDb()) {
+/**
+ * A new firm and its first owner, for the operator setting a firm up. Without apply it only checks and returns what it
+ * would write. Runs on the server's own connection: there's no admin yet.
+ */
+export async function createOrg(input: OrgInput, db: Db = appDb(), { apply = false } = {}): Promise<OrgPlan> {
   const errors: Fields = {};
   const name = input.name.trim();
   const shortName = input.shortName?.trim() || name;
@@ -90,7 +93,7 @@ export function createOrg(input: OrgInput, db: Db = appDb()) {
   const ownerName = input.ownerName.trim();
   const ownerEmail = input.ownerEmail.trim().toLowerCase();
   if (!name || name.length > 120) errors.name = "Enter the firm’s name.";
-  if (shortName.length > 40) errors.shortName = "Keep the short name to 40 characters.";
+  else if (shortName.length > 40) errors.shortName = "Give a short name of up to 40 characters with --short-name.";
   const bad = domains.find((d) => !DOMAIN.test(d));
   if (!domains.length) errors.domains = "Give at least one email domain, like firm.com.";
   else if (bad) errors.domains = `“${bad}” isn’t a domain like firm.com.`;
@@ -99,28 +102,35 @@ export function createOrg(input: OrgInput, db: Db = appDb()) {
   if (ownerEmail.length > 254 || !/^[^\s@]+@[^\s@]+$/.test(ownerEmail) || (!errors.domains && !domains.includes(ownerEmail.split("@")[1]!))) {
     errors.ownerEmail = "Use an owner email on one of the firm’s domains.";
   }
-  if (Object.keys(errors).length) return Promise.reject(new ValidationError(errors));
+  if (Object.keys(errors).length) throw new ValidationError(errors);
+  const plan: OrgPlan = {
+    applied: false,
+    org: {
+      name, shortName, domains,
+      policy: { timeZone, coreStart: 8 * 60, coreEnd: 17 * 60, workingDays: [1, 2, 3, 4, 5], leaveTypes: ["Annual leave", "Sick leave"], deadlineDay: 5, deadlineTime: 18 * 60 },
+      retention: { activityMonths: 13, timesheetYears: 7 },
+    },
+    owner: { name: ownerName, email: ownerEmail },
+  };
 
   return db.transaction(async (tx) => {
     // Two firms set up at once can't both claim a domain.
-    await tx.execute(sql`select pg_advisory_xact_lock(hashtext('orgs:domains'))`);
+    if (apply) await tx.execute(sql`select pg_advisory_xact_lock(hashtext('orgs:domains'))`);
     const { rows: [taken] } = await tx.execute<{ name: string; domain: string }>(sql`
       select o.name, lower(btrim(d)) as domain from orgs o, unnest(o.domains) d
       where lower(btrim(d)) in ${sql`(${sql.join(domains.map((d) => sql`${d}`), sql`, `)})`} limit 1`);
     if (taken) throw new ValidationError({ domains: `${taken.domain} is already used by ${taken.name}.` });
+    if (!apply) return plan;
 
     const subject = await provision(ownerEmail);
     const orgId = randomUUID();
     const ownerId = randomUUID();
-    await tx.insert(orgs).values({
-      id: orgId, name, shortName, domains,
-      policy: { timeZone, coreStart: 8 * 60, coreEnd: 17 * 60, workingDays: [1, 2, 3, 4, 5], leaveTypes: ["Annual leave", "Sick leave"], deadlineDay: 5, deadlineTime: 18 * 60 },
-      retention: { activityMonths: 13, timesheetYears: 7 },
-    });
+    await tx.insert(orgs).values({ id: orgId, ...plan.org });
     const added = await tx.insert(members).values({ id: ownerId, orgId, clerkSubject: subject, email: ownerEmail, name: ownerName, title: "", role: "owner", status: "active" })
       .onConflictDoNothing().returning({ id: members.id });
     if (!added.length) throw new ValidationError({ ownerEmail: "This work email already signs in to another firm." });
-    await audit(tx, { org: { id: orgId }, member: { id: ownerId } }, "org.created", `org:${orgId}`, `domains ${domains.join(", ")}; owner ${ownerEmail}`);
-    return { orgId, ownerId };
-  });
+    // The operator did this, not a member, so the row has no actor.
+    await tx.insert(auditLog).values({ orgId, action: "org.created", target: `org:${orgId}`, detail: `domains ${domains.join(", ")}; owner ${ownerEmail}` });
+    return { ...plan, applied: true, orgId, ownerId };
+  }, apply ? undefined : { accessMode: "read only" });
 }

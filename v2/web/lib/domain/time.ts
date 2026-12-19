@@ -16,6 +16,11 @@ function offsetMinutes(ms: number, timeZone: string): number {
   return Math.round((asUtc - Math.floor(ms / MINUTE) * MINUTE) / MINUTE);
 }
 
+/** An IANA zone name. UTC offsets like "+02:00" are refused: Postgres reads them with the sign flipped. */
+export function validZone(zone: string) {
+  return zone === "UTC" || Intl.supportedValuesOf("timeZone").includes(zone);
+}
+
 export function localDate(ms: number, timeZone: string): string {
   return new Date(ms + offsetMinutes(ms, timeZone) * MINUTE).toISOString().slice(0, 10);
 }

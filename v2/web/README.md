@@ -37,14 +37,16 @@ Set `DATABASE_URL` to the migrated staging database, `DAYLENS_WEB_URL` to the HT
 
 ## Set up a firm
 
-Each firm starts with one owner. Run this against the firm's database, with the same Clerk keys as the dashboard:
+Each firm starts with one owner. Run this against the firm's migrated database, with the same `DATABASE_URL` and Clerk keys as the dashboard:
 
 ```sh
 npm run db:create-org -- --name "Larchmont Partners" --short-name Larchmont --domains larchmont.example,larchmont-rw.example \
   --time-zone Africa/Kigali --owner-name "Ines Mukamana" --owner-email ines@larchmont.example
 ```
 
-It creates the owner's Clerk account if there isn't one, and refuses a domain another firm already uses. The owner signs in with their work email and adds everyone else from Directory. The short name is shown in the sidebar and defaults to the name.
+On its own it's a dry run. It checks everything it can without writing, including that no other firm uses the domains, and prints the firm, policy and owner it would create. Read that, then run the same command again with `--apply` to create them. The dry run doesn't contact Clerk, so an owner email already bound to another firm is caught only by `--apply`, which then writes nothing.
+
+With `--apply` it creates the owner's Clerk account if there isn't one. The owner signs in with their work email and adds everyone else from Directory. The short name is shown in the sidebar and defaults to the name, up to 40 characters. The time zone must be an IANA name such as `Africa/Kigali`, not an offset.
 
 ## Checks
 

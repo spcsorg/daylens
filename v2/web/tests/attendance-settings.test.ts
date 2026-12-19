@@ -309,6 +309,7 @@ describe("changing the policy", () => {
   it("refuses a policy that can't be saved", async () => {
     const policy = (await getSettings(as("Paul Mwangi"), env.db)).policy;
     await expect(updatePolicy(as("Paul Mwangi"), { ...policy, timeZone: "Mars/Olympus" }, env.db)).rejects.toThrow(ValidationError);
+    await expect(updatePolicy(as("Paul Mwangi"), { ...policy, timeZone: "+02:00" }, env.db)).rejects.toThrow(ValidationError);
     await expect(updatePolicy(as("Paul Mwangi"), { ...policy, coreStart: 17 * 60, coreEnd: 9 * 60 }, env.db)).rejects.toThrow(/Core hours end/);
     await expect(updatePolicy(as("Paul Mwangi"), { ...policy, workingDays: [] }, env.db)).rejects.toThrow(/working day/);
     await expect(updatePolicy(as("Paul Mwangi"), { ...policy, leaveTypes: [] }, env.db)).rejects.toThrow(ValidationError);
