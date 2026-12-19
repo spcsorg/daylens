@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useState, useTransition } from "react";
+import type { OdooResult } from "@/lib/data";
 import type { Me, QueueRow, TimesheetQueue, TimesheetReview } from "@/lib/data/queries";
 import { localDate } from "@/lib/domain/time";
 import { clock, dayOfMonth, initials, monthName, shortDate, weekdayName, weekdayShort } from "@/lib/format";
@@ -12,7 +13,7 @@ import { Dialog, Field, ToastView, useToast, type Toast } from "../../ui/control
 import { ExportButtons } from "../../ui/ExportButtons";
 import { Icon } from "../../ui/Icon";
 import { Empty, Steps } from "../../ui/parts";
-import { approve, reopen, sendBack, type Result } from "./actions";
+import { approve, reopen, sendBack, sendOdoo, type Result } from "./actions";
 import { reviewRows, statuses, tabs } from "./queue";
 import "./approvals.css";
 
@@ -40,7 +41,7 @@ function useLink() {
   };
 }
 
-export function TimesheetsScreen({ queue, review, problem, tab, week, timeZone, teams, teamId }: {
+export function TimesheetsScreen({ queue, review, problem, tab, week, timeZone, teams, teamId, odoo }: {
   queue: TimesheetQueue;
   review: TimesheetReview | null;
   problem: string | null;
@@ -49,6 +50,7 @@ export function TimesheetsScreen({ queue, review, problem, tab, week, timeZone, 
   timeZone: string;
   teams: Me["teams"] | null;
   teamId?: string;
+  odoo: boolean;
 }) {
   const link = useLink();
   const router = useRouter();
@@ -56,6 +58,7 @@ export function TimesheetsScreen({ queue, review, problem, tab, week, timeZone, 
   const [toast, notify] = useToast();
   const [busy, start] = useTransition();
   const [picking, setPicking] = useState(false);
+  const [sending, setSending] = useState(false);
   const [picked, setPicked] = useState(new Map<string, number>());
   const rows = reviewRows(queue.people, tab);
   const row = rows.find((r) => r.sheet?.id === review?.id);
@@ -141,6 +144,8 @@ export function TimesheetsScreen({ queue, review, problem, tab, week, timeZone, 
             setPicked(new Map());
           }}>{picking ? "Cancel" : "Select"}</button>}
           <span className="grow" />
+          {odoo && <button type="button" className="btn secondary small approval-odoo" disabled={busy || !queue.people.some((r) => inTab("approved", r))}
+            onClick={() => setSending(true)}>Send to Odoo</button>}
           {teams && <ExportButtons table="timesheets" params={{ date: week.from, team: teamId, tab }} />}
         </div>
       </section>
@@ -151,8 +156,39 @@ export function TimesheetsScreen({ queue, review, problem, tab, week, timeZone, 
           <Empty lede="Nothing to review" line={problem || "Submitted weeks will appear here."} />
         </section>
       )}
+      {sending && <OdooDialog weekStart={week.from} teamId={teamId} onClose={() => setSending(false)} />}
       <ToastView toast={toast} />
     </div>
+  );
+}
+
+/** Sends the week's approved timesheets when asked, then says what Odoo took, who it couldn't take, or Odoo's own error. */
+function OdooDialog({ weekStart, teamId, onClose }: { weekStart: string; teamId?: string; onClose: () => void }) {
+  const [outcome, setOutcome] = useState<{ ok: true; result: OdooResult } | { ok: false; message: string } | null>(null);
+  const [busy, start] = useTransition();
+  const send = () => start(async () => setOutcome(await sendOdoo(weekStart, teamId ?? "").catch(() => ({ ok: false as const, message: "Couldn’t send to Odoo: Daylens didn’t answer. Try again." }))));
+  const result = outcome?.ok ? outcome.result : null;
+  const lines = result?.sent.reduce((a, x) => a + x.lines, 0) ?? 0;
+  const skipped = new Map<string, string[]>();
+  for (const x of result?.skipped ?? []) skipped.set(x.reason, [...(skipped.get(x.reason) ?? []), x.name]);
+  return (
+    <Dialog title="Send approved timesheets to Odoo" onClose={() => !busy && onClose()} onSubmit={outcome?.ok ? onClose : send}>
+      {!outcome && <p className="muted">Approved timesheets for the week of {dayOfMonth(weekStart)} {monthName(weekStart)}{teamId ? " in this team" : ""} go to Odoo as timesheet lines. Sending again updates them instead of adding copies.</p>}
+      {outcome && !outcome.ok && <p className="form-error" role="alert" style={{ whiteSpace: "pre-line" }}>{outcome.message}</p>}
+      {result && <p>{result.sent.length ? `Sent ${result.sent.length} timesheet${result.sent.length === 1 ? "" : "s"}, ${lines} line${lines === 1 ? "" : "s"} in all.` : "Nothing was sent."}</p>}
+      {!!result?.skipped.length && <>
+        <p className="muted">Not sent, until Odoo has a match:</p>
+        <ul className="odoo-skipped">
+          {[...skipped].map(([reason, names]) => <li key={reason}>{reason} <b>{names.join(", ")}</b></li>)}
+        </ul>
+      </>}
+      <div className="dialog-actions">
+        {outcome?.ok ? <button type="submit" className="btn primary small">Done</button> : <>
+          <button type="button" className="btn quiet small" disabled={busy} onClick={onClose}>Cancel</button>
+          <button type="submit" className="btn primary small" disabled={busy} aria-busy={busy}>{outcome ? "Try again" : "Send"}</button>
+        </>}
+      </div>
+    </Dialog>
   );
 }
 

@@ -86,3 +86,5 @@
   .approval-grid .table th:first-child { position: sticky; left: 0; background: var(--tint); min-width: 115px; max-width: 135px; padding-left: 10px; }
   .approval-grid .table tbody th:first-child { background: var(--bg-window); }
 }
+.approval-footer .approval-odoo { order: -1; width: 100%; justify-content: center; margin-bottom: 6px; }
+.odoo-skipped { margin: 0; padding-left: 18px; display: grid; gap: 8px; max-height: 300px; overflow-y: auto; font: var(--label-regular); }

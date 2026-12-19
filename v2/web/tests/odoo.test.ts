@@ -1,0 +1,161 @@
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { sql } from "drizzle-orm";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { approveTimesheets, reopenTimesheet, ValidationError } from "@/lib/data";
+import { AccessError } from "@/lib/data/access";
+import { getOdoo, saveOdoo, sendToOdoo } from "@/lib/data/odoo";
+import { asAdmin } from "@/lib/db/client";
+import { seededDatabase } from "./db";
+import { mockOdoo } from "./odoo-mock";
+
+let env: Awaited<ReturnType<typeof seededDatabase>>;
+const login = { database: "sample-firm", login: "api@example.com", apiKey: "sample-key-1" };
+const mock = mockOdoo(login);
+const { odoo } = mock;
+const WEEK = "2026-11-23";
+const member = (name: string) => env.tables.members.find((m) => m.name === name)!;
+const as = (name: string) => ({ memberId: member(name).id });
+const connection = () => ({ url: odoo.url, database: login.database, login: login.login, apiKey: login.apiKey });
+const pgError = (q: Promise<unknown>) => q.then(() => "no error", (e: Error & { cause?: Error }) => e.cause?.message ?? e.message);
+
+type Sheet = { id: string; version: number; name: string; email: string };
+type Line = { timesheet_id: string; date: string; project_id: string; hours: number; description: string };
+async function approved(): Promise<Sheet[]> {
+  return (await env.db.execute(sql`select t.id, t.version, m.name, m.email from timesheets t join members m on m.id = t.member_id
+    where t.week_start = ${WEEK} and t.status = 'approved' order by m.name`)).rows as Sheet[];
+}
+async function lines(ids: string[]): Promise<Line[]> {
+  return (await env.db.execute(sql`select timesheet_id, date::text, project_id, hours, description from timesheet_lines
+    where timesheet_id in ${ids.length ? sql`(${sql.join(ids.map((id) => sql`${id}`), sql`, `)})` : sql`(null)`} order by timesheet_id, date, project_id`)).rows as Line[];
+}
+const projectCode = (id: string) => env.tables.projects.find((p) => p.id === id)!.code;
+const odooProject = (code: string) => odoo.projects.find((p) => p.account_id === odoo.accounts.find((a) => a.code === code)?.id)?.id;
+const odooEmployee = (email: string) => odoo.employees.find((e) => e.work_email.toLowerCase() === email.toLowerCase())?.id;
+const sorted = <T,>(xs: T[]) => xs.map((x) => JSON.stringify(x)).sort();
+
+beforeAll(async () => {
+  env = await seededDatabase();
+  await mock.start();
+  env.tables.projects.forEach((p, i) => {
+    odoo.accounts.push({ id: 100 + i, code: p.code });
+    odoo.projects.push({ id: 200 + i, account_id: 100 + i });
+  });
+  env.tables.members.forEach((m, i) => odoo.employees.push({ id: 300 + i, work_email: m.email.toUpperCase() }));
+}, 600_000);
+
+afterAll(async () => {
+  await mock.stop();
+  await env.pool.end();
+  await env.drop();
+});
+
+describe("the Odoo connection", () => {
+  it("is the owner's to set, needs Odoo to accept it, and its API key is never read back", async () => {
+    expect(await getOdoo(as("Paul Mwangi"), env.db)).toBeNull();
+    await expect(sendToOdoo(as("Paul Mwangi"), { weekStart: WEEK }, env.db)).rejects.toThrow(/Connect Odoo in Settings/);
+    await expect(saveOdoo(as("Diane Ingabire"), connection(), env.db)).rejects.toThrow(AccessError);
+    await expect(saveOdoo(as("Paul Mwangi"), { ...connection(), apiKey: "wrong" }, env.db)).rejects.toThrow(/Odoo didn’t accept/);
+    await expect(saveOdoo(as("Paul Mwangi"), { ...connection(), apiKey: "" }, env.db)).rejects.toThrow(/API key/);
+    expect(await getOdoo(as("Paul Mwangi"), env.db)).toBeNull();
+
+    await saveOdoo(as("Paul Mwangi"), connection(), env.db);
+    const shown = await getOdoo(as("Diane Ingabire"), env.db);
+    expect(shown).toEqual({ url: odoo.url, database: login.database, login: login.login });
+    expect(JSON.stringify(shown)).not.toContain(login.apiKey);
+    expect(await pgError(asAdmin(env.db, as("Paul Mwangi").memberId, (tx) => tx.execute(sql`select api_key from odoo_connections`)))).toMatch(/permission denied/);
+
+    await saveOdoo(as("Paul Mwangi"), { ...connection(), login: login.login, apiKey: "" }, env.db);
+    await expect(saveOdoo(as("Paul Mwangi"), { ...connection(), url: "https://elsewhere.example", apiKey: "" }, env.db)).rejects.toThrow(/Paste the API key again/);
+    const audit = (await env.db.execute(sql`select action, detail from audit_log where action = 'org.odoo_changed' order by at`)).rows as { detail: string }[];
+    expect(audit).toHaveLength(1);
+    expect(audit[0]!.detail).toContain(odoo.url);
+    expect(JSON.stringify(audit)).not.toContain(login.apiKey);
+  });
+
+  it("doesn't follow a redirect, so the key goes only to the address the owner typed", async () => {
+    const hop = createServer((_req, res) => res.writeHead(307, { Location: odoo.url + "/jsonrpc" }).end());
+    await new Promise<void>((resolve) => hop.listen(0, "127.0.0.1", resolve));
+    const url = `http://127.0.0.1:${(hop.address() as AddressInfo).port}`;
+    await expect(saveOdoo(as("Paul Mwangi"), { ...connection(), url }, env.db)).rejects.toThrow(`Odoo at ${url} redirects to ${odoo.url}/jsonrpc`);
+    hop.close();
+    expect((await getOdoo(as("Paul Mwangi"), env.db))?.url).toBe(odoo.url);
+  });
+});
+
+describe("sending approved timesheets", () => {
+  it("creates each line once, mapping projects by code and people by work email, and lists who it couldn't send", async () => {
+    const sheets = await approved();
+    const missing = sheets[0]!;
+    odoo.employees = odoo.employees.filter((e) => e.work_email.toLowerCase() !== missing.email.toLowerCase());
+    const result = await sendToOdoo(as("Paul Mwangi"), { weekStart: WEEK }, env.db);
+    expect(result.sent.map((s) => s.name).sort()).toEqual(sheets.slice(1).map((s) => s.name).sort());
+    expect(result.skipped).toEqual([{ name: missing.name, reason: `Odoo has no employee with the work email ${missing.email}.` }]);
+
+    const expected = (await lines(sheets.slice(1).map((s) => s.id))).map((l) => ({
+      date: l.date, unit_amount: l.hours, name: l.description, project_id: odooProject(projectCode(l.project_id)),
+      employee_id: odooEmployee(sheets.find((s) => s.id === l.timesheet_id)!.email),
+    }));
+    expect(sorted([...odoo.lines.values()].map((l) => ({ ...l, id: undefined })))).toEqual(sorted(expected));
+
+    const ids = [...odoo.lines.keys()];
+    odoo.calls = [];
+    await sendToOdoo(as("Paul Mwangi"), { weekStart: WEEK }, env.db);
+    expect([...odoo.lines.keys()]).toEqual(ids);
+    expect(odoo.calls).not.toContain("account.analytic.line.create");
+    const audits = (await env.db.execute(sql`select target from audit_log where action = 'timesheet.sent_to_odoo'`)).rows as { target: string }[];
+    expect(new Set(audits.map((a) => a.target))).toEqual(new Set(sheets.slice(1).map((s) => "timesheet:" + s.id)));
+  });
+
+  it("after a reopen and a change, updates and removes lines, and recreates one deleted in Odoo", async () => {
+    const [changed, other] = (await approved()).slice(1);
+    const before = await lines([changed!.id]);
+    expect(before.length).toBeGreaterThan(1);
+    await reopenTimesheet(as("Paul Mwangi"), { id: changed!.id, version: changed!.version }, "Wrong client on Tuesday", env.db);
+    const [gone, kept] = before;
+    await env.pool.query("delete from timesheet_lines where timesheet_id = $1 and date = $2 and project_id = $3", [changed!.id, gone!.date, gone!.project_id]);
+    await env.pool.query("update timesheet_lines set hours = 0.25 where timesheet_id = $1 and date = $2 and project_id = $3", [changed!.id, kept!.date, kept!.project_id]);
+    const { version } = (await env.pool.query("select version from timesheets where id = $1", [changed!.id])).rows[0];
+    await approveTimesheets(as("Paul Mwangi"), [{ id: changed!.id, version }], env.db);
+    const deleted = [...odoo.lines.values()].find((l) => l.employee_id === odooEmployee(other!.email))!;
+    odoo.lines.delete(deleted.id);
+
+    await sendToOdoo(as("Paul Mwangi"), { weekStart: WEEK }, env.db);
+    const mine = [...odoo.lines.values()].filter((l) => l.employee_id === odooEmployee(changed!.email));
+    expect(sorted(mine.map((l) => [l.date, l.unit_amount]))).toEqual(sorted((await lines([changed!.id])).map((l) => [l.date, l.hours])));
+    expect([...odoo.lines.values()].some((l) => l.employee_id === deleted.employee_id && l.date === deleted.date && l.project_id === deleted.project_id)).toBe(true);
+  });
+
+  it("refuses a second send while one is running, so no line is created twice", async () => {
+    const lines = odoo.lines.size;
+    const both = await Promise.allSettled([0, 1].map(() => sendToOdoo(as("Paul Mwangi"), { weekStart: WEEK }, env.db)));
+    expect(both.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    expect(both.find((r) => r.status === "rejected")?.reason?.message).toMatch(/already sending to Odoo/);
+    expect(odoo.lines.size).toBe(lines);
+  });
+
+  it("sends only a team admin's own teams, and never for an approver", async () => {
+    const scoped = await sendToOdoo(as("Diane Ingabire"), { weekStart: WEEK }, env.db);
+    const all = await sendToOdoo(as("Paul Mwangi"), { weekStart: WEEK }, env.db);
+    expect(scoped.sent.length).toBeGreaterThan(0);
+    expect(scoped.sent.length).toBeLessThan(all.sent.length);
+    expect(scoped.sent.map((s) => s.name)).not.toContain("Tomás Herrera");
+    const approver = env.tables.members.find((m) => m.role === "approver")!;
+    await expect(sendToOdoo({ memberId: approver.id }, { weekStart: WEEK }, env.db)).rejects.toThrow(AccessError);
+  });
+
+  it("shows Odoo's own words when it refuses, and skips a project Odoo doesn't have", async () => {
+    const message = "You are not allowed to modify 'Analytic Line' (account.analytic.line) records.";
+    odoo.refuse = { model: "account.analytic.line", method: "write", name: "odoo.exceptions.AccessError", message };
+    const refused = await sendToOdoo(as("Paul Mwangi"), { weekStart: WEEK }, env.db).catch((e) => e);
+    expect(refused).toBeInstanceOf(ValidationError);
+    expect(refused.message).toBe(`Odoo said: ${message}`);
+    odoo.refuse = null;
+
+    const sheet = (await approved())[1]!;
+    const code = projectCode((await lines([sheet.id]))[0]!.project_id);
+    odoo.accounts = odoo.accounts.filter((a) => a.code !== code);
+    const result = await sendToOdoo(as("Paul Mwangi"), { weekStart: WEEK }, env.db);
+    expect(result.skipped).toContainEqual({ name: sheet.name, reason: `Odoo has no project with the code ${code}.` });
+  });
+});

@@ -21,7 +21,7 @@ const days = (xs: number[]) => xs.map((d) => WEEKDAYS[d - 1]).join(", ");
 const deadline = (p: Policy) => `${p.deadlineDay > 7 ? "next " : ""}${WEEKDAYS[(p.deadlineDay - 1) % 7]} ${hhmm(p.deadlineTime)}`;
 const LAST_ADMIN = "Give another admin access to settings first.";
 
-function requireOwner(access: Access) {
+export function requireOwner(access: Access) {
   if (access.member.role !== "owner") throw new AccessError("You need admin access to the whole firm and settings");
 }
 

@@ -6,7 +6,7 @@ import { roleLabel } from "@/lib/domain/model";
 import { coreHours, initials } from "@/lib/format";
 import { Dialog, Field, ToastView, useToast, type Toast } from "../../ui/controls";
 import { Icon } from "../../ui/Icon";
-import { saveMember, savePolicy, setActive, type Result } from "./actions";
+import { saveMember, saveOdooConnection, savePolicy, setActive, type Result } from "./actions";
 
 type Notify = (t: Toast) => void;
 
@@ -168,6 +168,72 @@ export function PolicyTab({ data }: { data: Settings }) {
           </button>
           <button type="submit" className="btn primary small" disabled={!dirty || busy} aria-busy={busy}>
             Save policy
+          </button>
+        </div>
+      )}
+      <ToastView toast={toast} />
+    </form>
+  );
+}
+
+type Odoo = { url: string; database: string; login: string } | null;
+
+export function OdooTab({ odoo, canEdit }: { odoo: Odoo; canEdit: boolean }) {
+  const [url, setUrl] = useState(odoo?.url ?? "");
+  const [database, setDatabase] = useState(odoo?.database ?? "");
+  const [login, setLogin] = useState(odoo?.login ?? "");
+  const [apiKey, setApiKey] = useState("");
+  const [result, setResult] = useState<Result | null>(null);
+  const [busy, run] = useTransition();
+  const [toast, notify] = useToast();
+  const fields = result && !result.ok ? (result.fields ?? {}) : {};
+  const off = !canEdit || busy;
+  const dirty = url !== (odoo?.url ?? "") || database !== (odoo?.database ?? "") || login !== (odoo?.login ?? "") || !!apiKey;
+
+  const save = () =>
+    run(async () => {
+      const r = await saveOdooConnection({ url, database, login, apiKey }).catch(failed);
+      setResult(r);
+      if (!r.ok) return;
+      setApiKey("");
+      notify({ text: odoo ? "Saved. Odoo accepted the connection" : "Connected. Admins can send approved weeks from Approvals" });
+    });
+
+  return (
+    <form
+      className="settings-stack"
+      onSubmit={(e) => {
+        e.preventDefault();
+        save();
+      }}
+    >
+      <div>
+        <p className="settings-heading">Odoo</p>
+        <div className="settings-card">
+          <Row label="Address" detail="Your Odoo site. Approved weeks go there as timesheet lines." error={fields.url}>
+            <input className="field small" style={{ width: 320 }} type="url" placeholder="https://yourfirm.odoo.com" value={url} disabled={off} aria-label="Odoo address" onChange={(e) => setUrl(e.target.value)} />
+          </Row>
+          <Row label="Database" detail="Shown on Odoo’s sign-in page when your site has more than one." error={fields.database}>
+            <input className="field small" style={{ width: 320 }} value={database} disabled={off} aria-label="Odoo database" onChange={(e) => setDatabase(e.target.value)} />
+          </Row>
+          <Row label="Login" detail="The Odoo user Daylens sends as. It needs to be allowed to edit timesheets." error={fields.login}>
+            <input className="field small" style={{ width: 320 }} autoComplete="off" value={login} disabled={off} aria-label="Odoo login" onChange={(e) => setLogin(e.target.value)} />
+          </Row>
+          <Row label="API key" detail={odoo ? `Saved, and never shown again.${canEdit ? " Paste a new one to replace it." : ""}` : "From that user’s Preferences, under Account Security."} error={fields.apiKey}>
+            <input className="field small" style={{ width: 320 }} type="password" autoComplete="new-password" placeholder={odoo ? "••••••••••••" : undefined} value={apiKey} disabled={off} aria-label="Odoo API key" onChange={(e) => setApiKey(e.target.value)} />
+          </Row>
+        </div>
+      </div>
+      <p className="muted" style={{ font: "var(--caption)" }}>
+        Each Daylens project goes to the Odoo project whose analytic account has the same code, and each person to the employee with the same work email.
+        {!canEdit && (odoo ? " Only the firm’s owner can change this." : " The firm’s owner can connect Odoo here.")}
+      </p>
+      {fields.form && <p className="form-error" role="alert">{fields.form}</p>}
+      {canEdit && (
+        <div className="toolbar">
+          <span className="grow" />
+          <button type="submit" className="btn primary small" disabled={!dirty || busy} aria-busy={busy}>
+            {odoo ? "Save" : "Connect"}
           </button>
         </div>
       )}

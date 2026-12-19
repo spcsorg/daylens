@@ -260,3 +260,25 @@ export const auditLog = pgTable(
   },
   (t) => [index().on(t.orgId, t.at)],
 );
+
+/** Where approved hours go in Odoo. The app role may write the API key but never read it; only the server's own connection does. */
+export const odooConnections = pgTable("odoo_connections", {
+  orgId: uuid().primaryKey().references(() => orgs.id, { onDelete: "cascade" }),
+  url: text().notNull(),
+  database: text().notNull(),
+  login: text().notNull(),
+  apiKey: text().notNull(),
+});
+
+/** The Odoo timesheet line each approved Daylens line became, so sending a week again updates instead of duplicating. */
+export const odooLines = pgTable(
+  "odoo_lines",
+  {
+    orgId: orgId(),
+    timesheetId: uuid().notNull().references(() => timesheets.id, { onDelete: "cascade" }),
+    date: date({ mode: "string" }).notNull(),
+    projectId: uuid().notNull(),
+    odooId: integer().notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.timesheetId, t.date, t.projectId] })],
+);
