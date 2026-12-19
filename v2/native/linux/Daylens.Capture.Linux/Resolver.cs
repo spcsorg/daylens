@@ -78,9 +78,10 @@ internal sealed class Resolver
             else if (w.Info.Title != last.Window.Title || w.Info.TitleState != last.Window.TitleState) trigger = w.Asked ?? FocusTrigger.TitleChanged;
             else return;
             _last = (app, w.Info);
+            // Under the lock, so once Abandon returns nothing from before it is emitted.
+            try { _emitter.Emit("focus", trigger == FocusTrigger.Reconcile ? "reconcile" : "x11", w.Time, Obs.Focus(trigger, app, w.Info), Emitter.Priority.Normal); }
+            catch { Diag.Write("emit_failed"); }
         }
-        try { _emitter.Emit("focus", trigger == FocusTrigger.Reconcile ? "reconcile" : "x11", w.Time, Obs.Focus(trigger, app, w.Info), Emitter.Priority.Normal); }
-        catch { Diag.Write("emit_failed"); }
     }
 
     void ReportLoss(QueueLoss l)
@@ -111,7 +112,7 @@ internal sealed class Resolver
         var interpreted = Proc.IsInterpreter(program);
         if (interpreted && Read($"/proc/{p}/cmdline") is { } cmdline && Proc.Script(cmdline) is { } script)
         {
-            path = script;
+            path = Proc.StablePath(script);
             program = Path.GetFileName(script);
         }
         var entry = Desktop(flatpak, wmClass, wmInstance, program);

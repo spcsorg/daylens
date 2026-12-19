@@ -8,7 +8,7 @@ internal static unsafe class Wayland
 {
     public enum Watch { Threshold = 1, AnyInput = 2 }
 
-    static nint _display, _registry, _notifier, _seat, _threshold, _anyInput;
+    static nint _display, _registry, _notifier, _seat, _anyInput;
     static Wl.Interface* _notificationIface, _notifierIface;
     static readonly nint* RegistryListener = (nint*)NativeMemory.Alloc(2, (nuint)sizeof(nint));
     static readonly nint* NotificationListener = (nint*)NativeMemory.Alloc(2, (nuint)sizeof(nint));
@@ -24,7 +24,7 @@ internal static unsafe class Wayland
     {
         _on = on;
         try { _display = Wl.wl_display_connect(0); }
-        catch (DllNotFoundException) { Diag.Write("wayland_unavailable"); return false; }
+        catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException) { Diag.Write("wayland_unavailable"); return false; }
         if (_display == 0) return false;
         DescribeInterfaces();
         RegistryListener[0] = (nint)(delegate* unmanaged<nint, nint, uint, nint, uint, void>)&OnGlobal;
@@ -41,7 +41,7 @@ internal static unsafe class Wayland
             _display = 0;
             return false;
         }
-        _threshold = Notification(thresholdMs, Watch.Threshold);
+        Notification(thresholdMs, Watch.Threshold);
         Wl.wl_display_flush(_display);
         return true;
     }
@@ -73,7 +73,8 @@ internal static unsafe class Wayland
     public static int BeforePoll()
     {
         if (_display == 0) return -1;
-        while (Wl.wl_display_prepare_read(_display) != 0) Wl.wl_display_dispatch_pending(_display);
+        while (Wl.wl_display_prepare_read(_display) != 0)
+            if (Wl.wl_display_dispatch_pending(_display) < 0) Lost();
         _reading = true;
         Wl.wl_display_flush(_display);
         return Wl.wl_display_get_fd(_display);
@@ -84,12 +85,14 @@ internal static unsafe class Wayland
         if (!_reading) return;
         _reading = false;
         if (!readable) Wl.wl_display_cancel_read(_display);
-        else if (Wl.wl_display_read_events(_display) < 0)
-        {
-            Diag.Write("wayland_connection_lost");
-            Environment.Exit(3);
-        }
-        Wl.wl_display_dispatch_pending(_display);
+        else if (Wl.wl_display_read_events(_display) < 0) Lost();
+        if (Wl.wl_display_dispatch_pending(_display) < 0) Lost();
+    }
+
+    static void Lost()
+    {
+        Diag.Write("wayland_connection_lost");
+        Environment.Exit(3);
     }
 
     static nint Bind(nint registry, uint name, Wl.Interface* iface, uint version)

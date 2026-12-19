@@ -311,30 +311,34 @@ test('the capture service runs the real Linux helper and records the window in f
   }
 })
 
-/** Starts the helper on a Wayland desktop and checks what every Wayland session shares: no window, ever. */
-async function waylandHelper(env: NodeJS.ProcessEnv) {
-  const helper = run(HELPER, ['--heartbeat-s', '1', '--idle-threshold-s', '2', '--reconcile-s', '1'], env)
+/** Starts the helper on a Wayland desktop; ready and end check what every Wayland session shares: no window, ever. */
+function waylandHelper(env: NodeJS.ProcessEnv, reconcileS: number) {
+  const helper = run(HELPER, ['--heartbeat-s', '1', '--idle-threshold-s', '2', '--reconcile-s', String(reconcileS)], env)
   const lines = linesOf(helper)
   const has = (pred: (l: Line) => boolean, what: string) => until(() => lines().some(pred), 15_000, () => `no ${what}:\n${helper.out()}${helper.err()}`)
-  await has((l) => l.kind === 'heartbeat', 'heartbeat')
-  const heartbeat = lines().find((l) => l.kind === 'heartbeat')!
-  assert.ok(heartbeat.kind === 'heartbeat')
-  assert.deepEqual(heartbeat.obs.registrations, { focus: false, session: true, power: true }, 'no window to follow, the lock and sleep in place')
-  assert.match(helper.err(), /^wayland_session=/m)
+  const ready = async () => {
+    await has((l) => l.kind === 'heartbeat', 'heartbeat')
+    const heartbeat = lines().find((l) => l.kind === 'heartbeat')!
+    assert.ok(heartbeat.kind === 'heartbeat')
+    assert.deepEqual(heartbeat.obs.registrations, { focus: false, session: true, power: true }, 'no window to follow, the lock and sleep in place')
+    assert.match(helper.err(), /^wayland_session=/m)
+  }
   const end = async () => {
     assert.ok(lines().every((l) => l.kind !== 'focus'), 'no window is reported under Wayland')
     helper.proc.stdin!.write('{"op":"shutdown"}\n')
     assert.deepEqual(await Promise.race([helper.closed, sleep(5000).then(() => 'timeout')]), { code: 0, signal: null })
     assert.equal(lines().at(-1)?.kind, 'bye')
   }
-  return { helper, lines, has, end }
+  return { helper, lines, has, ready, end }
 }
 
 test('on GNOME under Wayland, the real helper reports idle and the display from GNOME, and the lock and sleep from logind', { skip, timeout: 90_000 }, async () => {
   assert.ok(existsSync(HELPER), `no published helper at ${HELPER}`)
   const w = await gnome()
-  const h = await waylandHelper(w.env)
+  // No reconcile during the test, so each change below can only have come from its signal.
+  const h = waylandHelper(w.env, 600)
   try {
+    await h.ready()
     const { lines, has } = h
     await has((l) => l.kind === 'input' && l.obs.snapshot, 'input snapshot')
     assert.ok(lines().some((l) => l.kind === 'power' && l.source === 'mutter' && l.obs.state === 'display_on' && l.obs.snapshot))
@@ -346,9 +350,12 @@ test('on GNOME under Wayland, the real helper reports idle and the display from 
     w.idle(0, 8)
     await has((l) => l.kind === 'input' && l.obs.state === 'active' && !l.obs.snapshot, 'active on the next input')
     w.powerSave(3)
-    await has((l) => l.kind === 'power' && l.obs.state === 'display_off', 'the display off')
+    await has((l) => l.kind === 'power' && l.obs.state === 'display_off' && !l.obs.snapshot, 'the display off')
     w.powerSave(0)
     await has((l) => l.kind === 'power' && l.obs.state === 'display_on' && !l.obs.snapshot, 'the display on')
+    w.powerSave(-1)
+    await has((l) => l.kind === 'power' && l.obs.state === 'display_unknown', 'the display unknown')
+    assert.ok(lines().every((l) => l.kind !== 'power' || l.obs.state !== 'display_unknown' || l.obs.snapshot), 'a display that cannot be read is only ever a snapshot')
     w.lock(true)
     await has((l) => l.kind === 'session' && l.obs.state === 'locked', 'locked')
     w.lock(false)
@@ -367,8 +374,9 @@ test('on GNOME under Wayland, the real helper reports idle and the display from 
 test('on a Wayland desktop with the idle protocol (sway), the real helper reports idle from the compositor', { skip, timeout: 90_000 }, async () => {
   assert.ok(existsSync(HELPER), `no published helper at ${HELPER}`)
   const w = await sway()
-  const h = await waylandHelper(w.env)
+  const h = waylandHelper(w.env, 1)
   try {
+    await h.ready()
     const { lines, has } = h
     await has((l) => l.kind === 'input' && l.obs.snapshot, 'input snapshot')
     assert.ok(lines().some((l) => l.kind === 'power' && l.obs.state === 'display_unknown' && l.obs.snapshot), 'sway\'s display state is not read')

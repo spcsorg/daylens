@@ -8,7 +8,7 @@ import { Button } from '../../ui/controls.tsx'
 import { Icon } from '../../ui/Icon.tsx'
 import { useToast } from '../../ui/overlays.tsx'
 import { AppIcon } from '../../ui/records.tsx'
-import { errorText, seesNoWindows } from '../../ui/status.tsx'
+import { errorText, NO_WINDOWS, seesNoWindows } from '../../ui/status.tsx'
 import { KeyForm, useOpenPrivacy } from '../settings/AiTab.tsx'
 import { Welcome, type WelcomeAuth } from './Welcome.tsx'
 import './onboarding.css'
@@ -164,7 +164,7 @@ function NoWindows({ onDone }: { onDone: () => void }) {
     <div className="onboarding">
       <div className="onboarding-col">
         <h1>Daylens can’t see your apps in this session</h1>
-        <p className="lead">Wayland doesn’t let Daylens see which app is in front, so your days stay empty. To record your apps, log out and choose an Xorg session.</p>
+        <p className="lead">{NO_WINDOWS}</p>
         <div className="ob-actions">
           <Button
             kind="primary"

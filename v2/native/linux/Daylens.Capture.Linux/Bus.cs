@@ -15,8 +15,9 @@ internal sealed unsafe class Bus
         nint bus;
         try { if ((system ? SdBus.sd_bus_open_system(&bus) : SdBus.sd_bus_open_user(&bus)) < 0) return null; }
         catch (DllNotFoundException) { Diag.Write("sd_bus_unavailable"); return null; }
-        // A desktop service that stops answering holds the main loop no longer than this.
-        SdBus.sd_bus_set_method_call_timeout(bus, 2_000_000);
+        // A desktop service that stops answering holds the main loop no longer than this (systemd 240 and later).
+        try { SdBus.sd_bus_set_method_call_timeout(bus, 2_000_000); }
+        catch (EntryPointNotFoundException) { Diag.Write("sd_bus_timeout_unavailable"); }
         return new Bus(bus);
     }
 

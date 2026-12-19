@@ -52,12 +52,14 @@ internal sealed class GnomeIdle : IIdleSource
 /// The Wayland protocol's two events, turned into an idle time the shared scheduler can use.
 internal sealed class WaylandIdle(long thresholdMs) : IIdleSource
 {
-    IdleEstimate _estimate = new(thresholdMs, Clock.AwakeUs() / 1000);
+    IdleEstimate _estimate = IdleEstimate.Start(thresholdMs, Clock.AwakeUs() / 1000);
 
     public string Source => "ext_idle";
     public long? IdleMs() => _estimate.IdleMs(Clock.AwakeUs() / 1000);
     public void Arm(long valueMs, bool rising) => Wayland.WatchAnyInput(!rising);
     public void Disarm() => Wayland.WatchAnyInput(false);
+
+    public void Woke() => _estimate = _estimate.Woke(Clock.AwakeUs() / 1000);
 
     public void Saw(Wayland.Watch watch, bool idled)
     {

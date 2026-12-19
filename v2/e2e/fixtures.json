@@ -60,10 +60,10 @@
   "onboarding": {
     "permission": ["Let Daylens see your windows", "Windows and their titles", "Allowed"],
     "morning": ["Your day so far", "Tuesday, 4 March", "Hours appear here from now on.", "Hourly summaries and Ask Daylens", "Read the privacy policy"],
-    "wayland": ["Daylens can’t see your apps in this session", "Wayland doesn’t let Daylens see which app is in front, so your days stay empty."],
+    "wayland": ["Daylens can’t see your apps in this session", "Daylens can’t see which app is in front in this session, so your days stay empty. Wayland sessions keep it hidden. If your desktop offers an Xorg session when you sign in, Daylens records your apps there."],
     "recovery": ["Turn on Daylens in the list", "Drag Daylens into the list", "Already on? Remove Daylens from the list, then add it again."]
   },
-  "wayland_notice": "Daylens can’t see which app is in front in a Wayland session, so your days stay empty. To record your apps, log out and choose an Xorg session.",
+  "wayland_notice": "Daylens can’t see which app is in front in this session, so your days stay empty. Wayland sessions keep it hidden. If your desktop offers an Xorg session when you sign in, Daylens records your apps there.",
   "tray": {
     "hour": "5 PM",
     "recording": ["Pause for 1 hour", "Pause until tomorrow", "Pause until I resume", "Delete the last 10 minutes", "Open Today", "Search…", "Quit Daylens"],

@@ -69,7 +69,7 @@ export function seesNoWindows(shell: ShellState | null): boolean {
   return shell?.platform === 'linux' && shell.helper.windows === false
 }
 
-export const NO_WINDOWS = 'Daylens can’t see which app is in front in a Wayland session, so your days stay empty. To record your apps, log out and choose an Xorg session.'
+export const NO_WINDOWS = 'Daylens can’t see which app is in front in this session, so your days stay empty. Wayland sessions keep it hidden. If your desktop offers an Xorg session when you sign in, Daylens records your apps there.'
 
 export function recordingState(shell: ShellState | null, rec: RecordingView | null): RecordingState {
   if (shell && (shell.capture === 'failed' || shell.capture_error === 'another_writer')) return 'stopped'

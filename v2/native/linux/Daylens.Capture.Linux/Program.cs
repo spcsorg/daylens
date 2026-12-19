@@ -240,6 +240,8 @@ internal static unsafe class Program
         var now = Clock.AwakeUs() / 1000;
         _registrations.Lost(RegistrationRetry.Source.Session, now);
         _registrations.Lost(RegistrationRetry.Source.Power, now);
+        // A wake would have come on that bus; this code running is the machine awake.
+        if (_asleep) Woke();
         RetryRegistrations();
     }
 
@@ -247,7 +249,7 @@ internal static unsafe class Program
 
     static void Snapshot()
     {
-        Emit("power", _x != 0 ? "dpms" : "mutter", Obs.Power(_watch.SnapshotDisplay(DisplayState()), snapshot: true));
+        Emit("power", _x != 0 ? "dpms" : Gnome.Connection is not null ? "mutter" : "helper", Obs.Power(_watch.SnapshotDisplay(DisplayState()), snapshot: true));
         _session = Logind.ReadSession();
         var state = Sessions.State(_session);
         _watch.NoteLock(state);
@@ -270,6 +272,9 @@ internal static unsafe class Program
             Emit("session", "reconcile", Obs.Session(state, true));
         }
         if (_x != 0) Focus(FocusTrigger.Reconcile);
+        // An idle watch can be missed too, and under Wayland the desktop's idle monitor may not have answered at login.
+        if (_idleSource is null && _x == 0) OpenDesktopIdle();
+        if (!_locked && !_asleep) CheckIdle();
     }
 
     // --- logind ---------------------------------------------------------------------------------------------------
@@ -288,14 +293,21 @@ internal static unsafe class Program
     static void Sleep(bool start)
     {
         Emit("power", "logind", Obs.Power(start ? "sleep" : "resume"));
-        _asleep = start;
-        if (start) ArmIdle();
-        else
+        if (start)
         {
-            _idle.Reset();
-            _idle.MarkResume(Clock.MonoUs());
-            CheckIdle();
+            _asleep = true;
+            ArmIdle();
         }
+        else Woke();
+    }
+
+    static void Woke()
+    {
+        _asleep = false;
+        _idle.Reset();
+        _idle.MarkResume(Clock.MonoUs());
+        (_idleSource as WaylandIdle)?.Woke();
+        CheckIdle();
     }
 
     // While the screen is locked or the machine asleep, idle is not watched; the first check after reports it.
@@ -350,7 +362,8 @@ internal static unsafe class Program
 
     static void DisplayChanged()
     {
-        if (_watch.ReadDisplay(DisplayState()) is { } display) Emit("power", "mutter", Obs.Power(display));
+        // A state that could not be read is only ever a snapshot.
+        if (_watch.ReadDisplay(DisplayState()) is { } display) Emit("power", "mutter", Obs.Power(display, snapshot: display == "display_unknown"));
     }
 
     // --- X11: the window in front ---------------------------------------------------------------------------------
