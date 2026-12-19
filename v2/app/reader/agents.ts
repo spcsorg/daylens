@@ -1,6 +1,6 @@
 // The agent sessions a person drove today, and any from the last day still unfinished, from the record's agent tables,
 // with the status and pickup note get_agent_work gives, and what each committed.
-import { agentName, clientName, pickupNote, sessionStates, type SessionState } from '../../retrieval/agentStatus.ts'
+import { agentName, changesAt, clientName, pickupNote, sessionStates, type SessionState } from '../../retrieval/agentStatus.ts'
 import { sessionCommits, type Shipped } from '../../retrieval/commits.ts'
 import type { AgentSessionWork } from '../../retrieval/reader.ts'
 import type { AgentSessionRow, AgentsResults } from '../shared/agents.ts'
@@ -22,6 +22,7 @@ function sessions({ record, finder }: Sources, now: number): { s: AgentSessionWo
 export const agents: Handlers<{ q: 'agents' }> = {
   agents: (src) => {
     const now = src.record.now()
+    const midnight = startOf(dateOf(now), 1)
     return (
       sessions(src, now)
         ?.map(({ s, st }): AgentSessionRow => ({
@@ -36,6 +37,8 @@ export const agents: Handlers<{ q: 'agents' }> = {
           until_ms: st.until_wall_ms,
           last_ms: st.last_activity_wall_ms,
           note: pickupNote(s, st, now),
+          // A finished session leaves at midnight, and each of its turns, with its commits, once past the last day.
+          changes_ms: Math.min(changesAt(st, now) ?? Infinity, st.status === 'finished' ? midnight : Infinity, Math.min(...s.turns.map((t) => t.end_wall_ms)) + DAY_MS + 1),
         }))
         .sort((a, b) => b.last_ms - a.last_ms) ?? null
     )

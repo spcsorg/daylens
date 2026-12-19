@@ -30,9 +30,9 @@ export const act = (a: Action) => bridge.action(a)
 
 /**
  * A query that refetches when the record changes. `live` also refetches on new activity (screens that show today).
- * Keeps the last result while a new one loads, so switching never flashes empty.
+ * Keeps the last result while a new one loads, so switching never flashes empty. `at` also refetches at that time.
  */
-export function useQuery<K extends Query['q']>(q: Extract<Query, { q: K }> | null, opts: { live?: boolean } = {}): { data: QueryResult[K] | null; error: string | null; refetch: () => void; current: boolean } {
+export function useQuery<K extends Query['q']>(q: Extract<Query, { q: K }> | null, opts: { live?: boolean; at?: number } = {}): { data: QueryResult[K] | null; error: string | null; refetch: () => void; current: boolean } {
   const [data, setData] = useState<QueryResult[K] | null>(null)
   const [answered, setAnswered] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -73,6 +73,17 @@ export function useQuery<K extends Query['q']>(q: Extract<Query, { q: K }> | nul
       document.removeEventListener('visibilitychange', onVisible)
     }
   }, [run, opts.live])
+  useEffect(() => {
+    if (opts.at === undefined) return
+    const t = setTimeout(
+      () => {
+        if (document.hidden) stale.current = true
+        else run()
+      },
+      Math.max(0, opts.at - Date.now()),
+    )
+    return () => clearTimeout(t)
+  }, [run, opts.at])
   return { data, error, refetch: run, current: answered === key }
 }
 

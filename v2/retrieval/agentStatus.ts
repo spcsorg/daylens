@@ -49,6 +49,13 @@ export function sessionStates(sessions: readonly AgentSessionWork[], now: number
   return out
 }
 
+/** When the state changes with nothing new recorded: a working session stalls, a usage limit resets. */
+export function changesAt(st: SessionState, now: number): number | null {
+  if (st.status === 'working') return st.last_activity_wall_ms + STALLED_AFTER_MS
+  if (st.status === 'usage_limit' && st.until_wall_ms !== null && st.until_wall_ms > now) return st.until_wall_ms
+  return null
+}
+
 const AGENT_NAMES: Record<string, string> = { claude_code: 'Claude Code', codex: 'Codex' }
 
 // The client names these agents write, as seen in their logs.
