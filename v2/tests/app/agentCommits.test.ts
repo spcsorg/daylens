@@ -11,6 +11,7 @@ import Database from 'better-sqlite3'
 import { agents, shipped } from '../../app/reader/agents.ts'
 import { Reader } from '../../app/reader/queries.ts'
 import { AgentStore } from '../../capture/agents/store.ts'
+import { handleControl } from '../../capture/control.ts'
 import type { AgentRecord } from '../../capture/agents/types.ts'
 import { DB_FILE } from '../../capture/store.ts'
 import { sessionCommits } from '../../retrieval/commits.ts'
@@ -18,10 +19,10 @@ import { Reader as RetrievalReader } from '../../retrieval/reader.ts'
 import { HOUR, MIN, T0, rig, tmpDir } from '../storage/support.ts'
 
 const CLAUDE = 'Co-Authored-By: Claude <noreply@anthropic.com>'
-// Git as on a fresh computer, whatever this one's own config.
+// Git as on a fresh computer, whatever this one's own config and GIT_ variables.
 const blank = path.join(tmpDir(), 'gitconfig')
 writeFileSync(blank, '')
-const ENV = { ...process.env, GIT_CONFIG_GLOBAL: blank, GIT_CONFIG_NOSYSTEM: '1' }
+const ENV = { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('GIT_'))), GIT_CONFIG_GLOBAL: blank, GIT_CONFIG_NOSYSTEM: '1' }
 
 // Runs git as a person would, each step at its own time: a commit's reflog entry is stamped with its committer date.
 function git(dir: string, at: number, ...args: string[]): void {
@@ -213,4 +214,20 @@ test('the Agents screen’s commits follow what deletion left of each session, f
   }
   for (const f of files) assert.ok(!read(path.join(f.parentPath, f.name)).includes(canary), `${f.name} holds no commit message`)
   assert.ok(existsSync(path.join(r.dir, DB_FILE)))
+})
+
+test('a session that ran on past the retention period shows only the commits still inside it', async () => {
+  const r = rig()
+  const dir = repo()
+  git(dir, T0 + HOUR, 'commit', '-q', '--allow-empty', '-m', 'Fix login')
+  git(dir, T0 + 29 * HOUR, 'commit', '-q', '--allow-empty', '-m', 'Test login')
+  new AgentStore(r.store.database).apply('claude_code', [...session('long', dir, T0, T0 + 29 * HOUR + 30 * MIN)])
+  handleControl(r.storage, { op: 'retention', id: '1', days: 1 }, () => {})
+  r.clock.t = T0 + 30 * HOUR
+  r.store.flush()
+  const db = new Database(path.join(r.dir, DB_FILE), { readonly: true })
+  const long = (await shipped({ record: new Reader(db, () => r.clock.t), finder: new RetrievalReader(db) }))!['Claude Code|long']!
+  assert.deepEqual('commits' in long && long.commits.map((c) => c.subject), ['Test login'])
+  db.close()
+  r.close()
 })

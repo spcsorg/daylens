@@ -151,19 +151,22 @@ if (values.world === 'pricing') {
   const agents = new AgentStore(store.database)
   const code = path.join(os.homedir(), 'code')
   for (const [agent, records] of agentSessions(now, code)) agents.apply(agent, records)
-  // Their folders, each commit made on its branch at its time.
+  // Their folders, each commit made on its branch at its time, with none of this computer's own git setup.
+  const env = { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('GIT_'))), GIT_CONFIG_NOSYSTEM: '1' }
+  const created = new Set<string>()
   for (const [project, branch, minsAgo, subject, claude] of values.repos ? AGENT_COMMITS : []) {
     const dir = path.join(code, project)
     const date = `@${Math.floor((now - minsAgo * MIN) / 1000)} +0000`
     const git = (...args: string[]) =>
       execFileSync('git', ['-C', dir, '-c', 'user.name=Avery Example', '-c', 'user.email=avery@example.com', '-c', 'commit.gpgsign=false', ...args], {
-        env: { ...process.env, GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date },
+        env: { ...env, GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date },
         stdio: 'ignore',
       })
     if (!existsSync(dir)) {
       mkdirSync(dir, { recursive: true })
       git('init', '-q', '-b', branch)
-    } else git('checkout', '-q', ...(execFileSync('git', ['-C', dir, 'branch', '--list', branch], { encoding: 'utf8' }) ? [branch] : ['-b', branch, 'main']))
+    } else git('checkout', '-q', ...(created.has(`${project}|${branch}`) ? [branch] : ['-b', branch, 'main']))
+    created.add(`${project}|${branch}`)
     git('commit', '-q', '--allow-empty', '-m', subject, ...(claude ? ['-m', 'Co-Authored-By: Claude <noreply@anthropic.com>'] : []))
   }
 }

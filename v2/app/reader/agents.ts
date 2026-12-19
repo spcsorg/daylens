@@ -49,14 +49,16 @@ const read = new Map<string, Promise<Shipped>>()
 /** Asynchronous, outside the reader's queries, so git never holds up a screen. */
 export async function shipped(src: Sources): Promise<AgentsResults['shipped']> {
   const now = src.record.now()
-  const list = src.record.read(() => sessions(src, now))
+  const [list, cutoff] = src.record.read(() => [sessions(src, now), src.record.cutoff() ?? -Infinity] as const)
   if (list === null) return null
   const keys = new Set<string>()
   const rows = await Promise.all(
     list.map(async ({ s, st }) => {
-      const key = JSON.stringify([s.project_dir, s.turns.map((t) => [t.start_wall_ms, t.end_wall_ms])])
+      // A turn that began before the retention period counts from where it begins.
+      const turns = s.turns.map((t) => ({ start_wall_ms: Math.max(t.start_wall_ms, cutoff), end_wall_ms: t.end_wall_ms }))
+      const key = JSON.stringify([s.project_dir, turns.map((t) => [t.start_wall_ms, t.end_wall_ms])])
       keys.add(key)
-      const p = read.get(key) ?? sessionCommits(s.project_dir, s.turns)
+      const p = read.get(key) ?? sessionCommits(s.project_dir, turns)
       read.set(key, p)
       const r = await p
       if (!('commits' in r) && read.get(key) === p) read.delete(key)

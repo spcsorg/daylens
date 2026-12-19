@@ -18,7 +18,7 @@ export type Shipped = { commits: SessionCommit[] } | { unavailable: 'git' | 'fol
 
 const AGENT = /\[bot\]|^(claude|codex)\b|noreply@anthropic\.com/i
 const LINK = /\b[a-z][\w+.-]*:\/\/\S+/gi
-const COMMIT = /^(?:commit(?: \((initial|amend)\))?|cherry-pick|revert): (.*)$/
+const COMMIT = /^(?:commit(?: \((initial|amend|cherry-pick)\))?|cherry-pick|revert): (.*)$/
 // One entry to a line: the reflog's time, its subject, the author and any co-authors, split by NUL, which no commit holds.
 const FORMAT = '%gd%x00%gs%x00%an <%ae>%x00%(trailers:key=Co-authored-by,valueonly,unfold,separator=%x00)'
 
