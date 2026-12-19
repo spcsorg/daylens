@@ -193,6 +193,14 @@ public static class IdleWatch
         idle || awaitingReturn ? (idleMs, false) : (thresholdMs, true);
 }
 
+public static class WallClock
+{
+    /// The wall clock against the boot clock, which counts through sleep: only setting the wall clock changes it.
+    public static long Offset(long wallMs, long monoUs) => wallMs - monoUs / 1000;
+
+    public static bool WasSet(long beforeMs, long afterMs) => Math.Abs(afterMs - beforeMs) >= 1000;
+}
+
 public static class Titles
 {
     public static string Decode(ReadOnlySpan<byte> bytes, bool utf8)

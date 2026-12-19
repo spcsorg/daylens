@@ -16,15 +16,17 @@ internal static unsafe class Program
     static IdleScheduler _idle = null!;
     static readonly StateWatch _watch = new();
     static readonly ConcurrentQueue<string> _ops = new();
+    static volatile bool _shutdownRequested;
     static int _heartbeatS, _idleThresholdS, _reconcileS, _wakeRead, _wakeWrite = -1, _clockFd = -1;
+    static long _wallOffsetMs;
     static Stream _stdout = null!;
 
     // X11: null when there is no X server to read (a Wayland session, or no display).
     static nint _x;
     static nuint _root, _active, _alarm, _idleCounter;
-    static nuint _netActiveWindow, _netWmName, _wmName, _netWmPid, _utf8String, _wmClientMachine, _wmClass;
+    static nuint _netActiveWindow, _netWmName, _wmName, _utf8String, _wmClientMachine, _wmClass;
     static int _syncEventBase = -1;
-    static bool _dpms;
+    static bool _dpms, _xres;
     // Window managers clear the active window for a moment while switching; nothing in front is reported once it lasts.
     const long NoneSettleMs = 300;
     static long _noneDueMs = long.MaxValue;
@@ -160,11 +162,15 @@ internal static unsafe class Program
         while ((line = stdin.ReadLine()) is not null)
         {
             var op = line.Replace(" ", "");
-            if (op.Contains("\"op\":\"shutdown\"")) Post("shutdown");
+            if (op.Contains("\"op\":\"shutdown\""))
+            {
+                _shutdownRequested = true;
+                Post("shutdown");
+            }
             else if (op.Contains("\"op\":\"snapshot\"")) Post("snapshot");
         }
         // The capture service is gone. A requested shutdown gets a moment to write bye first.
-        if (_ops.Contains("shutdown")) Thread.Sleep(2000);
+        if (_shutdownRequested) Thread.Sleep(2000);
         Environment.Exit(0);
     }
 
@@ -240,11 +246,13 @@ internal static unsafe class Program
 
     // --- clock changes --------------------------------------------------------------------------------------------
 
-    // A timer set far ahead on the wall clock, cancelled by the kernel whenever the wall clock is set.
+    // A timer set far ahead on the wall clock, cancelled by the kernel whenever the wall clock is set, and on every
+    // resume, which moves the wall clock and the boot clock together.
     static void OpenClockWatch()
     {
         _clockFd = Libc.timerfd_create(Libc.CLOCK_REALTIME, 0);
         if (_clockFd < 0) { Diag.Write("clock_watch_failed"); return; }
+        _wallOffsetMs = WallClock.Offset(Clock.WallMs(), Clock.MonoUs());
         ArmClockWatch();
     }
 
@@ -257,7 +265,12 @@ internal static unsafe class Program
     static void ClockChanged()
     {
         ulong expirations;
-        if (Libc.read(_clockFd, &expirations, 8) < 0 && Marshal.GetLastPInvokeError() == Libc.ECANCELED) Emit("clock", "timerfd", Obs.Clock("time_changed"));
+        if (Libc.read(_clockFd, &expirations, 8) < 0 && Marshal.GetLastPInvokeError() == Libc.ECANCELED)
+        {
+            var offset = WallClock.Offset(Clock.WallMs(), Clock.MonoUs());
+            if (WallClock.WasSet(_wallOffsetMs, offset)) Emit("clock", "timerfd", Obs.Clock("time_changed"));
+            _wallOffsetMs = offset;
+        }
         ArmClockWatch();
     }
 
@@ -265,7 +278,8 @@ internal static unsafe class Program
 
     static void OpenX()
     {
-        if (Environment.GetEnvironmentVariable("XDG_SESSION_TYPE") == "wayland") { Diag.Write("wayland_session"); return; }
+        // Under Wayland, DISPLAY is XWayland, which sees only the windows of X apps.
+        if (Environment.GetEnvironmentVariable("XDG_SESSION_TYPE") == "wayland" || Environment.GetEnvironmentVariable("WAYLAND_DISPLAY") is { Length: > 0 }) { Diag.Write("wayland_session"); return; }
         try { _x = X.XOpenDisplay(0); }
         catch (DllNotFoundException) { Diag.Write("x11_unavailable"); return; }
         if (_x == 0) { Diag.Write("x11_open_failed"); return; }
@@ -275,13 +289,19 @@ internal static unsafe class Program
         _netActiveWindow = X.XInternAtom(_x, "_NET_ACTIVE_WINDOW", 0);
         _netWmName = X.XInternAtom(_x, "_NET_WM_NAME", 0);
         _wmName = X.XInternAtom(_x, "WM_NAME", 0);
-        _netWmPid = X.XInternAtom(_x, "_NET_WM_PID", 0);
         _utf8String = X.XInternAtom(_x, "UTF8_STRING", 0);
         _wmClientMachine = X.XInternAtom(_x, "WM_CLIENT_MACHINE", 0);
         _wmClass = X.XInternAtom(_x, "WM_CLASS", 0);
         X.XSelectInput(_x, _root, (nint)X.PropertyChangeMask);
-        _dpms = Xext.DPMSQueryExtension(_x, out _, out _) != 0;
-        OpenIdle();
+        try { _xres = XRes.XResQueryExtension(_x, out _, out _) != 0; }
+        catch (DllNotFoundException) { }
+        if (!_xres) Diag.Write("xres_unavailable");
+        try
+        {
+            _dpms = Xext.DPMSQueryExtension(_x, out _, out _) != 0;
+            OpenIdle();
+        }
+        catch (DllNotFoundException) { Diag.Write("xext_unavailable"); }
     }
 
     // A window can close between its event and its read; that read fails and the next event corrects it.
@@ -338,7 +358,7 @@ internal static unsafe class Program
     {
         var time = Clock.Now();
         var active = Cardinal(_root, _netActiveWindow) is long w ? (nuint)w : 0;
-        if (active == 0 && asked is null && !settled && _app is { IdentityState: not IdentityState.None })
+        if (active == 0 && asked is not FocusTrigger.Snapshot && !settled && _app is { IdentityState: not IdentityState.None })
         {
             if (_noneDueMs == long.MaxValue) _noneDueMs = Clock.AwakeUs() / 1000 + NoneSettleMs;
             return;
@@ -361,8 +381,7 @@ internal static unsafe class Program
             // WM_CLASS is the instance name and the class name, each ending in a NUL.
             var cls = Property(active, _wmClass, out _, out _) is { } c ? System.Text.Encoding.Latin1.GetString(c).Split('\0') : [];
             static string? Part(string[] parts, int i) => i < parts.Length && parts[i].Length > 0 ? parts[i] : null;
-            var pid = Cardinal(active, _netWmPid) is long p && p > 0 && p <= int.MaxValue ? (int?)p : null;
-            app = _resolver.Resolve(pid, Text(active, _wmClientMachine), Part(cls, 1), Part(cls, 0));
+            app = _resolver.Resolve(Pid(active), Text(active, _wmClientMachine), Part(cls, 1), Part(cls, 0));
             window = WindowInfo.Read($"0x{active:x}", Title(active));
         }
         FocusTrigger? trigger = asked switch
@@ -377,6 +396,21 @@ internal static unsafe class Program
         _app = app;
         _window = window;
         Emit("focus", t == FocusTrigger.Reconcile ? "reconcile" : "x11", Obs.Focus(t, app, window), time);
+    }
+
+    // Not _NET_WM_PID, which a sandboxed app (Flatpak) sets from inside its own process namespace.
+    static int? Pid(nuint window)
+    {
+        if (!_xres) return null;
+        var spec = new XRes.ClientIdSpec { Client = window, Mask = XRes.PidMask };
+        if (XRes.XResQueryClientIds(_x, 1, &spec, out var count, out var ids) != 0) return null; // Success is 0
+        try
+        {
+            for (var i = 0; i < count; i++)
+                if (ids[i].Spec.Mask == XRes.PidMask && XRes.XResGetClientPid(&ids[i]) is > 0 and var pid) return pid;
+            return null;
+        }
+        finally { XRes.XResClientIdsDestroy(count, ids); }
     }
 
     static string? DisplayState()
@@ -434,5 +468,7 @@ internal static unsafe class Program
         if (_alarm == 0) _alarm = Xext.XSyncCreateAlarm(_x, Xext.AllAlarmFields, &attrs);
         else Xext.XSyncChangeAlarm(_x, _alarm, Xext.AllAlarmFields, &attrs);
         X.XFlush(_x);
+        // Input after the read and before the alarm was set has already brought the counter below it, so it never fires.
+        if (!rising && IdleMs() < value) CheckIdle();
     }
 }

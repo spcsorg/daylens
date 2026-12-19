@@ -119,14 +119,16 @@ internal static unsafe class Logind
     static int OnSleep(nint message, nint userdata, SdBus.Error* error)
     {
         int start;
-        if (SdBus.sd_bus_message_read_basic(message, (byte)'b', &start) >= 0) _onSleep?.Invoke(start != 0);
+        try { if (SdBus.sd_bus_message_read_basic(message, (byte)'b', &start) >= 0) _onSleep?.Invoke(start != 0); }
+        catch { Diag.Write("logind_callback_failed"); }
         return 0;
     }
 
     [UnmanagedCallersOnly]
     static int OnProperties(nint message, nint userdata, SdBus.Error* error)
     {
-        _onSession?.Invoke();
+        try { _onSession?.Invoke(); }
+        catch { Diag.Write("logind_callback_failed"); }
         return 0;
     }
 }

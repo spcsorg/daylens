@@ -58,7 +58,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends xvfb openbox xdotool xterm x11-utils dbus python3-dbusmock
+          sudo apt-get install -y --no-install-recommends xvfb openbox xdotool xterm x11-utils libxres1 dbus python3-dbusmock
           dotnet publish native/linux/Daylens.Capture.Linux -c Release -r linux-x64 -o native/linux/publish
       - run: npm test
       - name: Swift helper tests
@@ -69,7 +69,9 @@ jobs:
         run: dotnet test native/windows/Daylens.Capture.sln
       - name: Linux helper tests
         if: runner.os == 'Linux'
-        run: dotnet test native/linux/Daylens.Capture.Linux.Tests/Daylens.Capture.Linux.Tests.csproj
+        run: |
+          dotnet test native/linux/Daylens.Capture.Linux.Tests/Daylens.Capture.Linux.Tests.csproj
+          dotnet test native/windows/Daylens.Capture.Core.Tests/Daylens.Capture.Core.Tests.csproj
       - name: Linux helper builds for arm64
         if: runner.os == 'Linux'
         run: dotnet publish native/linux/Daylens.Capture.Linux -c Release -r linux-arm64 -o native/linux/publish-arm64

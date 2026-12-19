@@ -159,6 +159,15 @@ public class StateTests
     }
 
     [Fact]
+    public void A_resume_is_not_a_clock_change_but_setting_the_clock_is()
+    {
+        var before = WallClock.Offset(1_797_000_000_000, 5_000_000_000);
+        Assert.False(WallClock.WasSet(before, WallClock.Offset(1_797_003_600_000, 8_600_000_000)), "an hour asleep moves both clocks");
+        Assert.True(WallClock.WasSet(before, WallClock.Offset(1_797_003_600_000, 5_000_000_000)), "the wall clock set an hour ahead");
+        Assert.False(WallClock.WasSet(before, WallClock.Offset(1_797_000_000_400, 5_000_000_000)), "under a second is drift being corrected");
+    }
+
+    [Fact]
     public void A_title_is_read_as_utf8_or_latin1_without_trailing_nuls()
     {
         Assert.Equal("Café — notes", Titles.Decode(Encoding.UTF8.GetBytes("Café — notes\0"), utf8: true));

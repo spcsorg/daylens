@@ -2,17 +2,18 @@ using Daylens.Capture.Core;
 
 namespace Daylens.Capture.Linux;
 
-/// Names the app that owns a window: its process from _NET_WM_PID, its executable from /proc, its Flatpak or snap
+/// Names the app that owns a window: its process (from the X server), its executable from /proc, its Flatpak or snap
 /// identity, its name from its desktop entry, and the web engine it ships.
 internal sealed class Resolver
 {
     readonly Dictionary<(int Pid, long Started, FileStamp Exe), Engine> _engines = new();
     DesktopIndex? _desktop;
+    bool _desktopComplete;
     long _desktopReadMs;
 
     public AppInfo Resolve(int? pid, string? clientMachine, string? wmClass, string? wmInstance)
     {
-        // A window drawn from another computer (X forwarding) names a process there.
+        // A window drawn from another computer (X forwarding) reaches the server through ssh, which is no app here.
         if (pid is not int p || (clientMachine is not null && !Proc.SameHost(clientMachine, Environment.MachineName)))
             return AppInfo.Unknown(pid, IdentityState.Unresolved);
         if (!Directory.Exists($"/proc/{p}")) return AppInfo.Unknown(p, IdentityState.Gone);
@@ -31,7 +32,8 @@ internal sealed class Resolver
         // Inside a Flatpak sandbox the path is the sandbox's own; its files are reached through the process's root.
         var files = flatpak is null ? path : $"/proc/{p}/root{exe}";
         var name = entry?.Name ?? wmClass ?? program;
-        return new AppInfo(flatpak ?? path, name, path, p, entry?.HandlesWeb == true, IdentityState.Ok, null, EngineOf(p, files));
+        // A desktop entry that could not be read may be the one that opens web links.
+        return new AppInfo(flatpak ?? path, name, path, p, entry?.HandlesWeb == true || !_desktopComplete, IdentityState.Ok, null, EngineOf(p, files));
     }
 
     Engine EngineOf(int pid, string exe)
@@ -79,19 +81,28 @@ internal sealed class Resolver
             .Select(d => Path.Combine(d, "applications")).Append("/var/lib/snapd/desktop/applications").Distinct();
         var entries = new List<DesktopEntry>();
         var seen = new HashSet<string>();
+        var complete = true;
         foreach (var dir in dirs)
         {
-            IEnumerable<string> files;
-            try { files = Directory.EnumerateFiles(dir, "*.desktop", SearchOption.AllDirectories).Take(5000).ToList(); }
-            catch { continue; }
+            List<string> files;
+            try { files = Directory.EnumerateFiles(dir, "*.desktop", SearchOption.AllDirectories).Take(5001).ToList(); }
+            catch (DirectoryNotFoundException) { continue; }
+            catch { complete = false; continue; }
+            if (files.Count > 5000) (complete, files) = (false, files[..5000]);
             foreach (var file in files)
             {
                 var id = DesktopEntries.IdOf(dir, file);
                 // The first folder with an ID wins, as the desktop entry spec says.
                 if (!seen.Add(id)) continue;
-                if (Read(file) is { } text && DesktopEntries.Parse(id, text) is { } e) entries.Add(e);
+                string text;
+                try { text = File.ReadAllText(file); }
+                catch (FileNotFoundException) { continue; } // a dangling link, or removed since the listing
+                catch { complete = false; continue; }
+                if (DesktopEntries.Parse(id, text) is { } e) entries.Add(e);
             }
         }
+        _desktopComplete = complete;
+        if (!complete) Diag.Write("desktop_entries_incomplete");
         return new DesktopIndex(entries);
     }
 

@@ -76,7 +76,7 @@ The app picks the helper for the platform it runs on (`v2/app/main/helperPath.ts
 
 | Signal | Windows | macOS | Linux |
 |---|---|---|---|
-| Front app | Foreground-change events and limited process queries; hosted Store apps resolved to the real app | Front application | X11 active window, its process from `_NET_WM_PID` and `/proc`; on Wayland, see below |
+| Front app | Foreground-change events and limited process queries; hosted Store apps resolved to the real app | Front application | X11 active window, its process from the X server (X-Resource) and `/proc`; on Wayland, see below |
 | Window title | Window text and title-change events, no permission needed | Accessibility permission | X11 window name (`_NET_WM_NAME`, else `WM_NAME`); on Wayland, see below |
 | Browser page | See [Browsers](#browsers) | See [Browsers](#browsers) | See [Browsers](#browsers) |
 | Idle | Time since last input | Time since last input | X11 idle time from the XSync `IDLETIME` counter; on Wayland, see below |
@@ -94,11 +94,11 @@ No keystrokes are captured on any platform. Screen images and audio are captured
 
 The Linux helper (`v2/native/linux`) is a .NET program that shares the protocol and engine code with the Windows helper (`Daylens.Capture.Core`).
 
-- **Window in front (X11).** It follows the window manager's `_NET_ACTIVE_WINDOW` and the window's title. The app comes from the window's `_NET_WM_PID`: its executable from `/proc`, a Flatpak ID from the sandbox's `.flatpak-info`, and its name, and whether it opens web links, from its desktop entry. A window drawn from another computer (X forwarding) has no app. While the window manager switches windows it clears the active window for a moment; nothing in front is reported only once that lasts 300 ms.
+- **Window in front (X11).** It follows the window manager's `_NET_ACTIVE_WINDOW` and the window's title. The app comes from the process the X server sees on the window's connection (the X-Resource extension; `_NET_WM_PID` is not used, since a Flatpak app sets it from inside its own process namespace): its executable from `/proc`, a Flatpak ID from the sandbox's `.flatpak-info`, and its name, and whether it opens web links, from its desktop entry. When a desktop entry can't be read, every app counts as opening web links, so no list can keep its titles. A window drawn from another computer (X forwarding) has no app. Without X-Resource, no app is named. While the window manager switches windows it clears the active window for a moment; nothing in front is reported only once that lasts 300 ms.
 - **Browser engine.** Found from the files beside the executable, as on Windows, or, for a program in a shared folder such as `/usr/bin`, from the libraries its file names.
 - **Idle (X11).** The XSync `IDLETIME` counter with alarms, so the helper wakes only when the threshold is crossed or input returns.
 - **Lock, sleep and wake.** logind on the system bus: the session's `LockedHint` and `Active`, and `PrepareForSleep`.
-- **Wayland.** **Not built yet.** The helper reads no window, title or idle time there; lock, sleep and wake still work. Idle and lock through the desktop's own interfaces come next, then Settings explains what isn't recorded.
+- **Wayland.** **Not built yet.** A Wayland session (`XDG_SESSION_TYPE` or `WAYLAND_DISPLAY`) gets no X connection, since XWayland sees only X apps. The helper still reports lock, sleep and wake, but it can't read the display there, and the service records nothing while the display is unknown. Idle, lock and the display through the desktop's own interfaces come next, then Settings explains what isn't recorded.
 - **Package.** **Not built yet.** A nightly `.deb` for x64 and arm64.
 
 ### Browsers

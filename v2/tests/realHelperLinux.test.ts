@@ -4,7 +4,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
-import { existsSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import Database from 'better-sqlite3'
@@ -16,8 +16,11 @@ import { tempDir } from './support/tmp.ts'
 const V2 = fileURLToPath(new URL('..', import.meta.url))
 const HELPER = helperPath('linux', false, V2, '') ?? ''
 const SERVICE = fileURLToPath(new URL('../capture/service.ts', import.meta.url))
-const TOOLS = ['Xvfb', 'openbox', 'xdotool', 'xterm', 'xprop', 'dbus-daemon', 'python3']
-const missing = process.platform === 'linux' ? TOOLS.filter((t) => spawnSync('sh', ['-c', `command -v ${t}`]).status !== 0) : []
+const TOOLS = ['Xvfb', 'openbox', 'xdotool', 'xterm', 'xprop', 'dbus-daemon', 'unshare']
+const missing = process.platform !== 'linux' ? [] : [
+  ...TOOLS.filter((t) => spawnSync('sh', ['-c', `command -v ${t}`]).status !== 0),
+  ...(spawnSync('python3', ['-c', 'import dbusmock']).status === 0 ? [] : ['python3-dbusmock']),
+]
 const skip =
   process.platform !== 'linux' ? 'the Linux helper runs only on Linux'
   : !process.env.CI && !existsSync(HELPER) ? 'the Linux helper is not published (README)'
@@ -80,6 +83,8 @@ async function world() {
   }, 10_000, () => `the logind stand-in did not start: ${logind.err()}`)
   mock(`obj("/org/freedesktop/login1").AddSession("c1", "seat0", dbus.UInt32(${process.getuid!()}), "tester", True, dbus_interface="org.freedesktop.DBus.Mock")`)
   const window = (title: string) => procs.push(run('xterm', ['-T', title, '-e', 'sleep', '600'], env).proc)
+  // As a Flatpak app runs: in its own process namespace, where the process ID it puts on its window means nothing outside.
+  const sandboxed = (title: string) => procs.push(run('unshare', ['--user', '--map-current-user', '--pid', '--fork', 'xterm', '-T', title, '-e', 'sleep', '600'], env).proc)
   const xdotool = (...args: string[]) => {
     const r = spawnSync('xdotool', args, { env, encoding: 'utf8' })
     if (r.status !== 0) throw new Error(`xdotool ${args.join(' ')}: ${r.stderr}`)
@@ -87,6 +92,7 @@ async function world() {
   return {
     env,
     window,
+    sandboxed,
     xdotool,
     lock: (locked: boolean) => mock(`obj("/org/freedesktop/login1/session/c1").SetLockedHint(${locked ? 'True' : 'False'}, dbus_interface="org.freedesktop.login1.Session")`),
     sleep: (start: boolean) => mock(`obj("/org/freedesktop/login1").EmitSignal("org.freedesktop.login1.Manager", "PrepareForSleep", "b", [${start ? 'True' : 'False'}], dbus_interface="org.freedesktop.DBus.Mock")`),
@@ -115,7 +121,7 @@ test('the real Linux helper reports the window in front, idle, the lock and slee
     await has(focusOn('Pricing memo'), 'focus on the second window')
     w.xdotool('search', '--name', '^Invoice draft$', 'windowactivate', '--sync')
     // Each terminal is its own process, so the app changes with the window.
-    await until(() => lines().filter(focusOn('Invoice draft')).length === 2, 15_000, () => `no focus back on the first window:\n${helper.out()}`)
+    await until(() => lines().filter(focusOn('Invoice draft')).length >= 2, 15_000, () => `no focus back on the first window:\n${helper.out()}`)
     assert.ok(lines().every((l) => l.kind !== 'focus' || l.obs.trigger === 'snapshot' || l.obs.app.identity_state === 'ok'), 'no moment with nothing in front while switching')
     w.xdotool('search', '--name', '^Invoice draft$', 'set_window', '--name', 'Invoice draft, final')
     await has((l) => focusOn('Invoice draft, final')(l) && l.obs.trigger === 'title_changed', 'the renamed title')
@@ -127,6 +133,15 @@ test('the real Linux helper reports the window in front, idle, the lock and slee
     assert.equal(focus.obs.app.engine, 'none', 'a program in /usr/bin that loads no web engine')
     assert.equal(focus.obs.app.registered_browser, false)
     assert.match(focus.obs.window.window ?? '', /^0x[0-9a-f]+$/)
+
+    w.sandboxed('Sandboxed notes')
+    await has(focusOn('Sandboxed notes'), 'focus on the sandboxed window')
+    const sandboxed = lines().findLast(focusOn('Sandboxed notes'))!
+    assert.equal(sandboxed.obs.app.identity_state, 'ok', 'the app is its real process, not the ID it gave itself')
+    assert.equal(path.basename(sandboxed.obs.app.path ?? ''), 'xterm')
+    assert.ok((sandboxed.obs.app.pid ?? 0) > 1)
+    w.xdotool('search', '--name', '^Invoice draft, final$', 'windowactivate', '--sync')
+    await until(() => lines().findLast((l) => l.kind === 'focus')?.obs.window?.title === 'Invoice draft, final', 15_000, () => `no focus back:\n${helper.out()}`)
 
     await has((l) => l.kind === 'input' && l.obs.state === 'idle' && !l.obs.snapshot, 'idle after 2 s without input')
     w.xdotool('mousemove', '10', '10')
@@ -160,6 +175,29 @@ test('the real Linux helper reports the window in front, idle, the lock and slee
     assert.equal(helper.err().split('\n').filter(Boolean).filter((l) => !/^[a-z0-9_]+=\S+$/.test(l)).length, 0, 'stderr holds only diagnostic codes')
   } finally {
     stop(helper.proc)
+    w.close()
+  }
+})
+
+test('when the desktop entries cannot all be read, every app counts as a browser, so no list can keep its titles', { skip, timeout: 90_000 }, async () => {
+  assert.ok(existsSync(HELPER), `no published helper at ${HELPER}`)
+  const w = await world()
+  const data = tempDir('daylens-v2-linux-entries-')
+  const locked = path.join(data, 'applications')
+  mkdirSync(locked)
+  chmodSync(locked, 0)
+  w.window('Shopping list')
+  await sleep(1000)
+  const helper = run(HELPER, ['--heartbeat-s', '1'], { ...w.env, XDG_DATA_HOME: data })
+  try {
+    await until(() => helper.out().includes('Shopping list'), 15_000, () => `no focus:\n${helper.out()}${helper.err()}`)
+    const focus = helper.out().split('\n').filter(Boolean).map((l) => JSON.parse(l)).find((l) => l.obs?.window?.title === 'Shopping list')
+    assert.equal(focus.obs.app.identity_state, 'ok')
+    assert.equal(focus.obs.app.registered_browser, true)
+    assert.match(helper.err(), /^desktop_entries_incomplete=/m)
+  } finally {
+    stop(helper.proc)
+    chmodSync(locked, 0o700)
     w.close()
   }
 })

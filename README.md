@@ -52,7 +52,7 @@ On Linux, install the .NET 10 SDK and publish the Linux capture helper instead (
 dotnet publish v2/native/linux/Daylens.Capture.Linux -c Release -r linux-x64 -o v2/native/linux/publish
 ```
 
-The app starts `v2/native/linux/publish/daylens-capture-linux`. It records the window in front and idle time on X11 only; on Wayland it records only lock, sleep and wake. `tests/realHelperLinux.test.ts` runs it under Xvfb when `Xvfb openbox xdotool xterm xprop dbus-daemon python3-dbusmock` are installed, and skips otherwise. There is no Linux package yet.
+The app starts `v2/native/linux/publish/daylens-capture-linux`. It records on X11 only; on Wayland it records nothing yet. `tests/realHelperLinux.test.ts` runs it under Xvfb when `Xvfb openbox xdotool xterm xprop dbus-daemon unshare python3-dbusmock` are installed, and skips otherwise. There is no Linux package yet.
 
 Before you open a pull request, run these in `v2/`:
 

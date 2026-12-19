@@ -73,6 +73,21 @@ internal static unsafe partial class Xext
     [LibraryImport(Lib)] public static partial int DPMSInfo(nint display, out ushort level, out byte enabled);
 }
 
+/// The X-Resource extension: the process behind a window, as the X server sees it on the window's connection.
+internal static unsafe partial class XRes
+{
+    const string Lib = "libXRes.so.1";
+    public const uint PidMask = 1 << 1; // XRES_CLIENT_ID_PID_MASK
+
+    [StructLayout(LayoutKind.Sequential)] public struct ClientIdSpec { public nuint Client; public uint Mask; }
+    [StructLayout(LayoutKind.Sequential)] public struct ClientIdValue { public ClientIdSpec Spec; public nint Length; public nint Value; }
+
+    [LibraryImport(Lib)] public static partial int XResQueryExtension(nint display, out int eventBase, out int errorBase);
+    [LibraryImport(Lib)] public static partial int XResQueryClientIds(nint display, nint specCount, ClientIdSpec* specs, out nint idCount, out ClientIdValue* ids);
+    [LibraryImport(Lib)] public static partial int XResGetClientPid(ClientIdValue* value);
+    [LibraryImport(Lib)] public static partial void XResClientIdsDestroy(nint idCount, ClientIdValue* ids);
+}
+
 internal static unsafe partial class Libc
 {
     const string Lib = "libc";
