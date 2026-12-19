@@ -23,7 +23,7 @@ Open http://localhost:3000, pick Paul Mwangi (owner, whole firm) or Diane Ingabi
 | `DAYLENS_DEV_SIGN_IN` | `1` enables sample members only outside production when neither Clerk key is configured. |
 | `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` | Public key for the same Clerk instance as the desktop app. The standalone server reads this at launch. |
 | `CLERK_SECRET_KEY` | Server-only key for that instance. |
-| `ODOO_KEY_SECRET` | Server-only. 32 random bytes in base64 (`openssl rand -base64 32`) that encrypt the firm's Odoo API key. Needed to save or use an Odoo connection, and by `db:migrate` if an older key is stored unencrypted. Use the same value wherever the server and `db:migrate` run, and back it up separately from the database backups, in a secrets manager. Without it, a saved key can't be read and an owner has to paste it again. |
+| `ODOO_KEY_SECRET` | Server-only. 32 random bytes in base64 (`openssl rand -base64 32`) that encrypt the firm's Odoo API key. Needed to save or use an Odoo connection, and by `db:migrate` if an older key is stored unencrypted. Use the same value wherever the server and `db:migrate` run, and back it up separately from the database backups, in a secrets manager. Without it, a saved key can't be read and an owner has to paste it again. To change it, see [Rotate the Odoo key secret](#rotate-the-odoo-key-secret). |
 | `DAYLENS_WEB_URL` | Trusted origin for web sessions, such as `https://work.example.com` or `http://localhost:3000` for development. |
 | `BACKUP_DIR` | Where `db:backup` writes, if no directory is passed. Defaults to `backups/`. |
 
@@ -58,6 +58,26 @@ npm run db:prune -- --apply  # deletes it
 ```
 
 Run it once a day with `--apply`, from a checkout of `v2/web` after `npm ci` (like `db:migrate`; the dashboard image doesn't include the scripts), against the same `DATABASE_URL` as the dashboard. For example, use a daily cron entry such as `0 2 * * *` on the machine you run migrations from, or a scheduled CI job that holds `DATABASE_URL` as a secret. Until it's scheduled, nothing older is deleted. Run it without `--apply` first and read what it would remove.
+
+## Rotate the Odoo key secret
+
+`ODOO_KEY_SECRET` encrypts each firm's saved Odoo API key. To change it, for example when the old value may have leaked, re-seal every stored key under a new secret first, then switch the dashboard to it. Run this from a checkout of `v2/web` after `npm ci`, against the same `DATABASE_URL` as the dashboard. Both secrets go in the environment, never on the command line, so they stay out of shell history and the process list: `ODOO_KEY_SECRET_OLD` is the secret the dashboard uses now and `ODOO_KEY_SECRET` is the new one.
+
+1. Make the new secret with `openssl rand -base64 32` and save it in the secrets manager next to the old one.
+2. Do a dry run with both secrets. It opens every stored key with the old secret, counts what it would re-seal and writes nothing:
+
+   ```sh
+   read -rs ODOO_KEY_SECRET_OLD && export ODOO_KEY_SECRET_OLD  # paste the secret the dashboard uses now
+   read -rs ODOO_KEY_SECRET && export ODOO_KEY_SECRET          # paste the new secret
+   npm run db:rotate-odoo-key                                   # dry run: lists each firm it would re-seal
+   ```
+
+3. Apply it: `npm run db:rotate-odoo-key -- --apply`. Every key is re-sealed in one transaction, bound to the same firm and Odoo address, with an `org.odoo_key_rotated` audit row per firm.
+4. Straight away, set `ODOO_KEY_SECRET` on the dashboard service to the new secret and restart it, and use the new value wherever you run `db:migrate`. Until the restart, the running dashboard can't open the re-sealed keys, so sending to Odoo fails with a message saying so.
+5. Run the dry run again with the same two secrets. Every firm should show as already sealed with the new secret. A firm that shows as "would re-seal" had its key saved again while the old secret was still running; run step 3 again.
+6. Check that a firm can send to Odoo. Keep the old secret until then, and for as long as you keep backups taken before the rotation, because the keys in those backups are sealed with it. After restoring one, run this again with the old secret as `ODOO_KEY_SECRET_OLD`.
+
+The script refuses a secret that isn't 32 random bytes in standard base64, and refuses two that are the same. If any firm's key opens with neither secret, it names those firms, exits with an error and changes nothing, in a dry run or with `--apply`. Most often `ODOO_KEY_SECRET_OLD` isn't the secret the dashboard uses now, so check it. If it is, the dashboard can't read that firm's key today either: have the firm's owner paste the API key again in Settings › Odoo, which seals it with the current secret, then start again from step 2. Any other error also changes nothing. Keys that already open with the new secret are reported and left as they are, so running it again is safe. It never prints a secret or a key.
 
 ## Delete a firm
 
