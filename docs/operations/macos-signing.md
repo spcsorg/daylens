@@ -2,11 +2,11 @@
 
 The macOS release is signed with the team's Developer ID Application certificate, notarized by Apple and stapled. `v2/app/package/build.ts` does this when `DAYLENS_MAC_SIGN=1`. The **macOS signed build** workflow (`.github/workflows/macos-signed.yml`) runs it in CI.
 
-**Not set up yet.** The repository has none of the secrets below, so the workflow skips. Until they exist, macOS builds are signed with the maintainer's local identity (see [System design](../system-design.md)).
+**Not set up yet.** The repository has none of the secrets below, so the workflow skips. Until they exist, macOS builds are signed with the maintainer's self-signed local identity (see [System design](../system-design.md)).
 
 ## What the workflow does
 
-1. Checks that every secret below is set. If any is missing, it stops after this step, names the missing ones in the run summary and passes. A pull request that changes the workflow file runs this check too.
+1. Checks that every secret below is set, without reading their values. If any is missing, it stops after this step, names the missing ones in the run summary and passes. A pull request that changes the workflow file runs only this check; the build runs only from Run workflow, so a pull request never gets the secrets.
 2. On `macos-15` it builds the universal release with `npm run app:package`:
    - `DAYLENS_MAC_SIGN=1` and the certificate in `CSC_LINK`, which electron-builder imports into a temporary keychain;
    - notarization through the App Store Connect API key, which is written to a file in the runner's temporary folder and deleted at the end.
@@ -15,7 +15,7 @@ The macOS release is signed with the team's Developer ID Application certificate
    - that it was signed for `APPLE_TEAM_ID`;
    - Gatekeeper's verdict, with `spctl --assess`;
    - the stapled ticket, with `xcrun stapler validate`.
-4. Keeps the disk image and ZIP as the `macos-signed` workflow artifact for 7 days.
+4. Keeps the disk image and ZIP as the `macos-signed` workflow artifact for 7 days. The app inside is notarized and stapled; the disk image itself isn't signed or notarized, as with local builds.
 
 It never publishes: there is no release, tag, upload to the website or update feed. Publishing stays a maintainer step.
 
@@ -23,7 +23,7 @@ Run it from **Actions › macOS signed build › Run workflow**, or `gh workflow
 
 ## Secrets
 
-Add these as repository secrets (**Settings › Secrets and variables › Actions**). Only the maintainer adds them; they never go in the repository, a pull request or a log.
+Add these as repository secrets (**Settings › Secrets and variables › Actions**). Only the maintainer adds them; they never go in the repository, a pull request or a log. Anyone with write access can run the workflow from a branch with an edited copy of it, so for tighter control put the secrets in a GitHub environment with a required reviewer and add `environment:` to the build job.
 
 | Secret | What it is | Where it comes from |
 | --- | --- | --- |

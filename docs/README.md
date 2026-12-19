@@ -33,6 +33,6 @@ The current beta scope, inherited branch order and approval boundaries are in [B
 | [Testing](testing.md) | Gold days, acceptance tests for every promise, and the cross-platform test matrix |
 | [Build plan](build-plan.md) | How work happens, the build order, how each step is reviewed, and the release checklist |
 
-Operational runbooks live in [operations](operations/); [Windows Store package](operations/windows-store.md) covers building, certifying and submitting the Windows package. [macOS signing and notarization](operations/macos-signing.md) covers the signed build in CI and the secrets it needs. [Windows code signing](operations/windows-signing.md) is V1's runbook and is marked as not built in V2. Both are checked against the code before the V2 release.
+Operational runbooks live in [operations](operations/); [Windows Store package](operations/windows-store.md) covers building, certifying and submitting the Windows package. [macOS signing and notarization](operations/macos-signing.md) covers the signed build in CI and the secrets it needs. [Windows code signing](operations/windows-signing.md) is V1's runbook and is marked as not built in V2. All are checked against the code before the V2 release.
 
 The running app and the code are the truth for current behavior. When a document and the code disagree, the code is checked and the document is corrected.
