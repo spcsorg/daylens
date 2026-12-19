@@ -15,7 +15,7 @@ Package: `dist/daylens-chromium-<version>.zip`. Arc and Dia install the same ite
 | Remote code | No |
 | Data usage: categories | Web history |
 | Data usage: certifications | All three (not sold, not used for unrelated purposes, not used for creditworthiness) |
-| Privacy policy URL | The public Daylens privacy policy page |
+| Privacy policy URL | https://christian-tonny.dev/daylens/privacy |
 | Test instructions | [listing.md, Reviewer notes](listing.md#reviewer-notes) |
 | Screenshots | 1280×800 or 640×400; take them from the popup in each state: Connected, Paused in this browser, Daylens isn't running |
 | Icon | `extension/icons/icon-128.png` |
