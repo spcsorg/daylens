@@ -125,6 +125,14 @@ test('onboarding: on GNOME under Wayland it points to the switch, which Today an
     await toggle.click()
     await expect(toggle).toHaveAttribute('aria-checked', 'false')
     await shows(main, [f.setting_off])
+    // Off, and after signing in again: Settings points to the switch below it, not to Settings.
+    await d.app.evaluate(({ BrowserWindow }) => {
+      const g = globalThis as { e2eShell?: { helper: object } }
+      g.e2eShell = { ...g.e2eShell!, helper: { ...g.e2eShell!.helper, windows: false } }
+      BrowserWindow.getAllWindows()[0]!.webContents.send('shell', {})
+    })
+    await shows(main, [f.setting_row_off])
+    await expect(main).not.toContainText(f.off)
     expect((await d.app.evaluate(() => (globalThis as { e2eActions?: unknown[] }).e2eActions ?? [])).filter((a) => (a as { a: string }).a === 'wayland_addon')).toEqual([{ a: 'wayland_addon', on: true }, { a: 'wayland_addon', on: false }])
     expect(takeErrors(d)).toEqual([])
   } finally {

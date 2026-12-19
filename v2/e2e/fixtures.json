@@ -69,7 +69,8 @@
     "waiting": "Waiting for GNOME to load the Daylens extension, so your days stay empty for now. If you turned it on since you signed in, sign out and back in.",
     "setting_off": "Off by default. Adds a small GNOME extension that shows Daylens which app is in front and its window title, so your time is counted.",
     "setting_waiting": "On. Waiting for GNOME to load the extension. If you turned this on since you signed in, sign out and back in.",
-    "setting_seen": "On. The GNOME extension shows Daylens which app is in front and its window title."
+    "setting_seen": "On. The GNOME extension shows Daylens which app is in front and its window title.",
+    "setting_row_off": "Daylens can’t see which app is in front in this session, so your days stay empty. Wayland hides it from apps. Turn on “See the app in front” below to add a small GNOME extension that shows it to Daylens."
   },
   "tray": {
     "hour": "5 PM",

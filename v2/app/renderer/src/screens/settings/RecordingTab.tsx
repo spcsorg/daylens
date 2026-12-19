@@ -94,7 +94,7 @@ export function RecordingTab({ shell, rec, onDeleted }: { shell: ShellState | nu
           label="Window titles"
           detail={
             seesNoWindows(shell)
-              ? noWindowsText(shell)
+              ? noWindowsText(shell, true)
               : shell?.helper.running === false && state === 'stopped'
                 ? 'Daylens isn’t recording right now.'
                 : shell?.helper.accessibility === 'denied'
