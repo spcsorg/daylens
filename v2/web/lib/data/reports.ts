@@ -1,11 +1,12 @@
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, gt, inArray, sql } from "drizzle-orm";
 import { appDb, asAdmin, type Db, type Tx } from "../db/client";
-import { timesheets } from "../db/schema";
+import { auditLog, timesheets } from "../db/schema";
 import { loadOrg } from "../db/store";
-import { addDays, dayStart, localDate, mondayOf } from "../domain/time";
+import { addDays, DAY_MS, dayStart, localDate, mondayOf } from "../domain/time";
 import { period } from "../period";
 import { AccessError, membersInScope, requireAdmin, type Session } from "./access";
-import { validDate } from "./catalog";
+import { replayAsk } from "./askReports";
+import { asWriter, audit, validDate } from "./catalog";
 
 type Named = { id: string; name: string };
 type Compared = Named & { seconds: number; previousSeconds: number };
@@ -74,6 +75,28 @@ export async function getReports(session: Session, args: ReportArgs, db: Db = ap
 
 export function getReportPage(session: Session, args: PageArgs, db: Db = appDb(), now = Date.now()) {
   return readReports(session, args, db, now);
+}
+
+const QUESTION_MAX = 500;
+const QUESTIONS_MAX = 200;
+const ASKS_A_DAY = 200;
+
+/**
+ * Logs the last question an admin asked in Reports, with the answer worked out here from the same report and the
+ * questions before it (FR-29), so the log never takes an answer from the browser. Owners read it in the audit log.
+ */
+export async function logReportAsk(session: Session, args: PageArgs, questions: string[], db: Db = appDb(), now = Date.now()) {
+  const asked = questions.map((q) => q.trim());
+  if (!asked.length || asked.length > QUESTIONS_MAX || asked.some((q) => !q || q.length > QUESTION_MAX)) throw new AccessError("That question can’t be logged");
+  const page = await readReports(session, args, db, now);
+  if (typeof page === "string") throw new AccessError("Only admins can ask about reports");
+  const last = replayAsk(page.data, asked).at(-1)!;
+  await asWriter(session, db, async (tx, _t, access) => {
+    const [today] = await tx.select({ n: sql<number>`count(*)::int` }).from(auditLog)
+      .where(and(eq(auditLog.actorId, access.member.id), eq(auditLog.action, "report.asked"), gt(auditLog.at, new Date(now - DAY_MS))));
+    if ((today?.n ?? 0) >= ASKS_A_DAY) throw new AccessError(`You’ve asked ${ASKS_A_DAY} questions in the last day, the most Daylens logs for one admin`);
+    await audit(tx, access, "report.asked", `ask:${access.member.id}`, `“${last.question.replaceAll("”", '"')}”: ${last.answer.text}`);
+  });
 }
 
 function readReports(session: Session, args: ReportArgs | PageArgs, db: Db, instant: number) {

@@ -48,6 +48,7 @@ export const AUDIT_ACTIONS: Record<string, string> = {
   "timesheet.rejected": "Timesheet sent back",
   "timesheet.reopened": "Timesheet reopened",
   "timesheet.sent_to_odoo": "Timesheet sent to Odoo",
+  "report.asked": "Asked Daylens",
 };
 
 /** The most rows the screen lists; the export carries every row that matches. */
@@ -60,10 +61,11 @@ export type AuditSheet = { id: string; memberId: string; weekStart: string };
 const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
 const OUTSIDE = "someone outside your teams";
 
-type Subject = { member?: string; team?: string; sheet?: string };
+type Subject = { member?: string; team?: string; sheet?: string; ask?: boolean };
 
 /** Who or what a row is about, read from its target. Anything else is about the firm, its clients or its projects. */
 function subject(target: string): Subject {
+  if (new RegExp(`^ask:${UUID}$`).test(target)) return { ask: true };
   let m = new RegExp(`^member:(${UUID})(/leave:${UUID})?$`).exec(target);
   if (m) return { member: m[1] };
   m = new RegExp(`^timesheet:(${UUID})$`).exec(target);
@@ -86,7 +88,7 @@ export function auditView(t: Tables, session: Session | null, args: AuditArgs, r
   const about = (r: AuditRecord) => {
     const sub = subject(r.target);
     const member = sub.member ?? (sub.sheet ? sheetOf.get(sub.sheet)?.memberId : undefined);
-    const visible = access.teamIds === null
+    const visible = sub.ask ? access.member.role === "owner" || r.actorId === access.member.id : access.teamIds === null
       || (sub.member ? inScope(sub.member) : sub.sheet ? !!member && inScope(member) : sub.team ? access.teamIds.includes(sub.team) : true);
     return { member, visible };
   };
@@ -116,6 +118,7 @@ export function auditView(t: Tables, session: Session | null, args: AuditArgs, r
     if (kind === "client") return t.clients.find((x) => x.id === id)?.name ?? "A client";
     if (kind === "team") return t.teams.find((x) => x.id === id)?.name ?? "A team";
     if (kind === "org") return access.org.name;
+    if (kind === "ask") return "Reports";
     return r.target;
   };
 
