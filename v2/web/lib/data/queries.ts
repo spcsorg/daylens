@@ -1,6 +1,6 @@
 import { roleLabel, type DailyRollup, type Org, type Tables, type TimesheetStatus } from "../domain/model";
 import { coreSecondsPerDay } from "../domain/rollup";
-import { addDays, dayStart, datesBetween, DAY_MS, isoWeekday, localDate, mondayOf } from "../domain/time";
+import { addDays, dayStart, datesBetween, DAY_MS, isoWeekday, localDate, mondayOf, timesheetDue } from "../domain/time";
 import { timeline, totalsBy } from "../domain/timeline";
 import { AccessError, membersInScope, requireAdmin, requireAssignee, requireMemberInScope, type Session } from "./access";
 import type { ReviewAccess } from "./review";
@@ -389,6 +389,7 @@ export function timesheetQueue(t: Tables, access: ReviewAccess, args: { weekStar
       })
       .sort((a, b) => a.name.localeCompare(b.name)),
     waitingElsewhere: waiting.filter((w) => w.weekStart !== args.weekStart),
+    due: timesheetDue(org.policy, args.weekStart),
   };
 }
 

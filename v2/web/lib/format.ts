@@ -1,3 +1,5 @@
+import { localDate } from "./domain/time";
+
 export function hm(seconds: number): string {
   const m = Math.round(seconds / 60);
   const h = Math.floor(m / 60);
@@ -46,6 +48,9 @@ export const dayOfMonth = (date: string) => Number(date.slice(8));
 export const monthName = (date: string) => day(date, { month: "long" });
 export const shortDate = (date: string) => day(date, { day: "numeric", month: "short" });
 export const longDate = (date: string) => day(date, { weekday: "long", day: "numeric", month: "long" });
+
+/** "Friday 27 November at 6:00 PM", on the firm's clock. */
+export const dueAt = (due: number, timeZone: string) => `${longDate(localDate(due, timeZone))} at ${clock(due, timeZone)}`;
 
 /** "16–20 November", or "30 November – 4 December" across months. */
 export function dayRange(from: string, to: string): string {

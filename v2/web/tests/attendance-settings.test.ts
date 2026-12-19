@@ -6,6 +6,7 @@ import {
   getAttendance,
   getPeople,
   getSettings,
+  getTimesheets,
   recordLeave,
   removeLeave,
   setMemberActive,
@@ -14,6 +15,7 @@ import {
   updatePolicy,
   ValidationError,
 } from "@/lib/data";
+import { getMyWeek } from "@/lib/data/my-week";
 import { asAdmin } from "@/lib/db/client";
 import * as s from "@/lib/db/schema";
 import { toCsv, toXlsx } from "@/lib/export";
@@ -310,5 +312,27 @@ describe("changing the policy", () => {
     await expect(updatePolicy(as("Paul Mwangi"), { ...policy, coreStart: 17 * 60, coreEnd: 9 * 60 }, env.db)).rejects.toThrow(/Core hours end/);
     await expect(updatePolicy(as("Paul Mwangi"), { ...policy, workingDays: [] }, env.db)).rejects.toThrow(/working day/);
     await expect(updatePolicy(as("Paul Mwangi"), { ...policy, leaveTypes: [] }, env.db)).rejects.toThrow(ValidationError);
+    await expect(updatePolicy(as("Paul Mwangi"), { ...policy, deadlineDay: 15 }, env.db)).rejects.toThrow(/day timesheets are due/);
+    await expect(updatePolicy(as("Paul Mwangi"), { ...policy, deadlineTime: 18 * 60 + 2 }, env.db)).rejects.toThrow(/time timesheets are due/);
+  });
+
+  it("moves the timesheet deadline with an audit row, and every timesheet screen shows it", async () => {
+    const policy = (await getSettings(as("Paul Mwangi"), env.db)).policy;
+    expect(policy).toMatchObject({ deadlineDay: 5, deadlineTime: 18 * 60 });
+    const approver = env.tables.members.find((m) => m.role === "approver")!;
+    const employee = env.tables.members.find((m) => m.role === "employee")!;
+    const due = async () => [
+      (await getTimesheets(as("Paul Mwangi"), { weekStart: WEEK.from }, env.db)).due,
+      (await getTimesheets({ memberId: approver.id }, { weekStart: WEEK.from }, env.db)).due,
+      (await getMyWeek({ memberId: employee.id }, WEEK.from, env.db)).due,
+    ];
+    expect(await due()).toEqual(Array(3).fill(Date.parse("2026-11-27T16:00:00Z")));
+
+    await expect(updatePolicy(as("Diane Ingabire"), { ...policy, deadlineDay: 8 }, env.db)).rejects.toThrow(AccessError);
+    await updatePolicy(as("Paul Mwangi"), { ...policy, deadlineDay: 8, deadlineTime: 10 * 60 }, env.db);
+    expect(await due()).toEqual(Array(3).fill(Date.parse("2026-11-30T08:00:00Z")));
+    const entries = (await audits(`org:${env.tables.orgs[0]!.id}`)).filter((a) => a.action === "org.policy_changed");
+    expect(entries.at(-1)!.detail).toBe("timesheet deadline Fri 18:00 to next Mon 10:00");
+    await updatePolicy(as("Paul Mwangi"), policy, env.db);
   });
 });

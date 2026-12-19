@@ -18,7 +18,7 @@ export const orgs = pgTable("orgs", {
   shortName: text().notNull(),
   domains: text().array().notNull(),
   entraTenantId: text().unique(),
-  policy: jsonb().$type<{ timeZone: string; coreStart: number; coreEnd: number; workingDays: number[]; leaveTypes: string[] }>().notNull(),
+  policy: jsonb().$type<{ timeZone: string; coreStart: number; coreEnd: number; workingDays: number[]; leaveTypes: string[]; deadlineDay: number; deadlineTime: number }>().notNull(),
   retention: jsonb().$type<{ activityMonths: number; timesheetYears: number }>().notNull(),
 });
 

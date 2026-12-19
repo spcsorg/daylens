@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { rollupDay, type Policy } from "@/lib/domain/rollup";
-import { atLocalTime, dayStart } from "@/lib/domain/time";
+import { atLocalTime, dayStart, timesheetDue } from "@/lib/domain/time";
 
 const policy: Policy = { timeZone: "Africa/Kigali", coreStart: 8 * 60 + 30, coreEnd: 17 * 60 + 30, workingDays: [1, 2, 3, 4, 5] };
 const thursday = "2026-11-19";
@@ -58,5 +58,15 @@ describe("rollupDay", () => {
 
   it("ignores deleted blocks", () => {
     expect(rollupDay([{ start: at(thursday, 9), end: at(thursday, 10), kind: "work", projectId: "audit", deleted: true }], thursday, policy, billable)).toEqual([]);
+  });
+});
+
+describe("timesheetDue", () => {
+  it("puts the deadline on the firm's wall clock, in the week or the week after, across a clock change", () => {
+    expect(timesheetDue({ timeZone: "Africa/Kigali", deadlineDay: 5, deadlineTime: 18 * 60 }, "2026-11-23")).toBe(Date.parse("2026-11-27T16:00:00Z"));
+    // New York leaves daylight time on Sunday 1 November 2026.
+    const newYork = { timeZone: "America/New_York", deadlineTime: 10 * 60 };
+    expect(timesheetDue({ ...newYork, deadlineDay: 5 }, "2026-10-26")).toBe(Date.parse("2026-10-30T14:00:00Z"));
+    expect(timesheetDue({ ...newYork, deadlineDay: 8 }, "2026-10-26")).toBe(Date.parse("2026-11-02T15:00:00Z"));
   });
 });
