@@ -198,7 +198,7 @@ function config(sign: { teamId: string } | null, local: LocalIdentity | null, st
       { from: path.join(ROOT, 'build', 'trayTemplate@2x.png'), to: 'trayTemplate@2x.png' },
       { from: path.join(ROOT, 'build', 'icon.png'), to: 'icon.png' },
       ...(WINDOWS ? [{ from: path.join(V2, 'native', 'windows', 'publish', 'daylens-capture-windows.exe'), to: 'daylens-capture-windows.exe' }] : []),
-      ...(LINUX ? [{ from: path.join(V2, 'native', 'linux', 'publish', 'daylens-capture-linux'), to: 'daylens-capture-linux' }] : []),
+      ...(LINUX ? [{ from: path.join(V2, 'native', 'linux', 'publish', 'daylens-capture-linux'), to: 'daylens-capture-linux' }, { from: path.join(V2, 'native', 'linux', 'desktop'), to: 'desktop' }] : []),
     ],
     extraFiles: MAC ? [{ from: path.join(OUT, 'helper', 'Daylens.app'), to: 'Helpers/Daylens.app' }] : [],
     win: {

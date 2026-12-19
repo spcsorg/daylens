@@ -2,7 +2,7 @@ using System.Runtime.InteropServices;
 
 namespace Daylens.Capture.Linux;
 
-/// One D-Bus connection (the system bus for logind, the user's session bus for GNOME), run from the main loop.
+/// One D-Bus connection (the system bus for logind, the user's session bus for GNOME and the compositor), run from the main loop.
 internal sealed unsafe class Bus
 {
     nint _bus;
@@ -27,6 +27,33 @@ internal sealed unsafe class Bus
         if (SdBus.sd_bus_match_signal(_bus, &slot, sender, path, iface, member, callback, 0) < 0) return false;
         _slots.Add(slot);
         return true;
+    }
+
+    /// Takes a well-known name and serves an object under it; every message to the object goes to callback.
+    public bool Serve(string name, string path, delegate* unmanaged<nint, nint, SdBus.Error*, int> callback)
+    {
+        nint slot;
+        if (SdBus.sd_bus_request_name(_bus, name, 0) < 0 || SdBus.sd_bus_add_object(_bus, &slot, path, callback, 0) < 0) return false;
+        _slots.Add(slot);
+        return true;
+    }
+
+    /// An empty reply to a method call, unless its caller asked for none.
+    public void Reply(nint call)
+    {
+        nint reply;
+        if (SdBus.sd_bus_message_get_expect_reply(call) <= 0 || SdBus.sd_bus_message_new_method_return(call, &reply) < 0) return;
+        SdBus.sd_bus_send(_bus, reply, null);
+        SdBus.sd_bus_message_unref(reply);
+    }
+
+    public static string? Sender(nint message) => Marshal.PtrToStringUTF8(SdBus.sd_bus_message_get_sender(message));
+
+    /// The process behind a connection, by its unique name, as the bus saw it connect.
+    public int? Pid(string sender)
+    {
+        var pid = 0;
+        return Call("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "GetConnectionUnixProcessID", sender, r => ReadInt(r, 'u', out pid)) ? pid : null;
     }
 
     public void Close()
@@ -85,10 +112,14 @@ internal sealed unsafe class Bus
         return ok;
     }
 
-    public static string? ReadPath(nint message)
+    public static string? ReadPath(nint message) => ReadText(message, 'o');
+
+    public static string? ReadString(nint message) => ReadText(message, 's');
+
+    static string? ReadText(nint message, char type)
     {
         nint p;
-        return SdBus.sd_bus_message_read_basic(message, (byte)'o', &p) < 0 ? null : Marshal.PtrToStringUTF8(p);
+        return SdBus.sd_bus_message_read_basic(message, (byte)type, &p) < 0 ? null : Marshal.PtrToStringUTF8(p);
     }
 
     bool Property(string dest, string path, string iface, string name, string type, Func<nint, bool> read)

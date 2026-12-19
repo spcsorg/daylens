@@ -270,3 +270,27 @@ public static class Titles
         return utf8 ? Encoding.UTF8.GetString(bytes) : Encoding.Latin1.GetString(bytes);
     }
 }
+
+/// Under Wayland, the window in front comes from the compositor's own Daylens add-on: GNOME Shell's extension or KWin's script.
+public static class Compositors
+{
+    const int MaxWindowId = 64;
+
+    /// The source a report from a process is tagged with, by its name (/proc/<pid>/comm); null for any process but the
+    /// compositor, which may not report. The name, not the executable: KWin runs with file capabilities, which hide its
+    /// executable from the user's own processes.
+    public static string? Source(string comm) => comm.TrimEnd('\n') switch
+    {
+        "gnome-shell" => "gnome_shell",
+        "kwin_wayland" => "kwin",
+        _ => null,
+    };
+
+    /// The desktop entry ID a compositor names the app by. GNOME adds .desktop and names a window it has no app for "window:N".
+    public static string? AppHint(string appId) =>
+        appId.Length == 0 || appId.StartsWith("window:") ? null : appId.EndsWith(".desktop") ? appId[..^".desktop".Length] : appId;
+
+    /// A reported window with its title; no window is nothing in front.
+    public static WindowInfo Window(string window, string title) =>
+        window.Length == 0 ? new WindowInfo(null, null, TitleState.NoWindow) : WindowInfo.Read(window[..Math.Min(window.Length, MaxWindowId)], title);
+}

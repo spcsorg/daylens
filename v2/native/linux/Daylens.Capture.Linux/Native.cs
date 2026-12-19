@@ -135,6 +135,14 @@ internal static unsafe partial class SdBus
     [LibraryImport(Lib)] public static partial int sd_bus_call(nint bus, nint message, ulong usec, Error* error, nint* reply);
     [LibraryImport(Lib)] public static partial int sd_bus_message_read_basic(nint message, byte type, void* value);
     [LibraryImport(Lib)] public static partial nint sd_bus_message_unref(nint message);
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)] public static partial int sd_bus_request_name(nint bus, string name, ulong flags);
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)]
+    public static partial int sd_bus_add_object(nint bus, nint* slot, string path, delegate* unmanaged<nint, nint, Error*, int> callback, nint userdata);
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)] public static partial int sd_bus_message_is_method_call(nint message, string iface, string member);
+    [LibraryImport(Lib)] public static partial nint sd_bus_message_get_sender(nint message);
+    [LibraryImport(Lib)] public static partial int sd_bus_message_get_expect_reply(nint message);
+    [LibraryImport(Lib)] public static partial int sd_bus_message_new_method_return(nint call, nint* reply);
+    [LibraryImport(Lib)] public static partial int sd_bus_send(nint bus, nint message, ulong* cookie);
     [LibraryImport(Lib)] public static partial void sd_bus_error_free(Error* error);
 }
 

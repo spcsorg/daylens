@@ -2,7 +2,7 @@
 import { test, expect } from '@playwright/test'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
-import { close, launch, shows, sized, takeErrors } from './daylens.ts'
+import { close, launch, screen, shows, sized, takeErrors } from './daylens.ts'
 import fixtures from './fixtures.json' with { type: 'json' }
 
 test('onboarding: the permission, the day so far, then Today', async () => {
@@ -70,6 +70,62 @@ test('onboarding: a failed finish keeps the Wayland step open and shows an error
     await shows(main, fixtures.onboarding.wayland)
     await d.window.screenshot({ path: info.outputPath('onboarding-save-error.png'), animations: 'disabled' })
     expect((JSON.parse(readFileSync(path.join(d.world.shell, 'shell.json'), 'utf8')) as { onboarded: boolean }).onboarded).toBe(false)
+    expect(takeErrors(d)).toEqual([])
+  } finally {
+    await close(d)
+  }
+})
+
+// GNOME under Wayland, where a switch installs the extension that shows Daylens the window in front. The shell state
+// and the action stand in for main, which would install it and restart capture.
+test('onboarding: on GNOME under Wayland it points to the switch, which Today and Settings turn on and off, saying honestly whether GNOME reports', async ({}, info) => {
+  const d = await launch({ world: 'empty', onboarded: false })
+  try {
+    const main = d.window.getByRole('main')
+    const f = fixtures.wayland_addon
+    await shows(main, fixtures.onboarding.permission)
+    await d.app.evaluate(({ BrowserWindow, ipcMain }) => {
+      const g = globalThis as { e2eShell?: object; e2eActions?: unknown[] }
+      g.e2eShell = { platform: 'linux', helper: { running: true, accessibility: 'not_applicable', titles: 'ok', windows: false }, wayland_addon: { desktop: 'gnome', on: false } }
+      g.e2eActions = []
+      const wc = BrowserWindow.getAllWindows()[0]!.webContents
+      const send = wc.send.bind(wc)
+      wc.send = (channel: string, ...args: unknown[]) => send(channel, ...(channel === 'shell' ? [{ ...(args[0] as object), ...g.e2eShell }] : args))
+      ipcMain.removeHandler('action')
+      ipcMain.handle('action', async (_event, action: { a: string; on?: boolean }) => {
+        g.e2eActions!.push(action)
+        if (action.a === 'wayland_addon') {
+          g.e2eShell = { ...g.e2eShell, wayland_addon: { desktop: 'gnome', on: action.on } }
+          wc.send('shell', {})
+        }
+        return { ok: true }
+      })
+      wc.send('shell', { login_item: false, appearance: 'system', onboarded: false, bench: false })
+    })
+    await shows(main, [fixtures.onboarding.wayland[0]!, f.off])
+    await main.getByRole('button', { name: 'Open Today', exact: true }).click()
+    await expect(main.getByRole('heading', { level: 1 })).toHaveText(fixtures.today[0]!.title)
+    await shows(main, [f.off])
+    await main.getByRole('button', { name: 'Turn on', exact: true }).click()
+    await shows(main, [f.waiting])
+    await expect(main.getByRole('button', { name: 'Turn on', exact: true })).toHaveCount(0)
+    await screen(d.window, 'Settings')
+    const toggle = main.getByRole('switch', { name: 'See the app in front' })
+    await expect(toggle).toHaveAttribute('aria-checked', 'true')
+    await shows(main, [f.setting_waiting])
+    // After signing in again the extension reports, and the helper says it sees windows.
+    await d.app.evaluate(({ BrowserWindow }) => {
+      const g = globalThis as { e2eShell?: { helper: object } }
+      g.e2eShell = { ...g.e2eShell!, helper: { ...g.e2eShell!.helper, windows: true } }
+      BrowserWindow.getAllWindows()[0]!.webContents.send('shell', {})
+    })
+    await shows(main, [f.setting_seen])
+    await expect(main).not.toContainText(f.waiting)
+    await d.window.screenshot({ path: info.outputPath('settings-wayland-addon.png'), animations: 'disabled' })
+    await toggle.click()
+    await expect(toggle).toHaveAttribute('aria-checked', 'false')
+    await shows(main, [f.setting_off])
+    expect((await d.app.evaluate(() => (globalThis as { e2eActions?: unknown[] }).e2eActions ?? [])).filter((a) => (a as { a: string }).a === 'wayland_addon')).toEqual([{ a: 'wayland_addon', on: true }, { a: 'wayland_addon', on: false }])
     expect(takeErrors(d)).toEqual([])
   } finally {
     await close(d)

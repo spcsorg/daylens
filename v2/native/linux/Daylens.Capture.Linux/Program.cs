@@ -1,6 +1,6 @@
 // Daylens V2 capture helper for Linux. Reports facts as protocol v1 lines on stdout; decides nothing.
-// Spec: v2/protocol/PROTOCOL.md. The window in front comes from X11; idle from X11, GNOME or the Wayland idle protocol;
-// the lock and sleep from logind.
+// Spec: v2/protocol/PROTOCOL.md. The window in front comes from X11, or under Wayland from the compositor's Daylens add-on;
+// idle from X11, GNOME or the Wayland idle protocol; the lock and sleep from logind.
 
 using System.Collections.Concurrent;
 using System.Runtime.InteropServices;
@@ -38,6 +38,10 @@ internal static unsafe class Program
     const long NoneSettleMs = 300;
     static long _noneDueMs = long.MaxValue;
 
+    // Under Wayland: the window the compositor last reported, and whether the last one sent was a window.
+    static (string Source, WindowInfo Info, int? Pid, string? App)? _front;
+    static bool _wayland, _frontShown;
+
     static SessionRead? _session;
     static bool _locked, _asleep;
 
@@ -65,7 +69,8 @@ internal static unsafe class Program
         _idle = new IdleScheduler(_idleThresholdS);
         Emit("hello", "helper", Obs.Hello(Clock.AwakeUs(), "daylens-capture-linux", Version, Environment.ProcessId, RuntimeInformation.OSDescription, _heartbeatS, _idleThresholdS, _reconcileS, BootIdentity.IsFromKernel(bootId)));
 
-        if (Wayland.IsSession()) Diag.Write("wayland_session");
+        _wayland = Wayland.IsSession();
+        if (_wayland) Diag.Write("wayland_session");
         else OpenX();
         if (_idleSource is null) OpenDesktopIdle();
         Logind.Init(SessionChanged, Sleep);
@@ -113,7 +118,10 @@ internal static unsafe class Program
             Diag.Write("resolver_stuck_exit");
             Environment.Exit(70);
         }
-        Emit("heartbeat", "helper", Obs.Heartbeat(Clock.AwakeUs(), _registrations.Report(), TitleChannel.State(stall, false), stall, _emitter.Dropped));
+        if (_x == 0) Compositor.CheckSilent(Clock.AwakeUs() / 1000);
+        var registrations = _registrations.Report();
+        if (_x == 0) registrations = registrations with { Focus = registrations.Focus && Compositor.Reported };
+        Emit("heartbeat", "helper", Obs.Heartbeat(Clock.AwakeUs(), registrations, TitleChannel.State(stall, false), stall, _emitter.Dropped));
     }
 
     // --- the main loop: X events, the buses, Wayland, control lines, clock changes and timers, all on this thread ----
@@ -123,7 +131,7 @@ internal static unsafe class Program
         var awake = Clock.AwakeUs() / 1000;
         long nextHeartbeat = awake + _heartbeatS * 1000L, nextReconcile = awake + _reconcileS * 1000L;
         var nextDisplay = _dpms ? awake + DisplayCheckMs : long.MaxValue;
-        var fds = stackalloc Libc.PollFd[6];
+        var fds = stackalloc Libc.PollFd[7];
         while (true)
         {
             if (_x != 0) DrainX();
@@ -153,16 +161,19 @@ internal static unsafe class Program
             var timeout = (int)Math.Clamp(due - now, 0, int.MaxValue);
             var system = Logind.Connection;
             var session = Gnome.Connection;
+            var compositor = Compositor.Connection;
             if (system?.TimeoutMs() is >= 0 and var ts) timeout = Math.Min(timeout, ts);
             if (session?.TimeoutMs() is >= 0 and var tu) timeout = Math.Min(timeout, tu);
+            if (compositor?.TimeoutMs() is >= 0 and var tc) timeout = Math.Min(timeout, tc);
             fds[0] = new Libc.PollFd { Fd = _wakeRead, Events = Libc.POLLIN };
             fds[1] = new Libc.PollFd { Fd = _x == 0 ? -1 : X.XConnectionNumber(_x), Events = Libc.POLLIN };
             fds[2] = new Libc.PollFd { Fd = system?.Fd ?? -1, Events = system?.Events ?? 0 };
             fds[3] = new Libc.PollFd { Fd = session?.Fd ?? -1, Events = session?.Events ?? 0 };
             fds[4] = new Libc.PollFd { Fd = _clockFd, Events = Libc.POLLIN };
             fds[5] = new Libc.PollFd { Fd = Wayland.BeforePoll(), Events = Libc.POLLIN };
+            fds[6] = new Libc.PollFd { Fd = compositor?.Fd ?? -1, Events = compositor?.Events ?? 0 };
             if (_x != 0 && X.XPending(_x) > 0) timeout = 0;
-            if (Libc.poll(fds, 6, timeout) < 0 && Marshal.GetLastPInvokeError() != Libc.EINTR) { Diag.Write("poll_failed"); Thread.Sleep(100); }
+            if (Libc.poll(fds, 7, timeout) < 0 && Marshal.GetLastPInvokeError() != Libc.EINTR) { Diag.Write("poll_failed"); Thread.Sleep(100); }
             Wayland.AfterPoll((fds[5].Revents & Libc.POLLIN) != 0);
             if ((fds[0].Revents & Libc.POLLIN) != 0) DrainControl();
             if (!Logind.Process()) LoggedOut();
@@ -172,6 +183,7 @@ internal static unsafe class Program
                 Gnome.Close();
                 _idleSource = null;
             }
+            if (compositor is not null && !compositor.Process()) CompositorLost();
             if ((fds[4].Revents & Libc.POLLIN) != 0) ClockChanged();
         }
     }
@@ -224,7 +236,7 @@ internal static unsafe class Program
     {
         var r = _registrations.Run(Clock.AwakeUs() / 1000, s => s switch
         {
-            RegistrationRetry.Source.Focus => _x != 0,
+            RegistrationRetry.Source.Focus => _x != 0 || (_wayland && Compositor.Open(CompositorFocus, FrontGone)),
             RegistrationRetry.Source.Session => Logind.RegisterSession(),
             RegistrationRetry.Source.Power => Logind.RegisterPower(),
             _ => true,
@@ -258,7 +270,7 @@ internal static unsafe class Program
     {
         Emit("power", _x != 0 ? "dpms" : Gnome.Connection is not null ? "mutter" : "helper", Obs.Power(_watch.SnapshotDisplay(DisplayState()), snapshot: true));
         SessionSnapshot();
-        if (_x != 0) Focus(FocusTrigger.Snapshot);
+        Focus(FocusTrigger.Snapshot);
         CheckIdle(snapshot: true);
     }
 
@@ -459,6 +471,11 @@ internal static unsafe class Program
     // The window and its title are read here; who owns it is worked out on the resolver's thread, which can block.
     static void Focus(FocusTrigger? asked, bool settled = false)
     {
+        if (_x == 0)
+        {
+            ReportedFocus(asked, settled);
+            return;
+        }
         var time = Clock.Now();
         var active = Cardinal(_root, _netActiveWindow) is long w ? (nuint)w : 0;
         if (active == 0 && asked is not FocusTrigger.Snapshot && !settled && _active != 0)
@@ -474,14 +491,14 @@ internal static unsafe class Program
         }
         if (active == 0)
         {
-            Submit(new FocusWork(asked, active, null, null, null, null, new WindowInfo(null, null, TitleState.NoWindow), time, _resolver.Generation));
+            Submit(new FocusWork(asked, "x11", null, null, null, null, new WindowInfo(null, null, TitleState.NoWindow), time, _resolver.Generation));
             return;
         }
         // WM_CLASS is the instance name and the class name, each ending in a NUL.
         var cls = Property(active, _wmClass, out _, out _) is { } c ? System.Text.Encoding.Latin1.GetString(c).Split('\0') : [];
         static string? Part(string[] parts, int i) => i < parts.Length && parts[i].Length > 0 ? parts[i] : null;
         var window = WindowInfo.Read($"0x{active:x}", Title(active));
-        Submit(new FocusWork(asked, active, Pid(active), Text(active, _wmClientMachine), Part(cls, 1), Part(cls, 0), window, time, _resolver.Generation));
+        Submit(new FocusWork(asked, "x11", Pid(active), Text(active, _wmClientMachine), Part(cls, 1), Part(cls, 0), window, time, _resolver.Generation));
     }
 
     static void Submit(FocusWork work)
@@ -490,8 +507,8 @@ internal static unsafe class Program
         if (_resolver.StallMs > TitleChannel.StalledAfterMs)
         {
             _resolver.Abandon();
-            var app = work.Window == 0 ? AppInfo.NoneInFront : AppInfo.Unknown(work.Pid, IdentityState.Timeout);
-            Emit("focus", work.Asked == FocusTrigger.Reconcile ? "reconcile" : "x11", Obs.Focus(work.Asked ?? FocusTrigger.AppChanged, app, work.Info), work.Time);
+            var app = work.Info.Window is null ? AppInfo.NoneInFront : AppInfo.Unknown(work.Pid, IdentityState.Timeout);
+            Emit("focus", work.Asked == FocusTrigger.Reconcile ? "reconcile" : work.Source, Obs.Focus(work.Asked ?? FocusTrigger.AppChanged, app, work.Info), work.Time);
             return;
         }
         _resolver.Submit(work);
@@ -510,6 +527,48 @@ internal static unsafe class Program
             return null;
         }
         finally { XRes.XResClientIdsDestroy(count, ids); }
+    }
+
+    // --- Wayland: the window in front, from the compositor ------------------------------------------------------
+
+    static void CompositorFocus(string source, string window, string appId, string title, int pid)
+    {
+        var info = Compositors.Window(window, title);
+        var shown = info.Window is not null;
+        _front = (source, info, shown && pid > 0 ? pid : null, shown ? Compositors.AppHint(appId) : null);
+        ReportedFocus(null, settled: false);
+    }
+
+    // As on X11, nothing in front is reported only once it lasts.
+    static void ReportedFocus(FocusTrigger? asked, bool settled)
+    {
+        if (_front is not { } front) return;
+        var none = front.Info.Window is null;
+        if (none && asked is not FocusTrigger.Snapshot && !settled && _frontShown)
+        {
+            if (_noneDueMs == long.MaxValue) _noneDueMs = Clock.AwakeUs() / 1000 + NoneSettleMs;
+            return;
+        }
+        if (!none) _noneDueMs = long.MaxValue;
+        _frontShown = !none;
+        Submit(new FocusWork(asked, front.Source, front.Pid, null, front.App, null, front.Info, Clock.Now(), _resolver.Generation));
+    }
+
+    // The add-on stopped: what it last reported is no longer known to be in front.
+    static void FrontGone()
+    {
+        if (_front is { } front && _frontShown) Submit(new FocusWork(null, front.Source, null, null, null, null, new WindowInfo(null, null, TitleState.NoWindow), Clock.Now(), _resolver.Generation));
+        (_front, _frontShown, _noneDueMs) = (null, false, long.MaxValue);
+    }
+
+    // The bus went away, and the name with it: the compositor's next report, once the name is back, shows the window again.
+    static void CompositorLost()
+    {
+        Diag.Write("compositor_bus_lost");
+        Compositor.Close();
+        FrontGone();
+        _registrations.Lost(RegistrationRetry.Source.Focus, Clock.AwakeUs() / 1000);
+        RetryRegistrations();
     }
 
     // --- idle -----------------------------------------------------------------------------------------------------

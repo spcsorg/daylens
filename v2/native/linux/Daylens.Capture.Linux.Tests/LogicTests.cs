@@ -256,3 +256,34 @@ public class StateTests
         Assert.Equal("Café", Titles.Decode([0x43, 0x61, 0x66, 0xe9], utf8: false));
     }
 }
+
+public class CompositorTests
+{
+    [Theory]
+    [InlineData("gnome-shell\n", "gnome_shell")]
+    [InlineData("kwin_wayland\n", "kwin")]
+    [InlineData("python3.12\n", null)]
+    [InlineData("gnome-shell-cal\n", null)]
+    [InlineData("kwin_x11\n", null)]
+    [InlineData("kwin_wayland_wr\n", null)]
+    public void Only_the_compositor_itself_may_report_the_window_in_front(string comm, string? source) => Assert.Equal(source, Compositors.Source(comm));
+
+    [Theory]
+    [InlineData("org.example.Notes.desktop", "org.example.Notes")]
+    [InlineData("org.example.Notes", "org.example.Notes")]
+    [InlineData("window:12", null)]
+    [InlineData("", null)]
+    public void The_app_a_compositor_names_is_a_desktop_entry_id(string appId, string? hint) => Assert.Equal(hint, Compositors.AppHint(appId));
+
+    [Fact]
+    public void A_reported_window_has_its_title_and_no_window_is_nothing_in_front()
+    {
+        Assert.Equal(WindowInfo.Read("7", "Invoice draft"), Compositors.Window("7", "Invoice draft"));
+        Assert.Equal(TitleState.Empty, Compositors.Window("7", "").TitleState);
+        var none = Compositors.Window("", "Leftover");
+        Assert.Null(none.Window);
+        Assert.Null(none.Title);
+        Assert.Equal(TitleState.NoWindow, none.TitleState);
+        Assert.Equal(64, Compositors.Window(new string('a', 200), "x").Window!.Length);
+    }
+}

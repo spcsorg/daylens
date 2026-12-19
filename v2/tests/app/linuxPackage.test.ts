@@ -61,7 +61,7 @@ function linuxPackage(arch: keyof typeof ARCH, flags: string[] = []): PackageRun
 }
 
 for (const arch of ['x64', 'arm64'] as const) {
-  test(`the Linux ${arch} package is a .deb with the ${arch} helper where the app starts it`, () => {
+  test(`the Linux ${arch} package is a .deb with the ${arch} helper where the app starts it, and the desktop add-ons beside it`, () => {
     const run = linuxPackage(arch)
     assert.deepEqual(run.targets, { names: ['deb'], arch: ARCH[arch] })
     assert.equal(run.publish, 'never')
@@ -73,6 +73,7 @@ for (const arch of ['x64', 'arm64'] as const) {
       from: path.join(V2, 'native', 'linux', 'publish', 'daylens-capture-linux'),
       to: 'daylens-capture-linux',
     }])
+    assert.deepEqual(run.config.extraResources.filter(r => r.to === 'desktop'), [{ from: path.join(V2, 'native', 'linux', 'desktop'), to: 'desktop' }], 'the GNOME extension and KWin script Settings installs')
     assert.deepEqual(run.config.extraFiles, [])
     assert.deepEqual(run.commands.filter(c => ['swift', 'lipo', 'plutil', 'codesign'].includes(c.command)), [])
     const sqlite = path.join(V2, 'node_modules', 'better-sqlite3')

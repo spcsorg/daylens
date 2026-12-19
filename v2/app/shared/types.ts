@@ -137,6 +137,8 @@ export interface ShellState {
   capture: 'starting' | 'running' | 'stopped' | 'failed'
   capture_error: string | null
   browser_host_error: string | null
+  // A Wayland session on GNOME or KDE, whose add-on can show Daylens the window in front, and whether it is installed.
+  wayland_addon: { desktop: 'gnome' | 'kde'; on: boolean } | null
   bench: boolean
 }
 

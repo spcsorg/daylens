@@ -3,10 +3,10 @@ using Daylens.Capture.Core;
 
 namespace Daylens.Capture.Linux;
 
-/// A window to report: what the main thread read of it, and what it was asked for.
-internal readonly record struct FocusWork(FocusTrigger? Asked, nuint Window, int? Pid, string? ClientMachine, string? WmClass, string? WmInstance, WindowInfo Info, EventTime Time, long Generation);
+/// A window to report: what the main thread read or was told of it, where from, and what it was asked for. No window is nothing in front.
+internal readonly record struct FocusWork(FocusTrigger? Asked, string Source, int? Pid, string? ClientMachine, string? WmClass, string? WmInstance, WindowInfo Info, EventTime Time, long Generation);
 
-/// Names the app that owns a window, on its own thread: its process (from the X server), its executable from /proc, its
+/// Names the app that owns a window, on its own thread: its process (from the X server or the compositor), its executable from /proc, its
 /// Flatpak identity, its name from its desktop entry, and the web engine it ships. Reading files can block; the main
 /// thread watches how long, reports titles as stalled, and the helper exits (to be restarted) if it never returns.
 internal sealed class Resolver
@@ -64,7 +64,7 @@ internal sealed class Resolver
         if (w.Generation != Generation) { _queue.CountLost(w.Time.WallMs); return; }
         Interlocked.Exchange(ref _busySinceMs, Environment.TickCount64);
         AppInfo app;
-        try { app = w.Window == 0 ? AppInfo.NoneInFront : Resolve(w.Pid, w.ClientMachine, w.WmClass, w.WmInstance); }
+        try { app = w.Info.Window is null ? AppInfo.NoneInFront : Resolve(w.Pid, w.ClientMachine, w.WmClass, w.WmInstance); }
         catch { app = AppInfo.Unknown(w.Pid, IdentityState.AccessDenied); Diag.Write("identify_failed"); }
         Interlocked.Exchange(ref _busySinceMs, 0);
         FocusTrigger trigger;
@@ -79,7 +79,7 @@ internal sealed class Resolver
             else return;
             _last = (app, w.Info);
             // Under the lock, so once Abandon returns nothing from before it is emitted.
-            try { _emitter.Emit("focus", trigger == FocusTrigger.Reconcile ? "reconcile" : "x11", w.Time, Obs.Focus(trigger, app, w.Info), Emitter.Priority.Normal); }
+            try { _emitter.Emit("focus", trigger == FocusTrigger.Reconcile ? "reconcile" : w.Source, w.Time, Obs.Focus(trigger, app, w.Info), Emitter.Priority.Normal); }
             catch { Diag.Write("emit_failed"); }
         }
     }

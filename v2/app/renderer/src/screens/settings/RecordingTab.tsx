@@ -5,10 +5,10 @@ import type { DeleteWhat, RecordingView, ShellState } from '../../../../shared/t
 import { act, useQuery } from '../../lib/api.ts'
 import { addDays, dateKey, dayMonth, parseKey, plainDay, rangeTitle, span } from '../../lib/format.ts'
 import { CalendarPicker } from '../../ui/CalendarPicker.tsx'
-import { Button } from '../../ui/controls.tsx'
+import { Button, Toggle } from '../../ui/controls.tsx'
 import { EnterpriseIcon } from '../../ui/Icon.tsx'
 import { Dialog, Popover, useToast } from '../../ui/overlays.tsx'
-import { errorText, NO_WINDOWS, pauseText, recordingState, seesNoWindows } from '../../ui/status.tsx'
+import { ADDON, ADDON_LABEL, errorText, noWindowsText, pauseText, recordingState, seesNoWindows } from '../../ui/status.tsx'
 import { useOpenPrivacy, WHAT_GOES_TO_AI } from './AiTab.tsx'
 import { retentionCuts } from './retention.ts'
 import { Row, Section } from './Row.tsx'
@@ -25,6 +25,28 @@ function browsersText(rec: RecordingView | null): string {
   return [read.length > 0 ? `Read from ${names(read)}: the pages you opened, never private windows.` : '', failed.length > 0 ? `${names(failed)} couldn’t be read.` : '']
     .filter(Boolean)
     .join(' ')
+}
+
+function AddonRow({ addon, seen }: { addon: NonNullable<ShellState['wayland_addon']>; seen: boolean }) {
+  const toast = useToast()
+  const name = ADDON[addon.desktop]
+  const detail = !addon.on
+    ? `Off by default. Adds a small ${name} that shows Daylens which app is in front and its window title, so your time is counted.`
+    : seen ? `On. The ${name} shows Daylens which app is in front and its window title.`
+    : addon.desktop === 'gnome' ? 'On. Waiting for GNOME to load the extension. If you turned this on since you signed in, sign out and back in.'
+    : 'On. Waiting for KWin to show Daylens which app is in front.'
+  return (
+    <Row label={ADDON_LABEL} detail={detail}>
+      <Toggle
+        label={ADDON_LABEL}
+        on={addon.on}
+        onChange={async (on) => {
+          const r = await act({ a: 'wayland_addon', on })
+          if (!r.ok) toast({ text: errorText(r.error), error: true })
+        }}
+      />
+    </Row>
+  )
 }
 
 const PAUSE: { until: 'hour' | 'tomorrow' | 'until_resumed'; label: string; done: string }[] = [
@@ -72,7 +94,7 @@ export function RecordingTab({ shell, rec, onDeleted }: { shell: ShellState | nu
           label="Window titles"
           detail={
             seesNoWindows(shell)
-              ? NO_WINDOWS
+              ? noWindowsText(shell)
               : shell?.helper.running === false && state === 'stopped'
                 ? 'Daylens isn’t recording right now.'
                 : shell?.helper.accessibility === 'denied'
@@ -92,6 +114,7 @@ export function RecordingTab({ shell, rec, onDeleted }: { shell: ShellState | nu
             )
           )}
         </Row>
+        {shell?.wayland_addon && <AddonRow addon={shell.wayland_addon} seen={shell.helper.windows === true} />}
         <Row label="Browser history" detail={browsersText(rec)} />
         {shell?.browser_host_error && (
           <Row label="Browser extension" detail={shell.browser_host_error}>
