@@ -1,4 +1,4 @@
-import { addDays, dayStart, datesBetween, DAY_MS, mondayOf } from "../domain/time";
+import { addDays, dayStart, datesBetween, DAY_MS, localDate, mondayOf, timesheetDue } from "../domain/time";
 import { appDb, asAdmin, type Db } from "../db/client";
 import { loadAssignments, loadBlocks, loadClientAssignments, loadDevices, loadFirstDays, loadLastReview, loadLeave, loadOrg, loadRollups, loadTimesheet, loadTimesheets, loadWaiting } from "../db/store";
 import { AccessError, membersInScope, requireAdmin, requireMemberInScope, type Session } from "./access";
@@ -94,7 +94,22 @@ export function getTimesheets(session: Session, args: { weekStart: string; teamI
     await loadTimesheets(tx, t, access.org.id, args.weekStart, ids, true);
     if ("details" in access) access.details = await reviewDetails(tx, t.timesheets.map((s) => s.id));
     else if (ids) await loadRollups(tx, t, access.org.id, args.weekStart, addDays(args.weekStart, 6), ids);
-    return timesheetQueue(t, access, args, await loadWaiting(tx, access.org.id, ids));
+    return timesheetQueue(t, access, args, await loadWaiting(tx, access.org.id, ids), Date.now());
+  });
+}
+
+/** The newest week whose deadline has passed, and how many people in the admin's scope owe a timesheet for it. */
+export function getLateTimesheets(session: Session, db: Db = appDb()) {
+  return asAdmin(db, session.memberId, async (tx) => {
+    const t = await loadOrg(tx, session.memberId);
+    const access = requireAdmin(t, session);
+    const now = Date.now();
+    let weekStart = mondayOf(localDate(now, access.org.policy.timeZone));
+    while (timesheetDue(access.org.policy, weekStart) > now) weekStart = addDays(weekStart, -7);
+    const ids = membersInScope(t, access).map((m) => m.id);
+    await loadTimesheets(tx, t, access.org.id, weekStart, ids, false);
+    await loadRollups(tx, t, access.org.id, weekStart, addDays(weekStart, 6), ids);
+    return { weekStart, count: timesheetQueue(t, access, { weekStart }, [], now).people.filter((p) => p.late).length };
   });
 }
 

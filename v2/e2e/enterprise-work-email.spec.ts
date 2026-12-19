@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test'
 import { createHash } from 'node:crypto'
 import { copyFileSync, existsSync, mkdirSync, renameSync } from 'node:fs'
 import path from 'node:path'
-import type { SyncConfig, SyncPayload } from '../app/shared/desktopSync.ts'
+import type { SyncConfig, SyncPayload, TimesheetDue } from '../app/shared/desktopSync.ts'
 import type { ShellState } from '../app/shared/types.ts'
 import { close, launch, sized, takeErrors, type Daylens } from './daylens.ts'
 
@@ -24,7 +24,7 @@ async function fakeServices(d: Daylens, offline = false, person = member) {
     const factor = { strategy: 'email_code', email_address_id: 'idn_1' }
     const start = { id: 'sia_1', status: 'needs_first_factor', supported_first_factors: [factor] }
     const headers = { Authorization: 'Bearer fixture-client-token' }
-    const sync = { offline, reads: 0, failed: [] as SyncPayload[], accepted: [] as SyncPayload[], opened: [] as string[], failOpen: false }
+    const sync = { offline, reads: 0, failed: [] as SyncPayload[], accepted: [] as SyncPayload[], opened: [] as string[], failOpen: false, timesheet: null as TimesheetDue | null }
     shell.openExternal = async (url) => {
       if (sync.failOpen) throw new Error('Browser unavailable')
       sync.opened.push(url)
@@ -47,7 +47,8 @@ async function fakeServices(d: Daylens, offline = false, person = member) {
             clients: [{ id: 'cafe', name: 'Corner Café', code: 'CAF', aliases: [], domains: ['cornercafe.example'], emailDomains: [] }],
             projects: [{ id: 'billing', clientId: 'cafe', name: 'Billing', code: 'BIL', keywords: ['invoice for October'] }],
             timeZone: 'America/Phoenix',
-          } satisfies SyncConfig)
+            timesheet: sync.timesheet,
+          } satisfies SyncConfig & { timesheet: TimesheetDue | null })
         }
         if (request.method === 'POST' && request.headers.get('content-type') === 'application/json') {
           const payload = await request.json() as SyncPayload
@@ -228,6 +229,43 @@ test('Account shows the failed upload, then retries the same attributed work aut
     expect(accepted[0]?.deviceId).toBe(original.deviceId)
     expect(accepted.flatMap((batch) => batch.blocks)).toContainEqual(invoice)
     expect(JSON.stringify([failed, accepted])).not.toMatch(/Corner Café|invoice for October|cornercafe\.example|fixture-(client|session)-token/)
+    expect(takeErrors(d)).toEqual([])
+  } finally {
+    await close(d)
+  }
+})
+
+test('an unsent timesheet reminds once its deadline is near, and the reminder opens that week', async () => {
+  const d = await launch({ world: 'bakery' }, (w) => {
+    w.env.DAYLENS_TEST_WORK_ACCOUNT = '1'
+    const id = createHash('sha256').update(JSON.stringify([member.orgId, member.memberId])).digest('hex')
+    const members = path.join(w.shell, 'Enterprise', 'members')
+    mkdirSync(members, { recursive: true })
+    renameSync(w.data, path.join(members, id))
+    copyFileSync(path.join(w.shell, 'shell.json'), path.join(members, id, 'shell.json'))
+  })
+  const page = d.window
+  try {
+    const sync = await fakeServices(d)
+    await sync.evaluate((service) => { service.timesheet = { weekStart: '2031-03-17', dueMs: Date.now() + 2 * 3_600_000 } })
+    // Catch the real notification at the OS boundary, even on runners without a notification service.
+    const shown = await d.app.evaluateHandle(({ Notification }) => {
+      const notes: Electron.Notification[] = []
+      Notification.isSupported = () => true
+      Notification.prototype.show = function () {
+        if (this.title.startsWith('Your timesheet')) notes.push(this)
+      }
+      return notes
+    })
+    await page.getByRole('textbox', { name: 'Work email' }).fill(member.email)
+    await page.getByRole('button', { name: 'Continue', exact: true }).click()
+    await page.locator('input[autocomplete="one-time-code"]').fill('424242')
+    await expect.poll(() => shown.evaluate(notes => notes.length)).toBe(1)
+    const { title, body } = await shown.evaluate(([note]) => ({ title: note!.title, body: note!.body }))
+    expect(title).toMatch(/^Your timesheet is due (today|tomorrow) at \d{1,2}:\d{2} [AP]M$/)
+    expect(body).toBe('Your week of 17–23 March isn’t sent yet.')
+    await shown.evaluate(([note]) => note!.emit('click', {}))
+    await expect.poll(() => sync.evaluate(s => s.opened)).toEqual(['https://work.example.com/my-week?date=2031-03-17'])
     expect(takeErrors(d)).toEqual([])
   } finally {
     await close(d)

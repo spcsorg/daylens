@@ -1,7 +1,7 @@
 import { and, eq, sql } from "drizzle-orm";
 import { appDb, asAdmin, type Db, type Tx } from "../db/client";
 import { members } from "../db/schema";
-import type { Role, TimesheetStatus } from "../domain/model";
+import { owesTimesheet, type Role, type TimesheetStatus } from "../domain/model";
 import { addDays, isoWeekday, timesheetDue } from "../domain/time";
 import { AccessError, type Session } from "./access";
 import { validDate, ValidationError } from "./catalog";
@@ -9,14 +9,14 @@ import { validDate, ValidationError } from "./catalog";
 export type WeekLine = { date: string; projectId: string; hours: number; description: string };
 export type WeekInput = { weekStart: string; version: number; submit: boolean; lines: WeekLine[] };
 export type MyWeek = {
-  name: string; orgName: string; role: Role; timeZone: string; weekStart: string; due: number;
+  name: string; orgName: string; role: Role; timeZone: string; weekStart: string; due: number; late: boolean;
   id: string | null; version: number; status: TimesheetStatus; reviewNote: string | null;
   projects: { id: string; name: string; code: string; clientId: string; clientName: string; billable: boolean; dates: string[] }[];
   tracked: { date: string; seconds: number; unassignedSeconds: number }[];
   lines: WeekLine[];
 };
 
-type Snapshot = Omit<MyWeek, "tracked" | "due"> & {
+type Snapshot = Omit<MyWeek, "tracked" | "due" | "late"> & {
   deadlineDay: number; deadlineTime: number;
   activity: { date: string; seconds: number; projectId: string | null; description: string | null }[];
 };
@@ -67,7 +67,9 @@ async function read(tx: Tx, weekStart?: string): Promise<MyWeek> {
       });
     }
   }
-  return { ...week, tracked, due: timesheetDue({ timeZone: week.timeZone, deadlineDay, deadlineTime }, week.weekStart) };
+  const due = timesheetDue({ timeZone: week.timeZone, deadlineDay, deadlineTime }, week.weekStart);
+  const late = Date.now() > due && owesTimesheet(week.status, !!week.id || tracked.some((d) => d.seconds > 0));
+  return { ...week, tracked, due, late };
 }
 
 /** A week without a saved sheet is a live draft. A saved sheet keeps the employee's edits as new blocks arrive. */

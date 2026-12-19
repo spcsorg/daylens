@@ -13,6 +13,7 @@ import { enterprise } from '../package/windowsEnterprise.ts'
 import { crashReporter } from '../shared/crashReports.ts'
 import type { WorkAction, WorkMember } from '../shared/onboarding.ts'
 import type { AssistantRequest } from '../shared/assistants.ts'
+import type { TimesheetDue } from '../shared/desktopSync.ts'
 import type { Action, ActionResult, DayView, Query, RecordingView, ShellState } from '../shared/types.ts'
 import { describeRequest, runsWithoutAsking } from '../../storage/assistantRequests.ts'
 import { AssistantRequests } from './assistantRequests.ts'
@@ -29,6 +30,7 @@ import { createTray } from './tray.ts'
 import { installUpdate, startUpdates } from './updates.ts'
 import { DashboardConfigurationError } from './localDashboard.ts'
 import { enterpriseEdition, mode, openWorkEmail, workError } from './workAccount.ts'
+import { timesheetReminder } from './timesheetReminder.ts'
 import { startWorkSync } from './workSync.ts'
 import { windowAt } from './windowAt.ts'
 import { OFFSET_ARG } from '../shared/clock.ts'
@@ -144,7 +146,7 @@ function startReader(): void {
           work.member = member
           pushShell()
         }
-      }),
+      }, remindTimesheet),
       appVersion: app.getVersion(),
       lastSyncMs: work.sync?.lastSyncMs,
       async read(message, signal) {
@@ -361,6 +363,28 @@ const refreshPause = pauseReminders(currentPause, (since, hours) => {
   n.show()
   return () => n.close()
 }, log)
+
+// Held so a click from the notification centre still reaches it after garbage collection.
+let timesheetNote: Notification | undefined
+
+function remindTimesheet(due: TimesheetDue | null): void {
+  try {
+    const shown = prefs.timesheetReminders ?? []
+    const reminder = timesheetReminder(due, Date.now(), shown)
+    if (!due || !reminder || !Notification.isSupported()) return
+    savePrefs({ timesheetReminders: [...shown, reminder.key].slice(-6) })
+    const n = timesheetNote = new Notification({ title: reminder.title, body: reminder.body })
+    n.on('click', async () => {
+      const url = work?.member && auth?.pageURL(work.member.role, 'my-week')
+      if (!url) return log('Timesheet reminder clicked after sign-out')
+      await shell.openExternal(url + '?date=' + encodeURIComponent(due.weekStart)).catch((err) => log(`Opening My week failed: ${err}`))
+    })
+    n.on('failed', (_, error) => log(`Timesheet reminder failed: ${error}`))
+    n.show()
+  } catch (err) {
+    log(`Timesheet reminder failed: ${err}`)
+  }
+}
 
 const requests = new AssistantRequests({
   pending: () => query<AssistantRequest[]>({ q: 'assistant_requests' }),

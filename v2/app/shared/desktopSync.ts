@@ -28,3 +28,9 @@ export interface SyncPayload {
   appVersion: string
   blocks: SyncBlock[]
 }
+
+/** A week's timesheet the person still owes, due within a day or already late. */
+export interface TimesheetDue {
+  weekStart: string
+  dueMs: number
+}

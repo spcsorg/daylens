@@ -39,6 +39,8 @@
 .approval-state.rejected { color: #bc2d2d; background: #fce8e8; }
 [data-theme="dark"] .approval-state.approved { color: #5fd3a0; background: rgb(16 119 78 / 0.22); }
 [data-theme="dark"] .approval-state.rejected { color: #f08a8a; background: rgb(188 45 45 / 0.22); }
+.approval-person .approval-late { color: #bc2d2d; font-weight: 500; }
+[data-theme="dark"] .approval-person .approval-late { color: #f08a8a; }
 .approval-bulk, .approval-meta { justify-content: space-between; font: var(--label-regular); color: var(--secondary); }
 .approval-bulk label { display: flex; align-items: center; gap: 6px; }
 .approval-queue input { width: 16px; height: 16px; accent-color: var(--ent-action); }

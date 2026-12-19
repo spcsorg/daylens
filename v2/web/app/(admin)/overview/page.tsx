@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { clientColors } from "@/lib/colors";
-import { getOverview } from "@/lib/data";
-import { coreHours, hm, hrs, initials, pct, wholeHours, weekdayShort, workingDays } from "@/lib/format";
+import { getLateTimesheets, getOverview } from "@/lib/data";
+import { coreHours, dayOfMonth, hm, hrs, initials, monthName, pct, wholeHours, weekdayShort, workingDays } from "@/lib/format";
 import { isoWeekday } from "@/lib/domain/time";
 import { period } from "@/lib/period";
 import { loadMe, requireSession, today } from "@/lib/session";
@@ -30,7 +30,10 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
   const [session, me, now] = [await requireSession(), await loadMe(), await today()];
   const p = period(params.period, params.date, now);
   const billable = params.billable === "billable" ? true : params.billable === "non-billable" ? false : undefined;
-  const o = await getOverview(session, { from: p.from, to: p.to, teamId: params.team, clientId: params.client, projectId: params.project, billable });
+  const [o, late] = await Promise.all([
+    getOverview(session, { from: p.from, to: p.to, teamId: params.team, clientId: params.client, projectId: params.project, billable }),
+    getLateTimesheets(session),
+  ]);
   const color = clientColors(o.byClient);
   const team = me.teams.find((t) => t.id === params.team);
   const teams = team ? [team.name] : me.member.scope;
@@ -70,7 +73,10 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
           ]}
         />
         <div className="overview-links">
-          <Link className="btn small secondary" href={approvals}>Weekly approvals</Link>
+          <Link className="btn small secondary" href={approvals}>Weekly approvals{me.waitingTimesheets ? ` · ${me.waitingTimesheets} waiting` : ""}</Link>
+          {!!late.count && <Link className="btn small secondary" href={`/timesheets?date=${late.weekStart}`}>
+            {late.count} late for the week of {dayOfMonth(late.weekStart)} {monthName(late.weekStart)}
+          </Link>}
           <Link className="btn small secondary" href={`/reports?${report}`}>Ask Daylens</Link>
         </div>
         {o.totalSeconds === 0 ? (

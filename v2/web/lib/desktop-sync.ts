@@ -1,9 +1,10 @@
 import { createHash } from "node:crypto";
 import { and, asc, eq, gt, gte, inArray, isNotNull, isNull, lt, lte, or, sql } from "drizzle-orm";
 import { appDb, type Tx } from "./db/client";
-import { assignments as a, blocks as b, clients as c, clientAssignments, dailyRollups, devices, projects as p, teamMembers } from "./db/schema";
+import { assignments as a, blocks as b, clients as c, clientAssignments, dailyRollups, devices, projects as p, teamMembers, timesheets } from "./db/schema";
+import { owesTimesheet, type Org } from "./domain/model";
 import { rollupDay, type Policy } from "./domain/rollup";
-import { addDays, datesBetween, dayStart, DAY_MS, localDate } from "./domain/time";
+import { addDays, datesBetween, dayStart, DAY_MS, localDate, mondayOf, timesheetDue } from "./domain/time";
 
 type Scope = { orgId: string; memberId: string };
 type Block = Pick<typeof b.$inferSelect, "id" | "revision" | "kind" | "label" | "summary" | "app" | "clientId" | "projectId" | "confidence" | "deleted"> & {
@@ -52,6 +53,25 @@ async function catalog(tx: Tx, { orgId, memberId }: Scope, timeZone: string) {
   const clients = [...new Map(rows.map(({ client }) => [client.id, client])).values()];
   const projects = rows.flatMap(({ project }) => project ? [project] : []);
   return { clients, projects, timeZone };
+}
+
+/** The newest week the person still owes that is due within a day, or was due in the last week. */
+async function reminder(tx: Tx, { orgId, memberId }: Scope, policy: Org["policy"]) {
+  const now = Date.now();
+  const thisWeek = mondayOf(localDate(now, policy.timeZone));
+  // A deadline can fall in the week after, so a week two back can still be inside its late week.
+  for (const weekStart of [thisWeek, addDays(thisWeek, -7), addDays(thisWeek, -14)]) {
+    const dueMs = timesheetDue(policy, weekStart);
+    if (dueMs - DAY_MS > now || now - dueMs > 7 * DAY_MS) continue;
+    const [sheet] = await tx.select({ status: timesheets.status }).from(timesheets)
+      .where(and(eq(timesheets.orgId, orgId), eq(timesheets.memberId, memberId), eq(timesheets.weekStart, weekStart)));
+    const [work] = sheet ? [] : await tx.select({ date: dailyRollups.date }).from(dailyRollups).where(and(
+      eq(dailyRollups.orgId, orgId), eq(dailyRollups.memberId, memberId), gte(dailyRollups.date, weekStart),
+      lte(dailyRollups.date, addDays(weekStart, 6)), gt(dailyRollups.seconds, 0),
+    )).limit(1);
+    if (owesTimesheet(sheet?.status ?? "missing", !!sheet || !!work)) return { weekStart, dueMs };
+  }
+  return null;
 }
 
 async function recount(tx: Tx, { orgId, memberId }: Scope, policy: Policy, changed: Set<string>) {
@@ -121,13 +141,13 @@ export async function desktopSync(scope: Scope, input?: unknown) {
   if (input !== undefined && !validBatch(input)) throw new SyncError("invalid_batch");
   return appDb().transaction(async (tx) => {
     // A policy change rebuilds the same totals. Hold its row for reading and serialize uploads only for this member.
-    const { rows } = await tx.execute<{ policy: Policy }>(sql`
+    const { rows } = await tx.execute<{ policy: Org["policy"] }>(sql`
       select o.policy from orgs o join members m on m.org_id = o.id
       where o.id = ${scope.orgId} and m.id = ${scope.memberId} and m.status = 'active'
       ${input ? sql`for share of o for no key update of m` : sql``}`);
     if (!rows[0]) throw new SyncError("denied");
     const { policy } = rows[0];
-    if (!input) return catalog(tx, scope, policy.timeZone);
+    if (!input) return { ...(await catalog(tx, scope, policy.timeZone)), timesheet: await reminder(tx, scope, policy) };
     await upload(tx, scope, policy, input);
     return { ok: true };
   });

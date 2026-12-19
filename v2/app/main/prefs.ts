@@ -7,6 +7,8 @@ export interface Prefs {
   aiProvider?: AiProvider
   appearance: 'light' | 'dark' | 'system'
   onboarded: boolean
+  /** The latest timesheet reminders shown, each "<week start>:soon" or "<week start>:late". */
+  timesheetReminders?: string[]
 }
 
 export function loadPrefs(): Prefs {
