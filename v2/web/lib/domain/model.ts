@@ -8,6 +8,9 @@ export function roleLabel(role: Role) {
 export type BlockKind = "work" | "idle" | "away";
 export type TimesheetStatus = "draft" | "submitted" | "approved" | "rejected";
 
+/** Someone owes a week's timesheet while it's unsent and has work in it: a saved sheet or tracked time. Past its deadline it's late. */
+export const owesTimesheet = (status: TimesheetStatus | "missing", started: boolean) => started && status !== "submitted" && status !== "approved";
+
 export type Org = {
   id: string;
   name: string;

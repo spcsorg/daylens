@@ -63,7 +63,7 @@ export function WeekEditor({ week, current }: { week: MyWeek; current: string })
               {dayRange(weekStart, end)} {end.slice(0, 4)}
               <Steps earlier={link(-7)} later={weekStart < current ? link(7) : null} />
             </div>
-            {editable && <p className="week-help">Due {dueAt(week.due, week.timeZone)}</p>}
+            {editable && <p className={week.late ? "week-help week-late" : "week-help"}>{week.late ? "Late: it was due" : "Due"} {dueAt(week.due, week.timeZone)}</p>}
           </div>
           <span className={`week-state ${status}`}>{states[status]}</span>
           {editable && <div className="week-actions">

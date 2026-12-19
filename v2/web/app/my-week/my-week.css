@@ -38,6 +38,8 @@
 .week-summary { margin: 20px 0 4px; color: var(--secondary); justify-content: space-between; flex-wrap: wrap; }
 .week-summary b { color: var(--ink); }
 .week-help { color: var(--muted); }
+.week-late { color: #bc2d2d; }
+[data-theme="dark"] .week-late { color: #f08a8a; }
 .my-week .notice { margin: 12px 0; padding-block: 8px; }
 .my-week fieldset { border: 0; margin: 20px 0 0; padding: 0; min-width: 0; }
 .week-day { border: 1px solid var(--line); border-radius: 14px; margin-bottom: 14px; font-variant-numeric: tabular-nums; }

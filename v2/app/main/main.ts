@@ -13,6 +13,7 @@ import { enterprise } from '../package/windowsEnterprise.ts'
 import { crashReporter } from '../shared/crashReports.ts'
 import type { WorkAction, WorkMember } from '../shared/onboarding.ts'
 import type { AssistantRequest } from '../shared/assistants.ts'
+import type { TimesheetDue } from '../shared/desktopSync.ts'
 import type { Action, ActionResult, DayView, Query, RecordingView, ShellState } from '../shared/types.ts'
 import { describeRequest, runsWithoutAsking } from '../../storage/assistantRequests.ts'
 import { AssistantRequests } from './assistantRequests.ts'
@@ -29,6 +30,7 @@ import { createTray } from './tray.ts'
 import { installUpdate, startUpdates } from './updates.ts'
 import { DashboardConfigurationError } from './localDashboard.ts'
 import { enterpriseEdition, mode, openWorkEmail, workError } from './workAccount.ts'
+import { timesheetReminder } from './timesheetReminder.ts'
 import { startWorkSync } from './workSync.ts'
 import { windowAt } from './windowAt.ts'
 import { OFFSET_ARG } from '../shared/clock.ts'
@@ -144,7 +146,7 @@ function startReader(): void {
           work.member = member
           pushShell()
         }
-      }),
+      }, remindTimesheet),
       appVersion: app.getVersion(),
       lastSyncMs: work.sync?.lastSyncMs,
       async read(message, signal) {
@@ -361,6 +363,19 @@ const refreshPause = pauseReminders(currentPause, (since, hours) => {
   n.show()
   return () => n.close()
 }, log)
+
+function remindTimesheet(due: TimesheetDue | null): void {
+  const reminder = timesheetReminder(due, Date.now(), prefs.timesheetReminder)
+  if (!due || !reminder || !Notification.isSupported()) return
+  savePrefs({ timesheetReminder: reminder.key })
+  const n = new Notification({ title: reminder.title, body: reminder.body })
+  n.on('click', async () => {
+    const url = work?.member && auth?.pageURL(work.member.role, 'my-week')
+    if (url) await shell.openExternal(url + '?date=' + due.weekStart).catch((err) => log(`Opening My week failed: ${err}`))
+  })
+  n.on('failed', (_, error) => log(`Timesheet reminder failed: ${error}`))
+  n.show()
+}
 
 const requests = new AssistantRequests({
   pending: () => query<AssistantRequest[]>({ q: 'assistant_requests' }),

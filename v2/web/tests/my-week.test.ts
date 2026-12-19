@@ -138,6 +138,28 @@ it("rounds assigned time once per day and breaks equal remainders by project ID"
   expect(draft.tracked.slice(0, 2).map((d) => d.unassignedSeconds)).toEqual([600, 600]);
 });
 
+it("says a week is late once its deadline passes with work in it and nothing sent", async () => {
+  const me = employee();
+  const weekStart = "2031-03-17";
+  const due = Date.parse("2031-03-21T16:00:00Z"); // Friday 6:00 PM in the sample firm's time zone.
+  const now = vi.spyOn(Date, "now").mockReturnValue(due + 60_000);
+  try {
+    expect((await getMyWeek(me, weekStart, env.db)).late).toBe(false);
+    const week = (await getMyWeek(me, weekStart, env.db)).projects.find((p) => p.dates.includes("2031-03-17"))!;
+    await env.pool.query(`insert into daily_rollups (org_id, member_id, date, project_id, seconds, billable_seconds, core_seconds, idle_seconds)
+      values ($1,$2,'2031-03-17',$3,3600,0,0,0)`, [project().orgId, me.memberId, week.id]);
+    now.mockReturnValue(due - 60_000);
+    expect((await getMyWeek(me, weekStart, env.db)).late).toBe(false);
+    now.mockReturnValue(due + 60_000);
+    const late = await getMyWeek(me, weekStart, env.db);
+    expect(late.late).toBe(true);
+    const sent = await saveMyWeek(me, { weekStart, version: late.version, submit: true, lines: late.lines }, env.db);
+    expect(sent.late).toBe(false);
+  } finally {
+    now.mockRestore();
+  }
+});
+
 it("blocks a deactivated account on both reads and saves", async () => {
   const me = as("Tomás Herrera");
   expect(await getMyRole(me, env.db)).toBe("employee");

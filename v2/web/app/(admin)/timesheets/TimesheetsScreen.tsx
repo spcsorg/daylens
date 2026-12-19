@@ -111,7 +111,7 @@ export function TimesheetsScreen({ queue, review, problem, tab, week, timeZone, 
               <span className="avatar" aria-hidden="true">{initials(r.name)}</span>
               <span className="grow">
                 <b>{r.name}</b>
-                <small>{sheet ? duration(r.hours) : "No timesheet"}</small>
+                <small>{sheet ? duration(r.hours) : "No timesheet"}{r.late && <> · <span className="approval-late">Late</span></>}</small>
               </span>
               <span className={`approval-state ${r.status}`}>{r.status === "draft" ? "Draft" : statuses[r.status]}</span>
             </>;

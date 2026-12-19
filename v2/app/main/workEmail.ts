@@ -1,6 +1,6 @@
 // Clerk Frontend API 2026-08-20. The native client token stays in main. Only Daylens receives a session JWT.
 import type { KeyStore } from '../../retrieval/apiKey.ts'
-import type { SyncConfig, SyncPayload } from '../shared/desktopSync.ts'
+import type { SyncConfig, SyncPayload, TimesheetDue } from '../shared/desktopSync.ts'
 import { workPages, workServer, type WorkMember, type WorkPage } from '../shared/onboarding.ts'
 
 export type { WorkMember }
@@ -177,7 +177,7 @@ export function createWorkEmail({ publishableKey, server, vault, fetch: request 
       return workPages(role).includes(page) ? origin + '/' + page : null
     },
 
-    sync(expected: WorkMember, refreshed?: (member: WorkMember) => void) {
+    sync(expected: WorkMember, refreshed?: (member: WorkMember) => void, owed?: (timesheet: TimesheetDue | null) => void) {
       const id = generation
       const headers = { 'X-Daylens-Org': expected.orgId, 'X-Daylens-Member': expected.memberId }
       let token = firstSync?.orgId === expected.orgId && firstSync.memberId === expected.memberId ? firstSync.jwt : ''
@@ -202,8 +202,10 @@ export function createWorkEmail({ publishableKey, server, vault, fetch: request 
       }
       return {
         async config(signal: AbortSignal): Promise<SyncConfig> {
-          const { clients, projects, timeZone } = await send<SyncConfig>(signal)
+          const { clients, projects, timeZone, timesheet = null } = await send<SyncConfig & { timesheet?: TimesheetDue | null }>(signal)
           if (!Array.isArray(clients) || !Array.isArray(projects) || !text(timeZone)) throw new WorkEmailError('network')
+          if (timesheet !== null && !(text(timesheet.weekStart) && Number.isSafeInteger(timesheet.dueMs))) throw new WorkEmailError('network')
+          owed?.(timesheet)
           return { clients, projects, timeZone }
         },
         upload: (payload: SyncPayload, signal: AbortSignal) => send<{ ok: true } | { error: 'invalid_attribution' }>(signal, payload),

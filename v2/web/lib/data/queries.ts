@@ -1,4 +1,4 @@
-import { roleLabel, type DailyRollup, type Org, type Tables, type TimesheetStatus } from "../domain/model";
+import { owesTimesheet, roleLabel, type DailyRollup, type Org, type Tables, type TimesheetStatus } from "../domain/model";
 import { coreSecondsPerDay } from "../domain/rollup";
 import { addDays, dayStart, datesBetween, DAY_MS, isoWeekday, localDate, mondayOf, timesheetDue } from "../domain/time";
 import { timeline, totalsBy } from "../domain/timeline";
@@ -359,7 +359,7 @@ export type CatalogProject = CatalogClient["projects"][number];
 export type Waiting = { weekStart: string; count: number }[];
 
 /** Everyone in scope for one week, with their timesheet's status, the hours they claimed and the time Daylens tracked. */
-export function timesheetQueue(t: Tables, access: ReviewAccess, args: { weekStart: string; teamId?: string }, waiting: Waiting) {
+export function timesheetQueue(t: Tables, access: ReviewAccess, args: { weekStart: string; teamId?: string }, waiting: Waiting, now: number) {
   const week = { from: args.weekStart, to: addDays(args.weekStart, 6) };
   checkRange(week);
   if (mondayOf(args.weekStart) !== args.weekStart) throw new AccessError("A timesheet week starts on a Monday");
@@ -368,6 +368,7 @@ export function timesheetQueue(t: Tables, access: ReviewAccess, args: { weekStar
   const rows = rollups(t, org.id, week, new Set(members.map((m) => m.id)));
   const billable = new Map(t.projects.map((p) => [p.id, p.billable]));
   const teams = teamsByMember(t, org.id);
+  const due = timesheetDue(org.policy, args.weekStart);
   return {
     people: members
       .map((m) => {
@@ -375,21 +376,24 @@ export function timesheetQueue(t: Tables, access: ReviewAccess, args: { weekStar
         const detail = "details" in access ? access.details.find((d) => d.memberId === m.id) : undefined;
         const lines = sheet ? t.timesheetLines.filter((l) => l.timesheetId === sheet.id) : [];
         const own = detail?.tracked ?? rows.filter((r) => r.memberId === m.id).map((r) => ({ seconds: r.seconds, unassigned: !r.projectId }));
+        const status = (sheet?.status ?? "missing") as TimesheetStatus | "missing";
+        const trackedSeconds = sum(own, (r) => r.seconds);
         return {
           memberId: m.id,
           name: m.name,
           teams: detail?.teams ?? teams.get(m.id) ?? [],
           sheet: sheet ? { id: sheet.id, version: sheet.version, submittedAt: sheet.submittedAt ?? null } : null,
-          status: (sheet?.status ?? "missing") as TimesheetStatus | "missing",
+          status,
+          late: now > due && owesTimesheet(status, !!sheet || trackedSeconds > 0),
           hours: sum(lines, (l) => l.hours),
           billableHours: sum(lines.filter((l) => detail?.projects?.[l.projectId]?.billable ?? billable.get(l.projectId)), (l) => l.hours),
-          trackedSeconds: sum(own, (r) => r.seconds),
+          trackedSeconds,
           unattributedSeconds: sum(own.filter((r) => r.unassigned), (r) => r.seconds),
         };
       })
       .sort((a, b) => a.name.localeCompare(b.name)),
     waitingElsewhere: waiting.filter((w) => w.weekStart !== args.weekStart),
-    due: timesheetDue(org.policy, args.weekStart),
+    due,
   };
 }
 

@@ -111,6 +111,23 @@ test('the first sync takes the verified token once and keeps its original expiry
   assert.equal(calls.at(-1)!.headers.get('authorization'), 'Bearer renewed')
 })
 
+test('the sync read hands over the timesheet the person owes, apart from the catalog', async () => {
+  const { client, replies } = fixture()
+  const auth = client()
+  const signal = new AbortController().signal
+  const catalog = { clients: [], projects: [], timeZone: 'UTC' }
+  await auth.send(member.email)
+  replies.push(signIn(complete, 'third'), Response.json({ jwt: 'initial' }), Response.json(member))
+  const owed: unknown[] = []
+  const sync = auth.sync(await auth.verify('123456'), undefined, (timesheet) => owed.push(timesheet))
+  const timesheet = { weekStart: '2031-03-17', dueMs: Date.UTC(2031, 2, 21, 16) }
+  replies.push(Response.json({ ...catalog, timesheet }), Response.json(catalog), Response.json({ ...catalog, timesheet: { weekStart: '2031-03-17' } }))
+  assert.deepEqual(await sync.config(signal), catalog)
+  assert.deepEqual(await sync.config(signal), catalog)
+  await assert.rejects(sync.config(signal))
+  assert.deepEqual(owed, [timesheet, null])
+})
+
 test('a resumed token cannot cross a membership, abort or sign-out', async () => {
   const { client, calls, replies } = fixture()
   const auth = client()

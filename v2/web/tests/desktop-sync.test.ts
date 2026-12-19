@@ -83,7 +83,7 @@ it("returns active individual and team projects plus direct clients on the firm'
   const clients = env.tables.clients.filter((c) => [0, 1, 2].some((i) => project(i).clientId === c.id))
     .map(({ id, name, code, domains, aliases, emailDomains }) => ({ id, name, code, domains, aliases, emailDomains }));
   const projects = [project(0), project(1)].map(({ id, clientId, name, code, keywords }) => ({ id, clientId, name, code, keywords }));
-  expect(data).toEqual({ clients: expect.arrayContaining(clients), projects: expect.arrayContaining(projects), timeZone: org().policy.timeZone });
+  expect(data).toEqual({ clients: expect.arrayContaining(clients), projects: expect.arrayContaining(projects), timeZone: org().policy.timeZone, timesheet: null });
   expect(data.clients).toHaveLength(clients.length);
   expect(data.projects).toHaveLength(projects.length);
 });
@@ -193,4 +193,21 @@ it("updates both stored days when billing changes, even with an unchanged retry 
     send(batch(device, { ...input, revision: 2, endMs: midnight + 2 * minute })),
   ]);
   expect(await totals()).toEqual([{ seconds: 60, billable_seconds: 60 }, { seconds: 120, billable_seconds: 120 }]);
+});
+
+it("names the unsent week due within a day or already late, once it has work in it, until it's sent", async () => {
+  const due = Date.parse("2027-01-08T16:00:00Z"); // Friday 6:00 PM in the sample firm's time zone.
+  const read = async (now: number) => {
+    vi.mocked(Date.now).mockReturnValue(now);
+    return (await (await GET(new Request(url, { headers: accountHeaders() }))).json()).timesheet;
+  };
+  expect(await read(due - 3600_000)).toBeNull();
+  const monday = Date.parse("2027-01-04T07:00:00Z");
+  vi.mocked(Date.now).mockReturnValue(monday + 3600_000);
+  await send(batch(randomUUID(), { ...block(), id: "week-reminder", startMs: monday, endMs: monday + 30 * minute }));
+  expect(await read(due - 25 * 3600_000)).toBeNull();
+  expect(await read(due - 3600_000)).toEqual({ weekStart: "2027-01-04", dueMs: due });
+  expect(await read(due + 2 * 86_400_000)).toEqual({ weekStart: "2027-01-04", dueMs: due });
+  await env.pool.query("insert into timesheets (org_id, member_id, week_start, status, submitted_at) values ($1, $2, '2027-01-04', 'submitted', now())", [org().id, memberId]);
+  expect(await read(due + 2 * 86_400_000)).toBeNull();
 });
