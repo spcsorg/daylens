@@ -25,10 +25,13 @@ export const DEFAULT_EXCLUSIONS: readonly ExclusionRule[] = [
   { match: 'app_id', value: 'com.1password.1password', label: '1Password' },
   { match: 'app_id', value: 'com.agilebits.onepassword7', label: '1Password 7' },
   { match: 'exe', value: '1password.exe', label: '1Password' },
+  { match: 'exe', value: '1password', label: '1Password' },
   { match: 'app_id', value: 'com.bitwarden.desktop', label: 'Bitwarden' },
   { match: 'exe', value: 'bitwarden.exe', label: 'Bitwarden' },
+  { match: 'exe', value: 'bitwarden', label: 'Bitwarden' },
   { match: 'app_id', value: 'org.keepassxc.keepassxc', label: 'KeePassXC' },
   { match: 'exe', value: 'keepassxc.exe', label: 'KeePassXC' },
+  { match: 'exe', value: 'keepassxc', label: 'KeePassXC' },
   { match: 'exe', value: 'keepass.exe', label: 'KeePass' },
   { match: 'app_id', value: 'com.apple.keychainaccess', label: 'Keychain Access' },
   { match: 'app_id', value: 'com.apple.Passwords', label: 'Passwords' },
@@ -40,6 +43,7 @@ export const DEFAULT_EXCLUSIONS: readonly ExclusionRule[] = [
   { match: 'exe', value: 'proton pass.exe', label: 'Proton Pass' },
   { match: 'app_id', value: 'in.sinew.Enpass-Desktop', label: 'Enpass' },
   { match: 'exe', value: 'enpass.exe', label: 'Enpass' },
+  { match: 'exe', value: 'enpass', label: 'Enpass' },
   ...DEFAULT_SITE_EXCLUSIONS,
 ]
 
@@ -75,6 +79,13 @@ export const KNOWN_BROWSER_APP_IDS: ReadonlySet<string> = new Set(
     'com.openai.atlas',
     'com.openai.atlas.beta',
     'com.openai.chatgpt.atlas',
+    // Flatpak IDs
+    'com.microsoft.Edge',
+    'com.opera.Opera',
+    'app.zen_browser.zen',
+    'one.ablaze.floorp',
+    'net.mullvad.MullvadBrowser',
+    'org.torproject.torbrowser-launcher',
   ].map((s) => s.toLowerCase()),
 )
 
@@ -133,6 +144,7 @@ export const TRUSTED_WEB_RUNTIME_APPS: readonly TrustedApp[] = [
 
 export const DISPLAY_NAME_OVERRIDES: ReadonlyMap<string, string> = new Map([['com.openai.codex', 'Codex']])
 
+// Windows executables, then the Linux programs their packages run.
 export const KNOWN_BROWSER_EXES: ReadonlySet<string> = new Set([
   'chrome.exe',
   'chromium.exe',
@@ -154,4 +166,20 @@ export const KNOWN_BROWSER_EXES: ReadonlySet<string> = new Set([
   'tor.exe',
   'duckduckgo.exe',
   'mullvadbrowser.exe',
+  'firefox',
+  'firefox-bin',
+  'firefox.real',
+  'chrome',
+  'chromium',
+  'chromium-browser',
+  'msedge',
+  'brave',
+  'opera',
+  'vivaldi-bin',
+  'librewolf',
+  'waterfox',
+  'floorp',
+  'zen',
+  'zen-bin',
+  'thorium',
 ])

@@ -46,13 +46,20 @@ jobs:
       - run: npm run typecheck
       - run: npm run app:typecheck
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
-        if: runner.os == 'Windows'
+        if: runner.os != 'macOS'
         with:
           dotnet-version: 10.0.x
       # Published before npm test, so tests/realHelperWindows.test.ts runs the real helper where the app starts it.
       - name: Publish the Windows helper
         if: runner.os == 'Windows'
         run: dotnet publish native/windows/Daylens.Capture.Windows -c Release -r win-x64 -o native/windows/publish
+      # tests/realHelperLinux.test.ts runs the published helper under Xvfb and openbox, with a stand-in logind.
+      - name: Publish the Linux helper and install its test desktop
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xvfb openbox xdotool xterm x11-utils dbus python3-dbusmock
+          dotnet publish native/linux/Daylens.Capture.Linux -c Release -r linux-x64 -o native/linux/publish
       - run: npm test
       - name: Swift helper tests
         if: runner.os == 'macOS'
@@ -60,3 +67,9 @@ jobs:
       - name: Windows helper tests
         if: runner.os == 'Windows'
         run: dotnet test native/windows/Daylens.Capture.sln
+      - name: Linux helper tests
+        if: runner.os == 'Linux'
+        run: dotnet test native/linux/Daylens.Capture.Linux.Tests/Daylens.Capture.Linux.Tests.csproj
+      - name: Linux helper builds for arm64
+        if: runner.os == 'Linux'
+        run: dotnet publish native/linux/Daylens.Capture.Linux -c Release -r linux-arm64 -o native/linux/publish-arm64

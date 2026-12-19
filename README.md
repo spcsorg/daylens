@@ -44,7 +44,15 @@ On Windows, install the .NET 10 SDK and publish the Windows capture helper in pl
 dotnet publish v2/native/windows/Daylens.Capture.Windows -c Release -r win-x64 -o v2/native/windows/publish
 ```
 
-The app starts `v2/native/windows/publish/daylens-capture-windows.exe`. Windows from source is a development run: there is no Windows installer yet. On Linux Daylens has no capture helper yet: the app opens on an empty record, onboarding, Today and Settings say it can't record, and nothing is recorded.
+The app starts `v2/native/windows/publish/daylens-capture-windows.exe`. Windows from source is a development run: there is no Windows installer yet.
+
+On Linux, install the .NET 10 SDK and publish the Linux capture helper instead (use `linux-arm64` on Arm):
+
+```bash
+dotnet publish v2/native/linux/Daylens.Capture.Linux -c Release -r linux-x64 -o v2/native/linux/publish
+```
+
+The app starts `v2/native/linux/publish/daylens-capture-linux`. It records the window in front and idle time on X11 only; on Wayland it records only lock, sleep and wake. `tests/realHelperLinux.test.ts` runs it under Xvfb when `Xvfb openbox xdotool xterm xprop dbus-daemon python3-dbusmock` are installed, and skips otherwise. There is no Linux package yet.
 
 Before you open a pull request, run these in `v2/`:
 

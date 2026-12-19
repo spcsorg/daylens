@@ -2,7 +2,7 @@
 
 Daylens V2 is one desktop app on Windows, macOS and Linux. A small native helper on each platform records activity. Everything else is shared code: storage, the engine that writes the day, search, the MCP server, AI access, billing and the interface.
 
-This document describes the design. Parts that aren't built yet are marked **Not built yet**. Today there is a macOS helper and a Windows helper, and no Linux helper. There is no billing service. What the code stores and sends is listed in the [data inventory](privacy-and-security.md#data-inventory).
+This document describes the design. Parts that aren't built yet are marked **Not built yet**. Today there are helpers for macOS, Windows and Linux; the Linux helper reads X11 only and has no package yet. There is no billing service. What the code stores and sends is listed in the [data inventory](privacy-and-security.md#data-inventory).
 
 ## Budgets
 
@@ -53,7 +53,7 @@ Each platform has a small helper that reports what is happening and nothing else
 
 The macOS helper is Swift and the Windows helper is C#. Windows packages publish a self-contained, trimmed single-file executable with `IncludeNativeLibrariesForSelfExtract=true`, bundling the .NET native runtime libraries for extraction at launch so users install nothing extra. Native AOT is not enabled. Both helpers are rebuilt for V2 to be event-driven: they react to foreground, title, session and power changes instead of polling, with a slow reconciliation check for missed events. Any call that can hang runs on its own thread so it can never stop capture. The Windows helper uses no UI Automation: it reads window text and listens for WinEvents (`v2/native/windows/Daylens.Capture.Windows/Program.cs`). Each observation carries a protocol version, a sequence number and defined clock units.
 
-The app picks the helper for the platform it runs on (`v2/app/main/helperPath.ts`); `DAYLENS_HELPER` overrides it where test switches are honoured; `DAYLENS_HELPER_ARGS` supplies its JSON argument array, forwarded as service `--helper-arg` values. Both overrides are removed before release startup. From source, macOS starts `native/macos/.build/release/daylens-capture-macos` and Windows starts `native/windows/publish/daylens-capture-windows.exe`, the folder `dotnet publish -o` writes to (README). Packaged, macOS starts the helper inside `Helpers/Daylens.app`, and Windows starts `daylens-capture-windows.exe` from the app's `resources` folder, where the Windows package puts it. On Windows x64, `npm run app:package` builds the Store package (MSIX) from the Partner Center identity, and `npm run app:package -- --test` the test app; `--dir` stops at the app folder. CI installs the package under a throwaway identity, starts it, and runs the Windows App Certification Kit on it ([Windows Store package](operations/windows-store.md)). Updates from one Store version to the next remain a release gate. Linux has no helper, so the app starts no capture there and says it can't record, instead of starting another platform's helper. It still starts the capture service once with `--init-only`, which creates and migrates the store and exits, so the reader opens an empty record; it is not restarted if it fails, and every control returns `no_helper`. CI publishes the Windows helper on the Windows job and runs it through the capture service (`v2/tests/realHelperWindows.test.ts`).
+The app picks the helper for the platform it runs on (`v2/app/main/helperPath.ts`); `DAYLENS_HELPER` overrides it where test switches are honoured; `DAYLENS_HELPER_ARGS` supplies its JSON argument array, forwarded as service `--helper-arg` values. Both overrides are removed before release startup. From source, macOS starts `native/macos/.build/release/daylens-capture-macos`, Windows starts `native/windows/publish/daylens-capture-windows.exe` and Linux starts `native/linux/publish/daylens-capture-linux`, the folders `dotnet publish -o` writes to (README). Packaged, macOS starts the helper inside `Helpers/Daylens.app`, and Windows starts `daylens-capture-windows.exe` from the app's `resources` folder, where the Windows package puts it. On Windows x64, `npm run app:package` builds the Store package (MSIX) from the Partner Center identity, and `npm run app:package -- --test` the test app; `--dir` stops at the app folder. CI installs the package under a throwaway identity, starts it, and runs the Windows App Certification Kit on it ([Windows Store package](operations/windows-store.md)). Updates from one Store version to the next remain a release gate. Packaged, Linux would start `daylens-capture-linux` from `resources`; there is no Linux package yet. A platform with no helper starts no capture and says it can't record, instead of starting another platform's helper. It still starts the capture service once with `--init-only`, which creates and migrates the store and exits, so the reader opens an empty record; it is not restarted if it fails, and every control returns `no_helper`. CI publishes the Windows helper on the Windows job and runs it through the capture service (`v2/tests/realHelperWindows.test.ts`). The Linux job publishes the Linux helper and runs it under Xvfb and openbox with a stand-in logind on a private bus: on its own, and through the capture service (`v2/tests/realHelperLinux.test.ts`).
 
 ### Packages
 
@@ -76,11 +76,11 @@ The app picks the helper for the platform it runs on (`v2/app/main/helperPath.ts
 
 | Signal | Windows | macOS | Linux |
 |---|---|---|---|
-| Front app | Foreground-change events and limited process queries; hosted Store apps resolved to the real app | Front application | X11 active window; on Wayland, see below |
-| Window title | Window text and title-change events, no permission needed | Accessibility permission | X11 window name; on Wayland, see below |
+| Front app | Foreground-change events and limited process queries; hosted Store apps resolved to the real app | Front application | X11 active window, its process from `_NET_WM_PID` and `/proc`; on Wayland, see below |
+| Window title | Window text and title-change events, no permission needed | Accessibility permission | X11 window name (`_NET_WM_NAME`, else `WM_NAME`); on Wayland, see below |
 | Browser page | See [Browsers](#browsers) | See [Browsers](#browsers) | See [Browsers](#browsers) |
-| Idle | Time since last input | Time since last input | Idle time from the desktop session |
-| Lock and sleep | Session and power notifications; waking automatically is not the user returning | Screen-lock notifications, display notices (the helper runs as a background application to receive them), and sleep and wake from the power system | Session manager signals |
+| Idle | Time since last input | Time since last input | X11 idle time from the XSync `IDLETIME` counter; on Wayland, see below |
+| Lock and sleep | Session and power notifications; waking automatically is not the user returning | Screen-lock notifications, display notices (the helper runs as a background application to receive them), and sleep and wake from the power system | logind: the session's lock and whether it is in front, and sleep and wake; on X11, the display from DPMS |
 | Calendar (optional, not built yet) | Account calendar through sign-in | Calendar permission (full access is the only level) | Account calendar through sign-in |
 | AI agent sessions | Claude Code and Codex session logs | Same | Same |
 | Commits (agent sessions only so far) | The history of a session's project folder, read when the Agents screen asks | Same | Same |
@@ -92,7 +92,14 @@ No keystrokes are captured on any platform. Screen images and audio are captured
 
 ### Linux
 
-**Not built yet.** Linux has no capture helper (`v2/app/main/helperPath.ts`). The plan is to support X11 and use desktop integrations on Wayland (GNOME Shell extension, KWin script, wlroots foreign-toplevel). Settings should explain any gaps in capture.
+The Linux helper (`v2/native/linux`) is a .NET program that shares the protocol and engine code with the Windows helper (`Daylens.Capture.Core`).
+
+- **Window in front (X11).** It follows the window manager's `_NET_ACTIVE_WINDOW` and the window's title. The app comes from the window's `_NET_WM_PID`: its executable from `/proc`, a Flatpak ID from the sandbox's `.flatpak-info`, and its name, and whether it opens web links, from its desktop entry. A window drawn from another computer (X forwarding) has no app. While the window manager switches windows it clears the active window for a moment; nothing in front is reported only once that lasts 300 ms.
+- **Browser engine.** Found from the files beside the executable, as on Windows, or, for a program in a shared folder such as `/usr/bin`, from the libraries its file names.
+- **Idle (X11).** The XSync `IDLETIME` counter with alarms, so the helper wakes only when the threshold is crossed or input returns.
+- **Lock, sleep and wake.** logind on the system bus: the session's `LockedHint` and `Active`, and `PrepareForSleep`.
+- **Wayland.** **Not built yet.** The helper reads no window, title or idle time there; lock, sleep and wake still work. Idle and lock through the desktop's own interfaces come next, then Settings explains what isn't recorded.
+- **Package.** **Not built yet.** A nightly `.deb` for x64 and arm64.
 
 ### Browsers
 
