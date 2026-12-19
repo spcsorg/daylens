@@ -30,11 +30,15 @@ async function run(what: string, write: (session: Session) => Promise<unknown>):
   }
 }
 
-export async function savePolicy(input: { timeZone?: unknown; coreStart?: unknown; coreEnd?: unknown; workingDays?: unknown; leaveTypes?: unknown; deadlineDay?: unknown; deadlineTime?: unknown }) {
+export async function savePolicy(input: { timeZone?: unknown; coreStart?: unknown; coreEnd?: unknown; workingDays?: unknown; leaveTypes?: unknown; deadlineDay?: unknown; deadlineTime?: unknown; activityMonths?: unknown; timesheetYears?: unknown }) {
   return run("save the policy", (s) =>
     updatePolicy(s, {
       timeZone: str(input.timeZone), coreStart: num(input.coreStart), coreEnd: num(input.coreEnd), workingDays: nums(input.workingDays), leaveTypes: strs(input.leaveTypes),
       deadlineDay: num(input.deadlineDay), deadlineTime: num(input.deadlineTime),
+      retention: {
+        ...(input.activityMonths !== undefined && { activityMonths: num(input.activityMonths) }),
+        ...(input.timesheetYears !== undefined && { timesheetYears: num(input.timesheetYears) }),
+      },
     }),
   );
 }

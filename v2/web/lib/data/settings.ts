@@ -26,7 +26,15 @@ export function requireOwner(access: Access) {
   if (access.member.role !== "owner") throw new AccessError("You need admin access to the whole firm and settings");
 }
 
-function checkPolicy(input: Policy): Policy {
+type Retention = Org["retention"];
+
+function checkRetention(r: Partial<Retention>, errors: Fields) {
+  const whole = (n: number, max: number) => Number.isInteger(n) && n >= 1 && n <= max;
+  if (r.activityMonths !== undefined && !whole(r.activityMonths, 120)) errors.activityMonths = "Keep activity for 1 to 120 months.";
+  if (r.timesheetYears !== undefined && !whole(r.timesheetYears, 30)) errors.timesheetYears = "Keep sent timesheets for 1 to 30 years.";
+}
+
+function checkPolicy(input: Policy & { retention?: Partial<Retention> }): Policy {
   const errors: Fields = {};
   const timeZone = input.timeZone.trim();
   if (!validZone(timeZone)) errors.timeZone = "Pick a time zone.";
@@ -42,6 +50,7 @@ function checkPolicy(input: Policy): Policy {
   else if (leaveTypes.some((x) => x.length > 40)) errors.leaveTypes = "Keep each type under 40 characters.";
   if (!Number.isInteger(input.deadlineDay) || input.deadlineDay < 1 || input.deadlineDay > 14) errors.deadlineDay = "Pick the day timesheets are due.";
   if (!minute(input.deadlineTime) || input.deadlineTime === 24 * 60) errors.deadlineTime = "Pick the time timesheets are due.";
+  if (input.retention) checkRetention(input.retention, errors);
   if (Object.keys(errors).length) throw new ValidationError(errors);
   return { timeZone, coreStart: input.coreStart, coreEnd: input.coreEnd, workingDays, leaveTypes, deadlineDay: input.deadlineDay, deadlineTime: input.deadlineTime };
 }
@@ -60,22 +69,27 @@ async function rebuildOrgRollups(tx: Tx, t: Tables, org: Org) {
   }
 }
 
-export function updatePolicy(session: Session, input: Policy, db: Db = appDb()) {
+/** The policy, and how long the firm's data is kept for the limits given; the other limit stays as saved. db:prune does the deleting. */
+export function updatePolicy(session: Session, input: Policy & { retention?: Partial<Retention> }, db: Db = appDb()) {
   return asWriter(session, db, async (tx, t, access) => {
     requireOwner(access);
     const next = checkPolicy(input);
-    const [locked] = (await tx.execute(sql`select policy from orgs where id = ${access.org.id} for update`)).rows as { policy: Org["policy"] }[];
+    const [locked] = (await tx.execute(sql`select policy, retention from orgs where id = ${access.org.id} for update`)).rows as { policy: Org["policy"]; retention: Retention }[];
     if (!locked) throw new ValidationError({ form: "That firm isn’t there any more." });
     const old = locked.policy;
+    const kept = locked.retention;
+    const retention = { activityMonths: input.retention?.activityMonths ?? kept.activityMonths, timesheetYears: input.retention?.timesheetYears ?? kept.timesheetYears };
     const changes = [
       old.timeZone !== next.timeZone && `time zone ${old.timeZone} to ${next.timeZone}`,
       (old.coreStart !== next.coreStart || old.coreEnd !== next.coreEnd) && `core hours ${hhmm(old.coreStart)}–${hhmm(old.coreEnd)} to ${hhmm(next.coreStart)}–${hhmm(next.coreEnd)}`,
       days(old.workingDays) !== days(next.workingDays) && `working days ${days(old.workingDays)} to ${days(next.workingDays)}`,
       old.leaveTypes.join("|") !== next.leaveTypes.join("|") && `leave types ${old.leaveTypes.join(", ")} to ${next.leaveTypes.join(", ")}`,
       deadline(old) !== deadline(next) && `timesheet deadline ${deadline(old)} to ${deadline(next)}`,
+      kept.activityMonths !== retention.activityMonths && `activity kept ${kept.activityMonths} to ${retention.activityMonths} months`,
+      kept.timesheetYears !== retention.timesheetYears && `sent timesheets kept ${kept.timesheetYears} to ${retention.timesheetYears} years`,
     ].filter((x): x is string => !!x);
     if (!changes.length) return;
-    await tx.update(s.orgs).set({ policy: next }).where(eq(s.orgs.id, access.org.id));
+    await tx.update(s.orgs).set({ policy: next, retention }).where(eq(s.orgs.id, access.org.id));
     const recount = old.timeZone !== next.timeZone || old.coreStart !== next.coreStart || old.coreEnd !== next.coreEnd || days(old.workingDays) !== days(next.workingDays);
     if (recount) await rebuildOrgRollups(tx, t, { ...access.org, policy: next });
     await audit(tx, access, "org.policy_changed", `org:${access.org.id}`, changes.join("; "));

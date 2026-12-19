@@ -523,6 +523,7 @@ export function settings(t: Tables, session: Session | null) {
     canEdit: access.member.role === "owner",
     selfId: access.member.id,
     policy: org.policy,
+    retention: org.retention,
     teams: teams.map((x) => ({ id: x.id, name: x.name })),
     members: t.members
       .filter((m) => m.orgId === org.id && (access.teamIds === null || inScope.has(m.id)))

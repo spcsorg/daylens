@@ -39,6 +39,8 @@ export function PolicyTab({ data }: { data: Settings }) {
   const [types, setTypes] = useState(p.leaveTypes);
   const [dueDay, setDueDay] = useState(p.deadlineDay);
   const [dueTime, setDueTime] = useState(hhmm(p.deadlineTime));
+  const [months, setMonths] = useState(String(data.retention.activityMonths));
+  const [years, setYears] = useState(String(data.retention.timesheetYears));
   const [adding, setAdding] = useState<string | null>(null);
   const [result, setResult] = useState<Result | null>(null);
   const [busy, run] = useTransition();
@@ -47,7 +49,9 @@ export function PolicyTab({ data }: { data: Settings }) {
   const fields = result && !result.ok ? (result.fields ?? {}) : {};
   const off = !data.canEdit || busy;
   const recounts = timeZone !== p.timeZone || minutes(start) !== p.coreStart || minutes(end) !== p.coreEnd || [...days].sort().join() !== [...p.workingDays].sort().join();
-  const dirty = recounts || types.join("|") !== p.leaveTypes.join("|") || dueDay !== p.deadlineDay || minutes(dueTime) !== p.deadlineTime;
+  const shorter = Number(months) < data.retention.activityMonths || Number(years) < data.retention.timesheetYears;
+  const dirty = recounts || types.join("|") !== p.leaveTypes.join("|") || dueDay !== p.deadlineDay || minutes(dueTime) !== p.deadlineTime ||
+    Number(months) !== data.retention.activityMonths || Number(years) !== data.retention.timesheetYears;
 
   const addType = () => {
     const v = adding?.trim();
@@ -57,7 +61,11 @@ export function PolicyTab({ data }: { data: Settings }) {
 
   const save = () =>
     run(async () => {
-      const r = await savePolicy({ timeZone, coreStart: minutes(start), coreEnd: minutes(end), workingDays: days, leaveTypes: types, deadlineDay: dueDay, deadlineTime: minutes(dueTime) }).catch(failed);
+      const r = await savePolicy({ timeZone, coreStart: minutes(start), coreEnd: minutes(end), workingDays: days, leaveTypes: types, deadlineDay: dueDay, deadlineTime: minutes(dueTime),
+        // Only limits changed here, so a save from an older tab can't shorten what another tab set.
+        activityMonths: Number(months) !== data.retention.activityMonths ? Number(months) : undefined,
+        timesheetYears: Number(years) !== data.retention.timesheetYears ? Number(years) : undefined,
+      }).catch(failed);
       setResult(r);
       if (!r.ok) return notify({ text: r.message, error: true });
       notify({ text: recounts ? "Saved. Core-hours coverage is recounted on every screen" : "Saved" });
@@ -116,6 +124,23 @@ export function PolicyTab({ data }: { data: Settings }) {
         </div>
       </div>
       <div>
+        <p className="settings-heading">Keeping data</p>
+        <div className="settings-card">
+          <Row label="Activity" detail="Work blocks, daily totals and timesheets never sent. Older ones are deleted." error={fields.activityMonths}>
+            <span className="toolbar">
+              <input className="field small" style={{ width: 80 }} type="number" required min={1} max={120} step={1} value={months} disabled={off} aria-label="Months to keep activity" onChange={(e) => setMonths(e.target.value)} />
+              <span className="faint">months</span>
+            </span>
+          </Row>
+          <Row label="Sent timesheets" detail="Approved, waiting or sent back. Older ones are deleted." error={fields.timesheetYears}>
+            <span className="toolbar">
+              <input className="field small" style={{ width: 80 }} type="number" required min={1} max={30} step={1} value={years} disabled={off} aria-label="Years to keep sent timesheets" onChange={(e) => setYears(e.target.value)} />
+              <span className="faint">years</span>
+            </span>
+          </Row>
+        </div>
+      </div>
+      <div>
         <p className="settings-heading">Leave types</p>
         <div className="settings-card">
           <Row label="Types admins can record" detail="Removing one keeps the leave already recorded with it." error={fields.leaveTypes}>
@@ -162,8 +187,9 @@ export function PolicyTab({ data }: { data: Settings }) {
       {data.canEdit && (
         <div className="toolbar">
           {recounts && <span className="muted" style={{ font: "var(--caption)" }}>Saving recounts core-hours coverage for every day Daylens still has activity for.</span>}
+          {shorter && <span className="muted" style={{ font: "var(--caption)" }}>Anything older than the new limits is deleted at the next clean-up, and can’t be brought back.</span>}
           <span className="grow" />
-          <button type="button" className="btn quiet small" disabled={!dirty || busy} onClick={() => { setTimeZone(p.timeZone); setStart(hhmm(p.coreStart)); setEnd(hhmm(p.coreEnd)); setDays(p.workingDays); setTypes(p.leaveTypes); setDueDay(p.deadlineDay); setDueTime(hhmm(p.deadlineTime)); setResult(null); }}>
+          <button type="button" className="btn quiet small" disabled={!dirty || busy} onClick={() => { setTimeZone(p.timeZone); setStart(hhmm(p.coreStart)); setEnd(hhmm(p.coreEnd)); setDays(p.workingDays); setTypes(p.leaveTypes); setDueDay(p.deadlineDay); setDueTime(hhmm(p.deadlineTime)); setMonths(String(data.retention.activityMonths)); setYears(String(data.retention.timesheetYears)); setResult(null); }}>
             Undo changes
           </button>
           <button type="submit" className="btn primary small" disabled={!dirty || busy} aria-busy={busy}>
