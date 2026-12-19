@@ -77,3 +77,6 @@
   .week-line .icon-btn { grid-area: 1 / 3; height: 44px; }
   .week-line textarea.field { grid-column: 1 / -1; }
 }
+.week-digest { margin-top: 20px; }
+.week-digest .digest { font: var(--body); color: var(--secondary); margin-bottom: 10px; }
+.week-digest .digest:first-child { color: var(--ink); }

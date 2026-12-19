@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useState, useTransition, type ReactNode } from "react";
 import type { MyWeek, WeekLine } from "@/lib/data/my-week";
 import { addDays } from "@/lib/domain/time";
 import { dayRange, dueAt, hm, longDate } from "@/lib/format";
@@ -11,7 +11,7 @@ import { saveWeek } from "./actions";
 const states = { draft: "Draft", submitted: "Waiting for approval", rejected: "Sent back", approved: "Approved" };
 const hours = (lines: WeekLine[]) => hm(lines.reduce((sum, line) => sum + line.hours * 3600, 0));
 
-export function WeekEditor({ week, current }: { week: MyWeek; current: string }) {
+export function WeekEditor({ week, current, summary }: { week: MyWeek; current: string; summary: ReactNode }) {
   const [draft, setDraft] = useState<WeekLine[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
@@ -73,6 +73,7 @@ export function WeekEditor({ week, current }: { week: MyWeek; current: string })
             </button>
           </div>}
         </div>
+        {summary}
         {week.reviewNote && <p className="week-note"><b>{status === "rejected" ? "Sent back for changes" : "Reopened for review"}</b>{week.reviewNote}</p>}
         <div className="week-summary">
           <span><b>{hours(lines)} entered</b> · {hm(recorded)} recorded</span>
