@@ -35,6 +35,19 @@ Use `/v2` as the service root and `web/Dockerfile` as the Dockerfile path. To bu
 
 Set `DATABASE_URL` to the migrated staging database, `DAYLENS_WEB_URL` to the HTTPS origin, both Clerk keys and `ODOO_KEY_SECRET` on the service. When an update encrypts stored data, as the Odoo key change does, set the secret first, then run `db:migrate` with the same value, then deploy; Odoo is unavailable in between. Leave `DAYLENS_DEV_SIGN_IN` unset. To enable staging telemetry, set `NEXT_PUBLIC_POSTHOG_KEY`, `NEXT_PUBLIC_POSTHOG_HOST` and `NEXT_PUBLIC_SENTRY_DSN` there too. Keep all settings out of the image. Verify `/sign-in` and open Reports as a provisioned firm owner.
 
+## Set up a firm
+
+Each firm starts with one owner. Run this against the firm's migrated database, with the same `DATABASE_URL` and Clerk keys as the dashboard:
+
+```sh
+npm run db:create-org -- --name "Larchmont Partners" --short-name Larchmont --domains larchmont.example,larchmont-rw.example \
+  --time-zone Africa/Kigali --owner-name "Ines Mukamana" --owner-email ines@larchmont.example
+```
+
+On its own it's a dry run. It checks everything it can without writing, including that no other firm uses the domains, and prints the firm, policy and owner it would create. Read that, then run the same command again with `--apply` to create them. The dry run doesn't contact Clerk, so an owner email already bound to another firm is caught only by `--apply`, which then writes nothing.
+
+With `--apply` it creates the owner's Clerk account if there isn't one. The owner signs in with their work email and adds everyone else from Directory. The short name is shown in the sidebar and defaults to the name, up to 40 characters. The time zone must be an IANA name such as `Africa/Kigali`, not an offset.
+
 ## Checks
 
 ```sh

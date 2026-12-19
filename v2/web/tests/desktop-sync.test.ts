@@ -237,3 +237,17 @@ it("prefers this week once its reminder is due, and keeps a week due the week af
     await env.pool.query(`update orgs set policy = policy || '{"deadlineDay": 5}' where id = $1`, [org().id]);
   }
 });
+
+it("stops a member's sync as soon as they're deactivated, on reads and uploads", async () => {
+  const device = randomUUID();
+  await env.pool.query("update members set status = 'deactivated' where id = $1", [memberId]);
+  try {
+    const read = await GET(new Request(url, { headers: accountHeaders() }));
+    expect(read.status).toBe(403);
+    expect(await read.json()).toEqual({ error: "denied" });
+    expect(await send(batch(device, block()), 403)).toEqual({ error: "denied" });
+    expect((await env.pool.query("select id from devices where id = $1", [device])).rows).toEqual([]);
+  } finally {
+    await env.pool.query("update members set status = 'active' where id = $1", [memberId]);
+  }
+});

@@ -4,6 +4,7 @@ import * as s from "../db/schema";
 import { emptyTables, loadBlocks } from "../db/store";
 import type { Org, Role, Tables } from "../domain/model";
 import { rebuildRollups } from "../domain/rollup";
+import { validZone } from "../domain/time";
 import { AccessError, type Access, type Session } from "./access";
 import { asWriter, audit, ValidationError, type Fields } from "./catalog";
 
@@ -23,15 +24,6 @@ const LAST_ADMIN = "Give another admin access to settings first.";
 
 export function requireOwner(access: Access) {
   if (access.member.role !== "owner") throw new AccessError("You need admin access to the whole firm and settings");
-}
-
-function validZone(zone: string) {
-  try {
-    new Intl.DateTimeFormat("en-GB", { timeZone: zone });
-    return zone.length > 0;
-  } catch {
-    return false;
-  }
 }
 
 function checkPolicy(input: Policy): Policy {
