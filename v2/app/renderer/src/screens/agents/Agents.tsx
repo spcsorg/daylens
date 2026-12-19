@@ -1,4 +1,5 @@
 // Agents: today's Claude Code and Codex sessions, the stuck ones first, each with a note another agent can pick it up from.
+import { useLayoutEffect } from 'react'
 import type { AgentSessionRow, AgentStatus } from '../../../../shared/agents.ts'
 import { useQuery } from '../../lib/api.ts'
 import { clock } from '../../lib/format.ts'
@@ -51,8 +52,11 @@ function Session({ s }: { s: AgentSessionRow }) {
   )
 }
 
-export function Agents() {
+export function Agents({ onMark }: { onMark: (name: string) => void }) {
   const { data, error, current } = useQuery({ q: 'agents' }, { live: true })
+  useLayoutEffect(() => {
+    if (current) onMark('agents_painted')
+  }, [current, data, onMark])
   return (
     <>
       <div className="header">

@@ -213,7 +213,7 @@ function Shell() {
       <main className="main">
         {screen === 'today' && <Today nav={todayNav} setNav={setTodayNav} shell={shell} rec={rec} onMark={onMark} />}
         {screen === 'apps' && <Apps nav={appsNav} setNav={setAppsNav} firstDay={rec?.first_day ?? null} onMark={onMark} />}
-        {screen === 'agents' && <Agents />}
+        {screen === 'agents' && <Agents onMark={onMark} />}
         {screen === 'ask' && <Ask onOpenHour={openHour} />}
         {screen === 'settings' && <Settings shell={shell} rec={rec} />}
       </main>
@@ -272,6 +272,7 @@ async function runBench({ setScreen, setTodayNav }: { setScreen: (s: Screen) => 
   if (!ENTERPRISE) {
     await time('month_view_ms', 'month_painted', () => setTodayNav({ date: today, scope: 'month', openHour: null }))
     await time('apps_view_ms', 'apps_painted', () => setScreen('apps'))
+    await time('agents_view_ms', 'agents_painted', () => setScreen('agents'))
   }
   for (const text of ['order', 'order form', 'invoice october']) {
     const start = performance.now()

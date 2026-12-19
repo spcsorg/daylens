@@ -6,7 +6,22 @@ test('Agents lists today’s sessions by where they stand and copies a pickup no
   const d = await launch()
   try {
     await sized(d)
-    await screen(d.window, 'Agents')
+    // The screen's paint, from the click to the frame that shows it, five times over: the budget is a visible response
+    // under 100 ms.
+    const paints: number[] = []
+    for (let i = 0; i < 5; i++) {
+      await screen(d.window, 'Today')
+      paints.push(await d.window.evaluate(() => new Promise<number>((resolve) => {
+        const start = performance.now()
+        addEventListener('daylens-mark', function on(e) {
+          if ((e as CustomEvent).detail !== 'agents_painted') return
+          removeEventListener('daylens-mark', on)
+          requestAnimationFrame(() => resolve(performance.now() - start))
+        })
+        ;[...document.querySelectorAll<HTMLElement>('nav button')].find((b) => b.textContent === 'Agents')!.click()
+      })))
+    }
+    console.log(`Agents paint on ${process.platform}, ms: ${paints.map(Math.round).join(', ')}`)
     const main = d.window.getByRole('main')
     await expect(main.getByRole('heading', { level: 1 })).toHaveText('Agents')
     const groups = main.getByRole('region')
