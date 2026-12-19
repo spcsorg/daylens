@@ -21,7 +21,8 @@
     "db:restore": "tsx scripts/restore.ts",
     "db:create-org": "tsx scripts/create-org.ts",
     "db:prune": "tsx scripts/prune.ts",
-    "db:delete-org": "tsx scripts/delete-org.ts"
+    "db:delete-org": "tsx scripts/delete-org.ts",
+    "db:rotate-odoo-key": "tsx scripts/rotate-odoo-key.ts"
   },
   "dependencies": {
     "@clerk/backend": "3.39.0",
