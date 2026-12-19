@@ -3,13 +3,14 @@
 import { AskMotion } from "../../../../app/renderer/src/screens/ask/AskMotion";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { askReports, type Answer } from "@/lib/data/askReports";
+import { replayAsk, type Answer } from "@/lib/data/askReports";
 import type { Reports } from "@/lib/data/reports";
 import { addDays, mondayOf } from "@/lib/domain/time";
 import { dayOfMonth, initials, shortDate } from "@/lib/format";
 import { webEvent } from "@/lib/productEvents";
 import { Icon } from "../../ui/Icon";
 import { Header } from "../../ui/parts";
+import { logAsk } from "./actions";
 import { columns, orderedPeople, type Sort } from "./order";
 import "./reports.css";
 
@@ -130,16 +131,8 @@ export function ReportsScreen({ data, now, team, client, initialAsk }: Props) {
   const [exporting, setExporting] = useState(false);
   const [failed, setFailed] = useState(false);
   const [questions, setQuestions] = useState<string[]>([]);
-  const chat = useMemo(() => {
-    let prior: Answer | undefined;
-    const turns = [];
-    for (const question of questions) {
-      const answer = askReports(data, question, prior);
-      if (answer.topic) prior = answer;
-      turns.push({ question, answer });
-    }
-    return turns;
-  }, [questions, data]);
+  const [unlogged, setUnlogged] = useState(false);
+  const chat = useMemo(() => replayAsk(data, questions), [questions, data]);
   const input = useRef<HTMLInputElement>(null);
   const messages = useRef<HTMLDivElement>(null);
   const askButton = useRef<HTMLButtonElement>(null);
@@ -176,8 +169,10 @@ export function ReportsScreen({ data, now, team, client, initialAsk }: Props) {
     if (!text.trim()) return;
     void webEvent("reports_asked");
     setAnswered(true);
-    setQuestions((list) => [...list, text.trim()]);
+    const next = [...questions, text.trim()];
+    setQuestions(next);
     setQuestion("");
+    void logAsk({ date: weekStart, team, client, questions: next }).then((r) => r.ok || setUnlogged(true), () => setUnlogged(true));
   }
 
   async function exportReport(format: "csv" | "pdf") {
@@ -292,6 +287,7 @@ export function ReportsScreen({ data, now, team, client, initialAsk }: Props) {
               </div>
             ))}
           </div>
+          {unlogged && <p className="faint" role="status" style={{ padding: "0 16px" }}>Daylens couldn’t add a question from this conversation to your firm’s log.</p>}
           <form onSubmit={(e) => { e.preventDefault(); ask(question); }}>
             <input ref={input} value={question} onChange={(e) => setQuestion(e.target.value)} aria-label="Ask Daylens" placeholder="Ask Daylens" maxLength={500} />
             <button aria-label="Send question" disabled={!question.trim()}><Icon name="arrow-right" /></button>

@@ -148,6 +148,13 @@
       "when": 1797659372646,
       "tag": "0020_audit_scope",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1797663860797,
+      "tag": "0021_ask_log_scope",
+      "breakpoints": true
     }
   ]
 }

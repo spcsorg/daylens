@@ -91,3 +91,13 @@ export function askReports(data: Reports, question: string, prior?: Answer): Ans
   }
   return { text: "I can’t answer that from this report. I can compare hours, clients, top people, billable time, approved weeks and unattributed time for the two weeks shown." };
 }
+
+/** Answers each question in turn, a follow-up from the last answer with a topic, as the Reports screen and its log do. */
+export function replayAsk(data: Reports, questions: string[]) {
+  let prior: Answer | undefined;
+  return questions.map((question) => {
+    const answer = askReports(data, question, prior);
+    if (answer.topic) prior = answer;
+    return { question, answer };
+  });
+}
