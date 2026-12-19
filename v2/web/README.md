@@ -25,6 +25,10 @@ Open http://localhost:3000, pick Paul Mwangi (owner, whole firm) or Diane Ingabi
 | `CLERK_SECRET_KEY` | Server-only key for that instance. |
 | `ODOO_KEY_SECRET` | Server-only. 32 random bytes in base64 (`openssl rand -base64 32`) that encrypt the firm's Odoo API key. Needed to save or use an Odoo connection, and by `db:migrate` if an older key is stored unencrypted. Use the same value wherever the server and `db:migrate` run, and back it up separately from the database backups, in a secrets manager. Without it, a saved key can't be read and an owner has to paste it again. To change it, see [Rotate the Odoo key secret](#rotate-the-odoo-key-secret). |
 | `DAYLENS_WEB_URL` | Trusted origin for web sessions, such as `https://work.example.com` or `http://localhost:3000` for development. |
+| `DAYLENS_SUMMARY_PROVIDER` | Server-only. `anthropic` turns on AI rewrites of the day and week summaries on People and My week. Unset, or any other value, keeps them off: summaries are written from the facts alone. What is sent: [privacy](../../docs/privacy-and-security.md#what-leaves-the-computer-today). |
+| `DAYLENS_SUMMARY_API_KEY` | Server-only. The provider's API key. Rewrites stay off without it. Never logged. |
+| `DAYLENS_SUMMARY_MODEL` | Optional. The model to ask; defaults to `claude-haiku-5-5`, sent with thinking off. Only `claude-haiku*` models are supported for now: others keep thinking on and will mostly time out and fall back to the facts text. A rewrite that fails the grounding check isn't asked for again until the facts change or the server restarts. |
+| `DAYLENS_SUMMARY_BASE_URL` | For tests and a local stand-in provider only. Replaces `https://api.anthropic.com`; the key is sent to it. It must be https, or http on `localhost` or `127.0.0.1`, or rewrites stay off. Leave unset in deployments. |
 | `BACKUP_DIR` | Where `db:backup` writes, if no directory is passed. Defaults to `backups/`. |
 
 For work sign-in, configure both keys and the web origin. Enable email codes in Clerk and restrict sign-ups to provisioned users. Daylens checks the active session, verified primary email and Clerk user ID against an existing active member. Only owners and admins can open the dashboard.
@@ -33,7 +37,7 @@ For work sign-in, configure both keys and the web origin. Enable email codes in 
 
 Use `/v2` as the service root and `web/Dockerfile` as the Dockerfile path. To build the same image locally, run `docker build -f web/Dockerfile -t daylens-web .` from `v2/`. Only the web package installs dependencies. The standalone server listens on Railway’s `PORT`.
 
-Set `DATABASE_URL` to the migrated staging database, `DAYLENS_WEB_URL` to the HTTPS origin, both Clerk keys and `ODOO_KEY_SECRET` on the service. When an update encrypts stored data, as the Odoo key change does, set the secret first, then run `db:migrate` with the same value, then deploy; Odoo is unavailable in between. Leave `DAYLENS_DEV_SIGN_IN` unset. To enable staging telemetry, set `NEXT_PUBLIC_POSTHOG_KEY`, `NEXT_PUBLIC_POSTHOG_HOST` and `NEXT_PUBLIC_SENTRY_DSN` there too. Keep all settings out of the image. Verify `/sign-in` and open Reports as a provisioned firm owner.
+Set `DATABASE_URL` to the migrated staging database, `DAYLENS_WEB_URL` to the HTTPS origin, both Clerk keys and `ODOO_KEY_SECRET` on the service. When an update encrypts stored data, as the Odoo key change does, set the secret first, then run `db:migrate` with the same value, then deploy; Odoo is unavailable in between. Leave `DAYLENS_DEV_SIGN_IN` unset. To turn on AI rewrites of summaries, also set `DAYLENS_SUMMARY_PROVIDER` and `DAYLENS_SUMMARY_API_KEY`; they're off without them. To enable staging telemetry, set `NEXT_PUBLIC_POSTHOG_KEY`, `NEXT_PUBLIC_POSTHOG_HOST` and `NEXT_PUBLIC_SENTRY_DSN` there too. Keep all settings out of the image. Verify `/sign-in` and open Reports as a provisioned firm owner.
 
 ## Set up a firm
 

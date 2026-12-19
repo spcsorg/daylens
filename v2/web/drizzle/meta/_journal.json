@@ -162,6 +162,13 @@
       "when": 1797686875979,
       "tag": "0022_block_attribution",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1797689968513,
+      "tag": "0023_my_summary",
+      "breakpoints": true
     }
   ]
 }

@@ -4,12 +4,14 @@ import { clientColors } from "@/lib/colors";
 import { getPerson } from "@/lib/data";
 import { AccessError } from "@/lib/data/access";
 import type { Person, ProjectLabel } from "@/lib/data/queries";
+import { getPersonSummary } from "@/lib/data/summaries";
 import { addDays, dayEnd, dayStart, isoWeekday, wallHours } from "@/lib/domain/time";
 import { clock, dayOfMonth, hm, hrs, pct, span, weekdayName, weekdayShort } from "@/lib/format";
 import { period } from "@/lib/period";
 import { loadMe, requireSession, today } from "@/lib/session";
 import { Icon } from "../../../ui/Icon";
 import { AppIcon, Empty, Header, Panel, ProjectTag, Segmented, Share, Stat, Steps, TimesheetStatus } from "../../../ui/parts";
+import { Summary } from "../../../ui/Summary";
 
 type Params = Record<string, string | undefined>;
 type Colour = (clientId: string | undefined) => string;
@@ -63,16 +65,10 @@ function Day({ data, first, tz, date, core }: { data: Person; first: string; tz:
   const color = colours(data);
   const left = (ms: number) => (wallHours(ms, date, tz) - 7) / 14 * 100;
   const width = (a: number, b: number) => ((b - a) / 3_600_000 / 14) * 100;
-  const top = data.byProject.filter((x) => x.projectId).slice(0, 2).map((x) => label(data.projects[x.projectId!]));
   const billable = data.totals.seconds ? data.totals.billableSeconds / data.totals.seconds : 0;
   const clientsInDay = [...new Map(data.entries.flatMap((e) => (e.kind === "work" && e.projectId ? [[data.projects[e.projectId]!.clientId, data.projects[e.projectId]!]] : []))).values()];
   return (
     <>
-      <p className="digest" style={{ marginBottom: 24 }}>
-        {first} worked {hm(data.totals.seconds)} on {weekdayName(date)}
-        {top.length ? `, most of it on ${top[0]}${top[1] ? `, then ${top[1]}` : ""}` : ""}.
-        {data.totals.outsideCoreSeconds >= 900 && ` ${hm(data.totals.outsideCoreSeconds)} of it was outside core hours.`}
-      </p>
       <div className="stats">
         <Stat label="Worked" value={hm(data.totals.seconds)} note={data.firstSeen && data.lastSeen ? `First seen ${clock(data.firstSeen, tz)}, last ${clock(data.lastSeen, tz)}` : ""} />
         <Stat label="Billable" value={pct(billable)} share={billable} note={`${hm(data.totals.billableSeconds)} on billable projects`} />
@@ -297,9 +293,15 @@ export default async function PersonPage({ params, searchParams }: { params: Pro
         {data.totals.seconds === 0 && kind === "day" ? (
           <Empty lede={`${first} has nothing recorded on ${p.label}`} line={`Daylens wasn’t running on ${first}’s computer that day.`} />
         ) : kind === "day" ? (
-          <Day data={data} first={first} tz={me.org.timeZone} date={p.from} core={[me.org.coreStart, me.org.coreEnd]} />
+          <>
+            <Summary load={() => getPersonSummary(session, { memberId: id, kind, date: p.from })} style={{ marginBottom: 24 }} />
+            <Day data={data} first={first} tz={me.org.timeZone} date={p.from} core={[me.org.coreStart, me.org.coreEnd]} />
+          </>
         ) : kind === "week" ? (
-          <Week data={data} id={id} tz={me.org.timeZone} from={p.from} today={now} />
+          <>
+            <Summary load={() => getPersonSummary(session, { memberId: id, kind, date: p.from })} style={{ marginBottom: 24 }} />
+            <Week data={data} id={id} tz={me.org.timeZone} from={p.from} today={now} />
+          </>
         ) : (
           <Month data={data} id={id} from={p.from} today={now} />
         )}
