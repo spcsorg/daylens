@@ -45,7 +45,7 @@ Answers that fail these rules don't ship. Ask has an evaluation that checks them
 
 **Enterprise desktop.** One 38px titlebar runs across the window, as in Claude and Codex desktop: the sidebar toggle by the window controls, the day or week controls beside it, and two quiet icons at the right end, Search (Cmd/Ctrl+K) and Ask Daylens (Cmd/Ctrl+J). Each icon's tooltip names its shortcut. The sidebar opens Today and Week; its edge drags it between 200 and 320 wide (dragging well under that collapses it to icons, a double-click puts it back to 232), and Ask Daylens opens as a panel at the right that drags between 320 and 560 wide. Both widths and the collapsed state are kept between launches. On a window narrower than 1200 Ask floats over the screen, which dims behind it. The titlebar and sidebar share one chrome tone and the screen sits on a lighter sheet with a rounded corner where they meet; in Dark the same three steps are drawn in the brand's navy. The profile menu opens Profile, Personalization, Settings and Help; Profile goes to Account, which also shows which AI Daylens uses (the same choice as Settings › AI) and what goes to AI. Personalization goes straight to Appearance in General. General also shows the language, startup options, the first day of the week (Monday by default, or Sunday) and how long to keep data on this computer. Shortening the history asks first if it would delete anything now. Recording holds pause and exclusions. Opening Search closes Settings, so the two never stack.
 
-**Personal desktop.** A sidebar with Today, Apps and Ask, and Settings at the bottom. Search has no sidebar item: it opens from anywhere with Cmd+K on macOS and Ctrl+K on Windows and Linux, as in Raycast, Linear and Arc. (Ctrl+K stays free on a Mac, where it deletes to the end of a line in a text field.) So a mouse can find it too, "Search…" with its shortcut is in the Mac menu bar's Edit menu and in the tray or menu bar menu.
+**Personal desktop.** A sidebar with Today, Apps, Agents and Ask, and Settings at the bottom. Search has no sidebar item: it opens from anywhere with Cmd+K on macOS and Ctrl+K on Windows and Linux, as in Raycast, Linear and Arc. (Ctrl+K stays free on a Mac, where it deletes to the end of a line in a text field.) So a mouse can find it too, "Search…" with its shortcut is in the Mac menu bar's Edit menu and in the tray or menu bar menu.
 
 There is no permanent "Recording" indicator. Recording status appears in the app only when Daylens is paused or something is broken. Pausing lives in the tray or menu bar menu and in Settings.
 
@@ -123,6 +123,13 @@ Ask answers questions about any day from the same record.
 - An app's detail sits on its own card. On a day it shows a strip of the day's hours with the ones the app was used in filled, each labeled; on a week, the app's time on each day as labeled bars.
 - The week's bars are labeled with each day's time; today's bar is ink, the others grey. Clicking a day's bar opens that day.
 - Removing an app's records for a day is one action in the app's detail view, not a menu on every row. It is a trash icon with a tooltip naming exactly what it removes ("Remove Notes from 28 October"), and it confirms first.
+
+## Agents
+
+- Today's Claude Code and Codex sessions a person ran, grouped by where each stands, the ones that need you first: stopped at a usage limit, stalled, waiting on you, working, finished. Within a group the most recent comes first. Sessions a script or another agent ran aren't listed; a subagent's work keeps its session working.
+- Each session shows its project folder's name and branch, the agent and the app it started in, and one line on where it is: "Stopped at 3:20 PM, limit resets at 6:40 PM", "Nothing since 4:45 PM", "Waiting since 5:22 PM", "Last active at 5:29 PM", "Finished at 11:50 AM".
+- **Copy pickup note** copies a few lines another agent can resume the session from: the agent, session, folder, branch, where it stopped and when, and the command that resumes it in that folder. The button pulses and its icon turns into a check; a copy that fails says so.
+- Nothing said in a session is shown or kept. How each state is read is in [system design](system-design.md#ai-agent-sessions).
 
 ## Settings
 

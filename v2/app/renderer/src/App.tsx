@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react'
 import { act, bridge, query, useQuery, useShell } from './lib/api.ts'
 import { addDays, dateKey } from './lib/format.ts'
+import { Agents } from './screens/agents/Agents.tsx'
 import { Apps, type AppsNav } from './screens/apps/Apps.tsx'
 import { Ask } from './screens/ask/Ask.tsx'
 import { AskPanel } from './screens/ask/AskPanel.tsx'
@@ -212,6 +213,7 @@ function Shell() {
       <main className="main">
         {screen === 'today' && <Today nav={todayNav} setNav={setTodayNav} shell={shell} rec={rec} onMark={onMark} />}
         {screen === 'apps' && <Apps nav={appsNav} setNav={setAppsNav} firstDay={rec?.first_day ?? null} onMark={onMark} />}
+        {screen === 'agents' && <Agents />}
         {screen === 'ask' && <Ask onOpenHour={openHour} />}
         {screen === 'settings' && <Settings shell={shell} rec={rec} />}
       </main>

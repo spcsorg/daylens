@@ -1,5 +1,6 @@
 // What the reader returns to the screens and the actions they send. Times are wall-clock milliseconds; days are local
 // dates (YYYY-MM-DD). Shared by every screen and the shell; each screen's own reads and actions live in its own file.
+import type { AgentsQuery, AgentsResults } from './agents.ts'
 import type { AiAction, AskEvent, AskQuery, AskResults } from './ai.ts'
 import type { AppsQuery, AppsResults } from './apps.ts'
 import type { AssistantsAction, AssistantsQuery, AssistantsResults } from './assistants.ts'
@@ -91,9 +92,9 @@ interface CoreResults {
   document: { path: string; app_path: string | null } | null
 }
 
-export type Query = CoreQuery | TodayQuery | AppsQuery | SearchQuery | SettingsQuery | AskQuery | AssistantsQuery
+export type Query = CoreQuery | TodayQuery | AppsQuery | AgentsQuery | SearchQuery | SettingsQuery | AskQuery | AssistantsQuery
 
-export interface QueryResult extends CoreResults, TodayResults, AppsResults, SearchResultsByQuery, SettingsResults, AskResults, AssistantsResults {}
+export interface QueryResult extends CoreResults, TodayResults, AppsResults, AgentsResults, SearchResultsByQuery, SettingsResults, AskResults, AssistantsResults {}
 
 // Changes the reader announces so screens refetch: activity (new observations), or a shared-state change.
 export type ReaderEvent = { e: 'changed'; kinds: string[] } | { e: 'activity' } | AskEvent

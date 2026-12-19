@@ -14,11 +14,14 @@ const BUBBLE_DOTS = 'M5.75 6.1a.9.9 0 1 1 0 1.8a.9.9 0 1 1 0-1.8Z M8 6.1a.9.9 0 
 const HANDS = 'M7.2 5.2a.8.8 0 0 1 1.6 0V7.2h2.2a.8.8 0 0 1 0 1.6H8A.8.8 0 0 1 7.2 8Z'
 const LENS = 'M7.25 11.75C9.73528 11.75 11.75 9.73528 11.75 7.25C11.75 4.76472 9.73528 2.75 7.25 2.75C4.76472 2.75 2.75 4.76472 2.75 7.25C2.75 9.73528 4.76472 11.75 7.25 11.75Z'
 const TRACKS = 'M2.5 5H13.5M2.5 11H13.5'
+// A terminal: its frame, the prompt's chevron and the cursor.
+const PROMPT = 'M4.4 6.45L5.45 5.4L8.3 8.25L5.45 11.1L4.4 10.05L6.2 8.25Z'
 const rect = (x: number, y: number, w: number, h: number, r: number) => `M${x + r} ${y}H${x + w - r}A${r} ${r} 0 0 1 ${x + w} ${y + r}V${y + h - r}A${r} ${r} 0 0 1 ${x + w - r} ${y + h}H${x + r}A${r} ${r} 0 0 1 ${x} ${y + h - r}V${y + r}A${r} ${r} 0 0 1 ${x + r} ${y}Z`
 const square = (x: number, y: number, s = 4.5, r = 1.25) => rect(x, y, s, s, r)
 const disc = (cx: number, cy: number, r: number) => `M${cx - r} ${cy}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0Z`
 
 const svgs = {
+  'agents': d(rect(1.75, 2.75, 12.5, 10.5, 2.25) + '|M9 10.5H11.5') + solid(PROMPT),
   'alert': d(RING) + solid(rect(7.2, 4.5, 1.6, 4.75, 0.8)) + dot(8, 11, 0.95),
   'apps': d([square(2.5, 2.5), square(9, 2.5), square(2.5, 9)].join('|')) + solid(square(8.25, 8.25, 6, 2)),
   'arrow-right': d('M3.5 8H12.5M9 11.5L12.5 8L9 4.5'),
@@ -51,6 +54,7 @@ const svgs = {
 // The sidebar's current screen: the whole glyph solid, the details knocked out.
 const filled: Partial<Record<keyof typeof svgs, string>> = {
   'today': solid(disc(8, 8, 6.5) + HANDS),
+  'agents': solid(rect(1.75, 2.75, 12.5, 10.5, 2.25) + PROMPT + rect(8.75, 9.75, 3, 1.5, 0.75)),
   'apps': solid([square(1.75, 1.75, 6, 2), square(8.25, 1.75, 6, 2), square(1.75, 8.25, 6, 2), square(8.25, 8.25, 6, 2)].join(' ')),
   'ask': d(BUBBLE) + solid(BUBBLE + BUBBLE_DOTS),
   'search': bar(LENS) + bar('M11 11L13.25 13.25', 2.75),

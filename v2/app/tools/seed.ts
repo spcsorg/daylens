@@ -2,7 +2,7 @@
 // shown, measured and recorded without anyone's real record. Times are relative to now; today runs to the current
 // minute. Two worlds, in app/tools/worlds.ts:
 //   pricing (the default): about three weeks of the launch film's spring pricing memo, every past hour already written,
-//   so nothing calls an AI. `npm run demo` starts the app on it.
+//   so nothing calls an AI, and today's coding agent sessions on the website. `npm run demo` starts the app on it.
 //   bakery: the evaluations' world, the same day twice, 8 AM to 6 PM, nothing written. Their questions are graded on it.
 // Usage: node app/tools/seed.ts --data-dir <dir> [--world pricing|bakery] [--now <ISO time>]
 //   bakery only: [--days 2] [--switch-s 45] [--history]
@@ -11,14 +11,17 @@
 //   --history: today also has a page read at 1 AM and an early morning known only from browser history, while Daylens
 //   wasn't running
 import { existsSync, mkdirSync } from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import { parseArgs } from 'node:util'
+import { AgentStore } from '../../capture/agents/store.ts'
 import { Normalizer, Privacy } from '../../capture/normalize.ts'
 import type { Kind, Line, LineOf, ObsByKind } from '../../capture/protocol.ts'
 import { Store } from '../../capture/store.ts'
 import { buildPacket } from '../../engine/packet.ts'
 import { PACKET } from '../../engine/hourWriter.ts'
 import { Storage } from '../../storage/index.ts'
-import { bakery, PAGES, pricing, type WorldDay } from './worlds.ts'
+import { agentSessions, bakery, PAGES, pricing, type WorldDay } from './worlds.ts'
 
 const { values } = parseArgs({
   options: { 'data-dir': { type: 'string' }, world: { type: 'string', default: 'pricing' }, days: { type: 'string', default: '2' }, 'switch-s': { type: 'string' }, now: { type: 'string' }, history: { type: 'boolean', default: false } },
@@ -140,6 +143,11 @@ for (const [i, d] of starts.entries()) {
     const observations = Object.values(refs).flatMap((r) => (r.kind === 'observations' ? r.ids : []))
     storage.writeHour({ start_wall_ms: start, tz, status: 'written', ...h.written, outcome: null, suggestion: null, observations, writer: 'seed' }, basis)
   }
+}
+// In the folders a person would keep them in, under this run's home folder.
+if (values.world === 'pricing') {
+  const agents = new AgentStore(store.database)
+  for (const [agent, records] of agentSessions(now, path.join(os.homedir(), 'code'))) agents.apply(agent, records)
 }
 storage.stop()
 store.close()

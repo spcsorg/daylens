@@ -17,6 +17,8 @@ export interface SessionState {
   until_wall_ms: number | null
   // Its latest activity, or its subagents' if later.
   last_activity_wall_ms: number
+  // The session that resumes it: a subagent goes on through the session that started it.
+  resume_session: string
 }
 
 const key = (agent: string, session: string) => `${agent}\u0000${session}`
@@ -30,11 +32,22 @@ export function sessionStates(sessions: readonly AgentSessionWork[], now: number
     seen.add(s)
     return Math.max(lastOf(s), ...(children.get(key(s.agent, s.session_id)) ?? []).filter((c) => !seen.has(c)).map((c) => active(c, seen)))
   }
+  const byKey = new Map(sessions.map((s) => [key(s.agent, s.session_id), s]))
+  const root = (s: AgentSessionWork): string => {
+    const seen = new Set([s])
+    for (let r = s; ; ) {
+      if (r.parent_session_id === null) return r.session_id
+      const up = byKey.get(key(r.agent, r.parent_session_id))
+      if (!up || seen.has(up)) return r.parent_session_id
+      seen.add((r = up))
+    }
+  }
   const out = new Map<AgentSessionWork, SessionState>()
   for (const s of sessions) {
     const last = s.turns.at(-1)!
     const busy = active(s)
-    const state = (status: AgentStatus, why: SessionState['why'], at: number | null, until: number | null = null) => ({ status, why, stopped_wall_ms: at, until_wall_ms: until, last_activity_wall_ms: busy })
+    const resume = root(s)
+    const state = (status: AgentStatus, why: SessionState['why'], at: number | null, until: number | null = null) => ({ status, why, stopped_wall_ms: at, until_wall_ms: until, last_activity_wall_ms: busy, resume_session: resume })
     const limit = s.waits.findLast((w) => w.reason === 'usage_limit' && w.end_wall_ms === null)
     const question = s.waits.find((w) => w.reason === 'question' && w.end_wall_ms === null && w.start_wall_ms >= last.start_wall_ms)
     if (limit) out.set(s, state('usage_limit', 'limit', limit.start_wall_ms, limit.until_wall_ms))
@@ -59,9 +72,12 @@ const CLIENT_NAMES: Record<string, Record<string, string>> = {
 
 export const agentName = (agent: string) => AGENT_NAMES[agent] ?? agent
 
+/** The client the session started in, named as a person would. */
+export const clientName = (s: AgentSessionWork) => (s.client === null ? null : (CLIENT_NAMES[s.agent]?.[s.client] ?? s.client))
+
 /** The command that resumes the session; run it in the session's project folder. */
-export function resumeCommand(s: AgentSessionWork): string {
-  return s.agent === 'codex' ? `codex resume ${s.session_id}` : `claude --resume ${s.session_id}`
+export function resumeCommand(s: AgentSessionWork, st: SessionState): string {
+  return s.agent === 'codex' ? `codex resume ${st.resume_session}` : `claude --resume ${st.resume_session}`
 }
 
 function localTime(ms: number): string {
@@ -72,8 +88,9 @@ function localTime(ms: number): string {
 
 /** A note another agent can resume the session from: where it is, where it stopped and the command that resumes it. */
 export function pickupNote(s: AgentSessionWork, st: SessionState, now: number): string {
-  const client = s.client === null ? null : (CLIENT_NAMES[s.agent]?.[s.client] ?? s.client)
-  const head = [`${agentName(s.agent)} session ${s.session_id}`, s.project_dir && `in ${s.project_dir}`, s.branch && `on branch ${s.branch}`, client && `started in ${client}`].filter(Boolean)
+  const client = clientName(s)
+  const who = st.resume_session === s.session_id ? `session ${s.session_id}` : `subagent ${s.session_id} of session ${st.resume_session}`
+  const head = [`${agentName(s.agent)} ${who}`, s.project_dir && `in ${s.project_dir}`, s.branch && `on branch ${s.branch}`, client && `started in ${client}`].filter(Boolean)
   const at = st.stopped_wall_ms === null ? '' : localTime(st.stopped_wall_ms)
   const until = st.until_wall_ms === null ? '' : ` The limit ${st.until_wall_ms > now ? 'resets' : 'reset'} at ${localTime(st.until_wall_ms)}.`
   const where = {
@@ -88,6 +105,6 @@ export function pickupNote(s: AgentSessionWork, st: SessionState, now: number): 
     `${[head[0], head.slice(1).join(', ')].filter(Boolean).join(' ')}.`,
     st.why === null ? `It is working. Its last activity was at ${localTime(st.last_activity_wall_ms)}.` : where[st.why],
     s.project_dir ? `To pick it up, run this in ${s.project_dir}:` : 'To pick it up, run:',
-    resumeCommand(s),
+    resumeCommand(s, st),
   ].join('\n')
 }
