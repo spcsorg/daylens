@@ -4,7 +4,7 @@ import { clientColors } from "@/lib/colors";
 import { getPerson } from "@/lib/data";
 import { AccessError } from "@/lib/data/access";
 import type { Person, ProjectLabel } from "@/lib/data/queries";
-import { getPersonSummary, type SummaryFacts } from "@/lib/data/summaries";
+import { getPersonSummary } from "@/lib/data/summaries";
 import { addDays, dayEnd, dayStart, isoWeekday, wallHours } from "@/lib/domain/time";
 import { clock, dayOfMonth, hm, hrs, pct, span, weekdayName, weekdayShort } from "@/lib/format";
 import { period } from "@/lib/period";
@@ -270,12 +270,8 @@ export default async function PersonPage({ params, searchParams }: { params: Pro
     return `/people/${id}?${next}`;
   };
   let data: Person;
-  let summary: SummaryFacts | null;
   try {
-    [data, summary] = await Promise.all([
-      getPerson(session, { from: p.from, to: p.to, memberId: id }),
-      kind === "month" ? null : getPersonSummary(session, { memberId: id, kind, date: p.from }),
-    ]);
+    data = await getPerson(session, { from: p.from, to: p.to, memberId: id });
   } catch (e) {
     if (!(e instanceof AccessError)) throw e;
     return (
@@ -298,12 +294,12 @@ export default async function PersonPage({ params, searchParams }: { params: Pro
           <Empty lede={`${first} has nothing recorded on ${p.label}`} line={`Daylens wasn’t running on ${first}’s computer that day.`} />
         ) : kind === "day" ? (
           <>
-            <Summary facts={summary!} style={{ marginBottom: 24 }} />
+            <Summary load={() => getPersonSummary(session, { memberId: id, kind, date: p.from })} style={{ marginBottom: 24 }} />
             <Day data={data} first={first} tz={me.org.timeZone} date={p.from} core={[me.org.coreStart, me.org.coreEnd]} />
           </>
         ) : kind === "week" ? (
           <>
-            <Summary facts={summary!} style={{ marginBottom: 24 }} />
+            <Summary load={() => getPersonSummary(session, { memberId: id, kind, date: p.from })} style={{ marginBottom: 24 }} />
             <Week data={data} id={id} tz={me.org.timeZone} from={p.from} today={now} />
           </>
         ) : (

@@ -1,10 +1,11 @@
+import "server-only";
 import { sql } from "drizzle-orm";
 import { appDb, asAdmin, type Db } from "../db/client";
 import { loadLeave, loadOrg, loadRollups, loadTimesheets } from "../db/store";
 import type { DailyRollup, TimesheetStatus } from "../domain/model";
 import { addDays, datesBetween, isoWeekday, localDate, mondayOf } from "../domain/time";
 import { dayRange, hm, longDate } from "../format";
-import { writeSummary, type FactSheet, type Written } from "../summary-provider";
+import { writeSummary, type Slots, type SummaryRequest, type Written } from "../summary-provider";
 import { AccessError, requireAdmin, requireMemberInScope, type Session } from "./access";
 import { validDate } from "./catalog";
 
@@ -118,7 +119,7 @@ function summaryFacts(src: Source): SummaryFacts {
     }),
     otherClients,
     leave: [...leave].map(([type, days]) => ({ type, days })),
-    timesheet: kind === "week" ? (src.timesheets.find((s) => s.weekStart === from)?.status ?? "missing") : null,
+    timesheet: kind === "week" ? (src.timesheets.find((s) => s.weekStart === from)?.status ?? (worked > 0 ? "missing" : null)) : null,
     previousWorkedSeconds: kind === "week" && !current ? sum(all.filter((r) => r.date < from), (r) => r.seconds) : null,
   };
 }
@@ -178,67 +179,57 @@ export function getMySummary(session: Session, args: { kind: SummaryKind; date: 
 }
 
 const TIMESHEET = {
-  draft: ["is still a draft", "still a draft"],
-  submitted: ["is waiting for approval", "waiting for approval"],
-  approved: ["is approved", "approved"],
-  rejected: ["was sent back for changes", "sent back for changes"],
-  missing: ["hasn’t been started", "not started"],
+  draft: "is still a draft",
+  submitted: "is waiting for approval",
+  approved: "is approved",
+  rejected: "was sent back for changes",
+  missing: "hasn’t been started",
 } as const;
 
-const when = (f: SummaryFacts) => (f.kind === "day" ? longDate(f.from) : `the week of ${dayRange(f.from, addDays(f.from, 4))}`);
 const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;
 const list = (xs: string[]) => (xs.length > 1 ? `${xs.slice(0, -1).join(", ")} and ${xs.at(-1)}` : (xs[0] ?? ""));
 const upper = (s: string) => s[0]!.toUpperCase() + s.slice(1);
 const lower = (s: string) => (/^\p{Lu}\p{Ll}/u.test(s) ? s[0]!.toLowerCase() + s.slice(1) : s);
-const change = (f: SummaryFacts) => {
-  if (!f.previousWorkedSeconds) return null;
-  const diff = f.workedSeconds - f.previousWorkedSeconds;
-  return Math.abs(diff) < 60 ? null : `${hm(Math.abs(diff))} ${diff > 0 ? "more" : "less"}`;
-};
+const minutes = (seconds: number) => Math.round(seconds / 60);
 
-/** Exactly what the provider is given: the facts, as the dashboard writes each number and name, and nothing else. */
-export function factSheet(f: SummaryFacts): FactSheet {
-  const notable = (seconds: number) => (seconds >= NOTABLE ? hm(seconds) : undefined);
-  const others = (o: Others) => o && { count: o.count, time: hm(o.seconds) };
-  return {
-    person: f.person ?? "you",
-    period: f.kind,
-    when: when(f),
-    soFar: f.current,
-    worked: hm(f.workedSeconds),
-    billable: hm(f.billableSeconds),
-    clients: f.clients.map((c) => ({
-      client: c.name,
-      internal: c.internal,
-      time: hm(c.seconds),
-      projects: c.projects.map((p) => ({ project: p.name, time: hm(p.seconds) })),
-      otherProjects: others(c.otherProjects) ?? undefined,
-    })),
-    otherClients: others(f.otherClients) ?? undefined,
-    needsAProject: notable(f.unattributedSeconds),
-    outsideCoreHours: notable(f.outsideCoreSeconds),
-    idleOrAway: notable(f.idleSeconds),
-    leave: f.leave.length ? f.leave : undefined,
-    timesheet: f.timesheet ? TIMESHEET[f.timesheet][1] : undefined,
-    weekBefore: f.previousWorkedSeconds ? hm(f.previousWorkedSeconds) : undefined,
-    changeFromWeekBefore: change(f) ?? undefined,
-  };
+/** Each fact as the dashboard writes it, bound to its name: what the facts text says and what a provider's placeholders expand to. */
+function slots(f: SummaryFacts): Slots {
+  const s: Slots = {};
+  const span = f.kind === "day" ? "today" : "this week";
+  s.when = f.current ? `so far ${span}` : f.kind === "day" ? `on ${longDate(f.from)}` : `in the week of ${dayRange(f.from, addDays(f.from, 4))}`;
+  if (minutes(f.workedSeconds)) {
+    s.worked = hm(f.workedSeconds);
+    s.billable = minutes(f.billableSeconds) ? `${hm(f.billableSeconds)} of it billable` : "none of it billable";
+  }
+  const diff = f.previousWorkedSeconds ? f.workedSeconds - f.previousWorkedSeconds : 0;
+  if (minutes(diff)) s.change = `${hm(Math.abs(diff))} ${diff > 0 ? "more" : "less"} than the week before`;
+  let n = 0;
+  f.clients.forEach((c, i) => {
+    s[`c${i + 1}`] = `${c.name} (${hm(c.seconds)})`;
+    for (const p of c.projects) s[`p${++n}`] = `${p.name} for ${c.name} (${hm(p.seconds)})`;
+    if (c.otherProjects) s[`p${++n}`] = `${count(c.otherProjects.count, "other project")} for ${c.name} (${hm(c.otherProjects.seconds)})`;
+  });
+  if (f.otherClients) s.otherClients = `${count(f.otherClients.count, "other client")} (${hm(f.otherClients.seconds)})`;
+  if (f.unattributedSeconds >= NOTABLE) s.unassigned = `${hm(f.unattributedSeconds)} without a project`;
+  if (f.outsideCoreSeconds >= NOTABLE) s.outsideCore = `${hm(f.outsideCoreSeconds)} outside core hours`;
+  if (f.idleSeconds >= NOTABLE) s.idle = `${hm(f.idleSeconds)} idle or away`;
+  if (f.leave.length) s.leave = f.kind === "day" ? `on ${lower(f.leave[0]!.type)}` : list(f.leave.map((l) => `${count(l.days, "day")} of ${lower(l.type)}`));
+  if (f.timesheet) s.timesheet = `${f.person ? `${f.person}’s` : "Your"} timesheet ${TIMESHEET[f.timesheet]}.`;
+  return s;
 }
 
 /** The plain-language summary written from the facts alone, shown whenever no provider is set or its rewrite is refused. */
 export function factsText(f: SummaryFacts): string {
+  const s = slots(f);
   const you = f.person === null;
   const who = f.person ?? "You";
   const was = you ? "were" : "was";
   const out: string[] = [];
-  const span = f.kind === "day" ? "today" : "this week";
-  if (Math.round(f.workedSeconds / 60) === 0) {
-    out.push(f.current ? `${who} ${you ? "haven’t" : "hasn’t"} recorded any work ${span} yet.` : `${who} recorded no work ${f.kind === "day" ? "on" : "in"} ${when(f)}.`);
+  if (!s.worked) {
+    out.push(f.current ? `${who} ${you ? "haven’t" : "hasn’t"} recorded any work ${f.kind === "day" ? "today" : "this week"} yet.` : `${who} recorded no work ${s.when}.`);
   } else {
-    const head = f.current ? `${who} ${you ? "have" : "has"} worked ${hm(f.workedSeconds)} so far ${span}` : `${who} worked ${hm(f.workedSeconds)} ${f.kind === "day" ? "on" : "in"} ${when(f)}`;
-    out.push(`${head}, ${Math.round(f.billableSeconds / 60) ? `${hm(f.billableSeconds)} of it billable` : "none of it billable"}.`);
-    const diff = change(f);
-    if (diff) out.push(`That’s ${diff} than the week before.`);
+    out.push(`${who} ${f.current ? (you ? "have " : "has ") : ""}worked ${s.worked} ${s.when}, ${s.billable}.`);
+    if (s.change) out.push(`That’s ${s.change}.`);
     for (const c of f.clients) {
       if (c.projects.length === 1 && !c.otherProjects) {
         out.push(`${c.name} took ${hm(c.seconds)}, all on ${c.projects[0]!.name}.`);
@@ -256,12 +247,23 @@ export function factsText(f: SummaryFacts): string {
     ].filter((x) => x !== false);
     if (aside.length) out.push(`${upper(list(aside))}.`);
   }
-  for (const l of f.leave) out.push(f.kind === "day" ? `${who} ${was} on ${lower(l.type)}.` : `${who} took ${count(l.days, "day")} of ${lower(l.type)}.`);
-  if (f.timesheet) out.push(`${you ? "Your" : `${who}’s`} timesheet ${TIMESHEET[f.timesheet][0]}.`);
+  if (s.leave) out.push(f.kind === "day" ? `${who} ${was} ${s.leave}.` : `${who} took ${s.leave}.`);
+  if (s.timesheet) out.push(s.timesheet);
   return out.join(" ");
+}
+
+/** What the provider is asked to rewrite: the facts as placeholders, the names they hold, and the facts text to fall back on. */
+export function summaryRequest(f: SummaryFacts): SummaryRequest {
+  return {
+    key: `member:${f.memberId}:${f.kind}:${f.from}`,
+    person: f.person,
+    slots: slots(f),
+    names: f.clients.flatMap((c) => [c.name, ...c.projects.map((p) => p.name)]),
+    fallback: factsText(f),
+  };
 }
 
 /** The summary to show: the provider's rewrite when one is set up and it holds up against the facts, otherwise the facts text. */
 export function summarise(f: SummaryFacts): Promise<Written> {
-  return writeSummary({ key: `member:${f.memberId}:${f.kind}:${f.from}`, sheet: factSheet(f), fallback: factsText(f) });
+  return writeSummary(summaryRequest(f));
 }

@@ -2,6 +2,8 @@ import { Suspense, type CSSProperties } from "react";
 import { factsText, summarise, type SummaryFacts } from "@/lib/data/summaries";
 import { summaryProvider } from "@/lib/summary-provider";
 
+type Props = { load: () => Promise<SummaryFacts>; style?: CSSProperties };
+
 function Digest({ text, byAI, style }: { text: string; byAI: boolean; style?: CSSProperties }) {
   return (
     <p className="digest" style={style}>
@@ -16,13 +18,31 @@ async function Rewritten({ facts, style }: { facts: SummaryFacts; style?: CSSPro
   return <Digest text={text} byAI={byAI} style={style} />;
 }
 
-/** A person's day or week in words. The facts text paints at once; a provider's rewrite streams in over it when there is one. */
-export function Summary({ facts, style }: { facts: SummaryFacts; style?: CSSProperties }) {
+async function Loaded({ load, style }: Props) {
+  let facts: SummaryFacts;
+  try {
+    facts = await load();
+  } catch (e) {
+    console.error(e);
+    return <p className="digest digest-failed" style={style} role="status">The summary couldn’t load. Reload the page to try again.</p>;
+  }
   const plain = <Digest text={factsText(facts)} byAI={false} style={style} />;
   if (!summaryProvider()) return plain;
   return (
     <Suspense fallback={plain}>
       <Rewritten facts={facts} style={style} />
+    </Suspense>
+  );
+}
+
+/**
+ * A person's day or week in words, loaded on its own so the rest of the page paints first and a failure here stays here.
+ * The facts text shows as soon as the facts are in; a provider's rewrite streams in over it when there is one.
+ */
+export function Summary({ load, style }: Props) {
+  return (
+    <Suspense fallback={<p className="digest digest-loading" style={style} aria-busy="true" />}>
+      <Loaded load={load} style={style} />
     </Suspense>
   );
 }

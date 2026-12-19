@@ -1,9 +1,9 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { AccessError } from "@/lib/data/access";
-import { factSheet, factsText, getMySummary, getPersonSummary, summarise, type SummaryFacts } from "@/lib/data/summaries";
+import { factsText, getMySummary, getPersonSummary, summarise, summaryRequest, type SummaryFacts } from "@/lib/data/summaries";
 import { addDays } from "@/lib/domain/time";
 import { hm } from "@/lib/format";
-import { ungrounded, writeSummary } from "@/lib/summary-provider";
+import { expand, ungrounded, writeSummary } from "@/lib/summary-provider";
 import { NOW, seededDatabase } from "./db";
 
 let env: Awaited<ReturnType<typeof seededDatabase>>;
@@ -33,8 +33,9 @@ function byClient(name: string, from: string, to: string) {
   return [...out].sort((a, b) => b[1] - a[1]);
 }
 
-function answer(text: string) {
-  return new Response(JSON.stringify({ content: [{ type: "text", text }] }), { status: 200, headers: { "content-type": "application/json" } });
+function answer(text: string, extra: object = {}, before: object[] = []) {
+  const body = { content: [...before, { type: "text", text }], stop_reason: "end_turn", ...extra };
+  return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
 }
 function provider(reply: (init: RequestInit) => Promise<Response> | Response) {
   const fetch = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => reply(init ?? {}));
@@ -45,12 +46,8 @@ function enable() {
   process.env.DAYLENS_SUMMARY_PROVIDER = "anthropic";
   process.env.DAYLENS_SUMMARY_API_KEY = KEY;
 }
-/** A paragraph that only repeats what the sheet says, the way a model asked to rewrite it should. */
-function groundedRewrite(f: SummaryFacts) {
-  const s = factSheet(f);
-  const top = f.clients[0]!;
-  return `Grace spent ${s.worked} on ${s.when}, mostly for ${top.name} (${hm(top.seconds)}), and ${s.billable} of it was billable.`;
-}
+/** What a model following the prompt writes for a day: placeholders for every time, name and date. */
+const DAY_TEMPLATE = "Grace spent {worked} {when}, {billable}. The work went to {p1} and {c2}.";
 
 beforeAll(async () => {
   env = await seededDatabase();
@@ -109,7 +106,6 @@ describe("summary facts", () => {
     expect(text).toMatch(/^Grace worked 8 h 58 min on Thursday 26 November, /);
     expect(text).toContain(`${hm(day.billableSeconds)} of it billable`);
     for (const c of day.clients) expect(text).toContain(`${c.name} took ${hm(c.seconds)}`);
-    expect(ungrounded(text, factSheet(day))).toBeNull();
 
     const week = await getPersonSummary(owner(), { memberId: member("Moses Tumusiime").id, kind: "week", date: WEEK }, NOW, env.db);
     const weekText = factsText(week);
@@ -118,12 +114,34 @@ describe("summary facts", () => {
     expect(weekText).toContain("Moses’s timesheet is approved.");
     const change = week.workedSeconds - week.previousWorkedSeconds!;
     expect(weekText).toContain(`${hm(Math.abs(change))} ${change > 0 ? "more" : "less"} than the week before`);
-    expect(ungrounded(weekText, factSheet(week))).toBeNull();
 
     const mine = await getMySummary(as("Grace Mukamana"), { kind: "week", date: WEEK }, NOW, env.db);
     expect(factsText(mine)).toMatch(/^You worked .* in the week of 16–20 November/);
     expect(factsText(mine)).toContain("and you were idle or away for");
     expect(factsText(mine)).toContain("Your timesheet is approved.");
+  });
+
+  it("don't chase a timesheet for a week with no work", async () => {
+    const empty = await getPersonSummary(owner(), { memberId: member("Grace Mukamana").id, kind: "week", date: "2026-10-05" }, NOW, env.db);
+    expect(empty).toMatchObject({ workedSeconds: 0, timesheet: null });
+    expect(factsText(empty)).toBe("Grace recorded no work in the week of 5–9 October.");
+    expect(summaryRequest(empty).slots).not.toHaveProperty("timesheet");
+  });
+
+  it("bind every placeholder to its own name and time", async () => {
+    const week = await getPersonSummary(owner(), { memberId: member("Moses Tumusiime").id, kind: "week", date: WEEK }, NOW, env.db);
+    const { slots } = summaryRequest(week);
+    const change = week.workedSeconds - week.previousWorkedSeconds!;
+    expect(slots).toMatchObject({
+      when: "in the week of 16–20 November",
+      worked: hm(week.workedSeconds),
+      billable: `${hm(week.billableSeconds)} of it billable`,
+      change: `${hm(Math.abs(change))} ${change > 0 ? "more" : "less"} than the week before`,
+      leave: "3 days of sick leave",
+      timesheet: "Moses’s timesheet is approved.",
+    });
+    week.clients.forEach((c, i) => expect(slots[`c${i + 1}`]).toBe(`${c.name} (${hm(c.seconds)})`));
+    expect(slots.p1).toBe(`${week.clients[0]!.projects[0]!.name} for ${week.clients[0]!.name} (${hm(week.clients[0]!.projects[0]!.seconds)})`);
   });
 });
 
@@ -151,74 +169,124 @@ describe("summary scope", () => {
 describe("summary provider", () => {
   const facts = () => getPersonSummary(owner(), { memberId: member("Grace Mukamana").id, kind: "day", date: DAY }, NOW, env.db);
 
-  it("is off by default and never calls out", async () => {
-    const fetch = provider(() => answer("unused"));
+  it("is off by default, and off for a plain http address that isn't this computer", async () => {
+    const fetch = provider(() => answer(DAY_TEMPLATE));
     const f = await facts();
-    expect(await summarise(f)).toEqual({ text: factsText(f), byAI: false });
+    const off = { text: factsText(f), byAI: false };
+    expect(await summarise(f)).toEqual(off);
     process.env.DAYLENS_SUMMARY_PROVIDER = "anthropic";
-    expect(await summarise(f)).toEqual({ text: factsText(f), byAI: false });
+    expect(await summarise(f)).toEqual(off);
     delete process.env.DAYLENS_SUMMARY_PROVIDER;
     process.env.DAYLENS_SUMMARY_API_KEY = KEY;
-    expect(await summarise(f)).toEqual({ text: factsText(f), byAI: false });
+    expect(await summarise(f)).toEqual(off);
     process.env.DAYLENS_SUMMARY_PROVIDER = "another-provider";
-    expect(await summarise(f)).toEqual({ text: factsText(f), byAI: false });
+    expect(await summarise(f)).toEqual(off);
+    process.env.DAYLENS_SUMMARY_PROVIDER = "anthropic";
+    for (const url of ["http://provider.example", "ftp://127.0.0.1", "not a url", "https://user:pass@provider.example"]) {
+      process.env.DAYLENS_SUMMARY_BASE_URL = url;
+      expect(await summarise(fresh(f))).toMatchObject({ byAI: false });
+    }
     expect(fetch).not.toHaveBeenCalled();
+    process.env.DAYLENS_SUMMARY_BASE_URL = "http://127.0.0.1:3199";
+    expect(await summarise(fresh(f))).toMatchObject({ byAI: true });
+    expect(String(fetch.mock.calls[0]![0])).toBe("http://127.0.0.1:3199/v1/messages");
   });
 
-  it("shows a grounded rewrite, sending only the facts", async () => {
+  it("shows a rewrite written through placeholders, sending only the facts", async () => {
     enable();
     const f = await facts();
-    const rewrite = groundedRewrite(f);
-    const fetch = provider(() => answer(rewrite));
-    expect(await summarise(f)).toEqual({ text: rewrite, byAI: true });
+    const req = summaryRequest(f);
+    const fetch = provider(() => answer(DAY_TEMPLATE));
+    const shown = await summarise(f);
+    const [c1, c2] = f.clients;
+    expect(shown).toEqual({ text: expand(DAY_TEMPLATE, req.slots), byAI: true });
+    expect(shown.text).toBe(`Grace spent 8 h 58 min on Thursday 26 November, ${hm(f.billableSeconds)} of it billable. The work went to ${c1!.projects[0]!.name} for ${c1!.name} (${hm(c1!.projects[0]!.seconds)}) and ${c2!.name} (${hm(c2!.seconds)}).`);
     expect(fetch).toHaveBeenCalledTimes(1);
     const [url, init] = fetch.mock.calls[0]!;
     expect(String(url)).toBe("https://api.anthropic.com/v1/messages");
-    expect(new Headers(init!.headers).get("x-api-key")).toBe(KEY);
+    const headers = new Headers(init!.headers);
+    expect(headers.get("x-api-key")).toBe(KEY);
+    expect(headers.get("anthropic-version")).toBe("2026-10-21");
+    expect(init!.redirect).toBe("error");
     const body = JSON.parse(String(init!.body));
-    expect(body.model).toBe("claude-haiku-5-5");
-    expect(body.messages).toEqual([{ role: "user", content: JSON.stringify(factSheet(f)) }]);
+    expect(body).toMatchObject({ model: "claude-haiku-5-5", thinking: { type: "disabled" } });
+    expect(body.system).toMatch(/data/);
+    expect(body.messages).toHaveLength(1);
+    const sent: string = body.messages[0].content;
+    expect(sent).toContain("<facts>");
+    for (const [id, text] of Object.entries(req.slots)) expect(sent).toContain(`{${id}} = ${text}`);
     const grace = member("Grace Mukamana").id;
-    const sent = String(init!.body);
     for (const b of env.tables.blocks.filter((x) => x.memberId === grace && x.start >= Date.parse("2026-11-25T22:00:00Z") && x.start < Date.parse("2026-11-26T22:00:00Z"))) {
-      for (const text of [b.label, b.summary, b.title, b.siteDomain]) if (text) expect(sent).not.toContain(text);
+      for (const text of [b.label, b.summary, b.title, b.siteDomain]) if (text) expect(String(init!.body)).not.toContain(text);
     }
-    expect(sent).not.toContain("Mukamana");
+    expect(String(init!.body)).not.toContain("Mukamana");
 
-    expect(await summarise(f)).toEqual({ text: rewrite, byAI: true });
+    expect(await summarise(f)).toEqual(shown);
     expect(fetch).toHaveBeenCalledTimes(1);
     process.env.DAYLENS_SUMMARY_MODEL = "claude-sonnet-5-5";
-    expect(await summarise(f)).toEqual({ text: rewrite, byAI: true });
-    expect(JSON.parse(String(fetch.mock.calls[1]![1]!.body)).model).toBe("claude-sonnet-5-5");
+    expect(await summarise(f)).toEqual(shown);
+    const other = JSON.parse(String(fetch.mock.calls[1]![1]!.body));
+    expect(other.model).toBe("claude-sonnet-5-5");
+    expect(other).not.toHaveProperty("thinking");
   });
 
-  it("rejects a rewrite that invents a number, a date or a name, and uses the facts", async () => {
+  it.each([
+    ["the hours swapped onto another client", "Grace spent {worked} {when}, with Lakeside Breweries taking {c2}."],
+    ["hours written in digits", "Grace spent 20 h 38 min {when} on {p1}."],
+    ["a count taken from the date", "Grace spent {worked} over 38 days on {p1}."],
+    ["a range taken from the date", "Grace spent {worked} {when}, 16-20 hours on {p1}."],
+    ["a number word", "Grace spent ninety minutes on {p1}."],
+    ["one", "Grace spent one hour on {p1}."],
+    ["zero", "Grace logged zero time on {c3}."],
+    ["half", "Grace spent half the day on {p1}."],
+    ["a third", "Grace spent a third of {worked} on {p1}."],
+    ["a fraction sign", "Grace spent ½ of {worked} on {p1}."],
+    ["other digits", "Grace spent ٣ hours on {p1}."],
+    ["a decimal comma", "Grace spent 1,5 h on {p1}."],
+    ["a direction", "Grace worked {worked} {when}, more than the week before."],
+    ["a status and a pronoun", "Grace worked {worked}. Her timesheet is approved."],
+    ["a billable claim", "Grace worked {worked} {when}, none of it billable."],
+    ["a gendered starter", "She worked {worked} {when}."],
+    ["a gendered pronoun", "Grace said he worked {worked} on {p1}."],
+    ["a quantifier", "Grace worked {worked} {when}, mostly for {c1}."],
+    ["all of it", "Grace worked {worked} {when}, all on {p1}."],
+    ["a judgement", "Grace had an unproductive day: {worked} on {p1}."],
+    ["a relative day", "Grace worked {worked} yesterday on {p1}."],
+    ["a weekday", "Grace worked {worked} on Wednesday."],
+    ["a name in lower case", "Grace worked {worked} for lakeside breweries."],
+    ["another person", "Grace and Eric worked {worked} {when}."],
+    ["an invented client", "Grace worked {worked} for Acme Holdings."],
+    ["an unknown placeholder", "Grace worked {worked} {when} on {c9}."],
+    ["a broken placeholder", "Grace worked {worked} {when {c1}."],
+    ["a percentage", "Grace worked {worked}, {billable}, about 80% of it."],
+    ["an empty answer", "   "],
+    ["a long answer", "Grace worked {worked} on {p1}. ".repeat(12)],
+  ])("refuses a rewrite with %s", async (_, template) => {
+    const req = summaryRequest(await facts());
+    expect(ungrounded(template, req)).not.toBeNull();
+  });
+
+  it("refuses a rewrite that isn't grounded, or is cut off, and shows the facts", async () => {
     enable();
     const f = await facts();
-    const sheet = factSheet(f);
-    const good = groundedRewrite(f);
-    expect(ungrounded(good, sheet)).toBeNull();
-    expect(ungrounded(good.replace(sheet.worked as string, "about 8.5 hours"), sheet)).toMatch(/number/);
-    expect(JSON.stringify(sheet)).not.toMatch(/\b(97|12)\b|8\.5/);
-    expect(ungrounded(`${good} That is 97.5% of the day.`, sheet)).toMatch(/number/);
-    expect(ungrounded(`${good} She worked with twelve clients.`, sheet)).toMatch(/number/);
-    expect(ungrounded(good.replace("Thursday", "Wednesday"), sheet)).toMatch(/name|date/);
-    expect(ungrounded(good.replace("26 November", "26 December"), sheet)).toMatch(/name|date/);
-    expect(ungrounded(`${good} Eric helped with the audit.`, sheet)).toMatch(/name/);
-    expect(JSON.stringify(sheet)).not.toContain("Twiga");
-    expect(ungrounded(`${good} Some time went to Twiga Logistics.`, sheet)).toMatch(/name/);
-    expect(ungrounded(`${good} Then a call with Acme Holdings.`, sheet)).toMatch(/name/);
-    expect(ungrounded("", sheet)).toMatch(/empty/);
-    expect(ungrounded(`${good} `.repeat(20), sheet)).toMatch(/long/);
-    expect(ungrounded(good.replace(sheet.worked as string, sheet.worked === "8 h 58 min" ? "8 hours and 58 minutes" : ""), sheet)).toBeNull();
-
-    for (const bad of [(g: SummaryFacts) => groundedRewrite(g).replace(factSheet(g).worked as string, "8.5 h"), (g: SummaryFacts) => `${groundedRewrite(g)} Acme Holdings asked for more.`, () => ""]) {
+    expect(ungrounded(DAY_TEMPLATE, summaryRequest(f))).toBeNull();
+    expect(ungrounded("{when}, you and {person} worked {worked}", summaryRequest(f))).not.toBeNull();
+    const replies = [
+      () => answer("Grace spent 8 h 58 min {when} on {p1}."),
+      () => answer("Grace worked {worked} {when}, mostly for {c1}."),
+      () => answer(""),
+      () => answer(DAY_TEMPLATE, { stop_reason: "max_tokens" }),
+    ];
+    for (const reply of replies) {
       const g = fresh(f);
-      expect(ungrounded(groundedRewrite(g), factSheet(g))).toBeNull();
-      const fetch = provider(() => answer(bad(g)));
+      expect(ungrounded(DAY_TEMPLATE, summaryRequest(g))).toBeNull();
+      const fetch = provider(reply);
       expect(await summarise(g)).toEqual({ text: factsText(g), byAI: false });
       expect(fetch).toHaveBeenCalledTimes(1);
     }
+    const g = fresh(f);
+    provider(() => answer(DAY_TEMPLATE, {}, [{ type: "thinking", thinking: "Grace worked 9 hours.", signature: "x" }]));
+    expect(await summarise(g)).toEqual({ text: expand(DAY_TEMPLATE, summaryRequest(g).slots), byAI: true });
   });
 
   it("falls back to the facts on a provider error or a timeout", async () => {
@@ -228,7 +296,6 @@ describe("summary provider", () => {
       () => new Response("overloaded", { status: 529 }),
       () => Promise.reject(new TypeError("fetch failed")),
       () => new Response("not json", { status: 200 }),
-      () => answer("   "),
     ]) {
       const fetch = provider(reply);
       const g = fresh(f);
@@ -237,8 +304,7 @@ describe("summary provider", () => {
     }
     provider((init) => new Promise((_, reject) => init.signal!.addEventListener("abort", () => reject(init.signal!.reason))));
     const started = Date.now();
-    const sheet = factSheet(f);
-    expect(await writeSummary({ key: "timeout", sheet, fallback: "facts" }, { timeoutMs: 50 })).toEqual({ text: "facts", byAI: false });
+    expect(await writeSummary({ ...summaryRequest(fresh(f)), fallback: "facts" }, { timeoutMs: 50 })).toEqual({ text: "facts", byAI: false });
     expect(Date.now() - started).toBeLessThan(2000);
   });
 
@@ -252,7 +318,7 @@ describe("summary provider", () => {
     const replies = [
       () => new Response(JSON.stringify({ error: { message: `invalid x-api-key ${KEY}` } }), { status: 401 }),
       () => Promise.reject(new Error(`connect failed for key ${KEY}`)),
-      () => answer(`${groundedRewrite(f)} Acme Holdings.`),
+      () => answer(`${DAY_TEMPLATE} Acme Holdings.`),
     ];
     for (const reply of replies) {
       provider(reply);
@@ -260,10 +326,11 @@ describe("summary provider", () => {
       expect(out.byAI).toBe(false);
       expect(out.text).not.toContain(KEY);
     }
-    expect(logged.length).toBeGreaterThan(0);
+    expect(logged.length).toBe(replies.length);
     for (const line of logged) {
       expect(line).not.toContain(KEY);
       expect(line).not.toContain("Lakeside");
+      expect(line).not.toContain("Acme");
       expect(line).not.toContain(hm(f.workedSeconds));
     }
   });

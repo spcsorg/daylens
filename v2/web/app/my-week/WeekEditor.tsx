@@ -73,7 +73,6 @@ export function WeekEditor({ week, current, summary }: { week: MyWeek; current: 
             </button>
           </div>}
         </div>
-        {summary}
         {week.reviewNote && <p className="week-note"><b>{status === "rejected" ? "Sent back for changes" : "Reopened for review"}</b>{week.reviewNote}</p>}
         <div className="week-summary">
           <span><b>{hours(lines)} entered</b> · {hm(recorded)} recorded</span>
@@ -139,6 +138,7 @@ export function WeekEditor({ week, current, summary }: { week: MyWeek; current: 
           })}
         </fieldset>
       </form>
+      {summary}
     </main>
   );
 }

@@ -18,19 +18,16 @@ export default async function MyWeekPage({ searchParams }: { searchParams: Promi
   const session = await requireSession();
   const { date } = await searchParams;
   const start = typeof date === "string" && validDate(date) ? mondayOf(date) : undefined;
-  let week, summaries;
+  let week;
   try {
     week = await getMyWeek(session, start);
-    const now = await today(week.timeZone);
-    const day = week.tracked.findLast((d) => d.seconds > 0 && d.date <= now)?.date;
-    summaries = await Promise.all([
-      getMySummary(session, { kind: "week", date: week.weekStart }),
-      day ? getMySummary(session, { kind: "day", date: day }) : null,
-    ]);
   } catch (e) {
     if (!(e instanceof AccessError)) throw e;
     return <main className="signin"><Empty lede={e.message} line="Ask your admin to check your membership." action={<Exit />} /></main>;
   }
+  const now = await today(week.timeZone);
+  const day = week.tracked.findLast((d) => d.seconds > 0 && d.date <= now)?.date;
+  const weekStart = week.weekStart;
   return (
     <div className="my-week">
       <header className="week-account">
@@ -44,8 +41,13 @@ export default async function MyWeekPage({ searchParams }: { searchParams: Promi
         )}
         <Exit />
       </header>
-      <WeekEditor key={session.memberId + week.weekStart} week={week} current={mondayOf(await today(week.timeZone))}
-        summary={<div className="week-digest">{summaries.map((facts) => facts && <Summary key={facts.kind} facts={facts} />)}</div>} />
+      <WeekEditor key={session.memberId + week.weekStart} week={week} current={mondayOf(now)} summary={
+        <section className="week-digest">
+          <h2>Summary</h2>
+          <Summary load={() => getMySummary(session, { kind: "week", date: weekStart })} />
+          {day && <Summary load={() => getMySummary(session, { kind: "day", date: day })} />}
+        </section>
+      } />
     </div>
   );
 }
