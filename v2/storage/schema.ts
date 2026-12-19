@@ -434,8 +434,9 @@ const siteDeletionsEnd: Migration = {
 
 const aiSends: Migration = {
   name: 'ai_sends',
-  // Each send to an AI as it goes out, a retry included, and whether no answer came back. Kept apart from the usage
-  // ledger so no total counts a send. Sends made before it are taken from the usage recorded for them.
+  // Each send to an AI as it goes out, a retry included, and how it went: sending while it is out, then answered, or
+  // failed when no answer came back. Kept apart from the usage ledger so no total counts a send. Sends made before it
+  // are taken, as answered, from the usage recorded for them.
   up: (db) =>
     db.exec(`
       CREATE TABLE ai_sends (
@@ -444,10 +445,10 @@ const aiSends: Migration = {
         kind TEXT NOT NULL CHECK (kind IN ('answer', 'hour', 'rewrite')),
         provider TEXT NOT NULL,
         ref TEXT,
-        failed INTEGER NOT NULL DEFAULT 0
+        state TEXT NOT NULL DEFAULT 'sending' CHECK (state IN ('sending', 'answered', 'failed'))
       );
       CREATE INDEX ai_sends_at ON ai_sends(at_wall_ms);
-      INSERT INTO ai_sends (at_wall_ms, kind, provider, ref) SELECT at_wall_ms, kind, provider, ref FROM usage_ledger ORDER BY id;
+      INSERT INTO ai_sends (at_wall_ms, kind, provider, ref, state) SELECT at_wall_ms, kind, provider, ref, 'answered' FROM usage_ledger ORDER BY id;
     `),
 }
 

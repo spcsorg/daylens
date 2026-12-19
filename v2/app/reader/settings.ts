@@ -21,17 +21,15 @@ const SENT_ROWS = 50
 export const settings: Handlers<SettingsQuery> = {
   privacy: ({ record }) => privacy(record),
   ai_sent: ({ record }) =>
-    (
-      record.db
-        .prepare(
-          `SELECT s.id, s.kind, s.provider, s.at_wall_ms,
-                  CASE WHEN s.ref LIKE 'hour:%' THEN CAST(substr(s.ref, 6) AS INTEGER) END AS hour_start_wall_ms,
-                  r.query AS question, s.failed
-           FROM ai_sends s
-           -- A deleted read's id can be taken by a later read, never an earlier one.
-           LEFT JOIN assistant_reads r ON s.ref LIKE 'read:%' AND r.id = CAST(substr(s.ref, 6) AS INTEGER) AND (r.tool = 'ask' OR r.tool LIKE 'ask_followup%') AND r.at_wall_ms <= s.at_wall_ms
-           ORDER BY s.at_wall_ms DESC, s.id DESC LIMIT ?`,
-        )
-        .all(SENT_ROWS) as (Omit<AiSend, 'failed'> & { failed: number })[]
-    ).map((s) => ({ ...s, failed: s.failed === 1 })),
+    record.db
+      .prepare(
+        `SELECT s.id, s.kind, s.provider, s.at_wall_ms,
+                CASE WHEN s.ref LIKE 'hour:%' THEN CAST(substr(s.ref, 6) AS INTEGER) END AS hour_start_wall_ms,
+                r.query AS question, s.state
+         FROM ai_sends s
+         -- A deleted read's id can be taken by a later read, never an earlier one.
+         LEFT JOIN assistant_reads r ON s.ref LIKE 'read:%' AND r.id = CAST(substr(s.ref, 6) AS INTEGER) AND (r.tool = 'ask' OR r.tool LIKE 'ask_followup%') AND r.at_wall_ms <= s.at_wall_ms
+         ORDER BY s.at_wall_ms DESC, s.id DESC LIMIT ?`,
+      )
+      .all(SENT_ROWS) as AiSend[],
 }

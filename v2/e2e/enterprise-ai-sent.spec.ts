@@ -14,13 +14,13 @@ test('Account: Sent to AI lists each hour summary and Ask question with where it
   const d = await launch({}, (w) => {
     const db = new Database(path.join(w.data, DB_FILE))
     try {
-      const send = db.prepare('INSERT INTO ai_sends (at_wall_ms, kind, provider, ref, failed) VALUES (?, ?, ?, ?, ?)')
-      send.run(at('2031-03-04T23:01:00Z'), 'hour', 'codex', `hour:${at('2031-03-04T22:00:00Z')}`, 1)
-      send.run(at('2031-03-04T23:02:00Z'), 'hour', 'codex', `hour:${at('2031-03-04T22:00:00Z')}`, 0)
+      const send = db.prepare('INSERT INTO ai_sends (at_wall_ms, kind, provider, ref, state) VALUES (?, ?, ?, ?, ?)')
+      send.run(at('2031-03-04T23:01:00Z'), 'hour', 'codex', `hour:${at('2031-03-04T22:00:00Z')}`, 'failed')
+      send.run(at('2031-03-04T23:02:00Z'), 'hour', 'codex', `hour:${at('2031-03-04T22:00:00Z')}`, 'answered')
       const read = db
         .prepare('INSERT INTO assistant_reads (assistant, at_wall_ms, tool, from_wall_ms, to_wall_ms, query) VALUES (?, ?, ?, ?, ?, ?)')
         .run('Ask Daylens', at('2031-03-05T00:10:00Z'), 'ask', at('2031-03-04T07:00:00Z'), at('2031-03-05T07:00:00Z'), 'Which client took most of Tuesday?').lastInsertRowid
-      send.run(at('2031-03-05T00:10:00Z'), 'answer', 'claude-cli', `read:${read}`, 0)
+      send.run(at('2031-03-05T00:10:00Z'), 'answer', 'claude-cli', `read:${read}`, 'answered')
     } finally {
       db.close()
     }

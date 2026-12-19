@@ -36,7 +36,7 @@ for (const c of cases) {
     reader = Reader.open(path.join(r.dir, DB_FILE))
     const replies: unknown[] = []
     const model: AskModel = { ...base, run: async (request, onText) => { const reply = await base.run(request, onText); replies.push(reply); return reply } }
-    const result = await ask('What took most of my time today?', { reader, model, log: { recordRead: () => 1, recordUsage: () => 1, recordSend: () => 1, failSend: () => {} }, now: () => T0 + 3 * HOUR }, { maxHours: 12, maxSources: 40, perGroup: 8 })
+    const result = await ask('What took most of my time today?', { reader, model, log: { recordRead: () => 1, recordUsage: () => 1, recordSend: () => 1, settleSend: () => {} }, now: () => T0 + 3 * HOUR }, { maxHours: 12, maxSources: 40, perGroup: 8 })
     const largest = result.kind === 'answer' && result.visual?.kind === 'work' ? result.visual.pieces[0]?.minutes : null
     outputs.push({ title: c.title, expected_largest_minutes: c.largest, largest, pass: largest === c.largest, result, replies })
   } finally {

@@ -6,7 +6,7 @@
 import { dateOf, factsTitle, hourStarts, Reader as ScreenReader } from '../app/reader/queries.ts'
 import type { Earlier, Stamp } from '../app/shared/conversation.ts'
 import type { HourSource } from '../storage/hours.ts'
-import type { AiSendEntry, AssistantRead, UsageEntry } from '../storage/index.ts'
+import type { AiSendEntry, AssistantRead, SendOutcome, UsageEntry } from '../storage/index.ts'
 import { deletionCovers, type HourView, type ReadSpan, type Reader, type Sighting } from './reader.ts'
 import { search, type FoundHour, type FoundItem, type OpenAction, type SearchResults } from './search.ts'
 
@@ -27,6 +27,8 @@ export interface AskRequest {
   schema: Record<string, unknown>
   // A model calls it before every attempt to send the request, retries included, and sends nothing if it throws.
   beforeSend?: () => void
+  // A model calls it after an attempt that provably never left the computer.
+  unsent?: () => void
 }
 
 export interface AskReply {
@@ -60,7 +62,7 @@ export interface AskLog {
   recordRead(r: AssistantRead, mark: number): number
   recordUsage(u: UsageEntry): number
   recordSend(s: AiSendEntry): number
-  failSend(id: number): void
+  settleSend(id: number, outcome: SendOutcome): void
 }
 
 export type Citation =
@@ -582,21 +584,33 @@ export async function ask(question: string, deps: AskDeps, limits: AskLimits, co
   }
 }
 
-/** Runs the request, listing each send as it goes out; one that got no answer, a retried one included, is marked failed. */
+/**
+ * Runs the request, listing each send as it goes out, a retry as its own. One that got no answer, billed or not, is
+ * marked failed. An outcome that can't be written is left for the next start and never replaces the AI's own error.
+ */
 async function send(deps: AskDeps, kind: 'answer' | 'rewrite', readId: number, request: AskRequest, onText?: (text: string) => void): Promise<AskReply> {
   const model = deps.model!
   let sent: number | null = null
-  const fail = () => {
-    if (sent !== null) deps.log.failSend(sent)
+  const settle = (outcome: SendOutcome) => {
+    if (sent === null) return
+    const id = sent
+    sent = null
+    try {
+      deps.log.settleSend(id, outcome)
+    } catch (err) {
+      process.stderr.write(`ask send not settled code=${(err as { code?: unknown }).code ?? 'unknown'}\n`)
+    }
   }
   const beforeSend = () => {
-    fail()
+    settle('failed')
     sent = deps.log.recordSend({ kind, provider: model.provider, ref: `read:${readId}` })
   }
   try {
-    return await model.run({ ...request, beforeSend }, onText)
+    const reply = await model.run({ ...request, beforeSend, unsent: () => settle('unsent') }, onText)
+    settle('answered')
+    return reply
   } catch (err) {
-    if (!(err instanceof ModelError && err.billed)) fail()
+    settle('failed')
     throw err
   }
 }

@@ -30,6 +30,8 @@ export function useOpenPrivacy(): () => void {
 
 const SENT_TO: Record<string, string> = { 'claude-cli': 'Claude', codex: 'ChatGPT', anthropic: 'Anthropic API' }
 
+const SENT_STATE: Record<AiSend['state'], string> = { sending: ' · Sending', answered: '', failed: ' · Failed: no answer came back' }
+
 function sentText(s: AiSend): string {
   if (s.kind === 'answer') return s.question ? `Ask Daylens: ${s.question}` : 'A question in Ask Daylens'
   if (s.kind === 'rewrite') return s.question ? `Ask Daylens, with the chat so far: ${s.question}` : 'A follow-up in Ask Daylens, with the chat so far'
@@ -49,7 +51,7 @@ export function SentToAi() {
       <h2 className="settings-heading">Sent to AI</h2>
       <div className="settings-card">
         {data.map((s) => (
-          <Row key={s.id} label={sentText(s)} detail={`${SENT_TO[s.provider] ?? s.provider} · ${seenAt(s.at_wall_ms)}${s.failed ? ' · Failed: no answer came back' : ''}`} />
+          <Row key={s.id} label={sentText(s)} detail={`${SENT_TO[s.provider] ?? s.provider} · ${seenAt(s.at_wall_ms)}${SENT_STATE[s.state]}`} />
         ))}
       </div>
     </div>

@@ -30,7 +30,7 @@ import { Supervisor } from './supervisor.ts'
 import { readOrderingPoint } from './ordering.ts'
 import { readV1Privacy } from './v1Privacy.ts'
 import { Storage } from '../storage/index.ts'
-import { anthropicApi, textWriter } from '../engine/backends.ts'
+import { anthropicApi, subscriptionWriter, textWriter } from '../engine/backends.ts'
 import { HOUR_MODEL, HourWriting } from '../engine/hourWriter.ts'
 import { claudeClient } from '../retrieval/claudeCli.ts'
 import type { MessagePortMain } from 'electron'
@@ -243,11 +243,9 @@ function onControl(raw: string, codex?: MessagePortMain): void {
     server?.close()
     server = codex
     if (codex) {
-      const call = codexClient(codex)
-      hours.setWriter({ ...textWriter({ name: `codex:${CODEX_MODEL}`, call: (message, beforeSend) => call({ message, beforeSend }) }), provider: 'codex' })
+      hours.setWriter(subscriptionWriter(`codex:${CODEX_MODEL}`, 'codex', codexClient(codex)))
     } else if (typeof msg.claude === 'string' && msg.claude) {
-      const call = claudeClient({ command: msg.claude, model: HOUR_MODEL, timeoutMs: 120_000 })
-      hours.setWriter({ ...textWriter({ name: `claude:${HOUR_MODEL}`, call: (message, beforeSend) => call({ message, beforeSend }) }), provider: 'claude-cli' })
+      hours.setWriter(subscriptionWriter(`claude:${HOUR_MODEL}`, 'claude-cli', claudeClient({ command: msg.claude, model: HOUR_MODEL, timeoutMs: 120_000 })))
     } else hours.setWriter(typeof msg.key === 'string' && msg.key ? textWriter(anthropicApi(HOUR_MODEL, { apiKey: msg.key, timeoutMs: 120_000 })) : null)
     return void out({ op: 'reply', id: msg.id, ok: true })
   }

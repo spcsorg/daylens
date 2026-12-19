@@ -71,6 +71,9 @@ export interface AiSendEntry {
   ref: string
 }
 
+// How a send ended. failed: no answer came back. unsent: it provably never left the computer, so it is not listed.
+export type SendOutcome = 'answered' | 'failed' | 'unsent'
+
 export interface PlanEntry {
   plan: string
   status: string
@@ -258,6 +261,8 @@ export class Storage {
     // Without the scrub, no deletion or retention is ever reported purged; say so once at start as well.
     const blocked = scrubBlocked(this.db)
     if (blocked !== null) this.onError(blocked)
+    // Only the capture service holding the store sends hours, so one still out from before it started got no answer.
+    this.bus.commit('ai_send', {}, () => this.db.prepare(`UPDATE ai_sends SET state = 'failed' WHERE state = 'sending' AND kind = 'hour'`).run())
     this.backfill = this.runBackfill()
     this.backfill.catch(() => {})
     if (this.db.prepare(`SELECT 1 FROM meta WHERE key = 'retention_purge_pending'`).get()) this.retentionPurge = this.checkpointWhenFree()
@@ -1169,12 +1174,15 @@ export class Storage {
   }
 
   recordSend(s: AiSendEntry): number {
-    return Number(this.db.prepare('INSERT INTO ai_sends (at_wall_ms, kind, provider, ref) VALUES (?, ?, ?, ?)').run(this.now(), s.kind, s.provider, s.ref).lastInsertRowid)
+    return this.bus.commit('ai_send', { kind: s.kind }, () =>
+      Number(this.db.prepare('INSERT INTO ai_sends (at_wall_ms, kind, provider, ref) VALUES (?, ?, ?, ?)').run(this.now(), s.kind, s.provider, s.ref).lastInsertRowid),
+    )
   }
 
-  /** The send got no answer: it timed out, the connection dropped, the run ended early, or it was retried. */
-  failSend(id: number): void {
-    this.db.prepare('UPDATE ai_sends SET failed = 1 WHERE id = ?').run(id)
+  settleSend(id: number, outcome: SendOutcome): void {
+    this.bus.commit('ai_send', { id, outcome }, () =>
+      outcome === 'unsent' ? this.db.prepare('DELETE FROM ai_sends WHERE id = ?').run(id) : this.db.prepare('UPDATE ai_sends SET state = ? WHERE id = ?').run(outcome, id),
+    )
   }
 
   usageTotals(fromWallMs: number, toWallMs: number): { answers: number; hours: number; cost_micro_usd: number } {

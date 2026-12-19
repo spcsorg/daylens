@@ -1,11 +1,15 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
+import { EventEmitter } from 'node:events'
+import type { MessagePortMain } from 'electron'
 import { claudeClient } from '../../retrieval/claudeCli.ts'
+import { CodexServer } from '../../retrieval/codex.ts'
+import { codexClient, serveCodex } from '../../retrieval/codexPort.ts'
 import { AgentStore } from '../../capture/agents/store.ts'
 import type { AgentRecord } from '../../capture/agents/types.ts'
-import { factsHour, textWriter, type CallResult, type HourWriter } from '../../engine/backends.ts'
-import { dueHours, HourWriting, OPEN_TURN_WAIT_MS, WRITE_DELAY_MS } from '../../engine/hourWriter.ts'
+import { anthropicApi, factsHour, subscriptionWriter, textWriter, type CallResult, type HourWriter } from '../../engine/backends.ts'
+import { dueHours, HOUR_MODEL, HourWriting, OPEN_TURN_WAIT_MS, WRITE_DELAY_MS } from '../../engine/hourWriter.ts'
 import type { Packet } from '../../engine/packet.ts'
 import { Reader, type Sources } from '../../app/reader/queries.ts'
 import { settings } from '../../app/reader/settings.ts'
@@ -19,7 +23,7 @@ const call = (over: Partial<CallResult>): CallResult => ({ text: null, error: nu
 
 // A writer that answers each hour with its facts, citing the first window, as a valid written hour.
 function writer(seen: Packet[], reply: (p: Packet) => Partial<CallResult> = (p) => ({ text: JSON.stringify({ ...factsHour(p), title: 'Edited the notes', sources: [p.windows[0]!.id] }) })): HourWriter {
-  return { name: 'api:claude-opus-5-5', write: async (p, beforeSend) => (beforeSend?.(), seen.push(p), call(reply(p))) }
+  return { name: 'api:claude-opus-5-5', write: async (p, hooks) => (hooks?.beforeSend?.(), seen.push(p), call(reply(p))) }
 }
 
 function setup() {
@@ -58,29 +62,90 @@ test('with a writer, a finished hour is written once, checked, stored with its s
   assert.equal(seen.length, 1, 'a written hour is not written again')
 })
 
-test('a written hour is listed once in Sent to AI, not failed, beside its one usage entry', async () => {
+test('a written hour is listed as sending while it is out, then once as answered, beside its one usage entry', async () => {
   const s = setup()
   const hours = s.hours(T0 + HOUR + WRITE_DELAY_MS)
-  hours.setWriter(writer([]))
+  let during: ReturnType<typeof s.sent> = []
+  hours.setWriter(writer([], (p) => ((during = s.sent()), { text: JSON.stringify({ ...factsHour(p), title: 'Edited the notes', sources: [p.windows[0]!.id] }) })))
   await hours.run()
-  assert.deepEqual(s.sent(), [{ kind: 'hour', provider: 'anthropic', hour_start_wall_ms: T0, question: null, failed: false }])
+  assert.deepEqual(during, [{ kind: 'hour', provider: 'anthropic', hour_start_wall_ms: T0, question: null, state: 'sending' }])
+  assert.deepEqual(s.sent(), [{ kind: 'hour', provider: 'anthropic', hour_start_wall_ms: T0, question: null, state: 'answered' }])
   assert.equal(s.usage().length, 1)
 })
+
+// A Claude Code that reads the hour, then runs script.
+const claude = (script: string) => subscriptionWriter('claude:claude-opus-5-5', 'claude-cli', claudeClient({ command: 'claude', timeoutMs: 5000, model: 'claude-opus-5-5' }, (_, __, opts) => spawn(process.execPath, ['-e', `process.stdin.resume(); process.stdin.on('end', () => { ${script} })`], opts)))
 
 test('an hour sent through Claude Code that ends before it answers is listed in Sent to AI as failed, and adds nothing to usage or totals', async () => {
   const s = setup()
   let now = T0 + HOUR + WRITE_DELAY_MS
   const hours = new HourWriting(s.r.storage, { log: (l) => s.logs.push(l), now: () => now, tz: 'Example/Town' })
-  const call = claudeClient({ command: 'claude', timeoutMs: 5000, model: 'claude-opus-5-5' }, (_, __, opts) => spawn(process.execPath, ['-e', 'process.stdin.resume(); process.stdin.on("end", () => process.exit(1))'], opts))
-  hours.setWriter({ ...textWriter({ name: 'claude:claude-opus-5-5', call: (message, beforeSend) => call({ message, beforeSend }) }), provider: 'claude-cli' })
+  hours.setWriter(claude('process.exit(1)'))
   await hours.run()
-  assert.deepEqual(s.sent(), [{ kind: 'hour', provider: 'claude-cli', hour_start_wall_ms: T0, question: null, failed: true }])
+  assert.deepEqual(s.sent(), [{ kind: 'hour', provider: 'claude-cli', hour_start_wall_ms: T0, question: null, state: 'failed' }])
   now += 5 * MIN
   await hours.run()
   await hours.run()
-  assert.deepEqual(s.sent().map((x) => x.failed), [true, true], 'the retry is a send of its own')
+  assert.deepEqual(s.sent().map((x) => x.state), ['failed', 'failed'], 'the retry is a send of its own')
   assert.deepEqual(s.usage(), [])
   assert.deepEqual(s.r.storage.usageTotals(0, Number.MAX_SAFE_INTEGER), { answers: 0, hours: 0, cost_micro_usd: 0 })
+})
+
+test('an hour Claude Code stops at a usage limit is listed as failed though its usage came back, and that usage is still recorded', async () => {
+  const s = setup()
+  const hours = s.hours(T0 + HOUR + WRITE_DELAY_MS)
+  hours.setWriter(claude(`console.log(JSON.stringify({ type: 'result', is_error: true, result: 'Usage limit reached', usage: { input_tokens: 100 } })); process.exitCode = 1`))
+  await hours.run()
+  assert.deepEqual(s.sent().map((x) => [x.provider, x.state]), [['claude-cli', 'failed']])
+  assert.deepEqual(s.usage().map((u) => u.input_tokens), [100])
+})
+
+test('an hour Codex answers is listed as answered though Codex reported no usage for it', async (t) => {
+  const s = setup()
+  const fixture = `
+    require('node:readline').createInterface({ input: process.stdin }).on('line', (line) => {
+      const { id, method, params: p } = JSON.parse(line)
+      const send = (m) => console.log(JSON.stringify(m))
+      if (method === 'initialize') send({ id, result: {} })
+      if (method === 'account/read') send({ id, result: { account: { type: 'chatgpt', planType: 'plus' } } })
+      if (method === 'thread/start') send({ id, result: { thread: { id: '1', ephemeral: true }, model: 'fixture', instructionSources: [] } })
+      if (method === 'turn/start') {
+        send({ id, result: { turn: { id: 'turn' } } })
+        send({ method: 'item/agentMessage/delta', params: { threadId: p.threadId, delta: 'an invented hour' } })
+        send({ method: 'turn/completed', params: { threadId: p.threadId, turn: { status: 'completed' } } })
+      }
+      if (method === 'thread/unsubscribe') send({ id, result: {} })
+    })
+  `
+  const server = new CodexServer('codex', (_, __, opts) => spawn(process.execPath, ['-e', fixture], opts))
+  t.after(() => server.close())
+  const main = new EventEmitter() as MessagePortMain
+  const reader = new EventEmitter() as MessagePortMain
+  main.start = reader.start = () => {}
+  main.postMessage = (data) => queueMicrotask(() => reader.emit('message', { data }))
+  reader.postMessage = (data) => queueMicrotask(() => main.emit('message', { data }))
+  serveCodex(main, server)
+  const hours = s.hours(T0 + HOUR + WRITE_DELAY_MS)
+  hours.setWriter(subscriptionWriter('codex:fixture', 'codex', codexClient(reader)))
+  await hours.run()
+  assert.deepEqual(s.sent().map((x) => [x.provider, x.state]), [['codex', 'answered']])
+  assert.deepEqual(s.usage(), [])
+})
+
+test('an hour that never left the computer is not listed: offline on an API key, or Claude Code not installed', async () => {
+  const s = setup()
+  let now = T0 + HOUR + WRITE_DELAY_MS
+  const hours = new HourWriting(s.r.storage, { log: () => {}, now: () => now, tz: 'Example/Town' })
+  hours.setWriter(textWriter(anthropicApi(HOUR_MODEL, { apiKey: 'sk-test', baseURL: 'http://daylens-test.invalid', timeoutMs: 5000 })))
+  await hours.run()
+  now += 5 * MIN
+  await hours.run()
+  await hours.run()
+  assert.deepEqual(s.sent(), [], 'no attempt, the client’s own retries included, reached Anthropic')
+  hours.setWriter(subscriptionWriter('claude:claude-opus-5-5', 'claude-cli', claudeClient({ command: '/nonexistent/claude', timeoutMs: 5000, model: 'claude-opus-5-5' })))
+  await hours.run()
+  await hours.run()
+  assert.deepEqual(s.sent(), [])
 })
 
 test('with no writer nothing is sent and the hour stays as facts', async () => {

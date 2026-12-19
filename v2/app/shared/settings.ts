@@ -18,8 +18,8 @@ export interface PrivacyView {
 }
 
 // One send to an AI: an hour's summary, an answer in Ask Daylens, or a follow-up's rewrite before it is answered, with
-// the question when its read is still kept. provider is as recorded: 'claude-cli', 'codex' or 'anthropic'. failed: no
-// answer came back.
+// the question when its read is still kept. provider is as recorded: 'claude-cli', 'codex' or 'anthropic'. state:
+// sending while it is out, then answered, or failed when no answer came back.
 export interface AiSend {
   id: number
   kind: 'hour' | 'answer' | 'rewrite'
@@ -27,7 +27,7 @@ export interface AiSend {
   at_wall_ms: number
   hour_start_wall_ms: number | null
   question: string | null
-  failed: boolean
+  state: 'sending' | 'answered' | 'failed'
 }
 
 export type SettingsQuery = { q: 'privacy' } | { q: 'ai_sent' }

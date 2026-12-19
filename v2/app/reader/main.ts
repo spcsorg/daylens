@@ -12,7 +12,7 @@ import { SyncQueue } from '../main/syncQueue.ts'
 import { productEvents, type Project } from '../shared/productEvents.ts'
 import type { Query, ReaderEvent } from '../shared/types.ts'
 import { agents, shipped } from './agents.ts'
-import { answer, setModel } from './ask.ts'
+import { answer, openLog, setModel } from './ask.ts'
 import { apps } from './apps.ts'
 import { assistants } from './assistants.ts'
 import { Reader, type Handlers, type Sources } from './queries.ts'
@@ -63,7 +63,9 @@ function open(dataDir: string, waitMs = 50): void {
   try {
     db = openReadOnly(file)
     db.pragma('query_only = ON')
+    openLog(file)
   } catch {
+    db?.close()
     db = null
     return void retry()
   }
@@ -94,7 +96,7 @@ function attach(port: MessagePortMain): void {
   ports.add(port)
   port.on('message', async ({ data }: { data: { id: number; query: Query } }) => {
     await ready()
-    if (data.query.q === 'ask') return void answer(file!, finder!, port, data.id, data.query, track, broadcast)
+    if (data.query.q === 'ask') return void answer(finder!, port, data.id, data.query, track, broadcast)
     if (data.query.q === 'shipped')
       return void shipped({ record: reader!, finder: finder! }).then(
         (result) => port.postMessage({ id: data.id, ok: true, result }),
