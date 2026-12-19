@@ -35,6 +35,17 @@ Use `/v2` as the service root and `web/Dockerfile` as the Dockerfile path. To bu
 
 Set `DATABASE_URL` to the migrated staging database, `DAYLENS_WEB_URL` to the HTTPS origin, both Clerk keys and `ODOO_KEY_SECRET` on the service. When an update encrypts stored data, as the Odoo key change does, set the secret first, then run `db:migrate` with the same value, then deploy; Odoo is unavailable in between. Leave `DAYLENS_DEV_SIGN_IN` unset. To enable staging telemetry, set `NEXT_PUBLIC_POSTHOG_KEY`, `NEXT_PUBLIC_POSTHOG_HOST` and `NEXT_PUBLIC_SENTRY_DSN` there too. Keep all settings out of the image. Verify `/sign-in` and open Reports as a provisioned firm owner.
 
+## Set up a firm
+
+Each firm starts with one owner. Run this against the firm's database, with the same Clerk keys as the dashboard:
+
+```sh
+npm run db:create-org -- --name "Larchmont Partners" --short-name Larchmont --domains larchmont.example,larchmont-rw.example \
+  --time-zone Africa/Kigali --owner-name "Ines Mukamana" --owner-email ines@larchmont.example
+```
+
+It creates the owner's Clerk account if there isn't one, and refuses a domain another firm already uses. The owner signs in with their work email and adds everyone else from Directory. The short name is shown in the sidebar and defaults to the name.
+
 ## Checks
 
 ```sh

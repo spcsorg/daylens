@@ -1,0 +1,95 @@
+import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
+import { getSettings, ValidationError } from "@/lib/data";
+import { createOrg, type OrgInput } from "@/lib/data/invite";
+import { seededDatabase } from "./db";
+
+const users = vi.hoisted(() => ({ getUserList: vi.fn(), createUser: vi.fn() }));
+vi.mock("@clerk/backend", () => ({ createClerkClient: () => ({ users }) }));
+
+let env: Awaited<ReturnType<typeof seededDatabase>>;
+const input: OrgInput = {
+  name: "  Larchmont Partners Rwanda ", domains: [" Larchmont.example ", "larchmont-rw.example"], timeZone: "Africa/Kigali",
+  ownerName: " Ines Mukamana ", ownerEmail: " Ines@Larchmont.example ",
+};
+const email = "ines@larchmont.example";
+const profile = (id: string, emailAddress: string) => ({ id, primaryEmailAddress: { emailAddress, verification: { status: "verified" } } });
+const orgs = async (name: string) => (await env.pool.query("select id from orgs where name = $1", [name])).rows;
+
+beforeAll(async () => { env = await seededDatabase(); });
+afterAll(async () => {
+  await env.pool.end();
+  await env.drop();
+});
+beforeEach(() => {
+  vi.stubEnv("NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY", "pk_test_" + Buffer.from("login.example.test$").toString("base64"));
+  vi.stubEnv("CLERK_SECRET_KEY", "test-only");
+  users.getUserList.mockResolvedValue({ data: [], totalCount: 0 });
+});
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.resetAllMocks();
+});
+
+it("checks the input before touching Clerk", async () => {
+  const fails = (changes: Partial<OrgInput>) => createOrg({ ...input, ...changes }, env.db).catch((e) => e);
+  expect((await fails({ name: " " })).fields).toEqual({ name: "Enter the firm’s name." });
+  expect((await fails({ domains: [] })).fields).toEqual({ domains: "Give at least one email domain, like firm.com." });
+  expect((await fails({ domains: ["not a domain"] })).fields).toEqual({ domains: "“not a domain” isn’t a domain like firm.com." });
+  expect((await fails({ timeZone: "Mars/Olympus" })).fields).toEqual({ timeZone: "Use a time zone like Africa/Kigali." });
+  expect((await fails({ ownerName: "" })).fields).toEqual({ ownerName: "Enter the owner’s name." });
+  expect((await fails({ ownerEmail: "ines@elsewhere.example" })).fields).toEqual({ ownerEmail: "Use an owner email on one of the firm’s domains." });
+  expect(users.getUserList).not.toHaveBeenCalled();
+  expect(await orgs("Larchmont Partners Rwanda")).toEqual([]);
+});
+
+it("refuses a domain another firm already uses", async () => {
+  const error = await createOrg({ ...input, domains: ["larchmont.example", "KestrelVale.example"] }, env.db).catch((e) => e);
+  expect(error).toBeInstanceOf(ValidationError);
+  expect(error.fields).toEqual({ domains: "kestrelvale.example is already used by Kestrel & Vale Advisory." });
+  expect(users.getUserList).not.toHaveBeenCalled();
+  expect(await orgs("Larchmont Partners Rwanda")).toEqual([]);
+});
+
+it("leaves nothing behind when the owner's Clerk account already belongs to another firm", async () => {
+  const taken = env.tables.members[0]!;
+  await env.pool.query("update members set clerk_subject = 'user_taken' where id = $1", [taken.id]);
+  users.getUserList.mockResolvedValue({ data: [profile("user_taken", email)], totalCount: 1 });
+  await expect(createOrg(input, env.db)).rejects.toThrow("This work email already signs in to another firm.");
+  expect(await orgs("Larchmont Partners Rwanda")).toEqual([]);
+});
+
+it("creates the firm with the default policy and an owner who can open Settings, once", async () => {
+  users.createUser.mockResolvedValue(profile("user_ines", email));
+  const { orgId, ownerId } = await createOrg(input, env.db);
+  expect(users.createUser).toHaveBeenCalledWith({ emailAddress: [email], skipPasswordRequirement: true });
+
+  const [org] = (await env.pool.query("select name, short_name, domains, policy, retention from orgs where id = $1", [orgId])).rows;
+  expect(org).toEqual({
+    name: "Larchmont Partners Rwanda", short_name: "Larchmont Partners Rwanda", domains: ["larchmont.example", "larchmont-rw.example"],
+    policy: {
+      timeZone: "Africa/Kigali", coreStart: 8 * 60, coreEnd: 17 * 60, workingDays: [1, 2, 3, 4, 5],
+      leaveTypes: ["Annual leave", "Sick leave"], deadlineDay: 5, deadlineTime: 18 * 60,
+    },
+    retention: { activityMonths: 13, timesheetYears: 7 },
+  });
+  const owner = (await env.pool.query("select org_id, name, email, title, role, admin_scope, status, clerk_subject from members where id = $1", [ownerId])).rows;
+  expect(owner).toEqual([{ org_id: orgId, name: "Ines Mukamana", email, title: "", role: "owner", admin_scope: null, status: "active", clerk_subject: "user_ines" }]);
+  expect((await env.pool.query("select actor_id, action, target, detail from audit_log where org_id = $1", [orgId])).rows).toEqual([
+    { actor_id: ownerId, action: "org.created", target: `org:${orgId}`, detail: "domains larchmont.example, larchmont-rw.example; owner ines@larchmont.example" },
+  ]);
+
+  const settings = await getSettings({ memberId: ownerId }, env.db);
+  expect(settings.canEdit).toBe(true);
+  expect(settings.members.map((m) => m.name)).toEqual(["Ines Mukamana"]);
+
+  const again = await createOrg(input, env.db).catch((e) => e);
+  expect(again.fields).toEqual({ domains: "larchmont.example is already used by Larchmont Partners Rwanda." });
+  expect(await orgs("Larchmont Partners Rwanda")).toHaveLength(1);
+  expect(users.createUser).toHaveBeenCalledTimes(1);
+});
+
+it("uses a short name when given one", async () => {
+  users.createUser.mockResolvedValue(profile("user_aime", "aime@birchwood.example"));
+  const { orgId } = await createOrg({ ...input, name: "Birchwood Advisory Group", shortName: "Birchwood", domains: ["birchwood.example"], ownerEmail: "aime@birchwood.example" }, env.db);
+  expect((await env.pool.query("select short_name from orgs where id = $1", [orgId])).rows).toEqual([{ short_name: "Birchwood" }]);
+});

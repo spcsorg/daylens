@@ -25,7 +25,7 @@ export type ProjectInput = { clientId: string; name: string; code: string; billa
 export type AssignmentInput = { projectId: string; memberId?: string; teamId?: string; startsAt?: string; endsAt?: string };
 
 const CODE = /^[A-Z0-9][A-Z0-9._-]{0,31}$/;
-const DOMAIN = /^(?=.{4,253}$)([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z][a-z0-9-]*[a-z0-9]$/;
+export const DOMAIN = /^(?=.{4,253}$)([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z][a-z0-9-]*[a-z0-9]$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 function list(values: string[], clean = (v: string) => v) {

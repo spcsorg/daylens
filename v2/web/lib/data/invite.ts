@@ -4,9 +4,9 @@ import { parsePublishableKey } from "@clerk/shared/keys";
 import { sql } from "drizzle-orm";
 import { appDb, type Db } from "../db/client";
 import { devSignInEnabled } from "../web-config";
-import { teamMembers } from "../db/schema";
+import { members, orgs, teamMembers } from "../db/schema";
 import { AccessError, type Session } from "./access";
-import { asWriter, audit, type Fields, ValidationError } from "./catalog";
+import { asWriter, audit, DOMAIN, type Fields, ValidationError } from "./catalog";
 
 export type InviteInput = { name: string; email: string; role: "employee" | "approver"; teamId: string | null };
 
@@ -66,5 +66,61 @@ export function inviteMember(session: Session, input: InviteInput, db: Db = appD
     if (teamId) await tx.insert(teamMembers).values({ orgId, teamId, memberId: id, isAdminScope: false });
     await audit(tx, access, "member.added", `member:${id}`, role);
     return id;
+  });
+}
+
+export type OrgInput = { name: string; shortName?: string; domains: string[]; timeZone: string; ownerName: string; ownerEmail: string };
+
+function validZone(zone: string) {
+  try {
+    new Intl.DateTimeFormat("en-GB", { timeZone: zone });
+    return zone.length > 0;
+  } catch {
+    return false;
+  }
+}
+
+/** A new firm and its first owner, for the operator setting a firm up. Runs on the server's own connection: there's no admin yet. */
+export function createOrg(input: OrgInput, db: Db = appDb()) {
+  const errors: Fields = {};
+  const name = input.name.trim();
+  const shortName = input.shortName?.trim() || name;
+  const domains = [...new Set(input.domains.map((d) => d.trim().toLowerCase()).filter(Boolean))];
+  const timeZone = input.timeZone.trim();
+  const ownerName = input.ownerName.trim();
+  const ownerEmail = input.ownerEmail.trim().toLowerCase();
+  if (!name || name.length > 120) errors.name = "Enter the firm’s name.";
+  if (shortName.length > 40) errors.shortName = "Keep the short name to 40 characters.";
+  const bad = domains.find((d) => !DOMAIN.test(d));
+  if (!domains.length) errors.domains = "Give at least one email domain, like firm.com.";
+  else if (bad) errors.domains = `“${bad}” isn’t a domain like firm.com.`;
+  if (!validZone(timeZone)) errors.timeZone = "Use a time zone like Africa/Kigali.";
+  if (!ownerName || ownerName.length > 120) errors.ownerName = "Enter the owner’s name.";
+  if (ownerEmail.length > 254 || !/^[^\s@]+@[^\s@]+$/.test(ownerEmail) || (!errors.domains && !domains.includes(ownerEmail.split("@")[1]!))) {
+    errors.ownerEmail = "Use an owner email on one of the firm’s domains.";
+  }
+  if (Object.keys(errors).length) return Promise.reject(new ValidationError(errors));
+
+  return db.transaction(async (tx) => {
+    // Two firms set up at once can't both claim a domain.
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext('orgs:domains'))`);
+    const { rows: [taken] } = await tx.execute<{ name: string; domain: string }>(sql`
+      select o.name, lower(btrim(d)) as domain from orgs o, unnest(o.domains) d
+      where lower(btrim(d)) in ${sql`(${sql.join(domains.map((d) => sql`${d}`), sql`, `)})`} limit 1`);
+    if (taken) throw new ValidationError({ domains: `${taken.domain} is already used by ${taken.name}.` });
+
+    const subject = await provision(ownerEmail);
+    const orgId = randomUUID();
+    const ownerId = randomUUID();
+    await tx.insert(orgs).values({
+      id: orgId, name, shortName, domains,
+      policy: { timeZone, coreStart: 8 * 60, coreEnd: 17 * 60, workingDays: [1, 2, 3, 4, 5], leaveTypes: ["Annual leave", "Sick leave"], deadlineDay: 5, deadlineTime: 18 * 60 },
+      retention: { activityMonths: 13, timesheetYears: 7 },
+    });
+    const added = await tx.insert(members).values({ id: ownerId, orgId, clerkSubject: subject, email: ownerEmail, name: ownerName, title: "", role: "owner", status: "active" })
+      .onConflictDoNothing().returning({ id: members.id });
+    if (!added.length) throw new ValidationError({ ownerEmail: "This work email already signs in to another firm." });
+    await audit(tx, { org: { id: orgId }, member: { id: ownerId } }, "org.created", `org:${orgId}`, `domains ${domains.join(", ")}; owner ${ownerEmail}`);
+    return { orgId, ownerId };
   });
 }
