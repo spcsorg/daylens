@@ -37,7 +37,7 @@ Daylens can use an AI to write hourly summaries and answer questions. You choose
 
 - The AI you choose receives what the privacy policy describes, directly from your computer, under that provider's own terms and your agreement with them.
 - AI-written summaries and answers can be wrong. Check anything that matters, such as hours you bill a client or report to your firm.
-- Assistants you connect to Daylens (such as Claude or Codex) can read your record. What they do with it is governed by their own terms.
+- Assistants you connect to the personal app (such as Claude or Codex) can read your record. The work app doesn't connect assistants. What they do with it is governed by their own terms.
 
 ## Using Daylens fairly
 
@@ -56,10 +56,10 @@ Daylens's source code is published under the MIT License, which lets you use, co
 
 ## Changes and ending
 
-- We may change Daylens and these terms. When we change the terms in a way that matters, we'll tell you in the app or by email before they apply. If you don't agree, stop using Daylens.
+- We may change Daylens and these terms. When we change the terms in a way that matters, we'll post them here with a new date before they apply, and tell work accounts by email. If you don't agree, stop using Daylens.
 - You can stop at any time. Uninstalling the personal app removes the app; delete your record first in Settings if you want it gone. Signing out of a work account stops sending anything to your firm.
 - We may suspend or end access if you break these terms or to protect other people or the service.
-- When a firm stops using Daylens, its data on the server is deleted on request.
+- When a firm stops using Daylens, its data on the server is deleted on request, apart from backups until they expire.
 
 ## No warranty
 
