@@ -53,7 +53,7 @@ The record is stored in a local database on the user's computer. The personal ap
 
 - Ask checks the record before sending a follow-up. A correction removes earlier answers from the conversation sent to the provider and keeps the questions. A deletion, retention change or replaced record excludes the entire earlier conversation. If any of these changes happen while Ask is answering, it stops before sending another request or retry. Only the record and the person’s corrections count as evidence. Settings › Assistants logs each request with the original question. Daylens never saves earlier answers or the rewrite in the log.
 - With Daylens AI (**not built yet**), the billing service issues a short-lived token for one request, and the app calls the model provider directly. The billing service never receives the hour's content.
-- What an assistant reads can be kept by that assistant's AI service, and Daylens cannot recall it afterwards. The [privacy policy](https://christian-tonny.dev/daylens/privacy) states this; saying it when connecting is not built yet.
+- What an assistant reads can be kept by that assistant's AI service, and Daylens cannot recall it afterwards. The [privacy policy](https://christian-tonny.dev/daylens/privacy) states this, and Settings › Assistants says so above the apps to connect.
 - Screenshots and audio themselves never leave the computer.
 - Nothing else from the record leaves the computer.
 

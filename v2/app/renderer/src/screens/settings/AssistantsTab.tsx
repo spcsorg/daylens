@@ -138,6 +138,7 @@ export function AssistantsTab() {
   return (
     <>
       <div className="settings-group">
+        <Row label="What assistants keep" detail="An assistant reads your days through a server on this computer. What it reads can go to its own AI service, under its own terms, and Daylens can’t take it back." />
         {listError && <Row label="Assistant apps couldn’t be listed" detail={listError} />}
         {apps?.length === 0 && <Row label="No assistant apps found" detail="Claude, Claude Code, Codex, Cursor, VS Code, Windsurf and Gemini CLI connect here once installed." />}
         {apps?.map((app) => (
