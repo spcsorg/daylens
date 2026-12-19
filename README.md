@@ -52,7 +52,7 @@ On Linux, install the .NET 10 SDK and publish the Linux capture helper instead (
 dotnet publish v2/native/linux/Daylens.Capture.Linux -c Release -r linux-x64 -o v2/native/linux/publish
 ```
 
-The app starts `v2/native/linux/publish/daylens-capture-linux`. It sees windows on X11 only. Under Wayland it records idle, the lock and sleep but no window, so no time is counted, and the app says so. `tests/realHelperLinux.test.ts` runs it under Xvfb when `Xvfb openbox xdotool xterm xprop dbus-daemon unshare sway wtype python3-dbusmock` are installed, and skips otherwise. There is no Linux package yet.
+The app starts `v2/native/linux/publish/daylens-capture-linux`. It sees windows on X11 only. Under Wayland it records idle, the lock and sleep but no window, so no time is counted, and the app says so. `tests/realHelperLinux.test.ts` runs it under Xvfb when `Xvfb openbox xdotool xterm xprop dbus-daemon unshare sway wtype python3-dbusmock` are installed, and skips otherwise. `npm run app:package` in `v2/` on Linux builds a `.deb` for the machine's architecture into `v2/build/release`, with the helper at `resources/daylens-capture-linux`. CI builds, installs and starts one for x64 and arm64 every night and keeps them as workflow artifacts; none is published.
 
 Before you open a pull request, run these in `v2/`:
 

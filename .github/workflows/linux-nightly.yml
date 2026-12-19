@@ -1,0 +1,80 @@
+name: Linux nightly
+
+on:
+  schedule:
+    - cron: "0 2 * * *"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "v2/app/package/**"
+      - "v2/native/linux/**"
+      - ".github/workflows/linux-nightly.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  deb:
+    name: Linux ${{ matrix.arch }} .deb, installed and started (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04, arch: x64 }
+          - { os: ubuntu-24.04-arm, arch: arm64 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: v2
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: v2/package-lock.json
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 10.0.x
+      - run: npm ci
+      - run: npm run build:sqlite
+      - name: The .deb
+        run: npm run app:package
+      - name: Installs with apt
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xvfb ./build/release/Daylens-*-linux-${{ matrix.arch }}.deb
+          test -x /opt/Daylens/resources/daylens-capture-linux
+      # The helper, by the path it runs from, and the run it opened in the app's own record.
+      - name: Starts, and runs its capture helper from the package
+        run: |
+          xvfb-run -a daylens > daylens.log 2>&1 &
+          helper=/opt/Daylens/resources/daylens-capture-linux
+          for _ in $(seq 60); do pgrep -f "^$helper" > /dev/null && break; sleep 1; done
+          pgrep -af "^$helper" || { cat daylens.log; exit 1; }
+          found=
+          for _ in $(seq 30); do
+            python3 - "$HOME/.local/share/daylens-v2/daylens-v2.sqlite" 2> /dev/null <<'PY' && found=1 && break
+          import sqlite3, sys
+          db = sqlite3.connect(f'file:{sys.argv[1]}?mode=ro', uri=True)
+          row = db.execute("SELECT helper, platform, version, pid FROM capture_runs WHERE helper = 'daylens-capture-linux' ORDER BY id DESC").fetchone()
+          if not row: sys.exit(1)
+          print('capture_runs:', *row)
+          PY
+            sleep 1
+          done
+          [ -n "$found" ] || { cat daylens.log; exit 1; }
+          pkill -f '^/opt/Daylens/daylens'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: daylens-linux-${{ matrix.arch }}
+          path: v2/build/release/Daylens-*-linux-${{ matrix.arch }}.deb
+          if-no-files-found: error
+          retention-days: 7
