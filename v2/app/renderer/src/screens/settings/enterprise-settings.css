@@ -224,3 +224,21 @@
   font: 400 12px/normal var(--sans);
   color: var(--ent-muted);
 }
+
+/* Settings › AI's Sent to AI, reused at the end of Account, drawn as Account's own rows. */
+.ent-sent .settings-heading {
+  margin: 20px 0 0;
+  font: 500 12px/normal var(--sans);
+  color: var(--ent-muted);
+}
+
+.ent-sent .settings-card {
+  padding: 0;
+  background: none;
+  border: 0;
+  border-radius: 0;
+}
+
+.ent-sent .settings-card > .settings-row:last-of-type {
+  border-bottom: 1px solid var(--ent-line);
+}
