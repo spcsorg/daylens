@@ -36,6 +36,16 @@ export function dayStart(date: string, timeZone: string): number {
   return atLocalTime(date, 0, timeZone);
 }
 
+/** The next day's midnight, so a day is 23 or 25 hours long when the clocks change. */
+export function dayEnd(date: string, timeZone: string): number {
+  return dayStart(addDays(date, 1), timeZone);
+}
+
+/** Where an instant sits on the clock of a local date, in hours from its midnight: 9:00 is 9 even on a 25-hour day. */
+export function wallHours(ms: number, date: string, timeZone: string): number {
+  return (ms + offsetMinutes(ms, timeZone) * MINUTE - Date.parse(`${date}T00:00:00Z`)) / 3_600_000;
+}
+
 export function addDays(date: string, days: number): string {
   return new Date(Date.parse(`${date}T00:00:00Z`) + days * DAY_MS).toISOString().slice(0, 10);
 }

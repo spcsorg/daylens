@@ -1,4 +1,4 @@
-import { addDays, dayStart, datesBetween, DAY_MS, localDate, mondayOf, timesheetDue } from "../domain/time";
+import { addDays, dayEnd, dayStart, datesBetween, DAY_MS, localDate, mondayOf, timesheetDue } from "../domain/time";
 import { appDb, asAdmin, type Db } from "../db/client";
 import { loadAssignments, loadBlocks, loadClientAssignments, loadDevices, loadFirstDays, loadLastReview, loadLeave, loadOrg, loadRollups, loadTimesheet, loadTimesheets, loadWaiting } from "../db/store";
 import { AccessError, membersInScope, requireAdmin, requireMemberInScope, type Session } from "./access";
@@ -72,7 +72,7 @@ export function getPerson(session: Session, args: Range & { memberId: string }, 
     const tz = access.org.policy.timeZone;
     await loadRollups(tx, t, access.org.id, args.from, args.to, [id]);
     if (datesBetween(args.from, args.to).length <= 7) {
-      await loadBlocks(tx, t, access.org.id, dayStart(args.from, tz), dayStart(args.to, tz) + DAY_MS, [id]);
+      await loadBlocks(tx, t, access.org.id, dayStart(args.from, tz), dayEnd(args.to, tz), [id]);
     }
     if (isWeek(args)) await loadTimesheets(tx, t, access.org.id, args.from, [id], true);
     return person(t, session, args, now);
