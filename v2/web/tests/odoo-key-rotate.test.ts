@@ -14,6 +14,8 @@ const OTHER = randomBytes(32).toString("base64");
 const ALDER = { id: randomUUID(), name: "Alder & Finch", url: "https://alder.odoo.example", key: "alder-sample-key-0001" };
 const BIRCH = { id: randomUUID(), name: "Birchwood Advisory", url: "https://birch.odoo.example", key: "birch-sample-key-0002" };
 type Firm = typeof ALDER;
+const named = (...firms: Firm[]) => firms.map(({ id, name }) => ({ id, name }));
+const label = (firm: Firm) => `${firm.name} (${firm.id})`;
 
 const q = async <T,>(text: string, values: unknown[] = []) => (await env.pool.query(text, values)).rows as T[];
 const rows = () => q<{ org_id: string; url: string; api_key: string }>("select org_id, url, api_key from odoo_connections order by org_id");
@@ -64,13 +66,13 @@ afterEach(() => vi.unstubAllEnvs());
 
 it("only counts in a dry run, opening every key with the old secret and writing nothing", async () => {
   const before = await rows();
-  expect(await rotateOdooKeys(env.db, { oldSecret: OLD, newSecret: NEW })).toEqual({ resealed: [ALDER.name, BIRCH.name], alreadyNew: [], applied: false });
+  expect(await rotateOdooKeys(env.db, { oldSecret: OLD, newSecret: NEW })).toEqual({ resealed: named(ALDER, BIRCH), alreadyNew: [], applied: false });
   expect(await rows()).toEqual(before);
   expect(await rotatedAudit()).toEqual([]);
 });
 
 it("re-seals every key under the new secret, to the same key, bound to the same firm and address, with an audit row per firm", async () => {
-  expect(await rotateOdooKeys(env.db, { oldSecret: OLD, newSecret: NEW, apply: true })).toEqual({ resealed: [ALDER.name, BIRCH.name], alreadyNew: [], applied: true });
+  expect(await rotateOdooKeys(env.db, { oldSecret: OLD, newSecret: NEW, apply: true })).toEqual({ resealed: named(ALDER, BIRCH), alreadyNew: [], applied: true });
   for (const firm of [ALDER, BIRCH]) {
     const sealed = await stored(firm);
     expect(sealed).toMatch(/^v1:/);
@@ -88,8 +90,8 @@ it("re-seals every key under the new secret, to the same key, bound to the same 
 it("reports keys already under the new secret on a rerun and changes nothing", async () => {
   await rotateOdooKeys(env.db, { oldSecret: OLD, newSecret: NEW, apply: true });
   const after = await rows();
-  expect(await rotateOdooKeys(env.db, { oldSecret: OLD, newSecret: NEW })).toEqual({ resealed: [], alreadyNew: [ALDER.name, BIRCH.name], applied: false });
-  expect(await rotateOdooKeys(env.db, { oldSecret: OLD, newSecret: NEW, apply: true })).toEqual({ resealed: [], alreadyNew: [ALDER.name, BIRCH.name], applied: true });
+  expect(await rotateOdooKeys(env.db, { oldSecret: OLD, newSecret: NEW })).toEqual({ resealed: [], alreadyNew: named(ALDER, BIRCH), applied: false });
+  expect(await rotateOdooKeys(env.db, { oldSecret: OLD, newSecret: NEW, apply: true })).toEqual({ resealed: [], alreadyNew: named(ALDER, BIRCH), applied: true });
   expect(await rows()).toEqual(after);
   expect(await rotatedAudit()).toHaveLength(2);
 });
@@ -97,7 +99,7 @@ it("reports keys already under the new secret on a rerun and changes nothing", a
 it("re-seals only the keys still under the old secret when some already use the new one", async () => {
   await store(BIRCH, seal(NEW, BIRCH));
   const birch = await stored(BIRCH);
-  expect(await rotateOdooKeys(env.db, { oldSecret: OLD, newSecret: NEW, apply: true })).toEqual({ resealed: [ALDER.name], alreadyNew: [BIRCH.name], applied: true });
+  expect(await rotateOdooKeys(env.db, { oldSecret: OLD, newSecret: NEW, apply: true })).toEqual({ resealed: named(ALDER), alreadyNew: named(BIRCH), applied: true });
   expect(opens(NEW, ALDER, await stored(ALDER))).toBe(ALDER.key);
   expect(await stored(BIRCH)).toBe(birch);
   expect((await rotatedAudit()).map((r) => r.org_id)).toEqual([ALDER.id]);
@@ -110,7 +112,7 @@ it("changes nothing, in a dry run or with apply, when any key opens with neither
     const e = await rotateOdooKeys(env.db, { oldSecret: OLD, newSecret: NEW, apply }).catch((x) => x);
     expect(e).toBeInstanceOf(ValidationError);
     const message = Object.values((e as ValidationError).fields).join(" ");
-    expect(message).toContain(BIRCH.name);
+    expect(message).toContain(`${label(BIRCH)} opens with neither`);
     expect(message).not.toContain(ALDER.name);
     expect(message).toContain("Nothing was changed.");
     for (const leak of [OLD, NEW, OTHER, ALDER.key, BIRCH.key, ...before.map((r) => r.api_key)]) expect(message).not.toContain(leak);
@@ -123,8 +125,26 @@ it("treats a key whose row points at another address as one that won't open", as
   await env.pool.query("update odoo_connections set url = 'https://elsewhere.odoo.example' where org_id = $1", [ALDER.id]);
   const before = await rows();
   const e = await rotateOdooKeys(env.db, { oldSecret: OLD, newSecret: NEW, apply: true }).catch((x) => x);
-  expect(Object.values((e as ValidationError).fields).join(" ")).toContain(ALDER.name);
+  expect(Object.values((e as ValidationError).fields).join(" ")).toContain(label(ALDER));
   expect(await rows()).toEqual(before);
+});
+
+it("asks for db:migrate first when a key is still stored in plain text, changing nothing", async () => {
+  await env.pool.query("alter table odoo_connections drop constraint odoo_connections_api_key_sealed");
+  try {
+    await env.pool.query("update odoo_connections set api_key = $2 where org_id = $1", [ALDER.id, ALDER.key]);
+    const before = await rows();
+    for (const apply of [false, true]) {
+      const message = Object.values(((await rotateOdooKeys(env.db, { oldSecret: OLD, newSecret: NEW, apply }).catch((x) => x)) as ValidationError).fields).join(" ");
+      expect(message).toContain(`${label(ALDER)} is stored in plain text. Run db:migrate`);
+      expect(message).not.toContain("neither");
+      expect(message).not.toContain(ALDER.key);
+      expect(await rows()).toEqual(before);
+    }
+  } finally {
+    await env.pool.query("delete from odoo_connections where api_key not like 'v1:%'");
+    await env.pool.query("alter table odoo_connections add constraint odoo_connections_api_key_sealed check (api_key like 'v1:%')");
+  }
 });
 
 it("refuses secrets that are missing, not 32 bytes of standard base64, or the same", async () => {
@@ -155,11 +175,28 @@ it("waits for a save in progress and re-seals what it saved", async () => {
     expect(settled).toBe(false);
     await client.query("update odoo_connections set api_key = $2 where org_id = $1", [ALDER.id, seal(OLD, ALDER, "alder-sample-key-0003")]);
     await client.query("commit");
-    expect(await run).toMatchObject({ resealed: [ALDER.name, BIRCH.name] });
+    expect(await run).toMatchObject({ resealed: named(ALDER, BIRCH) });
     expect(opens(NEW, ALDER, await stored(ALDER))).toBe("alder-sample-key-0003");
   } finally {
     client.release();
   }
+});
+
+it("gives up after 10 seconds waiting for a save in progress, changing nothing", async () => {
+  const before = await rows();
+  const client = await env.pool.connect();
+  try {
+    await client.query("begin");
+    await client.query("select 1 from odoo_connections where org_id = $1 for update", [BIRCH.id]);
+    const started = Date.now();
+    const e = await rotateOdooKeys(env.db, { oldSecret: OLD, newSecret: NEW, apply: true }).catch((x) => x);
+    expect(Date.now() - started).toBeGreaterThanOrEqual(9_000);
+    expect(Object.values((e as ValidationError).fields).join(" ")).toMatch(/^Another change to a firm's Odoo connection held it for 10 seconds\. Nothing was changed/);
+    await client.query("rollback");
+  } finally {
+    client.release();
+  }
+  expect(await rows()).toEqual(before);
 });
 
 it("the script takes both secrets from the environment, is a dry run unless given --apply, and never prints a secret or key", async () => {
@@ -186,14 +223,15 @@ it("the script takes both secrets from the environment, is a dry run unless give
 
   const dry = await script([], secrets);
   expect(dry.code).toBe(0);
-  expect(dry.stdout).toContain(`${ALDER.name}: would re-seal`);
+  expect(dry.stdout).toContain(`${label(ALDER)}: would re-seal`);
+  expect(dry.stdout).not.toContain("swapped");
   expect(dry.stdout).toContain("Dry run: nothing was changed. Run again with --apply to re-seal 2 keys.");
   leaks(dry);
   expect(await rows()).toEqual(before);
 
   const applied = await script(["--apply"], secrets);
   expect(applied.code).toBe(0);
-  expect(applied.stdout).toContain(`${BIRCH.name}: re-sealed`);
+  expect(applied.stdout).toContain(`${label(BIRCH)}: re-sealed`);
   expect(applied.stdout).toContain("Re-sealed 2 keys.");
   const after = await rows();
   leaks(applied, after.map((r) => r.api_key));
@@ -201,15 +239,34 @@ it("the script takes both secrets from the environment, is a dry run unless give
 
   const again = await script([], secrets);
   expect(again.code).toBe(0);
-  expect(again.stdout).toContain(`${ALDER.name}: already sealed with the new secret`);
+  expect(again.stdout).toContain(`${label(ALDER)}: already sealed with the new secret`);
+  expect(again.stdout).toContain("No key opened with ODOO_KEY_SECRET_OLD. If you haven't applied a rotation yet, check the two secrets aren't swapped.");
   leaks(again, after.map((r) => r.api_key));
+  const swapped = await script([], { ODOO_KEY_SECRET_OLD: OTHER, ODOO_KEY_SECRET: NEW });
+  expect(swapped.code).toBe(0);
+  expect(swapped.stdout).toContain("check the two secrets aren't swapped");
+
+  await store(ALDER, seal(OLD, ALDER));
+  await env.pool.query(`create function refuse_odoo_update() returns trigger language plpgsql as $$
+    begin raise exception 'refused %', new.api_key; end $$`);
+  await env.pool.query("create trigger refuse_odoo_update before update on odoo_connections for each row execute function refuse_odoo_update()");
+  try {
+    const refused = await script(["--apply"], secrets);
+    expect(refused.code).toBe(1);
+    expect(refused.stderr).toBe("The rotation stopped on a database error (code P0001). Run the dry run to confirm nothing changed.\n");
+    leaks(refused, (await rows()).map((r) => r.api_key));
+    expect(refused.stdout + refused.stderr).not.toContain("v1:");
+  } finally {
+    await env.pool.query("drop trigger refuse_odoo_update on odoo_connections");
+    await env.pool.query("drop function refuse_odoo_update");
+  }
 
   await store(BIRCH, seal(OTHER, BIRCH));
   const broken = await rows();
   for (const args of [[], ["--apply"]]) {
     const failed = await script(args, secrets);
     expect(failed.code).toBe(1);
-    expect(failed.stderr).toContain(BIRCH.name);
+    expect(failed.stderr).toContain(label(BIRCH));
     expect(failed.stderr).toContain("Nothing was changed.");
     leaks(failed, broken.map((r) => r.api_key));
     expect(await rows()).toEqual(broken);
