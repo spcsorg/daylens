@@ -34,8 +34,8 @@ The day is named hour by hour from what actually happened, stored on the person'
 - Records: apps and window titles, pages in normal browser windows, when the computer is idle, locked, or asleep.
 - Never records: screenshots, screen video or audio, keystrokes or typed text, file contents, private or incognito windows.
 - Recorded and stored on the computer. Pause or delete any time. Exclusions ("Keep these out") are set before recording starts.
-- Assistants can read days once connected; they cannot change anything. What an assistant reads can go to its own AI service.
-- With permission, Daylens reads calendar events, so a day shows what was planned next to what was done.
+- Assistants can read days once connected. They can pause recording and keep an app or site out on their own; any other change, such as a correction or a deletion, waits for the person's yes in Daylens. What an assistant reads can go to its own AI service.
+- Planned, not built yet: with permission, Daylens reads calendar events, so a day shows what was planned next to what was done. Don't show it as shipped.
 - The waitlist is the invite list: people on it get a welcome email when they join and one more when their invite is ready.
 - Deletion runs from one page in one hour up to everything; exclusions cover apps and sites.
 - Undecided: prices, free allowance, and launch date. Do not state them.
