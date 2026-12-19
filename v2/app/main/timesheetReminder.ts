@@ -12,11 +12,11 @@ function weekOf(weekStart: string): string {
 }
 
 /** The notification for a week the person still owes, once as its deadline nears and once when it passes. */
-export function timesheetReminder(due: TimesheetDue | null, now: number, shown: string | undefined, timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone) {
+export function timesheetReminder(due: TimesheetDue | null, now: number, shown: string[], timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone) {
   if (!due) return null
-  const late = now >= due.dueMs
+  const late = now > due.dueMs
   const key = `${due.weekStart}:${late ? 'late' : 'soon'}`
-  if (shown === key || shown === `${due.weekStart}:late`) return null
+  if (shown.includes(key) || shown.includes(`${due.weekStart}:late`)) return null
   const time = new Intl.DateTimeFormat('en-US', { timeZone, hour: 'numeric', minute: '2-digit' }).format(due.dueMs)
   const week = weekOf(due.weekStart)
   if (late) {

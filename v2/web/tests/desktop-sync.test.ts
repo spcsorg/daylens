@@ -211,3 +211,29 @@ it("names the unsent week due within a day or already late, once it has work in 
   await env.pool.query("insert into timesheets (org_id, member_id, week_start, status, submitted_at) values ($1, $2, '2027-01-04', 'submitted', now())", [org().id, memberId]);
   expect(await read(due + 2 * 86_400_000)).toBeNull();
 });
+
+it("prefers this week once its reminder is due, and keeps a week due the week after for a week past its deadline", async () => {
+  const day = 86_400_000;
+  const owed = async (now: number) => {
+    vi.mocked(Date.now).mockReturnValue(now);
+    return (await (await GET(new Request(url, { headers: accountHeaders() }))).json()).timesheet;
+  };
+  for (const monday of [Date.parse("2027-03-01T07:00:00Z"), Date.parse("2027-03-08T07:00:00Z")]) {
+    vi.mocked(Date.now).mockReturnValue(monday + 3600_000);
+    await send(batch(randomUUID(), { ...block(), id: "owed-" + monday, startMs: monday, endMs: monday + 30 * minute }));
+  }
+  const first = Date.parse("2027-03-05T16:00:00Z");
+  const second = Date.parse("2027-03-12T16:00:00Z");
+  expect(await owed(second - 2 * day)).toEqual({ weekStart: "2027-03-01", dueMs: first });
+  expect(await owed(second - 3600_000)).toEqual({ weekStart: "2027-03-08", dueMs: second });
+  expect(await owed(second + 3600_000)).toEqual({ weekStart: "2027-03-08", dueMs: second });
+
+  await env.pool.query(`update orgs set policy = policy || '{"deadlineDay": 14}' where id = $1`, [org().id]);
+  try {
+    const sunday = Date.parse("2027-03-14T16:00:00Z");
+    expect(await owed(sunday + 2 * day)).toEqual({ weekStart: "2027-03-01", dueMs: sunday });
+    expect(await owed(sunday + 8 * day)).toEqual({ weekStart: "2027-03-08", dueMs: sunday + 7 * day });
+  } finally {
+    await env.pool.query(`update orgs set policy = policy || '{"deadlineDay": 5}' where id = $1`, [org().id]);
+  }
+});

@@ -364,17 +364,26 @@ const refreshPause = pauseReminders(currentPause, (since, hours) => {
   return () => n.close()
 }, log)
 
+// Held so a click from the notification centre still reaches it after garbage collection.
+let timesheetNote: Notification | undefined
+
 function remindTimesheet(due: TimesheetDue | null): void {
-  const reminder = timesheetReminder(due, Date.now(), prefs.timesheetReminder)
-  if (!due || !reminder || !Notification.isSupported()) return
-  savePrefs({ timesheetReminder: reminder.key })
-  const n = new Notification({ title: reminder.title, body: reminder.body })
-  n.on('click', async () => {
-    const url = work?.member && auth?.pageURL(work.member.role, 'my-week')
-    if (url) await shell.openExternal(url + '?date=' + due.weekStart).catch((err) => log(`Opening My week failed: ${err}`))
-  })
-  n.on('failed', (_, error) => log(`Timesheet reminder failed: ${error}`))
-  n.show()
+  try {
+    const shown = prefs.timesheetReminders ?? []
+    const reminder = timesheetReminder(due, Date.now(), shown)
+    if (!due || !reminder || !Notification.isSupported()) return
+    savePrefs({ timesheetReminders: [...shown, reminder.key].slice(-6) })
+    const n = timesheetNote = new Notification({ title: reminder.title, body: reminder.body })
+    n.on('click', async () => {
+      const url = work?.member && auth?.pageURL(work.member.role, 'my-week')
+      if (!url) return log('Timesheet reminder clicked after sign-out')
+      await shell.openExternal(url + '?date=' + encodeURIComponent(due.weekStart)).catch((err) => log(`Opening My week failed: ${err}`))
+    })
+    n.on('failed', (_, error) => log(`Timesheet reminder failed: ${error}`))
+    n.show()
+  } catch (err) {
+    log(`Timesheet reminder failed: ${err}`)
+  }
 }
 
 const requests = new AssistantRequests({

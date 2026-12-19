@@ -55,13 +55,14 @@ async function catalog(tx: Tx, { orgId, memberId }: Scope, timeZone: string) {
   return { clients, projects, timeZone };
 }
 
-/** Last week's or this week's timesheet, when it's due within a day or already late and the person still owes it. */
+/** The newest week the person still owes that is due within a day, or was due in the last week. */
 async function reminder(tx: Tx, { orgId, memberId }: Scope, policy: Org["policy"]) {
   const now = Date.now();
   const thisWeek = mondayOf(localDate(now, policy.timeZone));
-  for (const weekStart of [addDays(thisWeek, -7), thisWeek]) {
+  // A deadline can fall in the week after, so a week two back can still be inside its late week.
+  for (const weekStart of [thisWeek, addDays(thisWeek, -7), addDays(thisWeek, -14)]) {
     const dueMs = timesheetDue(policy, weekStart);
-    if (dueMs - DAY_MS > now) continue;
+    if (dueMs - DAY_MS > now || now - dueMs > 7 * DAY_MS) continue;
     const [sheet] = await tx.select({ status: timesheets.status }).from(timesheets)
       .where(and(eq(timesheets.orgId, orgId), eq(timesheets.memberId, memberId), eq(timesheets.weekStart, weekStart)));
     const [work] = sheet ? [] : await tx.select({ date: dailyRollups.date }).from(dailyRollups).where(and(
