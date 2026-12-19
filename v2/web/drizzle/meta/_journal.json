@@ -134,6 +134,13 @@
       "when": 1797649439809,
       "tag": "0018_odoo_key_sealed",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1797653753895,
+      "tag": "0019_retention_setting",
+      "breakpoints": true
     }
   ]
 }

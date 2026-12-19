@@ -48,6 +48,28 @@ On its own it's a dry run. It checks everything it can without writing, includin
 
 With `--apply` it creates the owner's Clerk account if there isn't one. The owner signs in with their work email and adds everyone else from Directory. The short name is shown in the sidebar and defaults to the name, up to 40 characters. The time zone must be an IANA name such as `Africa/Kigali`, not an offset.
 
+## Keep data to each firm's retention setting
+
+Each firm's owner sets how long activity and approved timesheets are kept, in Settings › Policy. This deletes what's older, for every firm in the database:
+
+```sh
+npm run db:prune             # dry run: prints, per firm, what it would delete
+npm run db:prune -- --apply  # deletes it
+```
+
+Run it once a day with `--apply`, from a checkout of `v2/web` after `npm ci` (like `db:migrate`; the dashboard image doesn't include the scripts), against the same `DATABASE_URL` as the dashboard. For example, use a daily cron entry such as `0 2 * * *` on the machine you run migrations from, or a scheduled CI job that holds `DATABASE_URL` as a secret. Until it's scheduled, nothing older is deleted. Run it without `--apply` first and read what it would remove.
+
+## Delete a firm
+
+When a firm asks for its data to be deleted:
+
+```sh
+npm run db:delete-org -- --name "Larchmont Partners" --confirm "Larchmont Partners"            # dry run: lists every table's rows
+npm run db:delete-org -- --name "Larchmont Partners" --confirm "Larchmont Partners" --apply    # deletes
+```
+
+The name must match exactly, twice. With `--apply` it deletes the firm and everything it has in one transaction, then its people's Clerk users, using the same Clerk keys as the dashboard. It lists any Clerk users it couldn't remove, so you can delete them in the Clerk dashboard. Backups taken before still hold the firm's data until they're deleted.
+
 ## Checks
 
 ```sh

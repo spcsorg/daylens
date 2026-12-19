@@ -19,7 +19,9 @@
     "db:seed": "tsx scripts/seed.ts",
     "db:backup": "tsx scripts/backup.ts",
     "db:restore": "tsx scripts/restore.ts",
-    "db:create-org": "tsx scripts/create-org.ts"
+    "db:create-org": "tsx scripts/create-org.ts",
+    "db:prune": "tsx scripts/prune.ts",
+    "db:delete-org": "tsx scripts/delete-org.ts"
   },
   "dependencies": {
     "@clerk/backend": "3.39.0",
