@@ -19,7 +19,7 @@ export function askModel(name: string, provider: string, model: string, call: (r
     name,
     provider,
     async run(req, onText) {
-      const r = await call({ system: req.system, message: req.prompt, schema: req.schema, onText, beforeSend: req.beforeSend })
+      const r = await call({ system: req.system, message: req.prompt, schema: req.schema, onText, beforeSend: req.beforeSend, unsent: req.unsent })
       // A refused, cut-off or malformed answer was still billed.
       const billed = r.usage && {
         model: r.model ?? model,

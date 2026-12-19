@@ -57,6 +57,7 @@ export function claudeClient(opts: Options, launch: Launch = launchCli) {
         const timer = setTimeout(() => fail('Claude Code timed out'), opts.timeoutMs)
         child.once('error', (error: NodeJS.ErrnoException) => {
           clearTimeout(timer)
+          if (child.pid === undefined) req.unsent?.()
           out.error ??= error.code === 'ENOENT' ? 'could not start Claude Code: not installed' : 'could not start Claude Code'
           resolve()
         })

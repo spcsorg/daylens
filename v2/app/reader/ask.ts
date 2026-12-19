@@ -42,18 +42,34 @@ export function askedAs(question: string, earlier: readonly Earlier[], nowMs: nu
   return createHash('sha256').update(JSON.stringify([new Date(nowMs).toDateString(), question.trim().toLowerCase(), earlier])).digest('hex')
 }
 
-export async function answer(file: string, finder: Reader, port: MessagePortMain, id: number, q: AskQuery, track?: ReturnType<typeof productEvents>, report?: (event: AskEvent) => void): Promise<void> {
+/** Opens Ask's log as the reader starts. Only the reader sends Ask's questions, so one still out from an earlier reader got no answer. */
+export function openLog(file: string): void {
+  const store = AssistantStore.open(file)
+  const left = `state = 'sending' AND kind IN ('answer', 'rewrite')`
+  try {
+    // Checked first, so a start with nothing left out never waits on capture for the write lock.
+    if (store.db.prepare(`SELECT 1 FROM ai_sends WHERE ${left}`).get()) store.db.prepare(`UPDATE ai_sends SET state = 'failed' WHERE ${left}`).run()
+  } catch (err) {
+    store.close()
+    throw err
+  }
+  log = store
+}
+
+export async function answer(finder: Reader, port: MessagePortMain, id: number, q: AskQuery, track?: ReturnType<typeof productEvents>, report?: (event: AskEvent) => void): Promise<void> {
   const current = model
   try {
     // The interface is not trusted to send a well-formed question; nothing malformed reaches the cache, the log or the provider.
     if (typeof q.question !== 'string' || !q.question.trim() || !Number.isFinite(q.asked_at)) throw new TypeError('Ask got a question it can’t read.')
     const earlier = parseEarlier(q.earlier)
     void track?.('ask_requested')
-    log ??= AssistantStore.open(file)
-    const store = log
+    const store = log!
     const usage = store.db.prepare(
       'INSERT INTO usage_ledger (at_wall_ms, kind, provider, model, input_tokens, output_tokens, cost_micro_usd, ref) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
     )
+    const send = store.db.prepare('INSERT INTO ai_sends (at_wall_ms, kind, provider, ref) VALUES (?, ?, ?, ?)')
+    const settled = store.db.prepare('UPDATE ai_sends SET state = ? WHERE id = ?')
+    const dropped = store.db.prepare('DELETE FROM ai_sends WHERE id = ?')
     // Heartbeats extend an observation in place, so the newest sighting of any of them counts as a change too.
     const state = String(store.db.prepare(`SELECT (SELECT coalesce(max(id), 0) || ':' || coalesce(max(last_seen_wall_ms), 0) FROM observations) || '/' || (SELECT coalesce(max(seq), 0) FROM change_log) || '/' || (SELECT coalesce(max(id), 0) FROM deletions)`).pluck().get())
     const asked = askedAs(q.question, earlier, q.asked_at)
@@ -72,6 +88,17 @@ export async function answer(file: string, finder: Reader, port: MessagePortMain
             void track?.('ask_usage', u)
             return Number(row.lastInsertRowid)
           },
+          // Not on the change log, so a send never stands in for a change to the record; open screens are told directly.
+          recordSend: (s) => {
+            const sent = Number(send.run(Date.now(), s.kind, s.provider, s.ref).lastInsertRowid)
+            report?.({ e: 'ai_send' })
+            return sent
+          },
+          settleSend: (sent, outcome) => {
+            if (outcome === 'unsent') dropped.run(sent)
+            else settled.run(outcome, sent)
+            report?.({ e: 'ai_send' })
+          },
         },
         onStatement: (statement) => port.postMessage({ e: 'ask', ask_id: q.ask_id, statement }),
         onReading: () => port.postMessage({ e: 'ask_reading', ask_id: q.ask_id }),
@@ -89,7 +116,7 @@ export async function answer(file: string, finder: Reader, port: MessagePortMain
         if (reason) report?.({ e: 'ai_unavailable', provider: current.provider, reason, revision })
       }
       try {
-        const fallback = err.results ?? (await ask(q.question, { reader: finder, model: null, log: { recordRead: () => 0, recordUsage: () => 0 }, now: () => q.asked_at }, LIMITS)).results
+        const fallback = err.results ?? (await ask(q.question, { reader: finder, model: null, log: { recordRead: () => 0, recordUsage: () => 0, recordSend: () => 0, settleSend: () => {} }, now: () => q.asked_at }, LIMITS)).results
         return void port.postMessage({ id, ok: true, result: { kind: 'failed', message: err.message, results: fallback, stamp: finder.stamp() } satisfies AskResult })
       } catch {
         // A failed local read must still settle the question.

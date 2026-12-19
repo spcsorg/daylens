@@ -76,11 +76,11 @@ const NO_WINDOWS = 'Daylens can’t see which app is in front in this session, s
 export const ADDON_LABEL = 'See the app in front'
 export const ADDON = { gnome: 'GNOME extension', kde: 'KWin script' } as const
 
-/** Why no app is seen, and on GNOME or KDE how to change that. */
-export function noWindowsText(shell: ShellState | null): string {
+/** Why no app is seen, and on GNOME or KDE how to change that. inSettings: shown just above the switch. */
+export function noWindowsText(shell: ShellState | null, inSettings = false): string {
   const addon = shell?.wayland_addon
   if (!addon) return NO_WINDOWS
-  if (!addon.on) return `Daylens can’t see which app is in front in this session, so your days stay empty. Wayland hides it from apps. Turn on “${ADDON_LABEL}” in Settings › Recording & privacy to add a small ${ADDON[addon.desktop]} that shows it to Daylens.`
+  if (!addon.on) return `Daylens can’t see which app is in front in this session, so your days stay empty. Wayland hides it from apps. Turn on “${ADDON_LABEL}” ${inSettings ? 'below' : 'in Settings › Recording & privacy'} to add a small ${ADDON[addon.desktop]} that shows it to Daylens.`
   return addon.desktop === 'gnome' ? 'Waiting for GNOME to load the Daylens extension, so your days stay empty for now. If you turned it on since you signed in, sign out and back in.' : 'Waiting for KWin to show Daylens which app is in front. Until then your days stay empty.'
 }
 

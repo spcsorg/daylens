@@ -23,13 +23,13 @@ export const settings: Handlers<SettingsQuery> = {
   ai_sent: ({ record }) =>
     record.db
       .prepare(
-        `SELECT u.id, u.kind, u.provider, u.at_wall_ms,
-                CASE WHEN u.ref LIKE 'hour:%' THEN CAST(substr(u.ref, 6) AS INTEGER) END AS hour_start_wall_ms,
-                r.query AS question
-         FROM usage_ledger u
+        `SELECT s.id, s.kind, s.provider, s.at_wall_ms,
+                CASE WHEN s.ref LIKE 'hour:%' THEN CAST(substr(s.ref, 6) AS INTEGER) END AS hour_start_wall_ms,
+                r.query AS question, s.state
+         FROM ai_sends s
          -- A deleted read's id can be taken by a later read, never an earlier one.
-         LEFT JOIN assistant_reads r ON u.ref LIKE 'read:%' AND r.id = CAST(substr(u.ref, 6) AS INTEGER) AND (r.tool = 'ask' OR r.tool LIKE 'ask_followup%') AND r.at_wall_ms <= u.at_wall_ms
-         ORDER BY u.at_wall_ms DESC, u.id DESC LIMIT ?`,
+         LEFT JOIN assistant_reads r ON s.ref LIKE 'read:%' AND r.id = CAST(substr(s.ref, 6) AS INTEGER) AND (r.tool = 'ask' OR r.tool LIKE 'ask_followup%') AND r.at_wall_ms <= s.at_wall_ms
+         ORDER BY s.at_wall_ms DESC, s.id DESC LIMIT ?`,
       )
       .all(SENT_ROWS) as AiSend[],
 }

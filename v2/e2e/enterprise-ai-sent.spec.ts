@@ -10,16 +10,17 @@ test.skip(process.env.VITE_DAYLENS_ENTERPRISE !== '1', 'Daylens Enterprise only:
 
 const at = (iso: string) => Date.parse(iso)
 
-test('Account: Sent to AI lists each hour summary and Ask question with where it went, in Account’s rows', async ({}, info) => {
+test('Account: Sent to AI lists each hour summary and Ask question with where it went, and a send that got no answer as failed, in Account’s rows', async ({}, info) => {
   const d = await launch({}, (w) => {
     const db = new Database(path.join(w.data, DB_FILE))
     try {
-      const usage = db.prepare('INSERT INTO usage_ledger (at_wall_ms, kind, provider, model, input_tokens, output_tokens, cost_micro_usd, ref) VALUES (?, ?, ?, ?, 1, 1, 0, ?)')
-      usage.run(at('2031-03-04T23:02:00Z'), 'hour', 'codex', 'm', `hour:${at('2031-03-04T22:00:00Z')}`)
+      const send = db.prepare('INSERT INTO ai_sends (at_wall_ms, kind, provider, ref, state) VALUES (?, ?, ?, ?, ?)')
+      send.run(at('2031-03-04T23:01:00Z'), 'hour', 'codex', `hour:${at('2031-03-04T22:00:00Z')}`, 'failed')
+      send.run(at('2031-03-04T23:02:00Z'), 'hour', 'codex', `hour:${at('2031-03-04T22:00:00Z')}`, 'answered')
       const read = db
         .prepare('INSERT INTO assistant_reads (assistant, at_wall_ms, tool, from_wall_ms, to_wall_ms, query) VALUES (?, ?, ?, ?, ?, ?)')
         .run('Ask Daylens', at('2031-03-05T00:10:00Z'), 'ask', at('2031-03-04T07:00:00Z'), at('2031-03-05T07:00:00Z'), 'Which client took most of Tuesday?').lastInsertRowid
-      usage.run(at('2031-03-05T00:10:00Z'), 'answer', 'claude-cli', 'm', `read:${read}`)
+      send.run(at('2031-03-05T00:10:00Z'), 'answer', 'claude-cli', `read:${read}`, 'answered')
     } finally {
       db.close()
     }
@@ -32,12 +33,14 @@ test('Account: Sent to AI lists each hour summary and Ask question with where it
     const sent = account.getByRole('heading', { name: 'Sent to AI' }).locator('..')
     await sent.scrollIntoViewIfNeeded()
     await shows(sent, ['Ask Daylens: Which client took most of Tuesday?', 'Claude · Tue 4 Mar, 5 PM', 'Summary of the 3 PM hour', 'ChatGPT · Tue 4 Mar, 4 PM'])
+    await expect(sent.locator('.settings-row').last()).toContainText('ChatGPT · Tue 4 Mar, 4 PM · Failed: no answer came back')
+    await expect(sent.locator('.settings-row').nth(1)).not.toContainText('Failed')
     await expect(sent.locator('.settings-row').first()).toContainText('Ask Daylens')
     // Account's own rows: a line under each on the panel, not the personal app's card.
     const card = sent.locator('.settings-card')
     await expect(card).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
     await expect(card).toHaveCSS('border-top-width', '0px')
-    await expect(sent.locator('.settings-row')).toHaveCount(2)
+    await expect(sent.locator('.settings-row')).toHaveCount(3)
     await expect(sent.locator('.settings-row').last()).toHaveCSS('border-bottom-width', '1px')
     await expect(account.getByRole('heading', { name: 'Sent to AI' })).toHaveCSS('font-size', '12px')
     const row = sent.locator('.settings-row').first()

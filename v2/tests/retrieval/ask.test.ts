@@ -11,6 +11,8 @@ import { app, focus, line } from '../support/lines.ts'
 import { HOUR, MIN, rig, T0, tmpDir } from '../storage/support.ts'
 import { day, page } from './support.ts'
 import { fakeAnthropic } from '../support/fakeAnthropic.ts'
+import { Reader as Screens, type Sources } from '../../app/reader/queries.ts'
+import { settings } from '../../app/reader/settings.ts'
 
 process.env.TZ = 'Etc/GMT+5'
 const LIMITS = { maxHours: 5, maxSources: 10, perGroup: 5 }
@@ -34,11 +36,12 @@ function setup(opts: { holdDeletions?: boolean } = {}) {
   r.storage.writeHour({ start_wall_ms: T0, tz: 'Example/Town', status: 'written', title: 'Budget review', summary: 'Went through Q4 numbers.', sources: [{ app_id: 'com.example.editor' }] }, r.storage.hourBasis(T0))
   const reader = Reader.open(path.join(r.dir, DB_FILE))
   const store = AssistantStore.open(path.join(r.dir, DB_FILE), () => r.clock.t)
-  const log: AskLog = { recordRead: (x, mark) => store.recordRead(x, mark), recordUsage: (u) => r.storage.recordUsage(u) }
+  const log: AskLog = { recordRead: (x, mark) => store.recordRead(x, mark), recordUsage: (u) => r.storage.recordUsage(u), recordSend: (x) => r.storage.recordSend(x), settleSend: (id, outcome) => r.storage.settleSend(id, outcome) }
   const reads = () => r.q<{ assistant: string; tool: string; query: string; id: number }>('SELECT id, assistant, tool, query FROM assistant_reads')
   const items = () => r.q<{ hour_id: number | null; app_id: string | null; site: string | null }>('SELECT hour_id, app_id, site FROM assistant_read_items ORDER BY rowid')
   const usage = () => r.q<{ kind: string; provider: string; model: string; input_tokens: number; output_tokens: number; ref: string }>('SELECT kind, provider, model, input_tokens, output_tokens, ref FROM usage_ledger')
-  return { r, reader, log, reads, items, usage, close: () => (reader.close(), store.close(), r.close()) }
+  const sent = () => settings.ai_sent({ record: new Screens(r.storage.db, () => r.clock.t) } as Sources, { q: 'ai_sent' }).map(({ kind, provider, question, state }) => ({ kind, provider, question, state }))
+  return { r, reader, log, reads, items, usage, sent, close: () => (reader.close(), store.close(), r.close()) }
 }
 
 test('an answer keeps only statements that cite what the AI was given, and each citation opens', async () => {
@@ -119,6 +122,77 @@ test('the provider gets only the excerpts the question selected: one request, th
     await api.close()
     s.close()
   }
+})
+
+test('an answer is listed as sending while it is out, then once as answered, with its question, beside its one usage entry', async () => {
+  const s = setup()
+  const model = fakeModel(() => ({ answerable: false, statements: [], missing: 'x' }))
+  let during: ReturnType<typeof s.sent> = []
+  await ask('what did I do on the budget yesterday?', { reader: s.reader, model: { ...model, run: (req, onText) => (req.beforeSend?.(), (during = s.sent()), model.run(req, onText)) }, log: s.log, now: () => NEXT_DAY }, LIMITS)
+  assert.deepEqual(during, [{ kind: 'answer', provider: 'fake', question: 'what did I do on the budget yesterday?', state: 'sending' }])
+  assert.deepEqual(s.sent(), [{ kind: 'answer', provider: 'fake', question: 'what did I do on the budget yesterday?', state: 'answered' }])
+  assert.equal(s.usage().length, 1)
+  s.close()
+})
+
+test('a question sent to the AI that fails before usage arrives is listed in Sent to AI as failed, and adds nothing to usage or totals', async () => {
+  const s = setup()
+  const dropped: AskModel = { name: 'Fake', provider: 'codex', run: async (req) => (req.beforeSend?.(), Promise.reject(new Error('Codex disconnected'))) }
+  await assert.rejects(ask('what did I do on the budget yesterday?', { reader: s.reader, model: dropped, log: s.log, now: () => NEXT_DAY }, LIMITS), (e: AskError) => e.reason === 'ai_failed')
+  assert.deepEqual(s.sent(), [{ kind: 'answer', provider: 'codex', question: 'what did I do on the budget yesterday?', state: 'failed' }])
+  assert.deepEqual(s.usage(), [])
+  assert.deepEqual(s.r.storage.usageTotals(0, Number.MAX_SAFE_INTEGER), { answers: 0, hours: 0, cost_micro_usd: 0 })
+  s.close()
+})
+
+test('each attempt the Anthropic API retries is a send of its own: the one that got no answer is listed as failed, and only the answer is billed', async () => {
+  const s = setup()
+  let calls = 0
+  const api = await fakeAnthropic(() => (calls++ === 0 ? { kind: 'error', status: 529, type: 'overloaded_error', message: 'Overloaded' } : { kind: 'text', chunks: [JSON.stringify({ answerable: false, statements: [], missing: 'x' })] }))
+  try {
+    const model = anthropicApi('claude-haiku-5-5', { apiKey: 'sk-test', baseURL: api.url, timeoutMs: 5000 })
+    await ask('what did I do on the budget yesterday?', { reader: s.reader, model, log: s.log, now: () => NEXT_DAY }, LIMITS)
+    assert.equal(api.seen.length, 2)
+    assert.deepEqual(s.sent().map((x) => [x.kind, x.provider, x.state]), [['answer', 'anthropic', 'answered'], ['answer', 'anthropic', 'failed']])
+    assert.deepEqual(s.usage().map((u) => u.input_tokens), [1200])
+    assert.equal(s.r.storage.usageTotals(0, Number.MAX_SAFE_INTEGER).answers, 1)
+  } finally {
+    await api.close()
+    s.close()
+  }
+})
+
+test('an answer that comes back billed but unusable is listed as failed: a refusal, a cut-off or an answer that is not JSON', async () => {
+  const replies = [{ chunks: ['{"answerable":true,'], stop: 'refusal' as const }, { chunks: ['{"answerable":true,'], stop: 'max_tokens' as const }, { chunks: ['not JSON'] }]
+  const s = setup()
+  let call = 0
+  const api = await fakeAnthropic(() => ({ kind: 'text', ...replies[call++]! }))
+  try {
+    const model = anthropicApi('claude-sonnet-5-5', { apiKey: 'sk-test', baseURL: api.url, timeoutMs: 5000 })
+    for (let i = 0; i < replies.length; i++) await assert.rejects(ask('budget yesterday', { reader: s.reader, model, log: s.log, now: () => NEXT_DAY }, LIMITS))
+    assert.deepEqual(s.sent().map((x) => x.state), ['failed', 'failed', 'failed'])
+    assert.equal(s.usage().length, 3, 'each is still billed')
+  } finally {
+    await api.close()
+    s.close()
+  }
+})
+
+test('a question asked offline on an API key is not listed: nothing left the computer', async () => {
+  const s = setup()
+  const model = anthropicApi('claude-haiku-5-5', { apiKey: 'sk-test', baseURL: 'http://daylens-test.invalid', timeoutMs: 5000 })
+  await assert.rejects(ask('budget yesterday', { reader: s.reader, model, log: s.log, now: () => NEXT_DAY }, LIMITS))
+  assert.deepEqual(s.sent(), [])
+  s.close()
+})
+
+test('a send whose outcome cannot be written still fails with the AI’s own error', async () => {
+  const s = setup()
+  const dropped: AskModel = { name: 'Fake', provider: 'codex', run: async (req) => (req.beforeSend?.(), Promise.reject(new Error('Codex disconnected'))) }
+  const log = { ...s.log, settleSend: () => { throw Object.assign(new Error('database is locked'), { code: 'SQLITE_BUSY' }) } }
+  await assert.rejects(ask('budget yesterday', { reader: s.reader, model: dropped, log, now: () => NEXT_DAY }, LIMITS), (e: AskError) => e.reason === 'ai_failed' && /Codex disconnected/.test(e.message))
+  assert.deepEqual(s.sent().map((x) => x.state), ['sending'], 'left for the next start to mark failed')
+  s.close()
 })
 
 test('a streamed answer shows each statement that passes the checks as it arrives, and the result is the same answer', async () => {

@@ -29,15 +29,18 @@ export interface CallResult {
   tool_calls: string[]
 }
 
+// As ApiRequest's: beforeSend runs before each attempt to send, and unsent after one that provably never left.
+export type SendHooks = Pick<ApiRequest, 'beforeSend' | 'unsent'>
+
 export interface TextBackend {
   readonly name: string
-  call(message: string): Promise<CallResult>
+  call(message: string, hooks?: SendHooks): Promise<CallResult>
 }
 
 export interface HourWriter {
   readonly name: string
   readonly provider?: 'claude-cli' | 'codex'
-  write(packet: Packet): Promise<CallResult>
+  write(packet: Packet, hooks?: SendHooks): Promise<CallResult>
 }
 
 export const QUOTA = /rate limit|usage limit|quota|credit balance|hit your .*limit/i
@@ -69,6 +72,8 @@ export interface ApiRequest {
   signal?: AbortSignal
   // Runs before every HTTP attempt, the SDK's own retries included; what it throws ends the call unsent.
   beforeSend?: () => void
+  // Runs after an attempt that provably never left the computer: no network, or the program would not start.
+  unsent?: () => void
 }
 
 // Thinking counts against it; an hour or an answer is far shorter.
@@ -121,8 +126,20 @@ export function anthropicClient(model: string, opts: ApiOptions): (req: ApiReque
   if (!Number.isInteger(opts.timeoutMs) || opts.timeoutMs < 1) throw new RangeError('timeoutMs must be a positive whole number')
   const client = apiClient(opts)
   return async (req) => {
-    const before = req.beforeSend
-    const middleware: Middleware[] = before ? [(request, next) => (before(), next(request))] : []
+    const { beforeSend, unsent } = req
+    const middleware: Middleware[] = beforeSend || unsent
+      ? [
+          async (request, next) => {
+            beforeSend?.()
+            try {
+              return await next(request)
+            } catch (e) {
+              if (offline(e)) unsent?.()
+              throw e
+            }
+          },
+        ]
+      : []
     const t0 = performance.now()
     const out: CallResult = { text: null, error: null, quota: false, latency_ms: 0, first_token_ms: null, usage: null, model: null, tool_calls: [] }
     try {
@@ -160,11 +177,16 @@ export function anthropicClient(model: string, opts: ApiOptions): (req: ApiReque
 
 export function anthropicApi(model: string, opts: ApiOptions): TextBackend {
   const call = anthropicClient(model, opts)
-  return { name: `api:${model}`, call: (message) => call({ message }) }
+  return { name: `api:${model}`, call: (message, hooks) => call({ message, ...hooks }) }
 }
 
 export function textWriter(backend: TextBackend): HourWriter {
-  return { name: backend.name, write: (packet) => backend.call(writerMessage(packet)) }
+  return { name: backend.name, write: (packet, hooks) => backend.call(writerMessage(packet), hooks) }
+}
+
+/** An hour writer on the person's subscription, through Claude Code or Codex. */
+export function subscriptionWriter(name: string, provider: NonNullable<HourWriter['provider']>, call: (req: ApiRequest) => Promise<CallResult>): HourWriter {
+  return { ...textWriter({ name, call: (message, hooks) => call({ message, ...hooks }) }), provider }
 }
 
 // With no AI, the hour is its facts: apps by time, what was open, agent work, commits, and when the person was away.

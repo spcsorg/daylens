@@ -2,7 +2,7 @@
 // writer, the answer is checked in code, and only a valid hour is stored. With no writer nothing is sent and hours stay
 // as facts; a rejected or failed hour stays as facts too.
 import { HOUR_MS } from '../storage/derive.ts'
-import type { Storage } from '../storage/index.ts'
+import type { SendOutcome, Storage } from '../storage/index.ts'
 import { ANTHROPIC_RATES, type CallResult, type HourWriter } from './backends.ts'
 import { buildPacket, type PacketOptions } from './packet.ts'
 import { validateHour } from './validate.ts'
@@ -125,7 +125,30 @@ export class HourWriting {
     const basis = this.storage.hourBasis(start)
     const { packet, refs } = buildPacket(this.storage, { start_wall_ms: start, tz, tz_offset_min: -new Date(start).getTimezoneOffset() }, PACKET)
     if (packet.windows.length === 0 && packet.pages.length === 0 && packet.agents.length === 0) return 'empty'
-    const r = await writer.write(packet)
+    // Each send is listed as it goes out, a retry as its own; one that got no answer is marked failed.
+    let sent: number | null = null
+    const settle = (outcome: SendOutcome) => {
+      if (sent === null) return
+      const id = sent
+      sent = null
+      try {
+        this.storage.settleSend(id, outcome)
+      } catch (err) {
+        this.o.log(`hour send not settled code=${(err as { code?: unknown }).code ?? 'unknown'}`)
+      }
+    }
+    let r: CallResult | null = null
+    try {
+      r = await writer.write(packet, {
+        beforeSend: () => {
+          settle('failed')
+          sent = this.storage.recordSend({ kind: 'hour', provider: writer.provider ?? 'anthropic', ref: `hour:${start}` })
+        },
+        unsent: () => settle('unsent'),
+      })
+    } finally {
+      settle(r && r.text !== null && !r.error ? 'answered' : 'failed')
+    }
     if (r.usage) {
       const model = r.model ?? HOUR_MODEL
       const rate = ANTHROPIC_RATES[model] ?? ANTHROPIC_RATES[HOUR_MODEL]!

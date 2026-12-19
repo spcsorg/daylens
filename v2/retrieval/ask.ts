@@ -6,7 +6,7 @@
 import { dateOf, factsTitle, hourStarts, Reader as ScreenReader } from '../app/reader/queries.ts'
 import type { Earlier, Stamp } from '../app/shared/conversation.ts'
 import type { HourSource } from '../storage/hours.ts'
-import type { AssistantRead, UsageEntry } from '../storage/index.ts'
+import type { AiSendEntry, AssistantRead, SendOutcome, UsageEntry } from '../storage/index.ts'
 import { deletionCovers, type HourView, type ReadSpan, type Reader, type Sighting } from './reader.ts'
 import { search, type FoundHour, type FoundItem, type OpenAction, type SearchResults } from './search.ts'
 
@@ -27,6 +27,8 @@ export interface AskRequest {
   schema: Record<string, unknown>
   // A model calls it before every attempt to send the request, retries included, and sends nothing if it throws.
   beforeSend?: () => void
+  // A model calls it after an attempt that provably never left the computer.
+  unsent?: () => void
 }
 
 export interface AskReply {
@@ -54,11 +56,13 @@ export interface AskModel {
   run(request: AskRequest, onText?: (text: string) => void): Promise<AskReply>
 }
 
-/** Where Ask records what it sent (AssistantStore.recordRead) and what it cost (Storage.recordUsage). */
+/** Where Ask records what it sent (AssistantStore.recordRead), what it cost (Storage.recordUsage), and each send to the AI (Storage.recordSend). */
 export interface AskLog {
   // Refuses a read when any deletion began after `mark`, the deletion the read was taken at.
   recordRead(r: AssistantRead, mark: number): number
   recordUsage(u: UsageEntry): number
+  recordSend(s: AiSendEntry): number
+  settleSend(id: number, outcome: SendOutcome): void
 }
 
 export type Citation =
@@ -532,7 +536,7 @@ export async function ask(question: string, deps: AskDeps, limits: AskLimits, co
       throw new Error('Your record changed. Ask again.')
     }
   }
-  if (original) deps = { ...deps, model: { ...original, run: (request, onText) => original.run({ ...request, beforeSend: unchanged }, onText) } }
+  if (original) deps = { ...deps, model: { ...original, run: (request, onText) => original.run({ ...request, beforeSend: () => (unchanged(), request.beforeSend?.()) }, onText) } }
   const earlier = deps.model ? current(deps.reader, stamp, conversation) : []
   if (!deps.model || earlier.length === 0) return { ...(await answer(question, deps, limits)), stamp }
   const model = deps.model
@@ -544,7 +548,7 @@ export async function ask(question: string, deps: AskDeps, limits: AskLimits, co
   const sent = { question, now: askedOn(now), earlier: earlier.map((e) => ({ asked: askedOn(e.asked_at), question: e.question, ...(e.answer === null ? {} : { answer: e.answer }) })) }
   let reply: AskReply
   try {
-    reply = await model.run({ system: RESOLVE_PROMPT, prompt: JSON.stringify(sent), schema: RESOLVE_SCHEMA })
+    reply = await send(deps, 'rewrite', readId, { system: RESOLVE_PROMPT, prompt: JSON.stringify(sent), schema: RESOLVE_SCHEMA })
   } catch (err) {
     if (err instanceof ModelError && err.billed) bill(err.billed)
     throw new AskError('ai_failed', `${model.name} did not answer: ${(err as Error).message}`)
@@ -564,6 +568,7 @@ export async function ask(question: string, deps: AskDeps, limits: AskLimits, co
   // The rewrite is billed with the answer, as one question; if no answer is asked for, on its own.
   let carried: Omit<AskReply, 'output'> | null = reply
   const log: AskLog = {
+    ...deps.log,
     recordRead: (r, mark) => deps.log.recordRead({ ...r, query: question }, mark),
     recordUsage: (u) => {
       const c = carried
@@ -576,6 +581,37 @@ export async function ask(question: string, deps: AskDeps, limits: AskLimits, co
     return { ...(await answer(asked, { ...deps, log }, limits)), stamp }
   } finally {
     if (carried) bill(carried)
+  }
+}
+
+/**
+ * Runs the request, listing each send as it goes out, a retry as its own. One that got no answer, billed or not, is
+ * marked failed. An outcome that can't be written is left for the next start and never replaces the AI's own error.
+ */
+async function send(deps: AskDeps, kind: 'answer' | 'rewrite', readId: number, request: AskRequest, onText?: (text: string) => void): Promise<AskReply> {
+  const model = deps.model!
+  let sent: number | null = null
+  const settle = (outcome: SendOutcome) => {
+    if (sent === null) return
+    const id = sent
+    sent = null
+    try {
+      deps.log.settleSend(id, outcome)
+    } catch (err) {
+      process.stderr.write(`ask send not settled code=${(err as { code?: unknown }).code ?? 'unknown'}\n`)
+    }
+  }
+  const beforeSend = () => {
+    settle('failed')
+    sent = deps.log.recordSend({ kind, provider: model.provider, ref: `read:${readId}` })
+  }
+  try {
+    const reply = await model.run({ ...request, beforeSend, unsent: () => settle('unsent') }, onText)
+    settle('answered')
+    return reply
+  } catch (err) {
+    settle('failed')
+    throw err
   }
 }
 
@@ -809,7 +845,7 @@ async function answer(question: string, deps: AskDeps, limits: AskLimits): Promi
   let reply: AskReply
   deps.onReading?.()
   try {
-    reply = await deps.model.run({ system: SYSTEM_PROMPT, prompt: JSON.stringify(record), schema: ANSWER_SCHEMA }, onText)
+    reply = await send(deps, 'answer', readId, { system: SYSTEM_PROMPT, prompt: JSON.stringify(record), schema: ANSWER_SCHEMA }, onText)
   } catch (err) {
     if (err instanceof ModelError && err.billed) billed(err.billed)
     throw new AskError('ai_failed', `${deps.model.name} did not answer: ${(err as Error).message}`, withHours(find()))

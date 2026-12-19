@@ -432,6 +432,26 @@ const siteDeletionsEnd: Migration = {
   up: (db) => db.exec(`UPDATE deletions SET to_wall_ms = created_wall_ms WHERE kind = 'site' AND to_wall_ms IS NULL`),
 }
 
+const aiSends: Migration = {
+  name: 'ai_sends',
+  // Each send to an AI as it goes out, a retry included, and how it went: sending while it is out, then answered, or
+  // failed when no answer came back. Kept apart from the usage ledger so no total counts a send. Sends made before it
+  // are taken, as answered, from the usage recorded for them.
+  up: (db) =>
+    db.exec(`
+      CREATE TABLE ai_sends (
+        id INTEGER PRIMARY KEY,
+        at_wall_ms INTEGER NOT NULL,
+        kind TEXT NOT NULL CHECK (kind IN ('answer', 'hour', 'rewrite')),
+        provider TEXT NOT NULL,
+        ref TEXT,
+        state TEXT NOT NULL DEFAULT 'sending' CHECK (state IN ('sending', 'answered', 'failed'))
+      );
+      CREATE INDEX ai_sends_at ON ai_sends(at_wall_ms);
+      INSERT INTO ai_sends (at_wall_ms, kind, provider, ref, state) SELECT at_wall_ms, kind, provider, ref, 'answered' FROM usage_ledger ORDER BY id;
+    `),
+}
+
 export const STORAGE_MIGRATIONS: readonly Migration[] = [
   changeLogMigration,
   intervals,
@@ -468,4 +488,5 @@ export const STORAGE_MIGRATIONS: readonly Migration[] = [
   { name: 'hour_edit_groups', up: (db) => db.exec('ALTER TABLE corrections ADD COLUMN edit_id INTEGER') },
   // Older grouped edits copied both fields, so neither can be assumed to be the person's words.
   { name: 'hour_edit_fields', up: (db) => db.exec('ALTER TABLE corrections ADD COLUMN field_edited INTEGER NOT NULL DEFAULT 0') },
+  aiSends,
 ]
