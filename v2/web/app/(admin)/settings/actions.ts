@@ -35,7 +35,7 @@ export async function savePolicy(input: { timeZone?: unknown; coreStart?: unknow
     updatePolicy(s, {
       timeZone: str(input.timeZone), coreStart: num(input.coreStart), coreEnd: num(input.coreEnd), workingDays: nums(input.workingDays), leaveTypes: strs(input.leaveTypes),
       deadlineDay: num(input.deadlineDay), deadlineTime: num(input.deadlineTime),
-      retention: { activityMonths: num(input.activityMonths), timesheetYears: num(input.timesheetYears) },
+      retention: input.activityMonths === undefined && input.timesheetYears === undefined ? undefined : { activityMonths: num(input.activityMonths), timesheetYears: num(input.timesheetYears) },
     }),
   );
 }

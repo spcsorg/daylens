@@ -26,7 +26,7 @@ try {
   console.log([
     `Would delete ${plan.org}:`,
     ...Object.entries(plan.rows).filter(([, n]) => n).map(([table, n]) => `  ${table}: ${n}`),
-    `  Clerk sign-ins: ${plan.clerkAccounts}`,
+    `  Clerk sign-ins: ${plan.clerkAccounts}${plan.clerkUsers.length ? ` (${plan.clerkUsers.join(", ")})` : ""}`,
   ].join("\n"));
   if (!v.apply) {
     console.log("Dry run: nothing was deleted. Run again with --apply to delete it.");

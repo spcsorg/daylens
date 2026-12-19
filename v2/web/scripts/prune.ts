@@ -17,9 +17,11 @@ if (!process.env.DATABASE_URL) {
 
 const { db, pool } = connect(process.env.DATABASE_URL);
 try {
-  for (const r of await pruneOrgs(db, { apply })) {
-    console.log(`${r.org}: activity before ${r.activityBefore}, approved timesheets before ${r.timesheetsBefore}: ${r.blocks} blocks, ${r.rollups} daily totals, ${r.timesheets} timesheets`);
-  }
+  await pruneOrgs(db, {
+    apply,
+    report: (r) => console.log("skipped" in r ? `${r.org}: skipped. ${r.skipped}`
+      : `${r.org}: activity before ${r.activityBefore}, timesheets before ${r.timesheetsBefore}: ${r.blocks} blocks, ${r.rollups} daily totals, ${r.timesheets} timesheets`),
+  });
   console.log(apply ? "Deleted." : "Dry run: nothing was deleted. Run again with --apply to delete it.");
 } finally {
   await pool.end();

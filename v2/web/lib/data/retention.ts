@@ -20,21 +20,32 @@ function monthsBefore(date: string, months: number) {
   return `${year}-${String(month + 1).padStart(2, "0")}-${String(Math.min(d, last)).padStart(2, "0")}`;
 }
 
-export type Pruned = { org: string; activityBefore: string; timesheetsBefore: string; blocks: number; rollups: number; timesheets: number; applied: boolean };
+export type Pruned = { org: string; activityBefore: string; timesheetsBefore: string; blocks: number; rollups: number; timesheets: number; applied: boolean } | { org: string; skipped: string };
 
-/** Activity (blocks, daily totals, unapproved timesheets) before the activity limit, and approved timesheets before theirs. Whole weeks only. */
-export async function pruneOrgs(db: Db, { now = Date.now(), apply = false } = {}): Promise<Pruned[]> {
+const usable = (r: Org["retention"]) => Number.isInteger(r?.activityMonths) && r.activityMonths >= 1 && r.activityMonths <= 120 &&
+  Number.isInteger(r?.timesheetYears) && r.timesheetYears >= 1 && r.timesheetYears <= 30;
+
+/**
+ * Activity (blocks, daily totals, draft timesheets) before the activity limit, and every timesheet that was sent before the
+ * timesheet limit, by whole weeks. Deletion markers stay: they stop a device re-sending a block its owner deleted.
+ */
+export async function pruneOrgs(db: Db, { now = Date.now(), apply = false, report }: { now?: number; apply?: boolean; report?: (r: Pruned) => void } = {}): Promise<Pruned[]> {
   const { rows: orgs } = await db.execute<Pick<Org, "id" | "name" | "policy" | "retention">>(sql`select id, name, policy, retention from orgs order by name`);
   const out: Pruned[] = [];
   for (const org of orgs) {
+    if (!usable(org.retention)) {
+      out.push({ org: org.name, skipped: `Its retention setting isn’t usable: ${JSON.stringify(org.retention)}. Fix it in Settings.` });
+      report?.(out.at(-1)!);
+      continue;
+    }
     const today = localDate(now, org.policy.timeZone);
     const activityBefore = monthsBefore(today, org.retention.activityMonths);
     const timesheetsBefore = monthsBefore(today, org.retention.timesheetYears * 12);
     const where = {
-      blocks: sql`blocks where org_id = ${org.id} and "end" < ${new Date(dayStart(activityBefore, org.policy.timeZone)).toISOString()}`,
+      blocks: sql`blocks where org_id = ${org.id} and not deleted and "end" < ${new Date(dayStart(activityBefore, org.policy.timeZone)).toISOString()}`,
       rollups: sql`daily_rollups where org_id = ${org.id} and date < ${activityBefore}`,
-      timesheets: sql`timesheets where org_id = ${org.id} and week_start < case when status = 'approved'
-        then ${addDays(timesheetsBefore, -6)}::date else ${addDays(activityBefore, -6)}::date end`,
+      timesheets: sql`timesheets where org_id = ${org.id} and week_start < case when status = 'draft'
+        then ${addDays(activityBefore, -6)}::date else ${addDays(timesheetsBefore, -6)}::date end`,
     };
     out.push(await db.transaction(async (tx) => {
       const n = async (from: typeof where.blocks) => apply
@@ -46,21 +57,23 @@ export async function pruneOrgs(db: Db, { now = Date.now(), apply = false } = {}
           ${`${result.blocks} blocks, ${result.rollups} daily totals and ${result.timesheets} timesheets, by the retention setting`})`);
       }
       return result;
-    }));
+    }, apply ? undefined : { accessMode: "read only" }));
+    report?.(out.at(-1)!);
   }
   return out;
 }
 
-export type Deletion = { org: string; rows: Record<string, number>; clerkAccounts: number; applied: boolean; clerkLeft?: string[] };
+export type Deletion = { org: string; rows: Record<string, number>; clerkAccounts: number; clerkUsers: string[]; applied: boolean; clerkLeft?: string[] };
 
 /** Everything a firm has, by table, and with apply, gone in one transaction, then its people's Clerk sign-ins. */
 export async function deleteOrg(db: Db, { name, confirm, apply = false }: { name: string; confirm: string; apply?: boolean }): Promise<Deletion> {
   if (!name || name !== confirm) throw new ValidationError({ confirm: "Give the firm’s exact name twice, with --name and --confirm." });
-  const { rows: found } = await db.execute<{ id: string }>(sql`select id from orgs where name = ${name}`);
-  if (found.length !== 1) throw new ValidationError({ name: found.length ? `${found.length} firms are named “${name}”. Rename one first.` : `No firm is named “${name}”.` });
-  const id = found[0]!.id;
 
   const plan = await db.transaction(async (tx) => {
+    // Locking the firm row holds off syncs and writes that would add rows pointing at it mid-delete.
+    const { rows: found } = await tx.execute<{ id: string }>(sql`select id from orgs where name = ${name} ${apply ? sql`for update` : sql``}`);
+    if (found.length !== 1) throw new ValidationError({ name: found.length ? `${found.length} firms are named “${name}”. Rename one first.` : `No firm is named “${name}”.` });
+    const id = found[0]!.id;
     const { rows: tables } = await tx.execute<{ table_name: string }>(sql`select table_name from information_schema.columns
       where table_schema = 'public' and column_name = 'org_id' order by table_name`);
     const rows: Record<string, number> = { orgs: 1 };
@@ -76,8 +89,8 @@ export async function deleteOrg(db: Db, { name, confirm, apply = false }: { name
       await tx.execute(sql`delete from orgs where id = ${id}`);
     }
     return { rows, subjects: subjects.map((r) => r.s) };
-  });
-  const result: Deletion = { org: name, rows: plan.rows, clerkAccounts: plan.subjects.length, applied: apply };
+  }, apply ? undefined : { accessMode: "read only" });
+  const result: Deletion = { org: name, rows: plan.rows, clerkAccounts: plan.subjects.length, clerkUsers: plan.subjects, applied: apply };
   if (!apply) return result;
   result.clerkLeft = await removeSignIns(plan.subjects);
   return result;

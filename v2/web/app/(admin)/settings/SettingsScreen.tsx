@@ -122,15 +122,15 @@ export function PolicyTab({ data }: { data: Settings }) {
       <div>
         <p className="settings-heading">Keeping data</p>
         <div className="settings-card">
-          <Row label="Activity" detail="Work blocks, daily totals and timesheets that weren’t approved. Older ones are deleted." error={fields.activityMonths}>
+          <Row label="Activity" detail="Work blocks, daily totals and timesheets never sent. Older ones are deleted." error={fields.activityMonths}>
             <span className="toolbar">
-              <input className="field small" style={{ width: 80 }} type="number" min={1} max={120} step={1} value={months} disabled={off} aria-label="Months to keep activity" onChange={(e) => setMonths(e.target.value)} />
+              <input className="field small" style={{ width: 80 }} type="number" required min={1} max={120} step={1} value={months} disabled={off} aria-label="Months to keep activity" onChange={(e) => setMonths(e.target.value)} />
               <span className="faint">months</span>
             </span>
           </Row>
-          <Row label="Approved timesheets" detail="Kept longer, for billing and audits. Older ones are deleted." error={fields.timesheetYears}>
+          <Row label="Approved timesheets" detail="Also timesheets sent and waiting for approval. Kept longer, for billing and audits." error={fields.timesheetYears}>
             <span className="toolbar">
-              <input className="field small" style={{ width: 80 }} type="number" min={1} max={30} step={1} value={years} disabled={off} aria-label="Years to keep approved timesheets" onChange={(e) => setYears(e.target.value)} />
+              <input className="field small" style={{ width: 80 }} type="number" required min={1} max={30} step={1} value={years} disabled={off} aria-label="Years to keep approved timesheets" onChange={(e) => setYears(e.target.value)} />
               <span className="faint">years</span>
             </span>
           </Row>
@@ -183,7 +183,7 @@ export function PolicyTab({ data }: { data: Settings }) {
       {data.canEdit && (
         <div className="toolbar">
           {recounts && <span className="muted" style={{ font: "var(--caption)" }}>Saving recounts core-hours coverage for every day Daylens still has activity for.</span>}
-          {!recounts && shorter && <span className="muted" style={{ font: "var(--caption)" }}>Anything older than the new limits is deleted at the next clean-up, and can’t be brought back.</span>}
+          {shorter && <span className="muted" style={{ font: "var(--caption)" }}>Anything older than the new limits is deleted at the next clean-up, and can’t be brought back.</span>}
           <span className="grow" />
           <button type="button" className="btn quiet small" disabled={!dirty || busy} onClick={() => { setTimeZone(p.timeZone); setStart(hhmm(p.coreStart)); setEnd(hhmm(p.coreEnd)); setDays(p.workingDays); setTypes(p.leaveTypes); setDueDay(p.deadlineDay); setDueTime(hhmm(p.deadlineTime)); setMonths(String(data.retention.activityMonths)); setYears(String(data.retention.timesheetYears)); setResult(null); }}>
             Undo changes

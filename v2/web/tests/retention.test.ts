@@ -53,14 +53,18 @@ it("lets an owner set how long activity and approved timesheets are kept, with a
   await updatePolicy(as("Paul Mwangi"), { ...policy, retention: { activityMonths: 13, timesheetYears: 7 } }, env.db);
 });
 
-it("only counts in a dry run, then deletes activity and unapproved timesheets past the limit and keeps approved ones", async () => {
+it("only counts in a dry run, then deletes activity and drafts past the limit, keeping sent, approved and reopened timesheets and deletion markers", async () => {
   await setRetention(1, 1);
   const now = Date.parse("2026-12-17T08:00:00Z");
-  const oldBlocks = "blocks where org_id = $1 and \"end\" < '2026-11-16T22:00:00Z'";
+  const oldBlocks = "blocks where org_id = $1 and \"end\" < '2026-11-16T22:00:00Z' and not deleted";
+  await env.pool.query(`insert into blocks (id, org_id, member_id, device_id, revision, start, "end", kind, deleted)
+    select 'deleted-today', org_id, member_id, id, 3, to_timestamp(0), to_timestamp(0), 'away', true from devices where org_id = $1 limit 1`, [org().id]);
   const oldRollups = "daily_rollups where org_id = $1 and date < '2026-11-17'";
-  const oldDrafts = "timesheets where org_id = $1 and week_start < '2026-11-11' and status <> 'approved'";
-  const oldApproved = "timesheets where org_id = $1 and week_start < '2026-11-11' and status = 'approved'";
-  await env.pool.query(`update timesheets set status = 'submitted', review_note = 'Wrong client' where id in (select id from ${oldApproved} limit 2)`, [org().id]);
+  const oldDrafts = "timesheets where org_id = $1 and week_start < '2026-11-11' and status = 'draft'";
+  const oldApproved = "timesheets where org_id = $1 and week_start < '2026-11-11' and status <> 'draft'";
+  const [draft, reopened] = await q<{ id: string }>(`select id from timesheets where org_id = $1 and week_start < '2026-11-11' and status = 'approved' limit 2`, [org().id]);
+  await env.pool.query("update timesheets set status = 'submitted', review_note = 'Wrong client' where id = any($1)", [[draft!.id, reopened!.id]]);
+  await env.pool.query("update timesheets set status = 'draft' where id = $1", [draft!.id]);
   const before = { blocks: await count(oldBlocks, [org().id]), rollups: await count(oldRollups, [org().id]), timesheets: await count(oldDrafts, [org().id]) };
   const approved = await count(oldApproved, [org().id]);
   const keptBlocks = await count("blocks where org_id = $1", [org().id]) - before.blocks;
@@ -78,8 +82,19 @@ it("only counts in a dry run, then deletes activity and unapproved timesheets pa
   expect(await count(oldRollups, [org().id])).toBe(0);
   expect(await count(oldDrafts, [org().id])).toBe(0);
   expect(await count(oldApproved, [org().id])).toBe(approved);
+  expect(await count("timesheets where id = $1 and status = 'submitted'", [reopened!.id])).toBe(1);
+  expect(await count("blocks where id = 'deleted-today'")).toBe(1);
   expect(await count("blocks where org_id = $1", [org().id])).toBe(keptBlocks);
   expect(await count("audit_log where action = 'org.pruned' and detail like $1", [`${before.blocks} blocks, %`])).toBe(1);
+});
+
+it("skips a firm whose retention setting isn’t usable instead of guessing", async () => {
+  await env.pool.query("update orgs set retention = '{\"activityMonths\": 0, \"timesheetYears\": 7}' where id = $1", [org().id]);
+  const blocks = await count("blocks where org_id = $1", [org().id]);
+  expect(await pruneOrgs(env.db, { now: Date.parse("2026-12-17T08:00:00Z"), apply: true })).toEqual([
+    { org: org().name, skipped: "Its retention setting isn’t usable: {\"activityMonths\":0,\"timesheetYears\":7}. Fix it in Settings." },
+  ]);
+  expect(await count("blocks where org_id = $1", [org().id])).toBe(blocks);
 });
 
 it("deletes approved timesheets and their lines once they're past the timesheet limit", async () => {
@@ -87,7 +102,7 @@ it("deletes approved timesheets and their lines once they're past the timesheet 
   expect(await count("timesheets where org_id = $1 and status = 'approved'", [org().id])).toBeGreaterThan(0);
   const sheets = await count("timesheets where org_id = $1", [org().id]);
   const [result] = await pruneOrgs(env.db, { now: Date.parse("2028-12-01T08:00:00Z"), apply: true });
-  expect(result!.timesheets).toBe(sheets);
+  expect(result).toMatchObject({ timesheets: sheets });
   expect(await count("timesheets where org_id = $1", [org().id])).toBe(0);
   expect(await count("timesheet_lines l where not exists (select 1 from timesheets t where t.id = l.timesheet_id)")).toBe(0);
   await setRetention(13, 7);
