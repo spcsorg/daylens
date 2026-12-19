@@ -20,7 +20,7 @@ try {
   await pruneOrgs(db, {
     apply,
     report: (r) => console.log("skipped" in r ? `${r.org}: skipped. ${r.skipped}`
-      : `${r.org}: activity before ${r.activityBefore}, timesheets before ${r.timesheetsBefore}: ${r.blocks} blocks, ${r.rollups} daily totals, ${r.timesheets} timesheets`),
+      : `${r.org}: activity before ${r.activityBefore}, timesheets before ${r.timesheetsBefore}: ${r.blocks} blocks, ${r.rollups} daily totals, ${r.timesheets} timesheets, ${r.asks} logged Reports questions`),
   });
   console.log(apply ? "Deleted." : "Dry run: nothing was deleted. Run again with --apply to delete it.");
 } finally {

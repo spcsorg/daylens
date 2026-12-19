@@ -65,20 +65,29 @@ it("only counts in a dry run, then deletes activity and drafts past the limit, k
   const oldRollups = "daily_rollups where org_id = $1 and date < '2026-11-17'";
   const oldDrafts = "timesheets where org_id = $1 and week_start < '2026-11-11' and status = 'draft'";
   const oldApproved = "timesheets where org_id = $1 and week_start < '2026-11-11' and status <> 'draft'";
+  const asker = member("Diane Ingabire").id;
+  await env.pool.query(`insert into audit_log (org_id, actor_id, action, target, detail, at) values
+    ($1, $2::uuid, 'report.asked', 'ask:' || $2::text, 'An old question', '2026-10-02T09:00:00Z'),
+    ($1, $2::uuid, 'report.asked', 'ask:' || $2::text, 'Just before the limit', '2026-11-16T21:59:00Z'),
+    ($1, $2::uuid, 'report.asked', 'ask:' || $2::text, 'Just after the limit', '2026-11-16T22:01:00Z'),
+    ($1, $2::uuid, 'member.added', 'member:' || $2::text, 'An old change', '2026-10-02T09:00:00Z')`, [org().id, asker]);
+  const oldAsks = "audit_log where org_id = $1 and action = 'report.asked' and at < '2026-11-16T22:00:00Z'";
   const [draft, reopened] = await q<{ id: string }>(`select id from timesheets where org_id = $1 and week_start < '2026-11-11' and status = 'approved' limit 2`, [org().id]);
   await env.pool.query("update timesheets set status = 'submitted', review_note = 'Wrong client' where id = any($1)", [[draft!.id, reopened!.id]]);
   await env.pool.query("update timesheets set status = 'draft' where id = $1", [draft!.id]);
-  const before = { blocks: await count(oldBlocks, [org().id]), rollups: await count(oldRollups, [org().id]), timesheets: await count(oldDrafts, [org().id]) };
+  const before = { blocks: await count(oldBlocks, [org().id]), rollups: await count(oldRollups, [org().id]), timesheets: await count(oldDrafts, [org().id]), asks: await count(oldAsks, [org().id]) };
   const approved = await count(oldApproved, [org().id]);
   const keptBlocks = await count("blocks where org_id = $1", [org().id]) - before.blocks;
   expect(before.blocks).toBeGreaterThan(0);
   expect(before.rollups).toBeGreaterThan(0);
   expect(before.timesheets).toBeGreaterThan(0);
+  expect(before.asks).toBe(2);
   expect(approved).toBeGreaterThan(0);
 
   const dry = await pruneOrgs(env.db, { now });
   expect(dry).toEqual([{ org: org().name, activityBefore: "2026-11-17", timesheetsBefore: "2025-12-17", ...before, applied: false }]);
   expect(await count(oldBlocks, [org().id])).toBe(before.blocks);
+  expect(await count(oldAsks, [org().id])).toBe(2);
 
   expect(await pruneOrgs(env.db, { now, apply: true })).toEqual([{ ...dry[0], applied: true }]);
   expect(await count(oldBlocks, [org().id])).toBe(0);
@@ -88,7 +97,12 @@ it("only counts in a dry run, then deletes activity and drafts past the limit, k
   expect(await count("timesheets where id = $1 and status = 'submitted'", [reopened!.id])).toBe(1);
   expect(await count("blocks where id = 'deleted-today'")).toBe(1);
   expect(await count("blocks where org_id = $1", [org().id])).toBe(keptBlocks);
-  expect(await count("audit_log where action = 'org.pruned' and detail like $1", [`${before.blocks} blocks, %`])).toBe(1);
+  expect(await count(oldAsks, [org().id])).toBe(0);
+  expect(await q("select detail from audit_log where action = 'report.asked' and at < '2026-12-01' order by at")).toEqual([{ detail: "Just after the limit" }]);
+  expect(await count("audit_log where action = 'member.added' and detail = 'An old change'")).toBe(1);
+  expect(await q("select detail from audit_log where action = 'org.pruned'")).toEqual([
+    { detail: `${before.blocks} blocks, ${before.rollups} daily totals, ${before.timesheets} timesheets and 2 logged Reports questions, by the retention setting` },
+  ]);
 });
 
 it("skips a firm whose retention setting isn’t usable instead of guessing", async () => {
