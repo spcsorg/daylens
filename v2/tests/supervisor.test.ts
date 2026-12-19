@@ -146,6 +146,10 @@ test('when the display comes back on, the helper is asked for a fresh read of th
   h.sup.start()
   // The display the new helper reports clears the last stop, which asks for a snapshot of its own before the cycle.
   await waitFor(() => existsSync(snapfile) && readFileSync(snapfile, 'utf8').trim().split('\n').length >= 3)
+  // The file is written before the supervisor reads the snapshot's lines. One heartbeat may already be on its way ahead of
+  // them; the second read after the file appeared was emitted after them, and lines are read in order.
+  const beats = h.sup.stats.heartbeats
+  await waitFor(() => h.sup.stats.heartbeats >= beats + 2)
   h.store.flush()
   const rows = h.store.query<{ kind: string; state: string | null }>(`SELECT kind, state FROM observations WHERE kind IN ('focus', 'power') ORDER BY event_wall_ms, id`)
   assert.deepEqual(rows.map((r) => (r.kind === 'focus' ? 'focus' : r.state)), ['display_on', 'focus', 'display_off', 'display_on', 'focus'])
