@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { clientColors } from "@/lib/colors";
 import { getLateTimesheets, getOverview } from "@/lib/data";
+import { digestRequest, getDigest } from "@/lib/data/digest";
 import { coreHours, dayOfMonth, hm, hrs, initials, monthName, pct, wholeHours, weekdayShort, workingDays } from "@/lib/format";
 import { isoWeekday } from "@/lib/domain/time";
 import { period } from "@/lib/period";
@@ -8,6 +9,7 @@ import { loadMe, requireSession, today } from "@/lib/session";
 import { AutoRefresh } from "../../ui/AutoRefresh";
 import { Filters } from "../../ui/Filters";
 import { Icon } from "../../ui/Icon";
+import { Summary } from "../../ui/Summary";
 import { Empty, Header, Panel, Segmented, Share, Stat, Steps } from "../../ui/parts";
 
 type Params = Record<string, string | undefined>;
@@ -30,17 +32,18 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
   const [session, me, now] = [await requireSession(), await loadMe(), await today()];
   const p = period(params.period, params.date, now);
   const billable = params.billable === "billable" ? true : params.billable === "non-billable" ? false : undefined;
+  const team = me.teams.find((t) => t.id === params.team);
   const [o, late] = await Promise.all([
-    getOverview(session, { from: p.from, to: p.to, teamId: params.team, clientId: params.client, projectId: params.project, billable }),
+    getOverview(session, { from: p.from, to: p.to, teamId: team?.id, clientId: params.client, projectId: params.project, billable }),
     getLateTimesheets(session),
   ]);
   const color = clientColors(o.byClient);
-  const team = me.teams.find((t) => t.id === params.team);
   const teams = team ? [team.name] : me.member.scope;
   const scope = teams ? `The ${teams.join(" and ").toLowerCase()} team${teams.length > 1 ? "s" : ""}` : "The firm";
   const unit = p.kind === "day" ? "day" : p.kind;
   const sub = p.current ? `This ${unit} · ${p.label}` : p.kind === "week" ? `Week of ${p.label}` : p.label;
   const s = sentence(scope, (teams?.length ?? 0) > 1, p.current, p.kind, o.totalSeconds, o.previousTotalSeconds);
+  const weekDigest = p.kind === "week" && !params.client && !params.project && billable === undefined;
   const topClient = o.byClient.find((c) => c.billable);
   const days = o.byDay.filter((d) => p.kind !== "week" || me.org.workingDays.includes(isoWeekday(d.date)));
   const maxDay = Math.max(1, ...days.map((d) => d.seconds));
@@ -86,7 +89,7 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
           />
         ) : (
           <>
-            <p className="digest">
+            {weekDigest ? <Summary load={async () => digestRequest(await getDigest(session, { weekStart: p.from, teamId: team?.id }))} /> : <p className="digest">
               {s.lead}
               <Link href="/people">{s.hours}</Link>
               {s.tail}
@@ -94,7 +97,7 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
               {o.unattributedSeconds >= 3600 && ` ${Math.round(o.unattributedSeconds / 3600)} hours are still waiting for people to pick a project`}
               {o.unattributedSeconds >= 3600 && (o.timesheetsNotIn ? `, and ${o.timesheetsNotIn} timesheets aren’t in yet.` : ".")}
               {o.unattributedSeconds < 3600 && !!o.timesheetsNotIn && ` ${o.timesheetsNotIn} timesheets aren’t in yet.`}
-            </p>
+            </p>}
             <div className="stats">
               <Stat href="/people" label="Total hours" value={wholeHours(o.totalSeconds)} unit="h" note={`${o.people} people · ${hrs(o.totalSeconds / Math.max(1, o.people))} each on average`} />
               <Stat label="Billable project time" value={pct(billShare)} share={billShare} note={`${wholeHours(o.billableSeconds)} h billable of ${wholeHours(o.withProjectSeconds)} h with a project`} />

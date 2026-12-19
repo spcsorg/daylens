@@ -5,7 +5,7 @@ import { loadLeave, loadOrg, loadRollups, loadTimesheets } from "../db/store";
 import type { DailyRollup, TimesheetStatus } from "../domain/model";
 import { addDays, datesBetween, isoWeekday, localDate, mondayOf } from "../domain/time";
 import { dayRange, hm, longDate } from "../format";
-import { writeSummary, type Slots, type SummaryRequest, type Written } from "../summary-provider";
+import type { Slots, SummaryRequest } from "../summary-provider";
 import { AccessError, requireAdmin, requireMemberInScope, type Session } from "./access";
 import { validDate } from "./catalog";
 
@@ -256,13 +256,9 @@ export function factsText(f: SummaryFacts): string {
 export function summaryRequest(f: SummaryFacts): SummaryRequest {
   return {
     key: `member:${f.memberId}:${f.kind}:${f.from}`,
-    person: f.person,
+    about: f.person ? `Write about ${f.person}, by that first name.` : "Write to the person as \"you\".",
+    names: f.person?.match(/\p{L}+/gu) ?? ["you", "your"],
     slots: slots(f),
     fallback: factsText(f),
   };
-}
-
-/** The summary to show: the provider's rewrite when one is set up and it holds up against the facts, otherwise the facts text. */
-export function summarise(f: SummaryFacts): Promise<Written> {
-  return writeSummary(summaryRequest(f));
 }

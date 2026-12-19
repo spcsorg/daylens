@@ -2,7 +2,7 @@ import Link from "next/link";
 import { AccessError } from "@/lib/data/access";
 import { validDate } from "@/lib/data/catalog";
 import { getMyWeek } from "@/lib/data/my-week";
-import { getMySummary } from "@/lib/data/summaries";
+import { getMySummary, summaryRequest } from "@/lib/data/summaries";
 import { mondayOf } from "@/lib/domain/time";
 import { initials } from "@/lib/format";
 import { requireSession, today } from "@/lib/session";
@@ -44,8 +44,8 @@ export default async function MyWeekPage({ searchParams }: { searchParams: Promi
       <WeekEditor key={session.memberId + week.weekStart} week={week} current={mondayOf(now)} summary={
         <section className="week-digest">
           <h2>Summary</h2>
-          <Summary load={() => getMySummary(session, { kind: "week", date: weekStart })} />
-          {day && <Summary load={() => getMySummary(session, { kind: "day", date: day })} />}
+          <Summary load={async () => summaryRequest(await getMySummary(session, { kind: "week", date: weekStart }))} />
+          {day && <Summary load={async () => summaryRequest(await getMySummary(session, { kind: "day", date: day }))} />}
         </section>
       } />
     </div>
