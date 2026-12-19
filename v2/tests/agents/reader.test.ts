@@ -338,7 +338,7 @@ test('health says when logs are missing, unreadable, or no longer understood, an
 test('the first read of a history runs in a child process and lands exactly as an in-process read would', async () => {
   const build = (home: string) => {
     const c = claudeCtx({ session: '11111111-1111-4111-8111-111111111111' })
-    writeFileSync(claudeFile(home, c), lines(claude.prompt(c, sec(0), 'go', { uuid: 'p1' }), claude.assistant(c, sec(9), 'end_turn')))
+    writeFileSync(claudeFile(home, c), lines(claude.prompt(c, sec(0), 'go', { uuid: 'p1' }), claude.assistant(c, sec(9), 'end_turn'), claude.prompt(c, sec(20), 'more', { uuid: 'p2' }), claude.assistant(c, sec(21), 'stop_sequence', { limit: { resetsAt: Math.floor(sec(3600) / 1000) } })))
     const x = codexCtx({ id: '22222222-2222-4222-8222-222222222222' })
     writeFileSync(codexFile(home, x), lines(codex.meta(x, sec(0)), codex.started(sec(1), 't', 'composer'), codex.userItem(sec(1), 'go', ['user.text']), codex.complete(sec(5), 't', sec(1), sec(5))))
   }
@@ -359,6 +359,9 @@ test('the first read of a history runs in a child process and lands exactly as a
   await inProcess.stop()
   const rows = (s: Store) => s.query('SELECT agent, turn_key, start_wall_ms, last_activity_wall_ms, end_state FROM agent_turns ORDER BY turn_key')
   assert.deepEqual(rows(a.store), rows(b.store))
+  const waits = (s: Store) => s.query('SELECT event_key, detail, wall_ms, end_wall_ms, until_wall_ms FROM agent_events WHERE kind = ? ORDER BY event_key', 'wait')
+  assert.deepEqual(waits(a.store), waits(b.store))
+  assert.equal(waits(a.store).length, 1)
   assert.equal(a.count('SELECT count(*) AS n FROM agent_sources'), 2)
   a.store.close()
   b.store.close()

@@ -10,6 +10,7 @@ import { HOUR_MS, siteOf } from '../storage/derive.ts'
 import { pendingVerdict, type HourSource } from '../storage/hours.ts'
 import { fencedBy, pendingTombstones } from '../storage/rules.ts'
 import type { AssistantRead } from '../storage/index.ts'
+import { agentName, pickupNote, resumeCommand, sessionStates } from './agentStatus.ts'
 import type { HourView, Reader } from './reader.ts'
 import { search, type OpenAction } from './search.ts'
 
@@ -185,17 +186,33 @@ function threadsFor(reader: Reader, hourId: number): { id: number; title: string
 }
 
 /** Agent sessions in [from, to); with `since`, only turns that started at or after it (the retention cutoff). */
-function agentSessions(reader: Reader, from: number, to: number, shown: Shown, since?: number) {
+function agentSessions(reader: Reader, from: number, to: number, shown: Shown, now: number, since?: number) {
   const all = reader.agentWork(from, to)
   if (all === null) return null
-  const work = since === undefined ? all : all.map((s) => ({ ...s, turns: s.turns.filter((t) => t.start_wall_ms >= since), user_messages_wall_ms: s.user_messages_wall_ms.filter((t) => t >= since) })).filter((s) => s.turns.length > 0)
+  const work =
+    since === undefined
+      ? all
+      : all
+          .map((s) => ({ ...s, turns: s.turns.filter((t) => t.start_wall_ms >= since), user_messages_wall_ms: s.user_messages_wall_ms.filter((t) => t >= since), waits: s.waits.filter((w) => w.start_wall_ms >= since) }))
+          .filter((s) => s.turns.length > 0)
+  const at = Math.min(now, to)
+  const states = sessionStates(work, at)
   return work.map((s) => {
     shown.app(s.app_id)
+    const st = states.get(s)!
     return {
-      agent: s.agent === 'codex' ? 'Codex' : s.agent === 'claude_code' ? 'Claude Code' : s.agent,
+      agent: agentName(s.agent),
+      session_id: s.session_id,
+      client: s.client,
       project_dir: s.project_dir,
       branch: s.branch,
       origin: s.origin,
+      status: st.status,
+      stopped_at: st.stopped_wall_ms === null ? null : localIso(st.stopped_wall_ms),
+      resets_at: st.until_wall_ms === null ? null : localIso(st.until_wall_ms),
+      last_activity: localIso(st.last_activity_wall_ms),
+      resume_command: resumeCommand(s),
+      pickup_note: pickupNote(s, st, at),
       start: localIso(s.turns[0]!.start_wall_ms),
       end: localIso(Math.max(...s.turns.map((t) => t.end_wall_ms))),
       turns: s.turns.map((t) => ({ start: localIso(t.start_wall_ms), end: localIso(t.end_wall_ms), end_state: t.end_state })),
@@ -306,7 +323,7 @@ export const READ_TOOLS: readonly ReadTool[] = [
           shown.page(s.url)
           return { kind: s.kind, app: s.app_name ?? s.app_id, title: s.title, url: s.url, file: s.file, minutes: minutes(s.ms), first_seen: localIso(s.first_wall_ms), last_seen: localIso(s.last_wall_ms) }
         }),
-        agent_work: agentSessions(ctx.reader, h.start_wall_ms, h.end_wall_ms, shown, cutoff ?? undefined),
+        agent_work: agentSessions(ctx.reader, h.start_wall_ms, h.end_wall_ms, shown, (ctx.now ?? Date.now)(), cutoff ?? undefined),
         threads: h.hour ? threadsFor(ctx.reader, h.hour.id) : [],
         note: UNTRUSTED,
       }
@@ -368,7 +385,7 @@ export const READ_TOOLS: readonly ReadTool[] = [
     name: 'get_agent_work',
     title: 'Read agent work',
     description:
-      'Claude Code and Codex sessions on a local date, or from `from` to `to` (inclusive): project folder, branch, whether a person, a script or another agent drove it, each turn’s start and end, and when the person sent a message. What was said is never recorded.',
+      'Claude Code and Codex sessions on a local date, or from `from` to `to` (inclusive): session id, project folder, branch, the client it started in, whether a person, a script or another agent drove it, each turn’s start and end, and when the person sent a message. Each session has a status as of now, or as of the end of a span that ended earlier: working, waiting_on_you (it asked a question, or the person stopped it), usage_limit (stopped at a usage limit, with when it resets if known), stalled (an open turn with no activity for 20 minutes, or a failed turn) or finished, with when it stopped, its last activity, the command that resumes it (run in its project folder) and a pickup_note another agent can resume from. What was said is never recorded.',
     inputSchema: { type: 'object', properties: { date: DATE, from: DATE, to: DATE }, additionalProperties: false },
     run(args, ctx, mark) {
       let from: number
@@ -383,7 +400,7 @@ export const READ_TOOLS: readonly ReadTool[] = [
       const cutoff = screens(ctx).cutoff()
       if (cutoff !== null) from = Math.max(from, cutoff)
       const shown = new Shown()
-      const sessions = from < to ? agentSessions(ctx.reader, from, to, shown, cutoff ?? undefined) : []
+      const sessions = from < to ? agentSessions(ctx.reader, from, to, shown, (ctx.now ?? Date.now)(), cutoff ?? undefined) : []
       shown.logged(ctx, mark, 'get_agent_work', from, to)
       return sessions === null ? { sessions: [], note: 'Reading Claude Code and Codex sessions is off on this computer.' } : { sessions }
     },

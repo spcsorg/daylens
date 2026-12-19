@@ -60,7 +60,8 @@ export const claude = {
     }
     return JSON.stringify({ ...o, ...tailFields(c) })
   },
-  assistant(c: ClaudeCtx, at: number, stop: string | null, opts: { tools?: { id: string; name: string }[]; text?: string; sidechain?: boolean; apiError?: boolean; msg?: string; parent?: string } = {}): string {
+  // `limit`: the reply the CLI writes when a usage limit stops the session; `resetsAt` in seconds, as the CLI writes it.
+  assistant(c: ClaudeCtx, at: number, stop: string | null, opts: { tools?: { id: string; name: string }[]; text?: string; sidechain?: boolean; apiError?: boolean; msg?: string; parent?: string; limit?: { resetsAt: number | null } } = {}): string {
     const content = [...(opts.text ? [{ type: 'text', text: opts.text }] : []), ...(opts.tools ?? []).map((t) => ({ type: 'tool_use', id: t.id, name: t.name, input: {} }))]
     return JSON.stringify({
       parentUuid: opts.parent ?? null,
@@ -71,7 +72,10 @@ export const claude = {
       type: 'assistant',
       uuid: randomUUID(),
       timestamp: iso(at),
-      ...(opts.apiError ? { isApiErrorMessage: true } : {}),
+      ...(opts.limit
+        ? { apiError: 'rate_limit', ...(opts.limit.resetsAt !== null ? { apiErrorParams: { rate_limit_info: { status: 'rejected', resetsAt: opts.limit.resetsAt, rateLimitType: 'five_hour' } } } : {}), error: 'rate_limit' }
+        : {}),
+      ...(opts.apiError || opts.limit ? { isApiErrorMessage: true } : {}),
       ...tailFields(c),
     })
   },

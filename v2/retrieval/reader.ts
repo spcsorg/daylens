@@ -71,10 +71,23 @@ export interface AgentTurn {
   end_state: string | null
 }
 
+/** The agent waiting on something other than its work: a usage limit, the person's answer, or a retried request. */
+export interface AgentWait {
+  reason: string
+  start_wall_ms: number
+  // null while it still waits.
+  end_wall_ms: number | null
+  // When a usage limit resets, if the log says.
+  until_wall_ms: number | null
+}
+
 export interface AgentSessionWork {
   agent: string
   session_id: string
   origin: string
+  parent_session_id: string | null
+  // Claude Code's entrypoint or Codex's originator when the session began.
+  client: string | null
   project_dir: string | null
   branch: string | null
   // The app the session ran in, when known.
@@ -82,6 +95,7 @@ export interface AgentSessionWork {
   turns: AgentTurn[]
   // When the person sent a message to the agent; what was said is never read.
   user_messages_wall_ms: number[]
+  waits: AgentWait[]
 }
 
 interface IntervalRow {
@@ -380,11 +394,11 @@ export class Reader {
     const turns = this.db
       .prepare(
         `SELECT t.agent, t.session_id, ${source('t')} AS source_session, t.start_wall_ms, t.last_activity_wall_ms, t.end_wall_ms, t.end_state,
-                coalesce(s.origin, 'interactive') AS origin, coalesce(t.project_dir, s.project_dir) AS project_dir, coalesce(t.branch, s.branch) AS branch
+                coalesce(s.origin, 'interactive') AS origin, s.parent_session_id, s.client, coalesce(t.project_dir, s.project_dir) AS project_dir, coalesce(t.branch, s.branch) AS branch
          FROM agent_turns t LEFT JOIN agent_sessions s ON s.agent = t.agent AND s.session_id = t.session_id
          WHERE t.replayed = 0 AND t.start_wall_ms < ? AND coalesce(t.end_wall_ms, t.last_activity_wall_ms) >= ? ORDER BY t.start_wall_ms, t.id`,
       )
-      .all(to, from) as (PlanTurn & { agent: Agent; session_id: string; source_session: string | null; origin: string; project_dir: string | null; branch: string | null })[]
+      .all(to, from) as (PlanTurn & { agent: Agent; session_id: string; source_session: string | null; origin: string; parent_session_id: string | null; client: string | null; project_dir: string | null; branch: string | null })[]
     const after = hosts && plans.size > 0 ? this.hostsAfter(plans, turns) : hosts
     const sessions = new Map<string, AgentSessionWork>()
     for (const t of turns) {
@@ -396,7 +410,7 @@ export class Reader {
       let s = sessions.get(key)
       if (!s) {
         const host = after ? resolveHost(after, t.agent, t.session_id, t.start_wall_ms) : null
-        sessions.set(key, (s = { agent: t.agent, session_id: t.session_id, origin: t.origin, project_dir: t.project_dir, branch: t.branch, app_id: host?.app_id ?? null, turns: [], user_messages_wall_ms: [] }))
+        sessions.set(key, (s = { agent: t.agent, session_id: t.session_id, origin: t.origin, parent_session_id: t.parent_session_id, client: t.client, project_dir: t.project_dir, branch: t.branch, app_id: host?.app_id ?? null, turns: [], user_messages_wall_ms: [], waits: [] }))
       }
       s.turns.push({ start_wall_ms: t.start_wall_ms, end_wall_ms: end, end_state: kept.end_state })
     }
@@ -409,6 +423,25 @@ export class Reader {
         if (plansOf(s.agent, s.session_id, e.source_session).some((p) => e.wall_ms >= p.from && e.wall_ms < p.to)) continue
         if (s.turns.some((t) => e.wall_ms >= t.start_wall_ms && e.wall_ms <= t.end_wall_ms)) s.user_messages_wall_ms.push(e.wall_ms)
       }
+    }
+    const until = this.db.prepare(`SELECT 1 FROM pragma_table_info('agent_events') WHERE name = 'until_wall_ms'`).get() !== undefined ? 'until_wall_ms' : 'NULL'
+    if (sessions.size === 0) return []
+    // The waits in the turns read, open ones included, in one read over the time index.
+    const first = Math.min(...[...sessions.values()].map((s) => s.turns[0]!.start_wall_ms))
+    const waits = this.db
+      .prepare(
+        `SELECT agent, session_id, detail AS reason, wall_ms AS start_wall_ms, end_wall_ms, ${until} AS until_wall_ms FROM agent_events
+         WHERE wall_ms >= ? AND wall_ms < ? AND kind = 'wait' AND (end_wall_ms IS NULL OR end_wall_ms >= ?) ORDER BY wall_ms`,
+      )
+      .all(first, to, from) as (AgentWait & { agent: Agent; session_id: string })[]
+    for (const { agent, session_id, ...w } of waits) {
+      const s = sessions.get(`${agent}\u0000${session_id}`)
+      if (!s || w.start_wall_ms < s.turns[0]!.start_wall_ms) continue
+      // As the deletion does: a wait begun in the range goes, and one that ran into it ends where it begins.
+      const plans = plansOf(agent, session_id, null)
+      if (plans.some((p) => w.start_wall_ms >= p.from && w.start_wall_ms < p.to)) continue
+      for (const p of plans) if (w.start_wall_ms < p.from && w.end_wall_ms !== null && w.end_wall_ms > p.from) w.end_wall_ms = p.from
+      s.waits.push(w)
     }
     return [...sessions.values()]
   }

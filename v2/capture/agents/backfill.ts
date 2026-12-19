@@ -198,7 +198,7 @@ export async function mergeStaging(db: Database.Database, staging: string, polic
       for (const e of q.events.all(agent, session) as StagedEvent[]) {
         records.push(e.kind === 'user'
           ? { t: 'user', key: e.event_key, session, turn: e.turn_key, act: e.detail as UserAct, basis: e.basis as Basis, at: e.wall_ms, ...(e.source_session ? { source: e.source_session } : {}) }
-          : { t: 'wait', key: e.event_key, session, turn: e.turn_key, reason: e.detail as WaitReason, start: e.wall_ms, end: e.end_wall_ms })
+          : { t: 'wait', key: e.event_key, session, turn: e.turn_key, reason: e.detail as WaitReason, start: e.wall_ms, end: e.end_wall_ms, until: e.until_wall_ms })
       }
       const hosts = ((q.hosts?.all(agent, session) ?? []) as StagedHost[]).map((h) => ({ session, app: h.app_id === null ? null : { app_id: h.app_id, name: h.app_name, path: h.app_path }, basis: h.basis as HostRecordBasis, at: h.from_wall_ms }))
       const sources = (q.sources.all(agent, session) as StagedSource[]).map(sourceUpdate)
@@ -243,6 +243,7 @@ interface StagedEvent {
   basis: string | null
   wall_ms: number
   end_wall_ms: number | null
+  until_wall_ms: number | null
   source_session: string | null
 }
 

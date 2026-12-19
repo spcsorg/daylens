@@ -282,6 +282,12 @@ export const agentHostsMigration: Migration = {
     `),
 }
 
+// When a usage limit resets, as the log says.
+export const agentWaitUntilMigration: Migration = {
+  name: 'agent_wait_until_v1',
+  up: (db) => db.exec('ALTER TABLE agent_events ADD COLUMN until_wall_ms INTEGER'),
+}
+
 /**
  * Everything recorded from one session's logs, with the message fingerprints kept in its read state. The tombstone
  * keeps it from being written again, from any copy of its logs.
@@ -416,15 +422,15 @@ const SQL = {
   deletedSession: 'SELECT 1 FROM agent_deleted_sessions WHERE agent = ? AND session_id = ?',
   turnSpan: 'SELECT session_id AS session, source_session AS source, max(last_activity_wall_ms, coalesce(end_wall_ms, 0)) AS last FROM agent_turns WHERE agent = @agent AND turn_key = @key',
   deletedSpans: 'SELECT from_wall_ms AS "from", to_wall_ms AS "to", app_id AS app FROM agent_deleted_spans WHERE agent = ? AND session_id = ?',
-  // The first real end wins; 'missing' only ever gives way to a real one.
+  // The first real end wins, though a later end of the same kind moves it on; 'missing' only ever gives way to a real one.
   // The end is kept apart from the last activity: a turn that fails after a stalled request ended late but did nothing since.
   end: `UPDATE agent_turns SET end_state = @state, end_wall_ms = CASE WHEN @at IS NULL THEN NULL ELSE max(@at, start_wall_ms) END
-    WHERE agent = @agent AND turn_key = @key AND (end_state IS NULL OR (end_state = 'missing' AND @state != 'missing'))`,
+    WHERE agent = @agent AND turn_key = @key AND (end_state IS NULL OR (end_state = 'missing' AND @state != 'missing') OR (end_state = @state AND @at > end_wall_ms))`,
   user: `INSERT INTO agent_events (agent, event_key, session_id, turn_key, kind, detail, basis, wall_ms, recorded_wall_ms, source_session)
     VALUES (@agent, @key, @session, @turn, 'user', @act, @basis, @at, @now, @source) ON CONFLICT (agent, event_key) DO NOTHING`,
-  wait: `INSERT INTO agent_events (agent, event_key, session_id, turn_key, kind, detail, basis, wall_ms, end_wall_ms, recorded_wall_ms)
-    VALUES (@agent, @key, @session, @turn, 'wait', @reason, NULL, @start, @end, @now)
-    ON CONFLICT (agent, event_key) DO UPDATE SET end_wall_ms = coalesce(end_wall_ms, excluded.end_wall_ms)`,
+  wait: `INSERT INTO agent_events (agent, event_key, session_id, turn_key, kind, detail, basis, wall_ms, end_wall_ms, until_wall_ms, recorded_wall_ms)
+    VALUES (@agent, @key, @session, @turn, 'wait', @reason, NULL, @start, @end, @until, @now)
+    ON CONFLICT (agent, event_key) DO UPDATE SET end_wall_ms = coalesce(end_wall_ms, excluded.end_wall_ms), until_wall_ms = coalesce(until_wall_ms, excluded.until_wall_ms)`,
   source: `INSERT INTO agent_sources (path, agent, root, session_id, dev, ino, offset, size, state, turnless, lines, bad_lines, unknown_records, updated_wall_ms)
     VALUES (@path, @agent, @root, @session, @dev, @ino, @offset, @size, @state, @turnless, @lines, @bad, @unknown, @now)
     ON CONFLICT (path) DO UPDATE SET agent = excluded.agent, root = excluded.root, session_id = coalesce(excluded.session_id, session_id),
@@ -465,7 +471,7 @@ export class AgentStore implements GatePolicy {
   constructor(db: Database.Database, now: () => number = Date.now) {
     this.db = db
     this.now = now
-    applyMigrations(db, [agentSessionsMigration, agentSourcesTurnlessMigration, agentDeletedSessionsMigration, agentHostsMigration, agentDeletedSpansMigration, agentDeletedSpansAppMigration, agentDeletedSpansWholeRangeMigration, agentDeletedRecordsMigration, agentCopiesMigration], now)
+    applyMigrations(db, [agentSessionsMigration, agentSourcesTurnlessMigration, agentDeletedSessionsMigration, agentHostsMigration, agentDeletedSpansMigration, agentDeletedSpansAppMigration, agentDeletedSpansWholeRangeMigration, agentDeletedRecordsMigration, agentCopiesMigration, agentWaitUntilMigration], now)
   }
 
   private stmt(sql: string): Database.Statement {
@@ -580,7 +586,7 @@ export class AgentStore implements GatePolicy {
             // A wait running into refused time ends where it begins.
             const end = r.end === null || gate.stretches(r.session, r.start, r.end) ? r.end : (gate.edge(r.session, r.start, r.end) ?? r.end)
             if (end !== r.end) dropped = true
-            this.stmt(SQL.wait).run({ agent, key: r.key, session: r.session, turn: r.turn, reason: r.reason, start: r.start, end, now })
+            this.stmt(SQL.wait).run({ agent, key: r.key, session: r.session, turn: r.turn, reason: r.reason, start: r.start, end, until: r.until ?? null, now })
             break
           }
         }

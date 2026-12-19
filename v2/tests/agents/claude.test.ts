@@ -1,7 +1,9 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { ClaudeParser } from '../../capture/agents/claude.ts'
-import { claude, claudeCtx, of, run, sec } from './fixtures.ts'
+import { AgentStore } from '../../capture/agents/store.ts'
+import { Store } from '../../capture/store.ts'
+import { claude, claudeCtx, of, run, sec, tmp } from './fixtures.ts'
 
 const parser = (c = claudeCtx()) => new ClaudeParser(c.session, null, null)
 
@@ -21,7 +23,11 @@ test('a typed prompt opens a turn that ends at the turn marker, with one act at 
   assert.equal(session!.dir, c.cwd)
   assert.deepEqual(of(recs, 'turn').map((t) => [t.key, t.opener, t.start]), [['p1', 'user', sec(0)]])
   assert.deepEqual(of(recs, 'user').map((u) => [u.act, u.basis, u.at, u.turn]), [['prompt', 'marked', sec(0), 'p1']])
-  assert.deepEqual(of(recs, 'end'), [{ t: 'end', key: 'p1', state: 'completed', at: sec(41) }])
+  // Ended by the finishing reply, then moved on by the marker.
+  assert.deepEqual(of(recs, 'end'), [
+    { t: 'end', key: 'p1', state: 'completed', at: sec(40) },
+    { t: 'end', key: 'p1', state: 'completed', at: sec(41) },
+  ])
   assert.equal(Math.max(...of(recs, 'activity').map((a) => a.at)), sec(40))
 })
 
@@ -173,14 +179,67 @@ test('waiting for the usage limit, an API retry, or the person to answer is not 
     claude.system(c, sec(3680), 'api_error', { level: 'error', retryInMs: 1000 }),
     claude.assistant(c, sec(3700), 'end_turn'),
   ])
+  // A question and a usage limit are written open when they begin, so a session stopped at one says so.
   assert.deepEqual(of(recs, 'wait').map((w) => [w.reason, w.start, w.end]), [
+    ['question', sec(5), null],
     ['question', sec(5), sec(65)],
+    ['usage_limit', sec(70), null],
     ['usage_limit', sec(70), sec(3670)],
     ['api_error', sec(3680), sec(3700)],
   ])
   assert.deepEqual(of(recs, 'user').map((u) => [u.act, u.at]), [
     ['prompt', sec(0)],
     ['answer', sec(65)],
+  ])
+})
+
+test('a usage limit the CLI writes as its reply is a wait from then, with when it resets, until the agent replies again', () => {
+  const c = claudeCtx()
+  const resets = Math.floor(sec(7200) / 1000)
+  const recs = run(parser(c), [
+    claude.prompt(c, sec(0), 'go', { uuid: 'p1' }),
+    claude.assistant(c, sec(5), 'stop_sequence', { text: 'limit notice', limit: { resetsAt: resets } }),
+    claude.system(c, sec(6), 'stop_hook_summary'),
+    // Asked again while still limited: the same limit, not a new one.
+    claude.prompt(c, sec(600), 'still there?', { uuid: 'p2' }),
+    claude.assistant(c, sec(601), 'stop_sequence', { text: 'limit notice', limit: { resetsAt: resets } }),
+    claude.prompt(c, sec(7300), 'continue', { uuid: 'p3' }),
+    claude.assistant(c, sec(7310), 'end_turn'),
+  ])
+  const key = `${c.session}:limit:${sec(5)}`
+  assert.deepEqual(of(recs, 'wait').map((w) => [w.key, w.reason, w.start, w.end, w.until]), [
+    [key, 'usage_limit', sec(5), null, sec(7200)],
+    [key, 'usage_limit', sec(5), sec(7310), undefined],
+  ])
+  assert.deepEqual(of(recs, 'end').map((e) => [e.key, e.state, e.at]), [['p1', 'failed', sec(5)], ['p1', 'failed', sec(6)], ['p2', 'failed', sec(601)], ['p2', 'failed', sec(601)], ['p3', 'completed', sec(7310)]])
+  // A limit without a reset time, from a CLI that only says it was reached, is still a limit.
+  const older = run(parser(c), [claude.prompt(c, sec(0), 'go'), claude.assistant(c, sec(5), 'stop_sequence', { limit: { resetsAt: null } })])
+  assert.deepEqual(of(older, 'wait').map((w) => [w.reason, w.start, w.end, w.until]), [['usage_limit', sec(5), null, null]])
+})
+
+test('a turn its last reply finished is stored as ended though no end marker follows, and a marker moves its end on', () => {
+  const store = new Store(tmp())
+  const agents = new AgentStore(store.database)
+  const c = claudeCtx()
+  const p = parser(c)
+  const ended = () => store.query<{ end_state: string | null; end_wall_ms: number | null }>('SELECT end_state, end_wall_ms FROM agent_turns')
+  agents.apply('claude_code', run(p, [claude.prompt(c, sec(0), 'go', { uuid: 'p1' }), claude.assistant(c, sec(9), 'end_turn')]))
+  assert.deepEqual(ended(), [{ end_state: 'completed', end_wall_ms: sec(9) }])
+  agents.apply('claude_code', run(p, [claude.system(c, sec(11), 'turn_duration')]))
+  assert.deepEqual(ended(), [{ end_state: 'completed', end_wall_ms: sec(11) }])
+  store.close()
+})
+
+test('a question left unanswered when its turn ends stops waiting there', () => {
+  const c = claudeCtx()
+  const recs = run(parser(c), [
+    claude.prompt(c, sec(0), 'go', { uuid: 'p1' }),
+    claude.assistant(c, sec(5), 'tool_use', { tools: [{ id: 'q1', name: 'AskUserQuestion' }] }),
+    claude.prompt(c, sec(40), [{ type: 'text', text: '[Request interrupted by user for tool use]' }], { origin: null }),
+  ])
+  assert.deepEqual(of(recs, 'wait').map((w) => [w.reason, w.start, w.end]), [
+    ['question', sec(5), null],
+    ['question', sec(5), sec(40)],
   ])
 })
 
@@ -225,7 +284,7 @@ test('state saved mid-turn resumes the same turn after a restart', () => {
   const p2 = new ClaudeParser(c.session, null, p1.state())
   const recs = run(p2, [claude.toolResult(c, sec(60), 't', 'ok'), claude.assistant(c, sec(61), 'end_turn'), claude.system(c, sec(62), 'turn_duration')])
   assert.equal(of(recs, 'turn').length, 0)
-  assert.deepEqual(of(recs, 'end'), [{ t: 'end', key: 'p1', state: 'completed', at: sec(62) }])
+  assert.deepEqual(of(recs, 'end').map((e) => [e.key, e.state, e.at]), [['p1', 'completed', sec(61)], ['p1', 'completed', sec(62)]])
 })
 
 test('unparseable lines and unknown record types are counted for health', () => {
@@ -253,7 +312,7 @@ test('only a person-driven session answers questions, and only a successful resu
   const c = claudeCtx()
   const failed = ask(c, parser(c), true)
   assert.deepEqual(of(failed, 'user').map((u) => u.act), ['prompt'], 'a failed question is not an answer')
-  assert.equal(of(failed, 'wait').length, 1, 'the agent still waited for it')
+  assert.deepEqual(of(failed, 'wait').map((w) => [w.reason, w.end]), [['question', null], ['question', sec(9)]], 'the agent still waited for it')
   const answered = ask(c, parser(c), false)
   assert.deepEqual(of(answered, 'user').map((u) => u.act), ['prompt', 'answer'])
 })
