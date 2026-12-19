@@ -84,7 +84,11 @@ async function world() {
   mock(`obj("/org/freedesktop/login1").AddSession("c1", "seat0", dbus.UInt32(${process.getuid!()}), "tester", True, dbus_interface="org.freedesktop.DBus.Mock")`)
   const window = (title: string) => procs.push(run('xterm', ['-T', title, '-e', 'sleep', '600'], env).proc)
   // As a Flatpak app runs: in its own process namespace, where the process ID it puts on its window means nothing outside.
-  const sandboxed = (title: string) => procs.push(run('unshare', ['--user', '--map-current-user', '--pid', '--fork', 'xterm', '-T', title, '-e', 'sleep', '600'], env).proc)
+  const sandboxed = (title: string) => {
+    const p = run('unshare', ['--user', '--map-current-user', '--pid', '--fork', 'xterm', '-T', title, '-e', 'sleep', '600'], env)
+    procs.push(p.proc)
+    return p
+  }
   const xdotool = (...args: string[]) => {
     const r = spawnSync('xdotool', args, { env, encoding: 'utf8' })
     if (r.status !== 0) throw new Error(`xdotool ${args.join(' ')}: ${r.stderr}`)
@@ -134,8 +138,8 @@ test('the real Linux helper reports the window in front, idle, the lock and slee
     assert.equal(focus.obs.app.registered_browser, false)
     assert.match(focus.obs.window.window ?? '', /^0x[0-9a-f]+$/)
 
-    w.sandboxed('Sandboxed notes')
-    await has(focusOn('Sandboxed notes'), 'focus on the sandboxed window')
+    const sandbox = w.sandboxed('Sandboxed notes')
+    await until(() => lines().some(focusOn('Sandboxed notes')), 15_000, () => `no focus on the sandboxed window: ${sandbox.err()}\n${helper.out()}`)
     const sandboxed = lines().findLast(focusOn('Sandboxed notes'))!
     assert.equal(sandboxed.obs.app.identity_state, 'ok', 'the app is its real process, not the ID it gave itself')
     assert.equal(path.basename(sandboxed.obs.app.path ?? ''), 'xterm')

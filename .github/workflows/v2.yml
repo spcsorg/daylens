@@ -59,6 +59,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends xvfb openbox xdotool xterm x11-utils libxres1 dbus python3-dbusmock
+          # The test runs a window in its own process namespace, as Flatpak does, which Ubuntu restricts by default.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           dotnet publish native/linux/Daylens.Capture.Linux -c Release -r linux-x64 -o native/linux/publish
       - run: npm test
       - name: Swift helper tests
