@@ -23,11 +23,11 @@ export async function migrateDb(url: string) {
 /** Seals Odoo API keys saved before they were encrypted, then holds every row to the check. Without the secret it fails, leaving them for the next run. */
 async function sealOdooKeys(db: Db) {
   await db.transaction(async (tx) => {
-    const { rows } = await tx.execute<{ org_id: string; api_key: string }>(sql`select org_id, api_key from odoo_connections where api_key not like 'v1:%' for update`);
+    const { rows } = await tx.execute<{ org_id: string; url: string; api_key: string }>(sql`select org_id, url, api_key from odoo_connections where api_key not like 'v1:%' for update`);
     if (rows.length && !process.env.ODOO_KEY_SECRET?.trim()) {
       throw new Error(`${rows.length} Odoo API key${rows.length === 1 ? " is" : "s are"} stored in plain text. Set ODOO_KEY_SECRET and run db:migrate again.`);
     }
-    for (const row of rows) await tx.execute(sql`update odoo_connections set api_key = ${sealKey(row.api_key, row.org_id)} where org_id = ${row.org_id}`);
+    for (const row of rows) await tx.execute(sql`update odoo_connections set api_key = ${sealKey(row.api_key, row.org_id, row.url)} where org_id = ${row.org_id}`);
     await tx.execute(sql`alter table odoo_connections validate constraint odoo_connections_api_key_sealed`);
   });
 }

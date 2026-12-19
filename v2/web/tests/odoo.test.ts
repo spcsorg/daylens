@@ -38,7 +38,8 @@ const odooEmployee = (email: string) => odoo.employees.find((e) => e.work_email.
 const sorted = <T,>(xs: T[]) => xs.map((x) => JSON.stringify(x)).sort();
 
 const secret = randomBytes(32).toString("base64");
-const stored = async () => (await env.pool.query("select org_id, api_key from odoo_connections")).rows[0] as { org_id: string; api_key: string };
+const stored = async () => (await env.pool.query("select org_id, url, api_key from odoo_connections")).rows[0] as { org_id: string; url: string; api_key: string };
+const opened = async () => { const row = await stored(); return openKey(row.api_key, row.org_id, row.url); };
 
 beforeAll(async () => {
   process.env.ODOO_KEY_SECRET = secret;
@@ -72,9 +73,8 @@ describe("the Odoo connection", () => {
     expect(shown).toEqual({ url: odoo.url, database: login.database, login: login.login });
     expect(JSON.stringify(shown)).not.toContain(login.apiKey);
     expect(await pgError(asAdmin(env.db, as("Paul Mwangi").memberId, (tx) => tx.execute(sql`select api_key from odoo_connections`)))).toMatch(/permission denied/);
-    const row = await stored();
-    expect(row.api_key).not.toContain(login.apiKey);
-    expect(openKey(row.api_key, row.org_id)).toBe(login.apiKey);
+    expect((await stored()).api_key).not.toContain(login.apiKey);
+    expect(await opened()).toBe(login.apiKey);
     expect(await pgError(env.pool.query("update odoo_connections set api_key = 'plain-text'"))).toMatch(/odoo_connections_api_key_sealed/);
 
     await saveOdoo(as("Paul Mwangi"), { ...connection(), login: login.login, apiKey: "" }, env.db);
@@ -101,17 +101,24 @@ describe("the stored API key", () => {
     try {
       const refused = await sendToOdoo(as("Paul Mwangi"), { weekStart: WEEK }, env.db).catch((e) => e);
       expect(refused).toBeInstanceOf(ValidationError);
-      expect(refused.message).toBe("Daylens can’t read the saved Odoo API key with this server’s ODOO_KEY_SECRET. Paste the API key again in Settings.");
+      expect(refused.message).toBe("Daylens can’t read the saved Odoo API key with this server’s ODOO_KEY_SECRET. An owner needs to paste the API key again in Settings.");
       delete process.env.ODOO_KEY_SECRET;
       await expect(saveOdoo(as("Paul Mwangi"), { ...connection(), apiKey: "sample-key-2" }, env.db)).rejects.toThrow("Set ODOO_KEY_SECRET on the server");
     } finally {
       process.env.ODOO_KEY_SECRET = secret;
     }
-    expect(openKey((await stored()).api_key, (await stored()).org_id)).toBe(login.apiKey);
+    expect(await opened()).toBe(login.apiKey);
+    await env.pool.query("update odoo_connections set url = 'http://127.0.0.1:1'");
+    try {
+      const moved = await sendToOdoo(as("Paul Mwangi"), { weekStart: WEEK }, env.db).catch((e) => e);
+      expect(moved.message).toMatch(/can’t read the saved Odoo API key/);
+    } finally {
+      await env.pool.query("update odoo_connections set url = $1", [odoo.url]);
+    }
   });
 
   it("is sealed by db:migrate when an older row holds it in plain text, and migrate fails without the secret", async () => {
-    const { org_id, api_key } = await stored();
+    const { api_key } = await stored();
     await env.pool.query("alter table odoo_connections drop constraint odoo_connections_api_key_sealed");
     await env.pool.query("update odoo_connections set api_key = $1", [login.apiKey]);
     await env.pool.query("alter table odoo_connections add constraint odoo_connections_api_key_sealed check (api_key like 'v1:%') not valid");
@@ -126,7 +133,7 @@ describe("the stored API key", () => {
     const sealed = (await stored()).api_key;
     expect(sealed).not.toBe(api_key);
     expect(sealed).not.toContain(login.apiKey);
-    expect(openKey(sealed, org_id)).toBe(login.apiKey);
+    expect(await opened()).toBe(login.apiKey);
     expect((await env.pool.query("select convalidated from pg_constraint where conname = 'odoo_connections_api_key_sealed'")).rows).toEqual([{ convalidated: true }]);
   });
 });

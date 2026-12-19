@@ -47,8 +47,8 @@ async function connect(login: Login): Promise<Call> {
 
 /** Read by the server's own connection: the app role can't select the key. */
 async function apiKey(db: Db, orgId: string) {
-  const [row] = await db.select({ apiKey: s.odooConnections.apiKey }).from(s.odooConnections).where(eq(s.odooConnections.orgId, orgId));
-  return row ? usable(() => openKey(row.apiKey, orgId)) : null;
+  const [row] = await db.select({ url: s.odooConnections.url, apiKey: s.odooConnections.apiKey }).from(s.odooConnections).where(eq(s.odooConnections.orgId, orgId));
+  return row ? usable(() => openKey(row.apiKey, orgId, row.url)) : null;
 }
 
 /** A missing or changed ODOO_KEY_SECRET reaches the screen as a message for whoever runs the server. */
@@ -96,7 +96,7 @@ export async function saveOdoo(session: Session, input: OdooInput, db: Db = appD
   });
   const key = next.apiKey || (old?.url === next.url ? await apiKey(db, orgId) : null);
   if (!key) throw new ValidationError({ apiKey: old ? "Paste the API key again to use a new address." : "Paste the API key from your Odoo user’s Account Security tab." });
-  const sealed = usable(() => sealKey(key, orgId));
+  const sealed = usable(() => sealKey(key, orgId, next.url));
   await connect({ ...next, apiKey: key });
   await asWriter(session, db, async (tx, _t, access) => {
     requireOwner(access);
