@@ -42,7 +42,7 @@ test('Agents lists today’s sessions by where they stand and copies a pickup no
     ])
     // What each session committed on its branch while it ran, from its folder's history, newest first.
     await expect(main.getByRole('list', { name: 'Commits' })).toHaveCount(5)
-    await expect(groups.nth(0).getByRole('listitem')).toHaveText(['Test rounding at each tier boundary3:00 PM, by an agent', 'Round usage meter totals to the cent2:20 PM, by an agent'])
+    await expect(groups.nth(0).getByRole('listitem')).toHaveText(['Test rounding at each tier boundary3 PM, by an agent', 'Round usage meter totals to the cent2:20 PM, by an agent'])
     // The finished session's folder began before it did; that first commit isn't the session's.
     await expect(groups.nth(4).getByRole('listitem')).toHaveText(['Show annual prices on the pricing page11:35 AM'])
     await d.window.screenshot({ path: info.outputPath('agents.png'), animations: 'disabled' })

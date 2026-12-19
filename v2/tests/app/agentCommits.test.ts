@@ -5,7 +5,6 @@ process.env.TZ = 'Etc/GMT+5'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { devNull } from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
 import Database from 'better-sqlite3'
@@ -20,7 +19,9 @@ import { HOUR, MIN, T0, rig, tmpDir } from '../storage/support.ts'
 
 const CLAUDE = 'Co-Authored-By: Claude <noreply@anthropic.com>'
 // Git as on a fresh computer, whatever this one's own config.
-const ENV = { ...process.env, GIT_CONFIG_GLOBAL: devNull, GIT_CONFIG_NOSYSTEM: '1' }
+const blank = path.join(tmpDir(), 'gitconfig')
+writeFileSync(blank, '')
+const ENV = { ...process.env, GIT_CONFIG_GLOBAL: blank, GIT_CONFIG_NOSYSTEM: '1' }
 
 // Runs git as a person would, each step at its own time: a commit's reflog entry is stamped with its committer date.
 function git(dir: string, at: number, ...args: string[]): void {
@@ -202,6 +203,14 @@ test('the Agents screen’s commits follow what deletion left of each session, f
   db.close()
   r.close()
   const files = readdirSync(r.dir, { recursive: true, withFileTypes: true }).filter((f) => f.isFile())
-  for (const f of files) assert.ok(!readFileSync(path.join(f.parentPath, f.name)).includes(canary), `${f.name} holds no commit message`)
+  // The database's shared-memory file can go as it closes.
+  const read = (p: string) => {
+    try {
+      return readFileSync(p)
+    } catch {
+      return Buffer.alloc(0)
+    }
+  }
+  for (const f of files) assert.ok(!read(path.join(f.parentPath, f.name)).includes(canary), `${f.name} holds no commit message`)
   assert.ok(existsSync(path.join(r.dir, DB_FILE)))
 })
