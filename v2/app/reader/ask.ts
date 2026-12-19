@@ -54,6 +54,8 @@ export async function answer(file: string, finder: Reader, port: MessagePortMain
     const usage = store.db.prepare(
       'INSERT INTO usage_ledger (at_wall_ms, kind, provider, model, input_tokens, output_tokens, cost_micro_usd, ref) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
     )
+    const send = store.db.prepare('INSERT INTO ai_sends (at_wall_ms, kind, provider, ref) VALUES (?, ?, ?, ?)')
+    const failed = store.db.prepare('UPDATE ai_sends SET failed = 1 WHERE id = ?')
     // Heartbeats extend an observation in place, so the newest sighting of any of them counts as a change too.
     const state = String(store.db.prepare(`SELECT (SELECT coalesce(max(id), 0) || ':' || coalesce(max(last_seen_wall_ms), 0) FROM observations) || '/' || (SELECT coalesce(max(seq), 0) FROM change_log) || '/' || (SELECT coalesce(max(id), 0) FROM deletions)`).pluck().get())
     const asked = askedAs(q.question, earlier, q.asked_at)
@@ -72,6 +74,8 @@ export async function answer(file: string, finder: Reader, port: MessagePortMain
             void track?.('ask_usage', u)
             return Number(row.lastInsertRowid)
           },
+          recordSend: (s) => Number(send.run(Date.now(), s.kind, s.provider, s.ref).lastInsertRowid),
+          failSend: (sent) => void failed.run(sent),
         },
         onStatement: (statement) => port.postMessage({ e: 'ask', ask_id: q.ask_id, statement }),
         onReading: () => port.postMessage({ e: 'ask_reading', ask_id: q.ask_id }),
@@ -89,7 +93,7 @@ export async function answer(file: string, finder: Reader, port: MessagePortMain
         if (reason) report?.({ e: 'ai_unavailable', provider: current.provider, reason, revision })
       }
       try {
-        const fallback = err.results ?? (await ask(q.question, { reader: finder, model: null, log: { recordRead: () => 0, recordUsage: () => 0 }, now: () => q.asked_at }, LIMITS)).results
+        const fallback = err.results ?? (await ask(q.question, { reader: finder, model: null, log: { recordRead: () => 0, recordUsage: () => 0, recordSend: () => 0, failSend: () => {} }, now: () => q.asked_at }, LIMITS)).results
         return void port.postMessage({ id, ok: true, result: { kind: 'failed', message: err.message, results: fallback, stamp: finder.stamp() } satisfies AskResult })
       } catch {
         // A failed local read must still settle the question.

@@ -19,7 +19,7 @@ async function sentDays(now: number): Promise<{ today: string; tomorrow: string 
   const store = AssistantStore.open(path.join(r.dir, DB_FILE), () => r.clock.t)
   const seen: AskRequest[] = []
   const model = { name: 'Fake', provider: 'fake', run: async (req: AskRequest) => (seen.push(req), { output: { answerable: false, statements: [] }, model: 'fake-1', input_tokens: 1, output_tokens: 1, cost_micro_usd: 0 }) }
-  const log = { recordRead: (x: Parameters<AssistantStore['recordRead']>[0], mark: number) => store.recordRead(x, mark), recordUsage: (u: Parameters<typeof r.storage.recordUsage>[0]) => r.storage.recordUsage(u) }
+  const log = { recordRead: (x: Parameters<AssistantStore['recordRead']>[0], mark: number) => store.recordRead(x, mark), recordUsage: (u: Parameters<typeof r.storage.recordUsage>[0]) => r.storage.recordUsage(u), recordSend: (x: Parameters<typeof r.storage.recordSend>[0]) => r.storage.recordSend(x), failSend: (id: number) => r.storage.failSend(id) }
   try {
     await ask('budget', { reader, model, log, now: () => now }, { maxHours: 5, maxSources: 10, perGroup: 5 })
     const { today, tomorrow } = JSON.parse(seen[0]!.prompt) as { today: string; tomorrow: string }

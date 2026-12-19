@@ -29,15 +29,16 @@ export interface CallResult {
   tool_calls: string[]
 }
 
+// beforeSend: as ApiRequest's, once for each attempt to send.
 export interface TextBackend {
   readonly name: string
-  call(message: string): Promise<CallResult>
+  call(message: string, beforeSend?: () => void): Promise<CallResult>
 }
 
 export interface HourWriter {
   readonly name: string
   readonly provider?: 'claude-cli' | 'codex'
-  write(packet: Packet): Promise<CallResult>
+  write(packet: Packet, beforeSend?: () => void): Promise<CallResult>
 }
 
 export const QUOTA = /rate limit|usage limit|quota|credit balance|hit your .*limit/i
@@ -160,11 +161,11 @@ export function anthropicClient(model: string, opts: ApiOptions): (req: ApiReque
 
 export function anthropicApi(model: string, opts: ApiOptions): TextBackend {
   const call = anthropicClient(model, opts)
-  return { name: `api:${model}`, call: (message) => call({ message }) }
+  return { name: `api:${model}`, call: (message, beforeSend) => call({ message, beforeSend }) }
 }
 
 export function textWriter(backend: TextBackend): HourWriter {
-  return { name: backend.name, write: (packet) => backend.call(writerMessage(packet)) }
+  return { name: backend.name, write: (packet, beforeSend) => backend.call(writerMessage(packet), beforeSend) }
 }
 
 // With no AI, the hour is its facts: apps by time, what was open, agent work, commits, and when the person was away.

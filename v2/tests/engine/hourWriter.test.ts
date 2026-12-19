@@ -4,9 +4,11 @@ import { spawn } from 'node:child_process'
 import { claudeClient } from '../../retrieval/claudeCli.ts'
 import { AgentStore } from '../../capture/agents/store.ts'
 import type { AgentRecord } from '../../capture/agents/types.ts'
-import { factsHour, type CallResult, type HourWriter } from '../../engine/backends.ts'
+import { factsHour, textWriter, type CallResult, type HourWriter } from '../../engine/backends.ts'
 import { dueHours, HourWriting, OPEN_TURN_WAIT_MS, WRITE_DELAY_MS } from '../../engine/hourWriter.ts'
 import type { Packet } from '../../engine/packet.ts'
+import { Reader, type Sources } from '../../app/reader/queries.ts'
+import { settings } from '../../app/reader/settings.ts'
 import { app, focus } from '../support/lines.ts'
 import { HOUR, MIN, rig, T0 } from '../storage/support.ts'
 
@@ -17,7 +19,7 @@ const call = (over: Partial<CallResult>): CallResult => ({ text: null, error: nu
 
 // A writer that answers each hour with its facts, citing the first window, as a valid written hour.
 function writer(seen: Packet[], reply: (p: Packet) => Partial<CallResult> = (p) => ({ text: JSON.stringify({ ...factsHour(p), title: 'Edited the notes', sources: [p.windows[0]!.id] }) })): HourWriter {
-  return { name: 'api:claude-opus-5-5', write: async (p) => (seen.push(p), call(reply(p))) }
+  return { name: 'api:claude-opus-5-5', write: async (p, beforeSend) => (beforeSend?.(), seen.push(p), call(reply(p))) }
 }
 
 function setup() {
@@ -27,7 +29,8 @@ function setup() {
   r.store.flush()
   const logs: string[] = []
   const usage = () => r.q<{ kind: string; model: string; input_tokens: number; cost_micro_usd: number; ref: string }>('SELECT kind, model, input_tokens, cost_micro_usd, ref FROM usage_ledger')
-  return { r, logs, usage, hours: (now: number) => new HourWriting(r.storage, { log: (l) => logs.push(l), now: () => now, tz: 'Example/Town' }) }
+  const sent = () => settings.ai_sent({ record: new Reader(r.storage.db, () => r.clock.t) } as Sources, { q: 'ai_sent' }).map(({ id: _, at_wall_ms: __, ...s }) => s)
+  return { r, logs, usage, sent, hours: (now: number) => new HourWriting(r.storage, { log: (l) => logs.push(l), now: () => now, tz: 'Example/Town' }) }
 }
 
 test('an hour is due once it has ended and the write delay has passed, and only within the last day', () => {
@@ -53,6 +56,31 @@ test('with a writer, a finished hour is written once, checked, stored with its s
   assert.equal(seen.length, 1, 'hours with nothing recorded are not sent')
   await hours.run()
   assert.equal(seen.length, 1, 'a written hour is not written again')
+})
+
+test('a written hour is listed once in Sent to AI, not failed, beside its one usage entry', async () => {
+  const s = setup()
+  const hours = s.hours(T0 + HOUR + WRITE_DELAY_MS)
+  hours.setWriter(writer([]))
+  await hours.run()
+  assert.deepEqual(s.sent(), [{ kind: 'hour', provider: 'anthropic', hour_start_wall_ms: T0, question: null, failed: false }])
+  assert.equal(s.usage().length, 1)
+})
+
+test('an hour sent through Claude Code that ends before it answers is listed in Sent to AI as failed, and adds nothing to usage or totals', async () => {
+  const s = setup()
+  let now = T0 + HOUR + WRITE_DELAY_MS
+  const hours = new HourWriting(s.r.storage, { log: (l) => s.logs.push(l), now: () => now, tz: 'Example/Town' })
+  const call = claudeClient({ command: 'claude', timeoutMs: 5000, model: 'claude-opus-5-5' }, (_, __, opts) => spawn(process.execPath, ['-e', 'process.stdin.resume(); process.stdin.on("end", () => process.exit(1))'], opts))
+  hours.setWriter({ ...textWriter({ name: 'claude:claude-opus-5-5', call: (message, beforeSend) => call({ message, beforeSend }) }), provider: 'claude-cli' })
+  await hours.run()
+  assert.deepEqual(s.sent(), [{ kind: 'hour', provider: 'claude-cli', hour_start_wall_ms: T0, question: null, failed: true }])
+  now += 5 * MIN
+  await hours.run()
+  await hours.run()
+  assert.deepEqual(s.sent().map((x) => x.failed), [true, true], 'the retry is a send of its own')
+  assert.deepEqual(s.usage(), [])
+  assert.deepEqual(s.r.storage.usageTotals(0, Number.MAX_SAFE_INTEGER), { answers: 0, hours: 0, cost_micro_usd: 0 })
 })
 
 test('with no writer nothing is sent and the hour stays as facts', async () => {

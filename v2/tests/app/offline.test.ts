@@ -58,7 +58,7 @@ test('offline, Ask says so instead of saying Claude couldn’t answer', async ()
   r.storage.writeHour({ start_wall_ms: T0, tz: 'Example/Town', status: 'written', title: 'Budget review', summary: 'Went through Q4 numbers.', sources: [{ app_id: 'com.example.editor' }] }, r.storage.hourBasis(T0))
   const reader = Reader.open(path.join(r.dir, DB_FILE))
   const store = AssistantStore.open(path.join(r.dir, DB_FILE), () => r.clock.t)
-  const log: AskLog = { recordRead: (x, mark) => store.recordRead(x, mark), recordUsage: (u) => r.storage.recordUsage(u) }
+  const log: AskLog = { recordRead: (x, mark) => store.recordRead(x, mark), recordUsage: (u) => r.storage.recordUsage(u), recordSend: (x) => r.storage.recordSend(x), failSend: (id) => r.storage.failSend(id) }
   try {
     const model = anthropicApi('claude-opus-5-5', { apiKey: 'sk-test', baseURL: OFFLINE_URL, timeoutMs: 5000 })
     const failed = await ask('budget yesterday', { reader, model, log, now: () => T0 + 24 * HOUR }, { maxHours: 5, maxSources: 10, perGroup: 5 }).then(

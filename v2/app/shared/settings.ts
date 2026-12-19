@@ -17,15 +17,17 @@ export interface PrivacyView {
   defaults: Omit<Exclusion, 'is_default'>[]
 }
 
-// One call to an AI: an hour's summary, or an answer in Ask Daylens with the question when its read is still kept.
-// provider is as recorded: 'claude-cli', 'codex' or 'anthropic'.
+// One send to an AI: an hour's summary, an answer in Ask Daylens, or a follow-up's rewrite before it is answered, with
+// the question when its read is still kept. provider is as recorded: 'claude-cli', 'codex' or 'anthropic'. failed: no
+// answer came back.
 export interface AiSend {
   id: number
-  kind: 'hour' | 'answer'
+  kind: 'hour' | 'answer' | 'rewrite'
   provider: string
   at_wall_ms: number
   hour_start_wall_ms: number | null
   question: string | null
+  failed: boolean
 }
 
 export type SettingsQuery = { q: 'privacy' } | { q: 'ai_sent' }

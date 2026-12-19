@@ -10,6 +10,8 @@ import { ask, AskError, ModelError, RESOLVE_PROMPT, RESOLVE_SCHEMA, RESOLVED_MAX
 import { anthropicApi } from '../../retrieval/anthropicApi.ts'
 import { Reader } from '../../retrieval/reader.ts'
 import { fakeAnthropic } from '../support/fakeAnthropic.ts'
+import { Reader as Screens, type Sources } from '../../app/reader/queries.ts'
+import { settings } from '../../app/reader/settings.ts'
 import { HOUR, rig, T0 } from '../storage/support.ts'
 import { day } from './support.ts'
 
@@ -44,13 +46,14 @@ function setup(opts: { holdDeletions?: boolean } = {}) {
   r.storage.writeHour({ start_wall_ms: T0, tz: 'Example/Town', status: 'written', title: 'Budget review', summary: 'Went through Q4 numbers.', sources: [{ app_id: 'com.example.editor' }] }, r.storage.hourBasis(T0))
   const reader = Reader.open(path.join(r.dir, DB_FILE))
   const store = AssistantStore.open(path.join(r.dir, DB_FILE), () => r.clock.t)
-  const log: AskLog = { recordRead: (x, mark) => store.recordRead(x, mark), recordUsage: (u) => r.storage.recordUsage(u) }
+  const log: AskLog = { recordRead: (x, mark) => store.recordRead(x, mark), recordUsage: (u) => r.storage.recordUsage(u), recordSend: (x) => r.storage.recordSend(x), failSend: (id) => r.storage.failSend(id) }
   const reads = () => r.q<{ id: number; tool: string; query: string }>('SELECT id, tool, query FROM assistant_reads ORDER BY id')
   const usage = () => r.q<{ input_tokens: number; output_tokens: number; cost_micro_usd: number; ref: string }>('SELECT input_tokens, output_tokens, cost_micro_usd, ref FROM usage_ledger')
   // An exchange answered yesterday afternoon, against the record as it is now.
   const said = (question: string, answer: string | null, asked_at = T0 + 14 * HOUR): Earlier => ({ question, answer, asked_at, stamp: reader.stamp() })
   const run = (question: string, m: AskModel | null, earlier: Earlier[]) => ask(question, { reader, model: m, log, now: () => NEXT_DAY }, LIMITS, earlier)
-  return { r, reader, log, reads, usage, said, run, close: () => (reader.close(), store.close(), r.close()) }
+  const sent = () => settings.ai_sent({ record: new Screens(r.storage.db, () => r.clock.t) } as Sources, { q: 'ai_sent' }).map(({ kind, provider, question, failed }) => ({ kind, provider, question, failed }))
+  return { r, reader, log, reads, usage, sent, said, run, close: () => (reader.close(), store.close(), r.close()) }
 }
 
 const BUDGET = 'what did I do on the budget yesterday?'
@@ -161,6 +164,27 @@ test('a rewrite that fails says so through Ask’s errors and keeps what it was 
   await assert.rejects(s.run('Did I send it?', failing, [s.said(BUDGET, REVIEWED)]), (e: unknown) => e instanceof AskError && e.reason === 'ai_failed')
   assert.deepEqual(s.usage().map((u) => u.input_tokens), [1200])
   assert.deepEqual(s.reads().map((r) => [r.tool, r.query]), [['ask_followup', 'Did I send it?']], 'what was sent is logged before it is sent')
+  s.close()
+})
+
+test('a follow-up’s rewrite that fails before usage arrives is listed in Sent to AI as failed, and adds nothing to usage or totals', async () => {
+  const s = setup()
+  const dropped: AskModel = { name: 'Claude Code', provider: 'claude-cli', run: async (req) => (req.beforeSend?.(), Promise.reject(new ModelError('Claude Code timed out', null))) }
+  await assert.rejects(s.run('Did I send it?', dropped, [s.said(BUDGET, REVIEWED)]), (e: unknown) => e instanceof AskError && e.reason === 'ai_failed')
+  assert.deepEqual(s.sent(), [{ kind: 'rewrite', provider: 'claude-cli', question: 'Did I send it?', failed: true }])
+  assert.deepEqual(s.usage(), [])
+  assert.deepEqual(s.r.storage.usageTotals(0, Number.MAX_SAFE_INTEGER), { answers: 0, hours: 0, cost_micro_usd: 0 })
+  s.close()
+})
+
+test('a follow-up lists its rewrite and its answer once each in Sent to AI, neither failed', async () => {
+  const s = setup()
+  const f = model(() => ({ question: 'When did I start the q4 budget sheet on 2026-10-16?' }), (rec) => ({ answerable: true, statements: [{ text: 'You opened the Q4 budget sheet first.', sources: [rec.sources.find((x) => x.file === 'q4-budget.xlsx')!.id] }] }))
+  await s.run('When did I start that?', f.m, [s.said(BUDGET, REVIEWED)])
+  assert.deepEqual(s.sent(), [
+    { kind: 'answer', provider: 'fake', question: 'When did I start that?', failed: false },
+    { kind: 'rewrite', provider: 'fake', question: 'When did I start that?', failed: false },
+  ])
   s.close()
 })
 

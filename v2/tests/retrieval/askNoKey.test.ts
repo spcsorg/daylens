@@ -25,6 +25,8 @@ test('with no AI, each of Ask’s example questions shows the hours of the time 
   const log: AskLog = {
     recordRead: () => assert.fail('nothing is sent with no AI'),
     recordUsage: () => assert.fail('nothing is charged with no AI'),
+    recordSend: () => assert.fail('nothing is sent with no AI'),
+    failSend: () => assert.fail('nothing is sent with no AI'),
   }
   const examples: [string, number, number][] = [
     ['What did I do this morning?', at(0, 0), at(0, 12)],

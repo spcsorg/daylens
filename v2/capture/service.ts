@@ -244,10 +244,10 @@ function onControl(raw: string, codex?: MessagePortMain): void {
     server = codex
     if (codex) {
       const call = codexClient(codex)
-      hours.setWriter({ ...textWriter({ name: `codex:${CODEX_MODEL}`, call: (message) => call({ message }) }), provider: 'codex' })
+      hours.setWriter({ ...textWriter({ name: `codex:${CODEX_MODEL}`, call: (message, beforeSend) => call({ message, beforeSend }) }), provider: 'codex' })
     } else if (typeof msg.claude === 'string' && msg.claude) {
       const call = claudeClient({ command: msg.claude, model: HOUR_MODEL, timeoutMs: 120_000 })
-      hours.setWriter({ ...textWriter({ name: `claude:${HOUR_MODEL}`, call: (message) => call({ message }) }), provider: 'claude-cli' })
+      hours.setWriter({ ...textWriter({ name: `claude:${HOUR_MODEL}`, call: (message, beforeSend) => call({ message, beforeSend }) }), provider: 'claude-cli' })
     } else hours.setWriter(typeof msg.key === 'string' && msg.key ? textWriter(anthropicApi(HOUR_MODEL, { apiKey: msg.key, timeoutMs: 120_000 })) : null)
     return void out({ op: 'reply', id: msg.id, ok: true })
   }

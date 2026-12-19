@@ -64,6 +64,13 @@ export interface UsageEntry {
   ref?: string | null
 }
 
+// One send to an AI, recorded as it goes out: an hour, an Ask answer, or the rewrite of a follow-up before it is answered.
+export interface AiSendEntry {
+  kind: 'answer' | 'hour' | 'rewrite'
+  provider: string
+  ref: string
+}
+
 export interface PlanEntry {
   plan: string
   status: string
@@ -1159,6 +1166,15 @@ export class Storage {
           .run(this.now(), u.kind, u.provider, u.model, u.input_tokens, u.output_tokens, u.cost_micro_usd, u.ref ?? null).lastInsertRowid,
       ),
     )
+  }
+
+  recordSend(s: AiSendEntry): number {
+    return Number(this.db.prepare('INSERT INTO ai_sends (at_wall_ms, kind, provider, ref) VALUES (?, ?, ?, ?)').run(this.now(), s.kind, s.provider, s.ref).lastInsertRowid)
+  }
+
+  /** The send got no answer: it timed out, the connection dropped, the run ended early, or it was retried. */
+  failSend(id: number): void {
+    this.db.prepare('UPDATE ai_sends SET failed = 1 WHERE id = ?').run(id)
   }
 
   usageTotals(fromWallMs: number, toWallMs: number): { answers: number; hours: number; cost_micro_usd: number } {

@@ -125,7 +125,17 @@ export class HourWriting {
     const basis = this.storage.hourBasis(start)
     const { packet, refs } = buildPacket(this.storage, { start_wall_ms: start, tz, tz_offset_min: -new Date(start).getTimezoneOffset() }, PACKET)
     if (packet.windows.length === 0 && packet.pages.length === 0 && packet.agents.length === 0) return 'empty'
-    const r = await writer.write(packet)
+    // Each send is listed as it goes out; one that got no answer, a retried one included, is marked failed.
+    let sent: number | null = null
+    let r: CallResult | null = null
+    try {
+      r = await writer.write(packet, () => {
+        if (sent !== null) this.storage.failSend(sent)
+        sent = this.storage.recordSend({ kind: 'hour', provider: writer.provider ?? 'anthropic', ref: `hour:${start}` })
+      })
+    } finally {
+      if (sent !== null && !r?.usage) this.storage.failSend(sent)
+    }
     if (r.usage) {
       const model = r.model ?? HOUR_MODEL
       const rate = ANTHROPIC_RATES[model] ?? ANTHROPIC_RATES[HOUR_MODEL]!

@@ -129,7 +129,7 @@ async function main(): Promise<void> {
   const model = server ? askModel('Codex', 'codex', CODEX_MODEL, (req) => server.call(req))
     : cli ? claudeCli({ command: 'claude', model: values.model, timeoutMs: 60_000, effort }) : anthropicApi(values.model, { apiKey, timeoutMs: 60_000, effort })
   const grader = cli ? claudeClient({ command: 'claude', model: GRADER, timeoutMs: 120_000, effort: 'high' }) : anthropicClient(GRADER, { apiKey, timeoutMs: 120_000, effort: 'high' })
-  const log = { recordRead: () => 1, recordUsage: () => 1 }
+  const log = { recordRead: () => 1, recordUsage: () => 1, recordSend: () => 1, failSend: () => {} }
   const picked = values.only ? [QUESTIONS[Number(values.only) - 1]!] : QUESTIONS
 
   const results = []

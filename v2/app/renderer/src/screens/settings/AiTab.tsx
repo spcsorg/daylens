@@ -32,12 +32,14 @@ const SENT_TO: Record<string, string> = { 'claude-cli': 'Claude', codex: 'ChatGP
 
 function sentText(s: AiSend): string {
   if (s.kind === 'answer') return s.question ? `Ask Daylens: ${s.question}` : 'A question in Ask Daylens'
+  if (s.kind === 'rewrite') return s.question ? `Ask Daylens, with the chat so far: ${s.question}` : 'A follow-up in Ask Daylens, with the chat so far'
   if (s.hour_start_wall_ms === null) return 'An hour, for its summary'
   const day = dateKey(new Date(s.hour_start_wall_ms))
   return `Summary of the ${hourLabel(s.hour_start_wall_ms)} hour${day === dateKey(new Date(s.at_wall_ms)) ? '' : ` on ${dayMonth(day)}`}`
 }
 
-/** What was sent to AI and when, newest first: each hour's summary and each answer in Ask Daylens. */
+/** What was sent to AI and when, newest first: each hour's summary, each answer in Ask Daylens and each follow-up's
+ * rewrite, a send that got no answer included. */
 export function SentToAi() {
   const { data, error } = useQuery({ q: 'ai_sent' }, { live: true })
   if (error) return <p className="settings-problem">Daylens couldn’t load what was sent to AI. Close Settings and open it again.</p>
@@ -47,7 +49,7 @@ export function SentToAi() {
       <h2 className="settings-heading">Sent to AI</h2>
       <div className="settings-card">
         {data.map((s) => (
-          <Row key={s.id} label={sentText(s)} detail={`${SENT_TO[s.provider] ?? s.provider} · ${seenAt(s.at_wall_ms)}`} />
+          <Row key={s.id} label={sentText(s)} detail={`${SENT_TO[s.provider] ?? s.provider} · ${seenAt(s.at_wall_ms)}${s.failed ? ' · Failed: no answer came back' : ''}`} />
         ))}
       </div>
     </div>
