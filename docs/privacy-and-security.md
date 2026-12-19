@@ -58,7 +58,7 @@ The record is stored in a local database on the user's computer. The personal ap
 
 ### Work account sync
 
-The Enterprise app keeps a separate record and upload queue for each organisation and member. It sends your organisation a random device ID, operating system, app version and work blocks. Each block includes an ID, revision, start and end times, activity type and label. It can include the app name, client and project IDs, and a confidence score.
+The Enterprise app keeps a separate record and upload queue for each organisation and member. It sends your organisation a random device ID, operating system, app version and work blocks. Each block includes an ID, revision, start and end times, activity type and label. It can include the app name, client and project IDs, a confidence score, and whether Daylens matched the client or project or you set it in an hour edit. That last field says only who set it, nothing about what you typed or what was on screen.
 
 If you edit an hour’s title or summary, only the fields you change go with its work blocks. Older edits that saved both fields without recording which changed stay local. Without an edited title, the app uses a general label such as “Meeting”. Work sync leaves captured window and page titles, addresses, browsing history, file paths, screenshots, audio and unedited AI text on the computer. The separate AI requests above have their own rules.
 

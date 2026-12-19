@@ -10,6 +10,7 @@ type Scope = { orgId: string; memberId: string };
 type Block = Pick<typeof b.$inferSelect, "id" | "revision" | "kind" | "label" | "summary" | "app" | "clientId" | "projectId" | "confidence" | "deleted"> & {
   startMs: number;
   endMs: number;
+  attribution?: typeof b.$inferSelect.attribution;
 };
 type Batch = { deviceId: string; platform: typeof devices.$inferSelect.platform; appVersion: string; blocks: Block[] };
 
@@ -17,7 +18,7 @@ export class SyncError extends Error {}
 
 const uuid = (v: unknown) => typeof v === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
 const text = (v: unknown, max: number) => typeof v === "string" && v.length <= max && !v.includes("\0");
-const fields = new Set(["id", "revision", "startMs", "endMs", "kind", "label", "summary", "app", "clientId", "projectId", "confidence", "deleted"]);
+const fields = new Set(["id", "revision", "startMs", "endMs", "kind", "label", "summary", "app", "clientId", "projectId", "confidence", "attribution", "deleted"]);
 
 function validBatch(input: unknown): input is Batch {
   const v = input as Batch;
@@ -30,7 +31,8 @@ function validBatch(input: unknown): input is Batch {
       x.endMs > x.startMs && x.endMs - x.startMs <= 31 * DAY_MS && ["work", "idle", "away"].includes(x.kind) &&
       (x.label === null || text(x.label, 2048)) && (x.summary === null || text(x.summary, 8192)) && (x.app === null || text(x.app, 512)) &&
       (x.clientId === null || uuid(x.clientId)) && (x.projectId === null || uuid(x.projectId)) &&
-      (x.confidence === null || (typeof x.confidence === "number" && x.confidence >= 0 && x.confidence <= 1)) && typeof x.deleted === "boolean",
+      (x.confidence === null || (typeof x.confidence === "number" && x.confidence >= 0 && x.confidence <= 1)) && typeof x.deleted === "boolean" &&
+      [undefined, null, "auto", "corrected"].includes(x.attribution),
     );
 }
 
@@ -122,14 +124,14 @@ async function upload(tx: Tx, { orgId, memberId }: Scope, policy: Policy, batch:
   const attributed = [...latest.values()].some((x) => !x.deleted && (x.clientId || x.projectId));
   const { clients, projects } = attributed ? await catalog(tx, { orgId, memberId }, policy.timeZone) : { clients: [], projects: [] };
   const rows = [...latest].map(([id, block]) => {
-    const { revision, deleted, startMs, endMs, kind, label, summary, app, clientId, projectId, confidence } = block;
+    const { revision, deleted, startMs, endMs, kind, label, summary, app, clientId, projectId, confidence, attribution = null } = block;
     const key = { id, revision, deleted, deviceId, orgId, memberId };
     if (deleted) return { ...key, start: new Date(0), end: new Date(0), kind: "away" as const };
     if ((clientId && !clients.some((c) => c.id === clientId)) || (projectId && !projects.some((p) => p.id === projectId && p.clientId === clientId))) {
       throw new SyncError("invalid_attribution");
     }
     mark(startMs, endMs);
-    return { ...key, start: new Date(startMs), end: new Date(endMs), kind, label, summary, app, clientId, projectId, confidence };
+    return { ...key, start: new Date(startMs), end: new Date(endMs), kind, label, summary, app, clientId, projectId, confidence, attribution };
   });
   // The member lock serializes revisions across devices. Replacing the whole row also erases old evidence on deletion.
   if (prior.length) await tx.delete(b).where(and(own, inArray(b.id, [...latest.keys()])));

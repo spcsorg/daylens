@@ -34,7 +34,7 @@ test('identifies assigned clients and projects locally and sends only display fi
   const meeting = block({ app_name: 'Teams', title: 'Baylight meeting about QR-11 with editor@reedmail.example' })
   assert.deepEqual(meeting, {
     id: String(span.s), startMs: span.s, endMs: span.e, kind: 'work', app: 'Teams', label: 'Meeting', summary: null,
-    clientId: 'reed', projectId: 'review', confidence: null,
+    clientId: 'reed', projectId: 'review', confidence: null, attribution: 'auto',
   })
   assert.equal(block({ title: 'RB-21 budget.xlsx' }).clientId, 'reed')
   assert.equal(block({ title: 'MARGIN study.pdf' }).projectId, 'review')
@@ -74,7 +74,7 @@ test('an explicit edit wins across the hour and undo restores automatic attribut
   const original = snapshot(hour)
   const corrected = snapshot(changed)
   assert.deepEqual(corrected.map((b) => b.id), original.map((b) => b.id))
-  assert.deepEqual(corrected.map((b) => [b.clientId, b.projectId, b.confidence]), [['reed', 'plan', 1], ['reed', 'plan', 1]])
+  assert.deepEqual(corrected.map((b) => [b.clientId, b.projectId, b.confidence, b.attribution]), [['reed', 'plan', 1, 'corrected'], ['reed', 'plan', 1, 'corrected']])
   assert.deepEqual(snapshot({ ...changed, edited: false }), original)
   assert.deepEqual(original.map((b) => [b.clientId, b.confidence]), [['pine', null], ['reed', null]])
 })
@@ -151,4 +151,24 @@ test('a repeated template never establishes a client and conflicting or stale ed
   assert.equal(block({ title }, [...rules, { ...rules[0]!, projectId: 'review' }]).projectId, null)
   assert.equal(block({ title }, rules.map(r => ({ ...r, projectId: 'retired' }))).projectId, null)
   assert.equal(correctionExample(config, summary, [{ ...span, title }, { ...span, title: 'Anything else' }], start), undefined)
+})
+
+test('says whether the person, the matcher or nothing attributed each block', () => {
+  const edit = (summary: string) => daySnapshot({ ...day, hours: [{ ...hour, edited: true, title: 'Notes', summary }] }, config, [], [{ ...span, title: 'Baylight QR-11' }])[0]!
+  assert.equal(block({ title: 'RB-21 budget.xlsx' }).attribution, 'auto')
+  assert.equal(block({ title: 'MARGIN study.pdf' }).attribution, 'auto')
+  assert.equal(block({ title: 'Unrelated notes' }).attribution, null)
+  assert.equal(block({ title: 'Baylight and Pine' }).attribution, null)
+  assert.equal(daySnapshot(day, config)[0]!.attribution, null)
+  const summary = 'Client: Reed Bay · Project: Annual plan'
+  const title = 'Baylight estimates'
+  const past = [1, 2].map(i => correctionExample(config, summary, [{ ...span, title }], start - i * 3_600_000)!)
+  assert.deepEqual([block({ title }, past).projectId, block({ title }, past).attribution], ['plan', 'auto'])
+  assert.deepEqual([edit('Client: Pine Works').clientId, edit('Client: Pine Works').attribution], ['pine', 'corrected'])
+  assert.equal(edit('Project: Annual plan').attribution, 'corrected')
+  for (const unresolved of ['Client: Nobody', 'Project: Old project', 'Client: Reed Bay · Project:']) {
+    const b = edit(unresolved)
+    assert.deepEqual([b.clientId, b.projectId, b.attribution], [null, null, 'corrected'], unresolved)
+  }
+  assert.deepEqual([edit('Reviewed a draft.').clientId, edit('Reviewed a draft.').attribution], ['reed', 'auto'])
 })

@@ -56,13 +56,13 @@ export class SyncQueue {
     this.db.transaction(() => {
       const missing = new Map(active.all(date).map((row) => [row.id, row] as const))
       // Project explicitly so incidental local fields can never enter the outbox.
-      for (const { id, startMs, endMs, kind, label, summary, app, clientId, projectId, confidence } of blocks) {
+      for (const { id, startMs, endMs, kind, label, summary, app, clientId, projectId, confidence, attribution } of blocks) {
         missing.delete(id)
-        const payload = JSON.stringify({ id, startMs, endMs, kind, label, summary, app, clientId, projectId, confidence, deleted: false })
+        const payload = JSON.stringify({ id, startMs, endMs, kind, label, summary, app, clientId, projectId, confidence, attribution, deleted: false })
         save.run(id, date, startMs, endMs, kind, createHash('sha256').update(payload).digest(), payload)
       }
       for (const row of missing.values()) {
-        const tombstone = { ...row, label: null, summary: null, app: null, clientId: null, projectId: null, confidence: null, deleted: true }
+        const tombstone = { ...row, label: null, summary: null, app: null, clientId: null, projectId: null, confidence: null, attribution: null, deleted: true }
         save.run(row.id, date, row.startMs, row.endMs, row.kind, null, JSON.stringify(tombstone))
       }
     })()

@@ -15,6 +15,8 @@ export interface DayBlock {
   clientId: string | null
   projectId: string | null
   confidence: number | null
+  /** 'corrected' when the person set the client or project in an hour edit, 'auto' when Daylens matched it, null when nothing did. */
+  attribution: 'auto' | 'corrected' | null
 }
 
 export interface SyncBlock extends DayBlock {

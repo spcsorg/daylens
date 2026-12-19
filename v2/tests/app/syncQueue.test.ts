@@ -10,7 +10,7 @@ const day = '2031-05-09'
 const startMs = Date.parse(day + 'T09:00:00Z')
 const block: DayBlock = {
   id: 'a', startMs, endMs: startMs + 60_000, kind: 'work', label: 'Delivery routes', summary: 'Planned deliveries.',
-  app: 'Planner', clientId: 'bakery', projectId: 'routes', confidence: 0.9,
+  app: 'Planner', clientId: 'bakery', projectId: 'routes', confidence: 0.9, attribution: 'auto',
 }
 const config: SyncConfig = {
   clients: [{ id: 'bakery', name: 'Example Bakery', code: 'BAK', aliases: ['Bakery'], domains: ['bakery.example'], emailDomains: [] }],
@@ -72,7 +72,7 @@ test('a late acknowledgement cannot clear an edit, deletion or restoration', (t)
   const deletion = queue.pending()
   assert.deepEqual(deletion, [{
     id: block.id, startMs, endMs: block.endMs, kind: 'work', revision: 3, deleted: true,
-    app: null, summary: null, label: null, clientId: null, projectId: null, confidence: null,
+    app: null, summary: null, label: null, clientId: null, projectId: null, confidence: null, attribution: null,
   }])
   queue.ack(deletion)
   queue.replaceDay(day, [])
@@ -111,4 +111,14 @@ test('snapshots affect only their own day and backfill drains in batches of 100'
   queue.ack(queue.pending())
   queue.replaceDay(day, rows.slice(1))
   assert.deepEqual(queue.pending().map((row) => [row.id, row.deleted]), [['0', true]])
+})
+
+test('a change only to who attributed a block sends a new revision', (t) => {
+  const queue = new SyncQueue(':memory:')
+  t.after(() => queue.close())
+  queue.replaceDay(day, [block])
+  queue.ack(queue.pending())
+  const corrected = { ...block, attribution: 'corrected' as const }
+  queue.replaceDay(day, [corrected])
+  assert.deepEqual(queue.pending(), [{ ...corrected, revision: 2, deleted: false }])
 })

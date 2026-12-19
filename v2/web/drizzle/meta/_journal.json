@@ -155,6 +155,13 @@
       "when": 1797663860797,
       "tag": "0021_ask_log_scope",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1797686875979,
+      "tag": "0022_block_attribution",
+      "breakpoints": true
     }
   ]
 }

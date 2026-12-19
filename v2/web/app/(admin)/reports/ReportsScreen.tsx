@@ -4,7 +4,7 @@ import { AskMotion } from "../../../../app/renderer/src/screens/ask/AskMotion";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { replayAsk, type Answer } from "@/lib/data/askReports";
-import type { Reports } from "@/lib/data/reports";
+import type { AttributionShares, Reports } from "@/lib/data/reports";
 import { addDays, mondayOf } from "@/lib/domain/time";
 import { dayOfMonth, initials, shortDate } from "@/lib/format";
 import { webEvent } from "@/lib/productEvents";
@@ -88,6 +88,53 @@ function AnswerView({ answer }: { answer: Answer }) {
         </>
       ))}
     </div>
+  );
+}
+
+const worked = (p: AttributionShares) => p.autoSeconds + p.correctedSeconds + p.unattributedSeconds;
+const percent = (n: number, total: number) => total ? Math.round(100 * n / total) : 0;
+const SHARES = [
+  ["autoSeconds", "Auto-attributed", "Daylens matched the client from the person’s assignments, client names and their past corrections."],
+  ["correctedSeconds", "Corrected", "The person set the client or project themselves when they edited an hour."],
+  ["unattributedSeconds", "Unattributed", "Work with no client, including hours a person’s edit left without one. Work with a client but no project counts as attributed."],
+] as const;
+
+function Attribution({ data }: { data: Reports["attribution"] }) {
+  const total = worked(data);
+  return (
+    <section className="report-card report-attribution" aria-labelledby="report-attribution">
+      <div className="report-key"><h2 id="report-attribution">Attribution</h2><small>Share of this week’s work time</small></div>
+      {total ? <>
+        <span className="attribution-bar" aria-hidden="true">
+          {SHARES.map(([key]) => <span key={key} data-share={key} style={{ width: (100 * data[key] / total) + "%" }} />)}
+        </span>
+        <div className="attribution-shares">
+          {SHARES.map(([key, label, about]) => (
+            <div key={key} data-share={key}>
+              <h3>{label}</h3>
+              <strong>{percent(data[key], total)}%</strong> <b>{hours(data[key])}</b>
+              <p>{about}</p>
+            </div>
+          ))}
+        </div>
+        {data.inferredSeconds > 0 && <p className="attribution-note">
+          {hours(data.inferredSeconds)} of attributed work came from desktops too old to say who attributed it. Daylens counted
+          it as corrected when it was set with full confidence, as an edit is, and as auto-attributed otherwise.
+        </p>}
+        <div className="report-table attribution-table">
+          <table aria-label="Attribution by person">
+            <thead><tr><th>Person</th><th>Work</th>{SHARES.map(([key, label]) => <th key={key}>{label}</th>)}</tr></thead>
+            <tbody>{data.people.map((p) => (
+              <tr key={p.id}>
+                <td><span className="report-person"><span className="avatar" aria-hidden="true">{initials(p.name)}</span>{p.name}</span></td>
+                <td>{hours(worked(p))}</td>
+                {SHARES.map(([key]) => <td key={key}>{hours(p[key])}<span>{percent(p[key], worked(p))}%</span></td>)}
+              </tr>
+            ))}</tbody>
+          </table>
+        </div>
+      </> : <p>No work recorded this week.</p>}
+    </section>
   );
 }
 
@@ -258,6 +305,7 @@ export function ReportsScreen({ data, now, team, client, initialAsk }: Props) {
             setSort(key);
           }} />
         </div>
+        <Attribution data={data.attribution} />
       </div>
       {open && (
         <aside id="report-ask" aria-label="Ask Daylens">

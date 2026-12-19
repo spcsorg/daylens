@@ -147,6 +147,31 @@ it("refuses foreign IDs and any unassigned project, rolling back the whole uploa
   expect((await env.pool.query("select member_id from devices where id = $1", [device])).rows).toEqual([{ member_id: memberId }]);
 });
 
+it("stores who attributed each block, keeps older desktops without the field syncing, and updates a change to it alone", async () => {
+  const device = randomUUID();
+  const stored = async () => (await env.pool.query("select revision, attribution, deleted from blocks where device_id = $1", [device])).rows;
+  await send(batch(device, block()));
+  expect(await stored()).toEqual([{ revision: 1, attribution: null, deleted: false }]);
+  await send(batch(device, { ...block(), revision: 2, attribution: "auto" }));
+  expect(await stored()).toEqual([{ revision: 2, attribution: "auto", deleted: false }]);
+  await send(batch(device, { ...block(), revision: 3, attribution: "corrected", confidence: 1 }));
+  expect(await stored()).toEqual([{ revision: 3, attribution: "corrected", deleted: false }]);
+  await send(batch(device, { ...block(), revision: 4, clientId: null, projectId: null, confidence: null, attribution: null }));
+  expect(await stored()).toEqual([{ revision: 4, attribution: null, deleted: false }]);
+  await send(batch(device, { ...block(), revision: 5, clientId: null, projectId: null, confidence: null, attribution: "corrected" }));
+  expect(await stored()).toEqual([{ revision: 5, attribution: "corrected", deleted: false }]);
+  await send(batch(device, { ...block(), revision: 6, deleted: true, attribution: null }));
+  expect(await stored()).toEqual([{ revision: 6, attribution: null, deleted: true }]);
+});
+
+it("refuses any attribution other than auto, corrected or null", async () => {
+  const device = randomUUID();
+  for (const attribution of ["manual", "Auto", "", 1, true, {}, ["auto"]]) {
+    await send(batch(device, { ...block(), attribution }), 400);
+  }
+  expect((await env.pool.query("select id from devices where id = $1", [device])).rows).toEqual([]);
+});
+
 it("requires both desktop account headers to match the authenticated membership on reads and uploads", async () => {
   const device = randomUUID();
   for (const [name, wrong] of [["X-Daylens-Org", otherOrg], ["X-Daylens-Member", otherMember]] as const) {

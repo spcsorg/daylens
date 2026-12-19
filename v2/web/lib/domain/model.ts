@@ -63,6 +63,8 @@ export type Block = {
   clientId?: string;
   projectId?: string;
   confidence?: number;
+  /** Who set the client or project: the person in an hour edit, or Daylens. Absent when nothing did, or the desktop didn't say. */
+  attribution?: "auto" | "corrected";
   evidence?: string[];
   deleted: boolean;
 };
