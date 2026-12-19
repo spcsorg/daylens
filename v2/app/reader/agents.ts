@@ -1,24 +1,30 @@
 // The agent sessions a person drove today, and any from the last day still unfinished, from the record's agent tables,
-// with the status and pickup note get_agent_work gives.
-import { agentName, clientName, pickupNote, sessionStates } from '../../retrieval/agentStatus.ts'
-import type { AgentSessionRow, AgentsQuery } from '../shared/agents.ts'
-import { dateOf, startOf, type Handlers } from './queries.ts'
+// with the status and pickup note get_agent_work gives, and what each committed.
+import { agentName, clientName, pickupNote, sessionStates, type SessionState } from '../../retrieval/agentStatus.ts'
+import { sessionCommits, type Shipped } from '../../retrieval/commits.ts'
+import type { AgentSessionWork } from '../../retrieval/reader.ts'
+import type { AgentSessionRow, AgentsResults } from '../shared/agents.ts'
+import { dateOf, startOf, type Handlers, type Sources } from './queries.ts'
 
 const DAY_MS = 86_400_000
 
-export const agents: Handlers<AgentsQuery> = {
-  agents: ({ record, finder }) => {
-    const now = record.now()
-    const today = startOf(dateOf(now))
-    const work = finder.agentWork(Math.max(now - DAY_MS, record.cutoff() ?? 0), now)
-    if (work === null) return null
-    const states = sessionStates(work, now)
-    // A script's or another agent's session isn't one the person runs; a subagent's work shows in its session's status.
-    return work
-      .filter((s) => s.origin === 'interactive' && (states.get(s)!.status !== 'finished' || states.get(s)!.last_activity_wall_ms >= today))
-      .map((s): AgentSessionRow => {
-        const st = states.get(s)!
-        return {
+function sessions({ record, finder }: Sources, now: number): { s: AgentSessionWork; st: SessionState }[] | null {
+  const today = startOf(dateOf(now))
+  const work = finder.agentWork(Math.max(now - DAY_MS, record.cutoff() ?? 0), now)
+  if (work === null) return null
+  const states = sessionStates(work, now)
+  // A script's or another agent's session isn't one the person runs; a subagent's work shows in its session's status.
+  return work
+    .map((s) => ({ s, st: states.get(s)! }))
+    .filter(({ s, st }) => s.origin === 'interactive' && (st.status !== 'finished' || st.last_activity_wall_ms >= today))
+}
+
+export const agents: Handlers<{ q: 'agents' }> = {
+  agents: (src) => {
+    const now = src.record.now()
+    return (
+      sessions(src, now)
+        ?.map(({ s, st }): AgentSessionRow => ({
           agent: agentName(s.agent),
           session_id: s.session_id,
           project: s.project_dir?.split(/[\\/]/).filter(Boolean).at(-1) ?? null,
@@ -30,8 +36,30 @@ export const agents: Handlers<AgentsQuery> = {
           until_ms: st.until_wall_ms,
           last_ms: st.last_activity_wall_ms,
           note: pickupNote(s, st, now),
-        }
-      })
-      .sort((a, b) => b.last_ms - a.last_ms)
+        }))
+        .sort((a, b) => b.last_ms - a.last_ms) ?? null
+    )
   },
+}
+
+// One git read per session as its turns stand; a session whose turns haven't changed since the last ask isn't read again.
+let read = new Map<string, Promise<Shipped>>()
+
+/** Asynchronous, outside the reader's queries, so git never holds up a screen. */
+export async function shipped(src: Sources): Promise<AgentsResults['shipped']> {
+  const now = src.record.now()
+  const list = src.record.read(() => sessions(src, now))
+  if (list === null) return null
+  const next = new Map<string, Promise<Shipped>>()
+  const rows = await Promise.all(
+    list.map(async ({ s, st }) => {
+      const key = JSON.stringify([s.project_dir, s.branch, s.turns.map((t) => [t.start_wall_ms, t.end_wall_ms])])
+      const p = next.get(key) ?? read.get(key) ?? sessionCommits(s.project_dir, s.branch, s.turns)
+      next.set(key, p)
+      const r = await p
+      return [`${agentName(s.agent)}|${s.session_id}`, { ...r, note: pickupNote(s, st, now, 'commits' in r ? r.commits : []) }] as const
+    }),
+  )
+  read = next
+  return Object.fromEntries(rows)
 }

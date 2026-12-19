@@ -10,6 +10,7 @@
 //   --now: seed as of that moment, so an evaluation always sees the same day
 //   --history: today also has a page read at 1 AM and an early morning known only from browser history, while Daylens
 //   wasn't running
+import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -21,7 +22,7 @@ import { Store } from '../../capture/store.ts'
 import { buildPacket } from '../../engine/packet.ts'
 import { PACKET } from '../../engine/hourWriter.ts'
 import { Storage } from '../../storage/index.ts'
-import { agentSessions, bakery, PAGES, pricing, type WorldDay } from './worlds.ts'
+import { AGENT_COMMITS, agentSessions, bakery, PAGES, pricing, type WorldDay } from './worlds.ts'
 
 const { values } = parseArgs({
   options: { 'data-dir': { type: 'string' }, world: { type: 'string', default: 'pricing' }, days: { type: 'string', default: '2' }, 'switch-s': { type: 'string' }, now: { type: 'string' }, history: { type: 'boolean', default: false } },
@@ -147,7 +148,23 @@ for (const [i, d] of starts.entries()) {
 // In the folders a person would keep them in, under this run's home folder.
 if (values.world === 'pricing') {
   const agents = new AgentStore(store.database)
-  for (const [agent, records] of agentSessions(now, path.join(os.homedir(), 'code'))) agents.apply(agent, records)
+  const code = path.join(os.homedir(), 'code')
+  for (const [agent, records] of agentSessions(now, code)) agents.apply(agent, records)
+  // Their folders, each commit made on its branch at its time.
+  for (const [project, branch, minsAgo, subject, claude] of AGENT_COMMITS) {
+    const dir = path.join(code, project)
+    const date = `@${Math.floor((now - minsAgo * MIN) / 1000)} +0000`
+    const git = (...args: string[]) =>
+      execFileSync('git', ['-C', dir, '-c', 'user.name=Avery Example', '-c', 'user.email=avery@example.com', '-c', 'commit.gpgsign=false', ...args], {
+        env: { ...process.env, GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date },
+        stdio: 'ignore',
+      })
+    if (!existsSync(dir)) {
+      mkdirSync(dir, { recursive: true })
+      git('init', '-q', '-b', branch)
+    } else git('checkout', '-q', ...(execFileSync('git', ['-C', dir, 'branch', '--list', branch], { encoding: 'utf8' }) ? [branch] : ['-b', branch, 'main']))
+    git('commit', '-q', '--allow-empty', '-m', subject, ...(claude ? ['-m', 'Co-Authored-By: Claude <noreply@anthropic.com>'] : []))
+  }
 }
 storage.stop()
 store.close()

@@ -1,7 +1,9 @@
 // The Agents screen's read: today's Claude Code and Codex sessions, where each stands and the note that picks it up.
 import type { AgentStatus } from '../../retrieval/agentStatus.ts'
+import type { Shipped } from '../../retrieval/commits.ts'
 
 export type { AgentStatus } from '../../retrieval/agentStatus.ts'
+export type { SessionCommit, Shipped } from '../../retrieval/commits.ts'
 
 export interface AgentSessionRow {
   agent: string
@@ -19,9 +21,14 @@ export interface AgentSessionRow {
   note: string
 }
 
-export type AgentsQuery = { q: 'agents' }
+// What a session committed, and its pickup note with them, keyed by the agent's name and the session id.
+export type ShippedRow = Shipped & { note: string }
+
+// shipped runs git, so it is asked for after the rows are on screen.
+export type AgentsQuery = { q: 'agents' } | { q: 'shipped' }
 
 export interface AgentsResults {
   // null: Daylens isn't reading agent sessions on this computer.
   agents: AgentSessionRow[] | null
+  shipped: Record<string, ShippedRow> | null
 }
