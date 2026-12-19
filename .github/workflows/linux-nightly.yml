@@ -8,6 +8,9 @@ on:
     paths:
       - "v2/app/package/**"
       - "v2/native/linux/**"
+      - "v2/native/windows/Daylens.Capture.Core/**"
+      - "v2/package.json"
+      - "v2/package-lock.json"
       - ".github/workflows/linux-nightly.yml"
 
 permissions:
@@ -55,7 +58,8 @@ jobs:
       # The helper, by the path it runs from, and the run it opened in the app's own record.
       - name: Starts, and runs its capture helper from the package
         run: |
-          xvfb-run -a daylens > daylens.log 2>&1 &
+          test "$(readlink -f "$(command -v daylens)")" = /opt/Daylens/daylens
+          xvfb-run -a /opt/Daylens/daylens > daylens.log 2>&1 &
           helper=/opt/Daylens/resources/daylens-capture-linux
           for _ in $(seq 60); do pgrep -f "^$helper" > /dev/null && break; sleep 1; done
           pgrep -af "^$helper" || { cat daylens.log; exit 1; }

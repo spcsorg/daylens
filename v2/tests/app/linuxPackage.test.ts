@@ -83,9 +83,7 @@ for (const arch of ['x64', 'arm64'] as const) {
 }
 
 test('the .deb depends on every library Electron loads that a minimal Ubuntu lacks', () => {
-  const depends = linuxPackage('x64').config.deb.depends
-  for (const library of ['libgtk-3-0', 'libnss3', 'libgbm1']) assert.ok(depends.includes(library), library)
-  assert.ok(depends.includes('libasound2 (>= 1.0.17)'), depends.join(', '))
+  assert.deepEqual(linuxPackage('x64').config.deb.depends, ['libgtk-3-0', 'libnotify4', 'libnss3', 'libxss1', 'libxtst6', 'xdg-utils', 'libatspi2.0-0', 'libuuid1', 'libsecret-1-0', 'libgbm1', 'libasound2 (>= 1.0.17)'])
 })
 
 test('--dir stops the Linux package at the app folder', () => {

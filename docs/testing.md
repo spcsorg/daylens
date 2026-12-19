@@ -81,7 +81,7 @@ On a Mac used for daily recording, use the invented world and stand-in helper fo
 - On macOS, Search opens from the Edit menu's Search… item, pressed from the main process: Cmd+K is a menu shortcut a test can't press. Elsewhere the window takes Ctrl+K.
 - The menu bar item's menu is native and a test can't open it [O-17]. The test asks main for the menu a click would pop up and clicks its items as the menu would, failing on a disabled one; whether the menu appears on screen stays a manual check. The native confirmation before deleting the last 10 minutes is answered by the test. It runs on macOS and Windows: on Linux the menu never opens [M-1]. Restart to Update and the assistant's question are not covered.
 
-The Linux nightly (`.github/workflows/linux-nightly.yml`) builds the `.deb` on x64 and arm64 every night and on pull requests that change packaging or the Linux helper. It installs each with apt, starts the installed app under `xvfb-run` with the sandbox the package sets up, and fails unless the capture helper runs from `/opt/Daylens/resources` and the app's record holds a run from it. Each `.deb` is kept as a workflow artifact; nothing is released.
+The Linux nightly (`.github/workflows/linux-nightly.yml`) builds the `.deb` on x64 and arm64 every night and on pull requests that change packaging, the Linux helper (Core included) or the app's dependencies. It installs each with apt, starts the installed app under `xvfb-run` with the sandbox the package sets up, and fails unless the capture helper runs from `/opt/Daylens/resources` and the app's record holds a run from it. Each `.deb` is kept as a workflow artifact; nothing is released.
 
 ## Invented data and demos
 
