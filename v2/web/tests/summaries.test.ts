@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { AccessError } from "@/lib/data/access";
-import { factsText, getMySummary, getPersonSummary, summarise, summaryRequest, type SummaryFacts } from "@/lib/data/summaries";
+import { factsText, getMySummary, getPersonSummary, summaryRequest, type SummaryFacts } from "@/lib/data/summaries";
 import { addDays } from "@/lib/domain/time";
 import { hm } from "@/lib/format";
 import { expand, ungrounded, writeSummary } from "@/lib/summary-provider";
@@ -16,6 +16,7 @@ const KEY = "sk-test-summary-key-0123456789";
 const ENV = ["DAYLENS_SUMMARY_PROVIDER", "DAYLENS_SUMMARY_API_KEY", "DAYLENS_SUMMARY_MODEL", "DAYLENS_SUMMARY_BASE_URL"];
 
 const sum = (xs: number[]) => xs.reduce((a, x) => a + x, 0);
+const summarise = (f: SummaryFacts) => writeSummary(summaryRequest(f));
 let variants = 0;
 /** The same facts with a minute more work, so the provider's cache doesn't answer for it. */
 const fresh = (f: SummaryFacts): SummaryFacts => ({ ...f, workedSeconds: f.workedSeconds + 60 * ++variants });
@@ -312,7 +313,7 @@ describe("summary provider", () => {
     ["an apostrophe in a first name", "O’Neil spent {worked} {when}. Their work went to {c1} and {c2}.", "O’Neil"],
     ["a client called Work", "The work Grace put in {when} came to {worked}. It went to {c1}.", "Grace", "Work"],
   ])("accepts a rewrite with %s", async (_, template, person, client?: string) => {
-    const req = { ...summaryRequest(await facts()), person };
+    const req = summaryRequest({ ...(await facts()), person });
     if (client) req.slots = { ...req.slots, c1: `${client} (4 h 43 min)` };
     expect(ungrounded(template, req)).toBeNull();
   });

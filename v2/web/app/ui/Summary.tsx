@@ -1,8 +1,7 @@
 import { Suspense, type CSSProperties } from "react";
-import { factsText, summarise, type SummaryFacts } from "@/lib/data/summaries";
-import { summaryProvider } from "@/lib/summary-provider";
+import { summaryProvider, writeSummary, type SummaryRequest } from "@/lib/summary-provider";
 
-type Props = { load: () => Promise<SummaryFacts>; style?: CSSProperties };
+type Props = { load: () => Promise<SummaryRequest>; style?: CSSProperties };
 
 function Digest({ text, byAI, style }: { text: string; byAI: boolean; style?: CSSProperties }) {
   return (
@@ -13,30 +12,30 @@ function Digest({ text, byAI, style }: { text: string; byAI: boolean; style?: CS
   );
 }
 
-async function Rewritten({ facts, style }: { facts: SummaryFacts; style?: CSSProperties }) {
-  const { text, byAI } = await summarise(facts);
+async function Rewritten({ req, style }: { req: SummaryRequest; style?: CSSProperties }) {
+  const { text, byAI } = await writeSummary(req);
   return <Digest text={text} byAI={byAI} style={style} />;
 }
 
 async function Loaded({ load, style }: Props) {
-  let facts: SummaryFacts;
+  let req: SummaryRequest;
   try {
-    facts = await load();
+    req = await load();
   } catch (e) {
     console.error(e);
     return <p className="digest digest-failed" style={style} role="status">The summary couldn’t load. Reload the page to try again.</p>;
   }
-  const plain = <Digest text={factsText(facts)} byAI={false} style={style} />;
+  const plain = <Digest text={req.fallback} byAI={false} style={style} />;
   if (!summaryProvider()) return plain;
   return (
     <Suspense fallback={plain}>
-      <Rewritten facts={facts} style={style} />
+      <Rewritten req={req} style={style} />
     </Suspense>
   );
 }
 
 /**
- * A person's day or week in words, loaded on its own so the rest of the page paints first and a failure here stays here.
+ * A summary in words, loaded on its own so the rest of the page paints first and a failure here stays here.
  * The facts text shows as soon as the facts are in; a provider's rewrite streams in over it when there is one.
  */
 export function Summary({ load, style }: Props) {
