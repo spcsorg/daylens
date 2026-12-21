@@ -1,9 +1,10 @@
 import { addDays, dayEnd, dayStart, datesBetween, DAY_MS, localDate, mondayOf, timesheetDue } from "../domain/time";
 import { appDb, asAdmin, type Db } from "../db/client";
+import type { Tables } from "../domain/model";
 import { loadAssignments, loadBlocks, loadClientAssignments, loadDevices, loadFirstDays, loadLastReview, loadLeave, loadOrg, loadRollups, loadTimesheet, loadTimesheets, loadWaiting } from "../db/store";
 import { AccessError, membersInScope, requireAdmin, requireMemberInScope, type Session } from "./access";
-import { asReviewer, reviewDetails } from "./review";
-import { attendance, catalog, directory, me, overview, people, person, settings, timesheetQueue, timesheetReview, type AttendanceArgs, type OverviewArgs, type PeopleArgs, type Range } from "./queries";
+import { asReviewer, reviewDetails, type ReviewAccess } from "./review";
+import { attendance, catalog, directory, me, overview, people, person, sentLines, settings, timesheetQueue, timesheetReview, type AttendanceArgs, type OverviewArgs, type PeopleArgs, type Range, type TimesheetQueue } from "./queries";
 
 export { approveTimesheets, getReviewer, rejectTimesheet, reopenTimesheet } from "./review";
 export { recordLeave, removeLeave, updateLeave } from "./leave";
@@ -89,15 +90,24 @@ export function getCatalog(session: Session, range: Range, db: Db = appDb()) {
   });
 }
 
-export function getTimesheets(session: Session, args: { weekStart: string; teamId?: string }, db: Db = appDb()) {
+function readTimesheets<T>(session: Session, args: { weekStart: string; teamId?: string }, db: Db, read: (t: Tables, access: ReviewAccess, queue: TimesheetQueue) => T) {
   return asReviewer(session, db, async (tx, t, access) => {
     if ("details" in access && args.teamId) throw new AccessError("Only admins can filter by team.");
-    const ids = "details" in access ? null : membersInScope(t, access, args.teamId).map((m) => m.id);
+    const ids = "details" in access ? null : membersInScope(t, access, args.teamId, true).map((m) => m.id);
     await loadTimesheets(tx, t, access.org.id, args.weekStart, ids, true);
     if ("details" in access) access.details = await reviewDetails(tx, t.timesheets.map((s) => s.id));
     else if (ids) await loadRollups(tx, t, access.org.id, args.weekStart, addDays(args.weekStart, 6), ids);
-    return timesheetQueue(t, access, args, await loadWaiting(tx, access.org.id, ids), Date.now());
+    return read(t, access, timesheetQueue(t, access, args, await loadWaiting(tx, access.org.id, ids), Date.now()));
   });
+}
+
+export function getTimesheets(session: Session, args: { weekStart: string; teamId?: string }, db: Db = appDb()) {
+  return readTimesheets(session, args, db, (_t, _access, queue) => queue);
+}
+
+/** The week's queue and the lines of its sent timesheets, read in one snapshot so an export's lines add up to its totals. */
+export function getTimesheetExport(session: Session, args: { weekStart: string; teamId?: string }, db: Db = appDb()) {
+  return readTimesheets(session, args, db, (t, access, queue) => ({ queue, lines: sentLines(t, access, queue.people) }));
 }
 
 /** The newest week whose deadline has passed, and how many people in the admin's scope owe a timesheet for it. */

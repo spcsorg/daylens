@@ -25,13 +25,14 @@ export function requireAdmin(t: Tables, session: Session | null): Access {
 }
 
 /** Active members the admin may see, narrowed to one team when asked. */
-export function membersInScope(t: Tables, access: Access, teamId?: string): Member[] {
+/** Active people in the admin's scope, or everyone who has been, deactivated or not, with `everyone`. */
+export function membersInScope(t: Tables, access: Access, teamId?: string, everyone = false): Member[] {
   if (teamId && access.teamIds && !access.teamIds.includes(teamId)) {
     throw new AccessError("That team is outside your admin scope");
   }
   const teamIds = teamId ? [teamId] : access.teamIds;
   const ids = teamIds && new Set(t.teamMembers.filter((r) => teamIds.includes(r.teamId)).map((r) => r.memberId));
-  return t.members.filter((m) => m.orgId === access.org.id && m.status === "active" && (!ids || ids.has(m.id)));
+  return t.members.filter((m) => m.orgId === access.org.id && (everyone || m.status === "active") && (!ids || ids.has(m.id)));
 }
 
 /** The person or team an admin may assign: one of the two, in the org and in the admin's scope. New assignments need an active person. */

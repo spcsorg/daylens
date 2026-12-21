@@ -1,7 +1,8 @@
 import { sql } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { AccessError } from "@/lib/data/access";
-import { approveTimesheets, getLateTimesheets, getMe, getTimesheetReview, getTimesheets, rejectTimesheet, reopenTimesheet, ValidationError } from "@/lib/data";
+import { approveTimesheets, getLateTimesheets, getMe, getTimesheetExport, getTimesheetReview, getTimesheets, rejectTimesheet, reopenTimesheet, ValidationError } from "@/lib/data";
+import { getClientSummary } from "@/lib/data/client-summary";
 import { asAdmin } from "@/lib/db/client";
 import { seededDatabase } from "./db";
 
@@ -76,6 +77,31 @@ describe("the timesheet queue", () => {
     expect(review.tracked.some((h) => h > 0)).toBe(true);
     const [tomas] = await sheets("Advisory", "submitted");
     await expect(getTimesheetReview(as("Diane Ingabire"), tomas!.id, env.db)).rejects.toThrow(AccessError);
+  });
+  it("exports every line of the sent timesheets in scope, adding up to the hours and billable hours on Approvals", async () => {
+    const total = (xs: { hours: number }[]) => xs.reduce((a, x) => a + x.hours, 0);
+    const { queue, lines } = await getTimesheetExport(as("Paul Mwangi"), { weekStart: WEEK }, env.db);
+    const stored = await env.db.execute(sql`
+      select count(*)::int as n from timesheet_lines l join timesheets t on t.id = l.timesheet_id
+      where t.week_start = ${WEEK} and t.status in ('submitted', 'approved')`);
+    expect(lines.length).toBe((stored.rows[0] as { n: number }).n);
+    const sent = queue.people.filter((p) => p.status === "submitted" || p.status === "approved");
+    expect(sent.some((p) => p.status === "approved") && sent.some((p) => p.status === "submitted")).toBe(true);
+    for (const p of queue.people) {
+      const own = lines.filter((l) => l.memberId === p.memberId);
+      expect(total(own)).toBe(sent.includes(p) ? p.hours : 0);
+      expect(total(own.filter((l) => l.billable))).toBe(sent.includes(p) ? p.billableHours : 0);
+    }
+    for (const l of lines) {
+      expect(l.date >= WEEK && l.date <= "2026-11-29").toBe(true);
+      expect(l.client && l.project).toBeTruthy();
+    }
+
+    const scoped = await getTimesheetExport(as("Diane Ingabire"), { weekStart: WEEK }, env.db);
+    const ids = new Set(scoped.queue.people.map((p) => p.memberId));
+    expect(scoped.lines.length).toBeGreaterThan(0);
+    expect(scoped.lines.length).toBeLessThan(lines.length);
+    expect(scoped.lines.every((l) => ids.has(l.memberId))).toBe(true);
   });
 });
 
@@ -224,5 +250,27 @@ describe("bulk approve", () => {
       expect((await row(s.id)).status).toBe("approved");
       expect(await audits(s.id)).toEqual([{ actor_id: paul.memberId, action: "timesheet.approved", detail: null }]);
     }
+  });
+});
+
+describe("someone who has left", () => {
+  it("keeps their sent weeks in the queue and the export, so the lines still add up to the client summary", async () => {
+    const owner = as("Paul Mwangi");
+    const week = "2026-11-16";
+    const before = await getTimesheetExport(owner, { weekStart: week }, env.db);
+    const gone = before.queue.people.find((p) => p.status === "approved" && p.billableHours > 0 && p.memberId !== owner.memberId)!;
+    const line = before.lines.find((l) => l.memberId === gone.memberId && l.billable)!;
+    const clientId = env.tables.projects.find((p) => p.id === line.projectId)!.clientId;
+    const hours = (x: typeof before) => x.lines.filter((l) => l.client === line.client).reduce((a, l) => a + l.hours, 0);
+    const approved = async () => (await getClientSummary(owner, { clientId, from: week, to: "2026-11-22" }, env.db)).approvedSeconds / 3600;
+    expect(hours(before)).toBe(await approved());
+
+    await env.pool.query("update members set status = 'deactivated' where id = $1", [gone.memberId]);
+    const after = await getTimesheetExport(owner, { weekStart: week }, env.db);
+    expect(after.queue.people.find((p) => p.memberId === gone.memberId)).toMatchObject({ status: "approved", hours: gone.hours });
+    expect(hours(after)).toBe(await approved());
+    const unsent = (await getTimesheets(owner, { weekStart: WEEK }, env.db)).people.find((p) => p.status === "draft")!;
+    await env.pool.query("update members set status = 'deactivated' where id = $1", [unsent.memberId]);
+    expect((await getTimesheets(owner, { weekStart: WEEK }, env.db)).people.map((p) => p.memberId)).not.toContain(unsent.memberId);
   });
 });
