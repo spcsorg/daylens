@@ -196,7 +196,7 @@ const minutes = (seconds: number) => Math.round(seconds / 60);
 function slots(f: SummaryFacts): Slots {
   const s: Slots = {};
   const span = f.kind === "day" ? "today" : "this week";
-  s.when = f.current ? `so far ${span}` : f.kind === "day" ? `on ${longDate(f.from)}` : `in the week of ${dayRange(f.from, addDays(f.from, 4))}`;
+  s.when = f.current ? `so far ${span}` : f.kind === "day" ? `on ${longDate(f.from)}` : `in the week of ${dayRange(f.from, f.to)}`;
   if (minutes(f.workedSeconds)) {
     s.worked = hm(f.workedSeconds);
     s.billable = minutes(f.billableSeconds) ? `${hm(f.billableSeconds)} of it billable` : "none of it billable";

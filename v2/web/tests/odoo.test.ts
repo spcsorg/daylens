@@ -1,8 +1,8 @@
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { sql } from "drizzle-orm";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { approveTimesheets, reopenTimesheet, ValidationError } from "@/lib/data";
 import { AccessError } from "@/lib/data/access";
 import { getOdoo, saveOdoo, sendToOdoo } from "@/lib/data/odoo";
@@ -83,6 +83,23 @@ describe("the Odoo connection", () => {
     expect(audit).toHaveLength(1);
     expect(audit[0]!.detail).toContain(odoo.url);
     expect(JSON.stringify(audit)).not.toContain(login.apiKey);
+  });
+
+  it("is never an address on the server's own machine when the dashboard is hosted", async () => {
+    vi.stubEnv("DAYLENS_WEB_URL", "https://work.example");
+    try {
+      const own = [odoo.url, odoo.url.replace("http:", "https:"), "https://localhost:8069", "https://app.localhost", "https://localhost.", "https://127.0.0.2",
+        "https://0.0.0.0", "https://[::1]:8069", "https://[::ffff:127.0.0.1]"];
+      for (const url of own) await expect(saveOdoo(as("Paul Mwangi"), { ...connection(), url }, env.db), url).rejects.toThrow(/its own server/);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("takes plain http only for a loopback address, never for a name that merely starts or ends like one", async () => {
+    for (const url of ["http://127.example.com", "http://db.localhost", "http://0.0.0.0:8069"]) {
+      await expect(saveOdoo(as("Paul Mwangi"), { ...connection(), url }, env.db), url).rejects.toThrow(/starting with https/);
+    }
   });
 
   it("doesn't follow a redirect, so the key goes only to the address the owner typed", async () => {
@@ -197,6 +214,29 @@ describe("sending approved timesheets", () => {
     expect(scoped.sent.map((s) => s.name)).not.toContain("Tomás Herrera");
     const approver = env.tables.members.find((m) => m.role === "approver")!;
     await expect(sendToOdoo({ memberId: approver.id }, { weekStart: WEEK }, env.db)).rejects.toThrow(AccessError);
+  });
+
+  it("sends nothing of another firm, even given its team's ID", async () => {
+    const [org, staff, team, client, project, sheet] = [randomUUID(), randomUUID(), randomUUID(), randomUUID(), randomUUID(), randomUUID()];
+    const q = (text: string, values: unknown[]) => env.pool.query(text, values);
+    await q("insert into orgs (id, name, short_name, domains, policy, retention) select $1, 'Zebra Partners', 'Zebra', '{zebra.example}', policy, retention from orgs limit 1", [org]);
+    await q("insert into members (id, org_id, email, name, title, role, status) values ($1, $2, 'staff@zebra.example', 'Zebra Staff', '', 'employee', 'active')", [staff, org]);
+    await q("insert into teams (id, org_id, name) values ($1, $2, 'Zebra team')", [team, org]);
+    await q("insert into team_members (org_id, team_id, member_id, is_admin_scope) values ($1, $2, $3, false)", [org, team, staff]);
+    await q("insert into clients (id, org_id, name, code, aliases, domains, billable) values ($1, $2, 'Zebra client', 'ZEB', '{}', '{}', true)", [client, org]);
+    await q("insert into projects (id, org_id, client_id, name, code, billable, keywords) values ($1, $2, $3, 'Zebra project', 'ZEB-1', true, '{}')", [project, org, client]);
+    await q("insert into timesheets (id, org_id, member_id, week_start, status, submitted_at) values ($1, $2, $3, $4, 'submitted', now())", [sheet, org, staff, WEEK]);
+    await q("insert into timesheet_lines (timesheet_id, date, project_id, hours, description) values ($1, $2, $3, 2, 'Zebra note')", [sheet, WEEK, project]);
+    await q("update timesheets set status = 'approved', approved_by = $2, approved_at = now() where id = $1", [sheet, staff]);
+    odoo.accounts.push({ id: 900, code: "ZEB-1" });
+    odoo.projects.push({ id: 901, account_id: 900 });
+    odoo.employees.push({ id: 902, work_email: "staff@zebra.example" });
+
+    for (const args of [{ weekStart: WEEK, teamId: team }, { weekStart: WEEK }]) {
+      const result = await sendToOdoo(as("Paul Mwangi"), args, env.db).catch((e: Error) => ({ refused: e.constructor.name }));
+      expect(JSON.stringify(result)).not.toMatch(/zebra/i);
+    }
+    expect([...odoo.lines.values()].filter((l) => l.employee_id === 902)).toEqual([]);
   });
 
   it("shows Odoo's own words when it refuses, and skips a project Odoo doesn't have", async () => {

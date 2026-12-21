@@ -168,7 +168,7 @@ function slots(f: DigestFacts): Slots {
   const s: Slots = {};
   const name = (full: string) => (f.sharedFirstNames.includes(first(full)) ? full : first(full));
   s.who = scopeName(f.scope);
-  s.when = f.current ? "so far this week" : `in the week of ${dayRange(f.from, addDays(f.from, 4))}`;
+  s.when = f.current ? "so far this week" : `in the week of ${dayRange(f.from, f.to)}`;
   if (Math.round(f.workedSeconds / 360)) {
     s.worked = hrs(f.workedSeconds);
     s.people = count(f.people, "person", "people");

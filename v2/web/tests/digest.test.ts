@@ -200,7 +200,7 @@ describe("digest facts", () => {
   it("are written as plain text with the right numbers", async () => {
     const f = await getDigest(owner(), { weekStart: WEEK }, NOW, env.db);
     const text = digestText(f);
-    expect(text).toMatch(new RegExp(`^The firm logged ${hrs(f.workedSeconds).replace(".", "\\.")} in the week of 16–20 November across ${f.people} people, `));
+    expect(text).toMatch(new RegExp(`^The firm logged ${hrs(f.workedSeconds).replace(".", "\\.")} in the week of 16–22 November across ${f.people} people, `));
     for (const c of f.clients) expect(text).toContain(`${c.name} (${hrs(c.seconds)}`);
     expect(text).toContain("On leave: Moses (3 days of sick leave).");
     const scoped = digestText(await getDigest(diane(), { weekStart: WEEK }, NOW, env.db));

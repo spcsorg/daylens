@@ -186,6 +186,22 @@ it("requires both desktop account headers to match the authenticated membership 
   expect((await env.pool.query("select id from devices where id = $1", [device])).rows).toEqual([]);
 });
 
+it("keeps nothing dated before the firm's retention window, and still answers ok", async () => {
+  const device = randomUUID();
+  const item = { ...block(), projectId: null, clientId: null };
+  const hour = 60 * minute;
+  const at = (id: string, startMs: number) => ({ ...item, id, startMs, endMs: startMs + hour });
+  await send(batch(device,
+    at("1971", Date.UTC(1971, 0, 4, 8)),
+    at("before retention", Date.parse("2025-10-27T08:00:00Z")),
+    at("this morning", midnight + 6 * hour),
+  ));
+  const stored = await env.pool.query("select count(*)::int as n from blocks where device_id = $1", [device]);
+  expect(stored.rows[0].n).toBe(1);
+  const days = await env.pool.query("select distinct date::text from daily_rollups where member_id = $1 and date < '2025-10-28'", [memberId]);
+  expect(days.rows).toEqual([]);
+});
+
 it("rejects unauthenticated requests, extra fields, invalid times and oversize batches", async () => {
   vi.mocked(authenticateDesktop).mockResolvedValueOnce({ status: 401 });
   expect((await GET(new Request(url))).status).toBe(401);

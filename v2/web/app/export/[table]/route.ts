@@ -1,40 +1,49 @@
 import { currentSession } from "@/lib/auth";
 import { reviewRows, tabs } from "@/app/(admin)/timesheets/queue";
-import { getAttendance, getAudit, getMe, getPeople, getTimesheets } from "@/lib/data";
+import { getAttendance, getAudit, getMe, getPeople, getTimesheetExport } from "@/lib/data";
 import { AccessError, type Session } from "@/lib/data/access";
 import { localDate } from "@/lib/domain/time";
-import { download } from "@/lib/export";
+import { download, type Format } from "@/lib/export";
 import { period } from "@/lib/period";
 import { serverFailure } from "@/lib/serverFailures";
-import { attendanceTable, auditTable, peopleTable, sortPeople, timesheetsTable, type Table } from "@/lib/tables";
+import { attendanceTable, auditTable, peopleTable, sortPeople, timesheetLinesTable, timesheetProjectsTable, timesheetsTable, type Table } from "@/lib/tables";
 
 export const dynamic = "force-dynamic";
 
-/** The table a screen shows, from the same URL parameters, as Excel, CSV or PDF. */
-async function build(session: Session, table: string, q: Record<string, string | undefined>): Promise<{ data: Table; file: string } | null> {
+/**
+ * The table a screen shows, from the same URL parameters, as Excel, CSV or PDF.
+ * Timesheets also carry the lines of each sent timesheet: a sheet of their own in Excel, the CSV itself (the summary is `sheet=summary`), and hours by client and project in the PDF.
+ */
+async function build(session: Session, table: string, format: Format, q: Record<string, string | undefined>): Promise<{ data: Table[]; file: string } | null> {
   const timeZone = (await getMe(session)).org.timeZone;
   const today = localDate(Date.now(), timeZone);
   if (table === "people") {
     const p = period("week", q.date, today);
     const rows = await getPeople(session, { from: p.from, to: p.to, teamId: q.team, clientId: q.client });
     sortPeople(rows, q.sort, q.dir);
-    return { data: peopleTable(rows, p.label), file: `people-${p.from}` };
+    return { data: [peopleTable(rows, p.label)], file: `people-${p.from}` };
   }
   if (table === "timesheets") {
     const p = period("week", q.date, today);
     const tab = q.tab === "all" ? "all" : tabs.find((t) => t === q.tab) ?? "submitted";
-    const queue = await getTimesheets(session, { weekStart: p.from, teamId: q.team });
-    return { data: timesheetsTable(reviewRows(queue.people, tab), p.label, timeZone), file: `timesheets-${p.from}-${tab}` };
+    const { queue, lines } = await getTimesheetExport(session, { weekStart: p.from, teamId: q.team });
+    const rows = reviewRows(queue.people, tab);
+    const file = `timesheets-${p.from}-${tab}`;
+    const summary = timesheetsTable(rows, p.label, timeZone);
+    if (format === "csv") return q.sheet === "summary" ? { data: [summary], file: `${file}-summary` } : { data: [timesheetLinesTable(rows, lines, p.label)], file: `${file}-lines` };
+    if (format === "xlsx") return { data: [summary, timesheetLinesTable(rows, lines, p.label)], file };
+    const byProject = timesheetProjectsTable(rows, lines, p.label);
+    return { data: byProject.rows.length ? [summary, byProject] : [summary], file };
   }
   if (table === "attendance") {
     const p = period("month", q.date, today);
     const data = await getAttendance(session, { from: p.from, to: p.to, teamId: q.team });
-    return { data: attendanceTable(data, p.label), file: `attendance-${p.from.slice(0, 7)}` };
+    return { data: [attendanceTable(data, p.label)], file: `attendance-${p.from.slice(0, 7)}` };
   }
   if (table === "audit") {
     const p = period("month", q.date, today);
     const view = await getAudit(session, { from: p.from, to: p.to, person: q.person, action: q.action }, Infinity);
-    return { data: auditTable(view, p.label), file: `audit-log-${p.from.slice(0, 7)}` };
+    return { data: [auditTable(view, p.label)], file: `audit-log-${p.from.slice(0, 7)}` };
   }
   return null;
 }
@@ -47,7 +56,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ tabl
   const requested = url.searchParams.get("format");
   const format = requested === "csv" || (requested === "pdf" && table === "timesheets") ? requested : "xlsx";
   try {
-    const built = await build(session, table, Object.fromEntries(url.searchParams));
+    const built = await build(session, table, format, Object.fromEntries(url.searchParams));
     if (!built) return new Response("Couldn’t export: there’s no such table.", { status: 404 });
     return await download(built.data, format, built.file);
   } catch (e) {

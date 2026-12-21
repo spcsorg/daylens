@@ -9,7 +9,7 @@ import { getClientSummary } from "@/lib/data/client-summary";
 import { getDigest } from "@/lib/data/digest";
 import { editDirectory } from "@/lib/data/directory";
 import { saveMyWeek } from "@/lib/data/my-week";
-import { getReports } from "@/lib/data/reports";
+import { getReportPage, getReports } from "@/lib/data/reports";
 import { getPersonSummary } from "@/lib/data/summaries";
 import { NOW, seededDatabase } from "./db";
 
@@ -73,30 +73,36 @@ it("gives an owner and a team admin nothing of another firm and changes nothing 
 
   for (const actor of [member("owner"), member("admin", "teams")]) {
     const s = { memberId: actor.id };
-    const reads: [string, () => Promise<unknown>][] = [
-      ["person", () => getPerson(s, { ...range, memberId: other.staff }, NOW, db)],
-      ["person summary", () => getPersonSummary(s, { memberId: other.staff, kind: "week", date: week }, NOW, db)],
-      ["people by team", () => getPeople(s, { ...range, teamId: other.team }, NOW, db)],
-      ["people by client", () => getPeople(s, { ...range, clientId: other.client }, NOW, db)],
-      ["overview by team", () => getOverview(s, { ...range, teamId: other.team }, NOW, db)],
-      ["overview by project", () => getOverview(s, { ...range, clientId: other.client, projectId: other.project }, NOW, db)],
-      ["attendance", () => getAttendance(s, { ...range, teamId: other.team }, NOW, db)],
-      ["timesheets", () => getTimesheets(s, { weekStart: week, teamId: other.team }, db)],
-      ["timesheet", () => getTimesheetReview(s, other.sheet, db)],
-      ["client summary", () => getClientSummary(s, { clientId: other.client, ...range }, db)],
-      ["digest", () => getDigest(s, { weekStart: week, teamId: other.team }, NOW, db)],
-      ["reports by team", () => getReports(s, { weekStart: week, teamId: other.team }, db)],
-      ["reports by client", () => getReports(s, { weekStart: week, clientId: other.client }, db)],
-      ["audit", () => getAudit(s, { from: "2026-11-01", to: "2026-12-31", person: other.staff }, Infinity, db)],
+    const reads = (o: typeof other): [string, () => Promise<unknown>][] => [
+      ["person", () => getPerson(s, { ...range, memberId: o.staff }, NOW, db)],
+      ["person summary", () => getPersonSummary(s, { memberId: o.staff, kind: "week", date: week }, NOW, db)],
+      ["people by team", () => getPeople(s, { ...range, teamId: o.team }, NOW, db)],
+      ["people by client", () => getPeople(s, { ...range, clientId: o.client }, NOW, db)],
+      ["overview by team", () => getOverview(s, { ...range, teamId: o.team }, NOW, db)],
+      ["overview by project", () => getOverview(s, { ...range, clientId: o.client, projectId: o.project }, NOW, db)],
+      ["attendance", () => getAttendance(s, { ...range, teamId: o.team }, NOW, db)],
+      ["timesheets", () => getTimesheets(s, { weekStart: week, teamId: o.team }, db)],
+      ["timesheet", () => getTimesheetReview(s, o.sheet, db)],
+      ["client summary", () => getClientSummary(s, { clientId: o.client, ...range }, db)],
+      ["digest", () => getDigest(s, { weekStart: week, teamId: o.team }, NOW, db)],
+      ["reports by team", () => getReports(s, { weekStart: week, teamId: o.team }, db)],
+      ["reports by client", () => getReports(s, { weekStart: week, clientId: o.client }, db)],
+      ["report page by team", () => getReportPage(s, { date: week, teamId: o.team }, db, NOW)],
+      ["report page by client", () => getReportPage(s, { date: week, clientId: o.client }, db, NOW)],
+      ["audit", () => getAudit(s, { from: "2026-11-01", to: "2026-12-31", person: o.staff }, Infinity, db)],
       ["audit, everyone", () => getAudit(s, { from: "2020-01-01", to: "2030-12-31" }, Infinity, db)],
       ["catalog", () => getCatalog(s, range, db)],
       ["directory", () => getDirectory(s, db)],
       ["settings", () => getSettings(s, db)],
     ];
-    for (const [what, read] of reads) {
-      const result = await read().catch((e: Error) => ({ refused: e.constructor.name }));
-      expect(JSON.stringify(result), `${actor.role} ${what}`).not.toMatch(/zebra/i);
-      expect(JSON.stringify(result), `${actor.role} ${what}`).not.toContain(other.staff);
+    // An ID that exists nowhere is the baseline, so a leak of the other firm's totals alone shows as a difference.
+    const ghost = Object.fromEntries(Object.keys(other).map((k) => [k, randomUUID()])) as typeof other;
+    const unknown = reads(ghost);
+    for (const [i, [what, read]] of reads(other).entries()) {
+      const result = JSON.stringify(await read().catch((e: Error) => ({ refused: e.constructor.name })));
+      expect(result, `${actor.role} ${what}`).not.toMatch(/zebra/i);
+      expect(result, `${actor.role} ${what}`).not.toContain(other.staff);
+      expect(result, `${actor.role} ${what}`).toBe(JSON.stringify(await unknown[i]![1]().catch((e: Error) => ({ refused: e.constructor.name }))));
     }
 
     const writes: [string, () => Promise<unknown>][] = [

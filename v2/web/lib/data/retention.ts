@@ -3,7 +3,7 @@ import { parsePublishableKey } from "@clerk/shared/keys";
 import { sql } from "drizzle-orm";
 import type { Db } from "../db/client";
 import type { Org } from "../domain/model";
-import { addDays, dayStart, localDate } from "../domain/time";
+import { addDays, dayStart, localDate, monthsBefore } from "../domain/time";
 import { ValidationError } from "./catalog";
 
 /**
@@ -11,15 +11,6 @@ import { ValidationError } from "./catalog";
  * removes a firm on request. Both only count unless apply is set. Audit log and leave are the firm's records and stay, apart from
  * logged Reports answers, which are activity.
  */
-
-function monthsBefore(date: string, months: number) {
-  const [y, m, d] = date.split("-").map(Number) as [number, number, number];
-  const total = y * 12 + (m - 1) - months;
-  const year = Math.floor(total / 12);
-  const month = total - year * 12;
-  const last = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
-  return `${year}-${String(month + 1).padStart(2, "0")}-${String(Math.min(d, last)).padStart(2, "0")}`;
-}
 
 export type Pruned = { org: string; activityBefore: string; timesheetsBefore: string; blocks: number; rollups: number; timesheets: number; asks: number; applied: boolean } | { org: string; skipped: string };
 

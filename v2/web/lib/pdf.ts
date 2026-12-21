@@ -2,7 +2,8 @@ import path from "node:path";
 import PDFDocument from "pdfkit";
 import type { Table } from "./tables";
 
-export async function toPdf(table: Table): Promise<Buffer> {
+/** Each table starts a page of its own, with its title and header row repeated on every page it runs to. */
+export async function toPdf(tables: Table[]): Promise<Buffer> {
   const font = path.resolve(process.cwd(), "node_modules/next/dist/compiled/@vercel/og/Geist-Regular.ttf");
   const doc = new PDFDocument({ size: "A4", layout: "landscape", margin: 0, autoFirstPage: false, font });
   const chunks: Buffer[] = [];
@@ -12,7 +13,8 @@ export async function toPdf(table: Table): Promise<Buffer> {
     doc.on("end", () => resolve(Buffer.concat(chunks)));
   });
 
-  const widths = table.name === "Reports" ? [85, 65, 160, 104, 60, 86, 101, 117] : [140, 91, 60, 86, 74, 122, 114, 91];
+  let table = tables[0]!;
+  let widths: number[] = [];
   let page = 0;
   let y = 0;
   function row(cells: Table["rows"][number], header = false) {
@@ -36,8 +38,13 @@ export async function toPdf(table: Table): Promise<Buffer> {
     y = 58;
     row(table.columns, true);
   }
-  startPage();
-  for (const cells of table.rows) row(cells);
+  for (table of tables) {
+    widths = table.name === "Reports" ? [85, 65, 160, 104, 60, 86, 101, 117]
+      : table.columns.length === 6 ? [150, 190, 228, 70, 60, 80]
+      : [140, 91, 60, 86, 74, 122, 114, 91];
+    startPage();
+    for (const cells of table.rows) row(cells);
+  }
   doc.end();
   return output;
 }

@@ -7,7 +7,7 @@ export type Period = {
   kind: PeriodKind;
   from: string;
   to: string;
-  /** The working days shown, Monday to Friday for a week. */
+  /** The days counted, Monday to Sunday for a week. */
   label: string;
   current: boolean;
   earlier: string;
@@ -36,5 +36,5 @@ export function period(kind: string | undefined, date: string | undefined, today
   const from = mondayOf(anchor);
   const to = addDays(from, 6);
   const current = today >= from && today <= to;
-  return { kind: k, from, to, label: dayRange(from, addDays(from, 4)), current, earlier: addDays(from, -7), later: current ? null : addDays(from, 7) };
+  return { kind: k, from, to, label: dayRange(from, to), current, earlier: addDays(from, -7), later: current ? null : addDays(from, 7) };
 }

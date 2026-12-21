@@ -364,7 +364,11 @@ export function timesheetQueue(t: Tables, access: ReviewAccess, args: { weekStar
   checkRange(week);
   if (mondayOf(args.weekStart) !== args.weekStart) throw new AccessError("A timesheet week starts on a Monday");
   const { org } = access;
-  const members = "details" in access ? access.details.map((d) => ({ id: d.memberId, name: d.name })) : membersInScope(t, access, args.teamId);
+  // Someone who has since left keeps the weeks they sent, so an export still bills their time.
+  const sent = (id: string) => t.timesheets.some((s) => s.memberId === id && s.weekStart === args.weekStart && (s.status === "submitted" || s.status === "approved"));
+  const members = "details" in access
+    ? access.details.map((d) => ({ id: d.memberId, name: d.name }))
+    : membersInScope(t, access, args.teamId, true).filter((m) => m.status === "active" || sent(m.id));
   const rows = rollups(t, org.id, week, new Set(members.map((m) => m.id)));
   const billable = new Map(t.projects.map((p) => [p.id, p.billable]));
   const teams = teamsByMember(t, org.id);
@@ -399,6 +403,23 @@ export function timesheetQueue(t: Tables, access: ReviewAccess, args: { weekStar
 
 export type TimesheetQueue = ReturnType<typeof timesheetQueue>;
 export type QueueRow = TimesheetQueue["people"][number];
+
+/** Each line of the sent timesheets (waiting or approved) among these people, the way a bill reads it: when, which client and project, and what the work was. */
+export function sentLines(t: Tables, access: ReviewAccess, people: QueueRow[]) {
+  return people.flatMap((p) => {
+    if (!p.sheet || (p.status !== "submitted" && p.status !== "approved")) return [];
+    const detail = "details" in access ? access.details.find((d) => d.memberId === p.memberId) : undefined;
+    return t.timesheetLines
+      .filter((l) => l.timesheetId === p.sheet!.id)
+      .map((l) => {
+        const project = detail?.projects?.[l.projectId] ?? projectLabel(t, l.projectId);
+        return { memberId: p.memberId, date: l.date, projectId: l.projectId, client: project.clientName, project: project.name, hours: l.hours, billable: project.billable, description: l.description.trim() };
+      })
+      .sort((a, b) => a.date.localeCompare(b.date) || a.client.localeCompare(b.client) || a.project.localeCompare(b.project));
+  });
+}
+
+export type SentLine = ReturnType<typeof sentLines>[number];
 
 /** One timesheet for review: hours by project and day with the descriptions, beside what Daylens tracked each day. */
 export function timesheetReview(t: Tables, access: ReviewAccess, id: string, last: { action: string; actorId: string | null; at: number } | null) {
