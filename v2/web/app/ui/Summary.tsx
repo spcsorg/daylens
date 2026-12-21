@@ -1,5 +1,6 @@
 import { Suspense, type CSSProperties } from "react";
 import { AccessError } from "@/lib/data/access";
+import { serverFailure } from "@/lib/serverFailures";
 import { summaryProvider, writeSummary, type SummaryRequest } from "@/lib/summary-provider";
 
 type Props = { load: () => Promise<SummaryRequest>; style?: CSSProperties };
@@ -23,7 +24,7 @@ async function Loaded({ load, style }: Props) {
   try {
     req = await load();
   } catch (e) {
-    console.error(e);
+    if (!(e instanceof AccessError)) serverFailure("NextRender");
     const message = e instanceof AccessError ? e.message : "The summary couldn’t load. Reload the page to try again.";
     return <p className="digest digest-failed" style={style} role="status">{message}</p>;
   }
