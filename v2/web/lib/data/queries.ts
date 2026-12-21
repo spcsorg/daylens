@@ -154,8 +154,8 @@ export function overview(t: Tables, session: Session | null, args: OverviewArgs,
     .sort((a, b) => a.minutes - b.minutes);
 
   // Owners and approvers review the firm's time. They count as tracked only when they recorded some, so the average divides by everyone who made the total.
-  const recorded = new Set(rows.filter((r) => r.seconds > 0).map((r) => r.memberId));
-  const tracked = people.filter((m) => (m.role !== "owner" && m.role !== "approver") || recorded.has(m.id)).length;
+  const recorded = new Set(rollups(t, org.id, args, ids).filter((r) => r.seconds > 0).map((r) => r.memberId));
+  const tracked = people.filter((m) => (m.role !== "owner" && m.role !== "approver") || recorded.has(m.id));
 
   let timesheetsNotIn: number | null = null;
   if (isWeek(args)) {
@@ -167,13 +167,13 @@ export function overview(t: Tables, session: Session | null, args: OverviewArgs,
 
   return {
     people: people.length,
-    tracked,
+    tracked: tracked.length,
     totalSeconds: sum(rows, (r) => r.seconds),
     previousTotalSeconds: sum(previous, (r) => r.seconds),
     withProjectSeconds: sum(withProject, (r) => r.seconds),
     billableSeconds: sum(rows, (r) => r.billableSeconds),
     unattributedSeconds: sum(rows.filter((r) => !r.projectId), (r) => r.seconds),
-    coverage: expected > 0 && people.length > 0 ? sum(people, (m) => Math.min(1, (core.get(m.id) ?? 0) / expected)) / people.length : null,
+    coverage: expected > 0 && tracked.length > 0 ? sum(tracked, (m) => Math.min(1, (core.get(m.id) ?? 0) / expected)) / tracked.length : null,
     byClient: [...byClient]
       .filter(([, s]) => s > 0)
       .map(([id, seconds]) => ({ id, name: clients.get(id)?.name ?? "", billable: clients.get(id)?.billable ?? false, seconds }))

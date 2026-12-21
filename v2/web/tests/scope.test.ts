@@ -75,6 +75,18 @@ describe("the overview average", () => {
     expect(mixed.tracked).toBe(40 - some.size);
   });
 
+  it("leaves idle owners and approvers out of core-hours coverage too, and keeps those who recorded time whatever the filter", () => {
+    const all = new Set(reviewers.map((m) => m.id));
+    const idle = overview(withoutTime(all), owner, week, NOW);
+    const idleCoverage = idle.coverage!;
+    const manual = people(withoutTime(all), owner, week, NOW).filter((r) => !all.has(byName(r.name).id));
+    expect(idleCoverage).toBeCloseTo(manual.reduce((a, r) => a + (r.coverage ?? 0), 0) / manual.length, 6);
+
+    const client = t.clients[0]!.id;
+    const filtered = overview(t, owner, { ...week, clientId: client }, NOW);
+    expect(filtered.tracked).toBe(overview(t, owner, week, NOW).tracked);
+  });
+
   it("is the total over the tracked people, as the tile says", () => {
     const o = overview(withoutTime(new Set(reviewers.map((m) => m.id))), owner, week, NOW);
     expect(o.totalSeconds / o.tracked).toBeGreaterThan(o.totalSeconds / o.people);
