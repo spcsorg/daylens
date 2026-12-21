@@ -6,7 +6,11 @@ import { ClaudeParser } from '../../capture/agents/claude.ts'
 import { CodexParser } from '../../capture/agents/codex.ts'
 import { AgentReader, homeRoots } from '../../capture/agents/reader.ts'
 import { AgentStore } from '../../capture/agents/store.ts'
-import { Store } from '../../capture/store.ts'
+import { DB_FILE, Store } from '../../capture/store.ts'
+import { Reader } from '../../retrieval/reader.ts'
+import { search } from '../../retrieval/search.ts'
+import { rig, T0 } from '../storage/support.ts'
+import { app, focus } from '../support/lines.ts'
 import { claude, claudeCtx, codex, codexCtx, sec, tmp } from './fixtures.ts'
 
 const CANARIES = {
@@ -20,9 +24,13 @@ const CANARIES = {
   codexOutput: 'CANARY-codex-output-77ee',
 }
 
-test('no prompt, reply, title or tool output reaches the database or its sidecar files', async () => {
+test('no prompt, reply, title or tool output reaches the database, search, logs or diagnostics', async (t) => {
   const home = tmp()
-  const data = tmp()
+  const r = rig()
+  const { dir: data, store } = r
+  t.after(() => { if (store.database.open) r.close() })
+  r.feed(focus(app('example.editor'), 'Apricot order notes', T0, 'app_changed'))
+  store.flush()
   const c = claudeCtx()
   const cdir = path.join(home, '.claude', 'projects', '-p')
   mkdirSync(cdir, { recursive: true })
@@ -56,13 +64,29 @@ test('no prompt, reply, title or tool output reaches the database or its sidecar
       codex.toolCall(sec(2), CANARIES.codexOutput),
       codex.assistant(sec(3), CANARIES.reply),
       codex.complete(sec(4), 't', sec(1), sec(4)),
+      `{${CANARIES.codexOutput}`,
     ].join('\n') + '\n',
   )
-  const store = new Store(data)
-  const reader = new AgentReader(new AgentStore(store.database), homeRoots(home, {}), { reconcileMs: 3_600_000 })
+  const logs: string[] = []
+  const agentStore = new AgentStore(store.database)
+  const reader = new AgentReader(agentStore, homeRoots(home, {}), { reconcileMs: 3_600_000, log: (message) => logs.push(message) })
   await reader.start()
   await reader.stop()
   assert.ok((store.query<{ n: number }>('SELECT count(*) AS n FROM agent_events')[0]!.n) >= 3, 'the acts themselves were recorded')
+  const diagnostics = agentStore.health()
+  assert.ok(diagnostics.some((entry) => entry.agent === 'codex' && entry.reason === 'unreadable_lines'))
+  const finder = Reader.open(path.join(data, DB_FILE))
+  try {
+    assert.equal(search(finder, 'Apricot', { perGroup: 5 }).windows[0]?.title, 'Apricot order notes')
+    for (const canary of Object.values(CANARIES)) {
+      const { pages, files, windows, hours } = search(finder, canary, { perGroup: 5 })
+      assert.deepEqual([pages, files, windows, hours].flat(), [], `${canary} is searchable`)
+      assert.equal(logs.join('\n').includes(canary), false, `${canary} leaked into logs`)
+      assert.equal(JSON.stringify(diagnostics).includes(canary), false, `${canary} leaked into diagnostics`)
+    }
+  } finally {
+    finder.close()
+  }
   const check = () => {
     for (const f of readdirSync(data)) {
       const bytes = readFileSync(path.join(data, f))
@@ -70,7 +94,7 @@ test('no prompt, reply, title or tool output reaches the database or its sidecar
     }
   }
   check()
-  store.close()
+  r.close()
   check()
 })
 
