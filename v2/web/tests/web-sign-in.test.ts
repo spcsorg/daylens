@@ -121,7 +121,8 @@ it("preserves web sign-in animations, dark-mode card ink and Docker/TS shared on
   expect(css).not.toContain("transition: none");
   expect(css).not.toContain("color-scheme: light");
   expect(css).not.toContain(".wl-stage::before");
-  expect(css).toContain("--ink: #122b47");
+  const welcome = readFileSync(path.join(webRoot, "../app/renderer/src/screens/onboarding/welcome.css"), "utf8");
+  expect(welcome).toMatch(/\.wl-stage \{[^}]*--ink: #122b47/);
 
   const dockerfile = readFileSync(path.join(webRoot, "Dockerfile"), "utf8");
   for (const needed of ["Sky.tsx", "sunPath.ts", "Preview.tsx", "preview.css", "welcome.css", "sign-in.css", "onboarding/welcome"]) {

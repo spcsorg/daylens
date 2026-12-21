@@ -123,7 +123,11 @@
   background: var(--action);
 }
 
+/* The sky keeps its daylight colours in Dark, so the frosted cards on it keep the light theme's ink. */
 .wl-stage {
+  --ink: #122b47;
+  --secondary: #405a74;
+  --muted: #566c83;
   flex: 1;
   min-width: 0;
   position: relative;
