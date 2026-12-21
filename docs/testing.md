@@ -29,7 +29,7 @@ Every promise the product makes has an automated test that fails if the promise 
 | Usage is consistent | Use AI answers; assert the same count in Ask, Settings and the billing service |
 | Payment states | Simulate success, decline, expiry, cancel and approval-during-cancel; assert the app only shows confirmed states |
 | The calendar never waits | Throttle AI and network; assert the day, week and month paint facts within budget |
-| Captured text cannot steer the writer | Inject instructions in a page title; assert the hour does not follow them and validation rejects invented claims |
+| Page titles are writer input, not instructions | `v2/tests/engine/hourWriter.test.ts` checks that a title containing instructions stays in the JSON packet, outside the writer instructions. A local stub replies with an invented source or a completion claim without proof; the write pipeline saves neither. This does not test live model behavior. |
 
 ## Platform matrix
 
