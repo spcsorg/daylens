@@ -533,9 +533,9 @@ function ProjectDialog({
   );
 }
 
-function AssignDialog({ project, data, onClose, notify }: { project: CatalogProject; data: Catalog; onClose: () => void; notify: Notify }) {
+export function AssignDialog({ project, data, onClose, notify }: { project: CatalogProject; data: Catalog; onClose: () => void; notify: Notify }) {
   const { teams, members } = data.assignable;
-  const f = useForm({ who: "", startsAt: new Date().toLocaleDateString("en-CA"), endsAt: "" });
+  const f = useForm({ who: "", startsAt: "", endsAt: "" });
   const { values: v, errors: e } = f;
   const [kind, id] = v.who.split(":");
   const name = kind === "team" ? `${teams.find((t) => t.id === id)?.name} team` : members.find((m) => m.id === id)?.name;
