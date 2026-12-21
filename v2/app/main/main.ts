@@ -2,7 +2,7 @@
 // in their own processes, and routes the interface's actions. It never opens the database.
 // First, so the environment and the clock are settled before any other module reads them.
 import { TEST_BUILD, testOffsetMs } from './testEnv.ts'
-import { BrowserWindow, Menu, MessageChannelMain, Notification, Tray, app, dialog, ipcMain, nativeImage, nativeTheme, powerMonitor, protocol, shell, utilityProcess, type UtilityProcess } from 'electron'
+import { BrowserWindow, Menu, MessageChannelMain, Notification, Tray, app, dialog, ipcMain, nativeImage, nativeTheme, powerMonitor, protocol, session, shell, utilityProcess, type UtilityProcess } from 'electron'
 import { execFile } from 'node:child_process'
 import { once } from 'node:events'
 import { existsSync } from 'node:fs'
@@ -557,6 +557,8 @@ app.on('before-quit', (e) => {
 })
 
 app.whenReady().then(() => {
+  // Chromium can download a dictionary even when spelling is disabled in every window.
+  session.defaultSession.setSpellCheckerLanguages([])
   nativeTheme.themeSource = prefs.appearance
   protocol.handle('daylens-icon', async (req) => {
     if (work && !work.member) return new Response(null, { status: 404 })
