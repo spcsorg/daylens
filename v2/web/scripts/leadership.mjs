@@ -30,7 +30,7 @@ const lead = "Diane Ingabire", partner = "Paul Mwangi";
 const button = (area, name) => area.getByRole("button", { name, exact: typeof name === "string" });
 async function shot(page, slug, check = true) {
   await page.evaluate(() => document.fonts.ready);
-  const overflow = await page.evaluate(() => Array.from(document.querySelectorAll("html, .window, .main, .main > .scroll, .main > .header .title, .main > .header .subhead, .dialog, .approval-queue, .approval-review, .report-body, #report-ask"))
+  const overflow = await page.evaluate(() => Array.from(document.querySelectorAll("html, .window, .main, .main > .scroll, .main > .header .title, .main > .header .subhead, .dialog, .approval-queue, .approval-review, .report-body, .report-table, #report-ask"))
     .filter(el => el.clientWidth && el.scrollWidth > el.clientWidth + 1).map(el => [el.className, el.clientWidth, el.scrollWidth]));
   const name = `${page.viewportSize().width === 390 ? "phone" : "desktop"}-${slug}`;
   await page.screenshot({ path: join(out, name + ".png"), animations: "disabled" });
