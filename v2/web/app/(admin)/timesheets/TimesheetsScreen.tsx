@@ -12,7 +12,7 @@ import { inTab, sentAt, timesheetFlags, type Tab } from "@/lib/tables";
 import { Dialog, Field, ToastView, useToast, type Toast } from "../../ui/controls";
 import { ExportButtons } from "../../ui/ExportButtons";
 import { Icon } from "../../ui/Icon";
-import { Empty, Steps } from "../../ui/parts";
+import { Header, Steps } from "../../ui/parts";
 import { approve, reopen, sendBack, sendOdoo, type Result } from "./actions";
 import { reviewRows, statuses, tabs } from "./queue";
 import "./approvals.css";
@@ -75,82 +75,85 @@ export function TimesheetsScreen({ queue, review, problem, tab, week, timeZone, 
     });
 
   return (
-    <div className="approvals" data-open={explicit && !!review}>
-      <section className="approval-queue" aria-label="Weekly approvals">
-        <div className="approval-head">
-          <div className="grow">
-            <h1 className="title">Approvals</h1>
-            <p className="subhead">Week of {dayOfMonth(week.from)} {monthName(week.from)}</p>
-            <p className="subhead">Due {weekdayShort(dueDay)} {shortDate(dueDay)}, {clock(queue.due, timeZone)}</p>
+    <div className="approvals">
+      <Header title="Approvals" sub={`Week of ${dayOfMonth(week.from)} ${monthName(week.from)} · due ${weekdayName(dueDay)} ${dayOfMonth(dueDay)} ${monthName(dueDay)}, ${clock(queue.due, timeZone)}`}>
+        <Steps earlier={link({ date: week.earlier })} later={week.later && link({ date: week.later })} />
+        {teams && <ExportButtons table="timesheets" params={{ date: week.from, team: teamId, tab }} />}
+      </Header>
+      <div className="approval-split">
+        <section className="approval-queue" aria-label="Weekly approvals">
+          <h2 className="approval-next">Up next</h2>
+          <div className="approval-filters">
+            <select className="field small" aria-label="Status" value={tab} onChange={(e) => router.push(link({ tab: e.target.value }))}>
+              <option value="all">All statuses</option>
+              {tabs.map((key) => <option key={key} value={key}>{statuses[key]} ({queue.people.filter((r) => inTab(key, r)).length})</option>)}
+            </select>
+            {teams && <select className="field small" aria-label="Team" value={teamId ?? ""} onChange={(e) => router.push(link({ team: e.target.value }))}>
+              <option value="">All teams</option>
+              {teams.map((team) => <option key={team.id} value={team.id}>{team.name}</option>)}
+            </select>}
           </div>
-          <Steps earlier={link({ date: week.earlier })} later={week.later && link({ date: week.later })} />
-        </div>
-        <div className="approval-filters">
-          <select aria-label="Status" value={tab} onChange={(e) => router.push(link({ tab: e.target.value }))}>
-            <option value="all">All statuses</option>
-            {tabs.map((key) => <option key={key} value={key}>{statuses[key]} ({queue.people.filter((r) => inTab(key, r)).length})</option>)}
-          </select>
-          {teams && <select aria-label="Team" value={teamId ?? ""} onChange={(e) => router.push(link({ team: e.target.value }))}>
-            <option value="">All teams</option>
-            {teams.map((team) => <option key={team.id} value={team.id}>{team.name}</option>)}
-          </select>}
-        </div>
-        {picking && <div className="approval-bulk">
-          <label><input type="checkbox" checked={all} disabled={busy}
-            onChange={() => setPicked(all ? new Map() : new Map(selectable.map((s) => [s.id, s.version])))} />Select all</label>
-          <button className="btn primary small" type="button" disabled={!selected.length || busy} onClick={bulk}>Approve {selected.length || ""}</button>
-        </div>}
-        {problem && <div className="notice problem" role="alert">{problem}</div>}
-        <div className="approval-rows">
-          {rows.map((r) => {
-            const sheet = r.sheet;
-            const active = !!sheet && sheet.id === review?.id;
-            const content = <>
-              <span className="avatar" aria-hidden="true">{initials(r.name)}</span>
-              <span className="grow">
-                <b>{r.name}</b>
-                <small>{sheet ? duration(r.hours) : "No timesheet"}{r.late && <> · <span className="approval-late">Late</span></>}</small>
-              </span>
-              <span className={`approval-state ${r.status}`}>{r.status === "draft" ? "Draft" : statuses[r.status]}</span>
-            </>;
-            const href = sheet ? link({ sheet: sheet.id }) : teams ? `/people/${r.memberId}?range=week&date=${week.from}` : null;
-            return (
-              <div key={r.memberId} className="approval-entry" data-active={active}>
-                {picking && sheet && r.status === "submitted" && <input type="checkbox" aria-label={`Select ${r.name}`}
-                  checked={picked.get(sheet.id) === sheet.version} disabled={busy} onChange={(e) => {
-                    const next = new Map(picked);
-                    if (e.target.checked) next.set(sheet.id, sheet.version);
-                    else next.delete(sheet.id);
-                    setPicked(next);
-                  }} />}
-                {href ? <Link className="approval-person" aria-current={active ? "page" : undefined} href={href} scroll={false} prefetch={false}>{content}</Link>
-                  : <div className="approval-person">{content}</div>}
-              </div>
-            );
-          })}
-          {!rows.length && <Empty lede="No timesheets here" line={queue.people.length ? "Try another status or week." : teams ? "Try another team." : "No one has sent you a timesheet for this week."} />}
-        </div>
-        {earlier && <Link className="approval-earlier" href={link({ date: earlier.weekStart, tab: null })}>
-          {elsewhere} waiting in other weeks · Open {shortDate(earlier.weekStart)}
-        </Link>}
-        <div className="approval-footer">
-          {!!selectable.length && <button type="button" className="btn quiet small" disabled={busy} onClick={() => {
-            setPicking(!picking);
-            setPicked(new Map());
-          }}>{picking ? "Cancel" : "Select"}</button>}
-          <span className="grow" />
-          {odoo && <button type="button" className="btn secondary small approval-odoo" disabled={busy || !queue.people.some((r) => inTab("approved", r))}
-            onClick={() => setSending(true)}>Send to Odoo</button>}
-          {teams && <ExportButtons table="timesheets" params={{ date: week.from, team: teamId, tab }} />}
-        </div>
-      </section>
-      {review && row ? (
-        <Review key={review.id + review.version} review={review} row={row} admin={!!teams} timeZone={timeZone} onClose={close} notify={notify} />
-      ) : (
-        <section className="approval-review">
-          <Empty lede="Nothing to review" line={problem || "Submitted weeks will appear here."} />
+          {picking && <div className="approval-bulk">
+            <label><input type="checkbox" checked={all} disabled={busy}
+              onChange={() => setPicked(all ? new Map() : new Map(selectable.map((s) => [s.id, s.version])))} />Select all</label>
+            <button className="btn primary small" type="button" disabled={!selected.length || busy} onClick={bulk}>Approve {selected.length || ""}</button>
+          </div>}
+          {problem && <div className="notice problem" role="alert">{problem}</div>}
+          <div className="approval-rows">
+            {rows.map((r) => {
+              const sheet = r.sheet;
+              const active = !!sheet && sheet.id === review?.id;
+              const waiting = r.status === "submitted";
+              const content = <>
+                <span className="avatar" aria-hidden="true">{initials(r.name)}</span>
+                <span className="grow">
+                  <b>{r.name}</b>
+                  <small>
+                    {sheet ? duration(r.hours) : "No timesheet"}
+                    {!waiting && ` · ${r.status === "draft" ? "Draft" : statuses[r.status]}`}
+                    {r.late && <> · <span className="approval-late">Late</span></>}
+                  </small>
+                </span>
+                {waiting && <span className="approval-dot" role="img" aria-label="To review" />}
+              </>;
+              const href = sheet ? link({ sheet: sheet.id }) : teams ? `/people/${r.memberId}?range=week&date=${week.from}` : null;
+              return (
+                <div key={r.memberId} className="approval-entry" data-active={active}>
+                  {picking && sheet && waiting && <input type="checkbox" aria-label={`Select ${r.name}`}
+                    checked={picked.get(sheet.id) === sheet.version} disabled={busy} onChange={(e) => {
+                      const next = new Map(picked);
+                      if (e.target.checked) next.set(sheet.id, sheet.version);
+                      else next.delete(sheet.id);
+                      setPicked(next);
+                    }} />}
+                  {href ? <Link className="approval-person" aria-current={active ? "page" : undefined} href={href} scroll={false} prefetch={false}>{content}</Link>
+                    : <div className="approval-person">{content}</div>}
+                </div>
+              );
+            })}
+            {!rows.length && <p className="empty">{queue.people.length ? "No timesheets match these filters." : teams ? "No one is in this team yet." : "No one has sent you a timesheet for this week."}</p>}
+          </div>
+          {earlier && <Link className="approval-earlier" href={link({ date: earlier.weekStart, tab: null })}>
+            {elsewhere} waiting in other weeks · Open {shortDate(earlier.weekStart)}
+          </Link>}
+          {(!!selectable.length || odoo) && <div className="approval-footer">
+            {!!selectable.length && <button type="button" className="btn quiet small" disabled={busy} onClick={() => {
+              setPicking(!picking);
+              setPicked(new Map());
+            }}>{picking ? "Cancel" : "Select"}</button>}
+            <span className="grow" />
+            {odoo && <button type="button" className="btn secondary small" disabled={busy || !queue.people.some((r) => inTab("approved", r))}
+              onClick={() => setSending(true)}>Send to Odoo</button>}
+          </div>}
         </section>
-      )}
+        {review && row ? (
+          <Review key={review.id + review.version} review={review} row={row} admin={!!teams} timeZone={timeZone} onClose={close} notify={notify} />
+        ) : (
+          <section className="approval-review">
+            <p className="empty">{problem || "Nothing to review this week."}</p>
+          </section>
+        )}
+      </div>
       {sending && <OdooDialog weekStart={week.from} teamId={teamId} onClose={() => setSending(false)} />}
       <ToastView toast={toast} />
     </div>
@@ -212,30 +215,24 @@ function Review({ review, row, admin, timeZone, onClose, notify }: {
 
   return (
     <section className="approval-review" aria-label="Week details">
-      <button className="approval-back" type="button" onClick={onClose}><Icon name="chevron-left" />Approvals</button>
       <div className="approval-head">
         <div className="grow">
           <h2>{review.member.name}</h2>
-          <p className="subhead">{duration(tracked)} recorded · {duration(row.billableHours)} billable · {clients} {clients === 1 ? "client" : "clients"}</p>
+          <p>{duration(tracked)} recorded · {row.billableHours ? `${duration(row.billableHours)} billable` : "none billable"} · {clients} {clients === 1 ? "client" : "clients"}</p>
         </div>
+        {admin && <Link className="btn quiet small" href="/reports?ask=1">Ask Daylens</Link>}
         {review.status === "submitted" && <>
           <button type="button" className="btn secondary small" disabled={busy} onClick={() => setStep("send-back")}>Send back</button>
           <button type="button" className="btn primary small" disabled={busy} aria-busy={busy} onClick={doApprove}>Approve week</button>
         </>}
         {admin && review.status === "approved" && <button type="button" className="btn secondary small" onClick={() => setStep("reopen")}>Reopen</button>}
-        {admin && <Link className="btn small approval-ask" href="/reports?ask=1">
-          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" aria-hidden="true">
-            <path d="M5 13.3 2 14l.8-3A6 6 0 1 1 5 13.3Z" />
-          </svg>
-          Ask Daylens
-        </Link>}
       </div>
-      {!review.rows.length ? <p className="muted">No hours on it yet.</p> : (
+      {!review.rows.length ? <p className="empty">No hours on it yet.</p> : (
         <div className="approval-grid" role="region" aria-label="Hours by client and day" tabIndex={0}>
           <table className="table">
             <thead>
               <tr>
-                <th>Client</th>
+                <th>Client and project</th>
                 {review.days.map((d) => <th key={d}>{weekdayShort(d)} {dayOfMonth(d)}</th>)}
                 <th>Total</th>
               </tr>
@@ -245,8 +242,10 @@ function Review({ review, row, admin, timeZone, onClose, notify }: {
                 <tr key={r.projectId}>
                   <th scope="row">
                     {r.project.clientName}
-                    <small>{r.project.name}</small>
-                    {!!r.descriptions.length && <details><summary>Notes</summary>{r.descriptions.join(" · ")}</details>}
+                    <small>
+                      {r.project.name}
+                      {!!r.descriptions.length && <details><summary>{r.descriptions.length} {r.descriptions.length === 1 ? "note" : "notes"}</summary>{r.descriptions.join(" · ")}</details>}
+                    </small>
                   </th>
                   {r.hours.map((h, i) => <td key={i}>{h ? duration(h) : "–"}</td>)}
                   <td>{duration(r.total)}</td>
@@ -260,7 +259,7 @@ function Review({ review, row, admin, timeZone, onClose, notify }: {
                 <td>{duration(total)}</td>
               </tr>
               <tr>
-                <th scope="row">Tracked by Daylens</th>
+                <th scope="row">Recorded by Daylens</th>
                 {review.tracked.map((h, i) => <td key={i}>{h ? duration(h) : "–"}</td>)}
                 <td>{duration(tracked)}</td>
               </tr>
@@ -279,8 +278,8 @@ function Review({ review, row, admin, timeZone, onClose, notify }: {
       {review.status === "draft" && <p className="notice">{name} hasn’t sent it yet.</p>}
       {!!flags.length && <p className="notice">{flags.join(" · ")}</p>}
       <div className="approval-meta">
-        <span>{[row.teams.join(", "), row.sheet?.submittedAt ? "Sent " + sentAt(row, timeZone) : ""].filter(Boolean).join(" · ")}</span>
-        {admin && <Link className="btn quiet small" href={`/people/${review.member.id}?range=week&date=${review.weekStart}`}>
+        <span>{[row.teams.join(", "), row.sheet?.submittedAt ? "sent " + sentAt(row, timeZone) : ""].filter(Boolean).join(" · ")}</span>
+        {admin && <Link className="approval-open" href={`/people/${review.member.id}?range=week&date=${review.weekStart}`}>
           Open {name}’s week <Icon name="arrow-right" />
         </Link>}
       </div>

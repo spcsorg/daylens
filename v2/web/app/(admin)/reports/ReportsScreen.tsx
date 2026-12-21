@@ -6,7 +6,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { replayAsk, type Answer } from "@/lib/data/askReports";
 import type { AttributionShares, Reports } from "@/lib/data/reports";
 import { addDays, mondayOf } from "@/lib/domain/time";
-import { dayOfMonth, hrs, initials, roundHours, shortDate } from "@/lib/format";
+import { dayOfMonth, dayRange, hoursText, hrs, initials, roundHours, shortDate } from "@/lib/format";
 import { webEvent } from "@/lib/productEvents";
 import { Icon } from "../../ui/Icon";
 import { Header } from "../../ui/parts";
@@ -17,25 +17,22 @@ import "./reports.css";
 type Props = { data: Reports; now: string; team?: string; client?: string; initialAsk: boolean };
 const billable = (p: { seconds: number; billableSeconds: number }) => p.seconds ? Math.round(100 * p.billableSeconds / p.seconds) : null;
 const share = (n: number | null) => n === null ? "No hours" : n + "%";
-const growth = (n: number, old: number) => old ? Math.round(100 * (n - old) / old) : n ? null : 0;
 
-function weekLabel(from: string, to = addDays(from, 6)) {
-  if (from === to) return shortDate(from);
+function weekLabel(from: string) {
+  const to = addDays(from, 6);
   return (from.slice(0, 7) === to.slice(0, 7) ? dayOfMonth(from) : shortDate(from)) + "–" + shortDate(to);
 }
 
-function Metric({ label, value, previous, last, change, unit = "", lower = false }: {
-  label: string; value: string; previous: string; last: string; change: number | null; unit?: string; lower?: boolean;
-}) {
+/** A stat with its unit muted after the number, and last week's figure under it. Only the billable share shows its change. */
+function Metric({ label, value, unit, previous, last, points }: { label: string; value: string; unit?: string; previous: string; last: string; points?: number | null }) {
   return (
-    <div className="report-card metric">
-      <h2>{label}</h2><strong>{value}</strong>
-      <div>
-        {change !== null && <span data-good={change !== 0 && (lower ? change < 0 : change > 0)}>
-          {change > 0 ? "↑ " : change < 0 ? "↓ " : ""}{Math.abs(change)}{unit}
-        </span>}
-        {last} {previous}
-      </div>
+    <div className="metric">
+      <h2>{label}</h2>
+      <strong>
+        {value}{unit && <small>{unit}</small>}
+        {!!points && <span data-good={points > 0}>{points > 0 ? "↑" : "↓"} {Math.abs(points)} pt{Math.abs(points) === 1 ? "" : "s"}</span>}
+      </strong>
+      <div>{last} {previous}</div>
     </div>
   );
 }
@@ -58,8 +55,7 @@ function AnswerView({ answer, last }: { answer: Answer; last: string }) {
   if (!metric && !rows?.length) return null;
   return (
     <div className="report-answer">
-      {metric && <Metric label={metric.name} value={hrs(metric.seconds)} previous={hrs(metric.previousSeconds)} last={last}
-        change={growth(metric.seconds, metric.previousSeconds)} unit="%" lower={answer.topic === "unattributed"} />}
+      {metric && <Metric label={metric.name} value={hoursText(metric.seconds)} unit="h" previous={hrs(metric.previousSeconds)} last={last} />}
       {!!rows?.length && (comparison ? (
         <div className="report-comparison">
           <table aria-label={`${dimension} comparison`}>
@@ -142,7 +138,7 @@ function Attribution({ data }: { data: Reports["attribution"] }) {
 
 function People({ data, last, sort, dir, onSort }: { data: Reports; last: string; sort: Sort; dir: string; onSort: (key: Sort) => void }) {
   return (
-    <section className="report-card report-people">
+    <section className="report-people">
       <h2>People</h2>
       <div className="report-table">
         <table aria-label="People">
@@ -165,7 +161,7 @@ function People({ data, last, sort, dir, onSort }: { data: Reports; last: string
           })}</tbody>
         </table>
       </div>
-      {!data.people.length && <p>No people match these filters.</p>}
+      {!data.people.length && <p>No one matches these filters.</p>}
     </section>
   );
 }
@@ -195,9 +191,9 @@ export function ReportsScreen({ data, now, team, client, initialAsk }: Props) {
     return "/reports?" + next;
   };
   const max = clients.reduce((n, c) => Math.max(n, c.seconds, c.previousSeconds), 1) * 1.04;
-  const count = people.length + (people.length === 1 ? " person" : " people");
   const teamName = data.teams.find((t) => t.id === team)?.name;
-  const sub = [data.orgName, count, teamName, client && (clients[0]?.name ?? "Filtered client")].filter(Boolean).join(" · ");
+  const thisWeek = weekStart === mondayOf(now);
+  const sub = [dayRange(weekStart, addDays(weekStart, 6)) + (thisWeek ? ", so far" : ""), teamName, client && (clients[0]?.name ?? "Filtered client")].filter(Boolean).join(" · ");
   const pct = billable(current), lastPct = billable(previous);
 
   useEffect(() => { void webEvent("reports_opened"); }, []);
@@ -249,19 +245,19 @@ export function ReportsScreen({ data, now, team, client, initialAsk }: Props) {
     }}>
       <div className="report-body">
         <Header title="Reports" sub={sub}>
-          <button className="btn small report-dates" popoverTarget="report-filters" aria-label="Choose week and filters">
-            {weekLabel(weekStart)} <span>vs {weekLabel(previousWeekStart, previousThrough)}</span> <Icon name="chevron-down" size={12} />
+          <button className="btn secondary small" popoverTarget="report-filters" aria-label="Choose week and filters">
+            {thisWeek ? "This week" : weekStart === addDays(mondayOf(now), -7) ? "Last week" : weekLabel(weekStart)} <Icon name="chevron-down" size={12} />
           </button>
-          {(["csv", "pdf"] as const).map(format => <button key={format} className="btn small report-export" disabled={exporting}
-            aria-label={`Export ${format.toUpperCase()}`} aria-busy={exporting} onClick={() => exportReport(format)}>
-            <Icon name="download" />{format.toUpperCase()}
-          </button>)}
-          <button ref={askButton} className="btn small" aria-expanded={open} aria-controls="report-ask" onClick={toggleAsk}>
-            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" aria-hidden="true">
-              <path d="M5 13.3 2 14l.8-3A6 6 0 1 1 5 13.3Z" />
-            </svg>
-            Ask Daylens
+          <button className="btn secondary small" popoverTarget="report-export" disabled={exporting} aria-busy={exporting}>
+            <Icon name="download" />Export
           </button>
+          <div id="report-export" popover="auto" role="menu" aria-label="Export">
+            {(["csv", "pdf"] as const).map(format => <button key={format} type="button" className="menu-item" role="menuitem" onClick={(e) => {
+              e.currentTarget.parentElement?.hidePopover();
+              void exportReport(format);
+            }}>{format.toUpperCase()}</button>)}
+          </div>
+          <button ref={askButton} className="btn quiet small" aria-expanded={open} aria-controls="report-ask" onClick={toggleAsk}>Ask Daylens</button>
         </Header>
         {failed && <p className="notice problem" role="alert">Daylens couldn’t export this report. Check your connection and try again.</p>}
         <form id="report-filters" popover="auto" action="/reports" aria-label="Report filters">
@@ -280,28 +276,24 @@ export function ReportsScreen({ data, now, team, client, initialAsk }: Props) {
         </form>
         {(client || team) && <Link className="clear-report" href={`/reports?date=${weekStart}`}>Clear filters <Icon name="x" /></Link>}
         <div className="report-metrics">
-          <Metric label="Hours recorded" value={hrs(current.seconds)} previous={hrs(previous.seconds)} last={last} change={growth(current.seconds, previous.seconds)} unit="%" />
-          <Metric label="Billable" value={share(pct)} previous={share(lastPct)} last={last} change={pct === null || lastPct === null ? null : pct - lastPct} unit=" pts" />
-          <Metric label="Weeks approved" value={`${current.approved} of ${people.length}`} previous={String(previous.approved)} last="Last week" change={current.approved - previous.approved} />
-          <Metric label="No client" value={hrs(current.unattributedSeconds)} previous={hrs(previous.unattributedSeconds)} last={last} change={growth(current.unattributedSeconds, previous.unattributedSeconds)} unit="%" lower />
+          <Metric label="Hours recorded" value={hoursText(current.seconds)} unit="h" previous={hrs(previous.seconds)} last={last} />
+          <Metric label="Billable" value={pct === null ? "No hours" : String(pct)} unit={pct === null ? undefined : "%"} previous={share(lastPct)} last={last} points={pct === null || lastPct === null ? null : pct - lastPct} />
+          <Metric label="Weeks approved" value={String(current.approved)} unit={`of ${people.length}`} previous={String(previous.approved)} last="Last week" />
+          <Metric label="No client" value={hoursText(current.unattributedSeconds)} unit="h" previous={hrs(previous.unattributedSeconds)} last={last} />
         </div>
         <div className="report-grid">
-          <section className="report-card report-clients">
+          <section className="report-clients">
             <div className="report-key"><h2>Hours by client</h2><span>This week</span><span>{last}</span></div>
             <div className="report-bars">
-              {clients.map((row) => {
-                const change = growth(row.seconds, row.previousSeconds);
-                return (
-                  <Link key={row.id ?? "unattributed"} className="report-client" data-unattributed={!row.id} href={filterBy(row.id ?? "unattributed")}
-                    aria-label={`Filter by ${row.name}, ${hrs(row.seconds)} this week, ${hrs(row.previousSeconds)} ${last.toLowerCase()}`} title={`${last} ${hrs(row.previousSeconds)}`}>
-                    <span>{row.name}</span><b>{hrs(row.seconds)}</b>
-                    <small>{change === null ? "New" : `${change > 0 ? "+" : ""}${change}%`}</small>
-                    <Bar row={row} max={max} />
-                  </Link>
-                );
-              })}
+              {clients.map((row) => (
+                <Link key={row.id ?? "unattributed"} className="report-client" data-unattributed={!row.id} href={filterBy(row.id ?? "unattributed")}
+                  aria-label={`Filter by ${row.name}, ${hrs(row.seconds)} this week, ${hrs(row.previousSeconds)} ${last.toLowerCase()}`} title={`${last} ${hrs(row.previousSeconds)}`}>
+                  <span>{row.name}</span><b>{hrs(row.seconds)}</b>
+                  <Bar row={row} max={max} />
+                </Link>
+              ))}
             </div>
-            {!clients.length && <p>No hours recorded for these weeks.</p>}
+            {!clients.length && <p>No hours recorded this week.</p>}
           </section>
           <People data={data} last={last} sort={sort} dir={dir} onSort={(key) => {
             setDir(sort === key ? dir === "asc" ? "desc" : "asc" : key === "name" || key === "team" ? "asc" : "desc");
