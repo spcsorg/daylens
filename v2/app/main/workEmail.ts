@@ -4,7 +4,7 @@ import type { SyncConfig, SyncPayload, TimesheetDue } from '../shared/desktopSyn
 import { workPages, workServer, type WorkMember, type WorkPage } from '../shared/onboarding.ts'
 
 export type { WorkMember }
-type Reason = 'wrong' | 'expired' | 'network' | 'denied'
+type Reason = 'wrong' | 'expired' | 'network' | 'denied' | 'storage'
 
 export class WorkEmailError extends Error {
   readonly code: Reason
@@ -88,8 +88,13 @@ export function createWorkEmail({ publishableKey, server, vault, fetch: request 
   }
 
   function load(): Session | null {
+    let raw: string | null
     try {
-      const raw = vault.load()
+      raw = vault.load()
+    } catch {
+      throw new WorkEmailError('storage')
+    }
+    try {
       if (raw === null) return null
       const saved = JSON.parse(raw)
       requireValid(saved.issuer === issuer && saved.me === me && text(saved.token) && text(saved.session))
@@ -118,7 +123,7 @@ export function createWorkEmail({ publishableKey, server, vault, fetch: request 
     try {
       vault.save(JSON.stringify({ ...client, issuer, me }))
     } catch {
-      throw new WorkEmailError('denied')
+      throw new WorkEmailError('storage')
     }
     // Hand off only the sign-in or resume token. Each sync request still verifies membership on the server.
     if (typeof expected !== 'object') firstSync = { orgId: member.orgId, memberId: member.memberId, jwt, minted }
@@ -168,7 +173,7 @@ export function createWorkEmail({ publishableKey, server, vault, fetch: request 
         const client = load()
         return client ? (await authorize(client, id)).member : null
       } catch (e) {
-        if (id === generation && !(e instanceof WorkEmailError && e.code === 'network')) clear()
+        if (id === generation && !(e instanceof WorkEmailError && (e.code === 'network' || e.code === 'storage'))) clear()
         throw e
       }
     },
