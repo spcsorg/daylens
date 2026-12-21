@@ -38,12 +38,15 @@ it("requires a trusted site origin and both Clerk keys and leaves desktop routes
   for (const url of ["/api/desktop/me", "/api/desktop/sync"]) expect(unstable_doesMiddlewareMatch({ config, url })).toBe(false);
 });
 
-it("tells the browser never to show a page, an export or a desktop answer inside another site's frame", async () => {
+it("tells the browser never to show a page, an export or a desktop answer inside another site's frame, never to guess a file's type, and to keep to HTTPS", async () => {
   for (const path of ["/", "/sign-in", "/settings?tab=members", "/people/1/2", "/export/people", "/api/desktop/sync"]) {
     const { headers } = await unstable_getResponseFromNextConfig({ url: "https://work.example" + path, nextConfig });
     expect(headers.get("content-security-policy"), path).toBe("frame-ancestors 'none'");
     expect(headers.get("x-frame-options"), path).toBe("DENY");
+    expect(headers.get("x-content-type-options"), path).toBe("nosniff");
+    expect(headers.get("strict-transport-security"), path).toBe("max-age=31536000");
   }
+  expect(nextConfig.poweredByHeader).toBe(false);
 });
 
 it("sends only an email code and activates only a complete sign-in with six digits", async () => {

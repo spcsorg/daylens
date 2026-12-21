@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { sql } from "drizzle-orm";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { approveTimesheets, reopenTimesheet, ValidationError } from "@/lib/data";
 import { AccessError } from "@/lib/data/access";
 import { getOdoo, saveOdoo, sendToOdoo } from "@/lib/data/odoo";
@@ -83,6 +83,17 @@ describe("the Odoo connection", () => {
     expect(audit).toHaveLength(1);
     expect(audit[0]!.detail).toContain(odoo.url);
     expect(JSON.stringify(audit)).not.toContain(login.apiKey);
+  });
+
+  it("is never an address on the server's own machine when the dashboard is hosted", async () => {
+    vi.stubEnv("DAYLENS_WEB_URL", "https://work.example");
+    try {
+      const own = [odoo.url, odoo.url.replace("http:", "https:"), "https://localhost:8069", "https://app.localhost", "https://localhost.", "https://127.0.0.2",
+        "https://0.0.0.0", "https://[::1]:8069", "https://[::ffff:127.0.0.1]"];
+      for (const url of own) await expect(saveOdoo(as("Paul Mwangi"), { ...connection(), url }, env.db), url).rejects.toThrow(/its own server/);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it("doesn't follow a redirect, so the key goes only to the address the owner typed", async () => {
