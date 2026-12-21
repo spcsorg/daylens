@@ -23,7 +23,7 @@ Every promise the product makes has an automated test that fails if the promise 
 | Deletion reaches everything | Delete a source and a range; assert observations, hours, search, Ask answers and day notes no longer contain it, and a re-import does not bring it back |
 | A correction wins | Correct an hour, trigger a rewrite, reopen every screen and the MCP server; assert the correction is shown everywhere; undo restores the previous text |
 | Pause is exact | Pause for one hour; assert no observations for that hour and capture resumes after |
-| Nothing said in an agent session is stored | Read Claude Code and Codex logs whose prompts, replies and command output carry unique canary text; assert it appears nowhere in the database, search, logs or diagnostics |
+| Nothing said in an agent session is stored | Read invented Claude Code and Codex logs through the live reader and the production startup worker. Require session, turn and user-act metadata from both agents and a successful worker merge without live replay. Check that text canaries appear nowhere in the staging database and WAL before merge, the live database and WAL after merge, Search, logs or diagnostics. |
 | Screen and audio are opt-in | With both off, assert no screenshots, audio or transcripts exist; turn screen on, show a private window, an excluded app and a paused span with canary text; assert none of it appears anywhere |
 | Nothing is sent with AI off | Turn AI off; assert no network calls to any AI provider |
 | Usage is consistent | Use AI answers; assert the same count in Ask, Settings and the billing service |

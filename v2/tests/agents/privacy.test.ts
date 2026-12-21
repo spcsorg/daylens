@@ -1,11 +1,12 @@
-import { test } from 'node:test'
+import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { appendFileSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
+import { backfill, type BackfillResult } from '../../capture/agents/backfill.ts'
 import { ClaudeParser } from '../../capture/agents/claude.ts'
 import { CodexParser } from '../../capture/agents/codex.ts'
 import { AgentReader, homeRoots } from '../../capture/agents/reader.ts'
-import { AgentStore } from '../../capture/agents/store.ts'
+import { AgentStore, STAGING_FILE } from '../../capture/agents/store.ts'
 import { DB_FILE, Store } from '../../capture/store.ts'
 import { Reader } from '../../retrieval/reader.ts'
 import { search } from '../../retrieval/search.ts'
@@ -24,7 +25,16 @@ const CANARIES = {
   codexOutput: 'CANARY-codex-output-77ee',
 }
 
-test('no prompt, reply, title or tool output reaches the database, search, logs or diagnostics', async (t) => {
+test('the live agent reader keeps session text out of the database, search, logs and diagnostics', (t) => checkSessionPrivacy(t, false))
+test('the startup agent backfill keeps session text out of staging, the live database, search, logs and diagnostics', (t) => checkSessionPrivacy(t, true))
+
+function checkBytes(file: string, bytes: Buffer): void {
+  for (const [what, canary] of Object.entries(CANARIES)) {
+    assert.ok(!bytes.includes(canary) && !bytes.includes(canary, 0, 'utf16le'), `${what} leaked into ${file}`)
+  }
+}
+
+async function checkSessionPrivacy(t: TestContext, useStartupWorker: boolean): Promise<void> {
   const home = tmp()
   const r = rig()
   const { dir: data, store } = r
@@ -67,36 +77,86 @@ test('no prompt, reply, title or tool output reaches the database, search, logs 
       `{${CANARIES.codexOutput}`,
     ].join('\n') + '\n',
   )
+  const startup: { result?: BackfillResult; staging?: Map<string, Buffer> } = {}
+  if (useStartupWorker) {
+    const prepare = store.database.prepare.bind(store.database)
+    t.mock.method(store.database, 'prepare', (sql: string) => {
+      // The worker has committed its last slice but still holds the WAL open when the merge attaches staging.
+      if (sql === 'ATTACH DATABASE ? AS staging') {
+        startup.staging = new Map(readdirSync(data).filter((f) => f.startsWith(STAGING_FILE)).map((f) => [f, readFileSync(path.join(data, f))]))
+      }
+      return prepare(sql)
+    })
+  }
   const logs: string[] = []
-  const agentStore = new AgentStore(store.database)
-  const reader = new AgentReader(agentStore, homeRoots(home, {}), { reconcileMs: 3_600_000, log: (message) => logs.push(message) })
-  await reader.start()
-  await reader.stop()
-  assert.ok((store.query<{ n: number }>('SELECT count(*) AS n FROM agent_events')[0]!.n) >= 3, 'the acts themselves were recorded')
+  const log = (message: string) => logs.push(`${message}\n`)
+  const policy = r.storage.agentPolicy()
+  const agentStore = Object.assign(new AgentStore(store.database), policy)
+  const reader = new AgentReader(agentStore, homeRoots(home, {}), {
+    reconcileMs: 3_600_000,
+    followUpMs: 3_600_000,
+    log,
+    ...(useStartupWorker ? { backfill: async (roots) => (startup.result = await backfill(store.database, data, roots, log, undefined, undefined, policy)).merged } : {}),
+  })
+  const streams = [process.stdout, process.stderr].map((stream) => {
+    const write = stream.write
+    return t.mock.method(stream, 'write', (chunk: string | Uint8Array, ...args: unknown[]) => {
+      logs.push(typeof chunk === 'string' ? chunk : Buffer.from(chunk).toString())
+      return Reflect.apply(write, stream, [chunk, ...args])
+    })
+  })
+  try {
+    await reader.start()
+  } finally {
+    try { await reader.stop() } finally { for (const stream of streams) stream.mock.restore() }
+  }
+  if (useStartupWorker) {
+    const { result, staging } = startup
+    assert.equal(result?.merged, true, 'startup must merge staging')
+    assert.equal(result.children, 1, 'startup must use the backfill worker')
+    assert.ok(result.child?.entrypoint?.endsWith(path.join('capture', 'agents', 'backfillMain.js')), 'the production worker must reply')
+    assert.equal(result.child?.files_read, 2, 'the worker must read both logs')
+    assert.equal(reader.stats.lines, 0, 'the live reader must not replay either log')
+    assert.ok(staging?.get(STAGING_FILE)?.length, 'the staging database must exist at merge')
+    assert.ok(staging.get(`${STAGING_FILE}-wal`)?.length, 'the staging WAL must exist at merge')
+    for (const session of [c.session, x.id]) {
+      assert.ok([...staging.values()].some((bytes) => bytes.includes(session)), 'each fixture session must reach staging')
+    }
+    for (const [file, bytes] of staging) checkBytes(file, bytes)
+    assert.ok(!readdirSync(data).some((f) => f.startsWith(STAGING_FILE)), 'the staging files must be removed after merge')
+  }
+  const sessions = [{ agent: 'claude_code', session_id: c.session }, { agent: 'codex', session_id: x.id }]
+  assert.deepEqual(store.query('SELECT agent, session_id, project_dir, branch FROM agent_sessions ORDER BY agent'), [
+    { ...sessions[0], project_dir: c.cwd, branch: 'main' },
+    { ...sessions[1], project_dir: x.cwd, branch: 'main' },
+  ])
+  assert.deepEqual(store.query("SELECT DISTINCT agent, session_id FROM agent_turns WHERE end_state = 'completed' ORDER BY agent"), sessions)
+  assert.deepEqual(store.query("SELECT DISTINCT agent, session_id FROM agent_events WHERE kind = 'user' ORDER BY agent"), sessions)
   const diagnostics = agentStore.health()
-  assert.ok(diagnostics.some((entry) => entry.agent === 'codex' && entry.reason === 'unreadable_lines'))
+  const degraded = diagnostics.find((entry) => entry.agent === 'codex' && entry.state === 'degraded' && entry.reason === 'unreadable_lines')
+  assert.ok(degraded?.detail, 'the malformed Codex record must produce diagnostics')
+  assert.equal(JSON.parse(degraded.detail).bad, 1)
   const finder = Reader.open(path.join(data, DB_FILE))
   try {
     assert.equal(search(finder, 'Apricot', { perGroup: 5 }).windows[0]?.title, 'Apricot order notes')
     for (const canary of Object.values(CANARIES)) {
       const { pages, files, windows, hours } = search(finder, canary, { perGroup: 5 })
       assert.deepEqual([pages, files, windows, hours].flat(), [], `${canary} is searchable`)
-      assert.equal(logs.join('\n').includes(canary), false, `${canary} leaked into logs`)
+      assert.equal(logs.join('').includes(canary), false, `${canary} leaked into logs`)
       assert.equal(JSON.stringify(diagnostics).includes(canary), false, `${canary} leaked into diagnostics`)
     }
   } finally {
     finder.close()
   }
   const check = () => {
-    for (const f of readdirSync(data)) {
-      const bytes = readFileSync(path.join(data, f))
-      for (const [what, canary] of Object.entries(CANARIES)) assert.equal(bytes.includes(canary), false, `${what} leaked into ${f}`)
-    }
+    assert.ok(readdirSync(data).includes(DB_FILE), 'the live database must exist')
+    for (const f of readdirSync(data)) checkBytes(f, readFileSync(path.join(data, f)))
   }
+  assert.ok(statSync(path.join(data, `${DB_FILE}-wal`)).size, 'the live WAL must exist before closing')
   check()
   r.close()
   check()
-})
+}
 
 test('tool output is never parsed: tool result lines are recognized from their first bytes', () => {
   const c = claudeCtx()
