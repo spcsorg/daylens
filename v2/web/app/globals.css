@@ -1,6 +1,7 @@
 /* V2's tokens and fonts, shared with the desktop app; the classes below follow the admin prototype and V2's stylesheets. */
 @import "../../app/renderer/src/styles/tokens.css";
 @import "../../app/renderer/src/styles/enterprise.css";
+@import "../../app/renderer/src/screens/today/hour-card.css";
 
 * { box-sizing: border-box; }
 html, body { height: 100%; margin: 0; }
@@ -217,6 +218,28 @@ a.stat:hover { background: var(--bg-hover); }
 .week-block { position: absolute; left: 4px; right: 4px; padding: var(--space-6) var(--space-8); border-radius: var(--radius-sm); background: var(--block); border-left: 3px solid var(--work-other); font: var(--caption-strong); text-align: left; overflow: hidden; }
 .week-block:hover { background: var(--sel); }
 .week-block.none { background: transparent; border: 1px solid var(--line-strong); }
+.week-block[aria-expanded="true"] { background: var(--sel); box-shadow: inset 0 0 0 1.5px var(--ent-action); }
+
+/* The hour card (the desktop's hour-card.css) with what the web adds: the client line, the parts, and on a phone a
+   bottom sheet over the Scrim that rises in 240 ms and falls in 200 ms. */
+.hour-card-work .swatch { border-radius: 50%; }
+.hour-card-work { display: flex; align-items: center; gap: 6px; margin-top: 6px; font: var(--ent-caption); color: var(--ent-secondary); }
+.hour-card-part { display: flex; align-items: center; gap: 12px; padding: 6px 0; }
+.hour-card-part .app-icon, .hour-card-head .app-icon { width: 20px; height: 20px; border-radius: 6px; flex: none; }
+.hour-card-part-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.hour-card-part-text span, .hour-card-part-text small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hour-card-part-text small { font: var(--ent-caption); color: var(--ent-muted); }
+.hour-card-part-length { font: var(--ent-body); color: var(--ent-secondary); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.hour-card-parts { margin: 0; }
+.hour-scrim { position: fixed; inset: 0; z-index: 11; background: var(--scrim); animation: hour-scrim-in 240ms var(--ent-spring); }
+.hour-scrim[data-closing] { animation: hour-scrim-out 200ms var(--ent-spring) forwards; }
+.hour-card[data-sheet] { left: 0; right: 0; bottom: 0; top: auto; width: auto; max-height: 85dvh; padding: 8px 16px calc(16px + env(safe-area-inset-bottom)); border-width: 1px 0 0; border-radius: 14px 14px 0 0; box-shadow: var(--ent-shadow-modal); animation: hour-sheet-in 240ms var(--ent-spring); }
+.hour-card[data-sheet][data-closing] { animation: hour-sheet-out 200ms var(--ent-spring) forwards; }
+.hour-card-grabber { align-self: center; width: 36px; height: 5px; border-radius: 3px; background: var(--ent-border); }
+@keyframes hour-scrim-in { from { opacity: 0; } }
+@keyframes hour-scrim-out { to { opacity: 0; } }
+@keyframes hour-sheet-in { from { transform: translateY(100%); } }
+@keyframes hour-sheet-out { to { transform: translateY(100%); } }
 .month-head { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); font: var(--caption); color: var(--text-3); }
 .month-head div { padding: 0 8px 6px; }
 .month { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); border-top: 1px solid var(--line); border-left: 1px solid var(--line); }

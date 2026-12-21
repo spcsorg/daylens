@@ -21,7 +21,7 @@ vi.mock("@/lib/data", () => ({
     totals: { seconds: 3 * 3600, billableSeconds: 0, withProjectSeconds: 0, coverage: null, outsideCoreSeconds: 0, idleSeconds: 0 },
     byProject: [{ projectId: null, seconds: 3 * 3600 }],
     days: (extra.week ?? week).map((date) => ({ date, seconds: (worked.has(date) ? 3600 : 0) + (extra.days[date] ?? 0), topProjectId: null })),
-    entries: [...[...worked].map((date) => ({ kind: "work", start: at(date, 9), end: at(date, 10), label: `Audit file on ${date}`, projectId: null })), ...extra.entries],
+    entries: [...[...worked].map((date) => ({ kind: "work", start: at(date, 9), end: at(date, 10), label: `Audit file on ${date}`, projectId: null, parts: [] })), ...extra.entries],
     firstSeen: null, lastSeen: null, apps: [], sites: [], documents: [], timesheet: null,
   }),
 }));
@@ -44,16 +44,16 @@ afterEach(() => {
 });
 
 it("leaves out a Sunday whose only time is a Saturday block running past midnight, since the block draws on Saturday", async () => {
-  extra.entries = [{ kind: "work", start: at("2026-12-19", 23), end: at("2026-12-20", 1), label: "Late filing", projectId: null }];
+  extra.entries = [{ kind: "work", start: at("2026-12-19", 23), end: at("2026-12-20", 1), label: "Late filing", projectId: null, parts: [] }];
   extra.days = { "2026-12-20": 3600 };
   expect(heads(await render())).toEqual(["Mon 14", "Tue 15", "Wed 16", "Thu 17", "Fri 18", "Sat 19"]);
 });
 
 it("stretches the hours to fit a week's earliest and latest blocks, so none draws outside the grid", async () => {
   extra.entries = [
-    { kind: "work", start: at("2026-12-14", 6.5), end: at("2026-12-14", 7.25), label: "Early call", projectId: null },
-    { kind: "work", start: at("2026-12-18", 21.5), end: at("2026-12-18", 23), label: "Evening review", projectId: null },
-    { kind: "work", start: at("2026-12-17", 23 + 55 / 60), end: at("2026-12-18", 0.5), label: "Late upload", projectId: null },
+    { kind: "work", start: at("2026-12-14", 6.5), end: at("2026-12-14", 7.25), label: "Early call", projectId: null, parts: [] },
+    { kind: "work", start: at("2026-12-18", 21.5), end: at("2026-12-18", 23), label: "Evening review", projectId: null, parts: [] },
+    { kind: "work", start: at("2026-12-17", 23 + 55 / 60), end: at("2026-12-18", 0.5), label: "Late upload", projectId: null, parts: [] },
   ];
   extra.days = {};
   const html = await render();
@@ -70,7 +70,7 @@ it("starts the hours no earlier than midnight where a day's midnight doesn't exi
   // Chile springs forward at midnight, so 6 September 2026 has no 00:00 there.
   extra.timeZone = "America/Santiago";
   extra.week = ["2026-08-31", "2026-09-01", "2026-09-02", "2026-09-03", "2026-09-04", "2026-09-05", "2026-09-06"];
-  extra.entries = [{ kind: "work", start: Date.parse("2026-09-05T23:15:00-04:00"), end: Date.parse("2026-09-05T23:45:00-04:00"), label: "Saturday night upload", projectId: null }];
+  extra.entries = [{ kind: "work", start: Date.parse("2026-09-05T23:15:00-04:00"), end: Date.parse("2026-09-05T23:45:00-04:00"), label: "Saturday night upload", projectId: null, parts: [] }];
   const html = await render("2026-08-31");
   const hours = [...html.matchAll(/class="week-hour"[^>]*>([^<]+)</g)].map((m) => m[1]);
   expect(hours[0]).toBe("12 AM");
