@@ -134,7 +134,7 @@
   min-width: 0;
   padding: 0 10px;
   white-space: nowrap;
-  font: 500 12.5px/normal var(--sans);
+  font: var(--ent-body-strong);
 }
 
 .tb-nav .ent-switcher button:hover:not(:disabled) {

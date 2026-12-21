@@ -43,7 +43,7 @@
   height: 32px;
   padding: 0 10px;
   border-radius: 8px;
-  font: 400 13px/normal var(--sans);
+  font: var(--ent-body);
   color: var(--ent-secondary);
   text-align: left;
 }
@@ -66,7 +66,7 @@
 }
 
 .ent-panel-title {
-  font: 600 16px/normal var(--sans);
+  font: var(--ent-headline);
   color: var(--ent-ink);
   margin-bottom: 12px;
 }
@@ -105,17 +105,17 @@
 }
 
 .ent-row-label {
-  font: 400 13.5px/normal var(--sans);
+  font: var(--ent-body);
   color: var(--ent-ink);
 }
 
 .ent-row-detail {
-  font: 400 12px/normal var(--sans);
+  font: var(--ent-caption);
   color: var(--ent-muted);
 }
 
 .ent-value {
-  font: 400 13px/normal var(--sans);
+  font: var(--ent-body);
   color: var(--ent-secondary);
 }
 
@@ -127,7 +127,7 @@
   padding: 0 6px;
   margin-right: -6px;
   border-radius: 7px;
-  font: 400 13px/normal var(--sans);
+  font: var(--ent-body);
   color: var(--ent-secondary);
   white-space: nowrap;
 }
@@ -164,7 +164,7 @@
   height: auto;
   padding: 8px 12px;
   border-radius: 0;
-  font: 400 13px/normal var(--sans);
+  font: var(--ent-body);
   color: var(--ent-ink);
 }
 
@@ -216,19 +216,19 @@
 }
 
 .ent-panel .settings-row-label {
-  font: 400 13.5px/normal var(--sans);
+  font: var(--ent-body);
   color: var(--ent-ink);
 }
 
 .ent-panel .settings-row-detail {
-  font: 400 12px/normal var(--sans);
+  font: var(--ent-caption);
   color: var(--ent-muted);
 }
 
 /* Settings › AI's Sent to AI, reused at the end of Account, drawn as Account's own rows. */
 .ent-sent .settings-heading {
   margin: 20px 0 0;
-  font: 500 12px/normal var(--sans);
+  font: var(--ent-body-strong);
   color: var(--ent-muted);
 }
 

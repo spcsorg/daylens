@@ -19,7 +19,7 @@
 .week-dates .toolbar { gap: 0; }
 .week-state {
   display: inline-flex; align-items: center; gap: 6px; background: var(--bg-hover); color: var(--secondary);
-  font: 500 12px/24px var(--sans); padding: 0 10px; border-radius: 99px; white-space: nowrap;
+  font: var(--ent-body-strong); line-height: 24px; padding: 0 10px; border-radius: 99px; white-space: nowrap;
 }
 .week-state::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
 .week-state.submitted { color: var(--ent-action); background: var(--ent-selection); }

@@ -147,7 +147,7 @@
 .ask-panel-title {
   flex: 1;
   min-width: 0;
-  font: 600 14px/normal var(--sans);
+  font: var(--ent-headline);
 }
 
 .ask-panel-close {
@@ -185,13 +185,13 @@
 
 .ask-panel .ask-start-lede {
   color: var(--ask-secondary);
-  font: 400 13.5px/21px var(--sans);
+  font: var(--ent-body);
   letter-spacing: normal;
 }
 
 .ask-panel .ask-suggestion {
   padding: var(--space-8) var(--space-12);
-  font: 400 13.5px/20px var(--sans);
+  font: var(--ent-body);
   color: var(--ask-ink);
   background: var(--ask-surface);
   border-color: var(--ask-line);
@@ -207,7 +207,7 @@
 }
 
 .ask-panel .bubble {
-  font: 400 13.5px/21px var(--sans);
+  font: var(--ent-body);
   color: var(--ask-ink);
 }
 
@@ -255,7 +255,7 @@
 
 .ask-edit small {
   color: var(--ask-muted);
-  font: 400 12px/17px var(--sans);
+  font: var(--ent-caption);
 }
 
 .ask-panel .bubble.theirs.ask-nokey {
@@ -290,7 +290,7 @@
   padding: 0;
   border: 0;
   border-radius: 0;
-  font: 500 12.5px/normal var(--sans);
+  font: var(--ent-body-strong);
   color: var(--ask-action);
 }
 
@@ -319,7 +319,7 @@
   background: var(--ask-surface);
   box-shadow: 0 2px 6px rgb(18 43 71 / 0.05);
   padding: 0 48px 0 14px;
-  font: 400 13.5px/normal var(--sans);
+  font: var(--ent-body);
   color: var(--ask-ink);
 }
 

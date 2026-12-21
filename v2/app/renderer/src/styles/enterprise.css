@@ -6,13 +6,13 @@
   --ent-ink: #122b47;
   --ent-secondary: #405a74;
   --ent-muted: #566c83;
-  --ent-line: #e3ebf3;
+  --ent-line: #dde7f1;
   --ent-border: #c1d2e5;
   --ent-chrome: #f9fbfc;
-  --ent-rail: var(--ent-chrome);
-  --ent-hover: rgb(18 43 71 / 0.055);
+  --ent-rail: #f3f6f9;
+  --ent-hover: #e9eef4;
   --ent-press: rgb(18 43 71 / 0.09);
-  --ent-selection: #e6efff;
+  --ent-selection: #e1ecff;
   --ent-bubble: #ecf4ff;
   --ent-action: #1565d8;
   --ent-accent: #437cef;
@@ -22,9 +22,35 @@
   --ent-block: #f1f5fa;
   --ent-block-hover: #e9eff7;
   --ent-block-now: #e8f0fe;
-  --ent-dim: rgb(18 43 71 / 0.32);
-  --ent-shadow: 0 1px 2px rgb(18 43 71 / 0.06), 0 12px 32px -6px rgb(18 43 71 / 0.16);
+  --ent-dim: rgb(18 43 71 / 0.18);
+  /* Three shadows only: Card for stat strips and segmented items, Popover for menus and the hour card, Modal for dialogs and sheets. */
+  --ent-shadow-card: 0 1px 2px rgb(18 43 71 / 0.05);
+  --ent-shadow: 0 1px 2px rgb(18 43 71 / 0.06), 0 16px 40px -8px rgb(18 43 71 / 0.2);
+  --ent-shadow-modal: 0 2px 4px rgb(18 43 71 / 0.06), 0 24px 64px -12px rgb(18 43 71 / 0.28);
   --ent-titlebar: 38px;
+
+  /* One typeface and eight styles. The shared type tokens are redrawn in them, so nothing in Enterprise sets the serif. */
+  --ent-display: 600 28px/34px var(--sans);
+  --ent-title: 600 20px/26px var(--sans);
+  --ent-number: 500 28px/32px var(--sans);
+  --ent-headline: 600 15px/20px var(--sans);
+  --ent-body: 400 13px/20px var(--sans);
+  --ent-body-strong: 500 13px/20px var(--sans);
+  --ent-caption: 400 12px/16px var(--sans);
+  --ent-label: 500 11px/14px var(--sans);
+  --serif: var(--sans);
+  --display-xl: var(--ent-display);
+  --display: var(--ent-display);
+  --title-serif: var(--ent-display);
+  --lede-serif: var(--ent-title);
+  --heading: var(--ent-headline);
+  --body-large: var(--ent-body);
+  --body: var(--ent-body);
+  --body-strong: var(--ent-body-strong);
+  --label: var(--ent-body-strong);
+  --label-regular: var(--ent-body);
+  --caption: var(--ent-caption);
+  --caption-strong: var(--ent-label);
   --ent-spring: cubic-bezier(0.32, 0.72, 0, 1);
   --ent-settle: 320ms;
 
@@ -44,6 +70,9 @@
   --primary: var(--ent-action);
   --block: var(--ent-block);
   --scrim: var(--ent-dim);
+  --shadow-lift: var(--ent-shadow-card);
+  --shadow-pop: var(--ent-shadow);
+  --shadow-window: var(--ent-shadow-modal);
   --btn-primary: var(--ent-action);
   --btn-primary-hover: color-mix(in srgb, var(--ent-action) 88%, black);
   --btn-primary-press: color-mix(in srgb, var(--ent-action) 78%, black);
@@ -56,6 +85,7 @@
   --ent-line: #1d2d40;
   --ent-border: #2c405a;
   --ent-chrome: #0b1520;
+  --ent-rail: #0b1520;
   --ent-hover: rgb(230 237 245 / 0.06);
   --ent-press: rgb(230 237 245 / 0.1);
   --ent-selection: rgb(67 124 239 / 0.22);
@@ -67,8 +97,10 @@
   --ent-block: #16263a;
   --ent-block-hover: #1b2e46;
   --ent-block-now: rgb(67 124 239 / 0.2);
-  --ent-dim: rgb(3 8 14 / 0.6);
+  --ent-dim: rgb(0 0 0 / 0.45);
+  --ent-shadow-card: 0 1px 2px rgb(0 0 0 / 0.3);
   --ent-shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 16px 40px -8px rgb(0 0 0 / 0.55);
+  --ent-shadow-modal: 0 2px 4px rgb(0 0 0 / 0.3), 0 24px 64px -12px rgb(0 0 0 / 0.6);
   --btn-primary-hover: color-mix(in srgb, var(--ent-action) 88%, white);
   --btn-primary-press: color-mix(in srgb, var(--ent-action) 78%, white);
 }

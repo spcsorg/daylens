@@ -18,14 +18,14 @@
 
 .ent-title {
   min-width: 0;
-  font: 400 26px/32px var(--serif);
-  letter-spacing: -0.01em;
+  font: var(--ent-display);
+  letter-spacing: -0.025em;
   color: var(--ent-ink);
 }
 
 .ent-sub {
   flex: none;
-  font: 500 13px/normal var(--sans);
+  font: var(--ent-body-strong);
   color: var(--ent-muted);
   font-variant-numeric: tabular-nums;
 }
@@ -92,7 +92,7 @@
   top: -7px;
   width: 46px;
   text-align: right;
-  font: 500 11px/normal var(--sans);
+  font: var(--ent-label);
   letter-spacing: 0.01em;
   color: var(--ent-muted);
   font-variant-numeric: tabular-nums;
@@ -173,7 +173,7 @@
 .ent-block-title {
   flex: 1;
   min-width: 0;
-  font: 500 13px/18px var(--sans);
+  font: var(--ent-body-strong);
   color: var(--ent-ink);
 }
 
@@ -183,7 +183,7 @@
 
 .ent-block-time,
 .ent-block-meta {
-  font: 400 12px/normal var(--sans);
+  font: var(--ent-caption);
   color: var(--ent-secondary);
   white-space: nowrap;
 }
@@ -202,7 +202,7 @@
   justify-content: center;
   background: repeating-linear-gradient(-45deg, transparent 0 6px, var(--ent-hover) 6px 7px);
   border: 0;
-  font: 400 12px/normal var(--sans);
+  font: var(--ent-caption);
   color: var(--ent-muted);
 }
 
@@ -241,7 +241,7 @@
 }
 
 .ent-today .week-hour {
-  font: 500 11px/normal var(--sans);
+  font: var(--ent-label);
   letter-spacing: 0.01em;
   color: var(--ent-muted);
   text-align: right;
@@ -255,7 +255,7 @@
 .ent-today .week-block {
   background: var(--ent-block);
   color: var(--ent-ink);
-  font: 500 12px/16px var(--sans);
+  font: var(--ent-caption);
 }
 
 .ent-today .week-block:hover {
