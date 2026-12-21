@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useCallback, useState, useTransition, type ReactNode } from "react";
 import type { Attendance, AttendanceLeave } from "@/lib/data/queries";
-import { dayOfMonth, dayRange, hrs, initials, longDate, monthName, weekdayShort } from "@/lib/format";
+import { dayOfMonth, hrs, initials, longDate, shortDate, weekdayShort } from "@/lib/format";
 import { Dialog, Field, ToastView, useToast, type Toast } from "../../ui/controls";
 import { Icon } from "../../ui/Icon";
 import { Header, Panel } from "../../ui/parts";
@@ -12,7 +12,9 @@ import { deleteLeave, saveLeave, type Result } from "./actions";
 type Open = { kind: "new" } | { kind: "edit"; leave: AttendanceLeave } | null;
 
 const first = (name: string) => name.split(" ")[0];
-const when = (from: string, to: string) => (from === to ? `${dayOfMonth(from)} ${monthName(from)}` : dayRange(from, to));
+/** "10 Dec", "7 – 8 Dec" or "30 Nov – 4 Dec". */
+const when = (from: string, to: string) =>
+  from === to ? shortDate(from) : `${from.slice(0, 7) === to.slice(0, 7) ? dayOfMonth(from) : shortDate(from)} – ${shortDate(to)}`;
 const people = (leave: AttendanceLeave[]) => new Set(leave.map((l) => l.memberId)).size;
 const failed = (): Result => ({ ok: false, message: "Couldn’t save: Daylens didn’t answer. Try again." });
 const dayLink = (memberId: string, date: string) => `/people/${memberId}?range=day&date=${date}`;

@@ -4,6 +4,7 @@ import { period } from "@/lib/period";
 import { loadMe, requireSession, today } from "@/lib/session";
 import { ExportButtons } from "../../ui/ExportButtons";
 import { Filters } from "../../ui/Filters";
+import { Icon } from "../../ui/Icon";
 import { Header, Steps } from "../../ui/parts";
 import { AuditTab } from "./AuditTab";
 import { MembersTab, OdooTab, PolicyTab } from "./SettingsScreen";
@@ -25,6 +26,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
   return (
     <>
       <Header title="Settings" sub={data.canEdit ? me.org.name : `${me.org.name} · read only`}>
+        {tab === "members" && data.canEdit && <Link href="/directory?invite=1" className="btn primary small"><Icon name="plus" />Invite people</Link>}
         {month && audit && <ExportButtons table="audit" params={{ date: month.from, person: params.person, action: params.action }} disabled={!audit.rows.length} />}
       </Header>
       <div className="scroll">

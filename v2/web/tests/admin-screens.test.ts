@@ -115,8 +115,8 @@ describe("the Client summary", () => {
   } as unknown as ClientFacts;
 
   it("says who tracked how much in one sentence, then four numbers and the rest as others", () => {
-    expect(clientSentence(facts)).toBe("26 people tracked 74 h for Lakeside Breweries 1–30 November, all of it approved.");
-    expect(clientSentence({ ...facts, notApprovedSeconds: 4 * H, approvedSeconds: 70 * H })).toContain("70 h approved and 4 h not yet.");
+    expect(clientSentence(facts)).toBe("Lakeside Breweries, 1 – 30 November. All of it approved.");
+    expect(clientSentence({ ...facts, notApprovedSeconds: 4 * H, approvedSeconds: 70 * H })).toBe("Lakeside Breweries, 1 – 30 November. 70 h approved, 4 h not yet.");
     const html = text(render(ClientSummaryView, { facts }));
     for (const label of ["Tracked", "Billable", "Approved on timesheets", "Projects"]) expect(html).toContain(label);
     expect(html).toContain("All of it");

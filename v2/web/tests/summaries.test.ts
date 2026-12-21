@@ -101,28 +101,26 @@ describe("summary facts", () => {
     expect(current).toMatchObject({ from: "2026-11-23", current: true, timesheet: "submitted", previousWorkedSeconds: null });
   });
 
-  it("are written as plain text with the right numbers when there is no provider", async () => {
+  it("are written as one plain sentence with the right numbers when there is no provider", async () => {
     const day = await mine("Grace Mukamana", "day", DAY);
     const text = factsText(day);
     expect(text).toMatch(/^You worked 8.97 h on Thursday 26 November, /);
-    expect(text).toContain(`${hrs(day.billableSeconds)} of it billable`);
-    for (const c of day.clients) expect(text).toContain(`${c.name} took ${hrs(c.seconds)}`);
+    expect(text).toContain(`${hrs(day.billableSeconds)} of it billable.`);
+    const top = day.clients[0]!;
+    expect(text).toContain(top.seconds * 2 > day.workedSeconds ? `Most went to ${top.name}.` : `${top.name} took the most`);
+    for (const c of day.clients.slice(1)) expect(text).not.toContain(c.name);
 
     const week = await mine("Moses Tumusiime", "week", WEEK);
     const weekText = factsText(week);
-    expect(weekText).toContain(`You worked ${hrs(week.workedSeconds)} in the week of 16–22 November`);
+    expect(weekText).toContain(`You worked ${hrs(week.workedSeconds)} in the week of 16 – 22 November`);
     expect(weekText).toContain("You took 3 days of sick leave.");
-    expect(weekText).toContain("Your timesheet is approved.");
-    const change = week.workedSeconds - week.previousWorkedSeconds!;
-    expect(weekText).toContain(`${hrs(Math.abs(change))} ${change > 0 ? "more" : "less"} than the week before`);
-
-    expect(factsText(await mine("Grace Mukamana", "week", WEEK))).toContain("and you were idle or away for");
+    for (const said of ["timesheet", "than the week before", "idle or away"]) expect(weekText).not.toContain(said);
   });
 
   it("don't chase a timesheet for a week with no work", async () => {
     const empty = await mine("Grace Mukamana", "week", "2026-10-05");
     expect(empty).toMatchObject({ workedSeconds: 0, timesheet: null });
-    expect(factsText(empty)).toBe("You recorded no work in the week of 5–11 October.");
+    expect(factsText(empty)).toBe("You recorded no work in the week of 5 – 11 October.");
     expect(summaryRequest(empty).slots).not.toHaveProperty("timesheet");
   });
 
@@ -131,7 +129,7 @@ describe("summary facts", () => {
     const { slots } = summaryRequest(week);
     const change = week.workedSeconds - week.previousWorkedSeconds!;
     expect(slots).toMatchObject({
-      when: "in the week of 16–22 November",
+      when: "in the week of 16 – 22 November",
       worked: hrs(week.workedSeconds),
       billable: `${hrs(week.billableSeconds)} of it billable`,
       change: `${hrs(Math.abs(change))} ${change > 0 ? "more" : "less"} than the week before`,

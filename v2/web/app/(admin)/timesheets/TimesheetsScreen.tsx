@@ -8,7 +8,7 @@ import type { Me, QueueRow, TimesheetQueue, TimesheetReview } from "@/lib/data/q
 import { localDate } from "@/lib/domain/time";
 import { clock, dayOfMonth, hrs, initials, monthName, shortDate, weekdayName, weekdayShort } from "@/lib/format";
 import type { Period } from "@/lib/period";
-import { inTab, sentAt, timesheetFlags, type Tab } from "@/lib/tables";
+import { inTab, timesheetFlags, type Tab } from "@/lib/tables";
 import { Dialog, Field, ToastView, useToast, type Toast } from "../../ui/controls";
 import { ExportButtons } from "../../ui/ExportButtons";
 import { Icon } from "../../ui/Icon";
@@ -76,7 +76,7 @@ export function TimesheetsScreen({ queue, review, problem, tab, week, timeZone, 
 
   return (
     <div className="approvals">
-      <Header title="Approvals" sub={`Week of ${dayOfMonth(week.from)} ${monthName(week.from)} · due ${weekdayName(dueDay)} ${dayOfMonth(dueDay)} ${monthName(dueDay)}, ${clock(queue.due, timeZone)}`}>
+      <Header title="Approvals" sub={`Week of ${dayOfMonth(week.from)} ${monthName(week.from)} · due ${weekdayName(dueDay)} ${dayOfMonth(dueDay)} ${monthName(dueDay)}, ${clock(queue.due, timeZone).replace(":00", "")}`}>
         <Steps earlier={link({ date: week.earlier })} later={week.later && link({ date: week.later })} />
         {teams && <ExportButtons table="timesheets" params={{ date: week.from, team: teamId, tab }} />}
       </Header>
@@ -278,7 +278,7 @@ function Review({ review, row, admin, timeZone, onClose, notify }: {
       {review.status === "draft" && <p className="notice">{name} hasn’t sent it yet.</p>}
       {!!flags.length && <p className="notice">{flags.join(" · ")}</p>}
       <div className="approval-meta">
-        <span>{[row.teams.join(", "), row.sheet?.submittedAt ? "sent " + sentAt(row, timeZone) : ""].filter(Boolean).join(" · ")}</span>
+        <span>{[row.teams.join(", "), row.sheet?.submittedAt ? `sent ${weekdayName(localDate(row.sheet.submittedAt, timeZone))} at ${clock(row.sheet.submittedAt, timeZone)}` : ""].filter(Boolean).join(" · ")}</span>
         {admin && <Link className="approval-open" href={`/people/${review.member.id}?range=week&date=${review.weekStart}`}>
           Open {name}’s week <Icon name="arrow-right" />
         </Link>}

@@ -252,7 +252,7 @@ export function OdooTab({ odoo, canEdit }: { odoo: Odoo; canEdit: boolean }) {
           <Row label="Database" detail="Only if your site has more than one." error={fields.database}>
             <input className="field small" style={{ width: 320 }} value={database} disabled={off} aria-label="Odoo database" onChange={(e) => setDatabase(e.target.value)} />
           </Row>
-          <Row label="Login" detail="The Odoo user Daylens writes as. It needs to edit timesheets." error={fields.login}>
+          <Row label="Login" detail="The Odoo user Daylens writes as." error={fields.login}>
             <input className="field small" style={{ width: 320 }} autoComplete="off" value={login} disabled={off} aria-label="Odoo login" onChange={(e) => setLogin(e.target.value)} />
           </Row>
           <Row label="API key" detail={odoo ? `Saved, and never shown again.${canEdit ? " Paste a new one to replace it." : ""}` : "In that user’s Preferences, under Account Security."} error={fields.apiKey}>

@@ -8,6 +8,7 @@ import { AuditTab } from "@/app/(admin)/settings/AuditTab";
 import { MembersTab, OdooTab, PolicyTab } from "@/app/(admin)/settings/SettingsScreen";
 import { TimesheetsScreen } from "@/app/(admin)/timesheets/TimesheetsScreen";
 import { WeekEditor } from "@/app/my-week/WeekEditor";
+import { ExportButtons } from "@/app/ui/ExportButtons";
 
 vi.mock("next/navigation", () => ({ usePathname: () => "/", useSearchParams: () => new URLSearchParams(), useRouter: () => ({}) }));
 
@@ -35,6 +36,13 @@ it("titles the timesheet queue Approvals and labels the grid by client and proje
   expect(html).toContain("Client and project");
   expect(html).toContain("Recorded by Daylens");
   expect(html).toContain("Approve week");
+  expect(html).toContain("due Friday 25 December, 6 PM");
+});
+
+it("exports from one Export button with a menu, not a button per format", () => {
+  const html = render(ExportButtons, { table: "timesheets", params: {} });
+  expect(html).toContain(">Export</button>");
+  expect(html).not.toMatch(/>(Excel|CSV|PDF)</);
 });
 
 it("explains the attendance shades in the legend and says plainly when a team has no one", () => {
@@ -77,7 +85,7 @@ it("labels the report stats against last week and calls time without a client No
     data: {
       orgName: "Kivu Advisory", weekStart: "2026-12-21", previousWeekStart: "2026-12-14",
       current: totals, previous: { ...totals, seconds: 7200 }, teams: [], clientOptions: [], people: [],
-      clients: [{ id: null, name: "No client", internal: false, seconds: 3600, previousSeconds: 0, projects: [], contributors: [] }],
+      clients: [{ id: null, name: "No client", internal: false, seconds: 3600, previousSeconds: 0, pointSeconds: 0, projects: [], contributors: [] }],
       attribution: { autoSeconds: 0, correctedSeconds: 0, unattributedSeconds: 0, inferredSeconds: 0, people: [] },
     },
   });
@@ -103,7 +111,9 @@ it("groups the policy and saves it with one word", () => {
 });
 
 it("leads Odoo with one line on what it does and lists members with a status dot", () => {
-  expect(render(OdooTab, { odoo: null, canEdit: true })).toContain("Approved weeks go to Odoo as timesheet lines");
+  const odoo = render(OdooTab, { odoo: null, canEdit: true });
+  expect(odoo).toContain("Approved weeks go to Odoo as timesheet lines");
+  expect(odoo).toContain("The Odoo user Daylens writes as.<");
   const html = render(MembersTab, {
     data: {
       canEdit: true, selfId: "m0", teams: [{ id: "a", name: "Audit" }],

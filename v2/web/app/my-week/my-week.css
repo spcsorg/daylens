@@ -26,7 +26,7 @@
 .week-note b { display: block; margin-bottom: 4px; }
 .my-week .notice { margin: 12px 0; }
 .my-week fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
-.week-day { border: 1px solid var(--ent-line); border-radius: 14px; margin-bottom: 24px; overflow: hidden; }
+.week-card { border: 1px solid var(--ent-line); border-radius: 14px; margin-bottom: 24px; overflow: hidden; }
 .week-day-head { min-height: 44px; padding: 8px 16px; background: var(--ent-rail); }
 .week-day-head h2 { font: var(--ent-body-strong); }
 .week-empty { min-height: 44px; padding: 0 16px; border-bottom: 1px solid var(--ent-line); color: var(--ent-muted); }

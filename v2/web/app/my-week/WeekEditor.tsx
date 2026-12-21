@@ -90,7 +90,7 @@ export function WeekEditor({ week, current, summary }: { week: MyWeek; current: 
               </div>
             );
             return (
-              <section className="week-day" key={date} aria-label={day}>
+              <section className="week-card" key={date} aria-label={day}>
                 <div className="week-day-head">
                   <div className="grow">
                     <h2>{day}</h2>
@@ -99,7 +99,7 @@ export function WeekEditor({ week, current, summary }: { week: MyWeek; current: 
                   <strong>{hours(rows)}</strong>
                   {add}
                 </div>
-                {rows.map((line, i) => {
+                {(editable ? rows : [...rows].sort((a, b) => b.hours - a.hours)).map((line, i) => {
                   const project = projects.find((p) => p.id === line.projectId);
                   const label = project ? project.clientName + " · " + project.name : "Unavailable project";
                   const expired = !!line.projectId && !project?.dates.includes(date);

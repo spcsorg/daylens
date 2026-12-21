@@ -34,11 +34,11 @@ function ClientSummary({ clients, tint }: { clients: Directory["clients"]; tint:
   );
 }
 
-export function DirectoryScreen({ data, sample }: { data: Directory; sample: boolean }) {
+export function DirectoryScreen({ data, sample, inviting = false }: { data: Directory; sample: boolean; inviting?: boolean }) {
   const { people, clients, canManage } = data;
   const [byClient, setByClient] = useState(false);
   const [selected, setSelected] = useState<string | null>();
-  const [form, setForm] = useState<Form | null>(null);
+  const [form, setForm] = useState<Form | null>(inviting && canManage ? "invite" : null);
   const details = useRef<HTMLElement>(null);
   const opener = useRef<HTMLButtonElement>(null);
   const activeView = useRef<HTMLButtonElement>(null);
@@ -60,17 +60,17 @@ export function DirectoryScreen({ data, sample }: { data: Directory; sample: boo
 
   return (
     <div className="directory" data-picked={!!selected && !!person}>
+      <Header title="People & clients" sub={`${plural(people.length, "person", "people")} · ${plural(clients.length, "client", "clients")}`}>
+        <div className="segmented" role="group" aria-label="View by">
+          <button type="button" ref={!byClient ? activeView : null} aria-pressed={!byClient} onClick={() => setByClient(false)}>People</button>
+          <button type="button" ref={byClient ? activeView : null} aria-pressed={byClient} onClick={() => setByClient(true)}>Clients</button>
+        </div>
+        <Link href="/reports?ask=1" className="btn quiet small">Ask Daylens</Link>
+        {canManage && (byClient
+          ? <Link href="/clients" className="btn secondary small">Manage clients</Link>
+          : <button type="button" className="btn primary small" onClick={() => setForm("invite")}><Icon name="plus" />Invite people</button>)}
+      </Header>
       <section className="directory-list">
-        <Header title="People & clients" sub={`${plural(people.length, "person", "people")} · ${plural(clients.length, "client", "clients")}`}>
-          <div className="segmented" role="group" aria-label="View by">
-            <button type="button" ref={!byClient ? activeView : null} aria-pressed={!byClient} onClick={() => setByClient(false)}>People</button>
-            <button type="button" ref={byClient ? activeView : null} aria-pressed={byClient} onClick={() => setByClient(true)}>Clients</button>
-          </div>
-          <Link href="/reports?ask=1" className="btn quiet small">Ask Daylens</Link>
-          {canManage && (byClient
-            ? <Link href="/clients" className="btn secondary small">Manage clients</Link>
-            : <button type="button" className="btn primary small" onClick={() => setForm("invite")}><Icon name="plus" />Invite people</button>)}
-        </Header>
         <div className="scroll">
           {byClient ? (
             clients.length === 0 ? <p className="empty">No clients yet.</p> : (

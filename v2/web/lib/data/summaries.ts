@@ -160,7 +160,6 @@ const TIMESHEET = {
 
 const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;
 const list = (xs: string[]) => (xs.length > 1 ? `${xs.slice(0, -1).join(", ")} and ${xs.at(-1)}` : (xs[0] ?? ""));
-const upper = (s: string) => s[0]!.toUpperCase() + s.slice(1);
 const lower = (s: string) => (/^\p{Lu}\p{Ll}/u.test(s) ? s[0]!.toLowerCase() + s.slice(1) : s);
 
 /** Each fact as the dashboard writes it, bound to its name: what the facts text says and what a provider's placeholders expand to. */
@@ -189,37 +188,23 @@ function slots(f: SummaryFacts): Slots {
   return s;
 }
 
-/** The plain-language summary written from the facts alone, shown whenever no provider is set or its rewrite is refused. */
+/**
+ * The plain-language summary written from the facts alone, shown whenever no provider is set or its rewrite is refused:
+ * one sentence of hours, where most of it went, and any leave. The screen around it shows the rest.
+ */
 export function factsText(f: SummaryFacts): string {
   const s = slots(f);
   const you = f.person === null;
   const who = f.person ?? "You";
-  const was = you ? "were" : "was";
   const out: string[] = [];
   if (!s.worked) {
     out.push(f.current ? `${who} ${you ? "haven’t" : "hasn’t"} recorded any work ${f.kind === "day" ? "today" : "this week"} yet.` : `${who} recorded no work ${s.when}.`);
   } else {
     out.push(`${who} ${f.current ? (you ? "have " : "has ") : ""}worked ${s.worked} ${s.when}, ${s.billable}.`);
-    if (s.change) out.push(`That’s ${s.change}.`);
-    for (const c of f.clients) {
-      if (c.projects.length === 1 && !c.otherProjects) {
-        out.push(`${c.name} took ${hrs(c.seconds)}, all on ${c.projects[0]!.name}.`);
-        continue;
-      }
-      const parts = c.projects.map((p) => `${p.name} (${hrs(p.seconds)})`);
-      if (c.otherProjects) parts.push(`${count(c.otherProjects.count, "other project")} (${hrs(c.otherProjects.seconds)})`);
-      out.push(`${c.name} took ${hrs(c.seconds)}: ${list(parts)}.`);
-    }
-    if (f.otherClients) out.push(`${count(f.otherClients.count, "other client")} took ${hrs(f.otherClients.seconds)}.`);
-    const aside = [
-      f.unattributedSeconds >= NOTABLE && `${hrs(f.unattributedSeconds)} still needs a project`,
-      f.outsideCoreSeconds >= NOTABLE && `${hrs(f.outsideCoreSeconds)} was outside core hours`,
-      f.idleSeconds >= NOTABLE && `${f.person ?? "you"} ${was} idle or away for ${hrs(f.idleSeconds)}`,
-    ].filter((x) => x !== false);
-    if (aside.length) out.push(`${upper(list(aside))}.`);
+    const top = f.clients[0];
+    if (top) out.push(top.seconds * 2 > f.workedSeconds ? `Most went to ${top.name}.` : `${top.name} took the most, ${hrs(top.seconds)}.`);
   }
-  if (s.leave) out.push(f.kind === "day" ? `${who} ${was} ${s.leave}.` : `${who} took ${s.leave}.`);
-  if (s.timesheet) out.push(s.timesheet);
+  if (s.leave) out.push(f.kind === "day" ? `${who} ${you ? "were" : "was"} ${s.leave}.` : `${who} took ${s.leave}.`);
   return out.join(" ");
 }
 

@@ -6,7 +6,7 @@
 .approval-queue { display: flex; flex-direction: column; flex: none; width: 300px; min-height: 0; }
 .approval-next { display: none; font: var(--ent-headline); margin-bottom: 8px; }
 .approval-filters { margin-bottom: 16px; }
-.approval-filters .field { width: auto; min-width: 0; color: var(--ent-ink); }
+.approval-filters .field { width: auto; min-width: 0; color: var(--ent-ink); border-color: var(--ent-line); border-radius: var(--radius-sm); font: var(--ent-body); }
 .approval-rows { flex: 1; min-height: 104px; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
 .approval-entry { border-radius: 10px; transition: background-color 120ms linear; }
 .approval-entry:hover { background: var(--ent-hover); transition-duration: 80ms; }

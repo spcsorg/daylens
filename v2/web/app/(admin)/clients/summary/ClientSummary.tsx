@@ -6,16 +6,16 @@ const n = (count: number, one: string, many: string) => `${count} ${count === 1 
 const number = (seconds: number) => hrs(seconds).slice(0, -2);
 const others = (count: number) => (count === 1 ? "1 other" : `${count} others`);
 
-/** "6 people tracked 74 h for Lakeside Breweries 1–30 November, all of it approved." */
+/** "Lakeside Breweries, 1 – 30 November. All of it approved." */
 export function clientSentence(f: ClientFacts) {
-  const range = dayRange(f.from, f.to);
-  if (!Math.round(f.workedSeconds / 360)) return `No time tracked for ${f.client} ${range}.`;
+  const lead = `${f.client}, ${dayRange(f.from, f.to)}.`;
+  if (!Math.round(f.workedSeconds / 360)) return `${lead} No time tracked.`;
   const approval = !f.approvedSeconds && !f.notApprovedSeconds
-    ? "none of it on a timesheet yet"
-    : !f.notApprovedSeconds ? "all of it approved"
-      : !f.approvedSeconds ? "none of it approved yet"
-        : `${hrs(f.approvedSeconds)} approved and ${hrs(f.notApprovedSeconds)} not yet`;
-  return `${n(f.people, "person", "people")} tracked ${hrs(f.workedSeconds)} for ${f.client} ${range}, ${approval}.`;
+    ? "None of it on a timesheet yet"
+    : !f.notApprovedSeconds ? "All of it approved"
+      : !f.approvedSeconds ? "None of it approved yet"
+        : `${hrs(f.approvedSeconds)} approved, ${hrs(f.notApprovedSeconds)} not yet`;
+  return `${lead} ${approval}.`;
 }
 
 /** One client over a range: a sentence, four numbers, then where the hours went by project and by person. */
@@ -28,7 +28,7 @@ export function ClientSummaryView({ facts: f }: { facts: ClientFacts }) {
       <p className="digest">{clientSentence(f)}</p>
       <div className="stats">
         <Stat label="Tracked" value={number(f.workedSeconds)} unit="h" note={n(f.people, "person", "people")} />
-        <Stat label="Billable" value={Math.round(billable * 100)} unit="%" share={billable} note={billable === 1 ? "All of it" : billable ? `${hrs(f.billableSeconds)} of it` : "None of it"} />
+        <Stat label="Billable" value={number(f.billableSeconds)} unit="h" note={billable === 1 ? "All of it" : billable ? `${Math.round(billable * 100)}% of it` : "None of it"} />
         <Stat
           label="Approved on timesheets"
           value={number(f.approvedSeconds)}
