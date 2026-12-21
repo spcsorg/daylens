@@ -1,7 +1,7 @@
 import type { AuditView } from "./data/audit";
 import type { Attendance, PersonRow, QueueRow } from "./data/queries";
 import { localDate } from "./domain/time";
-import { clock, dayOfMonth, hm, hrs, weekdayShort } from "./format";
+import { clock, dayOfMonth, hm, hrs, shortDate, weekdayShort } from "./format";
 
 /**
  * What the People, Timesheets and Attendance tables show, row for row, shared by each screen and its export (FR-24),
@@ -59,7 +59,8 @@ export function timesheetFlags(r: QueueRow) {
 export function sentAt(r: QueueRow, timeZone: string) {
   if (r.status === "missing") return "—";
   if (!r.sheet?.submittedAt) return "Draft, not sent";
-  return `${weekdayShort(localDate(r.sheet.submittedAt, timeZone))} ${clock(r.sheet.submittedAt, timeZone)}`;
+  const date = localDate(r.sheet.submittedAt, timeZone);
+  return `${weekdayShort(date)} ${shortDate(date)}, ${clock(r.sheet.submittedAt, timeZone)}`;
 }
 
 const hours = (seconds: number) => Math.round((seconds / 3600) * 100) / 100;

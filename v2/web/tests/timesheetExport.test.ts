@@ -31,6 +31,14 @@ it("exports the mixed approvals queue in review order without changing filtered 
   expect(await names("")).toEqual(["submitted"]);
 });
 
+it("dates each sent week, so a file read later still says which day it was sent", async () => {
+  const data = await import("@/lib/data");
+  const people = [{ name: "sent", status: "approved", teams: [], sheet: { id: "s1", version: 1, submittedAt: Date.parse("2026-12-21T14:31:00Z") }, trackedSeconds: 0, hours: 0, billableHours: 0, unattributedSeconds: 0 }];
+  vi.spyOn(data, "getTimesheets").mockResolvedValueOnce({ people } as never);
+  const rows = (await (await request("&tab=all")).text()).trim().split("\r\n");
+  expect(rows[1]).toContain(',"Mon 21 Dec, 4:31 PM",');
+});
+
 it("sends a private PDF download for the selected approval status", async () => {
   const response = await request("&tab=approved", "pdf");
   expect(response.headers.get("content-type")).toBe("application/pdf");
