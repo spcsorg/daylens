@@ -52,6 +52,12 @@ export const longDate = (date: string) => day(date, { weekday: "long", day: "num
 /** "Friday 27 November at 6:00 PM", on the firm's clock. */
 export const dueAt = (due: number, timeZone: string) => `${longDate(localDate(due, timeZone))} at ${clock(due, timeZone)}`;
 
+/** "Mon 21 Dec, 4:31 PM", on the firm's clock: the day is the firm's day, not UTC's. */
+export const sentOn = (ms: number, timeZone: string) => {
+  const date = localDate(ms, timeZone);
+  return `${weekdayShort(date)} ${shortDate(date)}, ${clock(ms, timeZone)}`;
+};
+
 /** "16–20 November", or "30 November – 4 December" across months. */
 export function dayRange(from: string, to: string): string {
   if (from.slice(0, 7) === to.slice(0, 7)) return `${dayOfMonth(from)}–${dayOfMonth(to)} ${monthName(to)}`;

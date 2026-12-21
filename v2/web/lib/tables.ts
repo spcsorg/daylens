@@ -1,7 +1,6 @@
 import type { AuditView } from "./data/audit";
-import type { Attendance, PersonRow, QueueRow } from "./data/queries";
-import { localDate } from "./domain/time";
-import { clock, dayOfMonth, hm, hrs, shortDate, weekdayShort } from "./format";
+import type { Attendance, Person, PersonRow, QueueRow } from "./data/queries";
+import { dayOfMonth, hm, hrs, sentOn, weekdayShort } from "./format";
 
 /**
  * What the People, Timesheets and Attendance tables show, row for row, shared by each screen and its export (FR-24),
@@ -59,8 +58,13 @@ export function timesheetFlags(r: QueueRow) {
 export function sentAt(r: QueueRow, timeZone: string) {
   if (r.status === "missing") return "—";
   if (!r.sheet?.submittedAt) return "Draft, not sent";
-  const date = localDate(r.sheet.submittedAt, timeZone);
-  return `${weekdayShort(date)} ${shortDate(date)}, ${clock(r.sheet.submittedAt, timeZone)}`;
+  return sentOn(r.sheet.submittedAt, timeZone);
+}
+
+/** The line under a person's Timesheet panel: what the week holds and when it was sent. */
+export function timesheetNote(sheet: NonNullable<Person["timesheet"]>, timeZone: string) {
+  const projects = `${sheet.projects} project${sheet.projects === 1 ? "" : "s"}`;
+  return `${hrs(sheet.hours * 3600)} across ${projects}${sheet.submittedAt ? `, sent ${sentOn(sheet.submittedAt, timeZone)}` : ", still a draft"}.`;
 }
 
 const hours = (seconds: number) => Math.round((seconds / 3600) * 100) / 100;
