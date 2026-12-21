@@ -1,0 +1,144 @@
+import { createElement, type FunctionComponent } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it, vi } from "vitest";
+import { ClientsScreen } from "@/app/(admin)/clients/ClientsScreen";
+import { clientSentence, ClientSummaryView } from "@/app/(admin)/clients/summary/ClientSummary";
+import { ActiveNow, leadSentence } from "@/app/(admin)/overview/Overview";
+import { PeopleTable } from "@/app/(admin)/people/PeopleTable";
+import { personSentence, PersonWeek } from "@/app/(admin)/people/[id]/PersonWeek";
+import { Sidebar } from "@/app/ui/Sidebar";
+import { clientTones } from "@/lib/colors";
+import type { ClientFacts } from "@/lib/data/client-summary";
+
+const path = vi.hoisted(() => ({ current: "/" }));
+vi.mock("next/navigation", () => ({ usePathname: () => path.current, useSearchParams: () => new URLSearchParams(), useRouter: () => ({}) }));
+
+// The fixtures carry only what each screen reads, so they are cast to its props.
+const render = (component: FunctionComponent<never>, props: unknown) => renderToStaticMarkup(createElement(component as FunctionComponent<object>, props as object));
+const text = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+const H = 3600;
+
+describe("the sidebar", () => {
+  const sidebar = (at: string, scope: string[] | null = null) => {
+    path.current = at;
+    return render(Sidebar, { org: "Kivu Advisory", admin: { name: "Aline Keza", scope }, waiting: 3, signOut: null });
+  };
+
+  it("lists the firm's pages in the Polished order, with Approvals counting what's waiting", () => {
+    const rail = sidebar("/overview").split('class="rail-links"')[1]!.split('class="admin"')[0]!;
+    const links = [...rail.matchAll(/class="nav"[^>]*>.*?<span>([^<]+)<\/span>/g)].map((m) => m[1]);
+    expect(links).toEqual(["My Firm", "My week", "Attendance and leave", "People report", "People &amp; clients", "Approvals", "Reports"]);
+    expect(sidebar("/overview")).toMatch(/Approvals<\/span><span class="count"[^>]*>3</);
+    expect(sidebar("/overview")).not.toContain("Timesheets");
+  });
+
+  it("calls the first page My Team for a team admin, and names the current page in the phone's top bar", () => {
+    expect(sidebar("/overview", ["Audit"])).toContain(">My Team<");
+    expect(sidebar("/timesheets")).toMatch(/class="topbar-title">Approvals</);
+    expect(sidebar("/clients/summary")).toMatch(/class="topbar-title">Client summary</);
+  });
+});
+
+describe("My Firm", () => {
+  it("leads with one sentence of hours, billable hours and the top client", () => {
+    const o = {
+      people: 40, totalSeconds: 276 * H, billableSeconds: 209 * H,
+      byClient: [{ id: "c0", name: "Firm admin", billable: false, seconds: 90 * H }, { id: "c1", name: "Lakeside Breweries", billable: true, seconds: 74 * H }],
+    };
+    expect(leadSentence(o, true)).toBe("276 h logged by 40 people so far, 209 h of it billable. Lakeside Breweries leads with 74 h.");
+    expect(leadSentence({ ...o, people: 1, billableSeconds: 0, byClient: [] }, false)).toBe("276 h logged by 1 person, none of it billable.");
+  });
+
+  it("says in one line that no one is working, not an empty list", () => {
+    const html = render(ActiveNow, { o: { active: [], activeCount: 0, people: 12 } });
+    expect(text(html)).toContain("No one’s working right now.");
+    expect(html).not.toContain("Everyone");
+  });
+});
+
+describe("the People report", () => {
+  const row = (name: string, timesheet: string | null) => ({
+    memberId: name, name, title: "Associate", teams: ["Audit"], seconds: 30 * H, billableShare: 0.8, coverage: 0.9,
+    idleSeconds: 600, outsideCoreSeconds: 0, unattributedSeconds: 0, timesheet,
+  });
+  const html = render(PeopleTable, {
+    rows: [row("Aline Keza", "rejected"), row("Eric Mugabo", "missing")], sort: "seconds", dir: "desc",
+    sortHref: () => "/people", personHref: (id: string) => `/people/${id}`,
+  });
+
+  it("says a returned timesheet was sent back, and shows a missing one as a hollow ring with Not started", () => {
+    expect(html).toContain('class="status rejected">Sent back<');
+    expect(html).toContain('class="status missing">Not started<');
+    expect(html).not.toContain("Rejected");
+  });
+
+  it("heads its columns in plain words and gives the phone one row per person with hours and billable", () => {
+    expect(html).toContain(">No project<");
+    expect(html).toContain(">Core hours<");
+    expect(html).not.toContain("Core-hours coverage");
+    expect(text(html)).toContain("Audit · Sent back 30 h 80% billable");
+  });
+});
+
+describe("a person's week", () => {
+  const timesheet = { status: "rejected", submittedAt: null, hours: 7.5, projects: 1 };
+  const projects = { p1: { clientId: "c1", clientName: "Lakeside Breweries", name: "Year-end audit", internal: false }, p2: { clientId: "c0", clientName: "Kivu Advisory", name: "Firm admin", internal: true } };
+
+  it("sums it up in one sentence: hours, billable, where most of it went and the timesheet", () => {
+    const data = { totals: { seconds: 7.5 * H, billableSeconds: 6 * H }, byProject: [{ projectId: "p1", seconds: 7 * H }, { projectId: "p2", seconds: 0.5 * H }], projects, timesheet };
+    expect(personSentence(data as never, "this week", true)).toBe("7 h 30 min this week, 6 h billable, almost all on Lakeside Breweries. Timesheet sent back.");
+    expect(personSentence({ ...data, totals: { seconds: 0, billableSeconds: 0 } } as never, "this week", true)).toBe("Nothing recorded this week.");
+  });
+
+  it("gives days with time the room, shrinks empty ones, and shows a short block's title alone", () => {
+    const at = (h: number, m = 0) => Date.UTC(2026, 10, 16, h, m);
+    const data = {
+      totals: { seconds: 3.33 * H }, byProject: [{ projectId: "p1", seconds: 3.33 * H }], projects, timesheet,
+      entries: [
+        { kind: "work", start: at(9), end: at(12), label: "Stock count", projectId: "p1", parts: [] },
+        { kind: "work", start: at(14), end: at(14, 20), label: "Call with finance", projectId: "p1", parts: [] },
+      ],
+    };
+    const html = render(PersonWeek, { data, tz: "UTC", from: "2026-11-16", today: "2026-11-18", tone: clientTones([{ id: "c1", code: "LKB", billable: true }]) });
+    expect(html).toContain("grid-template-columns:56px minmax(0, 1fr) 64px 64px 64px 64px");
+    expect(html).toMatch(/data-tone="1"[^>]*><b>Stock count<\/b><small>3 h<\/small>/);
+    expect(html).toMatch(/<b>Call with finance<\/b><\/button>/);
+  });
+});
+
+describe("the Client summary", () => {
+  const facts = {
+    client: "Lakeside Breweries", from: "2026-11-01", to: "2026-11-30", people: 26, workedSeconds: 74 * H, billableSeconds: 74 * H,
+    projects: [{ name: "Year-end audit", seconds: 60 * H, approvedSeconds: 60 * H }, { name: "Tax review", seconds: 14 * H, approvedSeconds: 14 * H }],
+    otherProjects: null, members: [{ name: "Aline Keza", seconds: 20 * H }], otherMembers: { count: 21, seconds: 30 * H },
+    approvedSeconds: 74 * H, notApprovedSeconds: 0, notes: [{ project: "Year-end audit", texts: ["Counted the stock"] }],
+  } as unknown as ClientFacts;
+
+  it("says who tracked how much in one sentence, then four numbers and the rest as others", () => {
+    expect(clientSentence(facts)).toBe("26 people tracked 74 h for Lakeside Breweries 1–30 November, all of it approved.");
+    expect(clientSentence({ ...facts, notApprovedSeconds: 4 * H, approvedSeconds: 70 * H })).toContain("70 h approved and 4 h not yet.");
+    const html = text(render(ClientSummaryView, { facts }));
+    for (const label of ["Tracked", "Billable", "Approved on timesheets", "Projects"]) expect(html).toContain(label);
+    expect(html).toContain("All of it");
+    expect(html).toContain("Every week approved");
+    expect(html).toContain("21 others");
+    expect(html).toContain("Counted the stock");
+  });
+});
+
+describe("Clients and projects", () => {
+  it("says there are no clients yet in one sentence, without explaining the app", () => {
+    const html = text(render(ClientsScreen, { data: { clients: [], assignable: { teams: [], members: [] } } }));
+    expect(html).toContain("No clients yet.");
+    expect(html).not.toContain("starts matching");
+  });
+
+  it("shows how Daylens spots a project and its client's colour in the list", () => {
+    const project = { id: "p1", clientId: "c1", name: "Year-end audit", code: "LKB-24", billable: true, keywords: ["stock count"], archived: false, seconds: 74 * H, people: 6, assignments: [] };
+    const client = { id: "c1", name: "Lakeside Breweries", code: "LKB", billable: true, aliases: [], domains: [], emailDomains: [], archived: false, seconds: 74 * H, projects: [project] };
+    const html = render(ClientsScreen, { data: { clients: [client], assignable: { teams: [], members: [] } }, selected: "p1" });
+    expect(text(html)).toContain("How Daylens spots it");
+    expect(text(html)).toContain("Lakeside Breweries · LKB-24");
+    expect(html).toContain('class="tone-dot" data-tone="1"');
+  });
+});

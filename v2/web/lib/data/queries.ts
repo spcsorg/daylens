@@ -53,7 +53,7 @@ export function me(t: Tables, session: Session | null) {
     member: { name: member.name, title: member.title, role: member.role, scope: teamIds ? teams.map((x) => x.name) : null },
     org: { name: org.name, shortName: org.shortName, timeZone: org.policy.timeZone, coreStart: org.policy.coreStart, coreEnd: org.policy.coreEnd, workingDays: org.policy.workingDays },
     teams: teams.map((x) => ({ id: x.id, name: x.name })),
-    clients: t.clients.filter((c) => c.orgId === org.id && !c.archivedAt).map((c) => ({ id: c.id, name: c.name, billable: c.billable })),
+    clients: t.clients.filter((c) => c.orgId === org.id && !c.archivedAt).map((c) => ({ id: c.id, name: c.name, code: c.code, billable: c.billable })),
     projects: t.projects
       .filter((p) => p.orgId === org.id && !p.archivedAt && !t.clients.find((c) => c.id === p.clientId)?.archivedAt)
       .map((p) => ({ id: p.id, name: p.name, clientId: p.clientId })),
@@ -78,7 +78,7 @@ export function directory(t: Tables, session: Session) {
   const visible = new Set([...assigned.values()].flatMap((ids) => [...ids]));
   const clients = t.clients
     .filter((c) => c.orgId === org.id && !c.archivedAt && (!teamIds || visible.has(c.id)))
-    .map(({ id, name }) => ({ id, name }))
+    .map(({ id, name, code, billable }) => ({ id, name, code, billable }))
     .sort((a, b) => a.name.localeCompare(b.name));
   const people = members.map((m) => {
     const ownTeams = teams.filter((x) => joined.get(m.id)?.has(x.id));

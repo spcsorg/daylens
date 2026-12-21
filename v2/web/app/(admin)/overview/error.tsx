@@ -6,7 +6,7 @@ import { Header } from "../../ui/parts";
 export default function Failed({ reset }: { reset: () => void }) {
   return (
     <>
-      <Header title="Overview" sub="" />
+      <Header title="My Firm" sub="" />
       <div className="scroll">
         <LoadProblem what="these hours" reset={reset} />
       </div>

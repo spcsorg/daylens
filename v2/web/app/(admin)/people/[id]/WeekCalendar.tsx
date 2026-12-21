@@ -15,8 +15,10 @@ export type CalendarBlock = {
   top: number;
   height: number;
   label: string;
-  // The client's colour; none when the block still needs a project.
-  mark?: string;
+  // The client's tone; none when the block still needs a project.
+  tone: string;
+  // Under the title when the block is tall enough for a second line.
+  length?: string;
   when: string;
   work: string;
   summary?: string;
@@ -24,7 +26,8 @@ export type CalendarBlock = {
   ask: string;
 };
 
-type Day = { date: string; name: string; n: number; today: boolean };
+// Days with time share the width; days without stay narrow.
+type Day = { date: string; name: string; n: number; today: boolean; total?: string };
 
 const PHONE = "(max-width: 760px)";
 const blockOf = (id: string) => document.querySelector<HTMLElement>(`.week-block[data-hour="${id}"]`);
@@ -36,12 +39,15 @@ export function WeekCalendar({ days, hours, hourPx, blocks }: { days: Day[]; hou
   const block = blocks.find((b) => b.id === shown);
   return (
     <>
-      <div className="week" role="region" aria-label="Week calendar" tabIndex={0} style={{ gridTemplateColumns: `64px repeat(${days.length}, minmax(108px, 1fr))` }}>
+      <div className="week" role="region" aria-label="Week calendar" tabIndex={0} style={{ gridTemplateColumns: `56px ${days.map((d) => (d.total ? "minmax(0, 1fr)" : "64px")).join(" ")}` }}>
         <div />
         {days.map((d) => (
           <div key={d.date} className={`week-day${d.today ? " today" : ""}`}>
-            {d.name}
-            <b>{d.n}</b>
+            <span>{d.name}</span>
+            <span className="week-date">
+              <b>{d.n}</b>
+              {d.total && <small>{d.total}</small>}
+            </span>
           </div>
         ))}
         <div>
@@ -53,14 +59,16 @@ export function WeekCalendar({ days, hours, hourPx, blocks }: { days: Day[]; hou
               <button
                 key={b.id}
                 type="button"
-                className={`week-block${b.mark ? "" : " none"}`}
+                className="week-block"
+                data-tone={b.tone}
                 data-hour={b.id}
                 aria-expanded={open === b.id}
                 title={`${b.label} · ${b.when}`}
-                style={{ top: b.top, height: b.height, borderLeftColor: b.mark }}
+                style={{ top: b.top, height: b.height }}
                 onClick={() => setOpen(open === b.id ? null : b.id)}
               >
-                {b.mark ? b.label : `${b.label}, needs a project`}
+                <b>{b.tone === "none" ? `${b.label}, needs a project` : b.label}</b>
+                {b.length && <small>{b.length}</small>}
               </button>
             ))}
           </div>
@@ -167,7 +175,7 @@ function HourCard({ b, closing, onClose, onClosed }: { b: CalendarBlock; closing
         <div>
           <h2 className="hour-card-title">{b.label}</h2>
           <p className="hour-card-work">
-            <span className={`swatch${b.mark ? "" : " none"}`} style={b.mark ? { background: b.mark } : undefined} />
+            <span className="tone-dot" data-tone={b.tone} />
             {b.work}
           </p>
         </div>

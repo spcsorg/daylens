@@ -1,12 +1,11 @@
 import "server-only";
 import { sql } from "drizzle-orm";
 import { appDb, asAdmin, type Db } from "../db/client";
-import { loadLeave, loadOrg, loadRollups, loadTimesheets } from "../db/store";
 import type { DailyRollup, TimesheetStatus } from "../domain/model";
 import { addDays, datesBetween, isoWeekday, localDate, mondayOf } from "../domain/time";
 import { dayRange, hrs, longDate, roundHours } from "../format";
 import type { Slots, SummaryRequest } from "../summary-provider";
-import { AccessError, requireAdmin, requireMemberInScope, type Session } from "./access";
+import { AccessError, type Session } from "./access";
 import { validDate } from "./catalog";
 
 /**
@@ -122,33 +121,6 @@ function summaryFacts(src: Source): SummaryFacts {
     timesheet: kind === "week" ? (src.timesheets.find((s) => s.weekStart === from)?.status ?? (worked > 0 ? "missing" : null)) : null,
     previousWorkedSeconds: kind === "week" && !current ? sum(all.filter((r) => r.date < from), (r) => r.seconds) : null,
   };
-}
-
-/** A person in the admin's scope, for the day or the week (from its Monday) that holds the date. */
-export function getPersonSummary(session: Session, args: { memberId: string; kind: SummaryKind; date: string }, now = Date.now(), db: Db = appDb()) {
-  const { from, to, first } = period(args.kind, args.date);
-  return asAdmin(db, session.memberId, async (tx) => {
-    const t = await loadOrg(tx, session.memberId);
-    const access = requireAdmin(t, session);
-    const member = requireMemberInScope(t, access, args.memberId);
-    const { org } = access;
-    await loadRollups(tx, t, org.id, first, to, [member.id]);
-    await loadLeave(tx, t, org.id, from, to, [member.id]);
-    if (args.kind === "week") await loadTimesheets(tx, t, org.id, from, [member.id], false);
-    const clients = new Map(t.clients.map((c) => [c.id, c]));
-    return summaryFacts({
-      memberId: member.id,
-      person: member.name.split(" ")[0]!,
-      kind: args.kind,
-      from,
-      today: localDate(now, org.policy.timeZone),
-      workingDays: org.policy.workingDays,
-      rollups: t.dailyRollups.filter((r) => r.memberId === member.id),
-      projects: new Map(t.projects.map((p) => [p.id, { name: p.name, clientId: p.clientId, clientName: clients.get(p.clientId)?.name ?? "", internal: clients.get(p.clientId)?.billable === false }])),
-      leave: t.leave.filter((l) => l.memberId === member.id),
-      timesheets: t.timesheets.filter((s) => s.memberId === member.id),
-    });
-  });
 }
 
 type Mine = Pick<Source, "workingDays" | "rollups" | "leave" | "timesheets"> & {

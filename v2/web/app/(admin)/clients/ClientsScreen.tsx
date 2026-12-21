@@ -2,12 +2,12 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState, useTransition, type ReactNode } from "react";
-import { clientColors } from "@/lib/colors";
+import { clientTones } from "@/lib/colors";
 import type { Catalog, CatalogClient, CatalogProject } from "@/lib/data/queries";
 import { hoursText, hrs, initials, shortDate } from "@/lib/format";
 import { Dialog, Field, Toggle, ToastView, useToast, type Toast } from "../../ui/controls";
 import { Icon } from "../../ui/Icon";
-import { Empty, Header } from "../../ui/parts";
+import { Empty, Header, Stat } from "../../ui/parts";
 import { archiveClient, archiveProject, removeAssignment, saveAssignment, saveClient, saveProject, type Result } from "./actions";
 
 type Assignment = CatalogProject["assignments"][number];
@@ -33,7 +33,7 @@ export function ClientsScreen({ data, selected }: { data: Catalog; selected?: st
   const [current, setCurrent] = useState(selected);
   const [open, setOpen] = useState<Open | null>(null);
   const [toast, notify] = useToast();
-  const color = clientColors(data.clients);
+  const tone = clientTones(data.clients.filter((c) => !c.archived));
   const projects = data.clients.flatMap((c) => c.projects);
   const project = projects.find((p) => p.id === current) ?? projects.find((p) => !p.archived) ?? projects[0];
   const client = project && data.clients.find((c) => c.id === project.clientId);
@@ -90,8 +90,7 @@ export function ClientsScreen({ data, selected }: { data: Catalog; selected?: st
         {head}
         <div className="scroll">
           <Empty
-            lede="No clients yet"
-            line="Add the firm’s clients and their projects, and Daylens starts matching people’s work to them."
+            lede="No clients yet."
             action={<button type="button" className="btn primary small" onClick={() => setOpen({ kind: "client", id: null })}><Icon name="plus" />New client</button>}
           />
         </div>
@@ -106,13 +105,15 @@ export function ClientsScreen({ data, selected }: { data: Catalog; selected?: st
   const groups = active.filter((c) => (needle ? shown(c, false).length > 0 || matches(needle, c.name, c.code) : true));
   const archivedRows = data.clients.flatMap((c) => shown(c, true).map((p) => ({ c, p })));
   const archivedEmpty = data.clients.filter((c) => c.archived && !c.projects.length && (!needle || matches(needle, c.name, c.code)));
-  const row = (c: CatalogClient, p: CatalogProject, detail: string) => (
+  const row = (c: CatalogClient, p: CatalogProject, archived = false) => (
     <button key={p.id} type="button" className="app-row" aria-current={p.id === project?.id} onClick={() => select(p.id)}>
+      <span className="tone-dot" data-tone={c.archived || p.archived ? "none" : tone(c.id)} />
       <span className="app-row-text">
-        <span className="app-row-name" style={{ font: "var(--label)" }}>{p.name}</span>
-        <span className="app-row-detail">{detail}</span>
+        <span className="app-row-name">{p.name}</span>
+        <span className="app-row-detail"><span className={archived ? undefined : "row-client"}>{c.name} · </span>{p.code}{p.billable ? "" : " · non-billable"}</span>
       </span>
       <span className="app-row-ms">{p.seconds > 0 ? hrs(p.seconds) : "—"}</span>
+      <Icon name="chevron-right" />
     </button>
   );
 
@@ -120,14 +121,15 @@ export function ClientsScreen({ data, selected }: { data: Catalog; selected?: st
     <>
       {head}
       <div className="scroll">
-        <div className="split">
-          <div className="panel list-panel">
-            <div style={{ padding: "0 4px 8px" }}>
+        <div className="split" data-showing={current ? "detail" : "list"}>
+          <div className="list-panel">
+            <label className="search">
+              <Icon name="search" />
               <input className="field small" placeholder="Find a client, project or code" aria-label="Find a client, project or code" value={q} onChange={(e) => setQ(e.target.value)} />
-            </div>
+            </label>
             {groups.length === 0 && archivedRows.length === 0 && archivedEmpty.length === 0 ? (
-              <div className="empty" style={{ padding: "32px 12px" }}>
-                <p>Nothing matches “{q}”.</p>
+              <div className="empty">
+                <p className="lede">Nothing matches “{q}”.</p>
                 <button type="button" className="btn secondary small" onClick={() => setQ("")}>Clear search</button>
               </div>
             ) : (
@@ -135,23 +137,23 @@ export function ClientsScreen({ data, selected }: { data: Catalog; selected?: st
                 {groups.map((c) => (
                   <div key={c.id}>
                     <button type="button" className="list-group" title={`Edit ${c.name}`} onClick={() => setOpen({ kind: "client", id: c.id })}>
-                      <span className="swatch" style={{ background: color(c.id) }} />
+                      <span className="tone-dot" data-tone={tone(c.id)} />
                       <span className="grow">{c.name}</span>
                       <span className="faint">{c.code}</span>
                     </button>
-                    {shown(c, false).map((p) => row(c, p, p.code + (p.billable ? "" : " · non-billable")))}
+                    {shown(c, false).map((p) => row(c, p))}
                     {!c.projects.some((p) => !p.archived) && (
                       <button type="button" className="app-row" onClick={() => setOpen({ kind: "project", id: null, clientId: c.id })}>
-                        <span className="app-row-detail">No projects yet. Add one</span>
+                        <span className="app-row-detail">No projects yet. Add one.</span>
                       </button>
                     )}
                   </div>
                 ))}
                 {(archivedRows.length > 0 || archivedEmpty.length > 0) && <div className="list-divider">Archived</div>}
-                {archivedRows.map(({ c, p }) => row(c, p, `${c.name} · ${p.code}`))}
+                {archivedRows.map(({ c, p }) => row(c, p, true))}
                 {archivedEmpty.map((c) => (
                   <button key={c.id} type="button" className="list-group" onClick={() => setOpen({ kind: "client", id: c.id })}>
-                    <span className="swatch none" />
+                    <span className="tone-dot" data-tone="none" />
                     <span className="grow">{c.name}</span>
                     <span className="faint">{c.code}</span>
                   </button>
@@ -160,11 +162,13 @@ export function ClientsScreen({ data, selected }: { data: Catalog; selected?: st
             )}
           </div>
           {project && client ? (
-            <ProjectDetail key={project.id} project={project} client={client} notify={notify} open={setOpen} />
+            <ProjectDetail key={project.id} project={project} client={client} notify={notify} open={setOpen} back={() => {
+              setCurrent(undefined);
+              window.history.replaceState(null, "", "/clients");
+            }} />
           ) : (
             <Empty
-              lede="No projects yet"
-              line="Add a project to a client, then assign the people working on it."
+              lede="No projects yet."
               action={<button type="button" className="btn primary small" onClick={() => setOpen({ kind: "project", id: null })}><Icon name="plus" />New project</button>}
             />
           )}
@@ -188,15 +192,18 @@ function useSave(notify: Notify) {
   return [busy, save] as const;
 }
 
-function ProjectDetail({ project, client, notify, open }: { project: CatalogProject; client: CatalogClient; notify: Notify; open: (o: Open) => void }) {
+function ProjectDetail({ project, client, notify, open, back }: { project: CatalogProject; client: CatalogClient; notify: Notify; open: (o: Open) => void; back: () => void }) {
   const [busy, save] = useSave(notify);
   const archived = project.archived || client.archived;
   const setClient = (changes: Record<string, string[]>, done: string) => save(() => saveClient(client.id, changes), done);
   return (
-    <div className="stack">
+    <div className="stack detail">
       <div className="detail-head">
+        <button type="button" className="icon-btn outline detail-back" aria-label="All projects" onClick={back}>
+          <Icon name="chevron-left" />
+        </button>
         <div className="grow">
-          <div className="faint" style={{ font: "var(--caption-strong)" }}>{client.name} · {project.code}</div>
+          <div className="detail-kicker">{client.name} · {project.code}</div>
           <h2>{project.name}</h2>
         </div>
         <button type="button" className="btn secondary small" onClick={() => open({ kind: "project", id: project.id })}>
@@ -219,23 +226,17 @@ function ProjectDetail({ project, client, notify, open }: { project: CatalogProj
           </button>
         </div>
       )}
-      <div className="stats" style={{ gridTemplateColumns: "repeat(2, minmax(0, 1fr))", margin: 0 }}>
-        <div className="stat">
-          <span className="stat-label">This week</span>
-          <span className="stat-value">{hoursText(project.seconds)}<small>h</small></span>
-        </div>
-        <div className="stat">
-          <span className="stat-label">People with time on it</span>
-          <span className="stat-value">{project.people}</span>
-        </div>
+      <div className="stats">
+        <Stat label="This week" value={hoursText(project.seconds)} unit="h" />
+        <Stat label="People with time on it" value={project.people} />
       </div>
-      <div>
-        <p className="settings-heading">Billing</p>
-        <div className="settings-card">
+      <section>
+        <h3 className="section-title">Billing</h3>
+        <div className="rows">
           <div className="settings-row">
             <div className="settings-row-text">
               <span className="settings-row-label">Billable</span>
-              <span className="settings-row-detail">Counts toward billable hours and exports to Odoo as billable time</span>
+              <span className="settings-row-detail">Counts toward billable hours and goes to Odoo as billable time.</span>
             </div>
             <Toggle
               checked={project.billable}
@@ -247,23 +248,22 @@ function ProjectDetail({ project, client, notify, open }: { project: CatalogProj
           <div className="settings-row">
             <div className="settings-row-text">
               <span className="settings-row-label">Odoo project</span>
-              <span className="settings-row-detail">Approved hours go to the Odoo project with the same code</span>
+              <span className="settings-row-detail">Approved hours go to the Odoo project with this code.</span>
             </div>
-            <span className="muted">{project.code}</span>
+            <span className="muted num">{project.code}</span>
           </div>
           <div className="settings-row">
             <div className="settings-row-text">
               <span className="settings-row-label">Client summary</span>
-              <span className="settings-row-detail">{client.name}’s hours, approvals and timesheet notes over a range, in words for a bill</span>
+              <span className="settings-row-detail">Hours, approvals and notes over a range, in words for a bill.</span>
             </div>
             <Link className="btn secondary small" href={`/clients/summary?client=${client.id}`}>Open</Link>
           </div>
         </div>
-      </div>
-      <div>
-        <p className="settings-heading">How Daylens recognises it</p>
-        <div className="settings-card" style={{ padding: "16px 20px" }}>
-          <dl className="kv">
+      </section>
+      <section>
+        <h3 className="section-title">How Daylens spots it</h3>
+        <dl className="kv spots">
             <dt>Client names</dt>
             <dd><Chips label="Other name" fixed={client.name} busy={busy} items={client.aliases} onChange={(aliases, done) => setClient({ aliases }, done)} /></dd>
             <dt>Keywords</dt>
@@ -272,12 +272,11 @@ function ProjectDetail({ project, client, notify, open }: { project: CatalogProj
             <dd><Chips label="Website" busy={busy} items={client.domains} onChange={(domains, done) => setClient({ domains }, done)} /></dd>
             <dt>Email domains</dt>
             <dd><Chips label="Email domain" busy={busy} items={client.emailDomains} onChange={(emailDomains, done) => setClient({ emailDomains }, done)} /></dd>
-          </dl>
-        </div>
-      </div>
-      <div>
+        </dl>
+      </section>
+      <section>
         <div className="section-head">
-          <p className="settings-heading">Assigned</p>
+          <h3 className="section-title">Assigned</h3>
           {!archived && (
             <button type="button" className="btn quiet small" onClick={() => open({ kind: "assign", projectId: project.id })}>
               <Icon name="plus" />
@@ -285,14 +284,12 @@ function ProjectDetail({ project, client, notify, open }: { project: CatalogProj
             </button>
           )}
         </div>
-        <div className="settings-card">
+        <div className="rows">
           {project.assignments.length === 0 ? (
-            <div className="empty" style={{ padding: 28 }}>
-              <p>No one is assigned yet. Daylens can still match time by the names and keywords above.</p>
-            </div>
+            <p className="quiet-line">No one is assigned yet.</p>
           ) : (
             project.assignments.map((a) => (
-              <div key={a.id} className="settings-row" style={{ minHeight: 56 }}>
+              <div key={a.id} className="settings-row">
                 <span className="avatar">{a.team ? <Icon name="people" size={14} /> : a.editable ? initials(a.name) : "?"}</span>
                 <div className="settings-row-text">
                   <span className="settings-row-label">{a.team ? `${a.name} team` : a.name}</span>
@@ -318,7 +315,7 @@ function ProjectDetail({ project, client, notify, open }: { project: CatalogProj
             ))
           )}
         </div>
-      </div>
+      </section>
     </div>
   );
 }

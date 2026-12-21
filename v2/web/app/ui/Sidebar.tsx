@@ -7,6 +7,17 @@ import { roleLabel, type Role } from "@/lib/domain/model";
 import { initials } from "@/lib/format";
 import { Icon, type IconName } from "./Icon";
 
+type Item = { href: string; label: string; icon: IconName; also?: string };
+
+/** The phone top bar's title for pages the sidebar doesn't list. */
+const TITLES: [string, string][] = [
+  ["/clients/summary", "Client summary"],
+  ["/clients", "Clients"],
+  ["/settings", "Settings"],
+];
+
+const inside = (path: string, href: string) => path === href || path.startsWith(href + "/");
+
 export function Sidebar({
   org,
   admin,
@@ -21,7 +32,10 @@ export function Sidebar({
   const path = usePathname();
   const router = useRouter();
   const [collapsed, setCollapsed] = useState(false);
+  const [sheet, setSheet] = useState(false);
   const menu = useRef<HTMLDivElement>(null);
+  const opener = useRef<HTMLButtonElement>(null);
+  const rail = useRef<HTMLElement>(null);
   useEffect(() => {
     function settings(event: KeyboardEvent) {
       if (event.defaultPrevented || event.key !== "," || !event.ctrlKey || event.altKey || event.shiftKey || document.querySelector('[aria-modal="true"], dialog[open]')) return;
@@ -32,13 +46,37 @@ export function Sidebar({
     window.addEventListener("keydown", settings);
     return () => window.removeEventListener("keydown", settings);
   }, [router]);
+  useEffect(() => {
+    if (!sheet) return;
+    const back = opener.current;
+    rail.current?.querySelector<HTMLElement>("a, button")?.focus();
+    const close = (e: KeyboardEvent) => e.key === "Escape" && setSheet(false);
+    document.addEventListener("keydown", close);
+    return () => {
+      document.removeEventListener("keydown", close);
+      back?.focus();
+    };
+  }, [sheet]);
 
-  const nav = (href: string, label: string, icon: IconName, count?: number) => {
-    const current = path === href || path.startsWith(href + "/");
+  const top = admin.scope ? "My Team" : "My Firm";
+  const items: (Item | null)[] = [
+    { href: "/overview", label: top, icon: "grid" },
+    { href: "/my-week", label: "My week", icon: "columns" },
+    { href: "/attendance", label: "Attendance and leave", icon: "clipboard" },
+    { href: "/people", label: "People report", icon: "chart" },
+    null,
+    { href: "/directory", label: "People & clients", icon: "people", also: "/clients" },
+    { href: "/timesheets", label: "Approvals", icon: "approvals" },
+    { href: "/reports", label: "Reports", icon: "chart" },
+  ];
+  const current = items.find((x) => x && (inside(path, x.href) || (x.also && inside(path, x.also))));
+  const title = TITLES.find(([href]) => inside(path, href))?.[1] ?? current?.label ?? top;
+
+  const nav = (href: string, label: string, icon: IconName, selected: boolean, count?: number) => {
     const settings = href === "/settings";
     return (
-      <Link className="nav" href={href} aria-current={current ? "page" : undefined} title={collapsed ? label : undefined}
-        aria-keyshortcuts={settings ? "Control+," : undefined} onClick={() => menu.current?.hidePopover()}>
+      <Link key={href} className="nav" href={href} aria-current={selected ? "page" : undefined} title={collapsed ? label : undefined}
+        aria-keyshortcuts={settings ? "Control+," : undefined} onClick={() => { menu.current?.hidePopover(); setSheet(false); }}>
         <Icon name={icon} />
         <span>{label}</span>
         {!!count && <span className="count" aria-label={`${count} waiting`}>{count}</span>}
@@ -46,47 +84,44 @@ export function Sidebar({
       </Link>
     );
   };
-  const links = (
-    <div className="rail-links">
-      {nav("/overview", admin.scope ? "My Team" : "My Firm", "overview")}
-      {nav("/my-week", "My week", "timesheet")}
-      {nav("/attendance", "Attendance and leave", "calendar")}
-      {nav("/people", "People report", "columns")}
-      <hr />
-      {nav("/directory", "People & clients", "people")}
-      {nav("/timesheets", "Approvals", "approvals", waiting)}
-      {nav("/reports", "Reports", "overview")}
-    </div>
-  );
+  const avatar = <span className="avatar">{initials(admin.name)}</span>;
   return (
-    <nav className="sidebar" aria-label="Daylens" data-collapsed={collapsed}>
-      <div className="rail-brand">
-        <span className="rail-logo" aria-hidden="true" />
-        <span>Daylens</span>
-        <button type="button" className="icon-btn rail-collapse" aria-expanded={!collapsed} aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"} onClick={() => setCollapsed(!collapsed)}>
-          <Icon name="sidebar" />
-        </button>
-        <button type="button" className="icon-btn rail-mobile" popoverTarget="rail-menu" aria-label="Navigation menu">
+    <>
+      <header className="topbar">
+        <button type="button" ref={opener} className="icon-btn" aria-label="Menu" aria-expanded={sheet} aria-controls="rail" onClick={() => setSheet(true)}>
           <Icon name="menu" size={20} />
         </button>
-      </div>
-      {links}
-      <button type="button" className="admin" popoverTarget="rail-menu" aria-label="Profile and settings" title={admin.name}>
-        <span className="avatar">{initials(admin.name)}</span>
-        <span className="grow"><b>{admin.name}</b><small>{org}</small></span>
-        <Icon name="chevrons" size={14} />
-      </button>
+        <span className="topbar-title">{title}</span>
+        <button type="button" className="topbar-me" popoverTarget="rail-menu" aria-label="Profile and settings">{avatar}</button>
+      </header>
+      {sheet && <div className="rail-scrim" aria-hidden="true" onClick={() => setSheet(false)} />}
+      <nav id="rail" ref={rail} className="sidebar" aria-label="Daylens" data-collapsed={collapsed} data-open={sheet}>
+        <div className="rail-brand">
+          <span className="rail-logo" aria-hidden="true" />
+          <span>Daylens</span>
+          <button type="button" className="icon-btn rail-collapse" aria-expanded={!collapsed} aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"} onClick={() => setCollapsed(!collapsed)}>
+            <Icon name="sidebar" />
+          </button>
+        </div>
+        <div className="rail-links">
+          {items.map((x, i) => (x ? nav(x.href, x.label, x.icon, x === current, x.href === "/timesheets" ? waiting : undefined) : <hr key={i} />))}
+        </div>
+        <button type="button" className="admin" popoverTarget="rail-menu" aria-label="Profile and settings" title={admin.name}>
+          {avatar}
+          <span className="grow"><b>{admin.name}</b><small>{org}</small></span>
+          <Icon name="chevrons" />
+        </button>
+      </nav>
       <div popover="auto" ref={menu} id="rail-menu">
         <div className="rail-user">
           <b>{admin.name}</b>
           <small>{org} · {roleLabel(admin.role)} · {admin.scope ? admin.scope.join(", ") : "Whole firm"}</small>
         </div>
-        {links}
-        {nav("/clients", "Clients and projects", "briefcase")}
-        {nav("/settings", "Settings", "settings")}
+        {nav("/clients", "Clients and projects", "briefcase", inside(path, "/clients"))}
+        {nav("/settings", "Settings", "settings", inside(path, "/settings"))}
         <hr />
         {signOut}
       </div>
-    </nav>
+    </>
   );
 }

@@ -1,8 +1,13 @@
-/** Ask's rule: the three billable clients with the most time in view get --work-1 to --work-3, the rest grey. */
-export function clientColors(clients: { id: string; billable: boolean; seconds: number }[]): (clientId: string | undefined) => string {
-  const ranked = clients.filter((c) => c.billable).sort((a, b) => b.seconds - a.seconds).slice(0, 3).map((c) => c.id);
+export type Tone = "1" | "2" | "3" | "4" | "internal";
+
+/**
+ * Each billable client keeps one of four tones (--ent-tint-N, --ent-mark-N), in a fixed order that repeats; internal clients
+ * share the internal tone. Clients have no creation time stored, so the order is by code, which holds until a client is added or recoded.
+ */
+export function clientTones(clients: { id: string; code: string; billable: boolean }[]): (clientId: string | undefined) => Tone {
+  const order = clients.filter((c) => c.billable).sort((a, b) => a.code.localeCompare(b.code, "en", { sensitivity: "base" })).map((c) => c.id);
   return (id) => {
-    const i = id ? ranked.indexOf(id) : -1;
-    return i >= 0 ? `var(--work-${i + 1})` : "var(--work-other)";
+    const i = id ? order.indexOf(id) : -1;
+    return i < 0 ? "internal" : (String((i % 4) + 1) as Tone);
   };
 }

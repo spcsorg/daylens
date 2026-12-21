@@ -8,7 +8,6 @@ import { dayOfMonth, hrs, monthName, roundHours } from "../format";
 import type { Slots, SummaryRequest } from "../summary-provider";
 import { AccessError, requireAdmin, type Session } from "./access";
 import { ValidationError, validDate } from "./catalog";
-import { count, first, list, scopeName, sharedFirstNames, upper } from "./digest";
 
 /**
  * FR-45: one client's work over a range, for an admin writing a bill, from stored rollups and timesheet lines only,
@@ -47,6 +46,14 @@ const TOP_PROJECTS = 4;
 const TOP_PEOPLE = 5;
 const NOTES = 3;
 const NOTE_CHARS = 120;
+
+const first = (name: string) => name.split(" ")[0]!;
+/** First names two or more of these people share. */
+const sharedFirstNames = (names: string[]) => [...new Set(names.map(first).filter((n, i, all) => all.indexOf(n) !== i))];
+const count = (n: number, one: string, many = one + "s") => `${n} ${n === 1 ? one : many}`;
+const list = (xs: string[]) => (xs.length > 1 ? `${xs.slice(0, -1).join(", ")} and ${xs.at(-1)}` : (xs[0] ?? ""));
+const upper = (s: string) => s[0]!.toUpperCase() + s.slice(1);
+const scopeName = (scope: string[] | null) => (scope ? `the ${list(scope)} team${scope.length > 1 ? "s" : ""}` : "the firm");
 
 /** Why a range can't be summarised, or null when it can. */
 export function rangeProblem(from: unknown, to: unknown): string | null {

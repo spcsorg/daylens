@@ -25,10 +25,10 @@ export const PEOPLE_COLUMNS: [PeopleSort, string, boolean][] = [
   ["name", "Person", false],
   ["seconds", "Hours", true],
   ["billableShare", "Billable", true],
-  ["coverage", "Core-hours coverage", false],
+  ["coverage", "Core hours", false],
   ["idleSeconds", "Idle", true],
   ["outsideCoreSeconds", "Evenings", true],
-  ["unattributedSeconds", "Needs a project", true],
+  ["unattributedSeconds", "No project", true],
   ["timesheet", "Timesheet", false],
 ];
 
@@ -47,7 +47,7 @@ export function sortPeople(rows: PersonRow[], sortParam?: string, dirParam?: str
   return { sort, dir };
 }
 
-export const STATUS = { draft: "Draft", submitted: "Submitted", approved: "Approved", rejected: "Rejected", missing: "Not started" };
+export const STATUS = { draft: "Draft", submitted: "Submitted", approved: "Approved", rejected: "Sent back", missing: "Not started" };
 
 export type Tab = "submitted" | "rejected" | "approved" | "missing";
 
