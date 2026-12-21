@@ -38,3 +38,21 @@ it("refuses a database that holds any other firm, and deletes nothing", async ()
   expect(await firms()).toEqual([ORG.name, "Larchmont Partners"]);
   expect((await db.query("select count(*)::int as n from members")).rows[0].n).toBe(40);
 });
+
+it("sees a firm added while it waits to replace the tables, and deletes nothing", async () => {
+  await db.query("delete from orgs where name <> $1", [ORG.name]);
+  const other = new Client({ connectionString: fresh.url });
+  await other.connect();
+  await other.query("begin");
+  await other.query(`insert into orgs (name, short_name, domains, policy, retention)
+    select 'Hollis Partners', 'Hollis', '{hollis.example}', policy, retention from orgs`);
+  const run = seed();
+  const waiting = async () => (await db.query("select count(*)::int as n from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'")).rows[0].n;
+  while (!(await waiting())) await new Promise((resolve) => setTimeout(resolve, 100));
+  await other.query("commit");
+  await other.end();
+  const result = await run;
+  expect(result.code).not.toBe(0);
+  expect(result.stderr).toContain("This database holds Hollis Partners");
+  expect(await firms()).toEqual(["Hollis Partners", ORG.name]);
+});

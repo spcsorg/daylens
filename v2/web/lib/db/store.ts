@@ -17,9 +17,10 @@ async function insertAll<T>(rows: T[], insert: (batch: T[]) => Promise<unknown>)
   for (let i = 0; i < rows.length; i += BATCH) await insert(rows.slice(i, i + BATCH));
 }
 
-/** Replaces every org's data with these tables. Used by the dev seed and the tests, never by the app. */
-export async function replaceAll(db: Db, t: Tables) {
+/** Replaces every org's data with these tables, once check passes in the same transaction. Used by the dev seed and the tests, never by the app. */
+export async function replaceAll(db: Db, t: Tables, check?: (tx: Tx) => Promise<void>) {
   await db.transaction(async (tx) => {
+    await check?.(tx);
     await tx.execute(sql`truncate orgs cascade`);
     await insertAll(t.orgs, (b) => tx.insert(s.orgs).values(b));
     await insertAll(t.members, (b) => tx.insert(s.members).values(b));
