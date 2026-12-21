@@ -25,6 +25,8 @@ Set `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` for both the web server and desktop buil
 
 The isolated source test uses invented members and simulated Clerk and server responses. It checks access, recording and sign-out. Live email delivery and the deployed Clerk configuration need a separate check.
 
+When the app starts with a saved sign-in and the server no longer matches it to an active member (the firm deactivated or removed them), the sign-in screen says at once: “Your access to Daylens was removed. If that’s a mistake, ask your firm’s admin to restore it.” A session that has only lapsed (Clerk no longer accepts it) says “Sign in again to continue.” A new sign-in with an address the firm never added says the email doesn’t have access: the server can’t tell never added from removed, and the person has no earlier access to lose.
+
 Signed-in staff can open My timesheet from their profile. Approvers also see Approvals in the sidebar. Admins and owners see People & clients, Approvals and Reports. These links open a fixed page on `DAYLENS_WEB_URL` in the default browser. The web app uses a separate Clerk session and may ask you to sign in again. The desktop app sends no email, account ID or token in the link.
 
 ### Desktop work sync
