@@ -14,11 +14,8 @@
 .web-login .wl-left { gap: 12px; padding-left: clamp(24px, 12.5vw - 88px, 72px); }
 .web-login .wl-code input { font: inherit; }
 
-/* Keep frosted daylight cards readable in dark mode and paint Sky's dawn fallback before WebGL mounts. */
+/* Paint Sky's dawn fallback before WebGL mounts. */
 .web-login .wl-stage {
-  --ink: #122b47;
-  --secondary: #405a74;
-  --muted: #566c83;
   background:
     radial-gradient(circle at 23% 62.5%, #fffdf7 0 1.45cqh, rgba(255, 244, 226, 0.78) 1.65cqh, rgba(255, 240, 220, 0) 24cqh),
     linear-gradient(#83a9df, #f2c5bd 34%, #ffe1af 62.9%, #f3dfcd 63%, #d3dae7);

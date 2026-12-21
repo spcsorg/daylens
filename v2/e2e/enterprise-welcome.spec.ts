@@ -293,6 +293,40 @@ test('enterprise welcome: three steps with Back, then Today, remembered on disk'
   }
 })
 
+// The sky keeps its daylight colours in Dark, so the frosted cards on it stay near-white and need the light theme's ink.
+test('enterprise welcome: in Dark the cards on the sky keep dark, readable text', async ({}, info) => {
+  const d = await launch({ world: 'empty', onboarded: false })
+  try {
+    await sized(d)
+    await d.window.emulateMedia({ colorScheme: 'dark' })
+    const main = d.window.getByRole('main')
+    const next = main.getByRole('button', { name: 'Continue', exact: true })
+    for (let i = 0; i < 3; i++) {
+      if (i) await next.click()
+      await onStep(main, i)
+      await expect(main.locator('.wl-stage .wl-card').first()).toBeVisible()
+      // Contrast against white: the cards are at least 68% white over a bright sky. An avatar's tinted initial repeats
+      // the name beside it, as in Light.
+      const weak = await main.locator('.wl-stage .wl-card').evaluateAll((cards) => {
+        const channel = (c: number) => (c /= 255) <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4
+        const contrast = (color: string) => {
+          const [r, g, b] = color.match(/[\d.]+/g)!.map(Number) as [number, number, number]
+          return 1.05 / (0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b) + 0.05)
+        }
+        return cards.flatMap((card) => [...card.querySelectorAll<HTMLElement>('*')])
+          .filter((el) => !el.matches('.pv-chip b') && [...el.childNodes].some((n) => n.nodeType === Node.TEXT_NODE && n.textContent!.trim()))
+          .map((el) => ({ text: el.textContent!.trim(), ratio: contrast(getComputedStyle(el).color) }))
+          .filter(({ ratio }) => ratio < 4.5)
+      })
+      expect(weak).toEqual([])
+    }
+    await d.window.screenshot({ path: info.outputPath('enterprise-welcome-3-dark.png'), animations: 'disabled' })
+    expect(takeErrors(d)).toEqual([])
+  } finally {
+    await close(d)
+  }
+})
+
 // Where there is no permission to ask for (Windows), the last Continue finishes; a failed save says so and stays put.
 test('enterprise welcome: a failed finish keeps the last step open and shows an error', async ({}, info) => {
   const d = await launch({ world: 'empty', onboarded: false })
