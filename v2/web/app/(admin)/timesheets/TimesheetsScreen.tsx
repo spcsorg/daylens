@@ -133,7 +133,7 @@ export function TimesheetsScreen({ queue, review, problem, tab, week, timeZone, 
               </div>
             );
           })}
-          {!rows.length && <Empty lede="No timesheets here" line={queue.people.length ? "Try another status or week." : teams ? "Try another team." : "No one is assigned to you for review."} />}
+          {!rows.length && <Empty lede="No timesheets here" line={queue.people.length ? "Try another status or week." : teams ? "Try another team." : "No one has sent you a timesheet for this week."} />}
         </div>
         {earlier && <Link className="approval-earlier" href={link({ date: earlier.weekStart, tab: null })}>
           {elsewhere} waiting in other weeks · Open {shortDate(earlier.weekStart)}
