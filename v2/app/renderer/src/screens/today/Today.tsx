@@ -185,21 +185,21 @@ function HourItem({ h, day, stopped, open, onToggle, onMark }: { h: HourRow; day
   )
 }
 
-/** What's in an hour. In the day's list it opens and closes as an accordion (`fold`); elsewhere it rises in. */
-export function HourOpen({ start, day, history, title, summary, onMark, fold, onClosed }: { start: number; day: DayView; history: boolean; title: string; summary: string; onMark: (name: string) => void; fold?: 'open' | 'close'; onClosed?: () => void }) {
-  const { data } = useQuery({ q: 'hour', start_ms: start }, { live: true })
-  const [edit, setEdit] = useState<{ title: string; summary: string; originalTitle: string; originalSummary: string } | null>(null)
+type Draft = { title: string; summary: string; originalTitle: string; originalSummary: string }
+
+/** Editing an hour's title and summary, with Undo: the same in the day's list and in the hour card. `from` is the hour's
+ *  block, where the saved toast rises from; `onClose` runs when the editor closes. */
+export function useHourEdit(start: number, from: () => Element | null | undefined, onClose?: () => void) {
+  const [edit, setEdit] = useState<Draft | null>(null)
   // The generated text can change while the editor is open. Only submit changes to the original draft.
   const changedTitle = edit && edit.title.trim() !== edit.originalTitle.trim() ? edit.title : undefined
   const changedSummary = edit && edit.summary.trim() !== edit.originalSummary.trim() ? edit.summary : undefined
   const unchanged = changedTitle === undefined && changedSummary === undefined
   const [busy, setBusy] = useState(false)
-  const root = useRef<HTMLDivElement>(null)
   const toast = useToast()
-  const detail = data && data.start_ms === start ? data : null
-  const closeEditor = () => {
+  const close = () => {
     setEdit(null)
-    requestAnimationFrame(() => root.current?.parentElement?.querySelector('.hour')?.scrollIntoView({ block: 'start' }))
+    onClose?.()
   }
   const undo = async (editId: number) => {
     setBusy(true)
@@ -219,26 +219,52 @@ export function HourOpen({ start, day, history, title, summary, onMark, fold, on
       const r = await act({ a: 'edit_hour', start_ms: start, title: changedTitle, summary: changedSummary })
       if (!r.ok) return toast({ text: errorText(r.error), error: true })
       const id = (r.result as { edit_id: number }).edit_id
-      closeEditor()
-      toast({ text: 'Hour updated', action: { label: 'Undo', run: () => void undo(id) }, from: root.current?.parentElement?.querySelector('.hour') })
+      close()
+      toast({ text: 'Hour updated', action: { label: 'Undo', run: () => void undo(id) }, from: from() })
     } catch {
       toast({ text: 'Couldn’t save the hour. Try again.', error: true })
     } finally {
       setBusy(false)
     }
   }
+  const open = (title: string, summary: string) => setEdit({ title, summary, originalTitle: title, originalSummary: summary })
+  return { edit, setEdit, busy, unchanged, open, close, save, undo }
+}
+
+export function HourEditor({ e }: { e: ReturnType<typeof useHourEdit> }) {
+  const { edit, setEdit, busy, unchanged } = e
+  if (!edit) return null
+  return (
+    <form className="hour-editor" onSubmit={(ev) => { ev.preventDefault(); void e.save() }}>
+      <label>What were you doing?<input autoFocus value={edit.title} maxLength={200} disabled={busy} onChange={(ev) => setEdit({ ...edit, title: ev.target.value })} /></label>
+      <label>Anything to add?<textarea value={edit.summary} maxLength={512} rows={2} disabled={busy} onChange={(ev) => setEdit({ ...edit, summary: ev.target.value })} /></label>
+      <div className="hour-edit-actions">
+        <Button type="submit" kind="primary" loading={busy} disabled={unchanged || !edit.title.trim()}>Save</Button>
+        <Button disabled={busy} onClick={e.close}>Cancel</Button>
+      </div>
+    </form>
+  )
+}
+
+/** What's in an hour, opening and closing as an accordion in the day's list. */
+function HourOpen({ start, day, history, title, summary, onMark, fold, onClosed }: { start: number; day: DayView; history: boolean; title: string; summary: string; onMark: (name: string) => void; fold: 'open' | 'close'; onClosed: () => void }) {
+  const { data } = useQuery({ q: 'hour', start_ms: start }, { live: true })
+  const root = useRef<HTMLDivElement>(null)
+  const block = () => root.current?.parentElement?.querySelector('.hour')
+  const editor = useHourEdit(start, block, () => requestAnimationFrame(() => block()?.scrollIntoView({ block: 'start' })))
+  const { edit, busy } = editor
+  const detail = data && data.start_ms === start ? data : null
   useLayoutEffect(() => {
     if (detail) onMark('hour_painted')
   }, [detail, onMark])
   const shown = !!detail
   useLayoutEffect(() => {
     const el = root.current
-    if (!fold) return
     const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    if (!el || !shown || (still && fold === 'close')) return void (fold === 'close' && onClosed?.())
+    if (!el || !shown || (still && fold === 'close')) return void (fold === 'close' && onClosed())
     el.style.overflow = 'hidden'
     const a = el.animate(accordionFrames(el.offsetHeight, parseFloat(getComputedStyle(el).paddingBottom), fold === 'open', still), { duration: still ? ACCORDION.ms / 2 : ACCORDION.ms, easing: ACCORDION.easing, fill: fold === 'close' ? 'forwards' : 'none' })
-    void a.finished.then(() => (fold === 'close' ? onClosed?.() : (el.style.overflow = '')), () => {})
+    void a.finished.then(() => (fold === 'close' ? onClosed() : (el.style.overflow = '')), () => {})
     return () => {
       a.cancel()
       el.style.overflow = ''
@@ -246,20 +272,13 @@ export function HourOpen({ start, day, history, title, summary, onMark, fold, on
   }, [fold, shown])
   if (!detail) return <div className="hour-open" />
   return (
-    <div className={fold ? 'hour-open folds' : 'hour-open'} ref={root}>
+    <div className="hour-open" ref={root}>
       {edit ? (
-        <form className="hour-editor" onSubmit={(e) => { e.preventDefault(); void save() }}>
-          <label>What were you doing?<input autoFocus value={edit.title} maxLength={200} disabled={busy} onChange={(e) => setEdit({ ...edit, title: e.target.value })} /></label>
-          <label>Anything to add?<textarea value={edit.summary} maxLength={512} rows={2} disabled={busy} onChange={(e) => setEdit({ ...edit, summary: e.target.value })} /></label>
-          <div className="hour-edit-actions">
-            <Button type="submit" kind="primary" loading={busy} disabled={unchanged || !edit.title.trim()}>Save</Button>
-            <Button disabled={busy} onClick={closeEditor}>Cancel</Button>
-          </div>
-        </form>
+        <HourEditor e={editor} />
       ) : (
         <div className="hour-edit-actions">
-          <Button onClick={() => setEdit({ title, summary, originalTitle: title, originalSummary: summary })}>Edit</Button>
-          {detail.edit_id !== null && <Button kind="quiet" loading={busy} onClick={() => void undo(detail.edit_id!)}>Undo edit</Button>}
+          <Button onClick={() => editor.open(title, summary)}>Edit</Button>
+          {detail.edit_id !== null && <Button kind="quiet" loading={busy} onClick={() => void editor.undo(detail.edit_id!)}>Undo edit</Button>}
         </div>
       )}
       {history && <p className="hour-open-why">The times are when each page was opened; how long it stayed open isn’t known.</p>}
@@ -293,7 +312,8 @@ function ByApp({ apps }: { apps: { id: string; name: string; ms: number }[] }) {
   )
 }
 
-export function WeekGrid({ start, setNav, onMark, onTotal }: { start: string; setNav: (n: TodayNav) => void; onMark: (name: string) => void; onTotal?: (ms: number | null) => void }) {
+/** The week. With `onOpenHour` a block opens its hour in place (Enterprise's hour card); without, it goes to its day. */
+export function WeekGrid({ start, setNav, onMark, onTotal, openHour, onOpenHour }: { start: string; setNav: (n: TodayNav) => void; onMark: (name: string) => void; onTotal?: (ms: number | null) => void; openHour?: number | null; onOpenHour?: (start: number) => void }) {
   const { data } = useQuery({ q: 'week', start }, { live: true })
   const week: WeekView | null = data && data.start === start ? data : null
   useLayoutEffect(() => {
@@ -323,7 +343,7 @@ export function WeekGrid({ start, setNav, onMark, onTotal }: { start: string; se
           </button>
         ))}
         {rows.map((h) => (
-          <WeekRow key={h} hour={h} week={week} setNav={setNav} />
+          <WeekRow key={h} hour={h} week={week} setNav={setNav} openHour={openHour} onOpenHour={onOpenHour} />
         ))}
       </div>
       {import.meta.env.VITE_DAYLENS_ENTERPRISE === '1' ? <ByWork pieces={weekPieces(week)} /> : <ByApp apps={week.apps} />}
@@ -350,7 +370,7 @@ function ByWork({ pieces }: { pieces: Piece[] }) {
   )
 }
 
-function WeekRow({ hour, week, setNav }: { hour: number; week: WeekView; setNav: (n: TodayNav) => void }) {
+function WeekRow({ hour, week, setNav, openHour, onOpenHour }: { hour: number; week: WeekView; setNav: (n: TodayNav) => void; openHour?: number | null; onOpenHour?: (start: number) => void }) {
   return (
     <>
       <div className="week-hour">{hourLabel(new Date(2000, 0, 1, hour).getTime())}</div>
@@ -358,7 +378,15 @@ function WeekRow({ hour, week, setNav }: { hour: number; week: WeekView; setNav:
         const b = d.blocks.find((x) => new Date(x.start_ms).getHours() === hour)
         return (
           <div className="week-cell" key={d.date}>
-            {b && <WeekBlock title={b.title} current={d.date === week.today && hour === new Date().getHours()} onClick={() => setNav({ date: d.date, scope: 'day', openHour: b.start_ms })} />}
+            {b && (
+              <WeekBlock
+                title={b.title}
+                current={d.date === week.today && hour === new Date().getHours()}
+                start={onOpenHour && b.start_ms}
+                open={onOpenHour && openHour === b.start_ms}
+                onClick={() => (onOpenHour ? onOpenHour(b.start_ms) : setNav({ date: d.date, scope: 'day', openHour: b.start_ms }))}
+              />
+            )}
           </div>
         )
       })}

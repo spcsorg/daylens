@@ -1,0 +1,167 @@
+/* The hour card (Figma Kit "Hour card"): 360 wide, Surface, Line border, radius 14, the Popover shadow. It scales in
+   from 96% at its block's edge in 180 ms and out in 140 ms; with reduced motion it only fades. */
+.hour-card {
+  position: fixed;
+  z-index: 12;
+  width: 360px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  background: var(--ent-surface);
+  border: 1px solid var(--ent-line);
+  border-radius: 14px;
+  box-shadow: var(--ent-shadow);
+  color: var(--ent-ink);
+  font: var(--ent-body);
+  outline: none;
+  animation: hour-card-in 180ms ease-out;
+}
+
+/* A card capped by maxHeight scrolls; without this its split bar and actions shrink away instead. */
+.hour-card > * {
+  flex-shrink: 0;
+}
+
+.hour-card[data-closing] {
+  animation: hour-card-out 140ms ease-out forwards;
+}
+
+@keyframes hour-card-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+
+@keyframes hour-card-out {
+  to {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+
+@keyframes hour-card-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+/* Its own keyframes: reversing the opening fade would not restart it, so animationend would never come. */
+@keyframes hour-card-fade-out {
+  to {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hour-card {
+    animation: hour-card-fade 120ms ease-out;
+  }
+
+  .hour-card[data-closing] {
+    animation: hour-card-fade-out 100ms ease-out forwards;
+  }
+}
+
+.hour-card-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.hour-card-head .app-icon {
+  border-radius: 6px;
+}
+
+.hour-card-when {
+  flex: 1;
+  min-width: 0;
+  font: var(--ent-caption);
+  color: var(--ent-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.hour-card-close {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  margin: -4px -4px -4px 0;
+  border-radius: 6px;
+  color: var(--ent-secondary);
+  transition: background-color 80ms linear;
+}
+
+.hour-card-close:hover {
+  background: var(--ent-hover);
+}
+
+.hour-card-title {
+  font: var(--ent-headline);
+  color: var(--ent-ink);
+}
+
+.hour-card-lede {
+  margin-top: -4px;
+  color: var(--ent-secondary);
+}
+
+.hour-card-note {
+  font: var(--ent-caption);
+  color: var(--ent-muted);
+}
+
+/* The parts of the hour in the rows' order: the first in Action, then lighter. */
+.hour-card-split {
+  display: flex;
+  gap: 2px;
+  height: 4px;
+}
+
+.hour-card-split span {
+  flex-basis: 0;
+  border-radius: 2px;
+  background: var(--ent-action);
+}
+
+.hour-card-split [data-part='1'] {
+  background: color-mix(in srgb, var(--ent-action) 32%, var(--ent-surface));
+}
+
+.hour-card-split [data-part='2'] {
+  background: var(--ent-border);
+}
+
+.hour-card-parts {
+  margin: -4px -8px;
+}
+
+.hour-card-parts .source-main {
+  padding-left: 8px;
+}
+
+.hour-card-parts .app-icon {
+  border-radius: 6px;
+}
+
+.hour-card-parts .source-title {
+  font: var(--ent-body);
+  color: var(--ent-ink);
+}
+
+.hour-card-parts .source-ms {
+  font: var(--ent-body);
+  color: var(--ent-secondary);
+}
+
+.hour-card-actions {
+  display: flex;
+  gap: 8px;
+  padding-top: 4px;
+}
+
+.hour-card .hour-editor {
+  padding: 0;
+}

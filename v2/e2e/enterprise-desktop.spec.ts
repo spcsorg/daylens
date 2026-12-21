@@ -364,21 +364,61 @@ test('Settings › Recording: pausing shows Paused in the rail only while paused
   await shot('resumed')
 })
 
-test('Today opens and closes an hour, and Week opens that same hour with its sources', async () => {
+// Figma Kit "Hour card", 06g and 06j: the card opens beside its block, never over it, and nothing else on the page moves.
+test('an hour opens in a card beside its block on Today and the week, and Esc, a click outside, Close and the block close it', async () => {
   await rail().getByRole('button', { name: 'Today', exact: true }).click()
   const hour = main().locator('button.hour', { hasText: fixtures.hour.open })
-  const detail = main().locator('.hour-sheet .hour-open')
+  const card = d.window.getByRole('dialog', { name: fixtures.hour.open })
+  // The hour in progress grows with the clock, so it is left out.
+  const page = () => main().locator('.ent-block:not([data-current="true"]), .ent-hour, .ent-header').evaluateAll((els) => els.map((el) => JSON.stringify(el.getBoundingClientRect())))
+  const apart = async (block: Locator) => {
+    const [a, b] = [(await block.boundingBox())!, (await card.boundingBox())!]
+    return a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y
+  }
+  await hour.scrollIntoViewIfNeeded()
+  const before = await page()
   await hour.click()
   await expect(hour).toHaveAttribute('aria-expanded', 'true')
-  await expect(detail.getByRole('button', { name: 'Edit', exact: true })).toBeVisible()
-  await hour.press('Enter')
-  await expect(detail).toHaveCount(0)
+  await expect(card.getByRole('button', { name: 'Edit', exact: true })).toBeVisible()
+  for (const text of fixtures.hour.expect) await expect(card).toContainText(text)
+  expect(await page()).toEqual(before)
+  expect(await apart(hour)).toBe(true)
+
+  // Edit and Cancel swap what the card shows; neither closes it.
+  await card.getByRole('button', { name: 'Edit', exact: true }).click()
+  await expect(card.getByLabel('What were you doing?')).toBeVisible()
+  await card.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await expect(card.getByRole('button', { name: 'Edit', exact: true })).toBeVisible()
+
+  await d.window.keyboard.press('Escape')
+  await expect(card).toHaveCount(0)
+  await expect(hour).toHaveAttribute('aria-expanded', 'false')
+  await expect(hour).toBeFocused()
+
+  await hour.click()
+  await expect(card).toBeVisible()
+  await main().locator('.ent-header').click()
+  await expect(card).toHaveCount(0)
+
+  await hour.click()
+  await card.getByRole('button', { name: 'Close', exact: true }).click()
+  await expect(card).toHaveCount(0)
+
+  await hour.click()
+  await expect(card).toBeVisible()
+  await hour.click()
+  await expect(card).toHaveCount(0)
+  expect(await page()).toEqual(before)
 
   await rail().getByRole('button', { name: 'Week', exact: true }).click()
-  await main().getByTitle(fixtures.hour.open, { exact: true }).click()
-  await expect(hour).toHaveAttribute('aria-expanded', 'true')
-  await expect(hour).toBeInViewport()
-  for (const text of fixtures.hour.expect) await expect(detail).toContainText(text)
+  const block = main().getByTitle(fixtures.hour.open, { exact: true })
+  await block.click()
+  await expect(block).toHaveAttribute('aria-expanded', 'true')
+  for (const text of fixtures.hour.expect) await expect(card).toContainText(text)
+  expect(await apart(block)).toBe(true)
+  await d.window.keyboard.press('Escape')
+  await expect(card).toHaveCount(0)
+  await expect(titlebar().getByRole('group', { name: 'Week' })).toBeVisible()
 })
 
 test('Today keeps adjacent hours accessible and advances Now past a stopped recording', async () => {

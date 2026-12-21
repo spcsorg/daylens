@@ -88,17 +88,11 @@
 }
 
 .hour-open {
-  padding: 0 0 var(--space-8) 74px;
+  box-sizing: border-box;
+  padding: 0 0 var(--space-20) 74px;
   display: flex;
   flex-direction: column;
   gap: var(--space-12);
-  animation: rise var(--reveal) var(--ease);
-}
-
-.hour-open.folds {
-  box-sizing: border-box;
-  padding-bottom: var(--space-20);
-  animation: none;
 }
 
 .hour-open > p {

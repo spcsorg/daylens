@@ -116,7 +116,7 @@ fi
       await expect(p.getByRole('main').getByText('Notion', { exact: true }).last()).toBeVisible()
       await expect(p.getByRole('main')).toContainText(fixtures.hour.open)
       await p.getByText(fixtures.hour.open, { exact: true }).click()
-      const hour = p.locator('.hour-sheet')
+      const hour = enterprise ? p.getByRole('dialog', { name: fixtures.hour.open }) : p.locator('.hour-sheet')
       await shows(hour, fixtures.hour.expect.slice(0, 1))
       await p.keyboard.press('Escape')
 

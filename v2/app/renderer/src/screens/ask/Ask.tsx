@@ -79,11 +79,16 @@ export function Ask({ onOpenHour }: { onOpenHour: (start: number) => void }) {
   )
 }
 
-export function Conversation({ onOpenHour, suggestionCount, sendIcon, editDate }: { onOpenHour: (start: number) => void; suggestionCount?: number; sendIcon: ReactNode; editDate?: string | null }) {
+export function Conversation({ onOpenHour, suggestionCount, sendIcon, editDate, draft }: { onOpenHour: (start: number) => void; suggestionCount?: number; sendIcon: ReactNode; editDate?: string | null; draft?: { text: string; n: number } | null }) {
   const thread = useSyncExternalStore(subscribe, () => turns)
   const [text, setText] = useState('')
   const scroller = useRef<HTMLDivElement>(null)
   const input = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    if (!draft) return
+    setText(draft.text)
+    input.current?.focus()
+  }, [draft])
   const newChat = () => {
     setTurns([])
     setText('')

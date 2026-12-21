@@ -179,7 +179,7 @@ test('a follow-up carries every exchange before it, whole, and a cited hour open
     const block = main.locator(`.ent-block[data-hour="${ONE_PM}"]`)
     await openLatestCitation()
     await expect(block).toHaveAttribute('aria-expanded', 'true')
-    await shows(main, fixtures.hour.expect)
+    await shows(d.window.getByRole('dialog', { name: fixtures.hour.open }), fixtures.hour.expect)
     await expect(panel).toBeVisible()
     await d.window.screenshot({ path: info.outputPath('ask-panel-follow-ups.png'), animations: 'disabled' })
 
