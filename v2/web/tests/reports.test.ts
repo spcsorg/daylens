@@ -203,8 +203,9 @@ it("answers who worked on a named client as it answers the same follow-up, and r
   expect(askReports(renamed([a, "Apex Projects"]), "Who worked on Apex Projects?").rows).toEqual(a.contributors);
   expect(askReports(renamed([a, "Harbor"], [b, "Harbor Studio"]), "Who worked on Harbor Studio?").client?.id).toBe(b.id);
   expect(askReports(renamed([a, "Port"]), "Who worked on Portside?").text).toContain("I can’t answer");
-  expect(askReports(renamed([a, "IT"]), "Who worked on it?").text).toContain("I can’t answer");
-  expect(askReports(renamed([a, "IT"]), "Who worked on IT?").client?.id).toBe(a.id);
+  expect(askReports(renamed([a, "It"]), "Who worked on it?").text).toContain("I can’t answer");
+  expect(askReports(renamed([a, "It"]), "Who worked on It?", { text: "", topic: "client", client: b }).client?.id).toBe(a.id);
+  expect(askReports(renamed([a, "MTN"]), "who worked on mtn?").client?.id).toBe(a.id);
 });
 
 it("compares the active subject against the same filtered snapshot and loses it outside the filter", async () => {

@@ -62,6 +62,15 @@ export function askReports(data: Reports, question: string, prior?: Answer): Ans
     const text = delta ? `${metric.name} was ${hours(Math.abs(delta))} ${delta > 0 ? "higher" : "lower"} than last week.` : `${metric.name} was unchanged from last week.`;
     return { ...currentAnswer, comparison: true, text };
   }
+  // A named client is the same question about "it"; a client called It or That must match case to stay apart from the pronoun.
+  const spaced = (s: string) => ` ${s.replace(/[^\p{L}\p{N}]+/gu, " ").trim()} `;
+  const said = spaced(question.trim());
+  const named = clients.filter((c) => {
+    const name = spaced(c.name);
+    return [" it ", " that "].includes(name.toLowerCase()) ? said.includes(name) : said.toLowerCase().includes(name.toLowerCase());
+  }).sort((a, b) => b.name.length - a.name.length)[0];
+  const answer = named && aboutClient(named, spaced(q).replace(spaced(named.name).toLowerCase(), " it ").trim());
+  if (answer) return answer;
   const followUp = subject && aboutClient(subject, q);
   if (followUp) return followUp;
   if (/^(which|what) client (grew|increased|gained|fell|dropped|declined)( by)? (the )?most( hours)?$/.test(q)) {
@@ -94,16 +103,6 @@ export function askReports(data: Reports, question: string, prior?: Answer): Ans
     return { topic: "hours", metric: { name: "Recorded time", seconds: current.seconds, previousSeconds: previous.seconds },
       rows: data.clients, dimension: "Clients", text: `The team recorded ${hours(current.seconds)} this week.` };
   }
-  // A question that names a client is the same question about "it" with that client as the subject.
-  // Names of three characters or fewer, usually codes, must match case so "it" never reads as a client called IT.
-  const spaced = (s: string) => ` ${s.replace(/[^\p{L}\p{N}]+/gu, " ").trim()} `;
-  const said = spaced(question.trim());
-  const named = clients.filter((c) => {
-    const name = spaced(c.name);
-    return name.trim() && (name.length > 5 ? said.toLowerCase().includes(name.toLowerCase()) : said.includes(name));
-  }).sort((a, b) => b.name.length - a.name.length)[0];
-  const answer = named && aboutClient(named, spaced(q).replace(spaced(named.name).toLowerCase(), " it ").trim());
-  if (answer) return answer;
   return { text: "I can’t answer that from this report. I can compare hours, clients, top people, billable time, approved weeks and unattributed time for the two weeks shown." };
 }
 
