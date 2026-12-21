@@ -158,7 +158,7 @@ Out of scope for January: Google Workspace and Okta SSO, payroll, mobile apps, s
 | Area | Requirement |
 |---|---|
 | Security | TLS 1.2+ in transit, encryption at rest, per-org data isolation enforced in every query, role checks on every endpoint, audit log, secrets in a managed vault, SOC 2 style controls documented by launch |
-| Data residency | EU region by default for January (Convex EU). Plan an Azure region option for firms that require it. Data export and deletion per org on request |
+| Data residency | Standard Postgres on a host that can move ([System design](system-design.md#enterprise-admin-dashboard-and-org-database)), in a region agreed with the firm; many firms share one database, so a firm that needs its own region gets its own. Data export and deletion per org on request |
 | Retention | Org sets retention (default 13 months for activity, 7 years for approved timesheets) |
 | Performance | Dashboard views load under 2 s for an org of 500 users over 3 months; Q&A answers under 10 s; agent uses under 3% CPU and 300 MB RAM on average |
 | Scale | Launch: 5 orgs, 500 users. Design for 10,000 users and about 200 blocks per user per day |
