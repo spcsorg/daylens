@@ -1,9 +1,12 @@
 # Security Policy
 
 Daylens is a local-first desktop application. Your activity data stays on your
-machine in a local SQLite database, and AI provider API keys are stored in the
-operating system keychain (via keytar), never in the repository or in plain
-files. We take the security of that data seriously.
+machine in a local SQLite database, and AI provider API keys are encrypted with
+the operating system's secret store (Electron's safeStorage), never in the
+repository or in plain files. Daylens Enterprise adds a web dashboard and a
+Postgres database that hold the work blocks, timesheets, leave and audit log
+of a firm's staff. We take the
+security of that data seriously.
 
 ## Supported versions
 
@@ -12,7 +15,7 @@ to the most recent release before reporting an issue.
 
 | Version                | Supported |
 | ---------------------- | --------- |
-| Latest release (1.0.x) | Yes       |
+| Latest release (2.x)   | Yes       |
 | Older releases         | No        |
 
 ## Reporting a vulnerability
@@ -40,6 +43,8 @@ If you cannot use the GitHub flow, email the maintainer at
 In scope:
 
 - The Daylens desktop application (main process, renderer, preload).
+- The Enterprise dashboard in `v2/web`: sign-in, the check that each request
+  comes from an active member, per-firm and per-team scope, and the sync API.
 - The local data model and how activity data is captured, stored, and exported.
 - Handling of AI provider credentials and outbound requests.
 

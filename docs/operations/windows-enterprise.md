@@ -6,7 +6,20 @@ Daylens Enterprise is an unsigned per-user x64 installer for internal testing. I
 
 For a hosted pilot with monitoring, set the GitHub Actions repository secrets `DAYLENS_WEB_URL`, `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`, `NEXT_PUBLIC_POSTHOG_KEY`, `NEXT_PUBLIC_POSTHOG_HOST` and `NEXT_PUBLIC_SENTRY_DSN` to the dashboard’s public settings. All five are readable in the installer. Never include a server key or database URL.
 
-Run **Hosted Windows pilot** on `main`. The workflow checks the packaged settings and release safeguards before and after installation, then uninstalls the app. Download `windows-enterprise-x64-pilot` within one day. The artifact is accessible to readers of this public repository. For loopback, use the [local pilot](#local-windows-pilot) instead.
+Run **Hosted Windows pilot** (Actions › Hosted Windows pilot › Run workflow, from `main`). It fails, after installing dependencies and before packaging, unless the Clerk key is valid, the web address is an HTTPS origin and the PostHog pair and Sentry DSN are valid, so a hosted installer always carries monitoring. It then checks the packaged settings and release safeguards before and after installation, and uninstalls the app. Download `windows-enterprise-x64-pilot` within one day. The artifact is accessible to readers of this public repository. For loopback, use the [local pilot](#local-windows-pilot) instead.
+
+### Hosted pilot, in order
+
+The installer carries the dashboard's address and Clerk key, so the dashboard comes first.
+
+1. Create a Postgres 16 or later database in the region the firm agreed to and run `npm run db:migrate` against it from `v2/web`. Use the server's direct connection, not a connection pooler, for migrations and backups, which need a plain session.
+2. In Clerk, use an instance for the dashboard's HTTPS origin: email codes on, sign-ups restricted to provisioned users, the Native API on and `daylens://app` allowed.
+3. Deploy the dashboard ([Railway steps](../../v2/web/README.md#deploy-the-dashboard-on-railway), or any host that runs `v2/web/Dockerfile`) with `DATABASE_URL`, `DAYLENS_WEB_URL`, both Clerk keys, `ODOO_KEY_SECRET` and the same `NEXT_PUBLIC_POSTHOG_KEY`, `NEXT_PUBLIC_POSTHOG_HOST` and `NEXT_PUBLIC_SENTRY_DSN` as the installer, so the web and server checks below have somewhere to report. Open `/sign-in`.
+4. Create the firm and its owner with `db:create-org`, a dry run first ([Set up a firm](../../v2/web/README.md#set-up-a-firm)).
+5. Set the five repository secrets above and run **Hosted Windows pilot**.
+6. Install on a Windows 11 PC, sign in as the owner and run the [analytics](#before-go-live) and [error report](#enterprise-error-reports) checks with invented data.
+7. Schedule `db:prune -- --apply` daily and `db:backup`. Until `db:prune` runs, nothing older than the retention setting is deleted.
+8. Add the staff in Directory, then give them the installer.
 
 ### Build on a Windows PC
 
@@ -32,8 +45,8 @@ Packaging does not sign or publish. Keep these builds out of public releases.
 
 Use one trusted Windows x64 PC for the dashboard and desktop pilot. The dashboard runs on this PC without a hosting subscription. It needs Clerk and a PostgreSQL database. Other PCs and phones cannot reach this loopback server. Never distribute the server credentials to employee machines.
 
-1. In GitHub Actions, open the successful **Web** run for the chosen commit, download `daylens-dashboard-windows-x64` and extract the whole archive. It includes Node. To build it yourself on Windows x64 with Node 24, run `npm ci` then `npm run package:local` from `v2/web/`. The output is `v2/web/.next/dashboard/`.
-2. Use a [migrated development database](../../v2/web/README.md) with a provisioned sample member whose Clerk user ID and verified primary email match. In the Clerk development instance, enable email codes and the Native API for `daylens://app`.
+1. In GitHub Actions, open the successful **Web** run for the chosen commit, download `daylens-dashboard-windows-x64` (kept for 7 days) and extract the whole archive. Web runs only when `v2/web`, its shared files or its workflow change, and its artifact expires after 7 days; if none is left, build it yourself. It includes Node. To build it yourself on Windows x64 with Node 24, run `npm ci` then `npm run package:local` from `v2/web/`. The output is `v2/web/.next/dashboard/`.
+2. Use a [migrated development database](../../v2/web/README.md) with a provisioned member whose Clerk user ID and verified primary email match; `db:create-org` makes the owner and their Clerk user ([Set up a firm](../../v2/web/README.md#set-up-a-firm)). In the Clerk development instance, enable email codes and the Native API for `daylens://app`. The launcher accepts only Clerk test keys and a `localhost` address.
 3. In the trusted Windows user's profile, create `%LOCALAPPDATA%\Daylens Dashboard\.env`. Keep this file private, outside the extracted folder. Replace the placeholders below.
 4. Double-click `Daylens Dashboard.cmd`. The dashboard opens in a Microsoft Edge app window. If Edge is unavailable, open the local address printed in the console. Keep that console open while using Daylens. Press Ctrl+C in it to stop the server.
 
@@ -50,12 +63,16 @@ The dashboard runs in production mode with the sample account picker disabled. S
 ### Connect the desktop
 
 1. Launch the extracted dashboard with `Daylens Dashboard.cmd` first. Once the sign-in page responds, the launcher writes `%LOCALAPPDATA%\Daylens Dashboard\desktop.json` with the local address, Clerk publishable key and any valid public telemetry settings you enabled. Leave the console running.
-2. In GitHub Actions, open the successful **E2E** run for the same commit and download `windows-enterprise-x64-local`. Extract the archive and run `Daylens-Enterprise-local-<version>-win-x64.exe` on the same PC under the same Windows account.
+2. In GitHub Actions, open the successful **E2E** run for the same commit and download `windows-enterprise-x64-local` (kept for 7 days). Extract the archive and run `Daylens-Enterprise-local-<version>-win-x64.exe` on the same PC under the same Windows account.
 3. Open Daylens Enterprise from Start. Sign in with the provisioned work email and the code sent by Clerk. If the dashboard settings change, restart the dashboard first and then the desktop app.
 
 To update, update the dashboard first: run `npm run db:migrate` against its database from the new commit's `v2/web`, start the new dashboard, then install the desktop from the same commit. An older dashboard can refuse fields a newer desktop sends, such as who attributed each block; the desktop then shows sync as offline and keeps its queue until the dashboard catches up.
 
 The local installer uses `DAYLENS_LOCAL_DASHBOARD=1` at build time. It reads the public connection file at launch. The dashboard keeps the database URL, the Clerk secret and the Odoo key secret private. Both apps start with telemetry off unless you enable it below.
+
+## Signing
+
+The installer and the app inside it are not signed. Windows SmartScreen shows “Windows protected your PC” on first run, with the publisher unknown; **More info › Run anyway** continues. `v2/app/package/build.ts` turns executable signing off for the pilot, and there is no signing workflow or certificate. Signing needs an Authenticode certificate, which is the maintainer's to buy. Give IT the installer's hash (`Get-FileHash <installer>`) so it can allow the file by hash.
 
 ## Enterprise analytics
 
