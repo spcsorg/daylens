@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { mkdir } from "node:fs/promises";
+import { mkdir, open, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { sql } from "drizzle-orm";
@@ -35,7 +35,7 @@ async function sealOdooKeys(db: Db) {
 /**
  * The address for pg_dump and pg_restore with its password moved to their environment: on the command line it shows in the
  * process list and in the error when either fails. Read the way libpq reads it: the user and password end at the first @
- * before any slash, and the last password parameter wins.
+ * before any slash, the last password parameter wins, and a parameter's name may be percent-encoded.
  */
 function target(url: string) {
   if (!/^postgres(ql)?:\/\//.test(url)) throw new Error("DATABASE_URL must be an address that starts with postgres:// or postgresql://.");
@@ -45,8 +45,9 @@ function target(url: string) {
     return `${user}@`;
   }).split("?");
   const parameters = rest.join("?").split("&").filter((parameter) => {
-    if (!parameter.startsWith("password=")) return !!parameter;
-    password = parameter.slice("password=".length);
+    const [name = "", ...value] = parameter.split("=");
+    if (new URLSearchParams(name).keys().next().value !== "password") return !!parameter;
+    password = value.join("=");
     return false;
   });
   const dbname = [address, parameters.join("&")].filter(Boolean).join("?");
@@ -58,7 +59,12 @@ export async function backupDb(url: string, dir: string): Promise<string> {
   await mkdir(dir, { recursive: true });
   const file = join(dir, `daylens-${new Date().toISOString().replace(/[:.]/g, "-")}.dump`);
   const { dbname, env } = target(url);
-  await run("pg_dump", ["--format=custom", "--file", file, "--dbname", dbname], { env });
+  // pg_dump keeps the mode of a file that exists, so it holds every firm's data readable by its owner alone.
+  await (await open(file, "wx", 0o600)).close();
+  await run("pg_dump", ["--format=custom", "--file", file, "--dbname", dbname], { env }).catch(async (e) => {
+    await rm(file, { force: true });
+    throw e;
+  });
   return file;
 }
 

@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readdir, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { sql } from "drizzle-orm";
@@ -30,6 +30,8 @@ describe("backup and restore", () => {
 
     const file = await backupDb(source.url, dir);
     expect(file).toMatch(/daylens-\d{4}-\d{2}-\d{2}T[\d-]+Z\.dump$/);
+    // Windows has no owner-only mode bits; the folder's access list decides there.
+    if (process.platform !== "win32") expect((await stat(file)).mode & 0o777).toBe(0o600);
 
     const target = await freshDatabase();
     cleanup.push(target.drop);
@@ -63,18 +65,20 @@ describe("backup and restore", () => {
     const twoHosts = missing.href.replace(missing.host, `${missing.host},${missing.host}`);
     const asParameter = `${missing.href.replace(password, "@")}?password=${missing.password}`;
     const twice = `${missing.href.replace(password, "@")}?password=wr0ng&sslmode=prefer&password=${missing.password}`;
-    for (const address of [missing.href, twoHosts, asParameter, twice]) {
+    const encodedName = `${missing.href.replace(password, "@")}?%70assword=${missing.password}`;
+    for (const address of [missing.href, twoHosts, asParameter, twice, encodedName]) {
       const dump = await backupDb(address, dir).catch(shown);
       expect(dump).toContain("pg_dump");
       expect(dump).toContain("does not exist");
       expect(dump).not.toContain(password);
-      expect(dump).not.toContain(`password=${missing.password}`);
+      expect(dump).not.toContain(`assword=${missing.password}`);
     }
     // libpq reads a password up to the @ even with a ? in it, and a list of settings can't be searched safely, so it is refused unread.
     expect(await backupDb(missing.href.replace(password, ":wr?ng#pw@"), dir).catch(shown)).not.toContain("wr?ng#pw");
     const settings = await backupDb(`host=${missing.hostname} port=${missing.port} user=${missing.username} password=${missing.password} dbname=daylens`, dir).catch(shown);
     expect(settings).toContain("postgres://");
     expect(settings).not.toContain(`password=${missing.password}`);
+    expect(await readdir(dir)).toEqual([]);
     const restore = await restoreDb(target.url, join(dir, "no-such.dump")).catch(shown);
     expect(restore).toContain("pg_restore");
     expect(restore).not.toContain(password);
