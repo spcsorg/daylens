@@ -58,6 +58,7 @@ They can also download these as exports. Approvers see the timesheets of the peo
 
   With Claude Code, Claude Code adds your Claude account's email address, which goes only to Anthropic. Nothing is sent with No AI. Account lists the last 50 sends the AI answered, and when.
 - **On the dashboard:** Ask in Reports works its answers out from the report's own numbers, without sending anything to an AI provider. Each question an admin asks is logged with its answer, up to a daily limit; the firm's owners and the admin who asked can read it.
+- **Summaries on the dashboard:** a person's day or week, the weekly digest and a client summary are written from the firm's numbers. An AI rewrite of them is off unless a firm's deployment turns it on, and it is off for the Andersen pilot. If it is on, the server sends people's first names, client and project names, hours and timesheet descriptions to Anthropic, and we say so in the firm's agreement.
 
 ## Sign-in
 
@@ -84,7 +85,7 @@ We don't sell your information, and we don't use it for advertising.
 
 Your firm's owners set the activity and timesheet limits in the dashboard's Settings. Older data is deleted by a daily clean-up on the server.
 
-When a firm asks, its data is deleted from the live database and its people's sign-in accounts are removed. Backups taken before keep it until they expire, which is within 7 days.
+When a firm asks, its data is deleted from the live database and its people's sign-in accounts are removed. Backups are deleted within 7 days, so after that a deleted firm's data is gone from them too.
 
 ## Security
 

@@ -4,7 +4,7 @@ import { docMetadata } from "../_launch/doc";
 import { CONTACT_EMAIL, GITHUB_URL } from "../_launch/site";
 import { Footer, Nav } from "../_launch/Chrome";
 
-const UPDATED = "December 19, 2026";
+const UPDATED = "December 21, 2026";
 
 export const metadata: Metadata = docMetadata(
   "/privacy",

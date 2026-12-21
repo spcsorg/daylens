@@ -37,7 +37,7 @@ export default function Page() {
             What Daylens records on a work computer, what your firm&rsquo;s server holds, and who can see it.
           </p>
           <p className="lx-doc-meta">
-            Last updated {UPDATED}. This policy covers Daylens for work: the Windows desktop app, the work dashboard and the services behind them. The personal app has its <a href={route("/privacy")}>own policy</a>.
+            Last updated {UPDATED}. This policy covers Daylens for work: the desktop app on Windows and macOS, the work dashboard and the services behind them. The personal app has its <a href={route("/privacy")}>own policy</a>.
           </p>
         </header>
 
@@ -89,11 +89,15 @@ export default function Page() {
           <p>They can also download these as exports. Approvers see the timesheets of the people they approve, with your tracked hours for each day of that week. You see your own week and timesheet in My week.</p>
           <h2 id="ai">AI</h2>
           <ul>
-            <li><strong>On your computer:</strong> hourly summaries and Ask in the desktop app use the AI you choose in Account: Claude or ChatGPT through your own subscription, your own Anthropic API key, or No AI. It goes directly to that provider, under its own terms: - for each hour&rsquo;s summary: that hour&rsquo;s window and page titles, web addresses, app names and times, agent sessions and their projects, the previous hour&rsquo;s text and your corrections from nearby hours; - for Ask: your question, the earlier conversation, and excerpts from your record for the days or hours it asks about.</li>
-          </ul>
-          <p>  With Claude Code, Claude Code adds your Claude account&rsquo;s email address, which goes only to Anthropic. Nothing is sent with No AI. Account lists the last 50 sends the AI answered, and when.</p>
-          <ul>
+            <li><strong>On your computer:</strong> hourly summaries and Ask in the desktop app use the AI you choose in Account: Claude or ChatGPT through your own subscription, your own Anthropic API key, or No AI. It goes directly to that provider, under its own terms:
+              <ul>
+                <li>for each hour&rsquo;s summary: that hour&rsquo;s window and page titles, web addresses, app names and times, agent sessions and their projects, the previous hour&rsquo;s text and your corrections from nearby hours;</li>
+                <li>for Ask: your question, the earlier conversation, and excerpts from your record for the days or hours it asks about.</li>
+              </ul>
+              With Claude Code, Claude Code adds your Claude account&rsquo;s email address, which goes only to Anthropic. Nothing is sent with No AI. Account lists the last 50 sends the AI answered, and when.
+            </li>
             <li><strong>On the dashboard:</strong> Ask in Reports works its answers out from the report&rsquo;s own numbers, without sending anything to an AI provider. Each question an admin asks is logged with its answer, up to a daily limit; the firm&rsquo;s owners and the admin who asked can read it.</li>
+            <li><strong>Summaries on the dashboard:</strong> a person&rsquo;s day or week, the weekly digest and a client summary are written from the firm&rsquo;s numbers. An AI rewrite of them is off unless a firm&rsquo;s deployment turns it on, and it is off for the Andersen pilot. If it is on, the server sends people&rsquo;s first names, client and project names, hours and timesheet descriptions to Anthropic, and we say so in the firm&rsquo;s agreement.</li>
           </ul>
           <h2 id="sign-in">Sign-in</h2>
           <p>Work sign-in uses a one-time code sent to your work email, through Clerk, our sign-in provider. Clerk holds your work email and session. Your firm&rsquo;s server checks on every request that you&rsquo;re still an active member. A person your firm deactivates loses access, and their desktop&rsquo;s next sync, within 15 minutes while it&rsquo;s on and online, is refused.</p>
@@ -145,7 +149,7 @@ export default function Page() {
             <li>On your computer: as long as you choose in Settings. You can also delete an app&rsquo;s or a site&rsquo;s activity from your record.</li>
           </ul>
           <p>Your firm&rsquo;s owners set the activity and timesheet limits in the dashboard&rsquo;s Settings. Older data is deleted by a daily clean-up on the server.</p>
-          <p>When a firm asks, its data is deleted from the live database and its people&rsquo;s sign-in accounts are removed. Backups taken before keep it until they expire, which is within 7 days.</p>
+          <p>When a firm asks, its data is deleted from the live database and its people&rsquo;s sign-in accounts are removed. Backups are deleted within 7 days, so after that a deleted firm&rsquo;s data is gone from them too.</p>
           <h2 id="security">Security</h2>
           <p>Each firm&rsquo;s data is kept apart. Every read on the server is filtered to the signed-in person&rsquo;s firm and scope, and the database checks the same rules again. Your firm&rsquo;s Odoo API key is stored encrypted and can&rsquo;t be read back by any page. Everything is sent over HTTPS, and the database host encrypts what it stores.</p>
           <h2 id="your-choices-and-rights">Your choices and rights</h2>

@@ -271,7 +271,7 @@ Recommended stack, consistent with current code:
 
 ## 10. Open questions
 
-1. Data residency: is Convex EU acceptable for Andersen for the pilot, or is an Azure region required before launch?
+1. Data residency: is an EU region (the pilot's database is in Frankfurt) acceptable for Andersen, or must their data stay in Rwanda?
 2. Pricing for Teams and Enterprise, and terms for the Andersen pilot.
 3. Windows only for January, or macOS too?
 4. Should employees be able to pause tracking, and does a pause show to admins?
