@@ -10,10 +10,12 @@ export function ExportButtons({ table, params, disabled }: { table: "people" | "
   const [toast, notify] = useToast();
   const query = new URLSearchParams(Object.entries(params).filter((e): e is [string, string] => !!e[1]));
 
-  const save = async (format: "xlsx" | "csv" | "pdf") => {
-    setBusy(format);
+  const save = async (format: "xlsx" | "csv" | "pdf", sheet?: "summary") => {
+    setBusy(sheet ?? format);
     try {
       query.set("format", format);
+      if (sheet) query.set("sheet", sheet);
+      else query.delete("sheet");
       const res = await fetch(`/export/${table}?${query}`);
       if (!res.ok) throw new Error((await res.text()) || "Couldn’t export: the file didn’t build. Try again.");
       if (!res.headers.get("content-disposition")?.startsWith("attachment;")) throw new Error("Couldn’t export. Check your sign-in and try again.");
@@ -37,12 +39,17 @@ export function ExportButtons({ table, params, disabled }: { table: "people" | "
         Excel
       </button>
       <button type="button" className="btn quiet small" disabled={disabled || !!busy} aria-busy={busy === "csv"} onClick={() => save("csv")}>
-        CSV
+        {table === "timesheets" ? "CSV lines" : "CSV"}
       </button>
       {table === "timesheets" && (
-        <button type="button" className="btn quiet small" disabled={disabled || !!busy} aria-busy={busy === "pdf"} onClick={() => save("pdf")}>
-          PDF
-        </button>
+        <>
+          <button type="button" className="btn quiet small" disabled={disabled || !!busy} aria-busy={busy === "summary"} onClick={() => save("csv", "summary")}>
+            CSV summary
+          </button>
+          <button type="button" className="btn quiet small" disabled={disabled || !!busy} aria-busy={busy === "pdf"} onClick={() => save("pdf")}>
+            PDF
+          </button>
+        </>
       )}
       <ToastView toast={toast} />
     </>

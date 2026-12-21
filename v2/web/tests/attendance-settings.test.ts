@@ -248,7 +248,7 @@ describe("exports", () => {
     expect(body.length).toBe(rows.length + 1);
     expect(csv).not.toContain("Tomás Herrera");
 
-    const sheet = await readSheet(await toXlsx(table));
+    const sheet = await readSheet(await toXlsx([table]));
     expect(sheet[0]).toEqual(table.columns);
     expect(sheet.length).toBe(rows.length + 1);
     const names = sheet.slice(1).map((r) => r[0]);
@@ -259,7 +259,7 @@ describe("exports", () => {
   it("exports the attendance grid and the timesheets list with the same scope", async () => {
     const data = await getAttendance(as("Diane Ingabire"), MONTH, NOW, env.db);
     const table = attendanceTable(data, "November");
-    const sheet = await readSheet(await toXlsx(table));
+    const sheet = await readSheet(await toXlsx([table]));
     expect(sheet[0]!.slice(0, 3)).toEqual(["Person", "Title", "Sun 1"]);
     expect(sheet.length).toBe(data.people.length + 1);
     expect(sheet.flat().some((v) => v === "Annual leave")).toBe(true);

@@ -1,5 +1,5 @@
 import type { AuditView } from "./data/audit";
-import type { Attendance, PersonRow, QueueRow } from "./data/queries";
+import type { Attendance, PersonRow, QueueRow, SentLine } from "./data/queries";
 import { localDate } from "./domain/time";
 import { clock, dayOfMonth, hm, hrs, shortDate, weekdayShort } from "./format";
 
@@ -9,7 +9,8 @@ import { clock, dayOfMonth, hm, hrs, shortDate, weekdayShort } from "./format";
  */
 
 export type Cell = string | number | null;
-export type Table = { name: string; columns: string[]; rows: Cell[][] };
+/** `sheet` names it in a workbook, where a name runs to 31 characters. */
+export type Table = { name: string; sheet?: string; columns: string[]; rows: Cell[][] };
 
 type PeopleSort = "name" | "seconds" | "billableShare" | "coverage" | "idleSeconds" | "outsideCoreSeconds" | "unattributedSeconds" | "timesheet";
 
@@ -88,6 +89,7 @@ export function peopleTable(rows: PersonRow[], weekOf: string): Table {
 export function timesheetsTable(rows: QueueRow[], weekOf: string, timeZone: string): Table {
   return {
     name: `Timesheets, week of ${weekOf}`,
+    sheet: "Summary",
     columns: ["Person", "Teams", "Hours", "Tracked hours", "Billable %", "Sent", "Worth a look", "Status"],
     rows: rows.map((r) => [
       r.name,
@@ -99,6 +101,37 @@ export function timesheetsTable(rows: QueueRow[], weekOf: string, timeZone: stri
       timesheetFlags(r).join(" · ") || null,
       STATUS[r.status],
     ]),
+  };
+}
+
+/** One row per day and project of each sent timesheet, in the queue's order: enough to bill each client from the file alone. */
+export function timesheetLinesTable(rows: QueueRow[], lines: SentLine[], weekOf: string): Table {
+  return {
+    name: `Timesheet lines, week of ${weekOf}`,
+    sheet: "Lines",
+    columns: ["Person", "Date", "Client", "Project", "Hours", "Billable", "Description", "Status"],
+    rows: rows.flatMap((r) =>
+      lines.filter((l) => l.memberId === r.memberId).map((l) => [r.name, l.date, l.client, l.project, l.hours, l.billable ? "Yes" : "No", l.description || null, STATUS[r.status]]),
+    ),
+  };
+}
+
+/** Each person's sent hours by client and project, for the PDF. */
+export function timesheetProjectsTable(rows: QueueRow[], lines: SentLine[], weekOf: string): Table {
+  return {
+    name: `Hours by client and project, week of ${weekOf}`,
+    columns: ["Person", "Client", "Project", "Billable", "Hours"],
+    rows: rows.flatMap((r) => {
+      const own = new Map<string, { client: string; project: string; billable: boolean; hours: number }>();
+      for (const l of lines.filter((x) => x.memberId === r.memberId)) {
+        const row = own.get(l.projectId) ?? { client: l.client, project: l.project, billable: l.billable, hours: 0 };
+        row.hours += l.hours;
+        own.set(l.projectId, row);
+      }
+      return [...own.values()]
+        .sort((a, b) => a.client.localeCompare(b.client) || a.project.localeCompare(b.project))
+        .map((p) => [r.name, p.client, p.project, p.billable ? "Yes" : "No", p.hours]);
+    }),
   };
 }
 

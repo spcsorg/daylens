@@ -175,7 +175,7 @@ describe("the audit log screen", () => {
     const csv = toCsv(table);
     expect(csv).toContain("Grace Mukamana’s leave");
     expect(csv).not.toContain("Tomás");
-    const sheetRows = await readSheet(await toXlsx(table));
+    const sheetRows = await readSheet(await toXlsx([table]));
     expect(sheetRows[0]).toEqual(table.columns);
     expect(sheetRows).toHaveLength(11);
   });

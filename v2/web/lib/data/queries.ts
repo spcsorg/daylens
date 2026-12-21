@@ -400,6 +400,23 @@ export function timesheetQueue(t: Tables, access: ReviewAccess, args: { weekStar
 export type TimesheetQueue = ReturnType<typeof timesheetQueue>;
 export type QueueRow = TimesheetQueue["people"][number];
 
+/** Each line of the sent timesheets (waiting or approved) among these people, the way a bill reads it: when, which client and project, and what the work was. */
+export function sentLines(t: Tables, access: ReviewAccess, people: QueueRow[]) {
+  return people.flatMap((p) => {
+    if (!p.sheet || (p.status !== "submitted" && p.status !== "approved")) return [];
+    const detail = "details" in access ? access.details.find((d) => d.memberId === p.memberId) : undefined;
+    return t.timesheetLines
+      .filter((l) => l.timesheetId === p.sheet!.id)
+      .map((l) => {
+        const project = detail?.projects?.[l.projectId] ?? projectLabel(t, l.projectId);
+        return { memberId: p.memberId, date: l.date, projectId: l.projectId, client: project.clientName, project: project.name, hours: l.hours, billable: project.billable, description: l.description.trim() };
+      })
+      .sort((a, b) => a.date.localeCompare(b.date) || a.client.localeCompare(b.client) || a.project.localeCompare(b.project));
+  });
+}
+
+export type SentLine = ReturnType<typeof sentLines>[number];
+
 /** One timesheet for review: hours by project and day with the descriptions, beside what Daylens tracked each day. */
 export function timesheetReview(t: Tables, access: ReviewAccess, id: string, last: { action: string; actorId: string | null; at: number } | null) {
   const sheet = t.timesheets.find((s) => s.id === id && s.orgId === access.org.id);
