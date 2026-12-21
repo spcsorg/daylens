@@ -120,7 +120,7 @@ export function timesheetLinesTable(rows: QueueRow[], lines: SentLine[], weekOf:
 export function timesheetProjectsTable(rows: QueueRow[], lines: SentLine[], weekOf: string): Table {
   return {
     name: `Hours by client and project, week of ${weekOf}`,
-    columns: ["Person", "Client", "Project", "Billable", "Hours"],
+    columns: ["Person", "Client", "Project", "Billable", "Hours", "Status"],
     rows: rows.flatMap((r) => {
       const own = new Map<string, { client: string; project: string; billable: boolean; hours: number }>();
       for (const l of lines.filter((x) => x.memberId === r.memberId)) {
@@ -130,7 +130,7 @@ export function timesheetProjectsTable(rows: QueueRow[], lines: SentLine[], week
       }
       return [...own.values()]
         .sort((a, b) => a.client.localeCompare(b.client) || a.project.localeCompare(b.project))
-        .map((p) => [r.name, p.client, p.project, p.billable ? "Yes" : "No", p.hours]);
+        .map((p) => [r.name, p.client, p.project, p.billable ? "Yes" : "No", p.hours, STATUS[r.status]]);
     }),
   };
 }

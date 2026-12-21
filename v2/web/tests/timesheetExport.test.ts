@@ -2,6 +2,7 @@ import readXlsxFile from "read-excel-file/node";
 import { expect, it, vi } from "vitest";
 import { GET } from "@/app/export/[table]/route";
 import { AccessError } from "@/lib/data/access";
+import { timesheetProjectsTable } from "@/lib/tables";
 
 const owner = vi.hoisted(() => ({ memberId: "admin" }));
 vi.mock("@/lib/auth", () => ({ currentSession: async () => owner }));
@@ -83,6 +84,15 @@ it("sends a private PDF download for the selected approval status, with hours by
   };
   expect(await pages("&tab=approved")).toEqual({ name: expect.stringMatching(/-approved\.pdf"$/), count: 2 });
   expect((await pages("&tab=missing")).count).toBe(1);
+});
+
+it("adds up each person's hours by client and project for the PDF, saying whose week is still waiting", async () => {
+  const { queue, lines } = await (await import("@/lib/data")).getTimesheetExport({ memberId: "admin" }, { weekStart: "2026-12-14" });
+  expect(timesheetProjectsTable(queue.people as never, lines, "14–20 December").rows).toEqual([
+    ["approved", "Lakeside Bakery", "Annual audit", "Yes", 8.5, "Approved"],
+    ["approved", "Lakeside Bakery", "VAT return", "Yes", 1.25, "Approved"],
+    ["submitted", "Kivu Ridge (internal)", "Training", "No", 3, "Submitted"],
+  ]);
 });
 
 it("does not give assigned approvers a whole-firm export", async () => {

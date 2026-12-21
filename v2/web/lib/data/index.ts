@@ -93,7 +93,7 @@ export function getCatalog(session: Session, range: Range, db: Db = appDb()) {
 function readTimesheets<T>(session: Session, args: { weekStart: string; teamId?: string }, db: Db, read: (t: Tables, access: ReviewAccess, queue: TimesheetQueue) => T) {
   return asReviewer(session, db, async (tx, t, access) => {
     if ("details" in access && args.teamId) throw new AccessError("Only admins can filter by team.");
-    const ids = "details" in access ? null : membersInScope(t, access, args.teamId).map((m) => m.id);
+    const ids = "details" in access ? null : membersInScope(t, access, args.teamId, true).map((m) => m.id);
     await loadTimesheets(tx, t, access.org.id, args.weekStart, ids, true);
     if ("details" in access) access.details = await reviewDetails(tx, t.timesheets.map((s) => s.id));
     else if (ids) await loadRollups(tx, t, access.org.id, args.weekStart, addDays(args.weekStart, 6), ids);

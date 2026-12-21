@@ -364,7 +364,11 @@ export function timesheetQueue(t: Tables, access: ReviewAccess, args: { weekStar
   checkRange(week);
   if (mondayOf(args.weekStart) !== args.weekStart) throw new AccessError("A timesheet week starts on a Monday");
   const { org } = access;
-  const members = "details" in access ? access.details.map((d) => ({ id: d.memberId, name: d.name })) : membersInScope(t, access, args.teamId);
+  // Someone who has since left keeps the weeks they sent, so an export still bills their time.
+  const sent = (id: string) => t.timesheets.some((s) => s.memberId === id && s.weekStart === args.weekStart && (s.status === "submitted" || s.status === "approved"));
+  const members = "details" in access
+    ? access.details.map((d) => ({ id: d.memberId, name: d.name }))
+    : membersInScope(t, access, args.teamId, true).filter((m) => m.status === "active" || sent(m.id));
   const rows = rollups(t, org.id, week, new Set(members.map((m) => m.id)));
   const billable = new Map(t.projects.map((p) => [p.id, p.billable]));
   const teams = teamsByMember(t, org.id);

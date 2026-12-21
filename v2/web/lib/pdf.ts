@@ -40,7 +40,7 @@ export async function toPdf(tables: Table[]): Promise<Buffer> {
   }
   for (table of tables) {
     widths = table.name === "Reports" ? [85, 65, 160, 104, 60, 86, 101, 117]
-      : table.columns.length === 5 ? [150, 200, 268, 70, 90]
+      : table.columns.length === 6 ? [150, 190, 228, 70, 60, 80]
       : [140, 91, 60, 86, 74, 122, 114, 91];
     startPage();
     for (const cells of table.rows) row(cells);
