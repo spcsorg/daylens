@@ -1,6 +1,6 @@
 import { owesTimesheet, roleLabel, type DailyRollup, type Org, type Tables, type TimesheetStatus } from "../domain/model";
 import { coreSecondsPerDay } from "../domain/rollup";
-import { addDays, dayEnd, dayStart, datesBetween, isoWeekday, localDate, mondayOf, timesheetDue } from "../domain/time";
+import { ACTIVE_DAY_SECONDS, addDays, dayEnd, dayStart, datesBetween, isoWeekday, localDate, mondayOf, timesheetDue } from "../domain/time";
 import { timeline, totalsBy } from "../domain/timeline";
 import { AccessError, membersInScope, requireAdmin, requireAssignee, requireMemberInScope, type Session } from "./access";
 import type { ReviewAccess } from "./review";
@@ -432,7 +432,7 @@ export function timesheetReview(t: Tables, access: ReviewAccess, id: string, las
   const lines = t.timesheetLines.filter((l) => l.timesheetId === sheet.id);
   const tracked: { date: string; seconds: number }[] = detail?.tracked ?? t.dailyRollups.filter((r) => r.memberId === member.id);
   const week = datesBetween(sheet.weekStart, addDays(sheet.weekStart, 6));
-  const days = week.filter((d) => access.org.policy.workingDays.includes(isoWeekday(d)) || lines.some((l) => l.date === d) || sum(tracked.filter((r) => r.date === d), (r) => r.seconds) >= 900);
+  const days = week.filter((d) => access.org.policy.workingDays.includes(isoWeekday(d)) || lines.some((l) => l.date === d) || sum(tracked.filter((r) => r.date === d), (r) => r.seconds) >= ACTIVE_DAY_SECONDS);
   const byProject = [...new Set(lines.map((l) => l.projectId))].map((projectId) => {
     const own = lines.filter((l) => l.projectId === projectId).sort((a, b) => a.date.localeCompare(b.date));
     return {
@@ -462,9 +462,6 @@ export function timesheetReview(t: Tables, access: ReviewAccess, id: string, las
 }
 
 export type TimesheetReview = ReturnType<typeof timesheetReview>;
-
-/** Less than this in a day reads as no activity: a glance at email on a day off isn't a day worked. */
-const ACTIVE_DAY_SECONDS = 15 * 60;
 
 /**
  * worked; leave (a working day inside recorded leave); none (a past working day with neither); off (a non-working day);
