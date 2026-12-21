@@ -89,6 +89,10 @@ export function askReports(data: Reports, question: string, prior?: Answer): Ans
     return { topic: "hours", metric: { name: "Recorded time", seconds: current.seconds, previousSeconds: previous.seconds },
       rows: data.clients, dimension: "Clients", text: `The team recorded ${hours(current.seconds)} this week.` };
   }
+  // A client named in the question, longest name first so "Harbor Studio Rwanda" beats "Harbor Studio".
+  const words = (s: string) => ` ${s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim()} `;
+  const named = clients.filter((c) => words(c.name).trim() && words(q).includes(words(c.name))).sort((a, b) => b.name.length - a.name.length)[0];
+  if (named) return /\bprojects?\b/.test(q) ? projects(named) : describe(named);
   return { text: "I can’t answer that from this report. I can compare hours, clients, top people, billable time, approved weeks and unattributed time for the two weeks shown." };
 }
 

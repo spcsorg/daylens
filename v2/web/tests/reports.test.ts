@@ -185,6 +185,17 @@ it("splits direct client work at local midnight, applies corrections and answers
   expect(askReports(updated, "Which client grew most this week?").client?.id).toBe(direct);
 });
 
+it("answers a question that names a client, as the SRS's own example asks it", async () => {
+  const data = await getReports(owner(), { weekStart }, env.db);
+  const client = data.clients.find((c) => c.id && c.contributors.some((p) => p.seconds > 0))!;
+  const who = askReports(data, `Who worked on ${client.name.toUpperCase()} this week?`);
+  expect(who.client?.id).toBe(client.id);
+  expect(who.rows).toEqual(client.contributors);
+  expect(who.text).toContain(client.contributors.find((p) => p.seconds > 0)!.name);
+  expect(askReports(data, `Which projects for ${client.name}?`).rows).toEqual(client.projects);
+  expect(askReports(data, "Who worked on Nobody Ltd?").text).toContain("I can’t answer");
+});
+
 it("compares the active subject against the same filtered snapshot and loses it outside the filter", async () => {
   const data = await getReports(owner(), { weekStart }, env.db);
   const hours = askReports(data, "How many hours did the firm record this week?");
