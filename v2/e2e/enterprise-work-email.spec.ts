@@ -159,7 +159,11 @@ test('only a verified work member can start capture, see history and open Settin
     const renderer = await page.evaluate(() => JSON.stringify([document.body.innerHTML, localStorage, sessionStorage, document.cookie]))
     expect(renderer + JSON.stringify(await shell())).not.toMatch(/fixture-(client|session)-token/)
     expect(takeErrors(d)).toEqual([])
-    await Promise.all([d.app.waitForEvent('close'), account.getByRole('button', { name: 'Sign out' }).click({ noWaitAfter: true })])
+    // The app quits on this click, and Playwright's own click sometimes fails when the window closes under it. A trial
+    // click checks the button can be clicked; the page then makes the click itself.
+    const signOut = account.getByRole('button', { name: 'Sign out' })
+    await signOut.click({ trial: true })
+    await Promise.all([d.app.waitForEvent('close'), signOut.evaluate((button) => void setTimeout(() => (button as HTMLButtonElement).click(), 0))])
     expect(existsSync(vault)).toBe(false)
   } finally {
     await close(d)
