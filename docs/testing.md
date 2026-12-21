@@ -25,7 +25,7 @@ Every promise the product makes has an automated test that fails if the promise 
 | Pause is exact | Pause for one hour; assert no observations for that hour and capture resumes after |
 | Nothing said in an agent session is stored | Read invented Claude Code and Codex logs through the live reader and the production startup worker. Require session, turn and user-act metadata from both agents and a successful worker merge without live replay. Check that text canaries appear nowhere in staging before merge or just before cleanup, the live database and WAL, Search, logs or diagnostics. |
 | Screen and audio are opt-in | With both off, assert no screenshots, audio or transcripts exist; turn screen on, show a private window, an excluded app and a paused span with canary text; assert none of it appears anywhere |
-| Nothing is sent with AI off | Turn AI off; assert no network calls to any AI provider |
+| Nothing is sent with AI off | Linux CI runs personal and signed-in Enterprise desktops with all three providers ready but No AI selected. Start live tracking, open a saved summary, leave a due hour as facts, ask twice and open AI settings. Trace IPv4 and IPv6 connection and datagram attempts from startup through quit, including the renderer and helpers; apart from local test controls, allow only the Enterprise session check and work sync to local stand-ins. |
 | Usage is consistent | Use AI answers; assert the same count in Ask, Settings and the billing service |
 | Payment states | Simulate success, decline, expiry, cancel and approval-during-cancel; assert the app only shows confirmed states |
 | The calendar never waits | Throttle AI and network; assert the day, week and month paint facts within budget |
@@ -64,6 +64,8 @@ Each release covers:
 On Windows, `v2/tests/realHelperWindows.test.ts` runs the real helper once it is published (README) and needs its shutdown `bye`, not only a clean exit. CI publishes it before `npm test`, so there a missing helper fails the test; a Windows run from source without it skips, as macOS and Linux always do.
 
 AI evaluations call paid providers. They run on purpose, not on every change.
+
+The No AI network check uses the real Electron processes and capture service. It traces system calls (including failed attempts) in a Linux network namespace with no external interface. The capture helper supplies invented activity, the two subscription commands and keyring stand in for the saved credentials, and Enterprise uses local Clerk and firm endpoints. It requires a real work sync upload and checks that it carries no captured title, unedited summary or Ask question. The test does not exercise native helpers on other operating systems, explicit key tests, opted-in telemetry, external assistants or signed macOS update checks; these are separate paths in [what leaves the computer](privacy-and-security.md#what-leaves-the-computer-today).
 
 ## End to end
 
