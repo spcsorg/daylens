@@ -158,17 +158,26 @@ function Day({ data, first, tz, date, core }: { data: Person; first: string; tz:
 }
 
 const HOUR_PX = 56;
+const BLOCK_MIN_PX = 18;
+/** The hours a week shows at least; it stretches to fit earlier or later blocks, as calendar apps do. */
 const FIRST_HOUR = 8;
 const LAST_HOUR = 21;
 
 function Week({ data, id, tz, workingDays, today: now }: { data: Person; id: string; tz: string; workingDays: number[]; today: string }) {
   const color = colours(data);
-  // A column holds the blocks that start that day, so it's drawn for those, not for time that ran past midnight into it.
-  const started = (date: string) => {
+  const byDay = new Map(data.days.map(({ date }) => {
     const [from, to] = [dayStart(date, tz), dayEnd(date, tz)];
-    return data.entries.reduce((n, e) => n + (e.kind === "work" && e.start >= from && e.start < to ? (e.end - e.start) / 1000 : 0), 0);
-  };
+    return [date, data.entries.filter((e): e is Extract<typeof e, { kind: "work" }> => e.kind === "work" && e.start >= from && e.start < to)];
+  }));
+  const blocks = (d: string) => byDay.get(d) ?? [];
+  // A column holds the blocks that start that day, so it's drawn for those, not for time that ran past midnight into it.
+  const started = (d: string) => blocks(d).reduce((n, e) => n + (e.end - e.start) / 1000, 0);
   const days = daysDrawn(data.days.map(({ date }) => ({ date, seconds: started(date) })), workingDays).map((d) => d.date);
+  const hours = days.flatMap((d) => blocks(d).map((e) => [wallHours(e.start, d, tz), Math.min(24, wallHours(e.end, d, tz))] as const));
+  // Where a day's midnight doesn't exist (a spring-forward at midnight), its first block can read as before it.
+  const first = Math.max(0, Math.min(FIRST_HOUR, ...hours.map(([start]) => Math.floor(start))));
+  const last = Math.max(LAST_HOUR, ...hours.map(([, end]) => Math.ceil(end)));
+  const height = (last - first) * HOUR_PX;
   const sheet = data.timesheet;
   return (
     <div className="person-week">
@@ -181,28 +190,28 @@ function Week({ data, id, tz, workingDays, today: now }: { data: Person; id: str
           </div>
         ))}
         <div>
-          {Array.from({ length: LAST_HOUR - FIRST_HOUR }, (_, h) => (
-            <div key={h} className="week-hour" style={{ height: HOUR_PX }}>{clockHour(FIRST_HOUR + h)}</div>
+          {Array.from({ length: last - first }, (_, h) => (
+            <div key={h} className="week-hour" style={{ height: HOUR_PX }}>{clockHour(first + h)}</div>
           ))}
         </div>
         {days.map((d) => {
-          const [from, to] = [dayStart(d, tz), dayEnd(d, tz)];
-          const top = (ms: number) => Math.max(0, (wallHours(ms, d, tz) - FIRST_HOUR) * HOUR_PX);
+          const top = (ms: number) => (Math.min(last, Math.max(first, wallHours(ms, d, tz))) - first) * HOUR_PX;
           return (
-            <div key={d} className="week-col" style={{ height: (LAST_HOUR - FIRST_HOUR) * HOUR_PX }}>
-              {data.entries.map((e, i) =>
-                e.kind === "work" && e.start >= from && e.start < to ? (
+            <div key={d} className="week-col" style={{ height }}>
+              {blocks(d).map((e, i) => {
+                const y = Math.min(top(e.start), height - BLOCK_MIN_PX - 1);
+                return (
                   <Link
                     key={i}
                     href={`/people/${id}?range=day&date=${d}`}
                     className={`week-block${e.projectId ? "" : " none"}`}
                     title={`${e.label} · ${span(e.start, e.end, tz)}`}
-                    style={{ top: top(e.start) + 1, height: Math.max(18, top(e.end) - top(e.start) - 2), borderLeftColor: e.projectId ? color(data.projects[e.projectId]?.clientId) : undefined }}
+                    style={{ top: y + 1, height: Math.max(BLOCK_MIN_PX, top(e.end) - y - 2), borderLeftColor: e.projectId ? color(data.projects[e.projectId]?.clientId) : undefined }}
                   >
                     {e.projectId ? e.label : `${e.label}, needs a project`}
                   </Link>
-                ) : null,
-              )}
+                );
+              })}
             </div>
           );
         })}

@@ -1,16 +1,16 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import { expect, it, vi } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import PersonPage from "@/app/(admin)/people/[id]/page";
 
 const at = (date: string, hour: number) => Date.parse(`${date}T00:00:00+02:00`) + hour * 3_600_000;
 const week = ["2026-12-14", "2026-12-15", "2026-12-16", "2026-12-17", "2026-12-18", "2026-12-19", "2026-12-20"];
 const worked = new Set(["2026-12-14", "2026-12-15", "2026-12-19"]);
-const extra = vi.hoisted(() => ({ entries: [] as unknown[], days: {} as Record<string, number> }));
+const extra = vi.hoisted(() => ({ entries: [] as unknown[], days: {} as Record<string, number>, timeZone: "Africa/Kigali", week: null as string[] | null }));
 
 vi.mock("next/navigation", () => ({ usePathname: () => "/people/m1", useSearchParams: () => new URLSearchParams(), useRouter: () => ({}) }));
 vi.mock("@/lib/session", () => ({
   requireSession: async () => ({ memberId: "owner" }),
-  loadMe: async () => ({ org: { timeZone: "Africa/Kigali", workingDays: [1, 2, 3, 4, 5], coreStart: 480, coreEnd: 1020 } }),
+  loadMe: async () => ({ org: { timeZone: extra.timeZone, workingDays: [1, 2, 3, 4, 5], coreStart: 480, coreEnd: 1020 } }),
   today: async () => "2026-12-21",
 }));
 vi.mock("@/lib/data/summaries", () => ({ getPersonSummary: async () => ({}), summaryRequest: () => ({}) }));
@@ -20,13 +20,13 @@ vi.mock("@/lib/data", () => ({
     projects: {},
     totals: { seconds: 3 * 3600, billableSeconds: 0, withProjectSeconds: 0, coverage: null, outsideCoreSeconds: 0, idleSeconds: 0 },
     byProject: [{ projectId: null, seconds: 3 * 3600 }],
-    days: week.map((date) => ({ date, seconds: (worked.has(date) ? 3600 : 0) + (extra.days[date] ?? 0), topProjectId: null })),
+    days: (extra.week ?? week).map((date) => ({ date, seconds: (worked.has(date) ? 3600 : 0) + (extra.days[date] ?? 0), topProjectId: null })),
     entries: [...[...worked].map((date) => ({ kind: "work", start: at(date, 9), end: at(date, 10), label: `Audit file on ${date}`, projectId: null })), ...extra.entries],
     firstSeen: null, lastSeen: null, apps: [], sites: [], documents: [], timesheet: null,
   }),
 }));
 
-const render = async () => renderToStaticMarkup(await PersonPage({ params: Promise.resolve({ id: "m1" }), searchParams: Promise.resolve({ range: "week", date: "2026-12-14" }) }));
+const render = async (date = "2026-12-14") => renderToStaticMarkup(await PersonPage({ params: Promise.resolve({ id: "m1" }), searchParams: Promise.resolve({ range: "week", date }) }));
 const heads = (html: string) => [...html.matchAll(/class="week-day[^"]*">(\w+)<b>(\d+)<\/b>/g)].map((m) => `${m[1]} ${m[2]}`);
 
 it("draws Saturday's work on a person's week, beside the working days, and leaves out an empty Sunday", async () => {
@@ -36,8 +36,44 @@ it("draws Saturday's work on a person's week, beside the working days, and leave
   expect(html).toContain("grid-template-columns:64px repeat(6, minmax(108px, 1fr))");
 });
 
+afterEach(() => {
+  extra.entries = [];
+  extra.days = {};
+  extra.timeZone = "Africa/Kigali";
+  extra.week = null;
+});
+
 it("leaves out a Sunday whose only time is a Saturday block running past midnight, since the block draws on Saturday", async () => {
   extra.entries = [{ kind: "work", start: at("2026-12-19", 23), end: at("2026-12-20", 1), label: "Late filing", projectId: null }];
   extra.days = { "2026-12-20": 3600 };
   expect(heads(await render())).toEqual(["Mon 14", "Tue 15", "Wed 16", "Thu 17", "Fri 18", "Sat 19"]);
+});
+
+it("stretches the hours to fit a week's earliest and latest blocks, so none draws outside the grid", async () => {
+  extra.entries = [
+    { kind: "work", start: at("2026-12-14", 6.5), end: at("2026-12-14", 7.25), label: "Early call", projectId: null },
+    { kind: "work", start: at("2026-12-18", 21.5), end: at("2026-12-18", 23), label: "Evening review", projectId: null },
+    { kind: "work", start: at("2026-12-17", 23 + 55 / 60), end: at("2026-12-18", 0.5), label: "Late upload", projectId: null },
+  ];
+  extra.days = {};
+  const html = await render();
+  const hours = [...html.matchAll(/class="week-hour"[^>]*>([^<]+)</g)].map((m) => m[1]);
+  expect([hours[0], hours.at(-1), hours.length]).toEqual(["6 AM", "11 PM", 18]);
+  const column = Number(/class="week-col" style="height:(\d+)px"/.exec(html)![1]);
+  expect(column).toBe(18 * 56);
+  const blocks = [...html.matchAll(/class="week-block[^"]*"[^>]*style="top:([\d.]+)px;height:([\d.]+)px/g)].map((m) => [Number(m[1]), Number(m[2])] as const);
+  expect(blocks.length).toBe(6);
+  for (const [top, height] of blocks) expect(top >= 0 && top + height <= column).toBe(true);
+});
+
+it("starts the hours no earlier than midnight where a day's midnight doesn't exist", async () => {
+  // Chile springs forward at midnight, so 6 September 2026 has no 00:00 there.
+  extra.timeZone = "America/Santiago";
+  extra.week = ["2026-08-31", "2026-09-01", "2026-09-02", "2026-09-03", "2026-09-04", "2026-09-05", "2026-09-06"];
+  extra.entries = [{ kind: "work", start: Date.parse("2026-09-05T23:15:00-04:00"), end: Date.parse("2026-09-05T23:45:00-04:00"), label: "Saturday night upload", projectId: null }];
+  const html = await render("2026-08-31");
+  const hours = [...html.matchAll(/class="week-hour"[^>]*>([^<]+)</g)].map((m) => m[1]);
+  expect(hours[0]).toBe("12 AM");
+  const tops = [...html.matchAll(/class="week-block[^"]*"[^>]*style="top:(-?[\d.]+)px/g)].map((m) => Number(m[1]));
+  expect(tops.every((top) => top >= 0)).toBe(true);
 });
