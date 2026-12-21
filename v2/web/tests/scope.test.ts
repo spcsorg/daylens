@@ -59,3 +59,24 @@ describe("rollup totals", () => {
     expect(o.byClient.reduce((a, c) => a + c.seconds, 0)).toBeCloseTo(o.withProjectSeconds, 6);
   });
 });
+
+describe("the overview average", () => {
+  const reviewers = t.members.filter((m) => m.status === "active" && (m.role === "owner" || m.role === "approver"));
+  const withoutTime = (ids: Set<string>) => ({ ...t, dailyRollups: t.dailyRollups.filter((r) => !ids.has(r.memberId)) });
+
+  it("counts owners and approvers as tracked only when they recorded time", () => {
+    expect(reviewers.length).toBeGreaterThan(1);
+    const idle = overview(withoutTime(new Set(reviewers.map((m) => m.id))), owner, week, NOW);
+    expect(idle.people).toBe(40);
+    expect(idle.tracked).toBe(40 - reviewers.length);
+
+    const some = new Set(reviewers.slice(1).map((m) => m.id));
+    const mixed = overview(withoutTime(some), owner, week, NOW);
+    expect(mixed.tracked).toBe(40 - some.size);
+  });
+
+  it("is the total over the tracked people, as the tile says", () => {
+    const o = overview(withoutTime(new Set(reviewers.map((m) => m.id))), owner, week, NOW);
+    expect(o.totalSeconds / o.tracked).toBeGreaterThan(o.totalSeconds / o.people);
+  });
+});

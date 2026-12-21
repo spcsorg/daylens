@@ -153,6 +153,10 @@ export function overview(t: Tables, session: Session | null, args: OverviewArgs,
     })
     .sort((a, b) => a.minutes - b.minutes);
 
+  // Owners and approvers review the firm's time. They count as tracked only when they recorded some, so the average divides by everyone who made the total.
+  const recorded = new Set(rows.filter((r) => r.seconds > 0).map((r) => r.memberId));
+  const tracked = people.filter((m) => (m.role !== "owner" && m.role !== "approver") || recorded.has(m.id)).length;
+
   let timesheetsNotIn: number | null = null;
   if (isWeek(args)) {
     const sent = new Set(
@@ -163,6 +167,7 @@ export function overview(t: Tables, session: Session | null, args: OverviewArgs,
 
   return {
     people: people.length,
+    tracked,
     totalSeconds: sum(rows, (r) => r.seconds),
     previousTotalSeconds: sum(previous, (r) => r.seconds),
     withProjectSeconds: sum(withProject, (r) => r.seconds),
