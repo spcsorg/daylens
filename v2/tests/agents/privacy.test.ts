@@ -1,6 +1,7 @@
 import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
-import { appendFileSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import fs, { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { syncBuiltinESMExports } from 'node:module'
 import path from 'node:path'
 import { backfill, type BackfillResult } from '../../capture/agents/backfill.ts'
 import { ClaudeParser } from '../../capture/agents/claude.ts'
@@ -77,7 +78,8 @@ async function checkSessionPrivacy(t: TestContext, useStartupWorker: boolean): P
       `{${CANARIES.codexOutput}`,
     ].join('\n') + '\n',
   )
-  const startup: { result?: BackfillResult; staging?: Map<string, Buffer> } = {}
+  const startup: { result?: BackfillResult; staging?: Map<string, Buffer>; discarded: Map<string, Buffer> } = { discarded: new Map() }
+  let restoreRemoval: (() => void) | undefined
   if (useStartupWorker) {
     const prepare = store.database.prepare.bind(store.database)
     t.mock.method(store.database, 'prepare', (sql: string) => {
@@ -87,6 +89,18 @@ async function checkSessionPrivacy(t: TestContext, useStartupWorker: boolean): P
       }
       return prepare(sql)
     })
+    const rm = fs.rmSync
+    const removal = t.mock.method(fs, 'rmSync', (...[file, options]: Parameters<typeof rm>) => {
+      if (typeof file === 'string' && path.dirname(file) === data && path.basename(file).startsWith(STAGING_FILE) && existsSync(file)) {
+        startup.discarded.set(path.basename(file), readFileSync(file))
+      }
+      return rm(file, options)
+    })
+    syncBuiltinESMExports()
+    restoreRemoval = () => {
+      removal.mock.restore()
+      syncBuiltinESMExports()
+    }
   }
   const logs: string[] = []
   const log = (message: string) => logs.push(`${message}\n`)
@@ -108,7 +122,10 @@ async function checkSessionPrivacy(t: TestContext, useStartupWorker: boolean): P
   try {
     await reader.start()
   } finally {
-    try { await reader.stop() } finally { for (const stream of streams) stream.mock.restore() }
+    try { await reader.stop() } finally {
+      for (const stream of streams) stream.mock.restore()
+      restoreRemoval?.()
+    }
   }
   if (useStartupWorker) {
     const { result, staging } = startup
@@ -123,6 +140,8 @@ async function checkSessionPrivacy(t: TestContext, useStartupWorker: boolean): P
       assert.ok([...staging.values()].some((bytes) => bytes.includes(session)), 'each fixture session must reach staging')
     }
     for (const [file, bytes] of staging) checkBytes(file, bytes)
+    assert.ok(startup.discarded.get(STAGING_FILE)?.length, 'the staging database must be inspected before it is removed')
+    for (const [file, bytes] of startup.discarded) checkBytes(`discarded ${file}`, bytes)
     assert.ok(!readdirSync(data).some((f) => f.startsWith(STAGING_FILE)), 'the staging files must be removed after merge')
   }
   const sessions = [{ agent: 'claude_code', session_id: c.session }, { agent: 'codex', session_id: x.id }]
