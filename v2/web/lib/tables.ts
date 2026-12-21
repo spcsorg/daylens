@@ -1,13 +1,21 @@
 import type { AuditView } from "./data/audit";
 import type { Attendance, Person, PersonRow, QueueRow, SentLine } from "./data/queries";
-import { dayOfMonth, hm, hrs, sentOn, weekdayShort } from "./format";
+import { dayOfMonth, hrs, roundHours, sentOn, weekdayShort } from "./format";
 
 /**
  * What the People, Timesheets and Attendance tables show, row for row, shared by each screen and its export (FR-24),
  * so a download carries exactly the rows, order and filters on screen.
  */
 
-export type Cell = string | number | null;
+/** An hours figure: a number to a spreadsheet, and always two places as text in a CSV or PDF, as on screen. */
+export class Hours {
+  constructor(readonly value: number) {}
+  toString() {
+    return this.value.toFixed(2);
+  }
+}
+
+export type Cell = string | number | null | Hours;
 /** `sheet` names it in a workbook, where a name runs to 31 characters. */
 export type Table = { name: string; sheet?: string; columns: string[]; rows: Cell[][] };
 
@@ -51,8 +59,8 @@ export function timesheetFlags(r: QueueRow) {
   const out: string[] = [];
   const gap = r.hours * 3600 - r.trackedSeconds;
   if (Math.abs(gap) >= 2 * 3600) out.push(`${hrs(Math.abs(gap))} ${gap > 0 ? "more" : "less"} than tracked`);
-  if (r.unattributedSeconds >= 1.5 * 3600) out.push(`${hm(r.unattributedSeconds)} needs a project`);
-  if (r.hours > 45) out.push("Over 45 h");
+  if (r.unattributedSeconds >= 1.5 * 3600) out.push(`${hrs(r.unattributedSeconds)} needs a project`);
+  if (r.hours > 45) out.push(`Over ${hrs(45 * 3600)}`);
   return out;
 }
 
@@ -68,7 +76,7 @@ export function timesheetNote(sheet: NonNullable<Person["timesheet"]>, timeZone:
   return `${hrs(sheet.hours * 3600)} across ${projects}${sheet.submittedAt ? `, sent ${sentOn(sheet.submittedAt, timeZone)}` : ", still a draft"}.`;
 }
 
-const hours = (seconds: number) => Math.round((seconds / 3600) * 100) / 100;
+export const hours = (seconds: number) => new Hours(roundHours(seconds));
 const percent = (x: number | null) => (x === null ? null : Math.round(x * 100));
 
 export function peopleTable(rows: PersonRow[], weekOf: string): Table {
@@ -98,7 +106,7 @@ export function timesheetsTable(rows: QueueRow[], weekOf: string, timeZone: stri
     rows: rows.map((r) => [
       r.name,
       r.teams.join(", "),
-      r.sheet ? r.hours : null,
+      r.sheet ? hours(r.hours * 3600) : null,
       hours(r.trackedSeconds),
       r.hours ? percent(r.billableHours / r.hours) : null,
       sentAt(r, timeZone),
@@ -115,7 +123,7 @@ export function timesheetLinesTable(rows: QueueRow[], lines: SentLine[], weekOf:
     sheet: "Lines",
     columns: ["Person", "Date", "Client", "Project", "Hours", "Billable", "Description", "Status"],
     rows: rows.flatMap((r) =>
-      lines.filter((l) => l.memberId === r.memberId).map((l) => [r.name, l.date, l.client, l.project, l.hours, l.billable ? "Yes" : "No", l.description || null, STATUS[r.status]]),
+      lines.filter((l) => l.memberId === r.memberId).map((l) => [r.name, l.date, l.client, l.project, hours(l.hours * 3600), l.billable ? "Yes" : "No", l.description || null, STATUS[r.status]]),
     ),
   };
 }
@@ -134,7 +142,7 @@ export function timesheetProjectsTable(rows: QueueRow[], lines: SentLine[], week
       }
       return [...own.values()]
         .sort((a, b) => a.client.localeCompare(b.client) || a.project.localeCompare(b.project))
-        .map((p) => [r.name, p.client, p.project, p.billable ? "Yes" : "No", p.hours, STATUS[r.status]]);
+        .map((p) => [r.name, p.client, p.project, p.billable ? "Yes" : "No", hours(p.hours * 3600), STATUS[r.status]]);
     }),
   };
 }
@@ -147,7 +155,7 @@ export function attendanceTable(a: Attendance, month: string): Table {
       p.name,
       p.title,
       ...p.cells.map((c): Cell => {
-        if (c.kind === "leave") return c.flag ? `${c.leaveType}, ${hm(c.seconds)} active` : c.leaveType;
+        if (c.kind === "leave") return c.flag ? `${c.leaveType}, ${hrs(c.seconds)} active` : c.leaveType;
         if (c.kind === "none") return "No activity";
         return c.seconds >= 60 ? hours(c.seconds) : null;
       }),

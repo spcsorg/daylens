@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { AccessError } from "@/lib/data/access";
 import { factsText, getMySummary, getPersonSummary, summaryRequest, type SummaryFacts } from "@/lib/data/summaries";
 import { addDays } from "@/lib/domain/time";
-import { hm } from "@/lib/format";
+import { hrs } from "@/lib/format";
 import { expand, ungrounded, writeSummary } from "@/lib/summary-provider";
 import { NOW, seededDatabase } from "./db";
 
@@ -104,17 +104,17 @@ describe("summary facts", () => {
   it("are written as plain text with the right numbers when there is no provider", async () => {
     const day = await getPersonSummary(owner(), { memberId: member("Grace Mukamana").id, kind: "day", date: DAY }, NOW, env.db);
     const text = factsText(day);
-    expect(text).toMatch(/^Grace worked 8 h 58 min on Thursday 26 November, /);
-    expect(text).toContain(`${hm(day.billableSeconds)} of it billable`);
-    for (const c of day.clients) expect(text).toContain(`${c.name} took ${hm(c.seconds)}`);
+    expect(text).toMatch(/^Grace worked 8.97 h on Thursday 26 November, /);
+    expect(text).toContain(`${hrs(day.billableSeconds)} of it billable`);
+    for (const c of day.clients) expect(text).toContain(`${c.name} took ${hrs(c.seconds)}`);
 
     const week = await getPersonSummary(owner(), { memberId: member("Moses Tumusiime").id, kind: "week", date: WEEK }, NOW, env.db);
     const weekText = factsText(week);
-    expect(weekText).toContain(`Moses worked ${hm(week.workedSeconds)} in the week of 16–22 November`);
+    expect(weekText).toContain(`Moses worked ${hrs(week.workedSeconds)} in the week of 16–22 November`);
     expect(weekText).toContain("Moses took 3 days of sick leave.");
     expect(weekText).toContain("Moses’s timesheet is approved.");
     const change = week.workedSeconds - week.previousWorkedSeconds!;
-    expect(weekText).toContain(`${hm(Math.abs(change))} ${change > 0 ? "more" : "less"} than the week before`);
+    expect(weekText).toContain(`${hrs(Math.abs(change))} ${change > 0 ? "more" : "less"} than the week before`);
 
     const mine = await getMySummary(as("Grace Mukamana"), { kind: "week", date: WEEK }, NOW, env.db);
     expect(factsText(mine)).toMatch(/^You worked .* in the week of 16–22 November/);
@@ -135,14 +135,14 @@ describe("summary facts", () => {
     const change = week.workedSeconds - week.previousWorkedSeconds!;
     expect(slots).toMatchObject({
       when: "in the week of 16–22 November",
-      worked: hm(week.workedSeconds),
-      billable: `${hm(week.billableSeconds)} of it billable`,
-      change: `${hm(Math.abs(change))} ${change > 0 ? "more" : "less"} than the week before`,
+      worked: hrs(week.workedSeconds),
+      billable: `${hrs(week.billableSeconds)} of it billable`,
+      change: `${hrs(Math.abs(change))} ${change > 0 ? "more" : "less"} than the week before`,
       leave: "3 days of sick leave",
       timesheet: "Moses’s timesheet is approved.",
     });
-    week.clients.forEach((c, i) => expect(slots[`c${i + 1}`]).toBe(`${c.name} (${hm(c.seconds)})`));
-    expect(slots.p1).toBe(`${week.clients[0]!.projects[0]!.name} for ${week.clients[0]!.name} (${hm(week.clients[0]!.projects[0]!.seconds)})`);
+    week.clients.forEach((c, i) => expect(slots[`c${i + 1}`]).toBe(`${c.name} (${hrs(c.seconds)})`));
+    expect(slots.p1).toBe(`${week.clients[0]!.projects[0]!.name} for ${week.clients[0]!.name} (${hrs(week.clients[0]!.projects[0]!.seconds)})`);
   });
 });
 
@@ -201,7 +201,7 @@ describe("summary provider", () => {
     const shown = await summarise(f);
     const [c1, c2] = f.clients;
     expect(shown).toEqual({ text: expand(DAY_TEMPLATE, req.slots), byAI: true });
-    expect(shown.text).toBe(`Grace spent 8 h 58 min on Thursday 26 November, ${hm(f.billableSeconds)} of it billable. The work went to ${c1!.projects[0]!.name} for ${c1!.name} (${hm(c1!.projects[0]!.seconds)}) and ${c2!.name} (${hm(c2!.seconds)}).`);
+    expect(shown.text).toBe(`Grace spent 8.97 h on Thursday 26 November, ${hrs(f.billableSeconds)} of it billable. The work went to ${c1!.projects[0]!.name} for ${c1!.name} (${hrs(c1!.projects[0]!.seconds)}) and ${c2!.name} (${hrs(c2!.seconds)}).`);
     expect(fetch).toHaveBeenCalledTimes(1);
     const [url, init] = fetch.mock.calls[0]!;
     expect(String(url)).toBe("https://api.anthropic.com/v1/messages");
@@ -384,7 +384,7 @@ describe("summary provider", () => {
       expect(line).not.toContain(KEY);
       expect(line).not.toContain("Lakeside");
       expect(line).not.toContain("Acme");
-      expect(line).not.toContain(hm(f.workedSeconds));
+      expect(line).not.toContain(hrs(f.workedSeconds));
     }
   });
 });

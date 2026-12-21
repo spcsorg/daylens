@@ -6,7 +6,7 @@ import { AccessError } from "@/lib/data/access";
 import type { Person, ProjectLabel } from "@/lib/data/queries";
 import { getPersonSummary, summaryRequest } from "@/lib/data/summaries";
 import { dayEnd, dayStart, isoWeekday, wallHours } from "@/lib/domain/time";
-import { clock, dayOfMonth, hm, hrs, pct, span, weekdayShort } from "@/lib/format";
+import { clock, dayOfMonth, hrs, pct, span, weekdayShort } from "@/lib/format";
 import { daysDrawn, period } from "@/lib/period";
 import { timesheetNote } from "@/lib/tables";
 import { loadMe, requireSession, today } from "@/lib/session";
@@ -47,7 +47,7 @@ function Bars({ title, figure, items }: { title: string; figure?: string; items:
             <span className="app-row-name" style={{ font: "var(--label)" }}>{x.name}</span>
             <Share value={x.seconds / max} color={x.color} />
           </span>
-          <span className="app-row-ms">{hm(x.seconds)}</span>
+          <span className="app-row-ms">{hrs(x.seconds)}</span>
         </div>
       ))}
     </Panel>
@@ -71,10 +71,10 @@ function Day({ data, first, tz, date, core }: { data: Person; first: string; tz:
   return (
     <>
       <div className="stats">
-        <Stat label="Worked" value={hm(data.totals.seconds)} note={data.firstSeen && data.lastSeen ? `First seen ${clock(data.firstSeen, tz)}, last ${clock(data.lastSeen, tz)}` : ""} />
-        <Stat label="Billable" value={pct(billable)} share={billable} note={`${hm(data.totals.billableSeconds)} on billable projects`} />
-        <Stat label="Core-hours coverage" value={data.totals.coverage === null ? "—" : pct(data.totals.coverage)} share={data.totals.coverage ?? 0} note={`Idle or away ${hm(data.totals.idleSeconds)}`} />
-        <Stat label="Outside core hours" value={hm(data.totals.outsideCoreSeconds)} note="Before or after core hours" />
+        <Stat label="Worked" value={hrs(data.totals.seconds)} note={data.firstSeen && data.lastSeen ? `First seen ${clock(data.firstSeen, tz)}, last ${clock(data.lastSeen, tz)}` : ""} />
+        <Stat label="Billable" value={pct(billable)} share={billable} note={`${hrs(data.totals.billableSeconds)} on billable projects`} />
+        <Stat label="Core-hours coverage" value={data.totals.coverage === null ? "—" : pct(data.totals.coverage)} share={data.totals.coverage ?? 0} note={`Idle or away ${hrs(data.totals.idleSeconds)}`} />
+        <Stat label="Outside core hours" value={hrs(data.totals.outsideCoreSeconds)} note="Before or after core hours" />
       </div>
       <div className="panel" style={{ marginBottom: 24, padding: "16px 24px 12px" }}>
         <div className="strip">
@@ -121,7 +121,7 @@ function Day({ data, first, tz, date, core }: { data: Person; first: string; tz:
                   <div className="hour-apps">
                     {e.apps.map((a) => <AppIcon key={a} app={a} />)}
                     <span className="faint" style={{ font: "var(--caption)", marginLeft: 10 }}>
-                      {span(e.start, e.end, tz)} · {hm((e.end - e.start) / 1000)}
+                      {span(e.start, e.end, tz)} · {hrs((e.end - e.start) / 1000)}
                     </span>
                   </div>
                   <div style={{ display: "flex", gap: 8, alignItems: "center", paddingTop: 6 }}>
@@ -136,7 +136,7 @@ function Day({ data, first, tz, date, core }: { data: Person; first: string; tz:
               <div className="hour gap" id={`entry-${i}`} key={i}>
                 <div className="hour-time">{clock(e.start, tz)}</div>
                 <div className="hour-body">
-                  <div className="hour-title">{e.kind === "idle" ? "Idle" : "Away"} · {hm((e.end - e.start) / 1000)}</div>
+                  <div className="hour-title">{e.kind === "idle" ? "Idle" : "Away"} · {hrs((e.end - e.start) / 1000)}</div>
                 </div>
               </div>
             ),

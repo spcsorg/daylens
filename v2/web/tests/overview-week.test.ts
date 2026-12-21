@@ -25,6 +25,6 @@ vi.mock("@/lib/data", () => ({
 
 it("draws Saturday's hours in the week's By day bars, and leaves out an empty Sunday", async () => {
   const html = renderToStaticMarkup(await OverviewPage({ searchParams: Promise.resolve({ period: "week", date: "2026-12-14" }) }));
-  const bars = [...html.matchAll(/<span class="v">(\d+) h<\/span>.*?<span class="d">(\w+)<\/span>/g)].map((m) => `${m[2]} ${m[1]}`);
-  expect(bars).toEqual(["Mon 4", "Tue 0", "Wed 0", "Thu 0", "Fri 0", "Sat 3"]);
+  const bars = [...html.matchAll(/<span class="v">(\d+\.\d{2}) h<\/span>.*?<span class="d">(\w+)<\/span>/g)].map((m) => `${m[2]} ${m[1]}`);
+  expect(bars).toEqual(["Mon 4.00", "Tue 0.00", "Wed 0.00", "Thu 0.00", "Fri 0.00", "Sat 3.00"]);
 });

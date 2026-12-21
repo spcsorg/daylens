@@ -3,13 +3,13 @@
 import { useEffect, useState, useTransition, type ReactNode } from "react";
 import type { MyWeek, WeekLine } from "@/lib/data/my-week";
 import { addDays } from "@/lib/domain/time";
-import { dayRange, dueAt, hm, longDate } from "@/lib/format";
+import { dayRange, dueAt, hrs, longDate } from "@/lib/format";
 import { Icon } from "../ui/Icon";
 import { Steps } from "../ui/parts";
 import { saveWeek } from "./actions";
 
 const states = { draft: "Draft", submitted: "Waiting for approval", rejected: "Sent back", approved: "Approved" };
-const hours = (lines: WeekLine[]) => hm(lines.reduce((sum, line) => sum + line.hours * 3600, 0));
+const hours = (lines: WeekLine[]) => hrs(lines.reduce((sum, line) => sum + line.hours * 3600, 0));
 
 export function WeekEditor({ week, current, summary }: { week: MyWeek; current: string; summary: ReactNode }) {
   const [draft, setDraft] = useState<WeekLine[] | null>(null);
@@ -75,7 +75,7 @@ export function WeekEditor({ week, current, summary }: { week: MyWeek; current: 
         </div>
         {week.reviewNote && <p className="week-note"><b>{status === "rejected" ? "Sent back for changes" : "Reopened for review"}</b>{week.reviewNote}</p>}
         <div className="week-summary">
-          <span><b>{hours(lines)} entered</b> · {hm(recorded)} recorded</span>
+          <span><b>{hours(lines)} entered</b> · {hrs(recorded)} recorded</span>
           <span role="status">{busy ? "Saving…" : draft ? "Unsaved changes" : saved ? "Draft saved" : ""}</span>
         </div>
         {editable && <p className="week-help">{unused
@@ -93,7 +93,7 @@ export function WeekEditor({ week, current, summary }: { week: MyWeek; current: 
                 <div className="week-day-head">
                   <div className="grow">
                     <h2>{day}</h2>
-                    <small>{hm(seconds)} recorded{!!unassignedSeconds && ` · ${hm(unassignedSeconds)} without a project`}</small>
+                    <small>{hrs(seconds)} recorded{!!unassignedSeconds && ` · ${hrs(unassignedSeconds)} without a project`}</small>
                   </div>
                   <strong>{hours(rows)}</strong>
                   {editable && !!choices.length && !rows.some((r) => !r.projectId) && <button type="button" className="btn quiet small" onClick={() =>
@@ -109,7 +109,7 @@ export function WeekEditor({ week, current, summary }: { week: MyWeek; current: 
                   if (!editable) return (
                     <div className="week-detail" key={line.projectId}>
                       <div className="grow"><b>{label}</b><p>{line.description}</p></div>
-                      {hm(line.hours * 3600)}
+                      {hrs(line.hours * 3600)}
                     </div>
                   );
                   return (

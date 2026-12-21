@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useCallback, useState, useTransition, type ReactNode } from "react";
 import type { Attendance, AttendanceLeave } from "@/lib/data/queries";
-import { dayOfMonth, dayRange, hm, initials, longDate, monthName, weekdayShort } from "@/lib/format";
+import { dayOfMonth, dayRange, hrs, initials, longDate, monthName, weekdayShort } from "@/lib/format";
 import { Dialog, Field, ToastView, useToast, type Toast } from "../../ui/controls";
 import { Icon } from "../../ui/Icon";
 import { Empty, Header, Panel } from "../../ui/parts";
@@ -76,7 +76,7 @@ export function AttendanceScreen({ data, month, sub, controls, filters, today }:
                       </td>
                       {p.cells.map((c) => {
                         const label = `${longDate(c.date)}: ${
-                          c.kind === "leave" ? (c.flag ? `${c.leaveType}, ${hm(c.seconds)} active` : c.leaveType) : c.kind === "none" ? "no activity, no leave recorded" : c.seconds >= 60 ? hm(c.seconds) : "nothing recorded"
+                          c.kind === "leave" ? (c.flag ? `${c.leaveType}, ${hrs(c.seconds)} active` : c.leaveType) : c.kind === "none" ? "no activity, no leave recorded" : c.seconds >= 60 ? hrs(c.seconds) : "nothing recorded"
                         }`;
                         const shade = c.kind === "worked" ? { background: `color-mix(in srgb, var(--text) ${Math.round(Math.min(90, Math.max(15, 20 + (c.seconds / 3600 - 5) * 14)))}%, transparent)` } : undefined;
                         const cls = `att-cell ${c.kind}${c.flag ? " flag" : ""}`;
@@ -111,7 +111,7 @@ export function AttendanceScreen({ data, month, sub, controls, filters, today }:
                         <span className="app-row-name">{f.name} · {longDate(f.date)}</span>
                         <span className="app-row-detail" style={{ whiteSpace: "normal" }}>
                           {f.leaveType
-                            ? `${f.leaveType} is recorded, but ${first(f.name)} was active for ${hm(f.seconds)}${f.mostly ? `, mostly on ${f.mostly.internal ? f.mostly.name : f.mostly.clientName}` : ""}.`
+                            ? `${f.leaveType} is recorded, but ${first(f.name)} was active for ${hrs(f.seconds)}${f.mostly ? `, mostly on ${f.mostly.internal ? f.mostly.name : f.mostly.clientName}` : ""}.`
                             : "No activity and no leave recorded on a working day."}
                         </span>
                       </span>

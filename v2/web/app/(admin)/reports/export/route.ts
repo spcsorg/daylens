@@ -3,10 +3,8 @@ import { AccessError } from "@/lib/data/access";
 import { getReports } from "@/lib/data/reports";
 import { addDays } from "@/lib/domain/time";
 import { download } from "@/lib/export";
-import type { Table } from "@/lib/tables";
+import { hours, type Table } from "@/lib/tables";
 import { orderedPeople } from "../order";
-
-const hours = (seconds: number) => Math.round(seconds / 36) / 100;
 
 export async function GET(request: Request) {
   const session = await currentSession();

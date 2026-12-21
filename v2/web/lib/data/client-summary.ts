@@ -4,7 +4,7 @@ import { appDb, asAdmin, type Db } from "../db/client";
 import { timesheetLines, timesheets } from "../db/schema";
 import { loadOrg, loadRollups } from "../db/store";
 import { datesBetween, mondayOf } from "../domain/time";
-import { dayOfMonth, hrs, monthName } from "../format";
+import { dayOfMonth, hrs, monthName, roundHours } from "../format";
 import type { Slots, SummaryRequest } from "../summary-provider";
 import { AccessError, requireAdmin, type Session } from "./access";
 import { ValidationError, validDate } from "./catalog";
@@ -183,10 +183,10 @@ function span(from: string, to: string) {
 function slots(f: ClientFacts): Slots {
   const s: Slots = { who: scopeName(f.scope), client: f.client, when: span(f.from, f.to) };
   const name = (full: string) => (f.sharedFirstNames.includes(first(full)) ? full : first(full));
-  if (Math.round(f.workedSeconds / 360)) {
+  if (roundHours(f.workedSeconds)) {
     s.worked = hrs(f.workedSeconds);
     s.people = count(f.people, "person", "people");
-    s.billable = Math.round(f.billableSeconds / 360) ? `${hrs(f.billableSeconds)} of it billable` : "none of it billable";
+    s.billable = roundHours(f.billableSeconds) ? `${hrs(f.billableSeconds)} of it billable` : "none of it billable";
   }
   let n = 0;
   for (const p of f.projects) {
