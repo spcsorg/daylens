@@ -209,7 +209,7 @@ test('revoked membership clears saved credentials and network failure cannot pre
   await auth.verify('123456')
   const saved = vault.load()!
   replies.push(Response.json({ jwt: 'fresh' }), Response.json({}, { status: 403 }))
-  await assert.rejects(client().resume(), fails('denied'))
+  await assert.rejects(client().resume(), fails('removed'))
   assert.equal(vault.load(), null)
   vault.save(saved)
   await client().signOut()
@@ -260,4 +260,26 @@ test('a saved session that secure storage cannot read right now is kept, and say
   backend = 'gnome_libsecret'
   replies.push(Response.json({ jwt: 'fresh' }), Response.json(member))
   assert.deepEqual(await client().resume(), member)
+})
+
+test('a session the server no longer matches to a member reads as removed only when resuming, never for a new sign-in or a running sync', async () => {
+  const { client, replies, vault } = fixture()
+  const auth = client()
+  await auth.send(member.email)
+  replies.push(signIn(complete, 'third'), Response.json({ jwt: 'short-lived' }), Response.json(member))
+  const verified = await auth.verify('123456')
+  const saved = vault.load()!
+
+  replies.push(Response.json({ jwt: 'fresh' }), Response.json({}, { status: 401 }))
+  await assert.rejects(client().resume(), fails('denied'))
+
+  vault.save(saved)
+  replies.push(Response.json({ jwt: 'fresh' }), Response.json({}, { status: 403 }))
+  await assert.rejects(client().sync(verified).config(new AbortController().signal), fails('denied'))
+
+  const fresh = fixture()
+  const next = fresh.client()
+  await next.send(member.email)
+  fresh.replies.push(signIn(complete, 'third'), Response.json({ jwt: 'short-lived' }), Response.json({}, { status: 403 }))
+  await assert.rejects(next.verify('123456'), fails('denied'))
 })

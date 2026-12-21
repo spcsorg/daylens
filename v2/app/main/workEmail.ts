@@ -4,7 +4,7 @@ import type { SyncConfig, SyncPayload, TimesheetDue } from '../shared/desktopSyn
 import { workPages, workServer, type WorkMember, type WorkPage } from '../shared/onboarding.ts'
 
 export type { WorkMember }
-type Reason = 'wrong' | 'expired' | 'network' | 'denied' | 'storage'
+type Reason = 'wrong' | 'expired' | 'network' | 'denied' | 'storage' | 'removed'
 
 export class WorkEmailError extends Error {
   readonly code: Reason
@@ -24,7 +24,7 @@ interface SignIn {
 
 type Session = { token: string; session: string }
 type Options = { publishableKey: string; server: string; vault: KeyStore; fetch?: typeof fetch }
-type Call = { body?: string | URLSearchParams; headers?: Record<string, string>; signal?: AbortSignal; rotate?: (token: string) => void }
+type Call = { body?: string | URLSearchParams; headers?: Record<string, string>; signal?: AbortSignal; rotate?: (token: string) => void; removed?: boolean }
 
 function requireValid(ok: unknown): asserts ok {
   if (!ok) throw new WorkEmailError('denied')
@@ -53,7 +53,7 @@ export function createWorkEmail({ publishableKey, server, vault, fetch: request 
   let firstSync: { orgId: string; memberId: string; jwt: string; minted: number } | undefined
   let generation = 0
 
-  async function call<T>(url: string, token: string, { body, headers, signal, rotate }: Call = {}): Promise<T> {
+  async function call<T>(url: string, token: string, { body, headers, signal, rotate, removed }: Call = {}): Promise<T> {
     try {
       const timeout = AbortSignal.timeout(12_000)
       const response = await request(url, {
@@ -67,6 +67,8 @@ export function createWorkEmail({ publishableKey, server, vault, fetch: request 
       const data = await response.json() as T & { error?: string; errors?: { code?: string }[] }
       if (!response.ok) {
         if (url === syncURL && body && response.status === 400 && data?.error === 'invalid_attribution') return data
+        // A saved session that Clerk still honours but the server no longer matches to an active member was removed by the firm.
+        if (removed && response.status === 403) throw new WorkEmailError('removed')
         const reason = data?.errors?.[0]?.code
         if (reason === 'form_code_incorrect') throw new WorkEmailError('wrong')
         if (reason === 'verification_expired') throw new WorkEmailError('expired')
@@ -116,7 +118,7 @@ export function createWorkEmail({ publishableKey, server, vault, fetch: request 
     const minted = Date.now()
     const { jwt } = await clerk(client, 'sessions/' + encodeURIComponent(client.session) + '/tokens', {}, signal)
     requireValid(!signal?.aborted && id === generation && text(jwt))
-    const member = memberOf(await call<WorkMember>(me, jwt, { signal }))
+    const member = memberOf(await call<WorkMember>(me, jwt, { signal, removed: expected === undefined }))
     requireValid(!signal?.aborted && id === generation)
     if (typeof expected === 'string') requireValid(member.email.toLowerCase() === expected.toLowerCase())
     else if (expected) requireValid(member.orgId === expected.orgId && member.memberId === expected.memberId)
