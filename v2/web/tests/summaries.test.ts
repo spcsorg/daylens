@@ -110,14 +110,14 @@ describe("summary facts", () => {
 
     const week = await getPersonSummary(owner(), { memberId: member("Moses Tumusiime").id, kind: "week", date: WEEK }, NOW, env.db);
     const weekText = factsText(week);
-    expect(weekText).toContain(`Moses worked ${hm(week.workedSeconds)} in the week of 16–20 November`);
+    expect(weekText).toContain(`Moses worked ${hm(week.workedSeconds)} in the week of 16–22 November`);
     expect(weekText).toContain("Moses took 3 days of sick leave.");
     expect(weekText).toContain("Moses’s timesheet is approved.");
     const change = week.workedSeconds - week.previousWorkedSeconds!;
     expect(weekText).toContain(`${hm(Math.abs(change))} ${change > 0 ? "more" : "less"} than the week before`);
 
     const mine = await getMySummary(as("Grace Mukamana"), { kind: "week", date: WEEK }, NOW, env.db);
-    expect(factsText(mine)).toMatch(/^You worked .* in the week of 16–20 November/);
+    expect(factsText(mine)).toMatch(/^You worked .* in the week of 16–22 November/);
     expect(factsText(mine)).toContain("and you were idle or away for");
     expect(factsText(mine)).toContain("Your timesheet is approved.");
   });
@@ -125,7 +125,7 @@ describe("summary facts", () => {
   it("don't chase a timesheet for a week with no work", async () => {
     const empty = await getPersonSummary(owner(), { memberId: member("Grace Mukamana").id, kind: "week", date: "2026-10-05" }, NOW, env.db);
     expect(empty).toMatchObject({ workedSeconds: 0, timesheet: null });
-    expect(factsText(empty)).toBe("Grace recorded no work in the week of 5–9 October.");
+    expect(factsText(empty)).toBe("Grace recorded no work in the week of 5–11 October.");
     expect(summaryRequest(empty).slots).not.toHaveProperty("timesheet");
   });
 
@@ -134,7 +134,7 @@ describe("summary facts", () => {
     const { slots } = summaryRequest(week);
     const change = week.workedSeconds - week.previousWorkedSeconds!;
     expect(slots).toMatchObject({
-      when: "in the week of 16–20 November",
+      when: "in the week of 16–22 November",
       worked: hm(week.workedSeconds),
       billable: `${hm(week.billableSeconds)} of it billable`,
       change: `${hm(Math.abs(change))} ${change > 0 ? "more" : "less"} than the week before`,
