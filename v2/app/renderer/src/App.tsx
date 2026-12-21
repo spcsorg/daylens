@@ -49,8 +49,13 @@ function Shell() {
   const [search, setSearch] = useState(false)
   const wide = useSyncExternalStore(onWidth, isWide)
   const [ask, setAsk] = useState<boolean | null>(null)
+  // A question put in Ask's composer from elsewhere, such as an hour's Ask about this; `n` tells one from the next.
+  const [askDraft, setAskDraft] = useState<{ text: string; n: number } | null>(null)
   const askOpen = ask ?? wide
   const askShown = useLeaving(askOpen, 240)
+  useEffect(() => {
+    if (!askShown) setAskDraft(null)
+  }, [askShown])
   const [railCollapsed, setRailCollapsed] = useState(() => localStorage.getItem('daylens.railCollapsed') === '1')
   const collapseRail = useCallback((collapsed: boolean) => {
     setRailCollapsed(collapsed)
@@ -187,12 +192,24 @@ function Shell() {
           />
           <div className="ent-sheet">
             <main className="main">
-              <EnterpriseToday nav={todayNav} setNav={setTodayNav} shell={shell} rec={rec} onMark={onMark} navSlot={navSlot} />
+              <EnterpriseToday
+                nav={todayNav}
+                setNav={setTodayNav}
+                shell={shell}
+                rec={rec}
+                onMark={onMark}
+                onAsk={(text) => {
+                  setAsk(true)
+                  setAskDraft({ text, n: Date.now() })
+                }}
+                navSlot={navSlot}
+              />
             </main>
             {askShown && (
               <AskPanel
                 date={screen === 'today' && todayNav.scope === 'day' ? todayNav.date : null}
                 onOpenHour={openHour}
+                draft={askDraft}
                 onClose={() => setAsk(false)}
                 closing={!askOpen}
                 overlay={!wide}

@@ -11,6 +11,8 @@ export type Entry =
       projectId?: string;
       confidence?: number;
       evidence: string[];
+      // The blocks joined into this entry, in order: what was open and when.
+      parts: { app?: string; title: string; start: number; end: number }[];
     }
   | { kind: "idle" | "away"; start: number; end: number };
 
@@ -26,8 +28,10 @@ export function timeline(blocks: Block[]): Entry[] {
       continue;
     }
     const label = b.label ?? b.title ?? b.app ?? "Untitled";
+    const part = { app: b.app, title: b.title ?? b.app ?? label, start: b.start, end: b.end };
     if (last && last.kind === "work" && last.end === b.start && last.label === label && last.projectId === b.projectId) {
       last.end = b.end;
+      last.parts.push(part);
       if (b.app && !last.apps.includes(b.app)) last.apps.push(b.app);
       if (b.confidence !== undefined) last.confidence = Math.min(last.confidence ?? 1, b.confidence);
       continue;
@@ -42,6 +46,7 @@ export function timeline(blocks: Block[]): Entry[] {
       projectId: b.projectId,
       confidence: b.confidence,
       evidence: b.evidence ?? [],
+      parts: [part],
     });
   }
   return out;

@@ -1,5 +1,6 @@
 // How the day's hours become rows: consecutive empty hours with the same reason read as one range.
 import type { GapReason, HourRow } from '../../../../shared/types.ts'
+import { factsTitle } from '../../lib/format.ts'
 
 // `current`: the range runs into the current hour, so it ends now, not at the hour's end.
 export type DayRow = { kind: 'hour'; h: HourRow } | { kind: 'gap'; reason: GapReason; start_ms: number; end_ms: number; current: boolean }
@@ -30,4 +31,9 @@ export function historyLines(h: HourRow): { title: string; summary: string | nul
   const browsers = h.facts.apps.map((a) => a.name)
   const by = browsers.length > 1 ? `${browsers.slice(0, -1).join(', ')} and ${browsers.at(-1)}` : (browsers[0] ?? 'your browser')
   return { title: first ?? 'Pages opened', summary: rest.length > 0 ? rest.join(', ') : null, where: `Opened in ${by} · from browser history` }
+}
+
+/** An hour's title wherever it is shown on its own: written, from browser history, or from its facts. */
+export function hourTitle(h: HourRow): string {
+  return h.title ?? (kindOf(h) === 'filled' ? historyLines(h).title : factsTitle(h) || 'No apps recorded')
 }

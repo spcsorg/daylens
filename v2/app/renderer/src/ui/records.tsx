@@ -71,9 +71,9 @@ export function Hour({ start, time, kind, current, title, summary, apps = [], no
   )
 }
 
-export function WeekBlock({ title, current, onClick }: { title: string; current?: boolean; onClick: () => void }) {
+export function WeekBlock({ title, current, start, open, onClick }: { title: string; current?: boolean; start?: number; open?: boolean; onClick: () => void }) {
   return (
-    <button type="button" className={`week-block${current ? ' current' : ''}`} title={title} onClick={onClick}>
+    <button type="button" className={`week-block${current ? ' current' : ''}`} title={title} data-hour={start} aria-expanded={open} onClick={onClick}>
       <Fade className="week-block-text">{title}</Fade>
     </button>
   )

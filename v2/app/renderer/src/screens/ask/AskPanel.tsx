@@ -18,7 +18,7 @@ const CLOSE = (
 
 type Edge = { width: number; dragging: boolean; onResize: (e: ReactPointerEvent<HTMLElement>) => void; onReset: () => void }
 
-export function AskPanel({ date, onOpenHour, onClose, closing, overlay, edge }: { date: string | null; onOpenHour: (start: number) => void; onClose: () => void; closing: boolean; overlay: boolean; edge: Edge }) {
+export function AskPanel({ date, onOpenHour, draft, onClose, closing, overlay, edge }: { date: string | null; onOpenHour: (start: number) => void; draft: { text: string; n: number } | null; onClose: () => void; closing: boolean; overlay: boolean; edge: Edge }) {
   return (
     <>
       {overlay && <div className="ask-scrim" data-closing={closing || undefined} onClick={onClose} />}
@@ -41,7 +41,7 @@ export function AskPanel({ date, onOpenHour, onClose, closing, overlay, edge }: 
               {CLOSE}
             </button>
           </header>
-          <Conversation editDate={date} onOpenHour={onOpenHour} suggestionCount={2} sendIcon={ARROW_UP} />
+          <Conversation editDate={date} onOpenHour={onOpenHour} draft={draft} suggestionCount={2} sendIcon={ARROW_UP} />
         </aside>
       </div>
     </>

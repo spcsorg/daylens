@@ -13,6 +13,7 @@ import { loadMe, requireSession, today } from "@/lib/session";
 import { Icon } from "../../../ui/Icon";
 import { AppIcon, Empty, Header, Panel, ProjectTag, Segmented, Share, Stat, Steps, TimesheetStatus } from "../../../ui/parts";
 import { Summary } from "../../../ui/Summary";
+import { WeekCalendar, type CalendarBlock } from "./WeekCalendar";
 
 type Params = Record<string, string | undefined>;
 type Colour = (clientId: string | undefined) => string;
@@ -164,7 +165,7 @@ const BLOCK_MIN_PX = 18;
 const FIRST_HOUR = 8;
 const LAST_HOUR = 21;
 
-function Week({ data, id, tz, workingDays, today: now }: { data: Person; id: string; tz: string; workingDays: number[]; today: string }) {
+function Week({ data, tz, from, workingDays, today: now }: { data: Person; tz: string; from: string; workingDays: number[]; today: string }) {
   const color = colours(data);
   const byDay = new Map(data.days.map(({ date }) => {
     const [from, to] = [dayStart(date, tz), dayEnd(date, tz)];
@@ -180,43 +181,32 @@ function Week({ data, id, tz, workingDays, today: now }: { data: Person; id: str
   const last = Math.max(LAST_HOUR, ...hours.map(([, end]) => Math.ceil(end)));
   const height = (last - first) * HOUR_PX;
   const sheet = data.timesheet;
+  const calendar: CalendarBlock[] = days.flatMap((d, day) => blocks(d).map((e, i) => {
+    const top = (ms: number) => (Math.min(last, Math.max(first, wallHours(ms, d, tz))) - first) * HOUR_PX;
+    const y = Math.min(top(e.start), height - BLOCK_MIN_PX - 1);
+    const project = e.projectId ? data.projects[e.projectId] : undefined;
+    return {
+      id: `${d}-${i}`,
+      day,
+      top: y + 1,
+      height: Math.max(BLOCK_MIN_PX, top(e.end) - y - 2),
+      label: e.label,
+      mark: project ? color(project.clientId) : undefined,
+      when: `${span(e.start, e.end, tz)} · ${hrs((e.end - e.start) / 1000)}`,
+      work: label(project),
+      summary: e.summary,
+      parts: e.parts.map((p) => ({ app: p.app ?? "", title: p.title, where: [p.app, span(p.start, p.end, tz)].filter(Boolean).join(" · "), length: hrs((p.end - p.start) / 1000), seconds: (p.end - p.start) / 1000 })),
+      ask: `/reports?${new URLSearchParams({ date: from, ...(project ? { client: project.clientId } : {}), ask: "1" })}`,
+    };
+  }));
   return (
     <div className="person-week">
-      <div className="week" role="region" aria-label="Week calendar" tabIndex={0} style={{ gridTemplateColumns: `64px repeat(${days.length}, minmax(108px, 1fr))` }}>
-        <div />
-        {days.map((d) => (
-          <div key={d} className={`week-day${d === now ? " today" : ""}`}>
-            {weekdayShort(d)}
-            <b>{dayOfMonth(d)}</b>
-          </div>
-        ))}
-        <div>
-          {Array.from({ length: last - first }, (_, h) => (
-            <div key={h} className="week-hour" style={{ height: HOUR_PX }}>{clockHour(first + h)}</div>
-          ))}
-        </div>
-        {days.map((d) => {
-          const top = (ms: number) => (Math.min(last, Math.max(first, wallHours(ms, d, tz))) - first) * HOUR_PX;
-          return (
-            <div key={d} className="week-col" style={{ height }}>
-              {blocks(d).map((e, i) => {
-                const y = Math.min(top(e.start), height - BLOCK_MIN_PX - 1);
-                return (
-                  <Link
-                    key={i}
-                    href={`/people/${id}?range=day&date=${d}`}
-                    className={`week-block${e.projectId ? "" : " none"}`}
-                    title={`${e.label} · ${span(e.start, e.end, tz)}`}
-                    style={{ top: y + 1, height: Math.max(BLOCK_MIN_PX, top(e.end) - y - 2), borderLeftColor: e.projectId ? color(data.projects[e.projectId]?.clientId) : undefined }}
-                  >
-                    {e.projectId ? e.label : `${e.label}, needs a project`}
-                  </Link>
-                );
-              })}
-            </div>
-          );
-        })}
-      </div>
+      <WeekCalendar
+        days={days.map((d) => ({ date: d, name: weekdayShort(d), n: dayOfMonth(d), today: d === now }))}
+        hours={Array.from({ length: last - first }, (_, h) => clockHour(first + h))}
+        hourPx={HOUR_PX}
+        blocks={calendar}
+      />
       <div className="stack">
         <Bars title="Time per piece of work" figure={hrs(data.totals.seconds)} items={projectItems(data, color)} />
         <Panel title="Timesheet" figure={sheet ? <TimesheetStatus status={sheet.status} /> : <TimesheetStatus status="missing" />}>
@@ -315,7 +305,7 @@ export default async function PersonPage({ params, searchParams }: { params: Pro
         ) : kind === "week" ? (
           <>
             <Summary load={async () => summaryRequest(await getPersonSummary(session, { memberId: id, kind, date: p.from }))} style={{ marginBottom: 24 }} />
-            <Week data={data} id={id} tz={me.org.timeZone} workingDays={me.org.workingDays} today={now} />
+            <Week data={data} tz={me.org.timeZone} from={p.from} workingDays={me.org.workingDays} today={now} />
           </>
         ) : (
           <Month data={data} id={id} from={p.from} today={now} />

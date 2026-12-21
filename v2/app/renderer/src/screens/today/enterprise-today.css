@@ -72,7 +72,6 @@
   grid-template-columns: minmax(0, 1fr);
 }
 
-/* An open hour grows its row and moves the later blocks, labels and now line together. */
 .ent-timeline > * {
   position: relative;
   grid-column: 1;
@@ -103,8 +102,9 @@
   min-width: 0;
 }
 
-.ent-slot .hour-open {
-  padding: 12px 0;
+/* Blocks keep one width, so the hour card has room beside them and their text doesn't reflow as panes move. */
+.ent-slot .ent-block {
+  max-width: 560px;
 }
 
 .ent-slot .hour:hover {
@@ -115,8 +115,10 @@
   transform: scale(0.995);
 }
 
-.ent-slot .hour[aria-expanded='true'] {
-  box-shadow: inset 0 0 0 1px var(--ent-border);
+.ent-slot .hour[aria-expanded='true'],
+.ent-today .week-block[aria-expanded='true'] {
+  background: var(--ent-selection);
+  box-shadow: inset 0 0 0 1.5px var(--ent-action);
 }
 
 .ent-slot .hour:focus-visible {
