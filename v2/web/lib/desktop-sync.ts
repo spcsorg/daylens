@@ -101,9 +101,8 @@ async function upload(tx: Tx, { orgId, memberId }: Scope, policy: Policy, retent
   }).returning({ id: devices.id });
   if (!device) throw new SyncError("invalid_batch");
   // Dropped, not refused: the desktop reads any refusal as access denied.
-  const now = Date.now();
-  const kept = dayStart(monthsBefore(localDate(now, policy.timeZone), retention.activityMonths), policy.timeZone);
-  const blocks = batch.blocks.filter((x) => x.deleted || (x.endMs > kept && x.startMs <= now + DAY_MS));
+  const kept = dayStart(monthsBefore(localDate(Date.now(), policy.timeZone), retention.activityMonths), policy.timeZone);
+  const blocks = batch.blocks.filter((x) => x.deleted || x.endMs > kept);
   if (!blocks.length) return;
 
   const latest = new Map<string, Block>();
