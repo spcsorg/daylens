@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { unstable_doesMiddlewareMatch } from "next/experimental/testing/server";
+import { unstable_doesMiddlewareMatch, unstable_getResponseFromNextConfig } from "next/experimental/testing/server";
 import { afterEach, expect, it, vi } from "vitest";
 import { assetUrl } from "../../app/renderer/src/screens/onboarding/Preview";
 import { sendCode, verifyCode, wrongCode } from "@/app/sign-in/code";
@@ -16,6 +16,7 @@ import {
 } from "@/app/sign-in/otp";
 import { signInPhases, SignInShell } from "@/app/sign-in/SignInStage";
 import { webSignIn } from "@/lib/web-config";
+import nextConfig from "@/next.config";
 import { config } from "@/proxy";
 
 vi.mock("@clerk/nextjs/server", () => ({ clerkMiddleware: vi.fn() }));
@@ -35,6 +36,14 @@ it("requires a trusted site origin and both Clerk keys and leaves desktop routes
   expect(webSignIn()).toBeNull();
   for (const url of ["/sign-in", "/overview", "/export/people"]) expect(unstable_doesMiddlewareMatch({ config, url })).toBe(true);
   for (const url of ["/api/desktop/me", "/api/desktop/sync"]) expect(unstable_doesMiddlewareMatch({ config, url })).toBe(false);
+});
+
+it("tells the browser never to show a page, an export or a desktop answer inside another site's frame", async () => {
+  for (const path of ["/", "/sign-in", "/settings?tab=members", "/people/1/2", "/export/people", "/api/desktop/sync"]) {
+    const { headers } = await unstable_getResponseFromNextConfig({ url: "https://work.example" + path, nextConfig });
+    expect(headers.get("content-security-policy"), path).toBe("frame-ancestors 'none'");
+    expect(headers.get("x-frame-options"), path).toBe("DENY");
+  }
 });
 
 it("sends only an email code and activates only a complete sign-in with six digits", async () => {
