@@ -5,7 +5,6 @@
   --secondary: #405a74;
   --muted: #566c83;
   --action: #1565d8;
-  --brand: #437cef;
   --border: #c1d2e5;
   /* The app's Button reads these, so it takes the enterprise colours here only. */
   --btn-primary: var(--action);
@@ -16,8 +15,7 @@
   --bg-hover: #e9eef4;
   --sel: #e9eef4;
   --field: #ffffff;
-  --field-error: #fbe9e9;
-  --field-off: #dde7f1;
+  --field-off: #f1f5fa;
   flex: 1;
   min-height: 0;
   display: flex;
@@ -36,8 +34,7 @@
   --bg-hover: rgb(230 237 245 / 0.06);
   --sel: rgb(230 237 245 / 0.06);
   --field: #152335;
-  --field-error: rgb(201 59 59 / 0.16);
-  --field-off: #1d2d40;
+  --field-off: #16263a;
   --btn-primary-hover: color-mix(in srgb, var(--action) 88%, white);
   --btn-primary-press: color-mix(in srgb, var(--action) 78%, white);
 }
@@ -65,8 +62,31 @@
 .wl-heading {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  animation: fade var(--settle) ease-in-out;
+  gap: 8px;
+}
+
+/* Each step crossfades in with a short slide: a welcome step's words, or the whole sign-in form. */
+.wl-heading,
+.wl-sign-in {
+  animation: wl-step 320ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+.wl-sign-in .wl-heading {
+  animation: none;
+}
+
+@keyframes wl-step {
+  from {
+    opacity: 0;
+    transform: translateX(8px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wl-heading,
+  .wl-sign-in {
+    animation: fade 120ms ease-out;
+  }
 }
 
 .wl-heading h1 {
@@ -86,18 +106,16 @@
 }
 
 .welcome .wl-actions .btn {
-  height: 36px;
-  padding: 0 16px;
-  border-radius: 10px;
+  height: 40px;
+  padding: 0 12px;
+  border-radius: 6px;
   font: var(--ent-body-strong);
   -webkit-app-region: no-drag;
 }
 
 .welcome .wl-actions .btn:focus-visible {
   outline: none;
-  box-shadow:
-    inset 0 0 0 1.5px var(--brand),
-    0 0 0 3px rgb(67 124 239 / 0.18);
+  box-shadow: inset 0 0 0 1.5px var(--action);
 }
 
 .welcome .wl-actions .wl-continue {

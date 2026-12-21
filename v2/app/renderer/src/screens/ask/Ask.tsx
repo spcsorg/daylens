@@ -13,11 +13,11 @@ import { useToast } from '../../ui/overlays.tsx'
 import { errorText } from '../../ui/status.tsx'
 import { KeyForm } from '../settings/AiTab.tsx'
 import { AskMotion, SAYS } from './AskMotion.tsx'
+import { ASK_EMPTY, NO_KEY, SUGGESTIONS } from './copy.ts'
 import { beginTurn, corrected, type Turn } from './thread.ts'
 import { AnswerVisual, dayWord, FoundCard, opened, opener } from './Visual.tsx'
 import './ask.css'
 
-const TRY = ['What did I do this morning?', 'What did I work on yesterday afternoon?', 'What took most of my time yesterday?']
 
 // The thread lives outside the screen, so an answer still lands while another screen is open.
 let turns: Turn[] = []
@@ -79,7 +79,7 @@ export function Ask({ onOpenHour }: { onOpenHour: (start: number) => void }) {
   )
 }
 
-export function Conversation({ onOpenHour, suggestionCount, sendIcon, editDate, draft }: { onOpenHour: (start: number) => void; suggestionCount?: number; sendIcon: ReactNode; editDate?: string | null; draft?: { text: string; n: number } | null }) {
+export function Conversation({ onOpenHour, suggestionCount, sendIcon, editDate, draft, placeholder = 'Ask Daylens' }: { onOpenHour: (start: number) => void; suggestionCount?: number; sendIcon: ReactNode; editDate?: string | null; draft?: { text: string; n: number } | null; placeholder?: string }) {
   const thread = useSyncExternalStore(subscribe, () => turns)
   const [text, setText] = useState('')
   const scroller = useRef<HTMLDivElement>(null)
@@ -144,9 +144,9 @@ export function Conversation({ onOpenHour, suggestionCount, sendIcon, editDate, 
       >
         {!started ? (
           <div className="ask-start">
-            <p className="ask-start-lede">Ask about any day.</p>
+            <p className="ask-start-lede">{ASK_EMPTY}</p>
             <div className="ask-try">
-              {TRY.slice(0, suggestionCount).map((t) => (
+              {SUGGESTIONS.slice(0, suggestionCount).map((t) => (
                 <button type="button" key={t} className="ask-suggestion" onClick={() => ask(t)}>
                   {t}
                 </button>
@@ -175,7 +175,7 @@ export function Conversation({ onOpenHour, suggestionCount, sendIcon, editDate, 
             ask(text)
           }}
         >
-          <input ref={input} className="ask-field" placeholder="Ask Daylens" aria-label="Ask Daylens" value={text} autoFocus onChange={(e) => setText(e.target.value)} />
+          <input ref={input} className="ask-field" placeholder={placeholder} aria-label="Ask Daylens" value={text} autoFocus onChange={(e) => setText(e.target.value)} />
           <button ref={sendButton} type="submit" className="ask-send" aria-label="Send" disabled={!text.trim()}>
             {sendIcon}
           </button>
@@ -288,7 +288,8 @@ function Exchange({ turn, onOpenHour, onRetry }: { turn: Turn; onOpenHour: (star
 function NoKey({ onSaved }: { onSaved: () => void }) {
   return (
     <div className="bubble theirs ask-nokey">
-      <span>Add your Anthropic API key to get answers from Ask Daylens. Anthropic receives your question, relevant activity and earlier questions and answers in this chat.</span>
+      <strong>{NO_KEY.title}</strong>
+      <span className="ask-nokey-detail">{NO_KEY.detail}</span>
       <KeyForm onSaved={onSaved} />
     </div>
   )

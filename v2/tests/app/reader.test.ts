@@ -164,6 +164,24 @@ test('in the week, an hour AI has not written counts as written only once the pe
   r.close()
 })
 
+test('in the week, an hour spent mostly in a calling app, or titled as a call, is drawn as a call', async () => {
+  resetSeq()
+  const r = rig()
+  const zoom = app('com.example.zoom', { name: 'Zoom' })
+  const end = work(r, T0 + 9 * HOUR, [[zoom, 'Zoom Meeting', 40], [notes, 'Order list', 10], [notes, 'Order list', 50]])
+  r.clock.t = end + 5 * MIN
+  r.storage.start()
+  await r.storage.derivationSettled()
+  const { reader, db } = readOnly(r)
+  const calls = () => today.week(reader, DAY).days[0]!.blocks.map((b) => [b.title, b.call])
+  assert.deepEqual(calls(), [['Zoom · Notes', true], ['Notes', false]])
+  const fixed = r.storage.writeHour({ start_wall_ms: T0 + 10 * HOUR, tz: 'Example/Town', status: 'facts' }, r.storage.hourBasis(T0 + 10 * HOUR))
+  r.storage.correct(fixed.id, 'title', 'Pricing call with the bakery')
+  assert.deepEqual(calls()[1], ['Pricing call with the bakery', true])
+  db.close()
+  r.close()
+})
+
 test('in the month, a day carries its longest pieces of work, each opening at its first hour', async () => {
   resetSeq()
   const r = rig()

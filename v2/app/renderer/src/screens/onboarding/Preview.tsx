@@ -25,7 +25,6 @@ export function Preview({ phase }: { phase: number }) {
                 <div className="wl-people">
                   {people.map((name) => (
                     <span key={name} className={name === 'Aline' ? 'pv-chip pv-new' : 'pv-chip'}>
-                      <b>{name[0]}</b>
                       {name}
                     </span>
                   ))}
@@ -35,17 +34,16 @@ export function Preview({ phase }: { phase: number }) {
           </div>
         )}
         <Block i={1} tint="akagera" at="11:15" icon={doc} title="Updated the board pack" time="45m" meta="Akagera Telecom · Board pack" />
-        <Block i={2} tint="lakeview" at="12:00" icon={doc} title="Answered the audit queries" time="30m" meta="Lakeview Breweries · Year end audit" />
+        <Block i={2} tint="lakeview" at="12:00" icon={doc} title="Answered the audit queries" time="30m" meta="Lakeview Breweries · Year-end audit" />
       </section>
       {phase >= 3 && (
         <section className="wl-card wl-ask">
           <p className="pv-you">Add Aline from Nyungwe to the 10:00 call</p>
           <p className="pv-reply">
             <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
-              <circle cx="8" cy="8" r="8" />
-              <path d="M5 8.3l2 2 4-4.3" />
+              <path d="M3.5 8.5l3 3 6-6.5" />
             </svg>
-            Done. Aline Uwase joined the 10:00 call.
+            Done. Aline joined the 10:00 call.
           </p>
         </section>
       )}

@@ -47,6 +47,9 @@ export function leftOff(r: Reader): Source[] {
   return r.sources(picked, picked).map((s) => ({ ...s, ms: 0 })).sort((a, b) => b.last_ms - a.last_ms)
 }
 
+const CALL_APP = /^(zoom(\.us)?|(microsoft )?teams|google meet|facetime|webex)$/i
+const CALL_TITLE = /\b(call|meeting|standup)\b/i
+
 /** An hour's block for each hour from `from` to `to` with anything in it: its written title, or its facts' title. */
 function blocks(r: Reader, from: number, to: number, spans: readonly Span[]): WeekBlock[] {
   const visits = r.visits(from, to)
@@ -57,7 +60,8 @@ function blocks(r: Reader, from: number, to: number, spans: readonly Span[]): We
     const f = r.withVisits(live, visits.filter((v) => v.t >= h && v.t < h + HOUR_MS))
     const w = written.get(h)
     if (f.apps.length === 0 && !w) continue
-    out.push({ start_ms: h, title: w?.title ?? factsTitle(f.apps), ms: live.total_ms, written: w?.title != null })
+    const title = w?.title ?? factsTitle(f.apps)
+    out.push({ start_ms: h, title, ms: live.total_ms, written: w?.title != null, call: CALL_APP.test(f.apps[0]?.name ?? '') || CALL_TITLE.test(title) })
   }
   return out
 }

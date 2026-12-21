@@ -82,7 +82,6 @@
   height: 28px;
   border-radius: 8px;
   color: var(--ent-muted);
-  transition: background-color var(--quick) var(--ease), color var(--quick) var(--ease);
 }
 
 .tb-icon:hover {
@@ -95,12 +94,29 @@
 }
 
 .tb-icon[aria-pressed='true'] {
+  background: var(--ent-selection);
   color: var(--ent-action);
 }
 
 .tb-icon:focus-visible {
   outline: 2px solid var(--ent-accent);
   outline-offset: 1px;
+}
+
+/* The chrome's controls: hover comes in over 80 ms and leaves over 120 ms, linear, and a press sinks to 98%. */
+:is(.tb-icon, .ent-switcher button, .rail-nav, .rail-menu-item, .rail-profile-row) {
+  transition:
+    background-color 120ms linear,
+    color 120ms linear,
+    transform 80ms ease-out;
+}
+
+:is(.tb-icon, .ent-switcher button, .rail-nav, .rail-menu-item, .rail-profile-row):hover {
+  transition-duration: 80ms, 80ms, 80ms;
+}
+
+:is(.tb-icon, .ent-switcher button:enabled, .rail-nav, .rail-profile-row):active {
+  transform: scale(0.98);
 }
 
 /* Two icons in one place: the one on screen crossfades with a little scale and blur. */
@@ -175,6 +191,9 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  :is(.tb-icon, .ent-switcher button, .rail-nav, .rail-profile-row):active {
+    transform: none;
+  }
   .tb-lead,
   .tb-swap {
     transition: opacity 160ms var(--ease);

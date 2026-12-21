@@ -1,8 +1,12 @@
 .wl-sign-in {
   --error: #c93b3b;
-  --focus: var(--brand);
+  --focus: var(--action);
   overflow-wrap: anywhere;
   -webkit-app-region: no-drag;
+}
+
+:root[data-theme='dark'] .wl-sign-in {
+  --error: #f07a7a;
 }
 
 .wl-field,
@@ -31,17 +35,15 @@
 .wl-email input:focus,
 .wl-code:focus-within .current {
   outline: none;
-  box-shadow:
-    inset 0 0 0 1.5px var(--brand),
-    0 0 0 3px #437cef2e;
+  box-shadow: inset 0 0 0 1.5px var(--action);
 }
 
 .wl-code {
   display: grid;
   position: relative;
   grid-template-columns: repeat(6, minmax(0, 56px));
-  gap: 10px;
-  width: min(100%, 386px);
+  gap: 8px;
+  width: min(100%, 376px);
   font: var(--ent-title); line-height: 1;
   font-variant-numeric: tabular-nums;
 }
@@ -53,14 +55,14 @@
   width: 100%;
   padding: 0;
   border: none;
-  letter-spacing: calc(66px - 1ch);
+  letter-spacing: calc(64px - 1ch);
   opacity: 0;
 }
 
 .wl-code span {
   display: grid;
   place-items: center;
-  height: 60px;
+  height: 52px;
   transition:
     color 80ms ease-out,
     background-color 80ms ease-out;
@@ -70,11 +72,14 @@
   font-style: normal;
 }
 
-/* A wrong code turns red where it was typed. Once it clears, the empty boxes are ordinary again; the message stays. */
-.wl-code[aria-invalid='true'] span:not(:empty) {
+/* A wrong code outlines every box in red, and stays red after its digits clear, until a digit is typed again. */
+.wl-code[aria-invalid='true'] span {
   color: var(--error);
-  background: var(--field-error);
   box-shadow: inset 0 0 0 1px var(--error);
+}
+
+.wl-code[aria-invalid='true']:focus-within .current {
+  box-shadow: inset 0 0 0 1.5px var(--error);
 }
 
 /* The wrong code clears from the right, box by box (SignIn.tsx waits a moment first). */
@@ -90,8 +95,6 @@
 @keyframes wl-code-clear {
   to {
     color: transparent;
-    background: var(--field);
-    box-shadow: inset 0 0 0 1px var(--border);
   }
 }
 
@@ -120,7 +123,7 @@
 
 .wl-sign-in [role='alert'] {
   color: var(--error);
-  font: var(--ent-body);
+  font: var(--ent-caption);
 }
 
 .wl-sign-in .wl-continue:disabled:not([aria-busy='true']) {
@@ -131,9 +134,13 @@
 .wl-code-links {
   display: flex;
   justify-content: space-between;
-  font: var(--ent-body-strong);
-  color: var(--action);
+  font: var(--ent-caption);
+  color: var(--muted);
   font-variant-numeric: tabular-nums;
+}
+
+.wl-code-links button {
+  color: var(--action);
 }
 
 .wl-code-links button:disabled {

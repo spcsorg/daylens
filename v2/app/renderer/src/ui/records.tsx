@@ -71,10 +71,12 @@ export function Hour({ start, time, kind, current, title, summary, apps = [], no
   )
 }
 
-export function WeekBlock({ title, current, start, open, onClick }: { title: string; current?: boolean; start?: number; open?: boolean; onClick: () => void }) {
+/** An hour in the week grid. Enterprise also gives its length, under the title, and draws a call in its own tint. */
+export function WeekBlock({ title, length, call, current, start, open, onClick }: { title: string; length?: string; call?: boolean; current?: boolean; start?: number; open?: boolean; onClick: () => void }) {
   return (
-    <button type="button" className={`week-block${current ? ' current' : ''}`} title={title} data-hour={start} aria-expanded={open} onClick={onClick}>
+    <button type="button" className={`week-block${current ? ' current' : call ? ' call' : ''}`} title={title} data-hour={start} aria-expanded={open} onClick={onClick}>
       <Fade className="week-block-text">{title}</Fade>
+      {length && <span className="week-block-length">{length}</span>}
     </button>
   )
 }

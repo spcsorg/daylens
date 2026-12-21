@@ -11,10 +11,6 @@ import { useToast } from '../../ui/overlays.tsx'
 import { Row } from './Row.tsx'
 import './ai.css'
 
-// Settings › Recording & privacy shows this.
-export const WHAT_GOES_TO_AI =
-  'Ask Daylens sends the AI you choose your question and relevant activity. For follow-ups it also sends the earlier questions and answers in this chat. Hourly summaries use that hour’s apps, window and page titles, and times.'
-
 const KEYS_URL = 'https://console.anthropic.com/settings/keys'
 
 const PRIVACY_URL = 'https://christian-tonny.dev/daylens/privacy'
@@ -169,7 +165,7 @@ export function KeyForm({ onSaved, autoFocus }: { onSaved: (folded: DOMRect) => 
           <button type="button" className="link" onClick={() => void act({ a: 'open_url', url: KEYS_URL })}>
             Anthropic Console
           </button>
-          . It’s kept encrypted on this computer.
+          . It stays encrypted on this computer.
         </span>
       )}
     </form>
@@ -358,12 +354,12 @@ export function AiTab() {
       })
     if (why === 'not_isolated') return option(id, title, `Daylens couldn’t keep your ${cli} settings separate, so nothing is sent. Choose another option.`, { available: false, error: true })
     if (why === 'not_installed')
-      return option(id, title, broken ? `${cli} isn’t installed anymore. Nothing is sent until you install it.` : `${cli} isn’t installed on this computer.`, {
+      return option(id, title, broken ? `${cli} isn’t installed anymore. Nothing is sent until you install it.` : `Needs ${cli} on this computer.`, {
         available: false,
         error: broken,
         action: (
-          <Button kind={broken ? 'primary' : 'secondary'} onClick={() => void act({ a: 'open_url', url: install })}>
-            Install {cli}
+          <Button kind={broken ? 'primary' : 'secondary'} aria-label={`Install ${cli}`} onClick={() => void act({ a: 'open_url', url: install })}>
+            Install
           </Button>
         ),
       })
@@ -384,10 +380,10 @@ export function AiTab() {
     p.keyError ??
     (p.saved
       ? keyBroken ? 'Daylens couldn’t use the saved key, so nothing is sent. Test it, or remove it and add it again.' : 'Saved. Billed to your Anthropic account.'
-      : keyBroken ? 'No key saved. Nothing is sent until you add one.' : 'No key saved.')
+      : keyBroken ? 'No key saved. Nothing is sent until you add one.' : 'No key yet.')
   return (
     <div className="settings-group ai-options" role="radiogroup" aria-label="AI for summaries and Ask" ref={group}>
-      <Row label="AI for summaries and Ask" detail="Daylens uses the one you choose. Nothing is sent until you choose." />
+      <Row label="AI for summaries and Ask" detail="Nothing is sent until you pick one." />
       {loadError && (
         <div className="ai-recheck" role="alert">
           <span>Daylens couldn’t check your AI options. {loadError}</span>
@@ -443,7 +439,7 @@ export function AiTab() {
           )
         ),
       })}
-      {option('none', 'No AI', 'Hours show what Daylens recorded, and nothing is sent.', { available: true })}
+      {option('none', 'No AI', 'Hours show only what Daylens recorded.', { available: true })}
     </div>
   )
 }

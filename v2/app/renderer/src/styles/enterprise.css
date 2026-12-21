@@ -21,7 +21,8 @@
   --ent-raised: #ffffff;
   --ent-block: #f1f5fa;
   --ent-block-hover: #e9eff7;
-  --ent-block-now: #e8f0fe;
+  --ent-tint-nyungwe: #e1f3ee;
+  --ent-positive: #1c7c54;
   --ent-dim: rgb(18 43 71 / 0.18);
   /* Three shadows only: Card for stat strips and segmented items, Popover for menus and the hour card, Modal for dialogs and sheets. */
   --ent-shadow-card: 0 1px 2px rgb(18 43 71 / 0.05);
@@ -96,7 +97,8 @@
   --ent-raised: #152335;
   --ent-block: #16263a;
   --ent-block-hover: #1b2e46;
-  --ent-block-now: rgb(67 124 239 / 0.2);
+  --ent-tint-nyungwe: #14342c;
+  --ent-positive: #4cc38a;
   --ent-dim: rgb(0 0 0 / 0.45);
   --ent-shadow-card: 0 1px 2px rgb(0 0 0 / 0.3);
   --ent-shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 16px 40px -8px rgb(0 0 0 / 0.55);

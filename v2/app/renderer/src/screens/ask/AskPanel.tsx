@@ -41,7 +41,7 @@ export function AskPanel({ date, onOpenHour, draft, onClose, closing, overlay, e
               {CLOSE}
             </button>
           </header>
-          <Conversation editDate={date} onOpenHour={onOpenHour} draft={draft} suggestionCount={2} sendIcon={ARROW_UP} />
+          <Conversation editDate={date} onOpenHour={onOpenHour} draft={draft} suggestionCount={2} sendIcon={ARROW_UP} placeholder="Ask about any day" />
         </aside>
       </div>
     </>

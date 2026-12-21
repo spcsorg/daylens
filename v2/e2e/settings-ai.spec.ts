@@ -119,7 +119,7 @@ test('a subscription that is not installed or signed out cannot be chosen, and o
     await expect(radio(ai, 'Claude')).toBeDisabled()
     await expect(radio(ai, 'ChatGPT')).toBeDisabled()
     await expect(radio(ai, 'No AI')).toBeChecked()
-    await expect(radio(ai, 'Claude')).toHaveAccessibleDescription('Claude Code isn’t installed on this computer.')
+    await expect(radio(ai, 'Claude')).toHaveAccessibleDescription('Needs Claude Code on this computer.')
     await expect(radio(ai, 'ChatGPT')).toHaveAccessibleDescription('Sign in to Codex to use your ChatGPT subscription.')
     await ai.getByRole('button', { name: 'Install Claude Code' }).click()
     await expect.poll(() => seen(d)).toEqual([{ a: 'open_url', url: 'https://code.claude.com/docs/en/setup' }])
@@ -190,7 +190,7 @@ test('adding a key when nothing is chosen saves it and chooses it, and a failed 
   try {
     const ai = await aiTab(d, { claude: missing, codex: missing, selected: 'none', active: 'none', saved: false, problem: null })
     await expect(radio(ai, 'Anthropic API key')).toBeDisabled()
-    await expect(radio(ai, 'Anthropic API key')).toHaveAccessibleDescription('No key saved.')
+    await expect(radio(ai, 'Anthropic API key')).toHaveAccessibleDescription('No key yet.')
     await ai.getByRole('button', { name: 'Add key' }).click()
     const field = ai.getByRole('textbox', { name: 'Anthropic API key' })
     await field.fill('sk-ant-test-only')

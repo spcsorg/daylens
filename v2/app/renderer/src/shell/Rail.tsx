@@ -18,11 +18,11 @@ export type Place = 'today' | 'week'
 const SETTINGS_KEYS = bridge.platform === 'darwin' ? '⌘,' : 'Ctrl+,'
 const labels = { directory: 'People & clients', timesheets: 'Approvals', reports: 'Reports' }
 
-type ProfileProps = { member?: WorkMember | null; onSettings: (tab: SettingsTab) => void }
+type ProfileProps = { member?: WorkMember | null; paused: boolean; onSettings: (tab: SettingsTab) => void }
 
 type Edge = { width: number; dragging: boolean; onResize: (e: ReactPointerEvent<HTMLElement>) => void; onReset: () => void }
 
-export function Rail({ place, onPlace, paused, member, accessDenied, onSettings, collapsed, edge }: ProfileProps & { place: Place | null; onPlace: (p: Place) => void; paused: boolean; accessDenied: boolean; collapsed: boolean; edge: Edge }) {
+export function Rail({ place, onPlace, paused, member, accessDenied, onSettings, collapsed, edge }: ProfileProps & { place: Place | null; onPlace: (p: Place) => void; accessDenied: boolean; collapsed: boolean; edge: Edge }) {
   const toast = useToast()
   const pages = workPages(accessDenied ? undefined : member?.role)
   const links = pages.filter((page) => page !== 'my-week')
@@ -55,13 +55,14 @@ export function Rail({ place, onPlace, paused, member, accessDenied, onSettings,
           <PausedNotice />
         </div>
       )}
-      <Profile member={member} onSettings={onSettings} onTimesheet={pages.includes('my-week') ? () => void openPage('my-week') : undefined} />
+      <Profile member={member} paused={paused} onSettings={onSettings} onTimesheet={pages.includes('my-week') ? () => void openPage('my-week') : undefined} />
       {!collapsed && <span className="pane-edge rail-edge" role="separator" aria-orientation="vertical" aria-label="Resize sidebar" data-active={edge.dragging || undefined} onPointerDown={edge.onResize} onDoubleClick={edge.onReset} />}
     </nav>
   )
 }
 
-function Profile({ member, onSettings, onTimesheet }: ProfileProps & { onTimesheet?: () => void }) {
+function Profile({ member, paused, onSettings, onTimesheet }: ProfileProps & { onTimesheet?: () => void }) {
+  const toast = useToast()
   const [open, setOpen] = useState(false)
   const help = useRef<HTMLDialogElement>(null)
   const root = useRef<HTMLDivElement>(null)
@@ -86,10 +87,14 @@ function Profile({ member, onSettings, onTimesheet }: ProfileProps & { onTimeshe
       window.removeEventListener('keydown', onKey, true)
     }
   }, [open])
-  const choose = (tab: SettingsTab | 'help' | 'my-week') => {
+  const choose = (tab: SettingsTab | 'help' | 'my-week' | 'pause') => {
     setOpen(false)
     row.current?.focus()
-    if (tab === 'help') help.current?.showModal()
+    if (tab === 'pause')
+      void act(paused ? { a: 'resume' } : { a: 'pause', until: 'until_resumed' })
+        .catch(() => null)
+        .then((r) => r?.ok || toast({ text: paused ? 'Daylens couldn’t resume recording. Try again.' : 'Daylens couldn’t pause recording. Try again.', error: true }))
+    else if (tab === 'help') help.current?.showModal()
     else if (tab === 'my-week') onTimesheet?.()
     else onSettings(tab)
   }
@@ -105,7 +110,12 @@ function Profile({ member, onSettings, onTimesheet }: ProfileProps & { onTimeshe
             </span>
           </div>
           <hr />
-          <button type="button" role="menuitem" className="rail-menu-item" autoFocus onClick={() => choose('account')}>
+          <button type="button" role="menuitem" className="rail-menu-item" autoFocus onClick={() => choose('pause')}>
+            {paused ? <EnterpriseIcon name="record" /> : <Icon name="pause" />}
+            <span className="grow">{paused ? 'Resume recording' : 'Pause recording'}</span>
+          </button>
+          <hr />
+          <button type="button" role="menuitem" className="rail-menu-item" onClick={() => choose('account')}>
             <EnterpriseIcon name="user" />
             <span className="grow">Profile</span>
           </button>
@@ -117,10 +127,7 @@ function Profile({ member, onSettings, onTimesheet }: ProfileProps & { onTimeshe
             </button>
           )}
           <button type="button" role="menuitem" className="rail-menu-item" onClick={() => choose('appearance')}>
-            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
-              <circle cx="8" cy="8" r="5.75" />
-              <path d="M8 2.25a5.75 5.75 0 0 0 0 11.5Z" fill="currentColor" />
-            </svg>
+            <Icon name="settings" />
             <span className="grow">Personalization</span>
           </button>
           <button type="button" role="menuitem" className="rail-menu-item" aria-keyshortcuts={bridge.platform === 'darwin' ? 'Meta+,' : 'Control+,'} onClick={() => choose('general')}>
@@ -129,7 +136,11 @@ function Profile({ member, onSettings, onTimesheet }: ProfileProps & { onTimeshe
             <span className="rail-menu-keys">{SETTINGS_KEYS}</span>
           </button>
           <button type="button" role="menuitem" className="rail-menu-item" onClick={() => choose('help')}>
-            <EnterpriseIcon name="doc" />
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true">
+              <circle cx="8" cy="8" r="5.75" />
+              <path d="M6.5 6.5a1.5 1.5 0 1 1 2.1 1.4c-.4.2-.6.5-.6.9v.2" />
+              <circle cx="8" cy="11" r="0.4" fill="currentColor" />
+            </svg>
             <span className="grow">Help</span>
           </button>
         </div>
@@ -147,7 +158,13 @@ function Profile({ member, onSettings, onTimesheet }: ProfileProps & { onTimeshe
         <span className="rail-avatar">{member ? initials(member.name) : <EnterpriseIcon name="user" small />}</span>
         <span className="rail-label rail-who">
           <Fade className="rail-who-name">{member?.name ?? 'Not signed in'}</Fade>
-          <Fade className="rail-who-sub">{member?.orgName ?? 'On this computer'}</Fade>
+          {member ? (
+            <span className="rail-who-sub rail-status" data-paused={paused || undefined}>
+              {paused ? 'Paused' : 'Recording'}
+            </span>
+          ) : (
+            <Fade className="rail-who-sub">On this computer</Fade>
+          )}
         </span>
         <span className="rail-label rail-updown">
           <EnterpriseIcon name="chevron-up-down" small />

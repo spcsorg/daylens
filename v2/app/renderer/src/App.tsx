@@ -14,7 +14,7 @@ import { EnterpriseSettings, type SettingsTab } from './screens/settings/Enterpr
 import { Settings } from './screens/settings/Settings.tsx'
 import { EnterpriseToday } from './screens/today/EnterpriseToday.tsx'
 import { Today, type TodayNav } from './screens/today/Today.tsx'
-import { ASK, RAIL } from './shell/panes.ts'
+import { ASK, RAIL, RAIL_COLLAPSED } from './shell/panes.ts'
 import { Rail } from './shell/Rail.tsx'
 import { Titlebar } from './shell/Titlebar.tsx'
 import { usePane } from './shell/usePane.ts'
@@ -31,6 +31,13 @@ const onWidth = (change: () => void) => {
   return () => sideBySide?.removeEventListener('change', change)
 }
 const isWide = () => sideBySide?.matches ?? false
+// A narrow window shows the rail as icons without forgetting the width the person chose.
+const narrowQuery = ENTERPRISE ? window.matchMedia('(max-width: 999px)') : null
+const onNarrow = (change: () => void) => {
+  narrowQuery?.addEventListener('change', change)
+  return () => narrowQuery?.removeEventListener('change', change)
+}
+const isNarrow = () => narrowQuery?.matches ?? false
 if (ENTERPRISE) document.documentElement.dataset.edition = 'enterprise'
 
 const marks: Record<string, number> = {}
@@ -52,10 +59,13 @@ function Shell() {
   // A question put in Ask's composer from elsewhere, such as an hour's Ask about this; `n` tells one from the next.
   const [askDraft, setAskDraft] = useState<{ text: string; n: number } | null>(null)
   const askOpen = ask ?? wide
-  const askShown = useLeaving(askOpen, 240)
+  const askShown = useLeaving(askOpen, 320)
   useEffect(() => {
     if (!askShown) setAskDraft(null)
   }, [askShown])
+  const narrow = useSyncExternalStore(onNarrow, isNarrow)
+  const [openWhileNarrow, setOpenWhileNarrow] = useState(false)
+  useEffect(() => setOpenWhileNarrow(false), [narrow])
   const [railCollapsed, setRailCollapsed] = useState(() => localStorage.getItem('daylens.railCollapsed') === '1')
   const collapseRail = useCallback((collapsed: boolean) => {
     setRailCollapsed(collapsed)
@@ -76,6 +86,10 @@ function Shell() {
   const toast = useToast()
   const benchRan = useRef(false)
   const closeSettings = useCallback(() => setSettings(null), [])
+  // Settings stays on screen while it leaves, on the tab it was showing.
+  const settingsShown = useLeaving(settings !== null, 200)
+  const lastTab = useRef<SettingsTab>('general')
+  if (settings) lastTab.current = settings
 
   useEffect(
     () => {
@@ -163,11 +177,12 @@ function Shell() {
   }
   if (ENTERPRISE) {
     const place = screen !== 'today' ? null : todayNav.scope === 'week' ? 'week' : 'today'
+    const collapsed = narrow ? !openWhileNarrow : railCollapsed
     return (
-      <div className="window ent-window" style={{ '--rail-w': `${railCollapsed ? 56 : rail.width}px` } as CSSProperties} data-dragging={rail.dragging || askPane.dragging || undefined}>
+      <div className="window ent-window" style={{ '--rail-w': `${collapsed ? RAIL_COLLAPSED : rail.width}px` } as CSSProperties} data-dragging={rail.dragging || askPane.dragging || undefined}>
         <Titlebar
-          collapsed={railCollapsed}
-          onToggleRail={() => collapseRail(!railCollapsed)}
+          collapsed={collapsed}
+          onToggleRail={() => (narrow ? setOpenWhileNarrow(!openWhileNarrow) : collapseRail(!railCollapsed))}
           askOpen={askOpen}
           onToggleAsk={() => setAsk(!askOpen)}
           onSearch={() => {
@@ -187,7 +202,7 @@ function Shell() {
             }}
             paused={!!rec?.pause}
             onSettings={setSettings}
-            collapsed={railCollapsed}
+            collapsed={collapsed}
             edge={{ width: rail.width, dragging: rail.dragging, onResize: rail.start, onReset: rail.reset }}
           />
           <div className="ent-sheet">
@@ -218,7 +233,7 @@ function Shell() {
             )}
           </div>
         </div>
-        {settings && <EnterpriseSettings tab={settings} onTab={setSettings} onClose={closeSettings} shell={shell} rec={rec} />}
+        {settingsShown && <EnterpriseSettings tab={settings ?? lastTab.current} closing={!settings} onTab={setSettings} onClose={closeSettings} shell={shell} rec={rec} />}
         {search && <SearchOverlay onClose={() => setSearch(false)} onOpenHour={openHour} />}
         <AssistantRequests />
       </div>

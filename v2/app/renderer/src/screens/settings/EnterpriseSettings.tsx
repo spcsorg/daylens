@@ -8,7 +8,8 @@ import { Button, Toggle } from '../../ui/controls.tsx'
 import { EnterpriseIcon, type EnterpriseIconName } from '../../ui/Icon.tsx'
 import { Popover, useToast } from '../../ui/overlays.tsx'
 import { errorText, pauseText } from '../../ui/status.tsx'
-import { AiTab, SentToAi, WHAT_GOES_TO_AI } from './AiTab.tsx'
+import { AiTab, SentToAi } from './AiTab.tsx'
+import { SETTINGS_COPY as COPY, WHAT_GOES_TO_AI } from './copy.ts'
 import { KeepHistory, NeverRecord } from './RecordingTab.tsx'
 import '../../styles/enterprise.css'
 import './settings.css'
@@ -22,11 +23,13 @@ const TABS: { value: SettingsTab; label: string; icon: EnterpriseIconName }[] = 
   { value: 'account', label: 'Account', icon: 'user' },
 ]
 
-export function EnterpriseSettings({ tab: target, onTab, onClose, shell, rec }: { tab: SettingsTab; onTab: (t: SettingsTab) => void; onClose: () => void; shell: ShellState | null; rec: RecordingView | null }) {
+export function EnterpriseSettings({ tab: target, closing, onTab, onClose, shell, rec }: { tab: SettingsTab; closing: boolean; onTab: (t: SettingsTab) => void; onClose: () => void; shell: ShellState | null; rec: RecordingView | null }) {
   const tab = target === 'appearance' ? 'general' : target
   const self = useRef<HTMLDivElement>(null)
+  const before = useRef<Element | null>(null)
   useEffect(() => {
-    const before = document.activeElement as HTMLElement | null
+    if (closing) return
+    before.current ??= document.activeElement
     self.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.focus()
     // A confirmation opened over Settings gets Escape and the tab order until it closes.
     const onKey = (e: KeyboardEvent) => {
@@ -48,15 +51,17 @@ export function EnterpriseSettings({ tab: target, onTab, onClose, shell, rec }: 
       }
     }
     window.addEventListener('keydown', onKey)
-    return () => {
-      window.removeEventListener('keydown', onKey)
-      before?.focus()
-    }
-  }, [onClose])
+    return () => window.removeEventListener('keydown', onKey)
+  }, [onClose, closing])
+  // Focus goes back as Settings starts to leave, unless what replaced it (Search) already took it.
+  useEffect(() => {
+    const now = document.activeElement
+    if (closing && (!now || now === document.body || self.current?.contains(now))) (before.current as HTMLElement | null)?.focus()
+  }, [closing])
   const label = TABS.find((t) => t.value === tab)!.label
   return createPortal(
-    <div className="ent-dim" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="ent-settings" role="dialog" aria-modal="true" aria-label="Settings" ref={self}>
+    <div className="ent-dim" data-closing={closing || undefined} inert={closing} onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="ent-settings" role="dialog" aria-modal={!closing} aria-label="Settings" ref={self}>
         <div className="ent-tabs" role="tablist" aria-label="Settings" aria-orientation="vertical" onKeyDown={(e) => {
           const i = TABS.findIndex((t) => t.value === tab)
           let next: number
@@ -146,8 +151,6 @@ const APPEARANCE: { value: ShellState['appearance']; label: string }[] = [
   { value: 'dark', label: 'Dark' },
 ]
 
-const STARTUP: Record<string, string> = { win32: 'Start Daylens with Windows', darwin: 'Open Daylens at login' }
-
 function General({ shell, rec, appearanceOpen }: { shell: ShellState | null; rec: RecordingView | null; appearanceOpen: boolean }) {
   const { data: privacy, error } = useQuery({ q: 'privacy' })
   const [week, setWeek] = useState<string>(() => localStorage.getItem('daylens.weekStart') === 'sunday' ? 'Sunday' : 'Monday')
@@ -166,7 +169,6 @@ function General({ shell, rec, appearanceOpen }: { shell: ShellState | null; rec
     }
   }
   if (!shell) return null
-  const startup = STARTUP[shell.platform] ?? 'Start Daylens at login'
   return (
     <>
       <Line label="Appearance">
@@ -176,18 +178,18 @@ function General({ shell, rec, appearanceOpen }: { shell: ShellState | null; rec
         <span className="ent-value">English</span>
       </Line>
       {shell.login_item === null ? (
-        <Line label={startup} detail="Windows decides this for the Store version.">
+        <Line label={COPY.login} detail="Windows decides this for the Store version.">
           <Button onClick={() => void run({ a: 'open_startup_settings' })}>Open Windows Settings</Button>
         </Line>
       ) : (
-        <Line label={startup}>
-          <Toggle label={startup} on={shell.login_item} onChange={(on) => void run({ a: 'login_item', on })} />
+        <Line label={COPY.login}>
+          <Toggle label={COPY.login} on={shell.login_item} onChange={(on) => void run({ a: 'login_item', on })} />
         </Line>
       )}
       <Line label="Week starts on">
         <Select value={week} options={['Monday', 'Sunday'].map((day) => ({ value: day, label: day, current: day === week }))} onPick={startOn} />
       </Line>
-      <Line label="Keep data on this computer for" detail="Shortening this can permanently delete older days.">
+      <Line label={COPY.keep} detail={COPY.keepDetail}>
         <KeepHistory rec={rec} privacy={privacy} select />
       </Line>
       {error && <p className="settings-problem">Daylens couldn’t read how long to keep your data. Close Settings and open it again.</p>}
@@ -222,10 +224,10 @@ function Recording({ shell, rec }: { shell: ShellState | null; rec: RecordingVie
         </Line>
       ) : (
         <Line label="Pause recording">
-          <Select value="Choose…" options={PAUSE} disabled={!rec} onPick={(until) => void run({ a: 'pause', until })} />
+          <Select value="Not paused" options={PAUSE} disabled={!rec} onPick={(until) => void run({ a: 'pause', until })} />
         </Line>
       )}
-      <Line label="Never record">
+      <Line label="Never record" detail={COPY.never}>
         <button type="button" className="ent-select" aria-expanded={never} disabled={!privacy} onClick={() => setNever((n) => !n)}>
           {count}
           <EnterpriseIcon name="chevron-down" small />
@@ -268,12 +270,10 @@ function Account({ work }: { work: ShellState['workAccount'] }) {
     <>
       <AiTab />
       <Line label="What goes to AI" detail={WHAT_GOES_TO_AI} />
-      <Line label={member?.name ?? 'Work account'} detail={member?.email ?? 'Not signed in on this computer.'}>
-        {member && <Button loading={busy} onClick={() => void signOut()}>Sign out</Button>}
+      <Line label="Work account" detail={member?.email ?? 'Not signed in on this computer.'}>
+        {member && <Button kind="quiet" loading={busy} onClick={() => void signOut()}>Sign out</Button>}
       </Line>
-      <Line label="Your activity" detail={work
-        ? 'Your firm gets each work block’s start and end times, app name, client and project, plus labels and notes you edit. Window titles and browsing history stay on this computer.'
-        : 'Stays on this computer. Nothing is sent to your firm.'} />
+      <Line label="Your activity" detail={work ? COPY.activitySynced : COPY.activityLocal} />
       {work?.sync && <Line label="Sync" detail={syncText(work.sync)} />}
       <div className="ent-sent">
         <SentToAi />

@@ -17,6 +17,8 @@ export interface WeekBlock {
   ms: number
   // AI or the person wrote the hour's title; hours titled from their facts stay in the grid but are not pieces of work.
   written: boolean
+  // Mostly spent in a calling app, or titled as a call; Enterprise draws calls in their own tint.
+  call: boolean
 }
 
 export interface WeekView {
