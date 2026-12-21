@@ -12,7 +12,7 @@ export async function toPdf(table: Table): Promise<Buffer> {
     doc.on("end", () => resolve(Buffer.concat(chunks)));
   });
 
-  const widths = table.name === "Reports" ? [85, 65, 160, 104, 60, 86, 101, 117] : [140, 91, 60, 86, 74, 106, 130, 91];
+  const widths = table.name === "Reports" ? [85, 65, 160, 104, 60, 86, 101, 117] : [140, 91, 60, 86, 74, 122, 114, 91];
   let page = 0;
   let y = 0;
   function row(cells: Table["rows"][number], header = false) {
