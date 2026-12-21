@@ -48,4 +48,35 @@ describe("backup and restore", () => {
     const diane = { memberId: source.tables.members.find((m) => m.name === "Diane Ingabire")!.id };
     expect((await getPeople(diane, { from: "2026-11-16", to: "2026-11-22" }, NOW, restored.db)).length).toBe(26);
   });
+
+  it("keeps the database password off the pg_dump and pg_restore command lines, so the process list and a failure never show it", async () => {
+    const target = await freshDatabase();
+    cleanup.push(target.drop);
+    const dir = await mkdtemp(join(tmpdir(), "daylens-backup-"));
+    cleanup.push(() => rm(dir, { recursive: true, force: true }));
+    const missing = new URL(target.url);
+    missing.pathname += "_missing";
+    const password = `:${missing.password}@`;
+    const shown = (e: { message: string; cmd?: string; stderr?: string }) => [e.message, e.cmd, e.stderr].join("\n");
+
+    // Every form libpq takes must still reach the server with the password, which is how it gets as far as the missing database.
+    const twoHosts = missing.href.replace(missing.host, `${missing.host},${missing.host}`);
+    const asParameter = `${missing.href.replace(password, "@")}?password=${missing.password}`;
+    const twice = `${missing.href.replace(password, "@")}?password=wr0ng&sslmode=prefer&password=${missing.password}`;
+    for (const address of [missing.href, twoHosts, asParameter, twice]) {
+      const dump = await backupDb(address, dir).catch(shown);
+      expect(dump).toContain("pg_dump");
+      expect(dump).toContain("does not exist");
+      expect(dump).not.toContain(password);
+      expect(dump).not.toContain(`password=${missing.password}`);
+    }
+    // libpq reads a password up to the @ even with a ? in it, and a list of settings can't be searched safely, so it is refused unread.
+    expect(await backupDb(missing.href.replace(password, ":wr?ng#pw@"), dir).catch(shown)).not.toContain("wr?ng#pw");
+    const settings = await backupDb(`host=${missing.hostname} port=${missing.port} user=${missing.username} password=${missing.password} dbname=daylens`, dir).catch(shown);
+    expect(settings).toContain("postgres://");
+    expect(settings).not.toContain(`password=${missing.password}`);
+    const restore = await restoreDb(target.url, join(dir, "no-such.dump")).catch(shown);
+    expect(restore).toContain("pg_restore");
+    expect(restore).not.toContain(password);
+  });
 });

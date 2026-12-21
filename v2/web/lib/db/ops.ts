@@ -32,11 +32,33 @@ async function sealOdooKeys(db: Db) {
   });
 }
 
+/**
+ * The address for pg_dump and pg_restore with its password moved to their environment: on the command line it shows in the
+ * process list and in the error when either fails. Read the way libpq reads it: the user and password end at the first @
+ * before any slash, and the last password parameter wins.
+ */
+function target(url: string) {
+  if (!/^postgres(ql)?:\/\//.test(url)) throw new Error("DATABASE_URL must be an address that starts with postgres:// or postgresql://.");
+  let password: string | undefined;
+  const [address, ...rest] = url.replace(/^([a-z]+:\/\/[^:@/]*):([^@/]*)@/, (_, user: string, secret: string) => {
+    password = secret;
+    return `${user}@`;
+  }).split("?");
+  const parameters = rest.join("?").split("&").filter((parameter) => {
+    if (!parameter.startsWith("password=")) return !!parameter;
+    password = parameter.slice("password=".length);
+    return false;
+  });
+  const dbname = [address, parameters.join("&")].filter(Boolean).join("?");
+  return { dbname, env: password === undefined ? process.env : { ...process.env, PGPASSWORD: decodeURIComponent(password) } };
+}
+
 /** pg_dump in custom format to a timestamped file in dir. Returns the file. */
 export async function backupDb(url: string, dir: string): Promise<string> {
   await mkdir(dir, { recursive: true });
   const file = join(dir, `daylens-${new Date().toISOString().replace(/[:.]/g, "-")}.dump`);
-  await run("pg_dump", ["--format=custom", "--file", file, "--dbname", url]);
+  const { dbname, env } = target(url);
+  await run("pg_dump", ["--format=custom", "--file", file, "--dbname", dbname], { env });
   return file;
 }
 
@@ -52,5 +74,6 @@ export async function restoreDb(url: string, file: string) {
   } finally {
     await client.end();
   }
-  await run("pg_restore", ["--clean", "--if-exists", "--no-owner", "--exit-on-error", "--dbname", url, file]);
+  const { dbname, env } = target(url);
+  await run("pg_restore", ["--clean", "--if-exists", "--no-owner", "--exit-on-error", "--dbname", dbname, file], { env });
 }
