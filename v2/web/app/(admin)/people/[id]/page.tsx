@@ -5,10 +5,10 @@ import { getPerson } from "@/lib/data";
 import { AccessError } from "@/lib/data/access";
 import type { Person, ProjectLabel } from "@/lib/data/queries";
 import { getPersonSummary, summaryRequest } from "@/lib/data/summaries";
-import { addDays, dayEnd, dayStart, isoWeekday, wallHours } from "@/lib/domain/time";
+import { dayEnd, dayStart, isoWeekday, wallHours } from "@/lib/domain/time";
 import { clock, dayOfMonth, hm, hrs, pct, span, weekdayShort } from "@/lib/format";
+import { daysDrawn, period } from "@/lib/period";
 import { timesheetNote } from "@/lib/tables";
-import { period } from "@/lib/period";
 import { loadMe, requireSession, today } from "@/lib/session";
 import { Icon } from "../../../ui/Icon";
 import { AppIcon, Empty, Header, Panel, ProjectTag, Segmented, Share, Stat, Steps, TimesheetStatus } from "../../../ui/parts";
@@ -162,13 +162,18 @@ const HOUR_PX = 56;
 const FIRST_HOUR = 8;
 const LAST_HOUR = 21;
 
-function Week({ data, id, tz, from, today: now }: { data: Person; id: string; tz: string; from: string; today: string }) {
+function Week({ data, id, tz, workingDays, today: now }: { data: Person; id: string; tz: string; workingDays: number[]; today: string }) {
   const color = colours(data);
-  const days = [0, 1, 2, 3, 4].map((i) => addDays(from, i));
+  // A column holds the blocks that start that day, so it's drawn for those, not for time that ran past midnight into it.
+  const started = (date: string) => {
+    const [from, to] = [dayStart(date, tz), dayEnd(date, tz)];
+    return data.entries.reduce((n, e) => n + (e.kind === "work" && e.start >= from && e.start < to ? (e.end - e.start) / 1000 : 0), 0);
+  };
+  const days = daysDrawn(data.days.map(({ date }) => ({ date, seconds: started(date) })), workingDays).map((d) => d.date);
   const sheet = data.timesheet;
   return (
     <div className="person-week">
-      <div className="week" role="region" aria-label="Week calendar" tabIndex={0}>
+      <div className="week" role="region" aria-label="Week calendar" tabIndex={0} style={{ gridTemplateColumns: `64px repeat(${days.length}, minmax(108px, 1fr))` }}>
         <div />
         {days.map((d) => (
           <div key={d} className={`week-day${d === now ? " today" : ""}`}>
@@ -301,7 +306,7 @@ export default async function PersonPage({ params, searchParams }: { params: Pro
         ) : kind === "week" ? (
           <>
             <Summary load={async () => summaryRequest(await getPersonSummary(session, { memberId: id, kind, date: p.from }))} style={{ marginBottom: 24 }} />
-            <Week data={data} id={id} tz={me.org.timeZone} from={p.from} today={now} />
+            <Week data={data} id={id} tz={me.org.timeZone} workingDays={me.org.workingDays} today={now} />
           </>
         ) : (
           <Month data={data} id={id} from={p.from} today={now} />

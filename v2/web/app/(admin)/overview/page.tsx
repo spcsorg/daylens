@@ -3,8 +3,7 @@ import { clientColors } from "@/lib/colors";
 import { getLateTimesheets, getOverview } from "@/lib/data";
 import { digestRequest, getDigest } from "@/lib/data/digest";
 import { coreHours, dayOfMonth, hm, hrs, initials, monthName, pct, wholeHours, weekdayShort, workingDays } from "@/lib/format";
-import { isoWeekday } from "@/lib/domain/time";
-import { period } from "@/lib/period";
+import { daysDrawn, period } from "@/lib/period";
 import { loadMe, requireSession, today } from "@/lib/session";
 import { AutoRefresh } from "../../ui/AutoRefresh";
 import { Filters } from "../../ui/Filters";
@@ -45,7 +44,7 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
   const s = sentence(scope, (teams?.length ?? 0) > 1, p.current, p.kind, o.totalSeconds, o.previousTotalSeconds);
   const weekDigest = p.kind === "week" && !params.client && !params.project && billable === undefined;
   const topClient = o.byClient.find((c) => c.billable);
-  const days = o.byDay.filter((d) => p.kind !== "week" || me.org.workingDays.includes(isoWeekday(d.date)));
+  const days = p.kind === "week" ? daysDrawn(o.byDay, me.org.workingDays) : o.byDay;
   const maxDay = Math.max(1, ...days.map((d) => d.seconds));
   const billShare = o.withProjectSeconds > 0 ? o.billableSeconds / o.withProjectSeconds : 0;
   const clientMax = o.byClient[0]?.seconds ?? 1;
