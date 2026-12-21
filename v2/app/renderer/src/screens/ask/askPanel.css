@@ -130,7 +130,7 @@
   display: flex;
   flex-direction: column;
   min-height: 0;
-  padding: var(--space-12) var(--space-16) var(--space-16);
+  padding: var(--space-20) var(--space-16) var(--space-16);
   background: var(--ask-surface);
   border-left: 1px solid var(--ask-line);
   color: var(--ask-ink);
@@ -182,7 +182,7 @@
 }
 
 .ask-panel .ask-start {
-  padding: var(--space-16) var(--space-8);
+  padding: 0 var(--space-8) var(--space-16);
   gap: var(--space-8);
 }
 
@@ -214,6 +214,10 @@
 .ask-panel .ask-thread,
 .ask-panel .ask-exchange {
   gap: 14px;
+}
+
+.ask-panel .ask-thread {
+  padding: 0 var(--space-8);
 }
 
 .ask-panel .bubble {
@@ -280,12 +284,36 @@
   border-radius: 12px;
 }
 
+/* A found row reads on one line: what it was, then when, on the right. */
+.ask-panel .ask-found-row {
+  gap: 12px;
+  padding: 8px 12px;
+  border-radius: 8px;
+}
+
+.ask-panel .ask-found-row .source-text {
+  flex-direction: row;
+  align-items: baseline;
+  gap: 12px;
+}
+
 .ask-panel .ask-found-row .source-title {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  white-space: normal;
-  overflow-wrap: anywhere;
+  flex: 1;
+  min-width: 0;
+  font: var(--ent-body);
+  color: var(--ent-ink);
+}
+
+.ask-panel .ask-found-row .source-where {
+  flex: none;
+  max-width: 60%;
+  color: var(--ent-muted);
+}
+
+.ask-panel .ask-found-row > :is(.icon, svg, img, .app-icon) {
+  width: 16px;
+  height: 16px;
+  color: var(--ent-muted);
 }
 
 /* Where an answer came from, as the link under it in 12b: an hour opens in Today, a page in the browser. */

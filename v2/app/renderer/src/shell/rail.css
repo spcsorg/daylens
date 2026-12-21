@@ -139,12 +139,6 @@
   letter-spacing: 0.02em;
 }
 
-.rail-avatar.large {
-  width: 36px;
-  height: 36px;
-  font-size: 13px;
-}
-
 .rail-who {
   flex: 1;
   display: flex;
@@ -188,8 +182,8 @@
 /* The popover extends past the rail when it is collapsed, and grows out of the profile row it belongs to. */
 .rail-menu {
   position: fixed;
-  bottom: 60px;
-  left: 10px;
+  bottom: 64px;
+  left: 12px;
   z-index: 30;
   width: 248px;
   display: flex;

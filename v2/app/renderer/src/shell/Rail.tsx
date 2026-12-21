@@ -103,7 +103,7 @@ function Profile({ member, paused, onSettings, onTimesheet }: ProfileProps & { o
       {open && (
         <div className="rail-menu" role="menu" aria-label="Profile">
           <div className="rail-menu-who">
-            <span className="rail-avatar large">{member ? initials(member.name) : <EnterpriseIcon name="user" small />}</span>
+            <span className="rail-avatar">{member ? initials(member.name) : <EnterpriseIcon name="user" small />}</span>
             <span className="rail-menu-id">
               <Fade className="rail-who-name">{member?.name ?? 'Not signed in'}</Fade>
               <Fade className="rail-who-sub">{member?.email ?? 'On this computer'}</Fade>

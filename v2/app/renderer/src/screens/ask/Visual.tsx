@@ -9,6 +9,7 @@ import { IconButton } from '../../ui/controls.tsx'
 import { Icon } from '../../ui/Icon.tsx'
 import { useToast } from '../../ui/overlays.tsx'
 import { AppIcon } from '../../ui/records.tsx'
+import { hourWhen } from './copy.ts'
 import { errorText } from '../../ui/status.tsx'
 
 // Three colours stay apart for every kind of colour vision; the rest of the work shares a grey.
@@ -203,7 +204,7 @@ export function FoundCard({ results, onOpenHour }: { results: SearchResults; onO
     <div className="ask-card ask-found">
       {results.looser && <p className="ask-found-note">Nothing had every word, so these have some of them.</p>}
       {things.map((i) => row(`${i.kind}|${i.app_id}|${i.url ?? ''}|${i.file ?? ''}|${i.title}`, <AppIcon id={i.app_id} name={i.app_name ?? undefined} size={20} />, i.title, `${KIND[i.kind]} in ${i.app_name ?? i.app_id} · ${seenAt(i.last_wall_ms)}`, i.open))}
-      {hours.map((h: FoundHour) => row(`hour|${h.start_wall_ms}`, <Icon name="today" size={20} />, h.title ?? h.summary ?? hourLabel(h.start_wall_ms), `Hour · ${seenAt(h.start_wall_ms)}`, h.open))}
+      {hours.map((h: FoundHour, i) => row(`hour|${h.start_wall_ms}`, <Icon name="today" size={20} />, h.title ?? h.summary ?? hourLabel(h.start_wall_ms), hourWhen(h.start_wall_ms, hours[i - 1]?.start_wall_ms), h.open))}
     </div>
   )
 }

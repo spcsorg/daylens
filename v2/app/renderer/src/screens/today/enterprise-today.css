@@ -148,7 +148,7 @@
   grid-auto-columns: auto;
   align-content: center;
   align-items: center;
-  column-gap: 12px;
+  gap: 0 12px;
   padding: 8px 12px;
   overflow: hidden;
   border-bottom: 0;
@@ -164,6 +164,12 @@
 .ent-block-top .app-icon {
   grid-row: 1 / span 2;
   border-radius: 6px;
+}
+
+/* A call's tile takes the calls' tint, as its block does on the week. */
+.ent-block[data-call] .app-icon.blank {
+  background: var(--ent-tint-nyungwe);
+  color: var(--ent-mark-nyungwe);
 }
 
 .ent-block-title {
@@ -185,6 +191,11 @@
 
 .ent-slot .ent-block[data-size] {
   padding-block: 0;
+}
+
+/* A block too short for its summary is one row: the tile and length sit beside the title. */
+.ent-slot .ent-block[data-size] :is(.app-icon, .ent-block-time) {
+  grid-row: 1;
 }
 
 /* A few minutes of fill cannot hold a label. Keep the label clickable just below the fill. */
@@ -228,8 +239,9 @@
 
 /* Asleep (Figma Kit): a dashed outline over a light hatch, its words on a canvas pill. */
 .ent-slot .ent-away {
-  display: grid;
-  place-items: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   height: 100%;
   border: 1px dashed var(--ent-line);
   background: repeating-linear-gradient(-45deg, transparent 0 9px, var(--ent-line) 9px 10px);

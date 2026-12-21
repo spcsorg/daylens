@@ -119,19 +119,6 @@
   transform: scale(0.98);
 }
 
-/* Two icons in one place: the one on screen crossfades with a little scale and blur. */
-.tb-swap {
-  grid-area: 1 / 1;
-  display: grid;
-  transition: opacity 160ms var(--ease), transform 220ms var(--ent-spring), filter 160ms var(--ease);
-}
-
-.tb-swap[data-on='false'] {
-  opacity: 0;
-  transform: scale(0.6);
-  filter: blur(3px);
-}
-
 /* The day switcher, as it sits in the titlebar. */
 .tb-nav .ent-switcher {
   border: 0;
@@ -141,14 +128,15 @@
 }
 
 .tb-nav .ent-switcher button {
-  height: 28px;
-  width: 28px;
+  height: 24px;
+  width: 24px;
 }
 
 .tb-nav .ent-switcher .ent-switcher-now {
   width: auto;
   min-width: 0;
-  padding: 0 10px;
+  padding: 0 6px;
+  margin-left: 4px;
   white-space: nowrap;
   font: var(--ent-body-strong);
 }
@@ -194,12 +182,7 @@
   :is(.tb-icon, .ent-switcher button, .rail-nav, .rail-profile-row):active {
     transform: none;
   }
-  .tb-lead,
-  .tb-swap {
+  .tb-lead {
     transition: opacity 160ms var(--ease);
-  }
-  .tb-swap[data-on='false'] {
-    transform: none;
-    filter: none;
   }
 }

@@ -21,6 +21,14 @@ export interface WeekBlock {
   call: boolean
 }
 
+const CALL_APP = /^(zoom(\.us)?|(microsoft )?teams|google meet|facetime|webex)$/i
+const CALL_TITLE = /\b(call|meeting|standup)\b/i
+
+/** An hour mostly spent in a calling app, or titled as a call. */
+export function isCall(app: string | undefined, title: string): boolean {
+  return CALL_APP.test(app ?? '') || CALL_TITLE.test(title)
+}
+
 export interface WeekView {
   start: string
   days: { date: string; total_ms: number; blocks: WeekBlock[] }[]

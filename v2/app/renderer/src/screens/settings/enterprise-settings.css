@@ -74,7 +74,7 @@
   display: flex;
   flex-direction: column;
   gap: 2px;
-  padding: 24px 8px 16px;
+  padding: 16px 8px;
   background: var(--ent-rail);
   border-right: 1px solid var(--ent-line);
 }
@@ -82,10 +82,10 @@
 .ent-tab {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   height: 32px;
-  padding: 0 10px;
-  border-radius: 8px;
+  padding: 0 8px;
+  border-radius: 6px;
   font: var(--ent-body);
   color: var(--ent-secondary);
   text-align: left;
@@ -117,16 +117,23 @@
   padding: 24px;
 }
 
+/* The title stays put while a long tab scrolls under it. Sticky offsets count from inside the panel's padding. */
 .ent-panel-title {
+  position: sticky;
+  top: -24px;
+  z-index: 1;
+  margin: -24px -24px 8px;
+  padding: 24px 24px 0;
+  background: var(--ent-surface);
   font: var(--ent-title);
   color: var(--ent-ink);
-  margin-bottom: 8px;
 }
 
 .ent-close {
   position: absolute;
-  top: 16px;
-  right: 20px;
+  top: 23px;
+  right: 19px;
+  z-index: 2;
   display: grid;
   place-items: center;
   width: 28px;
@@ -143,8 +150,8 @@
   display: flex;
   align-items: center;
   gap: 12px;
-  min-height: 52px;
-  padding: 8px 0;
+  min-height: 45px;
+  padding: 12px 0;
   border-bottom: 1px solid var(--ent-line);
 }
 
@@ -262,8 +269,8 @@
 .ent-panel .settings-row,
 .ent-panel .settings-group > .settings-row:last-child {
   gap: 12px;
-  min-height: 52px;
-  padding: 8px 0;
+  min-height: 45px;
+  padding: 12px 0;
   border-bottom: 1px solid var(--ent-line);
 }
 
@@ -293,4 +300,22 @@
 
 .ent-sent .settings-card > .settings-row:last-of-type {
   border-bottom: 1px solid var(--ent-line);
+}
+
+/* Radios (Figma 09c): an empty ring until chosen, whether or not the option is ready yet; its button says what's missing. */
+.ent-panel .ai-option input[type='radio'],
+.ent-panel .ai-option input[type='radio']:disabled {
+  align-self: center;
+  margin: 0 4px;
+  border: 1.5px solid var(--ent-border);
+  background: var(--ent-surface);
+}
+
+.ent-panel .ai-option input[type='radio']:checked {
+  border-color: var(--ent-action);
+  background: radial-gradient(circle, var(--ent-surface) 0 3px, var(--ent-action) 3.5px);
+}
+
+.ent-panel .ai-option:has(input:disabled) .settings-row-label {
+  color: var(--ent-ink);
 }

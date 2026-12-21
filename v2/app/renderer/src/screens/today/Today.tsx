@@ -384,7 +384,7 @@ function WeekRow({ hour, week, setNav, openHour, onOpenHour }: { hour: number; w
             {b && (
               <WeekBlock
                 title={b.title}
-                length={ENTERPRISE ? duration(b.ms) : undefined}
+                length={ENTERPRISE && b.ms > 0 ? duration(b.ms) : undefined}
                 call={ENTERPRISE && b.call}
                 current={d.date === week.today && hour === new Date().getHours()}
                 start={onOpenHour && b.start_ms}

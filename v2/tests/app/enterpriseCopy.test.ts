@@ -2,7 +2,7 @@
 // promise the app doesn't keep.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { ASK_EMPTY, NO_KEY, SUGGESTIONS } from '../../app/renderer/src/screens/ask/copy.ts'
+import { ASK_EMPTY, hourWhen, NO_KEY, SUGGESTIONS } from '../../app/renderer/src/screens/ask/copy.ts'
 import { resendIn, WELCOME_STEPS, WRONG_CODE } from '../../app/renderer/src/screens/onboarding/copy.ts'
 import { SETTINGS_COPY, WHAT_GOES_TO_AI } from '../../app/renderer/src/screens/settings/copy.ts'
 import { AWAY_TEXT, EMPTY } from '../../app/renderer/src/screens/today/copy.ts'
@@ -55,4 +55,11 @@ test('signed in, Your activity never claims nothing goes to the firm', () => {
   assert.equal(SETTINGS_COPY.activityLocal, 'Stays on this computer. Nothing is sent to your firm.')
   assert.doesNotMatch(SETTINGS_COPY.activitySynced, /nothing is sent/i)
   assert.match(SETTINGS_COPY.activitySynced, /Window titles and browsing stay on this computer/)
+})
+
+test('Ask dates the hours it found once per day, then gives each next hour alone', () => {
+  const at = (day: number, hour: number) => new Date(2031, 2, day, hour).getTime()
+  assert.equal(hourWhen(at(3, 13)), 'Mon 3 Mar · 1 PM')
+  assert.equal(hourWhen(at(3, 14), at(3, 13)), '2 PM')
+  assert.equal(hourWhen(at(4, 9), at(3, 14)), 'Tue 4 Mar · 9 AM')
 })
