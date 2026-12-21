@@ -37,7 +37,7 @@ V2 is released only when every item below is done and proven. No item is skipped
 - [ ] Every acceptance test in [Testing](testing.md#acceptance-tests) passes on every platform.
 - [ ] Gold-day scores meet the target, including the held-out day and the Windows day.
 - [ ] Budgets met on every platform from signed, packaged builds.
-- [ ] Security review complete; findings fixed or accepted in writing.
+- [ ] Security review complete; findings fixed or accepted in writing. Enterprise: [reviewed](privacy-and-security.md#enterprise-security-review), with the valid findings fixed and the rest waiting to be accepted.
 - [ ] Terms and Privacy page published and linked from onboarding and Settings.
 - [ ] The Windows package published in the Microsoft Store, the signed and notarized macOS app, a nightly for Linux; updates verified.
 - [ ] The Microsoft Store listing passes certification: privacy policy, the `runFullTrust` justification, and any disclosure Store policy requires for AI features.
