@@ -6,7 +6,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { replayAsk, type Answer } from "@/lib/data/askReports";
 import type { AttributionShares, Reports } from "@/lib/data/reports";
 import { addDays, mondayOf } from "@/lib/domain/time";
-import { dayOfMonth, initials, shortDate } from "@/lib/format";
+import { dayOfMonth, hrs, initials, roundHours, shortDate } from "@/lib/format";
 import { webEvent } from "@/lib/productEvents";
 import { Icon } from "../../ui/Icon";
 import { Header } from "../../ui/parts";
@@ -15,7 +15,6 @@ import { columns, orderedPeople, percentages, type Sort } from "./order";
 import "./reports.css";
 
 type Props = { data: Reports; now: string; team?: string; client?: string; initialAsk: boolean };
-const hours = (seconds: number) => seconds > 0 && seconds < 180 ? "<0.1h" : (seconds / 3600).toLocaleString("en-GB", { maximumFractionDigits: 1 }) + "h";
 const billable = (p: { seconds: number; billableSeconds: number }) => p.seconds ? Math.round(100 * p.billableSeconds / p.seconds) : null;
 const share = (n: number | null) => n === null ? "No hours" : n + "%";
 const growth = (n: number, old: number) => old ? Math.round(100 * (n - old) / old) : n ? null : 0;
@@ -59,7 +58,7 @@ function AnswerView({ answer, last }: { answer: Answer; last: string }) {
   if (!metric && !rows?.length) return null;
   return (
     <div className="report-answer">
-      {metric && <Metric label={metric.name} value={hours(metric.seconds)} previous={hours(metric.previousSeconds)} last={last}
+      {metric && <Metric label={metric.name} value={hrs(metric.seconds)} previous={hrs(metric.previousSeconds)} last={last}
         change={growth(metric.seconds, metric.previousSeconds)} unit="%" lower={answer.topic === "unattributed"} />}
       {!!rows?.length && (comparison ? (
         <div className="report-comparison">
@@ -74,15 +73,15 @@ function AnswerView({ answer, last }: { answer: Answer; last: string }) {
               ))}
             </tr></thead>
             <tbody>{[...rows].sort((a,b) => (a[sort] - b[sort]) * (asc ? 1 : -1)).map((r, i) => (
-              <tr key={i}><td>{r.name}</td><td>{hours(r.seconds)}</td><td>{hours(r.previousSeconds)}</td></tr>
+              <tr key={i}><td>{r.name}</td><td>{hrs(r.seconds)}</td><td>{hrs(r.previousSeconds)}</td></tr>
             ))}</tbody>
           </table>
         </div>
       ) : (
         <>
           <div className="report-key"><h2>{dimension}</h2><span>This week</span><span>{last}</span></div>
-          {visible.map((r, i) => <div key={i} className="answer-row" aria-label={`${r.name}, ${hours(r.seconds)} this week, ${hours(r.previousSeconds)} ${last.toLowerCase()}`}>
-            <b>{r.name}<span>{hours(r.seconds)}</span></b>
+          {visible.map((r, i) => <div key={i} className="answer-row" aria-label={`${r.name}, ${hrs(r.seconds)} this week, ${hrs(r.previousSeconds)} ${last.toLowerCase()}`}>
+            <b>{r.name}<span>{hrs(r.seconds)}</span></b>
             <Bar row={r} max={max} />
           </div>)}
         </>
@@ -113,12 +112,12 @@ function Attribution({ data }: { data: Reports["attribution"] }) {
           {SHARES.map(([key, label], i) => (
             <div key={key} data-share={key}>
               <h3>{label}</h3>
-              <strong>{firm[i]}%</strong> <b>{hours(data[key])}</b>
+              <strong>{firm[i]}%</strong> <b>{hrs(data[key])}</b>
             </div>
           ))}
         </div>
         {data.inferredSeconds > 0 && <p className="attribution-note">
-          {hours(data.inferredSeconds)} came from older desktops that don’t say who set the client.
+          {hrs(data.inferredSeconds)} came from older desktops that don’t say who set the client.
         </p>}
         <h3 className="attribution-people">By person ({data.people.length})</h3>
         <div className="report-table attribution-table">
@@ -128,9 +127,9 @@ function Attribution({ data }: { data: Reports["attribution"] }) {
               const shares = split(p);
               return (
                 <tr key={p.id}>
-                  <td><span className="report-person"><span className="avatar" aria-hidden="true">{initials(p.name)}</span>{p.name}</span><small>{hours(worked(p))}</small></td>
-                  <td>{hours(worked(p))}</td>
-                  {SHARES.map(([key], i) => <td key={key}>{hours(p[key])}<span>{shares[i]}%</span></td>)}
+                  <td><span className="report-person"><span className="avatar" aria-hidden="true">{initials(p.name)}</span>{p.name}</span><small>{hrs(worked(p))}</small></td>
+                  <td>{hrs(worked(p))}</td>
+                  {SHARES.map(([key], i) => <td key={key}>{hrs(p[key])}<span>{shares[i]}%</span></td>)}
                 </tr>
               );
             })}</tbody>
@@ -159,8 +158,8 @@ function People({ data, last, sort, dir, onSort }: { data: Reports; last: string
             return (
               <tr key={p.id}>
                 <td><span className="report-person"><span className="avatar" aria-hidden="true">{initials(p.name)}</span>{p.name}</span><small>{p.team}</small></td>
-                <td>{p.team || "No team"}</td><td>{hours(p.seconds)}</td><td>{share(billable(p))}</td>
-                <td title={`${last} ${hours(p.previousSeconds)}`}>{delta > 0 ? "↑ " : delta < 0 ? "↓ " : ""}{hours(Math.abs(delta))}</td>
+                <td>{p.team || "No team"}</td><td>{hrs(p.seconds)}</td><td>{share(billable(p))}</td>
+                <td title={`${last} ${hrs(p.previousSeconds)}`}>{roundHours(Math.abs(delta)) === 0 ? "" : delta > 0 ? "↑ " : "↓ "}{hrs(Math.abs(delta))}</td>
               </tr>
             );
           })}</tbody>
@@ -281,10 +280,10 @@ export function ReportsScreen({ data, now, team, client, initialAsk }: Props) {
         </form>
         {(client || team) && <Link className="clear-report" href={`/reports?date=${weekStart}`}>Clear filters <Icon name="x" /></Link>}
         <div className="report-metrics">
-          <Metric label="Hours recorded" value={hours(current.seconds)} previous={hours(previous.seconds)} last={last} change={growth(current.seconds, previous.seconds)} unit="%" />
+          <Metric label="Hours recorded" value={hrs(current.seconds)} previous={hrs(previous.seconds)} last={last} change={growth(current.seconds, previous.seconds)} unit="%" />
           <Metric label="Billable" value={share(pct)} previous={share(lastPct)} last={last} change={pct === null || lastPct === null ? null : pct - lastPct} unit=" pts" />
           <Metric label="Weeks approved" value={`${current.approved} of ${people.length}`} previous={String(previous.approved)} last="Last week" change={current.approved - previous.approved} />
-          <Metric label="No client" value={hours(current.unattributedSeconds)} previous={hours(previous.unattributedSeconds)} last={last} change={growth(current.unattributedSeconds, previous.unattributedSeconds)} unit="%" lower />
+          <Metric label="No client" value={hrs(current.unattributedSeconds)} previous={hrs(previous.unattributedSeconds)} last={last} change={growth(current.unattributedSeconds, previous.unattributedSeconds)} unit="%" lower />
         </div>
         <div className="report-grid">
           <section className="report-card report-clients">
@@ -294,8 +293,8 @@ export function ReportsScreen({ data, now, team, client, initialAsk }: Props) {
                 const change = growth(row.seconds, row.previousSeconds);
                 return (
                   <Link key={row.id ?? "unattributed"} className="report-client" data-unattributed={!row.id} href={filterBy(row.id ?? "unattributed")}
-                    aria-label={`Filter by ${row.name}, ${hours(row.seconds)} this week, ${hours(row.previousSeconds)} ${last.toLowerCase()}`} title={`${last} ${hours(row.previousSeconds)}`}>
-                    <span>{row.name}</span><b>{hours(row.seconds)}</b>
+                    aria-label={`Filter by ${row.name}, ${hrs(row.seconds)} this week, ${hrs(row.previousSeconds)} ${last.toLowerCase()}`} title={`${last} ${hrs(row.previousSeconds)}`}>
+                    <span>{row.name}</span><b>{hrs(row.seconds)}</b>
                     <small>{change === null ? "New" : `${change > 0 ? "+" : ""}${change}%`}</small>
                     <Bar row={row} max={max} />
                   </Link>

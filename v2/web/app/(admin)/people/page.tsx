@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { getPeople } from "@/lib/data";
-import { hm, hrs, initials, pct } from "@/lib/format";
+import { hrs, initials, pct } from "@/lib/format";
 import { period } from "@/lib/period";
 import { loadMe, requireSession, today } from "@/lib/session";
 import { PEOPLE_COLUMNS as COLUMNS, sortPeople } from "@/lib/tables";
@@ -88,9 +88,9 @@ export default async function PeoplePage({ searchParams }: { searchParams: Promi
                       </span>
                     )}
                   </td>
-                  <td className="r muted">{hm(r.idleSeconds)}</td>
-                  <td className="r muted">{r.outsideCoreSeconds >= 900 ? hm(r.outsideCoreSeconds) : "—"}</td>
-                  <td className="r muted">{r.unattributedSeconds >= 60 ? hm(r.unattributedSeconds) : "—"}</td>
+                  <td className="r muted">{hrs(r.idleSeconds)}</td>
+                  <td className="r muted">{r.outsideCoreSeconds >= 900 ? hrs(r.outsideCoreSeconds) : "—"}</td>
+                  <td className="r muted">{r.unattributedSeconds >= 60 ? hrs(r.unattributedSeconds) : "—"}</td>
                   <td>{r.timesheet && <TimesheetStatus status={r.timesheet} />}</td>
                 </tr>
               ))}

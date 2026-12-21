@@ -2,7 +2,7 @@ import "server-only";
 import { appDb, asAdmin, type Db } from "../db/client";
 import { loadLeave, loadOrg, loadRollups, loadTimesheets } from "../db/store";
 import { addDays, datesBetween, isoWeekday, localDate, mondayOf } from "../domain/time";
-import { dayRange, hrs } from "../format";
+import { dayRange, hrs, roundHours } from "../format";
 import type { Slots, SummaryRequest } from "../summary-provider";
 import { AccessError, membersInScope, requireAdmin, type Session } from "./access";
 import { validDate } from "./catalog";
@@ -156,7 +156,7 @@ const lower = (s: string) => (/^\p{Lu}\p{Ll}/u.test(s) ? s[0]!.toLowerCase() + s
 /** How a summary names the admin's scope: the firm, or their teams by name. */
 export const scopeName = (scope: string[] | null) => (scope ? `the ${list(scope)} team${scope.length > 1 ? "s" : ""}` : "the firm");
 const against = (seconds: number, previous: number) => {
-  const diff = Math.round((seconds - previous) / 360) / 10;
+  const diff = roundHours(seconds - previous);
   return diff ? `${hrs(Math.abs(seconds - previous))} ${diff > 0 ? "more" : "less"} than the week before` : "the same as the week before";
 };
 /** A name with its hours and, for a past week, how they compare with the week before. */
@@ -169,12 +169,12 @@ function slots(f: DigestFacts): Slots {
   const name = (full: string) => (f.sharedFirstNames.includes(first(full)) ? full : first(full));
   s.who = scopeName(f.scope);
   s.when = f.current ? "so far this week" : `in the week of ${dayRange(f.from, f.to)}`;
-  if (Math.round(f.workedSeconds / 360)) {
+  if (roundHours(f.workedSeconds)) {
     s.worked = hrs(f.workedSeconds);
     s.people = count(f.people, "person", "people");
-    s.billable = Math.round(f.billableSeconds / 360) ? `${hrs(f.billableSeconds)} of it billable` : "none of it billable";
+    s.billable = roundHours(f.billableSeconds) ? `${hrs(f.billableSeconds)} of it billable` : "none of it billable";
   }
-  if (f.previousWorkedSeconds && Math.round((f.workedSeconds - f.previousWorkedSeconds) / 360)) s.change = against(f.workedSeconds, f.previousWorkedSeconds);
+  if (f.previousWorkedSeconds && roundHours(f.workedSeconds - f.previousWorkedSeconds)) s.change = against(f.workedSeconds, f.previousWorkedSeconds);
   f.clients.forEach((c, i) => (s[`c${i + 1}`] = compared(c.name, c.seconds, c.previousSeconds)));
   if (f.otherClients) s.otherClients = `${count(f.otherClients.count, "other client")} (${hrs(f.otherClients.seconds)})`;
   f.clientChanges.forEach((c, i) => {

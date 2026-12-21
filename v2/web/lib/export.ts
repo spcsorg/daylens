@@ -1,5 +1,5 @@
 import writeXlsxFile from "write-excel-file/node";
-import type { Table } from "./tables";
+import { Hours, type Table } from "./tables";
 
 /** The one way a table leaves Daylens (FR-24): Excel, CSV or PDF, built on the server from the rows the screen shows. */
 
@@ -9,9 +9,9 @@ export type Format = "xlsx" | "csv" | "pdf";
 const inert = (v: string) => (/^[=+\-@\t\r\n|\uFF1D\uFF0B\uFF0D\uFF20]/.test(v) ? `'${v}` : v);
 
 export function toCsv(table: Table): string {
-  const cell = (v: string | number | null) => {
+  const cell = (v: Table["rows"][number][number]) => {
     if (v === null) return "";
-    if (typeof v === "number") return String(v);
+    if (typeof v === "number" || v instanceof Hours) return String(v);
     const s = inert(v);
     return /[",\r\n]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s;
   };
@@ -20,7 +20,7 @@ export function toCsv(table: Table): string {
 
 export async function toXlsx(tables: Table[]): Promise<Buffer> {
   return writeXlsxFile(tables.map((table) => ({
-    data: [table.columns.map((value) => ({ value, fontWeight: "bold" as const })), ...table.rows],
+    data: [table.columns.map((value) => ({ value, fontWeight: "bold" as const })), ...table.rows.map((row) => row.map((c) => (c instanceof Hours ? { value: c.value, format: "0.00" } : c)))],
     sheet: (table.sheet ?? table.name).replace(/[\\/?*[\]:]/g, " ").slice(0, 31),
     stickyRowsCount: 1,
     columns: table.columns.map((c, i) => ({ width: Math.min(40, Math.max(8, c.length + 2, ...table.rows.map((r) => String(r[i] ?? "").length + 2))) })),

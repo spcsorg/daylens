@@ -2,7 +2,7 @@ import Link from "next/link";
 import { clientColors } from "@/lib/colors";
 import { getLateTimesheets, getOverview } from "@/lib/data";
 import { digestRequest, getDigest } from "@/lib/data/digest";
-import { coreHours, dayOfMonth, hm, hrs, initials, monthName, pct, wholeHours, weekdayShort, workingDays } from "@/lib/format";
+import { coreHours, dayOfMonth, hoursText, hrs, initials, monthName, pct, weekdayShort, workingDays } from "@/lib/format";
 import { daysDrawn, period } from "@/lib/period";
 import { loadMe, requireSession, today } from "@/lib/session";
 import { AutoRefresh } from "../../ui/AutoRefresh";
@@ -20,10 +20,9 @@ function href(params: Params, changes: Params) {
 
 function sentence(scope: string, plural: boolean, current: boolean, kind: string, total: number, previous: number) {
   const when = kind === "day" ? "day" : kind;
-  const hours = Math.round(total / 3600).toLocaleString("en-GB");
-  if (current) return { lead: `${scope} ${plural ? "have" : "has"} logged `, hours: `${hours} hours`, tail: ` so far this ${when}.` };
+  if (current) return { lead: `${scope} ${plural ? "have" : "has"} logged `, hours: `${hoursText(total)} hours`, tail: ` so far this ${when}.` };
   const change = previous === 0 ? "" : total > previous * 1.03 ? `, a little more than the ${when} before` : total < previous * 0.97 ? `, a little less than the ${when} before` : `, about the same as the ${when} before`;
-  return { lead: `${scope} logged `, hours: `${hours} hours`, tail: ` that ${when}${change}.` };
+  return { lead: `${scope} logged `, hours: `${hoursText(total)} hours`, tail: ` that ${when}${change}.` };
 }
 
 export default async function OverviewPage({ searchParams }: { searchParams: Promise<Params> }) {
@@ -93,13 +92,13 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
               <Link href="/people">{s.hours}</Link>
               {s.tail}
               {topClient && ` ${topClient.name} took the most client time.`}
-              {o.unattributedSeconds >= 3600 && ` ${Math.round(o.unattributedSeconds / 3600)} hours are still waiting for people to pick a project`}
+              {o.unattributedSeconds >= 3600 && ` ${hoursText(o.unattributedSeconds)} hours are still waiting for people to pick a project`}
               {o.unattributedSeconds >= 3600 && (o.timesheetsNotIn ? `, and ${o.timesheetsNotIn} timesheets aren’t in yet.` : ".")}
               {o.unattributedSeconds < 3600 && !!o.timesheetsNotIn && ` ${o.timesheetsNotIn} timesheets aren’t in yet.`}
             </p>}
             <div className="stats">
-              <Stat href="/people" label="Total hours" value={wholeHours(o.totalSeconds)} unit="h" note={`${o.people} people · ${hrs(o.totalSeconds / Math.max(1, o.people))} each on average`} />
-              <Stat label="Billable project time" value={pct(billShare)} share={billShare} note={`${wholeHours(o.billableSeconds)} h billable of ${wholeHours(o.withProjectSeconds)} h with a project`} />
+              <Stat href="/people" label="Total hours" value={hoursText(o.totalSeconds)} unit="h" note={`${o.people} people · ${hrs(o.totalSeconds / Math.max(1, o.people))} each on average`} />
+              <Stat label="Billable project time" value={pct(billShare)} share={billShare} note={`${hrs(o.billableSeconds)} billable of ${hrs(o.withProjectSeconds)} with a project`} />
               <Stat
                 label="Core-hours coverage"
                 value={o.coverage === null ? "—" : pct(o.coverage)}
@@ -158,7 +157,7 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
                         <span className="app-row-detail">{a.project ? (a.project.internal ? a.project.name : `${a.project.clientName} · ${a.project.name}`) : "Needs a project"}</span>
                       </span>
                       <span className="dot-now" title="Active now" />
-                      <span className="faint num" style={{ font: "var(--caption)", minWidth: 52, textAlign: "right", whiteSpace: "nowrap" }}>{hm(a.minutes * 60)}</span>
+                      <span className="faint num" style={{ font: "var(--caption)", minWidth: 52, textAlign: "right", whiteSpace: "nowrap" }}>{hrs(a.minutes * 60)}</span>
                     </Link>
                   ))}
                   <Link className="btn quiet small" style={{ margin: "6px 0 0 4px" }} href="/people">
@@ -175,7 +174,7 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
                     <div className="bars">
                       {days.map((d) => (
                         <div className="bar" key={d.date}>
-                          <span className="v">{Math.round(d.seconds / 3600)} h</span>
+                          <span className="v">{hrs(d.seconds)}</span>
                           <div className="col" style={{ height: (d.seconds / maxDay) * 110 }}>
                             <span style={{ height: `${d.seconds ? (d.billableSeconds / d.seconds) * 100 : 0}%`, background: d.date === now ? "var(--ent-action)" : "var(--ent-accent)" }} />
                             <span style={{ height: `${d.seconds ? 100 - (d.billableSeconds / d.seconds) * 100 : 0}%`, background: "var(--ent-border)" }} />

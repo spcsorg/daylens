@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState, useTransition, type ReactNode } from "react";
 import { clientColors } from "@/lib/colors";
 import type { Catalog, CatalogClient, CatalogProject } from "@/lib/data/queries";
-import { hrs, initials, shortDate, wholeHours } from "@/lib/format";
+import { hoursText, hrs, initials, shortDate } from "@/lib/format";
 import { Dialog, Field, Toggle, ToastView, useToast, type Toast } from "../../ui/controls";
 import { Icon } from "../../ui/Icon";
 import { Empty, Header } from "../../ui/parts";
@@ -222,7 +222,7 @@ function ProjectDetail({ project, client, notify, open }: { project: CatalogProj
       <div className="stats" style={{ gridTemplateColumns: "repeat(2, minmax(0, 1fr))", margin: 0 }}>
         <div className="stat">
           <span className="stat-label">This week</span>
-          <span className="stat-value">{wholeHours(project.seconds)}<small>h</small></span>
+          <span className="stat-value">{hoursText(project.seconds)}<small>h</small></span>
         </div>
         <div className="stat">
           <span className="stat-label">People with time on it</span>

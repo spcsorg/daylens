@@ -2,7 +2,7 @@ import readXlsxFile from "read-excel-file/node";
 import { expect, it, vi } from "vitest";
 import { GET } from "@/app/export/[table]/route";
 import { AccessError } from "@/lib/data/access";
-import { timesheetProjectsTable } from "@/lib/tables";
+import { Hours, timesheetProjectsTable } from "@/lib/tables";
 
 const owner = vi.hoisted(() => ({ memberId: "admin" }));
 vi.mock("@/lib/auth", () => ({ currentSession: async () => owner }));
@@ -57,10 +57,10 @@ it("exports one CSV row per day and project of each sent timesheet, in the queue
   expect(all.name).toMatch(/-all-lines\.csv"$/);
   expect(all.rows).toEqual([
     "Person,Date,Client,Project,Hours,Billable,Description,Status",
-    "submitted,2026-12-16,Kivu Ridge (internal),Training,3,No,IFRS 18 course,Submitted",
-    "approved,2026-12-14,Lakeside Bakery,Annual audit,6.5,Yes,\"Stock count, main branch\",Approved",
+    "submitted,2026-12-16,Kivu Ridge (internal),Training,3.00,No,IFRS 18 course,Submitted",
+    "approved,2026-12-14,Lakeside Bakery,Annual audit,6.50,Yes,\"Stock count, main branch\",Approved",
     "approved,2026-12-15,Lakeside Bakery,VAT return,1.25,Yes,'=SUM(A1),Approved",
-    "approved,2026-12-19,Lakeside Bakery,Annual audit,2,Yes,,Approved",
+    "approved,2026-12-19,Lakeside Bakery,Annual audit,2.00,Yes,,Approved",
   ]);
   expect((await csv("&tab=missing")).rows).toEqual(["Person,Date,Client,Project,Hours,Billable,Description,Status"]);
 });
@@ -89,9 +89,9 @@ it("sends a private PDF download for the selected approval status, with hours by
 it("adds up each person's hours by client and project for the PDF, saying whose week is still waiting", async () => {
   const { queue, lines } = await (await import("@/lib/data")).getTimesheetExport({ memberId: "admin" }, { weekStart: "2026-12-14" });
   expect(timesheetProjectsTable(queue.people as never, lines, "14–20 December").rows).toEqual([
-    ["approved", "Lakeside Bakery", "Annual audit", "Yes", 8.5, "Approved"],
-    ["approved", "Lakeside Bakery", "VAT return", "Yes", 1.25, "Approved"],
-    ["submitted", "Kivu Ridge (internal)", "Training", "No", 3, "Submitted"],
+    ["approved", "Lakeside Bakery", "Annual audit", "Yes", new Hours(8.5), "Approved"],
+    ["approved", "Lakeside Bakery", "VAT return", "Yes", new Hours(1.25), "Approved"],
+    ["submitted", "Kivu Ridge (internal)", "Training", "No", new Hours(3), "Submitted"],
   ]);
 });
 

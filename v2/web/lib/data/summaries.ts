@@ -4,7 +4,7 @@ import { appDb, asAdmin, type Db } from "../db/client";
 import { loadLeave, loadOrg, loadRollups, loadTimesheets } from "../db/store";
 import type { DailyRollup, TimesheetStatus } from "../domain/model";
 import { addDays, datesBetween, isoWeekday, localDate, mondayOf } from "../domain/time";
-import { dayRange, hm, longDate } from "../format";
+import { dayRange, hrs, longDate, roundHours } from "../format";
 import type { Slots, SummaryRequest } from "../summary-provider";
 import { AccessError, requireAdmin, requireMemberInScope, type Session } from "./access";
 import { validDate } from "./catalog";
@@ -190,29 +190,28 @@ const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;
 const list = (xs: string[]) => (xs.length > 1 ? `${xs.slice(0, -1).join(", ")} and ${xs.at(-1)}` : (xs[0] ?? ""));
 const upper = (s: string) => s[0]!.toUpperCase() + s.slice(1);
 const lower = (s: string) => (/^\p{Lu}\p{Ll}/u.test(s) ? s[0]!.toLowerCase() + s.slice(1) : s);
-const minutes = (seconds: number) => Math.round(seconds / 60);
 
 /** Each fact as the dashboard writes it, bound to its name: what the facts text says and what a provider's placeholders expand to. */
 function slots(f: SummaryFacts): Slots {
   const s: Slots = {};
   const span = f.kind === "day" ? "today" : "this week";
   s.when = f.current ? `so far ${span}` : f.kind === "day" ? `on ${longDate(f.from)}` : `in the week of ${dayRange(f.from, f.to)}`;
-  if (minutes(f.workedSeconds)) {
-    s.worked = hm(f.workedSeconds);
-    s.billable = minutes(f.billableSeconds) ? `${hm(f.billableSeconds)} of it billable` : "none of it billable";
+  if (roundHours(f.workedSeconds)) {
+    s.worked = hrs(f.workedSeconds);
+    s.billable = roundHours(f.billableSeconds) ? `${hrs(f.billableSeconds)} of it billable` : "none of it billable";
   }
   const diff = f.previousWorkedSeconds ? f.workedSeconds - f.previousWorkedSeconds : 0;
-  if (minutes(diff)) s.change = `${hm(Math.abs(diff))} ${diff > 0 ? "more" : "less"} than the week before`;
+  if (roundHours(diff)) s.change = `${hrs(Math.abs(diff))} ${diff > 0 ? "more" : "less"} than the week before`;
   let n = 0;
   f.clients.forEach((c, i) => {
-    s[`c${i + 1}`] = `${c.name} (${hm(c.seconds)})`;
-    for (const p of c.projects) s[`p${++n}`] = `${p.name} for ${c.name} (${hm(p.seconds)})`;
-    if (c.otherProjects) s[`p${++n}`] = `${count(c.otherProjects.count, "other project")} for ${c.name} (${hm(c.otherProjects.seconds)})`;
+    s[`c${i + 1}`] = `${c.name} (${hrs(c.seconds)})`;
+    for (const p of c.projects) s[`p${++n}`] = `${p.name} for ${c.name} (${hrs(p.seconds)})`;
+    if (c.otherProjects) s[`p${++n}`] = `${count(c.otherProjects.count, "other project")} for ${c.name} (${hrs(c.otherProjects.seconds)})`;
   });
-  if (f.otherClients) s.otherClients = `${count(f.otherClients.count, "other client")} (${hm(f.otherClients.seconds)})`;
-  if (f.unattributedSeconds >= NOTABLE) s.unassigned = `${hm(f.unattributedSeconds)} without a project`;
-  if (f.outsideCoreSeconds >= NOTABLE) s.outsideCore = `${hm(f.outsideCoreSeconds)} outside core hours`;
-  if (f.idleSeconds >= NOTABLE) s.idle = `${hm(f.idleSeconds)} idle or away`;
+  if (f.otherClients) s.otherClients = `${count(f.otherClients.count, "other client")} (${hrs(f.otherClients.seconds)})`;
+  if (f.unattributedSeconds >= NOTABLE) s.unassigned = `${hrs(f.unattributedSeconds)} without a project`;
+  if (f.outsideCoreSeconds >= NOTABLE) s.outsideCore = `${hrs(f.outsideCoreSeconds)} outside core hours`;
+  if (f.idleSeconds >= NOTABLE) s.idle = `${hrs(f.idleSeconds)} idle or away`;
   if (f.leave.length) s.leave = f.kind === "day" ? `on ${lower(f.leave[0]!.type)}` : list(f.leave.map((l) => `${count(l.days, "day")} of ${lower(l.type)}`));
   if (f.timesheet) s.timesheet = `${f.person ? `${f.person}’s` : "Your"} timesheet ${TIMESHEET[f.timesheet]}.`;
   return s;
@@ -232,18 +231,18 @@ export function factsText(f: SummaryFacts): string {
     if (s.change) out.push(`That’s ${s.change}.`);
     for (const c of f.clients) {
       if (c.projects.length === 1 && !c.otherProjects) {
-        out.push(`${c.name} took ${hm(c.seconds)}, all on ${c.projects[0]!.name}.`);
+        out.push(`${c.name} took ${hrs(c.seconds)}, all on ${c.projects[0]!.name}.`);
         continue;
       }
-      const parts = c.projects.map((p) => `${p.name} (${hm(p.seconds)})`);
-      if (c.otherProjects) parts.push(`${count(c.otherProjects.count, "other project")} (${hm(c.otherProjects.seconds)})`);
-      out.push(`${c.name} took ${hm(c.seconds)}: ${list(parts)}.`);
+      const parts = c.projects.map((p) => `${p.name} (${hrs(p.seconds)})`);
+      if (c.otherProjects) parts.push(`${count(c.otherProjects.count, "other project")} (${hrs(c.otherProjects.seconds)})`);
+      out.push(`${c.name} took ${hrs(c.seconds)}: ${list(parts)}.`);
     }
-    if (f.otherClients) out.push(`${count(f.otherClients.count, "other client")} took ${hm(f.otherClients.seconds)}.`);
+    if (f.otherClients) out.push(`${count(f.otherClients.count, "other client")} took ${hrs(f.otherClients.seconds)}.`);
     const aside = [
-      f.unattributedSeconds >= NOTABLE && `${hm(f.unattributedSeconds)} still needs a project`,
-      f.outsideCoreSeconds >= NOTABLE && `${hm(f.outsideCoreSeconds)} was outside core hours`,
-      f.idleSeconds >= NOTABLE && `${f.person ?? "you"} ${was} idle or away for ${hm(f.idleSeconds)}`,
+      f.unattributedSeconds >= NOTABLE && `${hrs(f.unattributedSeconds)} still needs a project`,
+      f.outsideCoreSeconds >= NOTABLE && `${hrs(f.outsideCoreSeconds)} was outside core hours`,
+      f.idleSeconds >= NOTABLE && `${f.person ?? "you"} ${was} idle or away for ${hrs(f.idleSeconds)}`,
     ].filter((x) => x !== false);
     if (aside.length) out.push(`${upper(list(aside))}.`);
   }

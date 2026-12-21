@@ -170,7 +170,7 @@ describe("client summary facts", () => {
     expect(text).not.toContain("Audit and Tax");
     expect(text).not.toMatch(/\.\./);
     const over = clientText({ ...f, projects: [{ name: "Audit file", seconds: 3 * 3600, approvedSeconds: 8 * 3600 }], otherProjects: null });
-    expect(over).toContain("Audit file (3 h tracked, 8 h approved on timesheets)");
+    expect(over).toContain("Audit file (3.00 h tracked, 8.00 h approved on timesheets)");
   });
 
   it("count people who have since been deactivated", async () => {

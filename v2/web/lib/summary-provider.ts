@@ -8,7 +8,7 @@ import { createHash } from "node:crypto";
  * written outside them is checked (FR-46), and a rewrite that fails, for any reason, gives the facts text instead.
  */
 
-/** Placeholder ids and the exact text each one expands to, such as c1: "Lakeside Breweries (4 h 43 min)". */
+/** Placeholder ids and the exact text each one expands to, such as c1: "Lakeside Breweries (4.72 h)". */
 export type Slots = { [id: string]: string };
 export type SummaryRequest = {
   /** Who (a person, or an org and its scope) and what period the summary is for; with a hash of the prompt it keys the cache, so rewrites never cross people or scopes. */

@@ -6,7 +6,7 @@ import { useState, useTransition } from "react";
 import type { OdooResult } from "@/lib/data";
 import type { Me, QueueRow, TimesheetQueue, TimesheetReview } from "@/lib/data/queries";
 import { localDate } from "@/lib/domain/time";
-import { clock, dayOfMonth, initials, monthName, shortDate, weekdayName, weekdayShort } from "@/lib/format";
+import { clock, dayOfMonth, hrs, initials, monthName, shortDate, weekdayName, weekdayShort } from "@/lib/format";
 import type { Period } from "@/lib/period";
 import { inTab, sentAt, timesheetFlags, type Tab } from "@/lib/tables";
 import { Dialog, Field, ToastView, useToast, type Toast } from "../../ui/controls";
@@ -20,12 +20,7 @@ import "./approvals.css";
 type Notify = (t: Toast) => void;
 const failed = (): Result => ({ ok: false, message: "Daylens didn’t answer. Check your connection and try again." });
 
-function duration(hours: number) {
-  const minutes = Math.round(hours * 60);
-  const h = Math.floor(minutes / 60);
-  const m = minutes % 60;
-  return m ? `${h ? h + "h " : ""}${m}m` : `${h}h`;
-}
+const duration = (hours: number) => hrs(hours * 3600);
 
 function useLink() {
   const path = usePathname();
