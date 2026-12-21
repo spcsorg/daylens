@@ -70,12 +70,13 @@
 }
 
 .wl-heading h1 {
-  font: 400 34px/40px var(--serif);
+  font: var(--ent-display);
+  letter-spacing: -0.025em;
   color: var(--ink);
 }
 
 .wl-heading p {
-  font: 400 15px/23px var(--sans);
+  font: var(--ent-body);
   color: var(--secondary);
 }
 
@@ -88,7 +89,7 @@
   height: 36px;
   padding: 0 16px;
   border-radius: 10px;
-  font: 500 13px/16px var(--sans);
+  font: var(--ent-body-strong);
   -webkit-app-region: no-drag;
 }
 

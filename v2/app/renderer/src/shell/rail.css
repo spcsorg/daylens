@@ -58,7 +58,7 @@
   height: 32px;
   padding: 0 10px;
   border-radius: 8px;
-  font: 400 13px/normal var(--sans);
+  font: var(--ent-body);
   color: var(--ent-secondary);
   text-align: left;
 }
@@ -139,7 +139,7 @@
   border-radius: 99px;
   background: var(--ent-bubble);
   color: var(--ent-action);
-  font: 600 11px/1 var(--sans);
+  font: var(--ent-label); line-height: 1;
   letter-spacing: 0.02em;
 }
 
@@ -157,12 +157,12 @@
 }
 
 .rail-who-name {
-  font: 500 13px/normal var(--sans);
+  font: var(--ent-body-strong);
   color: var(--ent-ink);
 }
 
 .rail-who-sub {
-  font: 400 12px/normal var(--sans);
+  font: var(--ent-caption);
   color: var(--ent-muted);
 }
 
@@ -252,7 +252,7 @@
   height: 32px;
   padding: 0 10px;
   border-radius: 8px;
-  font: 400 13px/normal var(--sans);
+  font: var(--ent-body);
   color: var(--ent-ink);
   text-align: left;
 }
@@ -274,6 +274,6 @@
 }
 
 .rail-menu-keys {
-  font: 400 12px/normal var(--sans);
+  font: var(--ent-caption);
   color: var(--ent-muted);
 }

@@ -20,7 +20,7 @@
 .directory .title { font-size: 28px; line-height: 34px; }
 .directory .subhead { color: var(--muted); margin-top: 4px; white-space: normal; overflow-wrap: anywhere; }
 .directory .segmented { padding: 4px; border-radius: 10px; }
-.directory .segmented button, .directory-member { padding: 0 12px; height: 28px; border-radius: 8px; color: var(--secondary); font: 500 12.5px var(--sans); }
+.directory .segmented button, .directory-member { padding: 0 12px; height: 28px; border-radius: 8px; color: var(--secondary); font: var(--ent-body-strong); }
 .directory .segmented button[aria-pressed="true"] { background: var(--bg-raised); color: var(--ink); box-shadow: 0 1px 2px #122b4714; }
 .directory .header .btn { height: 36px; border-radius: 10px; border: 1px solid var(--outline); padding: 0 15px; }
 .directory .header .directory-ask { height: 35px; padding: 0 12px; border-color: var(--line); }
@@ -41,18 +41,18 @@
 .directory-member { height: auto; min-height: 28px; }
 .directory-member[aria-pressed="true"] { background: var(--sel); }
 .directory .row-link { gap: 10px; font: var(--label); color: var(--ink); text-align: left; }
-.directory .avatar { font: 500 11px var(--sans); color: var(--ent-action); background: var(--ent-bubble); }
-.directory-chip { color: #122b47; font: 500 12px/16px var(--sans); border-radius: 99px; padding: 2px 8px; }
+.directory .avatar { font: var(--ent-label); color: var(--ent-action); background: var(--ent-bubble); }
+.directory-chip { color: #122b47; font: var(--ent-body-strong); border-radius: 99px; padding: 2px 8px; }
 .directory-people .chips { flex-wrap: nowrap; }
 .directory-people .directory-chip { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .directory-more { flex: none; font: var(--caption-strong); color: var(--muted); }
 
 .directory-detail { width: 340px; flex: none; border-left: 1px solid var(--line); padding: 44px 20px 20px; overflow-y: auto; overflow-wrap: anywhere; }
 .directory-detail .avatar { width: 40px; height: 40px; }
-.directory-detail h2 { font: 600 15px var(--sans); }
+.directory-detail h2 { font: var(--ent-headline); }
 .directory-detail small { display: block; font-size: 12.5px; margin-top: 4px; color: var(--muted); }
 .directory-detail dl { margin: 0; }
-.directory-detail dt, .directory-detail h3, .directory-detail .field-label { margin: 18px 0 6px; color: var(--secondary); font: 500 12.5px var(--sans); }
+.directory-detail dt, .directory-detail h3, .directory-detail .field-label { margin: 18px 0 6px; color: var(--secondary); font: var(--ent-body-strong); }
 .directory-detail dd, .directory-assignment { margin: 0; min-height: 40px; display: flex; align-items: center; gap: 8px; border-bottom: 1px solid var(--line); font-size: 13.5px; }
 .directory-assignment { justify-content: space-between; position: relative; }
 .directory-detail .toggle::before { content: ""; position: absolute; inset: -10px -6px; }
@@ -61,7 +61,7 @@
 .directory-detail .toggle[aria-checked="true"] { background: var(--ent-action); }
 .directory-detail .toggle[aria-checked="true"]::after { transform: translateX(16px); }
 .directory-detail .form-error { position: sticky; top: 0; background: var(--bg-window); padding: 8px 0; }
-.directory .field { border-radius: 10px; border-color: var(--outline); color: var(--ink); font: 400 13.5px var(--sans); height: 38px; }
+.directory .field { border-radius: 10px; border-color: var(--outline); color: var(--ink); font: var(--ent-body); height: 38px; }
 .directory select { cursor: pointer; }
 .directory .field:focus { border-color: var(--focus); }
 .directory [disabled] { cursor: wait; }

@@ -31,7 +31,7 @@
 .approval-person small, .approval-grid small { display: block; font: var(--caption); color: var(--muted); }
 .approval-state {
   display: inline-flex; align-items: center; gap: 5px; background: var(--bg-hover); color: var(--secondary);
-  font: 500 11.5px/20px var(--sans); padding: 0 8px; border-radius: 99px; white-space: nowrap;
+  font: var(--ent-label); line-height: 20px; padding: 0 8px; border-radius: 99px; white-space: nowrap;
 }
 .approval-state::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
 .approval-state.submitted { color: var(--ent-action); background: var(--ent-selection); }
