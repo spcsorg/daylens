@@ -62,7 +62,7 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
           <Empty lede={`Nothing logged this ${unit}${p.current ? " yet" : ""}.`} />
         ) : (
           <>
-            <div className="stats">
+            <div className="stats stats-desktop">
               <Stat href="/people" label="Total hours" value={hoursText(o.totalSeconds)} unit="h" note={`${hrs(o.totalSeconds / Math.max(1, o.tracked))} each`} />
               <Stat label="Billable" value={Math.round(billShare * 100)} unit="%" share={billShare} note={`${hoursText(o.billableSeconds)} of ${hrs(o.withProjectSeconds)} with a project`} />
               <Stat
@@ -73,6 +73,12 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
                 note={`${coreHours(me.org.coreStart, me.org.coreEnd)}, ${workingDays(me.org.workingDays)}`}
               />
               <Stat label="Active now" value={o.activeCount} unit={`of ${o.people}`} note={<><span className="dot-now" />In the last 5 minutes</>} />
+            </div>
+            <div className="stats stats-phone">
+              <Stat href="/people" label="Logged" value={hoursText(o.totalSeconds)} unit="h" />
+              <Stat label="Billable" value={Math.round(billShare * 100)} unit="%" />
+              <Stat label="Active now" value={o.activeCount} unit={`of ${o.people}`} />
+              <Stat href={approvals} label="To review" value={waiting} />
             </div>
             <div className="grid-2">
               <ByClient clients={o.byClient} />

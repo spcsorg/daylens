@@ -1,7 +1,7 @@
 import type { Tone } from "@/lib/colors";
 import type { Person } from "@/lib/data/queries";
 import { dayEnd, dayStart, wallHours } from "@/lib/domain/time";
-import { dayOfMonth, hrs, roundHours, span, weekdayShort } from "@/lib/format";
+import { clock, dayOfMonth, hrs, roundHours, span, weekdayShort } from "@/lib/format";
 import { daysDrawn } from "@/lib/period";
 import { timesheetNote } from "@/lib/tables";
 import { Panel, RankedBars, TimesheetStatus } from "../../../ui/parts";
@@ -68,7 +68,9 @@ export function PersonWeek({ data, tz, from, today, workingDays, tone }: { data:
         height: blockHeight,
         label: e.label,
         tone: project ? tone(project.clientId) : "none",
-        length: blockHeight >= TWO_LINES_PX ? hrs((e.end - e.start) / 1000) : undefined,
+        tall: blockHeight >= TWO_LINES_PX,
+        at: clock(e.start, tz, false),
+        length: hrs((e.end - e.start) / 1000),
         when: `${span(e.start, e.end, tz)} · ${hrs((e.end - e.start) / 1000)}`,
         work: project ? (project.internal ? project.name : `${project.clientName} · ${project.name}`) : "Needs a project",
         summary: e.summary,

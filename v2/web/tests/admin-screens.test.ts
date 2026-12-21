@@ -107,6 +107,35 @@ describe("a person's week", () => {
     expect(html).toMatch(/<b>Call with finance<\/b><\/button>/);
   });
 
+  it("on a phone, shows the days as chips and the chosen day's blocks as a list: today, else the first day with time", () => {
+    const at = (day: number, h: number, m = 0) => Date.UTC(2026, 10, day, h, m);
+    const data = {
+      totals: { seconds: 3 * H }, byProject: [{ projectId: "p1", seconds: 3 * H }], projects, timesheet, days,
+      entries: [
+        { kind: "work", start: at(16, 8, 30), end: at(16, 9), label: "Planning meeting", projectId: "p1", parts: [] },
+        { kind: "work", start: at(18, 9), end: at(18, 10, 30), label: "Cut-off testing", projectId: "p1", parts: [] },
+        { kind: "work", start: at(18, 13), end: at(18, 14), label: "Firm admin", projectId: "p2", parts: [] },
+      ],
+    };
+    const tone = clientTones([{ id: "c1", code: "LKB", billable: true }]);
+    const phone = (today: string) => {
+      const html = render(PersonWeek, { data, tz: "UTC", from: "2026-11-16", today, workingDays: [1, 2, 3, 4, 5], tone });
+      return html.split('<div class="week-phone">')[1]!.split('<div class="week"')[0]!;
+    };
+    const chips = (html: string) => [...html.matchAll(/class="week-chip[^"]*" aria-pressed="(true|false)"><span>([^<]+)<\/span><b>([^<]+)<\/b>/g)].map((m) => `${m[2]} ${m[3]}${m[1] === "true" ? " *" : ""}`);
+    const rows = (html: string) => text(html.split('<div class="week-list">')[1] ?? "").trim();
+
+    const wednesday = phone("2026-11-18");
+    expect(chips(wednesday)).toEqual(["Mon 16 0.50 h", "Tue 17 0.00 h", "Wed 18 2.50 h *", "Thu 19 0.00 h", "Fri 20 0.00 h"]);
+    expect(wednesday).toContain('class="week-chip today"');
+    expect(rows(wednesday)).toBe("9:00 Cut-off testing 1.50 h 1:00 Firm admin 1.00 h");
+    expect(wednesday).toMatch(/class="week-row" data-tone="1" data-hour="2026-11-18-0"/);
+
+    const later = phone("2026-11-30");
+    expect(chips(later)[0]).toBe("Mon 16 0.50 h *");
+    expect(rows(later)).toBe("8:30 Planning meeting 0.50 h");
+  });
+
   it("says which day a timesheet was sent on in the firm's time zone, not UTC", () => {
     const sent = { ...timesheet, status: "submitted", submittedAt: Date.UTC(2026, 10, 20, 23, 30) };
     const data = { totals: { seconds: 0 }, byProject: [], projects, timesheet: sent, days, entries: [] };

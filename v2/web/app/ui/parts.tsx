@@ -5,9 +5,9 @@ import type { ProjectLabel } from "@/lib/data/queries";
 import { STATUS } from "@/lib/tables";
 import { Icon } from "./Icon";
 
-export function Header({ title, sub, back, avatar, children }: { title: string; sub: string; back?: string; avatar?: string; children?: ReactNode }) {
+export function Header({ title, sub, back, avatar, className, children }: { title: string; sub: ReactNode; back?: string; avatar?: string; className?: string; children?: ReactNode }) {
   return (
-    <header className="header">
+    <header className={className ? `header ${className}` : "header"}>
       {back && (
         <Link className="icon-btn outline" href={back} aria-label="Back to people">
           <Icon name="chevron-left" />

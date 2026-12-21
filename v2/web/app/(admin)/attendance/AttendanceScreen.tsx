@@ -21,15 +21,15 @@ const dayLink = (memberId: string, date: string) => `/people/${memberId}?range=d
 /** Worked days are Action, more opaque the longer the day: a short day reads pale, a long one full. */
 const shade = (seconds: number) => `color-mix(in srgb, var(--ent-action) ${Math.round(Math.min(95, Math.max(30, 30 + (seconds / 3600 - 4) * 13)))}%, transparent)`;
 
-export function AttendanceScreen({ data, month, sub, controls, filters, today }: { data: Attendance; month: string; sub: string; controls: ReactNode; filters: ReactNode; today: string }) {
+export function AttendanceScreen({ data, month, sub, controls, filters, today }: { data: Attendance; month: string; sub: ReactNode; controls: ReactNode; filters: ReactNode; today: string }) {
   const [open, setOpen] = useState<Open>(null);
   const close = useCallback(() => setOpen(null), []);
   const [toast, notify] = useToast();
 
   const head = (
-    <Header title="Attendance and leave" sub={sub}>
+    <Header title="Attendance and leave" sub={sub} className="att-head">
       {controls}
-      <button type="button" className="btn primary small" disabled={!data.people.length} onClick={() => setOpen({ kind: "new" })}>
+      <button type="button" className="btn primary small att-record" disabled={!data.people.length} onClick={() => setOpen({ kind: "new" })}>
         <Icon name="plus" />
         Record leave
       </button>

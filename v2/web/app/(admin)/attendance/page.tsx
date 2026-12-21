@@ -24,7 +24,7 @@ export default async function AttendancePage({ searchParams }: { searchParams: P
       key={p.from}
       data={data}
       month={p.label}
-      sub={`${p.label} · core hours ${coreHours(me.org.coreStart, me.org.coreEnd)}`}
+      sub={<>{p.label}<span className="att-core"> · core hours {coreHours(me.org.coreStart, me.org.coreEnd)}</span></>}
       controls={
         <>
           <Steps earlier={href(params, { date: p.earlier })} later={p.later && href(params, { date: p.later })} />
