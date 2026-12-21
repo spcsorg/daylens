@@ -42,7 +42,7 @@ test('Account: Sent to AI lists each hour summary and Ask question with where it
     await expect(card).toHaveCSS('border-top-width', '0px')
     await expect(sent.locator('.settings-row')).toHaveCount(3)
     await expect(sent.locator('.settings-row').last()).toHaveCSS('border-bottom-width', '1px')
-    await expect(account.getByRole('heading', { name: 'Sent to AI' })).toHaveCSS('font-size', '12px')
+    await expect(account.getByRole('heading', { name: 'Sent to AI' })).toHaveCSS('font-size', '13px')
     const row = sent.locator('.settings-row').first()
     const line = account.locator('.ent-row').first()
     await expect(row).toHaveCSS('min-height', await line.evaluate((e) => getComputedStyle(e).minHeight))
