@@ -4,6 +4,11 @@ import type { NextConfig } from "next";
 const config: NextConfig = {
   ...(process.env.DAYLENS_LOCAL_BUILD === "1" && { output: "standalone" }),
   devIndicators: false,
+  // Nothing frames the dashboard, so no site may: a framed page could be dressed up to steer an admin's clicks.
+  headers: async () => [{ source: "/:path*", headers: [
+    { key: "Content-Security-Policy", value: "frame-ancestors 'none'" },
+    { key: "X-Frame-Options", value: "DENY" },
+  ] }],
   serverExternalPackages: ["pdfkit"],
   outputFileTracingIncludes: { "/*": ["node_modules/next/dist/compiled/@vercel/og/Geist-Regular.ttf"] },
   // Shared stylesheets, fonts and onboarding/Ask components live in v2/app, outside this folder.
