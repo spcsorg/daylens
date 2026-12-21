@@ -164,7 +164,10 @@ const LAST_HOUR = 21;
 function Week({ data, id, tz, workingDays, today: now }: { data: Person; id: string; tz: string; workingDays: number[]; today: string }) {
   const color = colours(data);
   // A column holds the blocks that start that day, so it's drawn for those, not for time that ran past midnight into it.
-  const started = (date: string) => data.entries.reduce((n, e) => n + (e.kind === "work" && e.start >= dayStart(date, tz) && e.start < dayEnd(date, tz) ? (e.end - e.start) / 1000 : 0), 0);
+  const started = (date: string) => {
+    const [from, to] = [dayStart(date, tz), dayEnd(date, tz)];
+    return data.entries.reduce((n, e) => n + (e.kind === "work" && e.start >= from && e.start < to ? (e.end - e.start) / 1000 : 0), 0);
+  };
   const days = daysDrawn(data.days.map(({ date }) => ({ date, seconds: started(date) })), workingDays).map((d) => d.date);
   const sheet = data.timesheet;
   return (
