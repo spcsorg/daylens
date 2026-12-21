@@ -6,8 +6,9 @@ import { AccessError } from "@/lib/data/access";
 import type { Person, ProjectLabel } from "@/lib/data/queries";
 import { getPersonSummary, summaryRequest } from "@/lib/data/summaries";
 import { dayEnd, dayStart, isoWeekday, wallHours } from "@/lib/domain/time";
-import { clock, dayOfMonth, hm, hrs, pct, span, weekdayName, weekdayShort } from "@/lib/format";
+import { clock, dayOfMonth, hm, hrs, pct, span, weekdayShort } from "@/lib/format";
 import { daysDrawn, period } from "@/lib/period";
+import { timesheetNote } from "@/lib/tables";
 import { loadMe, requireSession, today } from "@/lib/session";
 import { Icon } from "../../../ui/Icon";
 import { AppIcon, Empty, Header, Panel, ProjectTag, Segmented, Share, Stat, Steps, TimesheetStatus } from "../../../ui/parts";
@@ -222,7 +223,7 @@ function Week({ data, id, tz, workingDays, today: now }: { data: Person; id: str
           <p className="muted" style={{ padding: "0 12px 4px" }}>
             {!sheet
               ? "Not started yet."
-              : `${hrs(sheet.hours * 3600)} across ${sheet.projects} project${sheet.projects === 1 ? "" : "s"}${sheet.submittedAt ? `, sent ${weekdayName(new Date(sheet.submittedAt).toISOString().slice(0, 10))} at ${clock(sheet.submittedAt, tz)}` : ", still a draft"}.`}
+              : timesheetNote(sheet, tz)}
           </p>
         </Panel>
       </div>
