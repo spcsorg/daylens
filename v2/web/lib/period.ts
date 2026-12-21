@@ -1,5 +1,5 @@
 import { dayRange, longDate, monthName } from "./format";
-import { addDays, mondayOf } from "./domain/time";
+import { ACTIVE_DAY_SECONDS, addDays, isoWeekday, mondayOf } from "./domain/time";
 
 export type PeriodKind = "day" | "week" | "month";
 
@@ -37,4 +37,9 @@ export function period(kind: string | undefined, date: string | undefined, today
   const to = addDays(from, 6);
   const current = today >= from && today <= to;
   return { kind: k, from, to, label: dayRange(from, to), current, earlier: addDays(from, -7), later: current ? null : addDays(from, 7) };
+}
+
+/** The days a week view draws: the firm's working days, and any other day worked, so weekend work isn't hidden. */
+export function daysDrawn<T extends { date: string; seconds: number }>(days: T[], workingDays: number[]): T[] {
+  return days.filter((d) => workingDays.includes(isoWeekday(d.date)) || d.seconds >= ACTIVE_DAY_SECONDS);
 }

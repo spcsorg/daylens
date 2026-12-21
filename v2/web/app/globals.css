@@ -208,7 +208,7 @@ a.stat:hover { background: var(--bg-hover); }
 .axis { display: flex; justify-content: space-between; font: var(--caption); color: var(--text-3); padding-top: 6px; }
 .people-table { overflow-x: auto; }
 .person-week { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 32px; align-items: start; }
-.week { display: grid; grid-template-columns: 64px repeat(5, minmax(108px, 1fr)); overflow-x: auto; }
+.week { display: grid; overflow-x: auto; }
 .week-day { padding: 0 8px 10px; font: var(--caption); color: var(--text-2); }
 .week-day b { display: block; font: var(--heading); color: var(--text); }
 .week-day.today b { color: var(--accent); }

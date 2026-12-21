@@ -1,6 +1,9 @@
 const MINUTE = 60_000;
 export const DAY_MS = 86_400_000;
 
+/** Less than this in a day reads as no activity: a glance at email on a day off isn't a day worked. */
+export const ACTIVE_DAY_SECONDS = 15 * 60;
+
 function offsetMinutes(ms: number, timeZone: string): number {
   const parts = new Intl.DateTimeFormat("en-US", {
     timeZone,
