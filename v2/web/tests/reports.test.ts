@@ -3,7 +3,7 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { AccessError } from "@/lib/data/access";
 import { askReports } from "@/lib/data/askReports";
-import { getReportPage, getReports } from "@/lib/data/reports";
+import { getReportPage, getReports, type ReportClient } from "@/lib/data/reports";
 import { appDb } from "@/lib/db/client";
 import * as schema from "@/lib/db/schema";
 import * as store from "@/lib/db/store";
@@ -183,6 +183,29 @@ it("splits direct client work at local midnight, applies corrections and answers
   expect(updated.current).toEqual({ seconds: 14400, billableSeconds: 10800, approved: 0, unattributedSeconds: 3600 });
   expect(updated.previous.seconds).toBe(0);
   expect(askReports(updated, "Which client grew most this week?").client?.id).toBe(direct);
+});
+
+it("answers who worked on a named client as it answers the same follow-up, and refuses what it can't answer", async () => {
+  const data = await getReports(owner(), { weekStart }, env.db);
+  const client = data.clients.find((c) => c.id && c.contributors.some((p) => p.seconds > 0))!;
+  const followUp = askReports(data, "Who worked on it?", askReports(data, "Which client had the most hours?"));
+  const direct = askReports(data, `Who worked on ${client.name.toUpperCase()} this week?`);
+  expect(direct).toEqual(askReports(data, "Who worked on it?", { text: "", topic: "client", client }));
+  expect(direct.rows).toEqual(client.contributors);
+  expect(followUp.client?.id).toBe(data.clients.find((c) => c.id)!.id);
+  expect(askReports(data, `Which projects for ${client.name}?`).rows).toEqual(client.projects);
+  for (const q of [`Who worked on ${client.name} last week?`, `Who did not work on ${client.name}?`, "Who worked on Nobody Ltd?"]) {
+    expect(askReports(data, q).text).toContain("I can’t answer");
+  }
+
+  const [a, b] = data.clients.filter((c) => c.id) as [ReportClient, ReportClient];
+  const renamed = (...names: [ReportClient, string][]) => ({ ...data, clients: data.clients.map((c) => ({ ...c, name: names.find(([n]) => n.id === c.id)?.[1] ?? c.name })) });
+  expect(askReports(renamed([a, "Apex Projects"]), "Who worked on Apex Projects?").rows).toEqual(a.contributors);
+  expect(askReports(renamed([a, "Harbor"], [b, "Harbor Studio"]), "Who worked on Harbor Studio?").client?.id).toBe(b.id);
+  expect(askReports(renamed([a, "Port"]), "Who worked on Portside?").text).toContain("I can’t answer");
+  expect(askReports(renamed([a, "It"]), "Who worked on it?").text).toContain("I can’t answer");
+  expect(askReports(renamed([a, "It"]), "Who worked on It?", { text: "", topic: "client", client: b }).client?.id).toBe(a.id);
+  expect(askReports(renamed([a, "MTN"]), "who worked on mtn?").client?.id).toBe(a.id);
 });
 
 it("compares the active subject against the same filtered snapshot and loses it outside the filter", async () => {
