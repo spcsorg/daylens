@@ -166,6 +166,24 @@ test('only a verified work member can start capture, see history and open Settin
   }
 })
 
+test('a sign-in that cannot be saved securely says why, not that the email lacks access', async () => {
+  const d = await launch({ world: 'empty', onboarded: false }, (w) => { w.env.DAYLENS_TEST_WORK_ACCOUNT = '1' })
+  const page = d.window
+  try {
+    await fakeServices(d)
+    await d.app.evaluate(({ safeStorage }) => { safeStorage.encryptString = () => { throw new Error('Keychain locked') } })
+    await sized(d)
+    await page.getByRole('textbox', { name: 'Work email' }).fill(member.email)
+    await page.getByRole('button', { name: 'Continue', exact: true }).click()
+    await page.locator('input[autocomplete="one-time-code"]').fill('424242')
+    await expect(page.getByRole('alert')).toContainText('couldn’t save your sign-in securely')
+    await expect(page.getByRole('alert')).not.toContainText('doesn’t have access')
+    expect(existsSync(path.join(d.world.shell, 'Enterprise', 'work-session'))).toBe(false)
+  } finally {
+    await close(d)
+  }
+})
+
 test('Account shows the failed upload, then retries the same attributed work automatically', async () => {
   const d = await launch({ world: 'bakery' }, (w) => {
     w.env.DAYLENS_TEST_WORK_ACCOUNT = '1'

@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict'
+import { mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
 import { test } from 'node:test'
 import { createWorkEmail, WorkEmailError } from '../../app/main/workEmail.ts'
+import { keyStore, type KeyStore } from '../../retrieval/apiKey.ts'
 import type { WorkMember, WorkPage } from '../../app/shared/onboarding.ts'
 
 const publishableKey = 'pk_test_' + Buffer.from('clerk.example.com$').toString('base64url')
@@ -15,9 +19,9 @@ function signIn(response: unknown, token: string) {
   return Response.json({ response }, { headers: { Authorization: token } })
 }
 
-function fixture() {
+function fixture(custom?: KeyStore) {
   let saved: string | null = null
-  const vault = { load: () => saved, save: (value: string) => { saved = value }, clear: () => { saved = null } }
+  const vault = custom ?? { load: () => saved, save: (value: string) => { saved = value }, clear: () => { saved = null } }
   const calls: Request[] = []
   const replies = [signIn(start, 'Bearer first'), signIn(ready, 'second')]
   const fetcher: typeof fetch = async (input, init) => {
@@ -210,4 +214,23 @@ test('revoked membership clears saved credentials and network failure cannot pre
   vault.save(saved)
   await client().signOut()
   assert.equal(vault.load(), null)
+})
+
+test('a session that cannot be saved securely says so instead of refusing the work email', async () => {
+  const cipher = (backend: string) => ({
+    isEncryptionAvailable: () => backend !== 'basic_text',
+    getSelectedStorageBackend: () => backend,
+    encryptString: (plain: string) => Buffer.from(plain),
+    decryptString: (encrypted: Buffer) => encrypted.toString(),
+  })
+  const file = path.join(mkdtempSync(path.join(tmpdir(), 'daylens-work-')), 'work-session')
+  const failing: KeyStore = { load: () => null, save: () => { throw new Error('Keychain locked') }, clear() {} }
+  for (const vault of [keyStore(file, cipher('basic_text'), 'linux'), failing]) {
+    const { client, replies } = fixture(vault)
+    const auth = client()
+    await auth.send(member.email)
+    replies.push(signIn(complete, 'third'), Response.json({ jwt: 'short-lived' }), Response.json(member))
+    await assert.rejects(auth.verify('123456'), fails('storage'))
+    assert.equal(vault.load(), null)
+  }
 })

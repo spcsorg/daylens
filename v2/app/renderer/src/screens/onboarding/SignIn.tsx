@@ -14,6 +14,8 @@ function signInError(reason: unknown) {
       return WRONG_CODE
     case 'denied':
       return 'This work email doesn’t have access to Daylens. Ask your admin for access.'
+    case 'storage':
+      return 'Daylens couldn’t save your sign-in securely on this computer. Unlock or start the system keychain or keyring (GNOME Keyring or KWallet on Linux), then try again. If it keeps failing, contact your admin.'
     case 'local-dashboard':
       return 'Start Daylens Dashboard on this computer, then restart Daylens Enterprise. If you still can’t sign in, contact your admin.'
     case 'configuration':

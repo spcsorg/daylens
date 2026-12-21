@@ -4,7 +4,7 @@ import type { SyncConfig, SyncPayload, TimesheetDue } from '../shared/desktopSyn
 import { workPages, workServer, type WorkMember, type WorkPage } from '../shared/onboarding.ts'
 
 export type { WorkMember }
-type Reason = 'wrong' | 'expired' | 'network' | 'denied'
+type Reason = 'wrong' | 'expired' | 'network' | 'denied' | 'storage'
 
 export class WorkEmailError extends Error {
   readonly code: Reason
@@ -118,7 +118,7 @@ export function createWorkEmail({ publishableKey, server, vault, fetch: request 
     try {
       vault.save(JSON.stringify({ ...client, issuer, me }))
     } catch {
-      throw new WorkEmailError('denied')
+      throw new WorkEmailError('storage')
     }
     // Hand off only the sign-in or resume token. Each sync request still verifies membership on the server.
     if (typeof expected !== 'object') firstSync = { orgId: member.orgId, memberId: member.memberId, jwt, minted }
