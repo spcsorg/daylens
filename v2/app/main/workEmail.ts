@@ -88,8 +88,13 @@ export function createWorkEmail({ publishableKey, server, vault, fetch: request 
   }
 
   function load(): Session | null {
+    let raw: string | null
     try {
-      const raw = vault.load()
+      raw = vault.load()
+    } catch {
+      throw new WorkEmailError('storage')
+    }
+    try {
       if (raw === null) return null
       const saved = JSON.parse(raw)
       requireValid(saved.issuer === issuer && saved.me === me && text(saved.token) && text(saved.session))
@@ -168,7 +173,7 @@ export function createWorkEmail({ publishableKey, server, vault, fetch: request 
         const client = load()
         return client ? (await authorize(client, id)).member : null
       } catch (e) {
-        if (id === generation && !(e instanceof WorkEmailError && e.code === 'network')) clear()
+        if (id === generation && !(e instanceof WorkEmailError && (e.code === 'network' || e.code === 'storage'))) clear()
         throw e
       }
     },

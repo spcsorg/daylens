@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync } from 'node:fs'
+import { existsSync, mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
@@ -233,4 +233,31 @@ test('a session that cannot be saved securely says so instead of refusing the wo
     await assert.rejects(auth.verify('123456'), fails('storage'))
     assert.equal(vault.load(), null)
   }
+})
+
+test('a saved session that secure storage cannot read right now is kept, and says so instead of ending the session', async () => {
+  let backend = 'gnome_libsecret'
+  const cipher = {
+    isEncryptionAvailable: () => true,
+    getSelectedStorageBackend: () => backend,
+    encryptString: (plain: string) => Buffer.from(plain),
+    decryptString: (encrypted: Buffer) => encrypted.toString(),
+  }
+  const file = path.join(mkdtempSync(path.join(tmpdir(), 'daylens-work-')), 'work-session')
+  const vault = keyStore(file, cipher, 'linux')
+  const { client, replies } = fixture(vault)
+  const auth = client()
+  await auth.send(member.email)
+  replies.push(signIn(complete, 'third'), Response.json({ jwt: 'short-lived' }), Response.json(member))
+  const verified = await auth.verify('123456')
+
+  backend = 'basic_text'
+  await assert.rejects(client().resume(), fails('storage'))
+  assert.ok(existsSync(file))
+  await assert.rejects(client().sync(verified).config(new AbortController().signal), fails('storage'))
+  assert.ok(existsSync(file))
+
+  backend = 'gnome_libsecret'
+  replies.push(Response.json({ jwt: 'fresh' }), Response.json(member))
+  assert.deepEqual(await client().resume(), member)
 })

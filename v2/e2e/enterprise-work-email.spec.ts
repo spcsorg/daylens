@@ -176,7 +176,7 @@ test('a sign-in that cannot be saved securely says why, not that the email lacks
     await page.getByRole('textbox', { name: 'Work email' }).fill(member.email)
     await page.getByRole('button', { name: 'Continue', exact: true }).click()
     await page.locator('input[autocomplete="one-time-code"]').fill('424242')
-    await expect(page.getByRole('alert')).toContainText('couldn’t save your sign-in securely')
+    await expect(page.getByRole('alert')).toContainText('couldn’t save or read your sign-in securely')
     await expect(page.getByRole('alert')).not.toContainText('doesn’t have access')
     expect(existsSync(path.join(d.world.shell, 'Enterprise', 'work-session'))).toBe(false)
   } finally {
