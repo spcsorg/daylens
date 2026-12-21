@@ -8,7 +8,7 @@ import { Button, Toggle } from '../../ui/controls.tsx'
 import { EnterpriseIcon, type EnterpriseIconName } from '../../ui/Icon.tsx'
 import { Popover, useToast } from '../../ui/overlays.tsx'
 import { errorText, pauseText } from '../../ui/status.tsx'
-import { AiTab, SentToAi } from './AiTab.tsx'
+import { AiTab, SentToAi, TERMS_URL, useOpenPage, WORK_PRIVACY_URL } from './AiTab.tsx'
 import { SETTINGS_COPY as COPY, WHAT_GOES_TO_AI } from './copy.ts'
 import { KeepHistory, NeverRecord } from './RecordingTab.tsx'
 import '../../styles/enterprise.css'
@@ -258,6 +258,8 @@ function Account({ work }: { work: ShellState['workAccount'] }) {
   const member = work?.member
   const toast = useToast()
   const [busy, setBusy] = useState(false)
+  const openPrivacy = useOpenPage(WORK_PRIVACY_URL, 'the privacy policy')
+  const openTerms = useOpenPage(TERMS_URL, 'the terms')
   const signOut = async () => {
     setBusy(true)
     const result = await act({ a: 'work_sign_out' }).catch(() => null)
@@ -275,6 +277,12 @@ function Account({ work }: { work: ShellState['workAccount'] }) {
       </Line>
       <Line label="Your activity" detail={work ? COPY.activitySynced : COPY.activityLocal} />
       {work?.sync && <Line label="Sync" detail={syncText(work.sync)} />}
+      <Line label="Privacy policy" detail="What Daylens records on this computer, what your firm’s server holds and who can see it.">
+        <Button onClick={openPrivacy}>Read</Button>
+      </Line>
+      <Line label="Terms">
+        <Button onClick={openTerms}>Read</Button>
+      </Line>
       <div className="ent-sent">
         <SentToAi />
       </div>

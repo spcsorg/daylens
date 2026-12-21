@@ -180,6 +180,10 @@ export function WorkEmail() {
             Continue
           </button>
         </div>
+        <div className="wl-legal">
+          <a href="https://christian-tonny.dev/daylens/terms" target="_blank" rel="noreferrer">Terms</a>
+          <a href="https://christian-tonny.dev/daylens/work-privacy" target="_blank" rel="noreferrer">Privacy policy</a>
+        </div>
         {checking && (
           <div className="wl-code-links">
             <button type="button" disabled={!!busy || seconds > 0} onClick={() => void submit()}>

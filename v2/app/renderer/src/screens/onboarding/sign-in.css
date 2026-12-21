@@ -145,6 +145,23 @@
   color: var(--action);
 }
 
+.wl-legal {
+  display: flex;
+  gap: 16px;
+  font: 500 13px/18px var(--sans);
+  color: var(--action);
+}
+
+.wl-legal a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.wl-legal button:hover,
+.wl-legal a:hover {
+  text-decoration: underline;
+}
+
 .wl-code-links button:disabled {
   color: var(--muted);
 }

@@ -1,14 +1,14 @@
 # Daylens for work: privacy policy
 
-**Draft, not published, for the owner to edit.** Written from what the code does today ([Privacy and security](../privacy-and-security.md) is the source). Text in [square brackets] is for the owner to fill in or decide. This is not legal advice; have it reviewed before publishing.
+**Draft for the owner's approval, not published.** Written from what the code does today ([Privacy and security](../privacy-and-security.md) is the source). The same text is the page at christian-tonny.dev/daylens/work-privacy once approved. This is not legal advice; have it reviewed before publishing.
 
-Last updated: [date]
+Last updated: 21 December 2026
 
 ## Who this covers
 
 This policy is for people whose employer or firm uses Daylens for work (Daylens Enterprise): the people who install the desktop app and sign in with a work email, and the owners, admins and approvers who use the Daylens dashboard on the web.
 
-Your firm decides to use Daylens, chooses its settings and decides who can see what. For the information your firm's Daylens server holds, your firm is responsible for how it is used, and [Daylens operator name] runs the service for it. Firms are expected to tell their staff that they use Daylens. Questions about your firm's use go to your firm first; you can also reach us at [contact email].
+Your firm decides to use Daylens, chooses its settings and decides who can see what. For the information your firm's Daylens server holds, your firm is responsible for how it is used, and Christian Tonny, who runs Daylens, runs the service for it. Firms are expected to tell their staff that they use Daylens. Questions about your firm's use go to your firm first; you can also reach us at hello@christian-tonny.dev.
 
 The personal Daylens app has its own policy at https://christian-tonny.dev/daylens/privacy.
 
@@ -68,10 +68,10 @@ Work sign-in uses a one-time code sent to your work email, through Clerk, our si
 | Service | What it receives | When |
 | --- | --- | --- |
 | Clerk | Your work email, sign-in codes and session | When your firm adds you, at sign-in, and each time the app or dashboard checks your session |
-| [Hosting provider and region] | Everything your firm's server stores, described above | While your firm uses Daylens |
+| Railway (the dashboard, in Amsterdam, Netherlands) and Neon (the database, in Frankfurt, Germany) | Everything your firm's server stores, described above | While your firm uses Daylens |
 | Your firm's Odoo | For each approved timesheet line: date, hours, description, project and employee, plus your work email and the project codes used to find them in Odoo | When an admin sends an approved week to Odoo, if your firm connected Odoo |
-| PostHog | Product milestones and Ask token counts and cost, with temporary random IDs, and the connection's IP address. No names, accounts, work records, questions, answers or addresses | Off unless turned on for your firm's deployment [owner: who decides] |
-| Sentry | A fixed failure category, severity, a random ID, the time, the app version and why a process exited, and the connection's IP address. No error text or work content | Off unless turned on for your firm's deployment [owner: who decides] |
+| PostHog | Product milestones and Ask token counts and cost, with temporary random IDs, and the connection's IP address. No names, accounts, work records, questions, answers or addresses | We turn it on or off for each firm's deployment and say so in the firm's agreement. It is on for the Andersen pilot, in PostHog's EU region, with the connection's address discarded |
+| Sentry | A fixed failure category, severity, a random ID, the time, the app version and why a process exited, and the connection's IP address. No error text or work content | We turn it on or off for each firm's deployment and say so in the firm's agreement. It is on for the Andersen pilot, with Sentry set not to store the connection's address |
 
 We don't sell your information, and we don't use it for advertising.
 
@@ -82,24 +82,24 @@ We don't sell your information, and we don't use it for advertising.
 - Your name, work email, title, role and teams, your firm's clients and projects, recorded leave, devices, deletion markers and the rest of the audit log: as long as your firm uses Daylens, including after you're deactivated.
 - On your computer: as long as you choose in Settings. You can also delete an app's or a site's activity from your record.
 
-Your firm's owners set the activity and timesheet limits in the dashboard's Settings. Older data is deleted by a daily clean-up on the server. [Owner to confirm the clean-up is scheduled before publishing.]
+Your firm's owners set the activity and timesheet limits in the dashboard's Settings. Older data is deleted by a daily clean-up on the server.
 
-When a firm asks, its data is deleted from the live database and its people's sign-in accounts are removed. Backups taken before keep it until they expire [owner: backup retention period].
+When a firm asks, its data is deleted from the live database and its people's sign-in accounts are removed. Backups taken before keep it until they expire, which is within 7 days.
 
 ## Security
 
-Each firm's data is kept apart. Every read on the server is filtered to the signed-in person's firm and scope, and the database checks the same rules again. Your firm's Odoo API key is stored encrypted and can't be read back by any page. [Encryption in transit and at rest on the hosting provider: owner to confirm.]
+Each firm's data is kept apart. Every read on the server is filtered to the signed-in person's firm and scope, and the database checks the same rules again. Your firm's Odoo API key is stored encrypted and can't be read back by any page. Everything is sent over HTTPS, and the database host encrypts what it stores.
 
 ## Your choices and rights
 
 - Pause recording, exclude apps and sites, choose how long your computer keeps its record, and delete an app's or a site's activity in the desktop app.
 - Sign out to stop sending anything to your firm.
-- To see, correct or delete what your firm holds, ask your firm. [Where applicable law gives you further rights, such as under Rwanda's Law No 058/2021 on personal data protection: owner to add how to exercise them and how to complain to the supervisory authority.]
+- To see, correct or delete what your firm holds, ask your firm. Rwanda's Law No 058/2021 on the protection of personal data and privacy gives you rights over your personal data, such as to see it, correct it and have it deleted. Write to hello@christian-tonny.dev and we will answer within one month. If you are not satisfied, you can complain to Rwanda's National Cyber Security Authority.
 
 ## Changes
 
-We'll update this page when Daylens changes what it records or sends, and change the date at the top. [How firms and staff are told about material changes: owner to decide.]
+We'll update this page when Daylens changes what it records or sends, and change the date at the top. For a change that matters, we email your firm's owners before it applies, and they are expected to tell their staff.
 
 ## Contact
 
-[Operator name, address and contact email.]
+Christian Tonny, Kigali, Rwanda. hello@christian-tonny.dev.

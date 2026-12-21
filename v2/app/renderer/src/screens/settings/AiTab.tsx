@@ -14,15 +14,20 @@ import './ai.css'
 const KEYS_URL = 'https://console.anthropic.com/settings/keys'
 
 const PRIVACY_URL = 'https://christian-tonny.dev/daylens/privacy'
+export const WORK_PRIVACY_URL = 'https://christian-tonny.dev/daylens/work-privacy'
+export const TERMS_URL = 'https://christian-tonny.dev/daylens/terms'
 
-/** Opens the published privacy policy in the browser, and says so when it can't. Onboarding and Settings link to it. */
-export function useOpenPrivacy(): () => void {
+/** Opens a published page in the browser, and says so when it can't. */
+export function useOpenPage(url: string, what: string): () => void {
   const toast = useToast()
   return () =>
-    void act({ a: 'open_url', url: PRIVACY_URL })
+    void act({ a: 'open_url', url })
       .catch(() => null)
-      .then((r) => r?.ok || toast({ text: 'Daylens couldn’t open the privacy policy. Try again.', error: true }))
+      .then((r) => r?.ok || toast({ text: `Daylens couldn’t open ${what}. Try again.`, error: true }))
 }
+
+/** The personal privacy policy, linked from onboarding and Settings. */
+export const useOpenPrivacy = () => useOpenPage(PRIVACY_URL, 'the privacy policy')
 
 const SENT_TO: Record<string, string> = { 'claude-cli': 'Claude', codex: 'ChatGPT', anthropic: 'Anthropic API' }
 

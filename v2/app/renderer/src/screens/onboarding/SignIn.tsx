@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { Button } from '../../ui/controls.tsx'
+import { TERMS_URL, useOpenPage, WORK_PRIVACY_URL } from '../settings/AiTab.tsx'
 import { resendIn, WRONG_CODE } from './copy.ts'
 import type { WelcomeAuth } from './Welcome.tsx'
 import './sign-in.css'
@@ -44,6 +45,8 @@ export function SignIn({ auth, onVerified }: { auth: WelcomeAuth; onVerified: ()
   const field = useRef<HTMLInputElement>(null)
   const [cursor, setCursor] = useState(0)
   const [clearing, setClearing] = useState(false)
+  const openTerms = useOpenPage(TERMS_URL, 'the terms')
+  const openPrivacy = useOpenPage(WORK_PRIVACY_URL, 'the privacy policy')
   // Typing over a wrong code starts a new attempt, so each digit typed rises into its box, even one that was already there.
   const [attempt, setAttempt] = useState(0)
   const hold = useRef<ReturnType<typeof setTimeout>>(undefined)
@@ -205,6 +208,14 @@ export function SignIn({ auth, onVerified }: { auth: WelcomeAuth; onVerified: ()
         <Button type="submit" kind="primary" className="wl-continue" loading={busy === (checking ? 'verify' : 'send')} disabled={missingConfig || !!busy || (checking && code.length !== 6)}>
           Continue
         </Button>
+      </div>
+      <div className="wl-legal">
+        <button type="button" onClick={openTerms}>
+          Terms
+        </button>
+        <button type="button" onClick={openPrivacy}>
+          Privacy policy
+        </button>
       </div>
       {checking && (
         <div className="wl-code-links">

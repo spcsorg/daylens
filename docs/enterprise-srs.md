@@ -23,6 +23,8 @@ The session is kept in the computer’s secure storage: the Keychain on macOS, D
 
 Set `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` for both the web server and desktop build, `CLERK_SECRET_KEY` on the server only, and `DAYLENS_WEB_URL` to the web app’s HTTPS origin for the build. The build reads its two public values from the environment or `v2/web/.env.local` and packages only the public key and origin.
 
+Sign-in on the desktop and the web, and Account on the desktop, link the terms and the work privacy policy, published by `apps/site` at `christian-tonny.dev/daylens/terms` and `/work-privacy`. Their text is in `docs/drafts/` until the owner approves it.
+
 The isolated source test uses invented members and simulated Clerk and server responses. It checks access, recording and sign-out. Live email delivery and the deployed Clerk configuration need a separate check.
 
 When the app starts with a saved sign-in and the server no longer matches it to an active member (the firm deactivated or removed them), the sign-in screen says at once: “Your access to Daylens was removed. If that’s a mistake, ask your firm’s admin to restore it.” A session that has only lapsed (Clerk no longer accepts it) says “Sign in again to continue.” A new sign-in with an address the firm never added says the email doesn’t have access: the server can’t tell never added from removed, and the person has no earlier access to lose.

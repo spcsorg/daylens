@@ -1,10 +1,10 @@
 # Daylens terms of use
 
-**Draft, not published, for the owner to edit.** Written from what Daylens does today ([Privacy and security](../privacy-and-security.md) is the source). Text in [square brackets] is for the owner to fill in or decide. This is not legal advice; have it reviewed before publishing.
+**Draft for the owner's approval, not published.** Written from what Daylens does today ([Privacy and security](../privacy-and-security.md) is the source). The same text is the page at christian-tonny.dev/daylens/terms once approved. This is not legal advice; have it reviewed before publishing.
 
-Last updated: [date]
+Last updated: 21 December 2026
 
-These terms are between you and [Daylens operator name] ("we"). By installing or using Daylens you agree to them. If you use Daylens through your employer or firm, your firm's agreement with us also applies, and where the two differ, it wins.
+These terms are between you and Christian Tonny, Kigali, Rwanda ("we"). By installing or using Daylens you agree to them. If you use Daylens through your employer or firm, your firm's agreement with us also applies, and where the two differ, it wins.
 
 ## What Daylens is
 
@@ -13,11 +13,11 @@ Daylens is an app for your computer that records what you work on, so you can fi
 - **Daylens**, the personal app. Your record stays on your computer.
 - **Daylens for work**, for firms. The desktop app also sends work blocks to your firm's Daylens server, and the firm's owners and admins use a dashboard on the web for hours, timesheets, leave and reports.
 
-What each one records and sends is set out in the [privacy policy](https://christian-tonny.dev/daylens/privacy), and for work use in the [work privacy policy] ([address once published]).
+What each one records and sends is set out in the [privacy policy](https://christian-tonny.dev/daylens/privacy), and for work use in the [work privacy policy](https://christian-tonny.dev/daylens/work-privacy).
 
 ## Beta
 
-Daylens is in beta. Features change, some aren't finished, and things can break. Keep anything you can't afford to lose somewhere else as well. [Whether the beta is free, and for how long: owner to decide.] There is no billing in the beta, and we'll tell you before anything costs money.
+Daylens is in beta. Features change, some aren't finished, and things can break. Keep anything you can't afford to lose somewhere else as well. The beta is free for firms in the pilot, at least until the general launch planned for 26 January 2027. There is no billing in the beta, and we'll give you 30 days' notice before anything costs money.
 
 ## Your account
 
@@ -52,7 +52,7 @@ Don't use Daylens to:
 
 ## Our software
 
-Daylens's source code is published under the MIT License, which lets you use, copy and change the code on its terms. These terms cover the apps and the service we run: the builds we publish, the work dashboard and its servers. [Whether builds and the hosted service carry anything beyond the MIT License: owner to decide.]
+Daylens's source code is published under the MIT License, which lets you use, copy and change the code on its terms. These terms cover the apps and the service we run: the builds we publish, the work dashboard and its servers. The builds carry nothing beyond the MIT License. The hosted service is provided under these terms and your firm's agreement.
 
 ## Changes and ending
 
@@ -67,12 +67,12 @@ Daylens is provided as it is, without warranties of any kind, to the extent the 
 
 ## Liability
 
-To the extent the law allows, we aren't liable for indirect or consequential losses, or for lost data, profits or business, arising from your use of Daylens. [Cap on liability: owner to decide.] Nothing in these terms limits liability that can't be limited by law.
+To the extent the law allows, we aren't liable for indirect or consequential losses, or for lost data, profits or business, arising from your use of Daylens. Our total liability for any claim is limited to what your firm paid us for Daylens in the 12 months before it, or USD 100 if it paid nothing. Nothing in these terms limits liability that can't be limited by law.
 
 ## Law
 
-[Governing law and courts, for example the laws of Rwanda and the courts of Kigali: owner to decide.]
+These terms are governed by the laws of Rwanda, and the courts of Kigali decide any dispute about them.
 
 ## Contact
 
-[Operator name, address and contact email.]
+Christian Tonny, Kigali, Rwanda. hello@christian-tonny.dev.

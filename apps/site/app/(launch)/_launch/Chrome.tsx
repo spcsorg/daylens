@@ -22,6 +22,8 @@ export function Footer() {
       <span>{COPY.copyright}</span>
       <nav aria-label="Footer">
         <a href={route("/privacy")}>Privacy</a>
+        <a href={route("/work-privacy")}>Work privacy</a>
+        <a href={route("/terms")}>Terms</a>
         <a href={route("/devlog")}>Devlog</a>
         <a href={route("/press")}>Press</a>
         <a href={GITHUB_URL}>GitHub</a>

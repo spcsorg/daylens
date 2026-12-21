@@ -43,7 +43,8 @@ export default function PrivacyPage() {
           </p>
           <p className="lx-doc-meta">
             Last updated {UPDATED}. This policy covers Daylens 2: the desktop app for Windows and macOS, the Daylens
-            browser extension, and this website.
+            browser extension, and this website. If you use Daylens through your employer&rsquo;s work account, the{" "}
+            <a href={route("/work-privacy")}>work privacy policy</a> applies, because your firm&rsquo;s server holds your work blocks.
           </p>
         </header>
 
