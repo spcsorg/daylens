@@ -4,7 +4,7 @@ import { appDb, type Tx } from "./db/client";
 import { assignments as a, blocks as b, clients as c, clientAssignments, dailyRollups, devices, projects as p, teamMembers, timesheets } from "./db/schema";
 import { owesTimesheet, type Org } from "./domain/model";
 import { rollupDay, type Policy } from "./domain/rollup";
-import { addDays, datesBetween, dayStart, DAY_MS, localDate, mondayOf, timesheetDue } from "./domain/time";
+import { addDays, datesBetween, dayStart, DAY_MS, localDate, mondayOf, monthsBefore, timesheetDue } from "./domain/time";
 
 type Scope = { orgId: string; memberId: string };
 type Block = Pick<typeof b.$inferSelect, "id" | "revision" | "kind" | "label" | "summary" | "app" | "clientId" | "projectId" | "confidence" | "deleted"> & {
@@ -92,7 +92,7 @@ async function recount(tx: Tx, { orgId, memberId }: Scope, policy: Policy, chang
   for (let i = 0; i < rows.length; i += 1000) await tx.insert(dailyRollups).values(rows.slice(i, i + 1000));
 }
 
-async function upload(tx: Tx, { orgId, memberId }: Scope, policy: Policy, batch: Batch) {
+async function upload(tx: Tx, { orgId, memberId }: Scope, policy: Policy, retention: Org["retention"], batch: Batch) {
   const { platform, appVersion } = batch;
   const deviceId = batch.deviceId.toLowerCase();
   const heartbeat = { platform, appVersion, lastSeenAt: new Date(Date.now()) };
@@ -100,10 +100,14 @@ async function upload(tx: Tx, { orgId, memberId }: Scope, policy: Policy, batch:
     target: devices.id, set: heartbeat, setWhere: and(eq(devices.orgId, orgId), eq(devices.memberId, memberId)),
   }).returning({ id: devices.id });
   if (!device) throw new SyncError("invalid_batch");
-  if (!batch.blocks.length) return;
+  // Dropped, not refused: the desktop reads any refusal as access denied.
+  const now = Date.now();
+  const kept = dayStart(monthsBefore(localDate(now, policy.timeZone), retention.activityMonths), policy.timeZone);
+  const blocks = batch.blocks.filter((x) => x.deleted || (x.endMs > kept && x.startMs <= now + DAY_MS));
+  if (!blocks.length) return;
 
   const latest = new Map<string, Block>();
-  for (const block of batch.blocks) {
+  for (const block of blocks) {
     // Desktop IDs may contain activity timestamps. Keep only a device-specific digest on the server.
     const id = createHash("sha256").update(deviceId).update(block.id).digest("hex");
     if ((latest.get(id)?.revision ?? -1) < block.revision) latest.set(id, block);
@@ -143,14 +147,14 @@ export async function desktopSync(scope: Scope, input?: unknown) {
   if (input !== undefined && !validBatch(input)) throw new SyncError("invalid_batch");
   return appDb().transaction(async (tx) => {
     // A policy change rebuilds the same totals. Hold its row for reading and serialize uploads only for this member.
-    const { rows } = await tx.execute<{ policy: Org["policy"] }>(sql`
-      select o.policy from orgs o join members m on m.org_id = o.id
+    const { rows } = await tx.execute<Pick<Org, "policy" | "retention">>(sql`
+      select o.policy, o.retention from orgs o join members m on m.org_id = o.id
       where o.id = ${scope.orgId} and m.id = ${scope.memberId} and m.status = 'active'
       ${input ? sql`for share of o for no key update of m` : sql``}`);
     if (!rows[0]) throw new SyncError("denied");
-    const { policy } = rows[0];
+    const { policy, retention } = rows[0];
     if (!input) return { ...(await catalog(tx, scope, policy.timeZone)), timesheet: await reminder(tx, scope, policy) };
-    await upload(tx, scope, policy, input);
+    await upload(tx, scope, policy, retention, input);
     return { ok: true };
   });
 }
