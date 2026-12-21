@@ -8,7 +8,7 @@ export const SUGGESTIONS = ['What did I do this morning?', 'What did I work on y
 // The card in place of an answer while no AI is set up.
 export const NO_KEY = {
   title: 'Add an Anthropic API key to get written answers.',
-  detail: 'Anthropic gets your question and only the hours it needs.',
+  detail: 'Anthropic gets your question, the earlier chat and only the hours it needs.',
 }
 
 /** A found hour's time: its day and hour, then the hour alone while the next hours stay on that day ("Mon 3 Mar · 1 PM", "2 PM"). */

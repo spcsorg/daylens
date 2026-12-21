@@ -1,29 +1,39 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Icon } from "./Icon";
 import { ToastView, useToast } from "./controls";
 
 type Format = "xlsx" | "csv" | "pdf";
 
-/** One Export button with a menu of formats for the table on screen, with the same filters. A failed export says so instead of saving an error page. */
+/**
+ * One Export button that discloses a list of formats for the table on screen, with the same filters. Escape closes the list
+ * and returns focus to the button. A failed export says so instead of saving an error page.
+ */
 export function ExportButtons({ table, params, disabled }: { table: "people" | "timesheets" | "attendance" | "audit"; params: Record<string, string | undefined>; disabled?: boolean }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  const list = useId();
   const [toast, notify] = useToast();
   const query = new URLSearchParams(Object.entries(params).filter((e): e is [string, string] => !!e[1]));
 
   useEffect(() => {
     if (!open) return;
-    const close = (e: MouseEvent | KeyboardEvent) => {
-      if (e instanceof KeyboardEvent ? e.key === "Escape" : !ref.current?.contains(e.target as Node)) setOpen(false);
+    const outside = (e: MouseEvent) => {
+      if (!ref.current?.contains(e.target as Node)) setOpen(false);
     };
-    document.addEventListener("mousedown", close);
-    document.addEventListener("keydown", close);
+    const escape = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      setOpen(false);
+      button.current?.focus();
+    };
+    document.addEventListener("mousedown", outside);
+    document.addEventListener("keydown", escape);
     return () => {
-      document.removeEventListener("mousedown", close);
-      document.removeEventListener("keydown", close);
+      document.removeEventListener("mousedown", outside);
+      document.removeEventListener("keydown", escape);
     };
   }, [open]);
 
@@ -55,19 +65,19 @@ export function ExportButtons({ table, params, disabled }: { table: "people" | "
     : [["Excel", "xlsx"], ["CSV", "csv"]];
   return (
     <div className="filter-wrap" ref={ref}>
-      <button type="button" className="btn secondary small" disabled={disabled || !!busy} aria-busy={!!busy} aria-expanded={open} onClick={() => setOpen(!open)}>
+      <button ref={button} type="button" className="btn secondary small" disabled={disabled || !!busy} aria-busy={!!busy} aria-expanded={open} aria-controls={list} onClick={() => setOpen(!open)}>
         <Icon name="download" />
         Export
       </button>
-      {open && (
-        <div className="popover export-menu" role="menu">
-          {choices.map(([label, format, sheet]) => (
-            <button key={label} type="button" className="menu-item" role="menuitem" onClick={() => save(format, sheet)}>
+      <ul id={list} className="popover export-menu" hidden={!open}>
+        {choices.map(([label, format, sheet]) => (
+          <li key={label}>
+            <button type="button" className="menu-item" onClick={() => save(format, sheet)}>
               {label}
             </button>
-          ))}
-        </div>
-      )}
+          </li>
+        ))}
+      </ul>
       <ToastView toast={toast} />
     </div>
   );

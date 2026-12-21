@@ -110,12 +110,13 @@ function Profile({ member, paused, onSettings, onTimesheet }: ProfileProps & { o
             </span>
           </div>
           <hr />
-          <button type="button" role="menuitem" className="rail-menu-item" autoFocus onClick={() => choose('pause')}>
+          <button type="button" role="menuitem" className="rail-menu-item" onClick={() => choose('pause')}>
             {paused ? <EnterpriseIcon name="record" /> : <Icon name="pause" />}
             <span className="grow">{paused ? 'Resume recording' : 'Pause recording'}</span>
           </button>
           <hr />
-          <button type="button" role="menuitem" className="rail-menu-item" onClick={() => choose('account')}>
+          {/* Focus lands on a neutral item, so Enter right after opening can't pause recording. */}
+          <button type="button" role="menuitem" className="rail-menu-item" autoFocus onClick={() => choose('account')}>
             <EnterpriseIcon name="user" />
             <span className="grow">Profile</span>
           </button>

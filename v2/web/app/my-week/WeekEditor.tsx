@@ -15,6 +15,7 @@ export function WeekEditor({ week, current, summary }: { week: MyWeek; current: 
   const [draft, setDraft] = useState<WeekLine[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
+  const [everyDay, setEveryDay] = useState(false);
   const [busy, start] = useTransition();
   const { weekStart, status, projects } = week;
   const lines = draft ?? week.lines;
@@ -48,7 +49,8 @@ export function WeekEditor({ week, current, summary }: { week: MyWeek; current: 
     });
   }
 
-  const days = week.tracked.filter(({ date, seconds }) => seconds > 0 || lines.some((l) => l.date === date) || isoWeekday(date) < 6);
+  // The firm's working days and any day with time; the rest of the week shows on request, so weekend work can be entered.
+  const days = week.tracked.filter(({ date, seconds }) => everyDay || seconds > 0 || lines.some((l) => l.date === date) || week.workingDays.includes(isoWeekday(date)));
 
   return (
     <main>
@@ -70,7 +72,6 @@ export function WeekEditor({ week, current, summary }: { week: MyWeek; current: 
           </div>
         </div>
         {week.reviewNote && <p className="week-note"><b>{status === "rejected" ? "Sent back for changes" : "Reopened for review"}</b>{week.reviewNote}</p>}
-        {summary}
         {editable && unused && <p className="week-sub">No projects are assigned to you this week.</p>}
         {error && <p role="alert" className="notice problem">{error}</p>}
         <fieldset disabled={busy}>
@@ -84,8 +85,8 @@ export function WeekEditor({ week, current, summary }: { week: MyWeek; current: 
               <Icon name="plus" />Add entry
             </button>;
             if (!rows.length && !seconds) return (
-              <div className="week-empty" key={date} aria-label={day}>
-                <span className="grow">{day}</span>
+              <div className="week-empty" key={date}>
+                <h2 className="grow">{day}</h2>
                 {add || "Nothing yet"}
               </div>
             );
@@ -134,6 +135,9 @@ export function WeekEditor({ week, current, summary }: { week: MyWeek; current: 
               </section>
             );
           })}
+          {editable && days.length < week.tracked.length && (
+            <button type="button" className="btn quiet small week-more" onClick={() => setEveryDay(true)}>Add another day</button>
+          )}
         </fieldset>
         {editable && <div className="week-actions">
           <span className="grow" role="status">{busy ? "Saving…" : draft ? "Unsaved changes" : saved ? "Draft saved" : ""}</span>
@@ -143,6 +147,7 @@ export function WeekEditor({ week, current, summary }: { week: MyWeek; current: 
           </button>
         </div>}
       </form>
+      {summary}
     </main>
   );
 }

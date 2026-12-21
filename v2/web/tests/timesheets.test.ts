@@ -1,7 +1,7 @@
 import { sql } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { AccessError } from "@/lib/data/access";
-import { approveTimesheets, getLateTimesheets, getMe, getTimesheetExport, getTimesheetReview, getTimesheets, rejectTimesheet, reopenTimesheet, ValidationError } from "@/lib/data";
+import { approveTimesheets, getMe, getTimesheetExport, getTimesheetReview, getTimesheets, rejectTimesheet, reopenTimesheet, ValidationError } from "@/lib/data";
 import { getClientSummary } from "@/lib/data/client-summary";
 import { asAdmin } from "@/lib/db/client";
 import { seededDatabase } from "./db";
@@ -106,11 +106,10 @@ describe("the timesheet queue", () => {
 });
 
 describe("late timesheets", () => {
-  it("marks unsent weeks with work in them late once the deadline passes, and counts them in the admin's scope", async () => {
+  it("marks unsent weeks with work in them late once the deadline passes, in the admin's scope", async () => {
     const due = Date.parse("2026-11-27T16:00:00Z"); // Friday 6:00 PM in the sample firm's time zone.
     vi.spyOn(Date, "now").mockReturnValue(due - 60_000);
     expect((await getTimesheets(as("Paul Mwangi"), { weekStart: WEEK }, env.db)).people.filter((p) => p.late)).toEqual([]);
-    expect((await getLateTimesheets(as("Paul Mwangi"), env.db))?.weekStart).toBe("2026-11-16");
 
     vi.mocked(Date.now).mockReturnValue(due + 60_000);
     const owner = await getTimesheets(as("Paul Mwangi"), { weekStart: WEEK }, env.db);
@@ -118,11 +117,9 @@ describe("late timesheets", () => {
     expect(new Set(late.map((p) => p.status))).toEqual(new Set(["draft", "rejected", "missing"]));
     expect(late.every((p) => p.sheet || p.trackedSeconds > 0)).toBe(true);
     expect(owner.people.filter((p) => !p.late && ["draft", "rejected", "missing"].includes(p.status)).every((p) => !p.sheet && p.trackedSeconds === 0)).toBe(true);
-    expect(await getLateTimesheets(as("Paul Mwangi"), env.db)).toEqual({ weekStart: WEEK, count: late.length });
 
     const scoped = (await getTimesheets(as("Diane Ingabire"), { weekStart: WEEK }, env.db)).people.filter((p) => p.late);
     expect(scoped.length).toBeLessThan(late.length);
-    expect(await getLateTimesheets(as("Diane Ingabire"), env.db)).toEqual({ weekStart: WEEK, count: scoped.length });
   });
 });
 

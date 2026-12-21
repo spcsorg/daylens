@@ -5,8 +5,8 @@ import { Icon } from "../../ui/Icon";
 import { Panel, RankedBars } from "../../ui/parts";
 
 /** "276.50 h logged by 40 people so far, 209.25 h of it billable. Lakeside Breweries leads with 74.00 h." */
-export function leadSentence(o: Pick<Overview, "totalSeconds" | "billableSeconds" | "people" | "byClient">, current: boolean) {
-  const people = `${o.people} ${o.people === 1 ? "person" : "people"}`;
+export function leadSentence(o: Pick<Overview, "totalSeconds" | "billableSeconds" | "logged" | "byClient">, current: boolean) {
+  const people = `${o.logged} ${o.logged === 1 ? "person" : "people"}`;
   const billable = roundHours(o.billableSeconds) ? `${hrs(o.billableSeconds)} of it billable` : "none of it billable";
   const top = o.byClient.find((c) => c.billable);
   return `${hrs(o.totalSeconds)} logged by ${people}${current ? " so far" : ""}, ${billable}.${top ? ` ${top.name} leads with ${hrs(top.seconds)}.` : ""}`;

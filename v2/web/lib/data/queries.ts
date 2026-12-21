@@ -78,8 +78,10 @@ export function directory(t: Tables, session: Session) {
   const visible = new Set([...assigned.values()].flatMap((ids) => [...ids]));
   const clients = t.clients
     .filter((c) => c.orgId === org.id && !c.archivedAt && (!teamIds || visible.has(c.id)))
-    .map(({ id, name, code, billable }) => ({ id, name, code, billable }))
+    .map(({ id, name }) => ({ id, name }))
     .sort((a, b) => a.name.localeCompare(b.name));
+  // Client tones come from the whole firm's list, so a client looks the same on every screen and to every admin.
+  const firmClients = t.clients.filter((c) => c.orgId === org.id && !c.archivedAt).map(({ id, code, billable }) => ({ id, code, billable }));
   const people = members.map((m) => {
     const ownTeams = teams.filter((x) => joined.get(m.id)?.has(x.id));
     const approver = approvers.find((a) => a.id === m.approverId);
@@ -96,7 +98,7 @@ export function directory(t: Tables, session: Session) {
       clients: clients.filter((c) => assigned.get(m.id)?.has(c.id)),
     };
   });
-  return { orgName: org.name, people, clients, canManage, teams, approvers };
+  return { orgName: org.name, people, clients, firmClients, canManage, teams, approvers };
 }
 
 export type OverviewArgs = Range & { teamId?: string; clientId?: string; projectId?: string; billable?: boolean };
@@ -118,22 +120,14 @@ export function overview(t: Tables, session: Session | null, args: OverviewArgs,
     if (args.clientId && p.clientId !== args.clientId) return false;
     return args.billable === undefined || p.billable === args.billable;
   };
-  const days = datesBetween(args.from, args.to).length;
   const scopedRows = rollups(t, org.id, args, ids);
   const rows = scopedRows.filter(keep);
-  const previous = rollups(t, org.id, { from: addDays(args.from, -days), to: addDays(args.from, -1) }, ids).filter(keep);
   const withProject = rows.filter((r) => r.projectId);
 
   const byClient = new Map<string, number>();
-  const byProject = new Map<string, { seconds: number; people: Set<string> }>();
   for (const r of withProject) {
     const p = projects.get(r.projectId!);
-    if (!p) continue;
-    byClient.set(p.clientId, (byClient.get(p.clientId) ?? 0) + r.seconds);
-    const e = byProject.get(p.id) ?? { seconds: 0, people: new Set<string>() };
-    e.seconds += r.seconds;
-    e.people.add(r.memberId);
-    byProject.set(p.id, e);
+    if (p) byClient.set(p.clientId, (byClient.get(p.clientId) ?? 0) + r.seconds);
   }
 
   const expected = expectedCoreSeconds(org, args, now);
@@ -157,19 +151,12 @@ export function overview(t: Tables, session: Session | null, args: OverviewArgs,
   const recorded = new Set(scopedRows.filter((r) => r.seconds > 0).map((r) => r.memberId));
   const tracked = people.filter((m) => recorded.has(m.id));
 
-  let timesheetsNotIn: number | null = null;
-  if (isWeek(args)) {
-    const sent = new Set(
-      t.timesheets.filter((s) => s.orgId === org.id && s.weekStart === args.from && (s.status === "submitted" || s.status === "approved")).map((s) => s.memberId),
-    );
-    timesheetsNotIn = people.filter((m) => !sent.has(m.id)).length;
-  }
-
   return {
     people: people.length,
     tracked: tracked.length,
+    /** People with time in the period and filters, as opposed to everyone in scope. */
+    logged: new Set(rows.filter((r) => r.seconds > 0).map((r) => r.memberId)).size,
     totalSeconds: sum(rows, (r) => r.seconds),
-    previousTotalSeconds: sum(previous, (r) => r.seconds),
     withProjectSeconds: sum(withProject, (r) => r.seconds),
     billableSeconds: sum(rows, (r) => r.billableSeconds),
     unattributedSeconds: sum(rows.filter((r) => !r.projectId), (r) => r.seconds),
@@ -178,17 +165,8 @@ export function overview(t: Tables, session: Session | null, args: OverviewArgs,
       .filter(([, s]) => s > 0)
       .map(([id, seconds]) => ({ id, name: clients.get(id)?.name ?? "", billable: clients.get(id)?.billable ?? false, seconds }))
       .sort((a, b) => b.seconds - a.seconds),
-    byProject: [...byProject]
-      .filter(([, e]) => e.seconds > 0)
-      .map(([id, e]) => ({ id, ...projectLabel(t, id), seconds: e.seconds, people: e.people.size }))
-      .sort((a, b) => b.seconds - a.seconds),
-    byDay: datesBetween(args.from, args.to).map((date) => {
-      const day = rows.filter((r) => r.date === date);
-      return { date, seconds: sum(day, (r) => r.seconds), billableSeconds: sum(day, (r) => r.billableSeconds) };
-    }),
     active: active.slice(0, 9),
     activeCount: active.length,
-    timesheetsNotIn,
   };
 }
 

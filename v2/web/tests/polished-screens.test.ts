@@ -39,10 +39,11 @@ it("titles the timesheet queue Approvals and labels the grid by client and proje
   expect(html).toContain("due Friday 25 December, 6 PM");
 });
 
-it("exports from one Export button with a menu, not a button per format", () => {
+it("exports from one Export button that discloses a plain list of formats, not a menu", () => {
   const html = render(ExportButtons, { table: "timesheets", params: {} });
-  expect(html).toContain(">Export</button>");
-  expect(html).not.toMatch(/>(Excel|CSV|PDF)</);
+  expect(html).toMatch(/aria-expanded="false" aria-controls="[^"]+">.*Export<\/button>/);
+  expect(html).toMatch(/<ul id="[^"]+" class="popover export-menu" hidden="">/);
+  expect(html).not.toMatch(/role="menu/);
 });
 
 it("explains the attendance shades in the legend and says plainly when a team has no one", () => {
@@ -64,10 +65,10 @@ it("names the person in the directory drawer instead of he or she", () => {
     sample: false,
     data: {
       orgName: "Kivu Advisory", canManage: true, teams: [{ id: "a", name: "Audit" }], approvers: [],
-      clients: [{ id: "c1", name: "Fern Books", code: "FERN", billable: true }],
+      clients: [{ id: "c1", name: "Fern Books" }], firmClients: [{ id: "c1", code: "FERN", billable: true }],
       people: [{
         id: "m1", name: "Alice Uwase", email: "alice@example.com", role: "Employee", teams: ["Audit"], teamIds: ["a"],
-        editable: true, approver: null, approverId: null, clients: [{ id: "c1", name: "Fern Books", code: "FERN", billable: true }],
+        editable: true, approver: null, approverId: null, clients: [{ id: "c1", name: "Fern Books" }],
       }],
     },
   });
@@ -78,20 +79,35 @@ it("names the person in the directory drawer instead of he or she", () => {
   expect(html).not.toMatch(/\b(her|his) (timesheets|clients)\b/);
 });
 
+it("tints a client the same in a team's directory as everywhere else in the firm", () => {
+  const fern = { id: "c2", name: "Fern Books" };
+  const html = render(DirectoryScreen, {
+    sample: false,
+    data: {
+      orgName: "Kivu Advisory", canManage: true, teams: [], approvers: [], clients: [fern],
+      firmClients: [{ id: "c1", code: "ASH", billable: true }, { id: "c2", code: "FERN", billable: true }],
+      people: [{ id: "m1", name: "Alice Uwase", email: "alice@example.com", role: "Employee", teams: [], teamIds: [], editable: true, approver: null, approverId: null, clients: [fern] }],
+    },
+  });
+  expect(html).toContain("var(--ent-tint-2)");
+  expect(html).not.toContain("var(--ent-tint-1)");
+});
+
 it("labels the report stats against last week and calls time without a client No client", () => {
   const totals = { seconds: 36000, billableSeconds: 18000, approved: 1, unattributedSeconds: 3600 };
   const html = render(ReportsScreen, {
     now: "2026-12-23", initialAsk: false,
     data: {
-      orgName: "Kivu Advisory", weekStart: "2026-12-21", previousWeekStart: "2026-12-14",
+      orgName: "Kivu Advisory", weekStart: "2026-12-21", previousWeekStart: "2026-12-14", previousThrough: "2026-12-16",
       current: totals, previous: { ...totals, seconds: 7200 }, teams: [], clientOptions: [], people: [],
-      clients: [{ id: null, name: "No client", internal: false, seconds: 3600, previousSeconds: 0, pointSeconds: 0, projects: [], contributors: [] }],
+      clients: [{ id: null, name: "No client", internal: false, seconds: 3600, previousSeconds: 0, projects: [], contributors: [] }],
       attribution: { autoSeconds: 0, correctedSeconds: 0, unattributedSeconds: 0, inferredSeconds: 0, people: [] },
     },
   });
   expect(html).toContain("No client");
   expect(html).not.toContain("Unattributed");
-  expect(html).toContain("Last week 2 h");
+  expect(html).toContain("Same point last week 2 h");
+  expect(html).toContain("Last week 1<");
   expect(html).toContain("Who set the client");
   expect(html).toContain("This week");
   expect(html).toContain(">Export<");
@@ -128,18 +144,24 @@ it("says nothing changed when the audit month is empty", () => {
   expect(render(AuditTab, { view: { rows: [], total: 0 }, month: "December" })).toBe('<p class="empty">Nothing changed in December.</p>');
 });
 
-it("shows a day without time as one row and hides an empty weekend", () => {
+it("shows the firm's working days and any day with time, one quiet button for the rest, and the summary below the editor", () => {
   const html = render(WeekEditor, {
-    current: "2026-12-21", summary: null,
+    current: "2026-12-21", summary: createElement("section", { id: "summary-under-test" }),
     week: {
       name: "Alice Uwase", orgName: "Kivu Advisory", role: "employee", timeZone: "Africa/Kigali", weekStart: "2026-12-21",
       due: Date.parse("2026-12-25T15:00:00Z"), late: false, id: null, version: 0, status: "draft", reviewNote: null, projects: [],
+      workingDays: [1, 2, 3, 4, 6],
       tracked: ["21", "22", "23", "24", "25", "26", "27"].map((d) => ({ date: `2026-12-${d}`, seconds: d === "21" ? 3600 : 0, unassignedSeconds: 0 })),
       lines: [],
     },
   });
   expect(html).toContain("Nothing yet");
   expect(html).toContain("1 h recorded");
-  expect(html).not.toContain("Saturday");
+  expect(html).toMatch(/<div class="week-empty"><h2 class="grow">Saturday/);
+  expect(html).not.toMatch(/class="week-empty"[^>]*aria-label/);
+  expect(html).not.toContain("Friday 25 December</h2>");
+  expect(html).not.toContain("Sunday");
+  expect(html).toContain(">Add another day</button>");
+  expect(html.indexOf("</form>")).toBeLessThan(html.indexOf("summary-under-test"));
   expect(html).not.toContain("Enter hours in quarter-hour steps");
 });

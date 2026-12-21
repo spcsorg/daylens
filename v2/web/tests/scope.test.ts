@@ -58,6 +58,16 @@ describe("rollup totals", () => {
     expect(o.totalSeconds).toBeCloseTo(sum, 6);
     expect(o.byClient.reduce((a, c) => a + c.seconds, 0)).toBeCloseTo(o.withProjectSeconds, 6);
   });
+
+  it("count as logging time only the people with time in the period and filters", () => {
+    const rows = people(t, owner, week, NOW);
+    expect(overview(t, owner, week, NOW).logged).toBe(rows.filter((r) => r.seconds > 0).length);
+    const worked = t.dailyRollups.find((r) => r.projectId && r.date >= week.from && r.date <= week.to)!;
+    const clientId = t.projects.find((p) => p.id === worked.projectId)!.clientId;
+    const one = overview(t, owner, { ...week, clientId }, NOW);
+    expect(one.logged).toBeGreaterThan(0);
+    expect(one.logged).toBeLessThan(one.people);
+  });
 });
 
 describe("the overview average", () => {

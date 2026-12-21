@@ -53,7 +53,7 @@ it("shows direct client assignments separately from project work and keeps each 
   expect(people.find((p) => p.id === grace.id)).toEqual({
     id: grace.id, name: grace.name, email: grace.email, role: "Employee", teams: ["Audit"],
     editable: true, teamIds: [env.tables.teams.find((t) => t.name === "Audit")!.id],
-    approver: expect.any(String), approverId: grace.approverId, clients: [{ id: client, name: "Fern Books", code: expect.any(String), billable: true }],
+    approver: expect.any(String), approverId: grace.approverId, clients: [{ id: client, name: "Fern Books" }],
   });
   expect(people.find((p) => p.name === "Paul Mwangi")?.role).toBe("Admin");
   expect(people.some((p) => p.id === otherOwner)).toBe(false);
@@ -61,11 +61,12 @@ it("shows direct client assignments separately from project work and keeps each 
   const other = await getDirectory({ memberId: otherOwner }, env.db);
   expect(other.orgName).toBe("Other firm");
   expect(other.people.map((p) => p.id)).toEqual([otherOwner]);
-  expect(other.clients).toEqual([{ id: otherClient, name: "Other client", code: expect.any(String), billable: true }]);
+  expect(other.clients).toEqual([{ id: otherClient, name: "Other client" }]);
 });
 
 it("limits a team admin's directory and client assignment rows to the same people", async () => {
-  const { people } = await directory("Diane Ingabire");
+  const { people, firmClients } = await directory("Diane Ingabire");
+  expect(firmClients).toEqual((await directory("Paul Mwangi")).firmClients);
   expect(people.some((p) => p.id === member("Grace Mukamana").id)).toBe(true);
   expect(people.some((p) => p.id === member("Tomás Herrera").id)).toBe(false);
   const rows = await asAdmin(env.db, member("Diane Ingabire").id, (tx) =>

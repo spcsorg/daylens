@@ -20,7 +20,7 @@
 .week-state.approved { color: var(--ent-positive); background: var(--ent-positive-soft); }
 .week-state.rejected { color: var(--ent-negative); background: var(--ent-negative-soft); }
 .my-week button:disabled { opacity: 0.55; cursor: progress; }
-.my-week .digest { font: var(--ent-headline); color: var(--ent-ink); margin-bottom: 24px; }
+.my-week .digest { font: var(--ent-headline); color: var(--ent-ink); margin-top: 32px; }
 .my-week .digest-loading { min-height: 20px; }
 .week-note { margin-bottom: 24px; padding: 12px 16px; border-radius: 10px; background: var(--ent-rail); white-space: pre-wrap; overflow-wrap: anywhere; }
 .week-note b { display: block; margin-bottom: 4px; }
@@ -30,7 +30,8 @@
 .week-day-head { min-height: 44px; padding: 8px 16px; background: var(--ent-rail); }
 .week-day-head h2 { font: var(--ent-body-strong); }
 .week-empty { min-height: 44px; padding: 0 16px; border-bottom: 1px solid var(--ent-line); color: var(--ent-muted); }
-.week-empty .grow { color: var(--ent-secondary); }
+.week-empty h2 { font: var(--ent-body); color: var(--ent-secondary); }
+.week-more { margin-top: 8px; }
 .week-line, .week-detail { padding: 12px 16px; border-top: 1px solid var(--ent-line); }
 .week-line { display: grid; align-items: start; gap: 12px; grid-template-columns: 1fr 88px 1.4fr 32px; }
 .week-line .field { color: var(--ent-ink); border-color: var(--ent-border); font: var(--ent-body); border-radius: 6px; }

@@ -1,4 +1,4 @@
-import { addDays, dayEnd, dayStart, datesBetween, DAY_MS, localDate, mondayOf, timesheetDue } from "../domain/time";
+import { addDays, dayEnd, dayStart, datesBetween, DAY_MS, mondayOf } from "../domain/time";
 import { appDb, asAdmin, type Db } from "../db/client";
 import type { Tables } from "../domain/model";
 import { loadAssignments, loadBlocks, loadClientAssignments, loadDevices, loadFirstDays, loadLastReview, loadLeave, loadOrg, loadRollups, loadTimesheet, loadTimesheets, loadWaiting } from "../db/store";
@@ -45,11 +45,9 @@ export function getOverview(session: Session, args: OverviewArgs, now = Date.now
     const t = await loadOrg(tx, session.memberId);
     const access = requireAdmin(t, session);
     const ids = membersInScope(t, access, args.teamId).map((m) => m.id);
-    const days = datesBetween(args.from, args.to).length;
-    await loadRollups(tx, t, access.org.id, addDays(args.from, -days), args.to, ids);
+    await loadRollups(tx, t, access.org.id, args.from, args.to, ids);
     await loadDevices(tx, t, access.org.id, now - 5 * 60_000, ids);
     await loadBlocks(tx, t, access.org.id, now - DAY_MS, now + 1, t.devices.map((d) => d.memberId));
-    if (isWeek(args)) await loadTimesheets(tx, t, access.org.id, args.from, ids, false);
     return overview(t, session, args, now);
   });
 }
@@ -108,21 +106,6 @@ export function getTimesheets(session: Session, args: { weekStart: string; teamI
 /** The week's queue and the lines of its sent timesheets, read in one snapshot so an export's lines add up to its totals. */
 export function getTimesheetExport(session: Session, args: { weekStart: string; teamId?: string }, db: Db = appDb()) {
   return readTimesheets(session, args, db, (t, access, queue) => ({ queue, lines: sentLines(t, access, queue.people) }));
-}
-
-/** The newest week whose deadline has passed, and how many people in the admin's scope owe a timesheet for it. */
-export function getLateTimesheets(session: Session, db: Db = appDb()) {
-  return asAdmin(db, session.memberId, async (tx) => {
-    const t = await loadOrg(tx, session.memberId);
-    const access = requireAdmin(t, session);
-    const now = Date.now();
-    let weekStart = mondayOf(localDate(now, access.org.policy.timeZone));
-    while (timesheetDue(access.org.policy, weekStart) > now) weekStart = addDays(weekStart, -7);
-    const ids = membersInScope(t, access).map((m) => m.id);
-    await loadTimesheets(tx, t, access.org.id, weekStart, ids, false);
-    await loadRollups(tx, t, access.org.id, weekStart, addDays(weekStart, 6), ids);
-    return { weekStart, count: timesheetQueue(t, access, { weekStart }, [], now).people.filter((p) => p.late).length };
-  });
 }
 
 export function getTimesheetReview(session: Session, id: string, db: Db = appDb()) {

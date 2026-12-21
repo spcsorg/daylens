@@ -41,7 +41,7 @@ export default async function MyWeekPage({ searchParams }: { searchParams: Promi
         <Exit className="btn quiet small" />
       </header>
       <WeekEditor key={session.memberId + week.weekStart} week={week} current={mondayOf(now)} summary={
-        <Summary load={async () => summaryRequest(await getMySummary(session, { kind: "week", date: weekStart }))} />
+        <Summary load={async () => summaryRequest(await getMySummary(session, weekStart))} />
       } />
     </div>
   );

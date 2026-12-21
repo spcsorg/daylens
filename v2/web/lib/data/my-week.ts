@@ -9,7 +9,7 @@ import { validDate, ValidationError } from "./catalog";
 export type WeekLine = { date: string; projectId: string; hours: number; description: string };
 export type WeekInput = { weekStart: string; version: number; submit: boolean; lines: WeekLine[] };
 export type MyWeek = {
-  name: string; orgName: string; role: Role; timeZone: string; weekStart: string; due: number; late: boolean;
+  name: string; orgName: string; role: Role; timeZone: string; workingDays: number[]; weekStart: string; due: number; late: boolean;
   id: string | null; version: number; status: TimesheetStatus; reviewNote: string | null;
   projects: { id: string; name: string; code: string; clientId: string; clientName: string; billable: boolean; dates: string[] }[];
   tracked: { date: string; seconds: number; unassignedSeconds: number }[];

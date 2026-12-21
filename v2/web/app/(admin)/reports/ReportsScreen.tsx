@@ -251,8 +251,8 @@ export function ReportsScreen({ data, now, team, client, initialAsk }: Props) {
           <button className="btn secondary small" popoverTarget="report-export" disabled={exporting} aria-busy={exporting}>
             <Icon name="download" />Export
           </button>
-          <div id="report-export" popover="auto" role="menu" aria-label="Export">
-            {(["csv", "pdf"] as const).map(format => <button key={format} type="button" className="menu-item" role="menuitem" onClick={(e) => {
+          <div id="report-export" popover="auto">
+            {(["csv", "pdf"] as const).map(format => <button key={format} type="button" className="menu-item" onClick={(e) => {
               e.currentTarget.parentElement?.hidePopover();
               void exportReport(format);
             }}>{format.toUpperCase()}</button>)}

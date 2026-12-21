@@ -53,7 +53,7 @@ export function DirectoryScreen({ data, sample, inviting = false }: { data: Dire
   const closeForm = useCallback(() => setForm(null), []);
   const [toast, notify] = useToast();
   const person = selected === undefined ? people.find((p) => p.editable) ?? people[0] : people.find((p) => p.id === selected);
-  const tones = clientTones(clients);
+  const tones = clientTones(data.firmClients);
   const tint = (id: string) => `var(--ent-tint-${tones(id)})`;
   const assigned = new Map(clients.map((c) => [c.id, [] as typeof people]));
   if (byClient) for (const p of people) for (const c of p.clients) assigned.get(c.id)?.push(p);

@@ -39,7 +39,7 @@ test('a gap in the day is one word or two, with no explainer', () => {
 
 test('Ask without a key asks for one in a line and says what Anthropic gets in another', () => {
   assert.equal(NO_KEY.title, 'Add an Anthropic API key to get written answers.')
-  assert.equal(NO_KEY.detail, 'Anthropic gets your question and only the hours it needs.')
+  assert.equal(NO_KEY.detail, 'Anthropic gets your question, the earlier chat and only the hours it needs.')
   assert.ok(SUGGESTIONS.length >= 2)
 })
 

@@ -1,18 +1,12 @@
-import { Suspense } from "react";
 import { AccessError } from "@/lib/data/access";
-import { chooseClient, clientRequest, clientText, getClientOptions, getClientSummary, MAX_DAYS, rangeProblem, type ClientFacts } from "@/lib/data/client-summary";
+import { chooseClient, clientText, getClientOptions, getClientSummary, MAX_DAYS, rangeProblem, type ClientFacts } from "@/lib/data/client-summary";
 import { addDays } from "@/lib/domain/time";
 import { loadMe, requireSession, today } from "@/lib/session";
-import { summaryProvider, writeSummary } from "@/lib/summary-provider";
 import { Empty, Header } from "../../../ui/parts";
 import { ClientSummaryView } from "./ClientSummary";
 import { CopyText, RangeForm } from "./SummaryControls";
 
 type Params = Record<string, string | undefined>;
-
-async function Rewritten({ facts }: { facts: ClientFacts }) {
-  return <CopyText text={(await writeSummary(clientRequest(facts))).text} />;
-}
 
 /** FR-45: a client's work over a range, with the words for a bill a click away. The range defaults to last month. */
 export default async function ClientSummaryPage({ searchParams }: { searchParams: Promise<Params> }) {
@@ -38,11 +32,7 @@ export default async function ClientSummaryPage({ searchParams }: { searchParams
   return (
     <>
       <Header title="Client summary" sub={sub}>
-        {facts && (summaryProvider() ? (
-          <Suspense fallback={<CopyText text={clientText(facts)} />}><Rewritten facts={facts} /></Suspense>
-        ) : (
-          <CopyText text={clientText(facts)} />
-        ))}
+        {facts && <CopyText text={clientText(facts)} />}
       </Header>
       <div className="scroll">
         {!client && !unknown ? (

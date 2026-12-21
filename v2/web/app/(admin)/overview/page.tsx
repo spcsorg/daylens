@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { getOverview } from "@/lib/data";
-import { clockOf, hoursText, hrs } from "@/lib/format";
+import { coreHours, hoursText, hrs, workingDays } from "@/lib/format";
 import { period } from "@/lib/period";
 import { loadMe, requireSession, today } from "@/lib/session";
 import { AutoRefresh } from "../../ui/AutoRefresh";
@@ -14,15 +14,6 @@ function href(params: Params, changes: Params) {
   const next = new URLSearchParams(Object.entries({ ...params, ...changes }).filter((e): e is [string, string] => !!e[1]));
   return `/overview?${next}`;
 }
-
-const DAY = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-/** "Mon – Fri", or "Mon, Wed, Fri" when the days don't run on. */
-function days(xs: number[]) {
-  const d = [...xs].sort();
-  if (d.length > 2 && d.every((x, i) => i === 0 || x === d[i - 1]! + 1)) return `${DAY[d[0]! - 1]} – ${DAY[d.at(-1)! - 1]}`;
-  return d.map((x) => DAY[x - 1]).join(", ");
-}
-const time = (minutes: number) => clockOf(minutes).replace(/ [AP]M$/, "");
 
 export default async function OverviewPage({ searchParams }: { searchParams: Promise<Params> }) {
   const params = await searchParams;
@@ -79,7 +70,7 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
                 value={o.coverage === null ? "—" : Math.round(o.coverage * 100)}
                 unit={o.coverage === null ? undefined : "%"}
                 share={o.coverage ?? 0}
-                note={`${time(me.org.coreStart)} – ${time(me.org.coreEnd)}, ${days(me.org.workingDays)}`}
+                note={`${coreHours(me.org.coreStart, me.org.coreEnd)}, ${workingDays(me.org.workingDays)}`}
               />
               <Stat label="Active now" value={o.activeCount} unit={`of ${o.people}`} note={<><span className="dot-now" />In the last 5 minutes</>} />
             </div>

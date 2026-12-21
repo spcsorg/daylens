@@ -40,13 +40,13 @@ describe("the sidebar", () => {
 });
 
 describe("My Firm", () => {
-  it("leads with one sentence of hours, billable hours and the top client", () => {
+  it("leads with one sentence of hours, the people who logged them, billable hours and the top client", () => {
     const o = {
-      people: 40, totalSeconds: 276 * H, billableSeconds: 209 * H,
+      people: 52, logged: 40, totalSeconds: 276 * H, billableSeconds: 209 * H,
       byClient: [{ id: "c0", name: "Firm admin", billable: false, seconds: 90 * H }, { id: "c1", name: "Lakeside Breweries", billable: true, seconds: 74 * H }],
     };
     expect(leadSentence(o, true)).toBe("276 h logged by 40 people so far, 209 h of it billable. Lakeside Breweries leads with 74 h.");
-    expect(leadSentence({ ...o, people: 1, billableSeconds: 0, byClient: [] }, false)).toBe("276 h logged by 1 person, none of it billable.");
+    expect(leadSentence({ ...o, logged: 1, billableSeconds: 0, byClient: [] }, false)).toBe("276 h logged by 1 person, none of it billable.");
   });
 
   it("says in one line that no one is working, not an empty list", () => {
@@ -82,6 +82,7 @@ describe("the People report", () => {
 
 describe("a person's week", () => {
   const timesheet = { status: "rejected", submittedAt: null, hours: 7.5, projects: 1 };
+  const days = Array.from({ length: 7 }, (_, i) => ({ date: `2026-11-${16 + i}`, seconds: 0, topProjectId: null }));
   const projects = { p1: { clientId: "c1", clientName: "Lakeside Breweries", name: "Year-end audit", internal: false }, p2: { clientId: "c0", clientName: "Kivu Advisory", name: "Firm admin", internal: true } };
 
   it("sums it up in one sentence: hours, billable, where most of it went and the timesheet", () => {
@@ -93,16 +94,23 @@ describe("a person's week", () => {
   it("gives days with time the room, shrinks empty ones, and shows a short block's title alone", () => {
     const at = (h: number, m = 0) => Date.UTC(2026, 10, 16, h, m);
     const data = {
-      totals: { seconds: 3.33 * H }, byProject: [{ projectId: "p1", seconds: 3.33 * H }], projects, timesheet,
+      totals: { seconds: 3.33 * H }, byProject: [{ projectId: "p1", seconds: 3.33 * H }], projects, timesheet, days,
       entries: [
         { kind: "work", start: at(9), end: at(12), label: "Stock count", projectId: "p1", parts: [] },
         { kind: "work", start: at(14), end: at(14, 20), label: "Call with finance", projectId: "p1", parts: [] },
       ],
     };
-    const html = render(PersonWeek, { data, tz: "UTC", from: "2026-11-16", today: "2026-11-18", tone: clientTones([{ id: "c1", code: "LKB", billable: true }]) });
+    const html = render(PersonWeek, { data, tz: "UTC", from: "2026-11-16", today: "2026-11-18", workingDays: [1, 2, 3, 4, 5], tone: clientTones([{ id: "c1", code: "LKB", billable: true }]) });
     expect(html).toContain("grid-template-columns:56px minmax(0, 1fr) 64px 64px 64px 64px");
     expect(html).toMatch(/data-tone="1"[^>]*><b>Stock count<\/b><small>3 h<\/small>/);
     expect(html).toMatch(/<b>Call with finance<\/b><\/button>/);
+  });
+
+  it("says which day a timesheet was sent on in the firm's time zone, not UTC", () => {
+    const sent = { ...timesheet, status: "submitted", submittedAt: Date.UTC(2026, 10, 20, 23, 30) };
+    const data = { totals: { seconds: 0 }, byProject: [], projects, timesheet: sent, days, entries: [] };
+    const html = render(PersonWeek, { data, tz: "Africa/Kigali", from: "2026-11-16", today: "2026-11-23", workingDays: [1, 2, 3, 4, 5], tone: clientTones([]) });
+    expect(html).toContain("sent Sat 21 Nov, 1:30 AM.");
   });
 });
 
@@ -114,7 +122,7 @@ describe("the Client summary", () => {
     approvedSeconds: 74 * H, notApprovedSeconds: 0, notes: [{ project: "Year-end audit", texts: ["Counted the stock"] }],
   } as unknown as ClientFacts;
 
-  it("says who tracked how much in one sentence, then four numbers and the rest as others", () => {
+  it("names the client, dates and approval in one sentence, then four numbers and the rest as others", () => {
     expect(clientSentence(facts)).toBe("Lakeside Breweries, 1 – 30 November. All of it approved.");
     expect(clientSentence({ ...facts, notApprovedSeconds: 4 * H, approvedSeconds: 70 * H })).toBe("Lakeside Breweries, 1 – 30 November. 70 h approved, 4 h not yet.");
     const html = text(render(ClientSummaryView, { facts }));
