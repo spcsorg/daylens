@@ -96,6 +96,12 @@ describe("the Odoo connection", () => {
     }
   });
 
+  it("takes plain http only for a loopback address, never for a name that merely starts or ends like one", async () => {
+    for (const url of ["http://127.example.com", "http://db.localhost", "http://0.0.0.0:8069"]) {
+      await expect(saveOdoo(as("Paul Mwangi"), { ...connection(), url }, env.db), url).rejects.toThrow(/starting with https/);
+    }
+  });
+
   it("doesn't follow a redirect, so the key goes only to the address the owner typed", async () => {
     const hop = createServer((_req, res) => res.writeHead(307, { Location: odoo.url + "/jsonrpc" }).end());
     await new Promise<void>((resolve) => hop.listen(0, "127.0.0.1", resolve));

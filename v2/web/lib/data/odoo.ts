@@ -74,11 +74,11 @@ function checkInput(input: OdooInput) {
   const errors: Fields = {};
   const url = URL.parse(input.url.trim());
   const host = url?.hostname.replace(/\.$/, "") ?? "";
-  const local = host === "localhost" || host.endsWith(".localhost") || host.startsWith("127.") || host.startsWith("[::ffff:7f") ||
-    ["0.0.0.0", "[::]", "[::1]"].includes(host);
-  if (!url || url.username || url.password || !(url.protocol === "https:" || (url.protocol === "http:" && local))) {
+  const loopback = host === "localhost" || host === "[::1]" || /^127(\.\d+){3}$/.test(host);
+  const own = loopback || host.endsWith(".localhost") || host.startsWith("[::ffff:7f") || ["0.0.0.0", "[::]"].includes(host);
+  if (!url || url.username || url.password || !(url.protocol === "https:" || (url.protocol === "http:" && loopback))) {
     errors.url = "Enter your Odoo address, starting with https://.";
-  } else if (local && URL.parse(process.env.DAYLENS_WEB_URL ?? "")?.protocol === "https:") {
+  } else if (own && URL.parse(process.env.DAYLENS_WEB_URL ?? "")?.protocol === "https:") {
     // Only the local Windows dashboard runs on the same machine as an Odoo it may use; a hosted one would be calling itself.
     errors.url = "Daylens can’t call an Odoo on its own server. Enter your Odoo’s https:// address.";
   }
