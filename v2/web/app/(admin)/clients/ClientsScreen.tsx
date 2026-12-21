@@ -107,7 +107,7 @@ export function ClientsScreen({ data, selected }: { data: Catalog; selected?: st
   const archivedEmpty = data.clients.filter((c) => c.archived && !c.projects.length && (!needle || matches(needle, c.name, c.code)));
   const row = (c: CatalogClient, p: CatalogProject, archived = false) => (
     <button key={p.id} type="button" className="app-row" aria-current={p.id === project?.id} onClick={() => select(p.id)}>
-      <span className="tone-dot" data-tone="none" style={archived ? undefined : { visibility: "hidden" }} />
+      <span className="tone-dot" data-tone={archived ? "none" : tone(c.id)} />
       <span className="app-row-text">
         <span className="app-row-name">{p.name}</span>
         <span className="app-row-detail"><span className={archived ? undefined : "row-client"}>{c.name} · </span>{p.code}{p.billable ? "" : " · non-billable"}</span>

@@ -82,7 +82,7 @@ export function TimesheetsScreen({ queue, review, problem, tab, week, timeZone, 
       </Header>
       <div className="approval-split">
         <section className="approval-queue" aria-label="Weekly approvals">
-          <h2 className="approval-next">Up next</h2>
+          <h2 className="approval-next">Up next{rows.length > (row ? 1 : 0) && <small>{rows.length - (row ? 1 : 0)} more</small>}</h2>
           <div className="approval-filters">
             <select className="field small" aria-label="Status" value={tab} onChange={(e) => router.push(link({ tab: e.target.value }))}>
               <option value="all">All statuses</option>
@@ -115,6 +115,7 @@ export function TimesheetsScreen({ queue, review, problem, tab, week, timeZone, 
                   </small>
                 </span>
                 {waiting && <span className="approval-dot" role="img" aria-label="To review" />}
+                <span className="approval-end">{sheet ? duration(r.hours) : "No timesheet"}<Icon name="chevron-right" /></span>
               </>;
               const href = sheet ? link({ sheet: sheet.id }) : teams ? `/people/${r.memberId}?range=week&date=${week.from}` : null;
               return (
@@ -220,14 +221,17 @@ function Review({ review, row, admin, timeZone, onClose, notify }: {
           <h2>{review.member.name}</h2>
           <p>{duration(tracked)} recorded · {row.billableHours ? `${duration(row.billableHours)} billable` : "none billable"} · {clients} {clients === 1 ? "client" : "clients"}</p>
         </div>
-        {admin && <Link className="btn quiet small" href="/reports?ask=1">Ask Daylens</Link>}
-        {review.status === "submitted" && <>
-          <button type="button" className="btn secondary small" disabled={busy} onClick={() => setStep("send-back")}>Send back</button>
-          <button type="button" className="btn primary small" disabled={busy} aria-busy={busy} onClick={doApprove}>Approve week</button>
-        </>}
-        {admin && review.status === "approved" && <button type="button" className="btn secondary small" onClick={() => setStep("reopen")}>Reopen</button>}
+        <div className="approval-actions">
+          {admin && <Link className="btn quiet small" href="/reports?ask=1">Ask Daylens</Link>}
+          {review.status === "submitted" && <>
+            <button type="button" className="btn secondary small" disabled={busy} onClick={() => setStep("send-back")}>Send back</button>
+            <button type="button" className="btn primary small" disabled={busy} aria-busy={busy} onClick={doApprove}>Approve week</button>
+          </>}
+          {admin && review.status === "approved" && <button type="button" className="btn secondary small" onClick={() => setStep("reopen")}>Reopen</button>}
+        </div>
       </div>
-      {!review.rows.length ? <p className="empty">No hours on it yet.</p> : (
+      {!review.rows.length ? <p className="empty">No hours on it yet.</p> : <>
+        <WeekList review={review} />
         <div className="approval-grid" role="region" aria-label="Hours by client and day" tabIndex={0}>
           <table className="table">
             <thead>
@@ -266,7 +270,7 @@ function Review({ review, row, admin, timeZone, onClose, notify }: {
             </tfoot>
           </table>
         </div>
-      )}
+      </>}
       {review.note && <p className="notice">
         {last && (last.by === "you" ? "You " : last.by + " ")}
         {last?.reopened ? "reopened" : "sent back"}{last ? " on " + day(last.at) : ""}. “{review.note}”
@@ -296,6 +300,37 @@ function Review({ review, row, admin, timeZone, onClose, notify }: {
         save={(note) => reopen(seen, note)} done={() => done("Reopened. The reason is in the audit log.")} onFail={notify}
       />}
     </section>
+  );
+}
+
+/** "Monday", "Tuesday to Friday" or "Monday, Wednesday to Thursday": the runs of days where `on` holds. */
+function dayRuns(days: string[], on: (i: number) => boolean) {
+  const runs: string[][] = [];
+  days.forEach((d, i) => {
+    if (!on(i)) return;
+    if (i > 0 && on(i - 1)) runs.at(-1)!.push(d);
+    else runs.push([d]);
+  });
+  return runs.map((r) => (r.length === 1 ? weekdayName(r[0]!) : `${weekdayName(r[0]!)} to ${weekdayName(r.at(-1)!)}`)).join(", ");
+}
+
+/** The phone's week in place of the grid: each project with its days and client, the days with nothing on them, then the total. */
+export function WeekList({ review }: { review: Pick<TimesheetReview, "days" | "rows" | "claimed"> }) {
+  const empty = (i: number) => !review.claimed[i];
+  return (
+    <ul className="approval-list" aria-label="Hours by project">
+      {review.rows.map((r) => (
+        <li key={r.projectId}>
+          <span className="grow"><b>{r.project.name}</b><small>{[dayRuns(review.days, (i) => !!r.hours[i]), r.project.clientName].filter(Boolean).join(" · ")}</small></span>
+          {duration(r.total)}
+        </li>
+      ))}
+      {review.days.some((_, i) => empty(i)) && <li>
+        <span className="grow"><b>Nothing entered</b><small>{dayRuns(review.days, empty)}</small></span>
+        {duration(0)}
+      </li>}
+      <li className="approval-total"><b className="grow">Total</b><b>{duration(review.claimed.reduce((a, x) => a + x, 0))}</b></li>
+    </ul>
   );
 }
 

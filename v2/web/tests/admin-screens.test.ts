@@ -6,6 +6,7 @@ import { clientSentence, ClientSummaryView } from "@/app/(admin)/clients/summary
 import { ActiveNow, leadSentence } from "@/app/(admin)/overview/Overview";
 import { PeopleTable } from "@/app/(admin)/people/PeopleTable";
 import { personSentence, PersonWeek } from "@/app/(admin)/people/[id]/PersonWeek";
+import { WeekList } from "@/app/(admin)/timesheets/TimesheetsScreen";
 import { Sidebar } from "@/app/ui/Sidebar";
 import { clientTones } from "@/lib/colors";
 import type { ClientFacts } from "@/lib/data/client-summary";
@@ -148,5 +149,26 @@ describe("Clients and projects", () => {
     expect(text(html)).toContain("How Daylens spots it");
     expect(text(html)).toContain("Lakeside Breweries · LKB-24");
     expect(html).toContain('class="tone-dot" data-tone="1"');
+  });
+});
+
+describe("Approvals on a phone", () => {
+  it("lists each project with its days and client, the days with nothing entered, then the total", () => {
+    const project = (name: string, clientName: string) => ({ name, clientName });
+    const review = {
+      days: ["2026-12-21", "2026-12-22", "2026-12-23", "2026-12-24", "2026-12-25"],
+      rows: [
+        { projectId: "p1", project: project("Firm admin", "Kestrel & Vale (internal)"), hours: [5, 0, 0, 0, 0], total: 5 },
+        { projectId: "p2", project: project("Stock count", "Lakeside Breweries"), hours: [0, 0, 2, 1.75, 0], total: 3.75 },
+      ],
+      claimed: [5, 0, 2, 1.75, 0],
+    };
+    const rows = [...render(WeekList, { review }).matchAll(/<li[^>]*>(.*?)<\/li>/g)].map((m) => text(m[1]!).trim());
+    expect(rows).toEqual([
+      "Firm admin Monday · Kestrel &amp; Vale (internal) 5.00 h",
+      "Stock count Wednesday to Thursday · Lakeside Breweries 3.75 h",
+      "Nothing entered Tuesday, Friday 0.00 h",
+      "Total 8.75 h",
+    ]);
   });
 });

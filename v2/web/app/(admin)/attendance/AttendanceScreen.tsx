@@ -116,6 +116,7 @@ export function AttendanceScreen({ data, month, sub, controls, filters, today }:
                           <div>
                             <b>{p.name}</b>
                             <small>{p.title}</small>
+                            <span className="att-sum">{p.daysWorked} day{p.daysWorked === 1 ? "" : "s"}{p.leaveDays ? ` · ${p.leaveDays} leave` : ""}</span>
                           </div>
                         </div>
                       </td>

@@ -4,7 +4,10 @@
   display: flex; align-items: center; gap: 8px;
 }
 .approval-queue { display: flex; flex-direction: column; flex: none; width: 300px; min-height: 0; }
-.approval-next { display: none; font: var(--ent-headline); margin-bottom: 8px; }
+.approval-next { display: none; align-items: baseline; justify-content: space-between; font: var(--ent-headline); margin-bottom: 8px; }
+.approval-next small { font: var(--ent-caption); color: var(--ent-muted); }
+.approval-end { display: none; align-items: center; gap: 8px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.approval-end svg { color: var(--ent-muted); }
 .approval-filters { margin-bottom: 16px; }
 .approval-filters .field { width: auto; min-width: 0; color: var(--ent-ink); border-color: var(--ent-line); border-radius: var(--radius-sm); font: var(--ent-body); }
 .approval-rows { flex: 1; min-height: 104px; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
@@ -27,8 +30,16 @@
 .approval-review { flex: 1; min-width: 0; overflow: auto; }
 .approval-review .approval-head { flex-wrap: wrap; margin-bottom: 24px; }
 .approval-review .approval-head .grow { flex-basis: 220px; overflow-wrap: anywhere; }
+.approval-actions { display: contents; }
 .approval-head h2 { font: var(--ent-title); }
 .approval-head p { margin-top: 4px; color: var(--ent-secondary); font-variant-numeric: tabular-nums; }
+.approval-list { display: none; list-style: none; margin: 0; padding: 0 16px; border: 1px solid var(--ent-line); border-radius: 14px; font-variant-numeric: tabular-nums; }
+.approval-list li { display: flex; align-items: center; gap: 12px; min-height: 64px; padding: 12px 0; white-space: nowrap; }
+.approval-list li + li { border-top: 1px solid var(--ent-line); }
+.approval-list .grow { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+.approval-list .grow b { display: block; font: var(--ent-body-strong); }
+.approval-list small { display: block; margin-top: 2px; font: var(--ent-caption); color: var(--ent-muted); }
+.approval-list .approval-total { min-height: 52px; font: var(--ent-body-strong); }
 .approval-grid { overflow-x: auto; border-radius: 14px; border: 1px solid var(--ent-line); }
 .approval-grid .table :is(th, td) { padding: 0 16px; text-align: right; font-variant-numeric: tabular-nums; }
 .approval-grid .table th:first-child { text-align: left; }
@@ -51,15 +62,21 @@
 .approvals .toast { width: max-content; max-width: calc(100% - 32px); white-space: normal; height: auto; min-height: 36px; padding-block: 8px; }
 .odoo-skipped { margin: 0; padding-left: 16px; display: grid; gap: 8px; max-height: 300px; overflow-y: auto; }
 
-/* The phone shows the open week first and the queue under it as Up next. */
+/* The phone shows the open week as a list with its buttons under it, then everyone else as Up next. */
 @container (max-width: 900px) {
-  .approval-split { flex-direction: column; gap: 32px; padding: 0 20px 24px; }
-  .approval-review { order: -1; overflow: visible; }
+  .approval-split { flex-direction: column; gap: 24px; padding: 0 20px 24px; }
+  .approval-review { order: -1; overflow: visible; display: flex; flex-direction: column; }
+  .approval-review .approval-head { display: contents; }
+  .approval-review .approval-head .grow { flex: none; margin-bottom: 16px; }
+  .approval-actions { order: 1; display: flex; gap: 8px; margin-top: 16px; }
+  .approval-actions .btn { flex: 1; height: 40px; }
+  .approval-actions .btn.quiet, .approval-grid, .approval-filters, .approval-dot, .approval-person small, .approval-entry[data-active="true"] { display: none; }
+  .approval-review > :is(.notice, .approval-meta) { order: 2; }
+  .approval-list { display: block; }
   .approval-queue { width: auto; }
-  .approval-next { display: block; }
-  .approval-rows { overflow: visible; }
-  .approval-review .approval-head .grow { flex-basis: 100%; }
-  .approval-review .approval-head .btn { flex: 1; }
-  .approval-grid .table th:first-child { position: sticky; left: 0; background: var(--ent-surface); min-width: 140px; }
-  .approval-grid .table thead th:first-child { background: var(--ent-rail); }
+  .approval-next { display: flex; }
+  .approval-rows { overflow: visible; gap: 0; }
+  .approval-entry { border-radius: 0; border-bottom: 1px solid var(--ent-line); }
+  .approval-person { padding: 12px 0; }
+  .approval-end { display: inline-flex; }
 }
