@@ -97,7 +97,7 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
               {o.unattributedSeconds < 3600 && !!o.timesheetsNotIn && ` ${o.timesheetsNotIn} timesheets aren’t in yet.`}
             </p>}
             <div className="stats">
-              <Stat href="/people" label="Total hours" value={hoursText(o.totalSeconds)} unit="h" note={`${o.people} people · ${hrs(o.totalSeconds / Math.max(1, o.people))} each on average`} />
+              <Stat href="/people" label="Total hours" value={hoursText(o.totalSeconds)} unit="h" note={`${o.tracked} ${o.tracked === 1 ? "person" : "people"} tracked · ${hrs(o.totalSeconds / Math.max(1, o.tracked))} each on average`} />
               <Stat label="Billable project time" value={pct(billShare)} share={billShare} note={`${hrs(o.billableSeconds)} billable of ${hrs(o.withProjectSeconds)} with a project`} />
               <Stat
                 label="Core-hours coverage"
