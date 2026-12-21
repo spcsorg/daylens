@@ -44,7 +44,7 @@ it("opens Reports in one scoped transaction using the firm's Monday and clamps a
   const teamId = team("Audit");
   const page = await getReportPage(admin(), { date: "2026-12-01", teamId }, db, now);
   expect(logQuery.mock.calls.length).toBeLessThanOrEqual(7);
-  expect(page).toEqual({ now: weekStart, data: await getReports(admin(), { weekStart, teamId }, env.db) });
+  expect(page).toEqual({ now: weekStart, data: await getReports(admin(), { weekStart, teamId }, env.db, now) });
   await expect(getReportPage(admin(), { date: "2026-11-19" }, db, now)).resolves.toMatchObject({ data: { weekStart: "2026-11-16" } });
   await expect(getReportPage(admin(), { teamId: team("Advisory") }, db, now)).rejects.toThrow(AccessError);
 });
@@ -74,6 +74,21 @@ it("reconciles recorded, billable and internal time and approved weeks once per 
     expect(report.people.reduce((n, p) => n + p[field], 0)).toBe(total.seconds);
     expect(report.clients.reduce((n, c) => n + c[field], 0)).toBe(total.seconds);
   }
+});
+
+it("compares this week so far with the same days last week, never a part week against a whole one", async () => {
+  for (const [instant, through] of [["2026-11-23T10:00:00Z", "2026-11-16"], ["2026-11-25T10:00:00Z", "2026-11-18"]] as const) {
+    const page = await getReportPage(owner(), {}, env.db, Date.parse(instant));
+    if (typeof page === "string") throw new Error(page);
+    const { data } = page;
+    const rows = env.tables.dailyRollups.filter((r) => r.date >= "2026-11-16" && r.date <= through);
+    expect(data.weekStart).toBe(weekStart);
+    expect(data.previous.seconds).toBe(rows.reduce((n, r) => n + r.seconds, 0));
+    expect(data.clients.reduce((n, c) => n + c.previousSeconds, 0)).toBe(data.previous.seconds);
+    expect(data.people.reduce((n, p) => n + p.previousSeconds, 0)).toBe(data.previous.seconds);
+    expect(data.previousThrough).toBe(through);
+  }
+  expect((await getReports(owner(), { weekStart }, env.db, Date.parse("2026-12-21T10:00:00Z"))).previousThrough).toBe("2026-11-22");
 });
 
 it("keeps team scope on the people, client details and answers and denies staff and foreign teams", async () => {

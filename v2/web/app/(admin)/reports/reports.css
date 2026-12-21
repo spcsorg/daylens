@@ -79,13 +79,12 @@
 [data-share="correctedSeconds"] { --share: color-mix(in srgb, var(--blue) 40%, var(--bg-window)); }
 [data-share="unattributedSeconds"] { --share: var(--pale); }
 .attribution-bar span { background: var(--share); }
-.attribution-shares { display: grid; gap: 12px; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.attribution-shares { display: flex; flex-wrap: wrap; gap: 12px 32px; }
 .attribution-shares h3 { display: flex; align-items: center; gap: 6px; color: var(--secondary); font: var(--caption-strong); }
 .attribution-shares h3::before { content: ""; width: 10px; height: 10px; border-radius: 3px; background: var(--share); }
 .attribution-shares strong { font: 400 30px/36px var(--serif); letter-spacing: -.45px; }
 .attribution-shares b { color: var(--muted); }
-.attribution-shares p, .report-card .attribution-note { margin-top: 4px; font: var(--caption); color: var(--muted); }
-.report-card .attribution-note { margin-top: 16px; padding: 10px 12px; border-radius: 10px; background: var(--canvas); color: var(--secondary); }
+.report-card .attribution-note { margin-top: 16px; font: var(--caption); color: var(--muted); }
 .attribution-people { margin-top: 20px; font: var(--caption-strong); color: var(--secondary); }
 .attribution-table { margin-top: 4px; }
 .attribution-table td:nth-child(2) { color: var(--ink); font-weight: 500; text-align: right; }
@@ -142,10 +141,11 @@
   .report-person { min-width: 76px; }
   .report-table td small { display: block; overflow-wrap: anywhere; }
   .report-table td { font-size: 12px; }
-  .attribution-shares { grid-template-columns: minmax(0, 1fr); }
-  .attribution-table th:nth-child(n+3) { white-space: normal; }
-  .attribution-table td > span:not(.report-person) { display: block; }
-  .attribution-table .report-person { min-width: 0; overflow-wrap: normal; }
+  /* The phone keeps every column at its natural width and scrolls sideways, so figures never collide. */
+  .attribution-table table { width: max-content; min-width: 100%; }
+  .attribution-table :is(td, th):nth-child(2) { display: table-cell; }
+  .attribution-table td small { display: none; }
+  .attribution-table .report-person { white-space: nowrap; overflow-wrap: normal; }
 }
 
 .report-answer .metric { border: 0; padding: 0; }
