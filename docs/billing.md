@@ -36,4 +36,12 @@ At the free limit, hours stay as facts, Search keeps working, Ask searches inste
 
 ## Implementation
 
-The billing service provides accounts, entitlements, short-lived tokens for Daylens AI that let the app call the model provider directly (see [System design](system-design.md#ai-access)), usage metering from each token's spend, card subscriptions, and mobile money. V2 doesn't include it yet. V1's service, where model calls pass through a private proxy, is the starting point and must meet these rules before it ships.
+The billing service provides accounts, entitlements, short-lived tokens for Daylens AI that let the app call the model provider directly (see [System design](system-design.md#ai-access)), usage metering from each token's spend, card subscriptions, and mobile money. **None of it is built, and V1's service is not in this repository.** A new service must meet these rules before it ships.
+
+What exists today:
+
+- The app writes one row to its local `usage_ledger` for each Ask answer the model writes and each hour it writes with the person's own AI: the kind, provider, model, token counts and cost. The row has no plan, and no screen shows a count yet.
+- `plan_cache` exists and nothing fills it.
+- Settings › AI offers only Your own AI (a subscription or an Anthropic API key) and No AI. There are no Free or Pro limits, prices, payment screens or accounts.
+
+Daylens Enterprise doesn't use this service. The pilot has no charge, and the firm's work account is a Clerk sign-in, not a plan. Ask in Reports sends nothing to an AI provider. The optional summary rewrites run on the key the operator sets in `DAYLENS_SUMMARY_API_KEY`, so their cost is the operator's. Enterprise prices and terms are a decision for the maintainer, recorded here when made.
