@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { sql } from "drizzle-orm";
@@ -197,6 +197,29 @@ describe("sending approved timesheets", () => {
     expect(scoped.sent.map((s) => s.name)).not.toContain("Tomás Herrera");
     const approver = env.tables.members.find((m) => m.role === "approver")!;
     await expect(sendToOdoo({ memberId: approver.id }, { weekStart: WEEK }, env.db)).rejects.toThrow(AccessError);
+  });
+
+  it("sends nothing of another firm, even given its team's ID", async () => {
+    const [org, staff, team, client, project, sheet] = [randomUUID(), randomUUID(), randomUUID(), randomUUID(), randomUUID(), randomUUID()];
+    const q = (text: string, values: unknown[]) => env.pool.query(text, values);
+    await q("insert into orgs (id, name, short_name, domains, policy, retention) select $1, 'Zebra Partners', 'Zebra', '{zebra.example}', policy, retention from orgs limit 1", [org]);
+    await q("insert into members (id, org_id, email, name, title, role, status) values ($1, $2, 'staff@zebra.example', 'Zebra Staff', '', 'employee', 'active')", [staff, org]);
+    await q("insert into teams (id, org_id, name) values ($1, $2, 'Zebra team')", [team, org]);
+    await q("insert into team_members (org_id, team_id, member_id, is_admin_scope) values ($1, $2, $3, false)", [org, team, staff]);
+    await q("insert into clients (id, org_id, name, code, aliases, domains, billable) values ($1, $2, 'Zebra client', 'ZEB', '{}', '{}', true)", [client, org]);
+    await q("insert into projects (id, org_id, client_id, name, code, billable, keywords) values ($1, $2, $3, 'Zebra project', 'ZEB-1', true, '{}')", [project, org, client]);
+    await q("insert into timesheets (id, org_id, member_id, week_start, status, submitted_at) values ($1, $2, $3, $4, 'submitted', now())", [sheet, org, staff, WEEK]);
+    await q("insert into timesheet_lines (timesheet_id, date, project_id, hours, description) values ($1, $2, $3, 2, 'Zebra note')", [sheet, WEEK, project]);
+    await q("update timesheets set status = 'approved', approved_by = $2, approved_at = now() where id = $1", [sheet, staff]);
+    odoo.accounts.push({ id: 900, code: "ZEB-1" });
+    odoo.projects.push({ id: 901, account_id: 900 });
+    odoo.employees.push({ id: 902, work_email: "staff@zebra.example" });
+
+    for (const args of [{ weekStart: WEEK, teamId: team }, { weekStart: WEEK }]) {
+      const result = await sendToOdoo(as("Paul Mwangi"), args, env.db).catch((e: Error) => ({ refused: e.constructor.name }));
+      expect(JSON.stringify(result)).not.toMatch(/zebra/i);
+    }
+    expect([...odoo.lines.values()].filter((l) => l.employee_id === 902)).toEqual([]);
   });
 
   it("shows Odoo's own words when it refuses, and skips a project Odoo doesn't have", async () => {
