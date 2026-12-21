@@ -130,7 +130,7 @@ function Attribution({ data }: { data: Reports["attribution"] }) {
               const shares = split(p);
               return (
                 <tr key={p.id}>
-                  <td><span className="report-person"><span className="avatar" aria-hidden="true">{initials(p.name)}</span>{p.name}</span></td>
+                  <td><span className="report-person"><span className="avatar" aria-hidden="true">{initials(p.name)}</span>{p.name}</span><small>{hours(worked(p))}</small></td>
                   <td>{hours(worked(p))}</td>
                   {SHARES.map(([key], i) => <td key={key}>{hours(p[key])}<span>{shares[i]}%</span></td>)}
                 </tr>

@@ -143,7 +143,9 @@
   .report-table td small { display: block; overflow-wrap: anywhere; }
   .report-table td { font-size: 12px; }
   .attribution-shares { grid-template-columns: minmax(0, 1fr); }
-  .attribution-table :is(td, th):nth-child(2) { display: table-cell; }
+  .attribution-table th:nth-child(n+3) { white-space: normal; }
+  .attribution-table td > span:not(.report-person) { display: block; }
+  .attribution-table .report-person { min-width: 0; overflow-wrap: normal; }
 }
 
 .report-answer .metric { border: 0; padding: 0; }
