@@ -2,7 +2,7 @@ import { and, eq, gt, inArray, sql } from "drizzle-orm";
 import { appDb, asAdmin, type Db, type Tx } from "../db/client";
 import { auditLog, timesheets } from "../db/schema";
 import { loadOrg } from "../db/store";
-import { addDays, DAY_MS, dayStart, localDate, mondayOf } from "../domain/time";
+import { addDays, DAY_MS, dayStart, isoWeekday, localDate, mondayOf } from "../domain/time";
 import { period } from "../period";
 import { AccessError, membersInScope, requireAdmin, type Session } from "./access";
 import { replayAsk } from "./askReports";
@@ -22,7 +22,9 @@ export type ReportPerson = Compared & {
 export type AttributionShares = { autoSeconds: number; correctedSeconds: number; unattributedSeconds: number; inferredSeconds: number };
 export type Attribution = AttributionShares & { people: (Named & AttributionShares)[] };
 export type Reports = {
-  orgName: string; weekStart: string; previousWeekStart: string; current: ReportTotals; previous: ReportTotals;
+  orgName: string; weekStart: string; previousWeekStart: string;
+  /** Last day of last week counted: the same weekday as today while this week is under way, so both sides cover the same days. */
+  previousThrough: string; current: ReportTotals; previous: ReportTotals;
   teams: Named[]; clientOptions: Named[]; clients: ReportClient[]; people: ReportPerson[]; attribution: Attribution;
 };
 type Filters = { teamId?: string; clientId?: string };
@@ -35,9 +37,10 @@ type Work = {
   share: "auto" | "corrected" | "unattributed" | null; inferred: boolean;
 };
 
-async function work(tx: Tx, orgId: string, ids: string[], week: string, zone: string) {
+async function work(tx: Tx, orgId: string, ids: string[], week: string, through: string, zone: string) {
   if (!ids.length) return [];
   const previous = addDays(week, -7);
+  const previousEnd = addDays(through, 1);
   const next = addDays(week, 7);
   const midnight = (day: string) => new Date(dayStart(day, zone)).toISOString();
   // Projectless rollups mix direct client work with unattributed time. Replace just that bucket, in the same snapshot.
@@ -48,13 +51,13 @@ async function work(tx: Tx, orgId: string, ids: string[], week: string, zone: st
            sum(seconds::float8) as seconds, sum(billable_seconds::float8) as billable, null as share, false as inferred
     from daily_rollups
     where org_id = ${orgId} and member_id in ${ids} and project_id is not null
-      and date >= ${previous} and date < ${next}
+      and date >= ${previous} and date < ${next} and (date >= ${week} or date < ${previousEnd})
     group by member_id, project_id, this_week
     union all
     select b.member_id, null::uuid, b.client_id, w.this_week,
            sum(extract(epoch from least(b."end", w.finish) - greatest(b.start, w.beginning)))::float8, 0, null, false
     from blocks b join (values
-      (false, ${midnight(previous)}::timestamptz, ${midnight(week)}::timestamptz),
+      (false, ${midnight(previous)}::timestamptz, ${midnight(previousEnd)}::timestamptz),
       (true, ${midnight(week)}::timestamptz, ${midnight(next)}::timestamptz)
     ) w(this_week, beginning, finish) on b.start < w.finish and b."end" > w.beginning
     where b.org_id = ${orgId} and b.member_id in ${ids} and b.project_id is null
@@ -84,9 +87,9 @@ function add(rows: Map<string, Compared>, item: Named, row: Work) {
   rows.set(item.id, value);
 }
 
-export async function getReports(session: Session, args: ReportArgs, db: Db = appDb()): Promise<Reports> {
+export async function getReports(session: Session, args: ReportArgs, db: Db = appDb(), now = Date.now()): Promise<Reports> {
   if (!validDate(args.weekStart) || mondayOf(args.weekStart) !== args.weekStart) throw new AccessError("Choose a Monday to start the week.");
-  const result = await readReports(session, args, db, Date.now());
+  const result = await readReports(session, args, db, now);
   if (typeof result === "string") throw new AccessError("Only admins can open the dashboard");
   return result.data;
 }
@@ -128,6 +131,7 @@ function readReports(session: Session, args: ReportArgs | PageArgs, db: Db, inst
     const now = localDate(instant, org.policy.timeZone);
     const weekStart = "weekStart" in args ? args.weekStart : period("week", args.date && validDate(args.date) ? args.date : undefined, now).from;
     const previousWeekStart = addDays(weekStart, -7);
+    const previousThrough = addDays(previousWeekStart, mondayOf(now) === weekStart ? isoWeekday(now) - 1 : 6);
     const teams = t.teams.filter((v) => !teamIds || teamIds.includes(v.id)).map(({ id, name }) => ({ id, name })).sort(byName);
     if (teamId && !teams.some((v) => v.id === teamId)) throw new AccessError("That team is outside your admin scope");
     const members = membersInScope(t, access, teamId);
@@ -155,7 +159,7 @@ function readReports(session: Session, args: ReportArgs | PageArgs, db: Db, inst
     const previous = { ...current };
     const shares = { autoSeconds: 0, correctedSeconds: 0, unattributedSeconds: 0, inferredSeconds: 0 };
     const sharesBy = new Map<string, Named & AttributionShares>();
-    for (const row of await work(tx, org.id, ids, weekStart, org.policy.timeZone)) {
+    for (const row of await work(tx, org.id, ids, weekStart, previousThrough, org.policy.timeZone)) {
       const person = staff.get(row.member_id);
       const project = row.project_id && projects.get(row.project_id);
       const id = project ? project.clientId : row.client_id;
@@ -172,7 +176,7 @@ function readReports(session: Session, args: ReportArgs | PageArgs, db: Db, inst
         sharesBy.set(person.id, own);
         continue;
       }
-      const name = client ? client.name : "Unattributed";
+      const name = client ? client.name : "No client";
       options.set(key, { id: key, name });
       if (clientId && key !== clientId) continue;
       const billable = project ? row.billable : client && client.billable ? row.seconds : 0;
@@ -202,6 +206,6 @@ function readReports(session: Session, args: ReportArgs | PageArgs, db: Db, inst
     const clientOptions = [...options.values()].sort(byName);
     const worked = (p: AttributionShares) => p.autoSeconds + p.correctedSeconds + p.unattributedSeconds;
     const attribution = { ...shares, people: [...sharesBy.values()].sort((a, b) => worked(b) - worked(a) || byName(a, b)) };
-    return { now, data: { orgName: org.name, weekStart, previousWeekStart, current, previous, teams, clientOptions, clients: byClient, people, attribution } };
+    return { now, data: { orgName: org.name, weekStart, previousWeekStart, previousThrough, current, previous, teams, clientOptions, clients: byClient, people, attribution } };
   }, { isolationLevel: "repeatable read" });
 }
