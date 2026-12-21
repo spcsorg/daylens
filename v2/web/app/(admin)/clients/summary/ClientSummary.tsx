@@ -1,15 +1,14 @@
 import type { ClientFacts } from "@/lib/data/client-summary";
-import { dayRange, hrs, initials } from "@/lib/format";
+import { dayRange, hoursText, hrs, initials, roundHours } from "@/lib/format";
 import { Stat } from "../../../ui/parts";
 
 const n = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
-const number = (seconds: number) => hrs(seconds).slice(0, -2);
 const others = (count: number) => (count === 1 ? "1 other" : `${count} others`);
 
 /** "Lakeside Breweries, 1 – 30 November. All of it approved." */
 export function clientSentence(f: ClientFacts) {
   const lead = `${f.client}, ${dayRange(f.from, f.to)}.`;
-  if (!Math.round(f.workedSeconds / 360)) return `${lead} No time tracked.`;
+  if (!roundHours(f.workedSeconds)) return `${lead} No time tracked.`;
   const approval = !f.approvedSeconds && !f.notApprovedSeconds
     ? "None of it on a timesheet yet"
     : !f.notApprovedSeconds ? "All of it approved"
@@ -27,11 +26,11 @@ export function ClientSummaryView({ facts: f }: { facts: ClientFacts }) {
     <>
       <p className="digest">{clientSentence(f)}</p>
       <div className="stats">
-        <Stat label="Tracked" value={number(f.workedSeconds)} unit="h" note={n(f.people, "person", "people")} />
-        <Stat label="Billable" value={number(f.billableSeconds)} unit="h" note={billable === 1 ? "All of it" : billable ? `${Math.round(billable * 100)}% of it` : "None of it"} />
+        <Stat label="Tracked" value={hoursText(f.workedSeconds)} unit="h" note={n(f.people, "person", "people")} />
+        <Stat label="Billable" value={hoursText(f.billableSeconds)} unit="h" note={billable === 1 ? "All of it" : billable ? `${Math.round(billable * 100)}% of it` : "None of it"} />
         <Stat
           label="Approved on timesheets"
-          value={number(f.approvedSeconds)}
+          value={hoursText(f.approvedSeconds)}
           unit="h"
           note={f.notApprovedSeconds ? `${hrs(f.notApprovedSeconds)} not approved yet` : f.approvedSeconds ? "Every week approved" : "Nothing approved yet"}
         />

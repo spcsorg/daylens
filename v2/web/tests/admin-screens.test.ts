@@ -45,8 +45,8 @@ describe("My Firm", () => {
       people: 52, logged: 40, totalSeconds: 276 * H, billableSeconds: 209 * H,
       byClient: [{ id: "c0", name: "Firm admin", billable: false, seconds: 90 * H }, { id: "c1", name: "Lakeside Breweries", billable: true, seconds: 74 * H }],
     };
-    expect(leadSentence(o, true)).toBe("276 h logged by 40 people so far, 209 h of it billable. Lakeside Breweries leads with 74 h.");
-    expect(leadSentence({ ...o, logged: 1, billableSeconds: 0, byClient: [] }, false)).toBe("276 h logged by 1 person, none of it billable.");
+    expect(leadSentence(o, true)).toBe("276.00 h logged by 40 people so far, 209.00 h of it billable. Lakeside Breweries leads with 74.00 h.");
+    expect(leadSentence({ ...o, logged: 1, billableSeconds: 0, byClient: [] }, false)).toBe("276.00 h logged by 1 person, none of it billable.");
   });
 
   it("says in one line that no one is working, not an empty list", () => {
@@ -76,7 +76,7 @@ describe("the People report", () => {
     expect(html).toContain(">No project<");
     expect(html).toContain(">Core hours<");
     expect(html).not.toContain("Core-hours coverage");
-    expect(text(html)).toContain("Audit · Sent back 30 h 80% billable");
+    expect(text(html)).toContain("Audit · Sent back 30.00 h 80% billable");
   });
 });
 
@@ -87,7 +87,7 @@ describe("a person's week", () => {
 
   it("sums it up in one sentence: hours, billable, where most of it went and the timesheet", () => {
     const data = { totals: { seconds: 7.5 * H, billableSeconds: 6 * H }, byProject: [{ projectId: "p1", seconds: 7 * H }, { projectId: "p2", seconds: 0.5 * H }], projects, timesheet };
-    expect(personSentence(data as never, "this week", true)).toBe("7 h 30 min this week, 6 h billable, almost all on Lakeside Breweries. Timesheet sent back.");
+    expect(personSentence(data as never, "this week", true)).toBe("7.50 h this week, 6.00 h billable, almost all on Lakeside Breweries. Timesheet sent back.");
     expect(personSentence({ ...data, totals: { seconds: 0, billableSeconds: 0 } } as never, "this week", true)).toBe("Nothing recorded this week.");
   });
 
@@ -102,7 +102,7 @@ describe("a person's week", () => {
     };
     const html = render(PersonWeek, { data, tz: "UTC", from: "2026-11-16", today: "2026-11-18", workingDays: [1, 2, 3, 4, 5], tone: clientTones([{ id: "c1", code: "LKB", billable: true }]) });
     expect(html).toContain("grid-template-columns:56px minmax(0, 1fr) 64px 64px 64px 64px");
-    expect(html).toMatch(/data-tone="1"[^>]*><b>Stock count<\/b><small>3 h<\/small>/);
+    expect(html).toMatch(/data-tone="1"[^>]*><b>Stock count<\/b><small>3.00 h<\/small>/);
     expect(html).toMatch(/<b>Call with finance<\/b><\/button>/);
   });
 
@@ -124,7 +124,7 @@ describe("the Client summary", () => {
 
   it("names the client, dates and approval in one sentence, then four numbers and the rest as others", () => {
     expect(clientSentence(facts)).toBe("Lakeside Breweries, 1 – 30 November. All of it approved.");
-    expect(clientSentence({ ...facts, notApprovedSeconds: 4 * H, approvedSeconds: 70 * H })).toBe("Lakeside Breweries, 1 – 30 November. 70 h approved, 4 h not yet.");
+    expect(clientSentence({ ...facts, notApprovedSeconds: 4 * H, approvedSeconds: 70 * H })).toBe("Lakeside Breweries, 1 – 30 November. 70.00 h approved, 4.00 h not yet.");
     const html = text(render(ClientSummaryView, { facts }));
     for (const label of ["Tracked", "Billable", "Approved on timesheets", "Projects"]) expect(html).toContain(label);
     expect(html).toContain("All of it");

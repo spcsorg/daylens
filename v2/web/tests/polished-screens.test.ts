@@ -106,7 +106,7 @@ it("labels the report stats against last week and calls time without a client No
   });
   expect(html).toContain("No client");
   expect(html).not.toContain("Unattributed");
-  expect(html).toContain("Same point last week 2 h");
+  expect(html).toContain("Same point last week 2.00 h");
   expect(html).toContain("Last week 1<");
   expect(html).toContain("Who set the client");
   expect(html).toContain("This week");
@@ -156,7 +156,7 @@ it("shows the firm's working days and any day with time, one quiet button for th
     },
   });
   expect(html).toContain("Nothing yet");
-  expect(html).toContain("1 h recorded");
+  expect(html).toContain("1.00 h recorded");
   expect(html).toMatch(/<div class="week-empty"><h2 class="grow">Saturday/);
   expect(html).not.toMatch(/class="week-empty"[^>]*aria-label/);
   expect(html).not.toContain("Friday 25 December</h2>");
