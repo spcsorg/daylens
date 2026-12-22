@@ -55,7 +55,7 @@ test('edit_hour syncs only fields the person changed, including after a rewrite 
   const write = (title: string, summary: string) =>
     r.storage.writeHour({ start_wall_ms: T0, tz: 'Example/Town', status: 'written', title, summary }, r.storage.hourBasis(T0))
   const text = (sync = true) => {
-    const h = reader.writtenHours(T0, T0 + HOUR, sync).get(T0)!
+    const h = reader.writtenHours(T0, T0 + HOUR, reader.spans(T0, T0 + HOUR), [], sync).get(T0)!
     return [h.title, h.summary]
   }
   const edit = (fields: Record<string, string>) => {

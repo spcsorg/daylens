@@ -373,3 +373,19 @@ test('an hour waits for a running turn only so long, then is written with what t
   assert.equal(seen.length, 1)
   assert.equal(agentMin(seen[0]!), 0.7)
 })
+
+test('an hour an agent worked alone is not sent; one the person sent it a prompt in is', async () => {
+  const r = rig()
+  const agents = new AgentStore(r.store.database)
+  const records: AgentRecord[] = [{ t: 'session', session: 's1', origin: 'interactive', parent: null, client: null, dir: '/Users/me/Code/alpha', branch: null, at: T0 }]
+  records.push({ t: 'turn', key: 't1', session: 's1', dir: '/Users/me/Code/alpha', branch: null, opener: 'user', start: T0 + 50 * MIN, replayed: false })
+  records.push({ t: 'user', key: 't1-u', session: 's1', turn: 't1', act: 'prompt', basis: 'marked', at: T0 + 50 * MIN })
+  records.push({ t: 'end', key: 't1', state: 'completed', at: T0 + 90 * MIN })
+  agents.apply('claude_code', records)
+  r.store.flush()
+  const seen: Packet[] = []
+  const hours = new HourWriting(r.storage, { log: () => {}, now: () => T0 + 3 * HOUR, tz: 'Example/Town' })
+  hours.setWriter(writer(seen, () => ({ error: 'refused' })))
+  await hours.run()
+  assert.deepEqual(seen.map((p) => p.agents.map((a) => a.messages.length)), [[1]])
+})

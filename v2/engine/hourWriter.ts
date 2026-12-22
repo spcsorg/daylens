@@ -124,7 +124,9 @@ export class HourWriting {
     const tz = this.o.tz ?? Intl.DateTimeFormat().resolvedOptions().timeZone
     const basis = this.storage.hourBasis(start)
     const { packet, refs } = buildPacket(this.storage, { start_wall_ms: start, tz, tz_offset_min: -new Date(start).getTimezoneOffset() }, PACKET)
-    if (packet.windows.length === 0 && packet.pages.length === 0 && packet.agents.length === 0) return 'empty'
+    // The person wasn't there: nothing was in front while they were at the computer, and they sent no agent anything.
+    // Today folds the same hours (writtenHours in app/reader/queries.ts).
+    if (![...packet.windows, ...packet.pages].some((i) => i.min > 0) && !packet.agents.some((a) => !a.origin && a.messages.length > 0)) return 'empty'
     // Each send is listed as it goes out, a retry as its own; one that got no answer is marked failed.
     let sent: number | null = null
     const settle = (outcome: SendOutcome) => {
