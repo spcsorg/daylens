@@ -270,7 +270,7 @@ function Account({ work }: { work: ShellState['workAccount'] }) {
     <>
       <AiTab />
       <Line label="What goes to AI" detail={WHAT_GOES_TO_AI} />
-      <Line label="Work account" detail={member?.email ?? 'Not signed in on this computer.'}>
+      <Line label={member?.name ?? 'Work account'} detail={member?.email ?? 'Not signed in on this computer.'}>
         {member && <Button kind="quiet" loading={busy} onClick={() => void signOut()}>Sign out</Button>}
       </Line>
       <Line label="Your activity" detail={work ? COPY.activitySynced : COPY.activityLocal} />

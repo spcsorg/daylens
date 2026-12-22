@@ -123,7 +123,7 @@ fi
       if (enterprise) await p.getByRole('banner').getByRole('button', { name: 'Ask Daylens', exact: true }).click()
       else await screen(p, 'Ask Daylens')
       const ask = p.getByRole(enterprise ? 'complementary' : 'main')
-      const field = ask.getByPlaceholder('Ask Daylens')
+      const field = ask.getByRole('textbox', { name: 'Ask Daylens' })
       for (const [i, { question, expect: [match] }] of fixtures.ask.slice(0, 2).entries()) {
         await field.fill(question)
         await ask.getByRole('button', { name: 'Send', exact: true }).click()

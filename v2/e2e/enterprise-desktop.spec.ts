@@ -53,9 +53,9 @@ test.afterAll(async () => {
   await close(d)
 })
 
-// Each test starts at the fixtures' window size and ends with no console error in the window.
+// Each test starts just wide enough for the full rail and ends with no console error in the window.
 test.beforeEach(async () => {
-  await sized(d)
+  await sized(d, { width: 1000, height: 640 })
   expect(takeErrors(d)).toEqual([])
 })
 
@@ -87,6 +87,19 @@ test('the rail: Today and Week, a profile row with no made-up name, and a collap
   await expect.poll(width).toBe(56)
   await titlebar().getByRole('button', { name: 'Expand sidebar' }).click()
   await expect.poll(width).toBe(232)
+})
+
+test('a narrow window shows the rail as icons, opens it on request and keeps the chosen width', async () => {
+  const width = () => rail().evaluate((el) => Math.round(el.getBoundingClientRect().width))
+  await sized(d, { width: 900, height: 640 })
+  await expect.poll(width).toBe(56)
+  await titlebar().getByRole('button', { name: 'Expand sidebar' }).click()
+  await expect.poll(width).toBe(232)
+  await titlebar().getByRole('button', { name: 'Collapse sidebar' }).click()
+  await expect.poll(width).toBe(56)
+  await sized(d, { width: 1000, height: 640 })
+  await expect.poll(width).toBe(232)
+  expect(await d.window.evaluate(() => localStorage.getItem('daylens.railCollapsed'))).not.toBe('1')
 })
 
 test('Today: the day as a timeline up to now, the day switcher, Week, and Ask Daylens', async () => {
