@@ -21,8 +21,6 @@
   display: flex;
   align-items: baseline;
   gap: var(--space-16);
-  /* Tucked down over the title's first line, so a total never lifts the ribbon. */
-  margin-bottom: 0;
 }
 
 .session-day > .today-notice:not(:empty) {
@@ -298,6 +296,7 @@
   align-items: center;
   gap: var(--space-8);
   height: 28px;
+  margin: 0;
   font: var(--label);
   font-variant-numeric: tabular-nums;
 }
@@ -307,7 +306,7 @@
 }
 
 .session-inside .source-main {
-  min-height: 34px;
+  min-height: 36px;
   padding: 0 8px;
 }
 
@@ -484,6 +483,10 @@
   flex: none;
   font: var(--label);
   max-height: 40px;
+}
+
+.week-session:not([data-size]) .week-session-title {
+  white-space: normal;
 }
 
 .week-session-ms {

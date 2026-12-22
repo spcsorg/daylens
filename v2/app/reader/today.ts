@@ -79,7 +79,6 @@ function dayPieces(day: readonly WeekBlock[]): DayPiece[] {
 export function week(r: Reader, start: string): WeekView {
   const now = r.now()
   const days: WeekView['days'] = []
-  const all: Span[] = []
   for (let i = 0; i < 7; i++) {
     const date = dateOf(startOf(start, i))
     const from = startOf(start, i)
@@ -89,11 +88,9 @@ export function week(r: Reader, start: string): WeekView {
       continue
     }
     const spans = r.spans(from, to)
-    all.push(...spans)
     days.push({ date, total_ms: r.facts(spans).total_ms, blocks: blocks(r, from, to, spans) })
   }
-  const apps = r.appTotals(all)
-  return { start, days, apps, total_ms: apps.reduce((n, a) => n + a.ms, 0), first_day: r.firstDay(), today: dateOf(now) }
+  return { start, days, total_ms: days.reduce((n, d) => n + d.total_ms, 0), first_day: r.firstDay(), today: dateOf(now) }
 }
 
 export function month(r: Reader, month: string): MonthView {

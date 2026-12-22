@@ -32,7 +32,6 @@ export function isCall(app: string | undefined, title: string): boolean {
 export interface WeekView {
   start: string
   days: { date: string; total_ms: number; blocks: WeekBlock[] }[]
-  apps: AppTime[]
   total_ms: number
   first_day: string | null
   today: string
