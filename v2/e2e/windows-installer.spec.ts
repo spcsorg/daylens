@@ -69,6 +69,35 @@ function uninstall(): void {
   execFileSync(exe!, [...args!.split(' ').filter(Boolean), '/S'])
 }
 
+// Real browsers with real profiles, each on an invented page opened before Daylens was installed and still open when it
+// reads their history. The hosts file points menu.example at this computer.
+const BROWSERS = [
+  { name: 'Google Chrome', exe: path.join(process.env.ProgramFiles ?? '', 'Google', 'Chrome', 'Application', 'chrome.exe'), args: ['--no-first-run', '--no-default-browser-check'] },
+  { name: 'Microsoft Edge', exe: path.join(process.env['ProgramFiles(x86)'] ?? '', 'Microsoft', 'Edge', 'Application', 'msedge.exe'), args: ['--no-first-run', '--no-default-browser-check'] },
+  { name: 'Firefox', exe: path.join(process.env.ProgramFiles ?? '', 'Mozilla Firefox', 'firefox.exe'), args: [] },
+]
+const pageTitle = (browser: string) => `Winter menu read in ${browser}`
+
+test('someone reads a page in each browser before they have Daylens', async ({}, info) => {
+  const opened = new Set<string>()
+  const site = createServer((q, r) => {
+    const name = decodeURIComponent(new URL(q.url!, 'http://menu.example').pathname.slice(1))
+    if (BROWSERS.some((b) => b.name === name)) opened.add(name)
+    r.writeHead(200, { 'content-type': 'text/html' }).end(`<title>${pageTitle(name)}</title><h1>Winter menu</h1>`)
+  })
+  await new Promise<void>((resolve) => site.listen(0, resolve))
+  try {
+    for (const b of BROWSERS) spawn(b.exe, [...b.args, `http://menu.example:${(site.address() as AddressInfo).port}/${encodeURIComponent(b.name)}`], { detached: true, stdio: 'ignore' }).unref()
+    await expect.poll(() => [...opened].sort(), { timeout: 60_000 }).toEqual(BROWSERS.map((b) => b.name).sort())
+    // Browsers write their history a few seconds after the page.
+    await settles(15_000)
+    shot(info, 'browsers')
+  } finally {
+    site.close()
+    site.closeAllConnections()
+  }
+})
+
 test.afterEach(async ({}, info) => {
   if (info.status !== info.expectedStatus) shot(info, 'failed')
 })
@@ -137,6 +166,9 @@ test('onboarding, a first hour, an edit, Ask and Search', async ({}, info) => {
   await search.getByRole('textbox').fill('tasting')
   await shows(search, [TITLE])
   await page.screenshot({ path: info.outputPath('search.png') })
+  await search.getByRole('textbox').fill('winter menu')
+  await shows(search, BROWSERS.map((b) => pageTitle(b.name)))
+  await page.screenshot({ path: info.outputPath('search-browser-pages.png') })
   await page.keyboard.press('Escape')
 
   await screen(page, 'Settings')
@@ -150,6 +182,10 @@ test('onboarding, a first hour, an edit, Ask and Search', async ({}, info) => {
   await atLogin.click()
   await expect(atLogin).toHaveAttribute('aria-checked', 'true')
   await page.screenshot({ path: info.outputPath('settings.png') })
+  await main.getByRole('tab', { name: 'Recording & privacy', exact: true }).click()
+  await shows(main, ['Read from Google Chrome, Microsoft Edge and Firefox'])
+  await page.screenshot({ path: info.outputPath('settings-recording.png') })
+  for (const b of BROWSERS) spawnSync('taskkill', ['/im', path.basename(b.exe), '/t', '/f'])
   expect(errors).toEqual([])
   await quit(info)
 })

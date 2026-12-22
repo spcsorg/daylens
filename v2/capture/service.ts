@@ -1,7 +1,7 @@
 // Capture service process: supervisor + normalization + storage. Runs outside the interface process.
 // Usage: node capture/service.ts --helper <path> [--data-dir <dir>] [--deletion-stall-ms 60000] [--heartbeat-s 15] [--idle-threshold-s 120] [--reconcile-s 60]
 //        [--agent-sessions]   reads Claude Code and Codex session logs (agent session metadata is recorded only with permission)
-//        [--browser-history]  reads browser history files (macOS), from the start of the day they are first read
+//        [--browser-history]  reads browser history files (macOS and Windows), from the start of the day they are first read
 //        [--v1-app-data <dir>] a new store starts with the pause and exclusions V1 kept under this folder
 //        [--init-only]        creates and migrates the store, then exits; needs no --helper
 
@@ -17,7 +17,7 @@ import { AgentStore, removeStaging } from './agents/store.ts'
 import { WslDiscovery } from './agents/wsl.ts'
 import { BrowserPages } from './browser.ts'
 import { DELETION_STALL_MS } from './defaults.ts'
-import { FROM_KEY as HISTORY_FROM_KEY, historyCopyDir, HistoryReader } from './history.ts'
+import { FROM_KEY as HISTORY_FROM_KEY, historyCopyDir, HistoryReader, windowsHistoryBrowsers } from './history.ts'
 import { BrowserLocal, helperPeerCheck, localEnabled } from './browserLocal.ts'
 import { BrowserSocket, statusMsg } from './browserSocket.ts'
 import { handleControl } from './control.ts'
@@ -178,8 +178,8 @@ const agents = values['agent-sessions']
 
 // DAYLENS_V2_HISTORY_HOME points the readers at another home folder: test profiles, never the person's own.
 const history =
-  values['browser-history'] && process.platform === 'darwin'
-    ? new HistoryReader(store, { home: process.env.DAYLENS_V2_HISTORY_HOME ?? os.homedir(), copyDir: historyCopyDir(dataDir), intervalMs: Number(values['reconcile-s']) * 1000, log })
+  values['browser-history'] && (process.platform === 'darwin' || process.platform === 'win32')
+    ? new HistoryReader(store, { home: process.env.DAYLENS_V2_HISTORY_HOME ?? os.homedir(), copyDir: historyCopyDir(dataDir), intervalMs: Number(values['reconcile-s']) * 1000, log, ...(process.platform === 'win32' && { browsers: () => windowsHistoryBrowsers() }) })
     : null
 
 let stopping = false

@@ -1,6 +1,7 @@
-// Browser history readers (macOS): visits from Chrome, Edge, Arc, Dia and Firefox profiles. Each visit is an
-// observation of kind 'visit' and goes through the store's admission gate, so pause, exclusions, deletions and
-// retention apply as they do to capture. A visit shows a page was opened, not how long it was read, so it gets no time.
+// Browser history readers: visits from Chrome, Edge, Arc, Dia and Firefox profiles on macOS, and from Chrome, Edge and
+// Firefox on Windows. Each visit is an observation of kind 'visit' and goes through the store's admission gate, so
+// pause, exclusions, deletions and retention apply as they do to capture. A visit shows a page was opened, not how long
+// it was read, so it gets no time.
 // Private windows never reach history files; Guest profiles and visits synced from other devices or added by
 // extensions are skipped.
 
@@ -19,17 +20,33 @@ export interface HistoryBrowser {
   name: string
   app_id: string
   family: Family
-  // Under ~/Library/Application Support.
+  // Under the home folder.
   dir: string[]
 }
 
+const MAC = ['Library', 'Application Support']
 export const MAC_HISTORY_BROWSERS: readonly HistoryBrowser[] = [
-  { name: 'Google Chrome', app_id: 'com.google.Chrome', family: 'chromium', dir: ['Google', 'Chrome'] },
-  { name: 'Microsoft Edge', app_id: 'com.microsoft.edgemac', family: 'chromium', dir: ['Microsoft Edge'] },
-  { name: 'Arc', app_id: 'company.thebrowser.Browser', family: 'chromium', dir: ['Arc', 'User Data'] },
-  { name: 'Dia', app_id: 'company.thebrowser.dia', family: 'chromium', dir: ['Dia', 'User Data'] },
-  { name: 'Firefox', app_id: 'org.mozilla.firefox', family: 'firefox', dir: ['Firefox'] },
+  { name: 'Google Chrome', app_id: 'com.google.Chrome', family: 'chromium', dir: [...MAC, 'Google', 'Chrome'] },
+  { name: 'Microsoft Edge', app_id: 'com.microsoft.edgemac', family: 'chromium', dir: [...MAC, 'Microsoft Edge'] },
+  { name: 'Arc', app_id: 'company.thebrowser.Browser', family: 'chromium', dir: [...MAC, 'Arc', 'User Data'] },
+  { name: 'Dia', app_id: 'company.thebrowser.dia', family: 'chromium', dir: [...MAC, 'Dia', 'User Data'] },
+  { name: 'Firefox', app_id: 'org.mozilla.firefox', family: 'firefox', dir: [...MAC, 'Firefox'] },
 ]
+
+const WINDOWS_BROWSERS: readonly (Omit<HistoryBrowser, 'app_id'> & { exe: string[] })[] = [
+  { name: 'Google Chrome', family: 'chromium', dir: ['AppData', 'Local', 'Google', 'Chrome', 'User Data'], exe: ['Google', 'Chrome', 'Application', 'chrome.exe'] },
+  { name: 'Microsoft Edge', family: 'chromium', dir: ['AppData', 'Local', 'Microsoft', 'Edge', 'User Data'], exe: ['Microsoft', 'Edge', 'Application', 'msedge.exe'] },
+  { name: 'Firefox', family: 'firefox', dir: ['AppData', 'Roaming', 'Mozilla', 'Firefox'], exe: ['Mozilla Firefox', 'firefox.exe'] },
+]
+
+/** The browsers installed on this Windows computer. The helper names a Windows app by its executable's path, so visits do too. */
+export function windowsHistoryBrowsers(env: NodeJS.ProcessEnv = process.env): HistoryBrowser[] {
+  const roots = [env.ProgramFiles, env['ProgramFiles(x86)'], env.LOCALAPPDATA].filter((r) => r !== undefined)
+  return WINDOWS_BROWSERS.flatMap(({ exe, ...browser }) => {
+    const app_id = roots.map((r) => path.join(r, ...exe)).find((p) => existsSync(p))
+    return app_id ? [{ ...browser, app_id }] : []
+  })
+}
 
 export interface HistoryProfile {
   browser: HistoryBrowser
@@ -85,7 +102,7 @@ function firefoxProfiles(root: string): string[] {
 export function historyProfiles(home: string, browsers: readonly HistoryBrowser[] = MAC_HISTORY_BROWSERS): HistoryProfile[] {
   const out: HistoryProfile[] = []
   for (const browser of browsers) {
-    const root = path.join(home, 'Library', 'Application Support', ...browser.dir)
+    const root = path.join(home, ...browser.dir)
     const dirs = browser.family === 'chromium' ? chromiumProfiles(root) : firefoxProfiles(root)
     for (const profile of dirs) {
       const file = path.resolve(root, profile, browser.family === 'chromium' ? 'History' : 'places.sqlite')
@@ -226,7 +243,8 @@ export interface HistoryReaderOptions {
   intervalMs: number
   now?: () => number
   log?: (msg: string) => void
-  browsers?: readonly HistoryBrowser[]
+  // Asked at every read, so a browser installed later is found.
+  browsers?: () => readonly HistoryBrowser[]
 }
 
 export const FROM_KEY = 'history_from_wall_ms'
@@ -300,7 +318,7 @@ export class HistoryReader {
 
   async readAll(): Promise<void> {
     const states = new Map<string, BrowserReadState>()
-    for (const p of historyProfiles(this.o.home, this.o.browsers)) {
+    for (const p of historyProfiles(this.o.home, this.o.browsers?.())) {
       if (this.stopped) return
       const s = states.get(p.browser.app_id) ?? { name: p.browser.name, app_id: p.browser.app_id, state: 'ok' }
       states.set(p.browser.app_id, s)
@@ -356,7 +374,8 @@ export class HistoryReader {
       tz_offset_min: -new Date(v.wall_ms).getTimezoneOffset(),
       app_id: p.browser.app_id,
       app_name: p.browser.name,
-      app_path: null,
+      // Windows only: exclusions can name an executable.
+      app_path: path.isAbsolute(p.browser.app_id) ? p.browser.app_id : null,
       pid: null,
       window: null,
       title,

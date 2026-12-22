@@ -354,6 +354,7 @@ jobs:
       - name: Install, record, edit, ask, quit, log in, update, uninstall
         run: |
           Set-DisplayResolution -Width 1920 -Height 1080 -Force
+          Add-Content "$env:SystemRoot\System32\drivers\etc\hosts" "`r`n127.0.0.1 menu.example"
           $env:DAYLENS_INSTALLER = (Get-ChildItem build\installer\*.exe).FullName
           $env:DAYLENS_NEXT_INSTALLER = (Resolve-Path build\next).Path
           npx playwright test --config e2e/playwright.config.ts windows-installer.spec.ts --output build/e2e/windows-installer

@@ -18,9 +18,9 @@ function names(list: string[]): string {
   return list.length < 2 ? list.join('') : `${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}`
 }
 
-function browsersText(rec: RecordingView | null): string {
+function browsersText(rec: RecordingView | null, platform: string | undefined): string {
   const browsers = rec?.browsers ?? []
-  if (browsers.length === 0) return 'No Chrome, Edge, Arc, Dia or Firefox history found on this computer.'
+  if (browsers.length === 0) return `No ${platform === 'win32' ? 'Chrome, Edge' : 'Chrome, Edge, Arc, Dia'} or Firefox history found on this computer.`
   const read = browsers.filter((b) => b.state === 'ok').map((b) => b.name)
   const failed = browsers.filter((b) => b.state !== 'ok').map((b) => b.name)
   return [read.length > 0 ? `Read from ${names(read)}: the pages you opened, never private windows.` : '', failed.length > 0 ? `${names(failed)} couldn’t be read.` : '']
@@ -116,7 +116,7 @@ export function RecordingTab({ shell, rec, onDeleted }: { shell: ShellState | nu
           )}
         </Row>
         {shell?.wayland_addon && <AddonRow addon={shell.wayland_addon} seen={shell.helper.windows === true} />}
-        <Row label="Browser history" detail={browsersText(rec)} />
+        <Row label="Browser history" detail={browsersText(rec, shell?.platform)} />
         {shell?.browser_host_error && (
           <Row label="Browser extension" detail={shell.browser_host_error}>
             <Button loading={linking} onClick={() => void retryBrowser()}>Retry</Button>

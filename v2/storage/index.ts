@@ -238,7 +238,7 @@ export class Storage {
     store.acceptObservation = (row) => this.admit(row)
     store.acceptExtension = (row, from, to) => {
       const url = (row as { url?: string | null }).url ?? null
-      return this.rules.mayCover(row.app_id, url, from, to) && (row.kind !== 'visit' || !this.rules.visitExcluded(row.app_id, url, from, to))
+      return this.rules.mayCover(row.app_id, url, from, to) && (row.kind !== 'visit' || !this.rules.visitExcluded(row, from, to))
     }
     store.onFlushed = () => {
       try {
@@ -342,7 +342,7 @@ export class Storage {
   private admit(row: ObservationRow & { url?: string | null; last_seen_wall_ms?: number }): boolean {
     if (this.rules.removedObservation(row.run, row.seq)) return false
     // A visit has no time of its own, so an excluded one leaves no excluded gap either.
-    if (row.kind === 'visit' && (this.rules.excluded(row) || this.rules.visitExcluded(row.app_id, row.url ?? null, row.event_wall_ms))) return false
+    if (row.kind === 'visit' && (this.rules.excluded(row) || this.rules.visitExcluded(row, row.event_wall_ms))) return false
     if (this.rules.excluded(row)) {
       if (this.rules.accepts(row.event_wall_ms, null, null)) {
         const gap = this.store.openGap({ reason: 'excluded', scope: 'all', run: row.run, start: this.point(row.event_wall_ms), detail: null })

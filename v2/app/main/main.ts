@@ -101,6 +101,8 @@ const capture = new Capture({
   service: paths.service,
   helper: paths.helper,
   helperArgs: paths.helperArgs,
+  // Enterprise on Windows gets pages only from the extension (docs/privacy-and-security.md).
+  browserHistory: !(work && process.platform === 'win32'),
   // A work record has no path until the server has verified the member.
   get dataDir() { return dataDir() },
   v1AppData: !work && app.isPackaged && !TEST_BUILD ? appData() : undefined,
@@ -309,8 +311,10 @@ function setAppMenu(): void {
   )
 }
 
-// A browser known only from its history has no recorded path yet; Spotlight finds its bundle by identifier.
+// A browser known only from its history has no recorded path yet. On Windows its identifier is its path; on macOS
+// Spotlight finds its bundle by identifier.
 function bundlePath(id: string): Promise<string | null> {
+  if (process.platform === 'win32') return Promise.resolve(existsSync(id) ? id : null)
   if (process.platform !== 'darwin' || !/^[A-Za-z0-9.-]+$/.test(id)) return Promise.resolve(null)
   return new Promise((resolve) => {
     execFile('mdfind', [`kMDItemCFBundleIdentifier == '${id}'`], { timeout: 5000 }, (err, out) => resolve(err ? null : (out.split('\n').find((p) => p.endsWith('.app')) ?? null)))
