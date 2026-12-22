@@ -514,7 +514,7 @@ async function quit(): Promise<void> {
   await capture.stop()
   reader?.kill()
   // Everything is saved. On a busy Mac app.exit() waits, sometimes for good, for Chromium's lowest-priority startup work.
-  if (process.platform === 'darwin') process.kill(process.pid, 'SIGKILL')
+  if (process.platform === 'darwin' && !BENCH) process.kill(process.pid, 'SIGKILL')
   app.exit(0)
 }
 

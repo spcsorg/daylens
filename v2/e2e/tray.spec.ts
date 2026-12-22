@@ -122,9 +122,9 @@ test('the tray menu: the current hour, the three pauses, deleting the last 10 mi
 
     expect(takeErrors(d)).toEqual([])
     await menu(d)
-    const exited = new Promise<number | null>((resolve) => d.app.process().once('exit', (code) => resolve(code)))
+    const exited = new Promise((resolve) => d.app.process().once('exit', (code, signal) => resolve(signal ?? code)))
     await click(d, 'Quit Daylens')
-    expect(await exited).toBe(0)
+    expect(await exited).toBe(process.platform === 'darwin' ? 'SIGKILL' : 0)
   } finally {
     await close(d)
   }
