@@ -221,7 +221,7 @@ function searchWith(reader: Reader, text: string, opts: SearchOptions, match: 'a
       for (const first of chosen.get(g)!.values()) {
         if (g === 'hours') {
           const h = readHour(db, first.hour_id!)
-          if (!h || !reader.hourAt(h.start_wall_ms)) continue
+          if (!h || !reader.hourAt(h.start_wall_ms)?.hour) continue
           out.hours.push({
             kind: 'hour', hour_id: h.id, start_wall_ms: h.start_wall_ms, end_wall_ms: h.end_wall_ms, status: h.status, title: h.title, summary: h.summary, corrected: h.corrected,
             open: { kind: 'hour', hour_start_wall_ms: h.start_wall_ms, hour_id: h.id },
