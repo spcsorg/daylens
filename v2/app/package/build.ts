@@ -206,7 +206,7 @@ function config(sign: { teamId: string } | null, local: LocalIdentity | null, st
     extraFiles: MAC ? [{ from: path.join(OUT, 'helper', 'Daylens.app'), to: 'Helpers/Daylens.app' }] : [],
     win: {
       ...(pilot && { signExecutable: false }),
-      icon: path.join(ROOT, 'build', 'icon.png'),
+      icon: path.join(ROOT, 'build', 'icon.ico'),
       requestedExecutionLevel: 'asInvoker',
       // A package carries one signature, so it cannot take the default SHA-1 and SHA-256 pair.
       signtoolOptions: { signingHashAlgorithms: ['sha256'] },

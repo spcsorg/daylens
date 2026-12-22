@@ -1,5 +1,6 @@
-// The parts of the shell that differ on Windows, with Electron faked: the startup entry and the tray.
+// The parts of the shell that differ on Windows, with Electron faked: the startup entry, the tray and the .exe's icon.
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { registerHooks } from 'node:module'
 import { test } from 'node:test'
 
@@ -65,4 +66,13 @@ test('the Windows tray shows the app’s color icon, and Quit names no Mac short
   await new Promise((r) => setImmediate(r))
   assert.equal(world.menu.at(-1)!.label, 'Quit Daylens')
   assert.equal(world.menu.at(-1)!.accelerator, undefined)
+})
+
+test('the .exe’s icon holds a 32 px bitmap, the only one the day can draw for Daylens itself', () => {
+  const ico = readFileSync(new URL('../../../build/icon.ico', import.meta.url))
+  const entries = Array.from({ length: ico.readUInt16LE(4) }, (_, i) => 6 + 16 * i)
+  const at32 = entries.find((e) => ico[e] === 32)
+  assert.ok(at32)
+  // A bitmap opens with its 40-byte header; a PNG, with its signature.
+  assert.equal(ico.readUInt32LE(ico.readUInt32LE(at32 + 12)), 40)
 })
