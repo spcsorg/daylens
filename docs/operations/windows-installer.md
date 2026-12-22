@@ -18,7 +18,7 @@ It writes `Daylens-<version>-win-x64.exe` and `latest.yml` into `build/release`.
 - Replaces Daylens V1, which has the same app ID, in V1's folder.
 - Finishing onboarding adds a startup entry, `"…\Daylens.exe" --at-login`. Opened that way Daylens records without showing its window. Settings › General turns it off and on.
 - Checks the releases of `spcsorg/daylens` 10 seconds after it opens and every 4 hours, downloads an update in the background, checks it against the SHA-512 in `latest.yml`, and installs it when Daylens quits or from Restart to Update in the tray.
-- Uninstalling removes the app, its shortcuts and its startup entry. The record in `%APPDATA%\Daylens V2` stays, so installing again carries on from it.
+- Uninstalling removes the app, its shortcuts and its startup entry. The record in `%APPDATA%\Daylens V2` stays, so installing again carries on from it, without onboarding, and Daylens opens at login again if it did before.
 
 ## It isn't signed
 
@@ -26,7 +26,7 @@ Edge says the file isn't commonly downloaded, and Windows then shows "Windows pr
 
 ## How CI proves it
 
-The `windows-installer` job in `.github/workflows/e2e.yml` (`v2/e2e/windows-installer.spec.ts`) takes the installer people download to a clean Windows Server 2025 desktop. It installs, goes through onboarding, records a window, edits the hour, asks and searches without a key, has a wrong key refused, quits from the tray, reopens, starts from the startup entry, updates to a later version both ways and uninstalls. V1's installer isn't public, so replacing V1 is a laptop check. Its screenshots and the installer are in the `windows-installer` artifact.
+The `windows-installer` job in `.github/workflows/e2e.yml` (`v2/e2e/windows-installer.spec.ts`) takes the installer people download to a clean Windows Server 2025 desktop. It installs, goes through onboarding, records a window, edits the hour, asks and searches without a key, has a wrong key refused, quits from the tray, reopens, starts from the startup entry, updates to a later version both ways, uninstalls and installs again. V1's installer isn't public, so replacing V1 is a laptop check. Its screenshots and the installer are in the `windows-installer` artifact.
 
 ## On a real laptop
 
