@@ -1,8 +1,9 @@
 // Settings' actions.
-import { app, dialog, nativeTheme, shell } from 'electron'
+import { dialog, nativeTheme, shell } from 'electron'
 import { execFile } from 'node:child_process'
 import path from 'node:path'
 import type { SettingsAction } from '../../shared/settings.ts'
+import { opensAtLogin, setOpensAtLogin } from '../loginItem.ts'
 import { paths, STORE } from '../paths.ts'
 import { TEST_BUILD } from '../testEnv.ts'
 import { setAddon, waylandDesktop } from '../waylandWindows.ts'
@@ -23,9 +24,9 @@ export const settings: ActionHandlers<SettingsAction> = {
   retention: (ctx, a) => capture(ctx, { op: 'retention', days: a.days }),
   login_item: async (ctx, a) => {
     if (TEST_BUILD || STORE) return { ok: false, error: 'login_item_refused' }
-    app.setLoginItemSettings({ openAtLogin: a.on })
+    setOpensAtLogin(a.on)
     ctx.pushShell()
-    return app.getLoginItemSettings().openAtLogin === a.on ? { ok: true } : { ok: false, error: 'login_item_refused' }
+    return opensAtLogin() === a.on ? { ok: true } : { ok: false, error: 'login_item_refused' }
   },
   open_startup_settings: async () => {
     await shell.openExternal('ms-settings:startupapps')

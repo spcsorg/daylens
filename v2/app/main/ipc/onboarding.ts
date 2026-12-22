@@ -1,6 +1,7 @@
 // Onboarding's actions.
 import { app } from 'electron'
 import type { OnboardingAction } from '../../shared/onboarding.ts'
+import { opensAtLogin, setOpensAtLogin } from '../loginItem.ts'
 import { paths, STORE } from '../paths.ts'
 import { TEST_BUILD } from '../testEnv.ts'
 import type { ActionHandlers } from './context.ts'
@@ -17,7 +18,7 @@ export const onboarding: ActionHandlers<OnboardingAction> = {
   },
   onboarded: async (ctx) => {
     ctx.savePrefs({ onboarded: true })
-    if (app.isPackaged && !TEST_BUILD && !STORE && !app.getLoginItemSettings().openAtLogin) app.setLoginItemSettings({ openAtLogin: true })
+    if (app.isPackaged && !TEST_BUILD && !STORE && !opensAtLogin()) setOpensAtLogin(true)
     ctx.pushShell()
     return { ok: true }
   },

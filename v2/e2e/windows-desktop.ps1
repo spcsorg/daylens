@@ -1,0 +1,95 @@
+# What windows-installer.spec.ts does to the Windows desktop as a person would. Each command prints one line of JSON.
+param([Parameter(Mandatory)][string]$Command, [string]$Value)
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing, UIAutomationClient, UIAutomationTypes
+Add-Type @'
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+public static class Desk {
+  [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowW(string cls, string title);
+  [DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr h, uint msg, IntPtr w, IntPtr l);
+  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll")] public static extern void mouse_event(uint flags, uint dx, uint dy, uint data, UIntPtr extra);
+  delegate bool Each(IntPtr h, IntPtr l);
+  [DllImport("user32.dll")] static extern bool EnumWindows(Each f, IntPtr l);
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowTextW(IntPtr h, System.Text.StringBuilder s, int n);
+  public static List<string> Visible(HashSet<uint> pids) {
+    var found = new List<string>();
+    EnumWindows((h, l) => {
+      uint pid; GetWindowThreadProcessId(h, out pid);
+      var s = new System.Text.StringBuilder(256); GetWindowTextW(h, s, 256);
+      if (IsWindowVisible(h) && s.Length > 0 && pids.Contains(pid)) found.Add(s.ToString());
+      return true;
+    }, IntPtr.Zero);
+    return found;
+  }
+}
+'@
+[void][Desk]::SetProcessDPIAware()
+
+function Out($o) { ConvertTo-Json -Compress -InputObject $o }
+function Processes($name) { @(Get-Process -Name $name -ErrorAction SilentlyContinue) }
+
+switch ($Command) {
+  'shot' {
+    $b = [System.Windows.Forms.SystemInformation]::VirtualScreen
+    $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+    $g = [System.Drawing.Graphics]::FromImage($bmp)
+    $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+    $bmp.Save($Value)
+    Out $true
+  }
+  'state' {
+    $app = Processes 'Daylens'
+    $pids = New-Object 'System.Collections.Generic.HashSet[uint32]'
+    $app | ForEach-Object { [void]$pids.Add([uint32]$_.Id) }
+    $uninstall = @(Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*' -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -like 'Daylens*' })
+    $run = (Get-Item 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run').GetValue('com.daylens.desktop')
+    $places = @([Environment]::GetFolderPath('Programs'), [Environment]::GetFolderPath('Desktop'))
+    Out @{
+      app = $app.Count
+      helper = (Processes 'daylens-capture-windows').Count
+      windows = @([Desk]::Visible($pids))
+      run = $run
+      installed = @($uninstall | ForEach-Object { @{ name = $_.DisplayName; version = $_.DisplayVersion; uninstall = $_.UninstallString } })
+      shortcuts = @(Get-ChildItem -Path $places -Recurse -Filter 'Daylens*.lnk' | ForEach-Object { $_.FullName })
+    }
+  }
+  # The message Windows sends Electron when someone clicks its tray icon (notify_icon_host.cc). The menu opens at the pointer.
+  'tray' {
+    $host_ = [Desk]::FindWindowW('Electron_NotifyIconHostWindow', $null)
+    if ($host_ -eq [IntPtr]::Zero) { throw 'no tray icon' }
+    $b = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+    [void][Desk]::SetCursorPos($b.Right - 260, $b.Bottom - 20)
+    [void][Desk]::PostMessageW($host_, 0x8001, [IntPtr]2, [IntPtr]0x0201)
+    Out $true
+  }
+  'menu' {
+    $is = [System.Windows.Automation.AutomationElement]
+    $byName = New-Object System.Windows.Automation.PropertyCondition $is::NameProperty, $Value
+    $item = $null
+    for ($i = 0; $i -lt 40 -and !$item; $i++) {
+      $item = $is::RootElement.FindFirst([System.Windows.Automation.TreeScope]::Descendants, (New-Object System.Windows.Automation.AndCondition $byName, (New-Object System.Windows.Automation.PropertyCondition $is::ControlTypeProperty, ([System.Windows.Automation.ControlType]::MenuItem))))
+      if (!$item) { Start-Sleep -Milliseconds 250 }
+    }
+    if (!$item) { throw "no $Value in the menu" }
+    $r = $item.Current.BoundingRectangle
+    [void][Desk]::SetCursorPos([int]($r.X + $r.Width / 2), [int]($r.Y + $r.Height / 2))
+    Start-Sleep -Milliseconds 200
+    [Desk]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero)
+    [Desk]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
+    Out $true
+  }
+  # An invented window in front, from a signed program, whose titles capture keeps.
+  'window' {
+    $f = New-Object System.Windows.Forms.Form
+    $f.Text = $Value
+    $f.TopMost = $true
+    $f.Add_Shown({ $f.Activate() })
+    [System.Windows.Forms.Application]::Run($f)
+  }
+}

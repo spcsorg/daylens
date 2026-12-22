@@ -1,9 +1,11 @@
 // Updates from the releases of spcsorg/daylens. Downloads run in the background and install when Daylens quits, or at
-// once from the menu bar. Only a Developer ID–signed build updates itself: Squirrel.Mac installs a download only when it
-// carries the running app's signature, which an ad-hoc build can never match.
+// once from the menu bar. On macOS only a Developer ID–signed build updates itself: Squirrel.Mac installs a download only
+// when it carries the running app's signature, which an ad-hoc build can never match. On Windows the installer updates,
+// checked against the release's SHA-512; the Store updates its own package.
 import { execFile } from 'node:child_process'
 import path from 'node:path'
 import { app } from 'electron'
+import { STORE } from './paths.ts'
 
 const FIRST_CHECK_MS = 10_000
 const RECHECK_MS = 4 * 60 * 60 * 1000
@@ -23,9 +25,9 @@ async function updater() {
 }
 
 export function startUpdates(o: { log: (line: string) => void; onReady: (version: string) => void }): void {
-  if (!app.isPackaged || process.platform !== 'darwin') return
+  if (!app.isPackaged || STORE || (process.platform !== 'darwin' && process.platform !== 'win32')) return
   setTimeout(async () => {
-    if (!(await developerIdSigned())) return o.log('updates off: this build is not Developer ID signed')
+    if (process.platform === 'darwin' && !(await developerIdSigned())) return o.log('updates off: this build is not Developer ID signed')
     const u = await updater()
     u.logger = null
     u.on('error', (err: Error) => o.log(`update failed ${err.message}`))
@@ -41,5 +43,6 @@ export function startUpdates(o: { log: (line: string) => void; onReady: (version
 export async function installUpdate(onFailed: (err: Error) => void): Promise<void> {
   const u = await updater()
   u.once('error', onFailed)
-  u.quitAndInstall()
+  // Windows only: no installer window, and Daylens opens again after.
+  u.quitAndInstall(true, true)
 }

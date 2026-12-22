@@ -185,6 +185,7 @@ function NoWindows({ text, onDone }: { text: string; onDone: () => void }) {
 }
 
 function Morning({ onBack, onDone }: { onBack?: () => void; onDone: () => void }) {
+  const toast = useToast()
   const today = dateKey(new Date())
   const { data } = useQuery({ q: 'day', date: today }, { live: true })
   const hours = data?.hours ?? []
@@ -248,7 +249,8 @@ function Morning({ onBack, onDone }: { onBack?: () => void; onDone: () => void }
             size="large"
             enter
             onClick={async () => {
-              await act({ a: 'onboarded' })
+              const r = await act({ a: 'onboarded' })
+              if (!r.ok) return toast({ text: errorText(r.error), error: true })
               onDone()
             }}
           >

@@ -76,6 +76,26 @@ test('onboarding: a failed finish keeps the Wayland step open and shows an error
   }
 })
 
+test('onboarding: a failed finish keeps the day so far open and shows an error', async () => {
+  const d = await launch({ world: 'empty', onboarded: false })
+  try {
+    const main = d.window.getByRole('main')
+    await shows(main, fixtures.onboarding.permission)
+    await main.getByRole('button', { name: 'Continue', exact: true }).click()
+    await shows(main, fixtures.onboarding.morning)
+    await d.app.evaluate(({ ipcMain }) => {
+      ipcMain.removeHandler('action')
+      ipcMain.handle('action', async () => ({ ok: false, error: 'save_failed' }))
+    })
+    await main.getByRole('button', { name: 'Open Today', exact: true }).click()
+    await expect(d.window.getByText('That didn’t work. Try again.', { exact: true })).toBeVisible()
+    await shows(main, fixtures.onboarding.morning)
+    expect(takeErrors(d)).toEqual([])
+  } finally {
+    await close(d)
+  }
+})
+
 // GNOME under Wayland, where a switch installs the extension that shows Daylens the window in front. The shell state
 // and the action stand in for main, which would install it and restart capture.
 test('onboarding: on GNOME under Wayland it points to the switch, which Today and Settings turn on and off, saying honestly whether GNOME reports', async ({}, info) => {
