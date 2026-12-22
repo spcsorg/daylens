@@ -13,7 +13,7 @@ Windows, macOS and Linux share one design. These are the only differences, each 
 | Shortcut modifier | Ctrl | Cmd | Ctrl |
 | Permissions in onboarding | None needed for window titles | One step: Accessibility, plus browser access | Depends on the desktop; see [System design](system-design.md#linux) |
 | Sign-in options | Google, email | Apple, Google, email | Google, email |
-| Install and updates | Microsoft Store | Download from the website; updates in the app | A nightly `.deb` built in CI and not published yet, installed with apt; no updates in the app yet |
+| Install and updates | Download from the website, updates in the app; or the Microsoft Store | Download from the website; updates in the app | A nightly `.deb` built in CI and not published yet, installed with apt; no updates in the app yet |
 | Browser extension | Each browser is paired once, with one confirmation | Connects without a prompt | Connects without a prompt |
 
 Everything else is identical: layout, type, color, motion, copy, features, and performance budgets. Copy never names a platform-specific mechanism ("Keychain", "Full Disk Access") on a shared screen; where a platform needs its own step, that step is drawn separately for that platform.
@@ -134,7 +134,7 @@ Ask answers questions about any day from the same record.
 
 ## Settings
 
-- **General:** start and end of the day, notification times, launch at login (on Windows, a button to Windows Settings › Apps › Startup, which owns the Store package's startup task), appearance.
+- **General:** start and end of the day, notification times, launch at login (in the Windows Store package, a button to Windows Settings › Apps › Startup, which owns its startup task), appearance.
 - **Recording and privacy:** recording status and permissions, pause, how long history is kept, what is sent to AI and when, exclusions (apps and sites, with sensible defaults on), private windows (always skipped), apps whose window titles are kept (for apps with a built-in browser engine that Daylens does not already trust; adding one says in one line that its private windows could then be recorded), screen recording and audio recording (each off until turned on, asking for its permission when turned on), browsers (each supported browser found on the computer, whether its extension is connected, and one click to add it), usage analytics (on, with an off switch), delete history, and a link to the privacy policy.
 - **Assistants:** what an assistant's own AI service can keep of what it reads, every MCP app found on the machine, connect and disconnect, a test, a log of what each one read and asked to change, and setup for any other MCP app.
 - **AI:** one choice for hourly summaries and Ask: Claude, ChatGPT, Anthropic API key or No AI. Claude uses your subscription through Claude Code and ChatGPT uses yours through Codex on this computer. Nothing is sent until you choose. No AI keeps Ask local and hours as facts, even with a key saved. Below the choice, Sent to AI lists every send: each hour summary, Ask question and follow-up's rewrite, with where it went and when. A retry is a send of its own. A send still out says "Sending", and one that got no answer says "Failed: no answer came back". In Enterprise the same choice and Sent to AI are in Account.

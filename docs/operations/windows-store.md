@@ -1,6 +1,6 @@
 # Windows Store package
 
-On Windows, personal Daylens ships through the Microsoft Store as a full-trust MSIX whose only restricted capability is `runFullTrust`. The Store signs what is uploaded and installs its updates. The [Enterprise pilot](windows-enterprise.md) has its own installer.
+Personal Daylens reaches Windows as an [installer](windows-installer.md) and through the Microsoft Store. The Store package is a full-trust MSIX whose only restricted capability is `runFullTrust`. The Store signs what is uploaded and installs its updates. The [Enterprise pilot](windows-enterprise.md) has its own installer.
 
 The package builds and passes the App Certification Kit in CI under a throwaway identity. It has not been submitted to the Store, has no Partner Center identity yet, and hasn't been tested on a Windows 11 client.
 
@@ -39,7 +39,7 @@ The manifest is `v2/app/package/appxmanifest.xml`; the logos are `v2/app/package
 - The app execution alias `daylens.exe`. Settings › Assistants starts the MCP server through it: its path survives updates, while the install folder changes with each version, and it runs inside the package, so the server reads the record the app writes there. Windows keeps the package's writes under `%APPDATA%` inside the package too, so Claude and VS Code, whose MCP settings live there, aren't connected in one click; they take the copied setup.
 - The `daylens:` link scheme, which a Store package can register only in its manifest.
 
-Updates come from the Store, so the built-in updater stays off on Windows. The browser extension connects over `127.0.0.1` rather than native messaging (see [System design](../system-design.md)).
+Updates come from the Store, so the built-in updater stays off in this package. The browser extension connects over `127.0.0.1` rather than native messaging (see [System design](../system-design.md)).
 
 ## How CI proves it
 
