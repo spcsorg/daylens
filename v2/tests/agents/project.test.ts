@@ -1,0 +1,44 @@
+import assert from 'node:assert/strict'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { test } from 'node:test'
+import { projectName } from '../../capture/agents/project.ts'
+
+test('a session in a repository, one of its folders or one of its worktrees is named after the repository', (t) => {
+  const root = mkdtempSync(path.join(os.tmpdir(), 'daylens-project-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const dir = (...parts: string[]) => {
+    const d = path.join(root, ...parts)
+    mkdirSync(d, { recursive: true })
+    return d
+  }
+  const repo = dir('bakery-orders')
+  dir('bakery-orders', '.git', 'worktrees', 'quiet-harbor')
+  assert.equal(projectName(repo), 'bakery-orders')
+  assert.equal(projectName(dir('bakery-orders', 'ios', 'app')), 'bakery-orders')
+  const worktree = dir('elsewhere', 'quiet-harbor')
+  writeFileSync(path.join(worktree, '.git'), `gitdir: ${path.join(repo, '.git', 'worktrees', 'quiet-harbor')}\n`)
+  assert.equal(projectName(worktree), 'bakery-orders')
+  assert.equal(projectName(dir('elsewhere', 'quiet-harbor', 'web')), 'bakery-orders')
+  writeFileSync(path.join(worktree, '.git'), 'gitdir: ../../bakery-orders/.git/worktrees/quiet-harbor\n')
+  assert.equal(projectName(worktree), 'bakery-orders')
+  writeFileSync(path.join(worktree, '.git'), `gitdir: ${path.join(root, 'flour.git', 'worktrees', 'quiet-harbor')}\n`)
+  assert.equal(projectName(worktree), 'flour')
+})
+
+test('a folder that is gone is named from its path, and a scratch folder is no project', () => {
+  const names = [
+    ['/home/me/code/bakery', 'bakery'],
+    ['C:\\Users\\me\\code\\bakery', 'bakery'],
+    ['/home/me/code/bakery/.claude/worktrees/quiet-harbor-1a2b3c/web', 'bakery'],
+    ['C:\\Users\\me\\code\\bakery\\.claude\\worktrees\\quiet-harbor-1a2b3c', 'bakery'],
+    ['/home/me/.codex/worktrees/1a2b/bakery/web', 'bakery'],
+    ['/home/me/code/bakery-worktrees/quiet-harbor', 'bakery'],
+    ['/home/me/Library/Application Support/Claude/scratch-workspaces/a/b/scratch-2031-03-04-1a2b3c', null],
+    ['/private/tmp/invented/notes', null],
+    ['C:\\Users\\me\\AppData\\Local\\Temp\\notes', null],
+    ['/home/me/Documents/Codex/2031-03-04/plan-the-week', null],
+  ] as const
+  assert.deepEqual(names.map(([dir]) => projectName(dir)), names.map(([, name]) => name))
+})

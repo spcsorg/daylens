@@ -176,7 +176,7 @@ test('a commit made while the screen was locked is marked as such, with the agen
   hold(r, codexApp, null, T0, T0 + 18 * MIN)
   r.feed(line('session', { state: 'locked', snapshot: false }, T0 + 18 * MIN))
   r.feed(line('session', { state: 'unlocked', snapshot: false }, T0 + 59 * MIN))
-  new AgentStore(r.store.database).apply('codex', turn('t1', 's1', T0 + 3 * MIN, T0 + 40 * MIN, '/Users/me/Code/beta'))
+  new AgentStore(r.store.database).apply('codex', turn('t1', 's1', T0 + 3 * MIN, T0 + 40 * MIN, '/Users/me/Code/beta/.claude/worktrees/quiet-harbor-1a2b3c'))
   const commits: CommitSource = { commits: () => [{ hash: 'abc123', at_wall_ms: T0 + 23 * MIN, repos: ['beta'], subject: 'Cache the parsed config', stat: null }] }
   r.clock.t = T0 + 2 * HOUR
   const { packet, refs } = buildPacket(r.storage, HOUR_AT(T0), OPTS, { commits })

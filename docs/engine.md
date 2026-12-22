@@ -29,7 +29,7 @@ Rules the writer follows:
 
 - Intervals per app, window and page, merged and with short IDs.
 - Page titles are evidence of what was open. The contents of documents are not evidence of what the user did.
-- Agent sessions: project folder, turn times, and when the user submitted a message.
+- Agent sessions: the project, named by its repository, turn times, and when the user submitted a message.
 - Commits from local repositories in the hour, deduplicated by hash.
 - Screen text and audio transcripts, when the user turned them on, as evidence of what was on screen and said.
 - Calendar events, marked as scheduled, not as attended.

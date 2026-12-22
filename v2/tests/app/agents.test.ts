@@ -37,7 +37,7 @@ test('the Agents screen lists today’s sessions a person drove, newest first, e
   const store = new AgentStore(r.store.database)
   store.apply('claude_code', [
     ...session('yesterday', T0 - 4 * HOUR, T0 - 3 * HOUR),
-    ...session('done', T0 + HOUR, T0 + 2 * HOUR),
+    ...session('done', T0 + HOUR, T0 + 2 * HOUR, { dir: '/home/me/code/invented-project/.claude/worktrees/quiet-harbor-1a2b3c' }),
     ...session('quiet', T0 + 3 * HOUR, null, { dir: 'C:\\Users\\me\\code\\invented-app' }),
     ...session('script', T0 + 3 * HOUR, T0 + 3 * HOUR + MIN, { origin: 'automated' }),
     ...session('helper', T0 + 2 * HOUR, T0 + 2 * HOUR + 30 * MIN, { origin: 'subagent', parent: 'done' }),
@@ -49,7 +49,7 @@ test('the Agents screen lists today’s sessions a person drove, newest first, e
     ['done', 'invented-project', 'finished'],
   ])
   assert.equal(rows![1]!.last_ms, T0 + 2 * HOUR + 30 * MIN, 'its subagent ran on after it')
-  assert.match(rows![1]!.note, /^Claude Code session done in \/home\/me\/code\/invented-project, on branch fix-login, started in a terminal\.\n/)
+  assert.match(rows![1]!.note, /^Claude Code session done in \/home\/me\/code\/invented-project\/\.claude\/worktrees\/quiet-harbor-1a2b3c, on branch fix-login, started in a terminal\.\n/)
   assert.match(rows![1]!.note, /\nclaude --resume done$/)
   close()
   r.close()

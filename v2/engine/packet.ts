@@ -1,7 +1,7 @@
 // One hour's packet: what the writer reads. Every piece of evidence has a short ID; the map from those IDs to what
 // they stand for stays outside the packet, so cited IDs can be checked and stored as the hour's sources.
-import path from 'node:path'
 import { agentSegments, presenceTimeline, unionMs, type Interval, type PresenceSpan, type WorkSegment } from '../capture/agents/attribution.ts'
+import { projectName } from '../capture/agents/project.ts'
 import type { EventRow } from '../capture/agents/store.ts'
 import { HOUR_MS } from '../storage/derive.ts'
 import type { FactInterval, HourField, Storage } from '../storage/index.ts'
@@ -238,7 +238,7 @@ export function buildPacket(storage: Storage, hour: PacketHour, opts: PacketOpti
     const a: PacketAgent = {
       id,
       agent: AGENT_NAMES[s.agent] ?? s.agent,
-      project: s.project ? path.basename(s.project) : null,
+      project: s.project ? projectName(s.project) : null,
       with_you_min: by((g) => g.presence === 'present'),
       while_away_min: by((g) => g.presence === 'away' || g.presence === 'asleep'),
       messages: s.acts.sort((x, y) => x.wall_ms - y.wall_ms).map((ev) => `${clock(ev.wall_ms)} ${ev.detail}${ev.basis === 'inferred' ? ' (uncertain)' : ''}`),
