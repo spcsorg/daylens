@@ -24,6 +24,7 @@ import { stopServer } from './subscriptions.ts'
 import { act } from './ipc/index.ts'
 import type { Ctx } from './ipc/context.ts'
 import { openedAtLogin, opensAtLogin } from './loginItem.ts'
+import { isDaylens } from './ownApp.ts'
 import { appData, dataDir, MOVE_FIRST, PACKAGED_HELPER, paths, selectWorkMember, STORE } from './paths.ts'
 import { pauseReminders } from './pauseReminder.ts'
 import { loadPrefs, writePrefs, type Prefs } from './prefs.ts'
@@ -323,17 +324,22 @@ function bundlePath(id: string): Promise<string | null> {
 
 const iconCache = new Map<string, Buffer>()
 async function appIcon(id: string): Promise<Buffer | null> {
-  // A test build draws every app with its fallback icon, whatever this computer has installed.
-  if (TEST_BUILD) return null
   const hit = iconCache.get(id)
   if (hit) return hit
   const recorded = await query<string | null>({ q: 'app_path', id }).catch(() => null)
+  if (isDaylens(id, recorded, process.execPath)) {
+    const png = nativeImage.createFromPath(paths.appIcon).resize({ width: 96, height: 96, quality: 'best' }).toPNG()
+    iconCache.set(id, png)
+    return png
+  }
+  // A test build draws every other app with its fallback icon, whatever this computer has installed.
+  if (TEST_BUILD) return null
   // An app no longer on this Mac gets no icon: getFileIcon would draw a generic document.
   const appPath = recorded && existsSync(recorded) ? recorded : await bundlePath(id)
   if (!appPath) return null
   try {
     // Quick Look draws an app bundle's own icon; getFileIcon gives a generic one for bundles on macOS.
-    let img = process.platform === 'darwin' ? await nativeImage.createThumbnailFromPath(appPath, { width: 64, height: 64 }).catch(() => null) : null
+    let img = process.platform === 'darwin' ? await nativeImage.createThumbnailFromPath(appPath, { width: 96, height: 96 }).catch(() => null) : null
     if (!img || img.isEmpty()) img = await app.getFileIcon(appPath, { size: 'normal' })
     const png = img.toPNG()
     iconCache.set(id, png)
@@ -567,8 +573,15 @@ app.whenReady().then(() => {
   nativeTheme.themeSource = prefs.appearance
   protocol.handle('daylens-icon', async (req) => {
     if (work && !work.member) return new Response(null, { status: 404 })
-    const id = decodeURIComponent(new URL(req.url).pathname.slice(1))
-    const png = await appIcon(id)
+    const url = new URL(req.url)
+    const name = decodeURIComponent(url.pathname.slice(1))
+    if (url.host === 'site') {
+      const image = await query<Uint8Array<ArrayBuffer> | null>({ q: 'site_icon', site: name }).catch(() => null)
+      if (!image) return new Response(null, { status: 404 })
+      // Never cached: a deleted site's icon must not outlive it, and one found later must show.
+      return new Response(image, { headers: { 'content-type': image[0] === 0x89 ? 'image/png' : 'image/svg+xml', 'cache-control': 'no-store' } })
+    }
+    const png = await appIcon(name)
     return png ? new Response(new Uint8Array(png), { headers: { 'content-type': 'image/png', 'cache-control': work ? 'no-store' : 'max-age=86400' } }) : new Response(null, { status: 404 })
   })
   ipcMain.handle('action', (event, a: Action) => {
