@@ -9,7 +9,7 @@ import { Button } from '../../ui/controls.tsx'
 import { EnterpriseIcon } from '../../ui/Icon.tsx'
 import { AppIcon, SourceRow } from '../../ui/records.tsx'
 import { historyLines, hourTitle, kindOf } from './rows.ts'
-import { HourEditor, useHourEdit } from './Today.tsx'
+import { HourEditor, useHourEdit } from './HourEditor.tsx'
 import './hour-card.css'
 
 type Props = {
@@ -36,7 +36,7 @@ function HourCard({ start, closing, onClosed, root, onClose, onAsk, onMark }: Pr
   const detail = data?.start_ms === start ? data : null
   const card = useRef<HTMLDivElement>(null)
   const block = () => root.current?.querySelector<HTMLElement>(`[data-hour="${start}"]`) ?? null
-  const editor = useHourEdit(start, block, () => card.current?.focus({ preventScroll: true }))
+  const editor = useHourEdit(start, 'hour', block, () => card.current?.focus({ preventScroll: true }))
   const editing = useRef(false)
   editing.current = !!editor.edit
 

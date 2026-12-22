@@ -1,109 +1,17 @@
-/* Today: the day as hours, the week as a grid, the month as a calendar. */
+/* Today's month, the editor for a session's words, and the grid Enterprise's week is drawn on. */
 .today-notice:not(:empty) {
   padding: 0 var(--space-24) var(--space-12);
   max-width: calc(680px + 2 * var(--space-24));
 }
 
-/* Day */
-.today-day > * {
-  max-width: 680px;
-}
-
-/* A new day settles in rather than swapping. */
-.today-day {
-  animation: rise var(--reveal) var(--ease);
-}
-
-/* Hovering an hour lifts it onto a soft plate; the hours stay a calendar, not cards. */
-.hour-item > button.hour {
-  position: relative;
-  isolation: isolate;
-}
-
-.hour-item > button.hour::before {
-  content: '';
-  position: absolute;
-  inset: 4px -12px;
-  z-index: -1;
-  border-radius: var(--radius-md);
-  background: var(--bg-hover);
-  opacity: 0;
-  transition: opacity var(--quick) var(--ease);
-}
-
-.hour-item:not(.hour-sheet) > button.hour:hover::before {
-  opacity: 1;
-}
-
-/* An hour's apps read as one set: icons overlap like avatars, each ringed in the window's colour. */
-.today-day .hour-apps {
-  gap: 0;
-}
-
-.today-day .hour-apps > span {
-  display: flex;
-  border-radius: 5px;
-  box-shadow: 0 0 0 1.5px var(--bg-window);
-}
-
-.today-day .hour-apps > span + span {
-  margin-left: -4px;
-}
-
-/* An open hour is a soft card in the day, as in an accordion: the hour on top, what was in it below. The hour's text
-   stays where it was; what's in it grows in below (Today.tsx), and the card's tone comes and goes with it. */
-.today-day > .hour-item {
-  border-radius: 12px;
-  transition: background-color 280ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.today-day > .hour-sheet {
-  max-width: calc(680px + 24px);
-  margin: 0 -12px;
-  padding: 0 12px;
-  background: var(--bg-subtle);
-}
-
-/* The card has its own tone, between the window and a hover, so hovers on it still read; app icons ring in it. */
-.today-day > .hour-sheet .hour-apps > span {
-  box-shadow: 0 0 0 1.5px var(--bg-subtle);
-}
-
-.today-day > .hour-sheet.closing {
-  background: transparent;
-  transition-duration: 160ms;
-}
-
-.hour-sheet > .hour {
-  border-bottom: 0;
-}
-
-.hour-open {
-  box-sizing: border-box;
-  padding: 0 0 var(--space-20) 74px;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-12);
-}
-
-.hour-open > p {
-  padding: 0 10px;
-}
-
-.hour-open > div:last-child {
-  padding: 0 10px;
-}
-
 .hour-edit-actions {
   display: flex;
   gap: var(--space-8);
-  padding: 0 10px;
 }
 
 .hour-editor {
   display: grid;
   gap: var(--space-12);
-  padding: 0 10px;
 }
 
 .hour-editor label {
@@ -129,14 +37,6 @@
 
 .hour-editor .hour-edit-actions {
   padding: 0;
-}
-
-/* An hour from browser history: its pages, then one quiet line saying where they came from. */
-.hour.filled .hour-note {
-  display: flex;
-  align-items: center;
-  gap: var(--space-6);
-  padding-top: var(--space-2);
 }
 
 /* Week */

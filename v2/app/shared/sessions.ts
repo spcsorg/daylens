@@ -53,6 +53,8 @@ export interface WeekSessions {
 export interface SessionItem extends Source {
   // The title without the app's or site's own name on the end.
   label: string
+  // The site of a page whose title and icon alone wouldn't say where it was.
+  where: string | null
 }
 
 export interface SessionDetail {

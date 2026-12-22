@@ -350,7 +350,7 @@ function detail(r: Reader, startMs: number, endMs: number): SessionDetail {
       const key = `${x.site ?? x.app.id}\u0000${name}`
       const same = by.get(key)
       if (same) Object.assign(same, { ms: same.ms + x.ms, first_ms: Math.min(same.first_ms, x.first_ms), last_ms: Math.max(same.last_ms, x.last_ms) })
-      else by.set(key, { ...x, label: name })
+      else by.set(key, { ...x, label: name, where: x.site !== name && kindOfWork({ app_name: x.app.name, site: x.site }) === 'web' ? x.site : null })
     }
     return [...by.values()].sort((x, y) => y.ms - x.ms).slice(0, DETAIL_ITEMS)
   }

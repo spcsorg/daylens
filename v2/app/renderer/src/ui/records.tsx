@@ -174,7 +174,8 @@ export async function openThing(t: { url: string | null; app_id: string; app_nam
 }
 
 /** A window or page: opens the thing itself; its menu keeps it out or removes it from the day. */
-export function SourceRow({ s, date, sub, range }: { s: Source; date: string; sub?: string; range?: { from: number; to: number; when: string } }) {
+/** `line` puts it on one line under a title of its own, as in an open session. */
+export function SourceRow({ s, date, sub, line, range }: { s: Source; date: string; sub?: string; line?: { title: string; where: string | null }; range?: { from: number; to: number; when: string } }) {
   const [menu, setMenu] = useState(false)
   const [remove, setRemove] = useState<RemoveTarget | null>(null)
   const toast = useToast()
@@ -201,10 +202,10 @@ export function SourceRow({ s, date, sub, range }: { s: Source; date: string; su
   return (
     <div className={`source-row${menu ? ' menu-open' : ''}`}>
       <button type="button" className="source-main" onClick={() => void open()}>
-        <AppIcon id={s.app.id} name={s.app.name} size={18} />
-        <span className="source-text">
-          <span className="source-title">{s.title}</span>
-          <span className="source-where">{where}</span>
+        {line && isPage ? <SiteIcon site={s.site!} /> : <AppIcon id={s.app.id} name={s.app.name} size={line ? 20 : 18} />}
+        <span className={line ? 'source-text line' : 'source-text'}>
+          <span className="source-title">{line?.title ?? s.title}</span>
+          {(!line || line.where) && <span className="source-where">{line?.where ?? where}</span>}
         </span>
         {s.ms > 0 && <span className="source-ms">{duration(s.ms)}</span>}
       </button>

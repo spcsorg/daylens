@@ -1,0 +1,190 @@
+// An open session: it grows out of its row or block over a dimmed page, and goes back into it when closed.
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
+import type { Place, SessionView, Work } from '../../../../shared/sessions.ts'
+import { useQuery } from '../../lib/api.ts'
+import { clock, dateKey, duration, longDay, span } from '../../lib/format.ts'
+import { Button, IconButton } from '../../ui/controls.tsx'
+import { Icon } from '../../ui/Icon.tsx'
+import { AppIcon, SiteIcon, SourceRow } from '../../ui/records.tsx'
+import { HourEditor, useHourEdit } from './HourEditor.tsx'
+import './sessions.css'
+
+const HOUR_MS = 3_600_000
+const OPEN_MS = 300
+const CLOSE_MS = 200
+const STILL_MS = 120
+const CURVE = 'cubic-bezier(0.32, 0.72, 0, 1)'
+
+export function PlaceIcon({ place, size }: { place: Place; size: number }) {
+  return place.site ? <SiteIcon site={place.site} size={size} /> : <AppIcon id={place.app.id} name={place.app.name} size={size} />
+}
+
+/** "8:30 AM – 11:15 AM · 2h 45m"; pages only the browser's history knows have no length. */
+export function when(s: SessionView): string {
+  const time = s.end_ms - s.start_ms < 60_000 ? clock(s.start_ms) : `${clock(s.start_ms)} – ${clock(s.end_ms)}`
+  return s.ms === null ? time : `${time} · ${duration(s.ms)}`
+}
+
+/** The session a moment belongs to: the one starting then, else the one that fills most of the hour from it. */
+export function sessionAt<T extends { start_ms: number; end_ms: number }>(sessions: readonly T[], at: number): T | null {
+  const inside = (s: T) => Math.min(s.end_ms, at + HOUR_MS) - Math.max(s.start_ms, at)
+  const near = sessions.filter((s) => inside(s) >= 0).sort((a, b) => inside(b) - inside(a))
+  return sessions.find((s) => s.start_ms === at) ?? near[0] ?? null
+}
+
+interface Props {
+  // The row or block it grows from; without one it fades in.
+  from?: () => HTMLElement | null
+  onClose: () => void
+  onAsk?: (question: string) => void
+  onMark?: (name: string) => void
+}
+
+/** The session at a moment, for a screen that hasn't read its day. */
+export function SessionCardAt({ at, ...props }: Props & { at: number }) {
+  const { data } = useQuery({ q: 'sessions', date: dateKey(new Date(at)) }, { live: true })
+  const s = data && sessionAt(data.sessions, at)
+  return s && <SessionCard {...props} s={s} />
+}
+
+export function SessionCard({ s, from, onClose, onAsk, onMark }: Props & { s: SessionView }) {
+  const { data, error } = useQuery({ q: 'session', start_ms: s.start_ms, end_ms: s.end_ms }, { live: true })
+  const scrim = useRef<HTMLDivElement>(null)
+  const card = useRef<HTMLDivElement>(null)
+  const [closing, setClosing] = useState(false)
+  const editor = useHourEdit(s.hour_ms ?? 0, 'session', () => card.current)
+  const ready = data !== null || error !== null
+
+  const grow = useCallback((opening: boolean) => {
+    const el = card.current!
+    const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    const source = from?.()?.getBoundingClientRect()
+    const timing = { duration: still ? STILL_MS : opening ? OPEN_MS : CLOSE_MS, easing: CURVE, fill: 'both' as const }
+    const play = (target: Element, frames: Keyframe[], extra: KeyframeAnimationOptions = {}) => target.animate(opening ? frames : [...frames].reverse(), { ...timing, ...extra })
+    const fades = [play(scrim.current!, [{ opacity: 0 }, { opacity: 1 }])]
+    if (still || !source) return [...fades, play(el, [{ opacity: 0 }, { opacity: 1 }])]
+    const to = el.getBoundingClientRect()
+    const place = (r: DOMRect) => ({ left: '0px', top: '0px', width: `${r.width}px`, height: `${r.height}px`, transform: `translate(${r.left}px, ${r.top}px)` })
+    el.style.setProperty('--card-w', `${to.width}px`)
+    const body = el.querySelector('.session-body')!
+    return [
+      ...fades,
+      play(el, [{ ...place(source), boxShadow: '0 0 0 0 transparent' }, place(to)]),
+      play(body, [{ opacity: 0 }, { opacity: 0, offset: 0.25 }, { opacity: 1 }]),
+    ]
+  }, [from])
+
+  useLayoutEffect(() => {
+    if (!ready) return
+    onMark?.('hour_painted')
+    const source = from?.()
+    const before = document.activeElement as HTMLElement | null
+    const moves = grow(true)
+    // The row is the card while it is open, so only one of them shows.
+    if (source) source.style.visibility = 'hidden'
+    card.current!.focus()
+    void Promise.all(moves.map((m) => m.finished)).then(() => moves.forEach((m) => m.cancel()), () => {})
+    return () => {
+      moves.forEach((m) => m.cancel())
+      if (source) source.style.visibility = ''
+      const now = document.activeElement
+      if (!now || now === document.body) (source ?? before)?.focus({ preventScroll: true })
+    }
+    // Once per opening: later reads change what's in the card, not where it came from.
+  }, [ready])
+
+  const close = useCallback(() => {
+    if (closing || !card.current) return onClose()
+    setClosing(true)
+    void Promise.all(grow(false).map((m) => m.finished)).then(onClose, onClose)
+  }, [closing, grow, onClose])
+
+  useEffect(() => {
+    // A dialog or menu opened over the card gets the keys until it closes.
+    const onKey = (e: KeyboardEvent) => {
+      const el = card.current
+      if (!el || [...document.querySelectorAll('[aria-modal="true"]')].at(-1) !== el) return
+      if (e.key === 'Escape') return close()
+      if (e.key !== 'Tab') return
+      const stops = [...el.querySelectorAll<HTMLElement>('button:enabled, input:enabled, textarea:enabled')]
+      const [first, last] = [stops[0], stops.at(-1)]
+      const at = document.activeElement
+      if (el.contains(at) && at !== el && at !== (e.shiftKey ? first : last)) return
+      e.preventDefault()
+      ;(e.shiftKey ? last : first)?.focus()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [close])
+
+  if (!ready) return null
+  // The opener's colours, so the card and what it grew from always match.
+  const color = (w: Work) => s.work.find((x) => x.key === w.key)?.color ?? w.color
+  const groups = (data?.groups ?? []).filter((g) => g.items.length > 0)
+  const date = dateKey(new Date(s.start_ms))
+  const ask = () => {
+    onClose()
+    onAsk!(`What was I doing ${span(s.start_ms, s.end_ms)} ${date === dateKey(new Date()) ? 'today' : `on ${longDay(date)}`}?`)
+  }
+  return createPortal(
+    <div className="session-layer" data-closing={closing || undefined}>
+      <div className="session-scrim" ref={scrim} onMouseDown={close} />
+      <div className="session-card" ref={card} role="dialog" aria-modal="true" aria-label={s.title} tabIndex={-1} data-project={s.work[0]?.color ?? 0}>
+        <div className="session-head">
+          {s.places[0] && <PlaceIcon place={s.places[0]} size={40} />}
+          <div className="grow">
+            <h2>{s.title}</h2>
+            <p>{when(s)}</p>
+          </div>
+          <IconButton icon="x" label="Close" onClick={close} />
+        </div>
+        <div className="session-body">
+          <div className="session-inside">
+            {error && <p className="muted">Couldn’t read what’s in this session.</p>}
+            {editor.edit ? <HourEditor e={editor} /> : s.summary && <p>{s.summary}</p>}
+            {s.ms !== null && groups.length > 1 && (
+              <div className="session-split" aria-hidden="true">
+                {groups.map((g) => (
+                  <span key={g.key} data-project={color(g)} style={{ flexGrow: g.ms }} />
+                ))}
+              </div>
+            )}
+            {groups.map((g) => (
+              <section key={g.key} data-project={color(g)}>
+                <h3>
+                  <span className="project-dot" />
+                  <span className="grow">{g.name}</span>
+                  {g.ms > 0 && duration(g.ms)}
+                </h3>
+                {g.items.map((x) => (
+                  <SourceRow key={`${x.app.id}|${x.url ?? ''}|${x.title}`} s={x} date={date} line={{ title: x.label, where: x.where }} />
+                ))}
+              </section>
+            ))}
+          </div>
+          <div className="session-foot">
+            {s.hour_ms !== null && (
+              <Button disabled={editor.edit !== null} onClick={() => editor.open(s.title, s.summary ?? '')}>
+                Edit
+              </Button>
+            )}
+            {s.edited && data?.edit_id != null && (
+              <Button kind="quiet" loading={editor.busy} onClick={() => void editor.undo(data.edit_id!)}>
+                Undo edit
+              </Button>
+            )}
+            <span className="grow" />
+            {onAsk && (
+              <Button onClick={ask}>
+                <Icon name="ask" />
+                Ask about this
+              </Button>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>,
+    document.body,
+  )
+}
