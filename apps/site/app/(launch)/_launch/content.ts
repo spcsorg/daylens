@@ -68,6 +68,7 @@ export const COPY = {
   title: "A calendar of what you did.",
   sub: "Daylens records the apps, windows and pages you use and turns them into a calendar of what you did, one you can ask anything.",
   email: "What's your email?",
+  windows: "Download for Windows",
   join: "Join the waitlist",
   joining: "Joining",
   done: "You're on the list. Check your inbox for a welcome email.",
@@ -84,8 +85,8 @@ export const COPY = {
   local:
     "The record stays on this computer. With AI on, only the hour being written (with a little context from the hours around it), or the excerpts a question needs, go to the AI provider you pick. Pause recording or delete any of it, from one page up to everything, and choose apps and sites to keep out before recording starts. The beta sends no usage analytics.",
   ai: "You choose the AI: in the beta, your own API key or no AI at all. What an assistant reads can go to its own AI service.",
-  closing: "Daylens V2 is coming.",
-  platforms: "Beta available early November, open source on GitHub.",
+  closing: "Get Daylens.",
+  platforms: "The beta is on Windows 11. Mac and Linux follow.",
   platform: "Your computer",
   platformChoices: [
     { value: "mac", label: "Mac" },

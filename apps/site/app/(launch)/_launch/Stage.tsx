@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { asset } from "../../_v2/base";
 import { ASK, ASSISTANTS, BLOCKS, CALENDAR, COPY, DATE, DAY_MINUTES, HOUR_LABELS, RAW, STEPS } from "./content";
-import Signup from "./Signup";
+import { WINDOWS_URL } from "./site";
 
 const clamp = (v: number) => Math.min(1, Math.max(0, v));
 const seg = (p: number, a: number, b: number) => clamp((p - a) / (b - a));
@@ -95,7 +95,9 @@ export default function Stage() {
             {COPY.title}
           </h1>
           <p className="lx-sub">{COPY.sub}</p>
-          <Signup id="lx-email-hero" />
+          <a className="lx-download" href={WINDOWS_URL}>
+            {COPY.windows}
+          </a>
         </section>
 
         <div className="lx-window" role="img" aria-label={`${STEPS.join(" ")} ${DATE}.`}>
