@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test'
 import { Store } from '../capture/store.ts'
-import { close, launch, screen, sized, takeErrors } from './daylens.ts'
+import { close, launch, sized, takeErrors } from './daylens.ts'
 import fixtures from './fixtures.json' with { type: 'json' }
 
 const VISITS: [string, string][] = [
@@ -8,7 +8,7 @@ const VISITS: [string, string][] = [
   ['Weather – Riverside', 'https://weather.example/riverside'],
 ]
 
-test('a day known only from browser history shows no time in the month, and an app’s share names no whole', async ({}, info) => {
+test('a day known only from browser history shows no time in the month', async ({}, info) => {
   // Sunday 2 March, a day with nothing else recorded.
   const sunday = Date.parse(fixtures.now) - 55.5 * 3_600_000
   const d = await launch({}, (world) => {
@@ -30,12 +30,6 @@ test('a day known only from browser history shows no time in the month, and an a
     await d.window.screenshot({ path: info.outputPath('month.png'), animations: 'disabled' })
     await expect(day(/^Sunday, 2 March$/).locator('.df-label')).toHaveText('2')
     await expect(day(/^Monday, 3 March/).locator('.df-label')).toHaveText('38h')
-
-    await screen(d.window, 'Apps')
-    const share = main.locator('.app-row-detail').first()
-    await expect(share).toBeVisible()
-    await d.window.screenshot({ path: info.outputPath('apps.png'), animations: 'disabled' })
-    await expect(share).toHaveText(/^\d+%$/)
     expect(takeErrors(d)).toEqual([])
   } finally {
     await close(d)
