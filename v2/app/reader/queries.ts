@@ -2,6 +2,7 @@
 // retention cutoff, the same rules readHour and the search fence apply, so a deletion shows the moment it is in force.
 import type Database from 'better-sqlite3'
 import { MAX_INTERVAL_MS, siteOf } from '../../storage/derive.ts'
+import { isSystemWindow } from '../../capture/defaults.ts'
 import { presenceFromCapture, presenceTimeline } from '../../capture/agents/attribution.ts'
 import { readHour } from '../../storage/hours.ts'
 import type { Reader as Finder } from '../../retrieval/reader.ts'
@@ -93,7 +94,7 @@ export class Reader {
     return this.retentionDays === null ? null : this.now() - this.retentionDays * DAY_MS
   }
 
-  /** Focus time in [from, to), clipped to it, with pending deletions and time the person was away cut out. */
+  /** Focus time in [from, to), clipped to it, with the system's own windows, pending deletions and time the person was away cut out. */
   spans(from: number, to: number): Span[] {
     const cutoff = this.cutoff()
     const lo = cutoff === null ? from : Math.max(from, cutoff)
@@ -119,6 +120,7 @@ export class Reader {
     const out: Span[] = []
     let k = 0
     for (const r of rows) {
+      if (isSystemWindow(r.app_id)) continue
       const s = Math.max(r.s, lo), e = Math.min(r.e, to)
       let parts: [number, number][] = [[s, e]]
       for (const t of pending) {
