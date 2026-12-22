@@ -167,7 +167,6 @@ function HourCard({ start, closing, onClosed, root, onClose, onAsk, onMark }: Pr
           {lede && <p className="hour-card-lede">{lede}</p>}
         </>
       )}
-      {h?.from_history && <p className="hour-card-note">The times are when each page was opened; how long it stayed open isn’t known.</p>}
       {parts.length > 1 && (
         <div className="hour-card-split" aria-hidden="true">
           {parts.map((s, i) => (
