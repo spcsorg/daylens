@@ -648,6 +648,30 @@
   white-space: pre-wrap;
 }
 
+.chat-answer p[data-point] {
+  position: relative;
+  padding-left: 18px;
+}
+
+.chat-answer p[data-point] + p[data-point] {
+  margin-top: -5px;
+}
+
+.chat-answer p[data-point]::before {
+  content: '';
+  position: absolute;
+  left: 4px;
+  top: 9.5px;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--text-3);
+}
+
+.chat-named {
+  font-weight: 500;
+}
+
 .fresh .chat-answer p > * {
   animation: fade 350ms ease-out backwards;
 }

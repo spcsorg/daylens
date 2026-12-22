@@ -132,15 +132,21 @@ const Answer = memo(function Answer({ text, sources, fresh, onOpen }: { text: st
   const drawn = useRef(0)
   let at = 0
   const from = drawn.current
-  const parts = text.split(/\n{2,}/).map((p) => p.split(/(\[\d+\]|\s+(?!\[\d))/).map((w) => w.replace(/\s+$/, (s) => (w.trim() ? '' : s))).filter(Boolean))
+  const lines = text.split(/\n+/).map((l) => l.trim()).filter(Boolean)
+  const parts = lines.map((l) => l.replace(/^- ?/, '')).map((p) => p.split(/(\[\d+\]|\s+(?!\[\d))/).map((w) => w.replace(/\s+$/, (s) => (w.trim() ? '' : s))).filter(Boolean))
   useLayoutEffect(() => {
     drawn.current = parts.reduce((n, p) => n + p.length, 0)
   })
   return (
     <div className="chat-answer">
-      {parts.map((words, i) => (
-        <p key={i}>
-          {words.map((w) => {
+      {parts.map((words, i) => {
+        const point = lines[i]!.startsWith('-')
+        // The work a point is about, up to its colon; taken as that before the colon arrives, so nothing shifts when it does.
+        const colon = words.findIndex((w) => w.endsWith(':'))
+        const named = !point ? 0 : colon >= 0 ? colon + 1 : words.length < 10 ? words.length : 0
+        return (
+        <p key={i} data-point={point || undefined}>
+          {words.map((w, j) => {
             const n = at++
             const delay = fresh && n >= from ? { animationDelay: `${Math.min(n - from, 24) * 12}ms` } : undefined
             const cite = /^\[(\d+)\]$/.exec(w)
@@ -151,10 +157,11 @@ const Answer = memo(function Answer({ text, sources, fresh, onOpen }: { text: st
                   {cite[1]}
                 </button>
               )
-            return <span key={n} style={delay}>{w}</span>
+            return <span key={n} className={j < named ? 'chat-named' : undefined} style={delay}>{w}</span>
           })}
         </p>
-      ))}
+        )
+      })}
     </div>
   )
 })
