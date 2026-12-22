@@ -140,6 +140,7 @@ test('onboarding, a first hour, an edit, Ask and Search', async ({}, info) => {
   await page.keyboard.press('Escape')
 
   await screen(page, 'Settings')
+  await main.getByRole('tab', { name: 'General', exact: true }).click()
   const atLogin = main.getByRole('switch', { name: 'Open at login' })
   await expect(atLogin).toHaveAttribute('aria-checked', 'true')
   await atLogin.click()
