@@ -1,15 +1,19 @@
 // Chat, in the reader: finds the person's Claude Code and Codex, asks what each offers and keeps the conversations.
 import { AssistantStore } from '../../retrieval/assistantStore.ts'
-import { Chats, type Outcome, type Turn } from '../../retrieval/chat.ts'
-import { askClaude, claudeModels } from '../../retrieval/chatClaude.ts'
+import { READ_TOOLS } from '../../retrieval/assistantTools.ts'
+import { CHAT_PROMPT, Chats, type Outcome, type Turn } from '../../retrieval/chat.ts'
+import { ClaudeRun, claudeModels } from '../../retrieval/chatClaude.ts'
+import { SHIPPED, spanOf } from '../../retrieval/chatOpening.ts'
+import { sessionCommits } from '../../retrieval/commits.ts'
+import { projectName } from '../../capture/agents/project.ts'
 import { CodexChat, codexModels } from '../../retrieval/chatCodex.ts'
 import { findCli } from '../../retrieval/cli.ts'
 import type { Reader } from '../../retrieval/reader.ts'
 import { subscription } from '../main/subscriptions.ts'
-import type { ChatHarness, ChatQuery, ChatResults, Harness } from '../shared/chat.ts'
+import type { ChatCommit, ChatHarness, ChatQuery, ChatResults, Harness, Pick } from '../shared/chat.ts'
 import type { Query, ReaderEvent } from '../shared/types.ts'
 
-// Codex's server is kept warm between questions, then closed.
+// How long an AI is kept ready for the next question, then closed.
 const WARM_MS = 5 * 60_000
 
 export const isChat = (q: Query): q is ChatQuery => q.q.startsWith('chat')
@@ -20,19 +24,22 @@ export class ChatHost {
   private readonly off: () => boolean
   private codex: Promise<CodexChat> | null = null
   private server: CodexChat | null = null
+  private claudeSpare: ClaudeRun | null = null
+  private readonly reader: Reader
   private asking = 0
   private cooling: NodeJS.Timeout | undefined
 
   constructor(reader: Reader, file: string, off: () => boolean, emit: (e: ReaderEvent) => void) {
     this.store = AssistantStore.open(file)
     this.off = off
+    this.reader = reader
     this.chats = new Chats({ reader, store: this.store, off, emit, onSend: () => emit({ e: 'ai_send' }), run: { claude: (t) => this.claude(t), codex: (t) => this.askCodex(t) } })
   }
 
   close(): void {
     clearTimeout(this.cooling)
     this.chats.close()
-    this.closeCodex()
+    this.cool()
     this.store.close()
   }
 
@@ -51,36 +58,97 @@ export class ChatHost {
       case 'chat_stop':
         this.chats.stop(q.exchange_id)
         return null
+      case 'chat_warm':
+        await this.warm(q.pick)
+        return null
+      case 'chat_commits':
+        return this.commits(q.exchange_id)
       case 'chat_delete':
         this.chats.delete(q.chat_id)
         return null
     }
   }
 
-  private closeCodex(): void {
+  /** Every AI kept ready goes, once nothing has been asked for a while. */
+  private cool(): void {
+    this.claudeSpare?.stop()
+    this.claudeSpare = null
     this.server?.close()
     this.server = this.codex = null
   }
 
-  private async claude(turn: Turn): Promise<Outcome> {
-    const command = await findCli('claude')
-    return command ? askClaude(command, turn) : { state: 'not_installed' }
+  private rest(): void {
+    clearTimeout(this.cooling)
+    if (this.asking === 0) this.cooling = setTimeout(() => this.cool(), WARM_MS)
   }
 
-  private async askCodex(turn: Turn): Promise<Outcome> {
+  private async warm({ harness: id, model, effort }: Pick): Promise<void> {
+    if (this.off()) return
+    const setup = { system: CHAT_PROMPT, model, effort, tools: READ_TOOLS }
+    const command = await findCli(id)
+    if (!command) return
+    if (id === 'claude') {
+      if (this.claudeSpare?.fits(setup)) return
+      this.claudeSpare?.stop()
+      this.claudeSpare = new ClaudeRun(command, setup)
+    } else await (await this.codexFor(command)).warm(setup)
+    this.rest()
+  }
+
+  private codexFor(command: string): Promise<CodexChat> {
+    this.codex ??= codexModels(command).then((models) => (this.server = new CodexChat(command, models)))
+    this.codex.catch(() => { this.codex = null })
+    return this.codex
+  }
+
+  private async during(run: () => Promise<Outcome>): Promise<Outcome> {
     clearTimeout(this.cooling)
     this.asking++
     try {
+      return await run()
+    } finally {
+      this.asking--
+      this.rest()
+    }
+  }
+
+  private claude(turn: Turn): Promise<Outcome> {
+    return this.during(async () => {
+      const spare = this.claudeSpare?.fits(turn) ? this.claudeSpare : null
+      if (spare) {
+        this.claudeSpare = null
+        return spare.ask(turn)
+      }
+      const command = await findCli('claude')
+      return command ? new ClaudeRun(command, turn).ask(turn) : { state: 'not_installed' }
+    })
+  }
+
+  private askCodex(turn: Turn): Promise<Outcome> {
+    return this.during(async () => {
       const command = await findCli('codex')
       if (!command) return { state: 'not_installed' }
-      this.codex ??= codexModels(command).then((models) => (this.server = new CodexChat(command, models)))
-      return await (await this.codex).ask(turn)
-    } catch (err) {
-      this.codex = null
-      return { state: isolation(err) }
-    } finally {
-      if (--this.asking === 0) this.cooling = setTimeout(() => this.closeCodex(), WARM_MS)
-    }
+      try {
+        return await (await this.codexFor(command)).ask(turn)
+      } catch (err) {
+        return { state: isolation(err) }
+      }
+    })
+  }
+
+  /** Read from the folders each time, and only for the person's eyes. */
+  private async commits(id: number): Promise<ChatCommit[]> {
+    const x = this.chats.one(id)
+    if (!x || !SHIPPED.test(x.question)) return []
+    const day = 86_400_000
+    const [from, to] = spanOf(x.question, x.asked_ms) ?? [x.asked_ms - 7 * day, x.asked_ms]
+    const work = this.reader.agentWork(Math.max(from, this.chats.cutoff() ?? 0), Math.min(to + day, x.asked_ms)) ?? []
+    const byFolder = Map.groupBy(work.filter((s) => s.project_dir !== null), (s) => s.project_dir!)
+    const all = await Promise.all([...byFolder].map(async ([dir, sessions]) => {
+      const r = await sessionCommits(dir, sessions.flatMap((s) => s.turns))
+      return 'commits' in r ? r.commits.map((c) => ({ subject: c.subject, at_ms: c.at_ms, project: projectName(dir) ?? '' })) : []
+    }))
+    return all.flat().sort((a, b) => b.at_ms - a.at_ms)
   }
 }
 

@@ -5,7 +5,7 @@ import { Icon } from '../../ui/Icon.tsx'
 import { useToast } from '../../ui/overlays.tsx'
 import { Fix } from './ChooseAi.tsx'
 import { ChatIcon, Logo } from './icons.tsx'
-import { ask, choose, modelName, pickOf, stop, useChat } from './store.ts'
+import { ask, choose, modelName, pickOf, stop, useChat, warm } from './store.ts'
 import { NAME } from './words.ts'
 
 const EFFORT: Record<string, string> = { xhigh: 'Extra high' }
@@ -55,7 +55,11 @@ export function Composer({ draft, up }: { draft: { text: string; n: number } | n
         }
       }}
     >
-      <textarea ref={input} rows={1} placeholder="Ask anything" aria-label="Ask anything" value={text} autoFocus onChange={(e) => setText(e.target.value)} onKeyDown={onKey} />
+      <textarea ref={input} rows={1} placeholder="Ask anything" aria-label="Ask anything" value={text} autoFocus onChange={(e) => {
+        // It may have been let go while Chat sat unused.
+        if (!text) warm()
+        setText(e.target.value)
+      }} onKeyDown={onKey} />
       <div className="chat-composer-row">
         <Picker up={up} onClosed={() => input.current?.focus()} />
         <button

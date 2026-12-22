@@ -8,7 +8,7 @@ import { useChatBadge } from './badge.ts'
 import { Composer } from './Composer.tsx'
 import { ChooseAi } from './ChooseAi.tsx'
 import { Thread } from './Thread.tsx'
-import { loadDays, loadHarnesses, open, remove, set, useChat } from './store.ts'
+import { loadDays, loadHarnesses, open, remove, set, useChat, warm } from './store.ts'
 import './chat.css'
 
 export function Chat({ onOpenHour, draft, onMark }: { onOpenHour: (start: number) => void; draft: { text: string; n: number } | null; onMark: (name: string) => void }) {
@@ -23,6 +23,7 @@ export function Chat({ onOpenHour, draft, onMark }: { onOpenHour: (start: number
   useEffect(() => {
     void loadDays()
     void loadHarnesses()
+    warm()
   }, [])
   // Someone who left to sign in or install one comes back to it ready.
   const settled = chat.harnesses?.every((h) => h.state === 'ready')

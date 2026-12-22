@@ -25,7 +25,8 @@ function sourceOf(o: Record<string, unknown>, appId: AppId): ChatSource | null {
   if (text(o.url)) return { kind: 'page', title: title ?? String(o.url), url: String(o.url), at_ms }
   const app = text(o.app)
   const seen = { app, app_id: app && appId(app), at_ms }
-  if (text(o.file)) return { kind: 'file', title: String(o.file), ...seen }
+  const file = text(o.file) ?? (o.kind === 'file' ? title : null)
+  if (file) return { kind: 'file', title: file, ...seen }
   if (at_ms !== null && title) return { kind: 'window', title, ...seen }
   const start = time(o.start)
   if (start !== null && 'hour_id' in o) return { kind: 'hour', title: title ?? (text((o.apps as { name: string }[] | undefined)?.slice(0, 3).map((a) => a.name).join(' · ')) ?? null), hour_start_ms: start }

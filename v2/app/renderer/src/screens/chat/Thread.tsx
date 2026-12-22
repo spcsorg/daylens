@@ -1,7 +1,7 @@
 // A conversation: each question on the right, and under it what was looked up, the answer and what it rests on.
 import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { ChatSource, Exchange } from '../../../../shared/chat.ts'
-import { act } from '../../lib/api.ts'
+import { useQuery } from '../../lib/api.ts'
 import { clock } from '../../lib/format.ts'
 import { Button } from '../../ui/controls.tsx'
 import { Icon } from '../../ui/Icon.tsx'
@@ -22,14 +22,20 @@ export function Thread({ onOpenHour }: { onOpenHour: (start: number) => void }) 
   const pinned = useRef(true)
   const lastTop = useRef(0)
   const count = exchanges.length
+  // As far as following goes: the question stays in sight, so a long answer is read from its start.
+  const foot = () => {
+    const el = scroller.current!
+    const turn = inner.current!.lastElementChild as HTMLElement | null
+    return Math.min(el.scrollHeight - el.clientHeight, (turn?.offsetTop ?? 0) - inner.current!.offsetTop - 28)
+  }
   useLayoutEffect(() => {
     pinned.current = true
-    scroller.current?.scrollTo({ top: scroller.current.scrollHeight })
+    scroller.current!.scrollTo({ top: foot() })
   }, [count])
   useEffect(() => {
     const el = scroller.current!
     const still = matchMedia('(prefers-reduced-motion: reduce)')
-    const follow = new ResizeObserver(() => pinned.current && el.scrollTo({ top: el.scrollHeight, behavior: still.matches ? 'instant' : 'smooth' }))
+    const follow = new ResizeObserver(() => pinned.current && el.scrollTop < foot() && el.scrollTo({ top: foot(), behavior: still.matches ? 'instant' : 'smooth' }))
     follow.observe(inner.current!)
     return () => follow.disconnect()
   }, [])
@@ -40,7 +46,7 @@ export function Thread({ onOpenHour }: { onOpenHour: (start: number) => void }) 
       ref={scroller}
       onScroll={(e) => {
         const el = e.currentTarget
-        if (el.scrollHeight - el.scrollTop - el.clientHeight < 48) pinned.current = true
+        if (foot() - el.scrollTop < 48) pinned.current = true
         else if (el.scrollTop < lastTop.current) pinned.current = false
         lastTop.current = el.scrollTop
       }}
@@ -61,18 +67,20 @@ function Turn({ x, live, fresh, last, onOpenHour }: { x: Exchange; live: Live | 
   const text = live?.text ?? x.answer ?? ''
   const sources = live?.sources ?? x.sources
   const open = useOpen(onOpenHour)
-  const sessions = x.state === 'answered' ? sources.filter((s) => s.kind === 'agent' && needsYou(s.status)) : []
+  const carded = (s: ChatSource) => s.kind === 'agent' && needsYou(s.status)
+  const sessions = x.state === 'answered' ? sources.filter(carded) : []
   return (
     <article className={`chat-turn${fresh ? ' fresh' : ''}`}>
       <div className="chat-question">{x.question}</div>
       <Work x={x} live={live} writing={text !== ''} />
       {text && <Answer text={text} sources={sources} fresh={fresh} onOpen={open} />}
+      {x.state === 'answered' && <Commits id={x.id} />}
       {sessions.length > 0 && (
         <div className="chat-cards">
           {sessions.map((s) => s.kind === 'agent' && <SessionCard key={s.session_id} s={s} />)}
         </div>
       )}
-      {x.state !== 'answering' && sources.length > 0 && <Sources sources={sources} onOpen={open} />}
+      {x.state !== 'answering' && <Sources sources={sources} shownAbove={x.state === 'answered' ? carded : null} onOpen={open} />}
       <Ending x={x} last={last} />
     </article>
   )
@@ -124,7 +132,7 @@ const Answer = memo(function Answer({ text, sources, fresh, onOpen }: { text: st
   const drawn = useRef(0)
   let at = 0
   const from = drawn.current
-  const parts = text.split(/\n{2,}/).map((p) => p.split(/(\[\d+\]|\s+)/).filter(Boolean))
+  const parts = text.split(/\n{2,}/).map((p) => p.split(/(\[\d+\]|\s+(?!\[\d))/).map((w) => w.replace(/\s+$/, (s) => (w.trim() ? '' : s))).filter(Boolean))
   useLayoutEffect(() => {
     drawn.current = parts.reduce((n, p) => n + p.length, 0)
   })
@@ -170,10 +178,33 @@ function SourceIcon({ s }: { s: ChatSource }) {
   return <AppIcon id={s.app_id} name={s.app ?? s.title} size={18} />
 }
 
-function Sources({ sources, onOpen }: { sources: ChatSource[]; onOpen: (s: ChatSource) => void }) {
+/** What went into the code, for a question about what shipped: read here, never by the AI. */
+function Commits({ id }: { id: number }) {
+  const { data } = useQuery({ q: 'chat_commits', exchange_id: id })
+  if (!data?.length) return null
+  return (
+    <ul className="chat-sources" aria-label="Commits">
+      {data.slice(0, 12).map((c, i) => (
+        <li key={i}>
+          <ChatIcon name="commit" />
+          <span className="chat-source-title">
+            {c.subject}
+            <span className="chat-source-where">{c.project}</span>
+          </span>
+          <span className="chat-source-at">{when(c.at_ms)}</span>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+/** What the answer cites, by its number there, but for what a card above it already opens. */
+function Sources({ sources, shownAbove, onOpen }: { sources: ChatSource[]; shownAbove: ((s: ChatSource) => boolean) | null; onOpen: (s: ChatSource) => void }) {
+  if (sources.every((s) => shownAbove?.(s))) return null
   return (
     <ol className="chat-sources" aria-label="Sources">
       {sources.map((s, i) => {
+        if (shownAbove?.(s)) return null
         const at = s.kind === 'hour' ? s.hour_start_ms : s.at_ms
         return (
           <li key={i}>

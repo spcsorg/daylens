@@ -268,7 +268,11 @@
 }
 
 .chat-composer:focus-within {
-  border-color: var(--text-3);
+  border-color: color-mix(in srgb, var(--text-3) 45%, var(--line-strong));
+}
+
+.chat .btn {
+  border-radius: 8px;
 }
 
 .chat-composer textarea {
@@ -500,6 +504,10 @@
   padding: 28px 24px 24px;
 }
 
+.chat-thread {
+  position: relative;
+}
+
 .chat-turn {
   display: flex;
   flex-direction: column;
@@ -647,7 +655,7 @@
 .chat-cite {
   min-width: 14px;
   height: 14px;
-  margin: 0 1px 0 2px;
+  margin: 0 0 0 3px;
   padding: 0 3px;
   border-radius: 4px;
   background: var(--btn-secondary);
@@ -776,6 +784,11 @@
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
+}
+
+.chat-source-where {
+  margin-left: 8px;
+  color: var(--text-3);
 }
 
 .chat-source-at {

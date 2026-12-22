@@ -2,9 +2,10 @@ import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
+import { setTimeout } from 'node:timers/promises'
 import { test, type TestContext } from 'node:test'
 import type { Outcome, Turn } from '../../retrieval/chat.ts'
-import { askClaude, claudeModels } from '../../retrieval/chatClaude.ts'
+import { ClaudeRun, claudeModels } from '../../retrieval/chatClaude.ts'
 import { CodexChat, codexModels } from '../../retrieval/chatCodex.ts'
 
 type Launched = { args: string[]; cwd: string }
@@ -22,6 +23,8 @@ function turn(over: Partial<Turn> = {}) {
   }
   return { t, seen }
 }
+
+const askClaude = (command: string, t: Turn, launch?: ConstructorParameters<typeof ClaudeRun>[2]) => new ClaudeRun(command, t, launch).ask(t)
 
 /** A stand-in command that runs `script` in Node with `on(message)` for each line it is sent. */
 const fake = (script: string, launched: Launched[] = []) => (_: string, args: string[], opts: { cwd: string; env: NodeJS.ProcessEnv; windowsHide: boolean }) => {
@@ -67,7 +70,20 @@ test('Claude Code gets the question on stdin with Daylens’s reads as its only 
   assert.deepEqual(JSON.parse(after('--mcp-config')!), { mcpServers: { daylens: { type: 'sdk', name: 'daylens' } } })
   assert.ok(!args.join(' ').includes('What did I do'), 'the question is never on the command line')
   assert.ok(!args.join(' ').includes('Answer from the record'))
+  for (let i = 0; i < 50 && existsSync(cwd); i++) await setTimeout(100)
   assert.equal(existsSync(cwd), false)
+})
+
+test('Claude Code started ahead of a question answers it, and nothing is sent before there is one', async () => {
+  const { t, seen } = turn()
+  const run = new ClaudeRun('claude', t, fake(claude(`asked = (q) => { delta(q); done(q) }`)))
+  await setTimeout(150)
+  assert.equal(seen.sent, 0)
+  assert.ok(run.fits(t))
+  assert.ok(!run.fits({ ...t, model: 'haiku' }))
+  assert.equal((await run.ask(t) as { text: string }).text, 'What did I do?')
+  assert.equal(seen.sent, 1)
+  assert.ok(!run.fits(t))
 })
 
 test('Claude Code with any other tool is stopped before it can use it', async () => {
@@ -172,6 +188,21 @@ test('stopping Codex interrupts the turn and leaves its server for the next ques
   const stop = new AbortController()
   assert.deepEqual(await s.ask(turn({ model: 'gpt-a', message: 'wait', signal: stop.signal, onText: () => stop.abort() }).t), { state: 'stopped' })
   assert.equal((await s.ask(turn({ model: 'gpt-a' }).t)).state, 'answered')
+})
+
+test('Codex readied ahead of a question gives each question a thread of its own', async (c) => {
+  let threads = 0
+  const s = server(c, codex(`asked = (q) => { note('item/agentMessage/delta', { delta: q }); end({ status: 'completed' }) }`))
+  const rpc = (s as unknown as { rpc: (m: string, p: object) => Promise<unknown> }).rpc
+  ;(s as unknown as { rpc: unknown }).rpc = function (this: unknown, m: string, p: object) { if (m === 'thread/start') threads++; return rpc.call(this, m, p) }
+  const { t } = turn({ model: 'gpt-a' })
+  await s.warm(t)
+  await s.warm(t)
+  assert.equal(threads, 1)
+  assert.equal((await s.ask(t)).state, 'answered')
+  assert.equal(threads, 1)
+  assert.equal((await s.ask(t)).state, 'answered')
+  assert.equal(threads, 2)
 })
 
 test('Codex’s models are the ones it lists', async () => {

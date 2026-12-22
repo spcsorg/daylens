@@ -76,84 +76,121 @@ export function claudeModels(command: string, launch: Launch = launchCli): Promi
   })
 }
 
-export async function askClaude(command: string, turn: Turn, launch: Launch = launchCli): Promise<Outcome> {
-  turn.signal.throwIfAborted()
-  const { child, write } = start(command, [
-    '--model', turn.model, ...(turn.effort ? ['--effort', turn.effort] : []),
-    '--mcp-config', JSON.stringify({ mcpServers: { daylens: { type: 'sdk', name: 'daylens' } } }),
-    '--permission-mode', 'dontAsk', '--allowedTools', turn.tools.map((t) => PREFIX + t.name).join(','),
-    '--system-prompt-file', 'instructions.txt',
-  ], launch, { 'instructions.txt': turn.system })
-  return new Promise((resolve) => {
-    let out: Outcome | null = null
-    let resets: number | null = null
-    let heard = ''
-    const end = (outcome: Outcome) => {
-      out ??= outcome
-      stopCli(child)
-    }
-    const stop = () => end({ state: 'stopped' })
-    turn.signal.addEventListener('abort', stop, { once: true })
-    let idle = setTimeout(() => end({ state: 'failed' }), IDLE_MS)
-    child.once('error', (err: NodeJS.ErrnoException) => {
-      if (child.pid === undefined) turn.unsent()
-      out ??= { state: err.code === 'ENOENT' ? 'not_installed' : 'failed' }
-      done()
-    })
-    child.stderr.on('data', (part: string) => { heard = (heard + part).slice(-4000) })
-    const done = () => {
-      clearTimeout(idle)
-      turn.signal.removeEventListener('abort', stop)
-      resolve(out ?? failed(heard, undefined, resets))
-    }
-    child.once('close', done)
+type Setup = Pick<Turn, 'system' | 'model' | 'effort' | 'tools'>
 
-    const answerTool = (m: { id?: number; method: string; params?: { name?: string; arguments?: Record<string, unknown>; protocolVersion?: string } }) => {
-      if (m.method === 'initialize') return { protocolVersion: m.params?.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'daylens', version: '2' } }
-      if (m.method === 'tools/list') return { tools: turn.tools.map((t) => ({ ...t, annotations: { readOnlyHint: true } })) }
-      if (m.method === 'tools/call') return { content: [{ type: 'text', text: turn.lookup(m.params?.name ?? '', m.params?.arguments ?? {}) }] }
-      return {}
-    }
-    createInterface({ input: child.stdout }).on('line', (line) => {
-      if (out || !line.trim()) return
-      idle.refresh()
-      try {
-        const e = JSON.parse(line)
-        if (e.type === 'control_request') {
-          const response = e.request.subtype === 'mcp_message'
-            ? { subtype: 'success', request_id: e.request_id, response: { mcp_response: { jsonrpc: '2.0', id: e.request.message.id ?? 0, result: answerTool(e.request.message) } } }
-            : { subtype: 'error', request_id: e.request_id, error: 'Not supported' }
-          write({ type: 'control_response', response })
-        } else if (e.type === 'system' && e.subtype === 'init') {
-          // Checked before the model can act on anything: Daylens's reads are the only tools there are.
-          if (!e.tools.every((t: string) => t.startsWith(PREFIX))) end({ state: 'not_isolated' })
-        } else if (e.type === 'stream_event') {
-          const { type, content_block: block, delta } = e.event
-          if (type === 'content_block_start' && block.type === 'tool_use' && !block.name.startsWith(PREFIX)) end({ state: 'not_isolated' })
-          else if (type === 'content_block_delta' && delta.type === 'text_delta') turn.onText(delta.text)
-        } else if (e.type === 'rate_limit_event' && e.rate_limit_info?.status === 'rejected') {
-          resets = typeof e.rate_limit_info.resetsAt === 'number' ? e.rate_limit_info.resetsAt * 1000 : null
-        } else if (e.type === 'result') {
-          if (e.is_error || e.subtype !== 'success' || typeof e.result !== 'string') return end(failed(e.result, e.error, resets))
-          const u = e.usage
-          out = {
-            state: 'answered', text: e.result,
-            usage: u && { model: Object.keys(e.modelUsage ?? {})[0] ?? turn.model, input: (u.input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0), output: u.output_tokens ?? 0 },
-          }
-          child.stdin.end()
-        }
-      } catch {
-        end({ state: 'failed' })
-      }
+/** One run of the command, for one question: started, told what tools there are, then given the question when there is one. */
+export class ClaudeRun {
+  private readonly setup: Setup
+  private readonly child: ChildProcessWithoutNullStreams
+  private readonly write: (message: object) => void
+  private readonly ended = Promise.withResolvers<Outcome>()
+  private turn: Turn | null = null
+  private out: Outcome | null = null
+  private resets: number | null = null
+  private heard = ''
+  private idle: NodeJS.Timeout | undefined
+  over = false
+
+  constructor(command: string, setup: Setup, launch: Launch = launchCli) {
+    this.setup = setup
+    const { child, write } = start(command, [
+      '--model', setup.model, ...(setup.effort ? ['--effort', setup.effort] : []),
+      '--mcp-config', JSON.stringify({ mcpServers: { daylens: { type: 'sdk', name: 'daylens' } } }),
+      '--permission-mode', 'dontAsk', '--allowedTools', setup.tools.map((t) => PREFIX + t.name).join(','),
+      '--system-prompt-file', 'instructions.txt',
+    ], launch, { 'instructions.txt': setup.system })
+    this.child = child
+    this.write = write
+    child.once('error', (err: NodeJS.ErrnoException) => {
+      if (child.pid === undefined) this.turn?.unsent()
+      this.out ??= { state: err.code === 'ENOENT' ? 'not_installed' : 'failed' }
+      this.close()
     })
+    child.stderr.on('data', (part: string) => { this.heard = (this.heard + part).slice(-4000) })
+    child.once('close', () => this.close())
+    createInterface({ input: child.stdout }).on('line', (line) => this.read(line))
+    write({ type: 'control_request', request_id: 'start', request: { subtype: 'initialize' } })
+  }
+
+  fits(s: Setup): boolean {
+    return !this.over && !this.turn && this.setup.model === s.model && this.setup.effort === s.effort && this.setup.system === s.system
+  }
+
+  stop(): void {
+    this.end({ state: 'stopped' })
+  }
+
+  async ask(turn: Turn): Promise<Outcome> {
+    turn.signal.throwIfAborted()
+    this.turn = turn
+    const stop = () => this.stop()
+    turn.signal.addEventListener('abort', stop, { once: true })
+    this.idle = setTimeout(() => this.end({ state: 'failed' }), IDLE_MS)
     try {
       turn.sending()
+      this.write({ type: 'user', message: { role: 'user', content: turn.message }, parent_tool_use_id: null, session_id: '' })
     } catch {
-      return end({ state: 'stopped' })
+      this.stop()
     }
-    write({ type: 'control_request', request_id: 'start', request: { subtype: 'initialize' } })
-    write({ type: 'user', message: { role: 'user', content: turn.message }, parent_tool_use_id: null, session_id: '' })
-  })
+    try {
+      return await this.ended.promise
+    } finally {
+      clearTimeout(this.idle)
+      turn.signal.removeEventListener('abort', stop)
+    }
+  }
+
+  private end(outcome: Outcome): void {
+    this.out ??= outcome
+    stopCli(this.child)
+  }
+
+  private close(): void {
+    this.over = true
+    this.ended.resolve(this.out ?? failed(this.heard, undefined, this.resets))
+  }
+
+  private tool(m: { method: string; params?: { name?: string; arguments?: Record<string, unknown>; protocolVersion?: string } }): object {
+    if (m.method === 'initialize') return { protocolVersion: m.params?.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'daylens', version: '2' } }
+    if (m.method === 'tools/list') return { tools: this.setup.tools.map(({ name, description, inputSchema }) => ({ name, description, inputSchema, annotations: { readOnlyHint: true } })) }
+    if (m.method === 'tools/call' && this.turn) return { content: [{ type: 'text', text: this.turn.lookup(m.params?.name ?? '', m.params?.arguments ?? {}) }] }
+    return {}
+  }
+
+  private read(line: string): void {
+    if (this.out || !line.trim()) return
+    this.idle?.refresh()
+    try {
+      const e = JSON.parse(line)
+      if (e.type === 'control_request') {
+        const response = e.request.subtype === 'mcp_message'
+          ? { subtype: 'success', request_id: e.request_id, response: { mcp_response: { jsonrpc: '2.0', id: e.request.message.id ?? 0, result: this.tool(e.request.message) } } }
+          : { subtype: 'error', request_id: e.request_id, error: 'Not supported' }
+        this.write({ type: 'control_response', response })
+      } else if (e.type === 'system' && e.subtype === 'init') {
+        // Checked before the model can act on anything: Daylens's reads are the only tools there are.
+        if (!e.tools.every((t: string) => t.startsWith(PREFIX))) this.end({ state: 'not_isolated' })
+      } else if (e.type === 'stream_event') {
+        const { type, content_block: block, delta } = e.event
+        if (type === 'content_block_start' && block.type === 'tool_use' && !block.name.startsWith(PREFIX)) this.end({ state: 'not_isolated' })
+        else if (type === 'content_block_delta' && delta.type === 'text_delta') this.turn?.onText(delta.text)
+      } else if (e.type === 'rate_limit_event' && e.rate_limit_info?.status === 'rejected') {
+        this.resets = typeof e.rate_limit_info.resetsAt === 'number' ? e.rate_limit_info.resetsAt * 1000 : null
+      } else if (e.type === 'result') {
+        if (e.is_error || e.subtype !== 'success' || typeof e.result !== 'string') return this.end(failed(e.result, e.error, this.resets))
+        const u = e.usage
+        this.out = {
+          state: 'answered', text: e.result,
+          usage: u && { model: Object.keys(e.modelUsage ?? {})[0] ?? this.setup.model, input: (u.input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0), output: u.output_tokens ?? 0 },
+        }
+        // The answer is whole; the command takes most of a second more to leave.
+        this.ended.resolve(this.out)
+        this.child.stdin.end()
+      }
+    } catch {
+      this.end({ state: 'failed' })
+    }
+  }
 }
 
 function failed(said: unknown, code: string | undefined, resets_ms: number | null): Outcome {

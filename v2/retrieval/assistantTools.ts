@@ -181,6 +181,17 @@ function hourSummary(h: HourView, shown: Shown) {
   }
 }
 
+/** What an hour was mostly spent on, with enough to open each, in place of the title Daylens's AI gave it. */
+function longest(h: HourView, most: number, shown: Shown) {
+  return {
+    longest: h.sources.filter((s) => s.ms >= 3 * 60_000).slice(0, most).map((s) => {
+      shown.app(s.app_id)
+      shown.page(s.url)
+      return { kind: s.kind, title: s.kind === 'file' ? s.file : s.title, app: s.app_name ?? s.app_id, url: s.url, minutes: minutes(s.ms), last_seen: localIso(s.last_wall_ms) }
+    }),
+  }
+}
+
 /** Threads linked to an hour, with a title hidden while a deletion under way covers the thread or one of its hours. */
 function threadsFor(reader: Reader, hourId: number): { id: number; title: string }[] {
   const db = reader.db
@@ -248,8 +259,9 @@ export const READ_TOOLS: readonly ReadTool[] = [
     inputSchema: { type: 'object', properties: { from: DATE, to: DATE }, required: ['from', 'to'], additionalProperties: false },
     run(args, ctx, mark) {
       const [from, to] = dateSpan(args, ctx.limits.maxDays)
+      const days_asked = Math.round((to - from) / 86_400_000)
       const shown = new Shown()
-      type Day = { date: string; recorded_ms: number; hours_written: number; hours_facts: number; apps: Map<string, { name: string; ms: number }>; hours: { start: string; title: string }[] }
+      type Day = { date: string; recorded_ms: number; hours_written: number; hours_facts: number; apps: Map<string, { name: string; ms: number }>; hours: { start: string; title: string | null }[] }
       const days = new Map<string, Day>()
       for (const h of keptHours(ctx, from, to)) {
         const date = localDay(h.start_wall_ms)
@@ -266,7 +278,7 @@ export const READ_TOOLS: readonly ReadTool[] = [
         shown.hour(h.hour?.id)
         for (const a of h.apps.slice(0, 3)) shown.app(a.app_id)
         const title = h.hour?.title || h.apps.slice(0, 3).map((a) => a.app_name ?? a.app_id).join(' · ')
-        d.hours.push({ start: localIso(h.start_wall_ms), title })
+        d.hours.push(ctx.factsOnly ? { start: localIso(h.start_wall_ms), title: h.hour?.title ?? null, ...longest(h, days_asked <= 8 ? 3 : 1, shown) } : { start: localIso(h.start_wall_ms), title })
         days.set(date, d)
       }
       const out = [...days.values()].map(({ recorded_ms, apps, ...d }) => {
@@ -288,9 +300,10 @@ export const READ_TOOLS: readonly ReadTool[] = [
       const to = nextDay(from)
       const shown = new Shown()
       const hours = keptHours(ctx, from, to).map((h) => {
-        const longest = h.sources.slice(0, 3)
-        for (const s of longest) shown.page(s.url)
-        return { ...hourSummary(h, shown), longest: longest.map((s) => ({ kind: s.kind, title: s.kind === 'file' ? s.file : s.title, minutes: minutes(s.ms), ...(ctx.factsOnly && { app: s.app_name ?? s.app_id, url: s.url, file: s.file, last_seen: localIso(s.last_wall_ms) }) })) }
+        if (ctx.factsOnly) return { ...hourSummary(h, shown), ...longest(h, 4, shown) }
+        const top = h.sources.slice(0, 3)
+        for (const s of top) shown.page(s.url)
+        return { ...hourSummary(h, shown), longest: top.map((s) => ({ kind: s.kind, title: s.kind === 'file' ? s.file : s.title, minutes: minutes(s.ms) })) }
       })
       shown.logged(ctx, mark, 'get_day', from, to)
       return { date: localDay(from), hours, note: UNTRUSTED }

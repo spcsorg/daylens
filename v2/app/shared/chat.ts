@@ -63,6 +63,13 @@ export interface ChatDay {
   chats: { id: number; title: string; updated_ms: number }[]
 }
 
+/** A commit in a coding agent's folder during one of its sessions. Never stored, and never sent to an AI. */
+export interface ChatCommit {
+  subject: string
+  at_ms: number
+  project: string
+}
+
 export interface Pick {
   harness: Harness
   model: string
@@ -77,6 +84,10 @@ export type ChatQuery =
   | { q: 'chat_ask'; chat_id: number | null; question: string; pick: Pick }
   | { q: 'chat_retry'; exchange_id: number; pick: Pick }
   | { q: 'chat_stop'; exchange_id: number }
+  // Gets the AI started before there is a question, so its answer comes sooner. Nothing is sent.
+  | { q: 'chat_warm'; pick: Pick }
+  // The commits made in the days a question about what shipped is about, read from the folders each time.
+  | { q: 'chat_commits'; exchange_id: number }
   | { q: 'chat_delete'; chat_id: number }
 
 export interface ChatResults {
@@ -86,6 +97,8 @@ export interface ChatResults {
   chat_ask: Exchange
   chat_retry: Exchange
   chat_stop: null
+  chat_warm: null
+  chat_commits: ChatCommit[]
   chat_delete: null
 }
 

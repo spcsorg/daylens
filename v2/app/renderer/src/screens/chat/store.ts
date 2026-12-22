@@ -61,6 +61,7 @@ bridge.onReader((e) => {
     const next = e.e === 'chat_lookup' ? { ...was, lookups: [...was.lookups, e.lookup], text: '', sources: [] } : { ...was, text: was.text + e.text, sources: e.sources }
     set({ live: new Map(state.live).set(e.exchange_id, next) })
   } else if (e.e === 'chat_done') {
+    if (e.exchange.state === 'answered' || e.exchange.state === 'stopped') warm()
     set({
       live: without(state.live, e.exchange.id),
       answering: without(state.answering, e.exchange.id),
@@ -104,9 +105,15 @@ export function pickOf(h: ChatHarness, model: string, effort: string | null): Na
   return { harness: h.id, model, name: modelName(m.name), effort: effort && m.efforts.includes(effort) ? effort : (m.efforts[0] ?? null) }
 }
 
+/** Gets the picked AI started, so the next answer comes sooner. Its failures show when a question meets them. */
+export function warm(): void {
+  if (state.pick) void query({ q: 'chat_warm', pick: wire(state.pick) }).catch(() => {})
+}
+
 export function choose(pick: NamedPick): void {
   localStorage.setItem(PICK, JSON.stringify(pick))
   set({ pick })
+  warm()
 }
 
 export async function open(chat: number | null): Promise<void> {

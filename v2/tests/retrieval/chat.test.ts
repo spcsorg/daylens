@@ -5,6 +5,7 @@ import { setImmediate as tick } from 'node:timers/promises'
 import type { ChatEvent, Exchange, Pick } from '../../app/shared/chat.ts'
 import { DB_FILE } from '../../capture/store.ts'
 import { AssistantStore } from '../../retrieval/assistantStore.ts'
+import { openings } from '../../retrieval/chatOpening.ts'
 import { Chats, type Outcome, type Turn } from '../../retrieval/chat.ts'
 import { Reader } from '../../retrieval/reader.ts'
 import { diskContains, HOUR, MIN, rig, T0 } from '../storage/support.ts'
@@ -65,15 +66,26 @@ test('an answer streams with its lookups, cites what it read and is kept', async
   assert.equal(x.state, 'answered')
   assert.equal(x.answer, 'You went through the budget review [1].')
   assert.deepEqual(x.sources.map((c) => c.kind === 'page' && [c.kind, c.title, c.url]), [['page', 'Budget review', 'https://docs.example.com/d/budget']])
-  assert.deepEqual(s.events.filter((e) => e.e === 'chat_lookup').map((e) => e.lookup.tool), ['get_hour'])
+  assert.deepEqual(s.events.filter((e) => e.e === 'chat_lookup').map((e) => e.lookup.tool), ['get_day', 'get_hour'])
   assert.equal(s.events.filter((e) => e.e === 'chat_text').map((e) => e.text).join(''), x.answer)
-  assert.deepEqual(x.lookups.map((l) => l.tool), ['get_hour'])
+  assert.deepEqual(x.lookups.map((l) => l.tool), ['get_day', 'get_hour'])
   assert.deepEqual(s.events.findLast((e) => e.e === 'chat_text')!.sources, x.sources)
   assert.deepEqual(s.chats.read(x.chat_id), [x])
   assert.deepEqual(s.chats.list().map((d) => [d.day, d.chats.map((c) => c.title)]), [[DATE, ['What did I do this morning?']]])
-  assert.deepEqual(s.r.q('SELECT assistant, tool FROM assistant_reads'), [{ assistant: 'Chat with Claude Code', tool: 'get_hour' }])
+  assert.deepEqual(s.r.q('SELECT assistant, tool FROM assistant_reads'), ['get_day', 'get_hour'].map((tool) => ({ assistant: 'Chat with Claude Code', tool })))
   assert.deepEqual(s.r.q('SELECT kind, provider, state FROM ai_sends ORDER BY id DESC LIMIT 1'), [{ kind: 'answer', provider: 'claude-cli', state: 'answered' }])
   s.close()
+})
+
+test('what any answer would start with is looked up before the question goes out, and nothing more', () => {
+  const now = Date.parse('2026-10-16T15:00:00-05:00') // a Friday
+  const asks = (q: string) => openings(q, now).map((o) => [o.tool, ...Object.values(o.args)])
+  assert.deepEqual(asks('What did I work on yesterday?'), [['get_day', '2026-10-15']])
+  assert.deepEqual(asks('What shipped this week?'), [['list_days', '2026-10-12', '2026-10-16'], ['get_agent_work', '2026-10-12', '2026-10-16']])
+  assert.deepEqual(asks('How was last week?'), [['list_days', '2026-10-05', '2026-10-11']])
+  assert.deepEqual(asks('What’s stuck?'), [['get_agent_work', '2026-10-10', '2026-10-16']])
+  assert.deepEqual(asks('When did I last work on the pricing memo?'), [['search', 'pricing memo']])
+  assert.deepEqual(asks('Hello?'), [])
 })
 
 test('a citation split across pieces never shows half, and one to nothing read is dropped', async () => {
