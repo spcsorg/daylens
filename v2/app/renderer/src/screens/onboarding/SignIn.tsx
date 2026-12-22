@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { Button } from '../../ui/controls.tsx'
+import { resendIn, WRONG_CODE } from './copy.ts'
 import type { WelcomeAuth } from './Welcome.tsx'
 import './sign-in.css'
 
-const WRONG_CODE = 'That code didn’t work. Check the latest email and try again.'
 // How long a wrong code stays on screen, red, before it clears from the right (sign-in.css).
 const WRONG_CODE_HOLD_MS = 700
 
@@ -126,6 +126,7 @@ export function SignIn({ auth, onVerified }: { auth: WelcomeAuth; onVerified: ()
   }
   return (
     <form
+      key={String(checking)}
       className="wl-content wl-sign-in"
       aria-busy={!!busy}
       onSubmit={(event) => {
@@ -137,9 +138,9 @@ export function SignIn({ auth, onVerified }: { auth: WelcomeAuth; onVerified: ()
         if (checking && event.key === 'Escape') edit()
       }}
     >
-      <div className="wl-heading" key={String(checking)}>
+      <div className="wl-heading">
         <h1>{checking ? 'Check your email' : 'Sign in'}</h1>
-        <p>{checking ? `Enter the 6-digit code sent to ${email}.` : 'Use your work email and we’ll send you a code.'}</p>
+        <p>{checking ? `Enter the 6-digit code we sent to ${email}.` : 'Use your work email and we’ll send you a code.'}</p>
       </div>
       <div className="wl-field">
         {checking ? (
@@ -207,9 +208,13 @@ export function SignIn({ auth, onVerified }: { auth: WelcomeAuth; onVerified: ()
       </div>
       {checking && (
         <div className="wl-code-links">
-          <button type="button" disabled={!!busy || waiting} onClick={() => void send()}>
-            {waiting ? `Resend code in ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}` : 'Resend code'}
-          </button>
+          {waiting ? (
+            <span>{resendIn(seconds)}</span>
+          ) : (
+            <button type="button" disabled={!!busy} onClick={() => void send()}>
+              Resend code
+            </button>
+          )}
           <button type="button" disabled={!!busy} onClick={edit}>
             Use a different email
           </button>

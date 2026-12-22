@@ -4,39 +4,41 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import type { getDirectory } from "@/lib/data";
 import type { DirectoryEdit } from "@/lib/data/directory";
+import { clientTones } from "@/lib/colors";
 import { initials } from "@/lib/format";
 import { Dialog, Field, Toggle, ToastView, useToast } from "../../ui/controls";
 import { Icon } from "../../ui/Icon";
-import { Empty, Header } from "../../ui/parts";
+import { Header } from "../../ui/parts";
 import { saveDirectory, type Result } from "./actions";
 import "./directory.css";
 
 type Directory = Awaited<ReturnType<typeof getDirectory>>;
 type Person = Directory["people"][number];
 type Form = "invite" | "team";
-const colors = ["#e7effd", "#e1f3ee", "#eee9fb", "#fbf0df", "#edf1f5"];
 
 const save = (input: Parameters<typeof saveDirectory>[0]) =>
   saveDirectory(input).catch((): Result => ({ ok: false, message: "Daylens didn’t answer. Check your connection and try again." }));
+const first = (name: string) => name.split(" ")[0];
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
-function ClientSummary({ clients, color }: { clients: Directory["clients"]; color: Map<string, string | undefined> }) {
+function ClientSummary({ clients, tint }: { clients: Directory["clients"]; tint: (id: string) => string }) {
   if (!clients.length) return "None";
   const more = clients.slice(3).map((c) => c.name).join(", ");
   return (
     <div className="chips">
       {clients.slice(0, 3).map(({ id, name }) => (
-        <span key={id} className="directory-chip" title={name} style={{ background: color.get(id) }}>{name.split(" ")[0]}</span>
+        <span key={id} className="directory-chip" title={name} style={{ background: tint(id) }}>{name.split(" ")[0]}</span>
       ))}
       {more && <span className="directory-more" role="img" aria-label={more} title={more}>+{clients.length - 3}</span>}
     </div>
   );
 }
 
-export function DirectoryScreen({ data, sample }: { data: Directory; sample: boolean }) {
-  const { orgName, people, clients, canManage } = data;
+export function DirectoryScreen({ data, sample, inviting = false }: { data: Directory; sample: boolean; inviting?: boolean }) {
+  const { people, clients, canManage } = data;
   const [byClient, setByClient] = useState(false);
   const [selected, setSelected] = useState<string | null>();
-  const [form, setForm] = useState<Form | null>(null);
+  const [form, setForm] = useState<Form | null>(inviting && canManage ? "invite" : null);
   const details = useRef<HTMLElement>(null);
   const opener = useRef<HTMLButtonElement>(null);
   const activeView = useRef<HTMLButtonElement>(null);
@@ -51,32 +53,27 @@ export function DirectoryScreen({ data, sample }: { data: Directory; sample: boo
   const closeForm = useCallback(() => setForm(null), []);
   const [toast, notify] = useToast();
   const person = selected === undefined ? people.find((p) => p.editable) ?? people[0] : people.find((p) => p.id === selected);
-  const color = new Map(clients.map((c, i) => [c.id, colors[i % colors.length]]));
+  const tones = clientTones(data.firmClients);
+  const tint = (id: string) => `var(--ent-tint-${tones(id)})`;
   const assigned = new Map(clients.map((c) => [c.id, [] as typeof people]));
   if (byClient) for (const p of people) for (const c of p.clients) assigned.get(c.id)?.push(p);
-  const count = `${orgName} · ${people.length} ${people.length === 1 ? "person" : "people"} · ${clients.length} ${clients.length === 1 ? "client" : "clients"}`;
 
   return (
     <div className="directory" data-picked={!!selected && !!person}>
+      <Header title="People & clients" sub={`${plural(people.length, "person", "people")} · ${plural(clients.length, "client", "clients")}`}>
+        <div className="segmented" role="group" aria-label="View by">
+          <button type="button" ref={!byClient ? activeView : null} aria-pressed={!byClient} onClick={() => setByClient(false)}>People</button>
+          <button type="button" ref={byClient ? activeView : null} aria-pressed={byClient} onClick={() => setByClient(true)}>Clients</button>
+        </div>
+        <Link href="/reports?ask=1" className="btn quiet small">Ask Daylens</Link>
+        {canManage && (byClient
+          ? <Link href="/clients" className="btn secondary small">Manage clients</Link>
+          : <button type="button" className="btn primary small" onClick={() => setForm("invite")}><Icon name="plus" />Invite people</button>)}
+      </Header>
       <section className="directory-list">
-        <Header title="People & clients" sub={count}>
-          <div className="segmented" role="group" aria-label="View by">
-            <button type="button" ref={!byClient ? activeView : null} aria-pressed={!byClient} onClick={() => setByClient(false)}>People</button>
-            <button type="button" ref={byClient ? activeView : null} aria-pressed={byClient} onClick={() => setByClient(true)}>Clients</button>
-          </div>
-          {canManage && (byClient
-            ? <Link href="/clients" className="btn small">Manage clients</Link>
-            : <button type="button" className="btn small" onClick={() => setForm("invite")}>Invite people</button>)}
-          <Link href="/reports?ask=1" className="btn small directory-ask">
-            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" aria-hidden="true">
-              <path d="M5 13.3 2 14l.8-3A6 6 0 1 1 5 13.3Z" />
-            </svg>
-            Ask Daylens
-          </Link>
-        </Header>
         <div className="scroll">
           {byClient ? (
-            clients.length === 0 ? <Empty lede="No clients to show" line={canManage ? "Add a client in Manage clients to start assigning people." : "Clients will appear here when they’re assigned to your teams."} /> : (
+            clients.length === 0 ? <p className="empty">No clients yet.</p> : (
               <table className="table">
                 <thead><tr><th>Client</th><th>People</th></tr></thead>
                 <tbody>
@@ -84,12 +81,12 @@ export function DirectoryScreen({ data, sample }: { data: Directory; sample: boo
                     const members = assigned.get(client.id)!;
                     return (
                       <tr key={client.id}>
-                        <td><span className="directory-chip" style={{ background: color.get(client.id) }}>{client.name}</span></td>
+                        <td><span className="directory-chip" style={{ background: tint(client.id) }}>{client.name}</span></td>
                         <td>
                           <div className="chips">
                             {members.length ? members.map((p) => (
                               <button type="button" className="directory-member" key={p.id} aria-pressed={p === person} onClick={(e) => pick(e.currentTarget, p.id)}>{p.name}</button>
-                            )) : "No one assigned"}
+                            )) : "No one yet"}
                           </div>
                         </td>
                       </tr>
@@ -98,7 +95,7 @@ export function DirectoryScreen({ data, sample }: { data: Directory; sample: boo
                 </tbody>
               </table>
             )
-          ) : people.length === 0 ? <Empty lede="No people to show" line="People will appear here when they join your teams." /> : (
+          ) : people.length === 0 ? <p className="empty">No one has joined yet.</p> : (
             <table className="table directory-people">
               <thead><tr>
                 <th>Person</th>
@@ -115,8 +112,8 @@ export function DirectoryScreen({ data, sample }: { data: Directory; sample: boo
                       </button>
                     </td>
                     <td>{p.teams.join(", ") || "None"}</td>
-                    <td><ClientSummary clients={p.clients} color={color} /></td>
-                    <td title={p.approver ?? undefined}>{p.approver?.replace(/\s+(\S)\S*$/u, " $1.") ?? "None"}</td>
+                    <td><ClientSummary clients={p.clients} tint={tint} /></td>
+                    <td title={p.approver ?? undefined}>{p.approver?.replace(/\s+(\S)\S*$/u, " $1.") ?? "—"}</td>
                   </tr>
                 ))}
               </tbody>
@@ -150,6 +147,7 @@ function PersonDetails({ person, data, onClose }: { person: Person; data: Direct
     });
   };
   const memberId = person.id;
+  const name = first(person.name);
   const multiple = person.teamIds.length > 1;
   const assigned = new Set(person.clients.map((c) => c.id));
   const clients = person.editable ? data.clients : person.clients;
@@ -174,11 +172,11 @@ function PersonDetails({ person, data, onClose }: { person: Person; data: Direct
               {data.teams.map((team) => <option key={team.id} value={team.id}>{team.name}</option>)}
             </select>
           </Field>
-          {multiple && <small>Changing this selection replaces all current teams.</small>}
-          <Field label="Approver">
+          {multiple && <small>Picking one team replaces {person.teams.join(" and ")}.</small>}
+          <Field label={`Approves ${name}’s timesheets`}>
             <select className="field" disabled={busy} value={person.approverId ?? ""}
               onChange={(e) => update({ kind: "approver", memberId, approverId: e.target.value || null })}>
-              <option value="">No approver</option>
+              <option value="">No one</option>
               {data.approvers.filter((a) => a.id !== memberId).map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
             </select>
           </Field>
@@ -187,17 +185,17 @@ function PersonDetails({ person, data, onClose }: { person: Person; data: Direct
         <dl>
           <dt>Role</dt><dd>{person.role}</dd>
           <dt>Team</dt><dd>{person.teams.join(", ") || "No team"}</dd>
-          <dt>Approver</dt><dd>{person.approver ?? "No visible approver"}</dd>
+          <dt>Approves {name}’s timesheets</dt><dd>{person.approver ?? "No one you can see"}</dd>
         </dl>
       )}
-      <h3>Clients</h3>
+      <h3>{name}’s clients</h3>
       {clients.length ? clients.map((client) => (
         <div className="directory-assignment" key={client.id}>
           {client.name}
           {person.editable && <Toggle checked={assigned.has(client.id)} label={client.name} disabled={busy}
             onChange={(assigned) => update({ kind: "client", memberId, clientId: client.id, assigned })} />}
         </div>
-      )) : <small>{person.editable ? "Add clients in Manage clients to assign them here." : "No clients assigned"}</small>}
+      )) : <small>No clients yet.</small>}
     </div>
   );
 }

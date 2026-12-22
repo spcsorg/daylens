@@ -6,11 +6,9 @@ import {
   setProjectArchived, unassign, updateAssignment, updateClient, updateLeave, updateMember, updateProject,
 } from "@/lib/data";
 import { getClientSummary } from "@/lib/data/client-summary";
-import { getDigest } from "@/lib/data/digest";
 import { editDirectory } from "@/lib/data/directory";
 import { saveMyWeek } from "@/lib/data/my-week";
 import { getReportPage, getReports } from "@/lib/data/reports";
-import { getPersonSummary } from "@/lib/data/summaries";
 import { NOW, seededDatabase } from "./db";
 
 let env: Awaited<ReturnType<typeof seededDatabase>>;
@@ -75,7 +73,6 @@ it("gives an owner and a team admin nothing of another firm and changes nothing 
     const s = { memberId: actor.id };
     const reads = (o: typeof other): [string, () => Promise<unknown>][] => [
       ["person", () => getPerson(s, { ...range, memberId: o.staff }, NOW, db)],
-      ["person summary", () => getPersonSummary(s, { memberId: o.staff, kind: "week", date: week }, NOW, db)],
       ["people by team", () => getPeople(s, { ...range, teamId: o.team }, NOW, db)],
       ["people by client", () => getPeople(s, { ...range, clientId: o.client }, NOW, db)],
       ["overview by team", () => getOverview(s, { ...range, teamId: o.team }, NOW, db)],
@@ -84,7 +81,6 @@ it("gives an owner and a team admin nothing of another firm and changes nothing 
       ["timesheets", () => getTimesheets(s, { weekStart: week, teamId: o.team }, db)],
       ["timesheet", () => getTimesheetReview(s, o.sheet, db)],
       ["client summary", () => getClientSummary(s, { clientId: o.client, ...range }, db)],
-      ["digest", () => getDigest(s, { weekStart: week, teamId: o.team }, NOW, db)],
       ["reports by team", () => getReports(s, { weekStart: week, teamId: o.team }, db)],
       ["reports by client", () => getReports(s, { weekStart: week, clientId: o.client }, db)],
       ["report page by team", () => getReportPage(s, { date: week, teamId: o.team }, db, NOW)],

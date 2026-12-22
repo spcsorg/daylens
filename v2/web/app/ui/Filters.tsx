@@ -38,7 +38,7 @@ export function Filters({ filters }: { filters: FilterDef[] }) {
   const any = filters.some((f) => params.get(f.key));
 
   return (
-    <div className="filters" ref={ref}>
+    <div className="filters" data-set={any || undefined} ref={ref}>
       {filters.map((f) => {
         const value = params.get(f.key);
         const chosen = f.options.find((o) => o.value === value);

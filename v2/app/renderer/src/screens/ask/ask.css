@@ -129,6 +129,16 @@
   width: 78%;
 }
 
+.ask-nokey strong {
+  font: var(--body-strong);
+  margin-bottom: calc(-1 * var(--space-8));
+}
+
+.ask-nokey-detail {
+  font: var(--caption);
+  color: var(--text-2);
+}
+
 .ask-nokey .field {
   background: var(--bg-window);
 }

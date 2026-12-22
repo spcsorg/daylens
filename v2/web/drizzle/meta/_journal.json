@@ -169,6 +169,13 @@
       "when": 1797689968513,
       "tag": "0023_my_summary",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1797693568513,
+      "tag": "0024_my_week_working_days",
+      "breakpoints": true
     }
   ]
 }

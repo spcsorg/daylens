@@ -165,15 +165,14 @@ describe("archiving a project", () => {
   it("hides it from pickers and new assignments while its hours and history stay", async () => {
     const owner = as("Paul Mwangi");
     const tp = project("KVS-TP-26");
-    const hours = (await getOverview(owner, week, NOW, env.db)).byProject.find((p) => p.id === tp)!;
+    const listed = async () => (await getCatalog(owner, week, env.db)).clients.flatMap((c) => c.projects).find((p) => p.id === tp)!;
+    const hours = await listed();
     expect(hours.seconds).toBeGreaterThan(0);
     expect((await getMe(owner, env.db)).projects.map((p) => p.id)).toContain(tp);
 
     await setProjectArchived(owner, tp, true, env.db);
     expect((await getMe(owner, env.db)).projects.map((p) => p.id)).not.toContain(tp);
-    expect((await getOverview(owner, week, NOW, env.db)).byProject.find((p) => p.id === tp)).toEqual(hours);
-    const listed = (await getCatalog(owner, week, env.db)).clients.flatMap((c) => c.projects).find((p) => p.id === tp)!;
-    expect(listed).toMatchObject({ archived: true, seconds: hours.seconds });
+    expect(await listed()).toMatchObject({ archived: true, seconds: hours.seconds, people: hours.people });
     expect(await count(sql`select count(*)::int as n from blocks where project_id = ${tp}`)).toBeGreaterThan(0);
     await expect(assign(owner, { projectId: tp, teamId: team("Tax") }, env.db)).rejects.toThrow("is archived");
     const org = env.tables.orgs[0]!.id;

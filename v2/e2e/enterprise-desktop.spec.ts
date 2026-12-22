@@ -53,9 +53,9 @@ test.afterAll(async () => {
   await close(d)
 })
 
-// Each test starts at the fixtures' window size and ends with no console error in the window.
+// Each test starts just wide enough for the full rail and ends with no console error in the window.
 test.beforeEach(async () => {
-  await sized(d)
+  await sized(d, { width: 1000, height: 640 })
   expect(takeErrors(d)).toEqual([])
 })
 
@@ -87,6 +87,19 @@ test('the rail: Today and Week, a profile row with no made-up name, and a collap
   await expect.poll(width).toBe(56)
   await titlebar().getByRole('button', { name: 'Expand sidebar' }).click()
   await expect.poll(width).toBe(232)
+})
+
+test('a narrow window shows the rail as icons, opens it on request and keeps the chosen width', async () => {
+  const width = () => rail().evaluate((el) => Math.round(el.getBoundingClientRect().width))
+  await sized(d, { width: 900, height: 640 })
+  await expect.poll(width).toBe(56)
+  await titlebar().getByRole('button', { name: 'Expand sidebar' }).click()
+  await expect.poll(width).toBe(232)
+  await titlebar().getByRole('button', { name: 'Collapse sidebar' }).click()
+  await expect.poll(width).toBe(56)
+  await sized(d, { width: 1000, height: 640 })
+  await expect.poll(width).toBe(232)
+  expect(await d.window.evaluate(() => localStorage.getItem('daylens.railCollapsed'))).not.toBe('1')
 })
 
 test('Today: the day as a timeline up to now, the day switcher, Week, and Ask Daylens', async () => {
@@ -180,7 +193,7 @@ test('the profile menu opens Profile and Settings; Escape and Ctrl+, behave', as
   const row = rail().getByRole('button', { name: 'Profile and settings' })
   const menu = d.window.getByRole('menu', { name: 'Profile' })
   await row.click()
-  await expect(menu.getByRole('menuitem')).toHaveText(['Profile', 'Personalization', /^Settings/, 'Help'])
+  await expect(menu.getByRole('menuitem')).toHaveText(['Pause recording', 'Profile', 'Personalization', /^Settings/, 'Help'])
   await d.window.keyboard.press('Escape')
   await expect(menu).toHaveCount(0)
   await expect(row).toBeFocused()
@@ -234,7 +247,7 @@ test('Settings moves focus with the vertical tabs and clicking an open select cl
     await expect(settings().locator('[role="tab"][tabindex="0"]')).toHaveText(name)
     await expect(settings().getByRole('tabpanel', { name })).toHaveAttribute('id', (await tab.getAttribute('aria-controls'))!)
   }
-  const choose = settings().getByRole('button', { name: 'Choose…' })
+  const choose = settings().getByRole('button', { name: 'Not paused' })
   await choose.click()
   await expect(choose).toHaveAttribute('aria-expanded', 'true')
   await choose.click()
@@ -299,18 +312,18 @@ test('General remembers the first day of the week and the local retention period
   await general.getByRole('button', { name: 'Monday' }).click()
   await general.getByRole('button', { name: 'Sunday' }).click()
   await expect(main().getByRole('heading', { level: 1 })).toHaveText('2–8 March')
-  const keep = general.locator('.ent-row', { hasText: 'Keep data on this computer for' })
-  await expect(keep).toContainText('permanently delete')
-  await keep.getByRole('button', { name: 'Keep everything' }).click()
+  const keep = general.locator('.ent-row', { hasText: 'Keep days on this computer' })
+  await expect(keep).toContainText('Shorter deletes older days.')
+  await keep.getByRole('button', { name: 'Forever' }).click()
   await keep.getByRole('button', { name: '90 days' }).click()
   await expect(keep.getByRole('button')).toHaveText('90 days')
   await settings().getByRole('tab', { name: 'Recording' }).click()
-  await expect(settings()).not.toContainText('Keep data on this computer for')
+  await expect(settings()).not.toContainText('Keep days on this computer')
   await d.window.keyboard.press('Escape')
 
   await d.window.keyboard.press('Control+Comma')
   await keep.getByRole('button', { name: '90 days' }).click()
-  await keep.getByRole('button', { name: 'Keep everything' }).click()
+  await keep.getByRole('button', { name: 'Forever' }).click()
   await general.getByRole('button', { name: 'Sunday' }).click()
   await general.getByRole('button', { name: 'Monday' }).click()
   await expect(main().getByRole('heading', { level: 1 })).toHaveText('3–9 March')
@@ -327,7 +340,7 @@ test('Settings › Recording: pausing shows Paused in the rail only while paused
   await settings().getByRole('tab', { name: 'Recording' }).click()
   await expect(rail().getByRole('button', { name: 'Resume' })).toHaveCount(0)
 
-  await settings().getByRole('button', { name: 'Choose…' }).click()
+  await settings().getByRole('button', { name: 'Not paused' }).click()
   await settings().getByRole('button', { name: 'For an hour' }).click()
   await expect.poll(pause).toEqual(expect.objectContaining({ until_ms: expect.any(Number) }))
   await expect(settings()).toContainText('Paused until ')
@@ -336,12 +349,12 @@ test('Settings › Recording: pausing shows Paused in the rail only while paused
   await settings().getByRole('button', { name: 'Resume' }).click()
   await expect.poll(pause).toBeNull()
   await expect(rail().getByRole('button', { name: 'Resume' })).toHaveCount(0)
-  await expect(settings().getByRole('button', { name: 'Choose…' })).toBeVisible()
+  await expect(settings().getByRole('button', { name: 'Not paused' })).toBeVisible()
   expect(await pauseToasts.count()).toBe(0)
 
   await settings().locator('.ent-row', { hasText: 'Never record' }).getByRole('button').click()
   await expect(settings()).toContainText('Password managers')
-  await settings().getByRole('button', { name: 'Choose…' }).click()
+  await settings().getByRole('button', { name: 'Not paused' }).click()
   await settings().getByRole('button', { name: 'Until you resume' }).click()
   await expect.poll(pause).toEqual(expect.objectContaining({ until_ms: null }))
   await expect(settings()).toContainText('Paused until you resume.')

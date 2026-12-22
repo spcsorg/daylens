@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import type { MonthView, WeekView } from '../../../../shared/today.ts'
 import type { DayView, GapReason, HourRow, RecordingView, ShellState } from '../../../../shared/types.ts'
 import { act, useQuery } from '../../lib/api.ts'
@@ -10,10 +10,13 @@ import { Fade } from '../../ui/Fade.tsx'
 import { Popover, useToast } from '../../ui/overlays.tsx'
 import { AppIcon, Hour, SourceRow, WeekBlock } from '../../ui/records.tsx'
 import { EmptyState, errorText, recordingState, StatusNotice } from '../../ui/status.tsx'
+import { EMPTY } from './copy.ts'
 import { DayFolder, FolderShapes } from './DayFolder.tsx'
 import { dayRows, historyLines, kindOf } from './rows.ts'
 import { weekPieces, weekTotal, type Piece } from './weekSummary.ts'
 import './today.css'
+
+const ENTERPRISE = import.meta.env.VITE_DAYLENS_ENTERPRISE === '1'
 
 const HOUR_MS = 3_600_000
 
@@ -27,7 +30,7 @@ export interface TodayNav {
   jump?: number
 }
 
-export const GAP_TEXT: Record<GapReason, string> = {
+const GAP_TEXT: Record<GapReason, string> = {
   asleep: 'Your computer was asleep',
   locked: 'Your screen was locked',
   idle: 'Away from the computer',
@@ -325,7 +328,7 @@ export function WeekGrid({ start, setNav, onMark, onTotal, openHour, onOpenHour 
   if (hours.length === 0)
     return (
       <div className="scroll">
-        {start <= week.today && <EmptyState>Nothing was recorded this week.</EmptyState>}
+        {start <= week.today && <EmptyState>{EMPTY.week}</EmptyState>}
       </div>
     )
   const lo = Math.min(...hours)
@@ -333,7 +336,7 @@ export function WeekGrid({ start, setNav, onMark, onTotal, openHour, onOpenHour 
   const rows = Array.from({ length: hi - lo + 1 }, (_, i) => lo + i)
   return (
     <div className="scroll">
-      <div className="week">
+      <div className="week" style={{ '--days': week.days.map((d) => (d.total_ms ? 'minmax(0, 1fr)' : '72px')).join(' ') } as CSSProperties}>
         <span />
         {week.days.map((d) => (
           <button key={d.date} className={`week-head${d.date === week.today ? ' today' : ''}`} disabled={d.date > week.today} onClick={() => setNav({ date: d.date, scope: 'day', openHour: null })}>
@@ -346,7 +349,7 @@ export function WeekGrid({ start, setNav, onMark, onTotal, openHour, onOpenHour 
           <WeekRow key={h} hour={h} week={week} setNav={setNav} openHour={openHour} onOpenHour={onOpenHour} />
         ))}
       </div>
-      {import.meta.env.VITE_DAYLENS_ENTERPRISE === '1' ? <ByWork pieces={weekPieces(week)} /> : <ByApp apps={week.apps} />}
+      {ENTERPRISE ? <ByWork pieces={weekPieces(week)} /> : <ByApp apps={week.apps} />}
     </div>
   )
 }
@@ -381,6 +384,8 @@ function WeekRow({ hour, week, setNav, openHour, onOpenHour }: { hour: number; w
             {b && (
               <WeekBlock
                 title={b.title}
+                length={ENTERPRISE && b.ms > 0 ? duration(b.ms) : undefined}
+                call={ENTERPRISE && b.call}
                 current={d.date === week.today && hour === new Date().getHours()}
                 start={onOpenHour && b.start_ms}
                 open={onOpenHour && openHour === b.start_ms}

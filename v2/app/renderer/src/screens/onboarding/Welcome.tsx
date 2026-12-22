@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { act } from '../../lib/api.ts'
 import { Button } from '../../ui/controls.tsx'
+import { WELCOME_STEPS as STEPS } from './copy.ts'
 import { Preview } from './Preview.tsx'
 import { SignIn } from './SignIn.tsx'
 import { Sky } from './Sky.tsx'
@@ -12,12 +13,6 @@ export interface WelcomeAuth {
   send(email: string): Promise<void>
   verify(code: string): Promise<void>
 }
-
-const STEPS = [
-  { phase: 1, title: 'Your calendar fills itself in', lead: 'Meetings, documents and email turn into your day, grouped by client.' },
-  { phase: 2, title: 'Teams calls are picked up for you', lead: 'Teams calls show up with who joined and which client it was for.' },
-  { phase: 3, title: 'Change anything by asking', lead: 'If something is off, type a sentence to update the entry.' },
-] as const
 
 export function Welcome({ onDone, auth }: { onDone: () => Promise<void> | void; auth?: WelcomeAuth }) {
   const [verified, setVerified] = useState(false)

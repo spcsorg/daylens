@@ -1,19 +1,21 @@
 // Enterprise Today (Figma 06): the day as a timeline of blocks of work, or the week as the shared grid.
 import { useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { isCall } from '../../../../shared/today.ts'
 import type { DayView, HourRow, RecordingView, ShellState } from '../../../../shared/types.ts'
 import { useQuery } from '../../lib/api.ts'
-import { addDays, dateKey, duration, factsTitle, hourLabel, longDay, parseKey, rangeTitle, weekStart } from '../../lib/format.ts'
+import { addDays, clock, dateKey, duration, factsTitle, hourLabel, longDay, parseKey, rangeTitle, weekStart } from '../../lib/format.ts'
 import { EnterpriseIcon } from '../../ui/Icon.tsx'
 import { Fade } from '../../ui/Fade.tsx'
 import { AppIcon } from '../../ui/records.tsx'
 import { EmptyState, StatusNotice } from '../../ui/status.tsx'
+import { AWAY_TEXT, EMPTY } from './copy.ts'
 import { HourCardLayer } from './HourCard.tsx'
 import { dayRows, historyLines, hourTitle, kindOf } from './rows.ts'
-import { GAP_TEXT, WeekGrid, type TodayNav } from './Today.tsx'
+import { WeekGrid, type TodayNav } from './Today.tsx'
 import './enterprise-today.css'
 
-const HOUR_PX = 72
+const HOUR_PX = 64
 
 function nextHour(ms: number): number {
   const d = new Date(ms)
@@ -38,7 +40,7 @@ function dayBlocks(hours: readonly HourRow[], now: number): Block[] {
   const out: Block[] = []
   for (const r of dayRows(hours)) {
     if (r.kind === 'gap') {
-      out.push({ kind: 'gap', start: r.start_ms, end: r.end_ms, text: GAP_TEXT[r.reason] })
+      out.push({ kind: 'gap', start: r.start_ms, end: r.end_ms, text: AWAY_TEXT[r.reason] })
       continue
     }
     out.push(blockOf(r.h, now))
@@ -71,16 +73,17 @@ export function EnterpriseToday({ nav, setNav, shell, rec, onMark, onAsk, navSlo
   const prevDisabled = first === null || (week ? ws <= first : nav.date <= first)
   const nextDisabled = week ? addDays(ws, 7) > today : nav.date >= today
   const total = week ? weekTotal : day?.total_ms ?? null
+  const title = week ? rangeTitle(ws, addDays(ws, 6)) : longDay(nav.date)
   const switcher = (
     <div className="ent-switcher" role="group" aria-label={week ? 'Week' : 'Day'}>
       <button type="button" aria-label={`Previous ${unit}`} title={`Previous ${unit}`} disabled={prevDisabled} onClick={() => step(-1)}>
         <EnterpriseIcon name="chevron-left" small />
       </button>
-      <button type="button" className="ent-switcher-now" onClick={() => setNav({ date: today, scope: nav.scope, openHour: null, jump: Date.now() })}>
-        {week ? 'This week' : 'Today'}
-      </button>
       <button type="button" aria-label={`Next ${unit}`} title={`Next ${unit}`} disabled={nextDisabled} onClick={() => step(1)}>
         <EnterpriseIcon name="chevron-right" small />
+      </button>
+      <button type="button" className="ent-switcher-now" onClick={() => setNav({ date: today, scope: nav.scope, openHour: null, jump: Date.now() })}>
+        {week ? 'This week' : 'Today'}
       </button>
     </div>
   )
@@ -88,14 +91,14 @@ export function EnterpriseToday({ nav, setNav, shell, rec, onMark, onAsk, navSlo
     <div className="ent-today" ref={root}>
       {navSlot && createPortal(switcher, navSlot)}
       <div className="ent-header">
-        <Fade as="h1" className="ent-title">{week ? rangeTitle(ws, addDays(ws, 6)) : longDay(nav.date)}</Fade>
+        <Fade key={title} as="h1" className="ent-title">{title}</Fade>
         {!!total && <p className="ent-sub">{duration(total)}</p>}
       </div>
       <div className="ent-notice">
         <StatusNotice shell={shell} rec={rec} />
       </div>
       {week ? (
-        <WeekGrid start={ws} setNav={setNav} onMark={onMark} onTotal={setWeekTotal} openHour={nav.openHour} onOpenHour={(start) => setNav({ ...nav, openHour: nav.openHour === start ? null : start })} />
+        <WeekGrid key={ws} start={ws} setNav={setNav} onMark={onMark} onTotal={setWeekTotal} openHour={nav.openHour} onOpenHour={(start) => setNav({ ...nav, openHour: nav.openHour === start ? null : start })} />
       ) : (
         <Timeline key={nav.date} day={day} nav={nav} setNav={setNav} onMark={onMark} />
       )}
@@ -129,7 +132,7 @@ function Timeline({ day, nav, setNav, onMark }: { day: DayView | null; nav: Toda
   if (blocks.length === 0)
     return (
       <div className="scroll ent-scroll">
-        <EmptyState>{isToday ? 'Your work appears here as you go.' : 'Nothing was recorded on this day.'}</EmptyState>
+        <EmptyState>{isToday ? EMPTY.today : EMPTY.day}</EmptyState>
       </div>
     )
   const from = blocks[0]!.start
@@ -153,18 +156,18 @@ function Timeline({ day, nav, setNav, onMark }: { day: DayView | null; nav: Toda
           const start = row(b.start)
           const gridRow = `${start} / span ${b.kind === 'gap' ? row(b.end) - start : 1}`
           const current = b.kind === 'work' && b.h.current
-          const height = current ? (b.end - b.start) / (b.h.end_ms - b.start) * HOUR_PX : HOUR_PX - 4
+          const height = current ? (b.end - b.start) / (b.h.end_ms - b.start) * HOUR_PX : HOUR_PX - 8
           const open = nav.openHour === b.start
           return (
             <div key={b.start} className="ent-slot" style={{ gridRow, marginBlock: current ? 0 : undefined }}>
               {b.kind === 'gap' ? (
-                <div className="ent-block ent-away">{b.text} · {duration(b.end - b.start)}</div>
+                <div className="ent-block ent-away"><span>{b.text} · {duration(b.end - b.start)}</span></div>
               ) : (
-                <button type="button" className="hour ent-block" data-hour={b.start} data-current={current} aria-expanded={open}
+                <button type="button" className="hour ent-block" data-hour={b.start} data-current={current} data-call={isCall(b.app?.name, b.title) || undefined} aria-expanded={open}
                   style={{ height }} data-size={height < 24 ? 'short' : height < 52 ? 'compact' : undefined}
                   onClick={() => setNav({ ...nav, openHour: open ? null : b.start })}>
                   <span className="ent-block-top">
-                    <AppIcon id={b.app?.id ?? null} name={b.app?.name} size={16} />
+                    <AppIcon id={b.app?.id ?? null} name={b.app?.name} size={20} />
                     <Fade className="ent-block-title">{b.title}</Fade>
                     {b.h.edited && <span className="ent-block-time">Edited</span>}
                     {b.ms > 0 && <span className="ent-block-time">{duration(b.ms)}</span>}
@@ -175,7 +178,11 @@ function Timeline({ day, nav, setNav, onMark }: { day: DayView | null; nav: Toda
             </div>
           )
         })}
-        {isToday && <div className="ent-now" role="img" aria-label="Now" style={{ gridRow: nowRow, top: fraction * HOUR_PX - 4 }} />}
+        {isToday && (
+          <div className="ent-now" role="img" aria-label="Now" style={{ gridRow: nowRow, top: fraction * HOUR_PX - 7 }}>
+            <span>{clock(now).slice(0, -3)}</span>
+          </div>
+        )}
       </section>
     </div>
   )

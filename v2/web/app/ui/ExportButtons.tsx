@@ -1,16 +1,44 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Icon } from "./Icon";
 import { ToastView, useToast } from "./controls";
 
-/** Downloads of the table on screen, with the same filters. A failed export says so instead of saving an error page. */
+type Format = "xlsx" | "csv" | "pdf";
+
+/**
+ * One Export button that discloses a list of formats for the table on screen, with the same filters. Escape closes the list
+ * and returns focus to the button. A failed export says so instead of saving an error page.
+ */
 export function ExportButtons({ table, params, disabled }: { table: "people" | "timesheets" | "attendance" | "audit"; params: Record<string, string | undefined>; disabled?: boolean }) {
   const [busy, setBusy] = useState<string | null>(null);
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  const list = useId();
   const [toast, notify] = useToast();
   const query = new URLSearchParams(Object.entries(params).filter((e): e is [string, string] => !!e[1]));
 
-  const save = async (format: "xlsx" | "csv" | "pdf", sheet?: "summary") => {
+  useEffect(() => {
+    if (!open) return;
+    const outside = (e: MouseEvent) => {
+      if (!ref.current?.contains(e.target as Node)) setOpen(false);
+    };
+    const escape = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      setOpen(false);
+      button.current?.focus();
+    };
+    document.addEventListener("mousedown", outside);
+    document.addEventListener("keydown", escape);
+    return () => {
+      document.removeEventListener("mousedown", outside);
+      document.removeEventListener("keydown", escape);
+    };
+  }, [open]);
+
+  const save = async (format: Format, sheet?: "summary") => {
+    setOpen(false);
     setBusy(sheet ?? format);
     try {
       query.set("format", format);
@@ -32,26 +60,25 @@ export function ExportButtons({ table, params, disabled }: { table: "people" | "
     }
   };
 
+  const choices: [string, Format, "summary"?][] = table === "timesheets"
+    ? [["Excel", "xlsx"], ["CSV lines", "csv"], ["CSV summary", "csv", "summary"], ["PDF", "pdf"]]
+    : [["Excel", "xlsx"], ["CSV", "csv"]];
   return (
-    <>
-      <button type="button" className="btn secondary small" disabled={disabled || !!busy} aria-busy={busy === "xlsx"} onClick={() => save("xlsx")}>
+    <div className="filter-wrap" ref={ref}>
+      <button ref={button} type="button" className="btn secondary small" disabled={disabled || !!busy} aria-busy={!!busy} aria-expanded={open} aria-controls={list} onClick={() => setOpen(!open)}>
         <Icon name="download" />
-        Excel
+        Export
       </button>
-      <button type="button" className="btn quiet small" disabled={disabled || !!busy} aria-busy={busy === "csv"} onClick={() => save("csv")}>
-        {table === "timesheets" ? "CSV lines" : "CSV"}
-      </button>
-      {table === "timesheets" && (
-        <>
-          <button type="button" className="btn quiet small" disabled={disabled || !!busy} aria-busy={busy === "summary"} onClick={() => save("csv", "summary")}>
-            CSV summary
-          </button>
-          <button type="button" className="btn quiet small" disabled={disabled || !!busy} aria-busy={busy === "pdf"} onClick={() => save("pdf")}>
-            PDF
-          </button>
-        </>
-      )}
+      <ul id={list} className="popover export-menu" hidden={!open}>
+        {choices.map(([label, format, sheet]) => (
+          <li key={label}>
+            <button type="button" className="menu-item" onClick={() => save(format, sheet)}>
+              {label}
+            </button>
+          </li>
+        ))}
+      </ul>
       <ToastView toast={toast} />
-    </>
+    </div>
   );
 }

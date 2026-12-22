@@ -9,9 +9,9 @@ import { close, launch, sized, takeErrors, welcomeSignIn, type Daylens } from '.
 test.skip(process.env.VITE_DAYLENS_ENTERPRISE !== '1', 'enterprise build only')
 
 const STEPS = [
-  ['Your calendar fills itself in', 'Meetings, documents and email turn into your day, grouped by client.'],
-  ['Teams calls are picked up for you', 'Teams calls show up with who joined and which client it was for.'],
-  ['Change anything by asking', 'If something is off, type a sentence to update the entry.'],
+  ['Your calendar fills itself in', 'Meetings, documents and email become your day, grouped by client.'],
+  ['Calls are picked up for you', 'Teams calls show who joined and which client they were for.'],
+  ['Change anything by asking', 'Type a sentence to fix an entry.'],
 ] as const
 
 async function onStep(main: Locator, i: number): Promise<void> {
@@ -75,7 +75,8 @@ for (const motion of ['no-preference', 'reduce'] as const) {
       await next.click()
       const code = main.locator('input[autocomplete="one-time-code"]')
       await expect(code).toBeFocused()
-      await expect(main.getByRole('button', { name: /Resend code/ })).toBeDisabled()
+      await expect(main.getByText(/^Resend in \d:\d\d$/)).toBeVisible()
+      await expect(main.getByRole('button', { name: /Resend code/ })).toHaveCount(0)
       await d.window.evaluate(() => {
         const cleared: number[] = []
         Object.assign(window, { cleared })

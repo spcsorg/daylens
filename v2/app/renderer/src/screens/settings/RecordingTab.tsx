@@ -9,7 +9,8 @@ import { Button, Toggle } from '../../ui/controls.tsx'
 import { EnterpriseIcon } from '../../ui/Icon.tsx'
 import { Dialog, Popover, useToast } from '../../ui/overlays.tsx'
 import { ADDON, ADDON_LABEL, errorText, noWindowsText, pauseText, recordingState, seesNoWindows } from '../../ui/status.tsx'
-import { useOpenPrivacy, WHAT_GOES_TO_AI } from './AiTab.tsx'
+import { useOpenPrivacy } from './AiTab.tsx'
+import { WHAT_GOES_TO_AI } from './copy.ts'
 import { retentionCuts } from './retention.ts'
 import { Row, Section } from './Row.tsx'
 
@@ -188,7 +189,7 @@ export function KeepHistory({ rec, privacy, select = false }: { rec: RecordingVi
   const [open, setOpen] = useState(false)
   const [shorten, setShorten] = useState<{ days: number; label: string; deletes: string } | null>(null)
   const toast = useToast()
-  const options = select ? KEEP.map((k) => k.days === null ? k : { days: k.days, label: `${k.days} days` }) : KEEP
+  const options = select ? KEEP.map((k) => ({ days: k.days, label: k.days === null ? 'Forever' : `${k.days} days` })) : KEEP
   const keep = options.find((k) => k.days === (privacy?.retention_days ?? null))
   const label = keep?.label ?? `${privacy?.retention_days} days`
   const deletesNow = (days: number | null) => retentionCuts(rec?.first_day ?? null, days, Date.now())

@@ -11,7 +11,7 @@
 }
 
 .ask-dock[data-closing] {
-  animation: ask-shrink 240ms var(--ent-spring) forwards;
+  animation: ask-shrink var(--ent-settle) var(--ent-spring) forwards;
 }
 
 @keyframes ask-grow {
@@ -110,6 +110,9 @@
   .ask-dock[data-closing] .ask-panel {
     animation: none;
   }
+  .ask-panel .ask-suggestion:active {
+    transform: none;
+  }
 }
 
 .ask-panel {
@@ -127,7 +130,7 @@
   display: flex;
   flex-direction: column;
   min-height: 0;
-  padding: 10px var(--space-16) var(--space-16);
+  padding: var(--space-20) var(--space-16) var(--space-16);
   background: var(--ask-surface);
   border-left: 1px solid var(--ask-line);
   color: var(--ask-ink);
@@ -140,7 +143,7 @@
 .ask-panel-head {
   display: flex;
   align-items: center;
-  padding: 0 0 var(--space-12) var(--space-4);
+  padding: 0 0 var(--space-12) var(--space-8);
   flex: none;
 }
 
@@ -179,8 +182,8 @@
 }
 
 .ask-panel .ask-start {
-  padding: var(--space-12) var(--space-4);
-  gap: var(--space-12);
+  padding: 0 var(--space-8) var(--space-16);
+  gap: var(--space-8);
 }
 
 .ask-panel .ask-start-lede {
@@ -191,19 +194,30 @@
 
 .ask-panel .ask-suggestion {
   padding: var(--space-8) var(--space-12);
+  border: 0;
+  border-radius: 10px;
   font: var(--ent-body);
   color: var(--ask-ink);
-  background: var(--ask-surface);
-  border-color: var(--ask-line);
+  background: var(--ask-bubble);
+  transition: background-color 120ms linear;
 }
 
 .ask-panel .ask-suggestion:hover {
-  background: var(--ask-bubble);
+  background: var(--ent-selection);
+  transition-duration: 80ms;
+}
+
+.ask-panel .ask-suggestion:active {
+  transform: scale(0.98);
 }
 
 .ask-panel .ask-thread,
 .ask-panel .ask-exchange {
   gap: 14px;
+}
+
+.ask-panel .ask-thread {
+  padding: 0 var(--space-8);
 }
 
 .ask-panel .bubble {
@@ -259,7 +273,8 @@
 }
 
 .ask-panel .bubble.theirs.ask-nokey {
-  background: var(--ask-bubble);
+  padding: var(--space-16);
+  background: var(--ent-block);
 }
 
 .ask-panel .ask-card {
@@ -269,12 +284,36 @@
   border-radius: 12px;
 }
 
+/* A found row reads on one line: what it was, then when, on the right. */
+.ask-panel .ask-found-row {
+  gap: 12px;
+  padding: 8px 12px;
+  border-radius: 8px;
+}
+
+.ask-panel .ask-found-row .source-text {
+  flex-direction: row;
+  align-items: baseline;
+  gap: 12px;
+}
+
 .ask-panel .ask-found-row .source-title {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  white-space: normal;
-  overflow-wrap: anywhere;
+  flex: 1;
+  min-width: 0;
+  font: var(--ent-body);
+  color: var(--ent-ink);
+}
+
+.ask-panel .ask-found-row .source-where {
+  flex: none;
+  max-width: 60%;
+  color: var(--ent-muted);
+}
+
+.ask-panel .ask-found-row > :is(.icon, svg, img, .app-icon) {
+  width: 16px;
+  height: 16px;
+  color: var(--ent-muted);
 }
 
 /* Where an answer came from, as the link under it in 12b: an hour opens in Today, a page in the browser. */

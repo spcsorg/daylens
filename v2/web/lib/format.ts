@@ -53,9 +53,9 @@ export const sentOn = (ms: number, timeZone: string) => {
   return `${weekdayShort(date)} ${shortDate(date)}, ${clock(ms, timeZone)}`;
 };
 
-/** "16–20 November", or "30 November – 4 December" across months. */
+/** "16 – 20 November", or "30 November – 4 December" across months. */
 export function dayRange(from: string, to: string): string {
-  if (from.slice(0, 7) === to.slice(0, 7)) return `${dayOfMonth(from)}–${dayOfMonth(to)} ${monthName(to)}`;
+  if (from.slice(0, 7) === to.slice(0, 7)) return `${dayOfMonth(from)} – ${dayOfMonth(to)} ${monthName(to)}`;
   return `${dayOfMonth(from)} ${monthName(from)} – ${dayOfMonth(to)} ${monthName(to)}`;
 }
 
@@ -66,7 +66,7 @@ export function clockOf(minutes: number): string {
   return `${((h + 11) % 12) + 1}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`;
 }
 
-export const coreHours = (start: number, end: number) => `${clockOf(start)}–${clockOf(end)}`;
+export const coreHours = (start: number, end: number) => `${clockOf(start)} – ${clockOf(end)}`;
 
 const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 

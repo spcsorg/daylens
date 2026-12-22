@@ -1,12 +1,14 @@
-import { chooseClient, clientRequest, getClientOptions, getClientSummary, MAX_DAYS, rangeProblem } from "@/lib/data/client-summary";
+import { AccessError } from "@/lib/data/access";
+import { chooseClient, clientText, getClientOptions, getClientSummary, MAX_DAYS, rangeProblem, type ClientFacts } from "@/lib/data/client-summary";
 import { addDays } from "@/lib/domain/time";
 import { loadMe, requireSession, today } from "@/lib/session";
-import { Summary } from "../../../ui/Summary";
 import { Empty, Header } from "../../../ui/parts";
+import { ClientSummaryView } from "./ClientSummary";
+import { CopyText, RangeForm } from "./SummaryControls";
 
 type Params = Record<string, string | undefined>;
 
-/** FR-45: a client's work over a range in words, to write a bill from. The range defaults to last month. */
+/** FR-45: a client's work over a range, with the words for a bill a click away. The range defaults to last month. */
 export default async function ClientSummaryPage({ searchParams }: { searchParams: Promise<Params> }) {
   const params = await searchParams;
   const [session, me, now] = [await requireSession(), await loadMe(), await today()];
@@ -15,31 +17,35 @@ export default async function ClientSummaryPage({ searchParams }: { searchParams
   const to = params.to ?? lastMonthEnd;
   const { client, options, problem: unknown } = chooseClient(await getClientOptions(session), params.client);
   const problem = unknown ?? rangeProblem(from, to);
+  let facts: ClientFacts | null = null;
+  let denied: string | null = null;
+  if (client && !problem) {
+    try {
+      facts = await getClientSummary(session, { clientId: client.id, from, to });
+    } catch (e) {
+      if (!(e instanceof AccessError)) throw e;
+      denied = e.message;
+    }
+  }
+  const sub = me.member.scope ? `Your teams’ time only · ${me.member.scope.join(", ")}` : "One client’s time over a range, ready for a bill";
 
   return (
     <>
-      <Header title="Client summary" sub={me.member.scope ? `Your teams’ time only · ${me.member.scope.join(", ")}` : "The firm’s time for one client"} />
+      <Header title="Client summary" sub={sub}>
+        {facts && <CopyText text={clientText(facts)} />}
+      </Header>
       <div className="scroll">
         {!client && !unknown ? (
-          <Empty lede="No clients yet" line="Add the firm’s clients and their projects on Clients first." />
+          <Empty lede="No clients yet." />
         ) : (
           <>
-            <form className="summary-range" action="/clients/summary" aria-label="Client and dates">
-              <label>Client<select className="field small" name="client" defaultValue={client?.id}>
-                {options.map((c) => <option key={c.id} value={c.id}>{c.name}{c.archived ? " (archived)" : ""}</option>)}
-              </select></label>
-              <label>From<input className="field small" type="date" name="from" defaultValue={from} required /></label>
-              <label>To<input className="field small" type="date" name="to" defaultValue={to} required /></label>
-              <button type="submit" className="btn small secondary">Show</button>
-            </form>
-            {problem ? (
-              <p className="notice problem" role="alert" style={{ marginBottom: "var(--space-16)" }}>{problem}</p>
+            <RangeForm key={`${client?.id}:${from}:${to}`} client={client?.id} options={options} from={from} to={to} />
+            {problem || denied ? (
+              <p className="notice problem" role="alert">{problem ?? denied}</p>
             ) : (
-              client && <Summary key={`${client.id}:${from}:${to}`} load={async () => clientRequest(await getClientSummary(session, { clientId: client.id, from, to }))} />
+              facts && <ClientSummaryView facts={facts} />
             )}
-            <p className="summary-note">
-              Tracked hours come from people’s computers. Only hours on approved timesheets are approved for billing; a week partly inside the dates counts just its days inside. Up to {MAX_DAYS} days at a time.
-            </p>
+            <p className="summary-note">Hours come from people’s computers. Only approved timesheet hours count for billing. Up to {MAX_DAYS} days at a time.</p>
           </>
         )}
       </div>

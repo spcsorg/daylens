@@ -65,7 +65,8 @@ it("shows direct client assignments separately from project work and keeps each 
 });
 
 it("limits a team admin's directory and client assignment rows to the same people", async () => {
-  const { people } = await directory("Diane Ingabire");
+  const { people, firmClients } = await directory("Diane Ingabire");
+  expect(firmClients).toEqual((await directory("Paul Mwangi")).firmClients);
   expect(people.some((p) => p.id === member("Grace Mukamana").id)).toBe(true);
   expect(people.some((p) => p.id === member("Tomás Herrera").id)).toBe(false);
   const rows = await asAdmin(env.db, member("Diane Ingabire").id, (tx) =>

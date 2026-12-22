@@ -10,10 +10,9 @@ const extra = vi.hoisted(() => ({ entries: [] as unknown[], days: {} as Record<s
 vi.mock("next/navigation", () => ({ usePathname: () => "/people/m1", useSearchParams: () => new URLSearchParams(), useRouter: () => ({}) }));
 vi.mock("@/lib/session", () => ({
   requireSession: async () => ({ memberId: "owner" }),
-  loadMe: async () => ({ org: { timeZone: extra.timeZone, workingDays: [1, 2, 3, 4, 5], coreStart: 480, coreEnd: 1020 } }),
+  loadMe: async () => ({ org: { timeZone: extra.timeZone, workingDays: [1, 2, 3, 4, 5], coreStart: 480, coreEnd: 1020 }, clients: [] }),
   today: async () => "2026-12-21",
 }));
-vi.mock("@/lib/data/summaries", () => ({ getPersonSummary: async () => ({}), summaryRequest: () => ({}) }));
 vi.mock("@/lib/data", () => ({
   getPerson: async () => ({
     member: { id: "m1", name: "Esther Mukeshimana", title: "Associate", teams: ["Audit"] },
@@ -27,13 +26,13 @@ vi.mock("@/lib/data", () => ({
 }));
 
 const render = async (date = "2026-12-14") => renderToStaticMarkup(await PersonPage({ params: Promise.resolve({ id: "m1" }), searchParams: Promise.resolve({ range: "week", date }) }));
-const heads = (html: string) => [...html.matchAll(/class="week-day[^"]*">(\w+)<b>(\d+)<\/b>/g)].map((m) => `${m[1]} ${m[2]}`);
+const heads = (html: string) => [...html.matchAll(/class="week-day[^"]*"><span>(\w+)<\/span><span class="week-date"><b>(\d+)<\/b>/g)].map((m) => `${m[1]} ${m[2]}`);
 
 it("draws Saturday's work on a person's week, beside the working days, and leaves out an empty Sunday", async () => {
   const html = await render();
   expect(heads(html)).toEqual(["Mon 14", "Tue 15", "Wed 16", "Thu 17", "Fri 18", "Sat 19"]);
   expect(html).toContain("Audit file on 2026-12-19");
-  expect(html).toContain("grid-template-columns:64px repeat(6, minmax(108px, 1fr))");
+  expect(html).toContain("grid-template-columns:56px minmax(0, 1fr) minmax(0, 1fr) 64px 64px 64px minmax(0, 1fr)");
 });
 
 afterEach(() => {
@@ -60,7 +59,7 @@ it("stretches the hours to fit a week's earliest and latest blocks, so none draw
   const hours = [...html.matchAll(/class="week-hour"[^>]*>([^<]+)</g)].map((m) => m[1]);
   expect([hours[0], hours.at(-1), hours.length]).toEqual(["6 AM", "11 PM", 18]);
   const column = Number(/class="week-col" style="height:(\d+)px"/.exec(html)![1]);
-  expect(column).toBe(18 * 56);
+  expect(column).toBe(18 * 52);
   const blocks = [...html.matchAll(/class="week-block[^"]*"[^>]*style="top:([\d.]+)px;height:([\d.]+)px/g)].map((m) => [Number(m[1]), Number(m[2])] as const);
   expect(blocks.length).toBe(6);
   for (const [top, height] of blocks) expect(top >= 0 && top + height <= column).toBe(true);

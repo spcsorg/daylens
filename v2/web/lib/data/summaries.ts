@@ -1,31 +1,27 @@
 import "server-only";
 import { sql } from "drizzle-orm";
 import { appDb, asAdmin, type Db } from "../db/client";
-import { loadLeave, loadOrg, loadRollups, loadTimesheets } from "../db/store";
 import type { DailyRollup, TimesheetStatus } from "../domain/model";
 import { addDays, datesBetween, isoWeekday, localDate, mondayOf } from "../domain/time";
-import { dayRange, hrs, longDate, roundHours } from "../format";
+import { dayRange, hrs, roundHours } from "../format";
 import type { Slots, SummaryRequest } from "../summary-provider";
-import { AccessError, requireAdmin, requireMemberInScope, type Session } from "./access";
+import { AccessError, type Session } from "./access";
 import { validDate } from "./catalog";
 
 /**
- * FR-43: one person's day or week, by client and project, from stored rollups, leave and timesheets only.
+ * FR-43: the signed-in person's week, by client and project, from stored rollups, leave and timesheets only.
  * The facts are the whole input: the plain text below is written from them, and so is anything the provider rewrites.
  */
 
-type SummaryKind = "day" | "week";
 type Share = { name: string; seconds: number };
 type Others = { count: number; seconds: number } | null;
 
 export type SummaryFacts = {
   memberId: string;
-  /** First name, or null when the summary is written to the person themself. */
-  person: string | null;
-  kind: SummaryKind;
+  /** The week's Monday and Sunday. */
   from: string;
   to: string;
-  /** The period includes today, so it's still running. */
+  /** The week includes today, so it's still running. */
   current: boolean;
   workedSeconds: number;
   billableSeconds: number;
@@ -43,8 +39,6 @@ export type SummaryFacts = {
 type Rollup = Pick<DailyRollup, "date" | "projectId" | "seconds" | "billableSeconds" | "coreSeconds" | "idleSeconds">;
 type Source = {
   memberId: string;
-  person: string | null;
-  kind: SummaryKind;
   from: string;
   today: string;
   workingDays: number[];
@@ -66,15 +60,9 @@ function top<T extends { seconds: number }>(items: T[]): [T[], Others] {
   return [items.slice(0, TOP), rest.length ? { count: rest.length, seconds: sum(rest, (x) => x.seconds) } : null];
 }
 
-function period(kind: SummaryKind, date: string) {
-  if (typeof date !== "string" || !validDate(date)) throw new AccessError("That date isn’t valid");
-  const from = kind === "week" ? mondayOf(date) : date;
-  return { from, to: kind === "week" ? addDays(from, 6) : from, first: kind === "week" ? addDays(from, -7) : from };
-}
-
 function summaryFacts(src: Source): SummaryFacts {
-  const { kind, from } = src;
-  const to = kind === "week" ? addDays(from, 6) : from;
+  const { from } = src;
+  const to = addDays(from, 6);
   // One order for every caller, so the same rows add up to exactly the same totals.
   const all = [...src.rollups].sort((a, b) => a.date.localeCompare(b.date) || (a.projectId ?? "").localeCompare(b.projectId ?? ""));
   const rows = all.filter((r) => r.date >= from && r.date <= to);
@@ -103,8 +91,6 @@ function summaryFacts(src: Source): SummaryFacts {
 
   return {
     memberId: src.memberId,
-    person: src.person,
-    kind,
     from,
     to,
     current,
@@ -119,36 +105,9 @@ function summaryFacts(src: Source): SummaryFacts {
     }),
     otherClients,
     leave: [...leave].map(([type, days]) => ({ type, days })),
-    timesheet: kind === "week" ? (src.timesheets.find((s) => s.weekStart === from)?.status ?? (worked > 0 ? "missing" : null)) : null,
-    previousWorkedSeconds: kind === "week" && !current ? sum(all.filter((r) => r.date < from), (r) => r.seconds) : null,
+    timesheet: src.timesheets.find((s) => s.weekStart === from)?.status ?? (worked > 0 ? "missing" : null),
+    previousWorkedSeconds: current ? null : sum(all.filter((r) => r.date < from), (r) => r.seconds),
   };
-}
-
-/** A person in the admin's scope, for the day or the week (from its Monday) that holds the date. */
-export function getPersonSummary(session: Session, args: { memberId: string; kind: SummaryKind; date: string }, now = Date.now(), db: Db = appDb()) {
-  const { from, to, first } = period(args.kind, args.date);
-  return asAdmin(db, session.memberId, async (tx) => {
-    const t = await loadOrg(tx, session.memberId);
-    const access = requireAdmin(t, session);
-    const member = requireMemberInScope(t, access, args.memberId);
-    const { org } = access;
-    await loadRollups(tx, t, org.id, first, to, [member.id]);
-    await loadLeave(tx, t, org.id, from, to, [member.id]);
-    if (args.kind === "week") await loadTimesheets(tx, t, org.id, from, [member.id], false);
-    const clients = new Map(t.clients.map((c) => [c.id, c]));
-    return summaryFacts({
-      memberId: member.id,
-      person: member.name.split(" ")[0]!,
-      kind: args.kind,
-      from,
-      today: localDate(now, org.policy.timeZone),
-      workingDays: org.policy.workingDays,
-      rollups: t.dailyRollups.filter((r) => r.memberId === member.id),
-      projects: new Map(t.projects.map((p) => [p.id, { name: p.name, clientId: p.clientId, clientName: clients.get(p.clientId)?.name ?? "", internal: clients.get(p.clientId)?.billable === false }])),
-      leave: t.leave.filter((l) => l.memberId === member.id),
-      timesheets: t.timesheets.filter((s) => s.memberId === member.id),
-    });
-  });
 }
 
 type Mine = Pick<Source, "workingDays" | "rollups" | "leave" | "timesheets"> & {
@@ -156,17 +115,17 @@ type Mine = Pick<Source, "workingDays" | "rollups" | "leave" | "timesheets"> & {
   projects: { id: string; name: string; clientId: string; clientName: string; clientBillable: boolean }[];
 };
 
-/** The signed-in person's own day or week, whatever their role, written to them. */
-export function getMySummary(session: Session, args: { kind: SummaryKind; date: string }, now = Date.now(), db: Db = appDb()) {
-  const { from, to, first } = period(args.kind, args.date);
+/** The signed-in person's own week (from its Monday) that holds the date, whatever their role, written to them. */
+export function getMySummary(session: Session, date: string, now = Date.now(), db: Db = appDb()) {
+  if (typeof date !== "string" || !validDate(date)) throw new AccessError("That date isn’t valid");
+  const from = mondayOf(date);
+  const [first, to] = [addDays(from, -7), addDays(from, 6)];
   return asAdmin(db, session.memberId, async (tx) => {
     const { rows } = await tx.execute<{ mine: Mine | null }>(sql`select app_my_summary(${first}::date, ${to}::date) as mine`);
     const mine = rows[0]?.mine;
     if (!mine) throw new AccessError("You need an active work account to see your summary.");
     return summaryFacts({
       memberId: session.memberId,
-      person: null,
-      kind: args.kind,
       from,
       today: localDate(now, mine.timeZone),
       workingDays: mine.workingDays,
@@ -188,14 +147,12 @@ const TIMESHEET = {
 
 const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;
 const list = (xs: string[]) => (xs.length > 1 ? `${xs.slice(0, -1).join(", ")} and ${xs.at(-1)}` : (xs[0] ?? ""));
-const upper = (s: string) => s[0]!.toUpperCase() + s.slice(1);
 const lower = (s: string) => (/^\p{Lu}\p{Ll}/u.test(s) ? s[0]!.toLowerCase() + s.slice(1) : s);
 
 /** Each fact as the dashboard writes it, bound to its name: what the facts text says and what a provider's placeholders expand to. */
 function slots(f: SummaryFacts): Slots {
   const s: Slots = {};
-  const span = f.kind === "day" ? "today" : "this week";
-  s.when = f.current ? `so far ${span}` : f.kind === "day" ? `on ${longDate(f.from)}` : `in the week of ${dayRange(f.from, f.to)}`;
+  s.when = f.current ? "so far this week" : `in the week of ${dayRange(f.from, f.to)}`;
   if (roundHours(f.workedSeconds)) {
     s.worked = hrs(f.workedSeconds);
     s.billable = roundHours(f.billableSeconds) ? `${hrs(f.billableSeconds)} of it billable` : "none of it billable";
@@ -212,51 +169,35 @@ function slots(f: SummaryFacts): Slots {
   if (f.unattributedSeconds >= NOTABLE) s.unassigned = `${hrs(f.unattributedSeconds)} without a project`;
   if (f.outsideCoreSeconds >= NOTABLE) s.outsideCore = `${hrs(f.outsideCoreSeconds)} outside core hours`;
   if (f.idleSeconds >= NOTABLE) s.idle = `${hrs(f.idleSeconds)} idle or away`;
-  if (f.leave.length) s.leave = f.kind === "day" ? `on ${lower(f.leave[0]!.type)}` : list(f.leave.map((l) => `${count(l.days, "day")} of ${lower(l.type)}`));
-  if (f.timesheet) s.timesheet = `${f.person ? `${f.person}’s` : "Your"} timesheet ${TIMESHEET[f.timesheet]}.`;
+  if (f.leave.length) s.leave = list(f.leave.map((l) => `${count(l.days, "day")} of ${lower(l.type)}`));
+  if (f.timesheet) s.timesheet = `Your timesheet ${TIMESHEET[f.timesheet]}.`;
   return s;
 }
 
-/** The plain-language summary written from the facts alone, shown whenever no provider is set or its rewrite is refused. */
+/**
+ * The plain-language summary written from the facts alone, shown whenever no provider is set or its rewrite is refused:
+ * one sentence of hours, where most of it went, and any leave. The screen around it shows the rest.
+ */
 export function factsText(f: SummaryFacts): string {
   const s = slots(f);
-  const you = f.person === null;
-  const who = f.person ?? "You";
-  const was = you ? "were" : "was";
   const out: string[] = [];
   if (!s.worked) {
-    out.push(f.current ? `${who} ${you ? "haven’t" : "hasn’t"} recorded any work ${f.kind === "day" ? "today" : "this week"} yet.` : `${who} recorded no work ${s.when}.`);
+    out.push(f.current ? "You haven’t recorded any work this week yet." : `You recorded no work ${s.when}.`);
   } else {
-    out.push(`${who} ${f.current ? (you ? "have " : "has ") : ""}worked ${s.worked} ${s.when}, ${s.billable}.`);
-    if (s.change) out.push(`That’s ${s.change}.`);
-    for (const c of f.clients) {
-      if (c.projects.length === 1 && !c.otherProjects) {
-        out.push(`${c.name} took ${hrs(c.seconds)}, all on ${c.projects[0]!.name}.`);
-        continue;
-      }
-      const parts = c.projects.map((p) => `${p.name} (${hrs(p.seconds)})`);
-      if (c.otherProjects) parts.push(`${count(c.otherProjects.count, "other project")} (${hrs(c.otherProjects.seconds)})`);
-      out.push(`${c.name} took ${hrs(c.seconds)}: ${list(parts)}.`);
-    }
-    if (f.otherClients) out.push(`${count(f.otherClients.count, "other client")} took ${hrs(f.otherClients.seconds)}.`);
-    const aside = [
-      f.unattributedSeconds >= NOTABLE && `${hrs(f.unattributedSeconds)} still needs a project`,
-      f.outsideCoreSeconds >= NOTABLE && `${hrs(f.outsideCoreSeconds)} was outside core hours`,
-      f.idleSeconds >= NOTABLE && `${f.person ?? "you"} ${was} idle or away for ${hrs(f.idleSeconds)}`,
-    ].filter((x) => x !== false);
-    if (aside.length) out.push(`${upper(list(aside))}.`);
+    out.push(`You ${f.current ? "have " : ""}worked ${s.worked} ${s.when}, ${s.billable}.`);
+    const top = f.clients[0];
+    if (top) out.push(top.seconds * 2 > f.workedSeconds ? `Most went to ${top.name}.` : `${top.name} took the most, ${hrs(top.seconds)}.`);
   }
-  if (s.leave) out.push(f.kind === "day" ? `${who} ${was} ${s.leave}.` : `${who} took ${s.leave}.`);
-  if (s.timesheet) out.push(s.timesheet);
+  if (s.leave) out.push(`You took ${s.leave}.`);
   return out.join(" ");
 }
 
-/** What the provider is asked to rewrite: the facts as placeholders, who it's about, and the facts text to fall back on. */
+/** What the provider is asked to rewrite: the facts as placeholders, written to the person, and the facts text to fall back on. */
 export function summaryRequest(f: SummaryFacts): SummaryRequest {
   return {
-    key: `member:${f.memberId}:${f.kind}:${f.from}`,
-    about: f.person ? `Write about ${f.person}, by that first name.` : "Write to the person as \"you\".",
-    names: f.person?.match(/\p{L}+/gu) ?? ["you", "your"],
+    key: `member:${f.memberId}:week:${f.from}`,
+    about: "Write to the person as \"you\".",
+    names: ["you", "your"],
     slots: slots(f),
     fallback: factsText(f),
   };

@@ -24,14 +24,14 @@ export default async function AttendancePage({ searchParams }: { searchParams: P
       key={p.from}
       data={data}
       month={p.label}
-      sub={`${p.label} · ${coreHours(me.org.coreStart, me.org.coreEnd)} core hours`}
+      sub={<>{p.label}<span className="att-core"> · core hours {coreHours(me.org.coreStart, me.org.coreEnd)}</span></>}
       controls={
         <>
           <Steps earlier={href(params, { date: p.earlier })} later={p.later && href(params, { date: p.later })} />
           <ExportButtons table="attendance" params={{ ...params, date: p.from }} disabled={!data.people.length} />
         </>
       }
-      filters={<Filters filters={[{ key: "team", label: "Team", all: "Everyone", options: me.teams.map((t) => ({ value: t.id, label: t.name })) }]} />}
+      filters={<Filters filters={[{ key: "team", label: "Team", all: "All teams", options: me.teams.map((t) => ({ value: t.id, label: t.name })) }]} />}
       today={now}
     />
   );

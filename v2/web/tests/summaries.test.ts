@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { AccessError } from "@/lib/data/access";
-import { factsText, getMySummary, getPersonSummary, summaryRequest, type SummaryFacts } from "@/lib/data/summaries";
+import { factsText, getMySummary, summaryRequest, type SummaryFacts } from "@/lib/data/summaries";
 import { addDays } from "@/lib/domain/time";
 import { hrs } from "@/lib/format";
 import { expand, ungrounded, writeSummary } from "@/lib/summary-provider";
@@ -9,8 +9,7 @@ import { NOW, seededDatabase } from "./db";
 let env: Awaited<ReturnType<typeof seededDatabase>>;
 const member = (name: string) => env.tables.members.find((m) => m.name === name)!;
 const as = (name: string) => ({ memberId: member(name).id });
-const owner = () => as("Paul Mwangi");
-const DAY = "2026-11-26";
+const mine = (name: string, date: string) => getMySummary(as(name), date, NOW, env.db);
 const WEEK = "2026-11-16";
 const KEY = "sk-test-summary-key-0123456789";
 const ENV = ["DAYLENS_SUMMARY_PROVIDER", "DAYLENS_SUMMARY_API_KEY", "DAYLENS_SUMMARY_MODEL", "DAYLENS_SUMMARY_BASE_URL"];
@@ -47,8 +46,8 @@ function enable() {
   process.env.DAYLENS_SUMMARY_PROVIDER = "anthropic";
   process.env.DAYLENS_SUMMARY_API_KEY = KEY;
 }
-/** What a model following the prompt writes for a day: placeholders for every time, name and date. */
-const DAY_TEMPLATE = "Grace spent {worked} {when}, {billable}. The work went to {p1} and {c2}.";
+/** What a model following the prompt writes for a week: placeholders for every time, name and date. */
+const TEMPLATE = "You spent {worked} {when}, {billable}. The work went to {p1} and {c2}.";
 
 beforeAll(async () => {
   env = await seededDatabase();
@@ -67,79 +66,61 @@ afterEach(() => {
 });
 
 describe("summary facts", () => {
-  it("match the stored rollups for one employee's day", async () => {
-    const f = await getPersonSummary(owner(), { memberId: member("Grace Mukamana").id, kind: "day", date: DAY }, NOW, env.db);
-    const rows = stored("Grace Mukamana", DAY, DAY);
-    expect(f).toMatchObject({ kind: "day", from: DAY, to: DAY, person: "Grace", current: false, timesheet: null, previousWorkedSeconds: null, leave: [] });
-    expect(f.workedSeconds).toBe(8 * 3600 + 58 * 60);
-    expect(f.workedSeconds).toBeCloseTo(sum(rows.map((r) => r.seconds)), 3);
-    expect(f.billableSeconds).toBeCloseTo(sum(rows.map((r) => r.billableSeconds)), 3);
-    expect(f.unattributedSeconds).toBeCloseTo(sum(rows.filter((r) => !r.projectId).map((r) => r.seconds)), 3);
-    expect(f.idleSeconds).toBeCloseTo(sum(rows.map((r) => r.idleSeconds)), 3);
-    expect(f.outsideCoreSeconds).toBeCloseTo(sum(rows.map((r) => r.seconds - r.coreSeconds)), 3);
-    const clients = byClient("Grace Mukamana", DAY, DAY);
-    expect(f.clients.map((c) => c.name)).toEqual(clients.slice(0, 3).map(([name]) => name));
-    const shown = sum(f.clients.map((c) => c.seconds)) + (f.otherClients?.seconds ?? 0);
-    expect(shown + f.unattributedSeconds).toBeCloseTo(f.workedSeconds, 3);
-    for (const c of f.clients) expect(sum(c.projects.map((p) => p.seconds)) + (c.otherProjects?.seconds ?? 0)).toBeCloseTo(c.seconds, 3);
-  });
-
   it("match the stored rollups, leave, timesheet and the week before for one employee's week", async () => {
     const to = addDays(WEEK, 6);
-    const f = await getPersonSummary(owner(), { memberId: member("Grace Mukamana").id, kind: "week", date: WEEK }, NOW, env.db);
-    expect(f).toMatchObject({ kind: "week", from: WEEK, to, current: false, timesheet: "approved", leave: [] });
-    expect(f.workedSeconds).toBeCloseTo(sum(stored("Grace Mukamana", WEEK, to).map((r) => r.seconds)), 2);
-    expect(f.billableSeconds).toBeCloseTo(sum(stored("Grace Mukamana", WEEK, to).map((r) => r.billableSeconds)), 2);
+    const f = await mine("Grace Mukamana", WEEK);
+    const rows = stored("Grace Mukamana", WEEK, to);
+    expect(f).toMatchObject({ from: WEEK, to, current: false, timesheet: "approved", leave: [] });
+    expect(f.workedSeconds).toBeCloseTo(sum(rows.map((r) => r.seconds)), 2);
+    expect(f.billableSeconds).toBeCloseTo(sum(rows.map((r) => r.billableSeconds)), 2);
+    expect(f.unattributedSeconds).toBeCloseTo(sum(rows.filter((r) => !r.projectId).map((r) => r.seconds)), 2);
+    expect(f.idleSeconds).toBeCloseTo(sum(rows.map((r) => r.idleSeconds)), 2);
+    expect(f.outsideCoreSeconds).toBeCloseTo(sum(rows.map((r) => r.seconds - r.coreSeconds)), 2);
     expect(f.previousWorkedSeconds).toBeCloseTo(sum(stored("Grace Mukamana", addDays(WEEK, -7), addDays(WEEK, -1)).map((r) => r.seconds)), 2);
     const clients = byClient("Grace Mukamana", WEEK, to);
-    expect(f.clients.length).toBe(Math.min(3, clients.length));
+    expect(f.clients.map((c) => c.name)).toEqual(clients.slice(0, 3).map(([name]) => name));
     expect(f.otherClients?.count ?? 0).toBe(Math.max(0, clients.length - 3));
+    const shown = sum(f.clients.map((c) => c.seconds)) + (f.otherClients?.seconds ?? 0);
+    expect(shown + f.unattributedSeconds).toBeCloseTo(f.workedSeconds, 2);
+    for (const c of f.clients) expect(sum(c.projects.map((p) => p.seconds)) + (c.otherProjects?.seconds ?? 0)).toBeCloseTo(c.seconds, 2);
 
-    const moses = await getPersonSummary(owner(), { memberId: member("Moses Tumusiime").id, kind: "week", date: WEEK }, NOW, env.db);
+    const moses = await mine("Moses Tumusiime", WEEK);
     expect(moses.leave).toEqual([{ type: "Sick leave", days: 3 }]);
-    const current = await getPersonSummary(owner(), { memberId: member("Grace Mukamana").id, kind: "week", date: "2026-11-25" }, NOW, env.db);
+    const current = await mine("Grace Mukamana", "2026-11-25");
     expect(current).toMatchObject({ from: "2026-11-23", current: true, timesheet: "submitted", previousWorkedSeconds: null });
   });
 
-  it("are written as plain text with the right numbers when there is no provider", async () => {
-    const day = await getPersonSummary(owner(), { memberId: member("Grace Mukamana").id, kind: "day", date: DAY }, NOW, env.db);
-    const text = factsText(day);
-    expect(text).toMatch(/^Grace worked 8.97 h on Thursday 26 November, /);
-    expect(text).toContain(`${hrs(day.billableSeconds)} of it billable`);
-    for (const c of day.clients) expect(text).toContain(`${c.name} took ${hrs(c.seconds)}`);
+  it("are written as one plain sentence with the right numbers when there is no provider", async () => {
+    const week = await mine("Grace Mukamana", WEEK);
+    const text = factsText(week);
+    expect(text.startsWith(`You worked ${hrs(week.workedSeconds)} in the week of 16 – 22 November, ${hrs(week.billableSeconds)} of it billable.`)).toBe(true);
+    const top = week.clients[0]!;
+    expect(text).toContain(top.seconds * 2 > week.workedSeconds ? `Most went to ${top.name}.` : `${top.name} took the most`);
+    for (const c of week.clients.slice(1)) expect(text).not.toContain(c.name);
 
-    const week = await getPersonSummary(owner(), { memberId: member("Moses Tumusiime").id, kind: "week", date: WEEK }, NOW, env.db);
-    const weekText = factsText(week);
-    expect(weekText).toContain(`Moses worked ${hrs(week.workedSeconds)} in the week of 16–22 November`);
-    expect(weekText).toContain("Moses took 3 days of sick leave.");
-    expect(weekText).toContain("Moses’s timesheet is approved.");
-    const change = week.workedSeconds - week.previousWorkedSeconds!;
-    expect(weekText).toContain(`${hrs(Math.abs(change))} ${change > 0 ? "more" : "less"} than the week before`);
-
-    const mine = await getMySummary(as("Grace Mukamana"), { kind: "week", date: WEEK }, NOW, env.db);
-    expect(factsText(mine)).toMatch(/^You worked .* in the week of 16–22 November/);
-    expect(factsText(mine)).toContain("and you were idle or away for");
-    expect(factsText(mine)).toContain("Your timesheet is approved.");
+    const moses = factsText(await mine("Moses Tumusiime", WEEK));
+    expect(moses).toContain("You took 3 days of sick leave.");
+    for (const said of ["timesheet", "than the week before", "idle or away"]) expect(moses).not.toContain(said);
   });
 
   it("don't chase a timesheet for a week with no work", async () => {
-    const empty = await getPersonSummary(owner(), { memberId: member("Grace Mukamana").id, kind: "week", date: "2026-10-05" }, NOW, env.db);
+    const empty = await mine("Grace Mukamana", "2026-10-05");
     expect(empty).toMatchObject({ workedSeconds: 0, timesheet: null });
-    expect(factsText(empty)).toBe("Grace recorded no work in the week of 5–11 October.");
+    expect(factsText(empty)).toBe("You recorded no work in the week of 5 – 11 October.");
     expect(summaryRequest(empty).slots).not.toHaveProperty("timesheet");
   });
 
   it("bind every placeholder to its own name and time", async () => {
-    const week = await getPersonSummary(owner(), { memberId: member("Moses Tumusiime").id, kind: "week", date: WEEK }, NOW, env.db);
+    const week = await mine("Moses Tumusiime", WEEK);
     const { slots } = summaryRequest(week);
     const change = week.workedSeconds - week.previousWorkedSeconds!;
     expect(slots).toMatchObject({
-      when: "in the week of 16–22 November",
+      when: "in the week of 16 – 22 November",
       worked: hrs(week.workedSeconds),
       billable: `${hrs(week.billableSeconds)} of it billable`,
       change: `${hrs(Math.abs(change))} ${change > 0 ? "more" : "less"} than the week before`,
       leave: "3 days of sick leave",
-      timesheet: "Moses’s timesheet is approved.",
+      timesheet: "Your timesheet is approved.",
     });
     week.clients.forEach((c, i) => expect(slots[`c${i + 1}`]).toBe(`${c.name} (${hrs(c.seconds)})`));
     expect(slots.p1).toBe(`${week.clients[0]!.projects[0]!.name} for ${week.clients[0]!.name} (${hrs(week.clients[0]!.projects[0]!.seconds)})`);
@@ -147,31 +128,18 @@ describe("summary facts", () => {
 });
 
 describe("summary scope", () => {
-  it("lets an admin summarise only people in their scope", async () => {
-    const diane = as("Diane Ingabire");
-    await expect(getPersonSummary(diane, { memberId: member("Tomás Herrera").id, kind: "day", date: DAY }, NOW, env.db)).rejects.toThrow(AccessError);
-    await expect(getPersonSummary(diane, { memberId: member("Tomás Herrera").id, kind: "week", date: WEEK }, NOW, env.db)).rejects.toThrow("outside your admin scope");
-    const grace = await getPersonSummary(diane, { memberId: member("Grace Mukamana").id, kind: "day", date: DAY }, NOW, env.db);
-    expect(grace.workedSeconds).toBe(8 * 3600 + 58 * 60);
-  });
-
-  it("lets an employee summarise only themself", async () => {
-    const grace = as("Grace Mukamana");
-    await expect(getPersonSummary(grace, { memberId: member("Eric Nkurunziza").id, kind: "day", date: DAY }, NOW, env.db)).rejects.toThrow(AccessError);
-    await expect(getPersonSummary(grace, { memberId: grace.memberId, kind: "day", date: DAY }, NOW, env.db)).rejects.toThrow(AccessError);
-    const mine = await getMySummary(grace, { kind: "week", date: WEEK }, NOW, env.db);
-    const theirs = await getPersonSummary(owner(), { memberId: grace.memberId, kind: "week", date: WEEK }, NOW, env.db);
-    expect({ ...mine, person: "Grace" }).toEqual(theirs);
-    expect(mine.person).toBeNull();
-    await expect(getMySummary({ memberId: "00000000-0000-4000-8000-000000000000" }, { kind: "day", date: DAY }, NOW, env.db)).rejects.toThrow(AccessError);
+  it("reads only the signed-in person", async () => {
+    expect((await mine("Grace Mukamana", WEEK)).memberId).toBe(member("Grace Mukamana").id);
+    expect((await mine("Paul Mwangi", WEEK)).memberId).toBe(member("Paul Mwangi").id);
+    await expect(getMySummary({ memberId: "00000000-0000-4000-8000-000000000000" }, WEEK, NOW, env.db)).rejects.toThrow(AccessError);
   });
 });
 
 describe("summary provider", () => {
-  const facts = () => getPersonSummary(owner(), { memberId: member("Grace Mukamana").id, kind: "day", date: DAY }, NOW, env.db);
+  const facts = () => mine("Grace Mukamana", WEEK);
 
   it("is off by default, and off for a plain http address that isn't this computer", async () => {
-    const fetch = provider(() => answer(DAY_TEMPLATE));
+    const fetch = provider(() => answer(TEMPLATE));
     const f = await facts();
     const off = { text: factsText(f), byAI: false };
     expect(await summarise(f)).toEqual(off);
@@ -197,11 +165,11 @@ describe("summary provider", () => {
     enable();
     const f = await facts();
     const req = summaryRequest(f);
-    const fetch = provider(() => answer(DAY_TEMPLATE));
+    const fetch = provider(() => answer(TEMPLATE));
     const shown = await summarise(f);
     const [c1, c2] = f.clients;
-    expect(shown).toEqual({ text: expand(DAY_TEMPLATE, req.slots), byAI: true });
-    expect(shown.text).toBe(`Grace spent 8.97 h on Thursday 26 November, ${hrs(f.billableSeconds)} of it billable. The work went to ${c1!.projects[0]!.name} for ${c1!.name} (${hrs(c1!.projects[0]!.seconds)}) and ${c2!.name} (${hrs(c2!.seconds)}).`);
+    expect(shown).toEqual({ text: expand(TEMPLATE, req.slots), byAI: true });
+    expect(shown.text).toBe(`You spent ${hrs(f.workedSeconds)} in the week of 16 – 22 November, ${hrs(f.billableSeconds)} of it billable. The work went to ${c1!.projects[0]!.name} for ${c1!.name} (${hrs(c1!.projects[0]!.seconds)}) and ${c2!.name} (${hrs(c2!.seconds)}).`);
     expect(fetch).toHaveBeenCalledTimes(1);
     const [url, init] = fetch.mock.calls[0]!;
     expect(String(url)).toBe("https://api.anthropic.com/v1/messages");
@@ -217,10 +185,10 @@ describe("summary provider", () => {
     expect(sent).toContain("<facts>");
     for (const [id, text] of Object.entries(req.slots)) expect(sent).toContain(`{${id}} = ${text}`);
     const grace = member("Grace Mukamana").id;
-    for (const b of env.tables.blocks.filter((x) => x.memberId === grace && x.start >= Date.parse("2026-11-25T22:00:00Z") && x.start < Date.parse("2026-11-26T22:00:00Z"))) {
+    for (const b of env.tables.blocks.filter((x) => x.memberId === grace && x.start >= Date.parse("2026-11-15T22:00:00Z") && x.start < Date.parse("2026-11-22T22:00:00Z"))) {
       for (const text of [b.label, b.summary, b.title, b.siteDomain]) if (text) expect(String(init!.body)).not.toContain(text);
     }
-    expect(String(init!.body)).not.toContain("Mukamana");
+    expect(String(init!.body)).not.toMatch(/Grace|Mukamana/);
 
     expect(await summarise(f)).toEqual(shown);
     expect(fetch).toHaveBeenCalledTimes(1);
@@ -232,88 +200,87 @@ describe("summary provider", () => {
   });
 
   it.each([
-    ["the hours swapped onto another client", "Grace spent {worked} {when}, with Lakeside Breweries taking {c2}."],
-    ["hours written in digits", "Grace spent 20 h 38 min {when} on {p1}."],
-    ["a count taken from the date", "Grace spent {worked} over 38 days on {p1}."],
-    ["a range taken from the date", "Grace spent {worked} {when}, 16-20 hours on {p1}."],
-    ["a number word", "Grace spent ninety minutes on {p1}."],
-    ["one", "Grace spent one hour on {p1}."],
-    ["zero", "Grace logged zero time on {c3}."],
-    ["half", "Grace spent half the day on {p1}."],
-    ["a third", "Grace spent a third of {worked} on {p1}."],
-    ["a fraction sign", "Grace spent ½ of {worked} on {p1}."],
-    ["other digits", "Grace spent ٣ hours on {p1}."],
-    ["a decimal comma", "Grace spent 1,5 h on {p1}."],
-    ["a direction", "Grace worked {worked} {when}, more than the week before."],
-    ["a status and a pronoun", "Grace worked {worked}. Her timesheet is approved."],
-    ["a billable claim", "Grace worked {worked} {when}, none of it billable."],
+    ["the hours swapped onto another client", "You spent {worked} {when}, with Lakeside Breweries taking {c2}."],
+    ["hours written in digits", "You spent 20 h 38 min {when} on {p1}."],
+    ["a count taken from the date", "You spent {worked} over 38 days on {p1}."],
+    ["a range taken from the date", "You spent {worked} {when}, 16-20 hours on {p1}."],
+    ["a number word", "You spent ninety minutes on {p1}."],
+    ["one", "You spent one hour on {p1}."],
+    ["zero", "You logged zero time on {c3}."],
+    ["half", "You spent half the day on {p1}."],
+    ["a third", "You spent a third of {worked} on {p1}."],
+    ["a fraction sign", "You spent ½ of {worked} on {p1}."],
+    ["other digits", "You spent ٣ hours on {p1}."],
+    ["a decimal comma", "You spent 1,5 h on {p1}."],
+    ["a direction", "You worked {worked} {when}, more than the week before."],
+    ["a status and a pronoun", "You worked {worked}. Her timesheet is approved."],
+    ["a billable claim", "You worked {worked} {when}, none of it billable."],
     ["a gendered starter", "She worked {worked} {when}."],
-    ["a gendered pronoun", "Grace said he worked {worked} on {p1}."],
-    ["a quantifier", "Grace worked {worked} {when}, mostly for {c1}."],
-    ["all of it", "Grace worked {worked} {when}, all on {p1}."],
-    ["a judgement", "Grace had an unproductive day: {worked} on {p1}."],
-    ["a relative day", "Grace worked {worked} yesterday on {p1}."],
-    ["a weekday", "Grace worked {worked} on Wednesday."],
-    ["a name in lower case", "Grace worked {worked} for lakeside breweries."],
-    ["another person", "Grace and Eric worked {worked} {when}."],
-    ["an invented client", "Grace worked {worked} for Acme Holdings."],
-    ["an unknown placeholder", "Grace worked {worked} {when} on {c9}."],
-    ["a broken placeholder", "Grace worked {worked} {when {c1}."],
-    ["a percentage", "Grace worked {worked}, {billable}, about 80% of it."],
+    ["a gendered pronoun", "You said he worked {worked} on {p1}."],
+    ["a quantifier", "You worked {worked} {when}, mostly for {c1}."],
+    ["all of it", "You worked {worked} {when}, all on {p1}."],
+    ["a judgement", "You had an unproductive day: {worked} on {p1}."],
+    ["a relative day", "You worked {worked} yesterday on {p1}."],
+    ["a weekday", "You worked {worked} on Wednesday."],
+    ["a name in lower case", "You worked {worked} for lakeside breweries."],
+    ["another person", "You and Eric worked {worked} {when}."],
+    ["an invented client", "You worked {worked} for Acme Holdings."],
+    ["an unknown placeholder", "You worked {worked} {when} on {c9}."],
+    ["a broken placeholder", "You worked {worked} {when {c1}."],
+    ["a percentage", "You worked {worked}, {billable}, about 80% of it."],
     ["an empty answer", "   "],
-    ["a long answer", `Grace spent {worked} {when}${" and then the work went on".repeat(30)}.`],
-    ["did not", "Grace did not work on {p1}."],
-    ["not", "Grace spent {worked} {when}, not {billable}."],
-    ["never", "Grace never went to {c2}."],
-    ["a main client", "Grace spent the day on the main client, {c1}."],
-    ["biggest", "The biggest project for Grace was {p1}."],
-    ["exclusively", "Grace worked exclusively on {p1}."],
-    ["chiefly", "Grace chiefly worked on {p1}."],
-    ["predominantly", "Grace predominantly worked on {c1}."],
-    ["barely", "Grace barely worked on {p1}."],
-    ["every", "Grace worked on {p1} every day."],
-    ["each day", "Grace went to {c1} each day."],
-    ["again", "Grace went to {p1} again."],
-    ["both", "Grace worked on both {c1} and {c2}."],
-    ["a timesheet signed off", "Grace spent {worked} {when}. The time sheet is signed off."],
-    ["unbillable", "Grace spent {worked} {when}, unbillable."],
-    ["a strong week", "Grace had a strong week: {worked}."],
-    ["this month", "Grace spent {worked} this month."],
-    ["an invented client in lower case", "Grace spent {worked} {when}. The rest went to acme corp."],
-    ["a Cyrillic letter", "Grace spent {worked} {when}. The wоrk went to {p1}."],
-    ["a zero-width space", "Grace spent {worked} {when}. The work\u200b went to {p1}."],
-    ["fullwidth letters", "Grace spent {worked} {when}, ｍｏｓｔｌｙ {billable}."],
-    ["fullwidth digits", "Grace spent {worked} {when}, ８ of it on {p1}."],
-    ["a total beside a client", "Grace spent {worked} on {c1}."],
-    ["a placeholder twice", "Grace went to {c1} and {c1}."],
+    ["a long answer", `You spent {worked} {when}${" and then the work went on".repeat(30)}.`],
+    ["did not", "You did not work on {p1}."],
+    ["not", "You spent {worked} {when}, not {billable}."],
+    ["never", "You never went to {c2}."],
+    ["a main client", "You spent the day on the main client, {c1}."],
+    ["biggest", "The biggest project for you was {p1}."],
+    ["exclusively", "You worked exclusively on {p1}."],
+    ["chiefly", "You chiefly worked on {p1}."],
+    ["predominantly", "You predominantly worked on {c1}."],
+    ["barely", "You barely worked on {p1}."],
+    ["every", "You worked on {p1} every day."],
+    ["each day", "You went to {c1} each day."],
+    ["again", "You went to {p1} again."],
+    ["both", "You worked on both {c1} and {c2}."],
+    ["a timesheet signed off", "You spent {worked} {when}. The time sheet is signed off."],
+    ["unbillable", "You spent {worked} {when}, unbillable."],
+    ["a strong week", "You had a strong week: {worked}."],
+    ["this month", "You spent {worked} this month."],
+    ["an invented client in lower case", "You spent {worked} {when}. The rest went to acme corp."],
+    ["a Cyrillic letter", "You spent {worked} {when}. The wоrk went to {p1}."],
+    ["a zero-width space", "You spent {worked} {when}. The work\u200b went to {p1}."],
+    ["fullwidth letters", "You spent {worked} {when}, ｍｏｓｔｌｙ {billable}."],
+    ["fullwidth digits", "You spent {worked} {when}, ８ of it on {p1}."],
+    ["a total beside a client", "You spent {worked} on {c1}."],
+    ["a placeholder twice", "You went to {c1} and {c1}."],
     ["no person", "{worked} {when}."],
-    ["you for an admin", "You spent {worked} {when}."],
   ])("refuses a rewrite with %s", async (_, template) => {
     const req = summaryRequest(await facts());
     expect(ungrounded(template, req)).not.toBeNull();
   });
 
   it("refuses a change put beside a client", async () => {
-    const week = await getPersonSummary(owner(), { memberId: member("Grace Mukamana").id, kind: "week", date: WEEK }, NOW, env.db);
-    const req = summaryRequest(week);
+    const req = summaryRequest(await facts());
     expect(req.slots).toHaveProperty("change");
-    expect(ungrounded("Grace’s work on {c1} was {change}.", req)).toMatch(/sentence/);
-    expect(ungrounded("Grace worked {worked} {when}, {change}. The work went to {c1}.", req)).toBeNull();
+    expect(ungrounded("Your work on {c1} was {change}.", req)).toMatch(/sentence/);
+    expect(ungrounded("You worked {worked} {when}, {change}. The work went to {c1}.", req)).toBeNull();
   });
 
   it("refuses a long rewrite for its length", async () => {
     const req = summaryRequest(await facts());
-    expect(ungrounded(`Grace spent {worked} {when}${" and then the work went on".repeat(30)}.`, req)).toMatch(/long/);
+    expect(ungrounded(`You spent {worked} {when}${" and then the work went on".repeat(30)}.`, req)).toMatch(/long/);
   });
 
   it.each([
-    ["the day template", DAY_TEMPLATE, "Grace"],
+    ["the template", TEMPLATE, null],
     ["you", "You spent {worked} {when}, {billable}. Your work went to {p1}, then {c2}.", null],
     ["a hyphenated first name", "Mary-Jane spent {worked} {when}. The work went to {p1}.", "Mary-Jane"],
     ["an apostrophe in a first name", "O’Neil spent {worked} {when}. Their work went to {c1} and {c2}.", "O’Neil"],
     ["a client called Work", "The work Grace put in {when} came to {worked}. It went to {c1}.", "Grace", "Work"],
   ])("accepts a rewrite with %s", async (_, template, person, client?: string) => {
-    const req = summaryRequest({ ...(await facts()), person });
+    const req = summaryRequest(await facts());
+    if (person) req.names = person.match(/\p{L}+/gu)!;
     if (client) req.slots = { ...req.slots, c1: `${client} (4 h 43 min)` };
     expect(ungrounded(template, req)).toBeNull();
   });
@@ -321,24 +288,24 @@ describe("summary provider", () => {
   it("refuses a rewrite that isn't grounded, or is cut off, and shows the facts", async () => {
     enable();
     const f = await facts();
-    expect(ungrounded(DAY_TEMPLATE, summaryRequest(f))).toBeNull();
+    expect(ungrounded(TEMPLATE, summaryRequest(f))).toBeNull();
     expect(ungrounded("{when}, you and {person} worked {worked}", summaryRequest(f))).not.toBeNull();
     const replies = [
-      () => answer("Grace spent 8 h 58 min {when} on {p1}."),
-      () => answer("Grace worked {worked} {when}, mostly for {c1}."),
+      () => answer("You spent 8.97 h {when} on {p1}."),
+      () => answer("You worked {worked} {when}, mostly for {c1}."),
       () => answer(""),
-      () => answer(DAY_TEMPLATE, { stop_reason: "max_tokens" }),
+      () => answer(TEMPLATE, { stop_reason: "max_tokens" }),
     ];
     for (const reply of replies) {
       const g = fresh(f);
-      expect(ungrounded(DAY_TEMPLATE, summaryRequest(g))).toBeNull();
+      expect(ungrounded(TEMPLATE, summaryRequest(g))).toBeNull();
       const fetch = provider(reply);
       expect(await summarise(g)).toEqual({ text: factsText(g), byAI: false });
       expect(fetch).toHaveBeenCalledTimes(1);
     }
     const g = fresh(f);
-    provider(() => answer(DAY_TEMPLATE, {}, [{ type: "thinking", thinking: "Grace worked 9 hours.", signature: "x" }]));
-    expect(await summarise(g)).toEqual({ text: expand(DAY_TEMPLATE, summaryRequest(g).slots), byAI: true });
+    provider(() => answer(TEMPLATE, {}, [{ type: "thinking", thinking: "You worked 9 hours.", signature: "x" }]));
+    expect(await summarise(g)).toEqual({ text: expand(TEMPLATE, summaryRequest(g).slots), byAI: true });
   });
 
   it("falls back to the facts on a provider error or a timeout", async () => {
@@ -371,7 +338,7 @@ describe("summary provider", () => {
     const replies = [
       () => new Response(JSON.stringify({ error: { message: `invalid x-api-key ${KEY}` } }), { status: 401 }),
       () => Promise.reject(new Error(`connect failed for key ${KEY}`)),
-      () => answer(`${DAY_TEMPLATE} Acme Holdings.`),
+      () => answer(`${TEMPLATE} Acme Holdings.`),
     ];
     for (const reply of replies) {
       provider(reply);

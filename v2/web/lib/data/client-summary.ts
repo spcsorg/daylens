@@ -5,21 +5,15 @@ import { timesheetLines, timesheets } from "../db/schema";
 import { loadOrg, loadRollups } from "../db/store";
 import { datesBetween, mondayOf } from "../domain/time";
 import { dayOfMonth, hrs, monthName, roundHours } from "../format";
-import type { Slots, SummaryRequest } from "../summary-provider";
+import type { Slots } from "../summary-provider";
 import { AccessError, requireAdmin, type Session } from "./access";
 import { ValidationError, validDate } from "./catalog";
-import { count, first, list, scopeName, sharedFirstNames, upper } from "./digest";
 
-/**
- * FR-45: one client's work over a range, for an admin writing a bill, from stored rollups and timesheet lines only,
- * worded by the same placeholders and provider as the other summaries (FR-46).
- */
+/** FR-45: one client's work over a range, for an admin writing a bill, from stored rollups and timesheet lines only. */
 
 type Hours = { name: string; seconds: number };
 type Others = { count: number; seconds: number } | null;
 export type ClientFacts = {
-  /** The org, scope, client and range, so cached rewrites never cross scopes. */
-  key: string;
   /** Team names, or null for the whole firm. */
   scope: string[] | null;
   client: string;
@@ -47,6 +41,14 @@ const TOP_PROJECTS = 4;
 const TOP_PEOPLE = 5;
 const NOTES = 3;
 const NOTE_CHARS = 120;
+
+const first = (name: string) => name.split(" ")[0]!;
+/** First names two or more of these people share. */
+const sharedFirstNames = (names: string[]) => [...new Set(names.map(first).filter((n, i, all) => all.indexOf(n) !== i))];
+const count = (n: number, one: string, many = one + "s") => `${n} ${n === 1 ? one : many}`;
+const list = (xs: string[]) => (xs.length > 1 ? `${xs.slice(0, -1).join(", ")} and ${xs.at(-1)}` : (xs[0] ?? ""));
+const upper = (s: string) => s[0]!.toUpperCase() + s.slice(1);
+const scopeName = (scope: string[] | null) => (scope ? `the ${list(scope)} team${scope.length > 1 ? "s" : ""}` : "the firm");
 
 /** Why a range can't be summarised, or null when it can. */
 export function rangeProblem(from: unknown, to: unknown): string | null {
@@ -148,11 +150,9 @@ export async function getClientSummary(session: Session, args: { clientId: strin
       const texts = [...(described.get(id) ?? [])].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "en")).slice(0, NOTES).map(([text]) => text);
       return texts.length ? [{ project: p.name, texts }] : [];
     });
-    const teams = teamIds;
 
     return {
-      key: `client:${org.id}:${teams?.join(",") ?? "firm"}:${client.id}:${from}:${to}`,
-      scope: teams && t.teams.filter((x) => teams.includes(x.id)).map((x) => x.name).sort(),
+      scope: teamIds && t.teams.filter((x) => teamIds.includes(x.id)).map((x) => x.name).sort(),
       client: client.name,
       from,
       to,
@@ -179,7 +179,7 @@ function span(from: string, to: string) {
   return `from ${dayOfMonth(from)} ${monthName(from)}${year(from)} to ${end}`;
 }
 
-/** Each fact as the page writes it, bound to its names: what the facts text says and what a provider's placeholders expand to. */
+/** Each fact as the page writes it, bound to its names. */
 function slots(f: ClientFacts): Slots {
   const s: Slots = { who: scopeName(f.scope), client: f.client, when: span(f.from, f.to) };
   const name = (full: string) => (f.sharedFirstNames.includes(first(full)) ? full : first(full));
@@ -208,7 +208,7 @@ function slots(f: ClientFacts): Slots {
 
 const all = (s: Slots, prefix: string) => Object.keys(s).filter((k) => new RegExp(`^${prefix}\\d+$`).test(k)).map((k) => s[k]!);
 
-/** The summary written from the facts alone, shown whenever no provider is set or its rewrite is refused. */
+/** The summary in words, written from the facts alone: what Copy as text puts on the clipboard. */
 export function clientText(f: ClientFacts): string {
   const s = slots(f);
   const who = upper(s.who!);
@@ -223,21 +223,6 @@ export function clientText(f: ClientFacts): string {
   if (s.approval) out.push(`${s.approval}.`);
   if (f.scope) out.push(`This counts only ${s.who}${s.who!.endsWith("s") ? "’" : "’s"} time.`);
   return out.join(" ");
-}
-
-/** What the provider is asked to rewrite: the facts as placeholders, the scope bound to {who}, and the facts text to fall back on. */
-export function clientRequest(f: ClientFacts): SummaryRequest {
-  return {
-    key: f.key,
-    about: "Write about the work {who} did for {client}, for a bill, naming them only through those placeholders.",
-    names: [],
-    subject: "who",
-    required: ["worked", "approval"].filter((id) => id in slots(f)),
-    sentences: 6,
-    maxChars: 1400,
-    slots: slots(f),
-    fallback: clientText(f),
-  };
 }
 
 export type ClientOption = { id: string; name: string; archived: boolean };

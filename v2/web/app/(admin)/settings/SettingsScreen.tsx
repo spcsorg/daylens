@@ -3,19 +3,24 @@
 import { useCallback, useState, useTransition } from "react";
 import type { Settings, SettingsMember } from "@/lib/data/queries";
 import { roleLabel } from "@/lib/domain/model";
-import { coreHours, initials } from "@/lib/format";
+import { initials } from "@/lib/format";
 import { Dialog, Field, ToastView, useToast, type Toast } from "../../ui/controls";
 import { Icon } from "../../ui/Icon";
 import { saveMember, saveOdooConnection, savePolicy, setActive, type Result } from "./actions";
 
 type Notify = (t: Toast) => void;
 
-const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const DUE_DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 const failed = (): Result => ({ ok: false, message: "Couldn’t save: Daylens didn’t answer. Try again." });
 const first = (name: string) => name.split(" ")[0];
 const hhmm = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
 const minutes = (v: string) => (/^\d{2}:\d{2}$/.test(v) ? Number(v.slice(0, 2)) * 60 + Number(v.slice(3)) : NaN);
+
+/** Pulses a button once on success instead of changing its label. */
+function usePulse(): [boolean, () => void, () => void] {
+  const [on, setOn] = useState(false);
+  return [on, () => setOn(true), () => setOn(false)];
+}
 
 function Row({ label, detail, error, children }: { label: string; detail: string; error?: string; children: React.ReactNode }) {
   return (
@@ -45,6 +50,7 @@ export function PolicyTab({ data }: { data: Settings }) {
   const [result, setResult] = useState<Result | null>(null);
   const [busy, run] = useTransition();
   const [toast, notify] = useToast();
+  const [pulse, pulsed, settled] = usePulse();
   const zones = [...new Set([p.timeZone, ...Intl.supportedValuesOf("timeZone")])].sort();
   const fields = result && !result.ok ? (result.fields ?? {}) : {};
   const off = !data.canEdit || busy;
@@ -68,7 +74,8 @@ export function PolicyTab({ data }: { data: Settings }) {
       }).catch(failed);
       setResult(r);
       if (!r.ok) return notify({ text: r.message, error: true });
-      notify({ text: recounts ? "Saved. Core-hours coverage is recounted on every screen" : "Saved" });
+      pulsed();
+      if (recounts) notify({ text: "Saved. Core-hours coverage is recounted on every screen" });
     });
 
   return (
@@ -80,25 +87,25 @@ export function PolicyTab({ data }: { data: Settings }) {
       }}
     >
       <div>
-        <p className="settings-heading">Working time</p>
+        <h2 className="settings-heading">Working time</h2>
         <div className="settings-card">
           <Row label="Time zone" detail="Where the firm’s days start and end." error={fields.timeZone}>
             <select className="field small" style={{ width: 240 }} value={timeZone} disabled={off} onChange={(e) => setTimeZone(e.target.value)} aria-label="Time zone">
               {zones.map((z) => <option key={z}>{z}</option>)}
             </select>
           </Row>
-          <Row label="Core hours" detail={`Coverage counts time inside these hours, now ${coreHours(p.coreStart, p.coreEnd)}.`} error={fields.coreStart ?? fields.coreEnd}>
+          <Row label="Core hours" detail="Time inside these hours counts toward coverage." error={fields.coreStart ?? fields.coreEnd}>
             <span className="toolbar">
               <input className="field small" style={{ width: 120 }} type="time" step={300} value={start} disabled={off} aria-label="Core hours start" onChange={(e) => setStart(e.target.value)} />
               <span className="faint">to</span>
               <input className="field small" style={{ width: 120 }} type="time" step={300} value={end} disabled={off} aria-label="Core hours end" onChange={(e) => setEnd(e.target.value)} />
             </span>
           </Row>
-          <Row label="Working days" detail="Days off don’t count against coverage or attendance." error={fields.workingDays}>
+          <Row label="Working days" detail="Days off don’t count against attendance." error={fields.workingDays}>
             <span className="day-pick" role="group" aria-label="Working days">
-              {WEEKDAYS.map((w, i) => (
-                <button key={w} type="button" aria-pressed={days.includes(i + 1)} disabled={off} onClick={() => setDays(days.includes(i + 1) ? days.filter((d) => d !== i + 1) : [...days, i + 1].sort())}>
-                  {w}
+              {DUE_DAYS.map((w, i) => (
+                <button key={w} type="button" aria-label={w} aria-pressed={days.includes(i + 1)} disabled={off} onClick={() => setDays(days.includes(i + 1) ? days.filter((d) => d !== i + 1) : [...days, i + 1].sort())}>
+                  {w[0]}
                 </button>
               ))}
             </span>
@@ -106,9 +113,9 @@ export function PolicyTab({ data }: { data: Settings }) {
         </div>
       </div>
       <div>
-        <p className="settings-heading">Timesheets</p>
+        <h2 className="settings-heading">Timesheets</h2>
         <div className="settings-card">
-          <Row label="Due" detail="When each week’s timesheet is due, in the firm’s time zone. Late ones can still be sent." error={fields.deadlineDay ?? fields.deadlineTime}>
+          <Row label="Due" detail="Late ones can still be sent." error={fields.deadlineDay ?? fields.deadlineTime}>
             <span className="toolbar">
               <select className="field small" style={{ width: 170 }} value={dueDay} disabled={off} aria-label="Day timesheets are due" onChange={(e) => setDueDay(Number(e.target.value))}>
                 <optgroup label="The same week">
@@ -124,15 +131,15 @@ export function PolicyTab({ data }: { data: Settings }) {
         </div>
       </div>
       <div>
-        <p className="settings-heading">Keeping data</p>
+        <h2 className="settings-heading">Keeping data</h2>
         <div className="settings-card">
-          <Row label="Activity" detail="Work blocks, daily totals, timesheets never sent and questions logged in Reports. Older ones are deleted." error={fields.activityMonths}>
+          <Row label="Activity" detail="Work blocks, daily totals, unsent timesheets and questions asked in Reports." error={fields.activityMonths}>
             <span className="toolbar">
               <input className="field small" style={{ width: 80 }} type="number" required min={1} max={120} step={1} value={months} disabled={off} aria-label="Months to keep activity" onChange={(e) => setMonths(e.target.value)} />
               <span className="faint">months</span>
             </span>
           </Row>
-          <Row label="Sent timesheets" detail="Approved, waiting or sent back. Older ones are deleted." error={fields.timesheetYears}>
+          <Row label="Sent timesheets" detail="Approved, waiting or sent back." error={fields.timesheetYears}>
             <span className="toolbar">
               <input className="field small" style={{ width: 80 }} type="number" required min={1} max={30} step={1} value={years} disabled={off} aria-label="Years to keep sent timesheets" onChange={(e) => setYears(e.target.value)} />
               <span className="faint">years</span>
@@ -141,12 +148,9 @@ export function PolicyTab({ data }: { data: Settings }) {
         </div>
       </div>
       <div>
-        <p className="settings-heading">Leave types</p>
+        <h2 className="settings-heading">Leave types</h2>
         <div className="settings-card">
-          <Row label="Types admins can record" detail="Removing one keeps the leave already recorded with it." error={fields.leaveTypes}>
-            <span />
-          </Row>
-          <div className="chips" style={{ padding: "0 0 16px" }}>
+          <div className="chips">
             {types.map((x) => (
               <span key={x} className={`chip-x${data.canEdit ? "" : " fixed"}`}>
                 {x}
@@ -182,18 +186,18 @@ export function PolicyTab({ data }: { data: Settings }) {
                 />
               ))}
           </div>
+          {fields.leaveTypes && <p className="field-error">{fields.leaveTypes}</p>}
         </div>
       </div>
       {data.canEdit && (
         <div className="toolbar">
-          {recounts && <span className="muted" style={{ font: "var(--caption)" }}>Saving recounts core-hours coverage for every day Daylens still has activity for.</span>}
-          {shorter && <span className="muted" style={{ font: "var(--caption)" }}>Anything older than the new limits is deleted at the next clean-up, and can’t be brought back.</span>}
+          {shorter && <span className="settings-warning">Shorter limits delete older data for good.</span>}
           <span className="grow" />
           <button type="button" className="btn quiet small" disabled={!dirty || busy} onClick={() => { setTimeZone(p.timeZone); setStart(hhmm(p.coreStart)); setEnd(hhmm(p.coreEnd)); setDays(p.workingDays); setTypes(p.leaveTypes); setDueDay(p.deadlineDay); setDueTime(hhmm(p.deadlineTime)); setMonths(String(data.retention.activityMonths)); setYears(String(data.retention.timesheetYears)); setResult(null); }}>
             Undo changes
           </button>
-          <button type="submit" className="btn primary small" disabled={!dirty || busy} aria-busy={busy}>
-            Save policy
+          <button type="submit" className={`btn primary small${pulse ? " pulse" : ""}`} disabled={!dirty || busy} aria-busy={busy} onAnimationEnd={settled}>
+            Save
           </button>
         </div>
       )}
@@ -212,6 +216,7 @@ export function OdooTab({ odoo, canEdit }: { odoo: Odoo; canEdit: boolean }) {
   const [result, setResult] = useState<Result | null>(null);
   const [busy, run] = useTransition();
   const [toast, notify] = useToast();
+  const [pulse, pulsed, settled] = usePulse();
   const fields = result && !result.ok ? (result.fields ?? {}) : {};
   const off = !canEdit || busy;
   const dirty = url !== (odoo?.url ?? "") || database !== (odoo?.database ?? "") || login !== (odoo?.login ?? "") || !!apiKey;
@@ -222,6 +227,7 @@ export function OdooTab({ odoo, canEdit }: { odoo: Odoo; canEdit: boolean }) {
       setResult(r);
       if (!r.ok) return;
       setApiKey("");
+      pulsed();
       notify({ text: odoo ? "Saved. Odoo accepted the connection" : "Connected. Admins can send approved weeks from Approvals" });
     });
 
@@ -234,31 +240,31 @@ export function OdooTab({ odoo, canEdit }: { odoo: Odoo; canEdit: boolean }) {
       }}
     >
       <div>
-        <p className="settings-heading">Odoo</p>
+        <h2 className="settings-heading">{odoo ? "Odoo" : "Connect Odoo"}</h2>
+        <p className="settings-lead">
+          Approved weeks go to Odoo as timesheet lines, matched by project code and work email.
+          {!canEdit && (odoo ? " Only the firm’s owner can change this." : " The firm’s owner can connect it.")}
+        </p>
         <div className="settings-card">
-          <Row label="Address" detail="Your Odoo site. Approved weeks go there as timesheet lines." error={fields.url}>
+          <Row label="Address" detail="Your Odoo site." error={fields.url}>
             <input className="field small" style={{ width: 320 }} type="url" placeholder="https://yourfirm.odoo.com" value={url} disabled={off} aria-label="Odoo address" onChange={(e) => setUrl(e.target.value)} />
           </Row>
-          <Row label="Database" detail="Shown on Odoo’s sign-in page when your site has more than one." error={fields.database}>
+          <Row label="Database" detail="Only if your site has more than one." error={fields.database}>
             <input className="field small" style={{ width: 320 }} value={database} disabled={off} aria-label="Odoo database" onChange={(e) => setDatabase(e.target.value)} />
           </Row>
-          <Row label="Login" detail="The Odoo user Daylens sends as. It needs to be allowed to edit timesheets." error={fields.login}>
+          <Row label="Login" detail="The Odoo user Daylens writes as." error={fields.login}>
             <input className="field small" style={{ width: 320 }} autoComplete="off" value={login} disabled={off} aria-label="Odoo login" onChange={(e) => setLogin(e.target.value)} />
           </Row>
-          <Row label="API key" detail={odoo ? `Saved, and never shown again.${canEdit ? " Paste a new one to replace it." : ""}` : "From that user’s Preferences, under Account Security."} error={fields.apiKey}>
+          <Row label="API key" detail={odoo ? `Saved, and never shown again.${canEdit ? " Paste a new one to replace it." : ""}` : "In that user’s Preferences, under Account Security."} error={fields.apiKey}>
             <input className="field small" style={{ width: 320 }} type="password" autoComplete="new-password" placeholder={odoo ? "••••••••••••" : undefined} value={apiKey} disabled={off} aria-label="Odoo API key" onChange={(e) => setApiKey(e.target.value)} />
           </Row>
         </div>
       </div>
-      <p className="muted" style={{ font: "var(--caption)" }}>
-        Each Daylens project goes to the Odoo project whose analytic account has the same code, and each person to the employee with the same work email.
-        {!canEdit && (odoo ? " Only the firm’s owner can change this." : " The firm’s owner can connect Odoo here.")}
-      </p>
       {fields.form && <p className="form-error" role="alert">{fields.form}</p>}
       {canEdit && (
         <div className="toolbar">
           <span className="grow" />
-          <button type="submit" className="btn primary small" disabled={!dirty || busy} aria-busy={busy}>
+          <button type="submit" className={`btn primary small${pulse ? " pulse" : ""}`} disabled={!dirty || busy} aria-busy={busy} onAnimationEnd={settled}>
             {odoo ? "Save" : "Connect"}
           </button>
         </div>
@@ -268,10 +274,11 @@ export function OdooTab({ odoo, canEdit }: { odoo: Odoo; canEdit: boolean }) {
   );
 }
 
-function roleText(m: SettingsMember, teams: Map<string, string>) {
-  if (m.role === "owner") return "Admin · whole firm and settings";
-  if (m.role !== "admin") return roleLabel(m.role);
-  return m.adminScope === "org" ? "Admin · whole firm" : `Admin · ${m.adminTeamIds.map((id) => teams.get(id)).sort().join(", ") || "no teams"}`;
+/** What an admin's role reaches, under the role itself. */
+function scope(m: SettingsMember, teams: Map<string, string>) {
+  if (m.role === "owner") return "Whole firm and settings";
+  if (m.role !== "admin") return null;
+  return m.adminScope === "org" ? "Whole firm" : m.adminTeamIds.map((id) => teams.get(id)).sort().join(", ") || "No teams";
 }
 
 export function MembersTab({ data }: { data: Settings }) {
@@ -286,14 +293,14 @@ export function MembersTab({ data }: { data: Settings }) {
           <tr>
             <th>Person</th>
             <th>Role</th>
-            <th>Teams</th>
+            <th>Team</th>
             <th>Status</th>
             {data.canEdit && <th />}
           </tr>
         </thead>
         <tbody>
           {data.members.map((m) => (
-            <tr key={m.id} style={m.active ? undefined : { color: "var(--text-3)" }}>
+            <tr key={m.id}>
               <td>
                 <div className="who">
                   <span className="avatar">{initials(m.name)}</span>
@@ -303,15 +310,15 @@ export function MembersTab({ data }: { data: Settings }) {
                   </div>
                 </div>
               </td>
-              <td>{roleText(m, teams)}</td>
+              <td>
+                {roleLabel(m.role)}
+                {scope(m, teams) && <small>{scope(m, teams)}</small>}
+              </td>
               <td className="muted">{m.teamIds.map((id) => teams.get(id)).sort().join(", ") || "—"}</td>
-              <td>{m.active ? "Active" : "Deactivated"}</td>
+              <td><span className={`status ${m.active ? "approved" : "missing"}`}>{m.active ? "Active" : "Deactivated"}</span></td>
               {data.canEdit && (
                 <td className="r">
-                  <button type="button" className="btn quiet small" onClick={() => setEditing(m)}>
-                    <Icon name="edit" />
-                    Edit
-                  </button>
+                  <button type="button" className="settings-edit" aria-label={`Edit ${m.name}`} onClick={() => setEditing(m)}>Edit</button>
                 </td>
               )}
             </tr>

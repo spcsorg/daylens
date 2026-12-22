@@ -1,19 +1,16 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { clientColors } from "@/lib/colors";
+import { clientTones } from "@/lib/colors";
 import { getPerson } from "@/lib/data";
 import { AccessError } from "@/lib/data/access";
 import type { Person, ProjectLabel } from "@/lib/data/queries";
-import { getPersonSummary, summaryRequest } from "@/lib/data/summaries";
-import { dayEnd, dayStart, isoWeekday, wallHours } from "@/lib/domain/time";
-import { clock, dayOfMonth, hrs, pct, span, weekdayShort } from "@/lib/format";
-import { daysDrawn, period } from "@/lib/period";
-import { timesheetNote } from "@/lib/tables";
+import { isoWeekday, wallHours } from "@/lib/domain/time";
+import { clock, dayOfMonth, hrs, span } from "@/lib/format";
+import { period } from "@/lib/period";
 import { loadMe, requireSession, today } from "@/lib/session";
 import { Icon } from "../../../ui/Icon";
-import { AppIcon, Empty, Header, Panel, ProjectTag, Segmented, Share, Stat, Steps, TimesheetStatus } from "../../../ui/parts";
-import { Summary } from "../../../ui/Summary";
-import { WeekCalendar, type CalendarBlock } from "./WeekCalendar";
+import { AppIcon, Empty, Header, Panel, ProjectTag, Segmented, Share, Stat, Steps } from "../../../ui/parts";
+import { personSentence, PersonWeek } from "./PersonWeek";
 
 type Params = Record<string, string | undefined>;
 type Colour = (clientId: string | undefined) => string;
@@ -23,18 +20,6 @@ const EVIDENCE: Record<string, string> = { assignment: "assignment", title: "tit
 function label(project: ProjectLabel | undefined) {
   if (!project) return "Needs a project";
   return project.internal ? project.name : `${project.clientName} · ${project.name}`;
-}
-
-function colours(data: Person): Colour {
-  const byClient = new Map<string, { id: string; billable: boolean; seconds: number }>();
-  for (const { projectId, seconds } of data.byProject) {
-    const p = projectId ? data.projects[projectId] : undefined;
-    if (!p) continue;
-    const c = byClient.get(p.clientId) ?? { id: p.clientId, billable: !p.internal, seconds: 0 };
-    c.seconds += seconds;
-    byClient.set(p.clientId, c);
-  }
-  return clientColors([...byClient.values()]);
 }
 
 function Bars({ title, figure, items }: { title: string; figure?: string; items: { key: string; icon: ReactNode; name: string; seconds: number; color?: string }[] }) {
@@ -63,8 +48,7 @@ function projectItems(data: Person, color: Colour) {
   });
 }
 
-function Day({ data, first, tz, date, core }: { data: Person; first: string; tz: string; date: string; core: [number, number] }) {
-  const color = colours(data);
+function Day({ data, first, tz, date, core, color }: { data: Person; first: string; tz: string; date: string; core: [number, number]; color: Colour }) {
   const left = (ms: number) => (wallHours(ms, date, tz) - 7) / 14 * 100;
   const width = (a: number, b: number) => ((b - a) / 3_600_000 / 14) * 100;
   const billable = data.totals.seconds ? data.totals.billableSeconds / data.totals.seconds : 0;
@@ -72,12 +56,12 @@ function Day({ data, first, tz, date, core }: { data: Person; first: string; tz:
   return (
     <>
       <div className="stats">
-        <Stat label="Worked" value={hrs(data.totals.seconds)} note={data.firstSeen && data.lastSeen ? `First seen ${clock(data.firstSeen, tz)}, last ${clock(data.lastSeen, tz)}` : ""} />
-        <Stat label="Billable" value={pct(billable)} share={billable} note={`${hrs(data.totals.billableSeconds)} on billable projects`} />
-        <Stat label="Core-hours coverage" value={data.totals.coverage === null ? "—" : pct(data.totals.coverage)} share={data.totals.coverage ?? 0} note={`Idle or away ${hrs(data.totals.idleSeconds)}`} />
+        <Stat label="Worked" value={hrs(data.totals.seconds)} note={data.firstSeen && data.lastSeen ? `First seen ${clock(data.firstSeen, tz)}, last ${clock(data.lastSeen, tz)}` : undefined} />
+        <Stat label="Billable" value={Math.round(billable * 100)} unit="%" share={billable} note={`${hrs(data.totals.billableSeconds)} on billable projects`} />
+        <Stat label="Core hours" value={data.totals.coverage === null ? "—" : Math.round(data.totals.coverage * 100)} unit={data.totals.coverage === null ? undefined : "%"} share={data.totals.coverage ?? 0} note={`Idle or away ${hrs(data.totals.idleSeconds)}`} />
         <Stat label="Outside core hours" value={hrs(data.totals.outsideCoreSeconds)} note="Before or after core hours" />
       </div>
-      <div className="panel" style={{ marginBottom: 24, padding: "16px 24px 12px" }}>
+      <div className="day-strip">
         <div className="strip">
           <div className="core" style={{ left: `${(core[0] / 60 - 7) / 14 * 100}%`, width: `${(core[1] - core[0]) / 60 / 14 * 100}%` }} />
           {data.entries.map((e, i) =>
@@ -105,7 +89,7 @@ function Day({ data, first, tz, date, core }: { data: Person; first: string; tz:
           {clientsInDay.filter((p) => !p.internal).map((p) => (
             <span key={p.clientId}><span className="swatch" style={{ background: color(p.clientId) }} />{p.clientName}</span>
           ))}
-          <span><span className="swatch" style={{ background: "var(--work-other)" }} />Internal</span>
+          <span><span className="swatch" style={{ background: "var(--ent-mark-internal)" }} />Internal</span>
           <span><span className="swatch none" />Needs a project</span>
           <span>Dashed lines: core hours</span>
         </div>
@@ -159,76 +143,8 @@ function Day({ data, first, tz, date, core }: { data: Person; first: string; tz:
   );
 }
 
-const HOUR_PX = 56;
-const BLOCK_MIN_PX = 18;
-/** The hours a week shows at least; it stretches to fit earlier or later blocks, as calendar apps do. */
-const FIRST_HOUR = 8;
-const LAST_HOUR = 21;
-
-function Week({ data, tz, from, workingDays, today: now }: { data: Person; tz: string; from: string; workingDays: number[]; today: string }) {
-  const color = colours(data);
-  const byDay = new Map(data.days.map(({ date }) => {
-    const [from, to] = [dayStart(date, tz), dayEnd(date, tz)];
-    return [date, data.entries.filter((e): e is Extract<typeof e, { kind: "work" }> => e.kind === "work" && e.start >= from && e.start < to)];
-  }));
-  const blocks = (d: string) => byDay.get(d) ?? [];
-  // A column holds the blocks that start that day, so it's drawn for those, not for time that ran past midnight into it.
-  const started = (d: string) => blocks(d).reduce((n, e) => n + (e.end - e.start) / 1000, 0);
-  const days = daysDrawn(data.days.map(({ date }) => ({ date, seconds: started(date) })), workingDays).map((d) => d.date);
-  const hours = days.flatMap((d) => blocks(d).map((e) => [wallHours(e.start, d, tz), Math.min(24, wallHours(e.end, d, tz))] as const));
-  // Where a day's midnight doesn't exist (a spring-forward at midnight), its first block can read as before it.
-  const first = Math.max(0, Math.min(FIRST_HOUR, ...hours.map(([start]) => Math.floor(start))));
-  const last = Math.max(LAST_HOUR, ...hours.map(([, end]) => Math.ceil(end)));
-  const height = (last - first) * HOUR_PX;
-  const sheet = data.timesheet;
-  const calendar: CalendarBlock[] = days.flatMap((d, day) => blocks(d).map((e, i) => {
-    const top = (ms: number) => (Math.min(last, Math.max(first, wallHours(ms, d, tz))) - first) * HOUR_PX;
-    const y = Math.min(top(e.start), height - BLOCK_MIN_PX - 1);
-    const project = e.projectId ? data.projects[e.projectId] : undefined;
-    return {
-      id: `${d}-${i}`,
-      day,
-      top: y + 1,
-      height: Math.max(BLOCK_MIN_PX, top(e.end) - y - 2),
-      label: e.label,
-      mark: project ? color(project.clientId) : undefined,
-      when: `${span(e.start, e.end, tz)} · ${hrs((e.end - e.start) / 1000)}`,
-      work: label(project),
-      summary: e.summary,
-      parts: e.parts.map((p) => ({ app: p.app ?? "", title: p.title, where: [p.app, span(p.start, p.end, tz)].filter(Boolean).join(" · "), length: hrs((p.end - p.start) / 1000), seconds: (p.end - p.start) / 1000 })),
-      ask: `/reports?${new URLSearchParams({ date: from, ...(project ? { client: project.clientId } : {}), ask: "1" })}`,
-    };
-  }));
-  return (
-    <div className="person-week">
-      <WeekCalendar
-        days={days.map((d) => ({ date: d, name: weekdayShort(d), n: dayOfMonth(d), today: d === now }))}
-        hours={Array.from({ length: last - first }, (_, h) => clockHour(first + h))}
-        hourPx={HOUR_PX}
-        blocks={calendar}
-      />
-      <div className="stack">
-        <Bars title="Time per piece of work" figure={hrs(data.totals.seconds)} items={projectItems(data, color)} />
-        <Panel title="Timesheet" figure={sheet ? <TimesheetStatus status={sheet.status} /> : <TimesheetStatus status="missing" />}>
-          <p className="muted" style={{ padding: "0 12px 4px" }}>
-            {!sheet
-              ? "Not started yet."
-              : timesheetNote(sheet, tz)}
-          </p>
-        </Panel>
-      </div>
-    </div>
-  );
-}
-
-function clockHour(h: number) {
-  return `${((h + 11) % 12) + 1} ${h < 12 ? "AM" : "PM"}`;
-}
-
 function Month({ data, id, from, today: now }: { data: Person; id: string; from: string; today: string }) {
   const lead = isoWeekday(from) - 1;
-  const top = data.byProject.filter((x) => x.projectId).slice(0, 3);
-  const billable = data.totals.withProjectSeconds ? data.totals.billableSeconds / data.totals.withProjectSeconds : 0;
   return (
     <>
       <div className="month-head">
@@ -255,11 +171,6 @@ function Month({ data, id, from, today: now }: { data: Person; id: string; from:
           );
         })}
       </div>
-      <p className="muted" style={{ marginTop: 16, font: "var(--label-regular)" }}>
-        {data.totals.seconds > 0
-          ? `${hrs(data.totals.seconds)} this month, ${pct(billable)} billable. ${top.map((x) => `${label(data.projects[x.projectId!])} ${hrs(x.seconds)}`).join(", ")}.`
-          : "Nothing recorded this month."}
-      </p>
     </>
   );
 }
@@ -282,33 +193,35 @@ export default async function PersonPage({ params, searchParams }: { params: Pro
     return (
       <>
         <Header title="Person" sub="" back="/people" />
-        <div className="scroll"><Empty lede={e.message} line="You can see the people in the teams you admin." /></div>
+        <div className="scroll"><Empty lede={e.message} /></div>
       </>
     );
   }
   const first = data.member.name.split(" ")[0]!;
-  const rangeLabel = kind === "week" ? `Week of ${p.label}` : p.label;
+  const tz = me.org.timeZone;
+  const tones = clientTones(me.clients);
+  const color: Colour = (clientId) => `var(--ent-mark-${tones(clientId)})`;
+  const when = { day: p.current ? "today" : `on ${p.label}`, week: p.current ? "this week" : `in the week of ${p.label}`, month: p.current ? "this month" : `in ${p.label}` }[kind];
   return (
     <>
       <Header title={data.member.name} sub={`${data.member.title} · ${data.member.teams.join(", ")}`} back="/people" avatar={data.member.name}>
         <Segmented options={(["day", "week", "month"] as const).map((k) => ({ label: k[0]!.toUpperCase() + k.slice(1), href: link({ range: k }), current: kind === k }))} />
-        <Steps earlier={link({ date: p.earlier })} later={p.later && link({ date: p.later })} label={rangeLabel} />
+        <Steps earlier={link({ date: p.earlier })} later={p.later && link({ date: p.later })} label={p.label} />
       </Header>
       <div className="scroll">
         {data.totals.seconds === 0 && kind === "day" ? (
-          <Empty lede={`${first} has nothing recorded on ${p.label}`} line={`Daylens wasn’t running on ${first}’s computer that day.`} />
-        ) : kind === "day" ? (
-          <>
-            <Summary load={async () => summaryRequest(await getPersonSummary(session, { memberId: id, kind, date: p.from }))} style={{ marginBottom: 24 }} />
-            <Day data={data} first={first} tz={me.org.timeZone} date={p.from} core={[me.org.coreStart, me.org.coreEnd]} />
-          </>
-        ) : kind === "week" ? (
-          <>
-            <Summary load={async () => summaryRequest(await getPersonSummary(session, { memberId: id, kind, date: p.from }))} style={{ marginBottom: 24 }} />
-            <Week data={data} tz={me.org.timeZone} from={p.from} workingDays={me.org.workingDays} today={now} />
-          </>
+          <Empty lede={`Nothing recorded for ${first} ${when}.`} />
         ) : (
-          <Month data={data} id={id} from={p.from} today={now} />
+          <>
+            <p className="digest">{personSentence(data, when, kind === "week")}</p>
+            {kind === "day" ? (
+              <Day data={data} first={first} tz={tz} date={p.from} core={[me.org.coreStart, me.org.coreEnd]} color={color} />
+            ) : kind === "week" ? (
+              <PersonWeek data={data} tz={tz} from={p.from} today={now} workingDays={me.org.workingDays} tone={tones} />
+            ) : (
+              <Month data={data} id={id} from={p.from} today={now} />
+            )}
+          </>
         )}
       </div>
     </>

@@ -3,28 +3,33 @@
 import Link from "next/link";
 import { useCallback, useState, useTransition, type ReactNode } from "react";
 import type { Attendance, AttendanceLeave } from "@/lib/data/queries";
-import { dayOfMonth, dayRange, hrs, initials, longDate, monthName, weekdayShort } from "@/lib/format";
+import { dayOfMonth, hrs, initials, longDate, shortDate, weekdayShort } from "@/lib/format";
 import { Dialog, Field, ToastView, useToast, type Toast } from "../../ui/controls";
 import { Icon } from "../../ui/Icon";
-import { Empty, Header, Panel } from "../../ui/parts";
+import { Header, Panel } from "../../ui/parts";
 import { deleteLeave, saveLeave, type Result } from "./actions";
 
 type Open = { kind: "new" } | { kind: "edit"; leave: AttendanceLeave } | null;
 
 const first = (name: string) => name.split(" ")[0];
-const when = (from: string, to: string) => (from === to ? `${dayOfMonth(from)} ${monthName(from)}` : dayRange(from, to));
+/** "10 Dec", "7 – 8 Dec" or "30 Nov – 4 Dec". */
+const when = (from: string, to: string) =>
+  from === to ? shortDate(from) : `${from.slice(0, 7) === to.slice(0, 7) ? dayOfMonth(from) : shortDate(from)} – ${shortDate(to)}`;
+const people = (leave: AttendanceLeave[]) => new Set(leave.map((l) => l.memberId)).size;
 const failed = (): Result => ({ ok: false, message: "Couldn’t save: Daylens didn’t answer. Try again." });
 const dayLink = (memberId: string, date: string) => `/people/${memberId}?range=day&date=${date}`;
+/** Worked days are Action, more opaque the longer the day: a short day reads pale, a long one full. */
+const shade = (seconds: number) => `color-mix(in srgb, var(--ent-action) ${Math.round(Math.min(95, Math.max(30, 30 + (seconds / 3600 - 4) * 13)))}%, transparent)`;
 
-export function AttendanceScreen({ data, month, sub, controls, filters, today }: { data: Attendance; month: string; sub: string; controls: ReactNode; filters: ReactNode; today: string }) {
+export function AttendanceScreen({ data, month, sub, controls, filters, today }: { data: Attendance; month: string; sub: ReactNode; controls: ReactNode; filters: ReactNode; today: string }) {
   const [open, setOpen] = useState<Open>(null);
   const close = useCallback(() => setOpen(null), []);
   const [toast, notify] = useToast();
 
   const head = (
-    <Header title="Attendance and leave" sub={sub}>
+    <Header title="Attendance and leave" sub={sub} className="att-head">
       {controls}
-      <button type="button" className="btn primary small" disabled={!data.people.length} onClick={() => setOpen({ kind: "new" })}>
+      <button type="button" className="btn primary small att-record" disabled={!data.people.length} onClick={() => setOpen({ kind: "new" })}>
         <Icon name="plus" />
         Record leave
       </button>
@@ -35,30 +40,70 @@ export function AttendanceScreen({ data, month, sub, controls, filters, today }:
     <>
       {head}
       <div className="scroll">
-        {filters}
+        <div className="att-bar">
+          {filters}
+          {!!data.people.length && <div className="legend">
+            <span><span className="swatch" style={{ background: "var(--ent-action)" }} />Worked, darker is longer</span>
+            <span><span className="swatch att-leave" />Leave</span>
+            <span><span className="swatch none" />No activity</span>
+          </div>}
+        </div>
         {data.people.length === 0 ? (
-          <Empty lede="No one in this team yet" line="Add people to the team from Settings, or pick another team." />
+          <p className="empty">No one is in this team yet.</p>
         ) : (
           <>
-            <div className="legend" style={{ padding: "0 0 16px" }}>
-              <span><span className="swatch" style={{ background: "color-mix(in srgb, var(--text) 60%, transparent)" }} />Worked (darker is longer)</span>
-              <span><span className="swatch att-leave-swatch" />Leave</span>
-              <span><span className="swatch none" />No activity</span>
-              <span><span className="swatch" style={{ boxShadow: "0 0 0 2px var(--text)" }} />Doesn’t add up</span>
+            <div className="grid-2 attendance-panels">
+              <Panel title="Doesn’t add up" figure={data.flags.length ? `${data.flags.length} day${data.flags.length === 1 ? "" : "s"}` : undefined}>
+                {data.flags.length === 0 ? (
+                  <p className="att-quiet">Every working day so far adds up.</p>
+                ) : (
+                  data.flags.map((f) => (
+                    <Link key={f.memberId + f.date} className="app-row" href={dayLink(f.memberId, f.date)}>
+                      <span className="avatar">{initials(f.name)}</span>
+                      <span className="app-row-text">
+                        <span className="app-row-name">{f.name} · {longDate(f.date)}</span>
+                        <span className="app-row-detail">
+                          {f.leaveType
+                            ? `${f.leaveType}, but ${hrs(f.seconds)}${f.mostly ? ` on ${f.mostly.internal ? f.mostly.name : f.mostly.clientName}` : " active"}.`
+                            : "Working day with no activity and no leave."}
+                        </span>
+                      </span>
+                    </Link>
+                  ))
+                )}
+              </Panel>
+              <Panel title={`Leave in ${month}`} figure={data.leave.length ? `${people(data.leave)} ${people(data.leave) === 1 ? "person" : "people"}` : undefined}>
+                {data.leave.length === 0 ? (
+                  <p className="att-quiet">No leave in {month}.</p>
+                ) : (
+                  data.leave.map((l) => (
+                    <button key={l.id} type="button" className="app-row" aria-label={`Edit ${first(l.name)}’s ${l.type.toLowerCase()}`} onClick={() => setOpen({ kind: "edit", leave: l })}>
+                      <span className="avatar">{initials(l.name)}</span>
+                      <span className="app-row-text">
+                        <span className="app-row-name">{l.name}</span>
+                        <span className="app-row-detail">
+                          {l.type} · {when(l.startsOn, l.endsOn)} · {l.days} day{l.days === 1 ? "" : "s"}
+                        </span>
+                      </span>
+                      <span className="att-edit">Edit</span>
+                    </button>
+                  ))
+                )}
+              </Panel>
             </div>
             <div className="att-wrap">
               <table className="table att-table">
                 <thead>
                   <tr>
-                    <th className="att-sticky" style={{ minWidth: 200 }}>Person</th>
+                    <th className="att-sticky">Person</th>
                     {data.days.map((d) => (
-                      <th key={d.date} className={`att-d${d.working ? "" : " off"}${d.date === today ? " today" : ""}`}>
+                      <th key={d.date} className={`att-d${d.date === today ? " today" : ""}`}>
                         {weekdayShort(d.date)[0]}
                         <br />
                         {dayOfMonth(d.date)}
                       </th>
                     ))}
-                    <th className="r">Days worked</th>
+                    <th className="r">Days</th>
                     <th className="r">Leave</th>
                   </tr>
                 </thead>
@@ -71,6 +116,7 @@ export function AttendanceScreen({ data, month, sub, controls, filters, today }:
                           <div>
                             <b>{p.name}</b>
                             <small>{p.title}</small>
+                            <span className="att-sum">{p.daysWorked} day{p.daysWorked === 1 ? "" : "s"}{p.leaveDays ? ` · ${p.leaveDays} leave` : ""}</span>
                           </div>
                         </div>
                       </td>
@@ -78,14 +124,11 @@ export function AttendanceScreen({ data, month, sub, controls, filters, today }:
                         const label = `${longDate(c.date)}: ${
                           c.kind === "leave" ? (c.flag ? `${c.leaveType}, ${hrs(c.seconds)} active` : c.leaveType) : c.kind === "none" ? "no activity, no leave recorded" : c.seconds >= 60 ? hrs(c.seconds) : "nothing recorded"
                         }`;
-                        const shade = c.kind === "worked" ? { background: `color-mix(in srgb, var(--text) ${Math.round(Math.min(90, Math.max(15, 20 + (c.seconds / 3600 - 5) * 14)))}%, transparent)` } : undefined;
-                        const cls = `att-cell ${c.kind}${c.flag ? " flag" : ""}`;
+                        const cls = `att-cell ${c.kind}`;
                         return (
                           <td key={c.date} className="att" title={label}>
                             {c.kind === "worked" || c.kind === "leave" || c.kind === "none" ? (
-                              <Link className={cls} style={shade} href={dayLink(p.memberId, c.date)} aria-label={`${p.name}, ${label}`}>
-                                {c.kind === "leave" ? "L" : ""}
-                              </Link>
+                              <Link className={cls} style={c.kind === "worked" ? { background: shade(c.seconds) } : undefined} href={dayLink(p.memberId, c.date)} aria-label={`${p.name}, ${label}`} />
                             ) : (
                               <span className={cls} />
                             )}
@@ -98,46 +141,6 @@ export function AttendanceScreen({ data, month, sub, controls, filters, today }:
                   ))}
                 </tbody>
               </table>
-            </div>
-            <div className="grid-2 attendance-panels">
-              <Panel title="Doesn’t add up" figure={data.flags.length ? `${data.flags.length} day${data.flags.length === 1 ? "" : "s"}` : undefined}>
-                {data.flags.length === 0 ? (
-                  <p className="muted" style={{ padding: "0 12px 8px" }}>Every working day in {month} so far has activity or recorded leave.</p>
-                ) : (
-                  data.flags.map((f) => (
-                    <Link key={f.memberId + f.date} className="app-row" href={dayLink(f.memberId, f.date)}>
-                      <span className="avatar">{initials(f.name)}</span>
-                      <span className="app-row-text">
-                        <span className="app-row-name">{f.name} · {longDate(f.date)}</span>
-                        <span className="app-row-detail" style={{ whiteSpace: "normal" }}>
-                          {f.leaveType
-                            ? `${f.leaveType} is recorded, but ${first(f.name)} was active for ${hrs(f.seconds)}${f.mostly ? `, mostly on ${f.mostly.internal ? f.mostly.name : f.mostly.clientName}` : ""}.`
-                            : "No activity and no leave recorded on a working day."}
-                        </span>
-                      </span>
-                      <Icon name="chevron-right" />
-                    </Link>
-                  ))
-                )}
-              </Panel>
-              <Panel title={`Leave in ${month}`}>
-                {data.leave.length === 0 ? (
-                  <p className="muted" style={{ padding: "0 12px 8px" }}>No leave recorded in {month}.</p>
-                ) : (
-                  data.leave.map((l) => (
-                    <button key={l.id} type="button" className="app-row" title={`Change ${first(l.name)}’s leave`} onClick={() => setOpen({ kind: "edit", leave: l })}>
-                      <span className="avatar">{initials(l.name)}</span>
-                      <span className="app-row-text">
-                        <span className="app-row-name" style={{ font: "var(--label)" }}>{l.name}</span>
-                        <span className="app-row-detail">
-                          {l.type} · {when(l.startsOn, l.endsOn)} · {l.days} working day{l.days === 1 ? "" : "s"}
-                        </span>
-                      </span>
-                      <Icon name="edit" />
-                    </button>
-                  ))
-                )}
-              </Panel>
             </div>
           </>
         )}
@@ -218,7 +221,7 @@ function LeaveDialog({ open, data, today, onClose, notify }: { open: NonNullable
           <input className="field" type="date" value={endsOn} min={startsOn} aria-invalid={!!fields.endsOn} onChange={(e) => setEndsOn(e.target.value)} />
         </Field>
       </div>
-      <p className="muted" style={{ font: "var(--caption)" }}>Whole days. Only working days inside the dates count as leave.</p>
+      <p className="muted" style={{ font: "var(--caption)" }}>Only working days count as leave.</p>
       {fields.form && <p className="form-error">{fields.form}</p>}
       <div className="dialog-actions">
         {editing && (

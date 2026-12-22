@@ -5,7 +5,7 @@ import { weekPieces, weekTotal } from '../../app/renderer/src/screens/today/week
 import type { WeekView } from '../../app/shared/today.ts'
 
 const MIN = 60_000
-const block = (title: string, min: number, written = true) => ({ start_ms: 0, title, ms: min * MIN, written })
+const block = (title: string, min: number, written = true) => ({ start_ms: 0, title, ms: min * MIN, written, call: false })
 
 function week(days: { total: number; blocks: ReturnType<typeof block>[] }[]): WeekView {
   return {

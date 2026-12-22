@@ -82,7 +82,6 @@
   height: 28px;
   border-radius: 8px;
   color: var(--ent-muted);
-  transition: background-color var(--quick) var(--ease), color var(--quick) var(--ease);
 }
 
 .tb-icon:hover {
@@ -95,6 +94,7 @@
 }
 
 .tb-icon[aria-pressed='true'] {
+  background: var(--ent-selection);
   color: var(--ent-action);
 }
 
@@ -103,17 +103,20 @@
   outline-offset: 1px;
 }
 
-/* Two icons in one place: the one on screen crossfades with a little scale and blur. */
-.tb-swap {
-  grid-area: 1 / 1;
-  display: grid;
-  transition: opacity 160ms var(--ease), transform 220ms var(--ent-spring), filter 160ms var(--ease);
+/* The chrome's controls: hover comes in over 80 ms and leaves over 120 ms, linear, and a press sinks to 98%. */
+:is(.tb-icon, .ent-switcher button, .rail-nav, .rail-menu-item, .rail-profile-row) {
+  transition:
+    background-color 120ms linear,
+    color 120ms linear,
+    transform 80ms ease-out;
 }
 
-.tb-swap[data-on='false'] {
-  opacity: 0;
-  transform: scale(0.6);
-  filter: blur(3px);
+:is(.tb-icon, .ent-switcher button, .rail-nav, .rail-menu-item, .rail-profile-row):hover {
+  transition-duration: 80ms, 80ms, 80ms;
+}
+
+:is(.tb-icon, .ent-switcher button:enabled, .rail-nav, .rail-profile-row):active {
+  transform: scale(0.98);
 }
 
 /* The day switcher, as it sits in the titlebar. */
@@ -125,14 +128,15 @@
 }
 
 .tb-nav .ent-switcher button {
-  height: 28px;
-  width: 28px;
+  height: 24px;
+  width: 24px;
 }
 
 .tb-nav .ent-switcher .ent-switcher-now {
   width: auto;
   min-width: 0;
-  padding: 0 10px;
+  padding: 0 6px;
+  margin-left: 4px;
   white-space: nowrap;
   font: var(--ent-body-strong);
 }
@@ -175,12 +179,10 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .tb-lead,
-  .tb-swap {
-    transition: opacity 160ms var(--ease);
-  }
-  .tb-swap[data-on='false'] {
+  :is(.tb-icon, .ent-switcher button, .rail-nav, .rail-profile-row):active {
     transform: none;
-    filter: none;
+  }
+  .tb-lead {
+    transition: opacity 160ms var(--ease);
   }
 }

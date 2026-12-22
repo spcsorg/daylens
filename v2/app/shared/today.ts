@@ -17,6 +17,16 @@ export interface WeekBlock {
   ms: number
   // AI or the person wrote the hour's title; hours titled from their facts stay in the grid but are not pieces of work.
   written: boolean
+  // Mostly spent in a calling app, or titled as a call; Enterprise draws calls in their own tint.
+  call: boolean
+}
+
+const CALL_APP = /^(zoom(\.us)?|(microsoft )?teams|google meet|facetime|webex)$/i
+const CALL_TITLE = /\b(call|meeting|standup)\b/i
+
+/** An hour mostly spent in a calling app, or titled as a call. */
+export function isCall(app: string | undefined, title: string): boolean {
+  return CALL_APP.test(app ?? '') || CALL_TITLE.test(title)
 }
 
 export interface WeekView {

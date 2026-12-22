@@ -21,7 +21,10 @@
   --ent-raised: #ffffff;
   --ent-block: #f1f5fa;
   --ent-block-hover: #e9eff7;
-  --ent-block-now: #e8f0fe;
+  --ent-tint-lakeview: #e7effc;
+  --ent-tint-nyungwe: #e1f3ee;
+  --ent-mark-nyungwe: #1f9d74;
+  --ent-positive: #1c7c54;
   --ent-dim: rgb(18 43 71 / 0.18);
   /* Three shadows only: Card for stat strips and segmented items, Popover for menus and the hour card, Modal for dialogs and sheets. */
   --ent-shadow-card: 0 1px 2px rgb(18 43 71 / 0.05);
@@ -96,7 +99,10 @@
   --ent-raised: #152335;
   --ent-block: #16263a;
   --ent-block-hover: #1b2e46;
-  --ent-block-now: rgb(67 124 239 / 0.2);
+  --ent-tint-lakeview: #1b2d4f;
+  --ent-tint-nyungwe: #14342c;
+  --ent-mark-nyungwe: #4cc39a;
+  --ent-positive: #4cc38a;
   --ent-dim: rgb(0 0 0 / 0.45);
   --ent-shadow-card: 0 1px 2px rgb(0 0 0 / 0.3);
   --ent-shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 16px 40px -8px rgb(0 0 0 / 0.55);
@@ -118,8 +124,52 @@
 
 /* An app this computer has no icon for gets its initial on a brand tile. */
 :root[data-edition='enterprise'] .app-icon.blank {
-  background: var(--ent-bubble);
+  background: var(--ent-tint-lakeview);
   color: var(--ent-action);
+  font: var(--ent-label);
+}
+
+/* Kit buttons, fields and links: 32 tall, radius 6. Secondary sits on a Line border; links are Action. Screens that
+   size their own (the welcome's Continue) still win. */
+:where(:root[data-edition='enterprise']) .btn:is(.regular, .small) {
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 6px;
+  font: var(--ent-body-strong);
+}
+
+:where(:root[data-edition='enterprise']) .btn.secondary {
+  background: var(--ent-surface);
+  box-shadow: inset 0 0 0 1px var(--ent-line);
+}
+
+:where(:root[data-edition='enterprise']) .btn.secondary:hover:not(:disabled) {
+  background: var(--ent-hover);
+}
+
+:where(:root[data-edition='enterprise']) .btn.secondary:active:not(:disabled) {
+  background: var(--ent-press);
+}
+
+:where(:root[data-edition='enterprise']) .field {
+  height: 32px;
+  border-color: var(--ent-border);
+  border-radius: 6px;
+  background: var(--ent-surface);
+}
+
+:where(:root[data-edition='enterprise']) .field:focus {
+  border-color: var(--ent-action);
+}
+
+:where(:root[data-edition='enterprise']) .link {
+  color: var(--ent-action);
+  text-decoration: none;
+}
+
+:where(:root[data-edition='enterprise']) .link:hover {
+  color: var(--ent-action);
+  text-decoration: underline;
 }
 
 /* The Figma icons, drawn in the colour of the text around them. */

@@ -5,7 +5,7 @@ export default function Loading() {
     <>
       <Header title="People" sub="Loading…" />
       <div className="scroll">
-        <div className="skel" style={{ height: 40, width: 420, marginBottom: 24 }} />
+        <div className="skel" style={{ height: 32, width: 200, marginBottom: 24 }} />
         {[1, 2, 3, 4, 5, 6, 7].map((i) => <div key={i} className="skel" style={{ height: 40, marginBottom: 12 }} />)}
       </div>
     </>

@@ -1,9 +1,10 @@
 import Link from "next/link";
 import { getAudit, getOdoo, getSettings } from "@/lib/data";
 import { period } from "@/lib/period";
-import { requireSession, today } from "@/lib/session";
+import { loadMe, requireSession, today } from "@/lib/session";
 import { ExportButtons } from "../../ui/ExportButtons";
 import { Filters } from "../../ui/Filters";
+import { Icon } from "../../ui/Icon";
 import { Header, Steps } from "../../ui/parts";
 import { AuditTab } from "./AuditTab";
 import { MembersTab, OdooTab, PolicyTab } from "./SettingsScreen";
@@ -18,19 +19,15 @@ function href(params: Params, changes: Params) {
 export default async function SettingsPage({ searchParams }: { searchParams: Promise<Params> }) {
   const params = await searchParams;
   const session = await requireSession();
-  const data = await getSettings(session);
+  const [data, me] = [await getSettings(session), await loadMe()];
   const tab = params.tab === "members" || params.tab === "odoo" || params.tab === "audit" ? params.tab : "policy";
   const month = tab === "audit" ? period("month", params.date, await today()) : null;
   const audit = month && (await getAudit(session, { from: month.from, to: month.to, person: params.person, action: params.action }));
   return (
     <>
-      <Header title="Settings" sub={month ? `Audit log · ${month.label}` : data.canEdit ? "Firm policy, people and roles" : "You have read-only access to these settings."}>
-        {month && audit && (
-          <>
-            <Steps earlier={href(params, { date: month.earlier })} later={month.later && href(params, { date: month.later })} />
-            <ExportButtons table="audit" params={{ date: month.from, person: params.person, action: params.action }} disabled={!audit.rows.length} />
-          </>
-        )}
+      <Header title="Settings" sub={data.canEdit ? me.org.name : `${me.org.name} · read only`}>
+        {tab === "members" && data.canEdit && <Link href="/directory?invite=1" className="btn primary small"><Icon name="plus" />Invite people</Link>}
+        {month && audit && <ExportButtons table="audit" params={{ date: month.from, person: params.person, action: params.action }} disabled={!audit.rows.length} />}
       </Header>
       <div className="scroll">
         <nav className="settings-tabs" aria-label="Settings">
@@ -46,12 +43,15 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
         {tab === "odoo" && <OdooTab odoo={await getOdoo(session)} canEdit={data.canEdit} />}
         {month && audit && (
           <>
-            <Filters
-              filters={[
-                { key: "person", label: "Person", all: "Everyone", options: audit.people.map((p) => ({ value: p.id, label: p.name })) },
-                { key: "action", label: "Action", all: "Every action", options: audit.actions },
-              ]}
-            />
+            <div className="audit-bar">
+              <Filters
+                filters={[
+                  { key: "person", label: "Person", all: "Anyone", options: audit.people.map((p) => ({ value: p.id, label: p.name })) },
+                  { key: "action", label: "Action", all: "Any action", options: audit.actions },
+                ]}
+              />
+              <Steps earlier={href(params, { date: month.earlier })} later={month.later && href(params, { date: month.later })} label={month.label} />
+            </div>
             <AuditTab view={audit} month={month.label} />
           </>
         )}

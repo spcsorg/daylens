@@ -1,6 +1,6 @@
 // Today's reads: an open hour, where you left off, the week and the month.
 import type { Source } from '../shared/types.ts'
-import type { DayPiece, HourDetail, MonthView, TodayQuery, WeekBlock, WeekView } from '../shared/today.ts'
+import { isCall, type DayPiece, type HourDetail, type MonthView, type TodayQuery, type WeekBlock, type WeekView } from '../shared/today.ts'
 import { HOUR_MS, dateOf, factsTitle, hourStarts, startOf, type Handlers, type Reader, type Span } from './queries.ts'
 
 export function hour(r: Reader, startMs: number): HourDetail {
@@ -57,7 +57,8 @@ function blocks(r: Reader, from: number, to: number, spans: readonly Span[]): We
     const f = r.withVisits(live, visits.filter((v) => v.t >= h && v.t < h + HOUR_MS))
     const w = written.get(h)
     if (f.apps.length === 0 && !w) continue
-    out.push({ start_ms: h, title: w?.title ?? factsTitle(f.apps), ms: live.total_ms, written: w?.title != null })
+    const title = w?.title ?? factsTitle(f.apps)
+    out.push({ start_ms: h, title, ms: live.total_ms, written: w?.title != null, call: isCall(f.apps[0]?.name, title) })
   }
   return out
 }
