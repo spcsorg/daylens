@@ -118,7 +118,6 @@ function DayList({ nav, setNav, stopped, onMark }: { nav: TodayNav; setNav: (n: 
   }, [day, nav.openHour, nav.jump, onMark])
   return (
     <div className="scroll today-day" ref={scroller}>
-      {day && day.date === day.today && <LeftOff today={day.today} />}
       {day && day.hours.length === 0 && <EmptyState>{day.date === day.today ? 'Hours appear here as you work.' : 'Nothing was recorded on this day.'}</EmptyState>}
       {day &&
         dayRows(day.hours).map((r) =>
@@ -137,23 +136,6 @@ function DayList({ nav, setNav, stopped, onMark }: { nav: TodayNav; setNav: (n: 
           ),
         )}
     </div>
-  )
-}
-
-function LeftOff({ today }: { today: string }) {
-  const { data } = useQuery({ q: 'left_off' }, { live: true })
-  if (!data || data.length === 0) return null
-  const at = (ms: number) => {
-    const date = dateKey(new Date(ms))
-    return date === today ? clock(ms) : date === addDays(today, -1) ? `Yesterday ${clock(ms)}` : `${shortDay(date)}, ${clock(ms)}`
-  }
-  return (
-    <section className="left-off">
-      <h2 className="left-off-title">Where you left off</h2>
-      {data.map((s) => (
-        <SourceRow key={`${s.app.id}|${s.url ?? ''}|${s.title}`} s={s} date={dateKey(new Date(s.last_ms - 1))} sub={`${s.site ?? s.app.name} · ${at(s.last_ms)}`} />
-      ))}
-    </section>
   )
 }
 
@@ -183,7 +165,7 @@ function HourItem({ h, day, stopped, open, onToggle, onMark }: { h: HourRow; day
         open={open}
         onToggle={onToggle}
       />
-      {(open || closing) && <HourOpen start={h.start_ms} day={day} history={h.from_history} title={title} summary={h.summary ?? ''} onMark={onMark} fold={open ? 'open' : 'close'} onClosed={() => setClosing(false)} />}
+      {(open || closing) && <HourOpen start={h.start_ms} day={day} title={title} summary={h.summary ?? ''} onMark={onMark} fold={open ? 'open' : 'close'} onClosed={() => setClosing(false)} />}
     </div>
   )
 }
@@ -250,7 +232,7 @@ export function HourEditor({ e }: { e: ReturnType<typeof useHourEdit> }) {
 }
 
 /** What's in an hour, opening and closing as an accordion in the day's list. */
-function HourOpen({ start, day, history, title, summary, onMark, fold, onClosed }: { start: number; day: DayView; history: boolean; title: string; summary: string; onMark: (name: string) => void; fold: 'open' | 'close'; onClosed: () => void }) {
+function HourOpen({ start, day, title, summary, onMark, fold, onClosed }: { start: number; day: DayView; title: string; summary: string; onMark: (name: string) => void; fold: 'open' | 'close'; onClosed: () => void }) {
   const { data } = useQuery({ q: 'hour', start_ms: start }, { live: true })
   const root = useRef<HTMLDivElement>(null)
   const block = () => root.current?.parentElement?.querySelector('.hour')
@@ -284,7 +266,6 @@ function HourOpen({ start, day, history, title, summary, onMark, fold, onClosed 
           {detail.edit_id !== null && <Button kind="quiet" loading={busy} onClick={() => void editor.undo(detail.edit_id!)}>Undo edit</Button>}
         </div>
       )}
-      {history && <p className="hour-open-why">The times are when each page was opened; how long it stayed open isn’t known.</p>}
       {!edit && detail.detail && <p>{detail.detail}</p>}
       {detail.sources.length > 0 ? (
         <div>
