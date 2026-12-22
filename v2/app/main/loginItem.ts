@@ -3,16 +3,15 @@ import { app } from 'electron'
 
 const AT_LOGIN = '--at-login'
 const WINDOWS = process.platform === 'win32'
-const ENTRY = WINDOWS ? { args: [AT_LOGIN] } : {}
 
 export function opensAtLogin(): boolean {
-  const s = app.getLoginItemSettings(ENTRY)
-  // The entry stays when it is turned off in Task Manager or Windows Settings; the second value says it won't run.
-  return s.openAtLogin && (!WINDOWS || s.executableWillLaunchAtLogin)
+  const s = app.getLoginItemSettings()
+  // On Windows openAtLogin misses an entry turned off in Task Manager, and one an earlier version wrote without AT_LOGIN.
+  return WINDOWS ? s.executableWillLaunchAtLogin : s.openAtLogin
 }
 
 export function setOpensAtLogin(on: boolean): void {
-  app.setLoginItemSettings({ openAtLogin: on, ...ENTRY })
+  app.setLoginItemSettings({ openAtLogin: on, ...(WINDOWS && { args: [AT_LOGIN] }) })
 }
 
 export function openedAtLogin(): boolean {

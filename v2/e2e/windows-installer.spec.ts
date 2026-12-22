@@ -65,7 +65,7 @@ async function quit(info?: TestInfo): Promise<void> {
 function uninstall(): void {
   const [one] = state().installed
   const [, exe, args] = /^"([^"]+)"\s*(.*)$/.exec(one!.uninstall)!
-  // The uninstaller copies itself out of the folder it deletes and returns at once, unless told where it runs from.
+  // The uninstaller copies itself out of the folder it deletes and returns at once, so callers wait for the result.
   execFileSync(exe!, [...args!.split(' ').filter(Boolean), '/S'])
 }
 

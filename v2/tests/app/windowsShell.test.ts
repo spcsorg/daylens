@@ -5,20 +5,19 @@ import { test } from 'node:test'
 
 interface World {
   login: { openAtLogin: boolean; executableWillLaunchAtLogin: boolean }
-  asked: unknown[]
   set: unknown[]
   icons: string[]
   template: boolean
   menu: { label?: string; accelerator?: string }[]
   click?: () => void
 }
-const world: World = { login: { openAtLogin: true, executableWillLaunchAtLogin: true }, asked: [], set: [], icons: [], template: false, menu: [] }
+const world: World = { login: { openAtLogin: true, executableWillLaunchAtLogin: true }, set: [], icons: [], template: false, menu: [] }
 ;(globalThis as { shellWorld?: World }).shellWorld = world
 const electron = `
   const w = globalThis.shellWorld
   export const app = {
     isPackaged: true,
-    getLoginItemSettings: (o) => { w.asked.push(o); return w.login },
+    getLoginItemSettings: () => w.login,
     setLoginItemSettings: (o) => { w.set.push(o) },
   }
   const image = { resize: () => image, toPNG: () => Buffer.alloc(0), addRepresentation() {}, setTemplateImage() { w.template = true } }
@@ -51,10 +50,9 @@ test('Windows’ startup entry says it opened Daylens, so the window stays close
   assert.equal(openedAtLogin(), true)
 })
 
-test('an entry turned off in Task Manager reads as off', () => {
+test('any entry that will run reads as on, whichever version wrote it, and one turned off in Task Manager as off', () => {
+  world.login = { openAtLogin: false, executableWillLaunchAtLogin: true }
   assert.equal(opensAtLogin(), true)
-  // Windows finds the entry only when asked for the arguments it was written with.
-  assert.deepEqual(world.asked, [{ args: ['--at-login'] }])
   world.login = { openAtLogin: true, executableWillLaunchAtLogin: false }
   assert.equal(opensAtLogin(), false)
 })

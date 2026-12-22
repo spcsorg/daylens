@@ -15,7 +15,7 @@ It writes `Daylens-<version>-win-x64.exe` and `latest.yml` into `build/release`.
 ## What it does
 
 - Installs for one person into `%LOCALAPPDATA%\Programs\daylens-v2`, with no admin prompt, adds Start menu and desktop shortcuts, and opens Daylens.
-- Replaces Daylens V1, which has the same app ID.
+- Replaces Daylens V1, which has the same app ID, in V1's folder.
 - Finishing onboarding adds a startup entry, `"…\Daylens.exe" --at-login`. Opened that way Daylens records without showing its window. Settings › General turns it off and on.
 - Checks the releases of `spcsorg/daylens` 10 seconds after it opens and every 4 hours, downloads an update in the background, checks it against the SHA-512 in `latest.yml`, and installs it when Daylens quits or from Restart to Update in the tray.
 - Uninstalling removes the app, its shortcuts and its startup entry. The record in `%APPDATA%\Daylens V2` stays, so installing again carries on from it.
@@ -37,7 +37,7 @@ Windows Server can't show what these do. Run them once per release on Windows 11
 3. **Record:** use two apps and a web page for three minutes. The hour names all three.
 4. **Private window:** open an InPrivate window on a page you'd recognise. Search for it in Daylens: nothing.
 5. **Ask with your key:** add it in Settings › AI, ask "What did I do this morning?", and get an answer with its hours.
-6. **Tray:** the blue icon is visible beside the clock. Click it, pause for an hour, then resume.
+6. **Tray:** the blue icon is under the ^ beside the clock. Drag it out: it's clear on the taskbar. Click it, pause for an hour, then resume.
 7. **Lock** with Win+L for a minute, then **close the lid** for two. Neither counts as time in an app.
 8. **Restart Windows.** After signing in, Daylens is in the tray, no window opened, and today is still there.
 9. **Second screen,** if you have one: drag the window across. Text stays sharp.
