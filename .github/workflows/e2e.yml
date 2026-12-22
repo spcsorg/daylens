@@ -365,4 +365,4 @@ jobs:
           path: |
             v2/build/installer
             v2/build/e2e
-          retention-days: 7
+          retention-days: 30

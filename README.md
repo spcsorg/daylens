@@ -14,9 +14,18 @@ Most work now happens on a computer, spread across a browser, a handful of apps 
 
 Your record stays on your computer, and you decide what Daylens sees. See [Privacy and security](docs/privacy-and-security.md).
 
+## Install the beta (Windows)
+
+It runs on 64-bit Windows 11.
+
+1. Download [Daylens-2.0.0-beta.2-win-x64.exe](https://github.com/spcsorg/daylens/releases/download/v2.0.0-beta.2/Daylens-2.0.0-beta.2-win-x64.exe). If Edge says it isn't commonly downloaded, open the **⋯** beside it, click **Keep**, then **Keep anyway**.
+2. Open it. Windows says it protected your PC. Click **More info**, then **Run anyway**.
+
+Daylens installs and opens. The beta isn't signed yet, which is why Windows asks. Later versions install by themselves when you quit Daylens. If Windows says Smart App Control blocked it, this beta can't run on that computer.
+
 ## Install the beta (Mac)
 
-This is the first beta. It runs on Macs with Apple silicon or Intel, macOS 13 or later. Windows and Linux follow.
+It runs on Macs with Apple silicon or Intel, macOS 13 or later.
 
 1. Download `Daylens-2.0.0-beta.1-mac.dmg` from [Releases](https://github.com/spcsorg/daylens/releases), open it and drag Daylens to Applications.
 2. Open Daylens. macOS says it can't check it for malicious software. Click **Done**.
