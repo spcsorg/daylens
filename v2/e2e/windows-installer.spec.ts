@@ -151,7 +151,7 @@ test('onboarding, a first hour, an edit, Ask and Search', async ({}, info) => {
   await shows(sheet, ['Wrote up the menu tasting', 'Edited'])
   await page.screenshot({ path: info.outputPath('hour-edited.png') })
 
-  await screen(page, 'Ask Daylens')
+  await screen(page, 'Chat')
   await page.getByPlaceholder('Ask Daylens').fill('menu tasting')
   await main.getByRole('button', { name: 'Send', exact: true }).click()
   await shows(main.locator('.ask-exchange'), [TITLE])

@@ -15,7 +15,7 @@ test('starting Daylens does not download a spelling dictionary', async ({}, info
     ...source().args,
   ])
   try {
-    await screen(d.window, 'Ask Daylens')
+    await screen(d.window, 'Chat')
     const field = d.window.getByPlaceholder('Ask Daylens')
     await field.fill('Teh apricot order')
     await expect(field).toHaveValue('Teh apricot order')

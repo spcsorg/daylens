@@ -1,26 +1,35 @@
+import { useChatBadge } from '../screens/chat/badge.ts'
 import { Icon, type IconName } from '../ui/Icon.tsx'
 import { PausedNotice } from '../ui/status.tsx'
-import './shell.css'
 
-export type Screen = 'today' | 'apps' | 'agents' | 'ask' | 'settings'
+export type Screen = 'today' | 'apps' | 'chat' | 'settings'
 
-function Item({ icon, label, current, onClick }: { icon: IconName; label: string; current: boolean; onClick: () => void }) {
+function Item({ icon, label, current, badge = 0, onClick }: { icon: IconName; label: string; current: boolean; badge?: number; onClick: () => void }) {
   return (
-    <button type="button" className="nav" aria-current={current ? 'page' : undefined} onClick={onClick}>
-      <Icon name={icon} filled={current} />
-      {label}
+    <button type="button" className="nav" title={label} aria-label={badge ? `${label}, ${badge} waiting on you` : label} aria-current={current ? 'page' : undefined} onClick={onClick}>
+      <span className="icon-swap">
+        <Icon name={icon} data-on={!current} />
+        <Icon name={icon} filled data-on={current} />
+      </span>
+      <span className="nav-label">{label}</span>
+      {badge > 0 && (
+        <>
+          <span className="nav-badge">{badge}</span>
+          <span className="nav-dot" />
+        </>
+      )}
     </button>
   )
 }
 
 export function Sidebar({ screen, onScreen, paused }: { screen: Screen; onScreen: (s: Screen) => void; paused: boolean }) {
-  const place = (s: Screen, icon: IconName, label: string) => <Item icon={icon} label={label} current={screen === s} onClick={() => onScreen(s)} />
+  const waiting = useChatBadge()
+  const place = (s: Screen, icon: IconName, label: string, badge?: number) => <Item icon={icon} label={label} current={screen === s} badge={badge} onClick={() => onScreen(s)} />
   return (
     <nav className="sidebar">
       {place('today', 'today', 'Today')}
       {place('apps', 'apps', 'Apps')}
-      {place('agents', 'agents', 'Agents')}
-      {place('ask', 'ask', 'Ask Daylens')}
+      {place('chat', 'ask', 'Chat', waiting)}
       <div className="spacer" />
       {paused && <PausedNotice />}
       {place('settings', 'settings', 'Settings')}

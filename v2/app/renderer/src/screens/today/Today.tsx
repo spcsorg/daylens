@@ -2,12 +2,12 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from
 import type { MonthView, WeekView } from '../../../../shared/today.ts'
 import type { DayView, GapReason, HourRow, RecordingView, ShellState } from '../../../../shared/types.ts'
 import { act, useQuery } from '../../lib/api.ts'
-import { addDays, addMonths, clock, dateKey, duration, factsTitle, hourLabel, longDay, monthOf, monthTitle, parseKey, rangeTitle, shortDay, span, weekStart } from '../../lib/format.ts'
+import { addDays, clock, dateKey, duration, factsTitle, hourLabel, longDay, monthOf, monthTitle, parseKey, rangeTitle, shortDay, span, weekStart } from '../../lib/format.ts'
+import { DateControls } from '../../shell/DateControls.tsx'
 import { ACCORDION, accordionFrames } from '../../ui/accordion.ts'
-import { CalendarPicker } from '../../ui/CalendarPicker.tsx'
-import { Button, IconButton, Segmented } from '../../ui/controls.tsx'
+import { Button } from '../../ui/controls.tsx'
 import { Fade } from '../../ui/Fade.tsx'
-import { Popover, useToast } from '../../ui/overlays.tsx'
+import { useToast } from '../../ui/overlays.tsx'
 import { AppIcon, Hour, SourceRow, WeekBlock } from '../../ui/records.tsx'
 import { EmptyState, errorText, recordingState, StatusNotice } from '../../ui/status.tsx'
 import { EMPTY } from './copy.ts'
@@ -47,51 +47,14 @@ function factsSummary(h: HourRow, stopped: boolean): string {
 }
 
 export function Today({ nav, setNav, shell, rec, onMark }: { nav: TodayNav; setNav: (n: TodayNav) => void; shell: ShellState | null; rec: RecordingView | null; onMark: (name: string) => void }) {
-  const [picker, setPicker] = useState(false)
-  const today = dateKey(new Date())
   const { date, scope } = nav
-  const first = rec?.first_day ?? null
-  const step = (n: number) => {
-    const next = scope === 'day' ? addDays(date, n) : scope === 'week' ? addDays(weekStart(date), 7 * n) : `${addMonths(monthOf(date), n)}-01`
-    setNav({ date: next > today ? today : next, scope, openHour: null })
-  }
-  const prevDisabled = first === null || (scope === 'day' ? date <= first : scope === 'week' ? weekStart(date) <= first : monthOf(date) <= monthOf(first))
-  const nextDisabled = scope === 'day' ? date >= today : scope === 'week' ? weekStart(date) >= weekStart(today) : monthOf(date) >= monthOf(today)
   const ws = weekStart(date)
   const title = scope === 'day' ? longDay(date) : scope === 'week' ? rangeTitle(ws, addDays(ws, 6)) : monthTitle(monthOf(date))
-  const unit = scope === 'day' ? 'day' : scope
   return (
     <>
+      <DateControls date={date} scope={scope} scopes={['day', 'week', 'month']} firstDay={rec?.first_day ?? null} onChange={(d, s) => setNav({ date: d, scope: s, openHour: null, jump: Date.now() })} />
       <div className="header">
         <h1 className="title grow">{title}</h1>
-        <Segmented
-          label="Show"
-          value={scope}
-          options={[
-            { value: 'day', label: 'Day' },
-            { value: 'week', label: 'Week' },
-            { value: 'month', label: 'Month' },
-          ]}
-          onChange={(s) => setNav({ date, scope: s, openHour: null })}
-        />
-        <div className="today-steps">
-          <IconButton icon="chevron-left" label={`Previous ${unit}`} disabled={prevDisabled} onClick={() => step(-1)} />
-          <IconButton icon="chevron-right" label={`Next ${unit}`} disabled={nextDisabled} onClick={() => step(1)} />
-        </div>
-        <div className="today-picker">
-          <IconButton icon="calendar" label="Pick a day" onClick={() => setPicker((p) => !p)} />
-          <Popover open={picker} onClose={() => setPicker(false)}>
-            <CalendarPicker
-              selected={date}
-              today={today}
-              firstDay={first}
-              onPick={(d) => {
-                setPicker(false)
-                setNav({ date: d, scope, openHour: null })
-              }}
-            />
-          </Popover>
-        </div>
       </div>
       <div className="today-notice">
         <StatusNotice shell={shell} rec={rec} />

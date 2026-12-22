@@ -62,6 +62,8 @@
   --bg-raised: var(--ent-raised);
   --bg-float: var(--ent-raised);
   --bg-hover: var(--ent-hover);
+  --track: var(--ent-hover);
+  --tab-on: var(--ent-raised);
   --sel: var(--ent-selection);
   --line: var(--ent-line);
   --line-strong: var(--ent-border);

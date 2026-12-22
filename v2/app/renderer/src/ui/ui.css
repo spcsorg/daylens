@@ -178,7 +178,7 @@
   gap: var(--space-2);
   padding: var(--space-2);
   border-radius: 8px;
-  background: var(--bg-hover);
+  background: var(--track);
   flex: none;
 }
 
@@ -188,8 +188,8 @@
   left: 0;
   height: 26px;
   border-radius: var(--radius-sm);
-  background: var(--bg-raised);
-  box-shadow: var(--shadow-lift);
+  background: var(--tab-on);
+  box-shadow: var(--shadow-card);
 }
 
 .segmented-thumb.slides {
@@ -203,7 +203,7 @@
   height: 26px;
   padding: 0 var(--space-12);
   border-radius: var(--radius-sm);
-  font: var(--label);
+  font: var(--label-regular);
   color: var(--text-2);
   white-space: nowrap;
   transition: color var(--quick) var(--ease);
@@ -214,6 +214,7 @@
 }
 
 .segmented button[aria-pressed='true'] {
+  font: var(--label);
   color: var(--text);
 }
 

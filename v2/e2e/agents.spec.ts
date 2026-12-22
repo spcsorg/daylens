@@ -12,6 +12,7 @@ test('Agents lists today’s sessions by where they stand and copies a pickup no
     const times: number[][] = []
     for (let i = 0; i < 5; i++) {
       await screen(d.window, 'Today')
+      await screen(d.window, 'Chat')
       times.push(await d.window.evaluate(() => new Promise<number[]>((resolve) => {
         const start = performance.now()
         const at: Record<string, number> = {}
@@ -26,7 +27,7 @@ test('Agents lists today’s sessions by where they stand and copies a pickup no
             resolve([at.agents_painted!, at.agents_shipped!])
           })
         })
-        ;[...document.querySelectorAll<HTMLElement>('nav button')].find((b) => b.textContent === 'Agents')!.click()
+        ;[...document.querySelectorAll<HTMLElement>('.topbar button')].find((b) => b.textContent === 'Agents')!.click()
       })))
     }
     console.log(`Agents on ${process.platform}, ms to rows painted: ${times.map((t) => Math.round(t[0]!)).join(', ')}; to commits shown: ${times.map((t) => Math.round(t[1]!)).join(', ')}`)

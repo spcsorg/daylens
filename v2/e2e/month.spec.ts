@@ -24,7 +24,7 @@ test('a day known only from browser history shows no time in the month', async (
   try {
     await sized(d)
     const main = d.window.getByRole('main')
-    await main.getByRole('button', { name: 'Month', exact: true }).click()
+    await d.window.getByRole('button', { name: 'Month', exact: true }).click()
     const day = (name: RegExp) => main.locator('.day-folder').filter({ has: d.window.getByRole('button', { name }) })
     await expect(day(/^Sunday, 2 March/)).toBeVisible()
     await d.window.screenshot({ path: info.outputPath('month.png'), animations: 'disabled' })

@@ -71,10 +71,10 @@ async function send(ask: string | Turn, editDate?: string | null): Promise<void>
   }
 }
 
-export function Ask({ onOpenHour }: { onOpenHour: (start: number) => void }) {
+export function Ask({ onOpenHour, draft }: { onOpenHour: (start: number) => void; draft?: { text: string; n: number } | null }) {
   return (
     <div className="ask">
-      <Conversation onOpenHour={onOpenHour} sendIcon={<Icon name="arrow-right" />} />
+      <Conversation onOpenHour={onOpenHour} draft={draft} sendIcon={<Icon name="arrow-right" />} />
     </div>
   )
 }
