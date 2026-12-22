@@ -148,28 +148,6 @@
   padding-top: var(--space-2);
 }
 
-.hour-open > p.hour-open-why {
-  font: var(--caption);
-  color: var(--text-2);
-}
-
-.left-off {
-  margin-top: var(--space-16);
-  padding: var(--space-16) 10px 10px;
-  background: var(--bg-raised);
-  border-radius: var(--radius-lg);
-  box-shadow:
-    0 0 0 1px var(--line),
-    var(--shadow-lift);
-  animation: rise var(--settle) var(--ease) both;
-}
-
-.left-off-title {
-  font: var(--caption-strong);
-  color: var(--text-2);
-  padding: 0 10px var(--space-4);
-}
-
 /* Week */
 .week {
   display: grid;

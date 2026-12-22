@@ -85,6 +85,19 @@ test('Today: an hour opens to what was in it', async ({ window }) => {
   await shows(sheet, fixtures.hour.expect)
 })
 
+test('Today: the day starts at its hours, and an hour from browser history says only what was opened', async ({ daylens, window }) => {
+  await screen(window, 'Today')
+  await main(window).locator('button.hour', { hasText: 'Hacker News and Stripe’s pricing docs' }).click()
+  const sheet = main(window).locator('.hour-sheet')
+  await shows(sheet, ['Usage-based pricing – Stripe Docs'])
+  await expect(sheet.locator('.hour-open')).not.toContainText('isn’t known')
+  await expect(main(window)).not.toContainText('Where you left off')
+  // Search still offers it before anything is typed.
+  await openSearch(daylens)
+  await shows(window.getByRole('dialog', { name: 'Search' }), ['Where you left off'])
+  await window.keyboard.press('Escape')
+})
+
 test('Today: opening another hour folds the open one away as the new one opens', async ({ window }) => {
   await screen(window, 'Today')
   await main(window).getByText(fixtures.hour.open, { exact: true }).click()

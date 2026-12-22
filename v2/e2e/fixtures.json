@@ -9,7 +9,7 @@
       "scope": "Day",
       "back": 0,
       "title": "Tuesday, 4 March",
-      "expect": ["Where you left off", "Hacker News and Stripe’s pricing docs", "Answered the Thursday review notes", "Spring pricing memo and Q2 numbers", "Your computer was asleep", "Sent invoice 1042, then back on the memo", "Pricing review with Dana"]
+      "expect": ["Hacker News and Stripe’s pricing docs", "Answered the Thursday review notes", "Spring pricing memo and Q2 numbers", "Your computer was asleep", "Sent invoice 1042, then back on the memo", "Pricing review with Dana"]
     },
     {
       "name": "last week",
