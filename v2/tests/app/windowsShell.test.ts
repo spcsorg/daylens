@@ -18,6 +18,7 @@ const electron = `
   const w = globalThis.shellWorld
   export const app = {
     isPackaged: true,
+    getAppPath: () => process.cwd(),
     getLoginItemSettings: () => w.login,
     setLoginItemSettings: (o) => { w.set.push(o) },
   }
@@ -40,6 +41,7 @@ Object.defineProperty(process, 'platform', { value: 'win32' })
 Object.defineProperty(process, 'resourcesPath', { value: '/Daylens/resources' })
 const { openedAtLogin, opensAtLogin, setOpensAtLogin } = await import('../../app/main/loginItem.ts')
 const { createTray } = await import('../../app/main/tray.ts')
+const { onboarding } = await import('../../app/main/ipc/onboarding.ts')
 
 test('Windows’ startup entry says it opened Daylens, so the window stays closed at login and opens any other time', (t) => {
   const argv = process.argv
@@ -56,6 +58,13 @@ test('any entry that will run reads as on, whichever version wrote it, and one t
   assert.equal(opensAtLogin(), true)
   world.login = { openAtLogin: true, executableWillLaunchAtLogin: false }
   assert.equal(opensAtLogin(), false)
+})
+
+test('finishing onboarding rewrites an entry an earlier version left, which would open the window at every login', async () => {
+  world.login = { openAtLogin: false, executableWillLaunchAtLogin: true }
+  world.set = []
+  await onboarding.onboarded({ savePrefs() {}, pushShell() {} } as never, { a: 'onboarded' } as never)
+  assert.deepEqual(world.set, [{ openAtLogin: true, args: ['--at-login'] }])
 })
 
 test('the Windows tray shows the app’s color icon, and Quit names no Mac shortcut', async () => {
