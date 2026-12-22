@@ -759,11 +759,14 @@ button.hour:hover .hour-title {
 
 /* App row */
 .app-row {
-  display: flex;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-content: center;
   align-items: center;
-  gap: var(--space-12);
+  gap: var(--space-8) var(--space-12);
   width: 100%;
-  padding: var(--space-8) var(--space-12);
+  height: 60px;
+  padding: 0 var(--space-12);
   border-radius: var(--radius-md);
   text-align: left;
   transition: background-color var(--quick) var(--ease);
@@ -777,32 +780,45 @@ button.hour:hover .hour-title {
   background: var(--sel);
 }
 
-.app-row[aria-current='true'] {
-  background: var(--sel);
-}
-
-.app-row-text {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
+.app-row .app-icon {
+  grid-row: 1 / span 2;
 }
 
 .app-row-name {
-  font: var(--body-strong);
+  font: var(--label);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.app-row-detail {
-  font: var(--caption);
+.app-row-ms {
+  font: var(--label-regular);
+  font-variant-numeric: tabular-nums;
   color: var(--text-2);
 }
 
-.app-row-ms {
-  font: var(--label);
-  font-variant-numeric: tabular-nums;
+.app-row-share {
+  grid-column: 2 / span 2;
+  height: 5px;
+  border-radius: var(--radius-pill);
+  background: var(--track);
+  overflow: hidden;
+}
+
+.app-row-share > span {
+  display: block;
+  height: 100%;
+  min-width: 2px;
+  background: var(--work-other);
+}
+
+.app-row:hover .app-row-share,
+.app-row[aria-current='true'] .app-row-share {
+  background: var(--bg-window);
+}
+
+.app-row[aria-current='true'] .app-row-share > span {
+  background: var(--btn-primary);
 }
 
 /* Search result */

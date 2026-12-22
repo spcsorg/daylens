@@ -158,7 +158,7 @@ for (const f of fixtures.apps)
     await step(window, f.scope, f.back)
     await expect(main(window).getByRole('heading', { level: 1 })).toHaveText(f.title)
     await shows(main(window), f.expect)
-    await expect(main(window).locator('.app-row-detail').first()).toHaveText(/^\d+%$/)
+    await expect(main(window).locator('.apps-total')).toHaveText(f.total)
   })
 
 // The examples show only before the first question, so each test starts from a fresh window.

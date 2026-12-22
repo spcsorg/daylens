@@ -1,20 +1,32 @@
-/* Apps: time by app, and one app's windows or pages. */
+/* Apps: time by app, and one app's windows or pages. The list and the card scroll on their own. */
+.apps {
+  --apps-curve: cubic-bezier(0.32, 0.72, 0, 1);
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 0 var(--space-24) var(--space-24);
+}
+
 .apps-total {
-  font: var(--label-regular);
+  font: var(--section-title);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
   color: var(--text-2);
-  margin-bottom: var(--space-12);
 }
 
 .apps-layout {
+  flex: 1;
+  min-height: 0;
   display: flex;
   gap: var(--space-24);
-  align-items: flex-start;
 }
 
 .apps-list {
   position: relative;
-  width: 280px;
   flex: none;
+  width: clamp(220px, 35%, 340px);
+  overflow-y: auto;
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
@@ -31,13 +43,12 @@
 }
 
 .apps-list-mark.slides {
-  transition:
-    transform 160ms var(--ease),
-    height 160ms var(--ease);
+  transition: transform 200ms var(--apps-curve);
 }
 
 .apps-list .app-row {
   position: relative;
+  flex: none;
 }
 
 .apps-list .app-row[aria-current='true'] {
@@ -47,167 +58,106 @@
 .app-detail {
   flex: 1;
   min-width: 0;
+  overflow-y: auto;
   display: flex;
   flex-direction: column;
   gap: var(--space-16);
-  padding: var(--space-20) var(--space-20) var(--space-12);
-  background: var(--bg-subtle);
+  padding: var(--space-20);
+  background: var(--bg-raised);
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-card);
 }
 
-/* Which hours of the day the app was in: filled cells on a labeled strip. */
-.app-strip {
+.app-detail > * {
+  flex: none;
+}
+
+.app-head {
   display: flex;
-  gap: 3px;
+  align-items: center;
+  gap: var(--space-16);
+}
+
+.app-name {
+  font: var(--section-title);
+  letter-spacing: -0.02em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.app-time {
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.app-strip,
+.app-days {
+  display: flex;
+  gap: var(--space-4);
+  font: var(--tag);
+  color: var(--text-3);
 }
 
 .app-strip-cell {
-  flex: 1;
+  flex: 1 1 0;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: var(--space-6);
-  font: var(--caption);
-  color: var(--text-3);
 }
 
 .app-strip-mark {
   width: 100%;
   height: 12px;
-  border-radius: 3px;
-  background: var(--line);
+  border-radius: var(--space-4);
+  background: var(--track);
 }
 
-.app-strip-cell.on {
-  color: var(--text-2);
+.app-strip-mark.some {
+  background: var(--work-other);
 }
 
-.app-strip-cell.on .app-strip-mark {
-  background: var(--text-2);
-  animation: fade 200ms var(--ease) both;
-}
-
-/* The app's time on each day of the week. */
-.app-days {
-  display: flex;
-  gap: var(--space-6);
-  height: 76px;
+.app-strip-mark.most {
+  background: var(--btn-primary);
 }
 
 .app-day {
-  flex: 1;
+  flex: 1 1 0;
+  min-width: 0;
+  height: 88px;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: var(--space-6);
-  font: var(--caption);
-  color: var(--text-3);
+  justify-content: flex-end;
+  gap: var(--space-4);
+  white-space: nowrap;
+}
+
+.app-day-ms {
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
 }
 
 .app-day-bar {
-  flex: 1;
   width: 100%;
-  display: flex;
-  align-items: flex-end;
-  border-bottom: 1px solid var(--line);
-}
-
-.app-day-bar > span {
-  width: 100%;
-  border-radius: 3px 3px 0 0;
-  background: var(--text-2);
+  border-radius: var(--space-4);
+  background: var(--work-other);
   transform-origin: bottom;
-  animation: bar-grow 400ms var(--ease) both;
-}
-
-.app-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-12);
-}
-
-/* The app's icon on a raised tile: the picture of the thing this panel is about. */
-.app-tile {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 48px;
-  height: 48px;
-  border-radius: 12px;
-  background: var(--bg-raised);
-  box-shadow:
-    0 0 0 1px var(--line),
-    var(--shadow-lift);
-}
-
-:root[data-theme='dark'] .app-tile {
-  background: var(--sel);
-}
-
-/* Each app's share of the day or week, labeled under it. */
-.app-row-share {
-  display: block;
-  height: 4px;
-  margin: var(--space-4) 0 var(--space-2);
-  border-radius: var(--radius-pill);
-  background: var(--line);
-  overflow: hidden;
-}
-
-.app-row-share > span {
-  display: block;
-  height: 100%;
-  border-radius: inherit;
-  background: var(--text-3);
-  transform-origin: left;
-  animation: share-grow 400ms var(--ease) both;
-}
-
-.app-row[aria-current='true'] .app-row-share {
-  background: var(--line-strong);
-}
-
-.app-row[aria-current='true'] .app-row-share > span {
-  background: var(--text);
-}
-
-/* A fixed column for the time, so every share bar has the same track. */
-.apps-list .app-row-ms {
-  min-width: 56px;
-  text-align: right;
-}
-
-@keyframes share-grow {
-  from {
-    transform: scaleX(0);
-  }
-}
-
-.app-head .grow {
-  min-width: 240px;
-}
-
-.app-name {
-  font: var(--heading);
-  letter-spacing: -0.085px;
-}
-
-.app-line {
-  font: var(--caption);
-  color: var(--text-2);
+  animation: bar-grow 200ms var(--apps-curve) both;
 }
 
 .apps-filter {
   display: flex;
   align-items: center;
   gap: 10px;
-  height: 40px;
+  height: 36px;
   padding: 0 var(--space-12);
-  border: 1px solid var(--line-strong);
+  border: 1px solid var(--line);
   border-radius: var(--radius-md);
-  color: var(--text-3);
+  color: var(--text-2);
 }
 
 .apps-filter:focus-within {
@@ -216,10 +166,44 @@
 
 .apps-filter input {
   flex: 1;
+  min-width: 0;
   border: 0;
   outline: none;
   background: transparent;
   color: var(--text);
+}
+
+.apps-filter input::placeholder {
+  color: var(--text-3);
+}
+
+/* The rows' hover reaches past the card's content edge, so their icons and times line up with everything above. */
+.app-sources {
+  margin: 0 -10px;
+}
+
+.app-sources .source-row {
+  position: relative;
+  height: 52px;
+}
+
+.app-sources .source-main {
+  height: 100%;
+  padding: 0 10px;
+}
+
+.app-sources .source-title {
+  font: var(--label);
+}
+
+/* The menu takes the time's place while the row is pointed at. */
+.app-sources .source-more {
+  position: absolute;
+  right: 0;
+}
+
+.app-sources .source-row:is(:hover, .menu-open, :has(.source-more :focus-visible)) .source-ms {
+  visibility: hidden;
 }
 
 .bars {
@@ -228,7 +212,8 @@
   gap: var(--space-12);
   align-items: end;
   height: 96px;
-  margin: var(--space-4) 0 var(--space-24);
+  flex: none;
+  margin-bottom: var(--space-24);
   max-width: 640px;
 }
 
@@ -254,7 +239,7 @@
   border-radius: var(--space-4);
   background: var(--line-strong);
   transform-origin: bottom;
-  animation: bar-grow 400ms var(--ease) both;
+  animation: bar-grow 200ms var(--apps-curve) both;
   transition: background-color var(--quick) var(--ease);
 }
 

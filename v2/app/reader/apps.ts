@@ -2,7 +2,7 @@
 import { KNOWN_BROWSER_APP_IDS, KNOWN_BROWSER_EXES } from '../../capture/defaults.ts'
 import { basename } from '../../capture/normalize.ts'
 import type { AppDetail, AppsQuery, AppsView } from '../shared/apps.ts'
-import { dateOf, hourStarts, startOf, type Handlers, type Reader } from './queries.ts'
+import { dateOf, HOUR_MS, hourStarts, startOf, type Handlers, type Reader } from './queries.ts'
 
 export function appsView(r: Reader, from: string, days: number): AppsView {
   const now = r.now()
@@ -24,8 +24,8 @@ export function app(r: Reader, id: string, from: string, days: number): AppDetai
   const hi = Math.min(startOf(from, days), r.now())
   const spans = hi > lo ? r.spans(lo, hi).filter((x) => x.app_id === id) : []
   if (spans.length === 0) return null
-  const hours = new Set<number>()
-  for (const x of spans) for (const h of hourStarts(x.s, x.e)) hours.add(new Date(h).setMinutes(0, 0, 0))
+  const hours = new Map<number, number>()
+  for (const x of spans) for (const h of hourStarts(x.s, x.e)) hours.set(h, (hours.get(h) ?? 0) + Math.min(x.e, h + HOUR_MS) - Math.max(x.s, h))
   const perDay: AppDetail['per_day'] = []
   for (let i = 0; i < days; i++) {
     const a = startOf(from, i)
@@ -39,7 +39,7 @@ export function app(r: Reader, id: string, from: string, days: number): AppDetai
   const sources = r.sources(spans, spans).filter((s) => s.title !== s.app.name || s.url !== null)
   return {
     app: { id, name: spans[0]!.app_name, ms: total },
-    hours: [...hours].sort((a, b) => a - b),
+    hours: [...hours].map(([start_ms, ms]) => ({ start_ms, ms })).sort((a, b) => a.start_ms - b.start_ms),
     per_day: perDay,
     // A browser whose pages couldn't be timed shows the ones its history holds.
     sources: browser && sources.length === 0 ? r.visitSources(r.visits(lo, hi).filter((v) => v.app_id === id)) : sources,

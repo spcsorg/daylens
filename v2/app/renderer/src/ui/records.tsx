@@ -89,21 +89,16 @@ export function WeekBlock({ title, length, call, current, start, open, onClick }
   )
 }
 
-/** An app and its time; `share` (0 to 1) draws its part of the whole as a bar under the name, labeled by `detail`. */
-export function AppRow({ app, detail, share, selected, onClick }: { app: AppTime; detail?: string; share?: number; selected?: boolean; onClick: () => void }) {
+/** An app and its time, over a bar of its `share` (0 to 1) of the whole. */
+export function AppRow({ app, share, selected, onClick }: { app: AppTime; share: number; selected: boolean; onClick: () => void }) {
   return (
     <button type="button" className="app-row" aria-current={selected} onClick={onClick}>
-      <AppIcon id={app.id} name={app.name} size={24} />
-      <span className="app-row-text">
-        <span className="app-row-name">{app.name}</span>
-        {share !== undefined && (
-          <span className="app-row-share">
-            <span style={{ width: `${Math.max(2, share * 100)}%` }} />
-          </span>
-        )}
-        {detail && <span className="app-row-detail">{detail}</span>}
-      </span>
+      <AppIcon id={app.id} name={app.name} size={28} />
+      <span className="app-row-name">{app.name}</span>
       <span className="app-row-ms">{duration(app.ms)}</span>
+      <span className="app-row-share">
+        <span style={{ width: `${share * 100}%` }} />
+      </span>
     </button>
   )
 }
@@ -174,7 +169,7 @@ export async function openThing(t: { url: string | null; app_id: string; app_nam
 }
 
 /** A window or page: opens the thing itself; its menu keeps it out or removes it from the day. */
-export function SourceRow({ s, date, sub, range }: { s: Source; date: string; sub?: string; range?: { from: number; to: number; when: string } }) {
+export function SourceRow({ s, date, icon, sub, range }: { s: Source; date: string; icon?: ReactNode; sub?: string; range?: { from: number; to: number; when: string } }) {
   const [menu, setMenu] = useState(false)
   const [remove, setRemove] = useState<RemoveTarget | null>(null)
   const toast = useToast()
@@ -201,7 +196,7 @@ export function SourceRow({ s, date, sub, range }: { s: Source; date: string; su
   return (
     <div className={`source-row${menu ? ' menu-open' : ''}`}>
       <button type="button" className="source-main" onClick={() => void open()}>
-        <AppIcon id={s.app.id} name={s.app.name} size={18} />
+        {icon ?? <AppIcon id={s.app.id} name={s.app.name} size={18} />}
         <span className="source-text">
           <span className="source-title">{s.title}</span>
           <span className="source-where">{where}</span>

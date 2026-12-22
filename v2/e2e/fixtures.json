@@ -42,8 +42,8 @@
     "expect": ["The invoice took 20 minutes and was sent by 1:15. The other 40 went to the memo."]
   },
   "apps": [
-    { "name": "yesterday", "scope": "Day", "back": 1, "title": "Monday, 3 March", "expect": ["8h recorded", "Google Chrome", "Notion", "Zoom", "Q2 budget – Google Sheets", "Spring pricing memo – Google Docs"] },
-    { "name": "last week", "scope": "Week", "back": 1, "title": "24 February – 2 March", "expect": ["37h recorded", "Google Chrome", "Cursor", "Spotify", "Riverside loop – Trailmap"] }
+    { "name": "yesterday", "scope": "Day", "back": 1, "title": "Monday, 3 March", "total": "8h", "expect": ["Google Chrome", "Notion", "Zoom", "Q2 budget – Google Sheets", "Spring pricing memo – Google Docs"] },
+    { "name": "last week", "scope": "Week", "back": 1, "title": "24 February – 2 March", "total": "37h", "expect": ["Google Chrome", "Cursor", "Spotify", "Riverside loop – Trailmap"] }
   ],
   "ask": [
     { "question": "What did I do this morning?", "expect": ["Hacker News and Stripe’s pricing docs", "Weather and Quillmate’s plans", "Answered the Thursday review notes", "Spring pricing memo and Q2 numbers", "Design sync, then the pricing page"] },

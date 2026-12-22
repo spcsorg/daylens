@@ -608,6 +608,21 @@ test('a Windows browser whose pages could not be timed shows in Apps the pages i
   r.close()
 })
 
+test('an app’s hours say how long it was used in each', async () => {
+  resetSeq()
+  const r = rig()
+  r.clock.t = work(r, T0 + 9 * HOUR + 50 * MIN, [[notes, 'Order list', 20], [sheets, 'Flour costs', 5], [notes, 'Order list', 35], [sheets, 'Flour costs', 5]]) + MIN
+  r.storage.start()
+  await r.storage.derivationSettled()
+  const { reader, db } = readOnly(r)
+  assert.deepEqual(apps.app(reader, 'com.example.notes', DAY, 1)!.hours, [
+    { start_ms: T0 + 9 * HOUR, ms: 10 * MIN },
+    { start_ms: T0 + 10 * HOUR, ms: 45 * MIN },
+  ])
+  db.close()
+  r.close()
+})
+
 test('where you left off is what was open before your last break, not what is in front now', async () => {
   resetSeq()
   const r = rig()
