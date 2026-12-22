@@ -436,7 +436,7 @@ export const READ_TOOLS: readonly ReadTool[] = [
   {
     name: 'get_apps',
     title: 'Time per app',
-    description: `Time in each app from \`from\` to \`to\` (local dates, inclusive), as the Apps screen shows it, with the total per day. Give \`app\` (a name such as "Chrome", or an app id) for one app instead: its time per day, the hours it was used in, and the pages, documents and windows used in it, longest first. ${UNTRUSTED}`,
+    description: `Time in each app from \`from\` to \`to\` (local dates, inclusive), as the Apps screen shows it, with the total per day. Give \`app\` (a name such as "Chrome", or an app id) for one app instead: its time per day, the hours it was used in, and the pages, documents and windows used in it, longest first. A \`visit\` is a page from browser history, which has no minutes. ${UNTRUSTED}`,
     inputSchema: { type: 'object', properties: { from: DATE, to: DATE, app: { type: 'string', minLength: 1 } }, required: ['from', 'to'], additionalProperties: false },
     run(args, ctx, mark) {
       const [from, to] = dateSpan(args, ctx.limits.maxDays)
@@ -461,7 +461,7 @@ export const READ_TOOLS: readonly ReadTool[] = [
       shown.app(d.app.id)
       const used = d.sources.slice(0, 50).map((x) => {
         shown.page(x.url)
-        return { kind: x.kind, title: x.title, url: x.url, minutes: minutes(x.ms), first_seen: localIso(x.first_ms), last_seen: localIso(x.last_ms) }
+        return { kind: x.kind, title: x.title, url: x.url, ...(x.kind === 'visit' ? {} : { minutes: minutes(x.ms) }), first_seen: localIso(x.first_ms), last_seen: localIso(x.last_ms) }
       })
       shown.logged(ctx, mark, 'get_apps', from, to)
       return {

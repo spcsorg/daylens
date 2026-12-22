@@ -589,6 +589,25 @@ test('an open hour lists each page once by its title and site, however many addr
   r.close()
 })
 
+test('a Windows browser whose pages could not be timed shows in Apps the pages its history holds', async () => {
+  resetSeq()
+  const r = rig()
+  const id = 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe'
+  const edge = app(id, { name: 'Microsoft Edge', path: id })
+  const visit = (appId: string, title: string) => r.store.insertObservation({ ...page(T0 + 9 * HOUR + MIN, `https://menus.example.com/${title}`, title), source: 'browser_history', kind: 'visit', app_id: appId })
+  visit(id, 'Winter menu')
+  visit('C:\\Program Files\\Mozilla Firefox\\firefox.exe', 'Summer menu')
+  r.clock.t = work(r, T0 + 9 * HOUR, [[edge, '', 20]]) + MIN
+  r.storage.start()
+  await r.storage.derivationSettled()
+  const { reader, db } = readOnly(r)
+  const detail = apps.app(reader, id, DAY, 1)!
+  assert.equal(detail.browser, true)
+  assert.deepEqual(detail.sources.map((s) => [s.kind, s.title]), [['visit', 'Winter menu']])
+  db.close()
+  r.close()
+})
+
 test('where you left off is what was open before your last break, not what is in front now', async () => {
   resetSeq()
   const r = rig()

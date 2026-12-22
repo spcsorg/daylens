@@ -166,7 +166,7 @@ function trustedEntry(app: AppIdentity, appId: string | null, exe: string | null
   return null
 }
 
-function basename(p: string): string {
+export function basename(p: string): string {
   const i = Math.max(p.lastIndexOf('/'), p.lastIndexOf('\\'))
   return (i >= 0 ? p.slice(i + 1) : p).toLowerCase()
 }

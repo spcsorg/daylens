@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import type { AppDetail, AppsView } from '../../../../shared/apps.ts'
 import { useQuery } from '../../lib/api.ts'
-import { addDays, dateKey, dayMonth, duration, hoursList, longDay, parseKey, plainDay, rangeTitle, shortDay, span, weekStart } from '../../lib/format.ts'
+import { addDays, clock, dateKey, dayMonth, duration, hoursList, longDay, parseKey, plainDay, rangeTitle, shortDay, span, weekStart } from '../../lib/format.ts'
 import { CalendarPicker } from '../../ui/CalendarPicker.tsx'
 import { IconButton, Segmented } from '../../ui/controls.tsx'
 import { Icon } from '../../ui/Icon.tsx'
@@ -177,8 +177,9 @@ function Detail({ id, from, days, when, live }: { id: string; from: string; days
   const lo = parseKey(from).getTime()
   const hi = parseKey(addDays(from, days)).getTime()
   const shown = filter ? d.sources.filter((s) => s.title.toLowerCase().includes(filter.toLowerCase()) || (s.url ?? '').toLowerCase().includes(filter.toLowerCase())) : d.sources
+  const kind = { page: 'Page', visit: 'Opened', window: `Window in ${d.app.name}` }
   const sub = (s: AppDetail['sources'][number]) =>
-    days === 1 ? `${s.kind === 'page' ? 'Page' : `Window in ${d.app.name}`} · ${span(s.first_ms, s.last_ms)}` : `${s.kind === 'page' ? 'Page' : `Window in ${d.app.name}`} · ${[...new Set([dateKey(new Date(s.first_ms)), dateKey(new Date(s.last_ms))])].map((k) => shortDay(k)).join(' and ')}`
+    days === 1 ? `${kind[s.kind]} · ${s.kind === 'visit' ? clock(s.first_ms) : span(s.first_ms, s.last_ms)}` : `${kind[s.kind]} · ${[...new Set([dateKey(new Date(s.first_ms)), dateKey(new Date(s.last_ms))])].map((k) => shortDay(k)).join(' and ')}`
   return (
     <div className="app-detail">
       <div className="app-head">

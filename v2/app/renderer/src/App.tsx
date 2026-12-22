@@ -4,7 +4,7 @@ import { act, bridge, query, useQuery, useShell } from './lib/api.ts'
 import { addDays, dateKey } from './lib/format.ts'
 import { Agents } from './screens/agents/Agents.tsx'
 import { Apps, type AppsNav } from './screens/apps/Apps.tsx'
-import { Chat } from './screens/chat/Chat.tsx'
+import { Ask } from './screens/ask/Ask.tsx'
 import { AskPanel } from './screens/ask/AskPanel.tsx'
 import { AssistantRequests } from './screens/assistants/AssistantRequests.tsx'
 import { Onboarding } from './screens/onboarding/Onboarding.tsx'
@@ -246,7 +246,7 @@ function Shell() {
         {screen === 'today' && <Today nav={todayNav} setNav={setTodayNav} shell={shell} rec={rec} onMark={onMark} />}
         {screen === 'apps' && <Apps nav={appsNav} setNav={setAppsNav} firstDay={rec?.first_day ?? null} onMark={onMark} />}
         {screen === 'agents' && <Agents onMark={onMark} />}
-        {screen === 'ask' && <Chat onOpenHour={openHour} draft={askDraft} onMark={onMark} />}
+        {screen === 'ask' && <Ask onOpenHour={openHour} />}
         {screen === 'settings' && <Settings shell={shell} rec={rec} />}
       </main>
       {search && <SearchOverlay onClose={() => setSearch(false)} onOpenHour={openHour} />}
