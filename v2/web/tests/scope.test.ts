@@ -91,4 +91,22 @@ describe("the overview average", () => {
     const o = overview(withoutTime(new Set(reviewers.map((m) => m.id))), owner, week, NOW);
     expect(o.totalSeconds / o.tracked).toBeGreaterThan(o.totalSeconds / o.people);
   });
+
+  it("excludes people with no recorded work regardless of role, but keeps the roster count", () => {
+    const worker = byName("Grace Mukamana").id;
+    const otherTeamWorker = byName("Tomás Herrera").id;
+    const recordedOnly = withoutTime(new Set(t.members.filter((m) => m.id !== worker && m.id !== otherTeamWorker).map((m) => m.id)));
+
+    const firm = overview(recordedOnly, owner, week, NOW);
+    expect(firm.people).toBe(40);
+    expect(firm.totalSeconds).toBeGreaterThan(0);
+    expect(firm.tracked).toBe(2);
+
+    const team = overview(recordedOnly, diane, week, NOW);
+    const own = person(recordedOnly, diane, { ...week, memberId: worker }, NOW);
+    expect(team.people).toBe(26);
+    expect(team.totalSeconds).toBe(own.totals.seconds);
+    expect(team.tracked).toBe(1);
+    expect(team.coverage).toBeCloseTo(own.totals.coverage!, 6);
+  });
 });

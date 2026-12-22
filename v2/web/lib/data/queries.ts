@@ -119,7 +119,8 @@ export function overview(t: Tables, session: Session | null, args: OverviewArgs,
     return args.billable === undefined || p.billable === args.billable;
   };
   const days = datesBetween(args.from, args.to).length;
-  const rows = rollups(t, org.id, args, ids).filter(keep);
+  const scopedRows = rollups(t, org.id, args, ids);
+  const rows = scopedRows.filter(keep);
   const previous = rollups(t, org.id, { from: addDays(args.from, -days), to: addDays(args.from, -1) }, ids).filter(keep);
   const withProject = rows.filter((r) => r.projectId);
 
@@ -153,9 +154,8 @@ export function overview(t: Tables, session: Session | null, args: OverviewArgs,
     })
     .sort((a, b) => a.minutes - b.minutes);
 
-  // Owners and approvers review the firm's time. They count as tracked only when they recorded some, so the average divides by everyone who made the total.
-  const recorded = new Set(rollups(t, org.id, args, ids).filter((r) => r.seconds > 0).map((r) => r.memberId));
-  const tracked = people.filter((m) => (m.role !== "owner" && m.role !== "approver") || recorded.has(m.id));
+  const recorded = new Set(scopedRows.filter((r) => r.seconds > 0).map((r) => r.memberId));
+  const tracked = people.filter((m) => recorded.has(m.id));
 
   let timesheetsNotIn: number | null = null;
   if (isWeek(args)) {
