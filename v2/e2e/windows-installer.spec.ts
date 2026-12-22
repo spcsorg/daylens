@@ -1,5 +1,5 @@
 // A new person's first hour on Windows with the installer people download: installs it, records, edits, asks, quits,
-// logs in, updates and uninstalls. It changes this computer, so it runs only on a disposable one that names the
+// logs in, updates, uninstalls and installs again. It changes this computer, so it runs only on a disposable one that names the
 // installers. The release can't be attached to as a test build is, so its window is driven over the DevTools port.
 import { chromium, expect, test, type Browser, type Page, type TestInfo } from '@playwright/test'
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
@@ -282,4 +282,31 @@ test('uninstalling removes the app and its startup entry, and keeps the record',
   expect(s.shortcuts).toEqual([])
   expect(existsSync(DATA)).toBe(true)
   shot(info, 'uninstalled')
+})
+
+test('installed again, it opens on the record it kept, and at login if it did before', async ({}, info) => {
+  const install = async () => {
+    expect(spawnSync(INSTALLER!, ['/S']).status).toBe(0)
+    start()
+    const page = await attach()
+    const main = page.getByRole('main')
+    await shows(main, ['Wrote up the menu tasting'])
+    await screen(page, 'Settings')
+    await main.getByRole('tab', { name: 'General', exact: true }).click()
+    return { page, atLogin: main.getByRole('switch', { name: 'Open at login' }) }
+  }
+  const on = await install()
+  await expect(on.atLogin).toBeChecked()
+  expect(state().run).toBe(`"${EXE}" --at-login`)
+  await on.page.screenshot({ path: info.outputPath('installed-again.png') })
+  await on.atLogin.click()
+  await expect(on.atLogin).not.toBeChecked()
+  await quit()
+  uninstall()
+  await expect.poll(() => state().installed, { timeout: 60_000 }).toEqual([])
+
+  const off = await install()
+  await expect(off.atLogin).not.toBeChecked()
+  expect(state().run).toBeNull()
+  await quit()
 })
