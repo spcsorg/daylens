@@ -446,6 +446,20 @@ test('a day shows each hour’s longest windows, pages and files, so one call an
   s.close()
 })
 
+test('a page known only from browser history is listed without minutes', () => {
+  const s = setup()
+  const arc = app('company.thebrowser.browser', { name: 'Arc' })
+  s.r.feed(line('session', { state: 'unlocked', snapshot: false }, T0 + 32 * MIN))
+  s.r.feed(focus(arc, '', T0 + 32 * MIN))
+  s.r.feed(focus(arc, '', T0 + 35 * MIN, 'reconcile'))
+  s.r.store.insertObservation({ ...page(T0 + 33 * MIN, 'https://menus.example.com/winter', 'Winter menu'), source: 'browser_history', kind: 'visit', app_id: 'company.thebrowser.browser' })
+  s.r.store.flush()
+  s.r.clock.t = T0 + HOUR
+  const { used } = runReadTool('get_apps', { from: DATE, to: DATE, app: 'Arc' }, s.ctx) as { used: Record<string, unknown>[] }
+  assert.deepEqual(used.map((u) => [u.kind, u.title, 'minutes' in u]), [['visit', 'Winter menu', false]])
+  s.close()
+})
+
 test('time per app over a span, and one app in detail, as the Apps screen shows them', () => {
   const s = setup()
   s.r.clock.t = T0 + 3 * HOUR
