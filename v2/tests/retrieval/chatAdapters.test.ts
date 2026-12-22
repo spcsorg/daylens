@@ -1,0 +1,179 @@
+import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
+import { existsSync, readFileSync } from 'node:fs'
+import path from 'node:path'
+import { test, type TestContext } from 'node:test'
+import type { Outcome, Turn } from '../../retrieval/chat.ts'
+import { askClaude, claudeModels } from '../../retrieval/chatClaude.ts'
+import { CodexChat, codexModels } from '../../retrieval/chatCodex.ts'
+
+type Launched = { args: string[]; cwd: string }
+
+function turn(over: Partial<Turn> = {}) {
+  const seen = { text: '', lookups: [] as unknown[], sent: 0, unsent: 0 }
+  const t: Turn = {
+    system: 'Answer from the record.', message: 'What did I do?', model: 'opus', effort: 'high', signal: new AbortController().signal,
+    tools: [{ name: 'get_status', description: 'Today', inputSchema: { type: 'object', properties: {} } }],
+    lookup: (tool, args) => (seen.lookups.push([tool, args]), 'The bakery.'),
+    onText: (s) => { seen.text += s },
+    sending: () => { seen.sent++ },
+    unsent: () => { seen.unsent++ },
+    ...over,
+  }
+  return { t, seen }
+}
+
+/** A stand-in command that runs `script` in Node with `on(message)` for each line it is sent. */
+const fake = (script: string, launched: Launched[] = []) => (_: string, args: string[], opts: { cwd: string; env: NodeJS.ProcessEnv; windowsHide: boolean }) => {
+  launched.push({ args, cwd: opts.cwd })
+  return spawn(process.execPath, ['-e', `
+    const send = (m) => console.log(JSON.stringify(m))
+    ${script}
+    require('node:readline').createInterface({ input: process.stdin }).on('line', (l) => on(JSON.parse(l))).on('close', () => process.exit())
+  `], opts) as never
+}
+
+const claude = (tail: string, tools = '["mcp__daylens__get_status"]') => `
+  const call = (id, message) => send({ type: 'control_request', request_id: id, request: { subtype: 'mcp_message', server_name: 'daylens', message: { jsonrpc: '2.0', ...message } } })
+  const event = (event) => send({ type: 'stream_event', event })
+  const delta = (text) => event({ type: 'content_block_delta', delta: { type: 'text_delta', text } })
+  const done = (text) => send({ type: 'result', subtype: 'success', result: text, usage: { input_tokens: 5, cache_read_input_tokens: 3, output_tokens: 4 }, modelUsage: { 'claude-opus': {} } })
+  const on = (m) => {
+    if (m.type === 'user') { send({ type: 'system', subtype: 'init', tools: ${tools} }); asked(m.message.content) }
+    if (m.type === 'control_response') replied(m.response.request_id, m.response.response?.mcp_response.result)
+  }
+  let asked = () => {}
+  let replied = () => {}
+  ${tail}
+`
+
+test('Claude Code gets the question on stdin with Daylens’s reads as its only tools, and streams back', async () => {
+  const launched: Launched[] = []
+  const { t, seen } = turn()
+  const out = await askClaude('claude', t, fake(claude(`
+    asked = (q) => { if (q !== 'What did I do?') process.exit(3); call('list', { id: 1, method: 'tools/list' }) }
+    replied = (id, r) => {
+      if (id === 'list') { if (r.tools.length !== 1 || !r.tools[0].annotations.readOnlyHint) process.exit(4); call('use', { id: 2, method: 'tools/call', params: { name: 'get_status', arguments: { a: 1 } } }) }
+      if (id === 'use') { delta('You were at '); delta('the bakery.'); done(r.content[0].text) }
+    }`), launched))
+  assert.deepEqual(out, { state: 'answered', text: 'The bakery.', usage: { model: 'claude-opus', input: 8, output: 4 } })
+  assert.equal(seen.text, 'You were at the bakery.')
+  assert.deepEqual(seen.lookups, [['get_status', { a: 1 }]])
+  assert.equal(seen.sent, 1)
+  const { args, cwd } = launched[0]!
+  const after = (flag: string) => args[args.indexOf(flag) + 1]
+  for (const flag of ['--safe-mode', '--strict-mcp-config', '--no-session-persistence', '--disable-slash-commands']) assert.ok(args.includes(flag), flag)
+  assert.deepEqual([after('--tools'), after('--setting-sources'), after('--permission-mode'), after('--allowedTools'), after('--model'), after('--effort')], ['', '', 'dontAsk', 'mcp__daylens__get_status', 'opus', 'high'])
+  assert.deepEqual(JSON.parse(after('--mcp-config')!), { mcpServers: { daylens: { type: 'sdk', name: 'daylens' } } })
+  assert.ok(!args.join(' ').includes('What did I do'), 'the question is never on the command line')
+  assert.ok(!args.join(' ').includes('Answer from the record'))
+  assert.equal(existsSync(cwd), false)
+})
+
+test('Claude Code with any other tool is stopped before it can use it', async () => {
+  for (const script of [claude('', '["mcp__daylens__get_status", "Bash"]'), claude(`asked = () => event({ type: 'content_block_start', content_block: { type: 'tool_use', name: 'Bash' } })`)]) {
+    assert.deepEqual(await askClaude('claude', turn().t, fake(script)), { state: 'not_isolated' })
+  }
+})
+
+test('Claude Code says when its limit resets, that it is signed out or that it failed', async () => {
+  const result = (text: string) => `send({ type: 'result', is_error: true, subtype: 'success', result: ${JSON.stringify(text)} })`
+  const cases: [string, Outcome][] = [
+    [`send({ type: 'rate_limit_event', rate_limit_info: { status: 'rejected', resetsAt: 1800000000 } }); ${result('You’ve hit your limit')}`, { state: 'limit', resets_ms: 1_800_000_000_000 }],
+    [result('You’ve hit your usage limit · resets 4pm'), { state: 'limit', resets_ms: null }],
+    [result('Not logged in · Please run /login'), { state: 'signed_out' }],
+    [result('Something else'), { state: 'failed' }],
+    ['process.exit(1)', { state: 'failed' }],
+    [`console.log('not json')`, { state: 'failed' }],
+  ]
+  for (const [script, expected] of cases) assert.deepEqual(await askClaude('claude', turn().t, fake(claude(`asked = () => { ${script} }`))), expected)
+  const { t, seen } = turn()
+  assert.deepEqual(await askClaude('missing-daylens-test-binary', t), { state: 'not_installed' })
+  assert.equal(seen.unsent, 1)
+})
+
+test('stopping Claude Code ends its process', async () => {
+  const stop = new AbortController()
+  const { t } = turn({ signal: stop.signal, onText: () => stop.abort() })
+  assert.deepEqual(await askClaude('claude', t, fake(claude(`asked = () => { delta('You'); setInterval(() => {}, 1000) }`))), { state: 'stopped' })
+})
+
+test('Claude Code’s models are the current ones it lists', async () => {
+  const model = (value: string, displayName: string, more = {}) => ({ value, displayName, resolvedModel: `m-${displayName}`, supportedEffortLevels: ['low', 'high'], ...more })
+  const list = [model('default', 'Big 2'), model('big', 'Big 2'), model('small', 'Small 2', { supportedEffortLevels: undefined }), model('big-1', 'Big 1', { overflow: true })]
+  const models = await claudeModels('claude', fake(`const on = (m) => { if (m.request.subtype === 'initialize') send({ type: 'control_response', response: { response: { models: ${JSON.stringify(list)} } } }) }`))
+  assert.deepEqual(models, [{ id: 'big', name: 'Big 2', efforts: ['low', 'high'], is_default: true }, { id: 'small', name: 'Small 2', efforts: [], is_default: false }])
+  await assert.rejects(claudeModels('claude', fake('process.exit(1)')), /did not list/)
+})
+
+const codex = (tail: string, over: { account?: string; sources?: string } = {}) => `
+  const note = (method, params) => send({ method, params: { threadId: 't', ...params } })
+  const end = (turn) => note('turn/completed', { turn })
+  const on = (m) => {
+    const reply = (result) => send({ id: m.id, result })
+    const p = m.params
+    if (m.method === 'initialize') reply({})
+    if (m.method === 'account/read') reply({ account: { type: '${over.account ?? 'chatgpt'}' } })
+    if (m.method === 'model/list') reply({ data: [{ id: 'gpt-a', displayName: 'GPT A', isDefault: true, supportedReasoningEfforts: [{ reasoningEffort: 'low' }, { reasoningEffort: 'high' }] }] })
+    if (m.method === 'account/rateLimits/read') reply({ rateLimits: { primary: { usedPercent: 100, resetsAt: 1800000000 }, secondary: { usedPercent: 40, resetsAt: 1900000000 } } })
+    if (m.method === 'thread/start') {
+      if (!p.ephemeral || p.sandbox !== 'read-only' || p.approvalPolicy !== 'never' || p.environments.length || p.dynamicTools.length !== 1 || p.dynamicTools[0].name !== 'get_status' || p.baseInstructions !== 'Answer from the record.') process.exit(2)
+      reply({ thread: { id: 't', ephemeral: true }, instructionSources: ${over.sources ?? '[]'} })
+    }
+    if (m.method === 'turn/start') { if (p.effort !== 'high') process.exit(3); reply({ turn: { id: 'turn' } }); asked(p.input[0].text) }
+    if (m.method === 'turn/interrupt') reply({})
+    if (m.method === undefined) replied(m)
+  }
+  let asked = () => {}
+  let replied = () => {}
+  ${tail}
+`
+
+function server(t: TestContext, script: string, launched: Launched[] = []) {
+  const s = new CodexChat('codex', [{ id: 'gpt-a', name: 'GPT A', efforts: ['low', 'high'], is_default: true }], fake(script, launched))
+  t.after(() => s.close())
+  return s
+}
+
+test('Codex gets Daylens’s reads as its only tools, and what it said before a lookup is not the answer', async (c) => {
+  const launched: Launched[] = []
+  const { t, seen } = turn({ model: 'gpt-a' })
+  const s = server(c, codex(`
+    asked = (q) => { if (q !== 'What did I do?') process.exit(4); note('item/started', { item: { type: 'reasoning' } }); note('item/agentMessage/delta', { delta: 'Looking.' }); send({ id: 90, method: 'item/tool/call', params: { threadId: 't', tool: 'get_status', arguments: { a: 1 } } }) }
+    replied = (m) => { note('thread/tokenUsage/updated', { tokenUsage: { total: { inputTokens: 9, outputTokens: 2 } } }); note('item/agentMessage/delta', { delta: m.result.contentItems[0].text }); end({ status: 'completed' }) }`), launched)
+  assert.deepEqual(await s.ask(t), { state: 'answered', text: 'The bakery.', usage: { model: 'gpt-a', input: 9, output: 2 } })
+  assert.deepEqual(seen.lookups, [['get_status', { a: 1 }]])
+  assert.equal(seen.sent, 1)
+  const args = launched[0]!.args
+  for (const off of ['shell_tool', 'unified_exec', 'hooks', 'plugins', 'apps', 'multi_agent', 'browser_use']) assert.equal(args[args.indexOf(off) - 1], '--disable')
+  const listed = JSON.parse(readFileSync(path.join(launched[0]!.cwd, 'model.json'), 'utf8')) as { models: { slug: string; shell_type: string; apply_patch_tool_type: null }[] }
+  assert.deepEqual(listed.models.map((m) => [m.slug, m.shell_type, m.apply_patch_tool_type]), [['gpt-a', 'disabled', null]])
+})
+
+test('Codex that is signed out, not isolated, at its limit or broken says so, and nothing is sent before that is known', async (c) => {
+  const cases: [string, Outcome, number][] = [
+    [codex('', { account: 'apiKey' }), { state: 'signed_out' }, 0],
+    [codex('', { sources: '["AGENTS.md"]' }), { state: 'not_isolated' }, 0],
+    [codex(`asked = () => note('item/started', { item: { type: 'commandExecution' } })`), { state: 'not_isolated' }, 1],
+    [codex(`asked = () => end({ status: 'failed', error: { message: 'x', codexErrorInfo: 'usageLimitExceeded' } })`), { state: 'limit', resets_ms: 1_800_000_000_000 }, 1],
+    [codex(`asked = () => end({ status: 'failed', error: { message: 'x', codexErrorInfo: 'unauthorized' } })`), { state: 'signed_out' }, 1],
+    [codex(`asked = () => end({ status: 'failed', error: { message: 'x' } })`), { state: 'failed' }, 1],
+    [codex('asked = () => process.exit(1)'), { state: 'failed' }, 1],
+  ]
+  for (const [script, expected, sent] of cases) {
+    const { t, seen } = turn({ model: 'gpt-a' })
+    assert.deepEqual(await server(c, script).ask(t), expected)
+    assert.equal(seen.sent, sent, JSON.stringify(expected))
+  }
+})
+
+test('stopping Codex interrupts the turn and leaves its server for the next question', async (c) => {
+  const s = server(c, codex(`asked = (q) => { note('item/agentMessage/delta', { delta: 'You' }); if (q !== 'wait') end({ status: 'completed' }) }`))
+  const stop = new AbortController()
+  assert.deepEqual(await s.ask(turn({ model: 'gpt-a', message: 'wait', signal: stop.signal, onText: () => stop.abort() }).t), { state: 'stopped' })
+  assert.equal((await s.ask(turn({ model: 'gpt-a' }).t)).state, 'answered')
+})
+
+test('Codex’s models are the ones it lists', async () => {
+  assert.deepEqual(await codexModels('codex', fake(codex(''))), [{ id: 'gpt-a', name: 'GPT A', efforts: ['low', 'high'], is_default: true }])
+})

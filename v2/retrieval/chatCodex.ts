@@ -1,0 +1,101 @@
+// Chat through the person's own Codex: its app server, with Daylens's reads as the only tools a thread has.
+import type { ChatModel } from '../app/shared/chat.ts'
+import { QUOTA } from '../engine/backends.ts'
+import type { Outcome, Turn } from './chat.ts'
+import { catalog, CodexServer, launchCodex, type Launch, type Notice } from './codex.ts'
+
+const IDLE_MS = 300_000
+// The most of one lookup it passes to the model, in tokens: a month of days fits.
+const MAX_OUTPUT = 60_000
+// The items a turn made only of words and Daylens's reads has.
+const EXPECTED = new Set(['userMessage', 'agentMessage', 'reasoning', 'dynamicToolCall'])
+
+export async function codexModels(command: string, launch: Launch = launchCodex): Promise<ChatModel[]> {
+  const server = new CodexServer(command, launch, null)
+  try {
+    return (await server.listModels()).map((m) => ({ id: m.id, name: m.displayName, efforts: m.supportedReasoningEfforts.map((e) => e.reasoningEffort), is_default: m.isDefault }))
+  } finally {
+    server.close()
+  }
+}
+
+export class CodexChat extends CodexServer {
+  constructor(command: string, models: readonly ChatModel[], launch: Launch = launchCodex) {
+    super(command, launch, catalog(models, MAX_OUTPUT))
+  }
+
+  async ask(turn: Turn): Promise<Outcome> {
+    let threadId = ''
+    try {
+      turn.signal.throwIfAborted()
+      if (!(await this.account()).signedIn) return { state: 'signed_out' }
+      const started = await this.rpc('thread/start', {
+        cwd: this.cwd, ephemeral: true, model: turn.model, modelProvider: 'openai', approvalPolicy: 'never', sandbox: 'read-only', environments: [],
+        baseInstructions: turn.system, dynamicTools: turn.tools.map((t) => ({ type: 'function', ...t })),
+      })
+      threadId = started.thread?.id ?? ''
+      if (!threadId || !started.thread?.ephemeral || started.instructionSources?.length !== 0) return { state: 'not_isolated' }
+      turn.signal.throwIfAborted()
+      return await this.run(turn, threadId)
+    } catch (err) {
+      if (turn.signal.aborted) return { state: 'stopped' }
+      return { state: err instanceof Error && err.message === 'Codex configuration not isolated' ? 'not_isolated' : 'failed' }
+    } finally {
+      this.turns.delete(threadId)
+      this.tools.delete(threadId)
+      if (threadId) void this.rpc('thread/unsubscribe', { threadId }).catch(() => {})
+    }
+  }
+
+  private async run(turn: Turn, threadId: string): Promise<Outcome> {
+    const ended = Promise.withResolvers<Outcome | { state: 'limit_reached' }>()
+    const stop = () => ended.resolve({ state: 'stopped' })
+    turn.signal.addEventListener('abort', stop, { once: true })
+    const idle = setTimeout(() => ended.resolve({ state: 'failed' }), IDLE_MS)
+    let turnId: string | undefined
+    let text = ''
+    let usage: { model: string; input: number; output: number } | undefined
+    this.tools.set(threadId, (tool, args) => {
+      idle.refresh()
+      text = ''
+      return turn.lookup(tool, args)
+    })
+    this.turns.set(threadId, (method: string, p: Notice) => {
+      idle.refresh()
+      turnId ??= p.turnId
+      if (method === 'item/agentMessage/delta' && p.delta) {
+        text += p.delta
+        turn.onText(p.delta)
+      } else if (method === 'item/started' && p.item && !EXPECTED.has(p.item.type)) ended.resolve({ state: 'not_isolated' })
+      else if (method === 'thread/tokenUsage/updated' && p.tokenUsage) usage = { model: turn.model, input: p.tokenUsage.total.inputTokens, output: p.tokenUsage.total.outputTokens }
+      else if (method === 'closed') ended.resolve({ state: 'failed' })
+      else if (method === 'turn/completed') {
+        const { status, error } = p.turn ?? {}
+        if (status === 'completed' && text) ended.resolve({ state: 'answered', text, usage })
+        else if (error?.codexErrorInfo === 'unauthorized' || /not (?:signed|logged) in|sign in again|token has expired|unauthorized/i.test(error?.message ?? '')) ended.resolve({ state: 'signed_out' })
+        else if (error?.codexErrorInfo === 'usageLimitExceeded' || QUOTA.test(error?.message ?? '')) ended.resolve({ state: 'limit_reached' })
+        else ended.resolve({ state: 'failed' })
+      }
+    })
+    try {
+      turn.sending()
+      const begun = await this.rpc('turn/start', { threadId, input: [{ type: 'text', text: turn.message, text_elements: [] }], ...(turn.effort ? { effort: turn.effort } : {}) })
+      turnId = begun.turn?.id ?? turnId
+      const out = await ended.promise
+      if (out.state === 'limit_reached') return { state: 'limit', resets_ms: await this.resets() }
+      // Still going: a stop, or something it should not have. The server is shared, so if it won't stop it goes.
+      if (out.state !== 'answered' && turnId) await this.rpc('turn/interrupt', { threadId, turnId }).catch(() => this.close())
+      return out
+    } finally {
+      clearTimeout(idle)
+      turn.signal.removeEventListener('abort', stop)
+    }
+  }
+
+  /** When the used-up limit that resets last does. */
+  private async resets(): Promise<number | null> {
+    const { rateLimits } = await this.rpc('account/rateLimits/read', {}).catch(() => ({ rateLimits: undefined }))
+    const full = [rateLimits?.primary, rateLimits?.secondary].flatMap((w) => (w && w.usedPercent >= 100 && w.resetsAt ? [w.resetsAt * 1000] : []))
+    return full.length ? Math.max(...full) : null
+  }
+}

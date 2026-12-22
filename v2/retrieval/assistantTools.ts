@@ -34,6 +34,8 @@ export interface ToolContext {
   assistant: string
   limits: ToolLimits
   now?: () => number
+  // Leaves out what Daylens's own AI wrote, for Chat: only the record and the person's corrections are evidence.
+  factsOnly?: boolean
 }
 
 /** A call the tool cannot answer as asked: the message goes back to the assistant as it is. */
@@ -96,10 +98,21 @@ const NOT_RUNNING_AFTER_MS = 10 * 60_000
 /** The screens' reads on the same connection and clock, for what the tools show as the screens do. */
 const screens = (ctx: ToolContext) => new ScreenReader(ctx.reader.db, ctx.now)
 
+const TEXT_FIELDS = ['title', 'summary', 'detail', 'outcome', 'suggestion'] as const
+
+/** The hour's text as this assistant may see it: with factsOnly, just the fields the person corrected. */
+function said<T extends HourView>(ctx: ToolContext, h: T): T {
+  if (!ctx.factsOnly || !h.hour) return h
+  const hour = { ...h.hour }
+  for (const f of TEXT_FIELDS) if (!hour.corrected.includes(f)) hour[f] = null
+  if (hour.corrected.length === 0) hour.status = 'facts'
+  return { ...h, hour }
+}
+
 /** Hours in [from, to) as the reader gives them, from the first that starts inside the retention period. */
 function keptHours(ctx: ToolContext, from: number, to: number): HourView[] {
   const cutoff = screens(ctx).cutoff()
-  return ctx.reader.hours(cutoff === null ? from : Math.max(from, cutoff), to).filter((h) => cutoff === null || h.start_wall_ms >= cutoff)
+  return ctx.reader.hours(cutoff === null ? from : Math.max(from, cutoff), to).filter((h) => cutoff === null || h.start_wall_ms >= cutoff).map((h) => said(ctx, h))
 }
 
 /** The app an assistant named, by id or name, among those used in the span. */
@@ -306,7 +319,8 @@ export const READ_TOOLS: readonly ReadTool[] = [
         start = d.getTime()
       }
       const cutoff = screens(ctx).cutoff()
-      const h = cutoff !== null && start < cutoff ? null : ctx.reader.hourAt(start)
+      const found = cutoff !== null && start < cutoff ? null : ctx.reader.hourAt(start)
+      const h = found && said(ctx, found)
       const shown = new Shown()
       if (!h) {
         shown.logged(ctx, mark, 'get_hour', start, start + HOUR_MS)
@@ -324,7 +338,7 @@ export const READ_TOOLS: readonly ReadTool[] = [
           return { kind: s.kind, app: s.app_name ?? s.app_id, title: s.title, url: s.url, file: s.file, minutes: minutes(s.ms), first_seen: localIso(s.first_wall_ms), last_seen: localIso(s.last_wall_ms) }
         }),
         agent_work: agentSessions(ctx.reader, h.start_wall_ms, h.end_wall_ms, shown, (ctx.now ?? Date.now)(), cutoff ?? undefined),
-        threads: h.hour ? threadsFor(ctx.reader, h.hour.id) : [],
+        threads: h.hour && !ctx.factsOnly ? threadsFor(ctx.reader, h.hour.id) : [],
         note: UNTRUSTED,
       }
       shown.logged(ctx, mark, 'get_hour', h.start_wall_ms, h.end_wall_ms)
@@ -367,11 +381,12 @@ export const READ_TOOLS: readonly ReadTool[] = [
         pages: r.pages.map(item),
         files: r.files.map(item),
         windows: r.windows.map(item),
-        hours: r.hours.map((h) => {
+        hours: r.hours.filter((h) => !ctx.factsOnly || h.corrected.length > 0).map((h) => {
           shown.hour(h.hour_id)
           first = Math.min(first, h.start_wall_ms)
           last = Math.max(last, h.end_wall_ms)
-          return { hour_id: h.hour_id, start: localIso(h.start_wall_ms), end: localIso(h.end_wall_ms), status: h.status, title: h.title, summary: h.summary, edited_fields: h.corrected, open: openOf(h.open) }
+          const own = (f: (typeof TEXT_FIELDS)[number], text: string | null) => (ctx.factsOnly && !h.corrected.includes(f) ? null : text)
+          return { hour_id: h.hour_id, start: localIso(h.start_wall_ms), end: localIso(h.end_wall_ms), status: h.status, title: own('title', h.title), summary: own('summary', h.summary), edited_fields: h.corrected, open: openOf(h.open) }
         }),
         ...(r.looser ? { looser_matches: 'No entry has every word of the query; these have some of them.' } : {}),
         note: UNTRUSTED,

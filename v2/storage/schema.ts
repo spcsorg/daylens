@@ -452,6 +452,51 @@ const aiSends: Migration = {
     `),
 }
 
+const chats: Migration = {
+  name: 'chats',
+  // Conversations in Chat, kept until the person deletes them. An answer is linked to every read of the record it
+  // rests on, so whatever takes a read away (a deletion, retention) takes the question and answer with it.
+  // AUTOINCREMENT, so a later question never takes the id a deleted one was sent under.
+  up: (db) =>
+    db.exec(`
+      CREATE TABLE chats (id INTEGER PRIMARY KEY AUTOINCREMENT);
+      CREATE TABLE chat_exchanges (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        chat_id INTEGER NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
+        question TEXT NOT NULL,
+        asked_wall_ms INTEGER NOT NULL,
+        harness TEXT NOT NULL,
+        model TEXT NOT NULL,
+        effort TEXT,
+        state TEXT NOT NULL DEFAULT 'answering',
+        answer TEXT,
+        sources TEXT NOT NULL DEFAULT '[]',
+        worked_ms INTEGER,
+        resets_wall_ms INTEGER,
+        outdated INTEGER NOT NULL DEFAULT 0
+      );
+      CREATE INDEX chat_exchanges_chat ON chat_exchanges(chat_id);
+      CREATE TABLE chat_reads (
+        exchange_id INTEGER NOT NULL REFERENCES chat_exchanges(id) ON DELETE CASCADE,
+        read_id INTEGER NOT NULL REFERENCES assistant_reads(id) ON DELETE CASCADE,
+        PRIMARY KEY (exchange_id, read_id)
+      ) WITHOUT ROWID;
+      CREATE INDEX chat_reads_read ON chat_reads(read_id);
+      CREATE TRIGGER chat_read_deleted BEFORE DELETE ON assistant_reads BEGIN
+        DELETE FROM chat_exchanges WHERE id IN (SELECT exchange_id FROM chat_reads WHERE read_id = OLD.id);
+      END;
+      CREATE TRIGGER chat_emptied AFTER DELETE ON chat_exchanges BEGIN
+        DELETE FROM chats WHERE id = OLD.chat_id AND NOT EXISTS (SELECT 1 FROM chat_exchanges WHERE chat_id = OLD.chat_id);
+      END;
+      ${['corrected AFTER INSERT', 'correction_undone AFTER UPDATE OF undone_wall_ms'].map((when) => `
+      CREATE TRIGGER chat_${when} ON corrections BEGIN
+        UPDATE chat_exchanges SET outdated = 1 WHERE answer IS NOT NULL AND id IN (
+          SELECT c.exchange_id FROM hours h JOIN assistant_reads r ON r.from_wall_ms < h.end_wall_ms AND r.to_wall_ms > h.start_wall_ms
+          JOIN chat_reads c ON c.read_id = r.id WHERE h.id = NEW.hour_id);
+      END;`).join('')}
+    `),
+}
+
 export const STORAGE_MIGRATIONS: readonly Migration[] = [
   changeLogMigration,
   intervals,
@@ -489,4 +534,5 @@ export const STORAGE_MIGRATIONS: readonly Migration[] = [
   // Older grouped edits copied both fields, so neither can be assumed to be the person's words.
   { name: 'hour_edit_fields', up: (db) => db.exec('ALTER TABLE corrections ADD COLUMN field_edited INTEGER NOT NULL DEFAULT 0') },
   aiSends,
+  chats,
 ]

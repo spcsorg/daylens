@@ -114,6 +114,17 @@ Ask answers questions about any day from the same record.
 - With no AI, or at the free limit, Ask still searches and shows matching results. A question about a time whose words match nothing ("What did I do this morning?", "What happened yesterday?") shows every hour of that time instead, as Today shows them: by its written title, else its first page for an hour known only from browser history, else its apps, and nothing past the retention period.
 - The usage counter appears only when the user is close to their limit.
 
+## Chat
+
+**The engine is built; the screens are not.** Chat will replace Ask in the personal app. It is a front end for the Claude Code or Codex already on the computer, with the person’s own sign-in. Daylens gives it the record to look things up in and nothing else.
+
+- The person picks the AI, model and effort beside the question. The lists are what each command offers that account now, so Daylens never names a model of its own. Switching mid-conversation carries the conversation over.
+- Each lookup shows as it happens, then the words as they arrive. The last question can be stopped, which keeps what was written, and asked again in its place, with another model if they like.
+- An answer cites the page, file, hour or agent session it rests on, numbered in order. A citation to anything the AI didn’t look up is dropped.
+- When an AI is at its limit, signed out, not installed or can’t be kept apart from its own settings, Chat says which, and when the limit resets if the AI said. The question stays, ready to ask again. With No AI chosen, nothing is sent.
+- Conversations are listed by day and can be deleted. Correcting an hour marks the answers that looked at it as out of date.
+- Answers follow [How Daylens talks](#how-daylens-talks).
+
 ## Apps
 
 - Day and week views.

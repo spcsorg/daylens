@@ -33,10 +33,12 @@ export function startAi(choice: AiProvider | undefined, fn: () => void): void {
 
 export function aiConnection() {
   const { revision, key, claude, codex } = route
-  if (!codex) return { message: { revision, key, claude }, ports: [] }
+  // Chat runs the AI picked beside its question, whichever is chosen here, unless that is No AI.
+  const off = selected === 'none'
+  if (!codex) return { message: { revision, key, claude, off }, ports: [] }
   const { port1, port2 } = new MessageChannelMain()
   serveCodex(port1, codex)
-  return { message: { revision, key: null }, ports: [port2] }
+  return { message: { revision, key: null, off }, ports: [port2] }
 }
 
 function savedKey(): string | null {

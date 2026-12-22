@@ -21,7 +21,7 @@ const args = [
   '-c', 'skills.include_instructions=false', '-c', 'include_apps_instructions=false', '-c', 'include_collaboration_mode_instructions=false',
   ...disable.flatMap((feature) => ['--disable', feature]),
 ]
-type Launch = (command: string, args: string[], opts: { cwd: string; env: NodeJS.ProcessEnv; windowsHide: boolean }) => ChildProcessWithoutNullStreams
+export type Launch = (command: string, args: string[], opts: { cwd: string; env: NodeJS.ProcessEnv; windowsHide: boolean }) => ChildProcessWithoutNullStreams
 
 const files = ['config.toml', 'AGENTS.override.md', 'AGENTS.md']
 const profile = `(version 1)(allow default)(deny file-read* file-write* file-test-existence (with errno ENOENT)
@@ -38,13 +38,13 @@ export const launchCodex: Launch = (command, argv, opts) => {
 }
 
 // The server registers apply_patch and clock from model metadata even with shell and agent features disabled.
-const catalog = JSON.stringify({ models: [{
-  slug: CODEX_MODEL, display_name: CODEX_MODEL, visibility: 'list', priority: 1, supported_in_api: true,
-  supported_reasoning_levels: [{ effort: 'low', description: 'Low' }], default_reasoning_level: 'low',
-  support_verbosity: false, truncation_policy: { mode: 'tokens', limit: 10000 },
+export const catalog = (models: readonly { id: string; efforts: string[] }[], outputTokens = 10_000) => JSON.stringify({ models: models.map(({ id, efforts }, i) => ({
+  slug: id, display_name: id, visibility: 'list', priority: i + 1, supported_in_api: true,
+  supported_reasoning_levels: efforts.map((effort) => ({ effort, description: effort })), default_reasoning_level: efforts[0],
+  support_verbosity: false, truncation_policy: { mode: 'tokens', limit: outputTokens },
   shell_type: 'disabled', apply_patch_tool_type: null, tool_mode: 'direct', experimental_supported_tools: [],
   node_repl_disabled: true, use_responses_lite: true, base_instructions: 'Answer only from the supplied record.',
-}] })
+})) })
 
 const answerInstructions = [
   'Return only the requested JSON. Follow the record and citation rules in the base instructions.',
@@ -60,29 +60,38 @@ type Reply = {
   turn?: { id: string }
   model?: string
   instructionSources?: string[]
+  data?: CodexModel[]
+  rateLimits?: { primary: RateWindow | null; secondary: RateWindow | null }
 }
-type Notice = {
+export type CodexModel = { id: string; displayName: string; isDefault: boolean; supportedReasoningEfforts: { reasoningEffort: string }[] }
+type RateWindow = { usedPercent: number; resetsAt: number | null }
+export type Notice = {
   threadId: string
   turnId?: string
   delta?: string
   item?: { type: string; text?: string }
-  turn?: { status: string; error?: { message?: string; codexErrorInfo?: string } }
+  turn?: { status: string; error?: { message?: string; codexErrorInfo?: unknown } }
   tokenUsage?: { total: { inputTokens: number; cachedInputTokens: number; outputTokens: number; reasoningOutputTokens: number } }
 }
 
 export class CodexServer {
   private readonly command: string
   private readonly launch: Launch
+  // The only models it knows, with every tool of their own taken out; null leaves Codex its list, to read it.
+  private readonly models: string | null
   private child?: ChildProcessWithoutNullStreams
   private ready?: Promise<void>
-  private cwd = ''
+  protected cwd = ''
   private next = 0
   private pending = new Map<number, (result?: Reply) => void>()
-  private turns = new Map<string, (method: string, params: Notice) => void>()
+  // What a thread's own tools do, for a thread given any.
+  protected tools = new Map<string, (tool: string, args: Record<string, unknown>) => string>()
+  protected turns = new Map<string, (method: string, params: Notice) => void>()
 
-  constructor(command: string, launch: Launch = launchCodex) {
+  constructor(command: string, launch: Launch = launchCodex, models: string | null = catalog([{ id: CODEX_MODEL, efforts: ['low'] }])) {
     this.command = command
     this.launch = launch
+    this.models = models
   }
 
   close(): void {
@@ -98,10 +107,13 @@ export class CodexServer {
     const cwd = this.cwd = mkdtempSync(path.join(os.tmpdir(), 'daylens-'))
     let child: ChildProcessWithoutNullStreams
     try {
-      const file = path.join(cwd, 'model.json')
-      writeFileSync(file, catalog)
-      const quoted = JSON.stringify(file).replace(/[&|<>^%!]/g, (c) => `\\u00${c.charCodeAt(0).toString(16)}`)
-      child = this.child = this.launch(this.command, [...args, '-c', `model_catalog_json=${quoted}`], { cwd, env: cliEnv(), windowsHide: true })
+      const only: string[] = []
+      if (this.models !== null) {
+        const file = path.join(cwd, 'model.json')
+        writeFileSync(file, this.models)
+        only.push('-c', `model_catalog_json=${JSON.stringify(file).replace(/[&|<>^%!]/g, (c) => `\\u00${c.charCodeAt(0).toString(16)}`)}`)
+      }
+      child = this.child = this.launch(this.command, [...args, ...only], { cwd, env: cliEnv(), windowsHide: true })
     } catch (error) {
       rmSync(cwd, { recursive: true, force: true })
       throw error
@@ -118,7 +130,10 @@ export class CodexServer {
       if (child !== this.child) return
       try {
         const m = JSON.parse(line)
-        if (m.method && m.id != null) {
+        const tool = m.method === 'item/tool/call' && this.tools.get(m.params?.threadId)
+        if (tool) {
+          child.stdin.write(JSON.stringify({ id: m.id, result: { contentItems: [{ type: 'inputText', text: tool(m.params.tool, m.params.arguments ?? {}) }], success: true } }) + '\n')
+        } else if (m.method && m.id != null) {
           child.stdin.write(JSON.stringify({ id: m.id, error: { code: -32601, message: 'No tools available' } }) + '\n')
         } else if (m.id != null) this.pending.get(m.id)?.(m.result)
         else this.turns.get(m.params?.threadId)?.(m.method, m.params)
@@ -130,7 +145,7 @@ export class CodexServer {
     child.stdin.write('{"method":"initialized"}\n')
   }
 
-  private rpc(method: string, params: object): Promise<Reply> {
+  protected rpc(method: string, params: object): Promise<Reply> {
     const child = this.child
     if (!child) return Promise.reject(new Error('Codex stopped'))
     return new Promise((resolve, reject) => {
@@ -146,8 +161,17 @@ export class CodexServer {
     })
   }
 
+  async listModels(): Promise<CodexModel[]> {
+    await this.started()
+    return (await this.rpc('model/list', {})).data ?? []
+  }
+
+  private started(): Promise<void> {
+    return (this.ready ??= this.start().catch((error) => { this.close(); throw error }))
+  }
+
   async account() {
-    await (this.ready ??= this.start().catch((error) => { this.close(); throw error }))
+    await this.started()
     const { account } = await this.rpc('account/read', { refreshToken: false })
     return { signedIn: account?.type === 'chatgpt', plan: account?.type === 'chatgpt' ? account.planType ?? null : null }
   }

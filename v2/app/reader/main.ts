@@ -10,11 +10,13 @@ import { openReadOnly, Reader as RetrievalReader } from '../../retrieval/reader.
 import { ChangeWatcher } from '../../storage/changes.ts'
 import { SyncQueue } from '../main/syncQueue.ts'
 import { productEvents, type Project } from '../shared/productEvents.ts'
+import type { ChatQuery } from '../shared/chat.ts'
 import type { Query, ReaderEvent } from '../shared/types.ts'
 import { agents, shipped } from './agents.ts'
 import { answer, openLog, setModel } from './ask.ts'
 import { apps } from './apps.ts'
 import { assistants } from './assistants.ts'
+import { ChatHost, isChat } from './chat.ts'
 import { Reader, type Handlers, type Sources } from './queries.ts'
 import { search } from './search.ts'
 import { settings } from './settings.ts'
@@ -22,7 +24,7 @@ import { ReaderSync, type SyncRequest } from './sync.ts'
 import { today } from './today.ts'
 
 type Init = { type: 'init'; dataDir: string; analytics?: Project }
-type Parent = Init | { type: 'activity' } | { type: 'port' } | { type: 'ai'; revision: number; key: string | null; claude?: string } | SyncRequest
+type Parent = Init | { type: 'activity' } | { type: 'port' } | { type: 'ai'; revision: number; key: string | null; off: boolean; claude?: string } | SyncRequest
 
 let track = productEvents('desktop')
 let reader: Reader | null = null
@@ -32,6 +34,8 @@ let file: string | null = null
 let watcher: ChangeWatcher | null = null
 let queue: SyncQueue | null = null
 let sync: ReaderSync | null = null
+let chat: ChatHost | null = null
+let aiOff = false
 let sending = Promise.resolve()
 const ports = new Set<MessagePortMain>()
 const waiting: (() => void)[] = []
@@ -48,8 +52,8 @@ const core: Handlers<Extract<Query, { q: 'day' | 'recorded_days' | 'recording' |
   document: ({ record }, q) => record.document(q.app_id, q.title),
 }
 
-// Ask answers over the network and shipped runs git, both asynchronously, so neither is a handler here.
-const handlers: Handlers<Exclude<Query, { q: 'ask' | 'shipped' }>> = { ...core, ...today, ...apps, ...agents, ...search, ...settings, ...assistants }
+// Ask and Chat answer over the network and shipped runs git, all asynchronously, so none is a handler here.
+const handlers: Handlers<Exclude<Query, { q: 'ask' | 'shipped' } | ChatQuery>> = { ...core, ...today, ...apps, ...agents, ...search, ...settings, ...assistants }
 
 function ready(): Promise<void> {
   return reader ? Promise.resolve() : new Promise((resolve) => waiting.push(resolve))
@@ -64,13 +68,14 @@ function open(dataDir: string, waitMs = 50): void {
     db = openReadOnly(file)
     db.pragma('query_only = ON')
     openLog(file)
+    finder = new RetrievalReader(db)
+    chat = new ChatHost(finder, file, () => aiOff, broadcast)
   } catch {
     db?.close()
     db = null
     return void retry()
   }
   reader = new Reader(db)
-  finder = new RetrievalReader(db)
   watcher = new ChangeWatcher(
     db,
     dataDir,
@@ -97,14 +102,15 @@ function attach(port: MessagePortMain): void {
   port.on('message', async ({ data }: { data: { id: number; query: Query } }) => {
     await ready()
     if (data.query.q === 'ask') return void answer(finder!, port, data.id, data.query, track, broadcast)
-    if (data.query.q === 'shipped')
-      return void shipped({ record: reader!, finder: finder! }).then(
+    const later = data.query.q === 'shipped' ? shipped({ record: reader!, finder: finder! }) : isChat(data.query) ? chat!.handle(data.query) : null
+    if (later)
+      return void later.then(
         (result) => port.postMessage({ id: data.id, ok: true, result }),
         (err: unknown) => port.postMessage({ id: data.id, ok: false, error: err instanceof Error ? err.message : 'failed' }),
       )
     const t0 = performance.now()
     try {
-      const run = handlers[data.query.q] as (src: Sources, q: Query) => unknown
+      const run = handlers[data.query.q as keyof typeof handlers] as (src: Sources, q: Query) => unknown
       const result = reader!.read(() => run({ record: reader!, finder: finder! }, data.query))
       port.postMessage({ id: data.id, ok: true, result, ms: performance.now() - t0 })
     } catch (err) {
@@ -122,7 +128,10 @@ process.parentPort.on('message', (e: { data: Parent; ports: MessagePortMain[] })
     open(msg.dataDir)
   } else if (msg.type === 'activity') broadcast({ e: 'activity' })
   else if (msg.type === 'port') for (const p of e.ports) attach(p)
-  else if (msg.type === 'ai') setModel(msg.revision, msg.key, msg.claude, e.ports[0])
+  else if (msg.type === 'ai') {
+    aiOff = msg.off
+    setModel(msg.revision, msg.key, msg.claude, e.ports[0])
+  }
   else if (msg.type === 'sync' || msg.type === 'sync-ack') {
     // Only the main process requests sync, after it has selected the verified member's folder.
     sending = sending.then(async () => {
@@ -138,6 +147,7 @@ process.parentPort.on('message', (e: { data: Parent; ports: MessagePortMain[] })
 })
 
 process.on('exit', () => {
+  chat?.close()
   watcher?.stop()
   queue?.close()
   db?.close()

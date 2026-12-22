@@ -423,6 +423,7 @@ export function pruneStep(db: Database.Database, cutoff: number | null, logKeepF
     'DELETE FROM intervals WHERE id IN (SELECT id FROM intervals WHERE start_wall_ms < ? ORDER BY start_wall_ms LIMIT ?)',
     'DELETE FROM capture_gaps WHERE id IN (SELECT id FROM capture_gaps WHERE end_wall_ms < ? LIMIT ?)',
     'DELETE FROM assistant_reads WHERE id IN (SELECT id FROM assistant_reads WHERE to_wall_ms < ? LIMIT ?)',
+    'DELETE FROM chat_exchanges WHERE id IN (SELECT id FROM chat_exchanges WHERE asked_wall_ms < ? LIMIT ?)',
     ...(hasAgentTables(db)
       ? [
           'DELETE FROM agent_events WHERE id IN (SELECT id FROM agent_events WHERE coalesce(end_wall_ms, wall_ms) < ? LIMIT ?)',
@@ -803,6 +804,8 @@ export class Deleter {
     immediateRetrying(db, () => {
       // A thread created inside a deleted range with no hours at all goes too.
       if (t.kind === 'range') db.prepare('DELETE FROM threads WHERE created_wall_ms >= ? AND created_wall_ms < ? AND id NOT IN (SELECT thread_id FROM thread_hours)').run(from, to)
+      // Reads took the answers that used them; a question asked in the range goes even if nothing was read for it.
+      if (t.kind === 'range') db.prepare('DELETE FROM chat_exchanges WHERE asked_wall_ms >= ? AND asked_wall_ms < ?').run(from, to)
       db.prepare(`DELETE FROM deletion_work WHERE tombstone_id = ?`).run(tombstoneId)
       db.prepare(`DELETE FROM deletion_fence WHERE tombstone_id = ?`).run(tombstoneId)
       if (hasDeletionRows(db)) db.prepare(`DELETE FROM deletion_rows WHERE tombstone_id = ?`).run(tombstoneId)
