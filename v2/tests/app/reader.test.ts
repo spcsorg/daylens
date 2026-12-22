@@ -65,6 +65,36 @@ test('a day shows each hour as recorded facts: its apps, longest first, and its 
   r.close()
 })
 
+test('the system’s own windows, a password prompt or the lock screen, are in no list, total or packet', async () => {
+  resetSeq()
+  const r = rig()
+  const prompt = app('com.apple.SecurityAgent', { name: 'SecurityAgent' })
+  const end = work(r, T0 + 9 * HOUR, [
+    [notes, 'Order list', 30],
+    [prompt, 'Unlock the flour keychain', 10],
+    [sheets, 'Flour costs', 20],
+    [app('com.apple.loginwindow', { name: 'loginwindow' }), '', 10],
+  ])
+  // The next day holds nothing but a prompt.
+  const next = T0 + 33 * HOUR
+  work(r, next, [[prompt, '', 10]])
+  r.clock.t = Math.max(end, next) + HOUR
+  r.storage.start()
+  await r.storage.derivationSettled()
+  const { reader, db } = readOnly(r)
+  assert.deepEqual(reader.recordedDays(DAY.slice(0, 7)), [DAY])
+  assert.deepEqual(search(new RetrievalReader(db), 'flour', { perGroup: 5 }).windows.map((w) => w.title), ['Flour costs'])
+  const view = apps.appsView(reader, DAY, 1)
+  assert.deepEqual(view.apps.map((a) => [a.name, Math.round(a.ms / MIN)]), [['Notes', 30], ['Sheets', 20]])
+  assert.equal(Math.round(view.total_ms / MIN), 50)
+  assert.deepEqual(reader.day(DAY).hours[0]!.facts.apps.map((a) => a.name), ['Notes', 'Sheets'])
+  const asked = new RetrievalReader(db).hours(T0 + 9 * HOUR, T0 + 11 * HOUR)
+  assert.deepEqual(asked.map((h) => h.apps.map((a) => a.app_name)), [['Notes', 'Sheets']])
+  assert.deepEqual([...new Set(r.storage.hourFacts(T0 + 9 * HOUR, T0 + 11 * HOUR).intervals.map((i) => i.app_name))], ['Notes', 'Sheets'])
+  db.close()
+  r.close()
+})
+
 test('an hour with nothing recorded says why: the computer was asleep', async () => {
   resetSeq()
   const r = rig()

@@ -2,6 +2,7 @@
 // retention cutoff, the same rules readHour and the search fence apply, so a deletion shows the moment it is in force.
 import type Database from 'better-sqlite3'
 import { MAX_INTERVAL_MS, siteOf } from '../../storage/derive.ts'
+import { isSystemWindow } from '../../capture/defaults.ts'
 import { presenceFromCapture, presenceTimeline } from '../../capture/agents/attribution.ts'
 import { readHour } from '../../storage/hours.ts'
 import type { Reader as Finder } from '../../retrieval/reader.ts'
@@ -93,7 +94,7 @@ export class Reader {
     return this.retentionDays === null ? null : this.now() - this.retentionDays * DAY_MS
   }
 
-  /** Focus time in [from, to), clipped to it, with pending deletions and time the person was away cut out. */
+  /** Focus time in [from, to), clipped to it, with the system's own windows, pending deletions and time the person was away cut out. */
   spans(from: number, to: number): Span[] {
     const cutoff = this.cutoff()
     const lo = cutoff === null ? from : Math.max(from, cutoff)
@@ -119,6 +120,7 @@ export class Reader {
     const out: Span[] = []
     let k = 0
     for (const r of rows) {
+      if (isSystemWindow(r.app_id)) continue
       const s = Math.max(r.s, lo), e = Math.min(r.e, to)
       let parts: [number, number][] = [[s, e]]
       for (const t of pending) {
@@ -423,14 +425,15 @@ export class Reader {
     const cutoff = this.cutoff()
     const rows = this.db
       .prepare(
-        `SELECT DISTINCT CAST((start_wall_ms + tz_offset_min * 60000) / 86400000 AS INTEGER) AS d FROM intervals
+        `SELECT DISTINCT CAST((start_wall_ms + tz_offset_min * 60000) / 86400000 AS INTEGER) AS d, app_id FROM intervals
          WHERE start_wall_ms >= ? AND start_wall_ms < ?
-         UNION SELECT DISTINCT CAST((event_wall_ms + tz_offset_min * 60000) / 86400000 AS INTEGER) FROM observations
+         UNION SELECT DISTINCT CAST((event_wall_ms + tz_offset_min * 60000) / 86400000 AS INTEGER), app_id FROM observations
          WHERE kind = 'visit' AND event_wall_ms >= ? AND event_wall_ms < ?`,
       )
-      .all(Math.max(from - DAY_MS, cutoff ?? Number.MIN_SAFE_INTEGER), to, Math.max(from - DAY_MS, cutoff ?? Number.MIN_SAFE_INTEGER), to) as { d: number }[]
+      .all(Math.max(from - DAY_MS, cutoff ?? Number.MIN_SAFE_INTEGER), to, Math.max(from - DAY_MS, cutoff ?? Number.MIN_SAFE_INTEGER), to) as { d: number; app_id: string | null }[]
     const days = new Set<string>()
     for (const r of rows) {
+      if (isSystemWindow(r.app_id)) continue
       const utc = new Date(r.d * DAY_MS)
       days.add(`${utc.getUTCFullYear()}-${String(utc.getUTCMonth() + 1).padStart(2, '0')}-${String(utc.getUTCDate()).padStart(2, '0')}`)
     }
