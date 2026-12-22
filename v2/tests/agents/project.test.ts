@@ -25,6 +25,11 @@ test('a session in a repository, one of its folders or one of its worktrees is n
   assert.equal(projectName(worktree), 'bakery-orders')
   writeFileSync(path.join(worktree, '.git'), `gitdir: ${path.join(root, 'flour.git', 'worktrees', 'quiet-harbor')}\n`)
   assert.equal(projectName(worktree), 'flour')
+  // An agent app keeps its scratch folder's history in git too; a worktree there is still its repository's.
+  assert.equal(projectName(path.dirname(dir('scratch-workspaces', 'a', 'scratch-1a2b3c', '.git'))), null)
+  const lent = dir('scratch-workspaces', 'a', 'quiet-harbor')
+  writeFileSync(path.join(lent, '.git'), `gitdir: ${path.join(repo, '.git', 'worktrees', 'quiet-harbor')}\n`)
+  assert.equal(projectName(lent), 'bakery-orders')
 })
 
 test('a folder that is gone is named from its path, and a scratch folder is no project', () => {

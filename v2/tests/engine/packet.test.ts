@@ -203,6 +203,19 @@ test('a session that moves to another project shows its time under each project'
   r.close()
 })
 
+test('a session that moves between folders of one repository is one entry, with all its time and messages', () => {
+  resetSeq()
+  const r = rig()
+  covered(r, T0, T0 + HOUR)
+  hold(r, editor, 'plan.md', T0, T0 + HOUR)
+  const second = turn('t2', 's1', T0 + 5 * MIN, T0 + 60 * MIN, '/Users/me/Code/bakery/.claude/worktrees/quiet-harbor/web').filter((x) => x.t !== 'session')
+  new AgentStore(r.store.database).apply('codex', [...turn('t1', 's1', T0, T0 + 5 * MIN, '/Users/me/Code/bakery/.claude/worktrees/quiet-harbor'), ...second])
+  r.clock.t = T0 + 2 * HOUR
+  const { packet } = buildPacket(r.storage, HOUR_AT(T0), OPTS)
+  assert.deepEqual(packet.agents.map((a) => [a.project, a.with_you_min, a.messages]), [['bakery', 60, ['08:00 prompt', '08:05 prompt']]])
+  r.close()
+})
+
 test('commits and calendar events from paused or deleted time are left out; app exclusions do not match them', async () => {
   resetSeq()
   const r = rig()

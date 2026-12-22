@@ -2,8 +2,9 @@ import { existsSync, readFileSync, statSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
-// Folders agent apps and systems make for work that belongs to no project.
-const SCRATCH = /[\\/]scratch-workspaces[\\/]|^(\/private)?\/(tmp|var\/folders)(\/|$)|[\\/]AppData[\\/]Local[\\/]Temp[\\/]|[\\/]Documents[\\/]Codex[\\/]\d{4}-\d\d-\d\d[\\/]/i
+// Folders agent apps make for work that belongs to no project, and the system's temporary ones.
+const SCRATCH = /[\\/]scratch-workspaces[\\/]|[\\/]Documents[\\/]Codex[\\/]\d{4}-\d\d-\d\d[\\/]/i
+const TEMPORARY = /^(\/private)?\/(tmp|var\/folders)(\/|$)|[\\/]AppData[\\/]Local[\\/]Temp[\\/]/i
 // Where worktrees are kept, for a folder that has since been removed: <repo>/.claude/worktrees/<name>,
 // ~/.codex/worktrees/<name>/<repo> and <repo>-worktrees/<name>.
 const WORKTREES = [/([^\\/]+)[\\/]\.claude[\\/]worktrees[\\/]/, /[\\/]\.[^\\/]+[\\/]worktrees[\\/][^\\/]+[\\/]([^\\/]+)/, /([^\\/]+)-worktrees[\\/]/]
@@ -15,7 +16,7 @@ function repository(dir: string): string | null {
   for (let d = dir; d !== home && d !== path.dirname(d); d = path.dirname(d)) {
     const git = path.join(d, '.git')
     if (!existsSync(git)) continue
-    if (statSync(git).isDirectory()) return names(d).at(-1)!
+    if (statSync(git).isDirectory()) return SCRATCH.test(d) ? null : names(d).at(-1)!
     // A worktree's .git is a file naming its folder inside the repository's own: <repo>/.git/worktrees/<name>.
     const own = /^gitdir: (.+)[\\/]worktrees[\\/][^\\/]+\s*$/.exec(readFileSync(git, 'utf8'))?.[1]
     if (own === undefined) return names(d).at(-1)!
@@ -33,7 +34,7 @@ export function projectName(dir: string): string | null {
   } catch {
     // The folder can't be read: its path still says enough.
   }
-  if (SCRATCH.test(dir)) return null
+  if (SCRATCH.test(dir) || TEMPORARY.test(dir)) return null
   for (const w of WORKTREES) {
     const m = w.exec(dir)
     if (m) return m[1]!
