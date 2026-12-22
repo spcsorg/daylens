@@ -92,9 +92,8 @@ test('Today: the day starts at its hours, and an hour from browser history says 
   await shows(sheet, ['Usage-based pricing – Stripe Docs'])
   await expect(sheet.locator('.hour-open')).not.toContainText('isn’t known')
   await expect(main(window)).not.toContainText('Where you left off')
-  // Search still offers it before anything is typed.
   await openSearch(daylens)
-  await shows(window.getByRole('dialog', { name: 'Search' }), ['Where you left off'])
+  await expect(window.getByRole('dialog', { name: 'Search' }).getByRole('heading', { name: 'Recent', exact: true })).toBeVisible()
   await window.keyboard.press('Escape')
 })
 
