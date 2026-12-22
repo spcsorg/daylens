@@ -38,7 +38,8 @@ test('another process follows announcements through the signal file without poll
   const child = spawn(process.execPath, [reader, s.dir, path.join(s.dir, DB_FILE)], { stdio: ['ignore', 'pipe', 'inherit'] })
   let out = ''
   child.stdout!.setEncoding('utf8').on('data', (d: string) => (out += d))
-  await new Promise((r) => setTimeout(r, 600))
+  // It reports only what is announced after it starts, which can take over a second on a busy machine.
+  while (!out.includes('ready')) await new Promise((r) => setTimeout(r, 20))
   const t0 = Date.now()
   s.storage.bus.commit('correction', { hour: 1 }, () => {})
   s.storage.bus.commit('deletion', { id: 1 }, () => {})
