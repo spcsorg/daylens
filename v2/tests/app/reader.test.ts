@@ -71,14 +71,19 @@ test('the system’s own windows, a password prompt or the lock screen, are in n
   const prompt = app('com.apple.SecurityAgent', { name: 'SecurityAgent' })
   const end = work(r, T0 + 9 * HOUR, [
     [notes, 'Order list', 30],
-    [prompt, '', 10],
+    [prompt, 'Unlock the flour keychain', 10],
     [sheets, 'Flour costs', 20],
     [app('com.apple.loginwindow', { name: 'loginwindow' }), '', 10],
   ])
-  r.clock.t = end + HOUR
+  // The next day holds nothing but a prompt.
+  const next = T0 + 33 * HOUR
+  work(r, next, [[prompt, '', 10]])
+  r.clock.t = Math.max(end, next) + HOUR
   r.storage.start()
   await r.storage.derivationSettled()
   const { reader, db } = readOnly(r)
+  assert.deepEqual(reader.recordedDays(DAY.slice(0, 7)), [DAY])
+  assert.deepEqual(search(new RetrievalReader(db), 'flour', { perGroup: 5 }).windows.map((w) => w.title), ['Flour costs'])
   const view = apps.appsView(reader, DAY, 1)
   assert.deepEqual(view.apps.map((a) => [a.name, Math.round(a.ms / MIN)]), [['Notes', 30], ['Sheets', 20]])
   assert.equal(Math.round(view.total_ms / MIN), 50)

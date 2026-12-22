@@ -424,14 +424,15 @@ export class Reader {
     const cutoff = this.cutoff()
     const rows = this.db
       .prepare(
-        `SELECT DISTINCT CAST((start_wall_ms + tz_offset_min * 60000) / 86400000 AS INTEGER) AS d FROM intervals
+        `SELECT DISTINCT CAST((start_wall_ms + tz_offset_min * 60000) / 86400000 AS INTEGER) AS d, app_id FROM intervals
          WHERE start_wall_ms >= ? AND start_wall_ms < ?
-         UNION SELECT DISTINCT CAST((event_wall_ms + tz_offset_min * 60000) / 86400000 AS INTEGER) FROM observations
+         UNION SELECT DISTINCT CAST((event_wall_ms + tz_offset_min * 60000) / 86400000 AS INTEGER), app_id FROM observations
          WHERE kind = 'visit' AND event_wall_ms >= ? AND event_wall_ms < ?`,
       )
-      .all(Math.max(from - DAY_MS, cutoff ?? Number.MIN_SAFE_INTEGER), to, Math.max(from - DAY_MS, cutoff ?? Number.MIN_SAFE_INTEGER), to) as { d: number }[]
+      .all(Math.max(from - DAY_MS, cutoff ?? Number.MIN_SAFE_INTEGER), to, Math.max(from - DAY_MS, cutoff ?? Number.MIN_SAFE_INTEGER), to) as { d: number; app_id: string | null }[]
     const days = new Set<string>()
     for (const r of rows) {
+      if (isSystemWindow(r.app_id)) continue
       const utc = new Date(r.d * DAY_MS)
       days.add(`${utc.getUTCFullYear()}-${String(utc.getUTCMonth() + 1).padStart(2, '0')}-${String(utc.getUTCDate()).padStart(2, '0')}`)
     }
