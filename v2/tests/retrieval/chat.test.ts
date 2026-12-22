@@ -47,7 +47,13 @@ function setup(opts: { holdDeletions?: boolean } = {}) {
     answers: (s: Script) => { script = s },
     setOff: () => { off = true },
     ask: async (question: string, chat: number | null = null, pick = CLAUDE) => done(chats.ask(chat, question, pick).id),
-    close: () => (chats.close(), reader.close(), store.close(), r.close()),
+    close: async () => {
+      chats.close()
+      await chats.settled()
+      reader.close()
+      store.close()
+      r.close()
+    },
   }
 }
 
@@ -74,7 +80,7 @@ test('an answer streams with its lookups, cites what it read and is kept', async
   assert.deepEqual(s.chats.list().map((d) => [d.day, d.chats.map((c) => c.title)]), [[DATE, ['What did I do this morning?']]])
   assert.deepEqual(s.r.q('SELECT assistant, tool FROM assistant_reads'), ['get_day', 'get_hour'].map((tool) => ({ assistant: 'Chat with Claude Code', tool })))
   assert.deepEqual(s.r.q('SELECT kind, provider, state FROM ai_sends ORDER BY id DESC LIMIT 1'), [{ kind: 'answer', provider: 'claude-cli', state: 'answered' }])
-  s.close()
+  await s.close()
 })
 
 test('what any answer would start with is looked up before the question goes out, and nothing more', () => {
@@ -101,7 +107,7 @@ test('a citation split across pieces never shows half, and one to nothing read i
   assert.equal(shown.join(''), x.answer)
   assert.equal(x.answer, 'Budget [1] then lunch [sic].')
   assert.equal(x.sources.length, 1)
-  s.close()
+  await s.close()
 })
 
 test('numbers the AI copies from an earlier answer, and an ending cut off mid-citation, never reach the person', async () => {
@@ -123,7 +129,7 @@ test('numbers the AI copies from an earlier answer, and an ending cut off mid-ci
   await tick()
   s.chats.stop(id)
   assert.equal((await s.done(id)).answer, 'You went through the review')
-  s.close()
+  await s.close()
 })
 
 test('an answer asked again the moment it lands can still be stopped', async () => {
@@ -137,7 +143,7 @@ test('an answer asked again the moment it lands can still be stopped', async () 
   assert.throws(() => s.chats.ask(chat_id, 'Second', CLAUDE), /still being answered/)
   s.chats.stop(id)
   assert.equal((await s.done(id)).state, 'stopped')
-  s.close()
+  await s.close()
 })
 
 test('only the seven reads are offered, none of Daylens’s own writing is evidence, and a bad call is told why', async () => {
@@ -157,7 +163,7 @@ test('only the seven reads are offered, none of Daylens’s own writing is evide
   await s.ask('And now?')
   assert.match(all, /Costed the bakery order/)
   assert.doesNotMatch(all, /Invented AI/)
-  s.close()
+  await s.close()
 })
 
 test('a second question carries the conversation to the other AI', async () => {
@@ -172,7 +178,7 @@ test('a second question carries the conversation to the other AI', async () => {
   assert.equal(second.harness, 'codex')
   assert.equal(s.chats.read(first.chat_id).length, 2)
   assert.equal(s.chats.list()[0]!.chats[0]!.title, 'What took longest?')
-  s.close()
+  await s.close()
 })
 
 test('the next question can go out the moment an answer lands', async () => {
@@ -181,7 +187,7 @@ test('the next question can go out the moment an answer lands', async () => {
   while (!s.events.some((e) => e.e === 'chat_done')) await tick()
   assert.equal(s.chats.ask(chat_id, 'Second', CLAUDE).chat_id, chat_id)
   await s.chats.settled()
-  s.close()
+  await s.close()
 })
 
 test('stopping keeps what was written, and retrying answers the same question again in its place', async () => {
@@ -201,7 +207,7 @@ test('stopping keeps what was written, and retrying answers the same question ag
   const again = await s.done(s.chats.retry(id, CODEX).id)
   assert.deepEqual([again.id, again.state, again.answer, again.harness, again.asked_ms], [id, 'answered', 'The budget.', 'codex', s.r.clock.t])
   assert.equal(s.chats.read(chat_id).length, 1)
-  s.close()
+  await s.close()
 })
 
 test('a limit, a sign-out and a failure each say so and keep the question', async () => {
@@ -216,7 +222,7 @@ test('a limit, a sign-out and a failure each say so and keep the question', asyn
   s.answers(() => { throw new Error('boom') })
   assert.equal((await s.ask('And?')).state, 'failed')
   assert.equal(s.r.q(`SELECT 1 FROM ai_sends WHERE provider = 'claude-cli' AND state = 'failed'`).length, 5)
-  s.close()
+  await s.close()
 })
 
 test('with No AI chosen nothing is sent', async () => {
@@ -225,7 +231,7 @@ test('with No AI chosen nothing is sent', async () => {
   assert.equal((await s.ask('What did I do?')).state, 'off')
   assert.equal(s.turns.length, 0)
   assert.equal(s.r.q(`SELECT 1 FROM ai_sends WHERE provider = 'claude-cli'`).length, 0)
-  s.close()
+  await s.close()
 })
 
 test('a deleted conversation is gone from the disk, and one still being answered is never saved', async () => {
@@ -245,7 +251,7 @@ test('a deleted conversation is gone from the disk, and one still being answered
   s.store.db.pragma('wal_checkpoint(TRUNCATE)')
   assert.deepEqual(diskContains(s.r.dir, 'Quokka'), [])
   assert.deepEqual(diskContains(s.r.dir, 'Zebra'), [])
-  s.close()
+  await s.close()
 })
 
 test('deleting history takes the answers that used it, and later ones that built on them', async () => {
@@ -262,7 +268,7 @@ test('deleting history takes the answers that used it, and later ones that built
   assert.deepEqual(s.chats.list().flatMap((d) => d.chats.map((c) => c.id)), [other.chat_id])
   await s.r.storage.deleteEverything().done
   assert.deepEqual(s.chats.list(), [])
-  s.close()
+  await s.close()
 })
 
 test('while a deletion is still running, what it covers is neither shown nor sent', async () => {
@@ -272,7 +278,7 @@ test('while a deletion is still running, what it covers is neither shown nor sen
   s.r.storage.deleteSite('docs.example.com').done.catch(() => {})
   assert.deepEqual(s.chats.read(first.chat_id), [])
   assert.deepEqual(s.chats.list(), [])
-  s.close()
+  await s.close()
 })
 
 test('a deletion or correction while answering stops the answer and saves none of it', async () => {
@@ -292,7 +298,7 @@ test('a deletion or correction while answering stops the answer and saves none o
     assert.match(after, /changed/)
     const saved = s.r.q<{ state: string; answer: string | null }>('SELECT state, answer FROM chat_exchanges WHERE id = ?', id)
     assert.deepEqual(saved, change === 'delete' ? saved.filter((x) => x.answer === null) : [{ state: 'changed', answer: null }])
-    s.close()
+    await s.close()
   }
 })
 
@@ -310,7 +316,7 @@ test('correcting an hour outdates only the answers that looked at it, and they a
   await s.ask('Is that right?', first.chat_id)
   assert.match(s.turns.at(-1)!.message, /What did I do this morning\?/)
   assert.doesNotMatch(s.turns.at(-1)!.message, /went through the budget/)
-  s.close()
+  await s.close()
 })
 
 test('retention takes old conversations with the history', async () => {
@@ -322,7 +328,7 @@ test('retention takes old conversations with the history', async () => {
   await s.r.storage.prune()
   assert.deepEqual(s.r.q('SELECT id FROM chat_exchanges'), [])
   assert.deepEqual(s.chats.list(), [])
-  s.close()
+  await s.close()
 })
 
 test('an answer cut off by quitting comes back as stopped', async () => {
@@ -331,5 +337,5 @@ test('an answer cut off by quitting comes back as stopped', async () => {
   const { chat_id } = s.chats.ask(null, 'What did I do?', CLAUDE)
   const next = new Chats({ reader: s.reader, store: s.store, run: { claude: () => Promise.resolve(said('')), codex: () => Promise.resolve(said('')) }, off: () => false, emit: () => {}, now: () => s.r.clock.t })
   assert.equal(next.read(chat_id)[0]!.state, 'stopped')
-  s.close()
+  await s.close()
 })
