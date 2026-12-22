@@ -71,7 +71,7 @@ export function Apps({ nav, setNav, firstDay, onMark }: { nav: AppsNav; setNav: 
         {view && view.apps.length === 0 && <EmptyState>{from === today ? 'Apps appear here as you use them.' : 'Nothing was recorded then.'}</EmptyState>}
         {view && view.apps.length > 0 && (
           <div className="apps-layout">
-            <AppList view={view} scope={nav.scope} selected={selected} onSelect={(app) => setNav({ ...nav, app })} />
+            <AppList view={view} selected={selected} onSelect={(app) => setNav({ ...nav, app })} />
             {selected && <Detail key={`${selected}|${from}|${days}`} id={selected} from={from} days={days} when={when} live={live} />}
           </div>
         )}
@@ -81,7 +81,7 @@ export function Apps({ nav, setNav, firstDay, onMark }: { nav: AppsNav; setNav: 
 }
 
 /** The apps and their shares; the selection's highlight slides from row to row instead of jumping. */
-function AppList({ view, scope, selected, onSelect }: { view: AppsView; scope: AppsNav['scope']; selected: string | null; onSelect: (app: string) => void }) {
+function AppList({ view, selected, onSelect }: { view: AppsView; selected: string | null; onSelect: (app: string) => void }) {
   const list = useRef<HTMLDivElement>(null)
   const shown = useRef<{ selected: string | null; view: AppsView } | null>(null)
   const [mark, setMark] = useState<{ y: number; h: number; slides: boolean } | null>(null)
@@ -96,7 +96,7 @@ function AppList({ view, scope, selected, onSelect }: { view: AppsView; scope: A
     <div className="apps-list" ref={list}>
       {mark && <span className={`apps-list-mark${mark.slides ? ' slides' : ''}`} style={{ transform: `translateY(${mark.y}px)`, height: mark.h }} />}
       {view.apps.map((a) => (
-        <AppRow key={a.id} app={a} share={a.ms / view.total_ms} detail={`${percent(a.ms / view.total_ms)} of the ${scope}`} selected={a.id === selected} onClick={() => onSelect(a.id)} />
+        <AppRow key={a.id} app={a} share={a.ms / view.total_ms} detail={percent(a.ms / view.total_ms)} selected={a.id === selected} onClick={() => onSelect(a.id)} />
       ))}
     </div>
   )

@@ -74,7 +74,7 @@ Today is home.
 The week and the month are the same calendar, stepped back.
 
 - **Week.** Seven days side by side, hours running down like a calendar week. Each hour is a block titled by its work. Clicking a block opens that hour. The week's total beside its title is the day totals added up, so it always matches the days shown.
-- **Month.** Each recorded day is a folder: its date and recorded time on the front, and its three longest pieces of work as cards inside, so a day can be looked into without opening it, as the macOS Dock fans a stack. Resting the pointer on a folder for about three quarters of a second, a click, or keyboard focus fans the cards out; the card under the pointer or focus lifts to the front, and clicking it opens that hour. Clicking a folder already open opens its day. Moving away folds the cards back after a moment, and Escape folds them at once while the folder has keyboard focus. Days with nothing recorded are a plain date.
+- **Month.** Each recorded day is a folder: its date and recorded time on the front (the date alone when only browser history knows the day), and its three longest pieces of work as cards inside, so a day can be looked into without opening it, as the macOS Dock fans a stack. Resting the pointer on a folder for about three quarters of a second, a click, or keyboard focus fans the cards out; the card under the pointer or focus lifts to the front, and clicking it opens that hour. Clicking a folder already open opens its day. Moving away folds the cards back after a moment, and Escape folds them at once while the folder has keyboard focus. Days with nothing recorded are a plain date.
 - **Facts first.** Hours AI has not written yet show their facts, as on Today. A week or month never waits on AI.
 - **Time per piece of work.** Each view shows how long each piece of work took across that week or month, labeled, so it can be compared with how long it felt. Enterprise's week gathers its written hours by title, longest first, each with a bar; grouping by client and project follows once the desktop reads the firm's assignments.
 
@@ -120,7 +120,7 @@ Ask answers questions about any day from the same record.
 - Day and week views.
 - The system's own windows (password prompts, notifications, the lock screen, the Dock) are not apps: no list or total here, on Today, in Ask or in an hour's summary counts them.
 - Each app shows its total time, the hours it appeared in, and the pages, documents or windows used in it. Each opens.
-- A breakdown bar is used only if each segment is labeled. Each app in the list shows its share of the day or week as a thin bar under its name, labeled "22% of the day".
+- A breakdown bar is used only if each segment is labeled. Each app in the list shows its share of the recorded time as a thin bar under its name, labeled "22%".
 - An app's detail sits on its own card. On a day it shows a strip of the day's hours with the ones the app was used in filled, each labeled; on a week, the app's time on each day as labeled bars.
 - The week's bars are labeled with each day's time; today's bar is ink, the others grey. Clicking a day's bar opens that day.
 - Removing an app's records for a day is one action in the app's detail view, not a menu on every row. It is a trash icon with a tooltip naming exactly what it removes ("Remove Notes from 28 October"), and it confirms first.
