@@ -26,13 +26,13 @@ Edge says the file isn't commonly downloaded, and Windows then shows "Windows pr
 
 ## How CI proves it
 
-The `windows-installer` job in `.github/workflows/e2e.yml` (`v2/e2e/windows-installer.spec.ts`) takes the installer people download to a clean Windows Server 2025 desktop. It installs, goes through onboarding, records a window, edits the hour, asks and searches without a key, has a wrong key refused, quits from the tray, reopens, starts from the startup entry, updates to a later version both ways, uninstalls and replaces V1. Its screenshots and the installer are in the `windows-installer` artifact.
+The `windows-installer` job in `.github/workflows/e2e.yml` (`v2/e2e/windows-installer.spec.ts`) takes the installer people download to a clean Windows Server 2025 desktop. It installs, goes through onboarding, records a window, edits the hour, asks and searches without a key, has a wrong key refused, quits from the tray, reopens, starts from the startup entry, updates to a later version both ways and uninstalls. V1's installer isn't public, so replacing V1 is a laptop check. Its screenshots and the installer are in the `windows-installer` artifact.
 
 ## On a real laptop
 
 Windows Server can't show what these do. Run them once per release on Windows 11, about ten minutes:
 
-1. **Download** the installer in Edge and open it. Note each warning and what it took to get past it.
+1. **Download** the installer in Edge and open it. Note each warning and what it took to get past it. If Daylens V1 was installed, only the new one is left in Settings › Apps.
 2. **Onboarding:** choose Open Today. No admin prompt appeared, and the window is sharp and the right size.
 3. **Record:** use two apps and a web page for three minutes. The hour names all three.
 4. **Private window:** open an InPrivate window on a page you'd recognise. Search for it in Daylens: nothing.

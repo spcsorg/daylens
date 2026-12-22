@@ -9,8 +9,8 @@ import type { AddressInfo } from 'node:net'
 import path from 'node:path'
 import { screen, shows } from './daylens.ts'
 
-const { DAYLENS_INSTALLER: INSTALLER, DAYLENS_NEXT_INSTALLER: NEXT, DAYLENS_V1_INSTALLER: V1 } = process.env
-test.skip(!INSTALLER || !NEXT || !V1, 'installs and uninstalls Daylens, so only on a disposable Windows desktop [A-1]')
+const { DAYLENS_INSTALLER: INSTALLER, DAYLENS_NEXT_INSTALLER: NEXT } = process.env
+test.skip(!INSTALLER || !NEXT, 'installs and uninstalls Daylens, so only on a disposable Windows desktop [A-1]')
 test.describe.configure({ mode: 'serial' })
 test.setTimeout(10 * 60_000)
 
@@ -244,18 +244,3 @@ test('uninstalling removes the app and its startup entry, and keeps the record',
   expect(existsSync(DATA)).toBe(true)
   shot(info, 'uninstalled')
 })
-
-test('it replaces Daylens V1', async ({}, info) => {
-  expect(spawnSync(V1!, ['/S'], { timeout: 180_000 }).status).toBe(0)
-  await expect.poll(() => state().installed.map((i) => i.version)).toEqual([versionOf1(V1!)])
-  expect(spawnSync(INSTALLER!, { timeout: 180_000 }).status).toBe(0)
-  await expect.poll(() => state().windows, { timeout: 60_000 }).toContain('Daylens')
-  const s = state()
-  expect(s.installed.map((i) => i.version)).toEqual([versionOf(INSTALLER!)])
-  expect(s.shortcuts).toHaveLength(2)
-  shot(info, 'over-v1')
-  await quit()
-  uninstall()
-})
-
-const versionOf1 = (file: string) => /-(\d+\.\d+\.\d+)-Setup\.exe$/.exec(file)![1]!
