@@ -9,8 +9,7 @@ export function hour(r: Reader, startMs: number): HourDetail {
   const visits = r.visits(startMs, Math.min(end, r.now()))
   const sources = [...r.sources(inHour, inHour), ...r.visitSources(visits)]
   const w = r.writtenHours(startMs, end, inHour, visits).get(startMs)
-  const edit = w ? r.db.prepare('SELECT max(c.edit_id) AS id FROM corrections c JOIN hours h ON h.id = c.hour_id WHERE h.start_wall_ms = ? AND c.undone_wall_ms IS NULL').get(startMs) as { id: number | null } : null
-  return { start_ms: startMs, detail: w?.edited ? null : w?.detail ?? null, sources, edit_id: edit?.id ?? null }
+  return { start_ms: startMs, detail: w?.edited ? null : w?.detail ?? null, sources, edit_id: w ? r.editOf(startMs) : null }
 }
 
 /** Today's last windows and pages, most recent first: what assistants are told the person was just doing. */

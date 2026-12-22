@@ -6,6 +6,7 @@ import type { AppsQuery, AppsResults } from './apps.ts'
 import type { AssistantsAction, AssistantsQuery, AssistantsResults } from './assistants.ts'
 import type { OnboardingAction, WorkMember } from './onboarding.ts'
 import type { SearchQuery, SearchResultsByQuery } from './search.ts'
+import type { SessionsQuery, SessionsResults } from './sessions.ts'
 import type { SettingsAction, SettingsQuery, SettingsResults } from './settings.ts'
 import type { TodayAction, TodayQuery, TodayResults } from './today.ts'
 
@@ -92,9 +93,9 @@ interface CoreResults {
   document: { path: string; app_path: string | null } | null
 }
 
-export type Query = CoreQuery | TodayQuery | AppsQuery | AgentsQuery | SearchQuery | SettingsQuery | AskQuery | AssistantsQuery
+export type Query = CoreQuery | TodayQuery | SessionsQuery | AppsQuery | AgentsQuery | SearchQuery | SettingsQuery | AskQuery | AssistantsQuery
 
-export interface QueryResult extends CoreResults, TodayResults, AppsResults, AgentsResults, SearchResultsByQuery, SettingsResults, AskResults, AssistantsResults {}
+export interface QueryResult extends CoreResults, TodayResults, SessionsResults, AppsResults, AgentsResults, SearchResultsByQuery, SettingsResults, AskResults, AssistantsResults {}
 
 // Changes the reader announces so screens refetch: activity (new observations), or a shared-state change.
 export type ReaderEvent = { e: 'changed'; kinds: string[] } | { e: 'activity' } | AskEvent

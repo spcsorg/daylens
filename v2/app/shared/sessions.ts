@@ -1,0 +1,70 @@
+// A day as sessions: unbroken stretches of work on one thing, from the minute they started to the minute they ended.
+import type { Source } from './types.ts'
+
+/** What a session, or part of one, was for: a project the record names, else the kind of work it was. */
+export interface Work {
+  key: string
+  name: string
+  // 1 to 6 picks a project colour; 0 is grey.
+  color: number
+  ms: number
+}
+
+/** An app or a site a session was spent in; the site when it was a page. */
+export interface Place {
+  app: { id: string; name: string }
+  site: string | null
+}
+
+export interface SessionView {
+  start_ms: number
+  end_ms: number
+  // Time recorded in it, so a break inside leaves it shorter than its two ends; null when only browser history knows it.
+  ms: number | null
+  current: boolean
+  title: string
+  summary: string | null
+  // The hour whose words these are, which editing the session edits; null while none of its hours has any.
+  hour_ms: number | null
+  edited: boolean
+  // Longest first: the first gives the session its colour.
+  work: Work[]
+  places: Place[]
+}
+
+export interface SessionDay {
+  date: string
+  total_ms: number
+  sessions: SessionView[]
+}
+
+export interface DaySessions extends SessionDay {
+  today: string
+}
+
+export interface WeekSessions {
+  start: string
+  today: string
+  days: SessionDay[]
+  work: Work[]
+}
+
+/** One window or page of an open session, under the project or kind of work it belongs to. */
+export interface SessionItem extends Source {
+  // The title without the app's or site's own name on the end.
+  label: string
+}
+
+export interface SessionDetail {
+  start_ms: number
+  groups: (Work & { items: SessionItem[] })[]
+  edit_id: number | null
+}
+
+export type SessionsQuery = { q: 'sessions'; date: string } | { q: 'sessions_week'; start: string } | { q: 'session'; start_ms: number; end_ms: number }
+
+export interface SessionsResults {
+  sessions: DaySessions
+  sessions_week: WeekSessions
+  session: SessionDetail
+}

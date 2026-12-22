@@ -305,6 +305,30 @@ export class Reader {
     }
   }
 
+  /** The folders agent sessions worked in, with how many turns each took. */
+  agentProjects(): { dir: string; n: number }[] {
+    try {
+      return this.db.prepare('SELECT project_dir AS dir, count(*) AS n FROM agent_turns WHERE project_dir IS NOT NULL GROUP BY project_dir').all() as { dir: string; n: number }[]
+    } catch {
+      return []
+    }
+  }
+
+  /** Where the person's own agent sessions were working when they sent each prompt, in time order. */
+  agentPrompts(from: number, to: number): { t: number; dir: string }[] {
+    try {
+      return this.db
+        .prepare(
+          `SELECT e.wall_ms AS t, coalesce(u.project_dir, s.project_dir) AS dir FROM agent_events e
+           JOIN agent_sessions s ON s.agent = e.agent AND s.session_id = e.session_id LEFT JOIN agent_turns u ON u.agent = e.agent AND u.turn_key = e.turn_key
+           WHERE e.kind = 'user' AND s.origin = 'interactive' AND e.wall_ms >= ? AND e.wall_ms < ? AND coalesce(u.project_dir, s.project_dir) IS NOT NULL ORDER BY e.wall_ms`,
+        )
+        .all(from, to) as { t: number; dir: string }[]
+    } catch {
+      return []
+    }
+  }
+
   /**
    * Written hours, and facts hours a person corrected: a correction shows whether or not AI wrote the hour. One saved
    * for an hour the person wasn't there for, with nothing in front, no page opened and nothing sent to an agent, is null: it folds.
@@ -337,6 +361,11 @@ export class Reader {
       })
     }
     return out
+  }
+
+  /** The latest edit to an hour that hasn't been undone. */
+  editOf(startMs: number): number | null {
+    return (this.db.prepare('SELECT max(c.edit_id) AS id FROM corrections c JOIN hours h ON h.id = c.hour_id WHERE h.start_wall_ms = ? AND c.undone_wall_ms IS NULL').get(startMs) as { id: number | null }).id
   }
 
   day(date: string, sync?: { spans: Span[] }): DayView {

@@ -17,6 +17,7 @@ import { apps } from './apps.ts'
 import { assistants } from './assistants.ts'
 import { Reader, type Handlers, type Sources } from './queries.ts'
 import { search } from './search.ts'
+import { sessions } from './sessions.ts'
 import { settings } from './settings.ts'
 import { ReaderSync, type SyncRequest } from './sync.ts'
 import { today } from './today.ts'
@@ -49,7 +50,7 @@ const core: Handlers<Extract<Query, { q: 'day' | 'recorded_days' | 'recording' |
 }
 
 // Ask answers over the network and shipped runs git, both asynchronously, so neither is a handler here.
-const handlers: Handlers<Exclude<Query, { q: 'ask' | 'shipped' }>> = { ...core, ...today, ...apps, ...agents, ...search, ...settings, ...assistants }
+const handlers: Handlers<Exclude<Query, { q: 'ask' | 'shipped' }>> = { ...core, ...today, ...sessions, ...apps, ...agents, ...search, ...settings, ...assistants }
 
 function ready(): Promise<void> {
   return reader ? Promise.resolve() : new Promise((resolve) => waiting.push(resolve))
