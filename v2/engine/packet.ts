@@ -1,7 +1,7 @@
 // One hour's packet: what the writer reads. Every piece of evidence has a short ID; the map from those IDs to what
 // they stand for stays outside the packet, so cited IDs can be checked and stored as the hour's sources.
-import path from 'node:path'
 import { agentSegments, presenceTimeline, unionMs, type Interval, type PresenceSpan, type WorkSegment } from '../capture/agents/attribution.ts'
+import { projectName } from '../capture/agents/project.ts'
 import type { EventRow } from '../capture/agents/store.ts'
 import { HOUR_MS } from '../storage/derive.ts'
 import type { FactInterval, HourField, Storage } from '../storage/index.ts'
@@ -207,13 +207,19 @@ export function buildPacket(storage: Storage, hour: PacketHour, opts: PacketOpti
   }
 
   const segments = agentSegments(facts.turns, facts.events, presence)
-  const sessions = new Map<string, { agent: string; session: string; project: string | null; origin: string; segs: WorkSegment[]; acts: EventRow[]; first: number }>()
+  const sessions = new Map<string, { agent: string; session: string; dir: string | null; origin: string; segs: WorkSegment[]; acts: EventRow[]; first: number }>()
+  const projects = new Map<string, string | null>()
+  const projectOf = (dir: string | null) => {
+    if (dir === null) return null
+    if (!projects.has(dir)) projects.set(dir, projectName(dir))
+    return projects.get(dir)!
+  }
   // A session that moves to another project counts under each project it worked in.
-  const workKey = (agent: string, session: string, project: string | null) => `${agent}\u0000${session}\u0000${project ?? ''}`
-  const sessionOf = (agent: string, session: string, project: string | null, origin: string, at: number) => {
-    const k = workKey(agent, session, project)
+  const workKey = (agent: string, session: string, dir: string | null) => `${agent}\u0000${session}\u0000${projectOf(dir) ?? ''}`
+  const sessionOf = (agent: string, session: string, dir: string | null, origin: string, at: number) => {
+    const k = workKey(agent, session, dir)
     let s = sessions.get(k)
-    if (!s) sessions.set(k, (s = { agent, session, project, origin, segs: [], acts: [], first: at }))
+    if (!s) sessions.set(k, (s = { agent, session, dir, origin, segs: [], acts: [], first: at }))
     s.first = Math.min(s.first, at)
     return s
   }
@@ -238,7 +244,7 @@ export function buildPacket(storage: Storage, hour: PacketHour, opts: PacketOpti
     const a: PacketAgent = {
       id,
       agent: AGENT_NAMES[s.agent] ?? s.agent,
-      project: s.project ? path.basename(s.project) : null,
+      project: projectOf(s.dir),
       with_you_min: by((g) => g.presence === 'present'),
       while_away_min: by((g) => g.presence === 'away' || g.presence === 'asleep'),
       messages: s.acts.sort((x, y) => x.wall_ms - y.wall_ms).map((ev) => `${clock(ev.wall_ms)} ${ev.detail}${ev.basis === 'inferred' ? ' (uncertain)' : ''}`),
@@ -250,7 +256,7 @@ export function buildPacket(storage: Storage, hour: PacketHour, opts: PacketOpti
     if (waiting > 0) a.waiting_min = waiting
     packet.agents.push(orderAgent(a))
     refs[id] = { kind: 'agent', agent: s.agent, session: s.session }
-    agentIds.set(workKey(s.agent, s.session, s.project), id)
+    agentIds.set(workKey(s.agent, s.session, s.dir), id)
   }
 
   // Commits and calendar events come from outside storage, so they pass its rules here. They belong to no app or site,

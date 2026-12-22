@@ -8,7 +8,7 @@ export type { SessionCommit, Shipped } from '../../retrieval/commits.ts'
 export interface AgentSessionRow {
   agent: string
   session_id: string
-  // The project folder's own name, and the folder.
+  // The project's name (projectName in capture/agents/project.ts), and the session's folder.
   project: string | null
   dir: string | null
   branch: string | null

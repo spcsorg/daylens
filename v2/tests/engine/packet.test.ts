@@ -176,7 +176,7 @@ test('a commit made while the screen was locked is marked as such, with the agen
   hold(r, codexApp, null, T0, T0 + 18 * MIN)
   r.feed(line('session', { state: 'locked', snapshot: false }, T0 + 18 * MIN))
   r.feed(line('session', { state: 'unlocked', snapshot: false }, T0 + 59 * MIN))
-  new AgentStore(r.store.database).apply('codex', turn('t1', 's1', T0 + 3 * MIN, T0 + 40 * MIN, '/Users/me/Code/beta'))
+  new AgentStore(r.store.database).apply('codex', turn('t1', 's1', T0 + 3 * MIN, T0 + 40 * MIN, '/Users/me/Code/beta/.claude/worktrees/quiet-harbor-1a2b3c'))
   const commits: CommitSource = { commits: () => [{ hash: 'abc123', at_wall_ms: T0 + 23 * MIN, repos: ['beta'], subject: 'Cache the parsed config', stat: null }] }
   r.clock.t = T0 + 2 * HOUR
   const { packet, refs } = buildPacket(r.storage, HOUR_AT(T0), OPTS, { commits })
@@ -200,6 +200,19 @@ test('a session that moves to another project shows its time under each project'
   const { packet, refs } = buildPacket(r.storage, HOUR_AT(T0), OPTS)
   assert.deepEqual(packet.agents.map((a) => [a.project, a.with_you_min, a.messages]), [['api', 5, ['08:00 prompt']], ['web', 55, ['08:05 prompt']]])
   assert.deepEqual(packet.agents.map((a) => refs[a.id]), [{ kind: 'agent', agent: 'codex', session: 's1' }, { kind: 'agent', agent: 'codex', session: 's1' }])
+  r.close()
+})
+
+test('a session that moves between folders of one repository is one entry, with all its time and messages', () => {
+  resetSeq()
+  const r = rig()
+  covered(r, T0, T0 + HOUR)
+  hold(r, editor, 'plan.md', T0, T0 + HOUR)
+  const second = turn('t2', 's1', T0 + 5 * MIN, T0 + 60 * MIN, '/Users/me/Code/bakery/.claude/worktrees/quiet-harbor/web').filter((x) => x.t !== 'session')
+  new AgentStore(r.store.database).apply('codex', [...turn('t1', 's1', T0, T0 + 5 * MIN, '/Users/me/Code/bakery/.claude/worktrees/quiet-harbor'), ...second])
+  r.clock.t = T0 + 2 * HOUR
+  const { packet } = buildPacket(r.storage, HOUR_AT(T0), OPTS)
+  assert.deepEqual(packet.agents.map((a) => [a.project, a.with_you_min, a.messages]), [['bakery', 60, ['08:00 prompt', '08:05 prompt']]])
   r.close()
 })
 
