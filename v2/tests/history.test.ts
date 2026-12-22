@@ -162,8 +162,20 @@ test('on Windows only installed browsers are read, and a page belongs to the app
     chromiumVisit(db, { url: `https://garden.example/${i}`, title: 'Garden plan', at: NOON - MIN })
     db.close()
   }
-  await new HistoryReader(r.store, { home, copyDir: path.join(r.dir, 'history-copy'), intervalMs: 60_000, now: () => r.clock.t, browsers: () => windowsHistoryBrowsers(env) }).readAll()
-  assert.deepEqual(r.q("SELECT app_id, app_name, url FROM observations WHERE kind = 'visit'"), [{ app_id: chrome, app_name: 'Google Chrome', url: 'https://garden.example/0' }])
+  const reader = new HistoryReader(r.store, { home, copyDir: path.join(r.dir, 'history-copy'), intervalMs: 60_000, now: () => r.clock.t, browsers: () => windowsHistoryBrowsers(env) })
+  const visits = () => r.q("SELECT app_id, app_name, url FROM observations WHERE kind = 'visit'")
+  const read = [{ app_id: chrome, app_name: 'Google Chrome', url: 'https://garden.example/0' }]
+  await reader.readAll()
+  assert.deepEqual(visits(), read)
+
+  r.storage.start()
+  r.storage.addExclusion({ match: 'exe', value: 'chrome.exe', label: 'Google Chrome' })
+  r.clock.t = NOON + 10 * MIN
+  const db = new Database(path.join(local, 'Google', 'Chrome', 'User Data', 'Default', 'History'))
+  chromiumVisit(db, { url: 'https://garden.example/later', title: 'Garden plan', at: NOON + 5 * MIN })
+  db.close()
+  await reader.readAll()
+  assert.deepEqual(visits(), read)
 })
 
 test('a snapshot copies the history file with its log, readable while the original stays open for writing', async () => {

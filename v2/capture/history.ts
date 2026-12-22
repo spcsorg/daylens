@@ -374,7 +374,8 @@ export class HistoryReader {
       tz_offset_min: -new Date(v.wall_ms).getTimezoneOffset(),
       app_id: p.browser.app_id,
       app_name: p.browser.name,
-      app_path: null,
+      // Windows only: exclusions can name an executable.
+      app_path: path.isAbsolute(p.browser.app_id) ? p.browser.app_id : null,
       pid: null,
       window: null,
       title,
