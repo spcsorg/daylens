@@ -1,5 +1,6 @@
 // Search across every day, grouped the way people remember things: pages, files, windows and hours. Each item is
 // listed once, with every hour it was seen in, and says how it opens. Full-text only; no AI.
+import { isSystemWindow } from '../capture/defaults.ts'
 import { fileNames } from '../storage/derive.ts'
 import { readHour, type HourField } from '../storage/hours.ts'
 import { pendingTombstones, searchFence } from '../storage/rules.ts'
@@ -173,6 +174,7 @@ function searchWith(reader: Reader, text: string, opts: SearchOptions, match: 'a
       let ended = true
       // Nothing else may run on the connection while rows are read, and nothing does: choosing is done in code.
       for (const d of rows(pass.match(q, any), pass.only)) {
+        if (isSystemWindow(d.app_id)) continue
         // Pages and windows pass over the same entries: each lands in its own group, if there is room.
         const g: Group = d.kind === 'hour' ? 'hours' : d.url !== '' ? 'pages' : pass.group === 'files' ? 'files' : 'windows'
         if (!pass.fills.includes(g) || full(g)) continue

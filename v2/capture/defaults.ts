@@ -47,6 +47,48 @@ export const DEFAULT_EXCLUSIONS: readonly ExclusionRule[] = [
   ...DEFAULT_SITE_EXCLUSIONS,
 ]
 
+// What the system itself puts in front: password and permission prompts, notifications, the lock screen, the Dock, Start.
+// A macOS bundle, a Windows executable or package name, or a Linux desktop ID. Not verified on Windows or Linux.
+const SYSTEM_WINDOWS: ReadonlySet<string> = new Set([
+  'com.apple.accessibility.universalaccessauthwarn',
+  'com.apple.aquaappearancehelper',
+  'com.apple.controlcenter',
+  'com.apple.corelocationagent',
+  'com.apple.coreservices.uiagent',
+  'com.apple.dock',
+  'com.apple.dock.helper',
+  'com.apple.followupui',
+  'com.apple.localauthentication.uiagent',
+  'com.apple.loginwindow',
+  'com.apple.notificationcenterui',
+  'com.apple.screensaver.engine',
+  'com.apple.securityagent',
+  'com.apple.storeuid',
+  'com.apple.systemuiserver',
+  'com.apple.universalaccesscontrol',
+  'com.apple.usernotificationcenter',
+  'com.apple.windowmanager',
+  'consent.exe',
+  'credentialuibroker.exe',
+  'lockapp.exe',
+  'logonui.exe',
+  'searchhost.exe',
+  'shellexperiencehost.exe',
+  'startmenuexperiencehost.exe',
+  'microsoft.lockapp',
+  'microsoft.windows.shellexperiencehost',
+  'microsoft.windows.startmenuexperiencehost',
+  'microsoftwindows.client.cbs',
+  'org.kde.polkit-kde-authentication-agent-1',
+])
+
+/** Whether an app is only the system asking or telling something: kept as recorded, but no list or total counts it. */
+export function isSystemWindow(appId: string | null): boolean {
+  // C:\Windows\System32\LogonUI.exe, or Microsoft.LockApp_cw5n1h2txyewy!WindowsDefaultLockScreen.
+  const id = appId?.toLowerCase().split('\\').at(-1)
+  return id !== undefined && SYSTEM_WINDOWS.has(id.includes('!') ? id.replace(/_[^_]*$/, '') : id)
+}
+
 // Browsers that may not register as http/https handlers on every install.
 export const KNOWN_BROWSER_APP_IDS: ReadonlySet<string> = new Set(
   [

@@ -1,6 +1,7 @@
 // What was recorded in a span of time, read as one snapshot for the engine to write hours from.
 import type Database from 'better-sqlite3'
 import { presenceFromCapture, type PresenceInputs } from '../capture/agents/attribution.ts'
+import { isSystemWindow } from '../capture/defaults.ts'
 import type { EventRow, TurnRow } from '../capture/agents/store.ts'
 import type { GapScope } from '../capture/normalize.ts'
 import type { IntervalRow } from './derive.ts'
@@ -31,14 +32,14 @@ export interface HourFacts {
 }
 
 export function readFacts(db: Database.Database, agents: { turns(from: number, to: number): TurnRow[]; events(from: number, to: number): EventRow[] } | null, from: number, to: number): HourFacts {
-  const intervals = db
+  const intervals = (db
     .prepare(
       `SELECT i.obs_id, i.start_wall_ms, i.end_wall_ms, i.tz_offset_min, i.app_id, i.app_name, i.title, i.title_state, i.url, i.site, i.files,
               o.kind, o.window, o.possibly_stale_since_wall_ms
        FROM intervals i LEFT JOIN observations o ON o.id = i.obs_id
        WHERE i.start_wall_ms < ? AND i.end_wall_ms > ? ORDER BY i.start_wall_ms, i.obs_id`,
     )
-    .all(to, from) as FactInterval[]
+    .all(to, from) as FactInterval[]).filter((i) => !isSystemWindow(i.app_id))
   const gaps = db
     .prepare(
       `SELECT id, reason, scope, start_wall_ms, end_wall_ms FROM capture_gaps

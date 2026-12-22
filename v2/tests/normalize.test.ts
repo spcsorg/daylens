@@ -1,5 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { isSystemWindow } from '../capture/defaults.ts'
 import { cleanTitle, Normalizer, Privacy } from '../capture/normalize.ts'
 import { MemorySink } from './support/memorySink.ts'
 import { app, focus, line } from './support/lines.ts'
@@ -11,6 +12,11 @@ function setup() {
   const sink = new MemorySink()
   return { sink, n: new Normalizer(sink, new Privacy()) }
 }
+
+test('a system window is known by its bundle, its executable or its package, and an app is never one', () => {
+  for (const id of ['com.apple.UserNotificationCenter', 'C:\\Windows\\System32\\LogonUI.exe', 'Microsoft.LockApp_cw5n1h2txyewy!WindowsDefaultLockScreen']) assert.equal(isSystemWindow(id), true, id)
+  for (const id of [null, 'com.apple.finder', 'com.apple.systempreferences', 'C:\\Windows\\explorer.exe', 'Microsoft.WindowsNotepad_8wekyb3d8bbwe!App', 'org.gnome.Nautilus']) assert.equal(isSystemWindow(id), false, String(id))
+})
 
 test('cleanTitle strips spinner frames at the edges only', () => {
   const cases: [string, string | null][] = [

@@ -4,6 +4,7 @@ import Database from 'better-sqlite3'
 import { Reader as ScreenReader } from '../app/reader/queries.ts'
 import type { Stamp } from '../app/shared/conversation.ts'
 import { presenceFromCapture } from '../capture/agents/attribution.ts'
+import { isSystemWindow } from '../capture/defaults.ts'
 import { dbHostLookup, resolveHost, type HostLookup, type HostSpan } from '../capture/agents/gate.ts'
 import type { Agent } from '../capture/agents/types.ts'
 import { fileNames, HOUR_MS, hoursOf, MAX_INTERVAL_MS } from '../storage/derive.ts'
@@ -291,6 +292,7 @@ export class Reader {
       .all(from - HOUR_MS - MAX_INTERVAL_MS, to + HOUR_MS, from - HOUR_MS) as IntervalRow[]
     const byHour = new Map<number, { tz: number; apps: Map<string, AppTime>; sources: Map<string, Source>; recorded: number; sightings: Sighting[] }>()
     for (const i of rows) {
+      if (isSystemWindow(i.app_id)) continue
       for (const [s, e] of fenced(i, pending)) {
         for (const h of hoursOf(s, e, i.tz_offset_min)) {
           if (h < from || h >= to) continue
