@@ -15,7 +15,8 @@
 !macro customInstall
   ReadRegStr $R9 HKCU "Software\${APP_ID}" "Startup"
   ${if} $R9 != ""
-    WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "${APP_ID}" $R9
+    ; Not the entry set aside: one from V1 names V1's folder, and this may be another.
+    WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "${APP_ID}" '"$appExe" --at-login'
     DeleteRegKey HKCU "Software\${APP_ID}"
   ${endIf}
 !macroend
