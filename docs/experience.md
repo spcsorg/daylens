@@ -116,13 +116,15 @@ Ask answers questions about any day from the same record.
 
 ## Chat
 
-**The engine is built; the screens are not.** Chat will replace Ask in the personal app. It is a front end for the Claude Code or Codex already on the computer, with the person’s own sign-in. Daylens gives it the record to look things up in and nothing else.
+Chat is a front end for the Claude Code or Codex already on the computer, with the person’s own sign-in. Daylens gives it the record to look things up in and nothing else. **The engine is here; its screen comes next.**
 
-- The person picks the AI, model and effort beside the question. The lists are what each command offers that account now, so Daylens never names a model of its own. Switching mid-conversation carries the conversation over.
-- Each lookup shows as it happens, then the words as they arrive. The last question can be stopped, which keeps what was written, and asked again in its place, with another model if they like.
-- An answer cites the page, file, hour or agent session it rests on, numbered in order. A citation to anything the AI didn’t look up is dropped.
-- When an AI is at its limit, signed out, not installed or can’t be kept apart from its own settings, Chat says which, and when the limit resets if the AI said. The question stays, ready to ask again. With No AI chosen, nothing is sent.
-- Conversations are listed by day and can be deleted. Correcting an hour marks the answers that looked at it as out of date.
+- The first time, the person chooses an AI. Nothing goes to one they didn’t pick. The AI, model and effort sit beside the question, listed as each command offers them to that account now, so Daylens never names a model of its own. The lightest effort is the default, since the lookups do the work. Switching mid-conversation carries the conversation over.
+- Each lookup shows as it happens, then folds into how long it took once the words start. Words already on screen never move. The last question can be stopped, which keeps what was written, and asked again in its place, with another model if they like.
+- An answer leads with one line, then short points with their sources, numbered in order. A source opens the page, file, hour or agent session itself. A citation to anything that wasn’t looked up is dropped.
+- A coding agent an answer names that needs the person gets a card with where it stands now and one click back into it. A question about what shipped lists the commits.
+- When an AI is at its limit, signed out, not installed or can’t be kept apart from its own settings, Chat says which and offers the way out: sign in, install, retry or the other AI. The question stays. With No AI chosen, nothing is sent.
+- Conversations are listed by day and can be deleted. Correcting an hour marks the answers that looked at it.
+- **Agents** is a view inside Chat: the person’s coding agents, the ones that need them first, each with its pickup note, its commits and a button that reopens it in a terminal, in its own folder.
 - Answers follow [How Daylens talks](#how-daylens-talks).
 
 ## Apps
