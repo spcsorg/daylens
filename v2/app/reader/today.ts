@@ -25,7 +25,8 @@ const BREAK_MS = 30 * 60_000
 
 /**
  * The last three windows and pages before your most recent break, half an hour or more with nothing in front, looking
- * back a week; most recent first, never the one in front now. No time spent: what matters is when you left each.
+ * back a week; most recent first, never the one in front now or a window that says only its app's name. No time spent:
+ * what matters is when you left each.
  */
 export function leftOff(r: Reader): Source[] {
   const now = r.now()
@@ -40,6 +41,7 @@ export function leftOff(r: Reader): Source[] {
   const last = new Map<string, Span>()
   for (let j = i - 1; j >= 0 && last.size < 3; j--) {
     const x = spans[j]!
+    if (!x.url && (!x.title || x.title === x.app_name)) continue
     const k = same(x)
     if (k !== front && !last.has(k)) last.set(k, x)
   }
