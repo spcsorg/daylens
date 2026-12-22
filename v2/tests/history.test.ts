@@ -173,7 +173,15 @@ test('on Windows only installed browsers are read, and a page belongs to the app
   r.clock.t = NOON + 10 * MIN
   const db = new Database(path.join(local, 'Google', 'Chrome', 'User Data', 'Default', 'History'))
   chromiumVisit(db, { url: 'https://garden.example/later', title: 'Garden plan', at: NOON + 5 * MIN })
+  await reader.readAll()
+  assert.deepEqual(visits(), read)
+
+  // Opened while Chrome was excluded, read after it no longer is.
+  chromiumVisit(db, { url: 'https://garden.example/last', title: 'Garden plan', at: NOON + 12 * MIN })
   db.close()
+  r.clock.t = NOON + 15 * MIN
+  r.storage.removeExclusion('exe', 'chrome.exe')
+  r.clock.t = NOON + 20 * MIN
   await reader.readAll()
   assert.deepEqual(visits(), read)
 })

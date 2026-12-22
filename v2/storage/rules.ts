@@ -166,9 +166,9 @@ export class Rules {
   }
 
   /** Whether a history visit's app or site was excluded at any time in [from, to]: at the visit, or while its title could change. */
-  visitExcluded(appId: string | null, url: string | null, fromWallMs: number, toWallMs = fromWallMs): boolean {
-    const host = url ? addressHost(url) : null
-    return this.exclusionPeriods.some((p) => p.from <= toWallMs && p.to > fromWallMs && (p.privacy.excludes(appId, null) || p.privacy.siteExcluded(host)))
+  visitExcluded(row: ObservationRow, fromWallMs: number, toWallMs = fromWallMs): boolean {
+    const host = row.url ? addressHost(row.url) : null
+    return this.exclusionPeriods.some((p) => p.from <= toWallMs && p.to > fromWallMs && (p.privacy.excludes(row.app_id, row.app_path) || p.privacy.siteExcluded(host)))
   }
 
   /** Whether an app was excluded at a time. */
