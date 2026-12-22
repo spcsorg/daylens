@@ -11,7 +11,13 @@ public static class Desk {
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowW(string cls, string title);
   [DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr h, uint msg, IntPtr w, IntPtr l);
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
-  [DllImport("user32.dll")] public static extern void mouse_event(uint flags, uint dx, uint dy, uint data, UIntPtr extra);
+  [DllImport("user32.dll")] static extern void mouse_event(uint flags, uint dx, uint dy, uint data, UIntPtr extra);
+  public static void Click(int x, int y) {
+    SetCursorPos(x, y);
+    System.Threading.Thread.Sleep(200);
+    mouse_event(2, 0, 0, 0, UIntPtr.Zero);
+    mouse_event(4, 0, 0, 0, UIntPtr.Zero);
+  }
   delegate bool Each(IntPtr h, IntPtr l);
   [DllImport("user32.dll")] static extern bool EnumWindows(Each f, IntPtr l);
   [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
@@ -78,18 +84,16 @@ switch ($Command) {
     }
     if (!$item) { throw "no $Value in the menu" }
     $r = $item.Current.BoundingRectangle
-    [void][Desk]::SetCursorPos([int]($r.X + $r.Width / 2), [int]($r.Y + $r.Height / 2))
-    Start-Sleep -Milliseconds 200
-    [Desk]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero)
-    [Desk]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
+    [Desk]::Click([int]($r.X + $r.Width / 2), [int]($r.Y + $r.Height / 2))
     Out $true
   }
-  # An invented window in front, from a signed program, whose titles capture keeps.
+  # An invented window from a signed program, whose titles capture keeps. Clicking it puts it in front and says a person
+  # is there: a test's clicks inside Daylens never reach Windows, which counts the desktop idle.
   'window' {
     $f = New-Object System.Windows.Forms.Form
     $f.Text = $Value
     $f.TopMost = $true
-    $f.Add_Shown({ $f.Activate() })
+    $f.Add_Shown({ [Desk]::Click($f.Left + $f.Width / 2, $f.Top + $f.Height / 2) })
     [System.Windows.Forms.Application]::Run($f)
   }
 }
