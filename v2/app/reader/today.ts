@@ -6,8 +6,9 @@ import { HOUR_MS, dateOf, factsTitle, hourStarts, startOf, type Handlers, type R
 export function hour(r: Reader, startMs: number): HourDetail {
   const end = startMs + HOUR_MS
   const inHour = r.spans(startMs, Math.min(end, r.now()))
-  const sources = [...r.sources(inHour, inHour), ...r.visitSources(r.visits(startMs, Math.min(end, r.now())))]
-  const w = r.writtenHours(startMs, end).get(startMs)
+  const visits = r.visits(startMs, Math.min(end, r.now()))
+  const sources = [...r.sources(inHour, inHour), ...r.visitSources(visits)]
+  const w = r.writtenHours(startMs, end, inHour, visits).get(startMs)
   const edit = w ? r.db.prepare('SELECT max(c.edit_id) AS id FROM corrections c JOIN hours h ON h.id = c.hour_id WHERE h.start_wall_ms = ? AND c.undone_wall_ms IS NULL').get(startMs) as { id: number | null } : null
   return { start_ms: startMs, detail: w?.edited ? null : w?.detail ?? null, sources, edit_id: edit?.id ?? null }
 }
@@ -50,7 +51,7 @@ export function leftOff(r: Reader): Source[] {
 /** An hour's block for each hour from `from` to `to` with anything in it: its written title, or its facts' title. */
 function blocks(r: Reader, from: number, to: number, spans: readonly Span[]): WeekBlock[] {
   const visits = r.visits(from, to)
-  const written = r.writtenHours(from, to)
+  const written = r.writtenHours(from, to, spans, visits)
   const out: WeekBlock[] = []
   for (const h of hourStarts(from, to)) {
     const live = r.facts(spans.filter((x) => x.e > h && x.s < h + HOUR_MS).map((x) => ({ ...x, s: Math.max(x.s, h), e: Math.min(x.e, h + HOUR_MS) })))

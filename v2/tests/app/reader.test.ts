@@ -13,6 +13,7 @@ import { search } from '../../retrieval/search.ts'
 import { handleControl, type ControlReply } from '../../capture/control.ts'
 import { DB_FILE } from '../../capture/store.ts'
 import { AgentStore } from '../../capture/agents/store.ts'
+import type { AgentRecord } from '../../capture/agents/types.ts'
 import { app, focus, line, resetSeq } from '../support/lines.ts'
 import { HOUR, MIN, T0, rig } from '../storage/support.ts'
 import { page } from '../retrieval/support.ts'
@@ -128,7 +129,7 @@ test('saved empty hours batch into gaps without hiding recorded work or correcti
     const saved = r.storage.writeHour({ start_wall_ms: start, tz: 'Example/Town', status: 'written', title: 'Hour not recorded', summary: 'Nothing was recorded.' }, r.storage.hourBasis(start))
     if (h === 11) r.storage.correct(saved.id, 'title', 'Planned the bakery deliveries on paper')
   }
-  new AgentStore(r.store.database).apply('codex', [{ t: 'session', session: 'bakery-plan', origin: 'interactive', parent: null, client: null, dir: '/code/bakery', branch: null, at: T0 + 4 * HOUR }])
+  new AgentStore(r.store.database).apply('codex', [{ t: 'session', session: 'bakery-plan', origin: 'interactive', parent: null, client: null, dir: '/code/bakery', branch: null, at: T0 + 4 * HOUR }, { t: 'user', key: 'bakery-plan-1', session: 'bakery-plan', turn: null, act: 'prompt', basis: 'marked', at: T0 + 4 * HOUR + 5 * MIN }])
   r.storage.writeHour({ start_wall_ms: T0 + 4 * HOUR, tz: 'Example/Town', status: 'written', title: 'Delivery route with Codex', sources: [{ agent: 'codex', session: 'bakery-plan' }] }, r.storage.hourBasis(T0 + 4 * HOUR))
   const { reader, db } = readOnly(r)
   const rows = dayRows(reader.day(DAY).hours)
@@ -145,6 +146,46 @@ test('saved empty hours batch into gaps without hiding recorded work or correcti
     ['hour', 13],
   ])
   assert.equal(reader.day(DAY).hours.find((h) => h.start_ms === T0 + 11 * HOUR)!.title, 'Planned the bakery deliveries on paper')
+  db.close()
+  r.close()
+})
+
+test('hours an agent worked alone fold on the day, week and month; one the person sent it a prompt in stays', async () => {
+  resetSeq()
+  const r = rig()
+  // At 5 windows came to the front with nobody there; at 7 someone used a window whose app couldn't be identified.
+  const t = T0 + 5 * HOUR
+  const unknown = app('com.example.unknown', { identity_state: 'access_denied' })
+  r.feed(line('input', { state: 'idle', last_input_wall_ms: t, threshold_s: 120, snapshot: false }, t + 2 * MIN))
+  work(r, t + 10 * MIN, [[notes, 'Order list', 10], [unknown, '', 10]])
+  r.feed(line('input', { state: 'active', last_input_wall_ms: t + 2 * HOUR, threshold_s: 120, snapshot: false }, t + 2 * HOUR))
+  work(r, T0 + 7 * HOUR, [[unknown, '', 20]])
+  work(r, T0 + 8 * HOUR, [[notes, 'Order list', 50]])
+  r.clock.t = T0 + 9 * HOUR + MIN
+  r.storage.start()
+  await r.storage.derivationSettled()
+  const ran = (session: string, origin: 'interactive' | 'automated', h: number): AgentRecord[] => [
+    { t: 'session', session, origin, parent: null, client: null, dir: '/code/bakery', branch: null, at: T0 + h * HOUR },
+    { t: 'user', key: `${session}-1`, session, turn: null, act: 'prompt', basis: 'marked', at: T0 + h * HOUR + 5 * MIN },
+  ]
+  new AgentStore(r.store.database).apply('codex', [...ran('overnight', 'interactive', 1), ...ran('scheduled', 'automated', 3)])
+  r.store.insertObservation({ ...page(T0 + 6 * HOUR, 'https://flour.example.com/prices', 'Flour prices'), source: 'browser_history', kind: 'visit' })
+  for (const h of [1, 2, 3, 4, 5, 6, 7]) {
+    r.storage.writeHour({ start_wall_ms: T0 + h * HOUR, tz: 'Example/Town', status: 'written', title: `Saved ${h}`, detail: 'Saved detail', sources: [{ agent: 'codex', session: 'overnight' }] }, r.storage.hourBasis(T0 + h * HOUR))
+  }
+  const { reader, db } = readOnly(r)
+  const rows = dayRows(reader.day(DAY).hours).map((x) => (x.kind === 'gap' ? [(x.start_ms - T0) / HOUR, (x.end_ms - T0) / HOUR] : [(x.h.start_ms - T0) / HOUR, x.h.title]))
+  assert.deepEqual(rows, [[1, 'Saved 1'], [2, 5], [5, 6], [6, 'Saved 6'], [7, 'Saved 7'], [8, null], [9, null]])
+  const shown = ['Saved 1', 'Saved 6', 'Saved 7', 'Notes']
+  assert.deepEqual(today.week(reader, DAY).days[0]!.blocks.map((b) => b.title), shown)
+  assert.deepEqual(today.month(reader, DAY.slice(0, 7)).days.find((d) => d.date === DAY)!.pieces.map((p) => p.title), ['Notes', 'Saved 1', 'Saved 6'])
+  assert.equal(today.hour(reader, T0 + 1 * HOUR).detail, 'Saved detail')
+  assert.equal(today.hour(reader, T0 + 2 * HOUR).detail, null)
+  assert.equal(r.storage.hourAt(T0 + 2 * HOUR)!.title, 'Saved 2', 'a folded hour keeps what was saved')
+  // Search, Ask and assistants leave out the same hours.
+  const finder = new RetrievalReader(db)
+  assert.deepEqual(search(finder, 'saved', { perGroup: 9 }).hours.map((h) => h.title).sort(), ['Saved 1', 'Saved 6', 'Saved 7'])
+  assert.deepEqual(finder.hours(T0, T0 + 8 * HOUR).flatMap((h) => h.hour?.title ?? []), ['Saved 1', 'Saved 6', 'Saved 7'])
   db.close()
   r.close()
 })

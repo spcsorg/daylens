@@ -1,6 +1,7 @@
 // Retrieval's own read-only view of the database, for search, Ask and the MCP server. It never migrates or writes:
 // the capture service owns the schema, and a schema this build was not written for is refused, not guessed at.
 import Database from 'better-sqlite3'
+import { Reader as ScreenReader } from '../app/reader/queries.ts'
 import type { Stamp } from '../app/shared/conversation.ts'
 import { presenceFromCapture } from '../capture/agents/attribution.ts'
 import { isSystemWindow } from '../capture/defaults.ts'
@@ -271,7 +272,7 @@ export class Reader {
     return readHour(this.db, id)
   }
 
-  /** Each local hour that starts in [from, to) and has recorded activity or a written hour, oldest first. */
+  /** Each local hour that starts in [from, to) and has recorded activity or a written hour Today shows, oldest first. */
   hours(fromWallMs: number, toWallMs: number): HourView[] {
     return this.db.transaction(() => this.hoursNow(fromWallMs, toWallMs))()
   }
@@ -333,7 +334,12 @@ export class Reader {
     }
     const written = this.db.prepare('SELECT id, start_wall_ms FROM hours WHERE start_wall_ms >= ? AND start_wall_ms < ? ORDER BY start_wall_ms').all(from, to) as { id: number; start_wall_ms: number }[]
     const hourRows = new Map<number, Hour>()
+    const today = new ScreenReader(this.db)
+    // The last hour asked for runs past `to`.
+    const end = to + HOUR_MS
+    const shown = written.length > 0 ? today.writtenHours(from, end, today.spans(from, end), today.visits(from, end)) : new Map()
     for (const w of written) {
+      if (shown.get(w.start_wall_ms) === null) continue
       const h = readHour(this.db, w.id)
       if (h) hourRows.set(w.start_wall_ms, h)
     }

@@ -96,15 +96,20 @@ export class Reader {
 
   /** Focus time in [from, to), clipped to it, with the system's own windows, pending deletions and time the person was away cut out. */
   spans(from: number, to: number): Span[] {
+    return this.front(from, to, 'app_id IS NOT NULL') as Span[]
+  }
+
+  private front(from: number, to: number, which: 'app_id IS NOT NULL' | 'app_id IS NULL'): (Omit<Span, 'app_id' | 'app_name'> & { app_id: string | null; app_name: string | null })[] {
     const cutoff = this.cutoff()
     const lo = cutoff === null ? from : Math.max(from, cutoff)
     if (lo >= to) return []
     const rows = this.db
       .prepare(
         `SELECT start_wall_ms AS s, end_wall_ms AS e, app_id, app_name, title, title_state, url, site FROM intervals
-         WHERE start_wall_ms >= ? AND start_wall_ms < ? AND end_wall_ms > ? AND app_id IS NOT NULL ORDER BY start_wall_ms`,
+         WHERE start_wall_ms >= ? AND start_wall_ms < ? AND end_wall_ms > ? AND ${which} ORDER BY start_wall_ms`,
       )
-      .all(lo - MAX_INTERVAL_MS, to, lo) as { s: number; e: number; app_id: string; app_name: string | null; title: string | null; title_state: string | null; url: string | null; site: string | null }[]
+      .all(lo - MAX_INTERVAL_MS, to, lo) as { s: number; e: number; app_id: string | null; app_name: string | null; title: string | null; title_state: string | null; url: string | null; site: string | null }[]
+    if (rows.length === 0) return []
     const pending = this.tombstones()
     // A window in front while the screen was locked, the computer asleep or input idle is not time the person spent:
     // agents and apps bring windows forward on their own.
@@ -117,7 +122,7 @@ export class Reader {
         if (te < b) keep.push([te, b])
         return keep
       })
-    const out: Span[] = []
+    const out: ReturnType<Reader['front']> = []
     let k = 0
     for (const r of rows) {
       if (isSystemWindow(r.app_id)) continue
@@ -284,14 +289,41 @@ export class Reader {
     }
   }
 
-  /** Written hours, and facts hours a person corrected: a correction shows whether or not AI wrote the hour. */
-  writtenHours(from: number, to: number, correctedOnly = false): Map<number, { title: string | null; summary: string | null; detail: string | null; edited: boolean; has_sources: boolean }> {
-    const out = new Map<number, { title: string | null; summary: string | null; detail: string | null; edited: boolean; has_sources: boolean }>()
+  /** When the person sent something to an agent session they run: a prompt, an answer, an approval. */
+  private agentInputs(from: number, to: number): number[] {
+    try {
+      return this.db
+        .prepare(
+          `SELECT e.wall_ms FROM agent_events e LEFT JOIN agent_sessions s ON s.agent = e.agent AND s.session_id = e.session_id
+           WHERE e.kind = 'user' AND coalesce(s.origin, 'interactive') = 'interactive' AND e.wall_ms >= ? AND e.wall_ms < ?`,
+        )
+        .pluck()
+        .all(from, to) as number[]
+    } catch {
+      // No agent tables until agent sessions were turned on once.
+      return []
+    }
+  }
+
+  /**
+   * Written hours, and facts hours a person corrected: a correction shows whether or not AI wrote the hour. One saved
+   * for an hour the person wasn't there for, with nothing in front, no page opened and nothing sent to an agent, is null: it folds.
+   */
+  writtenHours(from: number, to: number, spans: readonly Span[], visits: readonly VisitRow[], correctedOnly = false): Map<number, { title: string | null; summary: string | null; detail: string | null; edited: boolean } | null> {
+    const out = new Map<number, { title: string | null; summary: string | null; detail: string | null; edited: boolean } | null>()
+    const moments = [...visits.map((v) => v.t), ...this.agentInputs(from, to)]
+    // A window whose app couldn't be identified is in no span, but someone was using it.
+    const front = [...spans, ...this.front(from, to, 'app_id IS NULL')]
+    const there = (h: number) => front.some((x) => x.e > h && x.s < h + HOUR_MS) || moments.some((t) => t >= h && t < h + HOUR_MS)
     const cutoff = this.cutoff()
     const ids = this.db.prepare('SELECT id FROM hours WHERE start_wall_ms >= ? AND start_wall_ms < ?').all(cutoff === null ? from : Math.max(from, cutoff), to) as { id: number }[]
     for (const { id } of ids) {
       const h = readHour(this.db, id)
       if (!h || (h.status !== 'written' && h.corrected.length === 0)) continue
+      if (h.corrected.length === 0 && !there(h.start_wall_ms)) {
+        out.set(h.start_wall_ms, null)
+        continue
+      }
       // Only the visible revision counts. Single-field corrections predate grouped edits and are explicit.
       const fields = correctedOnly && h.corrected.length ? this.db.prepare(`
         SELECT field FROM corrections WHERE (edit_id IS NULL OR field_edited = 1)
@@ -302,7 +334,6 @@ export class Reader {
         summary: !correctedOnly || fields.includes('summary') ? h.summary : null,
         detail: correctedOnly ? null : h.detail,
         edited: h.corrected.length > 0,
-        has_sources: h.sources.length > 0 || h.observations.length > 0,
       })
     }
     return out
@@ -315,7 +346,7 @@ export class Reader {
     const to = Math.min(startOf(date, 1), now)
     const spans = sync?.spans ?? (to > from ? this.spans(from, to) : [])
     const visits = !sync && to > from ? this.visits(from, to) : []
-    const written = to > from ? this.writtenHours(from, to, !!sync) : new Map()
+    const written = to > from ? this.writtenHours(from, to, spans, visits, !!sync) : new Map()
     const firstDay = this.firstDay()
     const isToday = date === today
     const hours: HourRow[] = []
@@ -362,7 +393,7 @@ export class Reader {
             summary: w?.summary ?? null,
             edited: w?.edited ?? false,
             facts: { apps: f.apps, titles: f.titles },
-            gap: empty && !w?.edited && !w?.has_sources ? this.emptyHour(h, Math.min(h + HOUR_MS, now), current) : null,
+            gap: empty && !w ? this.emptyHour(h, Math.min(h + HOUR_MS, now), current) : null,
             recorded_until_ms: current ? (pause?.since_wall_ms ?? stopped ?? null) : null,
             from_history: live.apps.length === 0 && !empty,
           })
