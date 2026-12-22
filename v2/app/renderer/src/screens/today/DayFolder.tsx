@@ -159,7 +159,7 @@ export function DayFolder({ date, isToday, total, pieces, onDay, onHour }: { dat
     >
       <div className="df-shadow" ref={shadow} />
       <div className="df-back" ref={back} />
-      <button ref={base} type="button" className="df-base" aria-label={`${longDay(date)}, ${duration(total)}`} aria-expanded={s.open} onClick={press} />
+      <button ref={base} type="button" className="df-base" aria-label={total > 0 ? `${longDay(date)}, ${duration(total)}` : longDay(date)} aria-expanded={s.open} onClick={press} />
       <div className="df-cards">
         {stack.map((p, i) => (
           <button
@@ -191,7 +191,7 @@ export function DayFolder({ date, isToday, total, pieces, onDay, onHour }: { dat
         </svg>
         <span className="df-label" aria-hidden="true">
           <span className="df-n">{Number(date.slice(8))}</span>
-          <span className="df-t">{duration(total)}</span>
+          {total > 0 && <span className="df-t">{duration(total)}</span>}
         </span>
       </div>
     </div>
