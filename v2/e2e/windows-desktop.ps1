@@ -65,6 +65,12 @@ switch ($Command) {
       shortcuts = @(Get-ChildItem -Path $places -Recurse -Filter 'Daylens*.lnk' | ForEach-Object { $_.FullName })
     }
   }
+  # What a window's X and Alt+F4 send it. A page's own window.close() would destroy it instead.
+  'close' {
+    $window = [Desk]::FindWindowW([NullString]::Value, $Value)
+    if ($window -eq [IntPtr]::Zero) { throw "no $Value window" }
+    Out ([Desk]::PostMessageW($window, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero))
+  }
   # The message Windows sends Electron when someone clicks its tray icon (notify_icon_host.cc). The menu opens at the pointer.
   'tray' {
     $host_ = [Desk]::FindWindowW('Electron_NotifyIconHostWindow', $null)
