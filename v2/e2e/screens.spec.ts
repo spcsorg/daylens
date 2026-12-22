@@ -161,16 +161,10 @@ for (const f of fixtures.apps)
     await expect(main(window).locator('.app-row-detail').first()).toHaveText(/^\d+%$/)
   })
 
-// The examples show only before the first question, so each test starts from a fresh window.
-for (const f of fixtures.ask)
-  test(`Ask without a key: ${f.question}`, async ({ window }) => {
-    await window.reload()
-    await screen(window, 'Chat')
-    await main(window).getByRole('button', { name: f.question, exact: true }).click()
-    const answer = main(window).locator('.ask-exchange').last()
-    await shows(answer, [f.question, ...f.expect])
-    await shows(main(window), [fixtures.askWithoutKey])
-  })
+test('Chat with no AI chosen asks which to use', async ({ window }) => {
+  await screen(window, 'Chat')
+  await shows(main(window), ['Choose an AI', 'Claude Code', 'Codex'])
+})
 
 for (const f of fixtures.settings)
   test(`Settings: ${f.tab}`, async ({ window }) => {

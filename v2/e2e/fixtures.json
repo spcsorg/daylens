@@ -50,7 +50,6 @@
     { "question": "What did I work on yesterday afternoon?", "expect": ["Call with Harbor Studio", "Pricing tiers component", "Annual plan discount", "Comments on the pricing memo", "Plans for the rest of the week"] },
     { "question": "What took most of my time yesterday?", "expect": ["Weekly standup and notes", "Spring pricing memo", "Q2 budget", "Call with Harbor Studio", "Comments on the pricing memo"] }
   ],
-  "askWithoutKey": "Add an Anthropic API key to get written answers.",
   "settings": [
     { "tab": "Recording & privacy", "expect": ["Window titles", "Browser history", "Pause", "Password managers", "Private and incognito windows", "What goes to AI", "Privacy policy", "Keep history for", "Delete history"] },
     { "tab": "General", "expect": ["Open at login", "Appearance", "Light", "Dark", "Match system"] },

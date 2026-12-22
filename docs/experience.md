@@ -116,7 +116,7 @@ Ask answers questions about any day from the same record.
 
 ## Chat
 
-Chat is a front end for the Claude Code or Codex already on the computer, with the person’s own sign-in. Daylens gives it the record to look things up in and nothing else. **The engine is here; its screen comes next.**
+Chat is a front end for the Claude Code or Codex already on the computer, with the person’s own sign-in. Daylens gives it the record to look things up in and nothing else.
 
 - The first time, the person chooses an AI. Nothing goes to one they didn’t pick. The AI, model and effort sit beside the question, listed as each command offers them to that account now, so Daylens never names a model of its own. The lightest effort is the default, since the lookups do the work. Switching mid-conversation carries the conversation over.
 - Each lookup shows as it happens, then folds into how long it took once the words start. Words already on screen never move. The last question can be stopped, which keeps what was written, and asked again in its place, with another model if they like.

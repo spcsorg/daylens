@@ -15,8 +15,11 @@ test('starting Daylens does not download a spelling dictionary', async ({}, info
     ...source().args,
   ])
   try {
+    // An AI already picked, so there is a field to type in; nothing is sent.
+    await d.window.evaluate(() => localStorage.setItem('daylens.chatPick', JSON.stringify({ harness: 'claude', model: 'opus', effort: null, name: 'Opus' })))
+    await d.window.reload()
     await screen(d.window, 'Chat')
-    const field = d.window.getByPlaceholder('Ask Daylens')
+    const field = d.window.getByPlaceholder('Ask anything')
     await field.fill('Teh apricot order')
     await expect(field).toHaveValue('Teh apricot order')
   } finally {

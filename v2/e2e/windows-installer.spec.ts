@@ -152,14 +152,8 @@ test('onboarding, a first hour, an edit, Ask and Search', async ({}, info) => {
   await page.screenshot({ path: info.outputPath('hour-edited.png') })
 
   await screen(page, 'Chat')
-  await page.getByPlaceholder('Ask Daylens').fill('menu tasting')
-  await main.getByRole('button', { name: 'Send', exact: true }).click()
-  await shows(main.locator('.ask-exchange'), [TITLE])
-  await page.screenshot({ path: info.outputPath('ask-without-a-key.png') })
-  await main.getByLabel('Anthropic API key').fill('sk-ant-not-a-real-key')
-  await main.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(main.locator('.key-form [role=alert]')).toHaveText('Anthropic didn’t accept this key. Check it and try again.', { timeout: 45_000 })
-  await page.screenshot({ path: info.outputPath('ask-key-refused.png') })
+  await shows(main, ['Choose an AI', 'Claude Code', 'Codex'])
+  await page.screenshot({ path: info.outputPath('chat-without-an-ai.png') })
 
   await page.keyboard.press('Control+K')
   const search = page.getByRole('dialog', { name: 'Search' })

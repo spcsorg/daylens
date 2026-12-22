@@ -123,8 +123,10 @@ fi
       if (enterprise) await p.getByRole('banner').getByRole('button', { name: 'Ask Daylens', exact: true }).click()
       else await screen(p, 'Chat')
       const ask = p.getByRole(enterprise ? 'complementary' : 'main')
+      // Personal Chat has nothing to ask with while AI is off, and says so.
+      if (!enterprise) await expect(ask.getByRole('heading', { name: 'AI is off in Settings' })).toBeVisible()
       const field = ask.getByRole('textbox', { name: 'Ask Daylens' })
-      for (const [i, { question, expect: [match] }] of fixtures.ask.slice(0, 2).entries()) {
+      for (const [i, { question, expect: [match] }] of fixtures.ask.slice(0, enterprise ? 2 : 0).entries()) {
         await field.fill(question)
         await ask.getByRole('button', { name: 'Send', exact: true }).click()
         await shows(ask.locator('.ask-exchange').nth(i), [question, match!])
