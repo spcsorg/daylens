@@ -1,7 +1,9 @@
-// Builds macOS apps, the Windows x64 Store package (MSIX), Windows Enterprise (NSIS) or the Linux .deb for this
-// machine's architecture (x64 or arm64). Build on the target OS.
-// Usage: node app/package/build.ts [--dir] [--test] [--prepackaged]
+// Builds macOS apps, the Windows x64 Store package (MSIX) or installer (NSIS), Windows Enterprise (NSIS) or the Linux
+// .deb for this machine's architecture (x64 or arm64). Build on the target OS.
+// Usage: node app/package/build.ts [--dir] [--installer] [--test] [--prepackaged]
 //   --dir stops at the app folder, without making archives.
+//   --installer builds personal Daylens's Windows installer instead of the Store package. It never wraps a folder from
+//   --dir: electron-builder writes the update feed (app-update.yml) into the app only when it packs for an installer.
 //   --prepackaged reuses the Windows Enterprise folder from --dir for its installer.
 //   --test builds this platform’s test app into v2/build/test, which honours the
 //   test switches a release drops (DAYLENS_TEST_NOW, the data, shell and helper overrides; app/main/testEnv.ts) and
@@ -33,7 +35,7 @@ import { assertArm64 } from './arm64.ts'
 import { localIdentity, type LocalIdentity } from './localSigning.ts'
 import { enterprise, pilotSettings } from './windowsEnterprise.ts'
 
-const { values } = parseArgs({ options: { dir: { type: 'boolean' }, test: { type: 'boolean', default: false }, prepackaged: { type: 'boolean' } } })
+const { values } = parseArgs({ options: { dir: { type: 'boolean' }, installer: { type: 'boolean' }, test: { type: 'boolean', default: false }, prepackaged: { type: 'boolean' } } })
 const TEST = values.test!
 const WINDOWS = process.platform === 'win32'
 const LINUX = process.platform === 'linux'
@@ -50,8 +52,9 @@ const pilot = WINDOWS && !TEST && process.env.VITE_DAYLENS_ENTERPRISE === '1' ? 
 const output = path.join(OUT, TEST ? 'test' : pilot ? 'enterprise' : 'release')
 const edition = pilot && 'localDashboard' in pilot ? 'local'
   : !pilot?.server ? 'unconfigured-test' : pilot.server.startsWith('http:') ? 'local' : 'pilot'
-const installer = 'Daylens-Enterprise-' + edition + '-${version}-win-x64.exe'
+const installer = (pilot ? 'Daylens-Enterprise-' + edition : 'Daylens') + '-${version}-win-x64.exe'
 if (values.prepackaged && (!pilot || values.dir)) throw new Error('--prepackaged needs a Windows Enterprise installer build')
+if (values.installer && (!WINDOWS || pilot || TEST || values.dir)) throw new Error('--installer builds personal Daylens for Windows, on its own')
 const version = (JSON.parse(readFileSync(path.join(V2, 'package.json'), 'utf8')) as { version: string }).version
 const run = (cmd: string, args: string[]) => execFileSync(cmd, args, { cwd: V2, stdio: 'inherit' })
 
@@ -203,12 +206,13 @@ function config(sign: { teamId: string } | null, local: LocalIdentity | null, st
     extraFiles: MAC ? [{ from: path.join(OUT, 'helper', 'Daylens.app'), to: 'Helpers/Daylens.app' }] : [],
     win: {
       ...(pilot && { signExecutable: false }),
-      icon: path.join(ROOT, 'build', 'icon.png'),
+      icon: path.join(ROOT, 'build', 'icon.ico'),
       requestedExecutionLevel: 'asInvoker',
       // A package carries one signature, so it cannot take the default SHA-1 and SHA-256 pair.
       signtoolOptions: { signingHashAlgorithms: ['sha256'] },
     },
-    ...(pilot && { nsis: { artifactName: installer, perMachine: false, runAfterFinish: false, packElevateHelper: false, differentialPackage: false } }),
+    // installer.nsh, beside this file, is included by its name.
+    nsis: { artifactName: installer, perMachine: false, runAfterFinish: !pilot, packElevateHelper: false, differentialPackage: false },
     // The logos are in appx/, drawn from build/icon.png by appx.py.
     appx: store && {
       ...store,
@@ -284,7 +288,7 @@ function config(sign: { teamId: string } | null, local: LocalIdentity | null, st
 
 const DIR = values.dir || TEST
 const sign = MAC ? signing() : null
-const store = WINDOWS && !DIR && !pilot ? storeIdentity() : null
+const store = WINDOWS && !DIR && !pilot && !values.installer ? storeIdentity() : null
 const local = MAC && !sign && process.env.DAYLENS_MAC_LOCAL_SIGN === '1' ? localIdentity() : null
 const prepackaged = values.prepackaged ? path.join(output, 'win-unpacked') : undefined
 if (prepackaged) {
@@ -305,11 +309,11 @@ if (prepackaged) {
   helper()
 }
 // A test build stops at the app folder; it is never a release artifact.
-const targets = DIR ? ['dir'] : pilot ? ['nsis'] : WINDOWS ? ['appx'] : LINUX ? ['deb'] : ['dmg', 'zip']
+const targets = DIR ? ['dir'] : pilot || values.installer ? ['nsis'] : WINDOWS ? ['appx'] : LINUX ? ['deb'] : ['dmg', 'zip']
 await build({ projectDir: V2, prepackaged, targets: (WINDOWS ? Platform.WINDOWS : LINUX ? Platform.LINUX : Platform.MAC).createTarget(targets, ARCH), config: config(sign, local, store), publish: 'never' })
 
 if (WINDOWS) {
-  if (pilot && !DIR) process.stdout.write(`${path.join(output, installer.replace('${version}', version))}\nunsigned\n`)
+  if ((pilot || values.installer) && !DIR) process.stdout.write(`${path.join(output, installer.replace('${version}', version))}\nunsigned\n`)
   else if (store) process.stdout.write(`${path.join(output, `Daylens-${version}-win-x64.msix`)}\n${process.env.CSC_LINK ? `signed as ${store.publisher}` : 'unsigned, for the Store to sign'}\n`)
   else process.stdout.write(`${path.join(output, 'win-unpacked', pilot ? enterprise.productName + '.exe' : 'Daylens.exe')}\n`)
 } else if (LINUX) {

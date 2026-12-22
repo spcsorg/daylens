@@ -129,7 +129,7 @@ export function RecordingTab({ shell, rec, onDeleted }: { shell: ShellState | nu
             </Button>
           </Row>
         ) : (
-          <Row label="Pause" detail="Also in the menu bar.">
+          <Row label="Pause" detail={`Also in the ${shell?.platform === 'darwin' ? 'menu bar' : 'tray'}.`}>
             <div className="settings-anchor">
               <Button onClick={() => setPauseOpen((o) => !o)}>Pause…</Button>
               <Popover open={pauseOpen} onClose={() => setPauseOpen(false)}>

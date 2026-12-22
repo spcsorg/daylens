@@ -317,3 +317,51 @@ jobs:
             v2/build/release/*.msix
             v2/build/wack.xml
           retention-days: 7
+
+  windows-installer:
+    name: Windows installer, a new person's first hour (windows-2025)
+    runs-on: windows-2025
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: v2
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: v2/package-lock.json
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 10.0.x
+      - run: npm ci
+      - run: npm run build:sqlite
+      - name: The installer, and the same one as a later version to update to
+        run: |
+          npm run app:package -- --installer
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          New-Item -ItemType Directory build\installer, build\next | Out-Null
+          Move-Item build\release\Daylens-*-win-x64.exe, build\release\latest.yml build\installer
+          npm version 2.0.0-beta.999 --no-git-tag-version
+          npm run app:package -- --installer
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Move-Item build\release\Daylens-*-win-x64.exe, build\release\latest.yml build\next
+      - name: Install, record, edit, ask, quit, log in, update, uninstall
+        run: |
+          Set-DisplayResolution -Width 1920 -Height 1080 -Force
+          $env:DAYLENS_INSTALLER = (Get-ChildItem build\installer\*.exe).FullName
+          $env:DAYLENS_NEXT_INSTALLER = (Resolve-Path build\next).Path
+          npx playwright test --config e2e/playwright.config.ts windows-installer.spec.ts --output build/e2e/windows-installer
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: windows-installer
+          path: |
+            v2/build/installer
+            v2/build/e2e
+          retention-days: 7

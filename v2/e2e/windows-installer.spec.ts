@@ -1,0 +1,249 @@
+// A new person's first hour on Windows with the installer people download: installs it, records, edits, asks, quits,
+// logs in, updates and uninstalls. It changes this computer, so it runs only on a disposable one that names the
+// installers. The release can't be attached to as a test build is, so its window is driven over the DevTools port.
+import { chromium, expect, test, type Browser, type Page, type TestInfo } from '@playwright/test'
+import { execFileSync, spawn, spawnSync } from 'node:child_process'
+import { createReadStream, existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
+import path from 'node:path'
+import { screen, shows } from './daylens.ts'
+
+const { DAYLENS_INSTALLER: INSTALLER, DAYLENS_NEXT_INSTALLER: NEXT } = process.env
+test.skip(!INSTALLER || !NEXT, 'installs and uninstalls Daylens, so only on a disposable Windows desktop [A-1]')
+test.describe.configure({ mode: 'serial' })
+test.setTimeout(10 * 60_000)
+
+const PORT = 9222
+const TITLE = 'Spring menu tasting notes'
+const FOLDER = path.join(process.env.LOCALAPPDATA ?? '', 'Programs', 'daylens-v2')
+const EXE = path.join(FOLDER, 'Daylens.exe')
+const DATA = path.join(process.env.APPDATA ?? '', 'Daylens V2')
+
+interface State {
+  app: number
+  helper: number
+  windows: string[]
+  run: string | null
+  installed: { name: string; version: string; uninstall: string }[]
+  shortcuts: string[]
+}
+
+const PS = ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(import.meta.dirname, 'windows-desktop.ps1')]
+const desk = <T>(command: string, value = ''): T => JSON.parse(execFileSync('powershell.exe', [...PS, command, ...(value ? [value] : [])], { encoding: 'utf8' })) as T
+const state = () => desk<State>('state')
+const shot = (info: TestInfo, name: string) => desk('shot', info.outputPath(`${name}.png`))
+const versionOf = (file: string) => /-(\d+\.\d+\.\d+.*)-win-x64\.exe$/.exec(file)![1]!
+
+function start(): void {
+  spawn(EXE, [`--remote-debugging-port=${PORT}`], { detached: true, stdio: 'ignore' }).unref()
+}
+
+let browser: Browser | undefined
+async function attach(): Promise<Page> {
+  await expect.poll(() => fetch(`http://127.0.0.1:${PORT}/json/version`).then((r) => r.ok, () => false), { timeout: 60_000 }).toBe(true)
+  browser = await chromium.connectOverCDP(`http://127.0.0.1:${PORT}`)
+  await expect.poll(() => browser!.contexts()[0]?.pages().length).toBe(1)
+  return browser.contexts()[0]!.pages()[0]!
+}
+
+// The menu under the tray icon, opened and chosen from with the mouse.
+async function tray(item: string, info?: TestInfo): Promise<void> {
+  desk('tray')
+  await new Promise((r) => setTimeout(r, 1_500))
+  if (info) shot(info, 'tray-menu')
+  desk('menu', item)
+}
+
+async function quit(info?: TestInfo): Promise<void> {
+  await tray('Quit Daylens', info)
+  await expect.poll(() => { const s = state(); return s.app + s.helper }, { timeout: 30_000 }).toBe(0)
+  await browser?.close()
+  browser = undefined
+}
+
+function uninstall(): void {
+  const [one] = state().installed
+  const [, exe, args] = /^"([^"]+)"\s*(.*)$/.exec(one!.uninstall)!
+  // The uninstaller copies itself out of the folder it deletes and returns at once, so callers wait for the result.
+  execFileSync(exe!, [...args!.split(' ').filter(Boolean), '/S'])
+}
+
+test.afterEach(async ({}, info) => {
+  if (info.status !== info.expectedStatus) shot(info, 'failed')
+})
+
+test('it installs for this person without asking for anything, and opens', async ({}, info) => {
+  expect(state().installed).toEqual([])
+  expect(existsSync(DATA)).toBe(false)
+  expect(spawnSync(INSTALLER!, { timeout: 180_000 }).status).toBe(0)
+  await expect.poll(() => state().windows, { timeout: 60_000 }).toContain('Daylens')
+  await expect.poll(() => state().helper).toBe(1)
+  const s = state()
+  expect(s.installed.map((i) => i.version)).toEqual([versionOf(INSTALLER!)])
+  expect(s.shortcuts).toHaveLength(2)
+  expect(s.run).toBeNull()
+  shot(info, 'installed-and-open')
+  // Opened again below with a port to drive it by. Ending it like this also stands in for a crash.
+  spawnSync('taskkill', ['/im', 'Daylens.exe', '/t', '/f'])
+  await expect.poll(() => { const s = state(); return s.app + s.helper }).toBe(0)
+})
+
+test('onboarding, a first hour, an edit, Ask and Search', async ({}, info) => {
+  start()
+  const page = await attach()
+  const errors: string[] = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  const main = page.getByRole('main')
+  await shows(main, ['Your day so far', 'Hourly summaries and Ask Daylens'])
+  await page.screenshot({ path: info.outputPath('onboarding.png') })
+  await main.getByRole('button', { name: 'Open Today', exact: true }).click()
+  await screen(page, 'Today')
+  await expect.poll(() => state().run).toBe(`"${EXE}" --at-login`)
+
+  const other = spawn('powershell.exe', [...PS, 'window', TITLE], { stdio: 'ignore' })
+  try {
+    const hour = main.locator('.hour-item').last()
+    await expect(hour).toContainText('PowerShell', { timeout: 60_000 })
+    // Long enough in front to show as time.
+    await page.waitForTimeout(65_000)
+    await page.screenshot({ path: info.outputPath('first-hour.png') })
+    await hour.locator('.hour').click()
+    await shows(main.locator('.hour-sheet'), [TITLE])
+    await page.screenshot({ path: info.outputPath('hour-open.png') })
+  } finally {
+    spawnSync('taskkill', ['/pid', String(other.pid), '/t', '/f'])
+  }
+
+  const sheet = main.locator('.hour-sheet')
+  await sheet.getByRole('button', { name: 'Edit', exact: true }).click()
+  await sheet.getByLabel('What were you doing?').fill('Wrote up the menu tasting')
+  await sheet.getByRole('button', { name: 'Save', exact: true }).click()
+  await shows(sheet, ['Wrote up the menu tasting', 'Edited'])
+  await page.screenshot({ path: info.outputPath('hour-edited.png') })
+
+  await screen(page, 'Ask Daylens')
+  await page.getByPlaceholder('Ask Daylens').fill('menu tasting')
+  await main.getByRole('button', { name: 'Send', exact: true }).click()
+  await shows(main.locator('.ask-exchange'), [TITLE])
+  await page.screenshot({ path: info.outputPath('ask-without-a-key.png') })
+  await main.getByLabel('Anthropic API key').fill('sk-ant-not-a-real-key')
+  await main.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(main.locator('.key-form [role=alert]')).toHaveText('Anthropic didn’t accept this key. Check it and try again.', { timeout: 45_000 })
+  await page.screenshot({ path: info.outputPath('ask-key-refused.png') })
+
+  await page.keyboard.press('Control+K')
+  const search = page.getByRole('dialog', { name: 'Search' })
+  await search.getByRole('textbox').fill('tasting')
+  await shows(search, [TITLE])
+  await page.screenshot({ path: info.outputPath('search.png') })
+  await page.keyboard.press('Escape')
+
+  await screen(page, 'Settings')
+  await shows(main, ['Also in the tray.'])
+  await main.getByRole('tab', { name: 'General', exact: true }).click()
+  const atLogin = main.getByRole('switch', { name: 'Open at login' })
+  await expect(atLogin).toHaveAttribute('aria-checked', 'true')
+  await atLogin.click()
+  await expect(atLogin).toHaveAttribute('aria-checked', 'false')
+  expect(state().run).toBeNull()
+  await atLogin.click()
+  await expect(atLogin).toHaveAttribute('aria-checked', 'true')
+  await page.screenshot({ path: info.outputPath('settings.png') })
+  expect(errors).toEqual([])
+  await quit(info)
+})
+
+test('it opens again on the same day, and closing the window leaves it recording', async ({}, info) => {
+  start()
+  const page = await attach()
+  await shows(page.getByRole('main'), ['Wrote up the menu tasting'])
+  await page.screenshot({ path: info.outputPath('reopened.png') })
+  await expect.poll(() => state().helper).toBe(1)
+  desk('close', 'Daylens')
+  await expect.poll(() => state().windows).toEqual([])
+  expect(state().helper).toBe(1)
+  await quit()
+})
+
+test('at login it records with no window, until Open Today', async ({}, info) => {
+  const { run } = state()
+  spawn('cmd.exe', ['/d', '/s', '/c', `"start "" ${run}"`], { windowsVerbatimArguments: true, stdio: 'ignore' })
+  await expect.poll(() => state().helper, { timeout: 60_000 }).toBe(1)
+  await new Promise((r) => setTimeout(r, 5_000))
+  expect(state().windows).toEqual([])
+  shot(info, 'after-login')
+  await tray('Open Today')
+  await expect.poll(() => state().windows).toContain('Daylens')
+  shot(info, 'open-today')
+  await quit()
+})
+
+test('an update downloads by itself and is in place after Quit, or at once from Restart to Update', async ({}, info) => {
+  const next = readdirSync(NEXT!).find((f) => f.endsWith('-win-x64.exe'))!
+  const served: string[] = []
+  const server = createServer((q, r) => {
+    const name = path.basename(new URL(q.url!, 'http://localhost').pathname)
+    const file = path.join(NEXT!, name)
+    if (!existsSync(file)) return void r.writeHead(404).end()
+    r.writeHead(200, { 'content-length': statSync(file).size })
+    createReadStream(file).pipe(r).on('finish', () => served.push(name))
+  })
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const feed = () => {
+    const file = path.join(FOLDER, 'resources', 'app-update.yml')
+    expect(readFileSync(file, 'utf8')).toMatch(/provider: github/)
+    writeFileSync(file, `provider: generic\nurl: http://127.0.0.1:${(server.address() as AddressInfo).port}\nupdaterCacheDirName: daylens-v2-updater\n`)
+  }
+  const versions = () => state().installed.map((i) => i.version)
+  const reopened = async () => {
+    start()
+    const page = await attach()
+    await shows(page.getByRole('main'), ['Wrote up the menu tasting'])
+    expect(state().run).toBe(`"${EXE}" --at-login`)
+    return page
+  }
+  try {
+    feed()
+    await reopened()
+    await expect.poll(() => served, { timeout: 120_000 }).toContain(next)
+    await settles()
+    await quit()
+    await expect.poll(versions, { timeout: 120_000 }).toEqual([versionOf(next)])
+    await expect.poll(() => existsSync(EXE)).toBe(true)
+    await settles()
+    expect(state().windows).toEqual([])
+    const page = await reopened()
+    await page.screenshot({ path: info.outputPath('after-update.png') })
+    await quit()
+
+    expect(spawnSync(INSTALLER!, ['/S']).status).toBe(0)
+    expect(versions()).toEqual([versionOf(INSTALLER!)])
+    served.length = 0
+    feed()
+    await reopened()
+    await settles(25_000)
+    await tray('Restart to Update', info)
+    await browser?.close()
+    await expect.poll(versions, { timeout: 120_000 }).toEqual([versionOf(next)])
+    await expect.poll(() => state().windows, { timeout: 60_000 }).toContain('Daylens')
+    shot(info, 'restarted-to-update')
+    await quit()
+  } finally {
+    server.close()
+  }
+})
+
+// The updater checks the download and Windows finishes with the files after the last thing a test can see.
+const settles = (ms = 10_000) => new Promise((r) => setTimeout(r, ms))
+
+test('uninstalling removes the app and its startup entry, and keeps the record', async ({}, info) => {
+  uninstall()
+  await expect.poll(() => state().installed, { timeout: 60_000 }).toEqual([])
+  await expect.poll(() => existsSync(FOLDER)).toBe(false)
+  const s = state()
+  expect(s.run).toBeNull()
+  expect(s.shortcuts).toEqual([])
+  expect(existsSync(DATA)).toBe(true)
+  shot(info, 'uninstalled')
+})

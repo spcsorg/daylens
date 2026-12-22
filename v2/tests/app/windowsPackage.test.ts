@@ -101,6 +101,20 @@ test('the Windows release is the Store package, named by the identity from the e
   assert.equal(packages[1]!.config.appx, null)
 })
 
+test('the personal installer needs no Store identity, opens Daylens when it finishes and updates from the releases', () => {
+  const run = windowsPackage(false, {}, ['--installer'])
+  assert.deepEqual(run.targets, { names: ['nsis'], arch: 1 })
+  assert.equal(run.config.appId, 'com.daylens.desktop')
+  assert.equal(run.config.productName, 'Daylens')
+  assert.equal(run.config.appx, null)
+  assert.equal(run.config.nsis.artifactName, 'Daylens-${version}-win-x64.exe')
+  assert.equal(run.config.nsis.runAfterFinish, true)
+  assert.deepEqual(run.config.publish, { provider: 'github', owner: 'spcsorg', repo: 'daylens', releaseType: 'prerelease' })
+  assert.equal(run.publish, 'never')
+  assert.throws(() => windowsPackage(false, {}, ['--installer', '--dir']), /on its own/)
+  assert.throws(() => windowsPackage(false, ENTERPRISE, ['--installer']), /on its own/)
+})
+
 const ENTERPRISE = { VITE_DAYLENS_ENTERPRISE: '1' }
 const PILOT = { ...ENTERPRISE, DAYLENS_WEB_URL: 'https://work.example.com', NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: 'pk_test_' + Buffer.from('accounts.example.com$').toString('base64url') }
 

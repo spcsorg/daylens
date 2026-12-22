@@ -23,6 +23,7 @@ import { aiConnection, aiUnavailable, startAi } from './ipc/ai.ts'
 import { stopServer } from './subscriptions.ts'
 import { act } from './ipc/index.ts'
 import type { Ctx } from './ipc/context.ts'
+import { openedAtLogin, opensAtLogin } from './loginItem.ts'
 import { appData, dataDir, MOVE_FIRST, PACKAGED_HELPER, paths, selectWorkMember, STORE } from './paths.ts'
 import { pauseReminders } from './pauseReminder.ts'
 import { loadPrefs, writePrefs, type Prefs } from './prefs.ts'
@@ -205,7 +206,7 @@ function shellState(): ShellState {
   return {
     ...(work && { workAccount: work }),
     platform: process.platform,
-    login_item: STORE ? null : app.getLoginItemSettings().openAtLogin,
+    login_item: STORE ? null : opensAtLogin(),
     appearance: prefs.appearance,
     onboarded: prefs.onboarded,
     helper: capture.helper,
@@ -574,7 +575,7 @@ app.whenReady().then(() => {
   })
   ipcMain.handle('shell', () => shellState())
   setAppMenu()
-  const interactive = !(app.isPackaged && app.getLoginItemSettings().wasOpenedAtLogin)
+  const interactive = !(app.isPackaged && openedAtLogin())
   if (work) {
     try {
       auth = openWorkEmail()
@@ -623,7 +624,7 @@ function startServices(member: WorkMember | null): void {
   if (loadedWindow) connectWindow(loadedWindow)
   void setupBrowserHosts()
   if (!BENCH) {
-    tray = createTray(paths.trayIcon, {
+    tray = createTray({
       now: async () => {
         const day = await query<DayView>({ q: 'day', date: new Date().toLocaleDateString('en-CA') })
         const h = day.hours.at(-1)

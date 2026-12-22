@@ -1,6 +1,7 @@
 // The menu bar item. Its menu is built when clicked, from the current hour as the reader sees it, so nothing refreshes it
 // in the background.
-import { Menu, Tray, dialog, nativeImage, type MenuItemConstructorOptions } from 'electron'
+import { Menu, Tray, dialog, nativeImage, type MenuItemConstructorOptions, type NativeImage } from 'electron'
+import { paths } from './paths.ts'
 
 export interface TrayNow {
   title: string
@@ -25,10 +26,22 @@ export interface TrayActions {
 
 const failed = (message: string) => void dialog.showMessageBox({ type: 'error', message, detail: 'Try again from Settings › Recording & privacy.' })
 
-export function createTray(iconPath: string, actions: TrayActions): Tray {
-  const icon = nativeImage.createFromPath(iconPath)
+// macOS recolors the one-color template to suit the menu bar. Windows draws an icon as it is, and that black one can't be
+// seen on a dark taskbar, so Windows gets the app's own.
+function trayImage(): NativeImage {
+  if (process.platform === 'win32') {
+    const icon = nativeImage.createFromPath(paths.appIcon)
+    const image = nativeImage.createEmpty()
+    for (const scaleFactor of [1, 1.25, 1.5, 2, 3]) image.addRepresentation({ scaleFactor, buffer: icon.resize({ width: 16 * scaleFactor, quality: 'best' }).toPNG() })
+    return image
+  }
+  const icon = nativeImage.createFromPath(paths.trayIcon)
   icon.setTemplateImage(true)
-  const tray = new Tray(icon)
+  return icon
+}
+
+export function createTray(actions: TrayActions): Tray {
+  const tray = new Tray(trayImage())
   tray.setToolTip('Daylens')
   tray.setIgnoreDoubleClickEvents(true)
   const open = async () => {
@@ -74,7 +87,7 @@ export function createTray(iconPath: string, actions: TrayActions): Tray {
       { label: 'Search…', accelerator: process.platform === 'darwin' ? 'Command+K' : 'Ctrl+K', registerAccelerator: false, click: () => actions.openSearch() },
     )
     if (actions.update()) items.push({ label: 'Restart to Update', click: () => actions.restartToUpdate() })
-    items.push({ label: 'Quit Daylens', accelerator: 'Command+Q', click: () => actions.quit() })
+    items.push({ label: 'Quit Daylens', ...(process.platform === 'darwin' && { accelerator: 'Command+Q' }), click: () => actions.quit() })
     tray.popUpContextMenu(Menu.buildFromTemplate(items))
   }
   tray.on('click', () => void open())

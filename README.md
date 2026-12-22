@@ -44,7 +44,7 @@ On Windows, install the .NET 10 SDK and publish the Windows capture helper in pl
 dotnet publish v2/native/windows/Daylens.Capture.Windows -c Release -r win-x64 -o v2/native/windows/publish
 ```
 
-The app starts `v2/native/windows/publish/daylens-capture-windows.exe`. Windows from source is a development run: there is no Windows installer yet.
+The app starts `v2/native/windows/publish/daylens-capture-windows.exe`. `npm run app:package -- --installer` in `v2/` on Windows builds the installer ([Windows installer](docs/operations/windows-installer.md)).
 
 On Linux, install the .NET 10 SDK and publish the Linux capture helper instead (use `linux-arm64` on Arm):
 
