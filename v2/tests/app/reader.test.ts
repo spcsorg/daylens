@@ -123,12 +123,13 @@ test('saved empty hours batch into gaps without hiding recorded work or correcti
 test('hours an agent worked alone fold on the day, week and month; one the person sent it a prompt in stays', async () => {
   resetSeq()
   const r = rig()
-  // At 5 an app came to the front of a locked screen; at 7 a window's app couldn't be identified.
+  // At 5 windows came to the front with nobody there; at 7 someone used a window whose app couldn't be identified.
   const t = T0 + 5 * HOUR
-  r.feed(line('session', { state: 'locked', snapshot: false }, t))
-  r.feed(focus(notes, 'Order list', t + 10 * MIN))
-  r.feed(line('session', { state: 'unlocked', snapshot: false }, t + HOUR))
-  work(r, T0 + 7 * HOUR, [[app('com.example.unknown', { identity_state: 'access_denied' }), '', 20]])
+  const unknown = app('com.example.unknown', { identity_state: 'access_denied' })
+  r.feed(line('input', { state: 'idle', last_input_wall_ms: t, threshold_s: 120, snapshot: false }, t + 2 * MIN))
+  work(r, t + 10 * MIN, [[notes, 'Order list', 10], [unknown, '', 10]])
+  r.feed(line('input', { state: 'active', last_input_wall_ms: t + 2 * HOUR, threshold_s: 120, snapshot: false }, t + 2 * HOUR))
+  work(r, T0 + 7 * HOUR, [[unknown, '', 20]])
   work(r, T0 + 8 * HOUR, [[notes, 'Order list', 50]])
   r.clock.t = T0 + 9 * HOUR + MIN
   r.storage.start()

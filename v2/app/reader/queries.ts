@@ -95,15 +95,20 @@ export class Reader {
 
   /** Focus time in [from, to), clipped to it, with pending deletions and time the person was away cut out. */
   spans(from: number, to: number): Span[] {
+    return this.front(from, to, 'app_id IS NOT NULL') as Span[]
+  }
+
+  private front(from: number, to: number, which: 'app_id IS NOT NULL' | 'app_id IS NULL'): (Omit<Span, 'app_id' | 'app_name'> & { app_id: string | null; app_name: string | null })[] {
     const cutoff = this.cutoff()
     const lo = cutoff === null ? from : Math.max(from, cutoff)
     if (lo >= to) return []
     const rows = this.db
       .prepare(
         `SELECT start_wall_ms AS s, end_wall_ms AS e, app_id, app_name, title, title_state, url, site FROM intervals
-         WHERE start_wall_ms >= ? AND start_wall_ms < ? AND end_wall_ms > ? AND app_id IS NOT NULL ORDER BY start_wall_ms`,
+         WHERE start_wall_ms >= ? AND start_wall_ms < ? AND end_wall_ms > ? AND ${which} ORDER BY start_wall_ms`,
       )
-      .all(lo - MAX_INTERVAL_MS, to, lo) as { s: number; e: number; app_id: string; app_name: string | null; title: string | null; title_state: string | null; url: string | null; site: string | null }[]
+      .all(lo - MAX_INTERVAL_MS, to, lo) as { s: number; e: number; app_id: string | null; app_name: string | null; title: string | null; title_state: string | null; url: string | null; site: string | null }[]
+    if (rows.length === 0) return []
     const pending = this.tombstones()
     // A window in front while the screen was locked, the computer asleep or input idle is not time the person spent:
     // agents and apps bring windows forward on their own.
@@ -116,7 +121,7 @@ export class Reader {
         if (te < b) keep.push([te, b])
         return keep
       })
-    const out: Span[] = []
+    const out: ReturnType<Reader['front']> = []
     let k = 0
     for (const r of rows) {
       const s = Math.max(r.s, lo), e = Math.min(r.e, to)
@@ -306,9 +311,8 @@ export class Reader {
     const out = new Map<number, { title: string | null; summary: string | null; detail: string | null; edited: boolean } | null>()
     const moments = [...visits.map((v) => v.t), ...this.agentInputs(from, to)]
     // A window whose app couldn't be identified is in no span, but someone was using it.
-    const unidentified = this.db.prepare('SELECT 1 FROM intervals WHERE start_wall_ms >= ? AND start_wall_ms < ? AND end_wall_ms > ? AND app_id IS NULL LIMIT 1')
-    const there = (h: number) =>
-      spans.some((x) => x.e > h && x.s < h + HOUR_MS) || moments.some((t) => t >= h && t < h + HOUR_MS) || unidentified.get(h - MAX_INTERVAL_MS, h + HOUR_MS, h) !== undefined
+    const front = [...spans, ...this.front(from, to, 'app_id IS NULL')]
+    const there = (h: number) => front.some((x) => x.e > h && x.s < h + HOUR_MS) || moments.some((t) => t >= h && t < h + HOUR_MS)
     const cutoff = this.cutoff()
     const ids = this.db.prepare('SELECT id FROM hours WHERE start_wall_ms >= ? AND start_wall_ms < ?').all(cutoff === null ? from : Math.max(from, cutoff), to) as { id: number }[]
     for (const { id } of ids) {
