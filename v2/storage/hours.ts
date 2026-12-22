@@ -35,6 +35,22 @@ export interface Hour {
   corrected: HourField[]
 }
 
+/** When the person sent something to an agent session they run: a prompt, an answer, an approval. */
+export function agentInputs(db: Database.Database, from: number, to: number): number[] {
+  try {
+    return db
+      .prepare(
+        `SELECT e.wall_ms FROM agent_events e LEFT JOIN agent_sessions s ON s.agent = e.agent AND s.session_id = e.session_id
+         WHERE e.kind = 'user' AND coalesce(s.origin, 'interactive') = 'interactive' AND e.wall_ms >= ? AND e.wall_ms < ?`,
+      )
+      .pluck()
+      .all(from, to) as number[]
+  } catch {
+    // No agent tables until agent sessions were turned on once.
+    return []
+  }
+}
+
 /** What a pending deletion will do to an hour: remove it, clear its text, or nothing. Readers apply it at once. */
 export function pendingVerdict(h: { start_wall_ms: number; end_wall_ms: number; sources: HourSource[] }, pending: readonly Tombstone[]): { verdict: 'removed' | 'cleared' | null; by: Tombstone[] } {
   let verdict: 'removed' | 'cleared' | null = null

@@ -3,7 +3,7 @@
 import type Database from 'better-sqlite3'
 import { MAX_INTERVAL_MS, siteOf } from '../../storage/derive.ts'
 import { presenceFromCapture, presenceTimeline } from '../../capture/agents/attribution.ts'
-import { readHour } from '../../storage/hours.ts'
+import { agentInputs, readHour } from '../../storage/hours.ts'
 import type { Reader as Finder } from '../../retrieval/reader.ts'
 import { DAY_MS, pendingTombstones, tombstoneMatches, type Tombstone } from '../../storage/rules.ts'
 import { STATUS_KEY } from '../../capture/history.ts'
@@ -282,29 +282,13 @@ export class Reader {
     }
   }
 
-  /** When the person sent something to an agent session they run: a prompt, an answer, an approval. */
-  private agentInputs(from: number, to: number): number[] {
-    try {
-      return this.db
-        .prepare(
-          `SELECT e.wall_ms FROM agent_events e LEFT JOIN agent_sessions s ON s.agent = e.agent AND s.session_id = e.session_id
-           WHERE e.kind = 'user' AND coalesce(s.origin, 'interactive') = 'interactive' AND e.wall_ms >= ? AND e.wall_ms < ?`,
-        )
-        .pluck()
-        .all(from, to) as number[]
-    } catch {
-      // No agent tables until agent sessions were turned on once.
-      return []
-    }
-  }
-
   /**
    * Written hours, and facts hours a person corrected: a correction shows whether or not AI wrote the hour. One saved
    * for an hour the person wasn't there for, with nothing in front, no page opened and nothing sent to an agent, is null: it folds.
    */
   writtenHours(from: number, to: number, spans: readonly Span[], visits: readonly VisitRow[], correctedOnly = false): Map<number, { title: string | null; summary: string | null; detail: string | null; edited: boolean } | null> {
     const out = new Map<number, { title: string | null; summary: string | null; detail: string | null; edited: boolean } | null>()
-    const moments = [...visits.map((v) => v.t), ...this.agentInputs(from, to)]
+    const moments = [...visits.map((v) => v.t), ...agentInputs(this.db, from, to)]
     const there = (h: number) => spans.some((x) => x.e > h && x.s < h + HOUR_MS) || moments.some((t) => t >= h && t < h + HOUR_MS)
     const cutoff = this.cutoff()
     const ids = this.db.prepare('SELECT id FROM hours WHERE start_wall_ms >= ? AND start_wall_ms < ?').all(cutoff === null ? from : Math.max(from, cutoff), to) as { id: number }[]

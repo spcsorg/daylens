@@ -6,7 +6,7 @@ import { presenceFromCapture } from '../capture/agents/attribution.ts'
 import { dbHostLookup, resolveHost, type HostLookup, type HostSpan } from '../capture/agents/gate.ts'
 import type { Agent } from '../capture/agents/types.ts'
 import { fileNames, HOUR_MS, hoursOf, MAX_INTERVAL_MS } from '../storage/derive.ts'
-import { readHour, type Hour } from '../storage/hours.ts'
+import { agentInputs, readHour, type Hour } from '../storage/hours.ts'
 import { matchesSite, pendingTombstones, type Tombstone } from '../storage/rules.ts'
 import { STORAGE_MIGRATIONS } from '../storage/schema.ts'
 
@@ -270,13 +270,19 @@ export class Reader {
     return readHour(this.db, id)
   }
 
-  /** Each local hour that starts in [from, to) and has recorded activity or a written hour, oldest first. */
+  /** Each local hour that starts in [from, to) and has recorded activity, or was written and the person was there for, oldest first. */
   hours(fromWallMs: number, toWallMs: number): HourView[] {
     return this.db.transaction(() => this.hoursNow(fromWallMs, toWallMs))()
   }
 
   hourAt(startWallMs: number): HourView | null {
     return this.hours(startWallMs, startWallMs + 1).find((h) => h.start_wall_ms === startWallMs) ?? null
+  }
+
+  /** Whether the person opened a page known only from browser history, or sent an agent something, in [from, to). */
+  private unseenInput(from: number, to: number): boolean {
+    const visit = this.db.prepare(`SELECT 1 FROM observations WHERE kind = 'visit' AND app_id IS NOT NULL AND event_wall_ms >= ? AND event_wall_ms < ? LIMIT 1`).get(from, to)
+    return visit !== undefined || agentInputs(this.db, from, to).length > 0
   }
 
   private hoursNow(from: number, to: number): HourView[] {
@@ -333,7 +339,8 @@ export class Reader {
     const hourRows = new Map<number, Hour>()
     for (const w of written) {
       const h = readHour(this.db, w.id)
-      if (h) hourRows.set(w.start_wall_ms, h)
+      // Today folds the same hours (writtenHours in app/reader/queries.ts).
+      if (h && (h.corrected.length > 0 || byHour.has(w.start_wall_ms) || this.unseenInput(w.start_wall_ms, w.start_wall_ms + HOUR_MS))) hourRows.set(w.start_wall_ms, h)
     }
     const starts = [...new Set([...byHour.keys(), ...hourRows.keys()])].sort((a, b) => a - b)
     const ends = new Map(starts.map((s) => [s, hourRows.get(s)?.end_wall_ms ?? s + HOUR_MS]))

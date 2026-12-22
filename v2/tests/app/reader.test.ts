@@ -145,6 +145,10 @@ test('hours an agent worked alone fold on the day, week and month; one the perso
   assert.equal(today.hour(reader, T0 + 1 * HOUR).detail, 'Saved detail')
   assert.equal(today.hour(reader, T0 + 2 * HOUR).detail, null)
   assert.equal(r.storage.hourAt(T0 + 2 * HOUR)!.title, 'Saved 2', 'a folded hour keeps what was saved')
+  // Search, Ask and assistants leave out the same hours.
+  const finder = new RetrievalReader(db)
+  assert.deepEqual(search(finder, 'saved', { perGroup: 9 }).hours.map((h) => h.title).sort(), ['Saved 1', 'Saved 6'])
+  assert.deepEqual(finder.hours(T0, T0 + 8 * HOUR).map((h) => h.hour?.title), ['Saved 1', 'Saved 6'])
   db.close()
   r.close()
 })
