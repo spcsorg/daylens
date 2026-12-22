@@ -432,17 +432,18 @@ export class Reader {
     return [...map.values()].sort((a, b) => b.ms - a.ms)
   }
 
-  /** Each page opened, once, with its first and last visit. */
+  /** Each page opened, once by its title and site, with its first and last visit: a site can show one title at many addresses. */
   visitSources(visits: readonly VisitRow[]): Source[] {
     const map = new Map<string, Source>()
     for (const v of visits) {
-      const k = `${v.app_id}\u0000${v.url}`
+      const title = v.title ?? v.site ?? v.url
+      const k = `${v.app_id}\u0000${v.site}\u0000${title}`
       const s = map.get(k)
       if (s) {
         s.last_ms = v.t
         continue
       }
-      map.set(k, { kind: 'visit', app: { id: v.app_id, name: v.app_name, ms: 0 }, title: v.title ?? v.site ?? v.url, url: v.url, site: v.site, first_ms: v.t, last_ms: v.t, ms: 0 })
+      map.set(k, { kind: 'visit', app: { id: v.app_id, name: v.app_name, ms: 0 }, title, url: v.url, site: v.site, first_ms: v.t, last_ms: v.t, ms: 0 })
     }
     return [...map.values()]
   }

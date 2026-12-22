@@ -537,6 +537,28 @@ test('a window opens to the newest file it showed under that title, found by app
   r.close()
 })
 
+test('an open hour lists each page once by its title and site, however many addresses showed it', () => {
+  const r = rig()
+  const visit = (m: number, url: string, title: string | null) => r.store.insertObservation({ ...page(T0 + 9 * HOUR + m * MIN, url, title!), source: 'browser_history', kind: 'visit' })
+  visit(1, 'https://photos.example.com/home', 'Home / Photos')
+  visit(3, 'https://photos.example.com/loaves/photo/1', 'Home / Photos')
+  visit(4, 'https://photos.example.com/loaves', 'Loaves / Photos')
+  visit(5, 'https://photos.example.org/', 'Home / Photos')
+  visit(6, 'https://photos.example.com/loaves/photo/2', 'Home / Photos')
+  visit(7, 'https://photos.example.com/a', null)
+  visit(8, 'https://photos.example.com/b', null)
+  r.clock.t = T0 + 11 * HOUR
+  const { reader, db } = readOnly(r)
+  assert.deepEqual(today.hour(reader, T0 + 9 * HOUR).sources.map((s) => [s.title, s.url, (s.first_ms - T0 - 9 * HOUR) / MIN, (s.last_ms - T0 - 9 * HOUR) / MIN]), [
+    ['Home / Photos', 'https://photos.example.com/home', 1, 6],
+    ['Loaves / Photos', 'https://photos.example.com/loaves', 4, 4],
+    ['Home / Photos', 'https://photos.example.org/', 5, 5],
+    ['photos.example.com', 'https://photos.example.com/a', 7, 8],
+  ])
+  db.close()
+  r.close()
+})
+
 test('where you left off is what was open before your last break, not what is in front now', async () => {
   resetSeq()
   const r = rig()
