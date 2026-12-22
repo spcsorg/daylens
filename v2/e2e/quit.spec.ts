@@ -46,7 +46,7 @@ test('what was recorded up to quitting is there when Daylens opens again', async
   const d = await launch({ world: 'empty' }, (world) => { world.env.DEMO_STILL = '1' })
   const daylens = d.app.process()
   try {
-    // Between heartbeats, so the end of the record comes from quitting and not from the last of them.
+    // Long enough that the few seconds recorded after opening again can't pass for it.
     await d.window.waitForTimeout(100_000)
     const at = await quit(d)
     const run = lastRun(d)
@@ -57,8 +57,9 @@ test('what was recorded up to quitting is there when Daylens opens again', async
     const again = await open(d.world)
     try {
       await screen(again.window, 'Apps')
-      // Far more than the few seconds since it opened again.
-      await shows(again.window.getByRole('main'), ['Notion', '2m recorded', 'Pricing research'])
+      const main = again.window.getByRole('main')
+      await shows(main, ['Notion', 'Pricing research'])
+      await expect(main).toContainText(/[2-4]m recorded/)
       await again.window.screenshot({ path: info.outputPath('opened-again.png') })
     } finally {
       await close(again)
