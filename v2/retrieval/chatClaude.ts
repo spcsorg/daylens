@@ -27,7 +27,12 @@ const LOCKED = [
 
 function start(command: string, args: string[], launch: Launch, files: Record<string, string> = {}) {
   const cwd = mkdtempSync(path.join(os.tmpdir(), 'daylens-'))
-  const clean = () => rmSync(cwd, { recursive: true, force: true })
+  // On Windows something the command started can still hold the folder; it has only the instructions in it.
+  const clean = () => {
+    try {
+      rmSync(cwd, { recursive: true, force: true })
+    } catch {}
+  }
   try {
     for (const [name, text] of Object.entries(files)) writeFileSync(path.join(cwd, name), text)
     const child = launch(command, [...LOCKED, ...args], { cwd, env: { ...cliEnv(), MAX_MCP_OUTPUT_TOKENS: MAX_OUTPUT }, windowsHide: true }) as ChildProcessWithoutNullStreams
@@ -73,7 +78,6 @@ export function claudeModels(command: string, launch: Launch = launchCli): Promi
 
 export async function askClaude(command: string, turn: Turn, launch: Launch = launchCli): Promise<Outcome> {
   turn.signal.throwIfAborted()
-  turn.sending()
   const { child, write } = start(command, [
     '--model', turn.model, ...(turn.effort ? ['--effort', turn.effort] : []),
     '--mcp-config', JSON.stringify({ mcpServers: { daylens: { type: 'sdk', name: 'daylens' } } }),
@@ -142,6 +146,11 @@ export async function askClaude(command: string, turn: Turn, launch: Launch = la
         end({ state: 'failed' })
       }
     })
+    try {
+      turn.sending()
+    } catch {
+      return end({ state: 'stopped' })
+    }
     write({ type: 'control_request', request_id: 'start', request: { subtype: 'initialize' } })
     write({ type: 'user', message: { role: 'user', content: turn.message }, parent_tool_use_id: null, session_id: '' })
   })

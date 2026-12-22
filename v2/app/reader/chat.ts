@@ -17,6 +17,7 @@ export const isChat = (q: Query): q is ChatQuery => q.q.startsWith('chat')
 export class ChatHost {
   private readonly store: AssistantStore
   private readonly chats: Chats
+  private readonly off: () => boolean
   private codex: Promise<CodexChat> | null = null
   private server: CodexChat | null = null
   private asking = 0
@@ -24,6 +25,7 @@ export class ChatHost {
 
   constructor(reader: Reader, file: string, off: () => boolean, emit: (e: ReaderEvent) => void) {
     this.store = AssistantStore.open(file)
+    this.off = off
     this.chats = new Chats({ reader, store: this.store, off, emit, onSend: () => emit({ e: 'ai_send' }), run: { claude: (t) => this.claude(t), codex: (t) => this.askCodex(t) } })
   }
 
@@ -37,7 +39,7 @@ export class ChatHost {
   async handle(q: ChatQuery): Promise<ChatResults[ChatQuery['q']]> {
     switch (q.q) {
       case 'chat_harnesses':
-        return Promise.all((['claude', 'codex'] as const).map(harness))
+        return Promise.all((['claude', 'codex'] as const).map((id) => (this.off() ? { id, state: 'off' as const, models: [] } : harness(id))))
       case 'chats':
         return this.chats.list()
       case 'chat':

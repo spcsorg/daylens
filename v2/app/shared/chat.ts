@@ -1,5 +1,7 @@
 // Chat: a front end for the Claude Code or Codex on this computer, with Daylens's record to look things up in.
 
+import type { AgentStatus } from '../../retrieval/agentStatus.ts'
+
 export type Harness = 'claude' | 'codex'
 
 export interface ChatModel {
@@ -13,16 +15,17 @@ export interface ChatModel {
 /** An installed AI and what it offers now, as its own command reports it. */
 export interface ChatHarness {
   id: Harness
-  state: 'ready' | 'signed_out' | 'not_installed' | 'not_isolated' | 'failed'
+  // off: No AI is chosen in Settings, so neither is even started.
+  state: 'ready' | 'signed_out' | 'not_installed' | 'not_isolated' | 'failed' | 'off'
   models: ChatModel[]
 }
 
 /** Something an answer cites, as the record holds it, so a click opens the thing itself. */
 export type ChatSource =
   | { kind: 'page'; title: string; url: string; at_ms: number | null }
-  | { kind: 'file' | 'window'; title: string; app: string | null; at_ms: number | null }
+  | { kind: 'file' | 'window'; title: string; app_id: string | null; app: string | null; at_ms: number | null }
   | { kind: 'hour'; title: string | null; hour_start_ms: number }
-  | { kind: 'agent'; title: string; agent: string; session_id: string; at_ms: number | null }
+  | { kind: 'agent'; agent: string; session_id: string; project: string | null; branch: string | null; status: AgentStatus; resets_ms: number | null; at_ms: number | null }
 
 // off: No AI is chosen in Settings. changed: the record was corrected or deleted from while the answer was written.
 export type ChatState = 'answering' | 'answered' | 'stopped' | 'limit' | 'signed_out' | 'not_installed' | 'not_isolated' | 'off' | 'changed' | 'failed'
@@ -39,6 +42,8 @@ export interface Exchange {
   // Plain text citing sources as [1], [2]; what was written before a stop is kept.
   answer: string | null
   sources: ChatSource[]
+  // What was looked up for it, in order.
+  lookups: Lookup[]
   worked_ms: number | null
   // When the limit it stopped at resets, if the AI said.
   resets_ms: number | null
@@ -48,10 +53,8 @@ export interface Exchange {
 
 /** One read of the record while an answer is worked out. */
 export interface Lookup {
-  id: number
   tool: string
   args: Record<string, unknown>
-  done: boolean
 }
 
 export interface ChatDay {
@@ -86,8 +89,8 @@ export interface ChatResults {
   chat_delete: null
 }
 
-// chat_text adds to the answer; a lookup that starts after some text means that text was not the answer, so it clears it.
+// chat_text adds to the answer and carries everything cited so far; a lookup that starts after some text means that text was not the answer, so it clears it.
 export type ChatEvent =
   | { e: 'chat_lookup'; exchange_id: number; lookup: Lookup }
-  | { e: 'chat_text'; exchange_id: number; text: string }
+  | { e: 'chat_text'; exchange_id: number; text: string; sources: ChatSource[] }
   | { e: 'chat_done'; exchange: Exchange }

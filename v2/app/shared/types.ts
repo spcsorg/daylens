@@ -1,6 +1,6 @@
 // What the reader returns to the screens and the actions they send. Times are wall-clock milliseconds; days are local
 // dates (YYYY-MM-DD). Shared by every screen and the shell; each screen's own reads and actions live in its own file.
-import type { AgentsQuery, AgentsResults } from './agents.ts'
+import type { AgentsAction, AgentsQuery, AgentsResults } from './agents.ts'
 import type { AiAction, AskEvent, AskQuery, AskResults } from './ai.ts'
 import type { AppsQuery, AppsResults } from './apps.ts'
 import type { AssistantsAction, AssistantsQuery, AssistantsResults } from './assistants.ts'
@@ -120,7 +120,7 @@ type CoreAction =
   | { a: 'restart_capture' }
   | { a: 'bench'; marks: Record<string, number> }
 
-export type Action = CoreAction | SettingsAction | OnboardingAction | AiAction | AssistantsAction | TodayAction
+export type Action = CoreAction | SettingsAction | OnboardingAction | AiAction | AssistantsAction | TodayAction | AgentsAction
 
 export interface WorkSyncStatus {
   state: 'syncing' | 'offline' | 'synced' | 'denied'

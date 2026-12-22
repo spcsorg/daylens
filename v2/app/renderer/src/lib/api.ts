@@ -58,7 +58,7 @@ export function useQuery<K extends Query['q']>(q: Extract<Query, { q: K }> | nul
   const stale = useRef(false)
   useEffect(() => {
     const off = bridge.onReader((e) => {
-      if (e.e !== 'changed' && !opts.live) return
+      if (e.e !== 'changed' && !(opts.live && e.e === 'activity')) return
       if (document.hidden) stale.current = true
       else run()
     })

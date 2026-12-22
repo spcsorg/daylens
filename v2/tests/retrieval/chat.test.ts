@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import path from 'node:path'
 import { test } from 'node:test'
 import { setImmediate as tick } from 'node:timers/promises'
-import type { ChatEvent, ChatSource, Exchange, Pick } from '../../app/shared/chat.ts'
+import type { ChatEvent, Exchange, Pick } from '../../app/shared/chat.ts'
 import { DB_FILE } from '../../capture/store.ts'
 import { AssistantStore } from '../../retrieval/assistantStore.ts'
 import { Chats, type Outcome, type Turn } from '../../retrieval/chat.ts'
@@ -64,9 +64,11 @@ test('an answer streams with its lookups, cites what it read and is kept', async
   const x = await s.ask('What did I do this morning?')
   assert.equal(x.state, 'answered')
   assert.equal(x.answer, 'You went through the budget review [1].')
-  assert.deepEqual(x.sources.map((c) => [c.kind, c.title, (c as Extract<ChatSource, { kind: 'page' }>).url]), [['page', 'Budget review', 'https://docs.example.com/d/budget']])
-  assert.deepEqual(s.events.filter((e) => e.e === 'chat_lookup').map((e) => [e.lookup.tool, e.lookup.done]), [['get_hour', false], ['get_hour', true]])
+  assert.deepEqual(x.sources.map((c) => c.kind === 'page' && [c.kind, c.title, c.url]), [['page', 'Budget review', 'https://docs.example.com/d/budget']])
+  assert.deepEqual(s.events.filter((e) => e.e === 'chat_lookup').map((e) => e.lookup.tool), ['get_hour'])
   assert.equal(s.events.filter((e) => e.e === 'chat_text').map((e) => e.text).join(''), x.answer)
+  assert.deepEqual(x.lookups.map((l) => l.tool), ['get_hour'])
+  assert.deepEqual(s.events.findLast((e) => e.e === 'chat_text')!.sources, x.sources)
   assert.deepEqual(s.chats.read(x.chat_id), [x])
   assert.deepEqual(s.chats.list().map((d) => [d.day, d.chats.map((c) => c.title)]), [[DATE, ['What did I do this morning?']]])
   assert.deepEqual(s.r.q('SELECT assistant, tool FROM assistant_reads'), [{ assistant: 'Chat with Claude Code', tool: 'get_hour' }])
@@ -87,6 +89,42 @@ test('a citation split across pieces never shows half, and one to nothing read i
   assert.equal(shown.join(''), x.answer)
   assert.equal(x.answer, 'Budget [1] then lunch [sic].')
   assert.equal(x.sources.length, 1)
+  s.close()
+})
+
+test('numbers the AI copies from an earlier answer, and an ending cut off mid-citation, never reach the person', async () => {
+  const s = setup()
+  s.answers((t) => {
+    const { cite } = (JSON.parse(t.lookup('get_hour', { date: DATE, hour: 1 })) as { sources: { cite: string }[] }).sources[0]!
+    return said(`\n\nYou finished the memo [1], then lunch [2] [${cite}].`)
+  })
+  const x = await s.ask('What did I do?')
+  assert.deepEqual([x.answer, x.sources.length], ['You finished the memo, then lunch [1].', 1])
+  await s.ask('And then?', x.chat_id)
+  assert.match(s.turns.at(-1)!.message, /then lunch\./)
+  s.answers((t) => new Promise((resolve) => {
+    t.lookup('get_hour', { date: DATE, hour: 1 })
+    t.onText('\n\nYou went through the review [s')
+    t.signal.addEventListener('abort', () => resolve({ state: 'stopped' }))
+  }))
+  const { id } = s.chats.ask(null, 'Again?', CLAUDE)
+  await tick()
+  s.chats.stop(id)
+  assert.equal((await s.done(id)).answer, 'You went through the review')
+  s.close()
+})
+
+test('an answer asked again the moment it lands can still be stopped', async () => {
+  const s = setup()
+  s.answers(() => said('One.'))
+  const { id, chat_id } = s.chats.ask(null, 'What?', CLAUDE)
+  await s.chats.settled()
+  s.answers((t) => new Promise((resolve) => t.signal.addEventListener('abort', () => resolve({ state: 'stopped' }))))
+  s.chats.retry(id, CLAUDE)
+  await tick()
+  assert.throws(() => s.chats.ask(chat_id, 'Second', CLAUDE), /still being answered/)
+  s.chats.stop(id)
+  assert.equal((await s.done(id)).state, 'stopped')
   s.close()
 })
 
@@ -128,7 +166,7 @@ test('a second question carries the conversation to the other AI', async () => {
 test('the next question can go out the moment an answer lands', async () => {
   const s = setup()
   const { chat_id } = s.chats.ask(null, 'First', CLAUDE)
-  while (!s.events.some((e) => e.e === 'chat_done')) await Promise.resolve()
+  while (!s.events.some((e) => e.e === 'chat_done')) await tick()
   assert.equal(s.chats.ask(chat_id, 'Second', CLAUDE).chat_id, chat_id)
   await s.chats.settled()
   s.close()
@@ -149,7 +187,7 @@ test('stopping keeps what was written, and retrying answers the same question ag
   assert.deepEqual([stopped.state, stopped.answer, stopped.worked_ms], ['stopped', 'You went through', 5000])
   s.answers(() => said('The budget.'))
   const again = await s.done(s.chats.retry(id, CODEX).id)
-  assert.deepEqual([again.id, again.state, again.answer, again.harness, again.asked_ms], [id, 'answered', 'The budget.', 'codex', stopped.asked_ms])
+  assert.deepEqual([again.id, again.state, again.answer, again.harness, again.asked_ms], [id, 'answered', 'The budget.', 'codex', s.r.clock.t])
   assert.equal(s.chats.read(chat_id).length, 1)
   s.close()
 })

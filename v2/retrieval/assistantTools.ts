@@ -290,7 +290,7 @@ export const READ_TOOLS: readonly ReadTool[] = [
       const hours = keptHours(ctx, from, to).map((h) => {
         const longest = h.sources.slice(0, 3)
         for (const s of longest) shown.page(s.url)
-        return { ...hourSummary(h, shown), longest: longest.map((s) => ({ kind: s.kind, title: s.kind === 'file' ? s.file : s.title, minutes: minutes(s.ms) })) }
+        return { ...hourSummary(h, shown), longest: longest.map((s) => ({ kind: s.kind, title: s.kind === 'file' ? s.file : s.title, minutes: minutes(s.ms), ...(ctx.factsOnly && { app: s.app_name ?? s.app_id, url: s.url, file: s.file, last_seen: localIso(s.last_wall_ms) }) })) }
       })
       shown.logged(ctx, mark, 'get_day', from, to)
       return { date: localDay(from), hours, note: UNTRUSTED }

@@ -1,0 +1,102 @@
+// What Chat says about a lookup, an agent session and an answer that didn't come.
+import type { ChatSource, Exchange, Harness, Lookup } from '../../../../shared/chat.ts'
+import type { AgentStatus } from '../../../../shared/agents.ts'
+import { addDays, clock, dateKey, dayMonth, parseKey } from '../../lib/format.ts'
+
+export const NAME: Record<Harness, string> = { claude: 'Claude Code', codex: 'Codex' }
+export const INSTALL: Record<Harness, string> = { claude: 'https://code.claude.com/docs/en/setup', codex: 'https://learn.chatgpt.com/docs/codex/cli' }
+export const harnessOf = (agent: string): Harness => (agent === 'Codex' ? 'codex' : 'claude')
+
+const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
+const text = (v: unknown) => (typeof v === 'string' ? v : '')
+
+function day(date: string): string {
+  const today = dateKey(new Date())
+  if (date === today) return 'today'
+  if (date === addDays(today, -1)) return 'yesterday'
+  return date > addDays(today, -7) && date < today ? DAYS[parseKey(date).getDay()]! : dayMonth(date)
+}
+
+const days = (from: string, to: string) => (from === to || !to ? day(from) : `${day(from)} to ${day(to)}`)
+
+/** Lookups as a person would say them, those of the same kind in a row as one; `live` is the one going on now. */
+export function steps(lookups: readonly Lookup[], live: boolean): { icon: 'calendar' | 'search' | 'agents' | 'apps'; said: string; live: boolean }[] {
+  const out: { icon: 'calendar' | 'search' | 'agents' | 'apps'; tool: string; args: Record<string, unknown>[] }[] = []
+  for (const { tool, args } of lookups) {
+    if (tool === 'get_status') continue
+    const last = out.at(-1)
+    if (last?.tool === tool && tool !== 'search') last.args.push(args)
+    else out.push({ icon: tool === 'search' ? 'search' : tool === 'get_agent_work' ? 'agents' : tool === 'get_apps' ? 'apps' : 'calendar', tool, args: [args] })
+  }
+  return out.map(({ icon, tool, args }, i) => {
+    const now = live && i === out.length - 1
+    const verb = (doing: string, done: string) => (now ? doing : done)
+    const dates = [...new Set(args.map((a) => text(a.date) || text(a.from)))].filter(Boolean).sort()
+    const last = args.map((a) => text(a.to) || text(a.date)).filter(Boolean).sort().at(-1) ?? ''
+    const when = dates.length ? days(dates[0]!, last) : ''
+    if (tool === 'search') return { icon, live: now, said: `${verb('Searching for', 'Searched for')} “${text(args[0]!.query)}”` }
+    if (tool === 'get_agent_work') return { icon, live: now, said: `${verb('Reading', 'Read')} agent sessions` }
+    if (tool === 'get_apps') return { icon, live: now, said: `${verb('Adding up', 'Added up')} ${args[0]!.app ? `time in ${text(args[0]!.app)}` : 'time in each app'}` }
+    if (tool === 'get_hour') return { icon, live: now, said: args.length === 1 && dates.length ? `${verb('Reading', 'Read')} ${hour(args[0]!)}` : `${verb('Reading', 'Read')} ${args.length} hours${dates.length === 1 ? ` of ${when}` : ''}` }
+    return { icon, live: now, said: `${verb('Looking at', 'Looked at')} ${when || 'your days'}` }
+  })
+}
+
+function hour(a: Record<string, unknown>): string {
+  const h = Number(a.hour)
+  return `${day(text(a.date))} at ${h % 12 || 12} ${h < 12 ? 'AM' : 'PM'}`
+}
+
+export const seconds = (ms: number) => (ms < 60_000 ? `${Math.max(1, Math.round(ms / 1000))}s` : `${Math.floor(ms / 60_000)}m ${Math.round((ms % 60_000) / 1000)}s`)
+
+/** "Fri 19, 3:12 PM", or the time alone today. */
+export function when(ms: number): string {
+  const d = new Date(ms)
+  return dateKey(d) === dateKey(new Date()) ? clock(ms) : `${DAYS[d.getDay()]!.slice(0, 3)} ${d.getDate()}, ${clock(ms)}`
+}
+
+const TRUNKS = new Set(['main', 'master', 'develop', 'dev', 'trunk'])
+
+/** A session named for what it is on: its branch as words, else its project. */
+export function sessionTitle(s: { agent: string; project: string | null; branch: string | null }): string {
+  const branch = s.branch && !TRUNKS.has(s.branch) ? s.branch.split('/').pop()!.replace(/[-_]+/g, ' ').trim() : ''
+  return branch ? branch[0]!.toUpperCase() + branch.slice(1) : (s.project ?? s.agent)
+}
+
+export const needsYou = (status: AgentStatus) => status !== 'working' && status !== 'finished'
+
+export function standing(s: { status: AgentStatus; at_ms: number | null; resets_ms: number | null }): string {
+  const at = s.at_ms === null ? '' : when(s.at_ms)
+  if (s.status === 'usage_limit') return s.resets_ms === null ? `At its limit since ${at}` : `Limit ${s.resets_ms > Date.now() ? 'resets' : 'reset'} at ${when(s.resets_ms)}`
+  if (s.status === 'stalled') return `Quiet since ${at}`
+  if (s.status === 'waiting_on_you') return `Waiting since ${at}`
+  if (s.status === 'working') return 'Active now'
+  return `Finished at ${at}`
+}
+
+export function sourceTitle(s: ChatSource): string {
+  return s.kind === 'agent' ? sessionTitle(s) : (s.title ?? 'An hour')
+}
+
+/** Why there is no answer, and nothing more. */
+export function problem(x: Exchange): string | null {
+  const ai = NAME[x.harness]
+  switch (x.state) {
+    case 'limit':
+      return x.resets_ms ? `${ai} is at its limit until ${when(x.resets_ms)}` : `${ai} is at its limit`
+    case 'signed_out':
+      return `${ai} is signed out`
+    case 'not_installed':
+      return `${ai} isn’t on this computer`
+    case 'not_isolated':
+      return `Daylens can’t use ${ai} with the settings it has here`
+    case 'off':
+      return 'AI is off in Settings'
+    case 'changed':
+      return 'Your record changed while this was answered'
+    case 'failed':
+      return `${ai} couldn’t answer`
+    default:
+      return null
+  }
+}

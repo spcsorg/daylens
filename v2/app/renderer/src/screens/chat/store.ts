@@ -1,0 +1,150 @@
+// Chat's state, kept outside the screen so an answer goes on arriving while another screen is open.
+import { useSyncExternalStore } from 'react'
+import type { ChatDay, ChatHarness, ChatSource, Exchange, Lookup, Pick } from '../../../../shared/chat.ts'
+import { bridge, query } from '../../lib/api.ts'
+
+/** What has arrived of an answer still being written. */
+export interface Live {
+  lookups: Lookup[]
+  text: string
+  sources: ChatSource[]
+  since: number
+}
+
+export interface NamedPick extends Pick {
+  name: string
+}
+
+interface State {
+  tab: 'chats' | 'agents'
+  // The open conversation; null is a new one.
+  chat: number | null
+  exchanges: Exchange[]
+  live: ReadonlyMap<number, Live>
+  // Conversations being answered now, by the exchange.
+  answering: ReadonlyMap<number, number>
+  // Exchanges asked since the app opened, which arrive with motion.
+  fresh: ReadonlySet<number>
+  days: ChatDay[]
+  harnesses: ChatHarness[] | null
+  pick: NamedPick | null
+  // The agent session open in Agents.
+  agent: string | null
+}
+
+const PICK = 'daylens.chatPick'
+
+function savedPick(): NamedPick | null {
+  try {
+    return JSON.parse(localStorage.getItem(PICK) ?? 'null') as NamedPick | null
+  } catch {
+    return null
+  }
+}
+
+let state: State = { tab: 'chats', chat: null, exchanges: [], live: new Map(), answering: new Map(), fresh: new Set(), days: [], harnesses: null, pick: savedPick(), agent: null }
+const subs = new Set<() => void>()
+export function set(next: Partial<State>): void {
+  state = { ...state, ...next }
+  for (const s of subs) s()
+}
+export const get = () => state
+export const useChat = () => useSyncExternalStore((f) => (subs.add(f), () => void subs.delete(f)), get)
+
+const without = <K, V>(map: ReadonlyMap<K, V>, key: K) => new Map([...map].filter(([k]) => k !== key))
+
+bridge.onReader((e) => {
+  if (e.e === 'chat_lookup' || e.e === 'chat_text') {
+    const was = state.live.get(e.exchange_id)
+    if (!was) return
+    // A lookup after some words means those weren't the answer.
+    const next = e.e === 'chat_lookup' ? { ...was, lookups: [...was.lookups, e.lookup], text: '', sources: [] } : { ...was, text: was.text + e.text, sources: e.sources }
+    set({ live: new Map(state.live).set(e.exchange_id, next) })
+  } else if (e.e === 'chat_done') {
+    set({
+      live: without(state.live, e.exchange.id),
+      answering: without(state.answering, e.exchange.id),
+      exchanges: state.exchanges.map((x) => (x.id === e.exchange.id ? e.exchange : x)),
+    })
+  } else if (e.e === 'changed' && e.kinds.some((k) => ['correction', 'deletion', 'retention', 'reset', 'connected'].includes(k))) {
+    void loadDays()
+    if (state.chat !== null) void open(state.chat)
+  }
+})
+
+export async function loadDays(): Promise<void> {
+  set({ days: await query({ q: 'chats' }) })
+}
+
+export async function loadHarnesses(): Promise<void> {
+  const harnesses = await query({ q: 'chat_harnesses' })
+  set({ harnesses, pick: settle(state.pick, harnesses) })
+}
+
+export const modelName = (name: string) => name.replace(/-(?=[A-Z][a-z])/g, ' ')
+
+/**
+ * The pick kept while it is still offered, else its AI's own first choice of model. Null until the person has chosen an
+ * AI here: nothing goes to one they didn't pick.
+ */
+function settle(pick: NamedPick | null, all: ChatHarness[]): NamedPick | null {
+  if (!pick) return null
+  const ready = all.filter((h) => h.state === 'ready' && h.models.length)
+  if (ready.some((h) => h.id === pick.harness && h.models.some((m) => m.id === pick.model))) return pick
+  // An AI signed out for a moment keeps its place, so asking it says what is wrong.
+  const h = ready.find((r) => r.id === pick.harness)
+  return h ? firstOf(h) : pick
+}
+
+export const firstOf = (h: ChatHarness) => pickOf(h, (h.models.find((m) => m.is_default) ?? h.models[0]!).id, null)
+
+export function pickOf(h: ChatHarness, model: string, effort: string | null): NamedPick {
+  const m = h.models.find((x) => x.id === model)!
+  // Lookups do the work here, so the lightest effort answers as well and much sooner.
+  return { harness: h.id, model, name: modelName(m.name), effort: effort && m.efforts.includes(effort) ? effort : (m.efforts[0] ?? null) }
+}
+
+export function choose(pick: NamedPick): void {
+  localStorage.setItem(PICK, JSON.stringify(pick))
+  set({ pick })
+}
+
+export async function open(chat: number | null): Promise<void> {
+  if (chat === null) return set({ tab: 'chats', chat: null, exchanges: [] })
+  const exchanges = await query({ q: 'chat', chat_id: chat })
+  // Gone, with the history it drew on or by hand.
+  if (exchanges.length === 0) return state.chat === chat ? set({ chat: null, exchanges: [] }) : undefined
+  set({ tab: 'chats', chat, exchanges })
+}
+
+const wire = ({ harness, model, effort }: Pick): Pick => ({ harness, model, effort })
+
+function begun(x: Exchange): void {
+  set({
+    chat: x.chat_id,
+    exchanges: [...state.exchanges.filter((e) => e.id !== x.id), x],
+    live: new Map(state.live).set(x.id, { lookups: [], text: '', sources: [], since: Date.now() }),
+    answering: new Map(state.answering).set(x.id, x.chat_id),
+    fresh: new Set(state.fresh).add(x.id),
+  })
+  void loadDays()
+}
+
+export async function ask(question: string): Promise<void> {
+  if (!state.pick) return
+  begun(await query({ q: 'chat_ask', chat_id: state.chat, question, pick: wire(state.pick) }))
+}
+
+export async function retry(x: Exchange, pick: NamedPick | null = state.pick): Promise<void> {
+  if (!pick) return
+  if (pick !== state.pick) choose(pick)
+  begun(await query({ q: 'chat_retry', exchange_id: x.id, pick: wire(pick) }))
+}
+
+export const stop = (id: number) => void query({ q: 'chat_stop', exchange_id: id })
+
+export async function remove(chat: number): Promise<void> {
+  await query({ q: 'chat_delete', chat_id: chat })
+  if (state.chat === chat) set({ chat: null, exchanges: [] })
+  await loadDays()
+}

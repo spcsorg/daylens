@@ -471,6 +471,7 @@ const chats: Migration = {
         state TEXT NOT NULL DEFAULT 'answering',
         answer TEXT,
         sources TEXT NOT NULL DEFAULT '[]',
+        lookups TEXT NOT NULL DEFAULT '[]',
         worked_ms INTEGER,
         resets_wall_ms INTEGER,
         outdated INTEGER NOT NULL DEFAULT 0
