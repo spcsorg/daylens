@@ -333,7 +333,9 @@ export class Reader {
     const written = this.db.prepare('SELECT id, start_wall_ms FROM hours WHERE start_wall_ms >= ? AND start_wall_ms < ? ORDER BY start_wall_ms').all(from, to) as { id: number; start_wall_ms: number }[]
     const hourRows = new Map<number, Hour>()
     const today = new ScreenReader(this.db)
-    const shown = written.length > 0 ? today.writtenHours(from, to, today.spans(from, to + HOUR_MS), today.visits(from, to + HOUR_MS)) : new Map()
+    // The last hour asked for runs past `to`.
+    const end = to + HOUR_MS
+    const shown = written.length > 0 ? today.writtenHours(from, end, today.spans(from, end), today.visits(from, end)) : new Map()
     for (const w of written) {
       if (shown.get(w.start_wall_ms) === null) continue
       const h = readHour(this.db, w.id)
