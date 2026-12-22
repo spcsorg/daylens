@@ -154,7 +154,7 @@ export function SearchOverlay({ onClose, onOpenHour }: { onClose: () => void; on
           {highlight && <span className="search-highlight" style={{ transform: `translateY(${highlight.top}px)`, height: highlight.height }} />}
           {!typed && recents.length > 0 && (
             <div className="search-group">
-              <h2 className="section-label">Where you left off</h2>
+              <h2 className="section-label">Recent</h2>
               {recents.map((r, i) => row(r, i))}
             </div>
           )}

@@ -1,5 +1,6 @@
 // The Apps screen's reads: time by app over a day or a week, and one app's detail.
-import { KNOWN_BROWSER_APP_IDS } from '../../capture/defaults.ts'
+import { KNOWN_BROWSER_APP_IDS, KNOWN_BROWSER_EXES } from '../../capture/defaults.ts'
+import { basename } from '../../capture/normalize.ts'
 import type { AppDetail, AppsQuery, AppsView } from '../shared/apps.ts'
 import { dateOf, hourStarts, startOf, type Handlers, type Reader } from './queries.ts'
 
@@ -33,12 +34,15 @@ export function app(r: Reader, id: string, from: string, days: number): AppDetai
     if (ms > 0) perDay.push({ date: dateOf(a), ms })
   }
   const total = spans.reduce((n, x) => n + (x.e - x.s), 0)
-  const browser = KNOWN_BROWSER_APP_IDS.has(id) || spans.some((x) => x.url !== null)
+  // On Windows and Linux an app's identifier is its path.
+  const browser = KNOWN_BROWSER_APP_IDS.has(id.toLowerCase()) || KNOWN_BROWSER_EXES.has(basename(id)) || spans.some((x) => x.url !== null)
+  const sources = r.sources(spans, spans).filter((s) => s.title !== s.app.name || s.url !== null)
   return {
     app: { id, name: spans[0]!.app_name, ms: total },
     hours: [...hours].sort((a, b) => a - b),
     per_day: perDay,
-    sources: r.sources(spans, spans).filter((s) => s.title !== s.app.name || s.url !== null),
+    // A browser whose pages couldn't be timed shows the ones its history holds.
+    sources: browser && sources.length === 0 ? r.visitSources(r.visits(lo, hi).filter((v) => v.app_id === id)) : sources,
     browser,
   }
 }

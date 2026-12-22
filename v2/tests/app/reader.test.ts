@@ -589,13 +589,35 @@ test('an open hour lists each page once by its title and site, however many addr
   r.close()
 })
 
+test('a Windows browser whose pages could not be timed shows in Apps the pages its history holds', async () => {
+  resetSeq()
+  const r = rig()
+  const id = 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe'
+  const edge = app(id, { name: 'Microsoft Edge', path: id })
+  const visit = (appId: string, title: string) => r.store.insertObservation({ ...page(T0 + 9 * HOUR + MIN, `https://menus.example.com/${title}`, title), source: 'browser_history', kind: 'visit', app_id: appId })
+  visit(id, 'Winter menu')
+  visit('C:\\Program Files\\Mozilla Firefox\\firefox.exe', 'Summer menu')
+  r.clock.t = work(r, T0 + 9 * HOUR, [[edge, '', 20]]) + MIN
+  r.storage.start()
+  await r.storage.derivationSettled()
+  const { reader, db } = readOnly(r)
+  const detail = apps.app(reader, id, DAY, 1)!
+  assert.equal(detail.browser, true)
+  assert.deepEqual(detail.sources.map((s) => [s.kind, s.title]), [['visit', 'Winter menu']])
+  db.close()
+  r.close()
+})
+
 test('where you left off is what was open before your last break, not what is in front now', async () => {
   resetSeq()
   const r = rig()
   work(r, T0 + 9 * HOUR, [
     [notes, 'Order list', 20],
     [sheets, 'Flour costs', 20],
-    [notes, 'Supplier email', 20],
+    [notes, 'Supplier email', 18],
+    // Windows that say nothing but their app's name.
+    [sheets, 'Sheets', 1],
+    [app('com.example.mail', { name: 'Mail' }), '', 1],
   ])
   // Back after the break, on the first window again.
   const end = work(r, T0 + 11 * HOUR, [[notes, 'Order list', 30]])
@@ -606,7 +628,7 @@ test('where you left off is what was open before your last break, not what is in
   const left = today.leftOff(reader)
   assert.deepEqual(left.map((s) => s.title), ['Supplier email', 'Flour costs'])
   // Each row's time is when it was last in front before the break, not the whole day.
-  assert.ok(Math.abs(left[0]!.last_ms - (T0 + 10 * HOUR)) < 2 * MIN)
+  assert.ok(Math.abs(left[0]!.last_ms - (T0 + 9 * HOUR + 58 * MIN)) < 2 * MIN)
   // The open hour lists its rows with their range inside that hour, not to the same window after the break.
   const nine = today.hour(reader, T0 + 9 * HOUR).sources.find((s) => s.title === 'Order list')!
   assert.ok(nine.first_ms >= T0 + 9 * HOUR && nine.last_ms <= T0 + 10 * HOUR)

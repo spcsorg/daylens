@@ -82,7 +82,7 @@ The week and the month are the same calendar, stepped back.
 Search finds anything you saw, across every day.
 
 - **A floating layer.** It opens over whatever screen is showing, under a darker scrim that softens the page, as a solid panel with a deep shadow so it is plainly above everything. The field is focused and results sit right under it. Escape or a click outside closes it and puts focus back where it was.
-- **Before you type.** Where you left off: the last three pages and windows before your most recent break (half an hour or more with nothing in front, looking back a week), never the one in front now, each opening directly, the way Raycast and Linear show recents. With nothing recorded yet, one line says what Search finds.
+- **Before you type.** Recent: the last three pages and windows before your most recent break (half an hour or more with nothing in front, looking back a week), never the one in front now or a window that says only its app's name, each opening directly, the way Raycast and Linear show recents. With nothing recorded yet, one line says what Search finds.
 - **Keyboard.** Up and down move the selection, which scrolls into view; Enter opens it. A quiet line at the foot of the panel says so (↑ ↓ to move, ↵ to open, esc to close), since the keyboard is the way in.
 - **Typing.** Results update as you type. While the next ones load, the last ones stay in place and dim, and can't be opened, so the panel never blanks or jumps.
 - **Motion.** The panel rises in; one highlight slides between rows; rows arrive in a quick cascade; closing fades out.
@@ -118,7 +118,7 @@ Ask answers questions about any day from the same record.
 
 - Day and week views.
 - The system's own windows (password prompts, notifications, the lock screen, the Dock) are not apps: no list or total here, on Today, in Ask or in an hour's summary counts them.
-- Each app shows its total time, the hours it appeared in, and the pages, documents or windows used in it. Each opens.
+- Each app shows its total time, the hours it appeared in, and the pages, documents or windows used in it. Each opens. A browser whose pages Daylens couldn't time lists the ones in its history, with when each was opened.
 - A breakdown bar is used only if each segment is labeled. Each app in the list shows its share of the recorded time as a thin bar under its name, labeled "22%".
 - An app's detail sits on its own card. On a day it shows a strip of the day's hours with the ones the app was used in filled, each labeled; on a week, the app's time on each day as labeled bars.
 - The week's bars are labeled with each day's time; today's bar is ink, the others grey. Clicking a day's bar opens that day.
