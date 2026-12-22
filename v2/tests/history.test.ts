@@ -163,7 +163,7 @@ test('on Windows only installed browsers are read, and a page belongs to the app
     db.close()
   }
   await new HistoryReader(r.store, { home, copyDir: path.join(r.dir, 'history-copy'), intervalMs: 60_000, now: () => r.clock.t, browsers: () => windowsHistoryBrowsers(env) }).readAll()
-  assert.deepEqual(r.store.database.prepare("SELECT app_id, app_name, url FROM observations WHERE kind = 'visit'").all(), [{ app_id: chrome, app_name: 'Google Chrome', url: 'https://garden.example/0' }])
+  assert.deepEqual(r.q("SELECT app_id, app_name, url FROM observations WHERE kind = 'visit'"), [{ app_id: chrome, app_name: 'Google Chrome', url: 'https://garden.example/0' }])
 })
 
 test('a snapshot copies the history file with its log, readable while the original stays open for writing', async () => {
