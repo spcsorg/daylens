@@ -71,7 +71,7 @@ switch ($Command) {
     if ($host_ -eq [IntPtr]::Zero) { throw 'no tray icon' }
     $b = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
     [void][Desk]::SetCursorPos($b.Right - 260, $b.Bottom - 20)
-    [void][Desk]::PostMessageW($host_, 0x8001, [IntPtr]2, [IntPtr]0x0201)
+    [void][Desk]::PostMessageW($host_, 0x8001, [IntPtr]3, [IntPtr]0x0201)
     Out $true
   }
   'menu' {
