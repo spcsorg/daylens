@@ -8,7 +8,7 @@ import os from 'node:os'
 import path from 'node:path'
 import Database from 'better-sqlite3'
 import { DB_FILE } from '../capture/store.ts'
-import { FROM_KEY, HistoryReader, historyCopyDir, historyProfiles, readVisits, snapshot, STATUS_KEY } from '../capture/history.ts'
+import { FROM_KEY, HistoryReader, historyCopyDir, historyProfiles, readVisits, snapshot, STATUS_KEY, windowsHistoryBrowsers } from '../capture/history.ts'
 import { Reader } from '../app/reader/queries.ts'
 import * as today from '../app/reader/today.ts'
 import { Reader as SearchReader } from '../retrieval/reader.ts'
@@ -144,6 +144,26 @@ test('only the profiles a browser lists are read: a Guest profile or a stray fol
       ['Firefox', 'Profiles/abc.default-release'],
     ],
   )
+})
+
+test('on Windows only installed browsers are read, and a page belongs to the app the helper names: the browser’s own executable', async () => {
+  const r = rig()
+  r.clock.t = NOON
+  const home = tmpDir()
+  const local = path.join(home, 'AppData', 'Local')
+  const env = { ProgramFiles: path.join(home, 'Program Files'), 'ProgramFiles(x86)': path.join(home, 'Program Files (x86)'), LOCALAPPDATA: local }
+  const chrome = path.join(local, 'Google', 'Chrome', 'Application', 'chrome.exe')
+  mkdirSync(path.dirname(chrome), { recursive: true })
+  writeFileSync(chrome, '')
+  // Edge left a profile behind but isn't installed.
+  for (const [i, root] of [path.join(local, 'Google', 'Chrome', 'User Data'), path.join(local, 'Microsoft', 'Edge', 'User Data')].entries()) {
+    const db = chromiumHistory(path.join(root, 'Default', 'History'))
+    writeFileSync(path.join(root, 'Local State'), JSON.stringify({ profile: { info_cache: { Default: {} } } }))
+    chromiumVisit(db, { url: `https://garden.example/${i}`, title: 'Garden plan', at: NOON - MIN })
+    db.close()
+  }
+  await new HistoryReader(r.store, { home, copyDir: path.join(r.dir, 'history-copy'), intervalMs: 60_000, now: () => r.clock.t, browsers: () => windowsHistoryBrowsers(env) }).readAll()
+  assert.deepEqual(r.store.database.prepare("SELECT app_id, app_name, url FROM observations WHERE kind = 'visit'").all(), [{ app_id: chrome, app_name: 'Google Chrome', url: 'https://garden.example/0' }])
 })
 
 test('a snapshot copies the history file with its log, readable while the original stays open for writing', async () => {
