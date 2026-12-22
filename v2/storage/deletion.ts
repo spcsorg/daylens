@@ -372,6 +372,9 @@ function timeBoxed<T>(items: readonly T[], each: (item: T) => void): number {
   return n
 }
 
+// A site's saved icon shows it was visited, so it goes with the last page of that site.
+const UNUSED_SITE_ICONS = 'DELETE FROM site_icons WHERE NOT EXISTS (SELECT 1 FROM search_docs d WHERE d.site = site_icons.site)'
+
 export interface PruneResult {
   removed: number
   data: number
@@ -453,6 +456,7 @@ export function pruneStep(db: Database.Database, cutoff: number | null, logKeepF
       ),
     )
   }
+  n += timed(() => db.prepare(UNUSED_SITE_ICONS).run().changes)
   return { removed: n + logRows, data: n }
 }
 
@@ -801,6 +805,7 @@ export class Deleter {
       })
     }
     immediateRetrying(db, () => {
+      db.prepare(UNUSED_SITE_ICONS).run()
       // A thread created inside a deleted range with no hours at all goes too.
       if (t.kind === 'range') db.prepare('DELETE FROM threads WHERE created_wall_ms >= ? AND created_wall_ms < ? AND id NOT IN (SELECT thread_id FROM thread_hours)').run(from, to)
       db.prepare(`DELETE FROM deletion_work WHERE tombstone_id = ?`).run(tombstoneId)

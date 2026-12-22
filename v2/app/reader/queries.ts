@@ -511,6 +511,15 @@ export class Reader {
     return r?.app_path ?? null
   }
 
+  /** The site's saved icon, or else that of the nearest site it is part of. */
+  siteIcon(site: string): Buffer | null {
+    const icon = this.db.prepare('SELECT image FROM site_icons WHERE site = ?').pluck()
+    for (let name = site; ; name = name.slice(name.indexOf('.') + 1)) {
+      const image = icon.get(name) as Buffer | undefined
+      if (image || !name.includes('.')) return image ?? null
+    }
+  }
+
   /** The newest file shown under this title that the screens may still show: not being deleted, not past retention. */
   document(appId: string, title: string): { path: string; app_path: string | null } | null {
     const cutoff = this.cutoff() ?? Number.NEGATIVE_INFINITY

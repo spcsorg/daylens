@@ -127,6 +127,7 @@
 /* An app this computer has no icon for gets its initial on a brand tile. */
 :root[data-edition='enterprise'] .app-icon.blank {
   background: var(--ent-tint-lakeview);
+  border: 0;
   color: var(--ent-action);
   font: var(--ent-label);
 }

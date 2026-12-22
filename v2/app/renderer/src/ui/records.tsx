@@ -9,15 +9,23 @@ import { Button, Checkbox, IconButton } from './controls.tsx'
 import { Dialog, Popover, useToast } from './overlays.tsx'
 import { errorText } from './status.tsx'
 
-export function AppIcon({ id, name, size = 20 }: { id: string | null; name?: string; size?: number }) {
-  const [failed, setFailed] = useState(false)
-  if (!id || failed)
+function Tile({ src, name, size }: { src: string | null; name: string | null; size: number }) {
+  const [failed, setFailed] = useState<string | null>(null)
+  if (!src || failed === src)
     return (
       <span className="app-icon blank" aria-hidden="true" style={{ width: size, height: size, fontSize: Math.round(size * 0.56) }}>
-        {monogram(name ?? id)}
+        {monogram(name)}
       </span>
     )
-  return <img className="app-icon" width={size} height={size} src={`daylens-icon://app/${encodeURIComponent(id)}`} alt="" onError={() => setFailed(true)} />
+  return <img className="app-icon" width={size} height={size} src={src} alt="" onError={() => setFailed(src)} />
+}
+
+export function AppIcon({ id, name, size = 20 }: { id: string | null; name?: string; size?: number }) {
+  return <Tile src={id && `daylens-icon://app/${encodeURIComponent(id)}`} name={name ?? id} size={size} />
+}
+
+export function SiteIcon({ site, size = 20 }: { site: string; size?: number }) {
+  return <Tile src={`daylens-icon://site/${encodeURIComponent(site)}`} name={site} size={size} />
 }
 
 /** Text that writes itself in when it changes after it first appeared, as when an hour goes from facts to written. */

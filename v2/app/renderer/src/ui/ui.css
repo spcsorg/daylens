@@ -536,7 +536,8 @@
 .app-icon.blank {
   display: grid;
   place-items: center;
-  background: var(--sel);
+  background: var(--track);
+  border: 1px solid var(--line);
   color: var(--text-2);
   font-family: var(--sans);
   font-weight: 600;

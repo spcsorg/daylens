@@ -81,13 +81,15 @@ export interface RecordingView {
 }
 
 // Reads every screen or the shell makes; a screen's own reads are in its file.
-type CoreQuery = { q: 'day'; date: string } | { q: 'recorded_days'; month: string } | { q: 'recording' } | { q: 'app_path'; id: string } | { q: 'document'; app_id: string; title: string }
+type CoreQuery = { q: 'day'; date: string } | { q: 'recorded_days'; month: string } | { q: 'recording' } | { q: 'app_path'; id: string } | { q: 'site_icon'; site: string } | { q: 'document'; app_id: string; title: string }
 
 interface CoreResults {
   day: DayView
   recorded_days: string[]
   recording: RecordingView
   app_path: string | null
+  // PNG or SVG bytes, as the browser kept them.
+  site_icon: Uint8Array | null
   // The newest file a window with this title showed, and the app that showed it.
   document: { path: string; app_path: string | null } | null
 }
