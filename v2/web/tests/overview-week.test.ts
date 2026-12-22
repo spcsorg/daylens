@@ -13,13 +13,15 @@ vi.mock("@/lib/session", () => ({
 }));
 vi.mock("@/lib/data", () => ({
   getOverview: async () => ({
-    totalSeconds: 7 * 3600, billableSeconds: 0, withProjectSeconds: 0, unattributedSeconds: 0,
-    people: 3, tracked: 2, logged: 2, activeCount: 0, active: [], coverage: null, byClient: [],
+    totalSeconds: 266 * 3600, billableSeconds: 0, withProjectSeconds: 0, unattributedSeconds: 0,
+    people: 40, tracked: 38, logged: 30, activeCount: 0, active: [], coverage: null, byClient: [],
   }),
 }));
 
 const render = async () => renderToStaticMarkup(await OverviewPage({ searchParams: Promise.resolve({ period: "week", date: "2026-12-14" }) }));
 
-it("averages the hours over the people tracked, with two decimal places", async () => {
-  expect(await render()).toContain("3.50 h each");
+it("says who logged the hours, and averages them over the people tracked, with two decimal places", async () => {
+  const html = await render();
+  expect(html).toContain("logged by 30 people");
+  expect(html).toContain("38 people tracked · 7.00 h each");
 });

@@ -231,8 +231,8 @@ a.stat:hover { background: var(--ent-hover); }
   .stat:nth-child(even) { border-left: 1px solid var(--ent-line); }
   .stat:nth-child(n + 3) { border-top: 1px solid var(--ent-line); }
   .stat-value { font: var(--ent-title); }
-  /* My Firm on a phone: no filter row, and its own four tiles, each a label and number. */
-  .lead + .filters, .stats.stats-desktop { display: none; }
+  /* My Firm on a phone: no filter row unless one is set, and its own four tiles, each a label and number. */
+  .lead + .filters:not([data-set]), .stats.stats-desktop { display: none; }
 }
 .stats.stats-phone { display: none; }
 @media (max-width: 760px) {
@@ -402,8 +402,9 @@ a.month-cell:hover { background: var(--bg-hover); }
   .row-client { display: inline; }
   .list-panel .app-row[aria-current="true"] { background: none; }
   .list-group { padding-inline: 0; }
-  /* A flat list: the client heading goes, its dot moves onto each project. */
-  .list-panel > div:has(> .app-row .app-row-name) > .list-group { display: none; }
+  /* A flat list: the client heading stays small, as the way to edit or archive the client, and its dot moves onto each project. */
+  .list-panel > div:has(> .app-row .app-row-name) > .list-group { padding: var(--space-16) 0 var(--space-4); }
+  .list-panel > div:has(> .app-row .app-row-name) > .list-group > .tone-dot { display: none; }
   .list-panel .app-row > .tone-dot:not([data-tone="none"]) { visibility: visible; }
 }
 /* Client summary */
@@ -516,8 +517,9 @@ a.att-cell:hover { outline: 2px solid var(--ent-border); outline-offset: 1px; }
 .att-sum { display: none; }
 /* A phone gets one card per person: name and days on top, the month so far as a row of squares under it. */
 @media (max-width: 760px) {
-  /* The month and its arrows on one row; no filter, legend, Export or Record leave, as the phone frame has it. */
-  .att-bar, .att-head :is(.filter-wrap, .att-record), .att-core { display: none; }
+  /* The month and its arrows on one row, Record leave and the Team filter under it; no legend or Export. */
+  .att-bar .legend, .att-head .filter-wrap, .att-core { display: none; }
+  .att-head .att-record { flex-basis: 100%; }
   .main .att-head .grow { flex: 1 0 0; }
   .att-wrap { overflow: visible; }
   .att-table, .att-table tbody { display: block; }

@@ -88,6 +88,7 @@ export function PersonWeek({ data, tz, from, today, workingDays, tone }: { data:
   return (
     <div className="person-week">
       <WeekCalendar
+        key={from}
         days={days.map((d) => ({ date: d.date, name: weekdayShort(d.date), n: dayOfMonth(d.date), today: d.date === today, total: d.seconds > 0 ? hrs(d.seconds) : undefined }))}
         hours={Array.from({ length: last - first }, (_, h) => clockHour(first + h))}
         hourPx={HOUR_PX}

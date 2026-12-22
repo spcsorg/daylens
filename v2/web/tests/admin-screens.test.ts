@@ -6,13 +6,14 @@ import { clientSentence, ClientSummaryView } from "@/app/(admin)/clients/summary
 import { ActiveNow, leadSentence } from "@/app/(admin)/overview/Overview";
 import { PeopleTable } from "@/app/(admin)/people/PeopleTable";
 import { personSentence, PersonWeek } from "@/app/(admin)/people/[id]/PersonWeek";
-import { WeekList } from "@/app/(admin)/timesheets/TimesheetsScreen";
+import { TimesheetsScreen, WeekList } from "@/app/(admin)/timesheets/TimesheetsScreen";
+import { Filters } from "@/app/ui/Filters";
 import { Sidebar } from "@/app/ui/Sidebar";
 import { clientTones } from "@/lib/colors";
 import type { ClientFacts } from "@/lib/data/client-summary";
 
-const path = vi.hoisted(() => ({ current: "/" }));
-vi.mock("next/navigation", () => ({ usePathname: () => path.current, useSearchParams: () => new URLSearchParams(), useRouter: () => ({}) }));
+const path = vi.hoisted(() => ({ current: "/", search: "" }));
+vi.mock("next/navigation", () => ({ usePathname: () => path.current, useSearchParams: () => new URLSearchParams(path.search), useRouter: () => ({}) }));
 
 // The fixtures carry only what each screen reads, so they are cast to its props.
 const render = (component: FunctionComponent<never>, props: unknown) => renderToStaticMarkup(createElement(component as FunctionComponent<object>, props as object));
@@ -48,6 +49,18 @@ describe("My Firm", () => {
     };
     expect(leadSentence(o, true)).toBe("276.00 h logged by 40 people so far, 209.00 h of it billable. Lakeside Breweries leads with 74.00 h.");
     expect(leadSentence({ ...o, logged: 1, billableSeconds: 0, byClient: [] }, false)).toBe("276.00 h logged by 1 person, none of it billable.");
+  });
+
+  it("marks the filter row once a filter is in the address, so a phone shows it and its Clear filters", () => {
+    const filters = (search: string) => {
+      path.search = search;
+      const html = render(Filters, { filters: [{ key: "team", label: "Team", all: "All teams", options: [{ value: "t1", label: "Audit" }] }] });
+      path.search = "";
+      return html;
+    };
+    expect(filters("")).not.toContain("data-set");
+    expect(filters("team=t1")).toContain('class="filters" data-set="true"');
+    expect(text(filters("team=t1"))).toContain("Clear filters");
   });
 
   it("says in one line that no one is working, not an empty list", () => {
@@ -187,17 +200,40 @@ describe("Approvals on a phone", () => {
     const review = {
       days: ["2026-12-21", "2026-12-22", "2026-12-23", "2026-12-24", "2026-12-25"],
       rows: [
-        { projectId: "p1", project: project("Firm admin", "Kestrel & Vale (internal)"), hours: [5, 0, 0, 0, 0], total: 5 },
-        { projectId: "p2", project: project("Stock count", "Lakeside Breweries"), hours: [0, 0, 2, 1.75, 0], total: 3.75 },
+        { projectId: "p1", project: project("Firm admin", "Kestrel & Vale (internal)"), hours: [5, 0, 0, 0, 0], total: 5, descriptions: [] },
+        { projectId: "p2", project: project("Stock count", "Lakeside Breweries"), hours: [0, 0, 2, 1.75, 0], total: 3.75, descriptions: ["Counted the cellar", "Matched the ledger"] },
       ],
       claimed: [5, 0, 2, 1.75, 0],
     };
     const rows = [...render(WeekList, { review }).matchAll(/<li[^>]*>(.*?)<\/li>/g)].map((m) => text(m[1]!).trim());
     expect(rows).toEqual([
       "Firm admin Monday · Kestrel &amp; Vale (internal) 5.00 h",
-      "Stock count Wednesday to Thursday · Lakeside Breweries 3.75 h",
+      "Stock count Wednesday to Thursday · Lakeside Breweries Counted the cellar · Matched the ledger 3.75 h",
       "Nothing entered Tuesday, Friday 0.00 h",
       "Total 8.75 h",
+    ]);
+  });
+
+  it("joins only days that follow one another on the calendar", () => {
+    const list = (days: string[]) => {
+      const rows = [{ projectId: "p1", project: { name: "Stock count", clientName: "Lakeside Breweries" }, hours: days.map(() => 1), total: days.length, descriptions: [] }];
+      return text(render(WeekList, { review: { days, rows, claimed: days.map(() => 1) } }));
+    };
+    expect(list(["2026-12-21", "2026-12-22", "2026-12-23", "2026-12-24", "2026-12-25", "2026-12-27"])).toContain("Monday to Friday, Sunday ·");
+    expect(list(["2026-12-21", "2026-12-23", "2026-12-25"])).toContain("Monday, Wednesday, Friday ·");
+  });
+
+  it("gives each person in the queue their status and Late apart from their hours, so a phone can show them alone", () => {
+    const person = (memberId: string, status: string, late: boolean) => ({
+      memberId, name: memberId, teams: [], status, late, hours: 30, billableHours: 0, sheet: { id: memberId, version: 1, submittedAt: null },
+    });
+    const queue = { people: [person("Aline Keza", "submitted", false), person("Eric Mugabo", "draft", true)], due: Date.UTC(2026, 11, 28, 15), waitingElsewhere: [] };
+    const week = { kind: "week", from: "2026-12-21", to: "2026-12-27", label: "", current: true, earlier: "2026-12-14", later: null };
+    const html = render(TimesheetsScreen, { queue, review: null, problem: null, tab: "all", week, timeZone: "UTC", teams: [], odoo: false });
+    const smalls = [...html.matchAll(/<small><span class="approval-hours">.*?<\/small>/g)].map((m) => m[0]);
+    expect(smalls).toEqual([
+      '<small><span class="approval-hours">30.00 h</span></small>',
+      '<small><span class="approval-hours">30.00 h</span><span>Draft</span><span class="approval-late">Late</span></small>',
     ]);
   });
 });

@@ -5,7 +5,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useState, useTransition } from "react";
 import type { OdooResult } from "@/lib/data";
 import type { Me, QueueRow, TimesheetQueue, TimesheetReview } from "@/lib/data/queries";
-import { localDate } from "@/lib/domain/time";
+import { addDays, localDate } from "@/lib/domain/time";
 import { clock, dayOfMonth, hrs, initials, monthName, shortDate, weekdayName, weekdayShort } from "@/lib/format";
 import type { Period } from "@/lib/period";
 import { inTab, timesheetFlags, type Tab } from "@/lib/tables";
@@ -109,9 +109,9 @@ export function TimesheetsScreen({ queue, review, problem, tab, week, timeZone, 
                 <span className="grow">
                   <b>{r.name}</b>
                   <small>
-                    {sheet ? duration(r.hours) : "No timesheet"}
-                    {!waiting && ` · ${r.status === "draft" ? "Draft" : statuses[r.status]}`}
-                    {r.late && <> · <span className="approval-late">Late</span></>}
+                    <span className="approval-hours">{sheet ? duration(r.hours) : "No timesheet"}</span>
+                    {!waiting && <span>{r.status === "draft" ? "Draft" : statuses[r.status]}</span>}
+                    {r.late && <span className="approval-late">Late</span>}
                   </small>
                 </span>
                 {waiting && <span className="approval-dot" role="img" aria-label="To review" />}
@@ -303,25 +303,30 @@ function Review({ review, row, admin, timeZone, onClose, notify }: {
   );
 }
 
-/** "Monday", "Tuesday to Friday" or "Monday, Wednesday to Thursday": the runs of days where `on` holds. */
+/** "Monday", "Tuesday to Friday" or "Monday, Wednesday to Thursday": the runs of back-to-back dates where `on` holds. */
 function dayRuns(days: string[], on: (i: number) => boolean) {
   const runs: string[][] = [];
   days.forEach((d, i) => {
     if (!on(i)) return;
-    if (i > 0 && on(i - 1)) runs.at(-1)!.push(d);
+    const run = runs.at(-1);
+    if (run && addDays(run.at(-1)!, 1) === d) run.push(d);
     else runs.push([d]);
   });
   return runs.map((r) => (r.length === 1 ? weekdayName(r[0]!) : `${weekdayName(r[0]!)} to ${weekdayName(r.at(-1)!)}`)).join(", ");
 }
 
-/** The phone's week in place of the grid: each project with its days and client, the days with nothing on them, then the total. */
+/** The phone's week in place of the grid: each project with its days, client and notes, the days with nothing on them, then the total. */
 export function WeekList({ review }: { review: Pick<TimesheetReview, "days" | "rows" | "claimed"> }) {
   const empty = (i: number) => !review.claimed[i];
   return (
     <ul className="approval-list" aria-label="Hours by project">
       {review.rows.map((r) => (
         <li key={r.projectId}>
-          <span className="grow"><b>{r.project.name}</b><small>{[dayRuns(review.days, (i) => !!r.hours[i]), r.project.clientName].filter(Boolean).join(" · ")}</small></span>
+          <span className="grow">
+            <b>{r.project.name}</b>
+            <small>{[dayRuns(review.days, (i) => !!r.hours[i]), r.project.clientName].filter(Boolean).join(" · ")}</small>
+            {!!r.descriptions.length && <small className="approval-notes">{r.descriptions.join(" · ")}</small>}
+          </span>
           {duration(r.total)}
         </li>
       ))}
