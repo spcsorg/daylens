@@ -1,11 +1,9 @@
-import type { AppTime } from '../../../../shared/types.ts'
-
 export const TILE_GAP = 4
 // An icon with a little room on both sides, and enough to press.
 const TILE_MIN = 40
 
 /** The apps wide enough for a tile of their own in a row `width` wide, longest first, and the rest, which share the last tile. */
-export function splitTiles(apps: readonly AppTime[], width: number): { own: AppTime[]; rest: AppTime[] } {
+export function splitTiles<T extends { ms: number }>(apps: readonly T[], width: number): { own: T[]; rest: T[] } {
   const total = apps.reduce((n, a) => n + a.ms, 0)
   let k = apps.length
   while (k > 1) {

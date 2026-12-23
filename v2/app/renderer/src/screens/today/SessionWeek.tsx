@@ -7,10 +7,10 @@ import { hourName, hourOf, hoursShown } from './hoursShown.ts'
 import { sessionAt } from './sessionAt.ts'
 import { SessionCard, when } from './SessionCard.tsx'
 import type { TodayNav } from './Today.tsx'
+import { WorkKey } from './WorkKey.tsx'
 
 const HOUR_PX = 62
 const MIN_PX = 18
-const LEGEND = 4
 
 export function SessionWeek({ start, setNav, onAsk, onMark, notice }: { start: string; setNav: (n: TodayNav) => void; onAsk: (question: string) => void; onMark: (name: string) => void; notice: ReactNode }) {
   const { data } = useQuery({ q: 'sessions_week', start }, { live: true })
@@ -28,18 +28,7 @@ export function SessionWeek({ start, setNav, onAsk, onMark, notice }: { start: s
     <>
       <div className="header">
         <h1 className="title">{rangeTitle(start, addDays(start, 6))}</h1>
-        <div className="week-legend">
-          {week?.work
-            .filter((w) => w.color > 0)
-            .slice(0, LEGEND)
-            .map((w) => (
-              <span key={w.key} data-project={w.color}>
-                <span className="project-dot" />
-                {w.name}
-                <b>{duration(w.ms)}</b>
-              </span>
-            ))}
-        </div>
+        {week && <WorkKey work={week.work} />}
       </div>
       {notice}
       {week && <Calendar key={start} week={week} all={all} grid={grid} onOpen={setOpenAt} onDay={(date) => setNav({ date, scope: 'day', openHour: null })} />}

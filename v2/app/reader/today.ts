@@ -1,9 +1,8 @@
-// Today's reads: an open hour, what Search calls Recent, the week and the month.
-import { OTHER_PAGES } from '../shared/sites.ts'
+// Today's reads: an open hour, what Search calls Recent and the week.
 import type { Source } from '../shared/types.ts'
-import { isCall, type DayPiece, type HourDetail, type MonthApp, type MonthView, type TodayQuery, type WeekBlock, type WeekView } from '../shared/today.ts'
+import { isCall, type HourDetail, type TodayQuery, type WeekBlock, type WeekView } from '../shared/today.ts'
 import { HOUR_MS, dateOf, factsTitle, hourStarts, startOf, type Handlers, type Reader, type Span } from './queries.ts'
-import { isBrowser } from './work.ts'
+import { month, monthApp } from './month.ts'
 
 export function hour(r: Reader, startMs: number): HourDetail {
   const end = startMs + HOUR_MS
@@ -68,17 +67,6 @@ function blocks(r: Reader, from: number, to: number, spans: readonly Span[]): We
   return out
 }
 
-/** A day's three longest pieces of work: its blocks gathered by title, longest first (ties keep the order they first appeared in), each opening at its first hour. */
-function dayPieces(day: readonly WeekBlock[]): DayPiece[] {
-  const byTitle = new Map<string, DayPiece>()
-  for (const b of day) {
-    const p = byTitle.get(b.title)
-    if (p) p.ms += b.ms
-    else byTitle.set(b.title, { title: b.title, ms: b.ms, start_ms: b.start_ms })
-  }
-  return [...byTitle.values()].sort((a, b) => b.ms - a.ms).slice(0, 3)
-}
-
 export function week(r: Reader, start: string): WeekView {
   const now = r.now()
   const days: WeekView['days'] = []
@@ -94,43 +82,6 @@ export function week(r: Reader, start: string): WeekView {
     days.push({ date, total_ms: r.facts(spans).total_ms, blocks: blocks(r, from, to, spans) })
   }
   return { start, days, total_ms: days.reduce((n, d) => n + d.total_ms, 0), first_day: r.firstDay(), today: dateOf(now) }
-}
-
-export function month(r: Reader, month: string): MonthView {
-  const now = r.now()
-  const first = `${month}-01`
-  const days: MonthView['days'] = []
-  const all: Span[] = []
-  for (let i = 0; ; i++) {
-    const from = startOf(first, i)
-    const date = dateOf(from)
-    if (!date.startsWith(month)) break
-    const to = Math.min(startOf(first, i + 1), now)
-    const spans = to > from ? r.spans(from, to) : []
-    all.push(...spans)
-    const apps = r.appTotals(spans)
-    days.push({ date, total_ms: apps.reduce((n, a) => n + a.ms, 0), pieces: to > from ? dayPieces(blocks(r, from, to, spans)) : [], apps })
-  }
-  const apps = r.appTotals(all)
-  return { month, days, apps, total_ms: apps.reduce((n, a) => n + a.ms, 0), first_day: r.firstDay(), today: dateOf(now) }
-}
-
-/** The ten sites or windows an app spent most of the month on. A browser's other time is one row at the end, so its rows add up. */
-export function monthApp(r: Reader, month: string, id: string): MonthApp {
-  const [y, m] = month.split('-').map(Number) as [number, number]
-  const places = new Map<string, MonthApp['places'][number]>()
-  for (const x of r.spans(startOf(`${month}-01`), Math.min(new Date(y, m, 1).getTime(), r.now()))) {
-    if (x.app_id !== id) continue
-    const name = x.site ?? x.title ?? (isBrowser(x.app_name) ? OTHER_PAGES : x.app_name)
-    const p = places.get(name)
-    if (p) p.ms += x.e - x.s
-    else places.set(name, { name, site: x.site !== null, ms: x.e - x.s })
-  }
-  const other = places.get(OTHER_PAGES)
-  const longest = [...places.values()].filter((p) => p !== other).sort((a, b) => b.ms - a.ms)
-  const rest = longest.slice(9)
-  if (!other && !(rest.length > 1 && longest[0]!.site)) return { month, id, places: longest.slice(0, 10) }
-  return { month, id, places: [...longest.slice(0, 9), { name: OTHER_PAGES, site: false, ms: rest.reduce((n, p) => n + p.ms, other?.ms ?? 0) }] }
 }
 
 export const today: Handlers<TodayQuery> = {

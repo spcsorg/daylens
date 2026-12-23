@@ -10,6 +10,7 @@ import Database from 'better-sqlite3'
 import { DB_FILE } from '../capture/store.ts'
 import { FROM_KEY, HistoryReader, historyCopyDir, historyProfiles, readVisits, snapshot, STATUS_KEY, windowsHistoryBrowsers } from '../capture/history.ts'
 import { Reader } from '../app/reader/queries.ts'
+import { month } from '../app/reader/month.ts'
 import * as today from '../app/reader/today.ts'
 import { Reader as SearchReader } from '../retrieval/reader.ts'
 import { search } from '../retrieval/search.ts'
@@ -444,9 +445,9 @@ test('a day known only from history is marked in the calendar, shows in the week
   assert.equal(view.firstDay(), '2026-10-16')
   const week = today.week(view, '2026-10-12').days.find((d) => d.date === '2026-10-16')!
   assert.deepEqual(week, { date: '2026-10-16', total_ms: 0, blocks: [{ start_ms: NOON + 8 * HOUR, title: 'Google Chrome', ms: 0, written: false, call: false }] })
-  const month = today.month(view, '2026-10')
-  assert.deepEqual(month.days.find((d) => d.date === '2026-10-16'), { date: '2026-10-16', total_ms: 0, pieces: [{ title: 'Google Chrome', ms: 0, start_ms: NOON + 8 * HOUR }], apps: [] })
-  assert.equal(month.total_ms, 0)
+  const whole = month(view, '2026-10')
+  assert.deepEqual(whole.days.find((d) => d.date === '2026-10-16'), { date: '2026-10-16', total_ms: 0, color: 5, pieces: [{ title: 'Evening', ms: 0, start_ms: NOON + 8 * HOUR, color: 5 }], work: [], apps: [] })
+  assert.equal(whole.total_ms, 0)
   db.close()
   hist.close()
   r.close()

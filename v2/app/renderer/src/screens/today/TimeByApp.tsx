@@ -1,8 +1,7 @@
-// The month's time by app: a tile per app, each day's time and a list. Choosing an app opens it in the same place.
+// The month's time by app and site, each in the colour of what it was mostly for: a tile each, every day's time and a list.
+// Choosing one opens it in the same place.
 import { useEffect, useLayoutEffect, useRef, useState, type FocusEvent, type ReactNode } from 'react'
-import { OTHER_PAGES } from '../../../../shared/sites.ts'
-import type { MonthView } from '../../../../shared/today.ts'
-import type { AppTime } from '../../../../shared/types.ts'
+import type { MonthPlace, MonthView } from '../../../../shared/today.ts'
 import { useQuery } from '../../lib/api.ts'
 import { duration, longDay, shortDay } from '../../lib/format.ts'
 import { IconButton } from '../../ui/controls.tsx'
@@ -11,13 +10,18 @@ import { AppIcon, OtherIcon, SiteIcon } from '../../ui/records.tsx'
 import { axisMarks, splitTiles } from './appTiles.ts'
 import './time-by-app.css'
 
-// The last tile's id: the apps too small for their own.
+// The last tile's id: what is too small for its own.
 const REST = ''
 // The highest mark or bar in the chart, whichever is taller, and the room under the bars for the dates.
 const PLOT = 199
 const FOOT = 40
 
-const named = (a: AppTime) => `${a.name}, ${duration(a.ms)}`
+const named = (a: MonthPlace) => `${a.name}, ${duration(a.ms)}`
+
+function PlaceIcon({ place, size }: { place: MonthPlace; size?: number }) {
+  if (place.app_id) return <AppIcon id={place.app_id} name={place.name} size={size} />
+  return place.site ? <SiteIcon site={place.site} size={size} /> : <OtherIcon size={size} />
+}
 
 export function TimeByApp({ view, onDay }: { view: MonthView; onDay: (date: string) => void }) {
   const [open, setOpen] = useState<string | null>(null)
@@ -36,7 +40,7 @@ export function TimeByApp({ view, onDay }: { view: MonthView; onDay: (date: stri
   }, [])
 
   const { own, rest } = splitTiles(view.apps, width)
-  const all = rest.length > 0 ? [...own, { id: REST, name: `${rest.length} more apps`, ms: rest.reduce((n, a) => n + a.ms, 0) }] : own
+  const all: MonthPlace[] = rest.length > 0 ? [...own, { id: REST, name: `${rest.length} more`, app_id: null, site: null, ms: rest.reduce((n, a) => n + a.ms, 0), color: 0 }] : own
   const find = (id: string | null) => all.find((a) => a.id === id) ?? rest.find((a) => a.id === id) ?? null
   const app = find(open)
   const lit = app ?? find(over)
@@ -68,23 +72,22 @@ export function TimeByApp({ view, onDay }: { view: MonthView; onDay: (date: stri
     onFocus: (e: FocusEvent) => e.target.matches(':focus-visible') && setOver(id),
     onBlur: () => setOver(null),
   })
-  const rows = (apps: AppTime[]) =>
+  const rows = (apps: MonthPlace[]) =>
     apps.map((a) => (
-      <button key={a.id} type="button" className="tba-row" data-lit={lit?.id === a.id || undefined} aria-label={named(a)} onClick={() => choose(a.id)} {...pointing(a.id)}>
-        <AppIcon id={a.id} name={a.name} />
+      <button key={a.id} type="button" className="tba-row" data-project={a.color} data-lit={lit?.id === a.id || undefined} aria-label={named(a)} onClick={() => choose(a.id)} {...pointing(a.id)}>
+        <PlaceIcon place={a} />
         <Row name={a.name} ms={a.ms} top={apps[0]!.ms} />
       </button>
     ))
-  // Its own places are read when it opens; until they come the list stays as it was.
+  // Its pages or windows are read when it opens; until they come the list stays as it was.
   const list =
     app === null
       ? rows(view.apps.slice(0, 10))
       : app.id === REST
         ? rows(rest)
         : (places?.map((p) => (
-            <div key={p.name} className="tba-row" title={p.name}>
-              {p.site ? <SiteIcon site={p.name} /> : p.name === OTHER_PAGES ? <OtherIcon /> : <AppIcon id={app.id} name={app.name} />}
-              <Row name={p.name} ms={p.ms} top={Math.max(...places.map((x) => x.ms))} />
+            <div key={p.name} className="tba-row" data-project={app.color} title={p.name}>
+              <Row name={p.name} ms={p.ms} top={places[0]!.ms} />
             </div>
           )) ?? (error ? <p className="tba-row">This couldn’t be loaded.</p> : null))
 
@@ -101,6 +104,7 @@ export function TimeByApp({ view, onDay }: { view: MonthView; onDay: (date: stri
             type="button"
             className="tba-tile"
             style={{ flexGrow: a.ms }}
+            data-project={a.color}
             data-lit={(over !== null && tileOf(over) === a.id) || undefined}
             aria-label={named(a)}
             aria-pressed={app !== null && tileOf(app.id) === a.id}
@@ -111,7 +115,7 @@ export function TimeByApp({ view, onDay }: { view: MonthView; onDay: (date: stri
               <span className="tba-more">+{rest.length}</span>
             ) : (
               <>
-                <AppIcon id={a.id} name={a.name} size={24} />
+                <PlaceIcon place={a} size={24} />
                 <span className="tba-label">
                   <Fade>{a.name}</Fade>
                   <span>{duration(a.ms)}</span>
@@ -126,7 +130,7 @@ export function TimeByApp({ view, onDay }: { view: MonthView; onDay: (date: stri
           <Swap id={app ? app.id : null} className="tba-title">
             {app ? (
               <>
-                {app.id !== REST && <AppIcon id={app.id} name={app.name} />}
+                {app.id !== REST && <PlaceIcon place={app} />}
                 <Fade as="h3">{app.name}</Fade>
                 <span className="grow">{duration(app.ms)}</span>
                 <IconButton icon="x" label="Close" onClick={() => choose(null)} />
@@ -135,7 +139,7 @@ export function TimeByApp({ view, onDay }: { view: MonthView; onDay: (date: stri
               <h3>Every day</h3>
             )}
           </Swap>
-          <Days view={view} ids={new Set(lit?.id === REST ? rest.map((a) => a.id) : lit ? [lit.id] : [])} open={app !== null} onDay={onDay} />
+          <Days view={view} ids={new Set(lit?.id === REST ? rest.map((a) => a.id) : lit ? [lit.id] : [])} color={lit?.color ?? null} open={app !== null} onDay={onDay} />
         </div>
         <Swap id={app?.id ?? null} className="tba-list">
           {list}
@@ -157,8 +161,8 @@ function Row({ name, ms, top }: { name: string; ms: number; top: number }) {
   )
 }
 
-/** A bar for each day of the month, filled from the bottom by the time spent in the apps in `ids`. */
-function Days({ view, ids, open, onDay }: { view: MonthView; ids: ReadonlySet<string>; open: boolean; onDay: (date: string) => void }) {
+/** A bar for each day of the month in the colours of its work, or in one `color` up to the time spent in `ids`. */
+function Days({ view, ids, color, open, onDay }: { view: MonthView; ids: ReadonlySet<string>; color: number | null; open: boolean; onDay: (date: string) => void }) {
   const [at, setAt] = useState<number | null>(null)
   const max = Math.max(...view.days.map((d) => d.total_ms))
   const marks = axisMarks(max)
@@ -167,7 +171,7 @@ function Days({ view, ids, open, onDay }: { view: MonthView; ids: ReadonlySet<st
   const figure = (d: (typeof days)[number]) => duration(open ? d.share : d.total_ms)
   const on = at === null ? undefined : days[at]
   return (
-    <div className="tba-days" role="group" aria-label="Every day">
+    <div className="tba-days" role="group" aria-label="Every day" data-project={color ?? 0} data-share={color !== null || undefined}>
       {[0, ...marks].map((ms) => (
         <span key={ms} className="tba-mark" style={{ bottom: FOOT + height(ms) }}>
           {ms > 0 && duration(ms)}
@@ -177,7 +181,10 @@ function Days({ view, ids, open, onDay }: { view: MonthView; ids: ReadonlySet<st
         {days.map((d, i) => (
           <button key={d.date} type="button" className="tba-day" disabled={d.total_ms === 0} aria-label={d.total_ms > 0 ? `${longDay(d.date)}, ${figure(d)}` : longDay(d.date)} onClick={() => onDay(d.date)} onPointerEnter={() => setAt(i)} onPointerLeave={() => setAt(null)} onFocus={() => setAt(i)} onBlur={() => setAt(null)}>
             <span className="tba-bar" style={{ height: height(d.total_ms) }}>
-              <span style={{ transform: `scaleY(${d.total_ms ? d.share / d.total_ms : 0})` }} />
+              {d.work.map((w) => (
+                <i key={w.color} data-project={w.color} style={{ flexGrow: w.ms }} />
+              ))}
+              <span className="tba-share" style={{ transform: `scaleY(${d.total_ms ? d.share / d.total_ms : 0})` }} />
             </span>
             {i % 7 === 0 && <span className="tba-date">{i + 1}</span>}
           </button>

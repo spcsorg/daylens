@@ -11,11 +11,10 @@ import { Reader } from '../../app/reader/queries.ts'
 import { app as appDetail, appsView } from '../../app/reader/apps.ts'
 import { label, sessions, sessionsWeek } from '../../app/reader/sessions.ts'
 import { summaryFor } from '../../app/reader/sessionWords.ts'
-import { monthApp, today } from '../../app/reader/today.ts'
+import { month as monthView, monthApp } from '../../app/reader/month.ts'
 import { kindOfWork, Projects, projectTitle } from '../../app/reader/work.ts'
 import { withSiteNames } from '../../app/shared/sites.ts'
 import type { DaySessions, SessionDetail, SessionView } from '../../app/shared/sessions.ts'
-import type { MonthView } from '../../app/shared/today.ts'
 import { AgentStore } from '../../capture/agents/store.ts'
 import type { Line } from '../../capture/protocol.ts'
 import { DB_FILE } from '../../capture/store.ts'
@@ -78,7 +77,7 @@ test('a day’s total is all the time recorded, the same in Today, Week, Month a
   // Too short to be listed.
   work(r, 15 * H, [[mail, 'Inbox', 1.5]])
   r.clock.t = T0 + 20 * HOUR
-  const [day, week, month, apps] = await read(r, (x) => [dayOf(x), sessionsWeek(x, '2026-10-12'), today.month({ record: x } as never, { q: 'month', month: '2026-10' }) as MonthView, appsView(x, DAY, 1)] as const)
+  const [day, week, month, apps] = await read(r, (x) => [dayOf(x), sessionsWeek(x, '2026-10-12'), monthView(x, '2026-10'), appsView(x, DAY, 1)] as const)
   assert.deepEqual(day.sessions.map((s) => s.ms! / 1000), [1524, 1524, 1524])
   const inDays = (days: readonly { date: string; total_ms: number }[]) => days.find((d) => d.date === DAY)!.total_ms / 1000
   assert.deepEqual([day.total_ms / 1000, inDays(week.days), inDays(month.days), apps.total_ms / 1000], [4662, 4662, 4662, 4662])
@@ -433,15 +432,14 @@ test('pages nothing names come last, count in the total, and are never called by
   r.clock.t = T0 + 16 * HOUR
   const [day, groups, month] = await read(r, (reader) => {
     const day = dayOf(reader)
-    return [day, detailOf(reader, day.sessions[1]!).groups, monthApp(reader, DAY.slice(0, 7), chrome.app_id!)] as const
+    return [day, detailOf(reader, day.sessions[1]!).groups, monthApp(reader, DAY.slice(0, 7), 'other pages')] as const
   })
   assert.deepEqual([day.sessions[0]!.title, day.sessions[0]!.places], ['Web', []])
   // The 20 minutes before the first page, and the pages past the twelfth.
   const last = groups[0]!.items.at(-1)!
   assert.deepEqual([last.label, Math.round(last.ms / MIN)], ['Other pages', 22])
   assert.equal(groups[0]!.items.reduce((n, x) => n + x.ms, 0), day.sessions[1]!.ms)
-  assert.deepEqual([month.places.length, month.places.at(-1)!.name], [10, 'Other pages'])
-  assert.equal(month.places.reduce((n, p) => n + p.ms, 0), day.total_ms)
+  assert.deepEqual(month.places.map((p) => [p.name, Math.round(p.ms / MIN)]), [['Other pages', 60]])
   r.close()
 })
 
@@ -528,6 +526,21 @@ test('a folder of worktrees is the project it holds, not a second one', async ()
   r.close()
 })
 
+test('a moment’s project is that of the prompt sent nearest to it, within reach', async () => {
+  resetSeq()
+  const r = rig()
+  projects(r, ['larkspur-web', 'kiln-notes'])
+  const sent = (name: string, m: number) => ({ t: 'user' as const, key: `at-${m}`, session: `${name}-1`, turn: null, act: 'prompt' as const, basis: 'marked' as const, at: T0 + m * MIN })
+  new AgentStore(r.store.database).apply('codex', [sent('larkspur-web', 60), sent('kiln-notes', 80), sent('larkspur-web', 200)])
+  const near = await read(r, (reader) => {
+    const p = new Projects(reader, T0, T0 + 24 * HOUR)
+    return [[40, 49], [40, 55], [62, 65], [72, 75], [66, 74], [55, 85], [85, 90], [91, 189], [205, 206]].map(([from, to]) => p.prompted(T0 + from! * MIN, T0 + to! * MIN, 10 * MIN))
+  })
+  // Of two as near, or two inside it, the later one.
+  assert.deepEqual(near, [null, 'larkspur-web', 'larkspur-web', 'kiln-notes', 'kiln-notes', 'kiln-notes', 'kiln-notes', null, 'larkspur-web'])
+  r.close()
+})
+
 test('a site goes by its name in words about it, and an address stays one', () => {
   assert.equal(withSiteNames('WhatsApp and mail.google.com'), 'WhatsApp and Gmail')
   assert.equal(withSiteNames('You read www.youtube.com, then mill.example.com.'), 'You read YouTube, then mill.example.com.')
@@ -572,4 +585,51 @@ test('the ribbon and the week draw 8 to 6, and further when there was work outsi
   assert.deepEqual(hoursShown([s(22.5, 24)]), { from: 8, to: 24 })
   assert.deepEqual([hourOf(day + 9.5 * HOUR, day), hourOf(day + 24 * HOUR, day)], [9.5, 24])
   assert.deepEqual([hourName(8), hourName(12), hourName(18)], ['8 AM', 'Noon', '6 PM'])
+})
+
+const monthOf = (reader: Reader) => monthView(reader, DAY.slice(0, 7))
+
+test('a month’s folders, bars and key have the colours Today and Week give the same work', async () => {
+  resetSeq()
+  const r = rig()
+  projects(r, ['larkspur-web', 'kiln-notes'])
+  work(r, 9 * H, [[cursor, 'plans.ts — larkspur-web', 90], [mail, 'Inbox', 30]])
+  work(r, 33 * H, [[cursor, 'glaze.md — kiln-notes', 60]])
+  r.clock.t = T0 + 40 * HOUR
+  const [day, week, month] = await read(r, (reader) => [dayOf(reader), sessionsWeek(reader, '2026-10-12'), monthOf(reader)] as const)
+  const [first, second] = month.days.filter((d) => d.total_ms > 0)
+  const color = (name: string) => week.work.find((w) => w.name === name)!.color
+  assert.notEqual(color('Larkspur web'), color('Kiln notes'))
+  assert.deepEqual([first!.color, second!.color], [color('Larkspur web'), color('Kiln notes')])
+  assert.equal(first!.color, day.sessions[0]!.work[0]!.color)
+  assert.deepEqual(first!.pieces.map((p) => [p.title, p.start_ms, p.color]), day.sessions.map((s) => [s.title, s.start_ms, s.work[0]!.color]))
+  assert.deepEqual(first!.work.map((w) => [w.color, Math.round(w.ms / MIN)]), [[color('Larkspur web'), 90], [0, 30]])
+  assert.deepEqual(month.work, week.work)
+  r.close()
+})
+
+test('in a month a browser is the sites it was on, by name, and one name is one place', async () => {
+  resetSeq()
+  const r = rig()
+  const claude = app('com.anthropic.claudefordesktop', { name: 'Claude' })
+  const visit = (from: number, url: string, title: string, mins: number) => {
+    r.feed(focus(chrome, `${title} - Google Chrome`, T0 + from * MIN, 'app_changed'))
+    r.store.insertObservation(page(T0 + from * MIN, url, title))
+    for (let m = 1; m <= mins; m++) r.feed(focus(chrome, `${title} - Google Chrome`, T0 + (from + m) * MIN - (m === mins ? 1000 : 0), 'reconcile'))
+  }
+  visit(9 * H, 'https://www.youtube.com/watch?v=1', 'Scoring a loaf - YouTube', 30)
+  visit(9 * H + 30, 'https://www.youtube.com/watch?v=2', 'Shaping a loaf - YouTube', 10)
+  visit(9 * H + 40, 'https://claude.ai/chat/1', 'Bread plan - Claude', 15)
+  work(r, 9 * H + 55, [[claude, 'Bread plan', 20]])
+  work(r, 12 * H, [[chrome, '', 5]])
+  r.clock.t = T0 + 16 * HOUR
+  const [month, youtube] = await read(r, (reader) => [monthOf(reader), monthApp(reader, DAY.slice(0, 7), 'youtube')] as const)
+  assert.deepEqual(month.apps.map((a) => [a.name, a.app_id, a.site, Math.round(a.ms / MIN)]), [
+    ['YouTube', null, 'youtube.com', 40],
+    ['Claude', claude.app_id, null, 35],
+    ['Other pages', null, null, 5],
+  ])
+  assert.equal(month.apps.reduce((n, a) => n + a.ms, 0), month.total_ms)
+  assert.deepEqual(youtube.places.map((p) => [p.name, Math.round(p.ms / MIN)]), [['Scoring a loaf', 30], ['Shaping a loaf', 10]])
+  r.close()
 })
