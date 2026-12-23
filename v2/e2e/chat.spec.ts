@@ -193,6 +193,7 @@ test('a long list of sources shows its first three, and the rest when asked', as
     const rows = main(d).getByRole('list', { name: 'Sources' }).getByRole('listitem')
     await expect(rows).toHaveCount(3)
     expect(await main(d).locator('.chat-cite').evaluateAll((all) => all.filter((c) => c.getClientRects().length > 1).map((c) => c.textContent)), 'no number breaks across lines').toEqual([])
+    expect(await main(d).locator('.chat-answer p').first().evaluate((p) => p.scrollWidth - p.clientWidth), 'and the row still wraps').toBe(0)
     await d.window.screenshot({ path: info.outputPath('chat-sources-folded.png'), animations: 'disabled' })
     const more = main(d).getByRole('button', { name: /^Show \d+ more$/ })
     const hidden = Number(/\d+/.exec((await more.textContent())!)![0])
