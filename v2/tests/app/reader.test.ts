@@ -66,6 +66,60 @@ test('a day shows each hour as recorded facts: its apps, longest first, and its 
   r.close()
 })
 
+test('a month gives each day its apps, and one app its sites or windows, longest first', async () => {
+  resetSeq()
+  const r = rig()
+  const chrome = app('com.google.Chrome', { name: 'Chrome' })
+  const locked = app('com.apple.loginwindow', { name: 'loginwindow' })
+  const start = T0 + 9 * HOUR
+  const browsing = work(r, start, [
+    [sheets, 'Flour costs', 20],
+    [sheets, 'Order list', 25],
+    [sheets, 'Flour costs', 10],
+  ])
+  r.feed(focus(chrome, 'Flour prices - Mill', browsing, 'app_changed'))
+  r.store.insertObservation(page(browsing, 'https://mill.example/prices', 'Flour prices'))
+  for (let m = 1; m < 15; m++) r.feed(focus(chrome, 'Flour prices - Mill', browsing + m * MIN, 'reconcile'))
+  work(r, browsing + 15 * MIN, [[locked, '', 5]])
+  const next = start + 24 * HOUR
+  const end = work(r, next, [[notes, 'Order list', 30], [sheets, 'Flour costs', 5], [locked, '', 5]])
+  r.clock.t = end + HOUR
+  r.storage.start()
+  await r.storage.derivationSettled()
+  const { reader, db } = readOnly(r)
+  const view = today.month(reader, '2026-10')
+  const mins = (apps: { name: string; ms: number }[]) => apps.map((a) => [a.name, Math.round(a.ms / MIN)])
+  assert.deepEqual(view.days.filter((d) => d.apps.length > 0).map((d) => [d.date, mins(d.apps)]), [
+    [DAY, [['Sheets', 55], ['Chrome', 15]]],
+    ['2026-10-17', [['Notes', 30], ['Sheets', 5]]],
+  ])
+  const sheet = today.monthApp(reader, '2026-10', sheets.app_id!)
+  assert.deepEqual(mins(sheet.places), [['Flour costs', 35], ['Order list', 25]])
+  assert.equal(sheet.places[0]!.site, false)
+  const browser = today.monthApp(reader, '2026-10', chrome.app_id!)
+  assert.deepEqual(browser.places.map((p) => [p.name, p.site]), [['mill.example', true]])
+  assert.deepEqual(today.monthApp(reader, '2026-09', sheets.app_id!).places, [])
+  db.close()
+  r.close()
+})
+
+test('no system process counts as an app in a month, on macOS or Windows', async () => {
+  resetSeq()
+  const r = rig()
+  const system = ['com.apple.loginwindow', 'com.apple.UserNotificationCenter', 'com.apple.WindowManager', 'com.apple.ScreenSaver.Engine', 'C:\\Windows\\SystemApps\\Microsoft.LockApp_cw5n1h2txyewy\\LockApp.exe', 'C:\\Windows\\SystemApps\\MicrosoftWindows.Client.CBS_cw5n1h2txyewy\\SearchHost.exe', 'C:\\Windows\\SystemApps\\ShellExperienceHost_cw5n1h2txyewy\\ShellExperienceHost.exe', 'C:\\Windows\\SystemApps\\Microsoft.Windows.StartMenuExperienceHost_cw5n1h2txyewy\\StartMenuExperienceHost.exe', 'C:\\Windows\\SystemApps\\MicrosoftWindows.Client.CBS_cw5n1h2txyewy\\TextInputHost.exe', 'C:\\Windows\\SystemApps\\Microsoft.Windows.Search_cw5n1h2txyewy\\SearchApp.exe']
+  const end = work(r, T0 + 9 * HOUR, [[notes, 'Order list', 10], ...system.map((id): [ReturnType<typeof app>, string, number] => [app(id, { name: id }), 'Window', 5])])
+  r.clock.t = end + HOUR
+  r.storage.start()
+  await r.storage.derivationSettled()
+  const { reader, db } = readOnly(r)
+  const view = today.month(reader, '2026-10')
+  assert.deepEqual(view.apps.map((a) => a.name), ['Notes'])
+  assert.deepEqual(view.days.flatMap((d) => d.apps.map((a) => a.name)), ['Notes'])
+  assert.equal(Math.round(view.total_ms / MIN), 10)
+  db.close()
+  r.close()
+})
+
 test('the system’s own windows, a password prompt or the lock screen, are in no list, total or packet', async () => {
   resetSeq()
   const r = rig()

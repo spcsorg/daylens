@@ -2,13 +2,13 @@ import { useEffect } from 'react'
 import type { MonthView } from '../../../../shared/today.ts'
 import type { RecordingView, ShellState } from '../../../../shared/types.ts'
 import { useQuery } from '../../lib/api.ts'
-import { duration, monthOf, monthTitle, parseKey, weekStart } from '../../lib/format.ts'
+import { monthOf, monthTitle, parseKey, weekStart } from '../../lib/format.ts'
 import { DateControls } from '../../shell/DateControls.tsx'
-import { AppIcon } from '../../ui/records.tsx'
 import { StatusNotice } from '../../ui/status.tsx'
 import { DayFolder, FolderShapes } from './DayFolder.tsx'
 import { SessionDay } from './SessionDay.tsx'
 import { SessionWeek } from './SessionWeek.tsx'
+import { TimeByApp } from './TimeByApp.tsx'
 import './today.css'
 
 export type Scope = 'day' | 'week' | 'month'
@@ -48,22 +48,6 @@ export function Today({ nav, setNav, shell, rec, onAsk, onMark }: { nav: TodayNa
   )
 }
 
-function ByApp({ apps }: { apps: { id: string; name: string; ms: number }[] }) {
-  if (apps.length === 0) return null
-  return (
-    <div className="totals">
-      <h2 className="section-label">Time by app</h2>
-      {apps.map((a) => (
-        <div className="total-row" key={a.id}>
-          <AppIcon id={a.id} name={a.name} size={16} />
-          <span className="grow">{a.name}</span>
-          <span className="ms">{duration(a.ms)}</span>
-        </div>
-      ))}
-    </div>
-  )
-}
-
 function MonthGrid({ month, setNav, onMark }: { month: string; setNav: (n: TodayNav) => void; onMark: (name: string) => void }) {
   const { data } = useQuery({ q: 'month', month }, { live: true })
   const view: MonthView | null = data && data.month === month ? data : null
@@ -100,7 +84,7 @@ function MonthGrid({ month, setNav, onMark }: { month: string; setNav: (n: Today
           ))}
         </div>
       </div>
-      <ByApp apps={view.apps} />
+      {view.apps.length > 0 && <TimeByApp view={view} onDay={(date) => setNav({ date, scope: 'day', openHour: null })} />}
     </div>
   )
 }
