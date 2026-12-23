@@ -928,6 +928,12 @@
   gap: 6px;
   font: 400 13px/18px var(--sans);
   color: var(--text-2);
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.chat-session header svg {
+  flex: none;
 }
 
 .chat-pill {
@@ -946,6 +952,7 @@
 
 .chat-session-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
 }
 
