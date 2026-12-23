@@ -205,14 +205,18 @@ function timeOn(ctx: ToolContext, from: number, to: number, shown: Shown) {
     // An app seen under its own name alone is no page, file or window of it.
     if (s.title === s.app.name && s.url === null) continue
     const title = label({ title: s.title, site: s.site, app_name: s.app.name })
-    const key = `${s.app.id}\u0000${title.toLowerCase()}`
+    // By site as well: one document under two addresses is one thing, an inbox on two sites is not.
+    const key = [s.app.id, s.site, title.toLowerCase()].join('\u0000')
     const had = all.get(key)
-    if (had) had.ms += s.ms
-    else all.set(key, { title, app: s.app.name, url: s.url, ms: s.ms, last_ms: s.last_ms, app_id: s.app.id })
+    if (had) {
+      had.ms += s.ms
+      had.last_ms = Math.max(had.last_ms, s.last_ms)
+    } else all.set(key, { title, app: s.app.name, url: s.url, ms: s.ms, last_ms: s.last_ms, app_id: s.app.id })
   }
   return [...all.values()].filter((x) => x.ms >= 60_000).sort((a, b) => b.ms - a.ms).slice(0, 20).map((x) => {
     shown.app(x.app_id)
     shown.page(x.url)
+    // Only a page can be cited from here: a file or window opens by its whole title, which its hour has.
     return { title: x.title, app: x.app, minutes: minutes(x.ms), ...(x.url && { url: x.url, last_seen: localIso(x.last_ms) }) }
   })
 }

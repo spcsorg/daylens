@@ -472,6 +472,17 @@ test('the time on a thing over a day is one number, the one Apps shows, however 
   const apps = used.reduce((n, u) => n + u.minutes, 0)
   assert.equal(apps, 25)
   assert.deepEqual([on('get_day', { date: DATE }), on('list_days', { from: DATE, to: DATE })], [apps, apps])
+
+  // The same title on another site is another thing.
+  s.r.feed(line('session', { state: 'unlocked', snapshot: false }, T0 + 3 * HOUR))
+  s.r.feed(focus(chrome, 'Budget review', T0 + 3 * HOUR, 'app_changed'))
+  s.r.store.insertObservation(page(T0 + 3 * HOUR, 'https://wiki.example.org/budget', 'Budget review'))
+  for (let m = 1; m <= 5; m++) s.r.feed(focus(chrome, 'Budget review', T0 + 3 * HOUR + m * MIN))
+  s.r.feed(line('session', { state: 'locked', snapshot: false }, T0 + 3 * HOUR + 5 * MIN))
+  s.r.store.flush()
+  s.r.clock.t = T0 + 4 * HOUR
+  const { time_on } = runReadTool('get_day', { date: DATE }, s.ctx) as { time_on: { title: string; minutes: number }[] }
+  assert.deepEqual(time_on.filter((x) => x.title === 'Budget review').map((x) => x.minutes), [25, 5])
   s.close()
 })
 
