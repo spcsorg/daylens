@@ -189,7 +189,7 @@ function Detail({ id, from, days, when, live }: { id: string; from: string; days
               date={from}
               icon={s.site ? <SiteIcon site={s.site} size={24} /> : <AppIcon id={app.id} name={app.name} size={24} />}
               title={s.label}
-              where={s.site ? `${siteTitle(s.site)} · ${seen(s)}` : seen(s)}
+              where={s.site ? `${siteTitle(s.site, s.url)} · ${seen(s)}` : seen(s)}
               range={range}
             />
           ))}

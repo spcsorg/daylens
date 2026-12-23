@@ -48,21 +48,21 @@ function Month({ month, setNav, onMark, notice }: { month: string; setNav: (n: T
     if (view) onMark('month_painted')
   }, [view, onMark])
   return (
-    <>
+    <div className="scroll month-page" key={month}>
       <div className="header">
         <h1 className="title">{monthTitle(month)}</h1>
         {view && <WorkKey work={view.work} />}
       </div>
       {notice}
-      {view ? <MonthGrid view={view} setNav={setNav} /> : <div className="scroll" />}
-    </>
+      {view && <MonthGrid view={view} setNav={setNav} />}
+    </div>
   )
 }
 
 function MonthGrid({ view, setNav }: { view: MonthView; setNav: (n: TodayNav) => void }) {
   const lead = (parseKey(`${view.month}-01`).getDay() + 6) % 7
   return (
-    <div className="scroll">
+    <>
       <div className="month-frame">
         <FolderShapes />
         <div className="month-head">
@@ -90,6 +90,6 @@ function MonthGrid({ view, setNav }: { view: MonthView; setNav: (n: TodayNav) =>
         </div>
       </div>
       {view.apps.length > 0 && <TimeByApp view={view} onDay={(date) => setNav({ date, scope: 'day', openHour: null })} />}
-    </div>
+    </>
   )
 }

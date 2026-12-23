@@ -59,8 +59,16 @@ const NAMES: [RegExp, string][] = [
   [/^([a-z]+\.)?(m\.)?wikipedia\.org$/, 'Wikipedia'],
 ]
 
-/** "Gmail" for mail.google.com; a site nobody has a name for goes by its address. */
-export const siteTitle = (host: string): string => NAMES.find(([at]) => at.test(host))?.[1] ?? host
+// Google's editors share one address; a page's path says which it is.
+const EDITORS: Record<string, string> = { spreadsheets: 'Google Sheets', presentation: 'Google Slides', forms: 'Google Forms' }
+export const GOOGLE_EDITORS = Object.values(EDITORS)
+const editorOf = (site: string | null, url: string | null | undefined): string | null => (site === 'docs.google.com' && EDITORS[/^https?:\/\/[^/]+\/(?:a\/[^/]+\/)?(\w+)/.exec(url ?? '')?.[1] ?? '']) || null
+
+/** "Gmail" for mail.google.com; a site nobody has a name for goes by its address. A page's own address tells Google Sheets from Docs. */
+export const siteTitle = (host: string, url?: string | null): string => editorOf(host, url) ?? NAMES.find(([at]) => at.test(host))?.[1] ?? host
+
+/** What a page's time counts under: its site, or the Google editor it was in. */
+export const siteKey = (x: { site: string | null; url: string | null }): string | null => editorOf(x.site, x.url) ?? x.site
 
 /** A sentence with the sites it gives by address given by name; a page's or an email address is left whole. */
 export const withSiteNames = (text: string): string =>

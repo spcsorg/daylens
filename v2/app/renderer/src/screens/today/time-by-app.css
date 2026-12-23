@@ -72,8 +72,8 @@
   color: var(--text);
 }
 
-/* Wide enough for "12h 22m". */
-@container (min-width: 72px) {
+/* Wide enough for "Google Docs". */
+@container (min-width: 100px) {
   .tba-tile > .app-icon {
     position: absolute;
     top: 10px;

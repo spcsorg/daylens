@@ -51,6 +51,26 @@ function setup() {
 type Found = ReturnType<typeof searchTime>
 const total = (f: Found) => Math.round((f!.blocks.find((b) => b.show === 'total')?.ms ?? 0) / MIN)
 
+test('Google’s editors are each their own, though they share an address', () => {
+  const s = setup()
+  const use = (title: string, url: string, from: number, mins: number) => {
+    s.r.feed(focus(browser, title, from, 'app_changed'))
+    s.r.store.insertObservation({ ...page(from, url, title), app_id: browser.app_id, app_name: browser.name })
+    for (let m = 1; m <= mins; m++) s.r.feed(focus(browser, title, from + m * MIN))
+  }
+  s.r.feed(line('session', { state: 'unlocked', snapshot: false }, T0 + HOUR))
+  use('Flour prices - Google Docs', 'https://docs.google.com/document/d/1/edit', T0 + HOUR, 9)
+  use('Flour orders - Google Sheets', 'https://docs.google.com/spreadsheets/u/0/d/2/edit', T0 + HOUR + 9 * MIN, 6)
+  s.r.feed(line('session', { state: 'locked', snapshot: false }, T0 + HOUR + 15 * MIN))
+  s.r.store.flush()
+  for (const [text, name, mins] of [['google docs', 'Google Docs', 9], ['google sheets', 'Google Sheets', 6], ['docs.google.com', 'Google Docs', 9]] as const) {
+    const f = s.find(text)
+    assert.deepEqual([f?.name, f && total(f), f?.site], [name, mins, 'docs.google.com'], text)
+  }
+  assert.equal(s.find('google slides'), null)
+  s.close()
+})
+
 test('time in a site, typed any way, is its total, its days and its pages', () => {
   const s = setup()
   for (const text of ['time in YouTube', 'youtube', 'youtube.com', 'https://www.youtube.com/', 'how long did I spend on youtube?', 'how much time have I spent on YouTube', 'time in you', 'yuotube', 'yutube', 'time in youtubee']) {

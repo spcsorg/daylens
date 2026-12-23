@@ -322,11 +322,6 @@ button.pg-column:hover .pg-bar[data-quiet] {
   color: var(--text-3);
 }
 
-.pg-column:first-child .pg-date {
-  left: 0;
-  transform: none;
-}
-
 .pg-hours {
   display: flex;
   flex-direction: column;

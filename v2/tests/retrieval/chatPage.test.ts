@@ -148,6 +148,26 @@ test('one lookup of app totals covers the whole record, however long', () => {
   s.close()
 })
 
+test('a spreadsheet’s time is Google Sheets’, on a page and in Month alike', () => {
+  const s = setup()
+  const at = T0 + 3 * HOUR
+  s.r.feed(line('session', { state: 'unlocked', snapshot: false }, at))
+  for (const [n, title, url] of [[0, 'Flour prices - Google Docs', 'https://docs.google.com/document/d/1/edit'], [1, 'Flour orders - Google Sheets', 'https://docs.google.com/spreadsheets/d/2/edit']] as const) {
+    const from = at + n * 9 * MIN
+    s.r.feed(focus(chrome, title, from, 'app_changed'))
+    s.r.store.insertObservation(seen(from, url, title))
+    for (let m = 1; m <= 9 - n * 3; m++) s.r.feed(focus(chrome, title, from + m * MIN))
+  }
+  s.r.feed(line('session', { state: 'locked', snapshot: false }, at + 15 * MIN))
+  s.r.store.flush()
+  const google = (rows: { name: string; ms: number }[]) => mins(rows.filter((r) => r.name.startsWith('Google')))
+  const both = [['Google Docs', 9], ['Google Sheets', 6]]
+  assert.deepEqual(google(s.one('rows', { show: 'sites' }).rows), both)
+  assert.deepEqual(google(month(screens(s.ctx), DATE.slice(0, 7)).apps), both)
+  assert.deepEqual(google(s.one('rows', { show: 'sites' }, { without: { sites: ['Google Sheets'] } }).rows), both.slice(0, 1))
+  s.close()
+})
+
 test('a total over more than 31 days is the one Month shows, to the minute', () => {
   const s = setup()
   // One stretch crosses the end of a month, one is in the month after.
