@@ -1,6 +1,6 @@
 // A page Chat made, drawn. PageCard shows it in an answer, and pageDocument makes the same thing a file.
-import type { ReactNode } from 'react'
-import type { PageBlock, PageRow, PageUnit, PageView } from '../../../../shared/page.ts'
+import { createElement, useMemo, type CSSProperties, type ReactNode } from 'react'
+import type { OwnNode, PageBlock, PageRow, PageUnit, PageView } from '../../../../shared/page.ts'
 import { dayMonth, duration, hourLabel, longDay } from '../../lib/format.ts'
 import { AppIcon, SiteIcon } from '../../ui/records.tsx'
 import { axisMarks } from '../today/appTiles.ts'
@@ -116,7 +116,30 @@ function Block({ b, plot }: { b: PageBlock; plot: number }) {
       </>
     )
   }
+  if (b.show === 'own') return <Own b={b} />
   return b.show === 'over_time' ? <OverTime b={b} plot={plot} /> : <Hours b={b} />
+}
+
+/** The AI's design. Its styles are read as a sheet and written back, so none can end early
+ * and reach past it, and the box that holds them in is outside what they can style. */
+function Own({ b }: { b: Extract<PageBlock, { show: 'own' }> }) {
+  const css = useMemo(() => {
+    const sheet = new CSSStyleSheet()
+    sheet.replaceSync(b.css)
+    return `@scope (.pg-own > div) {\n${[...sheet.cssRules].map((r) => r.cssText).join('\n')}\n}`
+  }, [b.css])
+  const draw = (n: OwnNode, i: number): ReactNode => {
+    if (typeof n === 'string') return n
+    if ('ms' in n) return duration(n.ms)
+    if ('icon' in n) return <RowIcon key={i} r={{ ...n.icon, ms: 0 }} />
+    return createElement(n.tag, { key: i, className: n.class || undefined, style: n.vars as CSSProperties }, ...(n.children.length ? n.children.map(draw) : []))
+  }
+  return (
+    <div className="pg-own">
+      <style>{css}</style>
+      <div>{b.nodes.map(draw)}</div>
+    </div>
+  )
 }
 
 const Icons = ({ rows }: { rows: PageRow[] }) => (

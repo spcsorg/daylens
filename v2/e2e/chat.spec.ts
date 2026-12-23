@@ -269,6 +269,29 @@ for (const appearance of ['light', 'dark'] as const)
     }
   })
 
+for (const appearance of ['light', 'dark'] as const)
+  test(`a page can be the AI’s own design, which stays in its place and has Daylens’s numbers (${appearance})`, async ({}, info) => {
+    const d = await chatting(appearance)
+    try {
+      await ask(d, 'Show me my days as a wall calendar')
+      const card = main(d).getByRole('region', { name: 'My days' })
+      await expect(card.locator('.lead')).toContainText(/^\d+h( \d+m)? over \d+ days$/)
+      expect(await card.locator('.day').count()).toBeGreaterThan(14)
+      await expect(card.locator('.day').first()).toHaveCSS('display', 'grid')
+      await expect(main(d).getByRole('button', { name: 'Retry', exact: true })).toBeVisible()
+      // Its styles reach neither the app nor past the box it was given.
+      await expect(main(d).locator('.chat-composer')).toBeVisible()
+      const [own, out] = await card.locator('.pg-own').evaluate((e) => [e, e.querySelector('.out')!].map((x) => JSON.stringify(x.getBoundingClientRect())))
+      expect(out).toBe(own)
+      const more = card.getByRole('button', { name: 'Show all of it' })
+      if (await more.isVisible()) await more.click()
+      await card.screenshot({ path: info.outputPath(`chat-page-own-${appearance}.png`), animations: 'disabled' })
+      expect(takeErrors(d)).toEqual([])
+    } finally {
+      await close(d)
+    }
+  })
+
 test('the sources are never left cut off at the composer, whatever the height of the window', async ({}, info) => {
   const d = await chatting()
   try {

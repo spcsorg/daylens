@@ -3,6 +3,7 @@
 import type { PageBlock, PageRow, PageUnit, PageView } from '../app/shared/page.ts'
 import { siteTitle } from '../app/shared/siteTitle.ts'
 import { dateOf, hourStarts, spread, startOf, type Reader as ScreenReader, type Span } from '../app/reader/queries.ts'
+import { ownPage, wordsOf } from './ownPage.ts'
 import { localDate, screens, Shown, things, ToolInputError, type ReadTool } from './assistantTools.ts'
 
 const MINUTE = 60_000
@@ -13,7 +14,7 @@ const TOP = 10
 const MOST_SLICES = 6
 const DATE = { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$' }
 const NAMES = { type: 'array', items: { type: 'string' } }
-const SHOWS = ['text', 'total', 'groups', 'apps', 'sites', 'things', 'over_time', 'hours_of_day'] as const
+const SHOWS = ['text', 'total', 'groups', 'apps', 'sites', 'things', 'over_time', 'hours_of_day', 'own'] as const
 
 export const PAGE_TOOL: ReadTool = {
   name: 'make_page',
@@ -22,6 +23,7 @@ export const PAGE_TOOL: ReadTool = {
     'Makes a page of charts and words from the person’s record, shown under your answer, where they can open it in a browser or save it as an HTML file. You choose what it shows and in what order; Daylens counts and draws it.',
     'from and to are local dates; leave them out for the whole record. Each block is one of these.',
     'total: all the time, and the days it is spread over. groups: how the time splits between two to six groups you name, each a list of apps and sites; every moment counts once, a site before the app it was open in, and the rest is shown as everything else; as is bar, pie or columns (how the split changed over time). apps: the longest apps, with a browser’s time under the sites it went to; sites: the longest sites; things: the longest pages, files and windows; for these three, as is bars or pie. over_time: the time on each day, week or month, as columns or a line. hours_of_day: when in the week it happens. text: a short paragraph of yours.',
+    'own: your own design, when none of these can show what they asked for, such as a wall calendar, a timetable or a poster; give it html and css. html takes only plain tags (div, section, header, footer, h2, h3, p, span, b, i, small, ul, ol, li, table, tr, th, td) with class and these: data-each repeats an element for each day, week, month, weekday, hour, app, site or thing (page, file or window), one inside another if you like, with data-top for how many of the longest; data-app and data-site narrow it to some, separated by commas; data-show fills an empty element with its time, share, name, number (day of the month), weekday, days (how many) or icon. Each copy has --part in css, from 0 to 1 of the longest beside it, for a height, width or shade, and a day has --weekday, 1 for Monday, for its grid-column. css styles only your html and can load nothing. It is about 640px wide, in light and dark: colour with var(--text), var(--text-2), var(--line), var(--track), var(--bg-raised), var(--btn-primary) and var(--project-1) to var(--project-6).',
     'app or site narrows total, apps, sites, things, over_time and hours_of_day to one of them. without leaves apps and sites out of the whole page. title is a block’s heading: say what it is about in a few words.',
     'Make one page for an answer, with everything on it. Never write an amount of time or a share in any text: Daylens fills in every number. Design it for the question: where time goes is groups, then what is behind them; a change is groups as columns; a habit is hours_of_day and over_time; one app or site is its total, over_time and things. Two to five blocks are plenty, with a sentence of text only where it adds something.',
     'It gives back the numbers it shows, and any app or site it could not find.',
@@ -43,6 +45,8 @@ export const PAGE_TOOL: ReadTool = {
             show: { type: 'string', enum: [...SHOWS] },
             title: { type: 'string', maxLength: 80 },
             text: { type: 'string', maxLength: 600 },
+            html: { type: 'string', maxLength: 12000 },
+            css: { type: 'string', maxLength: 12000 },
             app: { type: 'string' },
             site: { type: 'string' },
             as: { type: 'string', enum: ['bar', 'bars', 'pie', 'columns', 'line'] },
@@ -71,7 +75,7 @@ export const PAGE_TOOL: ReadTool = {
   },
 }
 
-const AMOUNT = /\d[\d.,]*\s*(%|percent|h(ou)?rs?\b|h\b|m\b|min(ute)?s?\b)/i
+export const AMOUNT = /\d[\d.,]*\s*(%|percent|h(ou)?rs?\b|h\b|m\b|min(ute)?s?\b)/i
 
 function words(v: unknown, what: string, most: number): string {
   const text = typeof v === 'string' ? v.replace(/\s+/g, ' ').trim() : ''
@@ -80,10 +84,10 @@ function words(v: unknown, what: string, most: number): string {
   return text.slice(0, most)
 }
 
-const isSite = (x: Span, asked: string) => x.site !== null && (x.site === asked || x.site.endsWith(`.${asked}`) || siteTitle(x.site).toLowerCase() === asked)
-const isApp = (x: Span, asked: string) => x.app_id.toLowerCase() === asked || x.app_name.toLowerCase() === asked
+export const isSite = (x: Span, asked: string) => x.site !== null && (x.site === asked || x.site.endsWith(`.${asked}`) || siteTitle(x.site).toLowerCase() === asked)
+export const isApp = (x: Span, asked: string) => x.app_id.toLowerCase() === asked || x.app_name.toLowerCase() === asked
 // On Windows and Linux an app's id is its path, so only a site loses what follows a slash.
-const plainApp = (v: unknown) => (typeof v === 'string' ? v.trim().toLowerCase() : '')
+export const plainApp = (v: unknown) => (typeof v === 'string' ? v.trim().toLowerCase() : '')
 export const plainSite = (v: unknown) => plainApp(v).replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/\/.*$/, '')
 
 /** Whether a site is part of another. YouTube has all its addresses, but Gmail and Docs are not Google: people know them as things of their own. */
@@ -125,13 +129,13 @@ export function sum(spans: readonly Span[], of: (x: Span) => Omit<PageRow, 'ms'>
 }
 
 const byApp = (x: Span) => ({ name: x.app_name, app_id: x.app_id, site: null })
-const bySite = (x: Span) => (x.site ? { name: siteTitle(x.site), app_id: null, site: x.site } : null)
+export const bySite = (x: Span) => (x.site ? { name: siteTitle(x.site), app_id: null, site: x.site } : null)
 // A browser is only where something was open: its time belongs to the site.
 export const byWhere = (x: Span) => bySite(x) ?? byApp(x)
 export const time = (spans: readonly Span[]) => spans.reduce((n, x) => n + x.e - x.s, 0)
 
 /** The columns [from, to) falls into: days for up to two months, weeks for about a year, else months. */
-function columns(from: string, to: number, as?: PageUnit): { unit: PageUnit; starts: number[] } {
+export function columns(from: string, to: number, as?: PageUnit): { unit: PageUnit; starts: number[] } {
   const days = Math.round((to - startOf(from)) / 86_400_000)
   const unit = as ?? (days <= 62 ? 'day' : days <= 400 ? 'week' : 'month')
   const starts: number[] = []
@@ -173,6 +177,10 @@ export function pageOf(args: Record<string, unknown>, sr: ScreenReader, until: n
     if (!show) throw new ToolInputError(`show must be one of ${SHOWS.join(', ')}`)
     const heading = b.title === undefined ? null : words(b.title, 'a block’s title', 80)
     if (show === 'text') return { show, title: heading, text: words(b.text, 'text', 600) }
+    if (show === 'own') {
+      for (const x of spans) counted.add(x)
+      return ownPage(b, spans, from, end, (s) => things(sr, s))
+    }
     if (show === 'groups') {
       for (const x of spans) counted.add(x)
       return grouped(b.groups, b.as, heading ?? 'Where the time went')
@@ -244,6 +252,7 @@ const hm = (ms: number) => {
 /** What the page shows, as the AI is told it, so what it says and what the person sees are the same numbers. */
 function told({ page, missing }: { page: PageView; missing: string[] }): object {
   const all = page.blocks.map((b) => {
+    if (b.show === 'own') return { shows: wordsOf(b.nodes, hm).replace(/\s+/g, ' ').trim().slice(0, 3000) }
     if (b.show === 'total') return { show: b.show, time: hm(b.ms), days: b.days }
     if (b.show === 'rows') return { title: b.title, rows: b.rows.map((r) => [r.name, hm(r.ms)]), ...(b.rest && { others: b.rest.count, others_time: hm(b.rest.ms) }) }
     if (b.show === 'groups') {

@@ -66,6 +66,12 @@
   color: var(--text-2);
 }
 
+/* Nothing in the AI's design can be drawn outside its own place. */
+.pg-own {
+  position: relative;
+  contain: layout paint;
+}
+
 .pg-row,
 .pg-group {
   display: flex;
