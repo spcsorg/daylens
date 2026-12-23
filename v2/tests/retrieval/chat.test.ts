@@ -119,6 +119,17 @@ test('what any answer would start with is looked up before the question goes out
   assert.deepEqual(asks('Hello?'), [])
 })
 
+test('a question about a day in detail starts with all of that day', () => {
+  const now = Date.parse('2026-10-16T15:00:00-05:00')
+  const asks = (...all: string[]) => all.reduce<Opening[]>((before, q) => openings(q, now, before), []).map((o) => [o.tool, o.args])
+  const today = { from: '2026-10-16', to: '2026-10-16' }
+  for (const q of ['Walk me through my whole day today', 'What did I do today, in as much detail as you can?', 'Tell me everything I did today'])
+    assert.deepEqual(asks(q), [['get_day', { date: '2026-10-16', full: true }], ['get_agent_work', today]], q)
+  assert.deepEqual(asks('What did I do yesterday?', 'Can you go into more detail?'), [['get_day', { date: '2026-10-15', full: true }]])
+  assert.deepEqual(asks('Walk me through my whole day yesterday', 'When was lunch?').at(0), ['get_day', { date: '2026-10-15' }], 'only while detail is asked for')
+  assert.deepEqual(asks('What did I do today?'), [['get_day', { date: '2026-10-16' }]])
+})
+
 test('a follow-up starts with what the questions before it looked up, unless it names its own days', () => {
   const now = Date.parse('2026-10-16T15:00:00-05:00')
   const asks = (...all: string[]) => all.reduce<Opening[]>((before, q) => openings(q, now, before), []).map((o) => [o.tool, ...Object.values(o.args)])
