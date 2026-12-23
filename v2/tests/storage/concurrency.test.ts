@@ -328,7 +328,8 @@ test('while a long deletion runs, a capture flush waits for one of its batches a
     capture = setInterval(() => {
       r.clock.t += 1000
       r.store.insertObservation(row(r.clock.t, 'com.example.editor', `live ${++writes}`))
-      r.store.flush()
+      // The store's own timer has to make the first flush.
+      if (flushes.length > 0) r.store.flush()
     }, 50)
     const result = await deletion.done
     const took = performance.now() - begun
