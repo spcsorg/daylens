@@ -45,6 +45,14 @@ export class ChatHost {
     this.store.close()
   }
 
+  /** No AI was just chosen: what is being answered stops, and nothing is kept ready. */
+  turnedOff(): void {
+    this.chats.close()
+    this.claudeSpare?.stop()
+    this.claudeSpare = null
+    this.closeCodex()
+  }
+
   async handle(q: ChatQuery): Promise<ChatResults[ChatQuery['q']]> {
     switch (q.q) {
       case 'chat_harnesses':

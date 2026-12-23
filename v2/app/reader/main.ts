@@ -132,6 +132,7 @@ process.parentPort.on('message', (e: { data: Parent; ports: MessagePortMain[] })
   else if (msg.type === 'port') for (const p of e.ports) attach(p)
   else if (msg.type === 'ai') {
     aiOff = msg.off
+    if (aiOff) chat?.turnedOff()
     setModel(msg.revision, msg.key, msg.claude, e.ports[0])
   }
   else if (msg.type === 'sync' || msg.type === 'sync-ack') {
