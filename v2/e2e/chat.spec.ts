@@ -8,7 +8,7 @@ const main = (d: Daylens) => d.window.getByRole('main')
 
 async function chatting(appearance: 'light' | 'dark' = 'light'): Promise<Daylens> {
   const d = await launch({ appearance }, fakeClaude)
-  await sized(d, { width: 1280, height: 820 })
+  await sized(d, { width: 1000, height: 640 })
   await screen(d.window, 'Chat')
   await main(d).getByRole('button', { name: 'Use Claude Code' }).click()
   return d
@@ -45,7 +45,7 @@ for (const appearance of ['light', 'dark'] as const)
       }
       await expect(main(d).getByRole('tab', { name: 'Chats' })).toBeInViewport()
       const field = (await main(d).getByLabel('Ask anything').boundingBox())!
-      expect(field.y).toBeGreaterThan(700)
+      expect(field.y).toBeGreaterThan(520)
 
       // Kept across a restart of the window, and gone when deleted.
       await d.window.reload()
@@ -87,7 +87,7 @@ test('an answer can be stopped and asked again, and a limit says when it resets'
 test('Agents lists the sessions that need the person first, with their commits and a pickup note', async ({}, info) => {
   const d = await launch()
   try {
-    await sized(d, { width: 1280, height: 820 })
+    await sized(d, { width: 1000, height: 640 })
     await screen(d.window, 'Chat')
     await main(d).getByRole('tab', { name: /^Agents/ }).click()
     await expect(main(d).getByRole('region', { name: 'Needs you' }).getByRole('button')).toHaveText([/^Usage meter roundingLimit resets at 6:40 PM$/, /^Pricing tiers copyWaiting since 5:22 PM$/, /^Checkout testsQuiet since 4:45 PM$/])
