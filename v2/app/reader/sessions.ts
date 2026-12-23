@@ -1,7 +1,9 @@
 // Sessions: a day's record cut where the person stopped or turned to other work, not at the clock's hours.
+import { siteTitle } from '../shared/sites.ts'
 import type { Place, SessionDay, SessionDetail, SessionItem, SessionsQuery, SessionView, WeekSessions, Work } from '../shared/sessions.ts'
 import type { Source } from '../shared/types.ts'
 import { HOUR_MS, dateOf, startOf, type Handlers, type Reader, type Span } from './queries.ts'
+import { outside, summaryFor, titleFor } from './sessionWords.ts'
 import { KINDS, kindOfWork, projectTitle, Projects, type Kind } from './work.ts'
 
 const MIN = 60_000
@@ -32,7 +34,8 @@ interface Hour {
   summary: string | null
   detail: string | null
   edited: boolean
-  // The summary is the person's own.
+  // The title, and the summary, are the person's own.
+  named: boolean
   noted: boolean
 }
 
@@ -210,7 +213,7 @@ export function label(x: { title: string | null; site: string | null; app_name: 
     if (tail.toLowerCase() !== x.app_name.toLowerCase() && !SITE_BRANDS.test(tail) && tail.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '') !== host) break
     title = m[1]!
   }
-  return title || x.site || x.app_name
+  return title || (x.site ? siteTitle(x.site) : x.app_name)
 }
 
 /** What to call a session none of whose hours has words yet: the page or window it was mostly spent in. */
@@ -219,12 +222,12 @@ function plainTitle(s: Stretch, groups: readonly Group[]): string {
   for (const x of s.pieces) {
     if (!x.title || x.kind === 'code' || x.kind === 'other' || x.title === x.app_name) continue
     const name = label(x)
-    by.set(name, (by.get(name) ?? 0) + x.e - x.s)
+    if (!outside(name, startsAt(s), endsAt(s))) by.set(name, (by.get(name) ?? 0) + x.e - x.s)
   }
   const top = [...by].sort((a, b) => b[1] - a[1])[0]
   if (top && top[1] >= s.ms / 4) return top[0]
   if (groups[0]!.project !== null) return groups[0]!.name
-  return [...new Set(placesOf(s).map((p) => p.site ?? p.app.name))].slice(0, 2).join(' and ')
+  return [...new Set(placesOf(s).map((p) => (p.site ? siteTitle(p.site) : p.app.name)))].slice(0, 2).join(' and ')
 }
 
 function placesOf(s: Stretch): Place[] {
@@ -247,6 +250,9 @@ const inHour = (s: Stretch, h: number) => s.pieces.reduce((n, x) => n + overlap(
 interface Built {
   date: string
   total_ms: number
+  spans: readonly Span[]
+  // When the person wrote to a coding agent.
+  inputs: readonly number[]
   stretches: Stretch[]
   hours: ReadonlyMap<number, Hour | null>
   // Pages opened while Daylens wasn't recording: no time, only when.
@@ -267,23 +273,39 @@ function build(r: Reader, from: number, to: number, projects: Projects): Built {
   }
   // A lone page is not a session, unless it is all the day has.
   const long = opened.filter((s) => endsAt(s) - startsAt(s) >= VISITED_MS)
-  return { date: dateOf(from), total_ms: active(spans), stretches: found, hours, history: found.length + long.length > 0 ? long : opened }
+  return { date: dateOf(from), total_ms: active(spans), spans, inputs: r.agentInputs(from, to), stretches: found, hours, history: found.length + long.length > 0 ? long : opened }
 }
 
-/** The words for a session, from the hours mostly spent in it: the person's own first, then the hour it filled most.
- *  With none written, an edit goes to that hour. */
+/** Whether next to nothing happened in the hour outside the session, so words about the one are about the other. */
+function holds(s: Stretch, h: number, b: Built): boolean {
+  const [from, to] = [startsAt(s), endsAt(s)]
+  const apart = (t: number) => t >= h && t < h + HOUR_MS && (t < from || t > to)
+  const all = b.spans.reduce((n, x) => n + overlap(x.s, x.e, h, h + HOUR_MS), 0)
+  return inHour(s, h) >= 0.9 * all && !b.inputs.some(apart) && !b.history.some((o) => o.pieces.some((x) => apart(x.s)))
+}
+
+/** The words for a session: the person's own first, then what holds for it of the words of the hours it filled, the
+ *  one it filled most leading. With none, an edit goes to that hour. */
 function wordsFor(s: Stretch, b: Built): { hour_ms: number | null; title: string | null; summary: string | null; edited: boolean } {
+  const [from, to] = [startsAt(s), endsAt(s)]
   const most: { h: number; ms: number }[] = []
-  for (let h = new Date(startsAt(s)).setMinutes(0, 0, 0); h < endsAt(s); h += HOUR_MS) {
+  for (let h = new Date(from).setMinutes(0, 0, 0); h < to; h += HOUR_MS) {
     const ms = inHour(s, h)
     if (ms > 0 && !b.stretches.some((o) => o !== s && inHour(o, h) > ms)) most.push({ h, ms })
   }
   most.sort((x, y) => y.ms - x.ms)
-  const own = most.flatMap(({ h, ms }) => (b.hours.get(h)?.title ? [{ h, w: b.hours.get(h)!, ms }] : []))
-  if (own.length === 0) return { hour_ms: most[0]?.h ?? null, title: null, summary: null, edited: false }
-  const lead = [...own].sort((x, y) => Number(y.w.edited) - Number(x.w.edited) || y.ms - x.ms)[0]!
-  const told = lead.w.noted ? [lead] : [lead, ...own.filter((x) => x !== lead && x.w.title !== lead.w.title).sort((x, y) => y.ms - x.ms).slice(0, 1)].sort((x, y) => x.h - y.h)
-  return { hour_ms: lead.h, title: lead.w.title, summary: told.map((x) => x.w.summary).filter(Boolean).join(' ') || null, edited: lead.w.edited }
+  const own = most.flatMap(({ h, ms }) => {
+    const w = b.hours.get(h)
+    if (!w) return []
+    const held = holds(s, h, b)
+    const title = w.named ? w.title : held ? titleFor(w.title, from, to) : null
+    const summary = w.noted ? w.summary : held ? summaryFor(w.summary, from, to) : null
+    return title || summary ? [{ h, ms, title, summary, edited: w.edited, noted: w.noted }] : []
+  })
+  const lead = own.sort((x, y) => Number(y.edited) - Number(x.edited) || Number(!!y.title) - Number(!!x.title) || y.ms - x.ms)[0]
+  if (!lead) return { hour_ms: most[0]?.h ?? null, title: null, summary: null, edited: false }
+  const told = lead.noted ? [lead] : [lead, ...own.slice(1).filter((x) => x.summary && x.title !== lead.title).slice(0, 1)].sort((x, y) => x.h - y.h)
+  return { hour_ms: lead.h, title: lead.title, summary: told.map((x) => x.summary).filter(Boolean).join(' ') || null, edited: lead.edited }
 }
 
 /** What most of the pages opened were for. */
@@ -298,20 +320,52 @@ function visited(s: Stretch): Group {
   return [...by.values()].sort((a, b) => b.n - a.n)[0]!.g
 }
 
+function ranked<T>(xs: readonly T[], key: (x: T) => string): [string, T[]][] {
+  const by = new Map<string, T[]>()
+  for (const x of xs) {
+    const k = key(x)
+    const same = by.get(k)
+    if (same) same.push(x)
+    else by.set(k, [x])
+  }
+  return [...by].sort((a, b) => b[1].length - a[1].length)
+}
+
+const COUNT = ['Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten']
+
+/** What most of the pages opened were: one page, some videos, a site, or the two sites opened most. */
+function openedTitle(s: Stretch): string {
+  const named = (x: Piece) => (x.site ? siteTitle(x.site) : x.app_name)
+  const places = ranked(s.pieces, named)
+  const [place, mine] = places[0]!
+  if (mine.length < s.pieces.length / 2) return places.slice(0, 2).map(([name]) => name).join(' and ')
+  if (mine[0]!.kind === 'messages') return place
+  const pages = ranked(mine, label).filter(([name]) => name !== place)
+  const videos = place === 'YouTube' ? pages.filter(([, xs]) => xs.some((x) => /\/watch|\/shorts\//.test(x.url ?? ''))).length : 0
+  if (videos > 1) return `${COUNT[videos - 2] ?? videos} YouTube videos`
+  const [title, seen] = pages.find(([name]) => !outside(name, startsAt(s), endsAt(s))) ?? [place, []]
+  return seen.length >= s.pieces.length / 2 || (videos === 1 && seen.length > 0) ? title : place
+}
+
 function historyView(s: Stretch, b: Built, paint: (g: Group) => Work): SessionView {
-  const [h, w] = [...b.hours].find(([h, w]) => w?.title && startsAt(s) < h + HOUR_MS && endsAt(s) >= h) ?? [null, null]
-  const titles = [...new Set(s.pieces.map(label))]
+  const [start_ms, end_ms] = [startsAt(s), endsAt(s)]
+  const opened = (h: number) => s.pieces.filter((x) => x.s >= h && x.s < h + HOUR_MS).length
+  // The words of an hour with recorded time in it are a session's.
+  const hours = [...b.hours].filter(([h, w]) => w?.title && opened(h) > 0 && !b.stretches.some((o) => inHour(o, h) > 0)).sort((x, y) => Number(y[1]!.edited) - Number(x[1]!.edited) || opened(y[0]) - opened(x[0]))
+  const [h, w] = hours[0] ?? [null, null]
+  // An hour's words name the pages only when most of them were opened in it.
+  const held = h !== null && opened(h) >= s.pieces.length / 2 && holds(s, h, b)
   return {
-    start_ms: startsAt(s),
-    end_ms: endsAt(s),
+    start_ms,
+    end_ms,
     ms: null,
     current: false,
-    title: w?.title ?? titles[0]!,
-    summary: w ? w.summary : titles.slice(1, 4).join(', ') || null,
+    title: (w?.named ? w.title : held ? titleFor(w!.title, start_ms, end_ms) : null) ?? openedTitle(s),
+    summary: w?.noted ? w.summary : held ? summaryFor(w!.summary, start_ms, end_ms) : null,
     hour_ms: h,
     edited: w?.edited ?? false,
     work: [paint(visited(s))],
-    places: [...new Map(s.pieces.map((x) => [thing(x), { app: { id: x.app_id, name: x.app_name }, site: x.site }])).values()].slice(0, 4),
+    places: ranked(s.pieces, thing).slice(0, 4).map(([, [x]]) => ({ app: { id: x!.app_id, name: x!.app_name }, site: x!.site })),
   }
 }
 

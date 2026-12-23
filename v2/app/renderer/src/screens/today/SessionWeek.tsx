@@ -87,7 +87,7 @@ function Calendar({ week, all, grid, onOpen, onDay }: { week: WeekSessions; all:
                 // A few minutes still get a block a person can see and press, never over the next one.
                 const height = Math.max(4, Math.min(Math.max(y(s.end_ms) - top, MIN_PX), next ? y(next.start_ms) - top : Number.POSITIVE_INFINITY) - 2)
                 return (
-                  <button key={s.start_ms} type="button" className="week-session" data-hour={s.start_ms} data-project={s.work[0]?.color ?? 0} data-size={height < 14 ? 'bar' : height < 32 ? 'line' : undefined} style={{ top, height }} title={`${s.title}\n${when(s)}`} aria-label={`${s.title}, ${when(s)}`} onClick={() => onOpen(s.start_ms)}>
+                  <button key={s.start_ms} type="button" className="week-session" data-hour={s.start_ms} data-untimed={s.ms === null || undefined} data-project={s.work[0]?.color ?? 0} data-size={height < 14 ? 'bar' : height < 32 ? 'line' : undefined} style={{ top, height }} title={`${s.title}\n${when(s)}`} aria-label={`${s.title}, ${when(s)}`} onClick={() => onOpen(s.start_ms)}>
                     {height >= 14 && <span className="week-session-title" style={{ WebkitLineClamp: Math.max(1, Math.floor((height - (height >= 72 ? 32 : 14)) / 20)) }}>{s.title}</span>}
                     {height >= 72 && s.ms !== null && <span className="week-session-ms">{duration(s.ms)}</span>}
                   </button>
