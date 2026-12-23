@@ -5,6 +5,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { DB_FILE } from '../capture/store.ts'
 import { close, launch, screen, takeErrors } from './daylens.ts'
+import { fakeClaude } from './fakeClaude.ts'
 import fixtures from './fixtures.json' with { type: 'json' }
 
 test.skip(process.env.VITE_DAYLENS_ENTERPRISE === '1', 'A saved Anthropic key is personal only')
@@ -15,6 +16,7 @@ test('with a saved key nobody lets Daylens read, it still records, opens and sho
   const d = await launch({}, (world) => {
     key = path.join(world.data, 'anthropic-key')
     writeFileSync(key, 'sealed')
+    fakeClaude(world)
   }, [fileURLToPath(new URL('./key-never-answers.ts', import.meta.url))])
   try {
     const db = new Database(path.join(d.world.data, DB_FILE), { readonly: true, fileMustExist: true })
@@ -26,7 +28,7 @@ test('with a saved key nobody lets Daylens read, it still records, opens and sho
     }
     await expect(d.window.getByRole('main')).toContainText('Answered the Thursday review notes')
     await screen(d.window, 'Chat')
-    await expect(d.window.getByPlaceholder('Ask anything')).toBeVisible()
+    await expect(d.window.getByRole('main').getByRole('button', { name: 'Use Claude Code' })).toBeVisible()
     expect(readFileSync(key, 'utf8')).toBe('sealed')
     expect(takeErrors(d)).toEqual([])
   } finally {
@@ -37,6 +39,8 @@ test('with a saved key nobody lets Daylens read, it still records, opens and sho
 test('a key saved by an earlier Daylens can still be read', async () => {
   const d = await launch({ world: 'empty' })
   try {
+    // Without a keyring, as on GitHub's Linux, no key could have been saved.
+    test.skip(!await d.app.evaluate(({ safeStorage }) => safeStorage.isEncryptionAvailable()), 'No secure storage here')
     expect(await d.app.evaluate(async ({ safeStorage }) => (await safeStorage.decryptStringAsync(safeStorage.encryptString('sk-ant-example'))).result)).toBe('sk-ant-example')
   } finally {
     await close(d)
