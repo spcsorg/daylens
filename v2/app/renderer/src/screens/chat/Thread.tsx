@@ -12,8 +12,8 @@ import { SessionCard } from './Agents.tsx'
 import { Fix } from './ChooseAi.tsx'
 import { ChatIcon, Logo } from './icons.tsx'
 import { Rows } from './Rows.tsx'
-import { firstOf, modelName, retry, set, unwait, useChat, type Live } from './store.ts'
-import { harnessOf, inTurn, NAME, needsYou, problem, seconds, sourceTitle, steps, when } from './words.ts'
+import { firstOf, retry, set, unwait, useChat, type Live } from './store.ts'
+import { answeredBy, harnessOf, inTurn, NAME, needsYou, problem, seconds, sourceTitle, steps, when } from './words.ts'
 
 export function Thread({ onOpenHour }: { onOpenHour: (start: number) => void }) {
   const { chat, exchanges, live, fresh, next } = useChat()
@@ -283,11 +283,11 @@ function Sources({ sources, shownAbove, onOpen }: { sources: ChatSource[]; shown
 
 /** What a finished answer offers, or why there isn't one and what to do about it. */
 function Ending({ x, last }: { x: Exchange; last: boolean }) {
-  const { harnesses } = useChat()
+  const { harnesses, pick } = useChat()
   const toast = useToast()
   if (x.state === 'answering') return null
   const other = harnesses?.find((h) => h.id !== x.harness && h.state === 'ready' && h.models.length > 0)
-  const again = (pick?: ReturnType<typeof firstOf>) => void retry(x, pick).catch(() => toast({ text: 'That didn’t work. Try again.', error: true }))
+  const again = (other?: ReturnType<typeof firstOf>) => void retry(x, other).catch(() => toast({ text: 'That didn’t work. Try again.', error: true }))
   const retryButton = last && <Button onClick={() => again()}>Retry</Button>
   const useOther = last && other && <Button onClick={() => again(firstOf(other))}>Use {NAME[other.id]}</Button>
   if (x.state === 'stopped')
@@ -310,7 +310,6 @@ function Ending({ x, last }: { x: Exchange; last: boolean }) {
       </div>
     )
   }
-  const model = harnesses?.find((h) => h.id === x.harness)?.models.find((m) => m.id === x.model)?.name
   const copy = (e: React.MouseEvent<HTMLButtonElement>) => {
     const button = e.currentTarget
     void navigator.clipboard.writeText((x.answer ?? '').replace(/\s?\[\d+\]/g, '')).then(
@@ -328,7 +327,7 @@ function Ending({ x, last }: { x: Exchange; last: boolean }) {
           <ChatIcon name="retry" size={15} />
         </button>
       )}
-      <span className="chat-by">{`${modelName(model ?? NAME[x.harness])} · ${clock(x.asked_ms + (x.worked_ms ?? 0))}`}</span>
+      <span className="chat-by">{[answeredBy(x, harnesses, pick), clock(x.asked_ms + (x.worked_ms ?? 0))].filter(Boolean).join(' · ')}</span>
       {x.outdated && <span className="chat-by">An hour it used was corrected</span>}
     </div>
   )

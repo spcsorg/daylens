@@ -5,8 +5,8 @@ import { Icon } from '../../ui/Icon.tsx'
 import { useToast } from '../../ui/overlays.tsx'
 import { Fix } from './ChooseAi.tsx'
 import { ChatIcon, Logo } from './icons.tsx'
-import { ask, choose, modelName, pickOf, stop, type, useChat, wait, warm } from './store.ts'
-import { NAME } from './words.ts'
+import { ask, choose, pickOf, stop, type, useChat, wait, warm } from './store.ts'
+import { modelName, NAME } from './words.ts'
 
 const EFFORT: Record<string, string> = { xhigh: 'Extra high' }
 export const effortName = (e: string) => EFFORT[e] ?? e[0]!.toUpperCase() + e.slice(1)

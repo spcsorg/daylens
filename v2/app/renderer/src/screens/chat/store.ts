@@ -2,6 +2,7 @@
 import { useSyncExternalStore } from 'react'
 import type { ChatDay, ChatHarness, ChatSource, Exchange, Lookup, Pick } from '../../../../shared/chat.ts'
 import { bridge, query } from '../../lib/api.ts'
+import { modelName } from './words.ts'
 
 /** What has arrived of an answer still being written. */
 export interface Live {
@@ -86,8 +87,6 @@ export async function loadHarnesses(): Promise<void> {
   const harnesses = await query({ q: 'chat_harnesses' })
   set({ harnesses, pick: settle(state.pick, harnesses) })
 }
-
-export const modelName = (name: string) => name.replace(/-(?=[A-Z][a-z])/g, ' ')
 
 /**
  * The pick kept while it is still offered, else its AI's own first choice of model. Null until the person has chosen an

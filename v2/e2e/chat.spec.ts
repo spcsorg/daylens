@@ -8,6 +8,9 @@ const main = (d: Daylens) => d.window.getByRole('main')
 
 async function chatting(appearance: 'light' | 'dark' = 'light'): Promise<Daylens> {
   const d = await launch({ appearance }, fakeClaude)
+  // Playwright shows every page in light unless told not to; the app's own setting decides.
+  await d.window.emulateMedia({ colorScheme: null })
+  expect(await d.window.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches)).toBe(appearance === 'dark')
   await sized(d, { width: 1000, height: 640 })
   await screen(d.window, 'Chat')
   await main(d).getByRole('button', { name: 'Use Claude Code' }).click()

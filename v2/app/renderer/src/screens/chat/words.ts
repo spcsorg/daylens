@@ -1,5 +1,5 @@
 // What Chat says about a lookup, an agent session and an answer that didn't come.
-import type { ChatSource, Exchange, Harness, Lookup } from '../../../../shared/chat.ts'
+import type { ChatHarness, ChatSource, Exchange, Harness, Lookup } from '../../../../shared/chat.ts'
 import type { AgentStatus } from '../../../../shared/agents.ts'
 import { addDays, clock, dateKey, dayMonth, parseKey } from '../../lib/format.ts'
 
@@ -91,6 +91,14 @@ export function standing(s: { status: AgentStatus; at_ms: number | null; resets_
   if (s.status === 'waiting_on_you') return `Waiting since ${at}`
   if (s.status === 'working') return 'Active now'
   return `Finished at ${at}`
+}
+
+export const modelName = (name: string) => name.replace(/-(?=[A-Z][a-z])/g, ' ')
+
+/** The model that answered; null while its name isn't known yet, so what shows never changes under the person. */
+export function answeredBy(x: Pick<Exchange, 'harness' | 'model'>, all: ChatHarness[] | null, pick: { model: string; name: string } | null): string | null {
+  const listed = all?.find((h) => h.id === x.harness)?.models.find((m) => m.id === x.model)
+  return listed ? modelName(listed.name) : pick?.model === x.model ? pick.name : all && NAME[x.harness]
 }
 
 export function sourceTitle(s: ChatSource): string {
