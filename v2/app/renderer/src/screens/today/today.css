@@ -105,8 +105,7 @@
 /* Month: each recorded day a folder of its longest pieces of work, measured from the reference clip in folder units
    (the folder is 367 wide), so it scales with its cell. */
 .month-frame {
-  /* Room for the first row's cards to fan up. */
-  padding-top: 3%;
+  container-type: inline-size;
 }
 
 .month-head,
@@ -114,30 +113,27 @@
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
   column-gap: var(--space-16);
+  /* HEADROOM in folderPose.ts, 40 folder units: the band above each row that an open folder's cards rise into. */
+  --headroom: calc((100cqw - 6 * var(--space-16)) * 40 / 2569);
+}
+
+.month-head {
+  margin-bottom: var(--headroom);
 }
 
 .month-dow {
   font: var(--caption);
   color: var(--text-3);
-  padding-bottom: var(--space-8);
 }
 
 .month {
-  row-gap: var(--space-20);
+  row-gap: var(--headroom);
 }
 
 .month-day {
   container-type: inline-size;
   position: relative;
   aspect-ratio: 367 / 294;
-  z-index: 0;
-  /* A folder that was lifted stays above its neighbours until its cards have folded back. */
-  transition: z-index 0s 620ms;
-}
-
-.month-day:has(> [data-lifted]) {
-  z-index: 2;
-  transition: none;
 }
 
 .month-plain {
@@ -174,6 +170,12 @@
 
 .day-folder {
   --u: calc(100cqw / 367);
+  /* An open card's top padding and the band of it that shows above the card in front: one line of text. */
+  --pad: calc(16 * var(--u));
+  --band: calc(var(--pad) + 20px);
+  /* How far the front sinks as the folder opens: the high side of its lip, 121 units below the open cards' top, clears the
+     front card's line. */
+  --drop: max(0px, calc((var(--shown) - 1) * var(--band) + var(--pad) + 17px - 121 * var(--u)));
   position: absolute;
   inset: 0;
   isolation: isolate;
@@ -194,16 +196,21 @@
   z-index: 1;
 }
 
-.df-base:focus-visible,
-.df-card:focus-visible {
+.df-base:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 3px;
 }
 
+/* Inside the card, so the headroom's edge never cuts it. */
+.df-card:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+
 .df-shadow {
-  inset: calc(244 * var(--u)) calc(31 * var(--u)) calc(1 * var(--u));
-  background: rgb(20 22 25 / 0.18);
-  filter: blur(calc(18 * var(--u)));
+  inset: calc(226 * var(--u)) calc(13 * var(--u)) calc(-17 * var(--u));
+  /* A gradient rather than a blur filter, so nothing is re-blurred while the folder moves. */
+  background: radial-gradient(closest-side, rgb(20 22 25 / 0.2), rgb(20 22 25 / 0));
   transform: translateY(calc(13 * var(--u)));
 }
 
@@ -216,8 +223,8 @@
 .df-cards {
   z-index: 2;
   pointer-events: none;
-  /* Cards rise and spread out of the pocket but never show below it. */
-  clip-path: inset(-100cqw -60cqw calc(8 * var(--u)));
+  /* Cards rise out of the pocket into the headroom above the folder, never over a neighbour or below the pocket. */
+  clip-path: inset(calc(-40 * var(--u)) calc(-1 * var(--space-8)) calc(8 * var(--u)));
 }
 
 .df-card {
@@ -227,11 +234,10 @@
   width: calc(305 * var(--u));
   height: calc(202 * var(--u));
   border-radius: calc(16 * var(--u));
-  padding: calc(16 * var(--u)) calc(18 * var(--u));
+  padding: var(--pad) calc(18 * var(--u));
   display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  gap: var(--space-2);
+  align-items: baseline;
+  gap: var(--space-6);
   overflow: hidden;
   text-align: left;
   color: var(--text);
@@ -255,22 +261,29 @@
 }
 
 .df-card-title.fade-end {
+  flex: 1;
+  min-width: 0;
   font: var(--caption-strong);
-  white-space: normal;
-  max-height: 32px;
 }
 
 .df-card-meta {
   font: var(--caption);
   color: var(--text-2);
   white-space: nowrap;
-  overflow: hidden;
+}
+
+.df-pocket {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  /* The face sinks into the pocket as the folder opens; below the folder it is cut off. */
+  clip-path: inset(calc(-40 * var(--u)) calc(-1 * var(--space-8)) 0 round 0 0 calc(22 * var(--u)) calc(22 * var(--u)));
 }
 
 .df-face {
   position: absolute;
   inset: calc(88 * var(--u)) 0 0;
-  z-index: 3;
   pointer-events: none;
   transform-origin: 50% 100%;
   will-change: transform;
@@ -286,11 +299,9 @@
 
 .df-glass {
   clip-path: url(#df-face);
-  /* The clip doesn't reach the blur, which would square off the bottom corners. */
-  border-radius: calc(23 * var(--u));
   pointer-events: auto;
-  backdrop-filter: blur(calc(26 * var(--u))) saturate(135%);
-  background: linear-gradient(color-mix(in srgb, var(--project-fill) 44%, transparent), color-mix(in srgb, var(--project-fill) 72%, transparent) 54%, color-mix(in srgb, var(--project-fill) 90%, transparent) 94%);
+  /* Nearly opaque rather than a backdrop blur, which re-blurs every frame anything behind it moves. */
+  background: linear-gradient(color-mix(in srgb, var(--project-fill) 88%, transparent), color-mix(in srgb, var(--project-fill) 96%, transparent) 54%, var(--project-fill) 94%);
 }
 
 .df-face svg {
@@ -319,28 +330,34 @@
   color: var(--text-2);
 }
 
-/* In narrow windows the text keeps its size and the folder gives up lines: the time beside the date, and the cards'
-   titles without their hour. */
-@container (width < 110px) {
+/* In narrow windows the text keeps its size and the folder gives up lines: the time goes beside the date. */
+@container (width < 150px) {
+  .day-folder {
+    --pad: 3px;
+    --band: 21px;
+  }
+
+  /* A shorter line box at the same place, so it still clears the bottom with the front sunk. */
   .df-label {
+    top: calc(40 * var(--u) + 2px);
     flex-direction: row;
     align-items: baseline;
     gap: var(--space-6);
   }
 
-  .df-card {
-    padding: var(--space-4) var(--space-6);
+  .df-n {
+    line-height: 18px;
   }
 
-  .df-card-meta {
-    display: none;
+  .df-card {
+    padding: var(--pad) var(--space-6);
   }
 }
 
-@container (width < 80px) {
-  .df-card-title.fade-end {
-    white-space: nowrap;
-    max-height: 16px;
+/* The hour beside a card's title only where it leaves the title room. */
+@container (width < 205px) {
+  .df-card-meta {
+    display: none;
   }
 }
 
