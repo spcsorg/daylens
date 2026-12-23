@@ -60,8 +60,13 @@ jobs:
       - name: Publish the Linux helper and install its test desktop
         if: runner.os == 'Linux'
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends xvfb openbox xdotool xterm x11-utils libxres1 dbus python3-dbusmock sway wtype gnome-shell kwin-wayland kpackagetool5 libkf5config-bin libglib2.0-bin python3-gi gir1.2-gtk-3.0
+          packages="xvfb openbox xdotool xterm x11-utils libxres1 dbus python3-dbusmock sway wtype gnome-shell kwin-wayland kpackagetool5 libkf5config-bin libglib2.0-bin python3-gi gir1.2-gtk-3.0"
+          # The mirror a machine tries first can take half an hour over what takes ten seconds. The next one gets what it hasn't sent.
+          for _ in 1 2 3; do
+            sudo timeout 60 apt-get update && sudo timeout 120 apt-get install -y --no-install-recommends --download-only $packages && break
+            sudo sed -i '/priority:1$/d' /etc/apt/apt-mirrors.txt
+          done
+          sudo apt-get install -y --no-install-recommends --no-download $packages
           # The test runs a window in its own process namespace, as Flatpak does, which Ubuntu restricts by default.
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           dotnet publish native/linux/Daylens.Capture.Linux -c Release -r linux-x64 -o native/linux/publish

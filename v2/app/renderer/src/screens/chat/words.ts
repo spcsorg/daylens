@@ -136,6 +136,8 @@ export function problem(x: Exchange): string | null {
   switch (x.state) {
     case 'limit':
       return x.resets_ms ? `${ai} is at its limit until ${when(x.resets_ms)}` : `${ai} is at its limit`
+    case 'unreachable':
+      return 'Can’t reach Claude'
     case 'signed_out':
       return `${ai} is signed out`
     case 'not_installed':

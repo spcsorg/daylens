@@ -89,14 +89,15 @@
   transform: translateX(-100%);
 }
 
-/* Pages opened while Daylens wasn't running: when, but no time spent, so nothing is filled in. */
+/* Pages opened while Daylens wasn't running: when, but no time spent, so striped in their colour instead of filled, as
+   Apple Calendar draws an event not yet accepted. */
 [data-untimed]:is(.session, .week-session, .ribbon-track > span) {
-  background: var(--bg-window);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-3) var(--ring, 28%), transparent);
+  background: repeating-linear-gradient(-45deg, var(--project-fill) 0 5px, color-mix(in srgb, var(--project-fill) 40%, var(--bg-window)) 5px 10px);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--project) var(--ring, 40%), transparent);
 }
 
 [data-untimed]:is(.session, .week-session):hover {
-  --ring: 60%;
+  --ring: 70%;
 }
 
 .session-none {
@@ -148,8 +149,8 @@
 
 .session-title {
   font: var(--headline);
-  white-space: nowrap;
   min-width: 0;
+  -webkit-line-clamp: 1;
 }
 
 .session-now {
@@ -203,10 +204,7 @@
 .session-summary {
   font: var(--body);
   margin-top: var(--space-4);
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
-  overflow: hidden;
 }
 
 /* The open card */
@@ -591,27 +589,6 @@
   background: var(--accent);
 }
 
-.session-pages {
-  display: grid;
-  grid-template-rows: 0fr;
-  opacity: 0;
-  transition:
-    grid-template-rows 220ms var(--ease),
-    opacity 220ms var(--ease);
-}
-
-.session-pages[data-open] {
-  grid-template-rows: 1fr;
-  opacity: 1;
-}
-
-.session-pages > div {
-  min-height: 0;
-  overflow: hidden;
-  padding: 0 8px 0 40px;
-  margin: 0 -8px;
-}
-
-.session-inside .session-pages .source-row {
+.session-inside .source-pages .source-row {
   margin: 0;
 }

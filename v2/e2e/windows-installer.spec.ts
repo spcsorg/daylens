@@ -89,8 +89,16 @@ test('someone reads a page in each browser before they have Daylens', async ({},
   })
   await new Promise<void>((resolve) => site.listen(0, resolve))
   try {
-    for (const b of BROWSERS) spawn(b.exe, [...b.args, `http://menu.example:${(site.address() as AddressInfo).port}/${encodeURIComponent(b.name)}`], { detached: true, stdio: 'ignore' }).unref()
-    await expect.poll(() => [...opened].sort(), { timeout: 60_000 }).toEqual(BROWSERS.map((b) => b.name).sort())
+    const left = () => BROWSERS.filter((b) => !opened.has(b.name))
+    // Chrome's first start on GitHub's machine can hang before it has a network process. Closed and opened again, it loads at once.
+    for (let tries = 0; tries < 3 && left().length > 0; tries++) {
+      for (const b of left()) {
+        spawnSync('taskkill', ['/F', '/IM', path.basename(b.exe)])
+        spawn(b.exe, [...b.args, `http://menu.example:${(site.address() as AddressInfo).port}/${encodeURIComponent(b.name)}`], { detached: true, stdio: 'ignore' }).unref()
+      }
+      for (let s = 0; s < 60 && left().length > 0; s++) await settles(1_000)
+    }
+    expect(left().map((b) => b.name)).toEqual([])
     // Browsers write their history a few seconds after the page.
     await settles(15_000)
     shot(info, 'browsers')

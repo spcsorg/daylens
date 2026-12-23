@@ -87,7 +87,7 @@ function words(v: unknown, what: string, most: number): string {
   return text.slice(0, most)
 }
 
-export const isSite = (x: Span, asked: string) => x.site !== null && (x.site === asked || x.site.endsWith(`.${asked}`) || siteTitle(x.site).toLowerCase() === asked)
+export const isSite = (x: Span, asked: string) => x.site !== null && (x.site === asked || x.site.endsWith(`.${asked}`) || siteTitle(x.site, x.url).toLowerCase() === asked)
 export const isApp = (x: Span, asked: string) => x.app_id.toLowerCase() === asked || x.app_name.toLowerCase() === asked
 // On Windows and Linux an app's id is its path, so only a site loses what follows a slash.
 export const plainApp = (v: unknown) => (typeof v === 'string' ? v.trim().toLowerCase() : '')
@@ -99,7 +99,7 @@ export const within = (site: string, root: string) => siteTitle(site) === siteTi
 /** Whether a stretch is on a site: the one that goes by that address or name when there is one, else its parts. */
 export function onSite(spans: readonly Span[], asked: string): (x: Span) => boolean {
   const name = siteTitle(asked).toLowerCase()
-  const same = (x: Span) => x.site !== null && siteTitle(x.site).toLowerCase() === name
+  const same = (x: Span) => x.site !== null && siteTitle(x.site, x.url).toLowerCase() === name
   return spans.some(same) ? same : (x) => isSite(x, asked)
 }
 
@@ -117,7 +117,7 @@ function leaveOut(spans: readonly Span[], v: { apps?: unknown; sites?: unknown }
   drop(v?.sites, plainSite, (s) => {
     const exact = spans.some((x) => x.site === s)
     return spans.filter((x) => isSite(x, s) && (!exact || within(x.site!, s)))
-  }, (x) => siteTitle(x.site!))
+  }, (x) => siteTitle(x.site!, x.url))
   drop(v?.apps, plainApp, (a) => spans.filter((x) => isApp(x, a)), (x) => x.app_name)
   return { spans: spans.filter((x) => !out.has(x)), without: [...without], out }
 }
@@ -137,7 +137,7 @@ export function sum(spans: readonly Span[], of: (x: Span) => Omit<PageRow, 'ms'>
 }
 
 const byApp = (x: Span) => ({ name: x.app_name, app_id: x.app_id, site: null })
-export const bySite = (x: Span) => (x.site ? { name: siteTitle(x.site), app_id: null, site: x.site } : null)
+export const bySite = (x: Span) => (x.site ? { name: siteTitle(x.site, x.url), app_id: null, site: x.site } : null)
 // A browser is only where something was open: its time belongs to the site.
 export const byWhere = (x: Span) => bySite(x) ?? byApp(x)
 export const time = (spans: readonly Span[]) => spans.reduce((n, x) => n + x.e - x.s, 0)
@@ -201,8 +201,8 @@ export function pageOf(args: Record<string, unknown>, sr: ScreenReader, until: n
     if (about.length === 0) throw new ToolInputError(`nothing was recorded for ${String(b.site ?? b.app)} in that time`)
     for (const x of about) counted.add(x)
     if (show === 'total') return totalOf(about, from, end)
-    const called = siteTitle(about[0]!.site ?? '')
-    const named = site ? (called.toLowerCase() === site ? called : siteTitle(site)) : app ? about[0]!.app_name : null
+    const called = siteTitle(about[0]!.site ?? '', about[0]!.url)
+    const named = site ? (called.toLowerCase() === site || about[0]!.site === site ? called : siteTitle(site)) : app ? about[0]!.app_name : null
     if (show === 'over_time') {
       return overTime(spans, named ? { spans: about, of: { name: named, app_id: site ? null : about[0]!.app_id, site: site ? about[0]!.site : null } } : null, from, end, heading ?? ((unit) => `${named ?? 'All your time'}, by ${unit}`), b.as)
     }

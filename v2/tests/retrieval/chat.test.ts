@@ -371,6 +371,17 @@ test('the next question can go out the moment an answer lands', async () => {
   await s.close()
 })
 
+test('losing the connection partway keeps what was written', async () => {
+  const s = setup()
+  s.answers((t) => {
+    t.onText('You went through')
+    return Promise.resolve({ state: 'unreachable' })
+  })
+  const cut = await s.done(s.chats.ask(null, 'What did I do?', CLAUDE).id)
+  assert.deepEqual([cut.state, cut.answer], ['unreachable', 'You went through'])
+  await s.close()
+})
+
 test('stopping keeps what was written, and retrying answers the same question again in its place', async () => {
   const s = setup()
   s.answers((t) => new Promise((resolve) => {

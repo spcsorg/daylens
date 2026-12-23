@@ -138,7 +138,7 @@ export function ownPage(b: { html?: unknown; css?: unknown }, all: readonly Span
         .map((t) => ({ spans: [{ ...spans[0]!, s: 0, e: t.ms }], name: t.title, start: null, within, row: { name: t.title, app_id: t.site ? null : t.app_id, site: t.site }, whole: true }))
     if (kind !== 'app' && kind !== 'site') return refuse(`data-each must be one of ${EACH.join(', ')}`)
     const rows = sum(spans, kind === 'app' ? byWhere : bySite).filter((r) => r.ms >= 60_000)
-    return rows.slice(0, most).map((row) => ({ spans: spans.filter((x) => (row.site ? x.site !== null && siteTitle(x.site) === row.name : x.app_id === row.app_id && x.site === null)), name: row.name, start: null, within, row }))
+    return rows.slice(0, most).map((row) => ({ spans: spans.filter((x) => (row.site ? x.site !== null && siteTitle(x.site, x.url) === row.name : x.app_id === row.app_id && x.site === null)), name: row.name, start: null, within, row }))
   }
 
   // Worked out once for each name: what it is in may be repeated for every day of the record.

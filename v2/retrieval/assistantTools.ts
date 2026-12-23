@@ -7,6 +7,7 @@ import { Reader as ScreenReader, startOf, type Span } from '../app/reader/querie
 import { label } from '../app/reader/sessions.ts'
 import { recent } from '../app/reader/today.ts'
 import { byKind, Projects } from '../app/reader/work.ts'
+import { siteHost, siteKey } from '../app/shared/sites.ts'
 import { describeRequest, recentRequests } from '../storage/assistantRequests.ts'
 import { HOUR_MS, siteOf } from '../storage/derive.ts'
 import { pendingVerdict, type HourSource } from '../storage/hours.ts'
@@ -532,9 +533,12 @@ export const READ_TOOLS: readonly ReadTool[] = [
       if (args.app === undefined) {
         for (const a of all.apps) shown.app(a.id)
         const sites = new Map<string, number>()
-        for (const x of spans) if (x.site) sites.set(x.site, (sites.get(x.site) ?? 0) + x.e - x.s)
+        for (const x of spans) {
+          const site = siteKey(x)
+          if (site) sites.set(site, (sites.get(site) ?? 0) + x.e - x.s)
+        }
         const top = [...sites].sort((a, b) => b[1] - a[1]).slice(0, 15).filter(([, ms]) => ms >= 60_000)
-        for (const [site] of top) shown.site(site)
+        for (const [site] of top) shown.site(siteHost(site))
         shown.logged(ctx, mark, 'get_apps', from, to)
         return {
           ...covers,

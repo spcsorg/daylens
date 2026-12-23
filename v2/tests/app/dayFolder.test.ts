@@ -1,7 +1,7 @@
 // A day in the month is a folder of its pieces of work: the springs and card poses measured from the reference clip.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { cardPose } from '../../app/renderer/src/screens/today/folderPose.ts'
+import { cardPose, HEADROOM } from '../../app/renderer/src/screens/today/folderPose.ts'
 import { FAN, LIFT } from '../../app/renderer/src/ui/spring.ts'
 
 const peak = (ease: (t: number) => number) => {
@@ -24,26 +24,39 @@ test('a raised card peaks at 276 ms', () => {
 test('shut, the cards stack in the pocket; with the pointer on the folder they part and rise', () => {
   const rest = [0, 1, 2].map((i) => cardPose(i, 3, { active: false, open: false, raised: null }))
   const lifted = [0, 1, 2].map((i) => cardPose(i, 3, { active: true, open: false, raised: null }))
-  assert.deepEqual(rest.map((p) => p[2]), [0.7, -1.1, 0])
+  assert.deepEqual(rest.map((p) => p[3]), [0.7, -1.1, 0])
   assert.ok(rest.every((p, i) => lifted[i]![1] < p[1]), 'every card rises')
   assert.ok(lifted[2]![1] - lifted[0]![1] > rest[2]![1] - rest[0]![1], 'and they spread apart')
 })
 
-test('three cards fan 71 units apart at 11° steps, the middle one highest', () => {
-  const open = [0, 1, 2].map((i) => cardPose(i, 3, { active: true, open: true, raised: null }))
-  assert.deepEqual(open.map((p) => [p[0], p[2]]), [[-71, -11], [0, 0], [71, 11]])
-  assert.ok(open[1]![1] < open[0]![1] && open[1]![1] < open[2]![1])
+const open = (raised: number | null = null) => ({ active: true, open: true, raised })
+
+test('open, the cards stand a band apart, back to front, and stay inside the folder and its headroom', () => {
+  for (const count of [1, 2, 3]) {
+    const poses = Array.from({ length: count }, (_, i) => cardPose(i, count, open()))
+    assert.deepEqual(poses.map((p) => p[2]), Array.from({ length: count }, (_, i) => i))
+    for (const raised of [null, ...poses.keys()])
+      for (let i = 0; i < count; i++) {
+        const [x, y, , deg, k] = cardPose(i, count, open(raised))
+        // A card 305 by 202 units sits 31 units in, turned and scaled about its centre.
+        const r = (Math.abs(deg!) * Math.PI) / 180
+        const halfW = (152.5 * Math.cos(r) + 101 * Math.sin(r)) * k!
+        const halfH = (101 * Math.cos(r) + 152.5 * Math.sin(r)) * k!
+        assert.ok(31 + x! + 152.5 - halfW >= 0 && 31 + x! + 152.5 + halfW <= 367, `card ${i} of ${count} sideways`)
+        assert.ok(y! + 101 - halfH >= -HEADROOM, `card ${i} of ${count}, raised ${raised}, rises past the headroom`)
+      }
+  }
 })
 
-test('one or two cards fan around the middle of the folder', () => {
-  assert.deepEqual(cardPose(0, 1, { active: true, open: true, raised: null }).slice(0, 3), [0, -79, 0])
-  assert.deepEqual([0, 1].map((i) => cardPose(i, 2, { active: true, open: true, raised: null })[0]), [-35.5, 35.5])
+test('where only two fit, the back card hides exactly behind the next', () => {
+  assert.deepEqual(cardPose(0, 3, open(), 2), cardPose(1, 3, open(), 2))
+  assert.deepEqual([1, 2].map((i) => cardPose(i, 3, open(), 2)[2]), [0, 1])
 })
 
-test('the raised card lifts 33 units at full size, and only it moves', () => {
-  const before = [0, 1, 2].map((i) => cardPose(i, 3, { active: true, open: true, raised: null }))
-  const after = [0, 1, 2].map((i) => cardPose(i, 3, { active: true, open: true, raised: 0 }))
-  assert.equal(before[0]![1] - after[0]![1], 33)
-  assert.equal(after[0]![3], 1)
+test('the raised card lifts 6 units, upright at full size, and only it moves', () => {
+  const before = [0, 1, 2].map((i) => cardPose(i, 3, open()))
+  const after = [0, 1, 2].map((i) => cardPose(i, 3, open(0)))
+  assert.equal(before[0]![1] - after[0]![1], 6)
+  assert.deepEqual(after[0]!.slice(2), [0, 0, 1])
   assert.deepEqual(after.slice(1), before.slice(1))
 })

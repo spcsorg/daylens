@@ -15,7 +15,7 @@ import { label, sessions, sessionsWeek } from '../../app/reader/sessions.ts'
 import { summaryFor } from '../../app/reader/sessionWords.ts'
 import { month as monthView, monthApp } from '../../app/reader/month.ts'
 import { kindOfWork, Projects, projectTitle } from '../../app/reader/work.ts'
-import { withSiteNames } from '../../app/shared/sites.ts'
+import { siteName, withSiteNames } from '../../app/shared/sites.ts'
 import type { DaySessions, SessionDetail, SessionView } from '../../app/shared/sessions.ts'
 import { AgentStore } from '../../capture/agents/store.ts'
 import { handleControl, type ControlReply } from '../../capture/control.ts'
@@ -386,6 +386,19 @@ test('pages opened while Daylens wasn’t running are named by what most of them
   r.close()
 })
 
+test('pages opened while Daylens wasn’t running on one site say how many, and the same again says more', async () => {
+  resetSeq()
+  const r = rig()
+  const visit = (m: number, url: string, title: string) => r.store.insertObservation({ ...page(T0 + m * MIN, url, title), source: 'browser_history', kind: 'visit' })
+  ;['Sourdough basics', 'Rye at home', 'Scoring a loaf'].forEach((t, i) => visit(6 * H + i * 5, `https://www.youtube.com/watch?v=${i}`, `${t} - YouTube`))
+  ;['Shaping rolls', 'Proofing baskets', 'Oven spring'].forEach((t, i) => visit(7 * H + i * 5, `https://www.youtube.com/watch?v=${i + 3}`, `${t} - YouTube`))
+  ;['Home / X', 'Flour news / X', 'Mill talk / X', 'Bakers on X / X'].forEach((t, i) => visit(12 * H + i * 10, `https://x.com/${i}`, t))
+  r.clock.t = T0 + 20 * HOUR
+  const day = await read(r, dayOf)
+  assert.deepEqual(day.sessions.map((s) => s.title), ['Three YouTube videos', 'Three more YouTube videos', 'Four pages on X'])
+  r.close()
+})
+
 test('an open session lists its windows and pages under the work they were for', async () => {
   resetSeq()
   const r = rig()
@@ -752,7 +765,15 @@ test('a page or window is named without its site’s or app’s own name', () =>
   assert.equal(named('Order list - Notes', null, 'Notes'), 'Order list')
   assert.equal(named('Bread – a short history', 'baking.example'), 'Bread – a short history')
   assert.equal(named('Home / X', 'x.com'), 'Home')
-  assert.equal(named('', 'baking.example'), 'baking.example')
+  assert.equal(named('', 'baking.example'), 'Baking')
+  assert.equal(named('baking.example', 'baking.example'), 'Baking', 'a page with no title comes with its address')
+})
+
+test('a site nobody has a name for shows its own name in words, and a known one its known name', () => {
+  assert.deepEqual(
+    ['example-movies.com', 'www.mill_lane.example', 'shop.bakery.co.uk', 'kra.go.ke', 'mill-lane.github.io', 'oven.vercel.app', 'mail.google.com', 'localhost', '127.0.0.1', 'intranet', 'xn--bcher-kva.example'].map((h) => siteName(h)),
+    ['Example Movies', 'Mill Lane', 'Bakery', 'Kra', 'Mill Lane', 'Oven', 'Gmail', 'localhost', '127.0.0.1', 'intranet', 'xn--bcher-kva.example'],
+  )
 })
 
 test('the Apps screen names a page the way a session does', async () => {

@@ -1,6 +1,6 @@
 // The rows that show the record: a week block, an app, a search result, a window or page.
-import { useState, type ReactNode } from 'react'
-import { siteTitle } from '../../../shared/sites.ts'
+import { useState, type ComponentProps, type ReactNode } from 'react'
+import { siteName } from '../../../shared/sites.ts'
 import type { AppTime, DeleteWhat, Source } from '../../../shared/types.ts'
 import { act } from '../lib/api.ts'
 import { Fade } from './Fade.tsx'
@@ -129,6 +129,19 @@ export async function openThing(t: { url: string | null; app_id: string; app_nam
   return null
 }
 
+/** A row that opens in place to the rows under it, as a site opens to its pages. */
+export function OpensTo({ row, children }: { row: ComponentProps<typeof SourceRow>; children: ReactNode }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <>
+      <SourceRow {...row} expands={{ open, toggle: () => setOpen(!open) }} />
+      <div className="source-pages" data-open={open || undefined} inert={!open}>
+        <div>{children}</div>
+      </div>
+    </>
+  )
+}
+
 /** A window or page: opens the thing itself; its menu keeps it out or removes it from the day.
  *  `line` puts where it was beside the title instead of under it, as in an open session. With `expands` it opens in place. */
 export function SourceRow({ s, date, icon, title = s.title, where, line, range, expands }: { s: Source; date: string; icon?: ReactNode; title?: string; where?: string | null; line?: boolean; range?: { from: number; to: number; when: string }; expands?: { open: boolean; toggle: () => void } }) {
@@ -154,7 +167,7 @@ export function SourceRow({ s, date, icon, title = s.title, where, line, range, 
     const r = await act({ a: 'exclude', rule: { match: never.match, value: never.value, label: never.label } })
     toast(r.ok ? { text: `Daylens won’t record ${isPage ? s.site : s.app.name} from now on.` } : { text: errorText(r.error), error: true })
   }
-  const place = where !== undefined ? where : s.kind === 'visit' ? `Opened in ${s.app.name} · ${clock(s.first_ms)}` : `${isPage ? siteTitle(s.site!) : s.app.name} · ${span(s.first_ms, s.last_ms)}`
+  const place = where !== undefined ? where : s.kind === 'visit' ? `Opened in ${s.app.name} · ${clock(s.first_ms)}` : `${isPage ? siteName(s.site!, s.url) : s.app.name} · ${span(s.first_ms, s.last_ms)}`
   return (
     <div className={`source-row${menu ? ' menu-open' : ''}`}>
       <button type="button" className="source-main" aria-expanded={expands?.open} onClick={() => (expands ? expands.toggle() : void open())}>
