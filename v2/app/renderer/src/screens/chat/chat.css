@@ -192,7 +192,7 @@
 }
 
 .chat-hello {
-  font: 600 28px/34px var(--sans);
+  font: var(--page-title);
   letter-spacing: -0.02em;
   text-align: center;
   animation: fade 200ms var(--ease);

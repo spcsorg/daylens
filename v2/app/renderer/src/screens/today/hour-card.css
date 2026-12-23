@@ -79,6 +79,7 @@
   flex: 1;
   min-width: 0;
   font: var(--ent-caption);
+  font-variant-numeric: tabular-nums;
   color: var(--ent-muted);
 }
 
