@@ -55,6 +55,12 @@ export function when(ms: number): string {
   return dateKey(d) === dateKey(new Date()) ? clock(ms) : `${DAYS[d.getDay()]!.slice(0, 3)} ${d.getDate()}, ${clock(ms)}`
 }
 
+/** The chats of a day whose title another has too, which then show their time to be told apart. */
+export function repeated(chats: readonly { id: number; title: string }[]): ReadonlySet<number> {
+  const same = Map.groupBy(chats, (c) => c.title.trim().toLowerCase())
+  return new Set([...same.values()].filter((g) => g.length > 1).flatMap((g) => g.map((c) => c.id)))
+}
+
 const TRUNKS = new Set(['main', 'master', 'develop', 'dev', 'trunk'])
 
 /** A session named for what it is on: its branch as words, else its project. */

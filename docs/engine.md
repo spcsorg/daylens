@@ -74,7 +74,7 @@ Both choices rest on one gold day and are rerun on the next.
 
 ## Using a subscription
 
-Settings › AI offers one choice for Ask and hourly summaries: **Claude**, **ChatGPT**, **Anthropic API key** or **No AI**. In Enterprise the same choice is in Account. Finding a signed-in command does not select it. If a command goes missing or a sign-in expires, Daylens stops writing and reports the problem in Settings. It never switches from a subscription to a paid key on its own. With No AI selected, Ask searches locally and hours stay as facts. A usage limit pauses writing for an hour from the rejection. Corrected hours are never sent for writing.
+Settings › AI offers one choice for Ask and hourly summaries: **Claude**, **ChatGPT**, **Anthropic API key** or **No AI**. In Enterprise the same choice is in Account. Finding a signed-in command does not select it. Until the person chooses, none of them is shown as chosen, No AI included. Chat has its own pick, so choosing No AI is what turns it off. If a command goes missing or a sign-in expires, Daylens stops writing and reports the problem in Settings. It never switches from a subscription to a paid key on its own. With No AI selected, Ask searches locally and hours stay as facts. A usage limit pauses writing for an hour from the rejection. Corrected hours are never sent for writing.
 
 The record goes over stdin, not on the command line. Ask still selects the evidence, checks for deletions and checks each statement before showing it. A finished hour still has to pass validation. Daylens records subscription usage separately, with no API charge. The command handles sign-in. Daylens does not read or copy its credentials or pass along API keys, tokens or provider URLs from the environment.
 

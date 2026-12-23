@@ -11,6 +11,9 @@ export function selectProvider(choice: AiProvider | undefined, signedIn: boolean
   return saved ? 'api' : 'none'
 }
 
+/** The choice as Settings shows it: a key saved before there was a choice counts as one, and nothing else does. */
+export const chosenProvider = (choice: AiProvider | undefined, saved: boolean): AiProvider | null => choice ?? (saved ? 'api' : null)
+
 export function claudeStatus(status: Record<string, unknown>) {
   const signedIn = status.loggedIn === true && status.authMethod === 'claude.ai'
   return { signedIn, plan: signedIn && typeof status.subscriptionType === 'string' ? status.subscriptionType : null }

@@ -2,7 +2,7 @@ process.env.TZ = 'Etc/GMT+5'
 
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { needsYou, sessionTitle, standing, steps } from '../../app/renderer/src/screens/chat/words.ts'
+import { needsYou, repeated, sessionTitle, standing, steps } from '../../app/renderer/src/screens/chat/words.ts'
 
 test('lookups read as what was looked at, those of a kind together, the last one still going', (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-10-16T15:00:00-05:00') })
@@ -13,6 +13,12 @@ test('lookups read as what was looked at, those of a kind together, the last one
   assert.deepEqual(said(false, ['get_hour', { date: '2026-10-16', hour: 9 }], ['get_hour', { date: '2026-10-16', hour: 13 }]), ['Read 2 hours of today'])
   assert.deepEqual(said(true, ['search', { query: 'order form' }], ['search', { query: 'order' }]), ['Searched for “order form”', 'Searching for “order”'])
   assert.deepEqual(said(false, ['get_apps', { app: 'Cursor' }]), ['Added up time in Cursor'])
+})
+
+test('chats of a day with the same question are the ones told apart by time', () => {
+  const chat = (id: number, title: string) => ({ id, title })
+  assert.deepEqual([...repeated([chat(1, 'What did I do today?'), chat(2, 'Hello?'), chat(3, 'what did I do today? ')])], [1, 3])
+  assert.equal(repeated([chat(1, 'One?'), chat(2, 'Two?')]).size, 0)
 })
 
 test('a session is named for its branch, or its project when the branch says nothing', () => {

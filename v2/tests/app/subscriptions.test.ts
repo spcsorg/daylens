@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync 
 import os from 'node:os'
 import path from 'node:path'
 import { cliEnv, findCli, invocation, launchCli } from '../../retrieval/cli.ts'
-import { cancelSignIn, claudeStatus, login, selectProvider, signIn, signingIn, stopServer, subscription } from '../../app/main/subscriptions.ts'
+import { cancelSignIn, chosenProvider, claudeStatus, login, selectProvider, signIn, signingIn, stopServer, subscription } from '../../app/main/subscriptions.ts'
 
 test('a short desktop PATH finds the local install and ignores relative entries', async (t) => {
   const home = mkdtempSync(path.join(os.tmpdir(), 'cli home '))
@@ -51,6 +51,13 @@ test('the installed command receives the schema and empty tool list intact', asy
   child.stdin.end()
   assert.equal((await once(child, 'close'))[0], 0)
   assert.deepEqual(JSON.parse(out), args)
+})
+
+test('No AI is shown as chosen only once it was chosen, so it can always be picked to turn AI off', () => {
+  assert.equal(chosenProvider(undefined, false), null)
+  assert.equal(chosenProvider(undefined, true), 'api')
+  assert.equal(chosenProvider('none', true), 'none')
+  assert.equal(chosenProvider('claude', false), 'claude')
 })
 
 test('only a subscription login counts and no personal account fields are returned', () => {

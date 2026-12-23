@@ -138,12 +138,22 @@
 }
 
 .chat-row-open {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   flex: 1;
   min-width: 0;
   height: 100%;
   padding: 0 10px;
   text-align: left;
   border-radius: inherit;
+}
+
+.chat-row-time {
+  flex: none;
+  margin-left: auto;
+  font: var(--caption);
+  color: var(--text-3);
 }
 
 .chat-row-title {

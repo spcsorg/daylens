@@ -84,6 +84,32 @@ test('an answer can be stopped and asked again, and a limit says when it resets'
   }
 })
 
+test('No AI in Settings turns Chat off, for someone who had only chosen an AI in Chat', async ({}, info) => {
+  const d = await chatting()
+  try {
+    await ask(d, 'What did I do today?')
+    await expect(main(d).getByRole('button', { name: 'Retry', exact: true })).toBeVisible()
+    await screen(d.window, 'Settings')
+    await main(d).getByRole('tab', { name: 'AI', exact: true }).click()
+    const off = main(d).getByRole('radio', { name: 'No AI', exact: true })
+    await expect(off).not.toBeChecked()
+    await off.click()
+    await expect(off).toBeChecked()
+    // Saved once the choices settle, and only then does Chat go quiet.
+    await expect(async () => {
+      await screen(d.window, 'Today')
+      await screen(d.window, 'Chat')
+      await main(d).getByRole('button', { name: 'New chat', exact: true }).click()
+      await expect(main(d).getByRole('heading', { name: 'AI is off in Settings' })).toBeVisible({ timeout: 2000 })
+    }).toPass()
+    await expect(main(d).getByLabel('Ask anything')).toHaveCount(0)
+    await d.window.screenshot({ path: info.outputPath('chat-off.png'), animations: 'disabled' })
+    expect(takeErrors(d)).toEqual([])
+  } finally {
+    await close(d)
+  }
+})
+
 test('Agents lists the sessions that need the person first, with their commits and a pickup note', async ({}, info) => {
   const d = await launch()
   try {

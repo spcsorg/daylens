@@ -1,7 +1,7 @@
 // Chat: conversations with the person's own Claude Code or Codex about their record, and their coding agents' sessions.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { ChatDay } from '../../../../shared/chat.ts'
-import { addDays, dateKey, dayMonth } from '../../lib/format.ts'
+import { addDays, clock, dateKey, dayMonth } from '../../lib/format.ts'
 import { Icon } from '../../ui/Icon.tsx'
 import { SessionCardAt } from '../today/SessionCard.tsx'
 import { Agent, AgentList } from './Agents.tsx'
@@ -10,6 +10,7 @@ import { Composer } from './Composer.tsx'
 import { ChooseAi } from './ChooseAi.tsx'
 import { Thread } from './Thread.tsx'
 import { loadDays, loadHarnesses, open, remove, set, useChat, warm } from './store.ts'
+import { repeated } from './words.ts'
 import './chat.css'
 
 export function Chat({ draft, onMark }: { draft: { text: string; n: number } | null; onMark: (name: string) => void }) {
@@ -121,7 +122,9 @@ function Chats({ days, open: current, answering }: { days: ChatDay[]; open: numb
   const [asking, setAsking] = useState<number | null>(null)
   return (
     <div className="chat-list">
-      {days.map(({ day, chats }) => (
+      {days.map(({ day, chats }) => {
+        const alike = repeated(chats)
+        return (
         <section key={day} aria-label={heading(day)}>
           <h2 className="chat-day">{heading(day)}</h2>
           {chats.map((c) =>
@@ -157,6 +160,7 @@ function Chats({ days, open: current, answering }: { days: ChatDay[]; open: numb
               <div key={c.id} className="chat-row" data-chat={c.id} data-current={current === c.id || undefined}>
                 <button type="button" className="chat-row-open" title={c.title} aria-current={current === c.id || undefined} onClick={() => void open(c.id)}>
                   <span className="chat-row-title">{c.title}</span>
+                  {alike.has(c.id) && <span className="chat-row-time">{clock(c.updated_ms)}</span>}
                 </button>
                 {answering.has(c.id) && <span className="chat-dot" role="img" aria-label="Being answered" />}
                 <button type="button" className="chat-icon-btn chat-row-trash" title="Delete" aria-label={`Delete ${c.title}`} onClick={() => setAsking(c.id)}>
@@ -166,7 +170,8 @@ function Chats({ days, open: current, answering }: { days: ChatDay[]; open: numb
             ),
           )}
         </section>
-      ))}
+        )
+      })}
     </div>
   )
 }
