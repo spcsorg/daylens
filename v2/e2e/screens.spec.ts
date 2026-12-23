@@ -325,6 +325,28 @@ for (const f of fixtures.settings)
     await shows(main(window), f.expect)
   })
 
+test('Settings: sections are a list beside one pane, whose controls share its right edge at one height', async ({ daylens, window }) => {
+  // The fixtures' height fits every CI screen.
+  await sized(daylens, { width: 1200, height: fixtures.window.height })
+  await screen(window, 'Settings')
+  await expect(main(window).getByRole('tablist', { name: 'Settings' })).toHaveAttribute('aria-orientation', 'vertical')
+  for (const f of fixtures.settings) {
+    await main(window).getByRole('tab', { name: f.tab, exact: true }).click()
+    await shows(main(window), f.expect)
+    await expect(main(window).getByRole('heading', { level: 1 })).toHaveText(f.tab)
+    const column = main(window).locator('.settings-stack')
+    const [box, pane] = await Promise.all([column.boundingBox(), main(window).locator('.settings-pane').boundingBox()])
+    expect(box!.width).toBeLessThanOrEqual(720)
+    expect(box!.x - pane!.x).toBe(32)
+    if (f.tab === 'General') continue
+    await expect(column.locator('.settings-row .btn').first()).toBeVisible()
+    const buttons = await column.locator('.settings-row .btn').evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(); return { h: r.height, right: Math.round(r.right) } }))
+    expect(new Set(buttons.map((b) => b.h))).toEqual(new Set([24]))
+    expect(new Set(buttons.map((b) => b.right)).size).toBe(1)
+  }
+  await sized(daylens)
+})
+
 test('Settings: Copy setup confirms by turning its icon into a check, with no toast', async ({ window }) => {
   await screen(window, 'Settings')
   await main(window).getByRole('tab', { name: 'Assistants', exact: true }).click()

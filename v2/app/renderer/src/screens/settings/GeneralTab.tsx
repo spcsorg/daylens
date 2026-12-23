@@ -12,7 +12,7 @@ export function GeneralTab({ shell }: { shell: ShellState | null }) {
   if (!shell) return null
   return (
     <>
-      <Section title="Startup">
+      <Section>
         {typeof shell.login_item !== 'boolean' ? (
           <Row label="Open at login" detail={shell.login_item === 'approval' ? LOGIN_ITEM_OFF : undefined}>
             <Button
@@ -36,8 +36,7 @@ export function GeneralTab({ shell }: { shell: ShellState | null }) {
             />
           </Row>
         )}
-      </Section>
-      <Section title="Appearance">
+        <Row label="Appearance">
         <div className="appearance" role="group" aria-label="Appearance">
           {APPEARANCE.map((o) => (
             <button
@@ -58,6 +57,7 @@ export function GeneralTab({ shell }: { shell: ShellState | null }) {
             </button>
           ))}
         </div>
+        </Row>
       </Section>
     </>
   )

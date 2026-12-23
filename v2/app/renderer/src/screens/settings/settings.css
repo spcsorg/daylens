@@ -1,66 +1,115 @@
-/* Settings: tabs across the top, rows of settings under them. No title; the tab row says where you are. */
-.settings-header {
-  padding-bottom: 0;
-  border-bottom: 1px solid var(--line);
-  margin-bottom: var(--space-12);
-}
-
-.settings-tabs {
-  position: relative;
+/* Settings, drawn as System Settings: a list of sections with a coloured tile each on the left, and the chosen
+   section's pane on the right with its title and grouped rows. Every control sits on the right edge at one height. */
+.settings {
+  flex: 1;
+  min-height: 0;
   display: flex;
-  gap: var(--space-24);
 }
 
-/* One underline that slides to the chosen tab instead of jumping. */
-.settings-tab-line {
-  position: absolute;
-  left: 0;
-  bottom: -1px;
-  height: 2px;
-  border-radius: 1px;
-  background: var(--text);
-  transition:
-    transform 220ms var(--ease),
-    width 220ms var(--ease);
+.settings-nav {
+  flex: none;
+  width: 212px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-20) var(--space-12);
+  border-right: 1px solid var(--line);
+  background: var(--settings-nav);
 }
 
-.settings-tabs button {
-  height: 36px;
+.settings-nav button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 32px;
+  padding: 0 var(--space-8);
+  border-radius: 7px;
   font: var(--label-regular);
-  color: var(--text-2);
-  transition: color var(--quick) var(--ease);
+  color: var(--text);
+  text-align: left;
+  transition: background-color var(--quick) var(--ease);
 }
 
-.settings-tabs button:hover {
-  color: var(--text);
+.settings-nav button:hover {
+  background: var(--bg-hover);
 }
 
-.settings-tabs button[aria-selected='true'] {
-  color: var(--text);
+.settings-nav button[aria-selected='true'] {
+  background: var(--settings-accent);
+  color: #ffffff;
+}
+
+/* The blue Recording tile would melt into the blue selection without its own edge. */
+.settings-nav button[aria-selected='true'] .settings-tile {
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 0.45);
+}
+
+/* The section's tile: a white glyph on its own colour, as System Settings marks each pane. */
+.settings-tile {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  color: #ffffff;
+  box-shadow: inset 0 0 0 0.5px rgb(0 0 0 / 0.12);
+}
+
+.settings-tile.recording {
+  background: linear-gradient(#5b8ff5, #3a6fe0);
+}
+
+.settings-tile.general {
+  background: linear-gradient(#9a9fa6, #7d828a);
+}
+
+.settings-tile.assistants {
+  background: linear-gradient(#a07cf7, #8158e8);
+}
+
+.settings-tile.ai {
+  background: linear-gradient(#f7a541, #ec8a1c);
+}
+
+.settings-pane.scroll {
+  padding: 0 var(--space-32) var(--space-48);
+  background: var(--settings-pane);
+  /* Panes with and without a scrollbar keep their rows in the same place. */
+  scrollbar-gutter: stable;
 }
 
 .settings-stack {
   display: flex;
   flex-direction: column;
   gap: var(--space-24);
-  max-width: 640px;
-  /* A new tab crossfades in; its rows don't move. */
+  width: 100%;
+  max-width: 720px;
+  padding-top: var(--space-24);
+  /* A new pane crossfades in; its rows don't move. */
   animation: fade 120ms var(--ease);
+}
+
+.settings-title {
+  font: 600 22px/28px var(--sans);
+  letter-spacing: -0.02em;
+  margin: 0 0 calc(-1 * var(--space-4));
 }
 
 .settings-heading {
   font: var(--label);
-  color: var(--text-2);
-  margin: 0 0 var(--space-8) var(--space-4);
+  color: var(--text);
+  margin: 0 0 var(--space-6) var(--space-16);
 }
 
-/* Settings that belong together sit on one card, so a tab reads as a few things, not a wall of rows. */
+/* Settings that belong together sit on one card, so a pane reads as a few things, not a wall of rows. */
 .settings-group,
 .settings-card {
-  background: var(--bg-subtle);
+  background: var(--settings-card);
   border: 1px solid var(--line);
-  border-radius: 12px;
-  padding: 0 var(--space-20);
+  border-radius: var(--radius-md);
+  padding: 0 var(--space-12);
+  box-shadow: var(--settings-card-lift);
 }
 
 .settings-group > .settings-row:last-child,
@@ -71,9 +120,9 @@
 .settings-row {
   display: flex;
   align-items: center;
-  gap: var(--space-24);
-  min-height: 68px;
-  padding: 14px 0;
+  gap: var(--space-12);
+  min-height: 44px;
+  padding: var(--space-8) var(--space-2);
   border-bottom: 1px solid var(--line);
 }
 
@@ -86,21 +135,162 @@
 }
 
 .settings-row-label {
-  font: var(--body-strong);
+  font: var(--label-regular);
+  color: var(--text);
+}
+
+.settings {
+  --settings-nav: #eef0f3;
+  --settings-pane: #f7f8fa;
+  --settings-card-lift: 0 1px 2px rgb(0 0 0 / 0.06);
+  --settings-accent: #437cef;
+  --settings-card: #ffffff;
+  --settings-button: #ffffff;
+  --settings-button-edge: 0 0 0 0.5px rgb(0 0 0 / 0.16), 0 1px 1px rgb(0 0 0 / 0.06);
+}
+
+:root[data-theme='dark'] .settings {
+  --settings-nav: var(--bg-sidebar);
+  --settings-pane: var(--bg-window);
+  --settings-card-lift: 0 1px 2px rgb(0 0 0 / 0.3);
+  --settings-card: var(--bg-raised);
+  --settings-button: #33373d;
+  --settings-button-edge: 0 0 0 0.5px rgb(255 255 255 / 0.1), 0 1px 1px rgb(0 0 0 / 0.3);
 }
 
 .settings-row-detail {
   font: var(--caption);
+  color: var(--text-3);
+}
+
+/* A state, read on the right where a control would sit. */
+.settings-row-value {
+  flex: none;
+  max-width: 50%;
+  font: var(--label-regular);
+  color: var(--text-3);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Every control on the right is one height and shape, as macOS draws push buttons in a settings list. */
+.settings-stack .settings-row .btn.small {
+  height: 24px;
+  min-width: 64px;
+  padding: 0 var(--space-12);
+  border-radius: 6px;
+  font: var(--label-regular);
+  background: var(--settings-button);
+  box-shadow: var(--settings-button-edge);
+}
+
+.settings-stack .settings-row .btn.small:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--settings-button) 92%, var(--text));
+}
+
+.settings-stack .settings-row .btn.primary.small {
+  background: var(--btn-primary);
+  color: var(--on-primary);
+}
+
+/* A choice that opens a menu says so, as a macOS pop-up button does. */
+.settings-stack .settings-popup.btn.small {
+  padding-right: var(--space-8);
+  gap: var(--space-6);
+}
+
+/* Connect and Disconnect hold one width, so the column of buttons doesn't jag as states change. */
+.settings-stack .settings-connect.btn.small {
+  min-width: 92px;
+}
+
+/* The last row of a card: add an app or site, drawn as a row. */
+.settings-add {
+  width: 100%;
+  justify-content: flex-start;
+  gap: var(--space-8);
+  min-height: 44px;
+  font: var(--label-regular);
+  color: var(--primary);
+  border-top: 1px solid var(--line);
+  border-bottom: 0;
+}
+
+/* A log, folded into one quiet row that opens in place. */
+.settings-group > .settings-disclosure:not(:last-child) {
+  border-bottom: 1px solid var(--line);
+}
+
+.settings-disclosure-text {
+  margin: 0;
+  padding: 0 var(--space-2) var(--space-12);
+  font: var(--caption);
   color: var(--text-2);
+}
+
+.settings-disclosure-row {
+  width: 100%;
+  text-align: left;
+  border-bottom: 0;
+}
+
+.settings-disclosure-row .settings-row-label {
+  flex: 1;
+}
+
+.settings-disclosure-row:hover .settings-row-label {
+  color: var(--text);
+}
+
+.settings-chevron {
+  flex: none;
+  color: var(--text-3);
+  transition: transform 200ms var(--ease);
+}
+
+.settings-disclosure[data-open='true'] .settings-chevron {
+  transform: rotate(90deg);
+}
+
+/* Closed, the log is hidden once it has folded, so its rows are neither seen nor read out. */
+.settings-disclosure-body {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    grid-template-rows 220ms var(--ease),
+    opacity 160ms var(--ease),
+    visibility 0s 220ms;
+}
+
+.settings-disclosure[data-open='true'] .settings-disclosure-body {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  visibility: visible;
+  transition-delay: 0s;
+}
+
+.settings-disclosure-body > div {
+  overflow: hidden;
+}
+
+.settings-disclosure-body .settings-row {
+  min-height: 0;
+  padding: var(--space-8) var(--space-2);
+  border-bottom: 0;
+  border-top: 1px solid var(--line);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .settings-chevron,
+  .settings-disclosure-body {
+    transition: none;
+  }
 }
 
 .settings-anchor {
   position: relative;
-}
-
-.settings-add {
-  padding: var(--space-8) 0;
-  margin-left: calc(-1 * var(--space-16));
 }
 
 .settings-adding {
@@ -156,30 +346,32 @@
 
 /* Appearance: a small picture of the window in each look. */
 .appearance {
-  display: flex;
-  gap: var(--space-16);
-  padding: var(--space-16) 0;
+  display: grid;
+  grid-template-columns: repeat(3, 80px);
+  justify-items: center;
+  gap: var(--space-12);
+  padding: var(--space-4) 0;
 }
 
 .appearance-option {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: var(--space-8);
-  font: var(--label-regular);
+  gap: var(--space-6);
+  font: var(--caption);
   color: var(--text-2);
 }
 
 .appearance-option[aria-pressed='true'] {
   color: var(--text);
-  font: var(--label);
+  font: var(--caption-strong);
 }
 
 .appearance-thumb {
   position: relative;
-  width: 120px;
-  height: 80px;
-  border-radius: 10px;
+  width: 72px;
+  height: 48px;
+  border-radius: 7px;
   overflow: hidden;
   box-shadow: 0 0 0 1px var(--line);
   transition: box-shadow var(--quick) var(--ease);
@@ -191,8 +383,13 @@
 
 .appearance-option[aria-pressed='true'] .appearance-thumb {
   box-shadow:
-    0 0 0 3px var(--bg-subtle),
-    0 0 0 5px var(--text);
+    0 0 0 2px var(--settings-card),
+    0 0 0 4px var(--settings-accent);
+}
+
+/* The off switch keeps a light knob in Dark, so it never reads as disabled. */
+:root[data-theme='dark'] .settings .toggle::after {
+  background: #d5d7da;
 }
 
 .mini {
@@ -214,18 +411,18 @@
   flex: 1;
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 12px 10px;
+  gap: 4px;
+  padding: 8px 6px;
 }
 
 .mini-main > span {
-  height: 6px;
-  border-radius: 3px;
+  height: 4px;
+  border-radius: 2px;
 }
 
 .mini-main > span:first-child {
   width: 70%;
-  height: 9px;
+  height: 6px;
 }
 
 .mini-main > span:nth-child(3) {
