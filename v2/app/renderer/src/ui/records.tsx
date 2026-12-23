@@ -1,6 +1,6 @@
 // The rows that show the record: a week block, an app, a search result, a window or page.
 import { useState, type ReactNode } from 'react'
-import { siteTitle } from '../../../shared/sites.ts'
+import { siteName } from '../../../shared/sites.ts'
 import type { AppTime, DeleteWhat, Source } from '../../../shared/types.ts'
 import { act } from '../lib/api.ts'
 import { Fade } from './Fade.tsx'
@@ -154,7 +154,7 @@ export function SourceRow({ s, date, icon, title = s.title, where, line, range, 
     const r = await act({ a: 'exclude', rule: { match: never.match, value: never.value, label: never.label } })
     toast(r.ok ? { text: `Daylens won’t record ${isPage ? s.site : s.app.name} from now on.` } : { text: errorText(r.error), error: true })
   }
-  const place = where !== undefined ? where : s.kind === 'visit' ? `Opened in ${s.app.name} · ${clock(s.first_ms)}` : `${isPage ? siteTitle(s.site!) : s.app.name} · ${span(s.first_ms, s.last_ms)}`
+  const place = where !== undefined ? where : s.kind === 'visit' ? `Opened in ${s.app.name} · ${clock(s.first_ms)}` : `${isPage ? siteName(s.site!) : s.app.name} · ${span(s.first_ms, s.last_ms)}`
   return (
     <div className={`source-row${menu ? ' menu-open' : ''}`}>
       <button type="button" className="source-main" aria-expanded={expands?.open} onClick={() => (expands ? expands.toggle() : void open())}>
