@@ -126,7 +126,7 @@ test('onboarding, a first hour, an edit, Ask and Search', async ({}, info) => {
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
   const main = page.getByRole('main')
-  await shows(main, ['Your day so far', 'Summaries and Chat'])
+  await shows(main, ['Choose an AI', 'Claude Code', 'Codex'])
   await page.screenshot({ path: info.outputPath('onboarding.png') })
   await main.getByRole('button', { name: 'Open Today', exact: true }).click()
   await screen(page, 'Today')

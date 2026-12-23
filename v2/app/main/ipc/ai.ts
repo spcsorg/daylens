@@ -6,7 +6,7 @@ import { MessageChannelMain, safeStorage } from 'electron'
 import path from 'node:path'
 import { checkKey } from '../../../engine/backends.ts'
 import { keyStore, KeyStoreError, type PatientKeyStore } from '../../../retrieval/apiKey.ts'
-import { keyCheckFailure, type AiAction, type AiProvider, type AiProviders, type AiStatus, type ProviderProblem } from '../../shared/ai.ts'
+import { keyCheckFailure, type AiAction, type AiProvider, type AiProviders, type ProviderProblem } from '../../shared/ai.ts'
 import { serveCodex } from '../../../retrieval/codexPort.ts'
 import type { CodexServer } from '../../../retrieval/codex.ts'
 import { cancelSignIn, chosenProvider, selectProvider, signIn, signingIn, stopServer, subscription } from '../subscriptions.ts'
@@ -137,7 +137,6 @@ export const ai: ActionHandlers<AiAction> = {
     await changed(verified)
     return { ok: true }
   },
-  ai_status: async () => ({ ok: true, result: { saved: keys().saved() } satisfies AiStatus }),
   ai_key_save: async (_ctx, a) => {
     const key = a.key.trim()
     if (!key) return { ok: false, error: 'Paste your Anthropic API key first.' }

@@ -121,7 +121,6 @@
   --sans: Geist, -apple-system, BlinkMacSystemFont, 'Segoe UI', Ubuntu, sans-serif;
   --serif: 'Hedvig Letters Serif', Georgia, serif;
   --display-xl: 400 60px/64px var(--serif);
-  --display: 400 40px/46px var(--serif);
   --title-serif: 400 28px/34px var(--serif);
   --lede-serif: 400 20px/28px var(--serif);
   --page-title: 600 28px/34px var(--sans);

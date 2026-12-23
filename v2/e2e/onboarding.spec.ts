@@ -1,11 +1,12 @@
 // A first run on an empty record: onboarding from the window-title permission to Today, remembered on disk.
 import { test, expect } from '@playwright/test'
-import { readFileSync } from 'node:fs'
+import { readFileSync, rmSync } from 'node:fs'
 import path from 'node:path'
 import { close, launch, screen, shows, sized, takeErrors } from './daylens.ts'
+import { fakeClaude } from './fakeClaude.ts'
 import fixtures from './fixtures.json' with { type: 'json' }
 
-test('onboarding: the permission, the day so far, then Today', async () => {
+test('onboarding: the permission, an AI if they want one, then Today', async () => {
   const d = await launch({ world: 'empty', onboarded: false })
   try {
     await sized(d)
@@ -16,11 +17,57 @@ test('onboarding: the permission, the day so far, then Today', async () => {
     expect(await frame()).toBe('#FFFFFF')
     await shows(main, f.permission)
     await main.getByRole('button', { name: 'Continue', exact: true }).click()
-    await shows(main, f.morning)
-    await main.getByRole('button', { name: 'Open Today', exact: true }).click()
+    await shows(main, f.ai)
+    for (const gone of ['Your day so far', 'API key']) await expect(main).not.toContainText(gone)
+    // With no AI chosen, and Return alone.
+    await d.window.keyboard.press('Enter')
     await expect(main.getByRole('heading', { level: 1 })).toHaveText(fixtures.today[0]!.title)
     expect(await frame()).toBe('#F4F5F7')
     expect((JSON.parse(readFileSync(path.join(d.world.shell, 'shell.json'), 'utf8')) as { onboarded: boolean }).onboarded).toBe(true)
+    expect(takeErrors(d)).toEqual([])
+  } finally {
+    await close(d)
+  }
+})
+
+test('onboarding: the AI chosen is the one Chat asks, and hours still aren’t sent to one', async ({}, info) => {
+  const d = await launch({ world: 'empty', onboarded: false }, fakeClaude)
+  try {
+    await sized(d)
+    const main = d.window.getByRole('main')
+    await main.getByRole('button', { name: 'Continue', exact: true }).click()
+    await main.getByRole('button', { name: 'Use Claude Code' }).click()
+    await expect(main.getByRole('img', { name: 'Claude Code is chosen' })).toBeVisible()
+    await expect(main.getByRole('button', { name: 'Use Claude Code' })).toHaveCount(0)
+    await expect(main.getByRole('button', { name: 'Open Today', exact: true })).toBeFocused()
+    await d.window.screenshot({ path: info.outputPath('onboarding-ai-chosen.png'), animations: 'disabled' })
+    await d.window.keyboard.press('Enter')
+    await expect(main.getByRole('heading', { level: 1 })).toHaveText(fixtures.today[0]!.title)
+    await screen(d.window, 'Chat')
+    await expect(main.getByLabel('Ask anything')).toBeVisible()
+    expect(JSON.parse(readFileSync(path.join(d.world.shell, 'shell.json'), 'utf8'))).not.toHaveProperty('aiProvider')
+    expect(takeErrors(d)).toEqual([])
+  } finally {
+    await close(d)
+  }
+})
+
+test('onboarding: an AI installed meanwhile is there on coming back, and Return still goes on after a click', async () => {
+  const d = await launch({ world: 'empty', onboarded: false }, (w) => {
+    fakeClaude(w)
+    rmSync(path.join(w.home, '.local', 'bin'), { recursive: true })
+  })
+  try {
+    const main = d.window.getByRole('main')
+    await main.getByRole('button', { name: 'Continue', exact: true }).click()
+    await expect(main.getByRole('button', { name: /^(Install|Sign in to) Claude Code$/ })).toBeVisible()
+    fakeClaude(d.world)
+    await d.window.evaluate(() => void window.dispatchEvent(new Event('focus')))
+    await expect(main.getByRole('button', { name: 'Use Claude Code' })).toBeVisible()
+    await d.app.evaluate(({ shell }) => { shell.openExternal = async () => {} })
+    await main.getByRole('button', { name: 'Privacy policy', exact: true }).click()
+    await d.window.keyboard.press('Enter')
+    await expect(main.getByRole('heading', { level: 1 })).toHaveText(fixtures.today[0]!.title)
     expect(takeErrors(d)).toEqual([])
   } finally {
     await close(d)
@@ -80,20 +127,20 @@ test('onboarding: a failed finish keeps the Wayland step open and shows an error
   }
 })
 
-test('onboarding: a failed finish keeps the day so far open and shows an error', async () => {
+test('onboarding: a failed finish keeps the choice of AI open and shows an error', async () => {
   const d = await launch({ world: 'empty', onboarded: false })
   try {
     const main = d.window.getByRole('main')
     await shows(main, fixtures.onboarding.permission)
     await main.getByRole('button', { name: 'Continue', exact: true }).click()
-    await shows(main, fixtures.onboarding.morning)
+    await shows(main, fixtures.onboarding.ai)
     await d.app.evaluate(({ ipcMain }) => {
       ipcMain.removeHandler('action')
       ipcMain.handle('action', async () => ({ ok: false, error: 'save_failed' }))
     })
     await main.getByRole('button', { name: 'Open Today', exact: true }).click()
     await expect(d.window.getByText('That didn’t work. Try again.', { exact: true })).toBeVisible()
-    await shows(main, fixtures.onboarding.morning)
+    await shows(main, fixtures.onboarding.ai)
     expect(takeErrors(d)).toEqual([])
   } finally {
     await close(d)
@@ -177,7 +224,7 @@ test('onboarding: after opening System Settings, a denied permission says how to
       })
     })
     const main = d.window.getByRole('main')
-    await shows(main, ['Let Daylens see your windows', 'Waiting for you'])
+    await shows(main, fixtures.onboarding.permission)
     await main.getByRole('button', { name: 'Open System Settings', exact: true }).click()
     expect(await d.app.evaluate(() => (globalThis as { e2eOpened?: number }).e2eOpened)).toBe(1)
     await shows(d.window.locator('body'), fixtures.onboarding.recovery)

@@ -970,6 +970,23 @@
   margin-bottom: 12px;
 }
 
+.chat-choice {
+  transition: border-color 120ms var(--ease);
+}
+
+.chat-choice .btn {
+  border-radius: 8px;
+}
+
+.chat-choice[data-chosen] {
+  border-color: var(--text);
+}
+
+.chat-choice-mark {
+  display: flex;
+  padding: 0 6px;
+}
+
 /* --- agents --- */
 
 .chat-agent {

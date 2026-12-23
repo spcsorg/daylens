@@ -1,4 +1,4 @@
-/* The key form, shared by Settings › AI, Ask and onboarding. */
+/* The key form, shared by Settings › AI and Ask. */
 .key-form {
   display: flex;
   flex-direction: column;

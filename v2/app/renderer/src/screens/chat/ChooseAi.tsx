@@ -1,7 +1,8 @@
 import { useState } from 'react'
-import type { ChatHarness } from '../../../../shared/chat.ts'
+import type { ChatHarness, Harness } from '../../../../shared/chat.ts'
 import { act } from '../../lib/api.ts'
 import { Button } from '../../ui/controls.tsx'
+import { Icon } from '../../ui/Icon.tsx'
 import { useToast } from '../../ui/overlays.tsx'
 import { Logo } from './icons.tsx'
 import { choose, firstOf, loadHarnesses, useChat } from './store.ts'
@@ -24,22 +25,39 @@ export function Fix({ h, kind = 'secondary', onReady }: { h: Pick<ChatHarness, '
   return <Button kind={kind} loading={busy} aria-label={`Sign in to ${NAME[h.id]}`} onClick={() => void signIn()}>Sign in</Button>
 }
 
+/** An AI and what can be done with it; until `h` is known, that it is being looked for. */
+export function AiRow({ id, h, chosen = false, onUse }: { id: Harness; h?: ChatHarness; chosen?: boolean; onUse: (h: ChatHarness) => void }) {
+  return (
+    <div className="chat-card chat-choice" data-chosen={chosen || undefined}>
+      <Logo of={id} size={24} />
+      <span className="chat-card-text">
+        <span className="chat-card-title">{NAME[id]}</span>
+        {(h?.state === 'not_isolated' || h?.state === 'failed') && <span className="chat-card-detail">{h.state === 'failed' ? 'It couldn’t start' : problem({ harness: id, state: h.state } as never)}</span>}
+      </span>
+      {!h ? (
+        <span className="chat-choice-mark" role="img" aria-label={`Looking for ${NAME[id]}`}>
+          <Icon name="spinner" className="spin" />
+        </span>
+      ) : chosen ? (
+        <span className="chat-choice-mark" role="img" aria-label={`${NAME[id]} is chosen`}>
+          <Icon name="check" />
+        </span>
+      ) : h.state === 'ready' ? (
+        <Button aria-label={`Use ${NAME[id]}`} onClick={() => onUse(h)}>Use</Button>
+      ) : (
+        <Fix h={h} />
+      )}
+    </div>
+  )
+}
+
 export function ChooseAi() {
   const { harnesses } = useChat()
   if (harnesses?.every((h) => h.state === 'off')) return <h1 className="chat-hello">AI is off in Settings</h1>
   return (
     <div className="chat-choose">
       <h1 className="chat-hello">Choose an AI</h1>
-      {harnesses?.map((h) => (
-        <div key={h.id} className="chat-card chat-choice">
-          <Logo of={h.id} size={24} />
-          <span className="chat-card-text">
-            <span className="chat-card-title">{NAME[h.id]}</span>
-            {(h.state === 'not_isolated' || h.state === 'failed') && <span className="chat-card-detail">{h.state === 'failed' ? 'It couldn’t start' : problem({ harness: h.id, state: h.state } as never)}</span>}
-          </span>
-          {h.state === 'ready' ? <Button aria-label={`Use ${NAME[h.id]}`} onClick={() => choose(firstOf(h))}>Use</Button> : <Fix h={h} />}
-        </div>
-      ))}
+      {harnesses?.map((h) => <AiRow key={h.id} id={h.id} h={h} onUse={(h) => choose(firstOf(h))} />)}
     </div>
   )
 }

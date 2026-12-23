@@ -35,15 +35,11 @@ export type AiProviders = Record<Subscription, ProviderStatus> & {
 }
 
 export type AiAction =
-  | { a: 'ai_status' } | { a: 'ai_key_save'; key: string } | { a: 'ai_key_test' } | { a: 'ai_key_clear' }
+  | { a: 'ai_key_save'; key: string } | { a: 'ai_key_test' } | { a: 'ai_key_clear' }
   | { a: 'ai_providers' }
   | { a: 'ai_login'; provider: Subscription }
   | { a: 'ai_login_cancel'; provider: Subscription }
   | { a: 'ai_select'; provider: AiProvider }
-
-export interface AiStatus {
-  saved: boolean
-}
 
 const OFFLINE = 'You’re offline. Connect to the internet and try again.'
 const UNREACHABLE = 'Couldn’t reach Anthropic. Check your connection and try again.'
