@@ -10,7 +10,16 @@
       "back": 0,
       "title": "Tuesday, 4 March",
       "expect": ["Hacker News and Stripe’s pricing docs", "Answered the Thursday review notes", "Spring pricing memo and Q2 numbers", "Your computer was asleep", "Sent invoice 1042, then back on the memo", "Pricing review with Dana"],
-      "sessions": ["7h 29m", "Hacker News and Stripe’s pricing docs", "7:40 AM – 8:30 AM", "Answered the Thursday review notes", "9 AM – 11 AM · 2h", "Sent invoice 1042, then back on the memo", "Pricing tiers draft", "2 PM – 2:25 PM · 25m", "Drafted the pricing tiers", "Pricing review with Dana", "3 PM – 3:45 PM · 45m", "Now"]
+      "sessions": ["Hacker News and Stripe’s pricing docs", "7:40 AM – 8:30 AM", "Answered the Thursday review notes", "9 AM – 11 AM · 2h", "Sent invoice 1042, then back on the memo", "Pricing tiers draft", "2 PM – 2:25 PM · 25m", "Drafted the pricing tiers", "Pricing review with Dana", "3 PM – 3:45 PM · 45m", "Now"]
+    },
+    {
+      "name": "yesterday",
+      "scope": "Day",
+      "back": 1,
+      "title": "Monday, 3 March",
+      "total": "8h",
+      "expect": [],
+      "sessions": ["Weekly standup and notes", "9 AM – 10 AM · 1h", "Spring pricing memo", "10 AM – 12 PM · 2h", "Pricing tiers component", "2 PM – 3 PM · 1h"]
     },
     {
       "name": "last week",
