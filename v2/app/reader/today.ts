@@ -1,4 +1,4 @@
-// Today's reads: an open hour, where you left off, the week and the month.
+// Today's reads: an open hour, what Search calls Recent, the week and the month.
 import type { Source } from '../shared/types.ts'
 import { isCall, type DayPiece, type HourDetail, type MonthApp, type MonthView, type TodayQuery, type WeekBlock, type WeekView } from '../shared/today.ts'
 import { HOUR_MS, dateOf, factsTitle, hourStarts, startOf, type Handlers, type Reader, type Span } from './queries.ts'
