@@ -116,9 +116,10 @@ fi
       await expect(p.getByRole('main').getByText('Notion', { exact: true }).last()).toBeVisible()
       await expect(p.getByRole('main')).toContainText(fixtures.hour.open)
       await p.getByText(fixtures.hour.open, { exact: true }).click()
-      const hour = enterprise ? p.getByRole('dialog', { name: fixtures.hour.open }) : p.locator('.hour-sheet')
-      await shows(hour, fixtures.hour.expect.slice(0, 1))
+      const hour = enterprise ? p.getByRole('dialog', { name: fixtures.hour.open }) : p.locator('.session-card')
+      await shows(hour, (enterprise ? fixtures.hour.expect : fixtures.hour.session).slice(0, 1))
       await p.keyboard.press('Escape')
+      await expect(hour).toHaveCount(0)
 
       if (enterprise) await p.getByRole('banner').getByRole('button', { name: 'Ask Daylens', exact: true }).click()
       else await screen(p, 'Chat')

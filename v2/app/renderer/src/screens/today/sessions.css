@@ -202,6 +202,8 @@
   position: fixed;
   inset: 0;
   z-index: 20;
+  display: grid;
+  place-items: center;
   -webkit-app-region: no-drag;
 }
 
@@ -217,14 +219,12 @@
 }
 
 .session-card {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  transform: translate(-50%, -50%);
+  position: relative;
   display: flex;
   flex-direction: column;
   width: min(600px, calc(100vw - 48px));
   max-height: calc(100vh - 96px);
+  box-sizing: border-box;
   overflow: hidden;
   border-radius: var(--radius-lg);
   background: var(--bg-float);
@@ -321,6 +321,20 @@
 .session-inside .source-more:focus-within {
   width: auto;
   overflow: visible;
+}
+
+/* The card scrolls and clips, so a row's menu is placed on the window beside its button, above it where there's no room. */
+.session-inside .menu-open .source-more {
+  anchor-name: --row-menu;
+}
+
+.session-inside .popover {
+  position: fixed;
+  position-anchor: --row-menu;
+  inset: auto !important;
+  position-area: bottom span-left;
+  position-try-fallbacks: flip-block;
+  margin: 4px 0;
 }
 
 .source-text.line {

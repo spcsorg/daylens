@@ -98,6 +98,17 @@ test('a few minutes on something else stay inside the session; turning to anothe
   r.close()
 })
 
+test('reading between two spells of the same work is part of it', async () => {
+  resetSeq()
+  const r = rig()
+  projects(r, ['bakery-orders'])
+  work(r, 9 * H, [[cursor, 'route.ts — bakery-orders', 40], [notes, 'Van sizes', 20], [cursor, 'route.ts — bakery-orders', 30]])
+  r.clock.t = T0 + 16 * HOUR
+  const day = await read(r, dayOf)
+  assert.deepEqual(day.sessions.map((s) => [at(s.start_ms), at(s.end_ms)]), [[540, 630]])
+  r.close()
+})
+
 test('a session has the words of the hour it filled most, and a person’s own words before any', async () => {
   resetSeq()
   const r = rig()
@@ -135,8 +146,8 @@ test('an open session lists its windows and pages under the work they were for',
   resetSeq()
   const r = rig()
   projects(r, ['bakery-orders'])
-  work(r, 9 * H, [[cursor, 'route.ts — bakery-orders', 40], [mail, 'Supplier price change', 5], [chrome, 'Flour prices – Google Docs', 8]])
-  r.store.insertObservation(page(T0 + 9 * HOUR + 45 * MIN, 'https://docs.google.com/document/d/flour', 'Flour prices – Google Docs'))
+  work(r, 9 * H, [[cursor, 'route.ts — bakery-orders', 40], [mail, 'Supplier price change', 6], [chrome, 'Flour prices – Google Docs', 8]])
+  r.store.insertObservation(page(T0 + 9 * HOUR + 46 * MIN, 'https://docs.google.com/document/d/flour', 'Flour prices – Google Docs'))
   r.clock.t = T0 + 16 * HOUR
   const [s, groups] = await read(r, (reader) => {
     const s = dayOf(reader).sessions[0]!
@@ -144,7 +155,7 @@ test('an open session lists its windows and pages under the work they were for',
   })
   assert.deepEqual(groups.map((g) => [g.name, Math.round(g.ms / MIN), g.items.map((x) => [x.label, x.site])]), [
     ['Bakery orders', 48, [['route.ts — bakery-orders', null], ['Flour prices', 'docs.google.com']]],
-    ['Email and messages', 5, [['Supplier price change', null]]],
+    ['Email and messages', 6, [['Supplier price change', null]]],
   ])
   assert.deepEqual(groups.map((g) => [g.key, g.color]), s.work.map((w) => [w.key, w.color]))
   r.close()

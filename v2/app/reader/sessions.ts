@@ -7,7 +7,8 @@ import { KINDS, kindOfWork, projectTitle, Projects, type Kind } from './work.ts'
 const MIN = 60_000
 // Nothing in front for this long ends a session; the same work picked up again within twice as long carries it on.
 const BREAK_MS = 15 * MIN
-// Work on something else shorter than this stays inside the session around it.
+// Work on something else shorter than this stays inside the session around it, twice as long when it was on no project
+// and the same work goes on after it.
 const TURN_MS = 15 * MIN
 // Time in passing: too short to be a session of its own, though it still counts in the day's total.
 const PASSING_MS = 2 * MIN
@@ -79,7 +80,8 @@ function stretches(run: readonly Piece[]): Stretch[] {
   }
   for (;;) {
     let i = -1
-    for (const [j, s] of out.entries()) if (s.ms < TURN_MS && (i < 0 || s.ms < out[i]!.ms)) i = j
+    const short = (s: Stretch, j: number) => s.ms < TURN_MS || (s.project === null && s.ms < 2 * TURN_MS && j > 0 && out[j - 1]!.project === out[j + 1]?.project)
+    for (const [j, s] of out.entries()) if (short(s, j) && (i < 0 || s.ms < out[i]!.ms)) i = j
     if (i < 0 || out.length === 1) return out
     const [before, after] = [out[i - 1], out[i + 1]]
     // Into its longer neighbour, but time with a project goes to other time with one first.
@@ -147,7 +149,9 @@ function cut(all: readonly Piece[]): Stretch[] {
       } else out.push(s)
     }
   }
-  return out.filter((s) => s.ms >= PASSING_MS)
+  const long = out.filter((s) => s.ms >= PASSING_MS)
+  // The first minutes of someone's first day are all there is to show.
+  return long.length > 0 ? long : out
 }
 
 /** What each of a session's pieces was for. Reading and looking things up belong to the project around them. */
@@ -262,13 +266,17 @@ function build(r: Reader, from: number, to: number, projects: Projects): Built {
   return { date: dateOf(from), total_ms: active(spans), stretches: found, hours, history: found.length + long.length > 0 ? long : opened }
 }
 
-/** The words for a session, from the hours mostly spent in it: the person's own first, then the hour it filled most. */
+/** The words for a session, from the hours mostly spent in it: the person's own first, then the hour it filled most.
+ *  With none written, an edit goes to that hour. */
 function wordsFor(s: Stretch, b: Built): { hour_ms: number | null; title: string | null; summary: string | null; edited: boolean } {
-  const own = [...b.hours].flatMap(([h, w]) => {
-    const ms = w?.title ? inHour(s, h) : 0
-    return ms > 0 && !b.stretches.some((o) => o !== s && inHour(o, h) > ms) ? [{ h, w: w!, ms }] : []
-  })
-  if (own.length === 0) return { hour_ms: null, title: null, summary: null, edited: false }
+  const most: { h: number; ms: number }[] = []
+  for (let h = new Date(startsAt(s)).setMinutes(0, 0, 0); h < endsAt(s); h += HOUR_MS) {
+    const ms = inHour(s, h)
+    if (ms > 0 && !b.stretches.some((o) => o !== s && inHour(o, h) > ms)) most.push({ h, ms })
+  }
+  most.sort((x, y) => y.ms - x.ms)
+  const own = most.flatMap(({ h, ms }) => (b.hours.get(h)?.title ? [{ h, w: b.hours.get(h)!, ms }] : []))
+  if (own.length === 0) return { hour_ms: most[0]?.h ?? null, title: null, summary: null, edited: false }
   const lead = [...own].sort((x, y) => Number(y.w.edited) - Number(x.w.edited) || y.ms - x.ms)[0]!
   const told = lead.w.edited ? [lead] : [lead, ...own.filter((x) => x !== lead && x.w.title !== lead.w.title).sort((x, y) => y.ms - x.ms).slice(0, 1)].sort((x, y) => x.h - y.h)
   return { hour_ms: lead.h, title: lead.w.title, summary: told.map((x) => x.w.summary).filter(Boolean).join(' ') || null, edited: lead.w.edited }

@@ -75,50 +75,83 @@ for (const f of fixtures.today)
     await screen(window, 'Today')
     await step(window, f.scope, f.back)
     await expect(main(window).getByRole('heading', { level: 1 })).toHaveText(f.title)
-    await shows(main(window), f.expect)
+    await shows(main(window), f.sessions)
   })
 
-test('Today: an hour opens to what was in it', async ({ window }) => {
-  await screen(window, 'Today')
-  await main(window).getByText(fixtures.hour.open, { exact: true }).click()
-  const sheet = main(window).locator('.hour-sheet')
-  await shows(sheet, fixtures.hour.expect)
-})
+const row = (window: Page, title: string) => main(window).locator('.session', { hasText: title })
 
-test('Today: the day starts at its hours, and an hour from browser history says only what was opened', async ({ daylens, window }) => {
+test('Today: a session opens over the dimmed page with what was in it, and Escape puts it back', async ({ window }, info) => {
   await screen(window, 'Today')
-  await main(window).locator('button.hour', { hasText: 'Hacker News and Stripe’s pricing docs' }).click()
-  const sheet = main(window).locator('.hour-sheet:not(.closing)')
-  await shows(sheet, ['Usage-based pricing – Stripe Docs'])
-  await expect(sheet.locator('.hour-open')).not.toContainText('isn’t known')
   await expect(main(window)).not.toContainText('Where you left off')
-  await openSearch(daylens)
-  await expect(window.getByRole('dialog', { name: 'Search' }).getByRole('heading', { name: 'Recent', exact: true })).toBeVisible()
+  await row(window, fixtures.hour.open).click()
+  const card = window.getByRole('dialog', { name: fixtures.hour.open })
+  await shows(card, fixtures.hour.session)
+  await expect(window.locator('.session-scrim')).toHaveCSS('opacity', '1')
+  await window.screenshot({ path: info.outputPath('session.png'), animations: 'disabled' })
   await window.keyboard.press('Escape')
+  await expect(card).toHaveCount(0)
+  await expect(row(window, fixtures.hour.open)).toBeFocused()
+
+  // The page behind it can't be reached; pressing it closes the session.
+  await row(window, 'Hacker News and Stripe’s pricing docs').click()
+  const history = window.getByRole('dialog', { name: 'Hacker News and Stripe’s pricing docs' })
+  await shows(history, ['7:40 AM – 8:30 AM', 'Usage-based pricing – Stripe Docs'])
+  await window.mouse.click(5, 300)
+  await expect(history).toHaveCount(0)
 })
 
-test('Today: opening another hour folds the open one away as the new one opens', async ({ window }) => {
+test('Today: a session grows out of its row, and only fades when motion is reduced', async ({ window }) => {
   await screen(window, 'Today')
-  await main(window).getByText(fixtures.hour.open, { exact: true }).click()
-  await expect(main(window).locator('.hour-sheet .hour-open .hour-edit-actions')).toBeVisible()
-  const during = await main(window).locator('.hour-sheet + .hour-item button.hour').evaluate(async (next: HTMLElement) => {
-    next.click()
-    await new Promise(requestAnimationFrame)
-    return { closing: document.querySelectorAll('.hour-sheet.closing .hour-open').length, open: document.querySelectorAll('.hour-sheet:not(.closing)').length }
-  })
-  expect(during).toEqual({ closing: 1, open: 1 })
-  await expect(main(window).locator('.hour-sheet')).toHaveCount(1)
-  await expect(main(window).locator('.hour-sheet.closing')).toHaveCount(0)
-
-  // With reduced motion the open hour closes at once.
+  const opening = async () => {
+    const target = row(window, fixtures.hour.open)
+    await target.scrollIntoViewIfNeeded()
+    const moved = target.evaluate(async (el: HTMLElement) => {
+      const seen = new Promise<string[]>((resolve) => {
+        const animate = Element.prototype.animate
+        Element.prototype.animate = function (this: Element, ...args: Parameters<Element['animate']>) {
+          if (this.classList.contains('session-card')) {
+            Element.prototype.animate = animate
+            resolve(Object.keys((args[0] as Keyframe[])[0]!))
+          }
+          return animate.apply(this, args)
+        }
+      })
+      el.click()
+      return seen
+    })
+    const keys = await moved
+    await window.keyboard.press('Escape')
+    await expect(window.locator('.session-card')).toHaveCount(0)
+    return keys
+  }
+  expect(await opening()).toEqual(expect.arrayContaining(['width', 'height', 'transform']))
   await window.emulateMedia({ reducedMotion: 'reduce' })
   try {
-    await main(window).locator('button.hour', { hasText: fixtures.hour.open }).click()
-    await expect(main(window).locator('.hour-sheet')).toHaveCount(1)
-    await expect(main(window).locator('.hour-sheet.closing')).toHaveCount(0)
+    expect(await opening()).toEqual(['opacity'])
   } finally {
     await window.emulateMedia({ reducedMotion: null })
   }
+})
+
+test('Week: a session is as tall as it was long, and opens where it is', async ({ window }) => {
+  await screen(window, 'Today')
+  await step(window, 'Week', 1)
+  const block = main(window).locator('.week-session', { hasText: 'Usage meter for billing' }).first()
+  await expect(block).toHaveAccessibleName('Usage meter for billing, 9 AM – 10:40 AM · 1h 40m')
+  const { height } = (await block.boundingBox())!
+  expect(Math.round((height / 62) * 60)).toBeGreaterThan(95)
+  expect(Math.round((height / 62) * 60)).toBeLessThanOrEqual(100)
+  await block.click()
+  await shows(window.getByRole('dialog', { name: 'Usage meter for billing' }), ['1h 40m', 'Larkspur web'])
+  await window.keyboard.press('Escape')
+  await expect(main(window).getByRole('heading', { level: 1 })).toHaveText('24 February – 2 March')
+})
+
+test('Today: Ask about this takes the session to Chat', async ({ window }) => {
+  await screen(window, 'Today')
+  await row(window, fixtures.hour.open).click()
+  await window.getByRole('dialog').getByRole('button', { name: 'Ask about this', exact: true }).click()
+  await expect(window.getByPlaceholder('Ask Daylens')).toHaveValue('What was I doing 1–2 PM today?')
 })
 
 for (const f of fixtures.search)
@@ -134,7 +167,7 @@ for (const f of fixtures.search)
     await expect(search).toBeHidden()
   })
 
-test('Search: the keyboard picks an hour and opens it in Today', async ({ daylens, window }) => {
+test('Search: the keyboard picks an hour and opens its session in Today', async ({ daylens, window }) => {
   const f = fixtures.searchKeyboard
   await screen(window, 'Settings')
   await openSearch(daylens)
@@ -148,8 +181,10 @@ test('Search: the keyboard picks an hour and opens it in Today', async ({ daylen
   await expect(selected).toContainText(f.open)
   await window.keyboard.press('Enter')
   await expect(search).toBeHidden()
-  const sheet = main(window).locator('.hour-sheet')
-  await shows(sheet, f.expect)
+  const card = window.getByRole('dialog', { name: fixtures.hour.open })
+  await shows(card, f.expect)
+  await window.keyboard.press('Escape')
+  await expect(card).toHaveCount(0)
 })
 
 for (const f of fixtures.apps)

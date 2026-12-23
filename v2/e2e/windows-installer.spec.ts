@@ -132,24 +132,26 @@ test('onboarding, a first hour, an edit, Ask and Search', async ({}, info) => {
 
   const other = spawn('powershell.exe', [...PS, 'window', TITLE], { stdio: 'ignore' })
   try {
-    const hour = main.locator('.hour-item').last()
-    await expect(hour).toContainText('PowerShell', { timeout: 60_000 })
+    const session = main.locator('.session').last()
+    await expect(session).toContainText('PowerShell', { timeout: 60_000 })
     // Long enough in front to show as time.
     await page.waitForTimeout(65_000)
     await page.screenshot({ path: info.outputPath('first-hour.png') })
-    await hour.locator('.hour').click()
-    await shows(main.locator('.hour-sheet'), [TITLE])
-    await page.screenshot({ path: info.outputPath('hour-open.png') })
+    await session.click()
+    await shows(page.locator('.session-card'), [TITLE])
+    await page.screenshot({ path: info.outputPath('session-open.png') })
   } finally {
     spawnSync('taskkill', ['/pid', String(other.pid), '/t', '/f'])
   }
 
-  const sheet = main.locator('.hour-sheet')
-  await sheet.getByRole('button', { name: 'Edit', exact: true }).click()
-  await sheet.getByLabel('What were you doing?').fill('Wrote up the menu tasting')
-  await sheet.getByRole('button', { name: 'Save', exact: true }).click()
-  await shows(sheet, ['Wrote up the menu tasting', 'Edited'])
-  await page.screenshot({ path: info.outputPath('hour-edited.png') })
+  const card = page.locator('.session-card')
+  await card.getByRole('button', { name: 'Edit', exact: true }).click()
+  await card.getByLabel('What were you doing?').fill('Wrote up the menu tasting')
+  await card.getByRole('button', { name: 'Save', exact: true }).click()
+  await shows(card, ['Wrote up the menu tasting', 'Undo edit'])
+  await page.screenshot({ path: info.outputPath('session-edited.png') })
+  await page.keyboard.press('Escape')
+  await expect(card).toHaveCount(0)
 
   await screen(page, 'Chat')
   await page.getByPlaceholder('Ask Daylens').fill('menu tasting')

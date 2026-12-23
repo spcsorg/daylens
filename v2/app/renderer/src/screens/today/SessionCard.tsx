@@ -65,7 +65,7 @@ export function SessionCard({ s, from, onClose, onAsk, onMark }: Props & { s: Se
     const fades = [play(scrim.current!, [{ opacity: 0 }, { opacity: 1 }])]
     if (still || !source) return [...fades, play(el, [{ opacity: 0 }, { opacity: 1 }])]
     const to = el.getBoundingClientRect()
-    const place = (r: DOMRect) => ({ left: '0px', top: '0px', width: `${r.width}px`, height: `${r.height}px`, transform: `translate(${r.left}px, ${r.top}px)` })
+    const place = (r: DOMRect) => ({ position: 'fixed', maxHeight: 'none', left: '0px', top: '0px', width: `${r.width}px`, height: `${r.height}px`, transform: `translate(${r.left}px, ${r.top}px)` })
     el.style.setProperty('--card-w', `${to.width}px`)
     const body = el.querySelector('.session-body')!
     return [
@@ -80,16 +80,16 @@ export function SessionCard({ s, from, onClose, onAsk, onMark }: Props & { s: Se
     onMark?.('hour_painted')
     const source = from?.()
     const before = document.activeElement as HTMLElement | null
+    const el = card.current!
     const moves = grow(true)
     // The row is the card while it is open, so only one of them shows.
     if (source) source.style.visibility = 'hidden'
-    card.current!.focus()
+    el.focus()
     void Promise.all(moves.map((m) => m.finished)).then(() => moves.forEach((m) => m.cancel()), () => {})
     return () => {
       moves.forEach((m) => m.cancel())
       if (source) source.style.visibility = ''
-      const now = document.activeElement
-      if (!now || now === document.body) (source ?? before)?.focus({ preventScroll: true })
+      if (el.contains(document.activeElement) || document.activeElement === document.body) (source ?? before)?.focus({ preventScroll: true })
     }
     // Once per opening: later reads change what's in the card, not where it came from.
   }, [ready])
@@ -105,7 +105,7 @@ export function SessionCard({ s, from, onClose, onAsk, onMark }: Props & { s: Se
     const onKey = (e: KeyboardEvent) => {
       const el = card.current
       if (!el || [...document.querySelectorAll('[aria-modal="true"]')].at(-1) !== el) return
-      if (e.key === 'Escape') return close()
+      if (e.key === 'Escape') return editor.edit ? editor.close() : close()
       if (e.key !== 'Tab') return
       const stops = [...el.querySelectorAll<HTMLElement>('button:enabled, input:enabled, textarea:enabled')]
       const [first, last] = [stops[0], stops.at(-1)]
@@ -116,7 +116,7 @@ export function SessionCard({ s, from, onClose, onAsk, onMark }: Props & { s: Se
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [close])
+  })
 
   if (!ready) return null
   // The opener's colours, so the card and what it grew from always match.

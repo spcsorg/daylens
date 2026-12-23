@@ -7,7 +7,7 @@ import fixtures from './fixtures.json' with { type: 'json' }
 
 test.skip(process.platform === 'win32', 'no Windows test build or stand-in helper launch [G-3] [O-18]')
 
-test('a night an agent worked through is one quiet range on the day, and leaves the week empty', async ({}, info) => {
+test('a night an agent worked through is not a session, on the day or in the week', async ({}, info) => {
   const d = await launch({}, (world) => {
     const db = new Database(path.join(world.data, DB_FILE))
     try {
@@ -24,21 +24,14 @@ test('a night an agent worked through is one quiet range on the day, and leaves 
   })
   try {
     await sized(d)
-    const list = d.window.locator('.today-day')
-    await expect(list.locator('.hour')).not.toHaveCount(0)
-    await list.evaluate((el) => { el.scrollTop = 0 })
+    const first = d.window.locator('.session').first()
+    await expect(first).toContainText('Hacker News and Stripe’s pricing docs')
     await d.window.screenshot({ path: info.outputPath('overnight.png'), animations: 'disabled' })
-    const overnight = list.locator('.hour').first()
-    await expect(overnight).toHaveClass('hour gap')
-    await expect(overnight).toContainText('12–7 AM')
-    await expect(overnight).toContainText('Daylens wasn’t running')
-    await expect(overnight).not.toHaveAttribute('role', 'button')
-    await expect(list.getByText('Hour not recorded', { exact: true })).toHaveCount(0)
-    await expect(list.getByText('Hacker News and Stripe’s pricing docs', { exact: true })).toBeVisible()
+    await expect(d.window.getByRole('main').getByText('Hour not recorded', { exact: true })).toHaveCount(0)
     await d.window.getByRole('button', { name: 'Week', exact: true }).click()
-    await expect(d.window.locator('.week').getByText('Hacker News and Stripe’s pricing docs', { exact: true })).toBeVisible()
+    await expect(d.window.locator('.week-calendar').getByText('Hacker News and Stripe’s pricing docs', { exact: true })).toBeVisible()
     await d.window.screenshot({ path: info.outputPath('week.png'), animations: 'disabled' })
-    await expect(d.window.locator('.week').getByText('Hour not recorded', { exact: true })).toHaveCount(0)
+    await expect(d.window.locator('.week-calendar').getByText('Hour not recorded', { exact: true })).toHaveCount(0)
     expect(takeErrors(d)).toEqual([])
   } finally {
     await close(d)
