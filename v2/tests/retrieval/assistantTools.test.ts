@@ -506,6 +506,31 @@ test('a full hour says how much it leaves out, and one that leaves out nothing s
   s.close()
 })
 
+test('an hour Daylens did not record in is told by the pages browser history has', () => {
+  const s = setup()
+  const visited = (at: number, title: string, path: string) => s.r.store.insertObservation({ ...page(at, `https://menus.example.com/${path}`, title), source: 'browser_history', kind: 'visit' })
+  visited(T0 + 33 * MIN, 'Seen in a recorded hour', 'seen')
+  visited(T0 + 5 * HOUR + 10 * MIN, 'Winter menu', 'winter')
+  visited(T0 + 5 * HOUR + 20 * MIN, 'Opening hours', 'hours')
+  s.r.store.flush()
+  s.r.clock.t = T0 + 6 * HOUR
+  type Row = { kind: string; title: string; minutes?: number }
+  for (const ctx of [s.ctx, { ...s.ctx, factsOnly: true }])
+    for (const full of [false, true]) {
+      const { hours } = runReadTool('get_day', { date: DATE, full }, ctx) as { hours: { start: string; longest: Row[] }[] }
+      assert.equal(hours.length, 2)
+      assert.equal(hours[1]!.start, '2026-10-16T06:00:00-05:00')
+      assert.deepEqual(hours[1]!.longest.map((r) => [r.kind, r.title, 'minutes' in r]), [['visit', 'Winter menu', false], ['visit', 'Opening hours', false]])
+      assert.ok(!hours[0]!.longest.some((r) => r.kind === 'visit'), 'an hour with a record of its own is told by that')
+    }
+  const hour = runReadTool('get_hour', { date: DATE, hour: 6 }, s.ctx) as { sources: Row[] }
+  assert.deepEqual(hour.sources.map((r) => r.title), ['Winter menu', 'Opening hours'])
+  const { days } = runReadTool('list_days', { from: DATE, to: DATE }, s.ctx) as { days: { hours: { title: string }[] }[] }
+  assert.equal(days[0]!.hours[1]!.title, 'Winter menu')
+  assert.ok(s.items(s.reads().at(-1)!.id).some((i) => i.site === 'menus.example.com'), 'a later deletion of the site finds this read')
+  s.close()
+})
+
 test('a page known only from browser history is listed without minutes', () => {
   const s = setup()
   const arc = app('company.thebrowser.browser', { name: 'Arc' })
