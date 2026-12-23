@@ -112,23 +112,23 @@ export class Projects {
       if (remote) count(shared, remote, name, n)
       if (short) count(held, short, name, n)
     }
+    const apart = r.projectSplits()
     // A name kept at two addresses says nothing about which of them another folder is.
     const addresses = (name: string) => [...shared.values()].filter((by) => by.has(name)).length
     for (const by of shared.values()) {
-      const only = new Map([...by].filter(([name]) => addresses(name) === 1))
+      const only = new Map([...by].filter(([name]) => addresses(name) === 1 && !apart.has(name)))
       for (const name of only.keys()) this.same.set(name, most(only)!)
     }
-    // "larkspur-worktrees" holds larkspur-web's worktrees: a removed one, which can no longer say so, is whatever the
-    // others there are, else the busiest project its name starts. That project then goes by the shorter name the person
+    // "larkspur-worktrees" holds larkspur-web's worktrees: a removed one, which can no longer say so, is the one project
+    // the others there are, else the one project its name starts. That project then goes by the shorter name the person
     // gave the folder, unless it is another's too.
-    const starts = (short: string) => [...names.keys()].filter((x) => !guessed.has(x) && x.toLowerCase().startsWith(`${short.toLowerCase()}-`))
-    for (const short of [...guessed].sort((a, b) => b.length - a.length || (a < b ? -1 : 1))) {
-      const beside = new Map([...held.get(short)!].filter(([x]) => !guessed.has(x)))
-      const like = starts(short)
-      const whole = most(beside) ?? most(new Map(like.map((x) => [x, names.get(x)!])))
-      if (!whole) continue
-      const id = this.same.get(whole) ?? whole
-      const goes = like.includes(id) && like.every((x) => (this.same.get(x) ?? x) === id) ? short : id
+    const projects = (of: Iterable<string>) => [...new Set([...of].filter((x) => !guessed.has(x)).map((x) => this.same.get(x) ?? x))]
+    for (const short of [...guessed].filter((x) => !apart.has(x)).sort((a, b) => b.length - a.length || (a < b ? -1 : 1))) {
+      const beside = projects(held.get(short)!.keys())
+      const like = projects([...names.keys()].filter((x) => x.toLowerCase().startsWith(`${short.toLowerCase()}-`)))
+      const [id, another] = beside.length ? beside : like
+      if (id === undefined || another !== undefined || apart.has(id)) continue
+      const goes = like.length === 1 && like[0] === id ? short : id
       for (const x of names.keys()) if ((this.same.get(x) ?? x) === id) this.same.set(x, goes)
       this.same.set(short, goes)
     }

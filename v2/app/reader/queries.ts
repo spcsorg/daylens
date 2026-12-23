@@ -331,6 +331,12 @@ export class Reader {
     return new Map(Object.entries(JSON.parse(row?.value ?? '{}') as Record<string, string>))
   }
 
+  /** The folders the person separated from the project Daylens had joined them to. */
+  projectSplits(): ReadonlySet<string> {
+    const row = this.db.prepare(`SELECT value FROM settings WHERE key = 'project_splits'`).get() as { value: string } | undefined
+    return new Set(JSON.parse(row?.value ?? '[]') as string[])
+  }
+
   /** Where the person's own agent sessions were working when they sent each prompt, in time order. */
   agentPrompts(from: number, to: number): { t: number; dir: string }[] {
     try {

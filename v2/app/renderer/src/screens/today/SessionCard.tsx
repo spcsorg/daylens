@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { OTHER_PAGES } from '../../../../shared/sites.ts'
+import type { TodayAction } from '../../../../shared/today.ts'
 import type { Place, ProjectName, SessionItem, SessionView, Work, WorkDetail } from '../../../../shared/sessions.ts'
 import { act, useQuery } from '../../lib/api.ts'
 import { clock, dateKey, duration, longDay, span } from '../../lib/format.ts'
@@ -63,13 +64,19 @@ function Item({ x, date }: { x: SessionItem; date: string }) {
 function WorkHeading({ g }: { g: WorkDetail }) {
   const [menu, setMenu] = useState(false)
   const toast = useToast()
-  const merge = async (from: ProjectName, into: ProjectName | null, done: string) => {
+  const change = async (a: TodayAction, done: string, undo?: () => void) => {
     setMenu(false)
-    const r = await act({ a: 'merge_project', from: from.folders, into: into?.folders[0] ?? null })
+    const r = await act(a)
     if (!r.ok) return toast({ text: errorText(r.error), error: true })
-    toast({ text: done, action: into ? { label: 'Undo', run: () => void merge(from, null, `${from.name} is its own project again`) } : undefined })
+    toast({ text: done, action: undo && { label: 'Undo', run: undo } })
   }
-  const { folders, others, merged } = g.project ?? { folders: [], others: [], merged: [] }
+  const apart = (p: ProjectName) => `${p.name} is its own project`
+  const merge = (from: ProjectName, into: ProjectName, undo?: () => void): Promise<void> =>
+    change({ a: 'merge_project', from: from.folders, into: into.folders[0]! }, `${from.name} is now part of ${into.name}`, undo)
+  const separate = (p: ProjectName, undo?: () => void): Promise<void> => change({ a: 'merge_project', from: p.folders, into: null }, apart(p), undo)
+  const split = (p: ProjectName): Promise<void> =>
+    change({ a: 'split_project', folder: p.folders[0]!, apart: true }, apart(p), () => void change({ a: 'split_project', folder: p.folders[0]!, apart: false }, `${p.name} is part of ${g.name}`))
+  const { folders, others, merged, joined } = g.project ?? { folders: [], others: [], merged: [], joined: [] }
   const mine = { name: g.name, folders }
   return (
     <div className={`work-heading${menu ? ' menu-open' : ''}`}>
@@ -77,18 +84,23 @@ function WorkHeading({ g }: { g: WorkDetail }) {
         <span className="project-dot" />
         {g.name}
       </h3>
-      {others.length + merged.length > 0 && (
+      {others.length + merged.length + joined.length > 0 && (
         <div className="source-more">
           <IconButton icon="more" label={`More for ${g.name}`} onClick={() => setMenu((m) => !m)} />
           <Popover open={menu} onClose={() => setMenu(false)}>
             {others.map((p) => (
-              <button key={p.name} type="button" className="menu-item" onClick={() => void merge(mine, p, `${g.name} is now part of ${p.name}`)}>
+              <button key={p.name} type="button" className="menu-item" onClick={() => void merge(mine, p, () => void separate(mine))}>
                 Merge into {p.name}
               </button>
             ))}
-            {merged.length > 0 && others.length > 0 && <div className="menu-sep" />}
+            {merged.length + joined.length > 0 && others.length > 0 && <div className="menu-sep" />}
             {merged.map((p) => (
-              <button key={p.name} type="button" className="menu-item" onClick={() => void merge(p, null, `${p.name} is its own project again`)}>
+              <button key={p.name} type="button" className="menu-item" onClick={() => void separate(p, () => void merge(p, mine))}>
+                Separate {p.name}
+              </button>
+            ))}
+            {joined.map((p) => (
+              <button key={p.name} type="button" className="menu-item" onClick={() => void split(p)}>
                 Separate {p.name}
               </button>
             ))}

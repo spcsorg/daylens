@@ -13,6 +13,8 @@ export type TodayAction =
   | { a: 'undo_hour_edit'; start_ms: number; edit_id: number }
   // Null makes a merged project its own again.
   | { a: 'merge_project'; from: string[]; into: string | null }
+  // Takes a folder out of the project Daylens joined it to, or lets Daylens join it again.
+  | { a: 'split_project'; folder: string; apart: boolean }
 
 export interface WeekBlock {
   start_ms: number

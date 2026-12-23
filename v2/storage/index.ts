@@ -398,6 +398,7 @@ export class Storage {
   deleteEverything(): DeletionHandle {
     this.agentTables()
     this.setSetting('project_merges', {})
+    this.setSetting('project_splits', [])
     return this.delete({ kind: 'range', from_wall_ms: null, to_wall_ms: this.now(), app_id: null, site: null }, true)
   }
 
@@ -1151,6 +1152,12 @@ export class Storage {
     this.db
       .prepare('INSERT INTO settings (key, value, updated_wall_ms) VALUES (?, ?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_wall_ms = excluded.updated_wall_ms')
       .run(key, JSON.stringify(value), this.now())
+  }
+
+  /** Keeps a folder a project of its own, whatever Daylens would join it to. */
+  splitProject(folder: string, apart: boolean): void {
+    const rest = (this.getSetting<string[]>('project_splits') ?? []).filter((x) => x !== folder)
+    this.setSetting('project_splits', apart ? [...rest, folder] : rest)
   }
 
   /** Counts one project as part of another from now on; null makes it its own again. */

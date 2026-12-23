@@ -67,8 +67,8 @@ export interface ProjectName {
 
 export interface WorkDetail extends Work {
   items: SessionItem[]
-  // For a project: the ones it can be merged into, and the ones the person merged into it.
-  project: { folders: string[]; others: ProjectName[]; merged: ProjectName[] } | null
+  // For a project: the ones it can be merged into, the ones the person merged into it, and the folders Daylens joined.
+  project: { folders: string[]; others: ProjectName[]; merged: ProjectName[]; joined: ProjectName[] } | null
 }
 
 export interface SessionDetail {
