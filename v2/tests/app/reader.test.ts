@@ -918,3 +918,30 @@ test('a page retitled before the break takes one place in left off, not two', as
   db.close()
   r.close()
 })
+
+test('a browser is named once its history keeps 60 pages its extension never sent, and time alone never names it', () => {
+  const r = rig()
+  const add = r.storage.db.prepare("INSERT INTO intervals (obs_id,start_wall_ms,end_wall_ms,tz_offset_min,app_id,app_name,url) VALUES (?,?,?,-300,?,?,?)")
+  let id = 0
+  const use = (from: number, mins: number, name: string, url: string | null) => add.run(++id, from, from + mins * MIN, `com.example.${name}`, name, url)
+  const visits = (from: number, count: number, name: string) => {
+    for (let n = 0; n < count; n++) r.store.insertObservation({ ...page(from + n * 1000, `https://mill.example/prices/${from + n}`, 'Prices'), source: 'browser_history', kind: 'visit', app_id: `com.example.${name}`, app_name: name })
+    r.store.flush()
+  }
+  const { reader, db } = readOnly(r)
+  r.clock.t = T0 + 40 * HOUR
+  use(T0 + 9 * HOUR, 30, 'Kestrel', 'https://mill.example/prices')
+  use(T0 + 10 * HOUR, 300, 'Kestrel', null)
+  assert.deepEqual(reader.quietBrowsers(), [], 'hours with no page and no visit may be a private window')
+  use(T0 + 16 * HOUR, 60, 'Heron', null)
+  visits(T0 + 16 * HOUR, 80, 'Heron')
+  visits(T0 + 16 * HOUR, 80, 'Kestrel')
+  visits(T0 + 10 * HOUR, 59, 'Kestrel')
+  assert.deepEqual(reader.quietBrowsers(), [], 'no extension, visits made while another app was in front, or too few')
+  visits(T0 + 11 * HOUR, 1, 'Kestrel')
+  assert.deepEqual(reader.quietBrowsers(), ['Kestrel'])
+  use(T0 + 34 * HOUR, 5, 'Kestrel', 'https://mill.example/orders')
+  assert.deepEqual(reader.quietBrowsers(), [])
+  db.close()
+  r.close()
+})
