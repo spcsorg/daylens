@@ -24,7 +24,7 @@ test('with a saved key nobody lets Daylens read, it still records, opens and sho
     } finally {
       db.close()
     }
-    await expect(d.window.getByRole('main')).toContainText('Pricing research')
+    await expect(d.window.getByRole('main')).toContainText('Answered the Thursday review notes')
     await screen(d.window, 'Chat')
     await expect(d.window.getByPlaceholder('Ask anything')).toBeVisible()
     expect(readFileSync(key, 'utf8')).toBe('sealed')

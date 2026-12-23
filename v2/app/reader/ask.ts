@@ -62,7 +62,7 @@ export function openLog(file: string): void {
 }
 
 export async function answer(finder: Reader, port: MessagePortMain, id: number, q: AskQuery, track?: ReturnType<typeof productEvents>, report?: (event: AskEvent) => void): Promise<void> {
-  if (unread) {
+  while (unread) {
     const read = new Promise<void>((resolve) => waiting.push(resolve))
     report?.({ e: 'ai_key_needed' })
     await read

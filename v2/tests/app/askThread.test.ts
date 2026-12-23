@@ -103,7 +103,10 @@ test('a question asked before the saved key is read asks for it, and goes ahead 
   const asking = ask(null as never, port, 1, { q: 'ask', ask_id: 1, question: 'what did I do today?', asked_at: 1000, earlier: [] }, undefined, (e) => told.push(e.e))
   await new Promise((r) => setImmediate(r))
   assert.deepEqual([told, replies], [['ai_key_needed'], []])
-  setModel(2, null)
+  setModel(2, null, undefined, undefined, true)
+  await new Promise((r) => setImmediate(r))
+  assert.equal(replies.length, 0, 'still not read')
+  setModel(3, null)
   await asking
   assert.equal(replies.length, 1)
 })
