@@ -5,7 +5,7 @@ import type { PageBlock } from '../../app/shared/page.ts'
 import { DB_FILE } from '../../capture/store.ts'
 import { AssistantStore } from '../../retrieval/assistantStore.ts'
 import { runReadTool, screens, ToolInputError, type ToolContext } from '../../retrieval/assistantTools.ts'
-import { CHAT_TOOLS } from '../../retrieval/chat.ts'
+import { CHAT_READS } from '../../retrieval/chat.ts'
 import { month } from '../../app/reader/today.ts'
 import { pageOf } from '../../retrieval/chatPage.ts'
 import { Reader } from '../../retrieval/reader.ts'
@@ -216,13 +216,13 @@ test('a pie adds up to all of its time, however many slices it folds, and leavin
 
 test('making a page is logged with what it showed, and tells the AI the same numbers', () => {
   const s = setup()
-  const out = runReadTool('make_page', { title: 'Where my time goes', blocks: [{ show: 'total' }, { show: 'sites' }] }, s.ctx, CHAT_TOOLS) as { made: boolean; shows: unknown[] }
+  const out = runReadTool('make_page', { title: 'Where my time goes', blocks: [{ show: 'total' }, { show: 'sites' }] }, s.ctx, CHAT_READS) as { made: boolean; shows: unknown[] }
   assert.equal(out.made, true)
   assert.deepEqual(out.shows, [{ show: 'total', time: '46m', days: 1 }, { title: 'Sites', rows: [['YouTube', '15m'], ['docs.example.com', '10m']] }])
   const read = s.r.q<{ id: number; tool: string }>('SELECT id, tool FROM assistant_reads ORDER BY id').at(-1)!
   assert.equal(read.tool, 'make_page')
   assert.deepEqual(s.r.q<{ site: string }>('SELECT site FROM assistant_read_items WHERE read_id = ? AND site IS NOT NULL ORDER BY site', read.id).map((x) => x.site), ['docs.example.com', 'youtube.com'])
-  runReadTool('make_page', { title: 'x', blocks: [{ show: 'over_time', site: 'YouTube' }] }, s.ctx, CHAT_TOOLS)
+  runReadTool('make_page', { title: 'x', blocks: [{ show: 'over_time', site: 'YouTube' }] }, s.ctx, CHAT_READS)
   assert.deepEqual(s.r.q('SELECT app_id, site FROM assistant_read_items WHERE read_id = (SELECT max(id) FROM assistant_reads) ORDER BY site'), [{ app_id: 'com.google.chrome', site: null }, { app_id: null, site: 'youtube.com' }], 'counted but not named on the page, so deleting it still finds the answer')
   assert.throws(() => runReadTool('make_page', { title: 'x', blocks: [{ show: 'total' }] }, s.ctx), /there is no tool make_page/, 'only Chat has it')
   s.close()
