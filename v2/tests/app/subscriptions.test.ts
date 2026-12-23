@@ -17,6 +17,24 @@ test('a short desktop PATH finds the local install and ignores relative entries'
   assert.equal(await findCli('claude', { PATH: '.', HOME: home }), binary)
 })
 
+test('on Windows, an AI installed while Daylens is open is found though PATH never changes for it', { skip: process.platform !== 'win32' }, async (t) => {
+  for (const [name, dir] of [
+    ['codex', 'Programs\\OpenAI\\Codex\\bin'],
+    ['codex', 'Microsoft\\WinGet\\Links'],
+    ['claude', 'Microsoft\\WinGet\\Links'],
+    ['claude', 'Microsoft\\WinGet\\Packages\\Anthropic.ClaudeCode_Microsoft.Winget.Source_8wekyb3d8bbwe'],
+  ] as const) {
+    const home = mkdtempSync(path.join(os.tmpdir(), 'windows home '))
+    t.after(() => rmSync(home, { recursive: true, force: true }))
+    const env = { PATH: 'C:\\Windows\\System32', HOME: home, APPDATA: path.join(home, 'roaming'), LOCALAPPDATA: path.join(home, 'local') }
+    const file = path.join(env.LOCALAPPDATA, dir, `${name}.exe`)
+    assert.equal(await findCli(name, env), null)
+    mkdirSync(path.dirname(file), { recursive: true })
+    writeFileSync(file, '')
+    assert.equal(await findCli(name, env), file)
+  }
+})
+
 test('the Windows npm shim preserves empty arguments and rejects shell input', () => {
   const file = 'C:\\Program Files\\npm\\claude.cmd'
   const cmd = invocation(file, ['--tools', '', '--json-schema', '{"type":"object"}'], 'win32')

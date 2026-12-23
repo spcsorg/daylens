@@ -29,7 +29,17 @@ export async function findCli(name: 'claude' | 'codex', env = cliEnv()): Promise
   const home = env.HOME ?? env.USERPROFILE ?? os.homedir()
   const windows = process.platform === 'win32'
   const dirs = [...(env.PATH ?? '').split(path.delimiter), path.join(home, '.local', 'bin')]
-  if (windows) dirs.push(path.join(env.APPDATA ?? path.join(home, 'AppData', 'Roaming'), 'npm'))
+  if (windows) {
+    const local = env.LOCALAPPDATA ?? path.join(home, 'AppData', 'Local')
+    const winget = path.join(local, 'Microsoft', 'WinGet')
+    // Each installer adds its folder to PATH, which a running app never sees.
+    dirs.push(
+      path.join(env.APPDATA ?? path.join(home, 'AppData', 'Roaming'), 'npm'),
+      path.join(local, 'Programs', 'OpenAI', 'Codex', 'bin'),
+      path.join(winget, 'Links'),
+      path.join(winget, 'Packages', 'Anthropic.ClaudeCode_Microsoft.Winget.Source_8wekyb3d8bbwe'),
+    )
+  }
   for (const dir of dirs) {
     if (!path.isAbsolute(dir)) continue
     for (const suffix of windows ? ['.exe', '.cmd'] : ['']) {
