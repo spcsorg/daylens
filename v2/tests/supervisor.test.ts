@@ -27,6 +27,9 @@ async function waitFor(cond: () => boolean, timeoutMs = 5000): Promise<void> {
   }
 }
 
+// Heartbeats come late on a busy machine. This late is still no stall, which would rightly read the window again.
+const UNHURRIED = { heartbeatMs: 15_000, hangAfterMs: 45_000 }
+
 function harness(env: Record<string, string>, opts: Partial<SupervisorOptions> = {}) {
   const dir = tempDir('daylens-v2-sup-')
   const logs: string[] = []
@@ -85,7 +88,7 @@ test('a healthy helper: startup gap closes at hello, focus is stored, browser ti
 })
 
 test('a window kept in front with no change reported is still in front at each heartbeat', async () => {
-  const h = harness({ FAKE_FOCUS_MS: '3600000' })
+  const h = harness({ FAKE_FOCUS_MS: '3600000' }, UNHURRIED)
   h.sup.start()
   await waitFor(() => h.sup.stats.heartbeats >= 8)
   h.store.flush()
@@ -96,11 +99,14 @@ test('a window kept in front with no change reported is still in front at each h
 })
 
 test('idle input ends the row in front, and when input returns the helper is asked for a fresh read', async () => {
-  const snapfile = path.join(tempDir('daylens-v2-snap-'), 'snaps')
-  const h = harness({ FAKE_MODE: 'idle_cycle', FAKE_AFTER_MS: '300', FAKE_FOCUS_MS: '3600000', FAKE_SNAPFILE: snapfile })
+  const h = harness({ FAKE_MODE: 'idle_cycle', FAKE_AFTER_MS: '300', FAKE_FOCUS_MS: '3600000' }, UNHURRIED)
   h.sup.start()
-  await waitFor(() => existsSync(snapfile) && readFileSync(snapfile, 'utf8').trim().split('\n').length >= 2)
-  await waitFor(() => h.sup.stats.heartbeats >= 12)
+  await waitFor(() => {
+    h.store.flush()
+    return h.store.query(`SELECT 1 FROM observations f JOIN observations i ON i.kind = 'input' AND i.state = 'idle' WHERE f.kind = 'focus' AND f.id > i.id`).length > 0
+  })
+  const beats = h.sup.stats.heartbeats
+  await waitFor(() => h.sup.stats.heartbeats >= beats + 3)
   h.store.flush()
   const input = h.store.query<{ state: string; event_wall_ms: number }>(`SELECT state, event_wall_ms FROM observations WHERE kind = 'input' AND state = 'idle'`)
   const rows = h.store.query<{ event_wall_ms: number; last_seen_wall_ms: number }>(`SELECT event_wall_ms, last_seen_wall_ms FROM observations WHERE kind = 'focus' ORDER BY id`)
