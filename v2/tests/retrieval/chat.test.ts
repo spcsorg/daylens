@@ -137,6 +137,8 @@ test('a question that asks for something to look at starts with what there is to
   for (const q of ['Can you create an HTML document to visualize where I spend most of my time from all the records that you have on me?', 'Make me a page of where my time goes', 'Chart my sites'])
     assert.deepEqual(asks(q), [['get_apps', {}]], q)
   assert.deepEqual(asks('Draw a chart of yesterday'), [['get_apps', { from: '2026-10-15', to: '2026-10-15' }]])
+  for (const q of ['Did I build the landing page on Tuesday?', 'When did I last work on the Grafana dashboard?', 'What did I do in the HTML email today?', 'Did I write the design document?', 'When did I last open the org chart?'])
+    assert.ok(!asks(q).some(([tool]) => tool === 'get_apps'), q)
   assert.deepEqual(asks('How long did the report take today?'), [['get_day', { date: '2026-10-16' }]], 'a report worked on is no page to make')
 })
 
@@ -179,7 +181,7 @@ test('a page an answer made is drawn from the record each time, and a follow-up 
   const s = setup()
   const args = { title: 'My morning', blocks: [{ show: 'total' }, { show: 'apps' }] }
   s.answers((t) => {
-    assert.match(t.lookup('make_page', { ...args, title: '12 hours of it' }), /leave every amount to Daylens/)
+    assert.match(t.lookup('make_page', { ...args, title: '12 hours of it' }), /leave it out, since Daylens fills in every number/)
     assert.equal((JSON.parse(t.lookup('make_page', args)) as { made: boolean }).made, true)
     return said('Most of it went to the editor.')
   })
@@ -266,7 +268,7 @@ test('an answer that can’t be saved says it failed, then and when opened again
   await s.close()
 })
 
-test('only the seven reads are offered, none of Daylens’s own writing is evidence, and a bad call is told why', async () => {
+test('only the seven reads and the page are offered, none of Daylens’s own writing is evidence, and a bad call is told why', async () => {
   const s = setup()
   let bad = ''
   let all = ''

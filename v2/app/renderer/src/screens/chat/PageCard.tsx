@@ -21,7 +21,9 @@ export function PageCard({ id }: { id: number }) {
   useLayoutEffect(() => {
     const el = view.current?.firstElementChild
     if (!el) return
-    const watch = new ResizeObserver(() => setTall((el as HTMLElement).offsetHeight))
+    const measure = () => setTall((el as HTMLElement).offsetHeight)
+    measure()
+    const watch = new ResizeObserver(measure)
     watch.observe(el)
     return () => watch.disconnect()
   }, [page])

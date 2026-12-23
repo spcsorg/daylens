@@ -66,6 +66,8 @@ test('groups count every moment once, a site before the app it was open in, and 
   assert.deepEqual(b.groups.map((g) => g.color), [1, 2, 0])
   assert.deepEqual(mins(b.groups[0]!.rows), [['Editor', 20], ['docs.example.com', 10]])
   assert.deepEqual(missing, ['quill'])
+  const parts = s.make([{ show: 'groups', groups: [{ name: 'Browsing', sites: ['example.com'] }, { name: 'Writing', sites: ['docs.example.com'] }] }]).page.blocks[0] as Extract<PageBlock, { show: 'groups' }>
+  assert.deepEqual(mins(parts.groups), [['Writing', 10], ['Everything else', 36]], 'a site’s own address before what it is part of')
   s.close()
 })
 
@@ -84,6 +86,7 @@ test('time is laid out by day, then by week and by month as the span grows, and 
     s.r.clock.t = at + HOUR
     const all = s.one('over_time', { show: 'over_time' })
     assert.equal(sum(all, 'ms'), s.one('total', { show: 'total' }).ms)
+    if (at === T0 + 23 * HOUR - 10 * MIN) assert.equal(s.one('total', { show: 'total' }).days, 2)
     if (at === T0 + 23 * HOUR - 10 * MIN) assert.deepEqual(all.columns.map((c) => [c.from, Math.round(c.ms / MIN)]), [[DATE, 56], ['2026-10-17', 10]])
   }
   assert.equal(s.one('over_time', { show: 'over_time' }).unit, 'month')
@@ -93,10 +96,21 @@ test('time is laid out by day, then by week and by month as the span grows, and 
   s.close()
 })
 
+test('an app is found by its id when that is a path, as on Linux and Windows', () => {
+  const s = setup()
+  const at = T0 + 3 * HOUR
+  s.r.feed(line('session', { state: 'unlocked', snapshot: false }, at))
+  for (let m = 0; m <= 5; m++) s.r.feed(focus(app('/usr/bin/Letters', { name: 'Letters' }), 'To the bakery', at + m * MIN))
+  s.r.feed(line('session', { state: 'locked', snapshot: false }, at + 5 * MIN))
+  s.r.store.flush()
+  assert.deepEqual(mins(s.one('rows', { show: 'apps', app: '/usr/bin/Letters' }).rows), [['Letters', 5]])
+  s.close()
+})
+
 test('an amount the AI wrote, a name that matches nothing and a time with no record are refused with what to do', () => {
   const s = setup()
   const refused = (blocks: object[], why: RegExp, more: object = {}) => assert.throws(() => s.make(blocks, more), (e) => e instanceof ToolInputError && why.test(e.message))
-  for (const text of ['You spent 66 hours in Chrome.', 'About 40% of it.', 'Some 15 min a day']) refused([{ show: 'text', text }], /leave every amount to Daylens/)
+  for (const text of ['You spent 66 hours in Chrome.', 'About 40% of it.', 'Some 15 min a day']) refused([{ show: 'text', text }], /leave it out, since Daylens fills in every number/)
   assert.doesNotThrow(() => s.make([{ show: 'text', text: 'The top 10 since 2026, main work first.' }]))
   refused([{ show: 'apps', app: 'Quill' }], /nothing was recorded for Quill/)
   s.r.clock.t = T0 + 2 * DAY
@@ -118,6 +132,8 @@ test('one lookup of app totals covers the whole record, however long', () => {
   assert.equal(all.total_minutes, 46 + 9)
   assert.equal(all.per_day.length, 41)
   assert.equal(all.per_day.reduce((n, d) => n + d.minutes, 0), 55)
+  const early = runReadTool('get_apps', { from: '2015-01-01' }, s.ctx) as { per_day: { date: string }[] }
+  assert.equal(early.per_day[0]!.date, DATE, 'not from before anything was recorded')
   assert.throws(() => runReadTool('list_days', { from: DATE, to: '2026-11-25' }, s.ctx), /at most 7 days/)
   s.close()
 })
@@ -130,6 +146,8 @@ test('making a page is logged with what it showed, and tells the AI the same num
   const read = s.r.q<{ id: number; tool: string }>('SELECT id, tool FROM assistant_reads ORDER BY id').at(-1)!
   assert.equal(read.tool, 'make_page')
   assert.deepEqual(s.r.q<{ site: string }>('SELECT site FROM assistant_read_items WHERE read_id = ? AND site IS NOT NULL ORDER BY site', read.id).map((x) => x.site), ['docs.example.com', 'youtube.com'])
+  runReadTool('make_page', { title: 'x', blocks: [{ show: 'over_time', site: 'YouTube' }] }, s.ctx, CHAT_TOOLS)
+  assert.deepEqual(s.r.q('SELECT app_id, site FROM assistant_read_items WHERE read_id = (SELECT max(id) FROM assistant_reads) ORDER BY site'), [{ app_id: 'com.google.chrome', site: null }, { app_id: null, site: 'youtube.com' }], 'counted but not named on the page, so deleting it still finds the answer')
   assert.throws(() => runReadTool('make_page', { title: 'x', blocks: [{ show: 'total' }] }, s.ctx), /there is no tool make_page/, 'only Chat has it')
   s.close()
 })

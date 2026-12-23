@@ -2,7 +2,7 @@
 // from the same stretches of time as the Apps screen, so none can be the AI's.
 import type { PageBlock, PageRow, PageView } from '../app/shared/page.ts'
 import { siteTitle } from '../app/shared/siteTitle.ts'
-import { dateOf, hourStarts, startOf, type Reader as ScreenReader, type Span } from '../app/reader/queries.ts'
+import { dateOf, hourStarts, spread, startOf, type Reader as ScreenReader, type Span } from '../app/reader/queries.ts'
 import { localDate, screens, Shown, things, ToolInputError, type ReadTool } from './assistantTools.ts'
 
 const MINUTE = 60_000
@@ -21,7 +21,7 @@ export const PAGE_TOOL: ReadTool = {
     'from and to are local dates; leave them out for the whole record. Each block is one of these.',
     'total: all the time, and the days it is spread over. groups: how the time splits between two to six groups you name, each a list of apps and sites; every moment counts once, a site before the app it was open in, and the rest is shown as everything else. apps, sites or things: the longest ones, as bars; things are pages, files and windows. over_time: the time on each day, week or month. hours_of_day: when in the week it happens. text: a short paragraph of yours.',
     'app or site narrows total, apps, sites, things, over_time and hours_of_day to one of them. title is a block’s heading: say what it is about in a few words.',
-    'Never write an amount of time or a share in any text: Daylens fills in every number. A good page about where time goes is total, groups, over_time, apps, sites, in that order, with a sentence of text only where it adds something.',
+    'Make one page for an answer, with everything on it. Never write an amount of time or a share in any text: Daylens fills in every number. A good page about where time goes is total, groups, over_time, apps, sites, in that order, with a sentence of text only where it adds something.',
     'It gives back the numbers it shows, and any app or site it could not find.',
   ].join(' '),
   inputSchema: {
@@ -57,11 +57,11 @@ export const PAGE_TOOL: ReadTool = {
     const sr = screens(ctx)
     const made = sr.read(() => pageOf(args, sr, sr.now()))
     const shown = new Shown()
-    for (const b of made.page.blocks)
-      for (const r of b.show === 'rows' ? b.rows : b.show === 'groups' ? b.groups.flatMap((g) => g.rows) : []) {
-        shown.app(r.app_id)
-        shown.site(r.site)
-      }
+    // Everything counted, named on the page or not: deleting any of it takes the answer that used it too.
+    for (const x of made.counted) {
+      shown.app(x.app_id)
+      shown.site(x.site)
+    }
     shown.logged(ctx, mark, 'make_page', startOf(made.page.from), startOf(made.page.to, 1))
     return told(made)
   },
@@ -72,13 +72,18 @@ const AMOUNT = /\d[\d.,]*\s*(%|percent|h(ou)?rs?\b|h\b|m\b|min(ute)?s?\b)/i
 function words(v: unknown, what: string, most: number): string {
   const text = typeof v === 'string' ? v.replace(/\s+/g, ' ').trim() : ''
   if (!text) throw new ToolInputError(`${what} must be text`)
-  if (AMOUNT.test(text)) throw new ToolInputError(`${what} has an amount in it; leave every amount to Daylens and say it in words, or leave it out`)
+  if (AMOUNT.test(text)) throw new ToolInputError(`${what} has an amount in it; leave it out, since Daylens fills in every number`)
   return text.slice(0, most)
 }
 
 const isSite = (x: Span, asked: string) => x.site !== null && (x.site === asked || x.site.endsWith(`.${asked}`) || siteTitle(x.site).toLowerCase() === asked)
 const isApp = (x: Span, asked: string) => x.app_id.toLowerCase() === asked || x.app_name.toLowerCase() === asked
-const plain = (v: unknown) => (typeof v === 'string' ? v.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/\/.*$/, '') : '')
+// On Windows and Linux an app's id is its path, so only a site loses what follows a slash.
+const plainApp = (v: unknown) => (typeof v === 'string' ? v.trim().toLowerCase() : '')
+const plainSite = (v: unknown) => plainApp(v).replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/\/.*$/, '')
+
+/** The stretches on a site: its own address when there is one, else its parts and what people call it. */
+const onSite = (spans: readonly Span[], asked: string) => (spans.some((x) => x.site === asked) ? spans.filter((x) => x.site === asked) : spans.filter((x) => isSite(x, asked)))
 
 function sum(spans: readonly Span[], of: (x: Span) => Omit<PageRow, 'ms'> | null): PageRow[] {
   const all = new Map<string, PageRow>()
@@ -98,9 +103,9 @@ const bySite = (x: Span) => (x.site ? { name: siteTitle(x.site), app_id: null, s
 const time = (spans: readonly Span[]) => spans.reduce((n, x) => n + x.e - x.s, 0)
 
 /** The columns [from, to) falls into: days for up to two months, weeks for about a year, else months. */
-function columns(from: string, to: number): { unit: 'day' | 'week' | 'month'; starts: number[] } {
+function columns(from: string, to: number, as?: 'day'): { unit: 'day' | 'week' | 'month'; starts: number[] } {
   const days = Math.round((to - startOf(from)) / 86_400_000)
-  const unit = days <= 62 ? 'day' : days <= 400 ? 'week' : 'month'
+  const unit = as ?? (days <= 62 ? 'day' : days <= 400 ? 'week' : 'month')
   const starts: number[] = []
   for (let at = startOf(from); at < to; ) {
     starts.push(at)
@@ -110,19 +115,8 @@ function columns(from: string, to: number): { unit: 'day' | 'week' | 'month'; st
   return { unit, starts }
 }
 
-/** Adds each stretch of [spans] to the slots it falls in; `starts` are the slots' beginnings, in order. */
-function spread(spans: readonly Span[], starts: readonly number[]): number[] {
-  const out = starts.map(() => 0)
-  let i = 0
-  for (const x of spans) {
-    while (i + 1 < starts.length && starts[i + 1]! <= x.s) i++
-    for (let k = i; k < starts.length && starts[k]! < x.e; k++) out[k]! += Math.max(0, Math.min(x.e, starts[k + 1] ?? x.e) - Math.max(x.s, starts[k]!))
-  }
-  return out
-}
-
 /** The page these arguments ask for, as the record stands now but no later than `until`, and the names that match nothing in it. */
-export function pageOf(args: Record<string, unknown>, sr: ScreenReader, until: number): { page: PageView; missing: string[] } {
+export function pageOf(args: Record<string, unknown>, sr: ScreenReader, until: number): { page: PageView; missing: string[]; counted: ReadonlySet<Span> } {
   const title = words(args.title, 'title', 80)
   const first = sr.firstDay()
   const from = args.from === undefined ? (first ?? dateOf(until)) : dateOf(Math.max(localDate(args.from, 'from'), first ? startOf(first) : 0))
@@ -134,18 +128,24 @@ export function pageOf(args: Record<string, unknown>, sr: ScreenReader, until: n
   if (!Array.isArray(args.blocks) || args.blocks.length === 0 || args.blocks.length > MOST_BLOCKS) throw new ToolInputError(`blocks must be a list of 1 to ${MOST_BLOCKS}`)
 
   const missing = new Set<string>()
+  const counted = new Set<Span>()
   const block = (b: Record<string, unknown>): PageBlock => {
     const show = SHOWS.find((s) => s === b?.show)
     if (!show) throw new ToolInputError(`show must be one of ${SHOWS.join(', ')}`)
     const heading = b.title === undefined ? null : words(b.title, 'a block’s title', 80)
     if (show === 'text') return { show, title: heading, text: words(b.text, 'text', 600) }
-    if (show === 'groups') return grouped(b.groups, heading ?? 'Where the time went')
-    const app = plain(b.app)
-    const site = plain(b.site)
-    const about = spans.filter((x) => (!app || isApp(x, app)) && (!site || isSite(x, site)))
+    if (show === 'groups') {
+      for (const x of spans) counted.add(x)
+      return grouped(b.groups, heading ?? 'Where the time went')
+    }
+    const app = plainApp(b.app)
+    const site = plainSite(b.site)
+    const about = (site ? onSite(spans, site) : spans).filter((x) => !app || isApp(x, app))
     if (about.length === 0) throw new ToolInputError(`nothing was recorded for ${String(b.site ?? b.app)} in that time`)
-    if (show === 'total') return { show, ms: time(about), days: new Set(about.map((x) => dateOf(x.s))).size }
-    const named = site ? siteTitle(about[0]!.site!) : app ? about[0]!.app_name : null
+    for (const x of about) counted.add(x)
+    if (show === 'total') return { show, ms: time(about), days: spread(about, columns(from, end, 'day').starts).filter((ms) => ms > 0).length }
+    const called = siteTitle(about[0]!.site ?? '')
+    const named = site ? (called.toLowerCase() === site ? called : siteTitle(site)) : app ? about[0]!.app_name : null
     if (show === 'over_time') {
       const { unit, starts } = columns(from, end)
       const [all, part] = [spread(spans, starts), named ? spread(about, starts) : null]
@@ -170,14 +170,14 @@ export function pageOf(args: Record<string, unknown>, sr: ScreenReader, until: n
 
   const grouped = (v: unknown, heading: string): PageBlock => {
     if (!Array.isArray(v) || v.length < 2 || v.length > MOST_GROUPS) throw new ToolInputError(`groups must be a list of 2 to ${MOST_GROUPS}`)
-    const groups = v.map((g: Record<string, unknown>) => ({ name: words(g?.name, 'a group’s name', 40), apps: (Array.isArray(g.apps) ? g.apps : []).map(plain).filter(Boolean), sites: (Array.isArray(g.sites) ? g.sites : []).map(plain).filter(Boolean), spans: [] as Span[] }))
+    const groups = v.map((g: Record<string, unknown>) => ({ name: words(g?.name, 'a group’s name', 40), apps: (Array.isArray(g.apps) ? g.apps : []).map(plainApp).filter(Boolean), sites: (Array.isArray(g.sites) ? g.sites : []).map(plainSite).filter(Boolean), spans: [] as Span[] }))
     for (const g of groups) {
       for (const a of g.apps) if (!spans.some((x) => isApp(x, a))) missing.add(a)
       for (const s of g.sites) if (!spans.some((x) => isSite(x, s))) missing.add(s)
     }
     const rest: Span[] = []
-    // A site is narrower than the browser it was open in, so it is looked for in every group first.
-    for (const x of spans) (groups.find((g) => g.sites.some((s) => isSite(x, s))) ?? groups.find((g) => g.apps.some((a) => isApp(x, a))))?.spans.push(x) ?? rest.push(x)
+    // The narrowest name wins: a site's own address, then what it is part of, then the browser it was open in.
+    for (const x of spans) (groups.find((g) => g.sites.some((s) => x.site === s)) ?? groups.find((g) => g.sites.some((s) => isSite(x, s))) ?? groups.find((g) => g.apps.some((a) => isApp(x, a))))?.spans.push(x) ?? rest.push(x)
     const kept = groups.filter((g) => g.spans.length > 0).sort((a, b) => time(b.spans) - time(a.spans))
     if (kept.length === 0) throw new ToolInputError('none of the apps or sites in the groups was used in that time')
     const rows = (g: { sites: string[]; spans: Span[] }) => sum(g.spans, (x) => (g.sites.some((s) => isSite(x, s)) ? bySite(x) : byApp(x))).filter((r) => r.ms >= MINUTE).slice(0, 4)
@@ -191,7 +191,7 @@ export function pageOf(args: Record<string, unknown>, sr: ScreenReader, until: n
     }
   }
 
-  return { page: { title, from, to, blocks: (args.blocks as Record<string, unknown>[]).map(block) }, missing: [...missing] }
+  return { page: { title, from, to, blocks: (args.blocks as Record<string, unknown>[]).map(block) }, missing: [...missing], counted }
 }
 
 const hm = (ms: number) => {
