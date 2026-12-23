@@ -255,6 +255,16 @@
   padding-bottom: 20px;
 }
 
+/* What scrolls under the composer fades out above it. */
+.chat-main:not([data-empty]) .chat-composer-slot::before {
+  content: '';
+  position: absolute;
+  inset: -28px 0 auto;
+  height: 28px;
+  background: linear-gradient(transparent, var(--bg-window));
+  pointer-events: none;
+}
+
 .chat-composer {
   display: flex;
   flex-direction: column;
