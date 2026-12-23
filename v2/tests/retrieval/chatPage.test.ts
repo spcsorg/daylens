@@ -239,6 +239,25 @@ test('time goes to Daylens’s own kinds of work unless the AI names others, the
   s.close()
 })
 
+test('one site has one number, whichever part of a page it is in', () => {
+  const s = setup()
+  let at = T0 + 4 * HOUR
+  s.r.feed(line('session', { state: 'unlocked', snapshot: false }, at))
+  for (const [host, n] of [['app.slack.com', 20], ['acme.slack.com', 10]] as const) {
+    s.r.feed(focus(chrome, host, at, 'app_changed'))
+    s.r.store.insertObservation(seen(at, `https://${host}/`, host))
+    for (const end = at + n * MIN; at < end; ) s.r.feed(focus(chrome, host, (at += MIN)))
+  }
+  s.r.feed(line('session', { state: 'locked', snapshot: false }, at))
+  s.r.store.flush()
+  const { blocks } = s.make([{ show: 'sites' }, { show: 'total', site: 'app.slack.com' }, { show: 'own', html: '<b data-site="app.slack.com" data-show="time"></b>' }]).page
+  const [sites, total, own] = blocks as [Extract<PageBlock, { show: 'rows' }>, Extract<PageBlock, { show: 'total' }>, Extract<PageBlock, { show: 'own' }>]
+  assert.deepEqual(mins(sites.rows)[0], ['Slack', 30])
+  assert.equal(Math.round(total.ms / MIN), 30)
+  assert.equal(wordsOf(own.nodes, (ms) => `${Math.round(ms / MIN)}`).trim(), '30')
+  s.close()
+})
+
 test('making a page is logged with what it showed, and tells the AI the same numbers', () => {
   const s = setup()
   const out = runReadTool('make_page', { title: 'Where my time goes', blocks: [{ show: 'total' }, { show: 'sites' }] }, s.ctx, CHAT_TOOLS) as { made: boolean; shows: unknown[] }

@@ -312,6 +312,11 @@ for (const appearance of ['light', 'dark'] as const)
       await expect(file.locator('.day').first()).toHaveCSS('display', 'grid')
       expect(await file.locator('.day').count()).toBe(await card.locator('.day').count())
       if (process.platform !== 'win32') await file.screenshot({ path: info.outputPath(`chat-page-own-alone-${appearance}.png`), fullPage: true })
+
+      // A second design leaves the first as it was.
+      await ask(d, 'Now show them as a strip')
+      await expect(main(d).getByRole('region', { name: 'My strip' }).locator('.day').first()).toHaveCSS('display', 'inline-block')
+      await expect(card.locator('.day').first()).toHaveCSS('display', 'grid')
       expect(takeErrors(d)).toEqual([])
     } finally {
       await close(d)

@@ -52,6 +52,11 @@ lines.on('line', async (l) => {
     await say('Writing took the most of it.')
     return send({ type: 'result', subtype: 'success', result: 'Writing took the most of it.', usage: { input_tokens: 5, output_tokens: 4 }, modelUsage: { 'm-opus': {} } })
   }
+  if (asked.includes('as a strip')) {
+    await call('make_page', { title: 'My strip', blocks: [{ show: 'own', html: '<div class="day" data-each="day"><b data-show="number"></b></div>', css: '.day{display:inline-block}' }] })
+    await say('Here they are in a strip.')
+    return send({ type: 'result', subtype: 'success', result: 'Here they are in a strip.', usage: { input_tokens: 5, output_tokens: 4 }, modelUsage: { 'm-opus': {} } })
+  }
   if (asked.includes('wall calendar')) {
     await call('make_page', { title: 'My days', blocks: [{ show: 'own',
       html: '<p class="lead"><b data-show="time"></b> over <span data-show="days"></span> days</p><div class="cal"><div class="day" data-each="day"><b data-show="number"></b><span data-show="time"></span><small data-each="app" data-top="1"><i data-show="icon"></i></small></div></div><i class="out"></i>',

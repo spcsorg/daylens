@@ -4,7 +4,7 @@ import type { OwnNode, PageBlock } from '../app/shared/page.ts'
 import { siteTitle } from '../app/shared/sites.ts'
 import { dateOf, hourStarts, startOf, type Span } from '../app/reader/queries.ts'
 import { ToolInputError } from './assistantTools.ts'
-import { AMOUNT, byWhere, bySite, columns, isApp, isSite, plainApp, plainSite, sum, time } from './chatPage.ts'
+import { AMOUNT, byWhere, bySite, columns, isApp, onSite, plainApp, plainSite, sum, time } from './chatPage.ts'
 
 const TAGS = new Set(['div', 'section', 'header', 'footer', 'h2', 'h3', 'p', 'span', 'b', 'strong', 'i', 'em', 'small', 'ul', 'ol', 'li', 'table', 'thead', 'tbody', 'tr', 'th', 'td', 'br', 'hr'])
 const ALONE = new Set(['br', 'hr'])
@@ -35,7 +35,7 @@ const refuse = (why: string): never => {
 function parse(html: string): Tag {
   const root: Tag = { tag: '', at: {}, children: [] }
   const open = [root]
-  let said = ''
+  const said: string[] = []
   let repeats = 0
   PIECE.lastIndex = 0
   while (PIECE.lastIndex < html.length) {
@@ -46,7 +46,7 @@ function parse(html: string): Tag {
     const within = open.at(-1)!
     if (tag === undefined) {
       const text = piece.replace(/&(?:#(\d{1,6})|([a-z]+));/g, (all, code?: string, name?: string) => (code ? String.fromCodePoint(Number(code)) : (NAMED[name!] ?? all))).replace(/[ \t\r\n]+/g, ' ')
-      said += text
+      if (text.trim()) said.push(text.trim())
       if (ONLY[within.tag]) {
         if (text.trim()) refuse(`<${within.tag}> holds only ${ONLY[within.tag]!.join(' or ')} in html`)
         continue
@@ -70,7 +70,8 @@ function parse(html: string): Tag {
     if (!ALONE.has(tag)) open.push(made)
   }
   if (open.length > 1) refuse(`<${open.at(-1)!.tag}> is never closed in html`)
-  const amount = AMOUNT.exec(said)
+  // A number on its own is an amount with the unit after it, as in a big 3 over a small “hours”.
+  const amount = said.map((x, i) => AMOUNT.exec(x) ?? (/^\d{1,3}([.,]\d+)*$/.test(x) ? AMOUNT.exec(`${x} ${said[i + 1] ?? ''}`) : null)).find(Boolean)
   if (amount) refuse(`“${amount[0]}” is an amount; use data-show, since Daylens fills in every number`)
   return root
 }
@@ -89,7 +90,7 @@ interface Scope {
 }
 
 /** The stretches in each of the times that begin at `starts`, cut where one ends. */
-function cut(spans: readonly Span[], starts: readonly number[]): Span[][] {
+export function cut(spans: readonly Span[], starts: readonly number[]): Span[][] {
   const out = starts.map((): Span[] => [])
   let i = 0
   for (const x of spans) {
@@ -102,7 +103,7 @@ function cut(spans: readonly Span[], starts: readonly number[]): Span[][] {
 const hourOf = (h: number) => new Date(2026, 0, 1, h).toLocaleTimeString('en-US', { hour: 'numeric' })
 const weekday = (at: number) => (new Date(at).getDay() + 6) % 7
 
-export function ownPage(b: { html?: unknown; css?: unknown }, all: readonly Span[], from: string, { end, last }: { end: number; last: number }, things: (spans: readonly Span[]) => { title: string; app_id: string; site: string | null; ms: number }[]): PageBlock & { show: 'own' } {
+export function ownPage(b: { html?: unknown; css?: unknown }, all: readonly Span[], from: string, { end, last }: { end: number; last: number }, things: (spans: readonly Span[]) => { title: string; app_id: string; site: string | null; ms: number }[], missing: Set<string>): PageBlock & { show: 'own' } {
   const css = b.css === undefined ? '' : b.css
   if (typeof b.html !== 'string' || typeof css !== 'string' || b.html.length > MOST_CHARS || css.length > MOST_CHARS) return refuse(`html and css must be text of at most ${MOST_CHARS} characters`)
   if (/[<\\]|@import|url\s*\(|image-set/i.test(css)) refuse('css can’t load anything or hold < or \\')
@@ -123,7 +124,7 @@ export function ownPage(b: { html?: unknown; css?: unknown }, all: readonly Span
       return starts.map((start, i) => ({ spans: parts[i]!, name: said(start), start, within: [Math.max(start, within[0]), Math.min(starts[i + 1] ?? within[1], within[1])], row: null }))
     }
     if (kind === 'weekday' || kind === 'hour') {
-      const hours = spans.flatMap((x) => hourStarts(x.s, x.e).map((h) => ({ ...x, s: Math.max(x.s, h), e: Math.min(x.e, h + 3_600_000) })))
+      const hours = spans.flatMap((x) => cut([x], hourStarts(x.s, x.e)).flat())
       const of = kind === 'hour' ? (x: Span) => new Date(x.s).getHours() : (x: Span) => weekday(x.s)
       return Array.from({ length: kind === 'hour' ? 24 : 7 }, (_, n) => ({ spans: hours.filter((x) => of(x) === n), name: kind === 'hour' ? hourOf(n) : DAYS[n]!, start: null, within, row: null }))
     }
@@ -143,9 +144,9 @@ export function ownPage(b: { html?: unknown; css?: unknown }, all: readonly Span
     const [apps, sites] = [names(at['data-app']), names(at['data-site'])]
     if (apps.length + sites.length === 0) return s
     if (s.whole) return refuse('data-app and data-site go outside a thing')
-    for (const a of apps) if (!all.some((x) => isApp(x, plainApp(a)))) refuse(`nothing was recorded for ${a} in that time`)
-    for (const n of sites) if (!all.some((x) => isSite(x, plainSite(n)))) refuse(`nothing was recorded for ${n} in that time`)
-    const spans = s.spans.filter((x) => apps.some((a) => isApp(x, plainApp(a))) || sites.some((n) => isSite(x, plainSite(n))))
+    const [of, on] = [apps.map((a) => (x: Span) => isApp(x, plainApp(a))), sites.map((n) => onSite(all, plainSite(n)))]
+    for (const [i, name] of [...apps, ...sites].entries()) if (!all.some([...of, ...on][i]!)) missing.add(name)
+    const spans = s.spans.filter((x) => [...of, ...on].some((is) => is(x)))
     return { ...s, spans, name: [...apps, ...sites.map((n) => siteTitle(plainSite(n)))].join(', ') }
   }
 

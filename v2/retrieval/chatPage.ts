@@ -4,7 +4,7 @@ import type { PageBlock, PageRow, PageUnit, PageView } from '../app/shared/page.
 import { siteTitle } from '../app/shared/sites.ts'
 import { dateOf, hourStarts, spread, startOf, type Reader as ScreenReader, type Span } from '../app/reader/queries.ts'
 import { byKind, type Kind } from '../app/reader/work.ts'
-import { ownPage, wordsOf } from './ownPage.ts'
+import { cut, ownPage, wordsOf } from './ownPage.ts'
 import { localDate, screens, Shown, things, ToolInputError, type ReadTool } from './assistantTools.ts'
 
 const MINUTE = 60_000
@@ -26,7 +26,7 @@ export const PAGE_TOOL: ReadTool = {
     'Makes a page of charts and words from the person’s record, shown under your answer, where they can open it in a browser or save it as an HTML file. You choose what it shows and in what order; Daylens counts and draws it.',
     'from and to are local dates; leave them out for the whole record. Each block is one of these.',
     'total: all the time, and the days it is spread over. groups: how the time splits between kinds of work. Leave its groups out for Daylens’s own kinds, such as Documents, Code and Meetings, the ones they know from Today; name two to six of your own, each a list of apps and sites, only when they ask for particular ones, and then every moment counts once, a site before the app it was open in, and the rest is shown as everything else; as is bar, pie or columns (how the split changed over time). apps: the longest apps, with a browser’s time under the sites it went to, or only the apps when sites is on the page too; sites: the longest sites; things: the longest pages, files and windows; for these three, as is bars or pie. over_time: the time on each day, week or month, as columns or a line. hours_of_day: when in the week it happens. text: a short paragraph of yours.',
-    'own: your own design, when none of these can show what they asked for, such as a wall calendar, a timetable or a poster; give it html and css. html takes only plain tags (div, section, header, footer, h2, h3, p, span, b, i, small, ul, ol, li, table, tr, th, td) with class and these: data-each repeats an element for each day, week, month, weekday, hour, app, site or thing (page, file or window), one inside another if you like, with data-top for how many of the longest; data-app and data-site narrow it to some, separated by commas; data-show fills an empty element with its time, share, name, number (day of the month), weekday, days (how many) or icon. A day of from to to that is still to come is there too, with its time blank, so ask for the whole month and never write days in yourself. Each copy has --part in css, from 0 to 1 of the longest beside it, for a height, width or shade, and a day has --weekday, 1 for Monday, for its grid-column. A table is table, tbody, tr, td. css styles only your html: it loads nothing and holds no words or quotes, and @media is fine but no keyframes or fonts. It is about 640px wide, in light and dark, so no colour of your own is taken, only var(--text), var(--text-2), var(--line), var(--track), var(--bg-raised), var(--btn-primary) and var(--project-1) to var(--project-6); shade with color-mix() of one of them into var(--bg-raised), by --part times 60% so words on it can be read.',
+    'own: your own design, when none of these can show what they asked for, such as a wall calendar, a timetable or a poster; give it html and css. html takes only plain tags (div, section, header, footer, h2, h3, p, span, b, i, small, ul, ol, li, table, tr, th, td) with class and these: data-each repeats an element for each day, week, month, weekday, hour, app, site or thing (page, file or window), one inside another if you like, with data-top for how many of the longest; data-app and data-site narrow it to some, separated by commas; data-show fills an empty element with its time, share (of all the time on the page), name, number (day of the month), weekday, days (how many) or icon. A day of from to to that is still to come is there too, with its time blank, so ask for the whole month and never write days in yourself. Each copy has --part in css, from 0 to 1 of the longest beside it, for a height, width or shade, and a day has --weekday, 1 for Monday, for its grid-column. A table is table, tbody, tr, td. css styles only your html: it loads nothing and holds no words or quotes, and @media is fine but no keyframes or fonts. It is about 640px wide, in light and dark, so no colour of your own is taken, only var(--text), var(--text-2), var(--line), var(--track), var(--bg-raised), var(--btn-primary) and var(--project-1) to var(--project-6); shade with color-mix() of one of them into var(--bg-raised), by --part times 60% so words on it can be read.',
     'app or site narrows total, apps, sites, things, over_time and hours_of_day to one of them. without leaves apps and sites out of the whole page. title is a block’s heading: say what it is about in a few words.',
     'Make one page for an answer, with everything on it. Never write an amount of time or a share in any text: Daylens fills in every number. Design it for the question: where time goes is Daylens’s own kinds, then what is behind them; a change is groups as columns; a habit is hours_of_day and over_time; one app or site is its total, over_time and things. Two to five blocks are plenty, with a sentence of text only where it adds something, never to explain how to read the page or what is left out of it.',
     'It gives back the numbers it shows, and any app or site it could not find.',
@@ -96,8 +96,12 @@ export const plainSite = (v: unknown) => plainApp(v).replace(/^https?:\/\//, '')
 /** Whether a site is part of another. YouTube has all its addresses, but Gmail and Docs are not Google: people know them as things of their own. */
 export const within = (site: string, root: string) => siteTitle(site) === siteTitle(root) || (site.endsWith(`.${root}`) && siteTitle(site) === site)
 
-/** The stretches on a site: its own address when there is one, else its parts and what people call it. */
-const onSite = (spans: readonly Span[], asked: string) => (spans.some((x) => x.site === asked) ? spans.filter((x) => x.site === asked) : spans.filter((x) => isSite(x, asked)))
+/** Whether a stretch is on a site: the one that goes by that address or name when there is one, else its parts. */
+export function onSite(spans: readonly Span[], asked: string): (x: Span) => boolean {
+  const name = siteTitle(asked).toLowerCase()
+  const same = (x: Span) => x.site !== null && siteTitle(x.site).toLowerCase() === name
+  return spans.some(same) ? same : (x) => isSite(x, asked)
+}
 
 /** What is left without some apps and sites, and what they are called. */
 function leaveOut(spans: readonly Span[], v: { apps?: unknown; sites?: unknown } | undefined, missing: Set<string>): { spans: readonly Span[]; without: string[]; out: ReadonlySet<Span> } {
@@ -185,7 +189,7 @@ export function pageOf(args: Record<string, unknown>, sr: ScreenReader, until: n
       for (const x of spans) counted.add(x)
       // A calendar has its days to come, blank, up to a year of them.
       const last = args.to === undefined ? end : Math.max(end, Math.min(startOf(dateOf(localDate(args.to, 'to')), 1), startOf(dateOf(until), 366)))
-      return ownPage(b, spans, from, { end, last }, (s) => things(sr, s))
+      return ownPage(b, spans, from, { end, last }, (s) => things(sr, s), missing)
     }
     if (show === 'groups') {
       for (const x of spans) counted.add(x)
@@ -193,7 +197,7 @@ export function pageOf(args: Record<string, unknown>, sr: ScreenReader, until: n
     }
     const app = plainApp(b.app)
     const site = plainSite(b.site)
-    const about = (site ? onSite(spans, site) : spans).filter((x) => !app || isApp(x, app))
+    const about = (site ? spans.filter(onSite(spans, site)) : spans).filter((x) => !app || isApp(x, app))
     if (about.length === 0) throw new ToolInputError(`nothing was recorded for ${String(b.site ?? b.app)} in that time`)
     for (const x of about) counted.add(x)
     if (show === 'total') return totalOf(about, from, end)
@@ -204,11 +208,10 @@ export function pageOf(args: Record<string, unknown>, sr: ScreenReader, until: n
     }
     if (show === 'hours_of_day') {
       const week = Array.from({ length: 7 }, () => Array.from({ length: 24 }, () => 0))
-      for (const x of about)
-        for (const h of hourStarts(x.s, x.e)) {
-          const d = new Date(h)
-          week[(d.getDay() + 6) % 7]![d.getHours()]! += Math.max(0, Math.min(x.e, h + 3_600_000) - Math.max(x.s, h))
-        }
+      for (const x of about.flatMap((x) => cut([x], hourStarts(x.s, x.e)).flat())) {
+        const d = new Date(x.s)
+        week[(d.getDay() + 6) % 7]![d.getHours()]! += x.e - x.s
+      }
       return { show: 'hours', title: heading ?? 'When it happens', week }
     }
     const as = b.as === 'pie' ? 'pie' : 'bars'
