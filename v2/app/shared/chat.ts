@@ -38,7 +38,7 @@ export type ChatSource =
   | { kind: 'agent'; agent: string; session_id: string; project: string | null; branch: string | null; status: AgentStatus; resets_ms: number | null; at_ms: number | null }
 
 // off: No AI is chosen in Settings. changed: the record was corrected or deleted from while the answer was written.
-export type ChatState = 'answering' | 'answered' | 'stopped' | 'limit' | 'signed_out' | 'not_installed' | 'not_isolated' | 'off' | 'changed' | 'failed'
+export type ChatState = 'answering' | 'answered' | 'stopped' | 'limit' | 'unreachable' | 'signed_out' | 'not_installed' | 'not_isolated' | 'off' | 'changed' | 'failed'
 
 export interface Exchange {
   id: number

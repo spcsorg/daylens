@@ -109,6 +109,14 @@ test('Claude Code says when its limit resets, that it is signed out or that it f
   assert.equal(seen.unsent, 1)
 })
 
+test('Claude Code that cannot connect says so while it is still trying, and a connection that comes back still answers', async () => {
+  const retry = (attempt: number, status: number | null) => `send({ type: 'system', subtype: 'api_retry', attempt: ${attempt}, max_retries: 10, error_status: ${status}, error: 'unknown' });`
+  const said = async (script: string) => (await askClaude('claude', turn().t, fake(claude(`asked = () => { ${script} }`)))).state
+  assert.equal(await said(`${retry(1, null)} ${retry(2, null)} ${retry(3, null)} setInterval(() => {}, 1000)`), 'unreachable')
+  assert.equal(await said(`${retry(1, null)} ${retry(2, null)} done('The bakery.')`), 'answered')
+  assert.equal(await said(`${retry(1, 529)} ${retry(2, 529)} ${retry(3, 529)} done('The bakery.')`), 'answered')
+})
+
 test('stopping Claude Code ends its process', async () => {
   const stop = new AbortController()
   const { t } = turn({ signal: stop.signal, onText: () => stop.abort() })
