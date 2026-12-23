@@ -146,10 +146,10 @@ function columns(from: string, to: number, as?: PageUnit): { unit: PageUnit; sta
 export const totalOf = (spans: readonly Span[], from: string, end: number): PageBlock & { show: 'total' } => ({ show: 'total', ms: time(spans), days: spread(spans, columns(from, end, 'day').starts).filter((ms) => ms > 0).length })
 
 /** All the time in each column, and how much of it was `about`, when it is about something. */
-export function overTime(spans: readonly Span[], about: readonly Span[] | null, from: string, end: number, title: string | ((unit: PageUnit) => string), as?: unknown): PageBlock & { show: 'over_time' } {
+export function overTime(spans: readonly Span[], about: { spans: readonly Span[]; of: Omit<PageRow, 'ms'> } | null, from: string, end: number, title: string | ((unit: PageUnit) => string), as?: unknown): PageBlock & { show: 'over_time' } {
   const { unit, starts } = columns(from, end)
-  const [all, part] = [spread(spans, starts), about && spread(about, starts)]
-  return { show: 'over_time', title: typeof title === 'string' ? title : title(unit), as: as === 'line' && starts.length > 2 ? 'line' : 'columns', unit, columns: starts.map((s, i) => ({ from: dateOf(s), ms: all[i]!, part: part ? part[i]! : null })) }
+  const [all, part] = [spread(spans, starts), about && spread(about.spans, starts)]
+  return { show: 'over_time', title: typeof title === 'string' ? title : title(unit), as: as === 'line' && starts.length > 2 ? 'line' : 'columns', unit, of: about?.of ?? null, columns: starts.map((s, i) => ({ from: dateOf(s), ms: all[i]!, part: part ? part[i]! : null })) }
 }
 
 /** The page these arguments ask for, as the record stands now but no later than `until`, and the names that match nothing in it. */
@@ -186,7 +186,7 @@ export function pageOf(args: Record<string, unknown>, sr: ScreenReader, until: n
     const called = siteTitle(about[0]!.site ?? '')
     const named = site ? (called.toLowerCase() === site ? called : siteTitle(site)) : app ? about[0]!.app_name : null
     if (show === 'over_time') {
-      return overTime(spans, named ? about : null, from, end, heading ?? ((unit) => `${named ?? 'All your time'}, by ${unit}`), b.as)
+      return overTime(spans, named ? { spans: about, of: { name: named, app_id: site ? null : about[0]!.app_id, site: site ? about[0]!.site : null } } : null, from, end, heading ?? ((unit) => `${named ?? 'All your time'}, by ${unit}`), b.as)
     }
     if (show === 'hours_of_day') {
       const week = Array.from({ length: 7 }, () => Array.from({ length: 24 }, () => 0))

@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import type { PageUnit } from '../../../../shared/page.ts'
 import type { FoundHour, FoundItem, SearchResults, SearchTime } from '../../../../shared/search.ts'
 import { siteTitle } from '../../../../shared/siteTitle.ts'
 import type { Source } from '../../../../shared/types.ts'
@@ -46,7 +47,7 @@ function rows(r: SearchResults, t: SearchTime | null, limit: Limit): { found: Ro
 /** Search across every day: the time on an app or site named, and what was seen, grouped as people remember it, each
  * opening the thing itself. Before anything is typed it offers where you left off, as Raycast and Linear offer recents.
  * With `chat`, a question is answered here: `ask` takes it to Chat when no AI has been chosen yet. */
-export function SearchOverlay({ onClose, onOpenHour, chat }: { onClose: () => void; onOpenHour: (startMs: number) => void; chat?: { show: () => void; ask: (text: string) => void } }) {
+export function SearchOverlay({ onClose, onOpenHour, onOpenDate, chat }: { onClose: () => void; onOpenHour: (startMs: number) => void; onOpenDate: (unit: PageUnit, date: string) => void; chat?: { show: () => void; ask: (text: string) => void } }) {
   const [text, setText] = useState('')
   const [limit, setLimit] = useState<Limit>({ things: FIRST, hours: FIRST })
   // The selection is a row, not a position: rows added above it by Show more leave it on the same result.
@@ -232,7 +233,7 @@ export function SearchOverlay({ onClose, onOpenHour, chat }: { onClose: () => vo
       return close()
     }
     if (e.key !== 'Tab') return
-    const stops = [...e.currentTarget.querySelectorAll<HTMLElement>('input, button')]
+    const stops = [...e.currentTarget.querySelectorAll<HTMLElement>('input, button:not([tabindex="-1"])')]
     const at = stops.indexOf(document.activeElement as HTMLElement)
     e.preventDefault()
     stops[(at + (e.shiftKey ? -1 : 1) + stops.length) % stops.length]?.focus()
@@ -244,7 +245,7 @@ export function SearchOverlay({ onClose, onOpenHour, chat }: { onClose: () => vo
   const thing = (site: string | null, id: string | null, name?: string | null) => tile(site ? <SiteIcon site={site} /> : <AppIcon id={id} name={name ?? undefined} />)
   const row = (r: Row) => {
     const pick = { selected: r === all[active], onHover: () => setActiveKey(r.key) }
-    if ('time' in r) return <TimeFound key={r.key} t={r.time} {...pick} onOpen={() => void open(r)} onDays={(d) => (setDays(d), input.current?.focus())} />
+    if ('time' in r) return <TimeFound key={r.key} t={r.time} {...pick} onOpen={() => void open(r)} onDays={(d) => (setDays(d), input.current?.focus())} onOpenDate={(unit, date) => (close(), onOpenDate(unit, date))} />
     const [icon, name, sub, end] =
       'ask' in r
         ? [tile(<Icon name="ask" size={16} />), `Ask “${r.ask}”`]
@@ -269,6 +270,7 @@ export function SearchOverlay({ onClose, onOpenHour, chat }: { onClose: () => vo
               <span className="search-rest" aria-hidden="true">
                 <span>{text}</span>
                 {rest}
+                <kbd>tab</kbd>
               </span>
             )}
           </span>
@@ -325,40 +327,18 @@ export function SearchOverlay({ onClose, onOpenHour, chat }: { onClose: () => vo
           )}
           {!askFirst && ask.length > 0 && <div className="search-group">{ask.map(row)}</div>}
         </div>
-        <div className="search-foot">
-          {asked === null ? (
-            <>
-              {rest && (
-                <span aria-hidden="true">
-                  <kbd>tab</kbd> to complete
-                </span>
-              )}
-              <span aria-hidden="true">
-                <kbd>↑</kbd>
-                <kbd>↓</kbd> to move
-              </span>
-              <span aria-hidden="true">
-                <kbd>↵</kbd> to open
-              </span>
-            </>
-          ) : last?.state === 'answering' ? (
-            <Button kind="quiet" onClick={() => stop(last.id)}>
-              Stop
-            </Button>
-          ) : (
-            <span aria-hidden="true">
-              <kbd>↵</kbd> to ask
-            </span>
-          )}
-          <span aria-hidden="true">
-            <kbd>esc</kbd> to close
-          </span>
-          {last && (
+        {last && (
+          <div className="search-foot">
+            {last.state === 'answering' && (
+              <Button kind="quiet" onClick={() => stop(last.id)}>
+                Stop
+              </Button>
+            )}
             <Button className="search-to-chat" onClick={() => (void openChat(last.chat_id), chat!.show(), close())}>
               Open in Chat
             </Button>
-          )}
-        </div>
+          </div>
+        )}
       </div>
     </div>
   )

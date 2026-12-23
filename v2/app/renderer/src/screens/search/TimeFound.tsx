@@ -1,3 +1,4 @@
+import type { PageUnit } from '../../../../shared/page.ts'
 import type { SearchTime } from '../../../../shared/search.ts'
 import { Segmented } from '../../ui/controls.tsx'
 import { Icon } from '../../ui/Icon.tsx'
@@ -14,7 +15,7 @@ const DAYS = [
 ]
 
 /** The time on the app or site typed: its total and each day, drawn with a page's own blocks. */
-export function TimeFound({ t, selected, onHover, onOpen, onDays }: { t: SearchTime; selected: boolean; onHover: () => void; onOpen: () => void; onDays: (days: Days) => void }) {
+export function TimeFound({ t, selected, onHover, onOpen, onDays, onOpenDate }: { t: SearchTime; selected: boolean; onHover: () => void; onOpen: () => void; onDays: (days: Days) => void; onOpenDate: (unit: PageUnit, date: string) => void }) {
   return (
     <div className="search-time" aria-selected={selected} onMouseMove={onHover}>
       <div className="search-time-head">
@@ -28,7 +29,7 @@ export function TimeFound({ t, selected, onHover, onOpen, onDays }: { t: SearchT
       </div>
       {t.blocks.length > 0 ? (
         <div className="pg search-time-blocks">
-          <Blocks blocks={t.blocks} plot={64} />
+          <Blocks blocks={t.blocks} plot={64} onOpen={onOpenDate} />
         </div>
       ) : (
         <p className="search-time-none">No time {t.dated ? 'then' : `in the last ${t.days} days`}</p>

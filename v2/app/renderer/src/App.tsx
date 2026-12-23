@@ -1,4 +1,5 @@
 // The app shell: the sidebar, the screen beside it and Search over both. Each screen owns its folder under screens/.
+import type { PageUnit } from '../../shared/page.ts'
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react'
 import { act, bridge, query, useQuery, useShell } from './lib/api.ts'
 import { addDays, dateKey } from './lib/format.ts'
@@ -181,6 +182,10 @@ function Shell() {
     setScreen('today')
     setTodayNav({ date: dateKey(new Date(start)), scope: 'day', openHour: start, jump: Date.now() })
   }
+  const openDate = (scope: PageUnit, date: string) => {
+    setScreen('today')
+    setTodayNav({ date, scope: ENTERPRISE && scope === 'month' ? 'week' : scope, openHour: null, jump: Date.now() })
+  }
   if (ENTERPRISE) {
     const place = screen !== 'today' ? null : todayNav.scope === 'week' ? 'week' : 'today'
     const collapsed = narrow ? !openWhileNarrow : railCollapsed
@@ -240,7 +245,7 @@ function Shell() {
           </div>
         </div>
         {settingsShown && <EnterpriseSettings tab={settings ?? lastTab.current} closing={!settings} onTab={setSettings} onClose={closeSettings} shell={shell} rec={rec} />}
-        {search && <SearchOverlay onClose={() => setSearch(false)} onOpenHour={openHour} />}
+        {search && <SearchOverlay onClose={() => setSearch(false)} onOpenHour={openHour} onOpenDate={openDate} />}
         <AssistantRequests />
       </div>
     )
@@ -261,7 +266,7 @@ function Shell() {
           </div>
         </div>
       </TopbarSlot>
-      {search && <SearchOverlay onClose={() => setSearch(false)} onOpenHour={openHour} chat={{ show: () => setScreen('chat'), ask: askInChat }} />}
+      {search && <SearchOverlay onClose={() => setSearch(false)} onOpenHour={openHour} onOpenDate={openDate} chat={{ show: () => setScreen('chat'), ask: askInChat }} />}
       <AssistantRequests />
     </div>
   )

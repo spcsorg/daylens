@@ -1,8 +1,9 @@
 // A page Chat made, drawn. PageCard shows it in an answer, and pageDocument makes the same thing a file.
-import type { ReactNode } from 'react'
+import { useState, type CSSProperties, type ReactNode } from 'react'
 import type { PageBlock, PageRow, PageUnit, PageView } from '../../../../shared/page.ts'
-import { dayMonth, duration, hourLabel, longDay } from '../../lib/format.ts'
+import { dayMonth, duration, hourLabel, longDay, shortDay } from '../../lib/format.ts'
 import { AppIcon, SiteIcon } from '../../ui/records.tsx'
+import { useOwnColor } from '../../ui/ownColor.ts'
 import { axisMarks } from '../today/appTiles.ts'
 import './page.css'
 
@@ -27,17 +28,19 @@ export function Page({ page }: { page: PageView }) {
   )
 }
 
-/** `plot` is how tall its charts are. */
-export function Blocks({ blocks, plot = PLOT }: { blocks: PageBlock[]; plot?: number }) {
+type OpenAt = (unit: PageUnit, date: string) => void
+
+/** `plot` is how tall its charts are. With `onOpen`, a bar shows its day and time, and opens it. */
+export function Blocks({ blocks, plot = PLOT, onOpen }: { blocks: PageBlock[]; plot?: number; onOpen?: OpenAt }) {
   return blocks.map((b, i) => (
     <section key={i}>
       {'title' in b && b.title && <h2>{b.title}</h2>}
-      <Block b={b} plot={plot} />
+      <Block b={b} plot={plot} onOpen={onOpen} />
     </section>
   ))
 }
 
-function Block({ b, plot }: { b: PageBlock; plot: number }) {
+function Block({ b, plot, onOpen }: { b: PageBlock; plot: number; onOpen?: OpenAt }) {
   if (b.show === 'text') return <p className="pg-text">{b.text}</p>
   if (b.show === 'total')
     return (
@@ -116,7 +119,7 @@ function Block({ b, plot }: { b: PageBlock; plot: number }) {
       </>
     )
   }
-  return b.show === 'over_time' ? <OverTime b={b} plot={plot} /> : <Hours b={b} />
+  return b.show === 'over_time' ? <OverTime b={b} plot={plot} onOpen={onOpen} /> : <Hours b={b} />
 }
 
 const Icons = ({ rows }: { rows: PageRow[] }) => (
@@ -197,7 +200,12 @@ function Stacked({ over, groups, plot }: { over: NonNullable<Extract<PageBlock, 
   )
 }
 
-function OverTime({ b, plot }: { b: Extract<PageBlock, { show: 'over_time' }>; plot: number }) {
+const columnName = (unit: PageUnit, from: string) => (unit === 'day' ? `${shortDay(from).slice(0, 3)} ${columnLabel(unit, from)}` : unit === 'week' ? `Week of ${dayMonth(from)}` : dayMonth(from).replace(/^\d+ /, ''))
+
+function OverTime({ b, plot, onOpen }: { b: Extract<PageBlock, { show: 'over_time' }>; plot: number; onOpen?: OpenAt }) {
+  const [at, setAt] = useState<number | null>(null)
+  const color = useOwnColor(b.of)
+  const over = at === null ? undefined : b.columns[at]
   const s = scale(Math.max(...b.columns.map((c) => (b.as === 'line' ? (c.part ?? c.ms) : c.ms))), plot)
   // As many dates as fit without touching.
   const every = Math.ceil(b.columns.length / 8)
@@ -205,7 +213,7 @@ function OverTime({ b, plot }: { b: Extract<PageBlock, { show: 'over_time' }>; p
   const line = b.columns.map((c, i) => `${i + 0.5},${plot - s.height(c.part ?? c.ms)}`)
   const most = b.columns.reduce((x, c) => ((c.part ?? c.ms) > (x.part ?? x.ms) ? c : x))
   return (
-    <div className="pg-plot" role="img" aria-label={`Most ${mostIn(b.unit, most.from)}, ${duration(most.part ?? most.ms)}`} style={{ height: plot + 24 }}>
+    <div className="pg-plot" role={onOpen ? 'group' : 'img'} aria-label={`Most ${mostIn(b.unit, most.from)}, ${duration(most.part ?? most.ms)}`} style={{ height: plot + 24, '--bar': color } as CSSProperties}>
       <Marks {...s} />
       {b.as === 'line' && (
         <svg className="pg-line" viewBox={`0 0 ${b.columns.length} ${plot}`} preserveAspectRatio="none" style={{ height: plot }}>
@@ -214,16 +222,33 @@ function OverTime({ b, plot }: { b: Extract<PageBlock, { show: 'over_time' }>; p
         </svg>
       )}
       <div className="pg-columns">
-        {b.columns.map((c, i) => (
-          <span key={c.from} className="pg-column" title={`${label(c.from)}, ${duration(c.part ?? c.ms)}`}>
-            {b.as === 'columns' && (
-              <span className="pg-bar" data-quiet={c.part !== null || undefined} style={{ height: s.height(c.ms) }}>
-                {c.part !== null && c.ms > 0 && <span style={{ height: `${(c.part / c.ms) * 100}%` }} />}
-              </span>
-            )}
-            {i % every === 0 && <span className="pg-date">{label(c.from)}</span>}
+        {b.columns.map((c, i) => {
+          const column = (
+            <>
+              {b.as === 'columns' && (
+                <span className="pg-bar" data-quiet={c.part !== null || undefined} style={{ height: s.height(c.ms) }}>
+                  {c.part !== null && c.ms > 0 && <span style={{ height: `${(c.part / c.ms) * 100}%` }} />}
+                </span>
+              )}
+              {i % every === 0 && <span className="pg-date">{label(c.from)}</span>}
+            </>
+          )
+          const said = `${columnName(b.unit, c.from)}, ${duration(c.part ?? c.ms)}`
+          return onOpen ? (
+            <button key={c.from} type="button" className="pg-column" tabIndex={-1} aria-label={said} disabled={c.ms === 0} onClick={() => onOpen(b.unit, c.from)} onPointerEnter={() => setAt(i)} onPointerLeave={() => setAt(null)}>
+              {column}
+            </button>
+          ) : (
+            <span key={c.from} className="pg-column" title={said}>
+              {column}
+            </span>
+          )
+        })}
+        {over && over.ms > 0 && (
+          <span className="pg-tip" aria-hidden="true" style={{ bottom: 30 + s.height(over.ms), left: `clamp(64px, ${((at! + 0.5) / b.columns.length) * 100}%, 100% - 64px)` }}>
+            {columnName(b.unit, over.from)} <strong>{duration(over.part ?? over.ms)}</strong>
           </span>
-        ))}
+        )}
       </div>
     </div>
   )

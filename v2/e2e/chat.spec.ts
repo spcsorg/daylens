@@ -37,7 +37,7 @@ for (const appearance of ['light', 'dark'] as const)
       await d.window.keyboard.press('Escape')
       await ask(d, 'What did I do today?')
       const turn = main(d).locator('.chat-turn')
-      await expect(turn.locator('.chat-answer p')).toHaveText([/^Today was mostly the spring pricing memo\.$/, /^Spring pricing memo: you worked on the draft\W*1\W*$/, /^Harbor Studio invoice: you sent it\W*2\W*$/])
+      await expect(turn.locator('.chat-answer p')).toHaveText([/^Today was mostly the spring pricing memo\.$/, /^Spring pricing memo: you worked on the draft\W*1\W*$/, /^Harbor Studio invoice: you had it open\W*2\W*$/])
       // It came all at once and is already over, yet its words still take turns to appear, each point's dot with its first
       // word and the sources after the last.
       const waits = await turn.evaluate((t) => {
@@ -312,7 +312,7 @@ for (const appearance of ['light', 'dark'] as const)
       const time = search.locator('.search-time')
       // Part of a name is enough: the rest is offered, and Tab takes it.
       await field.fill('time in google do')
-      await expect(search.locator('.search-rest')).toHaveText('time in google docs', { ignoreCase: true })
+      await expect(search.locator('.search-rest')).toHaveText('time in google docstab', { ignoreCase: true })
       await expect(time).toContainText(/Google Docsdocs\.google\.com.*\d+h.*over \d+ days/)
       await picture('search-time')
       await field.press('Tab')
@@ -323,6 +323,18 @@ for (const appearance of ['light', 'dark'] as const)
       await time.getByRole('button', { name: '7 days' }).click()
       await expect(total).not.toHaveText(month!)
       await expect(field).toBeFocused()
+      // Its bars are the blue of its icon, not black, and the one pointed at says its day and time.
+      const bar = time.locator('.pg-column:not(:disabled)').last()
+      const [r, g, b] = await time.locator('.pg-bar > span').last().evaluate((e) => {
+        const c = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d')!
+        c.fillStyle = getComputedStyle(e).backgroundColor
+        c.fillRect(0, 0, 1, 1)
+        return [...c.getImageData(0, 0, 1, 1).data] as [number, number, number]
+      })
+      expect(b - Math.max(r, g)).toBeGreaterThan(40)
+      await bar.hover()
+      await expect(time.locator('.pg-tip')).toHaveText(/^\w{3} \d+ \w{3} (\d+h ?)?(\d+m)?$/)
+      await picture('search-bar')
 
       // A browser is the sites in it, and each opens in place.
       await field.fill('time in chrome')
@@ -337,6 +349,8 @@ for (const appearance of ['light', 'dark'] as const)
       await field.fill('usage pricing')
       await expect(search.getByRole('button', { name: /Per-seat or usage pricing/ })).toContainText('kestrel.dev ·')
 
+      // No line explains the keys.
+      await expect(search.locator('.search-foot')).toHaveCount(0)
       await field.fill('What did I do today?')
       await expect(search.locator('[aria-selected="true"]')).toHaveText('Ask “What did I do today?”')
       await picture('search-question')
@@ -354,6 +368,16 @@ for (const appearance of ['light', 'dark'] as const)
       await search.getByRole('button', { name: 'Open in Chat' }).click()
       await expect(search).toBeHidden()
       await expect(main(d).locator('.chat-turn')).toHaveCount(2)
+
+      // A bar opens its day.
+      await openSearch(d)
+      await field.fill('time in google docs')
+      const day = await bar.getAttribute('aria-label')
+      await bar.click()
+      await expect(search).toBeHidden()
+      await expect(main(d).locator('.chat-turn')).toHaveCount(0)
+      await screen(d.window, 'Today')
+      expect(day).toMatch(/^\w{3} \d+/)
       expect(takeErrors(d)).toEqual([])
     } finally {
       await close(d)

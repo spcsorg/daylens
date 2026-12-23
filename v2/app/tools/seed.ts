@@ -23,7 +23,7 @@ import { Store } from '../../capture/store.ts'
 import { buildPacket } from '../../engine/packet.ts'
 import { PACKET } from '../../engine/hourWriter.ts'
 import { Storage } from '../../storage/index.ts'
-import { AGENT_COMMITS, agentSessions, bakery, PAGES, pricing, type WorldDay } from './worlds.ts'
+import { AGENT_COMMITS, agentSessions, bakery, PAGES, pricing, SITE_ICONS, type WorldDay } from './worlds.ts'
 
 const { values } = parseArgs({
   options: { 'data-dir': { type: 'string' }, world: { type: 'string', default: 'pricing' }, repos: { type: 'boolean', default: false }, days: { type: 'string', default: '2' }, 'switch-s': { type: 'string' }, now: { type: 'string' }, history: { type: 'boolean', default: false } },
@@ -133,6 +133,8 @@ for (const [i, d] of starts.entries()) {
 store.flush(true)
 storage.start()
 await storage.derivationSettled()
+for (const [site, color] of Object.entries(SITE_ICONS))
+  store.database.prepare('INSERT INTO site_icons (site, image) SELECT @site, @image WHERE EXISTS (SELECT 1 FROM search_docs WHERE site = @site)').run({ site, image: Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="${color}"/><path d="M10 11h12M10 16h12M10 21h7" stroke="#fff" stroke-width="2.5" stroke-linecap="round"/></svg>`) })
 
 // The hours as the hour writer would have written them, citing what it would have cited; an hour still running isn't
 // written yet.
