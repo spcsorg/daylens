@@ -292,7 +292,10 @@ test('Apps: a site’s pages are one row that opens to them, and Search finds ea
   // A spreadsheet is Google Sheets', at the same address.
   await expect(detail.getByRole('button', { name: /^Q2 budget Google Sheets/ })).toBeVisible()
   await pages.getByRole('button', { name: 'More' }).last().click()
-  await pages.getByRole('button', { name: /^Remove from/ }).click()
+  const remove = pages.getByRole('button', { name: /^Remove from/ })
+  // A click scrolls the clipped list for itself; a person can't, so the menu must already show.
+  await expect(remove).toBeInViewport()
+  await remove.click()
   await expect(window.getByRole('dialog')).toBeVisible()
   await window.keyboard.press('Escape')
   await expect(window.getByRole('dialog')).toHaveCount(0)
