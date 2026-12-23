@@ -98,6 +98,7 @@ test('Claude Code says when its limit resets, that it is signed out or that it f
     [`send({ type: 'rate_limit_event', rate_limit_info: { status: 'rejected', resetsAt: 1800000000 } }); ${result('You’ve hit your limit')}`, { state: 'limit', resets_ms: 1_800_000_000_000 }],
     [result('You’ve hit your usage limit · resets 4pm'), { state: 'limit', resets_ms: null }],
     [result('Not logged in · Please run /login'), { state: 'signed_out' }],
+    [result('Failed to authenticate: OAuth session expired and could not be refreshed'), { state: 'signed_out' }],
     [result('Something else'), { state: 'failed' }],
     ['process.exit(1)', { state: 'failed' }],
     [`console.log('not json')`, { state: 'failed' }],
@@ -106,6 +107,14 @@ test('Claude Code says when its limit resets, that it is signed out or that it f
   const { t, seen } = turn()
   assert.deepEqual(await askClaude('missing-daylens-test-binary', t), { state: 'not_installed' })
   assert.equal(seen.unsent, 1)
+})
+
+test('Claude Code that cannot connect says so while it is still trying, and a connection that comes back still answers', async () => {
+  const retry = (attempt: number, status: number | null) => `send({ type: 'system', subtype: 'api_retry', attempt: ${attempt}, max_retries: 10, error_status: ${status}, error: 'unknown' });`
+  const said = async (script: string) => (await askClaude('claude', turn().t, fake(claude(`asked = () => { ${script} }`)))).state
+  assert.equal(await said(`${retry(1, null)} ${retry(2, null)} ${retry(3, null)} ${retry(4, null)} setInterval(() => {}, 1000)`), 'unreachable')
+  assert.equal(await said(`${retry(1, null)} ${retry(2, null)} ${retry(3, null)} done('The bakery.')`), 'answered')
+  assert.equal(await said(`${retry(1, 529)} ${retry(2, 529)} ${retry(3, null)} ${retry(4, null)} done('The bakery.')`), 'answered')
 })
 
 test('stopping Claude Code ends its process', async () => {

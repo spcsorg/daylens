@@ -93,7 +93,7 @@ for (const appearance of ['light', 'dark'] as const)
     }
   })
 
-test('an answer can be stopped and asked again, and a limit says when it resets', async ({}, info) => {
+test('an answer can be stopped and asked again, a limit says when it resets, and no connection says so', async ({}, info) => {
   const d = await chatting()
   try {
     await ask(d, 'Tell me slowly')
@@ -108,6 +108,10 @@ test('an answer can be stopped and asked again, and a limit says when it resets'
     await ask(d, 'Am I at my limit?')
     await expect(main(d).getByRole('alert')).toContainText(/Claude Code is at its limit until 6:3\d PM/)
     await d.window.screenshot({ path: info.outputPath('chat-limit.png'), animations: 'disabled' })
+    await bar(d).getByRole('button', { name: 'New chat', exact: true }).click()
+    await ask(d, 'Am I offline?')
+    await expect(main(d).getByRole('alert')).toContainText('Can’t reach Claude')
+    await expect(main(d).getByRole('alert').getByRole('button', { name: 'Retry', exact: true })).toBeVisible()
     expect(takeErrors(d)).toEqual([])
   } finally {
     await close(d)
@@ -376,6 +380,9 @@ for (const appearance of ['light', 'dark'] as const)
       await time.getByRole('button', { name: '7 days' }).click()
       await expect(total).not.toHaveText(month!)
       await expect(field).toBeFocused()
+      // The first date is under its own bar, like the rest.
+      const offs = await time.locator('.pg-column').first().evaluate((e) => [e, e.querySelector('.pg-date')!].map((x) => x.getBoundingClientRect()).map((r) => r.x + r.width / 2))
+      expect(Math.abs(offs[0]! - offs[1]!)).toBeLessThan(1)
       // Its bars are the blue of its icon, not black, and the one pointed at says its day and time.
       const bar = time.locator('.pg-column:not(:disabled)').last()
       const [r, g, b] = await time.locator('.pg-bar > span').last().evaluate((e) => {

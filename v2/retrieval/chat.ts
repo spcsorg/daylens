@@ -390,7 +390,7 @@ export class Chats {
     const saved = store.db.transaction(() => {
       const state: ChatState = !run.unchanged() ? 'changed' : stop.signal.aborted ? 'stopped' : out.state
       const text = out.state === 'answered' ? out.text : run.raw
-      const { text: answer, cited } = state === 'answered' || state === 'stopped' ? run.sources.render(text.trim(), state === 'answered') : { text: '', cited: [] }
+      const { text: answer, cited } = ['answered', 'stopped', 'unreachable'].includes(state) ? run.sources.render(text.trim(), state === 'answered') : { text: '', cited: [] }
       if (run.sent !== null) store.db.prepare('UPDATE ai_sends SET state = ? WHERE id = ?').run(state === 'answered' ? 'answered' : 'failed', run.sent)
       if (out.state === 'answered' && out.usage) {
         store.db

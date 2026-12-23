@@ -1,5 +1,5 @@
 // Sessions: a day's record cut where the person stopped or turned to other work, not at the clock's hours.
-import { OTHER_PAGES, siteName } from '../shared/sites.ts'
+import { OTHER_PAGES, siteKey, siteName } from '../shared/sites.ts'
 import type { Place, SessionDay, SessionDetail, SessionItem, SessionsQuery, SessionView, WeekSessions, Work } from '../shared/sessions.ts'
 import type { Source } from '../shared/types.ts'
 import { HOUR_MS, dateOf, startOf, type Handlers, type Reader, type Span } from './queries.ts'
@@ -206,7 +206,7 @@ function painter(groups: readonly Group[], projects: Projects): (g: Group) => Wo
 const SITE_BRANDS = /^google (docs|sheets|slides|drive|search|calendar)$|^notion$|^figma$|^github$|^gmail$|^youtube$/i
 
 /** A window or page title without the app's or site's own name on the end, or the unread count at the front. */
-export function label(x: { title: string | null; site: string | null; app_name: string }): string {
+export function label(x: { title: string | null; site: string | null; app_name: string; url?: string | null }): string {
   // A page with no title of its own comes with its address in place of one.
   let title = (x.title === x.site ? '' : (x.title ?? '')).replace(/^\(\d+\+?\)\s*/, '').trim()
   const host = x.site?.split('.').at(-2)?.toLowerCase()
@@ -217,7 +217,7 @@ export function label(x: { title: string | null; site: string | null; app_name: 
     if (tail.toLowerCase() !== x.app_name.toLowerCase() && !SITE_BRANDS.test(tail) && tail.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '') !== host) break
     title = m[1]!
   }
-  return title || (x.site ? siteName(x.site) : x.app_name)
+  return title || (x.site ? siteName(x.site, x.url) : x.app_name)
 }
 
 // A page every site has, whose title says nothing without the site's name.
@@ -229,7 +229,7 @@ function plainTitle(s: Stretch, groups: readonly Group[]): string {
   for (const x of s.pieces) {
     if (!x.title || x.kind === 'code' || x.kind === 'other' || x.title === x.app_name) continue
     const page = label(x)
-    const name = x.site && (x.kind === 'messages' || ANY_SITE.test(page)) ? siteName(x.site) : page
+    const name = x.site && (x.kind === 'messages' || ANY_SITE.test(page)) ? siteName(x.site, x.url) : page
     by.set(name, (by.get(name) ?? 0) + x.e - x.s)
   }
   const top = [...by].sort((a, b) => b[1] - a[1]).find(([name, ms]) => ms >= s.ms / 4 && !outside(name, startsAt(s), endsAt(s)))
@@ -349,7 +349,7 @@ const COUNT = ['Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 
 
 /** What most of the pages opened were: one page, some videos, a site, or the two sites opened most. */
 function openedTitle(s: Stretch): string {
-  const named = (x: Piece) => (x.site ? siteName(x.site) : isBrowser(x.app_name) ? KINDS.web.name : x.app_name)
+  const named = (x: Piece) => (x.site ? siteName(x.site, x.url) : isBrowser(x.app_name) ? KINDS.web.name : x.app_name)
   const places = ranked(s.pieces, named)
   const [place, mine] = places[0]!
   if (mine.length < s.pieces.length / 2) return places.slice(0, 2).map(([name]) => name).join(' and ')
@@ -358,8 +358,13 @@ function openedTitle(s: Stretch): string {
   const videos = place === 'YouTube' ? pages.filter(([, xs]) => xs.some((x) => /\/watch|\/shorts\//.test(x.url ?? ''))).length : 0
   if (videos > 1) return `${COUNT[videos - 2] ?? videos} YouTube videos`
   const [title, seen] = pages.find(([name]) => !outside(name, startsAt(s), endsAt(s))) ?? [place, []]
-  return seen.length >= s.pieces.length / 2 || (videos === 1 && seen.length > 0) ? title : place
+  if (seen.length >= s.pieces.length / 2 || (videos === 1 && seen.length > 0)) return title
+  // Many pages of one site, none most of them: how many, so a long block says more than a site's name.
+  return pages.length > 1 ? `${COUNT[pages.length - 2] ?? pages.length} pages on ${place}` : place
 }
+
+/** "Three more YouTube videos" for the next stretch of the same, right after, so it doesn't just repeat the one before. */
+const again = (title: string) => (new RegExp(`^(${COUNT.join('|')}|\\d+) (YouTube videos|pages on .+)$`).test(title) ? title.replace(/^(\S+) /, '$1 more ') : title)
 
 function historyView(s: Stretch, b: Built, paint: (g: Group) => Work): SessionView {
   const [start_ms, end_ms] = [startsAt(s), endsAt(s)]
@@ -402,7 +407,8 @@ function view(b: Built, now: number, paint: (g: Group) => Work): SessionDay {
       places: placesOf(s),
     }
   })
-  return { date: b.date, total_ms: b.total_ms, sessions: [...sessions, ...b.history.map((s) => historyView(s, b, paint))].sort((x, y) => x.start_ms - y.start_ms) }
+  const all = [...sessions, ...b.history.map((s) => historyView(s, b, paint))].sort((x, y) => x.start_ms - y.start_ms)
+  return { date: b.date, total_ms: b.total_ms, sessions: all.map((s, i) => (i > 0 && s.ms === null && all[i - 1]!.ms === null && all[i - 1]!.title === s.title && !s.edited ? { ...s, title: again(s.title) } : s)) }
 }
 
 function painted(r: Reader, start: string, count: number): { built: Built[]; paint: (g: Group) => Work; work: Work[]; now: number } {
@@ -452,9 +458,9 @@ function detail(r: Reader, startMs: number, endMs: number): SessionDetail {
   // A site's pages stand together under its name.
   const bySite = (xs: Iterable<SessionItem>): SessionItem[] =>
     longest(
-      [...Map.groupBy(xs, (x) => x.site ?? x)].map(([site, pages]) => {
+      [...Map.groupBy(xs, (x) => siteKey(x) ?? x)].map(([site, pages]) => {
         if (typeof site !== 'string' || pages.length < 2) return pages[0]!
-        const name = siteName(site)
+        const name = siteName(pages[0]!.site!, pages[0]!.url)
         const [first_ms, last_ms] = [Math.min(...pages.map((p) => p.first_ms)), Math.max(...pages.map((p) => p.last_ms))]
         return { ...pages[0]!, title: name, label: name, where: `${pages.length} pages`, url: new URL(pages[0]!.url!).origin, ms: pages.reduce((n, p) => n + p.ms, 0), first_ms, last_ms, pages: longest(pages).map((p) => ({ ...p, where: null })) }
       }),
@@ -463,11 +469,11 @@ function detail(r: Reader, startMs: number, endMs: number): SessionDetail {
     const by = new Map<string, SessionItem>()
     for (const x of sources) {
       const unknown = x.site === null && isBrowser(x.app.name) && (!x.title || x.title === x.app.name)
-      const name = unknown ? OTHER_PAGES : label({ title: x.title, site: x.site, app_name: x.app.name })
+      const name = unknown ? OTHER_PAGES : label({ title: x.title, site: x.site, app_name: x.app.name, url: x.url })
       const key = unknown ? OTHER_PAGES : `${x.site ?? x.app.id}\u0000${name}`
       const same = by.get(key)
       if (same) Object.assign(same, { ms: same.ms + x.ms, first_ms: Math.min(same.first_ms, x.first_ms), last_ms: Math.max(same.last_ms, x.last_ms) })
-      else by.set(key, { ...x, label: name, where: x.site && siteName(x.site) !== name && kindOfWork({ app_name: x.app.name, site: x.site }) === 'web' ? siteName(x.site!) : null, pages: [] })
+      else by.set(key, { ...x, label: name, where: x.site && siteName(x.site, x.url) !== name && kindOfWork({ app_name: x.app.name, site: x.site }) === 'web' ? siteName(x.site, x.url) : null, pages: [] })
     }
     const other = by.get(OTHER_PAGES)
     by.delete(OTHER_PAGES)

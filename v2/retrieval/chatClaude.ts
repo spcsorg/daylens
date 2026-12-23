@@ -17,6 +17,8 @@ const PREFIX = 'mcp__daylens__'
 // Longer than a slow model thinks between two events; a command that says nothing for this long has hung.
 const IDLE_MS = 300_000
 const MODELS_MS = 15_000
+// The fourth time in a row it can't connect comes about four seconds in; it would go on trying for three minutes.
+const TRIES = 4
 // How long it gets to leave by itself once it has answered.
 const LEAVE_MS = 5000
 // The most of one lookup it passes to the model, in tokens: a month of days fits.
@@ -90,6 +92,7 @@ export class ClaudeRun {
   private out: Outcome | null = null
   private resets: number | null = null
   private heard = ''
+  private missed = 0
   private idle: NodeJS.Timeout | undefined
   over = false
 
@@ -176,6 +179,10 @@ export class ClaudeRun {
       } else if (e.type === 'system' && e.subtype === 'init') {
         // Checked before the model can act on anything: Daylens's reads are the only tools there are.
         if (!e.tools.every((t: string) => t.startsWith(PREFIX))) this.end({ state: 'not_isolated' })
+      } else if (e.type === 'system' && e.subtype === 'api_retry') {
+        // No status: nothing answered at all.
+        this.missed = e.error_status !== null ? 0 : e.attempt === 1 ? 1 : this.missed + 1
+        if (this.missed === TRIES) this.end({ state: 'unreachable' })
       } else if (e.type === 'stream_event') {
         const { type, content_block: block, delta } = e.event
         if (type === 'content_block_start' && block.type === 'tool_use' && !block.name.startsWith(PREFIX)) this.end({ state: 'not_isolated' })

@@ -102,6 +102,33 @@ test('Today: a session opens over the dimmed page with what was in it, and Escap
   await expect(history).toHaveCount(0)
 })
 
+test('Today: a title or summary too long for its card ends after a whole word, with an ellipsis', async ({ daylens, window }) => {
+  await screen(window, 'Today')
+  await sized(daylens, { width: 880, height: 640 })
+  try {
+    const cut = await main(window).locator('.session .clamp').evaluateAll((all) =>
+      all.flatMap((el) => {
+        // What shows is the first words and the "…" CSS draws; the words cut off stay in the element, hidden.
+        if (!el.hasAttribute('data-cut')) return []
+        const shown = `${el.firstChild!.textContent}…`
+        const whole = el.textContent!
+        return [{ shown, whole, fits: el.scrollHeight <= el.clientHeight + 1 }]
+      }),
+    )
+    expect(cut.length).toBeGreaterThan(0)
+    for (const { shown, whole, fits } of cut) {
+      expect(shown).toMatch(/[^\s,;:.–—-]…$/u)
+      expect(whole.startsWith(shown.slice(0, -1))).toBe(true)
+      expect(whole[shown.length - 1], `${shown} cuts a word`).toMatch(/[\s,;:.–—-]/u)
+      expect(fits, shown).toBe(true)
+    }
+    // The whole text is on the page once, and clicking it opens what it names.
+    await main(window).getByText(cut[0]!.whole, { exact: true }).click({ trial: true })
+  } finally {
+    await sized(daylens)
+  }
+})
+
 test('Today: a session grows out of its row, and only fades when motion is reduced', async ({ window }) => {
   await screen(window, 'Today')
   const opening = async () => {
@@ -247,6 +274,34 @@ test('Apps: Search narrows an app’s pages, and says when none match', async ({
   await expect(detail.locator('.source-title')).toHaveText(['Q2 budget'])
   await detail.getByPlaceholder('Search', { exact: true }).fill('zebra crossing')
   await expect(detail).toContainText('Nothing matches “zebra crossing”.')
+})
+
+test('Apps: a site’s pages are one row that opens to them, and Search finds each page', async ({ window }) => {
+  await screen(window, 'Apps')
+  await window.locator('.topbar-today').click()
+  const detail = main(window).locator('.app-detail')
+  await expect(detail.getByRole('heading', { level: 2 })).toHaveText('Google Chrome')
+  const docs = detail.getByRole('button', { name: /^Google Docs 2 pages/ })
+  await expect(docs).toHaveAttribute('aria-expanded', 'false')
+  const pages = detail.locator('.source-pages')
+  await expect.poll(() => pages.evaluate((e) => e.getBoundingClientRect().height)).toBe(0)
+  await docs.click()
+  await expect(docs).toHaveAttribute('aria-expanded', 'true')
+  await expect.poll(() => pages.evaluate((e) => e.getBoundingClientRect().height)).toBeGreaterThan(100)
+  await expect(pages.getByRole('button', { name: /^Review notes/ })).toBeVisible()
+  // A spreadsheet is Google Sheets', at the same address.
+  await expect(detail.getByRole('button', { name: /^Q2 budget Google Sheets/ })).toBeVisible()
+  await pages.getByRole('button', { name: 'More' }).last().click()
+  const remove = pages.getByRole('button', { name: /^Remove from/ })
+  // A click scrolls the clipped list for itself; a person can't, so the menu must already show.
+  await expect(remove).toBeInViewport()
+  await remove.click()
+  await expect(window.getByRole('dialog')).toBeVisible()
+  await window.keyboard.press('Escape')
+  await expect(window.getByRole('dialog')).toHaveCount(0)
+  await detail.getByPlaceholder('Search', { exact: true }).fill('budget')
+  await expect(detail.locator('.source-title')).toHaveText(['Q2 budget'])
+  await detail.getByPlaceholder('Search', { exact: true }).fill('')
 })
 
 test('Chat with no AI chosen asks which to use', async ({ window }) => {

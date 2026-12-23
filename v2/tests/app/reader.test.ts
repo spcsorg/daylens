@@ -91,12 +91,12 @@ test('a month gives each day its apps and sites, and each its pages or windows, 
   const view = month(reader, '2026-10')
   const mins = (xs: { name: string; ms: number }[]) => xs.map((x) => [x.name, Math.round(x.ms / MIN)])
   assert.deepEqual(view.days.filter((d) => d.apps.length > 0).map((d) => [d.date, d.apps.map((a) => [a.id, Math.round(a.ms / MIN)])]), [
-    [DAY, [['sheets', 55], ['mill.example', 15]]],
+    [DAY, [['sheets', 55], ['mill', 15]]],
     ['2026-10-17', [['notes', 30], ['sheets', 5]]],
   ])
   const sheet = monthApp(reader, '2026-10', 'sheets')
   assert.deepEqual(mins(sheet.places), [['Flour costs', 35], ['Order list', 25]])
-  assert.deepEqual(mins(monthApp(reader, '2026-10', 'mill.example').places), [['Flour prices', 15]])
+  assert.deepEqual(mins(monthApp(reader, '2026-10', 'mill').places), [['Flour prices', 15]])
   assert.deepEqual(monthApp(reader, '2026-09', 'sheets').places, [])
   db.close()
   r.close()
@@ -657,6 +657,24 @@ test('a Windows browser whose pages could not be timed shows in Apps the pages i
   const detail = apps.app(reader, id, DAY, 1)!
   assert.equal(detail.browser, true)
   assert.deepEqual(detail.sources.map((s) => [s.kind, s.title]), [['visit', 'Winter menu']])
+  db.close()
+  r.close()
+})
+
+test('a page whose title only changed its unread count is one page in Apps', async () => {
+  resetSeq()
+  const r = rig()
+  const chrome = app('com.google.Chrome', { name: 'Chrome' })
+  const visit = (m: number, url: string, title: string) => r.store.insertObservation({ ...page(T0 + 9 * HOUR + m * MIN, url, title), source: 'browser_history', kind: 'visit' })
+  visit(1, 'https://mail.example.com/inbox', '(1) Inbox - Mail')
+  visit(5, 'https://mail.example.com/inbox', '(2) Inbox - Mail')
+  visit(8, 'https://mail.example.com/sent', 'Sent - Mail')
+  r.clock.t = work(r, T0 + 9 * HOUR, [[chrome, '', 20]]) + MIN
+  r.storage.start()
+  await r.storage.derivationSettled()
+  const { reader, db } = readOnly(r)
+  const detail = apps.app(reader, 'com.google.Chrome', DAY, 1)!
+  assert.deepEqual(detail.sources.map((s) => s.label).sort(), ['Inbox - Mail', 'Sent - Mail'])
   db.close()
   r.close()
 })

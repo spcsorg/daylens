@@ -149,8 +149,8 @@
 
 .session-title {
   font: var(--headline);
-  white-space: nowrap;
   min-width: 0;
+  -webkit-line-clamp: 1;
 }
 
 .session-now {
@@ -204,10 +204,7 @@
 .session-summary {
   font: var(--body);
   margin-top: var(--space-4);
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
-  overflow: hidden;
 }
 
 /* The open card */
@@ -570,27 +567,6 @@
   background: var(--accent);
 }
 
-.session-pages {
-  display: grid;
-  grid-template-rows: 0fr;
-  opacity: 0;
-  transition:
-    grid-template-rows 220ms var(--ease),
-    opacity 220ms var(--ease);
-}
-
-.session-pages[data-open] {
-  grid-template-rows: 1fr;
-  opacity: 1;
-}
-
-.session-pages > div {
-  min-height: 0;
-  overflow: hidden;
-  padding: 0 8px 0 40px;
-  margin: 0 -8px;
-}
-
-.session-inside .session-pages .source-row {
+.session-inside .source-pages .source-row {
   margin: 0;
 }

@@ -47,13 +47,18 @@ test('an app or a site in the month opens in place to its own days and pages, an
     const tile = section.locator('.tba-tile').filter({ has: d.window.locator('.app-icon') }).first()
     const list = section.locator('.tba-list').last()
     await expect(tile).toHaveAccessibleName('Cursor, 21h')
-    await expect(list.getByRole('button', { name: 'Google Docs, 9h 50m' })).toBeVisible()
+    await expect(list.getByRole('button', { name: 'Google Sheets, 7h 20m' })).toBeVisible()
     // A browser is only where the pages were.
     await expect(section).not.toContainText('Google Chrome')
     // Folders have the colours in the key.
     expect(await main.locator('.day-folder').evaluateAll((all) => new Set(all.map((e) => e.getAttribute('data-project'))).size)).toBeGreaterThan(1)
     await expect(main.locator('.work-key [data-project]').first()).toContainText('Documents')
     const height = await section.evaluate((e) => e.clientHeight)
+    // A day with nothing recorded is only its date.
+    await expect(main.getByRole('button', { name: '3', exact: true })).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+    // The month's name goes up with its days, never over them.
+    await section.evaluate((e) => e.scrollIntoView({ block: 'end' }))
+    await expect(main.getByRole('heading', { level: 1 })).not.toBeInViewport()
 
     await tile.click()
     await expect(tile).toHaveAttribute('aria-pressed', 'true')
@@ -70,8 +75,8 @@ test('an app or a site in the month opens in place to its own days and pages, an
     }
     await d.window.keyboard.press('Escape')
     await closed()
-    await list.getByRole('button', { name: 'Google Docs, 9h 50m' }).click()
-    await expect(list).toContainText('Spring pricing')
+    await list.getByRole('button', { name: 'Google Sheets, 7h 20m' }).click()
+    await expect(list).toContainText('Q2 budget')
     await section.getByRole('button', { name: 'Close' }).click()
     await closed()
     await tile.click()
