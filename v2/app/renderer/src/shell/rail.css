@@ -64,6 +64,7 @@
 }
 
 .rail-nav:hover {
+  color: var(--ent-ink);
   background: var(--ent-hover);
 }
 
