@@ -23,6 +23,7 @@ interface Piece extends Span {
 interface Stretch {
   project: string | null
   pieces: Piece[]
+  ms: number
 }
 
 interface Hour {
@@ -33,6 +34,11 @@ interface Hour {
 }
 
 const active = (xs: readonly Span[]) => xs.reduce((n, x) => n + x.e - x.s, 0)
+const stretch = (project: string | null, pieces: Piece[]): Stretch => ({ project, pieces, ms: active(pieces) })
+function add(s: Stretch, pieces: readonly Piece[]): void {
+  s.pieces.push(...pieces)
+  s.ms += active(pieces)
+}
 const startsAt = (s: Stretch) => s.pieces[0]!.s
 const endsAt = (s: Stretch) => s.pieces.reduce((e, x) => Math.max(e, x.e), 0)
 
@@ -68,23 +74,24 @@ function stretches(run: readonly Piece[]): Stretch[] {
   let out: Stretch[] = []
   for (const x of run) {
     const last = out.at(-1)
-    if (last && last.project === x.project) last.pieces.push(x)
-    else out.push({ project: x.project, pieces: [x] })
+    if (last && last.project === x.project) add(last, [x])
+    else out.push(stretch(x.project, [x]))
   }
   for (;;) {
     let i = -1
-    for (const [j, s] of out.entries()) if (active(s.pieces) < TURN_MS && (i < 0 || active(s.pieces) < active(out[i]!.pieces))) i = j
+    for (const [j, s] of out.entries()) if (s.ms < TURN_MS && (i < 0 || s.ms < out[i]!.ms)) i = j
     if (i < 0 || out.length === 1) return out
     const [before, after] = [out[i - 1], out[i + 1]]
     // Into its longer neighbour, but time with a project goes to other time with one first.
-    const into = !before ? after! : !after ? before : (before.project !== null) !== (after.project !== null) ? (before.project !== null ? before : after) : active(before.pieces) >= active(after.pieces) ? before : after
-    if (into.project === null && out[i]!.project !== null && active(out[i]!.pieces) > active(into.pieces)) into.project = out[i]!.project
-    into.pieces = [...into.pieces, ...out[i]!.pieces].sort((a, b) => a.s - b.s)
+    const into = !before ? after! : !after ? before : (before.project !== null) !== (after.project !== null) ? (before.project !== null ? before : after) : before.ms >= after.ms ? before : after
+    if (into.project === null && out[i]!.project !== null && out[i]!.ms > into.ms) into.project = out[i]!.project
+    add(into, out[i]!.pieces)
+    into.pieces.sort((a, b) => a.s - b.s)
     out.splice(i, 1)
     const joined: Stretch[] = []
     for (const s of out) {
       const last = joined.at(-1)
-      if (last && last.project === s.project) last.pieces.push(...s.pieces)
+      if (last && last.project === s.project) add(last, s.pieces)
       else joined.push(s)
     }
     out = joined
@@ -102,7 +109,7 @@ function shares(xs: readonly Piece[]): Map<string, number> {
 
 /** Time no project explains, cut near an hour's edge when what was open before it and after it hardly overlap. */
 function byTopic(s: Stretch): Stretch[] {
-  if (s.project !== null || active(s.pieces) < 2 * TURN_MS) return [s]
+  if (s.project !== null || s.ms < 2 * TURN_MS) return [s]
   const from = new Date(startsAt(s)).setMinutes(0, 0, 0)
   const cuts: number[] = []
   for (let edge = from + HOUR_MS; edge < endsAt(s); edge += HOUR_MS) {
@@ -124,7 +131,7 @@ function byTopic(s: Stretch): Stretch[] {
     cuts.push(at)
   }
   const ends = [...cuts, Number.POSITIVE_INFINITY]
-  return ends.map((end, i) => ({ project: null, pieces: s.pieces.filter((x) => x.s < end && x.s >= (ends[i - 1] ?? 0)) })).filter((t) => t.pieces.length > 0)
+  return ends.map((end, i) => stretch(null, s.pieces.filter((x) => x.s < end && x.s >= (ends[i - 1] ?? 0)))).filter((t) => t.pieces.length > 0)
 }
 
 function cut(all: readonly Piece[]): Stretch[] {
@@ -134,13 +141,13 @@ function cut(all: readonly Piece[]): Stretch[] {
       const last = out.at(-1)
       const gap = last ? startsAt(s) - endsAt(last) : 0
       // Back at the same project after a short break, or a moment's use beside a longer session.
-      if (last && ((gap < 2 * BREAK_MS && s.project !== null && s.project === last.project) || (gap < BREAK_MS && Math.min(active(s.pieces), active(last.pieces)) < TURN_MS / 3))) {
-        if (active(s.pieces) > active(last.pieces)) last.project = s.project
-        last.pieces.push(...s.pieces)
+      if (last && ((gap < 2 * BREAK_MS && s.project !== null && s.project === last.project) || (gap < BREAK_MS && Math.min(s.ms, last.ms) < TURN_MS / 3))) {
+        if (s.ms > last.ms) last.project = s.project
+        add(last, s.pieces)
       } else out.push(s)
     }
   }
-  return out.filter((s) => active(s.pieces) >= PASSING_MS)
+  return out.filter((s) => s.ms >= PASSING_MS)
 }
 
 /** What each of a session's pieces was for. Reading and looking things up belong to the project around them. */
@@ -200,11 +207,14 @@ export function label(x: { title: string | null; site: string | null; app_name: 
 
 /** What to call a session none of whose hours has words yet: the page or window it was mostly spent in. */
 function plainTitle(s: Stretch, groups: readonly Group[]): string {
-  const total = active(s.pieces)
   const by = new Map<string, number>()
-  for (const x of s.pieces) if (x.title && x.kind !== 'code' && x.kind !== 'other' && x.title !== x.app_name) by.set(label(x), (by.get(label(x)) ?? 0) + x.e - x.s)
+  for (const x of s.pieces) {
+    if (!x.title || x.kind === 'code' || x.kind === 'other' || x.title === x.app_name) continue
+    const name = label(x)
+    by.set(name, (by.get(name) ?? 0) + x.e - x.s)
+  }
   const top = [...by].sort((a, b) => b[1] - a[1])[0]
-  if (top && top[1] >= total / 4) return top[0]
+  if (top && top[1] >= s.ms / 4) return top[0]
   if (groups[0]!.project !== null) return groups[0]!.name
   return [...new Set(placesOf(s).map((p) => p.site ?? p.app.name))].slice(0, 2).join(' and ')
 }
@@ -244,8 +254,8 @@ function build(r: Reader, from: number, to: number, projects: Projects): Built {
   for (const x of pieces(visits.map((v) => ({ ...v, s: v.t, e: v.t })), projects, hours)) {
     if (found.some((s) => x.s >= startsAt(s) - BREAK_MS && x.s <= endsAt(s) + BREAK_MS)) continue
     const last = opened.at(-1)
-    if (last && x.s - endsAt(last) < VISITS_APART_MS && !found.some((s) => startsAt(s) > endsAt(last) && startsAt(s) < x.s)) last.pieces.push(x)
-    else opened.push({ project: null, pieces: [x] })
+    if (last && x.s - endsAt(last) < VISITS_APART_MS && !found.some((s) => startsAt(s) > endsAt(last) && startsAt(s) < x.s)) add(last, [x])
+    else opened.push(stretch(null, [x]))
   }
   // A lone page is not a session, unless it is all the day has.
   const long = opened.filter((s) => endsAt(s) - startsAt(s) >= VISITED_MS)
@@ -297,7 +307,7 @@ function view(b: Built, now: number, paint: (g: Group) => Work): SessionDay {
   const sessions = b.stretches.map((s): SessionView => {
     const groups = groupsOf(s)
     const { title, ...words } = wordsFor(s, b)
-    const ms = active(s.pieces)
+    const { ms } = s
     // The session's own project leads even when a stretch of it was spent on mail or a call.
     const lead = groups.find((g) => g.project !== null && g.project === s.project)
     const ordered = lead ? [lead, ...groups.filter((g) => g !== lead)] : groups

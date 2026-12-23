@@ -59,12 +59,15 @@ const EDITOR = /^(cursor|code|visual studio code.*|vscodium|windsurf|zed|sublime
 // Folders everyone has, and words too common to mean a project when a title says them.
 const COMMON = new Set(['home', 'users', 'code', 'codes', 'docs', 'documents', 'desktop', 'downloads', 'projects', 'project', 'workspace', 'website', 'server', 'client', 'tests', 'design', 'notes', 'pictures', 'github', 'source', 'repos', 'agents', 'scripts', 'default', 'untitled', 'settings', 'welcome'])
 
+// A folder a tool named with an id.
+const MADE_UP = /[0-9a-f]{12}/i
+
 const names = new Map<string, string | null>()
 function nameOf(dir: string): string | null {
   let name = names.get(dir)
   if (name === undefined) {
     name = projectName(dir)
-    if (name !== null && (COMMON.has(name.toLowerCase()) || dir === os.homedir())) name = null
+    if (name !== null && (COMMON.has(name.toLowerCase()) || MADE_UP.test(name) || dir === os.homedir())) name = null
     names.set(dir, name)
   }
   return name
