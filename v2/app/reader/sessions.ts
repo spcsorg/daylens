@@ -206,7 +206,7 @@ function painter(groups: readonly Group[], projects: Projects): (g: Group) => Wo
 const SITE_BRANDS = /^google (docs|sheets|slides|drive|search|calendar)$|^notion$|^figma$|^github$|^gmail$|^youtube$/i
 
 /** A window or page title without the app's or site's own name on the end, or the unread count at the front. */
-export function label(x: { title: string | null; site: string | null; app_name: string }): string {
+export function label(x: { title: string | null; site: string | null; app_name: string; url?: string | null }): string {
   let title = (x.title ?? '').replace(/^\(\d+\+?\)\s*/, '').trim()
   const host = x.site?.split('.').at(-2)?.toLowerCase()
   for (let i = 0; i < 2; i++) {
@@ -216,7 +216,7 @@ export function label(x: { title: string | null; site: string | null; app_name: 
     if (tail.toLowerCase() !== x.app_name.toLowerCase() && !SITE_BRANDS.test(tail) && tail.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '') !== host) break
     title = m[1]!
   }
-  return title || (x.site ? siteTitle(x.site) : x.app_name)
+  return title || (x.site ? siteTitle(x.site, x.url) : x.app_name)
 }
 
 // A page every site has, whose title says nothing without the site's name.
@@ -462,7 +462,7 @@ function detail(r: Reader, startMs: number, endMs: number): SessionDetail {
     const by = new Map<string, SessionItem>()
     for (const x of sources) {
       const unknown = x.site === null && isBrowser(x.app.name) && (!x.title || x.title === x.app.name)
-      const name = unknown ? OTHER_PAGES : label({ title: x.title, site: x.site, app_name: x.app.name })
+      const name = unknown ? OTHER_PAGES : label({ title: x.title, site: x.site, app_name: x.app.name, url: x.url })
       const key = unknown ? OTHER_PAGES : `${x.site ?? x.app.id}\u0000${name}`
       const same = by.get(key)
       if (same) Object.assign(same, { ms: same.ms + x.ms, first_ms: Math.min(same.first_ms, x.first_ms), last_ms: Math.max(same.last_ms, x.last_ms) })
