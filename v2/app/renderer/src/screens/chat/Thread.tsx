@@ -14,7 +14,7 @@ import { Fix } from './ChooseAi.tsx'
 import { ChatIcon, Logo } from './icons.tsx'
 import { Rows } from './Rows.tsx'
 import { firstOf, retry, set, unwait, useChat, type Live } from './store.ts'
-import { answeredBy, harnessOf, inTurn, NAME, needsYou, problem, seconds, sourceTitle, steps, when } from './words.ts'
+import { answeredBy, harnessOf, inTurn, NAME, needsYou, problem, seconds, sourceTitle, steps, when, workedFor } from './words.ts'
 
 export function Thread({ onOpenHour }: { onOpenHour: (start: number) => void }) {
   const { chat, exchanges, live, next } = useChat()
@@ -140,9 +140,6 @@ function Turn({ x, live, last, onOpenHour }: { x: Exchange; live: Live | undefin
   )
 }
 
-// Daylens looks things up for every answer, so one that came at once has no work to tell of.
-const WORTH_SAYING_MS = 3000
-
 /** Each lookup on a line of its own as it happens, folded into how long it took once the answer starts. */
 function Work({ x, live, writing }: { x: Exchange; live: Live | undefined; writing: boolean }) {
   const [shown, setShown] = useState(false)
@@ -155,12 +152,12 @@ function Work({ x, live, writing }: { x: Exchange; live: Live | undefined; writi
   // Stopped or failed before a word: what happened is said below, once.
   if (!live && !x.answer) return null
   if (!folded && lines.length === 0) return <div className="chat-steps"><Line key="thinking" said="Thinking" live /></div>
-  const ms = took.current ?? x.worked_ms
+  const worked = workedFor(took.current ?? x.worked_ms)
   return (
     <>
-      {folded && x.state !== 'stopped' && lines.length > 0 && ms !== null && ms >= WORTH_SAYING_MS && (
+      {folded && x.state !== 'stopped' && lines.length > 0 && worked && (
         <button type="button" className="chat-worked" aria-expanded={shown} onClick={() => setShown(!shown)}>
-          Worked for {seconds(ms)}
+          {worked}
           <Icon name="chevron-right" size={12} />
         </button>
       )}

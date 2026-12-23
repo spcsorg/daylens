@@ -2,7 +2,7 @@ process.env.TZ = 'Etc/GMT+5'
 
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { answeredBy, defaultFirst, folded, inTurn, needsYou, repeated, sessionTitle, standing, steps } from '../../app/renderer/src/screens/chat/words.ts'
+import { answeredBy, defaultFirst, folded, inTurn, needsYou, repeated, sessionTitle, standing, steps, workedFor } from '../../app/renderer/src/screens/chat/words.ts'
 
 test('an answer names its model as soon as it is known, and never one that then changes', () => {
   const x = { harness: 'claude', model: 'opus' } as const
@@ -16,6 +16,10 @@ test('an answer names its model as soon as it is known, and never one that then 
 test('the AI’s own first choice leads its list, and the rest keep their order', () => {
   const list = ['old', 'older', 'newest', 'oldest'].map((id) => ({ id, is_default: id === 'newest' }))
   assert.deepEqual(defaultFirst(list).map((m) => m.id), ['newest', 'old', 'older', 'oldest'])
+})
+
+test('an answer says how long it worked only when that was a while', () => {
+  assert.deepEqual([null, 900, 2999, 3000, 72_000].map(workedFor), [null, null, null, 'Worked for 3s', 'Worked for 1m 12s'])
 })
 
 test('words take turns to appear, however many come at once, and none waits long', () => {

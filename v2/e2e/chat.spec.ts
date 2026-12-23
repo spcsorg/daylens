@@ -54,7 +54,6 @@ for (const appearance of ['light', 'dark'] as const)
       await screen(d.window, 'Chat')
       await expect(turn.locator('.chat-answer')).toBeVisible()
       await expect(main(d).locator('.fresh')).toHaveCount(0)
-      await expect(turn.getByRole('button', { name: /^Worked for/ })).toHaveCount(0)
       // The full stop sits against the number before it.
       const gap = await turn.locator('.chat-cite').first().evaluate((cite) => {
         const box = (n: Node) => { const r = document.createRange(); r.selectNodeContents(n); return r.getBoundingClientRect() }
