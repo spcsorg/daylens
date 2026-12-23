@@ -12,11 +12,16 @@ import { SessionCard } from './Agents.tsx'
 import { Fix } from './ChooseAi.tsx'
 import { ChatIcon, Logo } from './icons.tsx'
 import { Rows } from './Rows.tsx'
-import { firstOf, modelName, retry, set, useChat, type Live } from './store.ts'
+import { firstOf, modelName, retry, set, unwait, useChat, type Live } from './store.ts'
 import { harnessOf, NAME, needsYou, problem, seconds, sourceTitle, steps, when } from './words.ts'
 
 export function Thread({ onOpenHour }: { onOpenHour: (start: number) => void }) {
-  const { exchanges, live, fresh } = useChat()
+  const { chat, exchanges, live, fresh, next } = useChat()
+  const waiting = chat === null ? undefined : next.get(chat)
+  // More of the conversation is below what shows.
+  const [below, setBelow] = useState(false)
+  // Following the very end, once asked to, instead of stopping at the question.
+  const toEnd = useRef(false)
   const scroller = useRef<HTMLDivElement>(null)
   const inner = useRef<HTMLDivElement>(null)
   // Follow the newest words as they come, until the person scrolls up to read.
@@ -26,17 +31,27 @@ export function Thread({ onOpenHour }: { onOpenHour: (start: number) => void }) 
   // As far as following goes: the question stays in sight, so a long answer is read from its start.
   const foot = () => {
     const el = scroller.current!
-    const turn = inner.current!.lastElementChild as HTMLElement | null
-    return Math.min(el.scrollHeight - el.clientHeight, (turn?.offsetTop ?? 0) - inner.current!.offsetTop - 28)
+    const end = el.scrollHeight - el.clientHeight
+    if (toEnd.current) return end
+    const turn = [...inner.current!.querySelectorAll<HTMLElement>('.chat-turn')].at(-1)
+    return Math.min(end, (turn?.offsetTop ?? 0) - inner.current!.offsetTop - 28)
   }
   useLayoutEffect(() => {
     pinned.current = true
+    toEnd.current = false
     scroller.current!.scrollTo({ top: foot() })
   }, [count])
+  const look = () => {
+    const el = scroller.current!
+    setBelow(el.scrollHeight - el.clientHeight - el.scrollTop > 80)
+  }
   useEffect(() => {
     const el = scroller.current!
     const still = matchMedia('(prefers-reduced-motion: reduce)')
-    const follow = new ResizeObserver(() => pinned.current && el.scrollTop < foot() && el.scrollTo({ top: foot(), behavior: still.matches ? 'instant' : 'smooth' }))
+    const follow = new ResizeObserver(() => {
+      if (pinned.current && el.scrollTop < foot()) el.scrollTo({ top: foot(), behavior: still.matches ? 'instant' : 'smooth' })
+      look()
+    })
     follow.observe(inner.current!)
     return () => follow.disconnect()
   }, [])
@@ -48,15 +63,39 @@ export function Thread({ onOpenHour }: { onOpenHour: (start: number) => void }) 
       onScroll={(e) => {
         const el = e.currentTarget
         if (foot() - el.scrollTop < 48) pinned.current = true
-        else if (el.scrollTop < lastTop.current) pinned.current = false
+        else if (el.scrollTop < lastTop.current) pinned.current = toEnd.current = false
         lastTop.current = el.scrollTop
+        look()
       }}
     >
-      <div className="chat-thread" ref={inner}>
+      {/* What the person opens grows where it is: the view doesn't follow it. */}
+      <div className="chat-thread" ref={inner} onClickCapture={(e) => (e.target as Element).closest('[aria-expanded]') && (pinned.current = false)}>
         {exchanges.map((x) => (
           <Turn key={x.id} x={x} live={live.get(x.id)} fresh={fresh.has(x.id)} last={x === last} onOpenHour={onOpenHour} />
         ))}
+        {waiting !== undefined && (
+          <div className="chat-question chat-waiting">
+            {waiting}
+            <button type="button" className="chat-icon-btn" title="Edit" aria-label="Edit the waiting question" onClick={() => unwait(chat!)}>
+              <Icon name="x" size={14} />
+            </button>
+          </div>
+        )}
       </div>
+      {below && (
+        <button
+          type="button"
+          className="chat-to-end"
+          title="Scroll to end"
+          aria-label="Scroll to end"
+          onClick={() => {
+            pinned.current = toEnd.current = true
+            scroller.current!.scrollTo({ top: foot(), behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' })
+          }}
+        >
+          <Icon name="chevron-down" size={16} />
+        </button>
+      )}
       <p className="visually-hidden" role="status">
         {last?.state === 'answering' ? 'Answering' : last?.state === 'answered' ? last.answer : last && problem(last)}
       </p>

@@ -85,6 +85,33 @@ test('an answer can be stopped and asked again, and a limit says when it resets'
   }
 })
 
+test('the keyboard stops an answer and starts a chat, and a question sent mid-answer waits its turn', async ({}, info) => {
+  const d = await chatting()
+  const field = main(d).getByLabel('Ask anything')
+  try {
+    await ask(d, 'Tell me slowly')
+    await expect(main(d).locator('.chat-answer')).toHaveText('You worked on the spring')
+    await field.fill('And the invoice?')
+    await field.press('Enter')
+    await expect(field).toHaveValue('')
+    await expect(main(d).locator('.chat-waiting')).toHaveText('And the invoice?')
+    await d.window.screenshot({ path: info.outputPath('chat-waiting.png'), animations: 'disabled' })
+    // Stopped from anywhere, not only the box; the question waiting comes back to be changed or sent.
+    await main(d).getByRole('button', { name: /^Tell me slowly/ }).focus()
+    await d.window.keyboard.press('Escape')
+    await expect(main(d).getByText(/^Stopped after \d+s$/)).toBeVisible()
+    await expect(field).toHaveValue('And the invoice?')
+    await d.window.keyboard.press('ControlOrMeta+n')
+    await expect(main(d).getByRole('heading', { name: 'What do you want to know?' })).toBeVisible()
+    await expect(field).toHaveValue('')
+    await main(d).getByRole('button', { name: 'Tell me slowly', exact: true }).click()
+    await expect(field).toHaveValue('And the invoice?')
+    expect(takeErrors(d)).toEqual([])
+  } finally {
+    await close(d)
+  }
+})
+
 test('a long list of sources shows its first three, and the rest when asked', async ({}, info) => {
   const d = await chatting()
   try {
@@ -98,7 +125,9 @@ test('a long list of sources shows its first three, and the rest when asked', as
     expect(hidden).toBeGreaterThan(1)
     await more.click()
     await expect(rows).toHaveCount(3 + hidden)
-    await expect(rows.last()).toBeVisible()
+    await main(d).getByRole('button', { name: 'Scroll to end' }).click()
+    await expect(rows.last()).toBeInViewport()
+    await expect(main(d).getByRole('button', { name: 'Scroll to end' })).toHaveCount(0)
     await main(d).getByRole('button', { name: 'Show less', exact: true }).click()
     await expect(rows).toHaveCount(3)
     expect(takeErrors(d)).toEqual([])

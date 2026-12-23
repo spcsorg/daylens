@@ -5,30 +5,33 @@ import { Icon } from '../../ui/Icon.tsx'
 import { useToast } from '../../ui/overlays.tsx'
 import { Fix } from './ChooseAi.tsx'
 import { ChatIcon, Logo } from './icons.tsx'
-import { ask, choose, modelName, pickOf, stop, useChat, warm } from './store.ts'
+import { ask, choose, modelName, pickOf, stop, type, useChat, wait, warm } from './store.ts'
 import { NAME } from './words.ts'
 
 const EFFORT: Record<string, string> = { xhigh: 'Extra high' }
 export const effortName = (e: string) => EFFORT[e] ?? e[0]!.toUpperCase() + e.slice(1)
 
 export function Composer({ draft, up }: { draft: { text: string; n: number } | null; up: boolean }) {
-  const { chat, exchanges, answering, pick } = useChat()
-  const [text, setText] = useState('')
+  const { chat, exchanges, answering, pick, drafts } = useChat()
+  const text = drafts.get(chat) ?? ''
   const input = useRef<HTMLTextAreaElement>(null)
   const toast = useToast()
+  const next = useChat().next.get(chat ?? -1)
   const busy = exchanges.at(-1)?.state === 'answering' ? exchanges.at(-1)!.id : null
   useEffect(() => {
     if (!draft) return
-    setText(draft.text)
+    type(draft.text)
     input.current?.focus()
   }, [draft])
   useEffect(() => input.current?.focus(), [chat])
   const send = () => {
     const question = text.trim()
-    if (!question || busy !== null || !pick) return
-    setText('')
+    if (!question || !pick) return
+    type('')
+    // One already waiting is joined, not lost.
+    if (busy !== null) return wait([next, question].filter(Boolean).join('\n'))
     ask(question).catch((err: Error) => {
-      setText(question)
+      type(question, chat)
       toast({ text: errorText(err.message), error: true })
     })
   }
@@ -37,7 +40,6 @@ export function Composer({ draft, up }: { draft: { text: string; n: number } | n
       e.preventDefault()
       send()
     }
-    if (e.key === 'Escape' && busy !== null) stop(busy)
   }
   return (
     <form
@@ -58,7 +60,7 @@ export function Composer({ draft, up }: { draft: { text: string; n: number } | n
       <textarea ref={input} rows={1} placeholder="Ask anything" aria-label="Ask anything" value={text} autoFocus onChange={(e) => {
         // It may have been let go while Chat sat unused.
         if (!text) warm()
-        setText(e.target.value)
+        type(e.target.value)
       }} onKeyDown={onKey} />
       <div className="chat-composer-row">
         <Picker up={up} onClosed={() => input.current?.focus()} />

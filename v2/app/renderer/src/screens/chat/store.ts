@@ -30,6 +30,10 @@ interface State {
   pick: NamedPick | null
   // The agent session open in Agents.
   agent: string | null
+  // A question sent while its conversation was still being answered, by conversation; it goes out when that ends.
+  next: ReadonlyMap<number, string>
+  // What is typed and not sent, by conversation; null is a new one. Never saved.
+  drafts: ReadonlyMap<number | null, string>
 }
 
 const PICK = 'daylens.chatPick'
@@ -42,7 +46,7 @@ function savedPick(): NamedPick | null {
   }
 }
 
-let state: State = { tab: 'chats', chat: null, exchanges: [], live: new Map(), answering: new Map(), fresh: new Set(), days: [], harnesses: null, pick: savedPick(), agent: null }
+let state: State = { tab: 'chats', chat: null, exchanges: [], live: new Map(), answering: new Map(), fresh: new Set(), days: [], harnesses: null, pick: savedPick(), agent: null, next: new Map(), drafts: new Map() }
 const subs = new Set<() => void>()
 export function set(next: Partial<State>): void {
   state = { ...state, ...next }
@@ -67,6 +71,7 @@ bridge.onReader((e) => {
       answering: without(state.answering, e.exchange.id),
       exchanges: state.exchanges.map((x) => (x.id === e.exchange.id ? e.exchange : x)),
     })
+    follow(e.exchange)
   } else if (e.e === 'changed' && e.kinds.some((k) => ['correction', 'deletion', 'retention', 'reset', 'connected'].includes(k))) {
     void loadDays()
     if (state.chat !== null) void read(state.chat)
@@ -138,6 +143,8 @@ const wire = ({ harness, model, effort }: Pick): Pick => ({ harness, model, effo
 
 function begun(x: Exchange): void {
   reading++
+  // What was typed since the question went out belongs to the conversation it started.
+  if (state.chat === null) set({ drafts: without(new Map(state.drafts).set(x.chat_id, state.drafts.get(null) ?? ''), null) })
   set({
     chat: x.chat_id,
     exchanges: [...state.exchanges.filter((e) => e.id !== x.id), x],
@@ -148,9 +155,37 @@ function begun(x: Exchange): void {
   void loadDays()
 }
 
-export async function ask(question: string): Promise<void> {
+export async function ask(question: string, chat: number | null = state.chat): Promise<void> {
   if (!state.pick) return
-  begun(await query({ q: 'chat_ask', chat_id: state.chat, question, pick: wire(state.pick) }))
+  const x = await query({ q: 'chat_ask', chat_id: chat, question, pick: wire(state.pick) })
+  if (state.chat === chat) return begun(x)
+  // Sent for a conversation the person has since left: it goes on being answered there.
+  set({ answering: new Map(state.answering).set(x.id, x.chat_id) })
+  void loadDays()
+}
+
+export const type = (text: string, chat: number | null = state.chat): void => set({ drafts: new Map(state.drafts).set(chat, text) })
+
+/** Holds a question until the answer being written is done. */
+export const wait = (question: string): void => {
+  if (state.chat !== null) set({ next: new Map(state.next).set(state.chat, question) })
+}
+
+/** Takes a waiting question back into the box, before anything typed since. */
+export function unwait(chat: number): void {
+  const question = state.next.get(chat)
+  if (question === undefined) return
+  set({ next: without(state.next, chat) })
+  type([question, state.drafts.get(chat)].filter(Boolean).join('\n'), chat)
+}
+
+/** An answer ended: the question waiting on it goes out, or back in the box when it was stopped or failed. */
+function follow({ chat_id: chat, state: ended }: Exchange): void {
+  const question = state.next.get(chat)
+  if (question === undefined) return
+  if (ended !== 'answered') return unwait(chat)
+  set({ next: without(state.next, chat) })
+  ask(question, chat).catch(() => type(question, chat))
 }
 
 export async function retry(x: Exchange, pick: NamedPick | null = state.pick): Promise<void> {
@@ -162,6 +197,7 @@ export async function retry(x: Exchange, pick: NamedPick | null = state.pick): P
 export const stop = (id: number) => void query({ q: 'chat_stop', exchange_id: id })
 
 export async function remove(chat: number): Promise<void> {
+  set({ next: without(state.next, chat), drafts: without(state.drafts, chat) })
   await query({ q: 'chat_delete', chat_id: chat })
   if (state.chat === chat) set({ chat: null, exchanges: [] })
   await loadDays()

@@ -4,6 +4,7 @@ import type { Exchange } from '../../app/shared/chat.ts'
 
 // The store reads window.daylens and localStorage as it loads.
 let hear: (e: unknown) => void = () => {}
+const asked: [number | null, string][] = []
 const answers = new Map<number, PromiseWithResolvers<Exchange[]>>()
 const exchange = (id: number, chat_id: number): Exchange => ({ id, chat_id, question: `Question ${id}`, asked_ms: 0, harness: 'claude', model: 'opus', effort: null, state: 'answered', answer: 'Yes.', sources: [], lookups: [], worked_ms: 1, resets_ms: null, outdated: false })
 Object.assign(globalThis, {
@@ -11,15 +12,18 @@ Object.assign(globalThis, {
   window: {
     daylens: {
       onReader: (f: typeof hear) => (hear = f, () => {}),
-      query: (q: { q: string; chat_id?: number }) => {
+      query: (q: { q: string; chat_id?: number | null; question?: string }) => {
         if (q.q === 'chat') return (answers.get(q.chat_id!) ?? answers.set(q.chat_id!, Promise.withResolvers()).get(q.chat_id!)!).promise
-        if (q.q === 'chat_ask') return Promise.resolve({ ...exchange(50, 9), state: 'answering', answer: null })
+        if (q.q === 'chat_ask') {
+          asked.push([q.chat_id ?? null, q.question!])
+          return Promise.resolve({ ...exchange(49 + asked.length, q.chat_id ?? 9), question: q.question, state: 'answering', answer: null })
+        }
         return Promise.resolve(q.q === 'chats' ? [] : null)
       },
     },
   },
 })
-const { ask, get, open, remove, set } = await import('../../app/renderer/src/screens/chat/store.ts')
+const { ask, get, open, remove, set, type, unwait, wait } = await import('../../app/renderer/src/screens/chat/store.ts')
 
 test('the conversation clicked last is the one shown, whichever is read first', async () => {
   const [a, b] = [open(1), open(2)]
@@ -48,4 +52,55 @@ test('a question asked while the conversation is read again stays on screen, and
   await remove(9)
   hear({ e: 'chat_done', exchange: { ...exchange(50, 9), state: 'stopped', answer: null } })
   assert.deepEqual([get().answering.size, get().live.size, get().chat], [0, 0, null])
+})
+
+const idle = () => new Promise((r) => setTimeout(r))
+const land = (id: number, chat: number, state: Exchange['state'] = 'answered') => hear({ e: 'chat_done', exchange: { ...exchange(id, chat), state } })
+
+test('a question sent mid-answer goes out when the answer lands, to its own conversation', async () => {
+  await open(null)
+  asked.length = 0
+  await ask('First?')
+  const { chat, exchanges } = get()
+  wait('Second?')
+  assert.deepEqual(asked, [[null, 'First?']])
+  await open(null)
+  land(exchanges[0]!.id, chat!)
+  await idle()
+  assert.deepEqual(asked.at(-1), [chat, 'Second?'])
+  assert.equal(get().next.size, 0)
+  assert.equal(get().chat, null, 'the person stays where they went')
+  await remove(chat!)
+})
+
+test('a waiting question comes back to the box when the answer is stopped, or when asked for', async () => {
+  await open(null)
+  await ask('First?')
+  const { chat, exchanges } = get()
+  asked.length = 0
+  wait('Second?')
+  type('and more')
+  land(exchanges[0]!.id, chat!, 'stopped')
+  assert.equal(get().drafts.get(chat), 'Second?\nand more')
+  wait('Third?')
+  type('')
+  unwait(chat!)
+  assert.equal(get().drafts.get(chat), 'Third?')
+  assert.equal(asked.length, 0)
+  await remove(chat!)
+  assert.equal(get().drafts.has(chat), false)
+})
+
+test('what is typed stays with its conversation', async () => {
+  await open(null)
+  type('For a new chat')
+  answers.delete(3)
+  const opening = open(3)
+  answers.get(3)!.resolve([exchange(30, 3)])
+  await opening
+  assert.equal(get().drafts.get(3), undefined)
+  type('For the third')
+  await open(null)
+  assert.equal(get().drafts.get(null), 'For a new chat')
+  type('')
 })

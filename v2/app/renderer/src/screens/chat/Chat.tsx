@@ -2,7 +2,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { ChatDay } from '../../../../shared/chat.ts'
 import { addDays, clock, dateKey, dayMonth } from '../../lib/format.ts'
-import { query } from '../../lib/api.ts'
+import { bridge, query } from '../../lib/api.ts'
 import { Icon } from '../../ui/Icon.tsx'
 import { useToast } from '../../ui/overlays.tsx'
 import { sessionAt } from '../today/sessionAt.ts'
@@ -12,14 +12,15 @@ import { useChatBadge } from './badge.ts'
 import { Composer } from './Composer.tsx'
 import { ChooseAi } from './ChooseAi.tsx'
 import { Thread } from './Thread.tsx'
-import { loadDays, loadHarnesses, open, remove, set, useChat, warm } from './store.ts'
+import { get, loadDays, loadHarnesses, open, remove, set, stop, useChat, warm } from './store.ts'
 import { repeated } from './words.ts'
 import './chat.css'
 
 export function Chat({ draft, onMark }: { draft: { text: string; n: number } | null; onMark: (name: string) => void }) {
   const chat = useChat()
   const waiting = useChatBadge()
-  const [asked, setAsked] = useState(draft)
+  // Set only once a new chat is open, so the question lands there and not in the one left open.
+  const [asked, setAsked] = useState<typeof draft>(null)
   // The session an answer's hour is in, opened over the conversation.
   const [session, setSession] = useState<number | null>(null)
   const toast = useToast()
@@ -50,6 +51,22 @@ export function Chat({ draft, onMark }: { draft: { text: string; n: number } | n
     onMark('chat_painted')
     if (chat.tab === 'agents') onMark('agents_painted')
   }, [chat.tab, onMark])
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      // Search, a session and the model list each take their own keys while they are open.
+      if (e.defaultPrevented || document.querySelector('[role="dialog"]')) return
+      const command = bridge.platform === 'darwin' ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey
+      if (command && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'n') {
+        e.preventDefault()
+        void open(null)
+      }
+      const last = get().exchanges.at(-1)
+      if (e.key === 'Escape' && get().tab === 'chats' && last?.state === 'answering') stop(last.id)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
 
   const empty = chat.exchanges.length === 0
   const none = empty && (chat.pick ? chat.harnesses?.every((h) => h.state === 'off') : chat.harnesses !== null)
@@ -140,6 +157,7 @@ function Chats({ days, open: current, answering }: { days: ChatDay[]; open: numb
             asking === c.id ? (
               <div key={c.id} className="chat-row chat-row-delete" role="group" aria-label={`Delete ${c.title}`} onKeyDown={(e) => {
                 if (e.key !== 'Escape') return
+                e.preventDefault()
                 setAsking(null)
                 refocus(c.id)
               }}>
