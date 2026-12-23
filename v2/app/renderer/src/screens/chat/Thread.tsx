@@ -35,7 +35,14 @@ export function Thread({ onOpenHour }: { onOpenHour: (start: number) => void }) 
     const end = el.scrollHeight - el.clientHeight
     if (toEnd.current) return end
     const turn = [...inner.current!.querySelectorAll<HTMLElement>('.chat-turn')].at(-1)
-    return Math.min(end, (turn?.offsetTop ?? 0) - inner.current!.offsetTop - 28)
+    let at = Math.min(end, (turn?.offsetTop ?? 0) - inner.current!.offsetTop - 28)
+    // A card after the answer is never left cut off at the composer: one that fits is brought up whole.
+    for (const card of turn?.querySelectorAll<HTMLElement>(':scope > :is(.chat-rows, .chat-cards)') ?? []) {
+      const top = card.offsetTop
+      const bottom = top + card.offsetHeight + 12
+      if (top < at + el.clientHeight && bottom > at + el.clientHeight) at = Math.min(end, bottom - el.clientHeight, top - 12)
+    }
+    return at
   }
   useLayoutEffect(() => {
     pinned.current = true
