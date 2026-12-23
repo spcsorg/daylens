@@ -32,6 +32,7 @@ import path from 'node:path'
 import { parseArgs } from 'node:util'
 import { Arch, Platform, build, type Configuration } from 'electron-builder'
 import { assertArm64 } from './arm64.ts'
+import { installerPlugins } from './installerPlugins.ts'
 import { localIdentity, type LocalIdentity } from './localSigning.ts'
 import { enterprise, pilotSettings } from './windowsEnterprise.ts'
 
@@ -203,7 +204,11 @@ function config(sign: { teamId: string } | null, local: LocalIdentity | null, st
       ...(WINDOWS ? [{ from: path.join(V2, 'native', 'windows', 'publish', 'daylens-capture-windows.exe'), to: 'daylens-capture-windows.exe' }] : []),
       ...(LINUX ? [{ from: path.join(V2, 'native', 'linux', 'publish', 'daylens-capture-linux'), to: 'daylens-capture-linux' }, { from: path.join(V2, 'native', 'linux', 'desktop'), to: 'desktop' }] : []),
     ],
-    extraFiles: MAC ? [{ from: path.join(OUT, 'helper', 'Daylens.app'), to: 'Helpers/Daylens.app' }] : [],
+    extraFiles: [
+      ...(MAC ? [{ from: path.join(OUT, 'helper', 'Daylens.app'), to: 'Helpers/Daylens.app' }] : []),
+      // For the plug-in the installer carries; the app folder is packed before there is an installer.
+      ...(WINDOWS && !store ? [{ from: path.join(PKG, 'LICENSE.StdUtils.txt'), to: 'LICENSE.StdUtils.txt' }] : []),
+    ],
     win: {
       ...(pilot && { signExecutable: false }),
       icon: path.join(ROOT, 'build', 'icon.ico'),
@@ -310,6 +315,7 @@ if (prepackaged) {
 }
 // A test build stops at the app folder; it is never a release artifact.
 const targets = DIR ? ['dir'] : pilot || values.installer ? ['nsis'] : WINDOWS ? ['appx'] : LINUX ? ['deb'] : ['dmg', 'zip']
+if (targets.includes('nsis')) await installerPlugins(path.join(OUT, 'nsis'))
 await build({ projectDir: V2, prepackaged, targets: (WINDOWS ? Platform.WINDOWS : LINUX ? Platform.LINUX : Platform.MAC).createTarget(targets, ARCH), config: config(sign, local, store), publish: 'never' })
 
 if (WINDOWS) {
