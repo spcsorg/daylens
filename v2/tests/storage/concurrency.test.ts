@@ -299,46 +299,51 @@ test('a worker transaction retries while another connection holds the lock longe
   r.close()
 })
 
-test('automatic capture flushes land within 100 ms during a long deletion without entering failure', async (test) => {
+test('while a long deletion runs, a capture flush waits for one of its batches at most, and never enters failure', async (test) => {
   const r = rig()
   for (let i = 0; i < 60_000; i++) r.store.insertObservation(row(T0 + i * 20_000, i % 3 ? 'com.example.editor' : 'com.example.chat', `item ${i % 4000} plan canary${i % 500}`))
   r.store.flush()
   r.clock.t = T0 + 60_000 * 20_000 + HOUR
   const readers = [0, 1].map(() => new Worker(new URL('./reader.ts', import.meta.url), { workerData: { file: path.join(r.dir, DB_FILE), ms: 60_000 } }))
-  const flushes: number[] = []
-  const failures: number[] = []
+  const { deletions } = r.storage as unknown as { deletions: DeletionWorker }
+  const flushes: { batches: number; ms: number }[] = []
+  let failures = 0
   const startWrite = r.store.onWriteStart
   const endWrite = r.store.onWriteEnd
-  let started: number | null = null
+  let asked: { commits: number; at: number } | null = null
   let capture: ReturnType<typeof setInterval> | undefined
   try {
+    const begun = performance.now()
     const deletion = r.storage.deleteSource('com.example.chat')
-    r.store.onWriteStart = () => { startWrite(); started ??= performance.now() }
+    r.store.onWriteStart = () => { startWrite(); asked ??= { commits: deletions.commits, at: performance.now() } }
     r.store.onWriteEnd = () => {
-      endWrite()
-      if (r.store.storeHealth().failingSinceWallMs !== null) failures.push(performance.now())
-      if (r.store.storeHealth().pendingOps === 0 && started !== null) {
-        flushes.push(performance.now() - started)
-        started = null
+      if (r.store.storeHealth().failingSinceWallMs !== null) failures++
+      if (r.store.storeHealth().pendingOps === 0 && asked !== null) {
+        flushes.push({ batches: deletions.commits - asked.commits, ms: performance.now() - asked.at })
+        asked = null
       }
+      endWrite()
     }
     let writes = 0
     capture = setInterval(() => {
       r.clock.t += 1000
-      r.store.insertObservation(row(r.clock.t, 'com.example.editor', `automatic live ${++writes}`))
-      if (writes === 2) clearInterval(capture)
-    }, 1000)
+      r.store.insertObservation(row(r.clock.t, 'com.example.editor', `live ${++writes}`))
+      r.store.flush()
+    }, 50)
     const result = await deletion.done
+    const took = performance.now() - begun
+    clearInterval(capture)
     assert.equal(result.observations, 20_000)
-    // The second write can land after the removal ends; the store's timer flushes it within a second.
-    for (const until = performance.now() + 3000; (writes < 2 || r.store.storeHealth().pendingOps > 0) && performance.now() < until; ) await new Promise((res) => setTimeout(res, 50))
-    assert.equal(writes, 2, 'capture wrote once per second during the long deletion')
-    test.diagnostic(`automatic flush latency: ${flushes.map((f) => f.toFixed(1)).join(', ')} ms`)
-    assert.deepEqual(failures, [], 'contention never enters storage failure')
-    assert.ok(flushes.length > 0, 'the store timer flushed capture during deletion')
-    assert.ok(Math.max(...flushes) < 100, `automatic flush latency: ${flushes.map((f) => f.toFixed(1)).join(', ')} ms`)
-    assert.equal(r.store.storeHealth().pendingOps, 0, 'no capture rows remain queued after deletion')
-    assert.equal(r.store.query<{ n: number }>(`SELECT count(*) AS n FROM observations WHERE title LIKE 'automatic live %'`)[0]!.n, 2)
+    const during = [...flushes]
+    const slowest = Math.max(...during.map((f) => f.ms))
+    test.diagnostic(`${during.length} flushes in a deletion of ${took.toFixed(0)} ms and ${deletions.commits} batches, the slowest ${slowest.toFixed(1)} ms`)
+    await eventually(() => r.store.storeHealth().pendingOps === 0)
+    assert.equal(failures, 0, 'contention never enters storage failure')
+    assert.ok(during.length > 5, `capture kept flushing during the deletion: ${during.length} flushes`)
+    // Counted in batches, not milliseconds: one batch can take seconds on a slow machine.
+    assert.ok(deletions.commits >= 50, `the deletion ran in ${deletions.commits} batches`)
+    assert.ok(during.every((f) => f.batches <= 1), `batches the deletion finished while a flush waited: ${during.map((f) => f.batches).join(', ')}`)
+    assert.equal(r.store.query<{ n: number }>(`SELECT count(*) AS n FROM observations WHERE title LIKE 'live %'`)[0]!.n, writes)
     assert.deepEqual(r.store.query(`SELECT value FROM meta WHERE key = 'derive_from'`), [])
   } finally {
     clearInterval(capture)
@@ -384,21 +389,27 @@ const privacyActions = {
 }
 
 for (const [name, action] of Object.entries(privacyActions)) {
-  for (const ms of [50, 1300]) test(`user ${name} ${ms === 50 ? 'waits for a contended lock' : 'fails without a privacy change beyond the existing timeout'}`, async () => {
+  for (const [does, held, queued] of [
+    ['waits for a contended lock', false, true],
+    ['fails without a privacy change beyond the existing timeout', true, true],
+    ['fails the same way with nothing queued before it', true, false],
+  ] as const) test(`user ${name} ${does}`, async () => {
     const r = rig()
     if (name === 'removeExclusion') r.storage.addExclusion(exclusion)
     if (name === 'stopKeepingTitles') await r.storage.keepTitles(notes)
-    r.store.insertObservation(row(T0, 'com.example.editor', 'Queued before privacy action'))
+    r.store.flush()
     const before = r.store.query(`SELECT * FROM change_log`)
     const release = new Int32Array(new SharedArrayBuffer(4))
-    const worker = new Worker(new URL('./holdLock.ts', import.meta.url), { workerData: { file: path.join(r.dir, DB_FILE), ms: ms === 50 ? 50 : 0, release } })
+    const worker = new Worker(new URL('./holdLock.ts', import.meta.url), { workerData: { file: path.join(r.dir, DB_FILE), ms: held ? 0 : 50, release } })
     const exited = new Promise<void>((resolve, reject) => { worker.once('exit', () => resolve()); worker.once('error', reject) })
     const letGo = () => { Atomics.store(release, 0, 1); Atomics.notify(release, 0) }
     try {
       await new Promise((resolve) => worker.once('message', resolve))
+      // Queued once the lock is held: on a slow computer it could be flushed before.
+      if (queued) r.store.insertObservation(row(T0, 'com.example.editor', 'Queued before privacy action'))
       const start = performance.now()
-      if (ms === 50) letGo()
-      if (ms === 50) {
+      if (!held) {
+        letGo()
         const result = await action(r)
         if (name === 'delete') await (result as ReturnType<typeof r.storage.deleteLast>).done
         assert.ok(performance.now() - start >= 30, 'waited for the held lock')
@@ -412,7 +423,7 @@ for (const [name, action] of Object.entries(privacyActions)) {
         assert.ok(elapsed >= 900 && elapsed < 5000, `bounded wait took ${elapsed.toFixed(1)} ms`)
         assert.deepEqual(r.store.query(`SELECT * FROM change_log`), before)
         assert.equal(r.storage.paused(), null)
-        assert.equal(r.store.storeHealth().pendingOps, 1)
+        assert.equal(r.store.storeHealth().pendingOps, queued ? 1 : 0)
       }
     } finally {
       letGo()
@@ -516,6 +527,23 @@ test('every privacy action succeeds while a long deletion commits back to back u
     for (const w of readers) await w.terminate()
     r.close()
   }
+})
+
+test('a pause that cannot replace the one in force leaves it in force', () => {
+  const r = rig()
+  const first = r.storage.pause('hour')
+  const before = r.q('SELECT * FROM change_log')
+  r.storage.db.exec(`CREATE TEMP TRIGGER refuse BEFORE INSERT ON pauses BEGIN SELECT RAISE(ABORT, 'refused'); END`)
+  assert.throws(() => r.storage.pause('tomorrow'), /refused/)
+  assert.deepEqual(r.storage.paused(), first)
+  assert.deepEqual(r.q('SELECT * FROM change_log'), before)
+  r.storage.db.exec('DROP TRIGGER refuse')
+  r.clock.t += 60_000
+  const second = r.storage.pause('tomorrow')
+  assert.deepEqual(r.storage.paused(), second)
+  assert.deepEqual(r.q('SELECT id, ended_wall_ms FROM pauses'), [{ id: first.id, ended_wall_ms: r.clock.t }, { id: second.id, ended_wall_ms: null }])
+  assert.deepEqual(r.q('SELECT id, end_wall_ms FROM capture_gaps WHERE id = ?', first.gap_id), [{ id: first.gap_id, end_wall_ms: r.clock.t }])
+  r.close()
 })
 
 test('a pause that expires while the lock is held stays paused, is retried without throwing, and ends at its end time', async () => {
