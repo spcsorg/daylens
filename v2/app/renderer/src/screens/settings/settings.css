@@ -14,7 +14,7 @@
   gap: var(--space-2);
   padding: var(--space-20) var(--space-12);
   border-right: 1px solid var(--line);
-  background: var(--settings-pane);
+  background: var(--settings-nav);
 }
 
 .settings-nav button {
@@ -37,6 +37,11 @@
 .settings-nav button[aria-selected='true'] {
   background: var(--settings-accent);
   color: #ffffff;
+}
+
+/* The blue Recording tile would melt into the blue selection without its own edge. */
+.settings-nav button[aria-selected='true'] .settings-tile {
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 0.45);
 }
 
 /* The section's tile: a white glyph on its own colour, as System Settings marks each pane. */
@@ -104,6 +109,7 @@
   border: 1px solid var(--line);
   border-radius: var(--radius-md);
   padding: 0 var(--space-12);
+  box-shadow: var(--settings-card-lift);
 }
 
 .settings-group > .settings-row:last-child,
@@ -134,7 +140,9 @@
 }
 
 .settings {
-  --settings-pane: #f5f6f8;
+  --settings-nav: #eef0f3;
+  --settings-pane: #f7f8fa;
+  --settings-card-lift: 0 1px 2px rgb(0 0 0 / 0.06);
   --settings-accent: #437cef;
   --settings-card: #ffffff;
   --settings-button: #ffffff;
@@ -142,7 +150,9 @@
 }
 
 :root[data-theme='dark'] .settings {
+  --settings-nav: var(--bg-sidebar);
   --settings-pane: var(--bg-window);
+  --settings-card-lift: 0 1px 2px rgb(0 0 0 / 0.3);
   --settings-card: var(--bg-raised);
   --settings-button: #33373d;
   --settings-button-edge: 0 0 0 0.5px rgb(255 255 255 / 0.1), 0 1px 1px rgb(0 0 0 / 0.3);
@@ -207,6 +217,17 @@
 }
 
 /* A log, folded into one quiet row that opens in place. */
+.settings-group > .settings-disclosure:not(:last-child) {
+  border-bottom: 1px solid var(--line);
+}
+
+.settings-disclosure-text {
+  margin: 0;
+  padding: 0 var(--space-2) var(--space-12);
+  font: var(--caption);
+  color: var(--text-2);
+}
+
 .settings-disclosure-row {
   width: 100%;
   text-align: left;

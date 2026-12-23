@@ -81,6 +81,7 @@
 .settings-row.ai-option {
   flex-direction: column;
   align-items: stretch;
+  justify-content: center;
   gap: var(--space-12);
 }
 
@@ -97,10 +98,9 @@
 /* 16px radios, drawn so an option that can't be chosen yet never looks like one that's simply not chosen. */
 .ai-option input[type='radio'] {
   flex: none;
-  align-self: flex-start;
   width: 16px;
   height: 16px;
-  margin: 2px 0 0;
+  margin: 0;
   appearance: none;
   border: 1.5px solid var(--text-2);
   border-radius: 50%;

@@ -12,7 +12,7 @@ import { ADDON, ADDON_LABEL, errorText, noWindowsText, pauseText, recordingState
 import { useOpenPrivacy } from './AiTab.tsx'
 import { WHAT_GOES_TO_AI } from './copy.ts'
 import { retentionCuts } from './retention.ts'
-import { Row, Section } from './Row.tsx'
+import { Disclosure, Row, Section } from './Row.tsx'
 
 function names(list: string[]): string {
   return list.length < 2 ? list.join('') : `${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}`
@@ -153,7 +153,9 @@ export function RecordingTab({ shell, rec, onDeleted }: { shell: ShellState | nu
       {privacy && <NeverRecord exclusions={privacy.exclusions} defaults={privacy.defaults} seen={privacy.seen_apps} platform={shell?.platform ?? ''} />}
       <Section title="Privacy">
         <Row label="Private and incognito windows" value="Never recorded" />
-        <Row label="What goes to AI" detail={WHAT_GOES_TO_AI} />
+        <Disclosure label="What goes to AI">
+          <p className="settings-disclosure-text">{WHAT_GOES_TO_AI}</p>
+        </Disclosure>
         <Row label="Privacy policy">
           <Button onClick={openPrivacy}>Read</Button>
         </Row>

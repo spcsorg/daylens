@@ -26,14 +26,14 @@ export function Section({ title, children }: { title?: string; children: ReactNo
 }
 
 /** A quiet row that opens in place onto a log, so records stay a click away without filling the tab. */
-export function Disclosure({ label, count, children }: { label: string; count: number; children: ReactNode }) {
+export function Disclosure({ label, count, children }: { label: string; count?: number; children: ReactNode }) {
   const [open, setOpen] = useState(false)
   const body = useId()
   return (
     <div className="settings-disclosure" data-open={open}>
       <button type="button" className="settings-row settings-disclosure-row" aria-expanded={open} aria-controls={body} onClick={() => setOpen((o) => !o)}>
         <span className="settings-row-label">{label}</span>
-        <span className="settings-row-value">{count}</span>
+        {count !== undefined && <span className="settings-row-value">{count}</span>}
         <Icon name="chevron-right" className="settings-chevron" />
       </button>
       <div className="settings-disclosure-body" id={body} inert={!open}>

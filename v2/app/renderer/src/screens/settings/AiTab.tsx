@@ -363,7 +363,7 @@ export function AiTab() {
       })
     if (why === 'not_isolated') return option(id, title, `Daylens couldn’t keep your ${cli} settings separate, so nothing is sent. Choose another option.`, { available: false, error: true })
     if (why === 'not_installed')
-      return option(id, title, broken ? `${cli} isn’t installed anymore. Nothing is sent until you install it.` : `Needs ${cli} on this computer.`, {
+      return option(id, title, broken ? `${cli} isn’t installed anymore. Nothing is sent until you install it.` : null, {
         available: false,
         error: broken,
         action: (
@@ -389,7 +389,7 @@ export function AiTab() {
     p.keyError ??
     (p.saved
       ? keyBroken ? 'Daylens couldn’t use the saved key, so nothing is sent. Test it, or remove it and add it again.' : 'Saved. Billed to your Anthropic account.'
-      : keyBroken ? 'No key saved. Nothing is sent until you add one.' : 'No key yet.')
+      : keyBroken ? 'No key saved. Nothing is sent until you add one.' : null)
   const options = (
     <div className="settings-group ai-options" role="radiogroup" aria-label={PURPOSE} ref={group}>
       {ENTERPRISE && <Row label={PURPOSE} />}
