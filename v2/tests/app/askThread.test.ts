@@ -2,7 +2,7 @@
 // was asked and the record it was answered from, and after a correction none of their answers.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { askedAs } from '../../app/reader/ask.ts'
+import { answer as ask, askedAs, setModel } from '../../app/reader/ask.ts'
 import { beginTurn, corrected, earlierOf, type Turn } from '../../app/renderer/src/screens/ask/thread.ts'
 import { askFailure, type AskResult } from '../../app/shared/ai.ts'
 import { parseEarlier } from '../../app/shared/conversation.ts'
@@ -93,4 +93,20 @@ test('provider and record-change failures give a stable action the person can ta
   assert.match(askFailure('The provider did not answer: credit balance is too low'), /out of credit/)
   assert.equal(askFailure('The provider did not answer: the API key was refused'), 'Anthropic didn’t accept your key. Check it in Settings.')
   assert.match(askFailure('Your record changed. Ask again.'), /record changed/)
+})
+
+test('a question asked before the saved key is read asks for it, and goes ahead once it comes or can’t be read', async () => {
+  const told: string[] = []
+  const replies: unknown[] = []
+  const port = { postMessage: (m: unknown) => replies.push(m) } as never
+  setModel(1, null, undefined, undefined, true)
+  const asking = ask(null as never, port, 1, { q: 'ask', ask_id: 1, question: 'what did I do today?', asked_at: 1000, earlier: [] }, undefined, (e) => told.push(e.e))
+  await new Promise((r) => setImmediate(r))
+  assert.deepEqual([told, replies], [['ai_key_needed'], []])
+  setModel(2, null, undefined, undefined, true)
+  await new Promise((r) => setImmediate(r))
+  assert.equal(replies.length, 0, 'still not read')
+  setModel(3, null)
+  await asking
+  assert.equal(replies.length, 1)
 })

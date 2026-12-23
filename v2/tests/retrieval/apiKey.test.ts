@@ -9,6 +9,7 @@ const cipher = (over: Partial<SecretCipher> = {}): SecretCipher => ({
   isEncryptionAvailable: () => true,
   encryptString: (s) => Buffer.from([...Buffer.from(s)].map((b) => b ^ 0x5a)),
   decryptString: (b) => Buffer.from([...b].map((x) => x ^ 0x5a)).toString(),
+  decryptStringAsync: async (b) => ({ result: cipher().decryptString(b) }),
   getSelectedStorageBackend: () => 'gnome_libsecret',
   ...over,
 })

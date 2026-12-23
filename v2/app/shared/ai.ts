@@ -14,6 +14,8 @@ export interface AskResults {
 // Ask Daylens signals when it starts reading the record, then sends each statement once it passes the checks.
 export type AskEvent = { e: 'ask'; ask_id: number; statement: Statement } | { e: 'ask_reading'; ask_id: number }
   | { e: 'ai_unavailable'; provider: string; reason: ProviderProblem; revision: number }
+  // A question is waiting for the saved key, which hasn't been read yet.
+  | { e: 'ai_key_needed' }
   // A send to the AI went out or ended, so Sent to AI refreshes.
   | { e: 'ai_send' }
 

@@ -1,9 +1,11 @@
 // The person's own Anthropic key: saved encrypted by the platform's secure storage, checked with Anthropic before it
-// is saved, and handed to the reader (Ask) and capture (hours) whenever it changes. No action returns it.
+// is saved, and handed to the reader (Ask) and capture (hours) whenever it changes. No action returns it. Starting
+// Daylens only looks for the file: macOS may stop to ask the person before it lets the key be read, so it is read once
+// something is about to use it, and nothing waits for it.
 import { MessageChannelMain, safeStorage } from 'electron'
 import path from 'node:path'
 import { checkKey } from '../../../engine/backends.ts'
-import { keyStore, KeyStoreError, type KeyStore } from '../../../retrieval/apiKey.ts'
+import { keyStore, KeyStoreError, type PatientKeyStore } from '../../../retrieval/apiKey.ts'
 import { keyCheckFailure, type AiAction, type AiProvider, type AiProviders, type AiStatus, type ProviderProblem } from '../../shared/ai.ts'
 import { serveCodex } from '../../../retrieval/codexPort.ts'
 import type { CodexServer } from '../../../retrieval/codex.ts'
@@ -14,14 +16,18 @@ import type { ActionHandlers } from './context.ts'
 
 const CHECK_TIMEOUT_MS = 15_000
 
-let store: KeyStore | null = null
+let store: PatientKeyStore | null = null
 // safeStorage can be used only once the app is ready, so the store is made on first use.
 const keys = () => (store ??= keyStore(path.join(dataDir(), 'anthropic-key'), safeStorage))
 
 let active: AiProvider = 'none'
 let problem: ProviderProblem | null = null
 let selected: AiProvider | undefined
-let route: { revision: number; key: string | null; claude?: string; codex?: CodexServer } = { revision: 0, key: null }
+let route: { revision: number; key: string | null; unread?: boolean; claude?: string; codex?: CodexServer } = { revision: 0, key: null }
+let key: string | null = null
+let keyError: string | null = null
+// One read a run, so a person who hasn't answered macOS, or said no, isn't asked again and again.
+let reading: Promise<void> | null = null
 let notify: (() => void) | undefined
 let revision = 0
 
@@ -32,21 +38,36 @@ export function startAi(choice: AiProvider | undefined, fn: () => void): void {
 }
 
 export function aiConnection() {
-  const { revision, key, claude, codex } = route
+  const { revision, key, unread, claude, codex } = route
   // Chat runs the AI picked beside its question, whichever is chosen here, unless that is No AI.
   const off = selected === 'none'
-  if (!codex) return { message: { revision, key, claude, off }, ports: [] }
+  if (!codex) return { message: { revision, key, unread, claude, off }, ports: [] }
   const { port1, port2 } = new MessageChannelMain()
   serveCodex(port1, codex)
   return { message: { revision, key: null, off }, ports: [port2] }
 }
 
-function savedKey(): string | null {
-  try {
-    return keys().load()
-  } catch {
-    return null
-  }
+function readKey(): Promise<void> {
+  if (reading) return reading
+  const mine = keys().read().then((k) => ({ k, error: null }), (err: KeyStoreError) => ({ k: null, error: err.message })).then(async ({ k, error }) => {
+    // Saved again or removed while macOS was asking.
+    if (reading !== mine) return
+    key = k
+    keyError = error
+    await changed()
+  })
+  return (reading = mine)
+}
+
+function setKey(k: string | null): void {
+  key = k
+  keyError = null
+  reading = k === null ? null : Promise.resolve()
+}
+
+/** Something is about to use the saved key. */
+export function keyNeeded(): void {
+  if (route.unread) void readKey()
 }
 
 export function aiUnavailable(provider: string, reason: ProviderProblem, reported: number): void {
@@ -60,12 +81,12 @@ async function changed(verified?: Awaited<ReturnType<typeof subscription>>, fail
   if (choice !== 'codex' || failure) stopServer()
   const sub = choice === 'claude' || choice === 'codex' ? verified ?? await subscription(choice, !failure) : null
   if (id !== revision) return
-  const key = choice === 'none' || sub ? null : savedKey()
+  const saved = choice !== 'none' && !sub && !keyError && keys().saved()
   problem = !sub ? null : sub.isolationFailed ? 'not_isolated' : !sub.status.installed ? 'not_installed'
     : failure ?? (!sub.status.signedIn ? 'signed_out' : null)
-  active = selectProvider(choice, !!sub && !problem, !!key)
+  active = selectProvider(choice, !!sub && !problem, saved)
   if (active !== 'codex') stopServer()
-  route = { revision, key, claude: active === 'claude' ? sub?.claude : undefined, codex: active === 'codex' ? sub?.codex : undefined }
+  route = { revision, key: saved ? key : null, unread: saved && key === null, claude: active === 'claude' ? sub?.claude : undefined, codex: active === 'codex' ? sub?.codex : undefined }
   notify?.()
 }
 
@@ -76,13 +97,8 @@ const failed = (err: unknown): ActionResult => ({ ok: false, error: err instance
 export const ai: ActionHandlers<AiAction> = {
   ai_providers: async () => {
     const [claude, codex] = await Promise.all([subscription('claude'), subscription('codex', active === 'codex')])
-    let saved = false
-    let keyError: string | null = null
-    try {
-      saved = keys().load() !== null
-    } catch (err) {
-      keyError = err instanceof KeyStoreError ? err.message : 'The saved key can’t be read on this computer. Enter it again.'
-    }
+    // A key that couldn't be read doesn't count as saved here, so Settings offers to enter it again. Its file stays.
+    const saved = !keyError && keys().saved()
     const result: AiProviders = { claude: claude.status, codex: codex.status, selected: chosenProvider(selected, saved), active, saved, keyError, problem, signingIn: signingIn() }
     return { ok: true, result }
   },
@@ -109,7 +125,7 @@ export const ai: ActionHandlers<AiAction> = {
         return { ok: false, error: 'Sign in to that subscription first.' }
       }
     } else if (provider === 'api') {
-      if (!savedKey()) return { ok: false, error: 'No key is saved.' }
+      if (keyError || !keys().saved()) return { ok: false, error: keyError ?? 'No key is saved.' }
     } else if (provider !== 'none') return { ok: false, error: 'Choose a provider.' }
     try {
       ctx.savePrefs({ aiProvider: provider })
@@ -121,13 +137,7 @@ export const ai: ActionHandlers<AiAction> = {
     await changed(verified)
     return { ok: true }
   },
-  ai_status: async () => {
-    try {
-      return { ok: true, result: { saved: keys().load() !== null } satisfies AiStatus }
-    } catch (err) {
-      return failed(err)
-    }
-  },
+  ai_status: async () => ({ ok: true, result: { saved: keys().saved() } satisfies AiStatus }),
   ai_key_save: async (_ctx, a) => {
     const key = a.key.trim()
     if (!key) return { ok: false, error: 'Paste your Anthropic API key first.' }
@@ -138,17 +148,19 @@ export const ai: ActionHandlers<AiAction> = {
     } catch (e) {
       return failed(e)
     }
+    setKey(key)
     await changed()
     return { ok: true }
   },
   ai_key_test: async () => {
-    const key = savedKey()
-    if (!key) return { ok: false, error: 'No key is saved.' }
+    if (keys().saved()) await readKey()
+    if (!key) return { ok: false, error: keyError ?? 'No key is saved.' }
     const err = await check(key)
     return err ? { ok: false, error: err } : { ok: true }
   },
   ai_key_clear: async () => {
     keys().clear()
+    setKey(null)
     await changed()
     return { ok: true }
   },

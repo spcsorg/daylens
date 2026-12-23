@@ -25,7 +25,7 @@ import { ReaderSync, type SyncRequest } from './sync.ts'
 import { today } from './today.ts'
 
 type Init = { type: 'init'; dataDir: string; analytics?: Project }
-type Parent = Init | { type: 'activity' } | { type: 'port' } | { type: 'ai'; revision: number; key: string | null; off: boolean; claude?: string } | SyncRequest
+type Parent = Init | { type: 'activity' } | { type: 'port' } | { type: 'ai'; revision: number; key: string | null; unread?: boolean; off: boolean; claude?: string } | SyncRequest
 
 let track = productEvents('desktop')
 let reader: Reader | null = null
@@ -133,7 +133,7 @@ process.parentPort.on('message', (e: { data: Parent; ports: MessagePortMain[] })
   else if (msg.type === 'ai') {
     aiOff = msg.off
     if (aiOff) chat?.turnedOff()
-    setModel(msg.revision, msg.key, msg.claude, e.ports[0])
+    setModel(msg.revision, msg.key, msg.claude, e.ports[0], msg.unread)
   }
   else if (msg.type === 'sync' || msg.type === 'sync-ack') {
     // Only the main process requests sync, after it has selected the verified member's folder.

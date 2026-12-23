@@ -8,7 +8,7 @@ import { CodexServer } from '../../retrieval/codex.ts'
 import { codexClient, serveCodex } from '../../retrieval/codexPort.ts'
 import { AgentStore } from '../../capture/agents/store.ts'
 import type { AgentRecord } from '../../capture/agents/types.ts'
-import { anthropicApi, factsHour, subscriptionWriter, textWriter, type CallResult, type HourWriter } from '../../engine/backends.ts'
+import { anthropicApi, factsHour, subscriptionWriter, textWriter, unreadKeyWriter, type CallResult, type HourWriter } from '../../engine/backends.ts'
 import { dueHours, HOUR_MODEL, HourWriting, OPEN_TURN_WAIT_MS, WRITE_DELAY_MS } from '../../engine/hourWriter.ts'
 import type { Packet } from '../../engine/packet.ts'
 import { Reader, type Sources } from '../../app/reader/queries.ts'
@@ -199,6 +199,25 @@ test('an hour that never left the computer is not listed: offline on an API key,
   await hours.run()
   await hours.run()
   assert.deepEqual(s.sent(), [])
+})
+
+test('a saved key is asked for only when an hour is ready to write, and the hour is written once it comes', async () => {
+  const s = setup()
+  let asked = 0
+  const early = s.hours(T0 + HOUR)
+  early.setWriter(unreadKeyWriter(() => asked++))
+  await early.run()
+  assert.equal(asked, 0, 'no hour is ready yet')
+  const hours = s.hours(T0 + HOUR + WRITE_DELAY_MS)
+  hours.setWriter(unreadKeyWriter(() => asked++))
+  await hours.run()
+  assert.equal(asked, 1)
+  assert.deepEqual(s.sent(), [])
+  assert.equal(s.r.storage.hourAt(T0), null)
+  hours.setWriter(writer([]))
+  // The key can come during a pass, which the next one follows.
+  while (!s.r.storage.hourAt(T0)) await hours.run()
+  assert.equal(s.r.storage.hourAt(T0)!.status, 'written')
 })
 
 test('with no writer nothing is sent and the hour stays as facts', async () => {
