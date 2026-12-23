@@ -54,6 +54,12 @@ export function nextLocalMidnight(nowMs: number): number {
   return d.getTime()
 }
 
+// Both projects by all the folders they had when the person merged them.
+export interface ProjectMerge {
+  from: string[]
+  into: string[]
+}
+
 export interface UsageEntry {
   kind: 'answer' | 'hour'
   provider: string
@@ -403,7 +409,7 @@ export class Storage {
    */
   deleteEverything(): DeletionHandle {
     this.agentTables()
-    this.setSetting('project_merges', {})
+    this.setSetting('project_merges', [])
     this.setSetting('project_splits', [])
     return this.delete({ kind: 'range', from_wall_ms: null, to_wall_ms: this.now(), app_id: null, site: null }, true)
   }
@@ -1170,11 +1176,9 @@ export class Storage {
 
   /** Counts one project, by its folders, as part of another from now on; null makes it its own again. */
   mergeProject(from: string[], into: string[] | null): void {
-    const merges = new Map(Object.entries(this.getSetting<Record<string, string[]>>('project_merges') ?? {}))
-    for (const x of from) into === null ? merges.delete(x) : merges.set(x, into)
-    // The last merge asked for wins over one the other way.
-    for (const x of into ?? []) merges.delete(x)
-    this.setSetting('project_merges', Object.fromEntries(merges))
+    // Each merge goes whole, with the folders that have left the record since. The last one asked for wins over one the other way.
+    const rest = (this.getSetting<ProjectMerge[]>('project_merges') ?? []).filter((m) => ![...from, ...(into ?? [])].some((x) => m.from.includes(x)))
+    this.setSetting('project_merges', into === null ? rest : [...rest, { from, into }])
   }
 
   setAiChoice(choice: { provider: 'off' | string; model?: string | null }): void {

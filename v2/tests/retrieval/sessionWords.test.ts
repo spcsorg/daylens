@@ -225,7 +225,7 @@ test('a merged project has one name in Chat, and is found by it or by either fol
   await s.capture()
   const found = async (project: string) => (await s.run({ project })).sessions.map((x) => [x.session_id, x.project])
   assert.deepEqual(await found('larkspur-web'), [[web.session, 'Larkspur web']])
-  s.r.storage.setSetting('project_merges', { 'larkspur-api': ['larkspur-web'] })
+  s.r.storage.setSetting('project_merges', [{ from: ['larkspur-api'], into: ['larkspur-web'] }])
   const both = [[api.session, 'Larkspur web'], [web.session, 'Larkspur web']]
   assert.deepEqual(await found('Larkspur web'), both)
   assert.deepEqual(await found('larkspur-web'), both)

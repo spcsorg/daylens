@@ -689,7 +689,7 @@ test('a merge holds when old days go and take the project’s other folder with 
   assert.equal((await seen(whole.slice(0, 1).concat(whole.slice(2)))).named('orchard site'), 'larkspur-web', 'the last merge wins')
   r.storage.deleteEverything()
   await r.storage.deletionsSettled()
-  assert.deepEqual([r.storage.getSetting('project_merges'), r.storage.getSetting('project_splits')], [{}, []])
+  assert.deepEqual([r.storage.getSetting('project_merges'), r.storage.getSetting('project_splits')], [[], []])
   r.close()
 })
 
@@ -706,6 +706,24 @@ test('a merge holds when old days go and take the folder it went into with them'
     const later = await seen([other!, flour])
     assert.deepEqual([later.named('flour prices'), later.merged(other![0])], [other![0], ['flour-prices']])
   }
+  r.close()
+})
+
+test('what a person separates or merges the other way stays so when a folder that was gone is used again', async (t) => {
+  resetSeq()
+  const r = rig()
+  const seen = repositories(t, r)
+  const whole: [string, null, number][] = [['larkspur-web', null, 3], ['larkspur-worktrees/prices', null, 2], ['orchard-site', null, 4]]
+  const fewer = whole.filter(([dir]) => !dir.includes('worktrees'))
+  r.storage.mergeProject((await seen(whole)).folders('larkspur'), ['orchard-site'])
+  let later = await seen(fewer)
+  r.storage.mergeProject(later.folders(later.merged('orchard-site')[0]!), null)
+  assert.equal((await seen(whole)).named('larkspur web'), 'larkspur')
+  r.storage.mergeProject((await seen(whole)).folders('larkspur'), ['orchard-site'])
+  later = await seen(fewer)
+  r.storage.mergeProject(later.folders('orchard-site'), later.folders('larkspur-web'))
+  const back = await seen(whole)
+  assert.deepEqual(['orchard site', 'larkspur web'].map((x) => back.named(x)), ['larkspur', 'larkspur'])
   r.close()
 })
 

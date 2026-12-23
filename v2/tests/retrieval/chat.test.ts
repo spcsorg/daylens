@@ -322,7 +322,7 @@ test('Chat can cite a session and make a page together without saving the search
   s.r.store.setMeta('agent_sessions_enabled', '1')
   s.r.store.flush()
   await new AgentReader(new AgentStore(s.r.store.database), roots).readOnly([file], Infinity)
-  s.r.storage.setSetting('project_merges', { [path.basename(c.cwd)]: ['larkspur-web'] })
+  s.r.storage.setSetting('project_merges', [{ from: [path.basename(c.cwd)], into: ['larkspur-web'] }])
   s.answers(async t => {
     const [search, page] = await Promise.all([
       t.lookup('search_sessions', { query: 'orchard' }),
