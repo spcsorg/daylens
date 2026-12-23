@@ -13,7 +13,7 @@ import { label, sessions, sessionsWeek } from '../../app/reader/sessions.ts'
 import { summaryFor } from '../../app/reader/sessionWords.ts'
 import { month as monthView, monthApp } from '../../app/reader/month.ts'
 import { kindOfWork, Projects, projectTitle } from '../../app/reader/work.ts'
-import { withSiteNames } from '../../app/shared/sites.ts'
+import { siteName, withSiteNames } from '../../app/shared/sites.ts'
 import type { DaySessions, SessionDetail, SessionView } from '../../app/shared/sessions.ts'
 import { AgentStore } from '../../capture/agents/store.ts'
 import type { Line } from '../../capture/protocol.ts'
@@ -554,7 +554,14 @@ test('a page or window is named without its site’s or app’s own name', () =>
   assert.equal(named('Order list - Notes', null, 'Notes'), 'Order list')
   assert.equal(named('Bread – a short history', 'baking.example'), 'Bread – a short history')
   assert.equal(named('Home / X', 'x.com'), 'Home')
-  assert.equal(named('', 'baking.example'), 'baking.example')
+  assert.equal(named('', 'baking.example'), 'Baking')
+})
+
+test('a site nobody has a name for shows its own name in words, and a known one its known name', () => {
+  assert.deepEqual(
+    ['example-movies.com', 'www.mill_lane.example', 'shop.bakery.co.uk', 'mail.google.com', 'localhost', '127.0.0.1', 'intranet'].map(siteName),
+    ['Example Movies', 'Mill Lane', 'Bakery', 'Gmail', 'localhost', '127.0.0.1', 'intranet'],
+  )
 })
 
 test('the Apps screen names a page the way a session does', async () => {
