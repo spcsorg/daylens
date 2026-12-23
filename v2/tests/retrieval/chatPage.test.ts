@@ -152,19 +152,27 @@ test('a spreadsheet’s time is Google Sheets’, on a page and in Month alike',
   const s = setup()
   const at = T0 + 3 * HOUR
   s.r.feed(line('session', { state: 'unlocked', snapshot: false }, at))
-  for (const [n, title, url] of [[0, 'Flour prices - Google Docs', 'https://docs.google.com/document/d/1/edit'], [1, 'Flour orders - Google Sheets', 'https://docs.google.com/spreadsheets/d/2/edit']] as const) {
-    const from = at + n * 9 * MIN
+  for (const [n, title, url] of [[0, 'Flour prices - Google Docs', 'https://docs.google.com/document/d/1/edit'], [1, 'Flour orders - Google Sheets', 'https://docs.google.com/spreadsheets/d/2/edit'], [2, 'Not found', 'https://docs.google.com/constructor']] as const) {
+    const from = at + [0, 9, 15][n]! * MIN
     s.r.feed(focus(chrome, title, from, 'app_changed'))
     s.r.store.insertObservation(seen(from, url, title))
-    for (let m = 1; m <= 9 - n * 3; m++) s.r.feed(focus(chrome, title, from + m * MIN))
+    for (let m = 1; m <= [9, 6, 1][n]!; m++) s.r.feed(focus(chrome, title, from + m * MIN))
   }
-  s.r.feed(line('session', { state: 'locked', snapshot: false }, at + 15 * MIN))
+  s.r.feed(line('session', { state: 'locked', snapshot: false }, at + 16 * MIN))
   s.r.store.flush()
   const google = (rows: { name: string; ms: number }[]) => mins(rows.filter((r) => r.name.startsWith('Google')))
-  const both = [['Google Docs', 9], ['Google Sheets', 6]]
+  // An address none of its editors has is Docs’.
+  const both = [['Google Docs', 10], ['Google Sheets', 6]]
   assert.deepEqual(google(s.one('rows', { show: 'sites' }).rows), both)
   assert.deepEqual(google(month(screens(s.ctx), DATE.slice(0, 7)).apps), both)
   assert.deepEqual(google(s.one('rows', { show: 'sites' }, { without: { sites: ['Google Sheets'] } }).rows), both.slice(0, 1))
+  // What the AI is told for each is what its card shows.
+  const told = runReadTool('get_apps', {}, s.ctx) as { sites: { site: string; minutes: number }[] }
+  for (const [site, name, minutes] of [['docs.google.com', 'Google Docs', 10], ['Google Sheets', 'Google Sheets', 6]] as const) {
+    assert.equal(told.sites.find((x) => x.site === site)?.minutes, minutes)
+    assert.equal(Math.round(s.one('total', { show: 'total', site }).ms / MIN), minutes)
+    assert.equal(s.one('over_time', { show: 'over_time', site }).title, `${name}, by day`)
+  }
   s.close()
 })
 

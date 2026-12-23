@@ -202,7 +202,7 @@ export function pageOf(args: Record<string, unknown>, sr: ScreenReader, until: n
     for (const x of about) counted.add(x)
     if (show === 'total') return totalOf(about, from, end)
     const called = siteTitle(about[0]!.site ?? '', about[0]!.url)
-    const named = site ? (called.toLowerCase() === site ? called : siteTitle(site)) : app ? about[0]!.app_name : null
+    const named = site ? (called.toLowerCase() === site || about[0]!.site === site ? called : siteTitle(site)) : app ? about[0]!.app_name : null
     if (show === 'over_time') {
       return overTime(spans, named ? { spans: about, of: { name: named, app_id: site ? null : about[0]!.app_id, site: site ? about[0]!.site : null } } : null, from, end, heading ?? ((unit) => `${named ?? 'All your time'}, by ${unit}`), b.as)
     }

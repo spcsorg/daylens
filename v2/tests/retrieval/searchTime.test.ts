@@ -59,8 +59,10 @@ test('Google’s editors are each their own, though they share an address', () =
     for (let m = 1; m <= mins; m++) s.r.feed(focus(browser, title, from + m * MIN))
   }
   s.r.feed(line('session', { state: 'unlocked', snapshot: false }, T0 + HOUR))
-  use('Flour prices - Google Docs', 'https://docs.google.com/document/d/1/edit', T0 + HOUR, 9)
-  use('Flour orders - Google Sheets', 'https://docs.google.com/spreadsheets/u/0/d/2/edit', T0 + HOUR + 9 * MIN, 6)
+  use('Flour orders - Google Sheets', 'https://docs.google.com/spreadsheets/u/0/d/2/edit', T0 + HOUR, 6)
+  s.r.store.flush()
+  assert.equal(s.find('docs.google.com')?.name, 'Google Sheets', 'the address finds the one that was used')
+  use('Flour prices - Google Docs', 'https://docs.google.com/document/d/1/edit', T0 + HOUR + 6 * MIN, 9)
   s.r.feed(line('session', { state: 'locked', snapshot: false }, T0 + HOUR + 15 * MIN))
   s.r.store.flush()
   for (const [text, name, mins] of [['google docs', 'Google Docs', 9], ['google sheets', 'Google Sheets', 6], ['docs.google.com', 'Google Docs', 9]] as const) {

@@ -87,7 +87,7 @@ function named(reader: Reader, typed: string, loose: boolean): Named[] {
     }
     const [title, address] = [siteTitle(site), typed === site ? site : site.replace(BEFORE, '')]
     add(title, title === site ? [address] : [title, address], { site })
-    if (site === 'docs.google.com') for (const editor of GOOGLE_EDITORS) add(editor, [editor], { site: editor })
+    if (site === 'docs.google.com') for (const editor of GOOGLE_EDITORS) add(editor, typed === site ? [editor, site] : [editor], { site: editor })
   }
   return [...all.values()]
 }
