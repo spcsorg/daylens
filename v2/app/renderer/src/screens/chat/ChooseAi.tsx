@@ -32,7 +32,7 @@ export function ChooseAi() {
       <h1 className="chat-hello">Choose an AI</h1>
       {harnesses?.map((h) => (
         <div key={h.id} className="chat-card chat-choice">
-          <Logo of={h.id} size={28} />
+          <Logo of={h.id} size={24} />
           <span className="chat-card-text">
             <span className="chat-card-title">{NAME[h.id]}</span>
             {(h.state === 'not_isolated' || h.state === 'failed') && <span className="chat-card-detail">{h.state === 'failed' ? 'It couldn’t start' : problem({ harness: h.id, state: h.state } as never)}</span>}

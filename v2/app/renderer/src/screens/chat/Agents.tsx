@@ -44,7 +44,7 @@ export function AgentList() {
               <h2 className="chat-day">{label}</h2>
               {rows.map((s) => (
                 <button key={`${s.agent}|${s.session_id}`} type="button" className="chat-agent" aria-current={s === current || undefined} onClick={() => set({ agent: s.session_id })}>
-                  <Logo of={harnessOf(s.agent)} />
+                  <Logo of={harnessOf(s.agent)} size={20} />
                   <span className="chat-card-text">
                     <span className="chat-card-title">{sessionTitle(s)}</span>
                     <span className={`chat-card-detail${needsYou(s.status) ? ' needs' : ''}`}>{standing(facts(s))}</span>
@@ -88,7 +88,7 @@ export function Agent({ onAsk }: { onAsk: (text: string) => void }) {
       <div className="chat-scroll">
         <article className="chat-thread chat-session" key={s.session_id}>
           <header>
-            <Logo of={harnessOf(s.agent)} size={32} />
+            <Logo of={harnessOf(s.agent)} size={36} />
             <div className="chat-card-text">
               <h1>{sessionTitle(s)}</h1>
               <p>
@@ -96,7 +96,7 @@ export function Agent({ onAsk }: { onAsk: (text: string) => void }) {
                 {s.branch && (
                   <>
                     <ChatIcon name="branch" size={14} />
-                    {s.branch}
+                    <span>{s.branch}</span>
                   </>
                 )}
               </p>
@@ -169,7 +169,7 @@ export function SessionCard({ s }: { s: Extract<ChatSource, { kind: 'agent' }> }
   const at = now ? facts(now) : s
   return (
     <div className="chat-card">
-      <Logo of={harnessOf(s.agent)} size={28} />
+      <Logo of={harnessOf(s.agent)} size={24} />
       <button type="button" className="chat-card-text" onClick={() => set({ tab: 'agents', agent: s.session_id })}>
         <span className="chat-card-title">{sessionTitle(s)}</span>
         <span className={`chat-card-detail${needsYou(at.status) ? ' needs' : ''}`}>{standing(at)}</span>

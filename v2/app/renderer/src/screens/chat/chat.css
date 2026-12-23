@@ -9,6 +9,8 @@
   min-width: 0;
   min-height: 0;
   display: flex;
+  /* Focus can scroll a clipped page that is taller than its window; nothing here may be. */
+  overflow: clip;
 }
 
 :root[data-theme='dark'] .chat {
@@ -278,7 +280,7 @@
 }
 
 .chat-composer:focus-within {
-  border-color: color-mix(in srgb, var(--text-3) 45%, var(--line-strong));
+  border-color: color-mix(in srgb, var(--text-3) 15%, var(--line-strong));
 }
 
 .chat .btn {
@@ -328,10 +330,6 @@
 
 .chat-send:active:not(:disabled) {
   transform: scale(0.92);
-}
-
-.chat-send:disabled {
-  opacity: 0.3;
 }
 
 /* Send turns into Stop in place: one shrinks away as the other grows. */
@@ -390,7 +388,7 @@
   top: calc(100% + 14px);
   z-index: 5;
   display: flex;
-  height: 262px;
+  height: 236px;
   overflow: hidden;
   border: 1px solid var(--line-strong);
   border-radius: 14px;
@@ -500,6 +498,7 @@
 /* --- the conversation --- */
 
 .chat-scroll {
+  position: relative;
   flex: 1;
   min-height: 0;
   overflow-y: auto;
@@ -687,15 +686,11 @@
 }
 
 .chat-cite {
-  min-width: 14px;
-  height: 14px;
-  margin: 0 0 0 3px;
-  padding: 0 3px;
+  margin-left: 2px;
+  padding: 1px 2px;
   border-radius: 4px;
-  background: var(--btn-secondary);
-  font: 600 10px/14px var(--sans);
+  font: 600 11px/14px var(--sans);
   color: var(--text-2);
-  vertical-align: 1.5px;
   user-select: none;
   transition: background-color var(--quick) var(--ease), color var(--quick) var(--ease);
 }
@@ -891,7 +886,7 @@
 .chat-agent {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
   width: 100%;
   height: 48px;
   margin-bottom: 2px;
@@ -913,7 +908,7 @@
 }
 
 .chat-session {
-  gap: 16px;
+  gap: 20px;
   animation: fade 160ms var(--ease);
 }
 
@@ -942,16 +937,22 @@
   overflow: hidden;
 }
 
+.chat-session header p > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .chat-session header svg {
   flex: none;
 }
 
 .chat-pill {
   flex: none;
-  padding: 5px 12px;
+  padding: 4px 12px;
   border-radius: 999px;
   background: var(--btn-secondary);
-  font: var(--label-regular);
+  font: var(--label);
   color: var(--text-2);
 }
 

@@ -1,5 +1,5 @@
 // A conversation: each question on the right, and under it what was looked up, the answer and what it rests on.
-import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { Fragment, memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { ChatSource, Exchange } from '../../../../shared/chat.ts'
 import { useQuery } from '../../lib/api.ts'
 import { clock } from '../../lib/format.ts'
@@ -74,12 +74,12 @@ function Turn({ x, live, fresh, last, onOpenHour }: { x: Exchange; live: Live | 
       <div className="chat-question">{x.question}</div>
       <Work x={x} live={live} writing={text !== ''} />
       {text && <Answer text={text} sources={sources} fresh={fresh} onOpen={open} />}
-      {x.state === 'answered' && <Commits id={x.id} />}
       {sessions.length > 0 && (
         <div className="chat-cards">
           {sessions.map((s) => s.kind === 'agent' && <SessionCard key={s.session_id} s={s} />)}
         </div>
       )}
+      {x.state === 'answered' && <Commits id={x.id} />}
       {x.state !== 'answering' && <Sources sources={sources} shownAbove={x.state === 'answered' ? carded : null} onOpen={open} />}
       <Ending x={x} last={last} />
     </article>
@@ -101,7 +101,7 @@ function Work({ x, live, writing }: { x: Exchange; live: Live | undefined; writi
   const ms = took.current ?? x.worked_ms
   return (
     <>
-      {folded && lines.length > 0 && ms !== null && (
+      {folded && x.state !== 'stopped' && lines.length > 0 && ms !== null && (
         <button type="button" className="chat-worked" aria-expanded={shown} onClick={() => setShown(!shown)}>
           Worked for {seconds(ms)}
           <Icon name="chevron-right" size={12} />
@@ -153,9 +153,14 @@ const Answer = memo(function Answer({ text, sources, fresh, onOpen }: { text: st
             const s = cite && sources[Number(cite[1]) - 1]
             if (s)
               return (
-                <button key={n} type="button" className="chat-cite" style={delay} title={sourceTitle(s)} aria-label={`Source ${cite[1]}: ${sourceTitle(s)}`} onClick={() => onOpen(s)}>
-                  {cite[1]}
-                </button>
+                <Fragment key={n}>
+                  {/* A word joiner keeps the number on the line of the word it follows, which only works for text: a real button breaks the line. */}
+                  {'\u2060'}
+                  <span role="button" tabIndex={0} className="chat-cite" style={delay} title={sourceTitle(s)} aria-label={`Source ${cite[1]}: ${sourceTitle(s)}`} onClick={() => onOpen(s)} onKeyDown={(e) => e.key === 'Enter' && onOpen(s)}>
+                    {cite[1]}
+                  </span>
+                  {'\u2060'}
+                </Fragment>
               )
             return <span key={n} className={j < named ? 'chat-named' : undefined} style={delay}>{w}</span>
           })}

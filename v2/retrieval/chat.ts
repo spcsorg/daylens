@@ -247,6 +247,8 @@ export class Chats {
     const sources = new Sources((app) => (names ??= new Map(reader.apps().map((a) => [a.app_name ?? a.app_id, a.app_id]))).get(app) ?? null)
     let raw = ''
     let shown = ''
+    // When the answer's own words began.
+    let began: number | null = null
     const lookups: Lookup[] = []
     let sent: number | null = null
     const show = (whole: boolean) => {
@@ -291,6 +293,7 @@ export class Chats {
         out = await this.o.run[row.harness]({
           system: CHAT_PROMPT, message: this.message(row, earlier, found + shipped), model: row.model, effort: row.effort, tools: READ_TOOLS, lookup, signal: stop.signal,
           onText: (text) => {
+            if (!raw) began = this.now()
             raw = (raw + text).trimStart()
             show(false)
           },
@@ -309,7 +312,7 @@ export class Chats {
     } catch {
       out = { state: stop.signal.aborted ? 'stopped' : 'failed' }
     }
-    this.save(row, stop, out, { sources, lookups, raw, sent, worked: this.now() - started, unchanged })
+    this.save(row, stop, out, { sources, lookups, raw, sent, worked: (out.state === 'answered' && began !== null ? began : this.now()) - started, unchanged })
   }
 
   private save(row: Row, stop: AbortController, out: Outcome | { state: 'off' }, run: { sources: Sources; lookups: Lookup[]; raw: string; sent: number | null; worked: number; unchanged: () => boolean }): void {

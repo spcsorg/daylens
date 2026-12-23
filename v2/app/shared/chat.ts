@@ -44,6 +44,7 @@ export interface Exchange {
   sources: ChatSource[]
   // What was looked up for it, in order.
   lookups: Lookup[]
+  // How long until its words began, or until it stopped.
   worked_ms: number | null
   // When the limit it stopped at resets, if the AI said.
   resets_ms: number | null

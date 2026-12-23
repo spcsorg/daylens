@@ -37,6 +37,15 @@ for (const appearance of ['light', 'dark'] as const)
       await picture('chat-answer')
       await turn.getByRole('button', { name: /^Worked for/ }).click()
       await expect(turn.getByText('Looked at today')).toBeVisible()
+      // A conversation taller than the window scrolls by itself: the list and the composer stay where they are.
+      for (const n of [2, 3, 4]) {
+        await ask(d, `And again, ${n}: what did I do today?`)
+        await expect(turn).toHaveCount(n)
+        await expect(turn.last().getByRole('button', { name: 'Retry' })).toBeVisible()
+      }
+      await expect(main(d).getByRole('tab', { name: 'Chats' })).toBeInViewport()
+      const field = (await main(d).getByLabel('Ask anything').boundingBox())!
+      expect(field.y).toBeGreaterThan(700)
 
       // Kept across a restart of the window, and gone when deleted.
       await d.window.reload()
