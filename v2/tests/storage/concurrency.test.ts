@@ -389,21 +389,27 @@ const privacyActions = {
 }
 
 for (const [name, action] of Object.entries(privacyActions)) {
-  for (const ms of [50, 1300]) test(`user ${name} ${ms === 50 ? 'waits for a contended lock' : 'fails without a privacy change beyond the existing timeout'}`, async () => {
+  for (const [does, held, queued] of [
+    ['waits for a contended lock', false, true],
+    ['fails without a privacy change beyond the existing timeout', true, true],
+    ['fails the same way with nothing queued before it', true, false],
+  ] as const) test(`user ${name} ${does}`, async () => {
     const r = rig()
     if (name === 'removeExclusion') r.storage.addExclusion(exclusion)
     if (name === 'stopKeepingTitles') await r.storage.keepTitles(notes)
-    r.store.insertObservation(row(T0, 'com.example.editor', 'Queued before privacy action'))
+    r.store.flush()
     const before = r.store.query(`SELECT * FROM change_log`)
     const release = new Int32Array(new SharedArrayBuffer(4))
-    const worker = new Worker(new URL('./holdLock.ts', import.meta.url), { workerData: { file: path.join(r.dir, DB_FILE), ms: ms === 50 ? 50 : 0, release } })
+    const worker = new Worker(new URL('./holdLock.ts', import.meta.url), { workerData: { file: path.join(r.dir, DB_FILE), ms: held ? 0 : 50, release } })
     const exited = new Promise<void>((resolve, reject) => { worker.once('exit', () => resolve()); worker.once('error', reject) })
     const letGo = () => { Atomics.store(release, 0, 1); Atomics.notify(release, 0) }
     try {
       await new Promise((resolve) => worker.once('message', resolve))
+      // Queued once the lock is held: on a slow computer it could be flushed before.
+      if (queued) r.store.insertObservation(row(T0, 'com.example.editor', 'Queued before privacy action'))
       const start = performance.now()
-      if (ms === 50) letGo()
-      if (ms === 50) {
+      if (!held) {
+        letGo()
         const result = await action(r)
         if (name === 'delete') await (result as ReturnType<typeof r.storage.deleteLast>).done
         assert.ok(performance.now() - start >= 30, 'waited for the held lock')
@@ -417,7 +423,7 @@ for (const [name, action] of Object.entries(privacyActions)) {
         assert.ok(elapsed >= 900 && elapsed < 5000, `bounded wait took ${elapsed.toFixed(1)} ms`)
         assert.deepEqual(r.store.query(`SELECT * FROM change_log`), before)
         assert.equal(r.storage.paused(), null)
-        assert.equal(r.store.storeHealth().pendingOps, 1)
+        assert.equal(r.store.storeHealth().pendingOps, queued ? 1 : 0)
       }
     } finally {
       letGo()

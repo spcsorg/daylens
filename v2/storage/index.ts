@@ -161,6 +161,8 @@ export interface HourBasis {
   agentTombstones: string
 }
 
+const NOTHING_CHANGED = 'storage is failing; nothing was changed'
+
 export class Storage {
   readonly store: Store
   readonly db: Database.Database
@@ -370,6 +372,10 @@ export class Storage {
     try {
       if (flushFirst) this.flushOrThrow()
       return write()
+    } catch (err) {
+      // The change takes the lock before it writes anything, so a busy database means it never began.
+      if (isBusy(err)) (err as Error).message = NOTHING_CHANGED
+      throw err
     } finally {
       this.deletions.captureWriting(false)
     }
@@ -377,7 +383,7 @@ export class Storage {
 
   private flushOrThrow(): void {
     // Queued capture writes go in first, so a deletion or pause applies to everything captured before it.
-    if (!this.store.flush(true)) throw new Error('storage is failing; nothing was changed')
+    if (!this.store.flush(true)) throw new Error(NOTHING_CHANGED)
   }
 
   private point(wallMs = this.now()): GapPoint {
