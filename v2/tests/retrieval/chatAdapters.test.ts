@@ -98,6 +98,7 @@ test('Claude Code says when its limit resets, that it is signed out or that it f
     [`send({ type: 'rate_limit_event', rate_limit_info: { status: 'rejected', resetsAt: 1800000000 } }); ${result('You’ve hit your limit')}`, { state: 'limit', resets_ms: 1_800_000_000_000 }],
     [result('You’ve hit your usage limit · resets 4pm'), { state: 'limit', resets_ms: null }],
     [result('Not logged in · Please run /login'), { state: 'signed_out' }],
+    [result('Failed to authenticate: OAuth session expired and could not be refreshed'), { state: 'signed_out' }],
     [result('Something else'), { state: 'failed' }],
     ['process.exit(1)', { state: 'failed' }],
     [`console.log('not json')`, { state: 'failed' }],

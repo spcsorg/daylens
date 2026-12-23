@@ -19,7 +19,7 @@ export function claudeCli(opts: Options, launch?: Launch): AskModel {
 
 export function failure(result: unknown, code?: string): string {
   const message = typeof result === 'string' ? result : ''
-  if (code === 'authentication_failed' || /not (?:logged|signed) in|please run (?:claude auth login|\/login)|authentication (?:failed|required)|invalid api key/i.test(message)) return 'Claude Code signed out'
+  if (code === 'authentication_failed' || /not (?:logged|signed) in|please run (?:claude auth login|\/login)|failed to authenticate|authentication (?:failed|required)|invalid api key/i.test(message)) return 'Claude Code signed out'
   if (code === 'rate_limit' || /usage limit|you.ve hit your (?:session |weekly |plan |claude )?limit/i.test(message)) {
     const reset = /\bresets? (?:at )?((?:[01]?\d|2[0-3])(?::[0-5]\d)?\s*(?:am|pm)?)(?=\s|$|[.,])/i.exec(message)
     return `Claude Code usage limit${reset ? ` resets ${reset[1]!.trim()}` : ''}`
