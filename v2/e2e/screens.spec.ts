@@ -129,6 +129,25 @@ test('Today: a title or summary too long for its card ends after a whole word, w
   }
 })
 
+test('Today: new activity redraws the session going on now, and none of the others', async ({ window }) => {
+  await screen(window, 'Today')
+  await window.locator('.topbar-today').click()
+  await expect(main(window).locator('.session[data-current]')).toBeVisible()
+  const drawn = await window.evaluate(async () => {
+    const drawn = { current: 0, others: 0 }
+    const watch = new MutationObserver((ms) => ms.forEach((m) => {
+      const row = (m.target instanceof Element ? m.target : m.target.parentElement)?.closest('.session')
+      if (row) drawn[row.hasAttribute('data-current') ? 'current' : 'others']++
+    }))
+    watch.observe(document.querySelector('.session-day')!, { subtree: true, childList: true, characterData: true, attributes: true })
+    for (let i = 0; i < 150 && drawn.current === 0; i++) await new Promise((r) => setTimeout(r, 200))
+    watch.disconnect()
+    return drawn
+  })
+  expect(drawn.current).toBeGreaterThan(0)
+  expect(drawn.others).toBe(0)
+})
+
 test('Today: a session grows out of its row, and only fades when motion is reduced', async ({ window }) => {
   await screen(window, 'Today')
   const opening = async () => {
