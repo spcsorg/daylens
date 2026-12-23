@@ -111,7 +111,7 @@ const exchange = (r: Row): Exchange => ({
 // Neither a greeting nor too short to name anything ("hu", "ok?"). Two letters of a script without spaces can be a word.
 const says = (q: string) => {
   const signs = q.match(/[\p{L}\p{N}]/gu) ?? []
-  return !GREETING.test(q) && (signs.length >= 3 || signs.some((l) => /\p{L}/u.test(l) && !/\p{Script=Latin}/u.test(l)))
+  return !GREETING.test(q) && (signs.length >= 3 || /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u.test(q))
 }
 
 // An answer resting on something a deletion still under way covers is already gone as far as anyone can see.
@@ -150,7 +150,7 @@ export class Chats {
     for (const { id, title, updated_ms } of [...chats.values()].sort((a, b) => b.updated_ms - a.updated_ms || b.id - a.id)) {
       const day = localIso(updated_ms).slice(0, 10)
       if (days.at(-1)?.day !== day) days.push({ day, chats: [] })
-      days.at(-1)!.chats.push({ id, title: title || NEW_CHAT, updated_ms })
+      days.at(-1)!.chats.push({ id, title: title.replace(/[\r\n]+/g, ' ').trim() || NEW_CHAT, updated_ms })
     }
     return days
   }
