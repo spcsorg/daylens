@@ -10,7 +10,13 @@ export function Topbar({ collapsed, onToggle, onSearch, slot }: { collapsed: boo
   return (
     <header className="topbar">
       <div className="topbar-lead">
-        <IconButton icon="sidebar" label={collapsed ? 'Show sidebar' : 'Hide sidebar'} onClick={onToggle} />
+        <button type="button" className="icon-btn" title={collapsed ? 'Show sidebar' : 'Hide sidebar'} aria-label={collapsed ? 'Show sidebar' : 'Hide sidebar'} aria-expanded={!collapsed} onClick={onToggle}>
+          <svg width={16} height={16} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <rect x="2" y="2.75" width="12" height="10.5" rx="2" />
+            <path d="M6.25 2.75V13.25" />
+            <rect className="sidebar-toggle-pane" x="2.75" y="3.5" width="3.5" height="9" rx="1.25" fill="currentColor" stroke="none" />
+          </svg>
+        </button>
       </div>
       <div className="topbar-slot" ref={slot} />
       <IconButton icon="search" label="Search" onClick={onSearch} />
