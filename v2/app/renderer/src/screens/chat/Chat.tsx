@@ -36,6 +36,8 @@ export function Chat({ draft, onMark }: { draft: { text: string; n: number } | n
     toast({ text: errorText(chat.failed.message), error: true })
     set({ failed: null })
   }, [chat.failed, toast])
+  // Before the next screen paints, so the dot never flashes on the way out.
+  useLayoutEffect(() => () => set({ ready: false }), [])
   useEffect(() => {
     void loadDays()
     void loadHarnesses()

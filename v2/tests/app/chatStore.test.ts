@@ -179,3 +179,16 @@ test('a question brought from another screen opens a new chat, and is brought on
   assert.deepEqual([get().chat, get().drafts.get(null), get().placed], [null, 'What was I doing?', 5])
   type('')
 })
+
+test('only an answer is announced as one, not a question that was stopped or failed', async () => {
+  await open(null)
+  const landed = async (state: Exchange['state']) => {
+    set({ ready: false })
+    await ask('First?')
+    const { chat, exchanges } = get()
+    land(exchanges.at(-1)!.id, chat!, state)
+    await remove(chat!)
+    return get().ready
+  }
+  assert.deepEqual([await landed('stopped'), await landed('changed'), await landed('limit'), await landed('answered')], [false, false, false, true])
+})
