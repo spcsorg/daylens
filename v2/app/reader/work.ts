@@ -155,12 +155,17 @@ export class Projects {
 
   /** The project a person was sending a coding agent work for closest to the moment, within `ms`. */
   prompted(from: number, to: number, ms: number): string | null {
-    let best: string | null = null
-    let near = ms
-    for (const p of this.prompts) {
-      const d = p.t < from ? from - p.t : p.t > to ? p.t - to : 0
-      if (d <= near) [best, near] = [p.project, d]
+    // The first prompt after `to`: a month can have thousands, in time order, and every window switch in it asks.
+    let [i, end] = [0, this.prompts.length]
+    while (i < end) {
+      const mid = (i + end) >> 1
+      if (this.prompts[mid]!.t > to) end = mid
+      else i = mid + 1
     }
-    return best
+    const [before, after] = [this.prompts[i - 1], this.prompts[i]]
+    const since = before ? Math.max(0, from - before.t) : Number.POSITIVE_INFINITY
+    const until = after ? after.t - to : Number.POSITIVE_INFINITY
+    if (Math.min(since, until) > ms) return null
+    return until <= since ? after!.project : before!.project
   }
 }

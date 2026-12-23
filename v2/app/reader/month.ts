@@ -8,16 +8,18 @@ import { isBrowser } from './work.ts'
 
 type Named = Pick<MonthPlace, 'id' | 'name' | 'app_id' | 'site'>
 
-const places = new Map<string, Named>()
 /** What time counts under: the site, never the browser it was in, else the app. One name is one place, so Claude's site and app are together. */
-const placeOf = (x: Span): Named => {
-  const key = x.site ?? `${x.app_id}\u0000${x.app_name}`
-  let place = places.get(key)
-  if (!place) {
-    const name = x.site ? siteTitle(x.site) : isBrowser(x.app_name) ? OTHER_PAGES : x.app_name
-    places.set(key, (place = { id: name.toLowerCase(), name, app_id: x.site || name === OTHER_PAGES ? null : x.app_id, site: x.site }))
+function placing(): (x: Span) => Named {
+  // Every window switch of a month asks, and there are only so many sites and apps.
+  const places = new Map<string, Named>()
+  return (x) => {
+    let place = places.get(x.site ?? x.app_id)
+    if (!place) {
+      const name = x.site ? siteTitle(x.site) : isBrowser(x.app_name) ? OTHER_PAGES : x.app_name
+      places.set(x.site ?? x.app_id, (place = { id: name.toLowerCase(), name, app_id: x.site || name === OTHER_PAGES ? null : x.app_id, site: x.site }))
+    }
+    return place
   }
-  return place
 }
 
 /** The time under each key, longest first. */
@@ -46,6 +48,7 @@ const bounds = (month: string): { first: string; count: number } => {
 
 export function month(r: Reader, month: string): MonthView {
   const { first, count } = bounds(month)
+  const placeOf = placing()
   const { days, work } = timedDays(r, first, count)
   const spans = days.flatMap((d) => d.spans)
   const shown = new Map<string, Named>()
@@ -87,6 +90,7 @@ export function month(r: Reader, month: string): MonthView {
 /** The ten pages or windows a site or app spent most of the month on. */
 export function monthApp(r: Reader, month: string, id: string): MonthApp {
   const { first, count } = bounds(month)
+  const placeOf = placing()
   const spans = r.spans(startOf(first), Math.min(startOf(first, count), r.now())).filter((x) => placeOf(x).id === id)
   const nameOf = (x: Span) => (placeOf(x).name === OTHER_PAGES && (!x.title || x.title === x.app_name) ? OTHER_PAGES : label(x))
   return { month, id, places: totals(spans, nameOf, length).slice(0, 10).map(([name, ms]) => ({ name, ms })) }

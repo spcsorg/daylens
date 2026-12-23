@@ -79,7 +79,7 @@ function MonthGrid({ view, setNav }: { view: MonthView; setNav: (n: TodayNav) =>
           {view.days.map((d) => (
             <div key={d.date} className="month-day">
               {d.pieces.length > 0 ? (
-                <DayFolder date={d.date} isToday={d.date === view.today} total={d.total_ms} color={d.color} pieces={d.pieces} onDay={() => setNav({ date: d.date, scope: 'day', openHour: null })} onHour={(start) => setNav({ date: d.date, scope: 'day', openHour: start })} />
+                <DayFolder date={d.date} isToday={d.date === view.today} total={d.total_ms} color={d.color} pieces={d.pieces} onDay={() => setNav({ date: d.date, scope: 'day', openHour: null })} onSession={(start) => setNav({ date: d.date, scope: 'day', openHour: start })} />
               ) : (
                 <button type="button" className={`month-plain${d.date === view.today ? ' today' : ''}`} disabled={d.date > view.today} onClick={() => setNav({ date: d.date, scope: 'day', openHour: null })}>
                   {parseKey(d.date).getDate()}

@@ -205,6 +205,7 @@
 }
 
 .tba-bar > [data-project='0'],
+.tba-days[data-project='0'] .tba-share,
 .tba-row[data-project='0'] .tba-length {
   background: var(--work-other);
 }

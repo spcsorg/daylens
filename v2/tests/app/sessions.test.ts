@@ -526,6 +526,21 @@ test('a folder of worktrees is the project it holds, not a second one', async ()
   r.close()
 })
 
+test('a moment’s project is that of the prompt sent nearest to it, within reach', async () => {
+  resetSeq()
+  const r = rig()
+  projects(r, ['larkspur-web', 'kiln-notes'])
+  const sent = (name: string, m: number) => ({ t: 'user' as const, key: `at-${m}`, session: `${name}-1`, turn: null, act: 'prompt' as const, basis: 'marked' as const, at: T0 + m * MIN })
+  new AgentStore(r.store.database).apply('codex', [sent('larkspur-web', 60), sent('kiln-notes', 80), sent('larkspur-web', 200)])
+  const near = await read(r, (reader) => {
+    const p = new Projects(reader, T0, T0 + 24 * HOUR)
+    return [[40, 49], [40, 55], [62, 65], [72, 75], [66, 74], [55, 85], [85, 90], [91, 189], [205, 206]].map(([from, to]) => p.prompted(T0 + from! * MIN, T0 + to! * MIN, 10 * MIN))
+  })
+  // Of two as near, or two inside it, the later one.
+  assert.deepEqual(near, [null, 'larkspur-web', 'larkspur-web', 'kiln-notes', 'kiln-notes', 'kiln-notes', 'kiln-notes', null, 'larkspur-web'])
+  r.close()
+})
+
 test('a site goes by its name in words about it, and an address stays one', () => {
   assert.equal(withSiteNames('WhatsApp and mail.google.com'), 'WhatsApp and Gmail')
   assert.equal(withSiteNames('You read www.youtube.com, then mill.example.com.'), 'You read YouTube, then mill.example.com.')

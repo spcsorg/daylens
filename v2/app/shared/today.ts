@@ -38,7 +38,7 @@ export interface WeekView {
   today: string
 }
 
-// One piece of a day's work in the month: an hour title and the time recorded under it that day, opening at its first hour.
+// One piece of a day's work in the month: the sessions with one title and their time that day, opening at the first of them.
 // A colour is a project's number, 0 when what it was for has none.
 export interface DayPiece {
   title: string

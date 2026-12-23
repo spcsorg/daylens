@@ -77,7 +77,7 @@ function runs(all: readonly Piece[]): Piece[][] {
 
 /** A run cut where its project changes for a while; anything shorter belongs to the work around it. */
 function stretches(run: readonly Piece[]): Stretch[] {
-  let out: Stretch[] = []
+  const out: Stretch[] = []
   for (const x of run) {
     const last = out.at(-1)
     if (last && last.project === x.project) add(last, [x])
@@ -86,22 +86,25 @@ function stretches(run: readonly Piece[]): Stretch[] {
   for (;;) {
     let i = -1
     const short = (s: Stretch, j: number) => s.ms < TURN_MS || (s.project === null && s.ms < 2 * TURN_MS && j > 0 && out[j - 1]!.project === out[j + 1]?.project)
-    for (const [j, s] of out.entries()) if (short(s, j) && (i < 0 || s.ms < out[i]!.ms)) i = j
+    for (let j = 0; j < out.length; j++) if ((i < 0 || out[j]!.ms < out[i]!.ms) && short(out[j]!, j)) i = j
     if (i < 0 || out.length === 1) return out
     const [before, after] = [out[i - 1], out[i + 1]]
     // Into its longer neighbour, but time with a project goes to other time with one first.
     const into = !before ? after! : !after ? before : (before.project !== null) !== (after.project !== null) ? (before.project !== null ? before : after) : before.ms >= after.ms ? before : after
     if (into.project === null && out[i]!.project !== null && out[i]!.ms > into.ms) into.project = out[i]!.project
-    add(into, out[i]!.pieces)
-    into.pieces.sort((a, b) => a.s - b.s)
-    out.splice(i, 1)
-    const joined: Stretch[] = []
-    for (const s of out) {
-      const last = joined.at(-1)
-      if (last && last.project === s.project) add(last, s.pieces)
-      else joined.push(s)
+    if (into === before) add(into, out[i]!.pieces)
+    else {
+      into.pieces.unshift(...out[i]!.pieces)
+      into.ms += out[i]!.ms
     }
-    out = joined
+    out.splice(i, 1)
+    // It may now stand beside more of its own project, on either side.
+    const at = into === before ? i - 1 : i
+    for (const j of [at + 1, at]) {
+      if (!out[j - 1] || out[j - 1]!.project !== out[j]?.project) continue
+      add(out[j - 1]!, out[j]!.pieces)
+      out.splice(j, 1)
+    }
   }
 }
 

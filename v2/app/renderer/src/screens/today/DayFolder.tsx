@@ -31,7 +31,7 @@ export function FolderShapes() {
   )
 }
 
-export function DayFolder({ date, isToday, total, color, pieces, onDay, onHour }: { date: string; isToday: boolean; total: number; color: number; pieces: DayPiece[]; onDay: () => void; onHour: (start: number) => void }) {
+export function DayFolder({ date, isToday, total, color, pieces, onDay, onSession }: { date: string; isToday: boolean; total: number; color: number; pieces: DayPiece[]; onDay: () => void; onSession: (start: number) => void }) {
   const [s, setS] = useState<FolderState>({ active: false, open: false, raised: null })
   const ease = useRef(FAN)
   const root = useRef<HTMLDivElement>(null)
@@ -179,7 +179,7 @@ export function DayFolder({ date, isToday, total, color, pieces, onDay, onHour }
             onPointerLeave={() => now.current.raised === i && raise(null)}
             onFocus={(e) => e.target.matches(':focus-visible') && raise(i)}
             onBlur={() => now.current.raised === i && raise(null)}
-            onClick={() => onHour(p.start_ms)}
+            onClick={() => onSession(p.start_ms)}
           >
             <Fade className="df-card-title">{p.title}</Fade>
             <span className="df-card-meta">{p.ms > 0 ? `${clock(p.start_ms)} · ${duration(p.ms)}` : clock(p.start_ms)}</span>
