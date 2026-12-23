@@ -24,42 +24,39 @@ test('a raised card peaks at 276 ms', () => {
 test('shut, the cards stack in the pocket; with the pointer on the folder they part and rise', () => {
   const rest = [0, 1, 2].map((i) => cardPose(i, 3, { active: false, open: false, raised: null }))
   const lifted = [0, 1, 2].map((i) => cardPose(i, 3, { active: true, open: false, raised: null }))
-  assert.deepEqual(rest.map((p) => p[2]), [0.7, -1.1, 0])
+  assert.deepEqual(rest.map((p) => p[3]), [0.7, -1.1, 0])
   assert.ok(rest.every((p, i) => lifted[i]![1] < p[1]), 'every card rises')
   assert.ok(lifted[2]![1] - lifted[0]![1] > rest[2]![1] - rest[0]![1], 'and they spread apart')
 })
 
-// A card's corners on screen, in folder units: it sits 31 units in, 305 by 202, turned and scaled about its centre.
-const corners = ([x, y, deg, k]: number[]) => {
-  const r = (deg! * Math.PI) / 180
-  const cx = 31 + x! + 152.5
-  const cy = y! + 101
-  return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([sx, sy]): [number, number] => {
-    const dx = sx! * 152.5 * k!
-    const dy = sy! * 101 * k!
-    return [cx + dx * Math.cos(r) - dy * Math.sin(r), cy + dx * Math.sin(r) + dy * Math.cos(r)]
-  })
-}
+const open = (raised: number | null = null) => ({ active: true, open: true, raised })
 
-test('open, every card stays inside its own folder and the headroom above it, raised or not', () => {
-  for (const count of [1, 2, 3])
-    for (const raised of [null, ...Array.from({ length: count }, (_, i) => i)])
-      for (let i = 0; i < count; i++)
-        for (const [cx, cy] of corners(cardPose(i, count, { active: true, open: true, raised })))
-          assert.ok(cx >= 0 && cx <= 367 && cy >= -HEADROOM, `card ${i} of ${count}, raised ${raised}: corner at ${cx}, ${cy}`)
-})
-
-test('open, the cards stand one behind the other, each showing its title above the one in front', () => {
-  for (const count of [2, 3]) {
-    const ys = Array.from({ length: count }, (_, i) => cardPose(i, count, { active: true, open: true, raised: null })[1])
-    for (let i = 1; i < count; i++) assert.ok(ys[i]! - ys[i - 1]! >= 50, `${count} cards: ${ys}`)
+test('open, the cards stand a band apart, back to front, and stay inside the folder and its headroom', () => {
+  for (const count of [1, 2, 3]) {
+    const poses = Array.from({ length: count }, (_, i) => cardPose(i, count, open()))
+    assert.deepEqual(poses.map((p) => p[2]), Array.from({ length: count }, (_, i) => i))
+    for (const raised of [null, ...poses.keys()])
+      for (let i = 0; i < count; i++) {
+        const [x, y, , deg, k] = cardPose(i, count, open(raised))
+        // A card 305 by 202 units sits 31 units in, turned and scaled about its centre.
+        const r = (Math.abs(deg!) * Math.PI) / 180
+        const halfW = (152.5 * Math.cos(r) + 101 * Math.sin(r)) * k!
+        const halfH = (101 * Math.cos(r) + 152.5 * Math.sin(r)) * k!
+        assert.ok(31 + x! + 152.5 - halfW >= 0 && 31 + x! + 152.5 + halfW <= 367, `card ${i} of ${count} sideways`)
+        assert.ok(y! + 101 - halfH >= -HEADROOM, `card ${i} of ${count}, raised ${raised}, rises past the headroom`)
+      }
   }
 })
 
-test('the raised card lifts 8 units, upright at full size, and only it moves', () => {
-  const before = [0, 1, 2].map((i) => cardPose(i, 3, { active: true, open: true, raised: null }))
-  const after = [0, 1, 2].map((i) => cardPose(i, 3, { active: true, open: true, raised: 0 }))
-  assert.equal(before[0]![1] - after[0]![1], 8)
-  assert.deepEqual(after[0]!.slice(2), [0, 1])
+test('where only two fit, the back card hides exactly behind the next', () => {
+  assert.deepEqual(cardPose(0, 3, open(), 2), cardPose(1, 3, open(), 2))
+  assert.deepEqual([1, 2].map((i) => cardPose(i, 3, open(), 2)[2]), [0, 1])
+})
+
+test('the raised card lifts 6 units, upright at full size, and only it moves', () => {
+  const before = [0, 1, 2].map((i) => cardPose(i, 3, open()))
+  const after = [0, 1, 2].map((i) => cardPose(i, 3, open(0)))
+  assert.equal(before[0]![1] - after[0]![1], 6)
+  assert.deepEqual(after[0]!.slice(2), [0, 0, 1])
   assert.deepEqual(after.slice(1), before.slice(1))
 })
