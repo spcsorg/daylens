@@ -95,6 +95,9 @@ export function standing(s: { status: AgentStatus; at_ms: number | null; resets_
 
 export const modelName = (name: string) => name.replace(/-(?=[A-Z][a-z])/g, ' ')
 
+/** The AI's own first choice leads, so it is never below the edge of a long list. */
+export const defaultFirst = <M extends { is_default: boolean }>(models: readonly M[]): M[] => [...models].sort((a, b) => Number(b.is_default) - Number(a.is_default))
+
 /** The model that answered; null while its name isn't known yet, so what shows never changes under the person. */
 export function answeredBy(x: Pick<Exchange, 'harness' | 'model'>, all: ChatHarness[] | null, pick: { model: string; name: string } | null): string | null {
   const listed = all?.find((h) => h.id === x.harness)?.models.find((m) => m.id === x.model)
