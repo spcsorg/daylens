@@ -1,6 +1,5 @@
-// Proves a release build keeps the test switches out: the Node inspector fuse is off, NODE_OPTIONS from the shell that
-// launched it can't load code into it, app.asar holds no tool code (the
-// worlds, the seed, the stand-in helper, the demo), and launched on an invented world at a test time it still runs on
+// Proves a release build keeps the test switches out: the Node inspector and NODE_OPTIONS fuses are off, app.asar holds
+// no tool code (the worlds, the seed, the stand-in helper, the demo), and launched on an invented world at a test time it still runs on
 // the real time, its own default data and shell folders and its own helper. --test proves a test build the other way
 // round.
 // Usage: node app/package/checkRelease.ts [--test] [<Daylens.app>]   (default: what app:package [--test] builds)
@@ -28,8 +27,8 @@ export function toolCode(files: string[]): string[] {
   return files.filter((f) => /[\\/]app[\\/]tools[\\/]/.test(f) || /^(seed|worlds?|demo|demoHelper|demo-helper|bench|cdp)\.(c?js|mjs|ts|sh)$/.test(path.basename(f)))
 }
 
-// No build takes NODE_OPTIONS, or a loader set by whatever shell opened Daylens runs inside it. A test build lets the
-// Node inspector in so Playwright can attach; a release build doesn't.
+// No build takes NODE_OPTIONS, which would let a loader from the shell that started it run in its Node, as the MCP
+// server runs. A test build lets the Node inspector in so Playwright can attach; a release build doesn't.
 export function fuseProblems(wire: Partial<Record<FuseV1Options, number>>, test: boolean): string[] {
   // The fuse wire stores each fuse as the character '0' or '1'.
   const on = (fuse: FuseV1Options) => wire[fuse] === '1'.charCodeAt(0)
@@ -93,7 +92,7 @@ if (import.meta.main) {
   const world = makeWorld({ now: TEST_NOW })
   try {
     const started = Date.now()
-    const run = await benchRun(binary, [], { ...world.env, DAYLENS_BENCH: '1', NODE_OPTIONS: '--import=data:text/javascript,process.exit(7)' })
+    const run = await benchRun(binary, [], { ...world.env, DAYLENS_BENCH: '1' })
     const ended = Date.now()
     const clock = run.now_ms >= T && run.now_ms < T + 10 * 60_000 ? 'the test time' : run.now_ms >= started && run.now_ms <= ended ? 'the real time' : 'neither time'
     if (clock !== (test ? 'the test time' : 'the real time')) problems.push(`main ran on ${clock}: ${new Date(run.now_ms).toISOString()}`)
