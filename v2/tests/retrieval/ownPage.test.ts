@@ -56,3 +56,14 @@ test('the days still to come are in a calendar, with nothing said of their time'
   const { nodes } = ownPage({ html: '<div data-each="day"><b data-show="weekday"></b> <i data-show="number"></i> <b data-show="time"></b><i data-show="share"></i>.</div>' }, spans, '2026-10-14', { end: at(15, 20), last: at(18, 0) }, () => [])
   assert.equal(nodes.map(say).join(''), 'Wed 14 15m14%.Thu 15 95m86%.Fri 16 .Sat 17 .')
 })
+
+test('a design has only Daylens’s colours, which are right in light and dark', () => {
+  for (const colour of ['#fff', '#1e3a5f80', 'rgb(0 0 0 / 50%)', 'hsla(210, 50%, 20%, 1)', 'white', 'Black', 'color(srgb 1 1 1)']) assert.throws(() => make('<p>x</p>', `p{background:${colour}}`), /colours of its own/, colour)
+  for (const css of ['p{white-space:nowrap;background:color-mix(in srgb,var(--project-1) calc(var(--part)*60%),var(--bg-raised))}', '.black{border:1px solid transparent;color:inherit}']) assert.equal(make('<p>x</p>', css).css, css)
+})
+
+test('a site’s addresses are one row under its name', () => {
+  const s = [span(at(15, 9), 20, 'Kestrel', 'app.slack.com'), span(at(15, 10), 10, 'Kestrel', 'acme.slack.com'), span(at(15, 11), 5, 'Kestrel', 'youtube.com')]
+  const { nodes } = ownPage({ html: '<p data-each="site"><b data-show="name"></b> <b data-show="time"></b>;</p>' }, s, '2026-10-15', { end: at(16, 0), last: at(16, 0) }, () => [])
+  assert.equal(nodes.map(say).join(''), 'Slack 30m;YouTube 5m;')
+})

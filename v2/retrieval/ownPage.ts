@@ -109,6 +109,8 @@ export function ownPage(b: { html?: unknown; css?: unknown }, all: readonly Span
   // Words and numbers go in html, where they are checked, and any other rule with an @ would reach the whole app.
   if (/["']|counters?\s*\(|attr\s*\(/i.test(css.replace(/""|''/g, ''))) refuse('css can’t hold words, quotes, counters or attr; put words in html')
   if (/@(?!(media|supports|container)\b)/i.test(css)) refuse('css can use only @media, @supports and @container')
+  // A colour of its own would be right in only one of light and dark.
+  if (/#[\da-f]{3,8}\b|\b(?:rgb|hsl|hwb|lab|lch|oklab|oklch|color|light-dark)a?\(|(?<![\w.-])(?:white|black)(?![\w-])/i.test(css)) refuse('css can’t hold colours of its own; use the var() ones, mixed with color-mix() for a shade')
   const total = time(all)
   let made = 0
 
@@ -133,7 +135,7 @@ export function ownPage(b: { html?: unknown; css?: unknown }, all: readonly Span
         .map((t) => ({ spans: [{ ...spans[0]!, s: 0, e: t.ms }], name: t.title, start: null, within, row: { name: t.title, app_id: t.site ? null : t.app_id, site: t.site }, whole: true }))
     if (kind !== 'app' && kind !== 'site') return refuse(`data-each must be one of ${EACH.join(', ')}`)
     const rows = sum(spans, kind === 'app' ? byWhere : bySite).filter((r) => r.ms >= 60_000)
-    return rows.slice(0, most).map((row) => ({ spans: spans.filter((x) => (row.site ? x.site === row.site : x.app_id === row.app_id && x.site === null)), name: row.name, start: null, within, row }))
+    return rows.slice(0, most).map((row) => ({ spans: spans.filter((x) => (row.site ? x.site !== null && siteTitle(x.site) === row.name : x.app_id === row.app_id && x.site === null)), name: row.name, start: null, within, row }))
   }
 
   const names = (v: string | undefined) => (v ?? '').split(',').map((n) => n.trim()).filter(Boolean)
