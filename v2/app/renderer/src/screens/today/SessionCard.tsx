@@ -7,7 +7,7 @@ import { useQuery } from '../../lib/api.ts'
 import { clock, dateKey, duration, longDay, span } from '../../lib/format.ts'
 import { Button, IconButton } from '../../ui/controls.tsx'
 import { Icon } from '../../ui/Icon.tsx'
-import { AppIcon, OtherIcon, SiteIcon, SourceRow } from '../../ui/records.tsx'
+import { AppIcon, OpensTo, OtherIcon, SiteIcon, SourceRow } from '../../ui/records.tsx'
 import { HourEditor, useHourEdit } from './HourEditor.tsx'
 import { sessionAt } from './sessionAt.ts'
 import './sessions.css'
@@ -30,7 +30,6 @@ export function when(s: SessionView): string {
 
 /** A window or page; a site with several pages opens to them. */
 function Item({ x, date }: { x: SessionItem; date: string }) {
-  const [open, setOpen] = useState(false)
   if (x.label === OTHER_PAGES)
     return (
       <div className="source-row plain">
@@ -44,16 +43,11 @@ function Item({ x, date }: { x: SessionItem; date: string }) {
   const row = { s: x, date, icon: <PlaceIcon place={x} size={20} />, title: x.label, where: x.where, line: true }
   if (x.pages.length === 0) return <SourceRow {...row} />
   return (
-    <>
-      <SourceRow {...row} expands={{ open, toggle: () => setOpen(!open) }} />
-      <div className="session-pages" data-open={open || undefined} inert={!open}>
-        <div>
-          {x.pages.map((p) => (
-            <SourceRow key={`${p.url ?? ''}|${p.title}`} s={p} date={date} icon={null} title={p.label} where={null} line />
-          ))}
-        </div>
-      </div>
-    </>
+    <OpensTo row={row}>
+      {x.pages.map((p) => (
+        <SourceRow key={`${p.url ?? ''}|${p.title}`} s={p} date={date} icon={null} title={p.label} where={null} line />
+      ))}
+    </OpensTo>
   )
 }
 

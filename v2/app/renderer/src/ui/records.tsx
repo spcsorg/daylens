@@ -1,5 +1,5 @@
 // The rows that show the record: a week block, an app, a search result, a window or page.
-import { useState, type ReactNode } from 'react'
+import { useState, type ComponentProps, type ReactNode } from 'react'
 import { siteName } from '../../../shared/sites.ts'
 import type { AppTime, DeleteWhat, Source } from '../../../shared/types.ts'
 import { act } from '../lib/api.ts'
@@ -127,6 +127,19 @@ export async function openThing(t: { url: string | null; app_id: string; app_nam
   if (fell === 'document_gone') return { text: `That file isn’t where it was anymore, so Daylens opened ${t.app_name}.` }
   if (fell === 'no_document') return { text: `${t.app_name} doesn’t tell Daylens which file this was, so Daylens opened the app.` }
   return null
+}
+
+/** A row that opens in place to the rows under it, as a site opens to its pages. */
+export function OpensTo({ row, children }: { row: ComponentProps<typeof SourceRow>; children: ReactNode }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <>
+      <SourceRow {...row} expands={{ open, toggle: () => setOpen(!open) }} />
+      <div className="source-pages" data-open={open || undefined} inert={!open}>
+        <div>{children}</div>
+      </div>
+    </>
+  )
 }
 
 /** A window or page: opens the thing itself; its menu keeps it out or removes it from the day.

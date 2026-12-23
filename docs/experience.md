@@ -141,7 +141,7 @@ Chat is a front end for the Claude Code or Codex already on the computer, with t
 - Day and week views.
 - The system's own windows (password prompts, notifications, the lock screen, the Dock) are not apps: no list or total here, on Today, in Ask or in an hour's summary counts them.
 - The day's or week's total sits at the right of its date.
-- Each app shows its total time, the hours it appeared in, and the pages, documents or windows used in it, each page with its site's own icon. Each opens, and a search field narrows them when there is more than one. A browser whose pages Daylens couldn't time lists the ones in its history, with when each was opened.
+- Each app shows its total time, the hours it appeared in, and the pages, documents or windows used in it, each page with its site's own icon. Each opens, and a search field narrows them when there is more than one. Two or more pages of one site are one row with the site's name, its total and how many pages, which opens in place to them, as in a session; while searching, each matching page shows on its own. A browser whose pages Daylens couldn't time lists the ones in its history, with when each was opened.
 - A breakdown bar is used only if each segment is labeled. Each app in the list shows its share of the recorded time as a thin bar under its name and time.
 - An app's detail sits on its own card. On a day it shows a strip of the day's hours, labeled, with the ones the app was used in filled, darker for half an hour or more; on a week, the app's time on each day as labeled bars. The list and the card scroll on their own.
 - The week's bars are labeled with each day's time; today's bar is ink, the others grey. Clicking a day's bar opens that day.
