@@ -121,7 +121,7 @@ fi
       await p.keyboard.press('Escape')
 
       if (enterprise) await p.getByRole('banner').getByRole('button', { name: 'Ask Daylens', exact: true }).click()
-      else await screen(p, 'Ask Daylens')
+      else await screen(p, 'Chat')
       const ask = p.getByRole(enterprise ? 'complementary' : 'main')
       const field = ask.getByRole('textbox', { name: 'Ask Daylens' })
       for (const [i, { question, expect: [match] }] of fixtures.ask.slice(0, 2).entries()) {

@@ -2,10 +2,9 @@ import { useLayoutEffect, useRef, useState } from 'react'
 import type { AppDetail, AppsView } from '../../../../shared/apps.ts'
 import { useQuery } from '../../lib/api.ts'
 import { addDays, clock, dateKey, dayMonth, duration, hoursList, longDay, parseKey, plainDay, rangeTitle, shortDay, span, weekStart } from '../../lib/format.ts'
-import { CalendarPicker } from '../../ui/CalendarPicker.tsx'
-import { IconButton, Segmented } from '../../ui/controls.tsx'
+import { DateControls } from '../../shell/DateControls.tsx'
+import { IconButton } from '../../ui/controls.tsx'
 import { Icon } from '../../ui/Icon.tsx'
-import { Popover } from '../../ui/overlays.tsx'
 import { AppIcon, AppRow, RemoveDialog, SourceRow, type RemoveTarget } from '../../ui/records.tsx'
 import { EmptyState } from '../../ui/status.tsx'
 import './apps.css'
@@ -17,7 +16,6 @@ export interface AppsNav {
 }
 
 export function Apps({ nav, setNav, firstDay, onMark }: { nav: AppsNav; setNav: (n: AppsNav) => void; firstDay: string | null; onMark: (name: string) => void }) {
-  const [picker, setPicker] = useState(false)
   const today = dateKey(new Date())
   const from = nav.scope === 'day' ? nav.date : weekStart(nav.date)
   const days = nav.scope === 'day' ? 1 : 7
@@ -27,43 +25,14 @@ export function Apps({ nav, setNav, firstDay, onMark }: { nav: AppsNav; setNav: 
   useLayoutEffect(() => {
     if (view) onMark('apps_painted')
   }, [view, onMark])
-  const step = (n: number) => setNav({ ...nav, date: addDays(from, n * days) > today ? today : addDays(from, n * days) })
-  const prevDisabled = firstDay === null || from <= firstDay
-  const nextDisabled = addDays(from, days) > today
   const live = from <= today && addDays(from, days) > today
   const title = nav.scope === 'day' ? longDay(from) : rangeTitle(from, addDays(from, 6))
   const when = nav.scope === 'day' ? dayMonth(from) : rangeTitle(from, addDays(from, 6))
   return (
     <>
+      <DateControls date={nav.date} scope={nav.scope} scopes={['day', 'week']} firstDay={firstDay} onChange={(date, scope) => setNav({ ...nav, date, scope })} />
       <div className="header">
         <h1 className="title grow">{title}</h1>
-        <Segmented
-          label="Show"
-          value={nav.scope}
-          options={[
-            { value: 'day', label: 'Day' },
-            { value: 'week', label: 'Week' },
-          ]}
-          onChange={(scope) => setNav({ ...nav, scope })}
-        />
-        <div className="apps-steps">
-          <IconButton icon="chevron-left" label={nav.scope === 'day' ? 'Previous day' : 'Previous week'} disabled={prevDisabled} onClick={() => step(-1)} />
-          <IconButton icon="chevron-right" label={nav.scope === 'day' ? 'Next day' : 'Next week'} disabled={nextDisabled} onClick={() => step(1)} />
-        </div>
-        <div className="apps-picker">
-          <IconButton icon="calendar" label="Pick a day" onClick={() => setPicker((p) => !p)} />
-          <Popover open={picker} onClose={() => setPicker(false)}>
-            <CalendarPicker
-              selected={nav.date}
-              today={today}
-              firstDay={firstDay}
-              onPick={(d) => {
-                setPicker(false)
-                setNav({ ...nav, date: d })
-              }}
-            />
-          </Popover>
-        </div>
       </div>
       <div className="scroll">
         {view && view.apps.length > 0 && <p className="apps-total">{`${duration(view.total_ms)} recorded${nav.scope === 'week' && live ? ' so far' : ''}`}</p>}

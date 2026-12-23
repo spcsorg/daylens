@@ -15,13 +15,11 @@ const HANDS = 'M7.2 5.2a.8.8 0 0 1 1.6 0V7.2h2.2a.8.8 0 0 1 0 1.6H8A.8.8 0 0 1 7
 const LENS = 'M7.25 11.75C9.73528 11.75 11.75 9.73528 11.75 7.25C11.75 4.76472 9.73528 2.75 7.25 2.75C4.76472 2.75 2.75 4.76472 2.75 7.25C2.75 9.73528 4.76472 11.75 7.25 11.75Z'
 const TRACKS = 'M2.5 5H13.5M2.5 11H13.5'
 // A terminal: its frame, the prompt's chevron and the cursor.
-const PROMPT = 'M4.4 6.45L5.45 5.4L8.3 8.25L5.45 11.1L4.4 10.05L6.2 8.25Z'
 const rect = (x: number, y: number, w: number, h: number, r: number) => `M${x + r} ${y}H${x + w - r}A${r} ${r} 0 0 1 ${x + w} ${y + r}V${y + h - r}A${r} ${r} 0 0 1 ${x + w - r} ${y + h}H${x + r}A${r} ${r} 0 0 1 ${x} ${y + h - r}V${y + r}A${r} ${r} 0 0 1 ${x + r} ${y}Z`
 const square = (x: number, y: number, s = 4.5, r = 1.25) => rect(x, y, s, s, r)
 const disc = (cx: number, cy: number, r: number) => `M${cx - r} ${cy}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0Z`
 
 const svgs = {
-  'agents': d(rect(1.75, 2.75, 12.5, 10.5, 2.25) + '|M9 10.5H11.5') + solid(PROMPT),
   'alert': d(RING) + solid(rect(7.2, 4.5, 1.6, 4.75, 0.8)) + dot(8, 11, 0.95),
   'apps': d([square(2.5, 2.5), square(9, 2.5), square(2.5, 9)].join('|')) + solid(square(8.25, 8.25, 6, 2)),
   'arrow-right': d('M3.5 8H12.5M9 11.5L12.5 8L9 4.5'),
@@ -45,6 +43,7 @@ const svgs = {
   'plus': d('M8 3.5V12.5M3.5 8H12.5'),
   'search': d(LENS) + bar('M11 11L13.25 13.25', 2.75),
   'settings': d(TRACKS) + dot(10.25, 5, 2.25) + dot(5.75, 11, 2.25),
+  'sidebar': d('M3.33 2.5H12.67C13.4 2.5 14 3.1 14 3.83V12.17C14 12.9 13.4 13.5 12.67 13.5H3.33C2.6 13.5 2 12.9 2 12.17V3.83C2 3.1 2.6 2.5 3.33 2.5Z|M6.25 2.5V13.5'),
   'spinner': d('M8 2C9.18669 2 10.3467 2.35189 11.3334 3.01118C12.3201 3.67047 13.0892 4.60754 13.5433 5.7039C13.9974 6.80026 14.1162 8.00666 13.8847 9.17054C13.6532 10.3344 13.0818 11.4035 12.2426 12.2426C11.4035 13.0818 10.3344 13.6532 9.17054 13.8847C8.00666 14.1162 6.80026 13.9974 5.7039 13.5433C4.60754 13.0892 3.67047 12.3201 3.01118 11.3334C2.35189 10.3467 2 9.18669 2 8'),
   'today': d(RING) + solid(HANDS),
   'trash': d('M6.25 3.5V2.75H9.75V3.5|M4.25 6.5L4.85 13.25H11.15L11.75 6.5') + solid(rect(2.25, 3.5, 11.5, 2, 1)),
@@ -54,7 +53,6 @@ const svgs = {
 // The sidebar's current screen: the whole glyph solid, the details knocked out.
 const filled: Partial<Record<keyof typeof svgs, string>> = {
   'today': solid(disc(8, 8, 6.5) + HANDS),
-  'agents': solid(rect(1.75, 2.75, 12.5, 10.5, 2.25) + PROMPT + rect(8.75, 9.75, 3, 1.5, 0.75)),
   'apps': solid([square(1.75, 1.75, 6, 2), square(8.25, 1.75, 6, 2), square(1.75, 8.25, 6, 2), square(8.25, 8.25, 6, 2)].join(' ')),
   'ask': d(BUBBLE) + solid(BUBBLE + BUBBLE_DOTS),
   'search': bar(LENS) + bar('M11 11L13.25 13.25', 2.75),

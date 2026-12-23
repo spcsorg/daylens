@@ -11,7 +11,7 @@ test('"What did I just do?" after a question about yesterday shows today', async
   const d = await launch()
   try {
     await sized(d)
-    await screen(d.window, 'Ask Daylens')
+    await screen(d.window, 'Chat')
     const exchanges = d.window.locator('.ask-exchange')
     await d.window.getByRole('main').getByRole('button', { name: yesterday.question, exact: true }).click()
     await shows(exchanges.nth(0), [yesterday.expect[0]!])
@@ -31,7 +31,7 @@ test('a provider credit failure leaves matching search results and a useful erro
   const d = await launch()
   try {
     await sized(d)
-    await screen(d.window, 'Ask Daylens')
+    await screen(d.window, 'Chat')
     const found = await d.window.evaluate(() => (window as unknown as { daylens: { query(q: AskQuery): Promise<AskResult> } }).daylens.query({ q: 'ask', ask_id: 0, question: 'pricing memo', asked_at: Date.now(), earlier: [] }))
     // Inject the provider error at the reader boundary, keeping the real local search results.
     await d.app.evaluate(({ MessageChannelMain, BrowserWindow }, found) => {
@@ -88,7 +88,7 @@ test('each source chip rises in as the sentence that cites it arrives, and stays
   const d = await launch()
   try {
     await sized(d)
-    await screen(d.window, 'Ask Daylens')
+    await screen(d.window, 'Chat')
     await d.window.evaluate(() => {
       const risen: string[] = []
       Object.assign(globalThis, { risen })
@@ -125,7 +125,7 @@ test('chips that arrive together follow one another across sentences, none waiti
   const d = await launch()
   try {
     await sized(d)
-    await screen(d.window, 'Ask Daylens')
+    await screen(d.window, 'Chat')
     const { answer } = await asking(d, 'What did I read this afternoon?')
     const [a, b, c, e, f] = ['Alder', 'Birch', 'Cedar', 'Elm', 'Fir'].map(page)
     await answer([
@@ -147,7 +147,7 @@ test('a focused chip that the card takes hands focus to the card\'s control for 
   const d = await launch()
   try {
     await sized(d)
-    await screen(d.window, 'Ask Daylens')
+    await screen(d.window, 'Chat')
     const docs = { ...page('Docs'), title: 'Spring pricing memo – Google Docs', url: 'https://docs.example/memo' }
     const said = [{ text: 'You worked on the spring pricing memo.', cites: [memo, docs, kestrel] }]
     const { say, answer } = await asking(d, 'What did I do this afternoon?')

@@ -75,7 +75,7 @@ test('edit an hour, find it everywhere, reopen it and undo the edit', async ({},
   const d = await launch()
   try {
     await sized(d)
-    await screen(d.window, 'Ask Daylens')
+    await screen(d.window, 'Chat')
     await d.window.getByPlaceholder('Ask Daylens').fill('What did I do this afternoon?')
     await d.window.getByRole('main').getByRole('button', { name: 'Send', exact: true }).click()
     await shows(d.window.locator('.ask-exchange'), [fixtures.hour.open])
@@ -97,7 +97,7 @@ test('edit an hour, find it everywhere, reopen it and undo the edit', async ({},
     await search.getByRole('textbox').fill('bakery deliveries')
     await shows(search, ['Planned the bakery deliveries'])
     await d.window.keyboard.press('Escape')
-    await screen(d.window, 'Ask Daylens')
+    await screen(d.window, 'Chat')
     await expect(d.window.getByText('Your record changed. Ask again.', { exact: false })).toBeVisible()
     await expect(d.window.locator('.ask-exchange').getByText(fixtures.hour.open, { exact: true })).toHaveCount(0)
     await d.window.getByRole('button', { name: 'Try again', exact: true }).click()

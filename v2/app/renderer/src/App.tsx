@@ -2,11 +2,10 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react'
 import { act, bridge, query, useQuery, useShell } from './lib/api.ts'
 import { addDays, dateKey } from './lib/format.ts'
-import { Agents } from './screens/agents/Agents.tsx'
 import { Apps, type AppsNav } from './screens/apps/Apps.tsx'
-import { Ask } from './screens/ask/Ask.tsx'
 import { AskPanel } from './screens/ask/AskPanel.tsx'
 import { AssistantRequests } from './screens/assistants/AssistantRequests.tsx'
+import { Chat } from './screens/chat/Chat.tsx'
 import { Onboarding } from './screens/onboarding/Onboarding.tsx'
 import { SearchOverlay } from './screens/search/Search.tsx'
 import { opensSearch } from './screens/search/shortcut.ts'
@@ -19,6 +18,7 @@ import { Rail } from './shell/Rail.tsx'
 import { Titlebar } from './shell/Titlebar.tsx'
 import { usePane } from './shell/usePane.ts'
 import { Sidebar, type Screen } from './shell/Sidebar.tsx'
+import { Topbar, TopbarSlot } from './shell/Topbar.tsx'
 import { ToastHost, useToast } from './ui/overlays.tsx'
 import './shell/titlebar.css'
 
@@ -73,7 +73,7 @@ function Shell() {
   }, [])
   const rail = usePane(RAIL, 'right', useCallback(() => collapseRail(true), [collapseRail]))
   const askPane = usePane(ASK, 'left')
-  const [navSlot, setNavSlot] = useState<HTMLDivElement | null>(null)
+  const [navSlot, setNavSlot] = useState<HTMLElement | null>(null)
   // Enterprise Settings is a window over the app, open on a tab, rather than a screen.
   const [settings, setSettings] = useState<SettingsTab | null>(null)
   const [finished, setFinished] = useState(false)
@@ -240,15 +240,21 @@ function Shell() {
     )
   }
   return (
-    <div className="window">
-      <Sidebar screen={screen} onScreen={go} paused={!!rec?.pause} />
-      <main className="main">
-        {screen === 'today' && <Today nav={todayNav} setNav={setTodayNav} shell={shell} rec={rec} onMark={onMark} />}
-        {screen === 'apps' && <Apps nav={appsNav} setNav={setAppsNav} firstDay={rec?.first_day ?? null} onMark={onMark} />}
-        {screen === 'agents' && <Agents onMark={onMark} />}
-        {screen === 'ask' && <Ask onOpenHour={openHour} />}
-        {screen === 'settings' && <Settings shell={shell} rec={rec} />}
-      </main>
+    <div className="window shell" data-collapsed={railCollapsed || undefined}>
+      <Topbar collapsed={railCollapsed} onToggle={() => collapseRail(!railCollapsed)} onSearch={() => setSearch(true)} slot={setNavSlot} />
+      <TopbarSlot value={navSlot}>
+        <div className="shell-body">
+          <Sidebar screen={screen} onScreen={go} paused={!!rec?.pause} collapsed={railCollapsed} />
+          <div className="sheet">
+            <main className="main">
+              {screen === 'today' && <Today nav={todayNav} setNav={setTodayNav} shell={shell} rec={rec} onMark={onMark} />}
+              {screen === 'apps' && <Apps nav={appsNav} setNav={setAppsNav} firstDay={rec?.first_day ?? null} onMark={onMark} />}
+              {screen === 'chat' && <Chat onOpenHour={openHour} draft={askDraft} onMark={onMark} />}
+              {screen === 'settings' && <Settings shell={shell} rec={rec} />}
+            </main>
+          </div>
+        </div>
+      </TopbarSlot>
       {search && <SearchOverlay onClose={() => setSearch(false)} onOpenHour={openHour} />}
       <AssistantRequests />
     </div>
@@ -304,7 +310,6 @@ async function runBench({ setScreen, setTodayNav }: { setScreen: (s: Screen) => 
   if (!ENTERPRISE) {
     await time('month_view_ms', 'month_painted', () => setTodayNav({ date: today, scope: 'month', openHour: null }))
     await time('apps_view_ms', 'apps_painted', () => setScreen('apps'))
-    await time('agents_view_ms', 'agents_painted', () => setScreen('agents'))
   }
   for (const text of ['order', 'order form', 'invoice october']) {
     const start = performance.now()

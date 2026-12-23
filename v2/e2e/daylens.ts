@@ -108,8 +108,10 @@ export async function shows(where: Locator, texts: string[]): Promise<void> {
   for (const text of texts) await expect(where).toContainText(text, { useInnerText: true })
 }
 
-export async function screen(window: Page, name: 'Today' | 'Apps' | 'Agents' | 'Ask Daylens' | 'Settings'): Promise<void> {
-  await window.getByRole('navigation').getByRole('button', { name, exact: true }).click()
+export async function screen(window: Page, name: 'Today' | 'Apps' | 'Chat' | 'Agents' | 'Settings'): Promise<void> {
+  // Chat's name also says how many agent sessions are waiting on the person.
+  await window.getByRole('navigation').getByRole('button', { name: name === 'Agents' || name === 'Chat' ? /^Chat/ : name }).click()
+  if (name === 'Agents') await window.getByRole('button', { name, exact: true }).click()
 }
 
 // On macOS Cmd+K belongs to the Edit menu's Search… item, which only the main process can press; elsewhere the window
