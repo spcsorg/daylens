@@ -7,7 +7,7 @@
 
 .shell {
   --side: 232px;
-  --settle: 320ms;
+  --settle: 220ms;
   --curve: cubic-bezier(0.32, 0.72, 0, 1);
   flex-direction: column;
   background: var(--bg-sidebar);
@@ -41,6 +41,21 @@
   border-radius: 8px;
 }
 
+/* The toggle's left pane is filled while the sidebar is open, and empties as it folds, in step with it. */
+.sidebar-toggle-pane {
+  transform-box: fill-box;
+  transform-origin: left;
+  opacity: 0.45;
+  transition:
+    transform var(--settle) var(--curve),
+    opacity var(--settle) var(--curve);
+}
+
+[data-collapsed] .sidebar-toggle-pane {
+  transform: scaleX(0);
+  opacity: 0;
+}
+
 .topbar-lead {
   flex: none;
   width: var(--side);
@@ -70,11 +85,18 @@
   padding: 0 10px;
   border-radius: 8px;
   font: var(--label);
-  transition: background-color var(--quick) var(--ease);
+  transition:
+    background-color var(--quick) var(--ease),
+    transform 160ms var(--ease);
 }
 
 .topbar-today:hover {
   background: var(--sel);
+}
+
+.topbar-today:active {
+  transform: scale(0.96);
+  transition-duration: var(--press);
 }
 
 .topbar-picker {

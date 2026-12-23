@@ -33,6 +33,28 @@ test('the sidebar has four places, folds to icons and stays folded', async ({}, 
   }
 })
 
+test('the toggle shows whether the sidebar is open, and folds it in about 200ms', async () => {
+  const d = await launch()
+  try {
+    await sized(d)
+    const { window } = d
+    const pane = () => window.locator('.sidebar-toggle-pane').evaluate((p) => new DOMMatrix(getComputedStyle(p).transform).a)
+    const hide = window.getByRole('button', { name: 'Hide sidebar', exact: true })
+    await expect(hide).toHaveAttribute('aria-expanded', 'true')
+    expect(await pane()).toBe(1)
+    expect(await window.getByRole('navigation').evaluate((nav) => getComputedStyle(nav).transitionDuration)).toBe('0.22s, 0.22s')
+    await hide.click()
+    const show = window.getByRole('button', { name: 'Show sidebar', exact: true })
+    await expect(show).toHaveAttribute('aria-expanded', 'false')
+    await expect.poll(pane).toBe(0)
+    await show.click()
+    await expect.poll(pane).toBe(1)
+    expect(takeErrors(d)).toEqual([])
+  } finally {
+    await close(d)
+  }
+})
+
 test('folded, the pause icon is the Resume button', async () => {
   const d = await launch()
   try {
