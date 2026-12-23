@@ -249,9 +249,10 @@ for (const appearance of ['light', 'dark'] as const)
       await card.getByRole('button', { name: 'Open in browser' }).click()
       await expect.poll(() => files.evaluate((f) => f.opened)).toMatch(/Where my time goes\.html$/)
       await card.getByRole('button', { name: 'Save', exact: true }).click()
-      await expect.poll(() => existsSync(path.join(d.world.root, 'saved.html'))).toBe(true)
-      const html = readFileSync(path.join(d.world.root, 'saved.html'), 'utf8')
-      expect(html).toBe(readFileSync(await files.evaluate((f) => f.opened), 'utf8'))
+      const opened = readFileSync(await files.evaluate((f) => f.opened), 'utf8')
+      // The file can be there before all of it is written.
+      await expect.poll(() => existsSync(path.join(d.world.root, 'saved.html')) && readFileSync(path.join(d.world.root, 'saved.html'), 'utf8')).toBe(opened)
+      const html = opened
       expect(html).toContain("default-src 'none'")
       expect(html).not.toMatch(/<script|https?:\/\/|daylens-icon:/)
 
