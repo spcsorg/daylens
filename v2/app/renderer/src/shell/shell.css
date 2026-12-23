@@ -7,7 +7,7 @@
 
 .shell {
   --side: 232px;
-  --settle: 220ms;
+  --fold: 220ms;
   --curve: cubic-bezier(0.32, 0.72, 0, 1);
   flex-direction: column;
   background: var(--bg-sidebar);
@@ -47,8 +47,8 @@
   transform-origin: left;
   opacity: 0.45;
   transition:
-    transform var(--settle) var(--curve),
-    opacity var(--settle) var(--curve);
+    transform var(--fold) var(--curve),
+    opacity var(--fold) var(--curve);
 }
 
 [data-collapsed] .sidebar-toggle-pane {
@@ -60,7 +60,7 @@
   flex: none;
   width: var(--side);
   padding-left: 14px;
-  transition: width var(--settle) var(--curve);
+  transition: width var(--fold) var(--curve);
 }
 
 /* macOS draws its traffic lights here, so the toggle keeps to the sidebar's far edge and never slides under them. */
@@ -113,8 +113,8 @@
   overflow: hidden;
   -webkit-app-region: drag;
   transition:
-    width var(--settle) var(--curve),
-    padding var(--settle) var(--curve);
+    width var(--fold) var(--curve),
+    padding var(--fold) var(--curve);
 }
 
 [data-collapsed] .sidebar {
@@ -201,7 +201,7 @@
 [data-collapsed] .nav-dot {
   opacity: 1;
   transform: none;
-  transition-delay: 160ms;
+  transition-delay: 100ms;
 }
 
 [data-collapsed] .notice.paused {
@@ -233,7 +233,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .shell {
-    --settle: 0s;
+    --fold: 0s;
   }
 
   .topbar-lead,

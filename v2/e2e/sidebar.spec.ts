@@ -38,6 +38,7 @@ test('the toggle shows whether the sidebar is open, and folds it in about 200ms'
   try {
     await sized(d)
     const { window } = d
+    await window.emulateMedia({ reducedMotion: 'no-preference' })
     const pane = () => window.locator('.sidebar-toggle-pane').evaluate((p) => new DOMMatrix(getComputedStyle(p).transform).a)
     const hide = window.getByRole('button', { name: 'Hide sidebar', exact: true })
     await expect(hide).toHaveAttribute('aria-expanded', 'true')
