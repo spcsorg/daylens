@@ -27,10 +27,15 @@ export interface AgentSessionRow {
 export type ShippedRow = Shipped & { note: string }
 
 // shipped runs git, so it is asked for after the rows are on screen.
-export type AgentsQuery = { q: 'agents' } | { q: 'shipped' }
+export type AgentsQuery = { q: 'agents' } | { q: 'shipped' } | { q: 'agent_resume'; agent: string; session_id: string }
+
+// Reopens a session where the person runs that agent, in its own folder.
+export type AgentsAction = { a: 'agent_open'; agent: string; session_id: string }
 
 export interface AgentsResults {
   // null: Daylens isn't reading agent sessions on this computer.
   agents: AgentSessionRow[] | null
   shipped: Record<string, ShippedRow> | null
+  // The session to resume (a subagent's is the one at its top), where it ran and its pickup note; null once it is gone.
+  agent_resume: { session_id: string; dir: string | null; note: string } | null
 }

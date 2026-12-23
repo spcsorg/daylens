@@ -114,6 +114,19 @@ Ask answers questions about any day from the same record.
 - With no AI, or at the free limit, Ask still searches and shows matching results. A question about a time whose words match nothing ("What did I do this morning?", "What happened yesterday?") shows every hour of that time instead, as Today shows them: by its written title, else its first page for an hour known only from browser history, else its apps, and nothing past the retention period.
 - The usage counter appears only when the user is close to their limit.
 
+## Chat
+
+Chat is a front end for the Claude Code or Codex already on the computer, with the person’s own sign-in. Daylens gives it the record to look things up in and nothing else. **The engine is here; its screen comes next.**
+
+- The first time, the person chooses an AI. Nothing goes to one they didn’t pick. The AI, model and effort sit beside the question, listed as each command offers them to that account now, so Daylens never names a model of its own. The lightest effort is the default, since the lookups do the work. Switching mid-conversation carries the conversation over.
+- Each lookup shows as it happens, then folds into how long it took once the words start. Words already on screen never move. The last question can be stopped, which keeps what was written, and asked again in its place, with another model if they like.
+- An answer leads with one line, then short points with their sources, numbered in order. A source opens the page, file, hour or agent session itself. A citation to anything that wasn’t looked up is dropped.
+- A coding agent an answer names that needs the person gets a card with where it stands now and one click back into it. A question about what shipped lists the commits.
+- When an AI is at its limit, signed out, not installed or can’t be kept apart from its own settings, Chat says which and offers the way out: sign in, install, retry or the other AI. The question stays. With No AI chosen, nothing is sent.
+- Conversations are listed by day and can be deleted. Correcting an hour marks the answers that looked at it.
+- **Agents** is a view inside Chat: the person’s coding agents, the ones that need them first, each with its pickup note, its commits and a button that reopens it in a terminal, in its own folder.
+- Answers follow [How Daylens talks](#how-daylens-talks).
+
 ## Apps
 
 - Day and week views.

@@ -269,7 +269,9 @@ Settings › AI offers Claude, ChatGPT, Anthropic API key or No AI. An installat
 | Claude | The reader and capture run the installed Claude Code command on the person's subscription. The main process checks sign-in through `claude auth status --json`. |
 | ChatGPT | The main process checks `codex login status` when idle. Only when selected, one Codex app server handles `account/read` and serves the reader and capture through private message ports. Switching away closes the server. [Engine](engine.md#using-a-subscription) covers streaming, sign-in and configuration limits. |
 | Anthropic API key | The main process keeps the key and hands it to the reader, which answers Ask, and to the capture service, which writes hours; each calls the provider's API directly, streaming, with no tools. The key is encrypted with Electron's `safeStorage`, as VS Code and other Electron apps keep secrets: its encryption key lives in the Keychain on macOS, user-scoped DPAPI on Windows, and the Secret Service or KWallet on Linux. On Linux with no keyring running, `safeStorage` falls back to a fixed password, so Daylens refuses to save the key and says why. The interface never receives a stored secret. |
-| No AI | Hours stay as facts. Ask searches instead of answering. |
+| No AI | Hours stay as facts. Ask searches instead of answering, and Chat sends nothing. |
+
+Chat takes its AI from the picker beside the question, not from this choice, unless this is No AI. It runs in the reader. [Engine](engine.md#using-a-subscription) covers how each command is locked down.
 
 See [Engine](engine.md) for how the models were evaluated and which checks remain.
 
