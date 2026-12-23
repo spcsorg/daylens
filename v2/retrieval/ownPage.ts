@@ -1,7 +1,7 @@
 // A page's own design, written by the AI in a few plain tags. It is read here into a tree the app draws itself, so
 // nothing the AI wrote ever reaches a browser as HTML, and every amount in it is counted here.
 import type { OwnNode, PageBlock } from '../app/shared/page.ts'
-import { siteTitle } from '../app/shared/siteTitle.ts'
+import { siteTitle } from '../app/shared/sites.ts'
 import { dateOf, hourStarts, startOf, type Span } from '../app/reader/queries.ts'
 import { ToolInputError } from './assistantTools.ts'
 import { AMOUNT, byWhere, bySite, columns, isApp, isSite, plainApp, plainSite, sum, time } from './chatPage.ts'

@@ -2,7 +2,7 @@
 // into the thing it came from, so a link always comes from the record and never from what the AI or a page wrote.
 import type { ChatSource } from '../app/shared/chat.ts'
 import { label } from '../app/reader/sessions.ts'
-import { siteTitle } from '../app/shared/siteTitle.ts'
+import { siteTitle } from '../app/shared/sites.ts'
 import { projectName } from '../capture/agents/project.ts'
 import type { AgentStatus } from './agentStatus.ts'
 

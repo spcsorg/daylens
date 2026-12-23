@@ -1,7 +1,7 @@
 // Works out a page the AI asked for. It names what to show and writes the words; every amount on it is counted here,
 // from the same stretches of time as the Apps screen, so none can be the AI's.
 import type { PageBlock, PageRow, PageUnit, PageView } from '../app/shared/page.ts'
-import { siteTitle } from '../app/shared/siteTitle.ts'
+import { siteTitle } from '../app/shared/sites.ts'
 import { dateOf, hourStarts, spread, startOf, type Reader as ScreenReader, type Span } from '../app/reader/queries.ts'
 import { ownPage, wordsOf } from './ownPage.ts'
 import { localDate, screens, Shown, things, ToolInputError, type ReadTool } from './assistantTools.ts'
