@@ -326,7 +326,7 @@ for (const f of fixtures.settings)
   })
 
 test('Settings: sections are a list beside one pane, whose controls share its right edge at one height', async ({ daylens, window }) => {
-  // Wide enough for the pane's column to sit in space on both sides; the fixtures' height fits every CI screen.
+  // The fixtures' height fits every CI screen.
   await sized(daylens, { width: 1200, height: fixtures.window.height })
   await screen(window, 'Settings')
   await expect(main(window).getByRole('tablist', { name: 'Settings' })).toHaveAttribute('aria-orientation', 'vertical')
@@ -336,8 +336,8 @@ test('Settings: sections are a list beside one pane, whose controls share its ri
     await expect(main(window).getByRole('heading', { level: 1 })).toHaveText(f.tab)
     const column = main(window).locator('.settings-stack')
     const [box, pane] = await Promise.all([column.boundingBox(), main(window).locator('.settings-pane').boundingBox()])
-    expect(box!.width).toBe(600)
-    expect(Math.abs(box!.x - pane!.x - (pane!.x + pane!.width - box!.x - box!.width))).toBeLessThanOrEqual(16)
+    expect(box!.width).toBeLessThanOrEqual(720)
+    expect(box!.x - pane!.x).toBe(32)
     if (f.tab === 'General') continue
     await expect(column.locator('.settings-row .btn').first()).toBeVisible()
     const buttons = await column.locator('.settings-row .btn').evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(); return { h: r.height, right: Math.round(r.right) } }))

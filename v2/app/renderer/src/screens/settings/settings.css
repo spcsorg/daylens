@@ -14,6 +14,7 @@
   gap: var(--space-2);
   padding: var(--space-20) var(--space-12);
   border-right: 1px solid var(--line);
+  background: var(--settings-pane);
 }
 
 .settings-nav button {
@@ -34,8 +35,8 @@
 }
 
 .settings-nav button[aria-selected='true'] {
-  background: var(--sel);
-  font: var(--label);
+  background: var(--settings-accent);
+  color: #ffffff;
 }
 
 /* The section's tile: a white glyph on its own colour, as System Settings marks each pane. */
@@ -69,6 +70,8 @@
 .settings-pane.scroll {
   padding: 0 var(--space-32) var(--space-48);
   background: var(--settings-pane);
+  /* Panes with and without a scrollbar keep their rows in the same place. */
+  scrollbar-gutter: stable;
 }
 
 .settings-stack {
@@ -76,8 +79,7 @@
   flex-direction: column;
   gap: var(--space-24);
   width: 100%;
-  max-width: 600px;
-  margin: 0 auto;
+  max-width: 720px;
   padding-top: var(--space-24);
   /* A new pane crossfades in; its rows don't move. */
   animation: fade 120ms var(--ease);
@@ -92,7 +94,7 @@
 .settings-heading {
   font: var(--label);
   color: var(--text);
-  margin: 0 0 var(--space-6) var(--space-4);
+  margin: 0 0 var(--space-6) var(--space-16);
 }
 
 /* Settings that belong together sit on one card, so a pane reads as a few things, not a wall of rows. */
@@ -133,6 +135,7 @@
 
 .settings {
   --settings-pane: #f5f6f8;
+  --settings-accent: #437cef;
   --settings-card: #ffffff;
   --settings-button: #ffffff;
   --settings-button-edge: 0 0 0 0.5px rgb(0 0 0 / 0.16), 0 1px 1px rgb(0 0 0 / 0.06);
@@ -253,7 +256,7 @@
 
 .settings-disclosure-body .settings-row {
   min-height: 0;
-  padding: var(--space-8) 0;
+  padding: var(--space-8) var(--space-2);
   border-bottom: 0;
   border-top: 1px solid var(--line);
 }
@@ -322,7 +325,9 @@
 
 /* Appearance: a small picture of the window in each look. */
 .appearance {
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(3, 80px);
+  justify-items: center;
   gap: var(--space-12);
   padding: var(--space-4) 0;
 }
@@ -357,8 +362,13 @@
 
 .appearance-option[aria-pressed='true'] .appearance-thumb {
   box-shadow:
-    0 0 0 3px var(--bg-subtle),
-    0 0 0 5px var(--text);
+    0 0 0 2px var(--settings-card),
+    0 0 0 4px var(--settings-accent);
+}
+
+/* The off switch keeps a light knob in Dark, so it never reads as disabled. */
+:root[data-theme='dark'] .settings .toggle::after {
+  background: #d5d7da;
 }
 
 .mini {

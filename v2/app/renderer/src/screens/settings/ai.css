@@ -114,7 +114,7 @@
 }
 
 .ai-option input[type='radio']:disabled {
-  border: 1.5px dashed var(--line);
+  border: 1.5px dashed var(--line-strong);
   background: var(--bg-hover);
 }
 
