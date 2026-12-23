@@ -264,3 +264,30 @@ test('Settings: Daylens never turns on open at login by itself', async ({ daylen
   await expect(main(window).getByRole('switch', { name: 'Open at login' })).toHaveAttribute('aria-checked', 'false')
   expect(await daylens.app.evaluate(({ app }) => app.getLoginItemSettings().openAtLogin)).toBe(false)
 })
+
+test('Settings: open at login that macOS holds for approval opens Login Items', async ({ daylens, window }) => {
+  test.skip(process.platform !== 'darwin', 'Login Items approval is macOS only')
+  await screen(window, 'Settings')
+  await main(window).getByRole('tab', { name: 'General', exact: true }).click()
+  await daylens.app.evaluate(({ app, shell, BrowserWindow }) => {
+    const g = globalThis as unknown as { realLogin: typeof app.getLoginItemSettings; realOpen: typeof shell.openExternal; opened: string[] }
+    Object.assign(g, { realLogin: app.getLoginItemSettings, realOpen: shell.openExternal, opened: [] })
+    app.getLoginItemSettings = () => ({ ...g.realLogin.call(app), status: 'requires-approval', openAtLogin: false })
+    shell.openExternal = async (url) => void g.opened.push(url)
+    BrowserWindow.getAllWindows()[0]!.emit('focus')
+  })
+  try {
+    await expect(main(window).getByRole('switch', { name: 'Open at login' })).toHaveCount(0)
+    await shows(main(window), ['Off in System Settings'])
+    await main(window).getByRole('button', { name: 'Open Login Items' }).click()
+    await expect.poll(() => daylens.app.evaluate(() => (globalThis as unknown as { opened: string[] }).opened)).toEqual(['x-apple.systempreferences:com.apple.LoginItems-Settings.extension'])
+  } finally {
+    await daylens.app.evaluate(({ app, shell, BrowserWindow }) => {
+      const g = globalThis as unknown as { realLogin: typeof app.getLoginItemSettings; realOpen: typeof shell.openExternal }
+      app.getLoginItemSettings = g.realLogin
+      shell.openExternal = g.realOpen
+      BrowserWindow.getAllWindows()[0]!.emit('focus')
+    })
+  }
+  await expect(main(window).getByRole('switch', { name: 'Open at login' })).toBeVisible()
+})

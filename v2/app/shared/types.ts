@@ -136,8 +136,9 @@ export interface WorkSyncStatus {
 export interface ShellState {
   workAccount?: { member: WorkMember | null; error?: string; sync?: WorkSyncStatus }
   platform: string
-  // null when Windows owns it: the Store package's startup task, which only Windows Settings turns on and off.
-  login_item: boolean | null
+  // null when Windows owns it: the Store package's startup task, which only Windows Settings turns on and off. 'approval'
+  // when macOS has it switched off in System Settings › Login Items.
+  login_item: boolean | 'approval' | null
   appearance: 'light' | 'dark' | 'system'
   onboarded: boolean
   helper: { running: boolean; accessibility: string | null; titles: string | null; windows: boolean | null }

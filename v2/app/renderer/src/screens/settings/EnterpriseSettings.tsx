@@ -9,7 +9,7 @@ import { EnterpriseIcon, type EnterpriseIconName } from '../../ui/Icon.tsx'
 import { Popover, useToast } from '../../ui/overlays.tsx'
 import { errorText, pauseText } from '../../ui/status.tsx'
 import { AiTab, SentToAi } from './AiTab.tsx'
-import { SETTINGS_COPY as COPY, WHAT_GOES_TO_AI } from './copy.ts'
+import { LOGIN_ITEM_OFF, SETTINGS_COPY as COPY, WHAT_GOES_TO_AI } from './copy.ts'
 import { KeepHistory, NeverRecord } from './RecordingTab.tsx'
 import '../../styles/enterprise.css'
 import './settings.css'
@@ -172,7 +172,11 @@ function General({ shell, rec, appearanceOpen }: { shell: ShellState | null; rec
       </Line>
       {shell.login_item === null ? (
         <Line label={COPY.login} detail="Windows decides this for the Store version.">
-          <Button onClick={() => void run({ a: 'open_startup_settings' })}>Open Windows Settings</Button>
+          <Button onClick={() => void run({ a: 'open_login_items' })}>Open Windows Settings</Button>
+        </Line>
+      ) : shell.login_item === 'approval' ? (
+        <Line label={COPY.login} detail={LOGIN_ITEM_OFF}>
+          <Button onClick={() => void run({ a: 'open_login_items' })}>Open Login Items</Button>
         </Line>
       ) : (
         <Line label={COPY.login}>

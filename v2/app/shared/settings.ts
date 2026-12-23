@@ -43,7 +43,7 @@ export type SettingsAction =
   | { a: 'pick_app' }
   | { a: 'retention'; days: number | null }
   | { a: 'login_item'; on: boolean }
-  | { a: 'open_startup_settings' }
+  | { a: 'open_login_items' }
   | { a: 'appearance'; mode: 'light' | 'dark' | 'system' }
   // Under Wayland on GNOME or KDE: installs and enables, or disables and removes, the add-on that shows Daylens the window in front.
   | { a: 'wayland_addon'; on: boolean }
