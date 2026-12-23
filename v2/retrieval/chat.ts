@@ -130,12 +130,17 @@ export class Chats {
   }
 
   read(chat: number): Exchange[] {
-    return (this.db.prepare(`SELECT * FROM chat_exchanges e WHERE chat_id = ? AND ${SHOWN} ORDER BY id`).all(chat) as Row[]).map(exchange)
+    return (this.db.prepare(`SELECT * FROM chat_exchanges e WHERE chat_id = ? AND ${SHOWN} ORDER BY id`).all(chat) as Row[]).map((r) => this.view(r))
   }
 
   one(id: number): Exchange | null {
     const r = this.db.prepare(`SELECT * FROM chat_exchanges e WHERE id = ? AND ${SHOWN}`).get(id) as Row | undefined
-    return r ? exchange(r) : null
+    return r ? this.view(r) : null
+  }
+
+  /** One still marked as being answered that nothing is answering is an answer that couldn't be saved. */
+  private view(r: Row): Exchange {
+    return exchange(r.state === 'answering' && !this.running.has(r.id) ? { ...r, state: 'failed' } : r)
   }
 
   /** Nothing before this is shown, or null for no limit. */
@@ -198,7 +203,7 @@ export class Chats {
     return this.db.prepare('SELECT * FROM chat_exchanges WHERE id = ?').get(id) as Row | undefined
   }
 
-  private checkPick(p: Pick): void {
+  checkPick(p: Pick): void {
     if (!p || !Object.hasOwn(NAMES, p.harness) || typeof p.model !== 'string' || !/^[\w.:[\]-]+$/.test(p.model) || (p.effort !== null && !/^[a-z]+$/.test(p.effort))) throw new TypeError('Choose a model first.')
   }
 
@@ -334,7 +339,8 @@ export class Chats {
     // Off the list first, so a follow-up can go out the moment this lands.
     this.running.delete(row.id)
     if (run.sent !== null) this.o.onSend?.()
-    if (saved) emit({ e: 'chat_done', exchange: exchange(this.row(row.id)!) })
+    // Deleted while it was answered: nothing is kept, but whoever waits for it still hears it is over.
+    emit({ e: 'chat_done', exchange: exchange(saved ? this.row(row.id)! : { ...row, state: 'stopped' }) })
   }
 }
 

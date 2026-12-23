@@ -17,6 +17,8 @@ const PREFIX = 'mcp__daylens__'
 // Longer than a slow model thinks between two events; a command that says nothing for this long has hung.
 const IDLE_MS = 300_000
 const MODELS_MS = 15_000
+// How long it gets to leave by itself once it has answered.
+const LEAVE_MS = 5000
 // The most of one lookup it passes to the model, in tokens: a month of days fits.
 const MAX_OUTPUT = '60000'
 
@@ -121,7 +123,10 @@ export class ClaudeRun {
   }
 
   async ask(turn: Turn): Promise<Outcome> {
-    turn.signal.throwIfAborted()
+    if (turn.signal.aborted) {
+      this.stop()
+      return this.ended.promise
+    }
     this.turn = turn
     const stop = () => this.stop()
     turn.signal.addEventListener('abort', stop, { once: true })
@@ -142,7 +147,8 @@ export class ClaudeRun {
 
   private end(outcome: Outcome): void {
     this.out ??= outcome
-    stopCli(this.child)
+    // One that has already gone may have left its process id to something else.
+    if (!this.over) stopCli(this.child)
   }
 
   private close(): void {
@@ -186,6 +192,7 @@ export class ClaudeRun {
         // The answer is whole; the command takes most of a second more to leave.
         this.ended.resolve(this.out)
         this.child.stdin.end()
+        setTimeout(() => this.stop(), LEAVE_MS).unref()
       }
     } catch {
       this.end({ state: 'failed' })

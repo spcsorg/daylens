@@ -1,5 +1,4 @@
 // The person's coding agents, inside Chat: where each stands, and what picks it up again.
-import { useEffect, useLayoutEffect, useState } from 'react'
 import type { AgentSessionRow, AgentsResults, ShippedRow } from '../../../../shared/agents.ts'
 import type { ChatSource } from '../../../../shared/chat.ts'
 import { act, useQuery } from '../../lib/api.ts'
@@ -7,19 +6,10 @@ import { clock } from '../../lib/format.ts'
 import { Button, CopyButton } from '../../ui/controls.tsx'
 import { Icon } from '../../ui/Icon.tsx'
 import { useToast } from '../../ui/overlays.tsx'
+import { useSessions } from './badge.ts'
 import { ChatIcon, Logo } from './icons.tsx'
 import { set, useChat } from './store.ts'
 import { harnessOf, needsYou, sessionTitle, standing } from './words.ts'
-
-const NEED = { usage_limit: 0, waiting_on_you: 1, stalled: 2 } as Record<string, number>
-
-function useSessions() {
-  // Time alone moves a session on (a working turn goes quiet, a limit resets), so it reads again when the next row changes.
-  const [at, setAt] = useState<number>()
-  const q = useQuery({ q: 'agents' }, { live: true, at })
-  useEffect(() => setAt(q.data?.length ? Math.min(...q.data.map((s) => s.changes_ms)) : undefined), [q.data])
-  return { ...q, at }
-}
 
 const facts = (s: AgentSessionRow) => ({ status: s.status, at_ms: s.stopped_ms ?? s.last_ms, resets_ms: s.until_ms })
 
@@ -27,14 +17,12 @@ export function AgentList() {
   const { agent } = useChat()
   const { data } = useSessions()
   if (!data?.length) return null
-  const need = data.filter((s) => needsYou(s.status)).sort((a, b) => NEED[a.status]! - NEED[b.status]! || b.last_ms - a.last_ms)
   const groups: [string, AgentSessionRow[]][] = [
-    ['Needs you', need],
+    ['Needs you', data.filter((s) => needsYou(s.status))],
     ['Working', data.filter((s) => s.status === 'working')],
     ['Finished', data.filter((s) => s.status === 'finished')],
   ]
-  const shown = groups.flatMap(([, rows]) => rows)
-  const current = shown.find((s) => s.session_id === agent) ?? shown[0]
+  const current = data.find((s) => s.session_id === agent) ?? data[0]
   return (
     <div className="chat-list">
       {groups.map(
@@ -74,8 +62,7 @@ export function Agent({ onAsk }: { onAsk: (text: string) => void }) {
   const { data, error, current, at } = useSessions()
   // Commits come after the session is on screen: reading them runs git.
   const { data: shipped } = useQuery(current && data ? { q: 'shipped' } : null, { live: true, at })
-  const order = data && [...data].sort((a, b) => Number(needsYou(b.status)) - Number(needsYou(a.status)) || (NEED[a.status] ?? 3) - (NEED[b.status] ?? 3) || Number(b.status === 'working') - Number(a.status === 'working') || b.last_ms - a.last_ms)
-  const s = order?.find((x) => x.session_id === agent) ?? order?.[0]
+  const s = data?.find((x) => x.session_id === agent) ?? data?.[0]
   if (!s)
     return (
       <section className="chat-main" data-empty>

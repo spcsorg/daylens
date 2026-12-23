@@ -146,6 +146,18 @@ test('an answer asked again the moment it lands can still be stopped', async () 
   await s.close()
 })
 
+test('an answer that can’t be saved says it failed, then and when opened again', async () => {
+  const s = setup()
+  s.answers(() => {
+    s.store.db.exec('CREATE TEMP TRIGGER full BEFORE UPDATE ON chat_exchanges BEGIN SELECT RAISE(ABORT, \'disk full\'); END')
+    return said('One.')
+  })
+  const x = await s.ask('What?')
+  assert.equal(x.state, 'failed')
+  assert.equal(s.chats.read(x.chat_id)[0]!.state, 'failed')
+  await s.close()
+})
+
 test('only the seven reads are offered, none of Daylens’s own writing is evidence, and a bad call is told why', async () => {
   const s = setup()
   let bad = ''
@@ -244,7 +256,8 @@ test('a deleted conversation is gone from the disk, and one still being answered
   s.chats.delete(x.chat_id)
   await s.chats.settled()
   assert.deepEqual(s.chats.read(x.chat_id), [])
-  assert.equal(s.events.filter((e) => e.e === 'chat_done').length, 1)
+  // Whoever waited hears it is over, and gets nothing of it.
+  assert.deepEqual([(await s.done(x.id)).state, (await s.done(x.id)).answer], ['stopped', null])
   s.chats.delete(kept.chat_id)
   assert.deepEqual(s.chats.list(), [])
   assert.deepEqual(s.r.q('SELECT * FROM chat_exchanges'), [])

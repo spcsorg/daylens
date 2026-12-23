@@ -69,7 +69,7 @@ bridge.onReader((e) => {
     })
   } else if (e.e === 'changed' && e.kinds.some((k) => ['correction', 'deletion', 'retention', 'reset', 'connected'].includes(k))) {
     void loadDays()
-    if (state.chat !== null) void open(state.chat)
+    if (state.chat !== null) void read(state.chat)
   }
 })
 
@@ -116,17 +116,28 @@ export function choose(pick: NamedPick): void {
   warm()
 }
 
+// Which reading of a conversation is the latest: one that comes back after another was opened, or asked in, is dropped.
+let reading = 0
+
 export async function open(chat: number | null): Promise<void> {
-  if (chat === null) return set({ tab: 'chats', chat: null, exchanges: [] })
+  set({ tab: 'chats' })
+  if (chat !== null) return read(chat)
+  reading++
+  set({ chat: null, exchanges: [] })
+}
+
+async function read(chat: number): Promise<void> {
+  const n = ++reading
   const exchanges = await query({ q: 'chat', chat_id: chat })
-  // Gone, with the history it drew on or by hand.
-  if (exchanges.length === 0) return state.chat === chat ? set({ chat: null, exchanges: [] }) : undefined
-  set({ tab: 'chats', chat, exchanges })
+  if (n !== reading) return
+  // None: gone, with the history it drew on or by hand.
+  set(exchanges.length ? { chat, exchanges } : { chat: null, exchanges: [] })
 }
 
 const wire = ({ harness, model, effort }: Pick): Pick => ({ harness, model, effort })
 
 function begun(x: Exchange): void {
+  reading++
   set({
     chat: x.chat_id,
     exchanges: [...state.exchanges.filter((e) => e.id !== x.id), x],

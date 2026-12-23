@@ -1,5 +1,5 @@
 // A conversation: each question on the right, and under it what was looked up, the answer and what it rests on.
-import { Fragment, memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { ChatSource, Exchange } from '../../../../shared/chat.ts'
 import { useQuery } from '../../lib/api.ts'
 import { clock } from '../../lib/format.ts'
@@ -173,14 +173,18 @@ const Answer = memo(function Answer({ text, sources, fresh, onOpen }: { text: st
 
 function useOpen(onOpenHour: (start: number) => void) {
   const toast = useToast()
-  return async (s: ChatSource) => {
+  const hour = useRef(onOpenHour)
+  hour.current = onOpenHour
+  // The same function each time, so an answer already on screen isn't drawn again while another is written.
+  return useCallback(async (s: ChatSource) => {
+    const onOpenHour = hour.current
     if (s.kind === 'hour') return onOpenHour(s.hour_start_ms)
     if (s.kind === 'agent') return set({ tab: 'agents', agent: s.session_id })
     // A window's app is gone from the record's names only if it was deleted since; the hour it was in still opens.
     if (s.kind !== 'page' && !s.app_id) return s.at_ms === null ? undefined : onOpenHour(new Date(s.at_ms).setMinutes(0, 0, 0))
     const said = await openThing(s.kind === 'page' ? { url: s.url, app_id: '', app_name: '', title: s.title } : { url: null, app_id: s.app_id!, app_name: s.app ?? 'the app', title: s.title })
     if (said) toast(said)
-  }
+  }, [toast])
 }
 
 function SourceIcon({ s }: { s: ChatSource }) {

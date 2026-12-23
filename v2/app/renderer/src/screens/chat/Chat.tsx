@@ -110,6 +110,9 @@ function heading(day: string): string {
   return dayMonth(day)
 }
 
+/** Back to the row's own button after Keep or Escape, so the keyboard keeps its place. */
+const refocus = (id: number) => requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-chat="${id}"] .chat-row-trash`)?.focus())
+
 function Chats({ days, open: current, answering }: { days: ChatDay[]; open: number | null; answering: ReadonlySet<number> }) {
   const [asking, setAsking] = useState<number | null>(null)
   return (
@@ -119,9 +122,19 @@ function Chats({ days, open: current, answering }: { days: ChatDay[]; open: numb
           <h2 className="chat-day">{heading(day)}</h2>
           {chats.map((c) =>
             asking === c.id ? (
-              <div key={c.id} className="chat-row chat-row-delete" role="group" aria-label={`Delete ${c.title}`} onKeyDown={(e) => e.key === 'Escape' && setAsking(null)}>
+              <div key={c.id} className="chat-row chat-row-delete" role="group" aria-label={`Delete ${c.title}`} onKeyDown={(e) => {
+                if (e.key !== 'Escape') return
+                setAsking(null)
+                refocus(c.id)
+              }}>
                 <span className="chat-row-title">Delete this chat?</span>
-                <button type="button" onClick={() => setAsking(null)}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAsking(null)
+                    refocus(c.id)
+                  }}
+                >
                   Keep
                 </button>
                 <button
@@ -137,7 +150,7 @@ function Chats({ days, open: current, answering }: { days: ChatDay[]; open: numb
                 </button>
               </div>
             ) : (
-              <div key={c.id} className="chat-row" data-current={current === c.id || undefined}>
+              <div key={c.id} className="chat-row" data-chat={c.id} data-current={current === c.id || undefined}>
                 <button type="button" className="chat-row-open" title={c.title} aria-current={current === c.id || undefined} onClick={() => void open(c.id)}>
                   <span className="chat-row-title">{c.title}</span>
                 </button>
