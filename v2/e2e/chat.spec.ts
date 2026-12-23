@@ -256,7 +256,7 @@ test('the sources are never left cut off at the composer, whatever the height of
         return { cut: cut(c.top) || (c.top < v.top && c.bottom > v.top), before: cut(c.top - t.top + v.top + 28) }
       })
     let before = 0
-    for (const [i, height] of [560, 580, 600, 620, 640, 660, 680, 720].entries()) {
+    for (const [i, height] of [560, 580, 600, 620, 640, 650, 660, 680].entries()) {
       await sized(d, { width: 1000, height })
       await ask(d, `What did I do today, at length? ${i}`)
       await expect(main(d).locator('.chat-turn')).toHaveCount(i + 1)
