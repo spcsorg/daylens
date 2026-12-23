@@ -149,6 +149,40 @@ test('Week: a session is as tall as it was long, and opens where it is', async (
   await expect(main(window).getByRole('heading', { level: 1 })).toHaveText('24 February – 2 March')
 })
 
+test('Week: pages known only from browser history stand out from the page in Light and Dark', async ({ daylens, window }) => {
+  await screen(window, 'Today')
+  await window.getByRole('button', { name: 'Week', exact: true }).click()
+  const block = main(window).locator('.week-session[data-untimed]').first()
+  await expect(block).toBeVisible()
+  const was = await daylens.app.evaluate(({ nativeTheme }) => nativeTheme.themeSource)
+  // Playwright shows every page in light unless told not to; the app's own setting decides.
+  await window.emulateMedia({ colorScheme: null })
+  try {
+    for (const look of ['light', 'dark'] as const) {
+      await daylens.app.evaluate(({ nativeTheme }, look) => void (nativeTheme.themeSource = look), look)
+      await expect.poll(() => window.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches)).toBe(look === 'dark')
+      // How far its stronger stripe is from the page behind it, in RGB, read from the colours it paints.
+      const apart = await block.evaluate((el) => {
+        const rgb = (css: string) => {
+          const [kind, ...n] = css.match(/^color\(srgb|[\d.]+/g)!
+          return kind === 'color(srgb' ? n.slice(0, 3).map((x) => Number(x) * 255) : [kind, ...n].slice(0, 3).map(Number)
+        }
+        const probe = document.createElement('i')
+        probe.style.background = 'var(--bg-window)'
+        el.append(probe)
+        const page = rgb(getComputedStyle(probe).backgroundColor)
+        probe.remove()
+        const stops = getComputedStyle(el).backgroundImage.match(/(?:rgba?|color)\([^)]*\)/g) ?? []
+        return Math.max(0, ...stops.map(rgb).map((c) => Math.hypot(c[0]! - page[0]!, c[1]! - page[1]!, c[2]! - page[2]!)))
+      })
+      expect(apart, look).toBeGreaterThan(12)
+    }
+  } finally {
+    await daylens.app.evaluate(({ nativeTheme }, was) => void (nativeTheme.themeSource = was), was)
+    await window.emulateMedia({ colorScheme: 'light' })
+  }
+})
+
 test('Today: Ask about this takes the session to Chat', async ({ window }) => {
   // An AI already picked, so there is a box for the question; nothing is sent.
   await window.evaluate(() => localStorage.setItem('daylens.chatPick', JSON.stringify({ harness: 'claude', model: 'opus', effort: null, name: 'Opus' })))
