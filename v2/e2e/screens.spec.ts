@@ -108,9 +108,11 @@ test('Today: a title or summary too long for its card ends after a whole word, w
   try {
     const cut = await main(window).locator('.session .clamp').evaluateAll((all) =>
       all.flatMap((el) => {
-        const shown = el.textContent!
-        const whole = el.nextElementSibling!.textContent!
-        return shown === whole ? [] : [{ shown, whole, fits: el.scrollHeight <= el.clientHeight + 1 }]
+        // What shows is the first words and the "…" CSS draws; the words cut off stay in the element, hidden.
+        if (!el.hasAttribute('data-cut')) return []
+        const shown = `${el.firstChild!.textContent}…`
+        const whole = el.textContent!
+        return [{ shown, whole, fits: el.scrollHeight <= el.clientHeight + 1 }]
       }),
     )
     expect(cut.length).toBeGreaterThan(0)
@@ -120,6 +122,8 @@ test('Today: a title or summary too long for its card ends after a whole word, w
       expect(whole[shown.length - 1], `${shown} cuts a word`).toMatch(/[\s,;:.–—-]/u)
       expect(fits, shown).toBe(true)
     }
+    // The whole text is on the page once, and clicking it opens what it names.
+    await main(window).getByText(cut[0]!.whole, { exact: true }).click({ trial: true })
   } finally {
     await sized(daylens)
   }

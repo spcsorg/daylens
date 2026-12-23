@@ -730,6 +730,65 @@ test('a page whose title only changed its unread count is one page in Apps', asy
   r.close()
 })
 
+/** A morning from 9: each window for some minutes, on a page when it has an address, and pages only the browser's history has. */
+async function morning(steps: [who: ReturnType<typeof app>, title: string, mins: number, url?: string][]) {
+  resetSeq()
+  const r = rig()
+  let t = T0 + 9 * HOUR
+  for (const [who, title, mins, url] of steps) {
+    if (mins === 0) {
+      r.store.insertObservation({ ...page(t, url!, title), source: 'browser_history', kind: 'visit', app_id: who.app_id, app_name: who.name })
+      continue
+    }
+    r.feed(focus(who, title, t, 'app_changed'))
+    if (url) r.store.insertObservation({ ...page(t, url, title), app_id: who.app_id, app_name: who.name })
+    for (let m = 1; m <= mins; m++) r.feed(focus(who, title, t + m * MIN))
+    t += mins * MIN
+  }
+  r.clock.t = t + HOUR
+  r.storage.start()
+  await r.storage.derivationSettled()
+  const { reader, db } = readOnly(r)
+  return { reader, close: () => (db.close(), r.close()) }
+}
+const chrome = app('com.google.Chrome', { name: 'Google Chrome' })
+const shownMins = (xs: { name: string; ms: number }[]) => xs.map((x) => [x.name, Math.round(x.ms / MIN)])
+
+test('two sites are one only when they are known as one, not when their names look the same', async () => {
+  const m = await morning([
+    [chrome, 'Rates', 9, 'https://bk.rw/rates'], [chrome, 'Menu', 8, 'https://bk.com/menu'],
+    [chrome, 'Home', 7, 'https://x.com/home'], [chrome, 'Models', 6, 'https://x.ai/models'],
+    [chrome, 'Plan', 5, 'https://claude.ai/chat/1'], [chrome, 'Prices', 4, 'https://claude.com/prices'], [app('com.anthropic.claudefordesktop', { name: 'Claude' }), 'Plan', 3],
+    // An app is one with a site known by its name, and with no other.
+    [app('com.example.loaf', { name: 'Loaf' }), 'Recipes', 2], [chrome, 'Bread', 1, 'https://loaf.example/bread'],
+  ])
+  const view = apps.placesView(m.reader, DAY, 1)
+  // Two with one name are told apart by address.
+  assert.deepEqual(shownMins(view.places), [['Claude', 12], ['bk.rw', 9], ['bk.com', 8], ['X', 7], ['x.ai', 6], ['Loaf', 2], ['loaf.example', 1]])
+  assert.equal(new Set(view.places.map((p) => p.id)).size, view.places.length)
+  const whole = month(m.reader, DAY.slice(0, 7))
+  assert.deepEqual(whole.apps.map((a) => [a.id, a.name, a.ms]), view.places.map((p) => [p.id, p.name, p.ms]))
+  assert.deepEqual(whole.days.find((d) => d.date === DAY)!.apps.map((a) => a.id), whole.apps.map((a) => a.id))
+  for (const p of view.places) assert.deepEqual([apps.place(m.reader, p.id, DAY, 1)!.place, monthApp(m.reader, DAY.slice(0, 7), p.id).places.reduce((n, x) => n + x.ms, 0)], [p, p.ms])
+  m.close()
+})
+
+test('removing a site names what else goes with it, also pages only the browser’s history has', async () => {
+  const safari = app('com.apple.Safari', { name: 'Safari' })
+  const m = await morning([[chrome, 'mill - Google Search', 5, 'https://www.google.com/search?q=mill'], [safari, 'Inbox - Gmail', 0, 'https://mail.google.com/mail/u/0/'], [safari, '', 4]])
+  assert.deepEqual(apps.place(m.reader, 'google', DAY, 1)!.also, ['Gmail'])
+  assert.deepEqual(apps.place(m.reader, 'other pages', DAY, 1)!.sources.map((s) => s.title), ['Inbox - Gmail'])
+  m.close()
+})
+
+test('Other pages lists a browser’s history only when none of its pages could be timed', async () => {
+  const tube = 'https://www.youtube.com/watch?v=1'
+  const m = await morning([[chrome, '', 7], [chrome, 'Bread, slowly - YouTube', 0, tube], [chrome, 'Bread, slowly - YouTube', 20, tube]])
+  assert.deepEqual(shownMins(apps.placesView(m.reader, DAY, 1).places), [['YouTube', 20], ['Other pages', 7]])
+  assert.deepEqual(apps.place(m.reader, 'other pages', DAY, 1)!.sources, [])
+  m.close()
+})
+
 test('an app’s hours say how long it was used in each', async () => {
   resetSeq()
   const r = rig()
