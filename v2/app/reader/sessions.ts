@@ -362,8 +362,8 @@ function openedTitle(s: Stretch): string {
   return pages.length > 1 ? `${COUNT[pages.length - 2] ?? pages.length} pages on ${place}` : place
 }
 
-/** "Three more YouTube videos" for the next stretch of the same, right after, so two blocks never say the same. */
-const again = (title: string) => (/^\S+ (YouTube videos|pages on .+)$/.test(title) ? title.replace(/^(\S+) /, '$1 more ') : title)
+/** "Three more YouTube videos" for the next stretch of the same, right after, so it doesn't just repeat the one before. */
+const again = (title: string) => (new RegExp(`^(${COUNT.join('|')}|\\d+) (YouTube videos|pages on .+)$`).test(title) ? title.replace(/^(\S+) /, '$1 more ') : title)
 
 function historyView(s: Stretch, b: Built, paint: (g: Group) => Work): SessionView {
   const [start_ms, end_ms] = [startsAt(s), endsAt(s)]
@@ -407,7 +407,7 @@ function view(b: Built, now: number, paint: (g: Group) => Work): SessionDay {
     }
   })
   const all = [...sessions, ...b.history.map((s) => historyView(s, b, paint))].sort((x, y) => x.start_ms - y.start_ms)
-  return { date: b.date, total_ms: b.total_ms, sessions: all.map((s, i) => (i > 0 && s.ms === null && all[i - 1]!.ms === null && all[i - 1]!.title === s.title ? { ...s, title: again(s.title) } : s)) }
+  return { date: b.date, total_ms: b.total_ms, sessions: all.map((s, i) => (i > 0 && s.ms === null && all[i - 1]!.ms === null && all[i - 1]!.title === s.title && !s.edited ? { ...s, title: again(s.title) } : s)) }
 }
 
 function painted(r: Reader, start: string, count: number): { built: Built[]; paint: (g: Group) => Work; work: Work[]; now: number } {
