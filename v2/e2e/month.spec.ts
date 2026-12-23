@@ -151,6 +151,10 @@ for (const [size, shown] of [[fixtures.window, 1], [{ width: 1440, height: 900 }
       )
       for (const ends of lines) expect(ends[0]).toBe(ends[1])
       expect(lines.filter(([whole]) => whole).length).toBe(shown)
+      // Only the cards shown take keyboard focus, and each title has room to read.
+      await expect(monday.locator('.df-card[tabindex="0"]')).toHaveCount(shown)
+      for (const card of await monday.locator('.df-card[tabindex="0"]').all())
+        expect((await card.locator('.df-card-title').boundingBox())!.width).toBeGreaterThan((await card.boundingBox())!.width * 0.6)
       await d.window.screenshot({ path: info.outputPath('month-open.png') })
       const label = (await monday.locator('.df-n').boundingBox())!
       expect(label.y + label.height).toBeLessThanOrEqual(mon.y + mon.height)

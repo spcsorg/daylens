@@ -1,5 +1,5 @@
 // A recorded day in the month, drawn as a folder in the colour of what it mostly went to, holding its longest pieces of work. The pointer resting on it, a click or
-// keyboard focus fans the cards out; a card under the pointer lifts to the front and opens its session; Escape folds them. A pointer only passing over
+// keyboard focus fans the cards out; a card under the pointer lifts and opens its session; Escape folds them. A pointer only passing over
 // moves nothing, and every move is a transform, so sweeping across the month costs no layout and no repaint.
 import { useLayoutEffect, useRef, useState, type CSSProperties, type FocusEvent, type KeyboardEvent, type PointerEvent } from 'react'
 import type { DayPiece } from '../../../../shared/today.ts'
@@ -155,6 +155,8 @@ export function DayFolder({ date, isToday, total, color, pieces, onDay, onSessio
   }
 
   const lifted = s.active || s.open
+  // Open, the cards that don't fit hide behind the ones shown.
+  const hidden = stack.length - Math.min(stack.length, shown.current)
   return (
     <div
       ref={root}
@@ -185,8 +187,8 @@ export function DayFolder({ date, isToday, total, color, pieces, onDay, onSessio
             className="df-card"
             data-project={p.color}
             style={{ zIndex: i }}
-            tabIndex={s.open ? 0 : -1}
-            aria-hidden={!s.open}
+            tabIndex={s.open && i >= hidden ? 0 : -1}
+            aria-hidden={!s.open || i < hidden}
             onPointerEnter={() => raise(i)}
             onPointerLeave={() => now.current.raised === i && raise(null)}
             onFocus={(e) => e.target.matches(':focus-visible') && raise(i)}
