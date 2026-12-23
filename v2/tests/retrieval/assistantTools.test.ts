@@ -467,7 +467,7 @@ test('the time on a thing over a day is one number, the one Apps shows, however 
   s.r.feed(line('session', { state: 'locked', snapshot: false }, T0 + 2 * HOUR + 15 * MIN))
   s.r.store.flush()
   s.r.clock.t = T0 + 3 * HOUR
-  const on = (tool: string, args: object) => (runReadTool(tool, args, s.ctx) as { time_on: { title: string; minutes: number }[] }).time_on.find((x) => x.title === 'Budget review')?.minutes
+  const on = (tool: string, args: Record<string, unknown>) => (runReadTool(tool, args, s.ctx) as { time_on: { title: string; minutes: number }[] }).time_on.find((x) => x.title === 'Budget review')?.minutes
   const { used } = runReadTool('get_apps', { from: DATE, to: DATE, app: 'chrome' }, s.ctx) as { used: { minutes: number }[] }
   const apps = used.reduce((n, u) => n + u.minutes, 0)
   assert.equal(apps, 25)
