@@ -383,6 +383,19 @@ test('pages opened while Daylens wasn’t running are named by what most of them
   r.close()
 })
 
+test('pages opened while Daylens wasn’t running on one site say how many, and the same again says more', async () => {
+  resetSeq()
+  const r = rig()
+  const visit = (m: number, url: string, title: string) => r.store.insertObservation({ ...page(T0 + m * MIN, url, title), source: 'browser_history', kind: 'visit' })
+  ;['Sourdough basics', 'Rye at home', 'Scoring a loaf'].forEach((t, i) => visit(6 * H + i * 5, `https://www.youtube.com/watch?v=${i}`, `${t} - YouTube`))
+  ;['Shaping rolls', 'Proofing baskets', 'Oven spring'].forEach((t, i) => visit(7 * H + i * 5, `https://www.youtube.com/watch?v=${i + 3}`, `${t} - YouTube`))
+  ;['Home / X', 'Flour news / X', 'Mill talk / X', 'Bakers on X / X'].forEach((t, i) => visit(12 * H + i * 10, `https://x.com/${i}`, t))
+  r.clock.t = T0 + 20 * HOUR
+  const day = await read(r, dayOf)
+  assert.deepEqual(day.sessions.map((s) => s.title), ['Three YouTube videos', 'Three more YouTube videos', 'Four pages on X'])
+  r.close()
+})
+
 test('an open session lists its windows and pages under the work they were for', async () => {
   resetSeq()
   const r = rig()
