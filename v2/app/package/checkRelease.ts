@@ -1,5 +1,5 @@
-// Proves a release build keeps the test switches out: the Node inspector fuse is off, app.asar holds no tool code (the
-// worlds, the seed, the stand-in helper, the demo), and launched on an invented world at a test time it still runs on
+// Proves a release build keeps the test switches out: the Node inspector and NODE_OPTIONS fuses are off, app.asar holds
+// no tool code (the worlds, the seed, the stand-in helper, the demo), and launched on an invented world at a test time it still runs on
 // the real time, its own default data and shell folders and its own helper. --test proves a test build the other way
 // round.
 // Usage: node app/package/checkRelease.ts [--test] [<Daylens.app>]   (default: what app:package [--test] builds)
@@ -25,6 +25,18 @@ export interface BenchRun {
 // The files in an app.asar listing that are tool code.
 export function toolCode(files: string[]): string[] {
   return files.filter((f) => /[\\/]app[\\/]tools[\\/]/.test(f) || /^(seed|worlds?|demo|demoHelper|demo-helper|bench|cdp)\.(c?js|mjs|ts|sh)$/.test(path.basename(f)))
+}
+
+// No build takes NODE_OPTIONS, which would let a loader from the shell that started it run in its Node, as the MCP
+// server runs. A test build lets the Node inspector in so Playwright can attach; a release build doesn't.
+export function fuseProblems(wire: Partial<Record<FuseV1Options, number>>, test: boolean): string[] {
+  // The fuse wire stores each fuse as the character '0' or '1'.
+  const on = (fuse: FuseV1Options) => wire[fuse] === '1'.charCodeAt(0)
+  const problems: string[] = []
+  const inspector = on(FuseV1Options.EnableNodeCliInspectArguments)
+  if (inspector !== test) problems.push(`the Node inspector fuse is ${inspector ? 'on' : 'off'}`)
+  if (on(FuseV1Options.EnableNodeOptionsEnvironmentVariable)) problems.push('the NODE_OPTIONS fuse is on')
+  return problems
 }
 
 // The bench mode drives the window, reports what it ran on and quits; anything but a clean exit is a failed run.
@@ -64,9 +76,7 @@ if (import.meta.main) {
   if (!existsSync(binary)) throw new Error(`no app at ${app}`)
   const problems: string[] = []
 
-  // The fuse wire stores each fuse as the character '0' or '1'.
-  const inspector = (await getCurrentFuseWire(binary))[FuseV1Options.EnableNodeCliInspectArguments] === '1'.charCodeAt(0)
-  if (inspector !== test) problems.push(`the Node inspector fuse is ${inspector ? 'on' : 'off'}`)
+  problems.push(...fuseProblems(await getCurrentFuseWire(binary), test))
 
   const archive = path.join(app, ...(windows ? ['resources'] : ['Contents', 'Resources']), 'app.asar')
   if (work) {

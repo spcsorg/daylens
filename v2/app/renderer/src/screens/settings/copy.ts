@@ -6,6 +6,9 @@ import { dateKey, plainDay, rangeTitle, span } from '../../lib/format.ts'
 // Shown in the personal app's Recording & privacy and in Enterprise's Account.
 export const WHAT_GOES_TO_AI = 'Your question and relevant activity, including agent conversations when needed. Follow-ups include the earlier chat. Hour summaries use that hour’s apps, window and page titles.'
 
+// Open at login while macOS has it switched off in Login Items.
+export const LOGIN_ITEM_OFF = 'Off in System Settings'
+
 // Enterprise Settings only.
 export const SETTINGS_COPY = {
   login: 'Open at login',

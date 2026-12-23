@@ -4,10 +4,12 @@ import { app } from 'electron'
 const AT_LOGIN = '--at-login'
 const WINDOWS = process.platform === 'win32'
 
-export function opensAtLogin(): boolean {
+// 'approval': macOS has Daylens as a login item but switched off in System Settings, where only the person can allow it.
+export function opensAtLogin(): boolean | 'approval' {
   const s = app.getLoginItemSettings()
   // On Windows openAtLogin misses an entry turned off in Task Manager, and one an earlier version wrote without AT_LOGIN.
-  return WINDOWS ? s.executableWillLaunchAtLogin : s.openAtLogin
+  if (WINDOWS) return s.executableWillLaunchAtLogin
+  return s.status === 'requires-approval' ? 'approval' : s.openAtLogin
 }
 
 export function setOpensAtLogin(on: boolean): void {
