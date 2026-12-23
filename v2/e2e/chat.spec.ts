@@ -227,7 +227,8 @@ for (const appearance of ['light', 'dark'] as const)
       await file.emulateMedia({ colorScheme: appearance })
       await expect(file.getByRole('heading', { name: 'Where my time goes' })).toBeVisible()
       expect(await file.evaluate(() => document.fonts.ready.then(() => document.fonts.check('13px Geist')))).toBe(true)
-      await file.screenshot({ path: info.outputPath(`chat-page-alone-${appearance}.png`), fullPage: true })
+      // Windows never draws a hidden window, so there is no picture of it there.
+      if (process.platform !== 'win32') await file.screenshot({ path: info.outputPath(`chat-page-alone-${appearance}.png`), fullPage: true })
 
       // Asking again changes it.
       await ask(d, 'Make it a pie, and leave out Zoom')
