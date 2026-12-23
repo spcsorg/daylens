@@ -102,7 +102,7 @@ function cut(spans: readonly Span[], starts: readonly number[]): Span[][] {
 const hourOf = (h: number) => new Date(2026, 0, 1, h).toLocaleTimeString('en-US', { hour: 'numeric' })
 const weekday = (at: number) => (new Date(at).getDay() + 6) % 7
 
-export function ownPage(b: { html?: unknown; css?: unknown }, all: readonly Span[], from: string, end: number, things: (spans: readonly Span[]) => { title: string; app_id: string; site: string | null; ms: number }[]): PageBlock & { show: 'own' } {
+export function ownPage(b: { html?: unknown; css?: unknown }, all: readonly Span[], from: string, { end, last }: { end: number; last: number }, things: (spans: readonly Span[]) => { title: string; app_id: string; site: string | null; ms: number }[]): PageBlock & { show: 'own' } {
   const css = b.css === undefined ? '' : b.css
   if (typeof b.html !== 'string' || typeof css !== 'string' || b.html.length > MOST_CHARS || css.length > MOST_CHARS) return refuse(`html and css must be text of at most ${MOST_CHARS} characters`)
   if (/[<\\]|@import|url\s*\(|image-set/i.test(css)) refuse('css can’t load anything or hold < or \\')
@@ -114,8 +114,8 @@ export function ownPage(b: { html?: unknown; css?: unknown }, all: readonly Span
 
   const each = (kind: string, top: string | undefined, { spans, within }: Scope): Scope[] => {
     if (kind === 'day' || kind === 'week' || kind === 'month') {
-      const every = columns(from, end, kind).starts
-      const starts = every.filter((at, i) => (every[i + 1] ?? end) > within[0] && at < within[1])
+      const every = columns(from, last, kind).starts
+      const starts = every.filter((at, i) => (every[i + 1] ?? last) > within[0] && at < within[1])
       const parts = cut(spans, starts)
       const said = (at: number) => new Date(at).toLocaleDateString('en-GB', kind === 'month' ? { month: 'long', year: 'numeric' } : { day: 'numeric', month: 'long' })
       return starts.map((start, i) => ({ spans: parts[i]!, name: said(start), start, within: [Math.max(start, within[0]), Math.min(starts[i + 1] ?? within[1], within[1])], row: null }))
@@ -149,6 +149,7 @@ export function ownPage(b: { html?: unknown; css?: unknown }, all: readonly Span
 
   const shown = (what: string, s: Scope): OwnNode => {
     const ms = time(s.spans)
+    if (s.within[0] >= end && (what === 'time' || what === 'share' || what === 'days')) return ''
     if (what === 'time') return { ms }
     if (what === 'share') return `${total ? Math.round((ms / total) * 100) : 0}%`
     if (what === 'name') return s.name
@@ -178,7 +179,7 @@ export function ownPage(b: { html?: unknown; css?: unknown }, all: readonly Span
       return copies.map((x) => draw(c, x, { '--part': time(x.spans) / longest, ...(x.start !== null && { '--weekday': weekday(x.start) + 1 }) }))
     })
 
-  return { show: 'own', css, nodes: fill(parse(b.html), { spans: all, name: '', start: startOf(from), within: [startOf(from), end], row: null }) }
+  return { show: 'own', css, nodes: fill(parse(b.html), { spans: all, name: '', start: startOf(from), within: [startOf(from), last], row: null }) }
 }
 
 /** The page as words, so what the AI says of it is what it shows. */

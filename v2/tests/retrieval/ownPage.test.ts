@@ -11,7 +11,7 @@ const at = (day: number, hour: number) => new Date(2026, 9, day, hour).getTime()
 const span = (s: number, mins: number, app: string, site: string | null = null): Span => ({ s, e: s + mins * MIN, app_id: `com.example.${app.toLowerCase()}`, app_name: app, title: 'Plan', url: null, site })
 // Wed 14 Oct: Notes 30 min from 11:45 PM, so half of it is Thursday's. Thu: YouTube 60, Notes 20.
 const spans = [span(at(14, 23) + 45 * MIN, 30, 'Notes'), span(at(15, 9), 60, 'Kestrel', 'youtube.com'), span(at(15, 14), 20, 'Notes')]
-const make = (html: string, css = '') => ownPage({ html, css }, spans, '2026-10-14', at(16, 0), () => [])
+const make = (html: string, css = '') => ownPage({ html, css }, spans, '2026-10-14', { end: at(16, 0), last: at(16, 0) }, () => [])
 const say = (n: OwnNode): string => (typeof n === 'string' ? n : 'ms' in n ? `${n.ms / MIN}m` : 'icon' in n ? `(${n.icon.name})` : n.children.map(say).join(''))
 const text = (html: string) => make(html).nodes.map(say).join('')
 
@@ -34,7 +34,7 @@ test('each copy carries how it compares with the longest, for its size or shade'
 
 test('days in a week are that week’s, and weeks in a month that month’s', () => {
   const s = [span(at(9, 9), 10, 'Notes'), span(at(13, 9), 20, 'Notes')]
-  const of = (html: string) => ownPage({ html }, s, '2026-10-08', at(15, 0), () => []).nodes.map(say).join('')
+  const of = (html: string) => ownPage({ html }, s, '2026-10-08', { end: at(15, 0), last: at(15, 0) }, () => []).nodes.map(say).join('')
   assert.equal(of('<div data-each="week">[<i data-each="day"><b data-show="number"></b> <b data-show="time"></b>,</i>]</div>'), '[8 0m,9 10m,10 0m,11 0m,][12 0m,13 20m,14 0m,]')
   assert.equal(of('<div data-each="app"><i data-each="week"><b data-show="time"></b>,</i></div>'), '10m,20m,')
 })
@@ -50,4 +50,9 @@ test('nothing but plain tags gets through, and what is refused says why', () => 
   assert.throws(() => text('<p data-each="minute"></p>'), /data-each must be/)
   assert.throws(() => text('<p data-app="Quill"></p>'), /Quill/)
   assert.equal(text('<!-- a note --><p>Salt &amp; butter &lt;3</p>'), 'Salt & butter <3')
+})
+
+test('the days still to come are in a calendar, with nothing said of their time', () => {
+  const { nodes } = ownPage({ html: '<div data-each="day"><b data-show="weekday"></b> <i data-show="number"></i> <b data-show="time"></b><i data-show="share"></i>.</div>' }, spans, '2026-10-14', { end: at(15, 20), last: at(18, 0) }, () => [])
+  assert.equal(nodes.map(say).join(''), 'Wed 14 15m14%.Thu 15 95m86%.Fri 16 .Sat 17 .')
 })

@@ -8,6 +8,7 @@ import { runReadTool, screens, ToolInputError, type ToolContext } from '../../re
 import { CHAT_TOOLS } from '../../retrieval/chat.ts'
 import { month } from '../../app/reader/today.ts'
 import { pageOf } from '../../retrieval/chatPage.ts'
+import { wordsOf } from '../../retrieval/ownPage.ts'
 import { Reader } from '../../retrieval/reader.ts'
 import { app, focus, line } from '../support/lines.ts'
 import { HOUR, MIN, rig, T0 } from '../storage/support.ts'
@@ -215,6 +216,16 @@ test('a pie adds up to all of its time, however many slices it folds, and leavin
   assert.deepEqual(page.without, ['Zoom', 'Google'])
   const names = bars.rows.map((r) => r.name)
   assert.ok(names.includes('Gmail') && !names.includes('Zoom') && !names.includes('Google'), names.join())
+  s.close()
+})
+
+test('a month asked for whole has its days to come, and is still dated by what was counted', () => {
+  const s = setup()
+  const { page } = s.make([{ show: 'own', html: '<i data-each="day"><b data-show="number"></b> <b data-show="time"></b></i>' }], { from: DATE, to: '2026-10-31' })
+  const own = page.blocks[0] as Extract<PageBlock, { show: 'own' }>
+  assert.equal(own.nodes.length, 16)
+  assert.match(wordsOf(own.nodes, (ms) => `${Math.round(ms / MIN)}m`), /^16\s+46m\s+17\s+18\s+19\s/)
+  assert.equal(page.to, DATE)
   s.close()
 })
 

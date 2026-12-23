@@ -219,7 +219,7 @@ function longest(h: KeptHour, most: number | null, shown: Shown) {
     longest: listed.map((s) => {
       shown.app(s.app_id)
       shown.page(s.url)
-      return { kind: s.kind, title: s.kind === 'file' ? s.file : s.title, app: s.app_name ?? s.app_id, url: s.url, minutes: minutes(s.ms), last_seen: localIso(s.last_wall_ms) }
+      return { kind: s.kind, title: s.kind === 'file' ? s.file : s.title, app: s.app_name ?? s.app_id, url: s.url, minutes: minutes(s.ms), first_seen: localIso(s.first_wall_ms), last_seen: localIso(s.last_wall_ms) }
     }),
     ...(rest.length > 0 && { not_listed: { items: rest.length, minutes: minutes(rest.reduce((n, s) => n + s.ms, 0)) } }),
   }
@@ -455,6 +455,7 @@ export const READ_TOOLS: readonly ReadTool[] = [
           app: i.app_name ?? i.app_id,
           url: i.url,
           file: i.file,
+          first_seen: localIso(i.first_wall_ms),
           last_seen: localIso(i.last_wall_ms),
           seen_in: i.seen_in.map((s) => ({ hour_start: localIso(s.hour_start_wall_ms), hour_id: s.hour_id })),
           open: openOf(i.open),
