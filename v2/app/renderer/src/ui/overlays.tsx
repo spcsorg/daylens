@@ -22,13 +22,13 @@ export function Dialog({ children, onClose, label }: { children: ReactNode; onCl
   )
 }
 
-/** A popover anchored under its trigger, closed by Escape or a click outside. */
+/** A popover anchored under its trigger, closed by Escape or a click outside. Its parent holds only it and the trigger, whose own click closes it. */
 export function Popover({ open, onClose, children, align = 'right', className = '' }: { open: boolean; onClose: () => void; children: ReactNode; align?: 'left' | 'right'; className?: string }) {
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (!open) return
     const onDown = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) onClose()
+      if (!ref.current!.parentElement!.contains(e.target as Node)) onClose()
     }
     // Captured and stopped: Escape closes the popover alone, not a dialog it sits in. Pressed in a modal opened over the
     // popover (Search), it is that modal's.
