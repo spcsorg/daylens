@@ -23,4 +23,31 @@ test('a release without the Windows pair, or with one that doesn’t match, is r
   assert.deepEqual(await found('v2.0.0-beta.3', { 'latest.yml': yml }), [`latest.yml names ${EXE}, which isn’t there`])
   assert.deepEqual(await found('v2.0.0-beta.3', { 'latest.yml': yml, [EXE]: 'another run’s installer' }), [`${EXE} isn’t the one latest.yml was made for`])
   assert.deepEqual(await found('2.0.0-beta.3', { 'latest.yml': yml, [EXE]: 'installer' }), ['the tag is 2.0.0-beta.3, not v2.0.0-beta.3'])
+
+  const legacy = `path: ${EXE}\nsha512: ${sha('installer')}\n`
+  const check = (manifest: string) => found('v2.0.0-beta.3', { 'latest.yml': `version: 2.0.0-beta.3\n${manifest}`, [EXE]: 'installer' })
+  const files = `files:
+  - url: notes.zip
+    sha512: ${sha('notes')}
+  - url: other-arm64.exe
+    sha512: ${sha('arm')}
+  - url: ${EXE}
+    sha512: ${sha('installer')}
+`
+  await t.test('the x64 installer wins even when the legacy path is valid', async () => {
+    assert.deepEqual(await check(files.replace(EXE, 'missing-x64.exe') + legacy), ['latest.yml names missing-x64.exe, which isn’t there'])
+  })
+  await t.test('the selected installer needs its own checksum', async () => {
+    assert.deepEqual(await check(files.replace(sha('installer'), sha('other')) + legacy), [`${EXE} isn’t the one latest.yml was made for`])
+    assert.deepEqual(await check(files.replace(sha('installer'), '') + legacy), ['latest.yml is invalid or missing file details'])
+  })
+  await t.test('the file list works without a legacy path and ignores a stale one', async () => {
+    assert.deepEqual(await check(files), [])
+    assert.deepEqual(await check(files + legacy.replace(EXE, 'old.exe')), [])
+  })
+  await t.test('only absent or empty files use the legacy installer', async () => {
+    assert.deepEqual(await check(legacy), [])
+    assert.deepEqual(await check('files: []\n' + legacy), [])
+    assert.deepEqual(await check(`files:\n  - url: notes.zip\n    sha512: ${sha('notes')}\n` + legacy), ['latest.yml has no Windows installer'])
+  })
 })

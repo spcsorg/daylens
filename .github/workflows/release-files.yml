@@ -20,9 +20,13 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
+      - run: npm ci --omit=dev --ignore-scripts --no-audit --no-fund
+        working-directory: v2
       - env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.event.release.tag_name }}
         run: |
-          gh release download "$TAG" --dir files
-          node v2/app/package/checkUpdateFiles.ts "$TAG" files
+          files=$(mktemp -d)
+          trap 'rm -rf "$files"' EXIT
+          gh release download "$TAG" --dir "$files"
+          node v2/app/package/checkUpdateFiles.ts "$TAG" "$files"
