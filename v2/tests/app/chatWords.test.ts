@@ -35,6 +35,7 @@ test('lookups read as what was looked at, those of a kind together, the last one
   t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-10-16T15:00:00-05:00') })
   const said = (live: boolean, ...l: [string, object][]) => steps(l.map(([tool, args]) => ({ tool, args: args as Record<string, unknown> })), live).map((s) => s.said)
   assert.deepEqual(said(false, ['get_status', {}], ['get_day', { date: '2026-10-15' }]), ['Looked at yesterday'])
+  assert.deepEqual(said(true, ['get_apps', {}], ['make_page', { title: 'x' }]), ['Added up time in each app', 'Drawing the page'])
   assert.deepEqual(said(true, ['list_days', { from: '2026-10-12', to: '2026-10-16' }], ['get_agent_work', { date: '2026-10-16' }]), ['Looked at Monday to today', 'Reading agent sessions'])
   assert.deepEqual(said(false, ['get_hour', { date: '2026-10-16', hour: 9 }]), ['Read today at 9 AM'])
   assert.deepEqual(said(false, ['get_hour', { date: '2026-10-16', hour: 9 }], ['get_hour', { date: '2026-10-16', hour: 13 }]), ['Read 2 hours of today'])

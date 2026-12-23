@@ -12,6 +12,7 @@ import { AppIcon, openThing, SiteIcon } from '../../ui/records.tsx'
 import { SessionCard } from './Agents.tsx'
 import { Fix } from './ChooseAi.tsx'
 import { ChatIcon, Logo } from './icons.tsx'
+import { PageCard } from './PageCard.tsx'
 import { Rows } from './Rows.tsx'
 import { firstOf, retry, set, unwait, useChat, type Live } from './store.ts'
 import { answeredBy, harnessOf, inTurn, NAME, needsYou, problem, seconds, sourceTitle, steps, when, workedFor } from './words.ts'
@@ -37,7 +38,7 @@ export function Thread({ onOpenHour }: { onOpenHour: (start: number) => void }) 
     const turn = [...inner.current!.querySelectorAll<HTMLElement>('.chat-turn')].at(-1)
     let at = Math.min(end, Math.max(from, (turn?.offsetTop ?? 0) - inner.current!.offsetTop - 28))
     // A card after the answer is never left cut off at the composer: one that fits is brought up whole, once it lands.
-    for (const card of turn?.querySelectorAll<HTMLElement>(':scope > :is(.chat-rows, .chat-cards)') ?? []) {
+    for (const card of turn?.querySelectorAll<HTMLElement>(':scope > :is(.chat-page, .chat-rows, .chat-cards)') ?? []) {
       const top = card.offsetTop
       const bottom = top + card.offsetHeight + 12
       const fits = bottom - top + 12 <= el.clientHeight
@@ -137,6 +138,7 @@ function Turn({ x, live, last, onOpenHour }: { x: Exchange; live: Live | undefin
       <div className="chat-question">{x.question}</div>
       <Work x={x} live={live} writing={text !== ''} />
       {text && <Answer text={text} sources={sources} fresh={fresh.current} due={due.current} onOpen={open} />}
+      {(x.state === 'answered' || x.state === 'stopped') && x.lookups.some((l) => l.tool === 'make_page') && <PageCard id={x.id} />}
       {sessions.length > 0 && (
         <div className="chat-cards">
           {sessions.map((s) => s.kind === 'agent' && <SessionCard key={s.session_id} s={s} />)}

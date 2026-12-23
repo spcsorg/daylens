@@ -11,6 +11,9 @@ export interface Opening {
 const AGENTS = /\b(agents?|claude|codex|sessions?|stuck|blocked|stalled|waiting|limit|coding|code|branch(es)?|repos?)\b/i
 export const SHIPPED = /\b(ship(s|ped|ping)?|merged?|commit(s|ted)?|released?|deployed?|pushed|launched)\b/i
 const DETAIL = /\b(detail(s|ed)?|(walk|talk|take) me through|tell me more|in depth|break(down| (it|that|this) down)|everything|hour by hour|step by step|(whole|entire|full) day)\b/i
+// Asked for as a thing to make: a report someone worked on is only a word in their day.
+const PAGE = /\bvisuali[sz]\w*|^\W*(chart|graph|plot)\b|\b(make|create|build|generate|draw|design|put together|write|show|give|want|need)\b.{0,40}\b(page|document|report|html|charts?|graphs?|dashboard|infographic)\b/i
+const ABOUT_THE_PAST = /^\W*(when|where|what|which|who|did|have|had|was|were|how (long|much|many|often))\b/i
 const LAST = /\b(last|latest|most recently|when did|find|where (is|was|did))\b/i
 
 const day = (ms: number) => localIso(ms).slice(0, 10)
@@ -34,6 +37,8 @@ export function spanOf(question: string, now: number): [number, number] | null {
 /** `before`: what the question before it in the conversation started with, which a follow-up is most likely about. */
 export function openings(question: string, now: number, before: Opening[] = []): Opening[] {
   const span = spanOf(question, now)
+  // Its numbers are counted for it; what it needs is what there is to show.
+  if (PAGE.test(question) && !ABOUT_THE_PAST.test(question)) return [{ tool: 'get_apps', args: span ? { from: day(span[0]), to: day(span[1]) } : {} }]
   const agents = AGENTS.test(question) || SHIPPED.test(question)
   const detail = DETAIL.test(question)
   const out: Opening[] = []

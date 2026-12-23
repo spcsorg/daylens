@@ -8,6 +8,7 @@ import { CONTACT_EMAIL } from '../../shared/contact.ts'
 import type { Action } from '../../shared/types.ts'
 import { dataDir, paths } from '../paths.ts'
 import { capture, type ActionHandlers } from './context.ts'
+import { clearPages } from './pages.ts'
 
 type CoreAction = Extract<Action, { a: 'pause' | 'resume' | 'delete' | 'exclude' | 'open_url' | 'open_app' | 'open_settings_privacy' | 'report_answer' | 'restart_capture' | 'bench' }>
 
@@ -15,6 +16,7 @@ export const core: ActionHandlers<CoreAction> = {
   pause: (ctx, a) => capture(ctx, { op: 'pause', until: a.until }),
   resume: (ctx) => capture(ctx, { op: 'resume' }),
   delete: async (ctx, a) => {
+    clearPages()
     if (a.never) {
       const r = await capture(ctx, { op: 'exclude', rule: a.never })
       if (!r.ok) return r

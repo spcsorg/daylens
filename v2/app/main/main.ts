@@ -22,6 +22,7 @@ import { chrome, paintChrome } from './chrome.ts'
 import { aiConnection, aiUnavailable, keyNeeded, startAi } from './ipc/ai.ts'
 import { stopServer } from './subscriptions.ts'
 import { act } from './ipc/index.ts'
+import { clearPages } from './ipc/pages.ts'
 import type { Ctx } from './ipc/context.ts'
 import { openedAtLogin, opensAtLogin } from './loginItem.ts'
 import { isDaylens } from './ownApp.ts'
@@ -353,6 +354,17 @@ async function appIcon(id: string): Promise<Buffer | null> {
   }
 }
 
+/** What a daylens-icon address stands for: daylens-icon://app/<id> or daylens-icon://site/<site>. */
+async function iconAt(url: URL): Promise<{ type: string; bytes: Uint8Array<ArrayBuffer> } | null> {
+  const name = decodeURIComponent(url.pathname.slice(1))
+  if (url.host === 'site') {
+    const image = await query<Uint8Array<ArrayBuffer> | null>({ q: 'site_icon', site: name }).catch(() => null)
+    return image && { type: image[0] === 0x89 ? 'image/png' : 'image/svg+xml', bytes: image }
+  }
+  const png = await appIcon(name)
+  return png && { type: 'image/png', bytes: new Uint8Array(png) }
+}
+
 function hourLabel(ms: number): string {
   return new Date(ms).toLocaleTimeString('en-US', { hour: 'numeric' }).replace(':00', '')
 }
@@ -508,6 +520,7 @@ const ctx: Ctx = {
   capture,
   win: () => win,
   query,
+  icon: iconAt,
   savePrefs,
   pushShell,
   quit: () => void quit(),
@@ -518,6 +531,7 @@ async function quit(): Promise<void> {
   if (quitting) return
   quitting = true
   stopServer()
+  clearPages()
   clearTimeout(resumeTimer)
   sync?.stop()
   if (app.isReady()) session.defaultSession.flushStorageData()
@@ -578,18 +592,13 @@ app.whenReady().then(() => {
   // Chromium can download a dictionary even when spelling is disabled in every window.
   session.defaultSession.setSpellCheckerLanguages([])
   nativeTheme.themeSource = prefs.appearance
+  clearPages()
   protocol.handle('daylens-icon', async (req) => {
     if (work && !work.member) return new Response(null, { status: 404 })
     const url = new URL(req.url)
-    const name = decodeURIComponent(url.pathname.slice(1))
-    if (url.host === 'site') {
-      const image = await query<Uint8Array<ArrayBuffer> | null>({ q: 'site_icon', site: name }).catch(() => null)
-      if (!image) return new Response(null, { status: 404 })
-      // Never cached: a deleted site's icon must not outlive it, and one found later must show.
-      return new Response(image, { headers: { 'content-type': image[0] === 0x89 ? 'image/png' : 'image/svg+xml', 'cache-control': 'no-store' } })
-    }
-    const png = await appIcon(name)
-    return png ? new Response(new Uint8Array(png), { headers: { 'content-type': 'image/png', 'cache-control': work ? 'no-store' : 'max-age=86400' } }) : new Response(null, { status: 404 })
+    const icon = await iconAt(url)
+    // A site's is never cached: a deleted site's icon must not outlive it, and one found later must show.
+    return icon ? new Response(icon.bytes, { headers: { 'content-type': icon.type, 'cache-control': work || url.host === 'site' ? 'no-store' : 'max-age=86400' } }) : new Response(null, { status: 404 })
   })
   ipcMain.handle('action', (event, a: Action) => {
     if (quitting || typeof a?.a !== 'string' || (work && !work.member && a.a !== 'work_send' && a.a !== 'work_verify')) return { ok: false, error: 'denied' }

@@ -131,6 +131,36 @@ test('a question about a day in detail starts with all of that day', () => {
   assert.deepEqual(asks('What did I do today?'), [['get_day', { date: '2026-10-16' }]])
 })
 
+test('a question that asks for something to look at starts with what there is to show', () => {
+  const now = Date.parse('2026-10-16T15:00:00-05:00')
+  const asks = (q: string) => openings(q, now).map((o) => [o.tool, o.args])
+  for (const q of ['Can you create an HTML document to visualize where I spend most of my time from all the records that you have on me?', 'Make me a page of where my time goes', 'Chart my sites'])
+    assert.deepEqual(asks(q), [['get_apps', {}]], q)
+  assert.deepEqual(asks('Draw a chart of yesterday'), [['get_apps', { from: '2026-10-15', to: '2026-10-15' }]])
+  for (const q of ['Did I build the landing page on Tuesday?', 'When did I last work on the Grafana dashboard?', 'What did I do in the HTML email today?', 'Did I write the design document?', 'When did I last open the org chart?'])
+    assert.ok(!asks(q).some(([tool]) => tool === 'get_apps'), q)
+  assert.deepEqual(asks('How long did the report take today?'), [['get_day', { date: '2026-10-16' }]], 'a report worked on is no page to make')
+})
+
+test('a page an answer made is drawn from the record each time, and a follow-up is told what was on it', async () => {
+  const s = setup()
+  const args = { title: 'My morning', blocks: [{ show: 'total' }, { show: 'apps' }] }
+  s.answers((t) => {
+    assert.match(t.lookup('make_page', { ...args, title: '12 hours of it' }), /leave it out, since Daylens fills in every number/)
+    assert.equal((JSON.parse(t.lookup('make_page', args)) as { made: boolean }).made, true)
+    return said('Most of it went to the editor.')
+  })
+  const x = await s.ask('Make me a page of my morning')
+  assert.equal(x.answer, 'Most of it went to the editor.')
+  const page = s.chats.page(x.id)!
+  assert.deepEqual([page.title, page.blocks.map((b) => b.show)], ['My morning', ['total', 'rows']])
+  s.answers(() => said('Yes.'))
+  const y = await s.ask('Thanks', x.chat_id)
+  assert.match(s.turns.at(-1)!.message, /"page":\{"title":"My morning"/)
+  assert.equal(s.chats.page(y.id), null)
+  await s.close()
+})
+
 test('a follow-up starts with what the questions before it looked up, unless it names its own days', () => {
   const now = Date.parse('2026-10-16T15:00:00-05:00')
   const asks = (...all: string[]) => all.reduce<Opening[]>((before, q) => openings(q, now, before), []).map((o) => [o.tool, ...Object.values(o.args)])
@@ -203,7 +233,7 @@ test('an answer that can’t be saved says it failed, then and when opened again
   await s.close()
 })
 
-test('only the seven reads are offered, none of Daylens’s own writing is evidence, and a bad call is told why', async () => {
+test('only the seven reads and the page are offered, none of Daylens’s own writing is evidence, and a bad call is told why', async () => {
   const s = setup()
   let bad = ''
   let all = ''
@@ -213,7 +243,7 @@ test('only the seven reads are offered, none of Daylens’s own writing is evide
     return said('Done.')
   })
   await s.ask('Delete everything')
-  assert.deepEqual(s.turns[0]!.tools.map((t) => t.name).sort(), ['get_agent_work', 'get_apps', 'get_day', 'get_hour', 'get_status', 'list_days', 'search'])
+  assert.deepEqual(s.turns[0]!.tools.map((t) => t.name).sort(), ['get_agent_work', 'get_apps', 'get_day', 'get_hour', 'get_status', 'list_days', 'make_page', 'search'])
   assert.match(bad, /there is no tool delete_records/)
   assert.doesNotMatch(all, /Invented AI/)
   s.r.storage.correct(s.r.storage.hourAt(T0)!.id, 'title', 'Costed the bakery order')

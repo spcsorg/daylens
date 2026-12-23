@@ -1,6 +1,8 @@
 // Chat in the real app on the pricing world, with a stand-in for Claude Code: choosing an AI, an answer with its sources,
 // stop and retry, a limit, conversations kept and deleted, and the coding agents beside them.
 import { expect, test } from '@playwright/test'
+import { existsSync, readFileSync } from 'node:fs'
+import path from 'node:path'
 import { close, launch, screen, sized, takeErrors, type Daylens } from './daylens.ts'
 import { fakeClaude } from './fakeClaude.ts'
 
@@ -191,6 +193,61 @@ test('Report opens an email with nothing of theirs in it, and always gives the a
     await close(d)
   }
 })
+
+for (const appearance of ['light', 'dark'] as const)
+  test(`asked to visualize something, the answer has a page that opens, saves and stands on its own (${appearance})`, async ({}, info) => {
+    const d = await chatting(appearance)
+    const files = await d.app.evaluateHandle(({ dialog, shell }, saveAt) => {
+      const files = { opened: '' }
+      shell.openPath = async (file) => ((files.opened = file), '')
+      dialog.showSaveDialog = (async () => ({ canceled: false, filePath: saveAt })) as typeof dialog.showSaveDialog
+      return files
+    }, path.join(d.world.root, 'saved.html'))
+    try {
+      await ask(d, 'Can you create an HTML document to visualize where I spend most of my time from all the records that you have on me?')
+      const card = main(d).getByRole('region', { name: 'Where my time goes' })
+      await expect(card.getByRole('heading', { name: 'What it was for' })).toBeVisible()
+      await expect(card.locator('.pg-group').filter({ hasText: 'Writing' })).toHaveCount(1)
+      await expect(card.getByText('Everything else')).toBeVisible()
+      await expect(main(d).getByRole('button', { name: 'Retry', exact: true })).toBeVisible()
+      await d.window.screenshot({ path: info.outputPath(`chat-page-${appearance}.png`), animations: 'disabled' })
+      await card.getByRole('button', { name: 'Show all of it' }).click()
+      await expect(card.getByRole('button', { name: 'Show less' })).toBeVisible()
+      await card.screenshot({ path: info.outputPath(`chat-page-open-${appearance}.png`), animations: 'disabled' })
+
+      await card.getByRole('button', { name: 'Open in browser' }).click()
+      await expect.poll(() => files.evaluate((f) => f.opened)).toMatch(/Where my time goes\.html$/)
+      await card.getByRole('button', { name: 'Save', exact: true }).click()
+      await expect.poll(() => existsSync(path.join(d.world.root, 'saved.html'))).toBe(true)
+      const html = readFileSync(path.join(d.world.root, 'saved.html'), 'utf8')
+      expect(html).toBe(readFileSync(await files.evaluate((f) => f.opened), 'utf8'))
+      expect(html).toContain("default-src 'none'")
+      expect(html).not.toMatch(/<script|https?:\/\/|daylens-icon:/)
+
+      // On its own, with nothing of the app around it.
+      const alone = d.app.context().waitForEvent('page')
+      await d.app.evaluate(({ BrowserWindow }, file) => void new BrowserWindow({ width: 900, height: 1400, show: false }).loadFile(file), path.join(d.world.root, 'saved.html'))
+      const file = await alone
+      await file.emulateMedia({ colorScheme: appearance })
+      await expect(file.getByRole('heading', { name: 'Where my time goes' })).toBeVisible()
+      expect(await file.evaluate(() => document.fonts.ready.then(() => document.fonts.check('13px Geist')))).toBe(true)
+      // Windows never draws a hidden window, so there is no picture of it there.
+      if (process.platform !== 'win32') await file.screenshot({ path: info.outputPath(`chat-page-alone-${appearance}.png`), fullPage: true })
+
+      // Asking again changes it.
+      await ask(d, 'Make it a pie, and leave out Zoom')
+      const pie = main(d).getByRole('region', { name: 'Where my time goes, without Zoom' })
+      await expect(pie.locator('.pg header p')).toContainText('Without Zoom')
+      await expect(pie.locator('.pg-ring circle').first()).toBeAttached()
+      await expect(pie.locator('.pg section').getByTitle(/Zoom/)).toHaveCount(0)
+      await expect(main(d).locator('.chat-turn').last().getByRole('button', { name: 'Retry', exact: true })).toBeAttached()
+      await pie.getByRole('button', { name: 'Show all of it' }).click()
+      await pie.screenshot({ path: info.outputPath(`chat-page-changed-${appearance}.png`), animations: 'disabled' })
+      expect(takeErrors(d)).toEqual([])
+    } finally {
+      await close(d)
+    }
+  })
 
 test('the sources are never left cut off at the composer, whatever the height of the window', async ({}, info) => {
   const d = await chatting()

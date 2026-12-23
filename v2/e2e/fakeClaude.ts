@@ -17,17 +17,40 @@ const say = async (text) => {
     await new Promise((r) => setTimeout(r, 15))
   }
 }
+let answered
+// Calls one of Daylens's tools, as Claude Code does for the AI, and waits for what it gives back.
+const call = (name, args) => new Promise((resolve) => {
+  answered = resolve
+  send({ type: 'control_request', request_id: 'call', request: { subtype: 'mcp_message', server_name: 'daylens', message: { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } } } })
+})
 const lines = require('node:readline').createInterface({ input: process.stdin })
 lines.on('close', () => process.exit(0))
 lines.on('line', async (l) => {
   const m = JSON.parse(l)
   if (m.type === 'control_request') send({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: { models: [{ ...model('opus', 'Default'), value: 'default' }, model('opus', 'Opus 5.6'), model('haiku', 'Haiku 5.5')] } } })
+  if (m.type === 'control_response') return answered?.(m.response.response)
   if (m.type !== 'user') return
   send({ type: 'system', subtype: 'init', tools: ['mcp__daylens__get_day'] })
   const asked = m.message.content
   if (asked.includes('limit?')) {
     send({ type: 'rate_limit_event', rate_limit_info: { status: 'rejected', resetsAt: Date.parse(/It is \\w+ (\\S+)\\./.exec(asked)[1]) / 1000 + 3600 } })
     return send({ type: 'result', subtype: 'success', is_error: true, result: 'You’ve hit your limit' })
+  }
+  if (asked.includes('Make it a pie')) {
+    const before = JSON.parse(asked.split('look the facts up again:\\n')[1].split('\\n')[0]).at(-1).page
+    const groups = before.blocks.find((b) => b.show === 'groups')
+    await call('make_page', { title: 'Where my time goes, without Zoom', without: { apps: ['Zoom'] }, blocks: [{ ...groups, as: 'pie' }, { ...groups, title: 'Day by day', as: 'columns' }, { show: 'over_time', title: 'Writing', app: 'Notion', as: 'line' }, { show: 'apps', as: 'pie' }] })
+    await say('Here it is as a pie, without Zoom.')
+    return send({ type: 'result', subtype: 'success', result: 'Here it is as a pie, without Zoom.', usage: { input_tokens: 5, output_tokens: 4 }, modelUsage: { 'm-opus': {} } })
+  }
+  if (asked.includes('visualize')) {
+    await call('make_page', { title: 'Where my time goes', blocks: [
+      { show: 'total' },
+      { show: 'groups', title: 'What it was for', groups: [{ name: 'Writing', apps: ['Notion', 'Notes'], sites: ['docs.google.com'] }, { name: 'Calls and messages', apps: ['Zoom', 'Mail', 'Messages'] }, { name: 'Code', apps: ['Cursor', 'Terminal'], sites: ['github.com'] }] },
+      { show: 'over_time', title: 'Every day' }, { show: 'apps', top: 6 }, { show: 'sites', top: 6 }, { show: 'hours_of_day' },
+    ] })
+    await say('Writing took the most of it.')
+    return send({ type: 'result', subtype: 'success', result: 'Writing took the most of it.', usage: { input_tokens: 5, output_tokens: 4 }, modelUsage: { 'm-opus': {} } })
   }
   if (asked.includes('slowly')) return say('You worked on the spring ')
   const cite = (title) => new RegExp('"cite":"(s\\\\d+)","kind":"\\\\w+","title":"[^"]*' + title).exec(asked)?.[1]
