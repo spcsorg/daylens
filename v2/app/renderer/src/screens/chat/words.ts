@@ -77,12 +77,6 @@ export function dates(from: string, to: string): string {
   return from === to ? say(to) : `${say(from)} – ${say(to)}`
 }
 
-/** The chats of a day whose title another has too, which then show their time to be told apart. */
-export function repeated(chats: readonly { id: number; title: string }[]): ReadonlySet<number> {
-  const same = Map.groupBy(chats, (c) => c.title.trim().toLowerCase())
-  return new Set([...same.values()].filter((g) => g.length > 1).flatMap((g) => g.map((c) => c.id)))
-}
-
 /** How many of a list's rows wait behind its button: never just one, which would take no more room than the button. */
 export const folded = (rows: number, most: number) => (rows > most + 1 ? rows - most : 0)
 

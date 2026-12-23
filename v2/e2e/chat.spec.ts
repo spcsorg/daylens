@@ -76,14 +76,24 @@ for (const appearance of ['light', 'dark'] as const)
       const field = (await main(d).getByLabel('Ask anything').boundingBox())!
       expect(field.y).toBeGreaterThan(520)
 
-      // Kept across a restart of the window, and gone when deleted.
+      // Kept across a restart of the window, renamed in place, and gone when deleted.
       await d.window.reload()
       await screen(d.window, 'Chat')
-      const saved = main(d).getByRole('button', { name: 'What did I do today?', exact: true })
-      await saved.click()
+      await main(d).getByRole('button', { name: 'What did I do today?', exact: true }).click()
       await expect(turn).toHaveCount(4)
       await expect(turn.first().locator('.chat-answer')).toContainText('Today was mostly the spring pricing memo.')
-      await main(d).getByRole('button', { name: 'Delete What did I do today?' }).click()
+      // Clicking away from an untouched name keeps it and leaves the focus where it went.
+      await main(d).getByRole('button', { name: 'Rename What did I do today?' }).click()
+      await main(d).getByLabel('Ask anything').click()
+      await expect(main(d).getByLabel('Ask anything')).toBeFocused()
+      await expect(main(d).getByRole('button', { name: 'What did I do today?', exact: true })).toBeVisible()
+      await main(d).getByRole('button', { name: 'Rename What did I do today?' }).click()
+      await main(d).getByLabel('Chat name').fill('Pricing memo day')
+      await d.window.keyboard.press('Enter')
+      const saved = main(d).getByRole('button', { name: 'Pricing memo day', exact: true })
+      await expect(saved).toBeVisible()
+      await expect(main(d).getByRole('button', { name: 'Rename Pricing memo day' })).toBeFocused()
+      await main(d).getByRole('button', { name: 'Delete Pricing memo day' }).click()
       await main(d).getByRole('button', { name: 'Delete', exact: true }).click()
       await expect(saved).toHaveCount(0)
       await expect(main(d).getByRole('heading', { name: 'What do you want to know?' })).toBeVisible()

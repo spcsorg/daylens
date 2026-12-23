@@ -15,8 +15,7 @@ import { useChatBadge } from './badge.ts'
 import { Composer } from './Composer.tsx'
 import { ChooseAi } from './ChooseAi.tsx'
 import { Thread } from './Thread.tsx'
-import { get, loadDays, loadHarnesses, open, remove, set, start, stop, unwait, useChat, warm } from './store.ts'
-import { repeated } from './words.ts'
+import { get, loadDays, loadHarnesses, open, remove, rename, set, start, stop, unwait, useChat, warm } from './store.ts'
 import './chat.css'
 
 export function Chat({ draft, onMark }: { draft: { text: string; n: number } | null; onMark: (name: string) => void }) {
@@ -137,16 +136,26 @@ function heading(day: string): string {
   return dayMonth(day)
 }
 
-/** Back to the row's own button after Keep or Escape, so the keyboard keeps its place. */
-const refocus = (id: number) => requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-chat="${id}"] .chat-row-trash`)?.focus())
+/** Back to the row's own button after Keep, a rename or Escape, so the keyboard keeps its place. */
+const refocus = (id: number, button: 'trash' | 'rename') => requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-chat="${id}"] .chat-row-${button}`)?.focus())
 
 function Chats({ days, open: current, answering }: { days: ChatDay[]; open: number | null; answering: ReadonlySet<number> }) {
   const [asking, setAsking] = useState<number | null>(null)
+  const [naming, setNaming] = useState<number | null>(null)
+  const toast = useToast()
+  // Enter, Escape and leaving the field all end a rename; only the first one counts. The keys keep the keyboard on the
+  // row; a click elsewhere keeps the focus where it went.
+  const named = useRef(false)
+  const endRename = (c: { id: number; title: string }, title: string | null, key: boolean) => {
+    if (named.current) return
+    named.current = true
+    setNaming(null)
+    if (key) refocus(c.id, 'rename')
+    if (title !== null && title.trim() !== c.title) rename(c.id, title).catch(() => toast({ text: 'Couldn’t rename that chat. Try again.', error: true }))
+  }
   return (
     <div className="chat-list">
-      {days.map(({ day, chats }) => {
-        const alike = repeated(chats)
-        return (
+      {days.map(({ day, chats }) => (
         <section key={day} aria-label={heading(day)}>
           <h2 className="chat-day">{heading(day)}</h2>
           {chats.map((c) =>
@@ -155,14 +164,14 @@ function Chats({ days, open: current, answering }: { days: ChatDay[]; open: numb
                 if (e.key !== 'Escape') return
                 e.preventDefault()
                 setAsking(null)
-                refocus(c.id)
+                refocus(c.id, 'trash')
               }}>
                 <span className="chat-row-title">Delete this chat?</span>
                 <button
                   type="button"
                   onClick={() => {
                     setAsking(null)
-                    refocus(c.id)
+                    refocus(c.id, 'trash')
                   }}
                 >
                   Keep
@@ -173,28 +182,52 @@ function Chats({ days, open: current, answering }: { days: ChatDay[]; open: numb
                   autoFocus
                   onClick={() => {
                     setAsking(null)
-                    void remove(c.id)
+                    remove(c.id).catch(() => toast({ text: 'Couldn’t delete that chat. Try again.', error: true }))
                   }}
                 >
                   Delete
                 </button>
               </div>
+            ) : naming === c.id ? (
+              <div key={c.id} className="chat-row chat-row-naming" data-chat={c.id} data-current={current === c.id || undefined}>
+                <input
+                  className="chat-row-field"
+                  aria-label="Chat name"
+                  defaultValue={c.title}
+                  maxLength={200}
+                  autoFocus
+                  onFocus={(e) => e.currentTarget.select()}
+                  onKeyDown={(e) => {
+                    if ((e.key !== 'Enter' && e.key !== 'Escape') || e.nativeEvent.isComposing) return
+                    e.preventDefault()
+                    endRename(c, e.key === 'Enter' ? e.currentTarget.value : null, true)
+                  }}
+                  onBlur={(e) => endRename(c, e.currentTarget.value, false)}
+                />
+              </div>
             ) : (
               <div key={c.id} className="chat-row" data-chat={c.id} data-current={current === c.id || undefined}>
                 <button type="button" className="chat-row-open" title={c.title} aria-current={current === c.id || undefined} onClick={() => void open(c.id)}>
                   <span className="chat-row-title">{c.title}</span>
-                  {alike.has(c.id) && <span className="chat-row-time">{clock(c.updated_ms)}</span>}
+                  <span className="chat-row-time" aria-hidden="true">{clock(c.updated_ms)}</span>
                 </button>
                 {answering.has(c.id) && <span className="chat-dot" role="img" aria-label="Being answered" />}
-                <button type="button" className="chat-icon-btn chat-row-trash" title="Delete" aria-label={`Delete ${c.title}`} onClick={() => setAsking(c.id)}>
-                  <Icon name="trash" />
-                </button>
+                <span className="chat-row-acts">
+                  <button type="button" className="chat-icon-btn chat-row-rename" title="Rename" aria-label={`Rename ${c.title}`} onClick={() => {
+                    named.current = false
+                    setNaming(c.id)
+                  }}>
+                    <Icon name="pencil" />
+                  </button>
+                  <button type="button" className="chat-icon-btn chat-row-trash" title="Delete" aria-label={`Delete ${c.title}`} onClick={() => setAsking(c.id)}>
+                    <Icon name="trash" />
+                  </button>
+                </span>
               </div>
             ),
           )}
         </section>
-        )
-      })}
+      ))}
     </div>
   )
 }

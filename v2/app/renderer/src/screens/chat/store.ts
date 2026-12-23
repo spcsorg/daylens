@@ -247,6 +247,16 @@ export async function retry(x: Exchange, pick: NamedPick | null = state.pick): P
 
 export const stop = (id: number) => void query({ q: 'chat_stop', exchange_id: id })
 
+export async function rename(chat: number, title: string): Promise<void> {
+  const named = title.trim()
+  if (named) set({ days: state.days.map((d) => ({ ...d, chats: d.chats.map((c) => (c.id === chat ? { ...c, title: named } : c)) })) })
+  try {
+    await query({ q: 'chat_rename', chat_id: chat, title })
+  } finally {
+    await loadDays()
+  }
+}
+
 export async function remove(chat: number): Promise<void> {
   set({ next: without(state.next, chat), drafts: without(state.drafts, chat) })
   await query({ q: 'chat_delete', chat_id: chat })

@@ -132,7 +132,7 @@ Chat is a front end for the Claude Code or Codex already on the computer, with t
 - **Report** sits beside Copy and Retry under an answer. It opens an email to us in the person’s own email app, with only a subject. They write it, add the answer if they choose, and send it themselves. Daylens shows the address too, with Copy, every time: some computers have no email app and don’t say so.
 - A coding agent an answer names that needs the person gets a card with where it stands now and one click back into it. A question about what shipped lists the commits.
 - When an AI is at its limit, signed out, not installed or can’t be kept apart from its own settings, or Claude can’t be reached, Chat says which and offers the way out: sign in, install, retry or the other AI. The question stays. With No AI chosen, nothing is sent.
-- Conversations are listed by day under their first real question, past any greeting, and can be deleted. Correcting an hour marks the answers that looked at it.
+- Conversations are listed by day, each with the time of its last question, under their first real question, past any greeting or anything too short to name it; until there is one it is a New chat, as in ChatGPT and Claude. Pointing at one shows Rename and Delete in place of its time. Rename edits the name where it is, Enter keeps it, Escape leaves it, and clearing it gives back the question. Delete asks once. Correcting an hour marks the answers that looked at it.
 - **Agents** is a view inside Chat: the person’s coding agents, the ones that need them first, each with its pickup note, its commits and a button that reopens it in a terminal, in its own folder.
 - Answers follow [How Daylens talks](#how-daylens-talks).
 

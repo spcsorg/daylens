@@ -78,6 +78,8 @@ export const CHAT_PROMPT = [
   'Times are the person’s local times. Say today or yesterday rather than the date for those days.',
 ].join('\n')
 
+// A chat with no question that says anything yet, as ChatGPT and Claude name one.
+export const NEW_CHAT = 'New chat'
 const GREETING = /^(?:(?:hi+|hey+|hello|hiya|yo|sup|howdy|good (?:morning|afternoon|evening)|how are you|how[’']?s it going|what[’']?s up|thanks|thank you|ok(?:ay)?|test(?:ing)?|there|claude|codex|daylens|everyone|all)(?:[\s\p{P}\p{S}\u{200D}\u{FE0F}]+|$))+$/iu
 
 // Commits stay on the computer: Daylens shows them beside the answer, and the AI only knows that it does.
@@ -106,6 +108,12 @@ const exchange = (r: Row): Exchange => ({
   answer: r.answer, sources: JSON.parse(r.sources) as ChatSource[], lookups: JSON.parse(r.lookups) as Lookup[], worked_ms: r.worked_ms, resets_ms: r.resets_wall_ms, outdated: r.outdated === 1,
 })
 
+// Neither a greeting nor too short to name anything ("hu", "ok?"). Two letters of a script without spaces can be a word.
+const says = (q: string) => {
+  const signs = q.match(/[\p{L}\p{N}]/gu) ?? []
+  return !GREETING.test(q) && (signs.length >= 3 || signs.some((l) => /\p{L}/u.test(l) && !/\p{Script=Latin}/u.test(l)))
+}
+
 // An answer resting on something a deletion still under way covers is already gone as far as anyone can see.
 const SHOWN = `NOT EXISTS (SELECT 1 FROM chat_reads c JOIN deletion_fence f ON f.kind = 'read' AND f.ref = c.read_id WHERE c.exchange_id = e.id)`
 
@@ -127,22 +135,22 @@ export class Chats {
   }
 
   list(): ChatDay[] {
-    const rows = this.db.prepare(`SELECT chat_id AS id, question AS title, asked_wall_ms AS updated_ms FROM chat_exchanges e WHERE ${SHOWN} ORDER BY id`).all() as ChatDay['chats']
+    const rows = this.db.prepare(`SELECT e.chat_id AS id, e.question, e.asked_wall_ms AS updated_ms, c.title AS named FROM chat_exchanges e JOIN chats c ON c.id = e.chat_id WHERE ${SHOWN} ORDER BY e.id`).all() as { id: number; question: string; updated_ms: number; named: string | null }[]
     const chats = new Map<number, ChatDay['chats'][number]>()
     for (const r of rows) {
       const c = chats.get(r.id)
-      if (!c) chats.set(r.id, r)
+      // A chat goes by the name it was given, else its first real question.
+      if (!c) chats.set(r.id, { id: r.id, title: r.named ?? (says(r.question) ? r.question : ''), updated_ms: r.updated_ms })
       else {
         c.updated_ms = Math.max(c.updated_ms, r.updated_ms)
-        // A chat goes by its first real question.
-        if (GREETING.test(c.title) && !GREETING.test(r.title)) c.title = r.title
+        if (!c.title && says(r.question)) c.title = r.question
       }
     }
     const days: ChatDay[] = []
     for (const { id, title, updated_ms } of [...chats.values()].sort((a, b) => b.updated_ms - a.updated_ms || b.id - a.id)) {
       const day = localIso(updated_ms).slice(0, 10)
       if (days.at(-1)?.day !== day) days.push({ day, chats: [] })
-      days.at(-1)!.chats.push({ id, title, updated_ms })
+      days.at(-1)!.chats.push({ id, title: title || NEW_CHAT, updated_ms })
     }
     return days
   }
@@ -233,6 +241,11 @@ export class Chats {
 
   stop(id: number): void {
     this.running.get(id)?.stop.abort()
+  }
+
+  /** An empty name goes back to the chat's first real question. */
+  rename(chat: number, title: string): void {
+    this.db.prepare('UPDATE chats SET title = ? WHERE id = ?').run(title.trim().slice(0, 200) || null, chat)
   }
 
   delete(chat: number): void {

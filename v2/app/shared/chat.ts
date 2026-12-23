@@ -103,6 +103,7 @@ export type ChatQuery =
   | { q: 'chat_page'; exchange_id: number }
   // What a total in an answer counts, as it was when asked, drawn as a page.
   | { q: 'chat_time'; exchange_id: number; of: TimeOn }
+  | { q: 'chat_rename'; chat_id: number; title: string }
   | { q: 'chat_delete'; chat_id: number }
 
 export interface ChatResults {
@@ -116,6 +117,7 @@ export interface ChatResults {
   chat_commits: ChatCommit[]
   chat_page: PageView | null
   chat_time: PageView | null
+  chat_rename: null
   chat_delete: null
 }
 
