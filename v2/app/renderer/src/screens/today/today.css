@@ -99,7 +99,6 @@
 .total-row .ms {
   font: var(--label-regular);
   color: var(--text-2);
-  font-variant-numeric: tabular-nums;
 }
 
 /* Month: each recorded day a folder of its longest pieces of work, measured from the reference clip in folder units

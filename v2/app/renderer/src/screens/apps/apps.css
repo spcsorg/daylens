@@ -10,7 +10,6 @@
 
 .apps-total {
   font: var(--section-title);
-  font-variant-numeric: tabular-nums;
   letter-spacing: -0.02em;
   color: var(--text-2);
 }
@@ -89,7 +88,6 @@
 
 .app-time {
   color: var(--text-2);
-  font-variant-numeric: tabular-nums;
 }
 
 .app-strip,
@@ -138,7 +136,6 @@
 
 .app-day-ms {
   color: var(--text-2);
-  font-variant-numeric: tabular-nums;
 }
 
 .app-day-bar {

@@ -28,7 +28,8 @@ ${values(":root[data-theme='dark']")}
 }
 }
 ${styles}
-* { box-sizing: border-box; }
+* { box-sizing: border-box; font-variant-numeric: tabular-nums !important; }
+h1, h2 { font-variant-numeric: proportional-nums !important; }
 body { margin: 0; background: var(--bg-window); -webkit-font-smoothing: antialiased; }
 .pg { max-width: 720px; margin: 0 auto; padding: 56px 24px 72px; }
 .pg h1 { font: var(--page-title); letter-spacing: -0.02em; }
