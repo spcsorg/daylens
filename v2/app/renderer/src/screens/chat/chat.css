@@ -267,19 +267,14 @@
   padding-bottom: 20px;
 }
 
-/* What scrolls under the composer fades out above it. */
+/* What scrolls under the strip above the composer fades out. */
 .chat-main:not([data-empty]) .chat-composer-slot::before {
   content: '';
   position: absolute;
-  inset: -28px 0 auto;
+  inset: -72px 0 auto;
   height: 28px;
   background: linear-gradient(transparent, var(--bg-window));
   pointer-events: none;
-}
-
-/* The strip with the button is 44px high: the fade stays on the conversation. */
-.chat-main .chat-to-end + .chat-composer-slot::before {
-  inset-block-start: -72px;
 }
 
 .chat-composer {
@@ -529,7 +524,7 @@
   gap: 24px;
   max-width: 688px;
   margin: 0 auto;
-  padding: 28px 24px 24px;
+  padding: 28px 24px 4px;
 }
 
 .chat-thread {
@@ -569,14 +564,20 @@
   height: 22px;
 }
 
-/* On a strip of its own between the conversation and the composer, so it never covers an answer. */
-.chat-to-end {
+/* A strip between the conversation and the composer for the button, so it never covers an answer. It is there without
+   the button too: the conversation would shift each time it came or went. */
+.chat-end {
   flex: none;
+  height: 44px;
+  padding-top: 4px;
+}
+
+.chat-to-end {
   display: grid;
   place-items: center;
   width: 32px;
   height: 32px;
-  margin: 4px auto 8px;
+  margin: 0 auto;
   border: 1px solid var(--line-strong);
   border-radius: 50%;
   background: var(--bg-float);

@@ -89,20 +89,22 @@ export function Thread({ onOpenHour }: { onOpenHour: (start: number) => void }) 
           {last?.state === 'answering' ? 'Answering' : last?.state === 'answered' ? last.answer : last && problem(last)}
         </p>
       </div>
-      {below && (
-        <button
-          type="button"
-          className="chat-to-end"
-          title="Scroll to end"
-          aria-label="Scroll to end"
-          onClick={() => {
-            pinned.current = toEnd.current = true
-            scroller.current!.scrollTo({ top: foot(), behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' })
-          }}
-        >
-          <Icon name="chevron-down" size={16} />
-        </button>
-      )}
+      <div className="chat-end">
+        {below && (
+          <button
+            type="button"
+            className="chat-to-end"
+            title="Scroll to end"
+            aria-label="Scroll to end"
+            onClick={() => {
+              pinned.current = toEnd.current = true
+              scroller.current!.scrollTo({ top: foot(), behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' })
+            }}
+          >
+            <Icon name="chevron-down" size={16} />
+          </button>
+        )}
+      </div>
     </>
   )
 }
