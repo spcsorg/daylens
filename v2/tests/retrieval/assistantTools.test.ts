@@ -457,6 +457,26 @@ test('a day in full gives everything its hours give one by one, for a minute or 
   s.close()
 })
 
+test('a full hour says how much it leaves out, and one that leaves out nothing says nothing', () => {
+  const s = setup()
+  const editor = app('com.example.editor', { name: 'Editor' })
+  const at = T0 + 2 * HOUR
+  s.r.feed(line('session', { state: 'unlocked', snapshot: false }, at))
+  // 25 windows for two minutes each, then three for ten seconds.
+  for (let m = 0; m < 50; m++) s.r.feed(focus(editor, `Sketch ${Math.floor(m / 2)} - Editor`, at + m * MIN))
+  for (let i = 0; i < 3; i++) s.r.feed(focus(editor, `Glance ${i} - Editor`, at + 50 * MIN + i * 10_000))
+  s.r.feed(line('session', { state: 'locked', snapshot: false }, at + 50 * MIN + 30_000))
+  s.r.store.flush()
+  s.r.clock.t = T0 + 3 * HOUR
+  const hours = (args: Record<string, unknown>) => (runReadTool('get_day', { date: DATE, ...args }, { ...s.ctx, factsOnly: true }) as { hours: { longest: unknown[]; not_listed?: { items: number; minutes: number } }[] }).hours
+  const [first, busy] = hours({ full: true })
+  assert.equal(first!.not_listed, undefined)
+  assert.equal(busy!.longest.length, 20)
+  assert.deepEqual(busy!.not_listed, { items: 8, minutes: 11 })
+  assert.equal(hours({})[1]!.not_listed, undefined, 'a day not asked for in full only ever gives the longest')
+  s.close()
+})
+
 test('a page known only from browser history is listed without minutes', () => {
   const s = setup()
   const arc = app('company.thebrowser.browser', { name: 'Arc' })
