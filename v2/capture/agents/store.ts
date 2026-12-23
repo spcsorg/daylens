@@ -282,6 +282,13 @@ export const agentHostsMigration: Migration = {
     `),
 }
 
+// Older readers assumed compression never added a turn and required an id on every start.
+const recheckCodexLogs: Migration = {
+  name: 'codex_recheck_logs_v1',
+  up: db => db.exec(`UPDATE agent_sources SET offset = 0, state = NULL WHERE agent = 'codex'
+    AND ((turnless = 1 AND bad_lines > 0) OR (lines = 0 AND path LIKE '%.jsonl.zst'))`),
+}
+
 // When a usage limit resets, as the log says.
 export const agentWaitUntilMigration: Migration = {
   name: 'agent_wait_until_v1',
@@ -471,7 +478,7 @@ export class AgentStore implements GatePolicy {
   constructor(db: Database.Database, now: () => number = Date.now) {
     this.db = db
     this.now = now
-    applyMigrations(db, [agentSessionsMigration, agentSourcesTurnlessMigration, agentDeletedSessionsMigration, agentHostsMigration, agentDeletedSpansMigration, agentDeletedSpansAppMigration, agentDeletedSpansWholeRangeMigration, agentDeletedRecordsMigration, agentCopiesMigration, agentWaitUntilMigration], now)
+    applyMigrations(db, [agentSessionsMigration, agentSourcesTurnlessMigration, agentDeletedSessionsMigration, agentHostsMigration, agentDeletedSpansMigration, agentDeletedSpansAppMigration, agentDeletedSpansWholeRangeMigration, agentDeletedRecordsMigration, agentCopiesMigration, agentWaitUntilMigration, recheckCodexLogs], now)
   }
 
   private stmt(sql: string): Database.Statement {

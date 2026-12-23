@@ -1027,3 +1027,21 @@ test('source capture uses emitted JavaScript for its backfill worker', async () 
     r.store.close()
   }
 })
+
+test('an upgrade revisits Codex logs skipped at compression or read without recognizing turns, once', () => {
+  const r = rig()
+  const db = r.store.database
+  db.prepare("DELETE FROM migrations WHERE name = 'codex_recheck_logs_v1'").run()
+  const insert = db.prepare(`INSERT INTO agent_sources (path, agent, root, offset, size, lines, turnless, bad_lines, updated_wall_ms)
+    VALUES (?, 'codex', '/r', 20, 20, ?, ?, ?, 0)`)
+  insert.run('skipped.jsonl.zst', 0, 0, 0)
+  insert.run('older.jsonl', 5, 1, 1)
+  insert.run('known.jsonl.zst', 5, 0, 0)
+  const upgraded = new AgentStore(db)
+  assert.equal(upgraded.source('skipped.jsonl.zst')!.offset, 0)
+  assert.equal(upgraded.source('older.jsonl')!.offset, 0)
+  assert.equal(upgraded.source('known.jsonl.zst')!.offset, 20)
+  db.prepare('UPDATE agent_sources SET offset = 20').run()
+  assert.equal(new AgentStore(db).source('older.jsonl')!.offset, 20)
+  r.store.close()
+})
