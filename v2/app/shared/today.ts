@@ -1,4 +1,4 @@
-// Today's reads: an open hour, where you left off, the week and the month.
+// Today's reads: an open hour, what Search calls Recent, the week and the month.
 import type { AppTime, Source } from './types.ts'
 
 export interface HourDetail {

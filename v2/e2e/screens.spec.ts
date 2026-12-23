@@ -137,7 +137,7 @@ test('Week: a session is as tall as it was long, and opens where it is', async (
   await screen(window, 'Today')
   await step(window, 'Week', 1)
   const block = main(window).locator('.week-session', { hasText: 'Usage meter for billing' }).first()
-  await expect(block).toHaveAccessibleName('Usage meter for billing, 9 AM – 10:40 AM · 1h 40m')
+  await expect(block).toHaveAccessibleName('Usage meter for billing, 10 AM – 11:40 AM · 1h 40m')
   const { height } = (await block.boundingBox())!
   expect(Math.round((height / 62) * 60)).toBeGreaterThan(95)
   expect(Math.round((height / 62) * 60)).toBeLessThanOrEqual(100)
@@ -198,6 +198,7 @@ for (const f of fixtures.apps)
 
 test('Apps: Search narrows an app’s pages, and says when none match', async ({ window }) => {
   await screen(window, 'Apps')
+  await window.locator('.topbar-today').click()
   await step(window, 'Day', 1)
   const detail = main(window).locator('.app-detail')
   await expect(detail.getByRole('heading', { level: 2 })).toHaveText('Google Chrome')

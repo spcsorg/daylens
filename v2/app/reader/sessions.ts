@@ -32,6 +32,8 @@ interface Hour {
   summary: string | null
   detail: string | null
   edited: boolean
+  // The summary is the person's own.
+  noted: boolean
 }
 
 const active = (xs: readonly Span[]) => xs.reduce((n, x) => n + x.e - x.s, 0)
@@ -136,7 +138,9 @@ function byTopic(s: Stretch): Stretch[] {
   return ends.map((end, i) => stretch(null, s.pieces.filter((x) => x.s < end && x.s >= (ends[i - 1] ?? 0)))).filter((t) => t.pieces.length > 0)
 }
 
-function cut(all: readonly Piece[]): Stretch[] {
+const isNow = (s: Stretch, now: number) => now - endsAt(s) < 5 * MIN
+
+function cut(all: readonly Piece[], now: number): Stretch[] {
   const out: Stretch[] = []
   for (const run of runs(all)) {
     for (const s of stretches(run).flatMap(byTopic)) {
@@ -149,7 +153,7 @@ function cut(all: readonly Piece[]): Stretch[] {
       } else out.push(s)
     }
   }
-  const long = out.filter((s) => s.ms >= PASSING_MS)
+  const long = out.filter((s) => s.ms >= PASSING_MS || isNow(s, now))
   // The first minutes of someone's first day are all there is to show.
   return long.length > 0 ? long : out
 }
@@ -253,7 +257,7 @@ function build(r: Reader, from: number, to: number, projects: Projects): Built {
   const spans = r.spans(from, to)
   const visits = r.visits(from, to)
   const hours = r.writtenHours(from, to, spans, visits)
-  const found = cut(pieces(spans, projects, hours))
+  const found = cut(pieces(spans, projects, hours), r.now())
   const opened: Stretch[] = []
   for (const x of pieces(visits.map((v) => ({ ...v, s: v.t, e: v.t })), projects, hours)) {
     if (found.some((s) => x.s >= startsAt(s) - BREAK_MS && x.s <= endsAt(s) + BREAK_MS)) continue
@@ -278,7 +282,7 @@ function wordsFor(s: Stretch, b: Built): { hour_ms: number | null; title: string
   const own = most.flatMap(({ h, ms }) => (b.hours.get(h)?.title ? [{ h, w: b.hours.get(h)!, ms }] : []))
   if (own.length === 0) return { hour_ms: most[0]?.h ?? null, title: null, summary: null, edited: false }
   const lead = [...own].sort((x, y) => Number(y.w.edited) - Number(x.w.edited) || y.ms - x.ms)[0]!
-  const told = lead.w.edited ? [lead] : [lead, ...own.filter((x) => x !== lead && x.w.title !== lead.w.title).sort((x, y) => y.ms - x.ms).slice(0, 1)].sort((x, y) => x.h - y.h)
+  const told = lead.w.noted ? [lead] : [lead, ...own.filter((x) => x !== lead && x.w.title !== lead.w.title).sort((x, y) => y.ms - x.ms).slice(0, 1)].sort((x, y) => x.h - y.h)
   return { hour_ms: lead.h, title: lead.w.title, summary: told.map((x) => x.w.summary).filter(Boolean).join(' ') || null, edited: lead.w.edited }
 }
 
@@ -323,7 +327,7 @@ function view(b: Built, now: number, paint: (g: Group) => Work): SessionDay {
       start_ms: startsAt(s),
       end_ms: endsAt(s),
       ms,
-      current: now - endsAt(s) < 5 * MIN,
+      current: isNow(s, now),
       title: title ?? plainTitle(s, ordered),
       ...words,
       work: ordered.filter((g, i) => i === 0 || g.ms >= Math.min(10 * MIN, ms / 10)).map(paint),

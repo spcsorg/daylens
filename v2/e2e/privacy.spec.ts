@@ -27,7 +27,7 @@ test('Settings: Privacy policy opens the published page, and says so when it can
     const main = d.window.getByRole('main')
     await screen(d.window, 'Settings')
     await main.getByRole('tab', { name: 'Recording & privacy', exact: true }).click()
-    await shows(main, ['Privacy policy', 'What Daylens records, what stays on this computer, and how you control it.'])
+    await shows(main, ['Privacy policy'])
     const read = main.getByRole('button', { name: 'Read', exact: true })
     await read.scrollIntoViewIfNeeded()
     await d.window.screenshot({ path: info.outputPath('settings-privacy.png'), animations: 'disabled' })

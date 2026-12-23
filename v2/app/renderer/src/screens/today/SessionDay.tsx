@@ -5,7 +5,8 @@ import { useQuery } from '../../lib/api.ts'
 import { duration, longDay, parseKey } from '../../lib/format.ts'
 import { Fade } from '../../ui/Fade.tsx'
 import { hourName, hourOf, hoursShown } from './hoursShown.ts'
-import { PlaceIcon, sessionAt, SessionCard, when } from './SessionCard.tsx'
+import { sessionAt } from './sessionAt.ts'
+import { PlaceIcon, SessionCard, when } from './SessionCard.tsx'
 import type { TodayNav } from './Today.tsx'
 import type { ReactNode } from 'react'
 
@@ -41,7 +42,7 @@ export function SessionDay({ nav, setNav, onAsk, onMark, notice }: { nav: TodayN
           </>
         )}
       </div>
-      {open && <SessionCard key={open.start_ms} s={open} from={from} onClose={() => setNav({ ...nav, openHour: null })} onAsk={onAsk} onMark={onMark} />}
+      {open && <SessionCard key={nav.openHour} s={open} from={from} onClose={() => setNav({ ...nav, openHour: null })} onAsk={onAsk} onMark={onMark} />}
     </div>
   )
 }
