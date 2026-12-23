@@ -61,6 +61,14 @@ test('cleanTitle strips progress indicators', () => {
   for (const [raw, want] of cases) assert.equal(cleanTitle(raw).title, want, raw)
 })
 
+test("a folder in File Explorer keeps its name, and the desktop isn't called Program Manager", () => {
+  const { sink, n } = setup()
+  const explorer = { ...app('C:\\Windows\\explorer.exe'), path: 'C:\\Windows\\explorer.exe' }
+  n.handle(focus(explorer, 'Spring menu', T0))
+  n.handle(focus(explorer, 'Program Manager', T0 + 1000))
+  assert.deepEqual(sink.rows.map((r) => [r.title, r.title_state]), [['Spring menu', 'ok'], [null, 'empty']])
+})
+
 test('an animated terminal title is one observation, not one per frame', () => {
   const { sink, n } = setup()
   const term = app('com.apple.Terminal')

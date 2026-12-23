@@ -9,7 +9,7 @@ public static class Engines
 {
     static readonly string[] ChromiumBrowserLibraries = ["chrome.dll", "msedge.dll", "opera_browser.dll", "chrome_elf.dll"];
 
-    /// <param name="entries">Paths relative to the executable's folder, at most two levels deep; null when it could not be listed.</param>
+    /// <param name="entries">Paths relative to the executable's folder, at most two levels deep; null when it could not be examined.</param>
     public static Engine Classify(IEnumerable<string>? entries)
     {
         if (entries is null) return Engine.Unknown;
@@ -25,35 +25,37 @@ public static class Engines
         return Engine.None;
     }
 
-    public const int ScanLimit = 400;
+    static readonly string[] Markers = ["resources/app.asar", "resources/app", "resources/default_app.asar", "libcef.dll", "browser/omni.ja", .. ChromiumBrowserLibraries];
 
-    /// Names in the folder and one level below, enough for resources/app.asar, version/chrome.dll and browser/omni.ja.
-    /// Any error, or a folder with more entries than the limit, makes the scan uncertain (null): a partial
-    /// listing must never pass for "no engine".
-    public static List<string>? Scan(string dir, int limit = ScanLimit)
+    /// The engine files in the folder and one level below. Each is looked for by name, so a folder with thousands of
+    /// files (Office's) is answered as surely as a small one. Any error makes the scan uncertain (null).
+    public static List<string>? Scan(string dir)
     {
+        if (WindowsOwn(dir, Environment.GetFolderPath(Environment.SpecialFolder.Windows))) return [];
         try
         {
-            var entries = new List<string>();
-            var top = Directory.EnumerateFileSystemEntries(dir).Take(limit + 1).ToList();
-            if (top.Count > limit) return null;
-            foreach (var e in top)
-            {
-                var name = Path.GetFileName(e);
-                entries.Add(name);
-                // Directory.Exists answers false on errors too; asking for the attributes throws instead, so an
-                // entry that cannot be examined makes the scan uncertain rather than hiding what is inside it.
-                if ((File.GetAttributes(e) & FileAttributes.Directory) == 0) continue;
-                var sub = Directory.EnumerateFileSystemEntries(e).Take(limit + 1).ToList();
-                if (sub.Count > limit) return null;
-                foreach (var s in sub) entries.Add(name + "/" + Path.GetFileName(s));
-            }
-            return entries;
+            var found = Markers.Where(m => Exists(Path.Combine(dir, m))).ToList();
+            foreach (var sub in Directory.EnumerateDirectories(dir))
+                found.AddRange(ChromiumBrowserLibraries.Where(m => Exists(Path.Combine(sub, m))).Select(m => Path.GetFileName(sub) + "/" + m));
+            return found;
         }
         catch
         {
             return null;
         }
+    }
+
+    /// Windows' own programs (Notepad, File Explorer) carry no engine, but System32 also holds Edge's web view, which
+    /// would make a browser of every program beside it.
+    public static bool WindowsOwn(string dir, string windows) =>
+        windows != "" && new[] { windows, windows + "\\System32", windows + "\\SysWOW64" }.Contains(dir.TrimEnd('\\'), StringComparer.OrdinalIgnoreCase);
+
+    // File.Exists answers false on errors too; asking for the attributes throws, so a file that cannot be examined
+    // makes the scan uncertain.
+    static bool Exists(string path)
+    {
+        try { File.GetAttributes(path); return true; }
+        catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException) { return false; }
     }
 
     // A package declaring either web scheme is a browser; otherwise its install-folder scan decides.
