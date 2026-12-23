@@ -458,7 +458,7 @@ function detail(r: Reader, startMs: number, endMs: number): SessionDetail {
   }
   const paint = painter([...b.stretches.flatMap(groupsOf), ...b.history.map(visited)], projects)
   const named = (ids: string[]): ProjectName[] => ids.map((id) => ({ name: projectTitle(id), folders: projects.folders(id) }))
-  const project = ({ project: id }: Group) => (id === null ? null : { folders: projects.folders(id), others: named(projects.others(id)), merged: named(projects.merged(id)), joined: projects.folders(id).filter((x) => x !== id).map((x) => ({ name: projectTitle(x), folders: [x] })) })
+  const project = ({ project: id }: Group) => (id === null ? null : { folders: projects.folders(id), others: named(projects.others(id)), merged: named(projects.merged(id)), joined: projects.joined(id).map((x) => ({ name: projectTitle(x), folders: [x] })) })
   if (!s) {
     const h = b.history.find((x) => startsAt(x) <= endMs && endsAt(x) >= startMs)
     if (!h) return { start_ms: startMs, groups: [], edit_id: null }

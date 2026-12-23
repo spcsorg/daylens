@@ -112,27 +112,33 @@ export class Projects {
       if (remote) count(shared, remote, name, n)
       if (short) count(held, short, name, n)
     }
-    const apart = r.projectSplits()
     // A name kept at two addresses says nothing about which of them another folder is.
     const addresses = (name: string) => [...shared.values()].filter((by) => by.has(name)).length
     for (const by of shared.values()) {
-      const only = new Map([...by].filter(([name]) => addresses(name) === 1 && !apart.has(name)))
+      const only = new Map([...by].filter(([name]) => addresses(name) === 1))
       for (const name of only.keys()) this.same.set(name, most(only)!)
     }
     // "larkspur-worktrees" holds larkspur-web's worktrees: a removed one, which can no longer say so, is the one project
     // the others there are, else the one project its name starts. That project then goes by the shorter name the person
     // gave the folder, unless it is another's too.
     const projects = (of: Iterable<string>) => [...new Set([...of].filter((x) => !guessed.has(x)).map((x) => this.same.get(x) ?? x))]
-    for (const short of [...guessed].filter((x) => !apart.has(x)).sort((a, b) => b.length - a.length || (a < b ? -1 : 1))) {
+    for (const short of [...guessed].sort((a, b) => b.length - a.length || (a < b ? -1 : 1))) {
       const beside = projects(held.get(short)!.keys())
       const like = projects([...names.keys()].filter((x) => x.toLowerCase().startsWith(`${short.toLowerCase()}-`)))
       const [id, another] = beside.length ? beside : like
-      if (id === undefined || another !== undefined || apart.has(id)) continue
+      if (id === undefined || another !== undefined) continue
       const goes = like.length === 1 && like[0] === id ? short : id
       for (const x of names.keys()) if ((this.same.get(x) ?? x) === id) this.same.set(x, goes)
       this.same.set(short, goes)
     }
     this.names = names
+    // What the person separated leaves its project, and the rest stays together.
+    const apart = r.projectSplits()
+    for (const id of new Set(this.same.values())) {
+      const all = this.folders(id)
+      const rest = all.filter((x) => !apart.has(x))
+      for (const x of all) this.same.set(x, apart.has(x) ? x : apart.has(id) ? rest[0]! : id)
+    }
     this.merges = r.projectMerges()
     for (const [name, n] of names) this.busy.set(this.id(name), (this.busy.get(this.id(name)) ?? 0) + n)
     for (const [i, [name]] of [...this.busy].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).entries()) this.colors.set(name, PROJECT_COLORS[i % PROJECT_COLORS.length]!)
@@ -161,9 +167,16 @@ export class Projects {
     return id
   }
 
-  /** The folders a project has before any merge, busiest first. A merge is kept under each, so it holds when the name they give changes. */
+  /** The folders a project has before any merge, busiest first, or its name when only an editor or a merge gives it. A merge is kept under each, so it holds when the name they give changes. */
   folders(id: string): string[] {
-    return [...this.names].filter(([x]) => (this.same.get(x) ?? x) === id).sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).map(([x]) => x)
+    const all = [...this.names].filter(([x]) => (this.same.get(x) ?? x) === id).sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).map(([x]) => x)
+    return all.length ? all : [id]
+  }
+
+  /** The folders Daylens joined that the person can separate: of two, separating the other one is enough. */
+  joined(id: string): string[] {
+    const all = this.folders(id)
+    return all.length > 2 ? all : all.filter((x) => x !== id)
   }
 
   /** The busiest projects besides this one, which it could be merged into. */
@@ -173,7 +186,7 @@ export class Projects {
 
   /** What the person merged into this project. */
   merged(name: string): string[] {
-    const all = [...this.merges.keys()].filter((x) => this.names.has(x)).map((x) => this.same.get(x) ?? x)
+    const all = [...this.merges.keys()].filter((x) => this.ids.has(x)).map((x) => this.same.get(x) ?? x)
     return [...new Set(all)].filter((x) => x !== name && this.id(x) === name)
   }
 
