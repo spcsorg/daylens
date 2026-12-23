@@ -1,0 +1,341 @@
+import assert from 'node:assert/strict'
+import path from 'node:path'
+import { test } from 'node:test'
+import { setImmediate as tick } from 'node:timers/promises'
+import type { ChatEvent, Exchange, Pick } from '../../app/shared/chat.ts'
+import { DB_FILE } from '../../capture/store.ts'
+import { AssistantStore } from '../../retrieval/assistantStore.ts'
+import { openings } from '../../retrieval/chatOpening.ts'
+import { Chats, type Outcome, type Turn } from '../../retrieval/chat.ts'
+import { Reader } from '../../retrieval/reader.ts'
+import { diskContains, HOUR, MIN, rig, T0 } from '../storage/support.ts'
+import { day } from './support.ts'
+
+process.env.TZ = 'Etc/GMT+5'
+const DATE = '2026-10-16'
+const CLAUDE: Pick = { harness: 'claude', model: 'opus', effort: 'high' }
+const CODEX: Pick = { harness: 'codex', model: 'gpt-6.3-astra', effort: 'low' }
+const said = (text: string): Outcome => ({ state: 'answered', text })
+
+type Script = (turn: Turn) => Promise<Outcome> | Outcome
+
+function setup(opts: { holdDeletions?: boolean } = {}) {
+  const r = rig(undefined, opts)
+  day(r)
+  r.clock.t = T0 + 2 * HOUR
+  r.storage.writeHour({ start_wall_ms: T0, tz: 'Example/Town', status: 'written', title: 'Invented AI title', summary: 'Invented AI summary.', sources: [{ app_id: 'com.example.editor' }] }, r.storage.hourBasis(T0))
+  r.store.flush()
+  const file = path.join(r.dir, DB_FILE)
+  const reader = Reader.open(file)
+  const store = AssistantStore.open(file, () => r.clock.t)
+  const events: ChatEvent[] = []
+  const turns: (Turn & { harness: string })[] = []
+  let script: Script = () => said('Nothing yet.')
+  let off = false
+  const run = (harness: string) => (turn: Turn) => {
+    turns.push({ ...turn, harness })
+    turn.sending()
+    return Promise.resolve(script(turn))
+  }
+  const chats = new Chats({ reader, store, run: { claude: run('claude'), codex: run('codex') }, off: () => off, emit: (e) => events.push(e), now: () => r.clock.t })
+  const done = async (id: number): Promise<Exchange> => {
+    await chats.settled()
+    return (events.filter((e) => e.e === 'chat_done').map((e) => e.exchange).findLast((x) => x.id === id))!
+  }
+  return {
+    r, reader, store, chats, events, turns, done,
+    answers: (s: Script) => { script = s },
+    setOff: () => { off = true },
+    ask: async (question: string, chat: number | null = null, pick = CLAUDE) => done(chats.ask(chat, question, pick).id),
+    close: async () => {
+      chats.close()
+      await chats.settled()
+      reader.close()
+      store.close()
+      r.close()
+    },
+  }
+}
+
+const readsDay: Script = (t) => {
+  const got = JSON.parse(t.lookup('get_hour', { date: DATE, hour: 1 })) as { sources: { cite: string; title: string }[] }
+  const doc = got.sources.find((x) => x.title === 'Budget review')!
+  t.onText('You went through the budget ')
+  t.onText(`review [${doc.cite}].`)
+  return said(`You went through the budget review [${doc.cite}].`)
+}
+
+test('an answer streams with its lookups, cites what it read and is kept', async () => {
+  const s = setup()
+  s.answers(readsDay)
+  const x = await s.ask('What did I do this morning?')
+  assert.equal(x.state, 'answered')
+  assert.equal(x.answer, 'You went through the budget review [1].')
+  assert.deepEqual(x.sources.map((c) => c.kind === 'page' && [c.kind, c.title, c.url]), [['page', 'Budget review', 'https://docs.example.com/d/budget']])
+  assert.deepEqual(s.events.filter((e) => e.e === 'chat_lookup').map((e) => e.lookup.tool), ['get_day', 'get_hour'])
+  assert.equal(s.events.filter((e) => e.e === 'chat_text').map((e) => e.text).join(''), x.answer)
+  assert.deepEqual(x.lookups.map((l) => l.tool), ['get_day', 'get_hour'])
+  assert.deepEqual(s.events.findLast((e) => e.e === 'chat_text')!.sources, x.sources)
+  assert.deepEqual(s.chats.read(x.chat_id), [x])
+  assert.deepEqual(s.chats.list().map((d) => [d.day, d.chats.map((c) => c.title)]), [[DATE, ['What did I do this morning?']]])
+  assert.deepEqual(s.r.q('SELECT assistant, tool FROM assistant_reads'), ['get_day', 'get_hour'].map((tool) => ({ assistant: 'Chat with Claude Code', tool })))
+  assert.deepEqual(s.r.q('SELECT kind, provider, state FROM ai_sends ORDER BY id DESC LIMIT 1'), [{ kind: 'answer', provider: 'claude-cli', state: 'answered' }])
+  await s.close()
+})
+
+test('what any answer would start with is looked up before the question goes out, and nothing more', () => {
+  const now = Date.parse('2026-10-16T15:00:00-05:00') // a Friday
+  const asks = (q: string) => openings(q, now).map((o) => [o.tool, ...Object.values(o.args)])
+  assert.deepEqual(asks('What did I work on yesterday?'), [['get_day', '2026-10-15']])
+  assert.deepEqual(asks('What shipped this week?'), [['list_days', '2026-10-12', '2026-10-16'], ['get_agent_work', '2026-10-12', '2026-10-16']])
+  assert.deepEqual(asks('How was last week?'), [['list_days', '2026-10-05', '2026-10-11']])
+  assert.deepEqual(asks('What’s stuck?'), [['get_agent_work', '2026-10-10', '2026-10-16']])
+  assert.deepEqual(asks('When did I last work on the pricing memo?'), [['search', 'pricing memo']])
+  assert.deepEqual(asks('Hello?'), [])
+})
+
+test('a citation split across pieces never shows half, and one to nothing read is dropped', async () => {
+  const s = setup()
+  s.answers((t) => {
+    const { cite } = (JSON.parse(t.lookup('get_hour', { date: DATE, hour: 1 })) as { sources: { cite: string }[] }).sources[0]!
+    for (const part of ['Budget [', cite.slice(0, 1), cite.slice(1), '] then', ' [s99] lunch [sic].']) t.onText(part)
+    return said(`Budget [${cite}] then [s99] lunch [sic].`)
+  })
+  const x = await s.ask('What first?')
+  const shown = s.events.filter((e) => e.e === 'chat_text').map((e) => e.text)
+  assert.ok(!shown.some((p) => /\[s?\d*$/.test(p)))
+  assert.equal(shown.join(''), x.answer)
+  assert.equal(x.answer, 'Budget [1] then lunch [sic].')
+  assert.equal(x.sources.length, 1)
+  await s.close()
+})
+
+test('numbers the AI copies from an earlier answer, and an ending cut off mid-citation, never reach the person', async () => {
+  const s = setup()
+  s.answers((t) => {
+    const { cite } = (JSON.parse(t.lookup('get_hour', { date: DATE, hour: 1 })) as { sources: { cite: string }[] }).sources[0]!
+    return said(`\n\nYou finished the memo [1], then lunch [2] [${cite}].`)
+  })
+  const x = await s.ask('What did I do?')
+  assert.deepEqual([x.answer, x.sources.length], ['You finished the memo, then lunch [1].', 1])
+  await s.ask('And then?', x.chat_id)
+  assert.match(s.turns.at(-1)!.message, /then lunch\./)
+  s.answers((t) => new Promise((resolve) => {
+    t.lookup('get_hour', { date: DATE, hour: 1 })
+    t.onText('\n\nYou went through the review [s')
+    t.signal.addEventListener('abort', () => resolve({ state: 'stopped' }))
+  }))
+  const { id } = s.chats.ask(null, 'Again?', CLAUDE)
+  await tick()
+  s.chats.stop(id)
+  assert.equal((await s.done(id)).answer, 'You went through the review')
+  await s.close()
+})
+
+test('an answer asked again the moment it lands can still be stopped', async () => {
+  const s = setup()
+  s.answers(() => said('One.'))
+  const { id, chat_id } = s.chats.ask(null, 'What?', CLAUDE)
+  await s.chats.settled()
+  s.answers((t) => new Promise((resolve) => t.signal.addEventListener('abort', () => resolve({ state: 'stopped' }))))
+  s.chats.retry(id, CLAUDE)
+  await tick()
+  assert.throws(() => s.chats.ask(chat_id, 'Second', CLAUDE), /still being answered/)
+  s.chats.stop(id)
+  assert.equal((await s.done(id)).state, 'stopped')
+  await s.close()
+})
+
+test('only the seven reads are offered, none of Daylens’s own writing is evidence, and a bad call is told why', async () => {
+  const s = setup()
+  let bad = ''
+  let all = ''
+  s.answers((t) => {
+    bad = t.lookup('delete_records', { everything: true })
+    all = ['get_day', 'get_hour', 'list_days', 'search'].map((tool) => t.lookup(tool, tool === 'get_day' ? { date: DATE } : tool === 'get_hour' ? { date: DATE, hour: 1 } : tool === 'search' ? { query: 'Invented' } : { from: DATE, to: DATE })).join()
+    return said('Done.')
+  })
+  await s.ask('Delete everything')
+  assert.deepEqual(s.turns[0]!.tools.map((t) => t.name).sort(), ['get_agent_work', 'get_apps', 'get_day', 'get_hour', 'get_status', 'list_days', 'search'])
+  assert.match(bad, /there is no tool delete_records/)
+  assert.doesNotMatch(all, /Invented AI/)
+  s.r.storage.correct(s.r.storage.hourAt(T0)!.id, 'title', 'Costed the bakery order')
+  await s.ask('And now?')
+  assert.match(all, /Costed the bakery order/)
+  assert.doesNotMatch(all, /Invented AI/)
+  await s.close()
+})
+
+test('a second question carries the conversation to the other AI', async () => {
+  const s = setup()
+  s.answers(() => said('The budget review.'))
+  const first = await s.ask('What took longest?')
+  const second = await s.ask('How long was that?', first.chat_id, CODEX)
+  assert.equal(s.turns[1]!.harness, 'codex')
+  assert.equal(s.turns[1]!.model, 'gpt-6.3-astra')
+  assert.match(s.turns[1]!.message, /What took longest\?[\s\S]*The budget review\.[\s\S]*How long was that\?/)
+  assert.doesNotMatch(s.turns[0]!.message, /earlier/i)
+  assert.equal(second.harness, 'codex')
+  assert.equal(s.chats.read(first.chat_id).length, 2)
+  assert.equal(s.chats.list()[0]!.chats[0]!.title, 'What took longest?')
+  await s.close()
+})
+
+test('the next question can go out the moment an answer lands', async () => {
+  const s = setup()
+  const { chat_id } = s.chats.ask(null, 'First', CLAUDE)
+  while (!s.events.some((e) => e.e === 'chat_done')) await tick()
+  assert.equal(s.chats.ask(chat_id, 'Second', CLAUDE).chat_id, chat_id)
+  await s.chats.settled()
+  await s.close()
+})
+
+test('stopping keeps what was written, and retrying answers the same question again in its place', async () => {
+  const s = setup()
+  s.answers((t) => new Promise((resolve) => {
+    t.onText('You went through')
+    t.signal.addEventListener('abort', () => resolve({ state: 'stopped' }))
+  }))
+  const { id, chat_id } = s.chats.ask(null, 'What did I do?', CLAUDE)
+  assert.throws(() => s.chats.ask(chat_id, 'Again', CLAUDE), /still being answered/)
+  await tick()
+  s.r.clock.t += 5000
+  s.chats.stop(id)
+  const stopped = await s.done(id)
+  assert.deepEqual([stopped.state, stopped.answer, stopped.worked_ms], ['stopped', 'You went through', 5000])
+  s.answers(() => said('The budget.'))
+  const again = await s.done(s.chats.retry(id, CODEX).id)
+  assert.deepEqual([again.id, again.state, again.answer, again.harness, again.asked_ms], [id, 'answered', 'The budget.', 'codex', s.r.clock.t])
+  assert.equal(s.chats.read(chat_id).length, 1)
+  await s.close()
+})
+
+test('a limit, a sign-out and a failure each say so and keep the question', async () => {
+  const s = setup()
+  for (const outcome of [{ state: 'limit', resets_ms: T0 + 5 * HOUR }, { state: 'signed_out' }, { state: 'not_installed' }, { state: 'failed' }] as Outcome[]) {
+    s.answers(() => outcome)
+    const x = await s.ask('What did I do?')
+    assert.equal(x.state, outcome.state)
+    assert.equal(x.resets_ms, outcome.state === 'limit' ? T0 + 5 * HOUR : null)
+    assert.equal(x.answer, null)
+  }
+  s.answers(() => { throw new Error('boom') })
+  assert.equal((await s.ask('And?')).state, 'failed')
+  assert.equal(s.r.q(`SELECT 1 FROM ai_sends WHERE provider = 'claude-cli' AND state = 'failed'`).length, 5)
+  await s.close()
+})
+
+test('with No AI chosen nothing is sent', async () => {
+  const s = setup()
+  s.setOff()
+  assert.equal((await s.ask('What did I do?')).state, 'off')
+  assert.equal(s.turns.length, 0)
+  assert.equal(s.r.q(`SELECT 1 FROM ai_sends WHERE provider = 'claude-cli'`).length, 0)
+  await s.close()
+})
+
+test('a deleted conversation is gone from the disk, and one still being answered is never saved', async () => {
+  const s = setup()
+  s.answers(() => said('Quokka ledger.'))
+  const kept = await s.ask('Keep me')
+  s.answers((t) => new Promise((resolve) => t.signal.addEventListener('abort', () => resolve(said('Zebra ledger.')))))
+  const x = s.chats.ask(null, 'Forget the Zebra?', CLAUDE)
+  await tick()
+  s.chats.delete(x.chat_id)
+  await s.chats.settled()
+  assert.deepEqual(s.chats.read(x.chat_id), [])
+  assert.equal(s.events.filter((e) => e.e === 'chat_done').length, 1)
+  s.chats.delete(kept.chat_id)
+  assert.deepEqual(s.chats.list(), [])
+  assert.deepEqual(s.r.q('SELECT * FROM chat_exchanges'), [])
+  s.store.db.pragma('wal_checkpoint(TRUNCATE)')
+  assert.deepEqual(diskContains(s.r.dir, 'Quokka'), [])
+  assert.deepEqual(diskContains(s.r.dir, 'Zebra'), [])
+  await s.close()
+})
+
+test('deleting history takes the answers that used it, and later ones that built on them', async () => {
+  const s = setup()
+  s.answers(() => said('Hello.'))
+  const other = await s.ask('Hello?')
+  s.answers(readsDay)
+  const first = await s.ask('What did I do this morning?')
+  s.answers(() => said('About ten minutes.'))
+  await s.ask('How long was that?', first.chat_id)
+  s.r.clock.t += 24 * HOUR
+  await s.r.storage.deleteSite('docs.example.com').done
+  assert.deepEqual(s.chats.read(first.chat_id), [])
+  assert.deepEqual(s.chats.list().flatMap((d) => d.chats.map((c) => c.id)), [other.chat_id])
+  await s.r.storage.deleteEverything().done
+  assert.deepEqual(s.chats.list(), [])
+  await s.close()
+})
+
+test('while a deletion is still running, what it covers is neither shown nor sent', async () => {
+  const s = setup({ holdDeletions: true })
+  s.answers(readsDay)
+  const first = await s.ask('What did I do this morning?')
+  s.r.storage.deleteSite('docs.example.com').done.catch(() => {})
+  assert.deepEqual(s.chats.read(first.chat_id), [])
+  assert.deepEqual(s.chats.list(), [])
+  await s.close()
+})
+
+test('a deletion or correction while answering stops the answer and saves none of it', async () => {
+  for (const change of ['delete', 'correct'] as const) {
+    const s = setup()
+    let after = ''
+    s.answers(async (t) => {
+      const out = await readsDay(t)
+      if (change === 'delete') await s.r.storage.deleteRange(T0 + 40 * MIN, T0 + 41 * MIN).done
+      else s.r.storage.correct(s.r.storage.hourAt(T0)!.id, 'title', 'Costed the order')
+      s.r.store.flush()
+      after = t.lookup('get_day', { date: DATE })
+      return out
+    })
+    const id = s.chats.ask(null, 'What did I do?', CLAUDE).id
+    await s.chats.settled()
+    assert.match(after, /changed/)
+    const saved = s.r.q<{ state: string; answer: string | null }>('SELECT state, answer FROM chat_exchanges WHERE id = ?', id)
+    assert.deepEqual(saved, change === 'delete' ? saved.filter((x) => x.answer === null) : [{ state: 'changed', answer: null }])
+    await s.close()
+  }
+})
+
+test('correcting an hour outdates only the answers that looked at it, and they are not carried on', async () => {
+  const s = setup()
+  s.answers(() => said('Hello.'))
+  const other = await s.ask('Hello?')
+  s.answers(readsDay)
+  const first = await s.ask('What did I do this morning?')
+  s.r.storage.correct(s.r.storage.hourAt(T0)!.id, 'title', 'Costed the bakery order')
+  s.r.store.flush()
+  assert.equal(s.chats.read(first.chat_id)[0]!.outdated, true)
+  assert.equal(s.chats.read(other.chat_id)[0]!.outdated, false)
+  s.answers(() => said('Yes.'))
+  await s.ask('Is that right?', first.chat_id)
+  assert.match(s.turns.at(-1)!.message, /What did I do this morning\?/)
+  assert.doesNotMatch(s.turns.at(-1)!.message, /went through the budget/)
+  await s.close()
+})
+
+test('retention takes old conversations with the history', async () => {
+  const s = setup()
+  s.answers(readsDay)
+  await s.ask('What did I do this morning?')
+  s.r.storage.setRetentionDays(7)
+  s.r.clock.t += 9 * 24 * HOUR
+  await s.r.storage.prune()
+  assert.deepEqual(s.r.q('SELECT id FROM chat_exchanges'), [])
+  assert.deepEqual(s.chats.list(), [])
+  await s.close()
+})
+
+test('an answer cut off by quitting comes back as stopped', async () => {
+  const s = setup()
+  s.answers((t) => new Promise((resolve) => t.signal.addEventListener('abort', () => resolve({ state: 'stopped' }))))
+  const { chat_id } = s.chats.ask(null, 'What did I do?', CLAUDE)
+  const next = new Chats({ reader: s.reader, store: s.store, run: { claude: () => Promise.resolve(said('')), codex: () => Promise.resolve(said('')) }, off: () => false, emit: () => {}, now: () => s.r.clock.t })
+  assert.equal(next.read(chat_id)[0]!.state, 'stopped')
+  await s.close()
+})

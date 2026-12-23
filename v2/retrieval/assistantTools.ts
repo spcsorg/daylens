@@ -34,6 +34,8 @@ export interface ToolContext {
   assistant: string
   limits: ToolLimits
   now?: () => number
+  // Leaves out what Daylens's own AI wrote, for Chat: only the record and the person's corrections are evidence.
+  factsOnly?: boolean
 }
 
 /** A call the tool cannot answer as asked: the message goes back to the assistant as it is. */
@@ -96,10 +98,21 @@ const NOT_RUNNING_AFTER_MS = 10 * 60_000
 /** The screens' reads on the same connection and clock, for what the tools show as the screens do. */
 const screens = (ctx: ToolContext) => new ScreenReader(ctx.reader.db, ctx.now)
 
+const TEXT_FIELDS = ['title', 'summary', 'detail', 'outcome', 'suggestion'] as const
+
+/** The hour's text as this assistant may see it: with factsOnly, just the fields the person corrected. */
+function said<T extends HourView>(ctx: ToolContext, h: T): T {
+  if (!ctx.factsOnly || !h.hour) return h
+  const hour = { ...h.hour }
+  for (const f of TEXT_FIELDS) if (!hour.corrected.includes(f)) hour[f] = null
+  if (hour.corrected.length === 0) hour.status = 'facts'
+  return { ...h, hour }
+}
+
 /** Hours in [from, to) as the reader gives them, from the first that starts inside the retention period. */
 function keptHours(ctx: ToolContext, from: number, to: number): HourView[] {
   const cutoff = screens(ctx).cutoff()
-  return ctx.reader.hours(cutoff === null ? from : Math.max(from, cutoff), to).filter((h) => cutoff === null || h.start_wall_ms >= cutoff)
+  return ctx.reader.hours(cutoff === null ? from : Math.max(from, cutoff), to).filter((h) => cutoff === null || h.start_wall_ms >= cutoff).map((h) => said(ctx, h))
 }
 
 /** The app an assistant named, by id or name, among those used in the span. */
@@ -165,6 +178,17 @@ function hourSummary(h: HourView, shown: Shown) {
     recorded_minutes: minutes(h.recorded_ms),
     apps: h.apps.map((a) => ({ name: a.app_name ?? a.app_id, minutes: minutes(a.ms) })),
     gaps: h.gaps.map((g) => ({ reason: g.reason, minutes: minutes(g.ms) })),
+  }
+}
+
+/** What an hour was mostly spent on, with enough to open each, in place of the title Daylens's AI gave it. */
+function longest(h: HourView, most: number, shown: Shown) {
+  return {
+    longest: h.sources.filter((s) => s.ms >= 3 * 60_000).slice(0, most).map((s) => {
+      shown.app(s.app_id)
+      shown.page(s.url)
+      return { kind: s.kind, title: s.kind === 'file' ? s.file : s.title, app: s.app_name ?? s.app_id, url: s.url, minutes: minutes(s.ms), last_seen: localIso(s.last_wall_ms) }
+    }),
   }
 }
 
@@ -235,8 +259,9 @@ export const READ_TOOLS: readonly ReadTool[] = [
     inputSchema: { type: 'object', properties: { from: DATE, to: DATE }, required: ['from', 'to'], additionalProperties: false },
     run(args, ctx, mark) {
       const [from, to] = dateSpan(args, ctx.limits.maxDays)
+      const days_asked = Math.round((to - from) / 86_400_000)
       const shown = new Shown()
-      type Day = { date: string; recorded_ms: number; hours_written: number; hours_facts: number; apps: Map<string, { name: string; ms: number }>; hours: { start: string; title: string }[] }
+      type Day = { date: string; recorded_ms: number; hours_written: number; hours_facts: number; apps: Map<string, { name: string; ms: number }>; hours: { start: string; title: string | null }[] }
       const days = new Map<string, Day>()
       for (const h of keptHours(ctx, from, to)) {
         const date = localDay(h.start_wall_ms)
@@ -253,7 +278,7 @@ export const READ_TOOLS: readonly ReadTool[] = [
         shown.hour(h.hour?.id)
         for (const a of h.apps.slice(0, 3)) shown.app(a.app_id)
         const title = h.hour?.title || h.apps.slice(0, 3).map((a) => a.app_name ?? a.app_id).join(' · ')
-        d.hours.push({ start: localIso(h.start_wall_ms), title })
+        d.hours.push(ctx.factsOnly ? { start: localIso(h.start_wall_ms), title: h.hour?.title ?? null, ...longest(h, days_asked <= 8 ? 3 : 1, shown) } : { start: localIso(h.start_wall_ms), title })
         days.set(date, d)
       }
       const out = [...days.values()].map(({ recorded_ms, apps, ...d }) => {
@@ -275,9 +300,10 @@ export const READ_TOOLS: readonly ReadTool[] = [
       const to = nextDay(from)
       const shown = new Shown()
       const hours = keptHours(ctx, from, to).map((h) => {
-        const longest = h.sources.slice(0, 3)
-        for (const s of longest) shown.page(s.url)
-        return { ...hourSummary(h, shown), longest: longest.map((s) => ({ kind: s.kind, title: s.kind === 'file' ? s.file : s.title, minutes: minutes(s.ms) })) }
+        if (ctx.factsOnly) return { ...hourSummary(h, shown), ...longest(h, 4, shown) }
+        const top = h.sources.slice(0, 3)
+        for (const s of top) shown.page(s.url)
+        return { ...hourSummary(h, shown), longest: top.map((s) => ({ kind: s.kind, title: s.kind === 'file' ? s.file : s.title, minutes: minutes(s.ms) })) }
       })
       shown.logged(ctx, mark, 'get_day', from, to)
       return { date: localDay(from), hours, note: UNTRUSTED }
@@ -306,7 +332,8 @@ export const READ_TOOLS: readonly ReadTool[] = [
         start = d.getTime()
       }
       const cutoff = screens(ctx).cutoff()
-      const h = cutoff !== null && start < cutoff ? null : ctx.reader.hourAt(start)
+      const found = cutoff !== null && start < cutoff ? null : ctx.reader.hourAt(start)
+      const h = found && said(ctx, found)
       const shown = new Shown()
       if (!h) {
         shown.logged(ctx, mark, 'get_hour', start, start + HOUR_MS)
@@ -324,7 +351,7 @@ export const READ_TOOLS: readonly ReadTool[] = [
           return { kind: s.kind, app: s.app_name ?? s.app_id, title: s.title, url: s.url, file: s.file, minutes: minutes(s.ms), first_seen: localIso(s.first_wall_ms), last_seen: localIso(s.last_wall_ms) }
         }),
         agent_work: agentSessions(ctx.reader, h.start_wall_ms, h.end_wall_ms, shown, (ctx.now ?? Date.now)(), cutoff ?? undefined),
-        threads: h.hour ? threadsFor(ctx.reader, h.hour.id) : [],
+        threads: h.hour && !ctx.factsOnly ? threadsFor(ctx.reader, h.hour.id) : [],
         note: UNTRUSTED,
       }
       shown.logged(ctx, mark, 'get_hour', h.start_wall_ms, h.end_wall_ms)
@@ -367,11 +394,12 @@ export const READ_TOOLS: readonly ReadTool[] = [
         pages: r.pages.map(item),
         files: r.files.map(item),
         windows: r.windows.map(item),
-        hours: r.hours.map((h) => {
+        hours: r.hours.filter((h) => !ctx.factsOnly || h.corrected.length > 0).map((h) => {
           shown.hour(h.hour_id)
           first = Math.min(first, h.start_wall_ms)
           last = Math.max(last, h.end_wall_ms)
-          return { hour_id: h.hour_id, start: localIso(h.start_wall_ms), end: localIso(h.end_wall_ms), status: h.status, title: h.title, summary: h.summary, edited_fields: h.corrected, open: openOf(h.open) }
+          const own = (f: (typeof TEXT_FIELDS)[number], text: string | null) => (ctx.factsOnly && !h.corrected.includes(f) ? null : text)
+          return { hour_id: h.hour_id, start: localIso(h.start_wall_ms), end: localIso(h.end_wall_ms), status: h.status, title: own('title', h.title), summary: own('summary', h.summary), edited_fields: h.corrected, open: openOf(h.open) }
         }),
         ...(r.looser ? { looser_matches: 'No entry has every word of the query; these have some of them.' } : {}),
         note: UNTRUSTED,

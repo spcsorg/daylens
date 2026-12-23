@@ -1,10 +1,11 @@
 // What the reader returns to the screens and the actions they send. Times are wall-clock milliseconds; days are local
 // dates (YYYY-MM-DD). Shared by every screen and the shell; each screen's own reads and actions live in its own file.
-import type { AgentsQuery, AgentsResults } from './agents.ts'
+import type { AgentsAction, AgentsQuery, AgentsResults } from './agents.ts'
 import type { AiAction, AskEvent, AskQuery, AskResults } from './ai.ts'
 import type { AppsQuery, AppsResults } from './apps.ts'
 import type { AssistantsAction, AssistantsQuery, AssistantsResults } from './assistants.ts'
 import type { OnboardingAction, WorkMember } from './onboarding.ts'
+import type { ChatEvent, ChatQuery, ChatResults } from './chat.ts'
 import type { SearchQuery, SearchResultsByQuery } from './search.ts'
 import type { SessionsQuery, SessionsResults } from './sessions.ts'
 import type { SettingsAction, SettingsQuery, SettingsResults } from './settings.ts'
@@ -95,12 +96,12 @@ interface CoreResults {
   document: { path: string; app_path: string | null } | null
 }
 
-export type Query = CoreQuery | TodayQuery | SessionsQuery | AppsQuery | AgentsQuery | SearchQuery | SettingsQuery | AskQuery | AssistantsQuery
+export type Query = CoreQuery | TodayQuery | SessionsQuery | AppsQuery | AgentsQuery | SearchQuery | SettingsQuery | AskQuery | ChatQuery | AssistantsQuery
 
-export interface QueryResult extends CoreResults, TodayResults, SessionsResults, AppsResults, AgentsResults, SearchResultsByQuery, SettingsResults, AskResults, AssistantsResults {}
+export interface QueryResult extends CoreResults, TodayResults, SessionsResults, AppsResults, AgentsResults, SearchResultsByQuery, SettingsResults, AskResults, ChatResults, AssistantsResults {}
 
 // Changes the reader announces so screens refetch: activity (new observations), or a shared-state change.
-export type ReaderEvent = { e: 'changed'; kinds: string[] } | { e: 'activity' } | AskEvent
+export type ReaderEvent = { e: 'changed'; kinds: string[] } | { e: 'activity' } | AskEvent | ChatEvent
 
 export type DeleteWhat =
   | { kind: 'last'; ms: number }
@@ -122,7 +123,7 @@ type CoreAction =
   | { a: 'restart_capture' }
   | { a: 'bench'; marks: Record<string, number> }
 
-export type Action = CoreAction | SettingsAction | OnboardingAction | AiAction | AssistantsAction | TodayAction
+export type Action = CoreAction | SettingsAction | OnboardingAction | AiAction | AssistantsAction | TodayAction | AgentsAction
 
 export interface WorkSyncStatus {
   state: 'syncing' | 'offline' | 'synced' | 'denied'

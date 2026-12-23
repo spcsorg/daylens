@@ -4,7 +4,7 @@ import { projectName } from '../../capture/agents/project.ts'
 import { agentName, changesAt, clientName, pickupNote, sessionStates, type SessionState } from '../../retrieval/agentStatus.ts'
 import { sessionCommits, type Shipped } from '../../retrieval/commits.ts'
 import type { AgentSessionWork } from '../../retrieval/reader.ts'
-import type { AgentSessionRow, AgentsResults } from '../shared/agents.ts'
+import type { AgentSessionRow, AgentsQuery, AgentsResults } from '../shared/agents.ts'
 import { dateOf, startOf, type Handlers, type Sources } from './queries.ts'
 
 const DAY_MS = 86_400_000
@@ -20,7 +20,13 @@ function sessions({ record, finder }: Sources, now: number): { s: AgentSessionWo
     .filter(({ s, st }) => s.origin === 'interactive' && (st.status !== 'finished' || st.last_activity_wall_ms >= today))
 }
 
-export const agents: Handlers<{ q: 'agents' }> = {
+export const agents: Handlers<Extract<AgentsQuery, { q: 'agents' | 'agent_resume' }>> = {
+  agent_resume: ({ record, finder }, q) => {
+    const now = record.now()
+    const work = finder.agentWork(record.cutoff() ?? 0, now) ?? []
+    const s = work.find((w) => w.session_id === q.session_id && agentName(w.agent) === q.agent)
+    return s ? { session_id: s.root_session_id, dir: s.project_dir, note: pickupNote(s, sessionStates(work, now).get(s)!, now) } : null
+  },
   agents: (src) => {
     const now = src.record.now()
     const midnight = startOf(dateOf(now), 1)

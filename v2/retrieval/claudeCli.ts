@@ -17,7 +17,7 @@ export function claudeCli(opts: Options, launch?: Launch): AskModel {
   return askModel('Claude Code', 'claude-cli', opts.model, claudeClient(opts, launch))
 }
 
-function failure(result: unknown, code?: string): string {
+export function failure(result: unknown, code?: string): string {
   const message = typeof result === 'string' ? result : ''
   if (code === 'authentication_failed' || /not (?:logged|signed) in|please run (?:claude auth login|\/login)|authentication (?:failed|required)|invalid api key/i.test(message)) return 'Claude Code signed out'
   if (code === 'rate_limit' || /usage limit|you.ve hit your (?:session |weekly |plan |claude )?limit/i.test(message)) {

@@ -34,6 +34,20 @@ test('Settings › AI lists what was sent to AI, newest first, with the hour or 
   r.close()
 })
 
+test('a question sent from Chat is shown until its conversation is deleted, and a later one never takes its place', () => {
+  const r = rig()
+  const ask = (question: string) => {
+    const chat = r.storage.db.prepare('INSERT INTO chats DEFAULT VALUES').run().lastInsertRowid
+    return r.storage.db.prepare(`INSERT INTO chat_exchanges (chat_id, question, asked_wall_ms, harness, model) VALUES (?, ?, ?, 'claude', 'opus')`).run(chat, question, r.clock.t).lastInsertRowid
+  }
+  r.storage.recordSend({ kind: 'answer', provider: 'claude-cli', ref: `chat:${ask('An invented question')}` })
+  assert.deepEqual(sentToAi(r).map((s) => s.question), ['An invented question'])
+  r.storage.db.prepare('DELETE FROM chats').run()
+  ask('An invented later question')
+  assert.deepEqual(sentToAi(r).map((s) => s.question), [null])
+  r.close()
+})
+
 test('a send that provably never left the computer is not listed', () => {
   const r = rig()
   r.storage.settleSend(r.storage.recordSend({ kind: 'hour', provider: 'anthropic', ref: `hour:${T0}` }), 'unsent')
