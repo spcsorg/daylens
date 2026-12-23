@@ -55,8 +55,8 @@
     "expect": ["1 PM – 2 PM · 1h", "You sent Harbor Studio invoice 1042, then went back to the spring pricing memo."]
   },
   "apps": [
-    { "name": "yesterday", "scope": "Day", "back": 1, "title": "Monday, 3 March", "total": "8h", "expect": ["Google Chrome", "Notion", "Zoom", "Q2 budget", "Spring pricing memo"] },
-    { "name": "last week", "scope": "Week", "back": 1, "title": "24 February – 2 March", "total": "37h", "expect": ["Google Chrome", "Cursor", "Spotify", "Riverside loop"] }
+    { "name": "yesterday", "scope": "Day", "back": 1, "title": "Monday, 3 March", "total": "8h", "expect": ["Notion", "Google Sheets", "Zoom", "Google Docs", "Weekly notes"] },
+    { "name": "last week", "scope": "Week", "back": 1, "title": "24 February – 2 March", "total": "37h", "expect": ["Cursor", "Stripe Docs", "Spotify", "Trailmap", "usage-meter.ts"] }
   ],
   "ask": [
     { "question": "What did I do this morning?", "expect": ["Hacker News and Stripe’s pricing docs", "Weather and Quillmate’s plans", "Answered the Thursday review notes", "Spring pricing memo and Q2 numbers", "Design sync, then the pricing page"] },

@@ -6,7 +6,7 @@ import { useQuery } from '../../lib/api.ts'
 import { duration, longDay, shortDay } from '../../lib/format.ts'
 import { IconButton } from '../../ui/controls.tsx'
 import { Fade } from '../../ui/Fade.tsx'
-import { AppIcon, OtherIcon, SiteIcon } from '../../ui/records.tsx'
+import { PlaceIcon } from '../../ui/records.tsx'
 import { axisMarks, splitTiles } from './appTiles.ts'
 import './time-by-app.css'
 
@@ -17,11 +17,6 @@ const PLOT = 199
 const FOOT = 40
 
 const named = (a: MonthPlace) => `${a.name}, ${duration(a.ms)}`
-
-function PlaceIcon({ place, size }: { place: MonthPlace; size?: number }) {
-  if (place.app_id) return <AppIcon id={place.app_id} name={place.name} size={size} />
-  return place.site ? <SiteIcon site={place.site} size={size} /> : <OtherIcon size={size} />
-}
 
 export function TimeByApp({ view, onDay }: { view: MonthView; onDay: (date: string) => void }) {
   const [open, setOpen] = useState<string | null>(null)
