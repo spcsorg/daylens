@@ -234,11 +234,14 @@ function plainTitle(s: Stretch, groups: readonly Group[]): string {
   return [...new Set(placesOf(s).map((p) => (p.site ? siteTitle(p.site) : p.app.name)))].slice(0, 2).join(' and ') || groups[0]!.name
 }
 
+/** Time in a browser with nothing saying on which page. */
+const unnamed = (x: Piece) => x.site === null && isBrowser(x.app_name)
+
 /** The sites and apps a session was spent in. A browser is only where the pages were, so it is none of them. */
 function placesOf(s: Stretch): Place[] {
   const by = new Map<string, { place: Place; ms: number }>()
   for (const x of s.pieces) {
-    if (x.site === null && isBrowser(x.app_name)) continue
+    if (unnamed(x)) continue
     const p = by.get(thing(x))
     if (p) p.ms += x.e - x.s
     else by.set(thing(x), { place: { app: { id: x.app_id, name: x.app_name }, site: x.site }, ms: x.e - x.s })
@@ -461,11 +464,13 @@ function detail(r: Reader, startMs: number, endMs: number): SessionDetail {
     return { start_ms: startMs, groups: [{ ...v.work[0]!, items: items(r.visitSources(r.visits(startsAt(h), endsAt(h) + 1))) }], edit_id: v.hour_ms === null ? null : r.editOf(v.hour_ms) }
   }
   const { hour_ms } = wordsFor(s, b)
+  // Opened, history says, while nothing said which page was in front: it may have been a private window, so they get no time.
+  const opened = r.visits(startsAt(s), endsAt(s) + 1).filter((v) => !s.pieces.some((x) => x.url !== null && x.s <= v.t && v.t <= x.e))
   return {
     start_ms: startMs,
     groups: groupsOf(s).map((g) => {
       const mine = s.pieces.filter((x) => belongs(s, x).key === g.key)
-      return { ...paint(g), items: items(r.sources(mine, mine)) }
+      return { ...paint(g), items: items([...r.sources(mine, mine), ...r.visitSources(opened.filter((v) => mine.some((x) => unnamed(x) && x.app_id === v.app_id)))]) }
     }),
     edit_id: hour_ms === null ? null : r.editOf(hour_ms),
   }

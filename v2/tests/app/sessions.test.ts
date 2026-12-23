@@ -405,13 +405,13 @@ test('an open session lists its windows and pages under the work they were for',
 
 const browsed = (r: Rig, m: number, url: string, title: string) => r.store.insertObservation({ ...page(T0 + m * MIN, url, title), source: 'browser_history', kind: 'visit' })
 
-test('time in a browser that names no page is its sites’, and the browser never leads', async () => {
+const items = (r: Rig) => read(r, (reader) => dayOf(reader).sessions.flatMap((s) => detailOf(reader, s).groups.flatMap((g) => g.items)).map((x) => [x.label, Math.round(x.ms / MIN)]))
+
+test('time in a browser goes to the sites it was on, several pages of one together, and the browser never leads', async () => {
   resetSeq()
   const r = rig()
   work(r, 9 * H, [[chrome, '', 60]])
-  browsed(r, 9 * H + 32, 'https://resend.com/domains', 'Domains · Resend')
-  browsed(r, 9 * H + 38, 'https://resend.com/emails', 'Emails · Resend')
-  browsed(r, 9 * H + 42, 'https://www.youtube.com/watch?v=1', 'Scoring a loaf - YouTube')
+  for (const [m, url, title] of [[32, 'https://resend.com/domains', 'Domains · Resend'], [38, 'https://resend.com/emails', 'Emails · Resend'], [42, 'https://www.youtube.com/watch?v=1', 'Scoring a loaf - YouTube']] as const) r.store.insertObservation(page(T0 + (9 * H + m) * MIN, url, title))
   r.clock.t = T0 + 16 * HOUR
   const [s, groups] = await read(r, (reader) => {
     const s = dayOf(reader).sessions[0]!
@@ -420,10 +420,7 @@ test('time in a browser that names no page is its sites’, and the browser neve
   // The browser's own 32 minutes are the longest.
   assert.deepEqual([s.title, s.places.map((p) => p.site)], ['Scoring a loaf', ['youtube.com', 'resend.com']])
   const rows = groups.flatMap((g) => g.items).map((x) => [x.label, Math.round(x.ms / MIN), x.pages.map((p) => [p.label, Math.round(p.ms / MIN)])])
-  assert.deepEqual(rows.find(([name]) => name === 'Resend'), ['Resend', 10, [['Domains', 6], ['Emails', 4]]])
-  assert.deepEqual(rows.find(([name]) => name === 'Scoring a loaf'), ['Scoring a loaf', 18, []])
-  assert.deepEqual(rows.find(([name]) => name === 'Other pages'), ['Other pages', 32, []])
-  assert.equal(rows.some(([name]) => name === 'Chrome'), false)
+  assert.deepEqual(rows, [['Resend', 10, [['Domains', 6], ['Emails', 4]]], ['Other pages', 32, []], ['Scoring a loaf', 18, []]])
   r.close()
 })
 
@@ -432,7 +429,7 @@ test('pages nothing names come last, count in the total, and are never called by
   const r = rig()
   work(r, 9 * H, [[chrome, '', 40]])
   work(r, 12 * H, [[chrome, '', 40]])
-  for (let i = 0; i < 14; i++) browsed(r, 12 * H + 20 + i, `https://shop${i}.example/`, `Shop ${i}`)
+  for (let i = 0; i < 14; i++) r.store.insertObservation(page(T0 + (12 * H + 20 + i) * MIN, `https://shop${i}.example/`, `Shop ${i}`))
   r.clock.t = T0 + 16 * HOUR
   const [day, groups, month] = await read(r, (reader) => {
     const day = dayOf(reader)
@@ -448,7 +445,7 @@ test('pages nothing names come last, count in the total, and are never called by
   r.close()
 })
 
-test('a page keeps to the window it was opened in, so a private window’s time is never given to it', async () => {
+test('a page known only from history is listed with no time, whichever window was in front when it opened', async () => {
   resetSeq()
   const r = rig()
   const front = (from: number, minutes: number, window: string) => {
@@ -457,29 +454,29 @@ test('a page keeps to the window it was opened in, so a private window’s time 
   r.feed(line('power', { state: 'resume_user' }, T0 + 9 * H * MIN))
   front(9 * H, 10, 'w1')
   front(9 * H + 10, 20, 'private')
-  front(9 * H + 30, 5, 'w1')
-  r.feed(line('power', { state: 'sleep' }, T0 + (9 * H + 35) * MIN))
+  r.feed(line('power', { state: 'sleep' }, T0 + (9 * H + 30) * MIN))
   browsed(r, 9 * H + 1, 'https://mill.example/prices', 'Flour prices')
+  // It reloads itself behind the private window.
+  browsed(r, 9 * H + 15, 'https://mill.example/prices', 'Flour prices')
   r.clock.t = T0 + 16 * HOUR
-  const groups = await read(r, (reader) => detailOf(reader, dayOf(reader).sessions[0]!).groups)
-  // The visit holds for half an hour from 9:01.
-  assert.deepEqual(groups.flatMap((g) => g.items).map((x) => [x.label, Math.round(x.ms / MIN)]), [['Flour prices', 10], ['Other pages', 25]])
+  assert.deepEqual(await items(r), [['Flour prices', 0], ['Other pages', 30]])
   r.close()
 })
 
-test('the time a removed site had is never given to the page before it', async () => {
+test('a site removed or left out gives none of its time to another page, and takes none from the pages before it', async () => {
   resetSeq()
   const r = rig()
   work(r, 9 * H, [[chrome, '', 30]])
-  browsed(r, 9 * H, 'https://mill.example/prices', 'Flour prices')
-  browsed(r, 9 * H + 5, 'https://ovens.example/', 'Ovens')
+  r.store.insertObservation(page(T0 + 9 * HOUR, 'https://mill.example/prices', 'Flour prices'))
+  work(r, 12 * H, [[chrome, '', 30]])
+  browsed(r, 12 * H, 'https://mill.example/prices', 'Flour prices')
+  browsed(r, 12 * H + 5, 'https://ovens.example/', 'Ovens')
+  r.storage.addExclusion({ match: 'site', value: 'bank.example', label: 'bank.example' })
+  browsed(r, 12 * H + 20, 'https://bank.example/', 'Bank')
   r.clock.t = T0 + 16 * HOUR
-  const names = () => read(r, (reader) => detailOf(reader, dayOf(reader).sessions[0]!).groups.flatMap((g) => g.items).map((x) => [x.label, Math.round(x.ms / MIN)]))
-  assert.deepEqual(await names(), [['Ovens', 25], ['Flour prices', 5]])
-  r.storage.deleteSite('ovens.example', { from_wall_ms: T0, to_wall_ms: T0 + 24 * HOUR })
-  assert.deepEqual(await names(), [['Other pages', 30]])
-  await r.storage.deletionsSettled()
-  assert.deepEqual(await names(), [['Other pages', 30]])
+  assert.deepEqual(await items(r), [['Flour prices', 30], ['Flour prices', 0], ['Ovens', 0], ['Other pages', 30]])
+  await r.storage.deleteSite('ovens.example').done
+  assert.deepEqual(await items(r), [['Flour prices', 30], ['Flour prices', 0], ['Other pages', 30]])
   r.close()
 })
 
@@ -495,8 +492,8 @@ test('a page every site has gives a session its site’s name', async () => {
   const r = rig()
   work(r, 9 * H, [[chrome, '', 20]])
   work(r, 12 * H, [[chrome, '', 20]])
-  browsed(r, 9 * H, 'https://x.com/home', 'Home / X')
-  browsed(r, 12 * H, 'https://mail.google.com/mail/u/0/#inbox', 'Inbox (3) - baker@example.com - Gmail')
+  r.store.insertObservation(page(T0 + 9 * HOUR, 'https://x.com/home', 'Home / X'))
+  r.store.insertObservation(page(T0 + 12 * HOUR, 'https://mail.google.com/mail/u/0/#inbox', 'Inbox (3) - baker@example.com - Gmail'))
   r.clock.t = T0 + 16 * HOUR
   assert.deepEqual((await read(r, dayOf)).sessions.map((s) => s.title), ['X', 'Gmail'])
   r.close()
