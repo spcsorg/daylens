@@ -298,13 +298,31 @@
   background: var(--project);
 }
 
-.session-inside h3 {
+.work-heading {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  height: 28px;
+  font: var(--label);
+}
+
+.work-heading h3 {
   display: flex;
   align-items: center;
   gap: var(--space-8);
-  height: 28px;
   margin: 0;
-  font: var(--label);
+  font: inherit;
+}
+
+.session-inside .work-heading .source-more {
+  width: auto;
+  padding: 0;
+  overflow: visible;
+}
+
+.work-heading:hover .source-more,
+.work-heading.menu-open .source-more {
+  opacity: 1;
 }
 
 .session-inside .source-row {
@@ -341,6 +359,10 @@
   position-area: bottom span-left;
   position-try-fallbacks: flip-block;
   margin: 4px 0;
+}
+
+.session-inside .work-heading .popover {
+  position-area: bottom span-right;
 }
 
 .source-text.line {

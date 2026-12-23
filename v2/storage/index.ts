@@ -54,6 +54,12 @@ export function nextLocalMidnight(nowMs: number): number {
   return d.getTime()
 }
 
+// Both projects by all the folders they had when the person merged them.
+export interface ProjectMerge {
+  from: string[]
+  into: string[]
+}
+
 export interface UsageEntry {
   kind: 'answer' | 'hour'
   provider: string
@@ -527,7 +533,11 @@ export class Storage {
             planAgentDeletion(this.db, id, t.kind === 'range' ? null : t.app_id, t.from_wall_ms ?? Number.MIN_SAFE_INTEGER, t.to_wall_ms ?? Number.MAX_SAFE_INTEGER)
           }
           planDeletion(this.db, id, t)
-          if (everything) planAfter(this.db, id, t.to_wall_ms!)
+          if (everything) {
+            this.putSetting('project_merges', [])
+            this.putSetting('project_splits', [])
+            planAfter(this.db, id, t.to_wall_ms!)
+          }
           return id
         },
         () => {
@@ -1158,6 +1168,19 @@ export class Storage {
     this.db
       .prepare('INSERT INTO settings (key, value, updated_wall_ms) VALUES (?, ?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_wall_ms = excluded.updated_wall_ms')
       .run(key, JSON.stringify(value), this.now())
+  }
+
+  /** Keeps a folder a project of its own, whatever Daylens would join it to. */
+  splitProject(folder: string, apart: boolean): void {
+    const rest = (this.getSetting<string[]>('project_splits') ?? []).filter((x) => x !== folder)
+    this.setSetting('project_splits', apart ? [...rest, folder] : rest)
+  }
+
+  /** Counts one project, by its folders, as part of another from now on; null makes it its own again. */
+  mergeProject(from: string[], into: string[] | null): void {
+    // Each merge goes whole, with the folders that have left the record since. The last one asked for wins over one the other way.
+    const rest = (this.getSetting<ProjectMerge[]>('project_merges') ?? []).filter((m) => ![...from, ...(into ?? [])].some((x) => m.from.includes(x)))
+    this.setSetting('project_merges', into === null ? rest : [...rest, { from, into }])
   }
 
   setAiChoice(choice: { provider: 'off' | string; model?: string | null }): void {

@@ -555,7 +555,7 @@ test('Agents lists the sessions that need the person first, with their commits a
     await bar(d).getByRole('button', { name: /^Agents/ }).click()
     await expect(main(d).getByRole('region', { name: 'Needs you' }).getByRole('button')).toHaveText([/^Usage meter roundingLimit resets at 6:40 PM$/, /^Pricing tiers copyWaiting since 5:22 PM$/, /^Checkout testsQuiet since 4:45 PM$/])
     await expect(main(d).getByRole('region', { name: 'Working' }).getByRole('button')).toHaveText([/^Annual discountActive now$/])
-    await expect(main(d).getByRole('region', { name: 'Finished' }).getByRole('button')).toHaveText([/^larkspur-webFinished at 11:50 AM$/])
+    await expect(main(d).getByRole('region', { name: 'Finished' }).getByRole('button')).toHaveText([/^Larkspur webFinished at 11:50 AM$/])
     await expect(main(d).getByRole('heading', { level: 1 })).toHaveText('Usage meter rounding')
     await expect(main(d).getByRole('list', { name: 'Commits' }).getByRole('listitem')).toHaveText([/^Test rounding at each tier boundary3 PM$/, /^Round usage meter totals to the cent2:20 PM$/])
     await d.window.screenshot({ path: info.outputPath('chat-agents.png'), animations: 'disabled' })

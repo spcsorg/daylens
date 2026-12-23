@@ -5,6 +5,7 @@ import { MAX_INTERVAL_MS, siteOf } from '../../storage/derive.ts'
 import { isSystemWindow } from '../../capture/defaults.ts'
 import { presenceFromCapture, presenceTimeline } from '../../capture/agents/attribution.ts'
 import { readHour } from '../../storage/hours.ts'
+import type { ProjectMerge } from '../../storage/index.ts'
 import type { Reader as Finder } from '../../retrieval/reader.ts'
 import { DAY_MS, pendingTombstones, tombstoneMatches, type Tombstone } from '../../storage/rules.ts'
 import { STATUS_KEY } from '../../capture/history.ts'
@@ -323,6 +324,18 @@ export class Reader {
     } catch {
       return []
     }
+  }
+
+  /** The folders of projects the person merged, each with the folders of the one it went into. */
+  projectMerges(): ReadonlyMap<string, string[]> {
+    const row = this.db.prepare(`SELECT value FROM settings WHERE key = 'project_merges'`).get() as { value: string } | undefined
+    return new Map((JSON.parse(row?.value ?? '[]') as ProjectMerge[]).flatMap((m) => m.from.map((x) => [x, m.into])))
+  }
+
+  /** The folders the person separated from the project Daylens had joined them to. */
+  projectSplits(): ReadonlySet<string> {
+    const row = this.db.prepare(`SELECT value FROM settings WHERE key = 'project_splits'`).get() as { value: string } | undefined
+    return new Set(JSON.parse(row?.value ?? '[]') as string[])
   }
 
   /** Where the person's own agent sessions were working when they sent each prompt, in time order. */

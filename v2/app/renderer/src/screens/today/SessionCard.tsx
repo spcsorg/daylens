@@ -2,12 +2,15 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { OTHER_PAGES } from '../../../../shared/sites.ts'
-import type { Place, SessionItem, SessionView, Work } from '../../../../shared/sessions.ts'
-import { useQuery } from '../../lib/api.ts'
+import type { TodayAction } from '../../../../shared/today.ts'
+import type { Place, ProjectName, SessionItem, SessionView, WorkDetail } from '../../../../shared/sessions.ts'
+import { act, useQuery } from '../../lib/api.ts'
 import { clock, dateKey, duration, longDay, span } from '../../lib/format.ts'
 import { Button, IconButton } from '../../ui/controls.tsx'
 import { Icon } from '../../ui/Icon.tsx'
+import { Popover, useToast } from '../../ui/overlays.tsx'
 import { AppIcon, OpensTo, OtherIcon, SiteIcon, SourceRow } from '../../ui/records.tsx'
+import { errorText } from '../../ui/status.tsx'
 import { HourEditor, useHourEdit } from './HourEditor.tsx'
 import { sessionAt } from './sessionAt.ts'
 import './sessions.css'
@@ -48,6 +51,59 @@ function Item({ x, date }: { x: SessionItem; date: string }) {
         <SourceRow key={`${p.url ?? ''}|${p.title}`} s={p} date={date} icon={null} title={p.label} where={null} line />
       ))}
     </OpensTo>
+  )
+}
+
+/** What a group was for, and for a project the menu that merges it with another. */
+function WorkHeading({ g }: { g: WorkDetail }) {
+  const [menu, setMenu] = useState(false)
+  const toast = useToast()
+  const change = async (a: TodayAction, done: string, undo?: () => void) => {
+    setMenu(false)
+    const r = await act(a)
+    if (!r.ok) return toast({ text: errorText(r.error), error: true })
+    toast({ text: done, action: undo && { label: 'Undo', run: undo } })
+  }
+  const apart = (p: ProjectName) => `${p.name} is its own project`
+  const merge = (from: ProjectName, into: ProjectName, undo?: () => void): Promise<void> =>
+    change({ a: 'merge_project', from: from.folders, into: into.folders }, `${from.name} is now part of ${into.name}`, undo)
+  const separate = (p: ProjectName, undo?: () => void): Promise<void> => change({ a: 'merge_project', from: p.folders, into: null }, apart(p), undo)
+  const split = (p: ProjectName): Promise<void> =>
+    change({ a: 'split_project', folder: p.folders[0]!, apart: true }, apart(p), () => void change({ a: 'split_project', folder: p.folders[0]!, apart: false }, `${p.name} is part of ${g.name}`))
+  const { folders, others, merged, joined } = g.project ?? { folders: [], others: [], merged: [], joined: [] }
+  const mine = { name: g.name, folders }
+  return (
+    <div className={`work-heading${menu ? ' menu-open' : ''}`}>
+      <h3>
+        <span className="project-dot" />
+        {g.name}
+      </h3>
+      {others.length + merged.length + joined.length > 0 && (
+        <div className="source-more">
+          <IconButton icon="more" label={`More for ${g.name}`} onClick={() => setMenu((m) => !m)} />
+          <Popover open={menu} onClose={() => setMenu(false)}>
+            {others.map((p) => (
+              <button key={p.name} type="button" className="menu-item" onClick={() => void merge(mine, p, () => void separate(mine))}>
+                Merge into {p.name}
+              </button>
+            ))}
+            {merged.length + joined.length > 0 && others.length > 0 && <div className="menu-sep" />}
+            {merged.map((p) => (
+              <button key={p.name} type="button" className="menu-item" onClick={() => void separate(p, () => void merge(p, mine))}>
+                Separate {p.name}
+              </button>
+            ))}
+            {joined.map((p) => (
+              <button key={p.name} type="button" className="menu-item" onClick={() => void split(p)}>
+                Separate {p.name}
+              </button>
+            ))}
+          </Popover>
+        </div>
+      )}
+      <span className="grow" />
+      {g.ms > 0 && duration(g.ms)}
+    </div>
   )
 }
 
@@ -137,8 +193,6 @@ export function SessionCard({ s, from, onClose, onAsk, onMark }: Props & { s: Se
   })
 
   if (!ready) return null
-  // The opener's colours, so the card and what it grew from always match.
-  const color = (w: Work) => s.work.find((x) => x.key === w.key)?.color ?? w.color
   const groups = (data?.groups ?? []).filter((g) => g.items.length > 0)
   const date = dateKey(new Date(s.start_ms))
   const ask = () => {
@@ -164,17 +218,13 @@ export function SessionCard({ s, from, onClose, onAsk, onMark }: Props & { s: Se
             {s.ms !== null && groups.length > 1 && (
               <div className="session-split" aria-hidden="true">
                 {groups.map((g) => (
-                  <span key={g.key} data-project={color(g)} style={{ flexGrow: g.ms }} />
+                  <span key={g.key} data-project={g.color} style={{ flexGrow: g.ms }} />
                 ))}
               </div>
             )}
             {groups.map((g) => (
-              <section key={g.key} data-project={color(g)}>
-                <h3>
-                  <span className="project-dot" />
-                  <span className="grow">{g.name}</span>
-                  {g.ms > 0 && duration(g.ms)}
-                </h3>
+              <section key={g.key} data-project={g.color}>
+                <WorkHeading g={g} />
                 {g.items.map((x) => (
                   <Item key={`${x.app.id}|${x.url ?? ''}|${x.title}`} x={x} date={date} />
                 ))}

@@ -1,6 +1,6 @@
 // Sessions: a day's record cut where the person stopped or turned to other work, not at the clock's hours.
 import { OTHER_PAGES, siteKey, siteName } from '../shared/sites.ts'
-import type { Place, SessionDay, SessionDetail, SessionItem, SessionsQuery, SessionView, WeekSessions, Work } from '../shared/sessions.ts'
+import type { Place, ProjectName, SessionDay, SessionDetail, SessionItem, SessionsQuery, SessionView, WeekSessions, Work } from '../shared/sessions.ts'
 import type { Source } from '../shared/types.ts'
 import { HOUR_MS, dateOf, startOf, type Handlers, type Reader, type Span } from './queries.ts'
 import { outside, summaryFor, titleFor } from './sessionWords.ts'
@@ -183,25 +183,8 @@ function groupsOf(s: Stretch): Group[] {
   return [...by.values()].sort((a, b) => b.ms - a.ms)
 }
 
-/** Colours for one screen: each keeps its own, unless something with more time has it already. */
-function painter(groups: readonly Group[], projects: Projects): (g: Group) => Work {
-  const total = new Map<string, Group>()
-  for (const g of groups) {
-    const t = total.get(g.key)
-    if (t) t.ms += g.ms
-    else total.set(g.key, { ...g })
-  }
-  const colors = new Map<string, number>()
-  const used = new Set<number>()
-  for (const g of [...total.values()].sort((a, b) => b.ms - a.ms)) {
-    const own = g.project !== null ? projects.color(g.project) : KINDS[g.kind].color
-    const free = [1, 2, 3, 4, 5, 6].find((c) => !used.has(c))
-    const color = own === 0 ? 0 : !used.has(own) ? own : (free ?? (g.project !== null ? own : 0))
-    if (color) used.add(color)
-    colors.set(g.key, color)
-  }
-  return ({ key, name, ms }) => ({ key, name, ms, color: colors.get(key) ?? 0 })
-}
+/** Work in its own colour, the same on every screen. There are six, so two pieces of work can share one. */
+const painter = (projects: Projects) => ({ key, name, ms, project, kind }: Group): Work => ({ key, name, ms, color: project !== null ? projects.color(project) : KINDS[kind].color })
 
 const SITE_BRANDS = /^google (docs|sheets|slides|drive|search|calendar)$|^notion$|^figma$|^github$|^gmail$|^youtube$/i
 
@@ -416,7 +399,7 @@ function painted(r: Reader, start: string, count: number): { built: Built[]; pai
   const projects = new Projects(r, startOf(start), startOf(start, count))
   const built = Array.from({ length: count }, (_, i) => build(r, startOf(start, i), Math.max(startOf(start, i), Math.min(startOf(start, i + 1), now)), projects))
   const groups = built.flatMap((b) => b.stretches.flatMap(groupsOf))
-  const paint = painter([...groups, ...built.flatMap((b) => b.history.map(visited))], projects)
+  const paint = painter(projects)
   const work = new Map<string, Work>()
   for (const g of groups) {
     const w = work.get(g.key)
@@ -481,12 +464,14 @@ function detail(r: Reader, startMs: number, endMs: number): SessionDetail {
     const rest = [...shown.splice(DETAIL_ITEMS).filter((x) => x.site !== null && x.ms > 0), ...(other ? [other] : [])]
     return rest.length ? [...shown, { ...rest[0]!, label: OTHER_PAGES, where: null, pages: [], ms: rest.reduce((n, x) => n + x.ms, 0) }] : shown
   }
-  const paint = painter([...b.stretches.flatMap(groupsOf), ...b.history.map(visited)], projects)
+  const paint = painter(projects)
+  const named = (ids: string[]): ProjectName[] => ids.map((id) => ({ name: projectTitle(id), folders: projects.folders(id) }))
+  const project = ({ project: id }: Group) => (id === null ? null : { folders: projects.folders(id), others: named(projects.others(id)), merged: named(projects.merged(id)), joined: projects.joined(id).map((x) => ({ name: projectTitle(x), folders: [x] })) })
   if (!s) {
     const h = b.history.find((x) => startsAt(x) <= endMs && endsAt(x) >= startMs)
     if (!h) return { start_ms: startMs, groups: [], edit_id: null }
     const v = historyView(h, b, paint)
-    return { start_ms: startMs, groups: [{ ...v.work[0]!, items: items(r.visitSources(r.visits(startsAt(h), endsAt(h) + 1))) }], edit_id: v.hour_ms === null ? null : r.editOf(v.hour_ms) }
+    return { start_ms: startMs, groups: [{ ...v.work[0]!, project: project(visited(h)), items: items(r.visitSources(r.visits(startsAt(h), endsAt(h) + 1))) }], edit_id: v.hour_ms === null ? null : r.editOf(v.hour_ms) }
   }
   const { hour_ms } = wordsFor(s, b)
   // Opened, history says, while nothing said which page was in front: it may have been a private window, so they get no time.
@@ -497,7 +482,7 @@ function detail(r: Reader, startMs: number, endMs: number): SessionDetail {
     start_ms: startMs,
     groups: groupsOf(s).map((g) => {
       const mine = s.pieces.filter((x) => belongs(s, x).key === g.key)
-      return { ...paint(g), items: items([...r.sources(mine, mine), ...r.visitSources(mine.flatMap((x) => beside.get(x) ?? []))]) }
+      return { ...paint(g), project: project(g), items: items([...r.sources(mine, mine), ...r.visitSources(mine.flatMap((x) => beside.get(x) ?? []))]) }
     }),
     edit_id: hour_ms === null ? null : r.editOf(hour_ms),
   }

@@ -2,8 +2,10 @@
 process.env.TZ = 'Etc/GMT+5'
 
 import assert from 'node:assert/strict'
-import { test } from 'node:test'
+import { test, type TestContext } from 'node:test'
 import Database from 'better-sqlite3'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { sessionAt } from '../../app/renderer/src/screens/today/sessionAt.ts'
 import { hourName, hourOf, hoursShown } from '../../app/renderer/src/screens/today/hoursShown.ts'
@@ -16,6 +18,7 @@ import { kindOfWork, Projects, projectTitle } from '../../app/reader/work.ts'
 import { siteName, withSiteNames } from '../../app/shared/sites.ts'
 import type { DaySessions, SessionDetail, SessionView } from '../../app/shared/sessions.ts'
 import { AgentStore } from '../../capture/agents/store.ts'
+import { handleControl, type ControlReply } from '../../capture/control.ts'
 import type { Line } from '../../capture/protocol.ts'
 import { DB_FILE } from '../../capture/store.ts'
 import { page } from '../retrieval/support.ts'
@@ -535,7 +538,271 @@ test('a folder of worktrees is the project it holds, not a second one', async ()
     const p = new Projects(reader, T0, T0 + 24 * HOUR)
     return [p.named('Larkspur prices'), p.named('Larkspur web'), p.prompted(T0, T0, HOUR)]
   })
-  assert.deepEqual(names, [null, 'larkspur-web', 'larkspur-web'])
+  assert.deepEqual(names, [null, 'larkspur', 'larkspur'])
+  r.close()
+})
+
+test('a worktrees folder’s name is a project’s only when it is no other’s, and what stands beside a removed worktree says whose it was', async () => {
+  resetSeq()
+  const r = rig()
+  const named = (...dirs: string[]) => {
+    projects(r, dirs)
+    return read(r, (reader) => new Projects(reader, T0, T0 + HOUR))
+  }
+  const two = await named('larkspur-web', 'larkspur-api', 'larkspur-worktrees/prices')
+  assert.deepEqual([two.named('larkspur web'), two.named('larkspur api')], ['larkspur-web', 'larkspur-api'])
+  assert.deepEqual([two.folders('larkspur-web'), two.folders('larkspur-api')], [['larkspur-web'], ['larkspur-api']], 'a removed worktree that could be either’s is neither’s')
+  r.close()
+})
+
+/** Folders with repositories, and how many turns of an agent each had. */
+function repositories(t: TestContext, r: Rig): (turns: [dir: string, url: string | null, n: number][]) => Promise<Projects> {
+  const root = mkdtempSync(path.join(os.tmpdir(), 'daylens-one-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  return (turns) => {
+    const events = turns.flatMap(([name, url, n]) => {
+      const dir = url ? path.join(root, name) : `/home/baker/code/${name}`
+      if (url) {
+        mkdirSync(path.join(dir, '.git'), { recursive: true })
+        writeFileSync(path.join(dir, '.git', 'config'), `[core]\n\tbare = false\n[remote "origin"]\n\turl = ${url}\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n`)
+      }
+      return Array.from({ length: n }, (_, k) => [
+        { t: 'session' as const, session: `${dir}${k}`, origin: 'interactive' as const, parent: null, client: null, dir, branch: null, at: T0 },
+        { t: 'turn' as const, key: `${dir}${k}`, session: `${dir}${k}`, dir, branch: null, opener: 'user' as const, start: T0, replayed: false },
+      ]).flat()
+    })
+    const agents = new AgentStore(r.store.database)
+    r.store.database.exec('DELETE FROM agent_turns; DELETE FROM agent_sessions')
+    agents.apply('codex', events)
+    return read(r, (reader) => new Projects(reader, T0, T0 + HOUR))
+  }
+}
+
+test('two folders of one repository are one project, by the address it is shared at', async (t) => {
+  resetSeq()
+  const r = rig()
+  const seen = repositories(t, r)
+  const p = await seen([['orders-site', 'https://git.example/bakery/orders.git', 4], ['orders-site-2', 'ssh://git@GIT.EXAMPLE:22/bakery/orders', 3], ['flour-prices', 'https://git.example/bakery/flour', 2], ['flour-notes', 'git@git.example:1234/app.git', 2], ['oven-times', 'git@git.example:5678/app.git', 2]])
+  assert.deepEqual(['orders-site', 'orders-site-2', 'flour-prices', 'flour-notes', 'oven-times'].map((x) => p.named(x)), ['orders-site', 'orders-site', 'flour-prices', 'flour-notes', 'oven-times'])
+  const a = 'https://git.example/one/site', b = 'https://git.example/two/site'
+  for (const [x, y] of [[a, b], [b, a]] as const) {
+    const q = await seen([[`${x === a ? 'here' : 'there'}/front-site`, x, 5], ['cake-shop', x, 1], [`${x === a ? 'there' : 'here'}/front-site`, y, 1], ['bread-blog', y, 9]])
+    assert.deepEqual(['front-site', 'bread-blog'].map((n) => q.named(n)), ['front-site', 'bread-blog'], 'a name kept at two addresses joins neither')
+  }
+  r.close()
+})
+
+test('an origin can change, and different ports and local paths stay apart', async (t) => {
+  const r = rig()
+  t.after(() => r.close())
+  const seen = repositories(t, r)
+  const url = 'ssh://git@git.example:2222/bakery/orders'
+  const pair = (a: string, b: string) => seen([['orders-site', a, 4], ['orders-copy', b, 3]])
+  assert.equal((await pair(url, url)).named('orders copy'), 'orders-site')
+  assert.equal((await pair(url, url.replace('2222', '3333'))).named('orders copy'), 'orders-copy')
+  assert.equal((await pair('file:///repos/Orders.git', 'file:///repos/orders.git')).named('orders copy'), 'orders-copy')
+})
+
+test('two projects seen only in editor windows can be merged from either menu', async () => {
+  resetSeq()
+  const r = rig()
+  work(r, 9 * H, [[cursor, 'route.ts — larkspur-web', 40], [cursor, 'menu.ts — orchard-site', 40]])
+  r.clock.t = T0 + 16 * HOUR
+  const menus = await read(r, (reader) => dayOf(reader).sessions.flatMap((s) => detailOf(reader, s).groups.map((g) => g.project!.others.map((o) => o.name))))
+  r.close()
+  assert.deepEqual(menus, [['Orchard site'], ['Larkspur web']])
+})
+
+test('a failed deletion keeps project merges and splits', (t) => {
+  const r = rig()
+  t.after(() => r.close())
+  r.storage.mergeProject(['orders-copy'], ['orders-site'])
+  r.storage.splitProject('bread-blog', true)
+  const flush = t.mock.method(r.store, 'flush', () => false)
+  assert.throws(() => r.storage.deleteEverything(), /nothing was changed/)
+  flush.mock.restore()
+  assert.deepEqual(r.storage.getSetting('project_merges'), [{ from: ['orders-copy'], into: ['orders-site'] }])
+  assert.deepEqual(r.storage.getSetting('project_splits'), ['bread-blog'])
+})
+
+test('two projects started from one kit can be separated, and stay so', async (t) => {
+  resetSeq()
+  const r = rig()
+  const seen = repositories(t, r)
+  const kit = 'https://git.example/kits/starter'
+  const sites: [string, string, number][] = [['cake-shop', kit, 4], ['bread-blog', kit, 2], ['orchard-site', 'https://git.example/bakery/orchard', 1]]
+  const names = (p: Projects) => ['cake-shop', 'bread-blog', 'orchard-site'].map((x) => p.named(x) ?? p.folders(x)[0])
+  assert.deepEqual(names(await seen(sites)), ['cake-shop', 'cake-shop', 'orchard-site'])
+  const send = (m: Record<string, unknown>) => handleControl(r.storage, { id: '1', ...m }, (reply) => assert.ok(reply.op === 'reply' && reply.ok))
+  send({ op: 'split_project', folder: 'bread-blog', apart: true })
+  assert.deepEqual(names(await seen(sites)), ['cake-shop', 'bread-blog', 'orchard-site'])
+  assert.deepEqual(names(await seen([sites[0]!, ['bread-blog', kit, 9], sites[2]!])), ['cake-shop', 'bread-blog', 'orchard-site'], 'whichever is used more')
+  send({ op: 'merge_project', from: ['bread-blog'], into: ['orchard-site'] })
+  assert.deepEqual(names(await seen(sites)), ['cake-shop', 'orchard-site', 'orchard-site'])
+  send({ op: 'merge_project', from: ['bread-blog'], into: null })
+  assert.deepEqual(names(await seen(sites)), ['cake-shop', 'bread-blog', 'orchard-site'], 'merged and separated again, it is still its own')
+  send({ op: 'split_project', folder: 'bread-blog', apart: false })
+  assert.deepEqual(names(await seen(sites)), ['cake-shop', 'cake-shop', 'orchard-site'])
+  r.close()
+})
+
+test('separating one of three folders leaves the other two together, whichever it is', async (t) => {
+  resetSeq()
+  const r = rig()
+  const seen = repositories(t, r)
+  const kit = 'https://git.example/kits/starter'
+  const groups = async (turns: [string, string | null, number][], apart: string | null) => {
+    r.storage.setSetting('project_splits', apart ? [apart] : [])
+    const p = await seen(turns)
+    const all = turns.map(([dir]) => (dir.includes('-worktrees') ? 'larkspur' : dir))
+    const together = all.map((x) => p.folders(x)).filter((f) => f.length > 1)
+    const alone = all.filter((x) => !together.flat().includes(x))
+    return { groups: [...together.map((f) => f.join('+')), ...alone].sort(), offered: p.joined(all[0]!) }
+  }
+  const sites: [string, string | null, number][] = [['cake-shop', kit, 5], ['bread-blog', kit, 3], ['pie-stall', kit, 2]]
+  assert.deepEqual(await groups(sites, null), { groups: ['cake-shop+bread-blog+pie-stall'], offered: ['cake-shop', 'bread-blog', 'pie-stall'] })
+  assert.deepEqual((await groups(sites, 'cake-shop')).groups, ['bread-blog+pie-stall', 'cake-shop'])
+  assert.deepEqual((await groups(sites, 'bread-blog')).groups, ['bread-blog', 'cake-shop+pie-stall'])
+  const worktree: [string, string | null, number][] = [['front-site', kit, 5], ['larkspur-web', kit, 3], ['larkspur-worktrees/prices', null, 2]]
+  assert.deepEqual((await groups(worktree, 'larkspur-web')).groups, ['front-site+larkspur', 'larkspur-web'])
+  r.close()
+})
+
+test('a project only an editor names can be merged, separated, and merged into', async () => {
+  resetSeq()
+  const r = rig()
+  projects(r, ['larkspur-web'])
+  work(r, 9 * H, [[cursor, 'old.ts — orchard-site-old', 40]])
+  r.clock.t = T0 + 16 * HOUR
+  const seen = () => read(r, (reader) => detailOf(reader, dayOf(reader).sessions[0]!).groups[0]!)
+  const { folders, others } = (await seen()).project!
+  assert.deepEqual([folders, others.map((o) => o.folders)], [['orchard-site-old'], [['larkspur-web']]])
+  r.storage.mergeProject(folders, ['larkspur-web'])
+  const merged = await seen()
+  assert.deepEqual([merged.name, merged.project!.merged], ['Larkspur web', [{ name: 'Orchard site old', folders: ['orchard-site-old'] }]])
+  r.storage.mergeProject(folders, null)
+  r.storage.mergeProject(['larkspur-web'], ['orchard-site-old'])
+  assert.deepEqual((await seen()).project!.folders, ['orchard-site-old'])
+  r.close()
+})
+
+test('a project merged twice can still be separated after the middle folder leaves the record', async () => {
+  resetSeq()
+  const r = rig()
+  work(r, 9 * H, [[cursor, 'old.ts — orchard-site-old', 40]])
+  r.clock.t = T0 + 16 * HOUR
+  r.storage.mergeProject(['orchard-site-old'], ['orchard-site'])
+  r.storage.mergeProject(['orchard-site'], ['larkspur-web'])
+  const group = await read(r, (reader) => detailOf(reader, dayOf(reader).sessions[0]!).groups[0]!)
+  r.close()
+  assert.deepEqual(group.project!.merged.map((p) => p.folders), [['orchard-site']])
+})
+
+test('an open session offers to separate each folder Daylens joined to the project', async () => {
+  resetSeq()
+  const r = rig()
+  projects(r, ['larkspur-web', 'larkspur-worktrees/prices'])
+  work(r, 9 * H, [[cursor, 'route.ts — larkspur-web', 40]])
+  r.clock.t = T0 + 16 * HOUR
+  const seen = () => read(r, (reader) => detailOf(reader, dayOf(reader).sessions[0]!).groups.map((g) => [g.name, g.project!.joined]))
+  assert.deepEqual(await seen(), [['Larkspur', [{ name: 'Larkspur web', folders: ['larkspur-web'] }]]])
+  r.storage.splitProject('larkspur-web', true)
+  assert.deepEqual(await seen(), [['Larkspur web', []]])
+  r.close()
+})
+
+test('a repository named like its folder of worktrees keeps to itself', async (t) => {
+  resetSeq()
+  const r = rig()
+  const p = await repositories(t, r)([['larkspur-worktrees/larkspur', 'https://git.example/bakery/larkspur', 2], ['larkspur-docs', 'https://git.example/bakery/docs', 3]])
+  assert.deepEqual(['larkspur', 'larkspur docs'].map((x) => p.named(x)), ['larkspur', 'larkspur-docs'])
+  r.close()
+})
+
+test('a merge holds when old days go and take the project’s other folder with them', async (t) => {
+  resetSeq()
+  const r = rig()
+  const seen = repositories(t, r)
+  const whole: [string, null, number][] = [['larkspur-web', null, 3], ['larkspur-worktrees/prices', null, 2], ['orchard-site', null, 4]]
+  const larkspur = (await seen(whole)).folders('larkspur')
+  assert.deepEqual(larkspur, ['larkspur-web', 'larkspur'])
+  r.storage.mergeProject(larkspur, ['orchard-site'])
+  assert.equal((await seen(whole)).named('larkspur web'), 'orchard-site')
+  const later = await seen(whole.filter(([dir]) => !dir.includes('worktrees')))
+  assert.deepEqual([later.named('larkspur web'), later.merged('orchard-site')], ['orchard-site', ['larkspur-web']])
+  r.storage.mergeProject(['orchard-site'], ['larkspur-web'])
+  assert.equal((await seen(whole.slice(0, 1).concat(whole.slice(2)))).named('orchard site'), 'larkspur-web', 'the last merge wins')
+  r.storage.deleteEverything()
+  await r.storage.deletionsSettled()
+  assert.deepEqual([r.storage.getSetting('project_merges'), r.storage.getSetting('project_splits')], [[], []])
+  r.close()
+})
+
+test('a merge holds when old days go and take the folder it went into with them', async (t) => {
+  resetSeq()
+  const r = rig()
+  const seen = repositories(t, r)
+  const orders = 'https://git.example/bakery/orders'
+  for (const [gone, other] of [[['orders-site', orders, 5], ['orders-site-2', orders, 3]], [['larkspur-worktrees/prices', null, 5], ['larkspur-web', null, 3]]] as [string, string | null, number][][]) {
+    const flour: [string, null, number] = ['flour-prices', null, 2]
+    const whole = await seen([gone!, other!, flour])
+    r.storage.mergeProject(['flour-prices'], whole.folders(whole.named(other![0])!))
+    assert.equal((await seen([gone!, other!, flour])).named('flour prices'), whole.named(other![0]))
+    const later = await seen([other!, flour])
+    assert.deepEqual([later.named('flour prices'), later.merged(other![0])], [other![0], ['flour-prices']])
+  }
+  r.close()
+})
+
+test('what a person separates or merges the other way stays so when a folder that was gone is used again', async (t) => {
+  resetSeq()
+  const r = rig()
+  const seen = repositories(t, r)
+  const whole: [string, null, number][] = [['larkspur-web', null, 3], ['larkspur-worktrees/prices', null, 2], ['orchard-site', null, 4]]
+  const fewer = whole.filter(([dir]) => !dir.includes('worktrees'))
+  r.storage.mergeProject((await seen(whole)).folders('larkspur'), ['orchard-site'])
+  let later = await seen(fewer)
+  r.storage.mergeProject(later.folders(later.merged('orchard-site')[0]!), null)
+  assert.equal((await seen(whole)).named('larkspur web'), 'larkspur')
+  r.storage.mergeProject((await seen(whole)).folders('larkspur'), ['orchard-site'])
+  later = await seen(fewer)
+  r.storage.mergeProject(later.folders('orchard-site'), later.folders('larkspur-web'))
+  const back = await seen(whole)
+  assert.deepEqual(['orchard site', 'larkspur web'].map((x) => back.named(x)), ['larkspur', 'larkspur'])
+  r.close()
+})
+
+test('projects a person merges stay one, under one name and colour, until they separate them', async () => {
+  resetSeq()
+  const r = rig()
+  projects(r, ['larkspur-web', 'larkspur-web', 'orchard-site', 'orchard-site-old'])
+  work(r, 9 * H, [[cursor, 'route.ts — larkspur-web', 40], [cursor, 'menu.ts — orchard-site', 40], [cursor, 'old.ts — orchard-site-old', 40]])
+  r.clock.t = T0 + 16 * HOUR
+  const seen = () => read(r, (reader) => {
+    const day = dayOf(reader)
+    const groups = day.sessions.flatMap((s) => detailOf(reader, s).groups)
+    return { sessions: day.sessions.map((s) => s.work.map((w) => w.name)), colors: new Set(groups.map((g) => g.color)).size, project: groups.at(-1)!.project! }
+  })
+  const before = await seen()
+  assert.deepEqual([before.sessions.flat(), before.colors], [['Larkspur web', 'Orchard site', 'Orchard site old'], 3])
+  assert.ok(before.project.others.some((o) => o.name === 'Orchard site'))
+  const replies: ControlReply[] = []
+  handleControl(r.storage, { op: 'merge_project', id: '1', from: ['orchard-site-old'], into: ['orchard-site'] }, (m) => replies.push(m))
+  const merged = await seen()
+  assert.deepEqual([merged.sessions, merged.colors], [[['Larkspur web'], ['Orchard site']], 2])
+  assert.deepEqual(merged.project.merged, [{ name: 'Orchard site old', folders: ['orchard-site-old'] }])
+  handleControl(r.storage, { op: 'merge_project', id: '2', from: ['orchard-site'], into: ['larkspur-web'] }, (m) => replies.push(m))
+  const together = await seen()
+  assert.deepEqual(together.sessions, [['Larkspur web']])
+  assert.deepEqual(together.project.merged.map((p) => p.name), ['Orchard site'], 'separate the whole project, keeping its earlier merge intact')
+  r.storage.mergeProject(together.project.merged[0]!.folders, null)
+  assert.deepEqual(await seen(), merged)
+  r.storage.mergeProject(together.project.merged[0]!.folders, together.project.folders)
+  assert.deepEqual(await seen(), together)
+  handleControl(r.storage, { op: 'merge_project', id: '3', from: ['orchard-site'], into: null }, (m) => replies.push(m))
+  handleControl(r.storage, { op: 'merge_project', id: '4', from: ['orchard-site-old'], into: null }, (m) => replies.push(m))
+  assert.deepEqual(await seen(), before)
+  assert.ok(replies.every((m) => m.op === 'reply' && m.ok))
   r.close()
 })
 
@@ -609,6 +876,28 @@ test('the ribbon and the week draw 8 to 6, and further when there was work outsi
 })
 
 const monthOf = (reader: Reader) => monthView(reader, DAY.slice(0, 7))
+
+test('the same work has the same colour in Today, Week, Month and an open session, whatever else is on the screen', async () => {
+  resetSeq()
+  const r = rig()
+  const names = ['larkspur-web', 'kiln-notes', 'orchard-site', 'bread-blog', 'oven-times', 'flour-prices', 'cake-shop']
+  projects(r, names)
+  // Documents leads its own day; the week and the month have more of everything else.
+  work(r, 9 * H, [[notes, 'Order list', 60], [mail, 'Inbox', 10]])
+  for (const [i, name] of names.entries()) work(r, (24 * (i < 2 ? i + 1 : i - 9) + 9) * H, [[cursor, `plans.ts — ${name}`, 90], [chrome, 'Oven parts', 20], [notes, 'Order list', 40]])
+  r.clock.t = T0 + 70 * HOUR
+  const shown = await read(r, (reader) => {
+    const week = sessionsWeek(reader, '2026-10-12')
+    const month = monthOf(reader)
+    const days = month.days.filter((d) => d.total_ms > 0).map((d) => sessions.sessions({ record: reader } as never, { q: 'sessions', date: d.date }) as DaySessions)
+    return [week.work, week.days.flatMap((d) => d.sessions.flatMap((s) => s.work)), month.work, days.flatMap((d) => d.sessions.flatMap((s) => [...s.work, ...detailOf(reader, s).groups]))]
+  })
+  const colors = Map.groupBy(shown.flat(), (w) => w.name)
+  for (const name of ['Documents', ...names.map(projectTitle)]) assert.ok(shown[2]!.some((w) => w.name === name), name)
+  for (const [name, of] of colors) assert.equal(new Set(of.map((w) => w.color)).size, 1, `${name} is ${[...new Set(of.map((w) => w.color))]}`)
+  assert.equal(colors.get('Documents')![0]!.color, 3)
+  r.close()
+})
 
 test('a month’s folders, bars and key have the colours Today and Week give the same work', async () => {
   resetSeq()

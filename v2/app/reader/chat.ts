@@ -4,13 +4,14 @@ import { CHAT_PROMPT, CHAT_TOOLS, Chats, type Outcome, type Turn } from '../../r
 import { ClaudeRun, claudeModels } from '../../retrieval/chatClaude.ts'
 import { SHIPPED, spanOf } from '../../retrieval/chatOpening.ts'
 import { sessionCommits } from '../../retrieval/commits.ts'
-import { projectName } from '../../capture/agents/project.ts'
 import { CodexChat, codexModels } from '../../retrieval/chatCodex.ts'
 import { findCli } from '../../retrieval/cli.ts'
 import type { Reader } from '../../retrieval/reader.ts'
 import { subscription } from '../main/subscriptions.ts'
 import type { ChatCommit, ChatHarness, ChatQuery, ChatResults, Harness, Pick } from '../shared/chat.ts'
 import type { Query, ReaderEvent } from '../shared/types.ts'
+import { Reader as ScreenReader } from './queries.ts'
+import { Projects } from './work.ts'
 
 // How long an AI is kept ready for the next question, then closed.
 const WARM_MS = 5 * 60_000
@@ -179,10 +180,11 @@ export class ChatHost {
     const day = 86_400_000
     const [from, to] = spanOf(x.question, x.asked_ms) ?? [x.asked_ms - 7 * day, x.asked_ms]
     const work = this.reader.agentWork(Math.max(from, this.chats.cutoff() ?? 0), Math.min(to + day, x.asked_ms)) ?? []
+    const projects = new Projects(new ScreenReader(this.reader.db))
     const byFolder = Map.groupBy(work.filter((s) => s.project_dir !== null), (s) => s.project_dir!)
     const all = await Promise.all([...byFolder].map(async ([dir, sessions]) => {
       const r = await sessionCommits(dir, sessions.flatMap((s) => s.turns))
-      return 'commits' in r ? r.commits.map((c) => ({ subject: c.subject, at_ms: c.at_ms, project: projectName(dir) ?? '' })) : []
+      return 'commits' in r ? r.commits.map((c) => ({ subject: c.subject, at_ms: c.at_ms, project: projects.title(dir) ?? '' })) : []
     }))
     return all.flat().sort((a, b) => b.at_ms - a.at_ms)
   }

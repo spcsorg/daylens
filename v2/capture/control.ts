@@ -20,6 +20,8 @@ export type ControlMsg =
   | { op: 'unexclude'; id: string; match: ExclusionRule['match']; value: string }
   | { op: 'retention'; id: string; days: number | null }
   | { op: 'setting'; id: string; key: string; value: unknown }
+  | { op: 'merge_project'; id: string; from: string[]; into: string[] | null }
+  | { op: 'split_project'; id: string; folder: string; apart: boolean }
   | { op: 'correct'; id: string; hour_id: number; field: HourField; text: string }
   | { op: 'edit_hour'; id: string; start_ms: number; title?: string; summary?: string }
   | { op: 'undo_hour_edit'; id: string; start_ms: number; edit_id: number }
@@ -37,6 +39,7 @@ const APP_SETTING = /^app\.[a-z_]+$/
 
 const isTime = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0
 const isText = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= 512
+const isFolders = (v: unknown): v is string[] => Array.isArray(v) && v.length > 0 && v.every(isText)
 
 // A deletion also refuses capture inside its range, so "today" or "this week" ends now: the rest of the day still records.
 function span(o: { from_wall_ms?: unknown; to_wall_ms?: unknown }, now: number): { from_wall_ms: number; to_wall_ms: number } | undefined | null {
@@ -76,7 +79,7 @@ function startDeletion(storage: Storage, what: DeleteWhat, now: number): Deletio
 /** Returns false for a message that is not a control op, so the caller can route it elsewhere. */
 export function handleControl(storage: Storage, raw: Record<string, unknown>, send: (reply: ControlReply) => void, now: () => number = Date.now): boolean {
   const msg = raw as ControlMsg
-  if (!['pause', 'resume', 'delete', 'exclude', 'unexclude', 'retention', 'setting', 'correct', 'edit_hour', 'undo_hour_edit', 'assistant_request'].includes(msg.op)) return false
+  if (!['pause', 'resume', 'delete', 'exclude', 'unexclude', 'retention', 'setting', 'merge_project', 'split_project', 'correct', 'edit_hour', 'undo_hour_edit', 'assistant_request'].includes(msg.op)) return false
   const id = typeof msg.id === 'string' && msg.id.length <= 64 ? msg.id : null
   if (id === null) return true
   const fail = (err: unknown) => send({ op: 'reply', id, ok: false, error: err instanceof Error ? err.message : 'failed' })
@@ -124,6 +127,16 @@ export function handleControl(storage: Storage, raw: Record<string, unknown>, se
       case 'setting':
         if (typeof msg.key !== 'string' || !APP_SETTING.test(msg.key)) throw new Error('bad_setting')
         storage.setSetting(msg.key, msg.value)
+        send({ op: 'reply', id, ok: true })
+        break
+      case 'merge_project':
+        if (!isFolders(msg.from) || (msg.into !== null && (!isFolders(msg.into) || msg.into.some((x) => msg.from.includes(x))))) throw new Error('bad_project')
+        storage.mergeProject(msg.from, msg.into)
+        send({ op: 'reply', id, ok: true })
+        break
+      case 'split_project':
+        if (!isText(msg.folder) || typeof msg.apart !== 'boolean') throw new Error('bad_project')
+        storage.splitProject(msg.folder, msg.apart)
         send({ op: 'reply', id, ok: true })
         break
       case 'correct':
