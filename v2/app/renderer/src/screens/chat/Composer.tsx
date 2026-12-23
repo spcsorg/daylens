@@ -147,7 +147,7 @@ function Picker({ up, onClosed }: { up: boolean; onClosed: () => void }) {
             <span className="chat-column-head">{NAME[at]}</span>
             {!here && <Icon name="spinner" className="spin chat-column-wait" />}
             {here && here.state !== 'ready' && <Fix h={here} />}
-            {defaultFirst(here?.models ?? []).map((m) => (
+            {here && defaultFirst(here.models).map((m) => (
               <button key={m.id} type="button" role="radio" aria-checked={chosen?.model === m.id} onClick={() => choose(pickOf(here, m.id, pick?.effort ?? null))}>
                 {modelName(m.name)}
                 <Icon name="check" size={14} />
