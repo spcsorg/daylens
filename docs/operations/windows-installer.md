@@ -30,6 +30,20 @@ It writes `Daylens-<version>-win-x64.exe` and `latest.yml` into `build/release`.
 
 Every run on `main` leaves the tested pair in the `windows-installer` artifact, kept 30 days. Attach that pair from the commit being released to a GitHub pre-release tagged `v<version>`, in one go, then download it from the release page and open it once before the site links to it.
 
+Installed copies look only at the newest release on the page, by its tag. So every release after the first carries the Windows pair, even one made for the Mac, and its tag starts with `v`. Without `latest.yml` there, no Windows copy updates until the next release that has it.
+
+`v2/app/package/checkUpdateFiles.ts` checks the tag and the SHA-512 of the installer Windows selects from `files` in `latest.yml`. It uses the top-level `path` and `sha512` only when the list is absent or empty. The `Release files` workflow runs it on every release as it's published or changed. With the `v2` dependencies installed, run it on the draft first from the repo root. Set `tag` to the draft's tag.
+
+```sh
+(
+  tag='v<version>'
+  files=$(mktemp -d) || exit 1
+  trap 'rm -rf "$files"' EXIT
+  gh release download "$tag" --dir "$files" &&
+    node v2/app/package/checkUpdateFiles.ts "$tag" "$files"
+)
+```
+
 ## What it does
 
 - Installs for one person into `%LOCALAPPDATA%\Programs\daylens-v2`, with no admin prompt, adds Start menu and desktop shortcuts, and opens Daylens.
