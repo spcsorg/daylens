@@ -408,6 +408,10 @@
   overflow-wrap: anywhere;
 }
 
+.clamp[data-cut]::after {
+  content: '…' / '';
+}
+
 /* Toast */
 .toast {
   position: fixed;
