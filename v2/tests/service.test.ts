@@ -483,6 +483,22 @@ test('started the way the app starts it, the service records agent sessions from
   } finally {
     await stopService(svc.proc)
   }
+  const enabled = () => {
+    const db = new Database(path.join(dataDir, DB_FILE), { readonly: true })
+    try {
+      return db.prepare("SELECT value FROM meta WHERE key = 'agent_sessions_enabled'").pluck().get()
+    } finally {
+      db.close()
+    }
+  }
+  assert.equal(enabled(), '1')
+  const off = startService(dataDir, work, env)
+  try {
+    await waitFor(() => enabled() === '0')
+    assert.equal(turns(), 1)
+  } finally {
+    await stopService(off.proc)
+  }
 })
 
 test('with no helper, --init-only creates and migrates an empty store the reader opens, then exits without capturing', async () => {

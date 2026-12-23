@@ -55,7 +55,7 @@ export function classifyFile(root: AgentRoot, file: string): FileInfo | null {
   }
   if (!name.startsWith('rollout-')) return null
   const compressed = name.endsWith('.jsonl.zst')
-  if (!name.endsWith('.jsonl') && !(compressed && root.layout === 'codex_archive')) return null
+  if (!name.endsWith('.jsonl') && !compressed) return null
   const id = UUID.exec(name)?.[1] ?? name.replace(/\.jsonl(\.zst)?$/, '')
   return { session: id, parent: null, compressed }
 }
@@ -458,14 +458,8 @@ export class AgentReader {
       // A rename (Codex archiving a session) keeps inode and session, so the read position moves; inodes alone get reused.
       const moved = this.store.sourcesByInode(dev, ino).find((s) => s.path !== file && s.session_id === info.session && !existsSync(s.path))
       if (moved) {
-        this.store.movedSource(moved.path, file)
-        row = { ...moved, path: file }
-      } else if (info.compressed) {
-        const done = this.store.sourcesForSession(root.agent, info.session).find((s) => s.path !== file && !existsSync(s.path) && s.offset >= s.size)
-        if (done) {
-          this.store.markRead({ path: file, agent: root.agent, root: root.dir, session: info.session, dev, ino, offset: st.size, size: st.size, state: done.state, turnless: done.turnless === 1 })
-          return
-        }
+        this.store.movedSource(moved.path, file, root.dir)
+        row = { ...moved, path: file, root: root.dir }
       }
     }
     // A different file at the same path, or one that shrank, was rewritten: read it again; duplicates are ignored.

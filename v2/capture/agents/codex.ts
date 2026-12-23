@@ -71,9 +71,9 @@ const TRIGGER_OPENER: Record<string, TurnOpener> = {
   exec: 'automation',
 }
 
-const ANSWER = '<send_user_message_question_reply>'
+export const ANSWER = '<send_user_message_question_reply>'
 // User-role text that people type: an attachment header followed by their own words, or an image they pasted.
-const USER_WRAPPERS = ['# Files mentioned by the user', '# Files pasted by the user', '# Browser comments', '# Response annotations', '<image ', '<pasted_content']
+const USER_WRAPPERS = ['# Context from my IDE setup:', '# Files mentioned by the user', '# Files pasted by the user', '# Browser comments', '# Response annotations', '<image ', '<pasted_content']
 
 function userText(content: unknown): string | null {
   if (!Array.isArray(content)) return typeof content === 'string' ? content : null
@@ -85,10 +85,14 @@ function userText(content: unknown): string | null {
   return parts.length ? parts.join('\n') : null
 }
 
+export function userWrapper(text: string): boolean {
+  return USER_WRAPPERS.some((w) => text.startsWith(w))
+}
+
 // Without content kinds, anything that opens with a tag or an instructions header is context Codex or another agent added.
-function looksInjected(text: string): boolean {
+export function looksInjected(text: string): boolean {
   const t = text.replace(/^\s+/, '')
-  if (t.startsWith(ANSWER) || USER_WRAPPERS.some((w) => t.startsWith(w))) return false
+  if (t.startsWith(ANSWER) || userWrapper(t)) return false
   return t.startsWith('<') || t.startsWith('# AGENTS.md') || t.startsWith('# Codex') || t.startsWith('[')
 }
 
@@ -293,10 +297,8 @@ export class CodexParser implements LineParser {
     const t = this.s.turn
     switch (sub) {
       case 'task_started': {
-        if (typeof p.turn_id !== 'string') {
-          this.counts.bad++
-          return []
-        }
+        // Older task markers have no id. Their own start time is stable across reads.
+        const turnId = typeof p.turn_id === 'string' ? p.turn_id : `start-${at}`
         this.counts.recognized++
         this.counts.turns++
         const out = this.close('missing', null)
@@ -312,8 +314,8 @@ export class CodexParser implements LineParser {
         // A UUID names one turn everywhere, so a fork's copy merges with the original. Any other id (imports number
         // their turns from 1 in every session) only names a turn within the session it came from.
         const source = live ? undefined : this.copiedAt(start)
-        const key = UUID.test(p.turn_id) ? p.turn_id : `${source ?? this.session}:${p.turn_id}`
-        this.s.turn = { key, live, start, last: start, opener, users: 0, ...(!live && EXTERNAL_IMPORT.test(p.turn_id) ? { external: true } : {}), ...(source ? { source } : {}) }
+        const key = UUID.test(turnId) ? turnId : `${source ?? this.session}:${turnId}`
+        this.s.turn = { key, live, start, last: start, opener, users: 0, ...(!live && EXTERNAL_IMPORT.test(turnId) ? { external: true } : {}), ...(source ? { source } : {}) }
         this.s.recentUsers = []
         this.seen.clear()
         out.push({ t: 'turn', key, session: this.session, dir: this.s.dir, branch: this.s.branch, opener, start, replayed: !live, ...this.copiedFrom() })

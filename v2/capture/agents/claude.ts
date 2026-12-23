@@ -111,7 +111,7 @@ function fromEdges(head: string, tail: string): Record<string, unknown> | null {
   return o
 }
 
-function isInjected(text: string): boolean {
+export function isInjected(text: string): boolean {
   const t = text.trimStart()
   return INJECTED_PREFIXES.some((p) => t.startsWith(p))
 }

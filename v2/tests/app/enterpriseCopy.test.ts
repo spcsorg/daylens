@@ -48,6 +48,7 @@ test('Settings rows use the frames’ shorter words', () => {
   assert.equal(SETTINGS_COPY.keep, 'Keep days on this computer')
   assert.equal(SETTINGS_COPY.keepDetail, 'Shorter deletes older days.')
   assert.equal(SETTINGS_COPY.never, 'Apps and sites Daylens skips.')
+  assert.match(WHAT_GOES_TO_AI, /agent conversations/)
   assert.equal(sentences(WHAT_GOES_TO_AI), 3)
 })
 

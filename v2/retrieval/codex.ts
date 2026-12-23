@@ -90,7 +90,7 @@ export class CodexServer {
   private next = 0
   private pending = new Map<number, (result?: Reply) => void>()
   // What a thread's own tools do, for a thread given any.
-  protected tools = new Map<string, (tool: string, args: Record<string, unknown>) => string>()
+  protected tools = new Map<string, (tool: string, args: Record<string, unknown>) => Promise<string>>()
   protected turns = new Map<string, (method: string, params: Notice) => void>()
 
   constructor(command: string, launch: Launch = launchCodex, models: string | null = catalog([{ id: CODEX_MODEL, efforts: ['low'] }])) {
@@ -131,13 +131,15 @@ export class CodexServer {
       stop()
       rmSync(cwd, { recursive: true, force: true })
     })
-    createInterface({ input: child.stdout }).on('line', (line) => {
+    createInterface({ input: child.stdout }).on('line', async (line) => {
       if (child !== this.child) return
       try {
         const m = JSON.parse(line)
         const tool = m.method === 'item/tool/call' && this.tools.get(m.params?.threadId)
         if (tool) {
-          child.stdin.write(JSON.stringify({ id: m.id, result: { contentItems: [{ type: 'inputText', text: tool(m.params.tool, m.params.arguments ?? {}) }], success: true } }) + '\n')
+          const text = await tool(m.params.tool, m.params.arguments ?? {})
+          if (child !== this.child || this.tools.get(m.params.threadId) !== tool) return
+          child.stdin.write(JSON.stringify({ id: m.id, result: { contentItems: [{ type: 'inputText', text }], success: true } }) + '\n')
         } else if (m.method && m.id != null) {
           child.stdin.write(JSON.stringify({ id: m.id, error: { code: -32601, message: 'No tools available' } }) + '\n')
         } else if (m.id != null) this.pending.get(m.id)?.(m.result)
