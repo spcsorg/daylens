@@ -244,11 +244,12 @@
   width: 18px;
   height: 18px;
   border-radius: 50%;
-  background: var(--bg-raised);
+  background: var(--knob);
   box-shadow: 0 1px 2px rgb(0 0 0 / 0.18);
   transition:
     transform var(--settle) var(--ease-stamp),
-    width var(--reveal) var(--ease);
+    width var(--reveal) var(--ease),
+    background-color var(--reveal) var(--ease);
 }
 
 /* A held knob stretches toward where it's going. */
@@ -262,6 +263,7 @@
 
 .toggle[aria-checked='true']::after {
   transform: translateX(14px);
+  background: var(--bg-raised);
 }
 
 .toggle[aria-checked='true']:active::after {
