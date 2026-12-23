@@ -136,7 +136,9 @@ function byTopic(s: Stretch): Stretch[] {
   return ends.map((end, i) => stretch(null, s.pieces.filter((x) => x.s < end && x.s >= (ends[i - 1] ?? 0)))).filter((t) => t.pieces.length > 0)
 }
 
-function cut(all: readonly Piece[]): Stretch[] {
+const isNow = (s: Stretch, now: number) => now - endsAt(s) < 5 * MIN
+
+function cut(all: readonly Piece[], now: number): Stretch[] {
   const out: Stretch[] = []
   for (const run of runs(all)) {
     for (const s of stretches(run).flatMap(byTopic)) {
@@ -149,7 +151,7 @@ function cut(all: readonly Piece[]): Stretch[] {
       } else out.push(s)
     }
   }
-  const long = out.filter((s) => s.ms >= PASSING_MS)
+  const long = out.filter((s) => s.ms >= PASSING_MS || isNow(s, now))
   // The first minutes of someone's first day are all there is to show.
   return long.length > 0 ? long : out
 }
@@ -253,7 +255,7 @@ function build(r: Reader, from: number, to: number, projects: Projects): Built {
   const spans = r.spans(from, to)
   const visits = r.visits(from, to)
   const hours = r.writtenHours(from, to, spans, visits)
-  const found = cut(pieces(spans, projects, hours))
+  const found = cut(pieces(spans, projects, hours), r.now())
   const opened: Stretch[] = []
   for (const x of pieces(visits.map((v) => ({ ...v, s: v.t, e: v.t })), projects, hours)) {
     if (found.some((s) => x.s >= startsAt(s) - BREAK_MS && x.s <= endsAt(s) + BREAK_MS)) continue
@@ -323,7 +325,7 @@ function view(b: Built, now: number, paint: (g: Group) => Work): SessionDay {
       start_ms: startsAt(s),
       end_ms: endsAt(s),
       ms,
-      current: now - endsAt(s) < 5 * MIN,
+      current: isNow(s, now),
       title: title ?? plainTitle(s, ordered),
       ...words,
       work: ordered.filter((g, i) => i === 0 || g.ms >= Math.min(10 * MIN, ms / 10)).map(paint),

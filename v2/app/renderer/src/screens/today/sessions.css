@@ -100,7 +100,6 @@
   align-items: flex-start;
   gap: 14px;
   width: 100%;
-  min-height: 96px;
   padding: 14px var(--space-16);
   border-radius: var(--radius-lg);
   background: var(--project-fill);

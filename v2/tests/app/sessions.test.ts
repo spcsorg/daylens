@@ -5,6 +5,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import Database from 'better-sqlite3'
 import path from 'node:path'
+import { sessionAt } from '../../app/renderer/src/screens/today/sessionAt.ts'
 import { hourName, hourOf, hoursShown } from '../../app/renderer/src/screens/today/hoursShown.ts'
 import { Reader } from '../../app/reader/queries.ts'
 import { app as appDetail } from '../../app/reader/apps.ts'
@@ -126,6 +127,55 @@ test('a session has the words of the hour it filled most, and a person’s own w
   const own = await only()
   assert.deepEqual([own.title, own.summary, at(own.hour_ms!), own.edited], ['Planned the delivery route', 'You opened the order list.', 540, true])
   r.close()
+})
+
+test('an edit to a session keeps everything the person wrote', async () => {
+  resetSeq()
+  const r = rig()
+  work(r, 9 * H + 30, [[notes, 'Order list', 85]])
+  work(r, 14 * H, [[mail, 'Flour delivery', 50]])
+  r.clock.t = T0 + 16 * HOUR
+  await read(r, () => null)
+  const wrote = (h: number, title: string, summary: string) => r.storage.writeHour({ start_wall_ms: T0 + h * HOUR, tz: 'Example/Town', status: 'written', title, summary }, r.storage.hourBasis(T0 + h * HOUR))
+  wrote(9, 'Started the orders', 'You opened the order list.')
+  wrote(10, 'Saturday’s orders', 'You went through Saturday’s orders.')
+  const [orders, flour] = (await read(r, dayOf)).sessions
+  assert.equal(orders!.summary, 'You opened the order list. You went through Saturday’s orders.')
+
+  // Cut down to one hour's own sentence, which is no change to that hour.
+  r.storage.editHour(orders!.hour_ms!, orders!.title, 'You went through Saturday’s orders.')
+  // A note on a session nothing has been written about.
+  r.storage.editHour(flour!.hour_ms!, flour!.title, 'Moved it to Friday.')
+  const after = (await read(r, dayOf)).sessions
+  assert.deepEqual(after.map((s) => [s.title, s.summary, s.edited]), [
+    ['Saturday’s orders', 'You went through Saturday’s orders.', true],
+    ['Flour delivery', 'Moved it to Friday.', true],
+  ])
+  assert.throws(() => r.storage.editHour(flour!.hour_ms!, 'Flour delivery', 'Moved it to Friday.'), /bad_correction/)
+  r.close()
+})
+
+test('what is in front now is listed from its first moment after a break, and a moment that has passed is not', async () => {
+  resetSeq()
+  const r = rig()
+  work(r, 9 * H, [[notes, 'Order list', 50]])
+  r.feed(line('power', { state: 'resume_user' }, T0 + 14 * HOUR))
+  r.feed(focus(mail, 'Flour delivery', T0 + 14 * HOUR, 'app_changed'))
+  r.feed(focus(mail, 'Flour delivery', T0 + 14 * HOUR + 30_000, 'reconcile'))
+  r.clock.t = T0 + 14 * HOUR + 30_000
+  assert.deepEqual((await read(r, dayOf)).sessions.map((s) => [s.title, s.current]), [['Order list', false], ['Flour delivery', true]])
+  r.feed(line('power', { state: 'sleep' }, T0 + 14 * HOUR + 40_000))
+  r.clock.t = T0 + 15 * HOUR
+  assert.deepEqual((await read(r, dayOf)).sessions.map((s) => s.title), ['Order list'])
+  r.close()
+})
+
+test('a link finds its session by its start, or by the hour it filled', () => {
+  const day = [{ start_ms: 100, end_ms: 100 + HOUR }, { start_ms: 200 + HOUR, end_ms: 200 + 3 * HOUR }]
+  assert.equal(sessionAt(day, 200 + HOUR), day[1])
+  // The first page in an open session was removed, so it starts a little later.
+  assert.equal(sessionAt(day, 150 + HOUR), day[1])
+  assert.equal(sessionAt(day, 9 * HOUR), null)
 })
 
 test('pages opened while Daylens wasn’t running have a time and no length, and time nobody recorded is not listed', async () => {

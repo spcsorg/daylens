@@ -4,6 +4,7 @@ import type { SessionView, WeekSessions } from '../../../../shared/sessions.ts'
 import { useQuery } from '../../lib/api.ts'
 import { addDays, duration, parseKey, rangeTitle, shortDay } from '../../lib/format.ts'
 import { hourName, hourOf, hoursShown } from './hoursShown.ts'
+import { sessionAt } from './sessionAt.ts'
 import { SessionCard, when } from './SessionCard.tsx'
 import type { TodayNav } from './Today.tsx'
 
@@ -16,13 +17,13 @@ export function SessionWeek({ start, setNav, onAsk, onMark, notice }: { start: s
   const week = data?.start === start ? data : null
   const [openAt, setOpenAt] = useState<number | null>(null)
   const grid = useRef<HTMLDivElement>(null)
-  const from = useCallback(() => grid.current?.querySelector<HTMLElement>(`[data-hour="${openAt}"]`) ?? null, [openAt])
   const close = useCallback(() => setOpenAt(null), [])
   useLayoutEffect(() => {
     if (week) onMark('week_painted')
   }, [week, onMark])
   const all = week?.days.flatMap((d) => d.sessions) ?? []
-  const open = openAt === null ? null : (all.find((s) => s.start_ms === openAt) ?? null)
+  const open = openAt === null ? null : sessionAt(all, openAt)
+  const from = useCallback(() => grid.current?.querySelector<HTMLElement>(`[data-hour="${open?.start_ms}"]`) ?? null, [open?.start_ms])
   return (
     <>
       <div className="header">
@@ -42,7 +43,7 @@ export function SessionWeek({ start, setNav, onAsk, onMark, notice }: { start: s
       </div>
       {notice}
       {week && <Calendar key={start} week={week} all={all} grid={grid} onOpen={setOpenAt} onDay={(date) => setNav({ date, scope: 'day', openHour: null })} />}
-      {open && <SessionCard key={open.start_ms} s={open} from={from} onClose={close} onAsk={onAsk} />}
+      {open && <SessionCard key={openAt} s={open} from={from} onClose={close} onAsk={onAsk} />}
     </>
   )
 }

@@ -4,26 +4,25 @@ import { Button } from '../../ui/controls.tsx'
 import { useToast } from '../../ui/overlays.tsx'
 import { errorText } from '../../ui/status.tsx'
 
-type Draft = { title: string; summary: string; originalTitle: string; originalSummary: string }
+type Draft = { start: number; title: string; summary: string; originalTitle: string; originalSummary: string }
 
 /** Editing an hour's title and summary, with Undo: in an open session, whose words are one of its hours', and in
  *  Enterprise's hour card. `from` is where the saved toast rises from; `onClose` runs when the editor closes. */
 export function useHourEdit(start: number, what: 'hour' | 'session', from: () => Element | null | undefined, onClose?: () => void) {
   const [edit, setEdit] = useState<Draft | null>(null)
-  // The generated text can change while the editor is open. Only submit changes to the original draft.
-  const changedTitle = edit && edit.title.trim() !== edit.originalTitle.trim() ? edit.title : undefined
-  const changedSummary = edit && edit.summary.trim() !== edit.originalSummary.trim() ? edit.summary : undefined
-  const unchanged = changedTitle === undefined && changedSummary === undefined
+  const title = edit && edit.title.trim() !== edit.originalTitle.trim() ? edit.title : undefined
+  const summary = edit && edit.summary.trim() !== edit.originalSummary.trim() ? edit.summary : undefined
+  const unchanged = title === undefined && summary === undefined
   const [busy, setBusy] = useState(false)
   const toast = useToast()
   const close = () => {
     setEdit(null)
     onClose?.()
   }
-  const undo = async (editId: number) => {
+  const undo = async (editId: number, at = start) => {
     setBusy(true)
     try {
-      const r = await act({ a: 'undo_hour_edit', start_ms: start, edit_id: editId })
+      const r = await act({ a: 'undo_hour_edit', start_ms: at, edit_id: editId })
       toast(r.ok ? { text: 'Edit undone' } : { text: errorText(r.error), error: true })
     } catch {
       toast({ text: 'Couldn’t undo the edit. Try again.', error: true })
@@ -35,18 +34,20 @@ export function useHourEdit(start: number, what: 'hour' | 'session', from: () =>
     if (!edit || unchanged) return
     setBusy(true)
     try {
-      const r = await act({ a: 'edit_hour', start_ms: start, title: changedTitle, summary: changedSummary })
+      // Generated text can change while the editor is open, so an hour sends only what was changed. A session's words
+      // can come from two hours or none, so it sends all of them, to the hour it was opened on.
+      const r = await act({ a: 'edit_hour', start_ms: edit.start, ...(what === 'session' ? { title: edit.title, summary: edit.summary } : { title, summary }) })
       if (!r.ok) return toast({ text: errorText(r.error), error: true })
       const id = (r.result as { edit_id: number }).edit_id
       close()
-      toast({ text: what === 'hour' ? 'Hour updated' : 'Session updated', action: { label: 'Undo', run: () => void undo(id) }, from: from() })
+      toast({ text: what === 'hour' ? 'Hour updated' : 'Session updated', action: { label: 'Undo', run: () => void undo(id, edit.start) }, from: from() })
     } catch {
       toast({ text: `Couldn’t save the ${what}. Try again.`, error: true })
     } finally {
       setBusy(false)
     }
   }
-  const open = (title: string, summary: string) => setEdit({ title, summary, originalTitle: title, originalSummary: summary })
+  const open = (title: string, summary: string) => setEdit({ start, title, summary, originalTitle: title, originalSummary: summary })
   return { edit, setEdit, busy, unchanged, open, close, save, undo }
 }
 

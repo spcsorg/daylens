@@ -8,9 +8,9 @@ import { Button, IconButton } from '../../ui/controls.tsx'
 import { Icon } from '../../ui/Icon.tsx'
 import { AppIcon, SiteIcon, SourceRow } from '../../ui/records.tsx'
 import { HourEditor, useHourEdit } from './HourEditor.tsx'
+import { sessionAt } from './sessionAt.ts'
 import './sessions.css'
 
-const HOUR_MS = 3_600_000
 const OPEN_MS = 300
 const CLOSE_MS = 200
 const STILL_MS = 120
@@ -24,13 +24,6 @@ export function PlaceIcon({ place, size }: { place: Place; size: number }) {
 export function when(s: SessionView): string {
   const time = s.end_ms - s.start_ms < 60_000 ? clock(s.start_ms) : `${clock(s.start_ms)} – ${clock(s.end_ms)}`
   return s.ms === null ? time : `${time} · ${duration(s.ms)}`
-}
-
-/** The session a moment belongs to: the one starting then, else the one that fills most of the hour from it. */
-export function sessionAt<T extends { start_ms: number; end_ms: number }>(sessions: readonly T[], at: number): T | null {
-  const inside = (s: T) => Math.min(s.end_ms, at + HOUR_MS) - Math.max(s.start_ms, at)
-  const near = sessions.filter((s) => inside(s) >= 0).sort((a, b) => inside(b) - inside(a))
-  return sessions.find((s) => s.start_ms === at) ?? near[0] ?? null
 }
 
 interface Props {
