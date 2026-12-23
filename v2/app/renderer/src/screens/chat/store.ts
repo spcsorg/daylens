@@ -35,6 +35,9 @@ interface State {
   drafts: ReadonlyMap<number | null, string>
   // When a question was last put in the box from elsewhere, so coming back to Chat doesn't put it there again.
   placed: number
+  // Chat is the screen showing, and an answer has landed since it last was.
+  showing: boolean
+  ready: boolean
   // Why a waiting question couldn't go out, until the person is told.
   failed: Error | null
 }
@@ -49,7 +52,7 @@ function savedPick(): NamedPick | null {
   }
 }
 
-let state: State = { tab: 'chats', chat: null, exchanges: [], live: new Map(), answering: new Map(), days: [], harnesses: null, pick: savedPick(), agent: null, next: new Map(), drafts: new Map(), placed: 0, failed: null }
+let state: State = { tab: 'chats', chat: null, exchanges: [], live: new Map(), answering: new Map(), days: [], harnesses: null, pick: savedPick(), agent: null, next: new Map(), drafts: new Map(), placed: 0, showing: false, ready: false, failed: null }
 const subs = new Set<() => void>()
 export function set(next: Partial<State>): void {
   state = { ...state, ...next }
@@ -72,6 +75,7 @@ bridge.onReader((e) => {
     set({
       live: without(state.live, e.exchange.id),
       answering: without(state.answering, e.exchange.id),
+      ready: state.ready || (!state.showing && e.exchange.state !== 'stopped'),
       exchanges: state.exchanges.map((x) => (x.id === e.exchange.id ? e.exchange : x)),
     })
     follow(e.exchange)

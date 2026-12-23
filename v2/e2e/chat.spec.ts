@@ -131,6 +131,25 @@ test('the keyboard stops an answer and starts a chat, and a question sent mid-an
   }
 })
 
+test('an answer that lands while the person is on another screen puts a dot on Chat until they look', async ({}, info) => {
+  const d = await chatting()
+  const place = d.window.getByRole('navigation').getByRole('button', { name: /^Chat/ })
+  try {
+    await ask(d, 'What did I do today, shortly?')
+    await screen(d.window, 'Today')
+    await expect(place).not.toHaveAccessibleName(/answer ready/)
+    await expect(place).toHaveAccessibleName(/^Chat, answer ready/)
+    await expect(place.locator('.nav-dot')).toHaveCSS('opacity', '1')
+    await d.window.screenshot({ path: info.outputPath('chat-ready.png'), animations: 'disabled' })
+    await place.click()
+    await expect(main(d).locator('.chat-answer')).toContainText('Today was mostly the spring pricing memo.')
+    await expect(place).not.toHaveAccessibleName(/answer ready/)
+    expect(takeErrors(d)).toEqual([])
+  } finally {
+    await close(d)
+  }
+})
+
 test('a long list of sources shows its first three, and the rest when asked', async ({}, info) => {
   const d = await chatting()
   try {
