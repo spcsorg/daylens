@@ -2,6 +2,7 @@
 import { useSyncExternalStore } from 'react'
 import type { ChatDay, ChatHarness, ChatSource, Exchange, Lookup, Pick } from '../../../../shared/chat.ts'
 import { bridge, query } from '../../lib/api.ts'
+import { modelName } from './words.ts'
 
 /** What has arrived of an answer still being written. */
 export interface Live {
@@ -23,13 +24,19 @@ interface State {
   live: ReadonlyMap<number, Live>
   // Conversations being answered now, by the exchange.
   answering: ReadonlyMap<number, number>
-  // Exchanges asked since the app opened, which arrive with motion.
-  fresh: ReadonlySet<number>
   days: ChatDay[]
   harnesses: ChatHarness[] | null
   pick: NamedPick | null
   // The agent session open in Agents.
   agent: string | null
+  // A question sent while its conversation was still being answered, by conversation; it goes out when that ends.
+  next: ReadonlyMap<number, string>
+  // What is typed and not sent, by conversation; null is a new one. Never saved.
+  drafts: ReadonlyMap<number | null, string>
+  // When a question was last put in the box from elsewhere, so coming back to Chat doesn't put it there again.
+  placed: number
+  // Why a waiting question couldn't go out, until the person is told.
+  failed: Error | null
 }
 
 const PICK = 'daylens.chatPick'
@@ -42,7 +49,7 @@ function savedPick(): NamedPick | null {
   }
 }
 
-let state: State = { tab: 'chats', chat: null, exchanges: [], live: new Map(), answering: new Map(), fresh: new Set(), days: [], harnesses: null, pick: savedPick(), agent: null }
+let state: State = { tab: 'chats', chat: null, exchanges: [], live: new Map(), answering: new Map(), days: [], harnesses: null, pick: savedPick(), agent: null, next: new Map(), drafts: new Map(), placed: 0, failed: null }
 const subs = new Set<() => void>()
 export function set(next: Partial<State>): void {
   state = { ...state, ...next }
@@ -67,6 +74,7 @@ bridge.onReader((e) => {
       answering: without(state.answering, e.exchange.id),
       exchanges: state.exchanges.map((x) => (x.id === e.exchange.id ? e.exchange : x)),
     })
+    follow(e.exchange)
   } else if (e.e === 'changed' && e.kinds.some((k) => ['correction', 'deletion', 'retention', 'reset', 'connected'].includes(k))) {
     void loadDays()
     if (state.chat !== null) void read(state.chat)
@@ -81,8 +89,6 @@ export async function loadHarnesses(): Promise<void> {
   const harnesses = await query({ q: 'chat_harnesses' })
   set({ harnesses, pick: settle(state.pick, harnesses) })
 }
-
-export const modelName = (name: string) => name.replace(/-(?=[A-Z][a-z])/g, ' ')
 
 /**
  * The pick kept while it is still offered, else its AI's own first choice of model. Null until the person has chosen an
@@ -130,38 +136,84 @@ async function read(chat: number): Promise<void> {
   const n = ++reading
   const exchanges = await query({ q: 'chat', chat_id: chat })
   if (n !== reading) return
-  // None: gone, with the history it drew on or by hand.
-  set(exchanges.length ? { chat, exchanges } : { chat: null, exchanges: [] })
+  if (exchanges.length) return set({ chat, exchanges })
+  // Gone, with the history it drew on or by hand. What was still to be sent in it stays in the box.
+  unwait(chat)
+  const draft = state.drafts.get(chat)
+  set({ chat: null, exchanges: [], drafts: without(state.drafts, chat) })
+  giveBack(draft, null)
 }
 
 const wire = ({ harness, model, effort }: Pick): Pick => ({ harness, model, effort })
 
-function begun(x: Exchange): void {
-  reading++
+/** `from`: the conversation it was sent in, null for a new one. If the person has left that, they stay where they are. */
+function begun(x: Exchange, from: number | null): void {
+  const here = state.chat === from
+  // What was typed since the question went out belongs to the conversation it started.
+  if (from === null) set({ drafts: without(new Map(state.drafts).set(x.chat_id, state.drafts.get(null) ?? ''), null) })
+  if (here) {
+    reading++
+    set({ chat: x.chat_id, exchanges: [...state.exchanges.filter((e) => e.id !== x.id), x] })
+  }
   set({
-    chat: x.chat_id,
-    exchanges: [...state.exchanges.filter((e) => e.id !== x.id), x],
     live: new Map(state.live).set(x.id, { lookups: [], text: '', sources: [], since: Date.now() }),
     answering: new Map(state.answering).set(x.id, x.chat_id),
-    fresh: new Set(state.fresh).add(x.id),
   })
   void loadDays()
 }
 
-export async function ask(question: string): Promise<void> {
+export async function ask(question: string, chat: number | null = state.chat): Promise<void> {
   if (!state.pick) return
-  begun(await query({ q: 'chat_ask', chat_id: state.chat, question, pick: wire(state.pick) }))
+  begun(await query({ q: 'chat_ask', chat_id: chat, question, pick: wire(state.pick) }), chat)
+}
+
+export const type = (text: string, chat: number | null = state.chat): void => set({ drafts: new Map(state.drafts).set(chat, text) })
+
+/** Opens a new chat with this in the box, to change or send. */
+export function start(text: string, placed = Date.now()): void {
+  void open(null)
+  type(text)
+  set({ placed })
+}
+
+/** Holds a question until the answer being written is done. */
+export const wait = (question: string): void => {
+  if (state.chat !== null) set({ next: new Map(state.next).set(state.chat, question) })
+}
+
+/** Puts text back in a conversation's box, before anything typed there since. */
+export function giveBack(text: string | undefined, chat: number | null): void {
+  if (text) type([text, state.drafts.get(chat)].filter(Boolean).join('\n'), chat)
+}
+
+export function unwait(chat: number): void {
+  const question = state.next.get(chat)
+  set({ next: without(state.next, chat) })
+  giveBack(question, chat)
+}
+
+/** An answer ended: the question waiting on it goes out, or back in the box when it was stopped or failed. */
+function follow({ chat_id: chat, state: ended }: Exchange): void {
+  const question = state.next.get(chat)
+  if (question === undefined) return
+  if (ended !== 'answered') return unwait(chat)
+  set({ next: without(state.next, chat) })
+  ask(question, chat).catch((failed: Error) => {
+    giveBack(question, chat)
+    set({ failed })
+  })
 }
 
 export async function retry(x: Exchange, pick: NamedPick | null = state.pick): Promise<void> {
   if (!pick) return
   if (pick !== state.pick) choose(pick)
-  begun(await query({ q: 'chat_retry', exchange_id: x.id, pick: wire(pick) }))
+  begun(await query({ q: 'chat_retry', exchange_id: x.id, pick: wire(pick) }), x.chat_id)
 }
 
 export const stop = (id: number) => void query({ q: 'chat_stop', exchange_id: id })
 
 export async function remove(chat: number): Promise<void> {
+  set({ next: without(state.next, chat), drafts: without(state.drafts, chat) })
   await query({ q: 'chat_delete', chat_id: chat })
   if (state.chat === chat) set({ chat: null, exchanges: [] })
   await loadDays()

@@ -32,7 +32,11 @@ function sourceOf(o: Record<string, unknown>, appId: AppId): ChatSource | null {
   if (file) return { kind: 'file', title: file, ...seen }
   if (at_ms !== null && title) return { kind: 'window', title, ...seen }
   const start = time(o.start)
-  if (start !== null && 'hour_id' in o) return { kind: 'hour', title: title ?? (text((o.apps as { name: string }[] | undefined)?.slice(0, 3).map((a) => a.name).join(' · ')) ?? null), hour_start_ms: start }
+  // An hour with no title goes by its apps.
+  if (start !== null && 'hour_id' in o) {
+    const apps = (o.apps as { name: string }[] | undefined)?.slice(0, 3).map((a) => a.name).join(' · ')
+    return { kind: 'hour', title: title ?? text(apps), hour_start_ms: start }
+  }
   return null
 }
 

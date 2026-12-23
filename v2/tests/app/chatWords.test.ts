@@ -2,7 +2,25 @@ process.env.TZ = 'Etc/GMT+5'
 
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { needsYou, repeated, sessionTitle, standing, steps } from '../../app/renderer/src/screens/chat/words.ts'
+import { answeredBy, folded, inTurn, needsYou, repeated, sessionTitle, standing, steps } from '../../app/renderer/src/screens/chat/words.ts'
+
+test('an answer names its model as soon as it is known, and never one that then changes', () => {
+  const x = { harness: 'claude', model: 'opus' } as const
+  const all = [{ id: 'claude', state: 'ready', models: [{ id: 'opus', name: 'Opus 5.6', efforts: [], is_default: true }] }] as Parameters<typeof answeredBy>[1]
+  assert.equal(answeredBy(x, null, null), null)
+  assert.equal(answeredBy(x, null, { model: 'opus', name: 'Opus 5.6' }), 'Opus 5.6')
+  assert.equal(answeredBy(x, all, null), 'Opus 5.6')
+  assert.equal(answeredBy({ ...x, model: 'gone' }, all, null), 'Claude Code')
+})
+
+test('words take turns to appear, however many come at once, and none waits long', () => {
+  const due = { at: 0 }
+  assert.deepEqual([inTurn(due, 100), inTurn(due, 100), inTurn(due, 100)].map(Math.round), [0, 12, 24])
+  assert.equal(inTurn(due, 1000), 0, 'nothing is waiting by then')
+  const waits = Array.from({ length: 300 }, () => inTurn(due, 1000))
+  assert.ok(waits.every((w, i) => i === 0 || w > waits[i - 1]!), 'even a very long answer never drops its end in at once')
+  assert.ok(waits.at(-1)! < 900)
+})
 
 test('lookups read as what was looked at, those of a kind together, the last one still going', (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-10-16T15:00:00-05:00') })
@@ -13,6 +31,10 @@ test('lookups read as what was looked at, those of a kind together, the last one
   assert.deepEqual(said(false, ['get_hour', { date: '2026-10-16', hour: 9 }], ['get_hour', { date: '2026-10-16', hour: 13 }]), ['Read 2 hours of today'])
   assert.deepEqual(said(true, ['search', { query: 'order form' }], ['search', { query: 'order' }]), ['Searched for “order form”', 'Searching for “order”'])
   assert.deepEqual(said(false, ['get_apps', { app: 'Cursor' }]), ['Added up time in Cursor'])
+})
+
+test('a long list folds all but its first rows, and never just one', () => {
+  assert.deepEqual([0, 3, 4, 5, 13].map((n) => folded(n, 3)), [0, 0, 0, 2, 10])
 })
 
 test('chats of a day with the same question are the ones told apart by time', () => {

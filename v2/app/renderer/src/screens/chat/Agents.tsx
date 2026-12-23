@@ -8,6 +8,7 @@ import { Icon } from '../../ui/Icon.tsx'
 import { useToast } from '../../ui/overlays.tsx'
 import { useSessions } from './badge.ts'
 import { ChatIcon, Logo } from './icons.tsx'
+import { Rows } from './Rows.tsx'
 import { set, useChat } from './store.ts'
 import { harnessOf, needsYou, sessionTitle, standing } from './words.ts'
 
@@ -104,15 +105,17 @@ export function Agent({ onAsk }: { onAsk: (text: string) => void }) {
             {work && 'unavailable' in work && <p>{UNAVAILABLE[work.unavailable]}</p>}
           </div>
           {work && 'commits' in work && work.commits.length > 0 && (
-            <ul className="chat-sources" aria-label="Commits">
-              {work.commits.map((c, i) => (
-                <li key={i}>
+            <Rows
+              label="Commits"
+              most={6}
+              rows={work.commits.map((c) => (
+                <>
                   <ChatIcon name="commit" />
                   <span className="chat-source-title">{c.subject}</span>
                   <span className="chat-source-at">{clock(c.at_ms)}</span>
-                </li>
+                </>
               ))}
-            </ul>
+            />
           )}
         </article>
       </div>

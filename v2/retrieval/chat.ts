@@ -5,7 +5,7 @@ import type { ChatDay, ChatEvent, ChatSource, ChatState, Exchange, Harness, Look
 import { PendingDeletionError } from '../storage/index.ts'
 import type { AssistantStore } from './assistantStore.ts'
 import { localIso, READ_TOOLS, runReadTool, ToolInputError } from './assistantTools.ts'
-import { openings, SHIPPED } from './chatOpening.ts'
+import { openings, SHIPPED, type Opening } from './chatOpening.ts'
 import { NUMBERS, Sources } from './chatSources.ts'
 import type { Reader } from './reader.ts'
 
@@ -293,7 +293,8 @@ export class Chats {
         // This answer rests on what the ones before it rested on.
         store.db.prepare('INSERT OR IGNORE INTO chat_reads SELECT ?, read_id FROM chat_reads WHERE exchange_id IN (SELECT id FROM chat_exchanges WHERE chat_id = ? AND id < ? AND outdated = 0)').run(id, row.chat_id, id)
         stop.signal.throwIfAborted()
-        const found = openings(row.question, row.asked_wall_ms).map(({ tool, args }) => `\n\nLooked up already, ${tool} ${JSON.stringify(args)}:\n${lookup(tool, args)}`).join('')
+        const before = earlier.reduce<Opening[]>((all, e) => openings(e.question, e.asked_ms, all), [])
+        const found = openings(row.question, row.asked_wall_ms, before).map(({ tool, args }) => `\n\nLooked up already, ${tool} ${JSON.stringify(args)}:\n${lookup(tool, args)}`).join('')
         const shipped = SHIPPED.test(row.question) ? `\n\n${COMMITS}` : ''
         out = await this.o.run[row.harness]({
           system: CHAT_PROMPT, message: this.message(row, earlier, found + shipped), model: row.model, effort: row.effort, tools: READ_TOOLS, lookup, signal: stop.signal,

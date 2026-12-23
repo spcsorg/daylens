@@ -1,5 +1,5 @@
 // A conversation: each question on the right, and under it what was looked up, the answer and what it rests on.
-import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import type { ChatSource, Exchange } from '../../../../shared/chat.ts'
 import { useQuery } from '../../lib/api.ts'
 import { clock } from '../../lib/format.ts'
@@ -11,11 +11,17 @@ import { AppIcon, openThing, SiteIcon } from '../../ui/records.tsx'
 import { SessionCard } from './Agents.tsx'
 import { Fix } from './ChooseAi.tsx'
 import { ChatIcon, Logo } from './icons.tsx'
-import { firstOf, modelName, retry, set, useChat, type Live } from './store.ts'
-import { harnessOf, NAME, needsYou, problem, seconds, sourceTitle, steps, when } from './words.ts'
+import { Rows } from './Rows.tsx'
+import { firstOf, retry, set, unwait, useChat, type Live } from './store.ts'
+import { answeredBy, harnessOf, inTurn, NAME, needsYou, problem, seconds, sourceTitle, steps, when } from './words.ts'
 
 export function Thread({ onOpenHour }: { onOpenHour: (start: number) => void }) {
-  const { exchanges, live, fresh } = useChat()
+  const { chat, exchanges, live, next } = useChat()
+  const waiting = chat === null ? undefined : next.get(chat)
+  // More of the conversation is below what shows.
+  const [below, setBelow] = useState(false)
+  // Following the very end, once asked to, instead of stopping at the question.
+  const toEnd = useRef(false)
   const scroller = useRef<HTMLDivElement>(null)
   const inner = useRef<HTMLDivElement>(null)
   // Follow the newest words as they come, until the person scrolls up to read.
@@ -25,18 +31,29 @@ export function Thread({ onOpenHour }: { onOpenHour: (start: number) => void }) 
   // As far as following goes: the question stays in sight, so a long answer is read from its start.
   const foot = () => {
     const el = scroller.current!
-    const turn = inner.current!.lastElementChild as HTMLElement | null
-    return Math.min(el.scrollHeight - el.clientHeight, (turn?.offsetTop ?? 0) - inner.current!.offsetTop - 28)
+    const end = el.scrollHeight - el.clientHeight
+    if (toEnd.current) return end
+    const turn = [...inner.current!.querySelectorAll<HTMLElement>('.chat-turn')].at(-1)
+    return Math.min(end, (turn?.offsetTop ?? 0) - inner.current!.offsetTop - 28)
   }
   useLayoutEffect(() => {
     pinned.current = true
+    toEnd.current = false
     scroller.current!.scrollTo({ top: foot() })
   }, [count])
+  const look = () => {
+    const el = scroller.current!
+    setBelow(el.scrollHeight - el.clientHeight - el.scrollTop > 80)
+  }
   useEffect(() => {
     const el = scroller.current!
     const still = matchMedia('(prefers-reduced-motion: reduce)')
-    const follow = new ResizeObserver(() => pinned.current && el.scrollTop < foot() && el.scrollTo({ top: foot(), behavior: still.matches ? 'instant' : 'smooth' }))
+    const follow = new ResizeObserver(() => {
+      if (pinned.current && el.scrollTop < foot()) el.scrollTo({ top: foot(), behavior: still.matches ? 'instant' : 'smooth' })
+      look()
+    })
     follow.observe(inner.current!)
+    follow.observe(el)
     return () => follow.disconnect()
   }, [])
   const last = exchanges.at(-1)
@@ -47,15 +64,39 @@ export function Thread({ onOpenHour }: { onOpenHour: (start: number) => void }) 
       onScroll={(e) => {
         const el = e.currentTarget
         if (foot() - el.scrollTop < 48) pinned.current = true
-        else if (el.scrollTop < lastTop.current) pinned.current = false
+        else if (el.scrollTop < lastTop.current) pinned.current = toEnd.current = false
         lastTop.current = el.scrollTop
+        look()
       }}
     >
-      <div className="chat-thread" ref={inner}>
+      {/* What the person opens grows where it is: the view doesn't follow it. */}
+      <div className="chat-thread" ref={inner} onClickCapture={(e) => (e.target as Element).closest('[aria-expanded]') && (pinned.current = false)}>
         {exchanges.map((x) => (
-          <Turn key={x.id} x={x} live={live.get(x.id)} fresh={fresh.has(x.id)} last={x === last} onOpenHour={onOpenHour} />
+          <Turn key={x.id} x={x} live={live.get(x.id)} last={x === last} onOpenHour={onOpenHour} />
         ))}
+        {waiting !== undefined && (
+          <div className="chat-question chat-waiting">
+            {waiting}
+            <button type="button" className="chat-icon-btn" title="Edit" aria-label="Edit the waiting question" onClick={() => unwait(chat!)}>
+              <Icon name="x" size={14} />
+            </button>
+          </div>
+        )}
       </div>
+      {below && (
+        <button
+          type="button"
+          className="chat-to-end"
+          title="Scroll to end"
+          aria-label="Scroll to end"
+          onClick={() => {
+            pinned.current = toEnd.current = true
+            scroller.current!.scrollTo({ top: foot(), behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' })
+          }}
+        >
+          <Icon name="chevron-down" size={16} />
+        </button>
+      )}
       <p className="visually-hidden" role="status">
         {last?.state === 'answering' ? 'Answering' : last?.state === 'answered' ? last.answer : last && problem(last)}
       </p>
@@ -63,17 +104,24 @@ export function Thread({ onOpenHour }: { onOpenHour: (start: number) => void }) 
   )
 }
 
-function Turn({ x, live, fresh, last, onOpenHour }: { x: Exchange; live: Live | undefined; fresh: boolean; last: boolean; onOpenHour: (start: number) => void }) {
+function Turn({ x, live, last, onOpenHour }: { x: Exchange; live: Live | undefined; last: boolean; onOpenHour: (start: number) => void }) {
   const text = live?.text ?? x.answer ?? ''
   const sources = live?.sources ?? x.sources
   const open = useOpen(onOpenHour)
   const carded = (s: ChatSource) => s.kind === 'agent' && needsYou(s.status)
   const sessions = x.state === 'answered' ? sources.filter(carded) : []
+  // Only what is written while it is on screen moves: coming back to an answer finds it there.
+  const fresh = useRef(false)
+  if (live) fresh.current = true
+  // When the answer's next word would appear. What follows the answer waits for its last.
+  const due = useRef({ at: 0 })
+  const after = useRef<number | null>(null)
+  after.current = live ? null : (after.current ?? Math.max(0, due.current.at - performance.now()))
   return (
-    <article className={`chat-turn${fresh ? ' fresh' : ''}`}>
+    <article className={`chat-turn${fresh.current ? ' fresh' : ''}`} style={{ '--after': `${after.current ?? 0}ms` } as CSSProperties}>
       <div className="chat-question">{x.question}</div>
       <Work x={x} live={live} writing={text !== ''} />
-      {text && <Answer text={text} sources={sources} fresh={fresh} onOpen={open} />}
+      {text && <Answer text={text} sources={sources} fresh={fresh.current} due={due.current} onOpen={open} />}
       {sessions.length > 0 && (
         <div className="chat-cards">
           {sessions.map((s) => s.kind === 'agent' && <SessionCard key={s.session_id} s={s} />)}
@@ -128,15 +176,13 @@ function Line({ icon, said, live }: { icon?: 'calendar' | 'search' | 'agents' | 
 }
 
 /** The answer as it stands. Words already on screen never move or draw again; new ones fade in where they belong. */
-const Answer = memo(function Answer({ text, sources, fresh, onOpen }: { text: string; sources: ChatSource[]; fresh: boolean; onOpen: (s: ChatSource) => void }) {
-  const drawn = useRef(0)
+const Answer = memo(function Answer({ text, sources, fresh, due, onOpen }: { text: string; sources: ChatSource[]; fresh: boolean; due: { at: number }; onOpen: (s: ChatSource) => void }) {
+  // Each word's wait is settled once: drawing it again must not cut short the ones still to appear.
+  const waits = useRef<number[]>([])
+  const wait = (n: number) => (waits.current[n] ??= inTurn(due, performance.now()))
   let at = 0
-  const from = drawn.current
   const lines = text.split(/\n+/).map((l) => l.trim()).filter(Boolean)
   const parts = lines.map((l) => l.replace(/^- ?/, '')).map((p) => p.split(/(\[\d+\]|\s+(?!\[\d))/).map((w) => w.replace(/\s+$/, (s) => (w.trim() ? '' : s))).filter(Boolean))
-  useLayoutEffect(() => {
-    drawn.current = parts.reduce((n, p) => n + p.length, 0)
-  })
   return (
     <div className="chat-answer">
       {parts.map((words, i) => {
@@ -145,10 +191,10 @@ const Answer = memo(function Answer({ text, sources, fresh, onOpen }: { text: st
         const colon = words.findIndex((w) => w.endsWith(':'))
         const named = !point ? 0 : colon >= 0 ? colon + 1 : words.length < 10 ? words.length : 0
         return (
-        <p key={i} data-point={point || undefined}>
+        <p key={i} data-point={point || undefined} style={fresh ? ({ '--wait': `${wait(at)}ms` } as CSSProperties) : undefined}>
           {words.map((w, j) => {
             const n = at++
-            const delay = fresh && n >= from ? { animationDelay: `${Math.min(n - from, 24) * 12}ms` } : undefined
+            const delay = fresh ? { animationDelay: `${wait(n)}ms` } : undefined
             const cite = /^\[(\d+)\]$/.exec(w)
             const s = cite && sources[Number(cite[1]) - 1]
             if (s)
@@ -199,51 +245,53 @@ function Commits({ id }: { id: number }) {
   const { data } = useQuery({ q: 'chat_commits', exchange_id: id })
   if (!data?.length) return null
   return (
-    <ul className="chat-sources" aria-label="Commits">
-      {data.slice(0, 12).map((c, i) => (
-        <li key={i}>
+    <Rows
+      label="Commits"
+      most={6}
+      rows={data.map((c) => (
+        <>
           <ChatIcon name="commit" />
           <span className="chat-source-title">
             {c.subject}
             <span className="chat-source-where">{c.project}</span>
           </span>
           <span className="chat-source-at">{when(c.at_ms)}</span>
-        </li>
+        </>
       ))}
-    </ul>
+    />
   )
 }
 
 /** What the answer cites, by its number there, but for what a card above it already opens. */
 function Sources({ sources, shownAbove, onOpen }: { sources: ChatSource[]; shownAbove: ((s: ChatSource) => boolean) | null; onOpen: (s: ChatSource) => void }) {
-  if (sources.every((s) => shownAbove?.(s))) return null
+  const listed = sources.map((s, i) => ({ s, n: i + 1 })).filter(({ s }) => !shownAbove?.(s))
+  if (listed.length === 0) return null
   return (
-    <ol className="chat-sources" aria-label="Sources">
-      {sources.map((s, i) => {
-        if (shownAbove?.(s)) return null
+    <Rows
+      label="Sources"
+      most={3}
+      rows={listed.map(({ s, n }) => {
         const at = s.kind === 'hour' ? s.hour_start_ms : s.at_ms
         return (
-          <li key={i}>
-            <button type="button" onClick={() => onOpen(s)}>
-              <span className="chat-source-n">{i + 1}</span>
-              <SourceIcon s={s} />
-              <span className="chat-source-title">{sourceTitle(s)}</span>
-              {at !== null && <span className="chat-source-at">{when(at)}</span>}
-            </button>
-          </li>
+          <button type="button" onClick={() => onOpen(s)}>
+            <span className="chat-source-n">{n}</span>
+            <SourceIcon s={s} />
+            <span className="chat-source-title">{sourceTitle(s)}</span>
+            {at !== null && <span className="chat-source-at">{when(at)}</span>}
+          </button>
         )
       })}
-    </ol>
+    />
   )
 }
 
 /** What a finished answer offers, or why there isn't one and what to do about it. */
 function Ending({ x, last }: { x: Exchange; last: boolean }) {
-  const { harnesses } = useChat()
+  const { harnesses, pick } = useChat()
   const toast = useToast()
   if (x.state === 'answering') return null
   const other = harnesses?.find((h) => h.id !== x.harness && h.state === 'ready' && h.models.length > 0)
-  const again = (pick?: ReturnType<typeof firstOf>) => void retry(x, pick).catch(() => toast({ text: 'That didn’t work. Try again.', error: true }))
+  const again = (other?: ReturnType<typeof firstOf>) => void retry(x, other).catch(() => toast({ text: 'That didn’t work. Try again.', error: true }))
   const retryButton = last && <Button onClick={() => again()}>Retry</Button>
   const useOther = last && other && <Button onClick={() => again(firstOf(other))}>Use {NAME[other.id]}</Button>
   if (x.state === 'stopped')
@@ -266,7 +314,6 @@ function Ending({ x, last }: { x: Exchange; last: boolean }) {
       </div>
     )
   }
-  const model = harnesses?.find((h) => h.id === x.harness)?.models.find((m) => m.id === x.model)?.name
   const copy = (e: React.MouseEvent<HTMLButtonElement>) => {
     const button = e.currentTarget
     void navigator.clipboard.writeText((x.answer ?? '').replace(/\s?\[\d+\]/g, '')).then(
@@ -284,7 +331,7 @@ function Ending({ x, last }: { x: Exchange; last: boolean }) {
           <ChatIcon name="retry" size={15} />
         </button>
       )}
-      <span className="chat-by">{`${modelName(model ?? NAME[x.harness])} · ${clock(x.asked_ms + (x.worked_ms ?? 0))}`}</span>
+      <span className="chat-by">{[answeredBy(x, harnesses, pick), clock(x.asked_ms + (x.worked_ms ?? 0))].filter(Boolean).join(' · ')}</span>
       {x.outdated && <span className="chat-by">An hour it used was corrected</span>}
     </div>
   )

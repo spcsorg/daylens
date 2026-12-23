@@ -6,7 +6,7 @@ import type { ChatEvent, Exchange, Pick } from '../../app/shared/chat.ts'
 import { DB_FILE } from '../../capture/store.ts'
 import { AssistantStore } from '../../retrieval/assistantStore.ts'
 import { Sources } from '../../retrieval/chatSources.ts'
-import { openings } from '../../retrieval/chatOpening.ts'
+import { openings, type Opening } from '../../retrieval/chatOpening.ts'
 import { Chats, type Outcome, type Turn } from '../../retrieval/chat.ts'
 import { Reader } from '../../retrieval/reader.ts'
 import { diskContains, HOUR, MIN, rig, T0 } from '../storage/support.ts'
@@ -98,6 +98,16 @@ test('a source is titled without its site’s name on the end, however it was lo
   assert.equal((sources.render(`[${cite}]`, true).cited[0] as { title: string }).title, 'Orders.xlsx - Example Editor')
 })
 
+test('an hour with no words of its own is named by its apps', () => {
+  const sources = new Sources(() => null)
+  const title = (more: object) => {
+    const { cite } = sources.mark({ hour_id: null, title: null, apps: [], ...more }) as { cite: string }
+    return (sources.render(`[${cite}]`, true).cited[0] as { title: string | null }).title
+  }
+  assert.equal(title({ start: '2026-10-16T01:00:00-05:00', apps: [{ name: 'Editor' }, { name: 'Notes' }] }), 'Editor · Notes')
+  assert.equal(title({ start: '2026-10-16T03:00:00-05:00' }), null)
+})
+
 test('what any answer would start with is looked up before the question goes out, and nothing more', () => {
   const now = Date.parse('2026-10-16T15:00:00-05:00') // a Friday
   const asks = (q: string) => openings(q, now).map((o) => [o.tool, ...Object.values(o.args)])
@@ -107,6 +117,14 @@ test('what any answer would start with is looked up before the question goes out
   assert.deepEqual(asks('What’s stuck?'), [['get_agent_work', '2026-10-10', '2026-10-16']])
   assert.deepEqual(asks('When did I last work on the pricing memo?'), [['search', 'pricing memo']])
   assert.deepEqual(asks('Hello?'), [])
+})
+
+test('a follow-up starts with what the questions before it looked up, unless it names its own days', () => {
+  const now = Date.parse('2026-10-16T15:00:00-05:00')
+  const asks = (...all: string[]) => all.reduce<Opening[]>((before, q) => openings(q, now, before), []).map((o) => [o.tool, ...Object.values(o.args)])
+  assert.deepEqual(asks('What did I do yesterday?', 'How long did the memo take?', 'Who was on the call?'), [['get_day', '2026-10-15']])
+  assert.deepEqual(asks('What did I do yesterday?', 'And today?'), [['get_day', '2026-10-16']])
+  assert.deepEqual(asks('What did I do today?', 'When did I last open the invoice?', 'When did I last open the memo?'), [['search', 'open memo'], ['get_day', '2026-10-16']])
 })
 
 test('a citation split across pieces never shows half, and one to nothing read is dropped', async () => {

@@ -8,6 +8,9 @@ const main = (d: Daylens) => d.window.getByRole('main')
 
 async function chatting(appearance: 'light' | 'dark' = 'light'): Promise<Daylens> {
   const d = await launch({ appearance }, fakeClaude)
+  // Playwright shows every page in light unless told not to; the app's own setting decides.
+  await d.window.emulateMedia({ colorScheme: null })
+  expect(await d.window.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches)).toBe(appearance === 'dark')
   await sized(d, { width: 1000, height: 640 })
   await screen(d.window, 'Chat')
   await main(d).getByRole('button', { name: 'Use Claude Code' }).click()
@@ -25,6 +28,7 @@ for (const appearance of ['light', 'dark'] as const)
     const picture = (name: string) => d.window.screenshot({ path: info.outputPath(`${name}-${appearance}.png`), animations: 'disabled' })
     try {
       await picture('chat-empty')
+      await expect(main(d).getByRole('button', { name: 'Send', exact: true })).toHaveCSS('opacity', '0.35')
       await main(d).getByRole('button', { name: /Opus 5\.6/ }).click()
       await expect(d.window.getByRole('dialog', { name: 'Model' }).getByRole('radio', { name: 'Haiku 5.5' })).toBeVisible()
       await picture('chat-model')
@@ -32,9 +36,24 @@ for (const appearance of ['light', 'dark'] as const)
       await ask(d, 'What did I do today?')
       const turn = main(d).locator('.chat-turn')
       await expect(turn.locator('.chat-answer p')).toHaveText([/^Today was mostly the spring pricing memo\.$/, /^Spring pricing memo: you worked on the draft\W*1\W*$/, /^Harbor Studio invoice: you sent it\W*2\W*$/])
+      // It came all at once and is already over, yet its words still take turns to appear, each point's dot with its first
+      // word and the sources after the last.
+      const waits = await turn.evaluate((t) => {
+        const wait = (e: Element, part?: string) => parseFloat(getComputedStyle(e, part).animationDelay)
+        const points = [...t.querySelectorAll('[data-point]')]
+        return { words: [...t.querySelectorAll('.chat-answer p > *')].map((w) => wait(w)), dots: points.map((p) => wait(p, '::before')), firsts: points.map((p) => wait(p.firstElementChild!)), sources: wait(t.querySelector('.chat-rows')!) }
+      })
+      expect(new Set(waits.words).size).toBeGreaterThan(10)
+      expect(waits.dots).toEqual(waits.firsts)
+      expect(waits.sources).toBeGreaterThanOrEqual(waits.words.at(-1)! - 0.1)
       const sources = turn.getByRole('list', { name: 'Sources' }).getByRole('listitem')
       await expect(sources).toHaveText([/Spring pricing memo/, /Invoice 1042/])
       await picture('chat-answer')
+      // Coming back to it later, nothing is written again.
+      await screen(d.window, 'Today')
+      await screen(d.window, 'Chat')
+      await expect(turn.locator('.chat-answer')).toBeVisible()
+      await expect(main(d).locator('.fresh')).toHaveCount(0)
       await turn.getByRole('button', { name: /^Worked for/ }).click()
       await expect(turn.getByText('Looked at today')).toBeVisible()
       // A conversation taller than the window scrolls by itself: the list and the composer stay where they are.
@@ -79,6 +98,60 @@ test('an answer can be stopped and asked again, and a limit says when it resets'
     await ask(d, 'Am I at my limit?')
     await expect(main(d).getByRole('alert')).toContainText(/Claude Code is at its limit until 6:3\d PM/)
     await d.window.screenshot({ path: info.outputPath('chat-limit.png'), animations: 'disabled' })
+    expect(takeErrors(d)).toEqual([])
+  } finally {
+    await close(d)
+  }
+})
+
+test('the keyboard stops an answer and starts a chat, and a question sent mid-answer waits its turn', async ({}, info) => {
+  const d = await chatting()
+  const field = main(d).getByLabel('Ask anything')
+  try {
+    await ask(d, 'Tell me slowly')
+    await expect(main(d).locator('.chat-answer')).toHaveText('You worked on the spring')
+    await field.fill('And the invoice?')
+    await field.press('Enter')
+    await expect(field).toHaveValue('')
+    await expect(main(d).locator('.chat-waiting')).toHaveText('And the invoice?')
+    await d.window.screenshot({ path: info.outputPath('chat-waiting.png'), animations: 'disabled' })
+    // Stopped from anywhere, not only the box; the question waiting comes back to be changed or sent.
+    await main(d).getByRole('button', { name: /^Tell me slowly/ }).focus()
+    await d.window.keyboard.press('Escape')
+    await expect(main(d).getByText(/^Stopped after \d+s$/)).toBeVisible()
+    await expect(field).toHaveValue('And the invoice?')
+    await d.window.keyboard.press('ControlOrMeta+n')
+    await expect(main(d).getByRole('heading', { name: 'What do you want to know?' })).toBeVisible()
+    await expect(field).toHaveValue('')
+    await main(d).getByRole('button', { name: 'Tell me slowly', exact: true }).click()
+    await expect(field).toHaveValue('And the invoice?')
+    expect(takeErrors(d)).toEqual([])
+  } finally {
+    await close(d)
+  }
+})
+
+test('a long list of sources shows its first three, and the rest when asked', async ({}, info) => {
+  const d = await chatting()
+  try {
+    await ask(d, 'Show everything I did today')
+    await expect(main(d).getByRole('button', { name: 'Retry', exact: true })).toBeVisible()
+    const rows = main(d).getByRole('list', { name: 'Sources' }).getByRole('listitem')
+    await expect(rows).toHaveCount(3)
+    await d.window.screenshot({ path: info.outputPath('chat-sources-folded.png'), animations: 'disabled' })
+    const more = main(d).getByRole('button', { name: /^Show \d+ more$/ })
+    const hidden = Number(/\d+/.exec((await more.textContent())!)![0])
+    expect(hidden).toBeGreaterThan(1)
+    const top = () => main(d).locator('.chat-scroll').evaluate((e) => e.scrollTop)
+    const before = await top()
+    await more.click()
+    await expect(rows).toHaveCount(3 + hidden)
+    expect(await top(), 'the list opens where it is').toBe(before)
+    await main(d).getByRole('button', { name: 'Scroll to end' }).click()
+    await expect(rows.last()).toBeInViewport()
+    await expect(main(d).getByRole('button', { name: 'Scroll to end' })).toHaveCount(0)
+    await main(d).getByRole('button', { name: 'Show less', exact: true }).click()
+    await expect(rows).toHaveCount(3)
     expect(takeErrors(d)).toEqual([])
   } finally {
     await close(d)

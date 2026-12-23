@@ -30,7 +30,8 @@ export function spanOf(question: string, now: number): [number, number] | null {
   return null
 }
 
-export function openings(question: string, now: number): Opening[] {
+/** `before`: what the question before it in the conversation started with, which a follow-up is most likely about. */
+export function openings(question: string, now: number, before: Opening[] = []): Opening[] {
   const span = spanOf(question, now)
   const agents = AGENTS.test(question) || SHIPPED.test(question)
   const out: Opening[] = []
@@ -43,5 +44,5 @@ export function openings(question: string, now: number): Opening[] {
   if (agents) return [{ tool: 'get_agent_work', args: { from: day(shift(now, -6)), to: day(now) } }]
   // Anything vaguer is the AI's to work out, so a chat is never tied to history it had no need of.
   const words = searchWords(question)
-  return LAST.test(question) && words ? [{ tool: 'search', args: { query: words } }] : []
+  return LAST.test(question) && words ? [{ tool: 'search', args: { query: words } }, ...before.filter((o) => o.tool !== 'search')] : before
 }

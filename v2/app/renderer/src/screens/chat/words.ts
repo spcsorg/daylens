@@ -1,5 +1,5 @@
 // What Chat says about a lookup, an agent session and an answer that didn't come.
-import type { ChatSource, Exchange, Harness, Lookup } from '../../../../shared/chat.ts'
+import type { ChatHarness, ChatSource, Exchange, Harness, Lookup } from '../../../../shared/chat.ts'
 import type { AgentStatus } from '../../../../shared/agents.ts'
 import { addDays, clock, dateKey, dayMonth, parseKey } from '../../lib/format.ts'
 
@@ -61,12 +61,25 @@ export function repeated(chats: readonly { id: number; title: string }[]): Reado
   return new Set([...same.values()].filter((g) => g.length > 1).flatMap((g) => g.map((c) => c.id)))
 }
 
+/** How many of a list's rows wait behind its button: never just one, which would take no more room than the button. */
+export const folded = (rows: number, most: number) => (rows > most + 1 ? rows - most : 0)
+
 const TRUNKS = new Set(['main', 'master', 'develop', 'dev', 'trunk'])
 
 /** A session named for what it is on: its branch as words, else its project. */
 export function sessionTitle(s: { agent: string; project: string | null; branch: string | null }): string {
   const branch = s.branch && !TRUNKS.has(s.branch) ? s.branch.split('/').pop()!.replace(/[-_]+/g, ' ').trim() : ''
   return branch ? branch[0]!.toUpperCase() + branch.slice(1) : (s.project ?? s.agent)
+}
+
+const WORD_MS = 12
+const MOST_MS = 900
+
+/** How long a word that is here now waits to appear: ones arriving together come one after another, faster the more there are. */
+export function inTurn(due: { at: number }, now: number): number {
+  const wait = Math.max(0, due.at - now)
+  due.at = now + wait + WORD_MS * (1 - wait / MOST_MS)
+  return wait
 }
 
 export const needsYou = (status: AgentStatus) => status !== 'working' && status !== 'finished'
@@ -78,6 +91,14 @@ export function standing(s: { status: AgentStatus; at_ms: number | null; resets_
   if (s.status === 'waiting_on_you') return `Waiting since ${at}`
   if (s.status === 'working') return 'Active now'
   return `Finished at ${at}`
+}
+
+export const modelName = (name: string) => name.replace(/-(?=[A-Z][a-z])/g, ' ')
+
+/** The model that answered; null while its name isn't known yet, so what shows never changes under the person. */
+export function answeredBy(x: Pick<Exchange, 'harness' | 'model'>, all: ChatHarness[] | null, pick: { model: string; name: string } | null): string | null {
+  const listed = all?.find((h) => h.id === x.harness)?.models.find((m) => m.id === x.model)
+  return listed ? modelName(listed.name) : pick?.model === x.model ? pick.name : all && NAME[x.harness]
 }
 
 export function sourceTitle(s: ChatSource): string {
