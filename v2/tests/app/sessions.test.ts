@@ -787,6 +787,28 @@ test('the ribbon and the week draw 8 to 6, and further when there was work outsi
 
 const monthOf = (reader: Reader) => monthView(reader, DAY.slice(0, 7))
 
+test('the same work has the same colour in Today, Week, Month and an open session, whatever else is on the screen', async () => {
+  resetSeq()
+  const r = rig()
+  const names = ['larkspur-web', 'kiln-notes', 'orchard-site', 'bread-blog', 'oven-times', 'flour-prices', 'cake-shop']
+  projects(r, names)
+  // Documents leads its own day; the week and the month have more of everything else.
+  work(r, 9 * H, [[notes, 'Order list', 60], [mail, 'Inbox', 10]])
+  for (const [i, name] of names.entries()) work(r, (24 * (i < 2 ? i + 1 : i - 9) + 9) * H, [[cursor, `plans.ts — ${name}`, 90], [chrome, 'Oven parts', 20], [notes, 'Order list', 40]])
+  r.clock.t = T0 + 70 * HOUR
+  const shown = await read(r, (reader) => {
+    const week = sessionsWeek(reader, '2026-10-12')
+    const month = monthOf(reader)
+    const days = month.days.filter((d) => d.total_ms > 0).map((d) => sessions.sessions({ record: reader } as never, { q: 'sessions', date: d.date }) as DaySessions)
+    return [week.work, week.days.flatMap((d) => d.sessions.flatMap((s) => s.work)), month.work, days.flatMap((d) => d.sessions.flatMap((s) => [...s.work, ...detailOf(reader, s).groups]))]
+  })
+  const colors = Map.groupBy(shown.flat(), (w) => w.name)
+  for (const name of ['Documents', ...names.map(projectTitle)]) assert.ok(shown[2]!.some((w) => w.name === name), name)
+  for (const [name, of] of colors) assert.equal(new Set(of.map((w) => w.color)).size, 1, `${name} is ${[...new Set(of.map((w) => w.color))]}`)
+  assert.equal(colors.get('Documents')![0]!.color, 3)
+  r.close()
+})
+
 test('a month’s folders, bars and key have the colours Today and Week give the same work', async () => {
   resetSeq()
   const r = rig()

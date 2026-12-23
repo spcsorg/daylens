@@ -3,7 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { createPortal } from 'react-dom'
 import { OTHER_PAGES } from '../../../../shared/sites.ts'
 import type { TodayAction } from '../../../../shared/today.ts'
-import type { Place, ProjectName, SessionItem, SessionView, Work, WorkDetail } from '../../../../shared/sessions.ts'
+import type { Place, ProjectName, SessionItem, SessionView, WorkDetail } from '../../../../shared/sessions.ts'
 import { act, useQuery } from '../../lib/api.ts'
 import { clock, dateKey, duration, longDay, span } from '../../lib/format.ts'
 import { Button, IconButton } from '../../ui/controls.tsx'
@@ -199,8 +199,6 @@ export function SessionCard({ s, from, onClose, onAsk, onMark }: Props & { s: Se
   })
 
   if (!ready) return null
-  // The opener's colours, so the card and what it grew from always match.
-  const color = (w: Work) => s.work.find((x) => x.key === w.key)?.color ?? w.color
   const groups = (data?.groups ?? []).filter((g) => g.items.length > 0)
   const date = dateKey(new Date(s.start_ms))
   const ask = () => {
@@ -226,12 +224,12 @@ export function SessionCard({ s, from, onClose, onAsk, onMark }: Props & { s: Se
             {s.ms !== null && groups.length > 1 && (
               <div className="session-split" aria-hidden="true">
                 {groups.map((g) => (
-                  <span key={g.key} data-project={color(g)} style={{ flexGrow: g.ms }} />
+                  <span key={g.key} data-project={g.color} style={{ flexGrow: g.ms }} />
                 ))}
               </div>
             )}
             {groups.map((g) => (
-              <section key={g.key} data-project={color(g)}>
+              <section key={g.key} data-project={g.color}>
                 <WorkHeading g={g} />
                 {g.items.map((x) => (
                   <Item key={`${x.app.id}|${x.url ?? ''}|${x.title}`} x={x} date={date} />
