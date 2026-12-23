@@ -129,6 +129,26 @@ test('Today: a title or summary too long for its card ends after a whole word, w
   }
 })
 
+test('Today: new activity redraws the session going on now, and none of the others', async ({ window }) => {
+  await screen(window, 'Today')
+  await window.locator('.topbar-today').click()
+  await expect(main(window).locator('.session[data-current]')).toBeVisible()
+  const drawn = await window.evaluate(async () => {
+    const drawn = { current: 0, others: 0 }
+    const watch = new MutationObserver((ms) => ms.forEach((m) => {
+      const row = (m.target instanceof Element ? m.target : m.target.parentElement)?.closest('.session')
+      if (row) drawn[row.hasAttribute('data-current') ? 'current' : 'others']++
+    }))
+    // A row render refits its words. Icons can finish loading independently.
+    for (const text of document.querySelectorAll('.session-day .clamp')) watch.observe(text, { childList: true })
+    for (let i = 0; i < 150 && drawn.current === 0; i++) await new Promise((r) => setTimeout(r, 200))
+    watch.disconnect()
+    return drawn
+  })
+  expect(drawn.current).toBeGreaterThan(0)
+  expect(drawn.others).toBe(0)
+})
+
 test('Today: type is the system face, every time is set in even-width digits, and titles keep proportional digits', async ({ window }) => {
   await screen(window, 'Today')
   const type = (where: ReturnType<Page['locator']>) => where.evaluate((e) => [getComputedStyle(e).fontFamily.split(',')[0]!.trim(), getComputedStyle(e).fontVariantNumeric])
@@ -271,44 +291,25 @@ for (const f of fixtures.apps)
     await expect(main(window).locator('.apps-total')).toHaveText(f.total)
   })
 
-test('Apps: Search narrows an app’s pages, and says when none match', async ({ window }) => {
+test('Apps: a browser is the sites in it, never itself, and Search narrows a site’s pages', async ({ window }) => {
   await screen(window, 'Apps')
+  await step(window, 'Day', 0)
   await window.locator('.topbar-today').click()
-  await step(window, 'Day', 1)
+  await expect(main(window)).not.toContainText('Google Chrome')
   const detail = main(window).locator('.app-detail')
-  await expect(detail.getByRole('heading', { level: 2 })).toHaveText('Google Chrome')
-  await detail.getByPlaceholder('Search', { exact: true }).fill('q2 budget')
-  await expect(detail.locator('.source-title')).toHaveText(['Q2 budget'])
+  await main(window).locator('.app-row', { hasText: 'Google Docs' }).click()
+  await expect(detail.getByRole('heading', { level: 2 })).toHaveText('Google Docs')
+  await expect(detail.locator('.source-title')).toHaveText(['Spring pricing memo', 'Review notes'])
+  await detail.getByPlaceholder('Search', { exact: true }).fill('memo')
+  await expect(detail.locator('.source-title')).toHaveText(['Spring pricing memo'])
   await detail.getByPlaceholder('Search', { exact: true }).fill('zebra crossing')
   await expect(detail).toContainText('Nothing matches “zebra crossing”.')
-})
-
-test('Apps: a site’s pages are one row that opens to them, and Search finds each page', async ({ window }) => {
-  await screen(window, 'Apps')
-  await window.locator('.topbar-today').click()
-  const detail = main(window).locator('.app-detail')
-  await expect(detail.getByRole('heading', { level: 2 })).toHaveText('Google Chrome')
-  const docs = detail.getByRole('button', { name: /^Google Docs 2 pages/ })
-  await expect(docs).toHaveAttribute('aria-expanded', 'false')
-  const pages = detail.locator('.source-pages')
-  await expect.poll(() => pages.evaluate((e) => e.getBoundingClientRect().height)).toBe(0)
-  await docs.click()
-  await expect(docs).toHaveAttribute('aria-expanded', 'true')
-  await expect.poll(() => pages.evaluate((e) => e.getBoundingClientRect().height)).toBeGreaterThan(100)
-  await expect(pages.getByRole('button', { name: /^Review notes/ })).toBeVisible()
-  // A spreadsheet is Google Sheets', at the same address.
-  await expect(detail.getByRole('button', { name: /^Q2 budget Google Sheets/ })).toBeVisible()
-  await pages.getByRole('button', { name: 'More' }).last().click()
-  const remove = pages.getByRole('button', { name: /^Remove from/ })
-  // A click scrolls the clipped list for itself; a person can't, so the menu must already show.
-  await expect(remove).toBeInViewport()
-  await remove.click()
-  await expect(window.getByRole('dialog')).toBeVisible()
+  // Sheets shares its address with Docs, so removing one removes both, and says so.
+  await main(window).locator('.app-row', { hasText: 'Google Sheets' }).click()
+  await detail.getByRole('button', { name: 'Remove Google Sheets and Google Docs from 4 March' }).click()
+  await shows(window.getByRole('dialog'), ['Remove Google Sheets and Google Docs from 4 March?', 'Never record docs.google.com again'])
   await window.keyboard.press('Escape')
   await expect(window.getByRole('dialog')).toHaveCount(0)
-  await detail.getByPlaceholder('Search', { exact: true }).fill('budget')
-  await expect(detail.locator('.source-title')).toHaveText(['Q2 budget'])
-  await detail.getByPlaceholder('Search', { exact: true }).fill('')
 })
 
 test('Chat with no AI chosen asks which to use', async ({ window }) => {

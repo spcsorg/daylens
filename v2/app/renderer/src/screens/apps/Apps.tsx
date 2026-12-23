@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react'
-import type { AppDetail, AppsView } from '../../../../shared/apps.ts'
+import type { PlaceDetail, PlacesView } from '../../../../shared/apps.ts'
 import { siteKey, siteName } from '../../../../shared/sites.ts'
 import type { Source } from '../../../../shared/types.ts'
 import { useQuery } from '../../lib/api.ts'
@@ -7,13 +7,14 @@ import { addDays, clock, dateKey, dayMonth, duration, hoursList, longDay, parseK
 import { DateControls } from '../../shell/DateControls.tsx'
 import { Button, IconButton } from '../../ui/controls.tsx'
 import { Icon } from '../../ui/Icon.tsx'
-import { AppIcon, AppRow, OpensTo, RemoveDialog, SiteIcon, SourceRow, type RemoveTarget } from '../../ui/records.tsx'
+import { AppIcon, OpensTo, PlaceIcon, PlaceRow, RemoveDialog, SiteIcon, SourceRow, type RemoveTarget } from '../../ui/records.tsx'
 import { EmptyState } from '../../ui/status.tsx'
 import './apps.css'
 
 export interface AppsNav {
   date: string
   scope: 'day' | 'week'
+  // The site or app that is open.
   app: string | null
 }
 
@@ -23,8 +24,8 @@ export function Apps({ nav, setNav, firstDay, onMark }: { nav: AppsNav; setNav: 
   const days = nav.scope === 'day' ? 1 : 7
   const live = from <= today && addDays(from, days) > today
   const { data, error, refetch } = useQuery({ q: 'apps', from, days }, { live })
-  const view: AppsView | null = data && data.from === from && data.days === days ? data : null
-  const selected = nav.app && view?.apps.some((a) => a.id === nav.app) ? nav.app : (view?.apps[0]?.id ?? null)
+  const view: PlacesView | null = data && data.from === from && data.days === days ? data : null
+  const selected = nav.app && view?.places.some((p) => p.id === nav.app) ? nav.app : (view?.places[0]?.id ?? null)
   useLayoutEffect(() => {
     if (view) onMark('apps_painted')
   }, [view, onMark])
@@ -35,15 +36,15 @@ export function Apps({ nav, setNav, firstDay, onMark }: { nav: AppsNav; setNav: 
       <DateControls date={nav.date} scope={nav.scope} scopes={['day', 'week']} firstDay={firstDay} onChange={(date, scope) => setNav({ ...nav, date, scope })} />
       <div className="header">
         <h1 className="title grow">{title}</h1>
-        {view && view.apps.length > 0 && <p className="apps-total">{duration(view.total_ms)}</p>}
+        {view && view.places.length > 0 && <p className="apps-total">{duration(view.total_ms)}</p>}
       </div>
       <div className="apps">
         {error && !view && <EmptyState action={<Button onClick={refetch}>Try again</Button>}>Couldn’t load your apps.</EmptyState>}
         {view && nav.scope === 'week' && <WeekBars view={view} today={today} onDay={(date) => setNav({ ...nav, scope: 'day', date })} />}
-        {view && view.apps.length === 0 && <EmptyState>{live ? 'Nothing recorded yet.' : 'Nothing recorded.'}</EmptyState>}
-        {view && view.apps.length > 0 && (
+        {view && view.places.length === 0 && <EmptyState>{live ? 'Nothing recorded yet.' : 'Nothing recorded.'}</EmptyState>}
+        {view && view.places.length > 0 && (
           <div className="apps-layout">
-            <AppList view={view} selected={selected} onSelect={(app) => setNav({ ...nav, app })} />
+            <PlaceList view={view} selected={selected} onSelect={(app) => setNav({ ...nav, app })} />
             {selected && <Detail key={`${selected}|${from}|${days}`} id={selected} from={from} days={days} when={when} live={live} />}
           </div>
         )}
@@ -52,10 +53,12 @@ export function Apps({ nav, setNav, firstDay, onMark }: { nav: AppsNav; setNav: 
   )
 }
 
-/** The apps and their shares; the selection's highlight slides from row to row instead of jumping. */
-function AppList({ view, selected, onSelect }: { view: AppsView; selected: string | null; onSelect: (app: string) => void }) {
+const LIST = new Intl.ListFormat('en-GB')
+
+/** The sites and apps and their shares; the selection's highlight slides from row to row instead of jumping. */
+function PlaceList({ view, selected, onSelect }: { view: PlacesView; selected: string | null; onSelect: (app: string) => void }) {
   const list = useRef<HTMLDivElement>(null)
-  const shown = useRef<{ selected: string | null; view: AppsView } | null>(null)
+  const shown = useRef<{ selected: string | null; view: PlacesView } | null>(null)
   const [mark, setMark] = useState<{ y: number; h: number; slides: boolean } | null>(null)
   useLayoutEffect(() => {
     // Only a new pick on the same list slides; a refresh or another day places the mark directly.
@@ -67,15 +70,15 @@ function AppList({ view, selected, onSelect }: { view: AppsView; selected: strin
   return (
     <div className="apps-list" ref={list}>
       {mark && <span className={`apps-list-mark${mark.slides ? ' slides' : ''}`} style={{ transform: `translateY(${mark.y}px)`, height: mark.h }} />}
-      {view.apps.map((a) => (
-        <AppRow key={a.id} app={a} share={a.ms / view.total_ms} selected={a.id === selected} onClick={() => onSelect(a.id)} />
+      {view.places.map((p) => (
+        <PlaceRow key={p.id} place={p} share={p.ms / view.total_ms} selected={p.id === selected} onClick={() => onSelect(p.id)} />
       ))}
     </div>
   )
 }
 
 /** Time recorded each day of the week, each bar labeled; a day with time opens that day. */
-function WeekBars({ view, today, onDay }: { view: AppsView; today: string; onDay: (date: string) => void }) {
+function WeekBars({ view, today, onDay }: { view: PlacesView; today: string; onDay: (date: string) => void }) {
   const max = Math.max(1, ...view.per_day.map((d) => d.total_ms))
   return (
     <div className="bars" aria-label="Time recorded each day">
@@ -96,8 +99,8 @@ function WeekBars({ view, today, onDay }: { view: AppsView; today: string; onDay
   )
 }
 
-/** The hours of the day the app was used in, on a strip from morning to evening; half an hour or more is the darker fill. */
-function HourStrip({ hours }: { hours: AppDetail['hours'] }) {
+/** The hours of the day it was used in, on a strip from morning to evening; half an hour or more is the darker fill. */
+function HourStrip({ hours }: { hours: PlaceDetail['hours'] }) {
   const ms = new Map(hours.map((h) => [new Date(h.start_ms).getHours(), h.ms]))
   const lo = Math.min(8, ...ms.keys())
   const hi = Math.max(17, ...ms.keys())
@@ -115,8 +118,8 @@ function HourStrip({ hours }: { hours: AppDetail['hours'] }) {
   )
 }
 
-/** The app's time on each day of the week, each bar labeled with its time and day. */
-function DayStrip({ from, perDay }: { from: string; perDay: AppDetail['per_day'] }) {
+/** Its time on each day of the week, each bar labeled with its time and day. */
+function DayStrip({ from, perDay }: { from: string; perDay: PlaceDetail['per_day'] }) {
   const ms = new Map(perDay.map((p) => [p.date, p.ms]))
   const max = Math.max(...ms.values())
   return (
@@ -143,8 +146,10 @@ function Detail({ id, from, days, when, live }: { id: string; from: string; days
   const { data, error, refetch } = useQuery({ q: 'app', id, from, days }, { live })
   const [filter, setFilter] = useState('')
   const [remove, setRemove] = useState<RemoveTarget | null>(null)
-  if (!data) return <div className="app-detail">{error && <EmptyState action={<Button onClick={refetch}>Try again</Button>}>Couldn’t load this app.</EmptyState>}</div>
-  const { app, sources, browser } = data
+  if (!data) return <div className="app-detail">{error && <EmptyState action={<Button onClick={refetch}>Try again</Button>}>Couldn’t load this.</EmptyState>}</div>
+  const { place, sources, removes, also } = data
+  // Pages nothing names have no address or app to go by: what their browsers' history holds is listed, each site a row.
+  const other = !place.site && !place.app_id
   const range = { from: parseKey(from).getTime(), to: parseKey(addDays(from, days)).getTime(), when }
   const words = filter.trim().toLowerCase()
   const shown = sources.filter((s) => s.title.toLowerCase().includes(words) || s.url?.toLowerCase().includes(words))
@@ -152,26 +157,26 @@ function Detail({ id, from, days, when, live }: { id: string; from: string; days
     if (days > 1) return [...new Set([s.first_ms, s.last_ms].map((t) => shortDay(dateKey(new Date(t)))))].join(' and ')
     return s.kind === 'visit' ? clock(s.first_ms) : span(s.first_ms, s.last_ms)
   }
+  const rows = words || !other ? shown.map((s) => [s]) : bySite(shown)
+  // Two sites with one name are told apart by address.
+  const siteOf = (s: Source) => (rows.filter(([r]) => r!.site && siteName(r!.site, r!.url) === siteName(s.site!, s.url)).length > 1 && !words ? s.site! : siteName(s.site!, s.url))
+  const names = LIST.format([place.name, ...also])
+  const rules = removes.map((w) => (w.kind === 'app' ? { match: 'app_id' as const, value: w.app_id, label: place.name } : { match: 'site' as const, value: w.site, label: w.site }))
+  const target: RemoveTarget = {
+    name: names,
+    when,
+    what: removes.map((w) => ({ ...w, from_wall_ms: range.from, to_wall_ms: range.to })),
+    never: { text: `Never record ${LIST.format([...new Set(rules.map((r) => r.label))])} again`, rules },
+  }
   return (
     <div className="app-detail">
       <div className="app-head">
-        <AppIcon id={app.id} name={app.name} size={44} />
+        <PlaceIcon place={place} size={44} />
         <div className="grow">
-          <h2 className="app-name">{app.name}</h2>
-          <p className="app-time">{duration(app.ms)}</p>
+          <h2 className="app-name">{place.name}</h2>
+          <p className="app-time">{duration(place.ms)}</p>
         </div>
-        <IconButton
-          icon="trash"
-          label={`Remove ${app.name} from ${when}`}
-          onClick={() =>
-            setRemove({
-              name: app.name,
-              when,
-              what: { kind: 'app', app_id: app.id, from_wall_ms: range.from, to_wall_ms: range.to },
-              never: { match: 'app_id', value: app.id, label: app.name, text: `Never record ${app.name} again` },
-            })
-          }
-        />
+        {removes.length > 0 && <IconButton icon="trash" label={`Remove ${names} from ${when}`} onClick={() => setRemove(target)} />}
       </div>
       {days === 1 ? <HourStrip hours={data.hours} /> : <DayStrip from={from} perDay={data.per_day} />}
       {sources.length > 1 && (
@@ -182,13 +187,13 @@ function Detail({ id, from, days, when, live }: { id: string; from: string; days
       )}
       {shown.length > 0 ? (
         <div className="app-sources">
-          {(words ? shown.map((s) => [s]) : bySite(shown)).map((pages) => {
+          {rows.map((pages) => {
             const s = pages[0]!
-            const icon = s.site ? <SiteIcon site={s.site} size={24} /> : <AppIcon id={app.id} name={app.name} size={24} />
-            if (pages.length === 1) return <SourceRow key={`${s.url ?? ''}|${s.title}`} s={s} date={from} icon={icon} title={s.label} where={s.site ? `${siteName(s.site, s.url)} · ${seen(s)}` : seen(s)} range={range} />
-            const site = { ...s, title: siteName(s.site!, s.url), url: new URL(s.url!).origin, ms: pages.reduce((n, p) => n + p.ms, 0), first_ms: Math.min(...pages.map((p) => p.first_ms)), last_ms: Math.max(...pages.map((p) => p.last_ms)) }
+            const icon = s.site ? <SiteIcon site={s.site} size={24} /> : <AppIcon id={s.app.id} name={s.app.name} size={24} />
+            if (pages.length === 1) return <SourceRow key={`${s.url ?? ''}|${s.title}`} s={s} date={from} icon={icon} title={s.label} where={other && s.site ? `${siteOf(s)} · ${seen(s)}` : seen(s)} range={range} />
+            const site = { ...s, title: siteOf(s), url: new URL(s.url!).origin, ms: pages.reduce((n, p) => n + p.ms, 0), first_ms: Math.min(...pages.map((p) => p.first_ms)), last_ms: Math.max(...pages.map((p) => p.last_ms)) }
             return (
-              <OpensTo key={site.title} row={{ s: site, date: from, icon, title: site.title, where: `${pages.length} pages · ${seen(site)}`, range }}>
+              <OpensTo key={siteKey(s)} row={{ s: site, date: from, icon, title: site.title, where: `${pages.length} pages · ${seen(site)}`, range }}>
                 {pages.map((p) => (
                   <SourceRow key={`${p.url ?? ''}|${p.title}`} s={p} date={from} icon={null} title={p.label} where={seen(p)} range={range} />
                 ))}
@@ -197,7 +202,7 @@ function Detail({ id, from, days, when, live }: { id: string; from: string; days
           })}
         </div>
       ) : (
-        <p className="muted">{words ? `Nothing matches “${filter.trim()}”.` : browser ? 'No pages recorded.' : 'No window titles recorded.'}</p>
+        <p className="muted">{words ? `Nothing matches “${filter.trim()}”.` : other || place.site ? 'No pages recorded.' : 'No window titles recorded.'}</p>
       )}
       {remove && <RemoveDialog target={remove} onClose={() => setRemove(null)} />}
     </div>

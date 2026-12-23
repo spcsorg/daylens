@@ -124,12 +124,13 @@ jobs:
           npm run app:build
           if xvfb-run -a -s '-screen 0 3200x2000x24' npx playwright test --config e2e/playwright.config.ts --reporter=line > broken.txt 2>&1; then cat broken.txt; exit 1; fi
           cat broken.txt
-          grep -q '5 failed' broken.txt
+          grep -q '6 failed' broken.txt
           grep -q 'the sidebar has four places' broken.txt
           grep -q 'Apps: yesterday' broken.txt
           grep -q 'Apps: last week' broken.txt
-          grep -q 'Apps: Search narrows' broken.txt
-          grep -q 'Apps: a site’s pages are one row' broken.txt
+          grep -q 'Apps: a browser is the sites in it' broken.txt
+          grep -q 'Apps: time on pages nothing names' broken.txt
+          grep -q 'Apps: removing Claude' broken.txt
           grep -q 'console: a deliberately broken Apps screen' broken.txt
       - name: A screen without its text fails it
         run: |
@@ -148,11 +149,12 @@ jobs:
           npm run app:build
           if xvfb-run -a -s '-screen 0 3200x2000x24' npx playwright test --config e2e/playwright.config.ts --reporter=line --grep 'Apps:' > broken.txt 2>&1; then cat broken.txt; exit 1; fi
           cat broken.txt
-          grep -q '4 failed' broken.txt
+          grep -q '5 failed' broken.txt
           grep -q 'Apps: yesterday' broken.txt
           grep -q 'Apps: last week' broken.txt
-          grep -q 'Apps: Search narrows' broken.txt
-          grep -q 'Apps: a site’s pages are one row' broken.txt
+          grep -q 'Apps: a browser is the sites in it' broken.txt
+          grep -q 'Apps: time on pages nothing names' broken.txt
+          grep -q 'Apps: removing Claude' broken.txt
           grep -q 'Expected substring' broken.txt
           if grep -q 'console:' broken.txt; then exit 1; fi
 

@@ -33,7 +33,7 @@ const NAMES: [RegExp, string][] = [
   [/^news\.ycombinator\.com$/, 'Hacker News'],
   [/^(dashboard\.)?stripe\.com$/, 'Stripe'],
   [/^docs\.stripe\.com$/, 'Stripe Docs'],
-  [/^claude\.ai$/, 'Claude'],
+  [/^claude\.(ai|com)$/, 'Claude'],
   [/^chatgpt\.com$|^chat\.openai\.com$/, 'ChatGPT'],
   [/^perplexity\.ai$/, 'Perplexity'],
   [/^grok\.com$/, 'Grok'],

@@ -1,5 +1,5 @@
 // A day: its length, a ribbon of when each session ran, and the sessions.
-import { useCallback, useLayoutEffect, useRef, type CSSProperties } from 'react'
+import { memo, useCallback, useLayoutEffect, useRef, type CSSProperties } from 'react'
 import type { DaySessions, SessionView } from '../../../../shared/sessions.ts'
 import { useQuery } from '../../lib/api.ts'
 import { duration, longDay, parseKey } from '../../lib/format.ts'
@@ -23,7 +23,7 @@ export function SessionDay({ nav, setNav, onAsk, onMark, notice }: { nav: TodayN
   useLayoutEffect(() => {
     if (open) row(open.start_ms)?.scrollIntoView({ block: 'nearest' })
   }, [open?.start_ms, nav.jump])
-  const toggle = (s: SessionView) => setNav({ ...nav, openHour: s.start_ms })
+  const toggle = useCallback((s: SessionView) => setNav({ ...nav, openHour: s.start_ms }), [nav, setNav])
   return (
     <div className="scroll">
       <div className="session-day" ref={list}>
@@ -36,7 +36,7 @@ export function SessionDay({ nav, setNav, onAsk, onMark, notice }: { nav: TodayN
           <>
             <Ribbon day={day} onOpen={toggle} />
             {day.sessions.map((s) => (
-              <SessionRow key={s.start_ms} s={s} onOpen={() => toggle(s)} />
+              <SessionRow key={s.start_ms} s={s} onOpen={toggle} />
             ))}
             {day.sessions.length === 0 && <p className="session-none">{day.date === day.today ? 'Nothing recorded yet' : 'Nothing recorded'}</p>}
           </>
@@ -47,9 +47,10 @@ export function SessionDay({ nav, setNav, onAsk, onMark, notice }: { nav: TodayN
   )
 }
 
-function SessionRow({ s, onOpen }: { s: SessionView; onOpen: () => void }) {
+/** Every update brings the whole day again, and drawing a row measures its words, so one that says the same is left alone. */
+const SessionRow = memo(function SessionRow({ s, onOpen }: { s: SessionView; onOpen: (s: SessionView) => void }) {
   return (
-    <button type="button" className="session" data-hour={s.start_ms} data-current={s.current || undefined} data-untimed={s.ms === null || undefined} data-project={s.work[0]?.color ?? 0} onClick={onOpen}>
+    <button type="button" className="session" data-hour={s.start_ms} data-current={s.current || undefined} data-untimed={s.ms === null || undefined} data-project={s.work[0]?.color ?? 0} onClick={() => onOpen(s)}>
       <PlaceIcon place={s.places[0]} size={36} />
       <span className="session-text">
         <span className="session-line">
@@ -77,7 +78,7 @@ function SessionRow({ s, onOpen }: { s: SessionView; onOpen: () => void }) {
       </span>
     </button>
   )
-}
+}, (a, b) => a.onOpen === b.onOpen && JSON.stringify(a.s) === JSON.stringify(b.s))
 
 function Ribbon({ day, onOpen }: { day: DaySessions; onOpen: (s: SessionView) => void }) {
   const start = parseKey(day.date).getTime()

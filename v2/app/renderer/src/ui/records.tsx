@@ -1,7 +1,8 @@
 // The rows that show the record: a week block, an app, a search result, a window or page.
 import { useState, type ComponentProps, type ReactNode } from 'react'
 import { siteName } from '../../../shared/sites.ts'
-import type { AppTime, DeleteWhat, Source } from '../../../shared/types.ts'
+import type { Place } from '../../../shared/apps.ts'
+import type { DeleteWhat, Source } from '../../../shared/types.ts'
 import { act } from '../lib/api.ts'
 import { Fade } from './Fade.tsx'
 import { Icon } from './Icon.tsx'
@@ -40,6 +41,12 @@ export function OtherIcon({ size = 20 }: { size?: number }) {
   )
 }
 
+/** A site's or app's icon. An app's own stands for its site's too. */
+export function PlaceIcon({ place, size }: { place: Pick<Place, 'name' | 'app_id' | 'site'>; size?: number }) {
+  if (place.app_id) return <AppIcon id={place.app_id} name={place.name} size={size} />
+  return place.site ? <SiteIcon site={place.site} size={size} /> : <OtherIcon size={size} />
+}
+
 /** An hour in the week grid. Enterprise also gives its length, under the title, and draws a call in its own tint. */
 export function WeekBlock({ title, length, call, current, start, open, onClick }: { title: string; length?: string; call?: boolean; current?: boolean; start?: number; open?: boolean; onClick: () => void }) {
   return (
@@ -50,13 +57,13 @@ export function WeekBlock({ title, length, call, current, start, open, onClick }
   )
 }
 
-/** An app and its time, over a bar of its `share` (0 to 1) of the whole. */
-export function AppRow({ app, share, selected, onClick }: { app: AppTime; share: number; selected: boolean; onClick: () => void }) {
+/** A site or an app and its time, over a bar of its `share` (0 to 1) of the whole. */
+export function PlaceRow({ place, share, selected, onClick }: { place: Place; share: number; selected: boolean; onClick: () => void }) {
   return (
     <button type="button" className="app-row" aria-current={selected} onClick={onClick}>
-      <AppIcon id={app.id} name={app.name} size={28} />
-      <span className="app-row-name">{app.name}</span>
-      <span className="app-row-ms">{duration(app.ms)}</span>
+      <PlaceIcon place={place} size={28} />
+      <span className="app-row-name">{place.name}</span>
+      <span className="app-row-ms">{duration(place.ms)}</span>
       <span className="app-row-share">
         <span style={{ width: `${share * 100}%` }} />
       </span>
@@ -82,8 +89,9 @@ export interface RemoveTarget {
   name: string
   // "5 March", "4–10 March".
   when: string
-  what: DeleteWhat
-  never: { match: 'app_id' | 'site'; value: string; label: string; text: string }
+  what: DeleteWhat[]
+  // One rule for each of `what`.
+  never: { text: string; rules: { match: 'app_id' | 'site'; value: string; label: string }[] }
 }
 
 /** Removing an app or a site from a day or a week, optionally never recording it again. */
@@ -93,9 +101,13 @@ export function RemoveDialog({ target, onClose }: { target: RemoveTarget; onClos
   const toast = useToast()
   const remove = async () => {
     setBusy(true)
-    const r = await act({ a: 'delete', what: target.what, ...(never ? { never: { match: target.never.match, value: target.never.value, label: target.never.label } } : {}) })
+    for (const [i, what] of target.what.entries()) {
+      const r = await act({ a: 'delete', what, ...(never ? { never: target.never.rules[i] } : {}) })
+      if (r.ok) continue
+      setBusy(false)
+      return toast({ text: errorText(r.error), error: true })
+    }
     setBusy(false)
-    if (!r.ok) return toast({ text: errorText(r.error), error: true })
     onClose()
     toast({ text: `Removed ${target.name} from ${target.when}.` })
   }
@@ -153,19 +165,21 @@ export function SourceRow({ s, date, icon, title = s.title, where, line, range, 
     if (said) toast(said)
   }
   const isPage = s.kind !== 'window' && s.site !== null
-  const never = isPage
-    ? { match: 'site' as const, value: s.site!, label: s.site!, text: 'Never record this site again' }
-    : { match: 'app_id' as const, value: s.app.id, label: s.app.name, text: `Never record ${s.app.name} again` }
+  const rule = isPage ? { match: 'site' as const, value: s.site!, label: s.site! } : { match: 'app_id' as const, value: s.app.id, label: s.app.name }
   const from = range?.from ?? parseKey(date).getTime()
   const to = range?.to ?? parseKey(addDays(date, 1)).getTime()
   const when = range?.when ?? dayMonth(date)
-  const target: RemoveTarget = isPage
-    ? { name: s.site!, when, what: { kind: 'site', site: s.site!, from_wall_ms: from, to_wall_ms: to }, never }
-    : { name: s.app.name, when, what: { kind: 'app', app_id: s.app.id, from_wall_ms: from, to_wall_ms: to }, never }
+  const dates = { from_wall_ms: from, to_wall_ms: to }
+  const target: RemoveTarget = {
+    name: rule.label,
+    when,
+    what: [isPage ? { kind: 'site', site: s.site!, ...dates } : { kind: 'app', app_id: s.app.id, ...dates }],
+    never: { text: isPage ? 'Never record this site again' : `Never record ${s.app.name} again`, rules: [rule] },
+  }
   const neverNow = async () => {
     setMenu(false)
-    const r = await act({ a: 'exclude', rule: { match: never.match, value: never.value, label: never.label } })
-    toast(r.ok ? { text: `Daylens won’t record ${isPage ? s.site : s.app.name} from now on.` } : { text: errorText(r.error), error: true })
+    const r = await act({ a: 'exclude', rule })
+    toast(r.ok ? { text: `Daylens won’t record ${rule.label} from now on.` } : { text: errorText(r.error), error: true })
   }
   const place = where !== undefined ? where : s.kind === 'visit' ? `Opened in ${s.app.name} · ${clock(s.first_ms)}` : `${isPage ? siteName(s.site!, s.url) : s.app.name} · ${span(s.first_ms, s.last_ms)}`
   return (

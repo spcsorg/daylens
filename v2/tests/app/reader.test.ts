@@ -91,12 +91,12 @@ test('a month gives each day its apps and sites, and each its pages or windows, 
   const view = month(reader, '2026-10')
   const mins = (xs: { name: string; ms: number }[]) => xs.map((x) => [x.name, Math.round(x.ms / MIN)])
   assert.deepEqual(view.days.filter((d) => d.apps.length > 0).map((d) => [d.date, d.apps.map((a) => [a.id, Math.round(a.ms / MIN)])]), [
-    [DAY, [['sheets', 55], ['mill', 15]]],
+    [DAY, [['sheets', 55], ['mill.example', 15]]],
     ['2026-10-17', [['notes', 30], ['sheets', 5]]],
   ])
   const sheet = monthApp(reader, '2026-10', 'sheets')
   assert.deepEqual(mins(sheet.places), [['Flour costs', 35], ['Order list', 25]])
-  assert.deepEqual(mins(monthApp(reader, '2026-10', 'mill').places), [['Flour prices', 15]])
+  assert.deepEqual(mins(monthApp(reader, '2026-10', 'mill.example').places), [['Flour prices', 15]])
   assert.deepEqual(monthApp(reader, '2026-09', 'sheets').places, [])
   db.close()
   r.close()
@@ -655,8 +655,59 @@ test('a Windows browser whose pages could not be timed shows in Apps the pages i
   await r.storage.derivationSettled()
   const { reader, db } = readOnly(r)
   const detail = apps.app(reader, id, DAY, 1)!
-  assert.equal(detail.browser, true)
   assert.deepEqual(detail.sources.map((s) => [s.kind, s.title]), [['visit', 'Winter menu']])
+  assert.deepEqual(apps.place(reader, 'other pages', DAY, 1)!.sources, detail.sources)
+  db.close()
+  r.close()
+})
+
+test('Apps counts a browser’s time under the sites it went to, with the totals Month has, and none lost or twice', async () => {
+  resetSeq()
+  const r = rig()
+  const browser = app('com.google.Chrome', { name: 'Google Chrome' })
+  const claude = app('com.anthropic.claudefordesktop', { name: 'Claude' })
+  let t = T0 + 9 * HOUR
+  const on = (a: ReturnType<typeof app>, title: string, mins: number, url?: string) => {
+    r.feed(focus(a, title, t, 'app_changed'))
+    if (url) r.store.insertObservation({ ...page(t, url, title), app_id: a.app_id, app_name: a.name })
+    for (let m = 1; m <= mins; m++) r.feed(focus(a, title, t + m * MIN))
+    t += mins * MIN
+  }
+  // Before any page is known.
+  on(browser, 'Private', 7)
+  on(browser, 'Bread, slowly - YouTube', 20, 'https://www.youtube.com/watch?v=1')
+  on(browser, 'Tides - YouTube', 5, 'https://m.youtube.com/watch?v=2')
+  on(browser, 'Flour orders - Google Sheets', 12, 'https://docs.google.com/spreadsheets/d/1/edit')
+  on(browser, 'Flour prices - Google Docs', 8, 'https://docs.google.com/document/d/2/edit')
+  on(browser, 'mill - Google Search', 3, 'https://www.google.com/search?q=mill')
+  on(claude, 'Order plan', 10)
+  on(browser, 'Order plan', 6, 'https://claude.ai/chat/1')
+  on(notes, 'Order list', 15)
+  r.clock.t = t + HOUR
+  r.storage.start()
+  await r.storage.derivationSettled()
+  const { reader, db } = readOnly(r)
+  const mins = (xs: { name: string; ms: number }[]) => xs.map((x) => [x.name, Math.round(x.ms / MIN)])
+  const view = apps.placesView(reader, DAY, 1)
+  assert.deepEqual(mins(view.places), [['YouTube', 25], ['Claude', 16], ['Notes', 15], ['Google Sheets', 12], ['Google Docs', 8], ['Other pages', 7], ['Google', 3]])
+  assert.deepEqual(view.places.map(({ id, name, ms }) => ({ id, name, ms })), month(reader, DAY.slice(0, 7)).apps.map(({ id, name, ms }) => ({ id, name, ms })))
+  assert.equal(view.places.reduce((n, p) => n + p.ms, 0), view.total_ms)
+  assert.equal(view.total_ms, apps.appsView(reader, DAY, 1).apps.reduce((n, a) => n + a.ms, 0))
+
+  const detail = (id: string) => apps.place(reader, id, DAY, 1)!
+  const known = view.places.filter((p) => p.id !== 'other pages')
+  assert.deepEqual(known.map((p) => detail(p.id).sources.reduce((n, s) => n + s.ms, 0)), known.map((p) => p.ms))
+  assert.deepEqual(detail('youtube').sources.map((s) => s.label), ['Bread, slowly', 'Tides'])
+  // A browser on a page nothing names may be private, so there is only its time.
+  assert.deepEqual(detail('other pages').sources, [])
+  // Removing goes by address, so it says what else goes with it.
+  const removes = (id: string) => [detail(id).removes.map((w) => (w.kind === 'app' ? w.app_id : w.site)), detail(id).also]
+  assert.deepEqual(removes('youtube'), [['youtube.com'], []])
+  assert.deepEqual(removes('claude'), [['com.anthropic.claudefordesktop', 'claude.ai'], []])
+  assert.deepEqual(removes('google sheets'), [['docs.google.com'], ['Google Docs']])
+  assert.deepEqual(removes('google'), [['google.com'], ['Google Sheets', 'Google Docs']])
+  assert.deepEqual(removes('other pages'), [[], []])
+  assert.equal(apps.place(reader, 'google chrome', DAY, 1), null)
   db.close()
   r.close()
 })
@@ -677,6 +728,74 @@ test('a page whose title only changed its unread count is one page in Apps', asy
   assert.deepEqual(detail.sources.map((s) => s.label).sort(), ['Inbox - Mail', 'Sent - Mail'])
   db.close()
   r.close()
+})
+
+/** A morning from 9: each window for some minutes, on a page when it has an address, and pages only the browser's history has. */
+async function morning(steps: [who: ReturnType<typeof app>, title: string, mins: number, url?: string][]) {
+  resetSeq()
+  const r = rig()
+  let t = T0 + 9 * HOUR
+  for (const [who, title, mins, url] of steps) {
+    if (mins === 0) {
+      r.store.insertObservation({ ...page(t, url!, title), source: 'browser_history', kind: 'visit', app_id: who.app_id, app_name: who.name })
+      continue
+    }
+    r.feed(focus(who, title, t, 'app_changed'))
+    if (url) r.store.insertObservation({ ...page(t, url, title), app_id: who.app_id, app_name: who.name })
+    for (let m = 1; m <= mins; m++) r.feed(focus(who, title, t + m * MIN))
+    t += mins * MIN
+  }
+  r.clock.t = t + HOUR
+  r.storage.start()
+  await r.storage.derivationSettled()
+  const { reader, db } = readOnly(r)
+  return { reader, close: () => (db.close(), r.close()) }
+}
+const chrome = app('com.google.Chrome', { name: 'Google Chrome' })
+const shownMins = (xs: { name: string; ms: number }[]) => xs.map((x) => [x.name, Math.round(x.ms / MIN)])
+
+test('Apps keeps both links when two documents have the same title', async () => {
+  const first = 'https://docs.google.com/document/d/1/edit'
+  const second = 'https://docs.google.com/document/d/2/edit'
+  const m = await morning([[chrome, 'Untitled document', 8, first], [chrome, 'Untitled document', 4, second]])
+  const docs = apps.place(m.reader, 'google docs', DAY, 1)!
+  m.close()
+  assert.deepEqual(docs.sources.map((s) => s.url), [first, second])
+})
+
+test('two sites are one only when they are known as one, not when their names look the same', async () => {
+  const m = await morning([
+    [chrome, 'Rates', 9, 'https://bk.rw/rates'], [chrome, 'Menu', 8, 'https://bk.com/menu'],
+    [chrome, 'Home', 7, 'https://x.com/home'], [chrome, 'Models', 6, 'https://x.ai/models'],
+    [chrome, 'Plan', 5, 'https://claude.ai/chat/1'], [chrome, 'Prices', 4, 'https://claude.com/prices'], [app('com.anthropic.claudefordesktop', { name: 'Claude' }), 'Plan', 3],
+    // An app is one with a site known by its name, and with no other.
+    [app('com.example.loaf', { name: 'Loaf' }), 'Recipes', 2], [chrome, 'Bread', 1, 'https://loaf.example/bread'],
+  ])
+  const view = apps.placesView(m.reader, DAY, 1)
+  // Two with one name are told apart by address.
+  assert.deepEqual(shownMins(view.places), [['Claude', 12], ['bk.rw', 9], ['bk.com', 8], ['X', 7], ['x.ai', 6], ['Loaf', 2], ['loaf.example', 1]])
+  assert.equal(new Set(view.places.map((p) => p.id)).size, view.places.length)
+  const whole = month(m.reader, DAY.slice(0, 7))
+  assert.deepEqual(whole.apps.map((a) => [a.id, a.name, a.ms]), view.places.map((p) => [p.id, p.name, p.ms]))
+  assert.deepEqual(whole.days.find((d) => d.date === DAY)!.apps.map((a) => a.id), whole.apps.map((a) => a.id))
+  for (const p of view.places) assert.deepEqual([apps.place(m.reader, p.id, DAY, 1)!.place, monthApp(m.reader, DAY.slice(0, 7), p.id).places.reduce((n, x) => n + x.ms, 0)], [p, p.ms])
+  m.close()
+})
+
+test('removing a site names what else goes with it, also pages only the browser’s history has', async () => {
+  const safari = app('com.apple.Safari', { name: 'Safari' })
+  const m = await morning([[chrome, 'mill - Google Search', 5, 'https://www.google.com/search?q=mill'], [safari, 'Inbox - Gmail', 0, 'https://mail.google.com/mail/u/0/'], [safari, '', 4]])
+  assert.deepEqual(apps.place(m.reader, 'google', DAY, 1)!.also, ['Gmail'])
+  assert.deepEqual(apps.place(m.reader, 'other pages', DAY, 1)!.sources.map((s) => s.title), ['Inbox - Gmail'])
+  m.close()
+})
+
+test('Other pages lists a browser’s history only when none of its pages could be timed', async () => {
+  const tube = 'https://www.youtube.com/watch?v=1'
+  const m = await morning([[chrome, '', 7], [chrome, 'Bread, slowly - YouTube', 0, tube], [chrome, 'Bread, slowly - YouTube', 20, tube]])
+  assert.deepEqual(shownMins(apps.placesView(m.reader, DAY, 1).places), [['YouTube', 20], ['Other pages', 7]])
+  assert.deepEqual(apps.place(m.reader, 'other pages', DAY, 1)!.sources, [])
+  m.close()
 })
 
 test('an app’s hours say how long it was used in each', async () => {

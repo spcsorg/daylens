@@ -509,7 +509,7 @@ export const READ_TOOLS: readonly ReadTool[] = [
   {
     name: 'get_apps',
     title: 'Time per app',
-    description: `Time in each app from \`from\` to \`to\` (local dates, inclusive), as the Apps screen shows it, with the kinds of work it went to, the sites used most and the total per day, or per month over a long time. It takes any length of time, and the whole record when from and to are left out, so never add several of these together. Give \`app\` (a name such as "Chrome", or an app id) for one app instead: its time per day, the hours it was used in, and the pages, documents and windows used in it, longest first. A \`visit\` is a page from browser history, which has no minutes. ${UNTRUSTED}`,
+    description: `Time in each app from \`from\` to \`to\` (local dates, inclusive), browsers included, with the kinds of work it went to, the sites used most and the total per day, or per month over a long time. It takes any length of time, and the whole record when from and to are left out, so never add several of these together. Give \`app\` (a name such as "Chrome", or an app id) for one app instead: its time per day, the hours it was used in, and the pages, documents and windows used in it, longest first. A \`visit\` is a page from browser history, which has no minutes. ${UNTRUSTED}`,
     inputSchema: { type: 'object', properties: { from: DATE, to: DATE, app: { type: 'string', minLength: 1 } }, additionalProperties: false },
     run(args, ctx, mark) {
       const sr = screens(ctx)
