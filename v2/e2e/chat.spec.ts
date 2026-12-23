@@ -162,6 +162,8 @@ test('a long list of sources shows its first three, and the rest when asked', as
     const hidden = Number(/\d+/.exec((await more.textContent())!)![0])
     expect(hidden).toBeGreaterThan(1)
     const top = () => main(d).locator('.chat-scroll').evaluate((e) => e.scrollTop)
+    // Clicking would scroll to it first.
+    await more.scrollIntoViewIfNeeded()
     const before = await top()
     await more.click()
     await expect(rows).toHaveCount(3 + hidden)
