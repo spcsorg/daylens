@@ -53,10 +53,11 @@ const total = (f: Found) => Math.round((f!.blocks.find((b) => b.show === 'total'
 
 test('time in a site, typed any way, is its total, its days and its pages', () => {
   const s = setup()
-  for (const text of ['time in YouTube', 'youtube', 'youtube.com', 'https://www.youtube.com/', 'how long did I spend on youtube?', 'how much time have I spent on YouTube', 'time in you', 'yuotube', 'yutube', 'youtubee']) {
+  for (const text of ['time in YouTube', 'youtube', 'youtube.com', 'https://www.youtube.com/', 'how long did I spend on youtube?', 'how much time have I spent on YouTube', 'time in you', 'yuotube', 'yutube', 'time in youtubee']) {
     const f = s.find(text)
     assert.deepEqual([f?.name, f && total(f), f?.site], ['YouTube', 30, 'youtube.com'], text)
   }
+  assert.equal(s.find('youtubee'), null, 'a letter too many is another word until time is asked for')
   const f = s.find('time in you')!
   assert.deepEqual(f.blocks.map((b) => b.show), ['total', 'over_time'])
   assert.deepEqual(f.rows.map((r) => [r.name, r.ms / MIN, r.url]), [['Bread, slowly', 20, 'https://www.youtube.com/watch?v=1'], ['Tides', 10, 'https://www.youtube.com/watch?v=2']])

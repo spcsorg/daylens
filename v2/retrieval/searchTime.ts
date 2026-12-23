@@ -38,13 +38,13 @@ function parse(text: string, now: number): { name: string; from: number | null; 
   return span(new Date(y, m, 1).getTime(), new Date(y, m + 1, 1).getTime())
 }
 
-/** Whether they differ by one letter missing or too many, or two swapped, or, when `loose`, by another letter: "stack" is a word before it is Slack. */
+/** Whether `b` is `a` with two letters swapped or, in a longer word, one left out; when `loose`, with any one letter wrong. "stack", "canvas" and "liner" are words before they are Slack, Canva and Linear. */
 function slip(a: string, b: string, loose: boolean): boolean {
   if (Math.abs(a.length - b.length) > 1) return false
   let i = 0
   while (i < a.length && a[i] === b[i]) i++
   const [x, y] = [a.slice(i), b.slice(i)]
-  return x.slice(1) === y || x === y.slice(1) || (loose && x.slice(1) === y.slice(1)) || (x.length > 1 && x[0] === y[1] && x[1] === y[0] && x.slice(2) === y.slice(2))
+  return ((loose || b.length > 5) && x.slice(1) === y) || (loose && (x === y.slice(1) || x.slice(1) === y.slice(1))) || (x.length > 1 && x[0] === y[1] && x[1] === y[0] && x.slice(2) === y.slice(2))
 }
 
 /** How well a name fits what was typed, best first; null when it doesn't. */
