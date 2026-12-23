@@ -6,6 +6,7 @@ import type { Exchange } from '../../app/shared/chat.ts'
 let hear: (e: unknown) => void = () => {}
 const asked: [number | null, string][] = []
 let refuses = false
+let held: PromiseWithResolvers<void> | null = null
 const retried = Promise.withResolvers<Exchange>()
 const answers = new Map<number, PromiseWithResolvers<Exchange[]>>()
 const exchange = (id: number, chat_id: number): Exchange => ({ id, chat_id, question: `Question ${id}`, asked_ms: 0, harness: 'claude', model: 'opus', effort: null, state: 'answered', answer: 'Yes.', sources: [], lookups: [], worked_ms: 1, resets_ms: null, outdated: false })
@@ -20,14 +21,15 @@ Object.assign(globalThis, {
         if (q.q === 'chat_ask' && refuses) return Promise.reject(new Error('Not now.'))
         if (q.q === 'chat_ask') {
           asked.push([q.chat_id ?? null, q.question!])
-          return Promise.resolve({ ...exchange(49 + asked.length, q.chat_id ?? 9), question: q.question, state: 'answering', answer: null })
+          const x = { ...exchange(49 + asked.length, q.chat_id ?? 9), question: q.question, state: 'answering', answer: null }
+          return Promise.resolve(held?.promise).then(() => x)
         }
         return Promise.resolve(q.q === 'chats' ? [] : null)
       },
     },
   },
 })
-const { ask, get, open, remove, retry, set, type, unwait, wait } = await import('../../app/renderer/src/screens/chat/store.ts')
+const { ask, get, open, remove, retry, set, start, type, unwait, wait } = await import('../../app/renderer/src/screens/chat/store.ts')
 
 test('the conversation clicked last is the one shown, whichever is read first', async () => {
   const [a, b] = [open(1), open(2)]
@@ -122,6 +124,8 @@ test('a waiting question that can’t go out comes back to the box, before what 
   await idle()
   refuses = false
   assert.equal(get().drafts.get(chat), 'Second?\ntyped since')
+  assert.equal(get().failed?.message, 'Not now.', 'and the person is told')
+  set({ failed: null })
   await remove(chat!)
 })
 
@@ -151,5 +155,27 @@ test('a question waiting in a chat that goes with deleted history stays in the b
   answers.get(chat!)!.resolve([])
   await idle()
   assert.deepEqual([get().chat, get().drafts.get(null), get().next.size], [null, 'Second?', 0])
+  type('')
+})
+
+test('what is typed after a new chat’s first question goes with it, even when another chat has opened since', async () => {
+  await open(null)
+  held = Promise.withResolvers()
+  const sending = ask('First?')
+  type('and then?')
+  answers.delete(3)
+  const opening = open(3)
+  answers.get(3)!.resolve([exchange(30, 3)])
+  await opening
+  held.resolve()
+  await sending
+  held = null
+  assert.deepEqual([get().chat, get().drafts.get(9), get().drafts.has(null)], [3, 'and then?', false])
+  await remove(9)
+})
+
+test('a question brought from another screen opens a new chat, and is brought once', async () => {
+  start('What was I doing?', 5)
+  assert.deepEqual([get().chat, get().drafts.get(null), get().placed], [null, 'What was I doing?', 5])
   type('')
 })

@@ -5,6 +5,7 @@ import { addDays, clock, dateKey, dayMonth } from '../../lib/format.ts'
 import { bridge, query } from '../../lib/api.ts'
 import { Icon } from '../../ui/Icon.tsx'
 import { useToast } from '../../ui/overlays.tsx'
+import { errorText } from '../../ui/status.tsx'
 import { sessionAt } from '../today/sessionAt.ts'
 import { SessionCardAt } from '../today/SessionCard.tsx'
 import { Agent, AgentList } from './Agents.tsx'
@@ -12,15 +13,13 @@ import { useChatBadge } from './badge.ts'
 import { Composer } from './Composer.tsx'
 import { ChooseAi } from './ChooseAi.tsx'
 import { Thread } from './Thread.tsx'
-import { get, loadDays, loadHarnesses, open, remove, set, stop, useChat, warm } from './store.ts'
+import { get, loadDays, loadHarnesses, open, remove, set, start, stop, useChat, warm } from './store.ts'
 import { repeated } from './words.ts'
 import './chat.css'
 
 export function Chat({ draft, onMark }: { draft: { text: string; n: number } | null; onMark: (name: string) => void }) {
   const chat = useChat()
   const waiting = useChatBadge()
-  // Set only once a new chat is open, so the question lands there and not in the one left open.
-  const [asked, setAsked] = useState<typeof draft>(null)
   // The session an answer's hour is in, opened over the conversation.
   const [session, setSession] = useState<number | null>(null)
   const toast = useToast()
@@ -30,10 +29,13 @@ export function Chat({ draft, onMark }: { draft: { text: string; n: number } | n
     else toast({ text: day ? 'Nothing is left of that hour in your record.' : 'Couldn’t open that hour. Try again.', error: true })
   }
   useEffect(() => {
-    if (!draft) return
-    void open(null)
-    setAsked(draft)
+    if (draft && draft.n > get().placed) start(draft.text, draft.n)
   }, [draft])
+  useEffect(() => {
+    if (!chat.failed) return
+    toast({ text: errorText(chat.failed.message), error: true })
+    set({ failed: null })
+  }, [chat.failed, toast])
   useEffect(() => {
     void loadDays()
     void loadHarnesses()
@@ -71,10 +73,6 @@ export function Chat({ draft, onMark }: { draft: { text: string; n: number } | n
   const empty = chat.exchanges.length === 0
   const none = empty && (chat.pick ? chat.harnesses?.every((h) => h.state === 'off') : chat.harnesses !== null)
   const composer = useSlide(empty)
-  const ask = (text: string) => {
-    void open(null)
-    setAsked({ text, n: Date.now() })
-  }
   return (
     <div className="chat">
       <aside className="chat-side" aria-label="Chat">
@@ -96,7 +94,7 @@ export function Chat({ draft, onMark }: { draft: { text: string; n: number } | n
         {chat.tab === 'chats' ? <Chats days={chat.days} open={chat.chat} answering={new Set(chat.answering.values())} /> : <AgentList />}
       </aside>
       {chat.tab === 'agents' ? (
-        <Agent onAsk={ask} />
+        <Agent onAsk={start} />
       ) : (
         <section className="chat-main" data-empty={empty || undefined}>
           {none ? (
@@ -105,13 +103,13 @@ export function Chat({ draft, onMark }: { draft: { text: string; n: number } | n
             <>
               {empty ? <h1 className="chat-hello">What do you want to know?</h1> : <Thread key={chat.chat} onOpenHour={(at) => void openSession(at)} />}
               <div className="chat-composer-slot" ref={composer}>
-                <Composer draft={asked} up={!empty} />
+                <Composer up={!empty} />
               </div>
             </>
           )}
         </section>
       )}
-      {session !== null && <SessionCardAt key={session} at={session} onClose={() => setSession(null)} onAsk={ask} onMark={onMark} />}
+      {session !== null && <SessionCardAt key={session} at={session} onClose={() => setSession(null)} onAsk={start} onMark={onMark} />}
     </div>
   )
 }

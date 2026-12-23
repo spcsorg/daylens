@@ -33,6 +33,10 @@ interface State {
   next: ReadonlyMap<number, string>
   // What is typed and not sent, by conversation; null is a new one. Never saved.
   drafts: ReadonlyMap<number | null, string>
+  // When a question was last put in the box from elsewhere, so coming back to Chat doesn't put it there again.
+  placed: number
+  // Why a waiting question couldn't go out, until the person is told.
+  failed: Error | null
 }
 
 const PICK = 'daylens.chatPick'
@@ -45,7 +49,7 @@ function savedPick(): NamedPick | null {
   }
 }
 
-let state: State = { tab: 'chats', chat: null, exchanges: [], live: new Map(), answering: new Map(), days: [], harnesses: null, pick: savedPick(), agent: null, next: new Map(), drafts: new Map() }
+let state: State = { tab: 'chats', chat: null, exchanges: [], live: new Map(), answering: new Map(), days: [], harnesses: null, pick: savedPick(), agent: null, next: new Map(), drafts: new Map(), placed: 0, failed: null }
 const subs = new Set<() => void>()
 export function set(next: Partial<State>): void {
   state = { ...state, ...next }
@@ -142,12 +146,13 @@ async function read(chat: number): Promise<void> {
 
 const wire = ({ harness, model, effort }: Pick): Pick => ({ harness, model, effort })
 
-/** `here`: its conversation is the one on screen. */
-function begun(x: Exchange, here = true): void {
+/** `from`: the conversation it was sent in, null for a new one. If the person has left that, they stay where they are. */
+function begun(x: Exchange, from: number | null): void {
+  const here = state.chat === from
+  // What was typed since the question went out belongs to the conversation it started.
+  if (from === null) set({ drafts: without(new Map(state.drafts).set(x.chat_id, state.drafts.get(null) ?? ''), null) })
   if (here) {
     reading++
-    // What was typed since the question went out belongs to the conversation it started.
-    if (state.chat === null) set({ drafts: without(new Map(state.drafts).set(x.chat_id, state.drafts.get(null) ?? ''), null) })
     set({ chat: x.chat_id, exchanges: [...state.exchanges.filter((e) => e.id !== x.id), x] })
   }
   set({
@@ -159,10 +164,17 @@ function begun(x: Exchange, here = true): void {
 
 export async function ask(question: string, chat: number | null = state.chat): Promise<void> {
   if (!state.pick) return
-  begun(await query({ q: 'chat_ask', chat_id: chat, question, pick: wire(state.pick) }), state.chat === chat)
+  begun(await query({ q: 'chat_ask', chat_id: chat, question, pick: wire(state.pick) }), chat)
 }
 
 export const type = (text: string, chat: number | null = state.chat): void => set({ drafts: new Map(state.drafts).set(chat, text) })
+
+/** Opens a new chat with this in the box, to change or send. */
+export function start(text: string, placed = Date.now()): void {
+  void open(null)
+  type(text)
+  set({ placed })
+}
 
 /** Holds a question until the answer being written is done. */
 export const wait = (question: string): void => {
@@ -170,7 +182,7 @@ export const wait = (question: string): void => {
 }
 
 /** Puts text back in a conversation's box, before anything typed there since. */
-function giveBack(text: string | undefined, chat: number | null): void {
+export function giveBack(text: string | undefined, chat: number | null): void {
   if (text) type([text, state.drafts.get(chat)].filter(Boolean).join('\n'), chat)
 }
 
@@ -186,13 +198,16 @@ function follow({ chat_id: chat, state: ended }: Exchange): void {
   if (question === undefined) return
   if (ended !== 'answered') return unwait(chat)
   set({ next: without(state.next, chat) })
-  ask(question, chat).catch(() => giveBack(question, chat))
+  ask(question, chat).catch((failed: Error) => {
+    giveBack(question, chat)
+    set({ failed })
+  })
 }
 
 export async function retry(x: Exchange, pick: NamedPick | null = state.pick): Promise<void> {
   if (!pick) return
   if (pick !== state.pick) choose(pick)
-  begun(await query({ q: 'chat_retry', exchange_id: x.id, pick: wire(pick) }), state.chat === x.chat_id)
+  begun(await query({ q: 'chat_retry', exchange_id: x.id, pick: wire(pick) }), x.chat_id)
 }
 
 export const stop = (id: number) => void query({ q: 'chat_stop', exchange_id: id })

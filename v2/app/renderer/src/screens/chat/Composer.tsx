@@ -5,25 +5,20 @@ import { Icon } from '../../ui/Icon.tsx'
 import { useToast } from '../../ui/overlays.tsx'
 import { Fix } from './ChooseAi.tsx'
 import { ChatIcon, Logo } from './icons.tsx'
-import { ask, choose, pickOf, stop, type, useChat, wait, warm } from './store.ts'
+import { ask, choose, giveBack, pickOf, stop, type, useChat, wait, warm } from './store.ts'
 import { modelName, NAME } from './words.ts'
 
 const EFFORT: Record<string, string> = { xhigh: 'Extra high' }
 export const effortName = (e: string) => EFFORT[e] ?? e[0]!.toUpperCase() + e.slice(1)
 
-export function Composer({ draft, up }: { draft: { text: string; n: number } | null; up: boolean }) {
-  const { chat, exchanges, answering, pick, drafts, next: waiting } = useChat()
+export function Composer({ up }: { up: boolean }) {
+  const { chat, exchanges, answering, pick, drafts, placed, next: waiting } = useChat()
   const text = drafts.get(chat) ?? ''
   const input = useRef<HTMLTextAreaElement>(null)
   const toast = useToast()
   const next = waiting.get(chat ?? -1)
   const busy = exchanges.at(-1)?.state === 'answering' ? exchanges.at(-1)!.id : null
-  useEffect(() => {
-    if (!draft) return
-    type(draft.text)
-    input.current?.focus()
-  }, [draft])
-  useEffect(() => input.current?.focus(), [chat])
+  useEffect(() => input.current?.focus(), [chat, placed])
   const send = () => {
     const question = text.trim()
     if (!question || !pick) return
@@ -31,7 +26,7 @@ export function Composer({ draft, up }: { draft: { text: string; n: number } | n
     // One already waiting is joined, not lost.
     if (busy !== null) return wait([next, question].filter(Boolean).join('\n'))
     ask(question).catch((err: Error) => {
-      type(question, chat)
+      giveBack(question, chat)
       toast({ text: errorText(err.message), error: true })
     })
   }
