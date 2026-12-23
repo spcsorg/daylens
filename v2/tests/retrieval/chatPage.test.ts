@@ -229,6 +229,16 @@ test('a month asked for whole has its days to come, and is still dated by what w
   s.close()
 })
 
+test('time goes to Daylens’s own kinds of work unless the AI names others, the same on the page and in get_apps', () => {
+  const s = setup()
+  const { groups } = s.one('groups', { show: 'groups' })
+  assert.deepEqual(groups.map((g) => [g.name, Math.round(g.ms / MIN), g.color]), [['Music and video', 15, 7], ['Web', 10, 6], ['Documents', 1, 3], ['Everything else', 20, 8]])
+  assert.deepEqual(groups[0]!.rows.map((r) => r.name), ['YouTube'])
+  const { kinds } = runReadTool('get_apps', {}, s.ctx) as { kinds: { kind: string; minutes: number }[] }
+  assert.deepEqual(kinds.map((k) => [k.kind, k.minutes]), groups.map((g) => [g.name, Math.round(g.ms / MIN)]))
+  s.close()
+})
+
 test('making a page is logged with what it showed, and tells the AI the same numbers', () => {
   const s = setup()
   const out = runReadTool('make_page', { title: 'Where my time goes', blocks: [{ show: 'total' }, { show: 'sites' }] }, s.ctx, CHAT_TOOLS) as { made: boolean; shows: unknown[] }

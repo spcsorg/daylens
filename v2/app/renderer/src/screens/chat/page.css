@@ -136,6 +136,8 @@
 .pg [data-color='4'] { --part: var(--project-6); }
 .pg [data-color='5'] { --part: var(--project-4); }
 .pg [data-color='6'] { --part: var(--project-5); }
+.pg [data-color='7'] { --part: color-mix(in srgb, var(--work-other) 60%, var(--bg-raised)); }
+.pg [data-color='8'] { --part: color-mix(in srgb, var(--work-other) 30%, var(--bg-raised)); }
 
 .pg .grow {
   flex: 1;

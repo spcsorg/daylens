@@ -3,6 +3,7 @@
 import type { PageBlock, PageRow, PageUnit, PageView } from '../app/shared/page.ts'
 import { siteTitle } from '../app/shared/sites.ts'
 import { dateOf, hourStarts, spread, startOf, type Reader as ScreenReader, type Span } from '../app/reader/queries.ts'
+import { byKind, type Kind } from '../app/reader/work.ts'
 import { ownPage, wordsOf } from './ownPage.ts'
 import { localDate, screens, Shown, things, ToolInputError, type ReadTool } from './assistantTools.ts'
 
@@ -12,6 +13,8 @@ const MOST_GROUPS = 6
 const TOP = 10
 // As many as there are colours to tell apart.
 const MOST_SLICES = 6
+// The number page.css gives the colour each has on Today, where the last three are one grey.
+const KIND_COLOR: Record<Kind, number> = { meetings: 1, code: 2, documents: 3, ai: 4, design: 5, web: 6, messages: 0, media: 7, other: 8 }
 const DATE = { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$' }
 const NAMES = { type: 'array', items: { type: 'string' } }
 const SHOWS = ['text', 'total', 'groups', 'apps', 'sites', 'things', 'over_time', 'hours_of_day', 'own'] as const
@@ -22,10 +25,10 @@ export const PAGE_TOOL: ReadTool = {
   description: [
     'Makes a page of charts and words from the person’s record, shown under your answer, where they can open it in a browser or save it as an HTML file. You choose what it shows and in what order; Daylens counts and draws it.',
     'from and to are local dates; leave them out for the whole record. Each block is one of these.',
-    'total: all the time, and the days it is spread over. groups: how the time splits between two to six groups you name, each a list of apps and sites; every moment counts once, a site before the app it was open in, and the rest is shown as everything else; as is bar, pie or columns (how the split changed over time). apps: the longest apps, with a browser’s time under the sites it went to, or only the apps when sites is on the page too; sites: the longest sites; things: the longest pages, files and windows; for these three, as is bars or pie. over_time: the time on each day, week or month, as columns or a line. hours_of_day: when in the week it happens. text: a short paragraph of yours.',
+    'total: all the time, and the days it is spread over. groups: how the time splits between kinds of work. Leave its groups out for Daylens’s own kinds, such as Documents, Code and Meetings, the ones they know from Today; name two to six of your own, each a list of apps and sites, only when they ask for particular ones, and then every moment counts once, a site before the app it was open in, and the rest is shown as everything else; as is bar, pie or columns (how the split changed over time). apps: the longest apps, with a browser’s time under the sites it went to, or only the apps when sites is on the page too; sites: the longest sites; things: the longest pages, files and windows; for these three, as is bars or pie. over_time: the time on each day, week or month, as columns or a line. hours_of_day: when in the week it happens. text: a short paragraph of yours.',
     'own: your own design, when none of these can show what they asked for, such as a wall calendar, a timetable or a poster; give it html and css. html takes only plain tags (div, section, header, footer, h2, h3, p, span, b, i, small, ul, ol, li, table, tr, th, td) with class and these: data-each repeats an element for each day, week, month, weekday, hour, app, site or thing (page, file or window), one inside another if you like, with data-top for how many of the longest; data-app and data-site narrow it to some, separated by commas; data-show fills an empty element with its time, share, name, number (day of the month), weekday, days (how many) or icon. A day of from to to that is still to come is there too, with its time blank, so ask for the whole month and never write days in yourself. Each copy has --part in css, from 0 to 1 of the longest beside it, for a height, width or shade, and a day has --weekday, 1 for Monday, for its grid-column. A table is table, tbody, tr, td. css styles only your html: it loads nothing and holds no words or quotes, and @media is fine but no keyframes or fonts. It is about 640px wide, in light and dark, so no colour of your own is taken, only var(--text), var(--text-2), var(--line), var(--track), var(--bg-raised), var(--btn-primary) and var(--project-1) to var(--project-6); shade with color-mix() of one of them into var(--bg-raised), by --part times 60% so words on it can be read.',
     'app or site narrows total, apps, sites, things, over_time and hours_of_day to one of them. without leaves apps and sites out of the whole page. title is a block’s heading: say what it is about in a few words.',
-    'Make one page for an answer, with everything on it. Never write an amount of time or a share in any text: Daylens fills in every number. Design it for the question: where time goes is groups, then what is behind them; a change is groups as columns; a habit is hours_of_day and over_time; one app or site is its total, over_time and things. Two to five blocks are plenty, with a sentence of text only where it adds something, never to explain how to read the page or what is left out of it.',
+    'Make one page for an answer, with everything on it. Never write an amount of time or a share in any text: Daylens fills in every number. Design it for the question: where time goes is Daylens’s own kinds, then what is behind them; a change is groups as columns; a habit is hours_of_day and over_time; one app or site is its total, over_time and things. Two to five blocks are plenty, with a sentence of text only where it adds something, never to explain how to read the page or what is left out of it.',
     'It gives back the numbers it shows, and any app or site it could not find.',
   ].join(' '),
   inputSchema: {
@@ -223,6 +226,20 @@ export function pageOf(args: Record<string, unknown>, sr: ScreenReader, until: n
   }
 
   const grouped = (v: unknown, as: unknown, heading: string): PageBlock => {
+    const shares = v === undefined ? byKind(spans).filter((k) => k.ms >= MINUTE).map((k) => ({ name: k.name, spans: k.spans, color: KIND_COLOR[k.kind] })) : named(v)
+    const rows = (g: { spans: Span[] }) => sum(g.spans, byWhere).filter((r) => r.ms >= MINUTE).slice(0, 4)
+    const { unit, starts } = columns(from, end)
+    const each = as === 'columns' && starts.length > 1 ? shares.map((g) => spread(g.spans, starts)) : null
+    return {
+      show: 'groups',
+      title: heading,
+      as: each ? 'columns' : as === 'pie' ? 'pie' : 'bar',
+      groups: shares.map((g) => ({ name: g.name, ms: time(g.spans), color: g.color, rows: rows(g) })),
+      over: each && { unit, columns: starts.map((at, i) => ({ from: dateOf(at), ms: each.map((ms) => ms[i]!) })) },
+    }
+  }
+
+  const named = (v: unknown): { name: string; spans: Span[]; color: number }[] => {
     if (!Array.isArray(v) || v.length < 2 || v.length > MOST_GROUPS) throw new ToolInputError(`groups must be a list of 2 to ${MOST_GROUPS}`)
     const groups = v.map((g: Record<string, unknown>) => ({ name: words(g?.name, 'a group’s name', 40), apps: (Array.isArray(g.apps) ? g.apps : []).map(plainApp).filter(Boolean), sites: (Array.isArray(g.sites) ? g.sites : []).map(plainSite).filter(Boolean), spans: [] as Span[] }))
     for (const g of groups) {
@@ -234,17 +251,7 @@ export function pageOf(args: Record<string, unknown>, sr: ScreenReader, until: n
     for (const x of spans) (groups.find((g) => g.sites.some((s) => x.site === s)) ?? groups.find((g) => g.sites.some((s) => isSite(x, s))) ?? groups.find((g) => g.apps.some((a) => isApp(x, a))))?.spans.push(x) ?? rest.push(x)
     const kept = groups.filter((g) => g.spans.length > 0).sort((a, b) => time(b.spans) - time(a.spans))
     if (kept.length === 0) throw new ToolInputError('none of the apps or sites in the groups was used in that time')
-    const rows = (g: { spans: Span[] }) => sum(g.spans, byWhere).filter((r) => r.ms >= MINUTE).slice(0, 4)
-    const shares = [...kept, ...(time(rest) >= MINUTE ? [{ name: 'Everything else', spans: rest }] : [])]
-    const { unit, starts } = columns(from, end)
-    const each = as === 'columns' && starts.length > 1 ? shares.map((g) => spread(g.spans, starts)) : null
-    return {
-      show: 'groups',
-      title: heading,
-      as: each ? 'columns' : as === 'pie' ? 'pie' : 'bar',
-      groups: shares.map((g, i) => ({ name: g.name, ms: time(g.spans), color: g.spans === rest ? 0 : i + 1, rows: rows(g) })),
-      over: each && { unit, columns: starts.map((at, i) => ({ from: dateOf(at), ms: each.map((ms) => ms[i]!) })) },
-    }
+    return [...kept.map((g, i) => ({ name: g.name, spans: g.spans, color: i + 1 })), ...(time(rest) >= MINUTE ? [{ name: 'Everything else', spans: rest, color: 0 }] : [])]
   }
 
   return { page: { title, from, to, without, blocks: (args.blocks as Record<string, unknown>[]).map(block) }, missing: [...missing], counted }
