@@ -94,8 +94,10 @@ Sources: [opening an account](https://learn.microsoft.com/en-us/windows/apps/pub
 **Notes for certification**
 
 > No account or sign-in is needed. Choose Open Today on the first screen, use any two apps for a few minutes, and Today shows them. Closing the window leaves Daylens recording from its icon beside the clock; click it to pause or quit. Chat and written summaries use live generative AI, only if Claude Code, Codex or an Anthropic API key is set up on the computer. Everything else works without them.
+>
+> To report an AI answer: under every answer in Chat, beside Copy and Retry, the flag button named Report opens an email to the developer, hello@christian-tonny.dev, in the person's own email app. Daylens also shows the address with a Copy button, for a computer with no email app.
 
 ## Before submitting
 
-- **A way to report an AI answer.** [Store policy 11.16](https://learn.microsoft.com/en-us/windows/apps/publish/store-policies) asks for one in any app with live generative AI, along with the disclosure in the description and in Partner Center. **Not built yet.**
+- **Someone reads hello@christian-tonny.dev.** [Store policy 11.16](https://learn.microsoft.com/en-us/windows/apps/publish/store-policies) asks any app with live generative AI for a way to report an answer, along with the disclosure in the description and in Partner Center. Report under each answer writes to that address.
 - **The privacy policy still says the beta is Mac only.** It has to cover Windows first.
