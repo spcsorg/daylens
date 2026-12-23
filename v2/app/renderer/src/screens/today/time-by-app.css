@@ -1,9 +1,6 @@
-/* The month's time by app: tiles as wide as each app's share, a bar per day, and a list beside it or, when narrow, under it. */
+/* The month's time by app: tiles as wide as each one's share, a bar per day, and a list beside it or, when narrow, under it. */
 .time-by-app {
   --curve: cubic-bezier(0.32, 0.72, 0, 1);
-  --quiet: var(--work-other);
-  --lit: var(--text-3);
-  --on: var(--btn-primary);
   container-type: inline-size;
   margin-top: var(--space-24);
 }
@@ -44,21 +41,20 @@
   justify-content: center;
   overflow: hidden;
   border-radius: var(--radius-md);
-  background: var(--btn-secondary);
+  background: var(--project-block);
   color: var(--text-2);
   text-align: left;
   transition:
     background-color 120ms var(--curve),
-    color 120ms var(--curve);
+    box-shadow 120ms var(--curve);
 }
 
-.tba-tile[data-lit] {
-  background: var(--btn-secondary-press);
+.tba-tile:is([data-lit], [aria-pressed='true']) {
+  background: color-mix(in srgb, var(--project) 16%, var(--project-block));
 }
 
 .tba-tile[aria-pressed='true'] {
-  background: var(--on);
-  color: var(--on-primary);
+  box-shadow: inset 0 0 0 2px var(--project);
 }
 
 .tba-more {
@@ -74,11 +70,6 @@
   display: block;
   font: var(--label);
   color: var(--text);
-  transition: color 120ms var(--curve);
-}
-
-.tba-tile[aria-pressed='true'] .fade-end {
-  color: inherit;
 }
 
 /* Wide enough for "12h 22m". */
@@ -199,28 +190,43 @@
   bottom: 40px;
   left: max(2.5px, 50% - 12px);
   right: max(2.5px, 50% - 12px);
+  display: flex;
+  flex-direction: column-reverse;
+  gap: 1px;
   overflow: hidden;
   border-radius: 3px 3px 0 0;
-  background: var(--quiet);
-  transition: background-color 120ms var(--curve);
+  transition: opacity 120ms var(--curve);
 }
 
-.tba-bar > span {
+.tba-bar > i {
+  flex: 1 1 0;
+  background: var(--project);
+  transition: opacity 240ms var(--curve);
+}
+
+.tba-bar > [data-project='0'],
+.tba-days[data-project='0'] .tba-share,
+.tba-row[data-project='0'] .tba-length {
+  background: var(--work-other);
+}
+
+/* One app's part of each day stands out over the rest of it. */
+.tba-days[data-share] .tba-bar > i {
+  opacity: 0.22;
+}
+
+.tba-share {
   position: absolute;
   inset: 0 0 -1px;
   transform-origin: bottom;
-  background: var(--lit);
+  background: var(--project);
   transition:
     transform 240ms var(--curve),
     background-color 240ms var(--curve);
 }
 
-.time-by-app[data-open] .tba-bar > span {
-  background: var(--on);
-}
-
-.time-by-app:not([data-open]) .tba-day:is(:hover, :focus-visible) .tba-bar {
-  background: var(--on);
+.tba-bars:has(> .tba-day:is(:hover, :focus-visible)) > .tba-day:not(:hover, :focus-visible) .tba-bar {
+  opacity: 0.5;
 }
 
 .tba-date {
@@ -276,7 +282,7 @@
 
 /* Sites and window titles run longer than app names. */
 div.tba-row .tba-name {
-  width: 38%;
+  width: 50%;
 }
 
 .tba-length {
@@ -284,16 +290,12 @@ div.tba-row .tba-name {
   height: 6px;
   min-width: 6px;
   border-radius: 3px;
-  background: var(--quiet);
-  transition: background-color 120ms var(--curve);
+  background: var(--project);
+  transition: opacity 120ms var(--curve);
 }
 
-div.tba-row .tba-length {
-  background: var(--on);
-}
-
-.tba-row[data-lit] .tba-length {
-  background: var(--lit);
+.tba-list:has([data-lit]) .tba-row:not([data-lit]) .tba-length {
+  opacity: 0.3;
 }
 
 .tba-ms {
@@ -303,7 +305,7 @@ div.tba-row .tba-length {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .tba-bar > span {
+  .tba-share {
     transition: none;
   }
 

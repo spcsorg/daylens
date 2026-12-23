@@ -36,7 +36,7 @@ test('a day known only from browser history shows no time in the month', async (
   }
 })
 
-test('an app in the month opens in place to its own days and sites, and a day in its chart opens that day', async ({}, info) => {
+test('an app or a site in the month opens in place to its own days and pages, and a day in its chart opens that day', async ({}, info) => {
   const d = await launch()
   try {
     await sized(d)
@@ -46,14 +46,19 @@ test('an app in the month opens in place to its own days and sites, and a day in
     const section = main.locator('.time-by-app')
     const tile = section.locator('.tba-tile').filter({ has: d.window.locator('.app-icon') }).first()
     const list = section.locator('.tba-list').last()
-    await expect(tile).toHaveAccessibleName('Google Chrome, 31h 25m')
-    await expect(list.getByRole('button', { name: 'Spotify, 40m' })).toBeVisible()
+    await expect(tile).toHaveAccessibleName('Cursor, 21h')
+    await expect(list.getByRole('button', { name: 'Google Docs, 9h 50m' })).toBeVisible()
+    // A browser is only where the pages were.
+    await expect(section).not.toContainText('Google Chrome')
+    // Folders have the colours in the key.
+    expect(await main.locator('.day-folder').evaluateAll((all) => new Set(all.map((e) => e.getAttribute('data-project'))).size)).toBeGreaterThan(1)
+    await expect(main.locator('.work-key [data-project]').first()).toContainText('Documents')
     const height = await section.evaluate((e) => e.clientHeight)
 
     await tile.click()
     await expect(tile).toHaveAttribute('aria-pressed', 'true')
-    await expect(section.getByRole('heading', { name: 'Google Chrome' })).toBeVisible()
-    await expect(list).toContainText('docs.google.com')
+    await expect(section.getByRole('heading', { name: 'Cursor' })).toBeVisible()
+    await expect(list).toContainText('usage-meter.ts')
     await expect(section.locator('.tba-list')).toHaveCount(1)
     await expect(list.getByRole('button')).toHaveCount(0)
     expect(await section.evaluate((e) => e.clientHeight)).toBe(height)
@@ -65,10 +70,10 @@ test('an app in the month opens in place to its own days and sites, and a day in
     }
     await d.window.keyboard.press('Escape')
     await closed()
-    await list.getByRole('button', { name: 'Google Chrome, 31h 25m' }).click()
+    await list.getByRole('button', { name: 'Google Docs, 9h 50m' }).click()
+    await expect(list).toContainText('Spring pricing')
     await section.getByRole('button', { name: 'Close' }).click()
     await closed()
-    await expect(tile).toBeFocused()
     await tile.click()
     await tile.click()
     await closed()

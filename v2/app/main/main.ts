@@ -260,6 +260,8 @@ function createWindow(): BrowserWindow {
     connectWindow(w)
     pushShell()
   })
+  // Login Items can change in System Settings while Daylens is in the background.
+  w.on('focus', pushShell)
   w.on('close', (e) => {
     if (quitting || BENCH) return
     e.preventDefault()

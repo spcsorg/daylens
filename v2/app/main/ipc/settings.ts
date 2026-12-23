@@ -26,11 +26,13 @@ export const settings: ActionHandlers<SettingsAction> = {
     if (TEST_BUILD || STORE) return { ok: false, error: 'login_item_refused' }
     setOpensAtLogin(a.on)
     ctx.pushShell()
-    return opensAtLogin() === a.on ? { ok: true } : { ok: false, error: 'login_item_refused' }
+    const now = opensAtLogin()
+    // Waiting for approval, Settings offers System Settings' Login Items instead of the switch.
+    return now === a.on || (a.on && now === 'approval') ? { ok: true } : { ok: false, error: 'login_item_refused' }
   },
-  open_startup_settings: async () => {
-    await shell.openExternal('ms-settings:startupapps')
-    return { ok: true }
+  open_login_items: async () => {
+    const url = process.platform === 'darwin' ? 'x-apple.systempreferences:com.apple.LoginItems-Settings.extension' : 'ms-settings:startupapps'
+    return shell.openExternal(url).then(() => ({ ok: true }), () => ({ ok: false, error: 'login_items_unopened' }))
   },
   wayland_addon: async (ctx, a) => {
     const desktop = process.platform === 'linux' ? waylandDesktop() : null

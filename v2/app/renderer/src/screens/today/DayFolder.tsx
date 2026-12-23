@@ -1,8 +1,8 @@
-// A recorded day in the month, drawn as a folder holding its longest pieces of work. The pointer resting on it, a click or
-// keyboard focus fans the cards out; a card under the pointer lifts to the front and opens its hour; Escape folds them.
+// A recorded day in the month, drawn as a folder in the colour of what it mostly went to, holding its longest pieces of work. The pointer resting on it, a click or
+// keyboard focus fans the cards out; a card under the pointer lifts to the front and opens its session; Escape folds them.
 import { useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type PointerEvent } from 'react'
 import type { DayPiece } from '../../../../shared/today.ts'
-import { duration, hourLabel, longDay } from '../../lib/format.ts'
+import { clock, duration, longDay } from '../../lib/format.ts'
 import { Fade } from '../../ui/Fade.tsx'
 import { FAN, LIFT, PEEK, PRESS, halt, move, type Posed } from '../../ui/spring.ts'
 import { cardPose, DWELL_MS, LINGER_MS, type FolderState } from './folderPose.ts'
@@ -31,7 +31,7 @@ export function FolderShapes() {
   )
 }
 
-export function DayFolder({ date, isToday, total, pieces, onDay, onHour }: { date: string; isToday: boolean; total: number; pieces: DayPiece[]; onDay: () => void; onHour: (start: number) => void }) {
+export function DayFolder({ date, isToday, total, color, pieces, onDay, onSession }: { date: string; isToday: boolean; total: number; color: number; pieces: DayPiece[]; onDay: () => void; onSession: (start: number) => void }) {
   const [s, setS] = useState<FolderState>({ active: false, open: false, raised: null })
   const ease = useRef(FAN)
   const root = useRef<HTMLDivElement>(null)
@@ -148,6 +148,7 @@ export function DayFolder({ date, isToday, total, pieces, onDay, onHour }: { dat
     <div
       ref={root}
       className={`day-folder${isToday ? ' today' : ''}`}
+      data-project={color}
       data-open={s.open || undefined}
       data-lifted={lifted || undefined}
       onPointerEnter={(e) => e.pointerType !== 'touch' && enter()}
@@ -169,7 +170,8 @@ export function DayFolder({ date, isToday, total, pieces, onDay, onHour }: { dat
               else cards.current.delete(p.title)
             }}
             type="button"
-            className={`df-card work-${stack.length - i}`}
+            className="df-card"
+            data-project={p.color}
             style={{ zIndex: s.raised === i ? 10 : i }}
             tabIndex={s.open ? 0 : -1}
             aria-hidden={!s.open}
@@ -177,10 +179,10 @@ export function DayFolder({ date, isToday, total, pieces, onDay, onHour }: { dat
             onPointerLeave={() => now.current.raised === i && raise(null)}
             onFocus={(e) => e.target.matches(':focus-visible') && raise(i)}
             onBlur={() => now.current.raised === i && raise(null)}
-            onClick={() => onHour(p.start_ms)}
+            onClick={() => onSession(p.start_ms)}
           >
             <Fade className="df-card-title">{p.title}</Fade>
-            <span className="df-card-meta">{p.ms > 0 ? `${hourLabel(p.start_ms)} · ${duration(p.ms)}` : hourLabel(p.start_ms)}</span>
+            <span className="df-card-meta">{p.ms > 0 ? `${clock(p.start_ms)} · ${duration(p.ms)}` : clock(p.start_ms)}</span>
           </button>
         ))}
       </div>
