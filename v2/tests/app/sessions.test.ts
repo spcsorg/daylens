@@ -8,10 +8,12 @@ import path from 'node:path'
 import { sessionAt } from '../../app/renderer/src/screens/today/sessionAt.ts'
 import { hourName, hourOf, hoursShown } from '../../app/renderer/src/screens/today/hoursShown.ts'
 import { Reader } from '../../app/reader/queries.ts'
-import { app as appDetail } from '../../app/reader/apps.ts'
+import { app as appDetail, appsView } from '../../app/reader/apps.ts'
 import { label, sessions, sessionsWeek } from '../../app/reader/sessions.ts'
+import { today } from '../../app/reader/today.ts'
 import { kindOfWork, projectTitle } from '../../app/reader/work.ts'
 import type { DaySessions, SessionDetail, SessionView } from '../../app/shared/sessions.ts'
+import type { MonthView } from '../../app/shared/today.ts'
 import { AgentStore } from '../../capture/agents/store.ts'
 import { DB_FILE } from '../../capture/store.ts'
 import { page } from '../retrieval/support.ts'
@@ -65,6 +67,20 @@ function projects(r: Rig, names: string[]): void {
   }
   new AgentStore(r.store.database).apply('codex', names.flatMap((name) => [ran(name, 1), ran(name, 2)].flat()))
 }
+
+test('a day’s total is all the time recorded, the same in Today, Week, Month and Apps, however its sessions round', async () => {
+  resetSeq()
+  const r = rig()
+  for (const h of [9, 11, 13]) work(r, h * H, [[notes, 'Order list', 25.4]])
+  // Too short to be listed.
+  work(r, 15 * H, [[mail, 'Inbox', 1.5]])
+  r.clock.t = T0 + 20 * HOUR
+  const [day, week, month, apps] = await read(r, (x) => [dayOf(x), sessionsWeek(x, '2026-10-12'), today.month({ record: x } as never, { q: 'month', month: '2026-10' }) as MonthView, appsView(x, DAY, 1)] as const)
+  assert.deepEqual(day.sessions.map((s) => s.ms! / 1000), [1524, 1524, 1524])
+  const inDays = (days: readonly { date: string; total_ms: number }[]) => days.find((d) => d.date === DAY)!.total_ms / 1000
+  assert.deepEqual([day.total_ms / 1000, inDays(week.days), inDays(month.days), apps.total_ms / 1000], [4662, 4662, 4662, 4662])
+  r.close()
+})
 
 test('a session runs from its first minute to its last, over the hour, and a long break starts another', async () => {
   resetSeq()

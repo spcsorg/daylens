@@ -76,6 +76,8 @@ for (const f of fixtures.today)
     await step(window, f.scope, f.back)
     await expect(main(window).getByRole('heading', { level: 1 })).toHaveText(f.title)
     await shows(main(window), f.sessions)
+    // Today's own total grows while Daylens records, so only a day that is over has one here.
+    if (f.total !== undefined) await expect(main(window).locator('.session-total')).toHaveText(f.total)
   })
 
 const row = (window: Page, title: string) => main(window).locator('.session', { hasText: title })
