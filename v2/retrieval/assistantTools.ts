@@ -335,7 +335,7 @@ export const READ_TOOLS: readonly ReadTool[] = [
         }
         shown.hour(h.hour?.id)
         for (const a of h.apps.slice(0, 3)) shown.app(a.app_id)
-        const title = h.hour?.title || h.apps.slice(0, 3).map((a) => a.app_name ?? a.app_id).join(' · ') || (h.visited[0]?.title ?? '')
+        const title = h.hour?.title || h.apps.slice(0, 3).map((a) => a.app_name ?? a.app_id).join(' · ') || h.visited.slice(0, 1).map((v) => visit(v, shown).title).join('')
         d.hours.push(ctx.factsOnly ? { start: localIso(h.start_wall_ms), title: h.hour?.title ?? null, ...longest(h, days_asked <= 8 ? 3 : 1, shown) } : { start: localIso(h.start_wall_ms), title })
         days.set(date, d)
       }
@@ -401,7 +401,7 @@ export const READ_TOOLS: readonly ReadTool[] = [
       }
       const out = {
         ...hourSummary(h, shown),
-        recorded: true,
+        recorded: h.visited.length === 0,
         detail: h.hour?.detail ?? null,
         outcome: h.hour?.outcome ?? null,
         suggestion: h.hour?.suggestion ?? null,
