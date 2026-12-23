@@ -722,21 +722,12 @@ export class AgentStore implements GatePolicy {
     return this.stmt('SELECT path, agent, root, session_id, dev, ino, offset, size, state, turnless FROM agent_sources WHERE dev = ? AND ino = ?').all(dev, ino) as SourceRow[]
   }
 
-  sourcesForSession(agent: Agent, session: string): SourceRow[] {
-    return this.stmt('SELECT path, agent, root, session_id, dev, ino, offset, size, state, turnless FROM agent_sources WHERE agent = ? AND session_id = ?').all(agent, session) as SourceRow[]
-  }
-
   sourcesUnder(root: string): SourceRow[] {
     return this.stmt('SELECT path, agent, root, session_id, dev, ino, offset, size, state, turnless FROM agent_sources WHERE root = ?').all(root) as SourceRow[]
   }
 
-  movedSource(from: string, to: string): void {
-    this.stmt('UPDATE agent_sources SET path = ? WHERE path = ?').run(to, from)
-  }
-
-  // A file read through to its end that was then compressed into the archive needs no second read.
-  markRead(update: Omit<SourceUpdate, 'counts'>): void {
-    this.stmt(SQL.source).run({ ...update, turnless: update.turnless ? 1 : 0, lines: 0, bad: 0, unknown: 0, now: this.now() })
+  movedSource(from: string, to: string, root: string): void {
+    this.stmt('UPDATE agent_sources SET path = ?, root = ? WHERE path = ?').run(to, root, from)
   }
 
   setHealth(agent: Agent, root: string, state: HealthState, reason: string | null, detail: Record<string, number | string> | null): void {
