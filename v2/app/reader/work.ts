@@ -169,7 +169,8 @@ export class Projects {
     const known = this.ids.get(name)
     if (known !== undefined) return known
     let id = this.same.get(name) ?? name
-    for (const seen = new Set<string>(); !seen.has(id); ) {
+    const seen = new Set<string>()
+    while (!seen.has(id)) {
       seen.add(id)
       const merged = [id, ...this.folders(id)].find((x) => this.merges.has(x))
       if (merged === undefined) break
@@ -177,6 +178,7 @@ export class Projects {
       const into = all.find((x) => this.names.has(x)) ?? all[0]!
       id = this.same.get(into) ?? into
     }
+    for (const part of seen) this.ids.set(part, id)
     this.ids.set(name, id)
     return id
   }

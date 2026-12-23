@@ -686,6 +686,18 @@ test('a project only an editor names can be merged, separated, and merged into',
   r.close()
 })
 
+test('a project merged twice can still be separated after the middle folder leaves the record', async () => {
+  resetSeq()
+  const r = rig()
+  work(r, 9 * H, [[cursor, 'old.ts — orchard-site-old', 40]])
+  r.clock.t = T0 + 16 * HOUR
+  r.storage.mergeProject(['orchard-site-old'], ['orchard-site'])
+  r.storage.mergeProject(['orchard-site'], ['larkspur-web'])
+  const group = await read(r, (reader) => detailOf(reader, dayOf(reader).sessions[0]!).groups[0]!)
+  r.close()
+  assert.deepEqual(group.project!.merged.map((p) => p.folders), [['orchard-site']])
+})
+
 test('an open session offers to separate each folder Daylens joined to the project', async () => {
   resetSeq()
   const r = rig()
