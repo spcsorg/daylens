@@ -1,7 +1,8 @@
 // A conversation: each question on the right, and under it what was looked up, the answer and what it rests on.
 import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import type { ChatSource, Exchange } from '../../../../shared/chat.ts'
-import { useQuery } from '../../lib/api.ts'
+import { CONTACT_EMAIL } from '../../../../shared/contact.ts'
+import { act, useQuery } from '../../lib/api.ts'
 import { clock } from '../../lib/format.ts'
 import { Button } from '../../ui/controls.tsx'
 import { Icon } from '../../ui/Icon.tsx'
@@ -297,13 +298,24 @@ function Ending({ x, last }: { x: Exchange; last: boolean }) {
   if (x.state === 'answering') return null
   const other = harnesses?.find((h) => h.id !== x.harness && h.state === 'ready' && h.models.length > 0)
   const again = (other?: ReturnType<typeof firstOf>) => void retry(x, other).catch(() => toast({ text: 'That didn’t work. Try again.', error: true }))
+  // The person writes it and sends it themselves: the answer is their private record, so none of it is filled in.
+  const report = async () => {
+    if ((await act({ a: 'report_answer' })).ok) return
+    toast({ text: `No email app opened. Write to ${CONTACT_EMAIL}`, error: true, action: { label: 'Copy', run: () => void navigator.clipboard.writeText(CONTACT_EMAIL) } })
+  }
   const retryButton = last && <Button onClick={() => again()}>Retry</Button>
   const useOther = last && other && <Button onClick={() => again(firstOf(other))}>Use {NAME[other.id]}</Button>
+  const reportButton = (
+    <button type="button" className="chat-icon-btn" title="Report" aria-label="Report" onClick={() => void report()}>
+      <ChatIcon name="report" size={15} />
+    </button>
+  )
   if (x.state === 'stopped')
     return (
       <div className="chat-ending">
         <span>Stopped{x.worked_ms !== null && ` after ${seconds(x.worked_ms)}`}</span>
         {retryButton}
+        {x.answer && reportButton}
       </div>
     )
   if (x.state !== 'answered') {
@@ -336,6 +348,7 @@ function Ending({ x, last }: { x: Exchange; last: boolean }) {
           <ChatIcon name="retry" size={15} />
         </button>
       )}
+      {reportButton}
       <span className="chat-by">{[answeredBy(x, harnesses, pick), clock(x.asked_ms + (x.worked_ms ?? 0))].filter(Boolean).join(' · ')}</span>
       {x.outdated && <span className="chat-by">An hour it used was corrected</span>}
     </div>

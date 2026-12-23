@@ -120,6 +120,8 @@ type CoreAction =
   // With a window title, opens the file that window showed when it still exists; otherwise the app, and says why.
   | { a: 'open_app'; id: string; title?: string | null }
   | { a: 'open_settings_privacy' }
+  // Opens an email to us in the person's own email app, with nothing of theirs in it.
+  | { a: 'report_answer' }
   | { a: 'restart_capture' }
   | { a: 'bench'; marks: Record<string, number> }
 
