@@ -4,6 +4,7 @@ import { act } from '../../lib/api.ts'
 import { Button, Toggle } from '../../ui/controls.tsx'
 import { useToast } from '../../ui/overlays.tsx'
 import { errorText } from '../../ui/status.tsx'
+import { LOGIN_ITEM_OFF } from './copy.ts'
 import { Row, Section } from './Row.tsx'
 
 export function GeneralTab({ shell }: { shell: ShellState | null }) {
@@ -12,15 +13,15 @@ export function GeneralTab({ shell }: { shell: ShellState | null }) {
   return (
     <>
       <Section title="Startup">
-        {shell.login_item === null ? (
-          <Row label="Open at login">
+        {typeof shell.login_item !== 'boolean' ? (
+          <Row label="Open at login" detail={shell.login_item === 'approval' ? LOGIN_ITEM_OFF : undefined}>
             <Button
               onClick={async () => {
-                const r = await act({ a: 'open_startup_settings' })
+                const r = await act({ a: 'open_login_items' })
                 if (!r.ok) toast({ text: errorText(r.error), error: true })
               }}
             >
-              Open Windows Settings
+              {shell.login_item === null ? 'Open Windows Settings' : 'Open Login Items'}
             </Button>
           </Row>
         ) : (
