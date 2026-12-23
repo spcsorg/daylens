@@ -24,6 +24,7 @@ export class ChatHost {
   private readonly off: () => boolean
   private codex: Promise<CodexChat> | null = null
   private server: CodexChat | null = null
+  private listing: AbortController | null = null
   private claudeSpare: ClaudeRun | null = null
   private readonly reader: Reader
   private asking = 0
@@ -87,13 +88,14 @@ export class ChatHost {
   }
 
   private closeCodex(): void {
+    this.listing?.abort()
     this.server?.close()
     this.server = this.codex = null
   }
 
   private rest(): void {
     clearTimeout(this.cooling)
-    if (this.asking === 0) this.cooling = setTimeout(() => this.cool(), WARM_MS)
+    if (this.asking === 0 && !this.closed) this.cooling = setTimeout(() => this.cool(), WARM_MS)
   }
 
   private async warm(pick: Pick): Promise<void> {
@@ -121,7 +123,8 @@ export class ChatHost {
 
   private codexFor(command: string): Promise<CodexChat> {
     if (this.codex) return this.codex
-    const starting: Promise<CodexChat> = codexModels(command).then((models) => {
+    this.listing = new AbortController()
+    const starting: Promise<CodexChat> = codexModels(command, undefined, this.listing.signal).then((models) => {
       // Let go of while its models were being read: nobody would close it later.
       if (this.codex !== starting) throw new Error('Codex is no longer wanted')
       return (this.server = new CodexChat(command, models))

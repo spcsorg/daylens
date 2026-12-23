@@ -161,6 +161,7 @@ test('an hour Codex answers is listed as answered though Codex reported no usage
       const send = (m) => console.log(JSON.stringify(m))
       if (method === 'initialize') send({ id, result: {} })
       if (method === 'account/read') send({ id, result: { account: { type: 'chatgpt', planType: 'plus' } } })
+      if (method === 'config/read') send({ id, result: { config: { chatgpt_base_url: 'https://chatgpt.com/backend-api/' } } })
       if (method === 'thread/start') send({ id, result: { thread: { id: '1', ephemeral: true }, model: 'fixture', instructionSources: [] } })
       if (method === 'turn/start') {
         send({ id, result: { turn: { id: 'turn' } } })

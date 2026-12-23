@@ -10,8 +10,9 @@ const MAX_OUTPUT = 60_000
 // The items a turn made only of words and Daylens's reads has.
 const EXPECTED = new Set(['userMessage', 'agentMessage', 'reasoning', 'dynamicToolCall'])
 
-export async function codexModels(command: string, launch: Launch = launchCodex): Promise<ChatModel[]> {
+export async function codexModels(command: string, launch: Launch = launchCodex, signal?: AbortSignal): Promise<ChatModel[]> {
   const server = new CodexServer(command, launch, null)
+  signal?.addEventListener('abort', () => server.close(), { once: true })
   try {
     return (await server.listModels()).map((m) => ({ id: m.id, name: m.displayName, efforts: m.supportedReasoningEfforts.map((e) => e.reasoningEffort), is_default: m.isDefault }))
   } finally {

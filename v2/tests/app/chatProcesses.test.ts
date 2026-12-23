@@ -11,7 +11,7 @@ import { Reader } from '../../retrieval/reader.ts'
 import { standIns } from '../support/standIns.ts'
 import { rig } from '../storage/support.ts'
 
-const { running } = standIns()
+const { running, quiet } = standIns()
 const PICKS: Pick[] = [{ harness: 'claude', model: 'opus', effort: 'low' }, { harness: 'codex', model: 'gpt-a', effort: 'low' }]
 
 function setup() {
@@ -54,6 +54,24 @@ for (const pick of PICKS)
     }
     s.close()
     assert.equal(await left(pick.harness, 0), 0)
+  })
+
+for (const step of ['model/list', 'account/read', 'config/read', 'thread/start'])
+  test(`codex: stopping takes at once while Codex says nothing to ${step}`, async () => {
+    const s = setup()
+    quiet(step, true)
+    try {
+      const { id } = await s.ask(PICKS[1]!)
+      await wait(600)
+      assert.ok(running('codex') > 0)
+      await s.host.handle({ q: 'chat_stop', exchange_id: id })
+      await wait(100)
+      assert.equal(s.ended.find((x) => x.id === id)?.state, 'stopped')
+    } finally {
+      quiet(step, false)
+      s.close()
+    }
+    assert.equal(await left('codex', 0), 0)
   })
 
 for (const pick of PICKS)
