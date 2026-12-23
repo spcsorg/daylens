@@ -129,7 +129,7 @@ internal sealed class Resolver
         var started = Read($"/proc/{pid}/stat") is { } stat ? Proc.StartTime(stat) : null;
         (int, long, FileStamp)? key = started is long s && stamp is { } f ? (pid, s, f) : null;
         if (key is { } k && _engines.TryGetValue(k, out var cached)) return cached;
-        var engine = LinuxEngines.Of(exe, () => Engines.Scan(Path.GetDirectoryName(exe)!), () => Head(exe));
+        var engine = LinuxEngines.Of(exe, () => LinuxEngines.Scan(Path.GetDirectoryName(exe)!), () => Head(exe));
         if (_engines.Count > 512) _engines.Clear();
         if (engine != Engine.Unknown && key is { } k2) _engines[k2] = engine;
         return engine;
