@@ -32,60 +32,6 @@
   border-right: 1px solid var(--line);
 }
 
-.chat-tabs-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  height: 30px;
-  margin: 0 12px 6px;
-}
-
-.chat-tabs {
-  position: relative;
-  flex: 1;
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  height: 30px;
-  padding: 2px;
-  border-radius: 8px;
-  background: var(--btn-secondary);
-}
-
-/* The lit tab slides, so the two read as one control. */
-.chat-tabs::before {
-  content: '';
-  position: absolute;
-  inset: 2px auto 2px 2px;
-  width: calc(50% - 2px);
-  border-radius: 6px;
-  background: var(--tab-on);
-  box-shadow: 0 1px 2px rgb(20 22 25 / 0.1);
-  transition: transform 200ms var(--curve);
-}
-
-.chat-tabs[data-on='agents']::before {
-  transform: translateX(100%);
-}
-
-.chat-tabs button {
-  position: relative;
-  font: var(--label-regular);
-  color: var(--text-2);
-  border-radius: 6px;
-}
-
-.chat-tabs button[aria-selected='true'] {
-  font: var(--label);
-  color: var(--text);
-}
-
-.chat-count {
-  margin-left: 6px;
-  font: var(--caption-strong);
-  font-size: 11px;
-  color: var(--need);
-}
-
 .chat-icon-btn {
   flex: none;
   display: grid;
