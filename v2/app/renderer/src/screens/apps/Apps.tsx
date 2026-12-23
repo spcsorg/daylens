@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import type { AppDetail, AppsView } from '../../../../shared/apps.ts'
+import { siteTitle } from '../../../../shared/sites.ts'
 import type { Source } from '../../../../shared/types.ts'
 import { useQuery } from '../../lib/api.ts'
 import { addDays, clock, dateKey, dayMonth, duration, hoursList, longDay, parseKey, rangeTitle, shortDay, span, weekStart } from '../../lib/format.ts'
@@ -188,7 +189,7 @@ function Detail({ id, from, days, when, live }: { id: string; from: string; days
               date={from}
               icon={s.site ? <SiteIcon site={s.site} size={24} /> : <AppIcon id={app.id} name={app.name} size={24} />}
               title={s.label}
-              where={s.site ? `${s.site} · ${seen(s)}` : seen(s)}
+              where={s.site ? `${siteTitle(s.site)} · ${seen(s)}` : seen(s)}
               range={range}
             />
           ))}

@@ -1,12 +1,13 @@
 // The month's time by app: a tile per app, each day's time and a list. Choosing an app opens it in the same place.
 import { useEffect, useLayoutEffect, useRef, useState, type FocusEvent, type ReactNode } from 'react'
+import { OTHER_PAGES } from '../../../../shared/sites.ts'
 import type { MonthView } from '../../../../shared/today.ts'
 import type { AppTime } from '../../../../shared/types.ts'
 import { useQuery } from '../../lib/api.ts'
 import { duration, longDay, shortDay } from '../../lib/format.ts'
 import { IconButton } from '../../ui/controls.tsx'
 import { Fade } from '../../ui/Fade.tsx'
-import { AppIcon, SiteIcon } from '../../ui/records.tsx'
+import { AppIcon, OtherIcon, SiteIcon } from '../../ui/records.tsx'
 import { axisMarks, splitTiles } from './appTiles.ts'
 import './time-by-app.css'
 
@@ -82,8 +83,8 @@ export function TimeByApp({ view, onDay }: { view: MonthView; onDay: (date: stri
         ? rows(rest)
         : (places?.map((p) => (
             <div key={p.name} className="tba-row" title={p.name}>
-              {p.site ? <SiteIcon site={p.name} /> : <AppIcon id={app.id} name={app.name} />}
-              <Row name={p.name} ms={p.ms} top={places[0]!.ms} />
+              {p.site ? <SiteIcon site={p.name} /> : p.name === OTHER_PAGES ? <OtherIcon /> : <AppIcon id={app.id} name={app.name} />}
+              <Row name={p.name} ms={p.ms} top={Math.max(...places.map((x) => x.ms))} />
             </div>
           )) ?? (error ? <p className="tba-row">This couldn’t be loaded.</p> : null))
 
