@@ -182,10 +182,13 @@ function hourSummary(h: HourView, shown: Shown) {
   }
 }
 
-/** What an hour was mostly spent on, with enough to open each, in place of the title Daylens's AI gave it; all of it for null. */
+// The most a full day lists per hour, so one spent flicking through pages still fits what an AI reads.
+const FULL_HOUR = 20
+
+/** What an hour was mostly spent on, with enough to open each, in place of the title Daylens's AI gave it; for null, all of it short of a runaway hour. */
 function longest(h: HourView, most: number | null, shown: Shown) {
   return {
-    longest: h.sources.filter((s) => s.ms >= (most === null ? 1 : 3) * 60_000).slice(0, most ?? undefined).map((s) => {
+    longest: h.sources.filter((s) => s.ms >= (most === null ? 1 : 3) * 60_000).slice(0, most ?? FULL_HOUR).map((s) => {
       shown.app(s.app_id)
       shown.page(s.url)
       return { kind: s.kind, title: s.kind === 'file' ? s.file : s.title, app: s.app_name ?? s.app_id, url: s.url, minutes: minutes(s.ms), last_seen: localIso(s.last_wall_ms) }
@@ -202,14 +205,18 @@ function timeOn(ctx: ToolContext, from: number, to: number, shown: Shown) {
     // An app seen under its own name alone is no page, file or window of it.
     if (s.title === s.app.name && s.url === null) continue
     const title = label({ title: s.title, site: s.site, app_name: s.app.name })
-    const key = `${s.app.id}\u0000${title.toLowerCase()}`
+    // By site as well: one document under two addresses is one thing, an inbox on two sites is not.
+    const key = [s.app.id, s.site, title.toLowerCase()].join('\u0000')
     const had = all.get(key)
-    if (had) had.ms += s.ms
-    else all.set(key, { title, app: s.app.name, url: s.url, ms: s.ms, last_ms: s.last_ms, app_id: s.app.id })
+    if (had) {
+      had.ms += s.ms
+      had.last_ms = Math.max(had.last_ms, s.last_ms)
+    } else all.set(key, { title, app: s.app.name, url: s.url, ms: s.ms, last_ms: s.last_ms, app_id: s.app.id })
   }
   return [...all.values()].filter((x) => x.ms >= 60_000).sort((a, b) => b.ms - a.ms).slice(0, 20).map((x) => {
     shown.app(x.app_id)
     shown.page(x.url)
+    // Only a page can be cited from here: a file or window opens by its whole title, which its hour has.
     return { title: x.title, app: x.app, minutes: minutes(x.ms), ...(x.url && { url: x.url, last_seen: localIso(x.last_ms) }) }
   })
 }
@@ -316,7 +323,7 @@ export const READ_TOOLS: readonly ReadTool[] = [
   {
     name: 'get_day',
     title: 'Read a day',
-    description: `Every hour of a local day that has a record: its written title and summary if it has been written (status "written"), else only facts (status "facts"); fields the person edited; time per app; the windows, pages or files on screen longest; and gaps with their reason. time_on is the time on each page, file and window over the whole day. With full, those are all it saw for a minute or more, so a detailed account of the day needs no get_hour. ${UNTRUSTED}`,
+    description: `Every hour of a local day that has a record: its written title and summary if it has been written (status "written"), else only facts (status "facts"); fields the person edited; time per app; the windows, pages or files on screen longest; and gaps with their reason. time_on is the time on each page, file and window over the whole day. With full, those are all it saw for a minute or more, up to 20 an hour, so a detailed account of the day needs no get_hour. ${UNTRUSTED}`,
     inputSchema: { type: 'object', properties: { date: DATE, full: { type: 'boolean' } }, required: ['date'], additionalProperties: false },
     run(args, ctx, mark) {
       const from = localDate(args.date, 'date')

@@ -43,7 +43,8 @@ export function Thread({ onOpenHour }: { onOpenHour: (start: number) => void }) 
   }, [count])
   const look = () => {
     const el = scroller.current!
-    setBelow(el.scrollHeight - el.clientHeight - el.scrollTop > 80)
+    // On its way there already, it needs no button.
+    setBelow(!(pinned.current && toEnd.current) && el.scrollHeight - el.clientHeight - el.scrollTop > 80)
   }
   useEffect(() => {
     const el = scroller.current!

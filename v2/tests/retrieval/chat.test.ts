@@ -126,6 +126,7 @@ test('a question about a day in detail starts with all of that day', () => {
   for (const q of ['Walk me through my whole day today', 'What did I do today, in as much detail as you can?', 'Tell me everything I did today'])
     assert.deepEqual(asks(q), [['get_day', { date: '2026-10-16', full: true }], ['get_agent_work', today]], q)
   assert.deepEqual(asks('What did I do yesterday?', 'Can you go into more detail?'), [['get_day', { date: '2026-10-15', full: true }]])
+  assert.deepEqual(asks('Walk me through my whole day yesterday', 'When was lunch?').at(0), ['get_day', { date: '2026-10-15' }], 'only while detail is asked for')
   assert.deepEqual(asks('What did I do today?'), [['get_day', { date: '2026-10-16' }]])
 })
 
