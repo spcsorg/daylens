@@ -132,6 +132,17 @@ test('login and a cold status check find node beside a local npm install without
   assert.equal(existsSync(ran), false)
 })
 
+test('a sign-in that fails blames the connection only when the command does, not for the address it prints', { skip: process.platform === 'win32' }, async (t) => {
+  const home = mkdtempSync(path.join(os.tmpdir(), 'cli login '))
+  t.after(() => rmSync(home, { recursive: true, force: true }))
+  const env = { HOME: home, PATH: home }
+  const says = (text: string) => writeFileSync(path.join(home, 'codex'), `#!/bin/sh\necho '${text}' >&2\nexit 1\n`, { mode: 0o755 })
+  says('If your browser did not open, visit https://auth.example.com/authorize?scope=openid%20profile%20offline_access&state=x')
+  assert.deepEqual(await login('codex', env), { ok: false, error: 'Codex couldn’t finish signing in. Try again in your terminal.' })
+  says('You are offline.')
+  assert.deepEqual(await login('codex', env), { ok: false, error: 'Check your connection and sign in to Codex again.' })
+})
+
 test('signing in again while a sign-in runs starts over, and the one running can be found and cancelled', { skip: process.platform === 'win32' }, async (t) => {
   const home = mkdtempSync(path.join(os.tmpdir(), 'cli sign in '))
   t.after(() => rmSync(home, { recursive: true, force: true }))
