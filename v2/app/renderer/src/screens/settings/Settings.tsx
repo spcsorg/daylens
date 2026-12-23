@@ -63,7 +63,7 @@ export function Settings({ shell, rec }: { shell: ShellState | null; rec: Record
               {tab === 'ai' && (
                 <>
                   <AiTab />
-                  <SentToAi />
+                  <SentToAi fold />
                 </>
               )}
             </>

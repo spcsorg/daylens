@@ -325,6 +325,26 @@ for (const f of fixtures.settings)
     await shows(main(window), f.expect)
   })
 
+test('Settings: every tab is one centred column whose controls share the right edge and one height', async ({ daylens, window }) => {
+  await sized(daylens, { width: 1200, height: 800 })
+  await screen(window, 'Settings')
+  for (const f of fixtures.settings) {
+    await main(window).getByRole('tab', { name: f.tab, exact: true }).click()
+    await shows(main(window), f.expect)
+    const column = main(window).locator('.settings-stack')
+    await expect(column).toBeVisible()
+    const [box, sheet] = await Promise.all([column.boundingBox(), main(window).locator('.scroll').boundingBox()])
+    expect(box!.width).toBe(640)
+    expect(Math.abs(box!.x - sheet!.x - (sheet!.x + sheet!.width - box!.x - box!.width))).toBeLessThanOrEqual(16)
+    if (f.tab === 'General') continue
+    await expect(column.locator('.settings-row .btn').first()).toBeVisible()
+    const buttons = await column.locator('.settings-row .btn').evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(); return { h: r.height, right: Math.round(r.right) } }))
+    expect(new Set(buttons.map((b) => b.h))).toEqual(new Set([28]))
+    expect(new Set(buttons.map((b) => b.right)).size).toBe(1)
+  }
+  await sized(daylens)
+})
+
 test('Settings: Copy setup confirms by turning its icon into a check, with no toast', async ({ window }) => {
   await screen(window, 'Settings')
   await main(window).getByRole('tab', { name: 'Assistants', exact: true }).click()

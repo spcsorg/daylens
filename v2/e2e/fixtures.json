@@ -66,7 +66,7 @@
   "settings": [
     { "tab": "Recording & privacy", "expect": ["Window titles", "Browser history", "Pause", "Password managers", "Private and incognito windows", "What goes to AI", "Privacy policy", "Keep history for", "Delete history"] },
     { "tab": "General", "expect": ["Open at login", "Appearance", "Light", "Dark", "Match system"] },
-    { "tab": "Assistants", "expect": ["What assistants read", "Can go to the assistant’s own AI service. Daylens can’t take it back.", "Another app", "Daylens’s server"] },
+    { "tab": "Assistants", "expect": ["Another app", "Daylens’s server"] },
     { "tab": "AI", "expect": ["AI for summaries", "Claude", "ChatGPT", "Anthropic API key", "No AI"] }
   ],
   "onboarding": {

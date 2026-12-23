@@ -1,14 +1,18 @@
-/* Settings: tabs across the top, rows of settings under them. No title; the tab row says where you are. */
+/* Settings: one centred column, as in System Settings and Things: tabs over it, titled cards of rows in it, every
+   control on the right edge at one height. No title; the tab row says where you are. */
 .settings-header {
   padding-bottom: 0;
   border-bottom: 1px solid var(--line);
-  margin-bottom: var(--space-12);
 }
 
 .settings-tabs {
   position: relative;
   display: flex;
+  justify-content: center;
   gap: var(--space-24);
+  width: 100%;
+  max-width: 640px;
+  margin: 0 auto;
 }
 
 /* One underline that slides to the chosen tab instead of jumping. */
@@ -43,14 +47,18 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-24);
+  width: 100%;
   max-width: 640px;
+  margin: 0 auto;
+  /* The gap under the tabs scrolls with the page, so rows clip at the tab line, not below it. */
+  padding: var(--space-24) 0 var(--space-48);
   /* A new tab crossfades in; its rows don't move. */
   animation: fade 120ms var(--ease);
 }
 
 .settings-heading {
   font: var(--label);
-  color: var(--text-2);
+  color: var(--text);
   margin: 0 0 var(--space-8) var(--space-4);
 }
 
@@ -59,8 +67,8 @@
 .settings-card {
   background: var(--bg-subtle);
   border: 1px solid var(--line);
-  border-radius: 12px;
-  padding: 0 var(--space-20);
+  border-radius: var(--radius-md);
+  padding: 0 var(--space-16);
 }
 
 .settings-group > .settings-row:last-child,
@@ -71,9 +79,9 @@
 .settings-row {
   display: flex;
   align-items: center;
-  gap: var(--space-24);
-  min-height: 68px;
-  padding: 14px 0;
+  gap: var(--space-16);
+  min-height: 52px;
+  padding: 10px 0;
   border-bottom: 1px solid var(--line);
 }
 
@@ -86,21 +94,122 @@
 }
 
 .settings-row-label {
-  font: var(--body-strong);
+  font: var(--label-regular);
+  color: var(--text);
 }
 
 .settings-row-detail {
   font: var(--caption);
-  color: var(--text-2);
+  color: var(--text-3);
+}
+
+/* A state, read on the right where a control would sit. */
+.settings-row-value {
+  flex: none;
+  max-width: 50%;
+  font: var(--label-regular);
+  color: var(--text-3);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Every control on the right is one height and shape, as macOS draws push buttons in a settings list. */
+.settings-stack .settings-row .btn.small {
+  height: 28px;
+  min-width: 72px;
+  padding: 0 var(--space-12);
+  border-radius: 7px;
+  font: var(--label-regular);
+  box-shadow: 0 0 0 0.5px var(--line-strong);
+}
+
+/* A choice that opens a menu says so, as a macOS pop-up button does. */
+.settings-stack .settings-popup.btn.small {
+  padding-right: var(--space-8);
+  gap: var(--space-6);
+}
+
+/* Connect and Disconnect hold one width, so the column of buttons doesn't jag as states change. */
+.settings-stack .settings-connect.btn.small {
+  min-width: 96px;
+}
+
+/* The last row of a card: add an app or site, drawn as a row. */
+.settings-add {
+  width: 100%;
+  justify-content: flex-start;
+  gap: var(--space-8);
+  min-height: 52px;
+  font: var(--label-regular);
+  color: var(--primary);
+  border-top: 1px solid var(--line);
+  border-bottom: 0;
+}
+
+/* A log, folded into one quiet row that opens in place. */
+.settings-disclosure-row {
+  width: 100%;
+  text-align: left;
+  border-bottom: 0;
+}
+
+.settings-disclosure-row .settings-row-label {
+  flex: 1;
+}
+
+.settings-disclosure-row:hover .settings-row-label {
+  color: var(--text);
+}
+
+.settings-chevron {
+  flex: none;
+  color: var(--text-3);
+  transition: transform 200ms var(--ease);
+}
+
+.settings-disclosure[data-open='true'] .settings-chevron {
+  transform: rotate(90deg);
+}
+
+/* Closed, the log is hidden once it has folded, so its rows are neither seen nor read out. */
+.settings-disclosure-body {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    grid-template-rows 220ms var(--ease),
+    opacity 160ms var(--ease),
+    visibility 0s 220ms;
+}
+
+.settings-disclosure[data-open='true'] .settings-disclosure-body {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  visibility: visible;
+  transition-delay: 0s;
+}
+
+.settings-disclosure-body > div {
+  overflow: hidden;
+}
+
+.settings-disclosure-body .settings-row {
+  min-height: 0;
+  padding: var(--space-8) 0;
+  border-bottom: 0;
+  border-top: 1px solid var(--line);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .settings-chevron,
+  .settings-disclosure-body {
+    transition: none;
+  }
 }
 
 .settings-anchor {
   position: relative;
-}
-
-.settings-add {
-  padding: var(--space-8) 0;
-  margin-left: calc(-1 * var(--space-16));
 }
 
 .settings-adding {
@@ -157,29 +266,29 @@
 /* Appearance: a small picture of the window in each look. */
 .appearance {
   display: flex;
-  gap: var(--space-16);
-  padding: var(--space-16) 0;
+  gap: var(--space-12);
+  padding: var(--space-4) 0;
 }
 
 .appearance-option {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: var(--space-8);
-  font: var(--label-regular);
+  gap: var(--space-6);
+  font: var(--caption);
   color: var(--text-2);
 }
 
 .appearance-option[aria-pressed='true'] {
   color: var(--text);
-  font: var(--label);
+  font: var(--caption-strong);
 }
 
 .appearance-thumb {
   position: relative;
-  width: 120px;
-  height: 80px;
-  border-radius: 10px;
+  width: 72px;
+  height: 48px;
+  border-radius: 7px;
   overflow: hidden;
   box-shadow: 0 0 0 1px var(--line);
   transition: box-shadow var(--quick) var(--ease);
@@ -214,18 +323,18 @@
   flex: 1;
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 12px 10px;
+  gap: 4px;
+  padding: 8px 6px;
 }
 
 .mini-main > span {
-  height: 6px;
-  border-radius: 3px;
+  height: 4px;
+  border-radius: 2px;
 }
 
 .mini-main > span:first-child {
   width: 70%;
-  height: 9px;
+  height: 6px;
 }
 
 .mini-main > span:nth-child(3) {

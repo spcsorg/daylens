@@ -8,7 +8,7 @@ import { Button } from '../../ui/controls.tsx'
 import { Icon } from '../../ui/Icon.tsx'
 import { FOLD, foldDelays } from '../../ui/keyFold.ts'
 import { useToast } from '../../ui/overlays.tsx'
-import { Row } from './Row.tsx'
+import { Disclosure, Row } from './Row.tsx'
 import './ai.css'
 
 const KEYS_URL = 'https://console.anthropic.com/settings/keys'
@@ -37,19 +37,24 @@ function sentText(s: AiSend): string {
 }
 
 /** What was sent to AI and when, newest first: each hour's summary, each answer in Ask Daylens and each follow-up's
- * rewrite, a send that got no answer included. */
-export function SentToAi() {
+ * rewrite, a send that got no answer included. Folded, it opens from one row. */
+export function SentToAi({ fold = false }: { fold?: boolean }) {
   const { data, error } = useQuery({ q: 'ai_sent' }, { live: true })
   if (error) return <p className="settings-problem">Daylens couldn’t load what was sent to AI. Close Settings and open it again.</p>
   if (!data?.length) return null
+  const rows = data.map((s) => <Row key={s.id} label={sentText(s)} detail={`${SENT_TO[s.provider] ?? s.provider} · ${seenAt(s.at_wall_ms)}${SENT_STATE[s.state]}`} />)
+  if (fold)
+    return (
+      <div className="settings-group">
+        <Disclosure label="Sent to AI" count={data.length}>
+          {rows}
+        </Disclosure>
+      </div>
+    )
   return (
     <div>
       <h2 className="settings-heading">Sent to AI</h2>
-      <div className="settings-card">
-        {data.map((s) => (
-          <Row key={s.id} label={sentText(s)} detail={`${SENT_TO[s.provider] ?? s.provider} · ${seenAt(s.at_wall_ms)}${SENT_STATE[s.state]}`} />
-        ))}
-      </div>
+      <div className="settings-card">{rows}</div>
     </div>
   )
 }
@@ -183,7 +188,8 @@ const SUBSCRIPTIONS: Record<Subscription, { title: string; cli: string; install:
 // Coming back to the window checks again, but not more often than this.
 const RECHECK_MS = 5_000
 // Chat has its own pick beside the question, so in the personal app this one is only for summaries.
-const PURPOSE = import.meta.env.VITE_DAYLENS_ENTERPRISE === '1' ? 'AI for summaries and Ask' : 'AI for summaries'
+const ENTERPRISE = import.meta.env.VITE_DAYLENS_ENTERPRISE === '1'
+const PURPOSE = ENTERPRISE ? 'AI for summaries and Ask' : 'AI for summaries'
 
 // A choice is saved once the radios have been still this long, so arrowing through them saves only where they stop.
 const SETTLE_MS = 400
@@ -384,9 +390,9 @@ export function AiTab() {
     (p.saved
       ? keyBroken ? 'Daylens couldn’t use the saved key, so nothing is sent. Test it, or remove it and add it again.' : 'Saved. Billed to your Anthropic account.'
       : keyBroken ? 'No key saved. Nothing is sent until you add one.' : 'No key yet.')
-  return (
+  const options = (
     <div className="settings-group ai-options" role="radiogroup" aria-label={PURPOSE} ref={group}>
-      <Row label={PURPOSE} />
+      {ENTERPRISE && <Row label={PURPOSE} />}
       {loadError && (
         <div className="ai-recheck" role="alert">
           <span>Daylens couldn’t check your AI options. {loadError}</span>
@@ -444,6 +450,14 @@ export function AiTab() {
       })}
       {option('none', 'No AI', null, { available: true })}
     </div>
+  )
+  return ENTERPRISE ? (
+    options
+  ) : (
+    <section>
+      <h2 className="settings-heading">{PURPOSE}</h2>
+      {options}
+    </section>
   )
 }
 

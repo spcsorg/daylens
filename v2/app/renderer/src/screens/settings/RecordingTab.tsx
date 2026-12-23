@@ -6,7 +6,7 @@ import { act, useQuery } from '../../lib/api.ts'
 import { addDays, dateKey, dayMonth, parseKey, plainDay, rangeTitle, span } from '../../lib/format.ts'
 import { CalendarPicker } from '../../ui/CalendarPicker.tsx'
 import { Button, Toggle } from '../../ui/controls.tsx'
-import { EnterpriseIcon } from '../../ui/Icon.tsx'
+import { EnterpriseIcon, Icon } from '../../ui/Icon.tsx'
 import { Dialog, Popover, useToast } from '../../ui/overlays.tsx'
 import { ADDON, ADDON_LABEL, errorText, noWindowsText, pauseText, recordingState, seesNoWindows } from '../../ui/status.tsx'
 import { useOpenPrivacy } from './AiTab.tsx'
@@ -92,7 +92,7 @@ export function RecordingTab({ shell, rec, onDeleted }: { shell: ShellState | nu
       <Section title="Recording">
         <Row
           label="Window titles"
-          detail={
+          value={
             seesNoWindows(shell)
               ? noWindowsText(shell, true)
               : shell?.helper.running === false && state === 'stopped'
@@ -115,7 +115,7 @@ export function RecordingTab({ shell, rec, onDeleted }: { shell: ShellState | nu
           )}
         </Row>
         {shell?.wayland_addon && <AddonRow addon={shell.wayland_addon} seen={shell.helper.windows === true} />}
-        <Row label="Browser history" detail={browsersText(rec)} />
+        <Row label="Browser history" value={browsersText(rec)} />
         {(shell?.browser_host_error || quiet.length > 0) && (
           <Row label="Browser extension" detail={shell?.browser_host_error || `${names(quiet)} couldn’t be read`}>
             {shell?.browser_host_error && <Button loading={linking} onClick={() => void retryBrowser()}>Retry</Button>}
@@ -152,7 +152,7 @@ export function RecordingTab({ shell, rec, onDeleted }: { shell: ShellState | nu
       {privacyError && <p className="settings-problem">Daylens couldn’t read what it keeps out. Close Settings and open it again.</p>}
       {privacy && <NeverRecord exclusions={privacy.exclusions} defaults={privacy.defaults} seen={privacy.seen_apps} platform={shell?.platform ?? ''} />}
       <Section title="Privacy">
-        <Row label="Private and incognito windows" detail="Never recorded" />
+        <Row label="Private and incognito windows" value="Never recorded" />
         <Row label="What goes to AI" detail={WHAT_GOES_TO_AI} />
         <Row label="Privacy policy">
           <Button onClick={openPrivacy}>Read</Button>
@@ -163,9 +163,7 @@ export function RecordingTab({ shell, rec, onDeleted }: { shell: ShellState | nu
           <KeepHistory rec={rec} privacy={privacy} />
         </Row>
         <Row label="Delete history">
-          <Button onClick={() => setDeleting(true)}>
-            Delete history…
-          </Button>
+          <Button onClick={() => setDeleting(true)}>Delete…</Button>
         </Row>
       </Section>
       {deleting && (
@@ -204,8 +202,9 @@ export function KeepHistory({ rec, privacy, select = false }: { rec: RecordingVi
           <EnterpriseIcon name="chevron-down" small />
         </button>
       ) : (
-        <Button disabled={!rec || !privacy} onClick={() => setOpen((o) => !o)}>
+        <Button className="settings-popup" disabled={!rec || !privacy} onClick={() => setOpen((o) => !o)}>
           {label}
+          <Icon name="chevron-down" size={12} />
         </Button>
       )}
       <Popover open={open} onClose={() => setOpen(false)} className={select ? 'ent-menu ent-retention' : ''}>
@@ -314,20 +313,20 @@ export function NeverRecord({ exclusions, defaults: all, seen, platform }: { exc
       <div className="settings-card">
         {missing.length === 0 ? (
           <Row label="Password managers" detail={defaultNames.join(', ')}>
-            <Button kind="quiet" onClick={(e) => ((managers.current = e.currentTarget.closest('.settings-row')), setConfirming(true))}>
+            <Button onClick={(e) => ((managers.current = e.currentTarget.closest('.settings-row')), setConfirming(true))}>
               Remove
             </Button>
           </Row>
         ) : (
           <Row label="Password managers" detail={defaults.length > 0 ? `Some are recorded: ${[...new Set(missing.map((e) => e.label))].join(', ')}.` : 'Recorded'}>
-            <Button kind="quiet" onClick={() => void addAll(missing)}>
+            <Button onClick={() => void addAll(missing)}>
               Add back
             </Button>
           </Row>
         )}
         {own.map((e) => (
           <Row key={`${e.match}:${e.value}`} label={e.label} detail={e.match === 'site' ? 'Site' : 'App'}>
-            <Button kind="quiet" onClick={() => void removeAll([e])}>
+            <Button onClick={() => void removeAll([e])}>
               Remove
             </Button>
           </Row>
@@ -372,11 +371,10 @@ export function NeverRecord({ exclusions, defaults: all, seen, platform }: { exc
             {problem && <span className="settings-problem">{problem}</span>}
           </div>
         ) : (
-          <div className="settings-add">
-            <Button kind="quiet" onClick={() => setAdding(true)}>
-              Add an app or site
-            </Button>
-          </div>
+          <button type="button" className="settings-row settings-add" onClick={() => setAdding(true)}>
+            <Icon name="plus" />
+            Add an app or site
+          </button>
         )}
       </div>
       {confirming && (

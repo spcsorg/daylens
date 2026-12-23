@@ -1,5 +1,5 @@
-// Settings › Assistants: the MCP apps on this computer, each connected in one click; setup for any other app; and
-// what assistants read and asked to change.
+// Settings › Assistants: the MCP apps on this computer, each connected in one click; setup for any other app; and,
+// folded away, what assistants read and asked to change.
 import { useEffect, useState } from 'react'
 import { describeRequest, type RequestState } from '../../../../../storage/assistantRequests.ts'
 import type { AssistantApp, AssistantAppState } from '../../../../shared/assistants.ts'
@@ -11,7 +11,7 @@ import { AppIcon } from '../../ui/records.tsx'
 import { readText } from './copy.ts'
 import claudeCode from './brands/claude-code.svg'
 import geminiCli from './brands/gemini-cli.svg'
-import { Row } from './Row.tsx'
+import { Disclosure, Row, Section } from './Row.tsx'
 
 // The app's own icon. Command-line assistants have no app, so they show their maker's published mark on an icon tile.
 const ICONS: Record<string, string> = {
@@ -29,8 +29,8 @@ const MARKS: Record<string, string> = {
 const STATE: Record<AssistantAppState, string> = {
   connected: 'Connected',
   not_connected: 'Not connected',
-  other_server: 'Starts another Daylens server',
-  unreadable: 'Its settings file can’t be read, so Daylens leaves it alone',
+  other_server: 'Uses another Daylens server',
+  unreadable: 'Settings file can’t be read',
 }
 
 const OUTCOME: Record<RequestState, string> = {
@@ -82,8 +82,7 @@ export function AssistantsTab() {
 
   return (
     <>
-      <div className="settings-group">
-        <Row label="What assistants read" detail="Can go to the assistant’s own AI service. Daylens can’t take it back." />
+      <Section>
         {listError && <Row label="Assistant apps couldn’t be listed" detail={listError} />}
         {apps?.length === 0 && <Row label="No assistant apps found" />}
         {apps?.map((app) => (
@@ -94,7 +93,7 @@ export function AssistantsTab() {
               <span className="settings-row-detail">{STATE[app.state]}</span>
             </div>
             {app.state !== 'unreadable' && (
-              <Button kind={app.state === 'connected' ? 'quiet' : 'secondary'} onClick={() => void toggle(app)}>
+              <Button className="settings-connect" onClick={() => void toggle(app)}>
                 {app.state === 'connected' ? 'Disconnect' : 'Connect'}
               </Button>
             )}
@@ -103,21 +102,22 @@ export function AssistantsTab() {
         <Row label="Another app">
           <CopyButton copy={copy}>Copy setup</CopyButton>
         </Row>
+      </Section>
+      <Section>
         <Row label="Daylens’s server" detail={busy ? 'Testing…' : (test ?? undefined)}>
           <Button onClick={() => void runTest()} loading={busy}>
             Test
           </Button>
         </Row>
-      </div>
-      {logError && <Row label="What assistants read couldn’t be loaded" detail={logError} />}
+      </Section>
+      {logError && <p className="settings-problem">Daylens couldn’t load what assistants read. Close Settings and open it again.</p>}
       {entries.length > 0 && (
-        <div>
-          <h2 className="settings-heading">Recent</h2>
-          <div className="settings-card">
+        <div className="settings-group">
+          <Disclosure label="Activity" count={Math.min(entries.length, 50)}>
             {entries.slice(0, 50).map((e) => (
               <Row key={e.key} label={e.text} detail={`${e.who} · ${seenAt(e.at)}`} />
             ))}
-          </div>
+          </Disclosure>
         </div>
       )}
     </>
