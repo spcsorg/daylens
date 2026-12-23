@@ -183,10 +183,8 @@ function hourSummary(h: HourView, shown: Shown) {
 
 /** What an hour was mostly spent on, with enough to open each, in place of the title Daylens's AI gave it. */
 function longest(h: HourView, most: number, shown: Shown) {
-  const long = h.sources.filter((s) => s.ms >= 3 * 60_000)
   return {
-    // Browser history has no time spent, so an hour known only from it gives the pages it has.
-    longest: (long.length ? long : h.sources).slice(0, most).map((s) => {
+    longest: h.sources.filter((s) => s.ms >= 3 * 60_000).slice(0, most).map((s) => {
       shown.app(s.app_id)
       shown.page(s.url)
       return { kind: s.kind, title: s.kind === 'file' ? s.file : s.title, app: s.app_name ?? s.app_id, url: s.url, minutes: minutes(s.ms), last_seen: localIso(s.last_wall_ms) }

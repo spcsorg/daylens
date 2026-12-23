@@ -141,13 +141,15 @@ async function read(chat: number): Promise<void> {
 
 const wire = ({ harness, model, effort }: Pick): Pick => ({ harness, model, effort })
 
-function begun(x: Exchange): void {
-  reading++
-  // What was typed since the question went out belongs to the conversation it started.
-  if (state.chat === null) set({ drafts: without(new Map(state.drafts).set(x.chat_id, state.drafts.get(null) ?? ''), null) })
+/** `here`: its conversation is the one on screen. */
+function begun(x: Exchange, here = true): void {
+  if (here) {
+    reading++
+    // What was typed since the question went out belongs to the conversation it started.
+    if (state.chat === null) set({ drafts: without(new Map(state.drafts).set(x.chat_id, state.drafts.get(null) ?? ''), null) })
+    set({ chat: x.chat_id, exchanges: [...state.exchanges.filter((e) => e.id !== x.id), x] })
+  }
   set({
-    chat: x.chat_id,
-    exchanges: [...state.exchanges.filter((e) => e.id !== x.id), x],
     live: new Map(state.live).set(x.id, { lookups: [], text: '', sources: [], since: Date.now() }),
     answering: new Map(state.answering).set(x.id, x.chat_id),
     fresh: new Set(state.fresh).add(x.id),
@@ -157,11 +159,7 @@ function begun(x: Exchange): void {
 
 export async function ask(question: string, chat: number | null = state.chat): Promise<void> {
   if (!state.pick) return
-  const x = await query({ q: 'chat_ask', chat_id: chat, question, pick: wire(state.pick) })
-  if (state.chat === chat) return begun(x)
-  // Sent for a conversation the person has since left: it goes on being answered there.
-  set({ answering: new Map(state.answering).set(x.id, x.chat_id) })
-  void loadDays()
+  begun(await query({ q: 'chat_ask', chat_id: chat, question, pick: wire(state.pick) }), state.chat === chat)
 }
 
 export const type = (text: string, chat: number | null = state.chat): void => set({ drafts: new Map(state.drafts).set(chat, text) })

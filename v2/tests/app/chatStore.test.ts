@@ -49,8 +49,8 @@ test('a question asked while the conversation is read again stays on screen, and
   await new Promise((r) => setTimeout(r))
   assert.ok(get().exchanges.some((x) => x.id === 50))
   assert.equal(get().answering.size, 1)
-  await remove(9)
-  hear({ e: 'chat_done', exchange: { ...exchange(50, 9), state: 'stopped', answer: null } })
+  await remove(2)
+  hear({ e: 'chat_done', exchange: { ...exchange(50, 2), state: 'stopped', answer: null } })
   assert.deepEqual([get().answering.size, get().live.size, get().chat], [0, 0, null])
 })
 
@@ -70,6 +70,8 @@ test('a question sent mid-answer goes out when the answer lands, to its own conv
   assert.deepEqual(asked.at(-1), [chat, 'Second?'])
   assert.equal(get().next.size, 0)
   assert.equal(get().chat, null, 'the person stays where they went')
+  hear({ e: 'chat_text', exchange_id: 51, text: 'You ', sources: [] })
+  assert.equal(get().live.get(51)?.text, 'You ', 'and finds it being written when they go back')
   await remove(chat!)
 })
 
