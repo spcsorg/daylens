@@ -400,6 +400,14 @@
   white-space: nowrap;
 }
 
+/* Clamp: the lines are set where it's used; the words are cut in Clamp.tsx. */
+.clamp {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
 /* Toast */
 .toast {
   position: fixed;

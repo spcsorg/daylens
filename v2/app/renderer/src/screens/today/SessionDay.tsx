@@ -3,7 +3,7 @@ import { useCallback, useLayoutEffect, useRef, type CSSProperties } from 'react'
 import type { DaySessions, SessionView } from '../../../../shared/sessions.ts'
 import { useQuery } from '../../lib/api.ts'
 import { duration, longDay, parseKey } from '../../lib/format.ts'
-import { Fade } from '../../ui/Fade.tsx'
+import { Clamp } from '../../ui/Clamp.tsx'
 import { hourName, hourOf, hoursShown } from './hoursShown.ts'
 import { sessionAt } from './sessionAt.ts'
 import { PlaceIcon, SessionCard, when } from './SessionCard.tsx'
@@ -53,7 +53,7 @@ function SessionRow({ s, onOpen }: { s: SessionView; onOpen: () => void }) {
       <PlaceIcon place={s.places[0]} size={36} />
       <span className="session-text">
         <span className="session-line">
-          <Fade className="session-title">{s.title}</Fade>
+          <Clamp className="session-title">{s.title}</Clamp>
           {s.current && <span className="session-now">Now</span>}
           <span className="grow" />
           {s.work.slice(0, 2).map((w) => (
@@ -73,7 +73,7 @@ function SessionRow({ s, onOpen }: { s: SessionView; onOpen: () => void }) {
             </span>
           )}
         </span>
-        {s.summary && <span className="session-summary">{s.summary}</span>}
+        {s.summary && <Clamp className="session-summary">{s.summary}</Clamp>}
       </span>
     </button>
   )
