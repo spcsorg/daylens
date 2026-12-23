@@ -36,7 +36,7 @@ Windows Server can't show what these do. Run them once per release on Windows 11
 2. **Onboarding:** choose Open Today. No admin prompt appeared, and the window is sharp and the right size.
 3. **Record:** use two apps and a web page for three minutes. The hour names all three.
 4. **Private window:** open an InPrivate window on a page you'd recognise. Search for it in Daylens: nothing.
-5. **Ask with your key:** add it in Settings › AI, ask "What did I do this morning?", and get an answer with its hours.
+5. **Ask each AI:** with Claude Code installed and signed in, choose it in Chat, ask "What did I do this morning?", and get an answer that names its sources. Do the same with Codex, with a `config.toml` that lists a server in its folder. Then press Stop halfway through an answer: it stops. CI can't sign in to either, so this is the only place they are tested on Windows.
 6. **Tray:** the blue icon is under the ^ beside the clock. Drag it out: it's clear on the taskbar. Click it, pause for an hour, then resume.
 7. **Lock** with Win+L for a minute, then **close the lid** for two. Neither counts as time in an app.
 8. **Restart Windows.** After signing in, Daylens is in the tray, no window opened, and today is still there.
