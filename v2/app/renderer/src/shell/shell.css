@@ -45,7 +45,6 @@
 .sidebar-toggle-pane {
   transform-box: fill-box;
   transform-origin: left;
-  opacity: 0.45;
   transition:
     transform var(--fold) var(--curve),
     opacity var(--fold) var(--curve);
