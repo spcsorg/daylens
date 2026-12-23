@@ -277,6 +277,11 @@
   pointer-events: none;
 }
 
+/* The strip with the button is 44px high: the fade stays on the conversation. */
+.chat-main .chat-to-end + .chat-composer-slot::before {
+  inset-block-start: -72px;
+}
+
 .chat-composer {
   display: flex;
   flex-direction: column;
@@ -564,16 +569,14 @@
   height: 22px;
 }
 
-/* Floats over the end of what shows, clear of the composer, and takes no room of its own. */
+/* On a strip of its own between the conversation and the composer, so it never covers an answer. */
 .chat-to-end {
-  position: sticky;
-  bottom: 14px;
-  z-index: 1;
+  flex: none;
   display: grid;
   place-items: center;
   width: 32px;
   height: 32px;
-  margin: -32px auto 0;
+  margin: 4px auto 8px;
   border: 1px solid var(--line-strong);
   border-radius: 50%;
   background: var(--bg-float);

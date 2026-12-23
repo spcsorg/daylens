@@ -58,30 +58,35 @@ export function Thread({ onOpenHour }: { onOpenHour: (start: number) => void }) 
   }, [])
   const last = exchanges.at(-1)
   return (
-    <div
-      className="chat-scroll"
-      ref={scroller}
-      onScroll={(e) => {
-        const el = e.currentTarget
-        if (foot() - el.scrollTop < 48) pinned.current = true
-        else if (el.scrollTop < lastTop.current) pinned.current = toEnd.current = false
-        lastTop.current = el.scrollTop
-        look()
-      }}
-    >
-      {/* What the person opens grows where it is: the view doesn't follow it. */}
-      <div className="chat-thread" ref={inner} onClickCapture={(e) => (e.target as Element).closest('[aria-expanded]') && (pinned.current = false)}>
-        {exchanges.map((x) => (
-          <Turn key={x.id} x={x} live={live.get(x.id)} last={x === last} onOpenHour={onOpenHour} />
-        ))}
-        {waiting !== undefined && (
-          <div className="chat-question chat-waiting">
-            {waiting}
-            <button type="button" className="chat-icon-btn" title="Edit" aria-label="Edit the waiting question" onClick={() => unwait(chat!)}>
-              <Icon name="x" size={14} />
-            </button>
-          </div>
-        )}
+    <>
+      <div
+        className="chat-scroll"
+        ref={scroller}
+        onScroll={(e) => {
+          const el = e.currentTarget
+          if (foot() - el.scrollTop < 48) pinned.current = true
+          else if (el.scrollTop < lastTop.current) pinned.current = toEnd.current = false
+          lastTop.current = el.scrollTop
+          look()
+        }}
+      >
+        {/* What the person opens grows where it is: the view doesn't follow it. */}
+        <div className="chat-thread" ref={inner} onClickCapture={(e) => (e.target as Element).closest('[aria-expanded]') && (pinned.current = false)}>
+          {exchanges.map((x) => (
+            <Turn key={x.id} x={x} live={live.get(x.id)} last={x === last} onOpenHour={onOpenHour} />
+          ))}
+          {waiting !== undefined && (
+            <div className="chat-question chat-waiting">
+              {waiting}
+              <button type="button" className="chat-icon-btn" title="Edit" aria-label="Edit the waiting question" onClick={() => unwait(chat!)}>
+                <Icon name="x" size={14} />
+              </button>
+            </div>
+          )}
+        </div>
+        <p className="visually-hidden" role="status">
+          {last?.state === 'answering' ? 'Answering' : last?.state === 'answered' ? last.answer : last && problem(last)}
+        </p>
       </div>
       {below && (
         <button
@@ -97,10 +102,7 @@ export function Thread({ onOpenHour }: { onOpenHour: (start: number) => void }) 
           <Icon name="chevron-down" size={16} />
         </button>
       )}
-      <p className="visually-hidden" role="status">
-        {last?.state === 'answering' ? 'Answering' : last?.state === 'answered' ? last.answer : last && problem(last)}
-      </p>
-    </div>
+    </>
   )
 }
 

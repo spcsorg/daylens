@@ -147,7 +147,10 @@ test('a long list of sources shows its first three, and the rest when asked', as
     await more.click()
     await expect(rows).toHaveCount(3 + hidden)
     expect(await top(), 'the list opens where it is').toBe(before)
-    await main(d).getByRole('button', { name: 'Scroll to end' }).click()
+    const end = main(d).getByRole('button', { name: 'Scroll to end' })
+    const [button, answers] = [(await end.boundingBox())!, (await main(d).locator('.chat-scroll').boundingBox())!]
+    expect(button.y, 'the button is clear of the answer').toBeGreaterThanOrEqual(answers.y + answers.height)
+    await end.click()
     await expect(rows.last()).toBeInViewport()
     await expect(main(d).getByRole('button', { name: 'Scroll to end' })).toHaveCount(0)
     await main(d).getByRole('button', { name: 'Show less', exact: true }).click()
