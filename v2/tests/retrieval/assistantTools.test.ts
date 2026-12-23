@@ -457,6 +457,35 @@ test('a day in full gives everything its hours give one by one, for a minute or 
   s.close()
 })
 
+test('the time on a thing over a day is one number, the one Apps shows, however its title was dressed', () => {
+  const s = setup()
+  const chrome = app('com.google.Chrome', { name: 'Chrome' })
+  s.r.feed(line('session', { state: 'unlocked', snapshot: false }, T0 + 2 * HOUR))
+  s.r.feed(focus(chrome, 'Budget review - Google Docs', T0 + 2 * HOUR, 'app_changed'))
+  s.r.store.insertObservation(page(T0 + 2 * HOUR, 'https://docs.example.com/d/budget?tab=2', 'Budget review - Chrome'))
+  for (let m = 1; m <= 15; m++) s.r.feed(focus(chrome, 'Budget review - Google Docs', T0 + 2 * HOUR + m * MIN))
+  s.r.feed(line('session', { state: 'locked', snapshot: false }, T0 + 2 * HOUR + 15 * MIN))
+  s.r.store.flush()
+  s.r.clock.t = T0 + 3 * HOUR
+  const on = (tool: string, args: Record<string, unknown>) => (runReadTool(tool, args, s.ctx) as { time_on: { title: string; minutes: number }[] }).time_on.find((x) => x.title === 'Budget review')?.minutes
+  const { used } = runReadTool('get_apps', { from: DATE, to: DATE, app: 'chrome' }, s.ctx) as { used: { minutes: number }[] }
+  const apps = used.reduce((n, u) => n + u.minutes, 0)
+  assert.equal(apps, 25)
+  assert.deepEqual([on('get_day', { date: DATE }), on('list_days', { from: DATE, to: DATE })], [apps, apps])
+
+  // The same title on another site is another thing.
+  s.r.feed(line('session', { state: 'unlocked', snapshot: false }, T0 + 3 * HOUR))
+  s.r.feed(focus(chrome, 'Budget review', T0 + 3 * HOUR, 'app_changed'))
+  s.r.store.insertObservation(page(T0 + 3 * HOUR, 'https://wiki.example.org/budget', 'Budget review'))
+  for (let m = 1; m <= 5; m++) s.r.feed(focus(chrome, 'Budget review', T0 + 3 * HOUR + m * MIN))
+  s.r.feed(line('session', { state: 'locked', snapshot: false }, T0 + 3 * HOUR + 5 * MIN))
+  s.r.store.flush()
+  s.r.clock.t = T0 + 4 * HOUR
+  const { time_on } = runReadTool('get_day', { date: DATE }, s.ctx) as { time_on: { title: string; minutes: number }[] }
+  assert.deepEqual(time_on.filter((x) => x.title === 'Budget review').map((x) => x.minutes), [25, 5])
+  s.close()
+})
+
 test('a full hour says how much it leaves out, and one that leaves out nothing says nothing', () => {
   const s = setup()
   const editor = app('com.example.editor', { name: 'Editor' })
