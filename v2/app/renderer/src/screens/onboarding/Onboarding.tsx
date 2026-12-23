@@ -1,39 +1,17 @@
-import { useEffect, useState } from 'react'
-import type { AiStatus } from '../../../../shared/ai.ts'
+import { useEffect, useRef, useState } from 'react'
+import type { ChatHarness } from '../../../../shared/chat.ts'
 import type { WorkAction } from '../../../../shared/onboarding.ts'
 import type { ShellState } from '../../../../shared/types.ts'
-import { act, bridge, useQuery } from '../../lib/api.ts'
-import { clock, dateKey, longDay } from '../../lib/format.ts'
+import { act, bridge } from '../../lib/api.ts'
 import { Button } from '../../ui/controls.tsx'
 import { Icon } from '../../ui/Icon.tsx'
 import { useToast } from '../../ui/overlays.tsx'
 import { errorText, noWindowsText, seesNoWindows } from '../../ui/status.tsx'
-import { PlaceIcon } from '../today/SessionCard.tsx'
-import { KeyForm, useOpenPrivacy } from '../settings/AiTab.tsx'
+import { AiRow } from '../chat/ChooseAi.tsx'
+import { choose, firstOf, loadHarnesses, useChat } from '../chat/store.ts'
+import { useOpenPrivacy } from '../settings/AiTab.tsx'
 import { Welcome, type WelcomeAuth } from './Welcome.tsx'
 import './onboarding.css'
-
-function StatusIcon({ state }: { state: 'waiting' | 'allowed' | 'off' }) {
-  if (state === 'allowed')
-    return (
-      <svg className="status-icon" viewBox="0 0 20 20" aria-hidden="true">
-        <circle cx="10" cy="10" r="9" fill="var(--ok)" />
-        <path d="M6 10.2l2.6 2.6L14 7.4" stroke="#fff" strokeWidth="1.8" fill="none" strokeLinecap="round" strokeLinejoin="round" />
-      </svg>
-    )
-  if (state === 'off')
-    return (
-      <svg className="status-icon" viewBox="0 0 20 20" aria-hidden="true">
-        <circle cx="10" cy="10" r="8.25" stroke="var(--text-2)" strokeWidth="1.5" fill="none" />
-        <path d="M6.5 10h7" stroke="var(--text-2)" strokeWidth="1.5" strokeLinecap="round" />
-      </svg>
-    )
-  return (
-    <svg className="status-icon" viewBox="0 0 20 20" aria-hidden="true">
-      <circle cx="10" cy="10" r="8.25" stroke="var(--text-3)" strokeWidth="1.5" strokeDasharray="2.5 2.5" fill="none" />
-    </svg>
-  )
-}
 
 const ENTERPRISE = import.meta.env.VITE_DAYLENS_ENTERPRISE === '1'
 // Only the isolated test clock can receive Playwright's callbacks. Release builds discard the clock in testEnv.ts.
@@ -50,11 +28,11 @@ const workAuth: WelcomeAuth = {
 }
 
 /**
- * Window-title permission, then the user's own hours so far, then Today. Enterprise builds open on the welcome steps
+ * Window-title permission, then an AI for Chat, then Today. Enterprise builds open on the welcome steps
  * instead, ask for the permission only while it is still missing, and go straight to Today after it.
  */
 export function Onboarding({ shell, onDone }: { shell: ShellState | null; onDone: () => void }) {
-  const [step, setStep] = useState<'welcome' | 'waiting' | 'permission' | 'morning'>(ENTERPRISE ? 'welcome' : 'permission')
+  const [step, setStep] = useState<'welcome' | 'waiting' | 'permission' | 'ai'>(ENTERPRISE ? 'welcome' : 'permission')
   const [visited, setVisited] = useState(false)
   const [saving, setSaving] = useState(false)
   const permission = shell?.helper.accessibility
@@ -68,7 +46,7 @@ export function Onboarding({ shell, onDone }: { shell: ShellState | null; onDone
     if (!r.ok) return toast({ text: errorText(r.error), error: true })
     onDone()
   }
-  const afterPermission = () => (ENTERPRISE ? void finish() : setStep('morning'))
+  const afterPermission = () => (ENTERPRISE ? void finish() : setStep('ai'))
   useEffect(() => {
     if (step === 'waiting' && permission) {
       setStep('permission')
@@ -97,27 +75,28 @@ export function Onboarding({ shell, onDone }: { shell: ShellState | null; onDone
         </div>
       </div>
     )
-  if (step === 'morning') return <Morning onBack={notApplicable ? undefined : () => setStep('permission')} onDone={onDone} />
+  if (step === 'ai') return <FirstAi onDone={onDone} />
   const openSettings = async () => {
     setStep('permission')
     const r = await act({ a: 'open_settings_privacy' })
     if (!r.ok) return toast({ text: errorText(r.error), error: true })
     setVisited(true)
   }
-  const rowState = allowed ? 'allowed' : visited || shell?.helper.accessibility !== 'denied' ? 'waiting' : 'off'
   return (
     <div className="onboarding">
       <div className="onboarding-col">
         <h1>Let Daylens see your windows</h1>
-        <p className="lead">Window titles show what you had open, not only which app.</p>
-        <div className="ob-card">
-          <div className="ob-row">
-            <StatusIcon state={rowState} />
-            <div className="ob-row-text">
-              <span className="ob-label">Windows and their titles</span>
-              <span className="ob-detail">{allowed ? 'Allowed' : visited ? 'Turn on Daylens in the list' : shell?.helper.running ? 'Waiting for you' : 'Starting'}</span>
-            </div>
-          </div>
+        <div className="chat-card">
+          <img src="./app-icon.png" width={24} height={24} alt="" />
+          <span className="chat-card-text">
+            <span className="chat-card-title">Accessibility</span>
+            {visited && !allowed && <span className="chat-card-detail">Turn on Daylens in the list</span>}
+          </span>
+          {allowed && (
+            <span className="chat-choice-mark ob-ok" role="img" aria-label="Allowed">
+              <Icon name="check" />
+            </span>
+          )}
         </div>
         <div className="ob-actions">
           {allowed ? (
@@ -130,7 +109,7 @@ export function Onboarding({ shell, onDone }: { shell: ShellState | null; onDone
                 Open System Settings
               </Button>
               {visited && (
-                <Button size="large" onClick={afterPermission}>
+                <Button kind="quiet" size="large" onClick={afterPermission}>
                   Continue without
                 </Button>
               )}
@@ -155,99 +134,75 @@ export function Onboarding({ shell, onDone }: { shell: ShellState | null; onDone
 }
 
 function NoWindows({ text, onDone }: { text: string; onDone: () => void }) {
-  const toast = useToast()
   return (
     <div className="onboarding">
       <div className="onboarding-col">
         <h1>Daylens can’t see your apps in this session</h1>
         <p className="lead">{text}</p>
         <div className="ob-actions">
-          <Button
-            kind="primary"
-            size="large"
-            enter
-            onClick={async () => {
-              const r = await act({ a: 'onboarded' })
-              if (!r.ok) return toast({ text: errorText(r.error), error: true })
-              onDone()
-            }}
-          >
-            Open Today
-          </Button>
+          <OpenToday onDone={onDone} />
         </div>
       </div>
     </div>
   )
 }
 
-function Morning({ onBack, onDone }: { onBack?: () => void; onDone: () => void }) {
-  const toast = useToast()
-  const today = dateKey(new Date())
-  const { data } = useQuery({ q: 'sessions', date: today }, { live: true })
-  const [keySaved, setKeySaved] = useState(false)
+const AIS = ['claude', 'codex'] as const
+
+/** An AI for Chat, for whoever wants one. Hour summaries send activity by themselves, so they are chosen in Settings. */
+function FirstAi({ onDone }: { onDone: () => void }) {
+  const { harnesses, pick } = useChat()
+  const [lost, setLost] = useState(false)
+  const next = useRef<HTMLDivElement>(null)
   const openPrivacy = useOpenPrivacy()
-  useEffect(() => void act({ a: 'ai_status' }).then((r) => r.ok && setKeySaved((r.result as AiStatus).saved)), [])
+  useEffect(() => {
+    const look = () => void loadHarnesses().then(() => setLost(false), () => setLost(true))
+    look()
+    // Back from installing one or signing in.
+    window.addEventListener('focus', look)
+    return () => window.removeEventListener('focus', look)
+  }, [])
+  const use = (h: ChatHarness) => {
+    choose(firstOf(h))
+    // The button pressed is gone, and Return is for going on.
+    next.current?.querySelector('button')?.focus()
+  }
   return (
-    <div className="onboarding">
+    // A click leaves no button focused, so Return goes on rather than pressing Install or the policy again.
+    <div className="onboarding" onMouseDown={(e) => e.preventDefault()}>
       <div className="onboarding-col">
-        {onBack && (
-          <Button kind="quiet" className="ob-back" onClick={onBack}>
-            <Icon name="chevron-left" /> Back
-          </Button>
-        )}
-        <div>
-          <h1>Your day so far</h1>
-          <div className="ob-date">{longDay(today)}</div>
+        <h1>Choose an AI</h1>
+        <div className="ob-rows">
+          {AIS.map((id) => {
+            const h = harnesses?.find((x) => x.id === id) ?? (lost ? { id, state: 'failed' as const, models: [] } : undefined)
+            return <AiRow key={id} id={id} h={h} chosen={h?.state === 'ready' && pick?.harness === id} onUse={use} />
+          })}
         </div>
-        {data && (
-          <div>
-            {data.sessions.map((x) => (
-              <div className="morning-row" key={x.start_ms}>
-                <span className="time">{clock(x.start_ms)}</span>
-                <span className="names">{x.title}</span>
-                <span className="ob-icons">
-                  {x.places.slice(0, 4).map((place) => (
-                    <PlaceIcon key={place.site ?? place.app.id} place={place} size={16} />
-                  ))}
-                </span>
-              </div>
-            ))}
-            {data.sessions.length === 0 && <p className="ob-detail">Nothing recorded yet.</p>}
-          </div>
-        )}
-        <div className="ob-card">
-          <div className="ob-row ob-stack">
-            <span className="ob-label">Summaries and Chat</span>
-            {keySaved ? (
-              <span className="ob-detail">Key saved</span>
-            ) : (
-              <>
-                <span className="ob-detail">With your Anthropic API key, activity and your questions are sent to Anthropic.</span>
-                <KeyForm onSaved={() => setKeySaved(true)} />
-              </>
-            )}
-          </div>
-        </div>
-        <p className="ob-detail">
-          <button type="button" className="link" onClick={openPrivacy}>
-            Read the privacy policy
-          </button>
-        </p>
-        <div>
-          <Button
-            kind="primary"
-            size="large"
-            enter
-            onClick={async () => {
-              const r = await act({ a: 'onboarded' })
-              if (!r.ok) return toast({ text: errorText(r.error), error: true })
-              onDone()
-            }}
-          >
-            Open Today
-          </Button>
+        <div className="ob-actions" ref={next}>
+          <OpenToday onDone={onDone} />
         </div>
       </div>
+      <button type="button" className="ob-privacy" onClick={openPrivacy}>
+        Privacy policy
+      </button>
     </div>
+  )
+}
+
+function OpenToday({ onDone }: { onDone: () => void }) {
+  const toast = useToast()
+  return (
+    <Button
+      kind="primary"
+      size="large"
+      enter
+      onClick={async () => {
+        const r = await act({ a: 'onboarded' })
+        if (!r.ok) return toast({ text: errorText(r.error), error: true })
+        onDone()
+      }}
+    >
+      Open Today
+    </Button>
   )
 }

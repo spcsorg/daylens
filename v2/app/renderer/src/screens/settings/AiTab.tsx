@@ -66,8 +66,8 @@ function dotsShown(input: HTMLInputElement, length: number): number {
 }
 
 /** Paste a key, check it with Anthropic, save it. Once saved the key folds into four dots and the line under it closes,
- * then onSaved with where the folded key sits. With reduced motion the four dots are there at once. Used here, in Ask and
- * in onboarding. */
+ * then onSaved with where the folded key sits. With reduced motion the four dots are there at once. Used here and in
+ * Ask. */
 export function KeyForm({ onSaved, autoFocus }: { onSaved: (folded: DOMRect) => void; autoFocus?: boolean }) {
   const [key, setKey] = useState('')
   const [checking, setChecking] = useState(false)

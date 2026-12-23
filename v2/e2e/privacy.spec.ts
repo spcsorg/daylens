@@ -45,17 +45,17 @@ test('Settings: Privacy policy opens the published page, and says so when it can
   }
 })
 
-test('onboarding: the day so far links to the privacy policy', async ({}, info) => {
+test('onboarding: the choice of AI links to the privacy policy', async ({}, info) => {
   const d = await launch({ world: 'empty', onboarded: false })
   try {
     await sized(d)
     const main = d.window.getByRole('main')
     await shows(main, fixtures.onboarding.permission)
     await main.getByRole('button', { name: 'Continue', exact: true }).click()
-    await shows(main, fixtures.onboarding.morning)
+    await shows(main, fixtures.onboarding.ai)
     await d.window.screenshot({ path: info.outputPath('onboarding-privacy.png'), animations: 'disabled' })
     await stubActions(d.app, true)
-    await main.getByRole('button', { name: 'Read the privacy policy', exact: true }).click()
+    await main.getByRole('button', { name: 'Privacy policy', exact: true }).click()
     await expect.poll(() => opened(d.app)).toEqual([PRIVACY_URL])
     expect(takeErrors(d)).toEqual([])
   } finally {

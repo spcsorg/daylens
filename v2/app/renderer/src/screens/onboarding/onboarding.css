@@ -1,18 +1,21 @@
-/* Onboarding: window titles, then the day so far. */
+/* Onboarding: window titles, then an AI for Chat. */
 .onboarding {
+  position: relative;
   flex: 1;
   overflow-y: auto;
   display: flex;
-  justify-content: center;
 }
 
 .onboarding-col {
-  width: 480px;
-  max-width: calc(100% - 64px);
-  padding: 72px 0 var(--space-48);
+  width: 420px;
+  max-width: calc(100% - 48px);
+  margin: auto;
+  padding: var(--space-48) 0;
   display: flex;
   flex-direction: column;
-  gap: var(--space-16);
+  align-items: center;
+  gap: var(--space-24);
+  text-align: center;
 }
 
 .onboarding-col > * {
@@ -20,44 +23,20 @@
 }
 
 .onboarding h1 {
-  font: var(--display);
-  letter-spacing: -0.8px;
+  font: 600 28px/34px var(--sans);
+  letter-spacing: -0.02em;
 }
 
 .lead {
-  font: var(--body-large);
+  font: var(--body);
   color: var(--text-2);
-  margin-bottom: var(--space-8);
 }
 
-.ob-date {
-  font: var(--label-regular);
-  color: var(--text-2);
-  margin-top: var(--space-4);
-}
-
-.ob-back {
-  align-self: flex-start;
-  margin-left: calc(-1 * var(--space-16));
-}
-
-.ob-card {
-  background: var(--bg-raised);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
-}
-
-.ob-row {
+.ob-rows {
+  width: 100%;
   display: flex;
-  align-items: center;
-  gap: var(--space-12);
-  padding: var(--space-16) var(--space-20);
-}
-
-.ob-stack {
   flex-direction: column;
-  align-items: stretch;
-  gap: 10px;
+  gap: var(--space-8);
 }
 
 .ob-row-text {
@@ -65,11 +44,11 @@
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
+  text-align: left;
 }
 
 .ob-label {
-  font: var(--body-strong);
+  font: 500 13px/20px var(--sans);
 }
 
 .ob-detail {
@@ -77,50 +56,26 @@
   color: var(--text-2);
 }
 
+.ob-ok {
+  color: var(--ok);
+}
+
 .ob-actions {
   display: flex;
   gap: var(--space-8);
-  margin-top: var(--space-8);
 }
 
-.ob-icons {
-  display: flex;
-  gap: var(--space-4);
-}
-
-.status-icon {
-  width: 20px;
-  height: 20px;
-  flex: none;
-}
-
-.morning-row {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  height: 44px;
-  border-bottom: 1px solid var(--line);
-  font: var(--label-regular);
-}
-
-.morning-row:first-child {
-  border-top: 1px solid var(--line);
-}
-
-.morning-row .time {
-  width: 64px;
-  font: var(--caption-strong);
-  color: var(--text-3);
-  flex: none;
-}
-
-.morning-row .names {
-  flex: 1;
-  min-width: 0;
+.ob-privacy {
+  position: absolute;
+  bottom: var(--space-24);
+  left: 50%;
+  transform: translateX(-50%);
+  font: var(--caption);
   color: var(--text-2);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+}
+
+.ob-privacy:hover {
+  color: var(--text);
 }
 
 .drag-tile {
