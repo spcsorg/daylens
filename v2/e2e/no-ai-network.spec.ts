@@ -113,7 +113,14 @@ fi
       const state = () => p.evaluate(() => (window as unknown as { daylens: { shell(): Promise<ShellState> } }).daylens.shell())
       await expect.poll(state).toMatchObject({ capture: 'running', helper: { running: true }, ...(enterprise && { workAccount: { member } }) })
       await expect.poll(() => sql("SELECT count(*) FROM observations WHERE source = 'demo' AND kind = 'focus'")).toBeGreaterThan(0)
-      await expect(p.getByRole('main').getByText('Notion', { exact: true }).last()).toBeVisible()
+      if (enterprise) await expect(p.getByRole('main').getByText('Notion', { exact: true }).last()).toBeVisible()
+      else {
+        // What the recorder saw since the start is in the session going on now.
+        await p.locator('.session[data-current]').click()
+        await expect(p.locator('.session-card').getByText('Pricing research', { exact: true })).toBeVisible()
+        await p.keyboard.press('Escape')
+        await expect(p.locator('.session-card')).toHaveCount(0)
+      }
       await expect(p.getByRole('main')).toContainText(fixtures.hour.open)
       await p.getByText(fixtures.hour.open, { exact: true }).click()
       const hour = enterprise ? p.getByRole('dialog', { name: fixtures.hour.open }) : p.locator('.session-card')
