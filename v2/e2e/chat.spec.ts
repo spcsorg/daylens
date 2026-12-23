@@ -7,6 +7,7 @@ import { close, launch, openSearch, screen, sized, takeErrors, type Daylens } fr
 import { fakeClaude } from './fakeClaude.ts'
 
 const main = (d: Daylens) => d.window.getByRole('main')
+const bar = (d: Daylens) => d.window.getByRole('banner')
 
 async function chatting(appearance: 'light' | 'dark' = 'light'): Promise<Daylens> {
   const d = await launch({ appearance }, fakeClaude)
@@ -71,7 +72,7 @@ for (const appearance of ['light', 'dark'] as const)
         await expect(turn).toHaveCount(n)
         await expect(turn.last().getByRole('button', { name: 'Retry' })).toBeVisible()
       }
-      await expect(main(d).getByRole('tab', { name: 'Chats' })).toBeInViewport()
+      expect((await main(d).getByRole('complementary', { name: 'Chat' }).boundingBox())!.y).toBeGreaterThanOrEqual(44)
       const field = (await main(d).getByLabel('Ask anything').boundingBox())!
       expect(field.y).toBeGreaterThan(520)
 
@@ -103,7 +104,7 @@ test('an answer can be stopped and asked again, and a limit says when it resets'
     await main(d).getByRole('button', { name: 'Retry', exact: true }).click()
     await main(d).getByRole('button', { name: 'Stop', exact: true }).click()
     await expect(main(d).locator('.chat-turn')).toHaveCount(1)
-    await main(d).getByRole('button', { name: 'New chat', exact: true }).click()
+    await bar(d).getByRole('button', { name: 'New chat', exact: true }).click()
     await ask(d, 'Am I at my limit?')
     await expect(main(d).getByRole('alert')).toContainText(/Claude Code is at its limit until 6:3\d PM/)
     await d.window.screenshot({ path: info.outputPath('chat-limit.png'), animations: 'disabled' })
@@ -162,28 +163,31 @@ test('an answer that lands while the person is on another screen puts a dot on C
   }
 })
 
-test('Report opens an email with nothing of theirs in it, and gives the address when there is no email app', async ({}, info) => {
+test('Report opens an email with nothing of theirs in it, and always gives the address', async ({}, info) => {
   const d = await chatting()
-  // A Mac always has one, so the real check is asked there before anything stands in for it.
-  if (process.platform === 'darwin') expect(await d.app.evaluate(({ app }) => app.getApplicationNameForProtocol('mailto:hello@christian-tonny.dev'))).not.toBe('')
-  const mail = await d.app.evaluateHandle(({ app, shell }) => {
-    const mail = { app: 'Mail', opened: [] as string[] }
-    app.getApplicationNameForProtocol = () => mail.app
-    shell.openExternal = async (url) => void mail.opened.push(url)
+  const mail = await d.app.evaluateHandle(({ shell }) => {
+    const mail = { works: true, opened: [] as string[] }
+    shell.openExternal = async (url) => {
+      mail.opened.push(url)
+      if (!mail.works) throw new Error('no application')
+    }
     return mail
   })
   try {
     await ask(d, 'What did I do today?')
     const report = main(d).getByRole('button', { name: 'Report', exact: true })
+    const address = d.window.getByText('Write to hello@christian-tonny.dev')
     await expect(report).toBeVisible()
-    await d.window.screenshot({ path: info.outputPath('chat-report.png'), animations: 'disabled' })
     await report.click()
     await expect.poll(() => mail.evaluate((m) => m.opened)).toEqual(['mailto:hello@christian-tonny.dev?subject=An%20answer%20in%20Daylens'])
-    await mail.evaluate((m) => void (m.app = ''))
+    // Windows says an email app opened when it has none, so what it says changes nothing here.
+    await expect(address).toBeVisible()
+    await expect(d.window.getByRole('button', { name: 'Copy', exact: true }).last()).toBeVisible()
+    await d.window.screenshot({ path: info.outputPath('chat-report.png'), animations: 'disabled' })
+    await expect(address).toBeHidden({ timeout: 10_000 })
+    await mail.evaluate((m) => void (m.works = false))
     await report.click()
-    await expect(d.window.getByText('No email app opened. Write to hello@christian-tonny.dev')).toBeVisible()
-    await d.window.screenshot({ path: info.outputPath('chat-report-no-email-app.png'), animations: 'disabled' })
-    expect(await mail.evaluate((m) => m.opened.length)).toBe(1)
+    await expect(address).toBeVisible()
     expect(takeErrors(d)).toEqual([])
   } finally {
     await close(d)
@@ -436,11 +440,43 @@ test('No AI in Settings turns Chat off, for someone who had only chosen an AI in
     await expect(async () => {
       await screen(d.window, 'Today')
       await screen(d.window, 'Chat')
-      await main(d).getByRole('button', { name: 'New chat', exact: true }).click()
+      await bar(d).getByRole('button', { name: 'New chat', exact: true }).click()
       await expect(main(d).getByRole('heading', { name: 'AI is off in Settings' })).toBeVisible({ timeout: 2000 })
     }).toPass()
     await expect(main(d).getByLabel('Ask anything')).toHaveCount(0)
     await d.window.screenshot({ path: info.outputPath('chat-off.png'), animations: 'disabled' })
+    expect(takeErrors(d)).toEqual([])
+  } finally {
+    await close(d)
+  }
+})
+
+test('Chats, Agents and New chat are in the title bar, clear of the window’s own buttons at the smallest size', async ({}, info) => {
+  const d = await chatting('dark')
+  try {
+    await sized(d, { width: 880, height: 560 })
+    for (const sidebar of ['open', 'closed']) {
+      if (sidebar === 'closed') await bar(d).getByRole('button', { name: 'Hide sidebar' }).click()
+      // Where the system draws its own buttons, if it draws any: the right end on Windows, the left on a Mac.
+      const free = await d.window.evaluate(() => {
+        const area = (navigator as unknown as { windowControlsOverlay?: { visible: boolean; getTitlebarAreaRect(): DOMRect } }).windowControlsOverlay
+        return area?.visible ? area.getTitlebarAreaRect().toJSON() as DOMRect : { left: document.documentElement.dataset.platform === 'darwin' ? 76 : 0, right: innerWidth }
+      })
+      let last = free.left
+      for (const name of [/sidebar$/, 'Chats', /^Agents/, 'New chat', 'Search']) {
+        const b = (await bar(d).getByRole('button', { name }).boundingBox())!
+        expect(b.x, `${name} with the sidebar ${sidebar}`).toBeGreaterThanOrEqual(last)
+        expect(b.y + b.height).toBeLessThanOrEqual(44)
+        last = b.x + b.width
+      }
+      expect(last).toBeLessThanOrEqual(free.right)
+      await d.window.screenshot({ path: info.outputPath(`chat-bar-${sidebar}.png`), animations: 'disabled' })
+    }
+    await bar(d).getByRole('button', { name: /^Agents/ }).click()
+    await expect(main(d).getByRole('region', { name: 'Needs you' })).toBeVisible()
+    await bar(d).getByRole('button', { name: 'New chat' }).click()
+    await expect(main(d).getByLabel('Ask anything')).toBeVisible()
+    await expect(bar(d).getByRole('button', { name: 'Chats' })).toHaveAttribute('aria-pressed', 'true')
     expect(takeErrors(d)).toEqual([])
   } finally {
     await close(d)
@@ -452,7 +488,7 @@ test('Agents lists the sessions that need the person first, with their commits a
   try {
     await sized(d, { width: 1000, height: 640 })
     await screen(d.window, 'Chat')
-    await main(d).getByRole('tab', { name: /^Agents/ }).click()
+    await bar(d).getByRole('button', { name: /^Agents/ }).click()
     await expect(main(d).getByRole('region', { name: 'Needs you' }).getByRole('button')).toHaveText([/^Usage meter roundingLimit resets at 6:40 PM$/, /^Pricing tiers copyWaiting since 5:22 PM$/, /^Checkout testsQuiet since 4:45 PM$/])
     await expect(main(d).getByRole('region', { name: 'Working' }).getByRole('button')).toHaveText([/^Annual discountActive now$/])
     await expect(main(d).getByRole('region', { name: 'Finished' }).getByRole('button')).toHaveText([/^larkspur-webFinished at 11:50 AM$/])
