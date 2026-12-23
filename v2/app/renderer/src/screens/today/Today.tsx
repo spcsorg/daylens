@@ -13,6 +13,7 @@ import { EmptyState, errorText, recordingState, StatusNotice } from '../../ui/st
 import { EMPTY } from './copy.ts'
 import { DayFolder, FolderShapes } from './DayFolder.tsx'
 import { dayRows, historyLines, kindOf } from './rows.ts'
+import { TimeByApp } from './TimeByApp.tsx'
 import { weekPieces, weekTotal, type Piece } from './weekSummary.ts'
 import './today.css'
 
@@ -379,7 +380,7 @@ function MonthGrid({ month, setNav, onMark }: { month: string; setNav: (n: Today
           ))}
         </div>
       </div>
-      <ByApp apps={view.apps} />
+      {view.apps.length > 0 && <TimeByApp view={view} onDay={(date) => setNav({ date, scope: 'day', openHour: null })} />}
     </div>
   )
 }

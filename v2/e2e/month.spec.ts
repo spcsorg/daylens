@@ -35,3 +35,48 @@ test('a day known only from browser history shows no time in the month', async (
     await close(d)
   }
 })
+
+test('an app in the month opens in place to its own days and sites, and a day in its chart opens that day', async ({}, info) => {
+  const d = await launch()
+  try {
+    await sized(d)
+    const main = d.window.getByRole('main')
+    await d.window.getByRole('button', { name: 'Month', exact: true }).click()
+    await d.window.getByRole('button', { name: 'Previous month' }).click()
+    const section = main.locator('.time-by-app')
+    const tile = section.locator('.tba-tile').filter({ has: d.window.locator('.app-icon') }).first()
+    const list = section.locator('.tba-list').last()
+    await expect(tile).toHaveAccessibleName('Google Chrome, 31h 25m')
+    await expect(list.getByRole('button', { name: 'Spotify, 40m' })).toBeVisible()
+    const height = await section.evaluate((e) => e.clientHeight)
+
+    await tile.click()
+    await expect(tile).toHaveAttribute('aria-pressed', 'true')
+    await expect(section.getByRole('heading', { name: 'Google Chrome' })).toBeVisible()
+    await expect(list).toContainText('docs.google.com')
+    await expect(section.locator('.tba-list')).toHaveCount(1)
+    await expect(list.getByRole('button')).toHaveCount(0)
+    expect(await section.evaluate((e) => e.clientHeight)).toBe(height)
+    await d.window.screenshot({ path: info.outputPath('month-app.png'), animations: 'disabled' })
+
+    const closed = async () => {
+      await expect(tile).toHaveAttribute('aria-pressed', 'false')
+      await expect(section.getByRole('heading', { name: 'Every day' })).toBeVisible()
+    }
+    await d.window.keyboard.press('Escape')
+    await closed()
+    await list.getByRole('button', { name: 'Google Chrome, 31h 25m' }).click()
+    await section.getByRole('button', { name: 'Close' }).click()
+    await closed()
+    await expect(tile).toBeFocused()
+    await tile.click()
+    await tile.click()
+    await closed()
+
+    await section.getByRole('button', { name: 'Tuesday, 18 February, 6h' }).click()
+    await expect(main.getByRole('heading', { level: 1 })).toHaveText('Tuesday, 18 February')
+    expect(takeErrors(d)).toEqual([])
+  } finally {
+    await close(d)
+  }
+})
