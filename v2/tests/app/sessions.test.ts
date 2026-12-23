@@ -16,6 +16,7 @@ import { kindOfWork, projectTitle } from '../../app/reader/work.ts'
 import type { DaySessions, SessionDetail, SessionView } from '../../app/shared/sessions.ts'
 import type { MonthView } from '../../app/shared/today.ts'
 import { AgentStore } from '../../capture/agents/store.ts'
+import type { Line } from '../../capture/protocol.ts'
 import { DB_FILE } from '../../capture/store.ts'
 import { page } from '../retrieval/support.ts'
 import { HOUR, MIN, T0, rig } from '../storage/support.ts'
@@ -82,6 +83,56 @@ test('a day’s total is all the time recorded, the same in Today, Week, Month a
   assert.deepEqual([day.total_ms / 1000, inDays(week.days), inDays(month.days), apps.total_ms / 1000], [4662, 4662, 4662, 4662])
   r.close()
 })
+
+// Half an hour's work, Daylens stopped, then started again at noon: what the first helper last said, and what the next one finds.
+const STOPPED: { name: string; before: 'sleep' | null; finds: { display: 'display_on' | 'display_off'; lock: 'locked' | 'unlocked'; away: boolean }; back: number }[] = [
+  { name: 'it slept, and someone woke it', before: 'sleep', finds: { display: 'display_on', lock: 'unlocked', away: false }, back: 0 },
+  { name: 'it slept after Daylens stopped, so nobody heard', before: null, finds: { display: 'display_on', lock: 'unlocked', away: false }, back: 0 },
+  { name: 'it was left alone, awake, with the same window in front', before: null, finds: { display: 'display_on', lock: 'unlocked', away: true }, back: 20 },
+  { name: 'it slept, and woke by itself with the screen on and nobody there', before: 'sleep', finds: { display: 'display_on', lock: 'unlocked', away: true }, back: 20 },
+  { name: 'it slept, and woke by itself with the screen off', before: 'sleep', finds: { display: 'display_off', lock: 'unlocked', away: false }, back: 20 },
+  { name: 'it slept, and woke locked', before: 'sleep', finds: { display: 'display_on', lock: 'locked', away: true }, back: 20 },
+]
+for (const platform of ['macos', 'windows'] as const) {
+  for (const { name, before, finds, back } of STOPPED) {
+    test(`time while Daylens was stopped is never work, and what follows is: ${name} (${platform})`, async () => {
+      resetSeq()
+      const r = rig()
+      const say = (l: Line, run: string) => r.feed({ ...l, platform, run })
+      const window = (from: number, mins: number, run: string) => {
+        for (let m = 0; m < mins; m++) say(focus(notes, 'Order list', T0 + (from + m) * MIN, m === 0 ? 'snapshot' : 'reconcile'), run)
+      }
+      const input = (state: 'active' | 'idle', last: number, t: number, snapshot: boolean) => say(line('input', { state, last_input_wall_ms: T0 + last * MIN, threshold_s: 120, snapshot }, T0 + t * MIN), 'after')
+      say(line('power', { state: 'display_on', snapshot: true }, T0 + 9 * HOUR), 'before')
+      say(line('session', { state: 'unlocked', snapshot: true }, T0 + 9 * HOUR), 'before')
+      window(9 * H, 30, 'before')
+      if (before) say(line('power', { state: before }, T0 + (9 * H + 30) * MIN), 'before')
+      r.clock.t = T0 + 12 * HOUR
+      r.reopenNormalizer()
+      say(line('power', { state: finds.display, snapshot: true }, T0 + 12 * HOUR), 'after')
+      say(line('session', { state: finds.lock, snapshot: true }, T0 + 12 * HOUR), 'after')
+      input(finds.away ? 'idle' : 'active', finds.away ? 9 * H + 29 : 12 * H, 12 * H, true)
+      if (back) {
+        window(12 * H, back, 'after')
+        if (finds.display === 'display_off') say(line('power', { state: 'display_on' }, T0 + (12 * H + back) * MIN), 'after')
+        if (finds.lock === 'locked') say(line('session', { state: 'unlocked', snapshot: false }, T0 + (12 * H + back) * MIN), 'after')
+        input('active', 12 * H + back, 12 * H + back, false)
+      }
+      window(12 * H + back, 20, 'after')
+      say(line('power', { state: 'sleep' }, T0 + (12 * H + back + 20) * MIN), 'after')
+      r.clock.t = T0 + 16 * HOUR
+      const day = await read(r, dayOf)
+      // Both ends to the minute: the first half hour up to the last sign of someone, and twenty minutes from when they were back.
+      const all = day.sessions.map((s) => [at(s.start_ms), Math.round(s.ms! / MIN)])
+      assert.deepEqual(all[1], [12 * H + back, 20])
+      assert.equal(all.length, 2)
+      assert.equal(all[0]![0], 9 * H)
+      assert.ok(all[0]![1]! >= 28 && all[0]![1]! <= 31, `${all[0]![1]} minutes before`)
+      assert.equal(day.total_ms, day.sessions.reduce((n, s) => n + s.ms!, 0))
+      r.close()
+    })
+  }
+}
 
 test('a session runs from its first minute to its last, over the hour, and a long break starts another', async () => {
   resetSeq()
