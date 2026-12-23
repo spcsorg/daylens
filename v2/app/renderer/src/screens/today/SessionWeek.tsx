@@ -8,8 +8,6 @@ import { SessionCard, when } from './SessionCard.tsx'
 import type { TodayNav } from './Today.tsx'
 
 const HOUR_PX = 62
-// The first hour's label stands half above its line.
-const LABEL_PX = 8
 const MIN_PX = 18
 const LEGEND = 4
 
@@ -28,7 +26,7 @@ export function SessionWeek({ start, setNav, onAsk, onMark, notice }: { start: s
   return (
     <>
       <div className="header">
-        <h1 className="title grow">{rangeTitle(start, addDays(start, 6))}</h1>
+        <h1 className="title">{rangeTitle(start, addDays(start, 6))}</h1>
         <div className="week-legend">
           {week?.work
             .filter((w) => w.color > 0)
@@ -55,7 +53,7 @@ function Calendar({ week, all, grid, onOpen, onDay }: { week: WeekSessions; all:
   // The week opens on the first thing done from 6 AM on; the night's work is there to scroll up to.
   useLayoutEffect(() => {
     const first = Math.min(8, ...all.map((s) => new Date(s.start_ms).getHours()).filter((h) => h >= 6))
-    if (grid.current) grid.current.scrollTop = (first - from) * HOUR_PX - LABEL_PX
+    if (grid.current) grid.current.scrollTop = (first - from) * HOUR_PX
   }, [])
   const wide = week.days.map((d, i) => i < 5 || d.sessions.length > 0)
   return (
@@ -88,8 +86,8 @@ function Calendar({ week, all, grid, onOpen, onDay }: { week: WeekSessions; all:
                 // A few minutes still get a block a person can see and press, never over the next one.
                 const height = Math.max(4, Math.min(Math.max(y(s.end_ms) - top, MIN_PX), next ? y(next.start_ms) - top : Number.POSITIVE_INFINITY) - 2)
                 return (
-                  <button key={s.start_ms} type="button" className="week-session" data-hour={s.start_ms} data-project={s.work[0]?.color ?? 0} data-size={height < 14 ? 'bar' : height < 32 ? 'line' : height < 54 ? 'short' : undefined} style={{ top, height }} title={`${s.title}\n${when(s)}`} aria-label={`${s.title}, ${when(s)}`} onClick={() => onOpen(s.start_ms)}>
-                    {height >= 14 && <span className="week-session-title">{s.title}</span>}
+                  <button key={s.start_ms} type="button" className="week-session" data-hour={s.start_ms} data-project={s.work[0]?.color ?? 0} data-size={height < 14 ? 'bar' : height < 32 ? 'line' : undefined} style={{ top, height }} title={`${s.title}\n${when(s)}`} aria-label={`${s.title}, ${when(s)}`} onClick={() => onOpen(s.start_ms)}>
+                    {height >= 14 && <span className="week-session-title" style={{ WebkitLineClamp: Math.max(1, Math.floor((height - (height >= 72 ? 32 : 14)) / 20)) }}>{s.title}</span>}
                     {height >= 72 && s.ms !== null && <span className="week-session-ms">{duration(s.ms)}</span>}
                   </button>
                 )
