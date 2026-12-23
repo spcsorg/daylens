@@ -362,6 +362,22 @@ test('Settings: Daylens never turns on open at login by itself', async ({ daylen
   expect(await daylens.app.evaluate(({ app }) => app.getLoginItemSettings().openAtLogin)).toBe(false)
 })
 
+test('Settings: a switch that is off keeps a knob lighter than its track, in Light and in Dark, as macOS draws it', async ({ window }) => {
+  await screen(window, 'Settings')
+  await main(window).getByRole('tab', { name: 'General', exact: true }).click()
+  const off = main(window).getByRole('switch', { name: 'Open at login' })
+  await expect(off).toHaveAttribute('aria-checked', 'false')
+  const was = await window.evaluate(() => document.documentElement.dataset.theme)
+  await window.addStyleTag({ content: '.toggle, .toggle::after { transition: none !important }' })
+  const lightness = (rgb: string) => rgb.match(/[\d.]+/g)!.slice(0, 3).reduce((sum, c) => sum + Number(c), 0)
+  for (const theme of ['light', 'dark']) {
+    await window.evaluate((t) => (document.documentElement.dataset.theme = t), theme)
+    const [knob, track] = await off.evaluate((el) => [getComputedStyle(el, '::after').backgroundColor, getComputedStyle(el).backgroundColor])
+    expect(lightness(knob) - lightness(track), theme).toBeGreaterThan(100)
+  }
+  await window.evaluate((t) => (document.documentElement.dataset.theme = t), was)
+})
+
 test('Settings: open at login that macOS holds for approval opens Login Items', async ({ daylens, window }) => {
   test.skip(process.platform !== 'darwin', 'Login Items approval is macOS only')
   await screen(window, 'Settings')
