@@ -33,6 +33,26 @@ test('the sidebar has four places, folds to icons and stays folded', async ({}, 
   }
 })
 
+test('folded, the pause icon is the Resume button', async () => {
+  const d = await launch()
+  try {
+    await sized(d)
+    const { window } = d
+    const nav = window.getByRole('navigation')
+    await window.evaluate(() => (window as unknown as { daylens: { action(a: { a: 'pause'; until: 'until_resumed' }): Promise<unknown> } }).daylens.action({ a: 'pause', until: 'until_resumed' }))
+    await expect(nav.getByText('Paused', { exact: true })).toBeVisible()
+    await window.getByRole('button', { name: 'Hide sidebar', exact: true }).click()
+    await expect(nav.getByText('Paused', { exact: true })).toBeHidden()
+    const resume = nav.getByRole('button', { name: 'Resume', exact: true })
+    await expect.poll(() => resume.evaluate((b) => Math.round(b.getBoundingClientRect().width))).toBe(36)
+    await resume.click()
+    await expect(resume).toHaveCount(0)
+    expect(takeErrors(d)).toEqual([])
+  } finally {
+    await close(d)
+  }
+})
+
 test('the title bar steps through days and weeks, and Today comes back', async () => {
   const d = await launch()
   try {

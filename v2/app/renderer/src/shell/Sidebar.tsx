@@ -22,7 +22,7 @@ function Item({ icon, label, current, badge = 0, onClick }: { icon: IconName; la
   )
 }
 
-export function Sidebar({ screen, onScreen, paused }: { screen: Screen; onScreen: (s: Screen) => void; paused: boolean }) {
+export function Sidebar({ screen, onScreen, paused, collapsed }: { screen: Screen; onScreen: (s: Screen) => void; paused: boolean; collapsed: boolean }) {
   const waiting = useChatBadge()
   const place = (s: Screen, icon: IconName, label: string, badge?: number) => <Item icon={icon} label={label} current={screen === s} badge={badge} onClick={() => onScreen(s)} />
   return (
@@ -31,7 +31,11 @@ export function Sidebar({ screen, onScreen, paused }: { screen: Screen; onScreen
       {place('apps', 'apps', 'Apps')}
       {place('chat', 'ask', 'Chat', waiting)}
       <div className="spacer" />
-      {paused && <PausedNotice />}
+      {paused && (
+        <div title={collapsed ? 'Paused · Resume' : undefined}>
+          <PausedNotice />
+        </div>
+      )}
       {place('settings', 'settings', 'Settings')}
     </nav>
   )
