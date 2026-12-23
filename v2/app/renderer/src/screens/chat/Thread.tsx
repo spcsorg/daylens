@@ -315,15 +315,16 @@ function Ending({ x, last }: { x: Exchange; last: boolean }) {
   const other = harnesses?.find((h) => h.id !== x.harness && h.state === 'ready' && h.models.length > 0)
   const again = (other?: ReturnType<typeof firstOf>) => void retry(x, other).catch(() => toast({ text: 'That didn’t work. Try again.', error: true }))
   // The person writes it and sends it themselves: the answer is their private record, so none of it is filled in.
-  const report = async () => {
-    if ((await act({ a: 'report_answer' })).ok) return
+  // The address always shows: Windows can say an email app opened when none did.
+  const report = () => {
+    void act({ a: 'report_answer' })
     const copy = () => void navigator.clipboard.writeText(CONTACT_EMAIL).catch(() => toast({ text: `Couldn’t copy. Write to ${CONTACT_EMAIL}`, error: true }))
-    toast({ text: `No email app opened. Write to ${CONTACT_EMAIL}`, error: true, action: { label: 'Copy', run: copy } })
+    toast({ text: `Write to ${CONTACT_EMAIL}`, action: { label: 'Copy', run: copy } })
   }
   const retryButton = last && <Button onClick={() => again()}>Retry</Button>
   const useOther = last && other && <Button onClick={() => again(firstOf(other))}>Use {NAME[other.id]}</Button>
   const reportButton = (
-    <button type="button" className="chat-icon-btn" title="Report" aria-label="Report" onClick={() => void report()}>
+    <button type="button" className="chat-icon-btn" title="Report" aria-label="Report" onClick={report}>
       <ChatIcon name="report" size={15} />
     </button>
   )

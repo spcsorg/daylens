@@ -162,28 +162,31 @@ test('an answer that lands while the person is on another screen puts a dot on C
   }
 })
 
-test('Report opens an email with nothing of theirs in it, and gives the address when there is no email app', async ({}, info) => {
+test('Report opens an email with nothing of theirs in it, and always gives the address', async ({}, info) => {
   const d = await chatting()
-  // A Mac always has one, so the real check is asked there before anything stands in for it.
-  if (process.platform === 'darwin') expect(await d.app.evaluate(({ app }) => app.getApplicationNameForProtocol('mailto:hello@christian-tonny.dev'))).not.toBe('')
-  const mail = await d.app.evaluateHandle(({ app, shell }) => {
-    const mail = { app: 'Mail', opened: [] as string[] }
-    app.getApplicationNameForProtocol = () => mail.app
-    shell.openExternal = async (url) => void mail.opened.push(url)
+  const mail = await d.app.evaluateHandle(({ shell }) => {
+    const mail = { works: true, opened: [] as string[] }
+    shell.openExternal = async (url) => {
+      mail.opened.push(url)
+      if (!mail.works) throw new Error('no application')
+    }
     return mail
   })
   try {
     await ask(d, 'What did I do today?')
     const report = main(d).getByRole('button', { name: 'Report', exact: true })
+    const address = d.window.getByText('Write to hello@christian-tonny.dev')
     await expect(report).toBeVisible()
-    await d.window.screenshot({ path: info.outputPath('chat-report.png'), animations: 'disabled' })
     await report.click()
     await expect.poll(() => mail.evaluate((m) => m.opened)).toEqual(['mailto:hello@christian-tonny.dev?subject=An%20answer%20in%20Daylens'])
-    await mail.evaluate((m) => void (m.app = ''))
+    // Windows says an email app opened when it has none, so what it says changes nothing here.
+    await expect(address).toBeVisible()
+    await expect(d.window.getByRole('button', { name: 'Copy', exact: true }).last()).toBeVisible()
+    await d.window.screenshot({ path: info.outputPath('chat-report.png'), animations: 'disabled' })
+    await expect(address).toBeHidden({ timeout: 10_000 })
+    await mail.evaluate((m) => void (m.works = false))
     await report.click()
-    await expect(d.window.getByText('No email app opened. Write to hello@christian-tonny.dev')).toBeVisible()
-    await d.window.screenshot({ path: info.outputPath('chat-report-no-email-app.png'), animations: 'disabled' })
-    expect(await mail.evaluate((m) => m.opened.length)).toBe(1)
+    await expect(address).toBeVisible()
     expect(takeErrors(d)).toEqual([])
   } finally {
     await close(d)
