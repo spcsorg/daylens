@@ -161,6 +161,8 @@ export interface HourBasis {
   agentTombstones: string
 }
 
+const NOTHING_CHANGED = 'storage is failing; nothing was changed'
+
 export class Storage {
   readonly store: Store
   readonly db: Database.Database
@@ -370,6 +372,10 @@ export class Storage {
     try {
       if (flushFirst) this.flushOrThrow()
       return write()
+    } catch (err) {
+      // The change takes the lock before it writes anything, so a busy database means it never began.
+      if (isBusy(err)) (err as Error).message = NOTHING_CHANGED
+      throw err
     } finally {
       this.deletions.captureWriting(false)
     }
@@ -377,7 +383,7 @@ export class Storage {
 
   private flushOrThrow(): void {
     // Queued capture writes go in first, so a deletion or pause applies to everything captured before it.
-    if (!this.store.flush(true)) throw new Error('storage is failing; nothing was changed')
+    if (!this.store.flush(true)) throw new Error(NOTHING_CHANGED)
   }
 
   private point(wallMs = this.now()): GapPoint {
@@ -921,7 +927,6 @@ export class Storage {
 
   private startPause(until: PauseFor | number | null, appId: string | null, holder: string | null = null): PauseState {
     const prior = this.activePauses().find((p) => p.app_id === appId && p.holder === holder)
-    if (prior) this.endPause(prior, 'replaced')
     const since = this.now()
     const untilWallMs =
       typeof until === 'number' ? until : until === 'hour' ? since + HOUR_MS : until === 'tomorrow' ? nextLocalMidnight(since) : null
@@ -929,6 +934,7 @@ export class Storage {
       'pause',
       { since_wall_ms: since, until_wall_ms: untilWallMs, ...(appId === null ? {} : { app: true }) },
       () => {
+        if (prior) this.writePauseEnd(prior, Math.max(prior.since_wall_ms, since))
         // A paused app's gap is written while it is in front; a pause of everything is one gap.
         const gap = appId === null
           ? this.store.writeGapNow({ reason: 'paused', scope: 'all', run: null, start: this.point(since), detail: null }, untilWallMs === null ? null : this.point(untilWallMs))
@@ -936,7 +942,7 @@ export class Storage {
         const id = Number(this.db.prepare('INSERT INTO pauses (since_wall_ms, until_wall_ms, gap_id, app_id, holder) VALUES (?, ?, ?, ?, ?)').run(since, untilWallMs, gap, appId, holder).lastInsertRowid)
         return { id, since_wall_ms: since, until_wall_ms: untilWallMs, ended_wall_ms: null, gap_id: gap, app_id: appId, holder }
       },
-      () => this.installPauses(true),
+      () => this.installPauses(),
     )
     this.armPauseTimer()
     return state
@@ -967,23 +973,25 @@ export class Storage {
     return this.rules.pauses.filter((p) => p.ended_wall_ms === null)
   }
 
-  private installPauses(interrupt: boolean): void {
+  private installPauses(): void {
     this.rules.loadPauses()
     this.store.flush(true)
     this.installPrivacy()
-    if (interrupt) this.capture?.interrupt()
+    this.capture?.interrupt()
   }
 
-  private endPause(p: PauseState, reason: 'resumed' | 'expired' | 'replaced'): void {
+  private writePauseEnd(p: PauseState, end: number): void {
+    if (p.gap_id !== null) this.store.setGapEndNow(p.gap_id, this.point(end))
+    this.db.prepare('UPDATE pauses SET ended_wall_ms = ? WHERE id = ?').run(end, p.id)
+  }
+
+  private endPause(p: PauseState, reason: 'resumed' | 'expired'): void {
     const end = p.until_wall_ms !== null && reason === 'expired' ? p.until_wall_ms : Math.max(p.since_wall_ms, this.now())
     this.privacyWrite(false, () => this.bus.commit(
       'pause',
       { ended: reason, at_wall_ms: end, ...(p.app_id === null ? {} : { app: true }) },
-      () => {
-        if (p.gap_id !== null) this.store.setGapEndNow(p.gap_id, this.point(end))
-        this.db.prepare('UPDATE pauses SET ended_wall_ms = ? WHERE id = ?').run(end, p.id)
-      },
-      () => this.installPauses(reason !== 'replaced'),
+      () => this.writePauseEnd(p, end),
+      () => this.installPauses(),
     ))
     this.armPauseTimer()
   }
