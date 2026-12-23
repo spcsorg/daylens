@@ -261,7 +261,9 @@ for (const appearance of ['light', 'dark'] as const)
       const file = await alone
       await file.emulateMedia({ colorScheme: appearance })
       await expect(file.getByRole('heading', { name: 'Where my time goes' })).toBeVisible()
-      expect(await file.evaluate(() => document.fonts.ready.then(() => document.fonts.check('13px Geist')))).toBe(true)
+      // Set in the system's face, with Geist carried inside for a computer that has neither San Francisco nor Segoe UI.
+      expect(await file.getByRole('heading', { name: 'Where my time goes' }).evaluate((h) => getComputedStyle(h).fontFamily.split(',')[0])).toBe('-apple-system')
+      expect(await file.evaluate(() => document.fonts.load('13px Geist').then((faces) => faces.length))).toBe(1)
       // Windows never draws a hidden window, so there is no picture of it there.
       if (process.platform !== 'win32') await file.screenshot({ path: info.outputPath(`chat-page-alone-${appearance}.png`), fullPage: true })
 

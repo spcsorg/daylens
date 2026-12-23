@@ -80,7 +80,6 @@
   min-width: 0;
   font: var(--ent-caption);
   color: var(--ent-muted);
-  font-variant-numeric: tabular-nums;
 }
 
 .hour-card-close {

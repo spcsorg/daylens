@@ -129,6 +129,13 @@ test('Today: a title or summary too long for its card ends after a whole word, w
   }
 })
 
+test('Today: type is the system face, times line up digit for digit, and titles keep proportional digits', async ({ window }) => {
+  await screen(window, 'Today')
+  const type = (where: ReturnType<Page['locator']>) => where.evaluate((e) => [getComputedStyle(e).fontFamily.split(',')[0]!.trim(), getComputedStyle(e).fontVariantNumeric])
+  expect(await type(main(window).getByText('7:40 AM – 8:30 AM', { exact: true }))).toEqual(['-apple-system', 'tabular-nums'])
+  expect(await type(main(window).locator('h1').first())).toEqual(['-apple-system', 'proportional-nums'])
+})
+
 test('Today: a session grows out of its row, and only fades when motion is reduced', async ({ window }) => {
   await screen(window, 'Today')
   const opening = async () => {

@@ -31,7 +31,6 @@
 .session-total {
   font: var(--section-title);
   color: var(--text-2);
-  font-variant-numeric: tabular-nums;
 }
 
 .ribbon {
@@ -193,7 +192,6 @@
 .session-when {
   font: var(--body);
   color: var(--text-2);
-  font-variant-numeric: tabular-nums;
 }
 
 .session-places {
@@ -267,7 +265,6 @@
 .session-head p {
   font: var(--body);
   color: var(--text-2);
-  font-variant-numeric: tabular-nums;
 }
 
 /* Its final width throughout, so nothing in it moves while the card grows around it. */
@@ -308,7 +305,6 @@
   height: 28px;
   margin: 0;
   font: var(--label);
-  font-variant-numeric: tabular-nums;
 }
 
 .session-inside .source-row {
@@ -397,7 +393,6 @@
 .work-key b {
   font: var(--label);
   color: var(--text);
-  font-variant-numeric: tabular-nums;
 }
 
 /* Week */
@@ -456,7 +451,6 @@
 .week-day-head small {
   font: var(--caption);
   color: var(--text-3);
-  font-variant-numeric: tabular-nums;
 }
 
 .week-day-head:hover:not(:disabled) b {

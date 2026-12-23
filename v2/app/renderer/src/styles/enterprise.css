@@ -32,7 +32,8 @@
   --ent-shadow-modal: 0 2px 4px rgb(18 43 71 / 0.06), 0 24px 64px -12px rgb(18 43 71 / 0.28);
   --ent-titlebar: 38px;
 
-  /* One typeface and eight styles. The shared type tokens are redrawn in them, so nothing in Enterprise sets the serif. */
+  /* One typeface, Geist, and eight styles. The shared type tokens are redrawn in them. */
+  --sans: Geist, -apple-system, BlinkMacSystemFont, 'Segoe UI', Ubuntu, sans-serif;
   --ent-display: 600 28px/34px var(--sans);
   --ent-title: 600 20px/26px var(--sans);
   --ent-number: 500 28px/32px var(--sans);
@@ -41,10 +42,6 @@
   --ent-body-strong: 500 13px/20px var(--sans);
   --ent-caption: 400 12px/16px var(--sans);
   --ent-label: 500 11px/14px var(--sans);
-  --serif: var(--sans);
-  --display-xl: var(--ent-display);
-  --title-serif: var(--ent-display);
-  --lede-serif: var(--ent-title);
   --heading: var(--ent-headline);
   --body-large: var(--ent-body);
   --body: var(--ent-body);

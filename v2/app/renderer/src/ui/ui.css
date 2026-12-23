@@ -660,7 +660,6 @@
 
 .app-row-ms {
   font: var(--label-regular);
-  font-variant-numeric: tabular-nums;
   color: var(--text-2);
 }
 
@@ -733,7 +732,6 @@
   display: flex;
   align-items: center;
   gap: var(--space-8);
-  font-variant-numeric: tabular-nums;
 }
 
 /* A row that opens in place to the rows under it. */
@@ -809,7 +807,6 @@
 .source-ms {
   font: var(--label-regular);
   color: var(--text-2);
-  font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
@@ -857,7 +854,6 @@
   border-radius: 8px;
   font: var(--label-regular);
   position: relative;
-  font-variant-numeric: tabular-nums;
 }
 
 .calendar-grid button:hover:not(:disabled) {
