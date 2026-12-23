@@ -148,10 +148,15 @@ test('Week: a session is as tall as it was long, and opens where it is', async (
 })
 
 test('Today: Ask about this takes the session to Chat', async ({ window }) => {
+  // An AI already picked, so there is a box for the question; nothing is sent.
+  await window.evaluate(() => localStorage.setItem('daylens.chatPick', JSON.stringify({ harness: 'claude', model: 'opus', effort: null, name: 'Opus' })))
+  await window.reload()
   await screen(window, 'Today')
   await row(window, fixtures.hour.open).click()
   await window.getByRole('dialog').getByRole('button', { name: 'Ask about this', exact: true }).click()
-  await expect(window.getByPlaceholder('Ask Daylens')).toHaveValue('What was I doing 1–2 PM today?')
+  await expect(window.getByPlaceholder('Ask anything')).toHaveValue('What was I doing 1–2 PM today?')
+  await window.evaluate(() => localStorage.removeItem('daylens.chatPick'))
+  await window.reload()
 })
 
 for (const f of fixtures.search)
