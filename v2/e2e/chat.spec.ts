@@ -63,7 +63,7 @@ for (const appearance of ['light', 'dark'] as const)
         await expect(turn).toHaveCount(n)
         await expect(turn.last().getByRole('button', { name: 'Retry' })).toBeVisible()
       }
-      await expect(bar(d).getByRole('button', { name: 'Chats' })).toBeInViewport()
+      expect((await main(d).getByRole('complementary', { name: 'Chat' }).boundingBox())!.y).toBeGreaterThanOrEqual(44)
       const field = (await main(d).getByLabel('Ask anything').boundingBox())!
       expect(field.y).toBeGreaterThan(520)
 
@@ -252,7 +252,7 @@ test('Chats, Agents and New chat are in the title bar, clear of the window’s o
       // Where the system draws its own buttons, if it draws any: the right end on Windows, the left on a Mac.
       const free = await d.window.evaluate(() => {
         const area = (navigator as unknown as { windowControlsOverlay?: { visible: boolean; getTitlebarAreaRect(): DOMRect } }).windowControlsOverlay
-        return area?.visible ? area.getTitlebarAreaRect().toJSON() as DOMRect : { left: 0, right: innerWidth }
+        return area?.visible ? area.getTitlebarAreaRect().toJSON() as DOMRect : { left: document.documentElement.dataset.platform === 'darwin' ? 76 : 0, right: innerWidth }
       })
       let last = free.left
       for (const name of [/sidebar$/, 'Chats', /^Agents/, 'New chat', 'Search']) {
