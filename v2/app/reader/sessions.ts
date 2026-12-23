@@ -207,7 +207,8 @@ const SITE_BRANDS = /^google (docs|sheets|slides|drive|search|calendar)$|^notion
 
 /** A window or page title without the app's or site's own name on the end, or the unread count at the front. */
 export function label(x: { title: string | null; site: string | null; app_name: string }): string {
-  let title = (x.title ?? '').replace(/^\(\d+\+?\)\s*/, '').trim()
+  // A page with no title of its own comes with its address in place of one.
+  let title = (x.title === x.site ? '' : (x.title ?? '')).replace(/^\(\d+\+?\)\s*/, '').trim()
   const host = x.site?.split('.').at(-2)?.toLowerCase()
   for (let i = 0; i < 2; i++) {
     const m = /^(.+\S)\s+[–—|·/-]\s+([^–—|·/]+)$/.exec(title)

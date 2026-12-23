@@ -555,12 +555,13 @@ test('a page or window is named without its site’s or app’s own name', () =>
   assert.equal(named('Bread – a short history', 'baking.example'), 'Bread – a short history')
   assert.equal(named('Home / X', 'x.com'), 'Home')
   assert.equal(named('', 'baking.example'), 'Baking')
+  assert.equal(named('baking.example', 'baking.example'), 'Baking', 'a page with no title comes with its address')
 })
 
 test('a site nobody has a name for shows its own name in words, and a known one its known name', () => {
   assert.deepEqual(
-    ['example-movies.com', 'www.mill_lane.example', 'shop.bakery.co.uk', 'mail.google.com', 'localhost', '127.0.0.1', 'intranet'].map(siteName),
-    ['Example Movies', 'Mill Lane', 'Bakery', 'Gmail', 'localhost', '127.0.0.1', 'intranet'],
+    ['example-movies.com', 'www.mill_lane.example', 'shop.bakery.co.uk', 'kra.go.ke', 'mill-lane.github.io', 'oven.vercel.app', 'mail.google.com', 'localhost', '127.0.0.1', 'intranet', 'xn--bcher-kva.example'].map(siteName),
+    ['Example Movies', 'Mill Lane', 'Bakery', 'Kra', 'Mill Lane', 'Oven', 'Gmail', 'localhost', '127.0.0.1', 'intranet', 'xn--bcher-kva.example'],
   )
 })
 
