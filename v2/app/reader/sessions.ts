@@ -1,5 +1,5 @@
 // Sessions: a day's record cut where the person stopped or turned to other work, not at the clock's hours.
-import { OTHER_PAGES, siteTitle } from '../shared/sites.ts'
+import { OTHER_PAGES, siteName } from '../shared/sites.ts'
 import type { Place, SessionDay, SessionDetail, SessionItem, SessionsQuery, SessionView, WeekSessions, Work } from '../shared/sessions.ts'
 import type { Source } from '../shared/types.ts'
 import { HOUR_MS, dateOf, startOf, type Handlers, type Reader, type Span } from './queries.ts'
@@ -207,7 +207,8 @@ const SITE_BRANDS = /^google (docs|sheets|slides|drive|search|calendar)$|^notion
 
 /** A window or page title without the app's or site's own name on the end, or the unread count at the front. */
 export function label(x: { title: string | null; site: string | null; app_name: string }): string {
-  let title = (x.title ?? '').replace(/^\(\d+\+?\)\s*/, '').trim()
+  // A page with no title of its own comes with its address in place of one.
+  let title = (x.title === x.site ? '' : (x.title ?? '')).replace(/^\(\d+\+?\)\s*/, '').trim()
   const host = x.site?.split('.').at(-2)?.toLowerCase()
   for (let i = 0; i < 2; i++) {
     const m = /^(.+\S)\s+[–—|·/-]\s+([^–—|·/]+)$/.exec(title)
@@ -216,7 +217,7 @@ export function label(x: { title: string | null; site: string | null; app_name: 
     if (tail.toLowerCase() !== x.app_name.toLowerCase() && !SITE_BRANDS.test(tail) && tail.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '') !== host) break
     title = m[1]!
   }
-  return title || (x.site ? siteTitle(x.site) : x.app_name)
+  return title || (x.site ? siteName(x.site) : x.app_name)
 }
 
 // A page every site has, whose title says nothing without the site's name.
@@ -228,13 +229,13 @@ function plainTitle(s: Stretch, groups: readonly Group[]): string {
   for (const x of s.pieces) {
     if (!x.title || x.kind === 'code' || x.kind === 'other' || x.title === x.app_name) continue
     const page = label(x)
-    const name = x.site && (x.kind === 'messages' || ANY_SITE.test(page)) ? siteTitle(x.site) : page
+    const name = x.site && (x.kind === 'messages' || ANY_SITE.test(page)) ? siteName(x.site) : page
     by.set(name, (by.get(name) ?? 0) + x.e - x.s)
   }
   const top = [...by].sort((a, b) => b[1] - a[1]).find(([name, ms]) => ms >= s.ms / 4 && !outside(name, startsAt(s), endsAt(s)))
   if (top) return top[0]
   if (groups[0]!.project !== null) return groups[0]!.name
-  return [...new Set(placesOf(s).map((p) => (p.site ? siteTitle(p.site) : p.app.name)))].slice(0, 2).join(' and ') || groups[0]!.name
+  return [...new Set(placesOf(s).map((p) => (p.site ? siteName(p.site) : p.app.name)))].slice(0, 2).join(' and ') || groups[0]!.name
 }
 
 /** Time in a browser with nothing saying on which page. */
@@ -348,7 +349,7 @@ const COUNT = ['Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 
 
 /** What most of the pages opened were: one page, some videos, a site, or the two sites opened most. */
 function openedTitle(s: Stretch): string {
-  const named = (x: Piece) => (x.site ? siteTitle(x.site) : isBrowser(x.app_name) ? KINDS.web.name : x.app_name)
+  const named = (x: Piece) => (x.site ? siteName(x.site) : isBrowser(x.app_name) ? KINDS.web.name : x.app_name)
   const places = ranked(s.pieces, named)
   const [place, mine] = places[0]!
   if (mine.length < s.pieces.length / 2) return places.slice(0, 2).map(([name]) => name).join(' and ')
@@ -453,7 +454,7 @@ function detail(r: Reader, startMs: number, endMs: number): SessionDetail {
     longest(
       [...Map.groupBy(xs, (x) => x.site ?? x)].map(([site, pages]) => {
         if (typeof site !== 'string' || pages.length < 2) return pages[0]!
-        const name = siteTitle(site)
+        const name = siteName(site)
         const [first_ms, last_ms] = [Math.min(...pages.map((p) => p.first_ms)), Math.max(...pages.map((p) => p.last_ms))]
         return { ...pages[0]!, title: name, label: name, where: `${pages.length} pages`, url: new URL(pages[0]!.url!).origin, ms: pages.reduce((n, p) => n + p.ms, 0), first_ms, last_ms, pages: longest(pages).map((p) => ({ ...p, where: null })) }
       }),
@@ -466,7 +467,7 @@ function detail(r: Reader, startMs: number, endMs: number): SessionDetail {
       const key = unknown ? OTHER_PAGES : `${x.site ?? x.app.id}\u0000${name}`
       const same = by.get(key)
       if (same) Object.assign(same, { ms: same.ms + x.ms, first_ms: Math.min(same.first_ms, x.first_ms), last_ms: Math.max(same.last_ms, x.last_ms) })
-      else by.set(key, { ...x, label: name, where: x.site && siteTitle(x.site) !== name && kindOfWork({ app_name: x.app.name, site: x.site }) === 'web' ? siteTitle(x.site!) : null, pages: [] })
+      else by.set(key, { ...x, label: name, where: x.site && siteName(x.site) !== name && kindOfWork({ app_name: x.app.name, site: x.site }) === 'web' ? siteName(x.site!) : null, pages: [] })
     }
     const other = by.get(OTHER_PAGES)
     by.delete(OTHER_PAGES)

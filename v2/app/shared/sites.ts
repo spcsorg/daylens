@@ -62,6 +62,24 @@ const NAMES: [RegExp, string][] = [
 /** "Gmail" for mail.google.com; a site nobody has a name for goes by its address. */
 export const siteTitle = (host: string): string => NAMES.find(([at]) => at.test(host))?.[1] ?? host
 
+// The second-level names under a country's own ending, as in example.co.uk.
+const UNDER_COUNTRY = new Set(['co', 'com', 'org', 'net', 'ac', 'gov', 'go', 'gob', 'govt', 'edu', 'mil', 'sch', 'ne', 'or'])
+// Hosts where everyone's site is a name of its own under the host's, as in mill-lane.github.io.
+const SHARED_HOSTS = new Set(['github.io', 'gitlab.io', 'vercel.app', 'netlify.app', 'pages.dev', 'workers.dev', 'herokuapp.com', 'web.app', 'firebaseapp.com', 'onrender.com', 'fly.dev', 'blogspot.com', 'wordpress.com', 'substack.com', 'notion.site', 'azurewebsites.net'])
+
+/** What to show for a site: "Gmail" for mail.google.com, and for one nobody has a name for, its own name in words, so
+ * example-movies.com is Example Movies. An address that isn't a name (localhost, a number, one in another script)
+ * shows as it is. Chat's pages and time answers name sites by siteTitle, which keeps the address. */
+export function siteName(host: string): string {
+  const title = siteTitle(host)
+  const parts = host.split('.')
+  if (title !== host || parts.length < 2 || /^[\d.:]+$/.test(host) || parts.some((p) => p.startsWith('xn--'))) return title
+  const shared = parts.length > 2 && SHARED_HOSTS.has(parts.slice(-2).join('.'))
+  const own = shared || (parts.length > 2 && parts.at(-1)!.length === 2 && UNDER_COUNTRY.has(parts.at(-2)!)) ? parts.at(-3)! : parts.at(-2)!
+  const words = own.split(/[-_]+/).filter(Boolean)
+  return words.length ? words.map((w) => w[0]!.toUpperCase() + w.slice(1)).join(' ') : host
+}
+
 /** A sentence with the sites it gives by address given by name; a page's or an email address is left whole. */
 export const withSiteNames = (text: string): string =>
   text.replace(/(?<![\w@./-])(?:www\.)?((?:[a-z\d-]+\.)+[a-z]{2,})(?![\w@/-]|\.\w)/gi, (all: string, host: string) => {
