@@ -180,8 +180,20 @@
   transition-delay: 160ms;
 }
 
-[data-collapsed] .notice.paused > :not(svg) {
-  opacity: 0;
+[data-collapsed] .notice.paused {
+  position: relative;
+}
+
+[data-collapsed] .notice.paused > .grow {
+  display: none;
+}
+
+/* Folded, the pause icon is the Resume button. */
+[data-collapsed] .notice.paused > .notice-action {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  font-size: 0;
 }
 
 .sheet {

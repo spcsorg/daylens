@@ -250,7 +250,7 @@ function Shell() {
       <Topbar collapsed={railCollapsed} onToggle={() => collapseRail(!railCollapsed)} onSearch={() => setSearch(true)} slot={setNavSlot} />
       <TopbarSlot value={navSlot}>
         <div className="shell-body">
-          <Sidebar screen={screen} onScreen={go} paused={!!rec?.pause} />
+          <Sidebar screen={screen} onScreen={go} paused={!!rec?.pause} collapsed={railCollapsed} />
           <div className="sheet">
             <main className="main">
               {screen === 'today' && <Today nav={todayNav} setNav={setTodayNav} shell={shell} rec={rec} onAsk={askInChat} onMark={onMark} />}

@@ -18,7 +18,7 @@ import type { Action, ActionResult, DayView, Query, RecordingView, ShellState } 
 import { describeRequest, runsWithoutAsking } from '../../storage/assistantRequests.ts'
 import { AssistantRequests } from './assistantRequests.ts'
 import { Capture } from './capture.ts'
-import { chrome, followTheme } from './chrome.ts'
+import { chrome, paintChrome } from './chrome.ts'
 import { aiConnection, aiUnavailable, startAi } from './ipc/ai.ts'
 import { stopServer } from './subscriptions.ts'
 import { act } from './ipc/index.ts'
@@ -68,10 +68,14 @@ let prefs: Prefs = work ? { onboarded: false, appearance: 'system' } : loadPrefs
 function savePrefs(next: Partial<Prefs>): void {
   prefs = { ...prefs, ...next }
   writePrefs(prefs)
-  if (next.onboarded) void auth?.track('welcome_completed')
+  if (!next.onboarded) return
+  void auth?.track('welcome_completed')
+  paint()
 }
 
 let win: BrowserWindow | null = null
+const paint = () => win && paintChrome(win, enterpriseEdition, prefs.onboarded)
+nativeTheme.on('updated', paint)
 let loadedWindow: BrowserWindow | null = null
 // Held for the life of the app: a tray nothing references is collected and leaves the menu bar.
 let tray: Tray | null = null
@@ -239,7 +243,7 @@ function createWindow(): BrowserWindow {
     show: false,
     title: 'Daylens',
     ...windowAt(process.env.DAYLENS_WINDOW_AT),
-    ...chrome(enterpriseEdition),
+    ...chrome(enterpriseEdition, prefs.onboarded),
     webPreferences: { preload: paths.preload, contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false, additionalArguments: testOffsetMs ? [`${OFFSET_ARG}${testOffsetMs}`] : [] },
   })
   w.once('ready-to-show', () => {
@@ -259,9 +263,7 @@ function createWindow(): BrowserWindow {
     if (work && !work.member) void quit()
     else w.hide()
   })
-  const unfollow = followTheme(w, enterpriseEdition)
   w.on('closed', () => {
-    unfollow()
     if (loadedWindow === w) loadedWindow = null
     if (win === w) win = null
   })
