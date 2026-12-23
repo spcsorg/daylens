@@ -845,8 +845,8 @@ export class DeletionWorker {
   private idle: ReturnType<typeof setTimeout> | null = null
   // Shared with the worker: non-zero while capture is writing.
   private readonly want = new Int32Array(new SharedArrayBuffer(4))
-  // Shared with the worker: when it last committed or was given a job (wall ms), and the longest it went without.
-  private readonly progress = new Float64Array(new SharedArrayBuffer(16))
+  // Shared with the worker: when it last committed or was given a job (wall ms), the longest it went without, and how often it has.
+  private readonly progress = new Float64Array(new SharedArrayBuffer(24))
   private readonly stallMs: number
   private stalled = false
   private watch: ReturnType<typeof setTimeout> | null = null
@@ -865,6 +865,11 @@ export class DeletionWorker {
   /** The longest the worker has gone without committing while it had work, since it started (measurements). */
   get longestQuietMs(): number {
     return this.progress[1]!
+  }
+
+  /** How many transactions the worker has committed (measurements). */
+  get commits(): number {
+    return this.progress[2]!
   }
 
   /** Called with true when the worker takes over checkpointing, false when capture must checkpoint again. */
