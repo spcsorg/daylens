@@ -1,7 +1,7 @@
 // What Chat says about a lookup, an agent session and an answer that didn't come.
 import type { ChatHarness, ChatSource, Exchange, Harness, Lookup } from '../../../../shared/chat.ts'
 import type { AgentStatus } from '../../../../shared/agents.ts'
-import { addDays, clock, dateKey, dayMonth, parseKey } from '../../lib/format.ts'
+import { addDays, clock, dateKey, dayMonth, parseKey, shortDay, weekStart } from '../../lib/format.ts'
 
 export const NAME: Record<Harness, string> = { claude: 'Claude Code', codex: 'Codex' }
 export const INSTALL: Record<Harness, string> = { claude: 'https://code.claude.com/docs/en/setup', codex: 'https://learn.chatgpt.com/docs/codex/cli' }
@@ -53,10 +53,26 @@ export const workedFor = (ms: number | null) => (ms !== null && ms >= 3000 ? `Wo
 
 export const seconds = (ms: number) => (ms < 60_000 ? `${Math.max(1, Math.round(ms / 1000))}s` : `${Math.floor(ms / 60_000)}m ${Math.round((ms % 60_000) / 1000)}s`)
 
-/** "Fri 19, 3:12 PM", or the time alone today. */
+const thisWeek = (key: string) => weekStart(key) === weekStart(dateKey(new Date()))
+
+/** "4 Feb", with its year when that isn't this one. */
+function shortDate(key: string): string {
+  const today = dateKey(new Date())
+  const [d, month] = dayMonth(key).split(' ') as [string, string]
+  return `${d} ${month.slice(0, 3)}${key.slice(0, 4) === today.slice(0, 4) ? '' : ` ${key.slice(0, 4)}`}`
+}
+
+/** "Fri 19, 3:12 PM" or "4 Feb, 3:12 PM", or the time alone today. */
 export function when(ms: number): string {
-  const d = new Date(ms)
-  return dateKey(d) === dateKey(new Date()) ? clock(ms) : `${DAYS[d.getDay()]!.slice(0, 3)} ${d.getDate()}, ${clock(ms)}`
+  const key = dateKey(new Date(ms))
+  return key === dateKey(new Date()) ? clock(ms) : `${thisWeek(key) ? shortDay(key) : shortDate(key)}, ${clock(ms)}`
+}
+
+/** The days a total covers: "Today", "Mon 15 – Fri 19" or "4 Feb – 19 Mar". */
+export function dates(from: string, to: string): string {
+  if (from === to && to === dateKey(new Date())) return 'Today'
+  const say = thisWeek(from) && thisWeek(to) ? shortDay : shortDate
+  return from === to ? say(to) : `${say(from)} – ${say(to)}`
 }
 
 /** The chats of a day whose title another has too, which then show their time to be told apart. */

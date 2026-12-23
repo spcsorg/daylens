@@ -13,9 +13,10 @@ import { SessionCard } from './Agents.tsx'
 import { Fix } from './ChooseAi.tsx'
 import { ChatIcon, Logo } from './icons.tsx'
 import { PageCard } from './PageCard.tsx'
+import { TimeCard, type TimeSource } from './TimeCard.tsx'
 import { Rows } from './Rows.tsx'
 import { firstOf, retry, set, unwait, useChat, type Live } from './store.ts'
-import { answeredBy, harnessOf, inTurn, NAME, needsYou, problem, seconds, sourceTitle, steps, when, workedFor } from './words.ts'
+import { answeredBy, dates, harnessOf, inTurn, NAME, needsYou, problem, seconds, sourceTitle, steps, when, workedFor } from './words.ts'
 
 export function Thread({ onOpenHour }: { onOpenHour: (start: number) => void }) {
   const { chat, exchanges, live, next } = useChat()
@@ -123,7 +124,8 @@ export function Thread({ onOpenHour }: { onOpenHour: (start: number) => void }) 
 function Turn({ x, live, last, onOpenHour }: { x: Exchange; live: Live | undefined; last: boolean; onOpenHour: (start: number) => void }) {
   const text = live?.text ?? x.answer ?? ''
   const sources = live?.sources ?? x.sources
-  const open = useOpen(onOpenHour)
+  const [time, setTime] = useState<TimeSource | null>(null)
+  const open = useOpen(onOpenHour, setTime)
   const carded = (s: ChatSource) => s.kind === 'agent' && needsYou(s.status)
   const sessions = x.state === 'answered' ? sources.filter(carded) : []
   // Only what is written while it is on screen moves: coming back to an answer finds it there.
@@ -147,6 +149,7 @@ function Turn({ x, live, last, onOpenHour }: { x: Exchange; live: Live | undefin
       {x.state === 'answered' && <Commits id={x.id} />}
       {x.state !== 'answering' && <Sources sources={sources} shownAbove={x.state === 'answered' ? carded : null} onOpen={open} />}
       <Ending x={x} last={last} />
+      {time && <TimeCard id={x.id} s={time} onClose={() => setTime(null)} />}
     </article>
   )
 }
@@ -234,7 +237,7 @@ const Answer = memo(function Answer({ text, sources, fresh, due, onOpen }: { tex
   )
 })
 
-function useOpen(onOpenHour: (start: number) => void) {
+function useOpen(onOpenHour: (start: number) => void, onTime: (s: TimeSource) => void) {
   const toast = useToast()
   const hour = useRef(onOpenHour)
   hour.current = onOpenHour
@@ -242,17 +245,19 @@ function useOpen(onOpenHour: (start: number) => void) {
   return useCallback(async (s: ChatSource) => {
     const onOpenHour = hour.current
     if (s.kind === 'hour') return onOpenHour(s.hour_start_ms)
+    if (s.kind === 'time') return onTime(s)
     if (s.kind === 'agent') return set({ tab: 'agents', agent: s.session_id })
     // A window's app is gone from the record's names only if it was deleted since; the hour it was in still opens.
     if (s.kind !== 'page' && !s.app_id) return s.at_ms === null ? undefined : onOpenHour(new Date(s.at_ms).setMinutes(0, 0, 0))
     const said = await openThing(s.kind === 'page' ? { url: s.url, app_id: '', app_name: '', title: s.title } : { url: null, app_id: s.app_id!, app_name: s.app ?? 'the app', title: s.title })
     if (said) toast(said)
-  }, [toast])
+  }, [toast, onTime])
 }
 
 function SourceIcon({ s }: { s: ChatSource }) {
   if (s.kind === 'agent') return <Logo of={harnessOf(s.agent)} />
   if (s.kind === 'hour') return <Icon name="calendar" />
+  if (s.kind === 'time') return s.site ? <SiteIcon site={s.site} size={18} /> : <AppIcon id={s.app_id} name={s.title} size={18} />
   if (s.kind === 'page') return <SiteIcon site={URL.parse(s.url)?.hostname.replace(/^www\./, '') ?? s.title} size={18} />
   return <AppIcon id={s.app_id} name={s.app ?? s.title} size={18} />
 }
@@ -288,13 +293,13 @@ function Sources({ sources, shownAbove, onOpen }: { sources: ChatSource[]; shown
       label="Sources"
       most={3}
       rows={listed.map(({ s, n }) => {
-        const at = s.kind === 'hour' ? s.hour_start_ms : s.at_ms
+        const at = s.kind === 'time' ? dates(s.from, s.to) : s.kind === 'hour' ? when(s.hour_start_ms) : s.at_ms && when(s.at_ms)
         return (
           <button type="button" onClick={() => onOpen(s)}>
             <span className="chat-source-n">{n}</span>
             <SourceIcon s={s} />
             <span className="chat-source-title">{sourceTitle(s)}</span>
-            {at !== null && <span className="chat-source-at">{when(at)}</span>}
+            {at && <span className="chat-source-at">{at}</span>}
           </button>
         )
       })}

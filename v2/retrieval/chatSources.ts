@@ -2,6 +2,7 @@
 // into the thing it came from, so a link always comes from the record and never from what the AI or a page wrote.
 import type { ChatSource } from '../app/shared/chat.ts'
 import { label } from '../app/reader/sessions.ts'
+import { siteTitle } from '../app/shared/siteTitle.ts'
 import { projectName } from '../capture/agents/project.ts'
 import type { AgentStatus } from './agentStatus.ts'
 
@@ -13,7 +14,9 @@ export const NUMBERS = /\s*\[\d+(?:\s*,\s*\d+)*\]/g
 
 type AppId = (name: string) => string | null
 
-function sourceOf(o: Record<string, unknown>, appId: AppId): ChatSource | null {
+type Dates = { from: string; to: string }
+
+function sourceOf(o: Record<string, unknown>, appId: AppId, dates: Dates | null): ChatSource | null {
   const site = text(o.url) && URL.parse(String(o.url))?.hostname.replace(/^www\./, '')
   // A page as the screens show it, without its site's name on the end. A window keeps its whole title, which its file is found by.
   const title = text(o.title) && (site ? label({ title: String(o.title), site: site || null, app_name: text(o.app) ?? '' }) : String(o.title))
@@ -26,6 +29,11 @@ function sourceOf(o: Record<string, unknown>, appId: AppId): ChatSource | null {
     }
   }
   if (text(o.url)) return { kind: 'page', title: title ?? String(o.url), url: String(o.url), at_ms }
+  // An app's or a site's row in a count of the time over some days.
+  if (dates && 'minutes' in o && (text(o.app_id) || text(o.site))) {
+    const site = text(o.site)
+    return { kind: 'time', title: site ? siteTitle(site) : String(o.name), app_id: text(o.app_id), site, ...dates }
+  }
   const app = text(o.app)
   const seen = { app, app_id: app && appId(app), at_ms }
   const file = text(o.file) ?? (o.kind === 'file' ? title : null)
@@ -50,14 +58,15 @@ export class Sources {
   }
 
   /** The same result with an id in `cite` on everything in it that opens; the same thing keeps its id. */
-  mark(value: unknown): unknown {
-    if (Array.isArray(value)) return value.map((v) => this.mark(v))
+  mark(value: unknown, dates: Dates | null = null): unknown {
+    if (Array.isArray(value)) return value.map((v) => this.mark(v, dates))
     if (typeof value !== 'object' || value === null) return value
     const o = value as Record<string, unknown>
-    const source = sourceOf(o, this.appId)
-    const marked = Object.fromEntries(Object.entries(o).filter(([k]) => k !== 'open').map(([k, v]) => [k, this.mark(v)]))
+    if (typeof o.from === 'string' && typeof o.to === 'string') dates = { from: o.from, to: o.to }
+    const source = sourceOf(o, this.appId, dates)
+    const marked = Object.fromEntries(Object.entries(o).filter(([k]) => k !== 'open').map(([k, v]) => [k, this.mark(v, dates)]))
     if (!source) return marked
-    const key = source.kind === 'page' ? source.url : source.kind === 'hour' ? `h${source.hour_start_ms}` : source.kind === 'agent' ? source.session_id : `${source.kind} ${source.app} ${source.title}`
+    const key = source.kind === 'page' ? source.url : source.kind === 'hour' ? `h${source.hour_start_ms}` : source.kind === 'agent' ? source.session_id : source.kind === 'time' ? `t${source.site ?? source.app_id} ${source.from} ${source.to}` : `${source.kind} ${source.app} ${source.title}`
     let entry = this.found.get(key)
     if (!entry) {
       this.found.set(key, (entry = { id: `s${this.found.size + 1}`, source }))

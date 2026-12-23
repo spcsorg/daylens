@@ -522,6 +522,7 @@ export const READ_TOOLS: readonly ReadTool[] = [
         const spans = sr.spans(from, Math.min(to, sr.now()))
         return { spans, all: appsView(sr, first, days, spans) }
       })
+      const covers = { from: first, to: localDay(to - 1) }
       if (args.app === undefined) {
         for (const a of all.apps) shown.app(a.id)
         const sites = new Map<string, number>()
@@ -530,6 +531,7 @@ export const READ_TOOLS: readonly ReadTool[] = [
         for (const [site] of top) shown.site(site)
         shown.logged(ctx, mark, 'get_apps', from, to)
         return {
+          ...covers,
           total_minutes: minutes(all.total_ms),
           apps: all.apps.filter((a) => a.ms >= 30_000).map((a) => ({ app_id: a.id, name: a.name, minutes: minutes(a.ms) })),
           sites: top.map(([site, ms]) => ({ site, minutes: minutes(ms) })),
@@ -547,6 +549,7 @@ export const READ_TOOLS: readonly ReadTool[] = [
       })
       shown.logged(ctx, mark, 'get_apps', from, to)
       return {
+        ...covers,
         app: { app_id: d.app.id, name: d.app.name, minutes: minutes(d.app.ms) },
         ...perDay(d.per_day),
         hours: d.hours.map((h) => localIso(h.start_ms)),

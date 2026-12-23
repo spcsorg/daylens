@@ -195,6 +195,31 @@ test('Report opens an email with nothing of theirs in it, and always gives the a
 })
 
 for (const appearance of ['light', 'dark'] as const)
+  test(`a total opens the time it counts, over the same days (${appearance})`, async ({}, info) => {
+    const d = await chatting(appearance)
+    try {
+      await ask(d, 'How long was I in my browser altogether?')
+      const sources = main(d).getByRole('list', { name: 'Sources' })
+      await expect(sources).toContainText('Google Chrome')
+      await expect(sources).toContainText('Google Docs')
+      await expect(main(d).getByRole('button', { name: 'Retry', exact: true })).toBeVisible()
+      await d.window.screenshot({ path: info.outputPath(`chat-total-${appearance}.png`), animations: 'disabled' })
+      const said = Number(/spent (\d+) minutes/.exec(await main(d).locator('.chat-answer').innerText())![1])
+      await sources.getByRole('button', { name: /Google Chrome/ }).click()
+      const time = d.window.getByRole('dialog', { name: 'Google Chrome' })
+      await expect(time.locator('.pg-total strong')).toHaveText(`${Math.floor(said / 60)}h ${said % 60}m`)
+      await expect(time.getByRole('heading', { name: 'Google Chrome, by day' })).toBeVisible()
+      await expect(time.getByRole('button', { name: 'Close' })).toBeFocused()
+      await time.screenshot({ path: info.outputPath(`chat-total-open-${appearance}.png`), animations: 'disabled' })
+      await d.window.keyboard.press('Escape')
+      await expect(time).toHaveCount(0)
+      expect(takeErrors(d)).toEqual([])
+    } finally {
+      await close(d)
+    }
+  })
+
+for (const appearance of ['light', 'dark'] as const)
   test(`asked to visualize something, the answer has a page that opens, saves and stands on its own (${appearance})`, async ({}, info) => {
     const d = await chatting(appearance)
     const files = await d.app.evaluateHandle(({ dialog, shell }, saveAt) => {

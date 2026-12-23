@@ -75,6 +75,8 @@ export class ChatHost {
         return this.commits(q.exchange_id)
       case 'chat_page':
         return this.chats.page(q.exchange_id)
+      case 'chat_time':
+        return this.chats.time(q.exchange_id, q.of)
       case 'chat_delete':
         this.chats.delete(q.chat_id)
         return null

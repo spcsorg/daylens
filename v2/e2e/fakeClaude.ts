@@ -52,6 +52,13 @@ lines.on('line', async (l) => {
     await say('Writing took the most of it.')
     return send({ type: 'result', subtype: 'success', result: 'Writing took the most of it.', usage: { input_tokens: 5, output_tokens: 4 }, modelUsage: { 'm-opus': {} } })
   }
+  if (asked.includes('altogether')) {
+    const got = JSON.parse((await call('get_apps', {})).mcp_response.result.content[0].text)
+    const docs = got.sites.find((s) => s.site === 'docs.google.com')
+    const text = 'You spent ' + got.apps[0].minutes + ' minutes in ' + got.apps[0].name + ' [' + got.apps[0].cite + '], and ' + docs.minutes + ' of them on documents [' + docs.cite + '].'
+    await say(text)
+    return send({ type: 'result', subtype: 'success', result: text, usage: { input_tokens: 5, output_tokens: 4 }, modelUsage: { 'm-opus': {} } })
+  }
   if (asked.includes('slowly')) return say('You worked on the spring ')
   const cite = (title) => new RegExp('"cite":"(s\\\\d+)","kind":"\\\\w+","title":"[^"]*' + title).exec(asked)?.[1]
   const every = [...new Set(asked.match(/(?<="cite":")s\\d+/g))].map((id) => '[' + id + ']').join('')

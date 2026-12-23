@@ -2,13 +2,14 @@ import assert from 'node:assert/strict'
 import path from 'node:path'
 import { test } from 'node:test'
 import { setImmediate as tick } from 'node:timers/promises'
-import type { ChatEvent, Exchange, Pick } from '../../app/shared/chat.ts'
+import type { ChatEvent, ChatSource, Exchange, Pick } from '../../app/shared/chat.ts'
 import { DB_FILE } from '../../capture/store.ts'
 import { AssistantStore } from '../../retrieval/assistantStore.ts'
 import { Sources } from '../../retrieval/chatSources.ts'
 import { openings, type Opening } from '../../retrieval/chatOpening.ts'
 import { Chats, type Outcome, type Turn } from '../../retrieval/chat.ts'
 import { Reader } from '../../retrieval/reader.ts'
+import { app, focus, line } from '../support/lines.ts'
 import { diskContains, HOUR, MIN, rig, T0 } from '../storage/support.ts'
 import { day } from './support.ts'
 
@@ -140,6 +141,48 @@ test('a question that asks for something to look at starts with what there is to
   for (const q of ['Did I build the landing page on Tuesday?', 'When did I last work on the Grafana dashboard?', 'What did I do in the HTML email today?', 'Did I write the design document?', 'When did I last open the org chart?'])
     assert.ok(!asks(q).some(([tool]) => tool === 'get_apps'), q)
   assert.deepEqual(asks('How long did the report take today?'), [['get_day', { date: '2026-10-16' }]], 'a report worked on is no page to make')
+})
+
+test('a chat is named for its first real question', async () => {
+  const s = setup()
+  s.answers(() => said('Hello.'))
+  const titles = () => s.chats.list().flatMap((d) => d.chats.map((c) => c.title))
+  const { chat_id } = await s.ask('Hi 👋🏽')
+  assert.deepEqual(titles(), ['Hi 👋🏽'], 'until there is one')
+  await s.ask('Good morning Claude! 👋 How are you?', chat_id)
+  await s.ask('How long did the memo take?', chat_id)
+  await s.ask('And yesterday?', chat_id)
+  assert.deepEqual(titles(), ['How long did the memo take?'])
+  await s.ask('Hi, what did I do this morning?')
+  assert.equal(titles()[0], 'Hi, what did I do this morning?')
+  await s.close()
+})
+
+test('a total cites the time on its app or site over the same days, and opens to the same count', async () => {
+  const s = setup()
+  s.answers((t) => {
+    const got = JSON.parse(t.lookup('get_apps', { from: DATE, to: DATE })) as { apps: { cite: string; name: string; minutes: number }[]; sites: { cite: string; site: string; minutes: number }[] }
+    const doc = got.sites.find((x) => x.site === 'docs.example.com')!
+    return said(`You spent ${got.apps[0]!.minutes} minutes in ${got.apps[0]!.name} [${got.apps[0]!.cite}] and ${doc.minutes} on the documents [${doc.cite}].`)
+  })
+  const x = await s.ask('How long was I in each?')
+  assert.equal(x.answer, 'You spent 20 minutes in Editor [1] and 10 on the documents [2].')
+  const [editor, docs] = x.sources
+  assert.deepEqual(x.sources, [
+    { kind: 'time', title: 'Editor', app_id: 'com.example.editor', site: null, from: DATE, to: DATE },
+    { kind: 'time', title: 'docs.example.com', app_id: null, site: 'docs.example.com', from: DATE, to: DATE },
+  ])
+  const total = (of: ChatSource) => (of.kind === 'time' ? s.chats.time(x.id, of)!.blocks : []).flatMap((b) => (b.show === 'total' ? [Math.round(b.ms / 60_000)] : []))
+  assert.deepEqual([total(editor!), total(docs!)], [[20], [10]])
+  // What they do after asking is no part of the answer.
+  const later = s.r.clock.t + 10 * MIN
+  s.r.feed(line('session', { state: 'unlocked', snapshot: false }, later))
+  for (let m = 0; m <= 5; m++) s.r.feed(focus(app('com.example.editor', { name: 'Editor' }), 'Notes - Editor', later + m * MIN))
+  s.r.store.flush()
+  s.r.clock.t = later + HOUR
+  assert.deepEqual(total(editor!), [20])
+  assert.equal(s.chats.time(x.id, { app_id: 'com.example.gone', site: null, from: DATE, to: DATE }), null)
+  await s.close()
 })
 
 test('a page an answer made is drawn from the record each time, and a follow-up is told what was on it', async () => {

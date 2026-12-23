@@ -22,14 +22,18 @@ export function Page({ page }: { page: PageView }) {
           {page.without.length > 0 && ` · Without ${page.without.join(', ')}`}
         </p>
       </header>
-      {page.blocks.map((b, i) => (
-        <section key={i}>
-          {'title' in b && b.title && <h2>{b.title}</h2>}
-          <Block b={b} />
-        </section>
-      ))}
+      <Blocks blocks={page.blocks} />
     </article>
   )
+}
+
+export function Blocks({ blocks }: { blocks: PageBlock[] }) {
+  return blocks.map((b, i) => (
+    <section key={i}>
+      {'title' in b && b.title && <h2>{b.title}</h2>}
+      <Block b={b} />
+    </section>
+  ))
 }
 
 function Block({ b }: { b: PageBlock }) {

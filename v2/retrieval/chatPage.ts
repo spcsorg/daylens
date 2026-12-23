@@ -22,7 +22,7 @@ export const PAGE_TOOL: ReadTool = {
     'Makes a page of charts and words from the person’s record, shown under your answer, where they can open it in a browser or save it as an HTML file. You choose what it shows and in what order; Daylens counts and draws it.',
     'from and to are local dates; leave them out for the whole record. Each block is one of these.',
     'total: all the time, and the days it is spread over. groups: how the time splits between two to six groups you name, each a list of apps and sites; every moment counts once, a site before the app it was open in, and the rest is shown as everything else; as is bar, pie or columns (how the split changed over time). apps: the longest apps, with a browser’s time under the sites it went to; sites: the longest sites; things: the longest pages, files and windows; for these three, as is bars or pie. over_time: the time on each day, week or month, as columns or a line. hours_of_day: when in the week it happens. text: a short paragraph of yours.',
-    'app or site narrows apps, sites, things, over_time and hours_of_day to one of them. without leaves apps and sites out of the whole page. title is a block’s heading: say what it is about in a few words.',
+    'app or site narrows total, apps, sites, things, over_time and hours_of_day to one of them. without leaves apps and sites out of the whole page. title is a block’s heading: say what it is about in a few words.',
     'Make one page for an answer, with everything on it. Never write an amount of time or a share in any text: Daylens fills in every number. Design it for the question: where time goes is groups, then what is behind them; a change is groups as columns; a habit is hours_of_day and over_time; one app or site is its total, over_time and things. Two to five blocks are plenty, with a sentence of text only where it adds something.',
     'It gives back the numbers it shows, and any app or site it could not find.',
   ].join(' '),
@@ -162,14 +162,16 @@ export function pageOf(args: Record<string, unknown>, sr: ScreenReader, until: n
     if (!show) throw new ToolInputError(`show must be one of ${SHOWS.join(', ')}`)
     const heading = b.title === undefined ? null : words(b.title, 'a block’s title', 80)
     if (show === 'text') return { show, title: heading, text: words(b.text, 'text', 600) }
-    if (show === 'total' || show === 'groups') for (const x of spans) counted.add(x)
-    if (show === 'total') return { show, ms: time(spans), days: spread(spans, columns(from, end, 'day').starts).filter((ms) => ms > 0).length }
-    if (show === 'groups') return grouped(b.groups, b.as, heading ?? 'Where the time went')
+    if (show === 'groups') {
+      for (const x of spans) counted.add(x)
+      return grouped(b.groups, b.as, heading ?? 'Where the time went')
+    }
     const app = plainApp(b.app)
     const site = plainSite(b.site)
     const about = (site ? onSite(spans, site) : spans).filter((x) => !app || isApp(x, app))
     if (about.length === 0) throw new ToolInputError(`nothing was recorded for ${String(b.site ?? b.app)} in that time`)
     for (const x of about) counted.add(x)
+    if (show === 'total') return { show, ms: time(about), days: spread(about, columns(from, end, 'day').starts).filter((ms) => ms > 0).length }
     const called = siteTitle(about[0]!.site ?? '')
     const named = site ? (called.toLowerCase() === site ? called : siteTitle(site)) : app ? about[0]!.app_name : null
     if (show === 'over_time') {
