@@ -191,9 +191,10 @@ test('keep paths, revisions and ordinary prose searchable while hiding credentia
   const keep = [
     '/workspace/garden/garden-planner-app', 'feature/week-calendar-project-colours',
     '52a2fa764b743451a76b8c23712b30def094e024', 'edd8a837-6216-4c49-a034-0248f867298d',
-    'the token: we decided to use one per device', 'basic plan', 'release-candidate-with-a-long-name',
+    'the token: we decided to use one per device', 'basic plan', 'Ship the basic functionality first',
+    'basic understanding', 'Basic authentication', 'bearer bonds', 'the secret: keep it short', 'authorization: only admins', 'release-candidate-with-a-long-name',
   ]
-  const hide = ['password: hidden', 'token=hidden', 'token: hidden-1234', 'Bearer hidden', 'ghp_hidden123456', 'sk-proj-hidden123456', 'secret: "hidden phrase"']
+  const hide = ['password: hidden', 'token=hidden', 'token: hidden-1234', 'Bearer hidden', 'Authorization: Basic hidden', 'Basic hiddenB3cmQ=', 'Bearer hidden-456', 'secret: hidden-value', 'ghp_hidden123456', 'sk-proj-hidden123456', 'secret: "hidden phrase"']
   for (const text of hide) assert.doesNotMatch(mask(text), /hidden/)
   for (const text of keep) assert.equal(mask(text), text)
   const s = setup(t)
@@ -348,4 +349,50 @@ test('when time runs out, only complete dates count and the next search resumes 
   const rest = await s.run({ ...args, cursor: page.next_cursor })
   assert.equal(rest.next_cursor, undefined)
   assert.match(JSON.stringify(rest.sessions), /First estimate/)
+})
+
+test('only the person’s blocks survive IDE context, reminders and pasted text', async (t) => {
+  const s = setup(t)
+  const c = claudeCtx()
+  const block = (text: string) => ({ type: 'text', text })
+  s.add(c.session, [
+    claude.prompt(c, sec(1), [block('<ide_opened_file>decoy</ide_opened_file>'), block('Choose gold'), block('<system-reminder>decoy</system-reminder>')]),
+    claude.assistant(c, sec(2), 'end_turn', { text: 'Done' }),
+    claude.prompt(c, sec(3), [block('Keep <pasted_content id="9">decoy</pasted_content>gold'), block('<ide_selection>decoy</ide_selection>')]),
+  ])
+  const x = codexCtx()
+  s.add(x.id, [codex.meta(x, sec(0)), codex.started(sec(1), 'turn', 'composer'),
+    codex.userItem(sec(2), '# Context from my IDE setup:\ndecoy\n## My request for Codex:\nChoose plum', ['user.text']),
+    codex.userEvent(sec(3), '# Browser comments\ndecoy\n## My request for Codex:\nKeep plum'),
+    codex.userItem(sec(4), '# Response annotations\ndecoy', ['user.text']),
+    codex.userItem(sec(5), 'Try <pasted_content>decoy</pasted_content>lime', ['user.text']),
+    codex.complete(sec(6), 'turn', sec(1))], 1)
+  await s.capture()
+  for (const [id, expected] of [[c.session, ['Choose gold', 'Keep gold']], [x.id, ['Choose plum', 'Keep plum', 'Try lime']]] as const) {
+    assert.deepEqual((await s.read(id)).sessions[0]?.messages.filter(m => m.role === 'user').map(m => m.text), expected)
+  }
+  assert.equal((await s.run({ query: 'decoy' })).sessions.length, 0)
+  assert.equal((await s.run({ query: 'keep gold' })).sessions[0]?.session_id, c.session)
+})
+
+test('slash commands keep their arguments and the note explains missing question answers', async (t) => {
+  const s = setup(t)
+  const c = claudeCtx()
+  s.add(c.session, [
+    claude.prompt(c, sec(1), '<command-message>plan</command-message>\n<command-name>/plan</command-name>\n<command-args>Choose vendor Maple</command-args>', { origin: null }),
+    claude.assistant(c, sec(2), 'end_turn', { text: 'Done' }),
+  ])
+  await s.capture()
+  const hit = await s.run({ query: 'vendor' })
+  assert.equal(hit.sessions[0]?.messages[0]?.text, 'Choose vendor Maple')
+  assert.match(hit.note, /answers to .*questions/i)
+})
+
+test('Codex opening prompt can precede the rounded start by less than a second', async (t) => {
+  const s = setup(t)
+  const x = codexCtx()
+  s.add(x.id, [codex.meta(x, sec(0)), codex.started(sec(1) + 700, 'one', 'composer', sec(2)),
+    codex.userItem(sec(1) + 720, 'Use gold', ['user.text']), codex.assistant(sec(3), 'OK'), codex.complete(sec(4), 'one', sec(2))], 1)
+  await s.capture()
+  assert.equal((await s.run({ query: 'gold' })).sessions[0]?.session_id, x.id)
 })

@@ -1,7 +1,7 @@
 // Decode conversation text only while Chat is asking. The capture parsers identify the turn and who spoke.
 import { isAscii } from 'node:buffer'
-import { ClaudeParser } from '../capture/agents/claude.ts'
-import { CodexParser, looksInjected } from '../capture/agents/codex.ts'
+import { ClaudeParser, isInjected } from '../capture/agents/claude.ts'
+import { ANSWER, CodexParser, looksInjected, userWrapper } from '../capture/agents/codex.ts'
 import { readAppended, readCompressed, type LineSink, type Sink } from '../capture/agents/tail.ts'
 import { parseTime, type Agent } from '../capture/agents/types.ts'
 
@@ -22,16 +22,29 @@ type Say = (turn: string, at: number, role: Role, text: string, typed: number) =
 export function mask(text: string): string {
   return text
     .replace(/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g, '[redacted]')
-    .replace(/\b(?:bearer\s+[\w.+/~=-]+|basic\s+[a-z0-9+/]{8,}={0,2})/gi, '[redacted]')
-    .replace(/\b[\w-]{0,64}(?:api[ _-]?key|token(?!:\s+[a-z]{1,4} [a-z])|password|passwd|secret|authorization|access[ _-]?key|private[ _-]?key)["']?\s*[:=]\s*(?:"[^"\n]*"|'[^'\n]*'|[^\s,;]+)/gi, '[redacted]')
+    .replace(/\bauthorization["']?\s*[:=]\s*(?:basic|bearer)\s+[\w.+/~=-]+/gi, '[redacted]')
+    .replace(/\bbearer\s+(?!bonds?(?:\s|[.,!?]|$))[\w.+/~=-]+/gi, '[redacted]')
+    .replace(/\bbasic\s+([a-z0-9+/]{6,}={0,2})/gi, (all, value: string) =>
+      /[+/=0-9]/.test(value) || Buffer.from(value, 'base64').includes(58) ? '[redacted]' : all)
+    .replace(/\b[\w-]{0,64}(?:api[ _-]?key|(?:token|secret|authorization)(?!:\s+(?:we|you|they|it|keep|only|the|a|an) [a-z])|password|passwd|access[ _-]?key|private[ _-]?key)["']?\s*[:=]\s*(?:"[^"\n]*"|'[^'\n]*'|[^\s,;]+)/gi, '[redacted]')
     .replace(/\b(?:sk[-_]|pk_(?:live|test)_|gh[pousr]_|github_pat_|xox[baprs]-|AIza|AKIA|ASIA|npm_|glpat-|eyJ)[\w./+=-]{6,}/g, '[redacted]')
     .replace(/:\/\/[^\s/@]+:[^\s/@]+@/g, '://[redacted]@')
 }
 
-function words(content: unknown): string {
-  if (typeof content === 'string') return content
+function withoutPastes(text: string): string {
+  return text.replace(/<pasted_content\b[^>]*>[\s\S]*?(?:<\/pasted_content>|$)/gi, '')
+}
+
+function claudeInput(text: string): string {
+  const clean = withoutPastes(text).trim()
+  if (/^<command-(?:message|name)>/.test(clean)) return /<command-args>([\s\S]*?)<\/command-args>/.exec(clean)?.[1]?.trim() ?? ''
+  return isInjected(clean) || /^<(?:ide_opened_file|ide_selection|local-command-|command-|bash-)/.test(clean) ? '' : clean
+}
+
+function words(content: unknown, input?: (text: string) => string): string {
+  if (typeof content === 'string') return input ? input(content) : content
   if (!Array.isArray(content)) return ''
-  return content.filter((c) => ['text', 'Text', 'input_text', 'output_text'].includes(c?.type) && typeof c.text === 'string').map((c) => c.text).join('\n')
+  return content.filter((c) => ['text', 'Text', 'input_text', 'output_text'].includes(c?.type) && typeof c.text === 'string').map((c) => input ? input(c.text) : c.text).filter(Boolean).join('\n')
 }
 
 // A newline can also be the join between two text blocks. Verify the whole phrase after parsing.
@@ -46,8 +59,8 @@ export function phraseFilter(query: string) {
     const head = line.subarray(0, 512)
     if (head.includes('"type":"tool_result"') || head.includes('"payload":{"type":"function_call') || head.includes('"payload":{"type":"custom_tool_call')) return false
     if ((head.includes('"type":"image"') || head.includes('"type":"input_image"') || head.includes('"type":"tool_use"')) && !line.includes('"text"')) return false
-    // These escapes can spell a character literally present in the query.
-    if (line.includes('\\u') || line.includes('\\/')) return true
+    // Escapes can change the spelling and stripping a paste can join two parts of a phrase.
+    if (line.includes('\\u') || line.includes('\\/') || line.includes('<pasted_content')) return true
     if (!isAscii(line) && (!ascii || line.includes('K') || line.includes('İ'))) return line.toString('utf8').toLowerCase().includes(phrase)
     if (!ascii) return false
     // Horspool search with ASCII case folding, without allocating a lowercase copy of each record.
@@ -89,10 +102,10 @@ export async function readLog(file: LogFile, say: Say, signal: AbortSignal, poss
         last = null
       } else if (r.t === 'end' && !claude) turn = null
     }
-    if (!turn || !decode) return
+    if (!decode || (!turn && !claude)) return
     const user = records.find((r) => r.t === 'user')
     if (claude) {
-      if (!user && !head.includes('"assistant"')) return
+      if (!user && !head.includes('"assistant"') && !head.includes('<command-')) return
     } else if (!/"type"\s*:\s*"(?:message|user_message|agent_message|UserMessage|AgentMessage)"/.test(head)) return
     const line = lineText()
     if (!line) return
@@ -106,16 +119,22 @@ export async function readLog(file: LogFile, say: Say, signal: AbortSignal, poss
     if (at === null) return
     if (claude) {
       if (o.sessionId !== file.session_id || o.isSidechain || o.isMeta || o.isCompactSummary || o.isApiErrorMessage || o.toolUseResult !== undefined) return
+      // In older logs a slash command opens its turn only when the reply arrives.
+      if (o.type === 'user' && !o.origin && typeof o.uuid === 'string' && /^\s*<command-(message|name)>/.test(words(o.message?.content))) {
+        say(o.uuid, at, 'user', words(o.message.content, claudeInput), user?.at ?? at)
+        return
+      }
+      if (!turn) return
       if (o.type === 'assistant' && o.message?.role === 'assistant') {
         say(turn, at, 'assistant', words(o.message.content), at)
       } else if (user && ['prompt', 'steer', 'queued', 'suggestion'].includes(user.act)) {
-        const text = o.type === 'attachment' ? o.attachment?.prompt : words(o.message?.content)
-        if (typeof text === 'string' && !/^\s*<(?:local-command|bash-|command-|system-reminder|task-notification)/.test(text)) say(turn, at, 'user', text, user.at)
+        const content = o.type === 'attachment' ? o.attachment?.prompt : o.message?.content
+        say(turn, at, 'user', words(content, claudeInput), user.at)
       }
       return
     }
     const p = o.payload
-    if (!p) return
+    if (!turn || !p) return
     let role: Role
     let text: string
     let typed = at
@@ -141,8 +160,10 @@ export async function readLog(file: LogFile, say: Say, signal: AbortSignal, poss
       if (role === 'user' && !user) return
     } else return
     if (role === 'user') {
-      if (/^\s*# Files (?:pasted|mentioned) by the user/.test(text)) text = text.split(/^## My request for Codex:\s*/m)[1] ?? ''
-      text = text.replace(/<pasted_content\b[^>]*>[\s\S]*?(?:<\/pasted_content>|$)/gi, '')
+      const clean = withoutPastes(text).trimStart()
+      if (clean.startsWith(ANSWER)) return
+      const request = /^## My request for Codex:\s*/m.exec(clean)
+      text = request ? clean.slice(request.index + request[0].length) : clean.startsWith('#') && userWrapper(clean) ? '' : clean
     }
     // Desktop and CLI write the same message as an event and a response item, in either order.
     if (last?.role === role && last.text === text && last.kind !== o.type) return
