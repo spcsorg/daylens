@@ -1,5 +1,6 @@
 // What of an hour's words is true of a session, which starts and ends where the work did and not on the hour.
 import { clocks } from '../../engine/validate.ts'
+import { withSiteNames } from '../shared/sites.ts'
 
 // Each asks no more than whether a sentence may be false: one left out costs less than one that isn't so.
 const LENGTH = /\d\s*(?:h|m|hrs?|mins?|secs?)\b|\dh\d|\b(?:hours?|hrs?|minutes?|mins?|seconds)\b|\b(?:all|whole|entire|rest of the) (?:day|morning|afternoon|evening|night|time)\b|\b(?:most|half|much|part|some|the bulk|the rest) (?:of )?(?:the|your|that|this) (?:day|morning|afternoon|evening|night|time)\b/i
@@ -44,14 +45,18 @@ function trimmed(sentence: string): string {
   return new RegExp(String.raw`\d|\brest\b|\b(?:${NUMBERS.join('|')})\b`, 'i').test(s.replace(/\b\d{1,2}:\d\d\b/g, '')) ? sentence : s
 }
 
+// Where every page is says nothing about the work.
+const IN_BROWSER = /,? (?:in|on|using) (?:the|your|a) (?:web )?browser(?=[,.;!?]|$| (?:and|then|with|while|for|before|after)\b)/g
+const NOTHING_LEFT = /^You (?:(?:only|just|also) )?(?:were|spent (?:some |the )?time|worked|stayed)[.!]?$/i
+
 /** The sentences of a summary that hold for [start, end]. None says how long anything took: the card counts that. */
 export function summaryFor(text: string | null, start: number, end: number): string | null {
   const kept: string[] = []
   let gap = false
   // A full stop after a capital or a single letter is an abbreviation's.
-  for (const sentence of (text ?? '').trim().split(/(?<=[\p{Ll}\p{N})”"’'][\p{Ll}\p{N})”"’'][.!?][”"’')]?|M[.!?])\s+(?=[\p{Lu}\p{N}“"‘])/u)) {
-    const s = trimmed(sentence)
-    const holds: boolean = s !== '' && ![LENGTH, RECORD, ABSENT, ANOTHER_DAY].some((x) => x.test(s)) && !outside(s, start, end) && !(gap && LEANS.test(s))
+  for (const sentence of withSiteNames(text ?? '').trim().split(/(?<=[\p{Ll}\p{N})”"’'][\p{Ll}\p{N})”"’'][.!?][”"’')]?|M[.!?])\s+(?=[\p{Lu}\p{N}“"‘])/u)) {
+    const s = trimmed(sentence).replace(IN_BROWSER, '')
+    const holds: boolean = s !== '' && !NOTHING_LEFT.test(s) && ![LENGTH, RECORD, ABSENT, ANOTHER_DAY].some((x) => x.test(s)) && !outside(s, start, end) && !(gap && LEANS.test(s))
     if (holds) kept.push(s)
     gap = !holds
   }
@@ -60,4 +65,4 @@ export function summaryFor(text: string | null, start: number, end: number): str
 
 /** A written title, unless it says how long something took, nobody was there, nothing was recorded, or a time outside [start, end]. */
 export const titleFor = (title: string | null, start: number, end: number): string | null =>
-  title && ![LENGTH, RECORD, ABSENT].some((x) => x.test(title)) && !outside(title, start, end) ? title : null
+  title && ![LENGTH, RECORD, ABSENT].some((x) => x.test(title)) && !outside(title, start, end) ? withSiteNames(title.replace(IN_BROWSER, '')) : null

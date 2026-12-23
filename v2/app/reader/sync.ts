@@ -46,7 +46,7 @@ export class ReaderSync {
       // Read through the same deletion fences as Today. Raw titles stay in this member's reader.
       const hour = readHour(this.reader.db, row.id)
       if (!hour?.summary) continue
-      const spans = this.reader.spans(hour.start_wall_ms, hour.end_wall_ms)
+      const spans = this.reader.recorded(hour.start_wall_ms, hour.end_wall_ms)
       const example = correctionExample(config, hour.summary, spans, Math.max(row.at, hour.end_wall_ms))
       if (example) examples.push(example)
     }
@@ -101,7 +101,7 @@ export class ReaderSync {
         let count = 0
         for (const date of dates) {
           const blocks = this.reader.read(() => {
-            const spans = this.reader.spans(startOf(date), Math.min(this.reader.now(), startOf(date, 1)))
+            const spans = this.reader.recorded(startOf(date), Math.min(this.reader.now(), startOf(date, 1)))
             return daySnapshot(this.reader.day(date, { spans }), config, examples, spans)
           })
           this.queue.replaceDay(date, blocks)

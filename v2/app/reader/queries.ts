@@ -72,6 +72,11 @@ export function hourStarts(from: number, to: number): number[] {
   return out
 }
 
+// How long a page is taken to stay in front after it was opened, when only the browser's history names it.
+const PAGE_HOLDS_MS = 30 * 60_000
+// A link clicked in another app is in the history a moment before its browser comes forward.
+const COMES_FORWARD_MS = 15_000
+
 export class Reader {
   readonly db: Database.Database
   readonly now: () => number
@@ -106,20 +111,65 @@ export class Reader {
   }
 
   /** Focus time in [from, to), clipped to it, with the system's own windows, pending deletions and time the person was away cut out. */
-  spans(from: number, to: number): Span[] {
-    return this.front(from, to, 'app_id IS NOT NULL') as Span[]
+  recorded(from: number, to: number): Span[] {
+    return this.front(from, to, 'app_id IS NOT NULL').map(({ window: _, ...x }) => x as Span)
   }
 
-  private front(from: number, to: number, which: 'app_id IS NOT NULL' | 'app_id IS NULL'): (Omit<Span, 'app_id' | 'app_name'> & { app_id: string | null; app_name: string | null })[] {
+  /**
+   * Focus time as a person reads it: browser time that came with no page is under the page its history says was opened
+   * last in the same window, so a private window's time, or a second window's, is never another page's.
+   */
+  spans(from: number, to: number): Span[] {
+    const near = this.front(from - PAGE_HOLDS_MS, to, 'app_id IS NOT NULL') as (Span & { window: string | null })[]
+    const byApp = Map.groupBy(near, (x) => x.app_id)
+    // The first read of a window can come back before the window is known.
+    for (const xs of byApp.values())
+      for (let i = xs.length - 2; i >= 0; i--) if (xs[i]!.window === null && xs[i + 1]!.s - xs[i]!.e < 2000) xs[i]!.window = xs[i + 1]!.window
+    const opened = new Map<string, VisitRow[]>()
+    const at = new Map<string, number>()
+    const inWindow = (x: { app_id: string; window: string | null }) => `${x.app_id}\u0000${x.window}`
+    for (const v of this.visits(from - PAGE_HOLDS_MS, to)) {
+      const xs = byApp.get(v.app_id) ?? []
+      let i = at.get(v.app_id) ?? 0
+      while (i < xs.length && xs[i]!.e < v.t) i++
+      at.set(v.app_id, i)
+      const x = xs[i]
+      if (!x || x.window === null || x.s > v.t + COMES_FORWARD_MS) continue
+      const mine = opened.get(inWindow(x))
+      if (mine) mine.push(v)
+      else opened.set(inWindow(x), [v])
+    }
+    // Which time was a removed site's went with it, so no other page is given any of the time it was removed from.
+    const removed = this.db.prepare(`SELECT coalesce(from_wall_ms, 0) AS s, min(coalesce(to_wall_ms, created_wall_ms), created_wall_ms) AS e FROM deletions WHERE kind = 'site'`).all() as { s: number; e: number }[]
+    at.clear()
+    return near.flatMap(({ window, ...x }) => {
+      const key = inWindow({ ...x, window })
+      const mine = opened.get(key) ?? []
+      const out: Span[] = []
+      let i = at.get(key) ?? -1
+      for (let s = Math.max(x.s, from); s < x.e; ) {
+        while (i + 1 < mine.length && mine[i + 1]!.t <= s) i++
+        const v = x.url === null ? mine[i] : undefined
+        const page = v && s < v.t + PAGE_HOLDS_MS ? v : null
+        const e = x.url === null ? Math.min(x.e, mine[i + 1]?.t ?? x.e, page ? page.t + PAGE_HOLDS_MS : x.e) : x.e
+        out.push(page && !removed.some((r) => r.s < e && r.e > s) ? { ...x, s, e, title: page.title, url: page.url, site: page.site } : { ...x, s, e })
+        s = e
+      }
+      at.set(key, i)
+      return out
+    })
+  }
+
+  private front(from: number, to: number, which: 'app_id IS NOT NULL' | 'app_id IS NULL'): (Omit<Span, 'app_id' | 'app_name'> & { app_id: string | null; app_name: string | null; window: string | null })[] {
     const cutoff = this.cutoff()
     const lo = cutoff === null ? from : Math.max(from, cutoff)
     if (lo >= to) return []
     const rows = this.db
       .prepare(
-        `SELECT start_wall_ms AS s, end_wall_ms AS e, app_id, app_name, title, title_state, url, site FROM intervals
+        `SELECT start_wall_ms AS s, end_wall_ms AS e, app_id, app_name, title, title_state, url, site, (SELECT window FROM observations WHERE id = obs_id) AS window FROM intervals
          WHERE start_wall_ms >= ? AND start_wall_ms < ? AND end_wall_ms > ? AND ${which} ORDER BY start_wall_ms`,
       )
-      .all(lo - MAX_INTERVAL_MS, to, lo) as { s: number; e: number; app_id: string | null; app_name: string | null; title: string | null; title_state: string | null; url: string | null; site: string | null }[]
+      .all(lo - MAX_INTERVAL_MS, to, lo) as { s: number; e: number; app_id: string | null; app_name: string | null; title: string | null; title_state: string | null; url: string | null; site: string | null; window: string | null }[]
     if (rows.length === 0) return []
     const pending = this.tombstones()
     // A window in front while the screen was locked, the computer asleep or input idle is not time the person spent:
@@ -146,7 +196,7 @@ export class Reader {
       for (let j = k; j < away.length && away[j]!.start < e; j++) parts = cut(parts, away[j]!.start, away[j]!.end)
       for (const [a, b] of parts) {
         if (b <= a) continue
-        out.push({ s: a, e: b, app_id: r.app_id, app_name: r.app_name ?? r.app_id, title: r.title_state === 'ok' ? r.title : null, url: r.url, site: r.site })
+        out.push({ s: a, e: b, app_id: r.app_id, app_name: r.app_name ?? r.app_id, title: r.title_state === 'ok' ? r.title : null, url: r.url, site: r.site, window: r.window })
       }
     }
     return out

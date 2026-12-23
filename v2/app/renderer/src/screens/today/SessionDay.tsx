@@ -50,7 +50,7 @@ export function SessionDay({ nav, setNav, onAsk, onMark, notice }: { nav: TodayN
 function SessionRow({ s, onOpen }: { s: SessionView; onOpen: () => void }) {
   return (
     <button type="button" className="session" data-hour={s.start_ms} data-current={s.current || undefined} data-untimed={s.ms === null || undefined} data-project={s.work[0]?.color ?? 0} onClick={onOpen}>
-      {s.places[0] && <PlaceIcon place={s.places[0]} size={36} />}
+      <PlaceIcon place={s.places[0]} size={36} />
       <span className="session-text">
         <span className="session-line">
           <Fade className="session-title">{s.title}</Fade>

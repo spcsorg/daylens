@@ -29,6 +29,7 @@ export interface SessionView {
   edited: boolean
   // Longest first: the first gives the session its colour.
   work: Work[]
+  // Longest first; none when all that is known is that a browser was in front.
   places: Place[]
 }
 
@@ -55,6 +56,8 @@ export interface SessionItem extends Source {
   label: string
   // The site of a page whose title and icon alone wouldn't say where it was.
   where: string | null
+  // The site's pages, when this stands for more than one.
+  pages: SessionItem[]
 }
 
 export interface SessionDetail {

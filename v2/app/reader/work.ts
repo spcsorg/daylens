@@ -49,6 +49,9 @@ export function kindOfWork(x: { app_name: string; site: string | null }): Kind {
   return APPS.find(([, re]) => re.test(plain(x.app_name)))?.[0] ?? 'other'
 }
 
+/** Whether an app is a browser: where pages were, never the work itself. */
+export const isBrowser = (app_name: string): boolean => kindOfWork({ app_name, site: null }) === 'web'
+
 /** "larkspur-web" as a person writes it: "Larkspur web". */
 export function projectTitle(name: string): string {
   const words = name.replace(/[-_]+/g, ' ').trim()
@@ -61,6 +64,7 @@ const COMMON = new Set(['home', 'users', 'code', 'codes', 'docs', 'documents', '
 
 // A folder a tool named with an id.
 const MADE_UP = /[0-9a-f]{12}/i
+const WORKTREES_FOLDER = /([^\\/]+)-worktrees(?:[\\/]|$)/
 
 const names = new Map<string, string | null>()
 function nameOf(dir: string): string | null {
@@ -80,21 +84,34 @@ export class Projects {
   private readonly byMention = new Map<string, string>()
   private readonly byTitle = new Map<string, string | null>()
   private readonly prompts: { t: number; project: string }[]
+  private readonly same = new Map<string, string>()
 
   constructor(r: Reader, from: number, to: number) {
     const turns = r.agentProjects()
     const busy = new Map<string, number>()
+    const guessed = new Set<string>()
     for (const { dir, n } of turns) {
       const name = nameOf(dir)
-      if (name) busy.set(name, (busy.get(name) ?? 0) + n)
+      if (!name) continue
+      if (WORKTREES_FOLDER.exec(dir)?.[1] !== name) guessed.delete(name)
+      else if (!busy.has(name)) guessed.add(name)
+      busy.set(name, (busy.get(name) ?? 0) + n)
+    }
+    // "larkspur-worktrees" can hold larkspur-web's worktrees: a name only such a folder gives is the busiest project it starts.
+    for (const name of guessed) {
+      const whole = [...busy].filter(([x]) => !guessed.has(x) && x.toLowerCase().startsWith(`${name.toLowerCase()}-`)).sort((a, b) => b[1] - a[1])[0]?.[0]
+      if (!whole) continue
+      this.same.set(name, whole)
+      busy.set(whole, busy.get(whole)! + busy.get(name)!)
+      busy.delete(name)
     }
     for (const [i, [name]] of [...busy].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).entries()) this.colors.set(name, PROJECT_COLORS[i % PROJECT_COLORS.length]!)
     const said = [...busy].filter(([name, n]) => n > 1 && name.length >= 5).map(([name]) => name)
     for (const name of said) this.byMention.set(name.toLowerCase().replace(/[-_ ]+/g, ' '), name)
     this.mention = said.length ? new RegExp(`(?<![\\p{L}\\p{N}])(${said.sort((a, b) => b.length - a.length).map((n) => n.replace(/[.*+?^$()|[\]{}\\]/g, '\\$&').replace(/[-_ ]+/g, '[-_ ]')).join('|')})(?![\\p{L}\\p{N}])`, 'iu') : null
     this.prompts = r.agentPrompts(from, to).flatMap(({ t, dir }) => {
-      const project = nameOf(dir)
-      return project ? [{ t, project }] : []
+      const name = nameOf(dir)
+      return name ? [{ t, project: this.same.get(name) ?? name }] : []
     })
   }
 

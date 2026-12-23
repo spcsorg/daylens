@@ -1,13 +1,16 @@
 // Today's reads: an open hour, what Search calls Recent, the week and the month.
+import { OTHER_PAGES } from '../shared/sites.ts'
 import type { Source } from '../shared/types.ts'
 import { isCall, type DayPiece, type HourDetail, type MonthApp, type MonthView, type TodayQuery, type WeekBlock, type WeekView } from '../shared/today.ts'
 import { HOUR_MS, dateOf, factsTitle, hourStarts, startOf, type Handlers, type Reader, type Span } from './queries.ts'
+import { isBrowser } from './work.ts'
 
 export function hour(r: Reader, startMs: number): HourDetail {
   const end = startMs + HOUR_MS
   const inHour = r.spans(startMs, Math.min(end, r.now()))
   const visits = r.visits(startMs, Math.min(end, r.now()))
-  const sources = [...r.sources(inHour, inHour), ...r.visitSources(visits)]
+  const timed = r.sources(inHour, inHour)
+  const sources = [...timed, ...r.visitSources(visits).filter((v) => !timed.some((s) => s.site === v.site && s.title === v.title))]
   const w = r.writtenHours(startMs, end, inHour, visits).get(startMs)
   return { start_ms: startMs, detail: w?.edited ? null : w?.detail ?? null, sources, edit_id: w ? r.editOf(startMs) : null }
 }
@@ -112,18 +115,22 @@ export function month(r: Reader, month: string): MonthView {
   return { month, days, apps, total_ms: apps.reduce((n, a) => n + a.ms, 0), first_day: r.firstDay(), today: dateOf(now) }
 }
 
-/** The ten sites or windows an app spent most of the month on. Time with no title counts under the app's own name. */
+/** The ten sites or windows an app spent most of the month on. A browser's other time is one row at the end, so its rows add up. */
 export function monthApp(r: Reader, month: string, id: string): MonthApp {
   const [y, m] = month.split('-').map(Number) as [number, number]
   const places = new Map<string, MonthApp['places'][number]>()
   for (const x of r.spans(startOf(`${month}-01`), Math.min(new Date(y, m, 1).getTime(), r.now()))) {
     if (x.app_id !== id) continue
-    const name = x.site ?? x.title ?? x.app_name
+    const name = x.site ?? x.title ?? (isBrowser(x.app_name) ? OTHER_PAGES : x.app_name)
     const p = places.get(name)
     if (p) p.ms += x.e - x.s
     else places.set(name, { name, site: x.site !== null, ms: x.e - x.s })
   }
-  return { month, id, places: [...places.values()].sort((a, b) => b.ms - a.ms).slice(0, 10) }
+  const other = places.get(OTHER_PAGES)
+  const longest = [...places.values()].filter((p) => p !== other).sort((a, b) => b.ms - a.ms)
+  const rest = longest.slice(9)
+  if (!other && !(rest.length > 1 && longest[0]!.site)) return { month, id, places: longest.slice(0, 10) }
+  return { month, id, places: [...longest.slice(0, 9), { name: OTHER_PAGES, site: false, ms: rest.reduce((n, p) => n + p.ms, other?.ms ?? 0) }] }
 }
 
 export const today: Handlers<TodayQuery> = {

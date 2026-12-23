@@ -643,7 +643,7 @@ test('an open hour lists each page once by its title and site, however many addr
   r.close()
 })
 
-test('a Windows browser whose pages could not be timed shows in Apps the pages its history holds', async () => {
+test('a Windows browser’s time goes to the pages its history holds, and to no page once the last is half an hour old', async () => {
   resetSeq()
   const r = rig()
   const id = 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe'
@@ -651,13 +651,15 @@ test('a Windows browser whose pages could not be timed shows in Apps the pages i
   const visit = (appId: string, title: string) => r.store.insertObservation({ ...page(T0 + 9 * HOUR + MIN, `https://menus.example.com/${title}`, title), source: 'browser_history', kind: 'visit', app_id: appId })
   visit(id, 'Winter menu')
   visit('C:\\Program Files\\Mozilla Firefox\\firefox.exe', 'Summer menu')
-  r.clock.t = work(r, T0 + 9 * HOUR, [[edge, '', 20]]) + MIN
+  r.clock.t = work(r, T0 + 9 * HOUR, [[edge, '', 40]]) + MIN
   r.storage.start()
   await r.storage.derivationSettled()
   const { reader, db } = readOnly(r)
   const detail = apps.app(reader, id, DAY, 1)!
   assert.equal(detail.browser, true)
-  assert.deepEqual(detail.sources.map((s) => [s.kind, s.title]), [['visit', 'Winter menu']])
+  assert.deepEqual(detail.sources.map((s) => [s.kind, s.title, s.ms / MIN]), [['page', 'Winter menu', 30]])
+  assert.equal(Math.round(detail.app.ms / MIN), 40)
+  assert.deepEqual([...new Set(reader.recorded(T0, T0 + 24 * HOUR).map((x) => x.url))], [null])
   db.close()
   r.close()
 })
