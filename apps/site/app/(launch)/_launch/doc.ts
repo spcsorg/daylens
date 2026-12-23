@@ -13,7 +13,7 @@ export function docMetadata(path: string, title: string, description: string): M
     description,
     alternates: { canonical: url },
     robots: { index: true, follow: true },
-    icons: { icon: asset("/icons/daylens.png"), apple: asset("/icons/apple-touch-icon.png") },
+    icons: { icon: asset("/icons/daylens.png"), apple: asset("/icons/daylens.png") },
     openGraph: { type: "article", siteName: "Daylens", url, title, description, images: [{ url: OG, width: 1200, height: 630, alt: "Daylens" }] },
     twitter: { card: "summary_large_image", title, description, images: [OG] },
   };

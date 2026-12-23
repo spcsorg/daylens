@@ -16,7 +16,7 @@ export function pageMetadata(): Metadata {
     applicationName: "Daylens",
     alternates: { canonical: SITE_URL },
     robots: { index: true, follow: true },
-    icons: { icon: asset("/icons/daylens.png"), apple: asset("/icons/apple-touch-icon.png") },
+    icons: { icon: asset("/icons/daylens.png"), apple: asset("/icons/daylens.png") },
     openGraph: { type: "website", siteName: "Daylens", url: SITE_URL, title: META.title, description: META.description, images: [OG_IMAGE] },
     twitter: { card: "summary_large_image", title: META.title, description: META.description, images: [OG_IMAGE.url] },
   };
