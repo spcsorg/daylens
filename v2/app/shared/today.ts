@@ -48,18 +48,26 @@ export interface DayPiece {
 export interface MonthView {
   month: string
   // Each day's longest pieces of work, longest first, at most three: the cards in its folder.
-  days: { date: string; total_ms: number; pieces: DayPiece[] }[]
+  days: { date: string; total_ms: number; pieces: DayPiece[]; apps: AppTime[] }[]
   apps: AppTime[]
   total_ms: number
   first_day: string | null
   today: string
 }
 
-export type TodayQuery = { q: 'hour'; start_ms: number } | { q: 'left_off' } | { q: 'week'; start: string } | { q: 'month'; month: string }
+// Where one app's month went: a browser's sites, any other app's windows by title, longest first.
+export interface MonthApp {
+  month: string
+  id: string
+  places: { name: string; site: boolean; ms: number }[]
+}
+
+export type TodayQuery = { q: 'hour'; start_ms: number } | { q: 'left_off' } | { q: 'week'; start: string } | { q: 'month'; month: string } | { q: 'month_app'; month: string; id: string }
 
 export interface TodayResults {
   hour: HourDetail
   left_off: Source[]
   week: WeekView
   month: MonthView
+  month_app: MonthApp
 }
