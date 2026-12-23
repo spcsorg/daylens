@@ -203,7 +203,10 @@
 .session-summary {
   font: var(--body);
   margin-top: var(--space-4);
-  white-space: nowrap;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
 }
 
 /* The open card */
