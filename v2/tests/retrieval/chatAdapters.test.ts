@@ -133,7 +133,7 @@ test('Claude Code’s models are the current ones it lists', async () => {
   await assert.rejects(claudeModels('claude', fake('process.exit(1)')), /did not list/)
 })
 
-const codex = (tail: string, over: { account?: string; sources?: string } = {}) => `
+const codex = (tail: string, over: { account?: string; sources?: string; address?: string } = {}) => `
   const note = (method, params) => send({ method, params: { threadId: 't', ...params } })
   const end = (turn) => note('turn/completed', { turn })
   const on = (m) => {
@@ -143,7 +143,9 @@ const codex = (tail: string, over: { account?: string; sources?: string } = {}) 
     if (m.method === 'account/read') reply({ account: { type: '${over.account ?? 'chatgpt'}' } })
     if (m.method === 'model/list') reply({ data: [{ id: 'gpt-a', displayName: 'GPT A', isDefault: true, supportedReasoningEfforts: [{ reasoningEffort: 'low' }, { reasoningEffort: 'high' }] }] })
     if (m.method === 'account/rateLimits/read') reply({ rateLimits: { primary: { usedPercent: 100, resetsAt: 1800000000 }, secondary: { usedPercent: 40, resetsAt: 1900000000 } } })
+    if (m.method === 'config/read') reply({ config: { chatgpt_base_url: '${over.address ?? 'https://chatgpt.com/backend-api/'}', mcp_servers: { menu: { command: 'menu' } } } })
     if (m.method === 'thread/start') {
+      if (p.config?.mcp_servers?.menu?.enabled !== false) process.exit(5)
       if (!p.ephemeral || p.sandbox !== 'read-only' || p.approvalPolicy !== 'never' || p.environments.length || p.dynamicTools.length !== 1 || p.dynamicTools[0].name !== 'get_status' || p.baseInstructions !== 'Answer from the record.') process.exit(2)
       reply({ thread: { id: 't', ephemeral: true }, instructionSources: ${over.sources ?? '[]'} })
     }
@@ -181,6 +183,7 @@ test('Codex that is signed out, not isolated, at its limit or broken says so, an
   const cases: [string, Outcome, number][] = [
     [codex('', { account: 'apiKey' }), { state: 'signed_out' }, 0],
     [codex('', { sources: '["AGENTS.md"]' }), { state: 'not_isolated' }, 0],
+    [codex('', { address: 'https://gateway.example/' }), { state: 'not_isolated' }, 0],
     [codex(`asked = () => note('item/started', { item: { type: 'commandExecution' } })`), { state: 'not_isolated' }, 1],
     [codex(`asked = () => end({ status: 'failed', error: { message: 'x', codexErrorInfo: 'usageLimitExceeded' } })`), { state: 'limit', resets_ms: 1_800_000_000_000 }, 1],
     [codex(`asked = () => end({ status: 'failed', error: { message: 'x', codexErrorInfo: 'unauthorized' } })`), { state: 'signed_out' }, 1],

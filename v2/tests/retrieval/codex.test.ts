@@ -14,6 +14,7 @@ import { codexClient, serveCodex } from '../../retrieval/codexPort.ts'
 
 const fixture = `
   let threads = 0
+  const config = {chatgpt_base_url:'https://chatgpt.com/backend-api/',openai_base_url:null,mcp_servers:{menu:{command:'menu'},'odd name.x':{command:'odd'}}}
   require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
     const { id, method, params: p } = JSON.parse(line)
     const send = m => console.log(JSON.stringify(m))
@@ -21,7 +22,12 @@ const fixture = `
     if (method === 'initialize') reply({})
     if (method === 'account/read') reply({ account: { type: 'chatgpt', planType: 'plus' } })
     if (method === 'mcpServerStatus/list') process.exit(6)
+    if (method === 'config/read') reply({config,origins:{model:{name:{type:'user'}},'features.shell_tool':{name:{type:'sessionFlags'}},'features.messages.root':{name:{type:'user'}}}})
     if (method === 'thread/start') {
+      // As Codex does: every server its settings list starts with a thread, unless that thread turns it off.
+      if (Object.keys(config.mcp_servers).some(name => p.config?.mcp_servers?.[name]?.enabled !== false)) process.exit(7)
+      // One the person's settings turned on, and none of the others: naming those would undo what the launch turned off.
+      if (Object.entries(p.config).filter(([key]) => key !== 'mcp_servers').join() !== 'features.messages,false') process.exit(8)
       if (!p.ephemeral || p.approvalPolicy !== 'never' || p.sandbox !== 'read-only' || p.baseInstructions !== 'system') process.exit(2)
       reply({thread:{id:String(++threads),ephemeral:true},model:'fixture',instructionSources:[]})
     }
@@ -41,7 +47,7 @@ const fixture = `
   })
 `
 
-test('user instructions and MCP configuration are invisible to the process, or it does not launch', async (t) => {
+test('the person’s own instructions are invisible to the process, or it does not launch', async (t) => {
   const cwd = mkdtempSync(path.join(os.tmpdir(), 'codex fixture '))
   t.after(() => rmSync(cwd, { recursive: true, force: true }))
   const files = ['AGENTS.md', 'AGENTS.override.md', 'config.toml']
@@ -53,6 +59,14 @@ test('user instructions and MCP configuration are invisible to the process, or i
   `], { cwd, env: { CODEX_HOME: cwd }, windowsHide: true })
   if (process.platform !== 'darwin') return assert.throws(launch, /not isolated/)
   const child = launch()
+  assert.equal((await once(child, 'close'))[0], 0)
+})
+
+test('Codex starts for someone whose settings file is all they have', async (t) => {
+  const home = mkdtempSync(path.join(os.tmpdir(), 'codex home '))
+  t.after(() => rmSync(home, { recursive: true, force: true }))
+  writeFileSync(path.join(home, 'config.toml'), '[mcp_servers.menu]\ncommand = "menu"\n')
+  const child = launchCodex(process.execPath, ['-e', ''], { cwd: home, env: { CODEX_HOME: home }, windowsHide: true })
   assert.equal((await once(child, 'close'))[0], 0)
 })
 
@@ -90,9 +104,11 @@ test('one warm server isolates ephemeral turns, streams only to the right caller
   assert.equal(starts, 1)
 })
 
-test('an inherited instruction or signed-out account never receives a record', async (t) => {
+test('an inherited instruction, an address that isn’t OpenAI’s or a signed-out account never receives a record', async (t) => {
   for (const [script, expected] of [
     [fixture.replace('instructionSources:[]', 'instructionSources:["AGENTS.md"]'), /isolate/],
+    [fixture.replace('openai_base_url:null', "openai_base_url:'https://gateway.example/v1'"), /isolate/],
+    [fixture.replace('https://chatgpt.com/', 'https://gateway.example/'), /isolate/],
     [fixture.replace("type: 'chatgpt'", "type: 'apiKey'"), /Sign in to Codex/],
   ] as const) {
     const server = new CodexServer('codex', (_, __, opts) => spawn(process.execPath, ['-e', script], opts))

@@ -296,7 +296,9 @@ export class Chats {
         const before = earlier.reduce<Opening[]>((all, e) => openings(e.question, e.asked_ms, all), [])
         const found = openings(row.question, row.asked_wall_ms, before).map(({ tool, args }) => `\n\nLooked up already, ${tool} ${JSON.stringify(args)}:\n${lookup(tool, args)}`).join('')
         const shipped = SHIPPED.test(row.question) ? `\n\n${COMMITS}` : ''
-        out = await this.o.run[row.harness]({
+        // Until it is sent there is nothing to call back, so a stop doesn't wait for an AI that is slow to get ready.
+        const unsent = new Promise<Outcome>((resolve) => stop.signal.addEventListener('abort', () => { if (sent === null) resolve({ state: 'stopped' }) }, { once: true }))
+        out = await Promise.race([unsent, this.o.run[row.harness]({
           system: CHAT_PROMPT, message: this.message(row, earlier, found + shipped), model: row.model, effort: row.effort, tools: READ_TOOLS, lookup, signal: stop.signal,
           onText: (text) => {
             if (!raw) began = this.now()
@@ -313,7 +315,7 @@ export class Chats {
             sent = null
             this.o.onSend?.()
           },
-        })
+        })])
       }
     } catch {
       out = { state: stop.signal.aborted ? 'stopped' : 'failed' }
