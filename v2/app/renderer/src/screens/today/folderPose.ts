@@ -11,31 +11,33 @@ export interface FolderState {
   raised: number | null
 }
 
-// [x, y, degrees, scale] of a card's top-left corner, from where it sits in the folder's pocket. Index 0 is the back card.
-type CardPose = [number, number, number, number]
+// [x, y, bands, degrees, scale] of a card's top-left corner, from where it sits in the folder's pocket: x and y in
+// folder units, and bands of one line of text each, in pixels, since the text keeps its size as the folder scales.
+// Index 0 is the back card.
+type CardPose = [number, number, number, number, number]
 
 // The empty band above each row of folders, which the cards of an open folder rise into.
 export const HEADROOM = 40
-// How far the face sinks into the pocket when the folder opens, so the front card shows its title and time; what sinks
-// below the folder is cut off.
-export const FACE_DROP = 70
 
 const REST_X = [4, -10, 4]
 const REST_DEG = [0.7, -1.1, 0]
-// Open, the cards stand one behind the other like a stack of passes, each showing its title above the one in front.
-const OPEN_Y: Record<number, number[]> = { 1: [50], 2: [-14, 70], 3: [-32, 30, 92] }
-const OPEN_X: Record<number, number[]> = { 1: [0], 2: [-6, 6], 3: [-8, 8, 0] }
-const OPEN_DEG: Record<number, number[]> = { 1: [0], 2: [-1, 0.8], 3: [-1.2, 1, 0] }
-const RAISE = 8
+// Open, the cards stand one behind the other like a stack of passes, each a band lower than the one behind it, so every
+// title shows above the card in front. The front of the folder sinks just far enough to show the front card's.
+const OPEN_TOP = -33
+const OPEN_X: Record<number, number[]> = { 1: [0], 2: [-5, 5], 3: [-6, 6, 0] }
+const OPEN_DEG: Record<number, number[]> = { 1: [0], 2: [-0.8, 0.6], 3: [-1, 0.8, 0] }
+const RAISE = 6
 
-export function cardPose(index: number, count: number, s: FolderState): CardPose {
+// `shown`: how many of the longest cards fit open; the rest hide behind the back one shown.
+export function cardPose(index: number, count: number, s: FolderState, shown = count): CardPose {
   const rank = count - 1 - index
   if (!s.open) {
     const slot = 3 - count + index
-    return [REST_X[slot]!, (s.active ? 135 - rank * 18.5 : 160 - rank * 9.7) - 101, REST_DEG[slot]!, 1.01]
+    return [REST_X[slot]!, (s.active ? 135 - rank * 18.5 : 160 - rank * 9.7) - 101, 0, REST_DEG[slot]!, 1.01]
   }
+  const at = Math.max(0, index - (count - shown))
   const raised = s.raised === index
-  return [OPEN_X[count]![index]!, OPEN_Y[count]![index]! - (raised ? RAISE : 0), raised ? 0 : OPEN_DEG[count]![index]!, raised ? 1 : 0.97]
+  return [OPEN_X[shown]![at]!, OPEN_TOP - (raised ? RAISE : 0), at, raised ? 0 : OPEN_DEG[shown]![at]!, raised ? 1 : 0.97]
 }
 
 // The pointer has to settle this long on a folder before anything moves, so a fast sweep across the month leaves it

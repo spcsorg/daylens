@@ -170,6 +170,12 @@
 
 .day-folder {
   --u: calc(100cqw / 367);
+  /* An open card's top padding and the band of it that shows above the card in front: one line of text. */
+  --pad: calc(16 * var(--u));
+  --band: calc(var(--pad) + 20px);
+  /* How far the front sinks as the folder opens: the high side of its lip, 121 units below the open cards' top, clears the
+     front card's line. */
+  --drop: max(0px, calc((var(--shown) - 1) * var(--band) + var(--pad) + 17px - 121 * var(--u)));
   position: absolute;
   inset: 0;
   isolation: isolate;
@@ -190,10 +196,15 @@
   z-index: 1;
 }
 
-.df-base:focus-visible,
-.df-card:focus-visible {
+.df-base:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 3px;
+}
+
+/* Inside the card, so the headroom's edge never cuts it. */
+.df-card:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
 }
 
 .df-shadow {
@@ -223,10 +234,10 @@
   width: calc(305 * var(--u));
   height: calc(202 * var(--u));
   border-radius: calc(16 * var(--u));
-  padding: calc(16 * var(--u)) calc(18 * var(--u));
+  padding: var(--pad) calc(18 * var(--u));
   display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
+  align-items: baseline;
+  gap: var(--space-6);
   overflow: hidden;
   text-align: left;
   color: var(--text);
@@ -250,6 +261,8 @@
 }
 
 .df-card-title.fade-end {
+  flex: 1;
+  min-width: 0;
   font: var(--caption-strong);
 }
 
@@ -257,7 +270,6 @@
   font: var(--caption);
   color: var(--text-2);
   white-space: nowrap;
-  overflow: hidden;
 }
 
 .df-pocket {
@@ -320,15 +332,26 @@
 
 /* In narrow windows the text keeps its size and the folder gives up lines: the time beside the date, and the cards'
    titles without their hour. */
-@container (width < 110px) {
+@container (width < 150px) {
+  .day-folder {
+    --pad: 3px;
+    --band: 21px;
+  }
+
+  /* A shorter line box at the same place, so it still clears the bottom with the front sunk. */
   .df-label {
+    top: calc(40 * var(--u) + 2px);
     flex-direction: row;
     align-items: baseline;
     gap: var(--space-6);
   }
 
+  .df-n {
+    line-height: 18px;
+  }
+
   .df-card {
-    padding: var(--space-4) var(--space-6);
+    padding: var(--pad) var(--space-6);
   }
 
   .df-card-meta {
