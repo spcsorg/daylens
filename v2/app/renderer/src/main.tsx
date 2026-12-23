@@ -25,10 +25,10 @@ const applyTheme = () => {
 applyTheme()
 media.addEventListener('change', applyTheme)
 
-// The window shows on its first paint; waiting for its faces (local files, a few ms) keeps that paint in the right type.
-// Enterprise sets everything in Geist, so it never loads the serif.
-const faces = import.meta.env.VITE_DAYLENS_ENTERPRISE === '1' ? ['400 14px Geist'] : ['400 14px Geist', '400 28px "Hedvig Letters Serif"']
-void Promise.all(faces.map((face) => document.fonts.load(face)))
+// The window shows on its first paint; where Geist is the face (Enterprise, and Linux, which has no San Francisco or
+// Segoe UI), waiting for it (a local file, a few ms) keeps that paint in the right type.
+const geist = import.meta.env.VITE_DAYLENS_ENTERPRISE === '1' || bridge.platform === 'linux'
+void (geist ? document.fonts.load('400 14px Geist') : Promise.resolve())
   .catch(() => {})
   .then(() =>
     createRoot(document.getElementById('root')!).render(

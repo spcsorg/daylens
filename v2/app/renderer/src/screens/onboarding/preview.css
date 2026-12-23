@@ -43,7 +43,6 @@
 .pv-at {
   font: var(--ent-label);
   color: var(--muted);
-  font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 

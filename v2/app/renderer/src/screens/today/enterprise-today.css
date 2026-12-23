@@ -44,7 +44,6 @@
   flex: none;
   font: var(--ent-headline);
   color: var(--ent-muted);
-  font-variant-numeric: tabular-nums;
 }
 
 .ent-switcher {
@@ -112,7 +111,6 @@
   top: 1px;
   font: var(--ent-caption);
   color: var(--ent-muted);
-  font-variant-numeric: tabular-nums;
 }
 
 .ent-slot {
@@ -233,10 +231,6 @@
   text-align: left;
 }
 
-.ent-block-time {
-  font-variant-numeric: tabular-nums;
-}
-
 /* Asleep (Figma Kit): a dashed outline over a light hatch, its words on a canvas pill. */
 .ent-slot .ent-away {
   display: flex;
@@ -266,7 +260,6 @@
   font: var(--ent-label);
   letter-spacing: 0.01em;
   color: var(--ent-action);
-  font-variant-numeric: tabular-nums;
 }
 
 .ent-now::before {
@@ -311,12 +304,10 @@
   grid-area: 2 / 1;
   font: var(--ent-title);
   color: var(--ent-ink);
-  font-variant-numeric: tabular-nums;
 }
 
 .ent-today .week-head .faint {
   grid-area: 2 / 2;
-  font-variant-numeric: tabular-nums;
 }
 
 .ent-today .week-head:disabled .n {
@@ -388,7 +379,6 @@
 .ent-today .week-block-length {
   font: var(--ent-caption);
   color: var(--ent-muted);
-  font-variant-numeric: tabular-nums;
 }
 
 .ent-today .by-work .total-row {

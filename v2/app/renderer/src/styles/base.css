@@ -1,5 +1,14 @@
 * {
   box-sizing: border-box;
+  /* Digits are all one width, so times and durations line up and never jiggle. Important because every font shorthand
+     resets it. */
+  font-variant-numeric: tabular-nums !important;
+}
+
+/* Titles keep proportional digits, as display type does. */
+h1,
+h2 {
+  font-variant-numeric: proportional-nums !important;
 }
 
 html,

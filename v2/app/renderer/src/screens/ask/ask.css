@@ -26,8 +26,8 @@
 }
 
 .ask-start-lede {
-  font: var(--title-serif);
-  letter-spacing: -0.42px;
+  font: var(--page-title);
+  letter-spacing: -0.022em;
 }
 
 .ask-try {
@@ -289,8 +289,7 @@
 }
 
 .ask-work-total {
-  font: var(--lede-serif);
-  font-variant-numeric: tabular-nums;
+  font: var(--section-title);
   white-space: nowrap;
 }
 
@@ -336,7 +335,6 @@
   height: 16px;
   font: var(--caption);
   color: var(--text-3);
-  font-variant-numeric: tabular-nums;
 }
 
 .ask-ticks span {
@@ -404,7 +402,6 @@
 .ask-piece-time {
   font: var(--label-regular);
   color: var(--text-2);
-  font-variant-numeric: tabular-nums;
 }
 
 .ask-found {
