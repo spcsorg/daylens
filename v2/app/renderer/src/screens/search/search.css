@@ -5,6 +5,10 @@
   z-index: 35;
 }
 
+.scrim[data-over] {
+  z-index: 36;
+}
+
 .search-panel {
   margin-top: min(96px, 12vh);
   width: 640px;
@@ -42,13 +46,41 @@
   color: var(--text-2);
 }
 
-.search-field input {
+.search-field > .icon-btn {
+  margin: 0 -6px;
+}
+
+.search-typed {
+  position: relative;
   flex: 1;
+  min-width: 0;
+  font: var(--body-large);
+  font-size: 17px;
+}
+
+/* The rest of the name, faint, right after what is typed. */
+.search-rest {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+  white-space: pre;
+  color: var(--text-3);
+  pointer-events: none;
+}
+
+.search-rest > span {
+  visibility: hidden;
+}
+
+.search-field input {
+  width: 100%;
+  padding: 0;
   border: 0;
   outline: none;
   background: transparent;
-  font: var(--body-large);
-  font-size: 17px;
+  font: inherit;
   color: var(--text);
 }
 
@@ -125,8 +157,113 @@
   animation-delay: 75ms;
 }
 
+.search-time {
+  position: relative;
+  padding: var(--space-12);
+  animation: fade 160ms var(--ease) both;
+}
+
+.search-time-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-12);
+  min-height: 30px;
+}
+
+.search-time-open {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  min-width: 0;
+  color: var(--text-2);
+}
+
+.search-time-open strong {
+  font: var(--headline);
+  color: var(--text);
+}
+
+.search-time-open > :is(strong, span) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.search-time-open:hover > span {
+  color: var(--text);
+}
+
+.search-time-dates,
+.search-time-none {
+  color: var(--text-2);
+}
+
+.search-time-none {
+  padding: var(--space-12) 0 var(--space-4);
+}
+
+/* A page's total beside its days, without the scale. */
+.search-time-blocks {
+  flex-direction: row;
+  align-items: flex-end;
+  gap: var(--space-24);
+  margin-top: var(--space-12);
+}
+
+.search-time-blocks > :first-child {
+  flex: 0 0 172px;
+}
+
+.search-time-blocks > :last-child:not(:first-child) {
+  flex: 1;
+  min-width: 0;
+}
+
+.search-time-blocks .pg-total {
+  flex-direction: column;
+  gap: 2px;
+}
+
+.search-time-blocks .pg-total strong {
+  font: 600 32px/38px var(--sans);
+}
+
+.search-time-blocks .pg-mark {
+  display: none;
+}
+
+.search-time-blocks .pg-columns {
+  inset: 0;
+}
+
+.search-answer {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  max-height: min(520px, calc(100vh - 260px));
+  border-top: 1px solid var(--line);
+}
+
+.search-answer .chat-thread {
+  padding: var(--space-20) var(--space-20) var(--space-12);
+}
+
+.search-answer .chat-end {
+  position: absolute;
+  inset: auto 0 var(--space-8);
+  height: auto;
+  pointer-events: none;
+}
+
+.search-answer .chat-to-end {
+  pointer-events: auto;
+}
+
 .search-foot {
   display: flex;
+  align-items: center;
+  min-height: 36px;
   gap: var(--space-16);
   padding: var(--space-8) var(--space-20);
   border-top: 1px solid var(--line);
@@ -134,13 +271,21 @@
   color: var(--text-3);
 }
 
-.search-foot kbd {
+.search-foot .btn {
+  height: 26px;
+}
+
+.search-to-chat {
+  margin-left: auto;
+}
+
+.search-rest kbd {
   display: inline-grid;
   place-items: center;
   min-width: 18px;
   height: 18px;
   padding: 0 4px;
-  margin-right: 2px;
+  margin-left: 8px;
   border-radius: 4px;
   background: var(--bg-subtle);
   box-shadow: 0 0 0 1px var(--line);

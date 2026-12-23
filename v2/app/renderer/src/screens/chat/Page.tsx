@@ -1,8 +1,9 @@
 // A page Chat made, drawn. PageCard shows it in an answer, and pageDocument makes the same thing a file.
-import type { ReactNode } from 'react'
+import { useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
 import type { PageBlock, PageRow, PageUnit, PageView } from '../../../../shared/page.ts'
-import { dayMonth, duration, hourLabel, longDay } from '../../lib/format.ts'
+import { dayMonth, duration, hourLabel, longDay, shortDay } from '../../lib/format.ts'
 import { AppIcon, SiteIcon } from '../../ui/records.tsx'
+import { useOwnColor } from '../../ui/ownColor.ts'
 import { axisMarks } from '../today/appTiles.ts'
 import './page.css'
 
@@ -27,16 +28,19 @@ export function Page({ page }: { page: PageView }) {
   )
 }
 
-export function Blocks({ blocks }: { blocks: PageBlock[] }) {
+type OpenAt = (unit: PageUnit, date: string) => void
+
+/** `plot` is how tall its charts are. With `onOpen`, a bar shows its day and time, and opens it. */
+export function Blocks({ blocks, plot = PLOT, onOpen }: { blocks: PageBlock[]; plot?: number; onOpen?: OpenAt }) {
   return blocks.map((b, i) => (
     <section key={i}>
       {'title' in b && b.title && <h2>{b.title}</h2>}
-      <Block b={b} />
+      <Block b={b} plot={plot} onOpen={onOpen} />
     </section>
   ))
 }
 
-function Block({ b }: { b: PageBlock }) {
+function Block({ b, plot, onOpen }: { b: PageBlock; plot: number; onOpen?: OpenAt }) {
   if (b.show === 'text') return <p className="pg-text">{b.text}</p>
   if (b.show === 'total')
     return (
@@ -94,7 +98,7 @@ function Block({ b }: { b: PageBlock }) {
     return (
       <>
         {b.over ? (
-          <Stacked over={b.over} groups={b.groups} />
+          <Stacked over={b.over} groups={b.groups} plot={plot} />
         ) : (
           <div className="pg-split" aria-hidden="true">
             {b.groups.map((g, i) => (
@@ -115,7 +119,7 @@ function Block({ b }: { b: PageBlock }) {
       </>
     )
   }
-  return b.show === 'over_time' ? <OverTime b={b} /> : <Hours b={b} />
+  return b.show === 'over_time' ? <OverTime b={b} plot={plot} onOpen={onOpen} /> : <Hours b={b} />
 }
 
 const Icons = ({ rows }: { rows: PageRow[] }) => (
@@ -163,10 +167,10 @@ const columnLabel = (unit: PageUnit, from: string) => (unit === 'month' ? dayMon
 const mostIn = (unit: PageUnit, from: string) => `${unit === 'day' ? 'on' : `in the ${unit} of`} ${dayMonth(from)}`
 
 /** The marks behind a chart whose tallest column is `max`, and how high an amount stands in it. */
-function scale(max: number) {
+function scale(max: number, plot: number) {
   const marks = axisMarks(max)
   const top = Math.max(max, marks.at(-1)!)
-  return { marks, height: (ms: number) => (ms / top) * PLOT }
+  return { marks, height: (ms: number) => (ms / top) * plot }
 }
 
 const Marks = ({ marks, height }: ReturnType<typeof scale>) =>
@@ -176,11 +180,11 @@ const Marks = ({ marks, height }: ReturnType<typeof scale>) =>
     </span>
   ))
 
-function Stacked({ over, groups }: { over: NonNullable<Extract<PageBlock, { show: 'groups' }>['over']>; groups: { name: string; color: number }[] }) {
-  const s = scale(Math.max(...over.columns.map((c) => c.ms.reduce((n, ms) => n + ms, 0))))
+function Stacked({ over, groups, plot }: { over: NonNullable<Extract<PageBlock, { show: 'groups' }>['over']>; groups: { name: string; color: number }[]; plot: number }) {
+  const s = scale(Math.max(...over.columns.map((c) => c.ms.reduce((n, ms) => n + ms, 0))), plot)
   const every = Math.ceil(over.columns.length / 8)
   return (
-    <div className="pg-plot pg-stacked" role="img" aria-label={groups.map((g, k) => { const c = over.columns.reduce((x, c) => (c.ms[k]! > x.ms[k]! ? c : x)); return `${g.name}: most ${mostIn(over.unit, c.from)}, ${duration(c.ms[k]!)}` }).join('. ')} style={{ height: PLOT + 24 }}>
+    <div className="pg-plot pg-stacked" role="img" aria-label={groups.map((g, k) => { const c = over.columns.reduce((x, c) => (c.ms[k]! > x.ms[k]! ? c : x)); return `${g.name}: most ${mostIn(over.unit, c.from)}, ${duration(c.ms[k]!)}` }).join('. ')} style={{ height: plot + 24 }}>
       <Marks {...s} />
       <div className="pg-columns">
         {over.columns.map((c, i) => (
@@ -196,33 +200,67 @@ function Stacked({ over, groups }: { over: NonNullable<Extract<PageBlock, { show
   )
 }
 
-function OverTime({ b }: { b: Extract<PageBlock, { show: 'over_time' }> }) {
-  const s = scale(Math.max(...b.columns.map((c) => (b.as === 'line' ? (c.part ?? c.ms) : c.ms))))
+const columnName = (unit: PageUnit, from: string) => (unit === 'day' ? `${shortDay(from).slice(0, 3)} ${columnLabel(unit, from)}` : unit === 'week' ? `Week of ${dayMonth(from)}` : dayMonth(from).replace(/^\d+ /, ''))
+
+function OverTime({ b, plot, onOpen }: { b: Extract<PageBlock, { show: 'over_time' }>; plot: number; onOpen?: OpenAt }) {
+  const [at, setAt] = useState<number | null>(null)
+  // A page keeps the app's own ink, in Chat and in its file.
+  const color = useOwnColor(onOpen ? b.of : null)
+  const over = at === null ? undefined : b.columns[at]
+  const s = scale(Math.max(...b.columns.map((c) => (b.as === 'line' ? (c.part ?? c.ms) : c.ms))), plot)
   // As many dates as fit without touching.
   const every = Math.ceil(b.columns.length / 8)
   const label = (from: string) => columnLabel(b.unit, from)
-  const line = b.columns.map((c, i) => `${i + 0.5},${PLOT - s.height(c.part ?? c.ms)}`)
+  const amount = (c: (typeof b.columns)[number]) => c.part ?? c.ms
+  // One stop for Tab, and the arrows move between the bars.
+  const stop = over && amount(over) > 0 ? at : b.columns.findLastIndex((c) => amount(c) > 0)
+  const onArrow = (e: KeyboardEvent<HTMLElement>) => {
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
+    e.preventDefault()
+    let to = e.currentTarget as Element | null
+    do to = e.key === 'ArrowLeft' ? to!.previousElementSibling : to!.nextElementSibling
+    while (to instanceof HTMLButtonElement && to.disabled)
+    if (to instanceof HTMLButtonElement) to.focus()
+  }
+  const line = b.columns.map((c, i) => `${i + 0.5},${plot - s.height(c.part ?? c.ms)}`)
   const most = b.columns.reduce((x, c) => ((c.part ?? c.ms) > (x.part ?? x.ms) ? c : x))
   return (
-    <div className="pg-plot" role="img" aria-label={`Most ${mostIn(b.unit, most.from)}, ${duration(most.part ?? most.ms)}`} style={{ height: PLOT + 24 }}>
+    <div className="pg-plot" role={onOpen ? 'group' : 'img'} aria-label={`Most ${mostIn(b.unit, most.from)}, ${duration(most.part ?? most.ms)}`} style={{ height: plot + 24, '--bar': color } as CSSProperties}>
       <Marks {...s} />
       {b.as === 'line' && (
-        <svg className="pg-line" viewBox={`0 0 ${b.columns.length} ${PLOT}`} preserveAspectRatio="none" style={{ height: PLOT }}>
-          <polygon points={`0.5,${PLOT} ${line.join(' ')} ${b.columns.length - 0.5},${PLOT}`} />
+        <svg className="pg-line" viewBox={`0 0 ${b.columns.length} ${plot}`} preserveAspectRatio="none" style={{ height: plot }}>
+          <polygon points={`0.5,${plot} ${line.join(' ')} ${b.columns.length - 0.5},${plot}`} />
           <polyline points={line.join(' ')} />
         </svg>
       )}
       <div className="pg-columns">
-        {b.columns.map((c, i) => (
-          <span key={c.from} className="pg-column" title={`${label(c.from)}, ${duration(c.part ?? c.ms)}`}>
-            {b.as === 'columns' && (
-              <span className="pg-bar" data-quiet={c.part !== null || undefined} style={{ height: s.height(c.ms) }}>
-                {c.part !== null && c.ms > 0 && <span style={{ height: `${(c.part / c.ms) * 100}%` }} />}
-              </span>
-            )}
-            {i % every === 0 && <span className="pg-date">{label(c.from)}</span>}
+        {b.columns.map((c, i) => {
+          const column = (
+            <>
+              {b.as === 'columns' && (
+                <span className="pg-bar" data-quiet={c.part !== null || undefined} style={{ height: s.height(c.ms) }}>
+                  {c.part !== null && c.ms > 0 && <span style={{ height: `${(c.part / c.ms) * 100}%` }} />}
+                </span>
+              )}
+              {i % every === 0 && <span className="pg-date">{label(c.from)}</span>}
+            </>
+          )
+          const said = `${columnName(b.unit, c.from)}, ${duration(c.part ?? c.ms)}`
+          return onOpen ? (
+            <button key={c.from} type="button" className="pg-column" tabIndex={i === stop ? 0 : -1} aria-label={said} disabled={amount(c) === 0} onClick={() => onOpen(b.unit, c.from)} onKeyDown={onArrow} onPointerEnter={() => setAt(i)} onPointerLeave={() => setAt(null)} onFocus={() => setAt(i)} onBlur={() => setAt(null)}>
+              {column}
+            </button>
+          ) : (
+            <span key={c.from} className="pg-column" title={said}>
+              {column}
+            </span>
+          )
+        })}
+        {over && amount(over) > 0 && (
+          <span className="pg-tip" aria-hidden="true" style={{ bottom: 30 + s.height(over.ms), left: `clamp(64px, ${((at! + 0.5) / b.columns.length) * 100}%, 100% - 64px)` }}>
+            {columnName(b.unit, over.from)} <strong>{duration(over.part ?? over.ms)}</strong>
           </span>
-        ))}
+        )}
       </div>
     </div>
   )

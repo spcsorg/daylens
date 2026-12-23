@@ -3,7 +3,7 @@
 import { expect, test } from '@playwright/test'
 import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
-import { close, launch, screen, sized, takeErrors, type Daylens } from './daylens.ts'
+import { close, launch, openSearch, screen, sized, takeErrors, type Daylens } from './daylens.ts'
 import { fakeClaude } from './fakeClaude.ts'
 
 const main = (d: Daylens) => d.window.getByRole('main')
@@ -38,7 +38,7 @@ for (const appearance of ['light', 'dark'] as const)
       await d.window.keyboard.press('Escape')
       await ask(d, 'What did I do today?')
       const turn = main(d).locator('.chat-turn')
-      await expect(turn.locator('.chat-answer p')).toHaveText([/^Today was mostly the spring pricing memo\.$/, /^Spring pricing memo: you worked on the draft\W*1\W*$/, /^Harbor Studio invoice: you sent it\W*2\W*$/])
+      await expect(turn.locator('.chat-answer p')).toHaveText([/^Today was mostly the spring pricing memo\.$/, /^Spring pricing memo: you worked on the draft\W*1\W*$/, /^Harbor Studio invoice: you had it open\W*2\W*$/])
       // It came all at once and is already over, yet its words still take turns to appear, each point's dot with its first
       // word and the sources after the last.
       const waits = await turn.evaluate((t) => {
@@ -238,7 +238,9 @@ for (const appearance of ['light', 'dark'] as const)
       await d.window.screenshot({ path: info.outputPath(`chat-page-${appearance}.png`), animations: 'disabled' })
       await card.getByRole('button', { name: 'Show all of it' }).click()
       await expect(card.getByRole('button', { name: 'Show less' })).toBeVisible()
-      await card.screenshot({ path: info.outputPath(`chat-page-open-${appearance}.png`), animations: 'disabled' })
+      // Taller than the window, so the picture is of what the window shows from the card's top.
+      await card.evaluate((e) => e.scrollIntoView({ block: 'start', behavior: 'instant' }))
+      await d.window.screenshot({ path: info.outputPath(`chat-page-open-${appearance}.png`), animations: 'disabled' })
 
       await card.getByRole('button', { name: 'Open in browser' }).click()
       await expect.poll(() => files.evaluate((f) => f.opened)).toMatch(/Where my time goes\.html$/)
@@ -267,7 +269,8 @@ for (const appearance of ['light', 'dark'] as const)
       await expect(pie.locator('.pg section').getByTitle(/Zoom/)).toHaveCount(0)
       await expect(main(d).locator('.chat-turn').last().getByRole('button', { name: 'Retry', exact: true })).toBeAttached()
       await pie.getByRole('button', { name: 'Show all of it' }).click()
-      await pie.screenshot({ path: info.outputPath(`chat-page-changed-${appearance}.png`), animations: 'disabled' })
+      await pie.evaluate((e) => e.scrollIntoView({ block: 'start', behavior: 'instant' }))
+      await d.window.screenshot({ path: info.outputPath(`chat-page-changed-${appearance}.png`), animations: 'disabled' })
       expect(takeErrors(d)).toEqual([])
     } finally {
       await close(d)
@@ -303,6 +306,95 @@ test('the sources are never left cut off at the composer, whatever the height of
     await close(d)
   }
 })
+
+for (const appearance of ['light', 'dark'] as const)
+  test(`Search answers how long as it is typed, and a question without leaving it (${appearance})`, async ({}, info) => {
+    const d = await chatting(appearance)
+    const picture = (name: string) => d.window.screenshot({ path: info.outputPath(`${name}-${appearance}.png`), animations: 'disabled' })
+    try {
+      await screen(d.window, 'Today')
+      await openSearch(d)
+      const search = d.window.getByRole('dialog', { name: 'Search' })
+      const field = search.getByRole('textbox')
+      const time = search.locator('.search-time')
+      // Part of a name is enough: the rest is offered, and Tab takes it.
+      await field.fill('time in google do')
+      await expect(search.locator('.search-rest')).toHaveText('time in google docstab', { ignoreCase: true })
+      await expect(time).toContainText(/Google Docsdocs\.google\.com.*\d+h.*over \d+ days/)
+      await picture('search-time')
+      await field.press('Tab')
+      await expect(field).toHaveValue('time in Google Docs')
+      await expect(search).toContainText('Spring pricing memo')
+      const total = time.locator('.pg-total strong')
+      const month = await total.textContent()
+      await time.getByRole('button', { name: '7 days' }).click()
+      await expect(total).not.toHaveText(month!)
+      await expect(field).toBeFocused()
+      // Its bars are the blue of its icon, not black, and the one pointed at says its day and time.
+      const bar = time.locator('.pg-column:not(:disabled)').last()
+      const [r, g, b] = await time.locator('.pg-bar > span').last().evaluate((e) => {
+        const c = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d')!
+        c.fillStyle = getComputedStyle(e).backgroundColor
+        c.fillRect(0, 0, 1, 1)
+        return [...c.getImageData(0, 0, 1, 1).data] as [number, number, number]
+      })
+      expect(b - Math.max(r, g)).toBeGreaterThan(40)
+      await bar.hover()
+      await expect(time.locator('.pg-tip')).toHaveText(/^\w{3} \d+ \w{3} (\d+h ?)?(\d+m)?$/)
+      await picture('search-bar')
+
+      // A browser is the sites in it, and each opens in place.
+      await field.fill('time in chrome')
+      await expect(time).toContainText('Google Chrome')
+      await expect(search.getByRole('heading', { name: 'Sites' })).toBeVisible()
+      await picture('search-browser')
+      await search.getByRole('button', { name: /^Google Docs/ }).click()
+      await expect(field).toHaveValue('time in Google Docs')
+      await expect(time).toContainText('docs.google.com')
+
+      // A page shows its site, not the browser it was open in.
+      await field.fill('usage pricing')
+      await expect(search.getByRole('button', { name: /Per-seat or usage pricing/ })).toContainText('kestrel.dev ·')
+
+      // No line explains the keys.
+      await expect(search.locator('.search-foot')).toHaveCount(0)
+      await field.fill('What did I do today?')
+      await expect(search.locator('[aria-selected="true"]')).toHaveText('Ask “What did I do today?”')
+      await picture('search-question')
+      await field.press('Enter')
+      await expect(search.locator('.chat-answer')).toContainText('Today was mostly the spring pricing memo.')
+      await expect(search.getByRole('list', { name: 'Sources' })).toBeVisible()
+      await expect(field).toHaveAttribute('placeholder', 'Ask a follow-up')
+      await picture('search-answer')
+      await field.fill('And again: what did I do today?')
+      await field.press('Enter')
+      await expect(search.locator('.chat-turn')).toHaveCount(2)
+      await expect(search.locator('.chat-answer')).toHaveCount(2)
+      // Read here, it leaves no dot on Chat, where the whole conversation is kept.
+      await expect(search.getByRole('button', { name: 'Retry' })).toBeVisible()
+      await search.getByRole('button', { name: 'Open in Chat' }).click()
+      await expect(search).toBeHidden()
+      await expect(main(d).locator('.chat-turn')).toHaveCount(2)
+
+      // A bar opens its day.
+      await openSearch(d)
+      await field.fill('time in google docs')
+      // From the keyboard: Tab reaches the last bar, and Left the one before it.
+      await expect(bar).toBeEnabled()
+      await bar.focus()
+      await d.window.keyboard.press('ArrowLeft')
+      const before = search.locator('.pg-column:focus')
+      await expect(search.locator('.pg-tip')).toBeVisible()
+      const [, weekday, date, monthName] = /^(\w{3}) (\d+) (\w{3})/.exec((await before.getAttribute('aria-label'))!)!
+      await d.window.keyboard.press('Enter')
+      await expect(search).toBeHidden()
+      await expect(main(d).locator('.chat-turn')).toHaveCount(0)
+      await expect(main(d).getByRole('heading', { level: 1, name: new RegExp(`^${weekday}\\w*, ${date} ${monthName}`) })).toBeVisible()
+      expect(takeErrors(d)).toEqual([])
+    } finally {
+      await close(d)
+    }
+  })
 
 test('a long list of sources shows its first three, and the rest when asked', async ({}, info) => {
   const d = await chatting()

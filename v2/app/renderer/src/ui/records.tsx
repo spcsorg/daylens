@@ -4,6 +4,7 @@ import type { AppTime, DeleteWhat, Source } from '../../../shared/types.ts'
 import { act } from '../lib/api.ts'
 import { Fade } from './Fade.tsx'
 import { monogram } from './monogram.ts'
+import { iconSrc } from './ownColor.ts'
 import { addDays, clock, dayMonth, duration, hourLabel, parseKey, span } from '../lib/format.ts'
 import { Button, Checkbox, IconButton } from './controls.tsx'
 import { Dialog, Popover, useToast } from './overlays.tsx'
@@ -21,11 +22,11 @@ function Tile({ src, name, size }: { src: string | null; name: string | null; si
 }
 
 export function AppIcon({ id, name, size = 20 }: { id: string | null; name?: string; size?: number }) {
-  return <Tile src={id && `daylens-icon://app/${encodeURIComponent(id)}`} name={name ?? id} size={size} />
+  return <Tile src={iconSrc({ app_id: id, site: null })} name={name ?? id} size={size} />
 }
 
 export function SiteIcon({ site, size = 20 }: { site: string; size?: number }) {
-  return <Tile src={`daylens-icon://site/${encodeURIComponent(site)}`} name={site} size={size} />
+  return <Tile src={iconSrc({ app_id: null, site })} name={site} size={size} />
 }
 
 /** An hour in the week grid. Enterprise also gives its length, under the title, and draws a call in its own tint. */
@@ -52,15 +53,15 @@ export function AppRow({ app, share, selected, onClick }: { app: AppTime; share:
   )
 }
 
-export function SearchResult({ icon, title, meta, hour, selected, onHover, onClick }: { icon: ReactNode; title: string; meta: string; hour?: string; selected: boolean; onHover: () => void; onClick: () => void }) {
+export function SearchResult({ icon, title, meta, end, selected, onHover, onClick }: { icon: ReactNode; title: string; meta?: string; end?: ReactNode; selected: boolean; onHover: () => void; onClick: () => void }) {
   return (
     <button type="button" className="search-result" aria-selected={selected} onMouseMove={onHover} onClick={onClick}>
       {icon}
       <span className="search-result-text">
         <span className="search-result-title">{title}</span>
-        <span className="search-result-meta">{meta}</span>
-        {hour && <span className="search-result-hour">{hour}</span>}
+        {meta && <span className="search-result-meta">{meta}</span>}
       </span>
+      {end && <span className="search-result-end">{end}</span>}
     </button>
   )
 }

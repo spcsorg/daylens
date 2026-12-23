@@ -232,7 +232,7 @@
   align-items: flex-end;
   overflow: hidden;
   border-radius: 3px 3px 0 0;
-  background: var(--btn-primary);
+  background: var(--bar, var(--btn-primary));
 }
 
 .pg-bar[data-quiet] {
@@ -241,7 +241,31 @@
 
 .pg-bar > span {
   width: 100%;
-  background: var(--btn-primary);
+  background: var(--bar, var(--btn-primary));
+}
+
+button.pg-column:hover .pg-bar[data-quiet] {
+  background: color-mix(in srgb, var(--work-other), var(--text) 14%);
+}
+
+.pg-tip {
+  position: absolute;
+  z-index: 1;
+  transform: translateX(-50%);
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: var(--bg-float);
+  box-shadow: var(--shadow-pop);
+  font: var(--caption);
+  color: var(--text-2);
+  white-space: pre;
+  pointer-events: none;
+}
+
+.pg-tip strong {
+  margin-left: 4px;
+  font: var(--label);
+  color: var(--text);
 }
 
 .pg-stacked .pg-bar {

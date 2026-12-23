@@ -15,7 +15,7 @@ import { useChatBadge } from './badge.ts'
 import { Composer } from './Composer.tsx'
 import { ChooseAi } from './ChooseAi.tsx'
 import { Thread } from './Thread.tsx'
-import { get, loadDays, loadHarnesses, open, remove, set, start, stop, useChat, warm } from './store.ts'
+import { get, loadDays, loadHarnesses, open, remove, set, start, stop, unwait, useChat, warm } from './store.ts'
 import { repeated } from './words.ts'
 import './chat.css'
 
@@ -75,6 +75,7 @@ export function Chat({ draft, onMark }: { draft: { text: string; n: number } | n
   }, [])
 
   const empty = chat.exchanges.length === 0
+  const waitingHere = chat.chat === null ? undefined : chat.next.get(chat.chat)
   const none = empty && (chat.pick ? chat.harnesses?.every((h) => h.state === 'off') : chat.harnesses !== null)
   const composer = useSlide(empty)
   return (
@@ -98,7 +99,7 @@ export function Chat({ draft, onMark }: { draft: { text: string; n: number } | n
             <ChooseAi />
           ) : (
             <>
-              {empty ? <h1 className="chat-hello">What do you want to know?</h1> : <Thread key={chat.chat} onOpenHour={(at) => void openSession(at)} />}
+              {empty ? <h1 className="chat-hello">What do you want to know?</h1> : <Thread key={chat.chat} exchanges={chat.exchanges} waiting={waitingHere === undefined ? undefined : { question: waitingHere, onEdit: () => unwait(chat.chat!) }} onOpenHour={(at) => void openSession(at)} />}
               <div className="chat-composer-slot" ref={composer}>
                 <Composer up={!empty} />
               </div>

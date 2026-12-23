@@ -26,16 +26,17 @@ Everything Daylens writes for someone, from Ask answers to hour titles and notes
 - **Say what the work was.** Window titles and file names appear only when one is the answer or the thing to open, never as the summary itself.
 - **Lead with the answer.** A question with one answer gets that answer first, then a short supporting line and a link to the moment.
 - **Be consistent.** The same question about the same record gets the same answer. How long something took is Daylens’s own count of the time on the thing itself, the one Apps shows, whichever AI answers. Related work, such as a call about it, is mentioned only when asked for.
+- **Say only what was seen.** Daylens knows what was open, not what happened in it: "You had the memo open in Gmail on Thursday", never "You sent Dana the memo". Something was sent or finished only when a title, an agent's session or an hour's written summary says so, such as a window titled "Sent: October invoice".
 - **Be honest and plain.** When the record can't answer, say so in one sentence and say what it does show.
 
 Examples, on an invented day:
 
 | Question | Daylens says |
 |---|---|
-| What did I get done this morning? | You finished the spring pricing memo and sorted out the Q2 budget numbers. The design sync ran long, so the pricing page fixes moved to after lunch. |
+| What did I get done this morning? | You worked on the spring pricing memo and the Q2 budget numbers. The design sync ran long, so the pricing page fixes moved to after lunch. |
 | When did I last open the pricing memo? | Yesterday at 4:10 PM, right after the design sync. [Open that moment] |
 | How long did the pricing memo take? | You spent 1 hour 29 minutes on it yesterday. |
-| What did I work on yesterday afternoon? | Mostly invoices and the pricing page. You sent the October invoices, then spent the rest of the afternoon on the pricing page fixes from the design sync. |
+| What did I work on yesterday afternoon? | Mostly invoices and the pricing page. The October invoices had gone out by 1:45, and you spent the rest of the afternoon on the pricing page fixes from the design sync. |
 | Did I reply to the supplier about the new prices? | I can't tell from your record whether a reply went out. I can see you had their email open twice yesterday and added "reply to supplier" to your reminders. |
 
 A written hour on the same day reads: **Spring pricing memo and Q2 numbers.** "You worked on the spring pricing memo, then checked the Q2 budget numbers behind it." Not "Google Docs · Sheets", and not "From 9:00 to 9:40 you had "Spring pricing memo" open in Google Docs."
@@ -86,13 +87,15 @@ The week and the month are the same calendar, stepped back.
 Search finds anything you saw, across every day.
 
 - **A floating layer.** It opens over whatever screen is showing, under a darker scrim that softens the page, as a solid panel with a deep shadow so it is plainly above everything. The field is focused and results sit right under it. Escape or a click outside closes it and puts focus back where it was.
+- **How long.** The name of an app or site, or "time in" one, gets its time at once from the record, with no AI: the total, each day, and 7 days, 30 days or All time, drawn with the same blocks as a page in Chat. Its bars take the colour of its icon, or one of the project colours when that has none, over the rest of the day in light grey. Pointing at a bar shows its day and time, and a click opens that day; Tab reaches the bars, and Left and Right move between them. Thirty days is where it starts, or all time when those have none. "today", "yesterday", "last week", "last month" and "in October" narrow it. Part of a name is enough ("odoo" finds a company's odoo.com), and so is a letter left out of a longer name ("yutube") or two swapped, or any one wrong letter after "time in". Of names that fit as well, the one with the most time wins. The rest of the name shows faintly in the field with a small tab key after it, and Tab takes it, as in Spotlight. Enter opens the site or app. Under it are the pages, files or windows that took the most time, each opening directly. A browser lists its sites instead, and choosing one shows that site's time.
+- **Asking.** With Chat, every search ends in Ask, and a question ("what did I send Dana last week?") puts it first unless the record already answers it. Nothing goes to an AI until it is chosen. The answer comes in the same panel with its sources and takes follow-ups, and Open in Chat carries on there, where the conversation is kept. With no AI chosen yet, it goes to Chat to choose one.
 - **Before you type.** Recent: the last three pages and windows before your most recent break (half an hour or more with nothing in front, looking back a week), never the one in front now or a window that says only its app's name, each opening directly, the way Raycast and Linear show recents.
-- **Keyboard.** Up and down move the selection, which scrolls into view; Enter opens it. A quiet line at the foot of the panel says so (↑ ↓ to move, ↵ to open, esc to close), since the keyboard is the way in.
+- **Keyboard.** Up and down move the selection, which scrolls into view; Enter opens it. Escape closes. Nothing on screen explains the keys.
 - **Typing.** Results update as you type. While the next ones load, the last ones stay in place and dim, and can't be opened, so the panel never blanks or jumps.
 - **Motion.** The panel rises in; one highlight slides between rows; rows arrive in a quick cascade; closing fades out.
 - **Nothing found.** Says what was searched.
 - Searches page titles and addresses, file names, window titles, and hour text.
-- Results show the actual page, file or window first, with the app icon and when you saw it, and open directly. The hour each result belongs to is shown under it.
+- Results show the actual page, file or window first, with its icon and when you saw it, and open directly. A page shows its site's icon and name, not the browser's. The hour each result belongs to is shown under it.
 - Works without AI.
 - Pages, files and windows are listed together and hours apart. Each kind shows its five best matches, and Show more lists up to 25 of each.
 - Example searches in the product are written the way people type them: lowercase, half-remembered, everyday. For example, "the google doc someone shared with me monday about the budget".
