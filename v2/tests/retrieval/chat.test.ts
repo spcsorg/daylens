@@ -5,6 +5,7 @@ import { setImmediate as tick } from 'node:timers/promises'
 import type { ChatEvent, Exchange, Pick } from '../../app/shared/chat.ts'
 import { DB_FILE } from '../../capture/store.ts'
 import { AssistantStore } from '../../retrieval/assistantStore.ts'
+import { Sources } from '../../retrieval/chatSources.ts'
 import { openings } from '../../retrieval/chatOpening.ts'
 import { Chats, type Outcome, type Turn } from '../../retrieval/chat.ts'
 import { Reader } from '../../retrieval/reader.ts'
@@ -81,6 +82,17 @@ test('an answer streams with its lookups, cites what it read and is kept', async
   assert.deepEqual(s.r.q('SELECT assistant, tool FROM assistant_reads'), ['get_day', 'get_hour'].map((tool) => ({ assistant: 'Chat with Claude Code', tool })))
   assert.deepEqual(s.r.q('SELECT kind, provider, state FROM ai_sends ORDER BY id DESC LIMIT 1'), [{ kind: 'answer', provider: 'claude-cli', state: 'answered' }])
   await s.close()
+})
+
+test('a source is titled without its site’s name on the end, however it was looked up', () => {
+  const sources = new Sources(() => null)
+  const found = { title: 'Orders – Google Sheets', app: 'Google Chrome', url: 'https://docs.google.com/spreadsheets/d/orders', last_seen: '2026-10-16T09:00:00-05:00' }
+  for (const item of [found, { ...found, kind: 'page', url: 'https://docs.google.com/spreadsheets/d/more' }]) {
+    const { cite } = sources.mark(item) as { cite: string }
+    const [source] = sources.render(`Here [${cite}].`, true).cited
+    assert.ok(source?.kind === 'page')
+    assert.equal(source.title, 'Orders')
+  }
 })
 
 test('what any answer would start with is looked up before the question goes out, and nothing more', () => {

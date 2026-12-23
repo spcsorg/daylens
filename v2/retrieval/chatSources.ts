@@ -16,7 +16,7 @@ type AppId = (name: string) => string | null
 function sourceOf(o: Record<string, unknown>, appId: AppId): ChatSource | null {
   const site = text(o.url) && URL.parse(String(o.url))?.hostname.replace(/^www\./, '')
   // As the screens show it, without the app's or site's own name on the end.
-  const title = text(o.title) && (o.kind ? label({ title: String(o.title), site: site || null, app_name: text(o.app) ?? '' }) : String(o.title))
+  const title = text(o.title) && (site || text(o.app) ? label({ title: String(o.title), site: site || null, app_name: text(o.app) ?? '' }) : String(o.title))
   const at_ms = time(o.last_seen)
   if (text(o.session_id)) {
     const dir = text(o.project_dir)
