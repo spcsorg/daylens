@@ -46,5 +46,6 @@ export function openings(question: string, now: number, before: Opening[] = []):
   if (agents) return [{ tool: 'get_agent_work', args: { from: day(shift(now, -6)), to: day(now) } }]
   // Anything vaguer is the AI's to work out, so a chat is never tied to history it had no need of.
   const words = searchWords(question)
-  return LAST.test(question) && words ? [{ tool: 'search', args: { query: words } }, ...before.filter((o) => o.tool !== 'search')] : before.map((o) => (o.tool === 'get_day' ? { ...o, args: { date: o.args.date, ...(detail && { full: true }) } } : o))
+  const again = before.map((o) => (o.tool === 'get_day' ? { ...o, args: { date: o.args.date, ...(detail && { full: true }) } } : o))
+  return LAST.test(question) && words ? [{ tool: 'search', args: { query: words } }, ...again.filter((o) => o.tool !== 'search')] : again
 }
