@@ -10,6 +10,7 @@ export interface Opening {
 
 const AGENTS = /\b(agents?|claude|codex|sessions?|stuck|blocked|stalled|waiting|limit|coding|code|branch(es)?|repos?)\b/i
 export const SHIPPED = /\b(ship(s|ped|ping)?|merged?|commit(s|ted)?|released?|deployed?|pushed|launched)\b/i
+const DETAIL = /\b(detail(s|ed)?|(walk|talk|take) me through|everything|hour by hour|step by step|(whole|entire|full) day)\b/i
 const LAST = /\b(last|latest|most recently|when did|find|where (is|was|did))\b/i
 
 const day = (ms: number) => localIso(ms).slice(0, 10)
@@ -34,15 +35,16 @@ export function spanOf(question: string, now: number): [number, number] | null {
 export function openings(question: string, now: number, before: Opening[] = []): Opening[] {
   const span = spanOf(question, now)
   const agents = AGENTS.test(question) || SHIPPED.test(question)
+  const detail = DETAIL.test(question)
   const out: Opening[] = []
   if (span) {
     const [from, to] = [day(span[0]), day(span[1])]
-    out.push(from === to ? { tool: 'get_day', args: { date: from } } : { tool: 'list_days', args: { from, to } })
-    if (agents) out.push({ tool: 'get_agent_work', args: { from, to } })
+    out.push(from === to ? { tool: 'get_day', args: { date: from, ...(detail && { full: true }) } } : { tool: 'list_days', args: { from, to } })
+    if (agents || (detail && from === to)) out.push({ tool: 'get_agent_work', args: { from, to } })
     return out
   }
   if (agents) return [{ tool: 'get_agent_work', args: { from: day(shift(now, -6)), to: day(now) } }]
   // Anything vaguer is the AI's to work out, so a chat is never tied to history it had no need of.
   const words = searchWords(question)
-  return LAST.test(question) && words ? [{ tool: 'search', args: { query: words } }, ...before.filter((o) => o.tool !== 'search')] : before
+  return LAST.test(question) && words ? [{ tool: 'search', args: { query: words } }, ...before.filter((o) => o.tool !== 'search')] : detail ? before.map((o) => (o.tool === 'get_day' ? { ...o, args: { ...o.args, full: true } } : o)) : before
 }

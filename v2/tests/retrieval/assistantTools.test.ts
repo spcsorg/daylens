@@ -446,6 +446,17 @@ test('a day shows each hour’s longest windows, pages and files, so one call an
   s.close()
 })
 
+test('a day in full gives everything its hours give one by one, for a minute or more', () => {
+  const s = setup()
+  s.r.clock.t = T0 + HOUR
+  const ctx = { ...s.ctx, factsOnly: true }
+  const titles = (args: object) => (runReadTool('get_day', { date: DATE, ...args }, ctx) as { hours: { longest: { title: string }[] }[] }).hours[0]!.longest.map((x) => x.title)
+  const hour = runReadTool('get_hour', { date: DATE, hour: 1 }, ctx) as { sources: { title: string; file: string | null; minutes: number }[] }
+  assert.deepEqual(titles({ full: true }), hour.sources.filter((x) => x.minutes >= 1).map((x) => x.file ?? x.title))
+  assert.ok(titles({ full: true }).length > titles({}).length, 'the shorter ones are there too')
+  s.close()
+})
+
 test('a page known only from browser history is listed without minutes', () => {
   const s = setup()
   const arc = app('company.thebrowser.browser', { name: 'Arc' })

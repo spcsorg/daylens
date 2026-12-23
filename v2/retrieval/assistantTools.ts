@@ -181,10 +181,10 @@ function hourSummary(h: HourView, shown: Shown) {
   }
 }
 
-/** What an hour was mostly spent on, with enough to open each, in place of the title Daylens's AI gave it. */
-function longest(h: HourView, most: number, shown: Shown) {
+/** What an hour was mostly spent on, with enough to open each, in place of the title Daylens's AI gave it; all of it for null. */
+function longest(h: HourView, most: number | null, shown: Shown) {
   return {
-    longest: h.sources.filter((s) => s.ms >= 3 * 60_000).slice(0, most).map((s) => {
+    longest: h.sources.filter((s) => s.ms >= (most === null ? 1 : 3) * 60_000).slice(0, most ?? undefined).map((s) => {
       shown.app(s.app_id)
       shown.page(s.url)
       return { kind: s.kind, title: s.kind === 'file' ? s.file : s.title, app: s.app_name ?? s.app_id, url: s.url, minutes: minutes(s.ms), last_seen: localIso(s.last_wall_ms) }
@@ -293,14 +293,14 @@ export const READ_TOOLS: readonly ReadTool[] = [
   {
     name: 'get_day',
     title: 'Read a day',
-    description: `Every hour of a local day that has a record: its written title and summary if it has been written (status "written"), else only facts (status "facts"); fields the person edited; time per app; the three windows, pages or files on screen longest; and gaps with their reason. ${UNTRUSTED}`,
-    inputSchema: { type: 'object', properties: { date: DATE }, required: ['date'], additionalProperties: false },
+    description: `Every hour of a local day that has a record: its written title and summary if it has been written (status "written"), else only facts (status "facts"); fields the person edited; time per app; the windows, pages or files on screen longest; and gaps with their reason. With full, those are all it saw for a minute or more, so a detailed account of the day needs no get_hour. ${UNTRUSTED}`,
+    inputSchema: { type: 'object', properties: { date: DATE, full: { type: 'boolean' } }, required: ['date'], additionalProperties: false },
     run(args, ctx, mark) {
       const from = localDate(args.date, 'date')
       const to = nextDay(from)
       const shown = new Shown()
       const hours = keptHours(ctx, from, to).map((h) => {
-        if (ctx.factsOnly) return { ...hourSummary(h, shown), ...longest(h, 4, shown) }
+        if (ctx.factsOnly || args.full === true) return { ...hourSummary(h, shown), ...longest(h, args.full === true ? null : 4, shown) }
         const top = h.sources.slice(0, 3)
         for (const s of top) shown.page(s.url)
         return { ...hourSummary(h, shown), longest: top.map((s) => ({ kind: s.kind, title: s.kind === 'file' ? s.file : s.title, minutes: minutes(s.ms) })) }
