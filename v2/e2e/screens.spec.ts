@@ -139,7 +139,8 @@ test('Today: new activity redraws the session going on now, and none of the othe
       const row = (m.target instanceof Element ? m.target : m.target.parentElement)?.closest('.session')
       if (row) drawn[row.hasAttribute('data-current') ? 'current' : 'others']++
     }))
-    watch.observe(document.querySelector('.session-day')!, { subtree: true, childList: true, characterData: true, attributes: true })
+    // A row render refits its words. Icons can finish loading independently.
+    for (const text of document.querySelectorAll('.session-day .clamp')) watch.observe(text, { childList: true })
     for (let i = 0; i < 150 && drawn.current === 0; i++) await new Promise((r) => setTimeout(r, 200))
     watch.disconnect()
     return drawn
