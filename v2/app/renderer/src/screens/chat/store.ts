@@ -21,6 +21,8 @@ interface State {
   // The open conversation; null is a new one.
   chat: number | null
   exchanges: Exchange[]
+  // The conversation being had in Search, which Chat isn't moved to.
+  aside: Exchange[]
   live: ReadonlyMap<number, Live>
   // Conversations being answered now, by the exchange.
   answering: ReadonlyMap<number, number>
@@ -51,7 +53,7 @@ function savedPick(): NamedPick | null {
   }
 }
 
-let state: State = { tab: 'chats', chat: null, exchanges: [], live: new Map(), answering: new Map(), days: [], harnesses: null, pick: savedPick(), agent: null, next: new Map(), drafts: new Map(), placed: 0, ready: false, failed: null }
+let state: State = { tab: 'chats', chat: null, exchanges: [], aside: [], live: new Map(), answering: new Map(), days: [], harnesses: null, pick: savedPick(), agent: null, next: new Map(), drafts: new Map(), placed: 0, ready: false, failed: null }
 const subs = new Set<() => void>()
 export function set(next: Partial<State>): void {
   state = { ...state, ...next }
@@ -76,13 +78,16 @@ bridge.onReader((e) => {
     set({
       live: without(state.live, e.exchange.id),
       answering: without(state.answering, e.exchange.id),
-      ready: state.ready || e.exchange.state === 'answered',
+      ready: state.ready || (e.exchange.state === 'answered' && !state.aside.some((x) => x.id === e.exchange.id)),
       exchanges: state.exchanges.map((x) => (x.id === e.exchange.id ? e.exchange : x)),
+      aside: state.aside.map((x) => (x.id === e.exchange.id ? e.exchange : x)),
     })
     follow(e.exchange)
   } else if (e.e === 'changed' && e.kinds.some((k) => ['correction', 'deletion', 'retention', 'reset', 'connected'].includes(k))) {
     void loadDays()
     if (state.chat !== null) void read(state.chat)
+    const aside = state.aside[0]?.chat_id
+    if (aside !== undefined) void query({ q: 'chat', chat_id: aside }).then((now) => state.aside[0]?.chat_id === aside && set({ aside: now }))
   }
 })
 
@@ -158,8 +163,16 @@ function begun(x: Exchange, from: number | null): void {
   if (from === null) set({ drafts: without(new Map(state.drafts).set(x.chat_id, state.drafts.get(null) ?? ''), null) })
   if (here) {
     reading++
-    set({ chat: x.chat_id, exchanges: [...state.exchanges.filter((e) => e.id !== x.id), x] })
+    set({ chat: x.chat_id, exchanges: put(state.exchanges, x) })
   }
+  if (state.aside[0]?.chat_id === x.chat_id) set({ aside: put(state.aside, x) })
+  follows(x)
+}
+
+const put = (all: Exchange[], x: Exchange) => [...all.filter((e) => e.id !== x.id), x]
+
+/** Its answer is on its way, wherever it is shown. */
+function follows(x: Exchange): void {
   set({
     live: new Map(state.live).set(x.id, { lookups: [], text: '', sources: [], since: Date.now() }),
     answering: new Map(state.answering).set(x.id, x.chat_id),
@@ -170,6 +183,13 @@ function begun(x: Exchange, from: number | null): void {
 export async function ask(question: string, chat: number | null = state.chat): Promise<void> {
   if (!state.pick) return
   begun(await query({ q: 'chat_ask', chat_id: chat, question, pick: wire(state.pick) }), chat)
+}
+
+/** Asks from Search: a new conversation, or the one being had there. */
+export async function askAside(question: string, chat: number | null): Promise<void> {
+  const x = await query({ q: 'chat_ask', chat_id: chat, question, pick: wire(state.pick!) })
+  set({ aside: chat === null ? [x] : put(state.aside, x) })
+  follows(x)
 }
 
 export const type = (text: string, chat: number | null = state.chat): void => set({ drafts: new Map(state.drafts).set(chat, text) })

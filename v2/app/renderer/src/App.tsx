@@ -261,7 +261,7 @@ function Shell() {
           </div>
         </div>
       </TopbarSlot>
-      {search && <SearchOverlay onClose={() => setSearch(false)} onOpenHour={openHour} />}
+      {search && <SearchOverlay onClose={() => setSearch(false)} onOpenHour={openHour} chat={{ show: () => setScreen('chat'), ask: askInChat }} />}
       <AssistantRequests />
     </div>
   )

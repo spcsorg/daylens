@@ -46,7 +46,7 @@
   "search": [
     { "query": "pricing memo", "expect": ["Spring pricing memo – Google Docs", "Pricing memo comments", "4 PM · Comments on the pricing memo", "10 AM · Spring pricing memo"] },
     { "query": "invoice 1042", "expect": ["Invoice 1042 – Harbor Studio", "1 PM · Sent invoice 1042, then back on the memo"] },
-    { "query": "Kestrel", "expect": ["Per-seat or usage pricing? – Kestrel", "2 PM · Drafted the pricing tiers", "10 AM · Spring pricing memo and Q2 numbers"] },
+    { "query": "Kestrel", "expect": ["kestrel.dev", "Per-seat or usage pricing?", "2 PM · Drafted the pricing tiers", "10 AM · Spring pricing memo and Q2 numbers"] },
     { "query": "zebra crossing", "expect": ["Nothing you saw matches “zebra crossing”."] }
   ],
   "searchKeyboard": {

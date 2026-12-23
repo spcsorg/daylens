@@ -1,12 +1,18 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import type { FoundHour, FoundItem, SearchResults } from '../../../../shared/search.ts'
+import type { FoundHour, FoundItem, SearchResults, SearchTime } from '../../../../shared/search.ts'
+import { siteTitle } from '../../../../shared/siteTitle.ts'
 import type { Source } from '../../../../shared/types.ts'
 import { query, useQuery } from '../../lib/api.ts'
-import { clock, hourLabel, seenAt } from '../../lib/format.ts'
-import { Button } from '../../ui/controls.tsx'
+import { clock, duration, hourLabel, seenAt } from '../../lib/format.ts'
+import { Button, IconButton } from '../../ui/controls.tsx'
 import { Icon } from '../../ui/Icon.tsx'
 import { useToast } from '../../ui/overlays.tsx'
-import { AppIcon, openThing, SearchResult } from '../../ui/records.tsx'
+import { errorText } from '../../ui/status.tsx'
+import { AppIcon, openThing, SearchResult, SiteIcon } from '../../ui/records.tsx'
+import { askAside, get, loadHarnesses, open as openChat, set, stop, useChat, warm } from '../chat/store.ts'
+import { Thread } from '../chat/Thread.tsx'
+import { isQuestion } from './question.ts'
+import { TimeFound, type Days } from './TimeFound.tsx'
 import './search.css'
 
 // Each kind (pages, files, windows, hours) shows this many, as Spotlight and Raycast do; docs/experience.md records them.
@@ -17,41 +23,68 @@ interface Limit {
   hours: number
 }
 
-const KIND = { page: 'Page', file: 'File', window: 'Window' } as const
+const KIND = { file: 'File', window: 'Window' } as const
 
-type Row = { key: string; item: FoundItem } | { key: string; hour: FoundHour } | { key: string; recent: Source }
+type Part = SearchTime['rows'][number]
+type Row = { key: string } & ({ item: FoundItem } | { hour: FoundHour } | { recent: Source } | { time: SearchTime } | { part: Part } | { ask: string })
+
+const siteOf = (url: string) => URL.parse(url)?.hostname.replace(/^www\./, '') ?? url
+const same = (a: { url: string | null; app_id: string | null; title: string }) => a.url ?? `${a.app_id}|${a.title}`
 
 // Each group shows up to its own limit, so Show more on one leaves the other as it was.
-function rows(r: SearchResults, limit: Limit): { things: Row[]; hours: Row[] } {
-  const things = [...r.pages.slice(0, limit.things), ...r.files.slice(0, limit.things), ...r.windows.slice(0, limit.things)].map((item) => ({ key: `${item.kind}|${item.app_id}|${item.url ?? ''}|${item.file ?? ''}|${item.title}`, item }))
+function rows(r: SearchResults, t: SearchTime | null, limit: Limit): { found: Row[]; things: Row[]; hours: Row[] } {
+  const found: Row[] = t ? [{ key: 'time', time: t }, ...t.rows.map((part) => ({ key: `part|${part.site}|${part.url}|${part.name}`, part }))] : []
+  // Asked for time, that is the whole answer.
+  if (t?.asked) return { found, things: [], hours: [] }
+  const listed = new Set(t?.rows.map((p) => same({ ...p, title: p.name })))
+  const seen = (all: FoundItem[]) => all.filter((i) => !listed.has(same(i))).slice(0, limit.things)
+  const things = [...seen(r.pages), ...seen(r.files), ...seen(r.windows)].map((item) => ({ key: `${item.kind}|${item.app_id}|${item.url ?? ''}|${item.file ?? ''}|${item.title}`, item }))
   const hours = r.hours.slice(0, limit.hours).map((hour) => ({ key: `hour|${hour.hour_id}`, hour }))
-  return { things, hours }
+  return { found, things, hours }
 }
 
-/** Search across every day: what was seen, grouped as people remember it, each result opening the thing itself. Before
- * anything is typed it offers where you left off, as Raycast and Linear offer recents. */
-export function SearchOverlay({ onClose, onOpenHour }: { onClose: () => void; onOpenHour: (startMs: number) => void }) {
+/** Search across every day: the time on an app or site named, and what was seen, grouped as people remember it, each
+ * opening the thing itself. Before anything is typed it offers where you left off, as Raycast and Linear offer recents.
+ * With `chat`, a question is answered here: `ask` takes it to Chat when no AI has been chosen yet. */
+export function SearchOverlay({ onClose, onOpenHour, chat }: { onClose: () => void; onOpenHour: (startMs: number) => void; chat?: { show: () => void; ask: (text: string) => void } }) {
   const [text, setText] = useState('')
   const [limit, setLimit] = useState<Limit>({ things: FIRST, hours: FIRST })
   // The selection is a row, not a position: rows added above it by Show more leave it on the same result.
   const [activeKey, setActiveKey] = useState<string | null>(null)
   const [closing, setClosing] = useState(false)
-  const [shown, setShown] = useState<SearchResults | null>(null)
+  const [shown, setShown] = useState<{ found: SearchResults; time: SearchTime | null } | null>(null)
+  // How far back the time goes, once chosen.
+  const [days, setDays] = useState<Days | undefined>()
+  // The question that turned the results into a conversation.
+  const [asked, setAsked] = useState<string | null>(null)
+  const { aside, tab, agent } = useChat()
   const [highlight, setHighlight] = useState<{ top: number; height: number } | null>(null)
   const input = useRef<HTMLInputElement>(null)
   const list = useRef<HTMLDivElement>(null)
   const toast = useToast()
-  const typed = text.trim()
+  const typed = asked === null ? text.trim() : ''
   const { data, error, current } = useQuery(typed ? { q: 'search', text: typed, per_group: Math.max(limit.things, limit.hours) } : null, { live: true })
+  const first = useQuery(typed ? { q: 'search_time', text: typed } : null, { live: true })
+  const again = useQuery(typed && days !== undefined ? { q: 'search_time', text: typed, days } : null, { live: true })
+  // The days before stay until the chosen ones are counted.
+  const chosen = useRef<{ typed: string; time: SearchTime | null }>(null)
+  if (days !== undefined && again.current) chosen.current = { typed, time: again.data }
+  const time = (days !== undefined && chosen.current?.typed === typed && chosen.current.time) || first.data
   const { data: leftOff } = useQuery(typed ? null : { q: 'left_off' })
   // Only results for what is typed now can be opened. While the next ones load, the last stay in place, dimmed, so the
   // panel never blanks and jumps on a keystroke.
-  const results = typed && data && current ? data : null
+  const results = typed && data && current && (first.current || first.error) ? { found: data, time: first.current ? time : null } : null
   const display = results ?? (typed ? shown : null)
   const stale = display !== null && results === null
-  const { things, hours } = display ? rows(display, limit) : { things: [], hours: [] }
+  const { found, things, hours } = display ? rows(display.found, display.time, limit) : { found: [], things: [], hours: [] }
   const recents: Row[] = typed ? [] : (leftOff ?? []).map((s) => ({ key: `recent|${s.app.id}|${s.url ?? ''}|${s.title}`, recent: s }))
-  const all = typed ? [...things, ...hours] : recents
+  const ask: Row[] = chat && typed && display ? [{ key: 'ask', ask: typed }] : []
+  // A question is asked first, unless the record answers it here.
+  const askFirst = found.length === 0 && isQuestion(typed)
+  const all = typed ? [...(askFirst ? ask : []), ...found, ...things, ...hours, ...(askFirst ? [] : ask)] : recents
+  // What is left of the name being typed, kept while the next letter is looked up.
+  const full = shown?.time?.full ?? ''
+  const rest = typed && full.toLowerCase().startsWith(text.toLowerCase()) ? full.slice(text.length) : ''
   const active = Math.max(0, all.findIndex((r) => r.key === activeKey))
   // The clicked button goes away, so focus goes back to the field, where the keys work.
   const more = (group: keyof Limit) => {
@@ -63,47 +96,105 @@ export function SearchOverlay({ onClose, onOpenHour }: { onClose: () => void; on
     const before = document.activeElement as HTMLElement | null
     input.current?.focus()
     void query({ q: 'search_warm' }).catch(() => {})
-    return () => before?.focus()
+    return () => {
+      set({ aside: [] })
+      before?.focus()
+    }
   }, [])
   useEffect(() => {
+    if (chat && askFirst) warm()
+  }, [askFirst])
+  // An agent's session named in an answer opens in Chat.
+  const was = useRef({ tab, agent })
+  useEffect(() => {
+    if (was.current.tab === tab && was.current.agent === agent) return
+    chat?.show()
+    close()
+  }, [tab, agent])
+  useEffect(() => {
     setActiveKey(null)
+    setDays(undefined)
     setLimit({ things: FIRST, hours: FIRST })
   }, [typed])
   useEffect(() => {
     if (results || !typed) setShown(results)
-  }, [results, typed])
+  }, [results?.found, results?.time, typed])
   // One highlight slides between rows instead of each row lighting up on its own.
   useLayoutEffect(() => {
     const el = list.current?.querySelector<HTMLElement>('[aria-selected="true"]')
     setHighlight(el ? { top: el.offsetTop, height: el.offsetHeight } : null)
     el?.scrollIntoView({ block: 'nearest' })
-  }, [active, display, leftOff, limit])
+  }, [active, display?.found, display?.time, leftOff, limit])
 
   const close = () => {
     setClosing(true)
     setTimeout(onClose, 140)
   }
 
+  const openThis = async (thing: Parameters<typeof openThing>[0]) => {
+    const said = await openThing(thing)
+    if (said) toast(said)
+    if (!said?.error) close()
+  }
+
+  const type = (next: string) => {
+    setText(next)
+    input.current?.focus()
+  }
+
+  const askHere = (question: string) => {
+    if (!get().pick) return (close(), chat!.ask(question))
+    if (asked === null) {
+      setAsked(question)
+      void loadHarnesses().catch(() => {})
+    }
+    type('')
+    askAside(question, asked === null ? null : (aside[0]?.chat_id ?? null)).catch((err: Error) => {
+      toast({ text: errorText(err.message), error: true })
+      if (asked === null) setAsked(null)
+      type(question)
+    })
+  }
+
+  const back = () => {
+    set({ aside: [] })
+    type(asked!)
+    setAsked(null)
+  }
+
   const open = async (row: Row) => {
     if (stale) return
+    if ('ask' in row) return askHere(row.ask)
+    if ('time' in row) return openThis({ url: row.time.site && `https://${row.time.site}`, app_id: row.time.app_id ?? '', app_name: row.time.name, title: null })
+    if ('part' in row) {
+      const p = row.part
+      return p.app_name === null ? type(`time in ${p.name}`) : openThis({ url: p.url, app_id: p.app_id ?? '', app_name: p.app_name, title: p.name })
+    }
     if ('hour' in row) {
       close()
       return onOpenHour(row.hour.start_wall_ms)
     }
     if ('recent' in row) {
       const s = row.recent
-      const said = await openThing({ url: s.url, app_id: s.app.id, app_name: s.app.name, title: s.title })
-      if (said) toast(said)
-      return said?.error ? undefined : close()
+      return openThis({ url: s.url, app_id: s.app.id, app_name: s.app.name, title: s.title })
     }
     const o = row.item.open
     if (o.kind === 'hour') return (onOpenHour(o.hour_start_wall_ms), close())
-    const said = await openThing(o.kind === 'url' ? { url: o.url, app_id: row.item.app_id, app_name: row.item.app_name ?? '', title: null } : { url: null, app_id: o.app_id, app_name: o.app_name ?? row.item.app_name ?? 'the app', title: row.item.title })
-    if (said) toast(said)
-    if (!said?.error) close()
+    return openThis(o.kind === 'url' ? { url: o.url, app_id: row.item.app_id, app_name: row.item.app_name ?? '', title: null } : { url: null, app_id: o.app_id, app_name: o.app_name ?? row.item.app_name ?? 'the app', title: row.item.title })
   }
 
-  const onKey = (e: React.KeyboardEvent) => {
+  const last = aside.at(-1)
+  const onKey = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.nativeEvent.isComposing) return
+    if (asked !== null) {
+      if (e.key === 'Enter' && text.trim() && last && last.state !== 'answering') askHere(text.trim())
+      return
+    }
+    if (rest && !e.shiftKey && (e.key === 'Tab' || (e.key === 'ArrowRight' && e.currentTarget.selectionStart === text.length))) {
+      e.preventDefault()
+      e.stopPropagation()
+      return setText(full)
+    }
     if (e.key === 'ArrowDown' && all.length) {
       e.preventDefault()
       setActiveKey(all[Math.min(active + 1, all.length - 1)]!.key)
@@ -118,6 +209,8 @@ export function SearchOverlay({ onClose, onOpenHour }: { onClose: () => void; on
 
   // Escape closes; Tab cycles through the panel's own controls, so focus never slips behind it (a modal's contract).
   const onPanelKey = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    // A dialog an answer opened is outside the panel, and takes its own keys.
+    if (!e.currentTarget.contains(e.target as Node)) return
     if (e.key === 'Escape') {
       // Dialogs and popovers listen on window: unstopped, this Escape would also close (or answer "no" to) what is under Search.
       e.stopPropagation()
@@ -130,45 +223,73 @@ export function SearchOverlay({ onClose, onOpenHour }: { onClose: () => void; on
     stops[(at + (e.shiftKey ? -1 : 1) + stops.length) % stops.length]?.focus()
   }
 
-  const moreThings = limit.things === FIRST && display !== null && (display.more.some((g) => g !== 'hours') || [display.pages, display.files, display.windows].some((g) => g.length > FIRST))
-  const moreHours = limit.hours === FIRST && display !== null && (display.more.includes('hours') || display.hours.length > FIRST)
+  const moreThings = limit.things === FIRST && things.length > 0 && display !== null && (display.found.more.some((g) => g !== 'hours') || [display.found.pages, display.found.files, display.found.windows].some((g) => g.length > FIRST))
+  const moreHours = limit.hours === FIRST && display !== null && (display.found.more.includes('hours') || display.found.hours.length > FIRST)
   const tile = (icon: ReactNode) => <span className="search-tile">{icon}</span>
-  const row = (r: Row, i: number) => {
-    const [icon, name, sub] =
-      'hour' in r
-        ? [tile(<Icon name="today" />), `${hourLabel(r.hour.start_wall_ms)} · ${r.hour.title ?? r.hour.summary ?? 'Hour'}`, `Hour · ${seenAt(r.hour.start_wall_ms).split(',')[0]}`]
-        : 'recent' in r
-          ? [tile(<AppIcon id={r.recent.app.id} name={r.recent.app.name} size={20} />), r.recent.title, `${r.recent.site ?? r.recent.app.name} · ${clock(r.recent.last_ms)}`]
-          : [tile(<AppIcon id={r.item.app_id} name={r.item.app_name ?? undefined} size={20} />), r.item.title, `${KIND[r.item.kind]} in ${r.item.app_name ?? r.item.app_id} · ${seenAt(Math.max(r.item.last_wall_ms, ...r.item.seen_in.map((h) => h.hour_start_wall_ms)))}`]
-    return <SearchResult key={r.key} icon={icon} title={name} meta={sub} selected={i === active} onHover={() => setActiveKey(r.key)} onClick={() => void open(r)} />
+  const thing = (site: string | null, id: string | null, name?: string | null) => tile(site ? <SiteIcon site={site} /> : <AppIcon id={id} name={name ?? undefined} />)
+  const row = (r: Row) => {
+    const pick = { selected: r === all[active], onHover: () => setActiveKey(r.key) }
+    if ('time' in r) return <TimeFound key={r.key} t={r.time} {...pick} onOpen={() => void open(r)} onDays={(d) => (setDays(d), input.current?.focus())} />
+    const [icon, name, sub, end] =
+      'ask' in r
+        ? [tile(<Icon name="ask" size={16} />), `Ask “${r.ask}”`]
+        : 'part' in r
+          ? [thing(r.part.site, r.part.app_id, r.part.app_name), r.part.name, r.part.last_ms === null ? undefined : `${r.part.site ? siteTitle(r.part.site) : r.part.app_name} · ${seenAt(r.part.last_ms)}`, <>{duration(r.part.ms)}{r.part.app_name === null && <Icon name="chevron-right" size={14} />}</>]
+          : 'hour' in r
+            ? [tile(<Icon name="today" />), `${hourLabel(r.hour.start_wall_ms)} · ${r.hour.title ?? r.hour.summary ?? 'Hour'}`, `Hour · ${seenAt(r.hour.start_wall_ms).split(',')[0]}`]
+            : 'recent' in r
+              ? [thing(r.recent.site, r.recent.app.id, r.recent.app.name), r.recent.title, `${r.recent.site ? siteTitle(r.recent.site) : r.recent.app.name} · ${clock(r.recent.last_ms)}`]
+              : [thing(r.item.url && siteOf(r.item.url), r.item.app_id, r.item.app_name), r.item.title, `${r.item.kind === 'page' ? siteTitle(siteOf(r.item.url!)) : `${KIND[r.item.kind]} in ${r.item.app_name ?? r.item.app_id}`} · ${seenAt(Math.max(r.item.last_wall_ms, ...r.item.seen_in.map((h) => h.hour_start_wall_ms)))}`]
+    return <SearchResult key={r.key} icon={icon} title={name} meta={sub} end={end} {...pick} onClick={() => void open(r)} />
   }
 
   return (
     <div className={`scrim search-scrim${closing ? ' closing' : ''}`} onMouseDown={(e) => e.target === e.currentTarget && close()}>
       <div className="search-panel" role="dialog" aria-modal="true" aria-label="Search" onKeyDown={onPanelKey}>
         <div className="search-field">
-          <Icon name="search" size={20} />
-          <input ref={input} placeholder="Search everything you saw" value={text} onChange={(e) => setText(e.target.value)} onKeyDown={onKey} aria-label="Search everything you saw" />
+          {asked === null ? <Icon name="search" size={20} /> : <IconButton icon="chevron-left" label="Back" onClick={back} />}
+          <span className="search-typed">
+            <input ref={input} placeholder={asked === null ? 'Search everything you saw' : 'Ask a follow-up'} value={text} onChange={(e) => setText(e.target.value)} onKeyDown={onKey} aria-label={asked === null ? 'Search everything you saw' : 'Ask a follow-up'} />
+            {rest && (
+              <span className="search-rest" aria-hidden="true">
+                <span>{text}</span>
+                {rest}
+              </span>
+            )}
+          </span>
         </div>
-        <div className={`search-results${stale ? ' stale' : ''}`} ref={list}>
+        {asked !== null && (
+          <div className="search-answer">
+            <Thread exchanges={aside} onOpenHour={(at) => (close(), onOpenHour(at))} />
+          </div>
+        )}
+        <div className={`search-results${stale ? ' stale' : ''}`} ref={list} hidden={asked !== null}>
           {highlight && <span className="search-highlight" style={{ transform: `translateY(${highlight.top}px)`, height: highlight.height }} />}
           {!typed && recents.length > 0 && (
             <div className="search-group">
               <h2 className="section-label">Recent</h2>
-              {recents.map((r, i) => row(r, i))}
+              {recents.map(row)}
             </div>
           )}
           {typed && error && <p className="search-note">Search isn’t available right now. Try again in a moment.</p>}
-          {results && all.length === 0 && (
+          {results && found.length + things.length + hours.length === 0 && !askFirst && (
             <div className="search-none">
               <p>Nothing you saw matches “{typed}”.</p>
             </div>
           )}
-          {display?.looser && all.length > 0 && <p className="search-note">Closest matches</p>}
+          {display?.found.looser && things.length + hours.length > 0 && <p className="search-note">Closest matches</p>}
+          {askFirst && ask.length > 0 && <div className="search-group">{ask.map(row)}</div>}
+          {found.length > 0 && (
+            <div className="search-group">
+              {found.slice(0, 1).map(row)}
+              {found.length > 1 && <h2 className="section-label">{display!.time!.rows[0]!.app_name === null ? 'Sites' : display!.time!.site ? 'Pages' : 'Files and windows'}</h2>}
+              {found.slice(1).map(row)}
+            </div>
+          )}
           {things.length > 0 && (
             <div className="search-group">
               <h2 className="section-label">Pages, files and windows</h2>
-              {things.map((r, i) => row(r, i))}
+              {things.map(row)}
               {moreThings && (
                 <Button kind="quiet" className="search-more" onClick={() => more('things')}>
                   Show more
@@ -179,7 +300,7 @@ export function SearchOverlay({ onClose, onOpenHour }: { onClose: () => void; on
           {hours.length > 0 && (
             <div className="search-group">
               <h2 className="section-label">Hours</h2>
-              {hours.map((r, i) => row(r, things.length + i))}
+              {hours.map(row)}
               {moreHours && (
                 <Button kind="quiet" className="search-more" onClick={() => more('hours')}>
                   Show more
@@ -187,18 +308,41 @@ export function SearchOverlay({ onClose, onOpenHour }: { onClose: () => void; on
               )}
             </div>
           )}
+          {!askFirst && ask.length > 0 && <div className="search-group">{ask.map(row)}</div>}
         </div>
-        <div className="search-foot" aria-hidden="true">
-          <span>
-            <kbd>↑</kbd>
-            <kbd>↓</kbd> to move
-          </span>
-          <span>
-            <kbd>↵</kbd> to open
-          </span>
-          <span>
+        <div className="search-foot">
+          {asked === null ? (
+            <>
+              {rest && (
+                <span aria-hidden="true">
+                  <kbd>tab</kbd> to complete
+                </span>
+              )}
+              <span aria-hidden="true">
+                <kbd>↑</kbd>
+                <kbd>↓</kbd> to move
+              </span>
+              <span aria-hidden="true">
+                <kbd>↵</kbd> to open
+              </span>
+            </>
+          ) : last?.state === 'answering' ? (
+            <Button kind="quiet" onClick={() => stop(last.id)}>
+              Stop
+            </Button>
+          ) : (
+            <span aria-hidden="true">
+              <kbd>↵</kbd> to ask
+            </span>
+          )}
+          <span aria-hidden="true">
             <kbd>esc</kbd> to close
           </span>
+          {last && (
+            <Button className="search-to-chat" onClick={() => (void openChat(last.chat_id), chat!.show(), close())}>
+              Open in Chat
+            </Button>
+          )}
         </div>
       </div>
     </div>

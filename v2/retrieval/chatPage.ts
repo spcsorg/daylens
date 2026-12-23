@@ -84,7 +84,10 @@ const isSite = (x: Span, asked: string) => x.site !== null && (x.site === asked 
 const isApp = (x: Span, asked: string) => x.app_id.toLowerCase() === asked || x.app_name.toLowerCase() === asked
 // On Windows and Linux an app's id is its path, so only a site loses what follows a slash.
 const plainApp = (v: unknown) => (typeof v === 'string' ? v.trim().toLowerCase() : '')
-const plainSite = (v: unknown) => plainApp(v).replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/\/.*$/, '')
+export const plainSite = (v: unknown) => plainApp(v).replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/\/.*$/, '')
+
+/** Whether a site is part of another. YouTube has all its addresses, but Gmail and Docs are not Google: people know them as things of their own. */
+export const within = (site: string, root: string) => siteTitle(site) === siteTitle(root) || (site.endsWith(`.${root}`) && siteTitle(site) === site)
 
 /** The stretches on a site: its own address when there is one, else its parts and what people call it. */
 const onSite = (spans: readonly Span[], asked: string) => (spans.some((x) => x.site === asked) ? spans.filter((x) => x.site === asked) : spans.filter((x) => isSite(x, asked)))
@@ -100,16 +103,15 @@ function leaveOut(spans: readonly Span[], v: { apps?: unknown; sites?: unknown }
       for (const x of found) (out.add(x), without.add(called(x)))
     }
   }
-  // YouTube goes with all its addresses, but Google leaves Gmail and Docs, which people know as things of their own.
   drop(v?.sites, plainSite, (s) => {
     const exact = spans.some((x) => x.site === s)
-    return spans.filter((x) => isSite(x, s) && (!exact || [siteTitle(s), x.site].includes(siteTitle(x.site!))))
+    return spans.filter((x) => (exact ? x.site !== null && within(x.site, s) : isSite(x, s)))
   }, (x) => siteTitle(x.site!))
   drop(v?.apps, plainApp, (a) => spans.filter((x) => isApp(x, a)), (x) => x.app_name)
   return { spans: spans.filter((x) => !out.has(x)), without: [...without], out }
 }
 
-function sum(spans: readonly Span[], of: (x: Span) => Omit<PageRow, 'ms'> | null): PageRow[] {
+export function sum(spans: readonly Span[], of: (x: Span) => Omit<PageRow, 'ms'> | null): PageRow[] {
   const all = new Map<string, PageRow>()
   for (const x of spans) {
     const row = of(x)
@@ -125,8 +127,8 @@ function sum(spans: readonly Span[], of: (x: Span) => Omit<PageRow, 'ms'> | null
 const byApp = (x: Span) => ({ name: x.app_name, app_id: x.app_id, site: null })
 const bySite = (x: Span) => (x.site ? { name: siteTitle(x.site), app_id: null, site: x.site } : null)
 // A browser is only where something was open: its time belongs to the site.
-const byWhere = (x: Span) => bySite(x) ?? byApp(x)
-const time = (spans: readonly Span[]) => spans.reduce((n, x) => n + x.e - x.s, 0)
+export const byWhere = (x: Span) => bySite(x) ?? byApp(x)
+export const time = (spans: readonly Span[]) => spans.reduce((n, x) => n + x.e - x.s, 0)
 
 /** The columns [from, to) falls into: days for up to two months, weeks for about a year, else months. */
 function columns(from: string, to: number, as?: PageUnit): { unit: PageUnit; starts: number[] } {
@@ -139,6 +141,15 @@ function columns(from: string, to: number, as?: PageUnit): { unit: PageUnit; sta
     at = unit === 'day' ? startOf(dateOf(at), 1) : unit === 'week' ? startOf(dateOf(at), 7 - ((d.getDay() + 6) % 7)) : new Date(d.getFullYear(), d.getMonth() + 1, 1).getTime()
   }
   return { unit, starts }
+}
+
+export const totalOf = (spans: readonly Span[], from: string, end: number): PageBlock & { show: 'total' } => ({ show: 'total', ms: time(spans), days: spread(spans, columns(from, end, 'day').starts).filter((ms) => ms > 0).length })
+
+/** All the time in each column, and how much of it was `about`, when it is about something. */
+export function overTime(spans: readonly Span[], about: readonly Span[] | null, from: string, end: number, title: string | ((unit: PageUnit) => string), as?: unknown): PageBlock & { show: 'over_time' } {
+  const { unit, starts } = columns(from, end)
+  const [all, part] = [spread(spans, starts), about && spread(about, starts)]
+  return { show: 'over_time', title: typeof title === 'string' ? title : title(unit), as: as === 'line' && starts.length > 2 ? 'line' : 'columns', unit, columns: starts.map((s, i) => ({ from: dateOf(s), ms: all[i]!, part: part ? part[i]! : null })) }
 }
 
 /** The page these arguments ask for, as the record stands now but no later than `until`, and the names that match nothing in it. */
@@ -171,13 +182,11 @@ export function pageOf(args: Record<string, unknown>, sr: ScreenReader, until: n
     const about = (site ? onSite(spans, site) : spans).filter((x) => !app || isApp(x, app))
     if (about.length === 0) throw new ToolInputError(`nothing was recorded for ${String(b.site ?? b.app)} in that time`)
     for (const x of about) counted.add(x)
-    if (show === 'total') return { show, ms: time(about), days: spread(about, columns(from, end, 'day').starts).filter((ms) => ms > 0).length }
+    if (show === 'total') return totalOf(about, from, end)
     const called = siteTitle(about[0]!.site ?? '')
     const named = site ? (called.toLowerCase() === site ? called : siteTitle(site)) : app ? about[0]!.app_name : null
     if (show === 'over_time') {
-      const { unit, starts } = columns(from, end)
-      const [all, part] = [spread(spans, starts), named ? spread(about, starts) : null]
-      return { show, title: heading ?? `${named ?? 'All your time'}, by ${unit}`, as: b.as === 'line' && starts.length > 2 ? 'line' : 'columns', unit, columns: starts.map((s, i) => ({ from: dateOf(s), ms: all[i]!, part: part ? part[i]! : null })) }
+      return overTime(spans, named ? about : null, from, end, heading ?? ((unit) => `${named ?? 'All your time'}, by ${unit}`), b.as)
     }
     if (show === 'hours_of_day') {
       const week = Array.from({ length: 7 }, () => Array.from({ length: 24 }, () => 0))

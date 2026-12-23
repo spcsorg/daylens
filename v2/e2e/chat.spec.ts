@@ -3,7 +3,7 @@
 import { expect, test } from '@playwright/test'
 import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
-import { close, launch, screen, sized, takeErrors, type Daylens } from './daylens.ts'
+import { close, launch, openSearch, screen, sized, takeErrors, type Daylens } from './daylens.ts'
 import { fakeClaude } from './fakeClaude.ts'
 
 const main = (d: Daylens) => d.window.getByRole('main')
@@ -298,6 +298,66 @@ test('the sources are never left cut off at the composer, whatever the height of
     await close(d)
   }
 })
+
+for (const appearance of ['light', 'dark'] as const)
+  test(`Search answers how long as it is typed, and a question without leaving it (${appearance})`, async ({}, info) => {
+    const d = await chatting(appearance)
+    const picture = (name: string) => d.window.screenshot({ path: info.outputPath(`${name}-${appearance}.png`), animations: 'disabled' })
+    try {
+      await screen(d.window, 'Today')
+      await openSearch(d)
+      const search = d.window.getByRole('dialog', { name: 'Search' })
+      const field = search.getByRole('textbox')
+      const time = search.locator('.search-time')
+      // Part of a name is enough: the rest is offered, and Tab takes it.
+      await field.fill('time in google do')
+      await expect(search.locator('.search-rest')).toHaveText('time in google docs', { ignoreCase: true })
+      await expect(time).toContainText(/Google Docsdocs\.google\.com.*\d+h.*over \d+ days/)
+      await picture('search-time')
+      await field.press('Tab')
+      await expect(field).toHaveValue('time in Google Docs')
+      await expect(search).toContainText('Spring pricing memo')
+      const total = time.locator('.pg-total strong')
+      const month = await total.textContent()
+      await time.getByRole('button', { name: '7 days' }).click()
+      await expect(total).not.toHaveText(month!)
+      await expect(field).toBeFocused()
+
+      // A browser is the sites in it, and each opens in place.
+      await field.fill('time in chrome')
+      await expect(time).toContainText('Google Chrome')
+      await expect(search.getByRole('heading', { name: 'Sites' })).toBeVisible()
+      await picture('search-browser')
+      await search.getByRole('button', { name: /^Google Docs/ }).click()
+      await expect(field).toHaveValue('time in Google Docs')
+      await expect(time).toContainText('docs.google.com')
+
+      // A page shows its site, not the browser it was open in.
+      await field.fill('usage pricing')
+      await expect(search.getByRole('button', { name: /Per-seat or usage pricing/ })).toContainText('kestrel.dev ·')
+
+      await field.fill('What did I do today?')
+      await expect(search.locator('[aria-selected="true"]')).toHaveText('Ask “What did I do today?”')
+      await picture('search-question')
+      await field.press('Enter')
+      await expect(search.locator('.chat-answer')).toContainText('Today was mostly the spring pricing memo.')
+      await expect(search.getByRole('list', { name: 'Sources' })).toBeVisible()
+      await expect(field).toHaveAttribute('placeholder', 'Ask a follow-up')
+      await picture('search-answer')
+      await field.fill('And again: what did I do today?')
+      await field.press('Enter')
+      await expect(search.locator('.chat-turn')).toHaveCount(2)
+      await expect(search.locator('.chat-answer')).toHaveCount(2)
+      // Read here, it leaves no dot on Chat, where the whole conversation is kept.
+      await expect(search.getByRole('button', { name: 'Retry' })).toBeVisible()
+      await search.getByRole('button', { name: 'Open in Chat' }).click()
+      await expect(search).toBeHidden()
+      await expect(main(d).locator('.chat-turn')).toHaveCount(2)
+      expect(takeErrors(d)).toEqual([])
+    } finally {
+      await close(d)
+    }
+  })
 
 test('a long list of sources shows its first three, and the rest when asked', async ({}, info) => {
   const d = await chatting()

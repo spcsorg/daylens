@@ -52,15 +52,15 @@ export function AppRow({ app, share, selected, onClick }: { app: AppTime; share:
   )
 }
 
-export function SearchResult({ icon, title, meta, hour, selected, onHover, onClick }: { icon: ReactNode; title: string; meta: string; hour?: string; selected: boolean; onHover: () => void; onClick: () => void }) {
+export function SearchResult({ icon, title, meta, end, selected, onHover, onClick }: { icon: ReactNode; title: string; meta?: string; end?: ReactNode; selected: boolean; onHover: () => void; onClick: () => void }) {
   return (
     <button type="button" className="search-result" aria-selected={selected} onMouseMove={onHover} onClick={onClick}>
       {icon}
       <span className="search-result-text">
         <span className="search-result-title">{title}</span>
-        <span className="search-result-meta">{meta}</span>
-        {hour && <span className="search-result-hour">{hour}</span>}
+        {meta && <span className="search-result-meta">{meta}</span>}
       </span>
+      {end && <span className="search-result-end">{end}</span>}
     </button>
   )
 }

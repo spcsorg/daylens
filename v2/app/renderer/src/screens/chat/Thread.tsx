@@ -15,12 +15,11 @@ import { ChatIcon, Logo } from './icons.tsx'
 import { PageCard } from './PageCard.tsx'
 import { TimeCard, type TimeSource } from './TimeCard.tsx'
 import { Rows } from './Rows.tsx'
-import { firstOf, retry, set, unwait, useChat, type Live } from './store.ts'
+import { firstOf, retry, set, useChat, type Live } from './store.ts'
 import { answeredBy, dates, harnessOf, inTurn, NAME, needsYou, problem, seconds, sourceTitle, steps, when, workedFor } from './words.ts'
 
-export function Thread({ onOpenHour }: { onOpenHour: (start: number) => void }) {
-  const { chat, exchanges, live, next } = useChat()
-  const waiting = chat === null ? undefined : next.get(chat)
+export function Thread({ exchanges, waiting, onOpenHour }: { exchanges: Exchange[]; waiting?: { question: string; onEdit: () => void }; onOpenHour: (start: number) => void }) {
+  const { live } = useChat()
   // More of the conversation is below what shows.
   const [below, setBelow] = useState(false)
   // Following the very end, once asked to, instead of stopping at the question.
@@ -88,10 +87,10 @@ export function Thread({ onOpenHour }: { onOpenHour: (start: number) => void }) 
           {exchanges.map((x) => (
             <Turn key={x.id} x={x} live={live.get(x.id)} last={x === last} onOpenHour={onOpenHour} />
           ))}
-          {waiting !== undefined && (
+          {waiting && (
             <div className="chat-question chat-waiting">
-              {waiting}
-              <button type="button" className="chat-icon-btn" title="Edit" aria-label="Edit the waiting question" onClick={() => unwait(chat!)}>
+              {waiting.question}
+              <button type="button" className="chat-icon-btn" title="Edit" aria-label="Edit the waiting question" onClick={waiting.onEdit}>
                 <Icon name="x" size={14} />
               </button>
             </div>

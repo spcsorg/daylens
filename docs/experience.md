@@ -86,13 +86,15 @@ The week and the month are the same calendar, stepped back.
 Search finds anything you saw, across every day.
 
 - **A floating layer.** It opens over whatever screen is showing, under a darker scrim that softens the page, as a solid panel with a deep shadow so it is plainly above everything. The field is focused and results sit right under it. Escape or a click outside closes it and puts focus back where it was.
+- **How long.** The name of an app or site, or "time in" one, gets its time at once from the record, with no AI: the total, each day, and 7 days, 30 days or All time, drawn with the same blocks as a page in Chat. Thirty days is where it starts, or all time when those have none. "today", "yesterday", "last week", "last month" and "in October" narrow it. Part of a name is enough ("odoo" finds a company's odoo.com), and a one-letter slip in a longer name is understood. Of names that fit as well, the one with the most time wins. The rest of the name shows faintly in the field, and Tab takes it, as in Spotlight. Enter opens the site or app. Under it are the pages, files or windows that took the most time, each opening directly. A browser lists its sites instead, and choosing one shows that site's time.
+- **Asking.** With Chat, every search ends in Ask, and a question ("what did I send Dana last week?") puts it first unless the record already answers it. Nothing goes to an AI until it is chosen. The answer comes in the same panel with its sources and takes follow-ups, and Open in Chat carries on there, where the conversation is kept. With no AI chosen yet, it goes to Chat to choose one.
 - **Before you type.** Recent: the last three pages and windows before your most recent break (half an hour or more with nothing in front, looking back a week), never the one in front now or a window that says only its app's name, each opening directly, the way Raycast and Linear show recents.
 - **Keyboard.** Up and down move the selection, which scrolls into view; Enter opens it. A quiet line at the foot of the panel says so (↑ ↓ to move, ↵ to open, esc to close), since the keyboard is the way in.
 - **Typing.** Results update as you type. While the next ones load, the last ones stay in place and dim, and can't be opened, so the panel never blanks or jumps.
 - **Motion.** The panel rises in; one highlight slides between rows; rows arrive in a quick cascade; closing fades out.
 - **Nothing found.** Says what was searched.
 - Searches page titles and addresses, file names, window titles, and hour text.
-- Results show the actual page, file or window first, with the app icon and when you saw it, and open directly. The hour each result belongs to is shown under it.
+- Results show the actual page, file or window first, with its icon and when you saw it, and open directly. A page shows its site's icon and name, not the browser's. The hour each result belongs to is shown under it.
 - Works without AI.
 - Pages, files and windows are listed together and hours apart. Each kind shows its five best matches, and Show more lists up to 25 of each.
 - Example searches in the product are written the way people type them: lowercase, half-remembered, everyday. For example, "the google doc someone shared with me monday about the budget".

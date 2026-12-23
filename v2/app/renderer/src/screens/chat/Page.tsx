@@ -27,16 +27,17 @@ export function Page({ page }: { page: PageView }) {
   )
 }
 
-export function Blocks({ blocks }: { blocks: PageBlock[] }) {
+/** `plot` is how tall its charts are. */
+export function Blocks({ blocks, plot = PLOT }: { blocks: PageBlock[]; plot?: number }) {
   return blocks.map((b, i) => (
     <section key={i}>
       {'title' in b && b.title && <h2>{b.title}</h2>}
-      <Block b={b} />
+      <Block b={b} plot={plot} />
     </section>
   ))
 }
 
-function Block({ b }: { b: PageBlock }) {
+function Block({ b, plot }: { b: PageBlock; plot: number }) {
   if (b.show === 'text') return <p className="pg-text">{b.text}</p>
   if (b.show === 'total')
     return (
@@ -94,7 +95,7 @@ function Block({ b }: { b: PageBlock }) {
     return (
       <>
         {b.over ? (
-          <Stacked over={b.over} groups={b.groups} />
+          <Stacked over={b.over} groups={b.groups} plot={plot} />
         ) : (
           <div className="pg-split" aria-hidden="true">
             {b.groups.map((g, i) => (
@@ -115,7 +116,7 @@ function Block({ b }: { b: PageBlock }) {
       </>
     )
   }
-  return b.show === 'over_time' ? <OverTime b={b} /> : <Hours b={b} />
+  return b.show === 'over_time' ? <OverTime b={b} plot={plot} /> : <Hours b={b} />
 }
 
 const Icons = ({ rows }: { rows: PageRow[] }) => (
@@ -163,10 +164,10 @@ const columnLabel = (unit: PageUnit, from: string) => (unit === 'month' ? dayMon
 const mostIn = (unit: PageUnit, from: string) => `${unit === 'day' ? 'on' : `in the ${unit} of`} ${dayMonth(from)}`
 
 /** The marks behind a chart whose tallest column is `max`, and how high an amount stands in it. */
-function scale(max: number) {
+function scale(max: number, plot: number) {
   const marks = axisMarks(max)
   const top = Math.max(max, marks.at(-1)!)
-  return { marks, height: (ms: number) => (ms / top) * PLOT }
+  return { marks, height: (ms: number) => (ms / top) * plot }
 }
 
 const Marks = ({ marks, height }: ReturnType<typeof scale>) =>
@@ -176,11 +177,11 @@ const Marks = ({ marks, height }: ReturnType<typeof scale>) =>
     </span>
   ))
 
-function Stacked({ over, groups }: { over: NonNullable<Extract<PageBlock, { show: 'groups' }>['over']>; groups: { name: string; color: number }[] }) {
-  const s = scale(Math.max(...over.columns.map((c) => c.ms.reduce((n, ms) => n + ms, 0))))
+function Stacked({ over, groups, plot }: { over: NonNullable<Extract<PageBlock, { show: 'groups' }>['over']>; groups: { name: string; color: number }[]; plot: number }) {
+  const s = scale(Math.max(...over.columns.map((c) => c.ms.reduce((n, ms) => n + ms, 0))), plot)
   const every = Math.ceil(over.columns.length / 8)
   return (
-    <div className="pg-plot pg-stacked" role="img" aria-label={groups.map((g, k) => { const c = over.columns.reduce((x, c) => (c.ms[k]! > x.ms[k]! ? c : x)); return `${g.name}: most ${mostIn(over.unit, c.from)}, ${duration(c.ms[k]!)}` }).join('. ')} style={{ height: PLOT + 24 }}>
+    <div className="pg-plot pg-stacked" role="img" aria-label={groups.map((g, k) => { const c = over.columns.reduce((x, c) => (c.ms[k]! > x.ms[k]! ? c : x)); return `${g.name}: most ${mostIn(over.unit, c.from)}, ${duration(c.ms[k]!)}` }).join('. ')} style={{ height: plot + 24 }}>
       <Marks {...s} />
       <div className="pg-columns">
         {over.columns.map((c, i) => (
@@ -196,19 +197,19 @@ function Stacked({ over, groups }: { over: NonNullable<Extract<PageBlock, { show
   )
 }
 
-function OverTime({ b }: { b: Extract<PageBlock, { show: 'over_time' }> }) {
-  const s = scale(Math.max(...b.columns.map((c) => (b.as === 'line' ? (c.part ?? c.ms) : c.ms))))
+function OverTime({ b, plot }: { b: Extract<PageBlock, { show: 'over_time' }>; plot: number }) {
+  const s = scale(Math.max(...b.columns.map((c) => (b.as === 'line' ? (c.part ?? c.ms) : c.ms))), plot)
   // As many dates as fit without touching.
   const every = Math.ceil(b.columns.length / 8)
   const label = (from: string) => columnLabel(b.unit, from)
-  const line = b.columns.map((c, i) => `${i + 0.5},${PLOT - s.height(c.part ?? c.ms)}`)
+  const line = b.columns.map((c, i) => `${i + 0.5},${plot - s.height(c.part ?? c.ms)}`)
   const most = b.columns.reduce((x, c) => ((c.part ?? c.ms) > (x.part ?? x.ms) ? c : x))
   return (
-    <div className="pg-plot" role="img" aria-label={`Most ${mostIn(b.unit, most.from)}, ${duration(most.part ?? most.ms)}`} style={{ height: PLOT + 24 }}>
+    <div className="pg-plot" role="img" aria-label={`Most ${mostIn(b.unit, most.from)}, ${duration(most.part ?? most.ms)}`} style={{ height: plot + 24 }}>
       <Marks {...s} />
       {b.as === 'line' && (
-        <svg className="pg-line" viewBox={`0 0 ${b.columns.length} ${PLOT}`} preserveAspectRatio="none" style={{ height: PLOT }}>
-          <polygon points={`0.5,${PLOT} ${line.join(' ')} ${b.columns.length - 0.5},${PLOT}`} />
+        <svg className="pg-line" viewBox={`0 0 ${b.columns.length} ${plot}`} preserveAspectRatio="none" style={{ height: plot }}>
+          <polygon points={`0.5,${plot} ${line.join(' ')} ${b.columns.length - 0.5},${plot}`} />
           <polyline points={line.join(' ')} />
         </svg>
       )}

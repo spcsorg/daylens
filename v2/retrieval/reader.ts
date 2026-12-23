@@ -267,6 +267,11 @@ export class Reader {
     return this.db.prepare('SELECT app_id, app_name FROM intervals WHERE app_id IS NOT NULL AND id IN (SELECT max(id) FROM intervals GROUP BY app_id)').all() as { app_id: string; app_name: string | null }[]
   }
 
+  /** Every site ever recorded. */
+  sites(): string[] {
+    return this.db.prepare('SELECT DISTINCT site FROM intervals WHERE site IS NOT NULL').pluck().all() as string[]
+  }
+
   /** The hour as every screen shows it (corrections win, pending deletions already applied), or null. */
   writtenHour(id: number): Hour | null {
     return readHour(this.db, id)

@@ -694,8 +694,7 @@
 }
 
 .search-result-title,
-.search-result-meta,
-.search-result-hour {
+.search-result-meta {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -710,9 +709,12 @@
   color: var(--text-2);
 }
 
-.search-result-hour {
-  font: var(--caption);
-  color: var(--text-3);
+.search-result-end {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  font-variant-numeric: tabular-nums;
 }
 
 /* Source row */
