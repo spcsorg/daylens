@@ -9,17 +9,21 @@ import { Button, CopyButton } from '../../ui/controls.tsx'
 import { useToast } from '../../ui/overlays.tsx'
 import { AppIcon } from '../../ui/records.tsx'
 import { readText } from './copy.ts'
+import claudeCode from './brands/claude-code.svg'
+import geminiCli from './brands/gemini-cli.svg'
 import { Row } from './Row.tsx'
 
-// The app's own icon; command-line assistants show the terminal they run in.
+// The app's own icon. Command-line assistants have no app, so they show their maker's published mark on an icon tile.
 const ICONS: Record<string, string> = {
   'claude': 'com.anthropic.claudefordesktop',
-  'claude-code': 'com.apple.Terminal',
   'codex': 'com.openai.codex',
   'cursor': 'com.todesktop.230313mzl4w4u92',
   'vscode': 'com.microsoft.VSCode',
   'windsurf': 'com.exafunction.windsurf',
-  'gemini': 'com.apple.Terminal',
+}
+const MARKS: Record<string, string> = {
+  'claude-code': claudeCode,
+  'gemini': geminiCli,
 }
 
 const STATE: Record<AssistantAppState, string> = {
@@ -84,7 +88,7 @@ export function AssistantsTab() {
         {apps?.length === 0 && <Row label="No assistant apps found" />}
         {apps?.map((app) => (
           <div className="settings-row" key={app.id}>
-            <AppIcon id={ICONS[app.id] ?? null} name={app.name} size={28} />
+            {MARKS[app.id] ? <img className="app-icon" width={28} height={28} src={MARKS[app.id]} alt="" /> : <AppIcon id={ICONS[app.id] ?? null} name={app.name} size={28} />}
             <div className="settings-row-text">
               <span className="settings-row-label">{app.name}</span>
               <span className="settings-row-detail">{STATE[app.state]}</span>
