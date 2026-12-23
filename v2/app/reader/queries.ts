@@ -541,16 +541,21 @@ export class Reader {
     }
   }
 
-  /** Browsers whose extension sent pages this past week, then none for two hours of use. */
+  /**
+   * Browsers whose extension sent pages this past month, then none for 60 visits the browser's own history kept.
+   * Time in front without a page can be a private window or an excluded site, so it never counts by itself.
+   */
   quietBrowsers(): string[] {
     return this.db
       .prepare(
-        `WITH week AS (SELECT app_id, app_name, start_wall_ms AS s, end_wall_ms AS e, url FROM intervals WHERE start_wall_ms > ?),
-              last AS (SELECT app_id, max(e) AS t FROM week WHERE url IS NOT NULL GROUP BY app_id)
-         SELECT max(week.app_name) FROM week JOIN last USING (app_id) WHERE week.s >= last.t GROUP BY app_id HAVING sum(week.e - week.s) >= ?`,
+        `WITH last AS (SELECT app_id, max(end_wall_ms) AS t FROM intervals WHERE start_wall_ms > ? AND url IS NOT NULL GROUP BY app_id)
+         SELECT max(i.app_name) FROM last
+         CROSS JOIN intervals i ON i.start_wall_ms >= last.t AND i.app_id = last.app_id
+         CROSS JOIN observations o ON o.event_wall_ms >= i.start_wall_ms AND o.event_wall_ms < i.end_wall_ms AND o.source = 'browser_history' AND o.app_id = i.app_id
+         GROUP BY i.app_id HAVING count(*) >= 60`,
       )
       .pluck()
-      .all(this.now() - 7 * DAY_MS, 2 * 3_600_000) as string[]
+      .all(this.now() - 30 * DAY_MS) as string[]
   }
 
   private browsers(): RecordingView['browsers'] {
