@@ -340,9 +340,9 @@ test('while a long deletion runs, a capture flush waits for one of its batches a
     await eventually(() => r.store.storeHealth().pendingOps === 0)
     assert.equal(failures, 0, 'contention never enters storage failure')
     assert.ok(during.length > 5, `capture kept flushing during the deletion: ${during.length} flushes`)
-    // Batches and a share of the deletion, not milliseconds: they say the same on a slow machine.
+    // Counted in batches, not milliseconds: one batch can take seconds on a slow machine.
+    assert.ok(deletions.commits >= 50, `the deletion ran in ${deletions.commits} batches`)
     assert.ok(during.every((f) => f.batches <= 1), `batches the deletion finished while a flush waited: ${during.map((f) => f.batches).join(', ')}`)
-    assert.ok(slowest < took / 8, `one flush waited ${slowest.toFixed(0)} ms of a deletion that took ${took.toFixed(0)} ms`)
     assert.equal(r.store.query<{ n: number }>(`SELECT count(*) AS n FROM observations WHERE title LIKE 'live %'`)[0]!.n, writes)
     assert.deepEqual(r.store.query(`SELECT value FROM meta WHERE key = 'derive_from'`), [])
   } finally {
