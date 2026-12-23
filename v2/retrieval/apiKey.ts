@@ -8,6 +8,7 @@ export interface SecretCipher {
   isEncryptionAvailable(): boolean
   encryptString(plain: string): Buffer
   decryptString(encrypted: Buffer): string
+  decryptStringAsync(encrypted: Buffer): Promise<{ result: string }>
   // Linux only: which store holds the encryption key.
   getSelectedStorageBackend?(): string
 }
@@ -21,7 +22,17 @@ export interface KeyStore {
   clear(): void
 }
 
-export function keyStore(file: string, cipher: SecretCipher, platform: NodeJS.Platform = process.platform): KeyStore {
+/** For a key the app can start without. */
+export interface PatientKeyStore extends KeyStore {
+  // Whether a key is saved, without asking the secure storage for anything.
+  saved(): boolean
+  // load() without holding the app: macOS may ask the person first, and waits as long as they take.
+  read(): Promise<string | null>
+}
+
+const UNREADABLE = 'The saved key can’t be read on this computer. Enter it again.'
+
+export function keyStore(file: string, cipher: SecretCipher, platform: NodeJS.Platform = process.platform): PatientKeyStore {
   const usable = () => {
     if (!cipher.isEncryptionAvailable()) throw new KeyStoreError('This computer’s secure storage is not available, so the key can’t be saved.')
     // Without a keyring Electron falls back to a fixed password, which protects nothing.
@@ -43,7 +54,16 @@ export function keyStore(file: string, cipher: SecretCipher, platform: NodeJS.Pl
       try {
         return cipher.decryptString(readFileSync(file))
       } catch {
-        throw new KeyStoreError('The saved key can’t be read on this computer. Enter it again.')
+        throw new KeyStoreError(UNREADABLE)
+      }
+    },
+    saved: () => existsSync(file),
+    async read() {
+      if (!existsSync(file)) return null
+      try {
+        return (await cipher.decryptStringAsync(readFileSync(file))).result
+      } catch {
+        throw new KeyStoreError(UNREADABLE)
       }
     },
     clear() {
