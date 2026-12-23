@@ -98,6 +98,17 @@ test('a source is titled without its site’s name on the end, however it was lo
   assert.equal((sources.render(`[${cite}]`, true).cited[0] as { title: string }).title, 'Orders.xlsx - Example Editor')
 })
 
+test('an hour with no words of its own is named by its apps, else by its longest page', () => {
+  const sources = new Sources(() => null)
+  const title = (more: object) => {
+    const { cite } = sources.mark({ hour_id: null, title: null, apps: [], ...more }) as { cite: string }
+    return (sources.render(`[${cite}]`, true).cited[0] as { title: string | null }).title
+  }
+  assert.equal(title({ start: '2026-10-16T01:00:00-05:00', apps: [{ name: 'Editor' }, { name: 'Notes' }] }), 'Editor · Notes')
+  assert.equal(title({ start: '2026-10-16T02:00:00-05:00', longest: [{ title: 'Bread prices' }, { title: 'Weather' }] }), 'Bread prices')
+  assert.equal(title({ start: '2026-10-16T03:00:00-05:00' }), null)
+})
+
 test('what any answer would start with is looked up before the question goes out, and nothing more', () => {
   const now = Date.parse('2026-10-16T15:00:00-05:00') // a Friday
   const asks = (q: string) => openings(q, now).map((o) => [o.tool, ...Object.values(o.args)])

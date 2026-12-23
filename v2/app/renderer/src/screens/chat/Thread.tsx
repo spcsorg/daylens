@@ -11,6 +11,7 @@ import { AppIcon, openThing, SiteIcon } from '../../ui/records.tsx'
 import { SessionCard } from './Agents.tsx'
 import { Fix } from './ChooseAi.tsx'
 import { ChatIcon, Logo } from './icons.tsx'
+import { Rows } from './Rows.tsx'
 import { firstOf, modelName, retry, set, useChat, type Live } from './store.ts'
 import { harnessOf, NAME, needsYou, problem, seconds, sourceTitle, steps, when } from './words.ts'
 
@@ -199,41 +200,43 @@ function Commits({ id }: { id: number }) {
   const { data } = useQuery({ q: 'chat_commits', exchange_id: id })
   if (!data?.length) return null
   return (
-    <ul className="chat-sources" aria-label="Commits">
-      {data.slice(0, 12).map((c, i) => (
-        <li key={i}>
+    <Rows
+      label="Commits"
+      most={6}
+      rows={data.map((c) => (
+        <>
           <ChatIcon name="commit" />
           <span className="chat-source-title">
             {c.subject}
             <span className="chat-source-where">{c.project}</span>
           </span>
           <span className="chat-source-at">{when(c.at_ms)}</span>
-        </li>
+        </>
       ))}
-    </ul>
+    />
   )
 }
 
 /** What the answer cites, by its number there, but for what a card above it already opens. */
 function Sources({ sources, shownAbove, onOpen }: { sources: ChatSource[]; shownAbove: ((s: ChatSource) => boolean) | null; onOpen: (s: ChatSource) => void }) {
-  if (sources.every((s) => shownAbove?.(s))) return null
+  const listed = sources.map((s, i) => ({ s, n: i + 1 })).filter(({ s }) => !shownAbove?.(s))
+  if (listed.length === 0) return null
   return (
-    <ol className="chat-sources" aria-label="Sources">
-      {sources.map((s, i) => {
-        if (shownAbove?.(s)) return null
+    <Rows
+      label="Sources"
+      most={3}
+      rows={listed.map(({ s, n }) => {
         const at = s.kind === 'hour' ? s.hour_start_ms : s.at_ms
         return (
-          <li key={i}>
-            <button type="button" onClick={() => onOpen(s)}>
-              <span className="chat-source-n">{i + 1}</span>
-              <SourceIcon s={s} />
-              <span className="chat-source-title">{sourceTitle(s)}</span>
-              {at !== null && <span className="chat-source-at">{when(at)}</span>}
-            </button>
-          </li>
+          <button type="button" onClick={() => onOpen(s)}>
+            <span className="chat-source-n">{n}</span>
+            <SourceIcon s={s} />
+            <span className="chat-source-title">{sourceTitle(s)}</span>
+            {at !== null && <span className="chat-source-at">{when(at)}</span>}
+          </button>
         )
       })}
-    </ol>
+    />
   )
 }
 

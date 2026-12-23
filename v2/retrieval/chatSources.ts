@@ -32,7 +32,9 @@ function sourceOf(o: Record<string, unknown>, appId: AppId): ChatSource | null {
   if (file) return { kind: 'file', title: file, ...seen }
   if (at_ms !== null && title) return { kind: 'window', title, ...seen }
   const start = time(o.start)
-  if (start !== null && 'hour_id' in o) return { kind: 'hour', title: title ?? (text((o.apps as { name: string }[] | undefined)?.slice(0, 3).map((a) => a.name).join(' · ')) ?? null), hour_start_ms: start }
+  // An hour with no title goes by its apps, or one known only from browser history by the page longest open in it.
+  const named = (list: unknown, key: string) => text((list as Record<string, unknown>[] | undefined)?.slice(0, key === 'name' ? 3 : 1).map((x) => x[key]).join(' · '))
+  if (start !== null && 'hour_id' in o) return { kind: 'hour', title: title ?? named(o.apps, 'name') ?? named(o.longest, 'title'), hour_start_ms: start }
   return null
 }
 

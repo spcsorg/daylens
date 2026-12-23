@@ -718,13 +718,13 @@
 }
 
 .fresh .chat-cards,
-.fresh .chat-sources,
+.fresh .chat-rows,
 .fresh .chat-ending,
 .fresh > .chat-card {
   animation: chat-land 280ms var(--curve) backwards;
 }
 
-.fresh .chat-sources {
+.fresh .chat-rows {
   animation-delay: 60ms;
 }
 
@@ -778,34 +778,68 @@
   color: var(--need);
 }
 
-.chat-sources {
+.chat-rows {
   width: 100%;
-  margin: 0;
   padding: 4px 6px;
   border: 1px solid var(--line);
   border-radius: 12px;
+}
+
+.chat-rows ul {
+  margin: 0;
+  padding: 0;
   list-style: none;
 }
 
-.chat-sources button,
-.chat-sources li:not(:has(button)) {
+/* Every row is one height, so the folded ones can slide open and shut. */
+.chat-rows li {
+  height: 36px;
+  overflow: hidden;
+  transition: height 200ms var(--curve), opacity 140ms var(--ease), visibility 200ms;
+}
+
+.chat-rows li[data-folded] {
+  height: 0;
+  opacity: 0;
+  visibility: hidden;
+}
+
+.chat-rows button,
+.chat-rows li:not(:has(button)) {
   display: flex;
   align-items: center;
   gap: 10px;
   width: 100%;
-  height: 36px;
   padding: 0 8px;
   border-radius: 8px;
   text-align: left;
 }
 
-.chat-sources button:hover {
+.chat-rows button {
+  height: 36px;
+  outline-offset: -2px;
+}
+
+.chat-rows button:hover {
   background: var(--hover);
 }
 
-.chat-sources svg,
-.chat-sources img {
+.chat-rows svg,
+.chat-rows img {
   flex: none;
+}
+
+.chat-rows .chat-more {
+  font: 400 13px/20px var(--sans);
+  color: var(--text-2);
+}
+
+.chat-more svg {
+  transition: transform 200ms var(--curve);
+}
+
+.chat-more[aria-expanded='true'] svg {
+  transform: rotate(180deg);
 }
 
 .chat-source-n {
@@ -1006,7 +1040,7 @@
   .fresh .chat-question,
   .fresh .chat-step,
   .fresh .chat-cards,
-  .fresh .chat-sources,
+  .fresh .chat-rows,
   .fresh .chat-ending,
   .fresh > .chat-card,
   .chat-models {

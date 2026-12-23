@@ -2,7 +2,7 @@ process.env.TZ = 'Etc/GMT+5'
 
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { needsYou, repeated, sessionTitle, standing, steps } from '../../app/renderer/src/screens/chat/words.ts'
+import { folded, needsYou, repeated, sessionTitle, standing, steps } from '../../app/renderer/src/screens/chat/words.ts'
 
 test('lookups read as what was looked at, those of a kind together, the last one still going', (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-10-16T15:00:00-05:00') })
@@ -13,6 +13,10 @@ test('lookups read as what was looked at, those of a kind together, the last one
   assert.deepEqual(said(false, ['get_hour', { date: '2026-10-16', hour: 9 }], ['get_hour', { date: '2026-10-16', hour: 13 }]), ['Read 2 hours of today'])
   assert.deepEqual(said(true, ['search', { query: 'order form' }], ['search', { query: 'order' }]), ['Searched for “order form”', 'Searching for “order”'])
   assert.deepEqual(said(false, ['get_apps', { app: 'Cursor' }]), ['Added up time in Cursor'])
+})
+
+test('a long list folds all but its first rows, and never just one', () => {
+  assert.deepEqual([0, 3, 4, 5, 13].map((n) => folded(n, 3)), [0, 0, 0, 2, 10])
 })
 
 test('chats of a day with the same question are the ones told apart by time', () => {

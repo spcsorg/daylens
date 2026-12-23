@@ -61,6 +61,9 @@ export function repeated(chats: readonly { id: number; title: string }[]): Reado
   return new Set([...same.values()].filter((g) => g.length > 1).flatMap((g) => g.map((c) => c.id)))
 }
 
+/** How many of a list's rows wait behind its button: never just one, which would take no more room than the button. */
+export const folded = (rows: number, most: number) => (rows > most + 1 ? rows - most : 0)
+
 const TRUNKS = new Set(['main', 'master', 'develop', 'dev', 'trunk'])
 
 /** A session named for what it is on: its branch as words, else its project. */

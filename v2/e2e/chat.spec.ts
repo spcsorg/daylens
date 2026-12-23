@@ -85,6 +85,28 @@ test('an answer can be stopped and asked again, and a limit says when it resets'
   }
 })
 
+test('a long list of sources shows its first three, and the rest when asked', async ({}, info) => {
+  const d = await chatting()
+  try {
+    await ask(d, 'Show everything I did today')
+    await expect(main(d).getByRole('button', { name: 'Retry', exact: true })).toBeVisible()
+    const rows = main(d).getByRole('list', { name: 'Sources' }).getByRole('listitem')
+    await expect(rows).toHaveCount(3)
+    await d.window.screenshot({ path: info.outputPath('chat-sources-folded.png'), animations: 'disabled' })
+    const more = main(d).getByRole('button', { name: /^Show \d+ more$/ })
+    const hidden = Number(/\d+/.exec((await more.textContent())!)![0])
+    expect(hidden).toBeGreaterThan(1)
+    await more.click()
+    await expect(rows).toHaveCount(3 + hidden)
+    await expect(rows.last()).toBeVisible()
+    await main(d).getByRole('button', { name: 'Show less', exact: true }).click()
+    await expect(rows).toHaveCount(3)
+    expect(takeErrors(d)).toEqual([])
+  } finally {
+    await close(d)
+  }
+})
+
 test('No AI in Settings turns Chat off, for someone who had only chosen an AI in Chat', async ({}, info) => {
   const d = await chatting()
   try {
