@@ -19,7 +19,7 @@ import { describeRequest, runsWithoutAsking } from '../../storage/assistantReque
 import { AssistantRequests } from './assistantRequests.ts'
 import { Capture } from './capture.ts'
 import { chrome, paintChrome } from './chrome.ts'
-import { aiConnection, aiUnavailable, startAi } from './ipc/ai.ts'
+import { aiConnection, aiUnavailable, keyNeeded, startAi } from './ipc/ai.ts'
 import { stopServer } from './subscriptions.ts'
 import { act } from './ipc/index.ts'
 import type { Ctx } from './ipc/context.ts'
@@ -180,6 +180,8 @@ function startReader(): void {
       queries.delete(data.id)
     } else if (data?.e === 'ai_unavailable') {
       aiUnavailable(data.provider, data.reason, data.revision)
+    } else if (data?.e === 'ai_key_needed') {
+      keyNeeded()
     } else if (data?.e === 'changed') {
       const kinds = data.kinds as string[]
       if (kinds.some((k) => k === 'assistant_request' || k === 'connected' || k === 'reset')) void requests.refresh()
@@ -629,14 +631,16 @@ function startServices(member: WorkMember | null): void {
     pushShell()
     configureHours()
   })
+  capture.on('ai_unavailable', aiUnavailable)
+  capture.on('ai_key_needed', keyNeeded)
+  capture.on('helper', pushShell)
+  capture.on('activity', () => reader?.postMessage({ type: 'activity' }))
+  // First, so nothing below can hold up recording.
+  capture.start()
   startAi(prefs.aiProvider, () => {
     configureReader()
     configureHours()
   })
-  capture.on('ai_unavailable', aiUnavailable)
-  capture.on('helper', pushShell)
-  capture.on('activity', () => reader?.postMessage({ type: 'activity' }))
-  capture.start()
   startReader()
   powerMonitor.on('resume', refreshPause)
   if (work) powerMonitor.on('resume', () => sync?.refresh())

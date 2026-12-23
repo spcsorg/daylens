@@ -184,6 +184,17 @@ export function textWriter(backend: TextBackend): HourWriter {
   return { name: backend.name, write: (packet, hooks) => backend.call(writerMessage(packet), hooks) }
 }
 
+/** Stands in while the person's key is saved but not read yet: an hour to write asks for it, and stays unwritten until it comes. */
+export function unreadKeyWriter(ask: () => void): HourWriter {
+  return {
+    name: 'unread-key',
+    write: async () => {
+      ask()
+      return { text: null, error: 'the key is not read yet', quota: false, latency_ms: 0, first_token_ms: null, usage: null, model: null, tool_calls: [] }
+    },
+  }
+}
+
 /** An hour writer on the person's subscription, through Claude Code or Codex. */
 export function subscriptionWriter(name: string, provider: NonNullable<HourWriter['provider']>, call: (req: ApiRequest) => Promise<CallResult>): HourWriter {
   return { ...textWriter({ name, call: (message, hooks) => call({ message, ...hooks }) }), provider }

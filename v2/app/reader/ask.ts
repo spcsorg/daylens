@@ -20,13 +20,17 @@ const TIMEOUT_MS = 60_000
 
 let model: AskModel | null = null
 let revision = 0
+// Set while the saved key is there but not read yet: a question asks for it and waits for the next setModel.
+let unread = false
+const waiting: (() => void)[] = []
 let server: MessagePortMain | undefined
 let log: AssistantStore | null = null
 // The same question after the same conversation, asked again before anything new is recorded or deleted, gets the answer it got before.
 const answered = new Map<string, { state: string; result: AskResult }>()
 
-export function setModel(id: number, key: string | null, claude?: string, codex?: MessagePortMain): void {
+export function setModel(id: number, key: string | null, claude?: string, codex?: MessagePortMain, keyUnread = false): void {
   revision = id
+  unread = keyUnread
   server?.close()
   server = codex
   const opts = { timeoutMs: TIMEOUT_MS, effort: ASK_EFFORT } as const
@@ -34,6 +38,7 @@ export function setModel(id: number, key: string | null, claude?: string, codex?
     : claude ? claudeCli({ ...opts, command: claude, model: ASK_MODEL })
     : key ? anthropicApi(ASK_MODEL, { ...opts, apiKey: key }) : null
   answered.clear()
+  for (const go of waiting.splice(0)) go()
 }
 
 /** Which question an answer is to: the same words after the same conversation, on the same day. */
@@ -57,6 +62,11 @@ export function openLog(file: string): void {
 }
 
 export async function answer(finder: Reader, port: MessagePortMain, id: number, q: AskQuery, track?: ReturnType<typeof productEvents>, report?: (event: AskEvent) => void): Promise<void> {
+  if (unread) {
+    const read = new Promise<void>((resolve) => waiting.push(resolve))
+    report?.({ e: 'ai_key_needed' })
+    await read
+  }
   const current = model
   try {
     // The interface is not trusted to send a well-formed question; nothing malformed reaches the cache, the log or the provider.

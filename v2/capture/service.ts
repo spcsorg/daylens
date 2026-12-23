@@ -30,7 +30,7 @@ import { Supervisor } from './supervisor.ts'
 import { readOrderingPoint } from './ordering.ts'
 import { readV1Privacy } from './v1Privacy.ts'
 import { Storage } from '../storage/index.ts'
-import { anthropicApi, subscriptionWriter, textWriter } from '../engine/backends.ts'
+import { anthropicApi, subscriptionWriter, textWriter, unreadKeyWriter } from '../engine/backends.ts'
 import { HOUR_MODEL, HourWriting } from '../engine/hourWriter.ts'
 import { claudeClient } from '../retrieval/claudeCli.ts'
 import type { MessagePortMain } from 'electron'
@@ -229,7 +229,7 @@ if (localEnabled()) {
 // system delivered to it. Run as an Electron utility process, the parent sends each line as a message instead.
 let server: MessagePortMain | undefined
 function onControl(raw: string, codex?: MessagePortMain): void {
-  let msg: { op?: unknown; link?: unknown; id?: unknown; allow?: unknown; key?: unknown; claude?: unknown; revision?: number }
+  let msg: { op?: unknown; link?: unknown; id?: unknown; allow?: unknown; key?: unknown; unread?: unknown; claude?: unknown; revision?: number }
   try {
     msg = JSON.parse(raw)
   } catch {
@@ -246,6 +246,8 @@ function onControl(raw: string, codex?: MessagePortMain): void {
       hours.setWriter(subscriptionWriter(`codex:${CODEX_MODEL}`, 'codex', codexClient(codex)))
     } else if (typeof msg.claude === 'string' && msg.claude) {
       hours.setWriter(subscriptionWriter(`claude:${HOUR_MODEL}`, 'claude-cli', claudeClient({ command: msg.claude, model: HOUR_MODEL, timeoutMs: 120_000 })))
+    } else if (msg.unread === true) {
+      hours.setWriter(unreadKeyWriter(() => out({ op: 'ai_key_needed' })))
     } else hours.setWriter(typeof msg.key === 'string' && msg.key ? textWriter(anthropicApi(HOUR_MODEL, { apiKey: msg.key, timeoutMs: 120_000 })) : null)
     return void out({ op: 'reply', id: msg.id, ok: true })
   }

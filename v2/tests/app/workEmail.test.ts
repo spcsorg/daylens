@@ -222,6 +222,7 @@ test('a session that cannot be saved securely says so instead of refusing the wo
     getSelectedStorageBackend: () => backend,
     encryptString: (plain: string) => Buffer.from(plain),
     decryptString: (encrypted: Buffer) => encrypted.toString(),
+    decryptStringAsync: async (encrypted: Buffer) => ({ result: encrypted.toString() }),
   })
   const file = path.join(mkdtempSync(path.join(tmpdir(), 'daylens-work-')), 'work-session')
   const failing: KeyStore = { load: () => null, save: () => { throw new Error('Keychain locked') }, clear() {} }
@@ -242,6 +243,7 @@ test('a saved session that secure storage cannot read right now is kept, and say
     getSelectedStorageBackend: () => backend,
     encryptString: (plain: string) => Buffer.from(plain),
     decryptString: (encrypted: Buffer) => encrypted.toString(),
+    decryptStringAsync: async (encrypted: Buffer) => ({ result: encrypted.toString() }),
   }
   const file = path.join(mkdtempSync(path.join(tmpdir(), 'daylens-work-')), 'work-session')
   const vault = keyStore(file, cipher, 'linux')
