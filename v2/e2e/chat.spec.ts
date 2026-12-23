@@ -247,21 +247,27 @@ for (const appearance of ['light', 'dark'] as const)
 test('the sources are never left cut off at the composer, whatever the height of the window', async ({}, info) => {
   const d = await chatting()
   try {
-    const card = main(d).getByRole('list', { name: 'Sources' }).last()
-    for (const [i, height] of [560, 600, 640, 680, 720, 760, 800].entries()) {
+    // Where the card is, and where it would be if the answer rested with its question at the top.
+    const card = () =>
+      main(d).locator('.chat-scroll').evaluate((view) => {
+        const turn = [...view.querySelectorAll('.chat-turn')].at(-1)!
+        const [v, t, c] = [view, turn, turn.querySelector('.chat-rows')!].map((e) => e.getBoundingClientRect()) as [DOMRect, DOMRect, DOMRect]
+        const cut = (top: number) => top < v.bottom - 1 && top + c.height > v.bottom + 1
+        return { cut: cut(c.top) || (c.top < v.top && c.bottom > v.top), before: cut(c.top - t.top + v.top + 28) }
+      })
+    let before = 0
+    for (const [i, height] of [560, 580, 600, 620, 640, 660, 680, 720].entries()) {
       await sized(d, { width: 1000, height })
-      await ask(d, i % 2 ? `And again, ${i}: what did I do today?` : `Show everything I did today, ${i}`)
+      await ask(d, `What did I do today, at length? ${i}`)
       await expect(main(d).locator('.chat-turn')).toHaveCount(i + 1)
       await expect(main(d).locator('.chat-turn').last().getByRole('button', { name: 'Retry', exact: true })).toBeAttached()
-      await expect
-        .poll(async () => {
-          const [c, view] = [(await card.boundingBox())!, (await main(d).locator('.chat-scroll').boundingBox())!]
-          const fold = view.y + view.height
-          return c.y >= fold || (c.y + c.height <= fold && c.y >= view.y) ? 'whole or out of sight' : `cut: ${Math.round(c.y)} to ${Math.round(c.y + c.height)} at ${Math.round(fold)}`
-        }, { message: `at ${height}` })
-        .toBe('whole or out of sight')
-      if (height === 640) await d.window.screenshot({ path: info.outputPath('chat-sources-whole.png'), animations: 'disabled' })
+      await expect.poll(async () => (await card()).cut, { message: `cut at ${height}` }).toBe(false)
+      if ((await card()).before && before++ === 0) await d.window.screenshot({ path: info.outputPath('chat-sources-whole.png'), animations: 'disabled' })
     }
+    expect(before, 'heights where it would have been cut').toBeGreaterThan(1)
+    // A window made shorter afterwards.
+    await sized(d, { width: 1000, height: 600 })
+    await expect.poll(async () => (await card()).cut, { message: 'cut once shorter' }).toBe(false)
     expect(takeErrors(d)).toEqual([])
   } finally {
     await close(d)
