@@ -55,7 +55,7 @@ export function Chat({ draft, onMark }: { draft: { text: string; n: number } | n
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       // Search, a session and the model list each take their own keys while they are open.
-      if (e.defaultPrevented || document.querySelector('[role="dialog"]')) return
+      if (e.defaultPrevented || e.isComposing || document.querySelector('[role="dialog"]')) return
       const command = bridge.platform === 'darwin' ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey
       if (command && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'n') {
         e.preventDefault()

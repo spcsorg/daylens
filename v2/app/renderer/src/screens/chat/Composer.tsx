@@ -12,11 +12,11 @@ const EFFORT: Record<string, string> = { xhigh: 'Extra high' }
 export const effortName = (e: string) => EFFORT[e] ?? e[0]!.toUpperCase() + e.slice(1)
 
 export function Composer({ draft, up }: { draft: { text: string; n: number } | null; up: boolean }) {
-  const { chat, exchanges, answering, pick, drafts } = useChat()
+  const { chat, exchanges, answering, pick, drafts, next: waiting } = useChat()
   const text = drafts.get(chat) ?? ''
   const input = useRef<HTMLTextAreaElement>(null)
   const toast = useToast()
-  const next = useChat().next.get(chat ?? -1)
+  const next = waiting.get(chat ?? -1)
   const busy = exchanges.at(-1)?.state === 'answering' ? exchanges.at(-1)!.id : null
   useEffect(() => {
     if (!draft) return

@@ -49,6 +49,11 @@ for (const appearance of ['light', 'dark'] as const)
       const sources = turn.getByRole('list', { name: 'Sources' }).getByRole('listitem')
       await expect(sources).toHaveText([/Spring pricing memo/, /Invoice 1042/])
       await picture('chat-answer')
+      // Coming back to it later, nothing is written again.
+      await screen(d.window, 'Today')
+      await screen(d.window, 'Chat')
+      await expect(turn.locator('.chat-answer')).toBeVisible()
+      await expect(main(d).locator('.fresh')).toHaveCount(0)
       await turn.getByRole('button', { name: /^Worked for/ }).click()
       await expect(turn.getByText('Looked at today')).toBeVisible()
       // A conversation taller than the window scrolls by itself: the list and the composer stay where they are.

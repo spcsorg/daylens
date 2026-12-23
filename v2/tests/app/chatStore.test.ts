@@ -5,6 +5,8 @@ import type { Exchange } from '../../app/shared/chat.ts'
 // The store reads window.daylens and localStorage as it loads.
 let hear: (e: unknown) => void = () => {}
 const asked: [number | null, string][] = []
+let refuses = false
+const retried = Promise.withResolvers<Exchange>()
 const answers = new Map<number, PromiseWithResolvers<Exchange[]>>()
 const exchange = (id: number, chat_id: number): Exchange => ({ id, chat_id, question: `Question ${id}`, asked_ms: 0, harness: 'claude', model: 'opus', effort: null, state: 'answered', answer: 'Yes.', sources: [], lookups: [], worked_ms: 1, resets_ms: null, outdated: false })
 Object.assign(globalThis, {
@@ -14,6 +16,8 @@ Object.assign(globalThis, {
       onReader: (f: typeof hear) => (hear = f, () => {}),
       query: (q: { q: string; chat_id?: number | null; question?: string }) => {
         if (q.q === 'chat') return (answers.get(q.chat_id!) ?? answers.set(q.chat_id!, Promise.withResolvers()).get(q.chat_id!)!).promise
+        if (q.q === 'chat_retry') return retried.promise
+        if (q.q === 'chat_ask' && refuses) return Promise.reject(new Error('Not now.'))
         if (q.q === 'chat_ask') {
           asked.push([q.chat_id ?? null, q.question!])
           return Promise.resolve({ ...exchange(49 + asked.length, q.chat_id ?? 9), question: q.question, state: 'answering', answer: null })
@@ -23,7 +27,7 @@ Object.assign(globalThis, {
     },
   },
 })
-const { ask, get, open, remove, set, type, unwait, wait } = await import('../../app/renderer/src/screens/chat/store.ts')
+const { ask, get, open, remove, retry, set, type, unwait, wait } = await import('../../app/renderer/src/screens/chat/store.ts')
 
 test('the conversation clicked last is the one shown, whichever is read first', async () => {
   const [a, b] = [open(1), open(2)]
@@ -104,5 +108,48 @@ test('what is typed stays with its conversation', async () => {
   type('For the third')
   await open(null)
   assert.equal(get().drafts.get(null), 'For a new chat')
+  type('')
+})
+
+test('a waiting question that can’t go out comes back to the box, before what was typed since', async () => {
+  await open(null)
+  await ask('First?')
+  const { chat, exchanges } = get()
+  wait('Second?')
+  type('typed since')
+  refuses = true
+  land(exchanges[0]!.id, chat!)
+  await idle()
+  refuses = false
+  assert.equal(get().drafts.get(chat), 'Second?\ntyped since')
+  await remove(chat!)
+})
+
+test('a retry that starts after the person left doesn’t pull them back', async () => {
+  answers.delete(3)
+  const opening = open(3)
+  answers.get(3)!.resolve([exchange(30, 3)])
+  await opening
+  const again = retry(get().exchanges[0]!)
+  await open(null)
+  type('A new thought')
+  retried.resolve({ ...exchange(30, 3), state: 'answering', answer: null })
+  await again
+  assert.deepEqual([get().chat, get().drafts.get(null), get().answering.get(30)], [null, 'A new thought', 3])
+  type('')
+  land(30, 3)
+})
+
+test('a question waiting in a chat that goes with deleted history stays in the box', async () => {
+  await open(null)
+  await ask('First?')
+  const { chat, exchanges } = get()
+  wait('Second?')
+  answers.set(chat!, Promise.withResolvers())
+  hear({ e: 'changed', kinds: ['deletion'] })
+  land(exchanges[0]!.id, chat!, 'changed')
+  answers.get(chat!)!.resolve([])
+  await idle()
+  assert.deepEqual([get().chat, get().drafts.get(null), get().next.size], [null, 'Second?', 0])
   type('')
 })

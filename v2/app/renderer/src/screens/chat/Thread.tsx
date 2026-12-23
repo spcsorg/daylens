@@ -16,7 +16,7 @@ import { firstOf, retry, set, unwait, useChat, type Live } from './store.ts'
 import { answeredBy, harnessOf, inTurn, NAME, needsYou, problem, seconds, sourceTitle, steps, when } from './words.ts'
 
 export function Thread({ onOpenHour }: { onOpenHour: (start: number) => void }) {
-  const { chat, exchanges, live, fresh, next } = useChat()
+  const { chat, exchanges, live, next } = useChat()
   const waiting = chat === null ? undefined : next.get(chat)
   // More of the conversation is below what shows.
   const [below, setBelow] = useState(false)
@@ -71,7 +71,7 @@ export function Thread({ onOpenHour }: { onOpenHour: (start: number) => void }) 
       {/* What the person opens grows where it is: the view doesn't follow it. */}
       <div className="chat-thread" ref={inner} onClickCapture={(e) => (e.target as Element).closest('[aria-expanded]') && (pinned.current = false)}>
         {exchanges.map((x) => (
-          <Turn key={x.id} x={x} live={live.get(x.id)} fresh={fresh.has(x.id)} last={x === last} onOpenHour={onOpenHour} />
+          <Turn key={x.id} x={x} live={live.get(x.id)} last={x === last} onOpenHour={onOpenHour} />
         ))}
         {waiting !== undefined && (
           <div className="chat-question chat-waiting">
@@ -103,21 +103,24 @@ export function Thread({ onOpenHour }: { onOpenHour: (start: number) => void }) 
   )
 }
 
-function Turn({ x, live, fresh, last, onOpenHour }: { x: Exchange; live: Live | undefined; fresh: boolean; last: boolean; onOpenHour: (start: number) => void }) {
+function Turn({ x, live, last, onOpenHour }: { x: Exchange; live: Live | undefined; last: boolean; onOpenHour: (start: number) => void }) {
   const text = live?.text ?? x.answer ?? ''
   const sources = live?.sources ?? x.sources
   const open = useOpen(onOpenHour)
   const carded = (s: ChatSource) => s.kind === 'agent' && needsYou(s.status)
   const sessions = x.state === 'answered' ? sources.filter(carded) : []
+  // Only what is written while it is on screen moves: coming back to an answer finds it there.
+  const fresh = useRef(false)
+  if (live) fresh.current = true
   // When the answer's next word would appear. What follows the answer waits for its last.
   const due = useRef({ at: 0 })
   const after = useRef<number | null>(null)
   after.current = live ? null : (after.current ?? Math.max(0, due.current.at - performance.now()))
   return (
-    <article className={`chat-turn${fresh ? ' fresh' : ''}`} style={{ '--after': `${after.current ?? 0}ms` } as CSSProperties}>
+    <article className={`chat-turn${fresh.current ? ' fresh' : ''}`} style={{ '--after': `${after.current ?? 0}ms` } as CSSProperties}>
       <div className="chat-question">{x.question}</div>
       <Work x={x} live={live} writing={text !== ''} />
-      {text && <Answer text={text} sources={sources} fresh={fresh} due={due.current} onOpen={open} />}
+      {text && <Answer text={text} sources={sources} fresh={fresh.current} due={due.current} onOpen={open} />}
       {sessions.length > 0 && (
         <div className="chat-cards">
           {sessions.map((s) => s.kind === 'agent' && <SessionCard key={s.session_id} s={s} />)}

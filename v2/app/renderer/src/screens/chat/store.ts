@@ -24,8 +24,6 @@ interface State {
   live: ReadonlyMap<number, Live>
   // Conversations being answered now, by the exchange.
   answering: ReadonlyMap<number, number>
-  // Exchanges asked since the app opened, which arrive with motion.
-  fresh: ReadonlySet<number>
   days: ChatDay[]
   harnesses: ChatHarness[] | null
   pick: NamedPick | null
@@ -47,7 +45,7 @@ function savedPick(): NamedPick | null {
   }
 }
 
-let state: State = { tab: 'chats', chat: null, exchanges: [], live: new Map(), answering: new Map(), fresh: new Set(), days: [], harnesses: null, pick: savedPick(), agent: null, next: new Map(), drafts: new Map() }
+let state: State = { tab: 'chats', chat: null, exchanges: [], live: new Map(), answering: new Map(), days: [], harnesses: null, pick: savedPick(), agent: null, next: new Map(), drafts: new Map() }
 const subs = new Set<() => void>()
 export function set(next: Partial<State>): void {
   state = { ...state, ...next }
@@ -134,8 +132,12 @@ async function read(chat: number): Promise<void> {
   const n = ++reading
   const exchanges = await query({ q: 'chat', chat_id: chat })
   if (n !== reading) return
-  // None: gone, with the history it drew on or by hand.
-  set(exchanges.length ? { chat, exchanges } : { chat: null, exchanges: [] })
+  if (exchanges.length) return set({ chat, exchanges })
+  // Gone, with the history it drew on or by hand. What was still to be sent in it stays in the box.
+  unwait(chat)
+  const draft = state.drafts.get(chat)
+  set({ chat: null, exchanges: [], drafts: without(state.drafts, chat) })
+  giveBack(draft, null)
 }
 
 const wire = ({ harness, model, effort }: Pick): Pick => ({ harness, model, effort })
@@ -151,7 +153,6 @@ function begun(x: Exchange, here = true): void {
   set({
     live: new Map(state.live).set(x.id, { lookups: [], text: '', sources: [], since: Date.now() }),
     answering: new Map(state.answering).set(x.id, x.chat_id),
-    fresh: new Set(state.fresh).add(x.id),
   })
   void loadDays()
 }
@@ -168,12 +169,15 @@ export const wait = (question: string): void => {
   if (state.chat !== null) set({ next: new Map(state.next).set(state.chat, question) })
 }
 
-/** Takes a waiting question back into the box, before anything typed since. */
+/** Puts text back in a conversation's box, before anything typed there since. */
+function giveBack(text: string | undefined, chat: number | null): void {
+  if (text) type([text, state.drafts.get(chat)].filter(Boolean).join('\n'), chat)
+}
+
 export function unwait(chat: number): void {
   const question = state.next.get(chat)
-  if (question === undefined) return
   set({ next: without(state.next, chat) })
-  type([question, state.drafts.get(chat)].filter(Boolean).join('\n'), chat)
+  giveBack(question, chat)
 }
 
 /** An answer ended: the question waiting on it goes out, or back in the box when it was stopped or failed. */
@@ -182,13 +186,13 @@ function follow({ chat_id: chat, state: ended }: Exchange): void {
   if (question === undefined) return
   if (ended !== 'answered') return unwait(chat)
   set({ next: without(state.next, chat) })
-  ask(question, chat).catch(() => type(question, chat))
+  ask(question, chat).catch(() => giveBack(question, chat))
 }
 
 export async function retry(x: Exchange, pick: NamedPick | null = state.pick): Promise<void> {
   if (!pick) return
   if (pick !== state.pick) choose(pick)
-  begun(await query({ q: 'chat_retry', exchange_id: x.id, pick: wire(pick) }))
+  begun(await query({ q: 'chat_retry', exchange_id: x.id, pick: wire(pick) }), state.chat === x.chat_id)
 }
 
 export const stop = (id: number) => void query({ q: 'chat_stop', exchange_id: id })
