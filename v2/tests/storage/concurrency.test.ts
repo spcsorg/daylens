@@ -529,6 +529,23 @@ test('every privacy action succeeds while a long deletion commits back to back u
   }
 })
 
+test('a pause that cannot replace the one in force leaves it in force', () => {
+  const r = rig()
+  const first = r.storage.pause('hour')
+  const before = r.q('SELECT * FROM change_log')
+  r.storage.db.exec(`CREATE TEMP TRIGGER refuse BEFORE INSERT ON pauses BEGIN SELECT RAISE(ABORT, 'refused'); END`)
+  assert.throws(() => r.storage.pause('tomorrow'), /refused/)
+  assert.deepEqual(r.storage.paused(), first)
+  assert.deepEqual(r.q('SELECT * FROM change_log'), before)
+  r.storage.db.exec('DROP TRIGGER refuse')
+  r.clock.t += 60_000
+  const second = r.storage.pause('tomorrow')
+  assert.deepEqual(r.storage.paused(), second)
+  assert.deepEqual(r.q('SELECT id, ended_wall_ms FROM pauses'), [{ id: first.id, ended_wall_ms: r.clock.t }, { id: second.id, ended_wall_ms: null }])
+  assert.deepEqual(r.q('SELECT id, end_wall_ms FROM capture_gaps WHERE id = ?', first.gap_id), [{ id: first.gap_id, end_wall_ms: r.clock.t }])
+  r.close()
+})
+
 test('a pause that expires while the lock is held stays paused, is retried without throwing, and ends at its end time', async () => {
   const errors: { code: string; paused: boolean }[] = []
   const r: ReturnType<typeof rig> = rig(undefined, { onError: (code) => errors.push({ code, paused: r.storage.paused() !== null }) })
