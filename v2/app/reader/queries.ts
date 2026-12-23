@@ -301,7 +301,7 @@ export class Reader {
   }
 
   /** When the person sent something to an agent session they run: a prompt, an answer, an approval. */
-  private agentInputs(from: number, to: number): number[] {
+  agentInputs(from: number, to: number): number[] {
     try {
       return this.db
         .prepare(
@@ -344,8 +344,8 @@ export class Reader {
    * Written hours, and facts hours a person corrected: a correction shows whether or not AI wrote the hour. One saved
    * for an hour the person wasn't there for, with nothing in front, no page opened and nothing sent to an agent, is null: it folds.
    */
-  writtenHours(from: number, to: number, spans: readonly Span[], visits: readonly VisitRow[], correctedOnly = false): Map<number, { title: string | null; summary: string | null; detail: string | null; edited: boolean; noted: boolean } | null> {
-    const out = new Map<number, { title: string | null; summary: string | null; detail: string | null; edited: boolean; noted: boolean } | null>()
+  writtenHours(from: number, to: number, spans: readonly Span[], visits: readonly VisitRow[], correctedOnly = false): Map<number, { title: string | null; summary: string | null; detail: string | null; edited: boolean; named: boolean; noted: boolean } | null> {
+    const out = new Map<number, { title: string | null; summary: string | null; detail: string | null; edited: boolean; named: boolean; noted: boolean } | null>()
     const moments = [...visits.map((v) => v.t), ...this.agentInputs(from, to)]
     // A window whose app couldn't be identified is in no span, but someone was using it.
     const front = [...spans, ...this.front(from, to, 'app_id IS NULL')]
@@ -369,6 +369,7 @@ export class Reader {
         summary: !correctedOnly || fields.includes('summary') ? h.summary : null,
         detail: correctedOnly ? null : h.detail,
         edited: h.corrected.length > 0,
+        named: h.corrected.includes('title'),
         noted: h.corrected.includes('summary'),
       })
     }

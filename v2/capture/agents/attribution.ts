@@ -266,7 +266,8 @@ export function presenceFromCapture(db: Database.Database, from: number, to: num
         // Waking alone is not the person coming back: presence starts at the capture's evidence of them (below).
         if (r.state === 'resume') open.woke ??= r.at
         else closeIf('woke', r.at)
-      }
+        // A wake that came while no helper was running is never reported, but a computer whose screen is on is not asleep.
+      } else if (r.state === 'display_on') closeIf('asleep', r.at)
     } else if (r.kind === 'presence') {
       if (r.state === 'returned') closeIf('woke', r.at)
     } else if (r.kind === 'input') {

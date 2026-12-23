@@ -10,11 +10,13 @@ import { hourName, hourOf, hoursShown } from '../../app/renderer/src/screens/tod
 import { Reader } from '../../app/reader/queries.ts'
 import { app as appDetail, appsView } from '../../app/reader/apps.ts'
 import { label, sessions, sessionsWeek } from '../../app/reader/sessions.ts'
+import { summaryFor } from '../../app/reader/sessionWords.ts'
 import { today } from '../../app/reader/today.ts'
 import { kindOfWork, projectTitle } from '../../app/reader/work.ts'
 import type { DaySessions, SessionDetail, SessionView } from '../../app/shared/sessions.ts'
 import type { MonthView } from '../../app/shared/today.ts'
 import { AgentStore } from '../../capture/agents/store.ts'
+import type { Line } from '../../capture/protocol.ts'
 import { DB_FILE } from '../../capture/store.ts'
 import { page } from '../retrieval/support.ts'
 import { HOUR, MIN, T0, rig } from '../storage/support.ts'
@@ -82,6 +84,56 @@ test('a day’s total is all the time recorded, the same in Today, Week, Month a
   r.close()
 })
 
+// Half an hour's work, Daylens stopped, then started again at noon: what the first helper last said, and what the next one finds.
+const STOPPED: { name: string; before: 'sleep' | null; finds: { display: 'display_on' | 'display_off'; lock: 'locked' | 'unlocked'; away: boolean }; back: number }[] = [
+  { name: 'it slept, and someone woke it', before: 'sleep', finds: { display: 'display_on', lock: 'unlocked', away: false }, back: 0 },
+  { name: 'it slept after Daylens stopped, so nobody heard', before: null, finds: { display: 'display_on', lock: 'unlocked', away: false }, back: 0 },
+  { name: 'it was left alone, awake, with the same window in front', before: null, finds: { display: 'display_on', lock: 'unlocked', away: true }, back: 20 },
+  { name: 'it slept, and woke by itself with the screen on and nobody there', before: 'sleep', finds: { display: 'display_on', lock: 'unlocked', away: true }, back: 20 },
+  { name: 'it slept, and woke by itself with the screen off', before: 'sleep', finds: { display: 'display_off', lock: 'unlocked', away: false }, back: 20 },
+  { name: 'it slept, and woke locked', before: 'sleep', finds: { display: 'display_on', lock: 'locked', away: true }, back: 20 },
+]
+for (const platform of ['macos', 'windows'] as const) {
+  for (const { name, before, finds, back } of STOPPED) {
+    test(`time while Daylens was stopped is never work, and what follows is: ${name} (${platform})`, async () => {
+      resetSeq()
+      const r = rig()
+      const say = (l: Line, run: string) => r.feed({ ...l, platform, run })
+      const window = (from: number, mins: number, run: string) => {
+        for (let m = 0; m < mins; m++) say(focus(notes, 'Order list', T0 + (from + m) * MIN, m === 0 ? 'snapshot' : 'reconcile'), run)
+      }
+      const input = (state: 'active' | 'idle', last: number, t: number, snapshot: boolean) => say(line('input', { state, last_input_wall_ms: T0 + last * MIN, threshold_s: 120, snapshot }, T0 + t * MIN), 'after')
+      say(line('power', { state: 'display_on', snapshot: true }, T0 + 9 * HOUR), 'before')
+      say(line('session', { state: 'unlocked', snapshot: true }, T0 + 9 * HOUR), 'before')
+      window(9 * H, 30, 'before')
+      if (before) say(line('power', { state: before }, T0 + (9 * H + 30) * MIN), 'before')
+      r.clock.t = T0 + 12 * HOUR
+      r.reopenNormalizer()
+      say(line('power', { state: finds.display, snapshot: true }, T0 + 12 * HOUR), 'after')
+      say(line('session', { state: finds.lock, snapshot: true }, T0 + 12 * HOUR), 'after')
+      input(finds.away ? 'idle' : 'active', finds.away ? 9 * H + 29 : 12 * H, 12 * H, true)
+      if (back) {
+        window(12 * H, back, 'after')
+        if (finds.display === 'display_off') say(line('power', { state: 'display_on' }, T0 + (12 * H + back) * MIN), 'after')
+        if (finds.lock === 'locked') say(line('session', { state: 'unlocked', snapshot: false }, T0 + (12 * H + back) * MIN), 'after')
+        input('active', 12 * H + back, 12 * H + back, false)
+      }
+      window(12 * H + back, 20, 'after')
+      say(line('power', { state: 'sleep' }, T0 + (12 * H + back + 20) * MIN), 'after')
+      r.clock.t = T0 + 16 * HOUR
+      const day = await read(r, dayOf)
+      // Both ends to the minute: the first half hour up to the last sign of someone, and twenty minutes from when they were back.
+      const all = day.sessions.map((s) => [at(s.start_ms), Math.round(s.ms! / MIN)])
+      assert.deepEqual(all[1], [12 * H + back, 20])
+      assert.equal(all.length, 2)
+      assert.equal(all[0]![0], 9 * H)
+      assert.ok(all[0]![1]! >= 28 && all[0]![1]! <= 31, `${all[0]![1]} minutes before`)
+      assert.equal(day.total_ms, day.sessions.reduce((n, s) => n + s.ms!, 0))
+      r.close()
+    })
+  }
+}
+
 test('a session runs from its first minute to its last, over the hour, and a long break starts another', async () => {
   resetSeq()
   const r = rig()
@@ -143,6 +195,96 @@ test('a session has the words of the hour it filled most, and a person’s own w
   const own = await only()
   assert.deepEqual([own.title, own.summary, at(own.hour_ms!), own.edited], ['Planned the delivery route', 'You opened the order list. You went through Saturday’s orders.', 540, true])
   r.close()
+})
+
+test('a session says only what is true of its own start and end, and never how long things took', async () => {
+  resetSeq()
+  const r = rig()
+  work(r, 9 * H + 50, [[mail, 'Flour delivery', 36]])
+  work(r, 10 * H + 45, [[notes, 'Order list', 10]])
+  work(r, 13 * H, [[notes, 'Van sizes', 50]])
+  work(r, 15 * H, [[notes, 'Cake boxes', 40]])
+  r.clock.t = T0 + 17 * HOUR
+  await read(r, () => null)
+  const wrote = (h: number, title: string, summary: string) => r.storage.writeHour({ start_wall_ms: T0 + h * HOUR, tz: 'Example/Town', status: 'written', title, summary }, r.storage.hourBasis(T0 + h * HOUR))
+  // Two sessions share this hour, so its words may be about either.
+  wrote(10, 'Flour delivery and Saturday’s orders', 'You asked the mill about the flour at 11:47 AM and heard back at 11:50 AM.')
+  wrote(13, 'Sizes for the new van', 'About 24 minutes of the hour went to the big van. You spent about 40 minutes on the van sizes, and about 10 minutes on the shelves. You wrote down the three that fit by 2:45 PM.')
+  wrote(15, 'Unrecorded hour, a list in Notes', 'Daylens didn’t record this hour. You went through the cake boxes.')
+  // A note of the person's own doesn't bring back a title that isn't theirs.
+  r.storage.editHour(T0 + 15 * HOUR, undefined, 'Boxes for the Saturday cakes.')
+  const day = await read(r, dayOf)
+  assert.deepEqual(day.sessions.map((s) => [s.title, s.summary]), [
+    ['Flour delivery', null],
+    ['Order list', null],
+    ['Sizes for the new van', 'You spent time on the van sizes, and on the shelves. You wrote down the three that fit by 2:45 PM.'],
+    ['Cake boxes', 'Boxes for the Saturday cakes.'],
+  ])
+  // What the person wrote stands, whatever it says.
+  r.storage.editHour(day.sessions[0]!.hour_ms!, 'Flour, sorted', 'Took 20 minutes. The mill rang at 3 PM.')
+  assert.deepEqual((await read(r, dayOf)).sessions.map((s) => [s.title, s.summary])[0], ['Flour, sorted', 'Took 20 minutes. The mill rang at 3 PM.'])
+  r.close()
+})
+
+test('no words of a session name a time outside its own start and end', () => {
+  let seed = 7
+  const pick = (n: number) => (seed = (seed * 48271) % 2147483647) % n
+  const h12 = (m: number) => ((Math.floor(m / 60) + 11) % 12) + 1
+  const mm = (m: number) => String(m % 60).padStart(2, '0')
+  const half = (m: number) => (m < 720 ? 'AM' : 'PM')
+  // Each way a time is written, with the minutes it names.
+  const ways: ((a: number, b: number) => [string, number[]])[] = [
+    (a) => [`You sent the invoice at ${h12(a)}:${mm(a)} ${half(a)}.`, [a]],
+    (a) => [`By ${Math.floor(a / 60)}:${mm(a)}`.replace(/ (\d):/, ' 0$1:') + ', the order list was done.', [a]],
+    (a) => [`Then you rang the mill around ${h12(a)} ${half(a).toLowerCase()[0]}.m. about the flour.`, [a - (a % 60)]],
+    (a, b) => [`You went back to the van sizes at ${h12(a)}:${mm(a)} ${half(a)} and ${h12(b)}:${mm(b)} ${half(b)}.`, [a, b]],
+    (a) => [`It was open from ${h12(a)} to ${h12(a + 60)} ${half(a + 60)}.`, [a - (a % 60)]],
+    (a) => [`You waited for the mill until ${h12(a)}.`, [a - (a % 60)]],
+    (a) => [`The mill rang at half past ${h12(a)}.`, [a - (a % 60) + 30]],
+    () => ['You had the menu ready before noon.', [720]],
+    () => ['You compared the flour prices.', []],
+  ]
+  let kept = 0
+  for (let i = 0; i < 4000; i++) {
+    const from = pick(1300)
+    const to = from + 5 + pick(130)
+    const near = () => Math.min(1379, Math.max(0, from - 90 + pick(to - from + 180)))
+    const said = Array.from({ length: 1 + pick(3) }, () => ways[pick(ways.length)]!(near(), near()))
+    const text = said.map(([t]) => t).join(' ')
+    const midnight = new Date(T0).setHours(0, 0, 0, 0)
+    const got = summaryFor(text, midnight + from * MIN, midnight + to * MIN)
+    const says = (t: string) => got !== null && got.includes(t)
+    for (const [t, times] of said) {
+      const fits = times.every((x) => x >= from && x <= to)
+      if (fits) kept += Number(says(t))
+      else assert.ok(!says(t), `${from}-${to}: ${text} -> ${got}`)
+    }
+  }
+  assert.ok(kept > 1000)
+})
+
+test('a sentence is only shown when it is true, whole, and about the person’s own work', () => {
+  const at = (h: number, m = 0) => new Date(2030, 2, 4, h, m).getTime()
+  const said = (text: string) => summaryFor(text, at(13), at(13, 50))
+  for (const text of [
+    'You sent the invoice at 3.', 'You baked from 9 to 11.', 'The mill rang at 3.30pm.', 'You rang the mill at three.',
+    'You spent twelve minutes on the menu.', 'You spent 25min on the menu.', 'Most of the time went to the menu.', 'You worked on the van sizes all morning.',
+    'You spent 25 minutes on the menu, 10 on prices and 5 on email.', 'You went through the orders for 25 minutes and the invoices for 10.', 'You spent 30 minutes of the hour on the menu and the rest on email.',
+    'Codex kept working on the importer while you were away.', 'Daylens was not running for part of this.', 'A gap in the recording covers the first part.', 'Yesterday you rang the mill.',
+  ]) assert.equal(said(text), null, text)
+  for (const text of ['iOS build 14 went out. npm audit was clean.', 'You wrote the menu, e.g. the desserts.', 'You checked the U.S. order.', 'You answered about 12 emails.', 'You sent the list at 1:20 PM.', 'You rang the mill at half past one.', 'You read yesterday’s notes.']) assert.equal(said(text), text)
+  // The clocks went forward an hour that morning.
+  const tz = process.env.TZ
+  process.env.TZ = 'America/New_York'
+  try {
+    const day = (h: number, m: number) => new Date(2030, 2, 10, h, m).getTime()
+    assert.equal(summaryFor('You sent the invoice at 1:20 PM.', day(13, 0), day(13, 50)), 'You sent the invoice at 1:20 PM.')
+  } finally {
+    if (tz === undefined) delete process.env.TZ
+    else process.env.TZ = tz
+  }
+  // What leans on a sentence left out goes with it.
+  assert.equal(said('You rang the mill at 3 PM. It was closed. You priced the flour.'), 'You priced the flour.')
 })
 
 test('an edit to a session keeps everything the person wrote', async () => {
@@ -211,6 +353,33 @@ test('pages opened while Daylens wasn’t running have a time and no length, and
   const day = await read(r, dayOf)
   assert.deepEqual(day.sessions.map((s) => [at(s.start_ms), at(s.end_ms), s.ms === null, s.title, s.current]), [[365, 380, true, 'Flour prices', false], [540, 570, false, 'Order list', true]])
   assert.equal(Math.round(day.total_ms / MIN), 30)
+  r.close()
+})
+
+test('pages opened while Daylens wasn’t running are named by what most of them were, and say no more', async () => {
+  resetSeq()
+  const r = rig()
+  const visit = (m: number, url: string, title: string) => r.store.insertObservation({ ...page(T0 + m * MIN, url, title), source: 'browser_history', kind: 'visit' })
+  ;['Sourdough basics', 'Rye at home', 'Scoring a loaf'].forEach((t, i) => visit(6 * H + i * 5, `https://www.youtube.com/watch?v=${i}`, `${t} - YouTube`))
+  visit(3 * H, 'https://mill.example.com/a', 'Page A')
+  visit(3 * H + 10, 'https://mill.example.com/b', 'Page B')
+  visit(9 * H, 'https://www.youtube.com/watch?v=9', 'Shaping rolls - YouTube')
+  for (let i = 1; i < 6; i++) visit(9 * H + i * 6, `https://mail.google.com/mail/u/0/#inbox/${i}`, `Inbox (${i}) - baker@example.com - Gmail`)
+  for (let i = 0; i < 4; i++) visit(12 * H + i * 5, `https://mill.example.com/prices?p=${i}`, 'Flour prices')
+  ;['https://web.whatsapp.com/', 'https://mail.google.com/mail/u/0/', 'https://mill.example.com/'].forEach((u, i) => visit(15 * H + i * 5, u, `Page ${i}`))
+  r.clock.t = T0 + 20 * HOUR
+  await read(r, () => null)
+  const wrote = (h: number, title: string, summary: string) => r.storage.writeHour({ start_wall_ms: T0 + h * HOUR, tz: 'Example/Town', status: 'written', title, summary }, r.storage.hourBasis(T0 + h * HOUR))
+  wrote(3, 'Two mills compared', 'You looked at both mills for about 10 minutes.')
+  wrote(6, 'Away from the computer', 'Daylens didn’t record this hour.')
+  const day = await read(r, dayOf)
+  assert.deepEqual(day.sessions.map((s) => [s.title, s.summary, s.ms]), [
+    ['Two mills compared', 'You looked at both mills.', null],
+    ['Three YouTube videos', null, null],
+    ['Gmail', null, null],
+    ['Flour prices', null, null],
+    ['WhatsApp and Gmail', null, null],
+  ])
   r.close()
 })
 
