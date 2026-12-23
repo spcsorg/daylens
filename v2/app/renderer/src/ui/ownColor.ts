@@ -1,6 +1,7 @@
 // The colour a site or app is known by, read from its icon. One with no colour of its own (X, GitHub, or no icon at all)
 // always gets the same one of the project colours, so its bars look alike everywhere.
 import { useEffect, useState } from 'react'
+import { siteHost } from '../../../shared/sites.ts'
 
 interface Named {
   name: string
@@ -9,7 +10,7 @@ interface Named {
 }
 
 /** Where the icon of a site, else of an app, is. */
-export const iconSrc = (of: { app_id: string | null; site: string | null }) => (of.site ? `daylens-icon://site/${encodeURIComponent(of.site)}` : of.app_id && `daylens-icon://app/${encodeURIComponent(of.app_id)}`)
+export const iconSrc = (of: { app_id: string | null; site: string | null }) => (of.site ? `daylens-icon://site/${encodeURIComponent(siteHost(of.site))}` : of.app_id && `daylens-icon://app/${encodeURIComponent(of.app_id)}`)
 
 const SIZE = 24
 const PROJECTS = 6
