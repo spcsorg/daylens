@@ -37,7 +37,9 @@ test('with a saved key nobody lets Daylens read, it still records, opens and sho
 })
 
 test('a key saved by an earlier Daylens can still be read', async () => {
-  const d = await launch({ world: 'empty' })
+  // The world's home has no keychain, so macOS would stop and ask about that. Playwright turns on Chromium's pretend one
+  // only when it runs Daylens from source.
+  const d = await launch({ world: 'empty' }, undefined, process.env.DAYLENS_E2E_APP ? ['--use-mock-keychain'] : undefined)
   try {
     // Without a keyring, as on GitHub's Linux, no key could have been saved.
     test.skip(!await d.app.evaluate(({ safeStorage }) => safeStorage.isEncryptionAvailable()), 'No secure storage here')
