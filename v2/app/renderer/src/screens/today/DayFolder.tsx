@@ -1,11 +1,12 @@
 // A recorded day in the month, drawn as a folder in the colour of what it mostly went to, holding its longest pieces of work. The pointer resting on it, a click or
-// keyboard focus fans the cards out; a card under the pointer lifts to the front and opens its session; Escape folds them.
+// keyboard focus fans the cards out; a card under the pointer lifts to the front and opens its session; Escape folds them. A pointer only passing over
+// moves nothing, and every move is a transform, so sweeping across the month costs no layout and no repaint.
 import { useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type PointerEvent } from 'react'
 import type { DayPiece } from '../../../../shared/today.ts'
 import { clock, duration, longDay } from '../../lib/format.ts'
 import { Fade } from '../../ui/Fade.tsx'
 import { FAN, LIFT, PEEK, PRESS, halt, move, type Posed } from '../../ui/spring.ts'
-import { cardPose, DWELL_MS, LINGER_MS, type FolderState } from './folderPose.ts'
+import { cardPose, DWELL_MS, FACE_DROP, INTENT_MS, LINGER_MS, type FolderState } from './folderPose.ts'
 
 const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches
 const u = (n: number) => `calc(${n} * var(--u))`
@@ -64,7 +65,7 @@ export function DayFolder({ date, isToday, total, color, pieces, onDay, onSessio
       shadow.current!.style.transform = `translateY(${u(13 - 2 * p)}) scaleX(${1 + 0.06 * p})`
     }, PEEK, 620, quiet)
     move(shell.current.face, [active ? 1 : 0, open ? 1 : 0, tilt.current], ([a = 0, b = 0, r = 0]) => {
-      face.current!.style.transform = `perspective(${u(950)}) translateY(${u(-6 * a)}) rotateZ(${-1.45 * r}deg) rotateY(${-2 * r}deg) rotateX(${-4 * a - 6 * b}deg) scaleY(${1 - 0.006 * a - 0.018 * b})`
+      face.current!.style.transform = `perspective(${u(950)}) translateY(${u(-6 * a + FACE_DROP * b)}) rotateZ(${-1.45 * r}deg) rotateY(${-2 * r}deg) rotateX(${-4 * a - 6 * b}deg) scaleY(${1 - 0.006 * a - 0.018 * b})`
     }, by, 620, quiet)
   }
 
@@ -99,14 +100,20 @@ export function DayFolder({ date, isToday, total, color, pieces, onDay, onSessio
     clearTimeout(timer.current)
     set({ active: true, open: true, raised: null }, FAN)
   }
+  const engage = () => {
+    if (!now.current.active) set({ active: true }, PEEK)
+    if (!now.current.open) timer.current = window.setTimeout(fan, still() ? 0 : DWELL_MS - INTENT_MS)
+  }
   const enter = () => {
     clearTimeout(timer.current)
-    if (!now.current.active) set({ active: true }, PEEK)
-    if (!now.current.open) timer.current = window.setTimeout(fan, still() ? 0 : DWELL_MS)
+    // A folder still open from a moment ago comes straight back; a shut one waits for the pointer to settle.
+    if (now.current.open) engage()
+    else timer.current = window.setTimeout(engage, INTENT_MS)
   }
   const leave = () => {
     if (root.current?.querySelector(':focus-visible')) return
     clearTimeout(timer.current)
+    if (!now.current.active && !now.current.open) return
     tilt.current = 0
     set({ active: false, raised: null }, PEEK)
     if (now.current.open) timer.current = window.setTimeout(fold, still() ? 0 : LINGER_MS)
@@ -186,15 +193,17 @@ export function DayFolder({ date, isToday, total, color, pieces, onDay, onSessio
           </button>
         ))}
       </div>
-      <div className="df-face" ref={face}>
-        <div className="df-glass" onClick={press} />
-        <svg viewBox="0 0 1 1" preserveAspectRatio="none" aria-hidden="true">
-          <path d={FACE} stroke="url(#df-edge)" strokeWidth="1.5" vectorEffect="non-scaling-stroke" fill="none" />
-        </svg>
-        <span className="df-label" aria-hidden="true">
-          <span className="df-n">{Number(date.slice(8))}</span>
-          {total > 0 && <span className="df-t">{duration(total)}</span>}
-        </span>
+      <div className="df-pocket">
+        <div className="df-face" ref={face}>
+          <div className="df-glass" onClick={press} />
+          <svg viewBox="0 0 1 1" preserveAspectRatio="none" aria-hidden="true">
+            <path d={FACE} stroke="url(#df-edge)" strokeWidth="1.5" vectorEffect="non-scaling-stroke" fill="none" />
+          </svg>
+          <span className="df-label" aria-hidden="true">
+            <span className="df-n">{Number(date.slice(8))}</span>
+            {total > 0 && <span className="df-t">{duration(total)}</span>}
+          </span>
+        </div>
       </div>
     </div>
   )

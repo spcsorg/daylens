@@ -85,3 +85,49 @@ test('an app or a site in the month opens in place to its own days and pages, an
     await close(d)
   }
 })
+
+test('a fast sweep across the month leaves every folder still, and an open folder keeps to its own cell under the weekday names', async ({}, info) => {
+  const d = await launch()
+  try {
+    await sized(d)
+    const main = d.window.getByRole('main')
+    await d.window.getByRole('button', { name: 'Month', exact: true }).click()
+    // Saturday 1 March, in the first row, right under "Sat".
+    const saturday = main.locator('.month-day').filter({ has: d.window.getByRole('button', { name: /^Saturday, 1 March/ }) })
+    await expect(saturday).toBeVisible()
+    // The page's timers stand still unless run, so the sweep takes no time at all however slow the machine.
+    await d.window.clock.install()
+    const grid = (await main.locator('.month').boundingBox())!
+    const lifted = await d.window.evaluateHandle(() => {
+      const seen = new Set<Element>()
+      new MutationObserver((ms) => ms.forEach((m) => (m.target as Element).hasAttribute('data-lifted') && seen.add(m.target as Element))).observe(document.querySelector('.month')!, { subtree: true, attributeFilter: ['data-lifted'] })
+      return seen
+    })
+    await d.window.mouse.move(grid.x, grid.y)
+    await d.window.mouse.move(grid.x + grid.width, grid.y + grid.height, { steps: 40 })
+    await d.window.mouse.move(grid.x, grid.y + grid.height / 2, { steps: 40 })
+    expect(await lifted.evaluate((seen) => seen.size)).toBe(0)
+
+    const folder = saturday.locator('.day-folder')
+    const box = (await saturday.boundingBox())!
+    await d.window.mouse.move(box.x + box.width / 2, box.y + box.height * 0.7)
+    await d.window.clock.runFor(100)
+    await expect(folder).not.toHaveAttribute('data-lifted')
+    await d.window.clock.runFor(40)
+    await expect(folder).toHaveAttribute('data-lifted')
+    await d.window.clock.runFor(1500)
+    await expect(folder).toHaveAttribute('data-open')
+    await d.window.screenshot({ path: info.outputPath('month-open.png') })
+
+    const head = (await main.locator('.month-head').boundingBox())!
+    for (const card of await folder.locator('.df-card').all()) {
+      const r = (await card.boundingBox())!
+      expect(r.y).toBeGreaterThanOrEqual(head.y + head.height)
+      expect(r.x).toBeGreaterThanOrEqual(box.x)
+      expect(r.x + r.width).toBeLessThanOrEqual(box.x + box.width)
+    }
+    expect(takeErrors(d)).toEqual([])
+  } finally {
+    await close(d)
+  }
+})
