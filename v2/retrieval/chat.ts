@@ -263,7 +263,7 @@ export class Chats {
     }
     const link = store.db.prepare('INSERT OR IGNORE INTO chat_reads (exchange_id, read_id) VALUES (?, ?)')
     const lookup = (tool: string, args: Record<string, unknown>): string => {
-      if (stop.signal.aborted || !unchanged()) return CHANGED
+      if (stop.signal.aborted || this.o.off() || !unchanged()) return CHANGED
       raw = shown = ''
       lookups.push({ tool, args })
       emit({ e: 'chat_lookup', exchange_id: id, lookup: { tool, args } })
@@ -303,7 +303,7 @@ export class Chats {
             show(false)
           },
           sending: () => {
-            if (!unchanged()) throw new Error(CHANGED)
+            if (this.o.off() || !unchanged()) throw new Error(CHANGED)
             sent = Number(store.db.prepare(`INSERT INTO ai_sends (at_wall_ms, kind, provider, ref) VALUES (?, 'answer', ?, ?)`).run(this.now(), name.provider, `chat:${id}`).lastInsertRowid)
             this.o.onSend?.()
           },

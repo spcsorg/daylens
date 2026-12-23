@@ -93,6 +93,9 @@ test('a source is titled without its site’s name on the end, however it was lo
     assert.ok(source?.kind === 'page')
     assert.equal(source.title, 'Orders')
   }
+  // A window's file is found by the title it was recorded under.
+  const { cite } = sources.mark({ title: 'Orders.xlsx - Example Editor', app: 'Example Editor', kind: 'window', last_seen: found.last_seen }) as { cite: string }
+  assert.equal((sources.render(`[${cite}]`, true).cited[0] as { title: string }).title, 'Orders.xlsx - Example Editor')
 })
 
 test('what any answer would start with is looked up before the question goes out, and nothing more', () => {
@@ -246,6 +249,21 @@ test('a limit, a sign-out and a failure each say so and keep the question', asyn
   s.answers(() => { throw new Error('boom') })
   assert.equal((await s.ask('And?')).state, 'failed')
   assert.equal(s.r.q(`SELECT 1 FROM ai_sends WHERE provider = 'claude-cli' AND state = 'failed'`).length, 5)
+  await s.close()
+})
+
+test('No AI chosen while an answer is worked out ends its lookups, and before it goes out keeps it here', async () => {
+  const s = setup()
+  let after = ''
+  s.answers((t) => {
+    s.setOff()
+    after = t.lookup('get_day', { date: DATE })
+    return new Promise((resolve) => t.signal.addEventListener('abort', () => resolve({ state: 'stopped' })))
+  })
+  s.chats.ask(null, 'What did I do?', CLAUDE)
+  while (!after) await tick()
+  assert.match(after, /Stop here/)
+  assert.throws(() => s.turns.at(-1)!.sending())
   await s.close()
 })
 

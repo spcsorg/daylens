@@ -182,6 +182,9 @@ const SUBSCRIPTIONS: Record<Subscription, { title: string; cli: string; install:
 
 // Coming back to the window checks again, but not more often than this.
 const RECHECK_MS = 5_000
+// Chat has its own pick beside the question, so in the personal app this one is only for summaries.
+const PURPOSE = import.meta.env.VITE_DAYLENS_ENTERPRISE === '1' ? 'AI for summaries and Ask' : 'AI for summaries'
+
 // A choice is saved once the radios have been still this long, so arrowing through them saves only where they stop.
 const SETTLE_MS = 400
 
@@ -321,7 +324,7 @@ export function AiTab() {
 
   if (!p)
     return loadError ? (
-      <Row label="AI for summaries and Ask" detail={`Daylens couldn’t check your AI options. ${loadError}`}>
+      <Row label={PURPOSE} detail={`Daylens couldn’t check your AI options. ${loadError}`}>
         <Button onClick={() => void load()}>Try again</Button>
       </Row>
     ) : null
@@ -382,8 +385,8 @@ export function AiTab() {
       ? keyBroken ? 'Daylens couldn’t use the saved key, so nothing is sent. Test it, or remove it and add it again.' : 'Saved. Billed to your Anthropic account.'
       : keyBroken ? 'No key saved. Nothing is sent until you add one.' : 'No key yet.')
   return (
-    <div className="settings-group ai-options" role="radiogroup" aria-label="AI for summaries and Ask" ref={group}>
-      <Row label="AI for summaries and Ask" />
+    <div className="settings-group ai-options" role="radiogroup" aria-label={PURPOSE} ref={group}>
+      <Row label={PURPOSE} />
       {loadError && (
         <div className="ai-recheck" role="alert">
           <span>Daylens couldn’t check your AI options. {loadError}</span>

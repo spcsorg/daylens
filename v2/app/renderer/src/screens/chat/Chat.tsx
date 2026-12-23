@@ -2,7 +2,10 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { ChatDay } from '../../../../shared/chat.ts'
 import { addDays, clock, dateKey, dayMonth } from '../../lib/format.ts'
+import { query } from '../../lib/api.ts'
 import { Icon } from '../../ui/Icon.tsx'
+import { useToast } from '../../ui/overlays.tsx'
+import { sessionAt } from '../today/sessionAt.ts'
 import { SessionCardAt } from '../today/SessionCard.tsx'
 import { Agent, AgentList } from './Agents.tsx'
 import { useChatBadge } from './badge.ts'
@@ -19,6 +22,12 @@ export function Chat({ draft, onMark }: { draft: { text: string; n: number } | n
   const [asked, setAsked] = useState(draft)
   // The session an answer's hour is in, opened over the conversation.
   const [session, setSession] = useState<number | null>(null)
+  const toast = useToast()
+  const openSession = async (at: number) => {
+    const day = await query({ q: 'sessions', date: dateKey(new Date(at)) }).catch(() => null)
+    if (day && sessionAt(day.sessions, at)) setSession(at)
+    else toast({ text: day ? 'Nothing is left of that hour in your record.' : 'Couldn’t open that hour. Try again.', error: true })
+  }
   useEffect(() => {
     if (!draft) return
     void open(null)
@@ -77,7 +86,7 @@ export function Chat({ draft, onMark }: { draft: { text: string; n: number } | n
             <ChooseAi />
           ) : (
             <>
-              {empty ? <h1 className="chat-hello">What do you want to know?</h1> : <Thread key={chat.chat} onOpenHour={setSession} />}
+              {empty ? <h1 className="chat-hello">What do you want to know?</h1> : <Thread key={chat.chat} onOpenHour={(at) => void openSession(at)} />}
               <div className="chat-composer-slot" ref={composer}>
                 <Composer draft={asked} up={!empty} />
               </div>

@@ -120,9 +120,15 @@ export class ChatHost {
   }
 
   private codexFor(command: string): Promise<CodexChat> {
-    this.codex ??= codexModels(command).then((models) => (this.server = new CodexChat(command, models)))
-    this.codex.catch(() => { this.codex = null })
-    return this.codex
+    if (this.codex) return this.codex
+    const starting: Promise<CodexChat> = codexModels(command).then((models) => {
+      // Let go of while its models were being read: nobody would close it later.
+      if (this.codex !== starting) throw new Error('Codex is no longer wanted')
+      return (this.server = new CodexChat(command, models))
+    })
+    this.codex = starting
+    starting.catch(() => { if (this.codex === starting) this.codex = null })
+    return starting
   }
 
   private async during(run: () => Promise<Outcome>): Promise<Outcome> {

@@ -55,7 +55,7 @@ async function aiTab(d: Daylens, providers: Shown) {
 
 async function openAi(d: Daylens) {
   await d.window.getByRole('tab', { name: 'AI', exact: true }).click()
-  const ai = d.window.getByRole('radiogroup', { name: 'AI for summaries and Ask' })
+  const ai = d.window.getByRole('radiogroup', { name: 'AI for summaries', exact: true })
   await expect(ai.getByRole('radio')).toHaveCount(4)
   return ai
 }
