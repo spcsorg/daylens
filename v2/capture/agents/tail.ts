@@ -14,6 +14,8 @@ export const MAX_LINE = 1 << 20
 // `text` decodes the whole line; it is valid only while the sink runs, since the bytes behind it are reused.
 export type LineSink = (text: (() => string | null) | null, head: string, tail: string) => void
 
+export type Sink = LineSink | { raw: (line: Buffer) => void }
+
 class Splitter {
   private parts: Buffer[] = []
   private size = 0
@@ -21,13 +23,13 @@ class Splitter {
   private tail: Buffer = Buffer.alloc(0)
   consumed = 0
   committed = 0
-  private readonly sink: LineSink
+  sink: Sink
   // Whether the caller reuses each buffer it pushes, so a line continuing past it must be copied out.
   private readonly reused: boolean
 
   private readonly limit: number
 
-  constructor(sink: LineSink, reused: boolean, limit = MAX_LINE) {
+  constructor(sink: Sink, reused: boolean, limit = MAX_LINE) {
     this.limit = limit
     this.sink = sink
     this.reused = reused
@@ -72,7 +74,7 @@ class Splitter {
 
   private emit(): void {
     if (this.head !== null) {
-      this.sink(null, this.head.toString('utf8'), this.tail.toString('utf8'))
+      if (typeof this.sink === 'function') this.sink(null, this.head.toString('utf8'), this.tail.toString('utf8'))
       this.head = null
       this.tail = Buffer.alloc(0)
       return
@@ -85,6 +87,7 @@ class Splitter {
     this.size = 0
     if (line[line.length - 1] === 0x0d) line = line.subarray(0, -1)
     if (line.length === 0) return
+    if (typeof this.sink !== 'function') return this.sink.raw(line)
     const head = line.subarray(0, EDGE).toString('utf8')
     const tail = line.length > EDGE ? line.subarray(-EDGE).toString('utf8') : head
     this.sink(() => line.toString('utf8'), head, tail)
@@ -102,7 +105,7 @@ export interface ReadResult {
 
 // `checkpoint` runs between lines at chunk boundaries with the offset of the last complete line, so a caller can
 // store progress together with the parser state that belongs to exactly that offset.
-export async function readAppended(file: string, from: number, size: number, sink: LineSink, checkpoint: (offset: number) => void, budget = Infinity, limit = MAX_LINE): Promise<ReadResult> {
+export async function readAppended(file: string, from: number, size: number, sink: Sink, checkpoint: (offset: number) => void, budget = Infinity, limit = MAX_LINE): Promise<ReadResult> {
   const fh = await open(file, 'r')
   try {
     const splitter = new Splitter(sink, true, limit)
@@ -133,7 +136,6 @@ class StreamTail {
   private readonly size: number | undefined
   private readonly chunks: AsyncIterator<Buffer>
   private readonly splitter: Splitter
-  private sink: LineSink = () => {}
   private pending: Buffer = Buffer.alloc(0)
   private ended = false
 
@@ -147,11 +149,11 @@ class StreamTail {
       this.input.on('error', (err) => decoder.destroy(err))
     }
     this.chunks = (this.decoder ? this.input.pipe(this.decoder) : this.input)[Symbol.asyncIterator]()
-    this.splitter = new Splitter((text, head, tail) => this.sink(text, head, tail), false, limit)
+    this.splitter = new Splitter(() => {}, false, limit)
   }
 
-  async read(sink: LineSink, checkpoint: (offset: number) => void, budget = Infinity): Promise<{ bytes: number; next: number; done: boolean }> {
-    this.sink = sink
+  async read(sink: Sink, checkpoint: (offset: number) => void, budget = Infinity): Promise<{ bytes: number; next: number; done: boolean }> {
+    this.splitter.sink = sink
     let bytes = 0
     try {
       while (!this.ended && bytes < budget) {
@@ -173,7 +175,7 @@ class StreamTail {
       }
       return { bytes, next: this.from + this.splitter.committed, done: this.ended }
     } finally {
-      this.sink = () => {}
+      this.splitter.sink = () => {}
       if (this.ended) this.close()
     }
   }
@@ -192,7 +194,7 @@ export class AppendedTail extends StreamTail {
   constructor(file: string, from: number, size: number) { super(file, false, from, size) }
 }
 
-export async function readCompressed(file: string, sink: LineSink, checkpoint: () => void, limit = MAX_LINE): Promise<number> {
+export async function readCompressed(file: string, sink: Sink, checkpoint: () => void, limit = MAX_LINE): Promise<number> {
   const stream = new CompressedTail(file, limit)
   try {
     return (await stream.read(sink, checkpoint)).bytes

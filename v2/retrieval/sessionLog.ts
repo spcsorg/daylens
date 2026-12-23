@@ -1,7 +1,8 @@
 // Decode conversation text only while Chat is asking. The capture parsers identify the turn and who spoke.
+import { isAscii } from 'node:buffer'
 import { ClaudeParser } from '../capture/agents/claude.ts'
 import { CodexParser, looksInjected } from '../capture/agents/codex.ts'
-import { readAppended, readCompressed, type LineSink } from '../capture/agents/tail.ts'
+import { readAppended, readCompressed, type LineSink, type Sink } from '../capture/agents/tail.ts'
 import { parseTime, type Agent } from '../capture/agents/types.ts'
 
 export interface LogFile {
@@ -33,7 +34,47 @@ function words(content: unknown): string {
   return content.filter((c) => ['text', 'Text', 'input_text', 'output_text'].includes(c?.type) && typeof c.text === 'string').map((c) => c.text).join('\n')
 }
 
-export async function readLog(file: LogFile, say: Say, signal: AbortSignal): Promise<number> {
+// A newline can also be the join between two text blocks. Verify the whole phrase after parsing.
+export function phraseFilter(query: string) {
+  const phrase = JSON.stringify(query.split('\n', 1)[0]).slice(1, -1)
+  const needle = Buffer.from(phrase)
+  const ascii = isAscii(needle)
+  const fold = (b: number) => b >= 65 && b <= 90 ? b + 32 : b
+  const skip = new Uint32Array(256).fill(needle.length)
+  for (let i = 0; i < needle.length - 1; i++) skip[needle[i]!] = needle.length - i - 1
+  return (line: Buffer) => {
+    const head = line.subarray(0, 512)
+    if (head.includes('"type":"tool_result"') || head.includes('"payload":{"type":"function_call') || head.includes('"payload":{"type":"custom_tool_call')) return false
+    if ((head.includes('"type":"image"') || head.includes('"type":"input_image"') || head.includes('"type":"tool_use"')) && !line.includes('"text"')) return false
+    // These escapes can spell a character literally present in the query.
+    if (line.includes('\\u') || line.includes('\\/')) return true
+    if (!isAscii(line) && (!ascii || line.includes('K') || line.includes('İ'))) return line.toString('utf8').toLowerCase().includes(phrase)
+    if (!ascii) return false
+    // Horspool search with ASCII case folding, without allocating a lowercase copy of each record.
+    for (let end = needle.length - 1; end < line.length; end += skip[fold(line[end]!)]!) {
+      let i = needle.length - 1
+      while (i >= 0 && fold(line[end - needle.length + 1 + i]!) === needle[i]) i--
+      if (i < 0) return true
+    }
+    return false
+  }
+}
+
+export async function readLog(file: LogFile, say: Say, signal: AbortSignal, possible?: (line: Buffer) => boolean): Promise<void> {
+  const check = () => signal.throwIfAborted()
+  const scan = (sink: Sink) => file.path.endsWith('.zst')
+    ? readCompressed(file.path, sink, check, MESSAGE_LIMIT)
+    : readAppended(file.path, 0, file.offset, sink, check, Infinity, MESSAGE_LIMIT)
+  // Only replay possible matches. The preceding records establish live turns and queued typing times.
+  if (possible) {
+    const found = Symbol()
+    try {
+      await scan({ raw(line) { if (possible(line)) throw found } })
+      return
+    } catch (err) {
+      if (err !== found) throw err
+    }
+  }
   const claude = file.agent === 'claude_code'
   const parser = claude ? new ClaudeParser(file.session_id, null, null) : new CodexParser(file.session_id, null)
   let turn: string | null = null
@@ -108,7 +149,5 @@ export async function readLog(file: LogFile, say: Say, signal: AbortSignal): Pro
     last = { role, text, kind: o.type }
     say(turn, at, role, text, typed)
   }
-  const check = () => signal.throwIfAborted()
-  if (file.path.endsWith('.zst')) return readCompressed(file.path, sink, check, MESSAGE_LIMIT)
-  return (await readAppended(file.path, 0, file.offset, sink, check, Infinity, MESSAGE_LIMIT)).bytes
+  await scan(sink)
 }

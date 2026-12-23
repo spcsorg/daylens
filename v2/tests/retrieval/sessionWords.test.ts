@@ -144,22 +144,31 @@ test('paused, deleted, expired and disabled sessions stay out of both lookups ev
 
 test('find the oldest of 2,000 captured logs without indexing the words', async (t) => {
   const s = setup(t)
+  const large = process.env.DAYLENS_SESSION_BENCH_GB === '1'
+  const output = 'x'.repeat(large ? 250000 : 2048)
   for (let i = 0; i < 2000; i++) {
     if (i % 2) {
       const c = codexCtx()
       s.add(c.id, [codex.meta(c, sec(i)), codex.started(sec(i), 'a', 'composer'), codex.userItem(sec(i), 'Choose a price', ['user.text']),
-        codex.toolCall(sec(i), 'x'.repeat(4096)), codex.assistant(sec(i + 1), 'Keep it'), codex.complete(sec(i + 1), 'a', sec(i))], 1)
+        codex.toolCall(sec(i), output + output), codex.assistant(sec(i + 1), 'Keep it'), codex.complete(sec(i + 1), 'a', sec(i))], 1)
     } else {
       const c = claudeCtx()
-      s.add(c.session, [claude.prompt(c, sec(i), 'Choose a price'), claude.toolResult(c, sec(i), 'tool', 'x'.repeat(2048)),
+      s.add(c.session, [claude.prompt(c, sec(i), 'Choose a price'), claude.toolResult(c, sec(i), 'tool', output),
         claude.assistant(c, sec(i + 1), 'end_turn', { text: i ? 'Keep it' : 'Use the apricot discount' })])
     }
   }
   await s.capture()
   const { size } = s.r.q<{ size: number }>('SELECT sum(size) AS size FROM agent_sources')[0]!
   const start = performance.now()
-  const hits = await s.run({ query: 'apricot' })
-  t.diagnostic('2,000 logs (' + size + ' bytes), only match last: ' + Math.round(performance.now() - start) + ' ms')
+  let hits = await s.run({ query: 'apricot' })
+  let pages = 1
+  while (large && hits.next_cursor) {
+    t.diagnostic('After ' + Math.round(performance.now() - start) + ' ms, checked ' + hits.next_cursor + ' logs')
+    hits = await s.run({ query: 'apricot', cursor: hits.next_cursor })
+    pages++
+  }
+  t.diagnostic('2,000 logs (' + size + ' bytes), only match last: ' + Math.round(performance.now() - start) + ' ms in ' + pages + ' lookup(s)')
+  if (large) assert.ok(size >= 1_000_000_000)
   assert.equal(hits.sessions.length, 1)
   assert.match(JSON.stringify(hits), /apricot discount/)
 })
@@ -174,6 +183,8 @@ test('a large pasted image does not hide the request, and pasted file bodies sta
     codex.assistant(sec(4), 'Green it is'), codex.complete(sec(5), 'turn', sec(1))], 1)
   await s.capture()
   assert.deepEqual((await s.read(c.id)).sessions[0]?.messages.map(m => m.text), ['Use blue', 'Use green', 'Green it is'])
+  assert.equal((await s.run({ query: 'blue' })).sessions[0]?.session_id, c.id)
+  assert.equal((await s.run({ query: 'file contents' })).sessions.length, 0)
 })
 
 test('keep paths, revisions and ordinary prose searchable while hiding credentials', async (t) => {
@@ -220,6 +231,7 @@ test('search pages through the newest matching sessions first, including when tw
   await s.capture()
   const first = await s.run({ query: 'basket' })
   assert.equal(first.sessions.length, 10)
+  assert.deepEqual(first.coverage, { from: null, to: null, remaining_through: '2031-03-04' })
   const second = await s.run({ query: 'basket', cursor: first.next_cursor })
   assert.equal(second.next_cursor, undefined)
   assert.equal(new Set([...first.sessions, ...second.sessions].map(x => x.session_id)).size, 12)
@@ -278,4 +290,62 @@ test('a queued message typed during a pause is withheld even when delivered late
   s.r.clock.t = sec(20)
   await s.capture()
   assert.deepEqual((await s.read(c.id)).sessions[0]?.messages.map(m => m.text), ['Acknowledged'])
+})
+
+test('an older match beyond 32 MiB is in the first search and nonmatching log lines are never parsed', async (t) => {
+  const s = setup(t)
+  const c = claudeCtx()
+  s.add(c.session, [claude.prompt(c, sec(-86400), 'Select the Spice Blend')])
+  const x = codexCtx()
+  const output = codex.toolCall(sec(12), 'Spice Blend ' + 'a'.repeat(1 << 20))
+  s.add(x.id, [codex.meta(x, sec(9)), codex.started(sec(10), 'turn', 'composer'),
+    codex.userItem(sec(11), 'unrelated message', ['user.text']), ...Array(33).fill(output),
+    codex.assistant(sec(13), 'unrelated reply'), codex.complete(sec(14), 'turn', sec(10))], 1)
+  await s.capture()
+  const parse = JSON.parse
+  let unrelated = 0
+  t.mock.method(JSON, 'parse', (text: string) => {
+    if (text.includes('unrelated') || text.includes('function_call_output')) unrelated++
+    return parse(text)
+  })
+  const hits = await s.run({ query: 'spice blend', from: '2031-03-03', to: '2031-03-04' })
+  assert.equal(hits.sessions[0]?.session_id, c.session)
+  assert.equal(hits.next_cursor, undefined)
+  assert.equal(unrelated, 0)
+})
+
+test('byte filtering finds escaped and case-folded words in plain and compressed messages', async (t) => {
+  const s = setup(t)
+  const c = claudeCtx()
+  const x = codexCtx()
+  s.add(c.session, [claude.prompt(c, sec(1), 'Buy "RED"\npears'), claude.assistant(c, sec(2), 'end_turn', { text: 'OK' })])
+  s.add(x.id, [codex.meta(x, sec(1)), codex.started(sec(2), 'x', 'composer'),
+    codex.assistant(sec(3), 'The Café / garden').replace('Café /', 'Caf\\u00e9 \\/'),
+    codex.complete(sec(4), 'x', sec(2))], 2, true)
+  await s.capture()
+  assert.equal((await s.run({ query: '"red"\nPears' })).sessions[0]?.session_id, c.session)
+  assert.equal((await s.run({ query: 'CAFÉ / garden' })).sessions[0]?.session_id, x.id)
+})
+
+test('when time runs out, only complete dates count and the next search resumes on the unfinished day', async (t) => {
+  const s = setup(t)
+  for (let i = 0; i < 3; i++) {
+    const x = codexCtx()
+    const at = -86400 * i
+    s.add(x.id, [codex.meta(x, sec(at)), codex.started(sec(at), 't', 'composer'),
+      codex.assistant(sec(at + 1), i === 2 ? 'First estimate' : 'Later estimate'), codex.complete(sec(at + 2), 't', sec(at))], 2, true)
+  }
+  await s.capture()
+  const args = { query: 'first estimate', from: '2031-03-02', to: '2031-03-04' }
+  let clock = 0
+  const timer = t.mock.method(performance, 'now', () => (clock += 2100))
+  const page = await s.run(args)
+  timer.mock.restore()
+  assert.equal(page.sessions.length, 0)
+  assert.equal(page.next_cursor, 1)
+  assert.deepEqual(page.coverage, { from: '2031-03-04', to: '2031-03-04', remaining_through: '2031-03-03' })
+  assert.match(page.note, /incomplete/i)
+  const rest = await s.run({ ...args, cursor: page.next_cursor })
+  assert.equal(rest.next_cursor, undefined)
+  assert.match(JSON.stringify(rest.sessions), /First estimate/)
 })
