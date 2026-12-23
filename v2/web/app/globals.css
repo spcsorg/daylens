@@ -438,9 +438,9 @@ textarea.field { height: auto; padding: var(--space-8) var(--space-12); resize: 
 .form-error { font: var(--label-regular); color: var(--danger); }
 .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: start; }
 .toggle { width: 36px; height: 22px; border-radius: var(--radius-pill); background: var(--line-strong); position: relative; flex: none; transition: background-color var(--reveal) var(--ease); }
-.toggle::after { content: ""; position: absolute; top: 2px; left: 2px; width: 18px; height: 18px; border-radius: 50%; background: var(--bg-raised); box-shadow: 0 1px 2px rgb(0 0 0 / 0.18); transition: transform var(--settle) var(--ease-stamp); }
+.toggle::after { content: ""; position: absolute; top: 2px; left: 2px; width: 18px; height: 18px; border-radius: 50%; background: var(--knob); box-shadow: 0 1px 2px rgb(0 0 0 / 0.18); transition: transform var(--settle) var(--ease-stamp); }
 .toggle[aria-checked="true"] { background: var(--primary); }
-.toggle[aria-checked="true"]::after { transform: translateX(14px); }
+.toggle[aria-checked="true"]::after { transform: translateX(14px); background: var(--bg-raised); }
 .toggle:disabled { opacity: 0.5; }
 .scrim { position: fixed; inset: 0; background: var(--scrim); backdrop-filter: blur(var(--scrim-blur)); display: flex; align-items: flex-start; justify-content: center; z-index: 50; overflow-y: auto; }
 .dialog { margin: 120px 0 var(--space-40); width: 440px; max-width: calc(100% - 64px); background: var(--bg-float); border-radius: 16px; box-shadow: var(--shadow-window); padding: var(--space-24); display: flex; flex-direction: column; gap: var(--space-16); animation: float-in var(--reveal) var(--ease); }

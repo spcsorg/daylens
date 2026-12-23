@@ -76,6 +76,11 @@ test('the rail: Today and Week, a profile row with no made-up name, and a collap
   await expect(rail().getByRole('button', { name: 'Profile and settings' })).toHaveText(/Not signed in/)
   await expect(rail().getByRole('button', { name: 'Resume' })).toHaveCount(0)
 
+  const week = rail().getByRole('button', { name: 'Week', exact: true })
+  await week.hover()
+  const ink = await rail().getByRole('button', { name: 'Today', exact: true }).evaluate((el) => getComputedStyle(el).color)
+  await expect(week).toHaveCSS('color', ink)
+
   const width = () => rail().evaluate((el) => el.getBoundingClientRect().width)
   expect(await width()).toBe(232)
   // An icon's name is never a class another style owns, so each one draws at its own size.

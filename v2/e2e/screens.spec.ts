@@ -367,15 +367,12 @@ test('Settings: a switch that is off keeps a knob lighter than its track, in Lig
   const off = main(window).getByRole('switch', { name: 'Open at login' })
   await expect(off).toHaveAttribute('aria-checked', 'false')
   const was = await window.evaluate(() => document.documentElement.dataset.theme)
+  await window.addStyleTag({ content: '.toggle, .toggle::after { transition: none !important }' })
   const lightness = (rgb: string) => rgb.match(/[\d.]+/g)!.slice(0, 3).reduce((sum, c) => sum + Number(c), 0)
   for (const theme of ['light', 'dark']) {
     await window.evaluate((t) => (document.documentElement.dataset.theme = t), theme)
-    await expect
-      .poll(async () => {
-        const [knob, track] = await off.evaluate((el) => [getComputedStyle(el, '::after').backgroundColor, getComputedStyle(el).backgroundColor])
-        return lightness(knob) - lightness(track)
-      }, { message: theme })
-      .toBeGreaterThan(100)
+    const [knob, track] = await off.evaluate((el) => [getComputedStyle(el, '::after').backgroundColor, getComputedStyle(el).backgroundColor])
+    expect(lightness(knob) - lightness(track), theme).toBeGreaterThan(100)
   }
   await window.evaluate((t) => (document.documentElement.dataset.theme = t), was)
 })
