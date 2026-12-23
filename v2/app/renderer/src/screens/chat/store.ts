@@ -185,10 +185,20 @@ export async function ask(question: string, chat: number | null = state.chat): P
   begun(await query({ q: 'chat_ask', chat_id: chat, question, pick: wire(state.pick) }), chat)
 }
 
+// Counts the conversations had in Search, so an answer to one that was left can't come back into the next.
+let talk = 0
+
+/** Ends the conversation in Search. It stays in Chat. */
+export function leaveAside(): void {
+  talk++
+  set({ aside: [] })
+}
+
 /** Asks from Search: a new conversation, or the one being had there. */
 export async function askAside(question: string, chat: number | null): Promise<void> {
+  const mine = talk
   const x = await query({ q: 'chat_ask', chat_id: chat, question, pick: wire(state.pick!) })
-  set({ aside: chat === null ? [x] : put(state.aside, x) })
+  if (mine === talk) set({ aside: chat === null ? [x] : put(state.aside, x) })
   follows(x)
 }
 

@@ -109,7 +109,7 @@ function leaveOut(spans: readonly Span[], v: { apps?: unknown; sites?: unknown }
   }
   drop(v?.sites, plainSite, (s) => {
     const exact = spans.some((x) => x.site === s)
-    return spans.filter((x) => (exact ? x.site !== null && within(x.site, s) : isSite(x, s)))
+    return spans.filter((x) => isSite(x, s) && (!exact || within(x.site!, s)))
   }, (x) => siteTitle(x.site!))
   drop(v?.apps, plainApp, (a) => spans.filter((x) => isApp(x, a)), (x) => x.app_name)
   return { spans: spans.filter((x) => !out.has(x)), without: [...without], out }
