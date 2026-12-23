@@ -1,12 +1,13 @@
 // An open session: it grows out of its row or block over a dimmed page, and goes back into it when closed.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import type { Place, SessionView, Work } from '../../../../shared/sessions.ts'
+import { OTHER_PAGES } from '../../../../shared/sites.ts'
+import type { Place, SessionItem, SessionView, Work } from '../../../../shared/sessions.ts'
 import { useQuery } from '../../lib/api.ts'
 import { clock, dateKey, duration, longDay, span } from '../../lib/format.ts'
 import { Button, IconButton } from '../../ui/controls.tsx'
 import { Icon } from '../../ui/Icon.tsx'
-import { AppIcon, SiteIcon, SourceRow } from '../../ui/records.tsx'
+import { AppIcon, OtherIcon, SiteIcon, SourceRow } from '../../ui/records.tsx'
 import { HourEditor, useHourEdit } from './HourEditor.tsx'
 import { sessionAt } from './sessionAt.ts'
 import './sessions.css'
@@ -16,7 +17,8 @@ const CLOSE_MS = 220
 const STILL_MS = 120
 const CURVE = 'cubic-bezier(0.3, 0.1, 0.1, 1)'
 
-export function PlaceIcon({ place, size }: { place: Place; size: number }) {
+export function PlaceIcon({ place, size }: { place: Place | undefined; size: number }) {
+  if (!place) return <OtherIcon size={size} />
   return place.site ? <SiteIcon site={place.site} size={size} /> : <AppIcon id={place.app.id} name={place.app.name} size={size} />
 }
 
@@ -24,6 +26,35 @@ export function PlaceIcon({ place, size }: { place: Place; size: number }) {
 export function when(s: SessionView): string {
   const time = s.end_ms - s.start_ms < 60_000 ? clock(s.start_ms) : `${clock(s.start_ms)} – ${clock(s.end_ms)}`
   return s.ms === null ? time : `${time} · ${duration(s.ms)}`
+}
+
+/** A window or page; a site with several pages opens to them. */
+function Item({ x, date }: { x: SessionItem; date: string }) {
+  const [open, setOpen] = useState(false)
+  if (x.label === OTHER_PAGES)
+    return (
+      <div className="source-row plain">
+        <div className="source-main">
+          <OtherIcon />
+          <span className="source-text">{OTHER_PAGES}</span>
+          <span className="source-ms">{duration(x.ms)}</span>
+        </div>
+      </div>
+    )
+  const row = { s: x, date, icon: <PlaceIcon place={x} size={20} />, title: x.label, where: x.where, line: true }
+  if (x.pages.length === 0) return <SourceRow {...row} />
+  return (
+    <>
+      <SourceRow {...row} expands={{ open, toggle: () => setOpen(!open) }} />
+      <div className="session-pages" data-open={open || undefined} inert={!open}>
+        <div>
+          {x.pages.map((p) => (
+            <SourceRow key={`${p.url ?? ''}|${p.title}`} s={p} date={date} icon={null} title={p.label} where={null} line />
+          ))}
+        </div>
+      </div>
+    </>
+  )
 }
 
 interface Props {
@@ -125,7 +156,7 @@ export function SessionCard({ s, from, onClose, onAsk, onMark }: Props & { s: Se
       <div className="session-scrim" ref={scrim} onMouseDown={close} />
       <div className="session-card" ref={card} role="dialog" aria-modal="true" aria-label={s.title} tabIndex={-1} data-project={s.work[0]?.color ?? 0}>
         <div className="session-head">
-          {s.places[0] && <PlaceIcon place={s.places[0]} size={40} />}
+          <PlaceIcon place={s.places[0]} size={40} />
           <div className="grow">
             <h2>{s.title}</h2>
             <p>{when(s)}</p>
@@ -151,7 +182,7 @@ export function SessionCard({ s, from, onClose, onAsk, onMark }: Props & { s: Se
                   {g.ms > 0 && duration(g.ms)}
                 </h3>
                 {g.items.map((x) => (
-                  <SourceRow key={`${x.app.id}|${x.url ?? ''}|${x.title}`} s={x} date={date} icon={<PlaceIcon place={x} size={20} />} title={x.label} where={x.where} line />
+                  <Item key={`${x.app.id}|${x.url ?? ''}|${x.title}`} x={x} date={date} />
                 ))}
               </section>
             ))}

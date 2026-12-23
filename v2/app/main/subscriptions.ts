@@ -90,7 +90,7 @@ export async function login(provider: Subscription, env = cliEnv(), timeout = 30
   const result = await run(file, args, env, timeout, (part) => {
     if (/cancelled|canceled|access denied/i.test(part)) error = `${name} sign-in was cancelled.`
     if (/could not open|failed to open|unable to open/i.test(part)) error = `${name} couldn’t open your browser. Sign in from your terminal.`
-    if (/network error|connection failed|offline/i.test(part)) error = `Check your connection and sign in to ${name} again.`
+    if (/network error|connection failed|\boffline\b/i.test(part)) error = `Check your connection and sign in to ${name} again.`
   }, signal)
   if (result === 'cancelled') return { ok: false, error: `${name} sign-in was cancelled.` }
   if (result === 'timeout') return { ok: false, error: `${name} sign-in timed out. Try again.` }

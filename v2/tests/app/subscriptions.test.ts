@@ -17,6 +17,24 @@ test('a short desktop PATH finds the local install and ignores relative entries'
   assert.equal(await findCli('claude', { PATH: '.', HOME: home }), binary)
 })
 
+test('on Windows, an AI installed while Daylens is open is found though PATH never changes for it', { skip: process.platform !== 'win32' }, async (t) => {
+  for (const [name, dir] of [
+    ['codex', 'Programs\\OpenAI\\Codex\\bin'],
+    ['codex', 'Microsoft\\WinGet\\Links'],
+    ['claude', 'Microsoft\\WinGet\\Links'],
+    ['claude', 'Microsoft\\WinGet\\Packages\\Anthropic.ClaudeCode_Microsoft.Winget.Source_8wekyb3d8bbwe'],
+  ] as const) {
+    const home = mkdtempSync(path.join(os.tmpdir(), 'windows home '))
+    t.after(() => rmSync(home, { recursive: true, force: true }))
+    const env = { PATH: 'C:\\Windows\\System32', HOME: home, APPDATA: path.join(home, 'roaming'), LOCALAPPDATA: path.join(home, 'local') }
+    const file = path.join(env.LOCALAPPDATA, dir, `${name}.exe`)
+    assert.equal(await findCli(name, env), null)
+    mkdirSync(path.dirname(file), { recursive: true })
+    writeFileSync(file, '')
+    assert.equal(await findCli(name, env), file)
+  }
+})
+
 test('the Windows npm shim preserves empty arguments and rejects shell input', () => {
   const file = 'C:\\Program Files\\npm\\claude.cmd'
   const cmd = invocation(file, ['--tools', '', '--json-schema', '{"type":"object"}'], 'win32')
@@ -130,6 +148,17 @@ test('login and a cold status check find node beside a local npm install without
   assert.deepEqual(await finding, { ok: false, error: 'Codex sign-in was cancelled.' })
   assert.ok(Date.now() - before < 2_000, `took ${Date.now() - before} ms`)
   assert.equal(existsSync(ran), false)
+})
+
+test('a sign-in that fails blames the connection only when the command does, not for the address it prints', { skip: process.platform === 'win32' }, async (t) => {
+  const home = mkdtempSync(path.join(os.tmpdir(), 'cli login '))
+  t.after(() => rmSync(home, { recursive: true, force: true }))
+  const env = { HOME: home, PATH: home }
+  const says = (text: string) => writeFileSync(path.join(home, 'codex'), `#!/bin/sh\necho '${text}' >&2\nexit 1\n`, { mode: 0o755 })
+  says('If your browser did not open, visit https://auth.example.com/authorize?scope=openid%20profile%20offline_access&state=x')
+  assert.deepEqual(await login('codex', env), { ok: false, error: 'Codex couldn’t finish signing in. Try again in your terminal.' })
+  says('You are offline.')
+  assert.deepEqual(await login('codex', env), { ok: false, error: 'Check your connection and sign in to Codex again.' })
 })
 
 test('signing in again while a sign-in runs starts over, and the one running can be found and cancelled', { skip: process.platform === 'win32' }, async (t) => {

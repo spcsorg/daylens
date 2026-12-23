@@ -1,3 +1,6 @@
+/** A browser's time on pages nothing names. */
+export const OTHER_PAGES = 'Other pages'
+
 // What people call a site, by its address.
 const NAMES: [RegExp, string][] = [
   [/^mail\.google\.com$/, 'Gmail'],
@@ -14,6 +17,7 @@ const NAMES: [RegExp, string][] = [
   [/^outlook\.(live|office|office365)\.com$|^outlook\.cloud\.microsoft$/, 'Outlook'],
   [/^teams\.(microsoft|live)\.com$/, 'Microsoft Teams'],
   [/^office\.com$/, 'Microsoft 365'],
+  [/^admin\.(microsoft|cloud\.microsoft)(\.com)?$/, 'Microsoft Admin'],
   [/^web\.whatsapp\.com$/, 'WhatsApp'],
   [/^web\.telegram\.org$/, 'Telegram'],
   [/^(.+\.)?slack\.com$/, 'Slack'],
@@ -48,6 +52,7 @@ const NAMES: [RegExp, string][] = [
   [/^(old\.)?reddit\.com$/, 'Reddit'],
   [/^pinterest\.com$/, 'Pinterest'],
   [/^netflix\.com$/, 'Netflix'],
+  [/^(.+\.)?moviebox\.[a-z.]+$/, 'Moviebox'],
   [/^open\.spotify\.com$/, 'Spotify'],
   [/^twitch\.tv$/, 'Twitch'],
   [/^amazon\.[a-z.]+$/, 'Amazon'],
@@ -56,3 +61,10 @@ const NAMES: [RegExp, string][] = [
 
 /** "Gmail" for mail.google.com; a site nobody has a name for goes by its address. */
 export const siteTitle = (host: string): string => NAMES.find(([at]) => at.test(host))?.[1] ?? host
+
+/** A sentence with the sites it gives by address given by name; a page's or an email address is left whole. */
+export const withSiteNames = (text: string): string =>
+  text.replace(/(?<![\w@./-])(?:www\.)?((?:[a-z\d-]+\.)+[a-z]{2,})(?![\w@/-]|\.\w)/gi, (all: string, host: string) => {
+    const name = siteTitle(host.toLowerCase())
+    return name === host.toLowerCase() ? all : name
+  })

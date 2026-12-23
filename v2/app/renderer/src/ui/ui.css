@@ -732,7 +732,7 @@
   transition: background-color var(--quick) var(--ease);
 }
 
-.source-row:hover,
+.source-row:not(.plain):hover,
 .source-row.menu-open {
   background: var(--bg-hover);
 }

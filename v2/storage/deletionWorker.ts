@@ -12,11 +12,12 @@ const db = new Database(file)
 setBeforeWrite(() => {
   while (Atomics.load(want, 0) !== 0) Atomics.wait(want, 0, Atomics.load(want, 0), 50)
 })
-// When this worker last committed (or was given a job), and the longest it has gone without.
+// When this worker last committed (or was given a job), the longest it has gone without, and how often it has.
 const progressed = () => {
   const at = Date.now()
   progress[1] = Math.max(progress[1]!, at - progress[0]!)
   progress[0] = at
+  progress[2]!++
 }
 setAfterWrite(progressed)
 // Capture's flushes are short; waiting for one is fine, failing because of one is not.

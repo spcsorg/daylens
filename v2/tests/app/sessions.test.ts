@@ -11,8 +11,9 @@ import { Reader } from '../../app/reader/queries.ts'
 import { app as appDetail, appsView } from '../../app/reader/apps.ts'
 import { label, sessions, sessionsWeek } from '../../app/reader/sessions.ts'
 import { summaryFor } from '../../app/reader/sessionWords.ts'
-import { today } from '../../app/reader/today.ts'
-import { kindOfWork, projectTitle } from '../../app/reader/work.ts'
+import { monthApp, today } from '../../app/reader/today.ts'
+import { kindOfWork, Projects, projectTitle } from '../../app/reader/work.ts'
+import { withSiteNames } from '../../app/shared/sites.ts'
 import type { DaySessions, SessionDetail, SessionView } from '../../app/shared/sessions.ts'
 import type { MonthView } from '../../app/shared/today.ts'
 import { AgentStore } from '../../capture/agents/store.ts'
@@ -402,12 +403,144 @@ test('an open session lists its windows and pages under the work they were for',
   r.close()
 })
 
+const browsed = (r: Rig, m: number, url: string, title: string) => r.store.insertObservation({ ...page(T0 + m * MIN, url, title), source: 'browser_history', kind: 'visit' })
+
+const items = (r: Rig) => read(r, (reader) => dayOf(reader).sessions.flatMap((s) => detailOf(reader, s).groups.flatMap((g) => g.items)).map((x) => [x.label, Math.round(x.ms / MIN)]))
+
+test('time in a browser goes to the sites it was on, several pages of one together, and the browser never leads', async () => {
+  resetSeq()
+  const r = rig()
+  work(r, 9 * H, [[chrome, '', 60]])
+  for (const [m, url, title] of [[32, 'https://resend.com/domains', 'Domains · Resend'], [38, 'https://resend.com/emails', 'Emails · Resend'], [42, 'https://www.youtube.com/watch?v=1', 'Scoring a loaf - YouTube']] as const) r.store.insertObservation(page(T0 + (9 * H + m) * MIN, url, title))
+  r.clock.t = T0 + 16 * HOUR
+  const [s, groups] = await read(r, (reader) => {
+    const s = dayOf(reader).sessions[0]!
+    return [s, detailOf(reader, s).groups] as const
+  })
+  // The browser's own 32 minutes are the longest.
+  assert.deepEqual([s.title, s.places.map((p) => p.site)], ['Scoring a loaf', ['youtube.com', 'resend.com']])
+  const rows = groups.flatMap((g) => g.items).map((x) => [x.label, Math.round(x.ms / MIN), x.pages.map((p) => [p.label, Math.round(p.ms / MIN)])])
+  assert.deepEqual(rows, [['Resend', 10, [['Domains', 6], ['Emails', 4]]], ['Other pages', 32, []], ['Scoring a loaf', 18, []]])
+  r.close()
+})
+
+test('pages nothing names come last, count in the total, and are never called by the browser’s name', async () => {
+  resetSeq()
+  const r = rig()
+  work(r, 9 * H, [[chrome, '', 40]])
+  work(r, 12 * H, [[chrome, '', 40]])
+  for (let i = 0; i < 14; i++) r.store.insertObservation(page(T0 + (12 * H + 20 + i) * MIN, `https://shop${i}.example/`, `Shop ${i}`))
+  r.clock.t = T0 + 16 * HOUR
+  const [day, groups, month] = await read(r, (reader) => {
+    const day = dayOf(reader)
+    return [day, detailOf(reader, day.sessions[1]!).groups, monthApp(reader, DAY.slice(0, 7), chrome.app_id!)] as const
+  })
+  assert.deepEqual([day.sessions[0]!.title, day.sessions[0]!.places], ['Web', []])
+  // The 20 minutes before the first page, and the pages past the twelfth.
+  const last = groups[0]!.items.at(-1)!
+  assert.deepEqual([last.label, Math.round(last.ms / MIN)], ['Other pages', 22])
+  assert.equal(groups[0]!.items.reduce((n, x) => n + x.ms, 0), day.sessions[1]!.ms)
+  assert.deepEqual([month.places.length, month.places.at(-1)!.name], [10, 'Other pages'])
+  assert.equal(month.places.reduce((n, p) => n + p.ms, 0), day.total_ms)
+  r.close()
+})
+
+test('a page known only from history is listed with no time, whichever window was in front when it opened', async () => {
+  resetSeq()
+  const r = rig()
+  const front = (from: number, minutes: number, window: string) => {
+    for (let m = 0; m < minutes; m++) r.feed(focus(chrome, null, T0 + (from + m) * MIN, m ? 'reconcile' : 'window_changed', window))
+  }
+  r.feed(line('power', { state: 'resume_user' }, T0 + 9 * H * MIN))
+  front(9 * H, 10, 'w1')
+  front(9 * H + 10, 20, 'private')
+  r.feed(line('power', { state: 'sleep' }, T0 + (9 * H + 30) * MIN))
+  browsed(r, 9 * H + 1, 'https://mill.example/prices', 'Flour prices')
+  // It reloads itself behind the private window.
+  browsed(r, 9 * H + 15, 'https://mill.example/prices', 'Flour prices')
+  r.clock.t = T0 + 16 * HOUR
+  assert.deepEqual(await items(r), [['Flour prices', 0], ['Other pages', 30]])
+  r.close()
+})
+
+test('a page known only from history is listed once, with the work the browser was in front for', async () => {
+  resetSeq()
+  const r = rig()
+  projects(r, ['larkspur-web', 'orchard-site'])
+  work(r, 9 * H + 20, [[cursor, 'route.ts — larkspur-web', 20], [chrome, '', 10], [cursor, 'route.ts — larkspur-web', 15], [chrome, '', 10], [cursor, 'route.ts — larkspur-web', 15]])
+  browsed(r, 9 * H + 45, 'https://mill.example/prices', 'Flour prices')
+  r.clock.t = T0 + 16 * HOUR
+  await read(r, () => null)
+  r.storage.writeHour({ start_wall_ms: T0 + 9 * HOUR, tz: 'Example/Town', status: 'written', title: 'Orchard site menu', summary: 'You worked on the orchard site menu.' }, r.storage.hourBasis(T0 + 9 * HOUR))
+  const groups = await read(r, (reader) => detailOf(reader, dayOf(reader).sessions[0]!).groups.map((g) => [g.name, g.items.map((x) => x.label)]))
+  assert.deepEqual(groups, [['Larkspur web', ['route.ts — larkspur-web', 'Other pages']], ['Orchard site', ['Flour prices', 'Other pages']]])
+  r.close()
+})
+
+test('a site removed or left out gives none of its time to another page, and takes none from the pages before it', async () => {
+  resetSeq()
+  const r = rig()
+  work(r, 9 * H, [[chrome, '', 30]])
+  r.store.insertObservation(page(T0 + 9 * HOUR, 'https://mill.example/prices', 'Flour prices'))
+  work(r, 12 * H, [[chrome, '', 30]])
+  browsed(r, 12 * H, 'https://mill.example/prices', 'Flour prices')
+  browsed(r, 12 * H + 5, 'https://ovens.example/', 'Ovens')
+  r.storage.addExclusion({ match: 'site', value: 'bank.example', label: 'bank.example' })
+  browsed(r, 12 * H + 20, 'https://bank.example/', 'Bank')
+  r.clock.t = T0 + 16 * HOUR
+  assert.deepEqual(await items(r), [['Flour prices', 30], ['Flour prices', 0], ['Ovens', 0], ['Other pages', 30]])
+  await r.storage.deleteSite('ovens.example').done
+  assert.deepEqual(await items(r), [['Flour prices', 30], ['Flour prices', 0], ['Other pages', 30]])
+  r.close()
+})
+
+test('a card never says the work was in a browser', () => {
+  const said = (text: string) => summaryFor(text, T0, T0 + HOUR)
+  assert.equal(said('You read the flour prices in the browser, then wrote the order.'), 'You read the flour prices, then wrote the order.')
+  assert.equal(said('You spent about 9 minutes in the browser. You wrote the order.'), 'You wrote the order.')
+  for (const kept of ['You tested the checkout in Safari and Chrome.', 'You fixed a crash in Chrome.', 'You compared the page in the browser extension.']) assert.equal(said(kept), kept)
+})
+
+test('a page every site has gives a session its site’s name', async () => {
+  resetSeq()
+  const r = rig()
+  work(r, 9 * H, [[chrome, '', 20]])
+  work(r, 12 * H, [[chrome, '', 20]])
+  r.store.insertObservation(page(T0 + 9 * HOUR, 'https://x.com/home', 'Home / X'))
+  r.store.insertObservation(page(T0 + 12 * HOUR, 'https://mail.google.com/mail/u/0/#inbox', 'Inbox (3) - baker@example.com - Gmail'))
+  r.clock.t = T0 + 16 * HOUR
+  assert.deepEqual((await read(r, dayOf)).sessions.map((s) => s.title), ['X', 'Gmail'])
+  r.close()
+})
+
+test('a folder of worktrees is the project it holds, not a second one', async () => {
+  resetSeq()
+  const r = rig()
+  projects(r, ['larkspur-web', 'larkspur-worktrees/prices'])
+  new AgentStore(r.store.database).apply('codex', [{ t: 'user', key: 'asked', session: 'larkspur-worktrees/prices-1', turn: null, act: 'prompt', basis: 'marked', at: T0 }])
+  work(r, 9 * H, [[cursor, 'route.ts — larkspur-web', 40]])
+  r.clock.t = T0 + 16 * HOUR
+  const names = await read(r, (reader) => {
+    const p = new Projects(reader, T0, T0 + 24 * HOUR)
+    return [p.named('Larkspur prices'), p.named('Larkspur web'), p.prompted(T0, T0, HOUR)]
+  })
+  assert.deepEqual(names, [null, 'larkspur-web', 'larkspur-web'])
+  r.close()
+})
+
+test('a site goes by its name in words about it, and an address stays one', () => {
+  assert.equal(withSiteNames('WhatsApp and mail.google.com'), 'WhatsApp and Gmail')
+  assert.equal(withSiteNames('You read www.youtube.com, then mill.example.com.'), 'You read YouTube, then mill.example.com.')
+  for (const kept of ['Wrote to baker@mail.google.com', 'https://mail.google.com/mail', 'youtube.com/watch']) assert.equal(withSiteNames(kept), kept)
+})
+
 test('a page or window is named without its site’s or app’s own name', () => {
   const named = (title: string, site: string | null, app_name = 'Chrome') => label({ title, site, app_name })
   assert.equal(named('Q2 budget – Google Sheets', 'docs.google.com'), 'Q2 budget')
   assert.equal(named('(3) Flour prices | Mill Lane', 'milllane.example'), 'Flour prices')
   assert.equal(named('Order list - Notes', null, 'Notes'), 'Order list')
   assert.equal(named('Bread – a short history', 'baking.example'), 'Bread – a short history')
+  assert.equal(named('Home / X', 'x.com'), 'Home')
   assert.equal(named('', 'baking.example'), 'baking.example')
 })
 
