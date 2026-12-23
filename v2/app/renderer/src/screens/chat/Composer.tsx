@@ -6,7 +6,7 @@ import { useToast } from '../../ui/overlays.tsx'
 import { Fix } from './ChooseAi.tsx'
 import { ChatIcon, Logo } from './icons.tsx'
 import { ask, choose, giveBack, pickOf, stop, type, useChat, wait, warm } from './store.ts'
-import { modelName, NAME } from './words.ts'
+import { defaultFirst, modelName, NAME } from './words.ts'
 
 const EFFORT: Record<string, string> = { xhigh: 'Extra high' }
 export const effortName = (e: string) => EFFORT[e] ?? e[0]!.toUpperCase() + e.slice(1)
@@ -147,7 +147,7 @@ function Picker({ up, onClosed }: { up: boolean; onClosed: () => void }) {
             <span className="chat-column-head">{NAME[at]}</span>
             {!here && <Icon name="spinner" className="spin chat-column-wait" />}
             {here && here.state !== 'ready' && <Fix h={here} />}
-            {here?.models.map((m) => (
+            {here && defaultFirst(here.models).map((m) => (
               <button key={m.id} type="button" role="radio" aria-checked={chosen?.model === m.id} onClick={() => choose(pickOf(here, m.id, pick?.effort ?? null))}>
                 {modelName(m.name)}
                 <Icon name="check" size={14} />
