@@ -215,6 +215,24 @@ test('Apps: Search narrows an app’s pages, and says when none match', async ({
   await expect(detail).toContainText('Nothing matches “zebra crossing”.')
 })
 
+test('Apps: a site’s pages are one row that opens to them, and Search finds each page', async ({ window }) => {
+  await screen(window, 'Apps')
+  await window.locator('.topbar-today').click()
+  const detail = main(window).locator('.app-detail')
+  await expect(detail.getByRole('heading', { level: 2 })).toHaveText('Google Chrome')
+  const docs = detail.getByRole('button', { name: /^Google Docs 3 pages/ })
+  await expect(docs).toHaveAttribute('aria-expanded', 'false')
+  const pages = detail.locator('.source-pages')
+  await expect.poll(() => pages.evaluate((e) => e.getBoundingClientRect().height)).toBe(0)
+  await docs.click()
+  await expect(docs).toHaveAttribute('aria-expanded', 'true')
+  await expect.poll(() => pages.evaluate((e) => e.getBoundingClientRect().height)).toBeGreaterThan(100)
+  await expect(pages.getByRole('button', { name: /^Q2 budget/ })).toBeVisible()
+  await detail.getByPlaceholder('Search', { exact: true }).fill('budget')
+  await expect(detail.locator('.source-title')).toHaveText(['Q2 budget'])
+  await detail.getByPlaceholder('Search', { exact: true }).fill('')
+})
+
 test('Chat with no AI chosen asks which to use', async ({ window }) => {
   await screen(window, 'Chat')
   await shows(main(window), ['Choose an AI', 'Claude Code', 'Codex'])

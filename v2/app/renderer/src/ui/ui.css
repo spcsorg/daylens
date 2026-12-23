@@ -725,6 +725,28 @@
 }
 
 /* Source row */
+/* A row that opens in place to the rows under it. */
+.source-pages {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows 220ms var(--ease),
+    opacity 220ms var(--ease);
+}
+
+.source-pages[data-open] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+.source-pages > div {
+  min-height: 0;
+  overflow: hidden;
+  padding: 0 8px 0 40px;
+  margin: 0 -8px;
+}
+
 .source-row {
   display: flex;
   align-items: center;

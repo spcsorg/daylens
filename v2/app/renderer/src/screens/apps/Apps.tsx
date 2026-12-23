@@ -7,7 +7,7 @@ import { addDays, clock, dateKey, dayMonth, duration, hoursList, longDay, parseK
 import { DateControls } from '../../shell/DateControls.tsx'
 import { Button, IconButton } from '../../ui/controls.tsx'
 import { Icon } from '../../ui/Icon.tsx'
-import { AppIcon, AppRow, RemoveDialog, SiteIcon, SourceRow, type RemoveTarget } from '../../ui/records.tsx'
+import { AppIcon, AppRow, OpensTo, RemoveDialog, SiteIcon, SourceRow, type RemoveTarget } from '../../ui/records.tsx'
 import { EmptyState } from '../../ui/status.tsx'
 import './apps.css'
 
@@ -182,17 +182,19 @@ function Detail({ id, from, days, when, live }: { id: string; from: string; days
       )}
       {shown.length > 0 ? (
         <div className="app-sources">
-          {shown.map((s) => (
-            <SourceRow
-              key={`${s.url ?? ''}|${s.title}`}
-              s={s}
-              date={from}
-              icon={s.site ? <SiteIcon site={s.site} size={24} /> : <AppIcon id={app.id} name={app.name} size={24} />}
-              title={s.label}
-              where={s.site ? `${siteTitle(s.site)} · ${seen(s)}` : seen(s)}
-              range={range}
-            />
-          ))}
+          {(words ? shown.map((s) => [s]) : bySite(shown)).map((pages) => {
+            const s = pages[0]!
+            const icon = s.site ? <SiteIcon site={s.site} size={24} /> : <AppIcon id={app.id} name={app.name} size={24} />
+            if (pages.length === 1) return <SourceRow key={`${s.url ?? ''}|${s.title}`} s={s} date={from} icon={icon} title={s.label} where={s.site ? `${siteTitle(s.site)} · ${seen(s)}` : seen(s)} range={range} />
+            const site = { ...s, title: siteTitle(s.site!), url: new URL(s.url!).origin, ms: pages.reduce((n, p) => n + p.ms, 0), first_ms: Math.min(...pages.map((p) => p.first_ms)), last_ms: Math.max(...pages.map((p) => p.last_ms)) }
+            return (
+              <OpensTo key={s.site} row={{ s: site, date: from, icon, title: site.title, where: `${pages.length} pages · ${seen(site)}`, range }}>
+                {pages.map((p) => (
+                  <SourceRow key={`${p.url ?? ''}|${p.title}`} s={p} date={from} icon={null} title={p.label} where={seen(p)} range={range} />
+                ))}
+              </OpensTo>
+            )
+          })}
         </div>
       ) : (
         <p className="muted">{words ? `Nothing matches “${filter.trim()}”.` : browser ? 'No pages recorded.' : 'No window titles recorded.'}</p>
@@ -200,4 +202,10 @@ function Detail({ id, from, days, when, live }: { id: string; from: string; days
       {remove && <RemoveDialog target={remove} onClose={() => setRemove(null)} />}
     </div>
   )
+}
+
+/** A site's pages together, as a session lists them, longest first; a page with no site stands alone. */
+function bySite<T extends Source>(sources: readonly T[]): T[][] {
+  const groups = [...Map.groupBy(sources, (s) => (s.site && s.url ? s.site : s)).values()]
+  return groups.sort((a, b) => b.reduce((n, p) => n + p.ms, 0) - a.reduce((n, p) => n + p.ms, 0))
 }
