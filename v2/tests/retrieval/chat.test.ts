@@ -6,7 +6,7 @@ import type { ChatEvent, Exchange, Pick } from '../../app/shared/chat.ts'
 import { DB_FILE } from '../../capture/store.ts'
 import { AssistantStore } from '../../retrieval/assistantStore.ts'
 import { Sources } from '../../retrieval/chatSources.ts'
-import { openings } from '../../retrieval/chatOpening.ts'
+import { openings, type Opening } from '../../retrieval/chatOpening.ts'
 import { Chats, type Outcome, type Turn } from '../../retrieval/chat.ts'
 import { Reader } from '../../retrieval/reader.ts'
 import { diskContains, HOUR, MIN, rig, T0 } from '../storage/support.ts'
@@ -117,6 +117,14 @@ test('what any answer would start with is looked up before the question goes out
   assert.deepEqual(asks('What’s stuck?'), [['get_agent_work', '2026-10-10', '2026-10-16']])
   assert.deepEqual(asks('When did I last work on the pricing memo?'), [['search', 'pricing memo']])
   assert.deepEqual(asks('Hello?'), [])
+})
+
+test('a follow-up starts with what the questions before it looked up, unless it names its own days', () => {
+  const now = Date.parse('2026-10-16T15:00:00-05:00')
+  const asks = (...all: string[]) => all.reduce<Opening[]>((before, q) => openings(q, now, before), []).map((o) => [o.tool, ...Object.values(o.args)])
+  assert.deepEqual(asks('What did I do yesterday?', 'How long did the memo take?', 'Who was on the call?'), [['get_day', '2026-10-15']])
+  assert.deepEqual(asks('What did I do yesterday?', 'And today?'), [['get_day', '2026-10-16']])
+  assert.deepEqual(asks('What did I do today?', 'When did I last open the invoice?', 'When did I last open the memo?'), [['search', 'open memo'], ['get_day', '2026-10-16']])
 })
 
 test('a citation split across pieces never shows half, and one to nothing read is dropped', async () => {

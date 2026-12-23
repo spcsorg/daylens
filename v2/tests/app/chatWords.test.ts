@@ -2,7 +2,16 @@ process.env.TZ = 'Etc/GMT+5'
 
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { folded, needsYou, repeated, sessionTitle, standing, steps } from '../../app/renderer/src/screens/chat/words.ts'
+import { folded, inTurn, needsYou, repeated, sessionTitle, standing, steps } from '../../app/renderer/src/screens/chat/words.ts'
+
+test('words take turns to appear, however many come at once, and none waits long', () => {
+  const due = { at: 0 }
+  assert.deepEqual([inTurn(due, 100), inTurn(due, 100), inTurn(due, 100)].map(Math.round), [0, 12, 24])
+  assert.equal(inTurn(due, 1000), 0, 'nothing is waiting by then')
+  const waits = Array.from({ length: 300 }, () => inTurn(due, 1000))
+  assert.ok(waits.every((w, i) => i === 0 || w > waits[i - 1]!), 'even a very long answer never drops its end in at once')
+  assert.ok(waits.at(-1)! < 900)
+})
 
 test('lookups read as what was looked at, those of a kind together, the last one still going', (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-10-16T15:00:00-05:00') })

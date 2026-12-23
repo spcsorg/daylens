@@ -72,6 +72,16 @@ export function sessionTitle(s: { agent: string; project: string | null; branch:
   return branch ? branch[0]!.toUpperCase() + branch.slice(1) : (s.project ?? s.agent)
 }
 
+const WORD_MS = 12
+const MOST_MS = 900
+
+/** How long a word that is here now waits to appear: ones arriving together come one after another, faster the more there are. */
+export function inTurn(due: { at: number }, now: number): number {
+  const wait = Math.max(0, due.at - now)
+  due.at = now + wait + WORD_MS * (1 - wait / MOST_MS)
+  return wait
+}
+
 export const needsYou = (status: AgentStatus) => status !== 'working' && status !== 'finished'
 
 export function standing(s: { status: AgentStatus; at_ms: number | null; resets_ms: number | null }): string {

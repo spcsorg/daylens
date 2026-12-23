@@ -25,6 +25,7 @@ for (const appearance of ['light', 'dark'] as const)
     const picture = (name: string) => d.window.screenshot({ path: info.outputPath(`${name}-${appearance}.png`), animations: 'disabled' })
     try {
       await picture('chat-empty')
+      await expect(main(d).getByRole('button', { name: 'Send', exact: true })).toHaveCSS('opacity', '0.35')
       await main(d).getByRole('button', { name: /Opus 5\.6/ }).click()
       await expect(d.window.getByRole('dialog', { name: 'Model' }).getByRole('radio', { name: 'Haiku 5.5' })).toBeVisible()
       await picture('chat-model')
@@ -32,6 +33,16 @@ for (const appearance of ['light', 'dark'] as const)
       await ask(d, 'What did I do today?')
       const turn = main(d).locator('.chat-turn')
       await expect(turn.locator('.chat-answer p')).toHaveText([/^Today was mostly the spring pricing memo\.$/, /^Spring pricing memo: you worked on the draft\W*1\W*$/, /^Harbor Studio invoice: you sent it\W*2\W*$/])
+      // It came all at once and is already over, yet its words still take turns to appear, each point's dot with its first
+      // word and the sources after the last.
+      const waits = await turn.evaluate((t) => {
+        const wait = (e: Element, part?: string) => parseFloat(getComputedStyle(e, part).animationDelay)
+        const points = [...t.querySelectorAll('[data-point]')]
+        return { words: [...t.querySelectorAll('.chat-answer p > *')].map((w) => wait(w)), dots: points.map((p) => wait(p, '::before')), firsts: points.map((p) => wait(p.firstElementChild!)), sources: wait(t.querySelector('.chat-rows')!) }
+      })
+      expect(new Set(waits.words).size).toBeGreaterThan(10)
+      expect(waits.dots).toEqual(waits.firsts)
+      expect(waits.sources).toBeGreaterThanOrEqual(waits.words.at(-1)! - 0.1)
       const sources = turn.getByRole('list', { name: 'Sources' }).getByRole('listitem')
       await expect(sources).toHaveText([/Spring pricing memo/, /Invoice 1042/])
       await picture('chat-answer')

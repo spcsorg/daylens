@@ -1,5 +1,5 @@
 // A conversation: each question on the right, and under it what was looked up, the answer and what it rests on.
-import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import type { ChatSource, Exchange } from '../../../../shared/chat.ts'
 import { useQuery } from '../../lib/api.ts'
 import { clock } from '../../lib/format.ts'
@@ -13,7 +13,7 @@ import { Fix } from './ChooseAi.tsx'
 import { ChatIcon, Logo } from './icons.tsx'
 import { Rows } from './Rows.tsx'
 import { firstOf, modelName, retry, set, unwait, useChat, type Live } from './store.ts'
-import { harnessOf, NAME, needsYou, problem, seconds, sourceTitle, steps, when } from './words.ts'
+import { harnessOf, inTurn, NAME, needsYou, problem, seconds, sourceTitle, steps, when } from './words.ts'
 
 export function Thread({ onOpenHour }: { onOpenHour: (start: number) => void }) {
   const { chat, exchanges, live, fresh, next } = useChat()
@@ -109,11 +109,15 @@ function Turn({ x, live, fresh, last, onOpenHour }: { x: Exchange; live: Live | 
   const open = useOpen(onOpenHour)
   const carded = (s: ChatSource) => s.kind === 'agent' && needsYou(s.status)
   const sessions = x.state === 'answered' ? sources.filter(carded) : []
+  // When the answer's next word would appear. What follows the answer waits for its last.
+  const due = useRef({ at: 0 })
+  const after = useRef<number | null>(null)
+  after.current = live ? null : (after.current ?? Math.max(0, due.current.at - performance.now()))
   return (
-    <article className={`chat-turn${fresh ? ' fresh' : ''}`}>
+    <article className={`chat-turn${fresh ? ' fresh' : ''}`} style={{ '--after': `${after.current ?? 0}ms` } as CSSProperties}>
       <div className="chat-question">{x.question}</div>
       <Work x={x} live={live} writing={text !== ''} />
-      {text && <Answer text={text} sources={sources} fresh={fresh} onOpen={open} />}
+      {text && <Answer text={text} sources={sources} fresh={fresh} due={due.current} onOpen={open} />}
       {sessions.length > 0 && (
         <div className="chat-cards">
           {sessions.map((s) => s.kind === 'agent' && <SessionCard key={s.session_id} s={s} />)}
@@ -168,15 +172,13 @@ function Line({ icon, said, live }: { icon?: 'calendar' | 'search' | 'agents' | 
 }
 
 /** The answer as it stands. Words already on screen never move or draw again; new ones fade in where they belong. */
-const Answer = memo(function Answer({ text, sources, fresh, onOpen }: { text: string; sources: ChatSource[]; fresh: boolean; onOpen: (s: ChatSource) => void }) {
-  const drawn = useRef(0)
+const Answer = memo(function Answer({ text, sources, fresh, due, onOpen }: { text: string; sources: ChatSource[]; fresh: boolean; due: { at: number }; onOpen: (s: ChatSource) => void }) {
+  // Each word's wait is settled once: drawing it again must not cut short the ones still to appear.
+  const waits = useRef<number[]>([])
+  const wait = (n: number) => (waits.current[n] ??= inTurn(due, performance.now()))
   let at = 0
-  const from = drawn.current
   const lines = text.split(/\n+/).map((l) => l.trim()).filter(Boolean)
   const parts = lines.map((l) => l.replace(/^- ?/, '')).map((p) => p.split(/(\[\d+\]|\s+(?!\[\d))/).map((w) => w.replace(/\s+$/, (s) => (w.trim() ? '' : s))).filter(Boolean))
-  useLayoutEffect(() => {
-    drawn.current = parts.reduce((n, p) => n + p.length, 0)
-  })
   return (
     <div className="chat-answer">
       {parts.map((words, i) => {
@@ -185,10 +187,10 @@ const Answer = memo(function Answer({ text, sources, fresh, onOpen }: { text: st
         const colon = words.findIndex((w) => w.endsWith(':'))
         const named = !point ? 0 : colon >= 0 ? colon + 1 : words.length < 10 ? words.length : 0
         return (
-        <p key={i} data-point={point || undefined}>
+        <p key={i} data-point={point || undefined} style={fresh ? ({ '--wait': `${wait(at)}ms` } as CSSProperties) : undefined}>
           {words.map((w, j) => {
             const n = at++
-            const delay = fresh && n >= from ? { animationDelay: `${Math.min(n - from, 24) * 12}ms` } : undefined
+            const delay = fresh ? { animationDelay: `${wait(n)}ms` } : undefined
             const cite = /^\[(\d+)\]$/.exec(w)
             const s = cite && sources[Number(cite[1]) - 1]
             if (s)

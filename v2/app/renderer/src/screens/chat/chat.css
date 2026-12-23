@@ -342,6 +342,10 @@
   transform: scale(0.92);
 }
 
+.chat-send:disabled {
+  opacity: 0.35;
+}
+
 /* Send turns into Stop in place: one shrinks away as the other grows. */
 .chat-send > * {
   grid-area: 1 / 1;
@@ -727,8 +731,13 @@
   font-weight: 500;
 }
 
-.fresh .chat-answer p > * {
+.fresh .chat-answer p > *,
+.fresh .chat-answer p[data-point]::before {
   animation: fade 350ms ease-out backwards;
+}
+
+.fresh .chat-answer p[data-point]::before {
+  animation-delay: var(--wait);
 }
 
 .chat-cite {
@@ -757,15 +766,15 @@
 .fresh .chat-rows,
 .fresh .chat-ending,
 .fresh > .chat-card {
-  animation: chat-land 280ms var(--curve) backwards;
+  animation: chat-land 280ms var(--curve) var(--after) backwards;
 }
 
 .fresh .chat-rows {
-  animation-delay: 60ms;
+  animation-delay: calc(var(--after) + 60ms);
 }
 
 .fresh .chat-ending {
-  animation-delay: 120ms;
+  animation-delay: calc(var(--after) + 120ms);
 }
 
 @keyframes chat-land {
@@ -1083,7 +1092,8 @@
     animation: fade 120ms ease-out;
   }
 
-  .fresh .chat-answer p > * {
+  .fresh .chat-answer p > *,
+  .fresh .chat-answer p[data-point]::before {
     animation: none;
   }
 
