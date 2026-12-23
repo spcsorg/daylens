@@ -96,7 +96,8 @@ export function CopyButton({ copy, label, children }: { copy: () => Promise<bool
   )
 }
 
-export function Segmented<T extends string>({ value, options, onChange, label }: { value: T; options: { value: T; label: string }[]; onChange: (v: T) => void; label: string }) {
+export function Segmented<T extends string>({ value, options, onChange, label }: { value: T; options: { value: T; label: string; count?: number }[]; onChange: (v: T) => void; label: string }) {
+  const counts = options.map((o) => o.count).join()
   const group = useRef<HTMLDivElement>(null)
   const shown = useRef<T | null>(null)
   const [thumb, setThumb] = useState<{ x: number; w: number; slides: boolean } | null>(null)
@@ -110,13 +111,15 @@ export function Segmented<T extends string>({ value, options, onChange, label }:
     place()
     // Geist may still be loading on first paint, which changes every option's width.
     if (document.fonts.status !== 'loaded') void document.fonts.ready.then(place)
-  }, [value])
+  }, [value, counts])
   return (
     <div ref={group} className="segmented" role="group" aria-label={label}>
       {thumb && <span className={`segmented-thumb${thumb.slides ? ' slides' : ''}`} style={{ width: thumb.w, transform: `translateX(${thumb.x}px)` }} />}
       {options.map((o) => (
         <button type="button" key={o.value} aria-pressed={o.value === value} onClick={() => onChange(o.value)}>
           {o.label}
+          {!!o.count && ' '}
+          {!!o.count && <span className="segmented-count">{o.count}</span>}
         </button>
       ))}
     </div>

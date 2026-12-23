@@ -218,6 +218,13 @@
   color: var(--text);
 }
 
+.segmented-count {
+  margin-left: 6px;
+  font: var(--caption-strong);
+  font-size: 11px;
+  color: var(--accent-text);
+}
+
 /* Toggle */
 .toggle {
   width: 36px;
