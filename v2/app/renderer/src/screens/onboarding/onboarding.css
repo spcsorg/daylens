@@ -108,7 +108,7 @@
 }
 
 .morning-row .time {
-  width: 48px;
+  width: 64px;
   font: var(--caption-strong);
   color: var(--text-3);
   flex: none;

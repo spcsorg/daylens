@@ -12,7 +12,8 @@ import { EmptyState, StatusNotice } from '../../ui/status.tsx'
 import { AWAY_TEXT, EMPTY } from './copy.ts'
 import { HourCardLayer } from './HourCard.tsx'
 import { dayRows, historyLines, hourTitle, kindOf } from './rows.ts'
-import { WeekGrid, type TodayNav } from './Today.tsx'
+import type { TodayNav } from './Today.tsx'
+import { WeekGrid } from './WeekGrid.tsx'
 import './enterprise-today.css'
 
 const HOUR_PX = 64

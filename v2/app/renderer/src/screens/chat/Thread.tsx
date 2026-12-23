@@ -7,7 +7,7 @@ import { Button } from '../../ui/controls.tsx'
 import { Icon } from '../../ui/Icon.tsx'
 import { pulse } from '../../ui/motion.ts'
 import { useToast } from '../../ui/overlays.tsx'
-import { AppIcon, openThing } from '../../ui/records.tsx'
+import { AppIcon, openThing, SiteIcon } from '../../ui/records.tsx'
 import { SessionCard } from './Agents.tsx'
 import { Fix } from './ChooseAi.tsx'
 import { ChatIcon, Logo } from './icons.tsx'
@@ -121,7 +121,7 @@ function Work({ x, live, writing }: { x: Exchange; live: Live | undefined; writi
 function Line({ icon, said, live }: { icon?: 'calendar' | 'search' | 'agents' | 'apps'; said: string; live: boolean }) {
   return (
     <div className="chat-step" data-live={live || undefined}>
-      {icon && <Icon name={icon} size={14} />}
+      {icon && (icon === 'agents' ? <ChatIcon name="agents" size={14} /> : <Icon name={icon} size={14} />)}
       <span data-said={said}>{said}</span>
     </div>
   )
@@ -190,7 +190,7 @@ function useOpen(onOpenHour: (start: number) => void) {
 function SourceIcon({ s }: { s: ChatSource }) {
   if (s.kind === 'agent') return <Logo of={harnessOf(s.agent)} />
   if (s.kind === 'hour') return <Icon name="calendar" />
-  if (s.kind === 'page') return <AppIcon id={null} name={URL.parse(s.url)?.hostname.replace(/^www\./, '') ?? s.title} size={18} />
+  if (s.kind === 'page') return <SiteIcon site={URL.parse(s.url)?.hostname.replace(/^www\./, '') ?? s.title} size={18} />
   return <AppIcon id={s.app_id} name={s.app ?? s.title} size={18} />
 }
 

@@ -1,6 +1,6 @@
 // Today's reads: an open hour, where you left off, the week and the month.
 import type { Source } from '../shared/types.ts'
-import { isCall, type DayPiece, type HourDetail, type MonthView, type TodayQuery, type WeekBlock, type WeekView } from '../shared/today.ts'
+import { isCall, type DayPiece, type HourDetail, type MonthApp, type MonthView, type TodayQuery, type WeekBlock, type WeekView } from '../shared/today.ts'
 import { HOUR_MS, dateOf, factsTitle, hourStarts, startOf, type Handlers, type Reader, type Span } from './queries.ts'
 
 export function hour(r: Reader, startMs: number): HourDetail {
@@ -9,8 +9,7 @@ export function hour(r: Reader, startMs: number): HourDetail {
   const visits = r.visits(startMs, Math.min(end, r.now()))
   const sources = [...r.sources(inHour, inHour), ...r.visitSources(visits)]
   const w = r.writtenHours(startMs, end, inHour, visits).get(startMs)
-  const edit = w ? r.db.prepare('SELECT max(c.edit_id) AS id FROM corrections c JOIN hours h ON h.id = c.hour_id WHERE h.start_wall_ms = ? AND c.undone_wall_ms IS NULL').get(startMs) as { id: number | null } : null
-  return { start_ms: startMs, detail: w?.edited ? null : w?.detail ?? null, sources, edit_id: edit?.id ?? null }
+  return { start_ms: startMs, detail: w?.edited ? null : w?.detail ?? null, sources, edit_id: w ? r.editOf(startMs) : null }
 }
 
 /** Today's last windows and pages, most recent first: what assistants are told the person was just doing. */
@@ -80,7 +79,6 @@ function dayPieces(day: readonly WeekBlock[]): DayPiece[] {
 export function week(r: Reader, start: string): WeekView {
   const now = r.now()
   const days: WeekView['days'] = []
-  const all: Span[] = []
   for (let i = 0; i < 7; i++) {
     const date = dateOf(startOf(start, i))
     const from = startOf(start, i)
@@ -90,11 +88,9 @@ export function week(r: Reader, start: string): WeekView {
       continue
     }
     const spans = r.spans(from, to)
-    all.push(...spans)
     days.push({ date, total_ms: r.facts(spans).total_ms, blocks: blocks(r, from, to, spans) })
   }
-  const apps = r.appTotals(all)
-  return { start, days, apps, total_ms: apps.reduce((n, a) => n + a.ms, 0), first_day: r.firstDay(), today: dateOf(now) }
+  return { start, days, total_ms: days.reduce((n, d) => n + d.total_ms, 0), first_day: r.firstDay(), today: dateOf(now) }
 }
 
 export function month(r: Reader, month: string): MonthView {
@@ -109,10 +105,25 @@ export function month(r: Reader, month: string): MonthView {
     const to = Math.min(startOf(first, i + 1), now)
     const spans = to > from ? r.spans(from, to) : []
     all.push(...spans)
-    days.push({ date, total_ms: r.appTotals(spans).reduce((n, a) => n + a.ms, 0), pieces: to > from ? dayPieces(blocks(r, from, to, spans)) : [] })
+    const apps = r.appTotals(spans)
+    days.push({ date, total_ms: apps.reduce((n, a) => n + a.ms, 0), pieces: to > from ? dayPieces(blocks(r, from, to, spans)) : [], apps })
   }
   const apps = r.appTotals(all)
   return { month, days, apps, total_ms: apps.reduce((n, a) => n + a.ms, 0), first_day: r.firstDay(), today: dateOf(now) }
+}
+
+/** The ten sites or windows an app spent most of the month on. Time with no title counts under the app's own name. */
+export function monthApp(r: Reader, month: string, id: string): MonthApp {
+  const [y, m] = month.split('-').map(Number) as [number, number]
+  const places = new Map<string, MonthApp['places'][number]>()
+  for (const x of r.spans(startOf(`${month}-01`), Math.min(new Date(y, m, 1).getTime(), r.now()))) {
+    if (x.app_id !== id) continue
+    const name = x.site ?? x.title ?? x.app_name
+    const p = places.get(name)
+    if (p) p.ms += x.e - x.s
+    else places.set(name, { name, site: x.site !== null, ms: x.e - x.s })
+  }
+  return { month, id, places: [...places.values()].sort((a, b) => b.ms - a.ms).slice(0, 10) }
 }
 
 export const today: Handlers<TodayQuery> = {
@@ -120,4 +131,5 @@ export const today: Handlers<TodayQuery> = {
   left_off: ({ record }) => leftOff(record),
   week: ({ record }, q) => week(record, q.start),
   month: ({ record }, q) => month(record, q.month),
+  month_app: ({ record }, q) => monthApp(record, q.month, q.id),
 }

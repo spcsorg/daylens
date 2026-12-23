@@ -3,12 +3,12 @@ import type { AiStatus } from '../../../../shared/ai.ts'
 import type { WorkAction } from '../../../../shared/onboarding.ts'
 import type { ShellState } from '../../../../shared/types.ts'
 import { act, bridge, useQuery } from '../../lib/api.ts'
-import { dateKey, factsTitle, hourLabel, longDay } from '../../lib/format.ts'
+import { clock, dateKey, longDay } from '../../lib/format.ts'
 import { Button } from '../../ui/controls.tsx'
 import { Icon } from '../../ui/Icon.tsx'
 import { useToast } from '../../ui/overlays.tsx'
-import { AppIcon } from '../../ui/records.tsx'
 import { errorText, noWindowsText, seesNoWindows } from '../../ui/status.tsx'
+import { PlaceIcon } from '../today/SessionCard.tsx'
 import { KeyForm, useOpenPrivacy } from '../settings/AiTab.tsx'
 import { Welcome, type WelcomeAuth } from './Welcome.tsx'
 import './onboarding.css'
@@ -109,7 +109,7 @@ export function Onboarding({ shell, onDone }: { shell: ShellState | null; onDone
     <div className="onboarding">
       <div className="onboarding-col">
         <h1>Let Daylens see your windows</h1>
-        <p className="lead">Daylens is noting which app is in front. Allow window titles so it can note what you had open in it, too.</p>
+        <p className="lead">Window titles show what you had open, not only which app.</p>
         <div className="ob-card">
           <div className="ob-row">
             <StatusIcon state={rowState} />
@@ -119,7 +119,6 @@ export function Onboarding({ shell, onDone }: { shell: ShellState | null; onDone
             </div>
           </div>
         </div>
-        <p className="ob-detail">Pause or delete any time from the menu bar.</p>
         <div className="ob-actions">
           {allowed ? (
             <Button kind="primary" size="large" enter loading={saving} onClick={afterPermission}>
@@ -139,10 +138,7 @@ export function Onboarding({ shell, onDone }: { shell: ShellState | null; onDone
           )}
         </div>
         {visited && !allowed && (
-          <>
-            <p className="ob-detail">Without it, Daylens still sees which app is in front, but not its windows.</p>
-            <p className="ob-detail">Already on? Remove Daylens from the list, then add it again.</p>
-          </>
+          <p className="ob-detail">Already on? Remove Daylens from the list, then add it again.</p>
         )}
       </div>
       {visited && !allowed && (
@@ -187,8 +183,7 @@ function NoWindows({ text, onDone }: { text: string; onDone: () => void }) {
 function Morning({ onBack, onDone }: { onBack?: () => void; onDone: () => void }) {
   const toast = useToast()
   const today = dateKey(new Date())
-  const { data } = useQuery({ q: 'day', date: today }, { live: true })
-  const hours = data?.hours ?? []
+  const { data } = useQuery({ q: 'sessions', date: today }, { live: true })
   const [keySaved, setKeySaved] = useState(false)
   const openPrivacy = useOpenPrivacy()
   useEffect(() => void act({ a: 'ai_status' }).then((r) => r.ok && setKeySaved((r.result as AiStatus).saved)), [])
@@ -204,35 +199,30 @@ function Morning({ onBack, onDone }: { onBack?: () => void; onDone: () => void }
           <h1>Your day so far</h1>
           <div className="ob-date">{longDay(today)}</div>
         </div>
-        <div>
-          {hours.map((h) => (
-            <div className="morning-row" key={h.start_ms}>
-              <span className="time">{hourLabel(h.start_ms)}</span>
-              <span className="names">{h.gap ? 'Nothing recorded' : factsTitle(h) || 'No apps recorded'}</span>
-              {h.from_history && <span className="ob-detail">From browser history</span>}
-              <span className="ob-icons">
-                {h.facts.apps.slice(0, 4).map((a) => (
-                  <AppIcon key={a.id} id={a.id} size={16} />
-                ))}
-              </span>
-            </div>
-          ))}
-        </div>
-        <p className="ob-detail">
-          {hours.some((h) => h.from_history)
-            ? 'Earlier hours come from your browser history: the pages you opened, with less detail.'
-            : hours.length > 1
-              ? 'From what Daylens recorded since you opened it.'
-              : 'Hours appear here from now on.'}
-        </p>
+        {data && (
+          <div>
+            {data.sessions.map((x) => (
+              <div className="morning-row" key={x.start_ms}>
+                <span className="time">{clock(x.start_ms)}</span>
+                <span className="names">{x.title}</span>
+                <span className="ob-icons">
+                  {x.places.slice(0, 4).map((place) => (
+                    <PlaceIcon key={place.site ?? place.app.id} place={place} size={16} />
+                  ))}
+                </span>
+              </div>
+            ))}
+            {data.sessions.length === 0 && <p className="ob-detail">Nothing recorded yet.</p>}
+          </div>
+        )}
         <div className="ob-card">
           <div className="ob-row ob-stack">
-            <span className="ob-label">Hourly summaries and Ask Daylens</span>
+            <span className="ob-label">Summaries and Chat</span>
             {keySaved ? (
-              <span className="ob-detail">Key saved. Ask Daylens is ready. Each hour’s summary appears a few minutes after it ends.</span>
+              <span className="ob-detail">Key saved</span>
             ) : (
               <>
-                <span className="ob-detail">Add your Anthropic API key to send relevant activity and your conversation to Anthropic. Skip this to keep everything on this computer.</span>
+                <span className="ob-detail">With your Anthropic API key, activity and your questions are sent to Anthropic.</span>
                 <KeyForm onSaved={() => setKeySaved(true)} />
               </>
             )}

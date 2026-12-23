@@ -7,6 +7,7 @@ import type { AssistantsAction, AssistantsQuery, AssistantsResults } from './ass
 import type { OnboardingAction, WorkMember } from './onboarding.ts'
 import type { ChatEvent, ChatQuery, ChatResults } from './chat.ts'
 import type { SearchQuery, SearchResultsByQuery } from './search.ts'
+import type { SessionsQuery, SessionsResults } from './sessions.ts'
 import type { SettingsAction, SettingsQuery, SettingsResults } from './settings.ts'
 import type { TodayAction, TodayQuery, TodayResults } from './today.ts'
 
@@ -82,20 +83,22 @@ export interface RecordingView {
 }
 
 // Reads every screen or the shell makes; a screen's own reads are in its file.
-type CoreQuery = { q: 'day'; date: string } | { q: 'recorded_days'; month: string } | { q: 'recording' } | { q: 'app_path'; id: string } | { q: 'document'; app_id: string; title: string }
+type CoreQuery = { q: 'day'; date: string } | { q: 'recorded_days'; month: string } | { q: 'recording' } | { q: 'app_path'; id: string } | { q: 'site_icon'; site: string } | { q: 'document'; app_id: string; title: string }
 
 interface CoreResults {
   day: DayView
   recorded_days: string[]
   recording: RecordingView
   app_path: string | null
+  // PNG or SVG bytes, as the browser kept them.
+  site_icon: Uint8Array | null
   // The newest file a window with this title showed, and the app that showed it.
   document: { path: string; app_path: string | null } | null
 }
 
-export type Query = CoreQuery | TodayQuery | AppsQuery | AgentsQuery | SearchQuery | SettingsQuery | AskQuery | ChatQuery | AssistantsQuery
+export type Query = CoreQuery | TodayQuery | SessionsQuery | AppsQuery | AgentsQuery | SearchQuery | SettingsQuery | AskQuery | ChatQuery | AssistantsQuery
 
-export interface QueryResult extends CoreResults, TodayResults, AppsResults, AgentsResults, SearchResultsByQuery, SettingsResults, AskResults, ChatResults, AssistantsResults {}
+export interface QueryResult extends CoreResults, TodayResults, SessionsResults, AppsResults, AgentsResults, SearchResultsByQuery, SettingsResults, AskResults, ChatResults, AssistantsResults {}
 
 // Changes the reader announces so screens refetch: activity (new observations), or a shared-state change.
 export type ReaderEvent = { e: 'changed'; kinds: string[] } | { e: 'activity' } | AskEvent | ChatEvent

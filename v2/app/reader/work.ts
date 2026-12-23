@@ -1,0 +1,138 @@
+// What a window or page was for: the project its evidence names, and the kind of work its app or site is for.
+import os from 'node:os'
+import { projectName } from '../../capture/agents/project.ts'
+import type { Reader, Span } from './queries.ts'
+
+export type Kind = 'code' | 'ai' | 'documents' | 'design' | 'meetings' | 'messages' | 'web' | 'media' | 'other'
+
+export const KINDS: Record<Kind, { name: string; color: number }> = {
+  code: { name: 'Code', color: 1 },
+  ai: { name: 'AI chats', color: 6 },
+  documents: { name: 'Documents', color: 3 },
+  design: { name: 'Design', color: 4 },
+  meetings: { name: 'Meetings', color: 2 },
+  web: { name: 'Web', color: 5 },
+  messages: { name: 'Email and messages', color: 0 },
+  media: { name: 'Music and video', color: 0 },
+  other: { name: 'Other', color: 0 },
+}
+
+// The busiest project gets the first, so the ones a person sees most never share a colour.
+const PROJECT_COLORS = [1, 2, 3, 4, 5, 6]
+
+const APPS: [Kind, RegExp][] = [
+  ['meetings', /^(zoom(\.us)?|(microsoft )?teams|google meet|facetime|webex|around|tuple)$/i],
+  ['ai', /^(claude|chatgpt|gemini|perplexity|copilot|codex|capy|conductor|t3 code|grok|lm studio|ollama)\b/i],
+  ['code', /^(cursor|code|visual studio( code.*)?|vscodium|windsurf|zed|xcode|android studio|terminal|iterm2?|warp|ghostty|kitty|alacritty|wezterm|hyper|rex|windows terminal|powershell|command prompt|sublime text|nova|github desktop|tower|fork|simulator|docker desktop|postman|tableplus|intellij.*|webstorm|pycharm.*|goland|rider|clion|phpstorm|rubymine|datagrip|vim|neovide|emacs)$/i],
+  ['design', /^(figma|sketch|adobe .*|photoshop|illustrator|indesign|affinity.*|framer|blender|canva|pixelmator.*|principle|cinema 4d|autocad.*|revit.*|sketchup.*)$/i],
+  ['messages', /^(mail|outlook|microsoft outlook|new outlook|spark|superhuman|thunderbird|airmail|slack|discord|whatsapp|messages|telegram|signal|messenger|wechat|beeper|mimestream|shortwave)$/i],
+  ['documents', /^((microsoft )?(word|excel|powerpoint|onenote)|pages|numbers|keynote|notion.*|obsidian|notes|textedit|notepad.*|bear|craft|preview|adobe acrobat.*|google (docs|sheets|slides)|libreoffice.*|calendar|reminders|linear|things|todoist|evernote|granola|goodnotes)$/i],
+  ['media', /^(spotify|music|tv|podcasts|vlc|quicktime player|photos|iina|netflix|apple music)$/i],
+  ['web', /^(google chrome.*|chrome|safari|firefox.*|microsoft edge.*|arc|brave.*|dia|opera|vivaldi|orion|chromium|aside|zen.*|comet|helium)$/i],
+]
+
+const SITES: [Kind, RegExp][] = [
+  ['meetings', /^(meet\.google\.com|(.+\.)?zoom\.us|teams\.(microsoft|live)\.com|whereby\.com)$/],
+  ['ai', /^(claude\.ai|chatgpt\.com|chat\.openai\.com|gemini\.google\.com|(www\.)?perplexity\.ai|aistudio\.google\.com|copilot\.microsoft\.com|grok\.com)$/],
+  ['code', /^((.+\.)?github\.com|gitlab\.com|bitbucket\.org|localhost|127\.0\.0\.1|vercel\.com|stackoverflow\.com|(.+\.)?npmjs\.com|(.+\.)?convex\.dev|supabase\.com|(.+\.)?sentry\.io|console\..+)$/],
+  ['design', /^((www\.)?figma\.com|(www\.)?canva\.com|(www\.)?framer\.com|dribbble\.com|mobbin\.com)$/],
+  ['messages', /^(mail\.google\.com|outlook\.(live|office|office365)\.com|outlook\.cloud\.microsoft|(app\.)?slack\.com|web\.whatsapp\.com|web\.telegram\.org|discord\.com|(www\.)?messenger\.com|messages\.google\.com|mail\..+)$/],
+  ['documents', /^((docs|sheets|slides|drive|calendar|keep)\.google\.com|(www\.)?notion\.(so|com|site)|linear\.app|(.+\.)?sharepoint\.com|(.+\.)?atlassian\.net|(www\.)?office\.com|coda\.io|airtable\.com)$/],
+  ['media', /^((www\.|m\.|music\.)?youtube\.com|(www\.)?netflix\.com|open\.spotify\.com|(www\.)?twitch\.tv|(www\.)?primevideo\.com)$/],
+]
+
+// Some apps put a direction mark before their name.
+const plain = (name: string) => name.replace(/[\u200e\u200f\u202a-\u202e]/g, '').replace(/\.exe$/i, '').trim()
+
+export function kindOfWork(x: { app_name: string; site: string | null }): Kind {
+  if (x.site) return SITES.find(([, re]) => re.test(x.site!))?.[0] ?? 'web'
+  return APPS.find(([, re]) => re.test(plain(x.app_name)))?.[0] ?? 'other'
+}
+
+/** "larkspur-web" as a person writes it: "Larkspur web". */
+export function projectTitle(name: string): string {
+  const words = name.replace(/[-_]+/g, ' ').trim()
+  return words === words.toLowerCase() ? words.charAt(0).toUpperCase() + words.slice(1) : words
+}
+
+const EDITOR = /^(cursor|code|visual studio code.*|vscodium|windsurf|zed|sublime text)$/i
+// Folders everyone has, and words too common to mean a project when a title says them.
+const COMMON = new Set(['home', 'users', 'code', 'codes', 'docs', 'documents', 'desktop', 'downloads', 'projects', 'project', 'workspace', 'website', 'server', 'client', 'tests', 'design', 'notes', 'pictures', 'github', 'source', 'repos', 'agents', 'scripts', 'default', 'untitled', 'settings', 'welcome'])
+
+// A folder a tool named with an id.
+const MADE_UP = /[0-9a-f]{12}/i
+
+const names = new Map<string, string | null>()
+function nameOf(dir: string): string | null {
+  let name = names.get(dir)
+  if (name === undefined) {
+    name = projectName(dir)
+    if (name !== null && (COMMON.has(name.toLowerCase()) || MADE_UP.test(name) || dir === os.homedir())) name = null
+    names.set(dir, name)
+  }
+  return name
+}
+
+/** The projects a record names, and which one a moment or a title belongs to. */
+export class Projects {
+  private readonly colors = new Map<string, number>()
+  private readonly mention: RegExp | null
+  private readonly byMention = new Map<string, string>()
+  private readonly byTitle = new Map<string, string | null>()
+  private readonly prompts: { t: number; project: string }[]
+
+  constructor(r: Reader, from: number, to: number) {
+    const turns = r.agentProjects()
+    const busy = new Map<string, number>()
+    for (const { dir, n } of turns) {
+      const name = nameOf(dir)
+      if (name) busy.set(name, (busy.get(name) ?? 0) + n)
+    }
+    for (const [i, [name]] of [...busy].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).entries()) this.colors.set(name, PROJECT_COLORS[i % PROJECT_COLORS.length]!)
+    const said = [...busy].filter(([name, n]) => n > 1 && name.length >= 5).map(([name]) => name)
+    for (const name of said) this.byMention.set(name.toLowerCase().replace(/[-_ ]+/g, ' '), name)
+    this.mention = said.length ? new RegExp(`(?<![\\p{L}\\p{N}])(${said.sort((a, b) => b.length - a.length).map((n) => n.replace(/[.*+?^$()|[\]{}\\]/g, '\\$&').replace(/[-_ ]+/g, '[-_ ]')).join('|')})(?![\\p{L}\\p{N}])`, 'iu') : null
+    this.prompts = r.agentPrompts(from, to).flatMap(({ t, dir }) => {
+      const project = nameOf(dir)
+      return project ? [{ t, project }] : []
+    })
+  }
+
+  color(name: string): number {
+    // A project only an editor names has no sessions to rank it by, so its own name picks its colour.
+    return this.colors.get(name) ?? PROJECT_COLORS[[...name].reduce((n, c) => (n * 31 + c.codePointAt(0)!) >>> 0, 7) % PROJECT_COLORS.length]!
+  }
+
+  /** The project a text names, if it names one the record knows. */
+  named(text: string): string | null {
+    const m = this.mention?.exec(text)
+    return m ? (this.byMention.get(m[1]!.toLowerCase().replace(/[-_ ]+/g, ' ')) ?? null) : null
+  }
+
+  /** What the window itself says: an editor's folder, or a project's name in its title or address. */
+  of(x: Span): string | null {
+    const key = `${x.app_name}\u0000${x.title ?? ''}\u0000${x.url ?? ''}`
+    let project = this.byTitle.get(key)
+    if (project !== undefined) return project
+    project = null
+    if (x.title && !x.url && EDITOR.test(plain(x.app_name))) {
+      const parts = x.title.split(/ [—–-] /).map((p) => p.trim()).filter((p) => p && !EDITOR.test(p))
+      const folder = parts.length > 1 ? parts.at(-1)! : null
+      if (folder && /^[\w.@-]+$/.test(folder) && !COMMON.has(folder.toLowerCase())) project = folder
+    }
+    project ??= this.named(`${x.title ?? ''} ${x.url ?? ''}`)
+    this.byTitle.set(key, project)
+    return project
+  }
+
+  /** The project a person was sending a coding agent work for closest to the moment, within `ms`. */
+  prompted(from: number, to: number, ms: number): string | null {
+    let best: string | null = null
+    let near = ms
+    for (const p of this.prompts) {
+      const d = p.t < from ? from - p.t : p.t > to ? p.t - to : 0
+      if (d <= near) [best, near] = [p.project, d]
+    }
+    return best
+  }
+}

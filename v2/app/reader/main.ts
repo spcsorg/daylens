@@ -19,6 +19,7 @@ import { assistants } from './assistants.ts'
 import { ChatHost, isChat } from './chat.ts'
 import { Reader, type Handlers, type Sources } from './queries.ts'
 import { search } from './search.ts'
+import { sessions } from './sessions.ts'
 import { settings } from './settings.ts'
 import { ReaderSync, type SyncRequest } from './sync.ts'
 import { today } from './today.ts'
@@ -44,16 +45,17 @@ function broadcast(e: ReaderEvent): void {
   for (const p of ports) p.postMessage(e)
 }
 
-const core: Handlers<Extract<Query, { q: 'day' | 'recorded_days' | 'recording' | 'app_path' | 'document' }>> = {
+const core: Handlers<Extract<Query, { q: 'day' | 'recorded_days' | 'recording' | 'app_path' | 'site_icon' | 'document' }>> = {
   day: ({ record }, q) => record.day(q.date),
   recorded_days: ({ record }, q) => record.recordedDays(q.month),
   recording: ({ record }) => record.recording(),
   app_path: ({ record }, q) => record.appPath(q.id),
+  site_icon: ({ record }, q) => record.siteIcon(q.site),
   document: ({ record }, q) => record.document(q.app_id, q.title),
 }
 
 // Ask and Chat answer over the network and shipped runs git, all asynchronously, so none is a handler here.
-const handlers: Handlers<Exclude<Query, { q: 'ask' | 'shipped' } | ChatQuery>> = { ...core, ...today, ...apps, ...agents, ...search, ...settings, ...assistants }
+const handlers: Handlers<Exclude<Query, { q: 'ask' | 'shipped' } | ChatQuery>> = { ...core, ...today, ...sessions, ...apps, ...agents, ...search, ...settings, ...assistants }
 
 function ready(): Promise<void> {
   return reader ? Promise.resolve() : new Promise((resolve) => waiting.push(resolve))

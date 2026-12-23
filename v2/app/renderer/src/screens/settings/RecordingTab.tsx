@@ -18,22 +18,20 @@ function names(list: string[]): string {
   return list.length < 2 ? list.join('') : `${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}`
 }
 
-function browsersText(rec: RecordingView | null, platform: string | undefined): string {
+function browsersText(rec: RecordingView | null): string {
   const browsers = rec?.browsers ?? []
-  if (browsers.length === 0) return `No ${platform === 'win32' ? 'Chrome, Edge' : 'Chrome, Edge, Arc, Dia'} or Firefox history found on this computer.`
+  if (browsers.length === 0) return 'None found'
   const read = browsers.filter((b) => b.state === 'ok').map((b) => b.name)
   const failed = browsers.filter((b) => b.state !== 'ok').map((b) => b.name)
-  return [read.length > 0 ? `Read from ${names(read)}: the pages you opened, never private windows.` : '', failed.length > 0 ? `${names(failed)} couldn’t be read.` : '']
-    .filter(Boolean)
-    .join(' ')
+  return [names(read), failed.length > 0 ? `${names(failed)} couldn’t be read` : ''].filter(Boolean).join(' · ')
 }
 
 function AddonRow({ addon, seen }: { addon: NonNullable<ShellState['wayland_addon']>; seen: boolean }) {
   const toast = useToast()
   const name = ADDON[addon.desktop]
   const detail = !addon.on
-    ? `Off by default. Adds a small ${name} that shows Daylens which app is in front and its window title, so your time is counted.`
-    : seen ? `On. The ${name} shows Daylens which app is in front and its window title.`
+    ? `Installs a ${name}.`
+    : seen ? 'On'
     : addon.desktop === 'gnome' ? 'On. Waiting for GNOME to load the extension. If you turned this on since you signed in, sign out and back in.'
     : 'On. Waiting for KWin to show Daylens which app is in front.'
   return (
@@ -97,10 +95,10 @@ export function RecordingTab({ shell, rec, onDeleted }: { shell: ShellState | nu
             seesNoWindows(shell)
               ? noWindowsText(shell, true)
               : shell?.helper.running === false && state === 'stopped'
-                ? 'Daylens isn’t recording right now.'
+                ? 'Not recording'
                 : shell?.helper.accessibility === 'denied'
-                  ? 'Not allowed, so Daylens sees which app is in front but not its windows.'
-                  : 'Allowed. Daylens notes the app in front and its window title.'
+                  ? 'Not allowed'
+                  : 'Allowed'
           }
         >
           {state === 'stopped' ? (
@@ -116,7 +114,7 @@ export function RecordingTab({ shell, rec, onDeleted }: { shell: ShellState | nu
           )}
         </Row>
         {shell?.wayland_addon && <AddonRow addon={shell.wayland_addon} seen={shell.helper.windows === true} />}
-        <Row label="Browser history" detail={browsersText(rec, shell?.platform)} />
+        <Row label="Browser history" detail={browsersText(rec)} />
         {shell?.browser_host_error && (
           <Row label="Browser extension" detail={shell.browser_host_error}>
             <Button loading={linking} onClick={() => void retryBrowser()}>Retry</Button>
@@ -129,7 +127,7 @@ export function RecordingTab({ shell, rec, onDeleted }: { shell: ShellState | nu
             </Button>
           </Row>
         ) : (
-          <Row label="Pause" detail={`Also in the ${shell?.platform === 'darwin' ? 'menu bar' : 'tray'}.`}>
+          <Row label="Pause">
             <div className="settings-anchor">
               <Button onClick={() => setPauseOpen((o) => !o)}>Pause…</Button>
               <Popover open={pauseOpen} onClose={() => setPauseOpen(false)}>
@@ -153,17 +151,17 @@ export function RecordingTab({ shell, rec, onDeleted }: { shell: ShellState | nu
       {privacyError && <p className="settings-problem">Daylens couldn’t read what it keeps out. Close Settings and open it again.</p>}
       {privacy && <NeverRecord exclusions={privacy.exclusions} defaults={privacy.defaults} seen={privacy.seen_apps} platform={shell?.platform ?? ''} />}
       <Section title="Privacy">
-        <Row label="Private and incognito windows" detail="Never recorded, in every browser." />
+        <Row label="Private and incognito windows" detail="Never recorded" />
         <Row label="What goes to AI" detail={WHAT_GOES_TO_AI} />
-        <Row label="Privacy policy" detail="What Daylens records, what stays on this computer, and how you control it.">
+        <Row label="Privacy policy">
           <Button onClick={openPrivacy}>Read</Button>
         </Row>
       </Section>
       <Section title="History">
-        <Row label="Keep history for" detail="Older days are deleted for good. Shortening this deletes them right away.">
+        <Row label="Keep history for">
           <KeepHistory rec={rec} privacy={privacy} />
         </Row>
-        <Row label="Delete history" detail="Choose a range: the last 10 minutes up to everything.">
+        <Row label="Delete history">
           <Button onClick={() => setDeleting(true)}>
             Delete history…
           </Button>
@@ -314,13 +312,13 @@ export function NeverRecord({ exclusions, defaults: all, seen, platform }: { exc
       <h2 className="settings-heading">Never record</h2>
       <div className="settings-card">
         {missing.length === 0 ? (
-          <Row label="Password managers" detail={`${defaultNames.join(', ')} · on from the start`}>
+          <Row label="Password managers" detail={defaultNames.join(', ')}>
             <Button kind="quiet" onClick={(e) => ((managers.current = e.currentTarget.closest('.settings-row')), setConfirming(true))}>
               Remove
             </Button>
           </Row>
         ) : (
-          <Row label="Password managers" detail={defaults.length > 0 ? `Some are recorded: ${[...new Set(missing.map((e) => e.label))].join(', ')}.` : 'Recorded like any other app.'}>
+          <Row label="Password managers" detail={defaults.length > 0 ? `Some are recorded: ${[...new Set(missing.map((e) => e.label))].join(', ')}.` : 'Recorded'}>
             <Button kind="quiet" onClick={() => void addAll(missing)}>
               Add back
             </Button>

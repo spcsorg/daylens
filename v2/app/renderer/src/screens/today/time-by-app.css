@@ -1,0 +1,317 @@
+/* The month's time by app: tiles as wide as each app's share, a bar per day, and a list beside it or, when narrow, under it. */
+.time-by-app {
+  --curve: cubic-bezier(0.32, 0.72, 0, 1);
+  --quiet: var(--work-other);
+  --lit: var(--text-3);
+  --on: var(--btn-primary);
+  container-type: inline-size;
+  margin-top: var(--space-24);
+}
+
+.tba-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-bottom: var(--space-16);
+}
+
+.tba-head h2 {
+  font: var(--section-title);
+  letter-spacing: -0.015em;
+}
+
+.tba-head span {
+  font: var(--headline);
+  letter-spacing: -0.005em;
+  color: var(--text-2);
+}
+
+/* Tiles */
+.tba-tiles {
+  display: flex;
+  gap: 4px;
+}
+
+.tba-tile {
+  container-type: inline-size;
+  position: relative;
+  flex: 1 1 0;
+  min-width: 40px;
+  height: 92px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border-radius: var(--radius-md);
+  background: var(--btn-secondary);
+  color: var(--text-2);
+  text-align: left;
+  transition:
+    background-color 120ms var(--curve),
+    color 120ms var(--curve);
+}
+
+.tba-tile[data-lit] {
+  background: var(--btn-secondary-press);
+}
+
+.tba-tile[aria-pressed='true'] {
+  background: var(--on);
+  color: var(--on-primary);
+}
+
+.tba-more {
+  font: var(--label);
+}
+
+.tba-label {
+  display: none;
+  font: var(--caption);
+}
+
+.tba-label .fade-end {
+  display: block;
+  font: var(--label);
+  color: var(--text);
+  transition: color 120ms var(--curve);
+}
+
+.tba-tile[aria-pressed='true'] .fade-end {
+  color: inherit;
+}
+
+/* Wide enough for "12h 22m". */
+@container (min-width: 72px) {
+  .tba-tile > .app-icon {
+    position: absolute;
+    top: 10px;
+    left: 12px;
+  }
+
+  .tba-label {
+    display: block;
+    position: absolute;
+    top: 46px;
+    left: 12px;
+    right: 12px;
+  }
+}
+
+/* The chart and the list keep their height, so opening an app moves nothing. */
+.tba-detail {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 422px;
+  gap: 40px;
+  margin-top: var(--space-24);
+}
+
+@container (max-width: 880px) {
+  .tba-detail {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-24);
+  }
+}
+
+.tba-swap {
+  display: grid;
+}
+
+.tba-swap > div {
+  grid-area: 1 / 1;
+  min-width: 0;
+}
+
+.tba-swap > [data-swap='in'] {
+  animation: fade 160ms var(--curve);
+}
+
+.tba-swap > [data-swap='out'] {
+  animation: tba-out 160ms var(--curve) forwards;
+}
+
+@keyframes tba-out {
+  to {
+    opacity: 0;
+  }
+}
+
+.tba-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 28px;
+  margin-bottom: 14px;
+  color: var(--text-2);
+}
+
+.tba-title h3 {
+  margin: 0;
+  font: var(--headline);
+  letter-spacing: -0.005em;
+  color: var(--text);
+}
+
+/* Days */
+.tba-days {
+  position: relative;
+  height: 264px;
+}
+
+.tba-mark {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 0;
+  font: var(--tag);
+  line-height: 0;
+  letter-spacing: 0.01em;
+  color: var(--text-3);
+}
+
+.tba-mark::after {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto 30px;
+  height: 1px;
+  background: var(--line);
+}
+
+.tba-bars {
+  position: absolute;
+  inset: 0 0 0 30px;
+  display: flex;
+}
+
+.tba-day {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  border-radius: 4px;
+}
+
+.tba-day:focus-visible {
+  outline-offset: 0;
+}
+
+.tba-bar {
+  position: absolute;
+  bottom: 40px;
+  left: max(2.5px, 50% - 12px);
+  right: max(2.5px, 50% - 12px);
+  overflow: hidden;
+  border-radius: 3px 3px 0 0;
+  background: var(--quiet);
+  transition: background-color 120ms var(--curve);
+}
+
+.tba-bar > span {
+  position: absolute;
+  inset: 0 0 -1px;
+  transform-origin: bottom;
+  background: var(--lit);
+  transition:
+    transform 240ms var(--curve),
+    background-color 240ms var(--curve);
+}
+
+.time-by-app[data-open] .tba-bar > span {
+  background: var(--on);
+}
+
+.time-by-app:not([data-open]) .tba-day:is(:hover, :focus-visible) .tba-bar {
+  background: var(--on);
+}
+
+.tba-date {
+  position: absolute;
+  bottom: 18px;
+  left: 50%;
+  transform: translateX(-50%);
+  font: var(--tag);
+  letter-spacing: 0.01em;
+  color: var(--text-3);
+}
+
+.tba-tip {
+  position: absolute;
+  z-index: 1;
+  transform: translateX(-50%);
+  padding: 7px 11px;
+  border-radius: 8px;
+  background: var(--bg-float);
+  box-shadow: var(--shadow-pop);
+  color: var(--text-2);
+  white-space: pre;
+  pointer-events: none;
+}
+
+.tba-tip strong {
+  margin-left: 5px;
+  font: var(--label);
+  color: var(--text);
+}
+
+/* Ten rows fit beside the chart by sitting a little closer. */
+.tba-list {
+  display: grid;
+  grid-auto-rows: minmax(30px, 34px);
+  align-content: start;
+  height: 306px;
+  overflow-y: auto;
+}
+
+.tba-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  text-align: left;
+}
+
+.tba-name {
+  width: 112px;
+  flex: none;
+}
+
+/* Sites and window titles run longer than app names. */
+div.tba-row .tba-name {
+  width: 38%;
+}
+
+.tba-length {
+  display: block;
+  height: 6px;
+  min-width: 6px;
+  border-radius: 3px;
+  background: var(--quiet);
+  transition: background-color 120ms var(--curve);
+}
+
+div.tba-row .tba-length {
+  background: var(--on);
+}
+
+.tba-row[data-lit] .tba-length {
+  background: var(--lit);
+}
+
+.tba-ms {
+  min-width: 60px;
+  text-align: right;
+  color: var(--text-2);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tba-bar > span {
+    transition: none;
+  }
+
+  .tba-swap > [data-swap] {
+    animation: none;
+  }
+
+  .tba-swap > [data-swap='out'] {
+    display: none;
+  }
+}

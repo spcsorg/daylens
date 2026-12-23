@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { ChatDay } from '../../../../shared/chat.ts'
 import { addDays, dateKey, dayMonth } from '../../lib/format.ts'
 import { Icon } from '../../ui/Icon.tsx'
+import { SessionCardAt } from '../today/SessionCard.tsx'
 import { Agent, AgentList } from './Agents.tsx'
 import { useChatBadge } from './badge.ts'
 import { Composer } from './Composer.tsx'
@@ -11,10 +12,12 @@ import { Thread } from './Thread.tsx'
 import { loadDays, loadHarnesses, open, remove, set, useChat, warm } from './store.ts'
 import './chat.css'
 
-export function Chat({ onOpenHour, draft, onMark }: { onOpenHour: (start: number) => void; draft: { text: string; n: number } | null; onMark: (name: string) => void }) {
+export function Chat({ draft, onMark }: { draft: { text: string; n: number } | null; onMark: (name: string) => void }) {
   const chat = useChat()
   const waiting = useChatBadge()
   const [asked, setAsked] = useState(draft)
+  // The session an answer's hour is in, opened over the conversation.
+  const [session, setSession] = useState<number | null>(null)
   useEffect(() => {
     if (!draft) return
     void open(null)
@@ -73,7 +76,7 @@ export function Chat({ onOpenHour, draft, onMark }: { onOpenHour: (start: number
             <ChooseAi />
           ) : (
             <>
-              {empty ? <h1 className="chat-hello">What do you want to know?</h1> : <Thread key={chat.chat} onOpenHour={onOpenHour} />}
+              {empty ? <h1 className="chat-hello">What do you want to know?</h1> : <Thread key={chat.chat} onOpenHour={setSession} />}
               <div className="chat-composer-slot" ref={composer}>
                 <Composer draft={asked} up={!empty} />
               </div>
@@ -81,6 +84,7 @@ export function Chat({ onOpenHour, draft, onMark }: { onOpenHour: (start: number
           )}
         </section>
       )}
+      {session !== null && <SessionCardAt key={session} at={session} onClose={() => setSession(null)} onAsk={ask} onMark={onMark} />}
     </div>
   )
 }

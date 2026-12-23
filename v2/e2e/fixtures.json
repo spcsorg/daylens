@@ -9,26 +9,30 @@
       "scope": "Day",
       "back": 0,
       "title": "Tuesday, 4 March",
-      "expect": ["Hacker News and Stripe’s pricing docs", "Answered the Thursday review notes", "Spring pricing memo and Q2 numbers", "Your computer was asleep", "Sent invoice 1042, then back on the memo", "Pricing review with Dana"]
+      "expect": ["Hacker News and Stripe’s pricing docs", "Answered the Thursday review notes", "Spring pricing memo and Q2 numbers", "Your computer was asleep", "Sent invoice 1042, then back on the memo", "Pricing review with Dana"],
+      "sessions": ["7h 29m", "Hacker News and Stripe’s pricing docs", "7:40 AM – 8:30 AM", "Answered the Thursday review notes", "9 AM – 11 AM · 2h", "Sent invoice 1042, then back on the memo", "Pricing tiers draft", "2 PM – 2:25 PM · 25m", "Drafted the pricing tiers", "Pricing review with Dana", "3 PM – 3:45 PM · 45m", "Now"]
     },
     {
       "name": "last week",
       "scope": "Week",
       "back": 1,
       "title": "24 February – 2 March",
-      "expect": ["Weekly standup and notes", "Usage meter for billing", "Competitor pricing", "A running route and Hacker News", "Tessellate and Quillmate pricing", "Time by app"]
+      "expect": ["Weekly standup and notes", "Usage meter for billing", "Competitor pricing", "A running route and Hacker News", "Tessellate and Quillmate pricing", "Time by app"],
+      "sessions": ["Larkspur web", "8h 30m", "Weekly standup and notes", "Usage meter for billing", "1h 40m", "Competitor pricing", "A running route and Hacker News", "Tessellate and Quillmate pricing"]
     },
     {
       "name": "last month",
       "scope": "Month",
       "back": 1,
       "title": "February 2031",
-      "expect": ["Google Chrome", "Cursor", "Spotify", "Time by app"]
+      "expect": [],
+      "sessions": ["Google Chrome", "Cursor", "Spotify", "Time by app"]
     }
   ],
   "hour": {
     "open": "Sent invoice 1042, then back on the memo",
-    "expect": ["The invoice took 20 minutes and was sent by 1:15. The other 40 went to the memo.", "Invoice 1042 – Harbor Studio", "Sent: Invoice 1042 – Harbor Studio", "Spring pricing memo – Google Docs"]
+    "expect": ["The invoice took 20 minutes and was sent by 1:15. The other 40 went to the memo.", "Invoice 1042 – Harbor Studio", "Sent: Invoice 1042 – Harbor Studio", "Spring pricing memo – Google Docs"],
+    "session": ["1 PM – 2 PM · 1h", "You sent Harbor Studio invoice 1042, then went back to the spring pricing memo.", "Spring pricing memo", "40m", "Invoice 1042 – Harbor Studio", "Sent: Invoice 1042 – Harbor Studio"]
   },
   "search": [
     { "query": "pricing memo", "expect": ["Spring pricing memo – Google Docs", "Pricing memo comments", "4 PM · Comments on the pricing memo", "10 AM · Spring pricing memo"] },
@@ -39,11 +43,11 @@
   "searchKeyboard": {
     "query": "invoice 1042",
     "open": "1 PM · Sent invoice 1042, then back on the memo",
-    "expect": ["The invoice took 20 minutes and was sent by 1:15. The other 40 went to the memo."]
+    "expect": ["1 PM – 2 PM · 1h", "You sent Harbor Studio invoice 1042, then went back to the spring pricing memo."]
   },
   "apps": [
-    { "name": "yesterday", "scope": "Day", "back": 1, "title": "Monday, 3 March", "expect": ["8h recorded", "Google Chrome", "Notion", "Zoom", "Q2 budget – Google Sheets", "Spring pricing memo – Google Docs"] },
-    { "name": "last week", "scope": "Week", "back": 1, "title": "24 February – 2 March", "expect": ["37h recorded", "Google Chrome", "Cursor", "Spotify", "Riverside loop – Trailmap"] }
+    { "name": "yesterday", "scope": "Day", "back": 1, "title": "Monday, 3 March", "total": "8h", "expect": ["Google Chrome", "Notion", "Zoom", "Q2 budget", "Spring pricing memo"] },
+    { "name": "last week", "scope": "Week", "back": 1, "title": "24 February – 2 March", "total": "37h", "expect": ["Google Chrome", "Cursor", "Spotify", "Riverside loop"] }
   ],
   "ask": [
     { "question": "What did I do this morning?", "expect": ["Hacker News and Stripe’s pricing docs", "Weather and Quillmate’s plans", "Answered the Thursday review notes", "Spring pricing memo and Q2 numbers", "Design sync, then the pricing page"] },
@@ -53,12 +57,12 @@
   "settings": [
     { "tab": "Recording & privacy", "expect": ["Window titles", "Browser history", "Pause", "Password managers", "Private and incognito windows", "What goes to AI", "Privacy policy", "Keep history for", "Delete history"] },
     { "tab": "General", "expect": ["Open at login", "Appearance", "Light", "Dark", "Match system"] },
-    { "tab": "Assistants", "expect": ["What assistants keep", "can go to its own AI service, under its own terms, and Daylens can’t take it back.", "Another app", "Daylens’s server"] },
-    { "tab": "AI", "expect": ["AI for summaries and Ask", "Nothing is sent until you pick one.", "Claude", "ChatGPT", "Anthropic API key", "No AI"] }
+    { "tab": "Assistants", "expect": ["What assistants read", "Can go to the assistant’s own AI service. Daylens can’t take it back.", "Another app", "Daylens’s server"] },
+    { "tab": "AI", "expect": ["AI for summaries and Ask", "Claude", "ChatGPT", "Anthropic API key", "No AI"] }
   ],
   "onboarding": {
     "permission": ["Let Daylens see your windows", "Windows and their titles", "Allowed"],
-    "morning": ["Your day so far", "Tuesday, 4 March", "Hours appear here from now on.", "Hourly summaries and Ask Daylens", "Read the privacy policy"],
+    "morning": ["Your day so far", "Tuesday, 4 March", "Nothing recorded yet.", "Summaries and Chat", "Read the privacy policy"],
     "wayland": ["Daylens can’t see your apps in this session", "Daylens can’t see which app is in front in this session, so your days stay empty. Wayland sessions keep it hidden. If your desktop offers an Xorg session when you sign in, Daylens records your apps there."],
     "recovery": ["Turn on Daylens in the list", "Drag Daylens into the list", "Already on? Remove Daylens from the list, then add it again."]
   },
@@ -66,9 +70,9 @@
   "wayland_addon": {
     "off": "Daylens can’t see which app is in front in this session, so your days stay empty. Wayland hides it from apps. Turn on “See the app in front” in Settings › Recording & privacy to add a small GNOME extension that shows it to Daylens.",
     "waiting": "Waiting for GNOME to load the Daylens extension, so your days stay empty for now. If you turned it on since you signed in, sign out and back in.",
-    "setting_off": "Off by default. Adds a small GNOME extension that shows Daylens which app is in front and its window title, so your time is counted.",
+    "setting_off": "Installs a GNOME extension.",
     "setting_waiting": "On. Waiting for GNOME to load the extension. If you turned this on since you signed in, sign out and back in.",
-    "setting_seen": "On. The GNOME extension shows Daylens which app is in front and its window title.",
+    "setting_seen": "On",
     "setting_row_off": "Daylens can’t see which app is in front in this session, so your days stay empty. Wayland hides it from apps. Turn on “See the app in front” below to add a small GNOME extension that shows it to Daylens."
   },
   "tray": {

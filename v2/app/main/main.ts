@@ -18,12 +18,13 @@ import type { Action, ActionResult, DayView, Query, RecordingView, ShellState } 
 import { describeRequest, runsWithoutAsking } from '../../storage/assistantRequests.ts'
 import { AssistantRequests } from './assistantRequests.ts'
 import { Capture } from './capture.ts'
-import { chrome, followTheme } from './chrome.ts'
+import { chrome, paintChrome } from './chrome.ts'
 import { aiConnection, aiUnavailable, startAi } from './ipc/ai.ts'
 import { stopServer } from './subscriptions.ts'
 import { act } from './ipc/index.ts'
 import type { Ctx } from './ipc/context.ts'
 import { openedAtLogin, opensAtLogin } from './loginItem.ts'
+import { isDaylens } from './ownApp.ts'
 import { appData, dataDir, MOVE_FIRST, PACKAGED_HELPER, paths, selectWorkMember, STORE } from './paths.ts'
 import { pauseReminders } from './pauseReminder.ts'
 import { loadPrefs, writePrefs, type Prefs } from './prefs.ts'
@@ -67,10 +68,14 @@ let prefs: Prefs = work ? { onboarded: false, appearance: 'system' } : loadPrefs
 function savePrefs(next: Partial<Prefs>): void {
   prefs = { ...prefs, ...next }
   writePrefs(prefs)
-  if (next.onboarded) void auth?.track('welcome_completed')
+  if (!next.onboarded) return
+  void auth?.track('welcome_completed')
+  paint()
 }
 
 let win: BrowserWindow | null = null
+const paint = () => win && paintChrome(win, enterpriseEdition, prefs.onboarded)
+nativeTheme.on('updated', paint)
 let loadedWindow: BrowserWindow | null = null
 // Held for the life of the app: a tray nothing references is collected and leaves the menu bar.
 let tray: Tray | null = null
@@ -238,7 +243,7 @@ function createWindow(): BrowserWindow {
     show: false,
     title: 'Daylens',
     ...windowAt(process.env.DAYLENS_WINDOW_AT),
-    ...chrome(enterpriseEdition),
+    ...chrome(enterpriseEdition, prefs.onboarded),
     webPreferences: { preload: paths.preload, contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false, additionalArguments: testOffsetMs ? [`${OFFSET_ARG}${testOffsetMs}`] : [] },
   })
   w.once('ready-to-show', () => {
@@ -258,9 +263,7 @@ function createWindow(): BrowserWindow {
     if (work && !work.member) void quit()
     else w.hide()
   })
-  const unfollow = followTheme(w, enterpriseEdition)
   w.on('closed', () => {
-    unfollow()
     if (loadedWindow === w) loadedWindow = null
     if (win === w) win = null
   })
@@ -323,17 +326,22 @@ function bundlePath(id: string): Promise<string | null> {
 
 const iconCache = new Map<string, Buffer>()
 async function appIcon(id: string): Promise<Buffer | null> {
-  // A test build draws every app with its fallback icon, whatever this computer has installed.
-  if (TEST_BUILD) return null
   const hit = iconCache.get(id)
   if (hit) return hit
   const recorded = await query<string | null>({ q: 'app_path', id }).catch(() => null)
+  if (isDaylens(id, recorded, process.execPath)) {
+    const png = nativeImage.createFromPath(paths.appIcon).resize({ width: 96, height: 96, quality: 'best' }).toPNG()
+    iconCache.set(id, png)
+    return png
+  }
+  // A test build draws every other app with its fallback icon, whatever this computer has installed.
+  if (TEST_BUILD) return null
   // An app no longer on this Mac gets no icon: getFileIcon would draw a generic document.
   const appPath = recorded && existsSync(recorded) ? recorded : await bundlePath(id)
   if (!appPath) return null
   try {
     // Quick Look draws an app bundle's own icon; getFileIcon gives a generic one for bundles on macOS.
-    let img = process.platform === 'darwin' ? await nativeImage.createThumbnailFromPath(appPath, { width: 64, height: 64 }).catch(() => null) : null
+    let img = process.platform === 'darwin' ? await nativeImage.createThumbnailFromPath(appPath, { width: 96, height: 96 }).catch(() => null) : null
     if (!img || img.isEmpty()) img = await app.getFileIcon(appPath, { size: 'normal' })
     const png = img.toPNG()
     iconCache.set(id, png)
@@ -510,8 +518,11 @@ async function quit(): Promise<void> {
   stopServer()
   clearTimeout(resumeTimer)
   sync?.stop()
+  if (app.isReady()) session.defaultSession.flushStorageData()
   await capture.stop()
   reader?.kill()
+  // Everything is saved. On a busy Mac app.exit() waits, sometimes for good, for Chromium's lowest-priority startup work.
+  if (process.platform === 'darwin' && !BENCH) process.kill(process.pid, 'SIGKILL')
   app.exit(0)
 }
 
@@ -567,8 +578,15 @@ app.whenReady().then(() => {
   nativeTheme.themeSource = prefs.appearance
   protocol.handle('daylens-icon', async (req) => {
     if (work && !work.member) return new Response(null, { status: 404 })
-    const id = decodeURIComponent(new URL(req.url).pathname.slice(1))
-    const png = await appIcon(id)
+    const url = new URL(req.url)
+    const name = decodeURIComponent(url.pathname.slice(1))
+    if (url.host === 'site') {
+      const image = await query<Uint8Array<ArrayBuffer> | null>({ q: 'site_icon', site: name }).catch(() => null)
+      if (!image) return new Response(null, { status: 404 })
+      // Never cached: a deleted site's icon must not outlive it, and one found later must show.
+      return new Response(image, { headers: { 'content-type': image[0] === 0x89 ? 'image/png' : 'image/svg+xml', 'cache-control': 'no-store' } })
+    }
+    const png = await appIcon(name)
     return png ? new Response(new Uint8Array(png), { headers: { 'content-type': 'image/png', 'cache-control': work ? 'no-store' : 'max-age=86400' } }) : new Response(null, { status: 404 })
   })
   ipcMain.handle('action', (event, a: Action) => {

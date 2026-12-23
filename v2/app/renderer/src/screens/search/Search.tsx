@@ -158,15 +158,13 @@ export function SearchOverlay({ onClose, onOpenHour }: { onClose: () => void; on
               {recents.map((r, i) => row(r, i))}
             </div>
           )}
-          {!typed && leftOff && recents.length === 0 && <p className="search-note">Find any page, file, window or hour from every day Daylens has recorded.</p>}
           {typed && error && <p className="search-note">Search isn’t available right now. Try again in a moment.</p>}
           {results && all.length === 0 && (
             <div className="search-none">
               <p>Nothing you saw matches “{typed}”.</p>
-              <p className="search-note">Try fewer words, or the name of a site or app.</p>
             </div>
           )}
-          {display?.looser && all.length > 0 && <p className="search-note">Nothing had every word, so these have some of them.</p>}
+          {display?.looser && all.length > 0 && <p className="search-note">Closest matches</p>}
           {things.length > 0 && (
             <div className="search-group">
               <h2 className="section-label">Pages, files and windows</h2>

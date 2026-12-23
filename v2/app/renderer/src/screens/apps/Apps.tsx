@@ -1,11 +1,12 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import type { AppDetail, AppsView } from '../../../../shared/apps.ts'
+import type { Source } from '../../../../shared/types.ts'
 import { useQuery } from '../../lib/api.ts'
-import { addDays, clock, dateKey, dayMonth, duration, hoursList, longDay, parseKey, plainDay, rangeTitle, shortDay, span, weekStart } from '../../lib/format.ts'
+import { addDays, clock, dateKey, dayMonth, duration, hoursList, longDay, parseKey, rangeTitle, shortDay, span, weekStart } from '../../lib/format.ts'
 import { DateControls } from '../../shell/DateControls.tsx'
-import { IconButton } from '../../ui/controls.tsx'
+import { Button, IconButton } from '../../ui/controls.tsx'
 import { Icon } from '../../ui/Icon.tsx'
-import { AppIcon, AppRow, RemoveDialog, SourceRow, type RemoveTarget } from '../../ui/records.tsx'
+import { AppIcon, AppRow, RemoveDialog, SiteIcon, SourceRow, type RemoveTarget } from '../../ui/records.tsx'
 import { EmptyState } from '../../ui/status.tsx'
 import './apps.css'
 
@@ -19,13 +20,13 @@ export function Apps({ nav, setNav, firstDay, onMark }: { nav: AppsNav; setNav: 
   const today = dateKey(new Date())
   const from = nav.scope === 'day' ? nav.date : weekStart(nav.date)
   const days = nav.scope === 'day' ? 1 : 7
-  const { data } = useQuery({ q: 'apps', from, days }, { live: from <= today && addDays(from, days) > today })
+  const live = from <= today && addDays(from, days) > today
+  const { data, error, refetch } = useQuery({ q: 'apps', from, days }, { live })
   const view: AppsView | null = data && data.from === from && data.days === days ? data : null
   const selected = nav.app && view?.apps.some((a) => a.id === nav.app) ? nav.app : (view?.apps[0]?.id ?? null)
   useLayoutEffect(() => {
     if (view) onMark('apps_painted')
   }, [view, onMark])
-  const live = from <= today && addDays(from, days) > today
   const title = nav.scope === 'day' ? longDay(from) : rangeTitle(from, addDays(from, 6))
   const when = nav.scope === 'day' ? dayMonth(from) : rangeTitle(from, addDays(from, 6))
   return (
@@ -33,11 +34,12 @@ export function Apps({ nav, setNav, firstDay, onMark }: { nav: AppsNav; setNav: 
       <DateControls date={nav.date} scope={nav.scope} scopes={['day', 'week']} firstDay={firstDay} onChange={(date, scope) => setNav({ ...nav, date, scope })} />
       <div className="header">
         <h1 className="title grow">{title}</h1>
+        {view && view.apps.length > 0 && <p className="apps-total">{duration(view.total_ms)}</p>}
       </div>
-      <div className="scroll">
-        {view && view.apps.length > 0 && <p className="apps-total">{`${duration(view.total_ms)} recorded${nav.scope === 'week' && live ? ' so far' : ''}`}</p>}
+      <div className="apps">
+        {error && !view && <EmptyState action={<Button onClick={refetch}>Try again</Button>}>Couldn’t load your apps.</EmptyState>}
         {view && nav.scope === 'week' && <WeekBars view={view} today={today} onDay={(date) => setNav({ ...nav, scope: 'day', date })} />}
-        {view && view.apps.length === 0 && <EmptyState>{from === today ? 'Apps appear here as you use them.' : 'Nothing was recorded then.'}</EmptyState>}
+        {view && view.apps.length === 0 && <EmptyState>{live ? 'Nothing recorded yet.' : 'Nothing recorded.'}</EmptyState>}
         {view && view.apps.length > 0 && (
           <div className="apps-layout">
             <AppList view={view} selected={selected} onSelect={(app) => setNav({ ...nav, app })} />
@@ -65,15 +67,10 @@ function AppList({ view, selected, onSelect }: { view: AppsView; selected: strin
     <div className="apps-list" ref={list}>
       {mark && <span className={`apps-list-mark${mark.slides ? ' slides' : ''}`} style={{ transform: `translateY(${mark.y}px)`, height: mark.h }} />}
       {view.apps.map((a) => (
-        <AppRow key={a.id} app={a} share={a.ms / view.total_ms} detail={percent(a.ms / view.total_ms)} selected={a.id === selected} onClick={() => onSelect(a.id)} />
+        <AppRow key={a.id} app={a} share={a.ms / view.total_ms} selected={a.id === selected} onClick={() => onSelect(a.id)} />
       ))}
     </div>
   )
-}
-
-// "34%", "<1%" for a sliver and at most "99%" short of the whole, so a share never reads as nothing or everything.
-function percent(share: number): string {
-  return share < 0.01 ? '<1%' : `${Math.min(share < 1 ? 99 : 100, Math.round(share * 100))}%`
 }
 
 /** Time recorded each day of the week, each bar labeled; a day with time opens that day. */
@@ -86,7 +83,7 @@ function WeekBars({ view, today, onDay }: { view: AppsView; today: string; onDay
           {d.total_ms > 0 ? (
             <>
               <span>{duration(d.total_ms)}</span>
-              <span className="fill" style={{ height: `${Math.max(4, (d.total_ms / max) * 60)}px`, animationDelay: `${i * 30}ms` }} />
+              <span className="fill" style={{ height: `${Math.max(4, (d.total_ms / max) * 60)}px`, animationDelay: `${i * 15}ms` }} />
             </>
           ) : (
             <span className="none" />
@@ -98,96 +95,106 @@ function WeekBars({ view, today, onDay }: { view: AppsView; today: string; onDay
   )
 }
 
-/** The hours of the day the app was used in, on a strip from morning to evening, each labeled. */
-function HourStrip({ hours }: { hours: number[] }) {
-  const on = new Set(hours.map((h) => new Date(h).getHours()))
-  const lo = Math.min(8, ...on)
-  const hi = Math.max(17, ...on)
+/** The hours of the day the app was used in, on a strip from morning to evening; half an hour or more is the darker fill. */
+function HourStrip({ hours }: { hours: AppDetail['hours'] }) {
+  const ms = new Map(hours.map((h) => [new Date(h.start_ms).getHours(), h.ms]))
+  const lo = Math.min(8, ...ms.keys())
+  const hi = Math.max(17, ...ms.keys())
+  // A strip longer than a working day has no room for every label.
+  const every = hi - lo < 14 ? 1 : 3
   return (
-    <div className="app-strip" aria-label={`Used in the ${hoursList(hours)} ${hours.length === 1 ? 'hour' : 'hours'}`}>
+    <div className="app-strip" role="img" aria-label={`Used in the ${hoursList(hours.map((h) => h.start_ms))} ${hours.length === 1 ? 'hour' : 'hours'}`}>
       {Array.from({ length: hi - lo + 1 }, (_, i) => lo + i).map((h) => (
-        <span key={h} className={`app-strip-cell${on.has(h) ? ' on' : ''}`}>
-          <span className="app-strip-mark" />
-          {h % 12 || 12}
+        <span key={h} className="app-strip-cell" title={ms.has(h) ? duration(ms.get(h)!) : undefined}>
+          <span className={`app-strip-mark${ms.has(h) ? (ms.get(h)! >= 30 * 60_000 ? ' most' : ' some') : ''}`} />
+          <span>{h % every === 0 && (h % 12 || 12)}</span>
         </span>
       ))}
     </div>
   )
 }
 
-/** The app's time on each day of the week, each bar labeled with its day. */
+/** The app's time on each day of the week, each bar labeled with its time and day. */
 function DayStrip({ from, perDay }: { from: string; perDay: AppDetail['per_day'] }) {
   const ms = new Map(perDay.map((p) => [p.date, p.ms]))
-  const max = Math.max(1, ...perDay.map((p) => p.ms))
+  const max = Math.max(...ms.values())
   return (
     <div className="app-days">
-      {Array.from({ length: 7 }, (_, i) => addDays(from, i)).map((date) => (
-        <span key={date} className="app-day" title={ms.get(date) ? `${duration(ms.get(date)!)} on ${plainDay(date)}` : undefined}>
-          <span className="app-day-bar">
-            <span style={{ height: `${ms.get(date) ? Math.max(6, (ms.get(date)! / max) * 100) : 0}%` }} />
+      {Array.from({ length: 7 }, (_, i) => addDays(from, i)).map((date) => {
+        const spent = ms.get(date)
+        return (
+          <span key={date} className="app-day">
+            {spent !== undefined && (
+              <>
+                <span className="app-day-ms">{duration(spent)}</span>
+                <span className="app-day-bar" style={{ height: `${Math.max(4, (spent / max) * 48)}px` }} />
+              </>
+            )}
+            <span className="app-day-name">{shortDay(date).split(' ')[0]}</span>
           </span>
-          {shortDay(date).slice(0, 1)}
-        </span>
-      ))}
+        )
+      })}
     </div>
   )
 }
 
 function Detail({ id, from, days, when, live }: { id: string; from: string; days: number; when: string; live: boolean }) {
-  const { data } = useQuery({ q: 'app', id, from, days }, { live })
+  const { data, error, refetch } = useQuery({ q: 'app', id, from, days }, { live })
   const [filter, setFilter] = useState('')
   const [remove, setRemove] = useState<RemoveTarget | null>(null)
-  const d: AppDetail | null = data && data.app.id === id ? data : null
-  if (!d) return <div className="app-detail" />
-  const line =
-    days === 1
-      ? `${duration(d.app.ms)} on ${plainDay(from)}, ${d.hours.length > 4 ? `across ${d.hours.length} hours` : `in the ${hoursList(d.hours)} ${d.hours.length === 1 ? 'hour' : 'hours'}`}`
-      : `${duration(d.app.ms)} this week: ${d.per_day.map((p) => `${duration(p.ms)} on ${plainDay(p.date)}`).join(', ')}`
-  const lo = parseKey(from).getTime()
-  const hi = parseKey(addDays(from, days)).getTime()
-  const shown = filter ? d.sources.filter((s) => s.title.toLowerCase().includes(filter.toLowerCase()) || (s.url ?? '').toLowerCase().includes(filter.toLowerCase())) : d.sources
-  const kind = { page: 'Page', visit: 'Opened', window: `Window in ${d.app.name}` }
-  const sub = (s: AppDetail['sources'][number]) =>
-    days === 1 ? `${kind[s.kind]} · ${s.kind === 'visit' ? clock(s.first_ms) : span(s.first_ms, s.last_ms)}` : `${kind[s.kind]} · ${[...new Set([dateKey(new Date(s.first_ms)), dateKey(new Date(s.last_ms))])].map((k) => shortDay(k)).join(' and ')}`
+  if (!data) return <div className="app-detail">{error && <EmptyState action={<Button onClick={refetch}>Try again</Button>}>Couldn’t load this app.</EmptyState>}</div>
+  const { app, sources, browser } = data
+  const range = { from: parseKey(from).getTime(), to: parseKey(addDays(from, days)).getTime(), when }
+  const words = filter.trim().toLowerCase()
+  const shown = sources.filter((s) => s.title.toLowerCase().includes(words) || s.url?.toLowerCase().includes(words))
+  const seen = (s: Source) => {
+    if (days > 1) return [...new Set([s.first_ms, s.last_ms].map((t) => shortDay(dateKey(new Date(t)))))].join(' and ')
+    return s.kind === 'visit' ? clock(s.first_ms) : span(s.first_ms, s.last_ms)
+  }
   return (
     <div className="app-detail">
       <div className="app-head">
-        <span className="app-tile">
-          <AppIcon id={d.app.id} name={d.app.name} size={32} />
-        </span>
+        <AppIcon id={app.id} name={app.name} size={44} />
         <div className="grow">
-          <h2 className="app-name">{d.app.name}</h2>
-          <p className="app-line">{line}</p>
+          <h2 className="app-name">{app.name}</h2>
+          <p className="app-time">{duration(app.ms)}</p>
         </div>
         <IconButton
           icon="trash"
-          label={`Remove ${d.app.name} from ${when}`}
+          label={`Remove ${app.name} from ${when}`}
           onClick={() =>
             setRemove({
-              name: d.app.name,
+              name: app.name,
               when,
-              what: { kind: 'app', app_id: d.app.id, from_wall_ms: lo, to_wall_ms: hi },
-              never: { match: 'app_id', value: d.app.id, label: d.app.name, text: `Never record ${d.app.name} again` },
+              what: { kind: 'app', app_id: app.id, from_wall_ms: range.from, to_wall_ms: range.to },
+              never: { match: 'app_id', value: app.id, label: app.name, text: `Never record ${app.name} again` },
             })
           }
         />
       </div>
-      {days === 1 ? <HourStrip hours={d.hours} /> : <DayStrip from={from} perDay={d.per_day} />}
-      {d.browser && d.sources.length > 0 && (
+      {days === 1 ? <HourStrip hours={data.hours} /> : <DayStrip from={from} perDay={data.per_day} />}
+      {sources.length > 1 && (
         <label className="apps-filter">
           <Icon name="search" />
-          <input placeholder={`Search pages in ${d.app.name}`} value={filter} onChange={(e) => setFilter(e.target.value)} />
+          <input placeholder="Search" value={filter} onChange={(e) => setFilter(e.target.value)} />
         </label>
       )}
-      {d.sources.length > 0 ? (
-        <div>
-          {!d.browser && <h3 className="section-label">Windows</h3>}
+      {shown.length > 0 ? (
+        <div className="app-sources">
           {shown.map((s) => (
-            <SourceRow key={`${s.url ?? ''}|${s.title}`} s={s} date={from} sub={sub(s)} range={{ from: lo, to: hi, when }} />
+            <SourceRow
+              key={`${s.url ?? ''}|${s.title}`}
+              s={s}
+              date={from}
+              icon={s.site ? <SiteIcon site={s.site} size={24} /> : <AppIcon id={app.id} name={app.name} size={24} />}
+              title={s.label}
+              where={s.site ? `${s.site} · ${seen(s)}` : seen(s)}
+              range={range}
+            />
           ))}
         </div>
       ) : (
-        <p className="muted">{d.browser ? 'Daylens can’t see pages in this browser yet.' : 'This app had no window titles.'}</p>
+        <p className="muted">{words ? `Nothing matches “${filter.trim()}”.` : browser ? 'No pages recorded.' : 'No window titles recorded.'}</p>
       )}
       {remove && <RemoveDialog target={remove} onClose={() => setRemove(null)} />}
     </div>

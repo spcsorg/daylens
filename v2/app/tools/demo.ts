@@ -43,4 +43,4 @@ ${readFileSync(mcp, 'utf8')}
 `)
 
 const { command, args } = source()
-spawn(command, [...args, ...process.argv.slice(2)], { env, stdio: 'inherit' }).on('exit', (code) => process.exit(code ?? 1))
+spawn(command, [...args, ...process.argv.slice(2)], { env, stdio: 'inherit' }).on('exit', (code, signal) => process.exit(signal === 'SIGKILL' ? 0 : (code ?? 1)))

@@ -165,7 +165,7 @@ export function KeyForm({ onSaved, autoFocus }: { onSaved: (folded: DOMRect) => 
           <button type="button" className="link" onClick={() => void act({ a: 'open_url', url: KEYS_URL })}>
             Anthropic Console
           </button>
-          . It stays encrypted on this computer.
+          .
         </span>
       )}
     </form>
@@ -327,7 +327,7 @@ export function AiTab() {
     ) : null
 
   const shown = choice ?? p.selected
-  const option = (id: AiProvider, title: string, detail: string, props: { available: boolean; error?: boolean; arrived?: boolean; action?: ReactNode; children?: ReactNode }) => (
+  const option = (id: AiProvider, title: string, detail: string | null, props: { available: boolean; error?: boolean; arrived?: boolean; action?: ReactNode; children?: ReactNode }) => (
     <Option key={id} id={id} title={title} detail={detail} chosen={shown === id} note={note?.option === id ? note : null} onChoose={choose} {...props} />
   )
   const subscription = (id: Subscription) => {
@@ -383,7 +383,7 @@ export function AiTab() {
       : keyBroken ? 'No key saved. Nothing is sent until you add one.' : 'No key yet.')
   return (
     <div className="settings-group ai-options" role="radiogroup" aria-label="AI for summaries and Ask" ref={group}>
-      <Row label="AI for summaries and Ask" detail="Nothing is sent until you pick one." />
+      <Row label="AI for summaries and Ask" />
       {loadError && (
         <div className="ai-recheck" role="alert">
           <span>Daylens couldn’t check your AI options. {loadError}</span>
@@ -439,7 +439,7 @@ export function AiTab() {
           )
         ),
       })}
-      {option('none', 'No AI', 'Hours show only what Daylens recorded.', { available: true })}
+      {option('none', 'No AI', null, { available: true })}
     </div>
   )
 }
@@ -448,7 +448,7 @@ export function AiTab() {
 function Option({ id, title, detail, chosen, available, error = false, arrived = false, action, note, onChoose, children }: {
   id: AiProvider
   title: string
-  detail: string
+  detail: string | null
   chosen: boolean
   available: boolean
   error?: boolean
@@ -468,16 +468,18 @@ function Option({ id, title, detail, chosen, available, error = false, arrived =
           id={`${ids}radio`}
           checked={chosen}
           disabled={!available && !chosen}
-          aria-describedby={note ? `${ids}detail ${ids}note` : `${ids}detail`}
+          aria-describedby={[detail && `${ids}detail`, note && `${ids}note`].filter(Boolean).join(' ') || undefined}
           onChange={() => onChoose(id)}
         />
         <span className="settings-row-text">
           <label className="settings-row-label" htmlFor={`${ids}radio`}>
             {title}
           </label>
-          <span id={`${ids}detail`} className={error ? 'settings-row-detail error' : 'settings-row-detail'}>
-            {detail}
-          </span>
+          {detail && (
+            <span id={`${ids}detail`} className={error ? 'settings-row-detail error' : 'settings-row-detail'}>
+              {detail}
+            </span>
+          )}
         </span>
         {action}
       </div>

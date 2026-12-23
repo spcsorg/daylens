@@ -445,7 +445,7 @@ test('a day known only from history is marked in the calendar, shows in the week
   const week = today.week(view, '2026-10-12').days.find((d) => d.date === '2026-10-16')!
   assert.deepEqual(week, { date: '2026-10-16', total_ms: 0, blocks: [{ start_ms: NOON + 8 * HOUR, title: 'Google Chrome', ms: 0, written: false, call: false }] })
   const month = today.month(view, '2026-10')
-  assert.deepEqual(month.days.find((d) => d.date === '2026-10-16'), { date: '2026-10-16', total_ms: 0, pieces: [{ title: 'Google Chrome', ms: 0, start_ms: NOON + 8 * HOUR }] })
+  assert.deepEqual(month.days.find((d) => d.date === '2026-10-16'), { date: '2026-10-16', total_ms: 0, pieces: [{ title: 'Google Chrome', ms: 0, start_ms: NOON + 8 * HOUR }], apps: [] })
   assert.equal(month.total_ms, 0)
   db.close()
   hist.close()

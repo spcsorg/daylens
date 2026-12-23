@@ -2,11 +2,13 @@
 // logs in, updates, uninstalls and installs again. It changes this computer, so it runs only on a disposable one that names the
 // installers. The release can't be attached to as a test build is, so its window is driven over the DevTools port.
 import { chromium, expect, test, type Browser, type Page, type TestInfo } from '@playwright/test'
+import Database from 'better-sqlite3'
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { createReadStream, existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import path from 'node:path'
+import { DB_FILE } from '../capture/store.ts'
 import { screen, shows } from './daylens.ts'
 
 const { DAYLENS_INSTALLER: INSTALLER, DAYLENS_NEXT_INSTALLER: NEXT } = process.env
@@ -124,7 +126,7 @@ test('onboarding, a first hour, an edit, Ask and Search', async ({}, info) => {
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
   const main = page.getByRole('main')
-  await shows(main, ['Your day so far', 'Hourly summaries and Ask Daylens'])
+  await shows(main, ['Your day so far', 'Summaries and Chat'])
   await page.screenshot({ path: info.outputPath('onboarding.png') })
   await main.getByRole('button', { name: 'Open Today', exact: true }).click()
   await screen(page, 'Today')
@@ -132,24 +134,26 @@ test('onboarding, a first hour, an edit, Ask and Search', async ({}, info) => {
 
   const other = spawn('powershell.exe', [...PS, 'window', TITLE], { stdio: 'ignore' })
   try {
-    const hour = main.locator('.hour-item').last()
-    await expect(hour).toContainText('PowerShell', { timeout: 60_000 })
+    const session = main.locator('.session').last()
+    await expect(session).toContainText('PowerShell', { timeout: 60_000 })
     // Long enough in front to show as time.
     await page.waitForTimeout(65_000)
     await page.screenshot({ path: info.outputPath('first-hour.png') })
-    await hour.locator('.hour').click()
-    await shows(main.locator('.hour-sheet'), [TITLE])
-    await page.screenshot({ path: info.outputPath('hour-open.png') })
+    await session.click()
+    await shows(page.locator('.session-card'), [TITLE])
+    await page.screenshot({ path: info.outputPath('session-open.png') })
   } finally {
     spawnSync('taskkill', ['/pid', String(other.pid), '/t', '/f'])
   }
 
-  const sheet = main.locator('.hour-sheet')
-  await sheet.getByRole('button', { name: 'Edit', exact: true }).click()
-  await sheet.getByLabel('What were you doing?').fill('Wrote up the menu tasting')
-  await sheet.getByRole('button', { name: 'Save', exact: true }).click()
-  await shows(sheet, ['Wrote up the menu tasting', 'Edited'])
-  await page.screenshot({ path: info.outputPath('hour-edited.png') })
+  const card = page.locator('.session-card')
+  await card.getByRole('button', { name: 'Edit', exact: true }).click()
+  await card.getByLabel('What were you doing?').fill('Wrote up the menu tasting')
+  await card.getByRole('button', { name: 'Save', exact: true }).click()
+  await shows(card, ['Wrote up the menu tasting', 'Undo edit'])
+  await page.screenshot({ path: info.outputPath('session-edited.png') })
+  await page.keyboard.press('Escape')
+  await expect(card).toHaveCount(0)
 
   await screen(page, 'Chat')
   await shows(main, ['Choose an AI', 'Claude Code', 'Codex'])
@@ -166,7 +170,7 @@ test('onboarding, a first hour, an edit, Ask and Search', async ({}, info) => {
   await page.keyboard.press('Escape')
 
   await screen(page, 'Settings')
-  await shows(main, ['Also in the tray.'])
+  await shows(main, ['Browser history'])
   await main.getByRole('tab', { name: 'General', exact: true }).click()
   const atLogin = main.getByRole('switch', { name: 'Open at login' })
   await expect(atLogin).toHaveAttribute('aria-checked', 'true')
@@ -177,11 +181,20 @@ test('onboarding, a first hour, an edit, Ask and Search', async ({}, info) => {
   await expect(atLogin).toHaveAttribute('aria-checked', 'true')
   await page.screenshot({ path: info.outputPath('settings.png') })
   await main.getByRole('tab', { name: 'Recording & privacy', exact: true }).click()
-  await shows(main, ['Read from Google Chrome, Microsoft Edge and Firefox'])
+  await shows(main, ['Google Chrome, Microsoft Edge and Firefox'])
   await page.screenshot({ path: info.outputPath('settings-recording.png') })
   for (const b of BROWSERS) spawnSync('taskkill', ['/im', path.basename(b.exe), '/t', '/f'])
   expect(errors).toEqual([])
+  const quitAt = Date.now()
   await quit(info)
+  const db = new Database(path.join(DATA, DB_FILE), { readonly: true, fileMustExist: true })
+  try {
+    const run = db.prepare('SELECT ended_wall_ms, end_reason FROM capture_runs ORDER BY id DESC LIMIT 1').get() as { ended_wall_ms: number; end_reason: string }
+    expect(run.end_reason).toBe('service_stopped')
+    expect(run.ended_wall_ms).toBeGreaterThanOrEqual(quitAt)
+  } finally {
+    db.close()
+  }
 })
 
 test('it opens again on the same day, and closing the window leaves it recording', async ({}, info) => {

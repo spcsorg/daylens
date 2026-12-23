@@ -167,7 +167,13 @@ function Shell() {
 
   const go = (s: Screen) => {
     if (s === 'today') setTodayNav({ date: dateKey(new Date()), scope: 'day', openHour: null })
+    setAskDraft(null)
     setScreen(s)
+  }
+
+  const askInChat = (text: string) => {
+    setAskDraft({ text, n: Date.now() })
+    setScreen('chat')
   }
 
   const openHour = (start: number) => {
@@ -244,12 +250,12 @@ function Shell() {
       <Topbar collapsed={railCollapsed} onToggle={() => collapseRail(!railCollapsed)} onSearch={() => setSearch(true)} slot={setNavSlot} />
       <TopbarSlot value={navSlot}>
         <div className="shell-body">
-          <Sidebar screen={screen} onScreen={go} paused={!!rec?.pause} />
+          <Sidebar screen={screen} onScreen={go} paused={!!rec?.pause} collapsed={railCollapsed} />
           <div className="sheet">
             <main className="main">
-              {screen === 'today' && <Today nav={todayNav} setNav={setTodayNav} shell={shell} rec={rec} onMark={onMark} />}
+              {screen === 'today' && <Today nav={todayNav} setNav={setTodayNav} shell={shell} rec={rec} onAsk={askInChat} onMark={onMark} />}
               {screen === 'apps' && <Apps nav={appsNav} setNav={setAppsNav} firstDay={rec?.first_day ?? null} onMark={onMark} />}
-              {screen === 'chat' && <Chat onOpenHour={openHour} draft={askDraft} onMark={onMark} />}
+              {screen === 'chat' && <Chat draft={askDraft} onMark={onMark} />}
               {screen === 'settings' && <Settings shell={shell} rec={rec} />}
             </main>
           </div>

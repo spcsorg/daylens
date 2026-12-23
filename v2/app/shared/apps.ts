@@ -13,9 +13,10 @@ export interface AppsView {
 
 export interface AppDetail {
   app: AppTime
-  hours: number[]
+  hours: { start_ms: number; ms: number }[]
   per_day: { date: string; ms: number }[]
-  sources: Source[]
+  /** `label` is the title without its site's or app's own name. */
+  sources: (Source & { label: string })[]
   browser: boolean
 }
 
