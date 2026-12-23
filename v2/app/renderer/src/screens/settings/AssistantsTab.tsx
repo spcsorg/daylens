@@ -105,9 +105,9 @@ export function AssistantsTab() {
   return (
     <>
       <div className="settings-group">
-        <Row label="What assistants keep" detail="An assistant reads your days through a server on this computer. What it reads can go to its own AI service, under its own terms, and Daylens can’t take it back." />
+        <Row label="What assistants read" detail="Can go to the assistant’s own AI service. Daylens can’t take it back." />
         {listError && <Row label="Assistant apps couldn’t be listed" detail={listError} />}
-        {apps?.length === 0 && <Row label="No assistant apps found" detail="Claude, Claude Code, Codex, Cursor, VS Code, Windsurf and Gemini CLI connect here once installed." />}
+        {apps?.length === 0 && <Row label="No assistant apps found" />}
         {apps?.map((app) => (
           <div className="settings-row" key={app.id}>
             <AppIcon id={ICONS[app.id] ?? null} name={app.name} size={28} />
@@ -122,10 +122,10 @@ export function AssistantsTab() {
             )}
           </div>
         ))}
-        <Row label="Another app" detail="Copy the setup and paste it into the app’s MCP settings.">
+        <Row label="Another app">
           <CopyButton copy={copy}>Copy setup</CopyButton>
         </Row>
-        <Row label="Daylens’s server" detail={busy ? 'Testing…' : (test ?? 'Test starts it the way an assistant does.')}>
+        <Row label="Daylens’s server" detail={busy ? 'Testing…' : (test ?? undefined)}>
           <Button onClick={() => void runTest()} loading={busy}>
             Test
           </Button>

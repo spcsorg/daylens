@@ -124,7 +124,7 @@ test('onboarding, a first hour, an edit, Ask and Search', async ({}, info) => {
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
   const main = page.getByRole('main')
-  await shows(main, ['Your day so far', 'Hourly summaries and Ask Daylens'])
+  await shows(main, ['Your day so far', 'Summaries and Chat'])
   await page.screenshot({ path: info.outputPath('onboarding.png') })
   await main.getByRole('button', { name: 'Open Today', exact: true }).click()
   await screen(page, 'Today')
@@ -174,7 +174,7 @@ test('onboarding, a first hour, an edit, Ask and Search', async ({}, info) => {
   await page.keyboard.press('Escape')
 
   await screen(page, 'Settings')
-  await shows(main, ['Also in the tray.'])
+  await shows(main, ['Browser history'])
   await main.getByRole('tab', { name: 'General', exact: true }).click()
   const atLogin = main.getByRole('switch', { name: 'Open at login' })
   await expect(atLogin).toHaveAttribute('aria-checked', 'true')
@@ -185,7 +185,7 @@ test('onboarding, a first hour, an edit, Ask and Search', async ({}, info) => {
   await expect(atLogin).toHaveAttribute('aria-checked', 'true')
   await page.screenshot({ path: info.outputPath('settings.png') })
   await main.getByRole('tab', { name: 'Recording & privacy', exact: true }).click()
-  await shows(main, ['Read from Google Chrome, Microsoft Edge and Firefox'])
+  await shows(main, ['Google Chrome, Microsoft Edge and Firefox'])
   await page.screenshot({ path: info.outputPath('settings-recording.png') })
   for (const b of BROWSERS) spawnSync('taskkill', ['/im', path.basename(b.exe), '/t', '/f'])
   expect(errors).toEqual([])
