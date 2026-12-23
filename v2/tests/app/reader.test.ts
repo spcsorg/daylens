@@ -661,6 +661,24 @@ test('a Windows browser whose pages could not be timed shows in Apps the pages i
   r.close()
 })
 
+test('a page whose title only changed its unread count is one page in Apps', async () => {
+  resetSeq()
+  const r = rig()
+  const chrome = app('com.google.Chrome', { name: 'Chrome' })
+  const visit = (m: number, url: string, title: string) => r.store.insertObservation({ ...page(T0 + 9 * HOUR + m * MIN, url, title), source: 'browser_history', kind: 'visit' })
+  visit(1, 'https://mail.example.com/inbox', '(1) Inbox - Mail')
+  visit(5, 'https://mail.example.com/inbox', '(2) Inbox - Mail')
+  visit(8, 'https://mail.example.com/sent', 'Sent - Mail')
+  r.clock.t = work(r, T0 + 9 * HOUR, [[chrome, '', 20]]) + MIN
+  r.storage.start()
+  await r.storage.derivationSettled()
+  const { reader, db } = readOnly(r)
+  const detail = apps.app(reader, 'com.google.Chrome', DAY, 1)!
+  assert.deepEqual(detail.sources.map((s) => s.label).sort(), ['Inbox - Mail', 'Sent - Mail'])
+  db.close()
+  r.close()
+})
+
 test('an app’s hours say how long it was used in each', async () => {
   resetSeq()
   const r = rig()
