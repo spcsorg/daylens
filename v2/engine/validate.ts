@@ -237,7 +237,7 @@ export function validateHour(raw: string, packet: Packet, refs: Record<string, R
  * writes ("16:05", "09:20"), means one minute. A bare time takes the AM or PM written after it in the same sentence, as a
  * list shares one ("4:21, 4:30 and 4:39 PM"); with none it can mean either.
  */
-function clocks(text: string): [RegExpExecArray, number[]][] {
+export function clocks(text: string): [RegExpExecArray, number[]][] {
   const all = [...text.matchAll(CLOCK)] as RegExpExecArray[]
   return all.map((m, k) => {
     const h = Number(m[4])

@@ -49,7 +49,7 @@ export function SessionDay({ nav, setNav, onAsk, onMark, notice }: { nav: TodayN
 
 function SessionRow({ s, onOpen }: { s: SessionView; onOpen: () => void }) {
   return (
-    <button type="button" className="session" data-hour={s.start_ms} data-current={s.current || undefined} data-project={s.work[0]?.color ?? 0} onClick={onOpen}>
+    <button type="button" className="session" data-hour={s.start_ms} data-current={s.current || undefined} data-untimed={s.ms === null || undefined} data-project={s.work[0]?.color ?? 0} onClick={onOpen}>
       {s.places[0] && <PlaceIcon place={s.places[0]} size={36} />}
       <span className="session-text">
         <span className="session-line">
@@ -91,6 +91,7 @@ function Ribbon({ day, onOpen }: { day: DaySessions; onOpen: (s: SessionView) =>
         {day.sessions.map((s) => (
           <span
             key={s.start_ms}
+            data-untimed={s.ms === null || undefined}
             data-project={s.work[0]?.color ?? 0}
             style={{ left: at(hourOf(s.start_ms, start)), right: `calc(100% - ${at(hourOf(s.end_ms, start))})` } as CSSProperties}
             onClick={() => onOpen(s)}
