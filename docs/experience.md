@@ -51,20 +51,22 @@ There is no permanent "Recording" indicator. Recording status appears in the app
 
 ## Today
 
-Today is home.
+Today is home. Enterprise's Today and week still read by the hour, for its timesheets; everything here about sessions is the personal app.
 
-- **Order.** Hours run from the start of the day down to now, like a calendar. Today opens scrolled to the current hour.
-- **An hour, closed.** A title that names the work, one or two lines of summary, and the icons of the apps involved. Clicking anywhere on the row opens it.
-- **An hour, open.** What happened, the outcome (only when proven), and the sources. Each source opens the page, file or window it refers to. A page known from browser history is listed once by its title and site, however many addresses showed it. A file or window opens the file it showed, in the app that showed it, when that app reported one and the file is still there; otherwise its app opens and a toast says why, as for any row that opens a window. Sometimes there is a suggestion with a short checklist; most hours have none. Edit lives inside the open hour.
-- **Facts first.** Before AI has written an hour, it shows recorded facts: apps, durations, window and page titles. Its title is its three longest apps and its summary its two longest window or page titles. The written version replaces it when ready. The current hour is always facts, updating live.
-- **Fixing an hour.** "What were you doing?" takes a few words. The recorded facts for that hour are shown underneath. Saving replaces the title and summary everywhere: Today, Search, Ask, assistants and day files. A small "Edited" mark appears beside the title. Undo is available for a few seconds after saving and from the hour afterwards.
-  The editor has a short title and an optional note; leaving the note blank clears the old summary. Edited hours show your words and their recorded sources, without the old generated detail. Undo restores the two fields from that edit together and leaves later assistant corrections alone.
-  Ask keeps the questions already asked, but replaces their old answers with an invitation to ask again after a correction. An answer still arriving cannot replace that notice. Trying again reads the corrected record.
-- **Removing a source.** Removes every record of that page or file for that day and rewrites the hour from what is left. Optionally, never record that site again.
-- **Gaps.** Time with nothing recorded says why: asleep, idle, locked, paused, excluded, or permission lost. Consecutive empty hours with the same reason are one quiet row with their range ("1–9 AM · Daylens wasn’t running"), as a calendar shows one long event once. An hour counts as empty when nothing was in front, no page was opened and the person sent no agent anything, even if an agent worked through it or a summary was saved for it; an hour the person edited stays. The week, the month, Search, Ask and assistants leave the same hours out. There is nothing to open in a gap.
-- **Browser time Daylens could not read.** Unknown browser time may be private browsing, so Daylens never presses for it. Spans under 15 minutes are simply shown as browser time. For a longer span that nothing else explains, the open hour offers "What were you doing in Chrome from 2:00 to 2:20?" with a one-tap "Leave it" that never asks about that span again. Nothing is shown as a notification or on the closed hour. An answer works like a correction. The same place offers the browser extension.
+- **A session.** Work is listed the way it happened, in sessions with their own start and end ("8:30 AM – 11:15 AM · 2h 45m"), never by clock hour. A session ends when nothing was in front for 15 minutes (30 before more of the same project), or when the work turned to another project for 15 minutes or more. A few minutes on something else stay inside it, and so does up to half an hour on no project when the same work goes on after it. A moment under two minutes on its own isn't listed.
+- **The day.** Its date, its total, and a line of the whole day with a bar per session, from 8 AM to 6 PM and further when there was work outside that. Under it, one card per session, first to last, in the colour of the work it was mostly for: its title, its time, a line or two on it, what it was for, and the icons of the apps and sites involved. The session going on now says Now.
+- **What it was for.** A project, found from the folder an editor or agent session was in, or a kind of work: documents, meetings, design, email and messages, AI chats, web. Each keeps one colour through the day and the week.
+- **A session, open.** The card grows out of its row to the middle of the window in under a third of a second while the page behind it dims. It shows the summary, how the time split between the work, and each window and page under the work it was for, with its time. Each one opens the page, file or window it names. A page known from browser history is listed once by its title and site, however many addresses showed it. A file or window opens the file it showed, in the app that showed it, when that app reported one and the file is still there; otherwise its app opens and a toast says why. Escape, ✕ or the page behind it closes the session back into its row, which keeps the focus. With reduced motion it only fades.
+- **Its words.** AI writes by the hour, and a session takes its title from the hour it filled most and its summary from the hours mostly spent in it, the person's own words first. Until then its title is the page or window it was mostly spent in.
+- **Editing.** Edit, in the open session, changes its title and note. They replace the old ones everywhere: Today, Search, Chat, assistants and day files. Undo is offered for a few seconds after saving, and stays in the open session.
+  The editor has a short title and an optional note; leaving the note blank clears the old summary. Undo restores the two fields from that edit together and leaves later assistant corrections alone.
+  Chat keeps the questions already asked, but replaces their old answers with an invitation to ask again after a correction. An answer still arriving cannot replace that notice. Trying again reads the corrected record.
+- **Ask about this.** Takes the session's time to Chat as a question ready to finish or send.
+- **Removing a source.** Removes every record of that page or file for that day and rewrites the words from what is left. Optionally, never record that site again.
+- **Nothing recorded.** Time with nothing in front is left empty: no rows, blocks or labels for it. An agent working while nobody was there isn't a session. The week, the month, Search, Chat and assistants leave the same time out.
+- **Browser time Daylens could not read.** Unknown browser time may be private browsing, so Daylens never presses for it. Spans under 15 minutes are simply shown as browser time. For a longer span that nothing else explains, the open session offers "What were you doing in Chrome from 2:00 to 2:20?" with a one-tap "Leave it" that never asks about that span again. Nothing is shown as a notification or on the closed session. An answer works like a correction. The same place offers the browser extension.
 - **Day one.** No empty states and no "come back tomorrow". Earlier today is filled in automatically from browser history and anything else already allowed.
-- **Hours from browser history.** An hour Daylens didn't record but a browser's history covers is titled by the pages opened, like a facts hour. The line under it says where they came from once, with the browser's icon in it: "Opened in Chrome · from browser history". History has visits, not time, so the hour shows no durations. Opening it lists the pages with the time each was opened.
+- **From browser history.** Pages opened while Daylens wasn't running are a session of their own, titled by the pages. History has visits, not time, so it shows when it started and ended but no length, and its pages show none.
 - **Other days.** Previous and next buttons and a calendar picker. Days with records are marked.
 - **Day, week, month.** One control at the top switches Today between the day, its week and its month.
 
@@ -72,22 +74,22 @@ Today is home.
 
 The week and the month are the same calendar, stepped back.
 
-- **Week.** Seven days side by side, hours running down like a calendar week. Each hour is a block titled by its work. Clicking a block opens that hour. The week's total beside its title is the day totals added up, so it always matches the days shown.
+- **Week.** Seven days side by side, hours running down. Each session is a block as tall as it was long, in the colour of its work, with its title and, where there's room, its length. The time each piece of work took across the week is above the calendar in the same colours, and the week's total beside its title. Clicking a block opens its session over the week. Time with nothing recorded is left empty.
 - **Month.** Each recorded day is a folder: its date and recorded time on the front (the date alone when only browser history knows the day), and its three longest pieces of work as cards inside, so a day can be looked into without opening it, as the macOS Dock fans a stack. Resting the pointer on a folder for about three quarters of a second, a click, or keyboard focus fans the cards out; the card under the pointer or focus lifts to the front, and clicking it opens that hour. Clicking a folder already open opens its day. Moving away folds the cards back after a moment, and Escape folds them at once while the folder has keyboard focus. Days with nothing recorded are a plain date.
 - **Time by app.** Under the month's folders, a row of tiles, each as wide as its app's share of the month; apps too small for a tile of their own share the last one, "+3". Below it are a bar for each day and a list of the ten apps used most. Pointing at an app picks out its share of every day, and pointing at a day shows its time. Choosing an app opens it in place: each bar fills to that app's share of the day, and the list becomes what the time went on, a browser's sites or any other app's windows. Choosing it again, its ✕ or Escape goes back. Clicking a day's bar opens that day. The section keeps its height throughout, in a narrow window the list sits under the bars, and a month with nothing recorded leaves the section out. The system's own processes, like the login window or the Start menu, are never an app.
-- **Facts first.** Hours AI has not written yet show their facts, as on Today. A week or month never waits on AI.
-- **Time per piece of work.** Each view shows how long each piece of work took across that week or month, labeled, so it can be compared with how long it felt. Enterprise's week gathers its written hours by title, longest first, each with a bar; grouping by client and project follows once the desktop reads the firm's assignments.
+- **Facts first.** A session AI has not written about yet is titled by the page or window it was mostly spent in, as on Today. A week or month never waits on AI.
+- **Time per piece of work.** The week shows how long each piece of work took, labeled, so it can be compared with how long it felt. Enterprise's week gathers its written hours by title, longest first, each with a bar; grouping by client and project follows once the desktop reads the firm's assignments.
 
 ## Search
 
 Search finds anything you saw, across every day.
 
 - **A floating layer.** It opens over whatever screen is showing, under a darker scrim that softens the page, as a solid panel with a deep shadow so it is plainly above everything. The field is focused and results sit right under it. Escape or a click outside closes it and puts focus back where it was.
-- **Before you type.** Recent: the last three pages and windows before your most recent break (half an hour or more with nothing in front, looking back a week), never the one in front now or a window that says only its app's name, each opening directly, the way Raycast and Linear show recents. With nothing recorded yet, one line says what Search finds.
+- **Before you type.** Recent: the last three pages and windows before your most recent break (half an hour or more with nothing in front, looking back a week), never the one in front now or a window that says only its app's name, each opening directly, the way Raycast and Linear show recents.
 - **Keyboard.** Up and down move the selection, which scrolls into view; Enter opens it. A quiet line at the foot of the panel says so (↑ ↓ to move, ↵ to open, esc to close), since the keyboard is the way in.
 - **Typing.** Results update as you type. While the next ones load, the last ones stay in place and dim, and can't be opened, so the panel never blanks or jumps.
 - **Motion.** The panel rises in; one highlight slides between rows; rows arrive in a quick cascade; closing fades out.
-- **Nothing found.** Says what was searched and suggests fewer words or a site or app name.
+- **Nothing found.** Says what was searched.
 - Searches page titles and addresses, file names, window titles, and hour text.
 - Results show the actual page, file or window first, with the app icon and when you saw it, and open directly. The hour each result belongs to is shown under it.
 - Works without AI.
@@ -200,18 +202,18 @@ Onboarding is where Daylens wins or loses a user. It must feel effortless and po
 - No icon or menu repeated on every row when one place will do.
 - Say where you are once.
 - Don't repeat a fact already on screen.
-- No instructions explaining how to use the screen.
+- No lines explaining how the app or a control works. A setting is its name and its state. What leaves the computer is still said where a person decides it, in one short line.
 - Errors say what happened and what to do next.
 - Destructive actions confirm in one line.
 - Corrections, edits and successes are quiet; red is reserved for destructive actions and real errors.
-- Amber means now and progress: the current hour, focus, the onboarding progress bar, the caret of an hour being written. Paused is a quiet grey, never amber.
+- Amber means now and progress: the current session, focus, the onboarding progress bar, the caret of an hour being written. Paused is a quiet grey, never amber.
 - Each object icon has one solid piece (the clock's hands, the bin's lid, the sliders' knobs); action icons stay line. The sidebar shows the screen you're on with its filled icon.
 - Buttons darken on hover, darken further and sink slightly when pressed, and show a spinner in place of the label while they work, at the same width. A disabled main button keeps its fill and dims its label, so it doesn't jump when it enables.
 - The Return hint is printed only on onboarding's main button, where Return advances every step. Nowhere else prints a shortcut.
 - Floating layers (Search, dialogs) sit on a scrim that dims and slightly blurs the page; menus and popovers get a shadow with a hairline ring instead of a border.
 - A title that doesn't fit fades out over its last few letters instead of ending in "…". Text that fits is never faded.
 - When something succeeds, its button pulses (a small swell and a ring that fades) instead of swapping its label for "Copied" or "Saved". A Copy button also turns its icon into a check for a moment (a crossfade with a little scale and blur, the check drawing itself as it comes in), and screen readers hear "Copied".
-- A toast with Undo rises from the row it changed (the hour just edited, the password managers row) and settles at the bottom of the window in 250ms, with no overshoot. Only its entrance moves. With reduced motion it fades in where it settles.
+- A toast with Undo rises from the row it changed (the session just edited, the password managers row) and settles at the bottom of the window in 250ms, with no overshoot. Only its entrance moves. With reduced motion it fades in where it settles.
 - Saving an Anthropic key folds it into four dots where it was typed: the dots between the first two and last two blur out from the centre, the last two slide in, and the line under the field closes, all within 400ms, before what the key was for goes ahead. With reduced motion the four dots replace the key at once. The saved key always shows as those four dots.
 - An app this computer has no icon for (it isn't installed here, or the record came from another computer) is drawn as its initial on a tile, never an empty square. Daylens always draws its own icon.
 - A site is drawn with its own icon, copied from the browsers on this computer and saved with the record; Daylens never asks the internet for one. Part of a site with no icon of its own takes the site's, and a site with none gets its initial. When the last page of a site is deleted or passes retention, its icon goes too. Linux and Enterprise on Windows read no browser files, so sites there show initials.
