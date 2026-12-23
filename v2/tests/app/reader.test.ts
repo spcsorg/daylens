@@ -754,6 +754,15 @@ async function morning(steps: [who: ReturnType<typeof app>, title: string, mins:
 const chrome = app('com.google.Chrome', { name: 'Google Chrome' })
 const shownMins = (xs: { name: string; ms: number }[]) => xs.map((x) => [x.name, Math.round(x.ms / MIN)])
 
+test('Apps keeps both links when two documents have the same title', async () => {
+  const first = 'https://docs.google.com/document/d/1/edit'
+  const second = 'https://docs.google.com/document/d/2/edit'
+  const m = await morning([[chrome, 'Untitled document', 8, first], [chrome, 'Untitled document', 4, second]])
+  const docs = apps.place(m.reader, 'google docs', DAY, 1)!
+  m.close()
+  assert.deepEqual(docs.sources.map((s) => s.url), [first, second])
+})
+
 test('two sites are one only when they are known as one, not when their names look the same', async () => {
   const m = await morning([
     [chrome, 'Rates', 9, 'https://bk.rw/rates'], [chrome, 'Menu', 8, 'https://bk.com/menu'],

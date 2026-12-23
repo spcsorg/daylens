@@ -3,7 +3,7 @@ import { KNOWN_BROWSER_APP_IDS, KNOWN_BROWSER_EXES } from '../../capture/default
 import { basename } from '../../capture/normalize.ts'
 import { matchesSite } from '../../storage/rules.ts'
 import type { AppDetail, AppsQuery, AppsView, Labelled, PlaceDetail, PlacesView } from '../shared/apps.ts'
-import { OTHER_PAGES, siteKey } from '../shared/sites.ts'
+import { OTHER_PAGES } from '../shared/sites.ts'
 import type { Source } from '../shared/types.ts'
 import { length, placesOf, placing } from './places.ts'
 import { label } from './sessions.ts'
@@ -39,12 +39,12 @@ export function placesView(r: Reader, from: string, days: number): PlacesView {
   return { ...overview(r, from, days, spans), places: placesOf(spans) }
 }
 
-/** One row per page as a person reads it: titles that differ only in what label() drops, such as an unread count, are one page. */
+/** One row per address and visible title: titles that differ only in what label() drops, such as an unread count, are one page. */
 function pages(sources: Source[]): Labelled[] {
   const by = new Map<string, Labelled>()
   for (const s of sources) {
     const name = label({ title: s.title, site: s.site, app_name: s.app.name, url: s.url })
-    const key = s.site ? `${siteKey(s)}\u0000${name}` : `${s.url ?? ''}\u0000${s.title}`
+    const key = s.site ? `${s.url}\u0000${name}` : `${s.url ?? ''}\u0000${s.title}`
     const same = by.get(key)
     if (same) Object.assign(same, { ms: same.ms + s.ms, first_ms: Math.min(same.first_ms, s.first_ms), last_ms: Math.max(same.last_ms, s.last_ms) })
     else by.set(key, { ...s, label: name })
