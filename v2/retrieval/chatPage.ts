@@ -100,7 +100,11 @@ function leaveOut(spans: readonly Span[], v: { apps?: unknown; sites?: unknown }
       for (const x of found) (out.add(x), without.add(called(x)))
     }
   }
-  drop(v?.sites, plainSite, (s) => onSite(spans, s), (x) => siteTitle(x.site!))
+  // YouTube goes with all its addresses, but Google leaves Gmail and Docs, which people know as things of their own.
+  drop(v?.sites, plainSite, (s) => {
+    const exact = spans.some((x) => x.site === s)
+    return spans.filter((x) => isSite(x, s) && (!exact || [siteTitle(s), x.site].includes(siteTitle(x.site!))))
+  }, (x) => siteTitle(x.site!))
   drop(v?.apps, plainApp, (a) => spans.filter((x) => isApp(x, a)), (x) => x.app_name)
   return { spans: spans.filter((x) => !out.has(x)), without: [...without], out }
 }
@@ -186,11 +190,13 @@ export function pageOf(args: Record<string, unknown>, sr: ScreenReader, until: n
     }
     const as = b.as === 'pie' ? 'pie' : 'bars'
     const most = Math.min(Number.isInteger(b.top) ? Math.max(b.top as number, 1) : TOP, as === 'pie' ? MOST_SLICES : 30)
-    const all = (show === 'apps' ? sum(about, byWhere) : show === 'sites' ? sum(about, bySite) : things(sr, about).map((t) => ({ name: t.title, app_id: t.site ? null : t.app_id, site: t.site, ms: t.ms }))).filter((r) => r.ms >= MINUTE)
-    if (all.length === 0) throw new ToolInputError(`there are no ${show} to show in that time`)
-    const left = all.slice(most)
+    const all = (show === 'apps' ? sum(about, byWhere) : show === 'sites' ? sum(about, bySite) : things(sr, about).map((t) => ({ name: t.title, app_id: t.site ? null : t.app_id, site: t.site, ms: t.ms })))
+    const shown = all.filter((r) => r.ms >= MINUTE).slice(0, most)
+    if (shown.length === 0) throw new ToolInputError(`there are no ${show} to show in that time`)
+    // What was too short for a row still counts, so a pie adds up to the time it is of.
+    const left = all.slice(shown.length)
     const kind = { apps: 'Apps and sites', sites: 'Sites', things: 'Pages, files and windows' }[show]
-    return { show: 'rows', title: heading ?? (named ? `${kind} in ${named}` : kind), as, rows: all.slice(0, most), rest: left.length > 0 ? { count: left.length, ms: left.reduce((n, r) => n + r.ms, 0) } : null }
+    return { show: 'rows', title: heading ?? (named ? `${kind} in ${named}` : kind), as, rows: shown, rest: left.length > 0 ? { count: left.length, ms: left.reduce((n, r) => n + r.ms, 0) } : null }
   }
 
   const grouped = (v: unknown, as: unknown, heading: string): PageBlock => {
@@ -233,11 +239,13 @@ function told({ page, missing }: { page: PageView; missing: string[] }): object 
     if (b.show === 'rows') return { title: b.title, rows: b.rows.map((r) => [r.name, hm(r.ms)]), ...(b.rest && { others: b.rest.count, others_time: hm(b.rest.ms) }) }
     if (b.show === 'groups') {
       const total = b.groups.reduce((n, g) => n + g.ms, 0)
-      return { title: b.title, groups: b.groups.map((g) => [g.name, hm(g.ms), `${Math.round((g.ms / total) * 100)}%`]) }
+      const { over } = b
+      const most = (i: number) => over!.columns.reduce((x, c) => (c.ms[i]! > x.ms[i]! ? c : x))
+      return { title: b.title, as: b.as, groups: b.groups.map((g, i) => [g.name, hm(g.ms), `${Math.round((g.ms / total) * 100)}%`, ...(over ? [`most in the ${over.unit} of ${most(i).from}, ${hm(most(i).ms[i]!)}`] : [])]) }
     }
     if (b.show === 'over_time') {
       const most = b.columns.reduce((x, c) => ((c.part ?? c.ms) > (x.part ?? x.ms) ? c : x))
-      return { title: b.title, each: b.unit, most: [most.from, hm(most.part ?? most.ms)] }
+      return { title: b.title, as: b.as, each: b.unit, most: [most.from, hm(most.part ?? most.ms)] }
     }
     return { title: b.title }
   })
