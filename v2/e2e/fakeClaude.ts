@@ -26,7 +26,7 @@ lines.on('line', async (l) => {
   send({ type: 'system', subtype: 'init', tools: ['mcp__daylens__get_day'] })
   const asked = m.message.content
   if (asked.includes('limit?')) {
-    send({ type: 'rate_limit_event', rate_limit_info: { status: 'rejected', resetsAt: Math.round(Date.now() / 1000) + 3600 } })
+    send({ type: 'rate_limit_event', rate_limit_info: { status: 'rejected', resetsAt: Date.parse(/It is \\w+ (\\S+)\\./.exec(asked)[1]) / 1000 + 3600 } })
     return send({ type: 'result', subtype: 'success', is_error: true, result: 'You’ve hit your limit' })
   }
   if (asked.includes('slowly')) return say('You worked on the spring ')
