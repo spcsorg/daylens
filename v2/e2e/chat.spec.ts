@@ -36,7 +36,7 @@ for (const appearance of ['light', 'dark'] as const)
       await expect(d.window.getByRole('dialog', { name: 'Model' }).getByRole('radio', { name: 'Haiku 5.5' })).toBeVisible()
       await picture('chat-model')
       await d.window.keyboard.press('Escape')
-      await ask(d, 'What did I do today?')
+      await ask(d, 'What did I do\ntoday?')
       const turn = main(d).locator('.chat-turn')
       await expect(turn.locator('.chat-answer p')).toHaveText([/^Today was mostly the spring pricing memo\.$/, /^Spring pricing memo: you worked on the draft\W*1\W*$/, /^Harbor Studio invoice: you had it open\W*2\W*$/])
       // It came all at once and is already over, yet its words still take turns to appear, each point's dot with its first
