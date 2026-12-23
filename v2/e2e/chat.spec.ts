@@ -54,8 +54,13 @@ for (const appearance of ['light', 'dark'] as const)
       await screen(d.window, 'Chat')
       await expect(turn.locator('.chat-answer')).toBeVisible()
       await expect(main(d).locator('.fresh')).toHaveCount(0)
-      await turn.getByRole('button', { name: /^Worked for/ }).click()
-      await expect(turn.getByText('Looked at today')).toBeVisible()
+      await expect(turn.getByRole('button', { name: /^Worked for/ })).toHaveCount(0)
+      // The full stop sits against the number before it.
+      const gap = await turn.locator('.chat-cite').first().evaluate((cite) => {
+        const box = (n: Node) => { const r = document.createRange(); r.selectNodeContents(n); return r.getBoundingClientRect() }
+        return box(cite.parentElement!.lastElementChild!).left - box(cite).right
+      })
+      expect(Math.abs(gap)).toBeLessThan(1)
       // A conversation taller than the window scrolls by itself: the list and the composer stay where they are.
       for (const n of [2, 3, 4]) {
         await ask(d, `And again, ${n}: what did I do today?`)
@@ -143,6 +148,9 @@ test('an answer that lands while the person is on another screen puts a dot on C
     await d.window.screenshot({ path: info.outputPath('chat-ready.png'), animations: 'disabled' })
     await place.click()
     await expect(main(d).locator('.chat-answer')).toContainText('Today was mostly the spring pricing memo.')
+    // This one took a while, so what it did in that time is there to open.
+    await main(d).getByRole('button', { name: /^Worked for/ }).click()
+    await expect(main(d).getByText('Looked at today')).toBeVisible()
     await expect(place).not.toHaveAccessibleName(/answer ready/)
     expect(takeErrors(d)).toEqual([])
   } finally {
@@ -164,10 +172,7 @@ test('Report opens an email with nothing of theirs in it, and gives the address 
     await ask(d, 'What did I do today?')
     const report = main(d).getByRole('button', { name: 'Report', exact: true })
     await expect(report).toBeVisible()
-    await d.window.screenshot({ path: info.outputPath('chat-report-light.png'), animations: 'disabled' })
-    await d.window.emulateMedia({ colorScheme: 'dark' })
-    await d.window.screenshot({ path: info.outputPath('chat-report-dark.png'), animations: 'disabled' })
-    await d.window.emulateMedia({ colorScheme: null })
+    await d.window.screenshot({ path: info.outputPath('chat-report.png'), animations: 'disabled' })
     await report.click()
     await expect.poll(() => mail.evaluate((m) => m.opened)).toEqual(['mailto:hello@christian-tonny.dev?subject=An%20answer%20in%20Daylens'])
     await mail.evaluate((m) => void (m.app = ''))
@@ -188,6 +193,7 @@ test('a long list of sources shows its first three, and the rest when asked', as
     await expect(main(d).getByRole('button', { name: 'Retry', exact: true })).toBeVisible()
     const rows = main(d).getByRole('list', { name: 'Sources' }).getByRole('listitem')
     await expect(rows).toHaveCount(3)
+    expect(await main(d).locator('.chat-cite').evaluateAll((all) => all.filter((c) => c.getClientRects().length > 1).map((c) => c.textContent)), 'no number breaks across lines').toEqual([])
     await d.window.screenshot({ path: info.outputPath('chat-sources-folded.png'), animations: 'disabled' })
     const more = main(d).getByRole('button', { name: /^Show \d+ more$/ })
     const hidden = Number(/\d+/.exec((await more.textContent())!)![0])

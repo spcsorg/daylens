@@ -140,6 +140,9 @@ function Turn({ x, live, last, onOpenHour }: { x: Exchange; live: Live | undefin
   )
 }
 
+// Daylens looks things up for every answer, so one that came at once has no work to tell of.
+const WORTH_SAYING_MS = 3000
+
 /** Each lookup on a line of its own as it happens, folded into how long it took once the answer starts. */
 function Work({ x, live, writing }: { x: Exchange; live: Live | undefined; writing: boolean }) {
   const [shown, setShown] = useState(false)
@@ -155,7 +158,7 @@ function Work({ x, live, writing }: { x: Exchange; live: Live | undefined; writi
   const ms = took.current ?? x.worked_ms
   return (
     <>
-      {folded && x.state !== 'stopped' && lines.length > 0 && ms !== null && (
+      {folded && x.state !== 'stopped' && lines.length > 0 && ms !== null && ms >= WORTH_SAYING_MS && (
         <button type="button" className="chat-worked" aria-expanded={shown} onClick={() => setShown(!shown)}>
           Worked for {seconds(ms)}
           <Icon name="chevron-right" size={12} />
