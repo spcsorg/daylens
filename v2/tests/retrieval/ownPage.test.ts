@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { OwnNode } from '../../app/shared/page.ts'
 import type { Span } from '../../app/reader/queries.ts'
+import { ToolInputError } from '../../retrieval/assistantTools.ts'
 import { ownPage } from '../../retrieval/ownPage.ts'
 
 process.env.TZ = 'Etc/GMT+5'
@@ -17,7 +18,7 @@ const text = (html: string) => make(html).nodes.map(say).join('')
 test('the AI writes the page and Daylens fills in every amount', () => {
   assert.equal(text('<p>All of it: <b data-show="time"></b></p>'), 'All of it: 110m')
   assert.equal(text('<div data-each="day"><b data-show="weekday"></b> <i data-show="number"></i> <b data-show="time"></b>. </div>'), 'Wed 14 15m. Thu 15 95m. ')
-  assert.equal(text('<li data-each="app" data-top="1"><i data-show="icon"></i><b data-show="name"></b> <b data-show="time"></b> <b data-show="share"></b></li>'), '(YouTube)YouTube 60m 55%')
+  assert.equal(text('<ul><li data-each="app" data-top="1"><i data-show="icon"></i><b data-show="name"></b> <b data-show="time"></b> <b data-show="share"></b></li></ul>'), '(YouTube)YouTube 60m 55%')
   assert.equal(text('<div data-each="day"><b data-each="site"><i data-show="name"></i> <i data-show="time"></i></b>;</div>'), ';YouTube 60m;', 'one inside another')
   assert.equal(text('<p data-app="Notes"><b data-show="time"></b> on <b data-show="days"></b></p>'), '50m on 2')
   assert.equal(text('<p data-app="notes" data-site="youtube"><b data-show="time"></b></p>'), '110m')
@@ -31,13 +32,20 @@ test('each copy carries how it compares with the longest, for its size or shade'
   assert.deepEqual([thu!.class, thu!.vars], ['bar', { '--part': 1, '--weekday': 4 }])
 })
 
+test('days in a week are that week’s, and weeks in a month that month’s', () => {
+  const s = [span(at(9, 9), 10, 'Notes'), span(at(13, 9), 20, 'Notes')]
+  const of = (html: string) => ownPage({ html }, s, '2026-10-08', at(15, 0), () => []).nodes.map(say).join('')
+  assert.equal(of('<div data-each="week">[<i data-each="day"><b data-show="number"></b> <b data-show="time"></b>,</i>]</div>'), '[8 0m,9 10m,10 0m,11 0m,][12 0m,13 20m,14 0m,]')
+  assert.equal(of('<div data-each="app"><i data-each="week"><b data-show="time"></b>,</i></div>'), '10m,20m,')
+})
+
 test('nothing but plain tags gets through, and what is refused says why', () => {
-  for (const html of ['<script>1</script>', '<a href="https://example.com">x</a>', '<img src="x">', '<form></form>', '<meta http-equiv="refresh" content="0">', '<p onclick="x">a</p>', '<p style="color:red">a</p>', '<iframe></iframe>', '<svg></svg>', '<p>a', 'a</p>', '<p', '<!doctype html><p>a</p>', '<p id="x">a</p>'])
-    assert.throws(() => make(html), /html/, html)
-  for (const css of ['a{background:url(https://example.com)}', '@import "x";', 'a{}</style><script>', 'a{background:u\\72l(x)}', 'a::before{content:"3 hours"}', 'a::before{content:counter(x)}']) assert.throws(() => make('<p>a</p>', css), /css/, css)
+  for (const html of ['<script>1</script>', '<a href="https://example.com">x</a>', '<img src="x">', '<form></form>', '<meta http-equiv="refresh" content="0">', '<p onclick="x">a</p>', '<p style="color:red">a</p>', '<iframe></iframe>', '<svg></svg>', '<p>a', 'a</p>', '<p', '<!doctype html><p>a</p>', '<p id="x">a</p>', '<br data-show="time">', '<p><span><div>a</div></span></p>', '<table><tr><td>a</td></tr></table>', '<td>a</td>', '<ul>a</ul>', '<li>a</li>', '<i data-each="hour"></i>'.repeat(21)])
+    assert.throws(() => make(html), ToolInputError, html)
+  for (const css of ['a{background:url(https://example.com)}', '@import "x";', 'a{}</style><script>', 'a{background:u\\72l(x)}', 'a::before{content:"3 hours"}', 'a::before{content:counter(x)}', 'a::before{content:"" "3 hours"}', 'a::before{content/**/:"3 hours"}', 'li{list-style-type:"3 hours "}', '@property --text{syntax:""}', '@keyframes a{}', '@font-face{}']) assert.throws(() => make('<p>a</p>', css), ToolInputError, css)
   assert.throws(() => text('<p>You spent 3 hours writing</p>'), /amount/)
   assert.throws(() => text('<p>You spent <b>3</b>&nbsp;<i>hours</i></p>'), /amount/)
-  assert.doesNotThrow(() => make('<p>a</p>', 'p{justify-content:center}p::before{content:""}'))
+  assert.doesNotThrow(() => make('<p>a</p>', 'p{justify-content:center}p::before{content:""}@media (max-width:1px){}'))
   assert.throws(() => text('<p data-show="time">12</p>'), /empty/)
   assert.throws(() => text('<p data-each="minute"></p>'), /data-each must be/)
   assert.throws(() => text('<p data-app="Quill"></p>'), /Quill/)

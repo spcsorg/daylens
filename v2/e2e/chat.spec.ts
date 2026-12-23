@@ -286,6 +286,19 @@ for (const appearance of ['light', 'dark'] as const)
       const more = card.getByRole('button', { name: 'Show all of it' })
       if (await more.isVisible()) await more.click()
       await card.screenshot({ path: info.outputPath(`chat-page-own-${appearance}.png`), animations: 'disabled' })
+
+      // Saved, it is the same page.
+      const saved = path.join(d.world.root, 'saved.html')
+      await d.app.evaluate(({ dialog }, filePath) => void (dialog.showSaveDialog = (async () => ({ canceled: false, filePath })) as typeof dialog.showSaveDialog), saved)
+      await card.getByRole('button', { name: 'Save', exact: true }).click()
+      await expect.poll(() => existsSync(saved)).toBe(true)
+      const alone = d.app.context().waitForEvent('page')
+      await d.app.evaluate(({ BrowserWindow }, file) => void new BrowserWindow({ width: 900, height: 900, show: false }).loadFile(file), saved)
+      const file = await alone
+      await file.emulateMedia({ colorScheme: appearance })
+      await expect(file.locator('.day').first()).toHaveCSS('display', 'grid')
+      expect(await file.locator('.day').count()).toBe(await card.locator('.day').count())
+      if (process.platform !== 'win32') await file.screenshot({ path: info.outputPath(`chat-page-own-alone-${appearance}.png`), fullPage: true })
       expect(takeErrors(d)).toEqual([])
     } finally {
       await close(d)

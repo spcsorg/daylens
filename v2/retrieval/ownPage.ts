@@ -8,11 +8,16 @@ import { AMOUNT, byWhere, bySite, columns, isApp, isSite, plainApp, plainSite, s
 
 const TAGS = new Set(['div', 'section', 'header', 'footer', 'h2', 'h3', 'p', 'span', 'b', 'strong', 'i', 'em', 'small', 'ul', 'ol', 'li', 'table', 'thead', 'tbody', 'tr', 'th', 'td', 'br', 'hr'])
 const ALONE = new Set(['br', 'hr'])
+// What a browser would move or close by itself when it reads the saved page, so it would differ from the one in Chat.
+const INSIDE: Record<string, string[]> = { li: ['ul', 'ol'], thead: ['table'], tbody: ['table'], tr: ['thead', 'tbody'], th: ['tr'], td: ['tr'] }
+const ONLY: Record<string, string[]> = { ul: ['li'], ol: ['li'], table: ['thead', 'tbody'], thead: ['tr'], tbody: ['tr'], tr: ['th', 'td'] }
+const INLINE = new Set(['span', 'b', 'strong', 'i', 'em', 'small', 'br'])
 const EACH = ['day', 'week', 'month', 'weekday', 'hour', 'app', 'site', 'thing'] as const
 const SHOW = ['time', 'share', 'name', 'number', 'weekday', 'days', 'icon'] as const
 const ATTRIBUTES = new Set(['class', 'data-each', 'data-top', 'data-app', 'data-site', 'data-show'])
 const MOST_CHARS = 12_000
 const MOST_NODES = 6_000
+const MOST_EACH = 20
 const PIECE = /<!--[^]*?-->|<(\/?)([a-z][a-z0-9]*)((?:\s+[a-z-]+="[^"<>]*")*)\s*\/?>|[^<]+/y
 const NAMED: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: '’', nbsp: '\u00a0', middot: '·', ndash: '–', mdash: '—', hellip: '…', rarr: '→', larr: '←', times: '×', bull: '•' }
 const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
@@ -31,6 +36,7 @@ function parse(html: string): Tag {
   const root: Tag = { tag: '', at: {}, children: [] }
   const open = [root]
   let said = ''
+  let repeats = 0
   PIECE.lastIndex = 0
   while (PIECE.lastIndex < html.length) {
     const from = PIECE.lastIndex
@@ -41,6 +47,10 @@ function parse(html: string): Tag {
     if (tag === undefined) {
       const text = piece.replace(/&(?:#(\d{1,6})|([a-z]+));/g, (all, code?: string, name?: string) => (code ? String.fromCodePoint(Number(code)) : (NAMED[name!] ?? all))).replace(/[ \t\r\n]+/g, ' ')
       said += text
+      if (ONLY[within.tag]) {
+        if (text.trim()) refuse(`<${within.tag}> holds only ${ONLY[within.tag]!.join(' or ')} in html`)
+        continue
+      }
       if (text !== ' ' || !piece.includes('\n')) within.children.push(text)
       continue
     }
@@ -51,6 +61,10 @@ function parse(html: string): Tag {
       continue
     }
     const at = Object.fromEntries([...attributes!.matchAll(/([a-z-]+)="([^"]*)"/g)].map(([, name, value]) => (ATTRIBUTES.has(name!) ? [name, value] : refuse(`${name} can’t be in html; use class with css, or ${[...ATTRIBUTES].slice(1).join(', ')}`))))
+    if (!(INSIDE[tag] ?? [within.tag]).includes(within.tag) || !(ONLY[within.tag] ?? [tag]).includes(tag)) refuse(`<${tag}> can’t be in <${within.tag || 'the page'}> in html; a table is table, tbody, tr, td, and li is in ul or ol`)
+    if (!INLINE.has(tag) && open.some((o) => o.tag === 'p' || o.tag === 'h2' || o.tag === 'h3')) refuse(`<${tag}> can’t be inside a p or a heading in html; use div`)
+    if (ALONE.has(tag) && at['data-show'] !== undefined) refuse(`<${tag}> can’t show anything; use span`)
+    if (at['data-each'] !== undefined && ++repeats > MOST_EACH) refuse(`html can repeat at most ${MOST_EACH} elements with data-each`)
     const made: Tag = { tag, at, children: [] }
     within.children.push(made)
     if (!ALONE.has(tag)) open.push(made)
@@ -67,6 +81,8 @@ interface Scope {
   name: string
   // The day, week or month it begins, when it is one.
   start: number | null
+  // The time it is within: a day repeated in a week is one of that week's.
+  within: [number, number]
   row: { name: string; app_id: string | null; site: string | null } | null
   // A page, file or window: only how long it took is known here, not when.
   whole?: true
@@ -90,37 +106,41 @@ export function ownPage(b: { html?: unknown; css?: unknown }, all: readonly Span
   const css = b.css === undefined ? '' : b.css
   if (typeof b.html !== 'string' || typeof css !== 'string' || b.html.length > MOST_CHARS || css.length > MOST_CHARS) return refuse(`html and css must be text of at most ${MOST_CHARS} characters`)
   if (/[<\\]|@import|url\s*\(|image-set/i.test(css)) refuse('css can’t load anything or hold < or \\')
-  if (/(?<!-)content\s*:(?!\s*(""|''|none))/i.test(css)) refuse('css content must be empty; put words in html')
+  // Words and numbers go in html, where they are checked, and any other rule with an @ would reach the whole app.
+  if (/["']|counters?\s*\(|attr\s*\(/i.test(css.replace(/""|''/g, ''))) refuse('css can’t hold words, quotes, counters or attr; put words in html')
+  if (/@(?!(media|supports|container)\b)/i.test(css)) refuse('css can use only @media, @supports and @container')
   const total = time(all)
   let made = 0
 
-  const each = (kind: string, top: string | undefined, { spans }: Scope): Scope[] => {
+  const each = (kind: string, top: string | undefined, { spans, within }: Scope): Scope[] => {
     if (kind === 'day' || kind === 'week' || kind === 'month') {
-      const { starts } = columns(from, end, kind)
+      const every = columns(from, end, kind).starts
+      const starts = every.filter((at, i) => (every[i + 1] ?? end) > within[0] && at < within[1])
       const parts = cut(spans, starts)
       const said = (at: number) => new Date(at).toLocaleDateString('en-GB', kind === 'month' ? { month: 'long', year: 'numeric' } : { day: 'numeric', month: 'long' })
-      return starts.map((start, i) => ({ spans: parts[i]!, name: said(start), start, row: null }))
+      return starts.map((start, i) => ({ spans: parts[i]!, name: said(start), start, within: [Math.max(start, within[0]), Math.min(starts[i + 1] ?? within[1], within[1])], row: null }))
     }
     if (kind === 'weekday' || kind === 'hour') {
       const hours = spans.flatMap((x) => hourStarts(x.s, x.e).map((h) => ({ ...x, s: Math.max(x.s, h), e: Math.min(x.e, h + 3_600_000) })))
       const of = kind === 'hour' ? (x: Span) => new Date(x.s).getHours() : (x: Span) => weekday(x.s)
-      return Array.from({ length: kind === 'hour' ? 24 : 7 }, (_, n) => ({ spans: hours.filter((x) => of(x) === n), name: kind === 'hour' ? hourOf(n) : DAYS[n]!, start: null, row: null }))
+      return Array.from({ length: kind === 'hour' ? 24 : 7 }, (_, n) => ({ spans: hours.filter((x) => of(x) === n), name: kind === 'hour' ? hourOf(n) : DAYS[n]!, start: null, within, row: null }))
     }
     const most = Math.min(Math.max(Number(top) || 10, 1), 50)
     if (kind === 'thing')
       return things(spans)
         .filter((t) => t.ms >= 60_000)
         .slice(0, most)
-        .map((t) => ({ spans: [{ ...spans[0]!, s: 0, e: t.ms }], name: t.title, start: null, row: { name: t.title, app_id: t.site ? null : t.app_id, site: t.site }, whole: true }))
+        .map((t) => ({ spans: [{ ...spans[0]!, s: 0, e: t.ms }], name: t.title, start: null, within, row: { name: t.title, app_id: t.site ? null : t.app_id, site: t.site }, whole: true }))
     if (kind !== 'app' && kind !== 'site') return refuse(`data-each must be one of ${EACH.join(', ')}`)
     const rows = sum(spans, kind === 'app' ? byWhere : bySite).filter((r) => r.ms >= 60_000)
-    return rows.slice(0, most).map((row) => ({ spans: spans.filter((x) => (row.site ? x.site === row.site : x.app_id === row.app_id && x.site === null)), name: row.name, start: null, row }))
+    return rows.slice(0, most).map((row) => ({ spans: spans.filter((x) => (row.site ? x.site === row.site : x.app_id === row.app_id && x.site === null)), name: row.name, start: null, within, row }))
   }
 
   const names = (v: string | undefined) => (v ?? '').split(',').map((n) => n.trim()).filter(Boolean)
   const narrow = (at: Tag['at'], s: Scope): Scope => {
     const [apps, sites] = [names(at['data-app']), names(at['data-site'])]
     if (apps.length + sites.length === 0) return s
+    if (s.whole) return refuse('data-app and data-site go outside a thing')
     for (const a of apps) if (!all.some((x) => isApp(x, plainApp(a)))) refuse(`nothing was recorded for ${a} in that time`)
     for (const n of sites) if (!all.some((x) => isSite(x, plainSite(n)))) refuse(`nothing was recorded for ${n} in that time`)
     const spans = s.spans.filter((x) => apps.some((a) => isApp(x, plainApp(a))) || sites.some((n) => isSite(x, plainSite(n))))
@@ -158,7 +178,7 @@ export function ownPage(b: { html?: unknown; css?: unknown }, all: readonly Span
       return copies.map((x) => draw(c, x, { '--part': time(x.spans) / longest, ...(x.start !== null && { '--weekday': weekday(x.start) + 1 }) }))
     })
 
-  return { show: 'own', css, nodes: fill(parse(b.html), { spans: all, name: '', start: startOf(from), row: null }) }
+  return { show: 'own', css, nodes: fill(parse(b.html), { spans: all, name: '', start: startOf(from), within: [startOf(from), end], row: null }) }
 }
 
 /** The page as words, so what the AI says of it is what it shows. */
