@@ -7,12 +7,14 @@ import { pathToFileURL } from 'node:url'
 const V2 = path.resolve(import.meta.dirname, '..', '..')
 
 interface PackageRun {
+  repaired: boolean
   commands: { command: string; args: string[] }[]
   targets: { names: string[]; arch: number }
   prepackaged?: string
   publish: string
   config: {
     extraResources: { from: string; to: string }[]
+    extraFiles: { from: string; to: string }[]
     appx: Record<string, string> | null
     appId: string
     productName: string
@@ -46,6 +48,7 @@ function windowsPackage(testBuild: boolean, env: NodeJS.ProcessEnv = IDENTITY, f
         : ${JSON.stringify(JSON.stringify(settings))}
     `,
     './arm64.ts': `export function assertArm64() { throw new Error('Windows must not inspect a Mac bundle') }`,
+    './installerPlugins.ts': `export async function installerPlugins() { if (globalThis.packageOptions) throw new Error('the installer was built first'); globalThis.repaired = true }`,
     './localSigning.ts': `export function localIdentity() { throw new Error('Windows must not sign a Mac bundle') }`,
   }
   const script = `
@@ -60,7 +63,7 @@ function windowsPackage(testBuild: boolean, env: NodeJS.ProcessEnv = IDENTITY, f
       load(u, c, next) { return u.startsWith('test:') ? { format: 'module', source: modules[u.slice(5)], shortCircuit: true } : next(u, c) }
     })
     await import(${JSON.stringify(pathToFileURL(path.join(V2, 'app', 'package', 'build.ts')).href)})
-    console.log('PACKAGE_RUN ' + JSON.stringify({ commands, ...packageOptions }))
+    console.log('PACKAGE_RUN ' + JSON.stringify({ commands, repaired: globalThis.repaired ?? false, ...packageOptions }))
   `
   const output = execFileSync(process.execPath, ['--input-type=module', '-e', script], { encoding: 'utf8', timeout: 10_000, env: { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('DAYLENS_STORE_'))), VITE_DAYLENS_ENTERPRISE: '', DAYLENS_LOCAL_DASHBOARD: '', NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: '', DAYLENS_WEB_URL: '', ...env }, stdio: 'pipe' })
   const result = output.split('\n').find(line => line.startsWith('PACKAGE_RUN '))
@@ -117,6 +120,12 @@ test('the personal installer needs no Store identity, opens Daylens when it fini
 
 const ENTERPRISE = { VITE_DAYLENS_ENTERPRISE: '1' }
 const PILOT = { ...ENTERPRISE, DAYLENS_WEB_URL: 'https://work.example.com', NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: 'pk_test_' + Buffer.from('accounts.example.com$').toString('base64url') }
+
+test('every installer is built with the repaired plug-ins, and ships their licence', () => {
+  const licence = (run: PackageRun) => run.config.extraFiles.some((f) => f.to === 'LICENSE.StdUtils.txt')
+  for (const run of [windowsPackage(false, {}, ['--installer']), windowsPackage(false, PILOT)]) assert.deepEqual([run.repaired, licence(run)], [true, true])
+  assert.deepEqual([packages[0]!.repaired, licence(packages[0]!)], [false, false])
+})
 
 test('the Enterprise installer uses a separate unsigned Windows identity and no personal update feed', () => {
   const run = windowsPackage(false, PILOT)
