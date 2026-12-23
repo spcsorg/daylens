@@ -1,4 +1,4 @@
-// Daylens's app icon is its mark, the ring of the day and the amber dot of now on a light tile, wherever it is drawn.
+// Daylens's logo is a white app window on a blue tile, wherever it is drawn.
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
@@ -33,13 +33,19 @@ function pixels(file: URL): { width: number; at: (x: number, y: number) => numbe
   return { width, at: (x, y) => [...out.subarray(y * row + x * 4, y * row + x * 4 + 4)] }
 }
 
-test('the app icon is the mark, an amber dot and a dark ring on a light tile, and the window shows the same file', () => {
+test('the app icon is the white window on a blue tile, and the window shows the same file', () => {
   const icon = new URL('../../../build/icon.png', import.meta.url)
   const { width, at } = pixels(icon)
   assert.equal(width, 1024)
-  const [r, g, b] = at(372, 372)
-  assert.ok(r! > 200 && g! > 90 && g! < 190 && b! < 90, `the dot is amber: ${[r, g, b]}`)
-  assert.ok(at(512, 880).slice(0, 3).every((c) => c > 215), 'the tile is light')
-  assert.ok(at(525, 728).slice(0, 3).every((c) => c < 80), 'the ring is dark')
+  const blue = [104, 174, 255, 255]
+  assert.deepEqual(at(512, 150), blue, 'the tile above the window')
+  assert.deepEqual(at(512, 880), blue, 'the tile below it')
+  assert.deepEqual(at(420, 318), [255, 255, 255, 255], "the window's top bar")
+  assert.deepEqual(at(512, 600), blue, 'the pane inside it')
   assert.ok(readFileSync(icon).equals(readFileSync(new URL('../../app/renderer/public/app-icon.png', import.meta.url))))
+})
+
+test('the flat logos are the same blue window', () => {
+  for (const file of ['v2/app/renderer/src/screens/onboarding/welcome/logo.svg', 'v2/app/renderer/src/styles/enterprise/logo.svg', 'apps/site/public/icons/daylens.svg'])
+    assert.ok(/#6aa7f5/i.test(readFileSync(new URL(`../../../${file}`, import.meta.url), 'utf8')), `${file} isn't the blue window`)
 })
