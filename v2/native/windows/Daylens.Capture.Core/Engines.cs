@@ -27,16 +27,20 @@ public static class Engines
 
     static readonly string[] Markers = ["resources/app.asar", "resources/app", "resources/default_app.asar", "libcef.dll", "browser/omni.ja", .. ChromiumBrowserLibraries];
 
-    /// The engine files in the folder and one level below. Each is looked for by name, so a folder with thousands of
-    /// files (Office's) is answered as surely as a small one. Any error makes the scan uncertain (null).
-    public static List<string>? Scan(string dir)
+    /// The engine files in the folder and one level below; null when it could not be examined.
+    public static List<string>? Scan(string dir) =>
+        WindowsOwn(dir, Environment.GetFolderPath(Environment.SpecialFolder.Windows)) ? [] : Find(dir, Markers, ChromiumBrowserLibraries);
+
+    /// Which of these files are in the folder, and which of `below` are in any folder in it. Each is looked for by name,
+    /// so a folder with thousands of files (Office's) is answered as surely as a small one. Any error makes the answer
+    /// uncertain (null).
+    public static List<string>? Find(string dir, string[] files, string[] below)
     {
-        if (WindowsOwn(dir, Environment.GetFolderPath(Environment.SpecialFolder.Windows))) return [];
         try
         {
-            var found = Markers.Where(m => Exists(Path.Combine(dir, m))).ToList();
+            var found = files.Where(m => Exists(Path.Combine(dir, m))).ToList();
             foreach (var sub in Directory.EnumerateDirectories(dir))
-                found.AddRange(ChromiumBrowserLibraries.Where(m => Exists(Path.Combine(sub, m))).Select(m => Path.GetFileName(sub) + "/" + m));
+                found.AddRange(below.Where(m => Exists(Path.Combine(sub, m))).Select(m => Path.GetFileName(sub) + "/" + m));
             return found;
         }
         catch
