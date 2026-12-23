@@ -189,6 +189,8 @@ test('a long list of sources shows its first three, and the rest when asked', as
     const rows = main(d).getByRole('list', { name: 'Sources' }).getByRole('listitem')
     await expect(rows).toHaveCount(3)
     await d.window.screenshot({ path: info.outputPath('chat-sources-folded.png'), animations: 'disabled' })
+    // The first hour of this day is known only from browser history, and still says what it was.
+    await expect(rows.first()).toContainText('Hacker News')
     const more = main(d).getByRole('button', { name: /^Show \d+ more$/ })
     const hidden = Number(/\d+/.exec((await more.textContent())!)![0])
     expect(hidden).toBeGreaterThan(1)
