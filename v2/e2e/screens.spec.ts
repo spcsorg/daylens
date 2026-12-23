@@ -108,9 +108,10 @@ test('Today: a title or summary too long for its card ends after a whole word, w
   try {
     const cut = await main(window).locator('.session .clamp').evaluateAll((all) =>
       all.flatMap((el) => {
+        // The whole text is there for screen readers only once the shown text is cut.
         const shown = el.textContent!
         const whole = el.nextElementSibling!.textContent!
-        return shown === whole ? [] : [{ shown, whole, fits: el.scrollHeight <= el.clientHeight + 1 }]
+        return whole ? [{ shown, whole, fits: el.scrollHeight <= el.clientHeight + 1 }] : []
       }),
     )
     expect(cut.length).toBeGreaterThan(0)
