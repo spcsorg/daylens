@@ -42,6 +42,8 @@ const NAMES: [RegExp, string][] = [
   [/^mobbin\.com$/, 'Mobbin'],
   [/^(app\.)?notion\.(so|com|site)$/, 'Notion'],
   [/^linear\.app$/, 'Linear'],
+  [/^trello\.com$/, 'Trello'],
+  [/^primevideo\.com$/, 'Prime Video'],
   [/^linkedin\.com$/, 'LinkedIn'],
   [/^x\.com$|^(mobile\.)?twitter\.com$/, 'X'],
   [/^(m\.)?facebook\.com$/, 'Facebook'],

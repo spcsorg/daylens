@@ -68,7 +68,7 @@ Your record stays on your computer, and you decide what Daylens sees. It never r
 
 ### Does it track everything?
 
-No. By default it knows where you were, not what you said. It notes which app was in front, the window's title, and the page in a normal browser window. It never sees what you type, what's inside your files, or private windows. It sees your screen or hears audio only if you turn that on. Anything you keep out, it never stores.
+No. Chat can look up messages from your coding sessions when you ask. It notes which app was in front, the window's title, and the page in a normal browser window. It never records keystrokes, what's inside your files, or private windows. It sees your screen or hears audio only if you turn that on. Anything you keep out, it never stores.
 
 | It records | It never records |
 |---|---|
@@ -77,7 +77,7 @@ No. By default it knows where you were, not what you said. It notes which app wa
 | When your computer is idle, locked or asleep | What's inside your files |
 | Your own commits in the code folders on your computer: message and time | Pages and titles from private and incognito windows |
 | If you allow it: calendar events | Anything in an app or site you excluded |
-| Unless you turn it off in setup: when your Claude Code and Codex sessions ran, in which project folder and branch. Never what was said. | |
+| When your Claude Code and Codex sessions ran, the project folder and branch. Chat can look up messages when you ask. | |
 | If you turn it on in Settings: screenshots, with their text read on your computer, and audio, transcribed on your computer | |
 
 **What you control:**
@@ -107,6 +107,7 @@ On your computer, in a database on your own disk. There's no Daylens cloud copy 
 |---|---|---|---|
 | One hour's facts: window and page titles, addresses, app names and times, agent sessions and their projects, commit messages, calendar events, the previous hour's text, open threads and corrections from nearby hours, plus screen text and transcripts if you turned them on | The AI you chose, directly | Each hour, while AI is on | Choose **No AI**. Hours stay as plain facts. |
 | The hours relevant to a question, and for a follow-up the earlier questions and answers in that conversation | The AI you chose, directly | When you use Ask | Choose **No AI**. Ask then searches instead. |
+| Your Chat question, earlier conversation and relevant activity, including coding session messages when needed | The service you chose for Chat | When you send a question | Choose **No AI**. |
 | What an assistant reads | That assistant's own AI service | When an assistant you connected reads your days | Disconnect it. Every read is logged in Settings. |
 | Account, plan, usage and payments | Daylens billing | If you have a plan | Never includes activity, prompts or answers |
 | How you use the app: features and screens used, errors, speed, AI usage, app version and system, under a random ID | Daylens | On by default | Turn it off in Settings. Never your record: titles, addresses, file names, screen text, transcripts, prompts or answers. |

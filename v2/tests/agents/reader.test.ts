@@ -160,7 +160,25 @@ test('reading is driven by file events, not by rescanning folders', async () => 
   r.store.close()
 })
 
-test('a session Codex archives keeps its read position, and its compressed copy is not read again', async () => {
+test('compressed desktop logs in the active folder are discovered, including turns added before compression', async () => {
+  const r = rig()
+  const c = codexCtx()
+  const file = codexFile(r.home, c)
+  const body = lines(codex.meta(c, sec(0)), codex.started(sec(1), 'first', 'composer'), codex.complete(sec(5), 'first', sec(1)))
+  writeFileSync(file, body)
+  await r.reader().readOnly([file], Infinity)
+  const more = lines(codex.started(sec(6), 'second', 'composer'), codex.complete(sec(9), 'second', sec(6)))
+  writeFileSync(file + '.zst', zlib.zstdCompressSync(body + more))
+  rmSync(file)
+  assert.deepEqual(await listLogs(r.roots), [file + '.zst'])
+  const reader = r.reader()
+  await reader.start()
+  await reader.stop()
+  assert.equal(r.count('SELECT count(*) AS n FROM agent_turns'), 2)
+  r.store.close()
+})
+
+test('a rename keeps its read position and compression can include a final unread turn', async () => {
   const r = rig()
   const c = codexCtx()
   const file = codexFile(r.home, c)
@@ -177,13 +195,14 @@ test('a session Codex archives keeps its read position, and its compressed copy 
   await again.start()
   assert.equal(again.stats.bytesRead, 0)
   assert.equal(r.agents.source(moved)!.offset, Buffer.byteLength(body))
-  // Later the archive is compressed and the plain file removed: nothing new to read.
-  writeFileSync(`${moved}.zst`, zlib.zstdCompressSync(Buffer.from(body)))
+  assert.equal(r.agents.source(moved)!.root, archive)
+  // The writer can append before compression without a watcher seeing the change.
+  writeFileSync(`${moved}.zst`, zlib.zstdCompressSync(body + lines(codex.started(sec(10), 'late', 'composer'), codex.complete(sec(11), 'late', sec(10)))))
   rmSync(moved)
   await again.stop()
   const third = r.reader()
   await third.start()
-  assert.equal(third.stats.bytesRead, 0)
+  assert.equal(r.count('SELECT count(*) AS n FROM agent_turns'), 2)
   // A compressed session never seen before is read once.
   const old = codexCtx()
   const oldBody = lines(codex.meta(old, sec(-9000)), codex.started(sec(-8999), 'old', 'composer'), codex.userItem(sec(-8999), 'older work', ['user.text']), codex.complete(sec(-8000), 'old', sec(-8999), sec(-8000)))
@@ -191,7 +210,7 @@ test('a session Codex archives keeps its read position, and its compressed copy 
   await third.stop()
   const fourth = r.reader()
   await fourth.start()
-  assert.equal(r.count('SELECT count(*) AS n FROM agent_turns'), 2)
+  assert.equal(r.count('SELECT count(*) AS n FROM agent_turns'), 3)
   assert.equal(r.count('SELECT count(*) AS n FROM agent_events'), 2)
   await fourth.stop()
   r.store.close()
@@ -205,7 +224,8 @@ test('a new log that reuses a deleted log\'s inode number starts from its own be
   const file = claudeFile(r.home, c)
   writeFileSync(file, lines(claude.prompt(c, sec(0), 'go', { uuid: 'reused-inode' }), claude.assistant(c, sec(2), 'end_turn')))
   const st = statSync(file)
-  r.agents.markRead({ path: oldFile, agent: 'claude_code', root: r.roots[0]!.dir, session: old.session, dev: String(st.dev), ino: String(st.ino), offset: st.size, size: st.size, state: null, turnless: false })
+  r.store.database.prepare(`INSERT INTO agent_sources (path, agent, root, session_id, dev, ino, offset, size, updated_wall_ms)
+    VALUES (?, 'claude_code', ?, ?, ?, ?, ?, ?, 0)`).run(oldFile, r.roots[0]!.dir, old.session, String(st.dev), String(st.ino), st.size, st.size)
   const reader = r.reader()
   await reader.start()
   await reader.stop()
@@ -704,7 +724,7 @@ test('only session logs are read: images, tool output files and metadata beside 
   assert.equal(classifyFile(cl, '/h/.claude/projects/-p/abc/tool-results/x.txt'), null)
   assert.equal(classifyFile(cl, '/h/.claude/projects/-p/image.png'), null)
   assert.ok(classifyFile(cx, '/h/.codex/sessions/2031/03/04/rollout-2031-03-04T20-00-00-01c175a0-f252-7c41-9d2e-5b8f3a6c0e17.jsonl'))
-  assert.equal(classifyFile(cx, '/h/.codex/sessions/2031/03/04/rollout-x.jsonl.zst'), null)
+  assert.equal(classifyFile(cx, '/h/.codex/sessions/2031/03/04/rollout-x.jsonl.zst')?.compressed, true)
   assert.equal(classifyFile(ar, '/h/.codex/archived_sessions/rollout-2026-04-01T23-39-00-019d4afc-48c7-7583-bedf-f54e83744001.jsonl.zst')!.session, '019d4afc-48c7-7583-bedf-f54e83744001')
   assert.deepEqual(
     homeRoots('/h', { CLAUDE_CONFIG_DIR: '/c', CODEX_HOME: '/x' }).map((r) => r.dir),
@@ -1006,4 +1026,22 @@ test('source capture uses emitted JavaScript for its backfill worker', async () 
   } finally {
     r.store.close()
   }
+})
+
+test('an upgrade revisits Codex logs skipped at compression or read without recognizing turns, once', () => {
+  const r = rig()
+  const db = r.store.database
+  db.prepare("DELETE FROM migrations WHERE name = 'codex_recheck_logs_v1'").run()
+  const insert = db.prepare(`INSERT INTO agent_sources (path, agent, root, offset, size, lines, turnless, bad_lines, updated_wall_ms)
+    VALUES (?, 'codex', '/r', 20, 20, ?, ?, ?, 0)`)
+  insert.run('skipped.jsonl.zst', 0, 0, 0)
+  insert.run('older.jsonl', 5, 1, 1)
+  insert.run('known.jsonl.zst', 5, 0, 0)
+  const upgraded = new AgentStore(db)
+  assert.equal(upgraded.source('skipped.jsonl.zst')!.offset, 0)
+  assert.equal(upgraded.source('older.jsonl')!.offset, 0)
+  assert.equal(upgraded.source('known.jsonl.zst')!.offset, 20)
+  db.prepare('UPDATE agent_sources SET offset = 20').run()
+  assert.equal(new AgentStore(db).source('older.jsonl')!.offset, 20)
+  r.store.close()
 })

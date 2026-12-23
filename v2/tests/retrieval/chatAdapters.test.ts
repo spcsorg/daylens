@@ -15,7 +15,7 @@ function turn(over: Partial<Turn> = {}) {
   const t: Turn = {
     system: 'Answer from the record.', message: 'What did I do?', model: 'opus', effort: 'high', signal: new AbortController().signal,
     tools: [{ name: 'get_status', description: 'Today', inputSchema: { type: 'object', properties: {} } }],
-    lookup: (tool, args) => (seen.lookups.push([tool, args]), 'The bakery.'),
+    lookup: async (tool, args) => (seen.lookups.push([tool, args]), 'The bakery.'),
     onText: (s) => { seen.text += s },
     sending: () => { seen.sent++ },
     unsent: () => { seen.unsent++ },

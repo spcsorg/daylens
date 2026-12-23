@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import type { PageUnit } from '../../../../shared/page.ts'
 import type { FoundHour, FoundItem, SearchResults, SearchTime } from '../../../../shared/search.ts'
-import { siteTitle } from '../../../../shared/siteTitle.ts'
+import { siteTitle } from '../../../../shared/sites.ts'
 import type { Source } from '../../../../shared/types.ts'
 import { query, useQuery } from '../../lib/api.ts'
 import { clock, duration, hourLabel, seenAt } from '../../lib/format.ts'

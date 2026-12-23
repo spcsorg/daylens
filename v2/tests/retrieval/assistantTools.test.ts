@@ -65,7 +65,8 @@ test('every read tool is logged with the assistant, the span and what it showed 
   assert.deepEqual(hour.sources.map((x) => [x.kind, x.file ?? x.url, x.minutes]), [['file', 'q4-budget.xlsx', 10], ['window', null, 10], ['page', 'https://docs.example.com/d/budget', 10], ['window', null, 1]])
   assert.deepEqual(runReadTool('get_hour', { hour_id: hourId }, s.ctx), hour)
 
-  const found = runReadTool('search', { query: 'budget' }, s.ctx) as { pages: { url: string; open: unknown }[]; files: { file: string }[] }
+  const found = runReadTool('search', { query: 'budget' }, s.ctx) as { pages: { url: string; first_seen: string; last_seen: string; open: unknown }[]; files: { file: string }[] }
+  assert.ok(Date.parse(found.pages[0]!.first_seen) < Date.parse(found.pages[0]!.last_seen), 'when it was opened, not only when it was last open')
   assert.deepEqual(found.pages.map((p) => [p.url, p.open]), [['https://docs.example.com/d/budget', { kind: 'url', url: 'https://docs.example.com/d/budget' }]])
   assert.deepEqual(found.files.map((f) => f.file), ['q4-budget.xlsx'])
 

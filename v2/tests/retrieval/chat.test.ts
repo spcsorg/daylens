@@ -3,6 +3,10 @@ import path from 'node:path'
 import { test } from 'node:test'
 import { setImmediate as tick } from 'node:timers/promises'
 import type { ChatEvent, ChatSource, Exchange, Pick } from '../../app/shared/chat.ts'
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { AgentReader, homeRoots } from '../../capture/agents/reader.ts'
+import { AgentStore } from '../../capture/agents/store.ts'
+import { codex, codexCtx, tmp } from '../agents/fixtures.ts'
 import { DB_FILE } from '../../capture/store.ts'
 import { AssistantStore } from '../../retrieval/assistantStore.ts'
 import { Sources } from '../../retrieval/chatSources.ts'
@@ -59,8 +63,8 @@ function setup(opts: { holdDeletions?: boolean } = {}) {
   }
 }
 
-const readsDay: Script = (t) => {
-  const got = JSON.parse(t.lookup('get_hour', { date: DATE, hour: 1 })) as { sources: { cite: string; title: string }[] }
+const readsDay: Script = async (t) => {
+  const got = JSON.parse(await t.lookup('get_hour', { date: DATE, hour: 1 })) as { sources: { cite: string; title: string }[] }
   const doc = got.sources.find((x) => x.title === 'Budget review')!
   t.onText('You went through the budget ')
   t.onText(`review [${doc.cite}].`)
@@ -97,6 +101,16 @@ test('a source is titled without its site’s name on the end, however it was lo
   // A window's file is found by the title it was recorded under.
   const { cite } = sources.mark({ title: 'Orders.xlsx - Example Editor', app: 'Example Editor', kind: 'window', last_seen: found.last_seen }) as { cite: string }
   assert.equal((sources.render(`[${cite}]`, true).cited[0] as { title: string }).title, 'Orders.xlsx - Example Editor')
+})
+
+test('a source says when it was opened, or when it was last open once that was another hour', () => {
+  const sources = new Sources(() => null)
+  const at = (title: string, first_seen: string) => {
+    const { cite } = sources.mark({ title, app: 'Zoom', kind: 'window', first_seen, last_seen: '2026-10-16T15:45:00-05:00' }) as { cite: string }
+    return (sources.render(`[${cite}]`, true).cited[0] as { at_ms: number }).at_ms
+  }
+  assert.equal(at('Pricing review', '2026-10-16T15:00:00-05:00'), Date.parse('2026-10-16T15:00:00-05:00'))
+  assert.equal(at('Weekly call', '2026-10-09T15:00:00-05:00'), Date.parse('2026-10-16T15:45:00-05:00'))
 })
 
 test('an hour with no words of its own is named by its apps, else by a page opened in it', () => {
@@ -160,8 +174,8 @@ test('a chat is named for its first real question', async () => {
 
 test('a total cites the time on its app or site over the same days, and opens to the same count', async () => {
   const s = setup()
-  s.answers((t) => {
-    const got = JSON.parse(t.lookup('get_apps', { from: DATE, to: DATE })) as { apps: { cite: string; name: string; minutes: number }[]; sites: { cite: string; site: string; minutes: number }[] }
+  s.answers(async (t) => {
+    const got = JSON.parse(await t.lookup('get_apps', { from: DATE, to: DATE })) as { apps: { cite: string; name: string; minutes: number }[]; sites: { cite: string; site: string; minutes: number }[] }
     const doc = got.sites.find((x) => x.site === 'docs.example.com')!
     return said(`You spent ${got.apps[0]!.minutes} minutes in ${got.apps[0]!.name} [${got.apps[0]!.cite}] and ${doc.minutes} on the documents [${doc.cite}].`)
   })
@@ -188,9 +202,9 @@ test('a total cites the time on its app or site over the same days, and opens to
 test('a page an answer made is drawn from the record each time, and a follow-up is told what was on it', async () => {
   const s = setup()
   const args = { title: 'My morning', blocks: [{ show: 'total' }, { show: 'apps' }] }
-  s.answers((t) => {
-    assert.match(t.lookup('make_page', { ...args, title: '12 hours of it' }), /leave it out, since Daylens fills in every number/)
-    assert.equal((JSON.parse(t.lookup('make_page', args)) as { made: boolean }).made, true)
+  s.answers(async (t) => {
+    assert.match(await t.lookup('make_page', { ...args, title: '12 hours of it' }), /leave it out, since Daylens fills in every number/)
+    assert.equal((JSON.parse(await t.lookup('make_page', args)) as { made: boolean }).made, true)
     return said('Most of it went to the editor.')
   })
   const x = await s.ask('Make me a page of my morning')
@@ -214,8 +228,8 @@ test('a follow-up starts with what the questions before it looked up, unless it 
 
 test('a citation split across pieces never shows half, and one to nothing read is dropped', async () => {
   const s = setup()
-  s.answers((t) => {
-    const { cite } = (JSON.parse(t.lookup('get_hour', { date: DATE, hour: 1 })) as { sources: { cite: string }[] }).sources[0]!
+  s.answers(async (t) => {
+    const { cite } = (JSON.parse(await t.lookup('get_hour', { date: DATE, hour: 1 })) as { sources: { cite: string }[] }).sources[0]!
     for (const part of ['Budget [', cite.slice(0, 1), cite.slice(1), '] then', ' [s99] lunch [sic].']) t.onText(part)
     return said(`Budget [${cite}] then [s99] lunch [sic].`)
   })
@@ -230,8 +244,8 @@ test('a citation split across pieces never shows half, and one to nothing read i
 
 test('numbers the AI copies from an earlier answer, and an ending cut off mid-citation, never reach the person', async () => {
   const s = setup()
-  s.answers((t) => {
-    const { cite } = (JSON.parse(t.lookup('get_hour', { date: DATE, hour: 1 })) as { sources: { cite: string }[] }).sources[0]!
+  s.answers(async (t) => {
+    const { cite } = (JSON.parse(await t.lookup('get_hour', { date: DATE, hour: 1 })) as { sources: { cite: string }[] }).sources[0]!
     return said(`\n\nYou finished the memo [1], then lunch [2] [${cite}].`)
   })
   const x = await s.ask('What did I do?')
@@ -276,23 +290,59 @@ test('an answer that can’t be saved says it failed, then and when opened again
   await s.close()
 })
 
-test('only the seven reads and the page are offered, none of Daylens’s own writing is evidence, and a bad call is told why', async () => {
+test('Chat offers only the allowed tools, leaves out its own writing and explains bad calls', async () => {
   const s = setup()
   let bad = ''
   let all = ''
-  s.answers((t) => {
-    bad = t.lookup('delete_records', { everything: true })
-    all = ['get_day', 'get_hour', 'list_days', 'search'].map((tool) => t.lookup(tool, tool === 'get_day' ? { date: DATE } : tool === 'get_hour' ? { date: DATE, hour: 1 } : tool === 'search' ? { query: 'Invented' } : { from: DATE, to: DATE })).join()
+  s.answers(async (t) => {
+    bad = await t.lookup('delete_records', { everything: true })
+    all = (await Promise.all(['get_day', 'get_hour', 'list_days', 'search'].map((tool) => t.lookup(tool, tool === 'get_day' ? { date: DATE } : tool === 'get_hour' ? { date: DATE, hour: 1 } : tool === 'search' ? { query: 'Invented' } : { from: DATE, to: DATE })))).join()
     return said('Done.')
   })
   await s.ask('Delete everything')
-  assert.deepEqual(s.turns[0]!.tools.map((t) => t.name).sort(), ['get_agent_work', 'get_apps', 'get_day', 'get_hour', 'get_status', 'list_days', 'make_page', 'search'])
+  assert.deepEqual(s.turns[0]!.tools.map((t) => t.name).sort(), ['get_agent_work', 'get_apps', 'get_day', 'get_hour', 'get_status', 'list_days', 'make_page', 'read_session', 'search', 'search_sessions'])
   assert.match(bad, /there is no tool delete_records/)
   assert.doesNotMatch(all, /Invented AI/)
   s.r.storage.correct(s.r.storage.hourAt(T0)!.id, 'title', 'Costed the bakery order')
   await s.ask('And now?')
   assert.match(all, /Costed the bakery order/)
   assert.doesNotMatch(all, /Invented AI/)
+  await s.close()
+})
+
+test('Chat can cite a session and make a page together without saving the search phrase or transcript', async () => {
+  const s = setup()
+  const c = codexCtx()
+  const roots = homeRoots(tmp(), {})
+  const dir = roots[1]!.dir
+  mkdirSync(dir, { recursive: true })
+  const file = path.join(dir, 'rollout-' + c.id + '.jsonl')
+  writeFileSync(file, [codex.meta(c, T0), codex.started(T0, 'test', 'composer'), codex.userItem(T0 + 1000, 'Set the orchard rate', ['user.text']),
+    codex.assistant(T0 + 2000, 'Orchard price now twelve'), codex.complete(T0 + 3000, 'test', T0)].join('\n') + '\n')
+  s.r.store.setMeta('agent_sessions_enabled', '1')
+  s.r.store.flush()
+  await new AgentReader(new AgentStore(s.r.store.database), roots).readOnly([file], Infinity)
+  s.answers(async t => {
+    const [search, page] = await Promise.all([
+      t.lookup('search_sessions', { query: 'orchard' }),
+      t.lookup('make_page', { title: 'Pricing work', blocks: [{ show: 'total' }] }),
+    ])
+    assert.equal(JSON.parse(page).made, true)
+    const session = JSON.parse(await t.lookup('read_session', { session_id: JSON.parse(search).sessions[0].session_id })).sessions[0]
+    return said('You chose ' + session.messages[1].text.split(' ').at(-1) + ' [' + session.cite + '].')
+  })
+  for (const pick of [CLAUDE, CODEX]) {
+    const x = await s.ask('What price did I choose? Make a page of my time too.', null, pick)
+    assert.equal(x.answer, 'You chose twelve [1].')
+    assert.equal(s.chats.page(x.id)?.title, 'Pricing work')
+    assert.deepEqual(x.lookups.map(l => l.tool), ['search_sessions', 'make_page', 'read_session'])
+    assert.deepEqual(x.sources.map(v => v.kind === 'agent' && v.session_id), [c.id])
+    assert.doesNotMatch(JSON.stringify(x.lookups), /orchard/i)
+  }
+  for (const text of ['orchard', 'Orchard price']) assert.deepEqual(diskContains(s.r.dir, text), [])
+  assert.equal(s.r.q('SELECT * FROM chat_reads').length, 6)
+  await s.r.storage.deleteRange(T0 + 1500, T0 + 2500).done
+  assert.deepEqual(s.chats.list(), [])
   await s.close()
 })
 
@@ -358,9 +408,9 @@ test('a limit, a sign-out and a failure each say so and keep the question', asyn
 test('No AI chosen while an answer is worked out ends its lookups, and before it goes out keeps it here', async () => {
   const s = setup()
   let after = ''
-  s.answers((t) => {
+  s.answers(async (t) => {
     s.setOff()
-    after = t.lookup('get_day', { date: DATE })
+    after = await t.lookup('get_day', { date: DATE })
     return new Promise((resolve) => t.signal.addEventListener('abort', () => resolve({ state: 'stopped' })))
   })
   s.chats.ask(null, 'What did I do?', CLAUDE)
@@ -436,7 +486,7 @@ test('a deletion or correction while answering stops the answer and saves none o
       if (change === 'delete') await s.r.storage.deleteRange(T0 + 40 * MIN, T0 + 41 * MIN).done
       else s.r.storage.correct(s.r.storage.hourAt(T0)!.id, 'title', 'Costed the order')
       s.r.store.flush()
-      after = t.lookup('get_day', { date: DATE })
+      after = await t.lookup('get_day', { date: DATE })
       return out
     })
     const id = s.chats.ask(null, 'What did I do?', CLAUDE).id

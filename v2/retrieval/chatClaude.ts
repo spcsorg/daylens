@@ -156,21 +156,21 @@ export class ClaudeRun {
     this.ended.resolve(this.out ?? failed(this.heard, undefined, this.resets))
   }
 
-  private tool(m: { method: string; params?: { name?: string; arguments?: Record<string, unknown>; protocolVersion?: string } }): object {
+  private async tool(m: { method: string; params?: { name?: string; arguments?: Record<string, unknown>; protocolVersion?: string } }): Promise<object> {
     if (m.method === 'initialize') return { protocolVersion: m.params?.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'daylens', version: '2' } }
     if (m.method === 'tools/list') return { tools: this.setup.tools.map(({ name, description, inputSchema }) => ({ name, description, inputSchema, annotations: { readOnlyHint: true } })) }
-    if (m.method === 'tools/call' && this.turn) return { content: [{ type: 'text', text: this.turn.lookup(m.params?.name ?? '', m.params?.arguments ?? {}) }] }
+    if (m.method === 'tools/call' && this.turn) return { content: [{ type: 'text', text: await this.turn.lookup(m.params?.name ?? '', m.params?.arguments ?? {}) }] }
     return {}
   }
 
-  private read(line: string): void {
+  private async read(line: string): Promise<void> {
     if (this.out || !line.trim()) return
     this.idle?.refresh()
     try {
       const e = JSON.parse(line)
       if (e.type === 'control_request') {
         const response = e.request.subtype === 'mcp_message'
-          ? { subtype: 'success', request_id: e.request_id, response: { mcp_response: { jsonrpc: '2.0', id: e.request.message.id ?? 0, result: this.tool(e.request.message) } } }
+          ? { subtype: 'success', request_id: e.request_id, response: { mcp_response: { jsonrpc: '2.0', id: e.request.message.id ?? 0, result: await this.tool(e.request.message) } } }
           : { subtype: 'error', request_id: e.request_id, error: 'Not supported' }
         this.write({ type: 'control_response', response })
       } else if (e.type === 'system' && e.subtype === 'init') {

@@ -90,6 +90,9 @@ if (values['init-only']) {
   process.exit(0)
 }
 if (!values.helper) process.exit(64)
+// The session tables survive a restart with reading turned off.
+store.setMeta('agent_sessions_enabled', values['agent-sessions'] ? '1' : '0')
+store.flush()
 // A first read cut short after its merge leaves its staging copy; with or without agent access it is removed here.
 removeStaging(dataDir)
 storage.onDeleted = () => stopBackfills()
