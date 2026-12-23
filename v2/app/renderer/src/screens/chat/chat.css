@@ -103,6 +103,7 @@
   flex: none;
   margin-left: auto;
   font: var(--caption);
+  font-variant-numeric: tabular-nums;
   color: var(--text-3);
 }
 
@@ -113,20 +114,46 @@
   text-overflow: ellipsis;
 }
 
-.chat-row-trash {
+.chat-row-acts {
   position: absolute;
   right: 3px;
+  display: flex;
   opacity: 0;
+  transition: opacity var(--quick) var(--ease);
 }
 
-.chat-row:hover .chat-row-trash,
-.chat-row-trash:focus-visible {
+.chat-row:hover .chat-row-acts,
+.chat-row-acts:focus-within {
   opacity: 1;
 }
 
-.chat-row:has(.chat-row-trash:focus-visible) .chat-row-open,
+.chat-row:hover .chat-row-time,
+.chat-row:has(.chat-row-acts:focus-within) .chat-row-time {
+  visibility: hidden;
+}
+
+.chat-row:has(.chat-row-acts:focus-within) .chat-row-open,
 .chat-row:hover .chat-row-open {
-  padding-right: 36px;
+  padding-right: 64px;
+}
+
+.chat-row-naming {
+  padding: 0 4px;
+  background: var(--hover);
+}
+
+.chat-row-field {
+  flex: 1;
+  min-width: 0;
+  height: 26px;
+  padding: 0 6px;
+  border-radius: 6px;
+  font: inherit;
+  color: var(--text);
+  background: var(--bg-raised);
+  border: 1px solid var(--line-strong);
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
 }
 
 .chat-dot {

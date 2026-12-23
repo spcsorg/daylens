@@ -538,4 +538,6 @@ export const STORAGE_MIGRATIONS: readonly Migration[] = [
   chats,
   // Image bytes as the browser kept them, PNG or SVG.
   { name: 'site_icons', up: (db) => db.exec('CREATE TABLE site_icons (site TEXT PRIMARY KEY, image BLOB NOT NULL)') },
+  // The name a person gave a chat; null goes by its first real question.
+  { name: 'chat_titles', up: (db) => db.exec('ALTER TABLE chats ADD COLUMN title TEXT') },
 ]

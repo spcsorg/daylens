@@ -3,7 +3,7 @@ process.env.TZ = 'Etc/GMT+5'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { readText } from '../../app/renderer/src/screens/settings/copy.ts'
-import { answeredBy, dates, defaultFirst, folded, inTurn, needsYou, repeated, sessionTitle, standing, steps, when, workedFor } from '../../app/renderer/src/screens/chat/words.ts'
+import { answeredBy, dates, defaultFirst, folded, inTurn, needsYou, sessionTitle, standing, steps, when, workedFor } from '../../app/renderer/src/screens/chat/words.ts'
 
 test('an answer names its model as soon as it is known, and never one that then changes', () => {
   const x = { harness: 'claude', model: 'opus' } as const
@@ -46,12 +46,6 @@ test('lookups read as what was looked at, those of a kind together, the last one
 
 test('a long list folds all but its first rows, and never just one', () => {
   assert.deepEqual([0, 3, 4, 5, 13].map((n) => folded(n, 3)), [0, 0, 0, 2, 10])
-})
-
-test('chats of a day with the same question are the ones told apart by time', () => {
-  const chat = (id: number, title: string) => ({ id, title })
-  assert.deepEqual([...repeated([chat(1, 'What did I do today?'), chat(2, 'Hello?'), chat(3, 'what did I do today? ')])], [1, 3])
-  assert.equal(repeated([chat(1, 'One?'), chat(2, 'Two?')]).size, 0)
 })
 
 test('a session is named for its branch, or its project when the branch says nothing', () => {
