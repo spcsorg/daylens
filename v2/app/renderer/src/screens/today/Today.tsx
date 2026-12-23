@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, type ReactNode } from 'react'
 import type { MonthView } from '../../../../shared/today.ts'
 import type { RecordingView, ShellState } from '../../../../shared/types.ts'
 import { useQuery } from '../../lib/api.ts'
@@ -9,6 +9,7 @@ import { DayFolder, FolderShapes } from './DayFolder.tsx'
 import { SessionDay } from './SessionDay.tsx'
 import { SessionWeek } from './SessionWeek.tsx'
 import { TimeByApp } from './TimeByApp.tsx'
+import { WorkKey } from './WorkKey.tsx'
 import './today.css'
 
 export type Scope = 'day' | 'week' | 'month'
@@ -35,27 +36,31 @@ export function Today({ nav, setNav, shell, rec, onAsk, onMark }: { nav: TodayNa
       <DateControls date={date} scope={scope} scopes={['day', 'week', 'month']} firstDay={rec?.first_day ?? null} onChange={(d, s) => setNav({ date: d, scope: s, openHour: null, jump: Date.now() })} />
       {scope === 'day' && <SessionDay key={date} nav={nav} setNav={setNav} onAsk={onAsk} onMark={onMark} notice={notice} />}
       {scope === 'week' && <SessionWeek key={ws} start={ws} setNav={setNav} onAsk={onAsk} onMark={onMark} notice={notice} />}
-      {scope === 'month' && (
-        <>
-          <div className="header">
-            <h1 className="title grow">{monthTitle(monthOf(date))}</h1>
-          </div>
-          {notice}
-          <MonthGrid month={monthOf(date)} setNav={setNav} onMark={onMark} />
-        </>
-      )}
+      {scope === 'month' && <Month month={monthOf(date)} setNav={setNav} onMark={onMark} notice={notice} />}
     </>
   )
 }
 
-function MonthGrid({ month, setNav, onMark }: { month: string; setNav: (n: TodayNav) => void; onMark: (name: string) => void }) {
+function Month({ month, setNav, onMark, notice }: { month: string; setNav: (n: TodayNav) => void; onMark: (name: string) => void; notice: ReactNode }) {
   const { data } = useQuery({ q: 'month', month }, { live: true })
   const view: MonthView | null = data && data.month === month ? data : null
   useEffect(() => {
     if (view) onMark('month_painted')
   }, [view, onMark])
-  if (!view) return <div className="scroll" />
-  const lead = (parseKey(`${month}-01`).getDay() + 6) % 7
+  return (
+    <>
+      <div className="header">
+        <h1 className="title">{monthTitle(month)}</h1>
+        {view && <WorkKey work={view.work} />}
+      </div>
+      {notice}
+      {view ? <MonthGrid view={view} setNav={setNav} /> : <div className="scroll" />}
+    </>
+  )
+}
+
+function MonthGrid({ view, setNav }: { view: MonthView; setNav: (n: TodayNav) => void }) {
+  const lead = (parseKey(`${view.month}-01`).getDay() + 6) % 7
   return (
     <div className="scroll">
       <div className="month-frame">
@@ -74,7 +79,7 @@ function MonthGrid({ month, setNav, onMark }: { month: string; setNav: (n: Today
           {view.days.map((d) => (
             <div key={d.date} className="month-day">
               {d.pieces.length > 0 ? (
-                <DayFolder date={d.date} isToday={d.date === view.today} total={d.total_ms} pieces={d.pieces} onDay={() => setNav({ date: d.date, scope: 'day', openHour: null })} onHour={(start) => setNav({ date: d.date, scope: 'day', openHour: start })} />
+                <DayFolder date={d.date} isToday={d.date === view.today} total={d.total_ms} color={d.color} pieces={d.pieces} onDay={() => setNav({ date: d.date, scope: 'day', openHour: null })} onHour={(start) => setNav({ date: d.date, scope: 'day', openHour: start })} />
               ) : (
                 <button type="button" className={`month-plain${d.date === view.today ? ' today' : ''}`} disabled={d.date > view.today} onClick={() => setNav({ date: d.date, scope: 'day', openHour: null })}>
                   {parseKey(d.date).getDate()}

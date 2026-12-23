@@ -51,35 +51,22 @@ export const DEFAULT_EXCLUSIONS: readonly ExclusionRule[] = [
 // A macOS bundle, a Windows executable or package name, or a Linux desktop ID. Not verified on Windows or Linux.
 const SYSTEM_WINDOWS: ReadonlySet<string> = new Set([
   'com.apple.accessibility.universalaccessauthwarn',
-  'com.apple.airplayuiagent',
   'com.apple.aquaappearancehelper',
-  'com.apple.bluetoothuiserver',
   'com.apple.controlcenter',
-  'com.apple.corelocationagent',
-  'com.apple.coreservices.uiagent',
   'com.apple.dock',
   'com.apple.dock.helper',
   'com.apple.followupui',
-  'com.apple.iouiagent',
-  'com.apple.localauthentication.uiagent',
   'com.apple.loginwindow',
-  'com.apple.menubaragent',
-  'com.apple.netauthagent',
   'com.apple.notificationcenterui',
   'com.apple.osduihelper',
   'com.apple.powerchime',
   'com.apple.screencaptureui',
   'com.apple.screensaver.engine',
-  'com.apple.securityagent',
   'com.apple.spotlight',
   'com.apple.storeuid',
-  'com.apple.systemuiserver',
-  'com.apple.textinputmenuagent',
   'com.apple.textinputswitcher',
   'com.apple.universalaccesscontrol',
-  'com.apple.unmountassistantagent',
   'com.apple.usernotificationcenter',
-  'com.apple.wifi.wifiagent',
   'com.apple.windowmanager',
   'applicationframehost.exe',
   'consent.exe',
@@ -98,11 +85,14 @@ const SYSTEM_WINDOWS: ReadonlySet<string> = new Set([
   'org.kde.polkit-kde-authentication-agent-1',
 ])
 
+// macOS names the parts of itself that open a window for something else by what they do.
+const SYSTEM_PART = /^com\.apple\..*(agent|uiserver|uiservice|viewservice|remoteservice|panelservice)$/
+
 /** Whether an app is only the system asking or telling something: kept as recorded, but no list or total counts it. */
 export function isSystemWindow(appId: string | null): boolean {
   // C:\Windows\System32\LogonUI.exe, or Microsoft.LockApp_cw5n1h2txyewy!WindowsDefaultLockScreen.
   const id = appId?.toLowerCase().split('\\').at(-1)
-  return id !== undefined && SYSTEM_WINDOWS.has(id.includes('!') ? id.replace(/_[^_]*$/, '') : id)
+  return id !== undefined && (SYSTEM_WINDOWS.has(id.includes('!') ? id.replace(/_[^_]*$/, '') : id) || SYSTEM_PART.test(id))
 }
 
 // Browsers that may not register as http/https handlers on every install.

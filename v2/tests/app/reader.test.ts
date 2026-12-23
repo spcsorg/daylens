@@ -6,6 +6,7 @@ import { test } from 'node:test'
 import Database from 'better-sqlite3'
 import path from 'node:path'
 import * as apps from '../../app/reader/apps.ts'
+import { month, monthApp } from '../../app/reader/month.ts'
 import { Reader } from '../../app/reader/queries.ts'
 import * as today from '../../app/reader/today.ts'
 import { openReadOnly, Reader as RetrievalReader } from '../../retrieval/reader.ts'
@@ -66,7 +67,7 @@ test('a day shows each hour as recorded facts: its apps, longest first, and its 
   r.close()
 })
 
-test('a month gives each day its apps, and one app its sites or windows, longest first', async () => {
+test('a month gives each day its apps and sites, and each its pages or windows, longest first', async () => {
   resetSeq()
   const r = rig()
   const chrome = app('com.google.Chrome', { name: 'Chrome' })
@@ -87,18 +88,16 @@ test('a month gives each day its apps, and one app its sites or windows, longest
   r.storage.start()
   await r.storage.derivationSettled()
   const { reader, db } = readOnly(r)
-  const view = today.month(reader, '2026-10')
-  const mins = (apps: { name: string; ms: number }[]) => apps.map((a) => [a.name, Math.round(a.ms / MIN)])
-  assert.deepEqual(view.days.filter((d) => d.apps.length > 0).map((d) => [d.date, mins(d.apps)]), [
-    [DAY, [['Sheets', 55], ['Chrome', 15]]],
-    ['2026-10-17', [['Notes', 30], ['Sheets', 5]]],
+  const view = month(reader, '2026-10')
+  const mins = (xs: { name: string; ms: number }[]) => xs.map((x) => [x.name, Math.round(x.ms / MIN)])
+  assert.deepEqual(view.days.filter((d) => d.apps.length > 0).map((d) => [d.date, d.apps.map((a) => [a.id, Math.round(a.ms / MIN)])]), [
+    [DAY, [['sheets', 55], ['mill.example', 15]]],
+    ['2026-10-17', [['notes', 30], ['sheets', 5]]],
   ])
-  const sheet = today.monthApp(reader, '2026-10', sheets.app_id!)
+  const sheet = monthApp(reader, '2026-10', 'sheets')
   assert.deepEqual(mins(sheet.places), [['Flour costs', 35], ['Order list', 25]])
-  assert.equal(sheet.places[0]!.site, false)
-  const browser = today.monthApp(reader, '2026-10', chrome.app_id!)
-  assert.deepEqual(browser.places.map((p) => [p.name, p.site]), [['mill.example', true]])
-  assert.deepEqual(today.monthApp(reader, '2026-09', sheets.app_id!).places, [])
+  assert.deepEqual(mins(monthApp(reader, '2026-10', 'mill.example').places), [['Flour prices', 15]])
+  assert.deepEqual(monthApp(reader, '2026-09', 'sheets').places, [])
   db.close()
   r.close()
 })
@@ -106,15 +105,15 @@ test('a month gives each day its apps, and one app its sites or windows, longest
 test('no system process counts as an app in a month, on macOS or Windows', async () => {
   resetSeq()
   const r = rig()
-  const system = ['com.apple.loginwindow', 'com.apple.UserNotificationCenter', 'com.apple.WindowManager', 'com.apple.ScreenSaver.Engine', 'C:\\Windows\\SystemApps\\Microsoft.LockApp_cw5n1h2txyewy\\LockApp.exe', 'C:\\Windows\\SystemApps\\MicrosoftWindows.Client.CBS_cw5n1h2txyewy\\SearchHost.exe', 'C:\\Windows\\SystemApps\\ShellExperienceHost_cw5n1h2txyewy\\ShellExperienceHost.exe', 'C:\\Windows\\SystemApps\\Microsoft.Windows.StartMenuExperienceHost_cw5n1h2txyewy\\StartMenuExperienceHost.exe', 'C:\\Windows\\SystemApps\\MicrosoftWindows.Client.CBS_cw5n1h2txyewy\\TextInputHost.exe', 'C:\\Windows\\SystemApps\\Microsoft.Windows.Search_cw5n1h2txyewy\\SearchApp.exe']
+  const system = ['com.apple.loginwindow', 'com.apple.AccessibilityUIServer', 'com.apple.AuthKitUI.AKAuthorizationRemoteViewService', 'com.apple.CoreServices.KeyboardAccessAgent', 'com.apple.quicklook.QuickLookUIService', 'com.apple.UserNotificationCenter', 'com.apple.WindowManager', 'com.apple.ScreenSaver.Engine', 'C:\\Windows\\SystemApps\\Microsoft.LockApp_cw5n1h2txyewy\\LockApp.exe', 'C:\\Windows\\SystemApps\\MicrosoftWindows.Client.CBS_cw5n1h2txyewy\\SearchHost.exe', 'C:\\Windows\\SystemApps\\ShellExperienceHost_cw5n1h2txyewy\\ShellExperienceHost.exe', 'C:\\Windows\\SystemApps\\Microsoft.Windows.StartMenuExperienceHost_cw5n1h2txyewy\\StartMenuExperienceHost.exe', 'C:\\Windows\\SystemApps\\MicrosoftWindows.Client.CBS_cw5n1h2txyewy\\TextInputHost.exe', 'C:\\Windows\\SystemApps\\Microsoft.Windows.Search_cw5n1h2txyewy\\SearchApp.exe']
   const end = work(r, T0 + 9 * HOUR, [[notes, 'Order list', 10], ...system.map((id): [ReturnType<typeof app>, string, number] => [app(id, { name: id }), 'Window', 5])])
   r.clock.t = end + HOUR
   r.storage.start()
   await r.storage.derivationSettled()
   const { reader, db } = readOnly(r)
-  const view = today.month(reader, '2026-10')
+  const view = month(reader, '2026-10')
   assert.deepEqual(view.apps.map((a) => a.name), ['Notes'])
-  assert.deepEqual(view.days.flatMap((d) => d.apps.map((a) => a.name)), ['Notes'])
+  assert.deepEqual(view.days.flatMap((d) => d.apps.map((a) => a.id)), ['notes'])
   assert.equal(Math.round(view.total_ms / MIN), 10)
   db.close()
   r.close()
@@ -232,7 +231,7 @@ test('hours an agent worked alone fold on the day, week and month; one the perso
   assert.deepEqual(rows, [[1, 'Saved 1'], [2, 5], [5, 6], [6, 'Saved 6'], [7, 'Saved 7'], [8, null], [9, null]])
   const shown = ['Saved 1', 'Saved 6', 'Saved 7', 'Notes']
   assert.deepEqual(today.week(reader, DAY).days[0]!.blocks.map((b) => b.title), shown)
-  assert.deepEqual(today.month(reader, DAY.slice(0, 7)).days.find((d) => d.date === DAY)!.pieces.map((p) => p.title), ['Notes', 'Saved 1', 'Saved 6'])
+  assert.deepEqual(month(reader, DAY.slice(0, 7)).days.find((d) => d.date === DAY)!.pieces.map((p) => p.title), ['Order list'])
   assert.equal(today.hour(reader, T0 + 1 * HOUR).detail, 'Saved detail')
   assert.equal(today.hour(reader, T0 + 2 * HOUR).detail, null)
   assert.equal(r.storage.hourAt(T0 + 2 * HOUR)!.title, 'Saved 2', 'a folded hour keeps what was saved')
@@ -307,7 +306,7 @@ test('in the week, an hour spent mostly in a calling app, or titled as a call, i
   r.close()
 })
 
-test('in the month, a day carries its longest pieces of work, each opening at its first hour', async () => {
+test('in the month, a day carries its longest pieces of work, each opening at its first session', async () => {
   resetSeq()
   const r = rig()
   work(r, T0 + 9 * HOUR, [
@@ -323,12 +322,12 @@ test('in the month, a day carries its longest pieces of work, each opening at it
     r.storage.writeHour({ start_wall_ms: T0 + h * HOUR, tz: 'Example/Town', status: 'written', title }, r.storage.hourBasis(T0 + h * HOUR))
   }
   const { reader, db } = readOnly(r)
-  const day = today.month(reader, DAY.slice(0, 7)).days.find((d) => d.date === DAY)!
+  const day = month(reader, DAY.slice(0, 7)).days.find((d) => d.date === DAY)!
   assert.deepEqual(day.pieces.map((p) => [p.title, Math.round(p.ms / MIN), (p.start_ms - T0) / HOUR]), [
-    ['Costed the bakery order', 120, 9],
-    ['Notes', 50, 11],
+    ['Costed the bakery order', 110, 9],
+    ['Order list', 60, 10 + 50 / 60],
   ])
-  assert.deepEqual(today.month(reader, DAY.slice(0, 7)).days.find((d) => d.date === '2026-10-15')!.pieces, [])
+  assert.deepEqual(month(reader, DAY.slice(0, 7)).days.find((d) => d.date === '2026-10-15')!.pieces, [])
   db.close()
   r.close()
 })

@@ -44,9 +44,14 @@ const SITES: [Kind, RegExp][] = [
 // Some apps put a direction mark before their name.
 const plain = (name: string) => name.replace(/[\u200e\u200f\u202a-\u202e]/g, '').replace(/\.exe$/i, '').trim()
 
-export function kindOfWork(x: { app_name: string; site: string | null }): Kind {
-  if (x.site) return SITES.find(([, re]) => re.test(x.site!))?.[0] ?? 'web'
-  return APPS.find(([, re]) => re.test(plain(x.app_name)))?.[0] ?? 'other'
+// A month asks this of every window switch in it, and there are only so many apps and sites.
+const siteKinds = new Map<string, Kind>()
+const appKinds = new Map<string, Kind>()
+export function kindOfWork({ app_name, site }: { app_name: string; site: string | null }): Kind {
+  const [known, name] = site ? [siteKinds, site] : [appKinds, app_name]
+  let kind = known.get(name)
+  if (!kind) known.set(name, (kind = site ? (SITES.find(([, re]) => re.test(site))?.[0] ?? 'web') : (APPS.find(([, re]) => re.test(plain(app_name)))?.[0] ?? 'other')))
+  return kind
 }
 
 /** The time on each kind of work, longest first, with Other last. */
