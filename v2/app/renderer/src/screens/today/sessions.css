@@ -148,8 +148,8 @@
 
 .session-title {
   font: var(--headline);
-  white-space: nowrap;
   min-width: 0;
+  -webkit-line-clamp: 1;
 }
 
 .session-now {
@@ -203,10 +203,7 @@
 .session-summary {
   font: var(--body);
   margin-top: var(--space-4);
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
-  overflow: hidden;
 }
 
 /* The open card */

@@ -102,6 +102,29 @@ test('Today: a session opens over the dimmed page with what was in it, and Escap
   await expect(history).toHaveCount(0)
 })
 
+test('Today: a title or summary too long for its card ends after a whole word, with an ellipsis', async ({ daylens, window }) => {
+  await screen(window, 'Today')
+  await sized(daylens, { width: 880, height: 640 })
+  try {
+    const cut = await main(window).locator('.session .clamp').evaluateAll((all) =>
+      all.flatMap((el) => {
+        const shown = el.textContent!
+        const whole = el.nextElementSibling!.textContent!
+        return shown === whole ? [] : [{ shown, whole, fits: el.scrollHeight <= el.clientHeight + 1 }]
+      }),
+    )
+    expect(cut.length).toBeGreaterThan(0)
+    for (const { shown, whole, fits } of cut) {
+      expect(shown).toMatch(/[^\s,;:.–—-]…$/u)
+      expect(whole.startsWith(shown.slice(0, -1))).toBe(true)
+      expect(whole[shown.length - 1], `${shown} cuts a word`).toMatch(/[\s,;:.–—-]/u)
+      expect(fits, shown).toBe(true)
+    }
+  } finally {
+    await sized(daylens)
+  }
+})
+
 test('Today: a session grows out of its row, and only fades when motion is reduced', async ({ window }) => {
   await screen(window, 'Today')
   const opening = async () => {
