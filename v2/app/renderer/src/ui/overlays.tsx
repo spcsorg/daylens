@@ -4,6 +4,9 @@ import { Icon } from './Icon.tsx'
 import { RISE, riseFrom } from './toastRise.ts'
 
 export function Dialog({ children, onClose, label }: { children: ReactNode; onClose: () => void; label: string }) {
+  // One opened from Search sits over it, and gives the focus back to it; one Search was opened over stays under.
+  const [over] = useState(() => (document.querySelector('.search-scrim') ? (document.activeElement as HTMLElement) : null))
+  useEffect(() => () => over?.focus(), [over])
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose()
@@ -13,7 +16,7 @@ export function Dialog({ children, onClose, label }: { children: ReactNode; onCl
   }, [onClose])
   // At the top level: inside a moved or animated card the scrim would cover only the card.
   return createPortal(
-    <div className="scrim" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+    <div className="scrim" data-over={over ? true : undefined} onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className="dialog" role="dialog" aria-modal="true" aria-label={label}>
         {children}
       </div>
@@ -22,13 +25,13 @@ export function Dialog({ children, onClose, label }: { children: ReactNode; onCl
   )
 }
 
-/** A popover anchored under its trigger, closed by Escape or a click outside. */
+/** A popover anchored under its trigger, closed by Escape or a click outside. Its parent holds only it and the trigger, whose own click closes it. */
 export function Popover({ open, onClose, children, align = 'right', className = '' }: { open: boolean; onClose: () => void; children: ReactNode; align?: 'left' | 'right'; className?: string }) {
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (!open) return
     const onDown = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) onClose()
+      if (ref.current && !ref.current.parentElement!.contains(e.target as Node)) onClose()
     }
     // Captured and stopped: Escape closes the popover alone, not a dialog it sits in. Pressed in a modal opened over the
     // popover (Search), it is that modal's.

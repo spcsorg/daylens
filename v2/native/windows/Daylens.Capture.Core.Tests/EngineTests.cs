@@ -78,20 +78,42 @@ public class EngineTests
     }
 
     [Fact]
-    public void ATruncatedListingIsUncertainNotNone()
+    public void AFolderWithThousandsOfFilesIsAnsweredLikeASmallOne()
     {
-        var dir = TempDir("app.exe");
-        for (var i = 0; i < 20; i++) File.WriteAllText(Path.Combine(dir, $"f{i}.bin"), "");
-        Assert.Null(Engines.Scan(dir, limit: 10));
-        Assert.Equal(Engine.Unknown, Engines.Classify(Engines.Scan(dir, limit: 10)));
+        // Word and Excel sit in a folder this size.
+        var office = TempDir("WINWORD.EXE", "1033/WWINTL.DLL");
+        var browser = TempDir("browser.exe", "131.0.1/chrome.dll");
+        foreach (var dir in new[] { office, browser, Path.Combine(office, "1033"), Path.Combine(browser, "131.0.1") })
+            for (var i = 0; i < 1500; i++) File.WriteAllText(Path.Combine(dir, $"f{i}.dll"), "");
+        Assert.Equal(Engine.None, Engines.Classify(Engines.Scan(office)));
+        Assert.Equal(Engine.Browser, Engines.Classify(Engines.Scan(browser)));
     }
 
+    [Theory]
+    [InlineData(Engine.Browser, "firefox.exe", "browser/omni.ja")]
+    [InlineData(Engine.AppRuntime, "Slack.exe", "resources/app.asar")]
+    [InlineData(Engine.AppRuntime, "Code.exe", "resources/app/package.json")]
+    [InlineData(Engine.AppRuntime, "Spotify.exe", "libcef.dll")]
+    [InlineData(Engine.Browser, "opera.exe", "opera_browser.dll")]
+    [InlineData(Engine.None, "notepad++.exe", "plugins/NppExport/NppExport.dll")]
+    public void EveryEngineIsFoundOnDisk(Engine expected, params string[] files) =>
+        Assert.Equal(expected, Engines.Classify(Engines.Scan(TempDir(files))));
+
+    [Theory]
+    [InlineData(@"C:\Windows", true)]
+    [InlineData(@"c:\windows\system32", true)]
+    [InlineData(@"C:\Windows\SysWOW64\", true)]
+    [InlineData(@"C:\Windows\Temp", false)]
+    [InlineData(@"C:\Windows\SystemApps\Some.Browser", false)]
+    [InlineData(@"D:\Windows\System32", false)]
+    public void OnlyWindowsOwnFoldersAreTakenAsHavingNoEngine(string dir, bool own) =>
+        Assert.Equal(own, Engines.WindowsOwn(dir, @"C:\Windows"));
+
     [Fact]
-    public void ATruncatedNestedListingIsUncertain()
+    public void NotepadIsAnOrdinaryAppThoughSystem32HoldsEdgesWebView()
     {
-        var dir = TempDir("app.exe", "big/");
-        for (var i = 0; i < 20; i++) File.WriteAllText(Path.Combine(dir, "big", $"f{i}.bin"), "");
-        Assert.Null(Engines.Scan(dir, limit: 10));
+        if (!OperatingSystem.IsWindows()) return;
+        Assert.Equal(Engine.None, Engines.Classify(Engines.Scan(Environment.SystemDirectory)));
     }
 
     [Fact]

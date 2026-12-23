@@ -82,14 +82,7 @@ export function EnterpriseSettings({ tab: target, closing, onTab, onClose, shell
             </button>
           ))}
         </div>
-        <div className="ent-panel" id="ent-settings-panel" role="tabpanel" aria-labelledby={`ent-tab-${tab}`} onPointerDown={(e) => {
-          // Skip Popover's outside mousedown when the trigger's own click will close it.
-          const open = (e.target as Element).closest<HTMLButtonElement>('.settings-anchor > .ent-select[aria-expanded="true"]')
-          if (open && e.button === 0) {
-            e.preventDefault()
-            open.focus()
-          }
-        }}>
+        <div className="ent-panel" id="ent-settings-panel" role="tabpanel" aria-labelledby={`ent-tab-${tab}`}>
           <h2 className="ent-panel-title">{label}</h2>
           {tab === 'general' && <General shell={shell} rec={rec} appearanceOpen={target === 'appearance'} />}
           {tab === 'recording' && <Recording shell={shell} rec={rec} />}

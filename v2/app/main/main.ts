@@ -63,7 +63,7 @@ if (work) selectWorkMember(null)
 
 if (!BENCH && !app.requestSingleInstanceLock()) app.exit(0)
 
-protocol.registerSchemesAsPrivileged([{ scheme: 'daylens-icon', privileges: { standard: true, secure: true, supportFetchAPI: true } }])
+protocol.registerSchemesAsPrivileged([{ scheme: 'daylens-icon', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } }])
 
 let prefs: Prefs = work ? { onboarded: false, appearance: 'system' } : loadPrefs()
 function savePrefs(next: Partial<Prefs>): void {
@@ -598,7 +598,7 @@ app.whenReady().then(() => {
     const url = new URL(req.url)
     const icon = await iconAt(url)
     // A site's is never cached: a deleted site's icon must not outlive it, and one found later must show.
-    return icon ? new Response(icon.bytes, { headers: { 'content-type': icon.type, 'cache-control': work || url.host === 'site' ? 'no-store' : 'max-age=86400' } }) : new Response(null, { status: 404 })
+    return icon ? new Response(icon.bytes, { headers: { 'content-type': icon.type, 'access-control-allow-origin': '*', 'cache-control': work || url.host === 'site' ? 'no-store' : 'max-age=86400' } }) : new Response(null, { status: 404 })
   })
   ipcMain.handle('action', (event, a: Action) => {
     if (quitting || typeof a?.a !== 'string' || (work && !work.member && a.a !== 'work_send' && a.a !== 'work_verify')) return { ok: false, error: 'denied' }

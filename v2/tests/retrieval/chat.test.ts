@@ -11,7 +11,7 @@ import { DB_FILE } from '../../capture/store.ts'
 import { AssistantStore } from '../../retrieval/assistantStore.ts'
 import { Sources } from '../../retrieval/chatSources.ts'
 import { openings, type Opening } from '../../retrieval/chatOpening.ts'
-import { Chats, type Outcome, type Turn } from '../../retrieval/chat.ts'
+import { CHAT_PROMPT, Chats, type Outcome, type Turn } from '../../retrieval/chat.ts'
 import { Reader } from '../../retrieval/reader.ts'
 import { app, focus, line } from '../support/lines.ts'
 import { diskContains, HOUR, MIN, rig, T0 } from '../storage/support.ts'
@@ -524,4 +524,9 @@ test('an answer cut off by quitting comes back as stopped', async () => {
   const next = new Chats({ reader: s.reader, store: s.store, run: { claude: () => Promise.resolve(said('')), codex: () => Promise.resolve(said('')) }, off: () => false, emit: () => {}, now: () => s.r.clock.t })
   assert.equal(next.read(chat_id)[0]!.state, 'stopped')
   await s.close()
+})
+
+test('the instructions never show an answer saying more happened than was seen', () => {
+  assert.doesNotMatch(CHAT_PROMPT, /you (sent|finished|shared|replied|agreed|bought)/i)
+  assert.match(CHAT_PROMPT, /not what happened in them/)
 })

@@ -143,6 +143,23 @@ test('a machine that wakes by itself is not the person coming back: presence sta
   store.close()
 })
 
+test('a sleep whose wake nobody heard ends when the screen comes on', () => {
+  const store = new Store(tmp())
+  const n = new Normalizer(store)
+  store.startRun(line('hello', { awake_us: 0, helper: 'test', boot_identity: 'kernel', version: '1', pid: 1, os: 'test', permissions: { accessibility: 'granted' }, config: { heartbeat_s: 15, idle_threshold_s: 120, reconcile_s: 60 } }, sec(0)) as never)
+  store.endRun('run-test', sec(7200), 'test')
+  n.handle(line('power', { state: 'sleep' }, sec(1000)))
+  // A helper started again in a dark wake finds the screen off: still asleep.
+  n.handle(line('power', { state: 'display_off' }, sec(1500)))
+  // The helper stopped, the computer woke, and the next helper finds someone using it.
+  n.handle(line('power', { state: 'display_on' }, sec(3000)))
+  n.handle(line('session', { state: 'unlocked', snapshot: true }, sec(3000)))
+  store.flush()
+  assert.deepEqual(presenceFromCapture(store.database, sec(0), sec(7200)).asleep, [{ start: sec(1000), end: sec(3000) }])
+  assert.deepEqual(presenceFromCapture(store.database, sec(4000), sec(7200)).asleep, [])
+  store.close()
+})
+
 test('presence reads use the index of presence rows, so a read does not scan the whole history', () => {
   const r = rig()
   const db = r.store.database

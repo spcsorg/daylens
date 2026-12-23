@@ -10,7 +10,7 @@
       "back": 0,
       "title": "Tuesday, 4 March",
       "expect": ["Hacker News and Stripe’s pricing docs", "Answered the Thursday review notes", "Spring pricing memo and Q2 numbers", "Your computer was asleep", "Sent invoice 1042, then back on the memo", "Pricing review with Dana"],
-      "sessions": ["Hacker News and Stripe’s pricing docs", "7:40 AM – 8:30 AM", "Answered the Thursday review notes", "9 AM – 11 AM · 2h", "Sent invoice 1042, then back on the memo", "Pricing tiers draft", "2 PM – 2:25 PM · 25m", "Drafted the pricing tiers", "Pricing review with Dana", "3 PM – 3:45 PM · 45m", "Now"]
+      "sessions": ["Hacker News and Stripe’s pricing docs", "7:40 AM – 8:30 AM", "Answered the Thursday review notes", "9 AM – 11 AM · 2h", "Sent invoice 1042, then back on the memo", "Pricing tiers draft", "2 PM – 2:25 PM · 25m", "2:25 PM – 3 PM · 35m", "Pricing review with Dana", "3 PM – 3:45 PM · 45m", "Now"]
     },
     {
       "name": "yesterday",
@@ -46,7 +46,7 @@
   "search": [
     { "query": "pricing memo", "expect": ["Spring pricing memo – Google Docs", "Pricing memo comments", "4 PM · Comments on the pricing memo", "10 AM · Spring pricing memo"] },
     { "query": "invoice 1042", "expect": ["Invoice 1042 – Harbor Studio", "1 PM · Sent invoice 1042, then back on the memo"] },
-    { "query": "Kestrel", "expect": ["Per-seat or usage pricing? – Kestrel", "2 PM · Drafted the pricing tiers", "10 AM · Spring pricing memo and Q2 numbers"] },
+    { "query": "Kestrel", "expect": ["kestrel.dev", "Per-seat or usage pricing?", "2 PM · Drafted the pricing tiers", "10 AM · Spring pricing memo and Q2 numbers"] },
     { "query": "zebra crossing", "expect": ["Nothing you saw matches “zebra crossing”."] }
   ],
   "searchKeyboard": {

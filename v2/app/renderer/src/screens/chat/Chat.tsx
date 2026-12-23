@@ -3,6 +3,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { ChatDay } from '../../../../shared/chat.ts'
 import { addDays, clock, dateKey, dayMonth } from '../../lib/format.ts'
 import { bridge, query } from '../../lib/api.ts'
+import { TopbarControls } from '../../shell/Topbar.tsx'
+import { IconButton, Segmented } from '../../ui/controls.tsx'
 import { Icon } from '../../ui/Icon.tsx'
 import { useToast } from '../../ui/overlays.tsx'
 import { errorText } from '../../ui/status.tsx'
@@ -13,7 +15,7 @@ import { useChatBadge } from './badge.ts'
 import { Composer } from './Composer.tsx'
 import { ChooseAi } from './ChooseAi.tsx'
 import { Thread } from './Thread.tsx'
-import { get, loadDays, loadHarnesses, open, remove, set, start, stop, useChat, warm } from './store.ts'
+import { get, loadDays, loadHarnesses, open, remove, set, start, stop, unwait, useChat, warm } from './store.ts'
 import { repeated } from './words.ts'
 import './chat.css'
 
@@ -73,26 +75,20 @@ export function Chat({ draft, onMark }: { draft: { text: string; n: number } | n
   }, [])
 
   const empty = chat.exchanges.length === 0
+  const waitingHere = chat.chat === null ? undefined : chat.next.get(chat.chat)
   const none = empty && (chat.pick ? chat.harnesses?.every((h) => h.state === 'off') : chat.harnesses !== null)
   const composer = useSlide(empty)
   return (
     <div className="chat">
+      <TopbarControls
+        right={
+          <>
+            <Segmented label="Show" value={chat.tab} options={[{ value: 'chats', label: 'Chats' }, { value: 'agents', label: 'Agents', count: waiting }]} onChange={(tab) => set({ tab })} />
+            <IconButton icon="plus" label="New chat" onClick={() => void open(null)} />
+          </>
+        }
+      />
       <aside className="chat-side" aria-label="Chat">
-        <div className="chat-tabs-row">
-          <div className="chat-tabs" role="tablist" data-on={chat.tab}>
-            <button type="button" role="tab" aria-selected={chat.tab === 'chats'} onClick={() => set({ tab: 'chats' })}>
-              Chats
-            </button>
-            <button type="button" role="tab" aria-selected={chat.tab === 'agents'} onClick={() => set({ tab: 'agents' })}>
-              Agents{waiting > 0 && <span className="chat-count">{waiting}</span>}
-            </button>
-          </div>
-          {chat.tab === 'chats' && (
-            <button type="button" className="chat-icon-btn" title="New chat" aria-label="New chat" onClick={() => void open(null)}>
-              <Icon name="plus" />
-            </button>
-          )}
-        </div>
         {chat.tab === 'chats' ? <Chats days={chat.days} open={chat.chat} answering={new Set(chat.answering.values())} /> : <AgentList />}
       </aside>
       {chat.tab === 'agents' ? (
@@ -103,7 +99,7 @@ export function Chat({ draft, onMark }: { draft: { text: string; n: number } | n
             <ChooseAi />
           ) : (
             <>
-              {empty ? <h1 className="chat-hello">What do you want to know?</h1> : <Thread key={chat.chat} onOpenHour={(at) => void openSession(at)} />}
+              {empty ? <h1 className="chat-hello">What do you want to know?</h1> : <Thread key={chat.chat} exchanges={chat.exchanges} waiting={waitingHere === undefined ? undefined : { question: waitingHere, onEdit: () => unwait(chat.chat!) }} onOpenHour={(at) => void openSession(at)} />}
               <div className="chat-composer-slot" ref={composer}>
                 <Composer up={!empty} />
               </div>

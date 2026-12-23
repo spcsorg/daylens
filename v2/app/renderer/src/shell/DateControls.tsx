@@ -42,7 +42,7 @@ export function DateControls<S extends Scope>({ date, scope, scopes, firstDay, o
                 firstDay={firstDay}
                 onPick={(d) => {
                   setPicker(false)
-                  onChange(d, scope)
+                  onChange(d, 'day' as S)
                 }}
               />
             </Popover>
