@@ -357,8 +357,13 @@ function openedTitle(s: Stretch): string {
   const videos = place === 'YouTube' ? pages.filter(([, xs]) => xs.some((x) => /\/watch|\/shorts\//.test(x.url ?? ''))).length : 0
   if (videos > 1) return `${COUNT[videos - 2] ?? videos} YouTube videos`
   const [title, seen] = pages.find(([name]) => !outside(name, startsAt(s), endsAt(s))) ?? [place, []]
-  return seen.length >= s.pieces.length / 2 || (videos === 1 && seen.length > 0) ? title : place
+  if (seen.length >= s.pieces.length / 2 || (videos === 1 && seen.length > 0)) return title
+  // Many pages of one site, none most of them: how many, so a long block says more than a site's name.
+  return pages.length > 1 ? `${COUNT[pages.length - 2] ?? pages.length} pages on ${place}` : place
 }
+
+/** "Three more YouTube videos" for the next stretch of the same, right after, so two blocks never say the same. */
+const again = (title: string) => (/^\S+ (YouTube videos|pages on .+)$/.test(title) ? title.replace(/^(\S+) /, '$1 more ') : title)
 
 function historyView(s: Stretch, b: Built, paint: (g: Group) => Work): SessionView {
   const [start_ms, end_ms] = [startsAt(s), endsAt(s)]
@@ -401,7 +406,8 @@ function view(b: Built, now: number, paint: (g: Group) => Work): SessionDay {
       places: placesOf(s),
     }
   })
-  return { date: b.date, total_ms: b.total_ms, sessions: [...sessions, ...b.history.map((s) => historyView(s, b, paint))].sort((x, y) => x.start_ms - y.start_ms) }
+  const all = [...sessions, ...b.history.map((s) => historyView(s, b, paint))].sort((x, y) => x.start_ms - y.start_ms)
+  return { date: b.date, total_ms: b.total_ms, sessions: all.map((s, i) => (i > 0 && s.ms === null && all[i - 1]!.ms === null && all[i - 1]!.title === s.title ? { ...s, title: again(s.title) } : s)) }
 }
 
 function painted(r: Reader, start: string, count: number): { built: Built[]; paint: (g: Group) => Work; work: Work[]; now: number } {
