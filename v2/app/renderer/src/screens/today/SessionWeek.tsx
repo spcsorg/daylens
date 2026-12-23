@@ -8,6 +8,8 @@ import { SessionCard, when } from './SessionCard.tsx'
 import type { TodayNav } from './Today.tsx'
 
 const HOUR_PX = 62
+// The first hour's label stands half above its line.
+const LABEL_PX = 8
 const MIN_PX = 18
 const LEGEND = 4
 
@@ -53,7 +55,7 @@ function Calendar({ week, all, grid, onOpen, onDay }: { week: WeekSessions; all:
   // The week opens on the first thing done from 6 AM on; the night's work is there to scroll up to.
   useLayoutEffect(() => {
     const first = Math.min(8, ...all.map((s) => new Date(s.start_ms).getHours()).filter((h) => h >= 6))
-    if (grid.current) grid.current.scrollTop = (first - from) * HOUR_PX
+    if (grid.current) grid.current.scrollTop = (first - from) * HOUR_PX - LABEL_PX
   }, [])
   const wide = week.days.map((d, i) => i < 5 || d.sessions.length > 0)
   return (
