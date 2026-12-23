@@ -330,8 +330,7 @@
   color: var(--text-2);
 }
 
-/* In narrow windows the text keeps its size and the folder gives up lines: the time beside the date, and the cards'
-   titles without their hour. */
+/* In narrow windows the text keeps its size and the folder gives up lines: the time goes beside the date. */
 @container (width < 150px) {
   .day-folder {
     --pad: 3px;
@@ -353,7 +352,10 @@
   .df-card {
     padding: var(--pad) var(--space-6);
   }
+}
 
+/* The hour beside a card's title only where it leaves the title room. */
+@container (width < 205px) {
   .df-card-meta {
     display: none;
   }
