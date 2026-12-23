@@ -21,11 +21,10 @@ type Say = (turn: string, at: number, role: Role, text: string, typed: number) =
 export function mask(text: string): string {
   return text
     .replace(/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g, '[redacted]')
-    .replace(/\b(?:bearer|basic)\s+[\w.+/~=-]+/gi, '[redacted]')
-    .replace(/\b[\w-]{0,64}(?:api[ _-]?key|token|password|passwd|secret|authorization|access[ _-]?key|private[ _-]?key)["']?\s*[:=]\s*(?:"[^"\n]*"|'[^'\n]*'|[^\s,;]+)/gi, '[redacted]')
+    .replace(/\b(?:bearer\s+[\w.+/~=-]+|basic\s+[a-z0-9+/]{8,}={0,2})/gi, '[redacted]')
+    .replace(/\b[\w-]{0,64}(?:api[ _-]?key|token(?!:\s+[a-z]{1,4} [a-z])|password|passwd|secret|authorization|access[ _-]?key|private[ _-]?key)["']?\s*[:=]\s*(?:"[^"\n]*"|'[^'\n]*'|[^\s,;]+)/gi, '[redacted]')
     .replace(/\b(?:sk[-_]|pk_(?:live|test)_|gh[pousr]_|github_pat_|xox[baprs]-|AIza|AKIA|ASIA|npm_|glpat-|eyJ)[\w./+=-]{6,}/g, '[redacted]')
     .replace(/:\/\/[^\s/@]+:[^\s/@]+@/g, '://[redacted]@')
-    .replace(/[A-Za-z0-9_+/=-]{32,}/g, '[redacted]')
 }
 
 function words(content: unknown): string {

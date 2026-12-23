@@ -6,6 +6,7 @@ import { zstdCompressSync } from 'node:zlib'
 import { AgentReader, homeRoots } from '../../capture/agents/reader.ts'
 import { AgentStore } from '../../capture/agents/store.ts'
 import { Reader } from '../../retrieval/reader.ts'
+import { mask } from '../../retrieval/sessionLog.ts'
 import { sessionWords } from '../../retrieval/sessionWords.ts'
 import { claude, claudeCtx, codex, codexCtx, iso, sec, tmp } from '../agents/fixtures.ts'
 import { diskContains, rig } from '../storage/support.ts'
@@ -173,6 +174,30 @@ test('a large pasted image does not hide the request, and pasted file bodies sta
     codex.assistant(sec(4), 'Green it is'), codex.complete(sec(5), 'turn', sec(1))], 1)
   await s.capture()
   assert.deepEqual((await s.read(c.id)).sessions[0]?.messages.map(m => m.text), ['Use blue', 'Use green', 'Green it is'])
+})
+
+test('keep paths, revisions and ordinary prose searchable while hiding credentials', async (t) => {
+  const keep = [
+    '/workspace/garden/garden-planner-app', 'feature/week-calendar-project-colours',
+    '52a2fa764b743451a76b8c23712b30def094e024', 'edd8a837-6216-4c49-a034-0248f867298d',
+    'the token: we decided to use one per device', 'basic plan', 'release-candidate-with-a-long-name',
+  ]
+  const hide = ['password: hidden', 'token=hidden', 'token: hidden-1234', 'Bearer hidden', 'ghp_hidden123456', 'sk-proj-hidden123456', 'secret: "hidden phrase"']
+  for (const text of hide) assert.doesNotMatch(mask(text), /hidden/)
+  for (const text of keep) assert.equal(mask(text), text)
+  const s = setup(t)
+  const c = claudeCtx({ cwd: keep[0]! })
+  const prompt = JSON.parse(claude.prompt(c, sec(1), keep.join(' ')))
+  prompt.gitBranch = keep[1]
+  s.add(c.session, [JSON.stringify(prompt), claude.assistant(c, sec(2), 'end_turn', { text: hide.join(' ') })])
+  await s.capture()
+  for (const query of keep) {
+    const hit = (await s.run({ query })).sessions[0]
+    assert.equal(hit?.project_dir, keep[0])
+    assert.equal(hit?.branch, keep[1])
+    assert.ok(hit?.messages[0]?.text.includes(query))
+  }
+  assert.equal((await s.run({ query: 'hidden' })).sessions.length, 0)
 })
 
 test('mask assignments, URLs, private keys and standalone tokens before returning any excerpt', async (t) => {
