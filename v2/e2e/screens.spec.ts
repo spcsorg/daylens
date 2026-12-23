@@ -193,8 +193,19 @@ for (const f of fixtures.apps)
     await step(window, f.scope, f.back)
     await expect(main(window).getByRole('heading', { level: 1 })).toHaveText(f.title)
     await shows(main(window), f.expect)
-    await expect(main(window).locator('.app-row-detail').first()).toHaveText(/^\d+%$/)
+    await expect(main(window).locator('.apps-total')).toHaveText(f.total)
   })
+
+test('Apps: Search narrows an app’s pages, and says when none match', async ({ window }) => {
+  await screen(window, 'Apps')
+  await step(window, 'Day', 1)
+  const detail = main(window).locator('.app-detail')
+  await expect(detail.getByRole('heading', { level: 2 })).toHaveText('Google Chrome')
+  await detail.getByPlaceholder('Search', { exact: true }).fill('q2 budget')
+  await expect(detail.locator('.source-title')).toHaveText(['Q2 budget'])
+  await detail.getByPlaceholder('Search', { exact: true }).fill('zebra crossing')
+  await expect(detail).toContainText('Nothing matches “zebra crossing”.')
+})
 
 // The examples show only before the first question, so each test starts from a fresh window.
 for (const f of fixtures.ask)

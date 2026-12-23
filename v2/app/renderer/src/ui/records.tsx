@@ -38,21 +38,16 @@ export function WeekBlock({ title, length, call, current, start, open, onClick }
   )
 }
 
-/** An app and its time; `share` (0 to 1) draws its part of the whole as a bar under the name, labeled by `detail`. */
-export function AppRow({ app, detail, share, selected, onClick }: { app: AppTime; detail?: string; share?: number; selected?: boolean; onClick: () => void }) {
+/** An app and its time, over a bar of its `share` (0 to 1) of the whole. */
+export function AppRow({ app, share, selected, onClick }: { app: AppTime; share: number; selected: boolean; onClick: () => void }) {
   return (
     <button type="button" className="app-row" aria-current={selected} onClick={onClick}>
-      <AppIcon id={app.id} name={app.name} size={24} />
-      <span className="app-row-text">
-        <span className="app-row-name">{app.name}</span>
-        {share !== undefined && (
-          <span className="app-row-share">
-            <span style={{ width: `${Math.max(2, share * 100)}%` }} />
-          </span>
-        )}
-        {detail && <span className="app-row-detail">{detail}</span>}
-      </span>
+      <AppIcon id={app.id} name={app.name} size={28} />
+      <span className="app-row-name">{app.name}</span>
       <span className="app-row-ms">{duration(app.ms)}</span>
+      <span className="app-row-share">
+        <span style={{ width: `${share * 100}%` }} />
+      </span>
     </button>
   )
 }
@@ -122,9 +117,9 @@ export async function openThing(t: { url: string | null; app_id: string; app_nam
   return null
 }
 
-/** A window or page: opens the thing itself; its menu keeps it out or removes it from the day. */
-/** `line` puts it on one line under a title of its own, as in an open session. */
-export function SourceRow({ s, date, sub, line, range }: { s: Source; date: string; sub?: string; line?: { title: string; where: string | null }; range?: { from: number; to: number; when: string } }) {
+/** A window or page: opens the thing itself; its menu keeps it out or removes it from the day.
+ *  `line` puts where it was beside the title instead of under it, as in an open session. */
+export function SourceRow({ s, date, icon, title = s.title, where, line, range }: { s: Source; date: string; icon?: ReactNode; title?: string; where?: string | null; line?: boolean; range?: { from: number; to: number; when: string } }) {
   const [menu, setMenu] = useState(false)
   const [remove, setRemove] = useState<RemoveTarget | null>(null)
   const toast = useToast()
@@ -147,14 +142,14 @@ export function SourceRow({ s, date, sub, line, range }: { s: Source; date: stri
     const r = await act({ a: 'exclude', rule: { match: never.match, value: never.value, label: never.label } })
     toast(r.ok ? { text: `Daylens won’t record ${isPage ? s.site : s.app.name} from now on.` } : { text: errorText(r.error), error: true })
   }
-  const where = sub ?? (s.kind === 'visit' ? `Opened in ${s.app.name} · ${clock(s.first_ms)}` : `${isPage ? s.site : s.app.name} · ${span(s.first_ms, s.last_ms)}`)
+  const place = where !== undefined ? where : s.kind === 'visit' ? `Opened in ${s.app.name} · ${clock(s.first_ms)}` : `${isPage ? s.site : s.app.name} · ${span(s.first_ms, s.last_ms)}`
   return (
     <div className={`source-row${menu ? ' menu-open' : ''}`}>
       <button type="button" className="source-main" onClick={() => void open()}>
-        {line && isPage ? <SiteIcon site={s.site!} /> : <AppIcon id={s.app.id} name={s.app.name} size={line ? 20 : 18} />}
+        {icon ?? <AppIcon id={s.app.id} name={s.app.name} size={18} />}
         <span className={line ? 'source-text line' : 'source-text'}>
-          <span className="source-title">{line?.title ?? s.title}</span>
-          {(!line || line.where) && <span className="source-where">{line?.where ?? where}</span>}
+          <span className="source-title">{title}</span>
+          {place && <span className="source-where">{place}</span>}
         </span>
         {s.ms > 0 && <span className="source-ms">{duration(s.ms)}</span>}
       </button>

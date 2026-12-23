@@ -439,7 +439,7 @@ export const READ_TOOLS: readonly ReadTool[] = [
       return {
         app: { app_id: d.app.id, name: d.app.name, minutes: minutes(d.app.ms) },
         per_day: d.per_day.map((x) => ({ date: x.date, minutes: minutes(x.ms) })),
-        hours: d.hours.map(localIso),
+        hours: d.hours.map((h) => localIso(h.start_ms)),
         used,
         ...(d.sources.length > used.length ? { more_used: d.sources.length - used.length } : {}),
         note: UNTRUSTED,

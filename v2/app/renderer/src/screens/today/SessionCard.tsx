@@ -158,7 +158,7 @@ export function SessionCard({ s, from, onClose, onAsk, onMark }: Props & { s: Se
                   {g.ms > 0 && duration(g.ms)}
                 </h3>
                 {g.items.map((x) => (
-                  <SourceRow key={`${x.app.id}|${x.url ?? ''}|${x.title}`} s={x} date={date} line={{ title: x.label, where: x.where }} />
+                  <SourceRow key={`${x.app.id}|${x.url ?? ''}|${x.title}`} s={x} date={date} icon={<PlaceIcon place={x} size={20} />} title={x.label} where={x.where} line />
                 ))}
               </section>
             ))}

@@ -14,7 +14,7 @@ function setup() {
 }
 
 test('a system window is known by its bundle, its executable or its package, and an app is never one', () => {
-  for (const id of ['com.apple.UserNotificationCenter', 'C:\\Windows\\System32\\LogonUI.exe', 'Microsoft.LockApp_cw5n1h2txyewy!WindowsDefaultLockScreen']) assert.equal(isSystemWindow(id), true, id)
+  for (const id of ['com.apple.UserNotificationCenter', 'C:\\Windows\\System32\\LogonUI.exe', 'C:\\Windows\\System32\\ApplicationFrameHost.exe', 'com.apple.Spotlight', 'com.apple.screencaptureui', 'Microsoft.LockApp_cw5n1h2txyewy!WindowsDefaultLockScreen']) assert.equal(isSystemWindow(id), true, id)
   for (const id of [null, 'com.apple.finder', 'com.apple.systempreferences', 'C:\\Windows\\explorer.exe', 'Microsoft.WindowsNotepad_8wekyb3d8bbwe!App', 'org.gnome.Nautilus']) assert.equal(isSystemWindow(id), false, String(id))
 })
 

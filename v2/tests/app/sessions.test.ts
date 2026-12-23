@@ -7,6 +7,7 @@ import Database from 'better-sqlite3'
 import path from 'node:path'
 import { hourName, hourOf, hoursShown } from '../../app/renderer/src/screens/today/hoursShown.ts'
 import { Reader } from '../../app/reader/queries.ts'
+import { app as appDetail } from '../../app/reader/apps.ts'
 import { label, sessions, sessionsWeek } from '../../app/reader/sessions.ts'
 import { kindOfWork, projectTitle } from '../../app/reader/work.ts'
 import type { DaySessions, SessionDetail, SessionView } from '../../app/shared/sessions.ts'
@@ -168,6 +169,19 @@ test('a page or window is named without its site’s or app’s own name', () =>
   assert.equal(named('Order list - Notes', null, 'Notes'), 'Order list')
   assert.equal(named('Bread – a short history', 'baking.example'), 'Bread – a short history')
   assert.equal(named('', 'baking.example'), 'baking.example')
+})
+
+test('the Apps screen names a page the way a session does', async () => {
+  resetSeq()
+  const r = rig()
+  r.feed(focus(chrome, 'Flour prices – Google Docs', T0 + 9 * HOUR, 'app_changed'))
+  r.store.insertObservation(page(T0 + 9 * HOUR, 'https://docs.google.com/document/d/flour', 'Flour prices – Google Docs'))
+  for (let m = 1; m < 10; m++) r.feed(focus(chrome, 'Flour prices – Google Docs', T0 + 9 * HOUR + m * MIN))
+  r.feed(line('power', { state: 'sleep' }, T0 + 9 * HOUR + 10 * MIN))
+  r.clock.t = T0 + 16 * HOUR
+  const detail = await read(r, (reader) => appDetail(reader, 'com.google.Chrome', DAY, 1))
+  assert.deepEqual(detail!.sources.map((s) => [s.label, s.title]), [['Flour prices', 'Flour prices – Google Docs']])
+  r.close()
 })
 
 test('apps and sites are told apart by the kind of work they are for', () => {
