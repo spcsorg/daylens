@@ -103,6 +103,16 @@ test('a source is titled without its site’s name on the end, however it was lo
   assert.equal((sources.render(`[${cite}]`, true).cited[0] as { title: string }).title, 'Orders.xlsx - Example Editor')
 })
 
+test('a source says when it was opened, or when it was last open once that was another hour', () => {
+  const sources = new Sources(() => null)
+  const at = (title: string, first_seen: string) => {
+    const { cite } = sources.mark({ title, app: 'Zoom', kind: 'window', first_seen, last_seen: '2026-10-16T15:45:00-05:00' }) as { cite: string }
+    return (sources.render(`[${cite}]`, true).cited[0] as { at_ms: number }).at_ms
+  }
+  assert.equal(at('Pricing review', '2026-10-16T15:00:00-05:00'), Date.parse('2026-10-16T15:00:00-05:00'))
+  assert.equal(at('Weekly call', '2026-10-09T15:00:00-05:00'), Date.parse('2026-10-16T15:45:00-05:00'))
+})
+
 test('an hour with no words of its own is named by its apps, else by a page opened in it', () => {
   const sources = new Sources(() => null)
   const title = (more: object) => {

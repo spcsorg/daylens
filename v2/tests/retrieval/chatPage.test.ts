@@ -8,6 +8,7 @@ import { runReadTool, screens, ToolInputError, type ToolContext } from '../../re
 import { CHAT_READS } from '../../retrieval/chat.ts'
 import { month } from '../../app/reader/today.ts'
 import { pageOf } from '../../retrieval/chatPage.ts'
+import { wordsOf } from '../../retrieval/ownPage.ts'
 import { Reader } from '../../retrieval/reader.ts'
 import { app, focus, line } from '../support/lines.ts'
 import { HOUR, MIN, rig, T0 } from '../storage/support.ts'
@@ -56,6 +57,10 @@ test('every amount on a page is Daylens’s own count, the one Apps shows', () =
   assert.equal(Math.round(s.one('total', { show: 'total' }).ms / MIN), 46)
   assert.deepEqual(mins(s.one('rows', { show: 'sites' }).rows), [['YouTube', 15], ['docs.example.com', 10]])
   assert.deepEqual(apps.sites, [{ site: 'youtube.com', minutes: 15 }, { site: 'docs.example.com', minutes: 10 }])
+  const lists = (...blocks: object[]) => s.make(blocks).page.blocks.map((b) => b.show === 'rows' && [b.title, b.rows.map((r) => r.name)])
+  assert.deepEqual(lists({ show: 'apps' }, { show: 'sites' }), [['Apps', ['Editor', 'Notes']], ['Sites', ['YouTube', 'docs.example.com']]], 'no site is on a page twice')
+  assert.deepEqual(lists({ show: 'apps', app: 'Chrome' }, { show: 'sites', app: 'Chrome' })[0], ['Apps and sites in Chrome', ['YouTube', 'docs.example.com']], 'a browser has nothing but its sites')
+  assert.deepEqual(lists({ show: 'apps' }, { show: 'sites', app: 'Chrome' })[0], ['Apps and sites', ['Editor', 'YouTube', 'docs.example.com', 'Notes']])
   const top = s.one('rows', { show: 'apps', top: 1 })
   assert.deepEqual([mins(top.rows), top.rest!.count, Math.round(top.rest!.ms / MIN)], [[['Editor', 20]], 3, 26])
   assert.deepEqual(mins(s.one('rows', { show: 'things', site: 'YouTube' }).rows), [['Bread, slowly', 15]])
@@ -67,12 +72,12 @@ test('groups count every moment once, a site before the app it was open in, and 
   const groups = [{ name: 'Browsing', apps: ['Chrome'] }, { name: 'Writing', apps: ['editor', 'Quill'], sites: ['https://docs.example.com/'] }]
   const { page, missing } = s.make([{ show: 'groups', groups }])
   const b = page.blocks[0] as Extract<PageBlock, { show: 'groups' }>
-  assert.deepEqual(mins(b.groups), [['Writing', 30], ['Browsing', 15], ['Everything else', 1]])
+  assert.deepEqual(mins(b.groups), [['Writing', 30], ['Browsing', 15], ['Other', 1]])
   assert.deepEqual(b.groups.map((g) => g.color), [1, 2, 0])
   assert.deepEqual(mins(b.groups[0]!.rows), [['Editor', 20], ['docs.example.com', 10]])
   assert.deepEqual(missing, ['quill'])
   const parts = s.make([{ show: 'groups', groups: [{ name: 'Browsing', sites: ['example.com'] }, { name: 'Writing', sites: ['docs.example.com'] }] }]).page.blocks[0] as Extract<PageBlock, { show: 'groups' }>
-  assert.deepEqual(mins(parts.groups), [['Writing', 10], ['Everything else', 36]], 'a site’s own address before what it is part of')
+  assert.deepEqual(mins(parts.groups), [['Writing', 10], ['Other', 36]], 'a site’s own address before what it is part of')
   s.close()
 })
 
@@ -185,7 +190,7 @@ test('the same page can be asked for as a pie, over time, or without something',
   assert.deepEqual([page.without, missing], [['YouTube'], ['example.org']])
   const [total, left, rows] = page.blocks as [Extract<PageBlock, { show: 'total' }>, Extract<PageBlock, { show: 'groups' }>, Extract<PageBlock, { show: 'rows' }>]
   assert.equal(Math.round(total.ms / MIN), 43)
-  assert.deepEqual(mins(left.groups), [['Writing', 42], ['Everything else', 1]])
+  assert.deepEqual(mins(left.groups), [['Writing', 42], ['Other', 1]])
   assert.deepEqual(rows.rows.map((r) => r.name), ['Editor', 'docs.example.com', 'Notes'])
   assert.throws(() => s.make([{ show: 'total' }], { without: { apps: ['Chrome', 'Editor', 'Notes'] } }), /nothing is left/)
   s.close()
@@ -211,6 +216,45 @@ test('a pie adds up to all of its time, however many slices it folds, and leavin
   assert.deepEqual(page.without, ['Zoom', 'Google'])
   const names = bars.rows.map((r) => r.name)
   assert.ok(names.includes('Gmail') && !names.includes('Zoom') && !names.includes('Google'), names.join())
+  s.close()
+})
+
+test('a month asked for whole has its days to come, and is still dated by what was counted', () => {
+  const s = setup()
+  const { page } = s.make([{ show: 'own', html: '<i data-each="day"><b data-show="number"></b> <b data-show="time"></b></i>' }], { from: DATE, to: '2026-10-31' })
+  const own = page.blocks[0] as Extract<PageBlock, { show: 'own' }>
+  assert.equal(own.nodes.length, 16)
+  assert.match(wordsOf(own.nodes, (ms) => `${Math.round(ms / MIN)}m`), /^16\s+46m\s+17\s+18\s+19\s/)
+  assert.equal(page.to, DATE)
+  s.close()
+})
+
+test('time goes to Daylens’s own kinds of work unless the AI names others, the same on the page and in get_apps', () => {
+  const s = setup()
+  const { groups } = s.one('groups', { show: 'groups' })
+  assert.deepEqual(groups.map((g) => [g.name, Math.round(g.ms / MIN), g.color]), [['Music and video', 15, 7], ['Web', 10, 6], ['Documents', 1, 3], ['Other', 20, 8]])
+  assert.deepEqual(groups[0]!.rows.map((r) => r.name), ['YouTube'])
+  const { kinds } = runReadTool('get_apps', {}, s.ctx) as { kinds: { kind: string; minutes: number }[] }
+  assert.deepEqual(kinds.map((k) => [k.kind, k.minutes]), groups.map((g) => [g.name, Math.round(g.ms / MIN)]))
+  s.close()
+})
+
+test('one site has one number, whichever part of a page it is in', () => {
+  const s = setup()
+  let at = T0 + 4 * HOUR
+  s.r.feed(line('session', { state: 'unlocked', snapshot: false }, at))
+  for (const [host, n] of [['app.slack.com', 20], ['acme.slack.com', 10]] as const) {
+    s.r.feed(focus(chrome, host, at, 'app_changed'))
+    s.r.store.insertObservation(seen(at, `https://${host}/`, host))
+    for (const end = at + n * MIN; at < end; ) s.r.feed(focus(chrome, host, (at += MIN)))
+  }
+  s.r.feed(line('session', { state: 'locked', snapshot: false }, at))
+  s.r.store.flush()
+  const { blocks } = s.make([{ show: 'sites' }, { show: 'total', site: 'app.slack.com' }, { show: 'own', html: '<b data-site="app.slack.com" data-show="time"></b>' }]).page
+  const [sites, total, own] = blocks as [Extract<PageBlock, { show: 'rows' }>, Extract<PageBlock, { show: 'total' }>, Extract<PageBlock, { show: 'own' }>]
+  assert.deepEqual(mins(sites.rows)[0], ['Slack', 30])
+  assert.equal(Math.round(total.ms / MIN), 30)
+  assert.equal(wordsOf(own.nodes, (ms) => `${Math.round(ms / MIN)}`).trim(), '30')
   s.close()
 })
 

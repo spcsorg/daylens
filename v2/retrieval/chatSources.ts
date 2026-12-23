@@ -2,7 +2,7 @@
 // into the thing it came from, so a link always comes from the record and never from what the AI or a page wrote.
 import type { ChatSource } from '../app/shared/chat.ts'
 import { label } from '../app/reader/sessions.ts'
-import { siteTitle } from '../app/shared/siteTitle.ts'
+import { siteTitle } from '../app/shared/sites.ts'
 import { projectName } from '../capture/agents/project.ts'
 import type { AgentStatus } from './agentStatus.ts'
 
@@ -20,7 +20,9 @@ function sourceOf(o: Record<string, unknown>, appId: AppId, dates: Dates | null)
   const site = text(o.url) && URL.parse(String(o.url))?.hostname.replace(/^www\./, '')
   // A page as the screens show it, without its site's name on the end. A window keeps its whole title, which its file is found by.
   const title = text(o.title) && (site ? label({ title: String(o.title), site: site || null, app_name: text(o.app) ?? '' }) : String(o.title))
-  const at_ms = time(o.last_seen)
+  // When it was opened, if that was in the hour it was last open in.
+  const [first, last] = [time(o.first_seen), time(o.last_seen)]
+  const at_ms = first !== null && last !== null && new Date(first).setMinutes(0, 0, 0) === new Date(last).setMinutes(0, 0, 0) ? first : last
   if (text(o.session_id)) {
     const dir = text(o.project_dir)
     return {

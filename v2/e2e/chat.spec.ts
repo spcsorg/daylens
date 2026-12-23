@@ -233,7 +233,7 @@ for (const appearance of ['light', 'dark'] as const)
       const card = main(d).getByRole('region', { name: 'Where my time goes' })
       await expect(card.getByRole('heading', { name: 'What it was for' })).toBeVisible()
       await expect(card.locator('.pg-group').filter({ hasText: 'Writing' })).toHaveCount(1)
-      await expect(card.getByText('Everything else')).toBeVisible()
+      await expect(card.getByText('Other', { exact: true })).toBeVisible()
       await expect(main(d).getByRole('button', { name: 'Retry', exact: true })).toBeVisible()
       await d.window.screenshot({ path: info.outputPath(`chat-page-${appearance}.png`), animations: 'disabled' })
       await card.getByRole('button', { name: 'Show all of it' }).click()
@@ -271,6 +271,52 @@ for (const appearance of ['light', 'dark'] as const)
       await pie.getByRole('button', { name: 'Show all of it' }).click()
       await pie.evaluate((e) => e.scrollIntoView({ block: 'start', behavior: 'instant' }))
       await d.window.screenshot({ path: info.outputPath(`chat-page-changed-${appearance}.png`), animations: 'disabled' })
+      expect(takeErrors(d)).toEqual([])
+    } finally {
+      await close(d)
+    }
+  })
+
+for (const appearance of ['light', 'dark'] as const)
+  test(`a page can be the AI’s own design, which stays in its place and has Daylens’s numbers (${appearance})`, async ({}, info) => {
+    const d = await chatting(appearance)
+    try {
+      await ask(d, 'Show me my days as a wall calendar')
+      const card = main(d).getByRole('region', { name: 'My days' })
+      await expect(card.locator('.lead')).toContainText(/^\d+h( \d+m)? over \d+ days$/)
+      expect(await card.locator('.day').count()).toBeGreaterThan(14)
+      await expect(card.locator('.day').first()).toHaveCSS('display', 'grid')
+      await expect(main(d).getByRole('button', { name: 'Retry', exact: true })).toBeVisible()
+      // Its styles reach neither the app nor past the box it was given.
+      await expect(main(d).locator('.chat-composer')).toBeVisible()
+      const [own, out] = await card.locator('.pg-own').evaluate((e) => [e, e.querySelector('.out')!].map((x) => JSON.stringify(x.getBoundingClientRect())))
+      expect(out).toBe(own)
+      const more = card.getByRole('button', { name: 'Show all of it' })
+      if (await more.isVisible()) await more.click()
+      await card.evaluate((e) => e.scrollIntoView({ block: 'start', behavior: 'instant' }))
+      await d.window.screenshot({ path: info.outputPath(`chat-page-own-${appearance}.png`), animations: 'disabled' })
+      // Only Search colours a site's bars: a page keeps its own ink.
+      const ink = card.locator('.pg-bar[data-quiet] > span').first()
+      await expect(ink).toBeAttached()
+      expect(await ink.evaluate((e) => getComputedStyle(e.closest('.pg-plot')!).getPropertyValue('--bar'))).toBe('')
+
+      // Saved, it is the same page.
+      const saved = path.join(d.world.root, 'saved.html')
+      await d.app.evaluate(({ dialog }, filePath) => void (dialog.showSaveDialog = (async () => ({ canceled: false, filePath })) as typeof dialog.showSaveDialog), saved)
+      await card.getByRole('button', { name: 'Save', exact: true }).click()
+      await expect.poll(() => existsSync(saved)).toBe(true)
+      const alone = d.app.context().waitForEvent('page')
+      await d.app.evaluate(({ BrowserWindow }, file) => void new BrowserWindow({ width: 900, height: 900, show: false }).loadFile(file), saved)
+      const file = await alone
+      await file.emulateMedia({ colorScheme: appearance })
+      await expect(file.locator('.day').first()).toHaveCSS('display', 'grid')
+      expect(await file.locator('.day').count()).toBe(await card.locator('.day').count())
+      if (process.platform !== 'win32') await file.screenshot({ path: info.outputPath(`chat-page-own-alone-${appearance}.png`), fullPage: true })
+
+      // A second design leaves the first as it was.
+      await ask(d, 'Now show them as a strip')
+      await expect(main(d).getByRole('region', { name: 'My strip' }).locator('.day').first()).toHaveCSS('display', 'inline-block')
+      await expect(card.locator('.day').first()).toHaveCSS('display', 'grid')
       expect(takeErrors(d)).toEqual([])
     } finally {
       await close(d)

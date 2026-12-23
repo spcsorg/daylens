@@ -10,6 +10,9 @@ export interface PageRow {
 
 export type PageUnit = 'day' | 'week' | 'month'
 
+/** An element of a page the AI designed: words, an amount, an icon, or a plain tag around others. */
+export type OwnNode = string | { ms: number } | { icon: { name: string; app_id: string | null; site: string | null } } | { tag: string; class: string; vars?: Record<string, number>; children: OwnNode[] }
+
 export type PageBlock =
   | { show: 'text'; title: string | null; text: string }
   // All the time in the span, and the days that have any.
@@ -24,6 +27,8 @@ export type PageBlock =
   | { show: 'over_time'; title: string; as: 'columns' | 'line'; unit: PageUnit; of: Omit<PageRow, 'ms'> | null; columns: { from: string; ms: number; part: number | null }[] }
   // Monday first, then by hour of the day.
   | { show: 'hours'; title: string; week: number[][] }
+  // The AI's own design, with its styles, which reach nothing outside it.
+  | { show: 'own'; css: string; nodes: OwnNode[] }
 
 export interface PageView {
   title: string

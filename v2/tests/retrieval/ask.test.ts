@@ -1130,3 +1130,10 @@ test('the thing shown is the first the first sentence cites, never what "before"
   assert.deepEqual(await shown('what did I do yesterday?', (i) => [`Scratch: ${i.scratch} 10`, `Budget: ${i.file} 10`]), ['Budget', 'Scratch'], 'pieces of equal minutes go in the order of the day')
   s.close()
 })
+
+test('no example has an answer say more happened than a title shows', () => {
+  assert.doesNotMatch(SYSTEM_PROMPT, /"you (sent|finished|shared|replied|agreed|bought)/i)
+  assert.match(SYSTEM_PROMPT, /an open page is not proof/)
+  const doc = readFileSync(new URL('../../../docs/experience.md', import.meta.url), 'utf8')
+  for (const said of ['You worked on the spring pricing memo and the Q2 budget numbers.', 'The October invoices had gone out by 1:45']) assert.ok(doc.includes(said) && SYSTEM_PROMPT.includes(said), said)
+})

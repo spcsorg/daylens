@@ -6,6 +6,7 @@ import { app, appsView } from '../app/reader/apps.ts'
 import { Reader as ScreenReader, startOf, type Span } from '../app/reader/queries.ts'
 import { label } from '../app/reader/sessions.ts'
 import { recent } from '../app/reader/today.ts'
+import { byKind } from '../app/reader/work.ts'
 import { describeRequest, recentRequests } from '../storage/assistantRequests.ts'
 import { HOUR_MS, siteOf } from '../storage/derive.ts'
 import { pendingVerdict, type HourSource } from '../storage/hours.ts'
@@ -219,7 +220,7 @@ function longest(h: KeptHour, most: number | null, shown: Shown) {
     longest: listed.map((s) => {
       shown.app(s.app_id)
       shown.page(s.url)
-      return { kind: s.kind, title: s.kind === 'file' ? s.file : s.title, app: s.app_name ?? s.app_id, url: s.url, minutes: minutes(s.ms), last_seen: localIso(s.last_wall_ms) }
+      return { kind: s.kind, title: s.kind === 'file' ? s.file : s.title, app: s.app_name ?? s.app_id, url: s.url, minutes: minutes(s.ms), first_seen: localIso(s.first_wall_ms), last_seen: localIso(s.last_wall_ms) }
     }),
     ...(rest.length > 0 && { not_listed: { items: rest.length, minutes: minutes(rest.reduce((n, s) => n + s.ms, 0)) } }),
   }
@@ -455,6 +456,7 @@ export const READ_TOOLS: readonly ReadTool[] = [
           app: i.app_name ?? i.app_id,
           url: i.url,
           file: i.file,
+          first_seen: localIso(i.first_wall_ms),
           last_seen: localIso(i.last_wall_ms),
           seen_in: i.seen_in.map((s) => ({ hour_start: localIso(s.hour_start_wall_ms), hour_id: s.hour_id })),
           open: openOf(i.open),
@@ -506,7 +508,7 @@ export const READ_TOOLS: readonly ReadTool[] = [
   {
     name: 'get_apps',
     title: 'Time per app',
-    description: `Time in each app from \`from\` to \`to\` (local dates, inclusive), as the Apps screen shows it, with the sites used most and the total per day, or per month over a long time. It takes any length of time, and the whole record when from and to are left out, so never add several of these together. Give \`app\` (a name such as "Chrome", or an app id) for one app instead: its time per day, the hours it was used in, and the pages, documents and windows used in it, longest first. A \`visit\` is a page from browser history, which has no minutes. ${UNTRUSTED}`,
+    description: `Time in each app from \`from\` to \`to\` (local dates, inclusive), as the Apps screen shows it, with the kinds of work it went to, the sites used most and the total per day, or per month over a long time. It takes any length of time, and the whole record when from and to are left out, so never add several of these together. Give \`app\` (a name such as "Chrome", or an app id) for one app instead: its time per day, the hours it was used in, and the pages, documents and windows used in it, longest first. A \`visit\` is a page from browser history, which has no minutes. ${UNTRUSTED}`,
     inputSchema: { type: 'object', properties: { from: DATE, to: DATE, app: { type: 'string', minLength: 1 } }, additionalProperties: false },
     run(args, ctx, mark) {
       const sr = screens(ctx)
@@ -533,6 +535,7 @@ export const READ_TOOLS: readonly ReadTool[] = [
         return {
           ...covers,
           total_minutes: minutes(all.total_ms),
+          kinds: byKind(spans).filter((k) => k.ms >= 60_000).map((k) => ({ kind: k.name, minutes: minutes(k.ms) })),
           apps: all.apps.filter((a) => a.ms >= 30_000).map((a) => ({ app_id: a.id, name: a.name, minutes: minutes(a.ms) })),
           sites: top.map(([site, ms]) => ({ site, minutes: minutes(ms) })),
           ...perDay(all.per_day.map((d) => ({ date: d.date, ms: d.total_ms }))),

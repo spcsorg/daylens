@@ -1,6 +1,6 @@
 // The time on the app or site typed in Search, answered from the record as the person types. No AI.
 import type { SearchTime } from '../app/shared/search.ts'
-import { siteTitle } from '../app/shared/siteTitle.ts'
+import { siteTitle } from '../app/shared/sites.ts'
 import { dateOf, startOf, type Reader as ScreenReader, type Span } from '../app/reader/queries.ts'
 import { things } from './assistantTools.ts'
 import { byWhere, overTime, plainSite, sum, time, totalOf, within } from './chatPage.ts'
