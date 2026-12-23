@@ -31,9 +31,15 @@ export const core: ActionHandlers<CoreAction> = {
     return { ok: true }
   },
   report_answer: async () => {
+    const to = `mailto:${CONTACT_EMAIL}`
     // Asked first: with no email app, some systems open nothing and report no error.
-    if (!app.getApplicationNameForProtocol('mailto:')) return { ok: false, error: 'no_email_app' }
-    return shell.openExternal(`mailto:${CONTACT_EMAIL}?subject=${encodeURIComponent('An answer in Daylens')}`).then(() => ({ ok: true as const }), () => ({ ok: false as const, error: 'no_email_app' }))
+    if (!app.getApplicationNameForProtocol(to)) return { ok: false, error: 'no_email_app' }
+    try {
+      await shell.openExternal(`${to}?subject=${encodeURIComponent('An answer in Daylens')}`)
+      return { ok: true }
+    } catch {
+      return { ok: false, error: 'no_email_app' }
+    }
   },
   open_app: async (ctx, a) => {
     const doc = a.title ? await ctx.query<{ path: string; app_path: string | null } | null>({ q: 'document', app_id: a.id, title: a.title }).catch(() => null) : null

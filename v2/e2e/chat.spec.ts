@@ -152,6 +152,8 @@ test('an answer that lands while the person is on another screen puts a dot on C
 
 test('Report opens an email with nothing of theirs in it, and gives the address when there is no email app', async ({}, info) => {
   const d = await chatting()
+  // A Mac always has one, so the real check is asked there before anything stands in for it.
+  if (process.platform === 'darwin') expect(await d.app.evaluate(({ app }) => app.getApplicationNameForProtocol('mailto:hello@christian-tonny.dev'))).not.toBe('')
   const mail = await d.app.evaluateHandle(({ app, shell }) => {
     const mail = { app: 'Mail', opened: [] as string[] }
     app.getApplicationNameForProtocol = () => mail.app

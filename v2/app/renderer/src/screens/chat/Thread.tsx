@@ -301,7 +301,8 @@ function Ending({ x, last }: { x: Exchange; last: boolean }) {
   // The person writes it and sends it themselves: the answer is their private record, so none of it is filled in.
   const report = async () => {
     if ((await act({ a: 'report_answer' })).ok) return
-    toast({ text: `No email app opened. Write to ${CONTACT_EMAIL}`, error: true, action: { label: 'Copy', run: () => void navigator.clipboard.writeText(CONTACT_EMAIL) } })
+    const copy = () => void navigator.clipboard.writeText(CONTACT_EMAIL).catch(() => toast({ text: `Couldn’t copy. Write to ${CONTACT_EMAIL}`, error: true }))
+    toast({ text: `No email app opened. Write to ${CONTACT_EMAIL}`, error: true, action: { label: 'Copy', run: copy } })
   }
   const retryButton = last && <Button onClick={() => again()}>Retry</Button>
   const useOther = last && other && <Button onClick={() => again(firstOf(other))}>Use {NAME[other.id]}</Button>
