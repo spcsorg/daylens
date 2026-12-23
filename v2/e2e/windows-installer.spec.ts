@@ -2,11 +2,13 @@
 // logs in, updates, uninstalls and installs again. It changes this computer, so it runs only on a disposable one that names the
 // installers. The release can't be attached to as a test build is, so its window is driven over the DevTools port.
 import { chromium, expect, test, type Browser, type Page, type TestInfo } from '@playwright/test'
+import Database from 'better-sqlite3'
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { createReadStream, existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import path from 'node:path'
+import { DB_FILE } from '../capture/store.ts'
 import { screen, shows } from './daylens.ts'
 
 const { DAYLENS_INSTALLER: INSTALLER, DAYLENS_NEXT_INSTALLER: NEXT } = process.env
@@ -187,7 +189,16 @@ test('onboarding, a first hour, an edit, Ask and Search', async ({}, info) => {
   await page.screenshot({ path: info.outputPath('settings-recording.png') })
   for (const b of BROWSERS) spawnSync('taskkill', ['/im', path.basename(b.exe), '/t', '/f'])
   expect(errors).toEqual([])
+  const quitAt = Date.now()
   await quit(info)
+  const db = new Database(path.join(DATA, DB_FILE), { readonly: true, fileMustExist: true })
+  try {
+    const run = db.prepare('SELECT ended_wall_ms, end_reason FROM capture_runs ORDER BY id DESC LIMIT 1').get() as { ended_wall_ms: number; end_reason: string }
+    expect(run.end_reason).toBe('service_stopped')
+    expect(run.ended_wall_ms).toBeGreaterThanOrEqual(quitAt)
+  } finally {
+    db.close()
+  }
 })
 
 test('it opens again on the same day, and closing the window leaves it recording', async ({}, info) => {

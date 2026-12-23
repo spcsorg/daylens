@@ -100,6 +100,8 @@ test('Today: the day starts at its hours, and an hour from browser history says 
 test('Today: opening another hour folds the open one away as the new one opens', async ({ window }) => {
   await screen(window, 'Today')
   await main(window).getByText(fixtures.hour.open, { exact: true }).click()
+  // An hour left open by an earlier test folds away first.
+  await expect(main(window).locator('.hour-sheet')).toHaveCount(1)
   await expect(main(window).locator('.hour-sheet .hour-open .hour-edit-actions')).toBeVisible()
   const during = await main(window).locator('.hour-sheet + .hour-item button.hour').evaluate(async (next: HTMLElement) => {
     next.click()
