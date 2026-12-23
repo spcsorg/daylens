@@ -138,7 +138,8 @@ jobs:
           if xvfb-run -a -s '-screen 0 3200x2000x24' npx playwright test --config e2e/playwright.config.ts --reporter=line --grep 'Today: today' > broken.txt 2>&1; then cat broken.txt; exit 1; fi
           cat broken.txt
           grep -q '1 failed' broken.txt
-          grep -q 'Expected substring: "Now"' broken.txt
+          grep -q 'Expected substring' broken.txt
+          grep -qE '^ *- Now$' broken.txt
       - name: A screen whose text is there but hidden fails it
         run: |
           git checkout -- app/renderer/src/screens/apps/Apps.tsx app/renderer/src/screens/today/SessionDay.tsx
