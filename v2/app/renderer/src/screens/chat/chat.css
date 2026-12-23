@@ -690,19 +690,24 @@
   animation-delay: var(--wait);
 }
 
+/* A raised badge, so a number is never read as part of what it follows. Small enough that no line grows for it. */
 .chat-cite {
-  margin-left: 2px;
-  padding: 1px 2px;
-  border-radius: 4px;
-  font: 600 11px/14px var(--sans);
+  margin-left: 3px;
+  padding: 1px 4px;
+  white-space: nowrap;
+  vertical-align: 4px;
+  border-radius: 7px;
+  background: var(--track);
+  font: 600 10px/12px var(--sans);
+  font-variant-numeric: tabular-nums;
   color: var(--text-2);
   user-select: none;
   transition: background-color var(--quick) var(--ease), color var(--quick) var(--ease);
 }
 
 .chat-cite:hover {
-  background: var(--sel);
-  color: var(--text);
+  background: var(--text-2);
+  color: var(--bg-window);
 }
 
 .chat-cards {

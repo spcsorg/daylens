@@ -47,6 +47,9 @@ function hour(a: Record<string, unknown>): string {
   return `${day(text(a.date))} at ${h % 12 || 12} ${h < 12 ? 'AM' : 'PM'}`
 }
 
+/** Null for one that came at once: Daylens looks things up for every answer, so that alone is no work to tell of. */
+export const workedFor = (ms: number | null) => (ms !== null && ms >= 3000 ? `Worked for ${seconds(ms)}` : null)
+
 export const seconds = (ms: number) => (ms < 60_000 ? `${Math.max(1, Math.round(ms / 1000))}s` : `${Math.floor(ms / 60_000)}m ${Math.round((ms % 60_000) / 1000)}s`)
 
 /** "Fri 19, 3:12 PM", or the time alone today. */

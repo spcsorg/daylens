@@ -55,8 +55,15 @@ for (const appearance of ['light', 'dark'] as const)
       await screen(d.window, 'Chat')
       await expect(turn.locator('.chat-answer')).toBeVisible()
       await expect(main(d).locator('.fresh')).toHaveCount(0)
-      await turn.getByRole('button', { name: /^Worked for/ }).click()
-      await expect(turn.getByText('Looked at today')).toBeVisible()
+      // A number is a badge raised over the line, the full stop sits against it, and no line is taller for it.
+      const badge = await turn.locator('.chat-cite').first().evaluate((cite) => {
+        const [b, stop] = [cite.getBoundingClientRect(), cite.parentElement!.lastElementChild!.getBoundingClientRect()]
+        const p = cite.closest('p')!
+        return { gap: stop.left - b.right, raised: stop.bottom - b.bottom, spare: p.offsetHeight % parseFloat(getComputedStyle(p).lineHeight) }
+      })
+      expect(Math.abs(badge.gap)).toBeLessThan(1)
+      expect(badge.raised).toBeGreaterThan(2)
+      expect(badge.spare).toBe(0)
       // A conversation taller than the window scrolls by itself: the list and the composer stay where they are.
       for (const n of [2, 3, 4]) {
         await ask(d, `And again, ${n}: what did I do today?`)
@@ -144,6 +151,9 @@ test('an answer that lands while the person is on another screen puts a dot on C
     await d.window.screenshot({ path: info.outputPath('chat-ready.png'), animations: 'disabled' })
     await place.click()
     await expect(main(d).locator('.chat-answer')).toContainText('Today was mostly the spring pricing memo.')
+    // This one took a while, so what it did in that time is there to open.
+    await main(d).getByRole('button', { name: /^Worked for/ }).click()
+    await expect(main(d).getByText('Looked at today')).toBeVisible()
     await expect(place).not.toHaveAccessibleName(/answer ready/)
     expect(takeErrors(d)).toEqual([])
   } finally {
@@ -165,10 +175,7 @@ test('Report opens an email with nothing of theirs in it, and gives the address 
     await ask(d, 'What did I do today?')
     const report = main(d).getByRole('button', { name: 'Report', exact: true })
     await expect(report).toBeVisible()
-    await d.window.screenshot({ path: info.outputPath('chat-report-light.png'), animations: 'disabled' })
-    await d.window.emulateMedia({ colorScheme: 'dark' })
-    await d.window.screenshot({ path: info.outputPath('chat-report-dark.png'), animations: 'disabled' })
-    await d.window.emulateMedia({ colorScheme: null })
+    await d.window.screenshot({ path: info.outputPath('chat-report.png'), animations: 'disabled' })
     await report.click()
     await expect.poll(() => mail.evaluate((m) => m.opened)).toEqual(['mailto:hello@christian-tonny.dev?subject=An%20answer%20in%20Daylens'])
     await mail.evaluate((m) => void (m.app = ''))
@@ -182,6 +189,36 @@ test('Report opens an email with nothing of theirs in it, and gives the address 
   }
 })
 
+test('the sources are never left cut off at the composer, whatever the height of the window', async ({}, info) => {
+  const d = await chatting()
+  try {
+    // Where the card is, and where it would be if the answer rested with its question at the top.
+    const card = () =>
+      main(d).locator('.chat-scroll').evaluate((view) => {
+        const turn = [...view.querySelectorAll('.chat-turn')].at(-1)!
+        const [v, t, c] = [view, turn, turn.querySelector('.chat-rows')!].map((e) => e.getBoundingClientRect()) as [DOMRect, DOMRect, DOMRect]
+        const cut = (top: number) => top < v.bottom - 1 && top + c.height > v.bottom + 1
+        return { cut: cut(c.top) || (c.top < v.top && c.bottom > v.top), before: cut(c.top - t.top + v.top + 28) }
+      })
+    let before = 0
+    for (const [i, height] of [560, 580, 600, 620, 640, 650, 660, 680].entries()) {
+      await sized(d, { width: 1000, height })
+      await ask(d, `What did I do today, at length? ${i}`)
+      await expect(main(d).locator('.chat-turn')).toHaveCount(i + 1)
+      await expect(main(d).locator('.chat-turn').last().getByRole('button', { name: 'Retry', exact: true })).toBeAttached()
+      await expect.poll(async () => (await card()).cut, { message: `cut at ${height}` }).toBe(false)
+      if ((await card()).before && before++ === 0) await d.window.screenshot({ path: info.outputPath('chat-sources-whole.png'), animations: 'disabled' })
+    }
+    expect(before, 'heights where it would have been cut').toBeGreaterThan(1)
+    // A window made shorter afterwards.
+    await sized(d, { width: 1000, height: 600 })
+    await expect.poll(async () => (await card()).cut, { message: 'cut once shorter' }).toBe(false)
+    expect(takeErrors(d)).toEqual([])
+  } finally {
+    await close(d)
+  }
+})
+
 test('a long list of sources shows its first three, and the rest when asked', async ({}, info) => {
   const d = await chatting()
   try {
@@ -189,6 +226,8 @@ test('a long list of sources shows its first three, and the rest when asked', as
     await expect(main(d).getByRole('button', { name: 'Retry', exact: true })).toBeVisible()
     const rows = main(d).getByRole('list', { name: 'Sources' }).getByRole('listitem')
     await expect(rows).toHaveCount(3)
+    expect(await main(d).locator('.chat-cite').evaluateAll((all) => all.filter((c) => c.getClientRects().length > 1).map((c) => c.textContent)), 'no number breaks across lines').toEqual([])
+    expect(await main(d).locator('.chat-answer p').first().evaluate((p) => p.scrollWidth - p.clientWidth), 'and the row still wraps').toBe(0)
     await d.window.screenshot({ path: info.outputPath('chat-sources-folded.png'), animations: 'disabled' })
     // The first hour of this day is known only from browser history, and still says what it was.
     await expect(rows.first()).toContainText('Hacker News')
