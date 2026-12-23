@@ -6,7 +6,7 @@ import type { ObservationRow } from '../../capture/normalize.ts'
 import { DB_FILE, Store, WAL_AUTOCHECKPOINT } from '../../capture/store.ts'
 import { diskContains, HOUR, rig, T0, tmpDir } from './support.ts'
 import Database from 'better-sqlite3'
-import { immediate, immediateRetrying, isBusy } from '../../storage/tx.ts'
+import { immediate, immediateRetrying, isBusy, setAfterWrite } from '../../storage/tx.ts'
 import { Deleter, DeletionWorker, FTS_MERGE_PENDING } from '../../storage/deletion.ts'
 import { readStructure } from '../../storage/ftsStructure.ts'
 import { app } from '../support/lines.ts'
@@ -297,6 +297,30 @@ test('a worker transaction retries while another connection holds the lock longe
   assert.deepEqual(db.prepare(`SELECT value FROM meta WHERE key = 't'`).get(), { value: '2' })
   db.close()
   r.close()
+})
+
+test('a batch of a deletion stops after about 20 ms of removing, so nobody waits long for the lock', () => {
+  const r = rig(tmpDir(), { holdDeletions: true })
+  for (let i = 0; i < 600; i++) r.store.insertObservation(row(T0 + i * 20_000, 'com.example.chat', `item ${i}`))
+  r.store.flush()
+  r.clock.t = T0 + 12 * HOUR
+  const { tombstone } = r.storage.deleteSource('com.example.chat')
+  const left = r.store.database.prepare(`SELECT count(*) FROM observations WHERE app_id = 'com.example.chat'`).pluck()
+  const after = [left.get() as number]
+  // A clock on which removing one row takes a millisecond, so the machine's speed doesn't matter.
+  let ms = 0
+  const clock = mock.method(performance, 'now', () => ++ms)
+  setAfterWrite(() => after.push(left.get() as number))
+  try {
+    new Deleter(r.store.database).run(tombstone, r.clock.t)
+  } finally {
+    setAfterWrite(() => {})
+    clock.mock.restore()
+    r.close()
+  }
+  assert.deepEqual([after[0], after.at(-1)], [600, 0])
+  const largest = Math.max(...after.slice(1).map((n, i) => after[i]! - n))
+  assert.ok(largest > 1 && largest <= 25, `one batch removed ${largest} rows`)
 })
 
 test('while a long deletion runs, a capture flush waits for one of its batches at most, and never enters failure', async (test) => {
