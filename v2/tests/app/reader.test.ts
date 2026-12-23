@@ -800,13 +800,13 @@ test('a page retitled before the break takes one place in left off, not two', as
   r.close()
 })
 
-test('a browser is named once its history keeps 60 visits its extension never sent, and time alone never names it', () => {
+test('a browser is named once its history keeps 60 pages its extension never sent, and time alone never names it', () => {
   const r = rig()
   const add = r.storage.db.prepare("INSERT INTO intervals (obs_id,start_wall_ms,end_wall_ms,tz_offset_min,app_id,app_name,url) VALUES (?,?,?,-300,?,?,?)")
   let id = 0
   const use = (from: number, mins: number, name: string, url: string | null) => add.run(++id, from, from + mins * MIN, `com.example.${name}`, name, url)
   const visits = (from: number, count: number, name: string) => {
-    for (let n = 0; n < count; n++) r.store.insertObservation({ ...page(from + n * 1000, 'https://mill.example/prices', 'Prices'), source: 'browser_history', kind: 'visit', app_id: `com.example.${name}`, app_name: name })
+    for (let n = 0; n < count; n++) r.store.insertObservation({ ...page(from + n * 1000, `https://mill.example/prices/${from + n}`, 'Prices'), source: 'browser_history', kind: 'visit', app_id: `com.example.${name}`, app_name: name })
     r.store.flush()
   }
   const { reader, db } = readOnly(r)

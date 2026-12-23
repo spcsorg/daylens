@@ -542,7 +542,7 @@ export class Reader {
   }
 
   /**
-   * Browsers whose extension sent pages this past month, then none for 60 visits the browser's own history kept.
+   * Browsers whose extension sent pages this past month, then none while the browser's own history kept 60 different ones.
    * Time in front without a page can be a private window or an excluded site, so it never counts by itself.
    */
   quietBrowsers(): string[] {
@@ -552,7 +552,7 @@ export class Reader {
          SELECT max(i.app_name) FROM last
          CROSS JOIN intervals i ON i.start_wall_ms >= last.t AND i.app_id = last.app_id
          CROSS JOIN observations o ON o.event_wall_ms >= i.start_wall_ms AND o.event_wall_ms < i.end_wall_ms AND o.source = 'browser_history' AND o.app_id = i.app_id
-         GROUP BY i.app_id HAVING count(*) >= 60`,
+         GROUP BY i.app_id HAVING count(DISTINCT o.url) >= 60`,
       )
       .pluck()
       .all(this.now() - 30 * DAY_MS) as string[]
