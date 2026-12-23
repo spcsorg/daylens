@@ -128,14 +128,14 @@ function Pie<T extends { ms: number; color: number }>({ slices, children }: { sl
   let before = 0
   return (
     <div className="pg-pie">
-      <div className="pg-ring" aria-hidden="true">
-        <svg viewBox="0 0 100 100">
+      <div className="pg-ring">
+        <svg viewBox="0 0 100 100" aria-hidden="true">
           {slices.map((s, i) => {
             const part = (s.ms / total) * 100
             const from = before
             before += part
             // A sliver of space between two, but never so much that a small one goes.
-            return <circle key={i} data-color={s.color} cx="50" cy="50" r="42" pathLength="100" strokeDasharray={`${slices.length > 1 ? Math.max(part - 0.8, part / 2) : 100} 100`} strokeDashoffset={-from} />
+            return <circle key={i} data-color={s.color} cx="50" cy="50" r="42" pathLength="100" strokeDasharray={`${slices.length > 1 ? Math.max(part - 0.8, part / 2) : 100} 100`} transform={`rotate(${from * 3.6} 50 50)`} />
           })}
         </svg>
         <strong>{duration(total)}</strong>
@@ -156,6 +156,8 @@ function Pie<T extends { ms: number; color: number }>({ slices, children }: { sl
 
 const columnLabel = (unit: PageUnit, from: string) => (unit === 'month' ? dayMonth(from).replace(/^\d+ /, '').slice(0, 3) : dayMonth(from).replace(/^(\d+ \p{L}{3}).*/u, '$1'))
 
+const mostIn = (unit: PageUnit, from: string) => `${unit === 'day' ? 'on' : `in the ${unit} of`} ${dayMonth(from)}`
+
 /** The marks behind a chart whose tallest column is `max`, and how high an amount stands in it. */
 function scale(max: number) {
   const marks = axisMarks(max)
@@ -174,7 +176,7 @@ function Stacked({ over, groups }: { over: NonNullable<Extract<PageBlock, { show
   const s = scale(Math.max(...over.columns.map((c) => c.ms.reduce((n, ms) => n + ms, 0))))
   const every = Math.ceil(over.columns.length / 8)
   return (
-    <div className="pg-plot pg-stacked" aria-hidden="true" style={{ height: PLOT + 24 }}>
+    <div className="pg-plot pg-stacked" role="img" aria-label={groups.map((g, k) => { const c = over.columns.reduce((x, c) => (c.ms[k]! > x.ms[k]! ? c : x)); return `${g.name}: most ${mostIn(over.unit, c.from)}, ${duration(c.ms[k]!)}` }).join('. ')} style={{ height: PLOT + 24 }}>
       <Marks {...s} />
       <div className="pg-columns">
         {over.columns.map((c, i) => (
@@ -198,7 +200,7 @@ function OverTime({ b }: { b: Extract<PageBlock, { show: 'over_time' }> }) {
   const line = b.columns.map((c, i) => `${i + 0.5},${PLOT - s.height(c.part ?? c.ms)}`)
   const most = b.columns.reduce((x, c) => ((c.part ?? c.ms) > (x.part ?? x.ms) ? c : x))
   return (
-    <div className="pg-plot" role="img" aria-label={`Most ${b.unit === 'day' ? 'on' : `in the ${b.unit} of`} ${dayMonth(most.from)}, ${duration(most.part ?? most.ms)}`} style={{ height: PLOT + 24 }}>
+    <div className="pg-plot" role="img" aria-label={`Most ${mostIn(b.unit, most.from)}, ${duration(most.part ?? most.ms)}`} style={{ height: PLOT + 24 }}>
       <Marks {...s} />
       {b.as === 'line' && (
         <svg className="pg-line" viewBox={`0 0 ${b.columns.length} ${PLOT}`} preserveAspectRatio="none" style={{ height: PLOT }}>

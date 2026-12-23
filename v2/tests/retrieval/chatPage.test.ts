@@ -191,6 +191,29 @@ test('the same page can be asked for as a pie, over time, or without something',
   s.close()
 })
 
+test('a pie adds up to all of its time, however many slices it folds, and leaving a site out takes all its addresses', () => {
+  const s = setup()
+  let at = T0 + 3 * HOUR
+  s.r.feed(line('session', { state: 'unlocked', snapshot: false }, at))
+  const visit = (url: string, seconds: number) => {
+    s.r.feed(focus(chrome, url, at, 'app_changed'))
+    s.r.store.insertObservation(seen(at, url, url))
+    for (const end = at + seconds * 1000; at < end; ) s.r.feed(focus(chrome, url, (at = Math.min(at + MIN, end))))
+  }
+  for (const site of ['zoom.us', 'app.zoom.us', 'a.example.org', 'b.example.org', 'c.example.org', 'google.com', 'mail.google.com']) visit(`https://${site}/`, 120)
+  for (const site of ['d.example.org', 'e.example.org', 'f.example.org']) visit(`https://${site}/`, 25)
+  s.r.feed(line('session', { state: 'locked', snapshot: false }, at))
+  s.r.store.flush()
+  const { page } = s.make([{ show: 'total' }, { show: 'apps', as: 'pie', top: 30 }, { show: 'apps' }], { without: { sites: ['zoom.us', 'google.com'] } })
+  const [total, pie, bars] = page.blocks as [Extract<PageBlock, { show: 'total' }>, Extract<PageBlock, { show: 'rows' }>, Extract<PageBlock, { show: 'rows' }>]
+  assert.equal(pie.rows.length, 6)
+  for (const b of [pie, bars]) assert.equal(b.rows.reduce((n, r) => n + r.ms, b.rest!.ms), total.ms)
+  assert.deepEqual(page.without, ['Zoom', 'Google'])
+  const names = bars.rows.map((r) => r.name)
+  assert.ok(names.includes('Gmail') && !names.includes('Zoom') && !names.includes('Google'), names.join())
+  s.close()
+})
+
 test('making a page is logged with what it showed, and tells the AI the same numbers', () => {
   const s = setup()
   const out = runReadTool('make_page', { title: 'Where my time goes', blocks: [{ show: 'total' }, { show: 'sites' }] }, s.ctx, CHAT_TOOLS) as { made: boolean; shows: unknown[] }

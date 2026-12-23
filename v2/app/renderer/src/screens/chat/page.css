@@ -248,8 +248,11 @@
   flex-direction: column-reverse;
   justify-content: flex-start;
   align-items: stretch;
-  gap: 1px;
   background: none;
+}
+
+.pg-stacked .pg-bar > span + span {
+  box-shadow: inset 0 -1px var(--bg-raised);
 }
 
 .pg-stacked + .pg-group {
@@ -261,6 +264,7 @@
   left: 32px;
   bottom: 24px;
   width: calc(100% - 32px);
+  overflow: visible;
 }
 
 .pg-line polyline {
