@@ -124,7 +124,8 @@ jobs:
           npm run app:build
           if xvfb-run -a -s '-screen 0 3200x2000x24' npx playwright test --config e2e/playwright.config.ts --reporter=line > broken.txt 2>&1; then cat broken.txt; exit 1; fi
           cat broken.txt
-          grep -q '2 failed' broken.txt
+          grep -q '3 failed' broken.txt
+          grep -q 'the sidebar has four places' broken.txt
           grep -q 'Apps: yesterday' broken.txt
           grep -q 'Apps: last week' broken.txt
           grep -q 'console: a deliberately broken Apps screen' broken.txt

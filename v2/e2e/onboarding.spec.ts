@@ -11,11 +11,15 @@ test('onboarding: the permission, the day so far, then Today', async () => {
     await sized(d)
     const main = d.window.getByRole('main')
     const f = fixtures.onboarding
+    // The window's own frame, which Windows draws its caption buttons on, matches the page behind it.
+    const frame = () => d.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.getBackgroundColor())
+    expect(await frame()).toBe('#FFFFFF')
     await shows(main, f.permission)
     await main.getByRole('button', { name: 'Continue', exact: true }).click()
     await shows(main, f.morning)
     await main.getByRole('button', { name: 'Open Today', exact: true }).click()
     await expect(main.getByRole('heading', { level: 1 })).toHaveText(fixtures.today[0]!.title)
+    expect(await frame()).toBe('#F4F5F7')
     expect((JSON.parse(readFileSync(path.join(d.world.shell, 'shell.json'), 'utf8')) as { onboarded: boolean }).onboarded).toBe(true)
     expect(takeErrors(d)).toEqual([])
   } finally {
