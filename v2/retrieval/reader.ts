@@ -97,7 +97,7 @@ export interface AgentSessionWork {
   // The app the session ran in, when known.
   app_id: string | null
   turns: AgentTurn[]
-  // When the person sent a message to the agent; what was said is never read.
+  // When the person sent a message to the agent.
   user_messages_wall_ms: number[]
   waits: AgentWait[]
 }
@@ -424,18 +424,20 @@ export class Reader {
       }
       s.turns.push({ start_wall_ms: t.start_wall_ms, end_wall_ms: end, end_state: kept.end_state })
     }
+    if (sessions.size === 0) return []
+    // Walk the time index once. A separate range scan for each session makes long histories quadratic.
     const acts = this.db.prepare(
-      `SELECT e.wall_ms, ${source('e')} AS source_session FROM agent_events e WHERE e.kind = 'user' AND e.detail IN ('prompt', 'queued', 'steer', 'answer') AND e.agent = ? AND e.session_id = ? AND e.wall_ms >= ? AND e.wall_ms < ? ORDER BY e.wall_ms`,
+      `SELECT e.agent, e.session_id, e.wall_ms, ${source('e')} AS source_session FROM agent_events e
+       WHERE e.kind = 'user' AND e.detail IN ('prompt', 'queued', 'steer', 'answer') AND e.wall_ms >= ? AND e.wall_ms < ? ORDER BY e.wall_ms`,
     )
-    for (const s of sessions.values()) {
-      for (const e of acts.all(s.agent, s.session_id, from, to) as { wall_ms: number; source_session: string | null }[]) {
-        // Half-open, as the deletion removes events: one at the range's start goes, though a cut turn ends there.
-        if (plansOf(s.agent, s.session_id, e.source_session).some((p) => e.wall_ms >= p.from && e.wall_ms < p.to)) continue
-        if (s.turns.some((t) => e.wall_ms >= t.start_wall_ms && e.wall_ms <= t.end_wall_ms)) s.user_messages_wall_ms.push(e.wall_ms)
-      }
+    for (const e of acts.iterate(from, to) as Iterable<{ agent: Agent; session_id: string; wall_ms: number; source_session: string | null }>) {
+      const s = sessions.get(`${e.agent}\u0000${e.session_id}`)
+      if (!s) continue
+      // Half-open, as the deletion removes events: one at the range's start goes, though a cut turn ends there.
+      if (plansOf(s.agent, s.session_id, e.source_session).some((p) => e.wall_ms >= p.from && e.wall_ms < p.to)) continue
+      if (s.turns.some((t) => e.wall_ms >= t.start_wall_ms && e.wall_ms <= t.end_wall_ms)) s.user_messages_wall_ms.push(e.wall_ms)
     }
     const until = this.db.prepare(`SELECT 1 FROM pragma_table_info('agent_events') WHERE name = 'until_wall_ms'`).get() !== undefined ? 'until_wall_ms' : 'NULL'
-    if (sessions.size === 0) return []
     const parentOf = this.db.prepare('SELECT parent_session_id FROM agent_sessions WHERE agent = ? AND session_id = ?').pluck()
     for (const s of sessions.values()) {
       const seen = new Set([s.session_id])

@@ -25,7 +25,10 @@ class Splitter {
   // Whether the caller reuses each buffer it pushes, so a line continuing past it must be copied out.
   private readonly reused: boolean
 
-  constructor(sink: LineSink, reused: boolean) {
+  private readonly limit: number
+
+  constructor(sink: LineSink, reused: boolean, limit = MAX_LINE) {
+    this.limit = limit
     this.sink = sink
     this.reused = reused
   }
@@ -48,7 +51,7 @@ class Splitter {
 
   private keep(b: Buffer): void {
     if (b.length === 0) return
-    if (this.head === null && this.size + b.length <= MAX_LINE) {
+    if (this.head === null && this.size + b.length <= this.limit) {
       this.parts.push(b)
       this.size += b.length
       return
@@ -99,11 +102,11 @@ export interface ReadResult {
 
 // `checkpoint` runs between lines at chunk boundaries with the offset of the last complete line, so a caller can
 // store progress together with the parser state that belongs to exactly that offset.
-export async function readAppended(file: string, from: number, size: number, sink: LineSink, checkpoint: (offset: number) => void, budget = Infinity): Promise<ReadResult> {
+export async function readAppended(file: string, from: number, size: number, sink: LineSink, checkpoint: (offset: number) => void, budget = Infinity, limit = MAX_LINE): Promise<ReadResult> {
   const fh = await open(file, 'r')
   try {
-    const splitter = new Splitter(sink, true)
-    const buf = spare ?? Buffer.allocUnsafe(CHUNK)
+    const splitter = new Splitter(sink, true, limit)
+    const buf = spare ?? Buffer.allocUnsafe(Math.min(CHUNK, size - from))
     spare = null
     let pos = from
     while (pos < size) {
@@ -116,7 +119,7 @@ export async function readAppended(file: string, from: number, size: number, sin
       // An oversized first line must finish before a slice can save progress.
       if (pos - from >= budget && splitter.committed > 0) break
     }
-    spare = buf
+    if (buf.length === CHUNK) spare = buf
     return { next: from + splitter.committed, bytes: pos - from }
   } finally {
     await fh.close()
@@ -134,7 +137,7 @@ class StreamTail {
   private pending: Buffer = Buffer.alloc(0)
   private ended = false
 
-  constructor(file: string, compressed: boolean, from = 0, size?: number) {
+  constructor(file: string, compressed: boolean, from = 0, size?: number, limit = MAX_LINE) {
     this.from = from
     this.size = size
     this.input = createReadStream(file, compressed ? {} : { start: from, end: size === undefined ? undefined : size - 1, highWaterMark: CHUNK })
@@ -144,7 +147,7 @@ class StreamTail {
       this.input.on('error', (err) => decoder.destroy(err))
     }
     this.chunks = (this.decoder ? this.input.pipe(this.decoder) : this.input)[Symbol.asyncIterator]()
-    this.splitter = new Splitter((text, head, tail) => this.sink(text, head, tail), false)
+    this.splitter = new Splitter((text, head, tail) => this.sink(text, head, tail), false, limit)
   }
 
   async read(sink: LineSink, checkpoint: (offset: number) => void, budget = Infinity): Promise<{ bytes: number; next: number; done: boolean }> {
@@ -182,15 +185,15 @@ class StreamTail {
 }
 
 export class CompressedTail extends StreamTail {
-  constructor(file: string) { super(file, true) }
+  constructor(file: string, limit = MAX_LINE) { super(file, true, 0, undefined, limit) }
 }
 
 export class AppendedTail extends StreamTail {
   constructor(file: string, from: number, size: number) { super(file, false, from, size) }
 }
 
-export async function readCompressed(file: string, sink: LineSink, checkpoint: () => void): Promise<number> {
-  const stream = new CompressedTail(file)
+export async function readCompressed(file: string, sink: LineSink, checkpoint: () => void, limit = MAX_LINE): Promise<number> {
+  const stream = new CompressedTail(file, limit)
   try {
     return (await stream.read(sink, checkpoint)).bytes
   } finally {
