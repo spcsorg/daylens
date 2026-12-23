@@ -23,8 +23,12 @@
 }
 
 .onboarding h1 {
-  font: 600 28px/34px var(--sans);
+  font: var(--page-title);
   letter-spacing: -0.02em;
+}
+
+:root[data-edition='enterprise'] .onboarding h1 {
+  font-weight: 600;
 }
 
 .lead {
