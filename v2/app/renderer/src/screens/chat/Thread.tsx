@@ -65,6 +65,11 @@ export function Thread({ onOpenHour }: { onOpenHour: (start: number) => void }) 
       <div
         className="chat-scroll"
         ref={scroller}
+        // Opening something in an earlier answer: the last one no longer pulls them away from it.
+        onClick={(e) => {
+          const turn = (e.target as Element).closest('.chat-turn')
+          if (turn && turn !== [...inner.current!.querySelectorAll('.chat-turn')].at(-1)) pinned.current = toEnd.current = false
+        }}
         onScroll={(e) => {
           const el = e.currentTarget
           if (foot() - el.scrollTop < 48) pinned.current = true

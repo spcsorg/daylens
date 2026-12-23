@@ -1,6 +1,6 @@
 // A page Chat made, drawn. PageCard shows it in an answer, and pageDocument makes the same thing a file.
 import type { PageBlock, PageRow, PageView } from '../../../../shared/page.ts'
-import { dayMonth, duration, hourLabel, longDay, parseKey } from '../../lib/format.ts'
+import { dayMonth, duration, hourLabel, longDay } from '../../lib/format.ts'
 import { AppIcon, SiteIcon } from '../../ui/records.tsx'
 import { axisMarks } from '../today/appTiles.ts'
 import './page.css'
@@ -16,7 +16,7 @@ export function Page({ page }: { page: PageView }) {
     <article className="pg">
       <header>
         <h1>{page.title}</h1>
-        <p>{page.from === page.to ? longDay(page.from) : `${dayMonth(page.from)} – ${dayMonth(page.to)} ${parseKey(page.to).getFullYear()}`}</p>
+        <p>{page.from === page.to ? longDay(page.from) : `${dayMonth(page.from)}${page.from.slice(0, 4) === page.to.slice(0, 4) ? '' : ` ${page.from.slice(0, 4)}`} – ${dayMonth(page.to)} ${page.to.slice(0, 4)}`}</p>
       </header>
       {page.blocks.map((b, i) => (
         <section key={i}>
@@ -62,17 +62,17 @@ function Block({ b }: { b: PageBlock }) {
     return (
       <>
         <div className="pg-split" aria-hidden="true">
-          {b.groups.map((g) => (
-            <span key={g.name} data-color={g.color} style={{ flexGrow: g.ms }} />
+          {b.groups.map((g, i) => (
+            <span key={i} data-color={g.color} style={{ flexGrow: g.ms }} />
           ))}
         </div>
-        {b.groups.map((g) => (
-          <div key={g.name} className="pg-group">
+        {b.groups.map((g, i) => (
+          <div key={i} className="pg-group">
             <span className="pg-dot" data-color={g.color} />
             <span className="pg-name">{g.name}</span>
             <span className="pg-icons" title={g.rows.map((r) => `${r.name}, ${duration(r.ms)}`).join('\n')}>
-              {g.rows.map((r, i) => (
-                <RowIcon key={i} r={r} size={18} />
+              {g.rows.map((r, k) => (
+                <RowIcon key={k} r={r} size={18} />
               ))}
             </span>
             <span className="pg-share">{share(g.ms, total)}</span>
@@ -92,8 +92,9 @@ function OverTime({ b }: { b: Extract<PageBlock, { show: 'over_time' }> }) {
   // As many dates as fit without touching.
   const every = Math.ceil(b.columns.length / 8)
   const label = (from: string) => (b.unit === 'month' ? dayMonth(from).replace(/^\d+ /, '').slice(0, 3) : dayMonth(from).replace(/^(\d+ \p{L}{3}).*/u, '$1'))
+  const most = b.columns.reduce((x, c) => ((c.part ?? c.ms) > (x.part ?? x.ms) ? c : x))
   return (
-    <div className="pg-plot" style={{ height: PLOT + 24 }}>
+    <div className="pg-plot" role="img" aria-label={`Most ${b.unit === 'day' ? 'on' : `in the ${b.unit} of`} ${dayMonth(most.from)}, ${duration(most.part ?? most.ms)}`} style={{ height: PLOT + 24 }}>
       {[0, ...marks].map((ms) => (
         <span key={ms} className="pg-mark" style={{ bottom: 24 + (ms / top) * PLOT }}>
           {ms > 0 && duration(ms)}
@@ -116,8 +117,9 @@ function OverTime({ b }: { b: Extract<PageBlock, { show: 'over_time' }> }) {
 function Hours({ b }: { b: Extract<PageBlock, { show: 'hours' }> }) {
   const max = Math.max(...b.week.flat())
   const hour = (h: number) => hourLabel(new Date(2026, 0, 1, h).getTime())
+  const [day, at] = b.week.flatMap((hours, d) => hours.map((ms, h) => [d, h, ms] as const)).reduce((x, c) => (c[2] > x[2] ? c : x))
   return (
-    <div className="pg-hours">
+    <div className="pg-hours" role="img" aria-label={`Most on ${WEEK[day]} at ${hour(at)}`}>
       {b.week.map((hours, d) => (
         <div key={d} className="pg-day">
           <span>{WEEK[d]}</span>

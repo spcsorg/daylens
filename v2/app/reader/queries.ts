@@ -50,6 +50,17 @@ export function startOf(date: string, addDays = 0): number {
   return new Date(y, m - 1, d + addDays).getTime()
 }
 
+/** Adds each stretch of [spans] to the slots it falls in; `starts` are the slots' beginnings, in order. */
+export function spread(spans: readonly Span[], starts: readonly number[]): number[] {
+  const out = starts.map(() => 0)
+  let i = 0
+  for (const x of spans) {
+    while (i + 1 < starts.length && starts[i + 1]! <= x.s) i++
+    for (let k = i; k < starts.length && starts[k]! < x.e; k++) out[k]! += Math.max(0, Math.min(x.e, starts[k + 1] ?? x.e) - Math.max(x.s, starts[k]!))
+  }
+  return out
+}
+
 export function hourStarts(from: number, to: number): number[] {
   const out: number[] = []
   const d = new Date(from)

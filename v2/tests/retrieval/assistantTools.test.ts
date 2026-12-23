@@ -551,7 +551,7 @@ test('time per app over a span, and one app in detail, as the Apps screen shows 
   const all = runReadTool('get_apps', { from: '2026-10-15', to: DATE }, s.ctx) as { total_minutes: number; apps: { name: string; minutes: number }[]; per_day: { date: string; minutes: number }[] }
   assert.equal(all.total_minutes, 31)
   assert.deepEqual(all.apps.map((a) => [a.name, a.minutes]), [['Editor', 20], ['Chrome', 10], ['Notes', 1]])
-  assert.deepEqual(all.per_day, [{ date: '2026-10-15', minutes: 0 }, { date: DATE, minutes: 31 }])
+  assert.deepEqual(all.per_day, [{ date: DATE, minutes: 31 }])
 
   const chrome = runReadTool('get_apps', { from: DATE, to: DATE, app: 'chrome' }, s.ctx) as { app: { name: string; minutes: number }; per_day: unknown[]; hours: string[]; used: { kind: string; title: string; url: string | null; minutes: number }[] }
   assert.deepEqual(chrome.app, { app_id: 'com.google.Chrome', name: 'Chrome', minutes: 10 })

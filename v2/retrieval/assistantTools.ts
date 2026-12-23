@@ -3,7 +3,7 @@
 // and a deletion removes it. Like every screen, nothing past the retention period is shown. Nothing here writes to the
 // record.
 import { app, appsView } from '../app/reader/apps.ts'
-import { Reader as ScreenReader, type Span } from '../app/reader/queries.ts'
+import { Reader as ScreenReader, startOf, type Span } from '../app/reader/queries.ts'
 import { label } from '../app/reader/sessions.ts'
 import { recent } from '../app/reader/today.ts'
 import { describeRequest, recentRequests } from '../storage/assistantRequests.ts'
@@ -511,15 +511,21 @@ export const READ_TOOLS: readonly ReadTool[] = [
     run(args, ctx, mark) {
       const sr = screens(ctx)
       const today = localDay(sr.now())
-      const [from, to] = dateSpan({ from: args.from ?? sr.firstDay() ?? today, to: args.to ?? today }, null)
+      const start = sr.firstDay() ?? today
+      const [asked, to] = dateSpan({ from: args.from ?? start, to: args.to ?? today }, null)
+      // Nothing was recorded before the first day, however far back it is asked about.
+      const from = startOf(start) < to ? Math.max(asked, startOf(start)) : asked
       const days = Math.round((to - from) / 86_400_000)
       const first = localDay(from)
       const shown = new Shown()
-      const all = sr.read(() => appsView(sr, first, days))
+      const { all, spans } = sr.read(() => {
+        const spans = sr.spans(from, Math.min(to, sr.now()))
+        return { spans, all: appsView(sr, first, days, spans) }
+      })
       if (args.app === undefined) {
         for (const a of all.apps) shown.app(a.id)
         const sites = new Map<string, number>()
-        for (const x of sr.read(() => sr.spans(from, Math.min(to, sr.now())))) if (x.site) sites.set(x.site, (sites.get(x.site) ?? 0) + x.e - x.s)
+        for (const x of spans) if (x.site) sites.set(x.site, (sites.get(x.site) ?? 0) + x.e - x.s)
         const top = [...sites].sort((a, b) => b[1] - a[1]).slice(0, 15).filter(([, ms]) => ms >= 60_000)
         for (const [site] of top) shown.site(site)
         shown.logged(ctx, mark, 'get_apps', from, to)

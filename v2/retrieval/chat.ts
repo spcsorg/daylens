@@ -250,7 +250,7 @@ export class Chats {
   private message(row: Row, earlier: Exchange[], found: string): string {
     const now = `It is ${new Date(row.asked_wall_ms).toLocaleDateString('en-US', { weekday: 'long' })} ${localIso(row.asked_wall_ms)}.`
     if (earlier.length === 0) return `${now}\n\n${row.question}${found}`
-    const past = earlier.map((e) => ({ asked: localIso(e.asked_ms), question: e.question, answer: e.outdated ? null : (e.answer?.replace(NUMBERS, '') ?? null), page: e.lookups.findLast((l) => l.tool === PAGE_TOOL.name)?.args }))
+    const past = earlier.map((e) => ({ asked: localIso(e.asked_ms), question: e.question, answer: e.outdated ? null : (e.answer?.replace(NUMBERS, '') ?? null), page: e.outdated ? undefined : e.lookups.findLast((l) => l.tool === PAGE_TOOL.name)?.args }))
     return `${now}\n\nEarlier in this conversation, for what the question refers to; look the facts up again:\n${JSON.stringify(past)}\n\nThe question now:\n${row.question}${found}`
   }
 
@@ -297,7 +297,9 @@ export class Chats {
             return read
           },
         }
-        return JSON.stringify(sources.mark(runReadTool(tool, args, { reader, log, assistant: name.reads, limits: LIMITS, now: this.now, factsOnly: true }, CHAT_TOOLS)))
+        // A page is drawn as of its question, so it is counted to then here too.
+        const now = tool === PAGE_TOOL.name ? () => row.asked_wall_ms : this.now
+        return JSON.stringify(sources.mark(runReadTool(tool, args, { reader, log, assistant: name.reads, limits: LIMITS, now, factsOnly: true }, CHAT_TOOLS)))
       } catch (err) {
         if (err instanceof PendingDeletionError) {
           changed = true
