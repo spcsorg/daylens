@@ -655,8 +655,57 @@ test('a Windows browser whose pages could not be timed shows in Apps the pages i
   await r.storage.derivationSettled()
   const { reader, db } = readOnly(r)
   const detail = apps.app(reader, id, DAY, 1)!
-  assert.equal(detail.browser, true)
   assert.deepEqual(detail.sources.map((s) => [s.kind, s.title]), [['visit', 'Winter menu']])
+  assert.deepEqual(apps.place(reader, 'other pages', DAY, 1)!.sources, detail.sources)
+  db.close()
+  r.close()
+})
+
+test('Apps counts a browser’s time under the sites it went to, with the totals Month has, and none lost or twice', async () => {
+  resetSeq()
+  const r = rig()
+  const browser = app('com.google.Chrome', { name: 'Google Chrome' })
+  const claude = app('com.anthropic.claudefordesktop', { name: 'Claude' })
+  let t = T0 + 9 * HOUR
+  const on = (a: ReturnType<typeof app>, title: string, mins: number, url?: string) => {
+    r.feed(focus(a, title, t, 'app_changed'))
+    if (url) r.store.insertObservation({ ...page(t, url, title), app_id: a.app_id, app_name: a.name })
+    for (let m = 1; m <= mins; m++) r.feed(focus(a, title, t + m * MIN))
+    t += mins * MIN
+  }
+  // Before any page is known.
+  on(browser, 'Untold page', 7)
+  on(browser, 'Bread, slowly - YouTube', 20, 'https://www.youtube.com/watch?v=1')
+  on(browser, 'Tides - YouTube', 5, 'https://m.youtube.com/watch?v=2')
+  on(browser, 'Flour orders - Google Sheets', 12, 'https://docs.google.com/spreadsheets/d/1/edit')
+  on(browser, 'Flour prices - Google Docs', 8, 'https://docs.google.com/document/d/2/edit')
+  on(browser, 'mill - Google Search', 3, 'https://www.google.com/search?q=mill')
+  on(claude, 'Order plan', 10)
+  on(browser, 'Order plan', 6, 'https://claude.ai/chat/1')
+  on(notes, 'Order list', 15)
+  r.clock.t = t + HOUR
+  r.storage.start()
+  await r.storage.derivationSettled()
+  const { reader, db } = readOnly(r)
+  const mins = (xs: { name: string; ms: number }[]) => xs.map((x) => [x.name, Math.round(x.ms / MIN)])
+  const view = apps.placesView(reader, DAY, 1)
+  assert.deepEqual(mins(view.places), [['YouTube', 25], ['Claude', 16], ['Notes', 15], ['Google Sheets', 12], ['Google Docs', 8], ['Other pages', 7], ['Google', 3]])
+  assert.deepEqual(view.places.map(({ id, name, ms }) => ({ id, name, ms })), month(reader, DAY.slice(0, 7)).apps.map(({ id, name, ms }) => ({ id, name, ms })))
+  assert.equal(view.places.reduce((n, p) => n + p.ms, 0), view.total_ms)
+  assert.equal(view.total_ms, apps.appsView(reader, DAY, 1).apps.reduce((n, a) => n + a.ms, 0))
+
+  const detail = (id: string) => apps.place(reader, id, DAY, 1)!
+  assert.deepEqual(view.places.map((p) => detail(p.id).sources.reduce((n, s) => n + s.ms, 0)), view.places.map((p) => p.ms))
+  assert.deepEqual(detail('youtube').sources.map((s) => s.label), ['Bread, slowly', 'Tides'])
+  assert.deepEqual(detail('other pages').sources.map((s) => s.label), ['Untold page'])
+  // Removing goes by address, so it says what else goes with it.
+  const removes = (id: string) => [detail(id).removes.map((w) => (w.kind === 'app' ? w.app_id : w.site)), detail(id).also]
+  assert.deepEqual(removes('youtube'), [['youtube.com'], []])
+  assert.deepEqual(removes('claude'), [['com.anthropic.claudefordesktop', 'claude.ai'], []])
+  assert.deepEqual(removes('google sheets'), [['docs.google.com'], ['Google Docs']])
+  assert.deepEqual(removes('google'), [['google.com'], ['Google Sheets', 'Google Docs']])
+  assert.deepEqual(removes('other pages'), [[], []])
+  assert.equal(apps.place(reader, 'google chrome', DAY, 1), null)
   db.close()
   r.close()
 })

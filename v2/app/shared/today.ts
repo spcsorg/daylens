@@ -1,4 +1,5 @@
 // Today's reads: an open hour, what Search calls Recent, the week and the month.
+import type { Place } from './apps.ts'
 import type { Work } from './sessions.ts'
 import type { Source } from './types.ts'
 
@@ -60,13 +61,7 @@ export interface MonthDay {
   apps: { id: string; ms: number }[]
 }
 
-/** A site or an app, or the pages nothing names, which have neither. */
-export interface MonthPlace {
-  id: string
-  name: string
-  app_id: string | null
-  site: string | null
-  ms: number
+export interface MonthPlace extends Place {
   color: number
 }
 
