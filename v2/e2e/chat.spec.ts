@@ -415,12 +415,17 @@ for (const appearance of ['light', 'dark'] as const)
       // A bar opens its day.
       await openSearch(d)
       await field.fill('time in google docs')
-      const day = await bar.getAttribute('aria-label')
-      await bar.click()
+      // From the keyboard: Tab reaches the last bar, and Left the one before it.
+      await expect(bar).toBeEnabled()
+      await bar.focus()
+      await d.window.keyboard.press('ArrowLeft')
+      const before = search.locator('.pg-column:focus')
+      await expect(search.locator('.pg-tip')).toBeVisible()
+      const [, weekday, date, monthName] = /^(\w{3}) (\d+) (\w{3})/.exec((await before.getAttribute('aria-label'))!)!
+      await d.window.keyboard.press('Enter')
       await expect(search).toBeHidden()
       await expect(main(d).locator('.chat-turn')).toHaveCount(0)
-      await screen(d.window, 'Today')
-      expect(day).toMatch(/^\w{3} \d+/)
+      await expect(main(d).getByRole('heading', { level: 1, name: new RegExp(`^${weekday}\\w*, ${date} ${monthName}`) })).toBeVisible()
       expect(takeErrors(d)).toEqual([])
     } finally {
       await close(d)

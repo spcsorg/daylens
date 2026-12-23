@@ -36,6 +36,8 @@ export function mainColor(pixels: Uint8ClampedArray): [number, number, number] |
   return n > solid * 0.08 ? [Math.round(r / n), Math.round(g / n), Math.round(b / n)] : null
 }
 
+const keyOf = (of: Named) => `${of.site ?? of.app_id}`
+
 async function read(of: Named): Promise<string> {
   const src = iconSrc(of)
   try {
@@ -49,22 +51,25 @@ async function read(of: Named): Promise<string> {
     const rgb = mainColor(draw.getImageData(0, 0, SIZE, SIZE).data)
     // One lightness for all of them, so none shouts and each reads on light and dark.
     if (rgb) return `oklch(from rgb(${rgb.join(' ')}) 0.64 clamp(0.09, c, 0.18) h)`
-  } catch {}
+  } catch {
+    // No icon yet: one that arrives later is read then.
+    known.delete(keyOf(of))
+  }
   return steady(of.name)
 }
 
 /** Undefined until it is known. */
 export function useOwnColor(of: Named | null): string | undefined {
-  const [color, setColor] = useState<string>()
-  const key = of && `${of.site ?? of.app_id}`
+  const [color, setColor] = useState<{ key: string; color: string }>()
+  const key = of && keyOf(of)
   useEffect(() => {
     if (!of || !key) return
     let here = true
     if (!known.has(key)) known.set(key, read(of))
-    void known.get(key)!.then((c) => here && setColor(c))
+    void known.get(key)!.then((c) => here && setColor({ key, color: c }))
     return () => {
       here = false
     }
   }, [key])
-  return of ? color : undefined
+  return color?.key === key ? color?.color : undefined
 }

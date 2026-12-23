@@ -1,5 +1,5 @@
 // A page Chat made, drawn. PageCard shows it in an answer, and pageDocument makes the same thing a file.
-import { createElement, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
+import { createElement, useMemo, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
 import type { OwnNode, PageBlock, PageRow, PageUnit, PageView } from '../../../../shared/page.ts'
 import { dayMonth, duration, hourLabel, longDay, shortDay } from '../../lib/format.ts'
 import { AppIcon, SiteIcon } from '../../ui/records.tsx'
@@ -227,12 +227,24 @@ const columnName = (unit: PageUnit, from: string) => (unit === 'day' ? `${shortD
 
 function OverTime({ b, plot, onOpen }: { b: Extract<PageBlock, { show: 'over_time' }>; plot: number; onOpen?: OpenAt }) {
   const [at, setAt] = useState<number | null>(null)
-  const color = useOwnColor(b.of)
+  // A page keeps the app's own ink, in Chat and in its file.
+  const color = useOwnColor(onOpen ? b.of : null)
   const over = at === null ? undefined : b.columns[at]
   const s = scale(Math.max(...b.columns.map((c) => (b.as === 'line' ? (c.part ?? c.ms) : c.ms))), plot)
   // As many dates as fit without touching.
   const every = Math.ceil(b.columns.length / 8)
   const label = (from: string) => columnLabel(b.unit, from)
+  const amount = (c: (typeof b.columns)[number]) => c.part ?? c.ms
+  // One stop for Tab, and the arrows move between the bars.
+  const stop = over && amount(over) > 0 ? at : b.columns.findLastIndex((c) => amount(c) > 0)
+  const onArrow = (e: KeyboardEvent<HTMLElement>) => {
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
+    e.preventDefault()
+    let to = e.currentTarget as Element | null
+    do to = e.key === 'ArrowLeft' ? to!.previousElementSibling : to!.nextElementSibling
+    while (to instanceof HTMLButtonElement && to.disabled)
+    if (to instanceof HTMLButtonElement) to.focus()
+  }
   const line = b.columns.map((c, i) => `${i + 0.5},${plot - s.height(c.part ?? c.ms)}`)
   const most = b.columns.reduce((x, c) => ((c.part ?? c.ms) > (x.part ?? x.ms) ? c : x))
   return (
@@ -258,7 +270,7 @@ function OverTime({ b, plot, onOpen }: { b: Extract<PageBlock, { show: 'over_tim
           )
           const said = `${columnName(b.unit, c.from)}, ${duration(c.part ?? c.ms)}`
           return onOpen ? (
-            <button key={c.from} type="button" className="pg-column" tabIndex={-1} aria-label={said} disabled={c.ms === 0} onClick={() => onOpen(b.unit, c.from)} onPointerEnter={() => setAt(i)} onPointerLeave={() => setAt(null)}>
+            <button key={c.from} type="button" className="pg-column" tabIndex={i === stop ? 0 : -1} aria-label={said} disabled={amount(c) === 0} onClick={() => onOpen(b.unit, c.from)} onKeyDown={onArrow} onPointerEnter={() => setAt(i)} onPointerLeave={() => setAt(null)} onFocus={() => setAt(i)} onBlur={() => setAt(null)}>
               {column}
             </button>
           ) : (
@@ -267,7 +279,7 @@ function OverTime({ b, plot, onOpen }: { b: Extract<PageBlock, { show: 'over_tim
             </span>
           )
         })}
-        {over && over.ms > 0 && (
+        {over && amount(over) > 0 && (
           <span className="pg-tip" aria-hidden="true" style={{ bottom: 30 + s.height(over.ms), left: `clamp(64px, ${((at! + 0.5) / b.columns.length) * 100}%, 100% - 64px)` }}>
             {columnName(b.unit, over.from)} <strong>{duration(over.part ?? over.ms)}</strong>
           </span>
