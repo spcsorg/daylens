@@ -11,10 +11,10 @@ import { HourEditor, useHourEdit } from './HourEditor.tsx'
 import { sessionAt } from './sessionAt.ts'
 import './sessions.css'
 
-const OPEN_MS = 300
-const CLOSE_MS = 200
+const OPEN_MS = 320
+const CLOSE_MS = 220
 const STILL_MS = 120
-const CURVE = 'cubic-bezier(0.32, 0.72, 0, 1)'
+const CURVE = 'cubic-bezier(0.3, 0.1, 0.1, 1)'
 
 export function PlaceIcon({ place, size }: { place: Place; size: number }) {
   return place.site ? <SiteIcon site={place.site} size={size} /> : <AppIcon id={place.app.id} name={place.app.name} size={size} />

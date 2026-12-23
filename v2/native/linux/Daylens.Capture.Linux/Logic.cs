@@ -94,6 +94,7 @@ public static class LinuxEngines
 {
     static readonly string[] SharedFolders = ["/usr/bin", "/bin", "/usr/sbin", "/sbin", "/usr/local/bin", "/usr/local/sbin", "/usr/games"];
     static readonly string[] ChromiumFiles = ["icudtl.dat", "chrome_100_percent.pak", "resources.pak", "v8_context_snapshot.bin"];
+    static readonly string[] Markers = ["browser/omni.ja", "resources/app.asar", "resources/app", "resources/default_app.asar", "libcef.so", .. ChromiumFiles];
     static readonly string[] WebLibraries = ["libcef.so", "libelectron", "libwebkit2gtk", "libwebkitgtk", "libQt5WebEngineCore", "libQt6WebEngineCore"];
     public const int BinaryHeadBytes = 4 << 20;
 
@@ -108,7 +109,10 @@ public static class LinuxEngines
         return beside == Engine.None ? FromBinary(head()) : beside;
     }
 
-    /// <param name="entries">Paths relative to the executable's folder, two levels deep (Engines.Scan); null when it could not be listed.</param>
+    /// The engine files beside a program; null when its folder could not be examined.
+    public static List<string>? Scan(string dir) => Engines.Find(dir, Markers, []);
+
+    /// <param name="entries">Paths relative to the executable's folder, two levels deep; null when it could not be examined.</param>
     public static Engine FromFolder(IEnumerable<string>? entries)
     {
         if (entries is null) return Engine.Unknown;

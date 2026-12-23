@@ -71,9 +71,26 @@ public class EngineTests
     [InlineData(Engine.AppRuntime, "code", "icudtl.dat", "resources.pak", "resources/app")]
     [InlineData(Engine.AppRuntime, "slack", "icudtl.dat", "resources/app.asar")]
     [InlineData(Engine.AppRuntime, "spotify", "libcef.so", "icudtl.dat")]
+    [InlineData(Engine.Browser, "helium", "chrome_100_percent.pak")]
+    [InlineData(Engine.Browser, "helium", "v8_context_snapshot.bin")]
+    [InlineData(Engine.AppRuntime, "electron", "resources/default_app.asar")]
     [InlineData(Engine.None, "app", "lib/libfoo.so", "share/icon.png")]
-    public void A_folder_says_what_web_engine_its_app_ships(Engine expected, params string[] entries) =>
-        Assert.Equal(expected, LinuxEngines.FromFolder(entries));
+    public void A_folder_says_what_web_engine_its_app_ships(Engine expected, params string[] files)
+    {
+        Assert.Equal(expected, LinuxEngines.FromFolder(files));
+        var dir = Directory.CreateTempSubdirectory("daylens-engine-").FullName;
+        try
+        {
+            foreach (var f in files)
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(dir, f))!);
+                File.WriteAllText(Path.Combine(dir, f), "");
+            }
+            Assert.Equal(expected, LinuxEngines.FromFolder(LinuxEngines.Scan(dir)));
+            Assert.Null(LinuxEngines.Scan(Path.Combine(dir, "gone")));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
 
     [Fact]
     public void A_program_whose_folder_shows_no_engine_is_known_by_the_libraries_it_loads()

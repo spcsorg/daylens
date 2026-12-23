@@ -73,7 +73,7 @@ function SessionRow({ s, onOpen }: { s: SessionView; onOpen: () => void }) {
             </span>
           )}
         </span>
-        {s.summary && <Fade className="session-summary">{s.summary}</Fade>}
+        {s.summary && <span className="session-summary">{s.summary}</span>}
       </span>
     </button>
   )

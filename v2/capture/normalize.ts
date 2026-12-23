@@ -552,6 +552,9 @@ export class Normalizer {
     // A window the platform reports as private is never stored with its title, whatever the app.
     if (c.title !== 'allowed' || win.mode === 'private') {
       titleState = c.title !== 'allowed' ? c.title : 'withheld_browser'
+    } else if (win.title === 'Program Manager' && app.path && basename(app.path) === 'explorer.exe') {
+      // Windows' own name for the desktop, in every language.
+      titleState = 'empty'
     } else if (win.title !== null) {
       const cleaned = cleanTitle(win.title)
       title = cleaned.title
