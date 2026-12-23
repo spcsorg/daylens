@@ -36,10 +36,7 @@ export function Chat({ draft, onMark }: { draft: { text: string; n: number } | n
     toast({ text: errorText(chat.failed.message), error: true })
     set({ failed: null })
   }, [chat.failed, toast])
-  useEffect(() => {
-    set({ showing: true, ready: false })
-    return () => set({ showing: false })
-  }, [])
+  useEffect(() => () => set({ ready: false }), [])
   useEffect(() => {
     void loadDays()
     void loadHarnesses()

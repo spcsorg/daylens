@@ -33,7 +33,7 @@ lines.on('line', async (l) => {
   const cite = (title) => new RegExp('"cite":"(s\\\\d+)","kind":"\\\\w+","title":"[^"]*' + title).exec(asked)?.[1]
   const every = [...new Set(asked.match(/(?<="cite":")s\\d+/g))].map((id) => '[' + id + ']').join('')
   const text = asked.includes('everything') ? 'You did all of this ' + every + '.' : 'Today was mostly the spring pricing memo.\\n\\n- Spring pricing memo: you worked on the draft [' + cite('pricing memo') + '].\\n- Harbor Studio invoice: you sent it [' + cite('Invoice 1042') + '].'
-  if (asked.includes('shortly')) await new Promise((r) => setTimeout(r, 1500))
+  if (asked.includes('shortly')) await new Promise((r) => setTimeout(r, 3000))
   await say(text)
   send({ type: 'result', subtype: 'success', result: text, usage: { input_tokens: 5, output_tokens: 4 }, modelUsage: { 'm-opus': {} } })
 })

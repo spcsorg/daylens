@@ -1,5 +1,5 @@
 import { useChatBadge } from '../screens/chat/badge.ts'
-import { useChat } from '../screens/chat/store.ts'
+import { useAnswerReady } from '../screens/chat/store.ts'
 import { Icon, type IconName } from '../ui/Icon.tsx'
 import { PausedNotice } from '../ui/status.tsx'
 
@@ -21,7 +21,7 @@ function Item({ icon, label, current, badge = 0, ready = false, onClick }: { ico
 
 export function Sidebar({ screen, onScreen, paused, collapsed }: { screen: Screen; onScreen: (s: Screen) => void; paused: boolean; collapsed: boolean }) {
   const waiting = useChatBadge()
-  const { ready } = useChat()
+  const ready = useAnswerReady() && screen !== 'chat'
   const place = (s: Screen, icon: IconName, label: string, badge?: number, ready?: boolean) => <Item icon={icon} label={label} current={screen === s} badge={badge} ready={ready} onClick={() => onScreen(s)} />
   return (
     <nav className="sidebar">
