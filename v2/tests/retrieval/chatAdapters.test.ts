@@ -114,7 +114,7 @@ test('Claude Code that cannot connect says so while it is still trying, and a co
   const said = async (script: string) => (await askClaude('claude', turn().t, fake(claude(`asked = () => { ${script} }`)))).state
   assert.equal(await said(`${retry(1, null)} ${retry(2, null)} ${retry(3, null)} setInterval(() => {}, 1000)`), 'unreachable')
   assert.equal(await said(`${retry(1, null)} ${retry(2, null)} done('The bakery.')`), 'answered')
-  assert.equal(await said(`${retry(1, 529)} ${retry(2, 529)} ${retry(3, 529)} done('The bakery.')`), 'answered')
+  assert.equal(await said(`${retry(1, 529)} ${retry(2, 529)} ${retry(3, null)} done('The bakery.')`), 'answered')
 })
 
 test('stopping Claude Code ends its process', async () => {
