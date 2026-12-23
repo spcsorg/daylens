@@ -59,8 +59,16 @@ const NAMES: [RegExp, string][] = [
   [/^([a-z]+\.)?(m\.)?wikipedia\.org$/, 'Wikipedia'],
 ]
 
-/** "Gmail" for mail.google.com; a site nobody has a name for goes by its address. */
-export const siteTitle = (host: string): string => NAMES.find(([at]) => at.test(host))?.[1] ?? host
+// Google's editors share one address; a page's path says which it is.
+const EDITORS: Record<string, string> = { spreadsheets: 'Google Sheets', presentation: 'Google Slides', forms: 'Google Forms' }
+export const GOOGLE_EDITORS = Object.values(EDITORS)
+const editorOf = (site: string | null, url: string | null | undefined): string | null => (site === 'docs.google.com' && EDITORS[/^https?:\/\/[^/]+\/(?:a\/[^/]+\/)?(\w+)/.exec(url ?? '')?.[1] ?? '']) || null
+
+/** "Gmail" for mail.google.com; a site nobody has a name for goes by its address. A page's own address tells Google Sheets from Docs. */
+export const siteTitle = (host: string, url?: string | null): string => editorOf(host, url) ?? NAMES.find(([at]) => at.test(host))?.[1] ?? host
+
+/** What a page's time counts under: its site, or the Google editor it was in. */
+export const siteKey = (x: { site: string | null; url: string | null }): string | null => editorOf(x.site, x.url) ?? x.site
 
 // The second-level names under a country's own ending, as in example.co.uk.
 const UNDER_COUNTRY = new Set(['co', 'com', 'org', 'net', 'ac', 'gov', 'go', 'gob', 'govt', 'edu', 'mil', 'sch', 'ne', 'or'])
@@ -70,8 +78,8 @@ const SHARED_HOSTS = new Set(['github.io', 'gitlab.io', 'vercel.app', 'netlify.a
 /** What to show for a site: "Gmail" for mail.google.com, and for one nobody has a name for, its own name in words, so
  * example-movies.com is Example Movies. An address that isn't a name (localhost, a number, one in another script)
  * shows as it is. Chat's pages and time answers name sites by siteTitle, which keeps the address. */
-export function siteName(host: string): string {
-  const title = siteTitle(host)
+export function siteName(host: string, url?: string | null): string {
+  const title = siteTitle(host, url)
   const parts = host.split('.')
   if (title !== host || parts.length < 2 || /^[\d.:]+$/.test(host) || parts.some((p) => p.startsWith('xn--'))) return title
   const shared = parts.length > 2 && SHARED_HOSTS.has(parts.slice(-2).join('.'))

@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import type { AppDetail, AppsView } from '../../../../shared/apps.ts'
-import { siteName } from '../../../../shared/sites.ts'
+import { siteKey, siteName } from '../../../../shared/sites.ts'
 import type { Source } from '../../../../shared/types.ts'
 import { useQuery } from '../../lib/api.ts'
 import { addDays, clock, dateKey, dayMonth, duration, hoursList, longDay, parseKey, rangeTitle, shortDay, span, weekStart } from '../../lib/format.ts'
@@ -185,10 +185,10 @@ function Detail({ id, from, days, when, live }: { id: string; from: string; days
           {(words ? shown.map((s) => [s]) : bySite(shown)).map((pages) => {
             const s = pages[0]!
             const icon = s.site ? <SiteIcon site={s.site} size={24} /> : <AppIcon id={app.id} name={app.name} size={24} />
-            if (pages.length === 1) return <SourceRow key={`${s.url ?? ''}|${s.title}`} s={s} date={from} icon={icon} title={s.label} where={s.site ? `${siteName(s.site)} · ${seen(s)}` : seen(s)} range={range} />
-            const site = { ...s, title: siteName(s.site!), url: new URL(s.url!).origin, ms: pages.reduce((n, p) => n + p.ms, 0), first_ms: Math.min(...pages.map((p) => p.first_ms)), last_ms: Math.max(...pages.map((p) => p.last_ms)) }
+            if (pages.length === 1) return <SourceRow key={`${s.url ?? ''}|${s.title}`} s={s} date={from} icon={icon} title={s.label} where={s.site ? `${siteName(s.site, s.url)} · ${seen(s)}` : seen(s)} range={range} />
+            const site = { ...s, title: siteName(s.site!, s.url), url: new URL(s.url!).origin, ms: pages.reduce((n, p) => n + p.ms, 0), first_ms: Math.min(...pages.map((p) => p.first_ms)), last_ms: Math.max(...pages.map((p) => p.last_ms)) }
             return (
-              <OpensTo key={s.site} row={{ s: site, date: from, icon, title: site.title, where: `${pages.length} pages · ${seen(site)}`, range }}>
+              <OpensTo key={site.title} row={{ s: site, date: from, icon, title: site.title, where: `${pages.length} pages · ${seen(site)}`, range }}>
                 {pages.map((p) => (
                   <SourceRow key={`${p.url ?? ''}|${p.title}`} s={p} date={from} icon={null} title={p.label} where={seen(p)} range={range} />
                 ))}
@@ -206,6 +206,6 @@ function Detail({ id, from, days, when, live }: { id: string; from: string; days
 
 /** A site's pages together, as a session lists them, longest first; a page with no site stands alone. */
 function bySite<T extends Source>(sources: readonly T[]): T[][] {
-  const groups = [...Map.groupBy(sources, (s) => (s.site && s.url ? s.site : s)).values()]
+  const groups = [...Map.groupBy(sources, (s) => (s.url ? (siteKey(s) ?? s) : s)).values()]
   return groups.sort((a, b) => b.reduce((n, p) => n + p.ms, 0) - a.reduce((n, p) => n + p.ms, 0))
 }

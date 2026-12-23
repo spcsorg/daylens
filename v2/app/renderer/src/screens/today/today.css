@@ -104,6 +104,11 @@
 
 /* Month: each recorded day a folder of its longest pieces of work, measured from the reference clip in folder units
    (the folder is 367 wide), so it scales with its cell. */
+.month-page > .header,
+.month-page > .today-notice {
+  padding-inline: 0;
+}
+
 .month-frame {
   /* Room for the first row's cards to fan up. */
   padding-top: 3%;
@@ -144,7 +149,6 @@
   width: 100%;
   height: 100%;
   border-radius: calc(100cqw * 22 / 367);
-  background: var(--bg-subtle);
   font: var(--label);
   color: var(--text-2);
   text-align: left;
@@ -160,7 +164,6 @@
 }
 
 .month-plain:disabled {
-  background: none;
   color: var(--text-3);
 }
 

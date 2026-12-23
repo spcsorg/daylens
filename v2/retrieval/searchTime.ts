@@ -1,6 +1,6 @@
 // The time on the app or site typed in Search, answered from the record as the person types. No AI.
 import type { SearchTime } from '../app/shared/search.ts'
-import { siteTitle } from '../app/shared/sites.ts'
+import { GOOGLE_EDITORS, siteKey, siteTitle } from '../app/shared/sites.ts'
 import { dateOf, startOf, type Reader as ScreenReader, type Span } from '../app/reader/queries.ts'
 import { things } from './assistantTools.ts'
 import { byWhere, overTime, plainSite, sum, time, totalOf, within } from './chatPage.ts'
@@ -87,12 +87,13 @@ function named(reader: Reader, typed: string, loose: boolean): Named[] {
     }
     const [title, address] = [siteTitle(site), typed === site ? site : site.replace(BEFORE, '')]
     add(title, title === site ? [address] : [title, address], { site })
+    if (site === 'docs.google.com') for (const editor of GOOGLE_EDITORS) add(editor, [editor], { site: editor })
   }
   return [...all.values()]
 }
 
 // By the app's id: an app keeps its time when it changes its name.
-const isIn = (n: Named) => (x: Span) => n.apps.has(x.app_id) || (x.site !== null && n.sites.has(x.site))
+const isIn = (n: Named) => (x: Span) => n.apps.has(x.app_id) || (n.sites.has(siteKey(x) ?? ''))
 
 /** What is left of them from `at` on. */
 const since = (spans: readonly Span[], at: number) => spans.filter((x) => x.e > at).map((x) => (x.s < at ? { ...x, s: at } : x))
@@ -125,7 +126,7 @@ export function searchTime(reader: Reader, sr: ScreenReader, text: string, days?
   // The closest name that has any time, and of names as close, the one with the most.
   const most = (spans: readonly Span[]) => {
     const apps = tally(spans, (x) => x.app_id)
-    const sites = tally(spans, (x) => x.site)
+    const sites = tally(spans, siteKey)
     const n = could
       .map((n) => ({ n, ms: [...[...n.apps].map((a) => apps.get(a)), ...[...n.sites].map((s) => sites.get(s))].reduce<number>((ms, t) => ms + (t ?? 0), 0) }))
       .filter((x) => x.ms > 0)

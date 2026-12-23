@@ -250,12 +250,12 @@ export function SearchOverlay({ onClose, onOpenHour, onOpenDate, chat }: { onClo
       'ask' in r
         ? [tile(<Icon name="ask" size={16} />), `Ask “${r.ask}”`]
         : 'part' in r
-          ? [thing(r.part.site, r.part.app_id, r.part.app_name), r.part.name, r.part.last_ms === null ? undefined : `${r.part.site ? siteName(r.part.site) : r.part.app_name} · ${seenAt(r.part.last_ms)}`, <>{duration(r.part.ms)}{r.part.app_name === null && <Icon name="chevron-right" size={14} />}</>]
+          ? [thing(r.part.site, r.part.app_id, r.part.app_name), r.part.name, r.part.last_ms === null ? undefined : `${r.part.site ? siteName(r.part.site, r.part.url) : r.part.app_name} · ${seenAt(r.part.last_ms)}`, <>{duration(r.part.ms)}{r.part.app_name === null && <Icon name="chevron-right" size={14} />}</>]
           : 'hour' in r
             ? [tile(<Icon name="today" />), `${hourLabel(r.hour.start_wall_ms)} · ${r.hour.title ?? r.hour.summary ?? 'Hour'}`, `Hour · ${seenAt(r.hour.start_wall_ms).split(',')[0]}`]
             : 'recent' in r
-              ? [thing(r.recent.site, r.recent.app.id, r.recent.app.name), r.recent.title, `${r.recent.site ? siteName(r.recent.site) : r.recent.app.name} · ${clock(r.recent.last_ms)}`]
-              : [thing(r.item.url && siteOf(r.item.url), r.item.app_id, r.item.app_name), r.item.title, `${r.item.kind === 'page' ? siteName(siteOf(r.item.url!)) : `${KIND[r.item.kind]} in ${r.item.app_name ?? r.item.app_id}`} · ${seenAt(Math.max(r.item.last_wall_ms, ...r.item.seen_in.map((h) => h.hour_start_wall_ms)))}`]
+              ? [thing(r.recent.site, r.recent.app.id, r.recent.app.name), r.recent.title, `${r.recent.site ? siteName(r.recent.site, r.recent.url) : r.recent.app.name} · ${clock(r.recent.last_ms)}`]
+              : [thing(r.item.url && siteOf(r.item.url), r.item.app_id, r.item.app_name), r.item.title, `${r.item.kind === 'page' ? siteName(siteOf(r.item.url!), r.item.url) : `${KIND[r.item.kind]} in ${r.item.app_name ?? r.item.app_id}`} · ${seenAt(Math.max(r.item.last_wall_ms, ...r.item.seen_in.map((h) => h.hour_start_wall_ms)))}`]
     return <SearchResult key={r.key} icon={icon} title={name} meta={sub} end={end} {...pick} onClick={() => void open(r)} />
   }
 

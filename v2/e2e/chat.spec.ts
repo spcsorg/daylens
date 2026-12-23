@@ -380,6 +380,9 @@ for (const appearance of ['light', 'dark'] as const)
       await time.getByRole('button', { name: '7 days' }).click()
       await expect(total).not.toHaveText(month!)
       await expect(field).toBeFocused()
+      // The first date is under its own bar, like the rest.
+      const offs = await time.locator('.pg-column').first().evaluate((e) => [e, e.querySelector('.pg-date')!].map((x) => x.getBoundingClientRect()).map((r) => r.x + r.width / 2))
+      expect(Math.abs(offs[0]! - offs[1]!)).toBeLessThan(1)
       // Its bars are the blue of its icon, not black, and the one pointed at says its day and time.
       const bar = time.locator('.pg-column:not(:disabled)').last()
       const [r, g, b] = await time.locator('.pg-bar > span').last().evaluate((e) => {
