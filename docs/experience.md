@@ -25,7 +25,7 @@ Everything Daylens writes for someone, from Ask answers to hour titles and notes
 - **Group by the work, never by clock hour.** Nobody works in one-hour blocks, so an answer never walks through the day as "From 9 to 10 AM… from 10 to 11 AM…". Times appear only where they help ("just after lunch", "at 4:10").
 - **Say what the work was.** Window titles and file names appear only when one is the answer or the thing to open, never as the summary itself.
 - **Lead with the answer.** A question with one answer gets that answer first, then a short supporting line and a link to the moment.
-- **Be consistent.** The same question about the same record gets the same answer.
+- **Be consistent.** The same question about the same record gets the same answer. How long something took is Daylens’s own count of the time on the thing itself, the one Apps shows, whichever AI answers. Related work, such as a call about it, is mentioned only when asked for.
 - **Be honest and plain.** When the record can't answer, say so in one sentence and say what it does show.
 
 Examples, on an invented day:
@@ -34,6 +34,7 @@ Examples, on an invented day:
 |---|---|
 | What did I get done this morning? | You finished the spring pricing memo and sorted out the Q2 budget numbers. The design sync ran long, so the pricing page fixes moved to after lunch. |
 | When did I last open the pricing memo? | Yesterday at 4:10 PM, right after the design sync. [Open that moment] |
+| How long did the pricing memo take? | You spent 1 hour 29 minutes on it yesterday. |
 | What did I work on yesterday afternoon? | Mostly invoices and the pricing page. You sent the October invoices, then spent the rest of the afternoon on the pricing page fixes from the design sync. |
 | Did I reply to the supplier about the new prices? | I can't tell from your record whether a reply went out. I can see you had their email open twice yesterday and added "reply to supplier" to your reminders. |
 

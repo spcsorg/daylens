@@ -4,6 +4,7 @@
 // record.
 import { app, appsView } from '../app/reader/apps.ts'
 import { Reader as ScreenReader } from '../app/reader/queries.ts'
+import { label } from '../app/reader/sessions.ts'
 import { recent } from '../app/reader/today.ts'
 import { describeRequest, recentRequests } from '../storage/assistantRequests.ts'
 import { HOUR_MS, siteOf } from '../storage/derive.ts'
@@ -192,6 +193,27 @@ function longest(h: HourView, most: number | null, shown: Shown) {
   }
 }
 
+/** The time on each page, file and window over a span, added up from the same stretches and under the same names as the app shows. */
+function timeOn(ctx: ToolContext, from: number, to: number, shown: Shown) {
+  const sr = screens(ctx)
+  const spans = sr.read(() => sr.spans(from, Math.min(to, sr.now())))
+  const all = new Map<string, { title: string; app: string; url: string | null; ms: number; last_ms: number; app_id: string }>()
+  for (const s of sr.sources(spans, spans)) {
+    // An app seen under its own name alone is no page, file or window of it.
+    if (s.title === s.app.name && s.url === null) continue
+    const title = label({ title: s.title, site: s.site, app_name: s.app.name })
+    const key = `${s.app.id}\u0000${title.toLowerCase()}`
+    const had = all.get(key)
+    if (had) had.ms += s.ms
+    else all.set(key, { title, app: s.app.name, url: s.url, ms: s.ms, last_ms: s.last_ms, app_id: s.app.id })
+  }
+  return [...all.values()].filter((x) => x.ms >= 60_000).sort((a, b) => b.ms - a.ms).slice(0, 20).map((x) => {
+    shown.app(x.app_id)
+    shown.page(x.url)
+    return { title: x.title, app: x.app, minutes: minutes(x.ms), ...(x.url && { url: x.url, last_seen: localIso(x.last_ms) }) }
+  })
+}
+
 /** Threads linked to an hour, with a title hidden while a deletion under way covers the thread or one of its hours. */
 function threadsFor(reader: Reader, hourId: number): { id: number; title: string }[] {
   const db = reader.db
@@ -255,7 +277,7 @@ export const READ_TOOLS: readonly ReadTool[] = [
   {
     name: 'list_days',
     title: 'List recorded days',
-    description: `An overview of the local days from \`from\` to \`to\` (inclusive) that have anything recorded, as the week and month views show them: time recorded, the five apps used most, and each hour's title (its written or corrected title, else its three longest apps). Use it for a week or a month; use get_day for one day in detail. ${UNTRUSTED}`,
+    description: `An overview of the local days from \`from\` to \`to\` (inclusive) that have anything recorded, as the week and month views show them: time recorded, the five apps used most, and each hour's title (its written or corrected title, else its three longest apps); and time_on, the time on each page, file and window over all of them. Use it for a week or a month; use get_day for one day in detail. ${UNTRUSTED}`,
     inputSchema: { type: 'object', properties: { from: DATE, to: DATE }, required: ['from', 'to'], additionalProperties: false },
     run(args, ctx, mark) {
       const [from, to] = dateSpan(args, ctx.limits.maxDays)
@@ -286,14 +308,15 @@ export const READ_TOOLS: readonly ReadTool[] = [
         for (const [id] of top) shown.app(id)
         return { ...d, recorded_minutes: minutes(recorded_ms), apps: top.map(([, a]) => ({ name: a.name, minutes: minutes(a.ms) })) }
       })
+      const time_on = timeOn(ctx, from, to, shown)
       shown.logged(ctx, mark, 'list_days', from, to)
-      return { days: out, note: UNTRUSTED }
+      return { days: out, time_on, note: UNTRUSTED }
     },
   },
   {
     name: 'get_day',
     title: 'Read a day',
-    description: `Every hour of a local day that has a record: its written title and summary if it has been written (status "written"), else only facts (status "facts"); fields the person edited; time per app; the windows, pages or files on screen longest; and gaps with their reason. With full, those are all it saw for a minute or more, so a detailed account of the day needs no get_hour. ${UNTRUSTED}`,
+    description: `Every hour of a local day that has a record: its written title and summary if it has been written (status "written"), else only facts (status "facts"); fields the person edited; time per app; the windows, pages or files on screen longest; and gaps with their reason. time_on is the time on each page, file and window over the whole day. With full, those are all it saw for a minute or more, so a detailed account of the day needs no get_hour. ${UNTRUSTED}`,
     inputSchema: { type: 'object', properties: { date: DATE, full: { type: 'boolean' } }, required: ['date'], additionalProperties: false },
     run(args, ctx, mark) {
       const from = localDate(args.date, 'date')
@@ -305,8 +328,9 @@ export const READ_TOOLS: readonly ReadTool[] = [
         for (const s of top) shown.page(s.url)
         return { ...hourSummary(h, shown), longest: top.map((s) => ({ kind: s.kind, title: s.kind === 'file' ? s.file : s.title, minutes: minutes(s.ms) })) }
       })
+      const time_on = timeOn(ctx, from, to, shown)
       shown.logged(ctx, mark, 'get_day', from, to)
-      return { date: localDay(from), hours, note: UNTRUSTED }
+      return { date: localDay(from), hours, time_on, note: UNTRUSTED }
     },
   },
   {
