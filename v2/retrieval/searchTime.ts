@@ -8,6 +8,9 @@ import type { Reader } from './reader.ts'
 
 const MINUTE = 60_000
 const ROWS = 5
+// Parts of an address that name no one: what comes before a company's own part, and what ends one, as in .co.uk.
+const BEFORE = /^(?:app|web|en|m)\.(?=.*\.)/
+const ENDS = new Set(['com', 'co', 'org', 'net', 'gov', 'edu', 'ac', 'or', 'ne', 'go'])
 const MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december']
 
 const ASKED = /^(?:how (?:long|much time)(?: (?:did|do|have|had|was|am|were) i)?(?: (?:spend|spent|been|be))?|(?:my |total )?time(?: spent)?)(?: (?:in|on|at|with|using))? +/i
@@ -35,62 +38,64 @@ function parse(text: string, now: number): { name: string; from: number | null; 
   return span(new Date(y, m, 1).getTime(), new Date(y, m + 1, 1).getTime())
 }
 
-/** Whether they differ by one letter: another, one more, one less, or two swapped. */
-function slip(a: string, b: string): boolean {
+/** Whether they differ by two letters swapped, or, when `loose`, by another letter, one more or one less. */
+function slip(a: string, b: string, loose: boolean): boolean {
   if (Math.abs(a.length - b.length) > 1) return false
   let i = 0
   while (i < a.length && a[i] === b[i]) i++
   const [x, y] = [a.slice(i), b.slice(i)]
-  return x.slice(1) === y.slice(1) || x.slice(1) === y || x === y.slice(1) || (x.length > 1 && x[0] === y[1] && x[1] === y[0] && x.slice(2) === y.slice(2))
+  return (loose && (x.slice(1) === y.slice(1) || x.slice(1) === y || x === y.slice(1))) || (x.length > 1 && x[0] === y[1] && x[1] === y[0] && x.slice(2) === y.slice(2))
 }
 
 /** How well a name fits what was typed, best first; null when it doesn't. */
-function fit(name: string, typed: string): number | null {
+function fit(name: string, typed: string, loose: boolean): number | null {
   const n = name.toLowerCase()
   if (n === typed) return 0
   if (typed.length < 3) return null
   if (n.startsWith(typed)) return 1
   if (n.split(' ').some((w) => w.startsWith(typed))) return 2
-  return typed.length > 4 && slip(n, typed) ? 3 : null
+  return typed.length > 4 && slip(n, typed, loose) ? 3 : null
 }
 
 interface Named {
   name: string
   fit: number
-  app: boolean
+  apps: Set<string>
   sites: Set<string>
 }
 
-/** The apps and sites a name could mean. An app and a site of the same name are one thing. */
-function named(reader: Reader, typed: string): Named[] {
+/** The apps and sites a name could mean. An app and a site of the same name are one thing. `loose` also takes a name one letter off. */
+function named(reader: Reader, typed: string, loose: boolean): Named[] {
   const all = new Map<string, Named>()
-  const add = (name: string, fits: (number | null)[], site: string | null) => {
-    const best = Math.min(...fits.map((f) => f ?? Infinity))
+  const add = (name: string, words: string[], of: { app: string } | { site: string }) => {
+    const best = Math.min(...words.map((w) => fit(w, typed, loose) ?? Infinity))
     if (best === Infinity) return
     const key = name.toLowerCase()
-    const had = all.get(key) ?? { name, fit: best, app: false, sites: new Set() }
+    const had = all.get(key) ?? { name, fit: best, apps: new Set(), sites: new Set() }
     all.set(key, had)
     had.fit = Math.min(had.fit, best)
-    if (site) had.sites.add(site)
-    else had.app = true
+    if ('site' in of) had.sites.add(of.site)
+    else had.apps.add(of.app)
   }
-  for (const a of reader.apps()) if (a.app_name) add(a.app_name, [fit(a.app_name, typed)], null)
+  for (const a of reader.apps()) if (a.app_name) add(a.app_name, [a.app_name], { app: a.app_id })
   for (const site of reader.sites()) {
     const parts = site.split('.')
-    add(siteTitle(site), [fit(siteTitle(site), typed), fit(site, typed), fit(parts[0]!, typed)], site)
-    // "odoo" also means acme.odoo.com, but the end of an address, as in .com or .co.uk, names nothing.
-    for (let i = 1; i < parts.length - 1; i++) {
+    // "odoo" also means acme.odoo.com.
+    for (let i = parts.length - 2; i > 0; i--) {
       const root = parts.slice(i).join('.')
-      if (parts[i]!.length > 3 && within(site, root)) add(siteTitle(root), [fit(siteTitle(root), typed), fit(root, typed), fit(parts[i]!, typed)], site)
+      if (!ENDS.has(parts[i]!) && within(site, root)) add(siteTitle(root), [siteTitle(root), root], { site })
     }
+    const [title, address] = [siteTitle(site), typed === site ? site : site.replace(BEFORE, '')]
+    add(title, title === site ? [address] : [title, address], { site })
   }
   return [...all.values()]
 }
 
-const isIn = (n: Named) => {
-  const name = n.name.toLowerCase()
-  return (x: Span) => (n.app && x.app_name.toLowerCase() === name) || (x.site !== null && n.sites.has(x.site))
-}
+// By the app's id: an app keeps its time when it changes its name.
+const isIn = (n: Named) => (x: Span) => n.apps.has(x.app_id) || (x.site !== null && n.sites.has(x.site))
+
+/** What is left of them from `at` on. */
+const since = (spans: readonly Span[], at: number) => spans.filter((x) => x.e > at).map((x) => (x.s < at ? { ...x, s: at } : x))
 
 const tally = (spans: readonly Span[], of: (x: Span) => string | null) => {
   const all = new Map<string, number>()
@@ -109,37 +114,40 @@ export function searchTime(reader: Reader, sr: ScreenReader, text: string, days?
   const asked = parse(text, now)
   const typed = plainSite(asked.name)
   if (!typed) return null
-  const could = named(reader, typed)
+  const could = named(reader, typed, asked.asked)
   if (could.length === 0) return null
   const first = sr.firstDay()
   if (!first) return null
   const all = startOf(first)
-  const from = asked.from ?? (days === null ? all : Math.max(all, startOf(dateOf(now), 1 - (days ?? 30))))
+  const back = (n: number) => Math.max(all, startOf(dateOf(now), 1 - n))
+  const from = asked.from ?? (days === null ? all : back(days ?? 30))
 
   // The closest name that has any time, and of names as close, the one with the most.
   const most = (spans: readonly Span[]) => {
-    const apps = tally(spans, (x) => x.app_name.toLowerCase())
+    const apps = tally(spans, (x) => x.app_id)
     const sites = tally(spans, (x) => x.site)
     const n = could
-      .map((n) => ({ n, ms: (n.app ? (apps.get(n.name.toLowerCase()) ?? 0) : 0) + [...n.sites].reduce((ms, s) => ms + (sites.get(s) ?? 0), 0) }))
+      .map((n) => ({ n, ms: [...[...n.apps].map((a) => apps.get(a)), ...[...n.sites].map((s) => sites.get(s))].reduce<number>((ms, t) => ms + (t ?? 0), 0) }))
       .filter((x) => x.ms > 0)
       .sort((a, b) => a.n.fit - b.n.fit || b.ms - a.ms)[0]?.n
     return n && { n, on: spans.filter(isIn(n)) }
   }
   let start = from
-  let spans = sr.spans(from, asked.to)
-  let found = most(spans)
-  let on = found?.on ?? []
+  // Choosing other days never changes whose time it is, so the name is always picked from the same ones.
+  const usual = asked.from ?? back(30)
+  const wide = sr.spans(Math.min(from, usual), asked.to)
+  let spans = from > usual ? since(wide, from) : wide
+  let found = most(usual > from ? since(wide, usual) : wide)
+  let on = found ? spans.filter(isIn(found.n)) : []
   if (!found) {
     const ever = from === all && asked.to === now ? spans : sr.spans(all, now)
     found = most(ever)
     if (!found) return null
-    if (asked.from === null && days === undefined) [start, spans, on] = [all, ever, found.on]
+    if (asked.from === null && days !== 7 && days !== 30) [start, spans, on] = [all, ever, found.on]
   }
 
   const { n } = found
-  const called = n.name.toLowerCase()
-  const app = found.on.filter((x) => x.app_name.toLowerCase() === called)
+  const app = found.on.filter((x) => n.apps.has(x.app_id))
   // What goes by one name as an app and a site opens where most of its time was.
   const site = time(app) * 2 > time(found.on) ? null : longest(found.on, (x) => x.site)
   // An app is a browser when most of its time was on sites: its time is theirs.

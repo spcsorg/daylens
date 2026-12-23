@@ -9,7 +9,7 @@ import { Icon } from '../../ui/Icon.tsx'
 import { useToast } from '../../ui/overlays.tsx'
 import { errorText } from '../../ui/status.tsx'
 import { AppIcon, openThing, SearchResult, SiteIcon } from '../../ui/records.tsx'
-import { askAside, get, loadHarnesses, open as openChat, set, stop, useChat, warm } from '../chat/store.ts'
+import { askAside, get, leaveAside, loadHarnesses, open as openChat, stop, useChat, warm } from '../chat/store.ts'
 import { Thread } from '../chat/Thread.tsx'
 import { isQuestion } from './question.ts'
 import { TimeFound, type Days } from './TimeFound.tsx'
@@ -64,20 +64,20 @@ export function SearchOverlay({ onClose, onOpenHour, chat }: { onClose: () => vo
   const toast = useToast()
   const typed = asked === null ? text.trim() : ''
   const { data, error, current } = useQuery(typed ? { q: 'search', text: typed, per_group: Math.max(limit.things, limit.hours) } : null, { live: true })
-  const first = useQuery(typed ? { q: 'search_time', text: typed } : null, { live: true })
-  const again = useQuery(typed && days !== undefined ? { q: 'search_time', text: typed, days } : null, { live: true })
+  const first = useQuery(typed ? { q: 'search_time', text: typed } : null)
+  const again = useQuery(typed && days !== undefined ? { q: 'search_time', text: typed, days } : null)
   // The days before stay until the chosen ones are counted.
   const chosen = useRef<{ typed: string; time: SearchTime | null }>(null)
   if (days !== undefined && again.current) chosen.current = { typed, time: again.data }
   const time = (days !== undefined && chosen.current?.typed === typed && chosen.current.time) || first.data
-  const { data: leftOff } = useQuery(typed ? null : { q: 'left_off' })
+  const { data: leftOff } = useQuery(typed || asked !== null ? null : { q: 'left_off' })
   // Only results for what is typed now can be opened. While the next ones load, the last stay in place, dimmed, so the
   // panel never blanks and jumps on a keystroke.
   const results = typed && data && current && (first.current || first.error) ? { found: data, time: first.current ? time : null } : null
   const display = results ?? (typed ? shown : null)
   const stale = display !== null && results === null
   const { found, things, hours } = display ? rows(display.found, display.time, limit) : { found: [], things: [], hours: [] }
-  const recents: Row[] = typed ? [] : (leftOff ?? []).map((s) => ({ key: `recent|${s.app.id}|${s.url ?? ''}|${s.title}`, recent: s }))
+  const recents: Row[] = typed || asked !== null ? [] : (leftOff ?? []).map((s) => ({ key: `recent|${s.app.id}|${s.url ?? ''}|${s.title}`, recent: s }))
   const ask: Row[] = chat && typed && display ? [{ key: 'ask', ask: typed }] : []
   // A question is asked first, unless the record answers it here.
   const askFirst = found.length === 0 && isQuestion(typed)
@@ -97,7 +97,7 @@ export function SearchOverlay({ onClose, onOpenHour, chat }: { onClose: () => vo
     input.current?.focus()
     void query({ q: 'search_warm' }).catch(() => {})
     return () => {
-      set({ aside: [] })
+      leaveAside()
       before?.focus()
     }
   }, [])
@@ -142,8 +142,11 @@ export function SearchOverlay({ onClose, onOpenHour, chat }: { onClose: () => vo
     input.current?.focus()
   }
 
+  const asking = useRef(false)
   const askHere = (question: string) => {
+    if (asking.current) return
     if (!get().pick) return (close(), chat!.ask(question))
+    asking.current = true
     if (asked === null) {
       setAsked(question)
       void loadHarnesses().catch(() => {})
@@ -153,11 +156,20 @@ export function SearchOverlay({ onClose, onOpenHour, chat }: { onClose: () => vo
       toast({ text: errorText(err.message), error: true })
       if (asked === null) setAsked(null)
       type(question)
-    })
+    }).finally(() => (asking.current = false))
   }
+  // Enter can come before the results do. A question is then asked, unless they answer it.
+  const entered = useRef('')
+  useEffect(() => {
+    if (results && askFirst && chat && entered.current === typed) askHere(typed)
+    if (results || !typed) entered.current = ''
+  }, [results?.found, results?.time, typed])
+  useEffect(() => {
+    if (again.error) toast({ text: errorText(again.error), error: true })
+  }, [again.error])
 
   const back = () => {
-    set({ aside: [] })
+    leaveAside()
     type(asked!)
     setAsked(null)
   }
@@ -201,6 +213,9 @@ export function SearchOverlay({ onClose, onOpenHour, chat }: { onClose: () => vo
     } else if (e.key === 'ArrowUp' && all.length) {
       e.preventDefault()
       setActiveKey(all[Math.max(active - 1, 0)]!.key)
+    } else if (e.key === 'Enter' && !results && isQuestion(typed)) {
+      e.preventDefault()
+      entered.current = typed
     } else if (e.key === 'Enter' && all[active]) {
       e.preventDefault()
       void open(all[active]!)

@@ -102,6 +102,35 @@ test('the days typed or chosen narrow it', () => {
   s.close()
 })
 
+test('the closest name wins, and choosing days never changes whose time it is', () => {
+  const s = setup()
+  const at = T0 - 20 * DAY
+  s.r.feed(line('session', { state: 'unlocked', snapshot: false }, at))
+  let t = at
+  const use = (id: string, name: string, title: string, mins: number, url?: string) => {
+    const a = app(id, { name })
+    s.r.feed(focus(a, title, t, 'app_changed'))
+    if (url) s.r.store.insertObservation({ ...page(t, url, title), app_id: a.app_id, app_name: a.name })
+    for (let m = 1; m <= mins; m++) s.r.feed(focus(a, title, t + m * MIN))
+    t += mins * MIN
+  }
+  use('com.example.mail', 'Mail', 'Inbox', 3)
+  use('com.example.youth', 'Youth Notes', 'Plan', 50)
+  use('com.example.zed', 'Zed Preview', 'main.ts', 30)
+  use('com.example.zed', 'Zed', 'notes.ts', 5)
+  use('com.example.browser', 'Kestrel', 'Calendar', 7, 'https://app.hey.com/calendar')
+  use('com.example.browser', 'Kestrel', 'general', 9, 'https://app.slack.com/client/1')
+  s.r.feed(line('session', { state: 'locked', snapshot: false }, t))
+  s.r.store.flush()
+  const names = (texts: string[]) => texts.map((x) => [x, s.find(x)?.name])
+  assert.deepEqual(names(['mail', 'gmail', 'you', 'zed', 'hey', 'slack', 'slack.com', 'app.slack.com']), [['mail', 'Mail'], ['gmail', 'Gmail'], ['you', 'Youth Notes'], ['zed', 'Zed'], ['hey', 'hey.com'], ['slack', 'Slack'], ['slack.com', 'Slack'], ['app.slack.com', 'Slack']])
+  assert.deepEqual([s.find('you', 7)!.name, s.find('you', 7)!.blocks, total(s.find('you', null)!)], ['Youth Notes', [], 50])
+  assert.equal(total(s.find('zed')!), 35, 'an app keeps its time when its name changes')
+  assert.deepEqual([s.find('app'), s.find('stack')], [null, null], 'words that only look like a name are left to the search')
+  assert.equal(s.find('time in stack')!.name, 'Slack')
+  s.close()
+})
+
 test('what is being deleted is not named', () => {
   const s = setup()
   s.r.clock.t = T0 + 3 * HOUR
