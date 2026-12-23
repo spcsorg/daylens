@@ -17,8 +17,8 @@ const PREFIX = 'mcp__daylens__'
 // Longer than a slow model thinks between two events; a command that says nothing for this long has hung.
 const IDLE_MS = 300_000
 const MODELS_MS = 15_000
-// The third time in a row it can't connect comes about three seconds in; it would go on trying for three minutes.
-const TRIES = 3
+// The fourth time in a row it can't connect comes about four seconds in; it would go on trying for three minutes.
+const TRIES = 4
 // How long it gets to leave by itself once it has answered.
 const LEAVE_MS = 5000
 // The most of one lookup it passes to the model, in tokens: a month of days fits.

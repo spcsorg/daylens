@@ -49,7 +49,7 @@ export interface Exchange {
   model: string
   effort: string | null
   state: ChatState
-  // Plain text citing sources as [1], [2]; what was written before a stop is kept.
+  // Plain text citing sources as [1], [2]; what was written before a stop or a lost connection is kept.
   answer: string | null
   sources: ChatSource[]
   // What was looked up for it, in order.
