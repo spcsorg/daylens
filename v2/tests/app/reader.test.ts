@@ -799,3 +799,22 @@ test('a page retitled before the break takes one place in left off, not two', as
   db.close()
   r.close()
 })
+
+test('a browser whose pages stop for two hours of use is named, until one comes again', () => {
+  const r = rig()
+  const add = r.storage.db.prepare("INSERT INTO intervals (obs_id,start_wall_ms,end_wall_ms,tz_offset_min,app_id,app_name,url) VALUES (?,?,?,-300,?,?,?)")
+  let id = 0
+  const use = (from: number, mins: number, name: string, url: string | null) => add.run(++id, from, from + mins * MIN, `com.example.${name}`, name, url)
+  const { reader, db } = readOnly(r)
+  r.clock.t = T0 + 40 * HOUR
+  use(T0 + 9 * HOUR, 30, 'Kestrel', 'https://mill.example/prices')
+  use(T0 + 10 * HOUR, 300, 'Heron', null)
+  use(T0 + 30 * HOUR, 119, 'Kestrel', null)
+  assert.deepEqual(reader.quietBrowsers(), [], 'under two hours, or a browser with no extension')
+  use(T0 + 33 * HOUR, 1, 'Kestrel', null)
+  assert.deepEqual(reader.quietBrowsers(), ['Kestrel'])
+  use(T0 + 34 * HOUR, 5, 'Kestrel', 'https://mill.example/orders')
+  assert.deepEqual(reader.quietBrowsers(), [])
+  db.close()
+  r.close()
+})

@@ -541,6 +541,18 @@ export class Reader {
     }
   }
 
+  /** Browsers whose extension sent pages this past week, then none for two hours of use. */
+  quietBrowsers(): string[] {
+    return this.db
+      .prepare(
+        `WITH week AS (SELECT app_id, app_name, start_wall_ms AS s, end_wall_ms AS e, url FROM intervals WHERE start_wall_ms > ?),
+              last AS (SELECT app_id, max(e) AS t FROM week WHERE url IS NOT NULL GROUP BY app_id)
+         SELECT max(week.app_name) FROM week JOIN last USING (app_id) WHERE week.s >= last.t GROUP BY app_id HAVING sum(week.e - week.s) >= ?`,
+      )
+      .pluck()
+      .all(this.now() - 7 * DAY_MS, 2 * 3_600_000) as string[]
+  }
+
   private browsers(): RecordingView['browsers'] {
     const r = this.db.prepare('SELECT value FROM meta WHERE key = ?').get(STATUS_KEY) as { value: string } | undefined
     return r ? (JSON.parse(r.value) as RecordingView['browsers']) : []
