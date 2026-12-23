@@ -4,11 +4,12 @@ import { existsSync } from 'node:fs'
 import path from 'node:path'
 import { promisify } from 'node:util'
 import { app, shell } from 'electron'
+import { CONTACT_EMAIL } from '../../shared/contact.ts'
 import type { Action } from '../../shared/types.ts'
 import { dataDir, paths } from '../paths.ts'
 import { capture, type ActionHandlers } from './context.ts'
 
-type CoreAction = Extract<Action, { a: 'pause' | 'resume' | 'delete' | 'exclude' | 'open_url' | 'open_app' | 'open_settings_privacy' | 'restart_capture' | 'bench' }>
+type CoreAction = Extract<Action, { a: 'pause' | 'resume' | 'delete' | 'exclude' | 'open_url' | 'open_app' | 'open_settings_privacy' | 'report_answer' | 'restart_capture' | 'bench' }>
 
 export const core: ActionHandlers<CoreAction> = {
   pause: (ctx, a) => capture(ctx, { op: 'pause', until: a.until }),
@@ -28,6 +29,17 @@ export const core: ActionHandlers<CoreAction> = {
     if (url.protocol !== 'https:' && url.protocol !== 'http:') return { ok: false, error: 'not_a_web_address' }
     await shell.openExternal(url.toString())
     return { ok: true }
+  },
+  report_answer: async () => {
+    const to = `mailto:${CONTACT_EMAIL}`
+    // Asked first: with no email app, some systems open nothing and report no error.
+    if (!app.getApplicationNameForProtocol(to)) return { ok: false, error: 'no_email_app' }
+    try {
+      await shell.openExternal(`${to}?subject=${encodeURIComponent('An answer in Daylens')}`)
+      return { ok: true }
+    } catch {
+      return { ok: false, error: 'no_email_app' }
+    }
   },
   open_app: async (ctx, a) => {
     const doc = a.title ? await ctx.query<{ path: string; app_path: string | null } | null>({ q: 'document', app_id: a.id, title: a.title }).catch(() => null) : null

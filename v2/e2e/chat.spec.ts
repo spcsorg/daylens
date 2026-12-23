@@ -150,6 +150,37 @@ test('an answer that lands while the person is on another screen puts a dot on C
   }
 })
 
+test('Report opens an email with nothing of theirs in it, and gives the address when there is no email app', async ({}, info) => {
+  const d = await chatting()
+  // A Mac always has one, so the real check is asked there before anything stands in for it.
+  if (process.platform === 'darwin') expect(await d.app.evaluate(({ app }) => app.getApplicationNameForProtocol('mailto:hello@christian-tonny.dev'))).not.toBe('')
+  const mail = await d.app.evaluateHandle(({ app, shell }) => {
+    const mail = { app: 'Mail', opened: [] as string[] }
+    app.getApplicationNameForProtocol = () => mail.app
+    shell.openExternal = async (url) => void mail.opened.push(url)
+    return mail
+  })
+  try {
+    await ask(d, 'What did I do today?')
+    const report = main(d).getByRole('button', { name: 'Report', exact: true })
+    await expect(report).toBeVisible()
+    await d.window.screenshot({ path: info.outputPath('chat-report-light.png'), animations: 'disabled' })
+    await d.window.emulateMedia({ colorScheme: 'dark' })
+    await d.window.screenshot({ path: info.outputPath('chat-report-dark.png'), animations: 'disabled' })
+    await d.window.emulateMedia({ colorScheme: null })
+    await report.click()
+    await expect.poll(() => mail.evaluate((m) => m.opened)).toEqual(['mailto:hello@christian-tonny.dev?subject=An%20answer%20in%20Daylens'])
+    await mail.evaluate((m) => void (m.app = ''))
+    await report.click()
+    await expect(d.window.getByText('No email app opened. Write to hello@christian-tonny.dev')).toBeVisible()
+    await d.window.screenshot({ path: info.outputPath('chat-report-no-email-app.png'), animations: 'disabled' })
+    expect(await mail.evaluate((m) => m.opened.length)).toBe(1)
+    expect(takeErrors(d)).toEqual([])
+  } finally {
+    await close(d)
+  }
+})
+
 test('a long list of sources shows its first three, and the rest when asked', async ({}, info) => {
   const d = await chatting()
   try {
