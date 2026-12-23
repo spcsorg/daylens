@@ -154,11 +154,13 @@
   flex: none;
   transition:
     background-color var(--quick) var(--ease),
+    color var(--quick) var(--ease),
     transform 160ms var(--ease);
 }
 
 .icon-btn:hover:not(:disabled) {
   background: var(--bg-hover);
+  color: var(--text);
 }
 
 .icon-btn:active:not(:disabled) {

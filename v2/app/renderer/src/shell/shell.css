@@ -125,6 +125,7 @@
 
 .nav:hover {
   background: color-mix(in srgb, var(--sel) 55%, transparent);
+  color: var(--text);
 }
 
 .nav[aria-current='page'] {
