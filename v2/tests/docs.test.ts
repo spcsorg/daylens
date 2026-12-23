@@ -62,3 +62,10 @@ test('every npm script, workflow, artifact, file and variable a runbook names ex
   }
   assert.deepEqual([...new Set(missing)], [])
 })
+
+test('session privacy and Chat tools are described consistently', () => {
+  for (const file of ['experience', 'product', 'engine']) {
+    const lines = read(path.join(ROOT, 'docs', file + '.md')).split('\n')
+    assert.deepEqual(lines.filter(line => /nothing said in a session|never what was said|seven reads as their only tools/i.test(line)), [])
+  }
+})

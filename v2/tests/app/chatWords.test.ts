@@ -2,6 +2,7 @@ process.env.TZ = 'Etc/GMT+5'
 
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { readText } from '../../app/renderer/src/screens/settings/copy.ts'
 import { answeredBy, dates, defaultFirst, folded, inTurn, needsYou, repeated, sessionTitle, standing, steps, when, workedFor } from '../../app/renderer/src/screens/chat/words.ts'
 
 test('an answer names its model as soon as it is known, and never one that then changes', () => {
@@ -72,4 +73,16 @@ test('only a session that is stopped, quiet or waiting needs the person', (t) =>
   assert.deepEqual((['usage_limit', 'stalled', 'waiting_on_you', 'working', 'finished'] as const).filter(needsYou), ['usage_limit', 'stalled', 'waiting_on_you'])
   assert.equal(standing({ status: 'usage_limit', at_ms: Date.now(), resets_ms: Date.now() + 3_600_000 }), 'Limit resets at 4 PM')
   assert.equal(standing({ status: 'waiting_on_you', at_ms: Date.now() - 25 * 3_600_000, resets_ms: null }), 'Waiting since Thu 15, 2 PM')
+})
+
+test('searching and reading conversations share one agent step', () => {
+  const reads = ['search_sessions', 'read_session'].map(tool => ({ tool, args: {} }))
+  assert.deepEqual(steps(reads, false), [{ icon: 'agents', live: false, said: 'Read agent conversations' }])
+  assert.equal(steps(reads, true)[0]?.said, 'Reading agent conversations')
+})
+
+test('the assistant log identifies both conversation lookups', () => {
+  for (const tool of ['read_session', 'search_sessions']) {
+    assert.equal(readText({ tool, id: 1, assistant: 'Chat', query: null, at_wall_ms: 1, from_wall_ms: 1, to_wall_ms: 2 }), 'Read agent conversations')
+  }
 })

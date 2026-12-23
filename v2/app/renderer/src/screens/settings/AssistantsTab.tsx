@@ -1,13 +1,14 @@
 // Settings › Assistants: the MCP apps on this computer, each connected in one click; setup for any other app; and
 // what assistants read and asked to change.
 import { useEffect, useState } from 'react'
-import { describeRequest, quoted, type RequestState } from '../../../../../storage/assistantRequests.ts'
-import type { AssistantApp, AssistantAppState, ReadEntry } from '../../../../shared/assistants.ts'
+import { describeRequest, type RequestState } from '../../../../../storage/assistantRequests.ts'
+import type { AssistantApp, AssistantAppState } from '../../../../shared/assistants.ts'
 import { act, useQuery } from '../../lib/api.ts'
-import { dateKey, plainDay, rangeTitle, seenAt, span } from '../../lib/format.ts'
+import { seenAt } from '../../lib/format.ts'
 import { Button, CopyButton } from '../../ui/controls.tsx'
 import { useToast } from '../../ui/overlays.tsx'
 import { AppIcon } from '../../ui/records.tsx'
+import { readText } from './copy.ts'
 import { Row } from './Row.tsx'
 
 // The app's own icon; command-line assistants show the terminal they run in.
@@ -35,33 +36,6 @@ const OUTCOME: Record<RequestState, string> = {
   declined: 'you said no',
   failed: 'failed',
   expired: 'lapsed',
-}
-
-function days(r: ReadEntry): string {
-  const from = dateKey(new Date(r.from_wall_ms))
-  const to = dateKey(new Date(r.to_wall_ms - 1))
-  return from === to ? plainDay(from) : rangeTitle(from, to)
-}
-
-function readText(r: ReadEntry): string {
-  switch (r.tool) {
-    case 'search':
-      return `Searched for ${quoted(r.query ?? '')}`
-    case 'ask_followup_questions':
-      return `Sent your earlier questions to make sense of ${quoted(r.query ?? '')}`
-    case 'ask_followup':
-      return `Sent your earlier questions and answers to make sense of ${quoted(r.query ?? '')}`
-    case 'get_hour':
-      return `Read ${plainDay(dateKey(new Date(r.from_wall_ms)))}, ${span(r.from_wall_ms, r.to_wall_ms)}`
-    case 'get_agent_work':
-      return `Read agent work, ${days(r)}`
-    case 'get_apps':
-      return `Read time per app, ${days(r)}`
-    case 'get_status':
-      return 'Read recording status'
-    default:
-      return `Read ${days(r)}`
-  }
 }
 
 export function AssistantsTab() {
