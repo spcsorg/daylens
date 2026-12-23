@@ -4,8 +4,8 @@ import font from '../../fonts/geist-latin.woff2?inline'
 import tokens from '../../styles/tokens.css?raw'
 import styles from './page.css?raw'
 
-/** What is between `selector {` and the brace that closes it. */
-const values = (selector: string) => tokens.split(`\n${selector} {\n`)[1]!.split('\n}')[0]!
+/** What is between `selector {` and the brace that closes it. A build on Windows can have Windows line ends. */
+const values = (selector: string) => tokens.replaceAll('\r\n', '\n').split(`\n${selector} {\n`)[1]!.split('\n}')[0]!
 
 const escaped = (text: string) => text.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`)
 

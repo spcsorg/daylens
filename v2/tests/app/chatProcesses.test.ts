@@ -37,6 +37,12 @@ async function left(name: Pick['harness'], most: number): Promise<number> {
   return running(name)
 }
 
+/** Whether one is running, once it has had time to start: a busy computer can take seconds. */
+async function started(name: Pick['harness']): Promise<boolean> {
+  for (let i = 0; i < 200 && running(name) === 0; i++) await wait(50)
+  return running(name) > 0
+}
+
 for (const pick of PICKS)
   test(`${pick.harness}: stopping at any moment leaves nothing answering behind`, async () => {
     const s = setup()
@@ -62,8 +68,8 @@ for (const step of ['model/list', 'account/read', 'config/read', 'thread/start']
     quiet(step, true)
     try {
       const { id } = await s.ask(PICKS[1]!)
-      await wait(600)
-      assert.ok(running('codex') > 0)
+      assert.ok(await started('codex'))
+      await wait(300)
       await s.host.handle({ q: 'chat_stop', exchange_id: id })
       await wait(100)
       assert.equal(s.ended.find((x) => x.id === id)?.state, 'stopped')
@@ -79,8 +85,7 @@ for (const pick of PICKS)
     const s = setup()
     await s.host.handle({ q: 'chat_warm', pick })
     const { id } = await s.ask(pick)
-    await wait(600)
-    assert.ok(running(pick.harness) > 0)
+    assert.ok(await started(pick.harness))
     await s.host.handle({ q: 'chat_warm', pick })
     s.turnOff()
     assert.equal(await left(pick.harness, 0), 0)

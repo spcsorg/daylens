@@ -31,13 +31,27 @@ export function Thread({ onOpenHour }: { onOpenHour: (start: number) => void }) 
   const pinned = useRef(true)
   const lastTop = useRef(0)
   const count = exchanges.length
-  // As far as following goes: the question stays in sight, so a long answer is read from its start.
-  const foot = () => {
+  // As far as following goes from where they are: the question stays in sight, so a long answer is read from its start.
+  const foot = (from = 0) => {
     const el = scroller.current!
     const end = el.scrollHeight - el.clientHeight
     if (toEnd.current) return end
     const turn = [...inner.current!.querySelectorAll<HTMLElement>('.chat-turn')].at(-1)
-    return Math.min(end, (turn?.offsetTop ?? 0) - inner.current!.offsetTop - 28)
+    let at = Math.min(end, Math.max(from, (turn?.offsetTop ?? 0) - inner.current!.offsetTop - 28))
+    // A card after the answer is never left cut off at the composer: one that fits is brought up whole, once it lands.
+    for (const card of turn?.querySelectorAll<HTMLElement>(':scope > :is(.chat-page, .chat-rows, .chat-cards)') ?? []) {
+      const top = card.offsetTop
+      const bottom = top + card.offsetHeight + 12
+      const fits = bottom - top + 12 <= el.clientHeight
+      const waiting = card.getAnimations().some((a) => Number(a.currentTime) < Number(a.effect!.getTiming().delay))
+      if (fits && !waiting && top < at + el.clientHeight && bottom > at + el.clientHeight) at = Math.min(end, bottom - el.clientHeight)
+    }
+    return at
+  }
+  const follow = () => {
+    const el = scroller.current!
+    const to = foot(el.scrollTop)
+    if (pinned.current && el.scrollTop < to) el.scrollTo({ top: to, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' })
   }
   useLayoutEffect(() => {
     pinned.current = true
@@ -50,15 +64,10 @@ export function Thread({ onOpenHour }: { onOpenHour: (start: number) => void }) 
     setBelow(!(pinned.current && toEnd.current) && el.scrollHeight - el.clientHeight - el.scrollTop > 80)
   }
   useEffect(() => {
-    const el = scroller.current!
-    const still = matchMedia('(prefers-reduced-motion: reduce)')
-    const follow = new ResizeObserver(() => {
-      if (pinned.current && el.scrollTop < foot()) el.scrollTo({ top: foot(), behavior: still.matches ? 'instant' : 'smooth' })
-      look()
-    })
-    follow.observe(inner.current!)
-    follow.observe(el)
-    return () => follow.disconnect()
+    const watch = new ResizeObserver(() => (follow(), look()))
+    watch.observe(inner.current!)
+    watch.observe(scroller.current!)
+    return () => watch.disconnect()
   }, [])
   const last = exchanges.at(-1)
   return (
@@ -66,11 +75,6 @@ export function Thread({ onOpenHour }: { onOpenHour: (start: number) => void }) 
       <div
         className="chat-scroll"
         ref={scroller}
-        // Opening something in an earlier answer: the last one no longer pulls them away from it.
-        onClick={(e) => {
-          const turn = (e.target as Element).closest('.chat-turn')
-          if (turn && turn !== [...inner.current!.querySelectorAll('.chat-turn')].at(-1)) pinned.current = toEnd.current = false
-        }}
         onScroll={(e) => {
           const el = e.currentTarget
           if (foot() - el.scrollTop < 48) pinned.current = true
@@ -80,7 +84,7 @@ export function Thread({ onOpenHour }: { onOpenHour: (start: number) => void }) 
         }}
       >
         {/* What the person opens grows where it is: the view doesn't follow it. */}
-        <div className="chat-thread" ref={inner} onClickCapture={(e) => (e.target as Element).closest('[aria-expanded]') && (pinned.current = false)}>
+        <div className="chat-thread" ref={inner} onAnimationStart={(e) => e.animationName === 'chat-land' && follow()} onClickCapture={(e) => (e.target as Element).closest('[aria-expanded]') && (pinned.current = false)}>
           {exchanges.map((x) => (
             <Turn key={x.id} x={x} live={live.get(x.id)} last={x === last} onOpenHour={onOpenHour} />
           ))}
@@ -106,7 +110,7 @@ export function Thread({ onOpenHour }: { onOpenHour: (start: number) => void }) 
             aria-label="Scroll to end"
             onClick={() => {
               pinned.current = toEnd.current = true
-              scroller.current!.scrollTo({ top: foot(), behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' })
+              follow()
             }}
           >
             <Icon name="chevron-down" size={16} />
@@ -145,7 +149,7 @@ function Turn({ x, live, last, onOpenHour }: { x: Exchange; live: Live | undefin
       {x.state === 'answered' && <Commits id={x.id} />}
       {x.state !== 'answering' && <Sources sources={sources} shownAbove={x.state === 'answered' ? carded : null} onOpen={open} />}
       <Ending x={x} last={last} />
-      {time && <TimeCard s={time} onClose={() => setTime(null)} />}
+      {time && <TimeCard id={x.id} s={time} onClose={() => setTime(null)} />}
     </article>
   )
 }

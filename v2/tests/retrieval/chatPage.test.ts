@@ -6,6 +6,7 @@ import { DB_FILE } from '../../capture/store.ts'
 import { AssistantStore } from '../../retrieval/assistantStore.ts'
 import { runReadTool, screens, ToolInputError, type ToolContext } from '../../retrieval/assistantTools.ts'
 import { CHAT_TOOLS } from '../../retrieval/chat.ts'
+import { month } from '../../app/reader/today.ts'
 import { pageOf } from '../../retrieval/chatPage.ts'
 import { Reader } from '../../retrieval/reader.ts'
 import { app, focus, line } from '../support/lines.ts'
@@ -48,11 +49,15 @@ test('every amount on a page is Daylens’s own count, the one Apps shows', () =
   const s = setup()
   const apps = runReadTool('get_apps', {}, s.ctx) as { total_minutes: number; apps: { name: string; minutes: number }[]; sites: { site: string; minutes: number }[] }
   assert.equal(Math.round(s.one('total', { show: 'total' }).ms / MIN), apps.total_minutes)
-  assert.deepEqual(mins(s.one('rows', { show: 'apps' }).rows), apps.apps.map((a) => [a.name, a.minutes]))
+  assert.deepEqual(apps.apps.map((a) => [a.name, a.minutes]), [['Chrome', 25], ['Editor', 20], ['Notes', 1]])
+  // A browser's time is under the sites it went to.
+  assert.deepEqual(mins(s.one('rows', { show: 'apps' }).rows), [['Editor', 20], ['YouTube', 15], ['docs.example.com', 10], ['Notes', 1]])
+  assert.deepEqual(mins(s.one('rows', { show: 'apps', app: 'Chrome' }).rows), [['YouTube', 15], ['docs.example.com', 10]])
+  assert.equal(Math.round(s.one('total', { show: 'total' }).ms / MIN), 46)
   assert.deepEqual(mins(s.one('rows', { show: 'sites' }).rows), [['YouTube', 15], ['docs.example.com', 10]])
   assert.deepEqual(apps.sites, [{ site: 'youtube.com', minutes: 15 }, { site: 'docs.example.com', minutes: 10 }])
   const top = s.one('rows', { show: 'apps', top: 1 })
-  assert.deepEqual([mins(top.rows), top.rest!.count, Math.round(top.rest!.ms / MIN)], [[['Chrome', 25]], 2, 21])
+  assert.deepEqual([mins(top.rows), top.rest!.count, Math.round(top.rest!.ms / MIN)], [[['Editor', 20]], 3, 26])
   assert.deepEqual(mins(s.one('rows', { show: 'things', site: 'YouTube' }).rows), [['Bread, slowly', 15]])
   s.close()
 })
@@ -135,6 +140,54 @@ test('one lookup of app totals covers the whole record, however long', () => {
   const early = runReadTool('get_apps', { from: '2015-01-01' }, s.ctx) as { per_day: { date: string }[] }
   assert.equal(early.per_day[0]!.date, DATE, 'not from before anything was recorded')
   assert.throws(() => runReadTool('list_days', { from: DATE, to: '2026-11-25' }, s.ctx), /at most 7 days/)
+  s.close()
+})
+
+test('a total over more than 31 days is the one Month shows, to the minute', () => {
+  const s = setup()
+  // One stretch crosses the end of a month, one is in the month after.
+  for (const [at, minutes] of [[new Date(2026, 9, 31, 23, 40).getTime(), 47], [new Date(2026, 11, 4, 9).getTime(), 33]] as const) {
+    s.r.feed(line('session', { state: 'unlocked', snapshot: false }, at))
+    for (let m = 0; m <= minutes; m++) s.r.feed(focus(editor, 'Notes on bread - Editor', at + m * MIN))
+    s.r.feed(line('session', { state: 'locked', snapshot: false }, at + minutes * MIN))
+    s.r.store.flush()
+    s.r.clock.t = at + HOUR
+  }
+  const months = ['2026-10', '2026-11', '2026-12'].map((m) => month(screens(s.ctx), m).total_ms)
+  assert.deepEqual(months.map((ms) => Math.round(ms / MIN)), [66, 27, 33])
+  const all = months.reduce((n, ms) => n + ms, 0)
+  assert.equal(s.one('total', { show: 'total' }).ms, all)
+  assert.equal((runReadTool('get_apps', {}, s.ctx) as { total_minutes: number }).total_minutes, Math.round(all / MIN))
+  assert.equal(s.one('total', { show: 'total' }, { from: '2026-11-01', to: '2026-11-30' }).ms, months[1], 'and one month alone')
+  s.close()
+})
+
+test('the same page can be asked for as a pie, over time, or without something', () => {
+  const s = setup()
+  const next = T0 + DAY
+  s.r.feed(line('session', { state: 'unlocked', snapshot: false }, next))
+  for (let m = 0; m <= 12; m++) s.r.feed(focus(editor, 'Notes on bread - Editor', next + m * MIN))
+  s.r.feed(line('session', { state: 'locked', snapshot: false }, next + 12 * MIN))
+  s.r.store.flush()
+  s.r.clock.t = next + HOUR
+  const groups = [{ name: 'Browsing', sites: ['YouTube'] }, { name: 'Writing', apps: ['Editor'], sites: ['docs.example.com'] }]
+  const bar = s.one('groups', { show: 'groups', groups })
+  assert.deepEqual([bar.as, bar.over], ['bar', null])
+  assert.deepEqual(s.one('groups', { show: 'groups', as: 'pie', groups }), { ...bar, as: 'pie' })
+  const over = s.one('groups', { show: 'groups', as: 'columns', groups })
+  assert.deepEqual(over.groups, bar.groups)
+  assert.deepEqual(over.over!.columns.map((c) => [c.from, ...c.ms.map((ms) => Math.round(ms / MIN))]), [[DATE, 30, 15, 1], ['2026-10-17', 12, 0, 0]])
+  assert.equal(s.one('groups', { show: 'groups', as: 'columns', groups }, { to: DATE }).as, 'bar', 'one day has nothing to compare')
+  assert.equal(s.one('rows', { show: 'apps', as: 'pie', top: 30 }).as, 'pie')
+  assert.equal(s.one('over_time', { show: 'over_time', as: 'line' }).as, 'columns', 'two points make no line')
+
+  const { page, missing } = s.make([{ show: 'total' }, { show: 'groups', groups }, { show: 'apps' }], { without: { sites: ['YouTube', 'example.org'] } })
+  assert.deepEqual([page.without, missing], [['YouTube'], ['example.org']])
+  const [total, left, rows] = page.blocks as [Extract<PageBlock, { show: 'total' }>, Extract<PageBlock, { show: 'groups' }>, Extract<PageBlock, { show: 'rows' }>]
+  assert.equal(Math.round(total.ms / MIN), 43)
+  assert.deepEqual(mins(left.groups), [['Writing', 42], ['Everything else', 1]])
+  assert.deepEqual(rows.rows.map((r) => r.name), ['Editor', 'docs.example.com', 'Notes'])
+  assert.throws(() => s.make([{ show: 'total' }], { without: { apps: ['Chrome', 'Editor', 'Notes'] } }), /nothing is left/)
   s.close()
 })
 

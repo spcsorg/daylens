@@ -8,16 +8,19 @@ export interface PageRow {
   ms: number
 }
 
+export type PageUnit = 'day' | 'week' | 'month'
+
 export type PageBlock =
   | { show: 'text'; title: string | null; text: string }
   // All the time in the span, and the days that have any.
   | { show: 'total'; ms: number; days: number }
   // Longest first; `rest` is what was left out.
-  | { show: 'rows'; title: string; rows: PageRow[]; rest: { count: number; ms: number } | null }
+  | { show: 'rows'; title: string; as: 'bars' | 'pie'; rows: PageRow[]; rest: { count: number; ms: number } | null }
   // Every stretch counts once. The last may be everything no group took, with color 0.
-  | { show: 'groups'; title: string; groups: { name: string; ms: number; color: number; rows: PageRow[] }[] }
+  // `over` is each group's time in each column, in the groups' order, when they are shown over time.
+  | { show: 'groups'; title: string; as: 'bar' | 'pie' | 'columns'; groups: { name: string; ms: number; color: number; rows: PageRow[] }[]; over: { unit: PageUnit; columns: { from: string; ms: number[] }[] } | null }
   // `part` is the time on what the block is about, or null when it is about everything. `from` is a column's first day.
-  | { show: 'over_time'; title: string; unit: 'day' | 'week' | 'month'; columns: { from: string; ms: number; part: number | null }[] }
+  | { show: 'over_time'; title: string; as: 'columns' | 'line'; unit: PageUnit; columns: { from: string; ms: number; part: number | null }[] }
   // Monday first, then by hour of the day.
   | { show: 'hours'; title: string; week: number[][] }
 
@@ -26,6 +29,8 @@ export interface PageView {
   // Local dates, both included.
   from: string
   to: string
+  // Apps and sites left out of all of it.
+  without: string[]
   blocks: PageBlock[]
 }
 

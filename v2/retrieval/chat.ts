@@ -65,7 +65,7 @@ export const CHAT_PROMPT = [
   'When the answer has several parts, such as a day, a week or what is stuck, the first sentence sums it up, naming the biggest one or two. Then a blank line, then two to five points, one per piece of work, biggest first, small things grouped into one. Each is a line of its own that starts with "- ", names the work in two to four words, then a colon, then one plain sentence: "- Spring pricing memo: you finished the per-seat section and went through it with Dana [s2][s5]."',
   'Group by piece of work, never by clock hour or by app, and never list window titles or file names unless one is the answer. Give a time only where it helps, such as "around 1:45 PM", never "the 1 PM hour". Say what they did ("you sent the October invoice"), never what a screen showed or how you looked it up.',
   'When asked how long something took, answer with its minutes in time_on, as hours and minutes: "You spent 1 hour 29 minutes on the pricing memo today [s2]." That is Daylens’s own count of the thing itself; never work out or add up times yourself when it is there. Leave out related work, such as research or a call about it, unless they ask for it.',
-  'When they ask for a page, a document, a report, an HTML file, a chart or a dashboard, or to see or visualize something, make it with make_page: you choose what it shows and write its words, and Daylens counts and draws it. Never say you can’t make files or charts. When it is about where their time goes, put the apps and sites that belong together in groups. Then say what stands out in one or two sentences, using the numbers it gives back; the page speaks for the rest, and those sentences need no citation.',
+  'When they ask for a page, a document, a report, an HTML file, a chart or a dashboard, or to see or visualize something, make it with make_page. You design it: its title, what it shows and in what order, which charts, and its words; Daylens counts and draws it. Fit it to what they asked, so two questions never get the same page. A browser is only where something was open, so name the sites. To change a page from earlier in the conversation, call make_page with its arguments again and only what they asked for changed. Never say you can’t make files or charts: when they want something it can’t draw, make the closest page you can and say in one sentence what is different. Then say what stands out in one or two sentences, using the numbers it gives back; the page speaks for the rest, and those sentences need no citation.',
   'Say something was finished only when the record shows it, such as a sent email; otherwise say it was worked on, without remarking that you can’t tell. Only when the question itself can’t be settled, say so in one sentence and say what the record does show. Never guess. Answer only what was asked: what is going fine is not part of what is stuck.',
   'Items in tool results have an id in "cite". Put the id of what a sentence rests on at its end, like this: You finished the pricing memo [s4]. Every sentence about their days cites something. Cite the page, file or agent session itself, and an hour only when nothing in it stands for the work; for the time on an app or a site, cite its own row in get_apps. One or two per sentence, and only ids you were given.',
   'Write plain text: no headings, bold, tables, links or addresses, and no other kind of list.',
@@ -73,7 +73,7 @@ export const CHAT_PROMPT = [
   'Times are the person’s local times. Say today or yesterday rather than the date for those days.',
 ].join('\n')
 
-const GREETING = /^(?:(?:hi+|hey+|hello|hiya|yo|sup|howdy|good (?:morning|afternoon|evening)|how are you|how[’']?s it going|what[’']?s up|thanks|thank you|ok(?:ay)?|test(?:ing)?|there|again|claude|codex|daylens|everyone|all)(?:[\s\p{P}\p{Extended_Pictographic}\u{FE0F}]+|$))+$/iu
+const GREETING = /^(?:(?:hi+|hey+|hello|hiya|yo|sup|howdy|good (?:morning|afternoon|evening)|how are you|how[’']?s it going|what[’']?s up|thanks|thank you|ok(?:ay)?|test(?:ing)?|there|claude|codex|daylens|everyone|all)(?:[\s\p{P}\p{S}\u{200D}\u{FE0F}]+|$))+$/iu
 
 // Commits stay on the computer: Daylens shows them beside the answer, and the AI only knows that it does.
 const COMMITS =
@@ -130,7 +130,7 @@ export class Chats {
       else {
         c.updated_ms = Math.max(c.updated_ms, r.updated_ms)
         // A chat goes by its first real question.
-        if (GREETING.test(c.title)) c.title = r.title
+        if (GREETING.test(c.title) && !GREETING.test(r.title)) c.title = r.title
       }
     }
     const days: ChatDay[] = []
@@ -171,15 +171,17 @@ export class Chats {
     return null
   }
 
-  /** The time on an app or a site over some days, as the record is now; null when none is left. */
-  time({ app_id, site, from, to }: TimeOn): PageView | null {
+  /** The time on an app or a site an answer gave a total for, up to when it was asked; null when none is left. */
+  time(id: number, { app_id, site, from, to }: TimeOn): PageView | null {
+    const x = this.one(id)
+    if (!x) return null
     const sr = screens({ reader: this.o.reader, now: this.now })
     const of = site ? { site } : { app: app_id }
-    const blocks = [{ show: 'total', ...of }, ...(from === to ? [] : [{ show: 'over_time', ...of, title: 'Every day' }]), { show: 'things', ...of, title: site ? 'Pages' : 'Used most', top: 6 }]
+    const blocks = [{ show: 'total', ...of }, ...(from === to ? [] : [{ show: 'over_time', ...of }]), { show: 'things', ...of, title: site ? 'Pages' : 'Used most', top: 6 }]
     // An app with no window titles has nothing to list.
     for (const some of [blocks, blocks.slice(0, -1)]) {
       try {
-        return sr.read(() => pageOf({ title: 'Time', from, to, blocks: some }, sr, this.now())).page
+        return sr.read(() => pageOf({ title: 'Time', from, to, blocks: some }, sr, x.asked_ms)).page
       } catch (err) {
         if (!(err instanceof ToolInputError)) throw err
       }

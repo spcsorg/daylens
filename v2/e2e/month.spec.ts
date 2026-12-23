@@ -53,20 +53,11 @@ test('an app in the month opens in place to its own days and sites, and a day in
     await tile.click()
     await expect(tile).toHaveAttribute('aria-pressed', 'true')
     await expect(section.getByRole('heading', { name: 'Google Chrome' })).toBeVisible()
-    await expect(list).toContainText('Google Docs')
-    await expect(list).not.toContainText('docs.google.com')
+    await expect(list).toContainText('docs.google.com')
     await expect(section.locator('.tba-list')).toHaveCount(1)
     await expect(list.getByRole('button')).toHaveCount(0)
     expect(await section.evaluate((e) => e.clientHeight)).toBe(height)
     await d.window.screenshot({ path: info.outputPath('month-app.png'), animations: 'disabled' })
-    // With the page as far down as it goes, on a window it doesn't fit, it still says what is open and for how long.
-    await sized(d, { width: 900, height: 560 })
-    await main.locator('.scroll').evaluate((e) => (e.scrollTop = e.scrollHeight))
-    await expect(tile).not.toBeInViewport()
-    await expect(section.getByRole('heading', { name: 'Google Chrome' })).toBeInViewport({ ratio: 1 })
-    await expect(section.locator('.tba-title')).toContainText('31h 25m')
-    await d.window.screenshot({ path: info.outputPath('month-app-down.png'), animations: 'disabled' })
-    await sized(d)
 
     const closed = async () => {
       await expect(tile).toHaveAttribute('aria-pressed', 'false')

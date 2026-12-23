@@ -9,6 +9,7 @@ import { Sources } from '../../retrieval/chatSources.ts'
 import { openings, type Opening } from '../../retrieval/chatOpening.ts'
 import { Chats, type Outcome, type Turn } from '../../retrieval/chat.ts'
 import { Reader } from '../../retrieval/reader.ts'
+import { app, focus, line } from '../support/lines.ts'
 import { diskContains, HOUR, MIN, rig, T0 } from '../storage/support.ts'
 import { day } from './support.ts'
 
@@ -146,8 +147,8 @@ test('a chat is named for its first real question', async () => {
   const s = setup()
   s.answers(() => said('Hello.'))
   const titles = () => s.chats.list().flatMap((d) => d.chats.map((c) => c.title))
-  const { chat_id } = await s.ask('hi')
-  assert.deepEqual(titles(), ['hi'], 'until there is one')
+  const { chat_id } = await s.ask('Hi 👋🏽')
+  assert.deepEqual(titles(), ['Hi 👋🏽'], 'until there is one')
   await s.ask('Good morning Claude! 👋 How are you?', chat_id)
   await s.ask('How long did the memo take?', chat_id)
   await s.ask('And yesterday?', chat_id)
@@ -171,9 +172,16 @@ test('a total cites the time on its app or site over the same days, and opens to
     { kind: 'time', title: 'Editor', app_id: 'com.example.editor', site: null, from: DATE, to: DATE },
     { kind: 'time', title: 'docs.example.com', app_id: null, site: 'docs.example.com', from: DATE, to: DATE },
   ])
-  const total = (of: ChatSource) => (of.kind === 'time' ? s.chats.time(of)!.blocks : []).flatMap((b) => (b.show === 'total' ? [Math.round(b.ms / 60_000)] : []))
+  const total = (of: ChatSource) => (of.kind === 'time' ? s.chats.time(x.id, of)!.blocks : []).flatMap((b) => (b.show === 'total' ? [Math.round(b.ms / 60_000)] : []))
   assert.deepEqual([total(editor!), total(docs!)], [[20], [10]])
-  assert.equal(s.chats.time({ app_id: 'com.example.gone', site: null, from: DATE, to: DATE }), null)
+  // What they do after asking is no part of the answer.
+  const later = s.r.clock.t + 10 * MIN
+  s.r.feed(line('session', { state: 'unlocked', snapshot: false }, later))
+  for (let m = 0; m <= 5; m++) s.r.feed(focus(app('com.example.editor', { name: 'Editor' }), 'Notes - Editor', later + m * MIN))
+  s.r.store.flush()
+  s.r.clock.t = later + HOUR
+  assert.deepEqual(total(editor!), [20])
+  assert.equal(s.chats.time(x.id, { app_id: 'com.example.gone', site: null, from: DATE, to: DATE }), null)
   await s.close()
 })
 

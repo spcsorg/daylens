@@ -36,6 +36,13 @@ lines.on('line', async (l) => {
     send({ type: 'rate_limit_event', rate_limit_info: { status: 'rejected', resetsAt: Date.parse(/It is \\w+ (\\S+)\\./.exec(asked)[1]) / 1000 + 3600 } })
     return send({ type: 'result', subtype: 'success', is_error: true, result: 'You’ve hit your limit' })
   }
+  if (asked.includes('Make it a pie')) {
+    const before = JSON.parse(asked.split('look the facts up again:\\n')[1].split('\\n')[0]).at(-1).page
+    const groups = before.blocks.find((b) => b.show === 'groups')
+    await call('make_page', { title: 'Where my time goes, without Zoom', without: { apps: ['Zoom'] }, blocks: [{ ...groups, as: 'pie' }, { ...groups, title: 'Day by day', as: 'columns' }, { show: 'over_time', title: 'Writing', app: 'Notion', as: 'line' }, { show: 'apps', as: 'pie' }] })
+    await say('Here it is as a pie, without Zoom.')
+    return send({ type: 'result', subtype: 'success', result: 'Here it is as a pie, without Zoom.', usage: { input_tokens: 5, output_tokens: 4 }, modelUsage: { 'm-opus': {} } })
+  }
   if (asked.includes('visualize')) {
     await call('make_page', { title: 'Where my time goes', blocks: [
       { show: 'total' },
@@ -55,7 +62,8 @@ lines.on('line', async (l) => {
   if (asked.includes('slowly')) return say('You worked on the spring ')
   const cite = (title) => new RegExp('"cite":"(s\\\\d+)","kind":"\\\\w+","title":"[^"]*' + title).exec(asked)?.[1]
   const every = [...new Set(asked.match(/(?<="cite":")s\\d+/g))].map((id) => '[' + id + ']').join('')
-  const text = asked.includes('everything') ? 'You did all of this ' + every + '.' : 'Today was mostly the spring pricing memo.\\n\\n- Spring pricing memo: you worked on the draft [' + cite('pricing memo') + '].\\n- Harbor Studio invoice: you sent it [' + cite('Invoice 1042') + '].'
+  let text = asked.includes('everything') ? 'You did all of this ' + every + '.' : 'Today was mostly the spring pricing memo.\\n\\n- Spring pricing memo: you worked on the draft [' + cite('pricing memo') + '].\\n- Harbor Studio invoice: you sent it [' + cite('Invoice 1042') + '].'
+  if (asked.includes('at length')) text += '\\n- And the rest of the day went to small things around both of them.'.repeat(5)
   if (asked.includes('shortly')) await new Promise((r) => setTimeout(r, 3500))
   await say(text)
   send({ type: 'result', subtype: 'success', result: text, usage: { input_tokens: 5, output_tokens: 4 }, modelUsage: { 'm-opus': {} } })

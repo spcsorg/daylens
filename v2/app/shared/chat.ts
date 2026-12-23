@@ -101,8 +101,8 @@ export type ChatQuery =
   | { q: 'chat_commits'; exchange_id: number }
   // The page an answer made, drawn from the record each time.
   | { q: 'chat_page'; exchange_id: number }
-  // What a total in an answer counts, drawn as a page.
-  | { q: 'chat_time'; of: TimeOn }
+  // What a total in an answer counts, as it was when asked, drawn as a page.
+  | { q: 'chat_time'; exchange_id: number; of: TimeOn }
   | { q: 'chat_delete'; chat_id: number }
 
 export interface ChatResults {
