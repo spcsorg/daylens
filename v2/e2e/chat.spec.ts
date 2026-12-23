@@ -56,12 +56,15 @@ for (const appearance of ['light', 'dark'] as const)
       await screen(d.window, 'Chat')
       await expect(turn.locator('.chat-answer')).toBeVisible()
       await expect(main(d).locator('.fresh')).toHaveCount(0)
-      // The full stop sits against the number before it.
-      const gap = await turn.locator('.chat-cite').first().evaluate((cite) => {
-        const box = (n: Node) => { const r = document.createRange(); r.selectNodeContents(n); return r.getBoundingClientRect() }
-        return box(cite.parentElement!.lastElementChild!).left - box(cite).right
+      // A number is a badge raised over the line, the full stop sits against it, and no line is taller for it.
+      const badge = await turn.locator('.chat-cite').first().evaluate((cite) => {
+        const [b, stop] = [cite.getBoundingClientRect(), cite.parentElement!.lastElementChild!.getBoundingClientRect()]
+        const p = cite.closest('p')!
+        return { gap: stop.left - b.right, raised: stop.bottom - b.bottom, spare: p.offsetHeight % parseFloat(getComputedStyle(p).lineHeight) }
       })
-      expect(Math.abs(gap)).toBeLessThan(1)
+      expect(Math.abs(badge.gap)).toBeLessThan(1)
+      expect(badge.raised).toBeGreaterThan(2)
+      expect(badge.spare).toBe(0)
       // A conversation taller than the window scrolls by itself: the list and the composer stay where they are.
       for (const n of [2, 3, 4]) {
         await ask(d, `And again, ${n}: what did I do today?`)
@@ -225,11 +228,45 @@ for (const appearance of ['light', 'dark'] as const)
       await expect(file.getByRole('heading', { name: 'Where my time goes' })).toBeVisible()
       expect(await file.evaluate(() => document.fonts.ready.then(() => document.fonts.check('13px Geist')))).toBe(true)
       await file.screenshot({ path: info.outputPath(`chat-page-alone-${appearance}.png`), fullPage: true })
+
+      // Asking again changes it.
+      await ask(d, 'Make it a pie, and leave out Zoom')
+      const pie = main(d).getByRole('region', { name: 'Where my time goes, without Zoom' })
+      await expect(pie.getByText('Without Zoom')).toBeVisible()
+      await expect(pie.locator('.pg-ring circle').first()).toBeAttached()
+      await expect(pie.locator('.pg').getByTitle(/Zoom,/)).toHaveCount(0)
+      await expect(main(d).locator('.chat-turn').last().getByRole('button', { name: 'Retry', exact: true })).toBeAttached()
+      await pie.getByRole('button', { name: 'Show all of it' }).click()
+      await pie.screenshot({ path: info.outputPath(`chat-page-changed-${appearance}.png`), animations: 'disabled' })
       expect(takeErrors(d)).toEqual([])
     } finally {
       await close(d)
     }
   })
+
+test('the sources are never left cut off at the composer, whatever the height of the window', async ({}, info) => {
+  const d = await chatting()
+  try {
+    const card = main(d).getByRole('list', { name: 'Sources' }).last()
+    for (const [i, height] of [560, 600, 640, 680, 720, 760, 800].entries()) {
+      await sized(d, { width: 1000, height })
+      await ask(d, i % 2 ? `And again, ${i}: what did I do today?` : `Show everything I did today, ${i}`)
+      await expect(main(d).locator('.chat-turn')).toHaveCount(i + 1)
+      await expect(main(d).locator('.chat-turn').last().getByRole('button', { name: 'Retry', exact: true })).toBeAttached()
+      await expect
+        .poll(async () => {
+          const [c, view] = [(await card.boundingBox())!, (await main(d).locator('.chat-scroll').boundingBox())!]
+          const fold = view.y + view.height
+          return c.y >= fold || (c.y + c.height <= fold && c.y >= view.y) ? 'whole or out of sight' : `cut: ${Math.round(c.y)} to ${Math.round(c.y + c.height)} at ${Math.round(fold)}`
+        }, { message: `at ${height}` })
+        .toBe('whole or out of sight')
+      if (height === 640) await d.window.screenshot({ path: info.outputPath('chat-sources-whole.png'), animations: 'disabled' })
+    }
+    expect(takeErrors(d)).toEqual([])
+  } finally {
+    await close(d)
+  }
+})
 
 test('a long list of sources shows its first three, and the rest when asked', async ({}, info) => {
   const d = await chatting()

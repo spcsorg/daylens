@@ -36,6 +36,13 @@ lines.on('line', async (l) => {
     send({ type: 'rate_limit_event', rate_limit_info: { status: 'rejected', resetsAt: Date.parse(/It is \\w+ (\\S+)\\./.exec(asked)[1]) / 1000 + 3600 } })
     return send({ type: 'result', subtype: 'success', is_error: true, result: 'You’ve hit your limit' })
   }
+  if (asked.includes('Make it a pie')) {
+    const before = JSON.parse(asked.split('look the facts up again:\\n')[1].split('\\n')[0]).at(-1).page
+    const groups = before.blocks.find((b) => b.show === 'groups')
+    await call('make_page', { title: 'Where my time goes, without Zoom', without: { apps: ['Zoom'] }, blocks: [{ ...groups, as: 'pie' }, { ...groups, title: 'Day by day', as: 'columns' }, { show: 'over_time', title: 'Writing', app: 'Notion', as: 'line' }, { show: 'apps', as: 'pie' }] })
+    await say('Here it is as a pie, without Zoom.')
+    return send({ type: 'result', subtype: 'success', result: 'Here it is as a pie, without Zoom.', usage: { input_tokens: 5, output_tokens: 4 }, modelUsage: { 'm-opus': {} } })
+  }
   if (asked.includes('visualize')) {
     await call('make_page', { title: 'Where my time goes', blocks: [
       { show: 'total' },

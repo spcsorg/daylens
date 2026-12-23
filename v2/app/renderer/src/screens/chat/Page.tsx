@@ -1,5 +1,6 @@
 // A page Chat made, drawn. PageCard shows it in an answer, and pageDocument makes the same thing a file.
-import type { PageBlock, PageRow, PageView } from '../../../../shared/page.ts'
+import type { ReactNode } from 'react'
+import type { PageBlock, PageRow, PageUnit, PageView } from '../../../../shared/page.ts'
 import { dayMonth, duration, hourLabel, longDay } from '../../lib/format.ts'
 import { AppIcon, SiteIcon } from '../../ui/records.tsx'
 import { axisMarks } from '../today/appTiles.ts'
@@ -16,7 +17,10 @@ export function Page({ page }: { page: PageView }) {
     <article className="pg">
       <header>
         <h1>{page.title}</h1>
-        <p>{page.from === page.to ? longDay(page.from) : `${dayMonth(page.from)}${page.from.slice(0, 4) === page.to.slice(0, 4) ? '' : ` ${page.from.slice(0, 4)}`} – ${dayMonth(page.to)} ${page.to.slice(0, 4)}`}</p>
+        <p>
+          {page.from === page.to ? longDay(page.from) : `${dayMonth(page.from)}${page.from.slice(0, 4) === page.to.slice(0, 4) ? '' : ` ${page.from.slice(0, 4)}`} – ${dayMonth(page.to)} ${page.to.slice(0, 4)}`}
+          {page.without.length > 0 && ` · Without ${page.without.join(', ')}`}
+        </p>
       </header>
       {page.blocks.map((b, i) => (
         <section key={i}>
@@ -37,6 +41,19 @@ function Block({ b }: { b: PageBlock }) {
         <span>{b.days === 1 ? 'in one day' : `over ${b.days} days, ${duration(b.ms / b.days)} a day`}</span>
       </p>
     )
+  if (b.show === 'rows' && b.as === 'pie') {
+    const slices = [...b.rows.map((r, i) => ({ ...r, color: i + 1 })), ...(b.rest ? [{ name: `${b.rest.count} more`, app_id: null, site: null, ms: b.rest.ms, color: 0 }] : [])]
+    return (
+      <Pie slices={slices}>
+        {(r) => (
+          <>
+            {r.color > 0 && <RowIcon r={r} size={18} />}
+            <span className="pg-name grow" title={r.name}>{r.name}</span>
+          </>
+        )}
+      </Pie>
+    )
+  }
   if (b.show === 'rows')
     return (
       <div className="pg-rows">
@@ -59,22 +76,34 @@ function Block({ b }: { b: PageBlock }) {
     )
   if (b.show === 'groups') {
     const total = b.groups.reduce((n, g) => n + g.ms, 0)
+    if (b.as === 'pie')
+      return (
+        <Pie slices={b.groups}>
+          {(g) => (
+            <>
+              <span className="pg-name grow">{g.name}</span>
+              <Icons rows={g.rows} />
+            </>
+          )}
+        </Pie>
+      )
     return (
       <>
-        <div className="pg-split" aria-hidden="true">
-          {b.groups.map((g, i) => (
-            <span key={i} data-color={g.color} style={{ flexGrow: g.ms }} />
-          ))}
-        </div>
+        {b.over ? (
+          <Stacked over={b.over} groups={b.groups} />
+        ) : (
+          <div className="pg-split" aria-hidden="true">
+            {b.groups.map((g, i) => (
+              <span key={i} data-color={g.color} style={{ flexGrow: g.ms }} />
+            ))}
+          </div>
+        )}
         {b.groups.map((g, i) => (
           <div key={i} className="pg-group">
             <span className="pg-dot" data-color={g.color} />
             <span className="pg-name">{g.name}</span>
-            <span className="pg-icons" title={g.rows.map((r) => `${r.name}, ${duration(r.ms)}`).join('\n')}>
-              {g.rows.map((r, k) => (
-                <RowIcon key={k} r={r} size={18} />
-              ))}
-            </span>
+            <Icons rows={g.rows} />
+            <span className="grow" />
             <span className="pg-share">{share(g.ms, total)}</span>
             <span className="pg-ms">{duration(g.ms)}</span>
           </div>
@@ -85,27 +114,106 @@ function Block({ b }: { b: PageBlock }) {
   return b.show === 'over_time' ? <OverTime b={b} /> : <Hours b={b} />
 }
 
-function OverTime({ b }: { b: Extract<PageBlock, { show: 'over_time' }> }) {
-  const max = Math.max(...b.columns.map((c) => c.ms))
+const Icons = ({ rows }: { rows: PageRow[] }) => (
+  <span className="pg-icons" title={rows.map((r) => `${r.name}, ${duration(r.ms)}`).join('\n')}>
+    {rows.map((r, i) => (
+      <RowIcon key={i} r={r} size={18} />
+    ))}
+  </span>
+)
+
+/** A ring with its total in the middle, and what each part is beside it. */
+function Pie<T extends { ms: number; color: number }>({ slices, children }: { slices: T[]; children: (s: T) => ReactNode }) {
+  const total = slices.reduce((n, s) => n + s.ms, 0)
+  let before = 0
+  return (
+    <div className="pg-pie">
+      <div className="pg-ring" aria-hidden="true">
+        <svg viewBox="0 0 100 100">
+          {slices.map((s, i) => {
+            const part = (s.ms / total) * 100
+            const from = before
+            before += part
+            // A sliver of space between two, but never so much that a small one goes.
+            return <circle key={i} data-color={s.color} cx="50" cy="50" r="42" pathLength="100" strokeDasharray={`${slices.length > 1 ? Math.max(part - 0.8, part / 2) : 100} 100`} strokeDashoffset={-from} />
+          })}
+        </svg>
+        <strong>{duration(total)}</strong>
+      </div>
+      <div className="pg-parts">
+        {slices.map((s, i) => (
+          <div key={i} className="pg-group">
+            <span className="pg-dot" data-color={s.color} />
+            {children(s)}
+            <span className="pg-share">{share(s.ms, total)}</span>
+            <span className="pg-ms">{duration(s.ms)}</span>
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+const columnLabel = (unit: PageUnit, from: string) => (unit === 'month' ? dayMonth(from).replace(/^\d+ /, '').slice(0, 3) : dayMonth(from).replace(/^(\d+ \p{L}{3}).*/u, '$1'))
+
+/** The marks behind a chart whose tallest column is `max`, and how high an amount stands in it. */
+function scale(max: number) {
   const marks = axisMarks(max)
   const top = Math.max(max, marks.at(-1)!)
+  return { marks, height: (ms: number) => (ms / top) * PLOT }
+}
+
+const Marks = ({ marks, height }: ReturnType<typeof scale>) =>
+  [0, ...marks].map((ms) => (
+    <span key={ms} className="pg-mark" style={{ bottom: 24 + height(ms) }}>
+      {ms > 0 && duration(ms)}
+    </span>
+  ))
+
+function Stacked({ over, groups }: { over: NonNullable<Extract<PageBlock, { show: 'groups' }>['over']>; groups: { name: string; color: number }[] }) {
+  const s = scale(Math.max(...over.columns.map((c) => c.ms.reduce((n, ms) => n + ms, 0))))
+  const every = Math.ceil(over.columns.length / 8)
+  return (
+    <div className="pg-plot pg-stacked" aria-hidden="true" style={{ height: PLOT + 24 }}>
+      <Marks {...s} />
+      <div className="pg-columns">
+        {over.columns.map((c, i) => (
+          <span key={c.from} className="pg-column" title={[columnLabel(over.unit, c.from), ...groups.flatMap((g, k) => (c.ms[k]! > 0 ? [`${g.name}, ${duration(c.ms[k]!)}`] : []))].join('\n')}>
+            <span className="pg-bar">
+              {groups.map((g, k) => c.ms[k]! > 0 && <span key={k} data-color={g.color} style={{ height: s.height(c.ms[k]!) }} />)}
+            </span>
+            {i % every === 0 && <span className="pg-date">{columnLabel(over.unit, c.from)}</span>}
+          </span>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+function OverTime({ b }: { b: Extract<PageBlock, { show: 'over_time' }> }) {
+  const s = scale(Math.max(...b.columns.map((c) => (b.as === 'line' ? (c.part ?? c.ms) : c.ms))))
   // As many dates as fit without touching.
   const every = Math.ceil(b.columns.length / 8)
-  const label = (from: string) => (b.unit === 'month' ? dayMonth(from).replace(/^\d+ /, '').slice(0, 3) : dayMonth(from).replace(/^(\d+ \p{L}{3}).*/u, '$1'))
+  const label = (from: string) => columnLabel(b.unit, from)
+  const line = b.columns.map((c, i) => `${i + 0.5},${PLOT - s.height(c.part ?? c.ms)}`)
   const most = b.columns.reduce((x, c) => ((c.part ?? c.ms) > (x.part ?? x.ms) ? c : x))
   return (
     <div className="pg-plot" role="img" aria-label={`Most ${b.unit === 'day' ? 'on' : `in the ${b.unit} of`} ${dayMonth(most.from)}, ${duration(most.part ?? most.ms)}`} style={{ height: PLOT + 24 }}>
-      {[0, ...marks].map((ms) => (
-        <span key={ms} className="pg-mark" style={{ bottom: 24 + (ms / top) * PLOT }}>
-          {ms > 0 && duration(ms)}
-        </span>
-      ))}
+      <Marks {...s} />
+      {b.as === 'line' && (
+        <svg className="pg-line" viewBox={`0 0 ${b.columns.length} ${PLOT}`} preserveAspectRatio="none" style={{ height: PLOT }}>
+          <polygon points={`0.5,${PLOT} ${line.join(' ')} ${b.columns.length - 0.5},${PLOT}`} />
+          <polyline points={line.join(' ')} />
+        </svg>
+      )}
       <div className="pg-columns">
         {b.columns.map((c, i) => (
           <span key={c.from} className="pg-column" title={`${label(c.from)}, ${duration(c.part ?? c.ms)}`}>
-            <span className="pg-bar" data-quiet={c.part !== null || undefined} style={{ height: (c.ms / top) * PLOT }}>
-              {c.part !== null && c.ms > 0 && <span style={{ height: `${(c.part / c.ms) * 100}%` }} />}
-            </span>
+            {b.as === 'columns' && (
+              <span className="pg-bar" data-quiet={c.part !== null || undefined} style={{ height: s.height(c.ms) }}>
+                {c.part !== null && c.ms > 0 && <span style={{ height: `${(c.part / c.ms) * 100}%` }} />}
+              </span>
+            )}
             {i % every === 0 && <span className="pg-date">{label(c.from)}</span>}
           </span>
         ))}

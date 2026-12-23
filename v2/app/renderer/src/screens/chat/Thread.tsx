@@ -36,7 +36,14 @@ export function Thread({ onOpenHour }: { onOpenHour: (start: number) => void }) 
     const end = el.scrollHeight - el.clientHeight
     if (toEnd.current) return end
     const turn = [...inner.current!.querySelectorAll<HTMLElement>('.chat-turn')].at(-1)
-    return Math.min(end, (turn?.offsetTop ?? 0) - inner.current!.offsetTop - 28)
+    let at = Math.min(end, (turn?.offsetTop ?? 0) - inner.current!.offsetTop - 28)
+    // A card after the answer is never left cut off at the composer: one that fits is brought up whole.
+    for (const card of turn?.querySelectorAll<HTMLElement>(':scope > :is(.chat-page, .chat-rows, .chat-cards)') ?? []) {
+      const top = card.offsetTop
+      const bottom = top + card.offsetHeight + 12
+      if (top < at + el.clientHeight && bottom > at + el.clientHeight) at = Math.min(end, bottom - el.clientHeight, top - 12)
+    }
+    return at
   }
   useLayoutEffect(() => {
     pinned.current = true
@@ -65,11 +72,6 @@ export function Thread({ onOpenHour }: { onOpenHour: (start: number) => void }) 
       <div
         className="chat-scroll"
         ref={scroller}
-        // Opening something in an earlier answer: the last one no longer pulls them away from it.
-        onClick={(e) => {
-          const turn = (e.target as Element).closest('.chat-turn')
-          if (turn && turn !== [...inner.current!.querySelectorAll('.chat-turn')].at(-1)) pinned.current = toEnd.current = false
-        }}
         onScroll={(e) => {
           const el = e.currentTarget
           if (foot() - el.scrollTop < 48) pinned.current = true
