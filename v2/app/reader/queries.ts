@@ -325,10 +325,10 @@ export class Reader {
     }
   }
 
-  /** The projects the person merged, each under the one it went into. */
-  projectMerges(): ReadonlyMap<string, string> {
+  /** The folders of projects the person merged, each with the folders of the one it went into. */
+  projectMerges(): ReadonlyMap<string, string[]> {
     const row = this.db.prepare(`SELECT value FROM settings WHERE key = 'project_merges'`).get() as { value: string } | undefined
-    return new Map(Object.entries(JSON.parse(row?.value ?? '{}') as Record<string, string>))
+    return new Map(Object.entries(JSON.parse(row?.value ?? '{}') as Record<string, string[]>))
   }
 
   /** The folders the person separated from the project Daylens had joined them to. */

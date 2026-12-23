@@ -207,7 +207,7 @@ test('agent work shows sessions, turns and message times, as a deletion under wa
   const logged = s.reads().at(-1)!
   assert.deepEqual(s.items(logged.id), [{ hour_id: null, app_id: 'com.mitchellh.ghostty', site: null }], 'the app a session ran in is logged')
 
-  s.r.storage.setSetting('project_merges', { beta: 'alpha' })
+  s.r.storage.setSetting('project_merges', { beta: ['alpha'] })
   assert.deepEqual((runReadTool('get_agent_work', { date: DATE }, { ...s.ctx, factsOnly: true }) as { sessions: { project: string }[] }).sessions.map((x) => x.project), ['Alpha', 'Alpha'], 'a merged project has one name')
 
   s.r.clock.t = T0 + 6 * HOUR

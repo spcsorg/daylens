@@ -1168,12 +1168,12 @@ export class Storage {
     this.setSetting('project_splits', apart ? [...rest, folder] : rest)
   }
 
-  /** Counts one project as part of another from now on; null makes it its own again. */
-  mergeProject(from: string[], into: string | null): void {
-    const merges = new Map(Object.entries(this.getSetting<Record<string, string>>('project_merges') ?? {}))
+  /** Counts one project, by its folders, as part of another from now on; null makes it its own again. */
+  mergeProject(from: string[], into: string[] | null): void {
+    const merges = new Map(Object.entries(this.getSetting<Record<string, string[]>>('project_merges') ?? {}))
     for (const x of from) into === null ? merges.delete(x) : merges.set(x, into)
     // The last merge asked for wins over one the other way.
-    if (into !== null) merges.delete(into)
+    for (const x of into ?? []) merges.delete(x)
     this.setSetting('project_merges', Object.fromEntries(merges))
   }
 

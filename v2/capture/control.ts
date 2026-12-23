@@ -20,7 +20,7 @@ export type ControlMsg =
   | { op: 'unexclude'; id: string; match: ExclusionRule['match']; value: string }
   | { op: 'retention'; id: string; days: number | null }
   | { op: 'setting'; id: string; key: string; value: unknown }
-  | { op: 'merge_project'; id: string; from: string[]; into: string | null }
+  | { op: 'merge_project'; id: string; from: string[]; into: string[] | null }
   | { op: 'split_project'; id: string; folder: string; apart: boolean }
   | { op: 'correct'; id: string; hour_id: number; field: HourField; text: string }
   | { op: 'edit_hour'; id: string; start_ms: number; title?: string; summary?: string }
@@ -39,6 +39,7 @@ const APP_SETTING = /^app\.[a-z_]+$/
 
 const isTime = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0
 const isText = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= 512
+const isFolders = (v: unknown): v is string[] => Array.isArray(v) && v.length > 0 && v.every(isText)
 
 // A deletion also refuses capture inside its range, so "today" or "this week" ends now: the rest of the day still records.
 function span(o: { from_wall_ms?: unknown; to_wall_ms?: unknown }, now: number): { from_wall_ms: number; to_wall_ms: number } | undefined | null {
@@ -129,7 +130,7 @@ export function handleControl(storage: Storage, raw: Record<string, unknown>, se
         send({ op: 'reply', id, ok: true })
         break
       case 'merge_project':
-        if (!Array.isArray(msg.from) || !msg.from.length || !msg.from.every(isText) || (msg.into !== null && (!isText(msg.into) || msg.from.includes(msg.into)))) throw new Error('bad_project')
+        if (!isFolders(msg.from) || (msg.into !== null && (!isFolders(msg.into) || msg.into.some((x) => msg.from.includes(x))))) throw new Error('bad_project')
         storage.mergeProject(msg.from, msg.into)
         send({ op: 'reply', id, ok: true })
         break

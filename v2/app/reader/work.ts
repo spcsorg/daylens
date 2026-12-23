@@ -95,7 +95,7 @@ export class Projects {
   // Each folder's name, and the one its project goes by.
   private readonly same = new Map<string, string>()
   private readonly names: ReadonlyMap<string, number>
-  private readonly merges: ReadonlyMap<string, string>
+  private readonly merges: ReadonlyMap<string, string[]>
   private readonly ids = new Map<string, string>()
   private readonly busy = new Map<string, number>()
 
@@ -167,7 +167,8 @@ export class Projects {
       seen.add(id)
       const merged = [id, ...this.folders(id)].find((x) => this.merges.has(x))
       if (merged === undefined) break
-      const into = this.merges.get(merged)!
+      const all = this.merges.get(merged)!
+      const into = all.find((x) => this.names.has(x)) ?? all[0]!
       id = this.same.get(into) ?? into
     }
     this.ids.set(name, id)
@@ -180,7 +181,7 @@ export class Projects {
     return name === null ? null : projectTitle(name)
   }
 
-  /** The folders a project has before any merge, busiest first, or its name when only an editor or a merge gives it. A merge is kept under each, so it holds when the name they give changes. */
+  /** The folders a project has before any merge, busiest first, or its name when only an editor or a merge gives it. A merge keeps them all on both sides, so it holds when old days go and take one with them. */
   folders(id: string): string[] {
     const all = [...this.names].filter(([x]) => (this.same.get(x) ?? x) === id).sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).map(([x]) => x)
     return all.length ? all : [id]

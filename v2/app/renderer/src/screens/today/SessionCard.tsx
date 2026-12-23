@@ -72,7 +72,7 @@ function WorkHeading({ g }: { g: WorkDetail }) {
   }
   const apart = (p: ProjectName) => `${p.name} is its own project`
   const merge = (from: ProjectName, into: ProjectName, undo?: () => void): Promise<void> =>
-    change({ a: 'merge_project', from: from.folders, into: into.folders[0]! }, `${from.name} is now part of ${into.name}`, undo)
+    change({ a: 'merge_project', from: from.folders, into: into.folders }, `${from.name} is now part of ${into.name}`, undo)
   const separate = (p: ProjectName, undo?: () => void): Promise<void> => change({ a: 'merge_project', from: p.folders, into: null }, apart(p), undo)
   const split = (p: ProjectName): Promise<void> =>
     change({ a: 'split_project', folder: p.folders[0]!, apart: true }, apart(p), () => void change({ a: 'split_project', folder: p.folders[0]!, apart: false }, `${p.name} is part of ${g.name}`))

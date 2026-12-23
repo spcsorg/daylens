@@ -593,7 +593,7 @@ test('two projects started from one kit can be separated, and stay so', async (t
   send({ op: 'split_project', folder: 'bread-blog', apart: true })
   assert.deepEqual(names(await seen(sites)), ['cake-shop', 'bread-blog', 'orchard-site'])
   assert.deepEqual(names(await seen([sites[0]!, ['bread-blog', kit, 9], sites[2]!])), ['cake-shop', 'bread-blog', 'orchard-site'], 'whichever is used more')
-  send({ op: 'merge_project', from: ['bread-blog'], into: 'orchard-site' })
+  send({ op: 'merge_project', from: ['bread-blog'], into: ['orchard-site'] })
   assert.deepEqual(names(await seen(sites)), ['cake-shop', 'orchard-site', 'orchard-site'])
   send({ op: 'merge_project', from: ['bread-blog'], into: null })
   assert.deepEqual(names(await seen(sites)), ['cake-shop', 'bread-blog', 'orchard-site'], 'merged and separated again, it is still its own')
@@ -633,11 +633,11 @@ test('a project only an editor names can be merged, separated, and merged into',
   const seen = () => read(r, (reader) => detailOf(reader, dayOf(reader).sessions[0]!).groups[0]!)
   const { folders, others } = (await seen()).project!
   assert.deepEqual([folders, others.map((o) => o.folders)], [['orchard-site-old'], [['larkspur-web']]])
-  r.storage.mergeProject(folders, 'larkspur-web')
+  r.storage.mergeProject(folders, ['larkspur-web'])
   const merged = await seen()
   assert.deepEqual([merged.name, merged.project!.merged], ['Larkspur web', [{ name: 'Orchard site old', folders: ['orchard-site-old'] }]])
   r.storage.mergeProject(folders, null)
-  r.storage.mergeProject(['larkspur-web'], 'orchard-site-old')
+  r.storage.mergeProject(['larkspur-web'], ['orchard-site-old'])
   assert.deepEqual((await seen()).project!.folders, ['orchard-site-old'])
   r.close()
 })
@@ -670,15 +670,31 @@ test('a merge holds when old days go and take the project’s other folder with 
   const whole: [string, null, number][] = [['larkspur-web', null, 3], ['larkspur-worktrees/prices', null, 2], ['orchard-site', null, 4]]
   const larkspur = (await seen(whole)).folders('larkspur')
   assert.deepEqual(larkspur, ['larkspur-web', 'larkspur'])
-  r.storage.mergeProject(larkspur, 'orchard-site')
+  r.storage.mergeProject(larkspur, ['orchard-site'])
   assert.equal((await seen(whole)).named('larkspur web'), 'orchard-site')
   const later = await seen(whole.filter(([dir]) => !dir.includes('worktrees')))
   assert.deepEqual([later.named('larkspur web'), later.merged('orchard-site')], ['orchard-site', ['larkspur-web']])
-  r.storage.mergeProject(['orchard-site'], 'larkspur-web')
+  r.storage.mergeProject(['orchard-site'], ['larkspur-web'])
   assert.equal((await seen(whole.slice(0, 1).concat(whole.slice(2)))).named('orchard site'), 'larkspur-web', 'the last merge wins')
   r.storage.deleteEverything()
   await r.storage.deletionsSettled()
   assert.deepEqual([r.storage.getSetting('project_merges'), r.storage.getSetting('project_splits')], [{}, []])
+  r.close()
+})
+
+test('a merge holds when old days go and take the folder it went into with them', async (t) => {
+  resetSeq()
+  const r = rig()
+  const seen = repositories(t, r)
+  const orders = 'https://git.example/bakery/orders'
+  for (const [gone, other] of [[['orders-site', orders, 5], ['orders-site-2', orders, 3]], [['larkspur-worktrees/prices', null, 5], ['larkspur-web', null, 3]]] as [string, string | null, number][][]) {
+    const flour: [string, null, number] = ['flour-prices', null, 2]
+    const whole = await seen([gone!, other!, flour])
+    r.storage.mergeProject(['flour-prices'], whole.folders(whole.named(other![0])!))
+    assert.equal((await seen([gone!, other!, flour])).named('flour prices'), whole.named(other![0]))
+    const later = await seen([other!, flour])
+    assert.deepEqual([later.named('flour prices'), later.merged(other![0])], [other![0], ['flour-prices']])
+  }
   r.close()
 })
 
@@ -697,11 +713,11 @@ test('projects a person merges stay one, under one name and colour, until they s
   assert.deepEqual([before.sessions.flat(), before.colors], [['Larkspur web', 'Orchard site', 'Orchard site old'], 3])
   assert.ok(before.project.others.some((o) => o.name === 'Orchard site'))
   const replies: ControlReply[] = []
-  handleControl(r.storage, { op: 'merge_project', id: '1', from: ['orchard-site-old'], into: 'orchard-site' }, (m) => replies.push(m))
+  handleControl(r.storage, { op: 'merge_project', id: '1', from: ['orchard-site-old'], into: ['orchard-site'] }, (m) => replies.push(m))
   const merged = await seen()
   assert.deepEqual([merged.sessions, merged.colors], [[['Larkspur web'], ['Orchard site']], 2])
   assert.deepEqual(merged.project.merged, [{ name: 'Orchard site old', folders: ['orchard-site-old'] }])
-  handleControl(r.storage, { op: 'merge_project', id: '2', from: ['orchard-site'], into: 'larkspur-web' }, (m) => replies.push(m))
+  handleControl(r.storage, { op: 'merge_project', id: '2', from: ['orchard-site'], into: ['larkspur-web'] }, (m) => replies.push(m))
   assert.deepEqual((await seen()).sessions, [['Larkspur web']])
   handleControl(r.storage, { op: 'merge_project', id: '3', from: ['orchard-site'], into: null }, (m) => replies.push(m))
   handleControl(r.storage, { op: 'merge_project', id: '4', from: ['orchard-site-old'], into: null }, (m) => replies.push(m))
