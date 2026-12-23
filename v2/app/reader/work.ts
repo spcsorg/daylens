@@ -78,17 +78,6 @@ const COMMON = new Set(['home', 'users', 'code', 'codes', 'docs', 'documents', '
 const MADE_UP = /[0-9a-f]{12}/i
 const WORKTREES_FOLDER = /(?:^|[\\/])([^\\/]+)-worktrees(?=[\\/]|$)/
 
-const folders = new Map<string, ReturnType<typeof projectOf>>()
-function folder(dir: string): ReturnType<typeof projectOf> {
-  let f = folders.get(dir)
-  if (!f) {
-    f = projectOf(dir)
-    if (f.name !== null && (COMMON.has(f.name.toLowerCase()) || MADE_UP.test(f.name) || dir === os.homedir())) f.name = null
-    folders.set(dir, f)
-  }
-  return f
-}
-
 const most = (by: ReadonlyMap<string, number>) => [...by].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))[0]?.[0]
 
 /** The projects a record names, and which one a moment or a title belongs to. */
@@ -105,6 +94,17 @@ export class Projects {
   private readonly ids = new Map<string, string>()
   private readonly busy = new Map<string, number>()
 
+  private readonly directories = new Map<string, ReturnType<typeof projectOf>>()
+  private folder(dir: string): ReturnType<typeof projectOf> {
+    let f = this.directories.get(dir)
+    if (!f) {
+      f = projectOf(dir)
+      if (f.name !== null && (COMMON.has(f.name.toLowerCase()) || MADE_UP.test(f.name) || dir === os.homedir())) f.name = null
+      this.directories.set(dir, f)
+    }
+    return f
+  }
+
   /** From and to bound the prompts `prompted` looks through; the names and colours come from the whole record. */
   constructor(r: Reader, from = 0, to = from) {
     const names = new Map<string, number>()
@@ -116,7 +116,7 @@ export class Projects {
       by.set(key, m.set(name, (m.get(name) ?? 0) + n))
     }
     for (const { dir, n } of r.agentProjects()) {
-      const { name, found, remote } = folder(dir)
+      const { name, found, remote } = this.folder(dir)
       if (!name) continue
       const short = WORKTREES_FOLDER.exec(dir)?.[1]
       if (found || short !== name) guessed.delete(name)
@@ -159,7 +159,7 @@ export class Projects {
     for (const name of said) this.byMention.set(name.toLowerCase().replace(/[-_ ]+/g, ' '), this.id(name))
     this.mention = said.length ? new RegExp(`(?<![\\p{L}\\p{N}])(${said.sort((a, b) => b.length - a.length).map((n) => n.replace(/[.*+?^$()|[\]{}\\]/g, '\\$&').replace(/[-_ ]+/g, '[-_ ]')).join('|')})(?![\\p{L}\\p{N}])`, 'iu') : null
     this.prompts = r.agentPrompts(from, to).flatMap(({ t, dir }) => {
-      const { name } = folder(dir)
+      const { name } = this.folder(dir)
       return name ? [{ t, project: this.id(name) }] : []
     })
   }
@@ -183,7 +183,7 @@ export class Projects {
 
   /** The name a person knows a session's folder by: its project's, or its own when it is no project. */
   title(dir: string | null): string | null {
-    const name = dir === null ? null : folder(dir).name === null ? projectName(dir) : this.id(folder(dir).name!)
+    const name = dir === null ? null : this.folder(dir).name === null ? projectName(dir) : this.id(this.folder(dir).name!)
     return name === null ? null : projectTitle(name)
   }
 
@@ -201,12 +201,16 @@ export class Projects {
 
   /** The busiest projects besides this one, which it could be merged into. */
   others(name: string): string[] {
-    return [...this.busy].filter(([x, n]) => x !== name && n > 1).sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).slice(0, 5).map(([x]) => x)
+    const frequent = [...this.busy].filter(([, n]) => n > 1).sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).map(([x]) => x)
+    const editors = [...this.ids.values()].filter((id) => !this.busy.has(id))
+    return [...new Set([...frequent, ...editors])].filter((x) => x !== name).slice(0, 5)
   }
 
   /** What the person merged into this project. */
   merged(name: string): string[] {
-    const all = [...this.merges.keys()].filter((x) => this.ids.has(x)).map((x) => this.same.get(x) ?? x)
+    // A project separates as it was merged, with earlier merges intact so Undo restores the same links.
+    const folders = this.folders(name)
+    const all = [...this.merges].filter(([x, into]) => this.ids.has(x) && into.some((f) => folders.includes(f))).map(([x]) => this.same.get(x) ?? x)
     return [...new Set(all)].filter((x) => x !== name && this.id(x) === name)
   }
 

@@ -21,9 +21,10 @@ function repository(dir: string): { name: string | null; git: string | null } | 
     if (!existsSync(git)) continue
     if (statSync(git).isDirectory()) return SCRATCH.test(d) ? null : { name: names(d).at(-1)!, git }
     // A worktree's .git is a file naming its folder inside the repository's own: <repo>/.git/worktrees/<name>.
-    const own = /^gitdir: (.+)[\\/]worktrees[\\/][^\\/]+\s*$/.exec(readFileSync(git, 'utf8'))?.[1]
-    if (own === undefined) return { name: names(d).at(-1)!, git: null }
-    const shared = path.resolve(d, own)
+    const target = /^gitdir: (.+)$/m.exec(readFileSync(git, 'utf8'))?.[1]?.trim()
+    const own = target && path.resolve(d, target)
+    if (!own || path.basename(path.dirname(own)) !== 'worktrees') return { name: names(d).at(-1)!, git: own || null }
+    const shared = path.dirname(path.dirname(own))
     const parts = names(shared)
     return { name: parts.at(-1)!.startsWith('.') ? (parts.at(-2) ?? null) : parts.at(-1)!.replace(/\.git$/, ''), git: shared }
   }
@@ -63,9 +64,11 @@ function remoteOf(git: string): string | null {
   }
   const url = /^\[remote "origin"\]\s*\n(?:(?!\[).*\n)*?\s*url\s*=\s*(.+)$/m.exec(config.replace(/\r/g, ''))?.[1]
   if (!url) return null
-  const at = url.trim().toLowerCase()
-  // "ssh://git@host:22/owner/name" has a port to drop; in "git@host:owner/name" what follows the colon is the owner.
-  const [, scheme, rest] = /^([a-z+]+):\/\/(.+)$/.exec(at) ?? [, null, at]
+  const at = url.trim()
+  const [, scheme, rest] = /^([a-z+]+):\/\/(.+)$/i.exec(at) ?? [, null, at]
   const plain = rest!.replace(/^[^@/]*@/, '')
-  return (scheme === null ? plain.replace(/^([^/:]+):\/?/, '$1/') : scheme === 'ssh' ? plain.replace(/^([^/:]+):\d+\//, '$1/') : plain).replace(/\/+$/, '').replace(/\.git$/, '')
+  // In scp syntax the colon starts the path, even when its first part is a number.
+  const address = scheme === null ? plain.replace(/^([^/:]+):\/?/, '$1/') : scheme.toLowerCase() === 'ssh' ? plain.replace(/^([^/:]+):22\//, '$1/') : plain
+  const key = address.replace(/\/+$/, '').replace(/\.git$/, '').replace(/^[^/]+/, (host) => host.toLowerCase())
+  return key.startsWith('github.com/') ? key.toLowerCase() : key
 }

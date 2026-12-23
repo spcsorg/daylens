@@ -409,8 +409,6 @@ export class Storage {
    */
   deleteEverything(): DeletionHandle {
     this.agentTables()
-    this.setSetting('project_merges', [])
-    this.setSetting('project_splits', [])
     return this.delete({ kind: 'range', from_wall_ms: null, to_wall_ms: this.now(), app_id: null, site: null }, true)
   }
 
@@ -535,7 +533,11 @@ export class Storage {
             planAgentDeletion(this.db, id, t.kind === 'range' ? null : t.app_id, t.from_wall_ms ?? Number.MIN_SAFE_INTEGER, t.to_wall_ms ?? Number.MAX_SAFE_INTEGER)
           }
           planDeletion(this.db, id, t)
-          if (everything) planAfter(this.db, id, t.to_wall_ms!)
+          if (everything) {
+            this.putSetting('project_merges', [])
+            this.putSetting('project_splits', [])
+            planAfter(this.db, id, t.to_wall_ms!)
+          }
           return id
         },
         () => {

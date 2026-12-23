@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
-import { projectName } from '../../capture/agents/project.ts'
+import { projectName, projectOf } from '../../capture/agents/project.ts'
 
 test('a session in a repository, one of its folders or one of its worktrees is named after the repository', (t) => {
   const root = mkdtempSync(path.join(os.tmpdir(), 'daylens-project-'))
@@ -17,6 +17,10 @@ test('a session in a repository, one of its folders or one of its worktrees is n
   dir('bakery-orders', '.git', 'worktrees', 'quiet-harbor')
   assert.equal(projectName(repo), 'bakery-orders')
   assert.equal(projectName(dir('bakery-orders', 'ios', 'app')), 'bakery-orders')
+  const checkout = dir('orders-copy')
+  writeFileSync(path.join(checkout, '.git'), 'gitdir: ../bakery-orders/.git\n')
+  writeFileSync(path.join(repo, '.git', 'config'), '[remote "origin"]\n  url = https://git.example/team/orders.git\n')
+  assert.deepEqual(projectOf(checkout), { name: 'orders-copy', found: true, remote: 'git.example/team/orders' })
   const worktree = dir('elsewhere', 'quiet-harbor')
   writeFileSync(path.join(worktree, '.git'), `gitdir: ${path.join(repo, '.git', 'worktrees', 'quiet-harbor')}\n`)
   assert.equal(projectName(worktree), 'bakery-orders')
