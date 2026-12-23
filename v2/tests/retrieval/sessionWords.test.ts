@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdirSync, renameSync, writeFileSync } from 'node:fs'
+import { appendFileSync, mkdirSync, renameSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { zstdCompressSync } from 'node:zlib'
@@ -38,7 +38,7 @@ function setup(t: TestContext) {
   }
   const ctx = { reader, now: () => r.clock.t, limits: { perGroup: 10, maxDays: 31 }, assistant: 'Chat', log: { recordRead: () => 1 } }
   const run = (args: Record<string, unknown>, tool = 'search_sessions') => sessionWords(tool, args, ctx, new AbortController().signal)
-  const read = (session_id: string, cursor?: number) => run({ session_id, cursor }, 'read_session')
+  const read = (session_id: string, cursor?: number | string) => run({ session_id, cursor }, 'read_session')
   return { r, add, run, read, capture: () => agent.readOnly(files, Infinity) }
 }
 
@@ -107,7 +107,7 @@ test('newest page first, with earlier pages in order, and secrets masked before 
   assert.doesNotMatch(JSON.stringify(page), /abc123xy|hide-this|hide-that|message 0 /)
   assert.equal((await s.run({ query: 'abc123xy' })).sessions.length, 0)
   let all: string[] = []
-  let cursor: number | undefined
+  let cursor: number | string | undefined
   do {
     const next = await s.read(c.id, cursor)
     all = [...next.sessions[0]!.messages.map(m => m.text), ...all]
@@ -162,9 +162,13 @@ test('find the oldest of 2,000 captured logs without indexing the words', async 
   const start = performance.now()
   let hits = await s.run({ query: 'apricot' })
   let pages = 1
-  while (large && hits.next_cursor) {
-    t.diagnostic('After ' + Math.round(performance.now() - start) + ' ms, checked ' + hits.next_cursor + ' logs')
-    hits = await s.run({ query: 'apricot', cursor: hits.next_cursor })
+  while (hits.next_cursor) {
+    assert.match(hits.note, /incomplete/i)
+    assert.equal(hits.sessions.length, 0)
+    const cursor = hits.next_cursor
+    t.diagnostic('After ' + Math.round(performance.now() - start) + ' ms, continuing search')
+    hits = await s.run({ query: 'apricot', cursor })
+    assert.notEqual(hits.next_cursor, cursor)
     pages++
   }
   t.diagnostic('2,000 logs (' + size + ' bytes), only match last: ' + Math.round(performance.now() - start) + ' ms in ' + pages + ' lookup(s)')
@@ -343,7 +347,7 @@ test('when time runs out, only complete dates count and the next search resumes 
   const page = await s.run(args)
   timer.mock.restore()
   assert.equal(page.sessions.length, 0)
-  assert.equal(page.next_cursor, 1)
+  assert.equal(typeof page.next_cursor, 'string')
   assert.deepEqual(page.coverage, { from: '2031-03-04', to: '2031-03-04', remaining_through: '2031-03-03' })
   assert.match(page.note, /incomplete/i)
   const rest = await s.run({ ...args, cursor: page.next_cursor })
@@ -395,4 +399,42 @@ test('Codex opening prompt can precede the rounded start by less than a second',
     codex.userItem(sec(1) + 720, 'Use gold', ['user.text']), codex.assistant(sec(3), 'OK'), codex.complete(sec(4), 'one', sec(2))], 1)
   await s.capture()
   assert.equal((await s.run({ query: 'gold' })).sessions[0]?.session_id, x.id)
+})
+
+test('a newly active session keeps its place across search pages, even for a late capture', async (t) => {
+  const s = setup(t)
+  const c = claudeCtx()
+  const file = s.add(c.session, [claude.prompt(c, sec(1), 'basket'), claude.assistant(c, sec(2), 'end_turn', { text: 'OK' })])
+  const active = claudeCtx()
+  const open = s.add(active.session, [claude.prompt(active, sec(3), 'open basket')])
+  for (let i = 0; i < 11; i++) {
+    const other = claudeCtx()
+    s.add(other.session, [claude.prompt(other, sec(i + 10), 'basket')])
+  }
+  await s.capture()
+  const first = await s.run({ query: 'basket' })
+  appendFileSync(open, claude.assistant(active, sec(3700), 'end_turn', { text: 'later basket' }) + '\n')
+  appendFileSync(file, claude.prompt(c, sec(500), 'basket changed') + '\n')
+  s.r.clock.t = sec(4000)
+  await s.capture()
+  const second = await s.run({ query: 'basket', cursor: first.next_cursor })
+  assert.equal(second.sessions.find(r => r.session_id === c.session)?.messages[0]?.text, 'basket')
+  assert.equal(second.sessions.find(r => r.session_id === active.session)?.messages[0]?.text, 'open basket')
+  assert.equal(new Set([...first.sessions, ...second.sessions].map(r => r.session_id)).size, 13)
+})
+
+test('missing logs stay disclosed through the last search page', async (t) => {
+  const s = setup(t)
+  const files = Array.from({ length: 14 }, (_, i) => {
+    const c = claudeCtx()
+    return s.add(c.session, [claude.prompt(c, sec(-86400 * i), 'basket')])
+  })
+  await s.capture()
+  renameSync(files[0]!, files[0]! + '.gone')
+  const first = await s.run({ query: 'basket' })
+  assert.ok(first.next_cursor)
+  assert.match(first.note, /unavailable/)
+  const second = await s.run({ query: 'basket', cursor: first.next_cursor })
+  assert.equal(second.next_cursor, undefined)
+  assert.match(second.note, /unavailable/)
 })
