@@ -114,6 +114,17 @@ test('stopping Claude Code ends its process', async () => {
   assert.deepEqual(await askClaude('claude', t, fake(claude(`asked = () => { delta('You'); setInterval(() => {}, 1000) }`))), { state: 'stopped' })
 })
 
+test('a question stopped before it was sent leaves no process behind', async () => {
+  const launched: Launched[] = []
+  const stop = new AbortController()
+  stop.abort()
+  const { t, seen } = turn({ signal: stop.signal })
+  const run = new ClaudeRun('claude', t, fake(claude(''), launched))
+  assert.deepEqual(await run.ask(t), { state: 'stopped' })
+  assert.ok(run.over)
+  assert.equal(seen.sent, 0)
+})
+
 test('Claude Code’s models are the current ones it lists', async () => {
   const model = (value: string, displayName: string, more = {}) => ({ value, displayName, resolvedModel: `m-${displayName}`, supportedEffortLevels: ['low', 'high'], ...more })
   const list = [model('default', 'Big 2'), model('big', 'Big 2'), model('small', 'Small 2', { supportedEffortLevels: undefined }), model('big-1', 'Big 1', { overflow: true })]

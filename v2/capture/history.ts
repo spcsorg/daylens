@@ -13,6 +13,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { cleanAddress } from './address.ts'
 import { cleanTitle, type ObservationRow } from './normalize.ts'
+import { ICON_FILE, readIcons, saveIcons, sitesWithoutIcon } from './siteIcons.ts'
 
 export type Family = 'chromium' | 'firefox'
 
@@ -222,6 +223,7 @@ export interface VisitSink {
   acceptExtension(row: ObservationRow, fromWallMs: number, toWallMs: number): boolean
   meta(key: string): string | null
   setMeta(key: string, value: string | null): void
+  readonly database: Database.Database
 }
 
 export interface BrowserReadState {
@@ -249,6 +251,8 @@ export interface HistoryReaderOptions {
 
 export const FROM_KEY = 'history_from_wall_ms'
 export const STATUS_KEY = 'history_browsers'
+// A site with no icon yet is looked for again after this long.
+const ICON_RETRY_MS = 60 * 60_000
 const cursorKey = (run: string) => `history_cursor:${run}`
 
 export function localDayStart(wallMs: number): number {
@@ -266,6 +270,7 @@ export class HistoryReader {
   private readonly now: () => number
   private readonly log: (msg: string) => void
   private readonly cursors = new Map<string, Cursor>()
+  private readonly iconsSought = new Map<string, number>()
   private timer: ReturnType<typeof setTimeout> | null = null
   private running: Promise<void> | null = null
   private stopped = false
@@ -318,7 +323,8 @@ export class HistoryReader {
 
   async readAll(): Promise<void> {
     const states = new Map<string, BrowserReadState>()
-    for (const p of historyProfiles(this.o.home, this.o.browsers?.())) {
+    const profiles = historyProfiles(this.o.home, this.o.browsers?.())
+    for (const p of profiles) {
       if (this.stopped) return
       const s = states.get(p.browser.app_id) ?? { name: p.browser.name, app_id: p.browser.app_id, state: 'ok' }
       states.set(p.browser.app_id, s)
@@ -336,6 +342,36 @@ export class HistoryReader {
       this.status = status
       this.sink.setMeta(STATUS_KEY, status)
     }
+    try {
+      await this.readSiteIcons(profiles)
+    } catch (err) {
+      this.log(`site icons not saved code=${(err as { code?: unknown })?.code ?? 'unknown'}`)
+    }
+  }
+
+  private async readSiteIcons(profiles: readonly HistoryProfile[]): Promise<void> {
+    const now = this.now()
+    const sites = new Set(sitesWithoutIcon(this.sink.database).filter((s) => now - (this.iconsSought.get(s) ?? -Infinity) >= ICON_RETRY_MS))
+    const icons = new Map<string, Buffer>()
+    for (const p of profiles) {
+      const file = path.join(path.dirname(p.file), ICON_FILE[p.browser.family])
+      if (this.stopped || icons.size === sites.size) break
+      if (!existsSync(file)) continue
+      try {
+        const db = new Database(await snapshot(file, this.o.copyDir))
+        try {
+          for (const [site, image] of readIcons(db, p.browser.family, sites)) if (!icons.has(site)) icons.set(site, image)
+        } finally {
+          db.close()
+        }
+      } catch (err) {
+        this.log(`site icons not read browser=${p.browser.app_id} code=${(err as { code?: unknown })?.code ?? 'unknown'}`)
+      } finally {
+        removeSnapshot(this.o.copyDir)
+      }
+    }
+    if (icons.size > 0) saveIcons(this.sink.database, icons)
+    for (const s of sites) this.iconsSought.set(s, now)
   }
 
   private async readProfile(p: HistoryProfile): Promise<void> {

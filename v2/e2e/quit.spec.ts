@@ -59,7 +59,7 @@ test('what was recorded up to quitting is there when Daylens opens again', async
       await screen(again.window, 'Apps')
       const main = again.window.getByRole('main')
       await shows(main, ['Notion', 'Pricing research'])
-      await expect(main).toContainText(/[2-4]m recorded/)
+      await expect(main.locator('.apps-total')).toHaveText(/^[2-4]m$/)
       await again.window.screenshot({ path: info.outputPath('opened-again.png') })
     } finally {
       await close(again)

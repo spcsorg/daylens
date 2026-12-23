@@ -825,10 +825,13 @@ export class Storage {
       const id = existing?.id ?? Number(this.db.prepare("INSERT INTO hours (start_wall_ms, end_wall_ms, tz, status, sources, observations, updated_wall_ms) VALUES (?, ?, ?, 'facts', ?, ?, ?)").run(start, end, Intl.DateTimeFormat().resolvedOptions().timeZone, JSON.stringify(sources), JSON.stringify(observations), now).lastInsertRowid)
       if (existing) this.db.prepare('UPDATE hours SET sources = ?, observations = ? WHERE id = ?').run(JSON.stringify(sources), JSON.stringify([...new Set([...existing.observations, ...observations])]), id)
       const insert = this.db.prepare('INSERT INTO corrections (hour_id, field, text, created_wall_ms, edit_id, field_edited) VALUES (?, ?, ?, ?, ?, 1)')
+      const given = ([['title', title], ['summary', summary]] as const).flatMap(([field, text]) => (text === undefined ? [] : [{ field, text: text.trim(), was: existing?.[field] ?? '' }]))
+      const changed = given.filter((g) => g.text !== g.was.trim())
+      // Generated text saved just as it was is the person choosing it.
+      const chosen = given.filter((g) => g.text && !existing?.corrected.includes(g.field))
       let edit: number | null = null
-      for (const [field, text] of [['title', title], ['summary', summary]] as const) {
-        if (text === undefined || text.trim() === (existing?.[field] ?? '').trim()) continue
-        const row = insert.run(id, field, text.trim(), now, edit)
+      for (const { field, text } of changed.length > 0 ? changed : chosen) {
+        const row = insert.run(id, field, text, now, edit)
         edit ??= Number(row.lastInsertRowid)
       }
       if (edit === null) throw new Error('bad_correction')

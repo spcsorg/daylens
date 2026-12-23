@@ -124,31 +124,33 @@ jobs:
           npm run app:build
           if xvfb-run -a -s '-screen 0 3200x2000x24' npx playwright test --config e2e/playwright.config.ts --reporter=line > broken.txt 2>&1; then cat broken.txt; exit 1; fi
           cat broken.txt
-          grep -q '3 failed' broken.txt
+          grep -q '4 failed' broken.txt
           grep -q 'the sidebar has four places' broken.txt
           grep -q 'Apps: yesterday' broken.txt
           grep -q 'Apps: last week' broken.txt
+          grep -q 'Apps: Search narrows' broken.txt
           grep -q 'console: a deliberately broken Apps screen' broken.txt
       - name: A screen without its text fails it
         run: |
-          sed -i "s/asleep: 'Your computer was asleep'/asleep: 'Asleep'/" app/renderer/src/screens/today/Today.tsx
-          grep -q "asleep: 'Asleep'" app/renderer/src/screens/today/Today.tsx
+          sed -i 's/className="session-now">Now</className="session-now"></' app/renderer/src/screens/today/SessionDay.tsx
+          grep -q 'className="session-now"><' app/renderer/src/screens/today/SessionDay.tsx
           npm run app:build
           if xvfb-run -a -s '-screen 0 3200x2000x24' npx playwright test --config e2e/playwright.config.ts --reporter=line --grep 'Today: today' > broken.txt 2>&1; then cat broken.txt; exit 1; fi
           cat broken.txt
           grep -q '1 failed' broken.txt
-          grep -q 'Your computer was asleep' broken.txt
           grep -q 'Expected substring' broken.txt
+          grep -qE '^ *- Now$' broken.txt
       - name: A screen whose text is there but hidden fails it
         run: |
-          git checkout -- app/renderer/src/screens/apps/Apps.tsx app/renderer/src/screens/today/Today.tsx
+          git checkout -- app/renderer/src/screens/apps/Apps.tsx app/renderer/src/screens/today/SessionDay.tsx
           echo '.apps-layout { display: none }' >> app/renderer/src/screens/apps/apps.css
           npm run app:build
           if xvfb-run -a -s '-screen 0 3200x2000x24' npx playwright test --config e2e/playwright.config.ts --reporter=line --grep 'Apps:' > broken.txt 2>&1; then cat broken.txt; exit 1; fi
           cat broken.txt
-          grep -q '2 failed' broken.txt
+          grep -q '3 failed' broken.txt
           grep -q 'Apps: yesterday' broken.txt
           grep -q 'Apps: last week' broken.txt
+          grep -q 'Apps: Search narrows' broken.txt
           grep -q 'Expected substring' broken.txt
           if grep -q 'console:' broken.txt; then exit 1; fi
 

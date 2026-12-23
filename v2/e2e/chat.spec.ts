@@ -1,0 +1,134 @@
+// Chat in the real app on the pricing world, with a stand-in for Claude Code: choosing an AI, an answer with its sources,
+// stop and retry, a limit, conversations kept and deleted, and the coding agents beside them.
+import { expect, test } from '@playwright/test'
+import { close, launch, screen, sized, takeErrors, type Daylens } from './daylens.ts'
+import { fakeClaude } from './fakeClaude.ts'
+
+const main = (d: Daylens) => d.window.getByRole('main')
+
+async function chatting(appearance: 'light' | 'dark' = 'light'): Promise<Daylens> {
+  const d = await launch({ appearance }, fakeClaude)
+  await sized(d, { width: 1000, height: 640 })
+  await screen(d.window, 'Chat')
+  await main(d).getByRole('button', { name: 'Use Claude Code' }).click()
+  return d
+}
+
+async function ask(d: Daylens, question: string): Promise<void> {
+  await main(d).getByLabel('Ask anything').fill(question)
+  await main(d).getByRole('button', { name: 'Send', exact: true }).click()
+}
+
+for (const appearance of ['light', 'dark'] as const)
+  test(`a question is answered from the record, with sources, and kept (${appearance})`, async ({}, info) => {
+    const d = await chatting(appearance)
+    const picture = (name: string) => d.window.screenshot({ path: info.outputPath(`${name}-${appearance}.png`), animations: 'disabled' })
+    try {
+      await picture('chat-empty')
+      await main(d).getByRole('button', { name: /Opus 5\.6/ }).click()
+      await expect(d.window.getByRole('dialog', { name: 'Model' }).getByRole('radio', { name: 'Haiku 5.5' })).toBeVisible()
+      await picture('chat-model')
+      await d.window.keyboard.press('Escape')
+      await ask(d, 'What did I do today?')
+      const turn = main(d).locator('.chat-turn')
+      await expect(turn.locator('.chat-answer p')).toHaveText([/^Today was mostly the spring pricing memo\.$/, /^Spring pricing memo: you worked on the draft\W*1\W*$/, /^Harbor Studio invoice: you sent it\W*2\W*$/])
+      const sources = turn.getByRole('list', { name: 'Sources' }).getByRole('listitem')
+      await expect(sources).toHaveText([/Spring pricing memo/, /Invoice 1042/])
+      await picture('chat-answer')
+      await turn.getByRole('button', { name: /^Worked for/ }).click()
+      await expect(turn.getByText('Looked at today')).toBeVisible()
+      // A conversation taller than the window scrolls by itself: the list and the composer stay where they are.
+      for (const n of [2, 3, 4]) {
+        await ask(d, `And again, ${n}: what did I do today?`)
+        await expect(turn).toHaveCount(n)
+        await expect(turn.last().getByRole('button', { name: 'Retry' })).toBeVisible()
+      }
+      await expect(main(d).getByRole('tab', { name: 'Chats' })).toBeInViewport()
+      const field = (await main(d).getByLabel('Ask anything').boundingBox())!
+      expect(field.y).toBeGreaterThan(520)
+
+      // Kept across a restart of the window, and gone when deleted.
+      await d.window.reload()
+      await screen(d.window, 'Chat')
+      const saved = main(d).getByRole('button', { name: 'What did I do today?', exact: true })
+      await saved.click()
+      await expect(turn).toHaveCount(4)
+      await expect(turn.first().locator('.chat-answer')).toContainText('Today was mostly the spring pricing memo.')
+      await main(d).getByRole('button', { name: 'Delete What did I do today?' }).click()
+      await main(d).getByRole('button', { name: 'Delete', exact: true }).click()
+      await expect(saved).toHaveCount(0)
+      await expect(main(d).getByRole('heading', { name: 'What do you want to know?' })).toBeVisible()
+      expect(takeErrors(d)).toEqual([])
+    } finally {
+      await close(d)
+    }
+  })
+
+test('an answer can be stopped and asked again, and a limit says when it resets', async ({}, info) => {
+  const d = await chatting()
+  try {
+    await ask(d, 'Tell me slowly')
+    await expect(main(d).locator('.chat-answer')).toHaveText('You worked on the spring')
+    await main(d).getByRole('button', { name: 'Stop', exact: true }).click()
+    await expect(main(d).getByText(/^Stopped after \d+s$/)).toBeVisible()
+    await expect(main(d).locator('.chat-answer')).toHaveText('You worked on the spring')
+    await main(d).getByRole('button', { name: 'Retry', exact: true }).click()
+    await main(d).getByRole('button', { name: 'Stop', exact: true }).click()
+    await expect(main(d).locator('.chat-turn')).toHaveCount(1)
+    await main(d).getByRole('button', { name: 'New chat', exact: true }).click()
+    await ask(d, 'Am I at my limit?')
+    await expect(main(d).getByRole('alert')).toContainText(/Claude Code is at its limit until 6:3\d PM/)
+    await d.window.screenshot({ path: info.outputPath('chat-limit.png'), animations: 'disabled' })
+    expect(takeErrors(d)).toEqual([])
+  } finally {
+    await close(d)
+  }
+})
+
+test('No AI in Settings turns Chat off, for someone who had only chosen an AI in Chat', async ({}, info) => {
+  const d = await chatting()
+  try {
+    await ask(d, 'What did I do today?')
+    await expect(main(d).getByRole('button', { name: 'Retry', exact: true })).toBeVisible()
+    await screen(d.window, 'Settings')
+    await main(d).getByRole('tab', { name: 'AI', exact: true }).click()
+    const off = main(d).getByRole('radio', { name: 'No AI', exact: true })
+    await expect(off).not.toBeChecked()
+    await off.click()
+    await expect(off).toBeChecked()
+    // Saved once the choices settle, and only then does Chat go quiet.
+    await expect(async () => {
+      await screen(d.window, 'Today')
+      await screen(d.window, 'Chat')
+      await main(d).getByRole('button', { name: 'New chat', exact: true }).click()
+      await expect(main(d).getByRole('heading', { name: 'AI is off in Settings' })).toBeVisible({ timeout: 2000 })
+    }).toPass()
+    await expect(main(d).getByLabel('Ask anything')).toHaveCount(0)
+    await d.window.screenshot({ path: info.outputPath('chat-off.png'), animations: 'disabled' })
+    expect(takeErrors(d)).toEqual([])
+  } finally {
+    await close(d)
+  }
+})
+
+test('Agents lists the sessions that need the person first, with their commits and a pickup note', async ({}, info) => {
+  const d = await launch()
+  try {
+    await sized(d, { width: 1000, height: 640 })
+    await screen(d.window, 'Chat')
+    await main(d).getByRole('tab', { name: /^Agents/ }).click()
+    await expect(main(d).getByRole('region', { name: 'Needs you' }).getByRole('button')).toHaveText([/^Usage meter roundingLimit resets at 6:40 PM$/, /^Pricing tiers copyWaiting since 5:22 PM$/, /^Checkout testsQuiet since 4:45 PM$/])
+    await expect(main(d).getByRole('region', { name: 'Working' }).getByRole('button')).toHaveText([/^Annual discountActive now$/])
+    await expect(main(d).getByRole('region', { name: 'Finished' }).getByRole('button')).toHaveText([/^larkspur-webFinished at 11:50 AM$/])
+    await expect(main(d).getByRole('heading', { level: 1 })).toHaveText('Usage meter rounding')
+    await expect(main(d).getByRole('list', { name: 'Commits' }).getByRole('listitem')).toHaveText([/^Test rounding at each tier boundary3 PM$/, /^Round usage meter totals to the cent2:20 PM$/])
+    await d.window.screenshot({ path: info.outputPath('chat-agents.png'), animations: 'disabled' })
+    await d.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.focus())
+    await main(d).getByRole('button', { name: 'Copy pickup note' }).click()
+    // Windows keeps text on the clipboard with CRLF line ends.
+    await expect.poll(async () => (await d.app.evaluate(({ clipboard }) => clipboard.readText())).replaceAll('\r\n', '\n')).toMatch(/^Claude Code session 0b6f2c1e[\s\S]*\nCommits made during the session:\n- Test rounding[\s\S]*\nclaude --resume 0b6f2c1e-4a7d-4e59-9c3a-5d18e7f0a241$/)
+    expect(takeErrors(d)).toEqual([])
+  } finally {
+    await close(d)
+  }
+})

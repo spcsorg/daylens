@@ -23,7 +23,8 @@ export type ProviderStatus = { installed: boolean; signedIn: boolean; plan: stri
 export type ProviderProblem = 'signed_out' | 'not_installed' | 'not_isolated'
 // keyError: why a saved key couldn't be read. signingIn: the sign-ins still running, so Settings can show one again.
 export type AiProviders = Record<Subscription, ProviderStatus> & {
-  selected: AiProvider
+  // Null until the person chooses, so No AI never looks chosen while Chat can still send, and can always be chosen.
+  selected: AiProvider | null
   active: AiProvider
   saved: boolean
   keyError: string | null

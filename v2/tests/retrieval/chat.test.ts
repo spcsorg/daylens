@@ -5,6 +5,7 @@ import { setImmediate as tick } from 'node:timers/promises'
 import type { ChatEvent, Exchange, Pick } from '../../app/shared/chat.ts'
 import { DB_FILE } from '../../capture/store.ts'
 import { AssistantStore } from '../../retrieval/assistantStore.ts'
+import { Sources } from '../../retrieval/chatSources.ts'
 import { openings } from '../../retrieval/chatOpening.ts'
 import { Chats, type Outcome, type Turn } from '../../retrieval/chat.ts'
 import { Reader } from '../../retrieval/reader.ts'
@@ -83,6 +84,20 @@ test('an answer streams with its lookups, cites what it read and is kept', async
   await s.close()
 })
 
+test('a source is titled without its site’s name on the end, however it was looked up', () => {
+  const sources = new Sources(() => null)
+  const found = { title: 'Orders – Google Sheets', app: 'Google Chrome', url: 'https://docs.google.com/spreadsheets/d/orders', last_seen: '2026-10-16T09:00:00-05:00' }
+  for (const item of [found, { ...found, kind: 'page', url: 'https://docs.google.com/spreadsheets/d/more' }]) {
+    const { cite } = sources.mark(item) as { cite: string }
+    const [source] = sources.render(`Here [${cite}].`, true).cited
+    assert.ok(source?.kind === 'page')
+    assert.equal(source.title, 'Orders')
+  }
+  // A window's file is found by the title it was recorded under.
+  const { cite } = sources.mark({ title: 'Orders.xlsx - Example Editor', app: 'Example Editor', kind: 'window', last_seen: found.last_seen }) as { cite: string }
+  assert.equal((sources.render(`[${cite}]`, true).cited[0] as { title: string }).title, 'Orders.xlsx - Example Editor')
+})
+
 test('what any answer would start with is looked up before the question goes out, and nothing more', () => {
   const now = Date.parse('2026-10-16T15:00:00-05:00') // a Friday
   const asks = (q: string) => openings(q, now).map((o) => [o.tool, ...Object.values(o.args)])
@@ -143,6 +158,18 @@ test('an answer asked again the moment it lands can still be stopped', async () 
   assert.throws(() => s.chats.ask(chat_id, 'Second', CLAUDE), /still being answered/)
   s.chats.stop(id)
   assert.equal((await s.done(id)).state, 'stopped')
+  await s.close()
+})
+
+test('an answer that can’t be saved says it failed, then and when opened again', async () => {
+  const s = setup()
+  s.answers(() => {
+    s.store.db.exec('CREATE TEMP TRIGGER full BEFORE UPDATE ON chat_exchanges BEGIN SELECT RAISE(ABORT, \'disk full\'); END')
+    return said('One.')
+  })
+  const x = await s.ask('What?')
+  assert.equal(x.state, 'failed')
+  assert.equal(s.chats.read(x.chat_id)[0]!.state, 'failed')
   await s.close()
 })
 
@@ -225,6 +252,21 @@ test('a limit, a sign-out and a failure each say so and keep the question', asyn
   await s.close()
 })
 
+test('No AI chosen while an answer is worked out ends its lookups, and before it goes out keeps it here', async () => {
+  const s = setup()
+  let after = ''
+  s.answers((t) => {
+    s.setOff()
+    after = t.lookup('get_day', { date: DATE })
+    return new Promise((resolve) => t.signal.addEventListener('abort', () => resolve({ state: 'stopped' })))
+  })
+  s.chats.ask(null, 'What did I do?', CLAUDE)
+  while (!after) await tick()
+  assert.match(after, /Stop here/)
+  assert.throws(() => s.turns.at(-1)!.sending())
+  await s.close()
+})
+
 test('with No AI chosen nothing is sent', async () => {
   const s = setup()
   s.setOff()
@@ -244,7 +286,8 @@ test('a deleted conversation is gone from the disk, and one still being answered
   s.chats.delete(x.chat_id)
   await s.chats.settled()
   assert.deepEqual(s.chats.read(x.chat_id), [])
-  assert.equal(s.events.filter((e) => e.e === 'chat_done').length, 1)
+  // Whoever waited hears it is over, and gets nothing of it.
+  assert.deepEqual([(await s.done(x.id)).state, (await s.done(x.id)).answer], ['stopped', null])
   s.chats.delete(kept.chat_id)
   assert.deepEqual(s.chats.list(), [])
   assert.deepEqual(s.r.q('SELECT * FROM chat_exchanges'), [])

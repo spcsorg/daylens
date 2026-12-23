@@ -1,5 +1,5 @@
-// The V4 rows that show the record: an hour, a week block, an app, a search result, a window or page.
-import { useRef, useState, type ReactNode } from 'react'
+// The rows that show the record: a week block, an app, a search result, a window or page.
+import { useState, type ReactNode } from 'react'
 import type { AppTime, DeleteWhat, Source } from '../../../shared/types.ts'
 import { act } from '../lib/api.ts'
 import { Fade } from './Fade.tsx'
@@ -9,66 +9,23 @@ import { Button, Checkbox, IconButton } from './controls.tsx'
 import { Dialog, Popover, useToast } from './overlays.tsx'
 import { errorText } from './status.tsx'
 
-export function AppIcon({ id, name, size = 20 }: { id: string | null; name?: string; size?: number }) {
-  const [failed, setFailed] = useState(false)
-  if (!id || failed)
+function Tile({ src, name, size }: { src: string | null; name: string | null; size: number }) {
+  const [failed, setFailed] = useState<string | null>(null)
+  if (!src || failed === src)
     return (
       <span className="app-icon blank" aria-hidden="true" style={{ width: size, height: size, fontSize: Math.round(size * 0.56) }}>
-        {monogram(name ?? id)}
+        {monogram(name)}
       </span>
     )
-  return <img className="app-icon" width={size} height={size} src={`daylens-icon://app/${encodeURIComponent(id)}`} alt="" onError={() => setFailed(true)} />
+  return <img className="app-icon" width={size} height={size} src={src} alt="" onError={() => setFailed(src)} />
 }
 
-/** Text that writes itself in when it changes after it first appeared, as when an hour goes from facts to written. */
-function Written({ text }: { text: string }) {
-  const first = useRef(text)
-  if (text === first.current) return text
-  return (
-    <span className="write" key={text}>
-      <span className="write-text">{text}</span>
-    </span>
-  )
+export function AppIcon({ id, name, size = 20 }: { id: string | null; name?: string; size?: number }) {
+  return <Tile src={id && `daylens-icon://app/${encodeURIComponent(id)}`} name={name ?? id} size={size} />
 }
 
-export type HourKind = 'written' | 'facts' | 'current' | 'gap' | 'filled'
-
-/** One hour of the day: its time, a title, a line under it and the apps it was spent in. A gap is one quiet line, and
- * `time` names the range when it covers several hours. An hour from browser history shows its browser in its note. */
-export function Hour({ start, time, kind, current, title, summary, apps = [], note, open, onToggle }: { start: number; time?: string; kind: HourKind; current?: boolean; title: string; summary?: string | null; apps?: AppTime[]; note?: string | null; open?: boolean; onToggle?: () => void }) {
-  if (kind === 'gap')
-    return (
-      <div className="hour gap" data-hour={start}>
-        <span className="hour-time">{time ?? hourLabel(start)}</span>
-        <span className="hour-title">{title}</span>
-      </div>
-    )
-  return (
-    <button type="button" className={`hour ${kind}`} data-hour={start} data-current={current} aria-expanded={open} onClick={onToggle}>
-      <span className="hour-time">{hourLabel(start)}</span>
-      <span className="hour-body">
-        <span className="hour-title">
-          <Written text={title} />
-        </span>
-        {summary && <span className="hour-summary">{summary}</span>}
-        {apps.length > 0 && kind !== 'filled' && (
-          <span className="hour-apps">
-            {apps.map((a) => (
-              <span key={a.id} title={`${a.name} · ${duration(a.ms)}`}>
-                <AppIcon id={a.id} name={a.name} size={16} />
-              </span>
-            ))}
-          </span>
-        )}
-        {note && (
-          <span className="hour-note">
-            {kind === 'filled' && apps.map((a) => <AppIcon key={a.id} id={a.id} size={14} />)}
-            {note}
-          </span>
-        )}
-      </span>
-    </button>
-  )
+export function SiteIcon({ site, size = 20 }: { site: string; size?: number }) {
+  return <Tile src={`daylens-icon://site/${encodeURIComponent(site)}`} name={site} size={size} />
 }
 
 /** An hour in the week grid. Enterprise also gives its length, under the title, and draws a call in its own tint. */
@@ -81,21 +38,16 @@ export function WeekBlock({ title, length, call, current, start, open, onClick }
   )
 }
 
-/** An app and its time; `share` (0 to 1) draws its part of the whole as a bar under the name, labeled by `detail`. */
-export function AppRow({ app, detail, share, selected, onClick }: { app: AppTime; detail?: string; share?: number; selected?: boolean; onClick: () => void }) {
+/** An app and its time, over a bar of its `share` (0 to 1) of the whole. */
+export function AppRow({ app, share, selected, onClick }: { app: AppTime; share: number; selected: boolean; onClick: () => void }) {
   return (
     <button type="button" className="app-row" aria-current={selected} onClick={onClick}>
-      <AppIcon id={app.id} name={app.name} size={24} />
-      <span className="app-row-text">
-        <span className="app-row-name">{app.name}</span>
-        {share !== undefined && (
-          <span className="app-row-share">
-            <span style={{ width: `${Math.max(2, share * 100)}%` }} />
-          </span>
-        )}
-        {detail && <span className="app-row-detail">{detail}</span>}
-      </span>
+      <AppIcon id={app.id} name={app.name} size={28} />
+      <span className="app-row-name">{app.name}</span>
       <span className="app-row-ms">{duration(app.ms)}</span>
+      <span className="app-row-share">
+        <span style={{ width: `${share * 100}%` }} />
+      </span>
     </button>
   )
 }
@@ -165,8 +117,9 @@ export async function openThing(t: { url: string | null; app_id: string; app_nam
   return null
 }
 
-/** A window or page: opens the thing itself; its menu keeps it out or removes it from the day. */
-export function SourceRow({ s, date, sub, range }: { s: Source; date: string; sub?: string; range?: { from: number; to: number; when: string } }) {
+/** A window or page: opens the thing itself; its menu keeps it out or removes it from the day.
+ *  `line` puts where it was beside the title instead of under it, as in an open session. */
+export function SourceRow({ s, date, icon, title = s.title, where, line, range }: { s: Source; date: string; icon?: ReactNode; title?: string; where?: string | null; line?: boolean; range?: { from: number; to: number; when: string } }) {
   const [menu, setMenu] = useState(false)
   const [remove, setRemove] = useState<RemoveTarget | null>(null)
   const toast = useToast()
@@ -189,14 +142,14 @@ export function SourceRow({ s, date, sub, range }: { s: Source; date: string; su
     const r = await act({ a: 'exclude', rule: { match: never.match, value: never.value, label: never.label } })
     toast(r.ok ? { text: `Daylens won’t record ${isPage ? s.site : s.app.name} from now on.` } : { text: errorText(r.error), error: true })
   }
-  const where = sub ?? (s.kind === 'visit' ? `Opened in ${s.app.name} · ${clock(s.first_ms)}` : `${isPage ? s.site : s.app.name} · ${span(s.first_ms, s.last_ms)}`)
+  const place = where !== undefined ? where : s.kind === 'visit' ? `Opened in ${s.app.name} · ${clock(s.first_ms)}` : `${isPage ? s.site : s.app.name} · ${span(s.first_ms, s.last_ms)}`
   return (
     <div className={`source-row${menu ? ' menu-open' : ''}`}>
       <button type="button" className="source-main" onClick={() => void open()}>
-        <AppIcon id={s.app.id} name={s.app.name} size={18} />
-        <span className="source-text">
-          <span className="source-title">{s.title}</span>
-          <span className="source-where">{where}</span>
+        {icon ?? <AppIcon id={s.app.id} name={s.app.name} size={18} />}
+        <span className={line ? 'source-text line' : 'source-text'}>
+          <span className="source-title">{title}</span>
+          {place && <span className="source-where">{place}</span>}
         </span>
         {s.ms > 0 && <span className="source-ms">{duration(s.ms)}</span>}
       </button>

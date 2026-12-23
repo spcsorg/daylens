@@ -27,6 +27,7 @@ export class ChatHost {
   private claudeSpare: ClaudeRun | null = null
   private readonly reader: Reader
   private asking = 0
+  private closed = false
   private cooling: NodeJS.Timeout | undefined
 
   constructor(reader: Reader, file: string, off: () => boolean, emit: (e: ReaderEvent) => void) {
@@ -37,10 +38,19 @@ export class ChatHost {
   }
 
   close(): void {
+    this.closed = true
     clearTimeout(this.cooling)
     this.chats.close()
     this.cool()
     this.store.close()
+  }
+
+  /** No AI was just chosen: what is being answered stops, and nothing is kept ready. */
+  turnedOff(): void {
+    this.chats.close()
+    this.claudeSpare?.stop()
+    this.claudeSpare = null
+    this.closeCodex()
   }
 
   async handle(q: ChatQuery): Promise<ChatResults[ChatQuery['q']]> {
@@ -73,6 +83,10 @@ export class ChatHost {
   private cool(): void {
     this.claudeSpare?.stop()
     this.claudeSpare = null
+    if (this.asking === 0 || this.closed) this.closeCodex()
+  }
+
+  private closeCodex(): void {
     this.server?.close()
     this.server = this.codex = null
   }
@@ -82,23 +96,39 @@ export class ChatHost {
     if (this.asking === 0) this.cooling = setTimeout(() => this.cool(), WARM_MS)
   }
 
-  private async warm({ harness: id, model, effort }: Pick): Promise<void> {
-    if (this.off()) return
+  private async warm(pick: Pick): Promise<void> {
+    this.chats.checkPick(pick)
+    if (this.off()) return this.cool()
+    const { harness: id, model, effort } = pick
     const setup = { system: CHAT_PROMPT, model, effort, tools: READ_TOOLS }
     const command = await findCli(id)
-    if (!command) return
+    if (!command || this.closed) return
+    this.rest()
+    // Only the one picked waits; the other goes unless it is answering.
     if (id === 'claude') {
+      if (this.asking === 0) this.closeCodex()
       if (this.claudeSpare?.fits(setup)) return
       this.claudeSpare?.stop()
       this.claudeSpare = new ClaudeRun(command, setup)
-    } else await (await this.codexFor(command)).warm(setup)
-    this.rest()
+    } else {
+      this.claudeSpare?.stop()
+      this.claudeSpare = null
+      const server = await this.codexFor(command)
+      await server.warm(setup)
+      if (this.closed) server.close()
+    }
   }
 
   private codexFor(command: string): Promise<CodexChat> {
-    this.codex ??= codexModels(command).then((models) => (this.server = new CodexChat(command, models)))
-    this.codex.catch(() => { this.codex = null })
-    return this.codex
+    if (this.codex) return this.codex
+    const starting: Promise<CodexChat> = codexModels(command).then((models) => {
+      // Let go of while its models were being read: nobody would close it later.
+      if (this.codex !== starting) throw new Error('Codex is no longer wanted')
+      return (this.server = new CodexChat(command, models))
+    })
+    this.codex = starting
+    starting.catch(() => { if (this.codex === starting) this.codex = null })
+    return starting
   }
 
   private async during(run: () => Promise<Outcome>): Promise<Outcome> {

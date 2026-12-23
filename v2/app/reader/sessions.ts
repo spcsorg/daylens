@@ -1,0 +1,401 @@
+// Sessions: a day's record cut where the person stopped or turned to other work, not at the clock's hours.
+import type { Place, SessionDay, SessionDetail, SessionItem, SessionsQuery, SessionView, WeekSessions, Work } from '../shared/sessions.ts'
+import type { Source } from '../shared/types.ts'
+import { HOUR_MS, dateOf, startOf, type Handlers, type Reader, type Span } from './queries.ts'
+import { KINDS, kindOfWork, projectTitle, Projects, type Kind } from './work.ts'
+
+const MIN = 60_000
+// Nothing in front for this long ends a session; the same work picked up again within twice as long carries it on.
+const BREAK_MS = 15 * MIN
+// Work on something else shorter than this stays inside the session around it, twice as long when it was on no project
+// and the same work goes on after it.
+const TURN_MS = 15 * MIN
+// Time in passing: too short to be a session of its own, though it still counts in the day's total.
+const PASSING_MS = 2 * MIN
+const VISITS_APART_MS = 30 * MIN
+const VISITED_MS = 5 * MIN
+
+/** A span with the work it belongs to: `p:` a project, `k:` a kind of work. */
+interface Piece extends Span {
+  kind: Kind
+  project: string | null
+}
+
+interface Stretch {
+  project: string | null
+  pieces: Piece[]
+  ms: number
+}
+
+interface Hour {
+  title: string | null
+  summary: string | null
+  detail: string | null
+  edited: boolean
+  // The summary is the person's own.
+  noted: boolean
+}
+
+const active = (xs: readonly Span[]) => xs.reduce((n, x) => n + x.e - x.s, 0)
+const stretch = (project: string | null, pieces: Piece[]): Stretch => ({ project, pieces, ms: active(pieces) })
+function add(s: Stretch, pieces: readonly Piece[]): void {
+  s.pieces.push(...pieces)
+  s.ms += active(pieces)
+}
+const startsAt = (s: Stretch) => s.pieces[0]!.s
+const endsAt = (s: Stretch) => s.pieces.reduce((e, x) => Math.max(e, x.e), 0)
+
+const STAND_ALONE = new Set<Kind>(['messages', 'media', 'meetings', 'other'])
+// Where a prompt to a coding agent is typed, so the time around it is that project's.
+const PROMPTED = new Set<Kind>(['ai', 'code', 'other'])
+
+function pieces(spans: readonly Span[], projects: Projects, hours: ReadonlyMap<number, Hour | null>): Piece[] {
+  const byHour = new Map([...hours].map(([h, w]) => [h, w ? projects.named(`${w.title ?? ''}. ${w.summary ?? ''}`) : null]))
+  return [...spans]
+    .sort((a, b) => a.s - b.s)
+    .map((x) => {
+      const kind = kindOfWork(x)
+      const said = projects.of(x) ?? (PROMPTED.has(kind) ? projects.prompted(x.s, x.e, 10 * MIN) : null)
+      const h = new Date(x.s).setMinutes(0, 0, 0)
+      return { ...x, kind, project: said ?? (STAND_ALONE.has(kind) ? null : (byHour.get(h) ?? null)) }
+    })
+}
+
+function runs(all: readonly Piece[]): Piece[][] {
+  const out: Piece[][] = []
+  let end = Number.NEGATIVE_INFINITY
+  for (const x of all) {
+    if (x.s - end >= BREAK_MS) out.push([])
+    out.at(-1)!.push(x)
+    end = Math.max(end, x.e)
+  }
+  return out
+}
+
+/** A run cut where its project changes for a while; anything shorter belongs to the work around it. */
+function stretches(run: readonly Piece[]): Stretch[] {
+  let out: Stretch[] = []
+  for (const x of run) {
+    const last = out.at(-1)
+    if (last && last.project === x.project) add(last, [x])
+    else out.push(stretch(x.project, [x]))
+  }
+  for (;;) {
+    let i = -1
+    const short = (s: Stretch, j: number) => s.ms < TURN_MS || (s.project === null && s.ms < 2 * TURN_MS && j > 0 && out[j - 1]!.project === out[j + 1]?.project)
+    for (const [j, s] of out.entries()) if (short(s, j) && (i < 0 || s.ms < out[i]!.ms)) i = j
+    if (i < 0 || out.length === 1) return out
+    const [before, after] = [out[i - 1], out[i + 1]]
+    // Into its longer neighbour, but time with a project goes to other time with one first.
+    const into = !before ? after! : !after ? before : (before.project !== null) !== (after.project !== null) ? (before.project !== null ? before : after) : before.ms >= after.ms ? before : after
+    if (into.project === null && out[i]!.project !== null && out[i]!.ms > into.ms) into.project = out[i]!.project
+    add(into, out[i]!.pieces)
+    into.pieces.sort((a, b) => a.s - b.s)
+    out.splice(i, 1)
+    const joined: Stretch[] = []
+    for (const s of out) {
+      const last = joined.at(-1)
+      if (last && last.project === s.project) add(last, s.pieces)
+      else joined.push(s)
+    }
+    out = joined
+  }
+}
+
+const thing = (x: Span) => x.site ?? x.app_id
+
+function shares(xs: readonly Piece[]): Map<string, number> {
+  const total = active(xs)
+  const out = new Map<string, number>()
+  for (const x of xs) out.set(thing(x), (out.get(thing(x)) ?? 0) + (x.e - x.s) / total)
+  return out
+}
+
+/** Time no project explains, cut near an hour's edge when what was open before it and after it hardly overlap. */
+function byTopic(s: Stretch): Stretch[] {
+  if (s.project !== null || s.ms < 2 * TURN_MS) return [s]
+  const from = new Date(startsAt(s)).setMinutes(0, 0, 0)
+  const cuts: number[] = []
+  for (let edge = from + HOUR_MS; edge < endsAt(s); edge += HOUR_MS) {
+    const lo = cuts.at(-1) ?? startsAt(s)
+    const before = s.pieces.filter((x) => x.s >= Math.max(lo, edge - HOUR_MS) && x.s < edge)
+    const after = s.pieces.filter((x) => x.s >= edge && x.s < edge + HOUR_MS)
+    if (active(before) < TURN_MS || active(after) < TURN_MS) continue
+    const [a, b] = [shares(before), shares(after)]
+    let common = 0
+    for (const [k, v] of a) common += Math.min(v, b.get(k) ?? 0)
+    if (common >= 0.3) continue
+    // The moment the first work gives way to the second, which is rarely on the hour.
+    let [best, at, sum] = [Number.NEGATIVE_INFINITY, edge, 0]
+    for (const x of s.pieces) {
+      if (x.s < Math.max(lo + TURN_MS, edge - 30 * MIN) || x.s > edge + 30 * MIN) continue
+      if (sum > best) [best, at] = [sum, x.s]
+      sum += ((a.get(thing(x)) ?? 0) - (b.get(thing(x)) ?? 0)) * (x.e - x.s)
+    }
+    cuts.push(at)
+  }
+  const ends = [...cuts, Number.POSITIVE_INFINITY]
+  return ends.map((end, i) => stretch(null, s.pieces.filter((x) => x.s < end && x.s >= (ends[i - 1] ?? 0)))).filter((t) => t.pieces.length > 0)
+}
+
+const isNow = (s: Stretch, now: number) => now - endsAt(s) < 5 * MIN
+
+function cut(all: readonly Piece[], now: number): Stretch[] {
+  const out: Stretch[] = []
+  for (const run of runs(all)) {
+    for (const s of stretches(run).flatMap(byTopic)) {
+      const last = out.at(-1)
+      const gap = last ? startsAt(s) - endsAt(last) : 0
+      // Back at the same project after a short break, or a moment's use beside a longer session.
+      if (last && ((gap < 2 * BREAK_MS && s.project !== null && s.project === last.project) || (gap < BREAK_MS && Math.min(s.ms, last.ms) < TURN_MS / 3))) {
+        if (s.ms > last.ms) last.project = s.project
+        add(last, s.pieces)
+      } else out.push(s)
+    }
+  }
+  const long = out.filter((s) => s.ms >= PASSING_MS || isNow(s, now))
+  // The first minutes of someone's first day are all there is to show.
+  return long.length > 0 ? long : out
+}
+
+/** What each of a session's pieces was for. Reading and looking things up belong to the project around them. */
+function belongs(s: Stretch, x: Piece): { key: string; project: string | null; kind: Kind } {
+  const project = x.project ?? (STAND_ALONE.has(x.kind) ? null : s.project)
+  return project !== null ? { key: `p:${project}`, project, kind: x.kind } : { key: `k:${x.kind}`, project: null, kind: x.kind }
+}
+
+type Group = Omit<Work, 'color'> & { project: string | null; kind: Kind }
+
+function groupsOf(s: Stretch): Group[] {
+  const by = new Map<string, Group>()
+  for (const x of s.pieces) {
+    const { key, project, kind } = belongs(s, x)
+    const g = by.get(key)
+    if (g) g.ms += x.e - x.s
+    else by.set(key, { key, name: project !== null ? projectTitle(project) : KINDS[kind].name, ms: x.e - x.s, project, kind })
+  }
+  return [...by.values()].sort((a, b) => b.ms - a.ms)
+}
+
+/** Colours for one screen: each keeps its own, unless something with more time has it already. */
+function painter(groups: readonly Group[], projects: Projects): (g: Group) => Work {
+  const total = new Map<string, Group>()
+  for (const g of groups) {
+    const t = total.get(g.key)
+    if (t) t.ms += g.ms
+    else total.set(g.key, { ...g })
+  }
+  const colors = new Map<string, number>()
+  const used = new Set<number>()
+  for (const g of [...total.values()].sort((a, b) => b.ms - a.ms)) {
+    const own = g.project !== null ? projects.color(g.project) : KINDS[g.kind].color
+    const free = [1, 2, 3, 4, 5, 6].find((c) => !used.has(c))
+    const color = own === 0 ? 0 : !used.has(own) ? own : (free ?? (g.project !== null ? own : 0))
+    if (color) used.add(color)
+    colors.set(g.key, color)
+  }
+  return ({ key, name, ms }) => ({ key, name, ms, color: colors.get(key) ?? 0 })
+}
+
+const SITE_BRANDS = /^google (docs|sheets|slides|drive|search|calendar)$|^notion$|^figma$|^github$|^gmail$|^youtube$/i
+
+/** A window or page title without the app's or site's own name on the end, or the unread count at the front. */
+export function label(x: { title: string | null; site: string | null; app_name: string }): string {
+  let title = (x.title ?? '').replace(/^\(\d+\+?\)\s*/, '').trim()
+  const host = x.site?.split('.').at(-2)?.toLowerCase()
+  for (let i = 0; i < 2; i++) {
+    const m = /^(.+\S)\s+[–—|·-]\s+([^–—|·]+)$/.exec(title)
+    if (!m) break
+    const tail = m[2]!.trim()
+    if (tail.toLowerCase() !== x.app_name.toLowerCase() && !SITE_BRANDS.test(tail) && tail.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '') !== host) break
+    title = m[1]!
+  }
+  return title || x.site || x.app_name
+}
+
+/** What to call a session none of whose hours has words yet: the page or window it was mostly spent in. */
+function plainTitle(s: Stretch, groups: readonly Group[]): string {
+  const by = new Map<string, number>()
+  for (const x of s.pieces) {
+    if (!x.title || x.kind === 'code' || x.kind === 'other' || x.title === x.app_name) continue
+    const name = label(x)
+    by.set(name, (by.get(name) ?? 0) + x.e - x.s)
+  }
+  const top = [...by].sort((a, b) => b[1] - a[1])[0]
+  if (top && top[1] >= s.ms / 4) return top[0]
+  if (groups[0]!.project !== null) return groups[0]!.name
+  return [...new Set(placesOf(s).map((p) => p.site ?? p.app.name))].slice(0, 2).join(' and ')
+}
+
+function placesOf(s: Stretch): Place[] {
+  const by = new Map<string, { place: Place; ms: number }>()
+  for (const x of s.pieces) {
+    const p = by.get(thing(x))
+    if (p) p.ms += x.e - x.s
+    else by.set(thing(x), { place: { app: { id: x.app_id, name: x.app_name }, site: x.site }, ms: x.e - x.s })
+  }
+  return [...by.values()]
+    .sort((a, b) => b.ms - a.ms)
+    .filter((p, i) => i === 0 || p.ms >= MIN)
+    .slice(0, 4)
+    .map((p) => p.place)
+}
+
+const overlap = (a: number, b: number, c: number, d: number) => Math.max(0, Math.min(b, d) - Math.max(a, c))
+const inHour = (s: Stretch, h: number) => s.pieces.reduce((n, x) => n + overlap(x.s, x.e, h, h + HOUR_MS), 0)
+
+interface Built {
+  date: string
+  total_ms: number
+  stretches: Stretch[]
+  hours: ReadonlyMap<number, Hour | null>
+  // Pages opened while Daylens wasn't recording: no time, only when.
+  history: Stretch[]
+}
+
+function build(r: Reader, from: number, to: number, projects: Projects): Built {
+  const spans = r.spans(from, to)
+  const visits = r.visits(from, to)
+  const hours = r.writtenHours(from, to, spans, visits)
+  const found = cut(pieces(spans, projects, hours), r.now())
+  const opened: Stretch[] = []
+  for (const x of pieces(visits.map((v) => ({ ...v, s: v.t, e: v.t })), projects, hours)) {
+    if (found.some((s) => x.s >= startsAt(s) - BREAK_MS && x.s <= endsAt(s) + BREAK_MS)) continue
+    const last = opened.at(-1)
+    if (last && x.s - endsAt(last) < VISITS_APART_MS && !found.some((s) => startsAt(s) > endsAt(last) && startsAt(s) < x.s)) add(last, [x])
+    else opened.push(stretch(null, [x]))
+  }
+  // A lone page is not a session, unless it is all the day has.
+  const long = opened.filter((s) => endsAt(s) - startsAt(s) >= VISITED_MS)
+  return { date: dateOf(from), total_ms: active(spans), stretches: found, hours, history: found.length + long.length > 0 ? long : opened }
+}
+
+/** The words for a session, from the hours mostly spent in it: the person's own first, then the hour it filled most.
+ *  With none written, an edit goes to that hour. */
+function wordsFor(s: Stretch, b: Built): { hour_ms: number | null; title: string | null; summary: string | null; edited: boolean } {
+  const most: { h: number; ms: number }[] = []
+  for (let h = new Date(startsAt(s)).setMinutes(0, 0, 0); h < endsAt(s); h += HOUR_MS) {
+    const ms = inHour(s, h)
+    if (ms > 0 && !b.stretches.some((o) => o !== s && inHour(o, h) > ms)) most.push({ h, ms })
+  }
+  most.sort((x, y) => y.ms - x.ms)
+  const own = most.flatMap(({ h, ms }) => (b.hours.get(h)?.title ? [{ h, w: b.hours.get(h)!, ms }] : []))
+  if (own.length === 0) return { hour_ms: most[0]?.h ?? null, title: null, summary: null, edited: false }
+  const lead = [...own].sort((x, y) => Number(y.w.edited) - Number(x.w.edited) || y.ms - x.ms)[0]!
+  const told = lead.w.noted ? [lead] : [lead, ...own.filter((x) => x !== lead && x.w.title !== lead.w.title).sort((x, y) => y.ms - x.ms).slice(0, 1)].sort((x, y) => x.h - y.h)
+  return { hour_ms: lead.h, title: lead.w.title, summary: told.map((x) => x.w.summary).filter(Boolean).join(' ') || null, edited: lead.w.edited }
+}
+
+/** What most of the pages opened were for. */
+function visited(s: Stretch): Group {
+  const by = new Map<string, { g: Group; n: number }>()
+  for (const x of s.pieces) {
+    const { key, project, kind } = belongs(s, x)
+    const seen = by.get(key)
+    if (seen) seen.n++
+    else by.set(key, { g: { key, name: project !== null ? projectTitle(project) : KINDS[kind].name, ms: 0, project, kind }, n: 1 })
+  }
+  return [...by.values()].sort((a, b) => b.n - a.n)[0]!.g
+}
+
+function historyView(s: Stretch, b: Built, paint: (g: Group) => Work): SessionView {
+  const [h, w] = [...b.hours].find(([h, w]) => w?.title && startsAt(s) < h + HOUR_MS && endsAt(s) >= h) ?? [null, null]
+  const titles = [...new Set(s.pieces.map(label))]
+  return {
+    start_ms: startsAt(s),
+    end_ms: endsAt(s),
+    ms: null,
+    current: false,
+    title: w?.title ?? titles[0]!,
+    summary: w ? w.summary : titles.slice(1, 4).join(', ') || null,
+    hour_ms: h,
+    edited: w?.edited ?? false,
+    work: [paint(visited(s))],
+    places: [...new Map(s.pieces.map((x) => [thing(x), { app: { id: x.app_id, name: x.app_name }, site: x.site }])).values()].slice(0, 4),
+  }
+}
+
+function view(b: Built, now: number, paint: (g: Group) => Work): SessionDay {
+  const sessions = b.stretches.map((s): SessionView => {
+    const groups = groupsOf(s)
+    const { title, ...words } = wordsFor(s, b)
+    const { ms } = s
+    // The session's own project leads even when a stretch of it was spent on mail or a call.
+    const lead = groups.find((g) => g.project !== null && g.project === s.project)
+    const ordered = lead ? [lead, ...groups.filter((g) => g !== lead)] : groups
+    return {
+      start_ms: startsAt(s),
+      end_ms: endsAt(s),
+      ms,
+      current: isNow(s, now),
+      title: title ?? plainTitle(s, ordered),
+      ...words,
+      work: ordered.filter((g, i) => i === 0 || g.ms >= Math.min(10 * MIN, ms / 10)).map(paint),
+      places: placesOf(s),
+    }
+  })
+  return { date: b.date, total_ms: b.total_ms, sessions: [...sessions, ...b.history.map((s) => historyView(s, b, paint))].sort((x, y) => x.start_ms - y.start_ms) }
+}
+
+function days(r: Reader, start: string, count: number): { days: SessionDay[]; work: Work[] } {
+  const now = r.now()
+  const projects = new Projects(r, startOf(start), startOf(start, count))
+  const built = Array.from({ length: count }, (_, i) => build(r, startOf(start, i), Math.max(startOf(start, i), Math.min(startOf(start, i + 1), now)), projects))
+  const groups = built.flatMap((b) => b.stretches.flatMap(groupsOf))
+  const paint = painter([...groups, ...built.flatMap((b) => b.history.map(visited))], projects)
+  const work = new Map<string, Work>()
+  for (const g of groups) {
+    const w = work.get(g.key)
+    if (w) w.ms += g.ms
+    else work.set(g.key, paint(g))
+  }
+  return { days: built.map((b) => view(b, now, paint)), work: [...work.values()].sort((a, b) => b.ms - a.ms) }
+}
+
+export function sessionsWeek(r: Reader, start: string): WeekSessions {
+  return { start, today: dateOf(r.now()), ...days(r, start, 7) }
+}
+
+const DETAIL_ITEMS = 12
+
+/** What an open session holds, each window and page under the work it was for. */
+function detail(r: Reader, startMs: number, endMs: number): SessionDetail {
+  const date = dateOf(startMs)
+  const from = startOf(date)
+  const projects = new Projects(r, from, startOf(date, 1))
+  const b = build(r, from, Math.min(startOf(date, 1), r.now()), projects)
+  const s = b.stretches.find((x) => overlap(startsAt(x), endsAt(x), startMs, endMs) > 0)
+  const items = (sources: Source[]): SessionItem[] => {
+    const by = new Map<string, SessionItem>()
+    for (const x of sources) {
+      const name = label({ title: x.title, site: x.site, app_name: x.app.name })
+      const key = `${x.site ?? x.app.id}\u0000${name}`
+      const same = by.get(key)
+      if (same) Object.assign(same, { ms: same.ms + x.ms, first_ms: Math.min(same.first_ms, x.first_ms), last_ms: Math.max(same.last_ms, x.last_ms) })
+      else by.set(key, { ...x, label: name, where: x.site !== name && kindOfWork({ app_name: x.app.name, site: x.site }) === 'web' ? x.site : null })
+    }
+    return [...by.values()].sort((x, y) => y.ms - x.ms).slice(0, DETAIL_ITEMS)
+  }
+  const paint = painter([...b.stretches.flatMap(groupsOf), ...b.history.map(visited)], projects)
+  if (!s) {
+    const h = b.history.find((x) => startsAt(x) <= endMs && endsAt(x) >= startMs)
+    if (!h) return { start_ms: startMs, groups: [], edit_id: null }
+    const v = historyView(h, b, paint)
+    return { start_ms: startMs, groups: [{ ...v.work[0]!, items: items(r.visitSources(r.visits(startsAt(h), endsAt(h) + 1))) }], edit_id: v.hour_ms === null ? null : r.editOf(v.hour_ms) }
+  }
+  const { hour_ms } = wordsFor(s, b)
+  return {
+    start_ms: startMs,
+    groups: groupsOf(s).map((g) => {
+      const mine = s.pieces.filter((x) => belongs(s, x).key === g.key)
+      return { ...paint(g), items: items(r.sources(mine, mine)) }
+    }),
+    edit_id: hour_ms === null ? null : r.editOf(hour_ms),
+  }
+}
+
+export const sessions: Handlers<SessionsQuery> = {
+  sessions: ({ record }, q) => ({ today: dateOf(record.now()), ...days(record, q.date, 1).days[0]! }),
+  sessions_week: ({ record }, q) => sessionsWeek(record, q.start),
+  session: ({ record }, q) => detail(record, q.start_ms, q.end_ms),
+}

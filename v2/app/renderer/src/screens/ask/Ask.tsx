@@ -71,14 +71,6 @@ async function send(ask: string | Turn, editDate?: string | null): Promise<void>
   }
 }
 
-export function Ask({ onOpenHour, draft }: { onOpenHour: (start: number) => void; draft?: { text: string; n: number } | null }) {
-  return (
-    <div className="ask">
-      <Conversation onOpenHour={onOpenHour} draft={draft} sendIcon={<Icon name="arrow-right" />} />
-    </div>
-  )
-}
-
 export function Conversation({ onOpenHour, suggestionCount, sendIcon, editDate, draft, placeholder = 'Ask Daylens' }: { onOpenHour: (start: number) => void; suggestionCount?: number; sendIcon: ReactNode; editDate?: string | null; draft?: { text: string; n: number } | null; placeholder?: string }) {
   const thread = useSyncExternalStore(subscribe, () => turns)
   const [text, setText] = useState('')

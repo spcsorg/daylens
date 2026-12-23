@@ -7,7 +7,7 @@ import { keyStore, KeyStoreError, type KeyStore } from '../../../retrieval/apiKe
 import { keyCheckFailure, type AiAction, type AiProvider, type AiProviders, type AiStatus, type ProviderProblem } from '../../shared/ai.ts'
 import { serveCodex } from '../../../retrieval/codexPort.ts'
 import type { CodexServer } from '../../../retrieval/codex.ts'
-import { cancelSignIn, selectProvider, signIn, signingIn, stopServer, subscription } from '../subscriptions.ts'
+import { cancelSignIn, chosenProvider, selectProvider, signIn, signingIn, stopServer, subscription } from '../subscriptions.ts'
 import type { ActionResult } from '../../shared/types.ts'
 import { dataDir } from '../paths.ts'
 import type { ActionHandlers } from './context.ts'
@@ -83,7 +83,7 @@ export const ai: ActionHandlers<AiAction> = {
     } catch (err) {
       keyError = err instanceof KeyStoreError ? err.message : 'The saved key can’t be read on this computer. Enter it again.'
     }
-    const result: AiProviders = { claude: claude.status, codex: codex.status, selected: selected ?? (saved ? 'api' : 'none'), active, saved, keyError, problem, signingIn: signingIn() }
+    const result: AiProviders = { claude: claude.status, codex: codex.status, selected: chosenProvider(selected, saved), active, saved, keyError, problem, signingIn: signingIn() }
     return { ok: true, result }
   },
   ai_login: async (_, { provider }) => {

@@ -1,0 +1,36 @@
+process.env.TZ = 'Etc/GMT+5'
+
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { needsYou, repeated, sessionTitle, standing, steps } from '../../app/renderer/src/screens/chat/words.ts'
+
+test('lookups read as what was looked at, those of a kind together, the last one still going', (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-10-16T15:00:00-05:00') })
+  const said = (live: boolean, ...l: [string, object][]) => steps(l.map(([tool, args]) => ({ tool, args: args as Record<string, unknown> })), live).map((s) => s.said)
+  assert.deepEqual(said(false, ['get_status', {}], ['get_day', { date: '2026-10-15' }]), ['Looked at yesterday'])
+  assert.deepEqual(said(true, ['list_days', { from: '2026-10-12', to: '2026-10-16' }], ['get_agent_work', { date: '2026-10-16' }]), ['Looked at Monday to today', 'Reading agent sessions'])
+  assert.deepEqual(said(false, ['get_hour', { date: '2026-10-16', hour: 9 }]), ['Read today at 9 AM'])
+  assert.deepEqual(said(false, ['get_hour', { date: '2026-10-16', hour: 9 }], ['get_hour', { date: '2026-10-16', hour: 13 }]), ['Read 2 hours of today'])
+  assert.deepEqual(said(true, ['search', { query: 'order form' }], ['search', { query: 'order' }]), ['Searched for “order form”', 'Searching for “order”'])
+  assert.deepEqual(said(false, ['get_apps', { app: 'Cursor' }]), ['Added up time in Cursor'])
+})
+
+test('chats of a day with the same question are the ones told apart by time', () => {
+  const chat = (id: number, title: string) => ({ id, title })
+  assert.deepEqual([...repeated([chat(1, 'What did I do today?'), chat(2, 'Hello?'), chat(3, 'what did I do today? ')])], [1, 3])
+  assert.equal(repeated([chat(1, 'One?'), chat(2, 'Two?')]).size, 0)
+})
+
+test('a session is named for its branch, or its project when the branch says nothing', () => {
+  const s = (branch: string | null, project: string | null = 'larkspur-web') => sessionTitle({ agent: 'Codex', branch, project })
+  assert.equal(s('fix/usage-meter-rounding'), 'Usage meter rounding')
+  assert.equal(s('main'), 'larkspur-web')
+  assert.equal(s(null, null), 'Codex')
+})
+
+test('only a session that is stopped, quiet or waiting needs the person', (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-10-16T15:00:00-05:00') })
+  assert.deepEqual((['usage_limit', 'stalled', 'waiting_on_you', 'working', 'finished'] as const).filter(needsYou), ['usage_limit', 'stalled', 'waiting_on_you'])
+  assert.equal(standing({ status: 'usage_limit', at_ms: Date.now(), resets_ms: Date.now() + 3_600_000 }), 'Limit resets at 4 PM')
+  assert.equal(standing({ status: 'waiting_on_you', at_ms: Date.now() - 25 * 3_600_000, resets_ms: null }), 'Waiting since Thu 15, 2 PM')
+})

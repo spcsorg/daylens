@@ -113,18 +113,28 @@ fi
       const state = () => p.evaluate(() => (window as unknown as { daylens: { shell(): Promise<ShellState> } }).daylens.shell())
       await expect.poll(state).toMatchObject({ capture: 'running', helper: { running: true }, ...(enterprise && { workAccount: { member } }) })
       await expect.poll(() => sql("SELECT count(*) FROM observations WHERE source = 'demo' AND kind = 'focus'")).toBeGreaterThan(0)
-      await expect(p.getByRole('main').getByText('Notion', { exact: true }).last()).toBeVisible()
+      if (enterprise) await expect(p.getByRole('main').getByText('Notion', { exact: true }).last()).toBeVisible()
+      else {
+        // What the recorder saw since the start is in the session going on now.
+        await p.locator('.session[data-current]').click()
+        await expect(p.locator('.session-card').getByText('Pricing research', { exact: true })).toBeVisible()
+        await p.keyboard.press('Escape')
+        await expect(p.locator('.session-card')).toHaveCount(0)
+      }
       await expect(p.getByRole('main')).toContainText(fixtures.hour.open)
       await p.getByText(fixtures.hour.open, { exact: true }).click()
-      const hour = enterprise ? p.getByRole('dialog', { name: fixtures.hour.open }) : p.locator('.hour-sheet')
-      await shows(hour, fixtures.hour.expect.slice(0, 1))
+      const hour = enterprise ? p.getByRole('dialog', { name: fixtures.hour.open }) : p.locator('.session-card')
+      await shows(hour, (enterprise ? fixtures.hour.expect : fixtures.hour.session).slice(0, 1))
       await p.keyboard.press('Escape')
+      await expect(hour).toHaveCount(0)
 
       if (enterprise) await p.getByRole('banner').getByRole('button', { name: 'Ask Daylens', exact: true }).click()
       else await screen(p, 'Chat')
       const ask = p.getByRole(enterprise ? 'complementary' : 'main')
+      // Personal Chat has nothing to ask with while AI is off, and says so.
+      if (!enterprise) await expect(ask.getByRole('heading', { name: 'AI is off in Settings' })).toBeVisible()
       const field = ask.getByRole('textbox', { name: 'Ask Daylens' })
-      for (const [i, { question, expect: [match] }] of fixtures.ask.slice(0, 2).entries()) {
+      for (const [i, { question, expect: [match] }] of fixtures.ask.slice(0, enterprise ? 2 : 0).entries()) {
         await field.fill(question)
         await ask.getByRole('button', { name: 'Send', exact: true }).click()
         await shows(ask.locator('.ask-exchange').nth(i), [question, match!])

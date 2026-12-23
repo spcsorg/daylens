@@ -98,6 +98,7 @@
   --shadow-lift: 0 6px 16px -6px rgb(20 22 25 / 0.18), 0 1px 2px rgb(20 22 25 / 0.08);
   --shadow-pop: 0 0 0 1px rgb(20 22 25 / 0.06), 0 12px 32px -8px rgb(20 22 25 / 0.18), 0 2px 4px rgb(20 22 25 / 0.04);
   --shadow-window: 0 0 0 1px rgb(20 22 25 / 0.08), 0 32px 80px -16px rgb(20 22 25 / 0.36), 0 4px 12px -4px rgb(20 22 25 / 0.1);
+  --shadow-session: 0 24px 64px -12px rgb(18 43 71 / 0.28), 0 2px 4px rgb(18 43 71 / 0.06);
   --bg-float: #ffffff;
 
   --space-2: 2px;
@@ -144,8 +145,6 @@
   --daylight: 600ms;
   --press: 90ms;
   --ease-stamp: cubic-bezier(0.34, 1.56, 0.64, 1);
-  /* The day being written: a row's new words reveal left to right behind an amber caret. */
-  --write: 600ms;
 }
 
 :root[data-theme='dark'] {
@@ -206,6 +205,7 @@
   --shadow-lift: 0 6px 16px -6px rgb(0 0 0 / 0.5), 0 1px 2px rgb(0 0 0 / 0.3);
   --shadow-pop: 0 0 0 1px rgb(255 255 255 / 0.06), 0 12px 32px -8px rgb(0 0 0 / 0.55), 0 1px 3px rgb(0 0 0 / 0.3);
   --shadow-window: 0 0 0 1px rgb(255 255 255 / 0.07), 0 32px 80px -16px rgb(0 0 0 / 0.7), inset 0 1px 0 rgb(255 255 255 / 0.05);
+  --shadow-session: 0 0 0 1px rgb(255 255 255 / 0.06), 0 24px 64px -12px rgb(0 0 0 / 0.7);
   --bg-float: #212429;
 }
 

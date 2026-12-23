@@ -11,7 +11,6 @@ function week(days: { total: number; blocks: ReturnType<typeof block>[] }[]): We
   return {
     start: '2031-02-24',
     days: days.map((d, i) => ({ date: `2031-02-${24 + i}`, total_ms: d.total * MIN, blocks: d.blocks })),
-    apps: [],
     // A total counted another way must not be what the week shows.
     total_ms: 1,
     first_day: null,

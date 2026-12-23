@@ -13,7 +13,7 @@ export function GeneralTab({ shell }: { shell: ShellState | null }) {
     <>
       <Section title="Startup">
         {shell.login_item === null ? (
-          <Row label="Open at login" detail="Windows opens Daylens when you log in. Turn it off or on in Windows Settings.">
+          <Row label="Open at login">
             <Button
               onClick={async () => {
                 const r = await act({ a: 'open_startup_settings' })
@@ -24,7 +24,7 @@ export function GeneralTab({ shell }: { shell: ShellState | null }) {
             </Button>
           </Row>
         ) : (
-          <Row label="Open at login" detail="Daylens opens when you log in.">
+          <Row label="Open at login">
             <Toggle
               label="Open at login"
               on={shell.login_item}

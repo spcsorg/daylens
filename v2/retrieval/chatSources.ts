@@ -1,6 +1,7 @@
 // What a Chat answer may cite. Every item a lookup returns gets a short id, the answer cites ids, and code turns each
 // into the thing it came from, so a link always comes from the record and never from what the AI or a page wrote.
 import type { ChatSource } from '../app/shared/chat.ts'
+import { label } from '../app/reader/sessions.ts'
 import { projectName } from '../capture/agents/project.ts'
 import type { AgentStatus } from './agentStatus.ts'
 
@@ -13,7 +14,9 @@ export const NUMBERS = /\s*\[\d+(?:\s*,\s*\d+)*\]/g
 type AppId = (name: string) => string | null
 
 function sourceOf(o: Record<string, unknown>, appId: AppId): ChatSource | null {
-  const title = text(o.title)
+  const site = text(o.url) && URL.parse(String(o.url))?.hostname.replace(/^www\./, '')
+  // A page as the screens show it, without its site's name on the end. A window keeps its whole title, which its file is found by.
+  const title = text(o.title) && (site ? label({ title: String(o.title), site: site || null, app_name: text(o.app) ?? '' }) : String(o.title))
   const at_ms = time(o.last_seen)
   if (text(o.session_id)) {
     const dir = text(o.project_dir)

@@ -536,4 +536,6 @@ export const STORAGE_MIGRATIONS: readonly Migration[] = [
   { name: 'hour_edit_fields', up: (db) => db.exec('ALTER TABLE corrections ADD COLUMN field_edited INTEGER NOT NULL DEFAULT 0') },
   aiSends,
   chats,
+  // Image bytes as the browser kept them, PNG or SVG.
+  { name: 'site_icons', up: (db) => db.exec('CREATE TABLE site_icons (site TEXT PRIMARY KEY, image BLOB NOT NULL)') },
 ]
