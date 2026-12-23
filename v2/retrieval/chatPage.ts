@@ -22,7 +22,7 @@ export const PAGE_TOOL: ReadTool = {
   description: [
     'Makes a page of charts and words from the person’s record, shown under your answer, where they can open it in a browser or save it as an HTML file. You choose what it shows and in what order; Daylens counts and draws it.',
     'from and to are local dates; leave them out for the whole record. Each block is one of these.',
-    'total: all the time, and the days it is spread over. groups: how the time splits between two to six groups you name, each a list of apps and sites; every moment counts once, a site before the app it was open in, and the rest is shown as everything else; as is bar, pie or columns (how the split changed over time). apps: the longest apps, with a browser’s time under the sites it went to; sites: the longest sites; things: the longest pages, files and windows; for these three, as is bars or pie. over_time: the time on each day, week or month, as columns or a line. hours_of_day: when in the week it happens. text: a short paragraph of yours.',
+    'total: all the time, and the days it is spread over. groups: how the time splits between two to six groups you name, each a list of apps and sites; every moment counts once, a site before the app it was open in, and the rest is shown as everything else; as is bar, pie or columns (how the split changed over time). apps: the longest apps, with a browser’s time under the sites it went to, or only the apps when sites is on the page too; sites: the longest sites; things: the longest pages, files and windows; for these three, as is bars or pie. over_time: the time on each day, week or month, as columns or a line. hours_of_day: when in the week it happens. text: a short paragraph of yours.',
     'own: your own design, when none of these can show what they asked for, such as a wall calendar, a timetable or a poster; give it html and css. html takes only plain tags (div, section, header, footer, h2, h3, p, span, b, i, small, ul, ol, li, table, tr, th, td) with class and these: data-each repeats an element for each day, week, month, weekday, hour, app, site or thing (page, file or window), one inside another if you like, with data-top for how many of the longest; data-app and data-site narrow it to some, separated by commas; data-show fills an empty element with its time, share, name, number (day of the month), weekday, days (how many) or icon. Each copy has --part in css, from 0 to 1 of the longest beside it, for a height, width or shade, and a day has --weekday, 1 for Monday, for its grid-column. A table is table, tbody, tr, td. css styles only your html: it loads nothing and holds no words or quotes, and @media is fine but no keyframes or fonts. It is about 640px wide, in light and dark: colour with var(--text), var(--text-2), var(--line), var(--track), var(--bg-raised), var(--btn-primary) and var(--project-1) to var(--project-6).',
     'app or site narrows total, apps, sites, things, over_time and hours_of_day to one of them. without leaves apps and sites out of the whole page. title is a block’s heading: say what it is about in a few words.',
     'Make one page for an answer, with everything on it. Never write an amount of time or a share in any text: Daylens fills in every number. Design it for the question: where time goes is groups, then what is behind them; a change is groups as columns; a habit is hours_of_day and over_time; one app or site is its total, over_time and things. Two to five blocks are plenty, with a sentence of text only where it adds something.',
@@ -150,10 +150,10 @@ export function columns(from: string, to: number, as?: PageUnit): { unit: PageUn
 export const totalOf = (spans: readonly Span[], from: string, end: number): PageBlock & { show: 'total' } => ({ show: 'total', ms: time(spans), days: spread(spans, columns(from, end, 'day').starts).filter((ms) => ms > 0).length })
 
 /** All the time in each column, and how much of it was `about`, when it is about something. */
-export function overTime(spans: readonly Span[], about: readonly Span[] | null, from: string, end: number, title: string | ((unit: PageUnit) => string), as?: unknown): PageBlock & { show: 'over_time' } {
+export function overTime(spans: readonly Span[], about: { spans: readonly Span[]; of: Omit<PageRow, 'ms'> } | null, from: string, end: number, title: string | ((unit: PageUnit) => string), as?: unknown): PageBlock & { show: 'over_time' } {
   const { unit, starts } = columns(from, end)
-  const [all, part] = [spread(spans, starts), about && spread(about, starts)]
-  return { show: 'over_time', title: typeof title === 'string' ? title : title(unit), as: as === 'line' && starts.length > 2 ? 'line' : 'columns', unit, columns: starts.map((s, i) => ({ from: dateOf(s), ms: all[i]!, part: part ? part[i]! : null })) }
+  const [all, part] = [spread(spans, starts), about && spread(about.spans, starts)]
+  return { show: 'over_time', title: typeof title === 'string' ? title : title(unit), as: as === 'line' && starts.length > 2 ? 'line' : 'columns', unit, of: about?.of ?? null, columns: starts.map((s, i) => ({ from: dateOf(s), ms: all[i]!, part: part ? part[i]! : null })) }
 }
 
 /** The page these arguments ask for, as the record stands now but no later than `until`, and the names that match nothing in it. */
@@ -194,7 +194,7 @@ export function pageOf(args: Record<string, unknown>, sr: ScreenReader, until: n
     const called = siteTitle(about[0]!.site ?? '')
     const named = site ? (called.toLowerCase() === site ? called : siteTitle(site)) : app ? about[0]!.app_name : null
     if (show === 'over_time') {
-      return overTime(spans, named ? about : null, from, end, heading ?? ((unit) => `${named ?? 'All your time'}, by ${unit}`), b.as)
+      return overTime(spans, named ? { spans: about, of: { name: named, app_id: site ? null : about[0]!.app_id, site: site ? about[0]!.site : null } } : null, from, end, heading ?? ((unit) => `${named ?? 'All your time'}, by ${unit}`), b.as)
     }
     if (show === 'hours_of_day') {
       const week = Array.from({ length: 7 }, () => Array.from({ length: 24 }, () => 0))
@@ -207,12 +207,15 @@ export function pageOf(args: Record<string, unknown>, sr: ScreenReader, until: n
     }
     const as = b.as === 'pie' ? 'pie' : 'bars'
     const most = Math.min(Number.isInteger(b.top) ? Math.max(b.top as number, 1) : TOP, as === 'pie' ? MOST_SLICES : 30)
-    const all = (show === 'apps' ? sum(about, byWhere) : show === 'sites' ? sum(about, bySite) : things(sr, about).map((t) => ({ name: t.title, app_id: t.site ? null : t.app_id, site: t.site, ms: t.ms })))
+    // Beside a list of the same time's sites, the apps are on their own, so no site shows twice.
+    const besideSites = show === 'apps' && (args.blocks as Record<string, unknown>[]).some((x) => x?.show === 'sites' && plainApp(x.app) === app && plainSite(x.site) === site)
+    const apps = besideSites ? about.filter((x) => !x.site) : []
+    const all = (show === 'apps' ? sum(apps.length > 0 ? apps : about, byWhere) : show === 'sites' ? sum(about, bySite) : things(sr, about).map((t) => ({ name: t.title, app_id: t.site ? null : t.app_id, site: t.site, ms: t.ms })))
     const shown = all.filter((r) => r.ms >= MINUTE).slice(0, most)
     if (shown.length === 0) throw new ToolInputError(`there are no ${show} to show in that time`)
     // What was too short for a row still counts, so a pie adds up to the time it is of.
     const left = all.slice(shown.length)
-    const kind = { apps: 'Apps and sites', sites: 'Sites', things: 'Pages, files and windows' }[show]
+    const kind = { apps: apps.length > 0 ? 'Apps' : 'Apps and sites', sites: 'Sites', things: 'Pages, files and windows' }[show]
     return { show: 'rows', title: heading ?? (named ? `${kind} in ${named}` : kind), as, rows: shown, rest: left.length > 0 ? { count: left.length, ms: left.reduce((n, r) => n + r.ms, 0) } : null }
   }
 

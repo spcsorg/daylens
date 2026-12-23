@@ -7,6 +7,7 @@ import { close, launch, openSearch, screen, sized, takeErrors, type Daylens } fr
 import { fakeClaude } from './fakeClaude.ts'
 
 const main = (d: Daylens) => d.window.getByRole('main')
+const bar = (d: Daylens) => d.window.getByRole('banner')
 
 async function chatting(appearance: 'light' | 'dark' = 'light'): Promise<Daylens> {
   const d = await launch({ appearance }, fakeClaude)
@@ -37,7 +38,7 @@ for (const appearance of ['light', 'dark'] as const)
       await d.window.keyboard.press('Escape')
       await ask(d, 'What did I do today?')
       const turn = main(d).locator('.chat-turn')
-      await expect(turn.locator('.chat-answer p')).toHaveText([/^Today was mostly the spring pricing memo\.$/, /^Spring pricing memo: you worked on the draft\W*1\W*$/, /^Harbor Studio invoice: you sent it\W*2\W*$/])
+      await expect(turn.locator('.chat-answer p')).toHaveText([/^Today was mostly the spring pricing memo\.$/, /^Spring pricing memo: you worked on the draft\W*1\W*$/, /^Harbor Studio invoice: you had it open\W*2\W*$/])
       // It came all at once and is already over, yet its words still take turns to appear, each point's dot with its first
       // word and the sources after the last.
       const waits = await turn.evaluate((t) => {
@@ -71,7 +72,7 @@ for (const appearance of ['light', 'dark'] as const)
         await expect(turn).toHaveCount(n)
         await expect(turn.last().getByRole('button', { name: 'Retry' })).toBeVisible()
       }
-      await expect(main(d).getByRole('tab', { name: 'Chats' })).toBeInViewport()
+      expect((await main(d).getByRole('complementary', { name: 'Chat' }).boundingBox())!.y).toBeGreaterThanOrEqual(44)
       const field = (await main(d).getByLabel('Ask anything').boundingBox())!
       expect(field.y).toBeGreaterThan(520)
 
@@ -103,7 +104,7 @@ test('an answer can be stopped and asked again, and a limit says when it resets'
     await main(d).getByRole('button', { name: 'Retry', exact: true }).click()
     await main(d).getByRole('button', { name: 'Stop', exact: true }).click()
     await expect(main(d).locator('.chat-turn')).toHaveCount(1)
-    await main(d).getByRole('button', { name: 'New chat', exact: true }).click()
+    await bar(d).getByRole('button', { name: 'New chat', exact: true }).click()
     await ask(d, 'Am I at my limit?')
     await expect(main(d).getByRole('alert')).toContainText(/Claude Code is at its limit until 6:3\d PM/)
     await d.window.screenshot({ path: info.outputPath('chat-limit.png'), animations: 'disabled' })
@@ -162,28 +163,31 @@ test('an answer that lands while the person is on another screen puts a dot on C
   }
 })
 
-test('Report opens an email with nothing of theirs in it, and gives the address when there is no email app', async ({}, info) => {
+test('Report opens an email with nothing of theirs in it, and always gives the address', async ({}, info) => {
   const d = await chatting()
-  // A Mac always has one, so the real check is asked there before anything stands in for it.
-  if (process.platform === 'darwin') expect(await d.app.evaluate(({ app }) => app.getApplicationNameForProtocol('mailto:hello@christian-tonny.dev'))).not.toBe('')
-  const mail = await d.app.evaluateHandle(({ app, shell }) => {
-    const mail = { app: 'Mail', opened: [] as string[] }
-    app.getApplicationNameForProtocol = () => mail.app
-    shell.openExternal = async (url) => void mail.opened.push(url)
+  const mail = await d.app.evaluateHandle(({ shell }) => {
+    const mail = { works: true, opened: [] as string[] }
+    shell.openExternal = async (url) => {
+      mail.opened.push(url)
+      if (!mail.works) throw new Error('no application')
+    }
     return mail
   })
   try {
     await ask(d, 'What did I do today?')
     const report = main(d).getByRole('button', { name: 'Report', exact: true })
+    const address = d.window.getByText('Write to hello@christian-tonny.dev')
     await expect(report).toBeVisible()
-    await d.window.screenshot({ path: info.outputPath('chat-report.png'), animations: 'disabled' })
     await report.click()
     await expect.poll(() => mail.evaluate((m) => m.opened)).toEqual(['mailto:hello@christian-tonny.dev?subject=An%20answer%20in%20Daylens'])
-    await mail.evaluate((m) => void (m.app = ''))
+    // Windows says an email app opened when it has none, so what it says changes nothing here.
+    await expect(address).toBeVisible()
+    await expect(d.window.getByRole('button', { name: 'Copy', exact: true }).last()).toBeVisible()
+    await d.window.screenshot({ path: info.outputPath('chat-report.png'), animations: 'disabled' })
+    await expect(address).toBeHidden({ timeout: 10_000 })
+    await mail.evaluate((m) => void (m.works = false))
     await report.click()
-    await expect(d.window.getByText('No email app opened. Write to hello@christian-tonny.dev')).toBeVisible()
-    await d.window.screenshot({ path: info.outputPath('chat-report-no-email-app.png'), animations: 'disabled' })
-    expect(await mail.evaluate((m) => m.opened.length)).toBe(1)
+    await expect(address).toBeVisible()
     expect(takeErrors(d)).toEqual([])
   } finally {
     await close(d)
@@ -234,7 +238,9 @@ for (const appearance of ['light', 'dark'] as const)
       await d.window.screenshot({ path: info.outputPath(`chat-page-${appearance}.png`), animations: 'disabled' })
       await card.getByRole('button', { name: 'Show all of it' }).click()
       await expect(card.getByRole('button', { name: 'Show less' })).toBeVisible()
-      await card.screenshot({ path: info.outputPath(`chat-page-open-${appearance}.png`), animations: 'disabled' })
+      // Taller than the window, so the picture is of what the window shows from the card's top.
+      await card.evaluate((e) => e.scrollIntoView({ block: 'start', behavior: 'instant' }))
+      await d.window.screenshot({ path: info.outputPath(`chat-page-open-${appearance}.png`), animations: 'disabled' })
 
       await card.getByRole('button', { name: 'Open in browser' }).click()
       await expect.poll(() => files.evaluate((f) => f.opened)).toMatch(/Where my time goes\.html$/)
@@ -263,7 +269,8 @@ for (const appearance of ['light', 'dark'] as const)
       await expect(pie.locator('.pg section').getByTitle(/Zoom/)).toHaveCount(0)
       await expect(main(d).locator('.chat-turn').last().getByRole('button', { name: 'Retry', exact: true })).toBeAttached()
       await pie.getByRole('button', { name: 'Show all of it' }).click()
-      await pie.screenshot({ path: info.outputPath(`chat-page-changed-${appearance}.png`), animations: 'disabled' })
+      await pie.evaluate((e) => e.scrollIntoView({ block: 'start', behavior: 'instant' }))
+      await d.window.screenshot({ path: info.outputPath(`chat-page-changed-${appearance}.png`), animations: 'disabled' })
       expect(takeErrors(d)).toEqual([])
     } finally {
       await close(d)
@@ -348,7 +355,7 @@ for (const appearance of ['light', 'dark'] as const)
       const time = search.locator('.search-time')
       // Part of a name is enough: the rest is offered, and Tab takes it.
       await field.fill('time in google do')
-      await expect(search.locator('.search-rest')).toHaveText('time in google docs', { ignoreCase: true })
+      await expect(search.locator('.search-rest')).toHaveText('time in google docstab', { ignoreCase: true })
       await expect(time).toContainText(/Google Docsdocs\.google\.com.*\d+h.*over \d+ days/)
       await picture('search-time')
       await field.press('Tab')
@@ -359,6 +366,18 @@ for (const appearance of ['light', 'dark'] as const)
       await time.getByRole('button', { name: '7 days' }).click()
       await expect(total).not.toHaveText(month!)
       await expect(field).toBeFocused()
+      // Its bars are the blue of its icon, not black, and the one pointed at says its day and time.
+      const bar = time.locator('.pg-column:not(:disabled)').last()
+      const [r, g, b] = await time.locator('.pg-bar > span').last().evaluate((e) => {
+        const c = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d')!
+        c.fillStyle = getComputedStyle(e).backgroundColor
+        c.fillRect(0, 0, 1, 1)
+        return [...c.getImageData(0, 0, 1, 1).data] as [number, number, number]
+      })
+      expect(b - Math.max(r, g)).toBeGreaterThan(40)
+      await bar.hover()
+      await expect(time.locator('.pg-tip')).toHaveText(/^\w{3} \d+ \w{3} (\d+h ?)?(\d+m)?$/)
+      await picture('search-bar')
 
       // A browser is the sites in it, and each opens in place.
       await field.fill('time in chrome')
@@ -373,6 +392,8 @@ for (const appearance of ['light', 'dark'] as const)
       await field.fill('usage pricing')
       await expect(search.getByRole('button', { name: /Per-seat or usage pricing/ })).toContainText('kestrel.dev ·')
 
+      // No line explains the keys.
+      await expect(search.locator('.search-foot')).toHaveCount(0)
       await field.fill('What did I do today?')
       await expect(search.locator('[aria-selected="true"]')).toHaveText('Ask “What did I do today?”')
       await picture('search-question')
@@ -390,6 +411,16 @@ for (const appearance of ['light', 'dark'] as const)
       await search.getByRole('button', { name: 'Open in Chat' }).click()
       await expect(search).toBeHidden()
       await expect(main(d).locator('.chat-turn')).toHaveCount(2)
+
+      // A bar opens its day.
+      await openSearch(d)
+      await field.fill('time in google docs')
+      const day = await bar.getAttribute('aria-label')
+      await bar.click()
+      await expect(search).toBeHidden()
+      await expect(main(d).locator('.chat-turn')).toHaveCount(0)
+      await screen(d.window, 'Today')
+      expect(day).toMatch(/^\w{3} \d+/)
       expect(takeErrors(d)).toEqual([])
     } finally {
       await close(d)
@@ -448,11 +479,43 @@ test('No AI in Settings turns Chat off, for someone who had only chosen an AI in
     await expect(async () => {
       await screen(d.window, 'Today')
       await screen(d.window, 'Chat')
-      await main(d).getByRole('button', { name: 'New chat', exact: true }).click()
+      await bar(d).getByRole('button', { name: 'New chat', exact: true }).click()
       await expect(main(d).getByRole('heading', { name: 'AI is off in Settings' })).toBeVisible({ timeout: 2000 })
     }).toPass()
     await expect(main(d).getByLabel('Ask anything')).toHaveCount(0)
     await d.window.screenshot({ path: info.outputPath('chat-off.png'), animations: 'disabled' })
+    expect(takeErrors(d)).toEqual([])
+  } finally {
+    await close(d)
+  }
+})
+
+test('Chats, Agents and New chat are in the title bar, clear of the window’s own buttons at the smallest size', async ({}, info) => {
+  const d = await chatting('dark')
+  try {
+    await sized(d, { width: 880, height: 560 })
+    for (const sidebar of ['open', 'closed']) {
+      if (sidebar === 'closed') await bar(d).getByRole('button', { name: 'Hide sidebar' }).click()
+      // Where the system draws its own buttons, if it draws any: the right end on Windows, the left on a Mac.
+      const free = await d.window.evaluate(() => {
+        const area = (navigator as unknown as { windowControlsOverlay?: { visible: boolean; getTitlebarAreaRect(): DOMRect } }).windowControlsOverlay
+        return area?.visible ? area.getTitlebarAreaRect().toJSON() as DOMRect : { left: document.documentElement.dataset.platform === 'darwin' ? 76 : 0, right: innerWidth }
+      })
+      let last = free.left
+      for (const name of [/sidebar$/, 'Chats', /^Agents/, 'New chat', 'Search']) {
+        const b = (await bar(d).getByRole('button', { name }).boundingBox())!
+        expect(b.x, `${name} with the sidebar ${sidebar}`).toBeGreaterThanOrEqual(last)
+        expect(b.y + b.height).toBeLessThanOrEqual(44)
+        last = b.x + b.width
+      }
+      expect(last).toBeLessThanOrEqual(free.right)
+      await d.window.screenshot({ path: info.outputPath(`chat-bar-${sidebar}.png`), animations: 'disabled' })
+    }
+    await bar(d).getByRole('button', { name: /^Agents/ }).click()
+    await expect(main(d).getByRole('region', { name: 'Needs you' })).toBeVisible()
+    await bar(d).getByRole('button', { name: 'New chat' }).click()
+    await expect(main(d).getByLabel('Ask anything')).toBeVisible()
+    await expect(bar(d).getByRole('button', { name: 'Chats' })).toHaveAttribute('aria-pressed', 'true')
     expect(takeErrors(d)).toEqual([])
   } finally {
     await close(d)
@@ -464,7 +527,7 @@ test('Agents lists the sessions that need the person first, with their commits a
   try {
     await sized(d, { width: 1000, height: 640 })
     await screen(d.window, 'Chat')
-    await main(d).getByRole('tab', { name: /^Agents/ }).click()
+    await bar(d).getByRole('button', { name: /^Agents/ }).click()
     await expect(main(d).getByRole('region', { name: 'Needs you' }).getByRole('button')).toHaveText([/^Usage meter roundingLimit resets at 6:40 PM$/, /^Pricing tiers copyWaiting since 5:22 PM$/, /^Checkout testsQuiet since 4:45 PM$/])
     await expect(main(d).getByRole('region', { name: 'Working' }).getByRole('button')).toHaveText([/^Annual discountActive now$/])
     await expect(main(d).getByRole('region', { name: 'Finished' }).getByRole('button')).toHaveText([/^larkspur-webFinished at 11:50 AM$/])

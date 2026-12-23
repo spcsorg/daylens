@@ -38,13 +38,13 @@ function parse(text: string, now: number): { name: string; from: number | null; 
   return span(new Date(y, m, 1).getTime(), new Date(y, m + 1, 1).getTime())
 }
 
-/** Whether they differ by two letters swapped, or, when `loose`, by another letter, one more or one less. */
+/** Whether they differ by one letter missing or too many, or two swapped, or, when `loose`, by another letter: "stack" is a word before it is Slack. */
 function slip(a: string, b: string, loose: boolean): boolean {
   if (Math.abs(a.length - b.length) > 1) return false
   let i = 0
   while (i < a.length && a[i] === b[i]) i++
   const [x, y] = [a.slice(i), b.slice(i)]
-  return (loose && (x.slice(1) === y.slice(1) || x.slice(1) === y || x === y.slice(1))) || (x.length > 1 && x[0] === y[1] && x[1] === y[0] && x.slice(2) === y.slice(2))
+  return x.slice(1) === y || x === y.slice(1) || (loose && x.slice(1) === y.slice(1)) || (x.length > 1 && x[0] === y[1] && x[1] === y[0] && x.slice(2) === y.slice(2))
 }
 
 /** How well a name fits what was typed, best first; null when it doesn't. */
@@ -64,7 +64,7 @@ interface Named {
   sites: Set<string>
 }
 
-/** The apps and sites a name could mean. An app and a site of the same name are one thing. `loose` also takes a name one letter off. */
+/** The apps and sites a name could mean. An app and a site of the same name are one thing. `loose` also takes a name with one letter wrong. */
 function named(reader: Reader, typed: string, loose: boolean): Named[] {
   const all = new Map<string, Named>()
   const add = (name: string, words: string[], of: { app: string } | { site: string }) => {
@@ -150,6 +150,7 @@ export function searchTime(reader: Reader, sr: ScreenReader, text: string, days?
   const app = found.on.filter((x) => n.apps.has(x.app_id))
   // What goes by one name as an app and a site opens where most of its time was.
   const site = time(app) * 2 > time(found.on) ? null : longest(found.on, (x) => x.site)
+  const app_id = longest(app, (x) => x.app_id)
   // An app is a browser when most of its time was on sites: its time is theirs.
   const browser = n.sites.size === 0 && time(found.on.filter((x) => x.site)) * 2 > time(found.on)
   const listed = browser
@@ -160,7 +161,7 @@ export function searchTime(reader: Reader, sr: ScreenReader, text: string, days?
   const starts = n.name.toLowerCase().startsWith(typed) && text.toLowerCase().endsWith(typed)
   return {
     name: n.name,
-    app_id: longest(app, (x) => x.app_id),
+    app_id,
     site,
     full: starts ? text.slice(0, -typed.length) + n.name : null,
     asked: asked.asked,
@@ -168,7 +169,7 @@ export function searchTime(reader: Reader, sr: ScreenReader, text: string, days?
     to: dateOf(until - 1),
     days: start === all && days !== 7 && days !== 30 ? null : (days ?? 30),
     dated: asked.from !== null,
-    blocks: on.length === 0 ? [] : [total, ...(dateOf(start) === dateOf(until - 1) ? [] : [overTime(spans, on, dateOf(start), until, '')])],
+    blocks: on.length === 0 ? [] : [total, ...(dateOf(start) === dateOf(until - 1) ? [] : [overTime(spans, { spans: on, of: { name: n.name, app_id, site } }, dateOf(start), until, '')])],
     rows: listed.filter((r) => r.ms >= MINUTE).slice(0, ROWS),
   }
 }

@@ -70,7 +70,7 @@ lines.on('line', async (l) => {
   if (asked.includes('slowly')) return say('You worked on the spring ')
   const cite = (title) => new RegExp('"cite":"(s\\\\d+)","kind":"\\\\w+","title":"[^"]*' + title).exec(asked)?.[1]
   const every = [...new Set(asked.match(/(?<="cite":")s\\d+/g))].map((id) => '[' + id + ']').join('')
-  let text = asked.includes('everything') ? 'You did all of this ' + every + '.' : 'Today was mostly the spring pricing memo.\\n\\n- Spring pricing memo: you worked on the draft [' + cite('pricing memo') + '].\\n- Harbor Studio invoice: you sent it [' + cite('Invoice 1042') + '].'
+  let text = asked.includes('everything') ? 'You did all of this ' + every + '.' : 'Today was mostly the spring pricing memo.\\n\\n- Spring pricing memo: you worked on the draft [' + cite('pricing memo') + '].\\n- Harbor Studio invoice: you had it open [' + cite('Invoice 1042') + '].'
   if (asked.includes('at length')) text += '\\n- And the rest of the day went to small things around both of them.'.repeat(5)
   if (asked.includes('shortly')) await new Promise((r) => setTimeout(r, 3500))
   await say(text)

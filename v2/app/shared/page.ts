@@ -22,8 +22,9 @@ export type PageBlock =
   // Every stretch counts once. The last may be everything no group took, with color 0.
   // `over` is each group's time in each column, in the groups' order, when they are shown over time.
   | { show: 'groups'; title: string; as: 'bar' | 'pie' | 'columns'; groups: { name: string; ms: number; color: number; rows: PageRow[] }[]; over: { unit: PageUnit; columns: { from: string; ms: number[] }[] } | null }
-  // `part` is the time on what the block is about, or null when it is about everything. `from` is a column's first day.
-  | { show: 'over_time'; title: string; as: 'columns' | 'line'; unit: PageUnit; columns: { from: string; ms: number; part: number | null }[] }
+  // `part` is the time on `of`, the app or site the block is about, both null when it is about everything. `from` is a
+  // column's first day.
+  | { show: 'over_time'; title: string; as: 'columns' | 'line'; unit: PageUnit; of: Omit<PageRow, 'ms'> | null; columns: { from: string; ms: number; part: number | null }[] }
   // Monday first, then by hour of the day.
   | { show: 'hours'; title: string; week: number[][] }
   // The AI's own design, with its styles, which reach nothing outside it.

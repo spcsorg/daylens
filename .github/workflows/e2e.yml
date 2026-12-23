@@ -354,6 +354,19 @@ jobs:
           npm run app:package -- --installer
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Move-Item build\release\Daylens-*-win-x64.exe, build\release\latest.yml build\next
+      # A crash leaves a dump beside the pictures. Under page heap a wrong free in the installer crashes it every time.
+      - name: Catch a crash
+        run: |
+          $dumps = New-Item -ItemType Directory -Force build\e2e\dumps
+          foreach ($view in '', 'WOW6432Node\') {
+            $key = New-Item -Force "HKLM:\SOFTWARE\${view}Microsoft\Windows\Windows Error Reporting\LocalDumps"
+            $key | New-ItemProperty -Name DumpFolder -Value $dumps.FullName -PropertyType ExpandString | Out-Null
+            $key | New-ItemProperty -Name DumpType -Value 1 -PropertyType DWord | Out-Null
+          }
+          # The installer, the next version the update downloads, and the name the uninstaller runs under.
+          foreach ($exe in (Get-ChildItem build\installer\*.exe, build\next\*.exe).Name + 'Un_A.exe') {
+            & 'C:\Program Files (x86)\Windows Kits\10\Debuggers\x86\gflags.exe' /p /enable $exe /full
+          }
       - name: Install, record, edit, ask, quit, log in, update, uninstall
         run: |
           Set-DisplayResolution -Width 1920 -Height 1080 -Force
@@ -361,6 +374,11 @@ jobs:
           $env:DAYLENS_INSTALLER = (Get-ChildItem build\installer\*.exe).FullName
           $env:DAYLENS_NEXT_INSTALLER = (Resolve-Path build\next).Path
           npx playwright test --config e2e/playwright.config.ts windows-installer.spec.ts --output build/e2e/windows-installer
+      - name: Nothing crashed
+        if: always()
+        run: |
+          $crashed = Get-ChildItem build\e2e\dumps\*.dmp -ErrorAction SilentlyContinue
+          if ($crashed) { throw "crashed: $($crashed.Name -join ', ')" }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:

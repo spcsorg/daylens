@@ -144,6 +144,9 @@ const BAKERY_HISTORY: [number, string][] = [
   [430, 'Sourdough starter feeding schedule'],
   [455, 'Mill Lane Flour – wholesale prices'],
 ]
+/** Sites with an icon, a plain shape in one colour; the rest have none, as many real ones do. */
+export const SITE_ICONS: Record<string, string> = { 'docs.google.com': '#3b7de8', 'kestrel.dev': '#e8622c', 'figma.com': '#a259ff', 'news.ycombinator.com': '#f26522', 'docs.stripe.com': '#635bff' }
+
 Object.assign(PAGES, {
   'Croissant lamination, step by step': 'https://recipes.example/croissant-lamination',
   'Saturday market forecast': 'https://weather.example/market',

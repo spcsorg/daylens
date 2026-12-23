@@ -53,7 +53,7 @@ const total = (f: Found) => Math.round((f!.blocks.find((b) => b.show === 'total'
 
 test('time in a site, typed any way, is its total, its days and its pages', () => {
   const s = setup()
-  for (const text of ['time in YouTube', 'youtube', 'youtube.com', 'https://www.youtube.com/', 'how long did I spend on youtube?', 'how much time have I spent on YouTube', 'time in you', 'yuotube']) {
+  for (const text of ['time in YouTube', 'youtube', 'youtube.com', 'https://www.youtube.com/', 'how long did I spend on youtube?', 'how much time have I spent on YouTube', 'time in you', 'yuotube', 'yutube', 'youtubee']) {
     const f = s.find(text)
     assert.deepEqual([f?.name, f && total(f), f?.site], ['YouTube', 30, 'youtube.com'], text)
   }
@@ -70,19 +70,20 @@ test('a browser’s time is the sites in it, never one lump', () => {
   const s = setup()
   const f = s.find('time in kestrel')!
   assert.deepEqual([f.name, total(f), f.site], ['Kestrel', 46, null])
-  assert.deepEqual(f.rows.map((r) => [r.name, r.ms / MIN, r.url]), [['YouTube', 30, null], ['Claude', 6, null], ['Gmail', 5, null], ['X', 5, null]])
+  assert.deepEqual(f.rows.map((r) => [r.name, r.ms / MIN, r.url]), [['YouTube', 30, null], ['Claude', 6, null], ['Gmail', 5, null], ['X', 5, null]], 'longest first')
   s.close()
 })
 
 test('part of a name is enough, and what was last used long ago is still found', () => {
   const s = setup()
   const f = s.find('odoo')!
+  assert.deepEqual((f.blocks[1] as { of: unknown }).of, { name: 'odoo.com', app_id: null, site: 'bakery.odoo.com' }, 'its bars know whose they are')
   assert.deepEqual([f.name, f.site, total(f), f.days], ['odoo.com', 'bakery.odoo.com', 10, null])
   assert.equal(s.find('odoo.com')!.name, 'odoo.com')
   assert.equal(s.find('editor')!.name, 'Visual Editor')
   assert.equal(s.find('google'), null, 'Gmail is not Google')
   assert.equal(s.find('od'), null, 'two letters could be the start of anything')
-  const c = s.find('Claude')!
+  const c = s.find('claude')!
   assert.deepEqual([total(c), c.app_id, c.site], [10, 'com.example.claude', 'claude.ai'], 'its app and its site are one thing, opened where most of the time was')
   assert.equal(s.find('x')!.name, 'X')
   for (const text of ['', 'e', 'pricing tiers draft', 'time in Nowhere', 'com', 'time in']) assert.equal(s.find(text), null, text)
