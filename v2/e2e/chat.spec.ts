@@ -293,7 +293,12 @@ for (const appearance of ['light', 'dark'] as const)
       expect(out).toBe(own)
       const more = card.getByRole('button', { name: 'Show all of it' })
       if (await more.isVisible()) await more.click()
-      await card.screenshot({ path: info.outputPath(`chat-page-own-${appearance}.png`), animations: 'disabled' })
+      await card.evaluate((e) => e.scrollIntoView({ block: 'start', behavior: 'instant' }))
+      await d.window.screenshot({ path: info.outputPath(`chat-page-own-${appearance}.png`), animations: 'disabled' })
+      // Only Search colours a site's bars: a page keeps its own ink.
+      const ink = card.locator('.pg-bar[data-quiet] > span').first()
+      await expect(ink).toBeAttached()
+      expect(await ink.evaluate((e) => getComputedStyle(e.closest('.pg-plot')!).getPropertyValue('--bar'))).toBe('')
 
       // Saved, it is the same page.
       const saved = path.join(d.world.root, 'saved.html')
