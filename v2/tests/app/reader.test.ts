@@ -674,7 +674,7 @@ test('Apps counts a browser’s time under the sites it went to, with the totals
     t += mins * MIN
   }
   // Before any page is known.
-  on(browser, 'Untold page', 7)
+  on(browser, 'Private', 7)
   on(browser, 'Bread, slowly - YouTube', 20, 'https://www.youtube.com/watch?v=1')
   on(browser, 'Tides - YouTube', 5, 'https://m.youtube.com/watch?v=2')
   on(browser, 'Flour orders - Google Sheets', 12, 'https://docs.google.com/spreadsheets/d/1/edit')
@@ -695,9 +695,11 @@ test('Apps counts a browser’s time under the sites it went to, with the totals
   assert.equal(view.total_ms, apps.appsView(reader, DAY, 1).apps.reduce((n, a) => n + a.ms, 0))
 
   const detail = (id: string) => apps.place(reader, id, DAY, 1)!
-  assert.deepEqual(view.places.map((p) => detail(p.id).sources.reduce((n, s) => n + s.ms, 0)), view.places.map((p) => p.ms))
+  const known = view.places.filter((p) => p.id !== 'other pages')
+  assert.deepEqual(known.map((p) => detail(p.id).sources.reduce((n, s) => n + s.ms, 0)), known.map((p) => p.ms))
   assert.deepEqual(detail('youtube').sources.map((s) => s.label), ['Bread, slowly', 'Tides'])
-  assert.deepEqual(detail('other pages').sources.map((s) => s.label), ['Untold page'])
+  // A browser on a page nothing names may be private, so there is only its time.
+  assert.deepEqual(detail('other pages').sources, [])
   // Removing goes by address, so it says what else goes with it.
   const removes = (id: string) => [detail(id).removes.map((w) => (w.kind === 'app' ? w.app_id : w.site)), detail(id).also]
   assert.deepEqual(removes('youtube'), [['youtube.com'], []])
