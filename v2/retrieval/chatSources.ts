@@ -3,7 +3,6 @@
 import type { ChatSource } from '../app/shared/chat.ts'
 import { label } from '../app/reader/sessions.ts'
 import { siteTitle } from '../app/shared/sites.ts'
-import { projectName } from '../capture/agents/project.ts'
 import type { AgentStatus } from './agentStatus.ts'
 
 const text = (v: unknown) => (typeof v === 'string' && v ? v : null)
@@ -24,9 +23,8 @@ function sourceOf(o: Record<string, unknown>, appId: AppId, dates: Dates | null)
   const [first, last] = [time(o.first_seen), time(o.last_seen)]
   const at_ms = first !== null && last !== null && new Date(first).setMinutes(0, 0, 0) === new Date(last).setMinutes(0, 0, 0) ? first : last
   if (text(o.session_id)) {
-    const dir = text(o.project_dir)
     return {
-      kind: 'agent', agent: String(o.agent), session_id: String(o.session_id), project: dir && projectName(dir), branch: o.branch === 'HEAD' ? null : text(o.branch),
+      kind: 'agent', agent: String(o.agent), session_id: String(o.session_id), project: text(o.project), branch: o.branch === 'HEAD' ? null : text(o.branch),
       status: o.status as AgentStatus, resets_ms: time(o.resets_at), at_ms: time(o.stopped_at) ?? time(o.last_activity),
     }
   }

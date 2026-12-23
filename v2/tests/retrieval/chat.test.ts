@@ -322,6 +322,7 @@ test('Chat can cite a session and make a page together without saving the search
   s.r.store.setMeta('agent_sessions_enabled', '1')
   s.r.store.flush()
   await new AgentReader(new AgentStore(s.r.store.database), roots).readOnly([file], Infinity)
+  s.r.storage.setSetting('project_merges', { [path.basename(c.cwd)]: 'larkspur-web' })
   s.answers(async t => {
     const [search, page] = await Promise.all([
       t.lookup('search_sessions', { query: 'orchard' }),
@@ -336,7 +337,7 @@ test('Chat can cite a session and make a page together without saving the search
     assert.equal(x.answer, 'You chose twelve [1].')
     assert.equal(s.chats.page(x.id)?.title, 'Pricing work')
     assert.deepEqual(x.lookups.map(l => l.tool), ['search_sessions', 'make_page', 'read_session'])
-    assert.deepEqual(x.sources.map(v => v.kind === 'agent' && v.session_id), [c.id])
+    assert.deepEqual(x.sources.map(v => v.kind === 'agent' && [v.session_id, v.project]), [[c.id, 'Larkspur web']])
     assert.doesNotMatch(JSON.stringify(x.lookups), /orchard/i)
   }
   for (const text of ['orchard', 'Orchard price']) assert.deepEqual(diskContains(s.r.dir, text), [])

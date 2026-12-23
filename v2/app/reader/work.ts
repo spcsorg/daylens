@@ -1,6 +1,6 @@
 // What a window or page was for: the project its evidence names, and the kind of work its app or site is for.
 import os from 'node:os'
-import { projectOf } from '../../capture/agents/project.ts'
+import { projectName, projectOf } from '../../capture/agents/project.ts'
 import type { Reader, Span } from './queries.ts'
 
 export type Kind = 'code' | 'ai' | 'documents' | 'design' | 'meetings' | 'messages' | 'web' | 'media' | 'other'
@@ -99,7 +99,8 @@ export class Projects {
   private readonly ids = new Map<string, string>()
   private readonly busy = new Map<string, number>()
 
-  constructor(r: Reader, from: number, to: number) {
+  /** From and to bound the prompts `prompted` looks through; the names and colours come from the whole record. */
+  constructor(r: Reader, from = 0, to = from) {
     const names = new Map<string, number>()
     const shared = new Map<string, Map<string, number>>()
     const held = new Map<string, Map<string, number>>()
@@ -171,6 +172,12 @@ export class Projects {
     }
     this.ids.set(name, id)
     return id
+  }
+
+  /** The name a person knows a session's folder by: its project's, or its own when it is no project. */
+  title(dir: string | null): string | null {
+    const name = dir === null ? null : folder(dir).name === null ? projectName(dir) : this.id(folder(dir).name!)
+    return name === null ? null : projectTitle(name)
   }
 
   /** The folders a project has before any merge, busiest first, or its name when only an editor or a merge gives it. A merge is kept under each, so it holds when the name they give changes. */

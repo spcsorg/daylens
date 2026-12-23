@@ -216,6 +216,22 @@ test('keep paths, revisions and ordinary prose searchable while hiding credentia
   assert.equal((await s.run({ query: 'hidden' })).sessions.length, 0)
 })
 
+test('a merged project has one name in Chat, and is found by it or by either folder', async (t) => {
+  const s = setup(t)
+  const web = claudeCtx({ cwd: '/workspace/larkspur-web' })
+  const api = claudeCtx({ cwd: '/workspace/larkspur-api' })
+  s.add(web.session, [claude.prompt(web, sec(1), 'Price the basket'), claude.assistant(web, sec(2), 'end_turn', { text: 'Done' }), claude.prompt(web, sec(3), 'Now the shelf'), claude.assistant(web, sec(4), 'end_turn', { text: 'Done' })])
+  s.add(api.session, [claude.prompt(api, sec(5), 'Send the order'), claude.assistant(api, sec(6), 'end_turn', { text: 'Sent' })])
+  await s.capture()
+  const found = async (project: string) => (await s.run({ project })).sessions.map((x) => [x.session_id, x.project])
+  assert.deepEqual(await found('larkspur-web'), [[web.session, 'Larkspur web']])
+  s.r.storage.setSetting('project_merges', { 'larkspur-api': 'larkspur-web' })
+  const both = [[api.session, 'Larkspur web'], [web.session, 'Larkspur web']]
+  assert.deepEqual(await found('Larkspur web'), both)
+  assert.deepEqual(await found('larkspur-web'), both)
+  assert.deepEqual(await found('larkspur-api'), both.slice(0, 1))
+})
+
 test('mask assignments, URLs, private keys and standalone tokens before returning any excerpt', async (t) => {
   const s = setup(t)
   const c = claudeCtx()

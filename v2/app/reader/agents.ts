@@ -1,11 +1,11 @@
 // The agent sessions a person drove today, and any from the last day still unfinished, from the record's agent tables,
 // with the status and pickup note get_agent_work gives, and what each committed.
-import { projectName } from '../../capture/agents/project.ts'
 import { agentName, changesAt, clientName, pickupNote, sessionStates, type SessionState } from '../../retrieval/agentStatus.ts'
 import { sessionCommits, type Shipped } from '../../retrieval/commits.ts'
 import type { AgentSessionWork } from '../../retrieval/reader.ts'
 import type { AgentSessionRow, AgentsQuery, AgentsResults } from '../shared/agents.ts'
 import { dateOf, startOf, type Handlers, type Sources } from './queries.ts'
+import { Projects } from './work.ts'
 
 const DAY_MS = 86_400_000
 
@@ -30,12 +30,13 @@ export const agents: Handlers<Extract<AgentsQuery, { q: 'agents' | 'agent_resume
   agents: (src) => {
     const now = src.record.now()
     const midnight = startOf(dateOf(now), 1)
+    const projects = new Projects(src.record)
     return (
       sessions(src, now)
         ?.map(({ s, st }): AgentSessionRow => ({
           agent: agentName(s.agent),
           session_id: s.session_id,
-          project: s.project_dir === null ? null : projectName(s.project_dir),
+          project: projects.title(s.project_dir),
           dir: s.project_dir,
           // What git calls a checkout that is on no branch.
           branch: s.branch === 'HEAD' ? null : s.branch,

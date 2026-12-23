@@ -6,7 +6,7 @@ import { app, appsView } from '../app/reader/apps.ts'
 import { Reader as ScreenReader, startOf, type Span } from '../app/reader/queries.ts'
 import { label } from '../app/reader/sessions.ts'
 import { recent } from '../app/reader/today.ts'
-import { byKind } from '../app/reader/work.ts'
+import { byKind, Projects } from '../app/reader/work.ts'
 import { describeRequest, recentRequests } from '../storage/assistantRequests.ts'
 import { HOUR_MS, siteOf } from '../storage/derive.ts'
 import { pendingVerdict, type HourSource } from '../storage/hours.ts'
@@ -279,8 +279,9 @@ function threadsFor(reader: Reader, hourId: number): { id: number; title: string
 }
 
 /** Agent sessions in [from, to); with `since`, only turns that started at or after it (the retention cutoff). */
-function agentSessions(reader: Reader, from: number, to: number, shown: Shown, now: number, since?: number) {
-  const all = reader.agentWork(from, to)
+function agentSessions(ctx: ToolContext, from: number, to: number, shown: Shown, since?: number) {
+  const now = (ctx.now ?? Date.now)()
+  const all = ctx.reader.agentWork(from, to)
   if (all === null) return null
   const work =
     since === undefined
@@ -290,6 +291,8 @@ function agentSessions(reader: Reader, from: number, to: number, shown: Shown, n
           .filter((s) => s.turns.length > 0)
   const at = Math.min(now, to)
   const states = sessionStates(work, at)
+  // Only for Chat: a project's name is read in its folder, which macOS would ask the person about for any other app.
+  const projects = ctx.factsOnly ? new Projects(screens(ctx)) : null
   return work.map((s) => {
     shown.app(s.app_id)
     const st = states.get(s)!
@@ -297,6 +300,7 @@ function agentSessions(reader: Reader, from: number, to: number, shown: Shown, n
       agent: agentName(s.agent),
       session_id: s.session_id,
       client: s.client,
+      ...(projects && { project: projects.title(s.project_dir) }),
       project_dir: s.project_dir,
       branch: s.branch,
       origin: s.origin,
@@ -421,7 +425,7 @@ export const READ_TOOLS: readonly ReadTool[] = [
           shown.page(s.url)
           return { kind: s.kind, app: s.app_name ?? s.app_id, title: s.title, url: s.url, file: s.file, minutes: minutes(s.ms), first_seen: localIso(s.first_wall_ms), last_seen: localIso(s.last_wall_ms) }
         }),
-        agent_work: agentSessions(ctx.reader, h.start_wall_ms, h.end_wall_ms, shown, (ctx.now ?? Date.now)(), cutoff ?? undefined),
+        agent_work: agentSessions(ctx, h.start_wall_ms, h.end_wall_ms, shown, cutoff ?? undefined),
         threads: h.hour && !ctx.factsOnly ? threadsFor(ctx.reader, h.hour.id) : [],
         note: UNTRUSTED,
       }
@@ -500,7 +504,7 @@ export const READ_TOOLS: readonly ReadTool[] = [
       const cutoff = screens(ctx).cutoff()
       if (cutoff !== null) from = Math.max(from, cutoff)
       const shown = new Shown()
-      const sessions = from < to ? agentSessions(ctx.reader, from, to, shown, (ctx.now ?? Date.now)(), cutoff ?? undefined) : []
+      const sessions = from < to ? agentSessions(ctx, from, to, shown, cutoff ?? undefined) : []
       shown.logged(ctx, mark, 'get_agent_work', from, to)
       return sessions === null ? { sessions: [], note: 'Reading Claude Code and Codex sessions is off on this computer.' } : { sessions }
     },

@@ -45,8 +45,8 @@ test('the Agents screen lists today’s sessions a person drove, newest first, e
   r.clock.t = T0 + 5 * HOUR
   const { rows, close } = read()
   assert.deepEqual(rows!.map((s) => [s.session_id, s.project, s.status]), [
-    ['quiet', 'invented-app', 'stalled'],
-    ['done', 'invented-project', 'finished'],
+    ['quiet', 'Invented app', 'stalled'],
+    ['done', 'Invented project', 'finished'],
   ])
   assert.equal(rows![1]!.last_ms, T0 + 2 * HOUR + 30 * MIN, 'its subagent ran on after it')
   assert.match(rows![1]!.note, /^Claude Code session done in \/home\/me\/code\/invented-project\/\.claude\/worktrees\/quiet-harbor-1a2b3c, on branch fix-login, started in a terminal\.\n/)
