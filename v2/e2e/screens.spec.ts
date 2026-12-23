@@ -326,7 +326,8 @@ for (const f of fixtures.settings)
   })
 
 test('Settings: every tab is one centred column whose controls share the right edge and one height', async ({ daylens, window }) => {
-  await sized(daylens, { width: 1200, height: 800 })
+  // Wide enough for the column to sit in space on both sides; the fixtures' height fits every CI screen.
+  await sized(daylens, { width: 1200, height: fixtures.window.height })
   await screen(window, 'Settings')
   for (const f of fixtures.settings) {
     await main(window).getByRole('tab', { name: f.tab, exact: true }).click()
