@@ -744,9 +744,11 @@
   animation-delay: var(--wait);
 }
 
+/* Its padding is only for the pointer: what follows sits right against the number. */
 .chat-cite {
-  margin-left: 2px;
+  margin: 0 -2px 0 2px;
   padding: 1px 2px;
+  white-space: nowrap;
   border-radius: 4px;
   font: 600 11px/14px var(--sans);
   color: var(--text-2);

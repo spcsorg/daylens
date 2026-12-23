@@ -14,7 +14,7 @@ import { Fix } from './ChooseAi.tsx'
 import { ChatIcon, Logo } from './icons.tsx'
 import { Rows } from './Rows.tsx'
 import { firstOf, retry, set, unwait, useChat, type Live } from './store.ts'
-import { answeredBy, harnessOf, inTurn, NAME, needsYou, problem, seconds, sourceTitle, steps, when } from './words.ts'
+import { answeredBy, harnessOf, inTurn, NAME, needsYou, problem, seconds, sourceTitle, steps, when, workedFor } from './words.ts'
 
 export function Thread({ onOpenHour }: { onOpenHour: (start: number) => void }) {
   const { chat, exchanges, live, next } = useChat()
@@ -152,12 +152,12 @@ function Work({ x, live, writing }: { x: Exchange; live: Live | undefined; writi
   // Stopped or failed before a word: what happened is said below, once.
   if (!live && !x.answer) return null
   if (!folded && lines.length === 0) return <div className="chat-steps"><Line key="thinking" said="Thinking" live /></div>
-  const ms = took.current ?? x.worked_ms
+  const worked = workedFor(took.current ?? x.worked_ms)
   return (
     <>
-      {folded && x.state !== 'stopped' && lines.length > 0 && ms !== null && (
+      {folded && x.state !== 'stopped' && lines.length > 0 && worked && (
         <button type="button" className="chat-worked" aria-expanded={shown} onClick={() => setShown(!shown)}>
-          Worked for {seconds(ms)}
+          {worked}
           <Icon name="chevron-right" size={12} />
         </button>
       )}
