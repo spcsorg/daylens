@@ -1,7 +1,8 @@
-// Settings: a row of tabs, each in its own file.
-import { useLayoutEffect, useRef, useState } from 'react'
+// Settings: a list of sections on the left, as System Settings has, and the chosen one's pane on the right.
+import { useState } from 'react'
 import type { RecordingView, ShellState } from '../../../../shared/types.ts'
 import { Button } from '../../ui/controls.tsx'
+import { Icon, type IconName } from '../../ui/Icon.tsx'
 import { AiTab, SentToAi } from './AiTab.tsx'
 import { AssistantsTab } from './AssistantsTab.tsx'
 import { GeneralTab } from './GeneralTab.tsx'
@@ -10,50 +11,47 @@ import './settings.css'
 
 type Tab = 'recording' | 'general' | 'assistants' | 'ai'
 
-const TABS: { value: Tab; label: string }[] = [
-  { value: 'recording', label: 'Recording & privacy' },
-  { value: 'general', label: 'General' },
-  { value: 'assistants', label: 'Assistants' },
-  { value: 'ai', label: 'AI' },
+const TABS: { value: Tab; label: string; icon: IconName }[] = [
+  { value: 'recording', label: 'Recording & privacy', icon: 'lock' },
+  { value: 'general', label: 'General', icon: 'settings' },
+  { value: 'assistants', label: 'Assistants', icon: 'apps' },
+  { value: 'ai', label: 'AI', icon: 'ask' },
 ]
 
 export function Settings({ shell, rec }: { shell: ShellState | null; rec: RecordingView | null }) {
   const [tab, setTab] = useState<Tab>('recording')
   const [done, setDone] = useState<string | null>(null)
-  const tabs = useRef<HTMLDivElement>(null)
-  const [line, setLine] = useState<{ left: number; width: number } | null>(null)
-  // The underline slides to the chosen tab, measured from the tab itself so any label length fits.
-  useLayoutEffect(() => {
-    const el = tabs.current?.querySelector<HTMLElement>('[aria-selected="true"]')
-    if (el) setLine({ left: el.offsetLeft, width: el.offsetWidth })
-  }, [tab])
+  const current = TABS.find((t) => t.value === tab)!
   return (
-    <>
-      <div className="header settings-header">
-        <div className="settings-tabs" role="tablist" aria-label="Settings" ref={tabs}>
-          {line && <span className="settings-tab-line" style={{ transform: `translateX(${line.left}px)`, width: line.width }} />}
-          {TABS.map((t) => (
-            <button
-              type="button"
-              key={t.value}
-              role="tab"
-              aria-selected={t.value === tab}
-              onClick={() => {
-                setDone(null)
-                setTab(t.value)
-              }}
-            >
-              {t.label}
-            </button>
-          ))}
-        </div>
+    <div className="settings">
+      <div className="settings-nav" role="tablist" aria-label="Settings" aria-orientation="vertical">
+        {TABS.map((t) => (
+          <button
+            type="button"
+            key={t.value}
+            role="tab"
+            aria-selected={t.value === tab}
+            onClick={() => {
+              setDone(null)
+              setTab(t.value)
+            }}
+          >
+            <span className={`settings-tile ${t.value}`} aria-hidden="true">
+              <Icon name={t.icon} size={14} />
+            </span>
+            {t.label}
+          </button>
+        ))}
       </div>
-      <div className="scroll">
+      <div className="scroll settings-pane">
         <div className="settings-stack" key={done === null ? tab : 'done'}>
+          <h1 className="settings-title">{current.label}</h1>
           {done !== null ? (
-            <div className="settings-row">
-              <span className="grow">{done}</span>
-              <Button onClick={() => setDone(null)}>Done</Button>
+            <div className="settings-group">
+              <div className="settings-row">
+                <span className="grow">{done}</span>
+                <Button onClick={() => setDone(null)}>Done</Button>
+              </div>
             </div>
           ) : (
             <>
@@ -70,6 +68,6 @@ export function Settings({ shell, rec }: { shell: ShellState | null; rec: Record
           )}
         </div>
       </div>
-    </>
+    </div>
   )
 }
