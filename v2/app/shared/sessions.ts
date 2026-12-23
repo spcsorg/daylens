@@ -60,9 +60,20 @@ export interface SessionItem extends Source {
   pages: SessionItem[]
 }
 
+export interface ProjectName {
+  name: string
+  folders: string[]
+}
+
+export interface WorkDetail extends Work {
+  items: SessionItem[]
+  // For a project: the ones it can be merged into, and the ones the person merged into it.
+  project: { folders: string[]; others: ProjectName[]; merged: ProjectName[] } | null
+}
+
 export interface SessionDetail {
   start_ms: number
-  groups: (Work & { items: SessionItem[] })[]
+  groups: WorkDetail[]
   edit_id: number | null
 }
 

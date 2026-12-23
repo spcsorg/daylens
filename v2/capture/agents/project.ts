@@ -13,29 +13,38 @@ const WORKTREES = [/([^\\/]+)[\\/]\.claude[\\/]worktrees[\\/]/, /[\\/]\.[^\\/]+[
 
 const names = (p: string) => p.split(/[\\/]/).filter(Boolean)
 
-function repository(dir: string): string | null {
+/** The repository a folder is in: its name, and the folder git keeps it in where that is known. */
+function repository(dir: string): { name: string | null; git: string | null } | null {
   const home = os.homedir()
   for (let d = dir; d !== home && d !== path.dirname(d); d = path.dirname(d)) {
     const git = path.join(d, '.git')
     if (!existsSync(git)) continue
-    if (statSync(git).isDirectory()) return SCRATCH.test(d) ? null : names(d).at(-1)!
+    if (statSync(git).isDirectory()) return SCRATCH.test(d) ? null : { name: names(d).at(-1)!, git }
     // A worktree's .git is a file naming its folder inside the repository's own: <repo>/.git/worktrees/<name>.
     const own = /^gitdir: (.+)[\\/]worktrees[\\/][^\\/]+\s*$/.exec(readFileSync(git, 'utf8'))?.[1]
-    if (own === undefined) return names(d).at(-1)!
-    const parts = names(path.resolve(d, own))
-    return parts.at(-1)!.startsWith('.') ? (parts.at(-2) ?? null) : parts.at(-1)!.replace(/\.git$/, '')
+    if (own === undefined) return { name: names(d).at(-1)!, git: null }
+    const shared = path.resolve(d, own)
+    const parts = names(shared)
+    return { name: parts.at(-1)!.startsWith('.') ? (parts.at(-2) ?? null) : parts.at(-1)!.replace(/\.git$/, ''), git: shared }
   }
   return null
 }
 
 /** The project a session's folder belongs to, as a person would name it: its repository, else the folder; null for a scratch folder or an app's own. */
-export function projectName(dir: string): string | null {
+export const projectName = (dir: string): string | null => projectOf(dir).name
+
+/** With its name, whether a repository there gave it, and where that is shared, "host/owner/name": two folders with the same one are one project. */
+export function projectOf(dir: string): { name: string | null; found: boolean; remote: string | null } {
   try {
     const repo = repository(dir)
-    if (repo) return repo
+    if (repo?.name) return { name: repo.name, found: true, remote: repo.git && remoteOf(repo.git) }
   } catch {
     // The folder can't be read: its path still says enough.
   }
+  return { name: nameFromPath(dir), found: false, remote: null }
+}
+
+function nameFromPath(dir: string): string | null {
   if (SCRATCH.test(dir) || TEMPORARY.test(dir)) return null
   for (const w of WORKTREES) {
     const m = w.exec(dir)
@@ -43,4 +52,20 @@ export function projectName(dir: string): string | null {
   }
   if (PRIVATE.test(dir)) return null
   return names(dir).at(-1) ?? null
+}
+
+function remoteOf(git: string): string | null {
+  let config: string
+  try {
+    config = readFileSync(path.join(git, 'config'), 'utf8')
+  } catch {
+    return null
+  }
+  const url = /^\[remote "origin"\]\s*\n(?:(?!\[).*\n)*?\s*url\s*=\s*(.+)$/m.exec(config.replace(/\r/g, ''))?.[1]
+  if (!url) return null
+  const at = url.trim().toLowerCase()
+  // "ssh://git@host:22/owner/name" has a port to drop; in "git@host:owner/name" what follows the colon is the owner.
+  const [, scheme, rest] = /^([a-z+]+):\/\/(.+)$/.exec(at) ?? [, null, at]
+  const plain = rest!.replace(/^[^@/]*@/, '')
+  return (scheme === null ? plain.replace(/^([^/:]+):\/?/, '$1/') : scheme === 'ssh' ? plain.replace(/^([^/:]+):\d+\//, '$1/') : plain).replace(/\/+$/, '').replace(/\.git$/, '')
 }

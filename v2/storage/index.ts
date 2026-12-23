@@ -397,6 +397,7 @@ export class Storage {
    */
   deleteEverything(): DeletionHandle {
     this.agentTables()
+    this.setSetting('project_merges', {})
     return this.delete({ kind: 'range', from_wall_ms: null, to_wall_ms: this.now(), app_id: null, site: null }, true)
   }
 
@@ -1150,6 +1151,15 @@ export class Storage {
     this.db
       .prepare('INSERT INTO settings (key, value, updated_wall_ms) VALUES (?, ?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_wall_ms = excluded.updated_wall_ms')
       .run(key, JSON.stringify(value), this.now())
+  }
+
+  /** Counts one project as part of another from now on; null makes it its own again. */
+  mergeProject(from: string[], into: string | null): void {
+    const merges = new Map(Object.entries(this.getSetting<Record<string, string>>('project_merges') ?? {}))
+    for (const x of from) into === null ? merges.delete(x) : merges.set(x, into)
+    // The last merge asked for wins over one the other way.
+    if (into !== null) merges.delete(into)
+    this.setSetting('project_merges', Object.fromEntries(merges))
   }
 
   setAiChoice(choice: { provider: 'off' | string; model?: string | null }): void {

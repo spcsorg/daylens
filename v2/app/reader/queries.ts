@@ -325,6 +325,12 @@ export class Reader {
     }
   }
 
+  /** The projects the person merged, each under the one it went into. */
+  projectMerges(): ReadonlyMap<string, string> {
+    const row = this.db.prepare(`SELECT value FROM settings WHERE key = 'project_merges'`).get() as { value: string } | undefined
+    return new Map(Object.entries(JSON.parse(row?.value ?? '{}') as Record<string, string>))
+  }
+
   /** Where the person's own agent sessions were working when they sent each prompt, in time order. */
   agentPrompts(from: number, to: number): { t: number; dir: string }[] {
     try {

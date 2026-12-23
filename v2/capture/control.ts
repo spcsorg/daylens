@@ -20,6 +20,7 @@ export type ControlMsg =
   | { op: 'unexclude'; id: string; match: ExclusionRule['match']; value: string }
   | { op: 'retention'; id: string; days: number | null }
   | { op: 'setting'; id: string; key: string; value: unknown }
+  | { op: 'merge_project'; id: string; from: string[]; into: string | null }
   | { op: 'correct'; id: string; hour_id: number; field: HourField; text: string }
   | { op: 'edit_hour'; id: string; start_ms: number; title?: string; summary?: string }
   | { op: 'undo_hour_edit'; id: string; start_ms: number; edit_id: number }
@@ -76,7 +77,7 @@ function startDeletion(storage: Storage, what: DeleteWhat, now: number): Deletio
 /** Returns false for a message that is not a control op, so the caller can route it elsewhere. */
 export function handleControl(storage: Storage, raw: Record<string, unknown>, send: (reply: ControlReply) => void, now: () => number = Date.now): boolean {
   const msg = raw as ControlMsg
-  if (!['pause', 'resume', 'delete', 'exclude', 'unexclude', 'retention', 'setting', 'correct', 'edit_hour', 'undo_hour_edit', 'assistant_request'].includes(msg.op)) return false
+  if (!['pause', 'resume', 'delete', 'exclude', 'unexclude', 'retention', 'setting', 'merge_project', 'correct', 'edit_hour', 'undo_hour_edit', 'assistant_request'].includes(msg.op)) return false
   const id = typeof msg.id === 'string' && msg.id.length <= 64 ? msg.id : null
   if (id === null) return true
   const fail = (err: unknown) => send({ op: 'reply', id, ok: false, error: err instanceof Error ? err.message : 'failed' })
@@ -124,6 +125,11 @@ export function handleControl(storage: Storage, raw: Record<string, unknown>, se
       case 'setting':
         if (typeof msg.key !== 'string' || !APP_SETTING.test(msg.key)) throw new Error('bad_setting')
         storage.setSetting(msg.key, msg.value)
+        send({ op: 'reply', id, ok: true })
+        break
+      case 'merge_project':
+        if (!Array.isArray(msg.from) || !msg.from.length || !msg.from.every(isText) || (msg.into !== null && (!isText(msg.into) || msg.from.includes(msg.into)))) throw new Error('bad_project')
+        storage.mergeProject(msg.from, msg.into)
         send({ op: 'reply', id, ok: true })
         break
       case 'correct':

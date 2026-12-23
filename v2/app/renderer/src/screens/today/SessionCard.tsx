@@ -2,12 +2,14 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { OTHER_PAGES } from '../../../../shared/sites.ts'
-import type { Place, SessionItem, SessionView, Work } from '../../../../shared/sessions.ts'
-import { useQuery } from '../../lib/api.ts'
+import type { Place, ProjectName, SessionItem, SessionView, Work, WorkDetail } from '../../../../shared/sessions.ts'
+import { act, useQuery } from '../../lib/api.ts'
 import { clock, dateKey, duration, longDay, span } from '../../lib/format.ts'
 import { Button, IconButton } from '../../ui/controls.tsx'
 import { Icon } from '../../ui/Icon.tsx'
+import { Popover, useToast } from '../../ui/overlays.tsx'
 import { AppIcon, OtherIcon, SiteIcon, SourceRow } from '../../ui/records.tsx'
+import { errorText } from '../../ui/status.tsx'
 import { HourEditor, useHourEdit } from './HourEditor.tsx'
 import { sessionAt } from './sessionAt.ts'
 import './sessions.css'
@@ -54,6 +56,48 @@ function Item({ x, date }: { x: SessionItem; date: string }) {
         </div>
       </div>
     </>
+  )
+}
+
+/** What a group was for, and for a project the menu that merges it with another. */
+function WorkHeading({ g }: { g: WorkDetail }) {
+  const [menu, setMenu] = useState(false)
+  const toast = useToast()
+  const merge = async (from: ProjectName, into: ProjectName | null, done: string) => {
+    setMenu(false)
+    const r = await act({ a: 'merge_project', from: from.folders, into: into?.folders[0] ?? null })
+    if (!r.ok) return toast({ text: errorText(r.error), error: true })
+    toast({ text: done, action: into ? { label: 'Undo', run: () => void merge(from, null, `${from.name} is its own project again`) } : undefined })
+  }
+  const { folders, others, merged } = g.project ?? { folders: [], others: [], merged: [] }
+  const mine = { name: g.name, folders }
+  return (
+    <div className={`work-heading${menu ? ' menu-open' : ''}`}>
+      <h3>
+        <span className="project-dot" />
+        {g.name}
+      </h3>
+      {others.length + merged.length > 0 && (
+        <div className="source-more">
+          <IconButton icon="more" label={`More for ${g.name}`} onClick={() => setMenu((m) => !m)} />
+          <Popover open={menu} onClose={() => setMenu(false)}>
+            {others.map((p) => (
+              <button key={p.name} type="button" className="menu-item" onClick={() => void merge(mine, p, `${g.name} is now part of ${p.name}`)}>
+                Merge into {p.name}
+              </button>
+            ))}
+            {merged.length > 0 && others.length > 0 && <div className="menu-sep" />}
+            {merged.map((p) => (
+              <button key={p.name} type="button" className="menu-item" onClick={() => void merge(p, null, `${p.name} is its own project again`)}>
+                Separate {p.name}
+              </button>
+            ))}
+          </Popover>
+        </div>
+      )}
+      <span className="grow" />
+      {g.ms > 0 && duration(g.ms)}
+    </div>
   )
 }
 
@@ -176,11 +220,7 @@ export function SessionCard({ s, from, onClose, onAsk, onMark }: Props & { s: Se
             )}
             {groups.map((g) => (
               <section key={g.key} data-project={color(g)}>
-                <h3>
-                  <span className="project-dot" />
-                  <span className="grow">{g.name}</span>
-                  {g.ms > 0 && duration(g.ms)}
-                </h3>
+                <WorkHeading g={g} />
                 {g.items.map((x) => (
                   <Item key={`${x.app.id}|${x.url ?? ''}|${x.title}`} x={x} date={date} />
                 ))}

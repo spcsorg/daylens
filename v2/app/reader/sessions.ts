@@ -1,6 +1,6 @@
 // Sessions: a day's record cut where the person stopped or turned to other work, not at the clock's hours.
 import { OTHER_PAGES, siteTitle } from '../shared/sites.ts'
-import type { Place, SessionDay, SessionDetail, SessionItem, SessionsQuery, SessionView, WeekSessions, Work } from '../shared/sessions.ts'
+import type { Place, ProjectName, SessionDay, SessionDetail, SessionItem, SessionsQuery, SessionView, WeekSessions, Work } from '../shared/sessions.ts'
 import type { Source } from '../shared/types.ts'
 import { HOUR_MS, dateOf, startOf, type Handlers, type Reader, type Span } from './queries.ts'
 import { outside, summaryFor, titleFor } from './sessionWords.ts'
@@ -457,11 +457,13 @@ function detail(r: Reader, startMs: number, endMs: number): SessionDetail {
     return rest.length ? [...shown, { ...rest[0]!, label: OTHER_PAGES, where: null, pages: [], ms: rest.reduce((n, x) => n + x.ms, 0) }] : shown
   }
   const paint = painter([...b.stretches.flatMap(groupsOf), ...b.history.map(visited)], projects)
+  const named = (ids: string[]): ProjectName[] => ids.map((id) => ({ name: projectTitle(id), folders: projects.folders(id) }))
+  const project = ({ project: id }: Group) => (id === null ? null : { folders: projects.folders(id), others: named(projects.others(id)), merged: named(projects.merged(id)), joined: projects.folders(id).filter((x) => x !== id).map((x) => ({ name: projectTitle(x), folders: [x] })) })
   if (!s) {
     const h = b.history.find((x) => startsAt(x) <= endMs && endsAt(x) >= startMs)
     if (!h) return { start_ms: startMs, groups: [], edit_id: null }
     const v = historyView(h, b, paint)
-    return { start_ms: startMs, groups: [{ ...v.work[0]!, items: items(r.visitSources(r.visits(startsAt(h), endsAt(h) + 1))) }], edit_id: v.hour_ms === null ? null : r.editOf(v.hour_ms) }
+    return { start_ms: startMs, groups: [{ ...v.work[0]!, project: project(visited(h)), items: items(r.visitSources(r.visits(startsAt(h), endsAt(h) + 1))) }], edit_id: v.hour_ms === null ? null : r.editOf(v.hour_ms) }
   }
   const { hour_ms } = wordsFor(s, b)
   // Opened, history says, while nothing said which page was in front: it may have been a private window, so they get no time.
@@ -472,7 +474,7 @@ function detail(r: Reader, startMs: number, endMs: number): SessionDetail {
     start_ms: startMs,
     groups: groupsOf(s).map((g) => {
       const mine = s.pieces.filter((x) => belongs(s, x).key === g.key)
-      return { ...paint(g), items: items([...r.sources(mine, mine), ...r.visitSources(mine.flatMap((x) => beside.get(x) ?? []))]) }
+      return { ...paint(g), project: project(g), items: items([...r.sources(mine, mine), ...r.visitSources(mine.flatMap((x) => beside.get(x) ?? []))]) }
     }),
     edit_id: hour_ms === null ? null : r.editOf(hour_ms),
   }
