@@ -70,6 +70,7 @@ export function RecordingTab({ shell, rec, onDeleted }: { shell: ShellState | nu
   const toast = useToast()
   const openPrivacy = useOpenPrivacy()
   const state = recordingState(shell, rec)
+  const quiet = useQuery({ q: 'quiet_browsers' }, { live: true }).data ?? []
   const run = async (p: Promise<{ ok: boolean; error?: string }>, success?: string) => {
     const r = await p
     if (!r.ok) toast({ text: errorText(r.error ?? 'failed'), error: true })
@@ -115,9 +116,9 @@ export function RecordingTab({ shell, rec, onDeleted }: { shell: ShellState | nu
         </Row>
         {shell?.wayland_addon && <AddonRow addon={shell.wayland_addon} seen={shell.helper.windows === true} />}
         <Row label="Browser history" detail={browsersText(rec)} />
-        {shell?.browser_host_error && (
-          <Row label="Browser extension" detail={shell.browser_host_error}>
-            <Button loading={linking} onClick={() => void retryBrowser()}>Retry</Button>
+        {(shell?.browser_host_error || quiet.length > 0) && (
+          <Row label="Browser extension" detail={shell?.browser_host_error || `${names(quiet)} couldn’t be read`}>
+            {shell?.browser_host_error && <Button loading={linking} onClick={() => void retryBrowser()}>Retry</Button>}
           </Row>
         )}
         {rec?.pause ? (
