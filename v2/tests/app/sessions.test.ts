@@ -463,6 +463,20 @@ test('a page known only from history is listed with no time, whichever window wa
   r.close()
 })
 
+test('a page known only from history is listed once, with the work the browser was in front for', async () => {
+  resetSeq()
+  const r = rig()
+  projects(r, ['larkspur-web', 'orchard-site'])
+  work(r, 9 * H + 20, [[cursor, 'route.ts — larkspur-web', 20], [chrome, '', 10], [cursor, 'route.ts — larkspur-web', 15], [chrome, '', 10], [cursor, 'route.ts — larkspur-web', 15]])
+  browsed(r, 9 * H + 45, 'https://mill.example/prices', 'Flour prices')
+  r.clock.t = T0 + 16 * HOUR
+  await read(r, () => null)
+  r.storage.writeHour({ start_wall_ms: T0 + 9 * HOUR, tz: 'Example/Town', status: 'written', title: 'Orchard site menu', summary: 'You worked on the orchard site menu.' }, r.storage.hourBasis(T0 + 9 * HOUR))
+  const groups = await read(r, (reader) => detailOf(reader, dayOf(reader).sessions[0]!).groups.map((g) => [g.name, g.items.map((x) => x.label)]))
+  assert.deepEqual(groups, [['Larkspur web', ['route.ts — larkspur-web', 'Other pages']], ['Orchard site', ['Flour prices', 'Other pages']]])
+  r.close()
+})
+
 test('a site removed or left out gives none of its time to another page, and takes none from the pages before it', async () => {
   resetSeq()
   const r = rig()

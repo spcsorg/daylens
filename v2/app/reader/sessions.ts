@@ -466,11 +466,13 @@ function detail(r: Reader, startMs: number, endMs: number): SessionDetail {
   const { hour_ms } = wordsFor(s, b)
   // Opened, history says, while nothing said which page was in front: it may have been a private window, so they get no time.
   const opened = r.visits(startsAt(s), endsAt(s) + 1).filter((v) => !s.pieces.some((x) => x.url !== null && x.s <= v.t && v.t <= x.e))
+  const away = (x: Piece, t: number) => Math.max(x.s - t, t - x.e, 0)
+  const beside = Map.groupBy(opened, (v) => s.pieces.filter((x) => unnamed(x) && x.app_id === v.app_id).sort((x, y) => away(x, v.t) - away(y, v.t))[0])
   return {
     start_ms: startMs,
     groups: groupsOf(s).map((g) => {
       const mine = s.pieces.filter((x) => belongs(s, x).key === g.key)
-      return { ...paint(g), items: items([...r.sources(mine, mine), ...r.visitSources(opened.filter((v) => mine.some((x) => unnamed(x) && x.app_id === v.app_id)))]) }
+      return { ...paint(g), items: items([...r.sources(mine, mine), ...r.visitSources(mine.flatMap((x) => beside.get(x) ?? []))]) }
     }),
     edit_id: hour_ms === null ? null : r.editOf(hour_ms),
   }
