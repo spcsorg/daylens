@@ -49,9 +49,9 @@ export function kindOfWork(x: { app_name: string; site: string | null }): Kind {
   return APPS.find(([, re]) => re.test(plain(x.app_name)))?.[0] ?? 'other'
 }
 
-/** The time on each kind of work, longest first, with everything else last. */
+/** The time on each kind of work, longest first, with Other last. */
 export function byKind<T extends { app_name: string; site: string | null; s: number; e: number }>(spans: readonly T[]): { kind: Kind; name: string; ms: number; spans: T[] }[] {
-  const all = [...Map.groupBy(spans, kindOfWork)].map(([kind, of]) => ({ kind, name: kind === 'other' ? 'Everything else' : KINDS[kind].name, ms: of.reduce((n, x) => n + x.e - x.s, 0), spans: of }))
+  const all = [...Map.groupBy(spans, kindOfWork)].map(([kind, of]) => ({ kind, name: KINDS[kind].name, ms: of.reduce((n, x) => n + x.e - x.s, 0), spans: of }))
   return all.sort((a, b) => Number(a.kind === 'other') - Number(b.kind === 'other') || b.ms - a.ms)
 }
 

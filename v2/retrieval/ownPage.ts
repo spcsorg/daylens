@@ -70,11 +70,13 @@ function parse(html: string): Tag {
     if (!ALONE.has(tag)) open.push(made)
   }
   if (open.length > 1) refuse(`<${open.at(-1)!.tag}> is never closed in html`)
-  // A number on its own is an amount with the unit after it, as in a big 3 over a small “hours”.
-  const amount = said.map((x, i) => AMOUNT.exec(x) ?? (/^\d{1,3}([.,]\d+)*$/.test(x) ? AMOUNT.exec(`${x} ${said[i + 1] ?? ''}`) : null)).find(Boolean)
+  const amount = said.map((x, i) => AMOUNT.exec(x) ?? (/^\d+([.,]\d+)*$/.test(x) ? withUnit(x, said[i + 1] ?? '') : null)).find(Boolean)
   if (amount) refuse(`“${amount[0]}” is an amount; use data-show, since Daylens fills in every number`)
   return root
 }
+
+/** A number on its own is an amount with the unit after it, as in a big 3 over a small “hours”. A year isn’t, before a heading such as “Hours by day” or the M of Monday. */
+const withUnit = (n: string, next: string) => (/^(19|20)\d\d$/.test(n) && (next === 'M' || next.includes(' ')) ? null : AMOUNT.exec(`${n} ${next}`))
 
 /** What part of the page an element is about. */
 interface Scope {
@@ -139,14 +141,23 @@ export function ownPage(b: { html?: unknown; css?: unknown }, all: readonly Span
     return rows.slice(0, most).map((row) => ({ spans: spans.filter((x) => (row.site ? x.site !== null && siteTitle(x.site) === row.name : x.app_id === row.app_id && x.site === null)), name: row.name, start: null, within, row }))
   }
 
+  // Worked out once for each name: what it is in may be repeated for every day of the record.
+  const known = new Map<string, (x: Span) => boolean>()
+  const lookUp = (key: string, name: string, make: () => (x: Span) => boolean) => {
+    if (!known.has(key)) {
+      const is = make()
+      if (!all.some(is)) missing.add(name)
+      known.set(key, is)
+    }
+    return known.get(key)!
+  }
   const names = (v: string | undefined) => (v ?? '').split(',').map((n) => n.trim()).filter(Boolean)
   const narrow = (at: Tag['at'], s: Scope): Scope => {
     const [apps, sites] = [names(at['data-app']), names(at['data-site'])]
     if (apps.length + sites.length === 0) return s
     if (s.whole) return refuse('data-app and data-site go outside a thing')
-    const [of, on] = [apps.map((a) => (x: Span) => isApp(x, plainApp(a))), sites.map((n) => onSite(all, plainSite(n)))]
-    for (const [i, name] of [...apps, ...sites].entries()) if (!all.some([...of, ...on][i]!)) missing.add(name)
-    const spans = s.spans.filter((x) => [...of, ...on].some((is) => is(x)))
+    const about = [...apps.map((a) => lookUp(`app ${a}`, a, () => (x) => isApp(x, plainApp(a)))), ...sites.map((n) => lookUp(`site ${n}`, n, () => onSite(all, plainSite(n))))]
+    const spans = s.spans.filter((x) => about.some((is) => is(x)))
     return { ...s, spans, name: [...apps, ...sites.map((n) => siteTitle(plainSite(n)))].join(', ') }
   }
 

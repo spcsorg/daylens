@@ -72,12 +72,12 @@ test('groups count every moment once, a site before the app it was open in, and 
   const groups = [{ name: 'Browsing', apps: ['Chrome'] }, { name: 'Writing', apps: ['editor', 'Quill'], sites: ['https://docs.example.com/'] }]
   const { page, missing } = s.make([{ show: 'groups', groups }])
   const b = page.blocks[0] as Extract<PageBlock, { show: 'groups' }>
-  assert.deepEqual(mins(b.groups), [['Writing', 30], ['Browsing', 15], ['Everything else', 1]])
+  assert.deepEqual(mins(b.groups), [['Writing', 30], ['Browsing', 15], ['Other', 1]])
   assert.deepEqual(b.groups.map((g) => g.color), [1, 2, 0])
   assert.deepEqual(mins(b.groups[0]!.rows), [['Editor', 20], ['docs.example.com', 10]])
   assert.deepEqual(missing, ['quill'])
   const parts = s.make([{ show: 'groups', groups: [{ name: 'Browsing', sites: ['example.com'] }, { name: 'Writing', sites: ['docs.example.com'] }] }]).page.blocks[0] as Extract<PageBlock, { show: 'groups' }>
-  assert.deepEqual(mins(parts.groups), [['Writing', 10], ['Everything else', 36]], 'a site’s own address before what it is part of')
+  assert.deepEqual(mins(parts.groups), [['Writing', 10], ['Other', 36]], 'a site’s own address before what it is part of')
   s.close()
 })
 
@@ -190,7 +190,7 @@ test('the same page can be asked for as a pie, over time, or without something',
   assert.deepEqual([page.without, missing], [['YouTube'], ['example.org']])
   const [total, left, rows] = page.blocks as [Extract<PageBlock, { show: 'total' }>, Extract<PageBlock, { show: 'groups' }>, Extract<PageBlock, { show: 'rows' }>]
   assert.equal(Math.round(total.ms / MIN), 43)
-  assert.deepEqual(mins(left.groups), [['Writing', 42], ['Everything else', 1]])
+  assert.deepEqual(mins(left.groups), [['Writing', 42], ['Other', 1]])
   assert.deepEqual(rows.rows.map((r) => r.name), ['Editor', 'docs.example.com', 'Notes'])
   assert.throws(() => s.make([{ show: 'total' }], { without: { apps: ['Chrome', 'Editor', 'Notes'] } }), /nothing is left/)
   s.close()
@@ -232,7 +232,7 @@ test('a month asked for whole has its days to come, and is still dated by what w
 test('time goes to Daylens’s own kinds of work unless the AI names others, the same on the page and in get_apps', () => {
   const s = setup()
   const { groups } = s.one('groups', { show: 'groups' })
-  assert.deepEqual(groups.map((g) => [g.name, Math.round(g.ms / MIN), g.color]), [['Music and video', 15, 7], ['Web', 10, 6], ['Documents', 1, 3], ['Everything else', 20, 8]])
+  assert.deepEqual(groups.map((g) => [g.name, Math.round(g.ms / MIN), g.color]), [['Music and video', 15, 7], ['Web', 10, 6], ['Documents', 1, 3], ['Other', 20, 8]])
   assert.deepEqual(groups[0]!.rows.map((r) => r.name), ['YouTube'])
   const { kinds } = runReadTool('get_apps', {}, s.ctx) as { kinds: { kind: string; minutes: number }[] }
   assert.deepEqual(kinds.map((k) => [k.kind, k.minutes]), groups.map((g) => [g.name, Math.round(g.ms / MIN)]))

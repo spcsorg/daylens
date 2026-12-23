@@ -88,8 +88,8 @@ test('a site named in a design is the site its own row is', () => {
 })
 
 test('a number at the end of one piece of text is no amount with the next', () => {
-  for (const html of ['<h2>December 2026</h2><span>M</span><span>T</span>', '<span>December</span> <b>2026</b><span>M</span>', '<span>Week 49</span><span>Hours by day</span>']) assert.doesNotThrow(() => make(html), html)
-  for (const html of ['<div>3</div><div>hours</div>', '<b>1.5</b><small>h</small>', '<b>40</b>%']) assert.throws(() => make(html), /amount/, html)
+  for (const html of ['<h2>December 2026</h2><span>M</span><span>T</span>', '<span>December</span> <b>2026</b><span>M</span>', '<span>Week 49</span><span>Hours by day</span>', '<h2>2026</h2><h3>Hours by day</h3>', '<b>2026</b>']) assert.doesNotThrow(() => make(html), html)
+  for (const html of ['<div>3</div><div>hours</div>', '<b>1.5</b><small>h</small>', '<b>40</b>%', '<b>1240</b><small>hours</small>', '<b>1240</b> hours this month', '<b>2026</b><small>hours</small>']) assert.throws(() => make(html), /amount/, html)
 })
 
 test('an app or site with no time in the range is nothing, and the AI is told', () => {
@@ -97,4 +97,14 @@ test('an app or site with no time in the range is nothing, and the AI is told', 
   const { nodes } = ownPage({ html: '<p data-app="Quill"><b data-show="name"></b> <b data-show="time"></b></p><p data-site="example.org"><b data-show="time"></b></p>' }, spans, '2026-10-14', { end: at(16, 0), last: at(16, 0) }, () => [], missing)
   assert.equal(nodes.map(say).join(';'), 'Quill 0m;0m')
   assert.deepEqual([...missing], ['Quill', 'example.org'])
+})
+
+test('a name is looked up once, however many times what it is in repeats', () => {
+  const reads = (each: string) => {
+    let n = 0
+    const counted = Array.from({ length: 14 }, (_, d) => Object.defineProperty(span(at(1 + d, 9), 30, 'Kestrel'), 'site', { enumerable: true, get: () => (n++, 'example.org') }))
+    ownPage({ html: `<div data-each="${each}"><b data-app="Quill" data-site="nowhere.example" data-show="time"></b></div>` }, counted, '2026-10-01', { end: at(15, 0), last: at(15, 0) }, () => [], new Set())
+    return n
+  }
+  assert.equal(reads('day'), reads('month'))
 })
