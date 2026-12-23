@@ -573,7 +573,7 @@ test('a page or window is named without its site’s or app’s own name', () =>
 
 test('a site nobody has a name for shows its own name in words, and a known one its known name', () => {
   assert.deepEqual(
-    ['example-movies.com', 'www.mill_lane.example', 'shop.bakery.co.uk', 'kra.go.ke', 'mill-lane.github.io', 'oven.vercel.app', 'mail.google.com', 'localhost', '127.0.0.1', 'intranet', 'xn--bcher-kva.example'].map(siteName),
+    ['example-movies.com', 'www.mill_lane.example', 'shop.bakery.co.uk', 'kra.go.ke', 'mill-lane.github.io', 'oven.vercel.app', 'mail.google.com', 'localhost', '127.0.0.1', 'intranet', 'xn--bcher-kva.example'].map((h) => siteName(h)),
     ['Example Movies', 'Mill Lane', 'Bakery', 'Kra', 'Mill Lane', 'Oven', 'Gmail', 'localhost', '127.0.0.1', 'intranet', 'xn--bcher-kva.example'],
   )
 })

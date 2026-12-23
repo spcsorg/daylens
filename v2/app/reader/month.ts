@@ -1,5 +1,5 @@
 // The month: a folder for each day, and where the time went, by site and app.
-import { OTHER_PAGES, siteKey, siteTitle } from '../shared/sites.ts'
+import { OTHER_PAGES, siteKey, siteName } from '../shared/sites.ts'
 import type { SessionView } from '../shared/sessions.ts'
 import type { DayPiece, MonthApp, MonthPlace, MonthView } from '../shared/today.ts'
 import { dateOf, startOf, type Reader, type Span } from './queries.ts'
@@ -16,7 +16,7 @@ function placing(): (x: Span) => Named {
     const key = siteKey(x) ?? x.app_id
     let place = places.get(key)
     if (!place) {
-      const name = x.site ? siteTitle(x.site, x.url) : isBrowser(x.app_name) ? OTHER_PAGES : x.app_name
+      const name = x.site ? siteName(x.site, x.url) : isBrowser(x.app_name) ? OTHER_PAGES : x.app_name
       places.set(key, (place = { id: name.toLowerCase(), name, app_id: x.site || name === OTHER_PAGES ? null : x.app_id, site: x.site }))
     }
     return place
