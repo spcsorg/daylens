@@ -33,7 +33,7 @@ function pixels(file: URL): { width: number; at: (x: number, y: number) => numbe
   return { width, at: (x, y) => [...out.subarray(y * row + x * 4, y * row + x * 4 + 4)] }
 }
 
-test('the app icon is the mark: an amber dot and a dark ring on a light tile, the same in the window as in the Dock', () => {
+test('the app icon is the mark, an amber dot and a dark ring on a light tile, and the window shows the same file', () => {
   const icon = new URL('../../../build/icon.png', import.meta.url)
   const { width, at } = pixels(icon)
   assert.equal(width, 1024)
