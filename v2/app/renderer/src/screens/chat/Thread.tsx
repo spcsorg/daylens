@@ -1,5 +1,5 @@
 // A conversation: each question on the right, and under it what was looked up, the answer and what it rests on.
-import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
+import { Fragment, memo, useCallback, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import type { ChatSource, Exchange } from '../../../../shared/chat.ts'
 import { CONTACT_EMAIL } from '../../../../shared/contact.ts'
 import { act, useQuery } from '../../lib/api.ts'
@@ -62,7 +62,8 @@ export function Thread({ exchanges, waiting, onOpenHour }: { exchanges: Exchange
     // On its way there already, it needs no button.
     setBelow(!(pinned.current && toEnd.current) && el.scrollHeight - el.clientHeight - el.scrollTop > 80)
   }
-  useEffect(() => {
+  // A layout effect, so it stops with the screen: a plain one is cleaned up later, and could still fire once the thread is gone.
+  useLayoutEffect(() => {
     const watch = new ResizeObserver(() => (follow(), look()))
     watch.observe(inner.current!)
     watch.observe(scroller.current!)
