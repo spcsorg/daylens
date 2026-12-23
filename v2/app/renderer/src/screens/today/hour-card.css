@@ -79,8 +79,8 @@
   flex: 1;
   min-width: 0;
   font: var(--ent-caption);
-  color: var(--ent-muted);
   font-variant-numeric: tabular-nums;
+  color: var(--ent-muted);
 }
 
 .hour-card-close {

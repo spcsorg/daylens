@@ -226,6 +226,7 @@ Onboarding is where Daylens wins or loses a user. It must feel effortless and po
 - Destructive actions confirm in one line.
 - Corrections, edits and successes are quiet; red is reserved for destructive actions and real errors.
 - Amber means now and progress: the current session, focus, the onboarding progress bar. Paused is a quiet grey, never amber.
+- Type is the system's own face, San Francisco on macOS and Segoe UI on Windows, with Geist carried for a computer that has neither, as Things, Linear and Apple's own apps do. Enterprise keeps Geist. Page titles are bold with tighter tracking, section titles semibold, body regular, and quiet details a step lighter in colour, not in size. Every time and duration has digits of one width, so columns line up and a running clock never jiggles; titles keep proportional digits.
 - Each object icon has one solid piece (the clock's hands, the bin's lid, the sliders' knobs); action icons stay line. The sidebar shows the screen you're on with its filled icon.
 - Buttons darken on hover, darken further and sink slightly when pressed, and show a spinner in place of the label while they work, at the same width. A disabled main button keeps its fill and dims its label, so it doesn't jump when it enables.
 - The Return hint is printed only on onboarding's main button, where Return advances every step. Nowhere else prints a shortcut.
