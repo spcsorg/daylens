@@ -2,6 +2,7 @@
 import { KNOWN_BROWSER_APP_IDS, KNOWN_BROWSER_EXES } from '../../capture/defaults.ts'
 import { basename } from '../../capture/normalize.ts'
 import type { AppDetail, AppsQuery, AppsView } from '../shared/apps.ts'
+import type { Source } from '../shared/types.ts'
 import { label } from './sessions.ts'
 import { dateOf, HOUR_MS, hourStarts, spread, startOf, type Handlers, type Reader, type Span } from './queries.ts'
 
@@ -37,9 +38,22 @@ export function app(r: Reader, id: string, from: string, days: number): AppDetai
     hours: [...hours].map(([start_ms, ms]) => ({ start_ms, ms })).sort((a, b) => a.start_ms - b.start_ms),
     per_day: perDay,
     // A browser whose pages couldn't be timed shows the ones its history holds.
-    sources: (browser && sources.length === 0 ? r.visitSources(r.visits(startOf(from), Math.min(startOf(from, days), r.now())).filter((v) => v.app_id === id)) : sources).map((s) => ({ ...s, label: label({ title: s.title, site: s.site, app_name: s.app.name }) })),
+    sources: pages(browser && sources.length === 0 ? r.visitSources(r.visits(startOf(from), Math.min(startOf(from, days), r.now())).filter((v) => v.app_id === id)) : sources),
     browser,
   }
+}
+
+/** One row per page as a person reads it: titles that differ only in what label() drops, such as an unread count, are one page. */
+function pages(sources: Source[]): AppDetail['sources'] {
+  const by = new Map<string, AppDetail['sources'][number]>()
+  for (const s of sources) {
+    const name = label({ title: s.title, site: s.site, app_name: s.app.name })
+    const key = s.site ? `${s.site}\u0000${name}` : `${s.url ?? ''}\u0000${s.title}`
+    const same = by.get(key)
+    if (same) Object.assign(same, { ms: same.ms + s.ms, first_ms: Math.min(same.first_ms, s.first_ms), last_ms: Math.max(same.last_ms, s.last_ms) })
+    else by.set(key, { ...s, label: name })
+  }
+  return [...by.values()].sort((a, b) => b.ms - a.ms)
 }
 
 export const apps: Handlers<AppsQuery> = {

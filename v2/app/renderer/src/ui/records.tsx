@@ -129,8 +129,6 @@ export async function openThing(t: { url: string | null; app_id: string; app_nam
   return null
 }
 
-/** A window or page: opens the thing itself; its menu keeps it out or removes it from the day.
- *  `line` puts where it was beside the title instead of under it, as in an open session. With `expands` it opens in place. */
 /** A row that opens in place to the rows under it, as a site opens to its pages. */
 export function OpensTo({ row, children }: { row: ComponentProps<typeof SourceRow>; children: ReactNode }) {
   const [open, setOpen] = useState(false)
@@ -144,6 +142,8 @@ export function OpensTo({ row, children }: { row: ComponentProps<typeof SourceRo
   )
 }
 
+/** A window or page: opens the thing itself; its menu keeps it out or removes it from the day.
+ *  `line` puts where it was beside the title instead of under it, as in an open session. With `expands` it opens in place. */
 export function SourceRow({ s, date, icon, title = s.title, where, line, range, expands }: { s: Source; date: string; icon?: ReactNode; title?: string; where?: string | null; line?: boolean; range?: { from: number; to: number; when: string }; expands?: { open: boolean; toggle: () => void } }) {
   const [menu, setMenu] = useState(false)
   const [remove, setRemove] = useState<RemoveTarget | null>(null)

@@ -724,7 +724,6 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Source row */
 /* A row that opens in place to the rows under it. */
 .source-pages {
   display: grid;
@@ -746,6 +745,13 @@
   padding: 0 8px 0 40px;
   margin: 0 -8px;
 }
+
+/* A row's menu reaches past the rows under it once they are open. */
+.source-pages[data-open] > div:has(.menu-open) {
+  overflow: visible;
+}
+
+/* Source row */
 
 .source-row {
   display: flex;
