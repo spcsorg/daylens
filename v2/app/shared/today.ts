@@ -58,7 +58,8 @@ export interface MonthView {
 export interface MonthApp {
   month: string
   id: string
-  places: { name: string; site: boolean; ms: number }[]
+  // `site` is the address of one that is a site.
+  places: { name: string; site: string | null; ms: number }[]
 }
 
 export type TodayQuery = { q: 'hour'; start_ms: number } | { q: 'left_off' } | { q: 'week'; start: string } | { q: 'month'; month: string } | { q: 'month_app'; month: string; id: string }

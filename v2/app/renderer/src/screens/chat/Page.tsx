@@ -18,14 +18,18 @@ export function Page({ page }: { page: PageView }) {
         <h1>{page.title}</h1>
         <p>{page.from === page.to ? longDay(page.from) : `${dayMonth(page.from)} – ${dayMonth(page.to)} ${parseKey(page.to).getFullYear()}`}</p>
       </header>
-      {page.blocks.map((b, i) => (
-        <section key={i}>
-          {'title' in b && b.title && <h2>{b.title}</h2>}
-          <Block b={b} />
-        </section>
-      ))}
+      <Blocks blocks={page.blocks} />
     </article>
   )
+}
+
+export function Blocks({ blocks }: { blocks: PageBlock[] }) {
+  return blocks.map((b, i) => (
+    <section key={i}>
+      {'title' in b && b.title && <h2>{b.title}</h2>}
+      <Block b={b} />
+    </section>
+  ))
 }
 
 function Block({ b }: { b: PageBlock }) {

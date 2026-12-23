@@ -81,8 +81,8 @@ export function TimeByApp({ view, onDay }: { view: MonthView; onDay: (date: stri
       : app.id === REST
         ? rows(rest)
         : (places?.map((p) => (
-            <div key={p.name} className="tba-row" title={p.name}>
-              {p.site ? <SiteIcon site={p.name} /> : <AppIcon id={app.id} name={app.name} />}
+            <div key={p.name} className="tba-row" title={p.site ?? p.name}>
+              {p.site ? <SiteIcon site={p.site} /> : <AppIcon id={app.id} name={app.name} />}
               <Row name={p.name} ms={p.ms} top={places[0]!.ms} />
             </div>
           )) ?? (error ? <p className="tba-row">This couldn’t be loaded.</p> : null))
@@ -121,7 +121,7 @@ export function TimeByApp({ view, onDay }: { view: MonthView; onDay: (date: stri
         ))}
       </div>
       <div className="tba-detail">
-        <div>
+        <div className="tba-named">
           <Swap id={app ? app.id : null} className="tba-title">
             {app ? (
               <>
@@ -134,8 +134,8 @@ export function TimeByApp({ view, onDay }: { view: MonthView; onDay: (date: stri
               <h3>Every day</h3>
             )}
           </Swap>
-          <Days view={view} ids={new Set(lit?.id === REST ? rest.map((a) => a.id) : lit ? [lit.id] : [])} open={app !== null} onDay={onDay} />
         </div>
+        <Days view={view} ids={new Set(lit?.id === REST ? rest.map((a) => a.id) : lit ? [lit.id] : [])} open={app !== null} onDay={onDay} />
         <Swap id={app?.id ?? null} className="tba-list">
           {list}
         </Swap>

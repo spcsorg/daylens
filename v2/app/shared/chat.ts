@@ -22,10 +22,19 @@ export interface ChatHarness {
 }
 
 /** Something an answer cites, as the record holds it, so a click opens the thing itself. */
+export interface TimeOn {
+  app_id: string | null
+  site: string | null
+  from: string
+  to: string
+}
+
 export type ChatSource =
   | { kind: 'page'; title: string; url: string; at_ms: number | null }
   | { kind: 'file' | 'window'; title: string; app_id: string | null; app: string | null; at_ms: number | null }
   | { kind: 'hour'; title: string | null; hour_start_ms: number }
+  // All the time on an app or a site between two local dates, both included.
+  | ({ kind: 'time'; title: string } & TimeOn)
   | { kind: 'agent'; agent: string; session_id: string; project: string | null; branch: string | null; status: AgentStatus; resets_ms: number | null; at_ms: number | null }
 
 // off: No AI is chosen in Settings. changed: the record was corrected or deleted from while the answer was written.
@@ -92,6 +101,8 @@ export type ChatQuery =
   | { q: 'chat_commits'; exchange_id: number }
   // The page an answer made, drawn from the record each time.
   | { q: 'chat_page'; exchange_id: number }
+  // What a total in an answer counts, drawn as a page.
+  | { q: 'chat_time'; of: TimeOn }
   | { q: 'chat_delete'; chat_id: number }
 
 export interface ChatResults {
@@ -104,6 +115,7 @@ export interface ChatResults {
   chat_warm: null
   chat_commits: ChatCommit[]
   chat_page: PageView | null
+  chat_time: PageView | null
   chat_delete: null
 }
 

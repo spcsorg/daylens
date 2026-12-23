@@ -2,7 +2,7 @@ process.env.TZ = 'Etc/GMT+5'
 
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { answeredBy, defaultFirst, folded, inTurn, needsYou, repeated, sessionTitle, standing, steps, workedFor } from '../../app/renderer/src/screens/chat/words.ts'
+import { answeredBy, dates, defaultFirst, folded, inTurn, needsYou, repeated, sessionTitle, standing, steps, when, workedFor } from '../../app/renderer/src/screens/chat/words.ts'
 
 test('an answer names its model as soon as it is known, and never one that then changes', () => {
   const x = { harness: 'claude', model: 'opus' } as const
@@ -58,6 +58,13 @@ test('a session is named for its branch, or its project when the branch says not
   assert.equal(s('fix/usage-meter-rounding'), 'Usage meter rounding')
   assert.equal(s('main'), 'larkspur-web')
   assert.equal(s(null, null), 'Codex')
+})
+
+test('a date says its month unless it is this week, and its year unless it is this one', (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-10-16T15:00:00-05:00') })
+  const at = (day: string) => when(Date.parse(`${day}T15:12:00-05:00`))
+  assert.deepEqual(['2026-10-16', '2026-10-12', '2026-10-11', '2026-03-04', '2025-12-31'].map(at), ['3:12 PM', 'Mon 12, 3:12 PM', '11 Oct, 3:12 PM', '4 Mar, 3:12 PM', '31 Dec 2025, 3:12 PM'])
+  assert.deepEqual([dates('2026-10-16', '2026-10-16'), dates('2026-10-13', '2026-10-13'), dates('2026-10-12', '2026-10-16'), dates('2026-02-04', '2026-10-16')], ['Today', 'Tue 13', 'Mon 12 – Fri 16', '4 Feb – 16 Oct'])
 })
 
 test('only a session that is stopped, quiet or waiting needs the person', (t) => {

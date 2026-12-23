@@ -1,6 +1,7 @@
 // Today's reads: an open hour, what Search calls Recent, the week and the month.
 import type { Source } from '../shared/types.ts'
 import { isCall, type DayPiece, type HourDetail, type MonthApp, type MonthView, type TodayQuery, type WeekBlock, type WeekView } from '../shared/today.ts'
+import { siteTitle } from '../shared/siteTitle.ts'
 import { HOUR_MS, dateOf, factsTitle, hourStarts, startOf, type Handlers, type Reader, type Span } from './queries.ts'
 
 export function hour(r: Reader, startMs: number): HourDetail {
@@ -118,10 +119,10 @@ export function monthApp(r: Reader, month: string, id: string): MonthApp {
   const places = new Map<string, MonthApp['places'][number]>()
   for (const x of r.spans(startOf(`${month}-01`), Math.min(new Date(y, m, 1).getTime(), r.now()))) {
     if (x.app_id !== id) continue
-    const name = x.site ?? x.title ?? x.app_name
+    const name = x.site ? siteTitle(x.site) : (x.title ?? x.app_name)
     const p = places.get(name)
     if (p) p.ms += x.e - x.s
-    else places.set(name, { name, site: x.site !== null, ms: x.e - x.s })
+    else places.set(name, { name, site: x.site, ms: x.e - x.s })
   }
   return { month, id, places: [...places.values()].sort((a, b) => b.ms - a.ms).slice(0, 10) }
 }

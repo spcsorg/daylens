@@ -20,7 +20,7 @@ export const PAGE_TOOL: ReadTool = {
     'Makes a page of charts and words from the person’s record, shown under your answer, where they can open it in a browser or save it as an HTML file. You choose what it shows and in what order; Daylens counts and draws it.',
     'from and to are local dates; leave them out for the whole record. Each block is one of these.',
     'total: all the time, and the days it is spread over. groups: how the time splits between two to six groups you name, each a list of apps and sites; every moment counts once, a site before the app it was open in, and the rest is shown as everything else. apps, sites or things: the longest ones, as bars; things are pages, files and windows. over_time: the time on each day, week or month. hours_of_day: when in the week it happens. text: a short paragraph of yours.',
-    'app or site narrows apps, sites, things, over_time and hours_of_day to one of them. title is a block’s heading: say what it is about in a few words.',
+    'app or site narrows total, apps, sites, things, over_time and hours_of_day to one of them. title is a block’s heading: say what it is about in a few words.',
     'Never write an amount of time or a share in any text: Daylens fills in every number. A good page about where time goes is total, groups, over_time, apps, sites, in that order, with a sentence of text only where it adds something.',
     'It gives back the numbers it shows, and any app or site it could not find.',
   ].join(' '),
@@ -139,12 +139,12 @@ export function pageOf(args: Record<string, unknown>, sr: ScreenReader, until: n
     if (!show) throw new ToolInputError(`show must be one of ${SHOWS.join(', ')}`)
     const heading = b.title === undefined ? null : words(b.title, 'a block’s title', 80)
     if (show === 'text') return { show, title: heading, text: words(b.text, 'text', 600) }
-    if (show === 'total') return { show, ms: time(spans), days: new Set(spans.map((x) => dateOf(x.s))).size }
     if (show === 'groups') return grouped(b.groups, heading ?? 'Where the time went')
     const app = plain(b.app)
     const site = plain(b.site)
     const about = spans.filter((x) => (!app || isApp(x, app)) && (!site || isSite(x, site)))
     if (about.length === 0) throw new ToolInputError(`nothing was recorded for ${String(b.site ?? b.app)} in that time`)
+    if (show === 'total') return { show, ms: time(about), days: new Set(about.map((x) => dateOf(x.s))).size }
     const named = site ? siteTitle(about[0]!.site!) : app ? about[0]!.app_name : null
     if (show === 'over_time') {
       const { unit, starts } = columns(from, end)
