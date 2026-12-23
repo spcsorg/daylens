@@ -1,6 +1,7 @@
 // Chat: a front end for the Claude Code or Codex on this computer, with Daylens's record to look things up in.
 
 import type { AgentStatus } from '../../retrieval/agentStatus.ts'
+import type { PageView } from './page.ts'
 
 export type Harness = 'claude' | 'codex'
 
@@ -89,6 +90,8 @@ export type ChatQuery =
   | { q: 'chat_warm'; pick: Pick }
   // The commits made in the days a question about what shipped is about, read from the folders each time.
   | { q: 'chat_commits'; exchange_id: number }
+  // The page an answer made, drawn from the record each time.
+  | { q: 'chat_page'; exchange_id: number }
   | { q: 'chat_delete'; chat_id: number }
 
 export interface ChatResults {
@@ -100,6 +103,7 @@ export interface ChatResults {
   chat_stop: null
   chat_warm: null
   chat_commits: ChatCommit[]
+  chat_page: PageView | null
   chat_delete: null
 }
 

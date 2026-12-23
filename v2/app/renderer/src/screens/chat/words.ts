@@ -26,7 +26,7 @@ export function steps(lookups: readonly Lookup[], live: boolean): { icon: 'calen
     if (tool === 'get_status') continue
     const last = out.at(-1)
     if (last?.tool === tool && tool !== 'search') last.args.push(args)
-    else out.push({ icon: tool === 'search' ? 'search' : tool === 'get_agent_work' ? 'agents' : tool === 'get_apps' ? 'apps' : 'calendar', tool, args: [args] })
+    else out.push({ icon: tool === 'search' ? 'search' : tool === 'get_agent_work' ? 'agents' : tool === 'get_apps' || tool === 'make_page' ? 'apps' : 'calendar', tool, args: [args] })
   }
   return out.map(({ icon, tool, args }, i) => {
     const now = live && i === out.length - 1
@@ -35,6 +35,7 @@ export function steps(lookups: readonly Lookup[], live: boolean): { icon: 'calen
     const last = args.map((a) => text(a.to) || text(a.date)).filter(Boolean).sort().at(-1) ?? ''
     const when = dates.length ? days(dates[0]!, last) : ''
     if (tool === 'search') return { icon, live: now, said: `${verb('Searching for', 'Searched for')} “${text(args[0]!.query)}”` }
+    if (tool === 'make_page') return { icon, live: now, said: verb('Drawing the page', 'Drew the page') }
     if (tool === 'get_agent_work') return { icon, live: now, said: `${verb('Reading', 'Read')} agent sessions` }
     if (tool === 'get_apps') return { icon, live: now, said: `${verb('Adding up', 'Added up')} ${args[0]!.app ? `time in ${text(args[0]!.app)}` : 'time in each app'}` }
     if (tool === 'get_hour') return { icon, live: now, said: args.length === 1 && dates.length ? `${verb('Reading', 'Read')} ${hour(args[0]!)}` : `${verb('Reading', 'Read')} ${args.length} hours${dates.length === 1 ? ` of ${when}` : ''}` }

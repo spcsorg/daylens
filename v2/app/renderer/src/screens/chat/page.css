@@ -1,0 +1,249 @@
+/* A page Chat made. It is also put whole into the file the page becomes (pageDocument.ts), so it uses only tokens. */
+.pg {
+  display: flex;
+  flex-direction: column;
+  gap: 32px;
+  font: var(--body);
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.pg :is(h1, h2, p) {
+  margin: 0;
+}
+
+.pg h1 {
+  font: var(--section-title);
+  letter-spacing: -0.015em;
+}
+
+.pg header p {
+  margin-top: 2px;
+  color: var(--text-2);
+}
+
+.pg h2 {
+  margin-bottom: 12px;
+  font: var(--headline);
+  letter-spacing: -0.005em;
+}
+
+.pg-text {
+  max-width: 60ch;
+  font: 400 14px/23px var(--sans);
+}
+
+.pg-total {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  color: var(--text-2);
+}
+
+.pg-total strong {
+  font: 600 44px/48px var(--sans);
+  letter-spacing: -0.03em;
+  color: var(--text);
+}
+
+.pg .app-icon {
+  flex: none;
+  display: block;
+  border-radius: 4px;
+  object-fit: contain;
+}
+
+.pg .app-icon.blank {
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--line);
+  border-radius: 22%;
+  background: var(--track);
+  font-family: var(--sans);
+  font-weight: 600;
+  line-height: 1;
+  color: var(--text-2);
+}
+
+.pg-row,
+.pg-group {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 34px;
+}
+
+.pg-name {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.pg-row .pg-name {
+  flex: none;
+  width: 34%;
+}
+
+.pg-track {
+  flex: 1;
+}
+
+.pg-track > span {
+  display: block;
+  height: 6px;
+  min-width: 6px;
+  border-radius: 3px;
+  background: var(--btn-primary);
+}
+
+.pg-ms {
+  flex: none;
+  min-width: 60px;
+  text-align: right;
+}
+
+.pg-rest {
+  padding: 6px 0 0 30px;
+  color: var(--text-2);
+}
+
+.pg-split {
+  display: flex;
+  gap: 2px;
+  height: 14px;
+  margin-bottom: 10px;
+  overflow: hidden;
+  border-radius: 4px;
+}
+
+.pg-split > span {
+  flex-basis: 0;
+  min-width: 3px;
+}
+
+/* In this order neighbours stay apart for every kind of colour vision, on both backgrounds. */
+.pg [data-color] { background: var(--work-other); }
+.pg [data-color='1'] { background: var(--project-2); }
+.pg [data-color='2'] { background: var(--project-1); }
+.pg [data-color='3'] { background: var(--project-3); }
+.pg [data-color='4'] { background: var(--project-6); }
+.pg [data-color='5'] { background: var(--project-4); }
+.pg [data-color='6'] { background: var(--project-5); }
+
+.pg-dot {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+}
+
+.pg-icons {
+  flex: 1;
+  display: flex;
+  gap: 5px;
+}
+
+.pg-share {
+  flex: none;
+  color: var(--text-2);
+}
+
+.pg-plot {
+  position: relative;
+}
+
+.pg-mark {
+  position: absolute;
+  inset-inline: 0;
+  height: 0;
+  font: var(--tag);
+  line-height: 0;
+  color: var(--text-3);
+}
+
+.pg-mark::after {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto 32px;
+  height: 1px;
+  background: var(--line);
+}
+
+.pg-columns {
+  position: absolute;
+  inset: 0 0 0 32px;
+  display: flex;
+}
+
+.pg-column {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.pg-bar {
+  position: absolute;
+  bottom: 24px;
+  inset-inline: max(1px, 50% - 12px);
+  display: flex;
+  align-items: flex-end;
+  overflow: hidden;
+  border-radius: 3px 3px 0 0;
+  background: var(--btn-primary);
+}
+
+.pg-bar[data-quiet] {
+  background: var(--work-other);
+}
+
+.pg-bar > span {
+  width: 100%;
+  background: var(--btn-primary);
+}
+
+.pg-date {
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  font: var(--tag);
+  white-space: nowrap;
+  color: var(--text-3);
+}
+
+.pg-column:first-child .pg-date {
+  left: 0;
+  transform: none;
+}
+
+.pg-hours {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.pg-day {
+  display: grid;
+  grid-template-columns: 32px repeat(24, minmax(0, 1fr));
+  gap: 3px;
+  align-items: center;
+  font: var(--tag);
+  color: var(--text-3);
+}
+
+.pg-cell {
+  height: 16px;
+  border-radius: 3px;
+  background: var(--track);
+}
+
+.pg-clock > span:not(:first-child) {
+  grid-column: span 6;
+}
+
+@media print {
+  .pg section {
+    break-inside: avoid;
+  }
+}

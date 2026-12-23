@@ -12,6 +12,7 @@ import { AppIcon, openThing, SiteIcon } from '../../ui/records.tsx'
 import { SessionCard } from './Agents.tsx'
 import { Fix } from './ChooseAi.tsx'
 import { ChatIcon, Logo } from './icons.tsx'
+import { PageCard } from './PageCard.tsx'
 import { Rows } from './Rows.tsx'
 import { firstOf, retry, set, unwait, useChat, type Live } from './store.ts'
 import { answeredBy, harnessOf, inTurn, NAME, needsYou, problem, seconds, sourceTitle, steps, when, workedFor } from './words.ts'
@@ -128,6 +129,7 @@ function Turn({ x, live, last, onOpenHour }: { x: Exchange; live: Live | undefin
       <div className="chat-question">{x.question}</div>
       <Work x={x} live={live} writing={text !== ''} />
       {text && <Answer text={text} sources={sources} fresh={fresh.current} due={due.current} onOpen={open} />}
+      {(x.state === 'answered' || x.state === 'stopped') && x.lookups.some((l) => l.tool === 'make_page') && <PageCard id={x.id} />}
       {sessions.length > 0 && (
         <div className="chat-cards">
           {sessions.map((s) => s.kind === 'agent' && <SessionCard key={s.session_id} s={s} />)}

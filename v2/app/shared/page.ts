@@ -1,0 +1,35 @@
+// A page Chat makes. The AI says what it shows and writes its words; Daylens counts, draws and saves it.
+
+/** Time on an app, a site, or one page, file or window. */
+export interface PageRow {
+  name: string
+  app_id: string | null
+  site: string | null
+  ms: number
+}
+
+export type PageBlock =
+  | { show: 'text'; title: string | null; text: string }
+  // All the time in the span, and the days that have any.
+  | { show: 'total'; ms: number; days: number }
+  // Longest first; `rest` is what was left out.
+  | { show: 'rows'; title: string; rows: PageRow[]; rest: { count: number; ms: number } | null }
+  // Every stretch counts once. The last may be everything no group took, with color 0.
+  | { show: 'groups'; title: string; groups: { name: string; ms: number; color: number; rows: PageRow[] }[] }
+  // `part` is the time on what the block is about, or null when it is about everything. `from` is a column's first day.
+  | { show: 'over_time'; title: string; unit: 'day' | 'week' | 'month'; columns: { from: string; ms: number; part: number | null }[] }
+  // Monday first, then by hour of the day.
+  | { show: 'hours'; title: string; week: number[][] }
+
+export interface PageView {
+  title: string
+  // Local dates, both included.
+  from: string
+  to: string
+  blocks: PageBlock[]
+}
+
+export type PageAction =
+  // The page as a file of its own, opened in the person's browser or saved where they choose. Its icons are filled in here.
+  | { a: 'page_open'; title: string; html: string }
+  | { a: 'page_save'; title: string; html: string }

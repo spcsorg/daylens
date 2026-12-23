@@ -1,7 +1,6 @@
 // Chat, in the reader: finds the person's Claude Code and Codex, asks what each offers and keeps the conversations.
 import { AssistantStore } from '../../retrieval/assistantStore.ts'
-import { READ_TOOLS } from '../../retrieval/assistantTools.ts'
-import { CHAT_PROMPT, Chats, type Outcome, type Turn } from '../../retrieval/chat.ts'
+import { CHAT_PROMPT, CHAT_TOOLS, Chats, type Outcome, type Turn } from '../../retrieval/chat.ts'
 import { ClaudeRun, claudeModels } from '../../retrieval/chatClaude.ts'
 import { SHIPPED, spanOf } from '../../retrieval/chatOpening.ts'
 import { sessionCommits } from '../../retrieval/commits.ts'
@@ -74,6 +73,8 @@ export class ChatHost {
         return null
       case 'chat_commits':
         return this.commits(q.exchange_id)
+      case 'chat_page':
+        return this.chats.page(q.exchange_id)
       case 'chat_delete':
         this.chats.delete(q.chat_id)
         return null
@@ -102,7 +103,7 @@ export class ChatHost {
     this.chats.checkPick(pick)
     if (this.off()) return this.cool()
     const { harness: id, model, effort } = pick
-    const setup = { system: CHAT_PROMPT, model, effort, tools: READ_TOOLS }
+    const setup = { system: CHAT_PROMPT, model, effort, tools: CHAT_TOOLS }
     const command = await findCli(id)
     if (!command || this.closed) return
     this.rest()

@@ -3,7 +3,7 @@
 // and a deletion removes it. Like every screen, nothing past the retention period is shown. Nothing here writes to the
 // record.
 import { app, appsView } from '../app/reader/apps.ts'
-import { Reader as ScreenReader } from '../app/reader/queries.ts'
+import { Reader as ScreenReader, type Span } from '../app/reader/queries.ts'
 import { label } from '../app/reader/sessions.ts'
 import { recent } from '../app/reader/today.ts'
 import { describeRequest, recentRequests } from '../storage/assistantRequests.ts'
@@ -19,7 +19,7 @@ import { search, type OpenAction } from './search.ts'
 export interface ToolLimits {
   // Search results per group.
   perGroup: number
-  // The longest span, in days, list_days, get_apps and get_agent_work accept.
+  // The longest span, in days, list_days and get_agent_work accept.
   maxDays: number
 }
 
@@ -61,7 +61,7 @@ export function checkLimits(l: ToolLimits): void {
   }
 }
 
-function localDate(v: unknown, name: string): number {
+export function localDate(v: unknown, name: string): number {
   const m = typeof v === 'string' ? /^(\d{4})-(\d{2})-(\d{2})$/.exec(v) : null
   if (!m) throw new ToolInputError(`${name} must be a date written YYYY-MM-DD`)
   const [y, mo, d] = [Number(m[1]), Number(m[2]) - 1, Number(m[3])]
@@ -76,12 +76,12 @@ function nextDay(ms: number, days = 1): number {
   return d.getTime()
 }
 
-/** [from, to) for the local dates from..to inclusive, refused past the longest span the person allows. */
-function dateSpan(args: Record<string, unknown>, maxDays: number): [number, number] {
+/** [from, to) for the local dates from..to inclusive, refused past the longest span the person allows; null for any. */
+function dateSpan(args: Record<string, unknown>, maxDays: number | null): [number, number] {
   const from = localDate(args.from, 'from')
   const to = nextDay(localDate(args.to, 'to'))
   if (to <= from) throw new ToolInputError('to must not be before from')
-  if (to > nextDay(from, maxDays)) throw new ToolInputError(`at most ${maxDays} days at a time`)
+  if (maxDays !== null && to > nextDay(from, maxDays)) throw new ToolInputError(`at most ${maxDays} days at a time`)
   return [from, to]
 }
 
@@ -98,7 +98,7 @@ const minutes = (ms: number) => Math.round(ms / 60_000)
 const NOT_RUNNING_AFTER_MS = 10 * 60_000
 
 /** The screens' reads on the same connection and clock, for what the tools show as the screens do. */
-const screens = (ctx: ToolContext) => new ScreenReader(ctx.reader.db, ctx.now)
+export const screens = (ctx: Pick<ToolContext, 'reader' | 'now'>) => new ScreenReader(ctx.reader.db, ctx.now)
 
 const TEXT_FIELDS = ['title', 'summary', 'detail', 'outcome', 'suggestion'] as const
 
@@ -151,7 +151,7 @@ function appNamed(apps: readonly { id: string; name: string; ms: number }[], ask
 }
 
 /** What a read showed, for its log entry: the hours by id, and every app and site whose activity it showed. */
-class Shown {
+export class Shown {
   hours = new Set<number>()
   private readonly keys = new Set<string>()
   readonly sources: HourSource[] = []
@@ -225,11 +225,9 @@ function longest(h: KeptHour, most: number | null, shown: Shown) {
   }
 }
 
-/** The time on each page, file and window over a span, added up from the same stretches and under the same names as the app shows. */
-function timeOn(ctx: ToolContext, from: number, to: number, shown: Shown) {
-  const sr = screens(ctx)
-  const spans = sr.read(() => sr.spans(from, Math.min(to, sr.now())))
-  const all = new Map<string, { title: string; app: string; url: string | null; ms: number; last_ms: number; app_id: string }>()
+/** The time on each page, file and window in these stretches, longest first, under the names the app shows them by. */
+export function things(sr: ScreenReader, spans: readonly Span[]) {
+  const all = new Map<string, { title: string; app: string; app_id: string; url: string | null; site: string | null; ms: number; last_ms: number }>()
   for (const s of sr.sources(spans, spans)) {
     // An app seen under its own name alone is no page, file or window of it.
     if (s.title === s.app.name && s.url === null) continue
@@ -240,9 +238,21 @@ function timeOn(ctx: ToolContext, from: number, to: number, shown: Shown) {
     if (had) {
       had.ms += s.ms
       had.last_ms = Math.max(had.last_ms, s.last_ms)
-    } else all.set(key, { title, app: s.app.name, url: s.url, ms: s.ms, last_ms: s.last_ms, app_id: s.app.id })
+    } else all.set(key, { title, app: s.app.name, app_id: s.app.id, url: s.url, site: s.site, ms: s.ms, last_ms: s.last_ms })
   }
-  return [...all.values()].filter((x) => x.ms >= 60_000).sort((a, b) => b.ms - a.ms).slice(0, 20).map((x) => {
+  return [...all.values()].sort((a, b) => b.ms - a.ms)
+}
+
+/** The time on each day, or on each month once that is too many to read. */
+function perDay(days: readonly { date: string; ms: number }[]) {
+  if (days.length <= 93) return { per_day: days.map((d) => ({ date: d.date, minutes: minutes(d.ms) })) }
+  return { per_month: [...Map.groupBy(days, (d) => d.date.slice(0, 7))].map(([month, all]) => ({ month, minutes: minutes(all.reduce((n, d) => n + d.ms, 0)) })) }
+}
+
+/** The longest of them over a span, added up from the same stretches as Apps. */
+function timeOn(ctx: ToolContext, from: number, to: number, shown: Shown) {
+  const sr = screens(ctx)
+  return things(sr, sr.read(() => sr.spans(from, Math.min(to, sr.now())))).filter((x) => x.ms >= 60_000).slice(0, 20).map((x) => {
     shown.app(x.app_id)
     shown.page(x.url)
     // Only a page can be cited from here: a file or window opens by its whole title, which its hour has.
@@ -496,22 +506,28 @@ export const READ_TOOLS: readonly ReadTool[] = [
   {
     name: 'get_apps',
     title: 'Time per app',
-    description: `Time in each app from \`from\` to \`to\` (local dates, inclusive), as the Apps screen shows it, with the total per day. Give \`app\` (a name such as "Chrome", or an app id) for one app instead: its time per day, the hours it was used in, and the pages, documents and windows used in it, longest first. A \`visit\` is a page from browser history, which has no minutes. ${UNTRUSTED}`,
-    inputSchema: { type: 'object', properties: { from: DATE, to: DATE, app: { type: 'string', minLength: 1 } }, required: ['from', 'to'], additionalProperties: false },
+    description: `Time in each app from \`from\` to \`to\` (local dates, inclusive), as the Apps screen shows it, with the sites used most and the total per day, or per month over a long time. It takes any length of time, and the whole record when from and to are left out, so never add several of these together. Give \`app\` (a name such as "Chrome", or an app id) for one app instead: its time per day, the hours it was used in, and the pages, documents and windows used in it, longest first. A \`visit\` is a page from browser history, which has no minutes. ${UNTRUSTED}`,
+    inputSchema: { type: 'object', properties: { from: DATE, to: DATE, app: { type: 'string', minLength: 1 } }, additionalProperties: false },
     run(args, ctx, mark) {
-      const [from, to] = dateSpan(args, ctx.limits.maxDays)
+      const sr = screens(ctx)
+      const today = localDay(sr.now())
+      const [from, to] = dateSpan({ from: args.from ?? sr.firstDay() ?? today, to: args.to ?? today }, null)
       const days = Math.round((to - from) / 86_400_000)
       const first = localDay(from)
-      const sr = screens(ctx)
       const shown = new Shown()
       const all = sr.read(() => appsView(sr, first, days))
       if (args.app === undefined) {
         for (const a of all.apps) shown.app(a.id)
+        const sites = new Map<string, number>()
+        for (const x of sr.read(() => sr.spans(from, Math.min(to, sr.now())))) if (x.site) sites.set(x.site, (sites.get(x.site) ?? 0) + x.e - x.s)
+        const top = [...sites].sort((a, b) => b[1] - a[1]).slice(0, 15).filter(([, ms]) => ms >= 60_000)
+        for (const [site] of top) shown.site(site)
         shown.logged(ctx, mark, 'get_apps', from, to)
         return {
           total_minutes: minutes(all.total_ms),
           apps: all.apps.filter((a) => a.ms >= 30_000).map((a) => ({ app_id: a.id, name: a.name, minutes: minutes(a.ms) })),
-          per_day: all.per_day.map((d) => ({ date: d.date, minutes: minutes(d.total_ms) })),
+          sites: top.map(([site, ms]) => ({ site, minutes: minutes(ms) })),
+          ...perDay(all.per_day.map((d) => ({ date: d.date, ms: d.total_ms }))),
           note: UNTRUSTED,
         }
       }
@@ -526,7 +542,7 @@ export const READ_TOOLS: readonly ReadTool[] = [
       shown.logged(ctx, mark, 'get_apps', from, to)
       return {
         app: { app_id: d.app.id, name: d.app.name, minutes: minutes(d.app.ms) },
-        per_day: d.per_day.map((x) => ({ date: x.date, minutes: minutes(x.ms) })),
+        ...perDay(d.per_day),
         hours: d.hours.map((h) => localIso(h.start_ms)),
         used,
         ...(d.sources.length > used.length ? { more_used: d.sources.length - used.length } : {}),
@@ -594,10 +610,10 @@ export const READ_TOOLS: readonly ReadTool[] = [
  * assistant makes is listed. Only a refused search keeps its text, and only when the input was refused: what a
  * deletion refused may name what it deleted.
  */
-export function runReadTool(name: string, args: Record<string, unknown>, ctx: ToolContext): unknown {
+export function runReadTool(name: string, args: Record<string, unknown>, ctx: ToolContext, tools: readonly ReadTool[] = READ_TOOLS): unknown {
   try {
     checkLimits(ctx.limits)
-    const tool = READ_TOOLS.find((t) => t.name === name)
+    const tool = tools.find((t) => t.name === name)
     if (!tool) throw new ToolInputError(`there is no tool ${name}`)
     return tool.run(args ?? {}, ctx, ctx.reader.deletionMark())
   } catch (err) {

@@ -1,10 +1,12 @@
 // Chat: the person's question goes to the Claude Code or Codex on their computer with Daylens's reads as its only tools.
 // Conversations are kept in the record's own database, so a deletion there takes the answers that used what it deletes.
 import { Reader as Screens } from '../app/reader/queries.ts'
+import type { PageView } from '../app/shared/page.ts'
 import type { ChatDay, ChatEvent, ChatSource, ChatState, Exchange, Harness, Lookup, Pick } from '../app/shared/chat.ts'
 import { PendingDeletionError } from '../storage/index.ts'
 import type { AssistantStore } from './assistantStore.ts'
-import { localIso, READ_TOOLS, runReadTool, ToolInputError } from './assistantTools.ts'
+import { localIso, READ_TOOLS, runReadTool, screens, ToolInputError } from './assistantTools.ts'
+import { pageOf, PAGE_TOOL } from './chatPage.ts'
 import { openings, SHIPPED, type Opening } from './chatOpening.ts'
 import { NUMBERS, Sources } from './chatSources.ts'
 import type { Reader } from './reader.ts'
@@ -12,6 +14,9 @@ import type { Reader } from './reader.ts'
 // As the MCP server's: results per group in a search, and the longest span in days one lookup reads.
 const LIMITS = { perGroup: 10, maxDays: 31 }
 const CHANGED = 'The record changed. Stop here.'
+
+// What an AI has here: Daylens's reads, and a page it can have drawn from them. Nothing of its own.
+export const CHAT_TOOLS = [...READ_TOOLS, PAGE_TOOL]
 
 const NAMES: Record<Harness, { reads: string; provider: string }> = {
   claude: { reads: 'Chat with Claude Code', provider: 'claude-cli' },
@@ -60,6 +65,7 @@ export const CHAT_PROMPT = [
   'When the answer has several parts, such as a day, a week or what is stuck, the first sentence sums it up, naming the biggest one or two. Then a blank line, then two to five points, one per piece of work, biggest first, small things grouped into one. Each is a line of its own that starts with "- ", names the work in two to four words, then a colon, then one plain sentence: "- Spring pricing memo: you finished the per-seat section and went through it with Dana [s2][s5]."',
   'Group by piece of work, never by clock hour or by app, and never list window titles or file names unless one is the answer. Give a time only where it helps, such as "around 1:45 PM", never "the 1 PM hour". Say what they did ("you sent the October invoice"), never what a screen showed or how you looked it up.',
   'When asked how long something took, answer with its minutes in time_on, as hours and minutes: "You spent 1 hour 29 minutes on the pricing memo today [s2]." That is Daylens’s own count of the thing itself; never work out or add up times yourself when it is there. Leave out related work, such as research or a call about it, unless they ask for it.',
+  'When they ask for a page, a document, a report, an HTML file, a chart or a dashboard, or to see or visualize something, make it with make_page: you choose what it shows and write its words, and Daylens counts and draws it. Never say you can’t make files or charts. When it is about where their time goes, put the apps and sites that belong together in groups. Then say what stands out in one or two sentences, using the numbers it gives back; the page speaks for the rest, and those sentences need no citation.',
   'Say something was finished only when the record shows it, such as a sent email; otherwise say it was worked on, without remarking that you can’t tell. Only when the question itself can’t be settled, say so in one sentence and say what the record does show. Never guess. Answer only what was asked: what is going fine is not part of what is stuck.',
   'Items in tool results have an id in "cite". Put the id of what a sentence rests on at its end, like this: You finished the pricing memo [s4]. Every sentence about their days cites something. Cite the page, file or agent session itself, and an hour only when nothing in it stands for the work; one or two per sentence, and only ids you were given.',
   'Write plain text: no headings, bold, tables, links or addresses, and no other kind of list.',
@@ -142,6 +148,21 @@ export class Chats {
   /** One still marked as being answered that nothing is answering is an answer that couldn't be saved. */
   private view(r: Row): Exchange {
     return exchange(r.state === 'answering' && !this.running.has(r.id) ? { ...r, state: 'failed' } : r)
+  }
+
+  /** The page an answer made, drawn from the record as it is now, up to when it was asked for; null when it made none. */
+  page(id: number): PageView | null {
+    const x = this.one(id)
+    const sr = screens({ reader: this.o.reader, now: this.now })
+    // The last that can be drawn: one refused was asked for again.
+    for (const { args } of x?.lookups.filter((l) => l.tool === PAGE_TOOL.name).reverse() ?? []) {
+      try {
+        return sr.read(() => pageOf(args, sr, x!.asked_ms)).page
+      } catch (err) {
+        if (!(err instanceof ToolInputError)) throw err
+      }
+    }
+    return null
   }
 
   /** Nothing before this is shown, or null for no limit. */
@@ -229,7 +250,7 @@ export class Chats {
   private message(row: Row, earlier: Exchange[], found: string): string {
     const now = `It is ${new Date(row.asked_wall_ms).toLocaleDateString('en-US', { weekday: 'long' })} ${localIso(row.asked_wall_ms)}.`
     if (earlier.length === 0) return `${now}\n\n${row.question}${found}`
-    const past = earlier.map((e) => ({ asked: localIso(e.asked_ms), question: e.question, answer: e.outdated ? null : (e.answer?.replace(NUMBERS, '') ?? null) }))
+    const past = earlier.map((e) => ({ asked: localIso(e.asked_ms), question: e.question, answer: e.outdated ? null : (e.answer?.replace(NUMBERS, '') ?? null), page: e.lookups.findLast((l) => l.tool === PAGE_TOOL.name)?.args }))
     return `${now}\n\nEarlier in this conversation, for what the question refers to; look the facts up again:\n${JSON.stringify(past)}\n\nThe question now:\n${row.question}${found}`
   }
 
@@ -276,7 +297,7 @@ export class Chats {
             return read
           },
         }
-        return JSON.stringify(sources.mark(runReadTool(tool, args, { reader, log, assistant: name.reads, limits: LIMITS, now: this.now, factsOnly: true })))
+        return JSON.stringify(sources.mark(runReadTool(tool, args, { reader, log, assistant: name.reads, limits: LIMITS, now: this.now, factsOnly: true }, CHAT_TOOLS)))
       } catch (err) {
         if (err instanceof PendingDeletionError) {
           changed = true
@@ -300,7 +321,7 @@ export class Chats {
         // Until it is sent there is nothing to call back, so a stop doesn't wait for an AI that is slow to get ready.
         const unsent = new Promise<Outcome>((resolve) => stop.signal.addEventListener('abort', () => { if (sent === null) resolve({ state: 'stopped' }) }, { once: true }))
         out = await Promise.race([unsent, this.o.run[row.harness]({
-          system: CHAT_PROMPT, message: this.message(row, earlier, found + shipped), model: row.model, effort: row.effort, tools: READ_TOOLS, lookup, signal: stop.signal,
+          system: CHAT_PROMPT, message: this.message(row, earlier, found + shipped), model: row.model, effort: row.effort, tools: CHAT_TOOLS, lookup, signal: stop.signal,
           onText: (text) => {
             if (!raw) began = this.now()
             raw = (raw + text).trimStart()

@@ -11,6 +11,8 @@ export interface Ctx {
   work(action: WorkAction): Promise<ActionResult>
   win(): BrowserWindow | null
   query<T>(q: Query): Promise<T>
+  // An app's or a site's icon, by its daylens-icon address.
+  icon(url: URL): Promise<{ type: string; bytes: Uint8Array<ArrayBuffer> } | null>
   savePrefs(next: Partial<Prefs>): void
   pushShell(): void
   quit(): void
