@@ -407,7 +407,7 @@ for (const appearance of ['light', 'dark'] as const)
 
       // A page shows its site, not the browser it was open in.
       await field.fill('usage pricing')
-      await expect(search.getByRole('button', { name: /Per-seat or usage pricing/ })).toContainText('kestrel.dev ·')
+      await expect(search.getByRole('button', { name: /Per-seat or usage pricing/ })).toContainText('Kestrel ·')
 
       // No line explains the keys.
       await expect(search.locator('.search-foot')).toHaveCount(0)
