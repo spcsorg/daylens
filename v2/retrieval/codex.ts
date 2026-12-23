@@ -19,13 +19,15 @@ const args = [
   '-c', 'notify=[]', '-c', 'history.persistence="none"', '-c', 'include_environment_context=false',
   '-c', 'tools.experimental_request_user_input.enabled=false', '-c', 'tools.update_plan.enabled=false',
   '-c', 'skills.include_instructions=false', '-c', 'include_apps_instructions=false', '-c', 'include_collaboration_mode_instructions=false',
+  '-c', 'developer_instructions=""', '-c', 'otel.log_user_prompt=false',
+  ...['exporter', 'trace_exporter', 'metrics_exporter'].flatMap((to) => ['-c', `otel.${to}="none"`]),
   ...disable.flatMap((feature) => ['--disable', feature]),
 ]
 export type Launch = (command: string, args: string[], opts: { cwd: string; env: NodeJS.ProcessEnv; windowsHide: boolean }) => ChildProcessWithoutNullStreams
 
-const files = ['config.toml', 'AGENTS.override.md', 'AGENTS.md']
+const instructions = ['AGENTS.override.md', 'AGENTS.md']
 const profile = `(version 1)(allow default)(deny file-read* file-write* file-test-existence (with errno ENOENT)
-  ${files.map((f) => `(literal (string-append (param "ROOT") "/${f}"))`).join(' ')})`
+  ${['config.toml', ...instructions].map((f) => `(literal (string-append (param "ROOT") "/${f}"))`).join(' ')})`
 
 export const launchCodex: Launch = (command, argv, opts) => {
   const home = opts.env.CODEX_HOME ?? path.join(os.homedir(), '.codex')
@@ -33,7 +35,8 @@ export const launchCodex: Launch = (command, argv, opts) => {
     const root = existsSync(home) ? realpathSync(home) : home
     return spawn('/usr/bin/sandbox-exec', ['-D', `ROOT=${root}`, '-p', profile, command, ...argv], { ...opts, detached: true, env: commandEnv(command, opts.env) })
   }
-  if (files.some((f) => existsSync(path.join(home, f)))) throw new Error('Codex configuration not isolated')
+  // Nothing turns these off, unlike what config.toml adds.
+  if (instructions.some((f) => existsSync(path.join(home, f)))) throw new Error('Codex configuration not isolated')
   return launchCli(command, argv, opts)
 }
 
@@ -56,6 +59,8 @@ const answerInstructions = [
 
 type Reply = {
   account?: { type: string; planType?: string }
+  config?: { openai_base_url?: string | null; chatgpt_base_url?: string; mcp_servers?: Record<string, unknown> }
+  origins?: Record<string, { name: { type: string } }>
   thread?: { id: string; ephemeral: boolean }
   turn?: { id: string }
   model?: string
@@ -161,6 +166,23 @@ export class CodexServer {
     })
   }
 
+  /** Opens a thread with nothing of the person's own settings in it, or throws before anything is sent. */
+  protected async thread(params: object): Promise<{ id: string; model?: string }> {
+    const { config, origins } = await this.rpc('config/read', {})
+    if (!config || config.openai_base_url || !config.chatgpt_base_url?.startsWith('https://chatgpt.com/')) throw new Error('Codex configuration not isolated')
+    const features = Object.entries(origins ?? {}).flatMap(([key, { name }]) => (key.startsWith('features.') && name.type !== 'sessionFlags' ? [key.split('.')[1]!] : []))
+    const { thread, model, instructionSources } = await this.rpc('thread/start', {
+      cwd: this.cwd, ephemeral: true, modelProvider: 'openai', approvalPolicy: 'never', sandbox: 'read-only', environments: [],
+      config: {
+        mcp_servers: Object.fromEntries(Object.keys(config.mcp_servers ?? {}).map((name) => [name, { enabled: false }])),
+        ...Object.fromEntries(features.map((name) => [`features.${name}`, false])),
+      },
+      ...params,
+    })
+    if (!thread?.id || !thread.ephemeral || instructionSources?.length !== 0) throw new Error('Codex configuration not isolated')
+    return { id: thread.id, model }
+  }
+
   async listModels(): Promise<CodexModel[]> {
     await this.started()
     return (await this.rpc('model/list', {})).data ?? []
@@ -192,14 +214,12 @@ export class CodexServer {
         out.unavailable = 'signed_out'
         throw new Error('Codex signed out')
       }
-      const started = await this.rpc('thread/start', {
-        cwd: this.cwd, ephemeral: true, model: CODEX_MODEL, modelProvider: 'openai', approvalPolicy: 'never', sandbox: 'read-only',
-        environments: [], baseInstructions: req.system || 'Only answer from the supplied record. Never use tools.',
+      const thread = await this.thread({
+        model: CODEX_MODEL, baseInstructions: req.system || 'Only answer from the supplied record. Never use tools.',
         developerInstructions: Object.hasOwn(req.schema?.properties ?? {}, 'statements') ? answerInstructions : 'Return only the requested JSON.',
       })
-      threadId = started.thread?.id ?? ''
-      if (!threadId || !started.thread?.ephemeral || started.instructionSources?.length !== 0) throw new Error('Codex configuration not isolated')
-      out.model = started.model ?? CODEX_MODEL
+      threadId = thread.id
+      out.model = thread.model ?? CODEX_MODEL
       let text = ''
       this.turns.set(threadId, (method, p) => {
         turnId ??= p.turnId

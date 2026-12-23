@@ -23,19 +23,15 @@ type Setup = Pick<Turn, 'system' | 'model' | 'tools'>
 
 export class CodexChat extends CodexServer {
   // A thread opened before there is a question for it. Each question gets its own.
-  private spare: { model: string; id: Promise<string | null> } | null = null
+  private spare: { model: string; id: Promise<string> } | null = null
 
   constructor(command: string, models: readonly ChatModel[], launch: Launch = launchCodex) {
     super(command, launch, catalog(models, MAX_OUTPUT))
   }
 
-  /** Opens a thread with Daylens's reads as its only tools; null when it can't be kept apart from the person's settings. */
-  private async open(s: Setup): Promise<string | null> {
-    const { thread, instructionSources } = await this.rpc('thread/start', {
-      cwd: this.cwd, ephemeral: true, model: s.model, modelProvider: 'openai', approvalPolicy: 'never', sandbox: 'read-only', environments: [],
-      baseInstructions: s.system, dynamicTools: s.tools.map(({ name, description, inputSchema }) => ({ type: 'function', name, description, inputSchema })),
-    })
-    return thread?.id && thread.ephemeral && instructionSources?.length === 0 ? thread.id : null
+  private async open(s: Setup): Promise<string> {
+    const tools = s.tools.map(({ name, description, inputSchema }) => ({ type: 'function', name, description, inputSchema }))
+    return (await this.thread({ model: s.model, baseInstructions: s.system, dynamicTools: tools })).id
   }
 
   async warm(s: Setup): Promise<void> {
@@ -52,9 +48,7 @@ export class CodexChat extends CodexServer {
       if (!(await this.account()).signedIn) return { state: 'signed_out' }
       const spare = this.spare?.model === turn.model ? this.spare.id : null
       if (spare) this.spare = null
-      const opened = await (spare?.catch(() => this.open(turn)) ?? this.open(turn))
-      if (opened === null) return { state: 'not_isolated' }
-      threadId = opened
+      threadId = await (spare?.catch(() => this.open(turn)) ?? this.open(turn))
       turn.signal.throwIfAborted()
       return await this.run(turn, threadId)
     } catch (err) {
