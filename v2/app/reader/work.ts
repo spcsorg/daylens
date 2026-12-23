@@ -17,8 +17,9 @@ export const KINDS: Record<Kind, { name: string; color: number }> = {
   other: { name: 'Other', color: 0 },
 }
 
-// The busiest project gets the first, so the ones a person sees most never share a colour.
-const PROJECT_COLORS = [1, 2, 3, 4, 5, 6]
+// The busiest project gets the first, so the ones a person sees most never share a colour. Code and Design seldom
+// stand apart from a project, so their colours go first, and Documents' goes last.
+const PROJECT_COLORS = [1, 4, 6, 5, 2, 3]
 
 const APPS: [Kind, RegExp][] = [
   ['meetings', /^(zoom(\.us)?|(microsoft )?teams|google meet|facetime|webex|around|tuple)$/i],
