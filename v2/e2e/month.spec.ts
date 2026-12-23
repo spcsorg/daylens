@@ -86,7 +86,7 @@ test('an app or a site in the month opens in place to its own days and pages, an
   }
 })
 
-for (const [size, shown] of [[fixtures.window, 1], [{ width: 1440, height: 900 }, 3]] as const)
+for (const [size, shown] of [[fixtures.window, 1], [{ width: 1440, height: 640 }, 3]] as const)
   test(`a fast sweep across the month leaves every folder still, and an open folder keeps to its own cell under the weekday names, ${size.width} wide`, async ({}, info) => {
     const d = await launch()
     try {
