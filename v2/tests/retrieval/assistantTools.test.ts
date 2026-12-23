@@ -527,6 +527,7 @@ test('an hour Daylens did not record in is told by the pages browser history has
   assert.deepEqual(hour.sources.map((r) => r.title), ['Winter menu', 'Opening hours'])
   const { days } = runReadTool('list_days', { from: DATE, to: DATE }, s.ctx) as { days: { hours: { title: string }[] }[] }
   assert.equal(days[0]!.hours[1]!.title, 'Winter menu')
+  assert.ok(s.items(s.reads().at(-1)!.id).some((i) => i.site === 'menus.example.com'), 'a later deletion of the site finds this read')
   s.close()
 })
 
