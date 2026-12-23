@@ -125,7 +125,7 @@ test('a session has the words of the hour it filled most, and a person’s own w
   assert.deepEqual([s.title, s.summary, at(s.hour_ms!), s.edited], ['Saturday’s orders', 'You opened the order list. You went through Saturday’s orders.', 600, false])
   r.storage.correct(first.id, 'title', 'Planned the delivery route')
   const own = await only()
-  assert.deepEqual([own.title, own.summary, at(own.hour_ms!), own.edited], ['Planned the delivery route', 'You opened the order list.', 540, true])
+  assert.deepEqual([own.title, own.summary, at(own.hour_ms!), own.edited], ['Planned the delivery route', 'You opened the order list. You went through Saturday’s orders.', 540, true])
   r.close()
 })
 
@@ -141,6 +141,11 @@ test('an edit to a session keeps everything the person wrote', async () => {
   wrote(10, 'Saturday’s orders', 'You went through Saturday’s orders.')
   const [orders, flour] = (await read(r, dayOf)).sessions
   assert.equal(orders!.summary, 'You opened the order list. You went through Saturday’s orders.')
+
+  // A new title alone leaves what both hours say.
+  const renamed = r.storage.editHour(orders!.hour_ms!, 'Orders, checked', undefined)
+  assert.deepEqual((await read(r, dayOf)).sessions.map((s) => [s.title, s.summary])[0], ['Orders, checked', orders!.summary])
+  r.storage.undoHourEdit(orders!.hour_ms!, renamed)
 
   // Cut down to one hour's own sentence, which is no change to that hour.
   r.storage.editHour(orders!.hour_ms!, orders!.title, 'You went through Saturday’s orders.')

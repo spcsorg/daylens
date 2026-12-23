@@ -32,6 +32,8 @@ interface Hour {
   summary: string | null
   detail: string | null
   edited: boolean
+  // The summary is the person's own.
+  noted: boolean
 }
 
 const active = (xs: readonly Span[]) => xs.reduce((n, x) => n + x.e - x.s, 0)
@@ -280,7 +282,7 @@ function wordsFor(s: Stretch, b: Built): { hour_ms: number | null; title: string
   const own = most.flatMap(({ h, ms }) => (b.hours.get(h)?.title ? [{ h, w: b.hours.get(h)!, ms }] : []))
   if (own.length === 0) return { hour_ms: most[0]?.h ?? null, title: null, summary: null, edited: false }
   const lead = [...own].sort((x, y) => Number(y.w.edited) - Number(x.w.edited) || y.ms - x.ms)[0]!
-  const told = lead.w.edited ? [lead] : [lead, ...own.filter((x) => x !== lead && x.w.title !== lead.w.title).sort((x, y) => y.ms - x.ms).slice(0, 1)].sort((x, y) => x.h - y.h)
+  const told = lead.w.noted ? [lead] : [lead, ...own.filter((x) => x !== lead && x.w.title !== lead.w.title).sort((x, y) => y.ms - x.ms).slice(0, 1)].sort((x, y) => x.h - y.h)
   return { hour_ms: lead.h, title: lead.w.title, summary: told.map((x) => x.w.summary).filter(Boolean).join(' ') || null, edited: lead.w.edited }
 }
 

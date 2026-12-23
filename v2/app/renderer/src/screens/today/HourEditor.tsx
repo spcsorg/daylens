@@ -34,9 +34,9 @@ export function useHourEdit(start: number, what: 'hour' | 'session', from: () =>
     if (!edit || unchanged) return
     setBusy(true)
     try {
-      // Generated text can change while the editor is open, so an hour sends only what was changed. A session's words
-      // can come from two hours or none, so it sends all of them, to the hour it was opened on.
-      const r = await act({ a: 'edit_hour', start_ms: edit.start, ...(what === 'session' ? { title: edit.title, summary: edit.summary } : { title, summary }) })
+      // Generated text can change while the editor is open, so only what was changed is sent. A session can be called
+      // after a window, so its title goes along to the hour it was opened on, which may have none.
+      const r = await act({ a: 'edit_hour', start_ms: edit.start, title: what === 'session' ? edit.title.trim().slice(0, 200) : title, summary })
       if (!r.ok) return toast({ text: errorText(r.error), error: true })
       const id = (r.result as { edit_id: number }).edit_id
       close()

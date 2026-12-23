@@ -46,16 +46,16 @@ for (const failure of ['reply', 'throw'] as const) test(`a Save ${failure} failu
   const d = await launch()
   try {
     await sized(d)
-    await d.app.evaluate(({ ipcMain }, failure) => {
+    await d.app.evaluate(({ ipcMain }, { failure, title }) => {
       ipcMain.removeHandler('action')
       ipcMain.handle('action', async (_event, action) => {
         if (action.a !== 'edit_hour') return { ok: true }
-        if (action.title !== undefined || action.summary !== 'Changed just the summary.') throw new Error('Expected a summary-only edit')
+        if (action.title !== title || action.summary !== 'Changed just the summary.') throw new Error('Expected the new note under the same title')
         return new Promise((resolve, reject) => {
           (globalThis as { finishSave?: () => void }).finishSave = () => failure === 'reply' ? resolve({ ok: false, error: 'capture_stopped' }) : reject(new Error('save failed'))
         })
       })
-    }, failure)
+    }, { failure, title: fixtures.hour.open })
     await d.window.getByText(fixtures.hour.open, { exact: true }).click()
     const card = d.window.locator('.session-card')
     await card.getByRole('button', { name: 'Edit', exact: true }).click()
