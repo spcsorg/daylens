@@ -157,6 +157,9 @@ function Detail({ id, from, days, when, live }: { id: string; from: string; days
     if (days > 1) return [...new Set([s.first_ms, s.last_ms].map((t) => shortDay(dateKey(new Date(t)))))].join(' and ')
     return s.kind === 'visit' ? clock(s.first_ms) : span(s.first_ms, s.last_ms)
   }
+  const rows = words || !other ? shown.map((s) => [s]) : bySite(shown)
+  // Two sites with one name are told apart by address.
+  const siteOf = (s: Source) => (rows.filter(([r]) => r!.site && siteName(r!.site, r!.url) === siteName(s.site!, s.url)).length > 1 && !words ? s.site! : siteName(s.site!, s.url))
   const names = LIST.format([place.name, ...also])
   const rules = removes.map((w) => (w.kind === 'app' ? { match: 'app_id' as const, value: w.app_id, label: place.name } : { match: 'site' as const, value: w.site, label: w.site }))
   const target: RemoveTarget = {
@@ -184,13 +187,13 @@ function Detail({ id, from, days, when, live }: { id: string; from: string; days
       )}
       {shown.length > 0 ? (
         <div className="app-sources">
-          {(words || !other ? shown.map((s) => [s]) : bySite(shown)).map((pages) => {
+          {rows.map((pages) => {
             const s = pages[0]!
             const icon = s.site ? <SiteIcon site={s.site} size={24} /> : <AppIcon id={s.app.id} name={s.app.name} size={24} />
-            if (pages.length === 1) return <SourceRow key={`${s.url ?? ''}|${s.title}`} s={s} date={from} icon={icon} title={s.label} where={other && s.site ? `${siteName(s.site, s.url)} · ${seen(s)}` : seen(s)} range={range} />
-            const site = { ...s, title: siteName(s.site!, s.url), url: new URL(s.url!).origin, ms: pages.reduce((n, p) => n + p.ms, 0), first_ms: Math.min(...pages.map((p) => p.first_ms)), last_ms: Math.max(...pages.map((p) => p.last_ms)) }
+            if (pages.length === 1) return <SourceRow key={`${s.url ?? ''}|${s.title}`} s={s} date={from} icon={icon} title={s.label} where={other && s.site ? `${siteOf(s)} · ${seen(s)}` : seen(s)} range={range} />
+            const site = { ...s, title: siteOf(s), url: new URL(s.url!).origin, ms: pages.reduce((n, p) => n + p.ms, 0), first_ms: Math.min(...pages.map((p) => p.first_ms)), last_ms: Math.max(...pages.map((p) => p.last_ms)) }
             return (
-              <OpensTo key={site.title} row={{ s: site, date: from, icon, title: site.title, where: `${pages.length} pages · ${seen(site)}`, range }}>
+              <OpensTo key={siteKey(s)} row={{ s: site, date: from, icon, title: site.title, where: `${pages.length} pages · ${seen(site)}`, range }}>
                 {pages.map((p) => (
                   <SourceRow key={`${p.url ?? ''}|${p.title}`} s={p} date={from} icon={null} title={p.label} where={seen(p)} range={range} />
                 ))}

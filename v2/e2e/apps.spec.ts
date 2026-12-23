@@ -12,9 +12,12 @@ const VISITS: [string, string][] = [
   ['Riverside loop – Trailmap', 'https://trailmap.example/routes/riverside-loop'],
   ['Hill loop – Trailmap', 'https://trailmap.example/routes/hill-loop'],
   ['Weather – Riverside', 'https://weather.example/riverside'],
+  // Another site of the same name.
+  ['Shoes – Trailmap', 'https://trailmap.test/shoes'],
+  ['Maps – Trailmap', 'https://trailmap.test/maps'],
 ]
 
-test('time on pages nothing names is Other pages, with the browser’s history under it, a site to a row', async ({}, info) => {
+test('Apps: time on pages nothing names is Other pages, with the browser’s history under it, a site to a row', async ({}, info) => {
   const d = await launch({}, (world) => {
     // The browser never said which pages these were.
     const db = new Database(path.join(world.data, DB_FILE))
@@ -43,11 +46,18 @@ test('time on pages nothing names is Other pages, with the browser’s history u
     await expect(main).not.toContainText('Google Chrome')
     // It has no address or app to remove by.
     await expect(detail.getByRole('button', { name: /^Remove Other pages/ })).toHaveCount(0)
-    const site = detail.getByRole('button', { name: /^Trailmap 2 pages/ })
+    const site = detail.getByRole('button', { name: /^trailmap\.example 2 pages/ })
     await expect(site).toHaveAttribute('aria-expanded', 'false')
     await site.click()
     await expect(site).toHaveAttribute('aria-expanded', 'true')
-    await shows(detail.locator('.source-pages'), ['Riverside loop', 'Hill loop'])
+    const pages = detail.locator('.source-pages[data-open]')
+    await expect(pages).toHaveCount(1)
+    await shows(pages, ['Riverside loop', 'Hill loop'])
+    await expect(detail.getByRole('button', { name: /^trailmap\.test 2 pages/ })).toHaveAttribute('aria-expanded', 'false')
+    // A click scrolls the clipped list for itself; a person can't, so the menu must already show.
+    await pages.getByRole('button', { name: 'More' }).last().click()
+    await expect(pages.getByRole('button', { name: /^Remove from/ })).toBeInViewport()
+    await d.window.keyboard.press('Escape')
     await expect(detail).toContainText('Weather · 10:02 AM')
     await d.window.screenshot({ path: info.outputPath('other-pages.png'), animations: 'disabled' })
     expect(takeErrors(d)).toEqual([])
@@ -56,7 +66,7 @@ test('time on pages nothing names is Other pages, with the browser’s history u
   }
 })
 
-test('removing Claude for a day removes its app and its site', async () => {
+test('Apps: removing Claude for a day removes its app and its site', async () => {
   const d = await launch({}, (world) => {
     const db = new Database(path.join(world.data, DB_FILE))
     // Half of the day's time on Claude's site was in its app.
