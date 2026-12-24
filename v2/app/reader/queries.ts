@@ -559,16 +559,17 @@ export class Reader {
    * Time in front without a page can be a private window or an excluded site, so it never counts by itself.
    */
   quietBrowsers(): string[] {
-    return this.db
-      .prepare(
-        `WITH last AS (SELECT app_id, max(end_wall_ms) AS t FROM intervals WHERE start_wall_ms > ? AND url IS NOT NULL GROUP BY app_id)
-         SELECT max(i.app_name) FROM last
-         CROSS JOIN intervals i ON i.start_wall_ms >= last.t AND i.app_id = last.app_id
-         CROSS JOIN observations o ON o.event_wall_ms >= i.start_wall_ms AND o.event_wall_ms < i.end_wall_ms AND o.source = 'browser_history' AND o.app_id = i.app_id
-         GROUP BY i.app_id HAVING count(DISTINCT o.url) >= 60`,
-      )
-      .pluck()
-      .all(this.now() - 30 * DAY_MS) as string[]
+    const [from, to] = [this.now() - 30 * DAY_MS, this.now()]
+    const visits = this.visits(from, to)
+    const since = new Map<string, { name: string; kept: Set<string> }>()
+    let i = 0
+    for (const x of this.spans(from, to)) {
+      while (i < visits.length && visits[i]!.t < x.s) i++
+      const browser = since.get(x.app_id)
+      if (x.url !== null) since.set(x.app_id, { name: x.app_name, kept: new Set() })
+      else if (browser) for (let k = i; k < visits.length && visits[k]!.t < x.e; k++) if (visits[k]!.app_id === x.app_id) browser.kept.add(visits[k]!.url)
+    }
+    return [...since.values()].filter((b) => b.kept.size >= 60).map((b) => b.name)
   }
 
   private browsers(): RecordingView['browsers'] {

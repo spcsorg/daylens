@@ -968,3 +968,27 @@ test('a browser is named once its history keeps 60 pages its extension never sen
   db.close()
   r.close()
 })
+
+test('a browser being deleted, or whose pages are, is not named while the deletion is still being carried out', () => {
+  const r = rig(undefined, { holdDeletions: true })
+  const add = r.storage.db.prepare("INSERT INTO intervals (obs_id,start_wall_ms,end_wall_ms,tz_offset_min,app_id,app_name,url,site) VALUES (?,?,?,-300,?,?,?,?)")
+  for (const [n, name] of ['Kestrel', 'Heron', 'Osprey'].entries()) {
+    const from = T0 + (9 + n) * HOUR
+    const id = `com.example.${name}`
+    add.run(n * 2 + 1, from, from + 10 * MIN, id, name, 'https://mill.example/prices', 'mill.example')
+    add.run(n * 2 + 2, from + 10 * MIN, from + 40 * MIN, id, name, null, null)
+    for (let v = 0; v < 60; v++) r.store.insertObservation({ ...page(from + 11 * MIN + v * 1000, `https://${v === 0 ? 'orders' : 'menus'}.example/${v}`, 'Menu'), source: 'browser_history', kind: 'visit', app_id: id, app_name: name })
+  }
+  const { reader, db } = readOnly(r)
+  r.clock.t = T0 + 20 * HOUR
+  assert.deepEqual(reader.quietBrowsers().sort(), ['Heron', 'Kestrel', 'Osprey'])
+  r.storage.deleteSource('com.example.Kestrel')
+  assert.deepEqual(reader.quietBrowsers().sort(), ['Heron', 'Osprey'], 'the browser itself')
+  r.storage.deleteRange(T0 + 10 * HOUR, T0 + 11 * HOUR)
+  assert.deepEqual(reader.quietBrowsers(), ['Osprey'], 'the time it was used')
+  r.storage.deleteSite('orders.example')
+  assert.deepEqual(reader.quietBrowsers(), [], 'a page its history kept')
+  assert.equal((db.prepare('SELECT count(*) AS n FROM intervals').get() as { n: number }).n, 6)
+  db.close()
+  r.close()
+})
