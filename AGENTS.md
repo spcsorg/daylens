@@ -19,6 +19,7 @@ The app lives in `v2/`; work happens on `main`. Start at [`docs/README.md`](docs
 
 Every change goes in on full send, into `main`, using the tstack skills ([github.com/t3dotgg/tstack](https://github.com/t3dotgg/tstack)):
 
+- **Read the other agents first.** Before implementing anything, check whether another agent has started it: open pull requests, recent branches and the Linear issue, and on the owner's Mac also `~/TonnyOS/BOARD.md`, the running sessions and the worktrees. If someone has, leave it with them. If nobody has, say you are taking it on the board or the issue before the first edit. This binds every agent, cloud ones included.
 - **Branch** from the latest `main`, in its own worktree, named for the change (`today-week-colors`). No tool or model prefix.
 - **Review** with `sol-loop`: `codex exec`, or `droid exec` when Codex is at its limit.
 - **File** with `file-pr`. **Watch** with `babysit-pr`. **Comment** with `leaving-pr-comments`.
