@@ -45,4 +45,4 @@ DAYLENS_MAC_SIGN=1 APPLE_TEAM_ID=… APPLE_API_KEY=/path/to/AuthKey_….p8 APPLE
 
 `build.ts` refuses to start if any of the four variables is missing, if the Team ID isn't 10 characters, or if the key file doesn't exist, and it never signs a test build.
 
-It leaves the disk image, the ZIP, their `.blockmap` files and `latest-mac.yml` in `build/release`. Attach all five to the release: installed copies read `latest-mac.yml` to find an update, and update from the ZIP. The same release carries [the Windows pair](windows-installer.md#releasing-it), built from the same commit.
+It leaves the disk image, the ZIP, their `.blockmap` files and `latest-mac.yml` in `build/release`. Attach all five to the release: installed copies read `latest-mac.yml` to find an update, and update from the ZIP. They look only at the newest release, so every later one carries the Mac files too, even one made for Windows. The same release carries [the Windows pair](windows-installer.md#releasing-it), built from the same commit.

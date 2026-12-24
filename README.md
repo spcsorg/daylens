@@ -31,7 +31,7 @@ It runs on Macs with Apple silicon or Intel, macOS 13 or later.
 2. Open Daylens. macOS says it was downloaded from the internet. Click **Open**.
 3. To see window titles, Daylens asks for Accessibility. Allow it in **System Settings › Privacy & Security › Accessibility**; on Macs that show **Device Control and Data Access** under Privacy & Security, the same list is there. If you had an earlier build and window titles stay off, remove Daylens from the list and add it again.
 
-The app is signed and notarized by Apple. Later versions install by themselves when you quit Daylens.
+The app is signed with a Developer ID and notarized by Apple. Later versions install by themselves when you quit Daylens.
 
 ## Run from source
 
