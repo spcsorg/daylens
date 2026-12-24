@@ -843,6 +843,7 @@ test('a site nobody has a name for shows its own name in words, and a known one 
     ['example-movies.com', 'www.mill_lane.example', 'shop.bakery.co.uk', 'kra.go.ke', 'mill-lane.github.io', 'oven.vercel.app', 'mail.google.com', 'localhost', '127.0.0.1', 'intranet', 'xn--bcher-kva.example'].map((h) => siteName(h)),
     ['Example Movies', 'Mill Lane', 'Bakery', 'Kra', 'Mill Lane', 'Oven', 'Gmail', 'localhost', '127.0.0.1', 'intranet', 'xn--bcher-kva.example'],
   )
+  assert.deepEqual(['learn.chatgpt.com', 'gist.github.com', 'github.github.io'].map((h) => siteName(h)), ['ChatGPT', 'GitHub', 'Github'])
 })
 
 test('the Apps screen names a page the way a session does', async () => {
