@@ -87,6 +87,9 @@ export function siteName(host: string, url?: string | null): string {
   if (title !== host || parts.length < 2 || /^[\d.:]+$/.test(host) || parts.some((p) => p.startsWith('xn--'))) return title
   const shared = parts.length > 2 && SHARED_HOSTS.has(parts.slice(-2).join('.'))
   const own = shared || (parts.length > 2 && parts.at(-1)!.length === 2 && UNDER_COUNTRY.has(parts.at(-2)!)) ? parts.at(-3)! : parts.at(-2)!
+  // learn.chatgpt.com is ChatGPT, not Chatgpt.
+  const parent = NAMES.find(([at]) => !shared && at.test(parts.slice(-2).join('.')))?.[1]
+  if (parent) return parent
   const words = own.split(/[-_]+/).filter(Boolean)
   return words.length ? words.map((w) => w[0]!.toUpperCase() + w.slice(1)).join(' ') : host
 }
