@@ -216,7 +216,7 @@ export function keptTitleIdentity(app: AppIdentity): Omit<KeptTitleApp, 'effecti
   return { id: JSON.stringify(['app', appId, signer]), app_id: app.app_id, signer: app.signer }
 }
 
-export function knownBrowser(app: AppIdentity): boolean {
+export function knownBrowser(app: Pick<AppIdentity, 'app_id' | 'path'>): boolean {
   return (app.app_id !== null && KNOWN_BROWSER_APP_IDS.has(app.app_id.toLowerCase())) ||
     (app.path !== null && KNOWN_BROWSER_EXES.has(basename(app.path)))
 }

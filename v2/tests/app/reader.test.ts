@@ -661,6 +661,29 @@ test('a Windows browser whose pages could not be timed shows in Apps the pages i
   r.close()
 })
 
+test('every browser Daylens knows, whatever it is called, shows in Apps the pages its history holds', async () => {
+  for (const [id, name] of [
+    ['C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe', 'msedge'],
+    ['com.apple.SafariTechnologyPreview', 'Safari Technology Preview'],
+    ['com.operasoftware.OperaGX', 'Opera GX'],
+    ['com.duckduckgo.macos.browser', 'DuckDuckGo'],
+    ['com.openai.atlas', 'ChatGPT Atlas'],
+    ['/usr/lib/firefox-esr/firefox-bin', 'firefox-bin'],
+    ['app.zen_browser.zen', 'Zen Browser'],
+  ] as const) {
+    resetSeq()
+    const r = rig()
+    r.store.insertObservation({ ...page(T0 + 9 * HOUR + MIN, 'https://menus.example.com/winter', 'Winter menu'), source: 'browser_history', kind: 'visit', app_id: id, app_name: name })
+    r.clock.t = work(r, T0 + 9 * HOUR, [[app(id, { name, path: id }), '', 20]]) + MIN
+    r.storage.start()
+    await r.storage.derivationSettled()
+    const { reader, db } = readOnly(r)
+    assert.deepEqual(apps.place(reader, 'other pages', DAY, 1)?.sources.map((s) => s.title), ['Winter menu'], name)
+    db.close()
+    r.close()
+  }
+})
+
 test('Apps counts a browser’s time under the sites it went to, with the totals Month has, and none lost or twice', async () => {
   resetSeq()
   const r = rig()

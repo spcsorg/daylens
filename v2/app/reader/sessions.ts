@@ -222,7 +222,7 @@ function plainTitle(s: Stretch, groups: readonly Group[]): string {
 }
 
 /** Time in a browser with nothing saying on which page. */
-const unnamed = (x: Piece) => x.site === null && isBrowser(x.app_name)
+const unnamed = (x: Piece) => x.site === null && isBrowser(x)
 
 /** The sites and apps a session was spent in. A browser is only where the pages were, so it is none of them. */
 function placesOf(s: Stretch): Place[] {
@@ -284,7 +284,7 @@ function holds(s: Stretch, h: number, b: Built): boolean {
  *  one it filled most leading. With none, an edit goes to that hour. */
 function wordsFor(s: Stretch, b: Built): { hour_ms: number | null; title: string | null; summary: string | null; edited: boolean } {
   const [from, to] = [startsAt(s), endsAt(s)]
-  const browser = (title: string | null) => title !== null && s.pieces.some((x) => isBrowser(x.app_name) && x.app_name.endsWith(title))
+  const browser = (title: string | null) => title !== null && s.pieces.some((x) => isBrowser(x) && x.app_name.endsWith(title))
   const most: { h: number; ms: number }[] = []
   for (let h = new Date(from).setMinutes(0, 0, 0); h < to; h += HOUR_MS) {
     const ms = inHour(s, h)
@@ -332,7 +332,7 @@ const COUNT = ['Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 
 
 /** What most of the pages opened were: one page, some videos, a site, or the two sites opened most. */
 function openedTitle(s: Stretch): string {
-  const named = (x: Piece) => (x.site ? siteName(x.site, x.url) : isBrowser(x.app_name) ? KINDS.web.name : x.app_name)
+  const named = (x: Piece) => (x.site ? siteName(x.site, x.url) : isBrowser(x) ? KINDS.web.name : x.app_name)
   const places = ranked(s.pieces, named)
   const [place, mine] = places[0]!
   if (mine.length < s.pieces.length / 2) return places.slice(0, 2).map(([name]) => name).join(' and ')
@@ -451,12 +451,12 @@ function detail(r: Reader, startMs: number, endMs: number): SessionDetail {
   const items = (sources: Source[]): SessionItem[] => {
     const by = new Map<string, SessionItem>()
     for (const x of sources) {
-      const unknown = x.site === null && isBrowser(x.app.name) && (!x.title || x.title === x.app.name)
+      const unknown = x.site === null && isBrowser({ app_id: x.app.id, app_name: x.app.name }) && (!x.title || x.title === x.app.name)
       const name = unknown ? OTHER_PAGES : label({ title: x.title, site: x.site, app_name: x.app.name, url: x.url })
       const key = unknown ? OTHER_PAGES : `${x.site ?? x.app.id}\u0000${name}`
       const same = by.get(key)
       if (same) Object.assign(same, { ms: same.ms + x.ms, first_ms: Math.min(same.first_ms, x.first_ms), last_ms: Math.max(same.last_ms, x.last_ms) })
-      else by.set(key, { ...x, label: name, where: x.site && siteName(x.site, x.url) !== name && kindOfWork({ app_name: x.app.name, site: x.site }) === 'web' ? siteName(x.site, x.url) : null, pages: [] })
+      else by.set(key, { ...x, label: name, where: x.site && siteName(x.site, x.url) !== name && kindOfWork({ app_id: x.app.id, app_name: x.app.name, site: x.site }) === 'web' ? siteName(x.site, x.url) : null, pages: [] })
     }
     const other = by.get(OTHER_PAGES)
     by.delete(OTHER_PAGES)

@@ -15,7 +15,7 @@ export function placing(): (x: Span) => Named {
     const key = siteKey(x) ?? x.app_id
     let place = places.get(key)
     if (!place) {
-      const name = x.site ? siteName(x.site, x.url) : isBrowser(x.app_name) ? OTHER_PAGES : x.app_name
+      const name = x.site ? siteName(x.site, x.url) : isBrowser(x) ? OTHER_PAGES : x.app_name
       const known = !x.site || siteTitle(x.site, x.url) !== x.site
       places.set(key, (place = { id: known ? name.toLowerCase() : x.site!, name, app_id: x.site || name === OTHER_PAGES ? null : x.app_id, site: x.site }))
     }
