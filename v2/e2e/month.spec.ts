@@ -91,8 +91,8 @@ test('an app or a site in the month opens in place to its own days and pages, an
   }
 })
 
-for (const [size, shown] of [[fixtures.window, 1], [{ width: 1440, height: 640 }, 3]] as const)
-  test(`a fast sweep across the month leaves every folder still, and an open folder keeps to its own cell under the weekday names, ${size.width} wide`, async ({}, info) => {
+for (const size of [fixtures.window, { width: 1440, height: 640 }])
+  test(`sweeping across Month leaves folders still, pausing fans the cards out and hovering brings one forward, ${size.width} wide`, async ({}, info) => {
     const d = await launch()
     try {
       await sized(d, size)
@@ -124,45 +124,52 @@ for (const [size, shown] of [[fixtures.window, 1], [{ width: 1440, height: 640 }
       await expect(folder).toHaveAttribute('data-lifted')
       await d.window.clock.runFor(1500)
       await expect(folder).toHaveAttribute('data-open')
-      await d.window.screenshot({ path: info.outputPath('month-open-first-row.png') })
+      await d.window.screenshot({ path: info.outputPath('month-open-first-row.png'), animations: 'disabled' })
 
       const head = (await main.locator('.month-head').boundingBox())!
-      const cards = await folder.locator('.df-card').all()
-      for (const card of cards) {
-        const r = (await card.boundingBox())!
-        expect(r.y).toBeGreaterThanOrEqual(head.y + head.height)
-        expect(r.x).toBeGreaterThanOrEqual(cell.x)
-        expect(r.x + r.width).toBeLessThanOrEqual(cell.x + cell.width)
-      }
+      for (const card of await folder.locator('.df-card').all())
+        expect((await card.boundingBox())!.y).toBeGreaterThanOrEqual(head.y + head.height)
 
-      // Monday 3 March has three pieces of work: each card shown has its title in reach of the pointer, and the date stays
-      // on the front.
+      // Monday has three pieces of work, even in a narrow window.
       await d.window.mouse.move(cell.x + cell.width / 2, head.y - 20)
       await d.window.clock.runFor(1500)
       const monday = main.locator('.month-day').filter({ has: d.window.getByRole('button', { name: /^Monday, 3 March/ }) })
       const mon = (await monday.boundingBox())!
-      await expect(monday.locator('.df-card')).toHaveCount(3)
       await d.window.mouse.move(mon.x + mon.width / 2, mon.y + mon.height * 0.8)
       await d.window.clock.runFor(1500)
       await expect(monday.locator('.day-folder')).toHaveAttribute('data-open')
-      // A card's line is either whole, every end of it in reach of the pointer, or hidden behind the next card.
-      const lines = await monday.evaluate((m) =>
-        [...m.querySelectorAll('.df-card')].map((c) => {
-          const t = c.querySelector('.df-card-title')!.getBoundingClientRect()
-          const end = c.querySelector('.df-card-meta')!.getBoundingClientRect()
-          const right = end.width ? end.right : t.right
-          return [t.left + 3, right - 3].map((x) => c.contains(document.elementFromPoint(x, t.top + 12)))
-        }),
-      )
-      for (const ends of lines) expect(ends[0]).toBe(ends[1])
-      expect(lines.filter(([whole]) => whole).length).toBe(shown)
-      // Only the cards shown take keyboard focus, and each title has room to read.
-      await expect(monday.locator('.df-card[tabindex="0"]')).toHaveCount(shown)
-      for (const card of await monday.locator('.df-card[tabindex="0"]').all())
-        expect((await card.locator('.df-card-title').boundingBox())!.width).toBeGreaterThan((await card.boundingBox())!.width * 0.6)
-      await d.window.screenshot({ path: info.outputPath('month-open.png') })
+      const cards = monday.locator('.df-card')
+      await expect(monday.locator('.df-card[tabindex="0"]')).toHaveCount(3)
+      await expect(monday).toHaveCSS('z-index', '2')
+      const poses = await cards.evaluateAll((els) => els.map((el) => {
+        const m = new DOMMatrix(getComputedStyle(el).transform)
+        const unit = el.parentElement!.getBoundingClientRect().width / 367
+        return [Math.round(m.e / unit), Math.round(Math.atan2(m.b, m.a) * 180 / Math.PI)]
+      }))
+      expect(poses).toEqual([[-71, -11], [0, 0], [71, 11]])
+      await d.window.screenshot({ path: info.outputPath('month-open.png'), animations: 'disabled' })
+
+      // Enter the exposed edge outside the cell. The back card should now win the overlap with both other cards.
+      const back = cards.first()
+      const before = (await back.boundingBox())!
+      // Its lower edge must still be under the pointer after it lifts, or the card keeps dropping and rising.
+      const edge = { x: mon.x - mon.width * 0.015, y: mon.y + mon.width * 0.4 }
+      await d.window.mouse.move(edge.x, edge.y)
+      await d.window.clock.runFor(700)
+      await expect(back).toHaveCSS('z-index', '10')
+      const raised = (await back.boundingBox())!
+      expect(raised.y).toBeLessThan(before.y)
+      expect(raised.x).toBeGreaterThanOrEqual((await main.locator('.month-page').boundingBox())!.x)
+      expect(await back.evaluate((el, { x, y }) => el.contains(document.elementFromPoint(x, y)), edge)).toBe(true)
+      expect(await back.evaluate((el, { x, y, width }) => el.contains(document.elementFromPoint(x + width / 2, y)), mon)).toBe(true)
       const label = (await monday.locator('.df-n').boundingBox())!
       expect(label.y + label.height).toBeLessThanOrEqual(mon.y + mon.height)
+
+      await d.window.mouse.move(mon.x, head.y - 20)
+      await d.window.clock.runFor(600)
+      await expect(monday.locator('.day-folder')).not.toHaveAttribute('data-open')
+      await expect(cards.first()).toHaveCSS('z-index', '0')
+      await expect(monday).toHaveCSS('transition-delay', '0.62s')
       expect(takeErrors(d)).toEqual([])
     } finally {
       await close(d)
