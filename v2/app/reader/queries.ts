@@ -561,7 +561,7 @@ export class Reader {
   quietBrowsers(): string[] {
     const from = Math.max(this.now() - 30 * DAY_MS, this.cutoff() ?? Number.NEGATIVE_INFINITY)
     const pending = this.tombstones()
-    const deleted = (x: { app_id: string; url: string | null; s: number; e: number }) => pending.some((t) => tombstoneMatches(t, x.app_id, x.url) && (t.from_wall_ms ?? Number.NEGATIVE_INFINITY) <= x.s && x.e <= (t.to_wall_ms ?? Number.POSITIVE_INFINITY))
+    const deleted = (x: { app_id: string; url: string | null; s: number; e: number }) => pending.some((t) => tombstoneMatches(t, x.app_id, x.url) && (t.from_wall_ms ?? Number.NEGATIVE_INFINITY) <= x.s && x.s < (t.to_wall_ms ?? Number.POSITIVE_INFINITY) && x.e <= (t.to_wall_ms ?? Number.POSITIVE_INFINITY))
     const spans = this.db
       .prepare('SELECT app_id, app_name, url, start_wall_ms AS s, end_wall_ms AS e FROM intervals WHERE start_wall_ms > ? AND app_id IN (SELECT app_id FROM intervals WHERE start_wall_ms > ? AND url IS NOT NULL) ORDER BY start_wall_ms')
       .all(from, from) as { app_id: string; app_name: string; url: string | null; s: number; e: number }[]

@@ -982,6 +982,8 @@ test('a browser being deleted, or whose pages are, is not named while the deleti
   const { reader, db } = readOnly(r)
   r.clock.t = T0 + 20 * HOUR
   assert.deepEqual(reader.quietBrowsers().sort(), ['Heron', 'Kestrel', 'Osprey'])
+  r.storage.deleteRange(T0 + 11 * HOUR + 10.5 * MIN, T0 + 11 * HOUR + 11 * MIN)
+  assert.deepEqual(reader.quietBrowsers().sort(), ['Heron', 'Kestrel', 'Osprey'], 'a page opened as the deleted time ends stays')
   r.storage.deleteSource('com.example.Kestrel')
   assert.deepEqual(reader.quietBrowsers().sort(), ['Heron', 'Osprey'], 'the browser itself')
   r.storage.deleteRange(T0 + 10 * HOUR, T0 + 11 * HOUR)
