@@ -37,6 +37,11 @@ test('a release without the Windows pair, or with one that doesn’t match, is r
   await t.test('the x64 installer wins even when the legacy path is valid', async () => {
     assert.deepEqual(await check(files.replace(EXE, 'missing-x64.exe') + legacy), ['latest.yml names missing-x64.exe, which isn’t there'])
   })
+  await t.test('a release with only another processor’s installer is refused', async () => {
+    const arm = EXE.replace('x64', 'arm64')
+    const only = `version: 2.0.0-beta.3\nfiles:\n  - url: ${arm}\n    sha512: ${sha('arm')}\n`
+    assert.deepEqual(await found('v2.0.0-beta.3', { 'latest.yml': only, [arm]: 'arm' }), ['latest.yml has no x64 Windows installer'])
+  })
   await t.test('the selected installer needs its own checksum', async () => {
     assert.deepEqual(await check(files.replace(sha('installer'), sha('other')) + legacy), [`${EXE} isn’t the one latest.yml was made for`])
     assert.deepEqual(await check(files.replace(sha('installer'), '') + legacy), ['latest.yml is invalid or missing file details'])
@@ -48,6 +53,6 @@ test('a release without the Windows pair, or with one that doesn’t match, is r
   await t.test('only absent or empty files use the legacy installer', async () => {
     assert.deepEqual(await check(legacy), [])
     assert.deepEqual(await check('files: []\n' + legacy), [])
-    assert.deepEqual(await check(`files:\n  - url: notes.zip\n    sha512: ${sha('notes')}\n` + legacy), ['latest.yml has no Windows installer'])
+    assert.deepEqual(await check(`files:\n  - url: notes.zip\n    sha512: ${sha('notes')}\n` + legacy), ['latest.yml has no x64 Windows installer'])
   })
 })
