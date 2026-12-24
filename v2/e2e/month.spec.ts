@@ -152,10 +152,15 @@ for (const size of [fixtures.window, { width: 1440, height: 640 }])
       // Enter the exposed edge outside the cell. The back card should now win the overlap with both other cards.
       const back = cards.first()
       const before = (await back.boundingBox())!
-      await d.window.mouse.move(mon.x - mon.width * 0.04, mon.y + mon.width * 0.04)
+      // Its lower edge must still be under the pointer after it lifts, or the card keeps dropping and rising.
+      const edge = { x: mon.x - mon.width * 0.015, y: mon.y + mon.width * 0.4 }
+      await d.window.mouse.move(edge.x, edge.y)
       await d.window.clock.runFor(700)
       await expect(back).toHaveCSS('z-index', '10')
-      expect((await back.boundingBox())!.y).toBeLessThan(before.y)
+      const raised = (await back.boundingBox())!
+      expect(raised.y).toBeLessThan(before.y)
+      expect(raised.x).toBeGreaterThanOrEqual((await main.locator('.month-page').boundingBox())!.x)
+      expect(await back.evaluate((el, { x, y }) => el.contains(document.elementFromPoint(x, y)), edge)).toBe(true)
       expect(await back.evaluate((el, { x, y, width }) => el.contains(document.elementFromPoint(x + width / 2, y)), mon)).toBe(true)
       const label = (await monday.locator('.df-n').boundingBox())!
       expect(label.y + label.height).toBeLessThanOrEqual(mon.y + mon.height)

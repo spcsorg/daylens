@@ -103,6 +103,11 @@
 
 /* Month: each recorded day a folder of its longest pieces of work, measured from the reference clip in folder units
    (the folder is 367 wide), so it scales with its cell. */
+/* A raised outer card reaches 16% of a cell beyond the grid. */
+.scroll.month-page {
+  padding-inline: max(var(--space-24), 2.3%);
+}
+
 .month-page > .header,
 .month-page > .today-notice {
   padding-inline: 0;
@@ -240,7 +245,6 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
-  overflow: hidden;
   text-align: left;
   color: var(--text);
   background: color-mix(in srgb, var(--project) 16%, var(--bg-raised));
@@ -250,6 +254,14 @@
 
 .day-folder[data-open] .df-card {
   pointer-events: auto;
+}
+
+/* Keep the exposed lower edge under a still pointer through the 33-unit lift. */
+.df-card:hover::after {
+  content: '';
+  position: absolute;
+  inset: 0 0 calc(-33 * var(--u));
+  border-radius: inherit;
 }
 
 /* At rest only the cards' edges show above the lip; their words come up as the folder lifts. */
