@@ -1,8 +1,10 @@
 import { expect, test, type Page } from '@playwright/test'
 import Database from 'better-sqlite3'
+import { once } from 'node:events'
 import path from 'node:path'
+import type { TimeCorrection } from '../app/shared/sessions.ts'
 import { DB_FILE } from '../capture/store.ts'
-import { close, launch, sized, takeErrors } from './daylens.ts'
+import { close, launch, open, sized, takeErrors } from './daylens.ts'
 
 test('zoom keeps the session readable and fades a date outside the month in place', async () => {
   const d = await launch()
@@ -212,13 +214,23 @@ test('holding over another project offers a merge, Escape cancels it and Undo se
   }
 })
 
-const stored = (w: Page) => w.evaluate(() => JSON.parse(localStorage.getItem('daylens.calendarTimes') ?? '[]') as unknown[])
+const stored = (w: Page) => w.evaluate(() => JSON.parse(localStorage.getItem('daylens.calendarTimes') ?? '[]') as TimeCorrection[])
 
 async function previousWeek(w: Page) {
   await w.getByRole('button', { name: 'Week', exact: true }).click()
   await w.getByRole('button', { name: 'Previous week' }).click()
+  // This week has sessions of the same names.
+  await expect(w.locator('.week-day').first()).toHaveAttribute('data-date', '2031-02-24')
   await expect(w.locator('[data-flight]')).toHaveCount(0)
   return w.locator('.week-session', { hasText: 'Usage meter for billing' }).first()
+}
+
+const nudge = async (w: Page, title: string) => {
+  const block = w.locator('.week-session', { hasText: title }).first()
+  await block.focus()
+  await w.keyboard.press('ArrowDown')
+  await w.keyboard.press('Enter')
+  await expect(block).toHaveAttribute('data-adjusted', 'true')
 }
 
 test('a finger swipe down the day never changes a session time', async () => {
@@ -251,9 +263,7 @@ test('Undo still takes the change back after leaving Today and coming back', asy
     const w = d.window
     const block = await previousWeek(w)
     await expect(block).toHaveAccessibleName(/10 AM – 11:40 AM/)
-    await block.focus()
-    await w.keyboard.press('ArrowDown')
-    await w.keyboard.press('Enter')
+    await nudge(w, 'Usage meter for billing')
     await expect(block).toHaveAccessibleName(/10:05 AM – 11:45 AM/)
     await w.locator('.sidebar .nav[title="Apps"]').click()
     await w.locator('.sidebar .nav[title="Today"]').click()
@@ -266,18 +276,22 @@ test('Undo still takes the change back after leaving Today and coming back', asy
   }
 })
 
-test('a deletion takes the corrections of what it removed, and no others', async () => {
+const remove = async (w: Page, what: object) => {
+  const { ok } = await w.evaluate(what => (window as unknown as { daylens: { action(a: unknown): Promise<{ ok: boolean }> } }).daylens.action({ a: 'delete', what }), what)
+  expect(ok).toBe(true)
+}
+
+test('a deletion takes the corrections of what it removed and no others, and Undo brings none back', async () => {
   const d = await launch()
   try {
     await sized(d)
     const w = d.window
-    const block = await previousWeek(w)
-    await block.focus()
-    await w.keyboard.press('ArrowDown')
-    await w.keyboard.press('Enter')
-    await expect(block).toHaveAccessibleName(/10:05 AM – 11:45 AM/)
+    await previousWeek(w)
+    await nudge(w, 'Weekly standup and notes')
+    const [first] = await stored(w)
+    await nudge(w, 'Usage meter for billing')
     const kept = await stored(w)
-    expect(kept).toHaveLength(1)
+    expect(kept).toHaveLength(2)
     // One whose session was deleted while no window was open.
     await w.evaluate(() => {
       const times = JSON.parse(localStorage.getItem('daylens.calendarTimes')!)
@@ -286,12 +300,46 @@ test('a deletion takes the corrections of what it removed, and no others', async
     })
     await w.reload()
     await expect.poll(() => stored(w)).toEqual(kept)
-    const remove = (what: object) => w.evaluate(what => (window as unknown as { daylens: { action(a: unknown): Promise<{ ok: boolean }> } }).daylens.action({ a: 'delete', what }), what)
-    expect((await remove({ kind: 'last', ms: 600_000 })).ok).toBe(true)
+    await remove(w, { kind: 'last', ms: 600_000 })
     await w.waitForTimeout(1000)
     expect(await stored(w)).toEqual(kept)
-    expect((await remove({ kind: 'everything' })).ok).toBe(true)
+    // Only the first ten minutes of that session.
+    const { start_ms } = first!.recorded
+    await remove(w, { kind: 'range', from_wall_ms: start_ms, to_wall_ms: start_ms + 600_000 })
+    await expect.poll(() => stored(w)).toEqual(kept.slice(1))
+    await previousWeek(w)
+    await nudge(w, 'Pricing tiers component')
+    await remove(w, { kind: 'everything' })
     await expect.poll(() => stored(w)).toEqual([])
+    await w.getByRole('button', { name: 'Undo', exact: true }).click()
+    await w.waitForTimeout(1000)
+    expect(await stored(w)).toEqual([])
+  } finally {
+    await close(d)
+  }
+})
+
+test('a start in another time zone keeps the corrections for the way home', async () => {
+  let d = await launch()
+  try {
+    await sized(d)
+    await previousWeek(d.window)
+    await nudge(d.window, 'Weekly standup and notes')
+    await nudge(d.window, 'Usage meter for billing')
+    const made = await stored(d.window)
+    for (const zone of ['Asia/Kolkata', d.world.env.TZ!]) {
+      const exited = once(d.app.process(), 'exit')
+      await d.app.evaluate(({ app }) => app.quit()).catch(() => {})
+      await exited
+      d.world.env.TZ = zone
+      d = await open(d.world)
+      await d.window.locator('.session-day').waitFor()
+      await d.window.waitForTimeout(1500)
+      expect(await stored(d.window)).toEqual(made)
+    }
+    await sized(d)
+    const block = await previousWeek(d.window)
+    await expect(block).toHaveAttribute('data-adjusted', 'true')
   } finally {
     await close(d)
   }

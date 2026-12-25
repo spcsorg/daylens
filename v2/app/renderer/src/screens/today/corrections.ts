@@ -30,13 +30,15 @@ export function setCorrections(next: TimeCorrection[]): void {
   for (const fn of listeners) fn()
 }
 
-/** Drops the corrections whose recorded session a deletion or retention removed. */
+/** Drops the corrections whose session's start or end a deletion or retention removed. */
 export async function forgetDeleted(): Promise<void> {
-  const gone = new Set<number>()
-  for (const date of new Set(times.map(t => dayOf(t.recorded.start_ms)))) {
-    const { sessions } = await query({ q: 'sessions', date })
-    for (const { recorded: r } of times)
-      if (dayOf(r.start_ms) === date && !sessions.some(s => s.start_ms === r.start_ms && s.end_ms === r.end_ms)) gone.add(r.start_ms)
+  const gone = new Set<TimeCorrection>()
+  for (const t of times) {
+    const { start_ms, end_ms } = t.recorded
+    const days = await Promise.all([...new Set([dayOf(start_ms), dayOf(end_ms - 1)])].map(date => query({ q: 'sessions', date })))
+    const sessions = days.flatMap(d => d.sessions)
+    // Not an exact match: another time zone cuts the same record at another midnight.
+    if (!sessions.some(s => s.start_ms <= start_ms && start_ms < s.end_ms) || !sessions.some(s => s.start_ms < end_ms && end_ms <= s.end_ms)) gone.add(t)
   }
-  if (gone.size) setCorrections(times.filter(t => !gone.has(t.recorded.start_ms)))
+  if (gone.size) setCorrections(times.filter(t => !gone.has(t)))
 }
