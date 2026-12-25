@@ -21,9 +21,8 @@ export async function updateProblems(tag: string, dir: string): Promise<string[]
   }
   const problems = tag === `v${update.version}` ? [] : [`the tag is ${tag}, not v${update.version}`]
   // The Windows app is always x64. The updater's findFile would prefer the checking machine's architecture.
-  const installers = files.filter(({ url }) => url.pathname.toLowerCase().endsWith('.exe'))
-  const selected = installers.find(({ info }) => info.url.includes('x64')) ?? installers[0]
-  if (!selected) return [...problems, 'latest.yml has no Windows installer']
+  const selected = files.find(({ url, info }) => url.pathname.toLowerCase().endsWith('.exe') && info.url.includes('x64'))
+  if (!selected) return [...problems, 'latest.yml has no x64 Windows installer']
   const name = selected.info.url.replace(/ /g, '-')
   if (!/^[\w.-]+\.exe$/i.test(name)) return [...problems, 'latest.yml must name an installer in the release']
   const installer = path.join(dir, name)

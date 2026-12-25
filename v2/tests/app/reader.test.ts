@@ -661,6 +661,29 @@ test('a Windows browser whose pages could not be timed shows in Apps the pages i
   r.close()
 })
 
+test('every browser Daylens knows, whatever it is called, shows in Apps the pages its history holds', async () => {
+  for (const [id, name] of [
+    ['C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe', 'msedge'],
+    ['com.apple.SafariTechnologyPreview', 'Safari Technology Preview'],
+    ['com.operasoftware.OperaGX', 'Opera GX'],
+    ['com.duckduckgo.macos.browser', 'DuckDuckGo'],
+    ['com.openai.atlas', 'ChatGPT Atlas'],
+    ['/usr/lib/firefox-esr/firefox-bin', 'firefox-bin'],
+    ['app.zen_browser.zen', 'Zen Browser'],
+  ] as const) {
+    resetSeq()
+    const r = rig()
+    r.store.insertObservation({ ...page(T0 + 9 * HOUR + MIN, 'https://menus.example.com/winter', 'Winter menu'), source: 'browser_history', kind: 'visit', app_id: id, app_name: name })
+    r.clock.t = work(r, T0 + 9 * HOUR, [[app(id, { name, path: id }), '', 20]]) + MIN
+    r.storage.start()
+    await r.storage.derivationSettled()
+    const { reader, db } = readOnly(r)
+    assert.deepEqual(apps.place(reader, 'other pages', DAY, 1)?.sources.map((s) => s.title), ['Winter menu'], name)
+    db.close()
+    r.close()
+  }
+})
+
 test('Apps counts a browser’s time under the sites it went to, with the totals Month has, and none lost or twice', async () => {
   resetSeq()
   const r = rig()
@@ -942,6 +965,32 @@ test('a browser is named once its history keeps 60 pages its extension never sen
   assert.deepEqual(reader.quietBrowsers(), ['Kestrel'])
   use(T0 + 34 * HOUR, 5, 'Kestrel', 'https://mill.example/orders')
   assert.deepEqual(reader.quietBrowsers(), [])
+  db.close()
+  r.close()
+})
+
+test('a browser being deleted, or whose pages are, is not named while the deletion is still being carried out', () => {
+  const r = rig(undefined, { holdDeletions: true })
+  const add = r.storage.db.prepare("INSERT INTO intervals (obs_id,start_wall_ms,end_wall_ms,tz_offset_min,app_id,app_name,url,site) VALUES (?,?,?,-300,?,?,?,?)")
+  for (const [n, name] of ['Kestrel', 'Heron', 'Osprey'].entries()) {
+    const from = T0 + (9 + n) * HOUR
+    const id = `com.example.${name}`
+    add.run(n * 2 + 1, from, from + 10 * MIN, id, name, 'https://mill.example/prices', 'mill.example')
+    add.run(n * 2 + 2, from + 10 * MIN, from + 40 * MIN, id, name, null, null)
+    for (let v = 0; v < 60; v++) r.store.insertObservation({ ...page(from + 11 * MIN + v * 1000, `https://${v === 0 ? 'orders' : 'menus'}.example/${v}`, 'Menu'), source: 'browser_history', kind: 'visit', app_id: id, app_name: name })
+  }
+  const { reader, db } = readOnly(r)
+  r.clock.t = T0 + 20 * HOUR
+  assert.deepEqual(reader.quietBrowsers().sort(), ['Heron', 'Kestrel', 'Osprey'])
+  r.storage.deleteRange(T0 + 11 * HOUR + 10.5 * MIN, T0 + 11 * HOUR + 11 * MIN)
+  assert.deepEqual(reader.quietBrowsers().sort(), ['Heron', 'Kestrel', 'Osprey'], 'a page opened as the deleted time ends stays')
+  r.storage.deleteSource('com.example.Kestrel')
+  assert.deepEqual(reader.quietBrowsers().sort(), ['Heron', 'Osprey'], 'the browser itself')
+  r.storage.deleteRange(T0 + 10 * HOUR, T0 + 11 * HOUR)
+  assert.deepEqual(reader.quietBrowsers(), ['Osprey'], 'the time it was used')
+  r.storage.deleteSite('orders.example')
+  assert.deepEqual(reader.quietBrowsers(), [], 'a page its history kept')
+  assert.equal((db.prepare('SELECT count(*) AS n FROM intervals').get() as { n: number }).n, 6)
   db.close()
   r.close()
 })

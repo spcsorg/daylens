@@ -1,6 +1,4 @@
 // Time by app over some days, and one app's detail, for assistants; and for the Apps screen the same by site and app.
-import { KNOWN_BROWSER_APP_IDS, KNOWN_BROWSER_EXES } from '../../capture/defaults.ts'
-import { basename } from '../../capture/normalize.ts'
 import { matchesSite } from '../../storage/rules.ts'
 import type { AppDetail, AppsQuery, AppsView, Labelled, PlaceDetail, PlacesView } from '../shared/apps.ts'
 import { OTHER_PAGES } from '../shared/sites.ts'
@@ -8,6 +6,7 @@ import type { Source } from '../shared/types.ts'
 import { length, placesOf, placing } from './places.ts'
 import { label } from './sessions.ts'
 import { dateOf, HOUR_MS, hourStarts, spread, startOf, type Handlers, type Reader, type Span } from './queries.ts'
+import { isBrowser } from './work.ts'
 
 const spansOf = (r: Reader, from: string, days: number): Span[] => {
   const [lo, hi] = [startOf(from), Math.min(startOf(from, days), r.now())]
@@ -68,8 +67,7 @@ function use(r: Reader, spans: readonly Span[], from: string, days: number, brow
 export function app(r: Reader, id: string, from: string, days: number): AppDetail | null {
   const spans = spansOf(r, from, days).filter((x) => x.app_id === id)
   if (spans.length === 0) return null
-  // On Windows and Linux an app's identifier is its path.
-  const browser = KNOWN_BROWSER_APP_IDS.has(id.toLowerCase()) || KNOWN_BROWSER_EXES.has(basename(id)) || spans.some((x) => x.url !== null)
+  const browser = isBrowser(spans[0]!) || spans.some((x) => x.url !== null)
   return { app: { id, name: spans[0]!.app_name, ms: spans.reduce((n, x) => n + length(x), 0) }, ...use(r, spans, from, days, new Set(browser ? [id] : [])) }
 }
 

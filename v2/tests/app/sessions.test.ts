@@ -860,7 +860,7 @@ test('the Apps screen names a page the way a session does', async () => {
 })
 
 test('apps and sites are told apart by the kind of work they are for', () => {
-  const kind = (app_name: string, site: string | null = null) => kindOfWork({ app_name, site })
+  const kind = (app_name: string, site: string | null = null) => kindOfWork({ app_id: `com.example.${app_name}`, app_name, site })
   assert.deepEqual([kind('Cursor'), kind('\u200eWhatsApp'), kind('Code.exe'), kind('Chrome', 'docs.google.com'), kind('Chrome', 'claude.ai'), kind('Chrome', 'baking.example'), kind('Oven Timer')], ['code', 'messages', 'code', 'documents', 'ai', 'web', 'other'])
   assert.deepEqual([projectTitle('larkspur-web'), projectTitle('HarborStudio')], ['Larkspur web', 'HarborStudio'])
 })

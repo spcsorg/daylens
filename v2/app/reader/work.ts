@@ -1,6 +1,7 @@
 // What a window or page was for: the project its evidence names, and the kind of work its app or site is for.
 import os from 'node:os'
 import { projectName, projectOf } from '../../capture/agents/project.ts'
+import { knownBrowser } from '../../capture/normalize.ts'
 import type { Reader, Span } from './queries.ts'
 
 export type Kind = 'code' | 'ai' | 'documents' | 'design' | 'meetings' | 'messages' | 'web' | 'media' | 'other'
@@ -46,23 +47,25 @@ const SITES: [Kind, RegExp][] = [
 const plain = (name: string) => name.replace(/[\u200e\u200f\u202a-\u202e]/g, '').replace(/\.exe$/i, '').trim()
 
 // A month asks this of every window switch in it, and there are only so many apps and sites.
-const siteKinds = new Map<string, Kind>()
-const appKinds = new Map<string, Kind>()
-export function kindOfWork({ app_name, site }: { app_name: string; site: string | null }): Kind {
-  const [known, name] = site ? [siteKinds, site] : [appKinds, app_name]
-  let kind = known.get(name)
-  if (!kind) known.set(name, (kind = site ? (SITES.find(([, re]) => re.test(site))?.[0] ?? 'web') : (APPS.find(([, re]) => re.test(plain(app_name)))?.[0] ?? 'other')))
+const kinds = new Map<string, Kind>()
+export function kindOfWork({ app_id, app_name, site }: { app_id: string; app_name: string; site: string | null }): Kind {
+  const key = site || `${app_id}\u0000${app_name}`
+  let kind = kinds.get(key)
+  if (!kind) kinds.set(key, (kind = site ? (SITES.find(([, re]) => re.test(site))?.[0] ?? 'web') : kindOfApp(app_id, app_name)))
   return kind
 }
 
+// On Windows and Linux an app's identifier is its path. A browser goes by it, as its name can be anything.
+const kindOfApp = (id: string, name: string): Kind => (knownBrowser({ app_id: id, path: id }) ? 'web' : (APPS.find(([, re]) => re.test(plain(name)))?.[0] ?? 'other'))
+
 /** The time on each kind of work, longest first, with Other last. */
-export function byKind<T extends { app_name: string; site: string | null; s: number; e: number }>(spans: readonly T[]): { kind: Kind; name: string; ms: number; spans: T[] }[] {
+export function byKind<T extends { app_id: string; app_name: string; site: string | null; s: number; e: number }>(spans: readonly T[]): { kind: Kind; name: string; ms: number; spans: T[] }[] {
   const all = [...Map.groupBy(spans, kindOfWork)].map(([kind, of]) => ({ kind, name: KINDS[kind].name, ms: of.reduce((n, x) => n + x.e - x.s, 0), spans: of }))
   return all.sort((a, b) => Number(a.kind === 'other') - Number(b.kind === 'other') || b.ms - a.ms)
 }
 
 /** Whether an app is a browser: where pages were, never the work itself. */
-export const isBrowser = (app_name: string): boolean => kindOfWork({ app_name, site: null }) === 'web'
+export const isBrowser = ({ app_id, app_name }: { app_id: string; app_name: string }): boolean => kindOfWork({ app_id, app_name, site: null }) === 'web'
 
 /** "larkspur-web" as a person writes it: "Larkspur web". */
 export function projectTitle(name: string): string {

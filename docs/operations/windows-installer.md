@@ -32,7 +32,7 @@ Every run on `main` leaves the tested pair in the `windows-installer` artifact, 
 
 Installed copies look only at the newest release on the page, by its tag. So every release after the first carries the Windows pair, even one made for the Mac, and its tag starts with `v`. Without `latest.yml` there, no Windows copy updates until the next release that has it.
 
-`v2/app/package/checkUpdateFiles.ts` checks the tag and the SHA-512 of the installer Windows selects from `files` in `latest.yml`. It uses the top-level `path` and `sha512` only when the list is absent or empty. The `Release files` workflow runs it on every release as it's published or changed. With the `v2` dependencies installed, run it on the draft first from the repo root. Set `tag` to the draft's tag.
+`v2/app/package/checkUpdateFiles.ts` checks the tag and the SHA-512 of the installer Windows selects from `files` in `latest.yml`. It uses the top-level `path` and `sha512` only when the list is absent or empty. A release without an x64 installer is refused. The `Release files` workflow runs it on every release as it's published or changed. With the `v2` dependencies installed, run it on the draft first from the repo root. Set `tag` to the draft's tag.
 
 ```sh
 (
