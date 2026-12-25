@@ -7,7 +7,7 @@ import { close, launch, sized, takeErrors } from './daylens.ts'
 test('zoom keeps the session readable and fades a date outside the month in place', async () => {
   const d = await launch()
   try {
-    await sized(d, { width: 1280, height: 800 })
+    await sized(d, { width: 1280, height: 640 })
     const w = d.window
     await w.getByRole('button', { name: 'Week', exact: true }).click()
     await w.getByRole('button', { name: 'Previous week' }).click()

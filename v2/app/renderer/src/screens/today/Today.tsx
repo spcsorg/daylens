@@ -103,7 +103,7 @@ export function Today({ nav, setNav, shell, rec, onAsk, onMark }: { nav: TodayNa
     if ((scope === 'day' && date !== destination) || (scope === 'week' && weekStart(date) !== weekStart(destination))) {
       setNav({ date: destination, scope, openHour: null })
     }
-    toast({ text: next === s.recorded ? 'Recorded time restored' : 'Session time changed', from, action: { label: 'Undo', run: () => write(times) } })
+    toast({ text: next === s.recorded ? 'Recorded time restored' : 'Session time changed', action: { label: 'Undo', run: () => write(times) } })
   }, [date, scope, times, setNav, toast, write])
   const calendar = useMemo(() => ({ selected, select, save }), [selected, save])
   const notice = (
