@@ -1,4 +1,4 @@
-import { useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { Interval, SessionView, TimeCorrection } from '../../../../shared/sessions.ts'
 import type { MonthView } from '../../../../shared/today.ts'
 import type { RecordingView, ShellState } from '../../../../shared/types.ts'
@@ -44,8 +44,13 @@ export function Today({ nav, setNav, shell, rec, onAsk, onMark }: { nav: TodayNa
   const [selected, select] = useState<string | null>(null)
   const [times, setTimes] = useState(corrections)
   const pending = useRef<{ id: number; focus: boolean } | null>(null)
+  const firstDay = times.reduce((first, t) => {
+    const d = dayOf(t.start_ms)
+    return first && d < first ? d : first
+  }, rec?.first_day ?? null)
+  const sourceLink = nav.jump !== undefined && nav.openHour !== null
   const { data, error, current } = useQuery<'sessions' | 'sessions_week' | 'month'>(
-    scope === 'day' ? { q: 'sessions', date, times } : scope === 'week' ? { q: 'sessions_week', start: weekStart(date), times } : { q: 'month', month: monthOf(date), times },
+    scope === 'day' ? { q: 'sessions', date, times: sourceLink ? [] : times } : scope === 'week' ? { q: 'sessions_week', start: weekStart(date), times } : { q: 'month', month: monthOf(date), times },
     { live: true },
   )
   useLayoutEffect(() => {
@@ -60,7 +65,17 @@ export function Today({ nav, setNav, shell, rec, onAsk, onMark }: { nav: TodayNa
   }, [data, current])
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || e.altKey || e.metaKey || e.ctrlKey || e.target instanceof HTMLElement && e.target.closest('textarea,input,[contenteditable=true]') || document.querySelector('[aria-modal=true]')) return
+      if (e.defaultPrevented || e.altKey || e.shiftKey || (e.target instanceof HTMLElement && e.target.closest('textarea,input,[contenteditable=true]')) || document.querySelector('[aria-modal=true]')) return
+      if (e.metaKey || e.ctrlKey) {
+        if (e.key.toLowerCase() === 'z') {
+          const undo = document.querySelector<HTMLButtonElement>('.toast-action')
+          if (undo?.textContent === 'Undo') {
+            e.preventDefault()
+            undo.click()
+          }
+        }
+        return
+      }
       if (e.key === 'Escape') select(null)
       const next = ({ d: 'day', w: 'week', m: 'month' } as const)[e.key.toLowerCase() as 'd' | 'w' | 'm']
       if (next && next !== scope) setNav({ date, scope: next, openHour: null })
@@ -68,7 +83,7 @@ export function Today({ nav, setNav, shell, rec, onAsk, onMark }: { nav: TodayNa
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
   }, [date, scope, setNav])
-  const write = (next: TimeCorrection[]) => {
+  const write = useCallback((next: TimeCorrection[]) => {
     try {
       localStorage.setItem(storage, JSON.stringify(next))
       setTimes(next)
@@ -77,19 +92,20 @@ export function Today({ nav, setNav, shell, rec, onAsk, onMark }: { nav: TodayNa
       toast({ text: 'Couldn’t save the time. Free some space and try again.', error: true })
       return false
     }
-  }
-  const save = (s: SessionView, next: Interval) => {
+  }, [toast])
+  const save = useCallback((s: SessionView, next: Interval) => {
     if (next.start_ms === s.start_ms && next.end_ms === s.end_ms) return
     if (!write(replaceTime(times, s, next))) return
     const id = identity(s)
     const from = document.querySelector<HTMLElement>(`.calendar-zoom [data-hour="${id}"]`)
     pending.current = { id, focus: from === document.activeElement }
     const destination = dayOf(next.start_ms)
-    if (scope === 'day' && date !== destination || scope === 'week' && weekStart(date) !== weekStart(destination)) {
+    if ((scope === 'day' && date !== destination) || (scope === 'week' && weekStart(date) !== weekStart(destination))) {
       setNav({ date: destination, scope, openHour: null })
     }
     toast({ text: next === s.recorded ? 'Recorded time restored' : 'Session time changed', from, action: { label: 'Undo', run: () => write(times) } })
-  }
+  }, [date, scope, times, setNav, toast, write])
+  const calendar = useMemo(() => ({ selected, select, save }), [selected, save])
   const notice = (
     <div className="today-notice">
       <StatusNotice shell={shell} rec={rec} />
@@ -97,13 +113,13 @@ export function Today({ nav, setNav, shell, rec, onAsk, onMark }: { nav: TodayNa
   )
   return (
     <>
-      <DateControls date={date} scope={scope} scopes={['day', 'week', 'month']} firstDay={rec?.first_day ?? null} onChange={(d, s) => setNav({ date: d, scope: s, openHour: null, jump: Date.now() })} />
+      <DateControls date={date} scope={scope} scopes={['day', 'week', 'month']} firstDay={firstDay} onChange={(d, s) => setNav({ date: d, scope: s, openHour: null, jump: Date.now() })} />
       {error && <p role="alert">Couldn’t open this calendar. Try again.</p>}
-      <CalendarContext.Provider value={{ selected, select, save }}>
+      <CalendarContext.Provider value={calendar}>
         {data && <CalendarZoom scope={'month' in data ? 'month' : 'days' in data ? 'week' : 'day'}>
           {'month' in data ? <Month view={data} setNav={setNav} onMark={onMark} notice={notice} />
             : 'days' in data ? <SessionWeek key={data.start} week={data} setNav={setNav} onAsk={onAsk} onMark={onMark} notice={notice} />
-            : <SessionDay key={data.date} day={data} nav={nav} setNav={setNav} onAsk={onAsk} onMark={onMark} notice={notice} />}
+            : <SessionDay key={data.date} day={data} nav={current ? nav : { ...nav, openHour: null }} setNav={setNav} onAsk={onAsk} onMark={onMark} notice={notice} />}
         </CalendarZoom>}
       </CalendarContext.Provider>
     </>

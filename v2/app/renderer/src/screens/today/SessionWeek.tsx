@@ -52,7 +52,7 @@ function Calendar({ week, all, grid, onOpen, onDay }: { week: WeekSessions; all:
             <span>
               {shortDay(d.date).split(' ')[0]} <b>{parseKey(d.date).getDate()}</b>
             </span>
-            <small title="Time recorded on this day">{d.total_ms > 0 && duration(d.total_ms)}</small>
+            <small>{d.total_ms > 0 && <span title="Time recorded on this day">{duration(d.total_ms)}</span>}</small>
           </button>
         ))}
         <div className="week-hours">
@@ -86,7 +86,7 @@ function Calendar({ week, all, grid, onOpen, onDay }: { week: WeekSessions; all:
 
 function Block({ s, all, top, height, lane, onOpen }: { s: SessionView; all: SessionView[]; top: number; height: number; lane: { index: number; count: number }; onOpen: (id: number) => void }) {
   const gesture = useSessionGesture(s, all)
-  const icons = height >= 68 && s.places.length > 0
+  const icons = height >= 68
   const time = height >= 45
   const lines = Math.max(1, Math.floor((height - 10 - (time ? 16 : 0) - (icons ? 22 : 0)) / 16))
   const style = { top, height, left: `calc(${100 * lane.index / lane.count}% + 3px)`, width: `calc(${100 / lane.count}% - 6px)` }
@@ -94,7 +94,10 @@ function Block({ s, all, top, height, lane, onOpen }: { s: SessionView; all: Ses
     <button {...gesture.props} type="button" className="week-session" data-title={s.title} data-untimed={s.ms === null || undefined} data-project={s.work[0]?.color ?? 0} data-size={height < 14 ? 'bar' : height < 32 ? 'line' : undefined} style={style} title={`${s.title}\n${when(s)}`} aria-label={`${s.title}, ${when(s)}`} onClick={() => onOpen(identity(s))}>
       {height >= 14 && <span className="week-session-title" style={{ WebkitLineClamp: lines }}>{s.title}</span>}
       {time && <span className="week-session-ms">{clock(s.start_ms)} – {clock(s.end_ms)}</span>}
-      {icons && <span className="week-icons">{s.places.slice(0, 4).map(p => <PlaceIcon key={p.site ?? p.app.id} place={p} size={17} />)}</span>}
+      {icons && <span className="week-meta">
+        <span className="week-icons">{s.places.slice(0, 3).map(p => <PlaceIcon key={p.site ?? p.app.id} place={p} size={17} />)}</span>
+        {s.ms !== null && <span>{duration(s.ms)}</span>}
+      </span>}
       {gesture.handles}
       {gesture.preview}
     </button>

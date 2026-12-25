@@ -665,11 +665,27 @@
   background: var(--project);
 }
 
-.week-icons {
+.week-meta {
   display: flex;
   flex: none;
-  gap: 3px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  width: 100%;
   margin-top: 4px;
+  color: var(--text-2);
+  font: var(--tag);
+  font-weight: 400;
+  white-space: nowrap;
+}
+
+.week-icons {
+  display: flex;
+  flex-wrap: wrap;
+  flex: 1;
+  height: 17px;
+  gap: 3px;
+  overflow: hidden;
 }
 
 .week-session:hover {

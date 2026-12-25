@@ -61,7 +61,7 @@ export class CalendarZoom extends Component<Props, {}, Scene | null> {
       const card = b ?? a!
       const src = before.pockets.get(card.date)
       const dst = after.pockets.get(card.date)
-      if (!a && !src && month || !b && !dst && prev.scope === 'month') continue
+      if ((!a && !src && month) || (!b && !dst && prev.scope === 'month')) continue
       const first = a?.rect ?? (src ? pocket(src) : null)
       const last = b?.rect ?? (dst ? pocket(dst) : null)
       if ((!first || !visible(first)) && (!last || !visible(last))) continue
@@ -97,7 +97,8 @@ export class CalendarZoom extends Component<Props, {}, Scene | null> {
     }
     for (const el of root.querySelectorAll('.month-frame, .header, .week-day-head, .ribbon, .session-day > header, .time-by-app')) fade(el, month ? 330 : 210)
     const last = this.animations.find(animation => animation.effect?.getTiming().duration === duration)
-    if (last) last.onfinish = () => { if (this.animations.includes(last)) this.clear() }
+    const finish = last ?? this.animations.at(-1)
+    if (finish) finish.onfinish = () => { if (this.animations.includes(finish)) this.clear() }
   }
 
   render() {

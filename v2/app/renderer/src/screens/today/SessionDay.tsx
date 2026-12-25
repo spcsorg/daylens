@@ -23,7 +23,7 @@ export function SessionDay({ day, nav, setNav, onAsk, onMark, notice }: { day: D
   useLayoutEffect(() => {
     if (open) row(identity(open))?.scrollIntoView({ block: 'nearest' })
   }, [openId, nav.jump])
-  const toggle = useCallback((s: SessionView) => setNav({ ...nav, openHour: identity(s) }), [nav, setNav])
+  const toggle = useCallback((s: SessionView) => setNav({ date: day.date, scope: 'day', openHour: identity(s) }), [day.date, setNav])
   return (
     <div className="scroll">
       <div className="session-day" ref={list}>
