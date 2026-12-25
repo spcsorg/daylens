@@ -1,5 +1,6 @@
 // An open session: it grows out of its row or block over a dimmed page, and goes back into it when closed.
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { CalendarContext } from './SessionGesture.tsx'
 import { createPortal } from 'react-dom'
 import { OTHER_PAGES } from '../../../../shared/sites.ts'
 import type { TodayAction } from '../../../../shared/today.ts'
@@ -28,7 +29,7 @@ export function PlaceIcon({ place, size }: { place: Place | undefined; size: num
 /** "8:30 AM – 11:15 AM · 2h 45m"; pages only the browser's history knows have no length. */
 export function when(s: SessionView): string {
   const time = s.end_ms - s.start_ms < 60_000 ? clock(s.start_ms) : `${clock(s.start_ms)} – ${clock(s.end_ms)}`
-  return s.ms === null ? time : `${time} · ${duration(s.ms)}`
+  return s.ms === null ? time : s.recorded ? `${time} · ${duration(s.ms)} recorded` : `${time} · ${duration(s.ms)}`
 }
 
 /** A window or page; a site with several pages opens to them. */
@@ -123,7 +124,9 @@ export function SessionCardAt({ at, ...props }: Props & { at: number }) {
 }
 
 export function SessionCard({ s, from, onClose, onAsk, onMark }: Props & { s: SessionView }) {
-  const { data, error } = useQuery({ q: 'session', start_ms: s.start_ms, end_ms: s.end_ms }, { live: true })
+  const recorded = s.recorded ?? s
+  const calendar = useContext(CalendarContext)
+  const { data, error } = useQuery({ q: 'session', start_ms: recorded.start_ms, end_ms: recorded.end_ms }, { live: true })
   const scrim = useRef<HTMLDivElement>(null)
   const card = useRef<HTMLDivElement>(null)
   const [closing, setClosing] = useState(false)
@@ -194,10 +197,10 @@ export function SessionCard({ s, from, onClose, onAsk, onMark }: Props & { s: Se
 
   if (!ready) return null
   const groups = (data?.groups ?? []).filter((g) => g.items.length > 0)
-  const date = dateKey(new Date(s.start_ms))
+  const date = dateKey(new Date(recorded.start_ms))
   const ask = () => {
     onClose()
-    onAsk!(`What was I doing ${span(s.start_ms, s.end_ms)} ${date === dateKey(new Date()) ? 'today' : `on ${longDay(date)}`}?`)
+    onAsk!(`What was I doing ${span(recorded.start_ms, recorded.end_ms)} ${date === dateKey(new Date()) ? 'today' : `on ${longDay(date)}`}?`)
   }
   return createPortal(
     <div className="session-layer" data-closing={closing || undefined}>
@@ -208,6 +211,7 @@ export function SessionCard({ s, from, onClose, onAsk, onMark }: Props & { s: Se
           <div className="grow">
             <h2>{s.title}</h2>
             <p>{when(s)}</p>
+            {s.recorded && <p>Recorded {longDay(date)}, {span(recorded.start_ms, recorded.end_ms)}</p>}
           </div>
           <IconButton icon="x" label="Close" onClick={close} />
         </div>
@@ -232,6 +236,7 @@ export function SessionCard({ s, from, onClose, onAsk, onMark }: Props & { s: Se
             ))}
           </div>
           <div className="session-foot">
+            {s.recorded && calendar && <Button kind="quiet" onClick={() => { onClose(); calendar.save(s, recorded) }}>Restore recorded time</Button>}
             {s.hour_ms !== null && (
               <Button disabled={editor.edit !== null} onClick={() => editor.open(s.title, s.summary ?? '')}>
                 Edit

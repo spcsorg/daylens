@@ -36,7 +36,7 @@ export async function open(world: World, args?: string[]): Promise<Daylens> {
   let app: ElectronApplication | undefined
   try {
     // Without chromiumSandbox Playwright adds --no-sandbox on Linux.
-    app = await _electron.launch({ ...(packaged ? { executablePath: packaged, args } : { args: args ?? source().args }), env: world.env as Record<string, string>, timezoneId: fixtures.zone, locale: fixtures.locale, chromiumSandbox: true })
+    app = await _electron.launch({ ...(packaged ? { executablePath: packaged, args } : { args: args ?? source().args }), env: world.env as Record<string, string>, timezoneId: world.env.TZ, locale: fixtures.locale, chromiumSandbox: true })
     const errors: string[] = []
     // What came before the window was ready is only in its buffer, and until the buffer is read an error can arrive both ways.
     let seen: Set<string> | undefined = new Set()

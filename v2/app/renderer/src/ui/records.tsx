@@ -21,7 +21,7 @@ function Tile({ src, name, size }: { src: string | null; name: string | null; si
         {monogram(name)}
       </span>
     )
-  return <img className="app-icon" width={size} height={size} src={src} alt="" onError={() => setFailed(src)} />
+  return <img className="app-icon" width={size} height={size} src={src} alt="" data-monogram={monogram(name)} onError={() => setFailed(src)} />
 }
 
 export function AppIcon({ id, name, size = 20 }: { id: string | null; name?: string; size?: number }) {

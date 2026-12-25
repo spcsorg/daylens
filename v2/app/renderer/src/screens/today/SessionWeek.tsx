@@ -1,37 +1,35 @@
 // The week as a calendar: a column a day, each session as tall as it was long, in its project's colour.
 import { useCallback, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import type { SessionView, WeekSessions } from '../../../../shared/sessions.ts'
-import { useQuery } from '../../lib/api.ts'
-import { addDays, duration, parseKey, rangeTitle, shortDay } from '../../lib/format.ts'
+import { addDays, clock, duration, parseKey, rangeTitle, shortDay } from '../../lib/format.ts'
+import { HOUR_PX, identity, lanes } from './calendarTime.ts'
+import { useSessionGesture } from './SessionGesture.tsx'
 import { hourName, hourOf, hoursShown } from './hoursShown.ts'
-import { sessionAt } from './sessionAt.ts'
-import { SessionCard, when } from './SessionCard.tsx'
+import { PlaceIcon, SessionCard, when } from './SessionCard.tsx'
 import type { TodayNav } from './Today.tsx'
 import { WorkKey } from './WorkKey.tsx'
 
-const HOUR_PX = 62
 const MIN_PX = 18
 
-export function SessionWeek({ start, setNav, onAsk, onMark, notice }: { start: string; setNav: (n: TodayNav) => void; onAsk: (question: string) => void; onMark: (name: string) => void; notice: ReactNode }) {
-  const { data } = useQuery({ q: 'sessions_week', start }, { live: true })
-  const week = data?.start === start ? data : null
+export function SessionWeek({ week, setNav, onAsk, onMark, notice }: { week: WeekSessions; setNav: (n: TodayNav) => void; onAsk: (question: string) => void; onMark: (name: string) => void; notice: ReactNode }) {
+  const { start } = week
   const [openAt, setOpenAt] = useState<number | null>(null)
   const grid = useRef<HTMLDivElement>(null)
   const close = useCallback(() => setOpenAt(null), [])
   useLayoutEffect(() => {
-    if (week) onMark('week_painted')
+    onMark('week_painted')
   }, [week, onMark])
-  const all = week?.days.flatMap((d) => d.sessions) ?? []
-  const open = openAt === null ? null : sessionAt(all, openAt)
-  const from = useCallback(() => grid.current?.querySelector<HTMLElement>(`[data-hour="${open?.start_ms}"]`) ?? null, [open?.start_ms])
+  const all = week.days.flatMap((d) => d.sessions)
+  const open = all.find(s => identity(s) === openAt)
+  const from = useCallback(() => grid.current?.querySelector<HTMLElement>(`[data-hour="${openAt}"]`) ?? null, [openAt])
   return (
     <>
       <div className="header">
         <h1 className="title">{rangeTitle(start, addDays(start, 6))}</h1>
-        {week && <WorkKey work={week.work} />}
+        <WorkKey work={week.work} />
       </div>
       {notice}
-      {week && <Calendar key={start} week={week} all={all} grid={grid} onOpen={setOpenAt} onDay={(date) => setNav({ date, scope: 'day', openHour: null })} />}
+      <Calendar week={week} all={all} grid={grid} onOpen={setOpenAt} onDay={(date) => setNav({ date, scope: 'day', openHour: null })} />
       {open && <SessionCard key={openAt} s={open} from={from} onClose={close} onAsk={onAsk} />}
     </>
   )
@@ -45,17 +43,16 @@ function Calendar({ week, all, grid, onOpen, onDay }: { week: WeekSessions; all:
     const first = Math.min(8, ...all.map((s) => new Date(s.start_ms).getHours()).filter((h) => h >= 6))
     if (grid.current) grid.current.scrollTop = (first - from) * HOUR_PX
   }, [])
-  const wide = week.days.map((d, i) => i < 5 || d.sessions.length > 0)
   return (
     <div className="scroll week-calendar" ref={grid}>
-      <div className="week-days" style={{ gridTemplateColumns: `60px ${wide.map((w) => (w ? 'minmax(0, 1fr)' : '72px')).join(' ')}`, '--hour': `${HOUR_PX}px`, '--hours': to - from } as CSSProperties}>
+      <div className="week-days" style={{ gridTemplateColumns: '54px repeat(7, minmax(0, 1fr))', '--hour': `${HOUR_PX}px`, '--hours': to - from } as CSSProperties}>
         <span className="week-corner" />
         {week.days.map((d) => (
           <button type="button" key={d.date} className="week-day-head" data-today={d.date === week.today || undefined} disabled={d.date > week.today} onClick={() => onDay(d.date)}>
             <span>
               {shortDay(d.date).split(' ')[0]} <b>{parseKey(d.date).getDate()}</b>
             </span>
-            <small>{d.total_ms > 0 && duration(d.total_ms)}</small>
+            <small>{d.total_ms > 0 && <span title="Time recorded on this day">{duration(d.total_ms)}</span>}</small>
           </button>
         ))}
         <div className="week-hours">
@@ -68,19 +65,15 @@ function Calendar({ week, all, grid, onOpen, onDay }: { week: WeekSessions; all:
         {week.days.map((d) => {
           const start = parseKey(d.date).getTime()
           const y = (ms: number) => (hourOf(ms, start) - from) * HOUR_PX
+          const layout = lanes(d.sessions)
           return (
-            <div key={d.date} className="week-day">
+            <div key={d.date} className="week-day" data-date={d.date}>
               {d.sessions.map((s, i) => {
                 const top = y(s.start_ms)
-                const next = d.sessions[i + 1]
-                // A few minutes still get a block a person can see and press, never over the next one.
-                const height = Math.max(4, Math.min(Math.max(y(s.end_ms) - top, MIN_PX), next ? y(next.start_ms) - top : Number.POSITIVE_INFINITY) - 2)
-                return (
-                  <button key={s.start_ms} type="button" className="week-session" data-hour={s.start_ms} data-untimed={s.ms === null || undefined} data-project={s.work[0]?.color ?? 0} data-size={height < 14 ? 'bar' : height < 32 ? 'line' : undefined} style={{ top, height }} title={`${s.title}\n${when(s)}`} aria-label={`${s.title}, ${when(s)}`} onClick={() => onOpen(s.start_ms)}>
-                    {height >= 14 && <span className="week-session-title" style={{ WebkitLineClamp: Math.max(1, Math.floor((height - (height >= 72 ? 32 : 14)) / 20)) }}>{s.title}</span>}
-                    {height >= 72 && s.ms !== null && <span className="week-session-ms">{duration(s.ms)}</span>}
-                  </button>
-                )
+                const lane = layout[i]!
+                const next = d.sessions.find((_, j) => j > i && layout[j]!.index === lane.index)
+                const height = Math.max(4, Math.min(Math.max(y(s.end_ms) - top, MIN_PX), next ? y(next.start_ms) - top : Infinity) - 3)
+                return <Block key={identity(s)} s={s} all={all} top={top} height={height} lane={lane} onOpen={onOpen} />
               })}
               {d.date === week.today && <i className="week-now" style={{ top: y(Date.now()) }} />}
             </div>
@@ -88,5 +81,25 @@ function Calendar({ week, all, grid, onOpen, onDay }: { week: WeekSessions; all:
         })}
       </div>
     </div>
+  )
+}
+
+function Block({ s, all, top, height, lane, onOpen }: { s: SessionView; all: SessionView[]; top: number; height: number; lane: { index: number; count: number }; onOpen: (id: number) => void }) {
+  const gesture = useSessionGesture(s, all)
+  const icons = height >= 68
+  const time = height >= 45
+  const lines = Math.max(1, Math.floor((height - 10 - (time ? 16 : 0) - (icons ? 22 : 0)) / 16))
+  const style = { top, height, left: `calc(${100 * lane.index / lane.count}% + 3px)`, width: `calc(${100 / lane.count}% - 6px)` }
+  return (
+    <button {...gesture.props} type="button" className="week-session" data-title={s.title} data-untimed={s.ms === null || undefined} data-project={s.work[0]?.color ?? 0} data-size={height < 14 ? 'bar' : height < 32 ? 'line' : undefined} style={style} title={`${s.title}\n${when(s)}`} aria-label={`${s.title}, ${when(s)}`} onClick={() => onOpen(identity(s))}>
+      {height >= 14 && <span className="week-session-title" style={{ WebkitLineClamp: lines }}>{s.title}</span>}
+      {time && <span className="week-session-ms">{clock(s.start_ms)} – {clock(s.end_ms)}</span>}
+      {icons && <span className="week-meta">
+        <span className="week-icons">{s.places.slice(0, 3).map(p => <PlaceIcon key={p.site ?? p.app.id} place={p} size={17} />)}</span>
+        {s.ms !== null && <span>{duration(s.ms)}</span>}
+      </span>}
+      {gesture.handles}
+      {gesture.preview}
+    </button>
   )
 }
