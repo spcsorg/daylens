@@ -45,12 +45,10 @@ function slots(folders: Map<string, DOMRect>, cards: Map<string, Card>) {
   }
   for (const [date, day] of days) {
     const box = folders.get(date)!
-    const step = box.height * .6 / day.length
+    const step = box.height * .16 / day.length
     day.forEach((card, i) => {
-      const scale = Math.min(1, box.width * .84 / card.rect.width, Math.max(1, step - 1) / card.rect.height)
-      const w = card.rect.width * scale
-      const h = card.rect.height * scale
-      positions.set(card, new DOMRect(box.left + (box.width - w) / 2, box.top + box.height * .16 + (i + .5) * step - h / 2, w, h))
+      const w = Math.min(card.rect.width, box.width * .82)
+      positions.set(card, new DOMRect(box.left + (box.width - w) / 2, box.top + box.height * .14 + i * step, w, step))
     })
   }
   return positions
@@ -206,26 +204,27 @@ export class CalendarZoom extends Component<Props, {}, Scene | null> {
         el.append(face(card))
         layer.append(el)
       }
-      const transform = (r: DOMRect) => `translate3d(${r.left - bounds.left}px,${r.top - bounds.top}px,0) scale(${folded ? r.width / card.rect.width : 1})`
+      const transform = (r: DOMRect) => `translate3d(${r.left - bounds.left}px,${r.top - bounds.top}px,0)` +
+        (folded ? ` scale(${r.width / width},${r.height / height})` : '')
       const start = previous?.opacity ?? (b ? 0 : 1)
-      const frames: Keyframe[] = folded ? [
-        { transform: transform(from), opacity: start },
-        { opacity: start, offset: b && start === 0 ? .52 : .12 },
-        { opacity: b ? 1 : 0, offset: b ? .88 : .48 },
-        { transform: transform(to), opacity: b ? 1 : 0 },
-      ] : [{ transform: transform(from) }, { transform: transform(to) }]
-      const move = el.animate(frames, options)
+      const move = el.animate({ transform: [transform(from), transform(to)] }, options)
       this.animations.push(move)
+      const content = folded ? el.firstElementChild! : el
       this.flying.set(id, () => {
         const p = move.effect?.getComputedTiming().progress ?? 1
         const mix = (x: number, y: number) => x + (y - x) * p
         const rect = new DOMRect(mix(from.x, to.x), mix(from.y, to.y), mix(from.width, to.width), mix(from.height, to.height))
-        return { rect, opacity: Number(getComputedStyle(el).opacity) }
+        return { rect, opacity: Number(getComputedStyle(content).opacity) }
       })
       if (a && b) {
         const clip = (r: DOMRect) => `inset(0 ${width - r.width}px ${height - r.height}px 0 round 9px)`
         this.animations.push(el.animate({ clipPath: [clip(from), clip(to)] }, options))
-      } else if (!folded) {
+      } else if (folded) {
+        el.className = 'flight-pocket'
+        const end = b ? 1 : 0
+        const offset = b ? [0, start === 0 ? .64 : .12, .91, 1] : [0, .09, .36, 1]
+        this.animations.push(content.animate({ opacity: [start, start, end, end], offset }, options))
+      } else {
         this.animations.push(el.animate({ opacity: b ? [start, 1, 1] : [start, 0, 0], offset: [0, b ? .55 : .3, 1] }, { duration, fill: 'both' }))
       }
       if (b) this.animations.push(b.element.animate({ opacity: [0, 0] }, options))
@@ -239,7 +238,7 @@ export class CalendarZoom extends Component<Props, {}, Scene | null> {
       grid.querySelector<HTMLElement>('.month-head')!.style.visibility = 'hidden'
       Object.assign(grid.style, { position: 'absolute', top: `${rect.y - bounds.y}px`, left: `${rect.x - bounds.x}px`, width: `${rect.width}px` })
       layer.prepend(grid)
-      this.animations.push(grid.animate({ opacity: [opacity, 0] }, { duration: 145, fill: 'both' }))
+      this.animations.push(grid.animate({ opacity: [opacity, 0] }, { duration: 235, fill: 'both' }))
     }
     const last = this.animations.find(animation => animation.effect?.getTiming().duration === duration)
     const finish = last ?? this.animations.at(-1)

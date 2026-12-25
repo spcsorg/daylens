@@ -37,6 +37,32 @@ test('zoom keeps the session readable and fades a date outside the month in plac
       await expect(w.locator('[data-flight]')).toHaveCount(0)
     }
     const moving = w.locator(`[data-flight="${id}"]`)
+    const checkPocket = async (reverse: boolean) => {
+      const failures = await w.evaluate(reverse => {
+        const root = document.querySelector('.calendar-zoom')!
+        const animations = root.getAnimations({ subtree: true })
+        const cards = [...root.querySelectorAll<HTMLElement>('[data-flight]')].flatMap(card => {
+          const pocket = root.querySelector(`.day-folder[data-date="${card.dataset.date}"]`)
+          return pocket ? [{ card, pocket, face: card.querySelector('.flight-week')! }] : []
+        })
+        if (!cards.length) return ['no cards to check']
+        for (let ms = 0; ms <= 480; ms += 10) {
+          for (const animation of animations) animation.currentTime = reverse ? 480 - ms : ms
+          for (const { card, pocket, face } of cards) {
+            const style = getComputedStyle(card)
+            const r = card.getBoundingClientRect()
+            if (style.opacity !== '1' || style.backgroundColor === 'rgba(0, 0, 0, 0)' || !r.width || !r.height) return [`card lost at ${ms}`]
+            if (ms === 0 && getComputedStyle(face).opacity !== '1') return ['missing week text']
+            if (ms === 480) {
+              const box = pocket.getBoundingClientRect()
+              if (getComputedStyle(face).opacity !== '0' || r.left < box.left || r.right > box.right || r.top < box.top || r.bottom > box.top + box.height * .4) return [`missed ${card.dataset.date}`]
+            }
+          }
+        }
+        return []
+      }, reverse)
+      expect(failures).toEqual([])
+    }
     const checkClearance = async () => {
       const collisions = await moving.evaluate(card => {
         const animations = card.getAnimations({ subtree: true })
@@ -64,11 +90,13 @@ test('zoom keeps the session readable and fades a date outside the month in plac
     await w.evaluate(() => {
       for (const animation of document.querySelector('.calendar-zoom')!.getAnimations({ subtree: true })) animation.currentTime = 165
     })
-    await expect(moving).toHaveCSS('opacity', '0')
+    await expect(moving.locator('.flight-week')).toHaveCSS('opacity', '0')
+    await checkPocket(false)
     await finish()
     await zoom('w', 350)
     await expect(moving).toContainText('Usage meter for billing')
     await expect(session).toHaveCSS('opacity', '0')
+    await checkPocket(true)
     await finish()
     await zoom('d', 155)
     await expect(moving.locator('.app-icon').first()).toBeVisible()
