@@ -37,10 +37,34 @@ test('zoom keeps the session readable and fades a date outside the month in plac
       await expect(w.locator('[data-flight]')).toHaveCount(0)
     }
     const moving = w.locator(`[data-flight="${id}"]`)
+    const checkClearance = async () => {
+      const collisions = await moving.evaluate(card => {
+        const animations = card.getAnimations({ subtree: true })
+        const icon = card.querySelector('.flight-day > .app-icon')!
+        const times = card.querySelectorAll('.week-session-ms, .session-when')
+        const hits: number[] = []
+        for (let ms = 0; ms <= 310; ms += 5) {
+          for (const animation of animations) animation.currentTime = ms
+          const box = icon.getBoundingClientRect()
+          for (const time of times) {
+            if (getComputedStyle(time).opacity === '0') continue
+            const text = time.getBoundingClientRect()
+            if (box.right > text.left && box.top < text.bottom && box.bottom > text.top) hits.push(ms)
+          }
+        }
+        return hits
+      })
+      expect(collisions).toEqual([])
+    }
     await zoom('m', 80)
     await expect(moving).toContainText('10 AM – 11:40 AM')
     await expect(moving.locator('.app-icon').first()).toBeVisible()
     expect((await w.locator(`[data-flight="${outside}"]`).boundingBox())!.x).toBeCloseTo(left, 0)
+    await expect(w.locator('.month-frame')).toHaveCSS('opacity', '0')
+    await w.evaluate(() => {
+      for (const animation of document.querySelector('.calendar-zoom')!.getAnimations({ subtree: true })) animation.currentTime = 165
+    })
+    await expect(moving).toHaveCSS('opacity', '0')
     await finish()
     await zoom('w', 350)
     await expect(moving).toContainText('Usage meter for billing')
@@ -49,6 +73,10 @@ test('zoom keeps the session readable and fades a date outside the month in plac
     await zoom('d', 155)
     await expect(moving.locator('.app-icon').first()).toBeVisible()
     await expect(moving).toContainText('Usage meter for billing')
+    await checkClearance()
+    await finish()
+    await zoom('w', 155)
+    await checkClearance()
     await finish()
     expect(takeErrors(d)).toEqual([])
   } finally {

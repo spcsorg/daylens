@@ -47,9 +47,10 @@ function slots(folders: Map<string, DOMRect>, cards: Map<string, Card>) {
     const box = folders.get(date)!
     const step = box.height * .6 / day.length
     day.forEach((card, i) => {
-      const w = Math.min(card.rect.width, box.width * .84)
-      const h = Math.min(card.rect.height, Math.max(1, step - 1))
-      positions.set(card, new DOMRect(box.left + (box.width - w) / 2, box.top + box.height * .16 + i * step, w, h))
+      const scale = Math.min(1, box.width * .84 / card.rect.width, Math.max(1, step - 1) / card.rect.height)
+      const w = card.rect.width * scale
+      const h = card.rect.height * scale
+      positions.set(card, new DOMRect(box.left + (box.width - w) / 2, box.top + box.height * .16 + (i + .5) * step - h / 2, w, h))
     })
   }
   return positions
@@ -110,18 +111,24 @@ export class CalendarZoom extends Component<Props, {}, Scene | null> {
       const frames = [{ opacity: 0 }, { opacity: 0, offset: start }, { opacity: 1, offset: end }, { opacity: 1 }]
       play(target, show === toDay ? frames : frames.reverse().map(f => f.offset === undefined ? f : { ...f, offset: 1 - f.offset }))
     }
-    const place = (a: DOMRect, b: DOMRect, ratio: number, dayPart: boolean) => {
-      const delta = `translate(${b.x - a.x}px, ${b.y - a.y}px) scale(${ratio})`
-      const transform = toDay === dayPart ? [delta, 'none'] : ['none', delta]
-      return transform.map(transform => ({ transform }))
+    const handoff = toDay ? .32 : .68
+    const place = (week: DOMRect, day: DOMRect, origin: DOMRect, ratio: number, text = true) => {
+      const at = (x: number, y: number, s: number) => `translate(${x - origin.x}px, ${y - origin.y}px) scale(${s})`
+      const scale = origin === day ? 1 / ratio : 1
+      const frames = [
+        { transform: at(week.x, week.y, scale) },
+        { transform: at(text ? week.x + .64 * (day.x - week.x) : week.x, week.y, scale), offset: handoff },
+        { transform: at(day.x, day.y, scale * ratio) },
+      ]
+      return toDay ? frames : frames.reverse()
     }
     const primary = large.querySelector(icon)
     const start = week.parts.get(icon)
     const end = day.parts.get(icon)
     if (primary && start && end) {
       small.querySelector<HTMLElement>(icon)!.style.visibility = 'hidden'
-      play(primary, place(end, start, start.width / end.width, true))
-    } else if (primary) fade(primary, true)
+      play(primary, place(start, end, end, end.width / start.width, false))
+    } else if (primary) fade(primary, true, .66)
     for (const [w, d] of [[weekTitle, dayTitle], [weekTime, dayTime]] as const) {
       const a = week.parts.get(w)
       const b = day.parts.get(d)
@@ -132,10 +139,9 @@ export class CalendarZoom extends Component<Props, {}, Scene | null> {
       }
       const compact = small.querySelector(w)!
       const scale = w === weekTitle ? 15 / 13 : 13 / 11.5
-      const handoff = toDay ? .29 : .71
       for (const [part, frames] of [
-        [compact, place(a, b, scale, false)],
-        [full, place(b, a, 1 / scale, true)],
+        [compact, place(a, b, a, scale)],
+        [full, place(a, b, b, scale)],
       ] as const) {
         play(part, frames)
         const enters = (part === full) === toDay
@@ -187,8 +193,8 @@ export class CalendarZoom extends Component<Props, {}, Scene | null> {
       if (!visible(from) && !visible(to)) continue
       const el = document.createElement('div')
       Object.assign(el.dataset, { flight: id, date: card.date, project: card.element.dataset.project })
-      const width = Math.max(from.width, to.width)
-      const height = Math.max(from.height, to.height)
+      const width = folded ? card.rect.width : Math.max(from.width, to.width)
+      const height = folded ? card.rect.height : Math.max(from.height, to.height)
       el.style.width = `${width}px`
       el.style.height = `${height}px`
       const options = { duration, easing: folded ? fold : curve, fill: 'both' as const }
@@ -197,21 +203,18 @@ export class CalendarZoom extends Component<Props, {}, Scene | null> {
         this.morph(el, toDay ? a : b, toDay ? b : a, toDay, duration)
         matches.push(el)
       } else {
-        const copy = face(card)
-        if (folded) {
-          const ink = document.createElement('span')
-          ink.className = 'flight-ink'
-          ink.append(...copy.childNodes)
-          copy.append(ink)
-          const scale = (r: DOMRect) => `scale(${Math.min(1, r.height / card.rect.height, r.width / card.rect.width)})`
-          this.animations.push(ink.animate({ transform: [scale(from), scale(to)] }, options))
-        }
-        el.append(copy)
+        el.append(face(card))
         layer.append(el)
       }
-      const translate = (r: DOMRect) => `translate3d(${r.left - bounds.left}px,${r.top - bounds.top}px,0)`
-      const clip = (r: DOMRect) => `inset(0 ${width - r.width}px ${height - r.height}px 0 round 9px)`
-      const move = el.animate({ transform: [translate(from), translate(to)] }, options)
+      const transform = (r: DOMRect) => `translate3d(${r.left - bounds.left}px,${r.top - bounds.top}px,0) scale(${folded ? r.width / card.rect.width : 1})`
+      const start = previous?.opacity ?? (b ? 0 : 1)
+      const frames: Keyframe[] = folded ? [
+        { transform: transform(from), opacity: start },
+        { opacity: start, offset: b && start === 0 ? .52 : .12 },
+        { opacity: b ? 1 : 0, offset: b ? .88 : .48 },
+        { transform: transform(to), opacity: b ? 1 : 0 },
+      ] : [{ transform: transform(from) }, { transform: transform(to) }]
+      const move = el.animate(frames, options)
       this.animations.push(move)
       this.flying.set(id, () => {
         const p = move.effect?.getComputedTiming().progress ?? 1
@@ -219,23 +222,24 @@ export class CalendarZoom extends Component<Props, {}, Scene | null> {
         const rect = new DOMRect(mix(from.x, to.x), mix(from.y, to.y), mix(from.width, to.width), mix(from.height, to.height))
         return { rect, opacity: Number(getComputedStyle(el).opacity) }
       })
-      if (from.width !== to.width || from.height !== to.height) this.animations.push(el.animate({ clipPath: [clip(from), clip(to)] }, options))
-      if (!a || !b) {
-        const start = previous?.opacity ?? (b ? 0 : 1)
-        const offset = b ? [0, .55, 1] : folded ? [0, .17, .77, 1] : [0, .3, 1]
-        this.animations.push(el.animate({ opacity: b ? [start, 1, 1] : folded ? [start, start, 0, 0] : [start, 0, 0], offset }, { duration, fill: 'both' }))
+      if (a && b) {
+        const clip = (r: DOMRect) => `inset(0 ${width - r.width}px ${height - r.height}px 0 round 9px)`
+        this.animations.push(el.animate({ clipPath: [clip(from), clip(to)] }, options))
+      } else if (!folded) {
+        this.animations.push(el.animate({ opacity: b ? [start, 1, 1] : [start, 0, 0], offset: [0, b ? .55 : .3, 1] }, { duration, fill: 'both' }))
       }
       if (b) this.animations.push(b.element.animate({ opacity: [0, 0] }, options))
     }
     layer.append(...matches)
-    for (const el of root.querySelectorAll('.month-page .month-frame, .header, .week-day-head, .ribbon, .session-day > header, .time-by-app')) fade(el, month ? 330 : 210)
+    for (const el of root.querySelectorAll('.header, .week-day-head, .ribbon, .session-day > header, .time-by-app')) fade(el, month ? 330 : 210)
+    if (after.grid) this.animations.push(after.grid.element.animate({ opacity: [0, 1] }, { delay: 112, duration: 218, easing: 'ease-out', fill: 'backwards' }))
     if (before.grid) {
       const { element, rect, opacity } = before.grid
       const grid = element.cloneNode(true) as HTMLElement
       grid.querySelector<HTMLElement>('.month-head')!.style.visibility = 'hidden'
       Object.assign(grid.style, { position: 'absolute', top: `${rect.y - bounds.y}px`, left: `${rect.x - bounds.x}px`, width: `${rect.width}px` })
       layer.prepend(grid)
-      this.animations.push(grid.animate({ opacity: [opacity, 0] }, { duration: 210, fill: 'both' }))
+      this.animations.push(grid.animate({ opacity: [opacity, 0] }, { duration: 145, fill: 'both' }))
     }
     const last = this.animations.find(animation => animation.effect?.getTiming().duration === duration)
     const finish = last ?? this.animations.at(-1)

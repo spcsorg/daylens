@@ -462,18 +462,6 @@
   border-radius: inherit;
 }
 
-.flight-ink {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  flex-direction: inherit;
-  align-items: inherit;
-  justify-content: inherit;
-  gap: inherit;
-  padding: inherit;
-  transform-origin: 10px 0;
-}
-
 [data-flight]:has(.flight-day + .flight-week) {
   background: var(--project-fill);
 }
