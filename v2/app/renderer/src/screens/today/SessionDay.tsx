@@ -43,6 +43,9 @@ export function SessionDay({ day, nav, setNav, onAsk, onMark, notice }: { day: D
   )
 }
 
+/** What a dragged row can find under the pointer. */
+const targets = (all: SessionView[]) => all.map((s) => `${identity(s)} ${s.work[0]?.key} ${s.work[0]?.name}`).join()
+
 /** Every update brings the whole day again, and drawing a row measures its words, so one that says the same is left alone. */
 const SessionRow = memo(function SessionRow({ s, all, onOpen }: { s: SessionView; all: SessionView[]; onOpen: (s: SessionView) => void }) {
   const gesture = useSessionGesture(s, all)
@@ -77,7 +80,7 @@ const SessionRow = memo(function SessionRow({ s, all, onOpen }: { s: SessionView
       {gesture.preview}
     </button>
   )
-}, (a, b) => a.onOpen === b.onOpen && JSON.stringify(a.s) === JSON.stringify(b.s))
+}, (a, b) => a.onOpen === b.onOpen && JSON.stringify(a.s) === JSON.stringify(b.s) && targets(a.all) === targets(b.all))
 
 function Ribbon({ day, onOpen }: { day: DaySessions; onOpen: (s: SessionView) => void }) {
   const start = parseKey(day.date).getTime()

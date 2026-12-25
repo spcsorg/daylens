@@ -1,8 +1,9 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 import Database from 'better-sqlite3'
 import { once } from 'node:events'
 import path from 'node:path'
 import type { TimeCorrection } from '../app/shared/sessions.ts'
+import type { World } from '../app/tools/world.ts'
 import { DB_FILE } from '../capture/store.ts'
 import { close, launch, open, sized, takeErrors } from './daylens.ts'
 
@@ -178,12 +179,20 @@ test('a session can move, stretch, undo and reverse a zoom in flight', async () 
   }
 })
 
+const twoProjects = (world: World) => {
+  const db = new Database(path.join(world.data, DB_FILE))
+  db.prepare("UPDATE intervals SET title = 'pricing-tiers.tsx — orchard-site' WHERE title = 'pricing-tiers.tsx — larkspur-web'").run()
+  db.close()
+}
+const holdOver = async (w: Page, source: Locator, target: Locator) => {
+  await source.hover()
+  await w.mouse.down()
+  const box = (await target.boundingBox())!
+  await w.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 8 })
+}
+
 test('holding over another project offers a merge, Escape cancels it and Undo separates the projects', async () => {
-  const d = await launch({}, world => {
-    const db = new Database(path.join(world.data, DB_FILE))
-    db.prepare("UPDATE intervals SET title = 'pricing-tiers.tsx — orchard-site' WHERE title = 'pricing-tiers.tsx — larkspur-web'").run()
-    db.close()
-  })
+  const d = await launch({}, twoProjects)
   try {
     await sized(d)
     const w = d.window
@@ -192,10 +201,7 @@ test('holding over another project offers a merge, Escape cancels it and Undo se
     const source = w.locator('.week-session', { hasText: 'Pricing tiers component' }).last()
     const target = w.locator('.week-session', { hasText: 'Usage meter for billing' }).last()
     const hold = async () => {
-      await source.hover()
-      await w.mouse.down()
-      const box = (await target.boundingBox())!
-      await w.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 8 })
+      await holdOver(w, source, target)
       await expect(w.locator('.session-drag')).toContainText('Merge into Larkspur web')
     }
     await hold()
@@ -209,6 +215,75 @@ test('holding over another project offers a merge, Escape cancels it and Undo se
     await source.click()
     await expect(w.getByRole('dialog')).toContainText('Orchard site')
     expect(takeErrors(d)).toEqual([])
+  } finally {
+    await close(d)
+  }
+})
+
+test('a merge the drag offers goes through when the other project was not used that day', async () => {
+  const d = await launch({}, twoProjects)
+  try {
+    await sized(d)
+    const w = d.window
+    await previousWeek(w)
+    await holdOver(w, w.locator('.week-session[data-date="2031-02-26"]', { hasText: 'Usage meter for billing' }), w.locator('.week-session[data-date="2031-02-25"]', { hasText: 'Pricing tiers component' }))
+    await expect(w.locator('.session-drag')).toContainText('Merge into Orchard site')
+    await w.mouse.up()
+    await expect(w.locator('.toast')).toContainText('Larkspur web is now part of Orchard site')
+    expect(takeErrors(d)).toEqual([])
+  } finally {
+    await close(d)
+  }
+})
+
+test('a day offers a merge with a session that came back to it', async () => {
+  const d = await launch({}, twoProjects)
+  try {
+    await sized(d, { width: 1280, height: 1000 })
+    const w = d.window
+    await previousWeek(w)
+    const block = w.locator('.week-session[data-date="2031-02-24"]', { hasText: 'Pricing tiers component' })
+    await block.focus()
+    await w.keyboard.press('ArrowRight')
+    await w.keyboard.press('Enter')
+    await expect(block).toHaveCount(0)
+    await w.locator('.week-day-head', { hasText: '24' }).click()
+    await expect(w.locator('[data-flight]')).toHaveCount(0)
+    const row = w.locator('.session', { hasText: 'Pricing tiers component' })
+    await expect(w.locator('.session', { hasText: 'Usage meter for billing' })).toBeVisible()
+    await expect(row).toHaveCount(0)
+    await w.getByRole('button', { name: 'Undo', exact: true }).click()
+    await expect(row).toBeVisible()
+    await holdOver(w, w.locator('.session', { hasText: 'Usage meter for billing' }), row)
+    await expect(w.locator('.session-drag')).toContainText('Merge into Orchard site')
+    await w.keyboard.press('Escape')
+    await w.mouse.up()
+  } finally {
+    await close(d)
+  }
+})
+
+test('scrolling a narrow week sideways during a drag keeps the session under the pointer', async () => {
+  const d = await launch()
+  try {
+    await sized(d, { width: 880, height: 640 })
+    const w = d.window
+    await previousWeek(w)
+    const block = w.locator('.week-session[data-date="2031-02-26"]', { hasText: 'Usage meter for billing' })
+    await block.hover()
+    const box = (await block.boundingBox())!
+    // Near the right edge of Thursday, which scrolling moves away from the pointer.
+    const thursday = (await w.locator('.week-day[data-date="2031-02-27"]').boundingBox())!
+    const x = thursday.x + thursday.width - 10
+    await w.mouse.down()
+    await w.mouse.move(x, box.y + box.height / 2, { steps: 5 })
+    await expect(w.locator('.session-drag')).toContainText('Thu 27')
+    await w.locator('.week-calendar').evaluate(el => { el.scrollLeft = el.scrollWidth })
+    await expect(w.locator('.session-drag')).toContainText('Fri 28')
+    const friday = (await w.locator('.week-day[data-date="2031-02-28"]').boundingBox())!
+    await expect.poll(async () => Math.abs((await w.locator('.session-drag').boundingBox())!.x - friday.x - 4) < 1).toBe(true)
+    await w.mouse.up()
+    await expect(w.locator('.week-session[data-adjusted]')).toHaveAttribute('data-date', '2031-02-28')
   } finally {
     await close(d)
   }
@@ -314,6 +389,45 @@ test('a deletion takes the corrections of what it removed and no others, and Und
     await w.getByRole('button', { name: 'Undo', exact: true }).click()
     await w.waitForTimeout(1000)
     expect(await stored(w)).toEqual([])
+  } finally {
+    await close(d)
+  }
+})
+
+test('a drag that ends after a deletion brings no deleted correction back', async () => {
+  const d = await launch()
+  try {
+    await sized(d)
+    const w = d.window
+    await previousWeek(w)
+    await nudge(w, 'Weekly standup and notes')
+    const [{ recorded }] = await stored(w) as [TimeCorrection]
+    const block = w.locator('.week-session[data-date="2031-02-26"]', { hasText: 'Usage meter for billing' })
+    await block.hover()
+    const box = (await block.boundingBox())!
+    await w.mouse.down()
+    await w.mouse.move(box.x + box.width / 2, box.y + box.height / 2 + 40, { steps: 4 })
+    await remove(w, { kind: 'range', from_wall_ms: recorded.start_ms, to_wall_ms: recorded.end_ms })
+    await expect.poll(() => stored(w)).toEqual([])
+    await w.mouse.up()
+    await expect(block).toHaveAttribute('data-adjusted', 'true')
+    expect((await stored(w)).map(t => t.recorded.start_ms)).toEqual([Number(await block.getAttribute('data-hour'))])
+  } finally {
+    await close(d)
+  }
+})
+
+test('a deletion while the reader restarts takes its corrections once the reader is back', async () => {
+  const d = await launch()
+  try {
+    await sized(d)
+    const w = d.window
+    await previousWeek(w)
+    await nudge(w, 'Weekly standup and notes')
+    const [{ recorded }] = await stored(w) as [TimeCorrection]
+    await d.app.evaluate(({ app }) => process.kill(app.getAppMetrics().find(p => [p.name, p.serviceName].includes('Daylens Reader'))!.pid, 'SIGKILL'))
+    await remove(w, { kind: 'range', from_wall_ms: recorded.start_ms, to_wall_ms: recorded.end_ms })
+    await expect.poll(() => stored(w)).toEqual([])
   } finally {
     await close(d)
   }

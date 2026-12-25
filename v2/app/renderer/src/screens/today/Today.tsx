@@ -85,7 +85,9 @@ export function Today({ nav, setNav, shell, rec, onAsk, onMark }: { nav: TodayNa
   }, [toast])
   const save = useCallback((s: SessionView, next: Interval) => {
     if (next.start_ms === s.start_ms && next.end_ms === s.end_ms) return
-    if (!write(replaceTime(times, s, next))) return
+    // Not this render's: a deletion during a drag has already taken its own.
+    const before = corrections()
+    if (!write(replaceTime(before, s, next))) return
     const id = identity(s)
     const from = document.querySelector<HTMLElement>(`.calendar-zoom [data-hour="${id}"]`)
     pending.current = { id, focus: from === document.activeElement }
@@ -93,8 +95,8 @@ export function Today({ nav, setNav, shell, rec, onAsk, onMark }: { nav: TodayNa
     if ((scope === 'day' && date !== destination) || (scope === 'week' && weekStart(date) !== weekStart(destination))) {
       setNav({ date: destination, scope, openHour: null })
     }
-    toast({ text: next === s.recorded ? 'Recorded time restored' : 'Session time changed', action: { label: 'Undo', run: () => { if (write(times)) void forgetDeleted().catch(() => {}) } } })
-  }, [date, scope, times, setNav, toast, write])
+    toast({ text: next === s.recorded ? 'Recorded time restored' : 'Session time changed', action: { label: 'Undo', run: () => { if (write(before)) void forgetDeleted().catch(() => {}) } } })
+  }, [date, scope, setNav, toast, write])
   const calendar = useMemo(() => ({ selected, select, save }), [selected, save])
   const notice = (
     <div className="today-notice">

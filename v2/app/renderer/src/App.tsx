@@ -120,11 +120,11 @@ function Shell() {
   )
 
   useEffect(() => {
-    // History can also be deleted before the window opens. A failed read is tried again at the next deletion or start.
+    // History can also be deleted before the window opens, or while the reader restarts. A failed read is tried again at the next deletion or start.
     const forget = () => void forgetDeleted().catch(() => {})
     forget()
     return bridge.onReader((e) => {
-      if (e.e === 'changed' && e.kinds.some((k) => k === 'deletion' || k === 'retention' || k === 'reset')) forget()
+      if (e.e === 'changed' && e.kinds.some((k) => k === 'deletion' || k === 'retention' || k === 'reset' || k === 'connected')) forget()
     })
   }, [])
 

@@ -45,7 +45,7 @@ export function month(r: Reader, month: string, times?: TimeCorrection[]): Month
         total_ms: d.total_ms,
         color: d.parts.find((p) => p.key === main)?.color ?? d.sessions[0]?.work[0]?.color ?? 0,
         pieces: dayPieces(d.sessions),
-        ...(d.sessions.some(s => s.ms !== null) && { workKeys: [...new Set(d.sessions.flatMap(s => s.work.map(w => w.key)))] }),
+        ...(d.sessions.length > 0 && { workKeys: [...new Set(d.sessions.flatMap(s => s.work.map(w => w.key)))] }),
         work: order.filter((c) => (timed.get(c) ?? 0) > 0).map((color) => ({ color, ms: timed.get(color)! })),
         apps: totals(d.spans, (x) => placeOf(x).id, length).map(([id, ms]) => ({ id, ms })),
       }
