@@ -1,0 +1,105 @@
+import { expect, test } from '@playwright/test'
+import Database from 'better-sqlite3'
+import path from 'node:path'
+import { DB_FILE } from '../capture/store.ts'
+import { close, launch, sized, takeErrors } from './daylens.ts'
+
+test('a session can move, stretch, undo and reverse a zoom in flight', async () => {
+  const d = await launch()
+  try {
+    await sized(d)
+    const w = d.window
+    const press = (name: string) => w.getByRole('button', { name, exact: true }).click()
+    await press('Week')
+    await press('Previous week')
+    const first = w.locator('.week-session', { hasText: 'Usage meter for billing' }).first()
+    await expect(first).toHaveAccessibleName(/10 AM – 11:40 AM/)
+    const id = await first.getAttribute('data-hour')
+    const block = w.locator(`.week-session[data-hour="${id}"]`)
+    const drag = async (part: 'move' | 'end', dx: number, dy: number) => {
+      const box = (await block.boundingBox())!
+      const x = box.x + box.width / 2
+      const y = box.y + (part === 'move' ? box.height / 2 : box.height - 3)
+      await w.mouse.move(x, y)
+      await w.mouse.down()
+      await w.mouse.move(x + dx, y + dy, { steps: 6 })
+      await w.mouse.up()
+    }
+    const column = w.locator('.week-day').nth(1)
+    const dx = (await column.boundingBox())!.x - (await w.locator('.week-day').first().boundingBox())!.x
+    await drag('move', dx, 124)
+    await expect(column.locator(`[data-hour="${id}"]`)).toHaveAccessibleName(/12 PM – 1:40 PM/)
+    await drag('end', 0, 31)
+    await expect(block).toHaveAccessibleName(/12 PM – 2:10 PM/)
+    await press('Undo')
+    await expect(block).toHaveAccessibleName(/12 PM – 1:40 PM/)
+    await press('Month')
+    await w.locator('.day-folder').first().waitFor()
+    await w.waitForTimeout(90)
+    await expect(w.locator('[data-flight]').first()).toBeVisible()
+    await w.keyboard.press('w')
+    await expect(block).toBeVisible()
+    await expect(w.locator('[data-flight]')).toHaveCount(0)
+    await block.click()
+    await press('Restore recorded time')
+    await expect(block).toHaveAccessibleName(/10 AM – 11:40 AM/)
+    await block.focus()
+    await w.keyboard.press('Alt+ArrowDown')
+    await expect(w.locator('.session-drag')).toContainText('10:05 AM')
+    await w.keyboard.press('Escape')
+    await expect(w.locator('.session-drag')).toHaveCount(0)
+    await w.keyboard.press('Shift+ArrowUp')
+    await w.keyboard.press('Enter')
+    await expect(block).toHaveAccessibleName(/10 AM – 11:35 AM/)
+    await w.emulateMedia({ reducedMotion: 'reduce' })
+    await w.keyboard.press('m')
+    await w.locator('.day-folder').first().waitFor()
+    await expect(w.locator('[data-flight]')).toHaveCount(0)
+    await w.keyboard.press('d')
+    await expect(w.locator(`.session[data-hour="${id}"]`)).toContainText('11:35 AM')
+    await w.reload()
+    await w.locator('.session').first().waitFor()
+    await press('Week')
+    await press('Previous week')
+    await expect(block).toHaveAccessibleName(/10 AM – 11:35 AM/)
+    expect(takeErrors(d)).toEqual([])
+  } finally {
+    await close(d)
+  }
+})
+
+test('holding over another project offers a merge, Escape cancels it and Undo separates the projects', async () => {
+  const d = await launch({}, world => {
+    const db = new Database(path.join(world.data, DB_FILE))
+    db.prepare("UPDATE intervals SET title = 'pricing-tiers.tsx — orchard-site' WHERE title = 'pricing-tiers.tsx — larkspur-web'").run()
+    db.close()
+  })
+  try {
+    await sized(d)
+    const w = d.window
+    await w.getByRole('button', { name: 'Week', exact: true }).click()
+    await w.getByRole('button', { name: 'Previous week' }).click()
+    const source = w.locator('.week-session', { hasText: 'Pricing tiers component' }).last()
+    const target = w.locator('.week-session', { hasText: 'Usage meter for billing' }).last()
+    const hold = async () => {
+      await source.hover()
+      await w.mouse.down()
+      const box = (await target.boundingBox())!
+      await w.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 8 })
+      await expect(w.locator('.session-drag')).toContainText('Merge into Larkspur web')
+    }
+    await hold()
+    await w.keyboard.press('Escape')
+    await w.mouse.up()
+    await expect(w.locator('.session-drag, .session-card')).toHaveCount(0)
+    await hold()
+    await w.mouse.up()
+    await expect(w.locator('.toast')).toContainText('Orchard site is now part of Larkspur web')
+    await w.getByRole('button', { name: 'Undo', exact: true }).click()
+    await source.click()
+    await expect(w.getByRole('dialog')).toContainText('Orchard site')
+    expect(takeErrors(d)).toEqual([])
+  } finally {
+    await close(d)
+  }
+})

@@ -155,6 +155,7 @@ export function DayFolder({ date, isToday, total, color, pieces, onDay, onSessio
       ref={root}
       className={`day-folder${isToday ? ' today' : ''}`}
       data-project={color}
+      data-date={date}
       data-open={s.open || undefined}
       data-lifted={lifted || undefined}
       onPointerEnter={(e) => e.pointerType !== 'touch' && enter()}
@@ -177,6 +178,9 @@ export function DayFolder({ date, isToday, total, color, pieces, onDay, onSessio
             }}
             type="button"
             className="df-card"
+            data-hour={p.recordedStart ?? p.start_ms}
+            data-date={date}
+            data-title={p.title}
             data-project={p.color}
             style={{ zIndex: s.raised === i ? 10 : i }}
             tabIndex={s.open ? 0 : -1}
@@ -185,7 +189,7 @@ export function DayFolder({ date, isToday, total, color, pieces, onDay, onSessio
             onPointerLeave={() => now.current.raised === i && raise(null)}
             onFocus={(e) => e.target.matches(':focus-visible') && raise(i)}
             onBlur={() => now.current.raised === i && raise(null)}
-            onClick={() => onSession(p.start_ms)}
+            onClick={() => onSession(p.recordedStart ?? p.start_ms)}
           >
             <Fade className="df-card-title">{p.title}</Fade>
             <span className="df-card-meta">{p.ms > 0 ? `${clock(p.start_ms)} · ${duration(p.ms)}` : clock(p.start_ms)}</span>

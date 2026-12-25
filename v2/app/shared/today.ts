@@ -1,6 +1,6 @@
 // Today's reads: an open hour, what Search calls Recent, the week and the month.
 import type { Place } from './apps.ts'
-import type { Work } from './sessions.ts'
+import type { TimeCorrection, Work } from './sessions.ts'
 import type { Source } from './types.ts'
 
 export interface HourDetail {
@@ -48,6 +48,7 @@ export interface WeekView {
 // One piece of a day's work in the month: the sessions with one title and their time that day, opening at the first of them.
 // A colour is a project's number, 0 when what it was for has none.
 export interface DayPiece {
+  recordedStart?: number
   title: string
   ms: number
   start_ms: number
@@ -55,6 +56,7 @@ export interface DayPiece {
 }
 
 export interface MonthDay {
+  workKeys?: string[]
   date: string
   total_ms: number
   // The colour of what most of the day went to.
@@ -88,7 +90,7 @@ export interface MonthApp {
   places: { name: string; ms: number }[]
 }
 
-export type TodayQuery = { q: 'hour'; start_ms: number } | { q: 'left_off' } | { q: 'week'; start: string } | { q: 'month'; month: string } | { q: 'month_app'; month: string; id: string }
+export type TodayQuery = { q: 'hour'; start_ms: number } | { q: 'left_off' } | { q: 'week'; start: string } | { q: 'month'; month: string; times?: TimeCorrection[] } | { q: 'month_app'; month: string; id: string }
 
 export interface TodayResults {
   hour: HourDetail

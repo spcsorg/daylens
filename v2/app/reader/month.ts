@@ -1,10 +1,10 @@
 // The month: a folder for each day, and where the time went, by site and app.
 import { OTHER_PAGES } from '../shared/sites.ts'
-import type { SessionView } from '../shared/sessions.ts'
+import type { SessionView, TimeCorrection } from '../shared/sessions.ts'
 import type { DayPiece, MonthApp, MonthView } from '../shared/today.ts'
 import { length, placesOf, placing, totals } from './places.ts'
 import { dateOf, startOf, type Reader, type Span } from './queries.ts'
-import { label, timedDays } from './sessions.ts'
+import { applyTimes, label, timedDays } from './sessions.ts'
 
 /** A day's three longest pieces of work: its sessions gathered by title, each opening at its first. */
 function dayPieces(sessions: readonly SessionView[]): DayPiece[] {
@@ -12,7 +12,7 @@ function dayPieces(sessions: readonly SessionView[]): DayPiece[] {
   for (const s of sessions) {
     const p = byTitle.get(s.title)
     if (p) p.ms += s.ms ?? 0
-    else byTitle.set(s.title, { title: s.title, ms: s.ms ?? 0, start_ms: s.start_ms, color: s.work[0]?.color ?? 0 })
+    else byTitle.set(s.title, { title: s.title, ms: s.ms ?? 0, start_ms: s.start_ms, ...(s.recorded && { recordedStart: s.recorded.start_ms }), color: s.work[0]?.color ?? 0 })
   }
   return [...byTitle.values()].sort((a, b) => b.ms - a.ms).slice(0, 3)
 }
@@ -22,10 +22,11 @@ const bounds = (month: string): { first: string; count: number } => {
   return { first: `${month}-01`, count: new Date(y, m, 0).getDate() }
 }
 
-export function month(r: Reader, month: string): MonthView {
+export function month(r: Reader, month: string, times?: TimeCorrection[]): MonthView {
   const { first, count } = bounds(month)
   const placeOf = placing()
   const { days, work } = timedDays(r, first, count)
+  applyTimes(r, days, times)
   const spans = days.flatMap((d) => d.spans)
   // The colour of what a place was mostly for.
   const colors = new Map<string, number>()
@@ -44,6 +45,7 @@ export function month(r: Reader, month: string): MonthView {
         total_ms: d.total_ms,
         color: d.parts.find((p) => p.key === main)?.color ?? d.sessions[0]?.work[0]?.color ?? 0,
         pieces: dayPieces(d.sessions),
+        ...(d.sessions.some(s => s.ms !== null) && { workKeys: [...new Set(d.sessions.flatMap(s => s.work.map(w => w.key)))] }),
         work: order.filter((c) => (timed.get(c) ?? 0) > 0).map((color) => ({ color, ms: timed.get(color)! })),
         apps: totals(d.spans, (x) => placeOf(x).id, length).map(([id, ms]) => ({ id, ms })),
       }

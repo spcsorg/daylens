@@ -1,7 +1,8 @@
 // A day: its length, a ribbon of when each session ran, and the sessions.
 import { memo, useCallback, useLayoutEffect, useRef, type CSSProperties } from 'react'
 import type { DaySessions, SessionView } from '../../../../shared/sessions.ts'
-import { useQuery } from '../../lib/api.ts'
+import { identity } from './calendarTime.ts'
+import { useSessionGesture } from './SessionGesture.tsx'
 import { duration, longDay, parseKey } from '../../lib/format.ts'
 import { Clamp } from '../../ui/Clamp.tsx'
 import { hourName, hourOf, hoursShown } from './hoursShown.ts'
@@ -10,37 +11,32 @@ import { PlaceIcon, SessionCard, when } from './SessionCard.tsx'
 import type { TodayNav } from './Today.tsx'
 import type { ReactNode } from 'react'
 
-export function SessionDay({ nav, setNav, onAsk, onMark, notice }: { nav: TodayNav; setNav: (n: TodayNav) => void; onAsk: (question: string) => void; onMark: (name: string) => void; notice: ReactNode }) {
-  const { data } = useQuery({ q: 'sessions', date: nav.date }, { live: true })
+export function SessionDay({ day, nav, setNav, onAsk, onMark, notice }: { day: DaySessions; nav: TodayNav; setNav: (n: TodayNav) => void; onAsk: (question: string) => void; onMark: (name: string) => void; notice: ReactNode }) {
   const list = useRef<HTMLDivElement>(null)
-  const day = data?.date === nav.date ? data : null
-  const open = day && nav.openHour !== null ? sessionAt(day.sessions, nav.openHour) : null
+  const open = nav.openHour !== null ? day.sessions.find(s => identity(s) === nav.openHour) ?? sessionAt(day.sessions, nav.openHour) : null
+  const openId = open && identity(open)
   const row = (start: number | undefined) => list.current?.querySelector<HTMLElement>(`.session[data-hour="${start}"]`) ?? null
-  const from = useCallback(() => row(open?.start_ms), [open?.start_ms])
+  const from = useCallback(() => row(openId ?? undefined), [openId])
   useLayoutEffect(() => {
-    if (day) onMark('day_painted')
+    onMark('day_painted')
   }, [day, onMark])
   useLayoutEffect(() => {
-    if (open) row(open.start_ms)?.scrollIntoView({ block: 'nearest' })
-  }, [open?.start_ms, nav.jump])
-  const toggle = useCallback((s: SessionView) => setNav({ ...nav, openHour: s.start_ms }), [nav, setNav])
+    if (open) row(identity(open))?.scrollIntoView({ block: 'nearest' })
+  }, [openId, nav.jump])
+  const toggle = useCallback((s: SessionView) => setNav({ ...nav, openHour: identity(s) }), [nav, setNav])
   return (
     <div className="scroll">
       <div className="session-day" ref={list}>
         <header>
-          <h1 className="title grow">{longDay(nav.date)}</h1>
-          {day && day.total_ms > 0 && <span className="session-total">{duration(day.total_ms)}</span>}
+          <h1 className="title grow">{longDay(day.date)}</h1>
+          {day.total_ms > 0 && <span className="session-total" title="Time recorded on this day">{duration(day.total_ms)}</span>}
         </header>
         {notice}
-        {day && (
-          <>
-            <Ribbon day={day} onOpen={toggle} />
-            {day.sessions.map((s) => (
-              <SessionRow key={s.start_ms} s={s} onOpen={toggle} />
-            ))}
-            {day.sessions.length === 0 && <p className="session-none">{day.date === day.today ? 'Nothing recorded yet' : 'Nothing recorded'}</p>}
-          </>
-        )}
+        <Ribbon day={day} onOpen={toggle} />
+        {day.sessions.map((s) => (
+          <SessionRow key={identity(s)} s={s} all={day.sessions} onOpen={toggle} />
+        ))}
+        {day.sessions.length === 0 && <p className="session-none">{day.total_ms > 0 ? 'No sessions on this day' : day.date === day.today ? 'Nothing recorded yet' : 'Nothing recorded'}</p>}
       </div>
       {open && <SessionCard key={nav.openHour} s={open} from={from} onClose={() => setNav({ ...nav, openHour: null })} onAsk={onAsk} onMark={onMark} />}
     </div>
@@ -48,9 +44,10 @@ export function SessionDay({ nav, setNav, onAsk, onMark, notice }: { nav: TodayN
 }
 
 /** Every update brings the whole day again, and drawing a row measures its words, so one that says the same is left alone. */
-const SessionRow = memo(function SessionRow({ s, onOpen }: { s: SessionView; onOpen: (s: SessionView) => void }) {
+const SessionRow = memo(function SessionRow({ s, all, onOpen }: { s: SessionView; all: SessionView[]; onOpen: (s: SessionView) => void }) {
+  const gesture = useSessionGesture(s, all)
   return (
-    <button type="button" className="session" data-hour={s.start_ms} data-current={s.current || undefined} data-untimed={s.ms === null || undefined} data-project={s.work[0]?.color ?? 0} onClick={() => onOpen(s)}>
+    <button type="button" className="session" {...gesture.props} data-title={s.title} data-current={s.current || undefined} data-untimed={s.ms === null || undefined} data-project={s.work[0]?.color ?? 0} onClick={() => onOpen(s)}>
       <PlaceIcon place={s.places[0]} size={36} />
       <span className="session-text">
         <span className="session-line">
@@ -76,6 +73,8 @@ const SessionRow = memo(function SessionRow({ s, onOpen }: { s: SessionView; onO
         </span>
         {s.summary && <Clamp className="session-summary">{s.summary}</Clamp>}
       </span>
+      {gesture.handles}
+      {gesture.preview}
     </button>
   )
 }, (a, b) => a.onOpen === b.onOpen && JSON.stringify(a.s) === JSON.stringify(b.s))
@@ -91,7 +90,7 @@ function Ribbon({ day, onOpen }: { day: DaySessions; onOpen: (s: SessionView) =>
       <div className="ribbon-track">
         {day.sessions.map((s) => (
           <span
-            key={s.start_ms}
+            key={identity(s)}
             data-untimed={s.ms === null || undefined}
             data-project={s.work[0]?.color ?? 0}
             style={{ left: at(hourOf(s.start_ms, start)), right: `calc(100% - ${at(hourOf(s.end_ms, start))})` } as CSSProperties}
