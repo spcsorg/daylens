@@ -1,5 +1,27 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import path from 'node:path'
+import { setTimeout as wait } from 'node:timers/promises'
+
+const running = new Set<ChildProcess>()
+
+/** Remembers a command until it has ended: it leads a process group of its own, so it would outlive Daylens. */
+export function track<T extends ChildProcess>(child: T): T {
+  if (child.pid) {
+    running.add(child)
+    child.once('close', () => running.delete(child))
+  }
+  return child
+}
+
+/** Stops every command this process started and waits until they are gone, for a second at most so quitting never hangs. */
+export async function stopClis(): Promise<void> {
+  const late = Date.now() + 1000
+  while (running.size && Date.now() < late) {
+    const gone = [...running].map((child) => new Promise((resolve) => child.once('close', resolve)))
+    for (const child of running) stopCli(child)
+    await Promise.race([Promise.all(gone), wait(late - Date.now())])
+  }
+}
 
 export function stopCli(child: ChildProcess): void {
   if (!child.pid) return

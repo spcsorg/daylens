@@ -33,6 +33,7 @@ import { Storage } from '../storage/index.ts'
 import { anthropicApi, subscriptionWriter, textWriter, unreadKeyWriter } from '../engine/backends.ts'
 import { HOUR_MODEL, HourWriting } from '../engine/hourWriter.ts'
 import { claudeClient } from '../retrieval/claudeCli.ts'
+import { stopClis } from '../retrieval/cliProcess.ts'
 import type { MessagePortMain } from 'electron'
 import { CODEX_MODEL } from '../retrieval/codex.ts'
 import { codexClient } from '../retrieval/codexPort.ts'
@@ -196,6 +197,7 @@ async function shutdown(signal: string): Promise<void> {
   await agents?.stop()
   await history?.stop()
   hours.stop()
+  await stopClis()
   storage.stop()
   store.close()
   process.exit(0)

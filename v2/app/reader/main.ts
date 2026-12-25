@@ -6,6 +6,7 @@ import { existsSync } from 'node:fs'
 import path from 'node:path'
 import type { MessagePortMain } from 'electron'
 import { DB_FILE } from '../../capture/store.ts'
+import { stopClis } from '../../retrieval/cliProcess.ts'
 import { openReadOnly, Reader as RetrievalReader } from '../../retrieval/reader.ts'
 import { ChangeWatcher } from '../../storage/changes.ts'
 import { SyncQueue } from '../main/syncQueue.ts'
@@ -25,7 +26,7 @@ import { ReaderSync, type SyncRequest } from './sync.ts'
 import { today } from './today.ts'
 
 type Init = { type: 'init'; dataDir: string; analytics?: Project }
-type Parent = Init | { type: 'activity' } | { type: 'port' } | { type: 'ai'; revision: number; key: string | null; unread?: boolean; off: boolean; claude?: string } | SyncRequest
+type Parent = Init | { type: 'quit' } | { type: 'activity' } | { type: 'port' } | { type: 'ai'; revision: number; key: string | null; unread?: boolean; off: boolean; claude?: string } | SyncRequest
 
 let track = productEvents('desktop')
 let reader: Reader | null = null
@@ -129,7 +130,8 @@ process.parentPort.on('message', (e: { data: Parent; ports: MessagePortMain[] })
   if (msg.type === 'init') {
     track = productEvents('desktop', msg.analytics)
     open(msg.dataDir)
-  } else if (msg.type === 'activity') broadcast({ e: 'activity' })
+  } else if (msg.type === 'quit') void stopClis().then(() => process.exit())
+  else if (msg.type === 'activity') broadcast({ e: 'activity' })
   else if (msg.type === 'port') for (const p of e.ports) attach(p)
   else if (msg.type === 'ai') {
     aiOff = msg.off
