@@ -105,7 +105,7 @@
   color: var(--text-3);
 }
 
-.session {
+.session, .flight-day {
   position: relative;
   display: flex;
   align-items: flex-start;
@@ -438,19 +438,61 @@
   z-index: 5;
 }
 
-[data-flight], .flight-shape, .drag-fill {
+[data-flight], .drag-fill {
   position: absolute;
   top: 0;
   left: 0;
   transform-origin: 0 0;
 }
 
-[data-flight] {
-  width: 140px;
-  height: 80px;
+.calendar-flights :is(.flight-day, .flight-week) {
+  position: absolute;
+  inset: 0 auto auto 0;
+  pointer-events: none;
+  transition: none;
 }
 
-.flight-shape, .drag-fill {
+.calendar-flights :is(.session-title, .session-when, .app-icon, .week-session-title, .week-session-ms) {
+  transform-origin: 0 0;
+}
+
+.calendar-flights .app-icon > img {
+  display: block;
+  object-fit: contain;
+  border-radius: inherit;
+}
+
+.flight-ink {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: inherit;
+  align-items: inherit;
+  justify-content: inherit;
+  gap: inherit;
+  padding: inherit;
+  transform-origin: 10px 0;
+}
+
+[data-flight]:has(.flight-day + .flight-week) {
+  background: var(--project-fill);
+}
+
+.flight-day:has(+ .flight-week), .flight-day + .flight-week {
+  background: transparent;
+  box-shadow: none;
+  overflow: visible;
+}
+
+.flight-edge {
+  position: absolute;
+  inset: 5px auto 5px 4px;
+  width: 3px;
+  border-radius: 4px;
+  background: var(--project);
+}
+
+.drag-fill {
   width: 140px;
   height: 80px;
   border-radius: 9px;
@@ -458,7 +500,7 @@
   box-shadow: inset 3px 0 var(--project), inset 0 0 0 1px var(--project-ring);
 }
 
-[data-flight] > span, .session-drag strong {
+.session-drag strong {
   position: absolute;
   left: 12px;
   top: 6px;
@@ -643,7 +685,7 @@
   border-left-color: transparent;
 }
 
-.week-session {
+.week-session, .flight-week {
   position: absolute;
   display: flex;
   flex-direction: column;
@@ -656,7 +698,7 @@
   transition: box-shadow var(--quick) var(--ease);
 }
 
-.week-session:not([data-size='bar'])::before {
+:is(.week-session, .flight-week:only-child):not([data-size='bar'])::before {
   content: '';
   position: absolute;
   inset: 5px auto 5px 4px;
@@ -716,18 +758,18 @@
   color: var(--text-2);
 }
 
-.week-session:is([data-size='line'], [data-size='bar']) {
+:is(.week-session, .flight-week):is([data-size='line'], [data-size='bar']) {
   padding: 0 6px 0 12px;
   justify-content: center;
   border-radius: 5px;
 }
 
-.week-session[data-size='line'] .week-session-title {
+:is(.week-session, .flight-week)[data-size='line'] .week-session-title {
   font: var(--tag);
   font-weight: 400;
 }
 
-.week-session[data-size='bar'] {
+:is(.week-session, .flight-week)[data-size='bar'] {
   padding: 0;
   border-radius: 3px;
   background: var(--project);

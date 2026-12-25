@@ -141,6 +141,7 @@ for (const size of [fixtures.window, { width: 1440, height: 640 }])
       const cards = monday.locator('.df-card')
       await expect(monday.locator('.df-card[tabindex="0"]')).toHaveCount(3)
       await expect(monday).toHaveCSS('z-index', '2')
+      await d.window.clock.runFor(650)
       const poses = await cards.evaluateAll((els) => els.map((el) => {
         const m = new DOMMatrix(getComputedStyle(el).transform)
         const unit = el.parentElement!.getBoundingClientRect().width / 367

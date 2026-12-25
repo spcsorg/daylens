@@ -4,6 +4,58 @@ import path from 'node:path'
 import { DB_FILE } from '../capture/store.ts'
 import { close, launch, sized, takeErrors } from './daylens.ts'
 
+test('zoom keeps the session readable and fades a date outside the month in place', async () => {
+  const d = await launch()
+  try {
+    await sized(d, { width: 1280, height: 800 })
+    const w = d.window
+    await w.getByRole('button', { name: 'Week', exact: true }).click()
+    await w.getByRole('button', { name: 'Previous week' }).click()
+    await expect(w.locator('[data-flight]')).toHaveCount(0)
+    const session = w.locator('.week-session', { hasText: 'Usage meter for billing' }).first()
+    const saturday = w.locator('.week-session[data-date="2031-03-01"]').first()
+    const id = await session.getAttribute('data-hour')
+    const outside = await saturday.getAttribute('data-hour')
+    const left = (await saturday.boundingBox())!.x
+    const zoom = async (key: string, time: number) => {
+      await w.evaluate(time => {
+        const observer = new MutationObserver(() => {
+          if (!document.querySelector('[data-flight]')) return
+          observer.disconnect()
+          for (const a of document.querySelector('.calendar-zoom')!.getAnimations({ subtree: true })) {
+            a.pause()
+            a.currentTime = time
+          }
+        })
+        observer.observe(document.querySelector('.calendar-flights')!, { childList: true })
+      }, time)
+      await w.keyboard.press(key)
+      await w.locator(`[data-flight="${id}"]`).waitFor()
+    }
+    const finish = async () => {
+      await w.evaluate(() => document.querySelector('.calendar-zoom')!.getAnimations({ subtree: true }).forEach(a => a.finish()))
+      await expect(w.locator('[data-flight]')).toHaveCount(0)
+    }
+    const moving = w.locator(`[data-flight="${id}"]`)
+    await zoom('m', 80)
+    await expect(moving).toContainText('10 AM – 11:40 AM')
+    await expect(moving.locator('.app-icon').first()).toBeVisible()
+    expect((await w.locator(`[data-flight="${outside}"]`).boundingBox())!.x).toBeCloseTo(left, 0)
+    await finish()
+    await zoom('w', 350)
+    await expect(moving).toContainText('Usage meter for billing')
+    await expect(session).toHaveCSS('opacity', '0')
+    await finish()
+    await zoom('d', 155)
+    await expect(moving.locator('.app-icon').first()).toBeVisible()
+    await expect(moving).toContainText('Usage meter for billing')
+    await finish()
+    expect(takeErrors(d)).toEqual([])
+  } finally {
+    await close(d)
+  }
+})
+
 test('a session can move, stretch, undo and reverse a zoom in flight', async () => {
   const d = await launch()
   try {

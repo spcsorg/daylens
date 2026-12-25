@@ -1,46 +1,164 @@
 import { Component, createRef, type ReactNode } from 'react'
 import type { Scope } from './Today.tsx'
 
-type Card = { rect: DOMRect; date: string; project: string; title: string; element: HTMLElement }
-type Scene = { cards: Map<string, Card>; pockets: Map<string, DOMRect> }
+type Card = { rect: DOMRect; date: string; element: HTMLElement; parts: Map<string, DOMRect> }
+type Scene = { cards: Map<string, Card>; pockets: Map<string, DOMRect>; grid?: { element: HTMLElement; rect: DOMRect; opacity: number } }
 type Props = { scope: Scope; children: ReactNode }
 const curve = 'cubic-bezier(.23,.76,.18,1)'
+const fold = 'cubic-bezier(.32,.04,.2,1)'
+const weekTitle = '.week-session-title'
+const weekTime = '.week-session-ms'
+const dayTitle = '.session-title'
+const dayTime = '.session-when'
+const icon = '.app-icon'
 
-function scene(root: HTMLElement): Scene {
+function scene(root: HTMLElement, dayWeek: boolean): Scene {
   const cards = new Map<string, Card>()
   const pockets = new Map<string, DOMRect>()
-  for (const el of root.querySelectorAll<HTMLElement>('.day-folder')) pockets.set(el.dataset.date!, el.getBoundingClientRect())
-  for (const el of root.querySelectorAll<HTMLElement>('[data-hour], [data-flight]')) {
-    const rect = (el.querySelector('.flight-shape') ?? el).getBoundingClientRect()
-    const { date, project, hour, flight } = el.dataset
-    cards.set(flight ?? hour!, { rect, date: date!, project: project!, title: el.dataset.title ?? '', element: el })
+  const grid = root.querySelector<HTMLElement>('.month-page .month-frame')
+  if (grid) {
+    for (const el of grid.querySelectorAll<HTMLElement>('.day-folder')) pockets.set(el.dataset.date!, el.getBoundingClientRect())
+    return { cards, pockets, grid: { element: grid, rect: grid.getBoundingClientRect(), opacity: Number(getComputedStyle(grid).opacity) } }
+  }
+  for (const el of root.querySelectorAll<HTMLElement>('.week-session, .session')) {
+    const rect = el.getBoundingClientRect()
+    const parts = new Map<string, DOMRect>()
+    if (dayWeek) {
+      for (const selector of [icon, dayTitle, dayTime, weekTitle, weekTime]) {
+        const box = el.querySelector(selector)?.getBoundingClientRect()
+        if (box) parts.set(selector, new DOMRect(box.x - rect.x, box.y - rect.y, box.width, box.height))
+      }
+    }
+    cards.set(el.dataset.hour!, { rect, date: el.dataset.date!, element: el, parts })
   }
   return { cards, pockets }
 }
 
-function pocket(box: DOMRect) {
-  return new DOMRect(box.left + box.width * .08, box.top + box.height * .2, box.width * .84, box.height * .54)
+function slots(folders: Map<string, DOMRect>, cards: Map<string, Card>) {
+  const days = new Map<string, Card[]>()
+  const positions = new Map<Card, DOMRect>()
+  for (const card of cards.values()) {
+    if (!folders.has(card.date)) continue
+    const day = days.get(card.date) ?? []
+    day.push(card)
+    days.set(card.date, day)
+  }
+  for (const [date, day] of days) {
+    const box = folders.get(date)!
+    const step = box.height * .6 / day.length
+    day.forEach((card, i) => {
+      const w = Math.min(card.rect.width, box.width * .84)
+      const h = Math.min(card.rect.height, Math.max(1, step - 1))
+      positions.set(card, new DOMRect(box.left + (box.width - w) / 2, box.top + box.height * .16 + i * step, w, h))
+    })
+  }
+  return positions
+}
+
+function face(card: Card) {
+  const copy = card.element.cloneNode(true) as HTMLElement
+  copy.className = card.element.matches('.session') ? 'flight-day' : 'flight-week'
+  copy.removeAttribute('data-hour')
+  copy.removeAttribute('style')
+  copy.style.width = `${card.rect.width}px`
+  copy.style.height = `${card.rect.height}px`
+  for (const img of copy.querySelectorAll<HTMLImageElement>('img.app-icon')) {
+    const tile = document.createElement('span')
+    tile.className = 'app-icon'
+    tile.style.width = `${img.width}px`
+    tile.style.height = `${img.height}px`
+    tile.style.fontSize = `${Math.round(img.width * .56)}px`
+    img.replaceWith(tile)
+    img.className = ''
+    tile.append(img)
+    img.onerror = () => {
+      tile.classList.add('blank')
+      tile.textContent = img.dataset.monogram ?? ''
+    }
+  }
+  return copy
 }
 
 export class CalendarZoom extends Component<Props, {}, Scene | null> {
   root = createRef<HTMLDivElement>()
   layer = createRef<HTMLDivElement>()
   animations: Animation[] = []
+  flying = new Map<string, () => { rect: DOMRect; opacity: number }>()
 
   getSnapshotBeforeUpdate(prev: Props) {
-    return prev.scope !== this.props.scope ? scene(this.root.current!) : null
+    if (prev.scope === this.props.scope) return null
+    return scene(this.root.current!, prev.scope !== 'month' && this.props.scope !== 'month')
   }
 
   clear() {
     for (const animation of this.animations) animation.cancel()
     this.animations = []
+    this.flying.clear()
     this.layer.current?.replaceChildren()
   }
 
   componentWillUnmount() { this.clear() }
 
+  morph(el: HTMLElement, week: Card, day: Card, toDay: boolean, duration: number) {
+    const small = face(week)
+    const large = face(day)
+    el.append(large, small)
+    const play = (target: Element, frames: Keyframe[]) => {
+      this.animations.push(target.animate(frames, { duration, easing: curve, fill: 'both' }))
+    }
+    const fade = (target: Element, show: boolean, start = .38, end = 1) => {
+      const frames = [{ opacity: 0 }, { opacity: 0, offset: start }, { opacity: 1, offset: end }, { opacity: 1 }]
+      play(target, show === toDay ? frames : frames.reverse().map(f => f.offset === undefined ? f : { ...f, offset: 1 - f.offset }))
+    }
+    const place = (a: DOMRect, b: DOMRect, ratio: number, dayPart: boolean) => {
+      const delta = `translate(${b.x - a.x}px, ${b.y - a.y}px) scale(${ratio})`
+      const transform = toDay === dayPart ? [delta, 'none'] : ['none', delta]
+      return transform.map(transform => ({ transform }))
+    }
+    const primary = large.querySelector(icon)
+    const start = week.parts.get(icon)
+    const end = day.parts.get(icon)
+    if (primary && start && end) {
+      small.querySelector<HTMLElement>(icon)!.style.visibility = 'hidden'
+      play(primary, place(end, start, start.width / end.width, true))
+    } else if (primary) fade(primary, true)
+    for (const [w, d] of [[weekTitle, dayTitle], [weekTime, dayTime]] as const) {
+      const a = week.parts.get(w)
+      const b = day.parts.get(d)
+      const full = large.querySelector(d)!
+      if (!a || !b) {
+        fade(full, true)
+        continue
+      }
+      const compact = small.querySelector(w)!
+      const scale = w === weekTitle ? 15 / 13 : 13 / 11.5
+      const handoff = toDay ? .29 : .71
+      for (const [part, frames] of [
+        [compact, place(a, b, scale, false)],
+        [full, place(b, a, 1 / scale, true)],
+      ] as const) {
+        play(part, frames)
+        const enters = (part === full) === toDay
+        play(part, [{ opacity: enters ? 0 : 1 }, { opacity: enters ? 0 : 1, offset: handoff }, { opacity: enters ? 1 : 0, offset: handoff }, { opacity: enters ? 1 : 0 }])
+      }
+    }
+    for (const item of large.querySelectorAll('.session-project, .session-places')) {
+      const dx = week.rect.width - day.rect.width
+      const frames = [{ transform: `translateX(${dx}px)` }, { transform: 'none' }]
+      play(item, toDay ? frames : frames.reverse())
+      fade(item, true, .65)
+    }
+    for (const item of large.querySelectorAll('.session-summary, .session-now')) fade(item, true, .55)
+    for (const item of small.querySelectorAll('.week-meta')) fade(item, false, .66)
+    const edge = document.createElement('div')
+    edge.className = 'flight-edge'
+    el.append(edge)
+    fade(edge, false)
+  }
+
   componentDidUpdate(prev: Props, _: unknown, before: Scene | null) {
     if (!before) return
+    const interrupted = new Map([...this.flying].map(([key, read]) => [key, read()]))
     this.clear()
     const root = this.root.current!
     const layer = this.layer.current!
@@ -51,51 +169,74 @@ export class CalendarZoom extends Component<Props, {}, Scene | null> {
       fade(root, 120)
       return
     }
-    const after = scene(root)
+    const dayWeek = !month && prev.scope !== 'month'
+    const after = scene(root, dayWeek)
     const bounds = root.getBoundingClientRect()
     const visible = (r: DOMRect) => r.bottom >= bounds.top && r.top < bounds.bottom
     const ids = new Set([...before.cards.keys(), ...after.cards.keys()])
+    const pockets = slots(month ? after.pockets : before.pockets, month ? before.cards : after.cards)
+    const matches: HTMLElement[] = []
     for (const id of ids) {
       const a = before.cards.get(id)
       const b = after.cards.get(id)
       const card = b ?? a!
-      const src = before.pockets.get(card.date)
-      const dst = after.pockets.get(card.date)
-      if ((!a && !src && month) || (!b && !dst && prev.scope === 'month')) continue
-      const first = a?.rect ?? (src ? pocket(src) : null)
-      const last = b?.rect ?? (dst ? pocket(dst) : null)
-      if ((!first || !visible(first)) && (!last || !visible(last))) continue
-      const focus = this.props.scope === 'day' ? after : before
-      const side = card.date < (focus.cards.values().next().value?.date ?? card.date) ? -1 : 1
-      const outside = (r: DOMRect) => new DOMRect(r.left + side * Math.min(240, bounds.width * .28), r.top, r.width, r.height)
-      const from = first ?? outside(last!)
-      const to = last ?? outside(first!)
+      const folded = pockets.get(card)
+      const previous = interrupted.get(id)
+      const from = previous?.rect ?? a?.rect ?? folded ?? card.rect
+      const to = b?.rect ?? folded ?? card.rect
+      if (!visible(from) && !visible(to)) continue
       const el = document.createElement('div')
-      Object.assign(el.dataset, { flight: id, date: card.date, project: card.project, title: card.title })
-      const shape = document.createElement('div')
-      shape.className = 'flight-shape'
-      const width = Math.sqrt(from.width * to.width)
-      const height = Math.sqrt(from.height * to.height)
-      shape.style.width = `${width}px`
-      shape.style.height = `${height}px`
-      const title = document.createElement('span')
-      title.textContent = card.title
-      title.style.width = `${Math.max(0, Math.min(from.width, to.width) - 22)}px`
-      el.append(shape, title)
-      layer.append(el)
+      Object.assign(el.dataset, { flight: id, date: card.date, project: card.element.dataset.project })
+      const width = Math.max(from.width, to.width)
+      const height = Math.max(from.height, to.height)
+      el.style.width = `${width}px`
+      el.style.height = `${height}px`
+      const options = { duration, easing: folded ? fold : curve, fill: 'both' as const }
+      if (a && b) {
+        const toDay = this.props.scope === 'day'
+        this.morph(el, toDay ? a : b, toDay ? b : a, toDay, duration)
+        matches.push(el)
+      } else {
+        const copy = face(card)
+        if (folded) {
+          const ink = document.createElement('span')
+          ink.className = 'flight-ink'
+          ink.append(...copy.childNodes)
+          copy.append(ink)
+          const scale = (r: DOMRect) => `scale(${Math.min(1, r.height / card.rect.height, r.width / card.rect.width)})`
+          this.animations.push(ink.animate({ transform: [scale(from), scale(to)] }, options))
+        }
+        el.append(copy)
+        layer.append(el)
+      }
       const translate = (r: DOMRect) => `translate3d(${r.left - bounds.left}px,${r.top - bounds.top}px,0)`
-      const scale = (r: DOMRect) => `scale(${r.width / width},${r.height / height})`
-      const options = { duration, easing: curve, fill: 'both' as const }
-      this.animations.push(
-        el.animate({ transform: [translate(from), translate(to)] }, options),
-        shape.animate({ transform: [scale(from), scale(to)] }, options),
-        el.animate({ opacity: [first ? 1 : 0, last ? 1 : 0, 0], offset: [0, last ? .56 : .44, month ? .88 : 1] }, { duration, fill: 'both' }),
-      )
-      if (Math.min(from.height, to.height) < 26) title.hidden = true
-      else if (month || prev.scope === 'month') this.animations.push(title.animate({ opacity: month ? [1, 0, 0] : [0, 0, 1], offset: [0, .25, .52] }, { duration }))
-      if (b && !month) this.animations.push(b.element.animate({ opacity: [0, 0, 1], offset: [0, .45, .91] }, { duration }))
+      const clip = (r: DOMRect) => `inset(0 ${width - r.width}px ${height - r.height}px 0 round 9px)`
+      const move = el.animate({ transform: [translate(from), translate(to)] }, options)
+      this.animations.push(move)
+      this.flying.set(id, () => {
+        const p = move.effect?.getComputedTiming().progress ?? 1
+        const mix = (x: number, y: number) => x + (y - x) * p
+        const rect = new DOMRect(mix(from.x, to.x), mix(from.y, to.y), mix(from.width, to.width), mix(from.height, to.height))
+        return { rect, opacity: Number(getComputedStyle(el).opacity) }
+      })
+      if (from.width !== to.width || from.height !== to.height) this.animations.push(el.animate({ clipPath: [clip(from), clip(to)] }, options))
+      if (!a || !b) {
+        const start = previous?.opacity ?? (b ? 0 : 1)
+        const offset = b ? [0, .55, 1] : folded ? [0, .17, .77, 1] : [0, .3, 1]
+        this.animations.push(el.animate({ opacity: b ? [start, 1, 1] : folded ? [start, start, 0, 0] : [start, 0, 0], offset }, { duration, fill: 'both' }))
+      }
+      if (b) this.animations.push(b.element.animate({ opacity: [0, 0] }, options))
     }
-    for (const el of root.querySelectorAll('.month-frame, .header, .week-day-head, .ribbon, .session-day > header, .time-by-app')) fade(el, month ? 330 : 210)
+    layer.append(...matches)
+    for (const el of root.querySelectorAll('.month-page .month-frame, .header, .week-day-head, .ribbon, .session-day > header, .time-by-app')) fade(el, month ? 330 : 210)
+    if (before.grid) {
+      const { element, rect, opacity } = before.grid
+      const grid = element.cloneNode(true) as HTMLElement
+      grid.querySelector<HTMLElement>('.month-head')!.style.visibility = 'hidden'
+      Object.assign(grid.style, { position: 'absolute', top: `${rect.y - bounds.y}px`, left: `${rect.x - bounds.x}px`, width: `${rect.width}px` })
+      layer.prepend(grid)
+      this.animations.push(grid.animate({ opacity: [opacity, 0] }, { duration: 210, fill: 'both' }))
+    }
     const last = this.animations.find(animation => animation.effect?.getTiming().duration === duration)
     const finish = last ?? this.animations.at(-1)
     if (finish) finish.onfinish = () => { if (this.animations.includes(finish)) this.clear() }
@@ -104,7 +245,7 @@ export class CalendarZoom extends Component<Props, {}, Scene | null> {
   render() {
     return <div className="calendar-zoom" ref={this.root}>
       {this.props.children}
-      <div className="calendar-flights" ref={this.layer} aria-hidden="true" />
+      <div className="calendar-flights" ref={this.layer} aria-hidden="true" inert />
     </div>
   }
 }
