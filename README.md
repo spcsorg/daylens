@@ -27,12 +27,11 @@ Daylens installs and opens. The beta isn't signed yet, which is why Windows asks
 
 It runs on Macs with Apple silicon or Intel, macOS 13 or later.
 
-1. Download `Daylens-2.0.0-beta.1-mac.dmg` from [Releases](https://github.com/spcsorg/daylens/releases), open it and drag Daylens to Applications.
-2. Open Daylens. macOS says it can't check it for malicious software. Click **Done**.
-3. Open **System Settings › Privacy & Security** and scroll to Security. Next to "Daylens was blocked", click **Open Anyway** and enter your password. Click **Open Anyway** once more.
-4. To see window titles, Daylens asks for Accessibility. Allow it in **System Settings › Privacy & Security › Accessibility**; on Macs that show **Device Control and Data Access** under Privacy & Security, the same list is there. If Daylens is already on in the list but window titles stay off, as can happen after installing a build signed differently, remove Daylens from the list and add it again.
+1. Download [Daylens-2.0.0-beta.2-mac.dmg](https://github.com/spcsorg/daylens/releases/download/v2.0.0-beta.2/Daylens-2.0.0-beta.2-mac.dmg), open it and drag Daylens to Applications.
+2. Open Daylens. macOS says it was downloaded from the internet. Click **Open**.
+3. To see window titles, Daylens asks for Accessibility. Allow it in **System Settings › Privacy & Security › Accessibility**; on Macs that show **Device Control and Data Access** under Privacy & Security, the same list is there. If you had an earlier build and window titles stay off, remove Daylens from the list and add it again.
 
-The beta isn't notarized by Apple yet, which is why macOS asks. A signing change can mean allowing window titles again, even if Daylens is already on in the list. The beta doesn't update itself: download each new build from Releases. The first notarized build needs one more install by hand and asks for Accessibility once more; after that, Daylens updates itself.
+The app is signed with a Developer ID and notarized by Apple. Later versions install by themselves when you quit Daylens.
 
 ## Run from source
 

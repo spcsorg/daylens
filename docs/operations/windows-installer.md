@@ -11,7 +11,7 @@ What a new person does, on a Windows 11 computer with nothing of Daylens on it:
 3. **Choose an AI,** or **Open Today** without one. Recording, Today, Apps and Search all work with no AI.
    - **Claude Code** needs a paid Claude plan. **Install** opens Anthropic's page. Follow it, then come back: the button has turned to **Sign in**, which finishes in the browser.
    - **Codex** works the same way, with a ChatGPT account.
-4. **Choose Use** beside the AI. Today opens, already recording.
+4. **Choose Use** beside the AI, then **Open Today**. Daylens is already recording.
 5. **Work for a few minutes,** then open **Chat** and ask "What did I do today?". The answer names its sources.
 
 Walked through on GitHub's Windows 11 (ARM) and Windows Server 2025 (x64) computers, starting from no data, with real Edge, Claude Code and Codex installers. Daylens was open within 45 seconds of Run anyway, each AI installed in under 15 seconds, and Today was open about four minutes after the download began. Two parts were stood in for: the sign-in, and the service that answers, which took under four seconds. Edge's last Keep anyway couldn't be pressed by a script.
