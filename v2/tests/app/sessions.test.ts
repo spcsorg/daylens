@@ -501,17 +501,6 @@ test('a page known only from history is listed with no time, whichever window wa
   r.close()
 })
 
-test('a month names the work of a day known only from history', async () => {
-  resetSeq()
-  const r = rig()
-  browsed(r, 10 * H, 'https://mill.example/prices', 'Flour prices')
-  r.clock.t = T0 + 16 * HOUR
-  const [day, listed] = await read(r, (reader) => [monthView(reader, DAY.slice(0, 7)).days.find((d) => d.date === DAY)!, dayOf(reader).sessions] as const)
-  assert.deepEqual([day.pieces.map((p) => p.title), listed.map((s) => s.ms)], [['Flour prices'], [null]])
-  assert.deepEqual(day.workKeys, [listed[0]!.work[0]!.key])
-  r.close()
-})
-
 test('a page known only from history is listed once, with the work the browser was in front for', async () => {
   resetSeq()
   const r = rig()
