@@ -13,6 +13,7 @@ import { opensSearch } from './screens/search/shortcut.ts'
 import { EnterpriseSettings, type SettingsTab } from './screens/settings/EnterpriseSettings.tsx'
 import { Settings } from './screens/settings/Settings.tsx'
 import { EnterpriseToday } from './screens/today/EnterpriseToday.tsx'
+import { forgetDeleted } from './screens/today/corrections.ts'
 import { Today, type TodayNav } from './screens/today/Today.tsx'
 import { ASK, RAIL, RAIL_COLLAPSED } from './shell/panes.ts'
 import { Rail } from './shell/Rail.tsx'
@@ -117,6 +118,15 @@ function Shell() {
     },
     [loading, signedOut],
   )
+
+  useEffect(() => {
+    // History can also be deleted before the window opens. A failed read is tried again at the next deletion or start.
+    const forget = () => void forgetDeleted().catch(() => {})
+    forget()
+    return bridge.onReader((e) => {
+      if (e.e === 'changed' && e.kinds.some((k) => k === 'deletion' || k === 'retention' || k === 'reset')) forget()
+    })
+  }, [])
 
   useEffect(() => bridge.onDeletionFailed(() => toast({ text: 'A deletion didn’t finish. Daylens will try again when it next starts.', error: true })), [toast])
 

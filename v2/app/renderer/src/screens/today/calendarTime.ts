@@ -13,6 +13,7 @@ export function adjust(s: Interval, edge: Edge, steps: number, date: string, now
   const max = Math.min(day.setHours(24, 0, 0, 0), now)
   const start = new Date(s.start_ms)
   const shift = steps * STEP
+  const least = Math.min(STEP, s.end_ms - s.start_ms)
   if (edge === 'move') {
     const length = s.end_ms - s.start_ms
     if (length > max - min) return null
@@ -20,8 +21,8 @@ export function adjust(s: Interval, edge: Edge, steps: number, date: string, now
     const start_ms = Math.min(max - length, Math.max(min, base + shift))
     return { start_ms, end_ms: start_ms + length }
   }
-  if (edge === 'start') return { start_ms: Math.max(min, Math.min(s.end_ms - STEP, s.start_ms + shift)), end_ms: s.end_ms }
-  return { start_ms: s.start_ms, end_ms: Math.min(max, Math.max(s.start_ms + STEP, s.end_ms + shift)) }
+  if (edge === 'start') return { start_ms: Math.max(min, Math.min(s.end_ms - least, s.start_ms + shift)), end_ms: s.end_ms }
+  return { start_ms: s.start_ms, end_ms: Math.min(max, Math.max(s.start_ms + least, s.end_ms + shift)) }
 }
 
 export function replaceTime(times: TimeCorrection[], s: SessionView, next: Interval): TimeCorrection[] {

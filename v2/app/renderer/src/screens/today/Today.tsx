@@ -1,4 +1,4 @@
-import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import type { Interval, SessionView, TimeCorrection } from '../../../../shared/sessions.ts'
 import type { MonthView } from '../../../../shared/today.ts'
 import type { RecordingView, ShellState } from '../../../../shared/types.ts'
@@ -8,6 +8,7 @@ import { useToast } from '../../ui/overlays.tsx'
 import { CalendarZoom } from './CalendarZoom.tsx'
 import { CalendarContext } from './SessionGesture.tsx'
 import { dayOf, identity, replaceTime } from './calendarTime.ts'
+import { corrections, onCorrections, setCorrections } from './corrections.ts'
 import { DateControls } from '../../shell/DateControls.tsx'
 import { StatusNotice } from '../../ui/status.tsx'
 import { DayFolder, FolderShapes } from './DayFolder.tsx'
@@ -28,21 +29,11 @@ export interface TodayNav {
   jump?: number
 }
 
-const storage = 'daylens.calendarTimes'
-function corrections(): TimeCorrection[] {
-  try {
-    const times: TimeCorrection[] = JSON.parse(localStorage.getItem(storage) ?? '[]')
-    return times.filter(t => [t?.start_ms, t?.end_ms, t?.recorded?.start_ms, t?.recorded?.end_ms].every(n => Number.isSafeInteger(n) && n > 0 && n < 8.64e15) && t.start_ms < t.end_ms)
-  } catch {
-    return []
-  }
-}
-
 export function Today({ nav, setNav, shell, rec, onAsk, onMark }: { nav: TodayNav; setNav: (n: TodayNav) => void; shell: ShellState | null; rec: RecordingView | null; onAsk: (question: string) => void; onMark: (name: string) => void }) {
   const { date, scope } = nav
   const toast = useToast()
   const [selected, select] = useState<string | null>(null)
-  const [times, setTimes] = useState(corrections)
+  const times = useSyncExternalStore(onCorrections, corrections)
   const pending = useRef<{ id: number; focus: boolean } | null>(null)
   const firstDay = times.reduce((first, t) => {
     const d = dayOf(t.start_ms)
@@ -85,8 +76,7 @@ export function Today({ nav, setNav, shell, rec, onAsk, onMark }: { nav: TodayNa
   }, [date, scope, setNav])
   const write = useCallback((next: TimeCorrection[]) => {
     try {
-      localStorage.setItem(storage, JSON.stringify(next))
-      setTimes(next)
+      setCorrections(next)
       return true
     } catch {
       toast({ text: 'Couldn’t save the time. Free some space and try again.', error: true })

@@ -555,7 +555,6 @@
 
 :is(.week-session, .session):has([data-edge]) {
   cursor: grab;
-  touch-action: none;
 }
 
 :is(.week-session, .session) > [data-edge] {

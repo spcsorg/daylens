@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 import Database from 'better-sqlite3'
 import path from 'node:path'
 import { DB_FILE } from '../capture/store.ts'
@@ -207,6 +207,117 @@ test('holding over another project offers a merge, Escape cancels it and Undo se
     await source.click()
     await expect(w.getByRole('dialog')).toContainText('Orchard site')
     expect(takeErrors(d)).toEqual([])
+  } finally {
+    await close(d)
+  }
+})
+
+const stored = (w: Page) => w.evaluate(() => JSON.parse(localStorage.getItem('daylens.calendarTimes') ?? '[]') as unknown[])
+
+async function previousWeek(w: Page) {
+  await w.getByRole('button', { name: 'Week', exact: true }).click()
+  await w.getByRole('button', { name: 'Previous week' }).click()
+  await expect(w.locator('[data-flight]')).toHaveCount(0)
+  return w.locator('.week-session', { hasText: 'Usage meter for billing' }).first()
+}
+
+test('a finger swipe down the day never changes a session time', async () => {
+  const d = await launch()
+  try {
+    await sized(d)
+    const w = d.window
+    const row = w.locator('.session', { hasText: 'Answered the Thursday review notes' })
+    const before = await row.locator('.session-when').textContent()
+    const box = (await row.boundingBox())!
+    const x = box.x + box.width / 2
+    const y = box.y + box.height / 2
+    const cdp = await w.context().newCDPSession(w)
+    const touch = (type: string, dy?: number) => cdp.send('Input.dispatchTouchEvent', { type: type as 'touchStart', touchPoints: dy === undefined ? [] : [{ x, y: y + dy }] })
+    await touch('touchStart', 0)
+    for (const dy of [-10, -20, -30, -40, -52]) await touch('touchMove', dy)
+    await touch('touchEnd')
+    await w.waitForTimeout(300)
+    expect({ toast: await w.locator('.toast').allTextContents(), stored: await stored(w), when: await row.locator('.session-when').textContent() })
+      .toEqual({ toast: [], stored: [], when: before })
+  } finally {
+    await close(d)
+  }
+})
+
+test('Undo still takes the change back after leaving Today and coming back', async () => {
+  const d = await launch()
+  try {
+    await sized(d)
+    const w = d.window
+    const block = await previousWeek(w)
+    await expect(block).toHaveAccessibleName(/10 AM – 11:40 AM/)
+    await block.focus()
+    await w.keyboard.press('ArrowDown')
+    await w.keyboard.press('Enter')
+    await expect(block).toHaveAccessibleName(/10:05 AM – 11:45 AM/)
+    await w.locator('.sidebar .nav[title="Apps"]').click()
+    await w.locator('.sidebar .nav[title="Today"]').click()
+    const again = await previousWeek(w)
+    await expect(again).toHaveAccessibleName(/10:05 AM – 11:45 AM/)
+    await w.getByRole('button', { name: 'Undo', exact: true }).click()
+    await expect(again).toHaveAccessibleName(/10 AM – 11:40 AM/, { timeout: 3000 })
+  } finally {
+    await close(d)
+  }
+})
+
+test('a deletion takes the corrections of what it removed, and no others', async () => {
+  const d = await launch()
+  try {
+    await sized(d)
+    const w = d.window
+    const block = await previousWeek(w)
+    await block.focus()
+    await w.keyboard.press('ArrowDown')
+    await w.keyboard.press('Enter')
+    await expect(block).toHaveAccessibleName(/10:05 AM – 11:45 AM/)
+    const kept = await stored(w)
+    expect(kept).toHaveLength(1)
+    // One whose session was deleted while no window was open.
+    await w.evaluate(() => {
+      const times = JSON.parse(localStorage.getItem('daylens.calendarTimes')!)
+      const t = Date.parse('2031-02-03T04:00:00')
+      localStorage.setItem('daylens.calendarTimes', JSON.stringify([...times, { recorded: { start_ms: t, end_ms: t + 1 }, start_ms: t, end_ms: t + 2 }]))
+    })
+    await w.reload()
+    await expect.poll(() => stored(w)).toEqual(kept)
+    const remove = (what: object) => w.evaluate(what => (window as unknown as { daylens: { action(a: unknown): Promise<{ ok: boolean }> } }).daylens.action({ a: 'delete', what }), what)
+    expect((await remove({ kind: 'last', ms: 600_000 })).ok).toBe(true)
+    await w.waitForTimeout(1000)
+    expect(await stored(w)).toEqual(kept)
+    expect((await remove({ kind: 'everything' })).ok).toBe(true)
+    await expect.poll(() => stored(w)).toEqual([])
+  } finally {
+    await close(d)
+  }
+})
+
+test('scrolling the week during a drag moves the preview and its time together', async () => {
+  const d = await launch()
+  try {
+    await sized(d)
+    const w = d.window
+    const block = await previousWeek(w)
+    const box = (await block.boundingBox())!
+    const x = box.x + box.width / 2
+    const y = box.y + box.height / 2
+    await w.mouse.move(x, y)
+    await w.mouse.down()
+    await w.mouse.move(x, y + 62, { steps: 5 })
+    const preview = w.locator('.session-drag')
+    await expect(preview).toContainText('11 AM – 12:40 PM')
+    // How far the preview is drawn from 11 AM's line, an hour under the block's own start.
+    const off = async () => Math.abs(await preview.evaluate(el => el.getBoundingClientRect().top) - (await block.boundingBox())!.y - 62)
+    await expect.poll(off).toBeLessThan(2)
+    await w.mouse.wheel(0, 124)
+    await expect(preview).toContainText('1 PM – 2:40 PM')
+    await expect.poll(async () => Math.abs(await off() - 124)).toBeLessThan(2)
+    await w.mouse.up()
   } finally {
     await close(d)
   }

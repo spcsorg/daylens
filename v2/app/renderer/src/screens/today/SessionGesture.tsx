@@ -66,14 +66,18 @@ export function useSessionGesture(s: SessionView, all: SessionView[]) {
 
   const down = (e: PointerEvent<HTMLButtonElement>) => {
     skipClick.current = false
-    if (!editable || !e.isPrimary || e.button !== 0) return
+    // A finger scrolls.
+    if (!editable || e.pointerType !== 'mouse' || e.button !== 0) return
     setDraft(null)
     const el = e.currentTarget
     const rect = el.getBoundingClientRect()
     const edge = ((e.target as HTMLElement).dataset.edge ?? 'move') as Edge
     const columns = [...document.querySelectorAll<HTMLElement>('.week-day')].map(el => ({ date: el.dataset.date!, box: el.getBoundingClientRect() }))
     const calendar = el.closest('.calendar-zoom')!.getBoundingClientRect()
+    const scroller = el.closest('.scroll')!
+    const top = scroller.scrollTop
     const id = e.pointerId
+    let last = e.nativeEvent
     let next: Draft | undefined
     let timer: number | undefined
     let target: SessionView | undefined
@@ -82,15 +86,17 @@ export function useSessionGesture(s: SessionView, all: SessionView[]) {
     el.setPointerCapture(id)
     const move = (p: globalThis.PointerEvent) => {
       if (p.pointerId !== id) return
-      const dy = p.clientY - e.clientY
-      if (!next && Math.hypot(p.clientX - e.clientX, dy) < 4) return
+      last = p
+      if (!next && Math.hypot(p.clientX - e.clientX, p.clientY - e.clientY) < 4) return
+      const scrolled = scroller.scrollTop - top
+      const dy = p.clientY - e.clientY + scrolled
       skipClick.current = true
       const column = columns.find(c => p.clientX >= c.box.left && p.clientX < c.box.right)
       const date = edge === 'move' && column ? column.date : start
       const time = adjust(s, edge, Math.round(dy * 12 / HOUR_PX), date, Date.now())
-      next = preview(time, rect, edge === 'move' ? column?.box : undefined)
+      next = preview(time, new DOMRect(rect.x, rect.y - scrolled, rect.width, rect.height), edge === 'move' ? column?.box : undefined)
       if (p.clientX < calendar.left || p.clientX > calendar.right || p.clientY < calendar.top || p.clientY > calendar.bottom ||
-        columns.length && (!column || p.clientY < column.box.top || p.clientY > column.box.bottom)) next.invalid = true
+        columns.length && (!column || p.clientY + scrolled < column.box.top || p.clientY + scrolled > column.box.bottom)) next.invalid = true
       const hit = edge === 'move' && project(s) && document.elementFromPoint(p.clientX, p.clientY)?.closest<HTMLElement>('[data-hour]')
       const over = hit ? all.find(a => identity(a) === Number(hit.dataset.hour) && project(a) && project(a)?.key !== project(s)?.key) : undefined
       if (target !== over || Math.hypot(p.clientX - anchor.x, p.clientY - anchor.y) > 6) {
@@ -107,8 +113,10 @@ export function useSessionGesture(s: SessionView, all: SessionView[]) {
       } else if (over && armed) next.merge = over
       setDraft(next)
     }
+    const scroll = () => { if (next) move(last) }
     const clear = () => {
       clearTimeout(timer)
+      scroller.removeEventListener('scroll', scroll)
       el.removeEventListener('pointermove', move)
       el.removeEventListener('pointerup', up)
       el.removeEventListener('lostpointercapture', cancel)
@@ -124,6 +132,7 @@ export function useSessionGesture(s: SessionView, all: SessionView[]) {
       else save(s, next.time)
     }
     drag.current = clear
+    scroller.addEventListener('scroll', scroll)
     el.addEventListener('pointermove', move)
     el.addEventListener('pointerup', up)
     el.addEventListener('lostpointercapture', cancel)

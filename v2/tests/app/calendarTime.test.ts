@@ -35,3 +35,11 @@ test('overlapping sessions share the width until the last overlap ends', () => {
     { index: 0, count: 3 }, { index: 1, count: 3 }, { index: 2, count: 3 }, { index: 1, count: 3 }, { index: 0, count: 1 },
   ])
 })
+
+test('a session shorter than one step never grows when an edge is held still or pushed inward', () => {
+  const short = { start_ms: midnight + 96 * STEP, end_ms: midnight + 96 * STEP + 2 * 60_000 }
+  assert.deepEqual(adjust(short, 'start', 0, date, now), short)
+  assert.deepEqual(adjust(short, 'end', 0, date, now), short)
+  assert.deepEqual(adjust(short, 'start', 1, date, now), short)
+  assert.deepEqual(adjust(short, 'end', -1, date, now), short)
+})
