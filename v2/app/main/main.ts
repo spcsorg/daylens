@@ -38,7 +38,7 @@ import { enterpriseEdition, mode, openWorkEmail, workError } from './workAccount
 import { timesheetReminder } from './timesheetReminder.ts'
 import { addonOn, waylandDesktop } from './waylandWindows.ts'
 import { startWorkSync } from './workSync.ts'
-import { windowAt } from './windowAt.ts'
+import { keepAside, windowAt } from './windowAt.ts'
 import { OFFSET_ARG } from '../shared/clock.ts'
 
 // A hand-written assistant config that starts the MCP server without ELECTRON_RUN_AS_NODE lands here; it must never open the window.
@@ -48,6 +48,9 @@ if (process.argv.some((a) => a.endsWith('mcp/main.js'))) {
 }
 
 const BENCH = mode === 'bench'
+const at = windowAt(process.env.DAYLENS_WINDOW_AT)
+// No Dock icon and no menu bar of its own, so a test run never comes to the front.
+if (at && process.platform === 'darwin') app.setActivationPolicy('accessory')
 const work: ShellState['workAccount'] = mode === 'work' || mode === 'work-test' ? { member: null } : undefined
 let auth: ReturnType<typeof openWorkEmail> | undefined
 let authorizing = false
@@ -247,9 +250,13 @@ function createWindow(): BrowserWindow {
     minHeight: 560,
     show: false,
     title: 'Daylens',
-    ...windowAt(process.env.DAYLENS_WINDOW_AT),
+    ...(at !== 'hidden' && at),
     ...chrome(enterpriseEdition, prefs.onboarded),
-    webPreferences: { preload: paths.preload, contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false, additionalArguments: testOffsetMs ? [`${OFFSET_ARG}${testOffsetMs}`] : [] },
+    webPreferences: { preload: paths.preload, contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false, backgroundThrottling: !at, additionalArguments: testOffsetMs ? [`${OFFSET_ARG}${testOffsetMs}`] : [] },
+  })
+  keepAside(w, at, (where) => {
+    log(`DAYLENS_WINDOW_AT: the window opened at ${where}, not ${process.env.DAYLENS_WINDOW_AT}`)
+    app.exit(65)
   })
   w.once('ready-to-show', () => {
     if (!BENCH || process.env.DAYLENS_BENCH_SHOW === '1') w.show()

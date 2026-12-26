@@ -29,6 +29,8 @@ if (running()) {
 const key = existsSync(keyFile) ? readFileSync(keyFile) : null
 // On camera the app keeps this computer's own time zone and clock.
 const { data, env } = makeWorld({ root, zone: null })
+// The demo is there to be seen.
+if (!process.env.DAYLENS_WINDOW_AT) delete env.DAYLENS_WINDOW_AT
 if (key) writeFileSync(keyFile, key, { mode: 0o600 })
 
 const mcp = path.join(root, 'mcp.json')
