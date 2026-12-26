@@ -112,9 +112,10 @@ const says = (q: string) => {
   return !GREETING.test(q) && (signs.length >= 3 || /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u.test(q))
 }
 
-/** A line of an answer without the marks it was written with; nothing for a table's or a code block's. */
+const CODE = /^\s*```[^]*?(?:^\s*```.*$|(?![^]))/gm
+/** A line of an answer without the marks it was written with; nothing for a table's. */
 const plain = (line: string) =>
-  /^\s*(?:\||```)/.test(line)
+  /^\s*\|/.test(line)
     ? ''
     : line.replace(/^\s*(?:(?:#{1,6}|>|[-*+]|\d{1,3}[.)])\s+)+/, '').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/(\*{1,3}|_{2,3}|`)(\S(?:.*?\S)?)\1/g, '$2')
 
@@ -157,7 +158,7 @@ export class Chats {
     for (const c of chats.values()) {
       if (c.says > 0) continue
       for (const { answer } of answers.iterate(c.id) as Iterable<{ answer: string }>) {
-        const line = answer.replace(NUMBERS, '').split('\n').map(plain).find(says)
+        const line = answer.replace(NUMBERS, '').replace(CODE, '').split('\n').map(plain).find(says)
         if (line === undefined) continue
         c.title = line
         break

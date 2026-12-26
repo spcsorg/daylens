@@ -102,7 +102,7 @@ export function Chat({ draft, onMark }: { draft: { text: string; n: number } | n
             <Menu label="Agents" icon={<ChatIcon name="agents" />} count={waitingIn(sessions)} open={menu === 'agents'} onOpen={(on) => show(on ? 'agents' : null)}>
               <AgentList sessions={sessions} onPick={() => show(null)} />
             </Menu>
-            <Menu label="Recent chats" icon={<Icon name="history" />} open={menu === 'chats' && (chat.days !== null || chat.daysFailed)} onOpen={(on) => {
+            <Menu label="Recent chats" icon={<Icon name="history" />} open={menu === 'chats'} onOpen={(on) => {
               if (on && chat.daysFailed) void loadDays()
               show(on ? 'chats' : null)
             }}>
