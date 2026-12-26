@@ -1,5 +1,6 @@
 /* Chat, from the "Chat" frames in Figma's Personal · Redesign. */
 .chat,
+.chat-menu-at,
 .search-answer {
   --curve: cubic-bezier(0.32, 0.72, 0, 1);
   --hover: color-mix(in srgb, var(--text) 4%, transparent);
@@ -17,7 +18,7 @@
   overflow: clip;
 }
 
-:root[data-theme='dark'] :is(.chat, .search-answer) {
+:root[data-theme='dark'] :is(.chat, .chat-menu-at, .search-answer) {
   --need: #f2994a;
   --count-bg: #3d2814;
   --tab-on: #3a3f45;
@@ -27,13 +28,73 @@
   -webkit-app-region: no-drag;
 }
 
-.chat-side {
-  width: 264px;
-  flex: none;
+/* --- the lists behind the title bar's icons --- */
+
+.chat-menu-at {
+  position: relative;
   display: flex;
-  flex-direction: column;
-  padding: 12px 0 0;
-  border-right: 1px solid var(--line);
+}
+
+.chat-menu-at > .icon-btn {
+  position: relative;
+}
+
+.chat-menu-at > [aria-expanded='true'] {
+  --around: var(--sel);
+  background: var(--sel);
+  color: var(--text);
+}
+
+/* Cut out of the icon's corner by a ring in the title bar's own colour. */
+.chat-count {
+  position: absolute;
+  top: -1px;
+  left: 16px;
+  display: grid;
+  place-items: center;
+  min-width: 14px;
+  height: 14px;
+  padding: 0 3px;
+  border-radius: 7px;
+  background: var(--count-bg);
+  box-shadow: 0 0 0 2px var(--around, var(--bg-sidebar));
+  font: 600 10px/14px var(--sans);
+  color: var(--need);
+}
+
+.chat-menu {
+  position: absolute;
+  top: calc(100% + 12px);
+  right: 0;
+  z-index: 30;
+  width: 320px;
+  border-radius: 14px;
+  background: var(--bg-float);
+  box-shadow: var(--shadow-pop);
+  transform-origin: calc(100% - 14px) 0;
+  animation: chat-pop 160ms var(--curve);
+  -webkit-app-region: no-drag;
+}
+
+.chat-menu-list {
+  max-height: min(440px, 100vh - 64px);
+  overflow-y: auto;
+  padding: 6px;
+}
+
+.chat-menu-list[data-more] {
+  mask: linear-gradient(#000 calc(100% - 40px), transparent);
+}
+
+/* A press on a part that drags the window never reaches the page, so none drags while a list waits for one to close it. */
+.shell:has(.chat-menu) :is(.topbar, .sidebar) {
+  -webkit-app-region: no-drag;
+}
+
+.chat-menu-none {
+  padding: 20px 10px;
+  text-align: center;
+  color: var(--text-2);
 }
 
 .chat-icon-btn {
@@ -52,15 +113,8 @@
   color: var(--text);
 }
 
-.chat-list {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  padding: 0 12px 12px;
-}
-
 .chat-day {
-  padding: 12px 10px 4px;
+  padding: 10px 10px 4px;
   font: var(--caption-strong);
   font-size: 11px;
   color: var(--text-3);
@@ -72,7 +126,6 @@
   align-items: center;
   gap: 6px;
   height: 34px;
-  margin-bottom: 2px;
   border-radius: 8px;
   font: var(--label-regular);
   transition: background-color var(--quick) var(--ease);
@@ -163,17 +216,10 @@
   margin-right: 10px;
   border-radius: 50%;
   background: var(--accent);
-  animation: chat-breathe 1.6s ease-in-out infinite;
 }
 
 .chat-row:hover .chat-dot {
   display: none;
-}
-
-@keyframes chat-breathe {
-  50% {
-    opacity: 0.35;
-  }
 }
 
 .chat-row-delete {
@@ -204,6 +250,7 @@
 }
 
 .chat-main {
+  container-type: inline-size;
   flex: 1;
   min-width: 0;
   min-height: 0;
@@ -492,15 +539,18 @@
   position: relative;
   flex: 1;
   min-height: 0;
-  overflow-y: auto;
+  overflow: hidden auto;
+  scrollbar-gutter: stable both-edges;
 }
 
+/* As wide as the composer and on its middle line, also where a scrollbar takes room: that comes out of the padding. */
 .chat-thread {
+  --wide: min(688px, 100cqw);
   display: flex;
   flex-direction: column;
   gap: 24px;
-  max-width: 688px;
-  margin: 0 auto;
+  width: var(--wide);
+  margin-inline: calc((100% - var(--wide)) / 2);
   padding: 28px 24px 4px;
 }
 
@@ -1058,7 +1108,6 @@
   gap: 12px;
   width: 100%;
   height: 48px;
-  margin-bottom: 2px;
   padding: 0 10px;
   border-radius: 8px;
   transition: background-color var(--quick) var(--ease);
@@ -1153,13 +1202,6 @@
   font: 400 13px/20px var(--sans);
 }
 
-/* A narrow window gives the conversation the room. */
-@media (max-width: 900px) {
-  .chat-side {
-    width: 208px;
-  }
-}
-
 /* Reduced motion: everything fades in place, nothing shines or slides, and an answer arrives a paragraph at a time. */
 @media (prefers-reduced-motion: reduce) {
   .fresh .chat-question,
@@ -1169,7 +1211,8 @@
   .fresh .chat-rows,
   .fresh .chat-ending,
   .fresh > .chat-card,
-  .chat-models {
+  .chat-models,
+  .chat-menu {
     animation: fade 120ms ease-out;
   }
 
@@ -1182,8 +1225,7 @@
     animation: fade 120ms ease-out;
   }
 
-  .chat-step[data-live] span::after,
-  .chat-dot {
+  .chat-step[data-live] span::after {
     animation: none;
   }
 

@@ -1,13 +1,15 @@
 // Chat in the real app on the pricing world, with a stand-in for Claude Code: choosing an AI, an answer with its sources,
 // stop and retry, a limit, conversations kept and deleted, and the coding agents beside them.
 import { expect, test } from '@playwright/test'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { close, launch, openSearch, screen, sized, takeErrors, type Daylens } from './daylens.ts'
 import { fakeClaude } from './fakeClaude.ts'
 
 const main = (d: Daylens) => d.window.getByRole('main')
 const bar = (d: Daylens) => d.window.getByRole('banner')
+const recent = (d: Daylens) => bar(d).getByRole('region', { name: 'Recent chats' })
+const recentButton = (d: Daylens) => bar(d).getByRole('button', { name: 'Recent chats', exact: true })
 
 async function chatting(appearance: 'light' | 'dark' = 'light'): Promise<Daylens> {
   const d = await launch({ appearance }, fakeClaude)
@@ -66,36 +68,45 @@ for (const appearance of ['light', 'dark'] as const)
       expect(Math.abs(badge.gap)).toBeLessThan(1)
       expect(badge.raised).toBeGreaterThan(2)
       expect(badge.spare).toBe(0)
-      // A conversation taller than the window scrolls by itself: the list and the composer stay where they are.
+      // A conversation taller than the window scrolls by itself: the composer stays where it is.
       for (const n of [2, 3, 4]) {
         await ask(d, `And again, ${n}: what did I do today?`)
         await expect(turn).toHaveCount(n)
         await expect(turn.last().getByRole('button', { name: 'Retry' })).toBeVisible()
       }
-      expect((await main(d).getByRole('complementary', { name: 'Chat' }).boundingBox())!.y).toBeGreaterThanOrEqual(44)
       const field = (await main(d).getByLabel('Ask anything').boundingBox())!
       expect(field.y).toBeGreaterThan(520)
 
       // Kept across a restart of the window, renamed in place, and gone when deleted.
       await d.window.reload()
       await screen(d.window, 'Chat')
-      await main(d).getByRole('button', { name: 'What did I do today?', exact: true }).click()
+      await recentButton(d).click()
+      await recent(d).getByRole('button', { name: 'What did I do today?', exact: true }).click()
+      await expect(recent(d)).toHaveCount(0)
       await expect(turn).toHaveCount(4)
       await expect(turn.first().locator('.chat-answer')).toContainText('Today was mostly the spring pricing memo.')
-      // Clicking away from an untouched name keeps it and leaves the focus where it went.
-      await main(d).getByRole('button', { name: 'Rename What did I do today?' }).click()
+      // Clicking away from a name keeps what was typed, closes the list and leaves the focus where it went.
+      await recentButton(d).click()
+      await recent(d).getByRole('button', { name: 'Rename What did I do today?' }).click()
+      await recent(d).getByLabel('Chat name').fill('Memo day')
       await main(d).getByLabel('Ask anything').click()
+      await expect(recent(d)).toHaveCount(0)
       await expect(main(d).getByLabel('Ask anything')).toBeFocused()
-      await expect(main(d).getByRole('button', { name: 'What did I do today?', exact: true })).toBeVisible()
-      await main(d).getByRole('button', { name: 'Rename What did I do today?' }).click()
-      await main(d).getByLabel('Chat name').fill('Pricing memo day')
+      await recentButton(d).click()
+      await recent(d).getByRole('button', { name: 'Rename Memo day' }).click()
+      // Escape leaves the name, not the list.
+      await recent(d).getByLabel('Chat name').fill('Something else')
+      await d.window.keyboard.press('Escape')
+      await expect(recent(d).getByRole('button', { name: 'Rename Memo day' })).toBeFocused()
       await d.window.keyboard.press('Enter')
-      const saved = main(d).getByRole('button', { name: 'Pricing memo day', exact: true })
+      await recent(d).getByLabel('Chat name').fill('Pricing memo day')
+      await d.window.keyboard.press('Enter')
+      const saved = recent(d).getByRole('button', { name: 'Pricing memo day', exact: true })
       await expect(saved).toBeVisible()
-      await expect(main(d).getByRole('button', { name: 'Rename Pricing memo day' })).toBeFocused()
-      await main(d).getByRole('button', { name: 'Delete Pricing memo day' }).click()
-      await main(d).getByRole('button', { name: 'Delete', exact: true }).click()
-      await expect(saved).toHaveCount(0)
+      await expect(recent(d).getByRole('button', { name: 'Rename Pricing memo day' })).toBeFocused()
+      await recent(d).getByRole('button', { name: 'Delete Pricing memo day' }).click()
+      await recent(d).getByRole('button', { name: 'Delete', exact: true }).click()
+      await expect(recent(d)).toHaveText('No chats yet')
       await expect(main(d).getByRole('heading', { name: 'What do you want to know?' })).toBeVisible()
       expect(takeErrors(d)).toEqual([])
     } finally {
@@ -140,14 +151,20 @@ test('the keyboard stops an answer and starts a chat, and a question sent mid-an
     await expect(main(d).locator('.chat-waiting')).toHaveText('And the invoice?')
     await d.window.screenshot({ path: info.outputPath('chat-waiting.png'), animations: 'disabled' })
     // Stopped from anywhere, not only the box; the question waiting comes back to be changed or sent.
-    await main(d).getByRole('button', { name: /^Tell me slowly/ }).focus()
+    // With the list open, Escape closes the list and the answer goes on.
+    await recentButton(d).click()
+    await d.window.keyboard.press('Escape')
+    await expect(recent(d)).toHaveCount(0)
+    await expect(recentButton(d)).toBeFocused()
+    await expect(main(d).getByRole('button', { name: 'Stop', exact: true })).toBeVisible()
     await d.window.keyboard.press('Escape')
     await expect(main(d).getByText(/^Stopped after \d+s$/)).toBeVisible()
     await expect(field).toHaveValue('And the invoice?')
     await d.window.keyboard.press('ControlOrMeta+n')
     await expect(main(d).getByRole('heading', { name: 'What do you want to know?' })).toBeVisible()
     await expect(field).toHaveValue('')
-    await main(d).getByRole('button', { name: 'Tell me slowly', exact: true }).click()
+    await recentButton(d).click()
+    await recent(d).getByRole('button', { name: 'Tell me slowly', exact: true }).click()
     await expect(field).toHaveValue('And the invoice?')
     expect(takeErrors(d)).toEqual([])
   } finally {
@@ -525,7 +542,7 @@ test('No AI in Settings turns Chat off, for someone who had only chosen an AI in
   }
 })
 
-test('Chats, Agents and New chat are in the title bar, clear of the window’s own buttons at the smallest size', async ({}, info) => {
+test('Agents, Recent chats and New chat are in the title bar, clear of the window’s own buttons at the smallest size', async ({}, info) => {
   const d = await chatting('dark')
   try {
     await sized(d, { width: 880, height: 560 })
@@ -537,7 +554,7 @@ test('Chats, Agents and New chat are in the title bar, clear of the window’s o
         return area?.visible ? area.getTitlebarAreaRect().toJSON() as DOMRect : { left: document.documentElement.dataset.platform === 'darwin' ? 76 : 0, right: innerWidth }
       })
       let last = free.left
-      for (const name of [/sidebar$/, 'Chats', /^Agents/, 'New chat', 'Search']) {
+      for (const name of [/sidebar$/, /^Agents/, 'Recent chats', 'New chat', 'Search']) {
         const b = (await bar(d).getByRole('button', { name }).boundingBox())!
         expect(b.x, `${name} with the sidebar ${sidebar}`).toBeGreaterThanOrEqual(last)
         expect(b.y + b.height).toBeLessThanOrEqual(44)
@@ -547,25 +564,207 @@ test('Chats, Agents and New chat are in the title bar, clear of the window’s o
       await d.window.screenshot({ path: info.outputPath(`chat-bar-${sidebar}.png`), animations: 'disabled' })
     }
     await bar(d).getByRole('button', { name: /^Agents/ }).click()
-    await expect(main(d).getByRole('region', { name: 'Needs you' })).toBeVisible()
-    await bar(d).getByRole('button', { name: 'New chat' }).click()
-    await expect(main(d).getByLabel('Ask anything')).toBeVisible()
-    await expect(bar(d).getByRole('button', { name: 'Chats' })).toHaveAttribute('aria-pressed', 'true')
+    await bar(d).getByRole('region', { name: 'Needs you' }).getByRole('button', { name: /^Checkout tests/ }).click()
+    await expect(main(d).getByRole('heading', { name: 'Checkout tests' })).toBeVisible()
+    await expect(main(d).getByLabel('Ask anything')).toHaveCount(0)
+    await bar(d).getByRole('button', { name: 'Back to chat' }).click()
+    await expect(main(d).getByLabel('Ask anything')).toBeFocused()
+    await expect(bar(d).getByRole('button', { name: 'Back to chat' })).toHaveCount(0)
     expect(takeErrors(d)).toEqual([])
   } finally {
     await close(d)
   }
 })
 
+test('Recent chats opens from its icon and closes with it, Escape, a click elsewhere, tabbing out or a pick, by keyboard too', async ({}, info) => {
+  const d = await chatting()
+  try {
+    await expect(recentButton(d)).toHaveAttribute('aria-expanded', 'false')
+    await expect(recent(d)).toHaveCount(0)
+    await recentButton(d).click()
+    await expect(recent(d)).toHaveText('No chats yet')
+    await recentButton(d).click()
+    await expect(recent(d)).toHaveCount(0)
+    for (const q of ['hi', 'What did I do today?', 'How long did the invoice take?']) {
+      await d.window.keyboard.press('ControlOrMeta+n')
+      await ask(d, q)
+      await expect(main(d).getByRole('button', { name: 'Retry', exact: true })).toBeVisible()
+    }
+    await recentButton(d).click()
+    // One that only says hello goes by its answer, the open one is marked and has the keyboard.
+    const rows = recent(d).locator('.chat-row-open')
+    await expect(rows.locator('.chat-row-title')).toHaveText(['How long did the invoice take?', 'What did I do today?', /^Today was mostly/])
+    await expect(recent(d).getByRole('heading')).toHaveText(['Today'])
+    await expect(rows.first()).toHaveAttribute('aria-current', 'true')
+    await expect(rows.first()).toBeFocused()
+    await d.window.screenshot({ path: info.outputPath('chat-recent.png'), animations: 'disabled' })
+    await main(d).click({ position: { x: 20, y: 300 } })
+    await expect(recent(d)).toHaveCount(0)
+    // By keyboard alone: open, move, pick; Escape gives the icon the focus back, and tabbing out closes it.
+    await recentButton(d).focus()
+    await d.window.keyboard.press('Enter')
+    await d.window.keyboard.press('ArrowDown')
+    await expect(rows.nth(1)).toBeFocused()
+    await d.window.keyboard.press('Escape')
+    await expect(recentButton(d)).toBeFocused()
+    await d.window.keyboard.press('Enter')
+    await d.window.keyboard.press('ArrowDown')
+    await d.window.keyboard.press('Enter')
+    await expect(recent(d)).toHaveCount(0)
+    await expect(main(d).locator('.chat-question')).toHaveText('What did I do today?')
+    await expect(main(d).getByLabel('Ask anything')).toBeFocused()
+    await recentButton(d).focus()
+    await d.window.keyboard.press('Enter')
+    await expect(rows.nth(1)).toBeFocused()
+    // Rename and Delete come after each chat, and show while they have the keyboard.
+    for (const act of ['Rename', 'Delete']) {
+      await d.window.keyboard.press('Tab')
+      const button = recent(d).getByRole('button', { name: `${act} What did I do today?` })
+      await expect(button).toBeFocused()
+      await expect(button.locator('..')).toHaveCSS('opacity', '1')
+    }
+    await d.window.keyboard.press('Enter')
+    await expect(recent(d).getByRole('button', { name: 'Delete', exact: true })).toBeFocused()
+    await d.window.keyboard.press('Escape')
+    await expect(recent(d).getByRole('button', { name: 'Delete What did I do today?' })).toBeFocused()
+    await rows.nth(1).focus()
+    await d.window.keyboard.press('Shift+Tab')
+    await d.window.keyboard.press('Shift+Tab')
+    await d.window.keyboard.press('Shift+Tab')
+    await d.window.keyboard.press('Shift+Tab')
+    await expect(recentButton(d)).toBeFocused()
+    await expect(recent(d)).toBeVisible()
+    await d.window.keyboard.press('Shift+Tab')
+    await expect(recent(d)).toHaveCount(0)
+    // One list at a time, and a new chat closes it.
+    await recentButton(d).click()
+    await bar(d).getByRole('button', { name: /^Agents/ }).click()
+    await expect(recent(d)).toHaveCount(0)
+    await expect(bar(d).getByRole('region', { name: /^Agents/ })).toBeVisible()
+    await d.window.keyboard.press('ControlOrMeta+n')
+    await expect(bar(d).getByRole('region')).toHaveCount(0)
+    await expect(main(d).getByLabel('Ask anything')).toBeFocused()
+    // The title bar drags the window except while a list is open, when a press there closes it.
+    const drags = () => d.window.evaluate(() => getComputedStyle(document.querySelector('.topbar')!).getPropertyValue('-webkit-app-region'))
+    expect(await drags()).toBe('drag')
+    await recentButton(d).click()
+    expect(await drags()).toBe('no-drag')
+    // Deleting goes on to the chat beside it, with the list still open.
+    await recent(d).getByRole('button', { name: 'Delete How long did the invoice take?' }).click()
+    await d.window.keyboard.press('Enter')
+    await expect(rows).toHaveCount(2)
+    await expect(rows.first()).toBeFocused()
+    // With motion reduced it fades and doesn't grow.
+    await d.window.keyboard.press('Escape')
+    const grows = () => recent(d).evaluate((e) => getComputedStyle(e).animationName)
+    await recentButton(d).click()
+    expect(await grows()).toBe('chat-pop')
+    await recentButton(d).click()
+    await d.window.emulateMedia({ reducedMotion: 'reduce' })
+    await recentButton(d).click()
+    expect(await grows()).toBe('fade')
+    expect(takeErrors(d)).toEqual([])
+  } finally {
+    await close(d)
+  }
+})
+
+for (const appearance of ['light', 'dark'] as const)
+  test(`the question, the box and the conversation are on the page’s middle line at every width, whichever list is open (${appearance})`, async ({}, info) => {
+    const d = await chatting(appearance)
+    const gaps: Record<string, { left: number; right: number }> = {}
+    // Left and right of everything that stands in the middle, against the page beside the sidebar.
+    const measure = (where: string, parts: string[]) =>
+      d.window.evaluate((parts) => {
+        const page = document.querySelector('.chat')!.getBoundingClientRect()
+        return parts.map((p) => {
+          const r = document.querySelector(p)!.getBoundingClientRect()
+          return { part: p, left: r.left - page.left, right: page.right - r.right }
+        })
+      }, parts).then((all) => {
+        for (const { part, left, right } of all) {
+          gaps[`${where} ${part}`] = { left, right }
+          expect(Math.abs(left - right), `${where}: ${part} has ${left} on its left and ${right} on its right`).toBeLessThanOrEqual(1)
+        }
+        return all
+      })
+    const eachWay = async (state: string, parts: string[]) => {
+      for (const [size, width, height] of [['narrow', 880, 560], ['normal', 1200, 760], ['wide', 1680, 940]] as const) {
+        await sized(d, { width, height })
+        for (const sidebar of ['open', 'folded']) {
+          if (sidebar === 'folded') await bar(d).getByRole('button', { name: 'Hide sidebar' }).click()
+          await expect.poll(() => d.window.evaluate(() => document.querySelector('.sidebar')!.getAnimations({ subtree: true }).length)).toBe(0)
+          const where = `${state}, ${size}, sidebar ${sidebar}`
+          const closed = await measure(`${where}, closed`, parts)
+          if (sidebar === 'open') await d.window.screenshot({ path: info.outputPath(`${state}-${size}-closed-${appearance}.png`), animations: 'disabled' })
+          for (const name of ['Recent chats', 'Agents']) {
+            const button = bar(d).getByRole('button', { name: new RegExp(`^${name}`) })
+            await button.click()
+            await expect(bar(d).getByRole('region', { name: new RegExp(`^${name}`) })).toBeVisible()
+            expect(await measure(`${where}, ${name} open`, parts), 'nothing moves for a list').toEqual(closed)
+            if (sidebar === 'open') await d.window.screenshot({ path: info.outputPath(`${state}-${size}-${name === 'Agents' ? 'agents' : 'recent'}-${appearance}.png`), animations: 'disabled' })
+            await button.click()
+          }
+          if (sidebar === 'folded') await bar(d).getByRole('button', { name: 'Show sidebar' }).click()
+        }
+      }
+    }
+    try {
+      await eachWay('empty', ['.chat-hello', '.chat-composer'])
+      for (const q of ['hi', 'What did I do today?', 'And again: what did I do today?', 'Once more: what did I do today?']) {
+        await ask(d, q)
+        await expect(main(d).locator('.chat-turn').last().getByRole('button', { name: 'Retry' })).toBeVisible()
+      }
+      const talk = ['.chat-thread', '.chat-composer-slot', '.chat-composer']
+      await eachWay('open', talk)
+      // The same where scrollbars take up room, as on Windows and on a Mac with a mouse.
+      await d.window.addStyleTag({ content: '.chat-scroll::-webkit-scrollbar { width: 15px }' })
+      expect(await d.window.evaluate(() => { const s = document.querySelector<HTMLElement>('.chat-scroll')!; return s.offsetWidth - s.clientWidth })).toBeGreaterThan(0)
+      await eachWay('scrollbar', talk)
+      for (const [where, { left }] of Object.entries(gaps)) if (where.endsWith('.chat-thread')) expect(Math.abs(left - gaps[where.replace('.chat-thread', '.chat-composer-slot')]!.left), `${where} is as wide as the box`).toBeLessThanOrEqual(1)
+      // The title bar: every button on one line, evenly spaced, with its icon and count in the middle.
+      const buttons = await d.window.locator('.topbar-slot .icon-btn, .topbar > .icon-btn').evaluateAll((all) => all.map((b) => {
+        const [r, i] = [b.getBoundingClientRect(), b.querySelector('svg')!.getBoundingClientRect()]
+        return { left: r.left, right: r.right, middle: (r.top + r.bottom) / 2, off: [(i.left + i.right - r.left - r.right) / 2, (i.top + i.bottom - r.top - r.bottom) / 2] }
+      }))
+      expect(buttons).toHaveLength(4)
+      expect(new Set(buttons.map((b) => b.middle)).size).toBe(1)
+      expect(new Set(buttons.slice(1).map((b, i) => b.left - buttons[i]!.right))).toEqual(new Set([8]))
+      for (const b of buttons) expect(b.off).toEqual([0, 0])
+      const digit = await bar(d).locator('.chat-count').evaluate((c) => {
+        const text = document.createRange()
+        text.selectNodeContents(c)
+        const [t, r] = [text.getBoundingClientRect(), c.getBoundingClientRect()]
+        return Math.max(Math.abs(t.left + t.right - r.left - r.right), Math.abs(t.top + t.bottom - r.top - r.bottom)) / 2
+      })
+      expect(digit).toBeLessThanOrEqual(1)
+      writeFileSync(info.outputPath(`gaps-${appearance}.json`), JSON.stringify(gaps, null, 1))
+      expect(takeErrors(d)).toEqual([])
+    } finally {
+      await close(d)
+    }
+  })
+
 test('Agents lists the sessions that need the person first, with their commits and a pickup note', async ({}, info) => {
   const d = await launch()
   try {
     await sized(d, { width: 1000, height: 640 })
     await screen(d.window, 'Chat')
-    await bar(d).getByRole('button', { name: /^Agents/ }).click()
-    await expect(main(d).getByRole('region', { name: 'Needs you' }).getByRole('button')).toHaveText([/^Usage meter roundingLimit resets at 6:40 PM$/, /^Pricing tiers copyWaiting since 5:22 PM$/, /^Checkout testsQuiet since 4:45 PM$/])
-    await expect(main(d).getByRole('region', { name: 'Working' }).getByRole('button')).toHaveText([/^Annual discountActive now$/])
-    await expect(main(d).getByRole('region', { name: 'Finished' }).getByRole('button')).toHaveText([/^Larkspur webFinished at 11:50 AM$/])
+    const agents = bar(d).getByRole('button', { name: 'Agents, 3 waiting on you', exact: true })
+    await expect(agents).toHaveText('3')
+    // Said once: the sidebar's own count is for the other screens.
+    const place = d.window.getByRole('navigation').getByRole('button', { name: /^Chat/ })
+    await expect(place).toHaveAccessibleName('Chat')
+    await expect(place.locator('.nav-badge, .nav-dot')).toHaveCount(0)
+    await screen(d.window, 'Today')
+    await expect(place).toHaveAccessibleName('Chat, 3 waiting on you')
+    await screen(d.window, 'Chat')
+    await agents.click()
+    await expect(bar(d).getByRole('region', { name: 'Needs you' }).getByRole('button')).toHaveText([/^Usage meter roundingLimit resets at 6:40 PM$/, /^Pricing tiers copyWaiting since 5:22 PM$/, /^Checkout testsQuiet since 4:45 PM$/])
+    await expect(bar(d).getByRole('region', { name: 'Working' }).getByRole('button')).toHaveText([/^Annual discountActive now$/])
+    await expect(bar(d).getByRole('region', { name: 'Finished' }).getByRole('button')).toHaveText([/^Larkspur webFinished at 11:50 AM$/])
+    await d.window.screenshot({ path: info.outputPath('chat-agents-list.png'), animations: 'disabled' })
+    await d.window.keyboard.press('Enter')
     await expect(main(d).getByRole('heading', { level: 1 })).toHaveText('Usage meter rounding')
     await expect(main(d).getByRole('list', { name: 'Commits' }).getByRole('listitem')).toHaveText([/^Test rounding at each tier boundary3 PM$/, /^Round usage meter totals to the cent2:20 PM$/])
     await d.window.screenshot({ path: info.outputPath('chat-agents.png'), animations: 'disabled' })

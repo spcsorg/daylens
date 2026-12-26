@@ -78,8 +78,6 @@ export const CHAT_PROMPT = [
   'Times are the person’s local times. Say today or yesterday rather than the date for those days.',
 ].join('\n')
 
-// A chat with no question that says anything yet, as ChatGPT and Claude name one.
-export const NEW_CHAT = 'New chat'
 const GREETING = /^(?:(?:hi+|hey+|hello|hiya|yo|sup|howdy|good (?:morning|afternoon|evening)|how are you|how[’']?s it going|what[’']?s up|thanks|thank you|ok(?:ay)?|test(?:ing)?|there|claude|codex|daylens|everyone|all)(?:[\s\p{P}\p{S}\u{200D}\u{FE0F}]+|$))+$/iu
 
 // Commits stay on the computer: Daylens shows them beside the answer, and the AI only knows that it does.
@@ -135,22 +133,25 @@ export class Chats {
   }
 
   list(): ChatDay[] {
-    const rows = this.db.prepare(`SELECT e.chat_id AS id, e.question, e.asked_wall_ms AS updated_ms, c.title AS named FROM chat_exchanges e JOIN chats c ON c.id = e.chat_id WHERE ${SHOWN} ORDER BY e.id`).all() as { id: number; question: string; updated_ms: number; named: string | null }[]
-    const chats = new Map<number, ChatDay['chats'][number]>()
+    const rows = this.db.prepare(`SELECT e.chat_id AS id, e.question, iif(e.outdated, NULL, e.answer) AS answer, e.asked_wall_ms AS updated_ms, c.title AS named FROM chat_exchanges e JOIN chats c ON c.id = e.chat_id WHERE ${SHOWN} ORDER BY e.id`).all() as { id: number; question: string; answer: string | null; updated_ms: number; named: string | null }[]
+    const chats = new Map<number, ChatDay['chats'][number] & { says: number }>()
     for (const r of rows) {
+      // A chat goes by the name it was given, else its first real question, else how its first real answer starts, else
+      // the first thing said in it.
+      const reply = r.answer?.replace(NUMBERS, '').trim().split('\n')[0] ?? ''
+      const [title, worth] = r.named !== null ? [r.named, 3] : says(r.question) ? [r.question, 2] : says(reply) ? [reply, 1] : [r.question, 0]
       const c = chats.get(r.id)
-      // A chat goes by the name it was given, else its first real question.
-      if (!c) chats.set(r.id, { id: r.id, title: r.named ?? (says(r.question) ? r.question : ''), updated_ms: r.updated_ms })
+      if (!c) chats.set(r.id, { id: r.id, title, updated_ms: r.updated_ms, says: worth })
       else {
         c.updated_ms = Math.max(c.updated_ms, r.updated_ms)
-        if (!c.title && says(r.question)) c.title = r.question
+        if (worth > c.says) [c.title, c.says] = [title, worth]
       }
     }
     const days: ChatDay[] = []
     for (const { id, title, updated_ms } of [...chats.values()].sort((a, b) => b.updated_ms - a.updated_ms || b.id - a.id)) {
       const day = localIso(updated_ms).slice(0, 10)
       if (days.at(-1)?.day !== day) days.push({ day, chats: [] })
-      days.at(-1)!.chats.push({ id, title: title.replace(/[\r\n]+/g, ' ').trim() || NEW_CHAT, updated_ms })
+      days.at(-1)!.chats.push({ id, title: title.replace(/[\r\n]+/g, ' ').trim(), updated_ms })
     }
     return days
   }
