@@ -663,6 +663,9 @@ function startServices(member: WorkMember | null): void {
     capture.start(true)
     showAndNavigate('settings')
   })
+  capture.once('history_import_partial', (count: number) => {
+    void dialog.showMessageBox({ type: 'warning', message: 'Some earlier activity couldn’t be restored.', detail: `Damaged records: ${count}. Your old files are still there.` })
+  })
   capture.once('history_import_failed', () => {
     void dialog.showMessageBox({ type: 'error', message: 'Daylens couldn’t bring over your earlier history.', detail: 'Your old files are still there. Daylens will try again next time you open it.' })
   })

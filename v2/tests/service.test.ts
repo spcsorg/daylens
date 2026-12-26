@@ -349,6 +349,43 @@ function v1Config(appData: string, folder: string, config: Record<string, unknow
 // V1's data folders: the Mac app's, then its older name; on Windows and Linux, the app's and the Windows build's.
 const [V1_FOLDER, V1_OTHER_FOLDER] = process.platform === 'darwin' ? ['Daylens Desktop', 'Daylens'] : ['Daylens', 'DaylensWindows']
 
+test('resuming after review requests capture restart and restores opted-in agent sessions', async () => {
+  const { work, dataDir } = setup()
+  const appData = path.join(work, 'appData')
+  v1Config(appData, V1_FOLDER, { trackingControlsEnabled: true, trackingExcludedSites: [null, 'hidden.invalid'] })
+  const env = { HOME: work, USERPROFILE: work, CLAUDE_CONFIG_DIR: path.join(work, '.claude'), CODEX_HOME: path.join(work, '.codex') }
+  const args = ['--v1-app-data', appData, '--agent-sessions']
+  const review = spawn(process.execPath, [SERVICE, '--helper', process.execPath, '--helper-arg', FAKE, '--data-dir', dataDir, ...args, '--review-v1-privacy'], {
+    env: { ...process.env, ...env, FAKE_PIDFILE: path.join(work, 'pids') },
+  })
+  let output = ''
+  review.stdout.on('data', chunk => { output += chunk })
+  const enabled = () => {
+    const db = new Database(path.join(dataDir, DB_FILE), { readonly: true })
+    try {
+      return db.prepare("SELECT value FROM meta WHERE key='agent_sessions_enabled'").pluck().get()
+    } finally {
+      db.close()
+    }
+  }
+  try {
+    await waitFor(() => helperPids(work).length > 0)
+    assert.equal(enabled(), '0')
+    review.stdin.write('{"op":"resume","id":"review"}\n')
+    await waitFor(() => output.includes('"op":"privacy_reviewed"'))
+    assert.match(output, /"id":"review","ok":true/)
+  } finally {
+    await stopService(review)
+  }
+  const next = startService(dataDir, work, env, args)
+  try {
+    await waitFor(() => next.log().includes('helper hello'))
+    assert.equal(enabled(), '1')
+  } finally {
+    await stopService(next.proc)
+  }
+})
+
 test('installed over V1, a new store starts paused with the exclusions V1 kept, and only a new store reads them', async () => {
   const { work, dataDir } = setup()
   const appData = path.join(work, 'appData')

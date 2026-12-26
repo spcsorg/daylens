@@ -306,8 +306,11 @@ export class HistoryReader {
     let c = this.cursors.get(run)
     if (c) return c
     const stored = this.sink.meta(cursorKey(run))
-    if (stored) c = JSON.parse(stored) as Cursor
-    else {
+    if (stored) {
+      c = JSON.parse(stored) as Cursor
+      const boundary = Number(this.sink.meta(FROM_KEY))
+      if (boundary > c.from) c.from = boundary
+    } else {
       const now = this.now()
       let from = Number(this.sink.meta(FROM_KEY))
       if (!(from > 0)) {

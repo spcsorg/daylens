@@ -195,7 +195,14 @@ export function importPersonal(
     return true
   }
 
-  const config: Row = JSON.parse((snapshotText(folder, staging, path.join(folder, 'config.json'), 'config.json') ?? '{}').replace(/^\uFEFF/, ''))
+  let config: Row = {}
+  try {
+    config = JSON.parse((snapshotText(folder, staging, path.join(folder, 'config.json'), 'config.json') ?? '{}').replace(/^\uFEFF/, '')) ?? {}
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code
+    if (storage.store.meta('v1_privacy_review') !== 'confirmed' ||
+      !(error instanceof SyntaxError || code === 'ERR_ENCODING_INVALID_ENCODED_DATA' || code === 'EACCES' || code === 'EPERM')) throw error
+  }
   const profile = lines(text(config.userName), Array.isArray(config.userGoals) && config.userGoals.map(text).join('\n'), text(config.openrouterModel))
   if (profile) {
     counts.set('profile', 1)

@@ -92,8 +92,10 @@ const storage = new Storage(store, dataDir, {
   onError: (code) => log(`storage error code=${code}`),
   orderingPoint: () => readOrderingPoint(values.helper!, values['helper-arg'] ?? [], log),
 })
-const reviewed = store.meta('v1_privacy_review') === '1'
-const privacyState = v1AppData ? restoreV1Exclusions(v1AppData, storage, review || reviewed) : 'ready'
+const reviewState = store.meta('v1_privacy_review')
+const reviewed = reviewState === '1'
+let historyBlocked = false
+const privacyState = v1AppData && reviewState !== 'confirmed' ? restoreV1Exclusions(v1AppData, storage, review || reviewed) : 'ready'
 if (privacyState === 'blocked') privacyFailed()
 if (privacyState === 'review') {
   if (!reviewed) {
@@ -106,8 +108,10 @@ if (privacyState === 'review') {
 } else if (v1AppData) {
   if (reviewed) store.setMeta('v1_privacy_review', null)
   try {
-    importHistory(v1AppData, storage, log)
+    const count = importHistory(v1AppData, storage, log)
+    if (count) process.stdout.write(JSON.stringify({ op: 'history_import_partial', count }) + '\n')
   } catch {
+    historyBlocked = true
     log('v1 history import failed')
     if (values['init-only']) process.exit(1)
     process.stdout.write(JSON.stringify({ op: 'history_import_failed' }) + '\n')
@@ -145,6 +149,9 @@ if (store.meta(PAUSE_OWED_KEY) !== null) {
 // Every pause change reaches the extensions: a pause of everything shows in their status.
 storage.bus.on((change) => {
   if (change.kind !== 'pause') return
+  if (privacyState === 'review' && change.payload.ended === 'resumed' && !change.payload.app) {
+    setImmediate(() => out({ op: 'privacy_reviewed' }))
+  }
   const state = pause.state()
   log(`capture ${state.paused ? 'paused' : 'resumed'}${change.payload.app ? ' scope=app' : ''}`)
   browserSocket?.broadcast(statusMsg(state))
@@ -212,7 +219,7 @@ const agents = readAgents
 
 // DAYLENS_V2_HISTORY_HOME points the readers at another home folder: test profiles, never the person's own.
 const history =
-  values['browser-history'] && (process.platform === 'darwin' || process.platform === 'win32')
+  values['browser-history'] && !historyBlocked && privacyState !== 'review' && (process.platform === 'darwin' || process.platform === 'win32')
     ? new HistoryReader(store, { home: process.env.DAYLENS_V2_HISTORY_HOME ?? os.homedir(), copyDir: historyCopyDir(dataDir), intervalMs: Number(values['reconcile-s']) * 1000, log, ...(process.platform === 'win32' && { browsers: () => windowsHistoryBrowsers() }) })
     : null
 

@@ -108,6 +108,10 @@ export class Capture extends EventEmitter {
       clearTimeout(p.timer)
       this.pending.delete(msg.id)
       p.resolve(msg as Reply)
+    } else if (msg.op === 'privacy_reviewed' && !this.stopping) {
+      this.restart()
+    } else if (msg.op === 'history_import_partial' && typeof msg.count === 'number') {
+      this.emit('history_import_partial', msg.count)
     } else if (msg.op === 'history_import_failed') {
       this.emit('history_import_failed')
     } else if (msg.op === 'ai_unavailable') {

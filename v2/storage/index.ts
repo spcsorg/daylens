@@ -1006,7 +1006,12 @@ export class Storage {
     this.privacyWrite(false, () => this.bus.commit(
       'pause',
       { ended: reason, at_wall_ms: end, ...(p.app_id === null ? {} : { app: true }) },
-      () => this.writePauseEnd(p, end),
+      () => {
+        this.writePauseEnd(p, end)
+        if (p.app_id === null && reason === 'resumed') {
+          this.db.prepare("UPDATE meta SET value='confirmed' WHERE key='v1_privacy_review' AND value='1'").run()
+        }
+      },
       () => this.installPauses(),
     ))
     this.armPauseTimer()

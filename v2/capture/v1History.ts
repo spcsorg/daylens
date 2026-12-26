@@ -13,6 +13,8 @@ import { MAX_ROW_SPAN_MS } from './store.ts'
 import { appsByName, readV1Privacy, v1Dirs } from './v1Privacy.ts'
 
 const MARK = 'v1_history_imported'
+const RETRY = 'v1_damaged_activity'
+type Pending = { file: string; stamp: string; rows: Record<string, (string | number)[]> }
 const SOURCE = 'v1_history'
 const files = ['', '-wal', '-journal']
 
@@ -45,14 +47,19 @@ function stat(file: string) {
   return s && `${s.ino}:${s.size}:${s.mtimeNs}:${s.ctimeNs}`
 }
 
-function profiles(appData: string) {
+function profiles(appData: string, confirmed: boolean) {
   const sources = []
   for (const [index, dir] of v1Dirs(appData, process.platform).entries()) {
     const folder = lstatSync(dir, { throwIfNoEntry: false })
     if (!folder) continue
     if (!folder.isDirectory()) throw new Error('invalid version 1 directory')
     const config = path.join(dir, 'config.json')
-    const onboarded = stat(config) && JSON.parse(readFileSync(config, 'utf8').replace(/^\uFEFF/, ''))?.onboardingComplete === true
+    let onboarded = false
+    try {
+      if (stat(config)) onboarded = JSON.parse(readFileSync(config, 'utf8').replace(/^\uFEFF/, ''))?.onboardingComplete === true
+    } catch (error) {
+      if (!confirmed) throw error
+    }
     let last = 0
     for (const name of ['config.json', 'daylens.sqlite', 'daylens.sqlite-wal', 'daylens.db', 'artifacts', 'generated-reports', 'tracker-owner.json']) {
       last = Math.max(last, lstatSync(path.join(dir, name), { throwIfNoEntry: false })?.mtimeMs ?? 0)
@@ -103,7 +110,7 @@ const states = new Map<string, [ObservationRow['kind'], string]>([
   ['idle_start', ['input', 'idle']], ['idle_end', ['input', 'active']],
 ])
 
-function merge(src: Database.Database, storage: Storage, hidden: ReturnType<typeof hiddenEvidence>) {
+function merge(src: Database.Database, storage: Storage, hidden: ReturnType<typeof hiddenEvidence>, pending: Pending, prior?: Pending) {
   const { db, rules, store } = storage
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone
   const platform = process.platform === 'win32' ? 'windows' : process.platform === 'darwin' ? 'macos' : 'linux'
@@ -120,6 +127,7 @@ function merge(src: Database.Database, storage: Storage, hidden: ReturnType<type
       invalid++
       return
     }
+    if (kind === 'focus') end = hidden.cut(t, end, id, name)
     if (hidden.hidden(t, end, id, name, url, domain)) {
       filtered++
       return
@@ -147,9 +155,15 @@ function merge(src: Database.Database, storage: Storage, hidden: ReturnType<type
   }
   const has = (table: string) => src.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(table)
   let expected = 0
-  function rows<T>(table: string, order: string) {
-    expected += src.prepare(`SELECT count(*) FROM ${table}`).pluck().get() as number
-    return src.prepare(`SELECT * FROM ${table} ORDER BY ${order}, id`).iterate() as Iterable<T>
+  function* rows<T>(table: string, order: string) {
+    const select = prior ? `${table} WHERE id IN (SELECT value FROM json_each(?))` : table
+    const args = prior ? [JSON.stringify(prior.rows[table] ?? [])] : []
+    expected += src.prepare(`SELECT count(*) FROM ${select}`).pluck().get(...args) as number
+    for (const row of src.prepare(`SELECT * FROM ${select} ORDER BY ${order}, id`).iterate(...args) as Iterable<T & { id: string | number }>) {
+      const previous = invalid
+      yield row
+      if (invalid !== previous) (pending.rows[table] ??= []).push(row.id)
+    }
   }
   for (const s of rows<Session>('app_sessions', 'start_time')) {
     const end = s.end_time ?? (Number.isFinite(s.duration_sec) ? s.start_time + s.duration_sec * 1000 : NaN)
@@ -178,30 +192,41 @@ function merge(src: Database.Database, storage: Storage, hidden: ReturnType<type
     db.prepare(`INSERT INTO meta VALUES ('derive_from', ?) ON CONFLICT(key) DO UPDATE SET value=CAST(min(CAST(value AS INTEGER), ?) AS TEXT)`).run(String(first), first)
     storage.derived.refreshFromMark()
   }
-  db.prepare('INSERT INTO meta(key,value) VALUES(?,?)').run(MARK, '1')
+  db.prepare('INSERT OR IGNORE INTO meta(key,value) VALUES(?,?)').run(MARK, '1')
+  if (invalid) db.prepare('INSERT OR REPLACE INTO meta(key,value) VALUES(?,?)').run(RETRY, JSON.stringify(pending))
+  else if (prior) db.prepare('DELETE FROM meta WHERE key=?').run(RETRY)
   return { read, imported, filtered, duplicates, invalid }
 }
 
-export function importHistory(appData: string, storage: Storage, log: (line: string) => void): void {
+export function importHistory(appData: string, storage: Storage, log: (line: string) => void): number | undefined {
   const historyDone = storage.store.meta(MARK)
-  if (historyDone && storage.store.meta('v1_personal_imported')) return
-  const sources = profiles(appData)
-  if (!sources.length) return
+  const retry = storage.store.meta(RETRY)
+  const prior: Pending | undefined = retry ? JSON.parse(retry) : undefined
+  if (historyDone && !prior && storage.store.meta('v1_personal_imported')) return
+  const sources = profiles(appData, storage.store.meta('v1_privacy_review') === 'confirmed')
+  const source = prior ? sources.find(s => path.relative(appData, s.file) === prior.file) : sources[0]
+  if (!source) return
+  const stamp = JSON.stringify(files.map(s => stat(source.file + s)))
+  if (prior?.stamp === stamp) return
+  const pending: Pending = { file: path.relative(appData, source.file), stamp, rows: {} }
   const staging = mkdtempSync(path.join(path.dirname(storage.store.file), '.upgrade-'))
   try {
-    const src = snapshot(sources[0]!.file, staging)
+    const src = snapshot(source.file, staging)
     try {
       verifyDatabase(src)
-      const folder = path.dirname(sources[0]!.file)
+      const folder = path.dirname(source.file)
+      const hidden = hiddenEvidence(src)
+      if (hidden.any && !prior) {
+        storage.db.prepare('INSERT OR REPLACE INTO meta(key,value) VALUES(?,?)').run(HISTORY_FROM_KEY, String(Date.now()))
+      }
       const result = checkedUpgrade(storage.db, () => {
-        const hidden = hiddenEvidence(src)
-        if (hidden.any) storage.db.prepare('INSERT OR IGNORE INTO meta(key,value) VALUES(?,?)').run(HISTORY_FROM_KEY, String(Date.now()))
-        const activity = historyDone ? { read: 0, imported: 0, filtered: 0, duplicates: 0, invalid: 0 } : merge(src, storage, hidden)
+        const activity = historyDone && !prior ? { read: 0, imported: 0, filtered: 0, duplicates: 0, invalid: 0 } : merge(src, storage, hidden, pending, prior)
         const counts = importPersonal(src, storage, folder, staging, hidden)
         return { ...activity, counts }
       }, write => storage.bus.commit('hour', { imported: true }, write))
       for (const line of result.counts) log(line)
       log(`v1 history read=${result.read} imported=${result.imported} filtered=${result.filtered} duplicates=${result.duplicates} invalid=${result.invalid} other_profiles=${sources.length - 1}`)
+      if (!prior) return result.invalid + hidden.damaged
     } finally {
       src.close()
     }

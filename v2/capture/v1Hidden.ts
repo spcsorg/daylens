@@ -8,9 +8,10 @@ export function hiddenEvidence(src: Database.Database) {
   const tables = new Set(src.prepare("SELECT name FROM sqlite_master WHERE type='table'").pluck().all())
   const spans: Span[] = []
   const blocks = new Set<string>()
+  let damaged = 0
   if (tables.has('timeline_block_reviews')) {
     const times = tables.has('timeline_blocks') && src.prepare('SELECT start_time AS startTime,end_time AS endTime FROM timeline_blocks WHERE id=?')
-    for (const row of src.prepare("SELECT block_id,original_block_json FROM timeline_block_reviews WHERE review_state='ignored'").iterate() as Iterable<{block_id: string; original_block_json: string}>) {
+    for (const row of src.prepare("SELECT * FROM timeline_block_reviews WHERE review_state='ignored'").iterate() as Iterable<{block_id: string; original_block_json: string; date?: string}>) {
       blocks.add(row.block_id)
       let original
       try {
@@ -18,8 +19,16 @@ export function hiddenEvidence(src: Database.Database) {
       } catch {
         original = null
       }
-      const block = original?.startTime != null && original?.endTime != null ? original : times && times.get(row.block_id)
-      spans.push({ from: block?.startTime, to: block?.endTime })
+      const valid = (b: { startTime: number; endTime: number } | undefined) => b && Number.isSafeInteger(b.startTime) && Number.isSafeInteger(b.endTime) && b.startTime < b.endTime
+      const block = valid(original) ? original : times && times.get(row.block_id)
+      if (valid(block)) {
+        spans.push({ from: block.startTime, to: block.endTime })
+      } else {
+        damaged++
+        const day = new Date(`${row.date}T00:00:00`)
+        if (!Number.isFinite(day.getTime())) throw new Error('unreadable hidden date')
+        spans.push({ from: day.getTime(), to: day.setDate(day.getDate() + 1) })
+      }
     }
   }
   if (tables.has('evidence_exclusions')) {
@@ -32,18 +41,28 @@ export function hiddenEvidence(src: Database.Database) {
   for (const { from, to } of spans) {
     if (!Number.isSafeInteger(from) || !Number.isSafeInteger(to) || to <= from) throw new Error('unreadable hidden time')
   }
+  function matches(s: Span, id: string | null, name: string | null, url: string | null, domain?: string) {
+    if (s.site) return [domain, url && addressHost(url)].some(host => host && (lower(host) === s.site || lower(host)?.endsWith('.' + s.site)))
+    if (s.app || s.name) return !!((s.app && s.app === lower(id)) || (s.name && s.name === lower(name)))
+    return true
+  }
   return {
     blocks,
+    damaged,
     any: spans.length > 0,
+    cut(from: number, to: number, id: string | null, name: string | null) {
+      for (const s of spans) {
+        if (s.from > from && s.from < to && matches(s, id, name, null)) to = s.from
+      }
+      return to
+    },
     overlaps(from: number, to: number) {
       return spans.some(s => s.from < to && s.to > from)
     },
     hidden(from: number, to: number, id: string | null, name: string | null, url: string | null, domain?: string) {
       return spans.some(s => {
         if (s.from >= Math.max(from + 1, to) || s.to <= from) return false
-        if (s.site) return [domain, url && addressHost(url)].some(host => host && (lower(host) === s.site || lower(host)?.endsWith('.' + s.site)))
-        if (s.app || s.name) return !!((s.app && s.app === lower(id)) || (s.name && s.name === lower(name)))
-        return true
+        return matches(s, id, name, url, domain)
       })
     },
   }
