@@ -69,6 +69,7 @@ export function fileNames(files: string): string[] {
 
 export interface ObsRow {
   id: number
+  source?: string
   kind: string
   state: string | null
   event_wall_ms: number
@@ -156,7 +157,7 @@ export class IntervalBuilder {
     // The browser's own row is what keeps being sighted while it stays in front; a page lasts as long.
     let end = f.last_seen_wall_ms
     // Up to the next row, but never more than CONTINUITY_MS past the last sighting.
-    if (nextWallMs !== null) end = Math.min(Math.max(end, Math.min(nextWallMs, end + CONTINUITY_MS)), nextWallMs)
+    if (nextWallMs !== null) end = Math.min(end + (f.source === 'v1_history' ? 0 : CONTINUITY_MS), nextWallMs)
     end = Math.max(this.cut(o.event_wall_ms, end, o), o.event_wall_ms)
     this.emit({
       obs_id: o.id,
@@ -194,7 +195,7 @@ export class Derived {
     this.admit = opts.admit ?? (() => true)
     // Page addresses arrive with the browser step; until then observations have no url column.
     const url = hasColumn(db, 'observations', 'url') ? 'url' : 'NULL AS url'
-    this.obsColumns = `id, kind, state, event_wall_ms, last_seen_wall_ms, tz_offset_min, app_id, app_name, title, title_state, ${url}`
+    this.obsColumns = `id, source, kind, state, event_wall_ms, last_seen_wall_ms, tz_offset_min, app_id, app_name, title, title_state, ${url}`
     this.upsertInterval = db.prepare(`
       INSERT INTO intervals (obs_id, start_wall_ms, end_wall_ms, tz_offset_min, app_id, app_name, title, title_state, url, site, files)
       VALUES (@obs_id, @start_wall_ms, @end_wall_ms, @tz_offset_min, @app_id, @app_name, @title, @title_state, @url, @site, @files)

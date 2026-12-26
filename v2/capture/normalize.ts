@@ -250,10 +250,13 @@ export class Privacy {
   }
 
   /** The exclusion rule itself, shared by capture and by every other way rows enter storage (import). */
-  excludes(appId: string | null, path: string | null, aumid: string | null = null): boolean {
+  excludes(appId: string | null, path: string | null, aumid: string | null = null, name: string | null = null): boolean {
     const id = appId?.toLowerCase() ?? null
     const exe = path ? basename(path) : null
     const a = aumid?.toLowerCase() ?? null
+    const display = name?.trim().toLowerCase()
+    if (display && this.byAppId.has(display)) return true
+    if (exe && (this.byAppId.has(exe) || this.byAppId.has(exe.replace(/\.exe$/, '')))) return true
     return (id !== null && this.byAppId.has(id)) || (a !== null && this.byAppId.has(a)) || (exe !== null && this.byExe.has(exe))
   }
 
@@ -261,7 +264,7 @@ export class Privacy {
     const appId = app.app_id?.toLowerCase() ?? null
     const exe = app.path ? basename(app.path) : null
     const aumid = app.store?.aumid.toLowerCase() ?? null
-    if (this.excludes(app.app_id, app.path, aumid)) return { excluded: true, title: 'withheld_unknown_app' }
+    if (this.excludes(app.app_id, app.path, aumid, app.name)) return { excluded: true, title: 'withheld_unknown_app' }
     if (appId !== null && this.pausedApps.has(appId)) return { excluded: true, paused: true, title: 'withheld_unknown_app' }
     if (app.identity_state !== 'ok' || (appId === null && exe === null)) {
       return { excluded: false, title: 'withheld_unknown_app' }
