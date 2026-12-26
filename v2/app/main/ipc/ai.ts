@@ -15,7 +15,8 @@ import { dataDir } from '../paths.ts'
 import type { ActionHandlers } from './context.ts'
 
 const CHECK_TIMEOUT_MS = 15_000
-// When to look again at an AI too slow to say it is signed in: Daylens is often busy starting with the computer.
+// When to look again at an AI too slow to say it is signed in, as a computer starting up often is, and how often at most
+// at a signed-out Codex, which takes starting its server.
 const AGAIN_MS = 5 * 60_000
 
 let store: PatientKeyStore | null = null
@@ -35,6 +36,9 @@ let revision = 0
 // The last look at the chosen AI's command found it signed out or missing.
 let unready = false
 let checking = false
+let slow = false
+let looked = 0
+let later: NodeJS.Timeout | undefined
 
 export function startAi(choice: AiProvider | undefined, fn: () => void): void {
   selected = choice
@@ -82,7 +86,15 @@ export function aiUnavailable(provider: string, reason: ProviderProblem, reporte
 
 /** Looks again at a chosen AI that was found signed out or missing: that can be put right outside Daylens. */
 export function checkAgain(): void {
-  if (unready && !checking) void changed()
+  if (!unready || checking) return
+  const wait = selected === 'codex' && !slow ? looked + AGAIN_MS - Date.now() : 0
+  if (wait > 0) lookIn(wait)
+  else void changed()
+}
+
+function lookIn(ms: number): void {
+  clearTimeout(later)
+  later = setTimeout(checkAgain, ms).unref()
 }
 
 async function changed(verified?: Awaited<ReturnType<typeof subscription>>, failure?: ProviderProblem): Promise<void> {
@@ -94,7 +106,10 @@ async function changed(verified?: Awaited<ReturnType<typeof subscription>>, fail
   if (id !== revision) return
   checking = false
   unready = !!sub && !sub.isolationFailed && !sub.status.signedIn
-  if (sub?.slow) setTimeout(checkAgain, AGAIN_MS).unref()
+  slow = !!sub?.slow
+  looked = Date.now()
+  clearTimeout(later)
+  if (slow) lookIn(AGAIN_MS)
   const saved = choice !== 'none' && !sub && !keyError && keys().saved()
   problem = !sub ? null : sub.isolationFailed ? 'not_isolated' : !sub.status.installed ? 'not_installed'
     : failure ?? (!sub.status.signedIn ? 'signed_out' : null)

@@ -10,6 +10,8 @@ import type { AiProviders } from '../../app/shared/ai.ts'
 import { standIns } from '../support/standIns.ts'
 import { tempDir } from '../support/tmp.ts'
 
+const { stopServer } = await import('../../app/main/subscriptions.ts')
+
 standIns()
 const folder = tempDir('daylens-checks-again-')
 const electron = `export const app = { isPackaged: false, getPath: () => ${JSON.stringify(folder)} }
@@ -25,7 +27,7 @@ writeFileSync(path.join(folder, 'anthropic-key'), 'sealed')
 let claude = ''
 const looks = path.join(folder, 'looks')
 const signedIn = (authMethod: string) => `echo '${JSON.stringify({ loggedIn: true, authMethod })}'`
-const says = (what: string) => writeFileSync(claude, `#!/bin/sh\necho look >> "${looks}"\n${what}\n`, { mode: 0o755 })
+const says = (what: string, command = 'claude') => writeFileSync(path.join(path.dirname(claude), command), `#!/bin/sh\necho look >> "${looks}"\n${what}\n`, { mode: 0o755 })
 const looked = () => (existsSync(looks) ? readFileSync(looks, 'utf8').trim().split('\n').filter(Boolean).length : 0)
 const until = async (done: () => boolean) => {
   for (let i = 0; i < 400 && !done(); i++) await wait(10)
@@ -103,4 +105,35 @@ test('Settings never says signed out over an AI it has just found signed in', sk
   assert.partialDeepStrictEqual(await settings(), { active: 'none', problem: 'signed_out' })
   says(signedIn('claude.ai'))
   assert.partialDeepStrictEqual(await settings(), { selected: 'claude', active: 'claude', problem: null })
+})
+
+test('coming to the front again and again while an AI is too slow leaves one look for later', skip, async (t) => {
+  await tooSlow(t)
+  ai.checkAgain()
+  await until(() => looked() === 2)
+  t.mock.timers.tick(60_000)
+  await until(() => told === 2)
+  t.mock.timers.tick(4 * 60_000)
+  await wait(100)
+  assert.equal(looked(), 2, 'the first look’s own five minutes are over, and the second’s are not')
+  t.mock.timers.tick(60_000)
+  await until(() => looked() === 3)
+})
+
+test('a signed-out Codex is started at most once in five minutes, however often Daylens comes to the front', skip, async (t) => {
+  const reply = (account: string) => `exec "${process.execPath}" -e '
+    require("node:readline").createInterface({ input: process.stdin }).on("line", (l) => { const { id } = JSON.parse(l); if (id) console.log(JSON.stringify({ id, result: { account: ${account} } })) })'`
+  says(reply('null'), 'codex')
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() })
+  ai.startAi('codex', () => void told++)
+  await until(() => told === 1)
+  for (let i = 0; i < 3; i++) ai.checkAgain()
+  await wait(100)
+  assert.equal(looked(), 1)
+  says(reply('{ type: "chatgpt" }'), 'codex')
+  t.mock.timers.tick(5 * 60_000)
+  await until(() => told === 2)
+  assert.equal(looked(), 2)
+  assert.partialDeepStrictEqual(await settings(), { active: 'codex', problem: null })
+  stopServer()
 })
