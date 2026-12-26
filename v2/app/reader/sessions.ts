@@ -255,11 +255,62 @@ interface Built {
   history: Stretch[]
 }
 
-function build(r: Reader, from: number, to: number, projects: Projects): Built {
-  const spans = r.spans(from, to)
-  const visits = r.visits(from, to)
-  const hours = r.writtenHours(from, to, spans, visits)
-  const found = cut(pieces(spans, projects, hours), r.now())
+interface DayFacts {
+  spans: Span[]
+  visits: ReturnType<Reader['visits']>
+  hours: Map<number, Hour | null>
+  inputs: number[]
+}
+
+// Keep at most one calendar page of raw facts per reader. Project attribution and "current"
+// status depend on the requested period and clock, so calculate both afresh on every view.
+const past = new WeakMap<Reader, { revision: string; days: Map<number, DayFacts> }>()
+
+function buildDays(r: Reader, start: string, count: number, projects: Projects, now: number): Built[] {
+  const bounds = Array.from({ length: count + 1 }, (_, i) => startOf(start, i))
+  const revision = r.revision()
+  const prev = past.get(r)
+  const days = prev?.revision === revision ? prev.days : new Map<number, DayFacts>()
+  const cutoff = r.cutoff() ?? -Infinity
+  const complete = (i: number) => bounds[i]! >= cutoff && bounds[i + 1]! <= now
+  const facts = bounds.slice(0, count).map((from, i) => complete(i) ? days.get(from) : undefined)
+  const missing = facts.flatMap((f, i) => !f && bounds[i]! < now ? [i] : [])
+  if (missing.length) {
+    const first = missing[0]!, last = missing.at(-1)!
+    const from = bounds[first]!, to = Math.min(bounds[last + 1]!, now)
+    const spans = r.spans(from, to)
+    const visits = r.visits(from, to)
+    const inputs = r.agentInputs(from, to)
+    const hours = r.writtenHours(from, to, spans, visits, false, inputs)
+    // Local midnights can be 23 or 25 hours apart. Clip a crossing span on both sides.
+    const byDate = new Map<string, DayFacts>()
+    for (let i = first; i <= last; i++) {
+      const day: DayFacts = { spans: [], visits: [], inputs: [], hours: new Map() }
+      facts[i] = day
+      byDate.set(dateOf(bounds[i]!), day)
+    }
+    let i = first
+    for (const x of spans) {
+      while (i < last && bounds[i + 1]! <= x.s) i++
+      for (let j = i; j <= last && bounds[j]! < x.e; j++) {
+        const s = Math.max(x.s, bounds[j]!), e = Math.min(x.e, bounds[j + 1]!)
+        if (e > s) facts[j]!.spans.push(s === x.s && e === x.e ? x : { ...x, s, e })
+      }
+    }
+    for (const v of visits) byDate.get(dateOf(v.t))!.visits.push(v)
+    for (const t of inputs) byDate.get(dateOf(t))!.inputs.push(t)
+    for (const [t, hour] of hours) byDate.get(dateOf(t))!.hours.set(t, hour)
+  }
+  if (count > 1) {
+    const saved = new Map<number, DayFacts>()
+    facts.forEach((day, i) => { if (day && complete(i)) saved.set(bounds[i]!, day) })
+    past.set(r, { revision, days: saved })
+  }
+  return facts.map((day, i) => build(bounds[i]!, day ?? { spans: [], visits: [], inputs: [], hours: new Map() }, projects, now))
+}
+
+function build(from: number, { spans, visits, hours, inputs }: DayFacts, projects: Projects, now: number): Built {
+  const found = cut(pieces(spans, projects, hours), now)
   const opened: Stretch[] = []
   for (const x of pieces(visits.map((v) => ({ ...v, s: v.t, e: v.t })), projects, hours)) {
     if (found.some((s) => x.s >= startsAt(s) - BREAK_MS && x.s <= endsAt(s) + BREAK_MS)) continue
@@ -269,7 +320,7 @@ function build(r: Reader, from: number, to: number, projects: Projects): Built {
   }
   // A lone page is not a session, unless it is all the day has.
   const long = opened.filter((s) => endsAt(s) - startsAt(s) >= VISITED_MS)
-  return { date: dateOf(from), total_ms: active(spans), spans, inputs: r.agentInputs(from, to), stretches: found, hours, history: found.length + long.length > 0 ? long : opened }
+  return { date: dateOf(from), total_ms: active(spans), spans, inputs, stretches: found, hours, history: found.length + long.length > 0 ? long : opened }
 }
 
 /** Whether next to nothing happened in the hour outside the session, so words about the one are about the other. */
@@ -397,7 +448,7 @@ function view(b: Built, now: number, paint: (g: Group) => Work): SessionDay {
 function painted(r: Reader, start: string, count: number): { built: Built[]; paint: (g: Group) => Work; work: Work[]; now: number } {
   const now = r.now()
   const projects = new Projects(r, startOf(start), startOf(start, count))
-  const built = Array.from({ length: count }, (_, i) => build(r, startOf(start, i), Math.max(startOf(start, i), Math.min(startOf(start, i + 1), now)), projects))
+  const built = buildDays(r, start, count, projects, now)
   const groups = built.flatMap((b) => b.stretches.flatMap(groupsOf))
   const paint = painter(projects)
   const work = new Map<string, Work>()
@@ -457,7 +508,7 @@ function detail(r: Reader, startMs: number, endMs: number): SessionDetail {
   const date = dateOf(startMs)
   const from = startOf(date)
   const projects = new Projects(r, from, startOf(date, 1))
-  const b = build(r, from, Math.min(startOf(date, 1), r.now()), projects)
+  const b = buildDays(r, date, 1, projects, r.now())[0]!
   const s = b.stretches.find((x) => overlap(startsAt(x), endsAt(x), startMs, endMs) > 0)
   const longest = (xs: Iterable<SessionItem>) => [...xs].sort((x, y) => y.ms - x.ms)
   // A site's pages stand together under its name.

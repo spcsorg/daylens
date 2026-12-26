@@ -4,6 +4,7 @@ import type Database from 'better-sqlite3'
 import { MAX_INTERVAL_MS, siteOf } from '../../storage/derive.ts'
 import { isSystemWindow } from '../../capture/defaults.ts'
 import { presenceFromCapture, presenceTimeline } from '../../capture/agents/attribution.ts'
+import { PRESENCE_KINDS } from '../../storage/schema.ts'
 import { readHour } from '../../storage/hours.ts'
 import type { ProjectMerge } from '../../storage/index.ts'
 import type { Reader as Finder } from '../../retrieval/reader.ts'
@@ -83,8 +84,18 @@ export class Reader {
     this.now = now
   }
 
+  private generation = 0
+  private earliest?: { revision: string; lo: number; first: number }
+
+  // data_version sees commits by the capture connection. total_changes sees writes on our own connection.
+  revision(): string {
+    const version = this.db.prepare("SELECT data_version || ':' || total_changes() FROM pragma_data_version").pluck().get()
+    return `${this.generation}:${version}`
+  }
+
   /** Retention changed: the next read loads it again. */
   invalidate(): void {
+    this.generation++
     this.retentionDays = undefined
   }
 
@@ -227,14 +238,17 @@ export class Reader {
   }
 
   private presence(from: number, to: number): { kind: string; state: string; t: number }[] {
+    // Seek once per state kind, then choose the latest of those three. A presence heartbeat
+    // participates in the partial index but must never displace a lock or sleep state.
+    const latest = (kind: string) => `SELECT * FROM (
+      SELECT kind, state, event_wall_ms AS t, id FROM observations WHERE ${PRESENCE_KINDS}
+      AND kind = '${kind}' AND event_wall_ms < ? ORDER BY event_wall_ms DESC, id DESC LIMIT 1)`
     const before = this.db
-      .prepare(
-        `SELECT kind, state, event_wall_ms AS t FROM observations WHERE kind IN ('power', 'session', 'input') AND event_wall_ms < ?
-         ORDER BY event_wall_ms DESC LIMIT 1`,
-      )
-      .all(from) as { kind: string; state: string; t: number }[]
+      .prepare(`SELECT kind, state, t FROM (${['power', 'session', 'input'].map(latest).join(' UNION ALL ')}) ORDER BY t DESC, id DESC LIMIT 1`)
+      .all(from, from, from) as { kind: string; state: string; t: number }[]
     const inside = this.db
-      .prepare(`SELECT kind, state, event_wall_ms AS t FROM observations WHERE kind IN ('power', 'session', 'input') AND event_wall_ms >= ? AND event_wall_ms < ? ORDER BY event_wall_ms`)
+      .prepare(`SELECT kind, state, event_wall_ms AS t FROM observations INDEXED BY observations_presence
+        WHERE ${PRESENCE_KINDS} AND kind <> 'presence' AND event_wall_ms >= ? AND event_wall_ms < ? ORDER BY event_wall_ms`)
       .all(from, to) as { kind: string; state: string; t: number }[]
     return [...before, ...inside]
   }
@@ -279,9 +293,15 @@ export class Reader {
   firstDay(): string | null {
     const cutoff = this.cutoff()
     const lo = cutoff ?? Number.MIN_SAFE_INTEGER
+    const revision = this.revision()
+    const old = this.earliest
+    if (old && old.revision === revision && lo >= old.lo && lo <= old.first) {
+      return Number.isFinite(old.first) ? dateOf(old.first) : null
+    }
     const r = this.db.prepare('SELECT min(start_wall_ms) AS s FROM intervals WHERE start_wall_ms >= ?').get(lo) as { s: number | null }
     const v = this.db.prepare(`SELECT event_wall_ms AS s FROM observations WHERE kind = 'visit' AND event_wall_ms >= ? ORDER BY event_wall_ms LIMIT 1`).get(lo) as { s: number } | undefined
     const first = Math.min(r.s ?? Number.POSITIVE_INFINITY, v?.s ?? Number.POSITIVE_INFINITY)
+    this.earliest = { revision, lo, first }
     return Number.isFinite(first) ? dateOf(first) : null
   }
 
@@ -357,33 +377,47 @@ export class Reader {
    * Written hours, and facts hours a person corrected: a correction shows whether or not AI wrote the hour. One saved
    * for an hour the person wasn't there for, with nothing in front, no page opened and nothing sent to an agent, is null: it folds.
    */
-  writtenHours(from: number, to: number, spans: readonly Span[], visits: readonly VisitRow[], correctedOnly = false): Map<number, { title: string | null; summary: string | null; detail: string | null; edited: boolean; named: boolean; noted: boolean } | null> {
+  writtenHours(from: number, to: number, spans: readonly Span[], visits: readonly VisitRow[], correctedOnly = false, inputs = this.agentInputs(from, to)): Map<number, { title: string | null; summary: string | null; detail: string | null; edited: boolean; named: boolean; noted: boolean } | null> {
     const out = new Map<number, { title: string | null; summary: string | null; detail: string | null; edited: boolean; named: boolean; noted: boolean } | null>()
-    const moments = [...visits.map((v) => v.t), ...this.agentInputs(from, to)]
-    // A window whose app couldn't be identified is in no span, but someone was using it.
-    const front = [...spans, ...this.front(from, to, 'app_id IS NULL')]
-    const there = (h: number) => front.some((x) => x.e > h && x.s < h + HOUR_MS) || moments.some((t) => t >= h && t < h + HOUR_MS)
     const cutoff = this.cutoff()
-    const ids = this.db.prepare('SELECT id FROM hours WHERE start_wall_ms >= ? AND start_wall_ms < ?').all(cutoff === null ? from : Math.max(from, cutoff), to) as { id: number }[]
-    for (const { id } of ids) {
-      const h = readHour(this.db, id)
-      if (!h || (h.status !== 'written' && h.corrected.length === 0)) continue
-      if (h.corrected.length === 0 && !there(h.start_wall_ms)) {
-        out.set(h.start_wall_ms, null)
+    const rows = this.db.prepare(`
+      SELECT h.id, h.start_wall_ms, h.status, h.title, h.summary, h.detail, c.field, c.text,
+             (c.edit_id IS NULL OR c.field_edited = 1) AS explicit
+      FROM hours h LEFT JOIN corrections c ON c.hour_id = h.id AND c.undone_wall_ms IS NULL
+      WHERE h.start_wall_ms >= ? AND h.start_wall_ms < ? ORDER BY h.start_wall_ms, c.id
+    `).all(cutoff === null ? from : Math.max(from, cutoff), to) as {
+      id: number; start_wall_ms: number; status: string; title: string | null; summary: string | null; detail: string | null
+      field: string | null; text: string; explicit: number
+    }[]
+    if (!rows.length) return out
+    const pending = this.tombstones().length > 0
+    // A window without an identified app still counts. Advance through the sorted activity once.
+    const front = [...spans, ...this.front(from, to, 'app_id IS NULL')].sort((a, b) => a.s - b.s)
+    const moments = [...visits.map((v) => v.t), ...inputs].sort((a, b) => a - b)
+    let i = 0, j = 0
+    for (const [start, group] of Map.groupBy(rows, row => row.start_wall_ms)) {
+      const h = group[0]!
+      // Keep the canonical source and deletion-fence checks during an in-progress deletion.
+      if (pending) {
+        const visible = readHour(this.db, h.id)
+        if (!visible || (visible.status !== 'written' && !visible.corrected.length)) continue
+      }
+      // Ordered by correction id, so a later active revision replaces the earlier one per field.
+      const fields = new Map(group.filter(c => c.field !== null).map(c => [c.field, c]))
+      if (h.status !== 'written' && !fields.size) continue
+      while (i < front.length && front[i]!.e <= start) i++
+      while (j < moments.length && moments[j]! < start) j++
+      if (!fields.size && (front[i]?.s ?? Infinity) >= start + HOUR_MS && (moments[j] ?? Infinity) >= start + HOUR_MS) {
+        out.set(start, null)
         continue
       }
-      // Only the visible revision counts. Single-field corrections predate grouped edits and are explicit.
-      const fields = correctedOnly && h.corrected.length ? this.db.prepare(`
-        SELECT field FROM corrections WHERE (edit_id IS NULL OR field_edited = 1)
-        AND id IN (SELECT max(id) FROM corrections WHERE hour_id = ? AND undone_wall_ms IS NULL GROUP BY field)
-      `).pluck().all(id) : h.corrected
-      out.set(h.start_wall_ms, {
-        title: !correctedOnly || fields.includes('title') ? h.title : null,
-        summary: !correctedOnly || fields.includes('summary') ? h.summary : null,
-        detail: correctedOnly ? null : h.detail,
-        edited: h.corrected.length > 0,
-        named: h.corrected.includes('title'),
-        noted: h.corrected.includes('summary'),
+      const value = (field: 'title' | 'summary' | 'detail') => {
+        const c = fields.get(field)
+        return correctedOnly && !c?.explicit ? null : c?.text ?? h[field]
+      }
+      out.set(start, {
+        title: value('title'), summary: value('summary'), detail: correctedOnly ? null : value('detail'),
+        edited: fields.size > 0, named: fields.has('title'), noted: fields.has('summary'),
       })
     }
     return out
