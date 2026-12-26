@@ -1,13 +1,14 @@
-; The installer's progress window runs on a thread of its plug-in's, SpiderBanner. Once the window has gone that thread stays
-; asleep, and NSIS unloads the plug-in from under it: anything that woke it then crashed the installer, with Daylens already
-; installed and open. So it is woken, and waited for, while the plug-in is still there.
+; The installer's progress window runs on a thread of its plug-in's, SpiderBanner. NSIS closes the window and unloads the plug-in
+; without waiting for that thread, which can still be at work or asleep: whatever it did next crashed the installer, with Daylens
+; already installed and open. So the window is closed here first, and its thread woken and waited for while the plug-in is there.
 !macro customHeader
   !ifndef BUILD_UNINSTALLER
     Var bannerThread
     Var bannerThreadId
-    ; Called once the window has gone, before any plug-in is unloaded.
+    ; Called before NSIS closes the progress window: until then its thread can't end.
     Function .onGUIEnd
       ${if} $bannerThread != ""
+        SpiderBanner::Destroy
         ${For} $R8 1 50
           System::Call 'user32::PostThreadMessageW(i $bannerThreadId, i 0, p 0, p 0)'
           System::Call 'kernel32::WaitForSingleObject(p $bannerThread, i 100) i .R9'
