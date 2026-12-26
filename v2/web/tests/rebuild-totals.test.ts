@@ -51,7 +51,7 @@ it("brings the billable time of older days in line and changes no recorded hour"
   expect(await recorded()).toEqual(before);
   await rebuildTotals(env.db, { apply: true });
   expect((await env.pool.query("select actor_id, detail from audit_log where action = 'org.totals_rebuilt'")).rows).toEqual([
-    { actor_id: null, detail: expect.stringMatching(/^billable time [\d,]+\.\d\d h to [\d,]+\.\d\d h, on 1 daily totals$/) },
+    { actor_id: null, detail: "billable time changed on 1 daily totals" },
   ]);
   expect((await rebuildTotals(env.db)).map((r) => "changed" in r && r.changed)).toEqual(env.tables.orgs.map(() => 0));
 }, 60_000);

@@ -5,7 +5,6 @@ import { emptyTables, loadBlocks } from "../db/store";
 import type { Org } from "../domain/model";
 import { rebuildRollups } from "../domain/rollup";
 import { localDate, monthsBefore } from "../domain/time";
-import { hrs } from "../format";
 
 /**
  * Rebuilds every member's rollups from their blocks under the org's policy, so core-hours coverage and local days follow it. Days past the
@@ -56,7 +55,7 @@ export async function rebuildTotals(db: Db, { apply = false, report }: { apply?:
       if (moved || !apply) throw new Undo();
       if (!("skipped" in result) && result.changed) {
         await tx.execute(sql`insert into audit_log (org_id, action, target, detail) values (${id}, 'org.totals_rebuilt', ${`org:${id}`},
-          ${`billable time ${hrs(result.billableBefore)} to ${hrs(result.billableAfter)}, on ${result.changed} daily totals`})`);
+          ${`billable time changed on ${result.changed} daily totals`})`);
       }
     }).catch((e) => {
       if (!(e instanceof Undo)) throw e;
