@@ -78,8 +78,9 @@ test('sharing: turned off in setup, nothing is sent', async () => {
 })
 
 test('sharing: turned off, it stays off when setup moves on by itself', async () => {
-  const d = await launch({ world: 'empty', onboarded: false })
+  const d = await launch({ world: 'empty', onboarded: false }, (w) => { w.env.DAYLENS_TEST_USAGE = usage })
   try {
+    await hold(d)
     const main = d.window.getByRole('main')
     const toggle = main.getByRole('switch', { name: LABEL })
     await toggle.click()
@@ -93,6 +94,9 @@ test('sharing: turned off, it stays off when setup moves on by itself', async ()
     await main.getByRole('button', { name: 'Open Today', exact: true }).click()
     await expect(main.getByRole('heading', { level: 1 })).toHaveText(fixtures.today[0]!.title)
     expect(saved(d)).toBe(false)
+    await crash(d)
+    await d.window.waitForTimeout(1000)
+    expect(await sent(d)).toEqual([])
   } finally {
     await close(d)
   }
