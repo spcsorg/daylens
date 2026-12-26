@@ -193,7 +193,7 @@ test('review keeps readable profile details when another settings file is damage
   assert.equal(launch('--review-v1-privacy').status, 0)
   const store = new Store(data)
   const storage = new Storage(store, data, { deletionStallMs: Infinity })
-  storage.pauseApp('example.app')
+  storage.pauseApp('example.app', null)
   storage.resumeApp('example.app')
   assert.equal(store.meta('v1_privacy_review'), '1')
   storage.resume()
