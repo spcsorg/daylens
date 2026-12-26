@@ -53,7 +53,7 @@ export function Today({ nav, setNav, shell, rec, onAsk, onMark }: { nav: TodayNa
   )
   const page = useRef<HTMLDivElement>(null)
   const shown = data && ('month' in data ? 'month' : 'days' in data ? 'week' : 'day')
-  const previous = useRef(shown)
+  const previous = useRef<Scope | null>(shown)
   useLayoutEffect(() => {
     const from = previous.current
     previous.current = shown
