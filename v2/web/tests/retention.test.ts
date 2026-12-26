@@ -127,6 +127,24 @@ it("records a run that deletes only old Reports questions", async () => {
   await setRetention(13, 7);
 });
 
+it("clears which hours a saved week changed once that's past the activity limit, keeping who saved it and when", async () => {
+  await setRetention(1, 7);
+  const actions = ["timesheet.saved", "timesheet.submitted", "timesheet.resubmitted", "timesheet.rejected"];
+  for (const at of ["2019-11-02T09:00:00Z", "2020-01-31T09:00:00Z"]) for (const action of actions) {
+    await env.pool.query("insert into audit_log (org_id, actor_id, action, target, detail, at) values ($1, $2, $3, 'timesheet:' || $4::text, 'Mon 28 Oct: 3.00 h to 5.00 h', $5)",
+      [org().id, member("Grace Mukamana").id, action, randomUUID(), at]);
+  }
+  const kept = (before: string) => q<{ action: string; detail: string | null }>("select action, detail from audit_log where action like 'timesheet.%' and at < $1 order by at, detail nulls last, action", [before]);
+  await pruneOrgs(env.db, { now: Date.parse("2020-02-01T08:00:00Z") });
+  expect((await kept("2020-02-01")).every((r) => r.detail)).toBe(true);
+  await pruneOrgs(env.db, { now: Date.parse("2020-02-01T08:00:00Z"), apply: true });
+  expect((await kept("2020-01-01")).map((r) => [r.action, !!r.detail])).toEqual([
+    ["timesheet.rejected", true], ["timesheet.resubmitted", false], ["timesheet.saved", false], ["timesheet.submitted", false],
+  ]);
+  expect((await kept("2020-02-01")).filter((r) => r.detail)).toHaveLength(5);
+  await setRetention(13, 7);
+});
+
 it("deletes approved timesheets and their lines once they're past the timesheet limit", async () => {
   await setRetention(1, 1);
   expect(await count("timesheets where org_id = $1 and status = 'approved'", [org().id])).toBeGreaterThan(0);
