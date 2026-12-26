@@ -1,7 +1,7 @@
 import os from 'node:os'
 import { cliEnv, findCli, launchCli } from '../../retrieval/cli.ts'
 import { stopCli } from '../../retrieval/cliProcess.ts'
-import { CodexServer } from '../../retrieval/codex.ts'
+import { CodexServer, TOO_SLOW } from '../../retrieval/codex.ts'
 import type { AiProvider, ProviderStatus, Subscription } from '../shared/ai.ts'
 import type { ActionResult } from '../shared/types.ts'
 
@@ -56,7 +56,8 @@ export function stopServer(): void {
   server = undefined
 }
 
-export async function subscription(provider: Subscription, selected = false, env = cliEnv()): Promise<{ status: ProviderStatus; claude?: string; codex?: CodexServer; isolationFailed?: boolean }> {
+/** A command too slow to answer counts as signed in: asking it a question then says what is wrong, if anything is. */
+export async function subscription(provider: Subscription, selected = false, env = cliEnv(), timeout = 10_000): Promise<{ status: ProviderStatus; claude?: string; codex?: CodexServer; isolationFailed?: boolean }> {
   const started = generation
   const command = await findCli(provider, env)
   const status = { installed: !!command, signedIn: false, plan: null }
@@ -64,19 +65,21 @@ export async function subscription(provider: Subscription, selected = false, env
   try {
     if (provider === 'claude') {
       let out = ''
-      const result = await run(command, ['auth', 'status', '--json'], env, 10_000, (part) => { out += part })
+      const result = await run(command, ['auth', 'status', '--json'], env, timeout, (part) => { out += part })
+      if (result === 'timeout') return { status: { ...status, signedIn: true }, claude: command }
       if (result !== 'ok') return { status }
       return { status: { installed: true, ...claudeStatus(JSON.parse(out)) }, claude: command }
     }
     if (!selected) {
       let chatgpt = false
-      const result = await run(command, ['login', 'status'], env, 10_000, (part) => { chatgpt ||= /logged in using ChatGPT/i.test(part) })
-      return { status: { ...status, signedIn: result === 'ok' && chatgpt } }
+      const result = await run(command, ['login', 'status'], env, timeout, (part) => { chatgpt ||= /logged in using ChatGPT/i.test(part) })
+      return { status: { ...status, signedIn: result === 'timeout' || (result === 'ok' && chatgpt) } }
     }
     if (started !== generation) return { status }
     const codex = server ??= new CodexServer(command)
     return { status: { installed: true, ...await codex.account() }, codex }
   } catch (e) {
+    if (e instanceof Error && e.message === TOO_SLOW && started === generation && server) return { status: { ...status, signedIn: true }, codex: server }
     return { status, isolationFailed: e instanceof Error && e.message === 'Codex configuration not isolated' }
   }
 }

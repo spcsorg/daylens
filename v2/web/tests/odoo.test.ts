@@ -228,6 +228,19 @@ describe("sending approved timesheets", () => {
     }
   });
 
+  it("says when someone's employee is archived in Odoo, and sends to the active one when there are both", async () => {
+    const gone = (await approved()).at(-1)!;
+    const employee = odoo.employees.find((e) => e.work_email.toLowerCase() === gone.email.toLowerCase())!;
+    const send = () => sendToOdoo(as("Paul Mwangi"), { weekStart: WEEK }, env.db);
+    odoo.employees.push({ id: 899, work_email: gone.email, active: false });
+    expect((await send()).sent.map((s) => s.name)).toContain(gone.name);
+    expect([...odoo.lines.values()].some((l) => l.employee_id === 899)).toBe(false);
+    employee.active = false;
+    expect((await send()).skipped).toContainEqual({ name: gone.name, reason: `The employee with the work email ${gone.email} is archived in Odoo.` });
+    employee.active = true;
+    odoo.employees.pop();
+  });
+
   it("sends nothing of another firm, even given its team's ID", async () => {
     const [org, staff, team, client, project, sheet] = [randomUUID(), randomUUID(), randomUUID(), randomUUID(), randomUUID(), randomUUID()];
     const q = (text: string, values: unknown[]) => env.pool.query(text, values);

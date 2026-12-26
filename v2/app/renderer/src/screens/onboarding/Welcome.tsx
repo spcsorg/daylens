@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { act } from '../../lib/api.ts'
 import { Button } from '../../ui/controls.tsx'
-import { WELCOME_STEPS as STEPS } from './copy.ts'
+import { FIRM_GETS, WELCOME_STEPS as STEPS } from './copy.ts'
 import { Preview } from './Preview.tsx'
 import { SignIn } from './SignIn.tsx'
 import { Sky } from './Sky.tsx'
@@ -14,7 +14,7 @@ export interface WelcomeAuth {
   verify(code: string): Promise<void>
 }
 
-export function Welcome({ onDone, auth }: { onDone: () => Promise<void> | void; auth?: WelcomeAuth }) {
+export function Welcome({ onDone, auth, syncs }: { onDone: () => Promise<void> | void; auth?: WelcomeAuth; syncs: boolean }) {
   const [verified, setVerified] = useState(false)
   const [step, setStep] = useState(0)
   const [busy, setBusy] = useState(false)
@@ -42,6 +42,7 @@ export function Welcome({ onDone, auth }: { onDone: () => Promise<void> | void; 
             <div className="wl-heading" key={step}>
               <h1>{s.title}</h1>
               <p>{s.lead}</p>
+              {syncs && step === STEPS.length - 1 && <p>{FIRM_GETS}</p>}
             </div>
             <div className="wl-actions">
               {step > 0 && (

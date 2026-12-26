@@ -9,7 +9,7 @@ import { ValidationError } from "./catalog";
 /**
  * Operator scripts on the server's own connection: db:prune keeps each firm to its retention setting, and db:delete-org
  * removes a firm on request. Both only count unless apply is set. Audit log and leave are the firm's records and stay, apart from
- * logged Reports answers, which are activity.
+ * logged Reports answers and the hours a saved week changed, which are activity.
  */
 
 export type Pruned = { org: string; activityBefore: string; timesheetsBefore: string; blocks: number; rollups: number; timesheets: number; asks: number; applied: boolean } | { org: string; skipped: string };
@@ -47,6 +47,10 @@ export async function pruneOrgs(db: Db, { now = Date.now(), apply = false, repor
         : (await tx.execute<{ n: number }>(sql`select count(*)::int as n from ${from}`)).rows[0]!.n;
       const result = { org: org.name, activityBefore, timesheetsBefore, blocks: await n(where.blocks), rollups: await n(where.rollups), timesheets: await n(where.timesheets),
         asks: await n(where.asks), applied: apply };
+      if (apply) {
+        await tx.execute(sql`update audit_log set detail = null where org_id = ${org.id} and at < ${activityStart}
+          and action in ('timesheet.saved', 'timesheet.submitted', 'timesheet.resubmitted') and detail is not null`);
+      }
       if (apply && result.blocks + result.rollups + result.timesheets + result.asks) {
         await tx.execute(sql`insert into audit_log (org_id, action, target, detail) values (${org.id}, 'org.pruned', ${`org:${org.id}`},
           ${`${result.blocks} blocks, ${result.rollups} daily totals, ${result.timesheets} timesheets and ${result.asks} logged Reports questions, by the retention setting`})`);
