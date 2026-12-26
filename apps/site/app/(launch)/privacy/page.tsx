@@ -4,7 +4,7 @@ import { docMetadata } from "../_launch/doc";
 import { CONTACT_EMAIL, GITHUB_URL } from "../_launch/site";
 import { Footer, Nav } from "../_launch/Chrome";
 
-const UPDATED = "December 19, 2026";
+const UPDATED = "December 26, 2026";
 
 export const metadata: Metadata = docMetadata(
   "/privacy",
@@ -86,9 +86,9 @@ export default function PrivacyPage() {
                   <td>Yes. Don&rsquo;t connect it, or disconnect it</td>
                 </tr>
                 <tr>
-                  <td>Usage analytics and error reports (not in the beta)</td>
-                  <td>Us, through our analytics service</td>
-                  <td>Yes. Settings › Recording and privacy</td>
+                  <td>Crash reports and usage</td>
+                  <td>Us, through Sentry and PostHog</td>
+                  <td>Yes, in setup or Settings › Recording &amp; privacy</td>
                 </tr>
                 <tr>
                   <td>Account, plan, usage counts and payments</td>
@@ -113,7 +113,8 @@ export default function PrivacyPage() {
               are off; new versions come from GitHub releases.
             </li>
             <li>
-              <strong>No usage analytics.</strong> The beta sends no usage data to us.
+              <strong>Crash reports and usage.</strong> The first betas send none. Later ones show you the switch before
+              anything is sent.
             </li>
             <li>
               <strong>No Daylens AI and no billing.</strong> AI runs on your Claude or ChatGPT subscription, through Claude Code or Codex
@@ -226,14 +227,19 @@ export default function PrivacyPage() {
             assistant at any time.
           </p>
 
-          <h3>Usage analytics and error reports (not in the beta)</h3>
+          <h3>Crash reports and usage</h3>
           <p>
-            Usage analytics are on by default. They record how the app is used, under a random install ID: which
-            features and screens are used, setup milestones, errors, speed, AI usage and cost, the app version and
-            operating system. We use them to see what people use and make Daylens better. When Daylens crashes or hits
-            an error, the report says what went wrong inside Daylens. Analytics never include your record: window or
-            page titles, addresses, file names, commit messages, screen text, transcripts, prompts or answers. Turn them off in Settings › Recording and privacy, and nothing
-            more is sent.
+            Daylens can tell us when part of it fails, and count a few moments: installed, setup finished, first day
+            recorded, first chat answered, updated, and each day it is used. We use this to fix problems and see whether
+            Daylens is useful. You see the switch in setup before anything is sent, and you can turn it off at any time in
+            Settings › Recording &amp; privacy.
+          </p>
+          <p>
+            Each report is a fixed name with the time, the app version and your operating system. A failure adds a reason
+            from a fixed list, and an update adds the version before. It never includes
+            anything from your history, your questions or answers, your account or the text of an error. There is no ID
+            for you or your computer. Crash reports go to Sentry and counts go to PostHog. Like any website, they can see
+            the internet address a report comes from. We don&rsquo;t keep it with the report.
           </p>
 
           <h3>Your account, plan and payments</h3>
@@ -298,7 +304,7 @@ export default function PrivacyPage() {
               <strong>Assistants.</strong> See what each one read, and disconnect any of them.
             </li>
             <li>
-              <strong>Usage analytics.</strong> Turn them off in Settings › Recording and privacy. The beta sends none.
+              <strong>Crash reports and usage.</strong> Turn them off in Settings › Recording &amp; privacy.
             </li>
           </ul>
 
@@ -401,7 +407,7 @@ export default function PrivacyPage() {
           <ul>
             <li>The AI model provider behind Daylens AI, for the requests described above, when you use Daylens AI.</li>
             <li>Polar and Flutterwave, for payments you make.</li>
-            <li>Our analytics service, for usage analytics and error reports, unless you turn them off. Not in the beta.</li>
+            <li>Sentry, for crash reports, and PostHog, for usage, unless you turn them off.</li>
             <li>Resend, which stores waitlist emails and sends our email.</li>
             <li>The services that host our website, waitlist and billing service.</li>
           </ul>

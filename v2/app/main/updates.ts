@@ -24,6 +24,8 @@ async function updater() {
   return (await import('electron-updater')).default.autoUpdater
 }
 
+let stage: 'check' | 'download' | 'install' = 'check'
+
 export function updatePrompt(restart: () => void): (version: string) => void {
   let offered: string | null = null
   let waiting = false
@@ -64,16 +66,23 @@ export function watchDownloads(downloads: NodeJS.EventEmitter, native: NodeJS.Ev
   })
 }
 
-export function startUpdates(o: { log: (line: string) => void; onReady: (version: string) => void }): void {
+export function startUpdates(o: { log: (line: string) => void; onReady: (version: string) => void; onFailed: (at: typeof stage) => void }): void {
   if (!app.isPackaged || STORE || (process.platform !== 'darwin' && process.platform !== 'win32')) return
   setTimeout(async () => {
     if (process.platform === 'darwin' && !(await developerIdSigned())) return o.log('updates off: this build is not Developer ID signed')
     const u = await updater()
     u.logger = null
-    u.on('error', (err: Error) => o.log(`update failed ${err.message}`))
+    u.on('update-available', () => { stage = 'download' })
+    u.on('error', (err: Error) => {
+      o.log(`update failed ${err.message}`)
+      o.onFailed(stage)
+    })
     watchDownloads(u, process.platform === 'darwin' ? nativeUpdater : null, o.onReady)
     // A failed check is logged by the error handler above.
-    const check = () => void u.checkForUpdates().catch(() => {})
+    const check = () => {
+      stage = 'check'
+      void u.checkForUpdates().catch(() => {})
+    }
     check()
     setInterval(check, RECHECK_MS).unref()
   }, FIRST_CHECK_MS).unref()
@@ -81,6 +90,7 @@ export function startUpdates(o: { log: (line: string) => void; onReady: (version
 
 /** Quits into the downloaded update; Daylens ends here unless the install fails. */
 export async function installUpdate(onFailed: (err: Error) => void): Promise<void> {
+  stage = 'install'
   let failed = false
   let u: Awaited<ReturnType<typeof updater>> | undefined
   const fail = (err: Error) => {

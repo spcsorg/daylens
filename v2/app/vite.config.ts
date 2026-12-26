@@ -3,7 +3,9 @@ import path from 'node:path'
 import { parseEnv } from 'node:util'
 import { defineConfig } from 'vite'
 import { buildTelemetry, localDashboardSettings } from './package/windowsEnterprise.ts'
+import { publicDsn } from './shared/crashReports.ts'
 import { workServer } from './shared/onboarding.ts'
+import { project } from './shared/productEvents.ts'
 
 function enterpriseConfig() {
   const localDashboard = localDashboardSettings()
@@ -20,6 +22,14 @@ function enterpriseConfig() {
   })
 }
 
+// Where personal Daylens sends crash reports and usage. Its names differ from Enterprise's, so neither build can report to
+// the other's projects. Each one works without the other, and a build made with neither sends nothing.
+function usageConfig(): string | undefined {
+  const analytics = project(process.env.DAYLENS_POSTHOG_KEY, process.env.DAYLENS_POSTHOG_HOST)
+  const sentryDsn = publicDsn(process.env.DAYLENS_SENTRY_DSN)
+  if (analytics || sentryDsn) return JSON.stringify({ analytics, sentryDsn })
+}
+
 let enterprise = false
 export default defineConfig({
   root: path.join(import.meta.dirname, 'renderer'),
@@ -34,7 +44,9 @@ export default defineConfig({
       if (enterprise) return [{ tag: 'meta', attrs: { name: 'daylens-enterprise', content: '1' } }]
     },
     generateBundle() {
-      if (enterprise) this.emitFile({ type: 'asset', fileName: 'enterprise.json', source: enterpriseConfig() })
+      if (enterprise) return void this.emitFile({ type: 'asset', fileName: 'enterprise.json', source: enterpriseConfig() })
+      const usage = usageConfig()
+      if (usage) this.emitFile({ type: 'asset', fileName: 'usage.json', source: usage })
     },
   }],
   build: {

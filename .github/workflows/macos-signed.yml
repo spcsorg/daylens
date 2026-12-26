@@ -93,6 +93,9 @@ jobs:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
           APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          DAYLENS_POSTHOG_KEY: ${{ secrets.DAYLENS_POSTHOG_KEY }}
+          DAYLENS_POSTHOG_HOST: ${{ secrets.DAYLENS_POSTHOG_HOST }}
+          DAYLENS_SENTRY_DSN: ${{ secrets.DAYLENS_SENTRY_DSN }}
         run: npm run app:package
       - name: The release build ignores the test switches and ships no tool code
         run: node app/package/checkRelease.ts

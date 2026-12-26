@@ -10,10 +10,8 @@ import { createRoot } from 'react-dom/client'
 import { App } from './App.tsx'
 import { bridge } from './lib/api.ts'
 
-if (import.meta.env.VITE_DAYLENS_ENTERPRISE === '1') {
-  window.addEventListener('error', () => bridge.rendererError())
-  window.addEventListener('unhandledrejection', () => bridge.rendererError())
-}
+window.addEventListener('error', () => bridge.rendererError())
+window.addEventListener('unhandledrejection', () => bridge.rendererError())
 
 document.documentElement.dataset.platform = bridge.platform
 

@@ -14,6 +14,8 @@ export interface Ctx {
   // An app's or a site's icon, by its daylens-icon address.
   icon(url: URL): Promise<{ type: string; bytes: Uint8Array<ArrayBuffer> } | null>
   savePrefs(next: Partial<Prefs>): void
+  // Absent in Enterprise.
+  share?(on: boolean): void
   pushShell(): void
   quit(): void
   requests: AssistantRequests

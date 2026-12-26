@@ -4,31 +4,42 @@ const failures = [
   'CaptureExit', 'HelperStopped', 'UtilityExit', 'BrowserException', 'BrowserRejection',
   'NextRender', 'NextRoute', 'NextAction', 'NextProxy', 'DirectoryWrite', 'ClientsWrite',
   'TimesheetReview', 'WeekWrite', 'AttendanceWrite', 'SettingsWrite', 'ExportFailed', 'SyncFailed',
+  'UpdateFailed', 'AiFailed',
 ] as const
 export type Failure = typeof failures[number]
+const exits = ['crashed', 'abnormal-exit', 'oom', 'launch-failed', 'integrity-failure', 'memory-eviction']
+const reasons = [...exits, 'check', 'download', 'install', 'signed_out', 'not_installed', 'not_isolated', 'unreachable', 'failed']
+
+export function knownVersion(value?: string): string | undefined {
+  if (value && /^\d+\.\d+\.\d+(?:-(?:alpha|beta|rc)\.\d+(?:\.\d+)?)?$/.test(value)) return value
+}
 
 export function publicDsn(value?: string): string | undefined {
   if (typeof value === 'string' && /^https:\/\/[a-f0-9]{32}@o\d+\.ingest(?:\.(?:us|de))?\.sentry\.io\/\d+$/.test(value)) return value
 }
 
-export function crashReporter(value?: string, version?: string) {
+// `sending` runs just before a report leaves, so what counts crashes counts the ones reported.
+export function crashReporter(value?: string, version?: string, os?: string, sending?: (failure: Failure) => void) {
   const dsn = publicDsn(value)
   if (!dsn) return
   const { origin, pathname } = new URL(dsn)
-  const release = version && /^\d+\.\d+\.\d+(?:-(?:alpha|beta|rc)\.\d+)?$/.test(version) ? 'desktop@' + version : undefined
+  const release = knownVersion(version) && 'desktop@' + version
   const last = new Map<Failure, number>()
   let pausedUntil = 0
 
   return async (failure: Failure, reason?: string): Promise<void> => {
     const now = Date.now()
     if (!failures.includes(failure) || now < pausedUntil || now - (last.get(failure) ?? -Infinity) < 60_000) return
-    if (reason !== undefined && !['crashed', 'abnormal-exit', 'oom', 'launch-failed', 'integrity-failure', 'memory-eviction'].includes(reason)) return
+    if (reason !== undefined && !reasons.includes(reason)) return
     last.set(failure, now)
+    sending?.(failure)
     try {
       const event_id = crypto.randomUUID().replaceAll('-', '')
       const event = {
-        event_id, timestamp: now / 1000, platform: 'javascript', level: reason ? 'fatal' : 'error',
-        release, tags: { reason }, fingerprint: [failure, reason ?? 'error'],
+        event_id, timestamp: now / 1000, platform: 'javascript', level: reason && exits.includes(reason) ? 'fatal' : 'error',
+        // Without an address here Sentry works out a city from the connection's before dropping it; its infer_ip setting doesn't stop that.
+        user: { ip_address: '0.0.0.0' },
+        release, tags: { reason, os }, fingerprint: [failure, reason ?? 'error'],
         exception: { values: [{ type: failure, value: reason ?? failure }] },
       }
       // Sentry accepts a public DSN in the envelope itself. No URL parameters or authorization header.

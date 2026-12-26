@@ -17,6 +17,8 @@ npm run app:package
 
 The build stops and names any value that is missing. It writes `build/release/Daylens-<version>-win-x64.msix`, unsigned, which is the file to upload. `--dir` and `--test` stop at the app folder and need no identity.
 
+Set `DAYLENS_SENTRY_DSN` too for it to send crash reports, and `DAYLENS_POSTHOG_KEY` and `DAYLENS_POSTHOG_HOST` for it to count usage ([what is sent](../privacy-and-security.md#crash-reports-and-usage-in-personal-daylens)).
+
 ## Partner Center values
 
 All three are on the app's **Product management › Product identity** page, which appears once the name is reserved.
@@ -83,7 +85,7 @@ Sources: [opening an account](https://learn.microsoft.com/en-us/windows/apps/pub
 >
 > If you use Claude Code or Codex, ask about your days: “When did I work on the budget report?” These answers are written by generative AI. They show what they came from, and they can be wrong. Daylens works without AI too.
 >
-> Your history stays on your computer. Daylens never records what you type or what you do in private browser windows. Pause it, leave out an app or a site, or delete anything, whenever you like.
+> Your history stays on your computer. Daylens never records what you type or what you do in private browser windows. Pause it, leave out an app or a site, or delete anything, whenever you like. Daylens can share crash reports and usage with us, never what's in your history. You see the switch in setup.
 
 **Pictures,** PNG, at least 1366 × 768, on an invented day: Today, a session open, Apps, the week, Chat with an answer, Settings › Recording & privacy.
 

@@ -43,6 +43,8 @@ export interface WorldOptions {
   // time zone and language.
   zone?: string | null
   onboarded?: boolean
+  // null: hasn't seen the choice to share crash reports and usage yet.
+  sharing?: boolean | null
   appearance?: 'system' | 'light' | 'dark'
   // Capture starts paused: until resumed, or until a time.
   paused?: true | { until_ms: number }
@@ -67,7 +69,7 @@ export function makeWorld(o: WorldOptions = {}): World {
     for (const d of [path.join(home, '.claude'), path.join(home, '.codex'), path.join(home, 'Documents'), shell]) mkdirSync(d, { recursive: true })
     // The stand-in helper's TextEdit window shows this file, so clicking it opens the file itself.
     writeFileSync(path.join(home, 'Documents', 'Pricing memo.txt'), 'Pricing memo: draft.\n')
-    writeFileSync(path.join(shell, 'shell.json'), JSON.stringify({ onboarded: o.onboarded ?? true, appearance: o.appearance ?? 'system' }))
+    writeFileSync(path.join(shell, 'shell.json'), JSON.stringify({ onboarded: o.onboarded ?? true, appearance: o.appearance ?? 'system', sharing: o.sharing === undefined ? (o.onboarded === false ? null : false) : o.sharing }))
 
     const zone = o.zone === undefined ? 'America/Phoenix' : o.zone
     const { ELECTRON_RUN_AS_NODE: _node, DAYLENS_TEST_NOW: _now, DAYLENS_TEST_OFFSET_MS: _offset, ...inherited } = process.env

@@ -6,7 +6,7 @@ The three acceptance paths are a new install reaching its first recorded day, ac
 
 ## Scope and approval
 
-Use the person's own AI key, or no AI. Accounts, billing, usage analytics, screen recording and audio stay outside this beta. Their full-release requirements remain in the build plan. The beta has no promised launch date.
+Use the person's own AI key, or no AI. Accounts, billing, screen recording and audio stay outside this beta. Their full-release requirements remain in the build plan. [Crash reports and usage](privacy-and-security.md#crash-reports-and-usage-in-personal-daylens) are in it, with a switch. The beta has no promised launch date.
 
 Open pull requests for review. Merging, publishing a release, deploying the V1 download or update routes, store submissions, signing identities, DNS and account or repository settings all need the maintainer's approval. Never enable automatic merging.
 

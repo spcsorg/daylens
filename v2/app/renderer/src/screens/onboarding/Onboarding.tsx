@@ -10,6 +10,7 @@ import { errorText, noWindowsText, seesNoWindows } from '../../ui/status.tsx'
 import { AiRow } from '../chat/ChooseAi.tsx'
 import { choose, firstOf, loadHarnesses, useChat } from '../chat/store.ts'
 import { useOpenPrivacy } from '../settings/AiTab.tsx'
+import { useShareChoice, useShareLine } from '../settings/ShareUsage.tsx'
 import { Welcome, type WelcomeAuth } from './Welcome.tsx'
 import './onboarding.css'
 
@@ -39,6 +40,8 @@ export function Onboarding({ shell, onDone }: { shell: ShellState | null; onDone
   const allowed = permission === 'granted'
   const notApplicable = permission === 'not_applicable'
   const toast = useToast()
+  const choice = useShareChoice()
+  const share = useShareLine(shell, choice)
   const finish = async () => {
     setSaving(true)
     const r = await act({ a: 'onboarded' })
@@ -47,6 +50,9 @@ export function Onboarding({ shell, onDone }: { shell: ShellState | null; onDone
     onDone()
   }
   const afterPermission = () => (ENTERPRISE ? void finish() : setStep('ai'))
+  const goOn = async () => {
+    if (await share.keep()) afterPermission()
+  }
   useEffect(() => {
     if (step === 'waiting' && permission) {
       setStep('permission')
@@ -59,7 +65,7 @@ export function Onboarding({ shell, onDone }: { shell: ShellState | null; onDone
   }, [allowed])
   const work = shell?.workAccount
   const signedOut = !!work && !work.member
-  if (!signedOut && seesNoWindows(shell)) return <NoWindows text={noWindowsText(shell)} onDone={onDone} />
+  if (!signedOut && seesNoWindows(shell)) return <NoWindows shell={shell} choice={choice} text={noWindowsText(shell)} onDone={onDone} />
   if (signedOut || (ENTERPRISE && step === 'welcome')) {
     const auth = signedOut ? { ...workAuth, error: work.error } : work ? undefined : testAuth
     return <Welcome auth={auth} syncs={!!(work ?? testAuth)} onDone={() => (allowed || notApplicable ? finish() : setStep(permission ? 'permission' : 'waiting'))} />
@@ -75,9 +81,10 @@ export function Onboarding({ shell, onDone }: { shell: ShellState | null; onDone
         </div>
       </div>
     )
-  if (step === 'ai') return <FirstAi onDone={onDone} />
+  if (step === 'ai') return <FirstAi shell={shell} choice={choice} onDone={onDone} />
   const openSettings = async () => {
     setStep('permission')
+    if (!(await share.keep())) return
     const r = await act({ a: 'open_settings_privacy' })
     if (!r.ok) return toast({ text: errorText(r.error), error: true })
     setVisited(true)
@@ -98,9 +105,10 @@ export function Onboarding({ shell, onDone }: { shell: ShellState | null; onDone
             </span>
           )}
         </div>
+        {share.line}
         <div className="ob-actions">
           {allowed ? (
-            <Button kind="primary" size="large" enter loading={saving} onClick={afterPermission}>
+            <Button kind="primary" size="large" enter loading={saving} onClick={() => void goOn()}>
               Continue
             </Button>
           ) : (
@@ -109,7 +117,7 @@ export function Onboarding({ shell, onDone }: { shell: ShellState | null; onDone
                 Open System Settings
               </Button>
               {visited && (
-                <Button kind="quiet" size="large" onClick={afterPermission}>
+                <Button kind="quiet" size="large" onClick={() => void goOn()}>
                   Continue without
                 </Button>
               )}
@@ -133,14 +141,16 @@ export function Onboarding({ shell, onDone }: { shell: ShellState | null; onDone
   )
 }
 
-function NoWindows({ text, onDone }: { text: string; onDone: () => void }) {
+function NoWindows({ shell, choice, text, onDone }: { shell: ShellState | null; choice: ReturnType<typeof useShareChoice>; text: string; onDone: () => void }) {
+  const share = useShareLine(shell, choice)
   return (
     <div className="onboarding">
       <div className="onboarding-col">
         <h1>Daylens can’t see your apps in this session</h1>
         <p className="lead">{text}</p>
+        {share.line}
         <div className="ob-actions">
-          <OpenToday onDone={onDone} />
+          <OpenToday keep={share.keep} onDone={onDone} />
         </div>
       </div>
     </div>
@@ -150,7 +160,8 @@ function NoWindows({ text, onDone }: { text: string; onDone: () => void }) {
 const AIS = ['claude', 'codex'] as const
 
 /** An AI for Chat, for whoever wants one. Hour summaries send activity by themselves, so they are chosen in Settings. */
-function FirstAi({ onDone }: { onDone: () => void }) {
+function FirstAi({ shell, choice, onDone }: { shell: ShellState | null; choice: ReturnType<typeof useShareChoice>; onDone: () => void }) {
+  const share = useShareLine(shell, choice)
   const { harnesses, pick } = useChat()
   const [lost, setLost] = useState(false)
   const next = useRef<HTMLDivElement>(null)
@@ -178,8 +189,9 @@ function FirstAi({ onDone }: { onDone: () => void }) {
             return <AiRow key={id} id={id} h={h} chosen={h?.state === 'ready' && pick?.harness === id} onUse={use} />
           })}
         </div>
+        {share.line}
         <div className="ob-actions" ref={next}>
-          <OpenToday onDone={onDone} />
+          <OpenToday keep={share.keep} onDone={onDone} />
         </div>
       </div>
       <button type="button" className="ob-privacy" onClick={openPrivacy}>
@@ -189,7 +201,7 @@ function FirstAi({ onDone }: { onDone: () => void }) {
   )
 }
 
-function OpenToday({ onDone }: { onDone: () => void }) {
+function OpenToday({ keep, onDone }: { keep: () => Promise<boolean>; onDone: () => void }) {
   const toast = useToast()
   return (
     <Button
@@ -197,6 +209,7 @@ function OpenToday({ onDone }: { onDone: () => void }) {
       size="large"
       enter
       onClick={async () => {
+        if (!(await keep())) return
         const r = await act({ a: 'onboarded' })
         if (!r.ok) return toast({ text: errorText(r.error), error: true })
         onDone()

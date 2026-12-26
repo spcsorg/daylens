@@ -12,6 +12,7 @@ import { SearchOverlay } from './screens/search/Search.tsx'
 import { opensSearch } from './screens/search/shortcut.ts'
 import { EnterpriseSettings, type SettingsTab } from './screens/settings/EnterpriseSettings.tsx'
 import { Settings } from './screens/settings/Settings.tsx'
+import { ShareNotice } from './screens/settings/ShareUsage.tsx'
 import { EnterpriseToday } from './screens/today/EnterpriseToday.tsx'
 import { forgetDeleted } from './screens/today/corrections.ts'
 import { Today, type TodayNav } from './screens/today/Today.tsx'
@@ -278,6 +279,7 @@ function Shell() {
       </TopbarSlot>
       {search && <SearchOverlay onClose={() => setSearch(false)} onOpenHour={openHour} onOpenDate={openDate} chat={{ show: () => setScreen('chat'), ask: askInChat }} />}
       <AssistantRequests />
+      {!shell.bench && <ShareNotice shell={shell} />}
     </div>
   )
 }

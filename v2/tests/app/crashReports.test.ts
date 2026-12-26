@@ -40,6 +40,7 @@ test('only a fixed failure and reason enter the event, without stack traces or m
     { type: 'event' },
     {
       event_id, timestamp, platform: 'javascript', level: 'fatal', release: 'desktop@1.2.3-beta.1',
+      user: { ip_address: '0.0.0.0' },
       tags: { reason: 'oom' }, fingerprint: ['RendererExit', 'oom'],
       exception: { values: [{ type: 'RendererExit', value: 'oom' }] },
     },
