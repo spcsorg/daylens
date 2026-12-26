@@ -112,6 +112,12 @@ const says = (q: string) => {
   return !GREETING.test(q) && (signs.length >= 3 || /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u.test(q))
 }
 
+/** A line of an answer without the marks it was written with; nothing for a table's or a code block's. */
+const plain = (line: string) =>
+  /^\s*(?:\||```)/.test(line)
+    ? ''
+    : line.replace(/^\s*(?:(?:#{1,6}|>|[-*+]|\d{1,3}[.)])\s+)+/, '').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/(\*{1,3}|_{2,3}|`)(\S(?:.*?\S)?)\1/g, '$2')
+
 // An answer resting on something a deletion still under way covers is already gone as far as anyone can see.
 const SHOWN = `NOT EXISTS (SELECT 1 FROM chat_reads c JOIN deletion_fence f ON f.kind = 'read' AND f.ref = c.read_id WHERE c.exchange_id = e.id)`
 
@@ -133,21 +139,28 @@ export class Chats {
   }
 
   list(): ChatDay[] {
-    const rows = this.db.prepare(`SELECT e.chat_id AS id, e.question, iif(e.outdated, NULL, e.answer) AS answer, e.asked_wall_ms AS updated_ms, c.title AS named FROM chat_exchanges e JOIN chats c ON c.id = e.chat_id WHERE ${SHOWN} ORDER BY e.id`).all() as { id: number; question: string; answer: string | null; updated_ms: number; named: string | null }[]
+    const rows = this.db.prepare(`SELECT e.chat_id AS id, e.question, e.asked_wall_ms AS updated_ms, c.title AS named FROM chat_exchanges e JOIN chats c ON c.id = e.chat_id WHERE ${SHOWN} ORDER BY e.id`).all() as { id: number; question: string; updated_ms: number; named: string | null }[]
     const chats = new Map<number, ChatDay['chats'][number] & { says: number }>()
     for (const r of rows) {
       // A chat goes by the name it was given, else its first real question, else the first line of an answer that says
       // something, else the first thing said in it.
-      const reply = () => r.answer?.replace(NUMBERS, '').split('\n').find(says)
-      const asked = says(r.question)
-      const said = r.named ?? (asked ? r.question : reply())
-      const title = said ?? r.question
-      const worth = r.named !== null ? 3 : asked ? 2 : said ? 1 : 0
+      const [title, worth] = r.named !== null ? [r.named, 2] : [r.question, says(r.question) ? 1 : 0]
       const c = chats.get(r.id)
       if (!c) chats.set(r.id, { id: r.id, title, updated_ms: r.updated_ms, says: worth })
       else {
         c.updated_ms = Math.max(c.updated_ms, r.updated_ms)
         if (worth > c.says) [c.title, c.says] = [title, worth]
+      }
+    }
+    // Only these need their answers read, which can be long.
+    const answers = this.db.prepare(`SELECT e.answer FROM chat_exchanges e WHERE e.chat_id = ? AND e.outdated = 0 AND e.answer IS NOT NULL AND ${SHOWN} ORDER BY e.id`)
+    for (const c of chats.values()) {
+      if (c.says > 0) continue
+      for (const { answer } of answers.iterate(c.id) as Iterable<{ answer: string }>) {
+        const line = answer.replace(NUMBERS, '').split('\n').map(plain).find(says)
+        if (line === undefined) continue
+        c.title = line
+        break
       }
     }
     const days: ChatDay[] = []
