@@ -61,7 +61,28 @@ npm run db:prune             # dry run: prints, per firm, what it would delete
 npm run db:prune -- --apply  # deletes it
 ```
 
-Run it once a day with `--apply`, against the same `DATABASE_URL` as the dashboard. `web/jobs.Dockerfile` builds an image that does this and exits. On Railway, add a service in the dashboard's project from the same repository, with `/v2` as its root, `web/jobs.Dockerfile` as its Dockerfile path, `0 2 * * *` as its cron schedule (UTC) and `DATABASE_URL` as its only variable. Elsewhere, build it from `v2/` with `docker build -f web/jobs.Dockerfile -t daylens-jobs .` and run it daily, or run the command above from a checkout of `v2/web` after `npm ci`. Until it's scheduled, nothing older is deleted. Run it without `--apply` first and read what it would remove.
+Run it once a day with `--apply`, against the same `DATABASE_URL` as the dashboard. Until it's scheduled, nothing older is deleted.
+
+`web/jobs.Dockerfile` builds an image that does this and exits. Build it from `v2/` and do the dry run first, to read what it would remove:
+
+```sh
+docker build -f web/jobs.Dockerfile -t daylens-jobs .
+docker run --rm -e DATABASE_URL daylens-jobs node_modules/.bin/tsx scripts/prune.ts  # dry run
+docker run --rm -e DATABASE_URL daylens-jobs                                         # deletes it
+```
+
+On Railway, add a service in the dashboard's project from the same repository, with `/v2` as its root, `web/jobs.Dockerfile` as its Dockerfile path, `0 2 * * *` as its cron schedule (UTC) and `DATABASE_URL` as its only variable. Elsewhere, run the image daily, or `npm run db:prune -- --apply` from a checkout of `v2/web` after `npm ci`.
+
+## Rebuild the daily totals
+
+An update can change how daily totals are counted, and older days keep the old count until they sync again. This counts every firm's days again from its recorded blocks:
+
+```sh
+npm run db:rebuild-totals             # dry run: prints, per firm, how its billable hours would change
+npm run db:rebuild-totals -- --apply  # changes them
+```
+
+Run it from a checkout of `v2/web` after `npm ci`, once the new dashboard is live. It only ever changes billable time, using each client's and project's billable setting as it is now, and adds a line to the firm's audit log when it does. If a firm's recorded, core or idle hours would change, it leaves that firm as it was, says so and exits with 1. Syncing waits for a moment while each firm is done.
 
 ## Rotate the Odoo key secret
 

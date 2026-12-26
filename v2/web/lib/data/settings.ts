@@ -1,12 +1,11 @@
-import { and, eq, gte, lte, sql } from "drizzle-orm";
-import { appDb, type Db, type Tx } from "../db/client";
+import { and, eq, sql } from "drizzle-orm";
+import { appDb, type Db } from "../db/client";
 import * as s from "../db/schema";
-import { emptyTables, loadBlocks } from "../db/store";
 import type { Org, Role, Tables } from "../domain/model";
-import { rebuildRollups } from "../domain/rollup";
 import { validZone } from "../domain/time";
 import { AccessError, type Access, type Session } from "./access";
 import { asWriter, audit, ValidationError, type Fields } from "./catalog";
+import { rebuildOrgRollups } from "./totals";
 
 /**
  * Org settings (FR-9, FR-10): the policy, and members' roles, admin scope, teams and status. Owners change them; admins only read them.
@@ -55,21 +54,6 @@ function checkPolicy(input: Policy & { retention?: Partial<Retention> }): Policy
   return { timeZone, coreStart: input.coreStart, coreEnd: input.coreEnd, workingDays, leaveTypes, deadlineDay: input.deadlineDay, deadlineTime: input.deadlineTime };
 }
 
-/** Rebuilds every member's rollups from their blocks under the new policy, so core-hours coverage and local days follow it. */
-async function rebuildOrgRollups(tx: Tx, t: Tables, org: Org) {
-  // Billing may have changed while the policy edit waited for its org lock.
-  const projects = await tx.select({ id: s.projects.id, billable: s.projects.billable }).from(s.projects).where(eq(s.projects.orgId, org.id));
-  const clients = new Map((await tx.select({ id: s.clients.id, billable: s.clients.billable }).from(s.clients).where(eq(s.clients.orgId, org.id))).map((c) => [c.id, c.billable]));
-  for (const m of t.members.filter((x) => x.orgId === org.id)) {
-    const own = emptyTables();
-    await loadBlocks(tx, own, org.id, 0, Date.UTC(9999, 0, 1), [m.id]);
-    const rebuilt = rebuildRollups(own.blocks.map((b) => ({ ...b, clientBillable: b.clientId ? clients.get(b.clientId) : undefined })), projects, org, m.id);
-    if (!rebuilt) continue;
-    await tx.delete(s.dailyRollups).where(and(eq(s.dailyRollups.orgId, org.id), eq(s.dailyRollups.memberId, m.id), gte(s.dailyRollups.date, rebuilt.from), lte(s.dailyRollups.date, rebuilt.to)));
-    for (let i = 0; i < rebuilt.rows.length; i += 1000) await tx.insert(s.dailyRollups).values(rebuilt.rows.slice(i, i + 1000));
-  }
-}
-
 /** The policy, and how long the firm's data is kept for the limits given; the other limit stays as saved. db:prune does the deleting. */
 export function updatePolicy(session: Session, input: Policy & { retention?: Partial<Retention> }, db: Db = appDb()) {
   return asWriter(session, db, async (tx, t, access) => {
@@ -92,7 +76,7 @@ export function updatePolicy(session: Session, input: Policy & { retention?: Par
     if (!changes.length) return;
     await tx.update(s.orgs).set({ policy: next, retention }).where(eq(s.orgs.id, access.org.id));
     const recount = old.timeZone !== next.timeZone || old.coreStart !== next.coreStart || old.coreEnd !== next.coreEnd || days(old.workingDays) !== days(next.workingDays);
-    if (recount) await rebuildOrgRollups(tx, t, { ...access.org, policy: next });
+    if (recount) await rebuildOrgRollups(tx, { ...access.org, policy: next, retention }, t.members.filter((m) => m.orgId === access.org.id).map((m) => m.id));
     await audit(tx, access, "org.policy_changed", `org:${access.org.id}`, changes.join("; "));
   });
 }
