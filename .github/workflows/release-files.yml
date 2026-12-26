@@ -8,6 +8,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: release-files-${{ github.event.release.tag_name }}
+  cancel-in-progress: true
+
 jobs:
   windows:
     name: Windows copies can update to it
@@ -28,5 +32,5 @@ jobs:
         run: |
           files=$(mktemp -d)
           trap 'rm -rf "$files"' EXIT
-          gh release download "$TAG" --dir "$files"
+          gh release download "$TAG" --dir "$files" --pattern 'latest.yml' --pattern '*x64*.exe'
           node v2/app/package/checkUpdateFiles.ts "$TAG" "$files"

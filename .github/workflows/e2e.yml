@@ -1,25 +1,33 @@
 name: E2E
 
 on:
+  workflow_dispatch:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft, labeled]
     paths:
       - "v2/**"
+      - "!v2/web/**"
+      - "build/**"
       - ".github/workflows/e2e.yml"
   push:
     branches: [main]
     paths:
       - "v2/**"
+      - "!v2/web/**"
+      - "build/**"
       - ".github/workflows/e2e.yml"
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # An unrelated label must never cancel a running check.
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.action == 'labeled' && github.event.label.name != 'full-ci' && github.run_id || github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   macos:
+    if: github.event_name != 'pull_request' || (!github.event.pull_request.draft && contains(github.event.pull_request.labels.*.name, 'full-ci') && (github.event.action != 'labeled' || github.event.label.name == 'full-ci'))
     name: test clock, builds and E2E on the test build (macos-15)
     runs-on: macos-15
     timeout-minutes: 45
@@ -40,7 +48,34 @@ jobs:
       - run: npm ci
       - run: npx playwright install chromium
       - run: node browser/build.ts
-      - run: npm run build:sqlite
+      - &sqlite-host
+        name: Identify the native SQLite build
+        id: abi
+        shell: bash
+        run: |
+          node -e "console.log('file='+process.platform+'-'+process.arch+'.node'); console.log('node='+process.version+'-'+process.versions.modules)" >> "$GITHUB_OUTPUT"
+          echo "image=${ImageOS}-${ImageVersion}" >> "$GITHUB_OUTPUT"
+      - &sqlite-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        id: sqlite
+        with:
+          path: v2/node_modules/better-sqlite3/prebuilds/${{ steps.abi.outputs.file }}
+          key: dbpage-v1-${{ steps.abi.outputs.image }}-${{ steps.abi.outputs.file }}-${{ steps.abi.outputs.node }}-${{ hashFiles('v2/package-lock.json', 'v2/tools/buildSqlite.ts') }}
+      - &sqlite-build
+        if: steps.sqlite.outputs.cache-hit != 'true'
+        run: npm run build:sqlite
+      - &sqlite-check
+        name: Verify SQLite version and page access on cache hits
+        if: steps.sqlite.outputs.cache-hit == 'true'
+        shell: bash
+        run: |
+          node <<'NODE'
+          const header = require('node:fs').readFileSync('node_modules/better-sqlite3/deps/sqlite3/sqlite3.h', 'utf8')
+          const db = require('better-sqlite3')(':memory:')
+          db.prepare('SELECT count(*) FROM sqlite_dbpage').get()
+          const version = db.prepare('SELECT sqlite_version()').pluck().get()
+          require('node:assert/strict').equal(version, /#define SQLITE_VERSION\s+"([^"]+)"/.exec(header)?.[1])
+          NODE
       - run: npm run app:build
       - name: Every process runs on DAYLENS_TEST_NOW, from source
         run: node --test --test-concurrency=1 "tests/launch/*.launch.ts"
@@ -73,6 +108,7 @@ jobs:
           retention-days: 7
 
   linux:
+    if: github.event_name != 'pull_request' || (!github.event.pull_request.draft && (github.event.action != 'labeled' || github.event.label.name == 'full-ci'))
     name: E2E from source (ubuntu-24.04)
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -89,7 +125,10 @@ jobs:
           cache: npm
           cache-dependency-path: v2/package-lock.json
       - run: npm ci
-      - run: npm run build:sqlite
+      - *sqlite-host
+      - *sqlite-cache
+      - *sqlite-build
+      - *sqlite-check
       - run: npm run app:build
       - name: Electron's sandbox helper is setuid root, so Daylens runs sandboxed
         run: |
@@ -159,6 +198,7 @@ jobs:
           if grep -q 'console:' broken.txt; then exit 1; fi
 
   windows:
+    if: github.event_name != 'pull_request' || (!github.event.pull_request.draft && contains(github.event.pull_request.labels.*.name, 'full-ci') && (github.event.action != 'labeled' || github.event.label.name == 'full-ci'))
     name: Windows x64 packages, screens and native capture (windows-2025)
     runs-on: windows-2025
     timeout-minutes: 45
@@ -180,7 +220,10 @@ jobs:
         with:
           dotnet-version: 10.0.x
       - run: npm ci
-      - run: npm run build:sqlite
+      - *sqlite-host
+      - *sqlite-cache
+      - *sqlite-build
+      - *sqlite-check
       - run: npm run app:build
       - name: Every screen from source, using the Node stand-in
         run: npm run e2e -- --output build/e2e/windows-source
@@ -259,6 +302,7 @@ jobs:
           retention-days: 7
 
   windows-store:
+    if: github.event_name != 'pull_request' || (!github.event.pull_request.draft && contains(github.event.pull_request.labels.*.name, 'full-ci') && (github.event.action != 'labeled' || github.event.label.name == 'full-ci'))
     name: Windows Store package, installed and certified (windows-2025)
     runs-on: windows-2025
     timeout-minutes: 45
@@ -283,7 +327,10 @@ jobs:
         with:
           dotnet-version: 10.0.x
       - run: npm ci
-      - run: npm run build:sqlite
+      - *sqlite-host
+      - *sqlite-cache
+      - *sqlite-build
+      - *sqlite-check
       - name: A self-signed certificate for the test identity, trusted on this machine
         run: |
           $cert = New-SelfSignedCertificate -Type Custom -Subject $env:DAYLENS_STORE_PUBLISHER -KeyUsage DigitalSignature -CertStoreLocation Cert:\CurrentUser\My -TextExtension @('2.5.29.37={text}1.3.6.1.5.5.7.3.3', '2.5.29.19={text}')
@@ -326,6 +373,7 @@ jobs:
           retention-days: 7
 
   windows-installer:
+    if: github.event_name != 'pull_request' || (!github.event.pull_request.draft && contains(github.event.pull_request.labels.*.name, 'full-ci') && (github.event.action != 'labeled' || github.event.label.name == 'full-ci'))
     name: Windows installer, a new person's first hour (windows-2025)
     runs-on: windows-2025
     timeout-minutes: 45
@@ -347,7 +395,10 @@ jobs:
         with:
           dotnet-version: 10.0.x
       - run: npm ci
-      - run: npm run build:sqlite
+      - *sqlite-host
+      - *sqlite-cache
+      - *sqlite-build
+      - *sqlite-check
       - name: The installer, and the same one as a later version to update to
         run: |
           npm run app:package -- --installer
