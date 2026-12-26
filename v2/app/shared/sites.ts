@@ -52,7 +52,7 @@ const NAMES: [RegExp, string][] = [
   [/^(old\.)?reddit\.com$/, 'Reddit'],
   [/^pinterest\.com$/, 'Pinterest'],
   [/^netflix\.com$/, 'Netflix'],
-  [/^(.+\.)?moviebox\.[a-z.]+$/, 'Moviebox'],
+  [/^(.+\.)?moviebox(watch)?\.[a-z.]+$/, 'MovieBox'],
   [/^open\.spotify\.com$/, 'Spotify'],
   [/^twitch\.tv$/, 'Twitch'],
   [/^amazon\.[a-z.]+$/, 'Amazon'],

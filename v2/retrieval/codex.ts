@@ -4,10 +4,11 @@ import os from 'node:os'
 import path from 'node:path'
 import { createInterface } from 'node:readline'
 import { QUOTA, type ApiRequest, type CallResult } from '../engine/backends.ts'
-import { cliEnv, commandEnv, launchCli } from './cli.ts'
+import { cliEnv, commandEnv, launchCli, START_MS } from './cli.ts'
 import { stopCli, track } from './cliProcess.ts'
 
 export const CODEX_MODEL = 'gpt-6.3-astra'
+export const TOO_SLOW = 'Codex took too long'
 const disable = [
   'shell_tool', 'unified_exec', 'shell_snapshot', 'hooks', 'plugins', 'apps', 'remote_plugin', 'multi_agent', 'multi_agent_v2',
   'image_generation', 'view_image', 'browser_use', 'browser_use_external', 'in_app_browser', 'computer_use',
@@ -75,6 +76,9 @@ export type Notice = {
   turnId?: string
   delta?: string
   item?: { type: string; text?: string }
+  // A try that failed, and whether Codex goes on trying.
+  willRetry?: boolean
+  error?: { codexErrorInfo?: unknown }
   turn?: { status: string; error?: { message?: string; codexErrorInfo?: unknown } }
   tokenUsage?: { total: { inputTokens: number; cachedInputTokens: number; outputTokens: number; reasoningOutputTokens: number } }
 }
@@ -148,16 +152,19 @@ export class CodexServer {
         stop()
       }
     })
-    await this.rpc('initialize', { clientInfo: { name: 'daylens', version: '2' }, capabilities: { experimentalApi: true } })
+    await this.rpc('initialize', { clientInfo: { name: 'daylens', version: '2' }, capabilities: { experimentalApi: true } }, START_MS)
     child.stdin.write('{"method":"initialized"}\n')
   }
 
-  protected rpc(method: string, params: object): Promise<Reply> {
+  protected rpc(method: string, params: object, timeout = 15_000): Promise<Reply> {
     const child = this.child
     if (!child) return Promise.reject(new Error('Codex stopped'))
     return new Promise((resolve, reject) => {
       const id = ++this.next
-      const timer = setTimeout(() => this.pending.get(id)?.(), 15_000)
+      const timer = setTimeout(() => {
+        this.pending.delete(id)
+        reject(new Error(TOO_SLOW))
+      }, timeout)
       this.pending.set(id, (reply) => {
         clearTimeout(timer)
         this.pending.delete(id)
