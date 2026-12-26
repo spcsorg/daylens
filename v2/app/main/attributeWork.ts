@@ -139,8 +139,8 @@ export function daySnapshot(day: DayView, config: SyncConfig, corrections: reado
       const endMs = Math.min(until, span.e)
       if (endMs <= startMs) continue
       cursor = endMs
-      const name = display(span.app_name, 512)
-      const app = name === span.app_id || /[\\/:@]|\.(?!\d+\W*$)\w+\W*$/.test(name ?? '') ? null : name
+      const name = display(span.app_name, Infinity)
+      const app = name === span.app_id || /[\\/:@]|\.(?!\d+\W*$)\w+\W*$/.test(name ?? '') ? null : display(name, 512)
       const site = host(span.site ?? '')
       const title = span.title ?? ''
       const match = assignment ?? attribute(title, app ?? '', site, [label, summary].join('\n'), span.app_id, startMs)
