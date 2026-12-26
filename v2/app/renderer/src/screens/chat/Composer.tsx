@@ -18,7 +18,10 @@ export function Composer({ up }: { up: boolean }) {
   const toast = useToast()
   const next = waiting.get(chat ?? -1)
   const busy = exchanges.at(-1)?.state === 'answering' ? exchanges.at(-1)!.id : null
-  useEffect(() => input.current?.focus(), [chat, placed])
+  useEffect(() => {
+    // Deleting the open chat starts a new one, with the list still open to go on in.
+    if (!document.querySelector('.chat-menu')) input.current?.focus()
+  }, [chat, placed])
   const send = () => {
     const question = text.trim()
     if (!question || !pick) return
