@@ -94,7 +94,7 @@ const storage = new Storage(store, dataDir, {
 })
 const reviewState = store.meta('v1_privacy_review')
 const reviewed = reviewState === '1'
-let historyBlocked = false
+let historyStart = 0
 const privacyState = v1AppData && reviewState !== 'confirmed' ? restoreV1Exclusions(v1AppData, storage, review || reviewed) : 'ready'
 if (privacyState === 'blocked') privacyFailed()
 if (privacyState === 'review') {
@@ -111,7 +111,9 @@ if (privacyState === 'review') {
     const count = importHistory(v1AppData, storage, log)
     if (count) process.stdout.write(JSON.stringify({ op: 'history_import_partial', count }) + '\n')
   } catch {
-    historyBlocked = true
+    historyStart = Date.now()
+    store.setMeta(HISTORY_FROM_KEY, String(historyStart), { keep: true })
+    store.flush(true)
     log('v1 history import failed')
     if (values['init-only']) process.exit(1)
     process.stdout.write(JSON.stringify({ op: 'history_import_failed' }) + '\n')
@@ -219,8 +221,8 @@ const agents = readAgents
 
 // DAYLENS_V2_HISTORY_HOME points the readers at another home folder: test profiles, never the person's own.
 const history =
-  values['browser-history'] && !historyBlocked && privacyState !== 'review' && (process.platform === 'darwin' || process.platform === 'win32')
-    ? new HistoryReader(store, { home: process.env.DAYLENS_V2_HISTORY_HOME ?? os.homedir(), copyDir: historyCopyDir(dataDir), intervalMs: Number(values['reconcile-s']) * 1000, log, ...(process.platform === 'win32' && { browsers: () => windowsHistoryBrowsers() }) })
+  values['browser-history'] && privacyState !== 'review' && (process.platform === 'darwin' || process.platform === 'win32')
+    ? new HistoryReader(store, { home: process.env.DAYLENS_V2_HISTORY_HOME ?? os.homedir(), earliest: historyStart, copyDir: historyCopyDir(dataDir), intervalMs: Number(values['reconcile-s']) * 1000, log, ...(process.platform === 'win32' && { browsers: () => windowsHistoryBrowsers() }) })
     : null
 
 let stopping = false
