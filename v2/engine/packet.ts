@@ -100,6 +100,16 @@ const GAP_REASONS: Record<string, string> = {
   events_unavailable: 'app changes could not be read',
 }
 
+// Only these two kinds of evidence can make a packet writable. This is a negative
+// filter only. A candidate still needs a fresh, deletion-checked packet before sending.
+export function occupiedHours(storage: Storage, starts: number[]): Set<number> {
+  const facts = storage.hourFacts(starts[0]!, starts.at(-1)! + HOUR_MS)
+  return new Set(starts.filter(start =>
+    facts.intervals.some(i => i.start_wall_ms < start + HOUR_MS && i.end_wall_ms > start) ||
+    facts.events.some(e => e.kind === 'user' && e.wall_ms >= start && e.wall_ms < start + HOUR_MS),
+  ))
+}
+
 export function buildPacket(storage: Storage, hour: PacketHour, opts: PacketOptions, sources: { commits?: CommitSource; calendar?: CalendarSource } = {}): BuiltPacket {
   for (const [k, v] of Object.entries(opts)) if (!Number.isFinite(v) || v < 0) throw new Error(`packet option ${k} must be set`)
   const start = hour.start_wall_ms

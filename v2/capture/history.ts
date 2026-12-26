@@ -175,14 +175,15 @@ export function readVisits(db: Database.Database, family: Family, afterId: numbe
 
 function stamp(file: string): string {
   try {
-    const s = statSync(file)
-    return `${s.size}:${s.mtimeMs}`
+    const s = statSync(file, { bigint: true })
+    return `${s.dev}:${s.ino}:${s.size}:${s.mtimeNs}:${s.ctimeNs}`
   } catch {
     return '-'
   }
 }
 
 const SIDE_FILES = ['', '-wal', '-journal']
+const profileStamp = (file: string) => SIDE_FILES.map(s => stamp(file + s)).join('|')
 
 /**
  * Copies a history file and its log while the browser runs: browsers hold their history locked, so it cannot be read
@@ -270,6 +271,9 @@ export class HistoryReader {
   private readonly now: () => number
   private readonly log: (msg: string) => void
   private readonly cursors = new Map<string, Cursor>()
+  private readonly lastRead = new Map<string, string>()
+  private iconCursor = 0
+  private retryIconsAt = 0
   private readonly iconsSought = new Map<string, number>()
   private timer: ReturnType<typeof setTimeout> | null = null
   private running: Promise<void> | null = null
@@ -343,15 +347,30 @@ export class HistoryReader {
       this.sink.setMeta(STATUS_KEY, status)
     }
     try {
-      await this.readSiteIcons(profiles)
+      // Extension pages can arrive without a history write, and visits are flushed after the poll.
+      const db = this.sink.database
+      const last = db.prepare('SELECT coalesce(max(id), 0) FROM search_docs').pluck().get() as number
+      const now = this.now()
+      const retry = now >= this.retryIconsAt || last < this.iconCursor
+      if (retry || last > this.iconCursor) {
+        const sites = new Set<string>()
+        let next = retry ? now + ICON_RETRY_MS : this.retryIconsAt
+        for (const site of sitesWithoutIcon(db, retry ? 0 : this.iconCursor)) {
+          const due = (this.iconsSought.get(site) ?? -Infinity) + ICON_RETRY_MS
+          if (now >= due) sites.add(site)
+          else next = Math.min(next, due)
+        }
+        if (sites.size) await this.readSiteIcons(profiles, sites)
+        this.retryIconsAt = next
+      }
+      this.iconCursor = last
     } catch (err) {
       this.log(`site icons not saved code=${(err as { code?: unknown })?.code ?? 'unknown'}`)
     }
   }
 
-  private async readSiteIcons(profiles: readonly HistoryProfile[]): Promise<void> {
+  private async readSiteIcons(profiles: readonly HistoryProfile[], sites: ReadonlySet<string>): Promise<void> {
     const now = this.now()
-    const sites = new Set(sitesWithoutIcon(this.sink.database).filter((s) => now - (this.iconsSought.get(s) ?? -Infinity) >= ICON_RETRY_MS))
     const icons = new Map<string, Buffer>()
     for (const p of profiles) {
       const file = path.join(path.dirname(p.file), ICON_FILE[p.browser.family])
@@ -376,6 +395,9 @@ export class HistoryReader {
 
   private async readProfile(p: HistoryProfile): Promise<void> {
     const run = historyRun(p)
+    const before = profileStamp(p.file)
+    if (this.lastRead.get(run) === before) return
+    this.lastRead.delete(run)
     const c = this.cursor(run)
     const copy = await snapshot(p.file, this.o.copyDir)
     const db = new Database(copy)
@@ -391,6 +413,8 @@ export class HistoryReader {
     } finally {
       db.close()
     }
+    // Never remember a failed read or a write racing the snapshot.
+    if (!before.startsWith('-|') && profileStamp(p.file) === before) this.lastRead.set(run, before)
   }
 
   private insert(p: HistoryProfile, run: string, v: Visit): void {

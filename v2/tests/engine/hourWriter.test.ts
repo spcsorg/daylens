@@ -409,3 +409,20 @@ test('an hour an agent worked alone is not sent; one the person sent it a prompt
   await hours.run()
   assert.deepEqual(seen.map((p) => p.agents.map((a) => a.messages.length)), [[1]])
 })
+
+test('one range read rules out all 23 empty hours, and late activity is picked up next pass', async (t) => {
+  const r = rig()
+  t.after(() => r.close())
+  const facts = t.mock.method(r.storage, 'hourFacts')
+  const seen: Packet[] = []
+  const hours = new HourWriting(r.storage, { now: () => T0 + HOUR + WRITE_DELAY_MS, log: assert.fail })
+  hours.setWriter(writer(seen))
+  await hours.run()
+  await new Promise(resolve => setImmediate(resolve))
+  assert.ok(facts.mock.callCount() <= 2)
+  assert.equal(seen.length, 0)
+  r.feed(focus(editor, 'notes.md', T0 + 5 * MIN, 'app_changed'))
+  r.feed(focus(editor, 'notes.md', T0 + 6 * MIN, 'reconcile'))
+  await hours.run()
+  assert.equal(seen.length, 1)
+})
