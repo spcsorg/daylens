@@ -138,6 +138,29 @@ test('a failure that keeps happening is reported once a day, and an error the wi
   assert.equal(d.names().filter((n) => n === 'crashed').length, 2)
 })
 
+test('a restart on the same day does not report the same failure again', async (t) => {
+  const first = start(t)
+  first.usage.share(true)
+  await first.usage.report('MainException')
+  await first.settle()
+  const again = start(t, { prefs: first.prefs() })
+  await again.usage.report('MainException')
+  await again.usage.report('CaptureExit', 'crashed')
+  await again.settle()
+  assert.deepEqual(again.names(), ['crashed'])
+  assert.equal(again.sent.filter((s) => s.url.includes('sentry')).length, 1)
+})
+
+test('an AI that is signed out or not installed is not reported', async (t) => {
+  const d = start(t)
+  d.usage.share(true)
+  await d.usage.report('AiFailed', 'signed_out')
+  await d.usage.report('AiFailed', 'not_installed')
+  await d.settle()
+  assert.deepEqual(d.names(), ['installed'])
+  assert.equal(d.sent.length, 1)
+})
+
 test('a disk that refuses the save never stops recording', (t) => {
   const d = start(t, { prefs: { onboarded: true, sharing: true, usage: { version: '2.0.0-beta.3', done: [], waiting: [] } }, full: true })
   d.usage.recorded(at(2))
@@ -162,7 +185,7 @@ test('no two events share an ID, and each holds only its name, the version and t
   await d.settle()
   await d.usage.report('CaptureExit', 'crashed')
   await d.usage.report('UpdateFailed', 'download')
-  await d.usage.report('AiFailed', 'signed_out')
+  await d.usage.report('AiFailed', 'not_isolated')
   await d.settle()
   const events = d.events()
   assert.deepEqual(events.map((e) => e.event), ['installed', 'setup_finished', 'crashed', 'update_failed'])
@@ -175,7 +198,7 @@ test('no two events share an ID, and each holds only its name, the version and t
   assert.deepEqual(reports.map((r) => [r.exception.values[0].type, r.level, r.tags]), [
     ['CaptureExit', 'fatal', { reason: 'crashed', os: 'darwin' }],
     ['UpdateFailed', 'error', { reason: 'download', os: 'darwin' }],
-    ['AiFailed', 'error', { reason: 'signed_out', os: 'darwin' }],
+    ['AiFailed', 'error', { reason: 'not_isolated', os: 'darwin' }],
   ])
   for (const r of reports) assert.deepEqual(r.user, { ip_address: '0.0.0.0' })
 })

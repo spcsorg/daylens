@@ -74,7 +74,7 @@ The queue keeps each pending change until the server confirms its revision. Dele
 
 | Sent to | What | When |
 |---|---|---|
-| Sentry | Which part failed: Daylens itself, the window, the recorder, the reader, another process, an update or an AI connection. A reason from a fixed list, such as ran out of memory, download or signed out | At most once a day for each part and reason |
+| Sentry | Which part failed: Daylens itself, the window, the recorder, the reader, another process, an update or an AI connection. A reason from a fixed list, such as ran out of memory or download. An AI that is signed out or not installed isn't reported | At most once a day for each part and reason, even after a restart |
 | PostHog | Installed, setup finished, first day recorded, first chat answered | Once each |
 | PostHog | Active today | Once on each day Daylens records |
 | PostHog | Updated, with the version before | Once for each update |

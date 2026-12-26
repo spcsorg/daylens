@@ -215,7 +215,7 @@ function startReader(): void {
     } else if (data?.e === 'chat_done') {
       const { state } = data.exchange
       if (state === 'answered') usage?.reached('first_chat_answered')
-      else if (['unreachable', 'signed_out', 'not_installed', 'not_isolated', 'failed'].includes(state)) reportOnline('AiFailed', state)
+      else if (['unreachable', 'not_isolated', 'failed'].includes(state)) reportOnline('AiFailed', state)
     } else if (data?.e === 'ai_key_needed') {
       keyNeeded()
     } else if (data?.e === 'changed') {
