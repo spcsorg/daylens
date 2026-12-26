@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { ASK_EMPTY, hourWhen, NO_KEY, SUGGESTIONS } from '../../app/renderer/src/screens/ask/copy.ts'
-import { resendIn, WELCOME_STEPS, WRONG_CODE } from '../../app/renderer/src/screens/onboarding/copy.ts'
+import { FIRM_GETS, resendIn, WELCOME_STEPS, WRONG_CODE } from '../../app/renderer/src/screens/onboarding/copy.ts'
 import { SETTINGS_COPY, WHAT_GOES_TO_AI } from '../../app/renderer/src/screens/settings/copy.ts'
 import { AWAY_TEXT, EMPTY } from '../../app/renderer/src/screens/today/copy.ts'
 
@@ -12,9 +12,17 @@ const sentences = (text: string) => text.split(/(?<=\.)\s+/).filter(Boolean).len
 test('the welcome steps read as the frames do', () => {
   assert.deepEqual(WELCOME_STEPS.map((s) => [s.title, s.lead]), [
     ['Your calendar fills itself in', 'Meetings, documents and email become your day, grouped by client.'],
-    ['Calls are picked up for you', 'Teams calls show who joined and which client they were for.'],
+    ['Calls are picked up for you', 'Teams calls land in your day on their own.'],
     ['Change anything by asking', 'Type a sentence to fix an entry.'],
   ])
+})
+
+test('the welcome says once what the firm gets and what it never does, as Settings does', () => {
+  assert.equal(FIRM_GETS, 'Your firm gets times, apps, clients, projects and your edits, never window titles or browsing.')
+  assert.equal(sentences(FIRM_GETS), 1)
+  for (const word of ['times', 'app', 'client', 'project', 'edit', 'indow titles', 'browsing']) {
+    assert.ok(FIRM_GETS.includes(word) && SETTINGS_COPY.activitySynced.includes(word), word)
+  }
 })
 
 test('a wrong code says what to do next, and Resend counts down in minutes and seconds', () => {

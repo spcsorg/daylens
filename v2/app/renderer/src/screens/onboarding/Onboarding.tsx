@@ -62,7 +62,7 @@ export function Onboarding({ shell, onDone }: { shell: ShellState | null; onDone
   if (!signedOut && seesNoWindows(shell)) return <NoWindows text={noWindowsText(shell)} onDone={onDone} />
   if (signedOut || (ENTERPRISE && step === 'welcome')) {
     const auth = signedOut ? { ...workAuth, error: work.error } : work ? undefined : testAuth
-    return <Welcome auth={auth} onDone={() => (allowed || notApplicable ? finish() : setStep(permission ? 'permission' : 'waiting'))} />
+    return <Welcome auth={auth} syncs={!!(work ?? testAuth)} onDone={() => (allowed || notApplicable ? finish() : setStep(permission ? 'permission' : 'waiting'))} />
   }
   if (ENTERPRISE && notApplicable)
     return (
