@@ -8,109 +8,55 @@ import { DB_FILE } from '../capture/store.ts'
 import { close, launch, open, sized, takeErrors } from './daylens.ts'
 import { test as shared } from './shared.ts'
 
-shared('zoom keeps the session readable and fades a date outside the month in place', async ({ daylens: d }) => {
-  await sized(d, { width: 1280, height: 640 })
-  const w = d.window
-  await w.getByRole('button', { name: 'Week', exact: true }).click()
-  await w.getByRole('button', { name: 'Previous week' }).click()
-  await expect(w.locator('[data-flight]')).toHaveCount(0)
-  const session = w.locator('.week-session', { hasText: 'Usage meter for billing' }).first()
-  const saturday = w.locator('.week-session[data-date="2031-03-01"]').first()
-  const id = await session.getAttribute('data-hour')
-  const outside = await saturday.getAttribute('data-hour')
-  const left = (await saturday.boundingBox())!.x
-  const zoom = async (key: string, time: number) => {
-    await w.evaluate(time => {
-      const observer = new MutationObserver(() => {
-        if (!document.querySelector('[data-flight]')) return
-        observer.disconnect()
-        for (const a of document.querySelector('.calendar-zoom')!.getAnimations({ subtree: true })) {
-          a.pause()
-          a.currentTime = time
-        }
+shared('Day, Week and Month move once as a page, or not at all with reduced motion', async ({ window: w }) => {
+  await w.locator('.session-day').waitFor()
+  const change = async (key: string, view: string, direction: number) => {
+    const result = await w.evaluate(async ({ key, view }) => {
+      const root = document.querySelector('main .scroll')!.parentElement!
+      const ready = new Promise<void>(resolve => {
+        const observer = new MutationObserver(() => {
+          if (!root.querySelector(view)) return
+          observer.disconnect()
+          resolve()
+        })
+        observer.observe(root, { childList: true, subtree: true })
       })
-      observer.observe(document.querySelector('.calendar-flights')!, { childList: true })
-    }, time)
-    await w.keyboard.press(key)
-    await w.locator(`[data-flight="${id}"]`).waitFor()
-  }
-  const finish = async () => {
-    await w.evaluate(() => document.querySelector('.calendar-zoom')!.getAnimations({ subtree: true }).forEach(a => a.finish()))
-    await expect(w.locator('[data-flight]')).toHaveCount(0)
-  }
-  const moving = w.locator(`[data-flight="${id}"]`)
-  const checkPocket = async (reverse: boolean) => {
-    const failures = await w.evaluate(reverse => {
-      const root = document.querySelector('.calendar-zoom')!
+      if (key === 'Week') Array.from(document.querySelectorAll('button')).find(b => b.textContent === key)!.click()
+      else window.dispatchEvent(new KeyboardEvent('keydown', { key }))
+      await ready
+      const scroll = root.querySelector('.scroll')!
+      const top = scroll.scrollTop
       const animations = root.getAnimations({ subtree: true })
-      const cards = [...root.querySelectorAll<HTMLElement>('[data-flight]')].flatMap(card => {
-        const pocket = root.querySelector(`.day-folder[data-date="${card.dataset.date}"]`)
-        return pocket ? [{ card, pocket, face: card.querySelector('.flight-week')! }] : []
-      })
-      if (!cards.length) return ['no cards to check']
-      for (let ms = 0; ms <= 480; ms += 10) {
-        for (const animation of animations) animation.currentTime = reverse ? 480 - ms : ms
-        for (const { card, pocket, face } of cards) {
-          const style = getComputedStyle(card)
-          const r = card.getBoundingClientRect()
-          if (style.opacity !== '1' || style.backgroundColor === 'rgba(0, 0, 0, 0)' || !r.width || !r.height) return [`card lost at ${ms}`]
-          if (ms === 0 && getComputedStyle(face).opacity !== '1') return ['missing week text']
-          if (ms === 480) {
-            const box = pocket.getBoundingClientRect()
-            if (getComputedStyle(face).opacity !== '0' || r.left < box.left || r.right > box.right || r.top < box.top || r.bottom > box.top + box.height * .4) return [`missed ${card.dataset.date}`]
-          }
-        }
+      const effect = root.getAnimations()[0]?.effect as KeyframeEffect | undefined
+      const first = effect?.getKeyframes()[0]
+      await Promise.allSettled(animations.map(a => a.finished))
+      return {
+        count: animations.length,
+        duration: effect?.getTiming().duration,
+        x: first ? new DOMMatrix(String(first.transform)).m41 : 0,
+        scrolled: scroll.scrollTop !== top,
       }
-      return []
-    }, reverse)
-    expect(failures).toEqual([])
+    }, { key, view })
+    expect(result.count).toBe(direction ? 1 : 0)
+    expect(Math.sign(result.x)).toBe(direction)
+    expect(result.scrolled).toBe(false)
+    if (direction) {
+      expect(result.duration).toBeGreaterThanOrEqual(150)
+      expect(result.duration).toBeLessThanOrEqual(200)
+    }
   }
-  const checkClearance = async () => {
-    const collisions = await moving.evaluate(card => {
-      const animations = card.getAnimations({ subtree: true })
-      const icon = card.querySelector('.flight-day > .app-icon')!
-      const times = card.querySelectorAll('.week-session-ms, .session-when')
-      const hits: number[] = []
-      for (let ms = 0; ms <= 310; ms += 5) {
-        for (const animation of animations) animation.currentTime = ms
-        const box = icon.getBoundingClientRect()
-        for (const time of times) {
-          if (getComputedStyle(time).opacity === '0') continue
-          const text = time.getBoundingClientRect()
-          if (box.right > text.left && box.top < text.bottom && box.bottom > text.top) hits.push(ms)
-        }
-      }
-      return hits
-    })
-    expect(collisions).toEqual([])
-  }
-  await zoom('m', 80)
-  await expect(moving).toContainText('10 AM – 11:40 AM')
-  await expect(moving.locator('.app-icon').first()).toBeVisible()
-  expect((await w.locator(`[data-flight="${outside}"]`).boundingBox())!.x).toBeCloseTo(left, 0)
-  await expect(w.locator('.month-frame')).toHaveCSS('opacity', '0')
-  await w.evaluate(() => {
-    for (const animation of document.querySelector('.calendar-zoom')!.getAnimations({ subtree: true })) animation.currentTime = 165
-  })
-  await expect(moving.locator('.flight-week')).toHaveCSS('opacity', '0')
-  await checkPocket(false)
-  await finish()
-  await zoom('w', 350)
-  await expect(moving).toContainText('Usage meter for billing')
-  await expect(session).toHaveCSS('opacity', '0')
-  await checkPocket(true)
-  await finish()
-  await zoom('d', 155)
-  await expect(moving.locator('.app-icon').first()).toBeVisible()
-  await expect(moving).toContainText('Usage meter for billing')
-  await checkClearance()
-  await finish()
-  await zoom('w', 155)
-  await checkClearance()
-  await finish()
+  await change('Week', '.week-calendar', 1)
+  await change('m', '.month-page', 1)
+  await change('w', '.week-calendar', -1)
+  await change('d', '.session-day', -1)
+  for (const key of 'wmwdmwdmwm') await w.keyboard.press(key)
+  await expect(w.locator('.day-folder').first()).toBeVisible()
+  await expect(w.getByRole('button', { name: 'Month', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await w.emulateMedia({ reducedMotion: 'reduce' })
+  await change('d', '.session-day', 0)
 })
 
-shared('a session can move, stretch, undo and reverse a zoom in flight', async ({ daylens: d }) => {
+shared('a session can move, stretch, undo and survive a quick change of view', async ({ daylens: d }) => {
   const w = d.window
   const press = (name: string) => w.getByRole('button', { name, exact: true }).click()
   await press('Week')
@@ -138,11 +84,9 @@ shared('a session can move, stretch, undo and reverse a zoom in flight', async (
   await expect(block).toHaveAccessibleName(/12 PM – 1:40 PM/)
   await press('Month')
   await w.locator('.day-folder').first().waitFor()
-  await w.waitForTimeout(90)
-  await expect(w.locator('[data-flight]').first()).toBeVisible()
   await w.keyboard.press('w')
   await expect(block).toBeVisible()
-  await expect(w.locator('[data-flight]')).toHaveCount(0)
+  await expect(w.locator('.month-page')).toHaveCount(0)
   await block.click()
   await press('Restore recorded time')
   await expect(block).toHaveAccessibleName(/10 AM – 11:40 AM/)
@@ -157,7 +101,7 @@ shared('a session can move, stretch, undo and reverse a zoom in flight', async (
   await w.emulateMedia({ reducedMotion: 'reduce' })
   await w.keyboard.press('m')
   await w.locator('.day-folder').first().waitFor()
-  await expect(w.locator('[data-flight]')).toHaveCount(0)
+  await expect(w.locator('.week-calendar')).toHaveCount(0)
   await w.keyboard.press('d')
   await expect(w.locator(`.session[data-hour="${id}"]`)).toContainText('11:35 AM')
   await w.reload()
@@ -175,7 +119,7 @@ shared('a day opened from Month stretches a session whose edge is by the bottom 
   await expect(folder).toHaveAttribute('data-open')
   await folder.locator('.df-base').press('Enter')
   const row = w.locator('.session[data-title="Pricing tiers draft"]').first()
-  await expect(w.locator('[data-flight]')).toHaveCount(0)
+  await expect(row).toBeVisible()
   await expect(row.locator('.session-when')).toContainText('2 PM – 2:25 PM')
   const stretch = async (above: number, dy: number, label: string) => {
     await row.evaluate((el, above) => { el.closest('.scroll')!.scrollTop += el.getBoundingClientRect().bottom - innerHeight + above }, above)
@@ -265,7 +209,7 @@ test('a day offers a merge with a session that came back to it', async () => {
     await w.keyboard.press('Enter')
     await expect(block).toHaveCount(0)
     await w.locator('.week-day-head', { hasText: '25' }).click()
-    await expect(w.locator('[data-flight]')).toHaveCount(0)
+    await expect(w.locator('.session-day')).toBeVisible()
     const row = w.locator('.session', { hasText: 'Pricing tiers component' })
     const other = w.locator('.session[data-title="Larkspur web"]')
     await expect(other).toBeVisible()
@@ -310,7 +254,7 @@ async function previousWeek(w: Page) {
   await w.getByRole('button', { name: 'Previous week' }).click()
   // This week has sessions of the same names.
   await expect(w.locator('.week-day').first()).toHaveAttribute('data-date', '2031-02-24')
-  await expect(w.locator('[data-flight]')).toHaveCount(0)
+  await expect(w.locator('.week-calendar')).toBeVisible()
   return w.locator('.week-session', { hasText: 'Usage meter for billing' }).first()
 }
 

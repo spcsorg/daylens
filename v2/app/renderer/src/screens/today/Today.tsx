@@ -5,7 +5,6 @@ import type { RecordingView, ShellState } from '../../../../shared/types.ts'
 import { useQuery } from '../../lib/api.ts'
 import { dateKey, monthOf, monthTitle, parseKey, weekStart } from '../../lib/format.ts'
 import { useToast } from '../../ui/overlays.tsx'
-import { CalendarZoom } from './CalendarZoom.tsx'
 import { CalendarContext } from './SessionGesture.tsx'
 import { dayOf, identity, replaceTime } from './calendarTime.ts'
 import { corrections, forgetDeleted, onCorrections, setCorrections } from './corrections.ts'
@@ -32,6 +31,7 @@ export interface TodayNav {
 // A day goes on changing for a little after it ends: its last session is still "Now", and its last pages are still being read.
 const SETTLES_MS = 10 * 60_000
 const period = { day: (date: string) => date, week: weekStart, month: monthOf }
+const order = { day: 0, week: 1, month: 2 }
 
 /** Whether new activity can still change the day, week or month a date is in. */
 export const changing = (scope: Scope, date: string) => period[scope](date) >= period[scope](dateKey(new Date(Date.now() - SETTLES_MS)))
@@ -51,11 +51,25 @@ export function Today({ nav, setNav, shell, rec, onAsk, onMark }: { nav: TodayNa
     scope === 'day' ? { q: 'sessions', date, times: sourceLink ? [] : times } : scope === 'week' ? { q: 'sessions_week', start: weekStart(date), times } : { q: 'month', month: monthOf(date), times },
     { live: changing(scope, date) },
   )
+  const page = useRef<HTMLDivElement>(null)
+  const shown = data && ('month' in data ? 'month' : 'days' in data ? 'week' : 'day')
+  const previous = useRef(shown)
+  useLayoutEffect(() => {
+    const from = previous.current
+    previous.current = shown
+    if (!from || !shown || from === shown || matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    const x = order[shown] > order[from] ? 12 : -12
+    const move = page.current!.animate(
+      { transform: [`translateX(${x}px)`, 'none'], opacity: [.7, 1] },
+      { duration: 170, easing: 'cubic-bezier(.22,1,.36,1)' },
+    )
+    return () => move.cancel()
+  }, [shown])
   useLayoutEffect(() => {
     if (!current || !pending.current) return
     const { id, focus } = pending.current
     pending.current = null
-    const target = document.querySelector<HTMLElement>(`.calendar-zoom [data-hour="${id}"]`)
+    const target = page.current?.querySelector<HTMLElement>(`[data-hour="${id}"]`)
     if (!target) return
     if (focus) target.focus({ preventScroll: true })
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) return
@@ -96,7 +110,7 @@ export function Today({ nav, setNav, shell, rec, onAsk, onMark }: { nav: TodayNa
     const before = corrections()
     if (!write(replaceTime(before, s, next))) return
     const id = identity(s)
-    const from = document.querySelector<HTMLElement>(`.calendar-zoom [data-hour="${id}"]`)
+    const from = page.current?.querySelector<HTMLElement>(`[data-hour="${id}"]`)
     pending.current = { id, focus: from === document.activeElement }
     const destination = dayOf(next.start_ms)
     if ((scope === 'day' && date !== destination) || (scope === 'week' && weekStart(date) !== weekStart(destination))) {
@@ -115,11 +129,11 @@ export function Today({ nav, setNav, shell, rec, onAsk, onMark }: { nav: TodayNa
       <DateControls date={date} scope={scope} scopes={['day', 'week', 'month']} firstDay={firstDay} onChange={(d, s) => setNav({ date: d, scope: s, openHour: null, jump: Date.now() })} />
       {error && <p role="alert">Couldn’t open this calendar. Try again.</p>}
       <CalendarContext.Provider value={calendar}>
-        {data && <CalendarZoom scope={'month' in data ? 'month' : 'days' in data ? 'week' : 'day'}>
+        {data && <div className="calendar-view" ref={page}>
           {'month' in data ? <Month view={data} setNav={setNav} onMark={onMark} notice={notice} />
             : 'days' in data ? <SessionWeek key={data.start} week={data} setNav={setNav} onAsk={onAsk} onMark={onMark} notice={notice} />
             : <SessionDay key={data.date} day={data} nav={current ? nav : { ...nav, openHour: null }} setNav={setNav} onAsk={onAsk} onMark={onMark} notice={notice} />}
-        </CalendarZoom>}
+        </div>}
       </CalendarContext.Provider>
     </>
   )

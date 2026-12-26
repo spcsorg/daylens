@@ -78,7 +78,7 @@ export function useSessionGesture(s: SessionView, all: SessionView[]) {
     const rect = el.getBoundingClientRect()
     const edge = ((e.target as HTMLElement).dataset.edge ?? 'move') as Edge
     const columns = [...document.querySelectorAll<HTMLElement>('.week-day')]
-    const calendar = el.closest('.calendar-zoom')!.getBoundingClientRect()
+    const calendar = el.closest('.calendar-view')!.getBoundingClientRect()
     const scroller = el.closest('.scroll')!
     const { scrollTop: top, scrollLeft: left } = scroller
     const id = e.pointerId
