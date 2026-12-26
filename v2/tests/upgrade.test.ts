@@ -18,6 +18,8 @@ import { Reader as Retrieval } from '../retrieval/reader.ts'
 import { search } from '../retrieval/search.ts'
 import { HourWriting } from '../engine/hourWriter.ts'
 import { ChangeWatcher } from '../storage/changes.ts'
+import { app, focus, line } from './support/lines.ts'
+import { rig, T0, MIN, HOUR } from './storage/support.ts'
 
 process.env.TZ = 'UTC'
 
@@ -292,6 +294,39 @@ test('a second DaylensWindows writer keeps its later rows without replaying them
   writer.close()
 })
 
+test('old sessions ending before, during and after beta downtime keep their time and the beta stops', () => {
+  const { data, legacy, launch } = world()
+  const r = rig(data)
+  const editor = app('example.editor')
+  r.feed(focus(editor, 'First', T0))
+  r.feed(focus(editor, 'Second', T0 + 2 * MIN))
+  r.feed(line('power', { state: 'sleep' }, T0 + 3 * MIN))
+  const point = (wall_ms: number) => ({ wall_ms, mono_us: null, boot: null })
+  const gap = r.store.openGap({ reason: 'service_down', scope: 'all', run: null, start: point(T0 + 10 * MIN), detail: null })
+  r.store.closeGap(gap, point(T0 + 30 * MIN))
+  const beta = (db: Database.Database) => db.prepare("SELECT title, end_wall_ms FROM intervals WHERE app_id='example.editor' ORDER BY start_wall_ms").all()
+  r.store.flush()
+  const before = beta(r.storage.db)
+  assert.deepEqual(before, [{ title: 'First', end_wall_ms: T0 + 90000 }, { title: 'Second', end_wall_ms: T0 + 3 * MIN }])
+  r.close()
+  const { db } = legacy(root)
+  db.exec(`DELETE FROM app_sessions; INSERT INTO app_sessions VALUES
+    (1,'example.walk','Walk',${T0 + 100000},NULL,10),
+    (2,'example.paint','Paint',${T0 + 9 * MIN},NULL,120),
+    (3,'example.write','Write',${T0 + 20 * MIN},NULL,${HOUR / 1000})`)
+  db.close()
+  const run = launch()
+  assert.equal(run.status, 0, run.stderr)
+  const after = rig(data)
+  for (const rebuild of [false, true]) {
+    if (rebuild) after.storage.derived.rebuild()
+    assert.deepEqual(beta(after.storage.db), before)
+    assert.deepEqual(after.q("SELECT app_name, end_wall_ms - start_wall_ms AS ms FROM intervals WHERE app_id!='example.editor' ORDER BY start_wall_ms"),
+      [{ app_name: 'Walk', ms: 10000 }, { app_name: 'Paint', ms: 120000 }, { app_name: 'Write', ms: HOUR }])
+  }
+  after.close()
+})
+
 test('a first launch brings both days across including uncheckpointed records, without changing version 1', () => {
   const { legacy, open, launch } = world()
   const { file, db, dir } = legacy('DaylensWindows', 'daylens.db')
@@ -452,10 +487,15 @@ test('a recent imported hour stays local even when mixed with beta activity and 
   const storage = new Storage(store, data, { deletionStallMs: Infinity })
   const hour = day / 24
   for (const t of [start + 240000, start + 3 * hour]) {
-    storage.importObservations([{ run: 'beta', seq: t, boot: 'test', platform: 'windows', source: 'test', kind: 'focus', event_wall_ms: t,
-      event_mono_us: 0, tz: 'UTC', tz_offset_min: 0, app_id: 'example.new', app_name: 'New', title: 'New', title_state: 'ok', title_raw: null,
-      state: 'ok', pid: null, window: null, app_path: null, detail: null }])
+    const beta = { run: 'beta', boot: 'test', platform: 'windows', source: 'test', tz: 'UTC', tz_offset_min: 0,
+      app_id: null, app_name: null, title: null, title_state: null, title_raw: null, pid: null, window: null, app_path: null, detail: null }
+    storage.importObservations([
+      { ...beta, kind: 'focus', seq: t, event_wall_ms: t, event_mono_us: t * 1000, state: 'ok', app_id: 'example.new', app_name: 'New', title: 'New', title_state: 'ok' },
+      { ...beta, kind: 'session', seq: t + 1, event_wall_ms: t + 90000, event_mono_us: (t + 90000) * 1000, state: 'locked' },
+      { ...beta, kind: 'session', seq: t + 2, event_wall_ms: t + 120000, event_mono_us: (t + 120000) * 1000, state: 'unlocked' },
+    ])
   }
+  assert.deepEqual(storage.db.prepare("SELECT end_wall_ms-start_wall_ms FROM intervals WHERE app_id='example.new'").pluck().all(), [90000, 90000])
   const seen: string[] = []
   const hours = new HourWriting(storage, { log: () => {}, now: () => start + 5 * hour })
   hours.setWriter({ name: 'stub', async write(packet) { seen.push(packet.hour); throw new Error('offline') } })
