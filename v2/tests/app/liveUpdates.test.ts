@@ -295,7 +295,7 @@ test('a drag measures the week’s columns once until it scrolls, draws once a f
   // A session can't be moved past now.
   t.mock.timers.enable({ apis: ['Date'], now: at(20, 9) })
   const saved: { start_ms: number }[] = []
-  const s = await screen(() => createElement('div', { className: 'calendar-zoom' }, createElement(SessionWeek, { week: week(), setNav: nothing, onAsk: nothing, onMark: nothing, notice: null })), { ...calendar, save: (_: unknown, next: { start_ms: number }) => saved.push(next) })
+  const s = await screen(() => createElement('div', { className: 'calendar-view' }, createElement(SessionWeek, { week: week(), setNav: nothing, onAsk: nothing, onMark: nothing, notice: null })), { ...calendar, save: (_: unknown, next: { start_ms: number }) => saved.push(next) })
   const block = body.all('week-session')[0]!
   const scroller = body.all('scroll')[0]!
   const move = (x: number, y: number) => ({ pointerId: 1, clientX: x, clientY: y })
@@ -328,7 +328,7 @@ test('a drag measures the week’s columns once until it scrolls, draws once a f
 test('Escape pressed before a drag has drawn a frame still cancels it', async (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: at(20, 9) })
   const saved: unknown[] = []
-  const s = await screen(() => createElement('div', { className: 'calendar-zoom' }, createElement(SessionWeek, { week: week(), setNav: nothing, onAsk: nothing, onMark: nothing, notice: null })), { ...calendar, save: (...x: unknown[]) => saved.push(x) })
+  const s = await screen(() => createElement('div', { className: 'calendar-view' }, createElement(SessionWeek, { week: week(), setNav: nothing, onAsk: nothing, onMark: nothing, notice: null })), { ...calendar, save: (...x: unknown[]) => saved.push(x) })
   const block = body.all('week-session')[0]!
   const move = (y: number) => ({ pointerId: 1, clientX: 50, clientY: y })
   await act(async () => block.props.onPointerDown!({ ...move(500), pointerType: 'mouse', button: 0, currentTarget: block, target: block, nativeEvent: move(500) }))
