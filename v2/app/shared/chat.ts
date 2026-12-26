@@ -41,6 +41,7 @@ export type ChatSource =
 export type ChatState = 'answering' | 'answered' | 'stopped' | 'limit' | 'unreachable' | 'signed_out' | 'not_installed' | 'not_isolated' | 'off' | 'changed' | 'failed'
 
 export interface Exchange {
+  previous?: { role: 'user' | 'assistant' | 'instructions'; rating: 'up' | 'down' | null }
   id: number
   chat_id: number
   question: string

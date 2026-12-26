@@ -15,6 +15,7 @@ import { planAgentDeletion } from './agentDeletion.ts'
 import { AgentPolicy } from './agentPolicy.ts'
 import type { Span } from '../capture/agents/withheld.ts'
 import { DAY_MS, fencedBy, pendingTombstones, Rules, searchFence, type PauseState, type Tombstone } from './rules.ts'
+import { deletePrevious } from './previous.ts'
 import { STORAGE_MIGRATIONS } from './schema.ts'
 import { scrubBlocked } from './scrub.ts'
 import { AgentStore, deleteAgentSession } from '../capture/agents/store.ts'
@@ -398,6 +399,10 @@ export class Storage {
 
   // --- deletion --------------------------------------------------------------
 
+  removePrevious(record: number): void {
+    this.bus.commit('setting', { key: 'previous_records' }, () => this.db.prepare('DELETE FROM previous_records WHERE id=?').run(record))
+  }
+
   deleteLast(ms: number): DeletionHandle {
     const now = this.now()
     return this.deleteRange(now - ms, now)
@@ -533,6 +538,7 @@ export class Storage {
             planAgentDeletion(this.db, id, t.kind === 'range' ? null : t.app_id, t.from_wall_ms ?? Number.MIN_SAFE_INTEGER, t.to_wall_ms ?? Number.MAX_SAFE_INTEGER)
           }
           planDeletion(this.db, id, t)
+          deletePrevious(this.db, t, everything)
           if (everything) {
             this.putSetting('project_merges', [])
             this.putSetting('project_splits', [])

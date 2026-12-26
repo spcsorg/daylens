@@ -30,14 +30,34 @@ export interface AiSend {
   state: 'sending' | 'answered' | 'failed'
 }
 
+export interface Previous {
+  id: number
+  kind: string
+  title: string
+  body: string
+  start_ms: number
+  end_ms: number
+  generated: number
+}
+
 export type SettingsQuery = { q: 'privacy' } | { q: 'ai_sent' }
+  | { q: 'has_previous' }
+  | { q: 'previous'; search: string; offset: number }
+  | { q: 'previous_item'; id: number }
+  | { q: 'previous_edits'; start: number; end: number; apps: string[] }
 
 export interface SettingsResults {
+  has_previous: boolean
+  previous: Omit<Previous, 'body'>[]
+  previous_item: Previous | null
+  previous_edits: Previous[]
   privacy: PrivacyView
   ai_sent: AiSend[]
 }
 
 export type SettingsAction =
+  | { a: 'export_previous'; id: number }
+  | { a: 'remove_previous'; id: number }
   | { a: 'browser_hosts_retry' }
   | { a: 'unexclude'; match: 'app_id' | 'exe' | 'site'; value: string }
   | { a: 'pick_app' }

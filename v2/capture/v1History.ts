@@ -3,6 +3,7 @@ import { constants, copyFileSync, lstatSync, mkdtempSync, readFileSync, rmSync }
 import path from 'node:path'
 import type { Storage } from '../storage/index.ts'
 import { checkedUpgrade, verifyDatabase } from '../storage/upgrade.ts'
+import { importPersonal } from './v1Personal.ts'
 import { cleanAddress } from './address.ts'
 import { KNOWN_BROWSER_APP_IDS, KNOWN_BROWSER_EXES } from './defaults.ts'
 import { basename, cleanTitle, type ObservationRow } from './normalize.ts'
@@ -163,7 +164,8 @@ function merge(src: Database.Database, storage: Storage) {
 }
 
 export function importHistory(appData: string, storage: Storage, log: (line: string) => void): void {
-  if (storage.store.meta(MARK)) return
+  const historyDone = storage.store.meta(MARK)
+  if (historyDone && storage.store.meta('v1_personal_imported')) return
   const sources = profiles(appData)
   if (!sources.length) return
   const staging = mkdtempSync(path.join(path.dirname(storage.store.file), '.upgrade-'))
@@ -171,7 +173,13 @@ export function importHistory(appData: string, storage: Storage, log: (line: str
     const src = snapshot(sources[0]!.file, staging)
     try {
       verifyDatabase(src)
-      const result = checkedUpgrade(storage.db, () => merge(src, storage), write => storage.bus.commit('hour', { imported: true }, write))
+      const folder = path.dirname(sources[0]!.file)
+      const result = checkedUpgrade(storage.db, () => {
+        const activity = historyDone ? { read: 0, imported: 0, filtered: 0, duplicates: 0 } : merge(src, storage)
+        const counts = importPersonal(src, storage, folder, staging)
+        return { ...activity, counts }
+      }, write => storage.bus.commit('hour', { imported: true }, write))
+      for (const line of result.counts) log(line)
       log(`v1 history read=${result.read} imported=${result.imported} filtered=${result.filtered} duplicates=${result.duplicates} other_profiles=${sources.length - 1}`)
     } finally {
       src.close()

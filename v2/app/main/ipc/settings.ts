@@ -1,8 +1,9 @@
 // Settings' actions.
 import { dialog, nativeTheme, shell } from 'electron'
 import { execFile } from 'node:child_process'
+import { writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import type { SettingsAction } from '../../shared/settings.ts'
+import type { Previous, SettingsAction } from '../../shared/settings.ts'
 import { opensAtLogin, setOpensAtLogin } from '../loginItem.ts'
 import { paths, STORE } from '../paths.ts'
 import { TEST_BUILD } from '../testEnv.ts'
@@ -10,6 +11,19 @@ import { setAddon, waylandDesktop } from '../waylandWindows.ts'
 import { capture, type ActionHandlers } from './context.ts'
 
 export const settings: ActionHandlers<SettingsAction> = {
+  remove_previous: (ctx, a) => capture(ctx, { op: 'remove_previous', record: a.id }),
+  export_previous: async (ctx, a) => {
+    const win = ctx.win()
+    const options = { defaultPath: 'Daylens 1.txt', filters: [{ name: 'Text', extensions: ['txt'] }] }
+    const { filePath } = await (win ? dialog.showSaveDialog(win, options) : dialog.showSaveDialog(options))
+    if (!filePath) return { ok: true }
+    const item = await ctx.query<Previous | null>({ q: 'previous_item', id: a.id })
+    if (!item) return { ok: false, error: 'missing_record' }
+    const at = new Date(item.start_ms).toLocaleString()
+    const until = item.end_ms > item.start_ms + 1 ? ' to ' + new Date(item.end_ms).toLocaleString() : ''
+    await writeFile(filePath, [item.title, item.kind + (item.generated ? ' · AI' : ''), at + until, '', item.body].join('\n'), { mode: 0o600 })
+    return { ok: true }
+  },
   browser_hosts_retry: ctx => ctx.retryBrowserHosts(),
   unexclude: (ctx, a) => capture(ctx, { op: 'unexclude', match: a.match, value: a.value }),
   // An app chosen from Applications, so one never recorded can be kept out before it is.
