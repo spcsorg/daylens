@@ -14,6 +14,9 @@ for (const appearance of ['light', 'dark'] as const)
     const d = await launch({ appearance }, (w) => { w.env.DEMO_ACCESSIBILITY = 'denied' })
     try {
       await sized(d)
+      // Playwright shows every page light unless told to leave it to the app.
+      await d.window.emulateMedia({ colorScheme: null })
+      expect(await d.window.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches)).toBe(appearance === 'dark')
       // The real action opens System Settings.
       await d.app.evaluate(({ ipcMain }, steps) => {
         ipcMain.removeHandler('action')

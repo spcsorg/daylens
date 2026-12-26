@@ -9,7 +9,9 @@ import { beforeEach, test } from 'node:test'
 
 const did: string[] = []
 ;(globalThis as { did?: string[] }).did = did
-const electron = `export const app = { isPackaged: true, getAppPath: () => process.cwd(), getPath: () => '' }
+const app = { isPackaged: true, getAppPath: () => process.cwd(), getPath: () => '' }
+;(globalThis as { electronApp?: typeof app }).electronApp = app
+const electron = `export const app = globalThis.electronApp
 export const dialog = {}
 export const clipboard = { writeText: (text) => { globalThis.did.push('copy ' + text) } }
 export const shell = { openExternal: async (url) => { globalThis.did.push('open ' + url) } }`
@@ -27,6 +29,7 @@ let macos = '26.6.2'
 process.getSystemVersion = () => macos
 beforeEach(() => {
   did.splice(0)
+  app.isPackaged = true
   macos = '26.6.2'
   access = 'denied'
   resets = true
@@ -87,6 +90,12 @@ test('an entry macOS won’t remove is left for the person to replace', async ()
 test('nothing is removed unless access is refused', async () => {
   for (const accessibility of ['granted', 'not_applicable', null]) await allow(accessibility)
   assert.deepEqual(did, [LIST, LIST, LIST])
+})
+
+test('a run from source never removes the installed Daylens’s entry', async () => {
+  app.isPackaged = false
+  assert.deepEqual(await allow('denied'), { ok: true, result: 'switch' })
+  assert.deepEqual(did, [LIST])
 })
 
 test('nothing is removed when the check itself fails', async () => {
