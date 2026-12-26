@@ -20,7 +20,7 @@ export async function rebuildOrgRollups(tx: Tx, org: Org, memberIds: string[]) {
   }
 }
 
-export type Rebuilt = { org: string; hours: number; billableBefore: number; billableAfter: number; changed: number } | { org: string; skipped: string };
+export type Rebuilt = { org: string; seconds: number; billableBefore: number; billableAfter: number; changed: number } | { org: string; skipped: string };
 class Undo extends Error {}
 
 /**
@@ -42,10 +42,10 @@ export async function rebuildTotals(db: Db, { apply = false, report }: { apply?:
       const after = await totals();
       const differ = (field: "seconds" | "billableSeconds") => [...new Set([...before.keys(), ...after.keys()])]
         .filter((key) => Math.abs((before.get(key)?.[field] ?? 0) - (after.get(key)?.[field] ?? 0)) >= 1).length;
-      const hours = (rows: typeof before, field: "seconds" | "billableSeconds") => [...rows.values()].reduce((sum, r) => sum + r[field], 0) / 3600;
+      const total = (rows: typeof before, field: "seconds" | "billableSeconds") => [...rows.values()].reduce((sum, r) => sum + r[field], 0);
       const moved = differ("seconds");
       result = moved ? { org: name, skipped: `It would change recorded hours on ${moved} daily ${moved === 1 ? "total" : "totals"}.` }
-        : { org: name, hours: hours(after, "seconds"), billableBefore: hours(before, "billableSeconds"), billableAfter: hours(after, "billableSeconds"), changed: differ("billableSeconds") };
+        : { org: name, seconds: total(after, "seconds"), billableBefore: total(before, "billableSeconds"), billableAfter: total(after, "billableSeconds"), changed: differ("billableSeconds") };
       if (moved || !apply) throw new Undo();
     }).catch((e) => {
       if (!(e instanceof Undo)) throw e;
