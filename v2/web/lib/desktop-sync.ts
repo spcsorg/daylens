@@ -81,12 +81,12 @@ async function recount(tx: Tx, { orgId, memberId }: Scope, policy: Policy, chang
   const days = [...changed].sort();
   const from = new Date(dayStart(days[0]!, policy.timeZone));
   const to = new Date(dayStart(addDays(days.at(-1)!, 1), policy.timeZone));
-  const live = await tx.select({ start: b.start, end: b.end, kind: b.kind, projectId: b.projectId, billable: p.billable, clientBillable: c.billable })
+  const live = await tx.select({ id: b.id, start: b.start, end: b.end, kind: b.kind, projectId: b.projectId, billable: p.billable, clientBillable: c.billable })
     .from(b).leftJoin(p, and(eq(p.orgId, orgId), eq(p.id, b.projectId))).leftJoin(c, and(eq(c.orgId, orgId), eq(c.id, b.clientId)))
     .where(and(eq(b.orgId, orgId), eq(b.memberId, memberId), eq(b.deleted, false), lt(b.start, to), gt(b.end, from)))
     .orderBy(asc(b.id));
   const billable = new Set(live.filter((x) => x.billable).map((x) => x.projectId));
-  const blocks = live.map((x) => ({ start: +x.start, end: +x.end, kind: x.kind, projectId: x.projectId ?? undefined, clientBillable: x.clientBillable ?? undefined }));
+  const blocks = live.map((x) => ({ id: x.id, start: +x.start, end: +x.end, kind: x.kind, projectId: x.projectId ?? undefined, clientBillable: x.clientBillable ?? undefined }));
   const rows = days.flatMap((date) => rollupDay(blocks, date, policy, (id) => billable.has(id)).map((row) => ({ ...row, orgId, memberId, date })));
   await tx.delete(dailyRollups).where(and(eq(dailyRollups.orgId, orgId), eq(dailyRollups.memberId, memberId), inArray(dailyRollups.date, days)));
   for (let i = 0; i < rows.length; i += 1000) await tx.insert(dailyRollups).values(rows.slice(i, i + 1000));

@@ -1,5 +1,5 @@
 import { owesTimesheet, roleLabel, type DailyRollup, type Org, type Tables, type TimesheetStatus } from "../domain/model";
-import { coreSecondsPerDay, rollupDay } from "../domain/rollup";
+import { coreSecondsPerDay, countOnce, rollupDay } from "../domain/rollup";
 import { ACTIVE_DAY_SECONDS, addDays, dayEnd, dayStart, datesBetween, isoWeekday, localDate, mondayOf, timesheetDue } from "../domain/time";
 import { timeline, totalsBy } from "../domain/timeline";
 import { AccessError, membersInScope, requireAdmin, requireAssignee, requireMemberInScope, type Session } from "./access";
@@ -225,8 +225,9 @@ export function person(t: Tables, session: Session | null, args: Range & { membe
   const short = datesBetween(args.from, args.to).length <= 7;
   const from = dayStart(args.from, org.policy.timeZone);
   const to = dayEnd(args.to, org.policy.timeZone);
-  const blocks = short ? t.blocks.filter((b) => b.memberId === member.id && !b.deleted && b.start >= from && b.start < to).sort((a, b) => a.start - b.start) : [];
-  const work = blocks.filter((b) => b.kind === "work");
+  const own = short ? t.blocks.filter((b) => b.memberId === member.id && !b.deleted && b.start >= from && b.start < to) : [];
+  const work = countOnce(own.filter((b) => b.kind === "work"));
+  const blocks = [...work, ...own.filter((b) => b.kind !== "work")].sort((a, b) => a.start - b.start);
 
   const byProject = new Map<string | null, number>();
   for (const r of rows) byProject.set(r.projectId ?? null, (byProject.get(r.projectId ?? null) ?? 0) + r.seconds);

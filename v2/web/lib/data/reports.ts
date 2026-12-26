@@ -46,7 +46,19 @@ async function work(tx: Tx, orgId: string, ids: string[], week: string, through:
   // Projectless rollups mix direct client work with unattributed time. Replace just that bucket, in the same snapshot.
   // Rows with a share split this week's work by who attributed it, guessing from confidence for desktops that don't say.
   // Sync caps a block at 31 days, so the lower bound on start lets the (org, member, start) index serve the week.
+  // `work` counts overlapping time once, by the rule countOnce uses for the rollups: the block that started last keeps it.
   const { rows } = await tx.execute<Work>(sql`
+    with work as materialized (
+      select b.member_id, b.project_id, b.client_id, b.attribution, b.confidence, lower(piece) as beginning, upper(piece) as finish
+      from blocks b cross join lateral unnest(tstzmultirange(tstzrange(b.start, b."end")) - coalesce((
+        select range_agg(tstzrange(o.start, o."end")) from blocks o
+        where o.org_id = b.org_id and o.member_id = b.member_id and o.kind = 'work' and not o.deleted
+          and o.start >= b.start and o.start < b."end" and (o.start > b.start or o.id collate "C" > b.id collate "C")
+      ), '{}'::tstzmultirange)) as piece
+      where b.org_id = ${orgId} and b.member_id in ${ids} and b.kind = 'work' and not b.deleted
+        and b.start >= ${new Date(dayStart(previous, zone) - 31 * DAY_MS).toISOString()}::timestamptz
+        and b.start < ${midnight(next)}::timestamptz and b."end" > ${midnight(previous)}::timestamptz
+    )
     select member_id, project_id, null::uuid as client_id, date >= ${week} as this_week,
            sum(seconds::float8) as seconds, sum(billable_seconds::float8) as billable, null as share, false as inferred
     from daily_rollups
@@ -55,25 +67,22 @@ async function work(tx: Tx, orgId: string, ids: string[], week: string, through:
     group by member_id, project_id, this_week
     union all
     select b.member_id, null::uuid, b.client_id, w.this_week,
-           sum(extract(epoch from least(b."end", w.finish) - greatest(b.start, w.beginning)))::float8, 0, null, false
-    from blocks b join (values
+           sum(extract(epoch from least(b.finish, w.finish) - greatest(b.beginning, w.beginning)))::float8, 0, null, false
+    from work b join (values
       (false, ${midnight(previous)}::timestamptz, ${midnight(previousEnd)}::timestamptz),
       (true, ${midnight(week)}::timestamptz, ${midnight(next)}::timestamptz)
-    ) w(this_week, beginning, finish) on b.start < w.finish and b."end" > w.beginning
-    where b.org_id = ${orgId} and b.member_id in ${ids} and b.project_id is null
-      and b.kind = 'work' and not b.deleted
+    ) w(this_week, beginning, finish) on b.beginning < w.finish and b.finish > w.beginning
+    where b.project_id is null
     group by b.member_id, b.client_id, w.this_week
     union all
     select member_id, null::uuid, client_id, true,
-           sum(extract(epoch from least("end", ${midnight(next)}::timestamptz) - greatest(start, ${midnight(week)}::timestamptz)))::float8, 0,
+           sum(extract(epoch from least(finish, ${midnight(next)}::timestamptz) - greatest(beginning, ${midnight(week)}::timestamptz)))::float8, 0,
            case when client_id is null then 'unattributed'
                 when coalesce(attribution::text, case when confidence = 1 then 'corrected' end) = 'corrected' then 'corrected'
                 else 'auto' end,
            client_id is not null and attribution is null
-    from blocks
-    where org_id = ${orgId} and member_id in ${ids} and kind = 'work' and not deleted
-      and start >= ${new Date(dayStart(week, zone) - 31 * DAY_MS).toISOString()}::timestamptz
-      and start < ${midnight(next)}::timestamptz and "end" > ${midnight(week)}::timestamptz
+    from work
+    where beginning < ${midnight(next)}::timestamptz and finish > ${midnight(week)}::timestamptz
     group by 1, 3, 7, 8`);
   return rows;
 }

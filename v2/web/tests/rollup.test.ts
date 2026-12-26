@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { rollupDay, type Policy } from "@/lib/domain/rollup";
+import { countOnce, rollupDay, type Policy } from "@/lib/domain/rollup";
 import { atLocalTime, dayStart, timesheetDue } from "@/lib/domain/time";
 
 const policy: Policy = { timeZone: "Africa/Kigali", coreStart: 8 * 60 + 30, coreEnd: 17 * 60 + 30, workingDays: [1, 2, 3, 4, 5] };
@@ -60,6 +60,16 @@ describe("rollupDay", () => {
     expect(spring[0]).toMatchObject({ seconds: 1800 });
     const spill = rollupDay([{ start: lastHalfHour, end: lastHalfHour + 30 * 60_000, kind: "work", projectId: "audit" }], "2026-03-09", newYork, billable);
     expect(spill).toEqual([]);
+  });
+
+  it("counts time on two computers once, for the work that started last", () => {
+    const work = (id: string, from: number, to: number, projectId: string) => ({ id, start: at(thursday, 9, from), end: at(thursday, 9, to), kind: "work" as const, projectId });
+    const long = work("a", 0, 60, "audit"), short = work("b", 20, 30, "internal"), tail = work("c", 55, 90, "tax");
+    const minutes = (blocks: typeof long[]) => Object.fromEntries(rollupDay(blocks, thursday, policy, billable).map((r) => [r.projectId, r.seconds / 60]));
+    expect(minutes([long, short, tail])).toEqual({ audit: 45, internal: 10, tax: 35 });
+    expect(minutes([tail, short, long])).toEqual({ audit: 45, internal: 10, tax: 35 });
+    expect(minutes([long, { ...long, id: "z", projectId: "tax" }])).toEqual({ tax: 60 });
+    expect(countOnce([long, short]).map((b) => [b.projectId, (b.start - long.start) / 60_000, (b.end - long.start) / 60_000])).toEqual([["audit", 0, 20], ["internal", 20, 30], ["audit", 30, 60]]);
   });
 
   it("ignores deleted blocks", () => {

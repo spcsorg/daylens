@@ -345,3 +345,37 @@ it("gives the same billable share in Reports, Overview, People and a person's we
   await updatePolicy(owner(), { ...org.policy, coreStart: org.policy.coreStart + 60 });
   expect(await shares()).toEqual(half);
 });
+
+it("counts time on two computers once in Reports, Overview, People and a person's week, with the work that started last", async () => {
+  const range = { from: "2031-10-06", to: "2031-10-12" };
+  const org = env.tables.orgs[0]!;
+  const start = dayStart(range.from, org.policy.timeZone) + 9 * 3_600_000;
+  const scope = { orgId: org.id, ...as("Grace Mukamana") };
+  const project = env.tables.projects.find((p) => p.code === "LKB-AUD-26")!;
+  const client = randomUUID();
+  await env.pool.query("insert into clients (id,org_id,name,code,aliases,domains,billable) values ($1,$2,'Two Desks','DESK','{}','{}',true)", [client, org.id]);
+  await env.pool.query("insert into client_assignments (org_id,member_id,client_id) values ($1,$2,$3)", [org.id, scope.memberId, client]);
+  const block = (from: number, to: number, clientId: string | null, projectId: string | null) => ({
+    id: String(from), revision: 1, startMs: start + from * 60_000, endMs: start + to * 60_000, kind: "work",
+    clientId, projectId, app: null, label: "Private sample", summary: null, deleted: false, confidence: null,
+  });
+  const send = (...blocks: unknown[]) => desktopSync(scope, { deviceId: randomUUID(), platform: "windows", appVersion: "2", blocks });
+  // The desk: an hour with no client, then an hour on the project. The laptop: 20 minutes inside the first, and 30 that run into the second.
+  await send(block(0, 60, null, null), block(60, 120, project.clientId, project.id));
+  await send(block(10, 30, client, null), block(45, 75, client, null));
+
+  const report = await getReports(owner(), { weekStart: range.from });
+  const mine = report.people.find((p) => p.id === scope.memberId)!;
+  const person = await getPerson(owner(), { ...range, memberId: scope.memberId });
+  const seconds = 120 * 60;
+  expect(mine.seconds).toBe(seconds);
+  expect(person.totals.seconds).toBe(seconds);
+  expect(person.entries.reduce((n, e) => n + (e.end - e.start) / 1000, 0)).toBe(seconds);
+  expect((await getOverview(owner(), range)).totalSeconds).toBe(seconds);
+  expect((await getPeople(owner(), range)).find((p) => p.memberId === scope.memberId)!.seconds).toBe(seconds);
+  // 45 to 60 is the laptop's; from 60 the desk's newer work takes over.
+  expect(report.clients.find((c) => c.id === client)!.seconds).toBe(35 * 60);
+  expect(report.clients.find((c) => c.id === project.clientId)!.seconds).toBe(60 * 60);
+  expect(report.current).toMatchObject({ seconds, unattributedSeconds: 25 * 60 });
+  expect(report.attribution).toMatchObject({ unattributedSeconds: 25 * 60 });
+});
