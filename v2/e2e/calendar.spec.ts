@@ -263,6 +263,16 @@ for (const side of ['left', 'right'] as const) {
     await expect(w.locator('.session-day h1')).toContainText(`, ${day} `)
   })
 
+  shared(`a quick press on the ${side} edge of a moving Month folder opens its cards`, async ({ window: w }) => {
+    await holdNextSlide(w)
+    await w.keyboard.press('m')
+    const folder = w.locator('.day-folder').first()
+    await pressEdge(w, folder.locator('.df-glass'), side)
+    await w.mouse.up()
+    await w.mouse.move(0, 0)
+    await expect(folder).toHaveAttribute('data-open')
+  })
+
   for (const from of ['Day', 'Month']) {
     const enterWeek = async (w: Page) => {
       if (from === 'Month') {

@@ -23,16 +23,16 @@ function settleCalendar(e: PointerEvent<HTMLDivElement>) {
   const [move] = e.currentTarget.getAnimations()
   if (!move) return
   move.finish()
-  const button = (e.target as Element).closest('button')
-  if (!button || button.hasAttribute('data-hour') || e.button !== 0 || e.pointerType !== 'mouse') return
-  if (button.contains(document.elementFromPoint(e.clientX, e.clientY))) return
+  const target = (e.target as Element).closest<HTMLElement>('button, .df-glass')
+  if (!target || target.matches('.session, .week-session') || e.button !== 0 || e.pointerType !== 'mouse') return
+  if (target.contains(document.elementFromPoint(e.clientX, e.clientY))) return
   const { pointerId, clientX, clientY } = e
-  button.setPointerCapture(pointerId)
+  target.setPointerCapture(pointerId)
   const release = (p: globalThis.PointerEvent) => {
-    if (p.pointerId === pointerId && Math.hypot(p.clientX - clientX, p.clientY - clientY) >= 4) button.releasePointerCapture(pointerId)
+    if (p.pointerId === pointerId && Math.hypot(p.clientX - clientX, p.clientY - clientY) >= 4) target.releasePointerCapture(pointerId)
   }
-  button.addEventListener('pointermove', release)
-  button.addEventListener('lostpointercapture', () => button.removeEventListener('pointermove', release), { once: true })
+  target.addEventListener('pointermove', release)
+  target.addEventListener('lostpointercapture', () => target.removeEventListener('pointermove', release), { once: true })
 }
 
 export interface TodayNav {
