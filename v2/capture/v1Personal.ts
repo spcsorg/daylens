@@ -62,7 +62,7 @@ function snapshotText(folder: string, staging: string, file: string, name: strin
   return new TextDecoder('utf-8', { fatal: true }).decode(readFileSync(dest))
 }
 
-export function importPersonal(src: Database.Database, storage: Storage, folder: string, staging: string) {
+export function importPersonal(src: Database.Database, storage: Storage, folder: string, staging: string, hidden: ReturnType<typeof import('./v1Hidden.ts').hiddenEvidence>) {
   const { db, rules } = storage
   if (storage.store.meta('v1_personal_imported')) return []
   const tables = new Set(src.prepare("SELECT name FROM sqlite_master WHERE type='table'").pluck().all() as string[])
@@ -102,6 +102,7 @@ export function importPersonal(src: Database.Database, storage: Storage, folder:
     }
   }
   const visible = (at: number, end: number, apps: string[], words: string) => {
+    if (hidden.hidden(at, end, null, null, null) || apps.some(id => hidden.hidden(at, end, id, names.get(id) ?? null, null, id))) return false
     if (!rules.accepts(at, null, null) || !rules.mayCover(null, null, at, end - 1)) return false
     for (const app of apps) {
       if (rules.privacy.excludes(app, app, null, names.get(app)) || !rules.mayCover(app, null, at, end - 1)) return false
@@ -125,6 +126,7 @@ export function importPersonal(src: Database.Database, storage: Storage, folder:
   function save(table: string, note: Note) {
     const { kind, at, title, body = '', apps = [], generated = false } = note
     const end = Math.max(time(at) + 1, time(note.end ?? at))
+    if ((generated || table === 'timeline_blocks') && hidden.overlaps(at, end)) return false
     if (!(title || body) || !visible(at, end, apps, lines(title, body, ...apps))) return false
     put.run(kind, mask(title), mask(body), at, end, Number(generated), JSON.stringify(apps.map(mask)), note.chat ?? null)
     credit(table)
@@ -132,7 +134,7 @@ export function importPersonal(src: Database.Database, storage: Storage, folder:
     return true
   }
 
-  const config: Row = JSON.parse(snapshotText(folder, staging, path.join(folder, 'config.json'), 'config.json') ?? '{}')
+  const config: Row = JSON.parse((snapshotText(folder, staging, path.join(folder, 'config.json'), 'config.json') ?? '{}').replace(/^\uFEFF/, ''))
   const profile = lines(text(config.userName), ...(Array.isArray(config.userGoals) ? config.userGoals.map(text) : []), text(config.openrouterModel))
   if (profile) {
     counts.set('profile', 1)
@@ -171,6 +173,7 @@ export function importPersonal(src: Database.Database, storage: Storage, folder:
   }
   const app = src.prepare('SELECT bundle_id FROM app_sessions WHERE id=?').pluck()
   for (const [id, b] of blocks) {
+    if (hidden.blocks.has(id)) continue
     const edit = edits.get(id)
     if (!edit && b.label_source === 'user' && tables.has('block_label_overrides')) continue
     const links = members.get(id) ?? []

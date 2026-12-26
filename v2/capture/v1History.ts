@@ -4,6 +4,8 @@ import path from 'node:path'
 import type { Storage } from '../storage/index.ts'
 import { checkedUpgrade, verifyDatabase } from '../storage/upgrade.ts'
 import { importPersonal } from './v1Personal.ts'
+import { hiddenEvidence } from './v1Hidden.ts'
+import { FROM_KEY as HISTORY_FROM_KEY } from './history.ts'
 import { cleanAddress } from './address.ts'
 import { KNOWN_BROWSER_APP_IDS, KNOWN_BROWSER_EXES } from './defaults.ts'
 import { basename, cleanTitle, type ObservationRow } from './normalize.ts'
@@ -14,25 +16,27 @@ const MARK = 'v1_history_imported'
 const SOURCE = 'v1_history'
 const files = ['', '-wal', '-journal']
 
-export function restoreV1Exclusions(appData: string, storage: Storage): void {
+export function restoreV1Exclusions(appData: string, storage: Storage, review: boolean): 'ready' | 'review' | 'blocked' {
   const key = 'v1_exclusions_checked'
-  if (storage.store.meta(key)) return
+  if (storage.store.meta(key)) return 'ready'
   const { db, rules } = storage
   const removed = new Set(rules.exclusionPeriods.filter(p => p.rule.match === 'app_id' && Number.isFinite(p.to)).map(p => p.rule.value.toLowerCase()))
   const resolve = appsByName()
   const privacy = readV1Privacy(appData, process.platform, name => removed.size && resolve(name).some(id => removed.has(id.toLowerCase())) ? [] : [name])
-  if (!privacy) return
+  if (!privacy) return 'ready'
+  if (privacy.damaged && !review) return 'blocked'
   const missing = privacy.rules.filter(rule => !rules.exclusionPeriods.some(p =>
     p.rule.match === rule.match && (p.rule.value.toLowerCase() === rule.value.toLowerCase() || p.rule.label.toLowerCase() === rule.value.toLowerCase())))
   if (missing.length) {
     checkedUpgrade(db, () => {
       const insert = db.prepare('INSERT INTO exclusions (match, value, label, is_default) VALUES (?, ?, ?, 0)')
       for (const rule of missing) insert.run(rule.match, rule.value, rule.label)
-      db.prepare('INSERT INTO meta(key,value) VALUES(?,?)').run(key, '1')
+      if (!privacy.damaged) db.prepare('INSERT INTO meta(key,value) VALUES(?,?)').run(key, '1')
     }, write => storage.bus.commit('exclusion', { imported: true }, write, () => rules.loadExclusions()))
-  } else {
+  } else if (!privacy.damaged) {
     db.prepare('INSERT INTO meta(key,value) VALUES(?,?)').run(key, '1')
   }
+  return privacy.damaged ? 'review' : 'ready'
 }
 
 function stat(file: string) {
@@ -99,18 +103,27 @@ const states = new Map<string, [ObservationRow['kind'], string]>([
   ['idle_start', ['input', 'idle']], ['idle_end', ['input', 'active']],
 ])
 
-function merge(src: Database.Database, storage: Storage) {
+function merge(src: Database.Database, storage: Storage, hidden: ReturnType<typeof hiddenEvidence>) {
   const { db, rules, store } = storage
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone
   const platform = process.platform === 'win32' ? 'windows' : process.platform === 'darwin' ? 'macos' : 'linux'
   const same = db.prepare(`SELECT 1 FROM observations WHERE event_wall_ms=? AND kind=? AND app_id IS ? AND url IS ? AND state IS ? AND source<>?`)
   const count = db.prepare('SELECT count(*) FROM observations').pluck()
   const before = count.get() as number
-  let read = 0, imported = 0, filtered = 0, duplicates = 0
+  let read = 0, imported = 0, filtered = 0, duplicates = 0, invalid = 0
   let first = Infinity
-  function add(t: number, end: number, kind: ObservationRow['kind'], state: string, id: string | null, name: string | null, title: string | null, url: string | null = null) {
+  function add(t: number, end: number, kind: ObservationRow['kind'], state: string, id: string | null, name: string | null, title: string | null, url: string | null = null, domain?: string) {
     read++
-    if (!Number.isSafeInteger(t) || !Number.isSafeInteger(end) || end - t > MAX_ROW_SPAN_MS || !Number.isFinite(new Date(t).getTime())) throw new Error('invalid history time')
+    if (!Number.isSafeInteger(t) || !Number.isSafeInteger(end) || end < t || end - t > MAX_ROW_SPAN_MS ||
+        !Number.isSafeInteger(t * 1000) || [id, name, title].some(value => value != null && typeof value !== 'string') ||
+        (kind === 'focus' && (!id || !name))) {
+      invalid++
+      return
+    }
+    if (hidden.hidden(t, end, id, name, url, domain)) {
+      filtered++
+      return
+    }
     const exe = id ? basename(id) : ''
     const browser = kind === 'focus' && id && (KNOWN_BROWSER_APP_IDS.has(id.toLowerCase()) || KNOWN_BROWSER_EXES.has(exe))
     const row: ObservationRow = {
@@ -139,12 +152,18 @@ function merge(src: Database.Database, storage: Storage) {
     return src.prepare(`SELECT * FROM ${table} ORDER BY ${order}, id`).iterate() as Iterable<T>
   }
   for (const s of rows<Session>('app_sessions', 'start_time')) {
-    add(s.start_time, s.end_time ?? s.start_time + s.duration_sec * 1000, 'focus', 'ok', s.bundle_id, s.app_name, s.window_title ?? null)
+    const end = s.end_time ?? (Number.isFinite(s.duration_sec) ? s.start_time + s.duration_sec * 1000 : NaN)
+    add(s.start_time, end, 'focus', 'ok', s.bundle_id, s.app_name, s.window_title ?? null)
   }
   if (has('website_visits')) {
     for (const v of rows<Visit>('website_visits', 'visit_time')) {
+      if (typeof v.domain !== 'string' || (v.url != null && typeof v.url !== 'string')) {
+        read++
+        invalid++
+        continue
+      }
       const address = cleanAddress(v.url || `https://${v.domain}/`)
-      add(v.visit_time, v.visit_time, 'visit', 'normal', v.browser_bundle_id, null, v.page_title, address)
+      add(v.visit_time, v.visit_time, 'visit', 'normal', v.browser_bundle_id, null, v.page_title, address, v.domain)
     }
   }
   if (has('activity_state_events')) {
@@ -154,13 +173,13 @@ function merge(src: Database.Database, storage: Storage) {
       else { read++; filtered++ }
     }
   }
-  if (read !== expected || read !== imported + duplicates + filtered || count.get() !== before + imported) throw new Error('incomplete history')
+  if (read !== expected || read !== imported + duplicates + filtered + invalid || count.get() !== before + imported) throw new Error('incomplete history')
   if (imported) {
     db.prepare(`INSERT INTO meta VALUES ('derive_from', ?) ON CONFLICT(key) DO UPDATE SET value=CAST(min(CAST(value AS INTEGER), ?) AS TEXT)`).run(String(first), first)
     storage.derived.refreshFromMark()
   }
   db.prepare('INSERT INTO meta(key,value) VALUES(?,?)').run(MARK, '1')
-  return { read, imported, filtered, duplicates }
+  return { read, imported, filtered, duplicates, invalid }
 }
 
 export function importHistory(appData: string, storage: Storage, log: (line: string) => void): void {
@@ -175,12 +194,14 @@ export function importHistory(appData: string, storage: Storage, log: (line: str
       verifyDatabase(src)
       const folder = path.dirname(sources[0]!.file)
       const result = checkedUpgrade(storage.db, () => {
-        const activity = historyDone ? { read: 0, imported: 0, filtered: 0, duplicates: 0 } : merge(src, storage)
-        const counts = importPersonal(src, storage, folder, staging)
+        const hidden = hiddenEvidence(src)
+        if (hidden.any) storage.db.prepare('INSERT OR IGNORE INTO meta(key,value) VALUES(?,?)').run(HISTORY_FROM_KEY, String(Date.now()))
+        const activity = historyDone ? { read: 0, imported: 0, filtered: 0, duplicates: 0, invalid: 0 } : merge(src, storage, hidden)
+        const counts = importPersonal(src, storage, folder, staging, hidden)
         return { ...activity, counts }
       }, write => storage.bus.commit('hour', { imported: true }, write))
       for (const line of result.counts) log(line)
-      log(`v1 history read=${result.read} imported=${result.imported} filtered=${result.filtered} duplicates=${result.duplicates} other_profiles=${sources.length - 1}`)
+      log(`v1 history read=${result.read} imported=${result.imported} filtered=${result.filtered} duplicates=${result.duplicates} invalid=${result.invalid} other_profiles=${sources.length - 1}`)
     } finally {
       src.close()
     }

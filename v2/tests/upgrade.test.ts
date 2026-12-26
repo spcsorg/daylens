@@ -28,7 +28,7 @@ function world() {
   const home = tempDir('upgrade-')
   const data = path.join(home, 'Daylens V2')
   const open = () => new Database(path.join(data, DB_FILE), { fileMustExist: true })
-  const launch = () => spawnSync(process.execPath, [path.resolve(import.meta.dirname, '../capture/service.ts'), '--init-only', '--data-dir', data, '--v1-app-data', home], {
+  const launch = (...args: string[]) => spawnSync(process.execPath, [path.resolve(import.meta.dirname, '../capture/service.ts'), '--init-only', '--data-dir', data, '--v1-app-data', home, ...args], {
     encoding: 'utf8', env: { ...process.env, HOME: home, APPDATA: home }, timeout: 20_000,
   })
   const legacy = (folder: string, name = 'daylens.sqlite') => {
@@ -43,6 +43,134 @@ function world() {
   }
   return { data, open, launch, legacy }
 }
+
+test('damaged activity rows are counted, without losing valid rows or retrying them on restart', () => {
+  const { legacy, launch, open } = world()
+  const { db } = legacy(root)
+  db.exec(`INSERT INTO app_sessions VALUES (3,'bad','Missing time',NULL,NULL,1),(4,'bad','Too long',${start},NULL,9999999),
+    (5,'bad','Reversed',${start},${start - 1},0),(6,X'ff','Bad name',${start},NULL,60);
+    CREATE TABLE website_visits (id INTEGER PRIMARY KEY, browser_bundle_id TEXT, domain TEXT, url TEXT, page_title TEXT, visit_time INTEGER);
+    INSERT INTO website_visits VALUES (1,NULL,'example.invalid',X'ff','Bad',${start}),(2,NULL,'example.invalid',NULL,'Good',${start + day})`)
+  db.close()
+  const first = launch()
+  assert.equal(first.status, 0, first.stderr)
+  assert.match(first.stderr, /read=8 imported=3 .*invalid=5/)
+  assert.equal(launch().status, 0)
+  const dest = open()
+  assert.equal(dest.prepare('SELECT count(*) FROM observations').pluck().get(), 3)
+  dest.close()
+})
+
+test('hidden blocks, individual apps and sites and their attached notes stay out of the record', () => {
+  const { legacy, launch, open } = world()
+  const { db } = legacy(root)
+  db.exec(`INSERT INTO app_sessions VALUES (3,'example.visible','Visible',${start + 900000},NULL,20);
+    CREATE TABLE timeline_blocks(id TEXT PRIMARY KEY, start_time INTEGER, end_time INTEGER, label_current TEXT, label_source TEXT);
+    INSERT INTO timeline_blocks VALUES ('old',${start},${start + 70000},'Hidden label','user'),
+      ('other',${start + day},${start + day + 120000},'Hidden title','ai');
+    CREATE TABLE timeline_block_reviews(block_id TEXT, review_state TEXT, original_block_json TEXT);
+    INSERT INTO timeline_block_reviews VALUES ('old','ignored','{"startTime":${start},"endTime":${start + 70000}}');
+    CREATE TABLE evidence_exclusions(kind TEXT, bundle_id TEXT, app_name TEXT, domain TEXT, span_start_ms INTEGER, span_end_ms INTEGER);
+    INSERT INTO evidence_exclusions VALUES ('app',NULL,'write',NULL,${start + day},${start + day + 120000}),
+      ('site',NULL,NULL,'hidden.invalid',${start + 900000},${start + 910000});
+    CREATE TABLE website_visits (id INTEGER PRIMARY KEY, browser_bundle_id TEXT, domain TEXT, url TEXT, page_title TEXT, visit_time INTEGER);
+    INSERT INTO website_visits VALUES (1,NULL,'hidden.invalid',NULL,'Hidden site',${start + 900000}),
+      (2,NULL,'open.invalid',NULL,'Hidden visit',${start + 1}),(3,NULL,'hidden.invalid',NULL,'Visible visit',${start + 910000})`)
+  db.close()
+  const result = launch()
+  assert.equal(result.status, 0, result.stderr)
+  const dest = open()
+  assert.deepEqual(dest.prepare('SELECT coalesce(app_name,title) FROM observations ORDER BY event_wall_ms').pluck().all(), ['Visible', 'Visible visit'])
+  assert.equal(dest.prepare('SELECT count(*) FROM previous_records').pluck().get(), 0)
+  assert.equal(dest.prepare('SELECT count(*) FROM intervals').pluck().get(), 1)
+  dest.close()
+})
+
+test('privacy review after damaged settings starts paused, preserves valid rules and lets the person resume', () => {
+  const { data, legacy, launch, open } = world()
+  const bad = legacy(root)
+  bad.db.close()
+  writeFileSync(path.join(bad.dir, 'config.json'), '{')
+  const valid = legacy('DaylensWindows')
+  valid.db.close()
+  writeFileSync(path.join(valid.dir, 'config.json'), JSON.stringify({ trackingControlsEnabled: true, trackingExcludedApps: ['Hidden Tool'] }))
+  assert.equal(launch().status, 78)
+  const review = launch('--review-v1-privacy')
+  assert.equal(review.status, 0, review.stderr)
+  const store = new Store(data)
+  const storage = new Storage(store, data, { deletionStallMs: Infinity })
+  assert.ok(storage.paused())
+  assert.ok(store.exclusions().some(r => r.value === 'Hidden Tool'))
+  storage.addExclusion({ match: 'app_id', value: 'Paint', label: 'Paint' })
+  storage.resume()
+  storage.stop()
+  store.close()
+  assert.equal(launch().status, 0)
+  const db = open()
+  assert.equal(db.prepare('SELECT count(*) FROM pauses WHERE ended_wall_ms IS NULL').pluck().get(), 0)
+  assert.equal(db.prepare('SELECT count(*) FROM observations').pluck().get(), 0)
+  assert.equal(db.prepare("SELECT count(*) FROM exclusions WHERE value IN ('Hidden Tool','Paint')").pluck().get(), 2)
+  db.close()
+  assert.equal(readFileSync(path.join(bad.dir, 'config.json'), 'utf8'), '{')
+})
+
+test('an incomplete pre-upgrade copy blocks changes, leaves no copy behind and can retry', { skip: process.platform === 'win32' }, () => {
+  const dir = tempDir('disk-limit-')
+  const file = path.join(dir, 'original.sqlite')
+  const db = new Database(file)
+  db.exec('CREATE TABLE notes (body BLOB); INSERT INTO notes VALUES (zeroblob(2097152))')
+  db.close()
+  const before = readFileSync(file)
+  const copy = `
+    import Database from 'better-sqlite3'
+    import { checkedUpgrade } from './storage/upgrade.ts'
+    process.on('SIGXFSZ', () => {})
+    const db = new Database(process.argv[1])
+    try {
+      checkedUpgrade(db, () => db.exec('DELETE FROM notes'))
+    } catch (err) {
+      console.log(err.code)
+    }
+    db.close()
+  `
+  const args = [process.execPath, '--input-type=module', '-e', copy, file]
+  const capped = spawnSync('/bin/sh', ['-c', 'ulimit -f 256 && exec "$@"', 'sh', ...args], { encoding: 'utf8' })
+  assert.equal(capped.status, 0, capped.stderr)
+  assert.match(capped.stdout, /SQLITE_(FULL|IOERR)/)
+  assert.deepEqual(readFileSync(file), before)
+  assert.deepEqual(readdirSync(dir), ['original.sqlite'])
+  const retry = spawnSync(process.execPath, args.slice(1), { encoding: 'utf8' })
+  assert.equal(retry.status, 0, retry.stderr)
+  assert.equal(retry.stdout, '')
+  assert.deepEqual(readdirSync(dir), ['original.sqlite'])
+  const after = new Database(file, { readonly: true })
+  assert.equal(after.prepare('SELECT count(*) FROM notes').pluck().get(), 0)
+  after.close()
+})
+
+test('a second DaylensWindows writer keeps its later rows without replaying them over newer activity', () => {
+  const { data, legacy, launch, open } = world()
+  const old = legacy('DaylensWindows')
+  old.db.close()
+  assert.equal(launch().status, 0)
+  const t = start + 3 * day
+  const writer = new Database(old.file)
+  writer.exec(`INSERT INTO app_sessions VALUES (3,'example.paint','Paint',${t},NULL,60),(4,'example.write','Write',${t + day},NULL,90)`)
+  const store = new Store(data)
+  const storage = new Storage(store, data, { deletionStallMs: Infinity })
+  storage.importObservations([{ run: 'live', seq: 1, boot: 'test', platform: 'windows', source: 'test', kind: 'focus', event_wall_ms: t,
+    event_mono_us: 0, tz: 'UTC', tz_offset_min: 0, app_id: 'example.paint', app_name: 'Paint', title: null, title_state: 'unavailable', title_raw: null,
+    state: 'ok', pid: null, window: null, app_path: null, detail: null }])
+  storage.stop()
+  store.close()
+  assert.equal(launch().status, 0)
+  const dest = open()
+  assert.equal(dest.prepare('SELECT count(*) FROM observations').pluck().get(), 3)
+  assert.equal(dest.prepare('SELECT count(*) FROM observations WHERE event_wall_ms=?').pluck().get(t), 1)
+  assert.equal(writer.prepare('SELECT count(*) FROM app_sessions').pluck().get(), 4)
+  dest.close()
+  writer.close()
+})
 
 test('a first launch brings both days across including uncheckpointed records, without changing version 1', () => {
   const { legacy, open, launch } = world()

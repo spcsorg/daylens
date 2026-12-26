@@ -654,8 +654,14 @@ function startServices(member: WorkMember | null): void {
     configureHours()
   })
   capture.on('ai_unavailable', aiUnavailable)
-  capture.once('privacy_import_failed', () => {
-    void dialog.showMessageBox({ type: 'error', message: 'Recording is off.', detail: 'Daylens couldn’t read your earlier privacy settings. It will try again when you reopen it.' })
+  capture.on('privacy_import_failed', async () => {
+    const { response } = await dialog.showMessageBox({
+      type: 'warning', message: 'Recording is off.', detail: 'Daylens couldn’t read some earlier privacy settings. Check your exclusions before you resume.',
+      buttons: ['Review exclusions', 'Keep off'], defaultId: 1, cancelId: 1,
+    })
+    if (response !== 0 || quitting || capture.state !== 'failed') return
+    capture.start(true)
+    showAndNavigate('settings')
   })
   capture.once('history_import_failed', () => {
     void dialog.showMessageBox({ type: 'error', message: 'Daylens couldn’t bring over your earlier history.', detail: 'Your old files are still there. Daylens will try again next time you open it.' })
