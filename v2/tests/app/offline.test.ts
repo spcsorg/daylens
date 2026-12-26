@@ -1,11 +1,12 @@
 // With no network, Ask and the key form say the person is offline, from the SDK's own connection failure.
 import assert from 'node:assert/strict'
+import dns from 'node:dns'
 import { createServer, type Socket } from 'node:net'
 import path from 'node:path'
 import { test } from 'node:test'
 import { askFailure, keyCheckFailure } from '../../app/shared/ai.ts'
 import { DB_FILE } from '../../capture/store.ts'
-import { checkKey, offline } from '../../engine/backends.ts'
+import { anthropicClient, checkKey, offline } from '../../engine/backends.ts'
 import { anthropicApi } from '../../retrieval/anthropicApi.ts'
 import { ask, type AskLog } from '../../retrieval/ask.ts'
 import { AssistantStore } from '../../retrieval/assistantStore.ts'
@@ -71,6 +72,24 @@ test('offline, Ask says so instead of saying Claude couldn’t answer', async ()
     store.close()
     r.close()
   }
+})
+
+// What Node reports there for a name lookup with no network: Windows answers "no data", which it turns into ENOENT.
+const noData = () => Object.assign(new Error('getaddrinfo ENOENT api.anthropic.com'), { errno: -4058, code: 'ENOENT', syscall: 'getaddrinfo', hostname: 'api.anthropic.com' })
+
+test('offline on Windows, where a failed name lookup is ENOENT, a key check says so and the send is not listed', async (t) => {
+  t.mock.method(dns, 'lookup', (_host: string, _options: object, done: (e: Error) => void) => process.nextTick(done, noData()))
+  const opts = { apiKey: 'sk-test', baseURL: OFFLINE_URL, timeoutMs: 5000 }
+  assert.match(keyCheckFailure(await checkKey(opts)) ?? '', /offline/i)
+  let sends = 0
+  let unsent = 0
+  await anthropicClient('claude-opus-5-5', opts)({ message: 'Hello', beforeSend: () => sends++, unsent: () => unsent++ })
+  assert.ok(sends > 0)
+  assert.equal(unsent, sends)
+})
+
+test('a file that is missing is not a lost connection', () => {
+  assert.equal(offline(Object.assign(new Error('spawn claude ENOENT'), { code: 'ENOENT', syscall: 'spawn claude' })), false)
 })
 
 test('a name whose addresses fail in different ways is unreachable, not offline', () => {

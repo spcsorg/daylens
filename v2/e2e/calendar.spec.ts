@@ -179,6 +179,41 @@ test('a session can move, stretch, undo and reverse a zoom in flight', async () 
   }
 })
 
+test('a day opened from Month stretches a session whose edge is by the bottom of the window', async () => {
+  const d = await launch()
+  try {
+    await sized(d)
+    const w = d.window
+    await w.getByRole('button', { name: 'Month', exact: true }).click()
+    const folder = w.locator('.day-folder.today .df-base')
+    await folder.click()
+    await expect(folder).toHaveAttribute('aria-expanded', 'true')
+    await folder.click()
+    const row = w.locator('.session[data-title="Pricing tiers draft"]')
+    await expect(w.locator('[data-flight]')).toHaveCount(0)
+    await expect(row.locator('.session-when')).toContainText('2 PM – 2:25 PM')
+    const stretch = async (above: number, dy: number, label: string) => {
+      await row.evaluate((el, above) => { el.closest('.scroll')!.scrollTop += el.getBoundingClientRect().bottom - innerHeight + above }, above)
+      const box = (await row.boundingBox())!
+      const x = box.x + box.width / 2
+      const y = box.y + box.height - 3
+      await w.mouse.move(x, y)
+      await w.mouse.down()
+      await w.mouse.move(x, y + dy, { steps: 6 })
+      await expect(w.locator('.session-drag > span')).toContainText(label)
+      await w.mouse.up()
+    }
+    await stretch(200, 31, '2 PM – 2:55 PM')
+    await expect(row.locator('.session-when')).toContainText('2 PM – 2:55 PM')
+    // The pointer ends below the window.
+    await stretch(20, 62, '2 PM – 3:55 PM')
+    await expect(row.locator('.session-when')).toContainText('2 PM – 3:55 PM')
+    expect(takeErrors(d)).toEqual([])
+  } finally {
+    await close(d)
+  }
+})
+
 const twoProjects = (world: World) => {
   const db = new Database(path.join(world.data, DB_FILE))
   db.prepare("UPDATE intervals SET title = 'pricing-tiers.tsx — orchard-site' WHERE title = 'pricing-tiers.tsx — larkspur-web'").run()
