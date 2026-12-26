@@ -4,7 +4,7 @@
 // checked against the release's SHA-512; the Store updates its own package.
 import { execFile } from 'node:child_process'
 import path from 'node:path'
-import { app } from 'electron'
+import { app, autoUpdater as nativeUpdater, BrowserWindow, dialog } from 'electron'
 import { STORE } from './paths.ts'
 
 const FIRST_CHECK_MS = 10_000
@@ -26,6 +26,47 @@ async function updater() {
 
 let stage: 'check' | 'download' | 'install' = 'check'
 
+export function updatePrompt(restart: () => void): (version: string) => void {
+  let offered: string | null = null
+  let waiting = false
+  async function show(window: BrowserWindow) {
+    waiting = false
+    try {
+      const result = await dialog.showMessageBox(window, {
+        type: 'info', message: 'A Daylens update is ready.',
+        buttons: ['Restart to Update', 'Later'], defaultId: 0, cancelId: 1, noLink: true,
+      })
+      if (result.response === 0) restart()
+    } catch {
+      offered = null
+    }
+  }
+  return (version) => {
+    if (version === offered) return
+    offered = version
+    if (waiting) return
+    const window = BrowserWindow.getFocusedWindow()
+    if (window) void show(window)
+    else {
+      waiting = true
+      app.once('browser-window-focus', (_event, focused) => void show(focused))
+    }
+  }
+}
+
+export function watchDownloads(downloads: NodeJS.EventEmitter, native: NodeJS.EventEmitter | null, ready: (version: string) => void): void {
+  let staged: string | undefined
+  downloads.on('update-downloaded', ({ version }: { version: string }) => {
+    if (native) staged = version
+    else ready(version)
+  })
+  native?.on('error', () => { staged = undefined })
+  native?.on('update-downloaded', () => {
+    if (staged) ready(staged)
+    staged = undefined
+  })
+}
+
 export function startUpdates(o: { log: (line: string) => void; onReady: (version: string) => void; onFailed: (at: typeof stage) => void }): void {
   if (!app.isPackaged || STORE || (process.platform !== 'darwin' && process.platform !== 'win32')) return
   setTimeout(async () => {
@@ -37,7 +78,7 @@ export function startUpdates(o: { log: (line: string) => void; onReady: (version
       o.log(`update failed ${err.message}`)
       o.onFailed(stage)
     })
-    u.on('update-downloaded', (info: { version: string }) => o.onReady(info.version))
+    watchDownloads(u, process.platform === 'darwin' ? nativeUpdater : null, o.onReady)
     // A failed check is logged by the error handler above.
     const check = () => {
       stage = 'check'
@@ -50,9 +91,18 @@ export function startUpdates(o: { log: (line: string) => void; onReady: (version
 
 /** Quits into the downloaded update; Daylens ends here unless the install fails. */
 export async function installUpdate(onFailed: (err: Error) => void): Promise<void> {
-  const u = await updater()
   stage = 'install'
-  u.once('error', onFailed)
-  // Windows only: no installer window, and Daylens opens again after.
-  u.quitAndInstall(true, true)
+  let failed = false
+  const fail = (err: Error) => {
+    if (failed) return
+    failed = true
+    onFailed(err)
+  }
+  try {
+    const u = await updater()
+    u.once('error', fail)
+    u.quitAndInstall(true, true)
+  } catch (err) {
+    fail(err as Error)
+  }
 }
