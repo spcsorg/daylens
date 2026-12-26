@@ -262,6 +262,7 @@ test('an update downloads by itself and is in place after Quit, or at once from 
   const reopened = async () => {
     start()
     const page = await attach()
+    await page.bringToFront()
     await shows(page.getByRole('main'), ['Wrote up the menu tasting'])
     expect(state().run).toBe(`"${EXE}" --at-login`)
     return page
@@ -287,6 +288,18 @@ test('an update downloads by itself and is in place after Quit, or at once from 
 
     expect(spawnSync(INSTALLER!, ['/S']).status).toBe(0)
     expect(versions()).toEqual([versionOf(INSTALLER!)])
+    feed()
+    await reopened()
+    await choose('Restart to Update')
+    await browser?.close()
+    await expect.poll(versions, { timeout: 120_000 }).toEqual([versionOf(next)])
+    await expect.poll(() => state().windows, { timeout: 60_000 }).toContain('Daylens')
+    await quit()
+    await reopened()
+    await quit()
+
+    expect(spawnSync(INSTALLER!, ['/S']).status).toBe(0)
+    expect(versions()).toEqual([versionOf(INSTALLER!)])
     served.length = 0
     feed()
     await reopened()
@@ -296,18 +309,6 @@ test('an update downloads by itself and is in place after Quit, or at once from 
     await expect.poll(versions, { timeout: 120_000 }).toEqual([versionOf(next)])
     await expect.poll(() => state().windows, { timeout: 60_000 }).toContain('Daylens')
     shot(info, 'restarted-to-update')
-    await quit()
-
-    expect(spawnSync(INSTALLER!, ['/S']).status).toBe(0)
-    expect(versions()).toEqual([versionOf(INSTALLER!)])
-    feed()
-    await reopened()
-    await choose('Restart to Update')
-    await browser?.close()
-    await expect.poll(versions, { timeout: 120_000 }).toEqual([versionOf(next)])
-    await expect.poll(() => state().windows, { timeout: 60_000 }).toContain('Daylens')
-    await quit()
-    await reopened()
     await quit()
   } finally {
     server.close()
