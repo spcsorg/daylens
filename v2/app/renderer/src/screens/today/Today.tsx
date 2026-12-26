@@ -1,4 +1,4 @@
-import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type PointerEvent, type ReactNode } from 'react'
 import type { Interval, SessionView, TimeCorrection } from '../../../../shared/sessions.ts'
 import type { MonthView } from '../../../../shared/today.ts'
 import type { RecordingView, ShellState } from '../../../../shared/types.ts'
@@ -18,6 +18,22 @@ import { WorkKey } from './WorkKey.tsx'
 import './today.css'
 
 export type Scope = 'day' | 'week' | 'month'
+
+function settleCalendar(e: PointerEvent<HTMLDivElement>) {
+  const [move] = e.currentTarget.getAnimations()
+  if (!move) return
+  move.finish()
+  const button = (e.target as Element).closest('button')
+  if (!button || button.hasAttribute('data-hour') || e.button !== 0 || e.pointerType !== 'mouse') return
+  if (button.contains(document.elementFromPoint(e.clientX, e.clientY))) return
+  const { pointerId, clientX, clientY } = e
+  button.setPointerCapture(pointerId)
+  const release = (p: globalThis.PointerEvent) => {
+    if (p.pointerId === pointerId && Math.hypot(p.clientX - clientX, p.clientY - clientY) >= 4) button.releasePointerCapture(pointerId)
+  }
+  button.addEventListener('pointermove', release)
+  button.addEventListener('lostpointercapture', () => button.removeEventListener('pointermove', release), { once: true })
+}
 
 export interface TodayNav {
   date: string
@@ -129,7 +145,7 @@ export function Today({ nav, setNav, shell, rec, onAsk, onMark }: { nav: TodayNa
       <DateControls date={date} scope={scope} scopes={['day', 'week', 'month']} firstDay={firstDay} onChange={(d, s) => setNav({ date: d, scope: s, openHour: null, jump: Date.now() })} />
       {error && <p role="alert">Couldn’t open this calendar. Try again.</p>}
       <CalendarContext.Provider value={calendar}>
-        {data && <div className="calendar-view" ref={page} onPointerDownCapture={e => e.currentTarget.getAnimations().forEach(move => move.finish())}>
+        {data && <div className="calendar-view" ref={page} onPointerDownCapture={settleCalendar}>
           {'month' in data ? <Month view={data} setNav={setNav} onMark={onMark} notice={notice} />
             : 'days' in data ? <SessionWeek key={data.start} week={data} setNav={setNav} onAsk={onAsk} onMark={onMark} notice={notice} />
             : <SessionDay key={data.date} day={data} nav={current ? nav : { ...nav, openHour: null }} setNav={setNav} onAsk={onAsk} onMark={onMark} notice={notice} />}

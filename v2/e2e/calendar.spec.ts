@@ -264,13 +264,24 @@ for (const side of ['left', 'right'] as const) {
   })
 
   for (const from of ['Day', 'Month']) {
-    shared(`from ${from}, dragging straight down at the ${side} edge of a moving Week session stays on its day`, async ({ window: w }) => {
+    const enterWeek = async (w: Page) => {
       if (from === 'Month') {
-        await w.keyboard.press('m')
+        await w.getByRole('button', { name: 'Month', exact: true }).click()
         await w.locator('.month-page').waitFor()
       }
       await holdNextSlide(w)
       await previousWeek(w)
+    }
+
+    shared(`from ${from}, a quick press on the ${side} edge of a moving Week heading opens that day`, async ({ window: w }) => {
+      await enterWeek(w)
+      await pressEdge(w, w.locator('.week-day-head', { hasText: 'Wed 26' }), side)
+      await w.mouse.up()
+      await expect(w.locator('.session-day h1')).toHaveText('Wednesday, 26 February')
+    })
+
+    shared(`from ${from}, dragging straight down at the ${side} edge of a moving Week session stays on its day`, async ({ window: w }) => {
+      await enterWeek(w)
       const block = w.locator('.week-session[data-date="2031-02-26"]', { hasText: 'Usage meter for billing' })
       const { x, y } = await pressEdge(w, block, side)
       await w.mouse.move(x, y + 19, { steps: 5 })

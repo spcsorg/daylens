@@ -76,6 +76,7 @@ export function useSessionGesture(s: SessionView, all: SessionView[]) {
     setDraft(null)
     const el = e.currentTarget
     const rect = el.getBoundingClientRect()
+    const slipped = e.clientX < rect.left || e.clientX >= rect.right
     const edge = ((e.target as HTMLElement).dataset.edge ?? 'move') as Edge
     const columns = [...document.querySelectorAll<HTMLElement>('.week-day')]
     const calendar = el.closest('.calendar-view')!.getBoundingClientRect()
@@ -99,15 +100,17 @@ export function useSessionGesture(s: SessionView, all: SessionView[]) {
       const scrolled = scroller.scrollTop - top
       const dy = p.clientY - e.clientY + scrolled
       skipClick.current = true
+      const vertical = slipped && scroller.scrollLeft === left && Math.abs(p.clientX - e.clientX) < 4
+      const x = vertical ? Math.max(rect.left + 1, Math.min(rect.right - 1, e.clientX)) : p.clientX
       boxes ??= columns.map(c => ({ date: c.dataset.date!, box: c.getBoundingClientRect() }))
-      const column = boxes.find(c => p.clientX >= c.box.left && p.clientX < c.box.right)
+      const column = boxes.find(c => x >= c.box.left && x < c.box.right)
       const date = edge === 'move' && column ? column.date : start
       const time = adjust(s, edge, Math.round(dy * 12 / HOUR_PX), date, Date.now())
       next = preview(time, new DOMRect(rect.x - scroller.scrollLeft + left, rect.y - scrolled, rect.width, rect.height), edge === 'move' ? column?.box : undefined)
       // An edge already stops at midnight and now, so only a move can leave the calendar.
-      if (edge === 'move' && (p.clientX < calendar.left || p.clientX > calendar.right || p.clientY < calendar.top || p.clientY > calendar.bottom ||
+      if (edge === 'move' && (x < calendar.left || x > calendar.right || p.clientY < calendar.top || p.clientY > calendar.bottom ||
         columns.length && (!column || p.clientY < column.box.top || p.clientY > column.box.bottom))) next.invalid = true
-      const hit = edge === 'move' && project(s) && document.elementFromPoint(p.clientX, p.clientY)?.closest<HTMLElement>('[data-hour]')
+      const hit = edge === 'move' && project(s) && document.elementFromPoint(x, p.clientY)?.closest<HTMLElement>('[data-hour]')
       const over = hit ? all.find(a => identity(a) === Number(hit.dataset.hour) && project(a) && project(a)?.key !== project(s)?.key) : undefined
       if (target !== over || Math.hypot(p.clientX - anchor.x, p.clientY - anchor.y) > 6) {
         clearTimeout(timer)
