@@ -24,16 +24,24 @@ async function updater() {
   return (await import('electron-updater')).default.autoUpdater
 }
 
-export function startUpdates(o: { log: (line: string) => void; onReady: (version: string) => void }): void {
+export function startUpdates(o: { log: (line: string) => void; onReady: (version: string) => void; onFailed: (stage: 'check' | 'download') => void }): void {
   if (!app.isPackaged || STORE || (process.platform !== 'darwin' && process.platform !== 'win32')) return
   setTimeout(async () => {
     if (process.platform === 'darwin' && !(await developerIdSigned())) return o.log('updates off: this build is not Developer ID signed')
     const u = await updater()
     u.logger = null
-    u.on('error', (err: Error) => o.log(`update failed ${err.message}`))
+    let stage: 'check' | 'download' = 'check'
+    u.on('update-available', () => { stage = 'download' })
+    u.on('error', (err: Error) => {
+      o.log(`update failed ${err.message}`)
+      o.onFailed(stage)
+    })
     u.on('update-downloaded', (info: { version: string }) => o.onReady(info.version))
     // A failed check is logged by the error handler above.
-    const check = () => void u.checkForUpdates().catch(() => {})
+    const check = () => {
+      stage = 'check'
+      void u.checkForUpdates().catch(() => {})
+    }
     check()
     setInterval(check, RECHECK_MS).unref()
   }, FIRST_CHECK_MS).unref()

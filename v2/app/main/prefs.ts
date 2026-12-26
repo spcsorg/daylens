@@ -2,11 +2,15 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { paths } from './paths.ts'
 import type { AiProvider } from '../shared/ai.ts'
+import type { UsageLog } from './usage.ts'
 
 export interface Prefs {
   aiProvider?: AiProvider
   appearance: 'light' | 'dark' | 'system'
   onboarded: boolean
+  /** Unset until the person has seen the choice. */
+  sharing?: boolean
+  usage?: UsageLog
   /** The latest timesheet reminders shown, each "<week start>:soon" or "<week start>:late". */
   timesheetReminders?: string[]
 }

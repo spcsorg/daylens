@@ -70,7 +70,7 @@
     { "tab": "AI", "expect": ["AI for summaries", "Claude", "ChatGPT", "Anthropic API key", "No AI"] }
   ],
   "onboarding": {
-    "permission": ["Let Daylens see your windows", "Accessibility"],
+    "permission": ["Let Daylens see your windows", "Accessibility", "Share crash reports and usage"],
     "ai": ["Choose an AI", "Claude Code", "Codex", "Privacy policy"],
     "wayland": ["Daylens can’t see your apps in this session", "Daylens can’t see which app is in front in this session, so your days stay empty. Wayland sessions keep it hidden. If your desktop offers an Xorg session when you sign in, Daylens records your apps there."],
     "recovery": ["Turn on Daylens in the list", "Drag Daylens into the list", "Already on? Remove Daylens from the list, then add it again."]

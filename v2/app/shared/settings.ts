@@ -1,6 +1,9 @@
 // Settings' reads and actions: what is kept out, how long history is kept, login and appearance.
 import type { AppTime } from './types.ts'
 
+/** Where "Share crash reports and usage" starts, in setup and for someone who already has Daylens. Nothing is sent until they have seen it. */
+export const SHARE_BY_DEFAULT = true
+
 export interface Exclusion {
   match: 'app_id' | 'exe' | 'site'
   value: string
@@ -44,6 +47,7 @@ export type SettingsAction =
   | { a: 'retention'; days: number | null }
   | { a: 'login_item'; on: boolean }
   | { a: 'open_login_items' }
+  | { a: 'share_usage'; on: boolean }
   | { a: 'appearance'; mode: 'light' | 'dark' | 'system' }
   // Under Wayland on GNOME or KDE: installs and enables, or disables and removes, the add-on that shows Daylens the window in front.
   | { a: 'wayland_addon'; on: boolean }

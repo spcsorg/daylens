@@ -2,10 +2,10 @@
 // in their own processes, and routes the interface's actions. It never opens the database.
 // First, so the environment and the clock are settled before any other module reads them.
 import { TEST_BUILD, testOffsetMs } from './testEnv.ts'
-import { BrowserWindow, Menu, MessageChannelMain, Notification, Tray, app, dialog, ipcMain, nativeImage, nativeTheme, powerMonitor, protocol, session, shell, utilityProcess, type UtilityProcess } from 'electron'
+import { BrowserWindow, Menu, MessageChannelMain, Notification, Tray, app, dialog, ipcMain, nativeImage, nativeTheme, net, powerMonitor, protocol, session, shell, utilityProcess, type UtilityProcess } from 'electron'
 import { execFile } from 'node:child_process'
 import { once } from 'node:events'
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
 import { setTimeout as wait } from 'node:timers/promises'
@@ -33,6 +33,7 @@ import { pauseReminders } from './pauseReminder.ts'
 import { loadPrefs, writePrefs, type Prefs } from './prefs.ts'
 import { createTray } from './tray.ts'
 import { installUpdate, startUpdates } from './updates.ts'
+import { shareUsage, type UsageDestination } from './usage.ts'
 import { DashboardConfigurationError } from './localDashboard.ts'
 import { enterpriseEdition, mode, openWorkEmail, workError } from './workAccount.ts'
 import { timesheetReminder } from './timesheetReminder.ts'
@@ -73,7 +74,31 @@ function savePrefs(next: Partial<Prefs>): void {
   writePrefs(prefs)
   if (!next.onboarded) return
   void auth?.track('welcome_completed')
+  usage?.reached('setup_finished')
   paint()
+}
+
+// Only a release build on a person's computer has anywhere to send: a run from source or a test build needs
+// DAYLENS_TEST_USAGE, and CI starts release builds too.
+function usageDestination(): UsageDestination | undefined {
+  try {
+    if (!app.isPackaged || TEST_BUILD) return JSON.parse(process.env.DAYLENS_TEST_USAGE ?? 'null') ?? undefined
+    return process.env.CI ? undefined : JSON.parse(readFileSync(path.join(path.dirname(paths.renderer), 'usage.json'), 'utf8'))
+  } catch {
+    return undefined
+  }
+}
+const usage = mode === 'personal' ? shareUsage({
+  version: app.getVersion(),
+  os: process.platform,
+  destination: usageDestination,
+  prefs: () => prefs,
+  save: savePrefs,
+  firstDay: async () => (await query<RecordingView>({ q: 'recording' })).first_day,
+}) : undefined
+// Being offline is no fault of Daylens.
+const reportOnline = (failure: 'UpdateFailed' | 'AiFailed', reason: string) => {
+  if (net.isOnline()) void usage?.report(failure, reason)
 }
 
 let win: BrowserWindow | null = null
@@ -183,6 +208,11 @@ function startReader(): void {
       queries.delete(data.id)
     } else if (data?.e === 'ai_unavailable') {
       aiUnavailable(data.provider, data.reason, data.revision)
+      reportOnline('AiFailed', data.reason)
+    } else if (data?.e === 'chat_done') {
+      const { state } = data.exchange
+      if (state === 'answered') usage?.reached('first_chat_answered')
+      else if (['unreachable', 'signed_out', 'not_installed', 'not_isolated', 'failed'].includes(state)) reportOnline('AiFailed', state)
     } else if (data?.e === 'ai_key_needed') {
       keyNeeded()
     } else if (data?.e === 'changed') {
@@ -221,6 +251,7 @@ function shellState(): ShellState {
     login_item: STORE ? null : opensAtLogin(),
     appearance: prefs.appearance,
     onboarded: prefs.onboarded,
+    ...(usage && { sharing: prefs.sharing ?? null }),
     helper: capture.helper,
     capture: capture.state,
     capture_error: capture.error,
@@ -524,6 +555,7 @@ const ctx: Ctx = {
   query,
   icon: iconAt,
   savePrefs,
+  share: usage?.share,
   pushShell,
   quit: () => void quit(),
   requests,
@@ -563,14 +595,14 @@ async function restartToUpdate(): Promise<void> {
   await stopServices()
   await installUpdate(async (err) => {
     log(`update install failed ${err.message}`)
+    void usage?.report('UpdateFailed', 'install')
     await dialog.showMessageBox({ type: 'error', message: 'Daylens couldn’t install the update.', detail: 'Daylens reopens on this version and tries again later.' })
     app.relaunch()
     app.exit(0)
   })
 }
 
-function watchFailures(dsn?: string) {
-  const report = crashReporter(dsn, app.getVersion())
+function watchFailures(report: ReturnType<typeof crashReporter>) {
   if (!report) return
   // This monitor leaves Node's normal exception handling intact. A dying process may not finish its request.
   process.on('uncaughtExceptionMonitor', () => { void report('MainException') })
@@ -631,10 +663,11 @@ app.whenReady().then(() => {
       else pushShell()
       return
     }
-    watchFailures(auth.sentryDsn)
+    watchFailures(crashReporter(auth.sentryDsn, app.getVersion()))
     if (interactive && !win) win = createWindow()
     void resumeWork()
   } else {
+    watchFailures(usage?.report)
     startServices(null)
     if (interactive && !win) win = createWindow()
   }
@@ -653,10 +686,16 @@ function startServices(member: WorkMember | null): void {
     pushShell()
     configureHours()
   })
-  capture.on('ai_unavailable', aiUnavailable)
+  capture.on('ai_unavailable', (provider, reason, revision) => {
+    aiUnavailable(provider, reason, revision)
+    reportOnline('AiFailed', reason)
+  })
   capture.on('ai_key_needed', keyNeeded)
   capture.on('helper', pushShell)
-  capture.on('activity', () => reader?.postMessage({ type: 'activity' }))
+  capture.on('activity', () => {
+    reader?.postMessage({ type: 'activity' })
+    usage?.recorded()
+  })
   // First, so nothing below can hold up recording.
   capture.start()
   startAi(prefs.aiProvider, () => {
@@ -699,6 +738,7 @@ function startServices(member: WorkMember | null): void {
       onReady: (version) => {
         updateReady = version
       },
+      onFailed: (stage) => reportOnline('UpdateFailed', stage),
     })
   }
 }

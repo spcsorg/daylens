@@ -349,6 +349,11 @@ jobs:
       - run: npm ci
       - run: npm run build:sqlite
       - name: The installer, and the same one as a later version to update to
+        # Runs on main leave the installer a release attaches.
+        env:
+          DAYLENS_POSTHOG_KEY: ${{ secrets.DAYLENS_POSTHOG_KEY }}
+          DAYLENS_POSTHOG_HOST: ${{ secrets.DAYLENS_POSTHOG_HOST }}
+          DAYLENS_SENTRY_DSN: ${{ secrets.DAYLENS_SENTRY_DSN }}
         run: |
           npm run app:package -- --installer
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

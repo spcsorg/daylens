@@ -461,3 +461,11 @@
 .mini.dark .mini-main > span:first-child {
   background: #eceef0;
 }
+
+/* The one choice in a dialog needs no card of its own. */
+.dialog > .chat-card {
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+}

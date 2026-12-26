@@ -68,7 +68,7 @@ setInterval(() => {}, 1000)
 test('quitting ends every AI command Daylens started', async () => {
   const d = await launch({}, (world) => {
     busyCommands(world)
-    writeFileSync(path.join(world.shell, 'shell.json'), JSON.stringify({ onboarded: true, appearance: 'system', aiProvider: 'claude' }))
+    writeFileSync(path.join(world.shell, 'shell.json'), JSON.stringify({ onboarded: true, appearance: 'system', sharing: false, aiProvider: 'claude' }))
     const db = new Database(path.join(world.data, DB_FILE))
     try {
       // An hour still to be written, so capture starts Claude Code too.

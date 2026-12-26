@@ -84,7 +84,11 @@ if (import.meta.main) {
     if (settings !== JSON.stringify(pilotSettings())) problems.push('unexpected Enterprise configuration')
     if (existsSync(path.join(app, 'resources', 'app-update.yml'))) problems.push('unexpected update feed')
   }
-  const tools = toolCode(listPackage(archive, { isPack: false }))
+  const files = listPackage(archive, { isPack: false })
+  const tools = toolCode(files)
+  const sharing = files.find((f) => path.basename(f) === 'usage.json')
+  const { sentryDsn, analytics } = sharing ? JSON.parse(extractFile(archive, sharing.replace(/^[\\/]/, '')).toString()) : {}
+  if (test && sharing) problems.push('a test build carries where to send crash reports and usage')
   if (tools.length) problems.push(`app.asar holds tool code: ${tools.join(', ')}`)
 
   const TEST_NOW = '2001-01-01T12:00:00Z'
@@ -116,6 +120,6 @@ if (import.meta.main) {
     rmSync(world.root, { recursive: true, force: true, maxRetries: 10 })
   }
 
-  process.stdout.write(problems.length ? `${app} is not a ${test ? 'test' : 'release'} build:\n${problems.map((p) => `  ${p}\n`).join('')}` : `${app}: a ${test ? 'test' : 'release'} build\n`)
+  process.stdout.write(problems.length ? `${app} is not a ${test ? 'test' : 'release'} build:\n${problems.map((p) => `  ${p}\n`).join('')}` : `${app}: a ${test ? 'test' : 'release'} build${test || work ? '' : `, sends ${sentryDsn ? '' : 'no '}crash reports and ${analytics ? '' : 'no '}usage`}\n`)
   process.exit(problems.length ? 1 : 0)
 }

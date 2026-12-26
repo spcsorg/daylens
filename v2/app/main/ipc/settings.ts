@@ -43,6 +43,12 @@ export const settings: ActionHandlers<SettingsAction> = {
     ctx.pushShell()
     return done ? { ok: true } : { ok: false, error: 'wayland_addon_failed' }
   },
+  share_usage: async (ctx, a) => {
+    if (!ctx.share || typeof a.on !== 'boolean') return { ok: false, error: 'denied' }
+    ctx.share(a.on)
+    ctx.pushShell()
+    return { ok: true }
+  },
   appearance: async (ctx, a) => {
     nativeTheme.themeSource = a.mode
     ctx.savePrefs({ appearance: a.mode })

@@ -7,7 +7,7 @@ Your personal record stays on your computer, and you decide what Daylens sees. [
 This document describes the finished product. Where a promise isn't built yet, it says **Not built yet** beside it. The [data inventory](#data-inventory) describes what the code on `main` actually stores and sends. The beta also differs in these ways:
 
 - **Not signed on Windows.** On macOS the app is signed with a Developer ID, notarized by Apple and updates itself from GitHub releases. The [Windows installer](operations/windows-installer.md) isn't signed, so Windows warns before it opens; it updates itself, checking each download against the SHA-512 in the release. The Store package builds and passes certification in CI, but it hasn't been submitted to the Store or tested on a Windows 11 client ([Windows Store package](operations/windows-store.md)).
-- **No personal beta analytics.** Enterprise deployments can enable the product events described below.
+- **Crash reports and usage in personal Daylens.** One switch, Share crash reports and usage, is in setup and in Settings › Recording & privacy. It starts on, and nothing is sent until the person has seen it and gone on. Someone who already had Daylens sees it the first time they open it after updating. What it sends is [below](#crash-reports-and-usage-in-personal-daylens).
 - **No Daylens AI and no billing.** Settings › AI offers Claude, ChatGPT, Anthropic API key or No AI. For subscriptions the installed command handles sign-in and credentials. No AI keeps Ask local and hours as facts, even with a key saved. See [configuration limits](engine.md#using-a-subscription).
 - **The record isn't encrypted by Daylens.** On macOS it's a database in the user's Library folder, in a folder only the user's account can open; Daylens makes it owner-only and tightens it on every start. Other accounts on the computer can't open it; any program running as the user can. With FileVault on, macOS encrypts it at rest. On Windows the folder isn't tightened (`v2/capture/store.ts:296`): it keeps the access the user profile gives it, so the user, local administrators and any program running as the user can read it, and only BitLocker encrypts it at rest.
 - **No commits, calendar, screenshots or audio in the record.** None of these are recorded yet, and the hour writer receives none of them. The Agents screen reads each agent session's own commits from its folder when it opens and keeps none of them.
@@ -45,10 +45,11 @@ The record is stored in a local database on the user's computer. The personal ap
 | What an assistant reads | That assistant's own AI service | When a connected assistant reads days | Disconnect it. Every read is logged in Settings. |
 | [Work blocks and device information](#work-account-sync) | Your organisation’s Daylens server | While signed in to a work account | Sign out of the work account. |
 | Account, plan, usage and payments. **Not built yet:** there is no billing service ([Billing](billing.md)). | The Daylens billing service | When the user has an account or plan | Never includes activity, prompts or answers |
+| [Crash reports and milestones](#crash-reports-and-usage-in-personal-daylens) from personal Daylens | Sentry and PostHog | While Share crash reports and usage is on | Turn it off in Settings › Recording & privacy. |
 | Enterprise product milestones and Ask token counts and cost from the usage ledger | PostHog | Off unless enabled in the [deployment](operations/windows-enterprise.md#enterprise-analytics) | Remove the project settings and rebuild the affected apps. |
 | Enterprise failure category, event ID, timestamp, desktop version and known exit reason | Sentry | Off unless [configured separately](operations/windows-enterprise.md#enterprise-error-reports) | Remove the public DSN and replace the builds. |
 
-- Error reporting excludes exception messages, stacks, work content, requests, headers, account details and memory dumps. There is no session replay. The receiving service sees the network connection’s IP address.
+- Error reporting excludes exception messages, stacks, work content, requests, headers, account details and memory dumps. There is no session replay. The receiving service sees the network connection’s IP address. Each report gives 0.0.0.0 as its address, so Sentry can’t work out a city from the connection.
 - Enterprise analytics use temporary random IDs. Events omit names, accounts, organisation and client IDs, work records, prompts, answers, URLs and errors. Daylens requests no person profiles or location enrichment. It sends no cookies or referrer and records no sessions. As with any direct network request, the receiving service can see the connection’s IP address.
 
 - Ask checks the record before sending a follow-up. A correction removes earlier answers from the conversation sent to the provider and keeps the questions. A deletion, retention change or replaced record excludes the entire earlier conversation. If any of these changes happen while Ask is answering, it stops before sending another request or retry. Only the record and the person’s corrections count as evidence. Settings › Assistants logs each request with the original question. Daylens never saves earlier answers or the rewrite in the log.
@@ -68,6 +69,24 @@ The Enterprise app keeps a separate record and upload queue for each organisatio
 If you edit an hour’s title or summary, only the fields you change go with its work blocks. Older edits that saved both fields without recording which changed stay local. Without an edited title, the app uses a general label such as “Meeting”. Work sync leaves captured window and page titles, addresses, browsing history, file paths, screenshots, audio and unedited AI text on the computer. The separate AI requests above have their own rules.
 
 The queue keeps each pending change until the server confirms its revision. Deleting work or shortening retention updates the organisation’s copy only after a successful sync. For a removed block, the app sends its ID, revision, times and type with a deletion flag. The server clears the times and content, recalculates daily totals and keeps a deletion marker so an old upload cannot restore it. Signing out stops uploads and leaves the local queue in place.
+
+### Crash reports and usage in personal Daylens
+
+| Sent to | What | When |
+|---|---|---|
+| Sentry | Which part failed: the window, the recorder, the reader, another process, an update or an AI connection. A reason from a fixed list, such as ran out of memory, download or signed out | At most once a minute for each kind |
+| PostHog | Installed, setup finished, first day recorded, first chat answered | Once each |
+| PostHog | Active today | Once on each day Daylens records |
+| PostHog | Updated, with the version before | Once for each update |
+| PostHog | Crashed, update failed | With the matching Sentry report |
+
+- Each one also carries the time, the app version and the system (macOS, Windows or Linux). Nothing else is in it: no titles, apps, sites, questions, answers, files, accounts or error text.
+- **There is no ID for the person or the computer.** Every event gets a new random one, because PostHog requires the field. Daylens remembers on the computer which milestones it has counted, so counting events counts people.
+- Someone who already had Daylens when the choice arrived isn't counted as an install.
+- Milestones reached offline wait on the computer and go later. Turning the switch off clears them. Crash reports that can't be sent are dropped. Being offline isn't reported as a failure.
+- Runs from source, test builds and CI send nothing. A release build sends crash reports only if it was made with `DAYLENS_SENTRY_DSN`, and usage only if it was made with `DAYLENS_POSTHOG_KEY` and `DAYLENS_POSTHOG_HOST`; `checkRelease.ts` says what it sends. Milestones reached in a build that counts no usage are never sent.
+- Personal Daylens and Enterprise report to separate projects, and testing has its own.
+- If the main process is killed or the computer loses power, no report can leave.
 
 ## Controls
 
@@ -258,6 +277,7 @@ Daylens has no embedding store.
 | Personal macOS and Windows updates | Release feed requests and downloads of available updates | GitHub releases for `spcsorg/daylens` | On macOS, packaged personal builds signed with Developer ID; on Windows, personal Daylens from the installer. They check about 10 seconds after launch and every four hours after that | `v2/app/main/main.ts`, `v2/app/main/updates.ts`, `v2/app/package/build.ts` |
 | Work sign-in | Work email and one-time code to Clerk, session credentials to Clerk and a session token to the organisation’s server | Clerk and the organisation’s Daylens server | At work sign-in and when checking the session | `v2/app/main/workEmail.ts` |
 | Work sync | Organisation and member IDs, session token, device details, [work blocks and deletion markers](#work-account-sync) | The organisation’s Daylens server | While signed in, at startup, on wake, after changes and every 15 minutes, with retries after failures | `v2/app/main/workSync.ts`, `v2/app/main/workEmail.ts` |
+| Personal crash reports and usage | [A fixed name, the time, the app version and the system](#crash-reports-and-usage-in-personal-daylens). No ID | Sentry and PostHog | Only from a release build made with the two projects, only while the person has it on | `v2/app/main/usage.ts`, `v2/app/main/main.ts`, `v2/app/shared/crashReports.ts`, `v2/app/shared/productEvents.ts` |
 | Enterprise analytics | Product milestone, source, temporary random ID and time. Ask usage events include token counts and cost from the ledger. | PostHog | Only when [enabled at build time](operations/windows-enterprise.md#enterprise-analytics) for the desktop or web deployment | `v2/app/shared/productEvents.ts`, `v2/web/lib/serverEvents.ts` |
 | Enterprise error reports | Fixed failure category, severity, random event ID and time, plus desktop version and process exit reason when available. No exception text, stacks or memory dumps. | Sentry | Only when [configured separately](operations/windows-enterprise.md#enterprise-error-reports) for the desktop or web deployment. A sudden shutdown can prevent delivery. | `v2/app/shared/crashReports.ts`, `v2/app/main/main.ts`, `v2/web/instrumentation-client.ts`, `v2/web/instrumentation.ts`, `v2/web/lib/serverFailures.ts` |
 | Odoo push | From the organisation’s Daylens server, not the computer: each approved line's date, hours, description, Odoo project and employee, plus the project codes and work emails used to find them, and the Odoo login and API key the owner saved | The firm’s own Odoo | When an admin sends a week from Approvals, and when an owner saves the connection | `v2/web/lib/data/odoo.ts` |

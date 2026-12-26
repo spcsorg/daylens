@@ -24,6 +24,8 @@ On Windows x64, from `v2/`:
 npm run app:package -- --installer
 ```
 
+The run on `main` takes `DAYLENS_POSTHOG_KEY`, `DAYLENS_POSTHOG_HOST` and `DAYLENS_SENTRY_DSN` from the repository's secrets; set them yourself for a release made by hand. Without the Sentry one the build sends no crash reports, and without the two PostHog ones it counts no usage ([what is sent](../privacy-and-security.md#crash-reports-and-usage-in-personal-daylens)).
+
 It writes `Daylens-<version>-win-x64.exe` and `latest.yml` into `build/release`. A release needs both: installed copies read `latest.yml` to find an update.
 
 ## Releasing it

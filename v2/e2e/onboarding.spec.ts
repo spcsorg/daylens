@@ -157,7 +157,7 @@ test('onboarding: on GNOME under Wayland it points to the switch, which Today an
     await shows(main, fixtures.onboarding.permission)
     await d.app.evaluate(({ BrowserWindow, ipcMain }) => {
       const g = globalThis as { e2eShell?: object; e2eActions?: unknown[] }
-      g.e2eShell = { platform: 'linux', helper: { running: true, accessibility: 'not_applicable', titles: 'ok', windows: false }, wayland_addon: { desktop: 'gnome', on: false } }
+      g.e2eShell = { platform: 'linux', sharing: false, helper: { running: true, accessibility: 'not_applicable', titles: 'ok', windows: false }, wayland_addon: { desktop: 'gnome', on: false } }
       g.e2eActions = []
       const wc = BrowserWindow.getAllWindows()[0]!.webContents
       const send = wc.send.bind(wc)
