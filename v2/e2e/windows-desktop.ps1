@@ -20,9 +20,33 @@ public static class Desk {
   }
   delegate bool Each(IntPtr h, IntPtr l);
   [DllImport("user32.dll")] static extern bool EnumWindows(Each f, IntPtr l);
+  [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr parent, Each f, IntPtr l);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr SendMessageW(IntPtr h, uint msg, IntPtr w, System.Text.StringBuilder text);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassNameW(IntPtr h, System.Text.StringBuilder name, int size);
+  [StructLayout(LayoutKind.Sequential)] struct Rect { public int left, top, right, bottom; }
+  [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out Rect rect);
   [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
   [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowTextW(IntPtr h, System.Text.StringBuilder s, int n);
+  public static bool UpdateButton(string label, bool click) {
+    var dialog = FindWindowW("#32770", "Daylens");
+    if (!IsWindowVisible(dialog)) return false;
+    uint pid; GetWindowThreadProcessId(dialog, out pid);
+    if (System.Diagnostics.Process.GetProcessById((int)pid).ProcessName != "Daylens") return false;
+    var found = false;
+    EnumChildWindows(dialog, (h, l) => {
+      var s = new System.Text.StringBuilder(256);
+      GetClassNameW(h, s, s.Capacity);
+      if (!IsWindowVisible(h) || s.ToString() != "Button") return true;
+      SendMessageW(h, 0x000D, (IntPtr)s.Capacity, s);
+      Rect r;
+      if (s.ToString().Replace("&", "") != label || !GetWindowRect(h, out r)) return true;
+      if (click) Click((r.left + r.right) / 2, (r.top + r.bottom) / 2);
+      found = true;
+      return false;
+    }, IntPtr.Zero);
+    return found;
+  }
   public static List<string> Visible(HashSet<uint> pids) {
     var found = new List<string>();
     EnumWindows((h, l) => {
@@ -92,6 +116,10 @@ switch ($Command) {
     $r = $item.Current.BoundingRectangle
     [Desk]::Click([int]($r.X + $r.Width / 2), [int]($r.Y + $r.Height / 2))
     Out $true
+  }
+  'update' {
+    $label = if ($Value) { $Value } else { 'Restart to Update' }
+    Out ([Desk]::UpdateButton($label, [bool]$Value))
   }
   # An invented window from a signed program, whose titles capture keeps. Clicking it puts it in front and says a person
   # is there: a test's clicks inside Daylens never reach Windows, which counts the desktop idle.
