@@ -1,28 +1,44 @@
 // Chat: conversations with the person's own Claude Code or Codex about their record, and their coding agents' sessions.
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { ChatDay } from '../../../../shared/chat.ts'
 import { addDays, clock, dateKey, dayMonth } from '../../lib/format.ts'
 import { bridge, query } from '../../lib/api.ts'
 import { TopbarControls } from '../../shell/Topbar.tsx'
-import { IconButton, Segmented } from '../../ui/controls.tsx'
+import { IconButton } from '../../ui/controls.tsx'
 import { Icon } from '../../ui/Icon.tsx'
 import { useToast } from '../../ui/overlays.tsx'
 import { errorText } from '../../ui/status.tsx'
 import { sessionAt } from '../today/sessionAt.ts'
 import { SessionCardAt } from '../today/SessionCard.tsx'
 import { Agent, AgentList } from './Agents.tsx'
-import { useChatBadge } from './badge.ts'
+import { useSessions, waitingIn } from './badge.ts'
 import { Composer } from './Composer.tsx'
 import { ChooseAi } from './ChooseAi.tsx'
+import { ChatIcon } from './icons.tsx'
+import { Menu } from './Menu.tsx'
 import { Thread } from './Thread.tsx'
 import { get, loadDays, loadHarnesses, open, remove, rename, set, start, stop, unwait, useChat, warm } from './store.ts'
 import './chat.css'
 
 export function Chat({ draft, onMark }: { draft: { text: string; n: number } | null; onMark: (name: string) => void }) {
   const chat = useChat()
-  const waiting = useChatBadge()
+  const sessions = useSessions()
   // The session an answer's hour is in, opened over the conversation.
   const [session, setSession] = useState<number | null>(null)
+  const [menu, setMenu] = useState<'chats' | 'agents' | null>(null)
+  const show = useCallback((next: typeof menu) => {
+    // Leaving a name being edited is what keeps it, and a list that closes over one would skip that.
+    if (document.activeElement?.matches('.chat-row-field')) (document.activeElement as HTMLElement).blur()
+    setMenu(next)
+  }, [])
+  const go = useCallback(
+    (id: number | null) => {
+      show(null)
+      void open(id)
+      document.querySelector<HTMLElement>('.chat-composer textarea')?.focus()
+    },
+    [show],
+  )
   const toast = useToast()
   const openSession = async (at: number) => {
     const day = await query({ q: 'sessions', date: dateKey(new Date(at)) }).catch(() => null)
@@ -64,14 +80,14 @@ export function Chat({ draft, onMark }: { draft: { text: string; n: number } | n
       const command = bridge.platform === 'darwin' ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey
       if (command && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'n') {
         e.preventDefault()
-        void open(null)
+        go(null)
       }
       const last = get().exchanges.at(-1)
-      if (e.key === 'Escape' && get().tab === 'chats' && last?.state === 'answering') stop(last.id)
+      if (e.key === 'Escape' && !document.querySelector('.chat-menu') && get().tab === 'chats' && last?.state === 'answering') stop(last.id)
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [])
+  }, [go])
 
   const empty = chat.exchanges.length === 0
   const waitingHere = chat.chat === null ? undefined : chat.next.get(chat.chat)
@@ -80,16 +96,19 @@ export function Chat({ draft, onMark }: { draft: { text: string; n: number } | n
   return (
     <div className="chat">
       <TopbarControls
+        left={chat.tab === 'agents' && <IconButton icon="chevron-left" label="Back to chat" onClick={() => set({ tab: 'chats' })} />}
         right={
           <>
-            <Segmented label="Show" value={chat.tab} options={[{ value: 'chats', label: 'Chats' }, { value: 'agents', label: 'Agents', count: waiting }]} onChange={(tab) => set({ tab })} />
-            <IconButton icon="plus" label="New chat" onClick={() => void open(null)} />
+            <Menu label="Agents" icon={<ChatIcon name="agents" />} count={waitingIn(sessions)} open={menu === 'agents'} onOpen={(on) => show(on ? 'agents' : null)}>
+              <AgentList sessions={sessions} onPick={() => show(null)} />
+            </Menu>
+            <Menu label="Recent chats" icon={<Icon name="history" />} open={menu === 'chats'} onOpen={(on) => show(on ? 'chats' : null)}>
+              {chat.days && <Chats days={chat.days} open={chat.tab === 'chats' ? chat.chat : null} answering={new Set(chat.answering.values())} onPick={go} />}
+            </Menu>
+            <IconButton icon="compose" label="New chat" onClick={() => go(null)} />
           </>
         }
       />
-      <aside className="chat-side" aria-label="Chat">
-        {chat.tab === 'chats' ? <Chats days={chat.days} open={chat.chat} answering={new Set(chat.answering.values())} /> : <AgentList />}
-      </aside>
       {chat.tab === 'agents' ? (
         <Agent onAsk={start} />
       ) : (
@@ -136,25 +155,37 @@ function heading(day: string): string {
   return dayMonth(day)
 }
 
-/** Back to the row's own button after Keep, a rename or Escape, so the keyboard keeps its place. */
-const refocus = (id: number, button: 'trash' | 'rename') => requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-chat="${id}"] .chat-row-${button}`)?.focus())
+/**
+ * Back to the row's own button after Keep, a rename or Escape, and to the row beside one deleted, or the list's icon when
+ * that was the last, so the keyboard keeps its place.
+ */
+const refocus = (id: number | undefined, button: 'trash' | 'rename' | 'open') =>
+  requestAnimationFrame(() => document.querySelector<HTMLElement>(id === undefined ? '.chat-menu-at > [aria-expanded="true"]' : `[data-chat="${id}"] .chat-row-${button}`)?.focus())
 
-function Chats({ days, open: current, answering }: { days: ChatDay[]; open: number | null; answering: ReadonlySet<number> }) {
+function Chats({ days, open: current, answering, onPick }: { days: ChatDay[]; open: number | null; answering: ReadonlySet<number>; onPick: (id: number) => void }) {
   const [asking, setAsking] = useState<number | null>(null)
   const [naming, setNaming] = useState<number | null>(null)
   const toast = useToast()
   // Enter, Escape and leaving the field all end a rename; only the first one counts. The keys keep the keyboard on the
   // row; a click elsewhere keeps the focus where it went.
   const named = useRef(false)
+  // The title as Rename was pressed: an answer that lands since can change the row's, and that is no edit.
+  const before = useRef('')
   const endRename = (c: { id: number; title: string }, title: string | null, key: boolean) => {
     if (named.current) return
     named.current = true
     setNaming(null)
     if (key) refocus(c.id, 'rename')
-    if (title !== null && title.trim() !== c.title) rename(c.id, title).catch(() => toast({ text: 'Couldn’t rename that chat. Try again.', error: true }))
+    if (title !== null && title.trim() !== before.current) rename(c.id, title).catch(() => toast({ text: 'Couldn’t rename that chat. Try again.', error: true }))
   }
+  const beside = (id: number) => {
+    const all = days.flatMap((d) => d.chats)
+    const at = all.findIndex((c) => c.id === id)
+    return (all[at + 1] ?? all[at - 1])?.id
+  }
+  if (!days.length) return <p className="chat-menu-none">No chats yet</p>
   return (
-    <div className="chat-list">
+    <>
       {days.map(({ day, chats }) => (
         <section key={day} aria-label={heading(day)}>
           <h2 className="chat-day">{heading(day)}</h2>
@@ -182,6 +213,7 @@ function Chats({ days, open: current, answering }: { days: ChatDay[]; open: numb
                   autoFocus
                   onClick={() => {
                     setAsking(null)
+                    refocus(beside(c.id), 'open')
                     remove(c.id).catch(() => toast({ text: 'Couldn’t delete that chat. Try again.', error: true }))
                   }}
                 >
@@ -207,7 +239,7 @@ function Chats({ days, open: current, answering }: { days: ChatDay[]; open: numb
               </div>
             ) : (
               <div key={c.id} className="chat-row" data-chat={c.id} data-current={current === c.id || undefined}>
-                <button type="button" className="chat-row-open" title={c.title} aria-current={current === c.id || undefined} onClick={() => void open(c.id)}>
+                <button type="button" className="chat-row-open" title={c.title} aria-current={current === c.id || undefined} onClick={() => onPick(c.id)}>
                   <span className="chat-row-title">{c.title}</span>
                   <span className="chat-row-time" aria-hidden="true">{clock(c.updated_ms)}</span>
                 </button>
@@ -215,6 +247,7 @@ function Chats({ days, open: current, answering }: { days: ChatDay[]; open: numb
                 <span className="chat-row-acts">
                   <button type="button" className="chat-icon-btn chat-row-rename" title="Rename" aria-label={`Rename ${c.title}`} onClick={() => {
                     named.current = false
+                    before.current = c.title
                     setNaming(c.id)
                   }}>
                     <Icon name="pencil" />
@@ -228,6 +261,6 @@ function Chats({ days, open: current, answering }: { days: ChatDay[]; open: numb
           )}
         </section>
       ))}
-    </div>
+    </>
   )
 }
