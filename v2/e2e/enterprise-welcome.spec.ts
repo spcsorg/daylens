@@ -10,7 +10,7 @@ test.skip(process.env.VITE_DAYLENS_ENTERPRISE !== '1', 'enterprise build only')
 
 const STEPS = [
   ['Your calendar fills itself in', 'Meetings, documents and email become your day, grouped by client.'],
-  ['Calls are picked up for you', 'Teams calls show who joined and which client they were for.'],
+  ['Calls are picked up for you', 'Teams calls land in your day on their own.'],
   ['Change anything by asking', 'Type a sentence to fix an entry.'],
 ] as const
 
@@ -115,7 +115,8 @@ for (const motion of ['no-preference', 'reduce'] as const) {
       for (let i = 0; i < STEPS.length; i++) {
         if (i) await next.click()
         await onStep(main, i)
-        await expect(main.locator('.wl-people > span')).toHaveCount([0, 2, 3][i]!)
+        await expect(main.locator('.wl-people > span')).toHaveCount(i === 2 ? 1 : 0)
+        await expect(main.getByText('Your firm gets', { exact: false })).toHaveCount(i === 2 ? 1 : 0)
         await expect(main.locator('.wl-ask')).toHaveCount(i === 2 ? 1 : 0)
         const stage = main.locator('.wl-stage')
         if (motion === 'reduce') expect(await stage.evaluate((el) => el.getAnimations({ subtree: true }).length)).toBe(0)

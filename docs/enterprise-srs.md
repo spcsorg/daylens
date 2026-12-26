@@ -13,6 +13,8 @@ These decisions take precedence over the earlier draft below.
 
 Daylight follows the welcome steps. The sky moves from dawn at sign-in through the morning calendar and midday Teams call to golden light when someone edits the call. The sun rides one smooth arc across the steps rather than cutting corners between them. It stops drawing when each step settles. Reduced motion switches straight to the new sky. A static gradient covers systems without usable WebGL.
 
+On a work account, the last step also says in one line what the firm receives and what it never does. The words are `FIRM_GETS` in `v2/app/renderer/src/screens/onboarding/copy.ts`, and must agree with Settings and [Work account sync](privacy-and-security.md#work-account-sync). No step says who joined a call: Daylens doesn't know unless someone adds the name.
+
 ### Work email sign-in
 
 For launch, Clerk’s six-digit work email code supersedes the Entra plan below. Enable email codes and the Native API for desktop in Clerk. Allow `daylens://app` as the origin. Sign-in must finish with the code alone. SSO and additional factors are unsupported.

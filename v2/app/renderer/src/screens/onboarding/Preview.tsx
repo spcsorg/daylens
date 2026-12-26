@@ -9,7 +9,6 @@ import './preview.css'
  */
 export function Preview({ phase }: { phase: number }) {
   if (phase < 1) return null
-  const people = phase >= 3 ? ['Jules', 'Mia', 'Aline'] : ['Jules', 'Mia']
   return (
     <>
       <section className="wl-card pv-day">
@@ -22,13 +21,13 @@ export function Preview({ phase }: { phase: number }) {
           <div className="pv-slot">
             <div>
               <Block i={1} tint="nyungwe wl-call" at="10:00" icon={video} title="Tax planning call" time="1h" meta="Nyungwe Logistics · VAT review · Teams">
-                <div className="wl-people">
-                  {people.map((name) => (
-                    <span key={name} className={name === 'Aline' ? 'pv-chip pv-new' : 'pv-chip'}>
-                      {name}
-                    </span>
-                  ))}
-                </div>
+                {phase >= 3 && (
+                  <div className="pv-slot">
+                    <div className="wl-people">
+                      <span className="pv-chip pv-new">Aline</span>
+                    </div>
+                  </div>
+                )}
               </Block>
             </div>
           </div>
