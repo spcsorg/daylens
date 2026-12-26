@@ -2,6 +2,7 @@
 // writer; every other reader opens the database read-only and follows the change log (changes.ts).
 import type Database from 'better-sqlite3'
 import type { ExclusionRule } from '../capture/defaults.ts'
+import { FROM_KEY as HISTORY_FROM_KEY } from '../capture/history.ts'
 import { canonicalKeptTitleId, keptTitleIdentity, knownBrowser, Privacy, type GapPoint, type KeptTitleApp, type OrderingPoint, type ObservationRow } from '../capture/normalize.ts'
 import type { AppIdentity } from '../capture/protocol.ts'
 import { Store, WAL_AUTOCHECKPOINT } from '../capture/store.ts'
@@ -1009,7 +1010,8 @@ export class Storage {
       () => {
         this.writePauseEnd(p, end)
         if (p.app_id === null && reason === 'resumed') {
-          this.db.prepare("UPDATE meta SET value='confirmed' WHERE key='v1_privacy_review' AND value='1'").run()
+          const reviewed = this.db.prepare("UPDATE meta SET value='confirmed' WHERE key='v1_privacy_review' AND value='1'").run()
+          if (reviewed.changes) this.db.prepare('UPDATE meta SET value=? WHERE key=? AND CAST(value AS INTEGER) < ?').run(String(end), HISTORY_FROM_KEY, end)
         }
       },
       () => this.installPauses(),

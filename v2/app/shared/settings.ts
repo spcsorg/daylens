@@ -3,6 +3,7 @@ import type { AppTime } from './types.ts'
 
 /** Where "Share crash reports and usage" starts, in setup and for someone who already has Daylens. Nothing is sent until they have seen it. */
 export const SHARE_BY_DEFAULT = true
+export const REVIEW_EXCLUSIONS = 'Daylens couldn’t read all your old app and site exclusions. Add any missing ones under Never record before you resume. Resuming imports your history.'
 
 export interface Exclusion {
   match: 'app_id' | 'exe' | 'site'
@@ -12,6 +13,7 @@ export interface Exclusion {
 }
 
 export interface PrivacyView {
+  review_exclusions: boolean
   exclusions: Exclusion[]
   retention_days: number | null
   // Apps seen recently, to pick one to keep out.

@@ -10,6 +10,7 @@ import { applyMigrations } from '../storage/migrations.ts'
 import { Privacy } from '../capture/normalize.ts'
 import { tempDir } from './support/tmp.ts'
 import { Reader, dateOf } from '../app/reader/queries.ts'
+import { settings } from '../app/reader/settings.ts'
 import { month } from '../app/reader/month.ts'
 import { week } from '../app/reader/today.ts'
 import { ask } from '../retrieval/ask.ts'
@@ -180,6 +181,34 @@ test('privacy review after damaged settings starts paused, preserves valid rules
   assert.equal(db.prepare("SELECT count(*) FROM exclusions WHERE value IN ('Hidden Tool','Paint')").pluck().get(), 2)
   db.close()
   assert.equal(readFileSync(path.join(bad.dir, 'config.json'), 'utf8'), '{')
+})
+
+test('review flags missing exclusions before import and an unseen app added by name stays out', () => {
+  const { data, legacy, launch, open } = world()
+  const { dir, db } = legacy(root)
+  db.close()
+  writeFileSync(path.join(dir, 'config.json'), '{')
+  assert.equal(launch('--review-v1-privacy').status, 0)
+  const store = new Store(data)
+  const storage = new Storage(store, data, { deletionStallMs: Infinity })
+  try {
+    const source = { record: new Reader(storage.db), finder: new Retrieval(storage.db) }
+    const privacy = () => settings.privacy(source, { q: 'privacy' })
+    assert.equal(privacy().review_exclusions, true)
+    assert.deepEqual(privacy().seen_apps, [])
+    storage.addExclusion({ match: 'app_id', value: 'Paint', label: 'Paint' })
+    assert.ok(storage.paused())
+    assert.equal(store.meta('v1_history_imported'), null)
+    storage.resume()
+    assert.equal(privacy().review_exclusions, false)
+  } finally {
+    storage.stop()
+    store.close()
+  }
+  assert.equal(launch().status, 0)
+  const dest = open()
+  assert.deepEqual(dest.prepare('SELECT app_name FROM observations').pluck().all(), ['Write'])
+  dest.close()
 })
 
 test('review keeps readable profile details when another settings file is damaged', () => {

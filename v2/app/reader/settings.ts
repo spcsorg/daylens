@@ -13,7 +13,8 @@ function privacy(r: Reader): PrivacyView {
   }))
   const row = r.db.prepare(`SELECT value FROM settings WHERE key = 'retention_days'`).get() as { value: string } | undefined
   const now = r.now()
-  return { exclusions, retention_days: row ? (JSON.parse(row.value) as number | null) : null, seen_apps: r.appTotals(r.spans(now - 14 * DAY_MS, now)), defaults: [...DEFAULT_EXCLUSIONS] }
+  const review_exclusions = !!r.db.prepare("SELECT 1 FROM meta WHERE key='v1_privacy_review' AND value='1'").get()
+  return { review_exclusions, exclusions, retention_days: row ? (JSON.parse(row.value) as number | null) : null, seen_apps: r.appTotals(r.spans(now - 14 * DAY_MS, now)), defaults: [...DEFAULT_EXCLUSIONS] }
 }
 
 const SENT_ROWS = 50

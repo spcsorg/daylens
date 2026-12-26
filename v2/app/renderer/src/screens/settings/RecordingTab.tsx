@@ -1,6 +1,6 @@
 // Settings › Recording & privacy.
 import { useRef, useState } from 'react'
-import type { Exclusion, PrivacyView } from '../../../../shared/settings.ts'
+import { REVIEW_EXCLUSIONS, type Exclusion, type PrivacyView } from '../../../../shared/settings.ts'
 import type { DeleteWhat, RecordingView, ShellState } from '../../../../shared/types.ts'
 import { act, useQuery } from '../../lib/api.ts'
 import { addDays, dateKey, dayMonth, parseKey, plainDay, rangeTitle, span } from '../../lib/format.ts'
@@ -124,7 +124,7 @@ export function RecordingTab({ shell, rec, onDeleted }: { shell: ShellState | nu
           </Row>
         )}
         {rec?.pause ? (
-          <Row label="Pause" detail={pauseText(rec.pause)}>
+          <Row label="Pause" detail={privacy?.review_exclusions ? REVIEW_EXCLUSIONS : pauseText(rec.pause)}>
             <Button onClick={() => void run(act({ a: 'resume' }), 'Recording again.')}>
               Resume
             </Button>
@@ -152,7 +152,7 @@ export function RecordingTab({ shell, rec, onDeleted }: { shell: ShellState | nu
         )}
       </Section>
       {privacyError && <p className="settings-problem">Daylens couldn’t read what it keeps out. Close Settings and open it again.</p>}
-      {privacy && <NeverRecord exclusions={privacy.exclusions} defaults={privacy.defaults} seen={privacy.seen_apps} platform={shell?.platform ?? ''} />}
+      {privacy && <NeverRecord exclusions={privacy.exclusions} defaults={privacy.defaults} seen={privacy.seen_apps} platform={shell?.platform ?? ''} review={privacy.review_exclusions} />}
       <Section title="Privacy">
         <Row label="Private and incognito windows" value="Never recorded" />
         <Disclosure label="What goes to AI">
@@ -263,7 +263,7 @@ function siteOf(text: string): string | null {
   return /^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(t) ? t : null
 }
 
-export function NeverRecord({ exclusions, defaults: all, seen, platform }: { exclusions: Exclusion[]; defaults: Omit<Exclusion, 'is_default'>[]; seen: { id: string; name: string }[]; platform: string }) {
+export function NeverRecord({ exclusions, defaults: all, seen, platform, review = false }: { exclusions: Exclusion[]; defaults: Omit<Exclusion, 'is_default'>[]; seen: { id: string; name: string }[]; platform: string; review?: boolean }) {
   const [adding, setAdding] = useState(false)
   const [confirming, setConfirming] = useState(false)
   const managers = useRef<HTMLElement | null>(null)
@@ -296,8 +296,9 @@ export function NeverRecord({ exclusions, defaults: all, seen, platform }: { exc
     if (!r.ok) return toast({ text: errorText(r.error), error: true })
     if (r.result) await add(r.result as { id: string; name: string })
   }
+  const typed = text.trim()
   const add = async (pick?: { id: string; name: string }) => {
-    const app = pick ?? seen.find((a) => a.name.toLowerCase() === text.trim().toLowerCase())
+    const app = pick ?? (review ? undefined : seen.find((a) => a.name.toLowerCase() === typed.toLowerCase()))
     const site = app ? null : siteOf(text)
     if (!app && !site) return setProblem('Pick an app from the list, or type a site like example.com.')
     const rule = app ? { match: 'app_id' as const, value: app.id, label: app.name } : { match: 'site' as const, value: site!, label: site! }
@@ -350,15 +351,23 @@ export function NeverRecord({ exclusions, defaults: all, seen, platform }: { exc
                   setProblem(null)
                 }}
                 onKeyDown={(e) => {
-                  if (e.key === 'Enter') void add()
+                  if (e.key === 'Enter' && typed) {
+                    if (!review) void add()
+                    else if (!siteOf(typed)) void add({ id: typed, name: typed })
+                  }
                   if (e.key === 'Escape') {
                     e.stopPropagation()
                     setAdding(false)
                   }
                 }}
               />
-              <Button kind="primary" onClick={() => void add()} disabled={!text.trim()}>
-                Add
+              {review && (
+                <Button kind="primary" onClick={() => void add({ id: typed, name: typed })} disabled={!typed}>
+                  Add app
+                </Button>
+              )}
+              <Button kind={review ? 'secondary' : 'primary'} onClick={() => void add()} disabled={review ? !siteOf(typed) : !typed}>
+                {review ? 'Add site' : 'Add'}
               </Button>
               <Button kind="quiet" onClick={() => setAdding(false)}>
                 Cancel
