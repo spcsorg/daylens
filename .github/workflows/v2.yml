@@ -1,32 +1,38 @@
 name: V2
 
 on:
+  workflow_dispatch:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft, labeled]
     paths:
       - "v2/**"
-      - "docs/**"
+      - "!v2/web/**"
+      - "build/**"
       - ".github/workflows/v2.yml"
   push:
     branches: [main]
     paths:
       - "v2/**"
-      - "docs/**"
+      - "!v2/web/**"
+      - "build/**"
       - ".github/workflows/v2.yml"
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # An unrelated label must never cancel a running check.
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.action == 'labeled' && github.event.label.name != 'full-ci' && github.run_id || github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   v2:
+    if: github.event_name != 'pull_request' || (!github.event.pull_request.draft && (github.event.action != 'labeled' || github.event.label.name == 'full-ci'))
     name: v2 (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, macos-15-intel, ubuntu-24.04, windows-2025]
+        os: ${{ fromJSON((github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'full-ci')) && '["macos-15","macos-15-intel","ubuntu-24.04","windows-2025"]' || '["ubuntu-24.04"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     defaults:
@@ -44,7 +50,30 @@ jobs:
           cache: npm
           cache-dependency-path: v2/package-lock.json
       - run: npm ci
-      - run: npm run build:sqlite
+      - name: Identify the native SQLite build
+        id: abi
+        shell: bash
+        run: |
+          node -e "console.log('file='+process.platform+'-'+process.arch+'.node'); console.log('node='+process.version+'-'+process.versions.modules)" >> "$GITHUB_OUTPUT"
+          echo "image=${ImageOS}-${ImageVersion}" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        id: sqlite
+        with:
+          path: v2/node_modules/better-sqlite3/prebuilds/${{ steps.abi.outputs.file }}
+          key: dbpage-v1-${{ steps.abi.outputs.image }}-${{ steps.abi.outputs.file }}-${{ steps.abi.outputs.node }}-${{ hashFiles('v2/package-lock.json', 'v2/tools/buildSqlite.ts') }}
+      - if: steps.sqlite.outputs.cache-hit != 'true'
+        run: npm run build:sqlite
+      - name: Verify SQLite version and page access on cache hits
+        if: steps.sqlite.outputs.cache-hit == 'true'
+        shell: bash
+        run: |
+          node <<'NODE'
+          const header = require('node:fs').readFileSync('node_modules/better-sqlite3/deps/sqlite3/sqlite3.h', 'utf8')
+          const db = require('better-sqlite3')(':memory:')
+          db.prepare('SELECT count(*) FROM sqlite_dbpage').get()
+          const version = db.prepare('SELECT sqlite_version()').pluck().get()
+          require('node:assert/strict').equal(version, /#define SQLITE_VERSION\s+"([^"]+)"/.exec(header)?.[1])
+          NODE
       - run: npm run typecheck
       - run: npm run app:typecheck
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
