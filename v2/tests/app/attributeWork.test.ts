@@ -42,8 +42,8 @@ test('identifies assigned clients and projects locally and sends only display fi
   const web = block({ site: 'Docs.Reed.example.', url: 'https://docs.reed.example/private', title: 'Proposal.docx' })
   assert.equal(web.clientId, 'reed')
   assert.doesNotMatch(JSON.stringify(web), /docs|proposal|private|example|generated|history/i)
-  for (const app_name of ['/Apps/Editor', 'private.example', 'notes.pdf']) assert.equal(block({ app_name }).app, null)
-  for (const app_name of ['Windows PowerShell 5.1', 'Editor 2.10.3']) assert.equal(block({ app_name }).app, app_name)
+  for (const app_name of ['/Apps/Editor', 'private.example', 'notes.pdf', 'notes.pdf ', 'notes.pdf\n', 'notes.pdf\u200b', 'notes.pdf\u0000', 'n'.repeat(600) + '.pdf']) assert.equal(block({ app_name }).app, null)
+  for (const app_name of ['Windows PowerShell 5.1', 'Editor 2.10.3', 'Editor 5.1 (x64)']) assert.equal(block({ app_name }).app, app_name)
 })
 
 test('requires complete words and domain boundaries, and leaves conflicts unassigned', () => {
