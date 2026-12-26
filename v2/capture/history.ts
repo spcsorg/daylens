@@ -322,7 +322,7 @@ export class HistoryReader {
         from = localDayStart(now)
         this.sink.setMeta(FROM_KEY, String(from))
       }
-      c = { id: 0, from: localDayStart(now) === from ? from : now }
+      c = { id: 0, from: from >= localDayStart(now) ? from : now }
       this.sink.setMeta(cursorKey(run), JSON.stringify(c))
     }
     if (this.o.earliest && c.from < this.o.earliest) c.from = this.o.earliest

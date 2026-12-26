@@ -16,6 +16,7 @@ import { crashReporter, type Failure } from '../shared/crashReports.ts'
 import type { WorkAction, WorkMember } from '../shared/onboarding.ts'
 import type { AssistantRequest } from '../shared/assistants.ts'
 import type { TimesheetDue } from '../shared/desktopSync.ts'
+import { REVIEW_EXCLUSIONS } from '../shared/settings.ts'
 import type { Action, ActionResult, DayView, Query, RecordingView, ShellState } from '../shared/types.ts'
 import { describeRequest, runsWithoutAsking } from '../../storage/assistantRequests.ts'
 import { AssistantRequests } from './assistantRequests.ts'
@@ -718,7 +719,7 @@ function startServices(member: WorkMember | null): void {
   })
   capture.on('privacy_import_failed', async () => {
     const { response } = await dialog.showMessageBox({
-      type: 'warning', message: 'Recording is off.', detail: 'Daylens couldn’t read some earlier privacy settings. Check your exclusions before you resume.',
+      type: 'warning', message: 'Recording is off.', detail: REVIEW_EXCLUSIONS,
       buttons: ['Review exclusions', 'Keep off'], defaultId: 1, cancelId: 1,
     })
     if (response !== 0 || quitting || capture.state !== 'failed') return

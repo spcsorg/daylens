@@ -223,6 +223,57 @@ function setup() {
   return { r, home, hist, reader, visits }
 }
 
+test('the first history read keeps an allowed visit between Resume and browser discovery', async t => {
+  const { r, hist, reader, visits } = setup()
+  t.after(() => { hist.close(); r.close() })
+  r.clock.t = NOON - MIN
+  r.storage.start()
+  r.store.setMeta(FROM_KEY, String(r.clock.t))
+  r.storage.pause(null)
+  r.storage.addExclusion({ match: 'site', value: 'blocked.example', label: 'Blocked' })
+  r.clock.t = NOON
+  r.storage.resume()
+  chromiumVisit(hist, { url: 'https://earlier.example/', title: 'Earlier', at: NOON - 2 * MIN })
+  chromiumVisit(hist, { url: 'https://paused.example/', title: 'Paused', at: NOON - 1 })
+  chromiumVisit(hist, { url: 'https://allowed.example/', title: 'First', at: NOON + 37000 })
+  chromiumVisit(hist, { url: 'https://blocked.example/', title: 'Blocked', at: NOON + 38000 })
+  r.clock.t += MIN
+  await reader().readAll()
+  r.store.flush(true)
+  await reader().readAll()
+  assert.deepEqual(visits().map(v => v.title), ['First'])
+})
+
+test('a new profile found on a later day does not backfill to an earlier privacy boundary', async t => {
+  const { r, hist, reader, visits } = setup()
+  t.after(() => { hist.close(); r.close() })
+  r.clock.t = NOON
+  r.storage.start()
+  r.store.setMeta(FROM_KEY, String(NOON - 24 * HOUR))
+  r.store.flush(true)
+  chromiumVisit(hist, { url: 'https://earlier.example/', title: 'Earlier', at: NOON - MIN })
+  await reader().readAll()
+  assert.deepEqual(visits(), [])
+})
+
+test('review left paused overnight starts the first browser read at Resume', async t => {
+  const { r, hist, reader, visits } = setup()
+  t.after(() => { hist.close(); r.close() })
+  r.clock.t = NOON - 24 * HOUR
+  r.storage.start()
+  r.storage.pause(null)
+  r.store.setMeta(FROM_KEY, String(r.clock.t))
+  r.store.setMeta('v1_privacy_review', '1')
+  r.store.flush(true)
+  r.clock.t = NOON
+  r.storage.resume()
+  chromiumVisit(hist, { url: 'https://paused.example/', title: 'Paused', at: NOON - MIN })
+  chromiumVisit(hist, { url: 'https://first.example/', title: 'First', at: NOON + MIN })
+  r.clock.t += 2 * MIN
+  await reader().readAll()
+  assert.deepEqual(visits().map(v => v.title), ['First'])
+})
+
 test('an existing browser cursor cannot read behind the privacy boundary after an upgrade', async t => {
   const { r, hist, reader, visits } = setup()
   t.after(() => { hist.close(); r.close() })
