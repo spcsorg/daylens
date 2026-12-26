@@ -185,17 +185,18 @@ test('a day opened from Month stretches a session whose edge is by the bottom of
     await sized(d)
     const w = d.window
     await w.getByRole('button', { name: 'Month', exact: true }).click()
-    const folder = w.locator('.day-folder.today .df-base')
-    await folder.click()
-    await expect(folder).toHaveAttribute('aria-expanded', 'true')
-    await folder.click()
-    const row = w.locator('.session[data-title="Pricing tiers draft"]')
+    const folder = w.locator('.day-folder.today')
+    await folder.locator('.df-glass').click()
+    await expect(folder).toHaveAttribute('data-open')
+    await folder.locator('.df-base').press('Enter')
+    const row = w.locator('.session[data-title="Pricing tiers draft"]').first()
     await expect(w.locator('[data-flight]')).toHaveCount(0)
     await expect(row.locator('.session-when')).toContainText('2 PM – 2:25 PM')
     const stretch = async (above: number, dy: number, label: string) => {
       await row.evaluate((el, above) => { el.closest('.scroll')!.scrollTop += el.getBoundingClientRect().bottom - innerHeight + above }, above)
       const box = (await row.boundingBox())!
-      const x = box.x + box.width / 2
+      // Clear of the message that the last change left in the middle.
+      const x = box.x + 30
       const y = box.y + box.height - 3
       await w.mouse.move(x, y)
       await w.mouse.down()
