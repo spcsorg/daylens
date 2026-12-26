@@ -95,8 +95,9 @@ export function useSessionGesture(s: SessionView, all: SessionView[]) {
       const date = edge === 'move' && column ? column.date : start
       const time = adjust(s, edge, Math.round(dy * 12 / HOUR_PX), date, Date.now())
       next = preview(time, new DOMRect(rect.x - scroller.scrollLeft + left, rect.y - scrolled, rect.width, rect.height), edge === 'move' ? column?.box : undefined)
-      if (p.clientX < calendar.left || p.clientX > calendar.right || p.clientY < calendar.top || p.clientY > calendar.bottom ||
-        columns.length && (!column || p.clientY < column.box.top || p.clientY > column.box.bottom)) next.invalid = true
+      // An edge already stops at midnight and now, so only a move can leave the calendar.
+      if (edge === 'move' && (p.clientX < calendar.left || p.clientX > calendar.right || p.clientY < calendar.top || p.clientY > calendar.bottom ||
+        columns.length && (!column || p.clientY < column.box.top || p.clientY > column.box.bottom))) next.invalid = true
       const hit = edge === 'move' && project(s) && document.elementFromPoint(p.clientX, p.clientY)?.closest<HTMLElement>('[data-hour]')
       const over = hit ? all.find(a => identity(a) === Number(hit.dataset.hour) && project(a) && project(a)?.key !== project(s)?.key) : undefined
       if (target !== over || Math.hypot(p.clientX - anchor.x, p.clientY - anchor.y) > 6) {
