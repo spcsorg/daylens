@@ -48,6 +48,21 @@ it("checks the input before touching Clerk", async () => {
   expect(await orgs("Larchmont Partners Rwanda")).toEqual([]);
 });
 
+it("refuses public mail domains, with or without --apply", async () => {
+  for (const domain of ["gmail.com", "Outlook.com", "hotmail.fr", "yahoo.com", "yahoo.co.uk", "icloud.com", "proton.me"]) {
+    for (const options of [{}, apply]) {
+      const error = await createOrg({ ...input, domains: ["larchmont.example", domain] }, env.db, options).catch((e) => e);
+      expect(error.fields).toEqual({ domains: `Anyone can have an address at ${domain.toLowerCase()}. Use the firm’s own domain, like firm.com.` });
+    }
+  }
+  expect(users.getUserList).not.toHaveBeenCalled();
+  expect(await orgs("Larchmont Partners Rwanda")).toEqual([]);
+  // Names that only look like one are a firm's own.
+  for (const domain of ["gmail-advisory.com", "outlookpartners.com", "mail.larchmont.com"]) {
+    expect((await createOrg({ ...input, domains: ["larchmont.example", domain] }, env.db)).applied).toBe(false);
+  }
+});
+
 it("refuses a domain another firm already uses", async () => {
   const error = await createOrg({ ...input, domains: ["larchmont.example", "KestrelVale.example"] }, env.db, apply).catch((e) => e);
   expect(error).toBeInstanceOf(ValidationError);

@@ -70,6 +70,14 @@ export function inviteMember(session: Session, input: InviteInput, db: Db = appD
   });
 }
 
+// Anyone can have an address at these, so none of them can stand for a firm.
+const PUBLIC_MAIL = new RegExp(`^(?:${[
+  "(?:yahoo|hotmail|outlook|gmx)\\.[a-z]{2,3}(?:\\.[a-z]{2})?",
+  "live\\.(?:com|co\\.uk|fr|nl|be|co\\.za)",
+  "(?:gmail|googlemail|msn|ymail|rocketmail|icloud|me|mac|aol|protonmail|mail|email|zoho|zohomail|yandex|fastmail|hushmail|tutanota|tuta|qq|163|126)\\.com",
+  "proton\\.me", "pm\\.me", "yandex\\.ru", "mail\\.ru", "web\\.de", "orange\\.fr", "free\\.fr",
+].join("|")})$`);
+
 export type OrgInput = { name: string; shortName?: string; domains: string[]; timeZone: string; ownerName: string; ownerEmail: string };
 
 export type OrgPlan = {
@@ -95,8 +103,10 @@ export async function createOrg(input: OrgInput, db: Db = appDb(), { apply = fal
   if (!name || name.length > 120) errors.name = "Enter the firm’s name.";
   else if (shortName.length > 40) errors.shortName = "Give a short name of up to 40 characters with --short-name.";
   const bad = domains.find((d) => !DOMAIN.test(d));
+  const open = domains.find((d) => PUBLIC_MAIL.test(d));
   if (!domains.length) errors.domains = "Give at least one email domain, like firm.com.";
   else if (bad) errors.domains = `“${bad}” isn’t a domain like firm.com.`;
+  else if (open) errors.domains = `Anyone can have an address at ${open}. Use the firm’s own domain, like firm.com.`;
   if (!validZone(timeZone)) errors.timeZone = "Use a time zone like Africa/Kigali.";
   if (!ownerName || ownerName.length > 120) errors.ownerName = "Enter the owner’s name.";
   if (ownerEmail.length > 254 || !/^[^\s@]+@[^\s@]+$/.test(ownerEmail) || (!errors.domains && !domains.includes(ownerEmail.split("@")[1]!))) {
