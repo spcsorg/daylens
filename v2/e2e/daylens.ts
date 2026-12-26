@@ -11,6 +11,8 @@ export interface Daylens {
   world: World
   // The window's console errors and uncaught exceptions, from the moment it opened until taken.
   errors: string[]
+  // What the app wrote to its own error output. Why it refused a request is said only there.
+  output: string[]
 }
 
 // An app with no icon is answered 404 by design and drawn with the fallback; any other resource that fails to load is an
@@ -37,6 +39,8 @@ export async function open(world: World, args?: string[]): Promise<Daylens> {
   try {
     // Without chromiumSandbox Playwright adds --no-sandbox on Linux.
     app = await _electron.launch({ ...(packaged ? { executablePath: packaged, args } : { args: args ?? source().args }), env: { ...world.env, ...testWindow() } as Record<string, string>, timezoneId: world.env.TZ, locale: fixtures.locale, chromiumSandbox: true })
+    const output: string[] = []
+    app.process().stderr?.on('data', (chunk: Buffer) => output.push(String(chunk)))
     const errors: string[] = []
     // What came before the window was ready is only in its buffer, and until the buffer is read an error can arrive both ways.
     let seen: Set<string> | undefined = new Set()
@@ -53,7 +57,7 @@ export async function open(world: World, args?: string[]): Promise<Daylens> {
     for (const m of await window.consoleMessages()) if (isError(m)) note(`${m.timestamp()} ${logged(m)}`, logged(m))
     for (const e of await window.pageErrors()) note(`${e.stack}`, uncaught(e))
     seen = undefined
-    return { app, window, world, errors }
+    return { app, window, world, errors, output }
   } catch (err) {
     await app?.close().catch(() => {})
     throw err
@@ -99,9 +103,11 @@ export async function sized(d: Daylens, { width, height } = fixtures.window): Pr
   await d.window.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
 }
 
-// The errors since the last take, leaving none behind.
+// The errors since the last take, leaving none behind. With any, the end of the app's error output is printed for the log.
 export function takeErrors(d: Daylens): string[] {
-  return d.errors.splice(0)
+  const errors = d.errors.splice(0)
+  if (errors.length) console.log(`The app's error output:\n${d.output.join('').slice(-4000)}`)
+  return errors
 }
 
 // Each text is shown in `where`: innerText leaves out what CSS hides.
