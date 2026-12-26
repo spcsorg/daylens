@@ -1,7 +1,7 @@
 import { sql } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { AccessError } from "@/lib/data/access";
-import { approveTimesheets, getCatalog, getMe, getOverview, getPeople, getTimesheetExport, getTimesheetReview, getTimesheets, rejectTimesheet, reopenTimesheet, ValidationError } from "@/lib/data";
+import { approveTimesheets, getCatalog, getMe, getOverview, getPeople, getPerson, getTimesheetExport, getTimesheetReview, getTimesheets, rejectTimesheet, reopenTimesheet, ValidationError } from "@/lib/data";
 import { getClientSummary } from "@/lib/data/client-summary";
 import { getReports } from "@/lib/data/reports";
 import { asAdmin } from "@/lib/db/client";
@@ -292,6 +292,7 @@ describe("someone who has left", () => {
     expect(await read()).toEqual(before);
     expect((await getOverview(owner, range, NOW, env.db)).people).toBe(people - 1);
     expect((await getPeople(owner, range, NOW, env.db)).map((p) => p.memberId)).not.toContain(gone.memberId);
+    expect((await getPerson(owner, { ...range, memberId: gone.memberId }, NOW, env.db)).totals.seconds).toBeCloseTo(gone.trackedSeconds, 0);
     expect((await getCatalog(owner, range, env.db)).assignable.members.map((m) => m.id)).not.toContain(gone.memberId);
     const later = await getReports(owner, { weekStart: "2026-12-14" }, env.db, NOW);
     expect(later.people.map((p) => p.id)).not.toContain(gone.memberId);

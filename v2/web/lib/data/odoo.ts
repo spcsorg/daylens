@@ -137,7 +137,7 @@ async function send(session: Session, args: { weekStart: string; teamId?: string
     if (mondayOf(args.weekStart) !== args.weekStart) throw new ValidationError({ form: "Choose a Monday to start the week." });
     const [conn] = await tx.select(fields).from(s.odooConnections).where(eq(s.odooConnections.orgId, access.org.id));
     if (!conn) throw new ValidationError({ form: "Connect Odoo in Settings first." });
-    await loadTimesheets(tx, t, access.org.id, args.weekStart, membersInScope(t, access, args.teamId).map((m) => m.id), true);
+    await loadTimesheets(tx, t, access.org.id, args.weekStart, membersInScope(t, access, args.teamId, true).map((m) => m.id), true);
     const sheets = t.timesheets.filter((x) => x.status === "approved").map((x) => {
       const m = t.members.find((y) => y.id === x.memberId)!;
       const lines = t.timesheetLines.filter((l) => l.timesheetId === x.id).map((l) => ({ ...l, project: t.projects.find((p) => p.id === l.projectId)! }));
