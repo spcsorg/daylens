@@ -5,6 +5,10 @@ import { setTimeout as wait } from 'node:timers/promises'
 const running = new Set<ChildProcess>()
 let stopping = false
 
+export function resumeClis(): void {
+  stopping = false
+}
+
 /** Remembers a command until it has ended: it leads a process group of its own, so it would outlive Daylens. */
 export function track<T extends ChildProcess>(child: T): T {
   if (child.pid) {
