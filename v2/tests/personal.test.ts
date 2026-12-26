@@ -18,7 +18,7 @@ import { tempDir } from './support/tmp.ts'
 
 const at = Date.UTC(2024, 0, 2, 10)
 const day = 86400000
-function world(days?: number) {
+function world(days?: number, now?: () => number) {
   const home = tempDir('personal-')
   const dir = path.join(home, process.platform === 'darwin' ? 'Daylens Desktop' : 'Daylens')
   mkdirSync(dir)
@@ -32,7 +32,7 @@ function world(days?: number) {
     CREATE TABLE ai_messages (id INTEGER PRIMARY KEY, thread_id INTEGER, conversation_id INTEGER, created_at INTEGER, role TEXT, content TEXT, rating TEXT)`)
   const folder = path.join(home, 'test-v2')
   const store = new Store(folder)
-  const storage = new Storage(store, folder, { holdDeletions: true, deletionStallMs: Infinity })
+  const storage = new Storage(store, folder, { holdDeletions: true, deletionStallMs: Infinity, now })
   const log: string[] = []
   return {
     dir,
@@ -148,6 +148,71 @@ for (const days of [1, 400])
       close()
     }
   })
+
+for (const [when, offset] of [['the day before', -day], ['at the time', 0], ['later that day', 3600000], ['the day after', day]] as const)
+  test(`summaries, notes, chats and labels respect a pause starting ${when}`, () => {
+    const { db, storage, run, close } = world(1, () => at + offset)
+    try {
+      storage.pause(null)
+      run()
+      run()
+      const titles = db.prepare("SELECT title FROM previous_records WHERE kind IN ('Summary','Focus','Edit') ORDER BY kind").pluck().all()
+      assert.deepEqual(titles, offset > 0 ? ['Harbour map', 'Coastline', 'Week on the island'] : [])
+      assert.equal(db.prepare('SELECT count(*) FROM chat_exchanges').pluck().get(), offset > 0 ? 3 : 0)
+      assert.ok(storage.paused())
+    } finally {
+      close()
+    }
+  })
+
+test('a later beta pause keeps the previous summary but not one updated during the pause', () => {
+  const { src, db, dir, storage, run, close } = world(1, () => at + day)
+  try {
+    writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ userName: 'Robin', firstLaunchDate: at }))
+    db.exec("INSERT INTO chats(title) VALUES ('Beta harbour note')")
+    storage.pause(null)
+    src.exec(`INSERT INTO ai_surface_summaries(scope_key,title,summary_text,updated_at)
+              VALUES ('week:2024-01-01','During','Paused',${at + day}), ('week:2023-12-31','Unknown','No timestamp',NULL)`)
+    run()
+    run()
+    assert.deepEqual(db.prepare("SELECT title FROM previous_records WHERE kind='Summary'").pluck().all(), ['Week on the island'])
+    assert.equal(db.prepare('SELECT count(*) FROM previous_records').pluck().get(), 17)
+    assert.ok(storage.paused())
+  } finally {
+    close()
+  }
+})
+
+test('a pause later the same day keeps earlier summaries and archives, but a deletion still hides the whole period', () => {
+  const noon = new Date(2024, 0, 2, 12).getTime()
+  const { src, db, storage, run, close } = world(1, () => noon + 60000)
+  try {
+    src.exec(`CREATE TABLE daily_summaries(date TEXT, ai_summary TEXT, computed_at INTEGER);
+      INSERT INTO daily_summaries VALUES ('2024-01-02','Morning',${noon});
+      UPDATE daily_memory_archive SET created_at=${noon};
+      UPDATE ai_surface_summaries SET updated_at=${noon}`)
+    storage.pause(null)
+    storage.deleteRange(noon + day, noon + day + 1)
+    run()
+    assert.deepEqual(db.prepare("SELECT kind FROM previous_records WHERE kind IN ('Summary','Day') ORDER BY kind").pluck().all(), ['Day', 'Summary'])
+    assert.equal(db.prepare("SELECT body FROM previous_records WHERE kind='Summary'").pluck().get(), 'Morning')
+  } finally {
+    close()
+  }
+})
+
+test('a hidden span still hides a weekly summary written before a later beta pause', () => {
+  const { src, db, storage, run, close } = world(1, () => at + day)
+  try {
+    src.exec(`CREATE TABLE evidence_exclusions(span_start_ms INTEGER,span_end_ms INTEGER,kind TEXT,bundle_id TEXT,app_name TEXT,domain TEXT);
+      INSERT INTO evidence_exclusions VALUES(${at + day},${at + day + 1},'app',NULL,'Draw',NULL)`)
+    storage.pause(null)
+    run()
+    assert.equal(db.prepare("SELECT count(*) FROM previous_records WHERE kind='Summary'").pluck().get(), 0)
+  } finally {
+    close()
+  }
+})
 
 test('every table empty is a valid import', () => {
   const { src, run, db, log, close } = world(1)
