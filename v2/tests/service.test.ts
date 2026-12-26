@@ -11,6 +11,7 @@ import { APP_CAPTURE_FLAGS } from '../capture/appFlags.ts'
 import { DB_FILE } from '../capture/store.ts'
 import { appsByName, readV1Privacy } from '../capture/v1Privacy.ts'
 import { openReadOnly } from '../retrieval/reader.ts'
+import { Derived } from '../storage/derive.ts'
 import { claude, claudeCtx } from './agents/fixtures.ts'
 import { tempDir } from './support/tmp.ts'
 
@@ -348,6 +349,60 @@ function v1Config(appData: string, folder: string, config: Record<string, unknow
 
 // V1's data folders: the Mac app's, then its older name; on Windows and Linux, the app's and the Windows build's.
 const [V1_FOLDER, V1_OTHER_FOLDER] = process.platform === 'darwin' ? ['Daylens Desktop', 'Daylens'] : ['Daylens', 'DaylensWindows']
+
+for (const stop of ['quit', 'crash', 'sleep']) {
+  test(`importing a later session keeps the beta interval after ${stop}`, async () => {
+    const { work, dataDir } = setup()
+    const env = { FAKE_BOOT: 'counter', FAKE_FOCUS_MS: '600000' }
+    const first = startService(dataDir, work, {
+      ...env, FAKE_MODE: stop === 'sleep' ? 'sleep_then_hang' : 'normal', FAKE_WALL_OFFSET_MS: '-86400000', DAYLENS_TEST_OFFSET_MS: '-86400000',
+    })
+    const read = (sql: string) => {
+      const db = new Database(path.join(dataDir, DB_FILE), { readonly: true })
+      try {
+        return db.prepare(sql).pluck().get()
+      } finally {
+        db.close()
+      }
+    }
+    const end = () => read('SELECT end_wall_ms FROM intervals ORDER BY start_wall_ms LIMIT 1')
+    try {
+      await waitFor(() => first.log().includes('helper hello'))
+      await waitFor(() => stop === 'sleep' ? !!read("SELECT 1 FROM observations WHERE kind='power' AND state='sleep'") : !!read('SELECT 1 FROM intervals WHERE end_wall_ms > start_wall_ms'))
+      if (stop === 'crash') {
+        const exited = once(first.proc, 'exit')
+        first.proc.kill('SIGKILL')
+        await exited
+      }
+    } finally {
+      if (first.proc.signalCode === null) await stopService(first.proc)
+    }
+    const before = end()
+    assert.ok(before)
+    assert.equal(read('SELECT end_reason FROM capture_runs'), stop === 'crash' ? null : 'service_stopped')
+    v1Config(work, V1_FOLDER, {})
+    const old = new Database(path.join(work, V1_FOLDER, 'daylens.sqlite'))
+    old.exec(`CREATE TABLE app_sessions (id INTEGER PRIMARY KEY, bundle_id TEXT, app_name TEXT, start_time INTEGER, end_time INTEGER, duration_sec INTEGER);
+      INSERT INTO app_sessions VALUES (1,'example.walk','Walk',${Date.now() - 3600000},NULL,600)`)
+    old.close()
+    const second = startService(dataDir, work, { ...env, FAKE_NEW_BOOT_UPTIME_MS: '200000' }, ['--v1-app-data', work])
+    try {
+      await waitFor(() => second.log().includes('helper hello'))
+    } finally {
+      await stopService(second.proc)
+    }
+    assert.equal(read("SELECT end_wall_ms-start_wall_ms FROM intervals WHERE app_name='Walk'"), 600000)
+    assert.equal(JSON.parse(gaps(dataDir).find(g => g.reason === 'service_down')!.detail!).clean_stop, stop !== 'crash')
+    assert.equal(end(), before)
+    const db = new Database(path.join(dataDir, DB_FILE))
+    try {
+      new Derived(db).rebuild()
+    } finally {
+      db.close()
+    }
+    assert.equal(end(), before)
+  })
+}
 
 test('resuming after review requests capture restart and restores opted-in agent sessions', async () => {
   const { work, dataDir } = setup()

@@ -106,7 +106,7 @@ function isStop(r: ObsRow): boolean {
 }
 
 // Capture ends the window in front at the last input when idle begins, so an interval ends at its last sighting.
-function isIdle(r: ObsRow): boolean {
+function isIdle(r: Pick<ObsRow, 'kind' | 'state'>): boolean {
   return r.kind === 'input' && r.state === 'idle'
 }
 
@@ -123,24 +123,26 @@ export class IntervalBuilder {
   private readonly emit: (i: IntervalRow) => void
   private readonly cut: Cut
   private readonly admit: Admit
+  private readonly continuedBeforeImport: (row: ObsRow) => boolean
 
-  constructor(emit: (i: IntervalRow) => void, cut: Cut = (_s, e) => e, admit: Admit = () => true) {
+  constructor(emit: (i: IntervalRow) => void, cut: Cut = (_s, e) => e, admit: Admit = () => true, continuedBeforeImport: (row: ObsRow) => boolean = () => false) {
     this.emit = emit
     this.cut = cut
     this.admit = admit
+    this.continuedBeforeImport = continuedBeforeImport
   }
 
   push(r: ObsRow): void {
     if (r.kind === 'focus') {
-      this.close(r.event_wall_ms)
+      this.close(r)
       this.front = this.open = this.admit(r) ? r : null
     } else if (r.kind === 'page') {
       // A page divides the time of the browser in front; a page of any other app was not what was in front.
       if (this.front === null || this.front.app_id?.toLowerCase() !== r.app_id?.toLowerCase()) return
-      this.close(r.event_wall_ms)
+      this.close(r)
       this.open = this.admit(r) ? r : null
     } else if (isStop(r)) {
-      this.close(isIdle(r) ? Math.min(r.event_wall_ms, this.front?.last_seen_wall_ms ?? r.event_wall_ms) : r.event_wall_ms)
+      this.close(r)
       this.front = null
     }
   }
@@ -149,7 +151,7 @@ export class IntervalBuilder {
     this.close(null)
   }
 
-  private close(nextWallMs: number | null): void {
+  private close(next: ObsRow | null): void {
     const o = this.open
     const f = this.front
     if (!o || !f) return
@@ -157,7 +159,10 @@ export class IntervalBuilder {
     // The browser's own row is what keeps being sighted while it stays in front; a page lasts as long.
     let end = f.last_seen_wall_ms
     // Up to the next row, but never more than CONTINUITY_MS past the last sighting.
-    if (nextWallMs !== null) end = Math.min(end + (f.source === 'v1_history' ? 0 : CONTINUITY_MS), nextWallMs)
+    if (next) {
+      const extend = f.source !== 'v1_history' && !isIdle(next) && (next.source !== 'v1_history' || this.continuedBeforeImport(next))
+      end = Math.min(end + (extend ? CONTINUITY_MS : 0), next.event_wall_ms)
+    }
     end = Math.max(this.cut(o.event_wall_ms, end, o), o.event_wall_ms)
     this.emit({
       obs_id: o.id,
@@ -181,16 +186,23 @@ export class Derived {
   private readonly upsertInterval: Database.Statement
   private readonly upsertDoc: Database.Statement
   private readonly visitRows: Database.Statement
+  private readonly continuedBeforeImport: (row: ObsRow) => boolean
   private readonly cut: Cut
   private readonly admit: Admit
 
   constructor(db: Database.Database, opts: { cut?: Cut; admit?: Admit } = {}) {
     this.db = db
-    const firstGap = db.prepare(`SELECT min(start_wall_ms) AS t FROM capture_gaps WHERE scope = 'all' AND start_wall_ms > ? AND start_wall_ms < ?`)
+    const firstGap = db.prepare(`SELECT min(start_wall_ms) AS t FROM capture_gaps WHERE scope = 'all' AND start_wall_ms > ? AND start_wall_ms < ? AND (? = 0 OR reason <> 'service_down')`)
     this.cut = (s, e, row) => {
-      const g = (firstGap.get(s, e) as { t: number | null }).t
+      const g = (firstGap.get(s, e, row.source === 'v1_history' ? 1 : 0) as { t: number | null }).t
       const c = opts.cut ? opts.cut(s, e, row) : e
       return Math.min(c, g ?? e)
+    }
+    const nextLive = db.prepare(`SELECT kind, state FROM observations WHERE event_wall_ms >= ? AND id < ? AND source <> 'v1_history'
+      AND (kind = 'focus' OR ${STOPS}) ORDER BY event_wall_ms, id LIMIT 1`)
+    this.continuedBeforeImport = row => {
+      const next = nextLive.get(row.event_wall_ms, row.id) as Pick<ObsRow, 'kind' | 'state'> | undefined
+      return !!next && !isIdle(next)
     }
     this.admit = opts.admit ?? (() => true)
     // Page addresses arrive with the browser step; until then observations have no url column.
@@ -343,7 +355,7 @@ export class Derived {
   // first row past it, which only closes the row before; without, every open row is closed at the end.
   private derive(start: { e: number; id: number }, until: number | null): void {
     this.writeVisitDocs(start.e, until ?? Number.MAX_SAFE_INTEGER)
-    const b = new IntervalBuilder((i) => this.write(i), this.cut, this.admit)
+    const b = new IntervalBuilder((i) => this.write(i), this.cut, this.admit, this.continuedBeforeImport)
     // Pages, not an open iterator: better-sqlite3 cannot write on a connection while a read is still iterating.
     const page = this.db.prepare(this.pageSql())
     let key = start
