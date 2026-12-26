@@ -1,11 +1,12 @@
 // A recorded day in the month, drawn as a folder in the colour of what it mostly went to, holding its longest pieces of work. The pointer resting on it, a click or
 // keyboard focus fans the cards out; a card under the pointer lifts to the front and opens its session; Escape folds them.
-import { useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type PointerEvent } from 'react'
+import { memo, useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type PointerEvent } from 'react'
 import type { DayPiece } from '../../../../shared/today.ts'
 import { clock, duration, longDay } from '../../lib/format.ts'
 import { Fade } from '../../ui/Fade.tsx'
 import { FAN, LIFT, PEEK, PRESS, halt, move, type Posed } from '../../ui/spring.ts'
 import { cardPose, DWELL_MS, INTENT_MS, LINGER_MS, type FolderState } from './folderPose.ts'
+import type { TodayNav } from './Today.tsx'
 
 const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches
 const u = (n: number) => `calc(${n} * var(--u))`
@@ -31,10 +32,11 @@ export function FolderShapes() {
   )
 }
 
-export function DayFolder({ date, isToday, total, color, pieces, onDay, onSession }: { date: string; isToday: boolean; total: number; color: number; pieces: DayPiece[]; onDay: () => void; onSession: (start: number) => void }) {
+export const DayFolder = memo(function DayFolder({ date, isToday, total, color, pieces, setNav }: { date: string; isToday: boolean; total: number; color: number; pieces: DayPiece[]; setNav: (n: TodayNav) => void }) {
   const [s, setS] = useState<FolderState>({ active: false, open: false, raised: null })
   const ease = useRef(FAN)
   const root = useRef<HTMLDivElement>(null)
+  const box = useRef<DOMRect>(null)
   const base = useRef<HTMLButtonElement>(null)
   const back = useRef<HTMLDivElement>(null)
   const shadow = useRef<HTMLDivElement>(null)
@@ -86,7 +88,8 @@ export function DayFolder({ date, isToday, total, color, pieces, onDay, onSessio
       }, ease.current, 620, quiet)
     })
     paintShell(ease.current)
-  })
+    // Not the time in them: today's grows every second, and would start a move over midway.
+  }, [s, stack.map((p) => p.title).join('\n')])
 
   // Before the refs detach, so no frame paints a folder that is gone.
   useLayoutEffect(() => () => {
@@ -122,11 +125,11 @@ export function DayFolder({ date, isToday, total, color, pieces, onDay, onSessio
     set({ raised: i }, LIFT)
   }
   // A folder that is shut fans out first; one already open goes to its day.
-  const press = () => (now.current.open ? onDay() : fan())
+  const press = () => (now.current.open ? setNav({ date, scope: 'day', openHour: null }) : fan())
 
   const onPointerMove = (e: PointerEvent) => {
     if (!now.current.active || still() || e.pointerType === 'touch') return
-    const rect = e.currentTarget.getBoundingClientRect()
+    const rect = (box.current ??= e.currentTarget.getBoundingClientRect())
     const r = Math.max(-1, Math.min(1, (2 * (e.clientX - rect.left)) / rect.width - 1))
     if (Math.abs(r - tilt.current) > 0.02) {
       tilt.current = r
@@ -158,7 +161,10 @@ export function DayFolder({ date, isToday, total, color, pieces, onDay, onSessio
       data-date={date}
       data-open={s.open || undefined}
       data-lifted={lifted || undefined}
-      onPointerEnter={(e) => e.pointerType !== 'touch' && enter()}
+      onPointerEnter={(e) => {
+        box.current = null
+        if (e.pointerType !== 'touch') enter()
+      }}
       onPointerLeave={(e) => e.pointerType !== 'touch' && leave()}
       onPointerMove={onPointerMove}
       onFocus={onFocus}
@@ -189,7 +195,7 @@ export function DayFolder({ date, isToday, total, color, pieces, onDay, onSessio
             onPointerLeave={() => now.current.raised === i && raise(null)}
             onFocus={(e) => e.target.matches(':focus-visible') && raise(i)}
             onBlur={() => now.current.raised === i && raise(null)}
-            onClick={() => onSession(p.recordedStart ?? p.start_ms)}
+            onClick={() => setNav({ date, scope: 'day', openHour: p.recordedStart ?? p.start_ms })}
           >
             <Fade className="df-card-title">{p.title}</Fade>
             <span className="df-card-meta">{p.ms > 0 ? `${clock(p.start_ms)} · ${duration(p.ms)}` : clock(p.start_ms)}</span>
@@ -208,4 +214,4 @@ export function DayFolder({ date, isToday, total, color, pieces, onDay, onSessio
       </div>
     </div>
   )
-}
+})

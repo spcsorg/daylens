@@ -308,7 +308,8 @@ export class Store implements Sink {
     this.db.pragma('journal_mode = WAL')
     this.db.pragma('synchronous = NORMAL')
     this.db.pragma(`busy_timeout = ${opts.busyTimeoutMs ?? 1000}`)
-    this.db.pragma('cache_size = -2000')
+    this.db.pragma('cache_size = -8000')
+    this.db.pragma('temp_store = MEMORY')
     this.db.pragma(`wal_autocheckpoint = ${WAL_AUTOCHECKPOINT}`)
     try {
       clearUpgradeCopies(dir)

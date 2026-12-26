@@ -267,10 +267,17 @@ function checkEarlierRecord(): void {
 test('an update downloads by itself and is in place after Quit, or at once from Restart to Update', async ({}, info) => {
   const next = readdirSync(NEXT!).find((f) => f.endsWith('-win-x64.exe'))!
   const served: string[] = []
+  let interrupt = true
+  let interrupted = false
   const server = createServer((q, r) => {
     const name = path.basename(new URL(q.url!, 'http://localhost').pathname)
     const file = path.join(NEXT!, name)
     if (!existsSync(file)) return void r.writeHead(404).end()
+    if (name === next && interrupt) {
+      r.writeHead(200, { 'content-length': statSync(file).size, connection: 'close' })
+      createReadStream(file, { end: 32767 }).pipe(r).on('finish', () => { interrupted = true })
+      return
+    }
     r.writeHead(200, { 'content-length': statSync(file).size })
     createReadStream(file).pipe(r).on('finish', () => served.push(name))
   })
@@ -281,9 +288,15 @@ test('an update downloads by itself and is in place after Quit, or at once from 
     writeFileSync(file, `provider: generic\nurl: http://127.0.0.1:${(server.address() as AddressInfo).port}\nupdaterCacheDirName: daylens-v2-updater\n`)
   }
   const versions = () => state().installed.map((i) => i.version)
+  const choose = async (button: string) => {
+    await expect.poll(() => desk<boolean>('update'), { timeout: 120_000 }).toBe(true)
+    shot(info, `update-${button}`)
+    expect(desk('update', button)).toBe(true)
+  }
   const reopened = async () => {
     start()
     const page = await attach()
+    await page.bringToFront()
     await shows(page.getByRole('main'), ['Wrote up the menu tasting'])
     expect(state().run).toBe(`"${EXE}" --at-login`)
     return page
@@ -291,8 +304,13 @@ test('an update downloads by itself and is in place after Quit, or at once from 
   try {
     feed()
     await reopened()
+    await expect.poll(() => interrupted, { timeout: 120_000 }).toBe(true)
+    await quit()
+    expect(versions()).toEqual([versionOf(INSTALLER!)])
+    interrupt = false
+    await reopened()
     await expect.poll(() => served, { timeout: 120_000 }).toContain(next)
-    await settles()
+    await choose('Later')
     await quit()
     await expect.poll(versions, { timeout: 120_000 }).toEqual([versionOf(next)])
     await expect.poll(() => existsSync(EXE)).toBe(true)
@@ -305,10 +323,30 @@ test('an update downloads by itself and is in place after Quit, or at once from 
 
     expect(spawnSync(INSTALLER!, ['/S']).status).toBe(0)
     expect(versions()).toEqual([versionOf(INSTALLER!)])
-    served.length = 0
     feed()
     await reopened()
-    await settles(25_000)
+    await choose('Restart to Update')
+    await browser?.close()
+    await expect.poll(versions, { timeout: 120_000 }).toEqual([versionOf(next)])
+    await expect.poll(() => state().windows, { timeout: 60_000 }).toContain('Daylens')
+    await quit()
+    await reopened()
+    await quit()
+
+    expect(spawnSync(INSTALLER!, ['/S']).status).toBe(0)
+    expect(versions()).toEqual([versionOf(INSTALLER!)])
+    served.length = 0
+    feed()
+    spawn(EXE, ['--at-login', `--remote-debugging-port=${PORT}`], { detached: true, stdio: 'ignore' }).unref()
+    await expect.poll(() => served, { timeout: 120_000 }).toContain('latest.yml')
+    await expect.poll(() => existsSync(path.join(process.env.LOCALAPPDATA!, 'daylens-v2-updater', 'pending', 'update-info.json')), { timeout: 120_000 }).toBe(true)
+    expect(state().windows).toEqual([])
+    expect(desk('update')).toBe(false)
+    await tray('Open Today')
+    await choose('Later')
+    const opened = await attach()
+    await shows(opened.getByRole('main'), ['Wrote up the menu tasting'])
+    expect(state().run).toBe(`"${EXE}" --at-login`)
     await tray('Restart to Update', info)
     await browser?.close()
     await expect.poll(versions, { timeout: 120_000 }).toEqual([versionOf(next)])

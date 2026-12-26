@@ -26,7 +26,7 @@ export function getMe(session: Session, db: Db = appDb()) {
     const t = await loadOrg(tx, session.memberId);
     const out = me(t, session);
     const access = requireAdmin(t, session);
-    const waiting = await loadWaiting(tx, access.org.id, membersInScope(t, access).map((m) => m.id));
+    const waiting = await loadWaiting(tx, access.org.id, membersInScope(t, access, undefined, true).map((m) => m.id));
     return { ...out, waitingTimesheets: waiting.reduce((a, w) => a + w.count, 0) };
   });
 }
@@ -44,7 +44,7 @@ export function getOverview(session: Session, args: OverviewArgs, now = Date.now
   return asAdmin(db, session.memberId, async (tx) => {
     const t = await loadOrg(tx, session.memberId);
     const access = requireAdmin(t, session);
-    const ids = membersInScope(t, access, args.teamId).map((m) => m.id);
+    const ids = membersInScope(t, access, args.teamId, true).map((m) => m.id);
     await loadRollups(tx, t, access.org.id, args.from, args.to, ids);
     await loadDevices(tx, t, access.org.id, now - 5 * 60_000, ids);
     await loadBlocks(tx, t, access.org.id, now - DAY_MS, now + 1, t.devices.map((d) => d.memberId));
@@ -67,7 +67,7 @@ export function getPerson(session: Session, args: Range & { memberId: string }, 
   return asAdmin(db, session.memberId, async (tx) => {
     const t = await loadOrg(tx, session.memberId);
     const access = requireAdmin(t, session);
-    const { id } = requireMemberInScope(t, access, args.memberId);
+    const { id } = requireMemberInScope(t, access, args.memberId, true);
     const tz = access.org.policy.timeZone;
     await loadRollups(tx, t, access.org.id, args.from, args.to, [id]);
     if (datesBetween(args.from, args.to).length <= 7) {
@@ -83,7 +83,7 @@ export function getCatalog(session: Session, range: Range, db: Db = appDb()) {
     const t = await loadOrg(tx, session.memberId);
     const access = requireAdmin(t, session);
     await loadAssignments(tx, t, access.org.id);
-    await loadRollups(tx, t, access.org.id, range.from, range.to, membersInScope(t, access).map((m) => m.id));
+    await loadRollups(tx, t, access.org.id, range.from, range.to, membersInScope(t, access, undefined, true).map((m) => m.id));
     return catalog(t, session, range);
   });
 }

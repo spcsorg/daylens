@@ -95,11 +95,13 @@ export function SearchOverlay({ onClose, onOpenHour, onOpenDate, chat }: { onClo
 
   useEffect(() => {
     const before = document.activeElement as HTMLElement | null
+    // A list in the title bar closes as Search opens over it, so its icon takes the focus back.
+    const icon = before?.closest('.chat-menu-at')?.querySelector<HTMLElement>('.icon-btn')
     input.current?.focus()
     void query({ q: 'search_warm' }).catch(() => {})
     return () => {
       leaveAside()
-      before?.focus()
+      ;(before?.isConnected ? before : icon)?.focus()
     }
   }, [])
   useEffect(() => {

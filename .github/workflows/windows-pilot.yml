@@ -5,6 +5,10 @@ on: workflow_dispatch
 permissions:
   contents: read
 
+concurrency:
+  group: windows-pilot-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   installer:
     if: github.ref == 'refs/heads/main'
