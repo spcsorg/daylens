@@ -1,10 +1,11 @@
 import { sql } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { AccessError } from "@/lib/data/access";
-import { approveTimesheets, getMe, getTimesheetExport, getTimesheetReview, getTimesheets, rejectTimesheet, reopenTimesheet, ValidationError } from "@/lib/data";
+import { approveTimesheets, getCatalog, getMe, getOverview, getPeople, getPerson, getTimesheetExport, getTimesheetReview, getTimesheets, rejectTimesheet, reopenTimesheet, ValidationError } from "@/lib/data";
 import { getClientSummary } from "@/lib/data/client-summary";
+import { getReports } from "@/lib/data/reports";
 import { asAdmin } from "@/lib/db/client";
-import { seededDatabase } from "./db";
+import { NOW, seededDatabase } from "./db";
 
 let env: Awaited<ReturnType<typeof seededDatabase>>;
 const member = (name: string) => env.tables.members.find((m) => m.name === name)!.id;
@@ -269,5 +270,31 @@ describe("someone who has left", () => {
     const unsent = (await getTimesheets(owner, { weekStart: WEEK }, env.db)).people.find((p) => p.status === "draft")!;
     await env.pool.query("update members set status = 'deactivated' where id = $1", [unsent.memberId]);
     expect((await getTimesheets(owner, { weekStart: WEEK }, env.db)).people.map((p) => p.memberId)).not.toContain(unsent.memberId);
+  });
+
+  it("keeps their hours in Overview, Reports and Clients, and their sent week in the count waiting", async () => {
+    const owner = as("Paul Mwangi");
+    const range = { from: WEEK, to: "2026-11-29" };
+    const read = async () => {
+      const [overview, reports, catalog, me] = [await getOverview(owner, range, NOW, env.db), await getReports(owner, { weekStart: WEEK }, env.db, NOW), await getCatalog(owner, range, env.db), await getMe(owner, env.db)];
+      return {
+        overview: { ...overview, people: 0, active: [], activeCount: 0 },
+        reports,
+        clients: catalog.clients.map((c) => [c.name, c.seconds, c.projects.map((p) => [p.name, p.seconds, p.people])]),
+        waiting: me.waitingTimesheets,
+      };
+    };
+    const before = await read();
+    const { people } = await getOverview(owner, range, NOW, env.db);
+    const gone = (await getTimesheets(owner, { weekStart: WEEK }, env.db)).people.find((p) => p.status === "submitted" && p.trackedSeconds > 0)!;
+    await env.pool.query("update members set status = 'deactivated' where id = $1", [gone.memberId]);
+
+    expect(await read()).toEqual(before);
+    expect((await getOverview(owner, range, NOW, env.db)).people).toBe(people - 1);
+    expect((await getPeople(owner, range, NOW, env.db)).map((p) => p.memberId)).not.toContain(gone.memberId);
+    expect((await getPerson(owner, { ...range, memberId: gone.memberId }, NOW, env.db)).totals.seconds).toBeCloseTo(gone.trackedSeconds, 0);
+    expect((await getCatalog(owner, range, env.db)).assignable.members.map((m) => m.id)).not.toContain(gone.memberId);
+    const later = await getReports(owner, { weekStart: "2026-12-14" }, env.db, NOW);
+    expect(later.people.map((p) => p.id)).not.toContain(gone.memberId);
   });
 });

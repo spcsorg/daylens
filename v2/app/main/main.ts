@@ -32,13 +32,13 @@ import { appData, dataDir, MOVE_FIRST, PACKAGED_HELPER, paths, selectWorkMember,
 import { pauseReminders } from './pauseReminder.ts'
 import { loadPrefs, writePrefs, type Prefs } from './prefs.ts'
 import { createTray } from './tray.ts'
-import { installUpdate, startUpdates } from './updates.ts'
+import { installUpdate, startUpdates, updatePrompt } from './updates.ts'
 import { DashboardConfigurationError } from './localDashboard.ts'
 import { enterpriseEdition, mode, openWorkEmail, workError } from './workAccount.ts'
 import { timesheetReminder } from './timesheetReminder.ts'
 import { addonOn, waylandDesktop } from './waylandWindows.ts'
 import { startWorkSync } from './workSync.ts'
-import { windowAt } from './windowAt.ts'
+import { keepAside, windowAt } from './windowAt.ts'
 import { OFFSET_ARG } from '../shared/clock.ts'
 
 // A hand-written assistant config that starts the MCP server without ELECTRON_RUN_AS_NODE lands here; it must never open the window.
@@ -48,6 +48,9 @@ if (process.argv.some((a) => a.endsWith('mcp/main.js'))) {
 }
 
 const BENCH = mode === 'bench'
+const at = windowAt(process.env.DAYLENS_WINDOW_AT)
+// No Dock icon and no menu bar of its own, so a test run never comes to the front.
+if (at && process.platform === 'darwin') app.setActivationPolicy('accessory')
 const work: ShellState['workAccount'] = mode === 'work' || mode === 'work-test' ? { member: null } : undefined
 let auth: ReturnType<typeof openWorkEmail> | undefined
 let authorizing = false
@@ -247,9 +250,13 @@ function createWindow(): BrowserWindow {
     minHeight: 560,
     show: false,
     title: 'Daylens',
-    ...windowAt(process.env.DAYLENS_WINDOW_AT),
+    ...(at !== 'hidden' && at),
     ...chrome(enterpriseEdition, prefs.onboarded),
-    webPreferences: { preload: paths.preload, contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false, additionalArguments: testOffsetMs ? [`${OFFSET_ARG}${testOffsetMs}`] : [] },
+    webPreferences: { preload: paths.preload, contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false, backgroundThrottling: !at, additionalArguments: testOffsetMs ? [`${OFFSET_ARG}${testOffsetMs}`] : [] },
+  })
+  keepAside(w, at, (where) => {
+    log(`DAYLENS_WINDOW_AT: the window opened at ${where}, not ${process.env.DAYLENS_WINDOW_AT}`)
+    app.exit(65)
   })
   w.once('ready-to-show', () => {
     if (!BENCH || process.env.DAYLENS_BENCH_SHOW === '1') w.show()
@@ -542,8 +549,7 @@ async function stopReader(): Promise<void> {
 
 const stopServices = () => Promise.all([capture.stop(), stopReader(), stopClis()])
 
-async function quit(): Promise<void> {
-  if (quitting) return
+async function prepareToQuit(): Promise<void> {
   quitting = true
   stopServer()
   clearPages()
@@ -551,6 +557,11 @@ async function quit(): Promise<void> {
   sync?.stop()
   if (app.isReady()) session.defaultSession.flushStorageData()
   await stopServices()
+}
+
+async function quit(): Promise<void> {
+  if (quitting) return
+  await prepareToQuit()
   // Everything is saved. On a busy Mac app.exit() waits, sometimes for good, for Chromium's lowest-priority startup work.
   if (process.platform === 'darwin' && !BENCH) process.kill(process.pid, 'SIGKILL')
   app.exit(0)
@@ -558,9 +569,7 @@ async function quit(): Promise<void> {
 
 async function restartToUpdate(): Promise<void> {
   if (quitting) return
-  quitting = true
-  stopServer()
-  await stopServices()
+  await prepareToQuit()
   await installUpdate(async (err) => {
     log(`update install failed ${err.message}`)
     await dialog.showMessageBox({ type: 'error', message: 'Daylens couldn’t install the update.', detail: 'Daylens reopens on this version and tries again later.' })
@@ -654,6 +663,12 @@ function startServices(member: WorkMember | null): void {
     configureHours()
   })
   capture.on('ai_unavailable', aiUnavailable)
+  capture.once('privacy_import_failed', () => {
+    void dialog.showMessageBox({ type: 'error', message: 'Recording is off.', detail: 'Daylens couldn’t read your earlier privacy settings. It will try again when you reopen it.' })
+  })
+  capture.once('history_import_failed', () => {
+    void dialog.showMessageBox({ type: 'error', message: 'Daylens couldn’t bring over your earlier history.', detail: 'Your old files are still there. Daylens will try again next time you open it.' })
+  })
   capture.on('ai_key_needed', keyNeeded)
   capture.on('helper', pushShell)
   capture.on('activity', () => reader?.postMessage({ type: 'activity' }))
@@ -694,11 +709,16 @@ function startServices(member: WorkMember | null): void {
     })
     // The tray end-to-end test opens this menu; a release build never exposes it.
     if (TEST_BUILD || !app.isPackaged) (globalThis as { daylensTray?: Tray }).daylensTray = tray
-    if (mode === 'personal') startUpdates({
-      log,
-      onReady: (version) => {
-        updateReady = version
-      },
-    })
+    if (mode === 'personal') {
+      const prompt = updatePrompt(() => void restartToUpdate())
+      startUpdates({
+        log,
+        onReady: (version) => {
+          if (quitting) return
+          updateReady = version
+          prompt(version)
+        },
+      })
+    }
   }
 }

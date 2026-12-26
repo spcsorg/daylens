@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
-import { approveTimesheets, getTimesheetReview, rejectTimesheet, ValidationError } from "@/lib/data";
+import { approveTimesheets, getAudit, getTimesheetReview, rejectTimesheet, ValidationError } from "@/lib/data";
 import { AccessError } from "@/lib/data/access";
 import { getMyRole, getMyWeek, saveMyWeek, type WeekInput } from "@/lib/data/my-week";
 import { appDb } from "@/lib/db/client";
@@ -79,6 +79,32 @@ it("drafts from synced work, preserves edits and locks a revised week after appr
   const { rows } = await pool.query("select action, actor_id from audit_log where target = $1 order by at", ["timesheet:" + id]);
   expect(rows.map((r) => r.action)).toEqual(["timesheet.saved", "timesheet.submitted", "timesheet.rejected", "timesheet.saved", "timesheet.resubmitted", "timesheet.approved"]);
   expect(rows.map((r) => r.actor_id)).toEqual([me.memberId, me.memberId, reviewer().memberId, me.memberId, me.memberId, reviewer().memberId]);
+});
+
+it("says in the audit log which hours each save changed, from and to, starting from what Daylens recorded", async () => {
+  const me = employee();
+  const weekStart = "2031-04-07";
+  const [a, b] = (await getMyWeek(me, weekStart, env.db)).projects.filter((p) => p.dates.length === 7);
+  await env.pool.query(`insert into daily_rollups (org_id, member_id, date, project_id, seconds, billable_seconds, core_seconds, idle_seconds)
+    values ($1,$2,$3,$4,10800,0,0,0)`, [project().orgId, me.memberId, weekStart, a!.id]);
+  const line = (p: typeof a, date: string, hours: number) => ({ date, projectId: p!.id, hours, description: "Stock count" });
+  let version = 0;
+  const save = async (submit: boolean, ...lines: WeekInput["lines"]) => ({ version } = await saveMyWeek(me, { weekStart, version, submit, lines }, env.db));
+  const day = "2031-04-08";
+  await save(false, line(a, weekStart, 5));
+  await save(false, line(a, weekStart, 3), line(b, day, 2.25));
+  await save(false, line(a, weekStart, 3));
+  await save(true, { ...line(a, weekStart, 3), description: "Counted the stock again" });
+
+  const view = await getAudit(as("Paul Mwangi"), { from: "2026-01-01", to: "2126-01-01", person: me.memberId }, undefined, env.db);
+  const rows = view.rows.filter((r) => r.target === "Grace Mukamana’s timesheet, week of 7 Apr").map((r) => [r.what, r.detail]).reverse();
+  const [first, second] = [a, b].map((p) => `${p!.code} ${p!.name}`);
+  expect(rows).toEqual([
+    ["Timesheet saved", `Mon 7 Apr, ${first}: 3.00 h to 5.00 h`],
+    ["Timesheet saved", `Mon 7 Apr, ${first}: 5.00 h to 3.00 h; Tue 8 Apr, ${second}: 0.00 h to 2.25 h`],
+    ["Timesheet saved", `Tue 8 Apr, ${second}: 2.25 h to 0.00 h`],
+    ["Timesheet sent", ""],
+  ]);
 });
 
 it("allows only one concurrent first save and uses the signed-in person even when another employee opens that week", async () => {

@@ -57,7 +57,7 @@ function Day({ data, first, tz, date, core, color }: { data: Person; first: stri
     <>
       <div className="stats">
         <Stat label="Worked" value={hrs(data.totals.seconds)} note={data.firstSeen && data.lastSeen ? `First seen ${clock(data.firstSeen, tz)}, last ${clock(data.lastSeen, tz)}` : undefined} />
-        <Stat label="Billable" value={Math.round(billable * 100)} unit="%" share={billable} note={`${hrs(data.totals.billableSeconds)} on billable projects`} />
+        <Stat label="Billable" value={Math.round(billable * 100)} unit="%" share={billable} note={`${hrs(data.totals.billableSeconds)} of billable work`} />
         <Stat label="Core hours" value={data.totals.coverage === null ? "—" : Math.round(data.totals.coverage * 100)} unit={data.totals.coverage === null ? undefined : "%"} share={data.totals.coverage ?? 0} note={`Idle or away ${hrs(data.totals.idleSeconds)}`} />
         <Stat label="Outside core hours" value={hrs(data.totals.outsideCoreSeconds)} note="Before or after core hours" />
       </div>

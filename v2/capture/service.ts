@@ -29,6 +29,7 @@ import { defaultDataDir, PAUSE_OWED_KEY, Store } from './store.ts'
 import { Supervisor } from './supervisor.ts'
 import { readOrderingPoint } from './ordering.ts'
 import { readV1Privacy } from './v1Privacy.ts'
+import { importHistory, restoreV1Exclusions } from './v1History.ts'
 import { Storage } from '../storage/index.ts'
 import { anthropicApi, subscriptionWriter, textWriter, unreadKeyWriter } from '../engine/backends.ts'
 import { HOUR_MODEL, HourWriting } from '../engine/hourWriter.ts'
@@ -66,11 +67,20 @@ const heartbeatS = Number(values['heartbeat-s'])
 const log = (msg: string) => process.stderr.write(`[capture] ${msg}\n`)
 const dataDir = values['data-dir'] ?? defaultDataDir()
 const v1AppData = values['v1-app-data']
+function privacyFailed(): never {
+  log('v1 privacy settings could not be restored')
+  process.exit(78)
+}
 const store = new Store(dataDir, {
   onError: (code) => log(`storage error code=${code}`),
   firstSeed: v1AppData
     ? () => {
-        const v1 = readV1Privacy(v1AppData)
+        let v1
+        try {
+          v1 = readV1Privacy(v1AppData)
+        } catch {
+          return privacyFailed()
+        }
         if (v1) log(`v1 privacy carried rules=${v1.rules.length} paused=${v1.paused ? 1 : 0} unresolved_apps=${v1.unresolved}`)
         return v1
       }
@@ -84,6 +94,20 @@ const storage = new Storage(store, dataDir, {
   onError: (code) => log(`storage error code=${code}`),
   orderingPoint: () => readOrderingPoint(values.helper!, values['helper-arg'] ?? [], log),
 })
+if (v1AppData) {
+  try {
+    restoreV1Exclusions(v1AppData, storage)
+  } catch {
+    privacyFailed()
+  }
+  try {
+    importHistory(v1AppData, storage, log)
+  } catch {
+    log('v1 history import failed')
+    if (values['init-only']) process.exit(1)
+    process.stdout.write(JSON.stringify({ op: 'history_import_failed' }) + '\n')
+  }
+}
 // Where there is no helper the app still needs a migrated store for its reader to open.
 if (values['init-only']) {
   storage.stop()

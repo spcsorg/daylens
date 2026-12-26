@@ -24,8 +24,7 @@ export function requireAdmin(t: Tables, session: Session | null): Access {
   return { org, member, teamIds };
 }
 
-/** Active members the admin may see, narrowed to one team when asked. */
-/** Active people in the admin's scope, or everyone who has been, deactivated or not, with `everyone`. */
+/** Active people in the admin's scope, narrowed to one team when asked. `everyone` adds those who have left, whose hours still count. */
 export function membersInScope(t: Tables, access: Access, teamId?: string, everyone = false): Member[] {
   if (teamId && access.teamIds && !access.teamIds.includes(teamId)) {
     throw new AccessError("That team is outside your admin scope");
@@ -47,8 +46,8 @@ export function requireAssignee(t: Tables, access: Access, who: { memberId?: str
   if (!team || (access.teamIds && !access.teamIds.includes(team.id))) throw new AccessError("That team is outside your admin scope");
 }
 
-export function requireMemberInScope(t: Tables, access: Access, memberId: string): Member {
-  const member = membersInScope(t, access).find((m) => m.id === memberId);
+export function requireMemberInScope(t: Tables, access: Access, memberId: string, everyone = false): Member {
+  const member = membersInScope(t, access, undefined, everyone).find((m) => m.id === memberId);
   if (!member) throw new AccessError("That person is outside your admin scope");
   return member;
 }

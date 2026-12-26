@@ -10,7 +10,7 @@ export function mockOdoo(login: { database: string; login: string; apiKey: strin
     url: "",
     accounts: [] as { id: number; code: string }[],
     projects: [] as { id: number; account_id: number }[],
-    employees: [] as { id: number; work_email: string }[],
+    employees: [] as { id: number; work_email: string; active?: boolean }[],
     lines: new Map<number, Line>(),
     refuse: null as null | { model: string; method: string; name: string; message: string },
     calls: [] as string[],
@@ -28,7 +28,9 @@ export function mockOdoo(login: { database: string; login: string; apiKey: strin
     if (method === "search_read") {
       const table = { "account.analytic.account": odoo.accounts, "project.project": odoo.projects, "hr.employee": odoo.employees }[model];
       if (!table) throw new Error("unknown model " + model);
-      return table.filter((row) => matches(row, args[0] as Domain)).map((row) => pick(row, fields));
+      // Odoo leaves archived records out of a search unless the context asks for them.
+      const archivedToo = (kwargs.context as { active_test?: boolean } | undefined)?.active_test === false;
+      return table.map((row) => ({ active: true, ...row })).filter((row) => (row.active || archivedToo) && matches(row, args[0] as Domain)).map((row) => pick(row, fields));
     }
     if (model === "project.project" && method === "fields_get") return { account_id: { type: "many2one" }, name: { type: "char" } };
     if (model !== "account.analytic.line") throw new Error("unknown call");

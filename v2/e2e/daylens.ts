@@ -2,7 +2,7 @@
 // DAYLENS_E2E_APP names, or from source after `npm run app:build`.
 import { _electron, expect, type ConsoleMessage, type ElectronApplication, type Locator, type Page } from '@playwright/test'
 import { rmSync } from 'node:fs'
-import { makeWorld, source, type World, type WorldOptions } from '../app/tools/world.ts'
+import { makeWorld, source, testWindow, type World, type WorldOptions } from '../app/tools/world.ts'
 import fixtures from './fixtures.json' with { type: 'json' }
 
 export interface Daylens {
@@ -36,7 +36,7 @@ export async function open(world: World, args?: string[]): Promise<Daylens> {
   let app: ElectronApplication | undefined
   try {
     // Without chromiumSandbox Playwright adds --no-sandbox on Linux.
-    app = await _electron.launch({ ...(packaged ? { executablePath: packaged, args } : { args: args ?? source().args }), env: world.env as Record<string, string>, timezoneId: world.env.TZ, locale: fixtures.locale, chromiumSandbox: true })
+    app = await _electron.launch({ ...(packaged ? { executablePath: packaged, args } : { args: args ?? source().args }), env: { ...world.env, ...testWindow() } as Record<string, string>, timezoneId: world.env.TZ, locale: fixtures.locale, chromiumSandbox: true })
     const errors: string[] = []
     // What came before the window was ready is only in its buffer, and until the buffer is read an error can arrive both ways.
     let seen: Set<string> | undefined = new Set()
@@ -48,6 +48,8 @@ export async function open(world: World, args?: string[]): Promise<Daylens> {
     app.context().on('console', (m) => void (isError(m) && note(`${m.timestamp()} ${logged(m)}`, logged(m))))
     app.context().on('weberror', (e) => note(`${e.error().stack}`, uncaught(e.error())))
     const window = await app.firstWindow()
+    // The desktop in front can have changed while the app was starting.
+    testWindow()
     for (const m of await window.consoleMessages()) if (isError(m)) note(`${m.timestamp()} ${logged(m)}`, logged(m))
     for (const e of await window.pageErrors()) note(`${e.stack}`, uncaught(e))
     seen = undefined
