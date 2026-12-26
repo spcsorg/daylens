@@ -97,7 +97,9 @@ const OFFLINE_CODES = new Set(['ENOTFOUND', 'EAI_AGAIN', 'ENETUNREACH', 'ENETDOW
 export function offline(e: unknown): boolean {
   for (let c = e; c instanceof Error; c = c.cause) {
     if (c instanceof AggregateError) return c.errors.length > 0 && c.errors.every(offline)
-    if (OFFLINE_CODES.has((c as NodeJS.ErrnoException).code ?? '')) return true
+    const { code = '', syscall } = c as NodeJS.ErrnoException
+    // Windows with no network fails a lookup with WSANO_DATA, which Node reports as ENOENT, the code of a missing file.
+    if (OFFLINE_CODES.has(code) || (code === 'ENOENT' && syscall === 'getaddrinfo')) return true
   }
   return false
 }
