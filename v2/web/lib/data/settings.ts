@@ -59,10 +59,11 @@ function checkPolicy(input: Policy & { retention?: Partial<Retention> }): Policy
 async function rebuildOrgRollups(tx: Tx, t: Tables, org: Org) {
   // Billing may have changed while the policy edit waited for its org lock.
   const projects = await tx.select({ id: s.projects.id, billable: s.projects.billable }).from(s.projects).where(eq(s.projects.orgId, org.id));
+  const clients = new Map((await tx.select({ id: s.clients.id, billable: s.clients.billable }).from(s.clients).where(eq(s.clients.orgId, org.id))).map((c) => [c.id, c.billable]));
   for (const m of t.members.filter((x) => x.orgId === org.id)) {
     const own = emptyTables();
     await loadBlocks(tx, own, org.id, 0, Date.UTC(9999, 0, 1), [m.id]);
-    const rebuilt = rebuildRollups(own.blocks, projects, org, m.id);
+    const rebuilt = rebuildRollups(own.blocks.map((b) => ({ ...b, clientBillable: b.clientId ? clients.get(b.clientId) : undefined })), projects, org, m.id);
     if (!rebuilt) continue;
     await tx.delete(s.dailyRollups).where(and(eq(s.dailyRollups.orgId, org.id), eq(s.dailyRollups.memberId, m.id), gte(s.dailyRollups.date, rebuilt.from), lte(s.dailyRollups.date, rebuilt.to)));
     for (let i = 0; i < rebuilt.rows.length; i += 1000) await tx.insert(s.dailyRollups).values(rebuilt.rows.slice(i, i + 1000));

@@ -198,7 +198,7 @@ export function people(t: Tables, session: Session | null, args: PeopleArgs, now
         title: m.title,
         teams: teams.get(m.id) ?? [],
         seconds,
-        billableShare: withProject > 0 ? sum(own, (r) => r.billableSeconds) / withProject : null,
+        billableShare: seconds > 0 ? sum(own, (r) => r.billableSeconds) / seconds : null,
         coverage: expected > 0 ? Math.min(1, core / expected) : null,
         idleSeconds: sum(own, (r) => r.idleSeconds),
         outsideCoreSeconds: seconds - core,
