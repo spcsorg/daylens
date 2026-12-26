@@ -19,7 +19,8 @@ export function publicDsn(value?: string): string | undefined {
   if (typeof value === 'string' && /^https:\/\/[a-f0-9]{32}@o\d+\.ingest(?:\.(?:us|de))?\.sentry\.io\/\d+$/.test(value)) return value
 }
 
-// `sending` runs just before a report leaves, so what counts crashes counts the ones reported.
+// `sending` runs just before a report leaves, so what counts crashes counts the ones reported. Each report resolves to
+// whether it arrived.
 export function crashReporter(value?: string, version?: string, os?: string, sending?: (failure: Failure) => void) {
   const dsn = publicDsn(value)
   if (!dsn) return
@@ -28,10 +29,10 @@ export function crashReporter(value?: string, version?: string, os?: string, sen
   const last = new Map<Failure, number>()
   let pausedUntil = 0
 
-  return async (failure: Failure, reason?: string): Promise<void> => {
+  return async (failure: Failure, reason?: string): Promise<boolean> => {
     const now = Date.now()
-    if (!failures.includes(failure) || now < pausedUntil || now - (last.get(failure) ?? -Infinity) < 60_000) return
-    if (reason !== undefined && !reasons.includes(reason)) return
+    if (!failures.includes(failure) || now < pausedUntil || now - (last.get(failure) ?? -Infinity) < 60_000) return false
+    if (reason !== undefined && !reasons.includes(reason)) return false
     last.set(failure, now)
     sending?.(failure)
     try {
@@ -51,8 +52,10 @@ export function crashReporter(value?: string, version?: string, os?: string, sen
         signal: AbortSignal.timeout(failure.startsWith('Next') ? 1_500 : 8_000), keepalive: true,
       })
       if (response.status === 429) pausedUntil = Date.now() + (Number(response.headers.get('Retry-After')) || 60) * 1000
+      return response.ok
     } catch {
       // Reporting must never cause another exception.
+      return false
     }
   }
 }

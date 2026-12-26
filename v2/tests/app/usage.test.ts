@@ -151,12 +151,41 @@ test('a restart on the same day does not report the same failure again', async (
   assert.equal(again.sent.filter((s) => s.url.includes('sentry')).length, 1)
 })
 
+test('a failure whose report did not arrive is tried again after a restart', async (t) => {
+  const first = start(t)
+  first.usage.share(true)
+  await first.settle()
+  first.net.up = false
+  await first.usage.report('MainException')
+  first.net.up = true
+  await first.usage.report('MainException')
+  assert.equal(first.sent.filter((s) => s.url.includes('sentry')).length, 0)
+  const again = start(t, { prefs: first.prefs() })
+  await again.usage.report('MainException')
+  assert.equal(again.sent.filter((s) => s.url.includes('sentry')).length, 1)
+})
+
+test('two failures at once are both remembered', async (t) => {
+  const d = start(t)
+  d.usage.share(true)
+  await Promise.all([d.usage.report('CaptureExit', 'crashed'), d.usage.report('ReaderExit', 'crashed')])
+  assert.deepEqual(d.prefs().usage!.failed!.keys.sort(), ['CaptureExit,crashed', 'ReaderExit,crashed'])
+})
+
+test('a settings file damaged by hand does not stop a report', async (t) => {
+  const failed = { day: new Date().toLocaleDateString('en-CA') }
+  const d = start(t, { prefs: { onboarded: true, sharing: true, usage: { version: '2.0.0-beta.3', done: [], waiting: [], failed } } as unknown as Partial<Prefs> })
+  await d.usage.report('CaptureExit', 'crashed')
+  assert.equal(d.sent.filter((s) => s.url.includes('sentry')).length, 1)
+})
+
 test('an AI that is signed out or not installed is not reported', async (t) => {
   const d = start(t)
   d.usage.share(true)
   await d.usage.report('AiFailed', 'signed_out')
   await d.usage.report('AiFailed', 'not_installed')
   await d.settle()
+  assert.equal(d.prefs().usage!.failed, undefined)
   assert.deepEqual(d.names(), ['installed'])
   assert.equal(d.sent.length, 1)
 })

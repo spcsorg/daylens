@@ -17,7 +17,7 @@ export interface UsageLog {
   day?: string
   done: Milestone[]
   waiting: Waiting[]
-  // What failed on `day` and was reported, kept so a restart doesn't report it again.
+  // The failures whose reports arrived on `day`, kept so a restart doesn't report them again.
   failed?: { day: string; keys: string[] }
 }
 export interface UsageDestination {
@@ -41,6 +41,7 @@ export function shareUsage(o: {
   let reporter: ReturnType<typeof crashReporter>
   let sending = false
   let nextTick = 0
+  const tried = new Set<string>()
 
   const on = () => o.prefs().sharing === true
   const to = () => (destination ??= o.destination() ?? {})
@@ -125,14 +126,17 @@ export function shareUsage(o: {
       if (!usage || !on()) return
       const day = new Date().toLocaleDateString('en-CA')
       const key = [failure, reason].join()
-      const keys = usage.failed?.day === day ? usage.failed.keys : []
-      if (keys.includes(key)) return
-      change({ failed: { day, keys: [...keys, key] } })
+      const arrived = () => {
+        const { failed } = o.prefs().usage!
+        return failed?.day === day ? failed.keys ?? [] : []
+      }
+      if (tried.has(day + key) || arrived().includes(key)) return
+      tried.add(day + key)
       reporter ??= crashReporter(to().sentryDsn, o.version, o.os, (sent) => {
         if (CRASHES.includes(sent)) void send('crashed')
         if (sent === 'UpdateFailed') void send('update_failed')
       })
-      await reporter?.(failure, reason)
+      if (await reporter?.(failure, reason) && on()) change({ failed: { day, keys: [...arrived(), key] } })
     },
   }
 }

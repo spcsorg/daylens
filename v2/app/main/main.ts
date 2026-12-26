@@ -12,7 +12,7 @@ import { setTimeout as wait } from 'node:timers/promises'
 import { registerMacBrowserHosts } from '../../capture/browserHosts.ts'
 import { resumeClis, stopClis } from '../../retrieval/cliProcess.ts'
 import { enterprise } from '../package/windowsEnterprise.ts'
-import { crashReporter } from '../shared/crashReports.ts'
+import { crashReporter, type Failure } from '../shared/crashReports.ts'
 import type { WorkAction, WorkMember } from '../shared/onboarding.ts'
 import type { AssistantRequest } from '../shared/assistants.ts'
 import type { TimesheetDue } from '../shared/desktopSync.ts'
@@ -619,7 +619,7 @@ async function restartToUpdate(): Promise<void> {
   })
 }
 
-function watchFailures(report: ReturnType<typeof crashReporter>) {
+function watchFailures(report?: (failure: Failure, reason?: string) => Promise<unknown>) {
   if (!report) return
   // This monitor leaves Node's normal exception handling intact. A dying process may not finish its request.
   process.on('uncaughtExceptionMonitor', () => { void report('MainException') })
