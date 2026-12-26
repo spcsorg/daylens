@@ -19,7 +19,7 @@ Object.defineProperty(process, 'resourcesPath', { value: '/nowhere/Daylens.app/C
 
 const LIST = 'open x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility'
 const RESET = 'tccutil reset Accessibility com.daylens.desktop.capture'
-const COPY = 'copy /nowhere/Daylens.app/Contents/Helpers/Daylens.app'
+const COPY = `copy ${path.normalize('/nowhere/Daylens.app/Contents/Helpers/Daylens.app')}`
 const CHECK = 'daylens-capture-macos --check-access'
 let access: string | null = 'denied'
 let resets = true
