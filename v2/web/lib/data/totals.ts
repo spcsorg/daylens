@@ -5,8 +5,12 @@ import { emptyTables, loadBlocks } from "../db/store";
 import type { Org } from "../domain/model";
 import { rebuildRollups } from "../domain/rollup";
 import { localDate, monthsBefore } from "../domain/time";
+import { hrs } from "../format";
 
-/** Rebuilds every member's rollups from their blocks under the org's policy, so core-hours coverage and local days follow it. Days past the activity limit are db:prune's to delete, so they stay as they are. */
+/**
+ * Rebuilds every member's rollups from their blocks under the org's policy, so core-hours coverage and local days follow it. Days past the
+ * activity limit are db:prune's to delete, so they stay as they are.
+ */
 export async function rebuildOrgRollups(tx: Tx, org: Org, memberIds: string[]) {
   // Billing may have changed while the caller waited for its org lock.
   const projects = await tx.select({ id: s.projects.id, billable: s.projects.billable }).from(s.projects).where(eq(s.projects.orgId, org.id));
@@ -23,7 +27,7 @@ export async function rebuildOrgRollups(tx: Tx, org: Org, memberIds: string[]) {
   }
 }
 
-export type Rebuilt = { org: string; hours: number; billableBefore: number; billableAfter: number; changed: number } | { org: string; skipped: string };
+export type Rebuilt = { org: string; seconds: number; billableBefore: number; billableAfter: number; changed: number } | { org: string; skipped: string };
 class Undo extends Error {}
 
 /**
@@ -45,14 +49,14 @@ export async function rebuildTotals(db: Db, { apply = false, report }: { apply?:
       const after = await totals();
       const differ = (...fields: ("seconds" | "coreSeconds" | "idleSeconds" | "billableSeconds")[]) => [...new Set([...before.keys(), ...after.keys()])]
         .filter((key) => fields.some((f) => Math.abs((before.get(key)?.[f] ?? 0) - (after.get(key)?.[f] ?? 0)) >= 1)).length;
-      const hours = (rows: typeof before, field: "seconds" | "billableSeconds") => [...rows.values()].reduce((sum, r) => sum + r[field], 0) / 3600;
+      const total = (rows: typeof before, field: "seconds" | "billableSeconds") => [...rows.values()].reduce((sum, r) => sum + r[field], 0);
       const moved = differ("seconds", "coreSeconds", "idleSeconds");
       result = moved ? { org: name, skipped: `It would change recorded hours on ${moved} daily ${moved === 1 ? "total" : "totals"}.` }
-        : { org: name, hours: hours(after, "seconds"), billableBefore: hours(before, "billableSeconds"), billableAfter: hours(after, "billableSeconds"), changed: differ("billableSeconds") };
+        : { org: name, seconds: total(after, "seconds"), billableBefore: total(before, "billableSeconds"), billableAfter: total(after, "billableSeconds"), changed: differ("billableSeconds") };
       if (moved || !apply) throw new Undo();
       if (!("skipped" in result) && result.changed) {
         await tx.execute(sql`insert into audit_log (org_id, action, target, detail) values (${id}, 'org.totals_rebuilt', ${`org:${id}`},
-          ${`billable time ${result.billableBefore.toFixed(2)} h to ${result.billableAfter.toFixed(2)} h, on ${result.changed} daily totals`})`);
+          ${`billable time ${hrs(result.billableBefore)} to ${hrs(result.billableAfter)}, on ${result.changed} daily totals`})`);
       }
     }).catch((e) => {
       if (!(e instanceof Undo)) throw e;
