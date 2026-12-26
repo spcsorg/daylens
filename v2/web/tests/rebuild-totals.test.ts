@@ -4,7 +4,7 @@ import { promisify } from "node:util";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { rebuildTotals } from "@/lib/data/totals";
 import { appDb } from "@/lib/db/client";
-import { dayStart } from "@/lib/domain/time";
+import { dayStart, localDate, monthsBefore } from "@/lib/domain/time";
 import { desktopSync } from "@/lib/desktop-sync";
 import { seededDatabase } from "./db";
 
@@ -49,6 +49,10 @@ it("brings the billable time of older days in line and changes no recorded hour"
   expect(await script(["--apply"])).toMatchObject({ code: 0, stdout: expect.stringContaining("Rebuilt.") });
   expect(await day()).toEqual([{ seconds: 3600, billable: 3600 }]);
   expect(await recorded()).toEqual(before);
+  await rebuildTotals(env.db, { apply: true });
+  expect((await env.pool.query("select actor_id, detail from audit_log where action = 'org.totals_rebuilt'")).rows).toEqual([
+    { actor_id: null, detail: expect.stringMatching(/^billable time \d+\.\d\d h to \d+\.\d\d h, on 1 daily totals$/) },
+  ]);
   expect((await rebuildTotals(env.db)).map((r) => "changed" in r && r.changed)).toEqual(env.tables.orgs.map(() => 0));
 }, 60_000);
 
@@ -58,4 +62,21 @@ it("leaves a firm alone when rebuilding would change its recorded hours", async 
   expect((await rebuildTotals(env.db, { apply: true })).find((r) => r.org === org().name)).toEqual({ org: org().name, skipped: "It would change recorded hours on 1 daily total." });
   expect(await recorded()).toEqual(before);
   expect(await day()).toEqual([{ seconds: 5400, billable: 0 }]);
+});
+
+it("leaves a firm alone when rebuilding would change its core or idle time", async () => {
+  await env.pool.query("update daily_rollups set seconds = 3600, core_seconds = core_seconds + 60 where member_id = $1 and date = $2", [grace(), DATE]);
+  expect((await rebuildTotals(env.db, { apply: true })).find((r) => r.org === org().name)).toMatchObject({ skipped: expect.any(String) });
+  await env.pool.query("update daily_rollups set core_seconds = core_seconds - 60 where member_id = $1 and date = $2", [grace(), DATE]);
+});
+
+it("doesn't bring back a cleaned-up day from work that ran past midnight into the first day kept", async () => {
+  const { timeZone } = org().policy;
+  const kept = monthsBefore(localDate(Date.now(), timeZone), org().retention.activityMonths);
+  const midnight = dayStart(kept, timeZone);
+  await env.pool.query(`insert into blocks (id, org_id, member_id, device_id, start, "end", kind, label, revision)
+    select 'past-midnight', $1, $2, device_id, $3, $4, 'work', 'Private sample', 1 from blocks where member_id = $2 limit 1`, [org().id, grace(), new Date(midnight - 1_800_000), new Date(midnight + 1_800_000)]);
+  await env.pool.query("insert into daily_rollups (org_id, member_id, date, seconds, billable_seconds, core_seconds, idle_seconds) values ($1, $2, $3, 1800, 0, 0, 0)", [org().id, grace(), kept]);
+  expect((await rebuildTotals(env.db, { apply: true })).find((r) => r.org === org().name)).toHaveProperty("changed");
+  expect((await env.pool.query("select count(*)::int as n from daily_rollups where member_id = $1 and date < $2", [grace(), kept])).rows).toEqual([{ n: 0 }]);
 });
