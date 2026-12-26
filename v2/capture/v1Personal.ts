@@ -3,6 +3,7 @@ import { constants, copyFileSync, lstatSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import type { Storage } from '../storage/index.ts'
 import { mask } from '../retrieval/sessionLog.ts'
+import { DEFAULT_EXCLUSIONS } from './defaults.ts'
 
 type Row = Record<string, unknown>
 type Note = {
@@ -14,26 +15,40 @@ type Note = {
   apps?: string[]
   generated?: boolean
   chat?: number
+  redacted?: boolean
 }
 
 const text = (s: unknown) => (typeof s === 'string' ? s : '')
 const lines = (...parts: unknown[]) => parts.filter(Boolean).join('\n')
-const time = (n: unknown) => {
-  if (typeof n !== 'number' || !Number.isSafeInteger(n) || !Number.isFinite(new Date(n).getTime())) throw new Error('invalid personal record date')
-  return n
+const time = (n: unknown) => (typeof n === 'number' && Number.isSafeInteger(n) ? new Date(n).getTime() : NaN)
+function json(s: unknown): unknown {
+  try {
+    return JSON.parse(text(s))
+  } catch (error) {
+    if (error instanceof SyntaxError) return undefined
+    throw error
+  }
 }
-function strings(s: unknown): string[] {
-  const xs: unknown = JSON.parse(text(s) || '[]')
-  if (!Array.isArray(xs) || xs.some(x => typeof x !== 'string')) throw new Error('invalid app list')
-  return xs
+function strings(s: unknown): string[] | undefined {
+  const xs = s == null ? [] : json(s)
+  if (Array.isArray(xs) && xs.every(x => typeof x === 'string' && x.trim())) return xs
 }
 
-function fact(value: unknown): string {
-  if (Array.isArray(value)) return value.map(fact).join(', ')
+function fact(value: unknown, state: { redacted: boolean }, depth = 0): string {
+  if (depth > 64) {
+    state.redacted = true
+    return '[redacted]'
+  }
+  if (Array.isArray(value)) return value.map(v => fact(v, state, depth + 1)).join(', ')
   if (value && typeof value === 'object') {
     return Object.entries(value)
-      .filter(([key]) => !/password|secret|token|api.?key|credential|authorization/i.test(key))
-      .map(([k, v]) => k.replaceAll('_', ' ') + ': ' + fact(v))
+      .map(([k, v]) => {
+        if (/password|secret|token|api.?key|credential|authorization/i.test(k)) {
+          state.redacted = true
+          return '[redacted]'
+        }
+        return k.replaceAll('_', ' ') + ': ' + fact(v, state, depth + 1)
+      })
       .join('\n')
   }
   return String(value ?? '')
@@ -43,10 +58,12 @@ function period(key: string, at: number) {
   const date = key.match(/\b\d{4}-\d\d-\d\d\b/)?.[0]
   if (!date) return { at }
   const start = new Date(date + 'T00:00:00')
+  if (start.getDate() !== Number(date.slice(-2))) return { at: NaN }
   return { at: time(start.getTime()), end: start.setDate(start.getDate() + (key.startsWith('week:') ? 7 : 1)) }
 }
 
 function snapshotText(folder: string, staging: string, file: string, name: string) {
+  if (file.includes('\0')) return null
   const dir = path.dirname(file)
   if (dir !== folder && !['artifacts', 'generated-reports'].some(child => dir === path.join(folder, child))) return null
   if (dir === folder && name !== 'config.json') return null
@@ -59,15 +76,32 @@ function snapshotText(folder: string, staging: string, file: string, name: strin
   const after = lstatSync(file)
   if (before.ino !== after.ino || before.ctimeMs !== after.ctimeMs || before.size !== lstatSync(dest).size || !lstatSync(dir).isDirectory())
     throw new Error('personal record changed')
-  return new TextDecoder('utf-8', { fatal: true }).decode(readFileSync(dest))
+  const bytes = readFileSync(dest)
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes)
+  } catch (error) {
+    if (name !== 'config.json' && error instanceof TypeError) return null
+    throw error
+  }
 }
 
-export function importPersonal(src: Database.Database, storage: Storage, folder: string, staging: string, hidden: ReturnType<typeof import('./v1Hidden.ts').hiddenEvidence>) {
+export function importPersonal(
+  src: Database.Database,
+  storage: Storage,
+  folder: string,
+  staging: string,
+  hidden: ReturnType<typeof import('./v1Hidden.ts').hiddenEvidence>,
+) {
   const { db, rules } = storage
   if (storage.store.meta('v1_personal_imported')) return []
   const tables = new Set(src.prepare("SELECT name FROM sqlite_master WHERE type='table'").pluck().all() as string[])
   const counts = new Map<string, number>()
   const kept = new Map<string, number>()
+  const redactions = new Map<string, number>()
+  let invalidMetadata = 0
+  function redacted(table: string) {
+    redactions.set(table, (redactions.get(table) ?? 0) + 1)
+  }
   function count(table: string) {
     if (!tables.has(table)) return 0
     if (!counts.has(table))
@@ -88,29 +122,51 @@ export function importPersonal(src: Database.Database, storage: Storage, folder:
   }
 
   const names = new Map<string, string>()
-  for (const row of src.prepare('SELECT DISTINCT bundle_id, app_name FROM app_sessions').iterate() as Iterable<Row>)
-    names.set(text(row.bundle_id), text(row.app_name))
+  const idsByName = new Map<string, string[]>()
+  for (const row of src.prepare('SELECT DISTINCT bundle_id, app_name FROM app_sessions').iterate() as Iterable<Row>) {
+    const id = text(row.bundle_id)
+    const name = text(row.app_name)
+    names.set(id, name)
+    const key = name.trim().toLowerCase()
+    if (!key) continue
+    if (!idsByName.has(key)) idsByName.set(key, [])
+    idsByName.get(key)!.push(id)
+  }
   const banned = new Set<string>()
+  const appLabels = new Set<string>()
+  const vaultNames = new Set(DEFAULT_EXCLUSIONS.map(r => r.label.toLowerCase()))
+  const ban = (value: string) => {
+    const term = value.toLowerCase()
+    if (term && !vaultNames.has(term)) banned.add(term)
+  }
   for (const rule of storage.store.exclusions()) {
-    banned.add(rule.value.toLowerCase())
-    if (rule.label) banned.add(rule.label.toLowerCase())
+    ban(rule.value)
+    if (rule.label) {
+      ban(rule.label)
+      appLabels.add(rule.label.toLowerCase())
+    }
   }
   for (const [id, name] of names) {
     if (rules.privacy.excludes(id, id, null, name)) {
-      banned.add(id.toLowerCase())
-      if (name) banned.add(name.toLowerCase())
+      ban(id)
+      ban(name)
+      if (name) appLabels.add(name.toLowerCase())
     }
   }
   const visible = (at: number, end: number, apps: string[], words: string) => {
-    if (hidden.hidden(at, end, null, null, null) || apps.some(id => hidden.hidden(at, end, id, names.get(id) ?? null, null, id))) return false
+    if (!Number.isFinite(at) || !Number.isFinite(end) || end <= at) return false
+    if (hidden.hidden(at, end, null, null, null)) return false
     if (!rules.accepts(at, null, null) || !rules.mayCover(null, null, at, end - 1)) return false
     for (const app of apps) {
-      if (rules.privacy.excludes(app, app, null, names.get(app)) || !rules.mayCover(app, null, at, end - 1)) return false
+      const key = app.trim().toLowerCase()
+      if (hidden.hidden(at, end, app, names.get(app) || app, null, app) || idsByName.get(key)?.some(id => hidden.hidden(at, end, id, app, null))) return false
+      if (appLabels.has(key) || rules.privacy.excludes(app, app, null, names.get(app)) || !rules.mayCover(app, null, at, end - 1)) return false
     }
     const lower = words.toLowerCase()
     for (const term of banned) if (term && lower.includes(term)) return false
     for (const p of rules.exclusionPeriods) {
-      if (p.from < end && p.to > at && (lower.includes(p.rule.value.toLowerCase()) || apps.some(app => p.privacy.excludes(app, app, null, names.get(app)))))
+      const term = p.rule.value.toLowerCase()
+      if (p.from < end && p.to > at && ((!vaultNames.has(term) && lower.includes(term)) || apps.some(app => p.privacy.excludes(app, app, null, names.get(app)))))
         return false
     }
     for (const t of rules.tombstones) {
@@ -125,17 +181,22 @@ export function importPersonal(src: Database.Database, storage: Storage, folder:
   let inserted = 0
   function save(table: string, note: Note) {
     const { kind, at, title, body = '', apps = [], generated = false } = note
-    const end = Math.max(time(at) + 1, time(note.end ?? at))
+    if (note.end != null && note.end < at) return false
+    const end = Math.max(at + 1, note.end ?? at)
     if ((generated || table === 'timeline_blocks') && hidden.overlaps(at, end)) return false
-    if (!(title || body) || !visible(at, end, apps, lines(title, body, ...apps))) return false
-    put.run(kind, mask(title), mask(body), at, end, Number(generated), JSON.stringify(apps.map(mask)), note.chat ?? null)
+    if (!(title || body) || !visible(at, end, apps, lines(title, body, apps.join('\n')))) return false
+    const cleanTitle = mask(title)
+    const cleanBody = mask(body)
+    const cleanApps = apps.map(mask)
+    if (note.redacted || cleanTitle !== title || cleanBody !== body || cleanApps.some((app, i) => app !== apps[i])) redacted(table)
+    put.run(kind, cleanTitle, cleanBody, at, end, Number(generated), JSON.stringify(cleanApps), note.chat ?? null)
     credit(table)
     inserted++
     return true
   }
 
   const config: Row = JSON.parse((snapshotText(folder, staging, path.join(folder, 'config.json'), 'config.json') ?? '{}').replace(/^\uFEFF/, ''))
-  const profile = lines(text(config.userName), ...(Array.isArray(config.userGoals) ? config.userGoals.map(text) : []), text(config.openrouterModel))
+  const profile = lines(text(config.userName), Array.isArray(config.userGoals) && config.userGoals.map(text).join('\n'), text(config.openrouterModel))
   if (profile) {
     counts.set('profile', 1)
     save('profile', {
@@ -148,6 +209,7 @@ export function importPersonal(src: Database.Database, storage: Storage, folder:
   const focus = new Set<number>()
   for (const r of rows('focus_sessions')) {
     const apps = strings(r.planned_apps)
+    if (!apps) continue
     const at = time(r.start_time)
     const body = lines(r.target_minutes ? String(r.target_minutes) + ' min' : '', apps.join(', '), text(r.reflection_note))
     if (save('focus_sessions', { kind: 'Focus', title: text(r.label) || 'Focus', body, apps, at, end: time(r.end_time ?? at) })) focus.add(Number(r.id))
@@ -235,12 +297,12 @@ export function importPersonal(src: Database.Database, storage: Storage, folder:
       })
     }
   }
-  const workSites = new Map<string, Set<string>>()
+  const workSites = new Map<string, Set<unknown>>()
   if (count('work_session_segments') && tables.has('activity_segments')) {
     const sites = src.prepare(
       'SELECT w.work_session_id, s.domain FROM work_session_segments w JOIN activity_segments s ON s.id=w.segment_id WHERE s.domain IS NOT NULL',
     )
-    for (const { work_session_id, domain } of sites.iterate() as Iterable<{ work_session_id: string; domain: string }>) {
+    for (const { work_session_id, domain } of sites.iterate() as Iterable<{ work_session_id: string; domain: unknown }>) {
       if (!workSites.has(work_session_id)) workSites.set(work_session_id, new Set())
       workSites.get(work_session_id)!.add(domain)
     }
@@ -248,12 +310,15 @@ export function importPersonal(src: Database.Database, storage: Storage, folder:
   for (const r of rows('work_sessions')) {
     const title = assignment(r)
     if (!title) continue
-    const apps = [...new Set([text(r.primary_bundle_id), ...strings(r.app_bundle_ids_json)].filter(Boolean))]
+    const bundles = strings(r.app_bundle_ids_json)
+    const sites = [...(workSites.get(text(r.id)) ?? [])]
+    if (!bundles || !sites.every(site => typeof site === 'string')) continue
+    const apps = [...new Set([text(r.primary_bundle_id), ...bundles].filter(Boolean))]
     save('work_sessions', {
       kind: 'Assigned work',
       title,
       body: lines(text(r.title), apps.join(', ')),
-      apps: [...apps, ...(workSites.get(text(r.id)) ?? [])],
+      apps: [...apps, ...sites],
       at: time(r.started_at),
       end: time(r.ended_at),
     })
@@ -263,13 +328,14 @@ export function importPersonal(src: Database.Database, storage: Storage, folder:
       "SELECT a.client_id, a.project_id, s.started_at, s.ended_at, s.primary_bundle_id, s.domain FROM segment_attributions a JOIN activity_segments s ON s.id=a.segment_id WHERE a.decision_source='user' AND a.rank=1",
     )
     for (const r of segments.iterate() as Iterable<Row>) {
+      if (r.domain != null && typeof r.domain !== 'string') continue
       const title = assignment(r)
       if (title)
         save('segment_attributions', {
           kind: 'Assignment',
           title,
           body: lines(r.primary_bundle_id, r.domain),
-          apps: [text(r.primary_bundle_id)],
+          apps: [text(r.primary_bundle_id), text(r.domain)].filter(Boolean),
           at: time(r.started_at),
           end: time(r.ended_at),
         })
@@ -282,6 +348,8 @@ export function importPersonal(src: Database.Database, storage: Storage, folder:
   for (const r of rows('ai_messages', ' ORDER BY created_at,id')) {
     if (r.thread_id != null && tables.has('ai_threads') && !threads.has(Number(r.thread_id))) continue
     if (r.role !== 'user' && r.role !== 'assistant') continue
+    if (!text(r.content) || !Number.isFinite(time(r.created_at))) continue
+    if (r.rating != null && r.rating !== 'up' && r.rating !== 'down') continue
     const id = r.thread_id == null ? 'old:' + r.conversation_id : String(r.thread_id)
     if (!conversations.has(id)) conversations.set(id, [])
     conversations.get(id)!.push(r)
@@ -295,7 +363,9 @@ export function importPersonal(src: Database.Database, storage: Storage, folder:
   for (const [id, messages] of conversations) {
     const thread = threads.get(Number(id))
     const title = text(thread?.title) || 'Daylens 1'
-    const instructions = text(JSON.parse(text(thread?.metadata_json) || '{}')?.settings?.instructions)
+    const metadata = json(thread?.metadata_json ?? '{}')
+    if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata)) invalidMetadata++
+    const instructions = text((metadata as { settings?: Row } | null)?.settings?.instructions)
     const at = time(thread?.created_at ?? messages[0]?.created_at)
     const shown = messages.filter(m => visible(time(m.created_at), time(m.created_at) + 1, [], lines(title, text(m.content))))
     if (!shown.length && messages.length) continue
@@ -303,29 +373,35 @@ export function importPersonal(src: Database.Database, storage: Storage, folder:
     if (thread?.archived) {
       const body = lines(
         instructions && 'Instructions: ' + instructions,
-        ...shown.map(
-          m =>
-            new Date(time(m.created_at)).toISOString() +
-            ' · ' +
-            (m.role === 'user' ? 'You' : 'Daylens') +
-            (m.rating ? ' · ' + m.rating : '') +
-            '\n' +
-            text(m.content),
-        ),
+        shown
+          .map(
+            m =>
+              new Date(time(m.created_at)).toISOString() +
+              ' · ' +
+              (m.role === 'user' ? 'You' : 'Daylens') +
+              (m.rating ? ' · ' + m.rating : '') +
+              '\n' +
+              text(m.content),
+          )
+          .join('\n'),
       )
       if (!save('ai_threads', { kind: 'Archived chat', title, body, at, end: time(shown.at(-1)?.created_at ?? at) + 1 })) continue
     } else {
-      const chat = Number(create.run(mask(title)).lastInsertRowid)
+      const cleanTitle = mask(title)
+      const cleanInstructions = mask(instructions)
+      if (cleanTitle !== title || cleanInstructions !== instructions) redacted('ai_threads')
+      const chat = Number(create.run(cleanTitle).lastInsertRowid)
       if (thread) {
         linked.set(Number(id), chat)
         credit('ai_threads')
       }
       if (instructions) {
-        message.run(chat, '', mask(instructions), at, 'instructions', null)
+        message.run(chat, '', cleanInstructions, at, 'instructions', null)
         inserted++
       }
       for (const m of shown) {
         const content = mask(text(m.content))
+        if (content !== m.content) redacted('ai_messages')
         message.run(chat, m.role === 'user' ? content : '', m.role === 'assistant' ? content : null, time(m.created_at), m.role, m.rating ?? null)
         inserted++
       }
@@ -340,7 +416,8 @@ export function importPersonal(src: Database.Database, storage: Storage, folder:
     if (r.message_id != null && !admitted.has(Number(r.message_id))) continue
     let content = text(r.inline_content)
     if (!content && r.file_path) {
-      const file = snapshotText(folder, staging, text(r.file_path), 'result-' + time(r.id))
+      if (!Number.isSafeInteger(r.id)) continue
+      const file = snapshotText(folder, staging, text(r.file_path), 'result-' + r.id)
       if (file == null) continue
       content = file
     }
@@ -380,10 +457,14 @@ export function importPersonal(src: Database.Database, storage: Storage, folder:
   }
   for (const r of rows('user_memory_facts')) {
     if (r.fact_key === 'memory_backfilled_at') continue
+    const value = json(r.fact_value_json)
+    if (value === undefined) continue
+    const state = { redacted: false }
     save('user_memory_facts', {
       kind: 'Memory',
       title: text(r.subject),
-      body: fact(JSON.parse(text(r.fact_value_json) || '{}')),
+      body: fact(value, state),
+      redacted: state.redacted,
       at: time(r.updated_at),
       generated: true,
     })
@@ -396,6 +477,7 @@ export function importPersonal(src: Database.Database, storage: Storage, folder:
   }
   for (const r of rows('workflow_signatures')) {
     const apps = strings(r.canonical_apps_json)
+    if (!apps) continue
     save('workflow_signatures', {
       kind: 'Workflow',
       title: text(r.label),
@@ -412,7 +494,9 @@ export function importPersonal(src: Database.Database, storage: Storage, folder:
   for (const [table, n] of counts) {
     const imported = kept.get(table) ?? 0
     if (imported > n) throw new Error('invalid personal record count')
-    log.push('v1 ' + table + ' read=' + n + ' kept=' + imported + ' omitted=' + (n - imported))
+    const redacted = redactions.get(table) ?? 0
+    const metadata = table === 'ai_threads' && invalidMetadata ? ' invalid_metadata=' + invalidMetadata : ''
+    log.push('v1 ' + table + ' read=' + n + ' kept=' + imported + ' omitted=' + (n - imported) + (redacted ? ' redacted=' + redacted : '') + metadata)
   }
   db.prepare("INSERT INTO meta(key,value) VALUES('v1_personal_imported','1')").run()
   return log

@@ -40,17 +40,28 @@ export interface Previous {
   generated: number
 }
 
+export function previousDate(item: Pick<Previous, 'kind' | 'start_ms' | 'end_ms'>, locale?: string): string {
+  const date = (ms: number) => new Date(ms).toLocaleDateString(locale, { day: 'numeric', month: 'short', year: 'numeric' })
+  const clock = (ms: number) => new Date(ms).toLocaleTimeString(locale, { hour: 'numeric', minute: '2-digit' })
+  const { start_ms: start, end_ms: end } = item
+  const day = date(start)
+  if (item.kind === 'Day' || item.kind === 'Summary') {
+    const last = date(end - 1)
+    return last === day ? day : day + ' – ' + last
+  }
+  if (end <= start + 1) return day + ' · ' + clock(start)
+  return day + ' · ' + clock(start) + ' – ' + (day === date(end) ? '' : date(end) + ' · ') + clock(end)
+}
+
 export type SettingsQuery = { q: 'privacy' } | { q: 'ai_sent' }
   | { q: 'has_previous' }
   | { q: 'previous'; search: string; offset: number }
   | { q: 'previous_item'; id: number }
-  | { q: 'previous_edits'; start: number; end: number; apps: string[] }
 
 export interface SettingsResults {
   has_previous: boolean
   previous: Omit<Previous, 'body'>[]
   previous_item: Previous | null
-  previous_edits: Previous[]
   privacy: PrivacyView
   ai_sent: AiSend[]
 }

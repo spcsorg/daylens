@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import type { Previous } from '../../../../shared/settings.ts'
+import { previousDate, type Previous } from '../../../../shared/settings.ts'
 import { act, useQuery } from '../../lib/api.ts'
 import { Button, IconButton } from '../../ui/controls.tsx'
 import { Icon } from '../../ui/Icon.tsx'
@@ -101,8 +101,7 @@ function Archive({ close }: { close: () => void }) {
         <>
           <article className="scroll previous-detail">
             <small>
-              {caption(item)} · {new Date(item.start_ms).toLocaleString()}
-              {item.end_ms > item.start_ms + 1 && ' to ' + new Date(item.end_ms).toLocaleString()}
+              {caption(item)} · {previousDate(item)}
             </small>
             <h2>{item.title}</h2>
             <p>{item.body}</p>

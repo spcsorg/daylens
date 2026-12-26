@@ -11,6 +11,8 @@ import { AssistantStore } from '../retrieval/assistantStore.ts'
 import { Chats, type RunTurn } from '../retrieval/chat.ts'
 import { Reader } from '../retrieval/reader.ts'
 import { settings } from '../app/reader/settings.ts'
+import { sessions } from '../app/reader/sessions.ts'
+import { previousDate } from '../app/shared/settings.ts'
 import { Reader as ScreenReader } from '../app/reader/queries.ts'
 import { tempDir } from './support/tmp.ts'
 
@@ -163,7 +165,7 @@ test('every table empty is a valid import', () => {
 test('invalid typed data rolls the whole transaction back, without a completion mark', () => {
   const { src, run, db, close } = world(1)
   try {
-    src.exec("UPDATE workflow_signatures SET canonical_apps_json='['")
+    db.exec("CREATE TRIGGER invalid_note BEFORE INSERT ON previous_records WHEN NEW.kind='Workflow' BEGIN SELECT RAISE(ABORT,'invalid typed data'); END")
     assert.throws(run)
     for (const table of ['observations', 'previous_records', 'chats', 'chat_exchanges'])
       assert.equal(
@@ -174,12 +176,128 @@ test('invalid typed data rolls the whole transaction back, without a completion 
         0,
       )
     assert.equal(db.prepare("SELECT count(*) FROM meta WHERE key LIKE 'v1_%imported'").pluck().get(), 0)
-    src.exec("UPDATE workflow_signatures SET canonical_apps_json='[]'")
+    db.exec('DROP TRIGGER invalid_note')
     run()
     assert.equal(db.prepare('SELECT count(*) FROM chats').pluck().get(), 1)
   } finally {
     close()
   }
+})
+
+test('broken personal rows are counted without stopping activity, neighbouring rows or chat messages', () => {
+  const { src, run, db, close, log } = world(2)
+  try {
+    src.exec(`UPDATE workflow_signatures SET canonical_apps_json='[' WHERE id='example-700000';
+      UPDATE focus_sessions SET planned_apps='{}' WHERE id=700000;
+      UPDATE ai_threads SET metadata_json='{' WHERE id=700000;
+      UPDATE ai_messages SET created_at='invalid' WHERE id=700001;
+      UPDATE user_memory_facts SET fact_value_json='{' WHERE id='example-700000';
+      UPDATE clients SET updated_at='invalid' WHERE id='example-700000';
+      UPDATE timeline_blocks SET end_time=start_time-1 WHERE id='example-700000'`)
+    run()
+    run()
+    for (const table of ['workflow_signatures', 'focus_sessions', 'user_memory_facts', 'clients', 'timeline_blocks']) {
+      assert.ok(
+        log.some(line => line.includes(table + ' read=2 kept=1 omitted=1')),
+        table,
+      )
+    }
+    assert.equal(db.prepare('SELECT count(*) FROM intervals').pluck().get(), 2)
+    assert.equal(db.prepare("SELECT count(*) FROM chat_exchanges WHERE v1_role='user'").pluck().get(), 2)
+    assert.equal(db.prepare("SELECT count(*) FROM chat_exchanges WHERE v1_role='assistant'").pluck().get(), 1)
+    assert.ok(log.some(line => line.includes('ai_threads ') && line.includes('invalid_metadata=1')))
+  } finally {
+    close()
+  }
+})
+
+test('prose about passwords is kept, not secrets or activity in the named app', () => {
+  const { src, run, db, log, close } = world(2)
+  try {
+    src.exec(`UPDATE focus_sessions SET reflection_note='Move passwords from 1Password to Bitwarden. API_KEY=synthetic-private-value' WHERE id=700000;
+      UPDATE focus_sessions SET planned_apps='["1Password"]' WHERE id=700010;
+      UPDATE ai_messages SET content='Review passwords and LastPass' WHERE id=700000;
+      UPDATE app_sessions SET app_name='1Password',bundle_id='com.1password.1password' WHERE id=700010`)
+    run()
+    const notes = db.prepare("SELECT body FROM previous_records WHERE kind='Focus'").pluck().all()
+    assert.equal(notes.length, 1)
+    assert.match(String(notes[0]), /Move passwords from 1Password to Bitwarden/)
+    assert.doesNotMatch(String(notes[0]), /synthetic-private-value/)
+    assert.ok(log.some(l => l.includes('focus_sessions read=2 kept=1 omitted=1 redacted=1')))
+    assert.ok(db.prepare("SELECT 1 FROM chat_exchanges WHERE question='Review passwords and LastPass'").get())
+    assert.equal(db.prepare("SELECT count(*) FROM previous_records WHERE kind='Edit'").pluck().get(), 1)
+  } finally {
+    close()
+  }
+})
+
+test('a hidden block has no note in Settings or on a session, even if its label was edited', () => {
+  const { src, run, db, log, close } = world(2)
+  try {
+    src.exec(`CREATE TABLE timeline_block_reviews(block_id TEXT,review_state TEXT,original_block_json TEXT);
+      INSERT INTO timeline_block_reviews VALUES('example-700000','ignored','{}')`)
+    run()
+    const source = { record: new ScreenReader(db), finder: new Reader(db) }
+    const card = (start: number) => sessions.session(source, { q: 'session', start_ms: start, end_ms: start + 600000, apps: ['example.draw'] })
+    assert.deepEqual(card(at).previous, [])
+    assert.deepEqual(
+      card(at - day).previous?.map(e => e.title),
+      ['Harbour map'],
+    )
+    assert.equal(settings.previous(source, { q: 'previous', search: 'Harbour map', offset: 0 }).length, 1)
+    assert.ok(log.some(line => line.includes('block_label_overrides read=2 kept=1 omitted=1')))
+  } finally {
+    close()
+  }
+})
+
+test('a focus list using the display name still respects hidden apps', () => {
+  const { src, run, db, close } = world(2)
+  try {
+    src.exec(`CREATE TABLE evidence_exclusions(span_start_ms INTEGER,span_end_ms INTEGER,kind TEXT,bundle_id TEXT,app_name TEXT,domain TEXT);
+      INSERT INTO evidence_exclusions VALUES(${at},${at + 600000},'app',NULL,'Draw',NULL)`)
+    run()
+    assert.deepEqual(db.prepare("SELECT start_ms FROM previous_records WHERE kind='Focus'").pluck().all(), [at - day])
+  } finally {
+    close()
+  }
+})
+
+test('unreadable results and broken domains do not expose data or lose neighbouring records', () => {
+  const { src, dir, run, db, close, log } = world(2)
+  try {
+    const folder = path.join(dir, 'artifacts')
+    mkdirSync(folder)
+    const file = path.join(folder, 'result.txt')
+    writeFileSync(file, Buffer.from([0xff, 0x00, 0x41]))
+    src.prepare('UPDATE ai_artifacts SET file_path=?,inline_content=NULL WHERE id=700000').run(file)
+    src.exec(`CREATE TABLE work_session_segments(work_session_id TEXT,segment_id TEXT);
+      INSERT INTO work_session_segments SELECT id,id FROM work_sessions;
+      UPDATE activity_segments SET domain=x'ffff' WHERE id='example-700000';
+      UPDATE user_memory_facts SET fact_value_json='{"secret":"private-example","colour":"gold"}' WHERE id='example-700000';
+      UPDATE ai_messages SET rating='private-example' WHERE id=700002;
+      UPDATE daily_memory_archive SET date='2025-02-30' WHERE date=(SELECT min(date) FROM daily_memory_archive)`)
+    run()
+    for (const table of ['work_sessions', 'segment_attributions', 'ai_artifacts', 'daily_memory_archive'])
+      assert.ok(
+        log.some(l => l.includes(table + ' read=2 kept=1 omitted=1')),
+        table,
+      )
+    assert.ok(log.some(l => l.includes('user_memory_facts read=2 kept=2 omitted=0 redacted=1')))
+    const notes = JSON.stringify(db.prepare('SELECT * FROM previous_records').all())
+    assert.match(notes, /gold/)
+    assert.doesNotMatch(notes + log.join(' '), /private-example/)
+  } finally {
+    close()
+  }
+})
+
+test('archive dates use the list date, not a midnight timestamp for whole days', () => {
+  const start = new Date(2025, 5, 12).getTime()
+  assert.equal(previousDate({ kind: 'Day', start_ms: start, end_ms: start + day }, 'en-US'), 'Jun 12, 2025')
+  assert.equal(previousDate({ kind: 'Summary', start_ms: start, end_ms: start + day * 7 }, 'en-US'), 'Jun 12, 2025 – Jun 18, 2025')
+  assert.match(previousDate({ kind: 'Focus', start_ms: start + 3600000, end_ms: start + 4200000 }, 'en-US'), /^Jun 12, 2025 · 1:00.*1:10/)
+  assert.match(previousDate({ kind: 'Saved result', start_ms: start + 3600000, end_ms: start + 3600001 }, 'en-US'), /^Jun 12, 2025 · 1:00/)
 })
 
 test('an erased member, cleared label, missing chat, blocked name and excluded site stay out', () => {

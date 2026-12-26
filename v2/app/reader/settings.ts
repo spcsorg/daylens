@@ -24,10 +24,6 @@ export const settings: Handlers<SettingsQuery> = {
     WHERE start_ms >= ? AND (?='' OR instr(lower(title || char(10) || body || char(10) || kind), lower(?)))
     ORDER BY start_ms DESC, id DESC LIMIT 41 OFFSET ?`).all(record.cutoff() ?? Number.MIN_SAFE_INTEGER,q.search, q.search, q.offset) as Omit<Previous, 'body'>[],
   previous_item: ({ record }, q) => record.db.prepare('SELECT id, kind, title, body, start_ms, end_ms, generated FROM previous_records WHERE id=? AND start_ms >= ?').get(q.id,record.cutoff() ?? Number.MIN_SAFE_INTEGER) as Previous | undefined ?? null,
-  previous_edits: ({ record }, q) => record.db.prepare(`SELECT id, kind, title, body, start_ms, end_ms, generated FROM previous_records
-    WHERE kind='Edit' AND start_ms >= ? AND start_ms < ? AND end_ms > ? AND (apps='[]' OR EXISTS (
-      SELECT 1 FROM json_each(apps) a JOIN json_each(?) b ON a.value=b.value))
-    ORDER BY start_ms`).all(record.cutoff() ?? Number.MIN_SAFE_INTEGER,q.end,q.start,JSON.stringify(q.apps)) as Previous[],
   privacy: ({ record }) => privacy(record),
   ai_sent: ({ record }) =>
     record.db

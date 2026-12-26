@@ -3,7 +3,7 @@ import { dialog, nativeTheme, shell } from 'electron'
 import { execFile } from 'node:child_process'
 import { writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import type { Previous, SettingsAction } from '../../shared/settings.ts'
+import { previousDate, type Previous, type SettingsAction } from '../../shared/settings.ts'
 import { opensAtLogin, setOpensAtLogin } from '../loginItem.ts'
 import { paths, STORE } from '../paths.ts'
 import { TEST_BUILD } from '../testEnv.ts'
@@ -19,9 +19,7 @@ export const settings: ActionHandlers<SettingsAction> = {
     if (!filePath) return { ok: true }
     const item = await ctx.query<Previous | null>({ q: 'previous_item', id: a.id })
     if (!item) return { ok: false, error: 'missing_record' }
-    const at = new Date(item.start_ms).toLocaleString()
-    const until = item.end_ms > item.start_ms + 1 ? ' to ' + new Date(item.end_ms).toLocaleString() : ''
-    await writeFile(filePath, [item.title, item.kind + (item.generated ? ' · AI' : ''), at + until, '', item.body].join('\n'), { mode: 0o600 })
+    await writeFile(filePath, [item.title, item.kind + (item.generated ? ' · AI' : ''), previousDate(item), '', item.body].join('\n'), { mode: 0o600 })
     return { ok: true }
   },
   browser_hosts_retry: ctx => ctx.retryBrowserHosts(),
