@@ -78,6 +78,7 @@ export class CodexChat extends CodexServer {
     let usage: { model: string; input: number; output: number } | undefined
     this.tools.set(threadId, (tool, args) => {
       idle.refresh()
+      missed = 0
       text = ''
       return turn.lookup(tool, args)
     })

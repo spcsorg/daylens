@@ -92,6 +92,12 @@ test('Claude Code with any other tool is stopped before it can use it', async ()
   }
 })
 
+test('Claude Code signed in with a key billed by use is not asked', async () => {
+  const asked = async (source: string) => askClaude('claude', turn().t, fake(claude("asked = () => { send({ type: 'system', subtype: 'init', tools: [], apiKeySource: '" + source + "' }); done('The bakery.') }")))
+  assert.deepEqual(await asked('/login managed key'), { state: 'signed_out' })
+  assert.equal((await asked('none')).state, 'answered')
+})
+
 test('Claude Code says when its limit resets, that it is signed out or that it failed', async () => {
   const result = (text: string) => `send({ type: 'result', is_error: true, subtype: 'success', result: ${JSON.stringify(text)} })`
   const cases: [string, Outcome][] = [
@@ -102,6 +108,8 @@ test('Claude Code says when its limit resets, that it is signed out or that it f
     [result('Something else'), { state: 'failed' }],
     [`send({ type: 'assistant', error: 'model_not_found' }); ${result('There’s an issue with the selected model')}`, { state: 'no_model' }],
     [`send({ type: 'assistant', error: 'overloaded' }); ${result('API Error: 529 Overloaded')}`, { state: 'busy' }],
+    [`send({ type: 'assistant', error: 'server_error' }); ${result('API Error: Repeated 529 Overloaded errors. The API is at capacity.')}`, { state: 'busy' }],
+    [`send({ type: 'assistant', error: 'server_error' }); ${result('API Error: 500 Internal server error')}`, { state: 'failed' }],
     ['process.exit(1)', { state: 'failed' }],
     [`console.log('not json')`, { state: 'failed' }],
   ]
@@ -217,6 +225,8 @@ test('Codex that cannot connect says so while it is still trying, and a connecti
   assert.equal(await said(retry(null).repeat(4)), 'unreachable')
   assert.equal(await said(retry(null).repeat(3) + answered), 'answered')
   assert.equal(await said(retry(503).repeat(4) + answered), 'answered')
+  const lookup = (id: number) => `send({ id: ${id}, method: 'item/tool/call', params: { threadId: 't', tool: 'get_status', arguments: {} } });`
+  assert.equal((await server(c, codex(`asked = () => { ${retry(null)} ${lookup(90)} }; replied = (m) => { ${retry(null)} if (m.id < 94) send({ id: m.id + 1, method: 'item/tool/call', params: { threadId: 't', tool: 'get_status', arguments: {} } }); else { ${answered} } }`)).ask(turn({ model: 'gpt-a' }).t)).state, 'answered')
   assert.equal(await said(`${retry(null).repeat(3)} note('item/agentMessage/delta', { delta: 'So ' }); ${retry(null).repeat(3)} ${answered}`), 'answered')
 })
 

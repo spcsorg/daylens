@@ -1,5 +1,6 @@
 import os from 'node:os'
-import { cliEnv, findCli, launchCli } from '../../retrieval/cli.ts'
+import { setTimeout as wait } from 'node:timers/promises'
+import { cliEnv, findCli, launchCli, START_MS } from '../../retrieval/cli.ts'
 import { stopCli } from '../../retrieval/cliProcess.ts'
 import { CodexServer, TOO_SLOW } from '../../retrieval/codex.ts'
 import type { AiProvider, ProviderStatus, Subscription } from '../shared/ai.ts'
@@ -56,30 +57,40 @@ export function stopServer(): void {
   server = undefined
 }
 
-/** A command too slow to answer counts as signed in: asking it a question then says what is wrong, if anything is. */
-export async function subscription(provider: Subscription, selected = false, env = cliEnv(), timeout = 10_000): Promise<{ status: ProviderStatus; claude?: string; codex?: CodexServer; isolationFailed?: boolean }> {
+// What each command last said of its sign-in.
+const said = new Map<string, ProviderStatus>()
+
+/** On a busy computer a check can be too slow: what the command last said then stands, and one that never said gets a minute. */
+export async function subscription(provider: Subscription, selected = false, env = cliEnv(), timeout?: number): Promise<{ status: ProviderStatus; claude?: string; codex?: CodexServer; isolationFailed?: boolean }> {
   const started = generation
   const command = await findCli(provider, env)
   const status = { installed: !!command, signedIn: false, plan: null }
   if (!command) return { status }
+  const last = said.get(command)
+  const limit = timeout ?? (last ? 10_000 : START_MS)
+  const says = (s: Omit<ProviderStatus, 'installed'>) => {
+    const now = { installed: true, ...s }
+    said.set(command, now)
+    return now
+  }
   try {
     if (provider === 'claude') {
       let out = ''
-      const result = await run(command, ['auth', 'status', '--json'], env, timeout, (part) => { out += part })
-      if (result === 'timeout') return { status: { ...status, signedIn: true }, claude: command }
-      if (result !== 'ok') return { status }
-      return { status: { installed: true, ...claudeStatus(JSON.parse(out)) }, claude: command }
+      const result = await run(command, ['auth', 'status', '--json'], env, limit, (part) => { out += part })
+      if (result === 'timeout') return { status: last ?? status, claude: command }
+      return { status: says(claudeStatus(result === 'ok' ? JSON.parse(out) : {})), claude: command }
     }
     if (!selected) {
       let chatgpt = false
-      const result = await run(command, ['login', 'status'], env, timeout, (part) => { chatgpt ||= /logged in using ChatGPT/i.test(part) })
-      return { status: { ...status, signedIn: result === 'timeout' || (result === 'ok' && chatgpt) } }
+      const result = await run(command, ['login', 'status'], env, limit, (part) => { chatgpt ||= /logged in using ChatGPT/i.test(part) })
+      return { status: result === 'timeout' ? last ?? status : says({ signedIn: result === 'ok' && chatgpt, plan: null }) }
     }
     if (started !== generation) return { status }
     const codex = server ??= new CodexServer(command)
-    return { status: { installed: true, ...await codex.account() }, codex }
+    const late = wait(limit, null, { ref: false }).then(() => { throw new Error(TOO_SLOW) })
+    return { status: says(await Promise.race([codex.account(), late])), codex }
   } catch (e) {
-    if (e instanceof Error && e.message === TOO_SLOW && started === generation && server) return { status: { ...status, signedIn: true }, codex: server }
+    if (e instanceof Error && e.message === TOO_SLOW && started === generation && server) return { status: last ?? status, codex: server }
     return { status, isolationFailed: e instanceof Error && e.message === 'Codex configuration not isolated' }
   }
 }
@@ -99,6 +110,7 @@ export async function login(provider: Subscription, env = cliEnv(), timeout = 30
   if (result === 'timeout') return { ok: false, error: `${name} sign-in timed out. Try again.` }
   if (result !== 'ok') return { ok: false, error }
   if (provider === 'codex') stopServer()
+  said.delete(file)
   return (await subscription(provider, false, env)).status.signedIn ? { ok: true } : { ok: false, error }
 }
 
