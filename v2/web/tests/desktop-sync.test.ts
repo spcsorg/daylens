@@ -115,7 +115,9 @@ it("keeps the same local ID distinct on two devices and serializes concurrent to
   const two = randomUUID();
   await Promise.all([send(batch(one, block())), send(batch(two, block()))]);
   const totals = await env.pool.query("select seconds from daily_rollups where member_id = $1 and project_id = $2", [memberId, project(0).id]);
-  expect(totals.rows).toEqual([{ seconds: 120 }, { seconds: 120 }]);
+  // Both devices keep their block, and the minutes they share count once.
+  expect((await env.pool.query("select count(*)::int as n from blocks where device_id = any($1)", [[one, two]])).rows).toEqual([{ n: 2 }]);
+  expect(totals.rows).toEqual([{ seconds: 60 }, { seconds: 60 }]);
   vi.mocked(Date.now).mockReturnValue(midnight + 2 * minute);
   await send({ ...batch(one), appVersion: "2.1" });
   const device = await env.pool.query("select app_version, member_id, org_id, last_seen_at from devices where id = $1", [one]);
@@ -218,6 +220,8 @@ it("updates both stored days when billing changes, even with an unchanged retry 
   const admin = { memberId: env.tables.members.find((m) => m.role === "admin")!.id };
   const job = project(1);
   const device = randomUUID();
+  // Earlier tests leave work in the same minutes, which would share this block's time.
+  await env.pool.query("delete from blocks where member_id = $1", [memberId]);
   const input = { ...block(), projectId: job.id, clientId: job.clientId };
   const totals = async () => (await env.pool.query(
     "select seconds, billable_seconds from daily_rollups where org_id = $1 and member_id = $2 and project_id = $3 order by date",

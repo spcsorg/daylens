@@ -9,6 +9,7 @@ export type Policy = {
 };
 
 export type RollupBlock<P> = {
+  id?: string;
   start: number;
   end: number;
   kind: "work" | "idle" | "away";
@@ -31,6 +32,31 @@ function overlap(a: number, b: number, c: number, d: number): number {
 }
 
 /**
+ * One person's work with no moment counted twice. Where two computers overlap, the time goes to the block that started last, so a block
+ * can come back in pieces. Reports does the same in SQL (`work` in lib/data/reports.ts).
+ */
+export function countOnce<B extends { id?: string; start: number; end: number }>(work: B[]): B[] {
+  const out: B[] = [];
+  const open: B[] = [];
+  let at = -Infinity;
+  const until = (time: number) => {
+    for (let top = open.at(-1); top && at < time; top = open.at(-1)) {
+      const end = Math.min(top.end, time);
+      if (end > at) out.push({ ...top, start: at, end });
+      at = Math.max(at, end);
+      if (top.end <= at) open.pop();
+    }
+    at = time;
+  };
+  for (const b of [...work].sort((a, b) => a.start - b.start || ((a.id ?? "") < (b.id ?? "") ? -1 : 1))) {
+    until(b.start);
+    open.push(b);
+  }
+  until(Infinity);
+  return out;
+}
+
+/**
  * One row per project the member worked on that day, plus one row without a project for
  * unattributed work and idle or away time. Blocks are clipped to the org's local day.
  */
@@ -47,8 +73,8 @@ export function rollupDay<P extends string>(
   const coreFrom = atLocalTime(date, policy.coreStart, policy.timeZone);
   const coreTo = atLocalTime(date, policy.coreEnd, policy.timeZone);
   const rows = new Map<P | undefined, RollupRow<P>>();
-  for (const b of blocks) {
-    if (b.deleted) continue;
+  const live = blocks.filter((b) => !b.deleted && overlap(b.start, b.end, from, to) > 0);
+  for (const b of [...countOnce(live.filter((b) => b.kind === "work")), ...live.filter((b) => b.kind !== "work")]) {
     const ms = overlap(b.start, b.end, from, to);
     if (ms === 0) continue;
     const key = b.kind === "work" ? b.projectId : undefined;
