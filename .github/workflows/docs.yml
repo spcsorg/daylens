@@ -3,10 +3,10 @@ name: Docs
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
-    paths: [docs/**, v2/web/README.md, .github/workflows/docs.yml]
+    paths: [docs/**, v2/web/**, .github/workflows/docs.yml]
   push:
     branches: [main]
-    paths: [docs/**, v2/web/README.md, .github/workflows/docs.yml]
+    paths: [docs/**, v2/web/**, .github/workflows/docs.yml]
 
 permissions:
   contents: read

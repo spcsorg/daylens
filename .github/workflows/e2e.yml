@@ -28,7 +28,7 @@ concurrency:
 jobs:
   macos:
     if: github.event_name != 'pull_request' || (!github.event.pull_request.draft && contains(github.event.pull_request.labels.*.name, 'full-ci') && (github.event.action != 'labeled' || github.event.label.name == 'full-ci'))
-    name: test clock, builds and E2E on the test build (macos-15)
+    name: test clock, builds and E2E on the test build (macos-15)${{ github.event.action == 'labeled' && github.event.label.name != 'full-ci' && ' (label ignored)' || '' }}
     runs-on: macos-15
     timeout-minutes: 45
     env:
@@ -109,7 +109,7 @@ jobs:
 
   linux:
     if: github.event_name != 'pull_request' || (!github.event.pull_request.draft && (github.event.action != 'labeled' || github.event.label.name == 'full-ci'))
-    name: E2E from source (ubuntu-24.04)
+    name: E2E from source (ubuntu-24.04)${{ github.event.action == 'labeled' && github.event.label.name != 'full-ci' && ' (label ignored)' || '' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     defaults:
@@ -199,7 +199,7 @@ jobs:
 
   windows:
     if: github.event_name != 'pull_request' || (!github.event.pull_request.draft && contains(github.event.pull_request.labels.*.name, 'full-ci') && (github.event.action != 'labeled' || github.event.label.name == 'full-ci'))
-    name: Windows x64 packages, screens and native capture (windows-2025)
+    name: Windows x64 packages, screens and native capture (windows-2025)${{ github.event.action == 'labeled' && github.event.label.name != 'full-ci' && ' (label ignored)' || '' }}
     runs-on: windows-2025
     timeout-minutes: 45
     defaults:
@@ -303,7 +303,7 @@ jobs:
 
   windows-store:
     if: github.event_name != 'pull_request' || (!github.event.pull_request.draft && contains(github.event.pull_request.labels.*.name, 'full-ci') && (github.event.action != 'labeled' || github.event.label.name == 'full-ci'))
-    name: Windows Store package, installed and certified (windows-2025)
+    name: Windows Store package, installed and certified (windows-2025)${{ github.event.action == 'labeled' && github.event.label.name != 'full-ci' && ' (label ignored)' || '' }}
     runs-on: windows-2025
     timeout-minutes: 45
     defaults:
@@ -374,7 +374,7 @@ jobs:
 
   windows-installer:
     if: github.event_name != 'pull_request' || (!github.event.pull_request.draft && contains(github.event.pull_request.labels.*.name, 'full-ci') && (github.event.action != 'labeled' || github.event.label.name == 'full-ci'))
-    name: Windows installer, a new person's first hour (windows-2025)
+    name: Windows installer, a new person's first hour (windows-2025)${{ github.event.action == 'labeled' && github.event.label.name != 'full-ci' && ' (label ignored)' || '' }}
     runs-on: windows-2025
     timeout-minutes: 45
     defaults:
