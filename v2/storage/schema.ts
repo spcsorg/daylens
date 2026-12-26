@@ -540,6 +540,7 @@ export const STORAGE_MIGRATIONS: readonly Migration[] = [
   { name: 'site_icons', up: (db) => db.exec('CREATE TABLE site_icons (site TEXT PRIMARY KEY, image BLOB NOT NULL)') },
   // The name a person gave a chat; null goes by its first real question.
   { name: 'chat_titles', up: (db) => db.exec('ALTER TABLE chats ADD COLUMN title TEXT') },
+  { name: 'observations_visits', up: (db) => db.exec("CREATE INDEX IF NOT EXISTS observations_visits ON observations(event_wall_ms) WHERE kind = 'visit'") },
   {
     name: 'previous_records',
     up: db => db.exec(`

@@ -32,7 +32,7 @@ import { appData, dataDir, MOVE_FIRST, PACKAGED_HELPER, paths, selectWorkMember,
 import { pauseReminders } from './pauseReminder.ts'
 import { loadPrefs, writePrefs, type Prefs } from './prefs.ts'
 import { createTray } from './tray.ts'
-import { installUpdate, startUpdates } from './updates.ts'
+import { installUpdate, startUpdates, updatePrompt } from './updates.ts'
 import { DashboardConfigurationError } from './localDashboard.ts'
 import { enterpriseEdition, mode, openWorkEmail, workError } from './workAccount.ts'
 import { timesheetReminder } from './timesheetReminder.ts'
@@ -542,8 +542,7 @@ async function stopReader(): Promise<void> {
 
 const stopServices = () => Promise.all([capture.stop(), stopReader(), stopClis()])
 
-async function quit(): Promise<void> {
-  if (quitting) return
+async function prepareToQuit(): Promise<void> {
   quitting = true
   stopServer()
   clearPages()
@@ -551,6 +550,11 @@ async function quit(): Promise<void> {
   sync?.stop()
   if (app.isReady()) session.defaultSession.flushStorageData()
   await stopServices()
+}
+
+async function quit(): Promise<void> {
+  if (quitting) return
+  await prepareToQuit()
   // Everything is saved. On a busy Mac app.exit() waits, sometimes for good, for Chromium's lowest-priority startup work.
   if (process.platform === 'darwin' && !BENCH) process.kill(process.pid, 'SIGKILL')
   app.exit(0)
@@ -558,9 +562,7 @@ async function quit(): Promise<void> {
 
 async function restartToUpdate(): Promise<void> {
   if (quitting) return
-  quitting = true
-  stopServer()
-  await stopServices()
+  await prepareToQuit()
   await installUpdate(async (err) => {
     log(`update install failed ${err.message}`)
     await dialog.showMessageBox({ type: 'error', message: 'Daylens couldn’t install the update.', detail: 'Daylens reopens on this version and tries again later.' })
@@ -700,11 +702,16 @@ function startServices(member: WorkMember | null): void {
     })
     // The tray end-to-end test opens this menu; a release build never exposes it.
     if (TEST_BUILD || !app.isPackaged) (globalThis as { daylensTray?: Tray }).daylensTray = tray
-    if (mode === 'personal') startUpdates({
-      log,
-      onReady: (version) => {
-        updateReady = version
-      },
-    })
+    if (mode === 'personal') {
+      const prompt = updatePrompt(() => void restartToUpdate())
+      startUpdates({
+        log,
+        onReady: (version) => {
+          if (quitting) return
+          updateReady = version
+          prompt(version)
+        },
+      })
+    }
   }
 }

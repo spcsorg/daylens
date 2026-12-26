@@ -134,7 +134,7 @@ function readReports(session: Session, args: ReportArgs | PageArgs, db: Db, inst
     const previousThrough = addDays(previousWeekStart, mondayOf(now) === weekStart ? isoWeekday(now) - 1 : 6);
     const teams = t.teams.filter((v) => !teamIds || teamIds.includes(v.id)).map(({ id, name }) => ({ id, name })).sort(byName);
     if (teamId && !teams.some((v) => v.id === teamId)) throw new AccessError("That team is outside your admin scope");
-    const members = membersInScope(t, access, teamId);
+    const members = membersInScope(t, access, teamId, true);
     const ids = members.map((m) => m.id);
     const approvals = await tx.select({ memberId: timesheets.memberId, week: timesheets.weekStart })
       .from(timesheets).where(and(
@@ -196,7 +196,8 @@ function readReports(session: Session, args: ReportArgs | PageArgs, db: Db, inst
       add(group.contributors, person, row);
       grouped.set(key, group);
     }
-    const people = [...staff.values()].filter((p) => !clientId || p.seconds || p.previousSeconds).sort(byHours);
+    const active = new Set(members.filter((m) => m.status === "active").map((m) => m.id));
+    const people = [...staff.values()].filter((p) => p.seconds || p.previousSeconds || (!clientId && (active.has(p.id) || p.approved || p.previousApproved))).sort(byHours);
     current.approved = people.filter((p) => p.approved).length;
     previous.approved = people.filter((p) => p.previousApproved).length;
     const byClient = [...grouped.values()].sort((a, b) => byHours(a.total, b.total)).map(({ total, projects, contributors }) => ({

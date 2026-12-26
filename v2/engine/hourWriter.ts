@@ -4,7 +4,7 @@
 import { HOUR_MS } from '../storage/derive.ts'
 import type { SendOutcome, Storage } from '../storage/index.ts'
 import { ANTHROPIC_RATES, type CallResult, type HourWriter } from './backends.ts'
-import { buildPacket, type PacketOptions } from './packet.ts'
+import { buildPacket, occupiedHours, type PacketOptions } from './packet.ts'
 import { validateHour } from './validate.ts'
 
 // Chosen on the gold day: most correct hours, fewest unsupported claims (docs/engine.md, Choosing the models).
@@ -92,7 +92,10 @@ export class HourWriting {
 
   private async pass(): Promise<void> {
     const now = (this.o.now ?? Date.now)()
-    for (const start of dueHours(now)) {
+    const due = dueHours(now)
+    let occupied: Set<number> | undefined
+    let checked = false
+    for (const start of due) {
       const writer = this.writer
       if (!writer || now < this.waitUntil) return
       const f = this.failed.get(start)
@@ -101,6 +104,18 @@ export class HourWriting {
       // Written, or corrected by the person: theirs stands. A deletion clears an hour's text and marks it for rewriting.
       if (h && (h.status === 'written' || h.corrected.length > 0)) continue
       if (now < start + HOUR_MS + OPEN_TURN_WAIT_MS && this.storage.agentTurnOpen(start, start + HOUR_MS)) return
+      if (!checked && start !== due.at(-1)) {
+        checked = true
+        try {
+          occupied = occupiedHours(this.storage, due.slice(due.indexOf(start)))
+        } catch {
+          // A pending deletion can block the broad read. Check each hour under its own fence.
+        }
+      }
+      if (occupied && !occupied.has(start)) {
+        this.failed.delete(start)
+        continue
+      }
       let outcome: 'written' | 'empty' | 'failed' | 'limit'
       try {
         outcome = await this.write(start, writer)

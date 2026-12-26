@@ -118,7 +118,11 @@ interface IntervalRow {
 export function openReadOnly(file: string): Database.Database {
   const db = new Database(file, { readonly: true, fileMustExist: true })
   try {
+    db.pragma('busy_timeout = 2000')
     checkSchema(db)
+    db.pragma('cache_size = -16000')
+    db.pragma('temp_store = MEMORY')
+    if (process.platform !== 'win32') db.pragma('mmap_size = 134217728')
   } catch (err) {
     db.close()
     throw err

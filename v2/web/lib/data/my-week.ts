@@ -3,6 +3,7 @@ import { appDb, asAdmin, type Db, type Tx } from "../db/client";
 import { members } from "../db/schema";
 import { owesTimesheet, type Role, type TimesheetStatus } from "../domain/model";
 import { addDays, isoWeekday, timesheetDue } from "../domain/time";
+import { hrs, shortDate, weekdayShort } from "../format";
 import { AccessError, type Session } from "./access";
 import { validDate, ValidationError } from "./catalog";
 
@@ -72,6 +73,19 @@ async function read(tx: Tx, weekStart?: string): Promise<MyWeek> {
   return { ...week, tracked, due, late };
 }
 
+/** Each entry whose hours differ, for the audit log, which shows the project's id as its name. */
+function hourChanges(before: WeekLine[], after: WeekLine[]): string | null {
+  const entries = new Map<string, { date: string; projectId: string; from: number; to: number }>();
+  const entry = ({ date, projectId }: WeekLine) => {
+    const key = date + projectId;
+    return entries.get(key) ?? entries.set(key, { date, projectId, from: 0, to: 0 }).get(key)!;
+  };
+  for (const line of before) entry(line).from = line.hours;
+  for (const line of after) entry(line).to = line.hours;
+  return [...entries.values()].filter((e) => e.from !== e.to).sort((a, b) => a.date.localeCompare(b.date))
+    .map((e) => `${weekdayShort(e.date)} ${shortDate(e.date)}, ${e.projectId}: ${hrs(e.from * 3600)} to ${hrs(e.to * 3600)}`).join("; ") || null;
+}
+
 /** A week without a saved sheet is a live draft. A saved sheet keeps the employee's edits as new blocks arrive. */
 export async function getMyWeek(session: Session, weekStart?: string, db: Db = appDb()): Promise<MyWeek> {
   if (weekStart !== undefined) checkMonday(weekStart);
@@ -99,11 +113,12 @@ export async function saveMyWeek(session: Session, input: WeekInput, db: Db = ap
     if (typeof line.description !== "string" || line.description.trim().length > 2000 || line.description.includes("\0")) {
       throw new ValidationError({ form: "Keep each description to 2,000 characters or fewer." });
     }
-    return { ...line, description: line.description.trim() };
+    return { ...line, projectId: line.projectId.toLowerCase(), description: line.description.trim() };
   });
   return asAdmin(db, session.memberId, async (tx) => {
+    const changes = hourChanges((await read(tx, weekStart)).lines, lines);
     const { rows } = await tx.execute<{ result: string }>(sql`
-      select app_save_my_week(${weekStart}::date, ${version}, ${submit}, ${JSON.stringify(lines)}::jsonb) as result`);
+      select app_save_my_week(${weekStart}::date, ${version}, ${submit}, ${JSON.stringify(lines)}::jsonb, ${changes}) as result`);
     switch (rows[0]?.result) {
       case "ok": return read(tx, weekStart);
       case "denied": throw new AccessError("You need an active work account to save your week.");

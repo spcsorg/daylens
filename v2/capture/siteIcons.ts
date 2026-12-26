@@ -24,8 +24,10 @@ const LARGEST = 64
 const SCALABLE = 65535
 
 /** Sites in the record with no icon saved. */
-export function sitesWithoutIcon(db: Database.Database): string[] {
-  return db.prepare('SELECT DISTINCT site FROM search_docs WHERE site IS NOT NULL AND site NOT IN (SELECT site FROM site_icons)').pluck().all() as string[]
+export function sitesWithoutIcon(db: Database.Database, afterId = 0): string[] {
+  // Read only newly committed documents between retries. A site index scan would revisit every page.
+  const source = afterId ? 'search_docs NOT INDEXED' : 'search_docs'
+  return db.prepare(`SELECT DISTINCT site FROM ${source} WHERE id > ? AND site IS NOT NULL AND site NOT IN (SELECT site FROM site_icons)`).pluck().all(afterId) as string[]
 }
 
 /** The icon most of each site's pages use, at the largest size up to 64 pixels. */

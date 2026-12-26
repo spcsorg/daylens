@@ -127,11 +127,12 @@ export function SessionCard({ s, from, onClose, onAsk, onMark }: Props & { s: Se
   const recorded = s.recorded ?? s
   const edits = useQuery({ q: 'previous_edits', start: recorded.start_ms, end: recorded.end_ms, apps: s.places.map(p => p.app.id) })
   const calendar = useContext(CalendarContext)
-  const { data, error } = useQuery({ q: 'session', start_ms: recorded.start_ms, end_ms: recorded.end_ms }, { live: true })
+  const { data, error } = useQuery({ q: 'session', start_ms: recorded.start_ms, end_ms: recorded.end_ms }, { live: Date.now() - recorded.end_ms < 24 * 3_600_000 })
   const scrim = useRef<HTMLDivElement>(null)
   const card = useRef<HTMLDivElement>(null)
   const [closing, setClosing] = useState(false)
   const editor = useHourEdit(s.hour_ms ?? 0, 'session', () => card.current)
+  const editing = editor.edit !== null
   const ready = data !== null || error !== null
 
   const grow = useCallback((opening: boolean) => {
@@ -183,7 +184,7 @@ export function SessionCard({ s, from, onClose, onAsk, onMark }: Props & { s: Se
     const onKey = (e: KeyboardEvent) => {
       const el = card.current
       if (!el || [...document.querySelectorAll('[aria-modal="true"]')].at(-1) !== el) return
-      if (e.key === 'Escape') return editor.edit ? editor.close() : close()
+      if (e.key === 'Escape') return editing ? editor.close() : close()
       if (e.key !== 'Tab') return
       const stops = [...el.querySelectorAll<HTMLElement>('button:enabled, input:enabled, textarea:enabled')]
       const [first, last] = [stops[0], stops.at(-1)]
@@ -194,7 +195,7 @@ export function SessionCard({ s, from, onClose, onAsk, onMark }: Props & { s: Se
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  })
+  }, [editing, close])
 
   if (!ready) return null
   const groups = (data?.groups ?? []).filter((g) => g.items.length > 0)
@@ -240,7 +241,7 @@ export function SessionCard({ s, from, onClose, onAsk, onMark }: Props & { s: Se
           <div className="session-foot">
             {s.recorded && calendar && <Button kind="quiet" onClick={() => { onClose(); calendar.save(s, recorded) }}>Restore recorded time</Button>}
             {s.hour_ms !== null && (
-              <Button disabled={editor.edit !== null} onClick={() => editor.open(s.title, s.summary ?? '')}>
+              <Button disabled={editing} onClick={() => editor.open(s.title, s.summary ?? '')}>
                 Edit
               </Button>
             )}
