@@ -195,6 +195,9 @@ test('a chat with nothing but a greeting goes by what was answered, until a ques
   s.answers(() => said('Hello!\n\nYou can ask about any app.'))
   await s.ask('hey')
   assert.equal(titles()[0], 'You can ask about any app.', 'its first line that says something')
+  s.answers(() => said('| App | Time |\n|---|---|\n\n```sql\nSELECT app FROM day\n```\n\n## **Mostly** the [memo](https://example.com) in `Docs`, 2 * 3 times'))
+  await s.ask('yo')
+  assert.equal(titles()[0], 'Mostly the memo in Docs, 2 * 3 times', 'without the marks it was written with')
   await s.close()
 })
 

@@ -48,15 +48,16 @@ export class Capture extends EventEmitter {
     this.o = o
   }
 
-  start(): void {
+  start(reviewPrivacy = false): void {
     this.stopping = false
+    const previous = this.o.v1AppData ? ['--v1-app-data', this.o.v1AppData, ...(reviewPrivacy ? ['--review-v1-privacy'] : [])] : []
     if (this.o.helper === null) {
       this.state = 'failed'
       this.error = 'no_helper'
       this.emit('state')
       // Still creates and migrates the store, which the reader waits for; run once per start, never retried.
       if (!this.init) {
-        const init = utilityProcess.fork(this.o.service, ['--init-only', '--data-dir', this.o.dataDir, ...(this.o.v1AppData ? ['--v1-app-data', this.o.v1AppData] : [])], {
+        const init = utilityProcess.fork(this.o.service, ['--init-only', '--data-dir', this.o.dataDir, ...previous], {
           serviceName: 'Daylens Capture',
           stdio: ['ignore', 'ignore', 'inherit'],
         })
@@ -73,7 +74,7 @@ export class Capture extends EventEmitter {
     this.state = 'starting'
     this.emit('state')
     this.startedAt = Date.now()
-    const child = utilityProcess.fork(this.o.service, ['--helper', this.o.helper, ...(this.o.helperArgs ?? []).flatMap((arg) => ['--helper-arg', arg]), '--data-dir', this.o.dataDir, ...APP_CAPTURE_FLAGS.filter((f) => f !== '--browser-history' || this.o.browserHistory), ...(this.o.v1AppData ? ['--v1-app-data', this.o.v1AppData] : [])], {
+    const child = utilityProcess.fork(this.o.service, ['--helper', this.o.helper, ...(this.o.helperArgs ?? []).flatMap((arg) => ['--helper-arg', arg]), '--data-dir', this.o.dataDir, ...APP_CAPTURE_FLAGS.filter((f) => f !== '--browser-history' || this.o.browserHistory), ...previous], {
       serviceName: 'Daylens Capture',
       stdio: ['ignore', 'pipe', 'pipe'],
     })
@@ -107,6 +108,10 @@ export class Capture extends EventEmitter {
       clearTimeout(p.timer)
       this.pending.delete(msg.id)
       p.resolve(msg as Reply)
+    } else if (msg.op === 'privacy_reviewed' && !this.stopping) {
+      this.restart()
+    } else if (msg.op === 'history_import_partial' && typeof msg.count === 'number') {
+      this.emit('history_import_partial', msg.count)
     } else if (msg.op === 'history_import_failed') {
       this.emit('history_import_failed')
     } else if (msg.op === 'ai_unavailable') {

@@ -7,7 +7,7 @@ import path from 'node:path'
 import { createInterface } from 'node:readline'
 import type { ChatModel } from '../app/shared/chat.ts'
 import type { Outcome, Turn } from './chat.ts'
-import { failure } from './claudeCli.ts'
+import { billedByUse, failure } from './claudeCli.ts'
 import { cliEnv, launchCli, START_MS } from './cli.ts'
 import { stopCli } from './cliProcess.ts'
 
@@ -179,6 +179,7 @@ export class ClaudeRun {
       } else if (e.type === 'system' && e.subtype === 'init') {
         // Checked before the model can act on anything: Daylens's reads are the only tools there are.
         if (!e.tools.every((t: string) => t.startsWith(PREFIX))) this.end({ state: 'not_isolated' })
+        else if (billedByUse(e)) this.end({ state: 'signed_out' })
       } else if (e.type === 'system' && e.subtype === 'api_retry') {
         // No status: nothing answered at all.
         this.missed = e.error_status !== null ? 0 : e.attempt === 1 ? 1 : this.missed + 1
@@ -212,5 +213,5 @@ export class ClaudeRun {
 function failed(said: unknown, code: string | undefined, resets_ms: number | null): Outcome {
   const why = failure(said, code)
   if (why === 'Claude Code signed out') return { state: 'signed_out' }
-  return resets_ms !== null || why.startsWith('Claude Code usage limit') ? { state: 'limit', resets_ms } : { state: code === 'model_not_found' ? 'no_model' : code === 'overloaded' ? 'busy' : 'failed' }
+  return resets_ms !== null || why.startsWith('Claude Code usage limit') ? { state: 'limit', resets_ms } : { state: code === 'model_not_found' ? 'no_model' : code === 'overloaded' || /\b529\b/.test(String(said)) ? 'busy' : 'failed' }
 }

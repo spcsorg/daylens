@@ -30,6 +30,16 @@ for (const [result, message] of [
   })
 }
 
+test('Claude Code signed in with a key billed by use writes nothing, and says it is signed out', async () => {
+  const call = claudeClient(options, (_, __, opts) => spawn(process.execPath, ['-e', `
+    process.stdin.resume()
+    console.log(JSON.stringify({ type: 'system', subtype: 'init', apiKeySource: '/login managed key' }))
+    console.log(JSON.stringify({ type: 'result', subtype: 'success', result: 'The bakery.' }))
+  `], opts))
+  const r = await call({ message: 'invented' })
+  assert.deepEqual([r.text, r.unavailable], [null, 'signed_out'])
+})
+
 test('a missing command points to installation', async () => {
   const call = claudeClient({ ...options, command: 'missing-daylens-test-binary' })
   assert.match(askFailure((await call({ message: 'invented' })).error!), /Install Claude Code/)

@@ -85,7 +85,14 @@ export function Thread({ exchanges, waiting, onOpenHour }: { exchanges: Exchange
       >
         {/* What the person opens grows where it is: the view doesn't follow it. */}
         <div className="chat-thread" ref={inner} onAnimationStart={(e) => e.animationName === 'chat-land' && follow()} onClickCapture={(e) => (e.target as Element).closest('[aria-expanded]') && (pinned.current = false)}>
-          {exchanges.map((x) => (
+          {exchanges.map((x) => x.previous ? (
+            <div className="chat-turn" key={x.id}>
+              <div className={x.previous.role === 'user' ? 'chat-question' : 'chat-answer'} style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+                <small className="muted">{x.previous.role === 'instructions' ? 'Saved instructions' : x.previous.role === 'user' ? 'You' : 'Daylens 1'} · {new Date(x.asked_ms).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}{x.previous.rating ? (x.previous.rating === 'up' ? ' · Helpful' : ' · Not helpful') : ''}</small>
+                <div>{x.question || x.answer}</div>
+              </div>
+            </div>
+          ) : (
             <Turn key={x.id} x={x} live={live.get(x.id)} last={x === last} onOpenHour={onOpenHour} />
           ))}
           {waiting && (

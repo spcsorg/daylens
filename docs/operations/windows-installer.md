@@ -2,6 +2,8 @@
 
 People install personal Daylens on Windows from a normal installer on the GitHub release, or from the [Microsoft Store](windows-store.md) once it is published there. Install one, not both: each records on its own.
 
+**Moving from DaylensWindows.** The older installer named DaylensWindows is a different app. Quit it from its tray menu before first opening Daylens and turn off its entry in Windows Startup Apps. Leave its data folder in place. The new installer does not quit, uninstall, or disable the old one. Daylens brings the earlier activity across once; it does not keep the two calendars in sync. If both apps run, they record separately. Later time recorded only in DaylensWindows stays there, and pausing or changing an exclusion in one app does not affect the other.
+
 ## From the download to the first answer
 
 What a new person does, on a Windows 11 computer with nothing of Daylens on it:

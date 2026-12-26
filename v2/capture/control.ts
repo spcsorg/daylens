@@ -19,6 +19,7 @@ export type ControlMsg =
   | { op: 'exclude'; id: string; rule: ExclusionRule }
   | { op: 'unexclude'; id: string; match: ExclusionRule['match']; value: string }
   | { op: 'retention'; id: string; days: number | null }
+  | { op: 'remove_previous'; id: string; record: number }
   | { op: 'setting'; id: string; key: string; value: unknown }
   | { op: 'merge_project'; id: string; from: string[]; into: string[] | null }
   | { op: 'split_project'; id: string; folder: string; apart: boolean }
@@ -79,7 +80,7 @@ function startDeletion(storage: Storage, what: DeleteWhat, now: number): Deletio
 /** Returns false for a message that is not a control op, so the caller can route it elsewhere. */
 export function handleControl(storage: Storage, raw: Record<string, unknown>, send: (reply: ControlReply) => void, now: () => number = Date.now): boolean {
   const msg = raw as ControlMsg
-  if (!['pause', 'resume', 'delete', 'exclude', 'unexclude', 'retention', 'setting', 'merge_project', 'split_project', 'correct', 'edit_hour', 'undo_hour_edit', 'assistant_request'].includes(msg.op)) return false
+  if (!['pause', 'resume', 'delete', 'exclude', 'unexclude', 'retention', 'remove_previous', 'setting', 'merge_project', 'split_project', 'correct', 'edit_hour', 'undo_hour_edit', 'assistant_request'].includes(msg.op)) return false
   const id = typeof msg.id === 'string' && msg.id.length <= 64 ? msg.id : null
   if (id === null) return true
   const fail = (err: unknown) => send({ op: 'reply', id, ok: false, error: err instanceof Error ? err.message : 'failed' })
@@ -117,6 +118,11 @@ export function handleControl(storage: Storage, raw: Record<string, unknown>, se
       case 'unexclude':
         if (!MATCHES.includes(msg.match) || !isText(msg.value)) throw new Error('bad_rule')
         storage.removeExclusion(msg.match, msg.value)
+        send({ op: 'reply', id, ok: true })
+        break
+      case 'remove_previous':
+        if (!Number.isSafeInteger(msg.record)) throw new Error('invalid_record')
+        storage.removePrevious(msg.record)
         send({ op: 'reply', id, ok: true })
         break
       case 'retention':

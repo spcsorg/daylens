@@ -570,5 +570,14 @@ export const sessions: Handlers<SessionsQuery> = {
     return { today: dateOf(record.now()), ...day[0]! }
   },
   sessions_week: ({ record }, q) => sessionsWeek(record, q.start, q.times),
-  session: ({ record }, q) => detail(record, q.start_ms, q.end_ms),
+  session: ({ record }, q) => {
+    const result = detail(record, q.start_ms, q.end_ms)
+    if (q.apps) {
+      result.previous = record.db.prepare(`SELECT id, title, body FROM previous_records INDEXED BY previous_edits
+        WHERE kind='Edit' AND start_ms >= ? AND start_ms < ? AND end_ms > ? AND (apps='[]' OR EXISTS (
+          SELECT 1 FROM json_each(apps) a JOIN json_each(?) b ON a.value=b.value))
+        ORDER BY start_ms`).all(record.cutoff() ?? Number.MIN_SAFE_INTEGER, q.end_ms, q.start_ms, JSON.stringify(q.apps)) as SessionDetail['previous']
+    }
+    return result
+  },
 }

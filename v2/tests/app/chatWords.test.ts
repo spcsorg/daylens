@@ -3,7 +3,7 @@ process.env.TZ = 'Etc/GMT+5'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { readText } from '../../app/renderer/src/screens/settings/copy.ts'
-import { answeredBy, dates, defaultFirst, folded, inTurn, needsYou, problem, sessionTitle, standing, steps, when, workedFor } from '../../app/renderer/src/screens/chat/words.ts'
+import { answeredBy, dates, defaultFirst, folded, inTurn, needsYou, problem, sessionTitle, standing, steps, upTo9, when, workedFor } from '../../app/renderer/src/screens/chat/words.ts'
 
 test('an answer names its model as soon as it is known, and never one that then changes', () => {
   const x = { harness: 'claude', model: 'opus' } as const
@@ -75,6 +75,10 @@ test('only a session that is stopped, quiet or waiting needs the person', (t) =>
   assert.deepEqual((['usage_limit', 'stalled', 'waiting_on_you', 'working', 'finished'] as const).filter(needsYou), ['usage_limit', 'stalled', 'waiting_on_you'])
   assert.equal(standing({ status: 'usage_limit', at_ms: Date.now(), resets_ms: Date.now() + 3_600_000 }), 'Limit resets at 4 PM')
   assert.equal(standing({ status: 'waiting_on_you', at_ms: Date.now() - 25 * 3_600_000, resets_ms: null }), 'Waiting since Thu 15, 2 PM')
+})
+
+test('the number on Chat stops at 9+', () => {
+  assert.deepEqual([1, 9, 10, 140].map(upTo9), ['1', '9', '9+', '9+'])
 })
 
 test('searching and reading conversations share one agent step', () => {

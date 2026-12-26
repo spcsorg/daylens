@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
+import { upTo9 } from './words.ts'
 
 /** An icon in the title bar that opens a list under itself. The icon again, Escape, a click elsewhere or tabbing out closes it. */
 export function Menu({ label, icon, count = 0, open, onOpen, children }: { label: string; icon: ReactNode; count?: number; open: boolean; onOpen: (open: boolean) => void; children: ReactNode }) {
@@ -29,13 +30,13 @@ export function Menu({ label, icon, count = 0, open, onOpen, children }: { label
     }
   }, [open])
   return (
-    <div className="chat-menu-at" ref={root} onBlur={(e) => open && e.relatedTarget && !e.currentTarget.contains(e.relatedTarget) && onOpen(false)}>
+    <div className="chat-menu-at" ref={root} onKeyDown={onArrow} onBlur={(e) => open && e.relatedTarget && !e.currentTarget.contains(e.relatedTarget) && onOpen(false)}>
       <button ref={button} type="button" className="icon-btn" title={label} aria-label={count ? `${label}, ${count} waiting on you` : label} aria-expanded={open} onClick={() => onOpen(!open)}>
         {icon}
-        {count > 0 && <span className="chat-count">{count > 9 ? '9+' : count}</span>}
+        {count > 0 && <span className="chat-count">{upTo9(count)}</span>}
       </button>
       {open && (
-        <div className="chat-menu" role="region" aria-label={label} onKeyDown={onArrow}>
+        <div className="chat-menu" role="region" aria-label={label}>
           <div ref={list} className="chat-menu-list" onScroll={fade}>
             {children}
           </div>
@@ -50,9 +51,11 @@ const ROWS = '.chat-row-open, .chat-agent'
 function onArrow(e: ReactKeyboardEvent<HTMLElement>) {
   const step = { ArrowDown: 1, ArrowUp: -1 }[e.key]
   const from = e.target as HTMLElement
-  if (!step || from.matches('input')) return
-  e.preventDefault()
   const rows = [...e.currentTarget.querySelectorAll<HTMLElement>(ROWS)]
+  if (!step || !rows.length || from.matches('input')) return
+  e.preventDefault()
+  // The icon keeps the focus when the list opens before its rows are read.
+  if (step === 1 && from.matches('.icon-btn')) return rows[0]!.focus()
   const at = rows.indexOf(from.closest('.chat-row')?.querySelector<HTMLElement>(ROWS) ?? from)
   if (at >= 0) rows[at + step]?.focus()
 }

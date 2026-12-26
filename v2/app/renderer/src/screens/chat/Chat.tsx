@@ -34,8 +34,8 @@ export function Chat({ draft, onMark }: { draft: { text: string; n: number } | n
   const go = useCallback(
     (id: number | null) => {
       show(null)
-      void open(id)
-      document.querySelector<HTMLElement>('.chat-composer textarea')?.focus()
+      // Once it is the one open, so nothing typed lands in the conversation being left.
+      void open(id).then(() => get().chat === id && document.querySelector<HTMLElement>('.chat-composer textarea')?.focus())
     },
     [show],
   )
@@ -102,7 +102,11 @@ export function Chat({ draft, onMark }: { draft: { text: string; n: number } | n
             <Menu label="Agents" icon={<ChatIcon name="agents" />} count={waitingIn(sessions)} open={menu === 'agents'} onOpen={(on) => show(on ? 'agents' : null)}>
               <AgentList sessions={sessions} onPick={() => show(null)} />
             </Menu>
-            <Menu label="Recent chats" icon={<Icon name="history" />} open={menu === 'chats'} onOpen={(on) => show(on ? 'chats' : null)}>
+            <Menu label="Recent chats" icon={<Icon name="history" />} open={menu === 'chats'} onOpen={(on) => {
+              if (on && chat.daysFailed) void loadDays()
+              show(on ? 'chats' : null)
+            }}>
+              {chat.daysFailed && <p className="chat-menu-none">Your chats couldn’t be loaded.</p>}
               {chat.days && <Chats days={chat.days} open={chat.tab === 'chats' ? chat.chat : null} answering={new Set(chat.answering.values())} onPick={go} />}
             </Menu>
             <IconButton icon="compose" label="New chat" onClick={() => go(null)} />

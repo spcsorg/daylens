@@ -85,6 +85,8 @@ const COMMITS =
   'Daylens lists the commits made in their agents’ sessions under your answer by itself, because commits never leave this computer. You can’t see them, so never say that nothing shipped or that there are no commits. Your first sentence says the commits below are what went in. The points are what else went out, and what is still open.'
 
 interface Row {
+  v1_role: NonNullable<Exchange['previous']>['role'] | null
+  v1_rating: 'up' | 'down' | null
   id: number
   chat_id: number
   question: string
@@ -102,6 +104,7 @@ interface Row {
 }
 
 const exchange = (r: Row): Exchange => ({
+  ...(r.v1_role ? { previous: { role: r.v1_role, rating: r.v1_rating } } : {}),
   id: r.id, chat_id: r.chat_id, question: r.question, asked_ms: r.asked_wall_ms, harness: r.harness, model: r.model, effort: r.effort, state: r.state,
   answer: r.answer, sources: JSON.parse(r.sources) as ChatSource[], lookups: JSON.parse(r.lookups) as Lookup[], worked_ms: r.worked_ms, resets_ms: r.resets_wall_ms, outdated: r.outdated === 1,
 })
@@ -111,6 +114,13 @@ const says = (q: string) => {
   const signs = q.match(/[\p{L}\p{N}]/gu) ?? []
   return !GREETING.test(q) && (signs.length >= 3 || /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u.test(q))
 }
+
+const CODE = /^\s*```[^]*?(?:^\s*```.*$|(?![^]))/gm
+/** A line of an answer without the marks it was written with; nothing for a table's. */
+const plain = (line: string) =>
+  /^\s*\|/.test(line)
+    ? ''
+    : line.replace(/^\s*(?:(?:#{1,6}|>|[-*+]|\d{1,3}[.)])\s+)+/, '').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/(\*{1,3}|_{2,3}|`)(\S(?:.*?\S)?)\1/g, '$2')
 
 // An answer resting on something a deletion still under way covers is already gone as far as anyone can see.
 const SHOWN = `NOT EXISTS (SELECT 1 FROM chat_reads c JOIN deletion_fence f ON f.kind = 'read' AND f.ref = c.read_id WHERE c.exchange_id = e.id)`
@@ -133,21 +143,28 @@ export class Chats {
   }
 
   list(): ChatDay[] {
-    const rows = this.db.prepare(`SELECT e.chat_id AS id, e.question, iif(e.outdated, NULL, e.answer) AS answer, e.asked_wall_ms AS updated_ms, c.title AS named FROM chat_exchanges e JOIN chats c ON c.id = e.chat_id WHERE ${SHOWN} ORDER BY e.id`).all() as { id: number; question: string; answer: string | null; updated_ms: number; named: string | null }[]
+    const rows = this.db.prepare(`SELECT e.chat_id AS id, e.question, e.asked_wall_ms AS updated_ms, c.title AS named FROM chat_exchanges e JOIN chats c ON c.id = e.chat_id WHERE ${SHOWN} ORDER BY e.id`).all() as { id: number; question: string; updated_ms: number; named: string | null }[]
     const chats = new Map<number, ChatDay['chats'][number] & { says: number }>()
     for (const r of rows) {
       // A chat goes by the name it was given, else its first real question, else the first line of an answer that says
       // something, else the first thing said in it.
-      const reply = () => r.answer?.replace(NUMBERS, '').split('\n').find(says)
-      const asked = says(r.question)
-      const said = r.named ?? (asked ? r.question : reply())
-      const title = said ?? r.question
-      const worth = r.named !== null ? 3 : asked ? 2 : said ? 1 : 0
+      const [title, worth] = r.named !== null ? [r.named, 2] : [r.question, says(r.question) ? 1 : 0]
       const c = chats.get(r.id)
       if (!c) chats.set(r.id, { id: r.id, title, updated_ms: r.updated_ms, says: worth })
       else {
         c.updated_ms = Math.max(c.updated_ms, r.updated_ms)
         if (worth > c.says) [c.title, c.says] = [title, worth]
+      }
+    }
+    // Only these need their answers read, which can be long.
+    const answers = this.db.prepare(`SELECT e.answer FROM chat_exchanges e WHERE e.chat_id = ? AND e.outdated = 0 AND e.answer IS NOT NULL AND ${SHOWN} ORDER BY e.id`)
+    for (const c of chats.values()) {
+      if (c.says > 0) continue
+      for (const { answer } of answers.iterate(c.id) as Iterable<{ answer: string }>) {
+        const line = answer.replace(NUMBERS, '').replace(CODE, '').split('\n').map(plain).find(says)
+        if (line === undefined) continue
+        c.title = line
+        break
       }
     }
     const days: ChatDay[] = []
@@ -232,6 +249,7 @@ export class Chats {
     this.checkPick(pick)
     const row = this.row(id)
     if (!row) throw new Error('This question was deleted.')
+    if (row.v1_role) throw new Error('Daylens 1 messages can’t be sent again.')
     this.checkIdle(row.chat_id)
     if (this.read(row.chat_id).at(-1)?.id !== id) throw new Error('Only the last question can be asked again.')
     this.db.transaction(() => {
@@ -364,7 +382,7 @@ export class Chats {
     try {
       if (this.o.off()) out = { state: 'off' }
       else {
-        const earlier = this.read(row.chat_id).filter((e) => e.id < id)
+        const earlier = this.read(row.chat_id).filter((e) => e.id < id && !e.previous)
         // This answer rests on what the ones before it rested on.
         store.db.prepare('INSERT OR IGNORE INTO chat_reads SELECT ?, read_id FROM chat_reads WHERE exchange_id IN (SELECT id FROM chat_exchanges WHERE chat_id = ? AND id < ? AND outdated = 0)').run(id, row.chat_id, id)
         stop.signal.throwIfAborted()
@@ -425,4 +443,3 @@ export class Chats {
     emit({ e: 'chat_done', exchange: exchange(saved ? this.row(row.id)! : { ...row, state: 'stopped' }) })
   }
 }
-

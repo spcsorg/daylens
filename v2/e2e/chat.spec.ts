@@ -643,6 +643,9 @@ test('Recent chats opens from its icon and closes with it, Escape, a click elsew
     await d.window.keyboard.press('Shift+Tab')
     await expect(recentButton(d)).toBeFocused()
     await expect(recent(d)).toBeVisible()
+    await d.window.keyboard.press('ArrowDown')
+    await expect(rows.first()).toBeFocused()
+    await recentButton(d).focus()
     await d.window.keyboard.press('Shift+Tab')
     await expect(recent(d)).toHaveCount(0)
     // Search opened over the list closes it, and gives its icon the focus back.

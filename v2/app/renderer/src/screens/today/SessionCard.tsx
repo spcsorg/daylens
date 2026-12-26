@@ -126,7 +126,7 @@ export function SessionCardAt({ at, ...props }: Props & { at: number }) {
 export function SessionCard({ s, from, onClose, onAsk, onMark }: Props & { s: SessionView }) {
   const recorded = s.recorded ?? s
   const calendar = useContext(CalendarContext)
-  const { data, error } = useQuery({ q: 'session', start_ms: recorded.start_ms, end_ms: recorded.end_ms }, { live: Date.now() - recorded.end_ms < 24 * 3_600_000 })
+  const { data, error, current } = useQuery({ q: 'session', start_ms: recorded.start_ms, end_ms: recorded.end_ms, apps: s.places.map(p => p.app.id) }, { live: Date.now() - recorded.end_ms < 24 * 3_600_000 })
   const scrim = useRef<HTMLDivElement>(null)
   const card = useRef<HTMLDivElement>(null)
   const [closing, setClosing] = useState(false)
@@ -220,6 +220,7 @@ export function SessionCard({ s, from, onClose, onAsk, onMark }: Props & { s: Se
           <div className="session-inside">
             {error && <p className="muted">Couldn’t read what’s in this session.</p>}
             {editor.edit ? <HourEditor e={editor} /> : s.summary && <p>{s.summary}</p>}
+            {current && data?.previous?.map(edit => <p key={edit.id} style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}><strong>{edit.title}</strong>{edit.body && '\n' + edit.body}</p>)}
             {s.ms !== null && groups.length > 1 && (
               <div className="session-split" aria-hidden="true">
                 {groups.map((g) => (
