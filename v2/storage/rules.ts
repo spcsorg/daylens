@@ -202,10 +202,10 @@ export class Rules {
     return this.privacy.excludes(row.app_id, row.app_path, aumid, row.app_name)
   }
 
-  /** Whether a row seen at fromWallMs may be taken to cover (from, to]: no pause or deletion for it falls in between. */
-  mayCover(appId: string | null, url: string | null, fromWallMs: number, toWallMs: number): boolean {
+  /** A pause cannot hide an already written summary. Deletions still cover its whole period. */
+  mayCover(appId: string | null, url: string | null, fromWallMs: number, toWallMs: number, writtenAt = toWallMs): boolean {
     const overlaps = (s: number, e: number) => s <= toWallMs && e > fromWallMs
-    for (const p of this.pauses) if (overlaps(p.since_wall_ms, pauseEnd(p)) && pauseCovers(p, appId)) return false
+    for (const p of this.pauses) if (p.since_wall_ms <= writtenAt && overlaps(p.since_wall_ms, pauseEnd(p)) && pauseCovers(p, appId)) return false
     for (const t of this.tombstones) {
       if (overlaps(t.from_wall_ms ?? Number.NEGATIVE_INFINITY, t.to_wall_ms ?? Number.POSITIVE_INFINITY) && tombstoneMatches(t, appId, url)) return false
     }
