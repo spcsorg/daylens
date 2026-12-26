@@ -10,7 +10,7 @@ import path from 'node:path'
 import os from 'node:os'
 import { setTimeout as wait } from 'node:timers/promises'
 import { registerMacBrowserHosts } from '../../capture/browserHosts.ts'
-import { stopClis } from '../../retrieval/cliProcess.ts'
+import { resumeClis, stopClis } from '../../retrieval/cliProcess.ts'
 import { enterprise } from '../package/windowsEnterprise.ts'
 import { crashReporter } from '../shared/crashReports.ts'
 import type { WorkAction, WorkMember } from '../shared/onboarding.ts'
@@ -197,7 +197,9 @@ function startReader(): void {
   })
   port2.start()
   void refreshPause()
+  const currentReader = reader
   reader.on('exit', (code) => {
+    if (reader && reader !== currentReader) return
     sync?.stop()
     sync = undefined
     if (quitting) return
@@ -573,11 +575,14 @@ async function quit(): Promise<void> {
 async function restartToUpdate(): Promise<void> {
   if (quitting) return
   await prepareToQuit()
-  await installUpdate(async (err) => {
+  await installUpdate((err) => {
     log(`update install failed ${err.message}`)
-    await dialog.showMessageBox({ type: 'error', message: 'Daylens couldn’t install the update.', detail: 'Daylens reopens on this version and tries again later.' })
-    app.relaunch()
-    app.exit(0)
+    quitting = false
+    updateReady = null
+    resumeClis()
+    startRecording()
+    if (loadedWindow && !loadedWindow.isDestroyed()) connectWindow(loadedWindow)
+    void dialog.showMessageBox({ type: 'error', message: 'Daylens couldn’t install the update.', detail: 'Daylens will try again later.' })
   })
 }
 
@@ -652,6 +657,15 @@ app.whenReady().then(() => {
   }
 })
 
+function startRecording(): void {
+  capture.start()
+  startAi(prefs.aiProvider, () => {
+    configureReader()
+    configureHours()
+  })
+  startReader()
+}
+
 function startServices(member: WorkMember | null): void {
   if (work) {
     if (!member || work.member) return
@@ -676,12 +690,7 @@ function startServices(member: WorkMember | null): void {
   capture.on('helper', pushShell)
   capture.on('activity', () => reader?.postMessage({ type: 'activity' }))
   // First, so nothing below can hold up recording.
-  capture.start()
-  startAi(prefs.aiProvider, () => {
-    configureReader()
-    configureHours()
-  })
-  startReader()
+  startRecording()
   powerMonitor.on('resume', refreshPause)
   if (work) powerMonitor.on('resume', () => sync?.refresh())
   // Requests filed while Daylens was closed: those still in time run or show, the rest expire.
