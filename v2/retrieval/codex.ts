@@ -5,7 +5,7 @@ import path from 'node:path'
 import { createInterface } from 'node:readline'
 import { QUOTA, type ApiRequest, type CallResult } from '../engine/backends.ts'
 import { cliEnv, commandEnv, launchCli } from './cli.ts'
-import { stopCli } from './cliProcess.ts'
+import { stopCli, track } from './cliProcess.ts'
 
 export const CODEX_MODEL = 'gpt-6.3-astra'
 const disable = [
@@ -33,7 +33,7 @@ export const launchCodex: Launch = (command, argv, opts) => {
   const home = opts.env.CODEX_HOME ?? path.join(os.homedir(), '.codex')
   if (process.platform === 'darwin') {
     const root = existsSync(home) ? realpathSync(home) : home
-    return spawn('/usr/bin/sandbox-exec', ['-D', `ROOT=${root}`, '-p', profile, command, ...argv], { ...opts, detached: true, env: commandEnv(command, opts.env) })
+    return track(spawn('/usr/bin/sandbox-exec', ['-D', `ROOT=${root}`, '-p', profile, command, ...argv], { ...opts, detached: true, env: commandEnv(command, opts.env) }))
   }
   // Nothing turns these off, unlike what config.toml adds.
   if (instructions.some((f) => existsSync(path.join(home, f)))) throw new Error('Codex configuration not isolated')

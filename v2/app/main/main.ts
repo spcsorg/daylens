@@ -8,7 +8,9 @@ import { once } from 'node:events'
 import { existsSync } from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
+import { setTimeout as wait } from 'node:timers/promises'
 import { registerMacBrowserHosts } from '../../capture/browserHosts.ts'
+import { stopClis } from '../../retrieval/cliProcess.ts'
 import { enterprise } from '../package/windowsEnterprise.ts'
 import { crashReporter } from '../shared/crashReports.ts'
 import type { WorkAction, WorkMember } from '../shared/onboarding.ts'
@@ -484,10 +486,8 @@ async function workAction(action: WorkAction): Promise<ActionResult> {
       // Closing the last window can quit Electron before the capture service has stopped.
       win?.hide()
       tray?.destroy()
-      reader?.kill()
-      reader = null
       work.member = null
-      const stopped = await Promise.allSettled([revoked, capture.stop()])
+      const stopped = await Promise.allSettled([revoked, stopServices()])
       if (stopped.some((r) => r.status === 'rejected')) {
         await dialog.showMessageBox({ type: 'error', message: 'Daylens couldn’t finish signing out. Reopen Daylens and try again.' })
       } else if (app.isPackaged && !TEST_BUILD) app.relaunch()
@@ -529,6 +529,19 @@ const ctx: Ctx = {
   requests,
 }
 
+/** Asks the reader to end, so it stops the AI commands it started: ended by a signal, it would leave them running. */
+async function stopReader(): Promise<void> {
+  const child = reader
+  reader = null
+  if (!child?.pid) return void child?.kill()
+  const exited = new Promise((resolve) => child.once('exit', resolve))
+  child.postMessage({ type: 'quit' })
+  await Promise.race([exited, wait(2000)])
+  child.kill()
+}
+
+const stopServices = () => Promise.all([capture.stop(), stopReader(), stopClis()])
+
 async function quit(): Promise<void> {
   if (quitting) return
   quitting = true
@@ -537,8 +550,7 @@ async function quit(): Promise<void> {
   clearTimeout(resumeTimer)
   sync?.stop()
   if (app.isReady()) session.defaultSession.flushStorageData()
-  await capture.stop()
-  reader?.kill()
+  await stopServices()
   // Everything is saved. On a busy Mac app.exit() waits, sometimes for good, for Chromium's lowest-priority startup work.
   if (process.platform === 'darwin' && !BENCH) process.kill(process.pid, 'SIGKILL')
   app.exit(0)
@@ -548,8 +560,7 @@ async function restartToUpdate(): Promise<void> {
   if (quitting) return
   quitting = true
   stopServer()
-  await capture.stop()
-  reader?.kill()
+  await stopServices()
   await installUpdate(async (err) => {
     log(`update install failed ${err.message}`)
     await dialog.showMessageBox({ type: 'error', message: 'Daylens couldn’t install the update.', detail: 'Daylens reopens on this version and tries again later.' })

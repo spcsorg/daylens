@@ -4,6 +4,7 @@ import { access, stat } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { promisify } from 'node:util'
+import { track } from './cliProcess.ts'
 
 const ENV = ['PATH', 'HOME', 'USER', 'LOGNAME', 'SHELL', 'TMPDIR', 'LANG', 'LC_ALL', 'LC_CTYPE', 'TERM',
   'HTTPS_PROXY', 'HTTP_PROXY', 'NO_PROXY', 'NODE_EXTRA_CA_CERTS', 'CLAUDE_CONFIG_DIR', 'CODEX_HOME',
@@ -71,7 +72,7 @@ export function invocation(command: string, args: string[], platform = process.p
 export function launchCli(command: string, args: string[], opts: { cwd: string; env: NodeJS.ProcessEnv; windowsHide: boolean }) {
   const cmd = invocation(command, args)
   const env = commandEnv(command, opts.env)
-  return spawn(cmd.command, cmd.args, { ...opts, env, detached: process.platform !== 'win32', windowsVerbatimArguments: cmd.windowsVerbatimArguments })
+  return track(spawn(cmd.command, cmd.args, { ...opts, env, detached: process.platform !== 'win32', windowsVerbatimArguments: cmd.windowsVerbatimArguments }))
 }
 
 export function commandEnv(command: string, env: NodeJS.ProcessEnv) {
