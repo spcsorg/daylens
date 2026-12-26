@@ -72,7 +72,7 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
                 share={o.coverage ?? 0}
                 note={`${coreHours(me.org.coreStart, me.org.coreEnd)}, ${workingDays(me.org.workingDays)}`}
               />
-              <Stat label="Active now" value={o.activeCount} unit={`of ${o.people}`} note={<><span className="dot-now" />In the last 5 minutes</>} />
+              <Stat label="Active now" value={o.activeCount} unit={`of ${o.people}`} note={<><span className="dot-now" />In the last 20 minutes</>} />
             </div>
             <div className="stats stats-phone">
               <Stat href="/people" label="Logged" value={hoursText(o.totalSeconds)} unit="h" />
