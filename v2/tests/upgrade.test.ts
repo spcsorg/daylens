@@ -487,10 +487,15 @@ test('a recent imported hour stays local even when mixed with beta activity and 
   const storage = new Storage(store, data, { deletionStallMs: Infinity })
   const hour = day / 24
   for (const t of [start + 240000, start + 3 * hour]) {
-    storage.importObservations([{ run: 'beta', seq: t, boot: 'test', platform: 'windows', source: 'test', kind: 'focus', event_wall_ms: t,
-      event_mono_us: 0, tz: 'UTC', tz_offset_min: 0, app_id: 'example.new', app_name: 'New', title: 'New', title_state: 'ok', title_raw: null,
-      state: 'ok', pid: null, window: null, app_path: null, detail: null }])
+    const beta = { run: 'beta', boot: 'test', platform: 'windows', source: 'test', tz: 'UTC', tz_offset_min: 0,
+      app_id: null, app_name: null, title: null, title_state: null, title_raw: null, pid: null, window: null, app_path: null, detail: null }
+    storage.importObservations([
+      { ...beta, kind: 'focus', seq: t, event_wall_ms: t, event_mono_us: t * 1000, state: 'ok', app_id: 'example.new', app_name: 'New', title: 'New', title_state: 'ok' },
+      { ...beta, kind: 'session', seq: t + 1, event_wall_ms: t + 90000, event_mono_us: (t + 90000) * 1000, state: 'locked' },
+      { ...beta, kind: 'session', seq: t + 2, event_wall_ms: t + 120000, event_mono_us: (t + 120000) * 1000, state: 'unlocked' },
+    ])
   }
+  assert.deepEqual(storage.db.prepare("SELECT end_wall_ms-start_wall_ms FROM intervals WHERE app_id='example.new'").pluck().all(), [90000, 90000])
   const seen: string[] = []
   const hours = new HourWriting(storage, { log: () => {}, now: () => start + 5 * hour })
   hours.setWriter({ name: 'stub', async write(packet) { seen.push(packet.hour); throw new Error('offline') } })
