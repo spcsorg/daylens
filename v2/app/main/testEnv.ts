@@ -16,7 +16,7 @@ if (app.isPackaged && !TEST_BUILD) for (const k of ['DAYLENS_TEST_NOW', 'DAYLENS
 try {
   windowAt(process.env.DAYLENS_WINDOW_AT)
 } catch {
-  process.stderr.write('DAYLENS_WINDOW_AT is not "x,y"\n')
+  process.stderr.write('DAYLENS_WINDOW_AT is not "x,y" or "hidden"\n')
   process.exit(64)
 }
 

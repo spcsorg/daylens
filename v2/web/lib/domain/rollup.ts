@@ -13,6 +13,8 @@ export type RollupBlock<P> = {
   end: number;
   kind: "work" | "idle" | "away";
   projectId?: P;
+  /** Whether the client it was matched to is billable, for work with no project yet. */
+  clientBillable?: boolean;
   deleted?: boolean;
 };
 
@@ -53,7 +55,7 @@ export function rollupDay<P extends string>(
     const row = rows.get(key) ?? { projectId: key, seconds: 0, billableSeconds: 0, coreSeconds: 0, idleSeconds: 0 };
     if (b.kind === "work") {
       row.seconds += ms / 1000;
-      if (key !== undefined && billable(key)) row.billableSeconds += ms / 1000;
+      if (key === undefined ? b.clientBillable : billable(key)) row.billableSeconds += ms / 1000;
       if (working) row.coreSeconds += overlap(b.start, b.end, coreFrom, coreTo) / 1000;
     } else {
       row.idleSeconds += ms / 1000;
@@ -63,8 +65,10 @@ export function rollupDay<P extends string>(
   return [...rows.values()];
 }
 
+type ClientBlock = Block & Pick<RollupBlock<string>, "clientBillable">;
+
 /** Rebuilds a member's rollup rows for one local day from their blocks, as the ingest path will after each upload. */
-export function rollupsFor(blocks: Block[], projects: Pick<Project, "id" | "billable">[], org: Org, memberId: string, date: string): DailyRollup[] {
+export function rollupsFor(blocks: ClientBlock[], projects: Pick<Project, "id" | "billable">[], org: Org, memberId: string, date: string): DailyRollup[] {
   const billable = new Map(projects.map((p) => [p.id, p.billable]));
   return rollupDay(blocks, date, org.policy, (id) => billable.get(id) ?? false).map((row) => ({
     orgId: org.id,
@@ -78,11 +82,11 @@ export function rollupsFor(blocks: Block[], projects: Pick<Project, "id" | "bill
  * Every rollup row for one member's blocks under the org's policy, and the local dates they span, padded two days each side
  * so rows the other time zone put on a neighbouring day are replaced too: between zones 25 hours apart, a block moves two.
  */
-export function rebuildRollups(blocks: Block[], projects: Pick<Project, "id" | "billable">[], org: Org, memberId: string): { from: string; to: string; rows: DailyRollup[] } | null {
+export function rebuildRollups(blocks: ClientBlock[], projects: Pick<Project, "id" | "billable">[], org: Org, memberId: string): { from: string; to: string; rows: DailyRollup[] } | null {
   const live = blocks.filter((b) => !b.deleted);
   if (!live.length) return null;
   const tz = org.policy.timeZone;
-  const byDate = new Map<string, Block[]>();
+  const byDate = new Map<string, ClientBlock[]>();
   for (const b of live) {
     for (const date of datesBetween(localDate(b.start, tz), localDate(Math.max(b.start, b.end - 1), tz))) {
       if (!byDate.has(date)) byDate.set(date, []);

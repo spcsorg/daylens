@@ -223,6 +223,21 @@ function setup() {
   return { r, home, hist, reader, visits }
 }
 
+test('an existing browser cursor cannot read behind the privacy boundary after an upgrade', async t => {
+  const { r, hist, reader, visits } = setup()
+  t.after(() => { hist.close(); r.close() })
+  r.clock.t = NOON
+  r.storage.start()
+  await reader().readAll()
+  r.store.setMeta(FROM_KEY, String(NOON))
+  r.store.flush(true)
+  chromiumVisit(hist, { url: 'https://hidden.example/', title: 'Hidden', at: NOON - MIN })
+  chromiumVisit(hist, { url: 'https://visible.example/', title: 'Visible', at: NOON + MIN })
+  r.clock.t += 2 * MIN
+  await reader().readAll()
+  assert.deepEqual(visits().map(v => v.title), ['Visible'])
+})
+
 test('the first read starts at the beginning of that day, later reads take only new visits, and visits get no time', async () => {
   const { r, hist, reader, visits } = setup()
   const dayStart = NOON - 12 * HOUR

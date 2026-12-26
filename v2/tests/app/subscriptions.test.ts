@@ -102,6 +102,46 @@ test('a login wrapper cannot hold the status pipes open past the timeout', { ski
   assert.ok(Date.now() - start < 4000)
 })
 
+test('a sign-in check that is too slow keeps what the command last said, and never takes one it never gave', { skip: process.platform === 'win32' }, async (t) => {
+  const home = mkdtempSync(path.join(os.tmpdir(), 'cli slow '))
+  t.after(() => rmSync(home, { recursive: true, force: true }))
+  const env = { HOME: home, PATH: home }
+  const says = (provider: 'claude' | 'codex', text: string) => writeFileSync(path.join(home, provider), `#!/bin/sh\n${text}\n`, { mode: 0o755 })
+  const slow = async (provider: 'claude' | 'codex') => (says(provider, 'exec /bin/sleep 5'), (await subscription(provider, false, env, 200)).status)
+  const out = { installed: true, signedIn: false, plan: null }
+  assert.deepEqual(await slow('claude'), out)
+  assert.deepEqual(await slow('codex'), out)
+  const claude = async (authMethod: string) => (says('claude', `echo '${JSON.stringify({ loggedIn: true, authMethod, subscriptionType: 'max' })}'`), subscription('claude', false, env))
+  await claude('claude.ai')
+  assert.deepEqual(await slow('claude'), { installed: true, signedIn: true, plan: 'max' })
+  await claude('console')
+  assert.deepEqual(await slow('claude'), out)
+  says('codex', 'echo "Logged in using ChatGPT"')
+  await subscription('codex', false, env)
+  assert.deepEqual(await slow('codex'), { ...out, signedIn: true })
+})
+
+test('a chosen Codex too busy to say who is signed in keeps what it last said', { skip: process.platform === 'win32' }, async (t) => {
+  const home = mkdtempSync(path.join(os.tmpdir(), 'codex slow '))
+  t.after(() => (stopServer(), rmSync(home, { recursive: true, force: true })))
+  const env = { HOME: home, PATH: home }
+  writeFileSync(path.join(home, 'codex'), '#!/bin/sh\n[ "$1" = login ] && echo "Logged in using ChatGPT" && exit\nexec /bin/sleep 20\n', { mode: 0o755 })
+  await subscription('codex', false, env)
+  const start = Date.now()
+  assert.equal((await subscription('codex', true, env, 200)).status.signedIn, true)
+  assert.ok(Date.now() - start < 4000)
+})
+
+test('a shell that takes a few seconds to open still finds the command', { skip: process.platform === 'win32' }, async (t) => {
+  const home = mkdtempSync(path.join(os.tmpdir(), 'slow shell '))
+  t.after(() => rmSync(home, { recursive: true, force: true }))
+  const shell = path.join(home, 'shell')
+  const cli = path.join(home, 'codex')
+  writeFileSync(cli, '', { mode: 0o755 })
+  writeFileSync(shell, '#!/bin/sh\n/bin/sleep 4\necho "$HOME/codex"\n', { mode: 0o755 })
+  assert.equal(await findCli('codex', { PATH: '/usr/bin:/bin', HOME: home, SHELL: shell }), cli)
+})
+
 test('switching away while finding Codex prevents the stale probe from launching a server', { skip: process.platform === 'win32' }, async (t) => {
   const home = mkdtempSync(path.join(os.tmpdir(), 'cli stale '))
   t.after(() => rmSync(home, { recursive: true, force: true }))

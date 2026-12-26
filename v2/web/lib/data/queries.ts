@@ -107,8 +107,9 @@ export function overview(t: Tables, session: Session | null, args: OverviewArgs,
   checkRange(args);
   const access = requireAdmin(t, session);
   const { org } = access;
-  const people = membersInScope(t, access, args.teamId);
-  const ids = new Set(people.map((m) => m.id));
+  const everyone = membersInScope(t, access, args.teamId, true);
+  const people = everyone.filter((m) => m.status === "active");
+  const ids = new Set(everyone.map((m) => m.id));
   const projects = new Map(t.projects.filter((p) => p.orgId === org.id).map((p) => [p.id, p]));
   const clients = new Map(t.clients.filter((c) => c.orgId === org.id).map((c) => [c.id, c]));
   const filtered = args.clientId !== undefined || args.projectId !== undefined || args.billable !== undefined;
@@ -149,10 +150,11 @@ export function overview(t: Tables, session: Session | null, args: OverviewArgs,
     .sort((a, b) => a.minutes - b.minutes);
 
   const recorded = new Set(scopedRows.filter((r) => r.seconds > 0).map((r) => r.memberId));
-  const tracked = people.filter((m) => recorded.has(m.id));
+  const tracked = everyone.filter((m) => recorded.has(m.id));
 
   return {
     people: people.length,
+    /** People who recorded time in the period, those who have left since included. */
     tracked: tracked.length,
     /** People with time in the period and filters, as opposed to everyone in scope. */
     logged: new Set(rows.filter((r) => r.seconds > 0).map((r) => r.memberId)).size,
@@ -196,7 +198,7 @@ export function people(t: Tables, session: Session | null, args: PeopleArgs, now
         title: m.title,
         teams: teams.get(m.id) ?? [],
         seconds,
-        billableShare: withProject > 0 ? sum(own, (r) => r.billableSeconds) / withProject : null,
+        billableShare: seconds > 0 ? sum(own, (r) => r.billableSeconds) / seconds : null,
         coverage: expected > 0 ? Math.min(1, core / expected) : null,
         idleSeconds: sum(own, (r) => r.idleSeconds),
         outsideCoreSeconds: seconds - core,
@@ -212,7 +214,7 @@ export function person(t: Tables, session: Session | null, args: Range & { membe
   checkRange(args);
   const access = requireAdmin(t, session);
   const { org } = access;
-  const member = requireMemberInScope(t, access, args.memberId);
+  const member = requireMemberInScope(t, access, args.memberId, true);
   const rows = t.dailyRollups.filter((r) => r.memberId === member.id && r.date >= args.from && r.date <= args.to);
   const short = datesBetween(args.from, args.to).length <= 7;
   const from = dayStart(args.from, org.policy.timeZone);
@@ -268,7 +270,7 @@ export function catalog(t: Tables, session: Session | null, range: Range) {
   const access = requireAdmin(t, session);
   const { org } = access;
   const people = membersInScope(t, access);
-  const rows = rollups(t, org.id, range, new Set(people.map((m) => m.id)));
+  const rows = rollups(t, org.id, range, new Set(membersInScope(t, access, undefined, true).map((m) => m.id)));
   const names = new Map(t.members.map((m) => [m.id, m.name]));
   const teams = new Map(t.teams.filter((x) => x.orgId === org.id).map((x) => [x.id, x.name]));
   const mayAssign = (a: { memberId?: string; teamId?: string }) => {

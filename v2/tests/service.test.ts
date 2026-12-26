@@ -349,6 +349,43 @@ function v1Config(appData: string, folder: string, config: Record<string, unknow
 // V1's data folders: the Mac app's, then its older name; on Windows and Linux, the app's and the Windows build's.
 const [V1_FOLDER, V1_OTHER_FOLDER] = process.platform === 'darwin' ? ['Daylens Desktop', 'Daylens'] : ['Daylens', 'DaylensWindows']
 
+test('resuming after review requests capture restart and restores opted-in agent sessions', async () => {
+  const { work, dataDir } = setup()
+  const appData = path.join(work, 'appData')
+  v1Config(appData, V1_FOLDER, { trackingControlsEnabled: true, trackingExcludedSites: [null, 'hidden.invalid'] })
+  const env = { HOME: work, USERPROFILE: work, CLAUDE_CONFIG_DIR: path.join(work, '.claude'), CODEX_HOME: path.join(work, '.codex') }
+  const args = ['--v1-app-data', appData, '--agent-sessions']
+  const review = spawn(process.execPath, [SERVICE, '--helper', process.execPath, '--helper-arg', FAKE, '--data-dir', dataDir, ...args, '--review-v1-privacy'], {
+    env: { ...process.env, ...env, FAKE_PIDFILE: path.join(work, 'pids') },
+  })
+  let output = ''
+  review.stdout.on('data', chunk => { output += chunk })
+  const enabled = () => {
+    const db = new Database(path.join(dataDir, DB_FILE), { readonly: true })
+    try {
+      return db.prepare("SELECT value FROM meta WHERE key='agent_sessions_enabled'").pluck().get()
+    } finally {
+      db.close()
+    }
+  }
+  try {
+    await waitFor(() => helperPids(work).length > 0)
+    assert.equal(enabled(), '0')
+    review.stdin.write('{"op":"resume","id":"review"}\n')
+    await waitFor(() => output.includes('"op":"privacy_reviewed"'))
+    assert.match(output, /"id":"review","ok":true/)
+  } finally {
+    await stopService(review)
+  }
+  const next = startService(dataDir, work, env, args)
+  try {
+    await waitFor(() => next.log().includes('helper hello'))
+    assert.equal(enabled(), '1')
+  } finally {
+    await stopService(next.proc)
+  }
+})
+
 test('installed over V1, a new store starts paused with the exclusions V1 kept, and only a new store reads them', async () => {
   const { work, dataDir } = setup()
   const appData = path.join(work, 'appData')
@@ -456,6 +493,74 @@ test('installed over a paused V1, browser history earlier that day is not read i
   assert.ok(r.from >= start, 'history is read from the carried pause, not the start of the day')
   assert.equal(r.visits, 0)
 })
+
+for (const failure of ['still writing', 'damaged']) {
+  test(`browser history keeps new pages but not earlier ones when Daylens 1 is ${failure}`, { skip: !WIN && process.platform !== 'darwin' }, async () => {
+    const { work, dataDir } = setup()
+    const profile = path.join(work, V1_FOLDER)
+    mkdirSync(profile)
+    const file = path.join(profile, 'daylens.sqlite')
+    const env: Record<string, string> = { HOME: work, USERPROFILE: work, DAYLENS_V2_HISTORY_HOME: work }
+    if (failure === 'still writing') {
+      const db = new Database(file)
+      db.exec('CREATE TABLE app_sessions (id INTEGER PRIMARY KEY, start_time INTEGER)')
+      db.close()
+      const preload = `
+        import fs from 'node:fs'
+        import { createRequire, syncBuiltinESMExports } from 'node:module'
+        if (process.argv[1] === ${JSON.stringify(SERVICE)}) {
+          const Database = createRequire(process.argv[1])('better-sqlite3')
+          const file = ${JSON.stringify(file)}
+          const writer = new Database(file)
+          const copy = fs.copyFileSync
+          fs.copyFileSync = (src, ...args) => {
+            copy(src, ...args)
+            if (src === file) writer.exec('INSERT INTO app_sessions VALUES (1,123)')
+          }
+          syncBuiltinESMExports()
+        }
+      `
+      env.NODE_OPTIONS = `--import=data:text/javascript;base64,${Buffer.from(preload).toString('base64')}`
+    } else writeFileSync(file, 'damaged')
+    const chrome = path.join(work, WIN ? 'AppData/Local/Google/Chrome/User Data' : 'Library/Application Support/Google/Chrome')
+    mkdirSync(path.join(chrome, 'Default'), { recursive: true })
+    writeFileSync(path.join(chrome, 'Local State'), JSON.stringify({ profile: { info_cache: { Default: {} } } }))
+    if (WIN) {
+      env.LOCALAPPDATA = path.join(work, 'AppData/Local')
+      mkdirSync(path.join(chrome, '../Application'))
+      writeFileSync(path.join(chrome, '../Application/chrome.exe'), '')
+    }
+    const hist = new Database(path.join(chrome, 'Default', 'History'))
+    hist.exec(`CREATE TABLE urls (id INTEGER PRIMARY KEY, url TEXT, title TEXT, hidden INTEGER);
+      CREATE TABLE visits (id INTEGER PRIMARY KEY, url INTEGER, visit_time INTEGER, transition INTEGER, originator_cache_guid TEXT);
+      CREATE TABLE visit_source (id INTEGER PRIMARY KEY, source INTEGER);
+      INSERT INTO urls VALUES (1,'https://earlier.example/','Earlier',0),(2,'https://new.example/','New',0)`)
+    const add = hist.prepare("INSERT INTO visits VALUES (NULL,?,?,805306368,'')")
+    const timestamp = (ms: number) => BigInt(ms) * 1000n + 11_644_473_600_000_000n
+    const start = Date.now()
+    add.run(1, timestamp(start - 60_000))
+    const svc = startService(dataDir, work, env, ['--v1-app-data', work, '--browser-history', '--reconcile-s', '1'])
+    try {
+      await waitFor(() => svc.log().includes('helper hello'))
+      assert.match(svc.log(), /v1 history import failed/)
+      const db = new Database(path.join(dataDir, DB_FILE), { readonly: true })
+      try {
+        const meta = db.prepare('SELECT value FROM meta WHERE key=?').pluck()
+        assert.ok(Number(meta.get('history_from_wall_ms')) >= start)
+        await waitFor(() => !!meta.get('history_browsers'))
+        add.run(2, timestamp(Date.now()))
+        const visits = db.prepare("SELECT url FROM observations WHERE kind='visit'").pluck()
+        await waitFor(() => visits.all().length > 0)
+        assert.deepEqual(visits.all(), ['https://new.example/'])
+      } finally {
+        db.close()
+      }
+    } finally {
+      hist.close()
+      await stopService(svc.proc)
+    }
+  })
+}
 
 test('started the way the app starts it, the service records agent sessions from the home folder', async () => {
   const { work, dataDir } = setup()

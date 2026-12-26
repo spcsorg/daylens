@@ -28,6 +28,12 @@ describe("rollupDay", () => {
     expect(by.none).toMatchObject({ seconds: 1800, billableSeconds: 0, coreSeconds: 1800, idleSeconds: 1.5 * 3600 });
   });
 
+  it("counts work for a billable client as billable before it has a project", () => {
+    const work = (h: number, clientBillable?: boolean) => ({ start: at(thursday, h), end: at(thursday, h + 1), kind: "work" as const, clientBillable });
+    const rows = rollupDay([work(9, true), work(10, false), work(11), { ...work(12, true), projectId: "internal" }, { ...work(13, true), kind: "idle" }], thursday, policy, billable);
+    expect(rows.map((r) => [r.projectId, r.seconds, r.billableSeconds])).toEqual([[undefined, 3 * 3600, 3600], ["internal", 3600, 0]]);
+  });
+
   it("uses the org's local day, clipping blocks that cross midnight", () => {
     const rows = rollupDay([{ start: at(thursday, 23), end: at("2026-11-20", 1), kind: "work", projectId: "audit" }], thursday, policy, billable);
     expect(rows).toEqual([{ projectId: "audit", seconds: 3600, billableSeconds: 3600, coreSeconds: 0, idleSeconds: 0 }]);

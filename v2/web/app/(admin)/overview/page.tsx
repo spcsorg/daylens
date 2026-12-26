@@ -24,7 +24,7 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
   const o = await getOverview(session, { from: p.from, to: p.to, teamId: team?.id, clientId: params.client, projectId: params.project, billable });
   const unit = p.kind === "day" ? "day" : p.kind;
   const sub = p.current ? `This ${unit} · ${p.label}` : p.kind === "week" ? `Week of ${p.label}` : p.label;
-  const billShare = o.withProjectSeconds > 0 ? o.billableSeconds / o.withProjectSeconds : 0;
+  const billShare = o.totalSeconds > 0 ? o.billableSeconds / o.totalSeconds : 0;
   const report = new URLSearchParams();
   if (params.date) report.set("date", params.date);
   if (team) report.set("team", team.id);
@@ -64,7 +64,7 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
           <>
             <div className="stats stats-desktop">
               <Stat href="/people" label="Total hours" value={hoursText(o.totalSeconds)} unit="h" note={`${o.tracked} ${o.tracked === 1 ? "person" : "people"} tracked · ${hrs(o.totalSeconds / Math.max(1, o.tracked))} each`} />
-              <Stat label="Billable" value={Math.round(billShare * 100)} unit="%" share={billShare} note={`${hoursText(o.billableSeconds)} of ${hrs(o.withProjectSeconds)} with a project`} />
+              <Stat label="Billable" value={Math.round(billShare * 100)} unit="%" share={billShare} note={`${hoursText(o.billableSeconds)} of ${hrs(o.totalSeconds)} recorded`} />
               <Stat
                 label="Core hours"
                 value={o.coverage === null ? "—" : Math.round(o.coverage * 100)}

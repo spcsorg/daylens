@@ -137,7 +137,7 @@ async function send(session: Session, args: { weekStart: string; teamId?: string
     if (mondayOf(args.weekStart) !== args.weekStart) throw new ValidationError({ form: "Choose a Monday to start the week." });
     const [conn] = await tx.select(fields).from(s.odooConnections).where(eq(s.odooConnections.orgId, access.org.id));
     if (!conn) throw new ValidationError({ form: "Connect Odoo in Settings first." });
-    await loadTimesheets(tx, t, access.org.id, args.weekStart, membersInScope(t, access, args.teamId).map((m) => m.id), true);
+    await loadTimesheets(tx, t, access.org.id, args.weekStart, membersInScope(t, access, args.teamId, true).map((m) => m.id), true);
     const sheets = t.timesheets.filter((x) => x.status === "approved").map((x) => {
       const m = t.members.find((y) => y.id === x.memberId)!;
       const lines = t.timesheetLines.filter((l) => l.timesheetId === x.id).map((l) => ({ ...l, project: t.projects.find((p) => p.id === l.projectId)! }));
@@ -164,8 +164,8 @@ async function send(session: Session, args: { weekStart: string; teamId?: string
   }));
   const emails = [...new Set(plan.sheets.map((x) => x.email))];
   const domain = [...emails.slice(1).map(() => "|"), ...emails.map((e) => ["work_email", "=ilike", e])];
-  const employees = await call("hr.employee", "search_read", [domain], { fields: ["id", "work_email"] }) as { id: number; work_email: string }[];
-  const employeeByEmail = new Map(employees.map((e) => [String(e.work_email).toLowerCase(), e.id]));
+  const employees = await call("hr.employee", "search_read", [domain], { fields: ["id", "work_email", "active"], context: { active_test: false } }) as { id: number; work_email: string; active: boolean }[];
+  const employeeByEmail = new Map(employees.filter((e) => e.active).map((e) => [String(e.work_email).toLowerCase(), e.id]));
   const recorded = plan.sent.map((r) => r.odooId);
   const alive = new Set(recorded.length ? await call("account.analytic.line", "search", [[["id", "in", recorded]]]) as number[] : []);
 
@@ -173,7 +173,9 @@ async function send(session: Session, args: { weekStart: string; teamId?: string
   for (const sheet of plan.sheets) {
     const employee = employeeByEmail.get(sheet.email.toLowerCase());
     const missing = sheet.lines.find((l) => !projectByCode.has(l.project.code));
-    if (!employee) result.skipped.push({ name: sheet.name, reason: `Odoo has no employee with the work email ${sheet.email}.` });
+    const archived = !employee && employees.some((e) => String(e.work_email).toLowerCase() === sheet.email.toLowerCase());
+    if (archived) result.skipped.push({ name: sheet.name, reason: `The employee with the work email ${sheet.email} is archived in Odoo.` });
+    else if (!employee) result.skipped.push({ name: sheet.name, reason: `Odoo has no employee with the work email ${sheet.email}.` });
     else if (missing) result.skipped.push({ name: sheet.name, reason: `Odoo has no project with the code ${missing.project.code}.` });
     if (!employee || missing) continue;
     const before = plan.sent.filter((r) => r.timesheetId === sheet.id);

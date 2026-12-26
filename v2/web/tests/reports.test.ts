@@ -3,6 +3,7 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { AccessError } from "@/lib/data/access";
 import { askReports } from "@/lib/data/askReports";
+import { getOverview, getPeople, getPerson, updatePolicy } from "@/lib/data";
 import { getReportPage, getReports, type ReportClient } from "@/lib/data/reports";
 import { appDb } from "@/lib/db/client";
 import * as schema from "@/lib/db/schema";
@@ -312,4 +313,35 @@ it("infers who attributed work from older desktops, counts only this week's live
     autoSeconds: 0, correctedSeconds: 0, unattributedSeconds: 2 * hour, inferredSeconds: 0,
     people: [{ ...graceRow, autoSeconds: 0, correctedSeconds: 0, inferredSeconds: 0 }],
   });
+});
+
+it("gives the same billable share in Reports, Overview, People and a person's week, counting work for a billable client with no project yet", async () => {
+  const range = { from: "2031-09-01", to: "2031-09-07" };
+  const org = env.tables.orgs[0]!;
+  const start = dayStart(range.from, org.policy.timeZone) + 9 * 3_600_000;
+  const scope = { orgId: org.id, ...as("Grace Mukamana") };
+  const project = env.tables.projects.find((p) => p.code === "LKB-AUD-26")!;
+  const client = randomUUID();
+  await env.pool.query("insert into clients (id,org_id,name,code,aliases,domains,billable) values ($1,$2,'Orchard','ORCH','{}','{}',true)", [client, org.id]);
+  await env.pool.query("insert into client_assignments (org_id,member_id,client_id) values ($1,$2,$3)", [org.id, scope.memberId, client]);
+  const block = (hour: number, clientId: string | null, projectId: string | null) => ({
+    id: String(hour), revision: 1, startMs: start + hour * 3_600_000, endMs: start + (hour + 1) * 3_600_000, kind: "work",
+    clientId, projectId, app: null, label: "Private sample", summary: null, deleted: false, confidence: null,
+  });
+  await desktopSync(scope, { deviceId: randomUUID(), platform: "windows", appVersion: "2", blocks: [
+    block(0, project.clientId, project.id), block(1, client, null), block(2, null, null), block(3, null, null),
+  ] });
+  const shares = async () => {
+    const report = (await getReports(owner(), { weekStart: range.from })).people.find((p) => p.id === scope.memberId)!;
+    const person = (await getPerson(owner(), { ...range, memberId: scope.memberId })).totals;
+    const overview = await getOverview(owner(), range);
+    return {
+      reports: report.billableSeconds / report.seconds, person: person.billableSeconds / person.seconds,
+      overview: overview.billableSeconds / overview.totalSeconds, people: (await getPeople(owner(), range)).find((p) => p.memberId === scope.memberId)!.billableShare,
+    };
+  };
+  const half = { reports: 0.5, person: 0.5, overview: 0.5, people: 0.5 };
+  expect(await shares()).toEqual(half);
+  await updatePolicy(owner(), { ...org.policy, coreStart: org.policy.coreStart + 60 });
+  expect(await shares()).toEqual(half);
 });

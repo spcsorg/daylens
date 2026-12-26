@@ -33,14 +33,45 @@ export interface AiSend {
   state: 'sending' | 'answered' | 'failed'
 }
 
+export interface Previous {
+  id: number
+  kind: string
+  title: string
+  body: string
+  start_ms: number
+  end_ms: number
+  generated: number
+}
+
+export function previousDate(item: Pick<Previous, 'kind' | 'start_ms' | 'end_ms'>, locale?: string): string {
+  const date = (ms: number) => new Date(ms).toLocaleDateString(locale, { day: 'numeric', month: 'short', year: 'numeric' })
+  const clock = (ms: number) => new Date(ms).toLocaleTimeString(locale, { hour: 'numeric', minute: '2-digit' })
+  const { start_ms: start, end_ms: end } = item
+  const day = date(start)
+  if (item.kind === 'Day' || item.kind === 'Summary') {
+    const last = date(end - 1)
+    return last === day ? day : day + ' – ' + last
+  }
+  if (end <= start + 1) return day + ' · ' + clock(start)
+  return day + ' · ' + clock(start) + ' – ' + (day === date(end) ? '' : date(end) + ' · ') + clock(end)
+}
+
 export type SettingsQuery = { q: 'privacy' } | { q: 'ai_sent' }
+  | { q: 'has_previous' }
+  | { q: 'previous'; search: string; offset: number }
+  | { q: 'previous_item'; id: number }
 
 export interface SettingsResults {
+  has_previous: boolean
+  previous: Omit<Previous, 'body'>[]
+  previous_item: Previous | null
   privacy: PrivacyView
   ai_sent: AiSend[]
 }
 
 export type SettingsAction =
+  | { a: 'export_previous'; id: number }
+  | { a: 'remove_previous'; id: number }
   | { a: 'browser_hosts_retry' }
   | { a: 'unexclude'; match: 'app_id' | 'exe' | 'site'; value: string }
   | { a: 'pick_app' }

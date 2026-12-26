@@ -7,8 +7,8 @@ import path from 'node:path'
 import { createInterface } from 'node:readline'
 import type { ChatModel } from '../app/shared/chat.ts'
 import type { Outcome, Turn } from './chat.ts'
-import { failure } from './claudeCli.ts'
-import { cliEnv, launchCli } from './cli.ts'
+import { billedByUse, failure } from './claudeCli.ts'
+import { cliEnv, launchCli, START_MS } from './cli.ts'
 import { stopCli } from './cliProcess.ts'
 
 type Launch = typeof launchCli
@@ -16,7 +16,6 @@ type Launch = typeof launchCli
 const PREFIX = 'mcp__daylens__'
 // Longer than a slow model thinks between two events; a command that says nothing for this long has hung.
 const IDLE_MS = 300_000
-const MODELS_MS = 15_000
 // The fourth time in a row it can't connect comes about four seconds in; it would go on trying for three minutes.
 const TRIES = 4
 // How long it gets to leave by itself once it has answered.
@@ -55,7 +54,7 @@ function start(command: string, args: string[], launch: Launch, files: Record<st
 export function claudeModels(command: string, launch: Launch = launchCli): Promise<ChatModel[]> {
   return new Promise((resolve, reject) => {
     const { child, write } = start(command, [], launch)
-    const timer = setTimeout(() => finish(new Error('Claude Code did not list its models')), MODELS_MS)
+    const timer = setTimeout(() => finish(new Error('Claude Code did not list its models')), START_MS)
     const finish = (r: ChatModel[] | Error) => {
       clearTimeout(timer)
       stopCli(child)
@@ -93,6 +92,7 @@ export class ClaudeRun {
   private resets: number | null = null
   private heard = ''
   private missed = 0
+  private code: string | undefined
   private idle: NodeJS.Timeout | undefined
   over = false
 
@@ -179,6 +179,7 @@ export class ClaudeRun {
       } else if (e.type === 'system' && e.subtype === 'init') {
         // Checked before the model can act on anything: Daylens's reads are the only tools there are.
         if (!e.tools.every((t: string) => t.startsWith(PREFIX))) this.end({ state: 'not_isolated' })
+        else if (billedByUse(e)) this.end({ state: 'signed_out' })
       } else if (e.type === 'system' && e.subtype === 'api_retry') {
         // No status: nothing answered at all.
         this.missed = e.error_status !== null ? 0 : e.attempt === 1 ? 1 : this.missed + 1
@@ -189,8 +190,10 @@ export class ClaudeRun {
         else if (type === 'content_block_delta' && delta.type === 'text_delta') this.turn?.onText(delta.text)
       } else if (e.type === 'rate_limit_event' && e.rate_limit_info?.status === 'rejected') {
         this.resets = typeof e.rate_limit_info.resetsAt === 'number' ? e.rate_limit_info.resetsAt * 1000 : null
+      } else if (e.type === 'assistant' && e.error) {
+        this.code = e.error
       } else if (e.type === 'result') {
-        if (e.is_error || e.subtype !== 'success' || typeof e.result !== 'string') return this.end(failed(e.result, e.error, this.resets))
+        if (e.is_error || e.subtype !== 'success' || typeof e.result !== 'string') return this.end(failed(e.result, e.error ?? this.code, this.resets))
         const u = e.usage
         this.out = {
           state: 'answered', text: e.result,
@@ -210,5 +213,5 @@ export class ClaudeRun {
 function failed(said: unknown, code: string | undefined, resets_ms: number | null): Outcome {
   const why = failure(said, code)
   if (why === 'Claude Code signed out') return { state: 'signed_out' }
-  return resets_ms !== null || why.startsWith('Claude Code usage limit') ? { state: 'limit', resets_ms } : { state: 'failed' }
+  return resets_ms !== null || why.startsWith('Claude Code usage limit') ? { state: 'limit', resets_ms } : { state: code === 'model_not_found' ? 'no_model' : code === 'overloaded' || /\b529\b/.test(String(said)) ? 'busy' : 'failed' }
 }

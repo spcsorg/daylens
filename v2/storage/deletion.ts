@@ -427,6 +427,7 @@ export function pruneStep(db: Database.Database, cutoff: number | null, logKeepF
     'DELETE FROM capture_gaps WHERE id IN (SELECT id FROM capture_gaps WHERE end_wall_ms < ? LIMIT ?)',
     'DELETE FROM assistant_reads WHERE id IN (SELECT id FROM assistant_reads WHERE to_wall_ms < ? LIMIT ?)',
     'DELETE FROM chat_exchanges WHERE id IN (SELECT id FROM chat_exchanges WHERE asked_wall_ms < ? LIMIT ?)',
+    'DELETE FROM previous_records WHERE id IN (SELECT id FROM previous_records WHERE start_ms < ? LIMIT ?)',
     ...(hasAgentTables(db)
       ? [
           'DELETE FROM agent_events WHERE id IN (SELECT id FROM agent_events WHERE coalesce(end_wall_ms, wall_ms) < ? LIMIT ?)',

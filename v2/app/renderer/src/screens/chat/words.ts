@@ -100,6 +100,9 @@ export function inTurn(due: { at: number }, now: number): number {
 
 export const needsYou = (status: AgentStatus) => status !== 'working' && status !== 'finished'
 
+/** The number on Chat and on its Agents icon, which has room for one digit. */
+export const upTo9 = (n: number) => (n > 9 ? '9+' : String(n))
+
 export function standing(s: { status: AgentStatus; at_ms: number | null; resets_ms: number | null }): string {
   const at = s.at_ms === null ? '' : when(s.at_ms)
   if (s.status === 'usage_limit') return s.resets_ms === null ? `At its limit since ${at}` : `Limit ${s.resets_ms > Date.now() ? 'resets' : 'reset'} at ${when(s.resets_ms)}`
@@ -131,13 +134,17 @@ export function problem(x: Exchange): string | null {
     case 'limit':
       return x.resets_ms ? `${ai} is at its limit until ${when(x.resets_ms)}` : `${ai} is at its limit`
     case 'unreachable':
-      return 'Can’t reach Claude'
+      return x.harness === 'codex' ? 'Can’t reach Codex' : 'Can’t reach Claude'
     case 'signed_out':
       return `${ai} is signed out`
     case 'not_installed':
       return `${ai} isn’t on this computer`
     case 'not_isolated':
       return `Daylens can’t use ${ai} with the settings it has here`
+    case 'no_model':
+      return 'This model isn’t available'
+    case 'busy':
+      return `${ai} is too busy right now`
     case 'off':
       return 'AI is off in Settings'
     case 'changed':

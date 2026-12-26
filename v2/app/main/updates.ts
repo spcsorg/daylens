@@ -30,7 +30,6 @@ export function updatePrompt(restart: () => void): (version: string) => void {
   let offered: string | null = null
   let waiting = false
   async function show(window: BrowserWindow) {
-    waiting = false
     try {
       const result = await dialog.showMessageBox(window, {
         type: 'info', message: 'A Daylens update is ready.',
@@ -39,18 +38,18 @@ export function updatePrompt(restart: () => void): (version: string) => void {
       if (result.response === 0) restart()
     } catch {
       offered = null
+    } finally {
+      waiting = false
     }
   }
   return (version) => {
     if (version === offered) return
     offered = version
     if (waiting) return
+    waiting = true
     const window = BrowserWindow.getFocusedWindow()
     if (window) void show(window)
-    else {
-      waiting = true
-      app.once('browser-window-focus', (_event, focused) => void show(focused))
-    }
+    else app.once('browser-window-focus', (_event, focused) => void show(focused))
   }
 }
 
@@ -93,13 +92,19 @@ export function startUpdates(o: { log: (line: string) => void; onReady: (version
 export async function installUpdate(onFailed: (err: Error) => void): Promise<void> {
   stage = 'install'
   let failed = false
+  let u: Awaited<ReturnType<typeof updater>> | undefined
   const fail = (err: Error) => {
     if (failed) return
     failed = true
+    clearTimeout(timer)
+    u?.removeListener('error', fail)
     onFailed(err)
   }
+  const timer = setTimeout(() => fail(new Error('restart timed out')), 10_000)
+  timer.unref()
   try {
-    const u = await updater()
+    u = await updater()
+    if (failed) return
     u.once('error', fail)
     u.quitAndInstall(true, true)
   } catch (err) {

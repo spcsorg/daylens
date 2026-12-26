@@ -13,6 +13,7 @@ import { useOpenPrivacy } from './AiTab.tsx'
 import { WHAT_GOES_TO_AI } from './copy.ts'
 import { retentionCuts } from './retention.ts'
 import { Disclosure, Row, Section } from './Row.tsx'
+import { PreviousRecords } from './PreviousRecords.tsx'
 import { ShareRow } from './ShareUsage.tsx'
 
 function names(list: string[]): string {
@@ -163,6 +164,7 @@ export function RecordingTab({ shell, rec, onDeleted }: { shell: ShellState | nu
         </Row>
       </Section>
       <Section title="History">
+        <PreviousRecords />
         <Row label="Keep history for">
           <KeepHistory rec={rec} privacy={privacy} />
         </Row>

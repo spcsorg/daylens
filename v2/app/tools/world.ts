@@ -2,7 +2,7 @@
 // points every reader of this computer's own files (browser history, agent sessions, assistant configs, V1's settings)
 // at that folder, with the stand-in helper reporting invented windows instead of the real ones. The demo, the launch
 // test and the release check launch through it; the end-to-end tests and the bench will.
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import os from 'node:os'
@@ -16,6 +16,20 @@ const V2 = path.resolve(import.meta.dirname, '..', '..')
 // only when asked: requiring electron fetches its binary, which a check of a packaged app has no need for.
 export function source(): { command: string; args: string[] } {
   return { command: createRequire(import.meta.url)('electron') as string, args: [path.join(V2, 'app', 'main', 'main.ts')] }
+}
+
+// Where a launch puts its window. Someone may be using this computer, so none shows unless DAYLENS_WINDOW_AT asks for one
+// at "x,y"; on GitHub nobody is. A Mac opens a window on whichever desktop is in front, so there DAYLENS_WINDOW_CHECK, a
+// command that succeeds only while the test desktop is, has to pass before each launch.
+export function testWindow(from: NodeJS.ProcessEnv = process.env, platform = process.platform): { DAYLENS_WINDOW_AT?: string } {
+  const at = from.DAYLENS_WINDOW_AT ?? (from.GITHUB_ACTIONS ? undefined : 'hidden')
+  if (at === undefined) return {}
+  if (at !== 'hidden' && platform === 'darwin') {
+    const check = from.DAYLENS_WINDOW_CHECK
+    if (!check) throw new Error('No window opened: DAYLENS_WINDOW_AT also needs DAYLENS_WINDOW_CHECK, a command that succeeds only while the test desktop is in front. Leave both unset to run without a window.')
+    if (spawnSync(check, { shell: true, stdio: 'ignore' }).status !== 0) throw new Error(`No window opened: the test desktop is not in front (${check}).`)
+  }
+  return { DAYLENS_WINDOW_AT: at }
 }
 
 export interface WorldOptions {
@@ -45,6 +59,7 @@ export interface World {
 }
 
 export function makeWorld(o: WorldOptions = {}): World {
+  const window = testWindow()
   if (o.root) rmSync(o.root, { recursive: true, force: true })
   const root = o.root ?? mkdtempSync(path.join(os.tmpdir(), 'daylens-world-'))
   try {
@@ -75,6 +90,7 @@ export function makeWorld(o: WorldOptions = {}): World {
       DAYLENS_HELPER: process.execPath,
       DAYLENS_HELPER_ARGS: JSON.stringify([path.join(V2, 'app', 'tools', 'demoHelper.ts')]),
       ...(o.now !== undefined && { DAYLENS_TEST_NOW: o.now }),
+      ...window,
     }
     if (o.world !== 'empty') {
       const seed = [path.join(V2, 'app', 'tools', 'seed.ts'), '--data-dir', data, '--world', o.world ?? 'pricing', '--repos', ...(o.now !== undefined ? ['--now', o.now] : [])]

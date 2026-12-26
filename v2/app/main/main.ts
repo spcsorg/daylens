@@ -10,7 +10,7 @@ import path from 'node:path'
 import os from 'node:os'
 import { setTimeout as wait } from 'node:timers/promises'
 import { registerMacBrowserHosts } from '../../capture/browserHosts.ts'
-import { stopClis } from '../../retrieval/cliProcess.ts'
+import { resumeClis, stopClis } from '../../retrieval/cliProcess.ts'
 import { enterprise } from '../package/windowsEnterprise.ts'
 import { crashReporter } from '../shared/crashReports.ts'
 import type { WorkAction, WorkMember } from '../shared/onboarding.ts'
@@ -39,7 +39,7 @@ import { enterpriseEdition, mode, openWorkEmail, workError } from './workAccount
 import { timesheetReminder } from './timesheetReminder.ts'
 import { addonOn, waylandDesktop } from './waylandWindows.ts'
 import { startWorkSync } from './workSync.ts'
-import { windowAt } from './windowAt.ts'
+import { keepAside, windowAt } from './windowAt.ts'
 import { OFFSET_ARG } from '../shared/clock.ts'
 
 // A hand-written assistant config that starts the MCP server without ELECTRON_RUN_AS_NODE lands here; it must never open the window.
@@ -49,6 +49,9 @@ if (process.argv.some((a) => a.endsWith('mcp/main.js'))) {
 }
 
 const BENCH = mode === 'bench'
+const at = windowAt(process.env.DAYLENS_WINDOW_AT)
+// No Dock icon and no menu bar of its own, so a test run never comes to the front.
+if (at && process.platform === 'darwin') app.setActivationPolicy('accessory')
 const work: ShellState['workAccount'] = mode === 'work' || mode === 'work-test' ? { member: null } : undefined
 let auth: ReturnType<typeof openWorkEmail> | undefined
 let authorizing = false
@@ -224,7 +227,9 @@ function startReader(): void {
   })
   port2.start()
   void refreshPause()
+  const currentReader = reader
   reader.on('exit', (code) => {
+    if (reader && reader !== currentReader) return
     sync?.stop()
     sync = undefined
     if (quitting) return
@@ -278,9 +283,13 @@ function createWindow(): BrowserWindow {
     minHeight: 560,
     show: false,
     title: 'Daylens',
-    ...windowAt(process.env.DAYLENS_WINDOW_AT),
+    ...(at !== 'hidden' && at),
     ...chrome(enterpriseEdition, prefs.onboarded),
-    webPreferences: { preload: paths.preload, contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false, additionalArguments: testOffsetMs ? [`${OFFSET_ARG}${testOffsetMs}`] : [] },
+    webPreferences: { preload: paths.preload, contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false, backgroundThrottling: !at, additionalArguments: testOffsetMs ? [`${OFFSET_ARG}${testOffsetMs}`] : [] },
+  })
+  keepAside(w, at, (where) => {
+    log(`DAYLENS_WINDOW_AT: the window opened at ${where}, not ${process.env.DAYLENS_WINDOW_AT}`)
+    app.exit(65)
   })
   w.once('ready-to-show', () => {
     if (!BENCH || process.env.DAYLENS_BENCH_SHOW === '1') w.show()
@@ -595,12 +604,15 @@ async function quit(): Promise<void> {
 async function restartToUpdate(): Promise<void> {
   if (quitting) return
   await prepareToQuit()
-  await installUpdate(async (err) => {
+  await installUpdate((err) => {
     log(`update install failed ${err.message}`)
     void usage?.report('UpdateFailed', 'install')
-    await dialog.showMessageBox({ type: 'error', message: 'Daylens couldn’t install the update.', detail: 'Daylens reopens on this version and tries again later.' })
-    app.relaunch()
-    app.exit(0)
+    quitting = false
+    updateReady = null
+    resumeClis()
+    startRecording()
+    if (loadedWindow && !loadedWindow.isDestroyed()) connectWindow(loadedWindow)
+    void dialog.showMessageBox({ type: 'error', message: 'Daylens couldn’t install the update.', detail: 'Daylens will try again later.' })
   })
 }
 
@@ -675,6 +687,15 @@ app.whenReady().then(() => {
   }
 })
 
+function startRecording(): void {
+  capture.start()
+  startAi(prefs.aiProvider, () => {
+    configureReader()
+    configureHours()
+  })
+  startReader()
+}
+
 function startServices(member: WorkMember | null): void {
   if (work) {
     if (!member || work.member) return
@@ -692,6 +713,21 @@ function startServices(member: WorkMember | null): void {
     aiUnavailable(provider, reason, revision)
     reportOnline('AiFailed', reason)
   })
+  capture.on('privacy_import_failed', async () => {
+    const { response } = await dialog.showMessageBox({
+      type: 'warning', message: 'Recording is off.', detail: 'Daylens couldn’t read some earlier privacy settings. Check your exclusions before you resume.',
+      buttons: ['Review exclusions', 'Keep off'], defaultId: 1, cancelId: 1,
+    })
+    if (response !== 0 || quitting || capture.state !== 'failed') return
+    capture.start(true)
+    showAndNavigate('settings')
+  })
+  capture.once('history_import_partial', (count: number) => {
+    void dialog.showMessageBox({ type: 'warning', message: 'Some earlier activity couldn’t be restored.', detail: `Damaged records: ${count}. Your old files are still there.` })
+  })
+  capture.once('history_import_failed', () => {
+    void dialog.showMessageBox({ type: 'error', message: 'Daylens couldn’t bring over your earlier history.', detail: 'Your old files are still there. Daylens will try again next time you open it.' })
+  })
   capture.on('ai_key_needed', keyNeeded)
   capture.on('helper', pushShell)
   capture.on('activity', () => {
@@ -699,12 +735,7 @@ function startServices(member: WorkMember | null): void {
     usage?.recorded()
   })
   // First, so nothing below can hold up recording.
-  capture.start()
-  startAi(prefs.aiProvider, () => {
-    configureReader()
-    configureHours()
-  })
-  startReader()
+  startRecording()
   powerMonitor.on('resume', refreshPause)
   if (work) powerMonitor.on('resume', () => sync?.refresh())
   // Requests filed while Daylens was closed: those still in time run or show, the rest expire.

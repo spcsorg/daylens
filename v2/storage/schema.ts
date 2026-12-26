@@ -541,4 +541,22 @@ export const STORAGE_MIGRATIONS: readonly Migration[] = [
   // The name a person gave a chat; null goes by its first real question.
   { name: 'chat_titles', up: (db) => db.exec('ALTER TABLE chats ADD COLUMN title TEXT') },
   { name: 'observations_visits', up: (db) => db.exec("CREATE INDEX IF NOT EXISTS observations_visits ON observations(event_wall_ms) WHERE kind = 'visit'") },
+  {
+    name: 'previous_records',
+    up: db => db.exec(`
+      CREATE TABLE previous_records (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        kind TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL,
+        start_ms INTEGER NOT NULL, end_ms INTEGER NOT NULL,
+        generated INTEGER NOT NULL, apps TEXT NOT NULL,
+        chat_id INTEGER REFERENCES chats(id) ON DELETE CASCADE
+      );
+      CREATE INDEX previous_date ON previous_records(start_ms);
+      CREATE INDEX previous_edits ON previous_records(end_ms) WHERE kind='Edit';
+      CREATE INDEX previous_chat ON previous_records(chat_id);
+      ALTER TABLE chat_exchanges ADD COLUMN v1_role TEXT;
+      ALTER TABLE chat_exchanges ADD COLUMN v1_rating TEXT;
+      CREATE INDEX previous_messages ON chat_exchanges(asked_wall_ms) WHERE v1_role IS NOT NULL;
+    `),
+  },
 ]

@@ -8,6 +8,7 @@ import type { ExclusionRule } from './defaults.ts'
 
 export interface V1Privacy {
   paused: boolean
+  damaged?: boolean
   rules: ExclusionRule[]
   // Excluded app names with no installed app to name its bundle id.
   unresolved: number
@@ -15,7 +16,7 @@ export interface V1Privacy {
 
 // Every folder V1 may have kept its settings in (src/main/services/userData.ts on main). Each is read, so a pause or
 // exclusion in any of them carries.
-function v1Dirs(appData: string, platform: NodeJS.Platform): string[] {
+export function v1Dirs(appData: string, platform: NodeJS.Platform): string[] {
   const names = platform === 'darwin' ? ['Daylens Desktop', 'Daylens', 'DaylensWindows'] : ['Daylens', 'DaylensWindows']
   return names.map((n) => path.join(appData, n))
 }
@@ -76,21 +77,32 @@ function host(raw: string): string {
 export function readV1Privacy(appData: string, platform: NodeJS.Platform = process.platform, resolve = appsByName()): V1Privacy | null {
   let found = false
   let paused = false
+  let damaged = false
   let unresolved = 0
   const rules = new Map<string, ExclusionRule>()
   const add = (r: ExclusionRule) => rules.set(`${r.match}\0${r.value.toLowerCase()}`, r)
   for (const dir of v1Dirs(appData, platform)) {
     let config: Record<string, unknown>
     try {
-      config = JSON.parse(readFileSync(path.join(dir, 'config.json'), 'utf8')) as Record<string, unknown>
-    } catch {
+      config = JSON.parse(readFileSync(path.join(dir, 'config.json'), 'utf8').replace(/^\uFEFF/, '')) as Record<string, unknown>
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') continue
+      damaged = true
       continue
     }
-    if (!config || typeof config !== 'object') continue
+    if (!config || typeof config !== 'object' || Array.isArray(config)) {
+      damaged = true
+      continue
+    }
+    if (['trackingPaused', 'trackingControlsEnabled'].some(key => key in config && typeof config[key] !== 'boolean')) damaged = true
     found = true
     if (config.trackingPaused === true) paused = true
     // V1 applied its exclusion lists only while its tracking controls were on; the pause applied either way.
-    if (config.trackingControlsEnabled !== true) continue
+    if (config.trackingControlsEnabled === false || !('trackingControlsEnabled' in config)) continue
+    for (const key of ['trackingExcludedApps', 'trackingExcludedSites']) {
+      const list = config[key]
+      if (list !== undefined && (!Array.isArray(list) || list.some(value => typeof value !== 'string'))) damaged = true
+    }
     for (const entry of Array.isArray(config.trackingExcludedApps) ? config.trackingExcludedApps : []) {
       if (typeof entry !== 'string' || !entry.trim()) continue
       const value = entry.trim()
@@ -107,5 +119,5 @@ export function readV1Privacy(appData: string, platform: NodeJS.Platform = proce
       if (value) add({ match: 'site', value, label: value })
     }
   }
-  return found ? { paused, rules: [...rules.values()], unresolved } : null
+  return found || damaged ? { paused: paused || damaged, rules: [...rules.values()], unresolved, ...(damaged && { damaged }) } : null
 }

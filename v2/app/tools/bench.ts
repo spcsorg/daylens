@@ -5,6 +5,7 @@ import { execFileSync, spawn } from 'node:child_process'
 import path from 'node:path'
 import { createInterface } from 'node:readline'
 import { parseArgs } from 'node:util'
+import { testWindow } from './world.ts'
 
 const { values } = parseArgs({ options: { 'data-dir': { type: 'string' }, runs: { type: 'string', default: '5' }, helper: { type: 'string' }, app: { type: 'string' } } })
 if (!values['data-dir']) {
@@ -21,8 +22,9 @@ function once(): Promise<Record<string, number>> {
     const t0 = Date.now()
     const [cmd, args] = values.app ? [path.join(values.app, 'Contents', 'MacOS', 'Daylens'), []] : [electron, [path.join(v2, 'app', 'main', 'main.ts')]]
     const { ELECTRON_RUN_AS_NODE: _, ...env } = process.env
+    const window = testWindow()
     const child = spawn(cmd, args, {
-      env: { ...env, DAYLENS_BENCH: '1', DAYLENS_BENCH_SHOW: '1', DAYLENS_V2_DATA_DIR: values['data-dir'], DAYLENS_HELPER: helper, DAYLENS_HELPER_ARGS: JSON.stringify(helperArgs) },
+      env: { ...env, DAYLENS_BENCH: '1', DAYLENS_BENCH_SHOW: window.DAYLENS_WINDOW_AT === 'hidden' ? '0' : '1', DAYLENS_V2_DATA_DIR: values['data-dir'], DAYLENS_HELPER: helper, DAYLENS_HELPER_ARGS: JSON.stringify(helperArgs), ...window },
       stdio: ['ignore', 'pipe', 'pipe'],
     })
     const timer = setTimeout(() => {

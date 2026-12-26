@@ -381,7 +381,7 @@ function ranked<T>(xs: readonly T[], key: (x: T) => string): [string, T[]][] {
 
 const COUNT = ['Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten']
 
-/** What most of the pages opened were: one page, some videos, a site, or the two sites opened most. */
+/** What most of the pages opened were: one page, a video and how many more, a site, or the two sites opened most. */
 function openedTitle(s: Stretch): string {
   const named = (x: Piece) => (x.site ? siteName(x.site, x.url) : isBrowser(x) ? KINDS.web.name : x.app_name)
   const places = ranked(s.pieces, named)
@@ -389,9 +389,11 @@ function openedTitle(s: Stretch): string {
   if (mine.length < s.pieces.length / 2) return places.slice(0, 2).map(([name]) => name).join(' and ')
   if (mine[0]!.kind === 'messages') return place
   const pages = ranked(mine, label).filter(([name]) => name !== place)
-  const videos = place === 'YouTube' ? pages.filter(([, xs]) => xs.some((x) => /\/watch|\/shorts\//.test(x.url ?? ''))).length : 0
-  if (videos > 1) return `${COUNT[videos - 2] ?? videos} YouTube videos`
-  const [title, seen] = pages.find(([name]) => !outside(name, startsAt(s), endsAt(s))) ?? [place, []]
+  const watched = place === 'YouTube' ? pages.filter(([, xs]) => xs.some((x) => /\/watch|\/shorts\//.test(x.url ?? ''))) : []
+  const videos = watched.length
+  const [title, seen] = (videos > 1 ? watched : pages).find(([name]) => !outside(name, startsAt(s), endsAt(s))) ?? [place, []]
+  if (videos > 1 && seen.length === 0) return `${COUNT[videos - 2] ?? videos} YouTube videos`
+  if (videos > 1) return `${title} and ${videos === 2 ? 'another video' : `${String(COUNT[videos - 3] ?? videos - 1).toLowerCase()} more videos`}`
   if (seen.length >= s.pieces.length / 2 || (videos === 1 && seen.length > 0)) return title
   // Many pages of one site, none most of them: how many, so a long block says more than a site's name.
   return pages.length > 1 ? `${COUNT[pages.length - 2] ?? pages.length} pages on ${place}` : place
@@ -568,5 +570,14 @@ export const sessions: Handlers<SessionsQuery> = {
     return { today: dateOf(record.now()), ...day[0]! }
   },
   sessions_week: ({ record }, q) => sessionsWeek(record, q.start, q.times),
-  session: ({ record }, q) => detail(record, q.start_ms, q.end_ms),
+  session: ({ record }, q) => {
+    const result = detail(record, q.start_ms, q.end_ms)
+    if (q.apps) {
+      result.previous = record.db.prepare(`SELECT id, title, body FROM previous_records INDEXED BY previous_edits
+        WHERE kind='Edit' AND start_ms >= ? AND start_ms < ? AND end_ms > ? AND (apps='[]' OR EXISTS (
+          SELECT 1 FROM json_each(apps) a JOIN json_each(?) b ON a.value=b.value))
+        ORDER BY start_ms`).all(record.cutoff() ?? Number.MIN_SAFE_INTEGER, q.end_ms, q.start_ms, JSON.stringify(q.apps)) as SessionDetail['previous']
+    }
+    return result
+  },
 }
