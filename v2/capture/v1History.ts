@@ -1,0 +1,161 @@
+import Database from 'better-sqlite3'
+import { constants, copyFileSync, lstatSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import path from 'node:path'
+import type { Storage } from '../storage/index.ts'
+import { checkedUpgrade, verifyDatabase } from '../storage/upgrade.ts'
+import { cleanAddress } from './address.ts'
+import { KNOWN_BROWSER_APP_IDS, KNOWN_BROWSER_EXES } from './defaults.ts'
+import { basename, cleanTitle, type ObservationRow } from './normalize.ts'
+import { MAX_ROW_SPAN_MS } from './store.ts'
+import { v1Dirs } from './v1Privacy.ts'
+
+const MARK = 'v1_history_imported'
+const SOURCE = 'v1_history'
+const files = ['', '-wal', '-journal']
+
+function stat(file: string) {
+  const s = lstatSync(file, { throwIfNoEntry: false, bigint: true })
+  if (s && !s.isFile()) throw new Error('invalid version 1 file')
+  return s && `${s.ino}:${s.size}:${s.mtimeNs}:${s.ctimeNs}`
+}
+
+function profiles(appData: string) {
+  const sources = []
+  for (const [index, dir] of v1Dirs(appData, process.platform).entries()) {
+    const folder = lstatSync(dir, { throwIfNoEntry: false })
+    if (!folder) continue
+    if (!folder.isDirectory()) throw new Error('invalid version 1 directory')
+    const config = path.join(dir, 'config.json')
+    const onboarded = stat(config) && JSON.parse(readFileSync(config, 'utf8'))?.onboardingComplete === true
+    let last = 0
+    for (const name of ['config.json', 'daylens.sqlite', 'daylens.sqlite-wal', 'daylens.db', 'artifacts', 'generated-reports', 'tracker-owner.json']) {
+      last = Math.max(last, lstatSync(path.join(dir, name), { throwIfNoEntry: false })?.mtimeMs ?? 0)
+    }
+    for (const name of ['daylens.sqlite', 'daylens.db']) {
+      const file = path.join(dir, name)
+      if (!stat(file)) continue
+      const info = lstatSync(file)
+      const wal = lstatSync(file + '-wal', { throwIfNoEntry: false })
+      if (info.size === 0 && !wal?.size) continue
+      sources.push({ file, rank: (onboarded ? 2 : 0) + (index === 0 ? 1 : 0), last, size: info.size + (wal?.size ?? 0) })
+      break
+    }
+  }
+  return sources.sort((a, b) => b.rank - a.rank || b.last - a.last || b.size - a.size)
+}
+
+function snapshot(file: string, dir: string): Database.Database {
+  const dest = path.join(dir, 'history.sqlite')
+  const stamps = files.map(s => stat(file + s))
+  for (const [i, suffix] of files.entries()) {
+    if (stamps[i]) copyFileSync(file + suffix, dest + suffix, constants.COPYFILE_EXCL)
+  }
+  if (files.some((s, i) => stamps[i] !== stat(file + s))) throw new Error('version 1 is still writing')
+  return new Database(dest, { fileMustExist: true })
+}
+
+interface Session {
+  bundle_id: string
+  app_name: string
+  start_time: number
+  end_time: number | null
+  duration_sec: number
+  window_title?: string | null
+}
+
+interface Visit {
+  browser_bundle_id: string | null
+  domain: string
+  url: string | null
+  page_title: string | null
+  visit_time: number
+}
+
+const states = new Map<string, [ObservationRow['kind'], string]>([
+  ['lock_screen', ['session', 'locked']], ['unlock_screen', ['session', 'unlocked']],
+  ['suspend', ['power', 'sleep']], ['resume', ['power', 'resume']],
+  ['idle_start', ['input', 'idle']], ['idle_end', ['input', 'active']],
+])
+
+function merge(src: Database.Database, storage: Storage) {
+  const { db, rules, store } = storage
+  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone
+  const platform = process.platform === 'win32' ? 'windows' : process.platform === 'darwin' ? 'macos' : 'linux'
+  const same = db.prepare(`SELECT 1 FROM observations WHERE event_wall_ms=? AND kind=? AND app_id IS ? AND url IS ? AND state IS ? AND source<>?`)
+  const count = db.prepare('SELECT count(*) FROM observations').pluck()
+  const before = count.get() as number
+  let read = 0, imported = 0, filtered = 0, duplicates = 0
+  let first = Infinity
+  function add(t: number, end: number, kind: ObservationRow['kind'], state: string, id: string | null, name: string | null, title: string | null, url: string | null = null) {
+    read++
+    if (!Number.isSafeInteger(t) || !Number.isSafeInteger(end) || end - t > MAX_ROW_SPAN_MS || !Number.isFinite(new Date(t).getTime())) throw new Error('invalid history time')
+    const exe = id ? basename(id) : ''
+    const browser = kind === 'focus' && id && (KNOWN_BROWSER_APP_IDS.has(id.toLowerCase()) || KNOWN_BROWSER_EXES.has(exe))
+    const row: ObservationRow = {
+      run: SOURCE, seq: read, boot: SOURCE, platform, source: SOURCE, kind, state, event_wall_ms: t, event_mono_us: t * 1000,
+      tz, tz_offset_min: -new Date(t).getTimezoneOffset(), app_id: id, app_name: name, app_path: id && (id.includes('/') || id.includes('\\') || exe.endsWith('.exe')) ? id : null,
+      window: null, pid: null, title: !browser && title ? cleanTitle(title).title : null, title_raw: null,
+      title_state: browser ? 'withheld_browser' : title ? 'ok' : 'unavailable', detail: null, url,
+    }
+    if ((kind === 'visit' && (!url || rules.visitExcluded(row, t))) || rules.excluded(row) || rules.excludedAt(id, row.app_path, t) || !rules.accepts(t, id, url)) {
+      filtered++
+      return
+    }
+    if (same.get(t, kind, id, url, state, SOURCE)) {
+      duplicates++
+      return
+    }
+    const stop = rules.cut(t, Math.max(t, end), { ...row, id: 0, url, last_seen_wall_ms: end })
+    store.insertHistorical(row, stop)
+    first = Math.min(first, t)
+    imported++
+  }
+  const has = (table: string) => src.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(table)
+  let expected = 0
+  function rows<T>(table: string, order: string) {
+    expected += src.prepare(`SELECT count(*) FROM ${table}`).pluck().get() as number
+    return src.prepare(`SELECT * FROM ${table} ORDER BY ${order}, id`).iterate() as Iterable<T>
+  }
+  for (const s of rows<Session>('app_sessions', 'start_time')) {
+    add(s.start_time, s.end_time ?? s.start_time + s.duration_sec * 1000, 'focus', 'ok', s.bundle_id, s.app_name, s.window_title ?? null)
+  }
+  if (has('website_visits')) {
+    for (const v of rows<Visit>('website_visits', 'visit_time')) {
+      const address = cleanAddress(v.url || `https://${v.domain}/`)
+      add(v.visit_time, v.visit_time, 'visit', 'normal', v.browser_bundle_id, null, v.page_title, address)
+    }
+  }
+  if (has('activity_state_events')) {
+    for (const e of rows<{ event_ts: number; event_type: string }>('activity_state_events', 'event_ts')) {
+      const state = states.get(e.event_type)
+      if (state) add(e.event_ts, e.event_ts, state[0], state[1], null, null, null)
+      else { read++; filtered++ }
+    }
+  }
+  if (read !== expected || read !== imported + duplicates + filtered || count.get() !== before + imported) throw new Error('incomplete history')
+  if (imported) {
+    db.prepare(`INSERT INTO meta VALUES ('derive_from', ?) ON CONFLICT(key) DO UPDATE SET value=CAST(min(CAST(value AS INTEGER), ?) AS TEXT)`).run(String(first), first)
+    storage.derived.refreshFromMark()
+  }
+  db.prepare('INSERT INTO meta(key,value) VALUES(?,?)').run(MARK, '1')
+  return { read, imported, filtered, duplicates }
+}
+
+export function importHistory(appData: string, storage: Storage, log: (line: string) => void): void {
+  if (storage.store.meta(MARK)) return
+  const sources = profiles(appData)
+  if (!sources.length) return
+  const staging = mkdtempSync(path.join(path.dirname(storage.store.file), '.upgrade-'))
+  try {
+    const src = snapshot(sources[0]!.file, staging)
+    try {
+      verifyDatabase(src)
+      const result = checkedUpgrade(storage.db, () => merge(src, storage))
+      log(`v1 history read=${result.read} imported=${result.imported} filtered=${result.filtered} duplicates=${result.duplicates} other_profiles=${sources.length - 1}`)
+    } finally {
+      src.close()
+    }
+  } finally {
+    rmSync(staging, { recursive: true, force: true })
+  }
+}

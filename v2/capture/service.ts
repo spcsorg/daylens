@@ -29,6 +29,7 @@ import { defaultDataDir, PAUSE_OWED_KEY, Store } from './store.ts'
 import { Supervisor } from './supervisor.ts'
 import { readOrderingPoint } from './ordering.ts'
 import { readV1Privacy } from './v1Privacy.ts'
+import { importHistory } from './v1History.ts'
 import { Storage } from '../storage/index.ts'
 import { anthropicApi, subscriptionWriter, textWriter, unreadKeyWriter } from '../engine/backends.ts'
 import { HOUR_MODEL, HourWriting } from '../engine/hourWriter.ts'
@@ -84,6 +85,15 @@ const storage = new Storage(store, dataDir, {
   onError: (code) => log(`storage error code=${code}`),
   orderingPoint: () => readOrderingPoint(values.helper!, values['helper-arg'] ?? [], log),
 })
+if (v1AppData) {
+  try {
+    importHistory(v1AppData, storage, log)
+  } catch {
+    log('v1 history import failed')
+    if (values['init-only']) process.exit(1)
+    process.stdout.write(JSON.stringify({ op: 'history_import_failed' }) + '\n')
+  }
+}
 // Where there is no helper the app still needs a migrated store for its reader to open.
 if (values['init-only']) {
   storage.stop()

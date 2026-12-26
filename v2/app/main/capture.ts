@@ -105,6 +105,8 @@ export class Capture extends EventEmitter {
       clearTimeout(p.timer)
       this.pending.delete(msg.id)
       p.resolve(msg as Reply)
+    } else if (msg.op === 'history_import_failed') {
+      this.emit('history_import_failed')
     } else if (msg.op === 'ai_unavailable') {
       this.emit('ai_unavailable', msg.provider, msg.reason, msg.revision)
     } else if (msg.op === 'ai_key_needed') {

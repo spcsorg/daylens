@@ -654,6 +654,9 @@ function startServices(member: WorkMember | null): void {
     configureHours()
   })
   capture.on('ai_unavailable', aiUnavailable)
+  capture.once('history_import_failed', () => {
+    void dialog.showMessageBox({ type: 'error', message: 'Daylens couldn’t bring over your earlier history.', detail: 'Your old files are still there. Daylens will try again next time you open it.' })
+  })
   capture.on('ai_key_needed', keyNeeded)
   capture.on('helper', pushShell)
   capture.on('activity', () => reader?.postMessage({ type: 'activity' }))

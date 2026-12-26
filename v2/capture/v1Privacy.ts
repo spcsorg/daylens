@@ -15,7 +15,7 @@ export interface V1Privacy {
 
 // Every folder V1 may have kept its settings in (src/main/services/userData.ts on main). Each is read, so a pause or
 // exclusion in any of them carries.
-function v1Dirs(appData: string, platform: NodeJS.Platform): string[] {
+export function v1Dirs(appData: string, platform: NodeJS.Platform): string[] {
   const names = platform === 'darwin' ? ['Daylens Desktop', 'Daylens', 'DaylensWindows'] : ['Daylens', 'DaylensWindows']
   return names.map((n) => path.join(appData, n))
 }

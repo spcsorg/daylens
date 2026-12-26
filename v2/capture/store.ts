@@ -6,6 +6,7 @@ import { DEFAULT_EXCLUSIONS, DEFAULT_SITE_EXCLUSIONS, type ExclusionRule } from 
 import type { GapDetail, GapPoint, GapReason, GapStart, ObservationRow, Sink } from './normalize.ts'
 import type { Line, LineOf } from './protocol.ts'
 import { isBusy } from '../storage/tx.ts'
+import { checkedUpgrade, clearUpgradeCopies } from '../storage/upgrade.ts'
 
 export const DB_FILE = 'daylens-v2.sqlite'
 const SCHEMA_VERSION = 5
@@ -309,6 +310,28 @@ export class Store implements Sink {
     this.db.pragma(`busy_timeout = ${opts.busyTimeoutMs ?? 1000}`)
     this.db.pragma('cache_size = -2000')
     this.db.pragma(`wal_autocheckpoint = ${WAL_AUTOCHECKPOINT}`)
+    try {
+      clearUpgradeCopies(dir)
+      const existing = this.db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='meta'").get()
+      if (!existing) this.db.transaction(() => this.initializeSchema()).immediate()
+      else if (this.meta('schema_version') !== String(SCHEMA_VERSION) ||
+        !this.db.prepare(`SELECT 1 FROM pragma_table_info('observations') WHERE name='document'`).get()) {
+        checkedUpgrade(this.db, () => this.initializeSchema())
+      }
+      this.seedExclusions(opts.firstSeed)
+    } catch (error) {
+      this.db.close()
+      this.releaseLock()
+      throw error
+    }
+    const mark = this.db.prepare(`SELECT value FROM meta WHERE key = 'next_observation_id'`).get() as { value: string } | undefined
+    const maxId = (this.db.prepare('SELECT max(id) AS m FROM observations').get() as { m: number | null }).m ?? 0
+    this.nextObsId = Math.max(maxId + 1, mark ? Number(mark.value) : 0)
+    this.persistedNextObsId = this.nextObsId
+    this.nextGapId = ((this.db.prepare('SELECT max(id) AS m FROM capture_gaps').get() as { m: number | null }).m ?? 0) + 1
+  }
+
+  private initializeSchema(): void {
     this.db.exec(SCHEMA)
     const version = this.db.prepare(`SELECT value FROM meta WHERE key = 'schema_version'`).get() as { value: string } | undefined
     if (!version) this.db.prepare(`INSERT INTO meta (key, value) VALUES ('schema_version', ?)`).run(String(SCHEMA_VERSION))
@@ -322,13 +345,6 @@ export class Store implements Sink {
     }
     // No version bump: an older build leaves it empty, so its rows open their app instead of the file.
     if (!this.db.prepare(`SELECT 1 FROM pragma_table_info('observations') WHERE name = 'document'`).get()) this.db.exec('ALTER TABLE observations ADD COLUMN document TEXT')
-    this.seedExclusions(opts.firstSeed)
-    // Ids are never reused, even after the rows with the highest ids are deleted: derived rows are keyed by them.
-    const mark = this.db.prepare(`SELECT value FROM meta WHERE key = 'next_observation_id'`).get() as { value: string } | undefined
-    const maxId = (this.db.prepare('SELECT max(id) AS m FROM observations').get() as { m: number | null }).m ?? 0
-    this.nextObsId = Math.max(maxId + 1, mark ? Number(mark.value) : 0)
-    this.persistedNextObsId = this.nextObsId
-    this.nextGapId = ((this.db.prepare('SELECT max(id) AS m FROM capture_gaps').get() as { m: number | null }).m ?? 0) + 1
   }
 
   /** Whether a scrub an earlier run could not finish is still owed; storage retries it once it can purge. */
@@ -658,6 +674,14 @@ export class Store implements Sink {
   /** Ids handed out for refused observations; extending them does nothing. */
   static readonly REFUSED = -1
 
+  insertHistorical(row: ObservationRow, end: number): void {
+    if (!this.db.inTransaction || !this.acceptObservation(row)) throw new Error('history was not admitted')
+    const id = this.nextObsId++
+    const op = this.observationInsert(id, row, end)
+    this.stmt(op.sql).run(...op.params)
+    this.stmt(Store.NEXT_ID_SQL).run(String(this.nextObsId))
+  }
+
   insertObservation(row: ObservationRow): number {
     if (!this.acceptObservation(row)) return Store.REFUSED
     const id = this.nextObsId++
@@ -670,14 +694,14 @@ export class Store implements Sink {
     return id
   }
 
-  private observationInsert(id: number, row: ObservationRow): Op {
+  private observationInsert(id: number, row: ObservationRow, lastSeen = row.event_wall_ms): Op {
     return {
       sql: `INSERT INTO observations (id, run, seq, boot, platform, source, kind, event_wall_ms, event_mono_us, tz, tz_offset_min,
          recorded_wall_ms, last_seen_wall_ms, app_id, app_name, app_path, pid, window, title, title_raw, title_state, state, detail, possibly_stale_since_wall_ms, url, document)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       params: [
         id, row.run, row.seq, row.boot, row.platform, row.source, row.kind, row.event_wall_ms, row.event_mono_us, row.tz, row.tz_offset_min,
-        this.now(), row.event_wall_ms, row.app_id, row.app_name, row.app_path, row.pid, row.window, row.title, row.title_raw, row.title_state,
+        this.now(), lastSeen, row.app_id, row.app_name, row.app_path, row.pid, row.window, row.title, row.title_raw, row.title_state,
         row.state, row.detail, row.possibly_stale_since_wall_ms ?? null, row.url ?? null, row.document ?? null,
       ],
     }
