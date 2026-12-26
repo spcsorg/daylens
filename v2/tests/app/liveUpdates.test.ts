@@ -324,3 +324,19 @@ test('a drag measures the week’s columns once until it scrolls, draws once a f
   assert.equal(frames.size, 0)
   await s.close()
 })
+
+test('Escape pressed before a drag has drawn a frame still cancels it', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: at(20, 9) })
+  const saved: unknown[] = []
+  const s = await screen(() => createElement('div', { className: 'calendar-zoom' }, createElement(SessionWeek, { week: week(), setNav: nothing, onAsk: nothing, onMark: nothing, notice: null })), { ...calendar, save: (...x: unknown[]) => saved.push(x) })
+  const block = body.all('week-session')[0]!
+  const move = (y: number) => ({ pointerId: 1, clientX: 50, clientY: y })
+  await act(async () => block.props.onPointerDown!({ ...move(500), pointerType: 'mouse', button: 0, currentTarget: block, target: block, nativeEvent: move(500) }))
+  await act(async () => block.fire('pointermove', move(562)))
+  await act(async () => win.fire('keydown', { key: 'Escape', preventDefault: nothing, stopPropagation: nothing }))
+  await act(async () => block.fire('pointerup', move(562)))
+  await draw()
+  assert.deepEqual(saved, [])
+  assert.equal(body.all('session-drag').length, 0)
+  await s.close()
+})

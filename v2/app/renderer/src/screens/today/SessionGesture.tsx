@@ -127,7 +127,9 @@ export function useSessionGesture(s: SessionView, all: SessionView[]) {
     const move = (p: globalThis.PointerEvent) => {
       if (p.pointerId !== id) return
       last = p
-      soon()
+      // The first is drawn at once, since Escape cancels only a drag that has been drawn.
+      if (next) soon()
+      else follow()
     }
     const scroll = () => {
       boxes = undefined
