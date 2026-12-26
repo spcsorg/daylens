@@ -18,6 +18,7 @@ Object.assign(globalThis, {
       onReader: (f: typeof hear) => (hear = f, () => {}),
       query: (q: { q: string; chat_id?: number | null; question?: string }) => {
         if (q.q === 'chat') return (answers.get(q.chat_id!) ?? answers.set(q.chat_id!, Promise.withResolvers()).get(q.chat_id!)!).promise
+        if (q.q === 'chat_harnesses') return Promise.resolve([{ id: 'claude', state: 'ready', models: [{ id: 'newer', name: 'Newer', efforts: [], is_default: true }] }])
         if (q.q === 'chat_retry') return retried.promise
         if (q.q === 'chat_ask' && refuses) return Promise.reject(new Error('Not now.'))
         if (q.q === 'chat_ask') {
@@ -213,4 +214,11 @@ test('only an answer is announced as one, not a question that was stopped or fai
     return get().ready
   }
   assert.deepEqual([await landed('stopped'), await landed('changed'), await landed('limit'), await landed('answered')], [false, false, false, true])
+})
+
+test('an answer that failed because its model is gone leaves one still offered to retry with', async () => {
+  assert.equal(get().pick?.model, 'opus')
+  hear({ e: 'chat_done', exchange: { ...exchange(80, 8), state: 'no_model', answer: null } })
+  await new Promise((r) => setTimeout(r))
+  assert.equal(get().pick?.model, 'newer')
 })
