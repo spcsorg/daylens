@@ -47,6 +47,12 @@ if let i = CommandLine.arguments.firstIndex(of: "--classify") {
 
 takeResponsibility()
 
+// Only once it is responsible for itself: macOS lists whichever process checks.
+if CommandLine.arguments.contains("--check-access") {
+  print(permissions().accessibility)
+  exit(0)
+}
+
 let boot = bootIdentity()
 let emitter = Emitter(run: UUID().uuidString, boot: boot.id, platform: "macos", write: writeStdout)
 let titles = TitleWorker(emitter: emitter)
@@ -169,6 +175,8 @@ final class DistributedObserver: NSObject {
     // The trust change lands slightly after the notification.
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
       diag("accessibility", AXIsProcessTrusted() ? "granted" : "denied")
+      // Daylens hears of it now, not at the next heartbeat.
+      autoreleasepool { beat() }
       titles.permissionChanged()
     }
   }
@@ -258,13 +266,14 @@ idleTimer.resume()
 // Heartbeats come from the main thread: if it wedges, they stop.
 let heartbeat = DispatchSource.makeTimerSource(queue: .main)
 heartbeat.schedule(deadline: .now() + .seconds(heartbeatS), repeating: .seconds(heartbeatS), leeway: .milliseconds(heartbeatS * 100))
-heartbeat.setEventHandler { autoreleasepool {
+func beat() {
   let p = permissions()
   let stall = titles.stallMs
   let state: ChannelState = p.accessibility != "granted" ? .no_permission : stall > 2000 ? .stalled : titles.degraded ? .degraded : .ok
   emit("heartbeat", "helper", Obs.heartbeat(awakeUs: Clock.awakeUs(), permissions: p, focusRegistered: true, sessionRegistered: true,
                                             powerRegistered: rootPowerPort != 0, titles: state, stallMs: stall, dropped: emitter.dropped))
-} }
+}
+heartbeat.setEventHandler { autoreleasepool { beat() } }
 heartbeat.resume()
 
 let reconcile = DispatchSource.makeTimerSource(queue: .main)

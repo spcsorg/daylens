@@ -8,7 +8,7 @@ import { CalendarPicker } from '../../ui/CalendarPicker.tsx'
 import { Button, Toggle } from '../../ui/controls.tsx'
 import { EnterpriseIcon, Icon } from '../../ui/Icon.tsx'
 import { Dialog, Popover, useToast } from '../../ui/overlays.tsx'
-import { ADDON, ADDON_LABEL, errorText, noWindowsText, pauseText, recordingState, seesNoWindows } from '../../ui/status.tsx'
+import { ADDON, ADDON_LABEL, errorText, noWindowsText, pauseText, recordingState, seesNoWindows, useAllowStep } from '../../ui/status.tsx'
 import { useOpenPrivacy } from './AiTab.tsx'
 import { WHAT_GOES_TO_AI } from './copy.ts'
 import { retentionCuts } from './retention.ts'
@@ -72,6 +72,7 @@ export function RecordingTab({ shell, rec, onDeleted }: { shell: ShellState | nu
   const toast = useToast()
   const openPrivacy = useOpenPrivacy()
   const state = recordingState(shell, rec)
+  const allow = useAllowStep(shell)
   const quiet = useQuery({ q: 'quiet_browsers' }, { live: true }).data ?? []
   const run = async (p: Promise<{ ok: boolean; error?: string }>, success?: string) => {
     const r = await p
@@ -94,6 +95,7 @@ export function RecordingTab({ shell, rec, onDeleted }: { shell: ShellState | nu
       <Section title="Recording">
         <Row
           label="Window titles"
+          detail={allow.text ?? undefined}
           value={
             seesNoWindows(shell)
               ? noWindowsText(shell, true)
@@ -110,8 +112,12 @@ export function RecordingTab({ shell, rec, onDeleted }: { shell: ShellState | nu
             </Button>
           ) : (
             shell?.helper.accessibility === 'denied' && (
-              <Button onClick={() => void act({ a: 'open_settings_privacy' })}>
-                Allow
+              <Button onClick={async () => {
+                const r = await act({ a: 'open_settings_privacy' })
+                if (r.ok) allow.opened(r.result)
+                else toast({ text: errorText(r.error), error: true })
+              }}>
+                {allow.text ? 'Open list' : 'Allow'}
               </Button>
             )
           )}

@@ -6,7 +6,7 @@ import { act, bridge } from '../../lib/api.ts'
 import { Button } from '../../ui/controls.tsx'
 import { Icon } from '../../ui/Icon.tsx'
 import { useToast } from '../../ui/overlays.tsx'
-import { errorText, noWindowsText, seesNoWindows } from '../../ui/status.tsx'
+import { errorText, noWindowsText, seesNoWindows, useAllowStep } from '../../ui/status.tsx'
 import { AiRow } from '../chat/ChooseAi.tsx'
 import { choose, firstOf, loadHarnesses, useChat } from '../chat/store.ts'
 import { useOpenPrivacy } from '../settings/AiTab.tsx'
@@ -39,6 +39,9 @@ export function Onboarding({ shell, onDone }: { shell: ShellState | null; onDone
   const permission = shell?.helper.accessibility
   const allowed = permission === 'granted'
   const notApplicable = permission === 'not_applicable'
+  const allow = useAllowStep(shell)
+  // From macOS 27 the list takes no drag, only +.
+  const drags = visited && (!allow.step || allow.step === 'switch')
   const toast = useToast()
   const choice = useShareChoice()
   const share = useShareLine(shell, choice)
@@ -87,6 +90,7 @@ export function Onboarding({ shell, onDone }: { shell: ShellState | null; onDone
     if (!(await share.keep())) return
     const r = await act({ a: 'open_settings_privacy' })
     if (!r.ok) return toast({ text: errorText(r.error), error: true })
+    allow.opened(r.result)
     setVisited(true)
   }
   return (
@@ -97,7 +101,7 @@ export function Onboarding({ shell, onDone }: { shell: ShellState | null; onDone
           <img src="./app-icon.png" width={24} height={24} alt="" />
           <span className="chat-card-text">
             <span className="chat-card-title">Accessibility</span>
-            {visited && !allowed && <span className="chat-card-detail">Turn on Daylens in the list</span>}
+            {visited && !allowed && <span className="chat-card-detail">{drags ? 'Turn on Daylens in the list' : allow.text}</span>}
           </span>
           {allowed && (
             <span className="chat-choice-mark ob-ok" role="img" aria-label="Allowed">
@@ -124,11 +128,11 @@ export function Onboarding({ shell, onDone }: { shell: ShellState | null; onDone
             </>
           )}
         </div>
-        {visited && !allowed && (
+        {drags && !allowed && (
           <p className="ob-detail">Already on? Remove Daylens from the list, then add it again.</p>
         )}
       </div>
-      {visited && !allowed && (
+      {drags && !allowed && (
         <div className="drag-tile" draggable onDragStart={(e) => (e.preventDefault(), void bridge.action({ a: 'drag_helper' }))}>
           <img src="./app-icon.png" width={36} height={36} alt="" draggable={false} />
           <div className="ob-row-text">

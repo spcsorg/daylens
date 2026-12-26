@@ -1,4 +1,5 @@
-import type { ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
+import type { AllowStep } from '../../../shared/onboarding.ts'
 import type { RecordingView, ShellState } from '../../../shared/types.ts'
 import { act } from '../lib/api.ts'
 import { clock, dateKey } from '../lib/format.ts'
@@ -31,11 +32,12 @@ export function errorText(code: string): string {
   }
 }
 
-function Notice({ kind, text, action, request }: { kind: 'paused' | 'problem'; text: string; action?: string; request?: Parameters<typeof act>[0] }) {
+function Notice({ kind, text, action, request, onDone }: { kind: 'paused' | 'problem'; text: string; action?: string; request?: Parameters<typeof act>[0]; onDone?: (result: unknown) => void }) {
   const toast = useToast()
   const run = async (a: Parameters<typeof act>[0]) => {
     const r = await act(a)
-    if (!r.ok) toast({ text: errorText(r.error), error: true })
+    if (r.ok) onDone?.(r.result)
+    else toast({ text: errorText(r.error), error: true })
   }
   return (
     <div className={`notice ${kind}`} role="status">
@@ -94,12 +96,29 @@ export function recordingState(shell: ShellState | null, rec: RecordingView | nu
   return 'ok'
 }
 
+const ALLOW_STEPS: Record<AllowStep, string> = {
+  switch: 'Turn on Daylens in the list.',
+  add: 'In the list, press +, then ⇧⌘G. Paste, and choose Open.',
+  replace: 'In the list, remove Daylens with −. Then press +, ⇧⌘G, and paste.',
+}
+
+/** What is left to do in macOS's list since Allow was pressed, until access arrives. */
+export function useAllowStep(shell: ShellState | null) {
+  const [step, setStep] = useState<AllowStep | null>(null)
+  const allowed = shell?.helper.accessibility === 'granted'
+  useEffect(() => {
+    if (allowed) setStep(null)
+  }, [allowed])
+  return { step, text: step && ALLOW_STEPS[step], opened: (result: unknown) => setStep(result as AllowStep | null) }
+}
+
 export function PausedNotice() {
   return <Notice kind="paused" text="Paused" action="Resume" request={{ a: 'resume' }} />
 }
 
 export function StatusNotice({ shell, rec }: { shell: ShellState | null; rec: RecordingView | null }) {
   const state = recordingState(shell, rec)
+  const allow = useAllowStep(shell)
   if (state === 'stopped') {
     const since = rec?.stopped_since_ms
     const text = shell?.capture_error === 'another_writer' ? 'Another copy of Daylens is recording, so this one isn’t.' : since ? `Daylens stopped recording at ${clock(since)}.` : 'Daylens stopped recording.'
@@ -107,6 +126,7 @@ export function StatusNotice({ shell, rec }: { shell: ShellState | null; rec: Re
   }
   if (seesNoWindows(shell))
     return shell?.wayland_addon?.on === false ? <Notice kind="problem" text={noWindowsText(shell)} action="Turn on" request={{ a: 'wayland_addon', on: true }} /> : <Notice kind="problem" text={noWindowsText(shell)} />
-  if (state === 'no_titles') return <Notice kind="problem" text="Window titles are off, so Daylens sees which app is in front but not its windows." action="Allow" request={{ a: 'open_settings_privacy' }} />
+  // Allow starts the recorder again, and what is left to do stays up meanwhile.
+  if (state === 'no_titles' || (allow.text && state === 'ok')) return <Notice kind="problem" text={allow.text ?? 'Daylens can’t see window titles.'} action={allow.text ? 'Open list' : 'Allow'} request={{ a: 'open_settings_privacy' }} onDone={allow.opened} />
   return null
 }

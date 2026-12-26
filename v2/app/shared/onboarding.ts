@@ -35,4 +35,7 @@ export type WorkAction =
   | { a: 'work_open'; page: WorkPage }
   | { a: 'work_welcome'; step: 1 | 2 | 3 }
 
+// What is left to do in macOS's Accessibility list: turn Daylens on, add it, or remove an old entry first.
+export type AllowStep = 'switch' | 'add' | 'replace'
+
 export type OnboardingAction = { a: 'drag_helper' } | { a: 'onboarded' } | WorkAction
