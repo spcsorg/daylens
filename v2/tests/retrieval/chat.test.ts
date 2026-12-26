@@ -192,6 +192,9 @@ test('a chat with nothing but a greeting goes by what was answered, until a ques
   assert.deepEqual(titles(), ['hi'], 'an answer that no longer holds names nothing')
   await s.ask('How long did the memo take?', chat_id)
   assert.deepEqual(titles(), ['How long did the memo take?'])
+  s.answers(() => said('Hello!\n\nYou can ask about any app.'))
+  await s.ask('hey')
+  assert.equal(titles()[0], 'You can ask about any app.', 'its first line that says something')
   await s.close()
 })
 

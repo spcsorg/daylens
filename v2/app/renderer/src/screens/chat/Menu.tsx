@@ -16,8 +16,8 @@ export function Menu({ label, icon, count = 0, open, onOpen, children }: { label
     ;([...rows].find((r) => r.ariaCurrent) ?? rows[0])?.focus()
     const onDown = (e: MouseEvent) => !root.current!.contains(e.target as Node) && show.current(false)
     const onKey = (e: KeyboardEvent) => {
-      // A row being renamed or deleted takes Escape itself, and so does Search opened over the list.
-      if (e.key === 'Escape' && !e.defaultPrevented && !document.querySelector('[role="dialog"]')) show.current(false)
+      // A row being renamed or deleted takes Escape itself, as do a word still being composed and anything opened over the list.
+      if (e.key === 'Escape' && !e.defaultPrevented && !e.isComposing && !document.querySelector('[aria-modal="true"]')) show.current(false)
     }
     window.addEventListener('mousedown', onDown, true)
     window.addEventListener('keydown', onKey)
@@ -53,5 +53,6 @@ function onArrow(e: ReactKeyboardEvent<HTMLElement>) {
   if (!step || from.matches('input')) return
   e.preventDefault()
   const rows = [...e.currentTarget.querySelectorAll<HTMLElement>(ROWS)]
-  rows[rows.indexOf(from.closest('.chat-row')?.querySelector<HTMLElement>(ROWS) ?? from) + step]?.focus()
+  const at = rows.indexOf(from.closest('.chat-row')?.querySelector<HTMLElement>(ROWS) ?? from)
+  if (at >= 0) rows[at + step]?.focus()
 }

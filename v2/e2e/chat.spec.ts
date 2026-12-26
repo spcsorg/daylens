@@ -446,6 +446,10 @@ for (const appearance of ['light', 'dark'] as const)
       await picture('search-question')
       await field.press('Enter')
       await expect(search.locator('.chat-answer')).toContainText('Today was mostly the spring pricing memo.')
+      // The conversation fits the panel, with nothing cut off at its sides.
+      const sides = await search.evaluate((e) => [e, e.querySelector('.chat-thread')!].map((x) => x.getBoundingClientRect()).map((r) => [r.left, r.right]))
+      expect(sides[1]![0]!).toBeGreaterThanOrEqual(sides[0]![0]!)
+      expect(sides[1]![1]!).toBeLessThanOrEqual(sides[0]![1]!)
       await expect(search.getByRole('list', { name: 'Sources' })).toBeVisible()
       await expect(field).toHaveAttribute('placeholder', 'Ask a follow-up')
       await picture('search-answer')
@@ -589,9 +593,14 @@ test('Recent chats opens from its icon and closes with it, Escape, a click elsew
       await d.window.keyboard.press('ControlOrMeta+n')
       await ask(d, q)
       await expect(main(d).getByRole('button', { name: 'Retry', exact: true })).toBeVisible()
+      // One that only says hello goes by its answer as soon as that lands.
+      if (q !== 'hi') continue
+      await recentButton(d).click()
+      await expect(recent(d).locator('.chat-row-title')).toHaveText(/^Today was mostly/)
+      await recentButton(d).click()
     }
     await recentButton(d).click()
-    // One that only says hello goes by its answer, the open one is marked and has the keyboard.
+    // The open one is marked and has the keyboard.
     const rows = recent(d).locator('.chat-row-open')
     await expect(rows.locator('.chat-row-title')).toHaveText(['How long did the invoice take?', 'What did I do today?', /^Today was mostly/])
     await expect(recent(d).getByRole('heading')).toHaveText(['Today'])
@@ -636,6 +645,31 @@ test('Recent chats opens from its icon and closes with it, Escape, a click elsew
     await expect(recent(d)).toBeVisible()
     await d.window.keyboard.press('Shift+Tab')
     await expect(recent(d)).toHaveCount(0)
+    // Search opened over the list closes it, and gives its icon the focus back.
+    await recentButton(d).click()
+    await openSearch(d)
+    await expect(recent(d)).toHaveCount(0)
+    await d.window.keyboard.press('Escape')
+    await expect(d.window.getByRole('dialog', { name: 'Search' })).toBeHidden()
+    await expect(recentButton(d)).toBeFocused()
+    // Escape closes the list with the model list left open too.
+    await main(d).locator('.chat-pick').click()
+    await expect(main(d).getByRole('dialog', { name: 'Model' })).toBeVisible()
+    await recentButton(d).focus()
+    await d.window.keyboard.press('Enter')
+    await expect(recent(d)).toBeVisible()
+    await d.window.keyboard.press('Escape')
+    await expect(recent(d)).toHaveCount(0)
+    // Escape on a word still being composed in a name leaves the list and the name alone.
+    await recentButton(d).click()
+    await recent(d).getByRole('button', { name: 'Rename What did I do today?' }).click()
+    const name = recent(d).getByRole('textbox', { name: 'Chat name' })
+    await name.evaluate((e) => e.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', isComposing: true, bubbles: true, cancelable: true })))
+    await expect(name).toBeFocused()
+    await d.window.keyboard.press('Escape')
+    await expect(name).toHaveCount(0)
+    await recentButton(d).click()
+    await expect(recent(d)).toHaveCount(0)
     // One list at a time, and a new chat closes it.
     await recentButton(d).click()
     await bar(d).getByRole('button', { name: /^Agents/ }).click()
@@ -663,6 +697,19 @@ test('Recent chats opens from its icon and closes with it, Escape, a click elsew
     await d.window.emulateMedia({ reducedMotion: 'reduce' })
     await recentButton(d).click()
     expect(await grows()).toBe('fade')
+    // With the last chat deleted the keyboard is on the icon, and tabbing on closes the list.
+    for (const left of [1, 0]) {
+      await rows.first().focus()
+      await d.window.keyboard.press('Tab')
+      await d.window.keyboard.press('Tab')
+      await d.window.keyboard.press('Enter')
+      await d.window.keyboard.press('Enter')
+      await expect(rows).toHaveCount(left)
+    }
+    await expect(recent(d)).toHaveText('No chats yet')
+    await expect(recentButton(d)).toBeFocused()
+    await d.window.keyboard.press('Tab')
+    await expect(recent(d)).toHaveCount(0)
     expect(takeErrors(d)).toEqual([])
   } finally {
     await close(d)

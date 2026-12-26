@@ -136,10 +136,13 @@ export class Chats {
     const rows = this.db.prepare(`SELECT e.chat_id AS id, e.question, iif(e.outdated, NULL, e.answer) AS answer, e.asked_wall_ms AS updated_ms, c.title AS named FROM chat_exchanges e JOIN chats c ON c.id = e.chat_id WHERE ${SHOWN} ORDER BY e.id`).all() as { id: number; question: string; answer: string | null; updated_ms: number; named: string | null }[]
     const chats = new Map<number, ChatDay['chats'][number] & { says: number }>()
     for (const r of rows) {
-      // A chat goes by the name it was given, else its first real question, else how its first real answer starts, else
-      // the first thing said in it.
-      const reply = r.answer?.replace(NUMBERS, '').trim().split('\n')[0] ?? ''
-      const [title, worth] = r.named !== null ? [r.named, 3] : says(r.question) ? [r.question, 2] : says(reply) ? [reply, 1] : [r.question, 0]
+      // A chat goes by the name it was given, else its first real question, else the first line of an answer that says
+      // something, else the first thing said in it.
+      const reply = () => r.answer?.replace(NUMBERS, '').split('\n').find(says)
+      const asked = says(r.question)
+      const said = r.named ?? (asked ? r.question : reply())
+      const title = said ?? r.question
+      const worth = r.named !== null ? 3 : asked ? 2 : said ? 1 : 0
       const c = chats.get(r.id)
       if (!c) chats.set(r.id, { id: r.id, title, updated_ms: r.updated_ms, says: worth })
       else {

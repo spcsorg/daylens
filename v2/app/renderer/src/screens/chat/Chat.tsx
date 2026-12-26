@@ -103,7 +103,7 @@ export function Chat({ draft, onMark }: { draft: { text: string; n: number } | n
               <AgentList sessions={sessions} onPick={() => show(null)} />
             </Menu>
             <Menu label="Recent chats" icon={<Icon name="history" />} open={menu === 'chats'} onOpen={(on) => show(on ? 'chats' : null)}>
-              <Chats days={chat.days} open={chat.tab === 'chats' ? chat.chat : null} answering={new Set(chat.answering.values())} onPick={go} />
+              {chat.days && <Chats days={chat.days} open={chat.tab === 'chats' ? chat.chat : null} answering={new Set(chat.answering.values())} onPick={go} />}
             </Menu>
             <IconButton icon="compose" label="New chat" onClick={() => go(null)} />
           </>
@@ -155,8 +155,12 @@ function heading(day: string): string {
   return dayMonth(day)
 }
 
-/** Back to the row's own button after Keep, a rename or Escape, and to the row beside one deleted, so the keyboard keeps its place. */
-const refocus = (id: number | undefined, button: 'trash' | 'rename' | 'open') => requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-chat="${id}"] .chat-row-${button}`)?.focus())
+/**
+ * Back to the row's own button after Keep, a rename or Escape, and to the row beside one deleted, or the list's icon when
+ * that was the last, so the keyboard keeps its place.
+ */
+const refocus = (id: number | undefined, button: 'trash' | 'rename' | 'open') =>
+  requestAnimationFrame(() => document.querySelector<HTMLElement>(id === undefined ? '.chat-menu-at > [aria-expanded="true"]' : `[data-chat="${id}"] .chat-row-${button}`)?.focus())
 
 function Chats({ days, open: current, answering, onPick }: { days: ChatDay[]; open: number | null; answering: ReadonlySet<number>; onPick: (id: number) => void }) {
   const [asking, setAsking] = useState<number | null>(null)
