@@ -333,7 +333,11 @@ export function AiTab() {
       <Row label={PURPOSE} detail={`Daylens couldn’t check your AI options. ${loadError}`}>
         <Button onClick={() => void load()}>Try again</Button>
       </Row>
-    ) : null
+    ) : (
+      <span className="ai-wait" role="img" aria-label="Looking for your AI">
+        <Icon name="spinner" className="spin" />
+      </span>
+    )
 
   const shown = choice ?? p.selected
   const option = (id: AiProvider, title: string, detail: string | null, props: { available: boolean; error?: boolean; arrived?: boolean; action?: ReactNode; children?: ReactNode }) => (

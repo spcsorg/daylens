@@ -17,6 +17,9 @@ export function claudeCli(opts: Options, launch?: Launch): AskModel {
   return askModel('Claude Code', 'claude-cli', opts.model, claudeClient(opts, launch))
 }
 
+/** Whether Claude Code would answer on a key billed by use, not the person's subscription, from the first thing it says. */
+export const billedByUse = (init: { apiKeySource?: string }) => ![undefined, 'none', 'oauth'].includes(init.apiKeySource)
+
 export function failure(result: unknown, code?: string): string {
   const message = typeof result === 'string' ? result : ''
   if (code === 'authentication_failed' || /not (?:logged|signed) in|please run (?:claude auth login|\/login)|failed to authenticate|authentication (?:failed|required)|invalid api key/i.test(message)) return 'Claude Code signed out'
@@ -69,6 +72,7 @@ export function claudeClient(opts: Options, launch: Launch = launchCli) {
           if (out.error || !line.trim()) return
           try {
             const e = JSON.parse(line)
+            if (e.type === 'system' && e.subtype === 'init' && billedByUse(e)) return fail('Claude Code signed out')
             if (e.type === 'stream_event') {
               const { type, content_block: block, delta } = e.event
               if (type === 'content_block_start') {
