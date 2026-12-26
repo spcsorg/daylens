@@ -3,7 +3,7 @@ import type { Interval, SessionView, TimeCorrection } from '../../../../shared/s
 import type { MonthView } from '../../../../shared/today.ts'
 import type { RecordingView, ShellState } from '../../../../shared/types.ts'
 import { useQuery } from '../../lib/api.ts'
-import { monthOf, monthTitle, parseKey, weekStart } from '../../lib/format.ts'
+import { dateKey, monthOf, monthTitle, parseKey, weekStart } from '../../lib/format.ts'
 import { useToast } from '../../ui/overlays.tsx'
 import { CalendarZoom } from './CalendarZoom.tsx'
 import { CalendarContext } from './SessionGesture.tsx'
@@ -29,6 +29,13 @@ export interface TodayNav {
   jump?: number
 }
 
+// A day goes on changing for a little after it ends: its last session is still "Now", and its last pages are still being read.
+const SETTLES_MS = 10 * 60_000
+const period = { day: (date: string) => date, week: weekStart, month: monthOf }
+
+/** Whether new activity can still change the day, week or month a date is in. */
+export const changing = (scope: Scope, date: string) => period[scope](date) >= period[scope](dateKey(new Date(Date.now() - SETTLES_MS)))
+
 export function Today({ nav, setNav, shell, rec, onAsk, onMark }: { nav: TodayNav; setNav: (n: TodayNav) => void; shell: ShellState | null; rec: RecordingView | null; onAsk: (question: string) => void; onMark: (name: string) => void }) {
   const { date, scope } = nav
   const toast = useToast()
@@ -42,7 +49,7 @@ export function Today({ nav, setNav, shell, rec, onAsk, onMark }: { nav: TodayNa
   const sourceLink = nav.jump !== undefined && nav.openHour !== null
   const { data, error, current } = useQuery<'sessions' | 'sessions_week' | 'month'>(
     scope === 'day' ? { q: 'sessions', date, times: sourceLink ? [] : times } : scope === 'week' ? { q: 'sessions_week', start: weekStart(date), times } : { q: 'month', month: monthOf(date), times },
-    { live: true },
+    { live: changing(scope, date) },
   )
   useLayoutEffect(() => {
     if (!current || !pending.current) return
@@ -156,7 +163,7 @@ function MonthGrid({ view, setNav }: { view: MonthView; setNav: (n: TodayNav) =>
           {view.days.map((d) => (
             <div key={d.date} className="month-day" data-dim={selected && d.pieces.length > 0 && !d.workKeys?.includes(selected) || undefined}>
               {d.pieces.length > 0 ? (
-                <DayFolder date={d.date} isToday={d.date === view.today} total={d.total_ms} color={d.color} pieces={d.pieces} onDay={() => setNav({ date: d.date, scope: 'day', openHour: null })} onSession={(start) => setNav({ date: d.date, scope: 'day', openHour: start })} />
+                <DayFolder date={d.date} isToday={d.date === view.today} total={d.total_ms} color={d.color} pieces={d.pieces} setNav={setNav} />
               ) : (
                 <button type="button" className={`month-plain${d.date === view.today ? ' today' : ''}`} disabled={d.date > view.today} onClick={() => setNav({ date: d.date, scope: 'day', openHour: null })}>
                   {parseKey(d.date).getDate()}
