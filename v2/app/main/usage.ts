@@ -128,7 +128,7 @@ export function shareUsage(o: {
       const key = [failure, reason].join()
       const arrived = () => {
         const { failed } = o.prefs().usage!
-        return failed?.day === day ? failed.keys ?? [] : []
+        return failed?.day === day && Array.isArray(failed.keys) ? failed.keys : []
       }
       if (tried.has(day + key) || arrived().includes(key)) return
       tried.add(day + key)

@@ -173,10 +173,12 @@ test('two failures at once are both remembered', async (t) => {
 })
 
 test('a settings file damaged by hand does not stop a report', async (t) => {
-  const failed = { day: new Date().toLocaleDateString('en-CA') }
-  const d = start(t, { prefs: { onboarded: true, sharing: true, usage: { version: '2.0.0-beta.3', done: [], waiting: [], failed } } as unknown as Partial<Prefs> })
-  await d.usage.report('CaptureExit', 'crashed')
-  assert.equal(d.sent.filter((s) => s.url.includes('sentry')).length, 1)
+  for (const keys of [undefined, 1, 'CaptureExit,crashed']) {
+    const failed = { day: new Date().toLocaleDateString('en-CA'), keys }
+    const d = start(t, { prefs: { onboarded: true, sharing: true, usage: { version: '2.0.0-beta.3', done: [], waiting: [], failed } } as unknown as Partial<Prefs> })
+    await d.usage.report('CaptureExit', 'crashed')
+    assert.equal(d.sent.filter((s) => s.url.includes('sentry')).length, 1)
+  }
 })
 
 test('an AI that is signed out or not installed is not reported', async (t) => {

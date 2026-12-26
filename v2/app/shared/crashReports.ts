@@ -19,8 +19,8 @@ export function publicDsn(value?: string): string | undefined {
   if (typeof value === 'string' && /^https:\/\/[a-f0-9]{32}@o\d+\.ingest(?:\.(?:us|de))?\.sentry\.io\/\d+$/.test(value)) return value
 }
 
-// `sending` runs just before a report leaves, so what counts crashes counts the ones reported. Each report resolves to
-// whether it arrived.
+// `sending` runs just before a report leaves, so what counts crashes counts attempts. Each report resolves to whether it
+// arrived.
 export function crashReporter(value?: string, version?: string, os?: string, sending?: (failure: Failure) => void) {
   const dsn = publicDsn(value)
   if (!dsn) return
