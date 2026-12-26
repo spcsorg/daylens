@@ -15,6 +15,8 @@ import { dataDir } from '../paths.ts'
 import type { ActionHandlers } from './context.ts'
 
 const CHECK_TIMEOUT_MS = 15_000
+// When to look again at an AI too slow to say it is signed in: Daylens is often busy starting with the computer.
+const AGAIN_MS = 5 * 60_000
 
 let store: PatientKeyStore | null = null
 // safeStorage can be used only once the app is ready, so the store is made on first use.
@@ -30,6 +32,9 @@ let keyError: string | null = null
 let reading: Promise<void> | null = null
 let notify: (() => void) | undefined
 let revision = 0
+// The last look at the chosen AI's command found it signed out or missing.
+let unready = false
+let checking = false
 
 export function startAi(choice: AiProvider | undefined, fn: () => void): void {
   selected = choice
@@ -75,12 +80,21 @@ export function aiUnavailable(provider: string, reason: ProviderProblem, reporte
   void changed(undefined, reason)
 }
 
+/** Looks again at a chosen AI that was found signed out or missing: that can be put right outside Daylens. */
+export function checkAgain(): void {
+  if (unready && !checking) void changed()
+}
+
 async function changed(verified?: Awaited<ReturnType<typeof subscription>>, failure?: ProviderProblem): Promise<void> {
   const id = ++revision
   const choice = selected
   if (choice !== 'codex' || failure) stopServer()
+  checking = true
   const sub = choice === 'claude' || choice === 'codex' ? verified ?? await subscription(choice, !failure) : null
   if (id !== revision) return
+  checking = false
+  unready = !!sub && !sub.isolationFailed && !sub.status.signedIn
+  if (sub?.slow) setTimeout(checkAgain, AGAIN_MS).unref()
   const saved = choice !== 'none' && !sub && !keyError && keys().saved()
   problem = !sub ? null : sub.isolationFailed ? 'not_isolated' : !sub.status.installed ? 'not_installed'
     : failure ?? (!sub.status.signedIn ? 'signed_out' : null)
@@ -97,6 +111,7 @@ const failed = (err: unknown): ActionResult => ({ ok: false, error: err instance
 export const ai: ActionHandlers<AiAction> = {
   ai_providers: async () => {
     const [claude, codex] = await Promise.all([subscription('claude'), subscription('codex', active === 'codex')])
+    if (unready && ((selected === 'claude' && claude.status.signedIn) || (selected === 'codex' && codex.status.signedIn))) await changed()
     // A key that couldn't be read doesn't count as saved here, so Settings offers to enter it again. Its file stays.
     const saved = !keyError && keys().saved()
     const result: AiProviders = { claude: claude.status, codex: codex.status, selected: chosenProvider(selected, saved), active, saved, keyError, problem, signingIn: signingIn() }

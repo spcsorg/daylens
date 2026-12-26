@@ -21,7 +21,7 @@ import { describeRequest, runsWithoutAsking } from '../../storage/assistantReque
 import { AssistantRequests } from './assistantRequests.ts'
 import { Capture } from './capture.ts'
 import { chrome, paintChrome } from './chrome.ts'
-import { aiConnection, aiUnavailable, keyNeeded, startAi } from './ipc/ai.ts'
+import { aiConnection, aiUnavailable, checkAgain, keyNeeded, startAi } from './ipc/ai.ts'
 import { stopServer } from './subscriptions.ts'
 import { act } from './ipc/index.ts'
 import { clearPages } from './ipc/pages.ts'
@@ -270,7 +270,10 @@ function createWindow(): BrowserWindow {
     pushShell()
   })
   // Login Items can change in System Settings while Daylens is in the background.
-  w.on('focus', pushShell)
+  w.on('focus', () => {
+    pushShell()
+    checkAgain()
+  })
   w.on('close', (e) => {
     if (quitting || BENCH) return
     e.preventDefault()
