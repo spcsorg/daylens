@@ -74,6 +74,11 @@ jobs:
       - run: npm run db:migrate
       - run: npm test
       - run: npm run build
+      - name: Run the daily clean-up from its image
+        working-directory: v2
+        run: |
+          docker build -f web/jobs.Dockerfile -t daylens-jobs .
+          docker run --rm --network host -e DATABASE_URL daylens-jobs | tee /dev/stderr | grep -qx 'Deleted.'
 
   dashboard:
     name: Windows x64 local dashboard
