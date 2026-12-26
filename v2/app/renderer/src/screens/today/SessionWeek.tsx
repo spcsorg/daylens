@@ -1,9 +1,9 @@
 // The week as a calendar: a column a day, each session as tall as it was long, in its project's colour.
-import { useCallback, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { memo, useCallback, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import type { SessionView, WeekSessions } from '../../../../shared/sessions.ts'
 import { addDays, clock, duration, parseKey, rangeTitle, shortDay } from '../../lib/format.ts'
 import { HOUR_PX, identity, lanes } from './calendarTime.ts'
-import { useSessionGesture } from './SessionGesture.tsx'
+import { useSessionGesture, useTargets } from './SessionGesture.tsx'
 import { hourName, hourOf, hoursShown } from './hoursShown.ts'
 import { PlaceIcon, SessionCard, when } from './SessionCard.tsx'
 import type { TodayNav } from './Today.tsx'
@@ -37,6 +37,7 @@ export function SessionWeek({ week, setNav, onAsk, onMark, notice }: { week: Wee
 
 function Calendar({ week, all, grid, onOpen, onDay }: { week: WeekSessions; all: SessionView[]; grid: React.RefObject<HTMLDivElement | null>; onOpen: (start: number) => void; onDay: (date: string) => void }) {
   const { from, to } = hoursShown(all)
+  const targets = useTargets(all)
   const hours = Array.from({ length: to - from + 1 }, (_, i) => from + i)
   // The week opens on the first thing done from 6 AM on; the night's work is there to scroll up to.
   useLayoutEffect(() => {
@@ -73,7 +74,7 @@ function Calendar({ week, all, grid, onOpen, onDay }: { week: WeekSessions; all:
                 const lane = layout[i]!
                 const next = d.sessions.find((_, j) => j > i && layout[j]!.index === lane.index)
                 const height = Math.max(4, Math.min(Math.max(y(s.end_ms) - top, MIN_PX), next ? y(next.start_ms) - top : Infinity) - 3)
-                return <Block key={identity(s)} s={s} all={all} top={top} height={height} lane={lane} onOpen={onOpen} />
+                return <Block key={identity(s)} s={s} all={targets} top={top} height={height} lane={lane.index} lanes={lane.count} onOpen={onOpen} />
               })}
               {d.date === week.today && <i className="week-now" style={{ top: y(Date.now()) }} />}
             </div>
@@ -84,12 +85,12 @@ function Calendar({ week, all, grid, onOpen, onDay }: { week: WeekSessions; all:
   )
 }
 
-function Block({ s, all, top, height, lane, onOpen }: { s: SessionView; all: SessionView[]; top: number; height: number; lane: { index: number; count: number }; onOpen: (id: number) => void }) {
+const Block = memo(function Block({ s, all, top, height, lane, lanes, onOpen }: { s: SessionView; all: SessionView[]; top: number; height: number; lane: number; lanes: number; onOpen: (id: number) => void }) {
   const gesture = useSessionGesture(s, all)
   const icons = height >= 68
   const time = height >= 45
   const lines = Math.max(1, Math.floor((height - 10 - (time ? 16 : 0) - (icons ? 22 : 0)) / 16))
-  const style = { top, height, left: `calc(${100 * lane.index / lane.count}% + 3px)`, width: `calc(${100 / lane.count}% - 6px)` }
+  const style = { top, height, left: `calc(${100 * lane / lanes}% + 3px)`, width: `calc(${100 / lanes}% - 6px)` }
   return (
     <button {...gesture.props} type="button" className="week-session" data-title={s.title} data-untimed={s.ms === null || undefined} data-project={s.work[0]?.color ?? 0} data-size={height < 14 ? 'bar' : height < 32 ? 'line' : undefined} style={style} title={`${s.title}\n${when(s)}`} aria-label={`${s.title}, ${when(s)}`} onClick={() => onOpen(identity(s))}>
       {height >= 14 && <span className="week-session-title" style={{ WebkitLineClamp: lines }}>{s.title}</span>}
@@ -102,4 +103,4 @@ function Block({ s, all, top, height, lane, onOpen }: { s: SessionView; all: Ses
       {gesture.preview}
     </button>
   )
-}
+})

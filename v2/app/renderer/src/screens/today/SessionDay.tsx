@@ -2,7 +2,7 @@
 import { memo, useCallback, useLayoutEffect, useRef, type CSSProperties } from 'react'
 import type { DaySessions, SessionView } from '../../../../shared/sessions.ts'
 import { identity } from './calendarTime.ts'
-import { useSessionGesture } from './SessionGesture.tsx'
+import { useSessionGesture, useTargets } from './SessionGesture.tsx'
 import { duration, longDay, parseKey } from '../../lib/format.ts'
 import { Clamp } from '../../ui/Clamp.tsx'
 import { hourName, hourOf, hoursShown } from './hoursShown.ts'
@@ -23,6 +23,8 @@ export function SessionDay({ day, nav, setNav, onAsk, onMark, notice }: { day: D
   useLayoutEffect(() => {
     if (open) row(identity(open))?.scrollIntoView({ block: 'nearest' })
   }, [openId, nav.jump])
+  const close = useCallback(() => setNav({ ...nav, openHour: null }), [nav, setNav])
+  const targets = useTargets(day.sessions)
   const toggle = useCallback((s: SessionView) => setNav({ date: day.date, scope: 'day', openHour: identity(s) }), [day.date, setNav])
   return (
     <div className="scroll">
@@ -34,19 +36,16 @@ export function SessionDay({ day, nav, setNav, onAsk, onMark, notice }: { day: D
         {notice}
         <Ribbon day={day} onOpen={toggle} />
         {day.sessions.map((s) => (
-          <SessionRow key={identity(s)} s={s} all={day.sessions} onOpen={toggle} />
+          <SessionRow key={identity(s)} s={s} all={targets} onOpen={toggle} />
         ))}
         {day.sessions.length === 0 && <p className="session-none">{day.total_ms > 0 ? 'No sessions on this day' : day.date === day.today ? 'Nothing recorded yet' : 'Nothing recorded'}</p>}
       </div>
-      {open && <SessionCard key={nav.openHour} s={open} from={from} onClose={() => setNav({ ...nav, openHour: null })} onAsk={onAsk} onMark={onMark} />}
+      {open && <SessionCard key={nav.openHour} s={open} from={from} onClose={close} onAsk={onAsk} onMark={onMark} />}
     </div>
   )
 }
 
-/** What a dragged row can find under the pointer. */
-const targets = (all: SessionView[]) => all.map((s) => `${identity(s)} ${s.work[0]?.key} ${s.work[0]?.name}`).join()
-
-/** Every update brings the whole day again, and drawing a row measures its words, so one that says the same is left alone. */
+/** Drawing a row measures its words, so one that says the same is left alone. */
 const SessionRow = memo(function SessionRow({ s, all, onOpen }: { s: SessionView; all: SessionView[]; onOpen: (s: SessionView) => void }) {
   const gesture = useSessionGesture(s, all)
   return (
@@ -80,7 +79,7 @@ const SessionRow = memo(function SessionRow({ s, all, onOpen }: { s: SessionView
       {gesture.preview}
     </button>
   )
-}, (a, b) => a.onOpen === b.onOpen && JSON.stringify(a.s) === JSON.stringify(b.s) && targets(a.all) === targets(b.all))
+})
 
 function Ribbon({ day, onOpen }: { day: DaySessions; onOpen: (s: SessionView) => void }) {
   const start = parseKey(day.date).getTime()

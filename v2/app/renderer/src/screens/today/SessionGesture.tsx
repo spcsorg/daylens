@@ -1,7 +1,7 @@
-import { createContext, useContext, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
+import { createContext, useContext, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
 import { createPortal } from 'react-dom'
 import type { Interval, SessionView } from '../../../../shared/sessions.ts'
-import { act, query } from '../../lib/api.ts'
+import { act, keep, query } from '../../lib/api.ts'
 import { addDays, clock, shortDay } from '../../lib/format.ts'
 import { useToast } from '../../ui/overlays.tsx'
 import { adjust, dayOf, HOUR_PX, identity, type Edge } from './calendarTime.ts'
@@ -14,6 +14,11 @@ export const CalendarContext = createContext<{
 
 type Draft = { time: Interval; x: number; y: number; height: number; width: number; merge?: SessionView; invalid?: boolean }
 const project = (s: SessionView) => s.work[0]?.key.startsWith('p:') ? s.work[0] : null
+
+/** The sessions a dragged one can find under the pointer: the same list until one of them starts, goes or is renamed, so an update to one doesn't draw them all. */
+export function useTargets(sessions: SessionView[]): SessionView[] {
+  return useMemo(() => sessions, [sessions.map((s) => `${identity(s)} ${s.work[0]?.key} ${s.work[0]?.name}`).join()])
+}
 
 export function useSessionGesture(s: SessionView, all: SessionView[]) {
   const { save, selected } = useContext(CalendarContext)!
@@ -78,20 +83,24 @@ export function useSessionGesture(s: SessionView, all: SessionView[]) {
     const { scrollTop: top, scrollLeft: left } = scroller
     const id = e.pointerId
     let last = e.nativeEvent
+    let frame = 0
+    let boxes: { date: string; box: DOMRect }[] | undefined
     let next: Draft | undefined
     let timer: number | undefined
     let target: SessionView | undefined
     let anchor = { x: 0, y: 0 }
     let armed = false
     el.setPointerCapture(id)
-    const move = (p: globalThis.PointerEvent) => {
-      if (p.pointerId !== id) return
-      last = p
+    const show = (d: Draft) => setDraft((was) => keep(was, d))
+    const follow = () => {
+      frame = 0
+      const p = last
       if (!next && Math.hypot(p.clientX - e.clientX, p.clientY - e.clientY) < 4) return
       const scrolled = scroller.scrollTop - top
       const dy = p.clientY - e.clientY + scrolled
       skipClick.current = true
-      const column = columns.map(c => ({ date: c.dataset.date!, box: c.getBoundingClientRect() })).find(c => p.clientX >= c.box.left && p.clientX < c.box.right)
+      boxes ??= columns.map(c => ({ date: c.dataset.date!, box: c.getBoundingClientRect() }))
+      const column = boxes.find(c => p.clientX >= c.box.left && p.clientX < c.box.right)
       const date = edge === 'move' && column ? column.date : start
       const time = adjust(s, edge, Math.round(dy * 12 / HOUR_PX), date, Date.now())
       next = preview(time, new DOMRect(rect.x - scroller.scrollLeft + left, rect.y - scrolled, rect.width, rect.height), edge === 'move' ? column?.box : undefined)
@@ -109,14 +118,24 @@ export function useSessionGesture(s: SessionView, all: SessionView[]) {
           if (!next) return
           armed = true
           next = { ...next, merge: over }
-          setDraft(next)
+          show(next)
         }, 750)
       } else if (over && armed) next.merge = over
-      setDraft(next)
+      show(next)
     }
-    const scroll = () => { if (next) move(last) }
+    const soon = () => { frame ||= requestAnimationFrame(follow) }
+    const move = (p: globalThis.PointerEvent) => {
+      if (p.pointerId !== id) return
+      last = p
+      soon()
+    }
+    const scroll = () => {
+      boxes = undefined
+      if (next) soon()
+    }
     const clear = () => {
       clearTimeout(timer)
+      cancelAnimationFrame(frame)
       scroller.removeEventListener('scroll', scroll)
       el.removeEventListener('pointermove', move)
       el.removeEventListener('pointerup', up)
@@ -127,6 +146,11 @@ export function useSessionGesture(s: SessionView, all: SessionView[]) {
     const cancel = () => { clear(); setDraft(null) }
     const up = (p: globalThis.PointerEvent) => {
       if (p.pointerId !== id) return
+      // Where it was let go counts, though no frame has drawn it yet.
+      if (frame) {
+        cancelAnimationFrame(frame)
+        follow()
+      }
       cancel()
       if (!next || next.invalid) return
       if (next.merge) void merge(next.merge).catch(() => toast({ text: 'Couldn’t join these projects. Try again.', error: true }))
