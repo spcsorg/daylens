@@ -20,6 +20,7 @@ function Item({ icon, label, current, badge = 0, ready = false, onClick }: { ico
 }
 
 export function Sidebar({ screen, onScreen, paused, collapsed }: { screen: Screen; onScreen: (s: Screen) => void; paused: boolean; collapsed: boolean }) {
+  // Open, Chat says it on its own Agents icon.
   const waiting = useChatBadge()
   const ready = useAnswerReady() && screen !== 'chat'
   const place = (s: Screen, icon: IconName, label: string, badge?: number, ready?: boolean) => <Item icon={icon} label={label} current={screen === s} badge={badge} ready={ready} onClick={() => onScreen(s)} />
@@ -27,7 +28,7 @@ export function Sidebar({ screen, onScreen, paused, collapsed }: { screen: Scree
     <nav className="sidebar">
       {place('today', 'today', 'Today')}
       {place('apps', 'apps', 'Apps')}
-      {place('chat', 'ask', 'Chat', waiting, ready)}
+      {place('chat', 'ask', 'Chat', screen === 'chat' ? 0 : waiting, ready)}
       <div className="spacer" />
       {paused && (
         <div title={collapsed ? 'Paused · Resume' : undefined}>
