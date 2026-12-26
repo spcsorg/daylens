@@ -5,6 +5,8 @@ import { chmodSync, linkSync, readFileSync, rmSync, statSync, writeFileSync } fr
 import path from 'node:path'
 import { threadId } from 'node:worker_threads'
 import type Database from 'better-sqlite3'
+import { applyMigrations, type Migration } from '../../storage/migrations.ts'
+export { applyMigrations, type Migration } from '../../storage/migrations.ts'
 import { clientApp, type HostApp } from './host.ts'
 import { processKey, type Agent, type AgentRecord, type ParseCounts } from './types.ts'
 import { admitsAt, admitsSpan, type Span } from './withheld.ts'
@@ -41,27 +43,6 @@ export function loadFingerprintKey(dataDir: string): Buffer {
 export function removeStaging(dataDir: string): void {
   const staging = path.join(dataDir, STAGING_FILE)
   for (const f of [staging, `${staging}-wal`, `${staging}-shm`, `${staging}-journal`]) rmSync(f, { force: true })
-}
-
-export interface Migration {
-  name: string
-  up: (db: Database.Database) => void
-}
-
-// The same contract as the storage step's named migrations, so this one joins that list unchanged.
-export function applyMigrations(db: Database.Database, migrations: readonly Migration[], now: () => number = Date.now): string[] {
-  db.exec('CREATE TABLE IF NOT EXISTS migrations (name TEXT PRIMARY KEY, applied_wall_ms INTEGER NOT NULL)')
-  const done = new Set((db.prepare('SELECT name FROM migrations').all() as { name: string }[]).map((r) => r.name))
-  const applied: string[] = []
-  for (const m of migrations) {
-    if (done.has(m.name)) continue
-    db.transaction(() => {
-      m.up(db)
-      db.prepare('INSERT INTO migrations (name, applied_wall_ms) VALUES (?, ?)').run(m.name, now())
-    })()
-    applied.push(m.name)
-  }
-  return applied
 }
 
 export const agentSessionsMigration: Migration = {

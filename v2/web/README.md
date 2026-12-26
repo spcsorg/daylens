@@ -61,7 +61,7 @@ npm run db:prune             # dry run: prints, per firm, what it would delete
 npm run db:prune -- --apply  # deletes it
 ```
 
-Run it once a day with `--apply`, from a checkout of `v2/web` after `npm ci` (like `db:migrate`; the dashboard image doesn't include the scripts), against the same `DATABASE_URL` as the dashboard. For example, use a daily cron entry such as `0 2 * * *` on the machine you run migrations from, or a scheduled CI job that holds `DATABASE_URL` as a secret. Until it's scheduled, nothing older is deleted. Run it without `--apply` first and read what it would remove.
+Run it once a day with `--apply`, against the same `DATABASE_URL` as the dashboard. `web/jobs.Dockerfile` builds an image that does this and exits. On Railway, add a service in the dashboard's project from the same repository, with `/v2` as its root, `web/jobs.Dockerfile` as its Dockerfile path, `0 2 * * *` as its cron schedule (UTC) and `DATABASE_URL` as its only variable. Elsewhere, build it from `v2/` with `docker build -f web/jobs.Dockerfile -t daylens-jobs .` and run it daily, or run the command above from a checkout of `v2/web` after `npm ci`. Until it's scheduled, nothing older is deleted. Run it without `--apply` first and read what it would remove.
 
 ## Rotate the Odoo key secret
 

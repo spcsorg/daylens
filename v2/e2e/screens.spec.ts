@@ -1,29 +1,11 @@
-// Every screen and query in fixtures.json, in one Daylens on the pricing world at the test time. A failed test restarts
-// the app for the next one.
-import { test as base, expect, type Page } from '@playwright/test'
+// Every screen and query in fixtures.json, in one Daylens on the pricing world at the test time.
+import { expect, type Page } from '@playwright/test'
 import Database from 'better-sqlite3'
 import path from 'node:path'
 import { DB_FILE } from '../capture/store.ts'
-import { close, launch, openSearch, screen, shows, sized, takeErrors, type Daylens } from './daylens.ts'
+import { openSearch, screen, shows, sized, takeErrors } from './daylens.ts'
+import { test } from './shared.ts'
 import fixtures from './fixtures.json' with { type: 'json' }
-
-const test = base.extend<{ window: Page }, { daylens: Daylens }>({
-  daylens: [
-    async ({}, use) => {
-      const d = await launch()
-      await use(d)
-      await close(d)
-    },
-    { scope: 'worker' },
-  ],
-  // Each test starts and ends at the fixtures' window size with no console error in the window.
-  window: async ({ daylens }, use) => {
-    await sized(daylens)
-    expect(takeErrors(daylens)).toEqual([])
-    await use(daylens.window)
-    expect(takeErrors(daylens)).toEqual([])
-  },
-})
 
 test.afterEach(async ({ window }, info) => {
   const file = info.outputPath('screen.png')

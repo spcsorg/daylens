@@ -176,6 +176,13 @@
       "when": 1797693568513,
       "tag": "0024_my_week_working_days",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1797697168513,
+      "tag": "0025_audit_hours",
+      "breakpoints": true
     }
   ]
 }

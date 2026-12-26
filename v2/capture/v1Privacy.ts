@@ -15,7 +15,7 @@ export interface V1Privacy {
 
 // Every folder V1 may have kept its settings in (src/main/services/userData.ts on main). Each is read, so a pause or
 // exclusion in any of them carries.
-function v1Dirs(appData: string, platform: NodeJS.Platform): string[] {
+export function v1Dirs(appData: string, platform: NodeJS.Platform): string[] {
   const names = platform === 'darwin' ? ['Daylens Desktop', 'Daylens', 'DaylensWindows'] : ['Daylens', 'DaylensWindows']
   return names.map((n) => path.join(appData, n))
 }
@@ -82,15 +82,23 @@ export function readV1Privacy(appData: string, platform: NodeJS.Platform = proce
   for (const dir of v1Dirs(appData, platform)) {
     let config: Record<string, unknown>
     try {
-      config = JSON.parse(readFileSync(path.join(dir, 'config.json'), 'utf8')) as Record<string, unknown>
-    } catch {
-      continue
+      config = JSON.parse(readFileSync(path.join(dir, 'config.json'), 'utf8').replace(/^\uFEFF/, '')) as Record<string, unknown>
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') continue
+      throw new Error('unreadable version 1 settings')
     }
-    if (!config || typeof config !== 'object') continue
+    if (!config || typeof config !== 'object' || Array.isArray(config) ||
+      ['trackingPaused', 'trackingControlsEnabled'].some(key => key in config && typeof config[key] !== 'boolean')) {
+      throw new Error('invalid version 1 settings')
+    }
     found = true
     if (config.trackingPaused === true) paused = true
     // V1 applied its exclusion lists only while its tracking controls were on; the pause applied either way.
     if (config.trackingControlsEnabled !== true) continue
+    for (const key of ['trackingExcludedApps', 'trackingExcludedSites']) {
+      const list = config[key]
+      if (list !== undefined && (!Array.isArray(list) || list.some(value => typeof value !== 'string'))) throw new Error('invalid version 1 exclusions')
+    }
     for (const entry of Array.isArray(config.trackingExcludedApps) ? config.trackingExcludedApps : []) {
       if (typeof entry !== 'string' || !entry.trim()) continue
       const value = entry.trim()
