@@ -43,6 +43,7 @@ test('identifies assigned clients and projects locally and sends only display fi
   assert.equal(web.clientId, 'reed')
   assert.doesNotMatch(JSON.stringify(web), /docs|proposal|private|example|generated|history/i)
   for (const app_name of ['/Apps/Editor', 'private.example', 'notes.pdf']) assert.equal(block({ app_name }).app, null)
+  for (const app_name of ['Windows PowerShell 5.1', 'Editor 2.10.3']) assert.equal(block({ app_name }).app, app_name)
 })
 
 test('requires complete words and domain boundaries, and leaves conflicts unassigned', () => {
