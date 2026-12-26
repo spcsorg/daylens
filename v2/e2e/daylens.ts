@@ -48,6 +48,8 @@ export async function open(world: World, args?: string[]): Promise<Daylens> {
     app.context().on('console', (m) => void (isError(m) && note(`${m.timestamp()} ${logged(m)}`, logged(m))))
     app.context().on('weberror', (e) => note(`${e.error().stack}`, uncaught(e.error())))
     const window = await app.firstWindow()
+    // The desktop in front can have changed while the app was starting.
+    testWindow()
     for (const m of await window.consoleMessages()) if (isError(m)) note(`${m.timestamp()} ${logged(m)}`, logged(m))
     for (const e of await window.pageErrors()) note(`${e.stack}`, uncaught(e))
     seen = undefined
