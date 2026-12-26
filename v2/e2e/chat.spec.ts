@@ -736,7 +736,7 @@ for (const appearance of ['light', 'dark'] as const)
         return all
       })
     const eachWay = async (state: string, parts: string[]) => {
-      for (const [size, width, height] of [['narrow', 880, 560], ['normal', 1200, 760], ['wide', 1680, 940]] as const) {
+      for (const [size, width, height] of [['narrow', 880, 560], ['normal', 1200, 640], ['wide', 1680, 680]] as const) {
         await sized(d, { width, height })
         for (const sidebar of ['open', 'folded']) {
           if (sidebar === 'folded') await bar(d).getByRole('button', { name: 'Hide sidebar' }).click()
