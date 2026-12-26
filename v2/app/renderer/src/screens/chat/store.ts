@@ -26,7 +26,8 @@ interface State {
   live: ReadonlyMap<number, Live>
   // Conversations being answered now, by the exchange.
   answering: ReadonlyMap<number, number>
-  days: ChatDay[]
+  // Null until first read.
+  days: ChatDay[] | null
   harnesses: ChatHarness[] | null
   pick: NamedPick | null
   // The agent session open in Agents.
@@ -53,7 +54,7 @@ function savedPick(): NamedPick | null {
   }
 }
 
-let state: State = { tab: 'chats', chat: null, exchanges: [], aside: [], live: new Map(), answering: new Map(), days: [], harnesses: null, pick: savedPick(), agent: null, next: new Map(), drafts: new Map(), placed: 0, ready: false, failed: null }
+let state: State = { tab: 'chats', chat: null, exchanges: [], aside: [], live: new Map(), answering: new Map(), days: null, harnesses: null, pick: savedPick(), agent: null, next: new Map(), drafts: new Map(), placed: 0, ready: false, failed: null }
 const subs = new Set<() => void>()
 export function set(next: Partial<State>): void {
   state = { ...state, ...next }
@@ -82,6 +83,8 @@ bridge.onReader((e) => {
       exchanges: state.exchanges.map((x) => (x.id === e.exchange.id ? e.exchange : x)),
       aside: state.aside.map((x) => (x.id === e.exchange.id ? e.exchange : x)),
     })
+    // An answer can name its chat.
+    void loadDays()
     follow(e.exchange)
     // Its list has changed since it was read: Retry then asks one still offered.
     if (e.exchange.state === 'no_model') void loadHarnesses().catch(() => {})
@@ -251,7 +254,7 @@ export const stop = (id: number) => void query({ q: 'chat_stop', exchange_id: id
 
 export async function rename(chat: number, title: string): Promise<void> {
   const named = title.trim()
-  if (named) set({ days: state.days.map((d) => ({ ...d, chats: d.chats.map((c) => (c.id === chat ? { ...c, title: named } : c)) })) })
+  if (named && state.days) set({ days: state.days.map((d) => ({ ...d, chats: d.chats.map((c) => (c.id === chat ? { ...c, title: named } : c)) })) })
   try {
     await query({ q: 'chat_rename', chat_id: chat, title })
   } finally {

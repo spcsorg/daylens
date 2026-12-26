@@ -6,6 +6,7 @@ import type { Exchange } from '../../app/shared/chat.ts'
 let hear: (e: unknown) => void = () => {}
 const asked: [number | null, string][] = []
 let refuses = false
+let listed = 0
 let held: PromiseWithResolvers<void> | null = null
 const retried = Promise.withResolvers<Exchange>()
 const answers = new Map<number, PromiseWithResolvers<Exchange[]>>()
@@ -25,6 +26,7 @@ Object.assign(globalThis, {
           const x = { ...exchange(49 + asked.length, q.chat_id ?? 9), question: q.question, state: 'answering', answer: null }
           return Promise.resolve(held?.promise).then(() => x)
         }
+        if (q.q === 'chats') listed++
         return Promise.resolve(q.q === 'chats' ? [] : null)
       },
     },
@@ -79,6 +81,16 @@ test('a question sent mid-answer goes out when the answer lands, to its own conv
   assert.equal(get().chat, null, 'the person stays where they went')
   hear({ e: 'chat_text', exchange_id: 51, text: 'You ', sources: [] })
   assert.equal(get().live.get(51)?.text, 'You ', 'and finds it being written when they go back')
+  await remove(chat!)
+})
+
+test('the list is read again when an answer lands, which can name its chat', async () => {
+  await open(null)
+  await ask('hi')
+  const { chat, exchanges } = get()
+  listed = 0
+  land(exchanges[0]!.id, chat!)
+  assert.equal(listed, 1)
   await remove(chat!)
 })
 

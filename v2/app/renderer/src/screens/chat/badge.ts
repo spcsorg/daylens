@@ -14,5 +14,8 @@ export function useSessions() {
   return { ...q, at, data: q.data && [...q.data].sort((a, b) => ORDER.indexOf(a.status) - ORDER.indexOf(b.status) || b.last_ms - a.last_ms) }
 }
 
+export type Sessions = ReturnType<typeof useSessions>
+
 /** How many of them need the person, for the number on Chat. */
-export const useChatBadge = (): number => useSessions().data?.filter((s) => needsYou(s.status)).length ?? 0
+export const waitingIn = ({ data }: Pick<Sessions, 'data'>): number => data?.filter((s) => needsYou(s.status)).length ?? 0
+export const useChatBadge = (): number => waitingIn(useSessions())

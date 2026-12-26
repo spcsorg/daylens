@@ -246,6 +246,7 @@
 }
 
 .search-answer .chat-thread {
+  --wide: 100%;
   padding: var(--space-20) var(--space-20) var(--space-12);
 }
 
