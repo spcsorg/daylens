@@ -129,7 +129,7 @@ export function Today({ nav, setNav, shell, rec, onAsk, onMark }: { nav: TodayNa
       <DateControls date={date} scope={scope} scopes={['day', 'week', 'month']} firstDay={firstDay} onChange={(d, s) => setNav({ date: d, scope: s, openHour: null, jump: Date.now() })} />
       {error && <p role="alert">Couldn’t open this calendar. Try again.</p>}
       <CalendarContext.Provider value={calendar}>
-        {data && <div className="calendar-view" ref={page}>
+        {data && <div className="calendar-view" ref={page} onPointerDownCapture={e => e.currentTarget.getAnimations().forEach(move => move.finish())}>
           {'month' in data ? <Month view={data} setNav={setNav} onMark={onMark} notice={notice} />
             : 'days' in data ? <SessionWeek key={data.start} week={data} setNav={setNav} onAsk={onAsk} onMark={onMark} notice={notice} />
             : <SessionDay key={data.date} day={data} nav={current ? nav : { ...nav, openHour: null }} setNav={setNav} onAsk={onAsk} onMark={onMark} notice={notice} />}

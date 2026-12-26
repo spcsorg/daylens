@@ -229,14 +229,27 @@ test('a day offers a merge with a session that came back to it', async () => {
 shared('scrolling a narrow week sideways during a drag keeps the session under the pointer', async ({ daylens: d }) => {
   await sized(d, { width: 880, height: 640 })
   const w = d.window
+  const page = w.locator('.calendar-view')
+  await page.evaluate(el => {
+    const observer = new MutationObserver(() => {
+      const move = el.getAnimations()[0]
+      if (!move) return
+      observer.disconnect()
+      move.pause()
+      move.currentTime = 0
+    })
+    observer.observe(el, { childList: true })
+  })
   await previousWeek(w)
+  await expect(page).not.toHaveCSS('transform', 'none')
   const block = w.locator('.week-session[data-date="2031-02-26"]', { hasText: 'Usage meter for billing' })
   await block.hover()
   const box = (await block.boundingBox())!
+  await w.mouse.down()
+  await expect(page).toHaveCSS('transform', 'none')
   // Near the right edge of Thursday, which scrolling moves away from the pointer.
   const thursday = (await w.locator('.week-day[data-date="2031-02-27"]').boundingBox())!
   const x = thursday.x + thursday.width - 10
-  await w.mouse.down()
   await w.mouse.move(x, box.y + box.height / 2, { steps: 5 })
   await expect(w.locator('.session-drag')).toContainText('Thu 27')
   await w.locator('.week-calendar').evaluate(el => { el.scrollLeft = el.scrollWidth })
