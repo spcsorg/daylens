@@ -168,7 +168,7 @@ export class Rules {
   /** Whether a history visit's app or site was excluded at any time in [from, to]: at the visit, or while its title could change. */
   visitExcluded(row: ObservationRow, fromWallMs: number, toWallMs = fromWallMs): boolean {
     const host = row.url ? addressHost(row.url) : null
-    return this.exclusionPeriods.some((p) => p.from <= toWallMs && p.to > fromWallMs && (p.privacy.excludes(row.app_id, row.app_path) || p.privacy.siteExcluded(host)))
+    return this.exclusionPeriods.some((p) => p.from <= toWallMs && p.to > fromWallMs && (p.privacy.excludes(row.app_id, row.app_path, null, row.app_name) || p.privacy.siteExcluded(host)))
   }
 
   /** Whether an app was excluded at a time. */
@@ -199,7 +199,7 @@ export class Rules {
         aumid = null
       }
     }
-    return this.privacy.excludes(row.app_id, row.app_path, aumid)
+    return this.privacy.excludes(row.app_id, row.app_path, aumid, row.app_name)
   }
 
   /** Whether a row seen at fromWallMs may be taken to cover (from, to]: no pause or deletion for it falls in between. */

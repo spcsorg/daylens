@@ -6,7 +6,7 @@ import { clock } from '../../lib/format.ts'
 import { Button, CopyButton } from '../../ui/controls.tsx'
 import { Icon } from '../../ui/Icon.tsx'
 import { useToast } from '../../ui/overlays.tsx'
-import { useSessions } from './badge.ts'
+import { useSessions, type Sessions } from './badge.ts'
 import { ChatIcon, Logo } from './icons.tsx'
 import { Rows } from './Rows.tsx'
 import { set, useChat } from './store.ts'
@@ -14,25 +14,31 @@ import { harnessOf, needsYou, sessionTitle, standing } from './words.ts'
 
 const facts = (s: AgentSessionRow) => ({ status: s.status, at_ms: s.stopped_ms ?? s.last_ms, resets_ms: s.until_ms })
 
-export function AgentList() {
-  const { agent } = useChat()
-  const { data } = useSessions()
-  if (!data?.length) return null
+const none = ({ data, error, current }: Sessions) =>
+  error ? 'Agent sessions couldn’t be loaded.' : !current ? null : data === null ? 'Reading agent sessions is off on this computer.' : 'No agent sessions today.'
+
+export function AgentList({ sessions, onPick }: { sessions: Sessions; onPick: () => void }) {
+  const { agent, tab } = useChat()
+  const { data } = sessions
+  if (!data?.length) return <p className="chat-menu-none">{none(sessions)}</p>
   const groups: [string, AgentSessionRow[]][] = [
     ['Needs you', data.filter((s) => needsYou(s.status))],
     ['Working', data.filter((s) => s.status === 'working')],
     ['Finished', data.filter((s) => s.status === 'finished')],
   ]
-  const current = data.find((s) => s.session_id === agent) ?? data[0]
+  const current = tab === 'agents' && (data.find((s) => s.session_id === agent) ?? data[0])
   return (
-    <div className="chat-list">
+    <>
       {groups.map(
         ([label, rows]) =>
           rows.length > 0 && (
             <section key={label} aria-label={label}>
               <h2 className="chat-day">{label}</h2>
               {rows.map((s) => (
-                <button key={`${s.agent}|${s.session_id}`} type="button" className="chat-agent" aria-current={s === current || undefined} onClick={() => set({ agent: s.session_id })}>
+                <button key={`${s.agent}|${s.session_id}`} type="button" className="chat-agent" aria-current={s === current || undefined} onClick={() => {
+                  set({ tab: 'agents', agent: s.session_id })
+                  onPick()
+                }}>
                   <Logo of={harnessOf(s.agent)} size={20} />
                   <span className="chat-card-text">
                     <span className="chat-card-title">{sessionTitle(s)}</span>
@@ -43,7 +49,7 @@ export function AgentList() {
             </section>
           ),
       )}
-    </div>
+    </>
   )
 }
 
@@ -60,14 +66,15 @@ const UNAVAILABLE = { git: 'Git isn’t installed, so its commits can’t be sho
 
 export function Agent({ onAsk }: { onAsk: (text: string) => void }) {
   const { agent } = useChat()
-  const { data, error, current, at } = useSessions()
+  const sessions = useSessions()
+  const { data, current, at } = sessions
   // Commits come after the session is on screen: reading them runs git.
   const { data: shipped } = useQuery(current && data ? { q: 'shipped' } : null, { live: true, at })
   const s = data?.find((x) => x.session_id === agent) ?? data?.[0]
   if (!s)
     return (
       <section className="chat-main" data-empty>
-        {(error || current) && <p className="chat-nothing">{error ? 'Agent sessions couldn’t be loaded.' : data === null ? 'Reading agent sessions is off on this computer.' : 'No agent sessions today.'}</p>}
+        <p className="chat-nothing">{none(sessions)}</p>
       </section>
     )
   const work: ShippedRow | undefined = shipped?.[`${s.agent}|${s.session_id}`]

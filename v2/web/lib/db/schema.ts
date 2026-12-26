@@ -256,7 +256,7 @@ export const auditLog = pgTable(
     actorId: uuid().references(() => members.id),
     action: text().notNull(),
     target: text().notNull(),
-    /** The reason given, for actions that need one: a send-back comment or a reopen reason. */
+    /** What the action needs said: a send-back comment, a reopen reason, or the hours a saved week changed. */
     detail: text(),
     at: at().notNull().default(sql`now()`),
   },
