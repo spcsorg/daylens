@@ -100,6 +100,9 @@ export function inTurn(due: { at: number }, now: number): number {
 
 export const needsYou = (status: AgentStatus) => status !== 'working' && status !== 'finished'
 
+/** The number on Chat and on its Agents icon, which has room for one digit. */
+export const upTo9 = (n: number) => (n > 9 ? '9+' : String(n))
+
 export function standing(s: { status: AgentStatus; at_ms: number | null; resets_ms: number | null }): string {
   const at = s.at_ms === null ? '' : when(s.at_ms)
   if (s.status === 'usage_limit') return s.resets_ms === null ? `At its limit since ${at}` : `Limit ${s.resets_ms > Date.now() ? 'resets' : 'reset'} at ${when(s.resets_ms)}`

@@ -39,9 +39,9 @@ export function Button({ kind = 'secondary', size = 'small', loading = false, en
   )
 }
 
-export function IconButton({ icon, label, onClick, disabled, autoFocus }: { icon: IconName; label: string; onClick?: (e: MouseEvent<HTMLButtonElement>) => void; disabled?: boolean; autoFocus?: boolean }) {
+export function IconButton({ icon, label, onClick, disabled, autoFocus, expanded }: { icon: IconName; label: string; onClick?: (e: MouseEvent<HTMLButtonElement>) => void; disabled?: boolean; autoFocus?: boolean; expanded?: boolean }) {
   return (
-    <button type="button" className="icon-btn" title={label} aria-label={label} onClick={onClick} disabled={disabled} autoFocus={autoFocus}>
+    <button type="button" className="icon-btn" title={label} aria-label={label} aria-expanded={expanded} onClick={onClick} disabled={disabled} autoFocus={autoFocus}>
       <Icon name={icon} />
     </button>
   )
