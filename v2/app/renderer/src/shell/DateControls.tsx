@@ -34,7 +34,7 @@ export function DateControls<S extends Scope>({ date, scope, scopes, firstDay, o
         <>
           <Segmented label="Show" value={scope} options={scopes.map((value) => ({ value, label: LABEL[value] }))} onChange={(s) => onChange(date, s)} />
           <div className="topbar-picker">
-            <IconButton icon="calendar" label="Pick a day" onClick={() => setPicker((p) => !p)} />
+            <IconButton icon="calendar" label="Pick a day" expanded={picker} onClick={() => setPicker((p) => !p)} />
             <Popover open={picker} onClose={() => setPicker(false)}>
               <CalendarPicker
                 selected={date}

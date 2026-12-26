@@ -28,6 +28,7 @@ interface State {
   answering: ReadonlyMap<number, number>
   // Null until first read.
   days: ChatDay[] | null
+  daysFailed: boolean
   harnesses: ChatHarness[] | null
   pick: NamedPick | null
   // The agent session open in Agents.
@@ -54,7 +55,7 @@ function savedPick(): NamedPick | null {
   }
 }
 
-let state: State = { tab: 'chats', chat: null, exchanges: [], aside: [], live: new Map(), answering: new Map(), days: null, harnesses: null, pick: savedPick(), agent: null, next: new Map(), drafts: new Map(), placed: 0, ready: false, failed: null }
+let state: State = { tab: 'chats', chat: null, exchanges: [], aside: [], live: new Map(), answering: new Map(), days: null, daysFailed: false, harnesses: null, pick: savedPick(), agent: null, next: new Map(), drafts: new Map(), placed: 0, ready: false, failed: null }
 const subs = new Set<() => void>()
 export function set(next: Partial<State>): void {
   state = { ...state, ...next }
@@ -97,7 +98,13 @@ bridge.onReader((e) => {
 })
 
 export async function loadDays(): Promise<void> {
-  set({ days: await query({ q: 'chats' }) })
+  if (state.daysFailed) set({ daysFailed: false })
+  try {
+    set({ days: await query({ q: 'chats' }) })
+  } catch {
+    // Nothing older stays up: it could name what a deletion has since taken.
+    set({ days: null, daysFailed: true })
+  }
 }
 
 export async function loadHarnesses(): Promise<void> {

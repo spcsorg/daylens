@@ -1,5 +1,6 @@
 import { useChatBadge } from '../screens/chat/badge.ts'
 import { useAnswerReady } from '../screens/chat/store.ts'
+import { upTo9 } from '../screens/chat/words.ts'
 import { Icon, type IconName } from '../ui/Icon.tsx'
 import { PausedNotice } from '../ui/status.tsx'
 
@@ -13,7 +14,7 @@ function Item({ icon, label, current, badge = 0, ready = false, onClick }: { ico
         <Icon name={icon} filled data-on={current} />
       </span>
       <span className="nav-label">{label}</span>
-      {badge > 0 && <span className="nav-badge">{badge}</span>}
+      {badge > 0 && <span className="nav-badge">{upTo9(badge)}</span>}
       {(ready || badge > 0) && <span className="nav-dot" />}
     </button>
   )
