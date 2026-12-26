@@ -85,6 +85,8 @@ const COMMITS =
   'Daylens lists the commits made in their agents’ sessions under your answer by itself, because commits never leave this computer. You can’t see them, so never say that nothing shipped or that there are no commits. Your first sentence says the commits below are what went in. The points are what else went out, and what is still open.'
 
 interface Row {
+  v1_role: NonNullable<Exchange['previous']>['role'] | null
+  v1_rating: 'up' | 'down' | null
   id: number
   chat_id: number
   question: string
@@ -102,6 +104,7 @@ interface Row {
 }
 
 const exchange = (r: Row): Exchange => ({
+  ...(r.v1_role ? { previous: { role: r.v1_role, rating: r.v1_rating } } : {}),
   id: r.id, chat_id: r.chat_id, question: r.question, asked_ms: r.asked_wall_ms, harness: r.harness, model: r.model, effort: r.effort, state: r.state,
   answer: r.answer, sources: JSON.parse(r.sources) as ChatSource[], lookups: JSON.parse(r.lookups) as Lookup[], worked_ms: r.worked_ms, resets_ms: r.resets_wall_ms, outdated: r.outdated === 1,
 })
@@ -246,6 +249,7 @@ export class Chats {
     this.checkPick(pick)
     const row = this.row(id)
     if (!row) throw new Error('This question was deleted.')
+    if (row.v1_role) throw new Error('Daylens 1 messages can’t be sent again.')
     this.checkIdle(row.chat_id)
     if (this.read(row.chat_id).at(-1)?.id !== id) throw new Error('Only the last question can be asked again.')
     this.db.transaction(() => {
@@ -378,7 +382,7 @@ export class Chats {
     try {
       if (this.o.off()) out = { state: 'off' }
       else {
-        const earlier = this.read(row.chat_id).filter((e) => e.id < id)
+        const earlier = this.read(row.chat_id).filter((e) => e.id < id && !e.previous)
         // This answer rests on what the ones before it rested on.
         store.db.prepare('INSERT OR IGNORE INTO chat_reads SELECT ?, read_id FROM chat_reads WHERE exchange_id IN (SELECT id FROM chat_exchanges WHERE chat_id = ? AND id < ? AND outdated = 0)').run(id, row.chat_id, id)
         stop.signal.throwIfAborted()
@@ -439,4 +443,3 @@ export class Chats {
     emit({ e: 'chat_done', exchange: exchange(saved ? this.row(row.id)! : { ...row, state: 'stopped' }) })
   }
 }
-

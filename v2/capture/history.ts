@@ -242,6 +242,7 @@ interface Cursor {
 
 export interface HistoryReaderOptions {
   home: string
+  earliest?: number
   copyDir: string
   intervalMs: number
   now?: () => number
@@ -310,8 +311,11 @@ export class HistoryReader {
     let c = this.cursors.get(run)
     if (c) return c
     const stored = this.sink.meta(cursorKey(run))
-    if (stored) c = JSON.parse(stored) as Cursor
-    else {
+    if (stored) {
+      c = JSON.parse(stored) as Cursor
+      const boundary = Number(this.sink.meta(FROM_KEY))
+      if (boundary > c.from) c.from = boundary
+    } else {
       const now = this.now()
       let from = Number(this.sink.meta(FROM_KEY))
       if (!(from > 0)) {
@@ -321,6 +325,7 @@ export class HistoryReader {
       c = { id: 0, from: localDayStart(now) === from ? from : now }
       this.sink.setMeta(cursorKey(run), JSON.stringify(c))
     }
+    if (this.o.earliest && c.from < this.o.earliest) c.from = this.o.earliest
     this.cursors.set(run, c)
     return c
   }

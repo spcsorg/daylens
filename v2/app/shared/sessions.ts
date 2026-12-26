@@ -80,12 +80,13 @@ export interface WorkDetail extends Work {
 }
 
 export interface SessionDetail {
+  previous?: { id: number; title: string; body: string }[]
   start_ms: number
   groups: WorkDetail[]
   edit_id: number | null
 }
 
-export type SessionsQuery = { q: 'sessions'; date: string; times?: TimeCorrection[] } | { q: 'sessions_week'; start: string; times?: TimeCorrection[] } | { q: 'session'; start_ms: number; end_ms: number }
+export type SessionsQuery = { q: 'sessions'; date: string; times?: TimeCorrection[] } | { q: 'sessions_week'; start: string; times?: TimeCorrection[] } | { q: 'session'; start_ms: number; end_ms: number; apps?: string[] }
 
 export interface SessionsResults {
   sessions: DaySessions

@@ -53,6 +53,7 @@ const { values } = parseArgs({
     'agent-sessions': { type: 'boolean', default: false },
     'browser-history': { type: 'boolean', default: false },
     'v1-app-data': { type: 'string' },
+    'review-v1-privacy': { type: 'boolean', default: false },
     'init-only': { type: 'boolean', default: false },
   },
 })
@@ -67,6 +68,7 @@ const heartbeatS = Number(values['heartbeat-s'])
 const log = (msg: string) => process.stderr.write(`[capture] ${msg}\n`)
 const dataDir = values['data-dir'] ?? defaultDataDir()
 const v1AppData = values['v1-app-data']
+const review = values['review-v1-privacy']
 function privacyFailed(): never {
   log('v1 privacy settings could not be restored')
   process.exit(78)
@@ -75,12 +77,8 @@ const store = new Store(dataDir, {
   onError: (code) => log(`storage error code=${code}`),
   firstSeed: v1AppData
     ? () => {
-        let v1
-        try {
-          v1 = readV1Privacy(v1AppData)
-        } catch {
-          return privacyFailed()
-        }
+        const v1 = readV1Privacy(v1AppData)
+        if (v1?.damaged && !review) return privacyFailed()
         if (v1) log(`v1 privacy carried rules=${v1.rules.length} paused=${v1.paused ? 1 : 0} unresolved_apps=${v1.unresolved}`)
         return v1
       }
@@ -94,15 +92,28 @@ const storage = new Storage(store, dataDir, {
   onError: (code) => log(`storage error code=${code}`),
   orderingPoint: () => readOrderingPoint(values.helper!, values['helper-arg'] ?? [], log),
 })
-if (v1AppData) {
-  try {
-    restoreV1Exclusions(v1AppData, storage)
-  } catch {
-    privacyFailed()
+const reviewState = store.meta('v1_privacy_review')
+const reviewed = reviewState === '1'
+let historyStart = 0
+const privacyState = v1AppData && reviewState !== 'confirmed' ? restoreV1Exclusions(v1AppData, storage, review || reviewed) : 'ready'
+if (privacyState === 'blocked') privacyFailed()
+if (privacyState === 'review') {
+  if (!reviewed) {
+    storage.pause(null)
+    store.setMeta(HISTORY_FROM_KEY, String(Date.now()))
+    store.setMeta(PAUSE_OWED_KEY, null)
+    store.setMeta('v1_privacy_review', '1')
+    if (!store.flush(true)) privacyFailed()
   }
+} else if (v1AppData) {
+  if (reviewed) store.setMeta('v1_privacy_review', null)
   try {
-    importHistory(v1AppData, storage, log)
+    const count = importHistory(v1AppData, storage, log)
+    if (count) process.stdout.write(JSON.stringify({ op: 'history_import_partial', count }) + '\n')
   } catch {
+    historyStart = Date.now()
+    store.setMeta(HISTORY_FROM_KEY, String(historyStart), { keep: true })
+    store.flush(true)
     log('v1 history import failed')
     if (values['init-only']) process.exit(1)
     process.stdout.write(JSON.stringify({ op: 'history_import_failed' }) + '\n')
@@ -116,7 +127,8 @@ if (values['init-only']) {
 }
 if (!values.helper) process.exit(64)
 // The session tables survive a restart with reading turned off.
-store.setMeta('agent_sessions_enabled', values['agent-sessions'] ? '1' : '0')
+const readAgents = values['agent-sessions'] && privacyState !== 'review'
+store.setMeta('agent_sessions_enabled', readAgents ? '1' : '0')
 store.flush()
 // A first read cut short after its merge leaves its staging copy; with or without agent access it is removed here.
 removeStaging(dataDir)
@@ -139,6 +151,9 @@ if (store.meta(PAUSE_OWED_KEY) !== null) {
 // Every pause change reaches the extensions: a pause of everything shows in their status.
 storage.bus.on((change) => {
   if (change.kind !== 'pause') return
+  if (privacyState === 'review' && change.payload.ended === 'resumed' && !change.payload.app) {
+    setImmediate(() => out({ op: 'privacy_reviewed' }))
+  }
   const state = pause.state()
   log(`capture ${state.paused ? 'paused' : 'resumed'}${change.payload.app ? ' scope=app' : ''}`)
   browserSocket?.broadcast(statusMsg(state))
@@ -189,7 +204,7 @@ function agentStore(): AgentStore {
 
 const wsl = process.platform === 'win32' ? new WslDiscovery() : null
 const hosts = process.platform === 'darwin' ? new HostResolver({ claudeDir: process.env.CLAUDE_CONFIG_DIR ?? path.join(os.homedir(), '.claude'), helper: values.helper, helperArgs: values['helper-arg'] ?? [], revalidateMs: Number(values['reconcile-s']) * 1000 }) : null
-const agents = values['agent-sessions']
+const agents = readAgents
   ? new AgentReader(agentStore(), homeRoots(os.homedir()), {
       reconcileMs: Number(values['reconcile-s']) * 1000,
       log,
@@ -206,8 +221,8 @@ const agents = values['agent-sessions']
 
 // DAYLENS_V2_HISTORY_HOME points the readers at another home folder: test profiles, never the person's own.
 const history =
-  values['browser-history'] && (process.platform === 'darwin' || process.platform === 'win32')
-    ? new HistoryReader(store, { home: process.env.DAYLENS_V2_HISTORY_HOME ?? os.homedir(), copyDir: historyCopyDir(dataDir), intervalMs: Number(values['reconcile-s']) * 1000, log, ...(process.platform === 'win32' && { browsers: () => windowsHistoryBrowsers() }) })
+  values['browser-history'] && privacyState !== 'review' && (process.platform === 'darwin' || process.platform === 'win32')
+    ? new HistoryReader(store, { home: process.env.DAYLENS_V2_HISTORY_HOME ?? os.homedir(), earliest: historyStart, copyDir: historyCopyDir(dataDir), intervalMs: Number(values['reconcile-s']) * 1000, log, ...(process.platform === 'win32' && { browsers: () => windowsHistoryBrowsers() }) })
     : null
 
 let stopping = false
