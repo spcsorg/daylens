@@ -169,12 +169,14 @@ function Chats({ days, open: current, answering, onPick }: { days: ChatDay[]; op
   // Enter, Escape and leaving the field all end a rename; only the first one counts. The keys keep the keyboard on the
   // row; a click elsewhere keeps the focus where it went.
   const named = useRef(false)
+  // The title as Rename was pressed: an answer that lands since can change the row's, and that is no edit.
+  const before = useRef('')
   const endRename = (c: { id: number; title: string }, title: string | null, key: boolean) => {
     if (named.current) return
     named.current = true
     setNaming(null)
     if (key) refocus(c.id, 'rename')
-    if (title !== null && title.trim() !== c.title) rename(c.id, title).catch(() => toast({ text: 'Couldn’t rename that chat. Try again.', error: true }))
+    if (title !== null && title.trim() !== before.current) rename(c.id, title).catch(() => toast({ text: 'Couldn’t rename that chat. Try again.', error: true }))
   }
   const beside = (id: number) => {
     const all = days.flatMap((d) => d.chats)
@@ -245,6 +247,7 @@ function Chats({ days, open: current, answering, onPick }: { days: ChatDay[]; op
                 <span className="chat-row-acts">
                   <button type="button" className="chat-icon-btn chat-row-rename" title="Rename" aria-label={`Rename ${c.title}`} onClick={() => {
                     named.current = false
+                    before.current = c.title
                     setNaming(c.id)
                   }}>
                     <Icon name="pencil" />
