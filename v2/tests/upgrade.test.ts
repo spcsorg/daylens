@@ -7,7 +7,16 @@ import Database from 'better-sqlite3'
 import { DB_FILE, Store } from '../capture/store.ts'
 import { Storage } from '../storage/index.ts'
 import { applyMigrations } from '../storage/migrations.ts'
+import { Privacy } from '../capture/normalize.ts'
 import { tempDir } from './support/tmp.ts'
+import { Reader, dateOf } from '../app/reader/queries.ts'
+import { month } from '../app/reader/month.ts'
+import { week } from '../app/reader/today.ts'
+import { ask } from '../retrieval/ask.ts'
+import { Reader as Retrieval } from '../retrieval/reader.ts'
+import { search } from '../retrieval/search.ts'
+
+process.env.TZ = 'UTC'
 
 const day = 86_400_000
 const start = Date.UTC(2024, 1, 12, 11)
@@ -125,4 +134,95 @@ test('a full disk rolls back the entire upgrade and its verified backup includes
   assert.equal(db.prepare('SELECT note FROM history').pluck().get(), 'kept')
   assert.equal(db.pragma('integrity_check', { simple: true }), 'ok')
   store.close()
+})
+
+test('a name-only exclusion missed by an earlier beta is enforced on merge and future capture', () => {
+  const { data, open, legacy, launch } = world()
+  const store = new Store(data)
+  const storage = new Storage(store, data, { deletionStallMs: Infinity })
+  storage.stop()
+  store.close()
+  const { db, dir } = legacy(root)
+  db.close()
+  writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ trackingControlsEnabled: true, trackingExcludedApps: ['Paint'] }))
+  const result = launch()
+  assert.equal(result.status, 0, result.stderr)
+  const dest = open()
+  assert.deepEqual(dest.prepare('SELECT app_name FROM observations').pluck().all(), ['Write'])
+  const rules = dest.prepare('SELECT match, value, label FROM exclusions WHERE is_default=0').all() as ConstructorParameters<typeof Privacy>[0]
+  const privacy = new Privacy(rules)
+  assert.equal(privacy.classify({ app_id: 'example.paint', name: 'Paint', path: null, pid: 1, registered_browser: false, engine: 'none',
+    signer: null, version_info: null, identity_state: 'ok', store: null }).excluded, true)
+  dest.close()
+})
+
+test('terminating the writer mid-merge leaves only the old record and restart imports exactly once', () => {
+  const { data, open, legacy, launch } = world()
+  const { db, dir } = legacy(root)
+  db.close()
+  const args = [data, path.dirname(dir)]
+  const cut = spawnSync(process.execPath, ['--input-type=module', '-e', `
+    import { Store } from './capture/store.ts'
+    import { Storage } from './storage/index.ts'
+    import { importHistory } from './capture/v1History.ts'
+    const [data, home] = process.argv.slice(1)
+    const store = new Store(data)
+    const storage = new Storage(store, data, { deletionStallMs: Infinity })
+    storage.db.function('power_cut', () => process.exit(77))
+    storage.db.exec("CREATE TEMP TRIGGER stop BEFORE INSERT ON observations WHEN NEW.app_name='Write' BEGIN SELECT power_cut(); END")
+    importHistory(home, storage, () => {})
+  `, ...args], { cwd: path.resolve(import.meta.dirname, '..'), timeout: 20000, encoding: 'utf8' })
+  assert.equal(cut.status, 77, cut.stderr)
+  const dest = open()
+  assert.equal(dest.prepare('SELECT count(*) FROM observations').pluck().get(), 0)
+  dest.close()
+  assert.ok(readdirSync(data).some(f => f.startsWith('.upgrade-')))
+  assert.equal(launch().status, 0)
+  assert.equal(launch().status, 0)
+  const after = open()
+  assert.equal(after.prepare('SELECT count(*) FROM observations').pluck().get(), 2)
+  after.close()
+  assert.ok(!readdirSync(data).some(f => f.startsWith('.upgrade-')))
+})
+
+test('400 imported days are visible to calendar, search and Chat without written summaries', async () => {
+  const { data, launch, legacy } = world()
+  const { db } = legacy(root)
+  db.exec(`ALTER TABLE app_sessions ADD COLUMN window_title TEXT; DELETE FROM app_sessions;
+    CREATE TABLE website_visits (id INTEGER PRIMARY KEY, browser_bundle_id TEXT, domain TEXT, url TEXT, page_title TEXT, visit_time INTEGER)`)
+  const session = db.prepare(`INSERT INTO app_sessions VALUES (NULL, 'example.paper', 'Paper', ?, ?, 600, ?)`)
+  const visit = db.prepare(`INSERT INTO website_visits VALUES (NULL, 'example.web', 'sample.invalid', 'https://sample.invalid/cups','Porcelain sample', ?)`)
+  db.transaction(() => {
+    for (let i = 0; i < 400; i++) {
+      const t = start + i * day
+      session.run(t, t + 600000, `Sketch ${i}`)
+      visit.run(t + 120000)
+    }
+  })()
+  db.close()
+  const result = launch()
+  assert.equal(result.status, 0, result.stderr)
+  const now = () => start + 400 * day
+  const read = Retrieval.open(path.join(data, DB_FILE))
+  const calendar = new Reader(read.db, now)
+  assert.equal(read.db.prepare('SELECT count(*) FROM hours').pluck().get(), 0)
+  assert.equal(read.db.prepare('SELECT count(*) FROM observations').pluck().get(), 800)
+  assert.equal(calendar.firstDay(), dateOf(start))
+  for (let i = 0; i < 400; i++) {
+    const t = start + i * day
+    const view = calendar.day(dateOf(t))
+    assert.equal(view.total_ms, 600000)
+    assert.equal(view.hours[0]!.start_ms, t)
+    assert.ok(view.hours[0]!.facts.titles.includes(`Sketch ${i}`))
+  }
+  assert.deepEqual(week(calendar, dateOf(start)).days.map(d => d.total_ms), Array(7).fill(600000))
+  assert.equal(month(calendar, '2024-03').total_ms, 31 * 600000)
+  assert.equal(search(read, 'Sketch 399', { perGroup: 8 }).windows[0]!.seen_in[0]!.hour_start_wall_ms, start + 399 * day)
+  assert.equal(search(read, 'Porcelain', { perGroup: 8 }).pages[0]!.url, 'https://sample.invalid/cups')
+  const noSend = () => assert.fail('no data leaves this test')
+  const answer = await ask('What did I work on yesterday?', { reader: read, model: null, now,
+    log: { recordRead: noSend, recordUsage: noSend, recordSend: noSend, settleSend: noSend } }, { maxHours: 12, maxSources: 40, perGroup: 8 })
+  assert.equal(answer.kind, 'search_only')
+  assert.deepEqual(answer.results.hours.map(h => h.start_wall_ms), [start + 399 * day])
+  read.close()
 })

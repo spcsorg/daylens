@@ -7,11 +7,31 @@ import { cleanAddress } from './address.ts'
 import { KNOWN_BROWSER_APP_IDS, KNOWN_BROWSER_EXES } from './defaults.ts'
 import { basename, cleanTitle, type ObservationRow } from './normalize.ts'
 import { MAX_ROW_SPAN_MS } from './store.ts'
-import { v1Dirs } from './v1Privacy.ts'
+import { readV1Privacy, v1Dirs } from './v1Privacy.ts'
 
 const MARK = 'v1_history_imported'
 const SOURCE = 'v1_history'
 const files = ['', '-wal', '-journal']
+
+export function restoreV1Exclusions(appData: string, storage: Storage): void {
+  const key = 'v1_exclusions_checked'
+  if (storage.store.meta(key)) return
+  const privacy = readV1Privacy(appData, process.platform, name => [name])
+  if (!privacy) return
+  const { db, rules } = storage
+  const missing = privacy.rules.filter(rule => !rules.exclusionPeriods.some(p =>
+    p.rule.match === rule.match && (p.rule.value.toLowerCase() === rule.value.toLowerCase() || p.rule.label.toLowerCase() === rule.value.toLowerCase())))
+  if (missing.length) {
+    checkedUpgrade(db, () => {
+      const insert = db.prepare('INSERT INTO exclusions (match, value, label, is_default) VALUES (?, ?, ?, 0)')
+      for (const rule of missing) insert.run(rule.match, rule.value, rule.label)
+      db.prepare('INSERT INTO meta(key,value) VALUES(?,?)').run(key, '1')
+    })
+    rules.loadExclusions()
+  } else {
+    db.prepare('INSERT INTO meta(key,value) VALUES(?,?)').run(key, '1')
+  }
+}
 
 function stat(file: string) {
   const s = lstatSync(file, { throwIfNoEntry: false, bigint: true })
