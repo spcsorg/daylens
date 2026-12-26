@@ -15,7 +15,7 @@ export function clearUpgradeCopies(dir: string): void {
   }
 }
 
-export function checkedUpgrade<T>(db: Database.Database, change: () => T): T {
+export function checkedUpgrade<T>(db: Database.Database, change: () => T, commit: (write: () => T) => T = write => db.transaction(write).immediate()): T {
   if (db.memory) return db.transaction(change).immediate()
   const staging = mkdtempSync(path.join(path.dirname(db.name), '.upgrade-'))
   try {
@@ -28,11 +28,11 @@ export function checkedUpgrade<T>(db: Database.Database, change: () => T): T {
     } finally {
       backup.close()
     }
-    return db.transaction(() => {
+    return commit(() => {
       const result = change()
       verifyDatabase(db)
       return result
-    }).immediate()
+    })
   } finally {
     rmSync(staging, { recursive: true, force: true })
   }

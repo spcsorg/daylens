@@ -121,6 +121,10 @@ export class HourWriting {
   }
 
   private async write(start: number, writer: HourWriter): Promise<'written' | 'empty' | 'failed' | 'limit'> {
+    if (this.storage.store.meta('v1_history_imported') && this.storage.db.prepare(`
+      SELECT 1 FROM intervals i JOIN observations o ON o.id=i.obs_id
+      WHERE i.start_wall_ms < ? AND i.end_wall_ms > ? AND o.source='v1_history' LIMIT 1
+    `).get(start + HOUR_MS, start - PACKET.staleTitleMs)) return 'empty'
     const tz = this.o.tz ?? Intl.DateTimeFormat().resolvedOptions().timeZone
     const basis = this.storage.hourBasis(start)
     const { packet, refs } = buildPacket(this.storage, { start_wall_ms: start, tz, tz_offset_min: -new Date(start).getTimezoneOffset() }, PACKET)

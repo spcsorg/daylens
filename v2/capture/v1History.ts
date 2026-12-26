@@ -7,7 +7,7 @@ import { cleanAddress } from './address.ts'
 import { KNOWN_BROWSER_APP_IDS, KNOWN_BROWSER_EXES } from './defaults.ts'
 import { basename, cleanTitle, type ObservationRow } from './normalize.ts'
 import { MAX_ROW_SPAN_MS } from './store.ts'
-import { readV1Privacy, v1Dirs } from './v1Privacy.ts'
+import { appsByName, readV1Privacy, v1Dirs } from './v1Privacy.ts'
 
 const MARK = 'v1_history_imported'
 const SOURCE = 'v1_history'
@@ -16,9 +16,11 @@ const files = ['', '-wal', '-journal']
 export function restoreV1Exclusions(appData: string, storage: Storage): void {
   const key = 'v1_exclusions_checked'
   if (storage.store.meta(key)) return
-  const privacy = readV1Privacy(appData, process.platform, name => [name])
-  if (!privacy) return
   const { db, rules } = storage
+  const removed = new Set(rules.exclusionPeriods.filter(p => p.rule.match === 'app_id' && Number.isFinite(p.to)).map(p => p.rule.value.toLowerCase()))
+  const resolve = appsByName()
+  const privacy = readV1Privacy(appData, process.platform, name => removed.size && resolve(name).some(id => removed.has(id.toLowerCase())) ? [] : [name])
+  if (!privacy) return
   const missing = privacy.rules.filter(rule => !rules.exclusionPeriods.some(p =>
     p.rule.match === rule.match && (p.rule.value.toLowerCase() === rule.value.toLowerCase() || p.rule.label.toLowerCase() === rule.value.toLowerCase())))
   if (missing.length) {
@@ -26,8 +28,7 @@ export function restoreV1Exclusions(appData: string, storage: Storage): void {
       const insert = db.prepare('INSERT INTO exclusions (match, value, label, is_default) VALUES (?, ?, ?, 0)')
       for (const rule of missing) insert.run(rule.match, rule.value, rule.label)
       db.prepare('INSERT INTO meta(key,value) VALUES(?,?)').run(key, '1')
-    })
-    rules.loadExclusions()
+    }, write => storage.bus.commit('exclusion', { imported: true }, write, () => rules.loadExclusions()))
   } else {
     db.prepare('INSERT INTO meta(key,value) VALUES(?,?)').run(key, '1')
   }
@@ -46,7 +47,7 @@ function profiles(appData: string) {
     if (!folder) continue
     if (!folder.isDirectory()) throw new Error('invalid version 1 directory')
     const config = path.join(dir, 'config.json')
-    const onboarded = stat(config) && JSON.parse(readFileSync(config, 'utf8'))?.onboardingComplete === true
+    const onboarded = stat(config) && JSON.parse(readFileSync(config, 'utf8').replace(/^\uFEFF/, ''))?.onboardingComplete === true
     let last = 0
     for (const name of ['config.json', 'daylens.sqlite', 'daylens.sqlite-wal', 'daylens.db', 'artifacts', 'generated-reports', 'tracker-owner.json']) {
       last = Math.max(last, lstatSync(path.join(dir, name), { throwIfNoEntry: false })?.mtimeMs ?? 0)
@@ -117,7 +118,7 @@ function merge(src: Database.Database, storage: Storage) {
       window: null, pid: null, title: !browser && title ? cleanTitle(title).title : null, title_raw: null,
       title_state: browser ? 'withheld_browser' : title ? 'ok' : 'unavailable', detail: null, url,
     }
-    if ((kind === 'visit' && (!url || rules.visitExcluded(row, t))) || rules.excluded(row) || rules.excludedAt(id, row.app_path, t) || !rules.accepts(t, id, url)) {
+    if ((kind === 'visit' && !url) || rules.excluded(row) || rules.visitExcluded(row, t) || !rules.accepts(t, id, url)) {
       filtered++
       return
     }
@@ -170,7 +171,7 @@ export function importHistory(appData: string, storage: Storage, log: (line: str
     const src = snapshot(sources[0]!.file, staging)
     try {
       verifyDatabase(src)
-      const result = checkedUpgrade(storage.db, () => merge(src, storage))
+      const result = checkedUpgrade(storage.db, () => merge(src, storage), write => storage.bus.commit('hour', { imported: true }, write))
       log(`v1 history read=${result.read} imported=${result.imported} filtered=${result.filtered} duplicates=${result.duplicates} other_profiles=${sources.length - 1}`)
     } finally {
       src.close()

@@ -15,6 +15,8 @@ import { week } from '../app/reader/today.ts'
 import { ask } from '../retrieval/ask.ts'
 import { Reader as Retrieval } from '../retrieval/reader.ts'
 import { search } from '../retrieval/search.ts'
+import { HourWriting } from '../engine/hourWriter.ts'
+import { ChangeWatcher } from '../storage/changes.ts'
 
 process.env.TZ = 'UTC'
 
@@ -156,6 +158,66 @@ test('a name-only exclusion missed by an earlier beta is enforced on merge and f
   dest.close()
 })
 
+test('removing a named exclusion in the beta does not resurrect the rule or the older excluded activity', () => {
+  const { data, open, legacy, launch } = world()
+  const store = new Store(data, { firstSeed: () => ({ paused: false, rules: [{ match: 'app_id', label: 'Paint', value: 'Paint' }] }) })
+  const storage = new Storage(store, data, { deletionStallMs: Infinity })
+  storage.removeExclusion('app_id', 'Paint')
+  storage.stop()
+  store.close()
+  const { db, dir } = legacy(root)
+  db.close()
+  writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ trackingControlsEnabled: true, trackingExcludedApps: ['Paint'] }))
+  const result = launch()
+  assert.equal(result.status, 0, result.stderr)
+  const dest = open()
+  assert.deepEqual(dest.prepare('SELECT app_name FROM observations').pluck().all(), ['Write'])
+  assert.equal(dest.prepare("SELECT 1 FROM exclusions WHERE value='Paint'").get(), undefined)
+  dest.close()
+})
+
+test('unreadable privacy settings block startup until repaired, including on a beta profile', () => {
+  for (const existing of [false, true]) {
+    const { legacy, launch, open } = world()
+    if (existing) assert.equal(launch().status, 0)
+    const { db, dir } = legacy(root)
+    db.close()
+    const file = path.join(dir, 'config.json')
+    writeFileSync(file, '{"trackingPaused":true,')
+    const bad = launch()
+    assert.equal(bad.status, 78)
+    assert.ok(!bad.stderr.includes('trackingPaused'))
+    writeFileSync(file, JSON.stringify({ trackingControlsEnabled: true, trackingExcludedApps: ['Paint'] }))
+    const retry = launch()
+    assert.equal(retry.status, 0, retry.stderr)
+    const dest = open()
+    assert.deepEqual(dest.prepare('SELECT app_name FROM observations').pluck().all(), ['Write'])
+    dest.close()
+  }
+})
+
+test('a recent imported hour stays local even when mixed with beta activity and an automatic writer is enabled', async () => {
+  const { legacy, launch, data } = world()
+  legacy(root).db.close()
+  assert.equal(launch().status, 0)
+  const store = new Store(data)
+  const storage = new Storage(store, data, { deletionStallMs: Infinity })
+  const hour = day / 24
+  for (const t of [start + 240000, start + 3 * hour]) {
+    storage.importObservations([{ run: 'beta', seq: t, boot: 'test', platform: 'windows', source: 'test', kind: 'focus', event_wall_ms: t,
+      event_mono_us: 0, tz: 'UTC', tz_offset_min: 0, app_id: 'example.new', app_name: 'New', title: 'New', title_state: 'ok', title_raw: null,
+      state: 'ok', pid: null, window: null, app_path: null, detail: null }])
+  }
+  const seen: string[] = []
+  const hours = new HourWriting(storage, { log: () => {}, now: () => start + 5 * hour })
+  hours.setWriter({ name: 'stub', async write(packet) { seen.push(packet.hour); throw new Error('offline') } })
+  await hours.run()
+  hours.stop()
+  storage.stop()
+  store.close()
+  assert.deepEqual(seen, ['2024-02-12 14:00-15:00'])
+})
+
 test('terminating the writer mid-merge leaves only the old record and restart imports exactly once', () => {
   const { data, open, legacy, launch } = world()
   const { db, dir } = legacy(root)
@@ -183,6 +245,25 @@ test('terminating the writer mid-merge leaves only the old record and restart im
   assert.equal(after.prepare('SELECT count(*) FROM observations').pluck().get(), 2)
   after.close()
   assert.ok(!readdirSync(data).some(f => f.startsWith('.upgrade-')))
+})
+
+test('an open past month refreshes once on import, not on the next restart', () => {
+  const { data, launch, legacy } = world()
+  assert.equal(launch().status, 0)
+  const read = Retrieval.open(path.join(data, DB_FILE))
+  const calendar = new Reader(read.db, () => start + 400 * day)
+  const totals = [month(calendar, '2024-02').total_ms]
+  const watcher = new ChangeWatcher(read.db, data, c => {
+    if (c.kind === 'hour') totals.push(month(calendar, '2024-02').total_ms)
+  })
+  legacy(root).db.close()
+  for (let i = 0; i < 2; i++) {
+    const result = launch()
+    assert.equal(result.status, 0, result.stderr)
+    watcher.catchUp()
+    assert.deepEqual(totals, [0, 190000])
+  }
+  read.close()
 })
 
 test('400 imported days are visible to calendar, search and Chat without written summaries', async () => {

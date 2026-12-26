@@ -64,6 +64,8 @@ export class Capture extends EventEmitter {
         init.on('exit', (code) => {
           this.init = null
           if (code !== 0) this.o.log(`capture init exited code=${code}`)
+          if (code === 78) this.emit('privacy_import_failed')
+          else if (code !== 0 && this.o.v1AppData) this.emit('history_import_failed')
         })
       }
       return
@@ -142,6 +144,10 @@ export class Capture extends EventEmitter {
     this.state = 'failed'
     this.emit('state')
     this.emit('helper')
+    if (code === 78) {
+      this.emit('privacy_import_failed')
+      return
+    }
     if (Date.now() - this.startedAt > 60_000) this.failures = 0
     const wait = RESTART_MS[Math.min(this.failures++, RESTART_MS.length - 1)]!
     setTimeout(() => {

@@ -4,7 +4,7 @@
 import { chromium, expect, test, type Browser, type Page, type TestInfo } from '@playwright/test'
 import Database from 'better-sqlite3'
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
-import { createReadStream, existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { createReadStream, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import path from 'node:path'
@@ -230,6 +230,40 @@ test('at login it records with no window, until Open Today', async ({}, info) =>
   await quit()
 })
 
+test('a beta installation finds an earlier record and respects its app and site exclusions', async () => {
+  const dir = path.join(process.env.APPDATA!, 'Daylens')
+  mkdirSync(dir)
+  const file = path.join(dir, 'daylens.sqlite')
+  const old = new Database(file)
+  old.exec(`CREATE TABLE app_sessions (id INTEGER PRIMARY KEY, bundle_id TEXT, app_name TEXT, start_time INTEGER, end_time INTEGER, duration_sec INTEGER);
+    INSERT INTO app_sessions VALUES (1,'example.paper','Paper',1707735600000,NULL,120),(2,'example.private','Private Sketch',1707735800000,NULL,120);
+    CREATE TABLE website_visits (id INTEGER PRIMARY KEY, browser_bundle_id TEXT, domain TEXT, url TEXT, page_title TEXT, visit_time INTEGER);
+    INSERT INTO website_visits VALUES (1,'example.browser','menu.invalid','https://menu.invalid/','Menu',1707735610000),
+      (2,'example.browser','blocked.invalid','https://blocked.invalid/','Blocked',1707735620000)`)
+  old.close()
+  writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ trackingControlsEnabled: true, trackingExcludedApps: ['Private Sketch'], trackingExcludedSites: ['blocked.invalid'] }))
+  const before = readFileSync(file)
+  start()
+  await attach()
+  await expect.poll(() => state().helper, { timeout: 60_000 }).toBe(1)
+  await quit()
+  expect(readFileSync(file).equals(before)).toBe(true)
+  checkEarlierRecord()
+})
+
+function checkEarlierRecord(): void {
+  const db = new Database(path.join(DATA, DB_FILE), { readonly: true, fileMustExist: true })
+  try {
+    expect(db.prepare("SELECT app_id, url FROM observations WHERE source='v1_history' ORDER BY event_wall_ms").all()).toEqual([
+      { app_id: 'example.paper', url: null }, { app_id: 'example.browser', url: 'https://menu.invalid/' },
+    ])
+    expect(db.prepare("SELECT count(*) FROM exclusions WHERE value IN ('Private Sketch','blocked.invalid')").pluck().get()).toBe(2)
+    expect(db.pragma('integrity_check', { simple: true })).toBe('ok')
+  } finally {
+    db.close()
+  }
+}
+
 test('an update downloads by itself and is in place after Quit, or at once from Restart to Update', async ({}, info) => {
   const next = readdirSync(NEXT!).find((f) => f.endsWith('-win-x64.exe'))!
   const served: string[] = []
@@ -267,6 +301,7 @@ test('an update downloads by itself and is in place after Quit, or at once from 
     const page = await reopened()
     await page.screenshot({ path: info.outputPath('after-update.png') })
     await quit()
+    checkEarlierRecord()
 
     expect(spawnSync(INSTALLER!, ['/S']).status).toBe(0)
     expect(versions()).toEqual([versionOf(INSTALLER!)])
@@ -280,6 +315,7 @@ test('an update downloads by itself and is in place after Quit, or at once from 
     await expect.poll(() => state().windows, { timeout: 60_000 }).toContain('Daylens')
     shot(info, 'restarted-to-update')
     await quit()
+    checkEarlierRecord()
   } finally {
     server.close()
   }

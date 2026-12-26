@@ -67,11 +67,20 @@ const heartbeatS = Number(values['heartbeat-s'])
 const log = (msg: string) => process.stderr.write(`[capture] ${msg}\n`)
 const dataDir = values['data-dir'] ?? defaultDataDir()
 const v1AppData = values['v1-app-data']
+function privacyFailed(): never {
+  log('v1 privacy settings could not be restored')
+  process.exit(78)
+}
 const store = new Store(dataDir, {
   onError: (code) => log(`storage error code=${code}`),
   firstSeed: v1AppData
     ? () => {
-        const v1 = readV1Privacy(v1AppData)
+        let v1
+        try {
+          v1 = readV1Privacy(v1AppData)
+        } catch {
+          return privacyFailed()
+        }
         if (v1) log(`v1 privacy carried rules=${v1.rules.length} paused=${v1.paused ? 1 : 0} unresolved_apps=${v1.unresolved}`)
         return v1
       }
@@ -89,8 +98,7 @@ if (v1AppData) {
   try {
     restoreV1Exclusions(v1AppData, storage)
   } catch {
-    log('v1 exclusions could not be restored')
-    process.exit(1)
+    privacyFailed()
   }
   try {
     importHistory(v1AppData, storage, log)
