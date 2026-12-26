@@ -32,7 +32,7 @@ export function updatePrompt(restart: () => void): (version: string) => void {
     try {
       const result = await dialog.showMessageBox(window, {
         type: 'info', message: 'A Daylens update is ready.',
-        buttons: ['Restart to Update', 'Later'], defaultId: 0, cancelId: 1,
+        buttons: ['Restart to Update', 'Later'], defaultId: 0, cancelId: 1, noLink: true,
       })
       if (result.response === 0) restart()
     } catch {
