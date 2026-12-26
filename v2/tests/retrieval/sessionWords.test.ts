@@ -218,8 +218,8 @@ test('keep paths, revisions and ordinary prose searchable while hiding credentia
 
 test('a merged project has one name in Chat, and is found by it or by either folder', async (t) => {
   const s = setup(t)
-  const web = claudeCtx({ cwd: '/workspace/larkspur-web' })
-  const api = claudeCtx({ cwd: '/workspace/larkspur-api' })
+  const web = claudeCtx({ cwd: '/home/me/code/larkspur-web' })
+  const api = claudeCtx({ cwd: '/home/me/code/larkspur-api' })
   s.add(web.session, [claude.prompt(web, sec(1), 'Price the basket'), claude.assistant(web, sec(2), 'end_turn', { text: 'Done' }), claude.prompt(web, sec(3), 'Now the shelf'), claude.assistant(web, sec(4), 'end_turn', { text: 'Done' })])
   s.add(api.session, [claude.prompt(api, sec(5), 'Send the order'), claude.assistant(api, sec(6), 'end_turn', { text: 'Sent' })])
   await s.capture()
