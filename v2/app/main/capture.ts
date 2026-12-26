@@ -184,8 +184,13 @@ export class Capture extends EventEmitter {
     const stopped = this.stop()
     this.restarting = true
     void stopped.then(() => {
-      if (this.restarting) this.start()
+      if (!this.restarting) return
       this.restarting = false
+      this.start()
+    }).catch((err) => {
+      this.o.log(`capture did not start again: ${err}`)
+      this.state = 'failed'
+      this.emit('state')
     })
   }
 

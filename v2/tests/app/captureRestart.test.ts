@@ -7,9 +7,10 @@ import { beforeEach, test } from 'node:test'
 import { setTimeout as wait } from 'node:timers/promises'
 
 const STOP_MS = 50
-const world = { alive: 0, started: 0, fork }
+const world = { alive: 0, started: 0, refuse: false, fork }
 ;(globalThis as { recorders?: typeof world }).recorders = world
 function fork() {
+  if (world.refuse) throw new Error('no process')
   world.alive++
   world.started++
   let ending = false
@@ -31,7 +32,7 @@ const electron = 'export const utilityProcess = { fork: () => globalThis.recorde
 registerHooks({ resolve: (name, context, next) => (name === 'electron' ? { url: `data:text/javascript,${encodeURIComponent(electron)}`, shortCircuit: true } : next(name, context)) })
 const { Capture } = await import('../../app/main/capture.ts')
 
-beforeEach(() => void Object.assign(world, { alive: 0, started: 0 }))
+beforeEach(() => void Object.assign(world, { alive: 0, started: 0, refuse: false }))
 const recording = () => {
   const capture = new Capture({ service: 'service', helper: 'helper', dataDir: 'data', browserHistory: false, log: () => {} })
   capture.start()
@@ -58,4 +59,16 @@ test('quitting in the middle of a restart leaves none', async () => {
   await capture.stop()
   await wait(STOP_MS * 2)
   assert.deepEqual([world.alive, world.started], [0, 1])
+})
+
+test('a recorder that can’t start again says so, and the next restart starts it', async () => {
+  const capture = recording()
+  world.refuse = true
+  capture.restart()
+  await wait(STOP_MS * 2)
+  assert.deepEqual([world.alive, capture.state], [0, 'failed'])
+  world.refuse = false
+  capture.restart()
+  assert.equal(world.alive, 1)
+  await capture.stop()
 })
