@@ -12,6 +12,7 @@ type Note = {
   body?: string
   at: number
   end?: number
+  writtenAt?: number
   apps?: string[]
   generated?: boolean
   chat?: number
@@ -59,7 +60,8 @@ function period(key: string, at: number) {
   if (!date) return { at }
   const start = new Date(date + 'T00:00:00')
   if (start.getDate() !== Number(date.slice(-2))) return { at: NaN }
-  return { at: time(start.getTime()), end: start.setDate(start.getDate() + (key.startsWith('week:') ? 7 : 1)) }
+  const from = start.getTime()
+  return { at: from, end: start.setDate(start.getDate() + (key.startsWith('week:') ? 7 : 1)), writtenAt: at >= from ? at : undefined }
 }
 
 function snapshotText(folder: string, staging: string, file: string, name: string) {
@@ -153,14 +155,14 @@ export function importPersonal(
       if (name) appLabels.add(name.toLowerCase())
     }
   }
-  const visible = (at: number, end: number, apps: string[], words: string) => {
+  const visible = (at: number, end: number, apps: string[], words: string, writtenAt?: number) => {
     if (!Number.isFinite(at) || !Number.isFinite(end) || end <= at) return false
     if (hidden.hidden(at, end, null, null, null)) return false
-    if (!rules.accepts(at, null, null) || !rules.mayCover(null, null, at, end - 1)) return false
+    if (!rules.accepts(at, null, null) || !rules.mayCover(null, null, at, end - 1, writtenAt)) return false
     for (const app of apps) {
       const key = app.trim().toLowerCase()
       if (hidden.hidden(at, end, app, names.get(app) || app, null, app) || idsByName.get(key)?.some(id => hidden.hidden(at, end, id, app, null))) return false
-      if (appLabels.has(key) || rules.privacy.excludes(app, app, null, names.get(app)) || !rules.mayCover(app, null, at, end - 1)) return false
+      if (appLabels.has(key) || rules.privacy.excludes(app, app, null, names.get(app)) || !rules.mayCover(app, null, at, end - 1, writtenAt)) return false
     }
     const lower = words.toLowerCase()
     for (const term of banned) if (term && lower.includes(term)) return false
@@ -184,7 +186,7 @@ export function importPersonal(
     if (note.end != null && note.end < at) return false
     const end = Math.max(at + 1, note.end ?? at)
     if ((generated || table === 'timeline_blocks') && hidden.overlaps(at, end)) return false
-    if (!(title || body) || !visible(at, end, apps, lines(title, body, apps.join('\n')))) return false
+    if (!(title || body) || !visible(at, end, apps, lines(title, body, apps.join('\n')), note.writtenAt)) return false
     const cleanTitle = mask(title)
     const cleanBody = mask(body)
     const cleanApps = apps.map(mask)

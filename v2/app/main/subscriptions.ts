@@ -61,7 +61,7 @@ export function stopServer(): void {
 const said = new Map<string, ProviderStatus>()
 
 /** On a busy computer a check can be too slow: what the command last said then stands, and one that never said gets a minute. */
-export async function subscription(provider: Subscription, selected = false, env = cliEnv(), timeout?: number): Promise<{ status: ProviderStatus; claude?: string; codex?: CodexServer; isolationFailed?: boolean }> {
+export async function subscription(provider: Subscription, selected = false, env = cliEnv(), timeout?: number): Promise<{ status: ProviderStatus; claude?: string; codex?: CodexServer; isolationFailed?: boolean; slow?: boolean }> {
   const started = generation
   const command = await findCli(provider, env)
   const status = { installed: !!command, signedIn: false, plan: null }
@@ -77,7 +77,7 @@ export async function subscription(provider: Subscription, selected = false, env
     if (provider === 'claude') {
       let out = ''
       const result = await run(command, ['auth', 'status', '--json'], env, limit, (part) => { out += part })
-      if (result === 'timeout') return { status: last ?? status, claude: command }
+      if (result === 'timeout') return { status: last ?? status, claude: command, slow: true }
       return { status: says(claudeStatus(result === 'ok' ? JSON.parse(out) : {})), claude: command }
     }
     if (!selected) {
@@ -90,7 +90,7 @@ export async function subscription(provider: Subscription, selected = false, env
     const late = wait(limit, null, { ref: false }).then(() => { throw new Error(TOO_SLOW) })
     return { status: says(await Promise.race([codex.account(), late])), codex }
   } catch (e) {
-    if (e instanceof Error && e.message === TOO_SLOW && started === generation && server) return { status: last ?? status, codex: server }
+    if (e instanceof Error && e.message === TOO_SLOW && started === generation && server) return { status: last ?? status, codex: server, slow: true }
     return { status, isolationFailed: e instanceof Error && e.message === 'Codex configuration not isolated' }
   }
 }

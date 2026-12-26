@@ -82,7 +82,7 @@ npm run db:rebuild-totals             # dry run: prints, per firm, how its billa
 npm run db:rebuild-totals -- --apply  # changes them
 ```
 
-Run it from a checkout of `v2/web` after `npm ci`, once the new dashboard is live. It only ever changes billable time. If a firm's recorded hours would change, it leaves that firm as it was, says so and exits with 1. Syncing waits for a moment while each firm is done.
+Run it from a checkout of `v2/web` after `npm ci`, once the new dashboard is live. It only ever changes billable time, using each client's and project's billable setting as it is now, and adds a line to the firm's audit log when it does. If a firm's recorded, core or idle hours would change, it leaves that firm as it was, says so and exits with 1. Syncing waits for a moment while each firm is done.
 
 ## Rotate the Odoo key secret
 

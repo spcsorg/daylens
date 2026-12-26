@@ -8,6 +8,9 @@ on:
       - "v2/app/shared/crashReports.ts"
       - "v2/app/renderer/src/screens/ask/AskMotion.tsx"
       - "v2/app/renderer/src/screens/ask/askMotion.css"
+      - "v2/app/renderer/src/screens/onboarding/**"
+      - "v2/app/renderer/src/screens/today/hour-card.css"
+      - "v2/app/renderer/src/ui/anchor.ts"
       - "v2/app/renderer/src/styles/**"
       - "v2/app/renderer/src/fonts/**"
       - ".github/workflows/web.yml"
@@ -19,6 +22,9 @@ on:
       - "v2/app/shared/crashReports.ts"
       - "v2/app/renderer/src/screens/ask/AskMotion.tsx"
       - "v2/app/renderer/src/screens/ask/askMotion.css"
+      - "v2/app/renderer/src/screens/onboarding/**"
+      - "v2/app/renderer/src/screens/today/hour-card.css"
+      - "v2/app/renderer/src/ui/anchor.ts"
       - "v2/app/renderer/src/styles/**"
       - "v2/app/renderer/src/fonts/**"
       - ".github/workflows/web.yml"
@@ -74,6 +80,9 @@ jobs:
       - run: npm run db:migrate
       - run: npm test
       - run: npm run build
+      - name: Build the dashboard's image
+        working-directory: v2
+        run: docker build -f web/Dockerfile -t daylens-dashboard .
       - name: Run the daily clean-up from its image
         working-directory: v2
         run: |
