@@ -6,7 +6,7 @@ import { close, launch, sized, takeErrors } from './daylens.ts'
 const STEPS = {
   switch: 'Turn on Daylens in the list.',
   add: 'In the list, press +, then ⇧⌘G. Paste, and choose Open.',
-  replace: 'In the list, remove Daylens with −. Then press +, ⇧⌘G, and paste.',
+  replace: 'In the list, remove Daylens if it’s there. Then press +, ⇧⌘G, and paste.',
 }
 
 for (const appearance of ['light', 'dark'] as const)

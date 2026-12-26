@@ -73,6 +73,7 @@ export function RecordingTab({ shell, rec, onDeleted }: { shell: ShellState | nu
   const openPrivacy = useOpenPrivacy()
   const state = recordingState(shell, rec)
   const allow = useAllowStep(shell)
+  const [allowing, setAllowing] = useState(false)
   const quiet = useQuery({ q: 'quiet_browsers' }, { live: true }).data ?? []
   const run = async (p: Promise<{ ok: boolean; error?: string }>, success?: string) => {
     const r = await p
@@ -112,8 +113,9 @@ export function RecordingTab({ shell, rec, onDeleted }: { shell: ShellState | nu
             </Button>
           ) : (
             shell?.helper.accessibility === 'denied' && (
-              <Button onClick={async () => {
-                const r = await act({ a: 'open_settings_privacy' })
+              <Button loading={allowing} onClick={async () => {
+                setAllowing(true)
+                const r = await act({ a: 'open_settings_privacy' }).finally(() => setAllowing(false))
                 if (r.ok) allow.opened(r.result)
                 else toast({ text: errorText(r.error), error: true })
               }}>

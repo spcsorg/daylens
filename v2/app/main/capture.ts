@@ -40,6 +40,7 @@ export class Capture extends EventEmitter {
   private readonly pending = new Map<string, { resolve: (r: Reply) => void; timer: ReturnType<typeof setTimeout> }>()
   private readonly deletions = new Map<string, (state: string) => void>()
   private stopping = false
+  private restarting = false
   private failures = 0
   private startedAt = 0
 
@@ -177,14 +178,22 @@ export class Capture extends EventEmitter {
   }
 
   restart(): void {
-    if (this.child) {
-      void this.stop().then(() => this.start())
-    } else this.start()
+    // Two starts would leave two recorders, one of them out of reach.
+    if (this.restarting) return
+    if (!this.child) return this.start()
+    const stopped = this.stop()
+    this.restarting = true
+    void stopped.then(() => {
+      if (this.restarting) this.start()
+      this.restarting = false
+    })
   }
 
   /** The stop op stops the service cleanly; it ends its gaps and closes the database. A store initializer ignores it and exits once the store is migrated. */
   stop(): Promise<void> {
     this.stopping = true
+    // Quitting in the middle of a restart ends it.
+    this.restarting = false
     const child = this.child ?? this.init
     if (!child) return Promise.resolve()
     return new Promise((resolve) => {

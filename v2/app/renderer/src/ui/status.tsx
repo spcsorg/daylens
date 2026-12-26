@@ -34,8 +34,10 @@ export function errorText(code: string): string {
 
 function Notice({ kind, text, action, request, onDone }: { kind: 'paused' | 'problem'; text: string; action?: string; request?: Parameters<typeof act>[0]; onDone?: (result: unknown) => void }) {
   const toast = useToast()
+  const [busy, setBusy] = useState(false)
   const run = async (a: Parameters<typeof act>[0]) => {
-    const r = await act(a)
+    setBusy(true)
+    const r = await act(a).finally(() => setBusy(false))
     if (r.ok) onDone?.(r.result)
     else toast({ text: errorText(r.error), error: true })
   }
@@ -44,7 +46,7 @@ function Notice({ kind, text, action, request, onDone }: { kind: 'paused' | 'pro
       <Icon name={kind === 'paused' ? 'pause' : 'alert'} />
       <span className="grow">{text}</span>
       {request && (
-        <button type="button" className="notice-action" onClick={() => void run(request)}>
+        <button type="button" className="notice-action" disabled={busy} onClick={() => void run(request)}>
           {action}
         </button>
       )}
@@ -99,7 +101,7 @@ export function recordingState(shell: ShellState | null, rec: RecordingView | nu
 const ALLOW_STEPS: Record<AllowStep, string> = {
   switch: 'Turn on Daylens in the list.',
   add: 'In the list, press +, then ⇧⌘G. Paste, and choose Open.',
-  replace: 'In the list, remove Daylens with −. Then press +, ⇧⌘G, and paste.',
+  replace: 'In the list, remove Daylens if it’s there. Then press +, ⇧⌘G, and paste.',
 }
 
 /** What is left to do in macOS's list since Allow was pressed, until access arrives. */
@@ -108,7 +110,7 @@ export function useAllowStep(shell: ShellState | null) {
   const allowed = shell?.helper.accessibility === 'granted'
   useEffect(() => {
     if (allowed) setStep(null)
-  }, [allowed])
+  }, [allowed, step])
   return { step, text: step && ALLOW_STEPS[step], opened: (result: unknown) => setStep(result as AllowStep | null) }
 }
 

@@ -1,0 +1,61 @@
+// Restarting the recorder leaves exactly one, however often and however quickly it is asked for.
+import assert from 'node:assert/strict'
+import { EventEmitter } from 'node:events'
+import { registerHooks } from 'node:module'
+import { PassThrough } from 'node:stream'
+import { beforeEach, test } from 'node:test'
+import { setTimeout as wait } from 'node:timers/promises'
+
+const STOP_MS = 50
+const world = { alive: 0, started: 0, fork }
+;(globalThis as { recorders?: typeof world }).recorders = world
+function fork() {
+  world.alive++
+  world.started++
+  let ending = false
+  const child = Object.assign(new EventEmitter(), {
+    stdout: new PassThrough(),
+    stderr: new PassThrough(),
+    postMessage(message: string) {
+      if (JSON.parse(message).op !== 'stop' || ending) return
+      ending = true
+      setTimeout(() => {
+        world.alive--
+        child.emit('exit', 0)
+      }, STOP_MS)
+    },
+  })
+  return child
+}
+const electron = 'export const utilityProcess = { fork: () => globalThis.recorders.fork() }'
+registerHooks({ resolve: (name, context, next) => (name === 'electron' ? { url: `data:text/javascript,${encodeURIComponent(electron)}`, shortCircuit: true } : next(name, context)) })
+const { Capture } = await import('../../app/main/capture.ts')
+
+beforeEach(() => void Object.assign(world, { alive: 0, started: 0 }))
+const recording = () => {
+  const capture = new Capture({ service: 'service', helper: 'helper', dataDir: 'data', browserHistory: false, log: () => {} })
+  capture.start()
+  return capture
+}
+
+for (const apart of [0, STOP_MS / 2])
+  test(`two restarts ${apart} ms apart leave one recorder`, async () => {
+    const capture = recording()
+    capture.restart()
+    await wait(apart)
+    capture.restart()
+    await wait(STOP_MS * 4)
+    assert.deepEqual([world.alive, world.started], [1, 2])
+    capture.restart()
+    await wait(STOP_MS * 4)
+    assert.deepEqual([world.alive, world.started], [1, 3])
+    await capture.stop()
+  })
+
+test('quitting in the middle of a restart leaves none', async () => {
+  const capture = recording()
+  capture.restart()
+  await capture.stop()
+  await wait(STOP_MS * 2)
+  assert.deepEqual([world.alive, world.started], [0, 1])
+})

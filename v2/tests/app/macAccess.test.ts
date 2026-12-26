@@ -21,7 +21,7 @@ const LIST = 'open x-apple.systempreferences:com.apple.preference.security?Priva
 const RESET = 'tccutil reset Accessibility com.daylens.desktop.capture'
 const COPY = 'copy /nowhere/Daylens.app/Contents/Helpers/Daylens.app'
 const CHECK = 'daylens-capture-macos --check-access'
-let access = 'denied'
+let access: string | null = 'denied'
 let resets = true
 let macos = '26.6.2'
 process.getSystemVersion = () => macos
@@ -37,7 +37,7 @@ beforeEach(() => {
 const standIn = (file: string, args: string[], _options: unknown, done: (err: Error | null, out: string) => void) => {
   const command = [path.basename(file), ...args].join(' ')
   did.push(command)
-  if (command === CHECK) done(null, `${access}\n`)
+  if (command === CHECK && access) done(null, `${access}\n`)
   else if (command === RESET && resets) done(null, '')
   else done(new Error(`not run: ${command}`), '')
 }
@@ -48,7 +48,7 @@ for (const name of ['exec', 'execSync', 'execFileSync', 'spawn', 'spawnSync', 'f
 childProcess.execFile = standIn as never
 syncBuiltinESMExports()
 const { core } = await import('../../app/main/ipc/core.ts')
-const allow = (accessibility: string | null) => {
+const recorder = (accessibility: string | null) => {
   const capture = Object.assign(new EventEmitter(), {
     helper: { accessibility },
     restart() {
@@ -56,8 +56,10 @@ const allow = (accessibility: string | null) => {
       setImmediate(() => capture.emit('helper'))
     },
   })
-  return core.open_settings_privacy({ capture } as never, { a: 'open_settings_privacy' })
+  return capture
 }
+const press = (capture: EventEmitter) => core.open_settings_privacy({ capture } as never, { a: 'open_settings_privacy' })
+const allow = (accessibility: string | null) => press(recorder(accessibility))
 
 test('a refused recorder’s old entry is removed and the recorder starts again, before the list opens', async () => {
   assert.deepEqual(await allow('denied'), { ok: true, result: 'switch' })
@@ -85,4 +87,16 @@ test('an entry macOS won’t remove is left for the person to replace', async ()
 test('nothing is removed unless access is refused', async () => {
   for (const accessibility of ['granted', 'not_applicable', null]) await allow(accessibility)
   assert.deepEqual(did, [LIST, LIST, LIST])
+})
+
+test('nothing is removed when the check itself fails', async () => {
+  access = null
+  assert.deepEqual(await allow('denied'), { ok: true, result: 'switch' })
+  assert.deepEqual(did, [CHECK, 'restart', LIST])
+})
+
+test('two quick presses remove the entry and start the recorder again once', async () => {
+  const capture = recorder('denied')
+  assert.deepEqual(await Promise.all([press(capture), press(capture)]), [{ ok: true, result: 'switch' }, { ok: true, result: 'switch' }])
+  assert.deepEqual(did, [CHECK, RESET, 'restart', LIST, LIST])
 })
