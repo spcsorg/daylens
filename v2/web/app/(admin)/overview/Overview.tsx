@@ -49,7 +49,7 @@ export function ActiveNow({ o }: { o: Pick<Overview, "active" | "activeCount" | 
               <span className="app-row-name">{a.name}</span>
               <span className="app-row-detail">{a.project ? (a.project.internal ? a.project.name : `${a.project.clientName} · ${a.project.name}`) : "Needs a project"}</span>
             </span>
-            <span className="app-row-ms">{hrs(a.minutes * 60)}</span>
+            <span className="app-row-ms">{hrs(a.seconds)} today</span>
           </Link>
         ))}
       </div>

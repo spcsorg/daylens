@@ -4,7 +4,7 @@ import type { Tables } from "../domain/model";
 import { loadAssignments, loadBlocks, loadClientAssignments, loadDevices, loadFirstDays, loadLastReview, loadLeave, loadOrg, loadRollups, loadTimesheet, loadTimesheets, loadWaiting } from "../db/store";
 import { AccessError, membersInScope, requireAdmin, requireMemberInScope, type Session } from "./access";
 import { asReviewer, reviewDetails, type ReviewAccess } from "./review";
-import { attendance, catalog, directory, me, overview, people, person, sentLines, settings, timesheetQueue, timesheetReview, type AttendanceArgs, type OverviewArgs, type PeopleArgs, type Range, type TimesheetQueue } from "./queries";
+import { ACTIVE_WINDOW_MS, attendance, catalog, directory, me, overview, people, person, sentLines, settings, timesheetQueue, timesheetReview, type AttendanceArgs, type OverviewArgs, type PeopleArgs, type Range, type TimesheetQueue } from "./queries";
 
 export { approveTimesheets, getReviewer, rejectTimesheet, reopenTimesheet } from "./review";
 export { recordLeave, removeLeave, updateLeave } from "./leave";
@@ -46,7 +46,7 @@ export function getOverview(session: Session, args: OverviewArgs, now = Date.now
     const access = requireAdmin(t, session);
     const ids = membersInScope(t, access, args.teamId, true).map((m) => m.id);
     await loadRollups(tx, t, access.org.id, args.from, args.to, ids);
-    await loadDevices(tx, t, access.org.id, now - 5 * 60_000, ids);
+    await loadDevices(tx, t, access.org.id, now - ACTIVE_WINDOW_MS, ids);
     await loadBlocks(tx, t, access.org.id, now - DAY_MS, now + 1, t.devices.map((d) => d.memberId));
     return overview(t, session, args, now);
   });

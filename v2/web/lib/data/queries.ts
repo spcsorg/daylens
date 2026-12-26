@@ -1,11 +1,12 @@
 import { owesTimesheet, roleLabel, type DailyRollup, type Org, type Tables, type TimesheetStatus } from "../domain/model";
-import { coreSecondsPerDay } from "../domain/rollup";
+import { coreSecondsPerDay, rollupDay } from "../domain/rollup";
 import { ACTIVE_DAY_SECONDS, addDays, dayEnd, dayStart, datesBetween, isoWeekday, localDate, mondayOf, timesheetDue } from "../domain/time";
 import { timeline, totalsBy } from "../domain/timeline";
 import { AccessError, membersInScope, requireAdmin, requireAssignee, requireMemberInScope, type Session } from "./access";
 import type { ReviewAccess } from "./review";
 
-const ACTIVE_WINDOW_MS = 5 * 60_000;
+/** The desktop checks in every 15 minutes, so the window outlasts one. */
+export const ACTIVE_WINDOW_MS = 20 * 60_000;
 
 export type Range = { from: string; to: string };
 
@@ -136,18 +137,23 @@ export function overview(t: Tables, session: Session | null, args: OverviewArgs,
   for (const r of rows) core.set(r.memberId, (core.get(r.memberId) ?? 0) + r.coreSeconds);
 
   const activeIds = new Set(t.devices.filter((d) => d.orgId === org.id && d.lastSeenAt >= now - ACTIVE_WINDOW_MS && ids.has(d.memberId)).map((d) => d.memberId));
+  const today = localDate(now, org.policy.timeZone);
   const active = people
     .filter((m) => activeIds.has(m.id))
-    .map((m) => {
-      const latest = t.blocks.filter((b) => b.memberId === m.id && b.kind === "work" && !b.deleted && b.start <= now).at(-1);
-      return {
+    .flatMap((m) => {
+      const work = t.blocks.filter((b) => b.memberId === m.id && b.kind === "work" && !b.deleted && b.start <= now);
+      const latest = work.at(-1);
+      // A computer left on still checks in, so only recent work counts as working.
+      if (!latest || Math.max(...work.map((b) => b.end)) < now - ACTIVE_WINDOW_MS) return [];
+      return [{
         memberId: m.id,
         name: m.name,
-        project: latest?.projectId ? projectLabel(t, latest.projectId) : null,
-        minutes: latest ? Math.max(0, Math.round((now - latest.start) / 60_000)) : 0,
-      };
+        project: latest.projectId ? projectLabel(t, latest.projectId) : null,
+        since: latest.start,
+        seconds: sum(rollupDay(work, today, org.policy, () => false), (r) => r.seconds),
+      }];
     })
-    .sort((a, b) => a.minutes - b.minutes);
+    .sort((a, b) => b.since - a.since);
 
   const recorded = new Set(scopedRows.filter((r) => r.seconds > 0).map((r) => r.memberId));
   const tracked = everyone.filter((m) => recorded.has(m.id));
