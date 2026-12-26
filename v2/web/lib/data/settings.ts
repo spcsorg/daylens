@@ -76,7 +76,7 @@ export function updatePolicy(session: Session, input: Policy & { retention?: Par
     if (!changes.length) return;
     await tx.update(s.orgs).set({ policy: next, retention }).where(eq(s.orgs.id, access.org.id));
     const recount = old.timeZone !== next.timeZone || old.coreStart !== next.coreStart || old.coreEnd !== next.coreEnd || days(old.workingDays) !== days(next.workingDays);
-    if (recount) await rebuildOrgRollups(tx, { ...access.org, policy: next }, t.members.filter((m) => m.orgId === access.org.id).map((m) => m.id));
+    if (recount) await rebuildOrgRollups(tx, { ...access.org, policy: next, retention }, t.members.filter((m) => m.orgId === access.org.id).map((m) => m.id));
     await audit(tx, access, "org.policy_changed", `org:${access.org.id}`, changes.join("; "));
   });
 }
