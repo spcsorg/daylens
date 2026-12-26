@@ -8,7 +8,8 @@ const failures = [
 ] as const
 export type Failure = typeof failures[number]
 const exits = ['crashed', 'abnormal-exit', 'oom', 'launch-failed', 'integrity-failure', 'memory-eviction']
-const reasons = [...exits, 'check', 'download', 'install', 'signed_out', 'not_installed', 'not_isolated', 'unreachable', 'failed']
+// An AI that is signed out or not installed is the person's own choice, so it isn't one of these.
+const reasons = [...exits, 'check', 'download', 'install', 'not_isolated', 'unreachable', 'failed']
 
 export function knownVersion(value?: string): string | undefined {
   if (value && /^\d+\.\d+\.\d+(?:-(?:alpha|beta|rc)\.\d+(?:\.\d+)?)?$/.test(value)) return value

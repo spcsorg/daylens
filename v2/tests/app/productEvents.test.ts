@@ -58,3 +58,11 @@ test('a blocked capture request does not reject the application action', async t
   await productEvents('web', project(key, 'https://us.i.posthog.com'))('reports_opened')
   assert.equal(send.mock.callCount(), 1)
 })
+
+test('only personal events, which are sent again, wait longer for an answer', async t => {
+  t.mock.method(globalThis, 'fetch', async () => new Response())
+  const timeout = t.mock.method(AbortSignal, 'timeout')
+  await productEvents('personal', { key, host })('installed')
+  for (const source of ['desktop', 'web', 'server'] as const) await productEvents(source, { key, host })('week_approved')
+  assert.deepEqual(timeout.mock.calls.map(c => c.arguments[0]), [8000, 3000, 3000, 3000])
+})

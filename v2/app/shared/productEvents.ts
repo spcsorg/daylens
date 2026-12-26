@@ -48,7 +48,8 @@ export function productEvents(source: 'desktop' | 'web' | 'server' | 'personal',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ api_key: destination.key, distinct_id: visit, event, properties, timestamp: new Date(build?.at ?? Date.now()).toISOString() }),
         credentials: 'omit', referrerPolicy: 'no-referrer', redirect: 'error',
-        signal: AbortSignal.timeout(8000), keepalive: true,
+        // Personal Daylens sends again what got no answer, so giving up early could count it twice.
+        signal: AbortSignal.timeout(source === 'personal' ? 8000 : 3000), keepalive: true,
       })
       return response.ok
     } catch {
