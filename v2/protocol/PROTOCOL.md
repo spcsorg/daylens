@@ -95,6 +95,7 @@ The service also runs the macOS capture helper for single answers. Each prints i
 
 - `<helper> --host-of <pid>...` names the app each process runs in, for agent sessions. One JSON line per pid: `{"pid":<n>,"basis":"responsible"|"parent"|"none","app":{"app_id","name","path","pid"}|null}`. `responsible`: the process macOS holds responsible for it is a running app with a bundle (not the process itself). `parent`: the nearest app among its parent processes, the process itself excluded. `none`: neither; `app` is `null`. `--no-responsibility` skips the responsible-process call. The service waits at most 5 s; a pid with no valid line gets no answer, and its session's app stays unknown. macOS only; on other platforms every session's app is unknown.
 - `<helper> --responsible-pid <pid>...` prints, per pid, the pid macOS holds responsible for that process and the pid asked about, tab-separated (`-` when unknown). The capture helper re-executes itself at start with that responsibility disclaimed, so it is responsible for itself and holds its own window-title permission; this command checks that.
+- `<helper> --check-access` prints `granted` or `denied`: whether macOS gives this recorder Accessibility access now. The running recorder's own answer can be out of date.
 - `<helper> --ordering-point` prints `{"boot","mono_us","boot_identity"}` for the moment it runs.
 - `--tcp-peer` and `--secret` are described under [Local connection](#local-connection).
 

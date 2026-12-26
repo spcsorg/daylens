@@ -6,6 +6,7 @@ import { promisify } from 'node:util'
 import { app, shell } from 'electron'
 import { CONTACT_EMAIL } from '../../shared/contact.ts'
 import type { Action } from '../../shared/types.ts'
+import { readyAccess } from '../macAccess.ts'
 import { dataDir, paths } from '../paths.ts'
 import { capture, type ActionHandlers } from './context.ts'
 import { clearPages } from './pages.ts'
@@ -50,9 +51,10 @@ export const core: ActionHandlers<CoreAction> = {
     if (err) return { ok: false, error: err }
     return a.title ? { ok: true, result: { fell_back: doc ? 'document_gone' : 'no_document' } } : { ok: true }
   },
-  open_settings_privacy: async () => {
-    await shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility')
-    return { ok: true }
+  open_settings_privacy: async (ctx) => {
+    const step = await readyAccess(ctx.capture)
+    if (step) await shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility')
+    return { ok: true, result: step }
   },
   restart_capture: async (ctx) => {
     ctx.capture.restart()
