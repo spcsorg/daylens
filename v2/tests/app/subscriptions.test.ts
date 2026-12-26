@@ -102,6 +102,24 @@ test('a login wrapper cannot hold the status pipes open past the timeout', { ski
   assert.ok(Date.now() - start < 4000)
 })
 
+test('a command too slow to say whether it is signed in is asked for the answer, not called signed out', { skip: process.platform === 'win32' }, async (t) => {
+  const home = mkdtempSync(path.join(os.tmpdir(), 'cli slow '))
+  t.after(() => (stopServer(), rmSync(home, { recursive: true, force: true })))
+  for (const name of ['claude', 'codex']) writeFileSync(path.join(home, name), '#!/bin/sh\nexec /bin/sleep 5\n', { mode: 0o755 })
+  const env = { HOME: home, PATH: home }
+  for (const provider of ['claude', 'codex'] as const) assert.deepEqual((await subscription(provider, false, env, 200)).status, { installed: true, signedIn: true, plan: null })
+})
+
+test('a shell that takes a few seconds to open still finds the command', { skip: process.platform === 'win32' }, async (t) => {
+  const home = mkdtempSync(path.join(os.tmpdir(), 'slow shell '))
+  t.after(() => rmSync(home, { recursive: true, force: true }))
+  const shell = path.join(home, 'shell')
+  const cli = path.join(home, 'codex')
+  writeFileSync(cli, '', { mode: 0o755 })
+  writeFileSync(shell, '#!/bin/sh\n/bin/sleep 4\necho "$HOME/codex"\n', { mode: 0o755 })
+  assert.equal(await findCli('codex', { PATH: '/usr/bin:/bin', HOME: home, SHELL: shell }), cli)
+})
+
 test('switching away while finding Codex prevents the stale probe from launching a server', { skip: process.platform === 'win32' }, async (t) => {
   const home = mkdtempSync(path.join(os.tmpdir(), 'cli stale '))
   t.after(() => rmSync(home, { recursive: true, force: true }))

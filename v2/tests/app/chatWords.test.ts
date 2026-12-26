@@ -3,7 +3,7 @@ process.env.TZ = 'Etc/GMT+5'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { readText } from '../../app/renderer/src/screens/settings/copy.ts'
-import { answeredBy, dates, defaultFirst, folded, inTurn, needsYou, sessionTitle, standing, steps, when, workedFor } from '../../app/renderer/src/screens/chat/words.ts'
+import { answeredBy, dates, defaultFirst, folded, inTurn, needsYou, problem, sessionTitle, standing, steps, when, workedFor } from '../../app/renderer/src/screens/chat/words.ts'
 
 test('an answer names its model as soon as it is known, and never one that then changes', () => {
   const x = { harness: 'claude', model: 'opus' } as const
@@ -12,6 +12,14 @@ test('an answer names its model as soon as it is known, and never one that then 
   assert.equal(answeredBy(x, null, { model: 'opus', name: 'Opus 5.6' }), 'Opus 5.6')
   assert.equal(answeredBy(x, all, null), 'Opus 5.6')
   assert.equal(answeredBy({ ...x, model: 'gone' }, all, null), 'Claude Code')
+})
+
+test('an answer that didn’t come says why, by the AI that was asked', () => {
+  const why = (harness: 'claude' | 'codex', state: string) => problem({ harness, state } as Parameters<typeof problem>[0])
+  assert.equal(why('claude', 'unreachable'), 'Can’t reach Claude')
+  assert.equal(why('codex', 'unreachable'), 'Can’t reach Codex')
+  assert.equal(why('codex', 'no_model'), 'This model isn’t available')
+  assert.equal(why('claude', 'busy'), 'Claude Code is too busy right now')
 })
 
 test('the AI’s own first choice leads its list, and the rest keep their order', () => {

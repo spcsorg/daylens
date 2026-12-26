@@ -5,6 +5,8 @@ import type { Outcome, Turn } from './chat.ts'
 import { catalog, CodexServer, launchCodex, type Launch, type Notice } from './codex.ts'
 
 const IDLE_MS = 300_000
+// The fourth time in a row it can't connect comes about four seconds in; with no network it would wait for one forever.
+const TRIES = 4
 // The most of one lookup it passes to the model, in tokens: a month of days fits.
 const MAX_OUTPUT = 60_000
 // The items a turn made only of words and Daylens's reads has.
@@ -19,6 +21,9 @@ export async function codexModels(command: string, launch: Launch = launchCodex,
     server.close()
   }
 }
+
+/** Whether a try failed with nothing answering at all: an answer, even a refusal, has a status. */
+const unanswered = (info: unknown) => info !== null && typeof info === 'object' && Object.values(info).some((v) => v?.httpStatusCode === null)
 
 type Setup = Pick<Turn, 'system' | 'model' | 'tools'>
 
@@ -69,6 +74,7 @@ export class CodexChat extends CodexServer {
     const idle = setTimeout(() => ended.resolve({ state: 'failed' }), IDLE_MS)
     let turnId: string | undefined
     let text = ''
+    let missed = 0
     let usage: { model: string; input: number; output: number } | undefined
     this.tools.set(threadId, (tool, args) => {
       idle.refresh()
@@ -76,9 +82,15 @@ export class CodexChat extends CodexServer {
       return turn.lookup(tool, args)
     })
     this.turns.set(threadId, (method: string, p: Notice) => {
+      if (method === 'error' && p.willRetry) {
+        missed = unanswered(p.error?.codexErrorInfo) ? missed + 1 : 0
+        if (missed === TRIES) ended.resolve({ state: 'unreachable' })
+        return
+      }
       idle.refresh()
       turnId ??= p.turnId
       if (method === 'item/agentMessage/delta' && p.delta) {
+        missed = 0
         text += p.delta
         turn.onText(p.delta)
       } else if (method === 'item/started' && p.item && !EXPECTED.has(p.item.type)) ended.resolve({ state: 'not_isolated' })
@@ -89,6 +101,8 @@ export class CodexChat extends CodexServer {
         if (status === 'completed' && text) ended.resolve({ state: 'answered', text, usage })
         else if (error?.codexErrorInfo === 'unauthorized' || /not (?:signed|logged) in|sign in again|token has expired|unauthorized/i.test(error?.message ?? '')) ended.resolve({ state: 'signed_out' })
         else if (error?.codexErrorInfo === 'usageLimitExceeded' || QUOTA.test(error?.message ?? '')) ended.resolve({ state: 'limit_reached' })
+        else if (error?.codexErrorInfo === 'modelNotFound') ended.resolve({ state: 'no_model' })
+        else if (error?.codexErrorInfo === 'serverOverloaded') ended.resolve({ state: 'busy' })
         else ended.resolve({ state: 'failed' })
       }
     })

@@ -100,6 +100,8 @@ test('Claude Code says when its limit resets, that it is signed out or that it f
     [result('Not logged in · Please run /login'), { state: 'signed_out' }],
     [result('Failed to authenticate: OAuth session expired and could not be refreshed'), { state: 'signed_out' }],
     [result('Something else'), { state: 'failed' }],
+    [`send({ type: 'assistant', error: 'model_not_found' }); ${result('There’s an issue with the selected model')}`, { state: 'no_model' }],
+    [`send({ type: 'assistant', error: 'overloaded' }); ${result('API Error: 529 Overloaded')}`, { state: 'busy' }],
     ['process.exit(1)', { state: 'failed' }],
     [`console.log('not json')`, { state: 'failed' }],
   ]
@@ -196,6 +198,8 @@ test('Codex that is signed out, not isolated, at its limit or broken says so, an
     [codex(`asked = () => note('item/started', { item: { type: 'commandExecution' } })`), { state: 'not_isolated' }, 1],
     [codex(`asked = () => end({ status: 'failed', error: { message: 'x', codexErrorInfo: 'usageLimitExceeded' } })`), { state: 'limit', resets_ms: 1_800_000_000_000 }, 1],
     [codex(`asked = () => end({ status: 'failed', error: { message: 'x', codexErrorInfo: 'unauthorized' } })`), { state: 'signed_out' }, 1],
+    [codex(`asked = () => end({ status: 'failed', error: { message: 'x', codexErrorInfo: 'modelNotFound' } })`), { state: 'no_model' }, 1],
+    [codex(`asked = () => end({ status: 'failed', error: { message: 'x', codexErrorInfo: 'serverOverloaded' } })`), { state: 'busy' }, 1],
     [codex(`asked = () => end({ status: 'failed', error: { message: 'x' } })`), { state: 'failed' }, 1],
     [codex('asked = () => process.exit(1)'), { state: 'failed' }, 1],
   ]
@@ -204,6 +208,27 @@ test('Codex that is signed out, not isolated, at its limit or broken says so, an
     assert.deepEqual(await server(c, script).ask(t), expected)
     assert.equal(seen.sent, sent, JSON.stringify(expected))
   }
+})
+
+test('Codex that cannot connect says so while it is still trying, and a connection that comes back still answers', { timeout: 20_000 }, async (c) => {
+  const retry = (status: number | null) => `note('error', { willRetry: true, error: { message: 'Reconnecting...', codexErrorInfo: { responseStreamDisconnected: { httpStatusCode: ${status} } } } });`
+  const answered = `note('item/agentMessage/delta', { delta: 'The bakery.' }); end({ status: 'completed' })`
+  const said = async (script: string) => (await server(c, codex(`asked = () => { ${script} }`)).ask(turn({ model: 'gpt-a' }).t)).state
+  assert.equal(await said(retry(null).repeat(4)), 'unreachable')
+  assert.equal(await said(retry(null).repeat(3) + answered), 'answered')
+  assert.equal(await said(retry(503).repeat(4) + answered), 'answered')
+  assert.equal(await said(`${retry(null).repeat(3)} note('item/agentMessage/delta', { delta: 'So ' }); ${retry(null).repeat(3)} ${answered}`), 'answered')
+})
+
+test('on a busy computer, an AI that takes 20 seconds to start still answers', async (c) => {
+  const late = (script: string) => script.replace(/\bon = \(m\) => \{/, 'on = async (m) => { if (!on.up) { await new Promise((r) => setTimeout(r, 400)); on.up = true }')
+  const s = server(c, late(codex(`asked = () => { note('item/agentMessage/delta', { delta: 'The bakery.' }); end({ status: 'completed' }) }`)))
+  c.mock.timers.enable({ apis: ['setTimeout'] })
+  const answer = s.ask(turn({ model: 'gpt-a' }).t)
+  const models = claudeModels('claude', fake(late(`const on = (m) => { send({ type: 'control_response', response: { response: { models: [] } } }) }`)))
+  c.mock.timers.tick(20_000)
+  assert.equal((await answer).state, 'answered')
+  assert.deepEqual(await models, [])
 })
 
 test('stopping Codex interrupts the turn and leaves its server for the next question', async (c) => {

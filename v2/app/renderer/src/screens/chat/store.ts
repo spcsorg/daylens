@@ -83,6 +83,8 @@ bridge.onReader((e) => {
       aside: state.aside.map((x) => (x.id === e.exchange.id ? e.exchange : x)),
     })
     follow(e.exchange)
+    // Its list has changed since it was read: Retry then asks one still offered.
+    if (e.exchange.state === 'no_model') void loadHarnesses().catch(() => {})
   } else if (e.e === 'changed' && e.kinds.some((k) => ['correction', 'deletion', 'retention', 'reset', 'connected'].includes(k))) {
     void loadDays()
     if (state.chat !== null) void read(state.chat)

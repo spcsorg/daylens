@@ -131,13 +131,17 @@ export function problem(x: Exchange): string | null {
     case 'limit':
       return x.resets_ms ? `${ai} is at its limit until ${when(x.resets_ms)}` : `${ai} is at its limit`
     case 'unreachable':
-      return 'Can’t reach Claude'
+      return x.harness === 'codex' ? 'Can’t reach Codex' : 'Can’t reach Claude'
     case 'signed_out':
       return `${ai} is signed out`
     case 'not_installed':
       return `${ai} isn’t on this computer`
     case 'not_isolated':
       return `Daylens can’t use ${ai} with the settings it has here`
+    case 'no_model':
+      return 'This model isn’t available'
+    case 'busy':
+      return `${ai} is too busy right now`
     case 'off':
       return 'AI is off in Settings'
     case 'changed':

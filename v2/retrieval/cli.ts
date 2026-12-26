@@ -6,6 +6,9 @@ import path from 'node:path'
 import { promisify } from 'node:util'
 import { track } from './cliProcess.ts'
 
+/** How long an AI's command gets to start: a busy computer can take most of a minute. */
+export const START_MS = 60_000
+
 const ENV = ['PATH', 'HOME', 'USER', 'LOGNAME', 'SHELL', 'TMPDIR', 'LANG', 'LC_ALL', 'LC_CTYPE', 'TERM',
   'HTTPS_PROXY', 'HTTP_PROXY', 'NO_PROXY', 'NODE_EXTRA_CA_CERTS', 'CLAUDE_CONFIG_DIR', 'CODEX_HOME',
   'USERPROFILE', 'APPDATA', 'LOCALAPPDATA', 'SystemRoot', 'ComSpec', 'PATHEXT', 'TEMP', 'TMP', 'DISPLAY', 'WAYLAND_DISPLAY', 'XDG_RUNTIME_DIR', 'DBUS_SESSION_BUS_ADDRESS']
@@ -50,7 +53,7 @@ export async function findCli(name: 'claude' | 'codex', env = cliEnv()): Promise
   }
   if (!windows && env.SHELL && path.isAbsolute(env.SHELL)) {
     try {
-      const { stdout } = await promisify(execFile)(env.SHELL, ['-ilc', `command -v ${name}`], { env, cwd: home, timeout: 3000 })
+      const { stdout } = await promisify(execFile)(env.SHELL, ['-ilc', `command -v ${name}`], { env, cwd: home, timeout: 10_000 })
       const file = stdout.trim().split('\n').at(-1)!
       if (path.basename(file) === name && await executable(file)) return file
     } catch {}
