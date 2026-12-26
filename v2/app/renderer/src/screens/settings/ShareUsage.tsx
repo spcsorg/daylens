@@ -10,13 +10,15 @@ import { Row } from './Row.tsx'
 const LABEL = 'Share crash reports and usage'
 const DETAIL = 'Never what’s in your history.'
 
+/** What the switch says, kept by the screen that outlives each step of setup. */
+export const useShareChoice = () => useState(SHARE_BY_DEFAULT)
+
 /**
  * The choice as setup shows it: `line` to draw, and `keep` for the button that goes on, which saves what it says.
  * Nothing to draw in Enterprise, or once it was chosen on an earlier step.
  */
-export function useShareLine(shell: ShellState | null) {
+export function useShareLine(shell: ShellState | null, [on, setOn]: ReturnType<typeof useShareChoice>) {
   const [shown] = useState(shell?.sharing === null)
-  const [on, setOn] = useState(SHARE_BY_DEFAULT)
   const toast = useToast()
   const save = async (value: boolean) => {
     const r = await act({ a: 'share_usage', on: value })
@@ -45,7 +47,7 @@ export function useShareLine(shell: ShellState | null) {
 
 /** For someone who already had Daylens: shown over the first screen they open, and again until they answer. */
 export function ShareNotice({ shell }: { shell: ShellState }) {
-  const { line, keep } = useShareLine(shell)
+  const { line, keep } = useShareLine(shell, useShareChoice())
   const [closed, setClosed] = useState(false)
   if (closed || shell.sharing !== null) return null
   return (

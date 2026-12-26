@@ -74,17 +74,17 @@ The queue keeps each pending change until the server confirms its revision. Dele
 
 | Sent to | What | When |
 |---|---|---|
-| Sentry | Which part failed: the window, the recorder, the reader, another process, an update or an AI connection. A reason from a fixed list, such as ran out of memory, download or signed out | At most once a minute for each kind |
+| Sentry | Which part failed: Daylens itself, the window, the recorder, the reader, another process, an update or an AI connection. A reason from a fixed list, such as ran out of memory, download or signed out | At most once a day for each part and reason |
 | PostHog | Installed, setup finished, first day recorded, first chat answered | Once each |
 | PostHog | Active today | Once on each day Daylens records |
 | PostHog | Updated, with the version before | Once for each update |
-| PostHog | Crashed, update failed | With the matching Sentry report |
+| PostHog | Crashed, update failed | With the matching Sentry report. An error the window carries on from isn't a crash |
 
 - Each one also carries the time, the app version and the system (macOS, Windows or Linux). Nothing else is in it: no titles, apps, sites, questions, answers, files, accounts or error text.
 - **There is no ID for the person or the computer.** Every event gets a new random one, because PostHog requires the field. Daylens remembers on the computer which milestones it has counted, so counting events counts people.
-- Someone who already had Daylens when the choice arrived isn't counted as an install.
-- Milestones reached offline wait on the computer and go later. Turning the switch off clears them. Crash reports that can't be sent are dropped. Being offline isn't reported as a failure.
-- Runs from source, test builds and CI send nothing. A release build sends crash reports only if it was made with `DAYLENS_SENTRY_DSN`, and usage only if it was made with `DAYLENS_POSTHOG_KEY` and `DAYLENS_POSTHOG_HOST`; `checkRelease.ts` says what it sends. Milestones reached in a build that counts no usage are never sent.
+- Someone who already had Daylens V2 when the choice arrived isn't counted as an install. Someone moving from V1 is.
+- Milestones and days reached offline wait on the computer and go later, with the time they happened. One can be counted twice if the connection drops before PostHog answers. Turning the switch off clears what is waiting, and a milestone reached while it is off is never counted. Crash reports that can't be sent are dropped. Being offline isn't reported as a failure.
+- Runs from source and test builds send nothing, and CI can't reach the real projects. A release build sends crash reports only if it was made with `DAYLENS_SENTRY_DSN`, and usage only if it was made with `DAYLENS_POSTHOG_KEY` and `DAYLENS_POSTHOG_HOST`; `checkRelease.ts` says what it sends. Milestones reached in a build that counts no usage are never sent.
 - Personal Daylens and Enterprise report to separate projects, and testing has its own.
 - If the main process is killed or the computer loses power, no report can leave.
 
@@ -258,7 +258,7 @@ SQLite also keeps its own tables beside these: `search_data`, `search_idx`, `sea
 | Browser history copies (macOS and Windows) | A copy of a browser's history or icon database while it is read | None; in the user's own temporary folder, owner-only on macOS | Deleted after each read; leftovers deleted at the next start | `v2/capture/history.ts:190-192` |
 | Browser pairing secrets | One secret per paired browser | Keychain on macOS; Windows Credential Manager (`CRED_PERSIST_LOCAL_MACHINE`) | Removed when the pairing is removed. Uninstalling the Windows package does not remove them | `v2/capture/secrets.ts:1-2`, `v2/native/windows/Daylens.Capture.Windows/SecretTool.cs:13,47` |
 | Browser extension storage | In each paired browser: the pairing secret, a random profile ID and the pause state | The browser's own extension storage | Removed with the extension | `v2/browser/extension/src/background.ts:302-305,369-373` |
-| `shell.json` | Appearance, onboarding state and the chosen AI provider, not the key or subscription credentials. Separate per member in Enterprise | None | Kept until changed | `v2/app/main/prefs.ts`, `v2/app/main/paths.ts` |
+| `shell.json` | Appearance, onboarding state, the chosen AI provider, not the key or subscription credentials, and in personal Daylens the sharing choice, the last version and active day counted, and the milestones done and waiting to be sent. Separate per member in Enterprise | None | Kept until changed | `v2/app/main/prefs.ts`, `v2/app/main/paths.ts` |
 | `Daylens V2 Shell` folder (personal) | Electron's own data (Chromium cache) and `shell.json` preferences. No record data | None | Kept | `v2/app/main/main.ts`, `v2/app/main/paths.ts` |
 | Logs | Lines on stderr: mostly fixed codes, plus error messages from the MCP server and the updater. No log files are written | n/a | n/a | `v2/app/main/main.ts:33` |
 | Ask conversation | The current conversation | n/a: memory only | Answers are returned, never stored | `v2/retrieval/ask.ts:5` |

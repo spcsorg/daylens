@@ -235,7 +235,8 @@ export default function PrivacyPage() {
             Settings › Recording &amp; privacy.
           </p>
           <p>
-            Each report is a fixed name with the time, the app version and your operating system. It never includes
+            Each report is a fixed name with the time, the app version and your operating system. A failure adds a reason
+            from a fixed list, and an update adds the version before. It never includes
             anything from your history, your questions or answers, your account or the text of an error. There is no ID
             for you or your computer. Crash reports go to Sentry and counts go to PostHog. Like any website, they can see
             the internet address a report comes from. We don&rsquo;t keep it with the report.

@@ -8,7 +8,7 @@ const destination = {
   sentryDsn: 'https://' + 'a'.repeat(32) + '@o1.ingest.de.sentry.io/42',
 }
 
-function start(t: TestContext, o: { prefs?: Partial<Prefs>; version?: string; firstDay?: string; nowhere?: boolean } = {}) {
+function start(t: TestContext, o: { prefs?: Partial<Prefs>; version?: string; firstDay?: string; nowhere?: boolean; full?: boolean } = {}) {
   const sent: { url: string; body: string }[] = []
   const net = { up: true }
   t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
@@ -17,7 +17,10 @@ function start(t: TestContext, o: { prefs?: Partial<Prefs>; version?: string; fi
     return new Response()
   })
   let prefs: Prefs = { onboarded: false, appearance: 'system', ...o.prefs }
-  const save = (next: Partial<Prefs>) => { prefs = { ...prefs, ...next } }
+  const save = (next: Partial<Prefs>) => {
+    prefs = { ...prefs, ...next }
+    if (o.full) throw new Error('ENOSPC')
+  }
   const usage = shareUsage({
     version: o.version ?? '2.0.0-beta.3', os: 'darwin', destination: () => (o.nowhere ? undefined : destination),
     prefs: () => prefs, save, firstDay: async () => o.firstDay ?? null,
@@ -101,6 +104,43 @@ test('what was counted offline arrives later, in order and once', async (t) => {
   await d.settle()
   assert.deepEqual(d.names(), ['installed', 'setup_finished', 'active_day'])
   assert.deepEqual(d.prefs().usage!.waiting, [])
+})
+
+test('each day offline is counted, on its own day', async (t) => {
+  const d = start(t)
+  d.usage.share(true)
+  await d.settle()
+  d.net.up = false
+  d.usage.recorded(at(2))
+  await d.settle()
+  d.usage.recorded(at(3))
+  await d.settle()
+  d.net.up = true
+  d.usage.recorded(at(4))
+  await d.settle()
+  const days = d.events().filter((e) => e.event === 'active_day')
+  assert.deepEqual(days.map((e) => Date.parse(e.timestamp)), [at(2), at(3), at(4)])
+})
+
+test('a failure that keeps happening is reported once a day, and an error the window survives is no crash', async (t) => {
+  const d = start(t)
+  d.usage.share(true)
+  await d.settle()
+  await d.usage.report('CaptureExit', 'crashed')
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 120_000 })
+  await d.usage.report('CaptureExit', 'crashed')
+  await d.usage.report('RendererException')
+  t.mock.timers.tick(24 * 3600_000)
+  await d.usage.report('CaptureExit', 'crashed')
+  t.mock.timers.reset()
+  await d.settle()
+  assert.equal(d.sent.filter((s) => s.url.includes('sentry')).length, 3)
+  assert.equal(d.names().filter((n) => n === 'crashed').length, 2)
+})
+
+test('a disk that refuses the save never stops recording', (t) => {
+  const d = start(t, { prefs: { onboarded: true, sharing: true, usage: { version: '2.0.0-beta.3', done: [], waiting: [] } }, full: true })
+  d.usage.recorded(at(2))
 })
 
 test('turning it off forgets what was waiting', async (t) => {

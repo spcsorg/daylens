@@ -24,13 +24,14 @@ async function updater() {
   return (await import('electron-updater')).default.autoUpdater
 }
 
-export function startUpdates(o: { log: (line: string) => void; onReady: (version: string) => void; onFailed: (stage: 'check' | 'download') => void }): void {
+let stage: 'check' | 'download' | 'install' = 'check'
+
+export function startUpdates(o: { log: (line: string) => void; onReady: (version: string) => void; onFailed: (at: typeof stage) => void }): void {
   if (!app.isPackaged || STORE || (process.platform !== 'darwin' && process.platform !== 'win32')) return
   setTimeout(async () => {
     if (process.platform === 'darwin' && !(await developerIdSigned())) return o.log('updates off: this build is not Developer ID signed')
     const u = await updater()
     u.logger = null
-    let stage: 'check' | 'download' = 'check'
     u.on('update-available', () => { stage = 'download' })
     u.on('error', (err: Error) => {
       o.log(`update failed ${err.message}`)
@@ -50,6 +51,7 @@ export function startUpdates(o: { log: (line: string) => void; onReady: (version
 /** Quits into the downloaded update; Daylens ends here unless the install fails. */
 export async function installUpdate(onFailed: (err: Error) => void): Promise<void> {
   const u = await updater()
+  stage = 'install'
   u.once('error', onFailed)
   // Windows only: no installer window, and Daylens opens again after.
   u.quitAndInstall(true, true)

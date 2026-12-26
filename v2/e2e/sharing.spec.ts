@@ -76,3 +76,24 @@ test('sharing: turned off in setup, nothing is sent', async () => {
     await close(d)
   }
 })
+
+test('sharing: turned off, it stays off when setup moves on by itself', async () => {
+  const d = await launch({ world: 'empty', onboarded: false })
+  try {
+    const main = d.window.getByRole('main')
+    const toggle = main.getByRole('switch', { name: LABEL })
+    await toggle.click()
+    // As on Windows, where the helper says a moment later that no permission is needed.
+    await d.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.webContents.send('shell', {
+      login_item: false, appearance: 'system', onboarded: false, bench: false, sharing: null,
+      helper: { running: true, accessibility: 'not_applicable', titles: 'ok', windows: true },
+    }))
+    await expect(main.getByRole('button', { name: 'Open Today', exact: true })).toBeVisible()
+    await expect(toggle).not.toBeChecked()
+    await main.getByRole('button', { name: 'Open Today', exact: true }).click()
+    await expect(main.getByRole('heading', { level: 1 })).toHaveText(fixtures.today[0]!.title)
+    expect(saved(d)).toBe(false)
+  } finally {
+    await close(d)
+  }
+})

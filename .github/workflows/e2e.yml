@@ -349,12 +349,15 @@ jobs:
       - run: npm ci
       - run: npm run build:sqlite
       - name: The installer, and the same one as a later version to update to
-        # Runs on main leave the installer a release attaches.
+        # Only main leaves the installer a release attaches. The test below opens it, so this machine can't reach either service.
         env:
-          DAYLENS_POSTHOG_KEY: ${{ secrets.DAYLENS_POSTHOG_KEY }}
-          DAYLENS_POSTHOG_HOST: ${{ secrets.DAYLENS_POSTHOG_HOST }}
-          DAYLENS_SENTRY_DSN: ${{ secrets.DAYLENS_SENTRY_DSN }}
+          DAYLENS_POSTHOG_KEY: ${{ github.ref == 'refs/heads/main' && secrets.DAYLENS_POSTHOG_KEY || '' }}
+          DAYLENS_POSTHOG_HOST: ${{ github.ref == 'refs/heads/main' && secrets.DAYLENS_POSTHOG_HOST || '' }}
+          DAYLENS_SENTRY_DSN: ${{ github.ref == 'refs/heads/main' && secrets.DAYLENS_SENTRY_DSN || '' }}
         run: |
+          foreach ($url in $env:DAYLENS_POSTHOG_HOST, $env:DAYLENS_SENTRY_DSN) {
+            if ($url) { Add-Content "$env:SystemRoot\System32\drivers\etc\hosts" "`r`n127.0.0.1 $(([uri]$url).Host)" }
+          }
           npm run app:package -- --installer
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           New-Item -ItemType Directory build\installer, build\next | Out-Null

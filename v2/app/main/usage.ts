@@ -8,6 +8,7 @@ const MILESTONES = ['installed', 'setup_finished', 'first_day_recorded', 'first_
 type Milestone = typeof MILESTONES[number]
 interface Waiting {
   event: Milestone | 'active_day' | 'updated'
+  at: number
   from?: string
 }
 export interface UsageLog {
@@ -23,7 +24,7 @@ export interface UsageDestination {
 }
 
 const RETRY_MS = 15 * 60_000
-const CRASHES: Failure[] = ['MainException', 'RendererException', 'RendererExit', 'PreloadFailed', 'GpuExit', 'ReaderExit', 'CaptureExit', 'UtilityExit']
+const CRASHES: Failure[] = ['MainException', 'RendererExit', 'PreloadFailed', 'GpuExit', 'ReaderExit', 'CaptureExit', 'UtilityExit']
 
 export function shareUsage(o: {
   version: string
@@ -38,14 +39,19 @@ export function shareUsage(o: {
   let reporter: ReturnType<typeof crashReporter>
   let sending = false
   let nextTick = 0
+  const reported = new Set<string>()
 
   const on = () => o.prefs().sharing === true
   const to = () => (destination ??= o.destination() ?? {})
-  const send = (event: Waiting['event'] | 'crashed' | 'update_failed', from?: string) =>
-    productEvents('personal', to().analytics, { version: o.version, os: o.os, from })(event)
+  const send = (event: Waiting['event'] | 'crashed' | 'update_failed', from?: string, at?: number) =>
+    productEvents('personal', to().analytics, { version: o.version, os: o.os, from, at })(event)
 
   function change(next: Partial<UsageLog>): void {
-    o.save({ usage: { ...o.prefs().usage!, ...next } })
+    try {
+      o.save({ usage: { ...o.prefs().usage!, ...next } })
+    } catch {
+      // Counting must never interrupt recording, on a full disk or otherwise.
+    }
   }
 
   // One at a time, in order; what doesn't arrive waits for the next try.
@@ -57,11 +63,11 @@ export function shareUsage(o: {
         const first = o.prefs().usage!.waiting[0]
         if (!first) return
         // A build that has nowhere to send drops it.
-        if (to().analytics && !(await send(first.event, first.from))) {
+        if (to().analytics && !(await send(first.event, first.from, first.at))) {
           nextTick = Math.min(nextTick, Date.now() + RETRY_MS)
           return
         }
-        change({ waiting: o.prefs().usage!.waiting.filter((w) => w.event !== first.event) })
+        change({ waiting: o.prefs().usage!.waiting.filter((w) => w !== first) })
       }
     } finally {
       sending = false
@@ -69,15 +75,14 @@ export function shareUsage(o: {
   }
 
   function wait(w: Waiting): void {
-    const { waiting } = o.prefs().usage!
-    if (on() && !waiting.some((x) => x.event === w.event)) change({ waiting: [...waiting, w] })
+    if (on()) change({ waiting: [...o.prefs().usage!.waiting, w] })
   }
 
   function reached(milestone: Milestone): void {
     const { usage } = o.prefs()
     if (!usage || usage.done.includes(milestone)) return
     change({ done: [...usage.done, milestone] })
-    wait({ event: milestone })
+    wait({ event: milestone, at: Date.now() })
     void flush()
   }
 
@@ -103,18 +108,21 @@ export function shareUsage(o: {
       const today = date.toLocaleDateString('en-CA')
       if (usage.version !== o.version) {
         change({ version: o.version })
-        wait({ event: 'updated', from: usage.version })
+        wait({ event: 'updated', from: usage.version, at: now })
       }
       if (usage.day !== today) {
         change({ day: today })
-        wait({ event: 'active_day' })
+        wait({ event: 'active_day', at: now })
       }
       if (!usage.done.includes('first_day_recorded')) void o.firstDay().then((first) => { if (first && first < today) reached('first_day_recorded') }, () => {})
       void flush()
     },
 
     async report(failure: Failure, reason?: string): Promise<void> {
-      if (!on()) return
+      // Once a day for each: a recorder that can't start fails every 30 seconds.
+      const key = [failure, reason, new Date().toDateString()].join()
+      if (!on() || reported.has(key)) return
+      reported.add(key)
       reporter ??= crashReporter(to().sentryDsn, o.version, o.os, (sent) => {
         if (CRASHES.includes(sent)) void send('crashed')
         if (sent === 'UpdateFailed') void send('update_failed')

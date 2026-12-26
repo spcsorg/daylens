@@ -13,7 +13,7 @@ const names = [
 
 export type ProductEvent = typeof names[number]
 type Usage = { input_tokens: number; output_tokens: number; cost_micro_usd: number }
-type Build = { version: string; os: string; from?: string }
+type Build = { version: string; os: string; from?: string; at?: number }
 export type Project = { key: string; host: string }
 
 export function project(key?: string, host?: string): Project | undefined {
@@ -46,9 +46,9 @@ export function productEvents(source: 'desktop' | 'web' | 'server' | 'personal',
       const response = await fetch(destination.host + '/i/v0/e/', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ api_key: destination.key, distinct_id: visit, event, properties, timestamp: new Date().toISOString() }),
+        body: JSON.stringify({ api_key: destination.key, distinct_id: visit, event, properties, timestamp: new Date(build?.at ?? Date.now()).toISOString() }),
         credentials: 'omit', referrerPolicy: 'no-referrer', redirect: 'error',
-        signal: AbortSignal.timeout(3000), keepalive: true,
+        signal: AbortSignal.timeout(8000), keepalive: true,
       })
       return response.ok
     } catch {

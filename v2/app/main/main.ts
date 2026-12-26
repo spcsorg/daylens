@@ -595,7 +595,6 @@ async function restartToUpdate(): Promise<void> {
   await stopServices()
   await installUpdate(async (err) => {
     log(`update install failed ${err.message}`)
-    void usage?.report('UpdateFailed', 'install')
     await dialog.showMessageBox({ type: 'error', message: 'Daylens couldn’t install the update.', detail: 'Daylens reopens on this version and tries again later.' })
     app.relaunch()
     app.exit(0)

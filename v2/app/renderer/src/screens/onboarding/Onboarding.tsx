@@ -10,7 +10,7 @@ import { errorText, noWindowsText, seesNoWindows } from '../../ui/status.tsx'
 import { AiRow } from '../chat/ChooseAi.tsx'
 import { choose, firstOf, loadHarnesses, useChat } from '../chat/store.ts'
 import { useOpenPrivacy } from '../settings/AiTab.tsx'
-import { useShareLine } from '../settings/ShareUsage.tsx'
+import { useShareChoice, useShareLine } from '../settings/ShareUsage.tsx'
 import { Welcome, type WelcomeAuth } from './Welcome.tsx'
 import './onboarding.css'
 
@@ -40,7 +40,8 @@ export function Onboarding({ shell, onDone }: { shell: ShellState | null; onDone
   const allowed = permission === 'granted'
   const notApplicable = permission === 'not_applicable'
   const toast = useToast()
-  const share = useShareLine(shell)
+  const choice = useShareChoice()
+  const share = useShareLine(shell, choice)
   const finish = async () => {
     setSaving(true)
     const r = await act({ a: 'onboarded' })
@@ -64,7 +65,7 @@ export function Onboarding({ shell, onDone }: { shell: ShellState | null; onDone
   }, [allowed])
   const work = shell?.workAccount
   const signedOut = !!work && !work.member
-  if (!signedOut && seesNoWindows(shell)) return <NoWindows shell={shell} text={noWindowsText(shell)} onDone={onDone} />
+  if (!signedOut && seesNoWindows(shell)) return <NoWindows shell={shell} choice={choice} text={noWindowsText(shell)} onDone={onDone} />
   if (signedOut || (ENTERPRISE && step === 'welcome')) {
     const auth = signedOut ? { ...workAuth, error: work.error } : work ? undefined : testAuth
     return <Welcome auth={auth} onDone={() => (allowed || notApplicable ? finish() : setStep(permission ? 'permission' : 'waiting'))} />
@@ -80,7 +81,7 @@ export function Onboarding({ shell, onDone }: { shell: ShellState | null; onDone
         </div>
       </div>
     )
-  if (step === 'ai') return <FirstAi shell={shell} onDone={onDone} />
+  if (step === 'ai') return <FirstAi shell={shell} choice={choice} onDone={onDone} />
   const openSettings = async () => {
     setStep('permission')
     if (!(await share.keep())) return
@@ -140,8 +141,8 @@ export function Onboarding({ shell, onDone }: { shell: ShellState | null; onDone
   )
 }
 
-function NoWindows({ shell, text, onDone }: { shell: ShellState | null; text: string; onDone: () => void }) {
-  const share = useShareLine(shell)
+function NoWindows({ shell, choice, text, onDone }: { shell: ShellState | null; choice: ReturnType<typeof useShareChoice>; text: string; onDone: () => void }) {
+  const share = useShareLine(shell, choice)
   return (
     <div className="onboarding">
       <div className="onboarding-col">
@@ -159,8 +160,8 @@ function NoWindows({ shell, text, onDone }: { shell: ShellState | null; text: st
 const AIS = ['claude', 'codex'] as const
 
 /** An AI for Chat, for whoever wants one. Hour summaries send activity by themselves, so they are chosen in Settings. */
-function FirstAi({ shell, onDone }: { shell: ShellState | null; onDone: () => void }) {
-  const share = useShareLine(shell)
+function FirstAi({ shell, choice, onDone }: { shell: ShellState | null; choice: ReturnType<typeof useShareChoice>; onDone: () => void }) {
+  const share = useShareLine(shell, choice)
   const { harnesses, pick } = useChat()
   const [lost, setLost] = useState(false)
   const next = useRef<HTMLDivElement>(null)
