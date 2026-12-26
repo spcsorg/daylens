@@ -228,11 +228,8 @@ test('a day offers a merge with a session that came back to it', async () => {
   }
 })
 
-shared('scrolling a narrow week sideways during a drag keeps the session under the pointer', async ({ daylens: d }) => {
-  await sized(d, { width: 880, height: 640 })
-  const w = d.window
-  const page = w.locator('.calendar-view')
-  await page.evaluate(el => {
+async function holdNextSlide(w: Page) {
+  await w.locator('.calendar-view').evaluate(el => {
     const observer = new MutationObserver(() => {
       const move = el.getAnimations()[0]
       if (!move) return
@@ -242,6 +239,74 @@ shared('scrolling a narrow week sideways during a drag keeps the session under t
     })
     observer.observe(el, { childList: true })
   })
+}
+
+async function pressEdge(w: Page, button: Locator, side: 'left' | 'right') {
+  await button.scrollIntoViewIfNeeded()
+  await expect(w.locator('.calendar-view')).not.toHaveCSS('transform', 'none')
+  const box = (await button.boundingBox())!
+  const x = Math.floor(box.x + (side === 'left' ? 2 : box.width - 2))
+  const y = Math.floor(box.y + box.height / 2)
+  await w.mouse.move(x, y)
+  await w.mouse.down()
+  return { x, y }
+}
+
+for (const side of ['left', 'right'] as const) {
+  shared(`a quick press on the ${side} edge of a moving Month day opens that day`, async ({ window: w }) => {
+    await holdNextSlide(w)
+    await w.keyboard.press('m')
+    const button = w.locator('.month-plain:enabled').first()
+    const day = await button.innerText()
+    await pressEdge(w, button, side)
+    await w.mouse.up()
+    await expect(w.locator('.session-day h1')).toContainText(`, ${day} `)
+  })
+
+  shared(`a quick press on the ${side} edge of a moving Month folder opens its cards`, async ({ window: w }) => {
+    await holdNextSlide(w)
+    await w.keyboard.press('m')
+    const folder = w.locator('.day-folder').first()
+    await pressEdge(w, folder.locator('.df-glass'), side)
+    await w.mouse.up()
+    await w.mouse.move(0, 0)
+    await expect(folder).toHaveAttribute('data-open')
+  })
+
+  for (const from of ['Day', 'Month']) {
+    const enterWeek = async (w: Page) => {
+      if (from === 'Month') {
+        await w.getByRole('button', { name: 'Month', exact: true }).click()
+        await w.locator('.month-page').waitFor()
+      }
+      await holdNextSlide(w)
+      await previousWeek(w)
+    }
+
+    shared(`from ${from}, a quick press on the ${side} edge of a moving Week heading opens that day`, async ({ window: w }) => {
+      await enterWeek(w)
+      await pressEdge(w, w.locator('.week-day-head', { hasText: 'Wed 26' }), side)
+      await w.mouse.up()
+      await expect(w.locator('.session-day h1')).toHaveText('Wednesday, 26 February')
+    })
+
+    shared(`from ${from}, dragging straight down at the ${side} edge of a moving Week session stays on its day`, async ({ window: w }) => {
+      await enterWeek(w)
+      const block = w.locator('.week-session[data-date="2031-02-26"]', { hasText: 'Usage meter for billing' })
+      const { x, y } = await pressEdge(w, block, side)
+      await w.mouse.move(x, y + 19, { steps: 5 })
+      await expect(w.locator('.session-drag')).toContainText('Wed 26')
+      await w.mouse.up()
+      await expect(w.locator('.week-session[data-adjusted]')).toHaveAttribute('data-date', '2031-02-26')
+    })
+  }
+}
+
+shared('scrolling a narrow week sideways during a drag keeps the session under the pointer', async ({ daylens: d }) => {
+  await sized(d, { width: 880, height: 640 })
+  const w = d.window
+  const page = w.locator('.calendar-view')
+  await holdNextSlide(w)
   await previousWeek(w)
   await expect(page).not.toHaveCSS('transform', 'none')
   const block = w.locator('.week-session[data-date="2031-02-26"]', { hasText: 'Usage meter for billing' })
