@@ -88,6 +88,6 @@ export const today: Handlers<TodayQuery> = {
   hour: ({ record }, q) => hour(record, q.start_ms),
   left_off: ({ record }) => leftOff(record),
   week: ({ record }, q) => week(record, q.start),
-  month: ({ record }, q) => month(record, q.month),
+  month: ({ record }, q) => month(record, q.month, q.times),
   month_app: ({ record }, q) => monthApp(record, q.month, q.id),
 }

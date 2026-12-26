@@ -1,6 +1,6 @@
 // Sessions: a day's record cut where the person stopped or turned to other work, not at the clock's hours.
 import { OTHER_PAGES, siteKey, siteName } from '../shared/sites.ts'
-import type { Place, ProjectName, SessionDay, SessionDetail, SessionItem, SessionsQuery, SessionView, WeekSessions, Work } from '../shared/sessions.ts'
+import type { Place, ProjectName, SessionDay, SessionDetail, SessionItem, SessionsQuery, SessionView, TimeCorrection, WeekSessions, Work } from '../shared/sessions.ts'
 import type { Source } from '../shared/types.ts'
 import { HOUR_MS, dateOf, startOf, type Handlers, type Reader, type Span } from './queries.ts'
 import { outside, summaryFor, titleFor } from './sessionWords.ts'
@@ -424,8 +424,30 @@ export function timedDays(r: Reader, start: string, count: number): { days: (Ses
   return { days: built.map((b) => ({ ...view(b, now, paint), spans: b.spans, parts: b.stretches.flatMap(parts) })), work }
 }
 
-export function sessionsWeek(r: Reader, start: string): WeekSessions {
-  return { start, today: dateOf(r.now()), ...days(r, start, 7) }
+export function applyTimes(r: Reader, rows: SessionDay[], times: TimeCorrection[] = []) {
+  if (!times.length) return
+  const byDate = new Map(rows.map(d => [d.date, d]))
+  const sources = new Map(byDate)
+  const moves = new Map(times.map(t => [t.recorded.start_ms, t]))
+  for (const t of times) {
+    const src = dateOf(t.recorded.start_ms)
+    if (byDate.has(dateOf(t.start_ms)) && !sources.has(src)) sources.set(src, days(r, src, 1).days[0]!)
+  }
+  const placed = new Map(rows.map(d => [d.date, [] as SessionView[]]))
+  for (const d of sources.values()) {
+    for (const s of d.sessions) {
+      const t = moves.get(s.start_ms)
+      if (!t || t.recorded.end_ms !== s.end_ms || s.current || s.ms === null) placed.get(d.date)?.push(s)
+      else placed.get(dateOf(t.start_ms))?.push({ ...s, ...t })
+    }
+  }
+  for (const d of rows) d.sessions = placed.get(d.date)!.sort((a, b) => a.start_ms - b.start_ms)
+}
+
+export function sessionsWeek(r: Reader, start: string, times?: TimeCorrection[]): WeekSessions {
+  const week = days(r, start, 7)
+  applyTimes(r, week.days, times)
+  return { start, today: dateOf(r.now()), ...week }
 }
 
 const DETAIL_ITEMS = 12
@@ -489,7 +511,11 @@ function detail(r: Reader, startMs: number, endMs: number): SessionDetail {
 }
 
 export const sessions: Handlers<SessionsQuery> = {
-  sessions: ({ record }, q) => ({ today: dateOf(record.now()), ...days(record, q.date, 1).days[0]! }),
-  sessions_week: ({ record }, q) => sessionsWeek(record, q.start),
+  sessions: ({ record }, q) => {
+    const day = days(record, q.date, 1).days
+    applyTimes(record, day, q.times)
+    return { today: dateOf(record.now()), ...day[0]! }
+  },
+  sessions_week: ({ record }, q) => sessionsWeek(record, q.start, q.times),
   session: ({ record }, q) => detail(record, q.start_ms, q.end_ms),
 }

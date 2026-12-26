@@ -16,9 +16,17 @@ export interface Place {
   site: string | null
 }
 
-export interface SessionView {
+export interface Interval {
   start_ms: number
   end_ms: number
+}
+
+export interface TimeCorrection extends Interval {
+  recorded: Interval
+}
+
+export interface SessionView extends Interval {
+  recorded?: Interval
   // Time recorded in it, so a break inside leaves it shorter than its two ends; null when only browser history knows it.
   ms: number | null
   current: boolean
@@ -77,7 +85,7 @@ export interface SessionDetail {
   edit_id: number | null
 }
 
-export type SessionsQuery = { q: 'sessions'; date: string } | { q: 'sessions_week'; start: string } | { q: 'session'; start_ms: number; end_ms: number }
+export type SessionsQuery = { q: 'sessions'; date: string; times?: TimeCorrection[] } | { q: 'sessions_week'; start: string; times?: TimeCorrection[] } | { q: 'session'; start_ms: number; end_ms: number }
 
 export interface SessionsResults {
   sessions: DaySessions

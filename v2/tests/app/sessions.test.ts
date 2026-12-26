@@ -62,6 +62,30 @@ const detailOf = (reader: Reader, s: SessionView) => sessions.session({ record: 
 const at = (ms: number) => (ms - T0) / MIN
 const H = 60
 
+test('calendar corrections follow a session across months without changing the recorded facts or totals', async () => {
+  resetSeq()
+  const r = rig()
+  work(r, 10 * H, [[notes, 'Review notes', 30]])
+  r.clock.t = T0 + 20 * HOUR
+  await read(r, reader => {
+    const original = dayOf(reader)
+    const { start_ms, end_ms } = original.sessions[0]!
+    const target = Date.parse('2026-09-21T09:00:00')
+    const times = [{ recorded: { start_ms, end_ms }, start_ms: target, end_ms: target + HOUR }]
+    const moved = sessionsWeek(reader, '2026-09-21', times).days[0]!
+    assert.deepEqual(moved.sessions, [{ ...original.sessions[0]!, ...times[0]! }])
+    assert.equal(moved.total_ms, 0)
+    const source = sessionsWeek(reader, '2026-10-12', times).days[4]!
+    assert.equal(source.sessions.length, 0)
+    assert.equal(source.total_ms, 30 * MIN)
+    assert.equal(monthView(reader, '2026-09', times).days[20]!.pieces[0]!.recordedStart, start_ms)
+    assert.deepEqual(dayOf(reader), original)
+    times[0]!.recorded.end_ms++
+    assert.equal(sessionsWeek(reader, '2026-09-21', times).days[0]!.sessions.length, 0)
+  })
+  r.close()
+})
+
 function projects(r: Rig, names: string[]): void {
   const ran = (name: string, n: number) => {
     const key = `${name}-${n}`
