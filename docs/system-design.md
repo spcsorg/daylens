@@ -61,7 +61,7 @@ The app picks the helper for the platform it runs on (`v2/app/main/helperPath.ts
 - **Windows Store:** a full-trust Microsoft Store package whose only restricted capability is `runFullTrust`. Microsoft signs it and the Store installs updates. It builds and passes certification in CI, but it hasn't been submitted yet. Launch at login is the package's startup task, which Windows registers at the first launch; if the user turns it off in Windows Settings, only Windows Settings can turn it back on.
 - A packaged app's new files under AppData go to the package's private folder, which processes outside the package cannot see, such as the MCP server an assistant starts or the CLI. The database lives where those processes can read it. V1's database under `%APPDATA%\Daylens` is copied before it is imported, never opened in place.
 - The install folder of a Store package changes with every version, so assistants start the MCP server through the package's app execution alias, `daylens.exe`, a path that survives updates. Started that way it runs inside the package, so it reads the same data folder the app writes, which Windows keeps inside the package.
-- **macOS:** a Developer ID–signed, notarized app, downloaded from the website and updated in the app. The beta is signed with a local identity and doesn't update itself (see [Capture health](#capture-health)).
+- **macOS:** a Developer ID–signed, notarized app, downloaded from the website and updated in the app. Builds made for the maintainer's own Mac are signed with a local identity and don't update themselves (see [Capture health](#capture-health)).
 - **Linux:** a nightly `.deb` for x64 and arm64, each built on its own architecture by `.github/workflows/linux-nightly.yml`. CI installs it with apt, starts it under Xvfb, and fails unless its capture helper runs from `/opt/Daylens/resources` and the app records that run; the `.deb` is then kept as a workflow artifact for seven days. It is unsigned, published nowhere, and doesn't update itself.
 
 ### Test builds and the test clock
@@ -190,7 +190,7 @@ Capture health is tracked separately from activity. A quiet hour can be reading;
 - The helper sends a heartbeat. Missing heartbeats are recorded as a capture gap.
 - Permission state is checked continuously. If a permission is revoked, or an update leaves a stale grant behind, the app says so immediately and offers the fix.
 - Releases are signed with a stable identity on every platform, so permissions survive updates.
-- Until the Developer ID arrives, macOS builds made on the maintainer's Mac are signed with one self-signed certificate kept in its own keychain (`v2/app/package/localSigning.ts`), so the capture helper keeps its Accessibility grant from build to build. Gatekeeper still treats these builds as unidentified, and they don't update themselves.
+- macOS builds the maintainer makes for their own Mac, rather than for release, are signed with one self-signed certificate kept in its own keychain (`v2/app/package/localSigning.ts`), so the capture helper keeps its Accessibility grant from build to build. Gatekeeper still treats these builds as unidentified, and they don't update themselves.
 
 ## Storage
 
