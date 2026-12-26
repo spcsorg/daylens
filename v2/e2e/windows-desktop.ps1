@@ -93,6 +93,26 @@ switch ($Command) {
     [Desk]::Click([int]($r.X + $r.Width / 2), [int]($r.Y + $r.Height / 2))
     Out $true
   }
+  'update' {
+    $is = [System.Windows.Automation.AutomationElement]
+    $scope = [System.Windows.Automation.TreeScope]
+    $button = New-Object System.Windows.Automation.PropertyCondition $is::ControlTypeProperty, ([System.Windows.Automation.ControlType]::Button)
+    $name = New-Object System.Windows.Automation.PropertyCondition $is::NameProperty, $(if ($Value) { $Value } else { 'Restart to Update' })
+    $condition = New-Object System.Windows.Automation.AndCondition $button, $name
+    $ids = @(Processes 'Daylens' | ForEach-Object { $_.Id })
+    foreach ($window in $is::RootElement.FindAll($scope::Children, [System.Windows.Automation.Condition]::TrueCondition)) {
+      if ($ids -notcontains $window.Current.ProcessId) { continue }
+      $item = $window.FindFirst($scope::Descendants, $condition)
+      if (!$item) { continue }
+      if ($Value) {
+        $r = $item.Current.BoundingRectangle
+        [Desk]::Click([int]($r.X + $r.Width / 2), [int]($r.Y + $r.Height / 2))
+      }
+      Out $true
+      return
+    }
+    Out $false
+  }
   # An invented window from a signed program, whose titles capture keeps. Clicking it puts it in front and says a person
   # is there: a test's clicks inside Daylens never reach Windows, which counts the desktop idle.
   'window' {
