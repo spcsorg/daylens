@@ -13,7 +13,8 @@
   --field: var(--paper-sheet); --line-strong: var(--ent-border); --bg-raised: var(--paper-sheet); --btn-primary-hover: var(--action);
   --ent-headline: 570 16px/1.4 var(--paper-type); --ent-body: 14px/1.42 var(--paper-type); --ent-body-strong: 550 14px/1.42 var(--paper-type); --ent-caption: 13px/1.42 var(--paper-type); --ent-label: 550 12px/1.42 var(--paper-type);
 }
-.setup-later { position: absolute; font: 500 13px/20px var(--sans); }
+.setup-later { position: absolute; }
+.setup .setup-later { font: 500 13px/20px var(--sans); }
 .setup .toggle[aria-checked="true"] { background: var(--action); }
 .setup .wl-actions .btn:disabled:not([aria-busy="true"]) { opacity: 0.45; cursor: default; }
 .setup .wl-actions .btn.quiet { color: var(--secondary); }
