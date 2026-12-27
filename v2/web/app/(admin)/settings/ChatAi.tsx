@@ -18,7 +18,7 @@ export function ChatAi({ ai, canEdit }: { ai: FirmAi | null; canEdit: boolean })
       notify(r.ok ? { text: next ? `Chat uses ${NAMES[next]}` : "Chat is off" } : { text: r.message, error: true });
     });
   return (
-    <div className="settings-stack">
+    <div className="settings-stack" style={{ marginTop: "var(--space-32)" }}>
       <div>
         <h2 className="settings-heading">Chat</h2>
         <div className="settings-card">
