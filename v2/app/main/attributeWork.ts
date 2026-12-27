@@ -146,7 +146,7 @@ export function daySnapshot(day: DayView, config: SyncConfig, corrections: reado
       const app = name === span.app_id || /[\\/:@]|\.(?!\d+\W*$)\w+\W*$/.test(name ?? '') ? null : display(name, 512)
       const site = host(span.site ?? '')
       const title = span.title ?? ''
-      const match = assignment ?? attribute(title, app ?? '', site, words.join('\n'), span.app_id, startMs)
+      const match = assignment ?? attribute(title, app ?? '', site, [label, summary].join('\n'), span.app_id, startMs)
       const attribution = assignment ? 'corrected' : match.clientId ? 'auto' : null
       const description = label || activity(app ?? '', site, title)
       const prev = blocks.at(-1)

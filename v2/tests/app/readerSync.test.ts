@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import path from 'node:path'
-import { test } from 'node:test'
+import { test, type TestContext } from 'node:test'
 import { setImmediate } from 'node:timers/promises'
 import { SyncQueue } from '../../app/main/syncQueue.ts'
 import { startWorkSync } from '../../app/main/workSync.ts'
@@ -229,44 +229,99 @@ test('only time matched to a client leaves, web work waits a day, and a private 
   assert.deepEqual((await send()).map(b => b[2]), ['Chrome', 'Excel'])
 })
 
-test('a session kept private while it is going on stays private as it grows, and the next one goes', async t => {
+const PINE: SyncConfig = { clients: [{ id: 'pine', name: 'Pine Works', code: 'PW', aliases: [], domains: [], emailDomains: [] }], projects: [], timeZone: 'Etc/GMT+5' }
+
+/** A day from nine, its minutes filled as a test goes, and what each sync hands over. */
+function workday(t: TestContext) {
   const r = rig()
   const queue = new SyncQueue(':memory:')
   t.after(() => { queue.close(); r.close() })
   const nine = T0 + 9 * HOUR
   let n = 0
-  const excel = (from: number, to: number) => {
-    r.storage.db.prepare("INSERT INTO intervals (obs_id,start_wall_ms,end_wall_ms,tz_offset_min,app_id,app_name,title,title_state,site) VALUES (?,?,?,-300,'app.excel','Excel','Pine Works schedules.xlsx','ok',NULL)").run(++n, nine + from * MIN, nine + to * MIN)
+  const add = (from: number, to: number, app: string, title: string, site: string | null) => {
+    r.storage.db.prepare("INSERT INTO intervals (obs_id,start_wall_ms,end_wall_ms,tz_offset_min,app_id,app_name,title,title_state,site) VALUES (?,?,?,-300,?,?,?,'ok',?)").run(++n, nine + from * MIN, nine + to * MIN, 'app.' + app.toLowerCase(), app, title, site)
     r.clock.t = nine + to * MIN
   }
   const sync = new ReaderSync(new Reader(r.storage.db, () => r.clock.t), queue)
-  const send = async () => {
-    const { blocks } = await sync.batch({ type: 'sync', config: { clients: [{ id: 'pine', name: 'Pine Works', code: 'PW', aliases: [], domains: [], emailDomains: [] }], projects: [], timeZone: 'Etc/GMT+5' } }, () => {})
-    queue.ack(blocks)
-    return blocks.map(b => [(b.startMs - nine) / MIN, (b.endMs - nine) / MIN, b.deleted])
+  return {
+    r, nine, sync,
+    excel: (from: number, to: number) => add(from, to, 'Excel', 'Pine Works schedules.xlsx', null),
+    chrome: (from: number, to: number) => add(from, to, 'Chrome', 'Pine Works statements', 'bank.example'),
+    notes: (from: number, to: number) => add(from, to, 'Notes', 'Plans', null),
+    keep: (from: number, to: number, on = true) => sync.keep(nine + from * MIN, nine + to * MIN, on),
+    offline: () => sync.batch({ type: 'sync', config: null }, () => {}),
+    async send() {
+      const { blocks } = await sync.batch({ type: 'sync', config: PINE }, () => {})
+      queue.ack(blocks)
+      return blocks.map(b => [(b.startMs - nine) / MIN, (b.endMs - nine) / MIN, b.deleted])
+    },
   }
+}
+
+test('a session kept private while it is going on stays private as it grows, and the next one goes', async t => {
+  const { nine, sync, excel, keep, send } = workday(t)
   excel(0, 20)
   assert.deepEqual(await send(), [[0, 20, false]])
-  sync.keep(nine, nine + 20 * MIN, true)
+  keep(0, 20)
   excel(20, 50)
   assert.deepEqual(await send(), [[0, 20, true]])
   assert.equal(sync.share(nine, nine + 50 * MIN)!.state, 'private')
   excel(90, 100)
   assert.deepEqual(await send(), [[90, 100, false]])
-  sync.keep(nine, nine + 50 * MIN, false)
+  keep(0, 50, false)
   assert.deepEqual(await send(), [[0, 50, false]])
 })
 
+test('a session kept private stays private when it is too short for the day to show', async t => {
+  const { excel, keep, send } = workday(t)
+  excel(0, 0.5)
+  keep(0, 0.5)
+  excel(0.5, 1.5)
+  excel(60, 70)
+  assert.deepEqual(await send(), [[60, 70, false]])
+})
+
+test('sending web work early sends what there is, and the pages after it wait their turn', async t => {
+  const { r, nine, sync, chrome, send } = workday(t)
+  const day = new Date(T0).toLocaleDateString('en-CA')
+  chrome(0, 10)
+  assert.deepEqual(await send(), [])
+  sync.release(day)
+  assert.deepEqual(await send(), [[0, 10, false]])
+  chrome(10, 15)
+  chrome(40, 50)
+  assert.deepEqual(await send(), [])
+  assert.equal(sync.days(day)![0]!.waits_ms, 15 * MIN)
+  assert.equal(sync.share(nine + 40 * MIN, nine + 50 * MIN)!.waits, true)
+  r.clock.t = T0 + 24 * HOUR
+  assert.deepEqual(await send(), [[0, 15, false], [40, 50, false]])
+})
+
+test('time queued while offline and then kept private is never mentioned to the firm', async t => {
+  const { excel, keep, offline, send } = workday(t)
+  assert.deepEqual(await send(), [])
+  excel(0, 20)
+  await offline()
+  keep(0, 20)
+  assert.deepEqual(await send(), [])
+})
+
+test('words about an hour with a private stretch give none of its other time to a client', async t => {
+  const { r, nine, excel, notes, keep, send } = workday(t)
+  excel(0, 10)
+  notes(30, 40)
+  r.clock.t = nine + 2 * HOUR
+  const row = r.storage.writeHour({ start_wall_ms: nine, tz: 'Example/Town', status: 'facts' }, r.storage.hourBasis(nine))
+  r.storage.correct(row.id, 'summary', 'Helped Pine Works.')
+  assert.deepEqual(await send(), [[0, 10, false], [30, 40, false]])
+  keep(0, 10)
+  assert.deepEqual(await send(), [[0, 10, true], [30, 40, true]])
+})
+
 test('web work not sent early goes once its day is over', async t => {
-  const r = rig()
-  const queue = new SyncQueue(':memory:')
-  t.after(() => { queue.close(); r.close() })
-  const nine = T0 + 9 * HOUR
-  r.storage.db.prepare("INSERT INTO intervals (obs_id,start_wall_ms,end_wall_ms,tz_offset_min,app_id,app_name,title,title_state,site) VALUES (1,?,?,-300,'app.chrome','Chrome','Pine Works statements','ok','bank.example')").run(nine, nine + 20 * MIN)
-  r.clock.t = nine + HOUR
-  const sync = new ReaderSync(new Reader(r.storage.db, () => r.clock.t), queue)
-  const send = async () => (await sync.batch({ type: 'sync', config: { clients: [{ id: 'pine', name: 'Pine Works', code: 'PW', aliases: [], domains: [], emailDomains: [] }], projects: [], timeZone: 'Etc/GMT+5' } }, () => {})).blocks
+  const { r, chrome, send } = workday(t)
+  chrome(0, 20)
   assert.deepEqual(await send(), [])
   r.clock.t = T0 + 24 * HOUR
-  assert.deepEqual((await send()).map(b => b.app), ['Chrome'])
+  assert.deepEqual(await send(), [[0, 20, false]])
 })
