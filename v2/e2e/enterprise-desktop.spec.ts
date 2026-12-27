@@ -52,6 +52,7 @@ test('the account menu opens Settings and what the firm sees, and closes on Esca
   await d.window.getByRole('menuitem', { name: 'What Example Firm sees' }).click()
   await expect(d.window.getByRole('tab', { name: 'Account' })).toHaveAttribute('aria-selected', 'true')
   await expect(d.window.getByRole('heading', { name: 'What Example Firm never sees' })).toBeVisible()
+  await expect(d.window.getByRole('main')).toContainText('Daylens supportCan open your firm’s dashboard to help')
   await expect(account()).toHaveAttribute('aria-current', 'page')
   await attach(d, 'settings-account')
 

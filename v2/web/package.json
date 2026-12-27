@@ -20,7 +20,9 @@
     "db:backup": "tsx scripts/backup.ts",
     "db:restore": "tsx scripts/restore.ts",
     "db:create-org": "tsx scripts/create-org.ts",
+    "db:add-operator": "tsx scripts/add-operator.ts",
     "db:prune": "tsx scripts/prune.ts",
+    "db:sync-leave": "tsx scripts/sync-leave.ts",
     "db:rebuild-totals": "tsx scripts/rebuild-totals.ts",
     "db:delete-org": "tsx scripts/delete-org.ts",
     "db:rotate-odoo-key": "tsx scripts/rotate-odoo-key.ts"

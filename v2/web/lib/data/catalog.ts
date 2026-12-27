@@ -1,7 +1,7 @@
 import { and, eq, sql } from "drizzle-orm";
 import type { Access } from "./access";
-import { dashboardAccess, requireAssignee, requirePower, type Session } from "./access";
-import { appDb, asAdmin, type Db, type Tx } from "../db/client";
+import { AccessError, dashboardAccess, requireAssignee, requirePower, type Session } from "./access";
+import { appDb, asAdmin, LOOKING, type Db, type Tx } from "../db/client";
 import * as s from "../db/schema";
 import { loadAssignments, loadOrg } from "../db/store";
 import type { Tables } from "../domain/model";
@@ -132,6 +132,11 @@ export function asWriter<T>(session: Session, db: Db, fn: (tx: Tx, t: Tables, ac
     }
     const t = await loadOrg(tx, session.memberId);
     const access = dashboardAccess(t, session);
+    // Some writes go on to Odoo or the server's own connection, so support that's only looking stops here, not at the first insert.
+    if (access.member.support) {
+      const { rows: [now] } = await tx.execute<{ looking: boolean }>(sql`select current_setting('transaction_read_only') = 'on' as looking`);
+      if (now!.looking) throw new AccessError(LOOKING);
+    }
     return fn(tx, t, access);
   });
 }

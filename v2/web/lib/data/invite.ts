@@ -11,7 +11,7 @@ import { asWriter, audit, DOMAIN, type Fields, ValidationError } from "./catalog
 
 export type InviteInput = { name: string; email: string; role: "employee" | "approver"; teamId: string | null };
 
-async function provision(email: string) {
+export async function provision(email: string) {
   if (devSignInEnabled() && email.endsWith(".example")) return `sample:${randomUUID()}`;
   const publishableKey = process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY;
   const secretKey = process.env.CLERK_SECRET_KEY;

@@ -12,6 +12,8 @@ const unavailable = new Set(["unexpected-error", Reason.InvalidSecretKey, Reason
 
 type WorkMember = { memberId: string; orgId: string; name: string; email: string; orgName: string; role: Role };
 type WorkIdentity = { status: 200; member: WorkMember } | { status: 401 | 403 | 503 };
+/** Someone whose sign-in checked out, whether or not they're in a firm. */
+export type SignedIn = { subject: string; email: string; sessionId: string; signedInAt: number };
 
 /** Desktop requests use only the signed-in person's token. A matching email never links a new identity. */
 export async function authenticateDesktop(request: Request): Promise<WorkIdentity> {
@@ -35,8 +37,8 @@ export async function authenticateDesktop(request: Request): Promise<WorkIdentit
   }
 }
 
-/** Both clients require an active session and an existing membership matching the verified primary address and subject. */
-export async function verifiedMember(clerk: ClerkClient, claims: JwtPayload | null, expected: { issuer: string; origin: string }): Promise<WorkIdentity> {
+/** An active session and a verified primary address. */
+export async function verifiedUser(clerk: ClerkClient, claims: JwtPayload | null, expected: { issuer: string; origin: string }): Promise<{ status: 200; user: SignedIn } | { status: 401 | 503 }> {
   if (!claims?.sid || !claims.sub || claims.iss !== expected.issuer || claims.azp !== expected.origin || claims.sts === "pending" || claims.act) return { status: 401 };
   try {
     // Both IDs are signed. Keep session failures first even when the user lookup fails sooner.
@@ -52,15 +54,28 @@ export async function verifiedMember(clerk: ClerkClient, claims: JwtPayload | nu
     if (user.id !== claims.sub || user.banned || user.locked || user.deprovisioned) return { status: 401 };
     const primary = user.primaryEmailAddress;
     if (primary?.verification?.status !== "verified" || !primary.emailAddress.trim()) return { status: 401 };
+    return { status: 200, user: { subject: user.id, email: primary.emailAddress.trim().toLowerCase(), sessionId: session.id, signedInAt: session.createdAt } };
+  } catch (error) {
+    return { status: isClerkAPIResponseError(error) && error.status === 404 ? 401 : 503 };
+  }
+}
 
+/** Both clients require an existing membership matching the verified primary address and subject. */
+export async function verifiedMember(...args: Parameters<typeof verifiedUser>): Promise<WorkIdentity> {
+  const signedIn = await verifiedUser(...args);
+  return signedIn.status === 200 ? membership(signedIn.user) : signedIn;
+}
+
+export async function membership(user: SignedIn): Promise<WorkIdentity> {
+  try {
     const email = sql<string>`lower(btrim(${members.email}))`;
     const [member] = await appDb()
       .select({ memberId: members.id, orgId: members.orgId, name: members.name, email, orgName: orgs.name, role: members.role })
       .from(members)
       .innerJoin(orgs, eq(orgs.id, members.orgId))
-      .where(and(eq(members.clerkSubject, claims.sub), eq(members.status, "active"), eq(email, sql`lower(btrim(${primary.emailAddress}))`)));
+      .where(and(eq(members.clerkSubject, user.subject), eq(members.status, "active"), eq(email, sql`lower(btrim(${user.email}))`)));
     return member ? { status: 200, member } : { status: 403 };
-  } catch (error) {
-    return { status: isClerkAPIResponseError(error) && error.status === 404 ? 401 : 503 };
+  } catch {
+    return { status: 503 };
   }
 }

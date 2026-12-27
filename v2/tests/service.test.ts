@@ -71,7 +71,7 @@ async function stopService(proc: ChildProcess): Promise<void> {
 }
 
 function setup() {
-  const work = tempDir('daylens-v2-svc-')
+  const work = tempDir('dl-svc-')
   return { work, dataDir: path.join(work, 'data') }
 }
 

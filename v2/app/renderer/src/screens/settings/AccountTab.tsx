@@ -33,6 +33,7 @@ export function AccountTab({ work }: { work: NonNullable<ShellState['workAccount
       </Section>
       <Section title={firmSees(member.orgName)}>
         <List items={FIRM_SEES} />
+        <Row label="Daylens support" detail="Can open your firm’s dashboard to help, and sees what your firm sees. Your firm’s log shows each visit." />
       </Section>
       <Section title={`What ${member.orgName} never sees`}>
         <List items={FIRM_NEVER_SEES} />
