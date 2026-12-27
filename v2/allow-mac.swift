@@ -28,6 +28,20 @@ func click(_ p: CGPoint) {
 }
 func press(_ e: AXUIElement) -> Bool { AXUIElementPerformAction(e, "AXPress" as CFString) == .success }
 
+func key(_ code: CGKeyCode, _ text: String? = nil) {
+  for down in [true, false] {
+    let ev = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: down)
+    if let text { let u = Array(text.utf16); ev?.keyboardSetUnicodeString(stringLength: u.count, unicodeString: u) }
+    ev?.post(tap: .cghidEventTap)
+    Thread.sleep(forTimeInterval: 0.03)
+  }
+}
+// The runner's own password, set for this run, goes into the sheet that macOS shows before a change to the list.
+if mode == "password" {
+  for c in ProcessInfo.processInfo.environment["ALLOW_PASSWORD"] ?? "" { key(0, String(c)) }
+  key(36)
+  exit(0)
+}
 if mode == "dump" {
   for id in ["com.apple.systempreferences", "com.apple.SecurityAgent", "com.apple.LocalAuthentication.UIAgent", "com.apple.accessibility.universalAccessAuthWarn"] {
     for app in NSRunningApplication.runningApplications(withBundleIdentifier: id) {
@@ -43,10 +57,9 @@ guard let app = NSRunningApplication.runningApplications(withBundleIdentifier: "
 app.activate()
 Thread.sleep(forTimeInterval: 1)
 walk(AXUIElementCreateApplication(app.processIdentifier))
-guard let at = nodes.firstIndex(where: { $0.text.contains("Daylens") }) else { print("no Daylens in the list"); exit(21) }
+guard let at = nodes.firstIndex(where: { $0.text.contains("Daylens_Title") }) else { print("no Daylens in the list"); exit(21) }
 let isSwitch = { (n: Node) in n.role == "AXCheckBox" || n.role == "AXSwitch" }
-// Its own switch: the named one, or the first after its name and before the next name.
-let toggle = nodes.first { isSwitch($0) && $0.text.contains("Daylens") } ?? nodes[at...].prefix(8).first(where: isSwitch)
+let toggle = nodes.first { isSwitch($0) && $0.text.contains("Daylens_Toggle") }
 print("listed as: \(nodes[at].role) \(nodes[at].text)")
 if let toggle { print("its switch: \(toggle.text)") } else { print("no switch found") }
 switch mode {
@@ -59,7 +72,7 @@ case "remove":
   guard let p = center(nodes[at].e) else { exit(25) }
   click(p)
   Thread.sleep(forTimeInterval: 1)
-  guard let minus = nodes.first(where: { $0.role == "AXButton" && $0.text.range(of: "remove|delete|minus", options: [.regularExpression, .caseInsensitive]) != nil }) else { print("no − button found"); exit(26) }
+  guard let minus = nodes.first(where: { $0.role == "AXButton" && $0.text.range(of: "AXDescription=Remove") != nil }) else { print("no − button found"); exit(26) }
   print("− button: \(minus.text)")
   let ok = press(minus.e)
   print("− pressed: \(ok)")

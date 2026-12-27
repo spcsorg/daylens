@@ -1,4 +1,5 @@
 // Runs only on a GitHub runner, against the Daylens already installed in /Applications. Invented data only.
+import { randomBytes } from 'node:crypto'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
@@ -73,9 +74,28 @@ const signed = spawnSync('codesign', ['-dv', '--verbose=2', HELPER], { encoding:
 say(`signature: ${/^Authority=Developer ID Application/m.test(signed) ? 'Developer ID' : /adhoc/.test(signed) ? 'ad hoc' : 'other'}`)
 if (helpers().length) throw new Error('Daylens is already running')
 run('swiftc', 'allow-mac.swift', '-o', path.join(WORK, 'ax'))
+// macOS asks for an administrator's password before the list changes. This throwaway machine gets a new one to type.
+const me = os.userInfo().username
+const password = randomBytes(12).toString('hex')
+run('sudo', '-n', 'dscl', '.', '-passwd', `/Users/${me}`, password)
+run('dscl', '.', '-authonly', me, password)
+async function change(mode: 'remove' | 'switch', done: () => boolean): Promise<void> {
+  if (!ax(mode)) throw new Error(`System Settings: could not ${mode}`)
+  await sleep(3000)
+  screen(`password-${mode}`)
+  if (!done()) {
+    ax('password')
+    say('typed the password macOS asked for')
+  }
+  try {
+    await until(`${mode} took effect in macOS's record`, done, 20_000)
+  } finally {
+    ax('dump')
+  }
+}
 let trees = 0
 const ax = (mode: string) => {
-  const r = spawnSync(path.join(WORK, 'ax'), [mode], { encoding: 'utf8', timeout: 60_000 })
+  const r = spawnSync(path.join(WORK, 'ax'), [mode], { encoding: 'utf8', timeout: 60_000, env: { ...process.env, ALLOW_PASSWORD: password } })
   if (mode === 'dump') return Boolean(writeFileSync(path.join(OUT, `tree-${++trees}.txt`), r.stdout))
   if (r.stdout.trim()) say(`System Settings: ${r.stdout.trim().replaceAll('\n', ' | ')}`)
   return r.status === 0
@@ -97,23 +117,10 @@ await records('Harbour plan')
 await page.screenshot({ path: path.join(OUT, '1-recording.png') })
 
 // 2. Daylens removed from the list in System Settings, as a person does it; its switch if the − can't be reached.
-// Settings asks for an administrator's password first, which a runner has nobody to type.
-for (const right of ['system.preferences', 'system.preferences.security', 'system.preferences.accessibility']) spawnSync('sudo', ['-n', 'security', 'authorizationdb', 'write', right, 'allow'])
 run('open', 'x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility')
-await sleep(8000)
-ax('dump')
-screen('2-list')
-ax('remove')
-await sleep(3000)
-ax('dump')
+await until('Daylens is in the list in System Settings', () => ax('list'))
+await change('remove', () => entry() === 'none')
 screen('2-list-after')
-if (entry() === '2') {
-  ax('switch')
-  await sleep(3000)
-  screen('2-list-switched')
-}
-say(`entry after taking access away in System Settings: ${entry()}`)
-if (entry() === '2') throw new Error('System Settings did not take access away')
 await until('the red bar appears', () => bar.isVisible(), 120_000)
 await page.screenshot({ path: path.join(OUT, '2-red-bar.png') })
 spawnSync('killall', ['System Settings'])
@@ -129,18 +136,11 @@ await until('System Settings is open', () => spawnSync('pgrep', ['-x', 'System S
 await sleep(6000)
 await page.screenshot({ path: path.join(OUT, '3-after-allow.png') })
 screen('3-screen')
-ax('dump')
-ax('list')
+await until('Daylens is in the list again', () => ax('list'))
 
-// 4. Daylens turned on in the list: with its switch if macOS lets a script, else straight in macOS's own record.
-const pressed = ax('switch')
-await sleep(5000)
+// 4. Daylens turned on with its switch, as a person does it.
+await change('switch', () => entry() === '2')
 screen('4-screen')
-say(`switch pressed by the script: ${pressed}; entry now ${entry()}`)
-if (entry() !== '2') {
-  grant()
-  say('access given in macOS’s record, not with the switch')
-}
 await until('the bar goes away', async () => !(await bar.isVisible()) && !(await page.getByText('Turn on Daylens in the list.').isVisible()), 120_000)
 await records('Ferry list')
 if (!count('Harbour plan')) throw new Error('the earlier record is gone')

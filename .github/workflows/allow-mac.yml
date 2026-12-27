@@ -21,7 +21,7 @@ jobs:
           cache: npm
           cache-dependency-path: v2/package-lock.json
       - run: npm ci
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         id: app
         with:
           path: v2/app.tgz
@@ -32,6 +32,11 @@ jobs:
           npm run app:package -- --dir
           app=$(find build -maxdepth 3 -name Daylens.app -path '*mac*' | head -1)
           tar -czf app.tgz -C "$(dirname "$app")" Daylens.app
+      - if: steps.app.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: v2/app.tgz
+          key: allow-app-a7942d00
       - name: Install it, with nothing to set up
         run: |
           tar -xzf app.tgz -C /Applications
