@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { useCallback, useState, useTransition, type ReactNode } from "react";
 import type { Attendance, AttendanceLeave } from "@/lib/data/queries";
-import { dayOfMonth, hrs, initials, longDate, shortDate, weekdayShort } from "@/lib/format";
+import { dayOfMonth, hrs, longDate, shortDate, weekdayShort } from "@/lib/format";
+import { Avatar } from "../../ui/Avatar";
 import { Dialog, Field, ToastView, useToast, type Toast } from "../../ui/controls";
 import { Icon } from "../../ui/Icon";
 import { Header, Panel } from "../../ui/parts";
@@ -59,7 +60,7 @@ export function AttendanceScreen({ data, month, sub, controls, filters, today }:
                 ) : (
                   data.flags.map((f) => (
                     <Link key={f.memberId + f.date} className="app-row" href={dayLink(f.memberId, f.date)}>
-                      <span className="avatar">{initials(f.name)}</span>
+                      <Avatar id={f.memberId} name={f.name} />
                       <span className="app-row-text">
                         <span className="app-row-name">{f.name} · {longDate(f.date)}</span>
                         <span className="app-row-detail">
@@ -78,7 +79,7 @@ export function AttendanceScreen({ data, month, sub, controls, filters, today }:
                 ) : (
                   data.leave.map((l) => (
                     <button key={l.id} type="button" className="app-row" disabled={!l.editable} aria-label={`Edit ${first(l.name)}’s ${l.type.toLowerCase()}`} onClick={() => setOpen({ kind: "edit", leave: l })}>
-                      <span className="avatar">{initials(l.name)}</span>
+                      <Avatar id={l.memberId} name={l.name} />
                       <span className="app-row-text">
                         <span className="app-row-name">{l.name}</span>
                         <span className="app-row-detail">
@@ -112,7 +113,7 @@ export function AttendanceScreen({ data, month, sub, controls, filters, today }:
                     <tr key={p.memberId}>
                       <td className="att-sticky">
                         <div className="who">
-                          <span className="avatar">{initials(p.name)}</span>
+                          <Avatar id={p.memberId} name={p.name} />
                           <div>
                             <b>{p.name}</b>
                             <small>{p.title}</small>

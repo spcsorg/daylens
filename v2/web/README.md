@@ -122,6 +122,17 @@ npm run db:finish-setup -- --name "Larchmont Partners" --apply    # marks it as 
 
 The name must match exactly. It changes nothing else, and adds a line to the firm's audit log.
 
+## Add people's photos
+
+Photos come from the firm's own staff list, such as Odoo's `image_128`. Pipe them in as JSON, so they never sit in a file:
+
+```sh
+your-reader | npm run db:load-photos -- --name "Larchmont Partners"            # dry run: counts only
+your-reader | npm run db:load-photos -- --name "Larchmont Partners" --apply    # saves them
+```
+
+`your-reader` prints `[{"email": "...", "photo": "<JPEG in base64>"}]`. People match by work email, each photo is at most 100 KB, and anything that isn't a JPEG is left out, which covers the initials Odoo draws for people without a photo. A run replaces every photo the firm has. To remove them all, run `delete from photos where org_id = '<firm id>'`. The command prints counts, never names.
+
 ## Delete a firm
 
 When a firm asks for its data to be deleted:

@@ -1,7 +1,8 @@
 import Link from "next/link";
 import type { PersonRow } from "@/lib/data/queries";
-import { hrs, initials, pct } from "@/lib/format";
+import { hrs, pct } from "@/lib/format";
 import { PEOPLE_COLUMNS as COLUMNS, STATUS } from "@/lib/tables";
+import { Avatar } from "../../ui/Avatar";
 import { Share, TimesheetStatus } from "../../ui/parts";
 
 const dash = <span className="faint">—</span>;
@@ -37,7 +38,7 @@ export function PeopleTable({ rows, sort, dir, sortHref, personHref }: {
               <tr key={r.memberId}>
                 <td>
                   <div className="who">
-                    <span className="avatar">{initials(r.name)}</span>
+                    <Avatar id={r.memberId} name={r.name} />
                     <div>
                       <Link className="row-link" href={personHref(r.memberId)}>{r.name}</Link>
                       <small>{r.title}</small>
@@ -68,7 +69,7 @@ export function PeopleTable({ rows, sort, dir, sortHref, personHref }: {
         {rows.map((r) => (
           <li key={r.memberId}>
             <Link className="app-row" href={personHref(r.memberId)}>
-              <span className="avatar">{initials(r.name)}</span>
+              <Avatar id={r.memberId} name={r.name} />
               <span className="app-row-text">
                 <span className="app-row-name">{r.name}</span>
                 <span className="app-row-detail">{[...r.teams, r.timesheet && STATUS[r.timesheet]].filter(Boolean).join(" · ")}</span>

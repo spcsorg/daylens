@@ -25,6 +25,7 @@ export const AUDIT_ACTIONS: Record<string, string> = {
   "org.pruned": "Old data deleted",
   "org.totals_rebuilt": "Daily totals rebuilt",
   "org.leave_synced": "Leave brought in from Odoo",
+  "org.photos_loaded": "Photos added",
   "support.opened": "Opened the firm",
   "support.changes_on": "Turned on making changes",
   "support.left": "Left the firm",

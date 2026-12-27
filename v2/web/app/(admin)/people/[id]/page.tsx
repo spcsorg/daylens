@@ -204,7 +204,7 @@ export default async function PersonPage({ params, searchParams }: { params: Pro
   const when = { day: p.current ? "today" : `on ${p.label}`, week: p.current ? "this week" : `in the week of ${p.label}`, month: p.current ? "this month" : `in ${p.label}` }[kind];
   return (
     <>
-      <Header title={data.member.name} sub={`${data.member.title} · ${data.member.teams.join(", ")}`} back="/people" avatar={data.member.name} className="person-head">
+      <Header title={data.member.name} sub={`${data.member.title} · ${data.member.teams.join(", ")}`} back="/people" avatar={data.member} className="person-head">
         <div className="person-range">
           <Segmented options={(["day", "week", "month"] as const).map((k) => ({ label: k[0]!.toUpperCase() + k.slice(1), href: link({ range: k }), current: kind === k }))} />
           <Steps earlier={link({ date: p.earlier })} later={p.later && link({ date: p.later })} label={p.label} />

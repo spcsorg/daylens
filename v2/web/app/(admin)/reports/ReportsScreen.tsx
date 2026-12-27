@@ -3,8 +3,9 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import type { AttributionShares, Reports } from "@/lib/data/reports";
-import { hoursText, hrs, initials, roundHours } from "@/lib/format";
+import { hoursText, hrs, roundHours } from "@/lib/format";
 import { webEvent } from "@/lib/productEvents";
+import { Avatar } from "../../ui/Avatar";
 import { Icon } from "../../ui/Icon";
 import { AskButton, Header } from "../../ui/parts";
 import { columns, orderedPeople, percentages, type Sort } from "./order";
@@ -51,7 +52,7 @@ function Attribution({ data }: { data: Reports["attribution"] }) {
               const shares = split(p);
               return (
                 <tr key={p.id}>
-                  <td><span className="report-person"><span className="avatar" aria-hidden="true">{initials(p.name)}</span>{p.name}</span><small>{hrs(worked(p))}</small></td>
+                  <td><span className="report-person"><Avatar id={p.id} name={p.name} aria-hidden="true" />{p.name}</span><small>{hrs(worked(p))}</small></td>
                   <td>{hrs(worked(p))}</td>
                   {SHARES.map(([key], i) => <td key={key}>{hrs(p[key])}<span>{shares[i]}%</span></td>)}
                 </tr>
@@ -81,7 +82,7 @@ function People({ data, last, sort, dir, onSort }: { data: Reports; last: string
             const delta = p.seconds - p.previousSeconds;
             return (
               <tr key={p.id}>
-                <td><span className="report-person"><span className="avatar" aria-hidden="true">{initials(p.name)}</span>{p.name}</span><small>{p.team}</small></td>
+                <td><span className="report-person"><Avatar id={p.id} name={p.name} aria-hidden="true" />{p.name}</span><small>{p.team}</small></td>
                 <td>{p.team || "No team"}</td><td>{hrs(p.seconds)}</td><td>{share(billable(p))}</td>
                 <td title={`${last} ${hrs(p.previousSeconds)}`}>{roundHours(Math.abs(delta)) === 0 ? "" : delta > 0 ? "↑ " : "↓ "}{hrs(Math.abs(delta))}</td>
               </tr>

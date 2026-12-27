@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { Started } from "@/lib/data/started";
 import { initials } from "@/lib/format";
+import { Avatar } from "../../ui/Avatar";
 import { CopyButton } from "../../ui/CopyButton";
 import { Icon } from "../../ui/Icon";
 
@@ -77,7 +78,7 @@ export function FirstDays({ start, link, firm }: { start: Started; link: string;
     <>
       <div className="lead"><p>{begun.length} of {total} people {begun.length === 1 ? "has" : "have"} started.</p></div>
       <NotStarted left={left} link={link} />
-      <div className="first-begun">Started {begun.slice(0, 24).map((p) => <span key={p.id} className="avatar" title={p.name}>{initials(p.name)}</span>)}{begun.length > 24 && <span className="avatar more">+{begun.length - 24}</span>}</div>
+      <div className="first-begun">Started {begun.slice(0, 24).map((p) => <Avatar key={p.id} id={p.id} name={p.name} title={p.name} />)}{begun.length > 24 && <span className="avatar more">+{begun.length - 24}</span>}</div>
     </>
   );
 }

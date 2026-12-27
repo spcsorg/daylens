@@ -6,9 +6,10 @@ import { useState, useTransition } from "react";
 import type { OdooResult } from "@/lib/data";
 import type { Me, QueueRow, TimesheetQueue, TimesheetReview } from "@/lib/data/queries";
 import { addDays, localDate } from "@/lib/domain/time";
-import { clock, dayOfMonth, hrs, initials, monthName, shortDate, weekdayName, weekdayShort } from "@/lib/format";
+import { clock, dayOfMonth, hrs, monthName, shortDate, weekdayName, weekdayShort } from "@/lib/format";
 import type { Period } from "@/lib/period";
 import { inTab, timesheetFlags, type Tab } from "@/lib/tables";
+import { Avatar } from "../../ui/Avatar";
 import { Dialog, Field, ToastView, useToast, type Toast } from "../../ui/controls";
 import { ExportButtons } from "../../ui/ExportButtons";
 import { Icon } from "../../ui/Icon";
@@ -106,7 +107,7 @@ export function TimesheetsScreen({ queue, review, problem, tab, week, timeZone, 
               const active = !!sheet && sheet.id === review?.id;
               const waiting = r.status === "submitted";
               const content = <>
-                <span className="avatar" aria-hidden="true">{initials(r.name)}</span>
+                <Avatar id={r.memberId} name={r.name} aria-hidden="true" />
                 <span className="grow">
                   <b>{r.name}</b>
                   <small>

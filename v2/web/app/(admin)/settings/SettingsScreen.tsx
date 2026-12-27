@@ -3,7 +3,7 @@
 import { useCallback, useState, useTransition } from "react";
 import type { Settings, SettingsMember } from "@/lib/data/queries";
 import { roleLabel } from "@/lib/domain/model";
-import { initials } from "@/lib/format";
+import { Avatar } from "../../ui/Avatar";
 import { Dialog, Field, ToastView, useToast, type Toast } from "../../ui/controls";
 import { Icon } from "../../ui/Icon";
 import { accessLine } from "./AccessTab";
@@ -297,7 +297,7 @@ export function MembersTab({ data }: { data: Settings }) {
             <tr key={m.id}>
               <td>
                 <div className="who">
-                  <span className="avatar">{initials(m.name)}</span>
+                  <Avatar id={m.id} name={m.name} />
                   <div>
                     <b>{m.name}</b>
                     <small>{m.email}</small>
