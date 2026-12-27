@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, useTransition, type ReactNode } from "react";
 import type { MyWeek, WeekLine } from "@/lib/data/my-week";
 import { addDays, isoWeekday } from "@/lib/domain/time";
-import { dayRange, dueAt, hrs, longDate } from "@/lib/format";
+import { dayRange, hrs, longDate } from "@/lib/format";
 import { Icon } from "../ui/Icon";
 import { Header, Steps } from "../ui/parts";
 import { saveWeek } from "./actions";
@@ -87,7 +87,6 @@ export function WeekEditor({ week, current, summary }: { week: MyWeek; current: 
           event.preventDefault();
           if (editable && !busy) save((event.nativeEvent as SubmitEvent).submitter?.getAttribute("name") === "submitWeek");
         }}>
-          {editable && (week.late || !blank) && <p className={week.late ? "week-sub week-late" : "week-sub"}>{week.late ? "Late: it was due" : "Due"} {dueAt(week.due, week.timeZone)}</p>}
           {week.reviewNote && <p className="week-note"><b>{status === "rejected" ? "Sent back for changes" : "Reopened for review"}</b>{week.reviewNote}</p>}
           {editable && unused && <p className="week-sub">No projects are assigned to you this week.</p>}
           {error && <p role="alert" className="notice problem">{error}</p>}

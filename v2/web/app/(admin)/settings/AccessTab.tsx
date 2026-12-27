@@ -3,7 +3,7 @@
 import { useCallback, useState, useTransition } from "react";
 import type { Settings, SettingsMember } from "@/lib/data/queries";
 import type { AccessLevel } from "@/lib/domain/model";
-import { initials } from "@/lib/format";
+import { Avatar } from "../../ui/Avatar";
 import { Dialog, Field, Toggle, ToastView, useToast } from "../../ui/controls";
 import { saveAccess, type Result } from "./actions";
 
@@ -43,7 +43,7 @@ export function AccessTab({ data }: { data: Settings }) {
         <div className="settings-card">
           {given.map((m) => (
             <div className="settings-row" key={m.id}>
-              <span className="avatar">{initials(m.name)}</span>
+              <Avatar id={m.id} name={m.name} />
               <div className="settings-row-text">
                 <span className="settings-row-label">{m.name}</span>
                 <span className="settings-row-detail">{accessLine(m, data.teams)}</span>

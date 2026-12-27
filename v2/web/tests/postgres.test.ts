@@ -4,7 +4,7 @@ import { AccessError } from "@/lib/data/access";
 import { getMe, getPeople, getPerson } from "@/lib/data";
 import { rollupsFor } from "@/lib/domain/rollup";
 import { asAdmin } from "@/lib/db/client";
-import { NOW, seededDatabase } from "./db";
+import { seededDatabase } from "./db";
 
 let env: Awaited<ReturnType<typeof seededDatabase>>;
 const id = (name: string) => env.tables.members.find((m) => m.name === name)!.id;
@@ -22,9 +22,9 @@ afterAll(async () => {
 describe("tenant isolation in Postgres", () => {
   it("blocks an Accounting and Tax admin from an Advisory member through the data-access module", async () => {
     const diane = { memberId: id("Diane Ingabire") };
-    await expect(getPerson(diane, { ...week, memberId: id("Tomás Herrera") }, NOW, env.db)).rejects.toThrow(AccessError);
-    expect((await getPerson(diane, { ...week, memberId: id("Grace Mukamana") }, NOW, env.db)).member.name).toBe("Grace Mukamana");
-    expect((await getPeople(diane, week, NOW, env.db)).length).toBe(26);
+    await expect(getPerson(diane, { ...week, memberId: id("Tomás Herrera") }, env.db)).rejects.toThrow(AccessError);
+    expect((await getPerson(diane, { ...week, memberId: id("Grace Mukamana") }, env.db)).member.name).toBe("Grace Mukamana");
+    expect((await getPeople(diane, week, env.db)).length).toBe(26);
   });
 
   it("hides the Advisory member's rows from that admin with row-level security, whatever the query", async () => {

@@ -29,9 +29,9 @@ describe("a person's day when the clocks change", () => {
   it("keeps the last hour of a 25-hour day and leaves the next day's first hour out of a 23-hour day", () => {
     const t = seedTables(NOW);
     const { owner, grace } = london(t);
-    expect(starts(person(t, owner, { from: "2027-10-31", to: "2027-10-31", memberId: grace }, NOW).entries)).toContain(LONG_DAY_LATE);
-    expect(starts(person(t, owner, { from: "2028-03-26", to: "2028-03-26", memberId: grace }, NOW).entries)).not.toContain(AFTER_SHORT_DAY);
-    expect(starts(person(t, owner, { from: "2028-03-27", to: "2028-03-27", memberId: grace }, NOW).entries)).toContain(AFTER_SHORT_DAY);
+    expect(starts(person(t, owner, { from: "2027-10-31", to: "2027-10-31", memberId: grace }).entries)).toContain(LONG_DAY_LATE);
+    expect(starts(person(t, owner, { from: "2028-03-26", to: "2028-03-26", memberId: grace }).entries)).not.toContain(AFTER_SHORT_DAY);
+    expect(starts(person(t, owner, { from: "2028-03-27", to: "2028-03-27", memberId: grace }).entries)).toContain(AFTER_SHORT_DAY);
   });
 });
 
@@ -70,7 +70,7 @@ describe("loading a person's day from the database when the clocks change", () =
   it("loads the last hour of a 25-hour day, and not the hour after a 23-hour day", async () => {
     const owner = { memberId: env.tables.members.find((m) => m.name === "Paul Mwangi")!.id };
     const grace = env.tables.members.find((m) => m.name === "Grace Mukamana")!.id;
-    expect(starts((await getPerson(owner, { from: "2027-10-31", to: "2027-10-31", memberId: grace }, NOW, env.db)).entries)).toContain(LONG_DAY_LATE);
-    expect(starts((await getPerson(owner, { from: "2028-03-26", to: "2028-03-26", memberId: grace }, NOW, env.db)).entries)).not.toContain(AFTER_SHORT_DAY);
+    expect(starts((await getPerson(owner, { from: "2027-10-31", to: "2027-10-31", memberId: grace }, env.db)).entries)).toContain(LONG_DAY_LATE);
+    expect(starts((await getPerson(owner, { from: "2028-03-26", to: "2028-03-26", memberId: grace }, env.db)).entries)).not.toContain(AFTER_SHORT_DAY);
   });
 });

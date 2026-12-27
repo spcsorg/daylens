@@ -4,8 +4,10 @@ import { currentSession } from "./auth";
 import { getMe, getReviewer } from "./data";
 import { AccessError } from "./data/access";
 import { getMyRole } from "./data/my-week";
+import { getPhotos } from "./data/photos";
 import { localDate } from "./domain/time";
 import { pages } from "./pages";
+import { serverFailure } from "./serverFailures";
 
 /** The signed-in member for this request, or a trip to the sign-in page. */
 export const requireSession = cache(async () => {
@@ -26,6 +28,12 @@ export const loadAdmin = cache(async () => {
 export const loadWeekAdmin = cache(() => loadAdmin().catch((e) => {
   if (e instanceof AccessError) return null;
   throw e;
+}));
+
+/** Who has a photo. A page is worth showing without them. */
+export const loadPhotos = cache(async () => getPhotos(await requireSession()).catch(() => {
+  serverFailure("NextRender");
+  return {};
 }));
 
 export const loadViewer = cache(async () => {

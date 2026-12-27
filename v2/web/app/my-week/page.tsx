@@ -4,8 +4,8 @@ import { validDate } from "@/lib/data/catalog";
 import { getMyWeek } from "@/lib/data/my-week";
 import { getMySummary, summaryRequest } from "@/lib/data/summaries";
 import { mondayOf } from "@/lib/domain/time";
-import { initials } from "@/lib/format";
 import { loadWeekAdmin, requireSession, today } from "@/lib/session";
+import { Avatar } from "../ui/Avatar";
 import { Summary } from "../ui/Summary";
 import { Exit } from "./Exit";
 import { WeekEditor } from "./WeekEditor";
@@ -37,7 +37,7 @@ export default async function MyWeekPage({ searchParams }: { searchParams: Promi
       <header className="week-account">
         <span className="rail-logo" aria-hidden="true" />
         <b className="grow">Daylens</b>
-        <span className="avatar">{initials(week.name)}</span>
+        <Avatar id={session.memberId} name={week.name} />
         <span className="week-name" title={week.orgName}>{week.name}</span>
         {week.role === "approver" && <Link className="btn quiet small" href="/timesheets">Approvals</Link>}
         <Exit className="btn quiet small" />

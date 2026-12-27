@@ -436,7 +436,6 @@ it("gives a firm that uses clients but no projects the same hours in My Firm, Pe
   }
   const monday = { from: range.from, to: range.from };
   expect((await getOverview(owner(), { ...monday, clientId: bakery })).totalSeconds).toBe(3.5 * hour);
-  expect((await getOverview(owner(), range)).coverage).toBe(firm.coverage);
 });
 
 it("follows a client's billable setting in My Firm, People, a person's week and Client summary as Reports does, without a new sync", async () => {
@@ -473,7 +472,7 @@ it("follows a client's billable setting in My Firm, People, a person's week and 
       billable: [firm.billableSeconds, report.current.billableSeconds, person.billableShare! * person.seconds, own.totals.billableSeconds].map(Math.round),
       byClient,
       still: {
-        seconds: [firm.totalSeconds, report.current.seconds, person.seconds, own.totals.seconds], coverage: [firm.coverage, person.coverage, own.totals.coverage],
+        seconds: [firm.totalSeconds, report.current.seconds, person.seconds, own.totals.seconds],
         idle: [person.idleSeconds, own.totals.idleSeconds], project: [firm.withProjectSeconds, own.totals.withProjectSeconds], clients: firm.byClient.map((c) => [c.id, c.seconds]),
       },
     };

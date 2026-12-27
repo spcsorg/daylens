@@ -41,11 +41,11 @@ The app syncs at startup, on wake, after changes and every 15 minutes. If you de
 
 On the dashboard, your firm's owners can see what is synced for everyone. They choose what each admin sees, for the whole firm or for chosen teams. With full access, they see:
 
-- your hours by day, week and month, by client and project, how much was billable, time inside and outside core hours, and idle time;
+- your hours by day, week and month, by client and project, how much was billable, and idle time;
 - your work blocks, with the details listed above;
 - your weekly timesheet, which you review and send, and whether it was approved or sent back, with any comment;
 - who is active now and on which project, your first and last activity of the day, and the apps you used most;
-- days you were away, which your firm records in Daylens or brings in from its Odoo without the reason you gave, and days with no activity. The type of leave shows only to owners and the people they choose to look after leave;
+- days you were away, which your firm records in Daylens or brings in from its Odoo without the reason you gave. The type of leave shows only to owners and the people they choose to look after leave;
 - an audit log of changes made in Daylens: who changed what, and when.
 
 An admin can instead be given totals only: a team's hours, billable share and clients for a finished week, never for fewer than four people and with no names. People who look after leave see who is away and when, without your hours unless they also have full access. A function lead can choose people from their own department for their team, and then sees them in full.

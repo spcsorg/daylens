@@ -1,6 +1,6 @@
 import { sql } from "drizzle-orm";
 import type { SetupStep } from "../domain/model";
-import { boolean, check, date, foreignKey, index, uniqueIndex, integer, jsonb, pgEnum, pgTable, primaryKey, real, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
+import { boolean, check, customType, date, foreignKey, index, uniqueIndex, integer, jsonb, pgEnum, pgTable, primaryKey, real, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
 import type { FirmAi } from "../domain/model";
 
 export const role = pgEnum("member_role", ["owner", "admin", "employee", "approver"]);
@@ -16,6 +16,7 @@ const id = () => uuid().primaryKey().defaultRandom();
 const orgId = () => uuid().notNull().references(() => orgs.id, { onDelete: "cascade" });
 const memberId = () => uuid().notNull().references(() => members.id, { onDelete: "cascade" });
 const at = () => timestamp({ withTimezone: true, mode: "date" });
+const bytea = customType<{ data: Buffer }>({ dataType: () => "bytea" });
 
 export const orgs = pgTable("orgs", {
   id: id(),
@@ -408,5 +409,15 @@ export const waitingClients = pgTable(
     uniqueIndex("waiting_clients_once").on(t.memberId, sql`lower(${t.name})`, sql`lower(${t.project})`),
     foreignKey({ columns: [t.orgId, t.memberId], foreignColumns: [members.orgId, members.id] }).onDelete("cascade"),
     check("waiting_clients_length", sql`char_length(${t.name}) between 1 and 120 and char_length(${t.project}) <= 120`),
+  ],
+);
+
+/** A person's photo from the firm's own records, small enough for a list. Only the server's own connection writes one. */
+export const photos = pgTable(
+  "photos",
+  { memberId: uuid().primaryKey(), orgId: orgId(), jpeg: bytea().notNull(), savedAt: at().notNull().default(sql`now()`) },
+  (t) => [
+    foreignKey({ columns: [t.orgId, t.memberId], foreignColumns: [members.orgId, members.id] }).onDelete("cascade"),
+    check("photos_small", sql`octet_length(${t.jpeg}) <= 100000`),
   ],
 );
