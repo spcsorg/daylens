@@ -60,7 +60,11 @@ jobs:
           fc-cache -f && fc-match Georgia && fc-match 'Segoe UI'
       - name: Take the pictures
         run: |
-          npx next dev -p 3100 > "$RUNNER_TEMP/dev.log" 2>&1 &
+          # The real build, with the invented firm's sign-in let through on this machine only.
+          sed -i 's/ && process.env.NODE_ENV !== "production"//' lib/web-config.ts
+          git diff --stat lib/web-config.ts
+          npm run build > "$RUNNER_TEMP/build.log" 2>&1 || { tail -40 "$RUNNER_TEMP/build.log"; exit 1; }
+          npx next start -p 3100 > "$RUNNER_TEMP/dev.log" 2>&1 &
           for i in $(seq 60); do curl -sf http://localhost:3100/sign-in > /dev/null && break; sleep 2; done
           node pictures.mjs || { tail -60 "$RUNNER_TEMP/dev.log"; exit 1; }
       - if: always()

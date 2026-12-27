@@ -116,6 +116,14 @@ for (const [view, options] of views) {
   });
   await attempt(`${view} access`, async () => {
     const { context, page, shot } = await open(view, options);
+    if (view === "light") {
+      await page.goto(`${URL}/setup/people`);
+      await page.getByLabel("Search people").fill("Hana Tesfaye");
+      await page.locator(".sheet-item summary").first().click();
+      await page.getByRole("button", { name: /^Role for Hana/ }).click();
+      await page.getByRole("menuitemradio", { name: /^Director/ }).click();
+      await page.waitForTimeout(1500);
+    }
     await page.goto(`${URL}/setup/access`);
     await shot("4-access");
     await page.locator(".access-level .pick:enabled").first().click();
