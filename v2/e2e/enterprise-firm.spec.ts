@@ -138,6 +138,34 @@ test('someone fills in their week, keeps it while they look elsewhere, and sends
   }
 })
 
+test('a slow save goes on while they look elsewhere, and what they change after it is kept', async () => {
+  const { d, service } = await start('employee')
+  try {
+    await place(d, 'My timesheet').click()
+    const tuesday = main(d).getByRole('region', { name: 'Tuesday 4 March' })
+    await tuesday.getByRole('spinbutton').fill('6.5')
+    await service.evaluate((s) => void (s.firmMs = 3000))
+    await main(d).getByRole('button', { name: 'Save', exact: true }).click()
+    await place(d, 'Today').click()
+    await place(d, 'My timesheet').click()
+    // Still on its way: nothing can be typed that the answer would then replace.
+    await expect(main(d).getByRole('button', { name: 'Send for approval' })).toBeDisabled()
+    await expect(main(d).getByRole('spinbutton')).toHaveCount(0)
+    await expect(tuesday.getByRole('spinbutton')).toHaveValue('6.5')
+    await expect(main(d).getByText('Not saved yet')).toHaveCount(0)
+    await service.evaluate((s) => void (s.firmMs = 0))
+    await tuesday.getByRole('spinbutton').fill('5')
+    await main(d).getByRole('button', { name: 'Save', exact: true }).click()
+    await expect(main(d).getByText('Not saved yet')).toHaveCount(0)
+    await expect(tuesday.getByRole('spinbutton')).toHaveValue('5')
+    const sent = await service.evaluate((s) => s.changes) as { body: { version: number; lines: { date: string; hours: number }[] } }[]
+    expect(sent.map(({ body }) => [body.version, body.lines.find((l) => l.date === '2031-03-04')!.hours])).toEqual([[0, 6.5], [1, 5]])
+    await done(d, service)
+  } finally {
+    await close(d)
+  }
+})
+
 test('a change the firm turns down says why and loses nothing, and a page taken away leaves the sidebar', async () => {
   const { d, service } = await start('admin')
   try {
