@@ -1,7 +1,7 @@
 // Runs only on a GitHub runner, against the Daylens already installed in /Applications. Invented data only.
 // Only Settings, its switch, its − button and Allow change access; macOS's own record is only read.
 import { randomBytes } from 'node:crypto'
-import { execFileSync, spawnSync } from 'node:child_process'
+import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -150,6 +150,11 @@ await until('the red bar appears', () => bar().isVisible())
 await allow('off', 'Ferry list')
 
 say('--- removed from the list with −, then Allow')
+// Each check by a new process may change macOS's record, which posts the notice that starts a check. It must settle.
+let notices = 0
+const listening = spawn('notifyutil', ['-w', 'com.apple.tcc.access.changed'], { stdio: ['ignore', 'pipe', 'ignore'] })
+listening.stdout.on('data', (d: Buffer) => (notices += d.toString().split('\n').filter(Boolean).length))
+const untitled = () => Number(run('sqlite3', '-readonly', DB, "SELECT count(*) FROM observations WHERE source!='v1_history' AND app_id='com.apple.TextEdit' AND title IS NULL"))
 await list()
 await change('remove', () => entry() !== '2')
 screen('removed-list')
@@ -157,12 +162,18 @@ await until('the red bar appears while Daylens stays open', () => bar().isVisibl
 say(`entry once Daylens has noticed: ${entry()}`)
 await sleep(5000)
 say(`entry 5 s later: ${entry()}`)
+say(`privacy notices from the removal until now: ${notices}`)
+const settled = notices
+const without = untitled()
 if (await seen('"Lantern note" is recorded with its title', async () => (await sleep(0), count('Lantern note') > 0), 1)) throw new Error('left over')
 writeFileSync(path.join(WORK, 'Lantern note.txt'), 'An invented note.\n')
 run('open', '-a', 'TextEdit', path.join(WORK, 'Lantern note.txt'))
 await sleep(20_000)
 if (count('Lantern note')) throw new Error('a title was recorded after the removal')
 say('ok: no title is recorded after the removal')
+say(`TextEdit records without a title: ${without}, then ${untitled()}`)
+say(`privacy notices in the next 20 s: ${notices - settled}`)
+listening.kill()
 await allow('removed', 'Tide table')
 
 if (!count('Harbour plan') || !count('Ferry list')) throw new Error('an earlier record is gone')
