@@ -1,5 +1,5 @@
 import { and, eq, sql } from "drizzle-orm";
-import { appDb, asAdmin, type Db, type Tx } from "../db/client";
+import { appDb, type Db, type Tx } from "../db/client";
 import * as s from "../db/schema";
 import type { AccessLevel, FirmAi, Member, Org, Role, Tables } from "../domain/model";
 import { validZone } from "../domain/time";
@@ -83,12 +83,14 @@ export function updatePolicy(session: Session, input: Policy & { retention?: Par
 
 const AI = { claude: "Claude", codex: "Codex" };
 
-/** The AI this person's firm chose for Chat. Null until an owner picks one. */
-export function getFirmAi(session: Session, db: Db = appDb()): Promise<FirmAi | null> {
-  return asAdmin(db, session.memberId, async (tx) => {
-    const [org] = await tx.select({ policy: s.orgs.policy }).from(s.orgs);
-    return org?.policy.ai ?? null;
-  });
+/**
+ * The AI this person's firm chose for Chat. Null until an owner picks one. Postgres shows an employee no row of orgs, so this asks
+ * outside daylens_app, for the member's own firm only.
+ */
+export async function getFirmAi(session: Session, db: Db = appDb()): Promise<FirmAi | null> {
+  const [org] = await db.select({ policy: s.orgs.policy }).from(s.members).innerJoin(s.orgs, eq(s.orgs.id, s.members.orgId))
+    .where(and(eq(s.members.id, session.memberId), eq(s.members.status, "active")));
+  return org?.policy.ai ?? null;
 }
 
 /** Picks the AI for the whole firm, or none. Each person still signs in to their own account on their own computer. */
