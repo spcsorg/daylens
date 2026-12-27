@@ -98,3 +98,24 @@ it("logs who made a client private or opened it up", async () => {
   const { rows } = await env.pool.query("select detail from audit_log where action = 'client.updated' and target = $1 order by at", [`client:${lakeside()}`]);
   expect(rows.map((r) => r.detail)).toEqual(["private on", "private off", null]);
 });
+
+it("keeps an admin of one team to that team's list", async () => {
+  await setAccess(as(owner), id(director), { ...none, teams: { [team("Audit")]: "everything" }, add: true }, env.db);
+  const input = { name: "Quarry Lane Dental", code: "QLD", billable: true, aliases: [], domains: [], emailDomains: [] };
+  const client = await createClient(as(owner), { ...input, teamIds: [team("Audit"), team("Tax")] }, env.db);
+  const move = (...names: string[]) => updateClient(as(director), client, { teamIds: names.map(team) }, env.db);
+  const teams = async () => (await getCatalog(as(owner), WEEK, env.db)).clients.find((c) => c.id === client)!.teamIds.sort();
+
+  expect((await getCatalog(as(director), WEEK, env.db)).teams.map((t) => t.name)).toEqual(["Audit"]);
+  await move();
+  expect(await teams()).toEqual([team("Tax")]);
+  await move("Audit", "Tax");
+  expect(await teams()).toEqual([team("Audit"), team("Tax")].sort());
+  await expect(move("Audit", "Tax", "Advisory")).rejects.toThrow("Pick from the teams you run.");
+  await expect(createClient(as(director), { ...input, name: "Ridgeway Farms", code: "RID", teamIds: [team("Tax")] }, env.db)).rejects.toThrow("Pick from the teams you run.");
+
+  const org = env.tables.orgs[0]!.id;
+  expect(await refused(raw(director, sql`insert into client_teams (org_id, client_id, team_id) values (${org}, ${client}, ${team("Advisory")})`))).toMatch(/row-level security/);
+  await raw(director, sql`delete from client_teams where client_id = ${client}`);
+  expect(await teams()).toEqual([team("Tax")]);
+});

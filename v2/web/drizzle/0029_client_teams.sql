@@ -47,6 +47,6 @@ GRANT SELECT, INSERT, DELETE ON client_teams TO daylens_app;
 CREATE POLICY own_org ON client_teams FOR SELECT TO daylens_app USING (org_id = app_org_id() AND client_id IN (SELECT id FROM clients));
 --> statement-breakpoint
 CREATE POLICY own_org_insert ON client_teams FOR INSERT TO daylens_app
-  WITH CHECK (org_id = app_org_id() AND app_can('add') AND EXISTS (SELECT 1 FROM teams t WHERE t.id = team_id AND t.org_id = app_org_id() AND t.lead_id IS NULL));
+  WITH CHECK (org_id = app_org_id() AND app_can('add') AND app_runs(org_id, team_id) AND EXISTS (SELECT 1 FROM teams t WHERE t.id = team_id AND t.org_id = app_org_id() AND t.lead_id IS NULL));
 --> statement-breakpoint
-CREATE POLICY own_org_delete ON client_teams FOR DELETE TO daylens_app USING (org_id = app_org_id() AND app_can('add'));
+CREATE POLICY own_org_delete ON client_teams FOR DELETE TO daylens_app USING (org_id = app_org_id() AND app_can('add') AND app_runs(org_id, team_id));

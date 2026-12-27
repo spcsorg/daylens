@@ -133,10 +133,10 @@ export function ClientsScreen({ data, selected, waiting = 0 }: { data: Catalog; 
   const needle = q.trim().toLowerCase();
   const found = (c: CatalogClient) => !needle || matches(needle, c.name, c.code, ...c.projects.flatMap((p) => [p.name, p.code]));
   const shown = active.filter(found).sort((a, b) => a.name.localeCompare(b.name));
-  const listed = new Set(data.teams.map((t) => t.id));
+  const listed = new Set(data.teamLists.map((t) => t.id));
   const teamless = shown.filter((c) => !c.teamIds.some((id) => listed.has(id)));
   const groups = [
-    ...data.teams.map((t) => ({ id: t.id, name: t.name, clients: shown.filter((c) => c.teamIds.includes(t.id)) })),
+    ...data.teamLists.map((t) => ({ id: t.id, name: t.name, clients: shown.filter((c) => c.teamIds.includes(t.id)) })),
     { id: "", name: teamless.length < shown.length ? "No team" : "", clients: teamless },
   ].filter((g) => g.clients.length);
   const past = data.clients.filter((c) => (c.archived || c.projects.some((p) => p.archived)) && found(c));
