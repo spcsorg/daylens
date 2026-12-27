@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { saveOdoo, setAccess, setMemberActive, updateMember, updatePolicy, ValidationError } from "@/lib/data";
+import { saveOdoo, setAccess, setLeaveSync, syncLeaveNow, setMemberActive, updateMember, updatePolicy, ValidationError } from "@/lib/data";
 import { AccessError, type Session } from "@/lib/data/access";
 import type { Fields } from "@/lib/data/catalog";
 import { disconnectClaude } from "@/lib/data/claude";
@@ -67,6 +67,14 @@ export async function saveAccess(id: string, input: { firm?: unknown; teams?: un
 
 export async function setActive(id: string, active: boolean) {
   return run(active ? "reactivate them" : "deactivate them", (s) => setMemberActive(s, str(id), active === true));
+}
+
+export async function switchLeaveSync(on: boolean) {
+  return run("bring in leave from Odoo", (s) => setLeaveSync(s, on === true));
+}
+
+export async function bringInLeave() {
+  return run("bring in leave from Odoo", (s) => syncLeaveNow(s));
 }
 
 export async function saveOdooConnection(input: { url?: unknown; database?: unknown; login?: unknown; apiKey?: unknown }) {

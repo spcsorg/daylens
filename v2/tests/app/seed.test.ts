@@ -3,20 +3,19 @@ process.env.TZ = 'Etc/GMT+5'
 
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync } from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
 import Database from 'better-sqlite3'
 import { pricing } from '../../app/tools/worlds.ts'
 import { DB_FILE } from '../../capture/store.ts'
+import { tempDir } from '../support/tmp.ts'
 
 const HOUR = 3_600_000
 // A Wednesday at 4:30 PM: today has its morning, lunch and part of the afternoon.
 const NOW = new Date(2026, 6, 15, 16, 30)
 
 test('the pricing world seeds whole written days, history-only hours included', () => {
-  const dir = path.join(mkdtempSync(path.join(os.tmpdir(), 'daylens-seed-')), 'data')
+  const dir = path.join(tempDir('daylens-seed-'), 'data')
   execFileSync(process.execPath, [path.join(import.meta.dirname, '../../app/tools/seed.ts'), '--data-dir', dir, '--now', NOW.toISOString()], { env: process.env, stdio: 'ignore' })
   const db = new Database(path.join(dir, DB_FILE), { readonly: true })
   const starts = Array.from({ length: 24 }, (_, i) => new Date(NOW.getFullYear(), NOW.getMonth(), NOW.getDate() - 23 + i))
@@ -40,7 +39,7 @@ test('the pricing world seeds whole written days, history-only hours included', 
 })
 
 test('seeded before the day starts, today has no run yet, only what the browser history holds', () => {
-  const dir = path.join(mkdtempSync(path.join(os.tmpdir(), 'daylens-seed-')), 'data')
+  const dir = path.join(tempDir('daylens-seed-'), 'data')
   const now = new Date(2026, 6, 15, 8, 40)
   execFileSync(process.execPath, [path.join(import.meta.dirname, '../../app/tools/seed.ts'), '--data-dir', dir, '--now', now.toISOString()], { env: process.env, stdio: 'ignore' })
   const db = new Database(path.join(dir, DB_FILE), { readonly: true })

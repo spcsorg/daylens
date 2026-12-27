@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict'
-import { existsSync, mkdtempSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { existsSync } from 'node:fs'
 import path from 'node:path'
 import { test } from 'node:test'
 import { createWorkEmail, WorkEmailError } from '../../app/main/workEmail.ts'
 import { keyStore, type KeyStore } from '../../retrieval/apiKey.ts'
 import type { WorkMember } from '../../app/shared/onboarding.ts'
+import { tempDir } from '../support/tmp.ts'
 
 const publishableKey = 'pk_test_' + Buffer.from('clerk.example.com$').toString('base64url')
 const server = 'https://work.example.com'
@@ -268,7 +268,7 @@ test('a session that cannot be saved securely says so instead of refusing the wo
     decryptString: (encrypted: Buffer) => encrypted.toString(),
     decryptStringAsync: async (encrypted: Buffer) => ({ result: encrypted.toString() }),
   })
-  const file = path.join(mkdtempSync(path.join(tmpdir(), 'daylens-work-')), 'work-session')
+  const file = path.join(tempDir('daylens-work-'), 'work-session')
   const failing: KeyStore = { load: () => null, save: () => { throw new Error('Keychain locked') }, clear() {} }
   for (const vault of [keyStore(file, cipher('basic_text'), 'linux'), failing]) {
     const { client, replies } = fixture(vault)
@@ -289,7 +289,7 @@ test('a saved session that secure storage cannot read right now is kept, and say
     decryptString: (encrypted: Buffer) => encrypted.toString(),
     decryptStringAsync: async (encrypted: Buffer) => ({ result: encrypted.toString() }),
   }
-  const file = path.join(mkdtempSync(path.join(tmpdir(), 'daylens-work-')), 'work-session')
+  const file = path.join(tempDir('daylens-work-'), 'work-session')
   const vault = keyStore(file, cipher, 'linux')
   const { client, replies } = fixture(vault)
   const auth = client()

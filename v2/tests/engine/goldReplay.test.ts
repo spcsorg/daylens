@@ -52,7 +52,7 @@ test('replayed idle starts at the last app switch when V1 recorded one after the
     { at: '08:40', type: 'idle_ended' },
     { at: '08:59', type: 'app_activated', app: 'Editor' },
   ])
-  const r = await replayGoldDay({ goldDir: dir, date: '2030-03-05', tz: 'Africa/Johannesburg', utcOffsetMin: 120, hours: [8], extensionBrowsers: [], packet: { staleTitleMs: 3_600_000, nearbyHours: 1, openThreadMs: 10_800_000 } })
+  const r = await replayGoldDay({ goldDir: dir, dataDir: tempDir('daylens-gold-'), date: '2030-03-05', tz: 'Africa/Johannesburg', utcOffsetMin: 120, hours: [8], extensionBrowsers: [], packet: { staleTitleMs: 3_600_000, nearbyHours: 1, openThreadMs: 10_800_000 } })
   r.close()
   const away = r.packets.get(8)!.packet.away.filter((w) => w.why === 'idle').map((w) => [w.from, w.to])
   assert.deepEqual(away, [
@@ -67,7 +67,7 @@ test('a capture run the day never stops covers the time up to its last event', a
     { at: '10:20', type: 'app_activated', app: 'Terminal' },
     { at: '10:58', type: 'app_activated', app: 'Editor' },
   ])
-  const r = await replayGoldDay({ goldDir: dir, date: '2030-03-05', tz: 'Africa/Johannesburg', utcOffsetMin: 120, hours: [10], extensionBrowsers: [], packet: { staleTitleMs: 3_600_000, nearbyHours: 1, openThreadMs: 10_800_000 } })
+  const r = await replayGoldDay({ goldDir: dir, dataDir: tempDir('daylens-gold-'), date: '2030-03-05', tz: 'Africa/Johannesburg', utcOffsetMin: 120, hours: [10], extensionBrowsers: [], packet: { staleTitleMs: 3_600_000, nearbyHours: 1, openThreadMs: 10_800_000 } })
   r.close()
   const p = r.packets.get(10)!.packet
   assert.deepEqual(p.unknown.map((g) => [g.from, g.to]), [['10:58', '11:00']])
@@ -81,7 +81,7 @@ test('an app switch V1 logged before reading its title moves the time to that ap
     { at: '10:59', type: 'app_activated', app: 'Terminal' },
     { at: '11:05', type: 'capture_stopped' },
   ])
-  const r = await replayGoldDay({ goldDir: dir, date: '2030-03-05', tz: 'Africa/Johannesburg', utcOffsetMin: 120, hours: [10], extensionBrowsers: [], packet: { staleTitleMs: 3_600_000, nearbyHours: 1, openThreadMs: 10_800_000 } })
+  const r = await replayGoldDay({ goldDir: dir, dataDir: tempDir('daylens-gold-'), date: '2030-03-05', tz: 'Africa/Johannesburg', utcOffsetMin: 120, hours: [10], extensionBrowsers: [], packet: { staleTitleMs: 3_600_000, nearbyHours: 1, openThreadMs: 10_800_000 } })
   r.close()
   const w = r.packets.get(10)!.packet.windows
   assert.deepEqual(w.map((x) => [x.app, x.from, x.min]).sort(), [['Editor', '10:10', 49], ['Terminal', '10:00', 11]])

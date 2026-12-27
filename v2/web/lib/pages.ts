@@ -1,12 +1,12 @@
 import type { Me } from "./data/queries";
 
 /** The dashboard pages someone's access opens, for the sidebar and each page's own check. The data module refuses the rest again. */
-export function pages(me: Pick<Me, "can" | "sees" | "leads">): string[] {
+export function pages(me: Pick<Me, "can" | "sees" | "leads"> & { support?: boolean }): string[] {
   const { people, totals } = me.sees;
   return Object.entries({
     "/overview": people,
     "/totals": totals,
-    "/my-week": true,
+    "/my-week": !me.support,
     "/attendance": people || me.can.leave,
     "/people": people,
     "/directory": people,

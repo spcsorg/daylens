@@ -68,6 +68,8 @@ The Enterprise app keeps a separate record and upload queue for each organisatio
 
 If you edit an hour’s title or summary, only the fields you change go with its work blocks. Older edits that saved both fields without recording which changed stay local. Without an edited title, the app uses a general label such as “Meeting”. Work sync leaves captured window and page titles, addresses, browsing history, file paths, screenshots, audio and unedited AI text on the computer. The separate AI requests above have their own rules.
 
+Daylens support can open a firm's dashboard to help and then sees what the firm's owner sees. Each visit needs a reason, lasts up to an hour, is only for looking unless support turns on changes, and goes in the firm's audit log with every change made. Support's list of firms shows counts only.
+
 The queue keeps each pending change until the server confirms its revision. Deleting work or shortening retention updates the organisation’s copy only after a successful sync. For a removed block, the app sends its ID, revision, times and type with a deletion flag. The server clears the times and content, recalculates daily totals and keeps a deletion marker so an old upload cannot restore it. Signing out stops uploads and leaves the local queue in place.
 
 ### Crash reports and usage in personal Daylens
