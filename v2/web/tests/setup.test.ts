@@ -25,7 +25,7 @@ const team = (name: string) => env.tables.teams.find((t) => t.name === name)!.id
 const [owner, approver, staff] = ["Paul Mwangi", "Patrick Mugisha", "Hana Tesfaye"];
 const read = () => getSetup(as(owner), env.db);
 const person = async (name: string) => (await read()).people.find((p) => p.name === name)!;
-const text = <P,>(component: FunctionComponent<P>, props: P) => renderToStaticMarkup(createElement(component as FunctionComponent<object>, props as object)).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+const text = <P,>(component: FunctionComponent<P>, props: P) => renderToStaticMarkup(createElement(component as FunctionComponent<object>, props as object)).replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/\s+/g, " ");
 const newClient = { billable: true, aliases: [], domains: [], emailDomains: [] };
 
 beforeAll(async () => {
