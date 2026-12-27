@@ -110,6 +110,13 @@ h1, h2, h3, p { margin: 0; }
 .title { font: var(--ent-display); letter-spacing: -0.025em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 0 40px var(--space-48); }
 .subhead { font: var(--ent-body); color: var(--ent-muted); white-space: nowrap; }
+.person-range { display: contents; }
+@media (min-width: 761px) {
+  .person-head { flex-wrap: wrap; row-gap: var(--space-12); }
+  .person-head .header-text { flex: 1 0 auto; max-width: calc(100% - 110px); }
+  .person-head .header-text > * { white-space: normal; overflow-wrap: anywhere; }
+  .person-range { display: flex; align-items: center; gap: var(--space-16); }
+}
 
 /* Controls (ui/ui.css): hover eases in at 80 ms and out at 120 ms, presses scale to 98%. */
 .btn, .nav, .admin, .icon-btn, .filter, .segmented a, .menu-item, .app-row, .chip-x button {
