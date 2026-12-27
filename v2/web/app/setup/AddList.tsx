@@ -57,7 +57,7 @@ export function AddList({ boxes, texts, teams, onType, onFile }: { boxes: Box[];
       {refused && <p className="setup-refused" role="alert">{refused}</p>}
       {boxes.map((b) => (
         <label key={b.id} className="setup-box">
-          {b.label}
+          <span className={boxes.length === 1 ? "sr-only" : undefined}>{b.label}</span>
           <textarea className="field" rows={boxes.length === 1 ? 9 : 4} placeholder={b.example} value={texts[b.id] ?? ""} onChange={(e) => onType(b.id, e.target.value)} />
         </label>
       ))}
