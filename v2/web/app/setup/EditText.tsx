@@ -1,0 +1,29 @@
+"use client";
+
+import { useState } from "react";
+
+/** Text that's edited where it's read. Enter or leaving it saves, Escape puts it back, and words Daylens refused stay for fixing. */
+export function EditText({ value, label, className, autoFocus, onSave, onLeave }: { value: string; label: string; className?: string; autoFocus?: boolean; onSave: (next: string) => Promise<boolean>; onLeave?: () => void }) {
+  const [refused, setRefused] = useState(false);
+  return (
+    <input
+      key={value}
+      className={className ? `edit-text ${className}` : "edit-text"}
+      aria-label={label}
+      aria-invalid={refused}
+      autoFocus={autoFocus}
+      defaultValue={value}
+      size={Math.max(value.length, 4)}
+      maxLength={120}
+      onKeyDown={(e) => {
+        if (e.key === "Escape") e.currentTarget.value = value;
+        if (e.key === "Escape" || e.key === "Enter") e.currentTarget.blur();
+      }}
+      onBlur={async (e) => {
+        const next = e.currentTarget.value.trim();
+        if (next === value && !refused) return onLeave?.();
+        setRefused(!(await onSave(next)));
+      }}
+    />
+  );
+}

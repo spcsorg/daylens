@@ -22,6 +22,9 @@ function getServerWideStageSnapshot() {
   return false;
 }
 
+/** Whether there's room for the sky beside the words. */
+export const useWideStage = () => useSyncExternalStore(subscribeWideStage, getWideStageSnapshot, getServerWideStageSnapshot);
+
 // Preview phase 0 is empty on desktop; pair dawn sky with the day card on email, then advance both on code.
 export function signInPhases(step: SignInStep): { sky: number; preview: number } {
   return step === "code" ? { sky: 1, preview: 2 } : { sky: 0, preview: 1 };
@@ -29,7 +32,7 @@ export function signInPhases(step: SignInStep): { sky: number; preview: number }
 
 export function SignInShell({ step = "email", children }: { step?: SignInStep; children: ReactNode }) {
   const { sky, preview } = signInPhases(step);
-  const showSky = useSyncExternalStore(subscribeWideStage, getWideStageSnapshot, getServerWideStageSnapshot);
+  const showSky = useWideStage();
   return (
     <main className="welcome web-login" data-phase={sky}>
       <div className="wl-left">

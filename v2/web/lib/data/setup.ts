@@ -1,0 +1,165 @@
+import { and, eq, sql } from "drizzle-orm";
+import { appDb, asAdmin, type Db, type Tx } from "../db/client";
+import * as s from "../db/schema";
+import { loadOrg } from "../db/store";
+import type { Client, Member, SetupStep, Tables } from "../domain/model";
+import { dashboardAccess, type Access, type Session } from "./access";
+import { asWriter, audit, createProject, ValidationError } from "./catalog";
+import { requireOwner, setAccess, updateMember } from "./settings";
+
+/** Setting a firm up: the lists its owner checks, and which steps are finished. Every change saves as it's made, through the same writes as the dashboard. */
+
+/** What the project of a client that has none is called. The desktop app never matches work on this name. */
+export const DEFAULT_PROJECT = "Client work";
+
+/** Access that isn't one of the roles offered here, such as seeing only totals, is "custom" and changes in Settings. */
+export type SetupRole = "owner" | "admin" | "director" | "approver" | "staff" | "custom";
+
+function roleOf(t: Tables, m: Member): SetupRole {
+  if (m.role === "employee") return "staff";
+  if (m.role !== "admin") return m.role;
+  const grants = t.accessGrants.filter((g) => g.memberId === m.id);
+  if (!grants.length || !m.canApprove || grants.some((g) => g.level !== "everything")) return "custom";
+  if (grants.every((g) => g.teamId)) return "director";
+  return m.canAdd ? "admin" : "custom";
+}
+
+/** The firm's own work, such as training and admin: a client that isn't billable and is under no team. */
+const isOwnWork = (t: Tables, c: Client) => !c.billable && !t.clientTeams.some((x) => x.clientId === c.id);
+
+export function setup(t: Tables, session: Session) {
+  const access = dashboardAccess(t, session);
+  requireOwner(access);
+  const { org, member } = access;
+  const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name);
+  const teams = t.teams.filter((x) => x.orgId === org.id && !x.leadId).map(({ id, name }) => ({ id, name })).sort(byName);
+  const listed = new Set(teams.map((x) => x.id));
+  const active = t.members.filter((m) => m.orgId === org.id && m.status === "active");
+  const approvers = new Set(active.filter((m) => m.role === "approver").map((m) => m.id));
+  return {
+    firm: org.shortName,
+    done: org.setup?.done ?? [],
+    you: member.name,
+    teams,
+    /** Archived ones count, so taking it off the list doesn't bring it back. */
+    hasOwnWork: t.clients.some((c) => isOwnWork(t, c)),
+    clients: t.clients.filter((c) => c.orgId === org.id && !c.archivedAt).map((c) => {
+      const projects = t.projects.filter((p) => p.clientId === c.id && !p.archivedAt).map(({ id, name, billable }) => ({ id, name, billable })).sort(byName);
+      const teamIds = t.clientTeams.filter((x) => x.clientId === c.id && listed.has(x.teamId)).map((x) => x.teamId);
+      return {
+        id: c.id,
+        name: c.name,
+        code: c.code,
+        /** Hours follow the projects, so a client counts as billable when all of its projects are. */
+        billable: projects.length ? projects.every((p) => p.billable) : c.billable,
+        private: !!c.private,
+        own: isOwnWork(t, c),
+        teamIds,
+        projects: projects.map(({ id, name }) => ({ id, name })),
+      };
+    }).sort(byName),
+    people: active.filter((m) => m.id !== member.id).map((m) => ({
+      id: m.id,
+      name: m.name,
+      email: m.email,
+      role: roleOf(t, m),
+      teamId: t.teamMembers.find((r) => r.memberId === m.id && listed.has(r.teamId))?.teamId ?? null,
+      approverId: m.approverId && approvers.has(m.approverId) ? m.approverId : null,
+      /** The teams whose weeks they approve because they see everything there. */
+      leads: m.role === "admin" && m.canApprove ? t.accessGrants.flatMap((g) => (g.memberId === m.id && g.level === "everything" && g.teamId ? [g.teamId] : [])) : [],
+    })).sort(byName),
+  };
+}
+
+export type Setup = ReturnType<typeof setup>;
+export type SetupClient = Setup["clients"][number];
+export type SetupPerson = Setup["people"][number];
+
+export function getSetup(session: Session, db: Db = appDb()) {
+  return asAdmin(db, session.memberId, async (tx) => setup(await loadOrg(tx, session.memberId), session));
+}
+
+/** A code from these words that nothing in taken uses yet, and adds it there. */
+function freeCode(words: string, taken: Set<string>) {
+  const base = words.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().replace(/[^A-Z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 28).replace(/-+$/, "") || "X";
+  let code = base;
+  for (let n = 2; taken.has(code); n++) code = `${base}-${n}`;
+  taken.add(code);
+  return code;
+}
+
+const codes = (rows: { code: string }[]) => new Set(rows.map((x) => x.code.toUpperCase()));
+
+export async function addProject(session: Session, clientId: string, name: string, db: Db = appDb()) {
+  const { code, billable } = await asAdmin(db, session.memberId, async (tx) => {
+    const t = await loadOrg(tx, session.memberId);
+    const client = t.clients.find((c) => c.id === clientId);
+    return { code: freeCode(`${client?.code ?? ""} ${name}`, codes(t.projects)), billable: client?.billable ?? true };
+  });
+  return createProject(session, { clientId, name, code, billable, keywords: [] }, db);
+}
+
+/** Turns billing on or off for a client and every open project of theirs, which is what their hours follow. */
+export function setClientBillable(session: Session, id: string, billable: boolean, db: Db = appDb()) {
+  return asWriter(session, db, async (tx, t, access) => {
+    requireOwner(access);
+    const orgId = access.org.id;
+    if (!t.clients.some((c) => c.id === id && c.orgId === orgId)) throw new ValidationError({ form: "That client no longer exists." });
+    await tx.update(s.clients).set({ billable }).where(and(eq(s.clients.id, id), eq(s.clients.orgId, orgId)));
+    await audit(tx, access, "client.updated", `client:${id}`);
+    for (const p of t.projects.filter((x) => x.clientId === id && !x.archivedAt && x.billable !== billable)) {
+      await tx.update(s.projects).set({ billable }).where(and(eq(s.projects.id, p.id), eq(s.projects.orgId, orgId)));
+      await audit(tx, access, "project.updated", `project:${p.id}`);
+    }
+  });
+}
+
+/** Moves someone to one team, or to none. */
+export async function setPersonTeam(session: Session, id: string, teamId: string | null, db: Db = appDb()) {
+  const role = await asAdmin(db, session.memberId, async (tx) => (await loadOrg(tx, session.memberId)).members.find((m) => m.id === id)?.role);
+  return updateMember(session, id, { role: role ?? "employee", teamIds: teamId ? [teamId] : [] }, db);
+}
+
+/** Directors start with the team they're in; which others they see comes from Settings. */
+export async function setPersonRole(session: Session, id: string, role: "admin" | "director" | "approver" | "staff", teamId: string | null, db: Db = appDb()) {
+  if (role === "admin") return setAccess(session, id, { firm: "everything", teams: {}, leave: true, approve: true, export: true, add: true }, db);
+  if (role === "director") {
+    if (!teamId) throw new ValidationError({ teamId: "Pick their team first." });
+    return setAccess(session, id, { firm: null, teams: { [teamId]: "everything" }, leave: false, approve: true, export: false, add: false }, db);
+  }
+  return updateMember(session, id, { role: role === "approver" ? "approver" : "employee", teamIds: teamId ? [teamId] : [] }, db);
+}
+
+/** Nobody can fill in a week for a client without a project, and the firm's own hours need somewhere to go. */
+async function fillGaps(tx: Tx, t: Tables, access: Access) {
+  const { org } = access;
+  const orgId = org.id;
+  const taken = codes(t.projects);
+  const project = async (clientId: string, name: string, code: string, billable: boolean) => {
+    const [{ id }] = (await tx.insert(s.projects).values({ orgId, clientId, name, code: freeCode(code, taken), billable, keywords: [] }).returning({ id: s.projects.id })) as [{ id: string }];
+    await audit(tx, access, "project.created", `project:${id}`);
+    return id;
+  };
+  for (const c of t.clients) {
+    if (c.archivedAt || t.projects.some((p) => p.clientId === c.id && !p.archivedAt)) continue;
+    await project(c.id, DEFAULT_PROJECT, `${c.code} work`, c.billable);
+  }
+  if (t.clients.some((c) => isOwnWork(t, c))) return;
+  const name = `${org.shortName}’s own work`;
+  const [{ id }] = (await tx.insert(s.clients).values({ orgId, name, code: freeCode(`${org.shortName.slice(0, 20)} own`, codes(t.clients)), billable: false, aliases: [], domains: [], emailDomains: [] }).returning({ id: s.clients.id })) as [{ id: string }];
+  await audit(tx, access, "client.created", `client:${id}`);
+  const projectId = await project(id, name, `${org.shortName.slice(0, 20)} own`, false);
+  for (const team of t.teams.filter((x) => !x.leadId)) {
+    await tx.insert(s.assignments).values({ orgId, projectId, teamId: team.id });
+    await audit(tx, access, "assignment.created", `project:${projectId}/team:${team.id}`);
+  }
+}
+
+export function finishStep(session: Session, step: SetupStep, db: Db = appDb()) {
+  return asWriter(session, db, async (tx, t, access) => {
+    requireOwner(access);
+    if (step === "clients") await fillGaps(tx, t, access);
+    if (access.org.setup?.done.includes(step)) return;
+    await tx.update(s.orgs).set({ setup: sql`jsonb_set(${s.orgs.setup}, '{done}', (${s.orgs.setup}->'done') || to_jsonb(${step}::text))` }).where(eq(s.orgs.id, access.org.id));
+  }, "create");
+}

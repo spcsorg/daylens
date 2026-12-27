@@ -204,6 +204,13 @@
       "when": 1798353073719,
       "tag": "0028_client_teams",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1798353074719,
+      "tag": "0029_setup",
+      "breakpoints": true
     }
   ]
 }

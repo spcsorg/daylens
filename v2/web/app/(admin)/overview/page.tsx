@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { getOverview } from "@/lib/data";
 import { coreHours, hoursText, hrs, workingDays } from "@/lib/format";
 import { period } from "@/lib/period";
@@ -18,6 +19,7 @@ function href(params: Params, changes: Params) {
 export default async function OverviewPage({ searchParams }: { searchParams: Promise<Params> }) {
   const params = await searchParams;
   const [session, me, now] = [await requireSession(), await openPage("/overview"), await today()];
+  if (me.settingUp) redirect("/setup");
   const p = period(params.period, params.date, now);
   const billable = params.billable === "billable" ? true : params.billable === "non-billable" ? false : undefined;
   const team = me.teams.find((t) => t.id === params.team);

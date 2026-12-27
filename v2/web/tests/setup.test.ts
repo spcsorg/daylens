@@ -1,0 +1,102 @@
+import { createElement, type FunctionComponent } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { afterAll, beforeAll, expect, it, vi } from "vitest";
+import { ClientsStep } from "@/app/setup/clients/ClientsStep";
+import { defaultApprover, PeopleStep } from "@/app/setup/people/PeopleStep";
+import { addProject, createClient, finishStep, getMe, getSetup, setAccess, setClientBillable, setPersonRole, setPersonTeam, ValidationError } from "@/lib/data";
+import { AccessError } from "@/lib/data/access";
+import { seededDatabase } from "./db";
+
+vi.mock("next/navigation", () => ({ usePathname: () => "/setup/clients", useRouter: () => ({ push() {} }) }));
+
+let env: Awaited<ReturnType<typeof seededDatabase>>;
+const id = (name: string) => env.tables.members.find((m) => m.name === name)!.id;
+const as = (name: string) => ({ memberId: id(name) });
+const team = (name: string) => env.tables.teams.find((t) => t.name === name)!.id;
+const [owner, approver, staff] = ["Paul Mwangi", "Grace Mukamana", "Hana Tesfaye"];
+const read = () => getSetup(as(owner), env.db);
+const person = async (name: string) => (await read()).people.find((p) => p.name === name)!;
+const text = <P,>(component: FunctionComponent<P>, props: P) => renderToStaticMarkup(createElement(component as FunctionComponent<object>, props as object)).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+const newClient = { billable: true, aliases: [], domains: [], emailDomains: [] };
+
+beforeAll(async () => {
+  env = await seededDatabase();
+});
+
+afterAll(async () => {
+  await env.pool.end();
+  await env.drop();
+});
+
+it("sends an owner to setup until they've opened it, and nobody else", async () => {
+  expect((await getMe(as(owner), env.db)).settingUp).toBe(false);
+  await env.pool.query("update orgs set setup = default");
+  expect((await getMe(as(owner), env.db)).settingUp).toBe(true);
+  await setAccess(as(owner), id("Mercy Atieno"), { firm: "everything", teams: {}, leave: true, approve: true, export: true, add: true }, env.db);
+  expect((await getMe(as("Mercy Atieno"), env.db)).settingUp).toBe(false);
+  await finishStep(as(owner), "welcome", env.db);
+  await finishStep(as(owner), "welcome", env.db);
+  expect((await read()).done).toEqual(["welcome"]);
+  expect((await getMe(as(owner), env.db)).settingUp).toBe(false);
+});
+
+it("keeps setup to the owner", async () => {
+  await expect(getSetup(as("Mercy Atieno"), env.db)).rejects.toThrow(AccessError);
+  await expect(finishStep(as("Mercy Atieno"), "clients", env.db)).rejects.toThrow(AccessError);
+});
+
+it("gives a client without a project one, and the firm's own work a place, once", async () => {
+  await env.pool.query("update clients set billable = true");
+  const bare = await createClient(as(owner), { ...newClient, name: "Mara Coffee", code: "MCE" }, env.db);
+  const before = await read();
+  expect(before.hasOwnWork).toBe(false);
+  expect(text(ClientsStep, { data: before })).toContain(`${before.firm}’s own work not billable`);
+
+  await finishStep(as(owner), "clients", env.db);
+  await finishStep(as(owner), "clients", env.db);
+
+  const after = await read();
+  expect(after.done).toEqual(["welcome", "clients"]);
+  expect(after.clients.find((c) => c.id === bare)!.projects.map((p) => p.name)).toEqual(["Client work"]);
+  const own = after.clients.filter((c) => c.own);
+  expect(own).toMatchObject([{ name: `${after.firm}’s own work`, billable: false }]);
+  const { rows } = await env.pool.query("select a.team_id from assignments a join projects p on p.id = a.project_id where p.client_id = $1", [own[0]!.id]);
+  expect(rows.map((r) => r.team_id).sort()).toEqual(after.teams.map((t) => t.id).sort());
+});
+
+it("makes codes that are free, and moves billing with the client's projects", async () => {
+  const client = await createClient(as(owner), { ...newClient, name: "Tamsin Foods", code: "TAM" }, env.db);
+  await addProject(as(owner), client, "Tax return 2026", env.db);
+  await addProject(as(owner), client, "Tax return 2026", env.db);
+  const codes = async () => (await env.pool.query("select code, billable from projects where client_id = $1 order by code", [client])).rows;
+  expect(await codes()).toEqual([{ code: "TAM-TAX-RETURN-2026", billable: true }, { code: "TAM-TAX-RETURN-2026-2", billable: true }]);
+  await setClientBillable(as(owner), client, false, env.db);
+  expect((await codes()).map((p) => p.billable)).toEqual([false, false]);
+  expect((await read()).clients.find((c) => c.id === client)!.billable).toBe(false);
+});
+
+it("sets each role with the rights its line promises", async () => {
+  await setPersonTeam(as(owner), id(staff), team("Tax"), env.db);
+  await setPersonRole(as(owner), id(staff), "director", team("Tax"), env.db);
+  expect(await person(staff)).toMatchObject({ role: "director", teamId: team("Tax"), leads: [team("Tax")] });
+  expect((await getMe(as(staff), env.db)).can).toEqual({ leave: false, approve: true, export: false, add: false });
+  await setPersonRole(as(owner), id(staff), "admin", team("Tax"), env.db);
+  expect(await person(staff)).toMatchObject({ role: "admin", leads: [] });
+  await setPersonRole(as(owner), id(staff), "staff", team("Tax"), env.db);
+  expect(await person(staff)).toMatchObject({ role: "staff", teamId: team("Tax"), leads: [] });
+  await expect(setPersonRole(as(owner), id(staff), "director", null, env.db)).rejects.toThrow(ValidationError);
+});
+
+it("calls access it can't describe what it is, instead of naming a role", async () => {
+  await setAccess(as(owner), id("Mercy Atieno"), { firm: "statistics", teams: {}, leave: false, approve: false, export: false, add: false }, env.db);
+  expect((await person("Mercy Atieno")).role).toBe("custom");
+  expect(text(PeopleStep, { data: await read() })).toContain("Set in Settings");
+});
+
+it("says whose hands someone's weeks go to when no approver is named", async () => {
+  const { people, you } = await read();
+  const director = { ...people[0]!, id: "d", name: "Clara Nshuti", leads: ["audit"] };
+  expect(defaultApprover({ id: "p", teamId: "audit" }, [...people, director], you)).toBe("Clara Nshuti");
+  expect(defaultApprover({ id: "d", teamId: "audit" }, [...people, director], you)).toBe(owner);
+  expect(people.find((p) => p.name === approver)!.role).toBe("approver");
+});
