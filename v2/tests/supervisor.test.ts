@@ -204,9 +204,10 @@ test('sleep followed by a hang still recovers', async () => {
 })
 
 test('a crash loop is reported as helper_unavailable and retried slowly', async () => {
-  const h = harness({ FAKE_MODE: 'crash_always' })
+  // A slow start here is neither a hang nor a run long enough to end the loop.
+  const h = harness({ FAKE_MODE: 'crash_always' }, { ...UNHURRIED, stableMs: 60_000 })
   h.sup.start()
-  await waitFor(() => h.sup.stats.crashes >= 3)
+  await waitFor(() => h.gaps().some((g) => g.reason === 'helper_unavailable'), 60_000)
   await new Promise((r) => setTimeout(r, 400))
   assert.equal(h.sup.stats.crashes, 3, 'no fast retries after the loop is detected')
   const gaps = h.gaps().filter((g) => g.reason !== 'service_starting')
