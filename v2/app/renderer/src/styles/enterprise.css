@@ -1,5 +1,5 @@
-/* Daylens Enterprise: the Enterprise Desktop Figma variables, and the shared tokens redrawn in them so reused parts
-   (Search, the week grid, notices, dialogs) match. Applies only when App sets data-edition on the root.
+/* Daylens Enterprise's colours and type, for the firm's dashboard and the desktop's sign-in and setup. Once someone is
+   set up, the desktop app is drawn in tokens.css like personal Daylens. Applies only with data-edition on the root.
    Three tones give the window its depth: the chrome (titlebar and rail), the sheet the screen sits on, and raised
    blocks and cards on the sheet. Dark keeps the same three steps in the brand's navy rather than grey. */
 :root[data-edition='enterprise'] {
@@ -30,7 +30,6 @@
   --ent-shadow-card: 0 1px 2px rgb(18 43 71 / 0.05);
   --ent-shadow: 0 1px 2px rgb(18 43 71 / 0.06), 0 16px 40px -8px rgb(18 43 71 / 0.2);
   --ent-shadow-modal: 0 2px 4px rgb(18 43 71 / 0.06), 0 24px 64px -12px rgb(18 43 71 / 0.28);
-  --ent-titlebar: 38px;
 
   /* One typeface, Geist, and eight styles. The shared type tokens are redrawn in them. */
   --sans: Geist, -apple-system, BlinkMacSystemFont, 'Segoe UI', Ubuntu, sans-serif;
@@ -109,17 +108,6 @@
   --btn-primary-press: color-mix(in srgb, var(--ent-action) 78%, white);
 }
 
-/* A title that doesn't fit fades out at its end instead of breaking off with an ellipsis (ui/Fade.tsx). */
-.fade-end {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: clip;
-}
-
-.fade-end[data-clipped] {
-  mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
-}
-
 /* An app this computer has no icon for gets its initial on a brand tile. */
 :root[data-edition='enterprise'] .app-icon.blank {
   background: var(--ent-tint-lakeview);
@@ -170,32 +158,3 @@
   color: var(--ent-action);
   text-decoration: underline;
 }
-
-/* The Figma icons, drawn in the colour of the text around them. */
-.ent-icon {
-  display: inline-block;
-  flex: none;
-  width: 16px;
-  height: 16px;
-  background: currentColor;
-  mask: var(--icon) center / contain no-repeat;
-}
-
-.ent-icon-small {
-  width: 14px;
-  height: 14px;
-}
-
-.ent-icon-ask { --icon: url('./enterprise/ask.svg'); }
-.ent-icon-chevron-down { --icon: url('./enterprise/chevron-down.svg'); }
-.ent-icon-chevron-left { --icon: url('./enterprise/chevron-left.svg'); }
-.ent-icon-chevron-right { --icon: url('./enterprise/chevron-right.svg'); }
-.ent-icon-chevron-up-down { --icon: url('./enterprise/chevron-up-down.svg'); }
-.ent-icon-close { --icon: url('./enterprise/close.svg'); }
-.ent-icon-doc { --icon: url('./enterprise/doc.svg'); }
-.ent-icon-record { --icon: url('./enterprise/record.svg'); }
-.ent-icon-settings { --icon: url('./enterprise/settings.svg'); }
-.ent-icon-sidebar { --icon: url('./enterprise/sidebar.svg'); }
-.ent-icon-today { --icon: url('./enterprise/today.svg'); }
-.ent-icon-user { --icon: url('./enterprise/user.svg'); }
-.ent-icon-week { --icon: url('./enterprise/week.svg'); }

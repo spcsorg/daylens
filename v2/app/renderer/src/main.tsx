@@ -23,8 +23,8 @@ const applyTheme = () => {
 applyTheme()
 media.addEventListener('change', applyTheme)
 
-// The window shows on its first paint; where Geist is the face (Enterprise, and Linux, which has no San Francisco or
-// Segoe UI), waiting for it (a local file, a few ms) keeps that paint in the right type.
+// The window shows on its first paint; where Geist is the face (Enterprise's sign-in, and Linux, which has no San Francisco
+// or Segoe UI), waiting for it (a local file, a few ms) keeps that paint in the right type.
 const geist = import.meta.env.VITE_DAYLENS_ENTERPRISE === '1' || bridge.platform === 'linux'
 void (geist ? document.fonts.load('400 14px Geist') : Promise.resolve())
   .catch(() => {})

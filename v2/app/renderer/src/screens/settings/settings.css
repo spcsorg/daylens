@@ -72,6 +72,10 @@
   background: linear-gradient(#f7a541, #ec8a1c);
 }
 
+.settings-tile.account {
+  background: linear-gradient(#45b98c, #259468);
+}
+
 .settings-pane.scroll {
   padding: 0 var(--space-32) var(--space-48);
   background: var(--settings-pane);
@@ -304,6 +308,31 @@
   display: flex;
   align-items: center;
   gap: var(--space-8);
+}
+
+.settings-list {
+  margin: 0;
+  padding: var(--space-6) var(--space-2);
+  list-style: none;
+}
+
+.settings-list li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 32px;
+  font: var(--label-regular);
+}
+
+.settings-list svg {
+  flex: none;
+  color: var(--text-3);
+}
+
+.settings-note {
+  margin: calc(-1 * var(--space-12)) var(--space-16) 0;
+  font: var(--caption);
+  color: var(--text-3);
 }
 
 .settings-problem {

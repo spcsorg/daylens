@@ -236,15 +236,22 @@
     {
       "idx": 33,
       "version": "7",
-      "when": 1798373961623,
-      "tag": "0033_chat",
+      "when": 1798363027431,
+      "tag": "0033_client_teams",
       "breakpoints": true
     },
     {
       "idx": 34,
       "version": "7",
-      "when": 1798373961930,
-      "tag": "0034_chat_policies",
+      "when": 1798376374043,
+      "tag": "0034_chat",
+      "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1798376374876,
+      "tag": "0035_chat_policies",
       "breakpoints": true
     }
   ]

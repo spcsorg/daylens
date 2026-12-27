@@ -351,6 +351,14 @@ describe("team totals never come down to fewer than four people", () => {
     expect(wide).toMatchObject({ clients: [{ name: "Client a" }, { name: "Client b" }, { name: "Other clients", seconds: 240 }] });
   });
 
+  it("never names a private client, even when only the viewer or people they see in full worked on it", () => {
+    const t = firm({ A: range(5, 7) }, { ...same(5), 5: { z: 600 }, 6: { z: 600 } }, ["A"]);
+    t.dailyRollups.push({ ...t.dailyRollups[0]!, memberId: "phr", clientId: "z", seconds: 600, billableSeconds: 600 });
+    expect(run(t)[0]).toMatchObject({ clients: [{ name: "Client a" }, { name: "Client z", seconds: 1800 }] });
+    t.clients.find((c) => c.id === "z")!.private = true;
+    expect(run(t)[0]).toMatchObject({ clients: [{ name: "Client a" }, { name: "Other clients", seconds: 1800 }] });
+  });
+
   it("leaves out the billable hours when too few people's billable or non-billable time is behind them", () => {
     const only = (n: number, bills: boolean) => run(firm({}, same(8), [], true, (p) => Number(p < n === bills)))[0];
     for (const bills of [true, false]) {

@@ -113,7 +113,7 @@ const reportOnline = (failure: 'UpdateFailed' | 'AiFailed', reason: string) => {
 }
 
 let win: BrowserWindow | null = null
-const paint = () => win && paintChrome(win, enterpriseEdition, prefs.onboarded)
+const paint = () => win && paintChrome(win, enterpriseEdition, prefs.onboarded && (!work || !!prefs.sawFirm))
 nativeTheme.on('updated', paint)
 let loadedWindow: BrowserWindow | null = null
 // Held for the life of the app: a tray nothing references is collected and leaves the menu bar.
@@ -534,16 +534,6 @@ async function workAction(action: WorkAction): Promise<ActionResult> {
     pushShell()
     return { ok: true }
   }
-  if (action.a === 'work_open') {
-    const url = work.member && auth.pageURL(work.member.role, action.page)
-    if (!url || work.sync?.state === 'denied') return { ok: false, error: 'denied' }
-    try {
-      await shell.openExternal(url)
-      return { ok: true }
-    } catch {
-      return { ok: false, error: 'work_page_unavailable' }
-    }
-  }
   authorizing = true
   try {
     if (action.a === 'work_sign_out') {
@@ -693,9 +683,8 @@ app.whenReady().then(() => {
     // A site's is never cached: a deleted site's icon must not outlive it, and one found later must show.
     return icon ? new Response(icon.bytes, { headers: { 'content-type': icon.type, 'access-control-allow-origin': '*', 'cache-control': work || url.host === 'site' ? 'no-store' : 'max-age=86400' } }) : new Response(null, { status: 404 })
   })
-  ipcMain.handle('action', (event, a: Action) => {
+  ipcMain.handle('action', (_event, a: Action) => {
     if (quitting || typeof a?.a !== 'string' || (work && !started && !a.a.startsWith('work_'))) return { ok: false, error: 'denied' }
-    if (a.a === 'work_open' && (event.sender !== win?.webContents || event.senderFrame !== event.sender.mainFrame)) return { ok: false, error: 'denied' }
     if (work && ['assistant_apps', 'assistant_connect', 'assistant_test', 'assistant_copy_setup'].includes(a.a)) return { ok: false, error: 'denied' }
     return act(ctx, a).catch((err: unknown): ActionResult => ({ ok: false, error: err instanceof Error ? err.message : 'failed' }))
   })
@@ -746,6 +735,7 @@ function signedIn(member: WorkMember, from?: number): void {
     }
   }
   nativeTheme.themeSource = prefs.appearance
+  paint()
   watchUpdates()
   // Pressing Start Daylens holds even if the app closed before setup was finished. Someone who finished setup before
   // that page came keeps recording, and reads it once.

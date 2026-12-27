@@ -6,8 +6,8 @@ import { errorText } from '../../ui/status.tsx'
 
 type Draft = { start: number; title: string; summary: string; originalTitle: string; originalSummary: string }
 
-/** Editing an hour's title and summary, with Undo: in an open session, whose words are one of its hours', and in
- *  Enterprise's hour card. `from` is where the saved toast rises from; `onClose` runs when the editor closes. */
+/** Editing an open session's title and summary, which are one of its hours', with Undo. `from` is where the saved toast
+ *  rises from. */
 export function useHourEdit(start: number, what: 'hour' | 'session', from: () => Element | null | undefined, onClose?: () => void) {
   const [edit, setEdit] = useState<Draft | null>(null)
   const title = edit && edit.title.trim() !== edit.originalTitle.trim() ? edit.title : undefined

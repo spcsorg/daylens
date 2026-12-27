@@ -4,7 +4,6 @@ import { siteName } from '../../../shared/sites.ts'
 import type { Place } from '../../../shared/apps.ts'
 import type { DeleteWhat, Source } from '../../../shared/types.ts'
 import { act } from '../lib/api.ts'
-import { Fade } from './Fade.tsx'
 import { Icon } from './Icon.tsx'
 import { monogram } from './monogram.ts'
 import { iconSrc } from './ownColor.ts'
@@ -45,16 +44,6 @@ export function OtherIcon({ size = 20 }: { size?: number }) {
 export function PlaceIcon({ place, size }: { place: Pick<Place, 'name' | 'app_id' | 'site'>; size?: number }) {
   if (place.app_id) return <AppIcon id={place.app_id} name={place.name} size={size} />
   return place.site ? <SiteIcon site={place.site} size={size} /> : <OtherIcon size={size} />
-}
-
-/** An hour in the week grid. Enterprise also gives its length, under the title, and draws a call in its own tint. */
-export function WeekBlock({ title, length, call, current, start, open, onClick }: { title: string; length?: string; call?: boolean; current?: boolean; start?: number; open?: boolean; onClick: () => void }) {
-  return (
-    <button type="button" className={`week-block${current ? ' current' : call ? ' call' : ''}`} title={title} data-hour={start} aria-expanded={open} onClick={onClick}>
-      <Fade className="week-block-text">{title}</Fade>
-      {length && <span className="week-block-length">{length}</span>}
-    </button>
-  )
 }
 
 /** A site or an app and its time, over a bar of its `share` (0 to 1) of the whole. */
