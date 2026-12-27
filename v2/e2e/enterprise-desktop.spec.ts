@@ -17,7 +17,7 @@ test.beforeAll(async () => {
 
 test.afterAll(() => close(d))
 
-test.beforeEach(() => sized(d, { width: 1280, height: 800 }))
+test.beforeEach(() => sized(d, { width: 1280, height: 680 }))
 
 test.afterEach(async () => {
   expect(takeErrors(d)).toEqual([])

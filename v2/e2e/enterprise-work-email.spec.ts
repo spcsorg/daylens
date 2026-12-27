@@ -110,7 +110,7 @@ test('Account shows the failed upload, then retries the same attributed work aut
   const page = d.window
   try {
     const sync = await fakeServices(d, true, { ...member, role: 'admin', name: 'Example Admin' })
-    await sized(d, { width: 1280, height: 800 })
+    await sized(d, { width: 1280, height: 680 })
     await page.getByRole('textbox', { name: 'Work email' }).fill(member.email)
     await page.getByRole('button', { name: 'Continue', exact: true }).click()
     // The sign-in document has loaded, but Electron can still report background resources loading.
@@ -181,7 +181,7 @@ test('Start Daylens holds for someone who closed the app before setup was finish
   const page = d.window
   try {
     await fakeServices(d)
-    await sized(d, { width: 1280, height: 800 })
+    await sized(d, { width: 1280, height: 680 })
     await signIn(d)
     const shell = () => page.evaluate(() => (window as unknown as { daylens: { shell(): Promise<ShellState> } }).daylens.shell())
     await expect.poll(shell).toMatchObject({ capture: 'running', helper: { running: true }, saw_firm: true })
@@ -200,7 +200,7 @@ test('someone set up before the page came keeps recording, and reads what the fi
   const page = d.window
   try {
     await fakeServices(d)
-    await sized(d, { width: 1280, height: 800 })
+    await sized(d, { width: 1280, height: 680 })
     await signIn(d)
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('What Example Firm sees')
     const shell = () => page.evaluate(() => (window as unknown as { daylens: { shell(): Promise<ShellState> } }).daylens.shell())
