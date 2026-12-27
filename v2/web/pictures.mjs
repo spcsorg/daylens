@@ -64,6 +64,34 @@ for (const [view, options] of views) {
     await setup({ done: ["welcome", "clients", "people", "share"] });
     await o.shot(`${view}-firm`, "/overview");
     await o.shot(`${view}-clients-page`, "/clients");
+    await attempt(`${view} clients`, async () => {
+      if (view !== "phone") {
+        await o.page.getByRole("button", { name: "Edit Lakeside Breweries" }).first().click();
+        await o.shot(`${view}-client-open`);
+        if (view === "light") {
+          await o.page.getByRole("button", { name: "Add someone" }).click();
+          await o.shot(`${view}-client-add-someone`);
+          await o.page.getByRole("menuitemradio").nth(6).click();
+          await o.page.getByText(/^Added .* to Lakeside/).waitFor();
+          await o.shot(`${view}-client-added`);
+          await o.page.keyboard.press("Escape");
+        }
+        await o.page.getByRole("button", { name: "Cancel" }).click();
+      }
+      await o.page.locator(".client-project").first().click();
+      await o.shot(`${view}-project-open`);
+      await o.page.getByRole("button", { name: "All clients" }).click();
+      await o.page.getByRole("button", { name: "Add clients" }).click();
+      await o.shot(`${view}-dialog-add`);
+      await o.page.locator('[role="dialog"] textarea').nth(1).fill("Birchway Motors, Payroll\nLakeside Breweries\nFenwick Textiles, Transfer pricing\nQuayside Clinic");
+      await o.page.getByRole("button", { name: "Continue" }).click();
+      await o.shot(`${view}-dialog-check`);
+      if (view === "light") {
+        await o.page.locator('[role="dialog"] .btn.primary').click();
+        await o.page.getByText(/^Added 3 clients/).waitFor();
+        await o.shot(`${view}-clients-after`);
+      }
+    });
     await o.shot(`${view}-people-page`, "/directory");
     await o.page.locator(".directory-people .row-link").nth(1).click();
     await o.shot(`${view}-person`);
