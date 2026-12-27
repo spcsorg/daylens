@@ -137,7 +137,7 @@ export function PeopleList({ data, people, others = [], title, line, note, error
           <SheetHead
             addLabel="Add more people"
             onAdd={onAddMore}
-            tools={pickable.length > 1 && (
+            tools={(picking || pickable.length > 1) && (
               <>
                 {picking && <button type="button" className="sheet-all" aria-pressed={all} onClick={() => setPicked(all ? [] : pickable.map((p) => p.id))}>Everyone</button>}
                 <button type="button" aria-label="Pick several" title="Pick several" aria-pressed={picking} onClick={() => (picking ? done() : setPicking(true))}><Icon name="approvals" size={20} /></button>
