@@ -5,8 +5,8 @@
 // asked whenever a privacy setting changes.
 
 import ApplicationServices
-import Darwin
 import Foundation
+import notify
 
 final class Access {
   private let trusted: () -> Bool
