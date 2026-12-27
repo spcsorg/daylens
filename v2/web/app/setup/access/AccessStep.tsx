@@ -78,7 +78,7 @@ export function AccessStep({ data }: { data: Setup }) {
     const r = await finish("access").catch(() => lost);
     if (!r.ok) return notify({ text: r.message, error: true });
     forget("access");
-    router.push("/setup/share");
+    router.push("/setup/ready");
   });
 
   return (
@@ -121,7 +121,11 @@ export function AccessStep({ data }: { data: Setup }) {
               </section>
             );
           })}
-          {approvers.map((p) => <p key={p.id} className="setup-quiet">{p.weeks ? `${p.name} sees the weeks of ${count(p.weeks)}, once they’re sent.` : `Nobody’s weeks go to ${p.name} yet.`}</p>)}
+          {approvers.length > 0 && (
+            <div className="setup-quiet">
+              {approvers.map((p) => <p key={p.id}>{p.weeks ? `${p.name} sees the weeks of ${count(p.weeks)}, once they’re sent.` : `Nobody’s weeks go to ${p.name} yet.`}</p>)}
+            </div>
+          )}
           {person && (
             <div className="setup-asks">
               <label>Who can see<select className="field" value={asked} onChange={(e) => setAsked(e.target.value)}>{data.seen.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></label>
@@ -130,7 +134,7 @@ export function AccessStep({ data }: { data: Setup }) {
           )}
           <div className="wl-actions">
             <button type="button" className="btn quiet" disabled={busy} onClick={() => router.push("/setup/people")}>Back</button>
-            <button type="button" className="btn primary wl-continue" aria-busy={busy} disabled={busy || seers.some(blind)} onClick={save}>Continue</button>
+            <button type="button" className="btn primary wl-continue" aria-busy={busy} disabled={busy || seers.some(blind)} onClick={save}>Finish</button>
           </div>
         </div>
       </Narrow>

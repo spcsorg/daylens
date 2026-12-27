@@ -5,6 +5,6 @@ import { AccessStep } from "./AccessStep";
 
 export default async function SetupAccess() {
   const data = await getSetup(await openSetup());
-  if (!data.checksAccess) redirect("/setup/share");
+  if (!data.checksAccess) redirect("/setup/ready");
   return <AccessStep data={data} />;
 }

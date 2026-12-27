@@ -15,7 +15,9 @@ const useStep = () => {
 
 /** The sky stays mounted between steps, so the sun moves on instead of starting again. */
 export function SetupFrame({ children }: { children: ReactNode }) {
-  const step: Step = useStep() ?? STEPS[0];
+  const named = useStep();
+  const ready = usePathname() === "/setup/ready";
+  const step: Step | "ready" = ready ? "ready" : named ?? STEPS[0];
   const wide = useWideStage();
   const router = useRouter();
   const [busy, start] = useTransition();
