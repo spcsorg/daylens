@@ -18,6 +18,8 @@ export const check = (what, ok, detail = '') => { say(`${ok ? 'PASS' : 'FAIL'}  
 export const done = () => { console.log(failed ? `FAILED ${failed}` : 'ALL PASSED'); process.exit(failed ? 1 : 0) }
 export const until = async (f, ms, every = 1000) => { for (const end = Date.now() + ms; Date.now() < end; await wait(every)) { const v = await Promise.resolve().then(f).catch(() => null); if (v) return v } return null }
 export const desk = (c, v = '') => JSON.parse(execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', 'proof/desk.ps1', c, ...(v ? [v] : [])], { encoding: 'utf8' }))
+// An update is offered once the person is back in Daylens, not while they work elsewhere.
+export const offered = () => until(() => desk('update') || (desk('front'), false), 180_000, 3000)
 export const state = () => desk('state')
 export const version = () => state().installed.map((i) => i.version).join()
 export const screenShot = (n) => { try { desk('shot', path.join(OUT, n + '.png')) } catch (e) { say('no picture: ' + e.message.slice(0, 80)) } }

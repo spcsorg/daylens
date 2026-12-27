@@ -93,7 +93,7 @@ try {
     check(`quitting after the ${bad} file installs nothing`, p.version() !== next, p.version())
   }
   await p.mode({ mode: 'good' }); page = await p.start(); await p.today(page).waitFor(); await page.bringToFront()
-  const offered = await until(() => p.desk('update'), 180_000, 3000)
+  const offered = await p.offered()
   check('the whole file is offered', offered, JSON.stringify(updated())); p.screenShot('update-offered')
   const before = p.counts(), session = existsSync(path.join(p.DATA, 'work-session'))
   p.desk('update', 'Restart to Update'); await p.letGo()
