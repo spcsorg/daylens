@@ -1,10 +1,17 @@
+import { readFileSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { expect, it } from "vitest";
-import { getAttendance, getCatalog, getDirectory, getMe, getOverview, getPeople, getPerson, getSettings, getTimesheets } from "@/lib/data";
+import { getAttendance, getCatalog, getDirectory, getMe, getOverview, getPeople as readPeople, getPerson as readPerson, getSettings, getTimesheets } from "@/lib/data";
 import { getMyWeek } from "@/lib/data/my-week";
 import { getReports } from "@/lib/data/reports";
 import { connect } from "@/lib/db/client";
 import { addDays, mondayOf } from "@/lib/domain/time";
+
+// The older dashboard's People and Person also take the time.
+const takesNow = /getPeople\(session: Session, args: PeopleArgs, now/.test(readFileSync("lib/data/index.ts", "utf8"));
+type Read = (...args: unknown[]) => Promise<unknown>;
+const getPeople = (s: unknown, range: unknown, now: number, db: unknown) => (readPeople as unknown as Read)(s, range, ...(takesNow ? [now] : []), db) as Promise<{ name: string; memberId: string }[]>;
+const getPerson = (s: unknown, range: unknown, now: number, db: unknown) => (readPerson as unknown as Read)(s, range, ...(takesNow ? [now] : []), db);
 
 /** Writes what each person in the database can open, so two versions of the dashboard can be compared on the same data. */
 it("looks", async () => {

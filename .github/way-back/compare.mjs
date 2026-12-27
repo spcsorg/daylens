@@ -12,8 +12,25 @@ const fail = (text) => { wrong++; console.log("FAIL " + text); };
 const broken = (all) => { for (const [who, seen] of Object.entries(all)) for (const [page, v] of Object.entries(seen)) if (typeof v === "string" && v.startsWith("BROKEN")) fail(`${who} ${page}: ${v}`); };
 broken(left);
 
-if (mode === "same") {
-  const right = read(b);
+/** What the new dashboard dropped or added on purpose: core hours, late, days that don't add up, and each day's projects on My week. */
+const GONE = ["coverage", "outsideCoreSeconds", "flag"];
+let dropped = 0;
+const meant = (x, isNew) => {
+  if (Array.isArray(x)) return x.map((v) => meant(v, isNew));
+  if (!x || typeof x !== "object") return x;
+  const out = {};
+  for (const [k, v] of Object.entries(x)) {
+    if (GONE.includes(k)) { if (isNew) fail(`the new dashboard still sends ${k}`); dropped++; continue; }
+    if (k === "late") { if (isNew && v !== false) fail("the new dashboard still calls someone late"); continue; }
+    if (k === "projects" && "unassignedSeconds" in x && "date" in x) { if (!isNew) fail("the older dashboard sends a day's projects"); continue; }
+    out[k] = k === "kind" && v === "none" ? "off" : meant(v, isNew);
+  }
+  return out;
+};
+
+if (mode === "same" || mode === "new") {
+  const right = mode === "new" ? meant(read(b), true) : read(b);
+  if (mode === "new") { for (const who of Object.keys(left)) left[who] = meant(left[who], false); if (!dropped) fail("Nothing was dropped, so this compared the wrong versions"); }
   broken(right);
   let pages = 0, answered = 0;
   for (const who of new Set([...Object.keys(left), ...Object.keys(right)])) {

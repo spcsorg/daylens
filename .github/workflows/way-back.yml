@@ -120,7 +120,7 @@ jobs:
         working-directory: new/v2/web
         run: |
           LOOK_OUT=/tmp/new.json npx vitest run tests/look.test.ts
-          node ../../.github/way-back/compare.mjs same /tmp/before.json /tmp/new.json
+          node ../../.github/way-back/compare.mjs new /tmp/before.json /tmp/new.json
       - name: The older dashboard shows everyone what they had
         if: ${{ !cancelled() && steps.updated.outcome == 'success' }}
         working-directory: old/v2/web

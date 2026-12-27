@@ -14,7 +14,7 @@ it("changes access", async () => {
     await setAccess(owner, await id("Diane Ingabire"), { ...none, firm: "statistics" }, db);
     await setAccess(owner, await id("Mercy Atieno"), { ...none, firm: "everything" }, db);
     await startTeam({ memberId: await id("Kwame Mensah") }, "Deals", db);
-    expect((await getPeople({ memberId: await id("Mercy Atieno") }, { from: "2026-12-14", to: "2026-12-20" }, Date.now(), db)).length).toBeGreaterThan(30);
+    expect((await getPeople({ memberId: await id("Mercy Atieno") }, { from: "2026-12-14", to: "2026-12-20" }, db)).length).toBeGreaterThan(30);
   } finally {
     await pool.end();
   }
