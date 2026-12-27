@@ -7,9 +7,11 @@ import IntelligencePage from "@/app/(admin)/intelligence/page";
 import AdminLayout from "@/app/(admin)/layout";
 import OverviewPage from "@/app/(admin)/overview/page";
 import ReportsPage from "@/app/(admin)/reports/page";
+import SettingsPage from "@/app/(admin)/settings/page";
 import MyWeekLayout from "@/app/my-week/layout";
 import MyWeekPage from "@/app/my-week/page";
 import type { ReportProps } from "@/app/(admin)/reports/parts";
+import { disconnectClaude, getClaude } from "@/lib/data/claude";
 import { appDb } from "@/lib/db/client";
 import { seededDatabase } from "./db";
 
@@ -73,6 +75,31 @@ describe("who can open Intelligence and Clients from the sidebar", () => {
     await env.pool.query("update members set can_add = true where id = $1", [signedIn.memberId]);
     await env.pool.query("update access_grants set level = 'everything' where member_id = $1", [signedIn.memberId]);
     await env.pool.query("delete from waiting_clients");
+  });
+
+  it("lets someone who now sees only totals end their Claude in Settings, and shows them nothing else there", async () => {
+    vi.stubEnv("DAYLENS_WEB_URL", "https://work.example");
+    as(teamAdmin);
+    const me = signedIn.memberId;
+    const settings = async (tab?: string) => renderToStaticMarkup(await open(SettingsPage, tab ? { tab } : {}));
+    await env.pool.query(`insert into claude_connections (org_id, member_id, access_hash, access_expires, refresh_hash, refresh_expires, connected_at)
+      select org_id, id, 'a', now() + interval '1 hour', 'r', now() + interval '1 day', now() from members where id = $1`, [me]);
+    expect(await settings("members")).toContain("Audit log");
+    await env.pool.query("update access_grants set level = 'statistics' where member_id = $1", [me]);
+    expect(renderToStaticMarkup(await AdminLayout({ children: null }))).toContain('href="/settings"');
+    for (const tab of [undefined, "policy", "members", "access", "odoo", "audit", "claude"]) {
+      const html = await settings(tab);
+      expect(html, tab).toContain("Disconnect");
+      expect(html, tab).not.toMatch(/settings-tabs|Audit log|Core hours|Paul Mwangi|Grace Mukamana/);
+    }
+    await disconnectClaude({ memberId: me }, env.db);
+    expect(await getClaude({ memberId: me }, env.db)).toMatchObject({ connected: false });
+    expect(await settings()).not.toContain("Disconnect");
+    await env.pool.query("update members set can_add = false where id = $1", [me]);
+    await expect(open(SettingsPage)).rejects.toThrow("to /totals");
+    await env.pool.query("update members set can_add = true where id = $1", [me]);
+    await env.pool.query("update access_grants set level = 'everything' where member_id = $1", [me]);
+    vi.unstubAllEnvs();
   });
 
   it("keeps old Ask links working, with their week and filters", async () => {
