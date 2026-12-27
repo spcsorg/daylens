@@ -8,7 +8,7 @@ export function roleLabel(role: Role) {
 export type BlockKind = "work" | "idle" | "away";
 export type TimesheetStatus = "draft" | "submitted" | "approved" | "rejected";
 
-/** Someone owes a week's timesheet while it's unsent and has work in it: a saved sheet or tracked time. Past its deadline it's late. */
+/** Someone owes a week's timesheet while it's unsent and has work in it: a saved sheet or tracked time. */
 export const owesTimesheet = (status: TimesheetStatus | "missing", started: boolean) => started && status !== "submitted" && status !== "approved";
 
 /** What an owner goes through when setting their firm up. "welcome" is done once they've opened setup, whether or not they carried on. */

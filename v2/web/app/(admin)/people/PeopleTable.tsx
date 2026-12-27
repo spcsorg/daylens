@@ -3,7 +3,7 @@ import type { PersonRow } from "@/lib/data/queries";
 import { hrs, pct } from "@/lib/format";
 import { PEOPLE_COLUMNS as COLUMNS, STATUS } from "@/lib/tables";
 import { Avatar } from "../../ui/Avatar";
-import { Share, TimesheetStatus } from "../../ui/parts";
+import { TimesheetStatus } from "../../ui/parts";
 
 const dash = <span className="faint">—</span>;
 const time = (seconds: number, least: number) => (seconds >= least ? hrs(seconds) : dash);
@@ -48,16 +48,7 @@ export function PeopleTable({ rows, sort, dir, sortHref, personHref }: {
                 <td className="muted">{r.teams.join(", ")}</td>
                 <td className="r">{hrs(r.seconds)}</td>
                 <td className="r">{r.billableShare === null ? dash : pct(r.billableShare)}</td>
-                <td>
-                  {r.coverage === null ? dash : (
-                    <span className="mini-bar">
-                      <Share value={r.coverage} />
-                      {pct(r.coverage)}
-                    </span>
-                  )}
-                </td>
                 <td className="r">{hrs(r.idleSeconds)}</td>
-                <td className="r">{time(r.outsideCoreSeconds, 900)}</td>
                 <td className="r">{time(r.unattributedSeconds, 60)}</td>
                 <td>{r.timesheet && <TimesheetStatus status={r.timesheet} />}</td>
               </tr>

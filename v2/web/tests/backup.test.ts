@@ -6,7 +6,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { getPeople } from "@/lib/data";
 import { connect } from "@/lib/db/client";
 import { backupDb, restoreDb } from "@/lib/db/ops";
-import { freshDatabase, NOW, seededDatabase } from "./db";
+import { freshDatabase, seededDatabase } from "./db";
 
 const TABLES = ["orgs", "members", "teams", "team_members", "devices", "clients", "client_assignments", "projects", "assignments", "blocks", "daily_rollups", "timesheets", "timesheet_lines", "audit_log"];
 const cleanup: (() => Promise<void>)[] = [];
@@ -48,7 +48,7 @@ describe("backup and restore", () => {
     expect((await restored.db.execute(rollup)).rows[0]).toEqual((await source.db.execute(rollup)).rows[0]);
 
     const diane = { memberId: source.tables.members.find((m) => m.name === "Diane Ingabire")!.id };
-    expect((await getPeople(diane, { from: "2026-11-16", to: "2026-11-22" }, NOW, restored.db)).length).toBe(26);
+    expect((await getPeople(diane, { from: "2026-11-16", to: "2026-11-22" }, restored.db)).length).toBe(26);
   });
 
   it("keeps the database password off the pg_dump and pg_restore command lines, so the process list and a failure never show it", async () => {

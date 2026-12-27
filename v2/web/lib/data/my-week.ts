@@ -1,7 +1,7 @@
 import { and, eq, sql } from "drizzle-orm";
 import { appDb, asAdmin, type Db, type Tx } from "../db/client";
 import { members } from "../db/schema";
-import { owesTimesheet, type Role, type TimesheetStatus } from "../domain/model";
+import type { Role, TimesheetStatus } from "../domain/model";
 import { addDays, isoWeekday, timesheetDue } from "../domain/time";
 import { hrs, shortDate, weekdayShort } from "../format";
 import { AccessError, type Session } from "./access";
@@ -10,7 +10,9 @@ import { validDate, ValidationError } from "./catalog";
 export type WeekLine = { date: string; projectId: string; hours: number; description: string };
 export type WeekInput = { weekStart: string; version: number; submit: boolean; lines: WeekLine[] };
 export type MyWeek = {
-  name: string; orgName: string; role: Role; timeZone: string; workingDays: number[]; weekStart: string; due: number; late: boolean;
+  name: string; orgName: string; role: Role; timeZone: string; workingDays: number[]; weekStart: string;
+  /** Nobody is late any more. The desktop app may still read these. */
+  due: number; late: boolean;
   id: string | null; version: number; status: TimesheetStatus; reviewNote: string | null;
   projects: { id: string; name: string; code: string; clientId: string; clientName: string; billable: boolean; dates: string[] }[];
   tracked: { date: string; seconds: number; unassignedSeconds: number }[];
@@ -69,8 +71,7 @@ async function read(tx: Tx, weekStart?: string): Promise<MyWeek> {
     }
   }
   const due = timesheetDue({ timeZone: week.timeZone, deadlineDay, deadlineTime }, week.weekStart);
-  const late = Date.now() > due && owesTimesheet(week.status, !!week.id || tracked.some((d) => d.seconds > 0));
-  return { ...week, tracked, due, late };
+  return { ...week, tracked, due, late: false };
 }
 
 /** Each entry whose hours differ, for the audit log, which shows the project's id as its name. */

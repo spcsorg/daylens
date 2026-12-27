@@ -57,23 +57,13 @@ async function catalog(tx: Tx, { orgId, memberId }: Scope, timeZone: string) {
   return { clients, projects, timeZone };
 }
 
-/** The newest week the person still owes that is due within a day, or was due in the last week. */
+/** Last week, until the person sends it. The app reminds them once, and only if it recorded something that week. */
 async function reminder(tx: Tx, { orgId, memberId }: Scope, policy: Org["policy"]) {
-  const now = Date.now();
-  const thisWeek = mondayOf(localDate(now, policy.timeZone));
-  // A deadline can fall in the week after, so a week two back can still be inside its late week.
-  for (const weekStart of [thisWeek, addDays(thisWeek, -7), addDays(thisWeek, -14)]) {
-    const dueMs = timesheetDue(policy, weekStart);
-    if (dueMs - DAY_MS > now || now - dueMs > 7 * DAY_MS) continue;
-    const [sheet] = await tx.select({ status: timesheets.status }).from(timesheets)
-      .where(and(eq(timesheets.orgId, orgId), eq(timesheets.memberId, memberId), eq(timesheets.weekStart, weekStart)));
-    const [work] = sheet ? [] : await tx.select({ date: dailyRollups.date }).from(dailyRollups).where(and(
-      eq(dailyRollups.orgId, orgId), eq(dailyRollups.memberId, memberId), gte(dailyRollups.date, weekStart),
-      lte(dailyRollups.date, addDays(weekStart, 6)), gt(dailyRollups.seconds, 0),
-    )).limit(1);
-    if (owesTimesheet(sheet?.status ?? "missing", !!sheet || !!work)) return { weekStart, dueMs };
-  }
-  return null;
+  const weekStart = addDays(mondayOf(localDate(Date.now(), policy.timeZone)), -7);
+  const [sheet] = await tx.select({ status: timesheets.status }).from(timesheets)
+    .where(and(eq(timesheets.orgId, orgId), eq(timesheets.memberId, memberId), eq(timesheets.weekStart, weekStart)));
+  // Apps up to beta 3 refuse an answer without dueMs.
+  return owesTimesheet(sheet?.status ?? "missing", true) ? { weekStart, dueMs: timesheetDue(policy, weekStart) } : null;
 }
 
 async function recount(tx: Tx, { orgId, memberId }: Scope, policy: Policy, changed: Set<string>) {
