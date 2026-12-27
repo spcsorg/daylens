@@ -40,7 +40,7 @@
 .painted .wl-heading { gap:10px; }
 .painted .wl-heading h1 { font:400 clamp(42px,3.6vw,62px)/1.1 Georgia,"Times New Roman",serif; letter-spacing:-.053em; text-wrap:balance; overflow-wrap:anywhere; }
 .painted .wl-heading p { font:16px/1.5 var(--paper-type); text-wrap:pretty; overflow-wrap:anywhere; }
-.painted .wl-actions .btn { min-width:52px; min-height:52px; border-radius:16px; font:570 16px/1.4 var(--paper-type); }
+.welcome.painted .wl-actions .btn { height:auto; min-width:52px; min-height:52px; border-radius:16px; font:570 16px/1.4 var(--paper-type); }
 .painted .wl-actions .btn.primary { background:var(--action); color:var(--on-primary); flex:1; }
 .painted .wl-actions .btn.primary:enabled:hover { background:color-mix(in oklch,var(--action) 90%,var(--on-primary)); }
 .painted .wl-actions { margin-top:8px; gap:12px; }
