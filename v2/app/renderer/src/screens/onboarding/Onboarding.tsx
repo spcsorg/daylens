@@ -75,7 +75,8 @@ export function Onboarding({ shell, onDone }: { shell: ShellState | null; onDone
     setStep('waiting')
   }, [started])
   useEffect(() => {
-    if (step === 'permission' && notApplicable) return afterPermission()
+    // A recorder slow to say the permission is there leaves nothing to do on this page.
+    if (step === 'permission' && (notApplicable || (ENTERPRISE && allowed && !visited))) return afterPermission()
     if (step !== 'waiting' || seesNoWindows(shell)) return
     if (allowed || notApplicable) return void finish()
     if (permission) return setStep('permission')

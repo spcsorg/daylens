@@ -207,7 +207,10 @@ test('an unsent week with nothing recorded in it isn’t reminded', async () => 
 })
 
 test('Start Daylens holds for someone who closed the app before setup was finished', async () => {
-  const d = await launch({ world: 'bakery' }, returning({ onboarded: false, sawFirm: true }))
+  const d = await launch({ world: 'bakery' }, (w) => {
+    returning({ onboarded: false, sawFirm: true })(w)
+    if (process.platform === 'darwin') w.env.DEMO_ACCESSIBILITY = 'denied'
+  })
   const page = d.window
   try {
     await fakeServices(d)

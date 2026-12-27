@@ -43,13 +43,11 @@ for (const motion of ['no-preference', 'reduce'] as const) {
       await expect(main.getByText(/^Resend in \d:\d\d$/)).toBeVisible()
       await expect(main.getByRole('button', { name: /Resend code/ })).toHaveCount(0)
       await d.window.evaluate(() => {
-        const cleared: number[] = []
-        Object.assign(window, { cleared })
         document.addEventListener('animationstart', (e) => {
           if (e.animationName === 'wl-bounce') performance.mark('bounce')
-          if (e.animationName === 'wl-code-clear') cleared.push([...document.querySelectorAll('.wl-code span')].indexOf(e.target as Element))
         })
       })
+      const boxes = await watchClears(d)
       await code.fill('111111')
       await expect(main.getByRole('alert')).toContainText('That code didn’t work.')
       await expect(code).toHaveAttribute('aria-invalid', 'true')
@@ -57,8 +55,8 @@ for (const motion of ['no-preference', 'reduce'] as const) {
       await d.window.screenshot({ path: info.outputPath('enterprise-welcome-wrong-code.png'), animations: 'disabled' })
       // The wrong code clears from the right, box by box, or all at once with reduced motion; the message stays.
       await expect(code).toHaveValue('')
-      const cleared = await d.window.evaluate(() => (window as Window & { cleared?: number[] }).cleared)
-      expect(motion === 'reduce' ? cleared?.toSorted() : cleared).toEqual(motion === 'reduce' ? [0, 1, 2, 3, 4, 5] : [5, 4, 3, 2, 1, 0])
+      const cleared = await boxes()
+      expect(motion === 'reduce' ? cleared.toSorted() : cleared).toEqual(motion === 'reduce' ? [0, 1, 2, 3, 4, 5] : [5, 4, 3, 2, 1, 0])
       await expect(main.getByRole('alert')).toContainText('That code didn’t work.')
       await expect(main.locator('.wl-code span:not(:empty)')).toHaveCount(0)
       await code.fill('424242')
@@ -84,6 +82,22 @@ for (const motion of ['no-preference', 'reduce'] as const) {
   })
 }
 
+/** The boxes the wrong-code clear has started on, in the order they were set to start. A slow computer starts two in one frame,
+ * and the browser then reports them from the left. */
+async function watchClears(d: Daylens) {
+  await d.window.evaluate(() => {
+    const clears: { box: number; at: number }[] = []
+    Object.assign(window, { clears })
+    document.addEventListener('animationstart', (e) => {
+      if (e.animationName !== 'wl-code-clear') return
+      const box = e.target as Element
+      const run = box.getAnimations().find((a) => (a as CSSAnimation).animationName === 'wl-code-clear')!
+      clears.push({ box: [...document.querySelectorAll('.wl-code span')].indexOf(box), at: Number(run.startTime) + Number(run.effect!.getTiming().delay) })
+    })
+  })
+  return () => d.window.evaluate(() => (window as unknown as { clears: { box: number; at: number }[] }).clears.toSorted((a, b) => a.at - b.at).map((c) => c.box))
+}
+
 // Opens the code step and records each box the wrong-code clear starts on, in order.
 async function codeStep(d: Daylens) {
   await sized(d)
@@ -93,15 +107,7 @@ async function codeStep(d: Daylens) {
   await main.getByRole('button', { name: 'Continue', exact: true }).click()
   const code = main.locator('input[autocomplete="one-time-code"]')
   await expect(code).toBeFocused()
-  await d.window.evaluate(() => {
-    const cleared: number[] = []
-    Object.assign(globalThis, { cleared })
-    document.addEventListener('animationstart', (e) => {
-      if (e.animationName === 'wl-code-clear') cleared.push([...document.querySelectorAll('.wl-code span')].indexOf(e.target as Element))
-    })
-  })
-  const cleared = () => d.window.evaluate(() => (globalThis as unknown as { cleared: number[] }).cleared)
-  return { main, code, cleared }
+  return { main, code, cleared: await watchClears(d) }
 }
 
 test('enterprise sign-in: Enter during a wrong code\'s hold checks it again, and the code clears once', async () => {
