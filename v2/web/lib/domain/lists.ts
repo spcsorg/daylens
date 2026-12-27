@@ -31,7 +31,7 @@ export function cells(text: string): string[][] {
     const c = lines[i]!;
     const row = rows.at(-1)!;
     const at = row.length - 1;
-    if (quoted && c === '"' && lines[i + 1] === '"') row[at] += lines[i++];
+    if (quoted && c === '"' && lines[i + 1] === '"') row[at] += lines[i++]!;
     else if (quoted && c === '"') quoted = false;
     else if (quoted) row[at] += c;
     else if (c === '"' && !row[at]!.trim()) quoted = true;
