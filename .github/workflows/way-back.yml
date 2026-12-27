@@ -1,0 +1,151 @@
+name: Way back
+# A temporary check on its own branch, never merged: the updates of the second Enterprise deploy on an older database with an invented
+# firm in it, and the older dashboard on the updated database.
+
+on:
+  push:
+    branches: [check-way-back]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: true
+
+env:
+  OLD: bd743b16e0bd256fb193268ce825e74377e06dba
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  updates:
+    name: Updates on a filled older database
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    services: &services
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: daylens
+          POSTGRES_PASSWORD: daylens
+          POSTGRES_DB: daylens
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U daylens"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgres://daylens:daylens@localhost:5432/daylens
+      TABLES: /tmp/tables
+    steps:
+      - &new
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: new
+          persist-credentials: false
+      - &old
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.OLD }}
+          path: old
+          persist-credentials: false
+      - &node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - &client
+        name: Postgres 18 client
+        run: |
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y postgresql-client-18
+          echo "/usr/lib/postgresql/18/bin" >> "$GITHUB_PATH"
+      - name: Install both
+        run: |
+          (cd old/v2/web && npm ci --no-audit --no-fund)
+          (cd new/v2/web && npm ci --no-audit --no-fund)
+          cp new/.github/way-back/look.test.ts old/v2/web/tests/
+          cp new/.github/way-back/{look,change}.test.ts new/v2/web/tests/
+          { echo "LOOK_NOW=$(date -u +%FT%TZ)"; echo "ODOO_KEY_SECRET=$(openssl rand -base64 32)"; } >> "$GITHUB_ENV"
+      - name: Fill a database at the older version
+        working-directory: old/v2/web
+        run: |
+          npm run db:migrate
+          npm run db:seed
+          psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f ../../../new/.github/way-back/shape.sql
+          npm run db:create-org -- --name "Empty Firm" --domains empty.example --time-zone Africa/Kigali --owner-name "Empty Owner" --owner-email owner@empty.example --apply
+          psql "$DATABASE_URL" -X -Atc "select table_name from information_schema.tables where table_schema = 'public' and table_type = 'BASE TABLE' order by 1" > "$TABLES"
+          bash ../../../new/.github/way-back/counts.sh "$DATABASE_URL" | tee /tmp/before
+          LOOK_OUT=/tmp/before.json npx vitest run tests/look.test.ts
+      - name: Back it up and restore it into an empty database
+        working-directory: old/v2/web
+        run: |
+          npm run db:backup -- /tmp/backup
+          createdb -h localhost -U daylens restored
+          DATABASE_URL=postgres://daylens:daylens@localhost:5432/restored npm run db:restore -- /tmp/backup/*.dump
+          bash ../../../new/.github/way-back/counts.sh postgres://daylens:daylens@localhost:5432/restored | diff /tmp/before -
+        env:
+          PGPASSWORD: daylens
+      - name: Run the new updates
+        working-directory: new/v2/web
+        run: |
+          npm run db:migrate
+          bash ../../../new/.github/way-back/counts.sh "$DATABASE_URL" | diff /tmp/before -
+          test "$(psql "$DATABASE_URL" -X -Atc 'select count(*) from drizzle.__drizzle_migrations')" = "$(ls drizzle/*.sql | wc -l | tr -d ' ')"
+          ls drizzle/*.sql | tail -8
+          npm run db:migrate
+      - name: The new dashboard shows everyone what they had
+        working-directory: new/v2/web
+        run: |
+          LOOK_OUT=/tmp/new.json npx vitest run tests/look.test.ts
+          node ../../.github/way-back/compare.mjs same /tmp/before.json /tmp/new.json
+      - name: The older dashboard shows everyone what they had
+        if: ${{ !cancelled() }}
+        working-directory: old/v2/web
+        run: |
+          LOOK_OUT=/tmp/old.json npx vitest run tests/look.test.ts
+          node ../../../new/.github/way-back/compare.mjs same /tmp/before.json /tmp/old.json
+      - name: Both clean-ups and the leave job run
+        if: ${{ !cancelled() }}
+        run: |
+          (cd new/v2/web && npm run db:prune && npm run db:sync-leave | tee /dev/stderr | grep -qx 'No firm brings in leave from Odoo.')
+          (cd old/v2/web && npm run db:prune)
+      - name: After access changes on the new one, the older one never shows more
+        if: ${{ !cancelled() }}
+        run: |
+          (cd new/v2/web && npx vitest run tests/change.test.ts)
+          (cd old/v2/web && LOOK_OUT=/tmp/changed.json npx vitest run tests/look.test.ts)
+          node new/.github/way-back/compare.mjs changed /tmp/changed.json
+
+  older:
+    name: The older dashboard's own tests on the updated database
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    services: *services
+    env:
+      DATABASE_URL: postgres://daylens:daylens@localhost:5432/daylens
+    steps:
+      - *new
+      - *old
+      - *node
+      - *client
+      - name: Run the new updates after each test fills its database
+        working-directory: old/v2/web
+        run: |
+          npm ci --no-audit --no-fund
+          cp -r ../../../new/v2/web/drizzle drizzle-next
+          python3 -I - <<'E'
+          p = 'tests/db.ts'
+          s = open(p).read()
+          o = '  await replaceAll(db, tables);\n'
+          assert s.count(o) == 1
+          s = s.replace(o, o + '  await migrate(db, { migrationsFolder: "drizzle-next" });\n')
+          open(p, 'w').write('import { migrate } from "drizzle-orm/node-postgres/migrator";\n' + s)
+          E
+          git diff --stat
+      - run: npx vitest run
+        working-directory: old/v2/web
