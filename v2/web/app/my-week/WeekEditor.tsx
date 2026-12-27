@@ -1,14 +1,16 @@
 "use client";
 
-import { useEffect, useState, useTransition, type ReactNode } from "react";
+import { useEffect, useRef, useState, useTransition, type ReactNode } from "react";
 import type { MyWeek, WeekLine } from "@/lib/data/my-week";
 import { addDays, isoWeekday } from "@/lib/domain/time";
 import { dayRange, dueAt, hrs, longDate } from "@/lib/format";
 import { Icon } from "../ui/Icon";
 import { Header, Steps } from "../ui/parts";
 import { saveWeek } from "./actions";
+import { holdPlace } from "./hold";
 
 const states = { draft: "Draft", submitted: "Waiting for approval", rejected: "Sent back", approved: "Approved" };
+const discard = (busy: boolean) => !busy && window.confirm("Discard your unsaved changes?");
 const hours = (lines: WeekLine[]) => hrs(lines.reduce((sum, line) => sum + line.hours * 3600, 0));
 
 export function WeekEditor({ week, current, summary }: { week: MyWeek; current: string; summary: ReactNode }) {
@@ -27,11 +29,20 @@ export function WeekEditor({ week, current, summary }: { week: MyWeek; current: 
   const blank = !recorded && !week.lines.length;
   const link = (offset: number) => "/my-week?date=" + addDays(weekStart, offset);
 
+  const hold = useRef<ReturnType<typeof holdPlace>>(null);
+  useEffect(() => {
+    hold.current = holdPlace();
+    return hold.current.release;
+  }, []);
+  useEffect(() => {
+    hold.current?.update(() => (!draft && !busy) || discard(busy));
+  });
+
   useEffect(() => {
     if (!draft && !busy) return;
     const warn = (event: BeforeUnloadEvent) => event.preventDefault();
     const leave = (event: MouseEvent) => {
-      if (!(event.target as Element).closest("a, [data-leaves]") || (!busy && window.confirm("Discard your unsaved changes?"))) return;
+      if (!(event.target as Element).closest("a, [data-leaves]") || discard(busy)) return;
       event.preventDefault();
       event.stopPropagation();
     };

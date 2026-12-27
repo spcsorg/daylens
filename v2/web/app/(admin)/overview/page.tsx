@@ -43,10 +43,10 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
       </Header>
       <div className="scroll overview">
         <AutoRefresh seconds={30} />
-        {(o.totalSeconds > 0 || waiting > 0) && (
+        {(o.totalSeconds > 0 || waiting !== 0) && (
           <div className="lead">
             {o.totalSeconds > 0 && <p>{leadSentence(o, p.current)}</p>}
-            {waiting > 0 && <Link className="btn small primary" href={approvals}>Review {waiting} week{waiting === 1 ? "" : "s"}</Link>}
+            {waiting !== 0 && <Link className="btn small primary" href={approvals}>Review {waiting === 1 ? "1 week" : waiting ? `${waiting} weeks` : "weeks"}</Link>}
           </div>
         )}
         <Filters
@@ -77,7 +77,7 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
               <Stat href="/people" label="Logged" value={hoursText(o.totalSeconds)} unit="h" />
               <Stat label="Billable" value={Math.round(billShare * 100)} unit="%" />
               <Stat label="Active now" value={o.activeCount} unit={`of ${o.people}`} />
-              <Stat href={approvals} label="To review" value={waiting} />
+              <Stat href={approvals} label="To review" value={waiting ?? "—"} />
             </div>
             <div className="grid-2">
               <ByClient clients={o.byClient} />
