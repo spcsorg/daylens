@@ -162,15 +162,11 @@
 .setup-end .btn { margin-top: 24px; padding: 0 24px; }
 
 @media (max-width: 1100px) {
-<<<<<<< HEAD
-  .setup { grid-template-columns: minmax(0, 1fr); padding: 0; }
+  .welcome.setup { grid-template-columns: minmax(0, 1fr); padding: 0; }
   .setup[data-step="share"] { grid-template-columns: minmax(0, 1fr); align-content: start; overflow-y: auto; }
   .setup[data-step="share"] .setup-left { min-height: auto; overflow: visible; }
   .setup-calendar { grid-area: 2 / 1; padding: 24px; }
   .paper { width: min(400px, 100vw - 48px); }
-=======
-  .welcome.setup { grid-template-columns: minmax(0, 1fr); padding: 0; }
->>>>>>> setup-check-lists
   .setup .wl-stage, .setup-card { display: none; }
   .setup-end { color: var(--ink); }
   .setup-left { padding: 24px 24px 0; }
