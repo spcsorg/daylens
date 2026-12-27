@@ -97,7 +97,7 @@ export function totals(t: Tables, access: Access, weekStart: string): TotalsScop
       people: people.length,
       clients: [...byClient].map(([key, seconds]) => ({
         name: key === OTHER ? "Other clients" : clients.get(key)?.name ?? "No client", seconds, billable: key === OTHER || !!clients.get(key)?.billable, last: key === OTHER || key === NONE,
-      })).sort((a, b) => Number(a.last) - Number(b.last) || b.seconds - a.seconds).map(({ last: _, ...c }) => c),
+      })).sort((a, b) => Number(a.last) - Number(b.last) || b.seconds - a.seconds).map(({ name, seconds, billable }) => ({ name, seconds, billable })),
     };
   });
 }
