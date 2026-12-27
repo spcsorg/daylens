@@ -62,8 +62,9 @@ it("keeps lines that disagree about a client apart, for someone to settle", () =
     const problems = clientProblems(rows, has);
     return rows.map((c) => [c.code, c.private, problems[c.id]?.text]);
   };
-  expect(list("Client,Code\nOakmere Hotels,OAK\nOakmere Hotels,OKH")).toEqual([["OAK", false, undefined], ["OKH", false, "Oakmere Hotels is on this list twice."]]);
-  expect(list("Client,Private\nOakmere Hotels,Yes\nOakmere Hotels,No").map((x) => x[2])).toEqual([undefined, "Oakmere Hotels is on this list twice."]);
+  const twice = "Oakmere Hotels is on this list twice.";
+  expect(list("Client,Code\nOakmere Hotels,OAK\nOakmere Hotels,OKH")).toEqual([["OAK", false, twice], ["OKH", false, twice]]);
+  for (const order of ["Yes\nOakmere Hotels,No", "No\nOakmere Hotels,Yes"]) expect(list(`Client,Private\nOakmere Hotels,${order}`).map((x) => x[2])).toEqual([twice, twice]);
   expect(list("Client,Code,Project\nOakmere Hotels,,Audit 2026\nOakmere Hotels,OKH,VAT review")).toEqual([["OKH", false, undefined]]);
   const has = { ...firm, clients: [marlow] };
   expect(list("Client,Code\nMarlow Bakery,XYZ", has)).toEqual([["XYZ", false, "Marlow Bakery is already here, with the code MAR."]]);
@@ -74,6 +75,7 @@ it("brings a removed client back as it was, unless the list says otherwise", () 
   const has = { ...firm, archived: [{ name: "Tamsin Foods", code: "TF", private: true, billable: false }] };
   expect(clientsFrom([box("Tamsin Foods")], has).rows).toMatchObject([{ code: "TF", private: true, billable: false }]);
   expect(clientsFrom([box("Client,Private,Billable\nTamsin Foods,No,Yes")], has).rows).toMatchObject([{ private: false, billable: true }]);
+  for (const nothing of ["N/A", "-", "none", ""]) expect(clientsFrom([box(`Client,Private\nTamsin Foods,${nothing}`)], has).rows).toMatchObject([{ private: true }]);
 });
 
 it("tells a client called like a team from a heading, when the list has a column for clients", () => {
@@ -96,7 +98,7 @@ it("says what each person needs before they can be added", () => {
   const { rows, here } = peopleFrom([box("Ines Mukamana, ines@calderwood.example\nLeon Bizimana\nBruno Keza, bruno@mail.example\nSandrine Teta, st@calderwood.example\nPeter Ganza, st@calderwood.example\nDavid Mugabo, david@calderwood.example, Director", null)], people);
   expect(here).toBe(1);
   const problems = peopleProblems(rows, people);
-  expect(rows.map((p) => problems[p.id]?.text)).toEqual(["Leon Bizimana needs a work email.", "Use a work email that ends in calderwood.example.", undefined, "This work email is already here.", "Pick their team first."]);
+  expect(rows.map((p) => problems[p.id]?.text)).toEqual(["Leon Bizimana needs a work email.", "Use a work email that ends in calderwood.example.", "This work email is on this list twice.", "This work email is on this list twice.", "Pick their team first."]);
 });
 
 it("stops at a person's unknown team, and at two lines that disagree about them", () => {
@@ -110,8 +112,9 @@ it("stops at a person's unknown team, and at two lines that disagree about them"
   expect(list("Grace Uwera, grace@calderwood.example, Taxx")).toEqual([["Grace Uwera", null, unknown]]);
   const grace = "Grace Uwera, grace@calderwood.example";
   expect(list(`${grace}, Tax\n${grace}, Tax\n${grace}`)).toEqual([["Grace Uwera", "t", undefined]]);
-  expect(list(`${grace}, Tax\n${grace}, Audit`).map((x) => x[2])).toEqual([undefined, "This work email is already here."]);
-  expect(list(`${grace}, Tax\n${grace}, Tax, Approver`).map((x) => x[2])).toEqual([undefined, "This work email is already here."]);
+  const twice = "This work email is on this list twice.";
+  expect(list(`${grace}, Tax\n${grace}, Audit`).map((x) => x[2])).toEqual([twice, twice]);
+  expect(list(`${grace}, Tax, Admin\n${grace}, Tax, Staff`).map((x) => x[2])).toEqual([twice, twice]);
 });
 
 it("reads an Excel file's sheets by team, and refuses what isn't a list", async () => {
