@@ -36,7 +36,7 @@ The sidebar holds the firm's pages below the person's own. Everyone has My times
 
 After sign-in, the desktop app checks in at startup, on wake, after edits or deletions and every 15 minutes while online. A check-in updates the device’s last contact even with no new work. The app builds [work blocks](privacy-and-security.md#work-account-sync) from recorded activity across the member’s retained history. It skips gaps and visits known only from browser history.
 
-The server checks the organisation and member on every request. The app matches work locally against current client and project assignments, leaving ambiguous matches unassigned. The server checks assignments again before accepting changes. If a match is no longer valid, the app refreshes assignments and scans again.
+The server checks the organisation and member on every request. The app matches work locally against current client and project assignments, and sends only blocks matched to a client. An ambiguous match counts as none. A block that no longer matches, or that the person keeps private, is taken back. Browser work from today waits until the day is over unless the person sends it sooner. The server checks assignments again before accepting changes. If a match is no longer valid, the app refreshes assignments and scans again.
 
 An already signed-in app can keep recording offline. It queues revisions using the last available assignments and retries with increasing delays up to two minutes. Without a first download, work stays in the local record until the app can build blocks. Restart requires online verification. Sign-out or an access denial stops sync.
 

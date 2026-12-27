@@ -462,7 +462,7 @@ function painted(r: Reader, start: string, count: number): { built: Built[]; pai
   return { built, paint, work: [...work.values()].sort((a, b) => b.ms - a.ms), now }
 }
 
-function days(r: Reader, start: string, count: number): { days: SessionDay[]; work: Work[] } {
+export function days(r: Reader, start: string, count: number): { days: SessionDay[]; work: Work[] } {
   const { built, paint, work, now } = painted(r, start, count)
   return { days: built.map((b) => view(b, now, paint)), work }
 }

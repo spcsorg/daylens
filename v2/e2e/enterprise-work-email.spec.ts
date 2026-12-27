@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test'
 import { existsSync } from 'node:fs'
 import path from 'node:path'
 import type { ShellState } from '../app/shared/types.ts'
-import { close, launch, sized, takeErrors } from './daylens.ts'
+import { close, launch, sized, takeErrors, type Daylens } from './daylens.ts'
 import { attach, fakeServices, member, openAccount, returning, signIn } from './work.ts'
 
 test.skip(process.env.VITE_DAYLENS_ENTERPRISE !== '1' || !!process.env.DAYLENS_E2E_APP, 'Enterprise source build only')
@@ -73,7 +73,7 @@ test('nothing is recorded before Start Daylens, and only a verified work member 
     await expect(rail.getByRole('button', { name: 'Today', exact: true })).toHaveAttribute('aria-current', 'page')
     const account = await openAccount(d)
     for (const text of [member.name, member.email, member.orgName]) await expect(account).toContainText(text)
-    await expect(account.getByRole('listitem')).toHaveCount(7)
+    await expect(account.getByRole('listitem')).toHaveCount(8)
     await attach(d, 'work-account')
     const renderer = await page.evaluate(() => JSON.stringify([document.body.innerHTML, localStorage, sessionStorage, document.cookie]))
     expect(renderer + JSON.stringify(await shell())).not.toMatch(/fixture-(client|session)-token/)
@@ -165,21 +165,24 @@ test('someone who signed in with a code and is removed before Daylens closes is 
   }
 })
 
+/** Catches the real notification at the OS boundary, even on runners without a notification service or anyone at the computer. */
+const timesheetNotes = (d: Daylens) => d.app.evaluateHandle(({ Notification, powerMonitor }) => {
+  const notes: Electron.Notification[] = []
+  powerMonitor.getSystemIdleTime = () => 0
+  Notification.isSupported = () => true
+  Notification.prototype.show = function () {
+    if (this.title.startsWith('Your timesheet')) notes.push(this)
+  }
+  return notes
+})
+
 test('last week’s unsent timesheet reminds once, and the reminder opens that week', async () => {
-  const d = await launch({ world: 'bakery' }, returning({ sawFirm: true }))
+  const d = await launch({ world: 'bakery', days: 4 }, returning({ sawFirm: true }))
   const page = d.window
   try {
     const sync = await fakeServices(d)
     await sync.evaluate((service) => { service.timesheet = { weekStart: '2031-02-24' } })
-    // Catch the real notification at the OS boundary, even on runners without a notification service.
-    const shown = await d.app.evaluateHandle(({ Notification }) => {
-      const notes: Electron.Notification[] = []
-      Notification.isSupported = () => true
-      Notification.prototype.show = function () {
-        if (this.title.startsWith('Your timesheet')) notes.push(this)
-      }
-      return notes
-    })
+    const shown = await timesheetNotes(d)
     await signIn(d)
     await expect.poll(() => shown.evaluate(notes => notes.length)).toBe(1)
     const { title, body } = await shown.evaluate(([note]) => ({ title: note!.title, body: note!.body }))
@@ -189,6 +192,20 @@ test('last week’s unsent timesheet reminds once, and the reminder opens that w
     await expect(page.getByRole('main').getByRole('heading', { level: 1 })).toHaveText('24 February – 2 March')
     expect(await sync.evaluate(s => s.opened), 'nothing opens a browser').toEqual([])
     expect(takeErrors(d)).toEqual([])
+  } finally {
+    await close(d)
+  }
+})
+
+test('an unsent week with nothing recorded in it isn’t reminded', async () => {
+  const d = await launch({ world: 'bakery' }, returning({ sawFirm: true }))
+  try {
+    const sync = await fakeServices(d)
+    await sync.evaluate((service) => { service.timesheet = { weekStart: '2031-02-24' } })
+    const shown = await timesheetNotes(d)
+    await signIn(d)
+    await expect.poll(() => sync.evaluate((s) => s.accepted.length)).toBeGreaterThan(0)
+    expect(await shown.evaluate((notes) => notes.length)).toBe(0)
   } finally {
     await close(d)
   }

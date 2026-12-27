@@ -192,8 +192,8 @@ test('only time matched to a client leaves, web work waits a day, and a private 
   const span = (n: number, from: number, minutes: number, app: string, title: string, site: string | null = null) => insert.run(n, nine + from * MIN, nine + (from + minutes) * MIN, 'app.' + app.toLowerCase(), app, title, site)
   span(1, 0, 20, 'Excel', 'Pine Works schedules.xlsx')
   span(2, 20, 30, 'Notes', 'Holiday plans')
-  span(3, 60, 15, 'Chrome', 'Pine Works statements', 'bank.example')
-  span(4, 75, 10, 'Excel', 'Pine Works schedules.xlsx')
+  span(3, 70, 15, 'Chrome', 'Pine Works statements', 'bank.example')
+  span(4, 105, 10, 'Excel', 'Pine Works schedules.xlsx')
   r.clock.t = nine + 2 * HOUR
   const row = r.storage.writeHour({ start_wall_ms: nine + HOUR, tz: 'Example/Town', status: 'facts' }, r.storage.hourBasis(nine + HOUR))
   r.storage.correct(row.id, 'summary', 'Moved my own savings.')
@@ -207,26 +207,54 @@ test('only time matched to a client leaves, web work waits a day, and a private 
     return blocks.map(b => [(b.startMs - nine) / MIN, (b.endMs - nine) / MIN, b.deleted ? 'taken back' : b.app, b.summary])
   }
 
-  assert.deepEqual(await send(), [[0, 20, 'Excel', null], [75, 85, 'Excel', 'Moved my own savings.']])
+  assert.deepEqual(await send(), [[0, 20, 'Excel', null], [105, 115, 'Excel', 'Moved my own savings.']])
   assert.deepEqual(sync.days(day), [{ date: day, here_ms: 30 * MIN, waits_ms: 15 * MIN }])
   assert.deepEqual(sync.share(nine + 20 * MIN, nine + 50 * MIN), { state: 'here', clients: [], waits: false })
-  assert.deepEqual(sync.share(nine + 60 * MIN, nine + 75 * MIN), { state: 'firm', clients: ['Pine Works'], waits: true })
+  assert.deepEqual(sync.share(nine + 70 * MIN, nine + 85 * MIN), { state: 'firm', clients: ['Pine Works'], waits: true })
 
   sync.release(day)
-  assert.deepEqual(await send(), [[60, 75, 'Chrome', 'Moved my own savings.']])
+  assert.deepEqual(await send(), [[70, 85, 'Chrome', 'Moved my own savings.']])
   assert.equal(sync.days(day)![0]!.waits_ms, 0)
 
   // Kept private: the page goes, and so do the words written about that hour.
-  sync.keep(nine + 60 * MIN, nine + 75 * MIN, true)
-  assert.deepEqual(await send(), [[60, 75, 'taken back', null], [75, 85, 'Excel', null]])
-  assert.equal(sync.share(nine + 60 * MIN, nine + 75 * MIN)!.state, 'private')
+  sync.keep(nine + 70 * MIN, nine + 85 * MIN, true)
+  assert.deepEqual(await send(), [[70, 85, 'taken back', null], [105, 115, 'Excel', null]])
+  assert.equal(sync.share(nine + 70 * MIN, nine + 85 * MIN)!.state, 'private')
   assert.equal(sync.days(day)![0]!.here_ms, 30 * MIN, 'private time isn’t offered for the timesheet')
   sync.changed()
   r.clock.t += 48 * HOUR
   assert.deepEqual(await send(), [], 'and never goes later')
 
-  sync.keep(nine + 60 * MIN, nine + 75 * MIN, false)
+  sync.keep(nine + 70 * MIN, nine + 85 * MIN, false)
   assert.deepEqual((await send()).map(b => b[2]), ['Chrome', 'Excel'])
+})
+
+test('a session kept private while it is going on stays private as it grows, and the next one goes', async t => {
+  const r = rig()
+  const queue = new SyncQueue(':memory:')
+  t.after(() => { queue.close(); r.close() })
+  const nine = T0 + 9 * HOUR
+  let n = 0
+  const excel = (from: number, to: number) => {
+    r.storage.db.prepare("INSERT INTO intervals (obs_id,start_wall_ms,end_wall_ms,tz_offset_min,app_id,app_name,title,title_state,site) VALUES (?,?,?,-300,'app.excel','Excel','Pine Works schedules.xlsx','ok',NULL)").run(++n, nine + from * MIN, nine + to * MIN)
+    r.clock.t = nine + to * MIN
+  }
+  const sync = new ReaderSync(new Reader(r.storage.db, () => r.clock.t), queue)
+  const send = async () => {
+    const { blocks } = await sync.batch({ type: 'sync', config: { clients: [{ id: 'pine', name: 'Pine Works', code: 'PW', aliases: [], domains: [], emailDomains: [] }], projects: [], timeZone: 'Etc/GMT+5' } }, () => {})
+    queue.ack(blocks)
+    return blocks.map(b => [(b.startMs - nine) / MIN, (b.endMs - nine) / MIN, b.deleted])
+  }
+  excel(0, 20)
+  assert.deepEqual(await send(), [[0, 20, false]])
+  sync.keep(nine, nine + 20 * MIN, true)
+  excel(20, 50)
+  assert.deepEqual(await send(), [[0, 20, true]])
+  assert.equal(sync.share(nine, nine + 50 * MIN)!.state, 'private')
+  excel(90, 100)
+  assert.deepEqual(await send(), [[90, 100, false]])
+  sync.keep(nine, nine + 50 * MIN, false)
+  assert.deepEqual(await send(), [[0, 50, false]])
 })
 
 test('web work not sent early goes once its day is over', async t => {

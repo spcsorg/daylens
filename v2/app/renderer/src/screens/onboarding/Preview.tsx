@@ -25,7 +25,7 @@ export function Preview({ phase }: { phase: number }) {
           </div>
         )}
         <Block i={1} tint="akagera" at="11:15" icon={doc} title="Updated the board pack" time="45m" meta="Akagera Telecom · Board pack" />
-        <Block i={2} tint="lakeview" at="12:00" icon={doc} title="Answered the audit queries" time="30m" meta="Lakeview Breweries · Year-end audit" />
+        <Block i={2} tint="lakeview" at="12:00" icon={doc} title="Checked the year-end accounts" time="30m" meta="Lakeview Breweries · Year-end accounts" />
       </section>
       {phase >= 3 && (
         <section className="wl-card wl-ask">

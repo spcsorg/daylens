@@ -6,6 +6,7 @@ import type { Interval, SyncQueue } from '../main/syncQueue.ts'
 import type { DayBlock, SyncBlock, SyncConfig } from '../shared/desktopSync.ts'
 import type { FirmDay, FirmShare } from '../shared/firm.ts'
 import { HOUR_MS, dateOf, startOf, type Reader, type Span } from './queries.ts'
+import { days as sessionDays } from './sessions.ts'
 import { isBrowser } from './work.ts'
 
 export type SyncRequest = { type: 'sync'; config: SyncConfig | null } | { type: 'sync-ack'; blocks: SyncBlock[] }
@@ -67,10 +68,19 @@ export class ReaderSync {
     return examples
   }
 
+  /** A day's private stretches, each to the end of the session it ends in: one kept private while it's going on stays private. */
+  private kept(date: string): Interval[] {
+    const [from, to] = [startOf(date), startOf(date, 1)]
+    const own = this.queue.kept().filter((k) => k.startMs < to && k.endMs > from)
+    if (!own.length) return own
+    const sessions = sessionDays(this.reader, date, 1).days[0]!.sessions.filter((s) => s.ms !== null)
+    return own.map((k) => ({ ...k, endMs: Math.max(k.endMs, ...sessions.filter((s) => s.start_ms < k.endMs && s.end_ms > k.endMs).map((s) => s.end_ms)) }))
+  }
+
   /** A day's blocks: all of them but what the person kept private, and `web` false leaves out web work too. */
   private blocks(date: string, config: SyncConfig, examples: AttributionCorrection[], options: { web: boolean }): DayBlock[] {
     const spans = this.reader.spans(startOf(date), Math.min(this.reader.now(), startOf(date, 1)))
-    const kept = this.queue.kept()
+    const kept = this.kept(date)
     const open = without(options.web ? spans : spans.filter((x) => !web(x)), kept)
     // What someone wrote about an hour can be about the part they kept private.
     const quiet = (h: { start_ms: number }) => kept.some((k) => k.startMs < h.start_ms + HOUR_MS && k.endMs > h.start_ms)
@@ -104,7 +114,7 @@ export class ReaderSync {
     const examples = this.examples(config)
     const inside = (blocks: DayBlock[]) => blocks.filter((b) => b.clientId && b.startMs < endMs && b.endMs > startMs)
     const matched = inside(this.blocks(date, config, examples, { web: true }))
-    const kept = this.queue.kept().some((k) => k.startMs < endMs && k.endMs > startMs)
+    const kept = this.kept(date).some((k) => k.startMs < endMs && k.endMs > startMs)
     if (!matched.length) return { state: kept ? 'private' : 'here', clients: [], waits: false }
     const ids = [...new Set(matched.map((b) => b.clientId))]
     return {
