@@ -59,7 +59,8 @@ let auth: ReturnType<typeof openWorkEmail> | undefined
 let authorizing = false
 // No work is recorded, read or sent before this: at once in personal Daylens, and on Start Daylens in Enterprise.
 let started = false
-let manualSignIn = false
+// Counts sign-ins by code, so a check of the saved sign-in from before one says nothing about who signed in after it.
+let signIns = 0
 let resumeTimer: ReturnType<typeof setTimeout> | undefined
 // The saved sign-in was checked with the server, or couldn't be for want of a network.
 let checked = false
@@ -499,7 +500,8 @@ const requests = new AssistantRequests({
 
 /** Checks the saved sign-in. The app may already be open on it, and closes again if the firm has ended it. */
 async function resumeWork(delay = 5_000): Promise<void> {
-  if (!work || !auth || verified || manualSignIn || quitting) return
+  if (!work || !auth || verified || quitting) return
+  const asked = signIns
   let member: WorkMember | null = null
   let failed: string | undefined
   try {
@@ -507,7 +509,7 @@ async function resumeWork(delay = 5_000): Promise<void> {
   } catch (err) {
     failed = workError(err)
   }
-  if (manualSignIn || quitting) return
+  if (asked !== signIns || quitting) return
   const open = work.member
   if (failed === 'network' || (open && failed === 'storage')) resumeTimer = setTimeout(() => void resumeWork(Math.min(delay * 3, 120_000)), delay)
   else if (open && !member) return endWork(failed)
@@ -600,7 +602,7 @@ async function workAction(action: WorkAction): Promise<ActionResult> {
     } else {
       if (work.member) return { ok: false, error: 'denied' }
       if (action.a === 'work_send') {
-        manualSignIn = true
+        signIns++
         clearTimeout(resumeTimer)
         delete work.error
         void auth.track('code_requested')

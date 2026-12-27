@@ -24,7 +24,7 @@ export async function fakeServices(d: Daylens, offline = false, person = member)
     const factor = { strategy: 'email_code', email_address_id: 'idn_1' }
     const start = { id: 'sia_1', status: 'needs_first_factor', supported_first_factors: [factor] }
     const headers = { Authorization: 'Bearer fixture-client-token' }
-    const sync = { offline, reads: 0, failed: [] as SyncPayload[], accepted: [] as SyncPayload[], opened: [] as string[], timesheet: null as TimesheetDue | null,
+    const sync = { offline, removed: false, reads: 0, failed: [] as SyncPayload[], accepted: [] as SyncPayload[], opened: [] as string[], timesheet: null as TimesheetDue | null,
       // The firm's pages: none until a test gives them, as on a server from before them.
       firm: null as { firm: Firm; answers: Partial<Record<string, unknown>> } | null, firmMs: 0, read: [] as string[], changes: [] as { change: string; body: unknown }[], refuse: null as string | null, closed: [] as string[] }
     // The server's own part of each change, as far as the app shows it.
@@ -55,10 +55,10 @@ export async function fakeServices(d: Daylens, offline = false, person = member)
       const auth = request.headers.get('authorization')
       if (request.headers.get('origin') !== 'daylens://app') throw new Error('Unexpected origin')
       if (request.method === 'GET' && request.url === 'https://work.example.com/api/desktop/me' && auth === 'Bearer fixture-session-token') {
-        return email === person.email ? Response.json(person) : Response.json({}, { status: 403 })
+        return email === person.email && !sync.removed ? Response.json(person) : Response.json({}, { status: 403 })
       }
       if (url.origin === 'https://work.example.com' && url.pathname.startsWith('/api/desktop/firm')) {
-        if (auth !== 'Bearer fixture-session-token' || request.headers.get('X-Daylens-Member') !== person.memberId) return Response.json({ error: 'denied' }, { status: 403 })
+        if (sync.removed || auth !== 'Bearer fixture-session-token' || request.headers.get('X-Daylens-Member') !== person.memberId) return Response.json({ error: 'denied' }, { status: 403 })
         const page = url.pathname.slice('/api/desktop/firm/'.length)
         if (request.method === 'GET') sync.read.push(page)
         if (!sync.firm) return new Response('<!doctype html>', { status: 404 })
@@ -74,7 +74,7 @@ export async function fakeServices(d: Daylens, offline = false, person = member)
         return Response.json(page ? { data: sync.firm.answers[id ? page + ' ' + id : page] } : sync.firm.firm)
       }
       if (request.url === 'https://work.example.com/api/desktop/sync') {
-        if (email !== person.email || auth !== 'Bearer fixture-session-token' || request.headers.get('X-Daylens-Org') !== person.orgId ||
+        if (sync.removed || email !== person.email || auth !== 'Bearer fixture-session-token' || request.headers.get('X-Daylens-Org') !== person.orgId ||
             request.headers.get('X-Daylens-Member') !== person.memberId) return Response.json({}, { status: 403 })
         if (request.method === 'GET') {
           sync.reads++

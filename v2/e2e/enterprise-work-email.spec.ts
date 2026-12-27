@@ -148,6 +148,23 @@ test('Account shows the failed upload, then retries the same attributed work aut
   }
 })
 
+test('someone who signed in with a code and is removed before Daylens closes is signed out', async () => {
+  const d = await launch({ world: 'bakery' }, returning({ sawFirm: true }))
+  try {
+    const sync = await fakeServices(d, true)
+    await signIn(d)
+    await expect(d.window.locator('.session').first()).toBeVisible()
+    const vault = path.join(d.world.shell, 'Enterprise', 'work-session')
+    expect(existsSync(vault)).toBe(true)
+    const closed = d.app.waitForEvent('close', { timeout: 40_000 })
+    await sync.evaluate((service) => { service.removed = true })
+    await closed
+    expect(existsSync(vault)).toBe(false)
+  } finally {
+    await close(d)
+  }
+})
+
 test('an unsent timesheet reminds once its deadline is near, and the reminder opens that week', async () => {
   const d = await launch({ world: 'bakery' }, returning({ sawFirm: true }))
   const page = d.window
