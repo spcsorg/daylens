@@ -54,10 +54,11 @@ export function me(t: Tables, session: Session | null) {
   const people = seesPeople(access);
   const teams = t.teams.filter((x) => x.orgId === org.id && (!teamIds || teamIds.includes(x.id)));
   return {
+    support: !!member.support,
     member: { name: member.name, title: member.title, role: member.role, scope: teamIds ? teams.map((x) => x.name) : null },
     can,
     /** An owner who hasn't opened setup yet goes there first. */
-    settingUp: member.role === "owner" && org.setup?.done.length === 0,
+    settingUp: member.role === "owner" && !member.support && org.setup?.done.length === 0,
     /** Whether they see anyone's days, and whether some team or the firm shows them only its totals. */
     sees: { people, totals: teamIds !== null && (totalTeamIds === null || totalTeamIds.length > teamIds.length) },
     leads: t.teams.some((x) => x.leadId === member.id && (!teamIds || teamIds.includes(x.id))),
@@ -470,7 +471,7 @@ export function timesheetReview(t: Tables, access: ReviewAccess, id: string, las
       total: sum(own, (l) => l.hours),
     };
   });
-  const name = (who: string | null | undefined) => (!who ? null : who === access.member.id ? "you" : (t.members.find((m) => m.id === who)?.name ?? "another admin"));
+  const name = (who: string | null | undefined) => (!who ? null : who === access.member.id ? "you" : ([...t.members, ...(t.support ?? [])].find((m) => m.id === who)?.name ?? "another admin"));
   return {
     id: sheet.id,
     version: sheet.version,

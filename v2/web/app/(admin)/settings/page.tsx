@@ -28,7 +28,8 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
   const me = await openPage("/settings");
   // Someone who sees only totals but may add clients manages their own Claude here, and nothing about the firm.
   const data = me.sees.people ? await getSettings(session) : null;
-  const tab = !data ? "claude" : params.tab === "members" || params.tab === "access" || params.tab === "odoo" || params.tab === "audit" || (params.tab === "claude" && me.can.add) ? params.tab : "policy";
+  const claude = me.can.add && !me.support;
+  const tab = !data ? "claude" : params.tab === "members" || params.tab === "access" || params.tab === "odoo" || params.tab === "audit" || (params.tab === "claude" && claude) ? params.tab : "policy";
   const origin = webOrigin();
   const month = tab === "audit" ? period("month", params.date, await today()) : null;
   const audit = month && (await getAudit(session, { from: month.from, to: month.to, person: params.person, action: params.action }));
@@ -47,7 +48,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
           </Link>
           <Link href="/settings?tab=access" aria-current={tab === "access" ? "page" : undefined}>Access</Link>
           <Link href="/settings?tab=odoo" aria-current={tab === "odoo" ? "page" : undefined}>Odoo</Link>
-          {me.can.add && <Link href="/settings?tab=claude" aria-current={tab === "claude" ? "page" : undefined}>Claude</Link>}
+          {claude && <Link href="/settings?tab=claude" aria-current={tab === "claude" ? "page" : undefined}>Claude</Link>}
           <Link href="/settings?tab=audit" aria-current={tab === "audit" ? "page" : undefined}>Audit log</Link>
         </nav>}
         {data && tab === "policy" && <PolicyTab data={data} />}

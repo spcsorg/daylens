@@ -15,6 +15,8 @@ import { getMyWeek } from "@/lib/data/my-week";
 import { markSetUp } from "@/lib/data/setup";
 import { AccessError } from "@/lib/data/access";
 import { appDb, asAdmin } from "@/lib/db/client";
+import { me } from "@/lib/data/queries";
+import { loadOrg } from "@/lib/db/store";
 import { desktopSync } from "@/lib/desktop-sync";
 import { seededDatabase } from "./db";
 
@@ -51,6 +53,9 @@ it("sends an owner to setup until they've opened it, and nobody else", async () 
   expect((await getMe(as(owner), env.db)).settingUp).toBe(false);
   await env.pool.query("update orgs set setup = default");
   expect((await getMe(as(owner), env.db)).settingUp).toBe(true);
+  const t = await asAdmin(env.db, id(owner), (tx) => loadOrg(tx, id(owner)));
+  t.support = [{ ...t.members.find((m) => m.id === id(owner))!, id: "support", support: true }];
+  expect(me(t, { memberId: "support" }).settingUp).toBe(false);
   const overview = () => OverviewPage({ searchParams: Promise.resolve({}) });
   await expect(overview()).rejects.toThrow("to /setup");
   await expect(SetupPage()).rejects.toThrow("to /how-it-works");

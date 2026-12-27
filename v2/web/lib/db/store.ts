@@ -76,7 +76,8 @@ export async function loadOrg(tx: Tx, adminId: string): Promise<Tables> {
   if (!data) return t;
   const { teams, links, clients, projects } = data;
   t.orgs = data.orgs;
-  t.members = data.members;
+  t.members = data.members.filter((m) => !m.support);
+  t.support = data.members.filter((m) => m.support);
   t.teams = teams;
   t.teamMembers = links;
   t.accessGrants = data.grants;

@@ -1,6 +1,7 @@
 import { and, eq, gte, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
-import { appDb, type Db } from "../db/client";
+import { appDb, asAdmin, type Db } from "../db/client";
 import * as s from "../db/schema";
+import { loadOrg } from "../db/store";
 import { addDays, localDate } from "../domain/time";
 import { shortDate } from "../format";
 import { requireAdmin, type Session } from "./access";
@@ -163,8 +164,8 @@ export type LeaveSyncState = { on: boolean; syncedAt: number | null; problem: st
 
 /** Whether leave comes from Odoo and when it last did. What went wrong and who was left out are for the owner. */
 export async function getLeaveSync(session: Session, db: Db = appDb()): Promise<LeaveSyncState | null> {
-  const seen = await asWriter(session, db, async (tx, t) => {
-    const access = requireAdmin(t, session);
+  const seen = await asAdmin(db, session.memberId, async (tx) => {
+    const access = requireAdmin(await loadOrg(tx, session.memberId), session);
     const [row] = await tx.select({ on: s.odooConnections.leaveSync, at: s.odooConnections.leaveSyncedAt }).from(s.odooConnections).where(eq(s.odooConnections.orgId, access.org.id));
     return row ? { ...row, orgId: access.org.id, owner: access.member.role === "owner" } : null;
   });
