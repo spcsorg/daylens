@@ -88,6 +88,23 @@ it("gives a client without a project one, and the firm's own work a place, once"
   expect(rows.map((r) => r.team_id).sort()).toEqual(after.teams.map((t) => t.id).sort());
 });
 
+it("puts teams on clients loaded without anyone, so staff can see them and send a week", async () => {
+  await env.pool.query("begin; delete from timesheet_lines; delete from assignments; delete from client_teams; commit");
+  const loaded = (name: string, code: string, extra = {}) => createClient(as(owner), { ...newClient, name, code, ...extra }, env.db);
+  const [open, taxOnly, hidden] = [await loaded("Oakmere Hotels", "OAK"), await loaded("Birchway Motors", "BIR", { teamIds: [team("Tax")] }), await loaded("Sorrel Insurance", "SOR", { private: true })];
+  await finishStep(as(owner), "clients", env.db);
+  const teamsOn = async (client: string) => (await env.pool.query("select a.team_id from assignments a join projects p on p.id = a.project_id where p.client_id = $1", [client])).rows.map((r) => r.team_id).sort();
+  expect(await teamsOn(open)).toEqual((await read()).teams.map((x) => x.id).sort());
+  expect(await teamsOn(taxOnly)).toEqual([team("Tax")]);
+  expect(await teamsOn(hidden)).toEqual([]);
+
+  const row = { name: "Birchway Motors", code: "BIR", billable: true, private: false, teamIds: [team("Audit")], projects: [] };
+  await addClients(as(owner), [row], env.db);
+  expect(await teamsOn(taxOnly)).toEqual([team("Tax"), team("Audit")].sort());
+  await finishStep(as(owner), "clients", env.db);
+  expect(await teamsOn(taxOnly)).toHaveLength(2);
+});
+
 it("makes codes that are free, and moves billing with the client's projects", async () => {
   const client = await createClient(as(owner), { ...newClient, name: "Tamsin Foods", code: "TAM" }, env.db);
   await addProject(as(owner), client, "Tax return 2026", env.db);

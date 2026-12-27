@@ -264,6 +264,26 @@ export function putOnClient(session: Session, clientId: string, who: { memberId?
   }, "clients");
 }
 
+/**
+ * Puts a client's teams on its open projects that have nobody yet, because staff only see and fill in projects they're on.
+ * A client under no team is for every team, and `joining` teams go on every open project. A private client waits for people to be added.
+ * Needs loadAssignments first.
+ */
+export async function putTeamsOn(tx: Tx, t: Tables, access: Access, client: { id: string; private?: boolean }, joining: string[] = []) {
+  if (client.private) return;
+  const mayAssign = (id: string) => t.teams.some((x) => x.id === id && !x.leadId) && (!access.teamIds || access.teamIds.includes(id));
+  const listed = t.clientTeams.flatMap((x) => (x.clientId === client.id ? [x.teamId] : []));
+  const teams = (listed.length ? listed : t.teams.map((x) => x.id)).filter(mayAssign);
+  for (const p of t.projects.filter((x) => x.clientId === client.id && !x.archivedAt)) {
+    const on = t.assignments.filter((a) => a.projectId === p.id);
+    for (const teamId of on.length ? joining.filter((id) => mayAssign(id) && !on.some((a) => a.teamId === id)) : teams) {
+      const [{ id }] = (await tx.insert(s.assignments).values({ orgId: access.org.id, projectId: p.id, teamId }).returning({ id: s.assignments.id })) as [{ id: string }];
+      t.assignments.push({ id, orgId: access.org.id, projectId: p.id, teamId });
+      await audit(tx, access, "assignment.created", `project:${p.id}/team:${teamId}`);
+    }
+  }
+}
+
 /** Takes a person or a team off all of a client's projects. Their hours stay. */
 export function takeOffClient(session: Session, clientId: string, who: { memberId?: string; teamId?: string }, db: Db = appDb()) {
   return asEditor(session, db, async (tx, t, access) => {

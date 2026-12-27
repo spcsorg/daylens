@@ -1,13 +1,13 @@
 import { and, eq, sql } from "drizzle-orm";
 import { appDb, asAdmin, type Db, type Tx } from "../db/client";
 import * as s from "../db/schema";
-import { loadOrg } from "../db/store";
+import { loadAssignments, loadOrg } from "../db/store";
 import { same, teamInUse } from "../domain/lists";
 import { SETUP_STEPS, type AccessLevel, type Client, type SetupStep, type Tables } from "../domain/model";
 import { roleOf, type GivenRole } from "../domain/roles";
 import { dashboardAccess, type Access, type Session } from "./access";
 import { localDate } from "../domain/time";
-import { addClient, addProject as insertProject, asEditor, asWriter, audit, changeClient, createProject, validDate, ValidationError } from "./catalog";
+import { addClient, addProject as insertProject, asEditor, asWriter, audit, changeClient, createProject, putTeamsOn, validDate, ValidationError } from "./catalog";
 import { inviteMember } from "./invite";
 import { requireOwner, setAccess, updateMember, updatePolicy, type Policy } from "./settings";
 
@@ -149,6 +149,7 @@ export function addClients(session: Session, rows: NewClient[], db: Db = appDb()
   return asEditor(session, db, async (tx, t, access) => {
     const orgId = access.org.id;
     const taken = codes(t.projects);
+    await loadAssignments(tx, t, orgId);
     for (const { projects, ...fields } of rows) {
       const { name, billable } = fields;
       let client = t.clients.find((c) => same(c.name, name.trim()));
@@ -156,14 +157,20 @@ export function addClients(session: Session, rows: NewClient[], db: Db = appDb()
       else if (client.archivedAt) {
         await tx.update(s.clients).set({ archivedAt: null }).where(and(eq(s.clients.id, client.id), eq(s.clients.orgId, orgId)));
         await audit(tx, access, "client.restored", `client:${client.id}`);
+        const { id } = client;
         client.archivedAt = undefined;
-        await changeClient(tx, t, access, client.id, fields);
+        await changeClient(tx, t, access, id, fields);
+        client.private = fields.private;
+        t.clientTeams = t.clientTeams.filter((x) => x.clientId !== id);
       } else {
         const { id } = client;
         const now = t.clientTeams.flatMap((x) => (x.clientId === id ? [x.teamId] : []));
         if (fields.teamIds.some((x) => !now.includes(x))) await changeClient(tx, t, access, id, { teamIds: [...new Set([...now, ...fields.teamIds])] });
       }
       const { id: clientId, code } = client;
+      const before = new Set(t.clientTeams.flatMap((x) => (x.clientId === clientId ? [x.teamId] : [])));
+      const joining = fields.teamIds.filter((x) => !before.has(x));
+      t.clientTeams.push(...joining.map((teamId) => ({ orgId, clientId, teamId })));
       const open = t.projects.some((p) => p.clientId === clientId && !p.archivedAt);
       for (const title of projects.length || open ? projects : [DEFAULT_PROJECT]) {
         const had = t.projects.find((p) => p.clientId === clientId && same(p.name, title.trim()));
@@ -174,6 +181,7 @@ export function addClients(session: Session, rows: NewClient[], db: Db = appDb()
           had.archivedAt = undefined;
         }
       }
+      await putTeamsOn(tx, t, access, client, joining);
     }
   }, "clients");
 }
@@ -242,7 +250,7 @@ export async function addPerson(session: Session, input: { name: string; email: 
   return id;
 }
 
-/** Nobody can fill in a week for a client without a project, and the firm's own hours need somewhere to go. */
+/** Nobody can see or fill in a client until it has a project with them on it, and the firm's own hours need somewhere to go. */
 async function fillGaps(tx: Tx, t: Tables, access: Access) {
   const { org } = access;
   const orgId = org.id;
@@ -250,11 +258,14 @@ async function fillGaps(tx: Tx, t: Tables, access: Access) {
   const project = async (clientId: string, name: string, code: string, billable: boolean) => {
     const [{ id }] = (await tx.insert(s.projects).values({ orgId, clientId, name, code: freeCode(code, taken), billable, keywords: [] }).returning({ id: s.projects.id })) as [{ id: string }];
     await audit(tx, access, "project.created", `project:${id}`);
+    t.projects.push({ id, orgId, clientId, name, code, billable, keywords: [] });
     return id;
   };
+  await loadAssignments(tx, t, orgId);
   for (const c of t.clients) {
-    if (c.archivedAt || t.projects.some((p) => p.clientId === c.id && !p.archivedAt)) continue;
-    await project(c.id, DEFAULT_PROJECT, `${c.code} work`, c.billable);
+    if (c.archivedAt) continue;
+    if (!t.projects.some((p) => p.clientId === c.id && !p.archivedAt)) await project(c.id, DEFAULT_PROJECT, `${c.code} work`, c.billable);
+    await putTeamsOn(tx, t, access, c);
   }
   if (t.clients.some((c) => isOwnWork(t, c))) return;
   const name = `${org.shortName}’s own work`;
