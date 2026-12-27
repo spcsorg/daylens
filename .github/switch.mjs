@@ -30,7 +30,7 @@ const running = (app) => has(commands(), app)
 // Each launch picks a free port and says which: a port used a moment ago can still be taken on Windows.
 const portFile = (app) => path.join(support, app === personal ? 'Daylens V2 Shell' : 'Daylens V2 Shell Enterprise', 'DevToolsActivePort')
 const forget = (app) => rmSync(portFile(app), { force: true })
-const start = (app) => WIN ? void spawn(path.join(process.env.APPS, app.name, app.name + '.exe'), ['--remote-debugging-port=0', '--remote-allow-origins=*'], { detached: true, stdio: 'ignore' }).unref() : sh('/usr/bin/open', '/Applications/' + app.name + '.app', '--args', '--remote-debugging-port=0', '--remote-allow-origins=*')
+const start = (app, ...args) => WIN ? void spawn(path.join(process.env.APPS, app.name, app.name + '.exe'), [...args, '--remote-debugging-port=0', '--remote-allow-origins=*'], { detached: true, stdio: 'ignore' }).unref() : sh('/usr/bin/open', '/Applications/' + app.name + '.app', '--args', '--remote-debugging-port=0', '--remote-allow-origins=*')
 
 // The recorder of each, looked for all the way through.
 let looks = 0, both = 0
@@ -180,6 +180,38 @@ try {
   const l = commands()
   assert.equal(Number(has(l, personal)) + Number(has(l, enterprise)), 1)
   say('PASS both opened at once: only one stays, ' + (has(l, personal) ? 'personal' : 'Enterprise'))
+
+  // Killed with no chance to tidy up. What is opened before the other starts belongs to neither.
+  const last = has(l, personal) ? personal : enterprise, next = last === personal ? enterprise : personal
+  await until('the one that stayed records', async () => { const w = await page(last); const s = await w.shell(); w.close(); return s.capture === 'running' })
+  await sleep(3000)
+  if (WIN) sh('taskkill', '/f', '/im', last.name + '.exe')
+  else try { sh('/usr/bin/pkill', '-9', '-f', '^/Applications/' + last.name + '.app/Contents/') } catch {}
+  await until('it is gone', () => !running(last))
+  visit('nobody was open')
+  await sleep(3000)
+  start(next)
+  const w = await page(next)
+  await until('the other records after a crash', async () => (await w.shell()).capture === 'running')
+  await sleep(3000)
+  visit(next === enterprise ? 'kestrel audit' : 'bulb order')
+  if (!WIN || next === personal) await until('its own page', () => pages(next).includes(next === enterprise ? 'kestrel audit' : 'bulb order'), 120_000)
+  assert.ok(!pages(next).includes('nobody was open'), 'took a page from before it was opened')
+  assert.ok(!pages(enterprise).some((t) => /garden|seed|bulb/.test(t)) && !pages(personal).some((t) => t.includes('kestrel')))
+  w.close()
+  say(`PASS ${last.name} was killed, ${next.name} opened after it and took nothing from before`)
+
+  if (WIN) {
+    // Both open at login: the one in use last stays.
+    sh('taskkill', '/f', '/im', next.name + '.exe')
+    await until('it is gone', () => !running(next))
+    await sleep(3000)
+    start(last, '--at-login'); start(next, '--at-login')
+    await until('one stays', () => running(next) && !running(last), 40_000)
+    await sleep(20_000)
+    assert.ok(running(next) && !running(last))
+    say(`PASS both opened at login: ${next.name}, the one in use last, stays`)
+  }
 
   const runs = (app) => sql(app, 'SELECT started_wall_ms, coalesce(ended_wall_ms, last_heartbeat_wall_ms, started_wall_ms) FROM capture_runs').split('\n').map((x) => x.split('|').map(Number))
   for (const [a, b] of runs(personal)) for (const [c, d] of runs(enterprise)) assert.ok(b <= c || d <= a, `both recorded: ${a}-${b} and ${c}-${d}`)
