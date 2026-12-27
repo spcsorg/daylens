@@ -92,6 +92,7 @@ jobs:
         run: |
           docker build -f web/jobs.Dockerfile -t daylens-jobs .
           docker run --rm --network host -e DATABASE_URL daylens-jobs | tee /dev/stderr | grep -qx 'Deleted.'
+          docker run --rm --network host -e DATABASE_URL daylens-jobs node_modules/.bin/tsx scripts/sync-leave.ts | tee /dev/stderr | grep -qx 'No firm brings in leave from Odoo.'
 
   dashboard:
     name: Windows x64 local dashboard

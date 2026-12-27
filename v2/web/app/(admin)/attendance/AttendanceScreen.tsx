@@ -82,7 +82,7 @@ export function AttendanceScreen({ data, month, sub, controls, filters, today }:
                       <span className="app-row-text">
                         <span className="app-row-name">{l.name}</span>
                         <span className="app-row-detail">
-                          {l.type} · {when(l.startsOn, l.endsOn)} · {l.days} day{l.days === 1 ? "" : "s"}
+                          {l.type} · {when(l.startsOn, l.endsOn)} · {l.days} day{l.days === 1 ? "" : "s"}{l.fromOdoo ? " · from Odoo" : ""}
                         </span>
                       </span>
                       {l.editable && <span className="att-edit">Edit</span>}

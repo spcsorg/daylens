@@ -21,6 +21,7 @@
     "db:restore": "tsx scripts/restore.ts",
     "db:create-org": "tsx scripts/create-org.ts",
     "db:prune": "tsx scripts/prune.ts",
+    "db:sync-leave": "tsx scripts/sync-leave.ts",
     "db:rebuild-totals": "tsx scripts/rebuild-totals.ts",
     "db:delete-org": "tsx scripts/delete-org.ts",
     "db:chat-cap": "tsx --conditions=react-server scripts/chat-cap.ts",

@@ -21,6 +21,7 @@ export const AUDIT_ACTIONS: Record<string, string> = {
   "org.odoo_key_rotated": "Odoo key secret rotated",
   "org.pruned": "Old data deleted",
   "org.totals_rebuilt": "Daily totals rebuilt",
+  "org.leave_synced": "Leave brought in from Odoo",
   "member.added": "Person added",
   "member.role_changed": "Role changed",
   "member.access_changed": "Access changed",

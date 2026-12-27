@@ -1,6 +1,6 @@
 {
-  "id": "b65ba53b-cb07-4014-86c8-c21df0951c76",
-  "prevId": "bee9b2c5-3137-421a-aae2-a2bc8ea84fbe",
+  "id": "5a0c1b0e-f776-4d84-96fc-0a622bf1e74b",
+  "prevId": "69fec99a-34a0-4984-ae1a-80b645832cce",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -592,169 +592,6 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.chat_calls": {
-      "name": "chat_calls",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "org_id": {
-          "name": "org_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "member_id": {
-          "name": "member_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "at": {
-          "name": "at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "model": {
-          "name": "model",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "input_tokens": {
-          "name": "input_tokens",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "output_tokens": {
-          "name": "output_tokens",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "cost": {
-          "name": "cost",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {
-        "chat_calls_org_id_at_index": {
-          "name": "chat_calls_org_id_at_index",
-          "columns": [
-            {
-              "expression": "org_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "with": {},
-          "method": "btree",
-          "concurrently": false
-        }
-      },
-      "foreignKeys": {
-        "chat_calls_org_id_orgs_id_fk": {
-          "name": "chat_calls_org_id_orgs_id_fk",
-          "tableFrom": "chat_calls",
-          "columnsFrom": [
-            "org_id"
-          ],
-          "tableTo": "orgs",
-          "columnsTo": [
-            "id"
-          ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
-        },
-        "chat_calls_org_id_member_id_members_org_id_id_fk": {
-          "name": "chat_calls_org_id_member_id_members_org_id_id_fk",
-          "tableFrom": "chat_calls",
-          "columnsFrom": [
-            "org_id",
-            "member_id"
-          ],
-          "tableTo": "members",
-          "columnsTo": [
-            "org_id",
-            "id"
-          ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.chat_caps": {
-      "name": "chat_caps",
-      "schema": "",
-      "columns": {
-        "org_id": {
-          "name": "org_id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "firm_cents": {
-          "name": "firm_cents",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "person_cents": {
-          "name": "person_cents",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "chat_caps_org_id_orgs_id_fk": {
-          "name": "chat_caps_org_id_orgs_id_fk",
-          "tableFrom": "chat_caps",
-          "columnsFrom": [
-            "org_id"
-          ],
-          "tableTo": "orgs",
-          "columnsTo": [
-            "id"
-          ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "chat_caps_not_negative": {
-          "name": "chat_caps_not_negative",
-          "value": "\"chat_caps\".\"firm_cents\" >= 0 and \"chat_caps\".\"person_cents\" >= 0"
-        }
-      },
       "isRLSEnabled": false
     },
     "public.claude_codes": {
@@ -1434,6 +1271,19 @@
           "type": "date",
           "primaryKey": false,
           "notNull": true
+        },
+        "odoo_id": {
+          "name": "odoo_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "odoo_unsure": {
+          "name": "odoo_unsure",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         }
       },
       "indexes": {
@@ -1509,7 +1359,16 @@
         }
       },
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
+      "uniqueConstraints": {
+        "leave_orgId_odooId_unique": {
+          "name": "leave_orgId_odooId_unique",
+          "columns": [
+            "org_id",
+            "odoo_id"
+          ],
+          "nullsNotDistinct": false
+        }
+      },
       "policies": {},
       "checkConstraints": {
         "leave_dates_in_order": {
@@ -1756,6 +1615,32 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true
+        },
+        "leave_sync": {
+          "name": "leave_sync",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "leave_synced_at": {
+          "name": "leave_synced_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "leave_problem": {
+          "name": "leave_problem",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "leave_skipped": {
+          "name": "leave_skipped",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'[]'::jsonb"
         }
       },
       "indexes": {},

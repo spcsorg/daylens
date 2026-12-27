@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { getAudit, getOdoo, getSettings } from "@/lib/data";
+import { getAudit, getLeaveSync, getOdoo, getSettings } from "@/lib/data";
 import { getClaude } from "@/lib/data/claude";
 import { getWaiting } from "@/lib/data/waiting";
 import { period } from "@/lib/period";
@@ -12,6 +12,7 @@ import { Header, Steps } from "../../ui/parts";
 import { AccessTab } from "./AccessTab";
 import { AuditTab } from "./AuditTab";
 import { ClaudeTab } from "./ClaudeTab";
+import { LeaveSync } from "./LeaveSync";
 import { MembersTab, OdooTab, PolicyTab } from "./SettingsScreen";
 
 type Params = Record<string, string | undefined>;
@@ -31,6 +32,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
   const origin = webOrigin();
   const month = tab === "audit" ? period("month", params.date, await today()) : null;
   const audit = month && (await getAudit(session, { from: month.from, to: month.to, person: params.person, action: params.action }));
+  const leave = tab === "odoo" ? await getLeaveSync(session) : null;
   return (
     <>
       <Header title="Settings" sub={!data || data.canEdit ? me.org.name : `${me.org.name} · read only`}>
@@ -52,6 +54,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
         {data && tab === "members" && <MembersTab data={data} />}
         {data && tab === "access" && <AccessTab data={data} />}
         {data && tab === "odoo" && <OdooTab odoo={await getOdoo(session)} canEdit={data.canEdit} />}
+        {data && leave && <LeaveSync sync={leave} canEdit={data.canEdit} timeZone={data.policy.timeZone} />}
         {tab === "claude" && <ClaudeTab connected={(await getClaude(session)).connected} waiting={(await getWaiting(session)).length} address={origin && `${origin}/mcp`} />}
         {month && audit && (
           <>
