@@ -18,6 +18,8 @@ function client(x: Partial<Record<keyof ClientInput, unknown>>): Partial<ClientI
   if ("name" in x) out.name = str(x.name);
   if ("code" in x) out.code = str(x.code);
   if ("billable" in x) out.billable = x.billable === true;
+  if ("private" in x) out.private = x.private === true;
+  if ("teamIds" in x) out.teamIds = [...new Set(strs(x.teamIds))];
   if ("aliases" in x) out.aliases = strs(x.aliases);
   if ("domains" in x) out.domains = strs(x.domains);
   if ("emailDomains" in x) out.emailDomains = strs(x.emailDomains);
