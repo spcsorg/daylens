@@ -1,7 +1,11 @@
+import { lakeLife } from './motion.ts'
+
 export function mountDaylight(
   stage: HTMLElement,
   sun: HTMLElement,
   lake: HTMLCanvasElement,
+  water: HTMLCanvasElement,
+  boat: HTMLButtonElement,
   garden: HTMLCanvasElement,
   grain: HTMLCanvasElement,
   initial: number,
@@ -76,6 +80,9 @@ export function mountDaylight(
       (_, i) => 'M-2 ' + (-12 - i * 6) + 'q5 -12 20 -18 M-2 ' + (-12 - i * 6) + 'q-9 -12 -18 -17',
     ).join(' '),
   )
+  const events = new AbortController()
+  const life = lakeLife(stage, boat, water, reduced, events.signal, wake)
+  let drawFlowers = () => {}
   function paint() {
     if (!W || !H) return
     const t = limit(0, day, 1),
@@ -217,117 +224,123 @@ export function mountDaylight(
       for (let i = 0; i < 16; i++) oval(c, rand() * 35 - 18, -19 - rand() * 8, rand() * 16 + 4, rand() * 6 + 2, C(7))
       c.restore()
     }
-    c.translate(545, 690)
-    path(c, 'M-18 -3H17L10 2H-11Z', C(8))
-    path(c, 'M0 -41V-6H-14Z', C(3))
-    path(c, 'M3 -33L14 -6H3Z', C(11))
-    path(c, 'M-10 6L16 5L-3 9L9 12L-8 13Z', C(8, 0.3))
     c.restore()
-    seed = 403
-    const g = garden.getContext('2d')!
-    g.setTransform(dpr, 0, 0, dpr, 0, 0)
-    g.clearRect(0, 0, W, H)
-    const unit = Math.min(W / 850, H / 810)
-    function leaf(x: number, y: number, h: number, angle: number, breadth: number, back: boolean, flip: number) {
-      g.save()
-      g.translate(x, y)
-      g.rotate(angle)
-      g.scale(breadth * flip, h / 100)
-      const bias = Math.sin(angle) * (0.5 - t) + 0.5
-      const dark = tone(P[12]!, P[8]!, rand() * 0.36),
-        bright = tone(P[13]!, P[14]!, rand() * 0.22)
-      const top = tone(dark, bright, (back ? 0.34 : 0.62) + rand() * 0.19)
-      let d = 'M0 0C-14 -22 -23 -54 -1 -100C-1 -73 34 -56 0 0Z'
-      path(g, d, stops(g.createLinearGradient(0, 0, 0, -100), rgb(dark), rgb(top)))
-      path(
-        g,
-        'M0 0Q-6 -53 -1 -100C-1 -73 34 -56 0 0Z',
-        rgb(bias > 0.48 ? bright : P[12]!, 0.2 + Math.abs(bias - 0.48) * 0.54),
-      )
-      g.clip(new Path2D(d))
-      path(g, 'M0 0Q-6 -53 -1 -100', null, rgb(bright, 0.54), 0.6)
-      g.strokeStyle = rgb(bright, 0.18)
-      g.lineWidth = 0.36
-      g.stroke(veins)
-      g.restore()
-    }
-    function bloom(x: number, y: number, k: number, a: number) {
-      g.save()
-      g.translate(x, y)
-      g.rotate(a + t * 0.37)
-      g.scale(k, k * 0.84)
-      for (let j = 0; j < 9; j++) {
-        g.rotate(0.698)
+    life.light(W, H, dpr, C(8), C(3), C(11))
+    drawFlowers = () => {
+      let bloomIndex = 0
+      seed = 403
+      const g = garden.getContext('2d')!
+      g.setTransform(dpr, 0, 0, dpr, 0, 0)
+      g.clearRect(0, 0, W, H)
+      const unit = Math.min(W / 850, H / 810)
+      function leaf(x: number, y: number, h: number, angle: number, breadth: number, back: boolean, flip: number) {
         g.save()
-        g.scale(0.86 + rand() * 0.29, 0.8 + rand() * 0.37)
+        g.translate(x, y)
+        g.rotate(angle)
+        g.scale(breadth * flip, h / 100)
+        const bias = Math.sin(angle) * (0.5 - t) + 0.5
+        const dark = tone(P[12]!, P[8]!, rand() * 0.36),
+          bright = tone(P[13]!, P[14]!, rand() * 0.22)
+        const top = tone(dark, bright, (back ? 0.34 : 0.62) + rand() * 0.19)
+        let d = 'M0 0C-14 -22 -23 -54 -1 -100C-1 -73 34 -56 0 0Z'
+        path(g, d, stops(g.createLinearGradient(0, 0, 0, -100), rgb(dark), rgb(top)))
         path(
           g,
-          'M0 0C-6 -7 -20 -23 -9 -29Q-5 -34 0 -30Q8 -35 11 -27C15 -15 5 -6 0 0Z',
-          stops(
-            g.createLinearGradient(0, 0, 0, -31),
-            rgb(tone(P[15]!, P[8]!, 0.4)),
-            C(15),
-            rgb(tone(P[15]!, P[3]!, 0.15 + rand() * 0.36)),
-          ),
+          'M0 0Q-6 -53 -1 -100C-1 -73 34 -56 0 0Z',
+          rgb(bias > 0.48 ? bright : P[12]!, 0.2 + Math.abs(bias - 0.48) * 0.54),
         )
-        path(g, 'M0 -3L-5 -27M2 -7L6 -22', null, C(3, 0.31), 0.7)
+        g.clip(new Path2D(d))
+        path(g, 'M0 0Q-6 -53 -1 -100', null, rgb(bright, 0.54), 0.6)
+        g.strokeStyle = rgb(bright, 0.18)
+        g.lineWidth = 0.36
+        g.stroke(veins)
         g.restore()
       }
-      oval(g, 0, 0, 8, 7, C(8))
-      for (let i = 0; i < 27; i++) {
-        let a = i * 2.4,
-          r = Math.sqrt(i) * 1.5
-        oval(g, Math.cos(a) * r, Math.sin(a) * r, 1.35, 1.5, C(i % 3 ? 14 : 11))
-      }
-      g.restore()
-    }
-    for (let side of [1, -1]) {
-      g.save()
-      g.translate(side === 1 ? -4 : W + 4, H + 5)
-      g.scale(unit * side, unit)
-      g.transform(1, 0, side * 0.095 * (0.5 - t), 1, 0, 0)
-      for (let j = 0; j < 22; j++) {
-        let x = rand() * 330,
-          h = rand() * 107 + 30 + Math.max(0, 175 - x) * 0.79
-        leaf(x, 27, h, rand() * 1.8 - 0.9, h * (0.005 + rand() * 0.005), true, j % 2 ? 1 : -1)
-      }
-      for (let [x, h, bend, s] of side === 1
-        ? ([
-            [73, 399, 82, 1],
-            [55, 301, 179, 0.73],
-            [194, 187, 115, 0.58],
-          ] as const)
-        : ([
-            [70, 342, 20, 0.83],
-            [43, 252, 145, 0.77],
-            [114, 145, 157, 0.5],
-          ] as const)) {
-        let cx = x + bend,
-          cy = -h
-        path(g, 'M' + x + ' 30 Q' + (x - 8) + ' ' + -h * 0.73 + ' ' + cx + ' ' + cy, null, C(12), 4 * s)
-        path(g, 'M' + (x + 2) + ' 30 Q' + (x - 6) + ' ' + -h * 0.73 + ' ' + cx + ' ' + cy, null, C(13, 0.85), 1.6 * s)
-        for (let j = 1; j < 7; j++) {
-          let f = j / 8,
-            u = x - 16 * f * (1 - f) + bend * f * f,
-            v = 30 * (1 - f) ** 2 - 1.46 * h * f * (1 - f) - h * f * f,
-            sign = j % 2 ? 1 : -1
-          leaf(u, v, s * (133 - j * 10), 0.32 + sign * (0.71 + rand() * 0.39), s * (1.42 - j * 0.113), false, sign)
+      function bloom(x: number, y: number, k: number, a: number) {
+        g.save()
+        g.translate(x, y)
+        g.rotate(a + t * 0.37)
+        g.scale(k, k * 0.84)
+        for (let j = 0; j < 9; j++) {
+          g.rotate(0.698)
+          g.save()
+          g.scale(0.86 + rand() * 0.29, 0.8 + rand() * 0.37)
+          path(
+            g,
+            'M0 0C-6 -7 -20 -23 -9 -29Q-5 -34 0 -30Q8 -35 11 -27C15 -15 5 -6 0 0Z',
+            stops(
+              g.createLinearGradient(0, 0, 0, -31),
+              rgb(tone(P[15]!, P[8]!, 0.4)),
+              C(15),
+              rgb(tone(P[15]!, P[3]!, 0.15 + rand() * 0.36)),
+            ),
+          )
+          path(g, 'M0 -3L-5 -27M2 -7L6 -22', null, C(3, 0.31), 0.7)
+          g.restore()
         }
-        bloom(cx, cy, s * 1.2, side * 0.3)
+        oval(g, 0, 0, 8, 7, C(8))
+        for (let i = 0; i < 27; i++) {
+          let a = i * 2.4,
+            r = Math.sqrt(i) * 1.5
+          oval(g, Math.cos(a) * r, Math.sin(a) * r, 1.35, 1.5, C(i % 3 ? 14 : 11))
+        }
+        g.restore()
       }
-      for (let i = 0; i < 18; i++) {
-        let x = rand() * 260,
-          h = rand() * 132 + 63 + Math.max(0, 132 - x)
-        leaf(x, 39, h, rand() * 1.95 - 0.82, h * (0.006 + rand() * 0.006), false, i % 2 ? 1 : -1)
+      for (let side of [1, -1]) {
+        g.save()
+        g.translate(side === 1 ? -4 : W + 4, H + 5)
+        g.scale(unit * side, unit)
+        g.transform(1, 0, side * 0.095 * (0.5 - t), 1, 0, 0)
+        for (let j = 0; j < 22; j++) {
+          let x = rand() * 330,
+            h = rand() * 107 + 30 + Math.max(0, 175 - x) * 0.79
+          leaf(x, 27, h, rand() * 1.8 - 0.9, h * (0.005 + rand() * 0.005), true, j % 2 ? 1 : -1)
+        }
+        for (let [x, h, bend, s] of side === 1
+          ? ([
+              [73, 399, 82, 1],
+              [55, 301, 179, 0.73],
+              [194, 187, 115, 0.58],
+            ] as const)
+          : ([
+              [70, 342, 20, 0.83],
+              [43, 252, 145, 0.77],
+              [114, 145, 157, 0.5],
+            ] as const)) {
+          const stem = life.flowers[bloomIndex++]!
+          const anchor = x + bend
+          stem.x = (side === 1 ? -4 : W + 4) + unit * (side * anchor - 0.095 * (0.5 - t) * h)
+          stem.y = H + 5 - unit * h
+          stem.radius = Math.max(38, unit * 84 * s)
+          const curve = side * stem.angle
+          const cx = anchor + h * curve,
+            cy = -h + Math.abs(curve) * h * 0.17
+          path(g, 'M' + x + ' 30 Q' + (x - 8) + ' ' + -h * 0.73 + ' ' + cx + ' ' + cy, null, C(12), 4 * s)
+          path(g, 'M' + (x + 2) + ' 30 Q' + (x - 6) + ' ' + -h * 0.73 + ' ' + cx + ' ' + cy, null, C(13, 0.85), 1.6 * s)
+          for (let j = 1; j < 7; j++) {
+            let f = j / 8,
+              u = x - 16 * f * (1 - f) + (cx - x) * f * f,
+              v = 30 * (1 - f) ** 2 - 1.46 * h * f * (1 - f) + cy * f * f,
+              sign = j % 2 ? 1 : -1
+            leaf(u, v, s * (133 - j * 10), 0.32 + sign * (0.71 + rand() * 0.39), s * (1.42 - j * 0.113), false, sign)
+          }
+          bloom(cx, cy, s * 1.2, side * 0.3 + curve * 1.8)
+        }
+        for (let i = 0; i < 18; i++) {
+          let x = rand() * 260,
+            h = rand() * 132 + 63 + Math.max(0, 132 - x)
+          leaf(x, 39, h, rand() * 1.95 - 0.82, h * (0.006 + rand() * 0.006), false, i % 2 ? 1 : -1)
+        }
+        for (let j = 0; j < 57; j++) {
+          let x = rand() * 468,
+            y = 26 + rand() * 94,
+            h = rand() * 115 + 43 + (1 - x / 468) * 72
+          leaf(x, y, h, rand() * 1.7 - 0.8, h * 0.0035, true, 1)
+        }
+        g.restore()
       }
-      for (let j = 0; j < 57; j++) {
-        let x = rand() * 468,
-          y = 26 + rand() * 94,
-          h = rand() * 115 + 43 + (1 - x / 468) * 72
-        leaf(x, y, h, rand() * 1.7 - 0.8, h * 0.0035, true, 1)
-      }
-      g.restore()
     }
+    drawFlowers()
   }
 
   function tick(now: number) {
@@ -335,10 +348,11 @@ export function mountDaylight(
     let dt = Math.min(48, now - last || 16)
     last = now
     const k = 1 - Math.exp(-dt / 43)
+    const swaying = life.tick(dt / 1000)
     if (day !== aim) {
       day = drag !== null || reduced.matches || Math.abs(aim - day) < 0.0005 ? aim : mix(day, aim, k)
       paint()
-    }
+    } else if (swaying) drawFlowers()
     if (lean !== wind || breeze !== tilt) {
       wind = Math.abs(lean - wind) < 0.005 ? lean : mix(wind, lean, k)
       tilt = Math.abs(breeze - tilt) < 0.005 ? breeze : mix(tilt, breeze, k)
@@ -356,7 +370,7 @@ export function mountDaylight(
     W = stage.clientWidth
     H = stage.clientHeight
     dpr = Math.min(devicePixelRatio, 1.5, 1800 / Math.max(W, H))
-    for (let c of [lake, garden]) {
+    for (let c of [lake, water, garden]) {
       c.width = Math.round(W * dpr)
       c.height = Math.round(H * dpr)
     }
@@ -385,7 +399,6 @@ export function mountDaylight(
     if (visible) wake()
   })
   visibility.observe(stage)
-  const events = new AbortController()
   const { signal } = events
   document.addEventListener('visibilitychange', wake, { signal })
   let offset = 0
@@ -420,6 +433,7 @@ export function mountDaylight(
   document.documentElement.addEventListener(
     'pointerleave',
     () => {
+      if (!lean && !breeze) return
       lean = breeze = 0
       wake()
     },
@@ -459,6 +473,10 @@ export function mountDaylight(
     'change',
     () => {
       lean = breeze = 0
+      if (reduced.matches) {
+        wind = tilt = 0
+        garden.style.transform = 'scale(1.035)'
+      }
       wake()
     },
     { signal },
