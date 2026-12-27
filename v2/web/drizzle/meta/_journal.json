@@ -204,6 +204,20 @@
       "when": 1798361323423,
       "tag": "0028_access_rights",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1798363013264,
+      "tag": "0029_odoo_leave",
+      "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1798363013542,
+      "tag": "0030_odoo_leave_policies",
+      "breakpoints": true
     }
   ]
 }
