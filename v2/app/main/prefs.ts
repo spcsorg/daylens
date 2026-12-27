@@ -8,6 +8,10 @@ export interface Prefs {
   aiProvider?: AiProvider
   appearance: 'light' | 'dark' | 'system'
   onboarded: boolean
+  /** Enterprise: the person has read what the firm sees. */
+  sawFirm?: boolean
+  /** Enterprise: when Start Daylens was last pressed or this person last signed in. Nothing earlier joins the record. */
+  recordFrom?: number
   /** Unset until the person has seen the choice. */
   sharing?: boolean
   usage?: UsageLog

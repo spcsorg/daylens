@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { ASK_EMPTY, hourWhen, NO_KEY, SUGGESTIONS } from '../../app/renderer/src/screens/ask/copy.ts'
-import { FIRM_GETS, resendIn, WELCOME_STEPS, WRONG_CODE } from '../../app/renderer/src/screens/onboarding/copy.ts'
+import { FIRM_NEVER_SEES, FIRM_SEES, firmSees, resendIn, WELCOME_STEPS, WRONG_CODE } from '../../app/renderer/src/screens/onboarding/copy.ts'
 import { SETTINGS_COPY, WHAT_GOES_TO_AI } from '../../app/renderer/src/screens/settings/copy.ts'
 import { AWAY_TEXT, EMPTY } from '../../app/renderer/src/screens/today/copy.ts'
 
@@ -17,12 +17,11 @@ test('the welcome steps read as the frames do', () => {
   ])
 })
 
-test('the welcome says once what the firm gets and what it never does, as Settings does', () => {
-  assert.equal(FIRM_GETS, 'Your firm gets times, apps, clients, projects and your edits, never window titles or browsing.')
-  assert.equal(sentences(FIRM_GETS), 1)
-  for (const word of ['times', 'app', 'client', 'project', 'edit', 'indow titles', 'browsing']) {
-    assert.ok(FIRM_GETS.includes(word) && SETTINGS_COPY.activitySynced.includes(word), word)
-  }
+test('the welcome’s last page says what the firm sees and never sees, as Settings does', () => {
+  assert.equal(firmSees('Example Firm'), 'What Example Firm sees')
+  assert.deepEqual(FIRM_SEES.map(([, text]) => text), ['When you work, including right now', 'The app you’re in, like Excel or Teams', 'The client and project', 'Anything you change or write in an entry'])
+  assert.deepEqual(FIRM_NEVER_SEES.map(([, text]) => text), ['Window titles or file names', 'Websites you visit', 'Screenshots, sound, or what you type in other apps'])
+  for (const word of ['times', 'app', 'client', 'project', 'edit', 'indow titles', 'browsing']) assert.ok(SETTINGS_COPY.activitySynced.includes(word), word)
 })
 
 test('a wrong code says what to do next, and Resend counts down in minutes and seconds', () => {

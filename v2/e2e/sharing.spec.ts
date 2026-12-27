@@ -83,6 +83,7 @@ test('sharing: turned off, it stays off when setup moves on by itself', async ()
     await hold(d)
     const main = d.window.getByRole('main')
     const toggle = main.getByRole('switch', { name: LABEL })
+    await expect(main.getByRole('img', { name: 'Allowed' })).toBeVisible()
     await toggle.click()
     // As on Windows, where the helper says a moment later that no permission is needed.
     await d.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.webContents.send('shell', {

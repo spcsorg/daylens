@@ -1,12 +1,16 @@
 import Link from "next/link";
 import { getAudit, getOdoo, getSettings } from "@/lib/data";
+import { getClaude } from "@/lib/data/claude";
+import { getWaiting } from "@/lib/data/waiting";
 import { period } from "@/lib/period";
 import { loadMe, requireSession, today } from "@/lib/session";
+import { webOrigin } from "@/lib/web-config";
 import { ExportButtons } from "../../ui/ExportButtons";
 import { Filters } from "../../ui/Filters";
 import { Icon } from "../../ui/Icon";
 import { Header, Steps } from "../../ui/parts";
 import { AuditTab } from "./AuditTab";
+import { ClaudeTab } from "./ClaudeTab";
 import { MembersTab, OdooTab, PolicyTab } from "./SettingsScreen";
 
 type Params = Record<string, string | undefined>;
@@ -20,7 +24,8 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
   const params = await searchParams;
   const session = await requireSession();
   const [data, me] = [await getSettings(session), await loadMe()];
-  const tab = params.tab === "members" || params.tab === "odoo" || params.tab === "audit" ? params.tab : "policy";
+  const tab = params.tab === "members" || params.tab === "odoo" || params.tab === "claude" || params.tab === "audit" ? params.tab : "policy";
+  const origin = webOrigin();
   const month = tab === "audit" ? period("month", params.date, await today()) : null;
   const audit = month && (await getAudit(session, { from: month.from, to: month.to, person: params.person, action: params.action }));
   return (
@@ -36,11 +41,13 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
             Members <span className="faint">{data.members.filter((m) => m.active).length}</span>
           </Link>
           <Link href="/settings?tab=odoo" aria-current={tab === "odoo" ? "page" : undefined}>Odoo</Link>
+          <Link href="/settings?tab=claude" aria-current={tab === "claude" ? "page" : undefined}>Claude</Link>
           <Link href="/settings?tab=audit" aria-current={tab === "audit" ? "page" : undefined}>Audit log</Link>
         </nav>
         {tab === "policy" && <PolicyTab data={data} />}
         {tab === "members" && <MembersTab data={data} />}
         {tab === "odoo" && <OdooTab odoo={await getOdoo(session)} canEdit={data.canEdit} />}
+        {tab === "claude" && <ClaudeTab connected={(await getClaude(session)).connected} waiting={(await getWaiting(session)).length} address={origin && `${origin}/mcp`} />}
         {month && audit && (
           <>
             <div className="audit-bar">
