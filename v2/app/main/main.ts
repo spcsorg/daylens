@@ -751,7 +751,7 @@ app.whenReady().then(() => {
     // Their day is on this computer, so it opens and records at once, and the server is asked behind it.
     const known = auth.saved()
     if (known) signedIn(known, undefined, true)
-    else if (process.argv.some((a) => a === ENDED + 'removed')) work.error = 'removed'
+    else work.error = ['removed', 'denied'].find((reason) => process.argv.includes(ENDED + reason))
     if (interactive && !win) win = createWindow()
     void resumeWork()
   } else {
