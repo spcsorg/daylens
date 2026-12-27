@@ -75,6 +75,21 @@ function setup() {
   return { work, dataDir: path.join(work, 'data') }
 }
 
+test('only the Daylens that owns the browser extension opens its socket', { skip: WIN }, async () => {
+  for (const [args, open] of [[[], true], [['--no-extension'], false]] as [string[], boolean][]) {
+    const { work, dataDir } = setup()
+    const socket = path.join(work, 'browser', 'browser.sock')
+    const s = startService(dataDir, work, { DAYLENS_V2_BROWSER_SOCKET: socket }, args)
+    try {
+      await waitFor(() => helperPids(work).length > 0 && (!open || s.log().includes('browser socket listening')))
+      assert.equal(existsSync(socket), open)
+    } finally {
+      await stopService(s.proc)
+    }
+    assert.equal(s.log().includes('browser socket'), open)
+  }
+})
+
 test('the service accepts a subscription command without an API key field', async () => {
   const { dataDir } = setup()
   const proc = spawn(process.execPath, [SERVICE, '--helper', process.execPath, '--helper-arg', FAKE, '--data-dir', dataDir])

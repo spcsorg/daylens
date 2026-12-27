@@ -1,5 +1,5 @@
-// Builds macOS apps, the Windows x64 Store package (MSIX) or installer (NSIS), Windows Enterprise (NSIS) or the Linux
-// .deb for this machine's architecture (x64 or arm64). Build on the target OS.
+// Builds macOS apps, the Windows x64 Store package (MSIX) or installer (NSIS), Enterprise for macOS or Windows (NSIS), or
+// the Linux .deb for this machine's architecture (x64 or arm64). Build on the target OS.
 // Usage: node app/package/build.ts [--dir] [--installer] [--test] [--prepackaged]
 //   --dir stops at the app folder, without making archives.
 //   --installer builds personal Daylens's Windows installer instead of the Store package. It never wraps a folder from
@@ -49,12 +49,17 @@ const V2 = path.resolve(import.meta.dirname, '..', '..')
 const ROOT = path.join(V2, '..')
 const PKG = import.meta.dirname
 const OUT = path.join(V2, 'build')
-const pilot = WINDOWS && !TEST && process.env.VITE_DAYLENS_ENTERPRISE === '1' ? pilotSettings() : null
+const WORK = process.env.VITE_DAYLENS_ENTERPRISE === '1'
+const pilot = !LINUX && !TEST && WORK ? pilotSettings() : null
+const product = pilot ? enterprise.productName : 'Daylens'
+const helperApp = `${WORK ? enterprise.productName : 'Daylens'}.app`
+const ICONS = path.join(ROOT, 'build', ...(WORK ? ['enterprise'] : []))
 const output = path.join(OUT, TEST ? 'test' : pilot ? 'enterprise' : 'release')
 const edition = pilot && 'localDashboard' in pilot ? 'local'
   : !pilot?.server ? 'unconfigured-test' : pilot.server.startsWith('http:') ? 'local' : 'pilot'
-const installer = (pilot ? 'Daylens-Enterprise-' + edition : 'Daylens') + '-${version}-win-x64.exe'
-if (values.prepackaged && (!pilot || values.dir)) throw new Error('--prepackaged needs a Windows Enterprise installer build')
+const artifact = (pilot ? 'Daylens-Enterprise-' + edition : 'Daylens') + '-${version}'
+const installer = artifact + '-win-x64.exe'
+if (values.prepackaged && (!WINDOWS || !pilot || values.dir)) throw new Error('--prepackaged needs a Windows Enterprise installer build')
 if (values.installer && (!WINDOWS || pilot || TEST || values.dir)) throw new Error('--installer builds personal Daylens for Windows, on its own')
 const version = (JSON.parse(readFileSync(path.join(V2, 'package.json'), 'utf8')) as { version: string }).version
 const run = (cmd: string, args: string[]) => execFileSync(cmd, args, { cwd: V2, stdio: 'inherit' })
@@ -117,8 +122,8 @@ function js(): void {
   cpSync(path.join(V2, 'app', 'renderer', 'dist'), path.join(OUT, 'app', 'app', 'renderer', 'dist'), { recursive: true })
 }
 
-// The capture helper as its own app bundle, named and drawn like Daylens, so System Settings › Accessibility shows it
-// as Daylens. It is the process macOS grants window titles to.
+// The capture helper as its own app bundle, named and drawn like the app it's in, so System Settings › Accessibility
+// shows it as Daylens or Daylens Enterprise. It is the process macOS grants window titles to.
 function helper(): void {
   if (WINDOWS) {
     run('dotnet', ['publish', 'native/windows/Daylens.Capture.Windows', '-c', 'Release', '-r', 'win-x64', '-o', 'native/windows/publish', '-p:IncludeNativeLibrariesForSelfExtract=true'])
@@ -132,21 +137,21 @@ function helper(): void {
   const swift = ['build', '-c', 'release', '--package-path', path.join(V2, 'native', 'macos'), ...archs.flatMap((a) => ['--arch', a])]
   run('swift', swift)
   const binDir = execFileSync('swift', [...swift, '--show-bin-path'], { cwd: V2, encoding: 'utf8' }).trim()
-  const app = path.join(OUT, 'helper', 'Daylens.app', 'Contents')
+  const app = path.join(OUT, 'helper', helperApp, 'Contents')
   rmSync(path.join(OUT, 'helper'), { recursive: true, force: true })
   mkdirSync(path.join(app, 'MacOS'), { recursive: true })
   mkdirSync(path.join(app, 'Resources'), { recursive: true })
   copyFileSync(path.join(binDir, 'daylens-capture-macos'), path.join(app, 'MacOS', 'daylens-capture-macos'))
   chmodSync(path.join(app, 'MacOS', 'daylens-capture-macos'), 0o755)
-  copyFileSync(path.join(ROOT, 'build', 'icon.icns'), path.join(app, 'Resources', 'icon.icns'))
+  copyFileSync(path.join(ICONS, 'icon.icns'), path.join(app, 'Resources', 'icon.icns'))
   const keys: Record<string, string | boolean> = {
     CFBundleDevelopmentRegion: 'en',
-    CFBundleDisplayName: 'Daylens',
+    CFBundleDisplayName: path.basename(helperApp, '.app'),
     CFBundleExecutable: 'daylens-capture-macos',
     CFBundleIconFile: 'icon',
-    CFBundleIdentifier: 'com.daylens.desktop.capture',
+    CFBundleIdentifier: WORK ? enterprise.helperId : 'com.daylens.desktop.capture',
     CFBundleInfoDictionaryVersion: '6.0',
-    CFBundleName: 'Daylens',
+    CFBundleName: path.basename(helperApp, '.app'),
     CFBundlePackageType: 'APPL',
     CFBundleShortVersionString: version,
     CFBundleVersion: version,
@@ -164,10 +169,10 @@ function helper(): void {
 }
 
 function config(sign: { teamId: string } | null, local: LocalIdentity | null, store: StoreIdentity | null): Configuration {
-  const helperPath = 'Contents/Helpers/Daylens.app'
+  const helperPath = `Contents/Helpers/${helperApp}`
   return {
     appId: pilot ? enterprise.appId : 'com.daylens.desktop',
-    productName: pilot ? enterprise.productName : 'Daylens',
+    productName: product,
     copyright: 'Copyright © 2026 Daylens',
     directories: { output, buildResources: PKG },
     files: [
@@ -198,22 +203,22 @@ function config(sign: { teamId: string } | null, local: LocalIdentity | null, st
       onlyLoadAppFromAsar: true,
     },
     extraResources: [
-      { from: path.join(ROOT, 'build', 'trayTemplate.png'), to: 'trayTemplate.png' },
-      { from: path.join(ROOT, 'build', 'trayTemplate@2x.png'), to: 'trayTemplate@2x.png' },
-      { from: path.join(ROOT, 'build', 'icon.png'), to: 'icon.png' },
+      { from: path.join(ICONS, 'trayTemplate.png'), to: 'trayTemplate.png' },
+      { from: path.join(ICONS, 'trayTemplate@2x.png'), to: 'trayTemplate@2x.png' },
+      { from: path.join(ICONS, 'icon.png'), to: 'icon.png' },
       ...(WINDOWS ? [{ from: path.join(V2, 'native', 'windows', 'publish', 'daylens-capture-windows.exe'), to: 'daylens-capture-windows.exe' }] : []),
       // The updater needs this file for its download folder. Where updates come from is the dashboard's to say (main/updates.ts).
       ...(pilot ? [{ from: path.join(PKG, 'enterprise-update.yml'), to: 'app-update.yml' }] : []),
       ...(LINUX ? [{ from: path.join(V2, 'native', 'linux', 'publish', 'daylens-capture-linux'), to: 'daylens-capture-linux' }, { from: path.join(V2, 'native', 'linux', 'desktop'), to: 'desktop' }] : []),
     ],
     extraFiles: [
-      ...(MAC ? [{ from: path.join(OUT, 'helper', 'Daylens.app'), to: 'Helpers/Daylens.app' }] : []),
+      ...(MAC ? [{ from: path.join(OUT, 'helper', helperApp), to: `Helpers/${helperApp}` }] : []),
       // For the plug-in the installer carries; the app folder is packed before there is an installer.
       ...(WINDOWS && !store ? [{ from: path.join(PKG, 'LICENSE.StdUtils.txt'), to: 'LICENSE.StdUtils.txt' }] : []),
     ],
     win: {
       ...(pilot && { signExecutable: false }),
-      icon: path.join(ROOT, 'build', 'icon.ico'),
+      icon: path.join(ICONS, 'icon.ico'),
       requestedExecutionLevel: 'asInvoker',
       // A package carries one signature, so it cannot take the default SHA-1 and SHA-256 pair.
       signtoolOptions: { signingHashAlgorithms: ['sha256'] },
@@ -246,10 +251,10 @@ function config(sign: { teamId: string } | null, local: LocalIdentity | null, st
     // version keeps apt from choosing OSS's libasound2 stand-in, which lacks symbols Electron needs.
     deb: { depends: ['libgtk-3-0', 'libnotify4', 'libnss3', 'libxss1', 'libxtst6', 'xdg-utils', 'libatspi2.0-0', 'libuuid1', 'libsecret-1-0', 'libgbm1', 'libasound2 (>= 1.0.17)'] },
     mac: {
-      icon: path.join(ROOT, 'build', 'icon.icns'),
+      icon: path.join(ICONS, 'icon.icns'),
       category: 'public.app-category.productivity',
       minimumSystemVersion: '13.0',
-      artifactName: 'Daylens-${version}-mac.${ext}',
+      artifactName: artifact + '-mac.${ext}',
       // The helper and better-sqlite3 are already universal; the merge keeps them as they are.
       x64ArchFiles: `{${helperPath}/Contents/MacOS/daylens-capture-macos,Contents/Resources/app.asar.unpacked/node_modules/better-sqlite3/build/Release/better_sqlite3.node}`,
       identity: sign ? `(${sign.teamId})` : '-',
@@ -277,9 +282,9 @@ function config(sign: { teamId: string } | null, local: LocalIdentity | null, st
       // dmg-background@2x.png beside it is picked up for Retina, and the window takes the image's size; rebuild both
       // with dmg-background.cjs.
       background: path.join(PKG, 'dmg-background.png'),
-      icon: path.join(ROOT, 'build', 'icon.icns'),
+      icon: path.join(ICONS, 'icon.icns'),
       iconSize: 128,
-      title: 'Daylens ${version}',
+      title: product + ' ${version}',
       contents: [
         { x: 180, y: 205, type: 'file' },
         { x: 480, y: 205, type: 'link', path: '/Applications' },
@@ -287,7 +292,7 @@ function config(sign: { teamId: string } | null, local: LocalIdentity | null, st
     },
     // Signed and checked before the DMG and ZIP are made from it.
     afterSign: (ctx) => {
-      if (ctx.arch === Arch.universal) assertArm64(path.join(ctx.appOutDir, 'Daylens.app'))
+      if (ctx.arch === Arch.universal) assertArm64(path.join(ctx.appOutDir, `${product}.app`))
     },
     publish: pilot ? null : { provider: 'github', owner: 'spcsorg', repo: 'daylens', releaseType: 'prerelease' },
   }
@@ -316,18 +321,18 @@ if (prepackaged) {
   helper()
 }
 // A test build stops at the app folder; it is never a release artifact.
-const targets = DIR ? ['dir'] : pilot || values.installer ? ['nsis'] : WINDOWS ? ['appx'] : LINUX ? ['deb'] : ['dmg', 'zip']
+const targets = DIR ? ['dir'] : (pilot && WINDOWS) || values.installer ? ['nsis'] : WINDOWS ? ['appx'] : LINUX ? ['deb'] : ['dmg', 'zip']
 if (targets.includes('nsis')) await installerPlugins(path.join(OUT, 'nsis'))
 await build({ projectDir: V2, prepackaged, targets: (WINDOWS ? Platform.WINDOWS : LINUX ? Platform.LINUX : Platform.MAC).createTarget(targets, ARCH), config: config(sign, local, store), publish: 'never' })
 
 if (WINDOWS) {
   if ((pilot || values.installer) && !DIR) process.stdout.write(`${path.join(output, installer.replace('${version}', version))}\nunsigned\n`)
   else if (store) process.stdout.write(`${path.join(output, `Daylens-${version}-win-x64.msix`)}\n${process.env.CSC_LINK ? `signed as ${store.publisher}` : 'unsigned, for the Store to sign'}\n`)
-  else process.stdout.write(`${path.join(output, 'win-unpacked', pilot ? enterprise.productName + '.exe' : 'Daylens.exe')}\n`)
+  else process.stdout.write(`${path.join(output, 'win-unpacked', product + '.exe')}\n`)
 } else if (LINUX) {
   process.stdout.write(`${DIR ? path.join(output, ARCH === Arch.x64 ? 'linux-unpacked' : 'linux-arm64-unpacked') : path.join(output, `Daylens-${version}-linux-${Arch[ARCH]}.deb`)}\nunsigned\n`)
 } else {
-  const app = path.join(OUT, TEST ? 'test' : 'release', ARCH === Arch.x64 ? 'mac' : `mac-${Arch[ARCH]}`, 'Daylens.app')
+  const app = path.join(output, ARCH === Arch.x64 ? 'mac' : `mac-${Arch[ARCH]}`, `${product}.app`)
   run('codesign', ['--verify', '--deep', '--strict', '--verbose=2', app])
   if (sign) {
     run('xcrun', ['stapler', 'validate', app])

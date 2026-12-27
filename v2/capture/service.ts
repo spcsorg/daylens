@@ -2,6 +2,7 @@
 // Usage: node capture/service.ts --helper <path> [--data-dir <dir>] [--deletion-stall-ms 60000] [--heartbeat-s 15] [--idle-threshold-s 120] [--reconcile-s 60]
 //        [--agent-sessions]   reads Claude Code and Codex session logs (agent session metadata is recorded only with permission)
 //        [--browser-history]  reads browser history files (macOS and Windows), from the start of the day they are first read
+//        [--no-extension]     leaves the browser extension to another Daylens on this computer
 //        [--v1-app-data <dir>] a new store starts with the pause and exclusions V1 kept under this folder
 //        [--init-only]        creates and migrates the store, then exits; needs no --helper
 
@@ -52,6 +53,7 @@ const { values } = parseArgs({
     'deletion-stall-ms': { type: 'string', default: String(DELETION_STALL_MS) },
     'agent-sessions': { type: 'boolean', default: false },
     'browser-history': { type: 'boolean', default: false },
+    'no-extension': { type: 'boolean', default: false },
     'v1-app-data': { type: 'string' },
     'review-v1-privacy': { type: 'boolean', default: false },
     'init-only': { type: 'boolean', default: false },
@@ -256,8 +258,10 @@ storage.start()
 hours.start()
 history?.start()
 agents?.start().catch((err: unknown) => log(`agent reader failed code=${(err as { code?: unknown })?.code ?? 'unknown'}`))
-browserSocket = new BrowserSocket(pages, pause, { log })
-void browserSocket.start()
+if (!values['no-extension']) {
+  browserSocket = new BrowserSocket(pages, pause, { log })
+  void browserSocket.start()
+}
 if (localEnabled()) {
   browserLocal = new BrowserLocal(pages, pause, store, {
     peerCheck: helperPeerCheck(values.helper),
