@@ -20,7 +20,7 @@
 @keyframes folder-drop { from { translate: 0 -72px; opacity: 0; } }
 .folder-face {
   position: absolute; inset: calc(88 * var(--u)) 0 0; z-index: 3; display: flex; flex-direction: column; align-items: flex-start; padding: calc(44 * var(--u)) calc(26 * var(--u)) calc(18 * var(--u));
-  clip-path: url(#folder-face); background: color-mix(in srgb, var(--tone-mark) 28%, #ffffff); color: #122b47; font: var(--ent-caption); text-align: left;
+  clip-path: url(#folder-face); background: color-mix(in srgb, var(--tone-mark) 28%, #ffffff); color: #122b47; font: 13px/1.42 var(--paper-type); text-align: left;
   transform-origin: 50% 100%; transition: transform 240ms ease-out;
 }
 .folder:is(:hover, [data-open="true"]) .folder-face { transform: perspective(600px) rotateX(-8deg); }
