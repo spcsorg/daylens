@@ -36,9 +36,9 @@ The sidebar holds the firm's pages below the person's own. Everyone has My times
 
 After sign-in, the desktop app checks in at startup, on wake, after edits or deletions and every 15 minutes while online. A check-in updates the device’s last contact even with no new work. The app builds [work blocks](privacy-and-security.md#work-account-sync) from recorded activity across the member’s retained history. It skips gaps and visits known only from browser history.
 
-The server checks the organisation and member on every request. The app matches work locally against current client and project assignments, leaving ambiguous matches unassigned. The server checks assignments again before accepting changes. If a match is no longer valid, the app refreshes assignments and scans again.
+The server checks the organisation and member on every request. The app matches work locally against current client and project assignments, and sends only blocks matched to a client. An ambiguous match counts as none. A block that no longer matches, or that the person keeps private, is taken back. Browser work from today waits until the day is over unless the person sends it sooner. The server checks assignments again before accepting changes. If a match is no longer valid, the app refreshes assignments and scans again.
 
-An already signed-in app can keep recording offline. It queues revisions using the last available assignments and retries with increasing delays up to two minutes. Without a first download, work stays in the local record until the app can build blocks. Restart requires online verification. Sign-out or an access denial stops sync.
+An already signed-in app can keep recording offline. It queues revisions using the last available assignments and retries with increasing delays up to two minutes. Without a first download, work stays in the local record until the app can build blocks. After a restart without internet, it opens the signed-in person's own record and keeps recording, so work goes on through an outage. It asks the server as soon as it reconnects. If the person has been removed, it closes their record and signs them out. Sign-out or an access denial stops sync.
 
 ### Windows desktop build
 
@@ -103,7 +103,7 @@ Out of scope for January: Google Workspace and Okta SSO, payroll, mobile apps, s
 - FR-7 An org has teams, members, roles, clients, projects, policy and retention settings.
 - FR-8 A member belongs to one or more teams. An owner gives each admin a level for the whole firm or for each team, Statistics (totals only) or Everything, and switches for leave, approving weeks, export, and adding people and clients. An approver can make one team of their own from people in their department.
 - FR-9 Org owner can invite, deactivate and change roles of members.
-- FR-10 Org policy sets core hours, working days, time zone and leave types.
+- FR-10 Org policy sets working days, time zone and leave types.
 - FR-11 Every org action is written to an audit log (who, what, when).
 
 ### 4.3 Agent data sync
@@ -118,11 +118,11 @@ Out of scope for January: Google Workspace and Okta SSO, payroll, mobile apps, s
 
 ### 4.4 Admin dashboard and per-employee time breakdowns
 
-- FR-19 Firm overview: total hours, hours by client and project, billable share, core-hours coverage, who is active now.
-- FR-20 Per-employee view for any day, week or month: timeline of blocks, time by app, site, document, client and project, idle and evening time.
+- FR-19 Firm overview: total hours, hours by client and project, billable share, who is active now.
+- FR-20 Per-employee view for any day, week or month: timeline of blocks, time by app, site, document, client and project, and idle time.
 - FR-21 Filters on every view: team, employee, client, project, date range, billable flag.
-- FR-22 Team comparison table: hours, coverage, timesheet status per employee.
-- FR-23 Attendance and leave: days with no activity, leave days recorded versus activity on those days. Leave is typed in, or comes from the firm's Odoo every day.
+- FR-22 Team comparison table: hours, billable share, timesheet status per employee.
+- FR-23 Attendance and leave: days worked and leave days recorded. Leave is typed in, or comes from the firm's Odoo every day.
 - FR-24 Any table exports to Excel (.xlsx) and CSV.
 
 ### 4.5 Admin AI Q&A
@@ -146,7 +146,7 @@ Out of scope for January: Google Workspace and Okta SSO, payroll, mobile apps, s
 ### 4.7 Timesheets
 
 - FR-37 The agent auto-drafts a weekly timesheet per employee from attributed blocks: rows by client, project and day, with short AI descriptions.
-- FR-38 Employees review, edit and submit by a configurable deadline (default Friday 18:00 local).
+- FR-38 Employees review, edit and submit each week. There is no deadline.
 - FR-39 Admins approve, reject with a comment, or bulk approve. States: draft, submitted, approved, rejected.
 - FR-40 Reminders go to employees with unsubmitted timesheets and admins with pending approvals.
 - FR-41 Approved timesheets export to Excel and push to Odoo timesheets (`account.analytic.line`) through the Odoo API, mapping projects by code.

@@ -8,10 +8,10 @@ import { Sidebar } from "./Sidebar";
 import { VisitBar } from "./VisitBar";
 
 /** The dashboard's frame: the sidebar, and the page beside it. */
-export function Shell({ me, visit, children }: { me: Me & { waitingTimesheets: number | null }; visit?: Session["visit"]; children: ReactNode }) {
+export function Shell({ me, you, visit, children }: { me: Me & { waitingTimesheets: number | null }; you: string; visit?: Session["visit"]; children: ReactNode }) {
   return (
     <div className="window">
-      <Sidebar org={me.org.shortName} admin={me.member} waiting={me.waitingTimesheets} pages={pages(me)} signOut={<Exit className="menu-item" />} />
+      <Sidebar org={me.org.shortName} admin={{ ...me.member, id: you }} waiting={me.waitingTimesheets} pages={pages(me)} signOut={<Exit className="menu-item" />} />
       <main className="main">
         {visit && <VisitBar id={visit.id} firm={me.org.name} canChange={visit.canChange} until={clock(visit.endsAt, me.org.timeZone)} msLeft={visit.msLeft} />}
         {children}

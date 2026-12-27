@@ -48,7 +48,7 @@ function projectItems(data: Person, color: Colour) {
   });
 }
 
-function Day({ data, first, tz, date, core, color }: { data: Person; first: string; tz: string; date: string; core: [number, number]; color: Colour }) {
+function Day({ data, first, tz, date, color }: { data: Person; first: string; tz: string; date: string; color: Colour }) {
   const left = (ms: number) => (wallHours(ms, date, tz) - 7) / 14 * 100;
   const width = (a: number, b: number) => ((b - a) / 3_600_000 / 14) * 100;
   const billable = data.totals.seconds ? data.totals.billableSeconds / data.totals.seconds : 0;
@@ -58,12 +58,9 @@ function Day({ data, first, tz, date, core, color }: { data: Person; first: stri
       <div className="stats">
         <Stat label="Worked" value={hrs(data.totals.seconds)} note={data.firstSeen && data.lastSeen ? `First seen ${clock(data.firstSeen, tz)}, last ${clock(data.lastSeen, tz)}` : undefined} />
         <Stat label="Billable" value={Math.round(billable * 100)} unit="%" share={billable} note={`${hrs(data.totals.billableSeconds)} of billable work`} />
-        <Stat label="Core hours" value={data.totals.coverage === null ? "—" : Math.round(data.totals.coverage * 100)} unit={data.totals.coverage === null ? undefined : "%"} share={data.totals.coverage ?? 0} note={`Idle or away ${hrs(data.totals.idleSeconds)}`} />
-        <Stat label="Outside core hours" value={hrs(data.totals.outsideCoreSeconds)} note="Before or after core hours" />
       </div>
       <div className="day-strip">
         <div className="strip">
-          <div className="core" style={{ left: `${(core[0] / 60 - 7) / 14 * 100}%`, width: `${(core[1] - core[0]) / 60 / 14 * 100}%` }} />
           {data.entries.map((e, i) =>
             e.kind === "work" ? (
               <a
@@ -91,7 +88,6 @@ function Day({ data, first, tz, date, core, color }: { data: Person; first: stri
           ))}
           <span><span className="swatch" style={{ background: "var(--ent-mark-internal)" }} />Internal</span>
           <span><span className="swatch none" />Needs a project</span>
-          <span>Dashed lines: core hours</span>
         </div>
       </div>
       <div className="grid-2">
@@ -204,7 +200,7 @@ export default async function PersonPage({ params, searchParams }: { params: Pro
   const when = { day: p.current ? "today" : `on ${p.label}`, week: p.current ? "this week" : `in the week of ${p.label}`, month: p.current ? "this month" : `in ${p.label}` }[kind];
   return (
     <>
-      <Header title={data.member.name} sub={`${data.member.title} · ${data.member.teams.join(", ")}`} back="/people" avatar={data.member.name} className="person-head">
+      <Header title={data.member.name} sub={`${data.member.title} · ${data.member.teams.join(", ")}`} back="/people" avatar={data.member} className="person-head">
         <div className="person-range">
           <Segmented options={(["day", "week", "month"] as const).map((k) => ({ label: k[0]!.toUpperCase() + k.slice(1), href: link({ range: k }), current: kind === k }))} />
           <Steps earlier={link({ date: p.earlier })} later={p.later && link({ date: p.later })} label={p.label} />
@@ -217,7 +213,7 @@ export default async function PersonPage({ params, searchParams }: { params: Pro
           <>
             <p className="digest">{personSentence(data, when, kind === "week")}</p>
             {kind === "day" ? (
-              <Day data={data} first={first} tz={tz} date={p.from} core={[me.org.coreStart, me.org.coreEnd]} color={color} />
+              <Day data={data} first={first} tz={tz} date={p.from} color={color} />
             ) : kind === "week" ? (
               <PersonWeek data={data} tz={tz} from={p.from} today={now} workingDays={me.org.workingDays} tone={tones} />
             ) : (

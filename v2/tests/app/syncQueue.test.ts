@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import Database from 'better-sqlite3'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -121,4 +122,55 @@ test('a change only to who attributed a block sends a new revision', (t) => {
   const corrected = { ...block, attribution: 'corrected' as const }
   queue.replaceDay(day, [corrected])
   assert.deepEqual(queue.pending(), [{ ...corrected, revision: 2, deleted: false }])
+})
+
+test('private stretches join when they meet, and letting the firm have part of one leaves the rest', (t) => {
+  const queue = new SyncQueue(':memory:')
+  t.after(() => queue.close())
+  const kept = () => queue.kept().map((k) => [k.startMs, k.endMs, k.until])
+  queue.keep({ startMs: 10, endMs: 20 }, true)
+  queue.keep({ startMs: 15, endMs: 40 }, true)
+  queue.keep({ startMs: 60, endMs: 70 }, true)
+  assert.deepEqual(kept(), [[10, 40, 40], [60, 70, 70]])
+  queue.keep({ startMs: 20, endMs: 30 }, false)
+  assert.deepEqual(kept(), [[10, 20, 20], [30, 40, 40], [60, 70, 70]])
+  queue.extend({ startMs: 60, endMs: 70, until: 90 })
+  assert.deepEqual(kept().at(-1), [60, 70, 90])
+  queue.keep({ startMs: 60, endMs: 80 }, false)
+  assert.deepEqual(kept(), [[10, 20, 20], [30, 40, 40]], 'nothing is left of a session given back')
+})
+
+test('a block never handed over leaves without a word, and taking one back names only the time the firm may have', (t) => {
+  const queue = new SyncQueue(':memory:')
+  t.after(() => queue.close())
+  queue.replaceDay(day, [block])
+  assert.equal(queue.pending(false).length, 1)
+  queue.replaceDay(day, [])
+  assert.deepEqual(queue.pending(), [])
+
+  queue.replaceDay(day, [block])
+  queue.pending()
+  queue.replaceDay(day, [{ ...block, endMs: block.endMs + 600_000 }])
+  queue.pending(false)
+  queue.replaceDay(day, [])
+  assert.deepEqual(queue.pending().map((b) => [b.deleted, b.endMs]), [[true, block.endMs]])
+})
+
+test('blocks from an earlier version’s queue are still taken back, even if its upgrade was cut short', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'daylens-sync-'))
+  const file = join(dir, 'sync.db')
+  const old = new Database(file)
+  old.exec(`CREATE TABLE blocks (id TEXT PRIMARY KEY, day TEXT NOT NULL, startMs INTEGER NOT NULL, endMs INTEGER NOT NULL, kind TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 1, digest BLOB, pending TEXT);
+    INSERT INTO blocks VALUES ('a', '${day}', ${startMs}, ${block.endMs}, 'work', 2, x'00', NULL);
+    CREATE TRIGGER full BEFORE UPDATE ON blocks BEGIN SELECT RAISE(ABORT, 'disk full'); END`)
+  assert.throws(() => new SyncQueue(file), /disk full/)
+  old.exec('DROP TRIGGER full')
+  old.close()
+  const queue = new SyncQueue(file)
+  t.after(() => {
+    queue.close()
+    rmSync(dir, { recursive: true, force: true })
+  })
+  queue.replaceDay(day, [])
+  assert.deepEqual(queue.pending().map((b) => [b.id, b.revision, b.deleted, b.endMs]), [['a', 3, true, block.endMs]])
 })

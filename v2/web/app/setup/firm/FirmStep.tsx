@@ -4,6 +4,8 @@ import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import type { Setup } from "@/lib/data/setup";
 import { teamInUse } from "@/lib/domain/lists";
+import { Avatar } from "../../ui/Avatar";
+import { TeamIcon } from "../TeamIcon";
 import { Icon } from "../../ui/Icon";
 import { saveYourFirm } from "../actions";
 import { Narrow } from "../SetupFrame";
@@ -18,7 +20,7 @@ const NONE: Edits = { set: {}, renamed: {}, removed: [], added: [] };
 export function FirmStep({ data }: { data: Setup }) {
   const router = useRouter();
   const [edits, setEdits] = useKept<Edits>("firm", NONE);
-  const [note, setNote] = useState("");
+  const [shortOpen, setShortOpen] = useState(false);
   const [failed, setFailed] = useState("");
   const [busy, start] = useTransition();
   const f = { ...fields(data), ...edits.set };
@@ -26,21 +28,19 @@ export function FirmStep({ data }: { data: Setup }) {
   const teams = [
     ...data.teams.filter((x) => !edits.removed.includes(x.id)).map((x) => ({
       key: x.id,
+      members: data.seen.filter((person) => person.teamIds.includes(x.id)).slice(0, 3),
       name: edits.renamed[x.id] ?? x.name,
       rename: (name: string) => setEdits((e) => ({ ...e, renamed: { ...e.renamed, [x.id]: name } })),
       leave: (name: string) => {
         if (!name.trim()) setEdits((e) => ({ ...e, renamed: Object.fromEntries(Object.entries(e.renamed).filter(([id]) => id !== x.id)) }));
       },
-      remove: () => {
-        const used = teamInUse(x);
-        setNote(used ?? "");
-        if (!used) setEdits((e) => ({ ...e, removed: [...e.removed, x.id] }));
-      },
+      remove: teamInUse(x) ? undefined : () => setEdits((e) => ({ ...e, removed: [...e.removed, x.id] })),
     })),
     ...edits.added.map((x) => {
       const remove = () => setEdits((e) => ({ ...e, added: e.added.filter((y) => y.key !== x.key) }));
       return {
         key: `new-${x.key}`,
+        members: [],
         name: x.name,
         rename: (name: string) => setEdits((e) => ({ ...e, added: e.added.map((y) => (y.key === x.key ? { ...y, name } : y)) })),
         leave: (name: string) => {
@@ -74,22 +74,32 @@ export function FirmStep({ data }: { data: Setup }) {
         }}
       >
         <div className="wl-heading">
-          <h1>Let’s set up {data.firm}</h1>
-          <p>Check its name and teams.</p>
+          <h1>Your firm</h1>
+          <p>Let’s set up {data.firm}. Check the name and teams.</p>
         </div>
-        <div className="setup-pair">
-          <label className="field-label">Firm name<input className="field" value={f.name} maxLength={120} autoComplete="off" onChange={(e) => set({ name: e.target.value })} /></label>
-          <label className="field-label">Short name<input className="field" value={f.shortName} maxLength={40} autoComplete="off" onChange={(e) => set({ shortName: e.target.value })} /></label>
-        </div>
-        <div className="field-label" role="group" aria-label="Teams">
-          Teams
-          <div className="chips">
+        <section>
+          <h2>Firm name</h2>
+          <div className="setup-sheet">
+            <div className="setup-row">
+              <Icon name="grid" size={20} />
+              <input aria-label="Firm name" value={f.name} maxLength={120} autoComplete="off" onChange={(e) => set({ name: e.target.value })} />
+              <button type="button" aria-label="Short name" aria-expanded={shortOpen || !f.shortName.trim()} onClick={() => setShortOpen(!shortOpen)}><Icon name={shortOpen ? "minus" : "chevron-down"} /></button>
+            </div>
+            {(shortOpen || !f.shortName.trim()) && <label className="setup-row">Short name<input value={f.shortName} maxLength={40} autoComplete="off" onChange={(e) => set({ shortName: e.target.value })} /></label>}
+          </div>
+        </section>
+        <section>
+          <h2>Teams
+            <button type="button" aria-label="Add a team" onClick={() => setEdits((e) => ({ ...e, added: [...e.added, { key: Math.max(0, ...e.added.map((x) => x.key)) + 1, name: "" }] }))}><Icon name="plus" size={20} /></button>
+          </h2>
+          <div className="setup-sheet">
             {teams.map((x) => (
-              <span key={x.key} className="chip-x">
+              <div key={x.key} className="setup-row">
+                <TeamIcon name={x.name} />
                 <input
                   aria-label="Team name"
                   value={x.name}
-                  size={Math.max(x.name.length, 3)}
+                  placeholder="Team name"
                   maxLength={120}
                   autoFocus={!x.name}
                   onChange={(e) => x.rename(e.target.value)}
@@ -100,13 +110,13 @@ export function FirmStep({ data }: { data: Setup }) {
                     e.currentTarget.blur();
                   }}
                 />
-                <button type="button" aria-label={`Remove ${x.name}`} onClick={x.remove}><Icon name="x" size={12} /></button>
-              </span>
+                {x.remove ? <button type="button" aria-label={`Remove ${x.name}`} onClick={x.remove}><Icon name="x" /></button> : (
+                  <span className="setup-faces">{x.members.map((p) => <Avatar key={p.id} id={p.id} name={p.name} title={p.name} />)}</span>
+                )}
+              </div>
             ))}
-            <button type="button" className="setup-plus" aria-label="Add a team" onClick={() => setEdits((e) => ({ ...e, added: [...e.added, { key: Math.max(0, ...e.added.map((x) => x.key)) + 1, name: "" }] }))}><Icon name="plus" size={12} /></button>
           </div>
-          {note && <span className="field-error" role="alert">{note}</span>}
-        </div>
+        </section>
         {failed && <p className="setup-failed" role="alert">{failed}</p>}
         <div className="wl-actions"><button type="submit" className="btn primary wl-continue" aria-busy={busy} disabled={busy || !ready}>Continue</button></div>
       </form>

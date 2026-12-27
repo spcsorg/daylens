@@ -15,7 +15,7 @@ vi.mock("@/lib/data", () => ({
   getStarted: async () => ({ hours: true, total: 40, begun: [], left: [], steps: [] }),
   getOverview: async () => ({
     totalSeconds: 266 * 3600, billableSeconds: 0, withProjectSeconds: 0, unattributedSeconds: 0,
-    people: 40, tracked: 38, logged: 30, activeCount: 0, active: [], coverage: null, byClient: [],
+    people: 40, tracked: 38, logged: 30, activeCount: 0, active: [], byClient: [],
   }),
 }));
 

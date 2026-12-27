@@ -94,12 +94,12 @@ describe("assignment scope on writes", () => {
 
 describe("client and project codes", () => {
   it("are unique per org whatever the case, as a form error from the module and a constraint in Postgres", async () => {
-    const input = { clientId: client("LKB"), name: "Another audit", code: "lkb-aud-26", billable: true, keywords: [] };
+    const input = { clientId: client("LKB"), name: "Another audit", code: "lkb-acc-26", billable: true, keywords: [] };
     const err = await createProject(as("Paul Mwangi"), input, env.db).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(ValidationError);
     expect((err as ValidationError).fields).toEqual({ code: "Another project already uses LKB-ACC-26." });
     await expect(updateClient(as("Paul Mwangi"), client("NYT"), { code: "lkb" }, env.db)).rejects.toThrow("Another client already uses LKB.");
-    const copy = env.db.execute(sql`insert into projects (org_id, client_id, name, code, keywords, billable) values (${env.tables.orgs[0]!.id}, ${client("LKB")}, 'Copy', 'Lkb-Aud-26', '{}', true)`);
+    const copy = env.db.execute(sql`insert into projects (org_id, client_id, name, code, keywords, billable) values (${env.tables.orgs[0]!.id}, ${client("LKB")}, 'Copy', 'Lkb-Acc-26', '{}', true)`);
     expect(await pgError(copy)).toMatch(/projects_org_id_code_index/);
 
     const other = (await env.db.execute(sql`insert into orgs (name, short_name, domains, entra_tenant_id, policy, retention) values ('Other firm', 'Other', '{}', 'other-tenant', '{}', '{}') returning id`)).rows[0] as { id: string };

@@ -39,7 +39,7 @@ test('No AI records and answers locally even with all three providers ready', as
         if (key === 'GET 127.0.0.1:43210/api/desktop/me') answer = member
         if (req.headers['x-daylens-org'] === member.orgId && req.headers['x-daylens-member'] === member.memberId) {
           if (key === 'GET 127.0.0.1:43210/api/desktop/firm') answer = { pages: [], waiting: 0, chat: false, me: null, timeZone: null }
-          if (key === 'GET 127.0.0.1:43210/api/desktop/sync') answer = { clients: [], projects: [], timeZone: fixtures.zone }
+          if (key === 'GET 127.0.0.1:43210/api/desktop/sync') answer = { clients: [{ id: 'tessellate', name: 'Tessellate', code: 'TES', aliases: ['Pricing research'], domains: [], emailDomains: [] }], projects: [], timeZone: fixtures.zone }
           if (key === 'POST 127.0.0.1:43210/api/desktop/sync') {
             const parts: Buffer[] = []
             for await (const part of req) parts.push(part as Buffer)
@@ -155,6 +155,7 @@ fi
           expect(Object.keys(upload).sort()).toEqual(['appVersion', 'blocks', 'deviceId', 'platform'])
           for (const block of upload.blocks) {
             expect(Object.keys(block).sort()).toEqual(['app', 'attribution', 'clientId', 'confidence', 'deleted', 'endMs', 'id', 'kind', 'label', 'projectId', 'revision', 'startMs', 'summary'])
+            expect(block.clientId, 'only time matched to a client is sent').toBe('tessellate')
             expect(block.summary).toBeNull()
           }
         }
