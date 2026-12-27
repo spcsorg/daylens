@@ -117,6 +117,7 @@ h1, h2, h3, p { margin: 0; }
   .person-head .header-text > * { white-space: normal; overflow-wrap: anywhere; }
   .person-range { display: flex; align-items: center; gap: var(--space-16); }
 }
+@media (min-width: 761px) and (max-width: 1100px) { .person-range { flex-basis: 100%; } }
 
 /* Controls (ui/ui.css): hover eases in at 80 ms and out at 120 ms, presses scale to 98%. */
 .btn, .nav, .admin, .icon-btn, .filter, .segmented a, .menu-item, .app-row, .chip-x button {
