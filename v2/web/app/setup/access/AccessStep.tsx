@@ -20,7 +20,7 @@ type Level = AccessLevel | null;
 const LEVELS: { value: Level; label: string; icon: IconName; detail: string }[] = [
   { value: null, label: "No access", icon: "lock", detail: "Nothing about this team" },
   { value: "statistics", label: "Totals", icon: "chart", detail: "Finished weeks, with no names, days or apps" },
-  { value: "everything", label: "Full access", icon: "people", detail: "Hours, days and apps, as they work" },
+  { value: "everything", label: "Full access", icon: "eye", detail: "Hours, days and apps, as they work" },
 ];
 const rank = (level: Level) => LEVELS.findIndex((x) => x.value === level);
 const first = (name: string) => name.split(" ")[0]!;
@@ -131,7 +131,7 @@ export function AccessStep({ data }: { data: Setup }) {
           ))}
           <div className="setup-sheet">
             {seer && (
-              <Fold icon="people" title={`What ${first(seer.name)} sees`}>
+              <Fold icon="eye" title={`What ${first(seer.name)} sees`}>
                 <div className="access-more">
                   {data.teams.map((t) => {
                     const l = levelIn(seer, t.id);
