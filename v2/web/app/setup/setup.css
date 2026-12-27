@@ -16,11 +16,28 @@
 .setup .login-logo { width: 28px; height: 28px; flex: none; background: url("../../../app/renderer/src/screens/onboarding/welcome/logo.svg") center / contain no-repeat; }
 .setup-later { position: absolute; top: 32px; right: 32px; background: rgb(255 255 255 / 0.72); color: #122b47; }
 .setup-later:hover { background: #ffffff; }
-.setup-tools { display: flex; align-items: center; }
+.setup-tools { display: flex; align-items: center; gap: 12px; }
+.setup-tools > .btn { margin-left: auto; }
 .setup-tools .search { width: 240px; margin: 0; }
 .setup-body { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 24px; margin: 0 -12px; padding: 0 12px 24px; }
 .setup-foot { display: flex; align-items: center; justify-content: space-between; padding: 0 0 8px; }
 .setup-skel { height: 44px; flex: none; }
+.setup .wl-actions .btn:disabled:not([aria-busy="true"]) { opacity: 0.45; cursor: default; }
+
+/* Adding a list: a box for each team, and a file. */
+.setup-left:has(.setup-ways) .wl-heading { margin-top: auto; }
+.setup-left:has(.setup-ways) .setup-body { flex: 0 1 auto; margin-bottom: auto; padding: 4px 12px; }
+.setup-ways { position: relative; display: flex; flex-direction: column; gap: 16px; }
+.setup-ways > p { font: var(--ent-body); color: var(--secondary); }
+.setup-ways > .setup-refused { padding: 10px 12px; border-radius: 6px; background: var(--ent-negative-soft); color: var(--ent-negative); }
+.setup-box { display: grid; gap: 6px; font: var(--ent-caption); color: var(--secondary); }
+.setup-box textarea { field-sizing: content; min-height: 112px; max-height: 320px; border-color: var(--ent-border); border-radius: 6px; font: var(--ent-body); }
+.setup-box:only-of-type textarea { min-height: 240px; }
+.setup-upload { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 8px 16px; border: 1px solid var(--ent-line); border-radius: 10px; color: var(--ink); text-align: left; }
+.setup-upload:hover { background: var(--ent-hover); }
+.setup-upload span { font: var(--ent-caption); color: var(--muted); }
+.setup-upload b { display: block; font: var(--ent-body-strong); color: var(--ink); }
+.setup-drop { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; border: 1.5px dashed var(--action); border-radius: 10px; background: var(--ent-selection); color: var(--action); font: var(--ent-headline); pointer-events: none; }
 
 /* The card on the sky keeps the light colours in dark, as the sky does. */
 .setup-card {
@@ -35,6 +52,7 @@
 .setup-count { font: var(--ent-number); color: #122b47; font-variant-numeric: tabular-nums; }
 .setup-dots { display: flex; flex-wrap: wrap; gap: 8px; max-height: 280px; margin-top: 16px; overflow: hidden; }
 .setup-dots .tone-dot { width: 14px; height: 14px; }
+.setup-dots .tone-dot:not([data-tone]) { background: #eaf1f9; }
 .setup-crews { display: flex; flex-direction: column; max-height: 60dvh; overflow: hidden; }
 .setup-crews section { padding: 12px 0; border-bottom: 1px solid #dde7f1; }
 .setup-crews section:first-child { padding-top: 0; }
@@ -76,6 +94,9 @@
 .edit-text:focus { border-color: var(--action); background: var(--field); cursor: text; }
 .edit-text[aria-invalid="true"] { border-color: var(--ent-negative); background: var(--field); }
 .setup-name .edit-text { flex: 1; font: var(--ent-body-strong); color: var(--ink); }
+.setup-people .who > div:has(.edit-text) { flex: 1; }
+.setup-people .edit-text { display: block; width: 100%; height: 22px; font: var(--ent-caption); color: var(--ent-muted); }
+.setup-people .edit-text.name { font: var(--ent-body-strong); color: var(--ink); }
 .edit-text.code { width: 100%; color: var(--secondary); text-transform: uppercase; }
 .setup-projects { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .setup-project { display: inline-flex; align-items: center; max-width: 100%; height: 26px; padding: 0 4px 0 8px; border-radius: 6px; background: var(--ent-block); }

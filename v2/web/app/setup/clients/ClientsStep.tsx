@@ -1,200 +1,185 @@
 "use client";
 
-import { Fragment, useState } from "react";
-import { clientTones } from "@/lib/colors";
-import type { Setup, SetupClient } from "@/lib/data/setup";
+import { useState } from "react";
+import type { Setup } from "@/lib/data/setup";
+import { clientProblems, clientsFrom, codesTaken, madeCode, type DraftClient, type Sheet } from "@/lib/domain/lists";
 import { archiveClient, archiveProject, saveClient, saveProject } from "../../(admin)/clients/actions";
-import { Toggle } from "../../ui/controls";
-import { Icon } from "../../ui/Icon";
-import { billable, newProject } from "../actions";
-import { EditText } from "../EditText";
+import { billable, newClients, newProject } from "../actions";
+import { AddList, typedLists, UNREAD } from "../AddList";
 import { SetupStep } from "../SetupFrame";
+import { forget, useKept } from "../useKept";
 import { useRows } from "../useRows";
+import { ClientsList, type ClientEdits } from "./ClientsList";
 
-const PRIVATE = "Hidden from staff, unless you add them.";
+const count = (n: number, what: string) => `${n} ${what}${n === 1 ? "" : "s"}`;
+const ALL_HERE = "Every client on that list is already here.";
+const alreadyHere = (n: number) => (n === 1 ? "1 is already here." : `${n} are already here.`);
 
+/** Nothing listed yet: the ways to add them. Then the list to check, and after that the firm's clients, saved as they're edited. */
 export function ClientsStep({ data }: { data: Setup }) {
-  const { teams, firm } = data;
-  const { rows, errors, patch, save, remove } = useRows(data.clients);
-  const [q, setQ] = useState("");
-  const [adding, setAdding] = useState<string | null>(null);
-  const [dragged, setDragged] = useState<{ id: string; from: string } | null>(null);
-  const [over, setOver] = useState<string | null>(null);
+  const key = `${data.firm} ${data.you} clients`;
+  const [drafts, setDrafts] = useKept<DraftClient[]>(key, []);
+  const [adding, setAdding] = useState(false);
+  const [here, setHere] = useState(0);
+  const has = data.clients.some((c) => !c.own);
+  const addMore = () => setAdding(true);
 
-  const clients = rows.filter((c) => !c.own);
-  const own = rows.filter((c) => c.own);
-  const tone = clientTones(clients);
-  const needle = q.trim().toLowerCase();
-  const shown = clients.filter((c) => !needle || [c.name, c.code, ...c.projects.map((p) => p.name)].some((x) => x.toLowerCase().includes(needle)));
-  const teamless = shown.filter((c) => !c.teamIds.length);
-  const bare = clients.filter((c) => !c.projects.length).length;
-
-  const setTeams = (c: SetupClient, teamIds: string[]) => save(c, { teamIds }, () => saveClient(c.id, { teamIds }));
-  const drop = (teamId: string) => {
-    const c = dragged && clients.find((x) => x.id === dragged.id);
-    if (c && dragged.from !== teamId) setTeams(c, [...new Set([...c.teamIds.filter((x) => x !== dragged.from), teamId])]);
-    setDragged(null);
-    setOver(null);
-  };
-  const addProject = async (c: SetupClient, name: string) => {
-    setAdding(null);
-    const r = await save(c, {}, () => newProject(c.id, name));
-    if (r.ok) patch(c.id, (now) => ({ projects: [...now.projects, { id: r.id!, name }] }));
-    return true;
-  };
-
-  const nameAndCode = (c: SetupClient) => (
-    <>
-      <td>
-        <div className="setup-name">
-          <span className="tone-dot" data-tone={tone(c.id)} />
-          <EditText value={c.name} label="Client name" onSave={async (name) => (await save(c, {}, () => saveClient(c.id, { name }))).ok && (patch(c.id, () => ({ name })), true)} />
-        </div>
-      </td>
-      <td>
-        <EditText value={c.code} label={`Code for ${c.name}`} className="code" onSave={async (typed) => {
-          const code = typed.toUpperCase();
-          return (await save(c, {}, () => saveClient(c.id, { code }))).ok && (patch(c.id, () => ({ code })), true);
-        }} />
-      </td>
-    </>
-  );
-  const problem = (c: SetupClient, key = c.id) => errors[c.id] && (
-    <tr key={`${key}-problem`} className="setup-problem"><td colSpan={6} role="alert">{errors[c.id]}</td></tr>
-  );
-  const cross = (c: SetupClient) => (
-    <td className="setup-remove">
-      <button type="button" className="icon-btn" aria-label={`Remove ${c.name}`} title="Remove" onClick={async () => {
-        if ((await save(c, {}, () => archiveClient(c.id, true))).ok) remove(c.id);
-      }}>
-        <Icon name="x" />
-      </button>
-    </td>
-  );
-
-  const row = (c: SetupClient, teamId: string) => (
-    <Fragment key={c.id}>
-      <tr
-        data-problem={!!errors[c.id]}
-        draggable
-        onDragStart={(e) => {
-          if ((e.target as HTMLElement).closest("input")) return e.preventDefault();
-          e.dataTransfer.effectAllowed = "move";
-          e.dataTransfer.setData("text/plain", c.name);
-          setDragged({ id: c.id, from: teamId });
+  if (adding || (!drafts.length && !has)) {
+    return (
+      <AddClients
+        data={data}
+        drafts={drafts}
+        onBack={adding && (drafts.length > 0 || has) ? () => setAdding(false) : undefined}
+        onRead={(rows, already) => {
+          setDrafts(rows);
+          setHere(already);
+          setAdding(false);
         }}
-        onDragEnd={() => { setDragged(null); setOver(null); }}
-      >
-        {nameAndCode(c)}
-        <td>
-          <div className="setup-projects">
-            {c.projects.map((p) => (
-              <span key={p.id} className="setup-project">
-                <EditText value={p.name} label={`Project of ${c.name}`} onSave={async (name) => {
-                  const r = await save(c, {}, () => saveProject(p.id, { name }));
-                  if (r.ok) patch(c.id, (now) => ({ projects: now.projects.map((x) => (x.id === p.id ? { ...x, name } : x)) }));
-                  return r.ok;
-                }} />
-                <button type="button" aria-label={`Remove ${p.name}`} title="Remove" onClick={async () => {
-                  if ((await save(c, {}, () => archiveProject(p.id, true))).ok) patch(c.id, (now) => ({ projects: now.projects.filter((x) => x.id !== p.id) }));
-                }}>
-                  <Icon name="x" size={12} />
-                </button>
-              </span>
-            ))}
-            {adding === `${teamId}:${c.id}` ? (
-              <span className="setup-project"><EditText value="" label={`New project for ${c.name}`} autoFocus onSave={(name) => addProject(c, name)} onLeave={() => setAdding(null)} /></span>
-            ) : (
-              <button type="button" className="icon-btn" aria-label={`Add a project to ${c.name}`} title="Add a project" onClick={() => setAdding(`${teamId}:${c.id}`)}><Icon name="plus" /></button>
-            )}
-          </div>
-        </td>
-        <td><Toggle checked={c.billable} label={`${c.name} is billable`} onChange={(on) => save(c, { billable: on }, () => billable(c.id, on))} /></td>
-        <td><Toggle checked={c.private} label={`${c.name} is private`} onChange={(on) => save(c, { private: on }, () => saveClient(c.id, { private: on }))} /></td>
-        {cross(c)}
-      </tr>
-      {problem(c, `${teamId}:${c.id}`)}
-    </Fragment>
-  );
+      />
+    );
+  }
+  if (drafts.length) return <CheckClients data={data} drafts={drafts} here={here} onEdit={setDrafts} onAddMore={addMore} onAdded={() => forget(key)} />;
+  return <SavedClients data={data} onAddMore={addMore} />;
+}
+
+function AddClients({ data, drafts, onBack, onRead }: { data: Setup; drafts: DraftClient[]; onBack?: () => void; onRead: (rows: DraftClient[], here: number) => void }) {
+  const [texts, setTexts] = useKept<Record<string, string>>(`${data.firm} ${data.you} typed clients`, {});
+  const boxes = data.teams.length ? data.teams.map((t, i) => ({ id: t.id, label: t.name, example: i ? undefined : "Marlow Bakery, 2026 audit" })) : [{ id: "", label: "Clients", example: "Marlow Bakery, 2026 audit" }];
+  const typed = clientsFrom(typedLists(boxes, texts), data, drafts);
+  const listed = typed.rows.length;
+
+  const read = ({ rows, found, here }: typeof typed) => {
+    if (!found) return UNREAD;
+    if (!rows.length) return ALL_HERE;
+    setTexts({});
+    onRead(rows, here);
+    return "";
+  };
+  const readSheets = (sheets: Sheet[]) => {
+    const next = clientsFrom(sheets, data, typed.rows);
+    return read({ ...next, here: typed.here + next.here });
+  };
 
   return (
     <SetupStep
-      title={clients.length ? `Your ${clients.length === 1 ? "client is" : `${clients.length} clients are`} here` : "No clients yet"}
-      line={clients.length ? "Check them, then continue." : "You can add them later, on the Clients page."}
-      tools={clients.length > 0 && (
-        <label className="search">
-          <Icon name="search" />
-          <input className="field small" placeholder="Search clients" aria-label="Search clients" value={q} onChange={(e) => setQ(e.target.value)} />
-        </label>
-      )}
+      title="Which clients does each team handle?"
+      line="One client on each line. Add a project after a comma if you like."
+      skip={!onBack}
+      onBack={onBack}
+      go={{
+        disabled: !typed.found,
+        save: () => read(typed) || false,
+      }}
       card={
         <>
-          <span className="setup-count">{clients.length}</span>
-          <span>{clients.length === 1 ? "client" : "clients"}</span>
-          <div className="setup-dots">{clients.map((c) => <span key={c.id} className="tone-dot" data-tone={tone(c.id)} />)}</div>
+          <span className="setup-count">{listed}</span>
+          <span>{listed === 1 ? "client" : "clients"}</span>
+          <div className="setup-dots">{Array.from({ length: Math.max(listed, 40) }, (_, i) => <span key={i} className="tone-dot" data-tone={i < listed ? String((i % 4) + 1) : undefined} />)}</div>
         </>
       }
     >
-      {teamless.length > 0 && teams.length > 0 && (
-        <table className="table setup-table setup-teamless">
-          <caption>Which team? <span>{teamless.length}</span></caption>
-          <tbody>
-            {teamless.map((c) => (
-              <Fragment key={c.id}>
-                <tr data-problem={!!errors[c.id]}>
-                  {nameAndCode(c)}
-                  <td>
-                    <div className="setup-choices">
-                      {teams.map((t) => <button key={t.id} type="button" className="btn secondary small" aria-label={`${t.name}, for ${c.name}`} onClick={() => setTeams(c, [t.id])}>{t.name}</button>)}
-                    </div>
-                  </td>
-                  {cross(c)}
-                </tr>
-                {problem(c)}
-              </Fragment>
-            ))}
-          </tbody>
-        </table>
-      )}
-      {(clients.length > teamless.length || !teams.length) && clients.length > 0 && (
-        <table className="table setup-table">
-          <thead>
-            <tr>
-              <th>Client</th>
-              <th>Code</th>
-              <th>Projects</th>
-              <th>Billable</th>
-              <th><span className="setup-info">Private<span role="img" aria-label={PRIVATE} title={PRIVATE}><Icon name="info" /></span></span></th>
-              <th><span className="sr-only">Remove</span></th>
-            </tr>
-          </thead>
-          {teams.length ? teams.map((t) => {
-            const inTeam = shown.filter((c) => c.teamIds.includes(t.id));
-            if (!inTeam.length && (needle || !dragged)) return null;
-            return (
-              <tbody
-                key={t.id}
-                data-over={over === t.id}
-                onDragOver={(e) => { if (dragged) { e.preventDefault(); setOver(t.id); } }}
-                onDrop={(e) => { e.preventDefault(); drop(t.id); }}
-              >
-                <tr className="setup-team"><th colSpan={6} scope="colgroup">{t.name} <span>{inTeam.length}</span></th></tr>
-                {inTeam.map((c) => row(c, t.id))}
-              </tbody>
-            );
-          }) : <tbody>{shown.map((c) => row(c, ""))}</tbody>}
-        </table>
-      )}
-      {needle && !shown.length && (
-        <div className="empty">
-          <p className="lede">Nothing matches “{q}”.</p>
-          <button type="button" className="btn secondary small" onClick={() => setQ("")}>Clear search</button>
-        </div>
-      )}
-      {bare > 0 && <p className="setup-note">{bare === 1 ? "1 client has no project. Continue gives it one called Client work." : `${bare} clients have no project. Continue gives each one called Client work.`}</p>}
-      {(own.length ? own.map((c) => c.name) : data.hasOwnWork ? [] : [`${firm}’s own work`]).map((name) => (
-        <div key={name} className="setup-own"><Icon name="clock" /><b>{name}</b> not billable</div>
-      ))}
+      <AddList boxes={boxes} texts={texts} teams={data.teams} onType={(id, text) => setTexts((now) => ({ ...now, [id]: text }))} onFile={readSheets} />
     </SetupStep>
+  );
+}
+
+/** Nothing here is saved until Continue. */
+function CheckClients({ data, drafts, here, onEdit, onAddMore, onAdded }: { data: Setup; drafts: DraftClient[]; here: number; onEdit: (edit: (rows: DraftClient[]) => DraftClient[]) => void; onAddMore: () => void; onAdded: () => void }) {
+  // The firm as it was when the list was opened, so rows don't turn into "already here" while they're being added.
+  const [firm] = useState(data);
+  const problems = clientProblems(drafts, firm);
+  const ready = drafts.filter((c) => !problems[c.id]);
+  const wrong = drafts.length - ready.length;
+  const projects = drafts.reduce((n, c) => n + c.projects.length, 0);
+  const made = ready.filter((c) => c.made).length;
+
+  const edit = async (id: string, change: (c: DraftClient, rows: DraftClient[]) => Partial<DraftClient>) => {
+    onEdit((rows) => rows.map((c) => (c.id === id ? { ...c, ...change(c, rows) } : c)));
+    return true;
+  };
+  const edits: ClientEdits = {
+    change: (c, changes) => edit(c.id, (now, rows) => {
+      if (changes.code !== undefined) return { ...changes, made: false };
+      const others = rows.filter((x) => x.id !== c.id);
+      if (changes.name && (now.made || !now.code)) return { ...changes, made: true, code: madeCode(changes.name, codesTaken(firm, others, changes.name)) };
+      return changes;
+    }),
+    addProject: (c, name) => edit(c.id, (now) => (name ? { projects: [...now.projects, { id: `${c.id}:${now.projects.length}:${name}`, name }] } : {})),
+    renameProject: async (c, id, name) => !!name && edit(c.id, (now) => ({ projects: now.projects.map((p) => (p.id === id ? { ...p, name } : p)) })),
+    removeProject: (c, id) => edit(c.id, (now) => ({ projects: now.projects.filter((p) => p.id !== id) })),
+    remove: async (c) => {
+      onEdit((rows) => rows.filter((x) => x.id !== c.id));
+      return true;
+    },
+  };
+
+  return (
+    <ClientsList
+      data={data}
+      clients={drafts}
+      own={firm.clients.filter((c) => c.own)}
+      title={wrong ? `${count(ready.length, "client")} ${ready.length === 1 ? "is" : "are"} ready, ${wrong} ${wrong === 1 ? "needs" : "need"} a look` : [count(drafts.length, "client"), ...(projects ? [count(projects, "project")] : [])].join(", ")}
+      line={wrong ? undefined : "Check the list, then continue."}
+      note={[here ? alreadyHere(here) : "", made ? `We made up codes for ${count(made, "client")}.` : ""].filter(Boolean).join(" ")}
+      problems={problems}
+      edits={edits}
+      onAddMore={onAddMore}
+      go={{
+        label: wrong ? `Continue with ${ready.length}` : undefined,
+        disabled: !ready.length,
+        save: async () => {
+          const r = await newClients(ready.map(({ name, code, billable, private: hidden, teamIds, projects }) => ({ name, code, billable, private: hidden, teamIds, projects: projects.map((p) => p.name) })))
+            .catch(() => ({ ok: false as const, message: "We couldn’t save that. Check your connection and try again." }));
+          if (!r.ok) return r.message;
+          onAdded();
+          return true;
+        },
+      }}
+    />
+  );
+}
+
+function SavedClients({ data, onAddMore }: { data: Setup; onAddMore: () => void }) {
+  const { rows, errors, patch, save, remove } = useRows(data.clients);
+  const clients = rows.filter((c) => !c.own);
+  const edits: ClientEdits = {
+    change: async (c, changes) => {
+      const typed = "name" in changes || "code" in changes;
+      const r = await save(c, typed ? {} : changes, () => (changes.billable === undefined ? saveClient(c.id, changes) : billable(c.id, changes.billable)));
+      if (r.ok && typed) patch(c.id, () => changes);
+      return r.ok;
+    },
+    addProject: async (c, name) => {
+      const r = await save(c, {}, () => newProject(c.id, name));
+      if (r.ok) patch(c.id, (now) => ({ projects: [...now.projects, { id: r.id!, name }] }));
+      return r.ok;
+    },
+    renameProject: async (c, id, name) => {
+      const r = await save(c, {}, () => saveProject(id, { name }));
+      if (r.ok) patch(c.id, (now) => ({ projects: now.projects.map((x) => (x.id === id ? { ...x, name } : x)) }));
+      return r.ok;
+    },
+    removeProject: async (c, id) => {
+      const r = await save(c, {}, () => archiveProject(id, true));
+      if (r.ok) patch(c.id, (now) => ({ projects: now.projects.filter((x) => x.id !== id) }));
+      return r.ok;
+    },
+    remove: async (c) => {
+      const r = await save(c, {}, () => archiveClient(c.id, true));
+      if (r.ok) remove(c.id);
+      return r.ok;
+    },
+  };
+  return (
+    <ClientsList
+      data={data}
+      clients={clients}
+      own={rows.filter((c) => c.own)}
+      title={clients.length ? `Your ${clients.length === 1 ? "client is" : `${clients.length} clients are`} here` : "No clients yet"}
+      line={clients.length ? "Check them, then continue." : "You can add them later, on the Clients page."}
+      errors={errors}
+      edits={edits}
+      onAddMore={onAddMore}
+    />
   );
 }
