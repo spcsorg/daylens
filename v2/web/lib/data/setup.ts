@@ -169,7 +169,6 @@ export function finishStep(session: Session, step: SetupStep, db: Db = appDb()) 
   }, "create");
 }
 
-<<<<<<< HEAD
 /** The day staff start using Daylens. It goes in the owner's message; nothing starts or stops on it. */
 export function setFirstDay(session: Session, date: string, db: Db = appDb()) {
   return asWriter(session, db, async (tx, t, access) => {
@@ -177,7 +176,8 @@ export function setFirstDay(session: Session, date: string, db: Db = appDb()) {
     if (!validDate(date) || date < localDate(Date.now(), access.org.policy.timeZone)) throw new ValidationError({ firstDay: "Pick today or a day after it." });
     await tx.update(s.orgs).set({ setup: sql`jsonb_set(${s.orgs.setup}, '{firstDay}', to_jsonb(${date}::text))` }).where(eq(s.orgs.id, access.org.id));
   });
-=======
+}
+
 /** For the operator, on the server's own connection: marks a firm that needs no setup as set up, so its owner lands on the Firm page. */
 export function markSetUp(db: Db, name: string, { apply = false } = {}) {
   return db.transaction(async (tx) => {
@@ -191,5 +191,4 @@ export function markSetUp(db: Db, name: string, { apply = false } = {}) {
     }
     return left;
   }, apply ? undefined : { accessMode: "read only" });
->>>>>>> setup-check-lists
 }

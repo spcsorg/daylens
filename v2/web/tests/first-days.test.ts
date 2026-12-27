@@ -46,7 +46,7 @@ it("counts who has started and puts the rest under whoever leads their team", as
 });
 
 it("keeps the way back to setup above the page when staff started first", async () => {
-  await env.pool.query("update orgs set setup = '{\\"done\\":[\\"welcome\\",\\"clients\\"]}'");
+  await env.pool.query("update orgs set setup = '{\"done\":[\"welcome\",\"clients\"]}'");
   const start = await getStarted(as(owner), env.db);
   expect(start).toMatchObject({ hours: true, steps: ["people", "share"] });
   const html = renderToStaticMarkup(createElement(SetupLeft, start));
