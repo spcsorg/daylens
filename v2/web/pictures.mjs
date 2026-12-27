@@ -103,7 +103,7 @@ for (const [view, options] of views) {
       await o.shot(`${view}-dialog-check`);
       if (view === "light") {
         await o.page.locator('[role="dialog"] .btn.primary').click();
-        await o.page.getByText(/^Added 3 clients/).waitFor();
+        await o.page.getByText(/^Added \d+ clients/).waitFor();
         await o.shot(`${view}-clients-after`);
       }
     });
