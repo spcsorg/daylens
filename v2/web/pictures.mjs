@@ -42,13 +42,11 @@ for (const [view, options] of views) {
     }
     await o.page.locator(".wl-continue").click();
     await o.page.waitForURL("**/setup/firm");
-    await o.shot(`${view}-your-firm`);
-    await o.page.getByRole("button", { name: /^Remove Audit/ }).click();
+    await o.shot(`picked-${view}-your-firm`);
+    await o.page.getByRole("button", { name: /^Remove Accounting/ }).click();
     await o.page.getByRole("button", { name: "Add a team" }).click();
     await o.page.getByLabel("Team name").last().fill("Deals");
-    await o.page.getByLabel("The day ends").fill("07:00");
-    await o.shot(`${view}-your-firm-wrong`);
-    await o.page.getByLabel("The day ends").fill("17:30");
+    await o.shot(`picked-${view}-your-firm-wrong`);
     await o.page.getByRole("button", { name: "Remove Deals" }).click();
     await o.page.getByRole("button", { name: "Continue" }).click();
     await o.page.waitForURL("**/setup/clients");
@@ -140,7 +138,7 @@ for (const [view, options] of views.filter(([v]) => v === "light" || v === "dark
     await db.query("begin; delete from assignments; delete from client_teams; update projects set archived_at = now(); commit");
     await setup({ done: ["welcome", "firm"] });
     const o = await open("Paul Mwangi", options);
-    await o.shot(`${view}-loaded-clients`, "/setup/clients");
+    await o.shot(`picked-${view}-loaded-clients`, "/setup/clients");
     await o.page.getByRole("button", { name: "Continue" }).click();
     await o.page.waitForURL("**/setup/people");
     await o.shot(`${view}-loaded-ready`, "/setup/ready");
@@ -178,7 +176,7 @@ for (const [view, options] of views) {
       await o.shot(`${view}-saved-clients`, "/setup/clients");
     }
     await o.shot(`${view}-add-people`, "/setup/people");
-    await o.page.locator("textarea").fill(`Clara Nshuti, clara.${view}@${domain}, Audit, Director\nGrace Uwera, grace.${view}@${domain}, Audit, Approver\nBruno Keza, bruno@mail.example, Tax\nEric Habimana, eric.${view}@${domain}, Audit`);
+    await o.page.locator("textarea").fill(`Clara Nshuti, clara.${view}@${domain}, Accounting, Director\nGrace Uwera, grace.${view}@${domain}, Accounting, Approver\nBruno Keza, bruno@mail.example, Tax\nEric Habimana, eric.${view}@${domain}, Accounting`);
     await o.page.getByRole("button", { name: "Continue" }).click();
     await o.shot(`${view}-check-people`);
     if (view === "light") {
