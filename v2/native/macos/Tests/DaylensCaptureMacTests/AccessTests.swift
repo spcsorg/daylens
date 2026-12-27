@@ -74,9 +74,12 @@ final class AccessTests: XCTestCase {
     timing.spacing = 0.2
     let asked = Shared(0)
     let access = Access(trusted: { true }, timing: timing, askNewProcess: { asked.value += 1; $0(true) })
+    let started = Date()
     for _ in 0..<50 { access.notice(); Thread.sleep(forTimeInterval: 0.01) }
     eventually("asked") { asked.value > 0 }
-    XCTAssertLessThan(asked.value, 10)
+    // A slow machine stretches the sleeps, so the limit follows the time that really passed.
+    let count = asked.value
+    XCTAssertLessThanOrEqual(count, Int(Date().timeIntervalSince(started) / timing.spacing) + 1)
   }
 
   func testAProcessWithoutAccessAsksNobody() {
