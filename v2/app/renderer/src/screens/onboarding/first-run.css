@@ -1,5 +1,6 @@
-/* The desktop's own pages beside the lake (daylight/paper.css): sign-in, the welcome and the window permission. */
-.welcome.painted {
+/* The desktop's own pages beside the lake (daylight/paper.css): sign-in, the welcome and the window permission. Its colours
+   outrank welcome.css's own for Dark, which are for the pages without the lake. */
+:root[data-edition] .welcome.painted {
   --border: var(--paper-line);
   --muted: var(--secondary);
   --field: var(--paper-sheet);
@@ -101,4 +102,8 @@
 .welcome.painted :is(.chat-card-detail, .ob-detail) {
   font: 14px/1.4 var(--paper-type);
   color: var(--secondary);
+}
+
+.welcome.painted .ob-label {
+  font: 570 15px/1.42 var(--paper-type);
 }

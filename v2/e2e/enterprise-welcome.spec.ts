@@ -210,7 +210,7 @@ test('enterprise welcome: one page beside the lake, then Today, remembered on di
       // The painting explains nothing, and the page doesn't say what the firm sees: Settings › Account has that whole.
       await expect(main).not.toContainText(/drag|sees|Let Daylens see your windows/i)
       // Every word reads against what is behind it.
-      const weak = await main.locator('.paper-pane').evaluate((pane) => {
+      const weak = () => main.locator('.paper-pane').evaluate((pane) => {
         const ctx = document.createElement('canvas').getContext('2d', { willReadFrequently: true })!
         const rgba = (color: string) => {
           ctx.clearRect(0, 0, 1, 1)
@@ -231,7 +231,8 @@ test('enterprise welcome: one page beside the lake, then Today, remembered on di
           })
           .filter(({ ratio }) => ratio < 4.5)
       })
-      expect(weak).toEqual([])
+      // The button's colour takes a moment to follow the theme.
+      await expect.poll(weak).toEqual([])
       await d.window.screenshot({ path: info.outputPath(`enterprise-welcome-${colorScheme}.png`), animations: 'disabled' })
     }
     await sized(d, { width: 880, height: 560 })
