@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { addProject, finishStep, setClientBillable, setPersonRole, setPersonTeam, ValidationError } from "@/lib/data";
+import { addProject, finishStep, setClientBillable, setFirstDay, setPersonRole, setPersonTeam, ValidationError } from "@/lib/data";
 import { AccessError, type Session } from "@/lib/data/access";
 import { editDirectory } from "@/lib/data/directory";
 import { SETUP_STEPS } from "@/lib/domain/model";
@@ -33,6 +33,10 @@ export async function finish(step: string) {
     if (!known) throw new ValidationError({ form: "That isn’t a step of setup." });
     await finishStep(s, known);
   });
+}
+
+export async function firstDay(date: string) {
+  return run((s) => setFirstDay(s, str(date)));
 }
 
 export async function newProject(clientId: string, name: string) {

@@ -257,6 +257,24 @@ a.stat:hover { background: var(--ent-hover); }
   .lead p { font: var(--ent-title); letter-spacing: -0.015em; }
   .lead .btn { width: 100%; }
 }
+/* The first days: what's left to set up, and who hasn't started. */
+.first-days { list-style: none; max-width: 760px; margin: 0 0 var(--space-16); padding: 0; border-top: 1px solid var(--ent-line); }
+.first-days li { display: flex; align-items: center; gap: var(--space-12); min-height: 56px; padding: var(--space-12) 0; border-bottom: 1px solid var(--ent-line); font: var(--ent-body-strong); color: var(--ent-ink); }
+.first-days li:has(.copy-refused) { flex-wrap: wrap; }
+.first-days :is(b, small) { display: block; }
+.first-days b { font: var(--ent-body-strong); }
+.first-days small { font: var(--ent-body); color: var(--ent-muted); }
+.first-steps { max-width: 640px; border: 0; }
+.first-steps li[data-done="true"] { font: var(--ent-body); color: var(--ent-muted); }
+.first-tick { width: 20px; height: 20px; border-radius: 50%; border: 1.5px solid var(--ent-border); display: inline-flex; align-items: center; justify-content: center; flex: none; }
+[data-done="true"] > .first-tick { border-color: var(--ent-positive); background: var(--ent-positive); color: var(--ent-surface); }
+.first-begun { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4); font: var(--ent-body); color: var(--ent-muted); }
+.first-begun .avatar:first-of-type { margin-left: var(--space-4); }
+.first-left { margin-top: var(--space-32); font: var(--ent-body); color: var(--ent-muted); }
+.first-left summary { list-style: none; cursor: pointer; margin-bottom: var(--space-12); }
+.first-left summary::-webkit-details-marker { display: none; }
+.first-left summary span { margin-left: var(--space-4); font: var(--ent-body-strong); color: var(--ent-action); }
+.copy-refused { flex-basis: 100%; display: grid; gap: var(--space-8); font: var(--ent-caption); color: var(--ent-negative); }
 .people-list { list-style: none; margin: 0; padding: 0; }
 .digest-by { display: block; margin-top: var(--space-8); font: var(--caption); color: var(--text-3); }
 .digest-loading { min-height: 56px; }

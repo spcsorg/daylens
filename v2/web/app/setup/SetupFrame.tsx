@@ -21,7 +21,7 @@ export function SetupFrame({ children }: { children: ReactNode }) {
   const [busy, start] = useTransition();
   const [toast, notify] = useToast();
   return (
-    <main className="welcome setup">
+    <main className="welcome setup" data-step={step}>
       <div className="wl-stage" aria-hidden="true">{wide && <Sky phase={SKY[step]} />}</div>
       {children}
       <button

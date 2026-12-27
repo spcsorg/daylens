@@ -6,6 +6,9 @@ export function devSignInEnabled(): boolean {
     !process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY && !process.env.CLERK_SECRET_KEY;
 }
 
+/** Where staff go to sign in and download Daylens. */
+export const startLink = () => `${webSignIn()?.origin ?? "http://localhost:3000"}/start`;
+
 /** Never infer a trusted token origin from the request's Host header. */
 export function webSignIn() {
   const instance = parsePublishableKey(process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY);

@@ -4,7 +4,8 @@ import * as s from "../db/schema";
 import { loadOrg } from "../db/store";
 import type { Client, Member, SetupStep, Tables } from "../domain/model";
 import { dashboardAccess, type Access, type Session } from "./access";
-import { asWriter, audit, createProject, ValidationError } from "./catalog";
+import { localDate } from "../domain/time";
+import { asWriter, audit, createProject, validDate, ValidationError } from "./catalog";
 import { requireOwner, setAccess, updateMember } from "./settings";
 
 /** Setting a firm up: the lists its owner checks, and which steps are finished. Every change saves as it's made, through the same writes as the dashboard. */
@@ -40,6 +41,10 @@ export function setup(t: Tables, session: Session) {
     firm: org.shortName,
     done: org.setup?.done ?? [],
     you: member.name,
+    firstDay: org.setup?.firstDay ?? null,
+    timeZone: org.policy.timeZone,
+    workingDays: org.policy.workingDays,
+    dueDay: org.policy.deadlineDay,
     teams,
     /** Archived ones count, so taking it off the list doesn't bring it back. */
     hasOwnWork: t.clients.some((c) => isOwnWork(t, c)),
@@ -162,4 +167,13 @@ export function finishStep(session: Session, step: SetupStep, db: Db = appDb()) 
     if (access.org.setup?.done.includes(step)) return;
     await tx.update(s.orgs).set({ setup: sql`jsonb_set(${s.orgs.setup}, '{done}', (${s.orgs.setup}->'done') || to_jsonb(${step}::text))` }).where(eq(s.orgs.id, access.org.id));
   }, "create");
+}
+
+/** The day staff start using Daylens. It goes in the owner's message; nothing starts or stops on it. */
+export function setFirstDay(session: Session, date: string, db: Db = appDb()) {
+  return asWriter(session, db, async (tx, t, access) => {
+    requireOwner(access);
+    if (!validDate(date) || date < localDate(Date.now(), access.org.policy.timeZone)) throw new ValidationError({ firstDay: "Pick today or a day after it." });
+    await tx.update(s.orgs).set({ setup: sql`jsonb_set(${s.orgs.setup}, '{firstDay}', to_jsonb(${date}::text))` }).where(eq(s.orgs.id, access.org.id));
+  });
 }

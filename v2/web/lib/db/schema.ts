@@ -25,7 +25,7 @@ export const orgs = pgTable("orgs", {
   policy: jsonb().$type<{ timeZone: string; coreStart: number; coreEnd: number; workingDays: number[]; leaveTypes: string[]; deadlineDay: number; deadlineTime: number }>().notNull(),
   retention: jsonb().$type<{ activityMonths: number; timesheetYears: number }>().notNull(),
   /** The setup steps the firm's owner has finished. */
-  setup: jsonb().$type<{ done: SetupStep[] }>().notNull().default({ done: [] }),
+  setup: jsonb().$type<{ done: SetupStep[]; firstDay?: string }>().notNull().default({ done: [] }),
 });
 
 export const members = pgTable(
