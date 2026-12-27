@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react";
 import type { MyTeam } from "@/lib/data/my-team";
-import { initials } from "@/lib/format";
+import { Avatar } from "../../ui/Avatar";
 import { Field, Toggle, ToastView, useToast } from "../../ui/controls";
 import { Empty, Header } from "../../ui/parts";
 import { makeTeam, pick, type Result } from "./actions";
@@ -39,7 +39,7 @@ export function TeamScreen({ team }: { team: MyTeam }) {
               {!team.people.length && <p className="quiet-line">No one else is in {team.department} yet.</p>}
               {team.people.map((p) => (
                 <div key={p.id} className="settings-row">
-                  <span className="avatar">{initials(p.name)}</span>
+                  <Avatar id={p.id} name={p.name} />
                   <div className="settings-row-text">
                     <span className="settings-row-label">{p.name}</span>
                     <span className="settings-row-detail">{p.otherTeam ? `In ${p.otherTeam}` : p.title}</span>

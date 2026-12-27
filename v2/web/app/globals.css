@@ -307,6 +307,7 @@ a.stat:hover { background: var(--ent-hover); }
 .digest-failed { font: var(--label-regular); color: var(--text-2); }
 .dot-now { width: 6px; height: 6px; border-radius: 50%; background: var(--ent-positive); flex: none; }
 .avatar { width: 28px; height: 28px; border-radius: 50%; background: var(--ent-selection); color: var(--ent-action); display: inline-flex; align-items: center; justify-content: center; font: var(--ent-label); letter-spacing: 0.01em; flex: none; }
+.avatar img { width: 100%; height: 100%; border-radius: inherit; object-fit: cover; }
 .avatar.lg { width: 48px; height: 48px; font: var(--ent-title); }
 .legend { display: flex; flex-wrap: wrap; gap: var(--space-16); font: var(--caption); color: var(--text-2); padding: 0 var(--space-12); align-items: center; }
 .legend span { display: inline-flex; align-items: center; gap: 6px; }

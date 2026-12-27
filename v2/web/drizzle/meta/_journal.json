@@ -253,6 +253,13 @@
       "when": 1798363027433,
       "tag": "0035_your_firm",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1798391145495,
+      "tag": "0036_photos",
+      "breakpoints": true
     }
   ]
 }
