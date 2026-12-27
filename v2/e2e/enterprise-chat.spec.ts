@@ -37,8 +37,7 @@ test('Chat answers with no key and nothing to choose, and says when the month’
     await attach(d, 'chat-new')
     await ask(d, 'What did I work on today?')
     const main = d.window.getByRole('main')
-    await expect(main.getByText('You spent most of today on the pricing memo')).toBeVisible()
-    await expect(main.getByText('Let me look.')).toHaveCount(0)
+    await expect(main.locator('.chat-answer')).toHaveText('You spent most of today on the pricing memo, with two calls in the afternoon.')
     await expect(main.getByText(/^Daylens · /)).toBeVisible()
     for (const colorScheme of ['light', 'dark'] as const) {
       await d.window.emulateMedia({ colorScheme })
