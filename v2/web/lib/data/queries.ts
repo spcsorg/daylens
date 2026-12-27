@@ -2,7 +2,7 @@ import { owesTimesheet, roleLabel, type AccessLevel, type DailyRollup, type Org,
 import { coreSecondsPerDay, countOnce, rollupDay } from "../domain/rollup";
 import { ACTIVE_DAY_SECONDS, addDays, dayEnd, dayStart, datesBetween, isoWeekday, localDate, mondayOf, timesheetDue } from "../domain/time";
 import { timeline, totalsBy } from "../domain/timeline";
-import { AccessError, dashboardAccess, leaveMembers, membersInScope, requireAdmin, requireAssignee, requireMemberInScope, requirePower, seesPeople, type Session } from "./access";
+import { AccessError, dashboardAccess, leaveMembers, mayList, membersInScope, requireAdmin, requireAssignee, requireMemberInScope, requirePower, seesPeople, type Session } from "./access";
 import type { ReviewAccess } from "./review";
 
 /** The desktop checks in every 15 minutes, so the window outlasts one. */
@@ -352,8 +352,8 @@ export function catalog(t: Tables, session: Session | null, range: Range) {
     canEdit: access.can.add,
     showsHours: seesPeople(access),
     clients,
-    /** The teams a client can be listed under. A lead's own team isn't one. */
-    teams: t.teams.filter((x) => access.can.add && x.orgId === org.id && !x.leadId).map((x) => ({ id: x.id, name: x.name })).sort((a, b) => a.name.localeCompare(b.name)),
+    /** The teams this person can list a client under. */
+    teams: t.teams.filter((x) => access.can.add && mayList(t, access, x.id)).map((x) => ({ id: x.id, name: x.name })).sort((a, b) => a.name.localeCompare(b.name)),
     assignable: {
       teams: assignTeams.map((x) => ({ id: x.id, name: x.name })).sort((a, b) => a.name.localeCompare(b.name)),
       members: people.map((m) => ({ id: m.id, name: m.name })).sort((a, b) => a.name.localeCompare(b.name)),

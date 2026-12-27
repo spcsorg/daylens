@@ -115,7 +115,7 @@ export function totals(t: Tables, access: Access, weekStart: string): TotalsScop
     const rows = work.filter((r) => ids.has(r.memberId));
     const byClient = new Map<string, number>();
     for (const r of rows) {
-      const key = inside.every((g) => !g.clients.has(r.client) || g.names.has(r.client)) ? r.client : OTHER;
+      const key = !unnamed.has(r.client) && inside.every((g) => !g.clients.has(r.client) || g.names.has(r.client)) ? r.client : OTHER;
       byClient.set(key, (byClient.get(key) ?? 0) + r.seconds);
     }
     const people = everyone.filter((m) => m.status === "active" && ids.has(m.id));

@@ -97,6 +97,10 @@ export function requireAssignee(t: Tables, access: Access, who: { memberId?: str
   if (!team || (access.teamIds && !access.teamIds.includes(team.id))) throw new AccessError("That team is outside your admin scope");
 }
 
+/** Whether this person lists clients under a team: any of the firm's for an owner, only the ones they run for an admin of chosen teams, and never a lead's own. */
+export const mayList = (t: Tables, access: Access, teamId: string) =>
+  t.teams.some((x) => x.id === teamId && x.orgId === access.org.id && !x.leadId) && (!access.teamIds || access.teamIds.includes(teamId));
+
 export function requireMemberInScope(t: Tables, access: Access, memberId: string, everyone = false): Member {
   const member = membersInScope(t, access, undefined, everyone).find((m) => m.id === memberId);
   if (!member) throw new AccessError("That person is outside your admin scope");
