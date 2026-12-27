@@ -47,7 +47,7 @@ it("drafts from synced work, preserves edits and locks a revised week after appr
   const draft = await open();
   expect(draft).toMatchObject({ id: null, status: "draft", version: 0, role: "employee", name: "Grace Mukamana" });
   expect(draft.projects.find((p) => p.id === block.projectId)).toMatchObject({ clientName: "Lakeside Breweries", name: project().name });
-  expect(draft.tracked[0]).toEqual({ date: weekStart, seconds: 118 * 60, unassignedSeconds: 35 * 60 });
+  expect(draft.tracked[0]).toEqual({ date: weekStart, seconds: 118 * 60, unassignedSeconds: 35 * 60, projects: [{ projectId: draft.lines[0]!.projectId, seconds: 83 * 60 }] });
   expect(draft.lines).toEqual([{ date: weekStart, projectId: block.projectId, hours: 1.5, description: block.label }]);
 
   const edited = { ...draft.lines[0]!, hours: 1.75, description: "Reviewed the ledger and the supporting receipts" };
