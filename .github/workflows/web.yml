@@ -5,7 +5,9 @@ on:
     paths:
       - "v2/web/**"
       - "v2/app/shared/productEvents.ts"
+      - "v2/app/shared/bucket.ts"
       - "v2/app/shared/crashReports.ts"
+      - "v2/app/shared/workRelease.ts"
       - "v2/app/renderer/src/screens/ask/AskMotion.tsx"
       - "v2/app/renderer/src/screens/ask/askMotion.css"
       - "v2/app/renderer/src/screens/onboarding/**"
@@ -19,7 +21,9 @@ on:
     paths:
       - "v2/web/**"
       - "v2/app/shared/productEvents.ts"
+      - "v2/app/shared/bucket.ts"
       - "v2/app/shared/crashReports.ts"
+      - "v2/app/shared/workRelease.ts"
       - "v2/app/renderer/src/screens/ask/AskMotion.tsx"
       - "v2/app/renderer/src/screens/ask/askMotion.css"
       - "v2/app/renderer/src/screens/onboarding/**"

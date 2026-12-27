@@ -10,5 +10,5 @@ const proxy: NextProxy = (request, event) => {
 
 export default proxy;
 
-// Desktop endpoints verify their own Bearer token with a different authorized party.
-export const config = { matcher: ["/((?!api/desktop|_next/|favicon.ico).*)"] };
+// Desktop endpoints verify their own Bearer token with a different authorized party, and Claude's carry Daylens's own.
+export const config = { matcher: ["/((?!api/desktop|mcp|oauth/register|oauth/token|oauth/revoke|\\.well-known/|_next/|favicon.ico).*)"] };

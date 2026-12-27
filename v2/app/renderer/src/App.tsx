@@ -7,7 +7,7 @@ import { Apps, type AppsNav } from './screens/apps/Apps.tsx'
 import { AskPanel } from './screens/ask/AskPanel.tsx'
 import { AssistantRequests } from './screens/assistants/AssistantRequests.tsx'
 import { Chat } from './screens/chat/Chat.tsx'
-import { Onboarding } from './screens/onboarding/Onboarding.tsx'
+import { FirmPage, Onboarding } from './screens/onboarding/Onboarding.tsx'
 import { SearchOverlay } from './screens/search/Search.tsx'
 import { opensSearch } from './screens/search/shortcut.ts'
 import { EnterpriseSettings, type SettingsTab } from './screens/settings/EnterpriseSettings.tsx'
@@ -82,7 +82,8 @@ function Shell() {
   const [finished, setFinished] = useState(false)
   const work = shell?.workAccount
   const loading = ENTERPRISE && !shell
-  const signedOut = !!work && !work.member
+  // Nothing can be asked for or opened until the person has read what the firm sees.
+  const signedOut = !!work && (!work.member || !shell.saw_firm)
   const [todayNav, setTodayNav] = useState<TodayNav>({ date: dateKey(new Date()), scope: 'day', openHour: null })
   const [appsNav, setAppsNav] = useState<AppsNav>({ date: dateKey(new Date()), scope: 'day', app: null })
   const { data: rec } = useQuery(loading || signedOut ? null : { q: 'recording' }, { live: true })
@@ -168,11 +169,20 @@ function Shell() {
   }, [shell?.bench])
 
   if (!shell) return <div className="window" />
-  if (signedOut || (!shell.onboarded && !shell.bench && !finished))
+  if ((work && !work.member) || (!shell.onboarded && !shell.bench && !finished))
     return (
       <div className="window">
         <main className="main">
           <Onboarding shell={shell} onDone={() => setFinished(true)} />
+        </main>
+      </div>
+    )
+
+  if (work?.member && !shell.saw_firm)
+    return (
+      <div className="window">
+        <main className="main">
+          <FirmPage firm={work.member.orgName} />
         </main>
       </div>
     )

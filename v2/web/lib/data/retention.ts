@@ -3,7 +3,7 @@ import { parsePublishableKey } from "@clerk/shared/keys";
 import { sql } from "drizzle-orm";
 import type { Db } from "../db/client";
 import type { Org } from "../domain/model";
-import { addDays, dayStart, localDate, monthsBefore } from "../domain/time";
+import { addDays, DAY_MS, dayStart, localDate, monthsBefore } from "../domain/time";
 import { ValidationError } from "./catalog";
 
 /**
@@ -50,6 +50,9 @@ export async function pruneOrgs(db: Db, { now = Date.now(), apply = false, repor
       if (apply) {
         await tx.execute(sql`update audit_log set detail = null where org_id = ${org.id} and at < ${activityStart}
           and action in ('timesheet.saved', 'timesheet.submitted', 'timesheet.resubmitted') and detail is not null`);
+        await tx.execute(sql`delete from waiting_clients where org_id = ${org.id} and sent_at < ${new Date(now - 30 * DAY_MS).toISOString()}`);
+        await tx.execute(sql`delete from claude_codes where org_id = ${org.id} and expires_at < ${new Date(now).toISOString()}`);
+        await tx.execute(sql`delete from claude_connections where org_id = ${org.id} and refresh_expires < ${new Date(now).toISOString()}`);
       }
       if (apply && result.blocks + result.rollups + result.timesheets + result.asks) {
         await tx.execute(sql`insert into audit_log (org_id, action, target, detail) values (${org.id}, 'org.pruned', ${`org:${org.id}`},
