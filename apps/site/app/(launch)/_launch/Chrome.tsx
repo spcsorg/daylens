@@ -1,6 +1,6 @@
 import { asset, route } from "../../_v2/base";
 import { COPY } from "./content";
-import { GITHUB_URL } from "./site";
+import { GITHUB_URL, MAC_URL, WINDOWS_URL } from "./site";
 
 export function Nav({ sticky }: { sticky?: boolean }) {
   return (
@@ -13,6 +13,20 @@ export function Nav({ sticky }: { sticky?: boolean }) {
         {COPY.join}
       </a>
     </header>
+  );
+}
+
+/** Someone on a Mac sees Mac first: the layout marks the page before it is drawn, and launch.css reorders. */
+export function Downloads() {
+  return (
+    <div className="lx-downloads">
+      <a className="lx-download" href={WINDOWS_URL}>
+        {COPY.windows}
+      </a>
+      <a className="lx-download is-mac" href={MAC_URL}>
+        {COPY.mac}
+      </a>
+    </div>
   );
 }
 
