@@ -46,12 +46,13 @@ it("sends an owner to setup until they've opened it, and nobody else", async () 
   expect((await getMe(as(owner), env.db)).settingUp).toBe(true);
   const overview = () => OverviewPage({ searchParams: Promise.resolve({}) });
   await expect(overview()).rejects.toThrow("to /setup");
-  await expect(SetupPage()).rejects.toThrow("to /setup/clients");
+  await expect(SetupPage()).rejects.toThrow("to /how-it-works");
   await setAccess(as(owner), id("Mercy Atieno"), { firm: "everything", teams: {}, leave: true, approve: true, export: true, add: true }, env.db);
   expect((await getMe(as("Mercy Atieno"), env.db)).settingUp).toBe(false);
   await finishStep(as(owner), "welcome", env.db);
   await finishStep(as(owner), "welcome", env.db);
   expect((await read()).done).toEqual(["welcome"]);
+  await expect(SetupPage()).rejects.toThrow("to /setup/clients");
   await expect(overview()).resolves.toBeTruthy();
   signedIn.memberId = id("Mercy Atieno");
   await expect(SetupPage()).rejects.toThrow("to /overview");
