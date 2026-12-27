@@ -4,7 +4,7 @@ import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { GET as exportReports } from "@/app/(admin)/reports/export/route";
 import { AccessError } from "@/lib/data/access";
 import { askReports } from "@/lib/data/askReports";
-import { getOverview, getPeople, getPerson, updatePolicy } from "@/lib/data";
+import { getOverview, getPeople, getPerson, updateClient, updatePolicy } from "@/lib/data";
 import { clientText, getClientSummary } from "@/lib/data/client-summary";
 import { getReportPage, getReports, type ReportClient } from "@/lib/data/reports";
 import { appDb } from "@/lib/db/client";
@@ -437,4 +437,62 @@ it("gives a firm that uses clients but no projects the same hours in My Firm, Pe
   const monday = { from: range.from, to: range.from };
   expect((await getOverview(owner(), { ...monday, clientId: bakery })).totalSeconds).toBe(3.5 * hour);
   expect((await getOverview(owner(), range)).coverage).toBe(firm.coverage);
+});
+
+it("follows a client's billable setting in My Firm, People, a person's week and Client summary as Reports does, without a new sync", async () => {
+  const range = { from: "2031-12-01", to: "2031-12-07" };
+  const org = env.tables.orgs[0]!;
+  const start = dayStart(range.from, org.policy.timeZone);
+  const scope = { orgId: org.id, ...as("Grace Mukamana") };
+  const project = env.tables.projects.find((p) => p.code === "LKB-AUD-26")!;
+  const [off, on] = [randomUUID(), randomUUID()];
+  for (const [id, name, code, billable] of [[off, "Quiet Mill", "MILL", false], [on, "Loud Forge", "FORGE", true]]) {
+    await env.pool.query("insert into clients (id,org_id,name,code,aliases,domains,billable) values ($1,$2,$3,$4,'{}','{}',$5)", [id, org.id, name, code, billable]);
+    await env.pool.query("insert into client_assignments (org_id,member_id,client_id) values ($1,$2,$3)", [org.id, scope.memberId, id]);
+  }
+  const block = (from: number, to: number, clientId: string | null, projectId: string | null = null, kind = "work") => ({
+    id: String(from), revision: 1, startMs: start + from * 3_600_000, endMs: start + to * 3_600_000, kind,
+    clientId, projectId, app: null, label: "Private sample", summary: null, deleted: false, confidence: null,
+  });
+  await desktopSync(scope, { deviceId: randomUUID(), platform: "windows", appVersion: "2", blocks: [
+    block(9, 10, off), block(10, 12, on), block(12, 13, null), block(13, 17, project.clientId, project.id), block(17, 18, null, null, "idle"),
+  ] });
+
+  const hour = 3600;
+  const read = async () => {
+    const [firm, report] = [await getOverview(owner(), range), await getReports(owner(), { weekStart: range.from })];
+    const person = (await getPeople(owner(), range)).find((p) => p.memberId === scope.memberId)!;
+    const own = await getPerson(owner(), { ...range, memberId: scope.memberId });
+    const byClient: Record<string, number[]> = {};
+    for (const clientId of [off, on]) byClient[clientId] = [
+      (await getOverview(owner(), { ...range, clientId })).billableSeconds,
+      (await getReports(owner(), { weekStart: range.from, clientId })).current.billableSeconds,
+      (await getClientSummary(owner(), { ...range, clientId })).billableSeconds,
+    ];
+    return {
+      billable: [firm.billableSeconds, report.current.billableSeconds, person.billableShare! * person.seconds, own.totals.billableSeconds].map(Math.round),
+      byClient,
+      still: {
+        seconds: [firm.totalSeconds, report.current.seconds, person.seconds, own.totals.seconds], coverage: [firm.coverage, person.coverage, own.totals.coverage],
+        idle: [person.idleSeconds, own.totals.idleSeconds], project: [firm.withProjectSeconds, own.totals.withProjectSeconds], clients: firm.byClient.map((c) => [c.id, c.seconds]),
+      },
+    };
+  };
+  const all = (n: number, x: number) => Array<number>(n).fill(x);
+  const before = await read();
+  expect(before.billable).toEqual(all(4, 6 * hour));
+  expect(before.byClient).toEqual({ [off]: all(3, 0), [on]: all(3, 2 * hour) });
+  expect(before.still).toMatchObject({ seconds: all(4, 8 * hour), idle: all(2, hour), project: all(2, 4 * hour) });
+
+  await updateClient(owner(), off, { billable: true });
+  const turnedOn = await read();
+  expect(turnedOn.billable).toEqual(all(4, 7 * hour));
+  expect(turnedOn.byClient).toEqual({ [off]: all(3, hour), [on]: all(3, 2 * hour) });
+  expect(turnedOn.still).toEqual(before.still);
+
+  await updateClient(owner(), on, { billable: false });
+  const turnedOff = await read();
+  expect(turnedOff.billable).toEqual(all(4, 5 * hour));
+  expect(turnedOff.byClient).toEqual({ [off]: all(3, hour), [on]: all(3, 0) });
+  expect(turnedOff.still).toEqual(before.still);
 });

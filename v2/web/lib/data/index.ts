@@ -59,7 +59,7 @@ export function getPeople(session: Session, args: PeopleArgs, now = Date.now(), 
     const access = requireAdmin(t, session);
     const ids = membersInScope(t, access, args.teamId).map((m) => m.id);
     await loadRollups(tx, t, access.org.id, args.from, args.to, ids);
-    if (args.clientId) await splitClientTime(tx, t, access.org, args.from, args.to);
+    await splitClientTime(tx, t, access.org, args.from, args.to);
     if (isWeek(args)) await loadTimesheets(tx, t, access.org.id, args.from, ids, false);
     return people(t, session, args, now);
   });
@@ -72,6 +72,7 @@ export function getPerson(session: Session, args: Range & { memberId: string }, 
     const { id } = requireMemberInScope(t, access, args.memberId, true);
     const tz = access.org.policy.timeZone;
     await loadRollups(tx, t, access.org.id, args.from, args.to, [id]);
+    await splitClientTime(tx, t, access.org, args.from, args.to);
     if (datesBetween(args.from, args.to).length <= 7) {
       await loadBlocks(tx, t, access.org.id, dayStart(args.from, tz), dayEnd(args.to, tz), [id]);
     }

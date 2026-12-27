@@ -119,7 +119,8 @@ export function workOnce(orgId: string, memberIds: string[], from: number, to: n
 
 /**
  * Rollups keep one row a day for all work without a project, whichever client it was for. This moves each client's part of the
- * loaded rows into a row of its own, read from the blocks, and leaves every day's totals as they were stored.
+ * loaded rows into a row of its own, read from the blocks, and leaves every day's hours as they were stored. Whether that time is
+ * billable follows the client's setting now, as in Reports: changing it doesn't rewrite the stored rows.
  */
 export async function splitClientTime(tx: Tx, t: Tables, org: Org, from: string, to: string) {
   const stored = new Map(t.dailyRollups.filter((r) => !r.projectId && r.seconds > 0).map((r) => [`${r.memberId} ${r.date}`, r]));
@@ -141,15 +142,16 @@ export async function splitClientTime(tx: Tx, t: Tables, org: Org, from: string,
     join (values ${sql.join(days, sql`, `)}) d(date, beginning, finish, core_from, core_to) on d.date = day::date and w.beginning < d.finish and w.finish > d.beginning
     group by w.member_id, d.date, w.client_id`);
   const billable = new Map(t.clients.map((c) => [c.id, c.billable]));
+  // What's left has no client, so none of it is billable.
+  for (const rest of stored.values()) rest.billableSeconds = 0;
   for (const row of rows) {
     const rest = stored.get(`${row.member_id} ${row.date}`);
     if (!rest) continue;
     const seconds = Math.min(row.seconds, rest.seconds);
-    const part = { seconds, billableSeconds: billable.get(row.client_id) ? Math.min(seconds, rest.billableSeconds) : 0, coreSeconds: Math.min(row.core, rest.coreSeconds) };
-    rest.seconds -= part.seconds;
-    rest.billableSeconds -= part.billableSeconds;
-    rest.coreSeconds -= part.coreSeconds;
-    t.dailyRollups.push({ orgId: org.id, memberId: row.member_id, date: row.date, clientId: row.client_id, ...part, idleSeconds: 0 });
+    const coreSeconds = Math.min(row.core, rest.coreSeconds);
+    rest.seconds -= seconds;
+    rest.coreSeconds -= coreSeconds;
+    t.dailyRollups.push({ orgId: org.id, memberId: row.member_id, date: row.date, clientId: row.client_id, seconds, coreSeconds, billableSeconds: billable.get(row.client_id) ? seconds : 0, idleSeconds: 0 });
   }
 }
 
