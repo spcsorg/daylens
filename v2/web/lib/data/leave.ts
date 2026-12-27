@@ -1,4 +1,4 @@
-import { and, eq, gte, lte, ne, sql } from "drizzle-orm";
+import { and, eq, gte, isNull, lte, ne, or, sql } from "drizzle-orm";
 import { appDb, type Db, type Tx } from "../db/client";
 import * as s from "../db/schema";
 import type { Tables } from "../domain/model";
@@ -54,7 +54,7 @@ async function check(tx: Tx, t: Tables, access: Access, input: LeaveInput, self?
     )
     .limit(1);
   if (clash) {
-    throw new ValidationError({ startsOn: `${member!.name.split(" ")[0]} already has ${clash.type.toLowerCase()} on ${span(clash.startsOn, clash.endsOn)}. Change that instead.` });
+    throw new ValidationError({ startsOn: `${member!.name.split(" ")[0]} already has ${clash.type.toLowerCase()} on ${span(clash.startsOn, clash.endsOn)}. Change that${clash.odooId && !clash.odooUnsure ? " in Odoo" : ""} instead.` });
   }
   return { memberId: member!.id, type, startsOn: input.startsOn, endsOn: input.endsOn };
 }
@@ -63,6 +63,7 @@ async function find(tx: Tx, t: Tables, access: Access, id: string) {
   const [row] = /^[0-9a-f-]{36}$/i.test(id) ? await tx.select().from(s.leave).where(and(eq(s.leave.id, id), eq(s.leave.orgId, access.org.id))) : [];
   if (!row) throw new ValidationError({ form: "That leave was already removed." });
   requireLeaveMember(t, access, row.memberId);
+  if (row.odooId && !row.odooUnsure) throw new ValidationError({ form: "This leave comes from Odoo. Change it there." });
   return row;
 }
 
@@ -83,8 +84,9 @@ export function updateLeave(session: Session, id: string, input: Omit<LeaveInput
   return asWriter(session, db, async (tx, t, access) => {
     const old = await find(tx, t, access, id);
     const row = await check(tx, t, access, { ...input, memberId: old.memberId }, old);
-    const changed = await tx.update(s.leave).set({ type: row.type, startsOn: row.startsOn, endsOn: row.endsOn }).where(and(eq(s.leave.id, id), eq(s.leave.orgId, access.org.id))).returning({ id: s.leave.id });
-    if (!changed.length) throw new ValidationError({ form: "Someone removed that leave while you were changing it." });
+    const changed = await tx.update(s.leave).set({ type: row.type, startsOn: row.startsOn, endsOn: row.endsOn, odooId: null, odooUnsure: false })
+      .where(and(eq(s.leave.id, id), eq(s.leave.orgId, access.org.id), or(isNull(s.leave.odooId), s.leave.odooUnsure))).returning({ id: s.leave.id });
+    if (!changed.length) throw new ValidationError({ form: "Someone removed that leave, or it came in from Odoo again, while you were changing it." });
     await audit(tx, access, "leave.updated", target(old), `${detail(old)} became ${detail(row)}`);
   });
 }

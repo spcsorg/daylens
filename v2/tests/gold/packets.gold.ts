@@ -7,6 +7,7 @@ import path from 'node:path'
 import { createHash } from 'node:crypto'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { parseHours, replayGoldDay } from '../../tools/goldReplay.ts'
+import { tempDir } from '../support/tmp.ts'
 
 const GOLD = process.env.GOLD_DIR
 if (!GOLD || !existsSync(path.join(GOLD, 'gold.json'))) {
@@ -24,6 +25,7 @@ const cfg = JSON.parse(readFileSync(path.join(GOLD, 'gold.json'), 'utf8')) as {
 }
 const replay = await replayGoldDay({
   goldDir: GOLD,
+  dataDir: tempDir('daylens-gold-'),
   date: cfg.date,
   tz: cfg.tz,
   utcOffsetMin: cfg.utc_offset_min,

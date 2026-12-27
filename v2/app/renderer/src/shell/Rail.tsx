@@ -16,7 +16,7 @@ import './rail.css'
 export type Place = 'today' | 'week'
 
 const SETTINGS_KEYS = bridge.platform === 'darwin' ? '⌘,' : 'Ctrl+,'
-const labels = { directory: 'People & clients', timesheets: 'Approvals', reports: 'Reports' }
+const labels = { directory: 'People', timesheets: 'Approvals', reports: 'Reports' }
 
 type ProfileProps = { member?: WorkMember | null; paused: boolean; onSettings: (tab: SettingsTab) => void }
 
