@@ -11,6 +11,8 @@ export interface AttributionCorrection {
   source?: { appId: string; site: string; after: number }
 }
 
+// What the dashboard calls the project of a client that has none. Every such client shares it, so it says nothing about whose work this is.
+const DEFAULT_PROJECT = 'client work'
 const unassigned = { clientId: null, projectId: null, confidence: null }
 const display = (s: string | null, limit: number) => s?.replaceAll('\0', '').trim().slice(0, limit).toWellFormed() || null
 const fold = (s: string) => s.normalize('NFKC').toLowerCase().trim()
@@ -52,7 +54,7 @@ export function correctionExample(config: SyncConfig, summary: string, spans: Sp
 function matcher(config: SyncConfig, corrections: readonly AttributionCorrection[]) {
   const ids = new Set(config.clients.map((c) => c.id))
   const clients = config.clients.map((c) => ({ ...c, terms: [c.name, c.code, ...c.aliases].map(words).filter(Boolean) }))
-  const projects = config.projects.filter((p) => ids.has(p.clientId)).map((p) => ({ ...p, terms: [p.name, p.code, ...p.keywords].map(words).filter(Boolean) }))
+  const projects = config.projects.filter((p) => ids.has(p.clientId)).map((p) => ({ ...p, terms: [fold(p.name) === DEFAULT_PROJECT ? '' : p.name, p.code, ...p.keywords].map(words).filter(Boolean) }))
 
   const rules = corrections.filter(r => !r.source)
   const examples = new Map<string, AttributionCorrection[]>()

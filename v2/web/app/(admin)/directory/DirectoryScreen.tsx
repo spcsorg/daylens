@@ -2,12 +2,13 @@
 
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import type { getDirectory } from "@/lib/data";
-import type { DirectoryEdit } from "@/lib/data/directory";
 import { clientTones } from "@/lib/colors";
+import { ROLES, type GivenRole } from "@/lib/domain/roles";
 import { initials } from "@/lib/format";
 import { Dialog, Field, Toggle, ToastView, useToast } from "../../ui/controls";
 import { Icon } from "../../ui/Icon";
 import { Header } from "../../ui/parts";
+import { Pick } from "../../ui/Pick";
 import { saveDirectory, type Result } from "./actions";
 import "./directory.css";
 
@@ -20,22 +21,10 @@ const save = (input: Parameters<typeof saveDirectory>[0]) =>
 const first = (name: string) => name.split(" ")[0];
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
-function ClientSummary({ clients, tint }: { clients: Directory["clients"]; tint: (id: string) => string }) {
-  if (!clients.length) return "None";
-  const more = clients.slice(3).map((c) => c.name).join(", ");
-  return (
-    <div className="chips">
-      {clients.slice(0, 3).map(({ id, name }) => (
-        <span key={id} className="directory-chip" title={name} style={{ background: tint(id) }}>{name.split(" ")[0]}</span>
-      ))}
-      {more && <span className="directory-more" role="img" aria-label={more} title={more}>+{clients.length - 3}</span>}
-    </div>
-  );
-}
-
 export function DirectoryScreen({ data, sample, inviting = false }: { data: Directory; sample: boolean; inviting?: boolean }) {
   const { people, clients, canManage } = data;
   const [byClient, setByClient] = useState(false);
+  const [q, setQ] = useState("");
   const [selected, setSelected] = useState<string | null>();
   const [form, setForm] = useState<Form | null>(inviting && canManage ? "invite" : null);
   const details = useRef<HTMLElement>(null);
@@ -51,14 +40,16 @@ export function DirectoryScreen({ data, sample, inviting = false }: { data: Dire
   }, [selected]);
   const closeForm = useCallback(() => setForm(null), []);
   const [toast, notify] = useToast();
-  const person = selected === undefined ? people.find((p) => p.editable) ?? people[0] : people.find((p) => p.id === selected);
+  const person = people.find((p) => p.id === selected);
+  const needle = q.trim().toLowerCase();
+  const shown = people.filter((p) => !needle || [p.name, p.email, ...p.teams].some((x) => x.toLowerCase().includes(needle)));
   const tones = clientTones(data.firmClients);
   const tint = (id: string) => `var(--ent-tint-${tones(id)})`;
   const assigned = new Map(clients.map((c) => [c.id, [] as typeof people]));
   if (byClient) for (const p of people) for (const c of p.clients) assigned.get(c.id)?.push(p);
 
   return (
-    <div className="directory" data-picked={!!selected && !!person}>
+    <div className="directory" data-picked={!!person}>
       <Header title="People" sub={`${plural(people.length, "person", "people")} · ${plural(clients.length, "client", "clients")}`}>
         <div className="segmented" role="group" aria-label="View by">
           <button type="button" ref={!byClient ? activeView : null} aria-pressed={!byClient} onClick={() => setByClient(false)}>By person</button>
@@ -91,38 +82,42 @@ export function DirectoryScreen({ data, sample, inviting = false }: { data: Dire
                 </tbody>
               </table>
             )
-          ) : people.length === 0 ? <p className="empty">No one has joined yet.</p> : (
-            <table className="table directory-people">
+          ) : people.length === 0 ? <p className="empty">No one has joined yet.</p> : (<>
+            <label className="search">
+              <Icon name="search" />
+              <input className="field small" placeholder="Find a person" aria-label="Find a person" value={q} onChange={(e) => setQ(e.target.value)} />
+            </label>
+            {!shown.length ? <p className="empty">Nobody matches “{q}”.</p> : <table className="table directory-people">
               <thead><tr>
                 <th>Person</th>
                 <th>Team{canManage && <button type="button" className="icon-btn" title="Create team" aria-label="Create team" onClick={() => setForm("team")}><Icon name="plus" /></button>}</th>
-                <th>Clients</th><th>Approver</th>
+                <th>Role</th><th>Weeks go to</th>
               </tr></thead>
               <tbody>
-                {people.map((p) => (
+                {shown.map((p) => (
                   <tr key={p.id} aria-selected={p === person}>
                     <td>
-                      <button type="button" className="row-link who" title={p.clients.map((c) => c.name).join(", ")} aria-pressed={p === person} onClick={(e) => pick(e.currentTarget, p.id)}>
+                      <button type="button" className="row-link who" aria-pressed={p === person} onClick={(e) => pick(e.currentTarget, p.id)}>
                         <span className="avatar" aria-hidden="true">{initials(p.name)}</span>
-                        {p.name}
+                        <span><b>{p.name}</b><small>{p.email}</small></span>
                       </button>
                     </td>
-                    <td>{p.teams.join(", ") || "None"}</td>
-                    <td><ClientSummary clients={p.clients} tint={tint} /></td>
-                    <td title={p.approver ?? undefined}>{p.approver?.replace(/\s+(\S)\S*$/u, " $1.") ?? "—"}</td>
+                    <td>{p.teams.join(", ") || (p.role === "owner" ? "Firm" : "None")}</td>
+                    <td>{p.roleName}</td>
+                    <td>{p.weeksTo ?? "—"}</td>
                   </tr>
                 ))}
               </tbody>
-            </table>
-          )}
+            </table>}
+          </>)}
         </div>
       </section>
       {person && <aside className="directory-detail" ref={details} tabIndex={-1} aria-label="Person details" onKeyDown={(e) => {
-        if (e.key === "Escape") setSelected(null);
+        if (e.key === "Escape" && !document.querySelector(":popover-open")) setSelected(null);
       }}>
         <PersonDetails key={person.id} person={person} data={data} onClose={() => setSelected(null)} />
       </aside>}
-      {form && <DirectoryDialog sample={sample} form={form} teams={data.teams} onClose={closeForm} onSaved={(name, id) => {
+      {form && <DirectoryDialog sample={sample} form={form} teams={data.teams} givesRoles={data.givesRoles} onClose={closeForm} onSaved={(name, id) => {
         closeForm();
         if (form === "invite" && id) setSelected(id);
         notify({ text: form === "invite" ? (sample ? `Added ${name} to the sample directory.` : `${name} can now sign in with their work email.`) : `Created ${name}.` });
@@ -132,10 +127,10 @@ export function DirectoryScreen({ data, sample, inviting = false }: { data: Dire
   );
 }
 
-function PersonDetails({ person, data, onClose }: { person: Person; data: Directory; onClose: () => void }) {
+export function PersonDetails({ person, data, onClose }: { person: Person; data: Directory; onClose: () => void }) {
   const [busy, start] = useTransition();
   const [error, setError] = useState("");
-  const update = (input: DirectoryEdit) => {
+  const update = (input: Parameters<typeof saveDirectory>[0]) => {
     setError("");
     start(async () => {
       const result = await save(input);
@@ -147,6 +142,8 @@ function PersonDetails({ person, data, onClose }: { person: Person; data: Direct
   const multiple = person.teamIds.length > 1;
   const assigned = new Set(person.clients.map((c) => c.id));
   const clients = person.editable ? data.clients : person.clients;
+  const tones = clientTones(data.firmClients);
+  const given = data.givesRoles && ROLES.find((r) => r.value === person.role);
   return (
     <div aria-busy={busy}>
       <div className="who">
@@ -158,6 +155,12 @@ function PersonDetails({ person, data, onClose }: { person: Person; data: Direct
         <button type="button" className="icon-btn" aria-label="Close details" onClick={onClose}><Icon name="x" /></button>
       </div>
       {error && <p className="form-error" role="alert">{error}</p>}
+      {given && (
+        <div className="field-label">
+          Role
+          <Pick label="Role" value={given.value} options={ROLES} disabled={busy} onPick={(role) => update({ kind: "role", memberId, role: role as GivenRole, teamId: person.teamIds[0] ?? null })} />
+        </div>
+      )}
       {person.editable ? (
         <>
           <Field label="Team">
@@ -172,22 +175,22 @@ function PersonDetails({ person, data, onClose }: { person: Person; data: Direct
           <Field label={`Approves ${name}’s timesheets`}>
             <select className="field" disabled={busy} value={person.approverId ?? ""}
               onChange={(e) => update({ kind: "approver", memberId, approverId: e.target.value || null })}>
-              <option value="">No one</option>
+              <option value="">{person.approver ? "Whoever leads their team" : person.weeksTo ?? "No one"}</option>
               {data.approvers.filter((a) => a.id !== memberId).map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
             </select>
           </Field>
         </>
       ) : (
         <dl>
-          <dt>Role</dt><dd>{person.role}</dd>
+          {!given && <><dt>Role</dt><dd>{person.roleName}</dd></>}
           <dt>Team</dt><dd>{person.teams.join(", ") || "No team"}</dd>
-          <dt>Approves {name}’s timesheets</dt><dd>{person.approver ?? "No one you can see"}</dd>
+          <dt>Approves {name}’s timesheets</dt><dd>{person.weeksTo ?? "No one you can see"}</dd>
         </dl>
       )}
       <h3>{name}’s clients</h3>
       {clients.length ? clients.map((client) => (
         <div className="directory-assignment" key={client.id}>
-          {client.name}
+          <span className="directory-chip" style={{ background: `var(--ent-tint-${tones(client.id)})` }}>{client.name}</span>
           {person.editable && <Toggle checked={assigned.has(client.id)} label={client.name} disabled={busy}
             onChange={(assigned) => update({ kind: "client", memberId, clientId: client.id, assigned })} />}
         </div>
@@ -196,14 +199,14 @@ function PersonDetails({ person, data, onClose }: { person: Person; data: Direct
   );
 }
 
-function DirectoryDialog({ form, teams, sample, onClose, onSaved }: {
-  sample: boolean; form: Form; teams: Directory["teams"]; onClose: () => void; onSaved: (name: string, id?: string) => void;
+function DirectoryDialog({ form, teams, givesRoles, sample, onClose, onSaved }: {
+  sample: boolean; form: Form; teams: Directory["teams"]; givesRoles: boolean; onClose: () => void; onSaved: (name: string, id?: string) => void;
 }) {
   const invite = form === "invite";
   const nameInput = useRef<HTMLInputElement>(null);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
-  const [role, setRole] = useState<"employee" | "approver">("employee");
+  const [role, setRole] = useState<GivenRole>("staff");
   const [teamId, setTeamId] = useState("");
   const [error, setError] = useState("");
   const [busy, start] = useTransition();
@@ -230,18 +233,14 @@ function DirectoryDialog({ form, teams, sample, onClose, onSaved }: {
           <input className="field" type="email" required disabled={busy} value={email} onChange={(e) => setEmail(e.target.value)} />
         </Field>
         <div className="form-row">
-          <Field label="Role">
-            <select className="field" disabled={busy} value={role} onChange={(e) => setRole(e.target.value === "approver" ? "approver" : "employee")}>
-              <option value="employee">Employee</option>
-              <option value="approver">Approver</option>
-            </select>
-          </Field>
-          <Field label="Team">
-            <select className="field" disabled={busy} value={teamId} onChange={(e) => setTeamId(e.target.value)}>
-              <option value="">No team</option>
-              {teams.map((team) => <option key={team.id} value={team.id}>{team.name}</option>)}
-            </select>
-          </Field>
+          <div className="field-label">
+            Role
+            <Pick label="Role" value={role} options={givesRoles ? ROLES : ROLES.filter((r) => r.value === "staff" || r.value === "approver")} disabled={busy} onPick={(x) => setRole(x as GivenRole)} />
+          </div>
+          <div className="field-label">
+            Team
+            <Pick label="Team" value={teamId} options={[{ value: "", label: "No team" }, ...teams.map((team) => ({ value: team.id, label: team.name }))]} disabled={busy} onPick={setTeamId} />
+          </div>
         </div>
       </>}
       {error && <p role="alert" className="form-error">{error}</p>}

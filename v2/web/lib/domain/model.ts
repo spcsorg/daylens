@@ -11,6 +11,10 @@ export type TimesheetStatus = "draft" | "submitted" | "approved" | "rejected";
 /** Someone owes a week's timesheet while it's unsent and has work in it: a saved sheet or tracked time. Past its deadline it's late. */
 export const owesTimesheet = (status: TimesheetStatus | "missing", started: boolean) => started && status !== "submitted" && status !== "approved";
 
+/** What an owner goes through when setting their firm up. "welcome" is done once they've opened setup, whether or not they carried on. */
+export const SETUP_STEPS = ["welcome", "firm", "clients", "people", "access", "share"] as const;
+export type SetupStep = (typeof SETUP_STEPS)[number];
+
 /** The AI a firm's people ask in Chat, each signed in to their own account on their own computer. */
 export type FirmAi = "claude" | "codex";
 
@@ -23,6 +27,8 @@ export type Org = {
   /** Timesheets are due on deadlineDay, the week's Monday being 1 and the Sunday after 14, at deadlineTime minutes after local midnight. */
   policy: { timeZone: string; coreStart: number; coreEnd: number; workingDays: number[]; leaveTypes: string[]; deadlineDay: number; deadlineTime: number; ai?: FirmAi };
   retention: { activityMonths: number; timesheetYears: number };
+  /** firstDay is when staff start using Daylens, as the owner picked it. */
+  setup?: { done: SetupStep[]; firstDay?: string };
 };
 
 export type Member = {

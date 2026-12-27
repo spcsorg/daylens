@@ -109,8 +109,15 @@ export async function loadDays(): Promise<void> {
   }
 }
 
+// Which looks for the AIs were started and shown last: one that comes back after a newer one is dropped.
+let looks = 0
+let lookShown = 0
+
 export async function loadHarnesses(): Promise<void> {
+  const n = ++looks
   const harnesses = await query({ q: 'chat_harnesses' })
+  if (n < lookShown) return
+  lookShown = n
   set({ harnesses, pick: settle(state.pick, harnesses) })
 }
 
