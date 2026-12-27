@@ -5,12 +5,12 @@
 }
 
 /* Every step sits on paper beside the painting. The shared controls take the paper's colours. */
-.welcome.setup {
-  position: relative;
+.welcome.setup { position: relative; }
+:root .welcome.setup.painted {
   --ent-ink: var(--ink); --ent-secondary: var(--secondary); --ent-muted: var(--secondary); --ent-action: var(--action);
   --ent-line: var(--paper-line); --ent-border: color-mix(in oklch, var(--ink) 20%, transparent); --ent-surface: var(--paper-sheet); --ent-raised: var(--paper-sheet);
   --ent-block: color-mix(in oklch, var(--ink) 6%, transparent); --ent-hover: color-mix(in oklch, var(--ink) 7%, transparent); --ent-selection: color-mix(in oklch, var(--action) 12%, transparent);
-  --field: var(--paper-sheet); --btn-primary-hover: var(--action);
+  --field: var(--paper-sheet); --line-strong: var(--ent-border); --btn-primary-hover: var(--action);
 }
 .setup-later { position: absolute; }
 .setup .toggle[aria-checked="true"] { background: var(--action); }
