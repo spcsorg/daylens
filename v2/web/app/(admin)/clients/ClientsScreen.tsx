@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState, useTransition, type ReactNode } from "react";
 import { clientTones } from "@/lib/colors";
 import type { Catalog, CatalogClient, CatalogProject } from "@/lib/data/queries";
-import { hoursText, hrs, initials, shortDate } from "@/lib/format";
+import { hoursText, initials, shortDate } from "@/lib/format";
 import { Dialog, Field, Toggle, ToastView, useToast, type Toast } from "../../ui/controls";
 import { Icon } from "../../ui/Icon";
 import { Empty, Header, Stat } from "../../ui/parts";
