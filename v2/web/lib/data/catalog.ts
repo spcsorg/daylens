@@ -4,6 +4,7 @@ import { dashboardAccess, requireAssignee, requirePower, type Session } from "./
 import { appDb, asAdmin, type Db, type Tx } from "../db/client";
 import * as s from "../db/schema";
 import { loadAssignments, loadOrg } from "../db/store";
+import { CODE } from "../domain/lists";
 import type { Tables } from "../domain/model";
 
 /**
@@ -24,7 +25,6 @@ export type ClientInput = { name: string; code: string; billable: boolean; alias
 export type ProjectInput = { clientId: string; name: string; code: string; billable: boolean; keywords: string[] };
 export type AssignmentInput = { projectId: string; memberId?: string; teamId?: string; startsAt?: string; endsAt?: string };
 
-const CODE = /^[A-Z0-9][A-Z0-9._-]{0,31}$/;
 export const DOMAIN = /^(?=.{4,253}$)([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z][a-z0-9-]*[a-z0-9]$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -178,15 +178,18 @@ export function createClient(session: Session, input: ClientInput, db: Db = appD
   return asEditor(session, db, async (tx, t, access) => (await addClient(tx, t, access, input)).id);
 }
 
+/** addClient, for changes to one. */
+export async function changeClient(tx: Tx, t: Tables, access: Access, id: string, changes: Partial<ClientInput>) {
+  const client = findClient(t, access, id);
+  const row = checkClient(t, access, { ...client, ...changes }, id);
+  const set = given(row, changes);
+  if (Object.keys(set).length) await codeConflict("client", row.code, () => tx.update(s.clients).set(set).where(and(eq(s.clients.id, id), eq(s.clients.orgId, access.org.id))));
+  if (changes.teamIds) await setClientTeams(tx, access, id, changes.teamIds);
+  await audit(tx, access, "client.updated", `client:${id}`, row.private !== !!client.private ? `private ${row.private ? "on" : "off"}` : undefined);
+}
+
 export function updateClient(session: Session, id: string, changes: Partial<ClientInput>, db: Db = appDb()) {
-  return asEditor(session, db, async (tx, t, access) => {
-    const client = findClient(t, access, id);
-    const row = checkClient(t, access, { ...client, ...changes }, id);
-    const set = given(row, changes);
-    if (Object.keys(set).length) await codeConflict("client", row.code, () => tx.update(s.clients).set(set).where(and(eq(s.clients.id, id), eq(s.clients.orgId, access.org.id))));
-    if (changes.teamIds) await setClientTeams(tx, access, id, changes.teamIds);
-    await audit(tx, access, "client.updated", `client:${id}`, row.private !== !!client.private ? `private ${row.private ? "on" : "off"}` : undefined);
-  });
+  return asEditor(session, db, (tx, t, access) => changeClient(tx, t, access, id, changes));
 }
 
 export function setClientArchived(session: Session, id: string, archived: boolean, db: Db = appDb()) {

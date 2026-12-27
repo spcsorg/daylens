@@ -2,11 +2,12 @@ import { and, eq, sql } from "drizzle-orm";
 import { appDb, asAdmin, type Db, type Tx } from "../db/client";
 import * as s from "../db/schema";
 import { loadOrg } from "../db/store";
+import { same } from "../domain/lists";
 import { SETUP_STEPS, type Client, type SetupStep, type Tables } from "../domain/model";
 import { roleOf, type GivenRole } from "../domain/roles";
 import { dashboardAccess, type Access, type Session } from "./access";
 import { localDate } from "../domain/time";
-import { asWriter, audit, createProject, validDate, ValidationError } from "./catalog";
+import { addClient, addProject as insertProject, asEditor, asWriter, audit, changeClient, createProject, validDate, ValidationError } from "./catalog";
 import { inviteMember } from "./invite";
 import { requireOwner, setAccess, updateMember } from "./settings";
 
@@ -53,6 +54,10 @@ export function setup(t: Tables, session: Session) {
         projects: projects.map(({ id, name }) => ({ id, name })),
       };
     }).sort(byName),
+    /** Removed clients keep their codes, and one that comes back on a list takes its own again. */
+    archived: t.clients.filter((c) => c.orgId === org.id && c.archivedAt).map(({ name, code }) => ({ name, code })),
+    domains: org.domains.map((d) => d.trim().toLowerCase()),
+    emails: t.members.filter((m) => m.orgId === org.id).map((m) => m.email.trim().toLowerCase()),
     people: active.filter((m) => m.id !== member.id).map((m) => ({
       id: m.id,
       name: m.name,
@@ -92,6 +97,42 @@ export async function addProject(session: Session, clientId: string, name: strin
     return { code: freeCode(`${client?.code ?? ""} ${name}`, codes(t.projects)), billable: client?.billable ?? true };
   });
   return createProject(session, { clientId, name, code, billable, keywords: [] }, db);
+}
+
+export type NewClient = { name: string; code: string; billable: boolean; private: boolean; teamIds: string[]; projects: string[] };
+
+/** Adds a checked list: all of it or none. A client the firm has gets the teams and projects it lacks, and a removed one comes back. */
+export function addClients(session: Session, rows: NewClient[], db: Db = appDb()) {
+  return asEditor(session, db, async (tx, t, access) => {
+    requireOwner(access);
+    const orgId = access.org.id;
+    const taken = codes(t.projects);
+    for (const { projects, ...fields } of rows) {
+      const { name, billable } = fields;
+      let client = t.clients.find((c) => same(c.name, name.trim()));
+      if (!client) client = await addClient(tx, t, access, { ...fields, aliases: [], domains: [], emailDomains: [] });
+      else if (client.archivedAt) {
+        await tx.update(s.clients).set({ archivedAt: null }).where(and(eq(s.clients.id, client.id), eq(s.clients.orgId, orgId)));
+        await audit(tx, access, "client.restored", `client:${client.id}`);
+        client.archivedAt = undefined;
+        await changeClient(tx, t, access, client.id, fields);
+      } else {
+        const { id } = client;
+        const now = t.clientTeams.flatMap((x) => (x.clientId === id ? [x.teamId] : []));
+        if (fields.teamIds.some((x) => !now.includes(x))) await changeClient(tx, t, access, id, { teamIds: [...new Set([...now, ...fields.teamIds])] });
+      }
+      const { id: clientId, code } = client;
+      for (const title of projects) {
+        const had = t.projects.find((p) => p.clientId === clientId && same(p.name, title.trim()));
+        if (!had) await insertProject(tx, t, access, { clientId, name: title, code: freeCode(`${code} ${title}`, taken), billable, keywords: [] });
+        else if (had.archivedAt) {
+          await tx.update(s.projects).set({ archivedAt: null, billable }).where(and(eq(s.projects.id, had.id), eq(s.projects.orgId, orgId)));
+          await audit(tx, access, "project.restored", `project:${had.id}`);
+          had.archivedAt = undefined;
+        }
+      }
+    }
+  }, "clients");
 }
 
 /** Turns billing on or off for a client and every open project of theirs, which is what their hours follow. */

@@ -42,13 +42,24 @@ export function SetupFrame({ children }: { children: ReactNode }) {
   );
 }
 
+/** What Continue does before the step is finished. `save` answers true to go on, false to stay, or what went wrong. */
+export type Go = { label?: string; disabled?: boolean; save: () => boolean | string | Promise<boolean | string> };
+
 /** One step: its heading and list on the left, its card on the sky, and the way on at the bottom. */
-export function SetupStep({ title, line, tools, card, children }: { title: string; line?: string; tools?: ReactNode; card: ReactNode; children: ReactNode }) {
+export function SetupStep({ title, line, tools, card, go, skip, onBack, children }: { title: string; line?: string; tools?: ReactNode; card: ReactNode; go?: Go; skip?: boolean; onBack?: () => void; children: ReactNode }) {
   const step = useStep();
   const router = useRouter();
   const [busy, start] = useTransition();
   const [toast, notify] = useToast();
   const back = stepHref(step, -1);
+  const leave = (save?: Go["save"]) => start(async () => {
+    const saved = save ? await save() : true;
+    if (typeof saved === "string") return notify({ text: saved, error: true });
+    if (!saved) return;
+    const r = await finish(step!);
+    if (r.ok) router.push(stepHref(step, 1) ?? "/overview");
+    else notify({ text: r.message, error: true });
+  });
   return (
     <>
       <div className="setup-left">
@@ -64,20 +75,9 @@ export function SetupStep({ title, line, tools, card, children }: { title: strin
             {STEPS.map((x) => <span key={x} className={x === step ? "on" : undefined} />)}
           </div>
           <div className="wl-actions">
-            {back && <button type="button" className="btn quiet" onClick={() => router.push(back)}>Back</button>}
-            <button
-              type="button"
-              className="btn primary"
-              aria-busy={busy}
-              disabled={busy}
-              onClick={() => start(async () => {
-                const r = await finish(step!);
-                if (r.ok) router.push(stepHref(step, 1) ?? "/overview");
-                else notify({ text: r.message, error: true });
-              })}
-            >
-              Continue
-            </button>
+            {(onBack || back) && <button type="button" className="btn quiet" disabled={busy} onClick={onBack ?? (() => router.push(back!))}>Back</button>}
+            {skip && <button type="button" className="btn quiet" disabled={busy} onClick={() => leave()}>Skip for now</button>}
+            <button type="button" className="btn primary" aria-busy={busy} disabled={busy || go?.disabled} onClick={() => leave(go?.save)}>{go?.label ?? "Continue"}</button>
           </div>
         </footer>
       </div>

@@ -1,130 +1,178 @@
 "use client";
 
-import { Fragment, useState } from "react";
+import { useState } from "react";
 import type { Setup, SetupPerson } from "@/lib/data/setup";
-import { ROLES } from "@/lib/domain/roles";
-import { initials } from "@/lib/format";
-import { Icon } from "../../ui/Icon";
-import { Pick, type Option } from "../../ui/Pick";
-import { personApprover, personRole, personTeam } from "../actions";
+import { leadsFor, peopleFrom, peopleProblems, type Sheet } from "@/lib/domain/lists";
+import { newPeople, personApprover, personRole, personTeam } from "../actions";
+import { AddList, typedLists, UNREAD } from "../AddList";
 import { SetupStep } from "../SetupFrame";
+import { forget, useKept } from "../useKept";
 import { useRows } from "../useRows";
+import { Crews, PeopleList, type PeopleEdits } from "./PeopleList";
 
-const FIXED = { owner: "Owner", custom: "Set in Settings" };
+const BOX = [{ id: "", label: "People" }];
+const ALL_HERE = "Everyone on that list is already here.";
+/** Each person needs a sign-in, so they go a few at a time. */
+const AT_ONCE = 5;
 
-const fixed = (p: SetupPerson) => p.role === "owner" || p.role === "custom";
-const ordinary = (p: SetupPerson) => p.role === "staff" || p.role === "approver";
+/** Nobody listed yet: the ways to add them. Then the list to check, and after that the firm's people, saved as they're edited. */
+export function PeopleStep({ data }: { data: Setup }) {
+  const key = `${data.firm} ${data.you} people`;
+  const [drafts, setDrafts] = useKept<SetupPerson[]>(key, []);
+  const [adding, setAdding] = useState(false);
+  const [here, setHere] = useState(0);
+  const has = data.people.length > 0;
+  const addMore = () => setAdding(true);
 
-/** Whoever approves someone's weeks when no approver is named: the directors of their team, or the owner. */
-export function defaultApprover(person: Pick<SetupPerson, "id" | "teamId">, people: SetupPerson[], owner: string) {
-  const leads = people.filter((p) => p.id !== person.id && person.teamId && p.leads.includes(person.teamId));
-  return leads.map((p) => p.name).join(", ") || owner;
+  if (adding || (!drafts.length && !has)) {
+    return (
+      <AddPeople
+        data={data}
+        drafts={drafts}
+        onBack={adding && (drafts.length > 0 || has) ? () => setAdding(false) : undefined}
+        onRead={(rows, already) => {
+          setDrafts(rows);
+          setHere(already);
+          setAdding(false);
+        }}
+      />
+    );
+  }
+  if (drafts.length) return <CheckPeople data={data} drafts={drafts} here={here} onEdit={setDrafts} onAddMore={addMore} onAdded={() => forget(key)} />;
+  return <SavedPeople data={data} onAddMore={addMore} />;
 }
 
-export function PeopleStep({ data }: { data: Setup }) {
-  const { teams, you } = data;
-  const { rows: people, errors, save } = useRows(data.people);
-  const [q, setQ] = useState("");
-  const [picked, setPicked] = useState<string[]>([]);
+function AddPeople({ data, drafts, onBack, onRead }: { data: Setup; drafts: SetupPerson[]; onBack?: () => void; onRead: (rows: SetupPerson[], here: number) => void }) {
+  const [texts, setTexts] = useKept<Record<string, string>>(`${data.firm} ${data.you} typed people`, {});
+  const typed = peopleFrom(typedLists(BOX, texts), data, drafts);
 
-  const needle = q.trim().toLowerCase();
-  const shown = people.filter((p) => !needle || [p.name, p.email].some((x) => x.toLowerCase().includes(needle)));
-  const pickable = shown.filter((p) => !fixed(p));
-  const chosen = people.filter((p) => picked.includes(p.id));
-  const approvers = people.filter((p) => p.role === "approver");
-  const teamOptions: Option[] = [...teams.map((t) => ({ value: t.id, label: t.name })), { value: "", label: "No team" }];
-  const weeksOptions = (p: SetupPerson): Option[] => [
-    { value: "", label: defaultApprover(p, people, you) },
-    ...approvers.filter((a) => a.id !== p.id).map((a) => ({ value: a.id, label: a.name })),
-  ];
-
-  const setTeam = (p: SetupPerson, teamId: string | null) => save(p, { teamId }, () => personTeam(p.id, teamId));
-  const setRole = (p: SetupPerson, value: string) => {
-    const role = value as SetupPerson["role"];
-    return save(p, { role, leads: role === "director" && p.teamId ? [p.teamId] : [] }, () => personRole(p.id, value, p.teamId));
+  const read = ({ rows, found, here }: typeof typed) => {
+    if (!found) return UNREAD;
+    if (!rows.length) return ALL_HERE;
+    setTexts({});
+    onRead(rows, here);
+    return "";
   };
-  const setApprover = (p: SetupPerson, approverId: string | null) => save(p, { approverId }, () => personApprover(p.id, approverId));
-  // One at a time, so a refusal lands on the person it's about.
-  const each = async (set: (p: SetupPerson) => Promise<unknown>) => {
-    for (const p of chosen) await set(p);
+  const readSheets = (sheets: Sheet[]) => {
+    const next = peopleFrom(sheets, data, typed.rows);
+    return read({ ...next, here: typed.here + next.here });
   };
-  const toggle = (id: string) => setPicked((ids) => (ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]));
-  const all = pickable.length > 0 && pickable.every((p) => picked.includes(p.id));
 
   return (
     <SetupStep
-      title={people.length ? `Your ${people.length === 1 ? "one person is" : `${people.length} people are`} here` : "No people yet"}
-      line={people.length ? "Check their teams and roles. Nobody hears from Daylens yet." : "You can add them later, on the People page."}
-      tools={people.length > 0 && (
-        <label className="search">
-          <Icon name="search" />
-          <input className="field small" placeholder="Search people" aria-label="Search people" value={q} onChange={(e) => setQ(e.target.value)} />
-        </label>
-      )}
-      card={
-        <div className="setup-crews">
-          {teams.map((t, i) => {
-            const crew = people.filter((p) => p.teamId === t.id);
-            return (
-              <section key={t.id}>
-                <div><span className="tone-dot" data-tone={String((i % 4) + 1)} /><b>{t.name}</b><span>{crew.length}</span></div>
-                <div className="setup-crew">
-                  {crew.slice(0, 13).map((p) => <span key={p.id} className="avatar">{initials(p.name)}</span>)}
-                  {crew.length > 13 && <span className="avatar more">+{crew.length - 13}</span>}
-                </div>
-              </section>
-            );
-          })}
-        </div>
-      }
+      title="Add your people"
+      line="Paste names and work emails. Nobody hears from Daylens yet."
+      skip={!onBack}
+      onBack={onBack}
+      go={{ disabled: !typed.found, save: () => read(typed) || false }}
+      card={<Crews teams={data.teams} people={typed.rows} />}
     >
-      {shown.length > 0 && (
-        <table className="table setup-table setup-people">
-          <thead>
-            <tr>
-              <th>
-                <button type="button" className="check" role="checkbox" aria-checked={all} aria-label="Pick everyone" onClick={() => setPicked(all ? [] : pickable.map((p) => p.id))}>{all && <Icon name="check" size={12} />}</button>
-              </th>
-              <th>Person</th>
-              <th>Team</th>
-              <th>Role</th>
-              <th>Weeks go to</th>
-            </tr>
-          </thead>
-          <tbody>
-            {shown.map((p) => {
-              const on = picked.includes(p.id);
-              return (
-                <Fragment key={p.id}>
-                  <tr aria-selected={on} data-problem={!!errors[p.id]}>
-                    <td>{!fixed(p) && <button type="button" className="check" role="checkbox" aria-checked={on} aria-label={`Pick ${p.name}`} onClick={() => toggle(p.id)}>{on && <Icon name="check" size={12} />}</button>}</td>
-                    <td><div className="who"><span className="avatar" aria-hidden="true">{initials(p.name)}</span><div><b>{p.name}</b><small>{p.email}</small></div></div></td>
-                    <td><Pick label={`Team for ${p.name}`} value={p.teamId ?? ""} options={teamOptions} onPick={(id) => setTeam(p, id || null)} /></td>
-                    <td>{fixed(p) ? FIXED[p.role as keyof typeof FIXED] : <Pick label={`Role for ${p.name}`} value={p.role} options={ROLES} onPick={(role) => setRole(p, role)} />}</td>
-                    <td>{ordinary(p) ? <Pick label={`${p.name}’s weeks go to`} value={approvers.some((a) => a.id === p.approverId) ? p.approverId! : ""} options={weeksOptions(p)} onPick={(id) => setApprover(p, id || null)} /> : you}</td>
-                  </tr>
-                  {errors[p.id] && <tr className="setup-problem"><td colSpan={5} role="alert">{errors[p.id]}</td></tr>}
-                </Fragment>
-              );
-            })}
-          </tbody>
-        </table>
-      )}
-      {needle && !shown.length && (
-        <div className="empty">
-          <p className="lede">Nobody matches “{q}”.</p>
-          <button type="button" className="btn secondary small" onClick={() => setQ("")}>Clear search</button>
-        </div>
-      )}
-      {chosen.length > 0 && (
-        <div className="setup-picked" role="toolbar" aria-label="Change everyone picked">
-          <b>{chosen.length} picked</b>
-          <Pick quiet label="Team" options={teamOptions} onPick={(id) => each((p) => setTeam(p, id || null))} />
-          <Pick quiet label="Role" options={ROLES} onPick={(role) => each((p) => setRole(p, role))} />
-          {chosen.every(ordinary) && <Pick quiet label="Weeks go to" options={[{ value: "", label: "Whoever leads their team" }, ...approvers.filter((a) => !picked.includes(a.id)).map((a) => ({ value: a.id, label: a.name }))]} onPick={(id) => each((p) => setApprover(p, id || null))} />}
-          <button type="button" className="icon-btn" aria-label="Pick nobody" onClick={() => setPicked([])}><Icon name="x" /></button>
-        </div>
-      )}
+      <AddList
+        boxes={[{ ...BOX[0]!, example: `Clara Nshuti, clara@${data.domains[0] ?? "calderwood.example"}${data.teams[0] ? `, ${data.teams[0].name}` : ""}` }]}
+        texts={texts}
+        teams={data.teams}
+        onType={(id, text) => setTexts({ [id]: text })}
+        onFile={readSheets}
+      />
     </SetupStep>
+  );
+}
+
+/** Nobody here is added until Continue. */
+function CheckPeople({ data, drafts, here, onEdit, onAddMore, onAdded }: { data: Setup; drafts: SetupPerson[]; here: number; onEdit: (edit: (rows: SetupPerson[]) => SetupPerson[]) => void; onAddMore: () => void; onAdded: () => void }) {
+  // The firm as it was when the list was opened, so rows don't turn into "already here" while they're being added.
+  const [firm] = useState(data);
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [added, setAdded] = useState<Record<string, string>>({});
+  const [progress, setProgress] = useState("");
+  const problems = peopleProblems(drafts, firm);
+  const ready = drafts.filter((p) => !problems[p.id]);
+  const wrong = drafts.length - ready.length;
+  const teams = new Set(drafts.map((p) => p.teamId).filter(Boolean)).size;
+
+  const edit = (id: string, change: (p: SetupPerson) => Partial<SetupPerson>) => {
+    setErrors((now) => ({ ...now, [id]: "" }));
+    onEdit((rows) => rows.map((p) => (p.id === id ? { ...p, ...change(p) } : p)));
+  };
+  const edits: PeopleEdits = {
+    team: (p, teamId) => edit(p.id, (now) => ({ teamId, leads: leadsFor(now.role, teamId) })),
+    role: (p, role) => edit(p.id, (now) => ({ role, leads: leadsFor(role, now.teamId) })),
+    approver: (p, approverId) => edit(p.id, () => ({ approverId })),
+    words: async (p, { name, email }) => {
+      edit(p.id, () => (email === undefined ? { name } : { email: email.toLowerCase() }));
+      return true;
+    },
+    remove: (ids) => onEdit((rows) => rows.filter((p) => !ids.includes(p.id))),
+  };
+
+  const save = async () => {
+    const ids = { ...added };
+    const refused: Record<string, string> = {};
+    const left = ready.filter((p) => !ids[p.id]).sort((a, b) => Number(a.role === "staff") - Number(b.role === "staff"));
+    for (let i = 0; i < left.length; i += AT_ONCE) {
+      const some = left.slice(i, i + AT_ONCE).filter((p) => {
+        const approver = p.approverId && refused[p.approverId] && drafts.find((x) => x.id === p.approverId);
+        if (approver) refused[p.id] = `Their weeks go to ${approver.name}, who wasn’t added.`;
+        return !approver;
+      });
+      if (left.length > AT_ONCE) setProgress(`Adding ${Math.min(i + AT_ONCE, left.length)} of ${left.length}`);
+      const answers = await newPeople(some.map(({ name, email, role, teamId }) => ({ name, email, role, teamId }))).catch(() => []);
+      some.forEach((p, n) => {
+        const r = answers[n] ?? { ok: false as const, message: "We couldn’t save that. Check your connection and try again." };
+        if (r.ok) ids[p.id] = r.id!;
+        else refused[p.id] = r.message;
+      });
+    }
+    // Approvers are often on the same list, so who weeks go to waits until everyone is in.
+    const unsent: Record<string, string> = {};
+    for (const p of ready.filter((x) => x.approverId && ids[x.id])) {
+      const r = await personApprover(ids[p.id]!, ids[p.approverId!] ?? p.approverId).catch(() => ({ ok: false as const }));
+      if (!r.ok) unsent[p.id] = `${p.name} is added, but not who their weeks go to. Continue tries again.`;
+    }
+    setProgress("");
+    setAdded(ids);
+    setErrors({ ...refused, ...unsent });
+    const missing = Object.keys(refused).length;
+    if (missing || Object.keys(unsent).length) {
+      onEdit((rows) => rows.filter((p) => !ids[p.id] || unsent[p.id]));
+      return missing ? `${missing === 1 ? "1 person wasn’t" : `${missing} people weren’t`} added. Everyone else was.` : "We couldn’t save who some weeks go to. Try again.";
+    }
+    onAdded();
+    return true;
+  };
+
+  return (
+    <PeopleList
+      data={data}
+      people={drafts}
+      others={firm.people}
+      title={wrong ? `${ready.length === 1 ? "1 person is" : `${ready.length} people are`} ready, ${wrong} ${wrong === 1 ? "needs" : "need"} a look` : [drafts.length === 1 ? "1 person" : `${drafts.length} people`, ...(teams ? [teams === 1 ? "1 team" : `${teams} teams`] : [])].join(", ")}
+      line={wrong ? undefined : "Check the list, then continue."}
+      note={here ? (here === 1 ? "1 is already here." : `${here} are already here.`) : ""}
+      errors={errors}
+      problems={problems}
+      edits={edits}
+      onAddMore={onAddMore}
+      go={{ label: progress || (wrong ? `Continue with ${ready.length}` : undefined), disabled: !ready.length, save }}
+    />
+  );
+}
+
+function SavedPeople({ data, onAddMore }: { data: Setup; onAddMore: () => void }) {
+  const { rows: people, errors, save } = useRows(data.people);
+  return (
+    <PeopleList
+      data={data}
+      people={people}
+      title={`Your ${people.length === 1 ? "one person is" : `${people.length} people are`} here`}
+      line="Check their teams and roles. Nobody hears from Daylens yet."
+      errors={errors}
+      edits={{
+        team: (p, teamId) => save(p, { teamId }, () => personTeam(p.id, teamId)),
+        role: (p, role) => save(p, { role, leads: leadsFor(role, p.teamId) }, () => personRole(p.id, role, p.teamId)),
+        approver: (p, approverId) => save(p, { approverId }, () => personApprover(p.id, approverId)),
+      }}
+      onAddMore={onAddMore}
+    />
   );
 }

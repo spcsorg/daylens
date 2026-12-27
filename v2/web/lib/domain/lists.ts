@@ -1,0 +1,248 @@
+import type { Setup, SetupClient, SetupPerson } from "../data/setup";
+import { ROLES } from "./roles";
+
+/** Turns a pasted or uploaded list into rows for someone to check. It runs in the browser, and nothing here saves anything. */
+
+export const CODE = /^[A-Z0-9][A-Z0-9._-]{0,31}$/;
+export const NAME_MOST = 120;
+
+/** One table of cells: what a box holds, or one sheet of a file. Lines go to its team unless they name another. */
+export type Sheet = { teamId: string | null; rows: string[][] };
+/** `made` is a code Daylens made up. `here` is a client the firm already has, getting the projects and teams the list adds. */
+export type DraftClient = SetupClient & { made?: boolean; here?: boolean };
+export type Problem = { field: "name" | "code" | "email" | "team"; text: string };
+type Team = { id: string; name: string };
+
+export const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+const tidy = (cell: unknown) => String(cell ?? "").normalize("NFC").replace(/\s+/g, " ").replace(/[\p{Cc}\p{Cf}]/gu, "").trim();
+const filled = (rows: unknown[][]) => rows.map((row) => row.map(tidy)).filter((row) => row.some(Boolean));
+
+let made = 0;
+const newId = () => `new-${++made}`;
+
+/** Splits text copied from a sheet, a CSV file or an email into cells. */
+export function cells(text: string): string[][] {
+  const lines = text.replace(/\r\n?/g, "\n");
+  const count = (mark: string) => lines.split(mark).length;
+  const mark = lines.includes("\t") ? "\t" : count(";") > count(",") ? ";" : ",";
+  const rows = [[""]];
+  let quoted = false;
+  for (let i = 0; i < lines.length; i++) {
+    const c = lines[i]!;
+    const row = rows.at(-1)!;
+    const at = row.length - 1;
+    if (quoted && c === '"' && lines[i + 1] === '"') row[at] += lines[i++];
+    else if (quoted && c === '"') quoted = false;
+    else if (quoted) row[at] += c;
+    else if (c === '"' && !row[at]!.trim()) quoted = true;
+    else if (c === mark) row.push("");
+    else if (c === "\n") rows.push([""]);
+    else row[at] += c;
+  }
+  // A quote that never closes is only a quote.
+  return quoted ? cells(lines.replaceAll('"', "")) : filled(rows);
+}
+
+/** Reads an Excel or text file where it is: the file itself never leaves the computer. */
+export async function readFile(file: File, teams: Team[]): Promise<Sheet[]> {
+  if (/\.xlsx$/i.test(file.name)) {
+    const { default: read } = await import("read-excel-file/web-worker");
+    return (await read(file)).map(({ sheet, data }) => ({ teamId: teamNamed(teams, sheet), rows: filled(data) }));
+  }
+  if (!/\.(csv|tsv|txt)$/i.test(file.name)) throw new Error("Not a list we can read");
+  const bytes = await file.arrayBuffer();
+  let text: string;
+  try {
+    text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    text = new TextDecoder("windows-1252").decode(bytes);
+  }
+  if (text.includes("\0")) throw new Error("Not text");
+  return [{ teamId: null, rows: cells(text) }];
+}
+
+const teamNamed = (teams: Team[], name: string) => teams.find((t) => same(t.name, name.trim()))?.id ?? null;
+
+const TEAM = /^(team|department|unit)s?$/i;
+const CLIENT = {
+  name: /^((client|customer|company|account)s?( names?)?|names?)$/i,
+  project: /^(project|engagement|job)s?( names?)?$/i,
+  code: /^((client|customer) )?(code|id|ref|reference)$/i,
+  team: TEAM,
+  billable: /^billable\??$/i,
+  private: /^(private|confidential)\??$/i,
+};
+const PERSON = {
+  email: /^((work|company) )?e-?mail( address)?$/i,
+  name: /^((full|employee) )?names?$|^(employee|person)$/i,
+  first: /^(first|given) names?$/i,
+  last: /^((last|family) names?|surname)$/i,
+  role: /^role$/i,
+  team: TEAM,
+};
+
+/** Finds the row of column titles, if there is one: it names the first column of the kind and is near the top. */
+function titled<K extends string>(rows: string[][], titles: Record<K, RegExp>) {
+  const kinds = Object.keys(titles) as K[];
+  const found = rows.slice(0, 10).map((row, i) => ({ i, at: Object.fromEntries(kinds.map((k) => [k, row.findIndex((x) => titles[k].test(x))])) as Record<K, number> }));
+  const score = (at: Record<K, number>) => (at[kinds[0]!] < 0 ? 0 : kinds.filter((k) => at[k] >= 0).length);
+  const best = found.reduce<(typeof found)[number] | undefined>((a, b) => (score(b.at) > (a ? score(a.at) : 0) ? b : a), undefined);
+  return best && { body: rows.slice(best.i + 1), read: (row: string[], key: K) => (best.at[key] < 0 ? "" : row[best.at[key]] ?? "") };
+}
+
+/** A file's other sheets are often notes, so when some have titles or a team's name, only those are read. */
+function lists(sheets: Sheet[], titles: Record<string, RegExp>) {
+  const sure = sheets.filter((x) => x.teamId || titled(x.rows, titles));
+  return sure.length ? sure : sheets.filter((x) => x.rows.length).slice(0, 1);
+}
+
+/** Every line of the lists, with the team it falls under. A line that is only a team's name is a heading. */
+function* linesOf<K extends string>(sheets: Sheet[], titles: Record<K, RegExp>, teams: Team[]) {
+  for (const sheet of lists(sheets, titles)) {
+    const table = titled(sheet.rows, titles);
+    let teamId = sheet.teamId;
+    for (const row of table?.body ?? sheet.rows) {
+      const words = row.filter(Boolean);
+      const heading = words.length === 1 ? teamNamed(teams, words[0]!) : null;
+      if (heading) teamId = heading;
+      else yield { row, teamId, inTeam: !!sheet.teamId, read: table && ((key: K) => table.read(row, key)) };
+    }
+  }
+}
+
+const bare = (name: string) => name.replace(/^([•·▪◦*–-]|\d{1,3}[.)])\s+/, "");
+const ENDING = /^(ltd|limited|inc|llc|llp|plc|gmbh|sarl|sa|co|corp)\.?$/i;
+/** Puts back a company's ending that the comma cut off, as in "Hollin Estates, Ltd". */
+const withEndings = (row: string[]) => row.reduce<string[]>((out, x) => (out.length && ENDING.test(x) ? [...out.slice(0, -1), `${out.at(-1)}, ${x}`] : [...out, x]), []);
+
+/** Up to three letters of the name, then a number once they're taken. */
+export function madeCode(name: string, taken: string[]) {
+  const letters = name.normalize("NFKD").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 3) || "C";
+  const used = new Set(taken.map((x) => x.toUpperCase()));
+  for (let n = 1; ; n++) {
+    const code = n === 1 ? letters : `${letters}${n}`;
+    if (!used.has(code)) return code;
+  }
+}
+
+type FirmClients = Pick<Setup, "teams" | "clients" | "archived">;
+/** Codes nothing new can take. A client that was removed and is on the list again takes its own back. */
+export const codesTaken = ({ clients, archived }: FirmClients, rows: DraftClient[], name = "") =>
+  [...clients, ...archived.filter((x) => !same(x.name, name)), ...rows].map((x) => x.code).filter(Boolean);
+
+/** Adds what the lists say to the rows already waiting. A client on several lines becomes one, with every team and project. */
+export function clientsFrom(sheets: Sheet[], firm: FirmClients, have: DraftClient[] = []) {
+  const rows = have.map((c) => ({ ...c, teamIds: [...c.teamIds], projects: [...c.projects] }));
+  const here = new Set<string>();
+  let found = 0;
+  for (const { row: line, teamId, inTeam, read } of linesOf(sheets, CLIENT, firm.teams)) {
+    const [first = "", ...rest] = withEndings(line);
+    const name = bare(read ? read("name") : first);
+    // In a team's own box the cells after the name are all projects, even one called Audit.
+    const team = teamNamed(firm.teams, read ? read("team") : (!inTeam && rest.find((x) => teamNamed(firm.teams, x))) || "") ?? teamId;
+    const projects = (read ? [read("project")] : rest.filter((x) => inTeam || !teamNamed(firm.teams, x))).filter(Boolean);
+    if (!name && !projects.length) continue;
+    found++;
+    const known = firm.clients.find((c) => same(c.name, name));
+    let row = rows.find((c) => name && same(c.name, name));
+    const isNew = (project: string) => ![...(known?.projects ?? []), ...(row?.projects ?? [])].some((x) => same(x.name, project));
+    if (!row) {
+      if (known && (!team || known.teamIds.includes(team)) && !projects.some(isNew)) {
+        here.add(known.id);
+        continue;
+      }
+      row = known
+        ? { ...known, id: newId(), here: true, teamIds: [...known.teamIds], projects: [] }
+        : {
+            id: newId(), name, own: false, teamIds: [], projects: [],
+            code: read ? read("code").toUpperCase().replace(/\s+/g, "-") : "",
+            billable: !/^(no|n|false|0)$/i.test(read ? read("billable") : ""),
+            private: /^(yes|y|true|1|x)$/i.test(read ? read("private") : ""),
+          };
+      rows.push(row);
+    }
+    if (team && !row.teamIds.includes(team)) row.teamIds.push(team);
+    for (const project of projects) if (isNew(project)) row.projects.push({ id: newId(), name: project });
+  }
+  for (const c of rows) {
+    if (c.code || !c.name) continue;
+    const before = firm.archived.find((x) => same(x.name, c.name));
+    c.code = before?.code ?? madeCode(c.name, codesTaken(firm, rows));
+    c.made = !before;
+  }
+  return { rows, found, here: here.size };
+}
+
+/** What has to change before a row can be added. */
+export function clientProblems(rows: DraftClient[], firm: FirmClients) {
+  const problems: Record<string, Problem> = {};
+  rows.forEach((c, i) => {
+    const before = rows.slice(0, i);
+    const say = (field: Problem["field"], text: string) => (problems[c.id] ??= { field, text });
+    if (!c.name) say("name", "This line has no client name.");
+    if ([c.name, ...c.projects.map((p) => p.name)].some((x) => x.length > NAME_MOST)) say("name", `Keep names under ${NAME_MOST} characters.`);
+    if (c.here) return;
+    if (firm.clients.some((x) => same(x.name, c.name))) say("name", `${c.name} is already here.`);
+    if (before.some((x) => same(x.name, c.name))) say("name", `${c.name} is on this list twice.`);
+    if (!CODE.test(c.code)) say("code", "Use letters, numbers and dashes in the code, up to 32.");
+    if (codesTaken(firm, before, c.name).some((x) => same(x, c.code))) say("code", `Two clients have the code ${c.code}. Change one.`);
+  });
+  return problems;
+}
+
+const EMAIL = /[^\s<>()"',;]+@[^\s<>()"',;]+/;
+type FirmPeople = Pick<Setup, "teams" | "domains" | "emails">;
+
+/** Adds the people the lists name to the rows already waiting. It reads columns, "Name, email, team" lines and addresses copied from an email. */
+export function peopleFrom(sheets: Sheet[], firm: FirmPeople, have: SetupPerson[] = []) {
+  const rows = [...have];
+  let found = 0;
+  let here = 0;
+  const take = (person: { name: string; email: string; role: string; teamId: string | null }) => {
+    if (!person.name && !person.email) return;
+    found++;
+    const email = person.email.toLowerCase();
+    if (email && firm.emails.includes(email)) {
+      here++;
+      return;
+    }
+    if (email && rows.some((p) => p.email === email && same(p.name, person.name))) return;
+    const role = ROLES.find((r) => same(r.label, person.role))?.value ?? "staff";
+    rows.push({ id: newId(), name: person.name, email, role, teamId: person.teamId, approverId: null, leads: leadsFor(role, person.teamId) });
+  };
+  for (const { row, teamId, read } of linesOf(sheets, PERSON, firm.teams)) {
+    if (read) {
+      const name = read("name") || [read("first"), read("last")].filter(Boolean).join(" ");
+      take({ name, email: read("email"), role: read("role"), teamId: teamNamed(firm.teams, read("team")) ?? teamId });
+      continue;
+    }
+    const withEmail = row.filter((x) => EMAIL.test(x));
+    // Several addresses on one line are several people, as an email's "To" copies.
+    for (const line of withEmail.length > 1 ? withEmail.map((x) => [x]) : [row]) {
+      const email = line.map((x) => x.match(EMAIL)?.[0]).find(Boolean) ?? "";
+      const words = line.map((x) => bare(tidy(x.replace(email, "").replace(/[<>()]/g, "")))).filter(Boolean);
+      const role = words.find((x) => ROLES.some((r) => same(r.label, x))) ?? "";
+      const team = words.find((x) => teamNamed(firm.teams, x)) ?? "";
+      take({ name: words.find((x) => x !== role && x !== team) ?? "", email, role, teamId: teamNamed(firm.teams, team) ?? teamId });
+    }
+  }
+  return { rows, found, here };
+}
+
+export const leadsFor = (role: SetupPerson["role"], teamId: string | null) => (role === "director" && teamId ? [teamId] : []);
+
+/** What has to change before someone can be added. */
+export function peopleProblems(rows: SetupPerson[], firm: FirmPeople) {
+  const problems: Record<string, Problem> = {};
+  rows.forEach((p, i) => {
+    const say = (field: Problem["field"], text: string) => (problems[p.id] ??= { field, text });
+    const [, domain = ""] = p.email.split("@");
+    if (!p.name) say("name", "This line has no name.");
+    if (p.name.length > NAME_MOST) say("name", `Keep names under ${NAME_MOST} characters.`);
+    if (!p.email) say("email", `${p.name} needs a work email.`);
+    if (!firm.domains.some((d) => same(d, domain))) say("email", `Use a work email that ends in ${firm.domains.join(" or ")}.`);
+    if (firm.emails.includes(p.email) || rows.slice(0, i).some((x) => x.email === p.email)) say("email", "This work email is already here.");
+    if (p.role === "director" && !p.teamId) say("team", "Pick their team first.");
+  });
+  return problems;
+}

@@ -4,8 +4,9 @@ import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import OverviewPage from "@/app/(admin)/overview/page";
 import { ClientsStep } from "@/app/setup/clients/ClientsStep";
 import SetupPage from "@/app/setup/page";
-import { defaultApprover, PeopleStep } from "@/app/setup/people/PeopleStep";
-import { addPerson, addProject, createClient, finishStep, getMe, getSetup, setAccess, setClientBillable, setPersonRole, setPersonTeam, updateMember, ValidationError } from "@/lib/data";
+import { defaultApprover } from "@/app/setup/people/PeopleList";
+import { PeopleStep } from "@/app/setup/people/PeopleStep";
+import { addClients, addPerson, addProject, createClient, finishStep, getMe, getSetup, setAccess, setClientBillable, setPersonRole, setPersonTeam, setClientArchived, updateMember, ValidationError } from "@/lib/data";
 import { markSetUp } from "@/lib/data/setup";
 import { AccessError } from "@/lib/data/access";
 import { appDb } from "@/lib/db/client";
@@ -92,6 +93,34 @@ it("makes codes that are free, and moves billing with the client's projects", as
   await setClientBillable(as(owner), client, false, env.db);
   expect((await codes()).map((p) => p.billable)).toEqual([false, false]);
   expect((await read()).clients.find((c) => c.id === client)!.billable).toBe(false);
+});
+
+it("adds a checked list all at once or not at all, and only what's missing the second time", async () => {
+  const [tax, audit] = [team("Tax"), team("Audit")];
+  const row = { name: "Heron Holdings", code: "HER", billable: true, private: true, teamIds: [tax], projects: ["Sale advice"] };
+  const heron = async () => (await read()).clients.find((c) => c.name === "Heron Holdings");
+  await expect(addClients(as("Diane Ingabire"), [row], env.db)).rejects.toThrow(AccessError);
+  await expect(addClients(as(owner), [row, { ...row, name: "Pelham Dairy" }], env.db)).rejects.toThrow("Another client already uses HER.");
+  expect(await heron()).toBeUndefined();
+
+  await addClients(as(owner), [row], env.db);
+  expect(await heron()).toMatchObject({ code: "HER", private: true, teamIds: [tax], projects: [{ name: "Sale advice" }] });
+  await addClients(as(owner), [{ ...row, teamIds: [audit], projects: ["sale advice", "Tax return"] }], env.db);
+  const now = (await heron())!;
+  expect(now.teamIds.sort()).toEqual([tax, audit].sort());
+  expect(now.projects.map((p) => p.name)).toEqual(["Sale advice", "Tax return"]);
+
+  await setClientArchived(as(owner), now.id, true, env.db);
+  expect((await read()).archived).toContainEqual({ name: "Heron Holdings", code: "HER" });
+  await addClients(as(owner), [{ ...row, private: false }], env.db);
+  expect(await heron()).toMatchObject({ id: now.id, private: false, teamIds: [tax] });
+});
+
+it("asks a firm with nothing listed to add its clients and people", async () => {
+  const data = { ...(await read()), clients: [], people: [] };
+  const clients = text(ClientsStep, { data });
+  for (const words of ["Which clients does each team handle?", ...data.teams.map((t) => t.name), "Upload a document", "Excel or CSV", "Skip for now"]) expect(clients).toContain(words);
+  expect(text(PeopleStep, { data })).toContain("Paste names and work emails. Nobody hears from Daylens yet.");
 });
 
 it("sets each role with the rights its line promises", async () => {
