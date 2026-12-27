@@ -38,6 +38,7 @@ export type Member = {
   canExport: boolean;
   canAdd: boolean;
   status: "active" | "deactivated";
+  support?: boolean;
 };
 
 /** A department, or a team its lead made inside one. */
@@ -112,6 +113,8 @@ export type AuditEntry = { orgId: string; actorId?: string; action: string; targ
 export type Tables = {
   orgs: Org[];
   members: Member[];
+  /** Daylens support, kept apart so no list or count of the firm's people includes it. */
+  support?: Member[];
   teams: Team[];
   teamMembers: TeamMember[];
   accessGrants: AccessGrant[];

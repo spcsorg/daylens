@@ -53,6 +53,7 @@ export function me(t: Tables, session: Session | null) {
   const people = seesPeople(access);
   const teams = t.teams.filter((x) => x.orgId === org.id && (!teamIds || teamIds.includes(x.id)));
   return {
+    support: !!member.support,
     member: { name: member.name, title: member.title, role: member.role, scope: teamIds ? teams.map((x) => x.name) : null },
     can,
     /** Whether they see anyone's days, and whether some team or the firm shows them only its totals. */
@@ -452,7 +453,7 @@ export function timesheetReview(t: Tables, access: ReviewAccess, id: string, las
       total: sum(own, (l) => l.hours),
     };
   });
-  const name = (who: string | null | undefined) => (!who ? null : who === access.member.id ? "you" : (t.members.find((m) => m.id === who)?.name ?? "another admin"));
+  const name = (who: string | null | undefined) => (!who ? null : who === access.member.id ? "you" : ([...t.members, ...(t.support ?? [])].find((m) => m.id === who)?.name ?? "another admin"));
   return {
     id: sheet.id,
     version: sheet.version,

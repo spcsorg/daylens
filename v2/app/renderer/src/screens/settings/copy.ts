@@ -17,6 +17,7 @@ export const SETTINGS_COPY = {
   never: 'Apps and sites Daylens skips.',
   activityLocal: 'Stays on this computer. Nothing is sent to your firm.',
   // Signed in, the firm does get each block, so this can't say nothing is sent.
+  support: 'Can open your firm’s dashboard to help, and sees what your firm sees. Your firm’s log shows each visit.',
   activitySynced: 'Your firm gets each block’s times, app, client and project, and what you edit. Window titles and browsing stay on this computer.',
 }
 

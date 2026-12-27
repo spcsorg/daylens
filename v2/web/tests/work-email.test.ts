@@ -17,7 +17,7 @@ const clerk = vi.hoisted(() => ({
 }));
 vi.mock("@clerk/backend", () => ({ createClerkClient: () => clerk }));
 vi.mock("@clerk/nextjs/server", () => ({ auth: clerk.auth, clerkClient: async () => clerk }));
-vi.mock("next/headers", () => ({ cookies: clerk.cookies }));
+vi.mock("next/headers", () => ({ cookies: clerk.cookies, headers: async () => new Headers() }));
 vi.mock("@/lib/db/client", async (original) => ({ ...(await original<typeof import("@/lib/db/client")>()), appDb: vi.fn() }));
 
 const origin = "daylens://app";

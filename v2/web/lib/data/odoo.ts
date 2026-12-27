@@ -1,7 +1,7 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
-import { appDb, type Db } from "../db/client";
+import { appDb, asAdmin, type Db } from "../db/client";
 import * as s from "../db/schema";
-import { loadTimesheets } from "../db/store";
+import { loadOrg, loadTimesheets } from "../db/store";
 import { mondayOf } from "../domain/time";
 import { KeyError, openKey, sealKey } from "../odoo-key";
 import { membersInScope, requireAdmin, requirePower, type Session } from "./access";
@@ -66,8 +66,8 @@ export const fields = { url: s.odooConnections.url, database: s.odooConnections.
 
 /** The connection without its API key, for Settings. Admins see it; only owners change it. */
 export function getOdoo(session: Session, db: Db = appDb()) {
-  return asWriter(session, db, async (tx, t) => {
-    const access = requireAdmin(t, session);
+  return asAdmin(db, session.memberId, async (tx) => {
+    const access = requireAdmin(await loadOrg(tx, session.memberId), session);
     const [row] = await tx.select(fields).from(s.odooConnections).where(eq(s.odooConnections.orgId, access.org.id));
     return row ?? null;
   });

@@ -3,7 +3,7 @@ import { and, eq, gt, inArray, lt, or, sql } from "drizzle-orm";
 import { appDb, asAdmin, type Db, type Tx } from "../db/client";
 import * as s from "../db/schema";
 import { loadOrg } from "../db/store";
-import { dashboardAccess, requirePower, type Session } from "./access";
+import { AccessError, dashboardAccess, requirePower, type Session } from "./access";
 import { asWriter, audit } from "./catalog";
 
 /**
@@ -56,6 +56,8 @@ export function backToClaude(asked: Asked, origin: string, answer: { code: strin
 async function adder(tx: Tx, session: Session) {
   const access = dashboardAccess(await loadOrg(tx, session.memberId), session);
   requirePower(access, "add");
+  // A connection lasts longer than a visit, and would answer in the next one whoever opened it.
+  if (access.member.support) throw new AccessError("Daylens support can’t connect Claude to a firm");
   return access;
 }
 
@@ -89,7 +91,7 @@ export function disconnectClaude(session: Session, db: Db = appDb()) {
 }
 
 /** The people Claude may act for: active, and an owner or an admin with the switch to add. Checked on every request, so a change counts at once. */
-const mayConnect = and(eq(s.members.status, "active"), or(eq(s.members.role, "owner"), and(eq(s.members.role, "admin"), eq(s.members.canAdd, true))));
+const mayConnect = and(eq(s.members.status, "active"), eq(s.members.support, false), or(eq(s.members.role, "owner"), and(eq(s.members.role, "admin"), eq(s.members.canAdd, true))));
 
 /** The person a request from Claude acts for, or null. */
 export async function claudeSession(authorization: string | null, db: Db = appDb()): Promise<Session | null> {
