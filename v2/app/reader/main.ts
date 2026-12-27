@@ -68,7 +68,7 @@ const handlers: Handlers<Exclude<Query, { q: 'ask' | 'shipped' } | ChatQuery | F
 /** What of this member's time goes to the firm. */
 function toFirm(): ReaderSync {
   queue ??= new SyncQueue(path.join(path.dirname(file!), 'sync.sqlite'))
-  return (sync ??= new ReaderSync(reader!, queue))
+  return (sync ??= new ReaderSync(reader!, queue, () => broadcast({ e: 'changed', kinds: ['firm'] })))
 }
 
 const isFirm = (q: Query): q is FirmQuery => q.q.startsWith('firm_')
@@ -176,10 +176,7 @@ process.parentPort.on('message', (e: { data: Parent; ports: MessagePortMain[] })
     sending = sending.then(async () => {
       await ready()
       if (!sync && msg.type !== 'sync') throw new Error('sync_not_started')
-      const { clientsChanged, ...batch } = await toFirm().batch(msg, () => watcher!.catchUp())
-      process.parentPort.postMessage(batch)
-      // What goes to the firm changes with its clients, even while nothing is recorded.
-      if (clientsChanged) broadcast({ e: 'changed', kinds: ['firm'] })
+      process.parentPort.postMessage(await toFirm().batch(msg, () => watcher!.catchUp()))
     }).catch(() => process.parentPort.postMessage({ type: 'sync-error' }))
   }
 })

@@ -26,13 +26,16 @@ const length = (blocks: readonly DayBlock[]) => blocks.reduce((n, b) => n + b.en
 export class ReaderSync {
   private readonly reader: Reader
   private readonly queue: SyncQueue
+  private readonly onClients: () => void
   private full = true
   private dirty = new Set<string>()
   private today = ''
 
-  constructor(reader: Reader, queue: SyncQueue) {
+  /** `onClients`: the firm's clients changed, and with them what it gets. */
+  constructor(reader: Reader, queue: SyncQueue, onClients = () => {}) {
     this.reader = reader
     this.queue = queue
+    this.onClients = onClients
   }
 
   changed(change?: Change): void {
@@ -152,11 +155,11 @@ export class ReaderSync {
     const saved = this.queue.config()
     const config = (request.type === 'sync' && request.config) || saved
     if (!config) throw new Error('sync_config_unavailable')
-    const clientsChanged = JSON.stringify(config) !== JSON.stringify(saved)
     if (request.type === 'sync-ack') this.queue.ack(request.blocks)
     else {
-      if (clientsChanged) {
+      if (JSON.stringify(config) !== JSON.stringify(saved)) {
         this.queue.setConfig(config)
+        this.onClients()
         this.full = true
       }
       const today = dateOf(this.reader.now())
@@ -198,6 +201,6 @@ export class ReaderSync {
       // An edit or deletion may have committed while a long backfill yielded to the screens.
       catchUp()
     }
-    return { type: 'sync-batch' as const, deviceId: this.queue.deviceId, blocks: this.queue.pending(request.type === 'sync-ack' || request.config !== null), clientsChanged }
+    return { type: 'sync-batch' as const, deviceId: this.queue.deviceId, blocks: this.queue.pending(request.type === 'sync-ack' || request.config !== null) }
   }
 }

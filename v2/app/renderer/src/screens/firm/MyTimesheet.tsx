@@ -172,7 +172,7 @@ function Day({ week, date, recorded, unassigned, recordedFor, here, lines, edita
 function Here({ here, beyond, projects, choosing, onAdd }: { here: FirmDay; beyond: number; projects: MyWeek['projects']; choosing: boolean; onAdd: (projectId: string, hours: number) => void }) {
   const [busy, setBusy] = useState(false)
   const toast = useToast()
-  const firm = useShell()?.workAccount?.member?.orgName ?? 'your firm'
+  const firm = useShell()?.workAccount?.member?.orgName
   const left = here.here_ms - Math.max(0, beyond * 1000)
   const firms = projects.filter((p) => !p.billable)
   const add = (projectId: string) => onAdd(projectId, Math.min(24, Math.round(left / QUARTER) / 4))
@@ -182,6 +182,7 @@ function Here({ here, beyond, projects, choosing, onAdd }: { here: FirmDay; beyo
     setBusy(false)
     if (!r?.ok) toast({ text: 'Couldn’t send it. Try again.', error: true })
   }
+  if (!firm) return null
   return (
     <>
       {left >= QUARTER && (
