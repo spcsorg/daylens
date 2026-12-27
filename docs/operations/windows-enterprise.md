@@ -18,7 +18,7 @@ The installer carries the dashboard's address and Clerk key, so the dashboard co
 4. Create the firm and its owner with `db:create-org`, a dry run first ([Set up a firm](../../v2/web/README.md#set-up-a-firm)).
 5. Set the five repository secrets above and run **Hosted Windows pilot**.
 6. Install on a Windows 11 PC, sign in as the owner and run the [analytics](#before-go-live) and [error report](#enterprise-error-reports) checks with invented data.
-7. Schedule `db:prune -- --apply` daily and `db:backup`. Until `db:prune` runs, nothing older than the retention setting is deleted.
+7. Schedule `db:prune -- --apply` daily and `db:backup`, and `db:sync-leave` daily if the firm brings in leave from Odoo. Until `db:prune` runs, nothing older than the retention setting is deleted.
 8. Add the staff in Directory, then give them the installer.
 
 ### Build on a Windows PC

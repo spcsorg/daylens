@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { getAudit, getOdoo, getSettings } from "@/lib/data";
+import { getAudit, getLeaveSync, getOdoo, getSettings } from "@/lib/data";
 import { period } from "@/lib/period";
 import { openPage, requireSession, today } from "@/lib/session";
 import { ExportButtons } from "../../ui/ExportButtons";
@@ -8,6 +8,7 @@ import { Icon } from "../../ui/Icon";
 import { Header, Steps } from "../../ui/parts";
 import { AccessTab } from "./AccessTab";
 import { AuditTab } from "./AuditTab";
+import { LeaveSync } from "./LeaveSync";
 import { MembersTab, OdooTab, PolicyTab } from "./SettingsScreen";
 
 type Params = Record<string, string | undefined>;
@@ -25,6 +26,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
   const tab = params.tab === "members" || params.tab === "access" || params.tab === "odoo" || params.tab === "audit" ? params.tab : "policy";
   const month = tab === "audit" ? period("month", params.date, await today()) : null;
   const audit = month && (await getAudit(session, { from: month.from, to: month.to, person: params.person, action: params.action }));
+  const leave = tab === "odoo" ? await getLeaveSync(session) : null;
   return (
     <>
       <Header title="Settings" sub={data.canEdit ? me.org.name : `${me.org.name} · read only`}>
@@ -45,6 +47,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
         {tab === "members" && <MembersTab data={data} />}
         {tab === "access" && <AccessTab data={data} />}
         {tab === "odoo" && <OdooTab odoo={await getOdoo(session)} canEdit={data.canEdit} />}
+        {leave && <LeaveSync sync={leave} canEdit={data.canEdit} timeZone={data.policy.timeZone} />}
         {month && audit && (
           <>
             <div className="audit-bar">

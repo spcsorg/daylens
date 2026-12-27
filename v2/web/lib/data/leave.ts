@@ -54,7 +54,7 @@ async function check(tx: Tx, t: Tables, access: Access, input: LeaveInput, self?
     )
     .limit(1);
   if (clash) {
-    throw new ValidationError({ startsOn: `${member!.name.split(" ")[0]} already has ${clash.type.toLowerCase()} on ${span(clash.startsOn, clash.endsOn)}. Change that instead.` });
+    throw new ValidationError({ startsOn: `${member!.name.split(" ")[0]} already has ${clash.type.toLowerCase()} on ${span(clash.startsOn, clash.endsOn)}. Change that${clash.odooId ? " in Odoo" : ""} instead.` });
   }
   return { memberId: member!.id, type, startsOn: input.startsOn, endsOn: input.endsOn };
 }
@@ -63,6 +63,7 @@ async function find(tx: Tx, t: Tables, access: Access, id: string) {
   const [row] = /^[0-9a-f-]{36}$/i.test(id) ? await tx.select().from(s.leave).where(and(eq(s.leave.id, id), eq(s.leave.orgId, access.org.id))) : [];
   if (!row) throw new ValidationError({ form: "That leave was already removed." });
   requireLeaveMember(t, access, row.memberId);
+  if (row.odooId) throw new ValidationError({ form: "This leave comes from Odoo. Change it there." });
   return row;
 }
 

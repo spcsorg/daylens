@@ -121,7 +121,7 @@ Out of scope for January: Google Workspace and Okta SSO, payroll, mobile apps, s
 - FR-20 Per-employee view for any day, week or month: timeline of blocks, time by app, site, document, client and project, idle and evening time.
 - FR-21 Filters on every view: team, employee, client, project, date range, billable flag.
 - FR-22 Team comparison table: hours, coverage, timesheet status per employee.
-- FR-23 Attendance and leave: days with no activity, leave days recorded versus activity on those days.
+- FR-23 Attendance and leave: days with no activity, leave days recorded versus activity on those days. Leave is typed in, or comes from the firm's Odoo every day.
 - FR-24 Any table exports to Excel (.xlsx) and CSV.
 
 ### 4.5 Admin AI Q&A

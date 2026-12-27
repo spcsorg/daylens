@@ -11,6 +11,7 @@ export { recordLeave, removeLeave, updateLeave } from "./leave";
 export { setAccess, setMemberActive, updateMember, updatePolicy } from "./settings";
 export { getTotals } from "./totals-only";
 export { getMyTeam, pickPerson, startTeam } from "./my-team";
+export { getLeaveSync, setLeaveSync, syncLeaveNow } from "./odoo-leave";
 export { getOdoo, saveOdoo, sendToOdoo, type OdooResult } from "./odoo";
 export { getAudit, logExport } from "./audit";
 export { assign, createClient, createProject, setClientArchived, setProjectArchived, unassign, updateAssignment, updateClient, updateProject, ValidationError } from "./catalog";

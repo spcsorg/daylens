@@ -3,8 +3,12 @@ import type { AddressInfo } from "node:net";
 
 type Line = { id: number; date: string; unit_amount: number; name: string; project_id: number; employee_id: number };
 type Domain = (string | [string, string, unknown])[];
+export type MockLeave = {
+  id: number; employee_id: number; holiday_status_id: number; request_date_from: string; request_date_to: string; state: string; name?: string;
+  request_unit_half?: boolean; request_unit_hours?: boolean;
+};
 
-/** A stand-in for Odoo's JSON-RPC endpoint with only what the push uses, shaped as Odoo 18 answers. */
+/** A stand-in for Odoo's JSON-RPC endpoint with only what the push and the leave sync use, shaped as Odoo 18 answers. */
 export function mockOdoo(login: { database: string; login: string; apiKey: string }) {
   const odoo = {
     url: "",
@@ -12,21 +16,51 @@ export function mockOdoo(login: { database: string; login: string; apiKey: strin
     projects: [] as { id: number; account_id: number }[],
     employees: [] as { id: number; work_email: string; active?: boolean }[],
     lines: new Map<number, Line>(),
+    leave: [] as MockLeave[],
+    leaveTypes: [] as { id: number; name: string }[],
+    /** Whether the user is a Time Off officer. Odoo answers anyone else with their own leave and no error. */
+    officer: true,
+    /** Before Odoo 18, has_group is asked of the model instead of a user record. */
+    older: false,
+    /** The fields the last search for leave asked for. */
+    leaveFields: [] as string[],
     refuse: null as null | { model: string; method: string; name: string; message: string },
     calls: [] as string[],
     next: 1,
   };
-  const leaves = (domain: Domain) => domain.filter((x): x is [string, string, unknown] => Array.isArray(x));
-  const matches = (row: Record<string, unknown>, domain: Domain) => leaves(domain).some(([field, op, value]) =>
-    op === "in" ? (value as unknown[]).includes(row[field]) : op === "=ilike" ? String(row[field]).toLowerCase() === String(value).toLowerCase() : row[field] === value);
-  const pick = (row: Record<string, unknown>, fields: string[]) => Object.fromEntries(fields.map((f) => [f, f === "account_id" ? [row[f], "Account"] : row[f]]));
+  const test = (row: Record<string, unknown>, [field, op, value]: [string, string, unknown]) =>
+    op === "in" ? (value as unknown[]).includes(row[field]) : op === "=ilike" ? String(row[field]).toLowerCase() === String(value).toLowerCase()
+      : op === ">=" ? String(row[field]) >= String(value) : row[field] === value;
+  /** Odoo's prefix notation: "&" and "|" take the next two terms, and terms left over are all required. */
+  const matches = (row: Record<string, unknown>, domain: Domain) => {
+    const rest = [...domain];
+    const term = (): boolean => {
+      const x = rest.shift()!;
+      if (Array.isArray(x)) return test(row, x);
+      const [a, b] = [term(), term()];
+      return x === "|" ? a || b : a && b;
+    };
+    let all = true;
+    while (rest.length) all = term() && all;
+    return all;
+  };
+  const LINKS = ["account_id", "employee_id", "holiday_status_id"];
+  const pick = (row: Record<string, unknown>, fields: string[]) => Object.fromEntries(["id", ...fields].map((f) => [f, LINKS.includes(f) ? [row[f], "Linked"] : row[f] ?? false]));
 
   function execute(model: string, method: string, args: unknown[], kwargs: Record<string, unknown>): unknown {
     odoo.calls.push(`${model}.${method}`);
     if (odoo.refuse && odoo.refuse.model === model && odoo.refuse.method === method) throw odoo.refuse;
     const fields = (kwargs.fields as string[]) ?? ["id"];
+    if (model === "res.users" && method === "has_group") {
+      if (args.length !== (odoo.older ? 1 : 2)) throw { name: "builtins.TypeError", message: "has_group() got the wrong arguments" };
+      return odoo.officer && args.at(-1) === "hr_holidays.group_hr_holidays_user";
+    }
+    if (model === "hr.leave") {
+      odoo.leaveFields = fields;
+      return odoo.leave.filter((row) => odoo.officer && matches(row, args[0] as Domain)).map((row) => pick(row, fields));
+    }
     if (method === "search_read") {
-      const table = { "account.analytic.account": odoo.accounts, "project.project": odoo.projects, "hr.employee": odoo.employees }[model];
+      const table = { "account.analytic.account": odoo.accounts, "project.project": odoo.projects, "hr.employee": odoo.employees, "hr.leave.type": odoo.leaveTypes }[model];
       if (!table) throw new Error("unknown model " + model);
       // Odoo leaves archived records out of a search unless the context asks for them.
       const archivedToo = (kwargs.context as { active_test?: boolean } | undefined)?.active_test === false;

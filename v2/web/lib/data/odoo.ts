@@ -15,9 +15,9 @@ import { requireOwner } from "./settings";
 
 export type OdooInput = { url: string; database: string; login: string; apiKey: string };
 type Login = OdooInput;
-type Call = (model: string, method: string, args: unknown[], kwargs?: Record<string, unknown>) => Promise<unknown>;
+export type Call = (model: string, method: string, args: unknown[], kwargs?: Record<string, unknown>) => Promise<unknown>;
 
-async function connect(login: Login): Promise<Call> {
+export async function connect(login: Login): Promise<{ call: Call; uid: number }> {
   async function rpc(service: string, method: string, args: unknown[]) {
     let res: Response;
     try {
@@ -42,11 +42,11 @@ async function connect(login: Login): Promise<Call> {
   }
   const uid = await rpc("common", "authenticate", [login.database, login.login, login.apiKey, {}]);
   if (typeof uid !== "number") throw new ValidationError({ form: `Odoo didn’t accept that login and API key for the database ${login.database}.` });
-  return (model, method, args, kwargs = {}) => rpc("object", "execute_kw", [login.database, uid, login.apiKey, model, method, args, kwargs]);
+  return { uid, call: (model, method, args, kwargs = {}) => rpc("object", "execute_kw", [login.database, uid, login.apiKey, model, method, args, kwargs]) };
 }
 
 /** Read by the server's own connection: the app role can't select the key. */
-async function apiKey(db: Db, orgId: string) {
+export async function apiKey(db: Db, orgId: string) {
   const [row] = await db.select({ url: s.odooConnections.url, apiKey: s.odooConnections.apiKey }).from(s.odooConnections).where(eq(s.odooConnections.orgId, orgId));
   return row ? usable(() => openKey(row.apiKey, orgId, row.url)) : null;
 }
@@ -60,7 +60,7 @@ function usable<T>(fn: () => T) {
   }
 }
 
-const fields = { url: s.odooConnections.url, database: s.odooConnections.database, login: s.odooConnections.login };
+export const fields = { url: s.odooConnections.url, database: s.odooConnections.database, login: s.odooConnections.login };
 
 /** The connection without its API key, for Settings. Admins see it; only owners change it. */
 export function getOdoo(session: Session, db: Db = appDb()) {
@@ -115,11 +115,13 @@ export async function saveOdoo(session: Session, input: OdooInput, db: Db = appD
     if (!changes.length) return;
     await tx.insert(s.odooConnections).values({ orgId: access.org.id, ...next, apiKey: sealed })
       .onConflictDoUpdate({ target: s.odooConnections.orgId, set: { url: next.url, database: next.database, login: next.login, apiKey: sealed } });
+    // Another Odoo numbers its leave afresh. What's here stays, and the next sync takes it up again by its dates.
+    if (old && (old.url !== next.url || old.database !== next.database)) await tx.update(s.leave).set({ odooId: null }).where(eq(s.leave.orgId, access.org.id));
     await audit(tx, access, "org.odoo_changed", `org:${access.org.id}`, changes.join("; "));
   });
 }
 
-const m2o = (v: unknown) => (Array.isArray(v) ? v[0] : v) as number;
+export const m2o = (v: unknown) => (Array.isArray(v) ? v[0] : v) as number;
 
 export type OdooResult = { sent: { name: string; lines: number }[]; skipped: { name: string; reason: string }[] };
 
@@ -153,7 +155,7 @@ async function send(session: Session, args: { weekStart: string; teamId?: string
   if (!plan.sheets.length) return result;
   const key = await apiKey(db, plan.orgId);
   if (!key) throw new ValidationError({ form: "Connect Odoo in Settings first." });
-  const call = await connect({ ...plan.conn, apiKey: key });
+  const { call } = await connect({ ...plan.conn, apiKey: key });
 
   // Odoo 18 renamed project.project's analytic_account_id to account_id.
   const codes = [...new Set(plan.sheets.flatMap((x) => x.lines.map((l) => l.project.code)))];
