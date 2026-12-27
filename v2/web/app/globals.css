@@ -223,7 +223,7 @@ a.stat:hover { background: var(--ent-hover); }
 .stat-value { display: flex; align-items: baseline; gap: var(--space-4); font: var(--ent-number); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; color: var(--ent-ink); white-space: nowrap; }
 .stat-value small { font: var(--ent-body); color: var(--ent-muted); letter-spacing: 0; }
 .stat .share { margin: var(--space-4) 0 2px; }
-.stat-note { display: flex; gap: 6px; align-items: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stat-note { display: flex; gap: 6px; align-items: center; }
 @media (max-width: 760px) {
   .stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .stat { padding: var(--space-12) var(--space-16); }
