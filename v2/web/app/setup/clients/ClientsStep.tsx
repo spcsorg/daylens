@@ -2,7 +2,7 @@
 
 import { useState, type ComponentType, type ReactNode } from "react";
 import type { Setup } from "@/lib/data/setup";
-import { clientProblems, clientsFrom, codesTaken, madeCode, type DraftClient, type FirmClients, type Sheet } from "@/lib/domain/lists";
+import { clientProblems, clientsFrom, codesTaken, madeCode, same, type DraftClient, type FirmClients, type Sheet } from "@/lib/domain/lists";
 import { archiveClient, archiveProject, saveClient, saveProject } from "../../(admin)/clients/actions";
 import { billable, newClients, newProject } from "../actions";
 import { AddList, typedLists, UNREAD } from "../AddList";
@@ -127,7 +127,11 @@ function CheckClients({ data, own, drafts, here, Frame, onEdit, onAddMore, onAdd
   const edits: ClientEdits = {
     change: (c, changes) => edit(c.id, (now, rows) => {
       if (changes.code !== undefined) return { ...changes, made: false };
+      if (changes.teamIds) return { ...changes, unknownTeam: undefined };
       const others = rows.filter((x) => x.id !== c.id);
+      // Typing a removed client's name brings that client back, still private if it was.
+      const before = changes.name && firm.archived.find((x) => same(x.name, changes.name!));
+      if (before) return { ...changes, private: now.private || !!before.private, ...(now.made || !now.code ? { made: false, code: before.code } : {}) };
       if (changes.name && (now.made || !now.code)) return { ...changes, made: true, code: madeCode(changes.name, codesTaken(firm, others, changes.name)) };
       return changes;
     }),

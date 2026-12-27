@@ -19,15 +19,20 @@ export const DEFAULT_PROJECT = "Client work";
 /** The firm's own work, such as training and admin: a client that isn't billable and is under no team. */
 const isOwnWork = (t: Tables, c: Client) => !c.billable && !t.clientTeams.some((x) => x.clientId === c.id);
 
-/** Who is in a team or sees it, and the clients under it: what would go with it if it were removed. */
+/** Who is in a team or sees it, and the clients under it or that only it is on: what would lose something if it were removed. Needs loadAssignments. */
 function teamUse(t: Tables, id: string) {
   const people = [
     ...t.teamMembers.flatMap((x) => (x.teamId === id ? [x.memberId] : [])),
     ...t.accessGrants.flatMap((x) => (x.teamId === id ? [x.memberId] : [])),
     ...t.teams.flatMap((x) => (x.departmentId === id && x.leadId ? [x.leadId] : [])),
   ];
-  const clients = t.clientTeams.filter((x) => x.teamId === id && t.clients.some((c) => c.id === x.clientId && !c.archivedAt));
-  return { people: new Set(people).size, clients: clients.length };
+  const on = new Set(t.assignments.flatMap((a) => (a.teamId === id ? [a.projectId] : [])));
+  for (const a of t.assignments) if (a.teamId !== id) on.delete(a.projectId);
+  const clients = new Set([
+    ...t.clientTeams.flatMap((x) => (x.teamId === id ? [x.clientId] : [])),
+    ...t.projects.flatMap((p) => (on.has(p.id) && !p.archivedAt ? [p.clientId] : [])),
+  ]);
+  return { people: new Set(people).size, clients: t.clients.filter((c) => clients.has(c.id) && !c.archivedAt).length };
 }
 
 export function setup(t: Tables, session: Session) {
@@ -69,8 +74,8 @@ export function setup(t: Tables, session: Session) {
         projects: projects.map(({ id, name }) => ({ id, name })),
       };
     }).sort(byName),
-    /** Removed clients keep their codes, and one that comes back on a list takes its own again. */
-    archived: t.clients.filter((c) => c.orgId === org.id && c.archivedAt).map(({ name, code }) => ({ name, code })),
+    /** Removed clients keep their codes, and one that comes back on a list comes back as it was. */
+    archived: t.clients.filter((c) => c.orgId === org.id && c.archivedAt).map((c) => ({ name: c.name, code: c.code, private: !!c.private, billable: c.billable })),
     domains: org.domains.map((d) => d.trim().toLowerCase()),
     emails: t.members.filter((m) => m.orgId === org.id).map((m) => m.email.trim().toLowerCase()),
     people: active.filter((m) => m.id !== member.id).map((m) => ({
@@ -116,7 +121,11 @@ export type SetupClient = Setup["clients"][number];
 export type SetupPerson = Setup["people"][number];
 
 export function getSetup(session: Session, db: Db = appDb()) {
-  return asAdmin(db, session.memberId, async (tx) => setup(await loadOrg(tx, session.memberId), session));
+  return asAdmin(db, session.memberId, async (tx) => {
+    const t = await loadOrg(tx, session.memberId);
+    if (t.orgs[0]) await loadAssignments(tx, t, t.orgs[0].id);
+    return setup(t, session);
+  });
 }
 
 /** A code from these words that nothing in taken uses yet, and adds it there. */
@@ -314,6 +323,7 @@ export async function saveFirm(session: Session, { name, shortName, teams, ...po
 
     const ordinary = (id: string) => t.teams.find((x) => x.id === id && !x.leadId);
     const names = new Map(t.teams.map((x) => [x.id, x.name]));
+    if (teams.removed.length) await loadAssignments(tx, t, org.id);
     for (const id of teams.removed) {
       const team = ordinary(id);
       if (!team) continue;
@@ -323,6 +333,7 @@ export async function saveFirm(session: Session, { name, shortName, teams, ...po
       if (!rowCount) throw new ValidationError({ teams: `${team.name} is in use. Reload the page and try again.` });
       await audit(tx, access, "team.removed", `team:${id}`, team.name);
       names.delete(id);
+      t.assignments = t.assignments.filter((a) => a.teamId !== id);
     }
     const renamed = Object.entries(teams.renamed).flatMap(([id, to]) => (names.has(id) && ordinary(id) && names.get(id) !== to.trim() ? [{ id, to: to.trim() }] : []));
     for (const { id } of renamed) names.delete(id);

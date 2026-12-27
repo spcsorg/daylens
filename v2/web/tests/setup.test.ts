@@ -10,7 +10,7 @@ import SetupPage from "@/app/setup/page";
 import { Ready } from "@/app/setup/ready/Ready";
 import { defaultApprover } from "@/app/setup/people/PeopleList";
 import { PeopleStep } from "@/app/setup/people/PeopleStep";
-import { addClients, addPerson, addProject, createClient, finishStep, getMe, getSetup, saveFirm, setAccess, setClientBillable, setPersonRole, setPersonTeam, setWhoSees, setClientArchived, updateMember, ValidationError } from "@/lib/data";
+import { addClients, addPerson, addProject, createClient, finishStep, getMe, getSetup, putOnClient, saveFirm, setAccess, setClientBillable, setPersonRole, setPersonTeam, setWhoSees, setClientArchived, updateClient, updateMember, ValidationError } from "@/lib/data";
 import { getMyWeek } from "@/lib/data/my-week";
 import { markSetUp } from "@/lib/data/setup";
 import { AccessError } from "@/lib/data/access";
@@ -18,6 +18,7 @@ import { appDb, asAdmin } from "@/lib/db/client";
 import { me } from "@/lib/data/queries";
 import { loadOrg } from "@/lib/db/store";
 import { desktopSync } from "@/lib/desktop-sync";
+import { clientsFrom } from "@/lib/domain/lists";
 import { seededDatabase } from "./db";
 
 const signedIn = vi.hoisted(() => ({ memberId: "" }));
@@ -143,9 +144,21 @@ it("adds a checked list all at once or not at all, and only what's missing the s
   expect(now.projects.map((p) => p.name)).toEqual(["Sale advice", "Tax return"]);
 
   await setClientArchived(as(owner), now.id, true, env.db);
-  expect((await read()).archived).toContainEqual({ name: "Heron Holdings", code: "HER" });
+  expect((await read()).archived).toContainEqual({ name: "Heron Holdings", code: "HER", private: true, billable: true });
   await addClients(as(owner), [{ ...row, private: false }], env.db);
   expect(await heron()).toMatchObject({ id: now.id, private: false, teamIds: [tax] });
+
+  // Back on a list by name alone, a private client is still private, and nobody new is put on it.
+  await updateClient(as(owner), now.id, { private: true }, env.db);
+  await setClientArchived(as(owner), now.id, true, env.db);
+  const people = async () => (await env.pool.query("select a.id from assignments a join projects p on p.id = a.project_id where p.client_id = $1", [now.id])).rows.length;
+  const had = await people();
+  const { rows: [again] } = clientsFrom([{ teamId: null, rows: [["Heron Holdings"]] }], await read());
+  expect(again).toMatchObject({ code: "HER", private: true });
+  await addClients(as(owner), [{ ...again!, projects: [] }], env.db);
+  expect(await heron()).toMatchObject({ id: now.id, private: true });
+  expect(await people()).toBe(had);
+
   await addClients(as("Diane Ingabire"), [{ ...row, name: "Quayside Clinic", code: "QUA", projects: [] }], env.db);
   expect((await read()).clients.find((c) => c.name === "Quayside Clinic")!.projects.map((p) => p.name)).toEqual(["Client work"]);
 });
@@ -251,6 +264,22 @@ it("keeps a team with people in it, whatever asks the database to remove it", as
   const drop = (who: string) => asAdmin(env.db, id(who), async (tx) => (await tx.execute(sql`delete from teams where id = ${rows[0]!.id}`)).rowCount);
   expect(await drop("Diane Ingabire")).toBe(0);
   expect(await drop(owner)).toBe(1);
+});
+
+it("keeps the only team on an open project, and lets it go once another is on it", async () => {
+  const teams = (removed: string[], added: string[] = []) => saveFirm(as(owner), { teams: { renamed: {}, removed, added } }, env.db);
+  await teams([], ["Valuations"]);
+  const valuations = (await read()).teams.find((x) => x.name === "Valuations")!.id;
+  const client = await createClient(as(owner), { ...newClient, name: "Stonecrop Mills", code: "STO" }, env.db);
+  await addProject(as(owner), client, "Share valuation", env.db);
+  await putOnClient(as(owner), client, { teamId: valuations }, env.db);
+  expect((await read()).teams.find((x) => x.id === valuations)).toMatchObject({ people: 0, clients: 1 });
+  await expect(teams([valuations])).rejects.toThrow("Valuations still has 1 client.");
+  const raw = () => asAdmin(env.db, id(owner), async (tx) => (await tx.execute(sql`delete from teams where id = ${valuations}`)).rowCount);
+  expect(await raw()).toBe(0);
+  await putOnClient(as(owner), client, { teamId: team("Audit") }, env.db);
+  await teams([valuations]);
+  expect((await read()).teams.map((x) => x.id)).not.toContain(valuations);
 });
 
 it("changes only what someone sees, and says who can see a person", async () => {
