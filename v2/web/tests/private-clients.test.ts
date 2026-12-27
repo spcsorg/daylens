@@ -13,13 +13,15 @@ const refused = (q: Promise<unknown>) => q.then(() => "no error", (e: Error & { 
 const WEEK = { from: "2026-11-16", to: "2026-11-22" };
 const NAME = "Lakeside Breweries";
 const none = { firm: null, teams: {}, leave: false, approve: false, export: false, add: false };
-const [owner, hr, director] = ["Paul Mwangi", "Mercy Atieno", "Hana Tesfaye"];
+// Mercy works on Lakeside herself; Esther has never touched it.
+const [owner, hr, auditor, director] = ["Paul Mwangi", "Esther Mutoni", "Mercy Atieno", "Hana Tesfaye"];
 const lakeside = () => env.tables.clients.find((c) => c.name === NAME)!.id;
 const seen = async (name: string) => (await getCatalog(as(name), WEEK, env.db)).clients.find((c) => c.name === NAME);
 
 beforeAll(async () => {
   env = await seededDatabase();
   await setAccess(as(owner), id(hr), { ...none, firm: "statistics" }, env.db);
+  await setAccess(as(owner), id(auditor), { ...none, firm: "statistics" }, env.db);
   await setAccess(as(owner), id(director), { ...none, teams: { [team("Audit")]: "everything" } }, env.db);
 });
 
@@ -72,8 +74,9 @@ it("hides a private client, its projects and its teams from someone who sees onl
   expect(after.clients.map((c) => c.name)).toContain("Other clients");
 });
 
-it("still shows it to a director, who sees the people working on it, and to nobody on the staff", async () => {
+it("still shows it to a director, who sees the people working on it, to an admin who works on it, and to nobody on the staff", async () => {
   expect(await seen(director)).toMatchObject({ private: true });
+  expect(await seen(auditor)).toMatchObject({ private: true });
   expect((await raw("Grace Mukamana", sql`select 1 from clients where id = ${lakeside()}`)).rows).toEqual([]);
 });
 
@@ -83,8 +86,8 @@ it("shows someone who sees one team in full only the private clients that team i
   const names = async (name: string) => (await getCatalog(as(name), WEEK, env.db)).clients.map((c) => c.name);
   expect(await names(director)).not.toContain("Heron Holdings");
   expect((await raw(director, sql`select 1 from projects where id = ${project}`)).rows).toEqual([]);
-  const auditor = env.tables.teamMembers.find((r) => r.teamId === team("Audit") && r.memberId !== id(director))!.memberId;
-  await assign(as(owner), { projectId: project, memberId: auditor }, env.db);
+  const member = env.tables.teamMembers.find((r) => r.teamId === team("Audit") && r.memberId !== id(director))!.memberId;
+  await assign(as(owner), { projectId: project, memberId: member }, env.db);
   expect(await names(director)).toContain("Heron Holdings");
   expect(await names(hr)).not.toContain("Heron Holdings");
 });
