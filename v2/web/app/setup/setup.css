@@ -91,7 +91,7 @@
 .setup-levels label:has(:focus-visible) { box-shadow: inset 0 0 0 1.5px var(--ent-action); }
 .setup-levels small { position: absolute; top: calc(100% + 6px); right: -40px; z-index: 3; width: 200px; padding: 8px 10px; border-radius: 6px; background: var(--ent-surface); color: var(--ent-secondary); font: var(--ent-caption); box-shadow: var(--ent-shadow); opacity: 0; visibility: hidden; transition: opacity 120ms ease-out 200ms; pointer-events: none; }
 .setup-levels label:is(:hover, :has(:focus-visible)) small { opacity: 1; visibility: visible; }
-.setup-quiet { font: var(--ent-caption); color: var(--ent-secondary); }
+.setup-quiet { display: grid; gap: 6px; font: var(--ent-caption); color: var(--ent-secondary); }
 .setup-asks { display: grid; gap: 8px; }
 .setup-asks label { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 12px; font: var(--ent-body); color: var(--ent-ink); }
 .setup-asks .field { border-color: var(--ent-border); border-radius: 6px; }
