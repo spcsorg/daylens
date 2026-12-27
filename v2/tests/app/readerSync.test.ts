@@ -318,6 +318,21 @@ test('words about an hour with a private stretch give none of its other time to 
   assert.deepEqual(await send(), [[0, 10, true], [30, 40, true]])
 })
 
+test('a change of the firm’s clients is told as soon as it is saved, so an open session can say anew what the firm gets', async t => {
+  const r = rig()
+  const queue = new SyncQueue(':memory:')
+  t.after(() => { queue.close(); r.close() })
+  let told = 0
+  const sync = new ReaderSync(new Reader(r.storage.db, () => r.clock.t), queue, () => told++)
+  const send = (config: SyncConfig, catchUp = () => {}) => sync.batch({ type: 'sync', config }, catchUp)
+  await assert.rejects(send(PINE, () => { throw new Error('busy') }), /busy/)
+  assert.equal(told, 1, 'even when the rest of that sync fails')
+  await send(PINE)
+  assert.equal(told, 1)
+  await send({ ...PINE, clients: [] })
+  assert.equal(told, 2)
+})
+
 test('web work not sent early goes once its day is over', async t => {
   const { r, chrome, send } = workday(t)
   chrome(0, 20)
