@@ -48,9 +48,10 @@ export function loadPhotos(db: Db, name: string, rows: PhotoRow[], { apply = fal
       else if (!memberId) strangers++;
       else found.set(memberId, bytes);
     }
+    if (apply && !found.size) throw new ValidationError({ photos: "None of these is a photo of someone at this firm, so nothing changed." });
     if (apply) {
       await tx.delete(s.photos).where(eq(s.photos.orgId, orgId));
-      if (found.size) await tx.insert(s.photos).values([...found].map(([memberId, bytes]) => ({ memberId, orgId, jpeg: bytes })));
+      await tx.insert(s.photos).values([...found].map(([memberId, bytes]) => ({ memberId, orgId, jpeg: bytes })));
       await tx.insert(s.auditLog).values({ orgId, action: "org.photos_loaded", target: `org:${orgId}`, detail: `${found.size} of ${people.length} people` });
     }
     return { people: people.length, photos: found.size, notPhotos, strangers };

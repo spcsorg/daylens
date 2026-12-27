@@ -48,6 +48,8 @@ it("counts first, then saves JPEGs for people at the firm and leaves everything 
   expect(await count()).toBe(0);
   expect(await loadPhotos(env.db, firm(), rows, { apply: true })).toEqual(counted);
   expect(await count()).toBe(2);
+  await expect(loadPhotos(env.db, firm(), rows.slice(3), { apply: true })).rejects.toMatchObject({ fields: { photos: expect.stringContaining("nothing changed") } });
+  expect(await count()).toBe(2);
   await expect(loadPhotos(env.db, "No such firm", rows, { apply: true })).rejects.toThrow();
   const { rows: log } = await env.pool.query("select detail, actor_id from audit_log where action = 'org.photos_loaded'");
   expect(log).toEqual([{ detail: `2 of ${counted.people} people`, actor_id: null }]);
@@ -65,7 +67,7 @@ it("shows a photo to everyone at the firm and to nobody else", async () => {
   }
 });
 
-it("answers only someone signed in, and keeps the photo out of shared caches", async () => {
+it("answers only someone signed in, and leaves no photo behind in the browser", async () => {
   const get = (id: string) => GET(new Request(`https://work.example.com/photos/${id}`), { params: Promise.resolve({ id }) });
   vi.mocked(currentSession).mockResolvedValue(null);
   expect((await get(member(colleague).id)).status).toBe(401);
@@ -73,7 +75,7 @@ it("answers only someone signed in, and keeps the photo out of shared caches", a
   expect((await get(member(owner).id)).status).toBe(404);
   const found = await get(member(colleague).id);
   expect(found.headers.get("content-type")).toBe("image/jpeg");
-  expect(found.headers.get("cache-control")).toMatch(/^private,/);
+  expect(found.headers.get("cache-control")).toBe("private, no-store");
   expect(Buffer.from(await found.arrayBuffer())).toEqual(picture(2));
 });
 
