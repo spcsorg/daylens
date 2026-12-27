@@ -29,6 +29,10 @@
 .folder-face b { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: var(--ent-headline); }
 .folder-people { display: flex; gap: 4px; margin-top: auto; }
 .folder-people .avatar { width: 20px; height: 20px; background: rgb(255 255 255 / 0.72); color: #1565d8; font-size: 9px; }
+@media (max-width: 760px) {
+  .folders, .folders[data-many="true"] { --u: 0.4px; gap: 48px 20px; padding: 48px 0 8px; }
+  .folder-people { display: none; }
+}
 @media (prefers-reduced-motion: reduce) {
   .folder :is(.folder-back, .folder-face, .folder-cards > span) { transition: none; animation: none; }
 }
