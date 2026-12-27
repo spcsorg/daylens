@@ -12,6 +12,8 @@ export interface CaptureOptions {
   helper: string | null
   helperArgs?: string[]
   browserHistory: boolean
+  // No browser's extension can reach this Daylens.
+  noExtension?: boolean
   dataDir: string
   // Where V1 kept its settings; a new store starts with V1's pause and exclusions from there.
   v1AppData?: string
@@ -75,7 +77,7 @@ export class Capture extends EventEmitter {
     this.state = 'starting'
     this.emit('state')
     this.startedAt = Date.now()
-    const child = utilityProcess.fork(this.o.service, ['--helper', this.o.helper, ...(this.o.helperArgs ?? []).flatMap((arg) => ['--helper-arg', arg]), '--data-dir', this.o.dataDir, ...APP_CAPTURE_FLAGS.filter((f) => f !== '--browser-history' || this.o.browserHistory), ...previous], {
+    const child = utilityProcess.fork(this.o.service, ['--helper', this.o.helper, ...(this.o.helperArgs ?? []).flatMap((arg) => ['--helper-arg', arg]), '--data-dir', this.o.dataDir, ...APP_CAPTURE_FLAGS.filter((f) => f !== '--browser-history' || this.o.browserHistory), ...(this.o.noExtension ? ['--no-extension'] : []), ...previous], {
       serviceName: 'Daylens Capture',
       stdio: ['ignore', 'pipe', 'pipe'],
     })

@@ -62,9 +62,10 @@ let manualSignIn = false
 let resumeTimer: ReturnType<typeof setTimeout> | undefined
 const log = (line: string) => process.stderr.write(`${line}\n`)
 
-const windowsWork = process.platform === 'win32' && app.isPackaged && !STORE && !TEST_BUILD && !!work
-app.setName(windowsWork ? enterprise.productName : 'Daylens')
-if (process.platform === 'win32' && app.isPackaged && !STORE) app.setAppUserModelId(windowsWork ? enterprise.appId : 'com.daylens.desktop')
+// macOS also names the key that encrypts the saved sign-in after the app.
+const ownApp = process.platform !== 'linux' && app.isPackaged && !STORE && !TEST_BUILD && !!work
+app.setName(ownApp ? enterprise.productName : 'Daylens')
+if (process.platform === 'win32' && app.isPackaged && !STORE) app.setAppUserModelId(ownApp ? enterprise.appId : 'com.daylens.desktop')
 const shellName = BENCH ? 'Daylens V2 Dev Shell Bench' : work ? `${paths.shellName} Enterprise` : paths.shellName
 const shellDir = process.env.DAYLENS_SHELL_DIR
 app.setPath('userData', shellDir ? (work ? path.join(shellDir, 'Enterprise') : shellDir) : path.join(appData(), shellName))
@@ -124,7 +125,8 @@ let updateReady: string | null = null
 let browserHostError: string | null = null
 
 async function setupBrowserHosts(): Promise<ActionResult> {
-  if (process.platform !== 'darwin' || !app.isPackaged) return { ok: true }
+  // A browser starts one app for the extension, and on a Mac that is personal Daylens.
+  if (process.platform !== 'darwin' || !app.isPackaged || work) return { ok: true }
   if (TEST_BUILD && (!process.env.DAYLENS_V2_DATA_DIR || !process.env.DAYLENS_SHELL_DIR || process.env.DAYLENS_V2_HISTORY_HOME !== os.homedir() || !process.env.DAYLENS_V2_BROWSER_SOCKET)) return { ok: true }
   if (MOVE_FIRST) browserHostError = MOVE_FIRST
   else {
@@ -146,6 +148,7 @@ const capture = new Capture({
   helperArgs: paths.helperArgs,
   // Enterprise on Windows gets pages only from the extension (docs/privacy-and-security.md).
   browserHistory: !(work && process.platform === 'win32'),
+  noExtension: !!work && process.platform === 'darwin',
   // A work record has no path until the server has verified the member.
   get dataDir() { return dataDir() },
   v1AppData: !work && app.isPackaged && !TEST_BUILD ? appData() : undefined,
@@ -289,7 +292,7 @@ function createWindow(): BrowserWindow {
     minWidth: 880,
     minHeight: 560,
     show: false,
-    title: 'Daylens',
+    title: app.name,
     ...(at !== 'hidden' && at),
     ...chrome(enterpriseEdition, prefs.onboarded),
     webPreferences: { preload: paths.preload, contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false, backgroundThrottling: !at, additionalArguments: testOffsetMs ? [`${OFFSET_ARG}${testOffsetMs}`] : [] },
