@@ -2,28 +2,18 @@ import { and, eq, sql } from "drizzle-orm";
 import { appDb, asAdmin, type Db, type Tx } from "../db/client";
 import * as s from "../db/schema";
 import { loadOrg } from "../db/store";
-import { SETUP_STEPS, type Client, type Member, type SetupStep, type Tables } from "../domain/model";
+import { SETUP_STEPS, type Client, type SetupStep, type Tables } from "../domain/model";
+import { roleOf, type GivenRole } from "../domain/roles";
 import { dashboardAccess, type Access, type Session } from "./access";
 import { localDate } from "../domain/time";
 import { asWriter, audit, createProject, validDate, ValidationError } from "./catalog";
+import { inviteMember } from "./invite";
 import { requireOwner, setAccess, updateMember } from "./settings";
 
 /** Setting a firm up: the lists its owner checks, and which steps are finished. Every change saves as it's made, through the same writes as the dashboard. */
 
 /** What the project of a client that has none is called. The desktop app never matches work on this name. */
 export const DEFAULT_PROJECT = "Client work";
-
-/** Access that isn't one of the roles offered here, such as seeing only totals, is "custom" and changes in Settings. */
-export type SetupRole = "owner" | "admin" | "director" | "approver" | "staff" | "custom";
-
-function roleOf(t: Tables, m: Member): SetupRole {
-  if (m.role === "employee") return "staff";
-  if (m.role !== "admin") return m.role;
-  const grants = t.accessGrants.filter((g) => g.memberId === m.id);
-  if (!grants.length || !m.canApprove || grants.some((g) => g.level !== "everything")) return "custom";
-  if (grants.every((g) => g.teamId)) return "director";
-  return m.canAdd ? "admin" : "custom";
-}
 
 /** The firm's own work, such as training and admin: a client that isn't billable and is under no team. */
 const isOwnWork = (t: Tables, c: Client) => !c.billable && !t.clientTeams.some((x) => x.clientId === c.id);
@@ -126,7 +116,7 @@ export async function setPersonTeam(session: Session, id: string, teamId: string
 }
 
 /** Directors start with the team they're in; which others they see comes from Settings. Nobody's teams change with their role. */
-export async function setPersonRole(session: Session, id: string, role: "admin" | "director" | "approver" | "staff", teamId: string | null, db: Db = appDb()) {
+export async function setPersonRole(session: Session, id: string, role: GivenRole, teamId: string | null, db: Db = appDb()) {
   if (role === "admin") return setAccess(session, id, { firm: "everything", teams: {}, leave: true, approve: true, export: true, add: true }, db);
   if (role === "director") {
     if (!teamId) throw new ValidationError({ teamId: "Pick their team first." });
@@ -134,6 +124,21 @@ export async function setPersonRole(session: Session, id: string, role: "admin" 
   }
   const teamIds = await asAdmin(db, session.memberId, async (tx) => (await loadOrg(tx, session.memberId)).teamMembers.flatMap((r) => (r.memberId === id ? [r.teamId] : [])));
   return updateMember(session, id, { role: role === "approver" ? "approver" : "employee", teamIds }, db);
+}
+
+/** Adds someone with any role. Only an owner gives the ones that see other people's hours. */
+export async function addPerson(session: Session, input: { name: string; email: string; role: GivenRole; teamId: string | null }, db: Db = appDb()) {
+  const { role, teamId } = input;
+  const sees = role === "admin" || role === "director";
+  if (sees) await asAdmin(db, session.memberId, async (tx) => requireOwner(dashboardAccess(await loadOrg(tx, session.memberId), session)));
+  if (role === "director" && !teamId) throw new ValidationError({ teamId: "Pick their team first." });
+  const id = await inviteMember(session, { ...input, role: role === "approver" ? "approver" : "employee" }, db);
+  if (sees) {
+    await setPersonRole(session, id, role, teamId, db).catch(() => {
+      throw new ValidationError({ role: `${input.name.trim()} was added as Staff. Open them in the list and pick the role again.` });
+    });
+  }
+  return id;
 }
 
 /** Nobody can fill in a week for a client without a project, and the firm's own hours need somewhere to go. */

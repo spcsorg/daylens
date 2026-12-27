@@ -10,7 +10,7 @@ export { approveTimesheets, getReviewer, rejectTimesheet, reopenTimesheet } from
 export { recordLeave, removeLeave, updateLeave } from "./leave";
 export { setAccess, setMemberActive, updateMember, updatePolicy } from "./settings";
 export { getStarted } from "./started";
-export { addProject, finishStep, getSetup, setClientBillable, setFirstDay, setPersonRole, setPersonTeam } from "./setup";
+export { addPerson, addProject, finishStep, getSetup, setClientBillable, setFirstDay, setPersonRole, setPersonTeam } from "./setup";
 export { getTotals } from "./totals-only";
 export { getMyTeam, pickPerson, startTeam } from "./my-team";
 export { getOdoo, saveOdoo, sendToOdoo, type OdooResult } from "./odoo";

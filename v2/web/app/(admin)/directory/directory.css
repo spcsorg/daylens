@@ -11,9 +11,9 @@
 .directory .table { table-layout: fixed; }
 .directory .table th { font: var(--ent-label); color: var(--ent-muted); height: 36px; }
 .directory .table th button { vertical-align: middle; }
-.directory-people th:first-child { width: 34%; }
-.directory-people th:nth-child(2) { width: 18%; }
-.directory-people th:last-child { width: 16%; }
+.directory-people th:first-child { width: 40%; }
+.directory-list .search { width: 240px; max-width: 100%; }
+.directory-people .who > span:last-child { min-width: 0; }
 .directory .table td { height: 48px; color: var(--ent-secondary); overflow-wrap: anywhere; white-space: normal; transition: background-color 120ms linear; }
 .directory .table tr:has(.row-link):hover td { background: var(--ent-hover); transition-duration: 80ms; }
 .directory .table tr[aria-selected="true"] td { background: var(--ent-selection); }
@@ -21,9 +21,6 @@
 .directory .row-link { gap: 12px; font: var(--ent-body-strong); color: var(--ent-ink); text-align: left; }
 .directory .avatar { background: var(--ent-selection); color: var(--ent-action); }
 .directory-chip { color: var(--ent-ink); font: var(--ent-caption); border-radius: 6px; padding: 2px 8px; }
-.directory-people .chips { flex-wrap: nowrap; }
-.directory-people .directory-chip { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.directory-more { flex: none; font: var(--ent-caption); color: var(--ent-muted); }
 
 .directory-detail {
   width: 340px; align-self: start; margin: 0 40px 32px 32px; padding: 20px; max-height: calc(100% - 32px);
@@ -52,20 +49,18 @@
 .directory .toast { max-width: calc(100% - 24px); height: auto; min-height: 36px; padding-block: 8px; white-space: normal; overflow-wrap: anywhere; }
 
 @container (max-width: 940px) {
-  .directory[data-picked="false"] .directory-detail { display: none; }
-  .directory[data-picked="false"] .table tr[aria-selected="true"] td { background: transparent; }
   .directory[data-picked="true"] .directory-list, .directory[data-picked="true"] > .header { display: none; }
   .directory-detail { grid-column: 1 / -1; grid-row: 1 / -1; width: auto; max-height: none; margin: 20px; }
   .directory .icon-btn { width: 32px; height: 32px; }
 }
 @container (max-width: 640px) {
   .directory .header .grow { flex-basis: 100%; }
-  /* One row per person: name, then team and clients under it. */
+  /* One row per person: name and email, then team and role under it. */
   .directory-people thead, .directory-people td:last-child { display: none; }
   .directory-people tr { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; column-gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--ent-line); }
   .directory .directory-people td { height: auto; padding: 0; border: 0; font: var(--ent-caption); color: var(--ent-muted); }
   .directory-people td:first-child { grid-column: 1 / -1; }
   .directory-people td:nth-child(2) { padding-left: 40px; }
-  .directory .field { font-size: 16px; height: 44px; }
+  .directory :is(.field, .pick) { font-size: 16px; height: 44px; }
   .directory .form-row { grid-template-columns: 1fr; }
 }

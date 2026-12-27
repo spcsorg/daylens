@@ -1,12 +1,12 @@
 "use client";
 
 import { useId, useRef } from "react";
-import { Icon } from "../ui/Icon";
+import { Icon } from "./Icon";
 
 export type Option = { value: string; label: string; detail?: string };
 
 /** A menu with room for a line under each choice. It opens in the top layer, so a scrolling list never clips it. */
-export function Pick({ label, value, options, quiet, onPick }: { label: string; value?: string; options: Option[]; quiet?: boolean; onPick: (value: string) => void }) {
+export function Pick({ label, value, options, quiet, disabled, onPick }: { label: string; value?: string; options: Option[]; quiet?: boolean; disabled?: boolean; onPick: (value: string) => void }) {
   const id = useId();
   const button = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
@@ -23,6 +23,7 @@ export function Pick({ label, value, options, quiet, onPick }: { label: string; 
       <button
         ref={button}
         type="button"
+        disabled={disabled}
         className={quiet ? "btn quiet small" : "pick"}
         popoverTarget={id}
         aria-haspopup="menu"

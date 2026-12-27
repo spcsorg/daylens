@@ -97,15 +97,6 @@
 .setup-people .who > div { min-width: 0; }
 .setup-people .who :is(b, small) { overflow: hidden; text-overflow: ellipsis; }
 .setup-table tr[aria-selected="true"] { background: var(--ent-selection); }
-.pick { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; height: 32px; padding: 0 10px 0 12px; border: 1px solid var(--border); border-radius: 6px; background: var(--field); color: var(--ink); font: var(--ent-body); text-align: left; }
-.pick > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pick > svg { flex: none; color: var(--muted); }
-.pick:hover { background: var(--bg-hover); }
-.pick-menu { position: fixed; inset: auto; margin: 0; padding: 4px; max-height: min(360px, 100dvh - 16px); overflow-y: auto; border: 1px solid var(--ent-line); border-radius: 14px; background: var(--ent-raised); color: var(--ent-ink); box-shadow: var(--ent-shadow); }
-.pick-menu > button { display: flex; align-items: center; gap: 12px; width: 100%; padding: 6px 12px; border-radius: 10px; font: var(--ent-body); text-align: left; }
-.pick-menu > button:is(:hover, :focus-visible) { background: var(--ent-hover); outline: none; }
-.pick-menu small { display: block; font: var(--ent-caption); color: var(--ent-muted); }
-.pick-menu svg { color: var(--ent-action); }
 .setup-picked { position: sticky; bottom: 0; align-self: center; z-index: 3; display: flex; align-items: center; gap: 4px; padding: 8px 8px 8px 16px; border-radius: 14px; background: var(--ent-raised); box-shadow: var(--ent-shadow); font: var(--ent-body); }
 .setup-picked b { margin-right: 8px; font: var(--ent-body-strong); }
 

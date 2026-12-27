@@ -2,19 +2,14 @@
 
 import { Fragment, useState } from "react";
 import type { Setup, SetupPerson } from "@/lib/data/setup";
+import { ROLES } from "@/lib/domain/roles";
 import { initials } from "@/lib/format";
 import { Icon } from "../../ui/Icon";
+import { Pick, type Option } from "../../ui/Pick";
 import { personApprover, personRole, personTeam } from "../actions";
-import { Pick, type Option } from "../Pick";
 import { SetupStep } from "../SetupFrame";
 import { useRows } from "../useRows";
 
-const ROLES: Option[] = [
-  { value: "staff", label: "Staff", detail: "Records time and sends a week" },
-  { value: "approver", label: "Approver", detail: "Also approves the weeks of people you choose" },
-  { value: "director", label: "Director", detail: "Also sees their team’s hours and approves their weeks" },
-  { value: "admin", label: "Admin", detail: "Sees the whole firm, and adds people and clients" },
-];
 const FIXED = { owner: "Owner", custom: "Set in Settings" };
 
 const fixed = (p: SetupPerson) => p.role === "owner" || p.role === "custom";

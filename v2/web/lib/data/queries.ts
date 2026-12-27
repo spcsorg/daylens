@@ -1,4 +1,5 @@
-import { owesTimesheet, roleLabel, type AccessLevel, type DailyRollup, type Org, type Tables, type TimesheetStatus } from "../domain/model";
+import { owesTimesheet, type AccessLevel, type DailyRollup, type Org, type Tables, type TimesheetStatus } from "../domain/model";
+import { leadsOf, ROLE_NAMES, roleOf } from "../domain/roles";
 import { coreSecondsPerDay, countOnce, rollupDay } from "../domain/rollup";
 import { ACTIVE_DAY_SECONDS, addDays, dayEnd, dayStart, datesBetween, isoWeekday, localDate, mondayOf, timesheetDue } from "../domain/time";
 import { timeline, totalsBy } from "../domain/timeline";
@@ -92,14 +93,23 @@ export function directory(t: Tables, session: Session) {
     .sort((a, b) => a.name.localeCompare(b.name));
   // Client tones come from the whole firm's list, so a client looks the same on every screen and to every admin.
   const firmClients = t.clients.filter((c) => c.orgId === org.id && !c.archivedAt).map(({ id, code, billable }) => ({ id, code, billable }));
+  const owner = t.members.find((m) => m.orgId === org.id && m.role === "owner" && m.status === "active");
   const people = members.map((m) => {
     const inTeams = ownTeams.filter((x) => joined.get(m.id)?.has(x.id));
     const approver = approvers.find((a) => a.id === m.approverId);
+    const role = roleOf(t, m);
+    const department = teams.find((x) => joined.get(m.id)?.has(x.id));
+    // Someone who sees only some teams may not see who approves a week, so nobody is named instead of the wrong person.
+    const lead = role === "staff" || role === "approver" ? department && leadsOf(t, department.id).find((x) => x.id !== m.id) : undefined;
+    const weeksTo = role === "owner" ? "Nobody" : approver?.name ?? (m.approverId && teamIds ? null : (lead ?? owner)?.name ?? null);
     return {
       id: m.id,
       name: m.name,
       email: m.email,
-      role: roleLabel(m.role),
+      role,
+      roleName: ROLE_NAMES[role],
+      /** Whoever gets their week: the approver they name, whoever leads their team, or an owner. */
+      weeksTo,
       editable: canManage && (m.role === "employee" || m.role === "approver"),
       teams: inTeams.map((x) => x.name),
       teamIds: inTeams.filter((x) => !x.leadId).map((x) => x.id),
@@ -108,7 +118,7 @@ export function directory(t: Tables, session: Session) {
       clients: clients.filter((c) => assigned.get(m.id)?.has(c.id)),
     };
   });
-  return { orgName: org.name, people, clients, firmClients, canManage, teams, approvers };
+  return { orgName: org.name, people, clients, firmClients, canManage, givesRoles: access.member.role === "owner", teams, approvers };
 }
 
 export type OverviewArgs = Range & { teamId?: string; clientId?: string; projectId?: string; billable?: boolean };

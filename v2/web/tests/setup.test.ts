@@ -5,7 +5,7 @@ import OverviewPage from "@/app/(admin)/overview/page";
 import { ClientsStep } from "@/app/setup/clients/ClientsStep";
 import SetupPage from "@/app/setup/page";
 import { defaultApprover, PeopleStep } from "@/app/setup/people/PeopleStep";
-import { addProject, createClient, finishStep, getMe, getSetup, setAccess, setClientBillable, setPersonRole, setPersonTeam, updateMember, ValidationError } from "@/lib/data";
+import { addPerson, addProject, createClient, finishStep, getMe, getSetup, setAccess, setClientBillable, setPersonRole, setPersonTeam, updateMember, ValidationError } from "@/lib/data";
 import { markSetUp } from "@/lib/data/setup";
 import { AccessError } from "@/lib/data/access";
 import { appDb } from "@/lib/db/client";
@@ -140,4 +140,17 @@ it("marks one named firm as set up, and leaves a firm with hours to its owner un
   await markSetUp(env.db, name, { apply: true });
   expect((await getMe(as(owner), env.db)).settingUp).toBe(false);
   expect(await markSetUp(env.db, name)).toEqual([]);
+});
+
+it("adds someone as a director or admin only for an owner, and nobody when the role can't be given", async () => {
+  vi.stubEnv("DAYLENS_DEV_SIGN_IN", "1");
+  const person = { name: "Nadia Umuhire", email: `nadia@${env.tables.orgs[0]!.domains[0]}`, teamId: team("Audit") };
+  const members = async () => Number((await env.pool.query("select count(*) from members")).rows[0].count);
+  const before = await members();
+  await expect(addPerson(as(owner), { ...person, role: "director", teamId: null }, env.db)).rejects.toThrow(ValidationError);
+  await expect(addPerson(as("Diane Ingabire"), { ...person, role: "admin" }, env.db)).rejects.toThrow(AccessError);
+  expect(await members()).toBe(before);
+  const added = await addPerson(as(owner), { ...person, role: "director" }, env.db);
+  expect((await getSetup(as(owner), env.db)).people.find((p) => p.id === added)).toMatchObject({ role: "director", teamId: team("Audit"), leads: [team("Audit")] });
+  vi.unstubAllEnvs();
 });
