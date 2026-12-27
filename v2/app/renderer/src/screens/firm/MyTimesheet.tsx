@@ -1,16 +1,14 @@
 // The person's own week: what Daylens recorded as entries they can change, then send for approval.
 import { useState } from 'react'
 import type { MyWeek, WeekLine } from '../../../../shared/firm.ts'
-import { change, useFirm } from '../../lib/firm.ts'
+import { useFirm } from '../../lib/firm.ts'
 import { addDays, plainDay, rangeTitle } from '../../lib/format.ts'
 import { Button, IconButton } from '../../ui/controls.tsx'
 import { Icon } from '../../ui/Icon.tsx'
 import { Popover, useToast } from '../../ui/overlays.tsx'
 import { firmTime, NotYet, thisWeek, time, WeekControls, weekQuery } from './parts.tsx'
+import { edit, save, useDraft } from './week.ts'
 import './firm.css'
-
-// Unsaved changes by week, kept while Daylens is open so another page never loses them.
-const drafts = new Map<string, { version: number; lines: WeekLine[] }>()
 
 const hours = (lines: WeekLine[]) => lines.reduce((n, l) => n + l.hours, 0) * 3600
 
@@ -43,33 +41,23 @@ function state(week: MyWeek): string {
 
 function Week({ week }: { week: MyWeek }) {
   const toast = useToast()
-  const [, redraw] = useState(0)
-  const [busy, setBusy] = useState<'save' | 'send' | null>(null)
+  const { draft, busy } = useDraft(week.weekStart)
   const [everyDay, setEveryDay] = useState(false)
   const [checked, setChecked] = useState(false)
-  const draft = drafts.get(week.weekStart)
   const lines = draft?.lines ?? week.lines
   const editable = week.status === 'draft' || week.status === 'rejected'
   const isoDay = (date: string) => new Date(`${date}T00:00:00Z`).getUTCDay() || 7
   const days = week.tracked.filter((d) => everyDay || d.seconds > 0 || lines.some((l) => l.date === d.date) || week.workingDays.includes(isoDay(d.date)))
 
-  const edit = (next: WeekLine[] | null) => {
-    if (next) drafts.set(week.weekStart, { version: draft?.version ?? week.version, lines: next })
-    else drafts.delete(week.weekStart)
-    redraw((n) => n + 1)
-  }
   const wrong = (l: WeekLine) => !l.projectId || !(l.hours > 0 && l.hours <= 24 && Number.isInteger(l.hours * 4)) || !week.projects.some((p) => p.id === l.projectId && p.dates.includes(l.date))
-  const save = async (submit: boolean) => {
+  const send = async (submit: boolean) => {
     if (lines.some(wrong)) {
       setChecked(true)
       return toast({ text: 'Every entry needs a project and its time, in quarter hours.', error: true })
     }
-    setBusy(submit ? 'send' : 'save')
-    const failed = await change({ change: 'my-week', body: { weekStart: week.weekStart, version: draft?.version ?? week.version, submit, lines } })
-    setBusy(null)
+    const failed = await save(week, submit)
     if (failed) return toast({ text: failed, error: true })
     setChecked(false)
-    edit(null)
     toast({ text: submit ? 'Sent for approval.' : 'Saved.' })
   }
 
@@ -88,7 +76,7 @@ function Week({ week }: { week: MyWeek }) {
             </div>
           )}
           {days.map((d) => (
-            <Day key={d.date} week={week} date={d.date} recorded={d.seconds} lines={lines} editable={editable && !busy} wrong={checked ? wrong : () => false} onLines={edit} />
+            <Day key={d.date} week={week} date={d.date} recorded={d.seconds} lines={lines} editable={editable && !busy} wrong={checked ? wrong : () => false} onLines={(next) => edit(week, next)} />
           ))}
           {editable && days.length < 7 && (
             <Button kind="quiet" className="firm-more" onClick={() => setEveryDay(true)}>
@@ -104,16 +92,16 @@ function Week({ week }: { week: MyWeek }) {
           </span>
           {draft && (
             <>
-              <Button kind="quiet" disabled={!!busy} onClick={() => edit(null)}>
+              <Button kind="quiet" disabled={!!busy} onClick={() => edit(week, null)}>
                 Discard
               </Button>
-              <Button loading={busy === 'save'} disabled={!!busy} onClick={() => void save(false)}>
+              <Button loading={busy === 'save'} disabled={!!busy} onClick={() => void send(false)}>
                 Save
               </Button>
             </>
           )}
           {lines.length > 0 && (
-            <Button kind="primary" loading={busy === 'send'} disabled={!!busy} onClick={() => void save(true)}>
+            <Button kind="primary" loading={busy === 'send'} disabled={!!busy} onClick={() => void send(true)}>
               {week.status === 'rejected' ? 'Send again' : 'Send for approval'}
             </Button>
           )}

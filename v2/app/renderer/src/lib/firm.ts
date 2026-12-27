@@ -1,6 +1,6 @@
 // What the firm's server last said, kept in memory only. A page shows it at once and asks again behind it.
 import { useCallback, useEffect, useSyncExternalStore } from 'react'
-import type { Firm, FirmAnswers, FirmChange, FirmPage, FirmRead } from '../../../shared/firm.ts'
+import type { Firm, FirmAnswers, FirmChange, FirmPage, FirmRead, MyWeek } from '../../../shared/firm.ts'
 import { act, keep } from './api.ts'
 
 type Query = Record<string, string>
@@ -15,8 +15,10 @@ interface Answer {
 const answers = new Map<string, Answer>()
 const asking = new Map<string, Promise<void>>()
 const watching = new Set<() => void>()
-// Counts changes, so an answer asked for before one is never shown after it.
+// Count what makes an answer asked for earlier out of date: a change made, a page closed, the account turned away.
 let changes = 0
+let turnedAway = 0
+const closings = new Map<string, number>()
 
 const FIRM = ''
 const PARENT: Partial<Record<FirmRead, FirmPage>> = { approval: 'approvals', person: 'people' }
@@ -36,9 +38,12 @@ const split = (key: string) => {
 
 async function ask(page: FirmRead | '', query: Query = {}): Promise<void> {
   const key = keyOf(page, query)
-  const started = changes
+  const age = () => `${changes} ${page && (closings.get(pageOf(page)) ?? 0)}`
+  const started = age()
+  const account = turnedAway
   const r = await act({ a: 'firm_read', ...(page && { page, query }) }).catch(() => ({ ok: false as const, error: 'network' }))
-  if (started !== changes) return ask(page, query)
+  if (account !== turnedAway) return
+  if (started !== age()) return ask(page, query)
   const was = answers.get(key)
   if (r.ok) {
     const { data } = page ? (r.result as { data: unknown }) : { data: r.result }
@@ -47,12 +52,15 @@ async function ask(page: FirmRead | '', query: Query = {}): Promise<void> {
   }
   // The account itself was turned away, or the server has no such pages: nothing of the firm stays.
   if (r.error === 'denied' || (!page && r.error === 'missing')) {
+    turnedAway++
+    asking.clear()
     answers.set(keyOf(FIRM), { data: null, error: 'missing', at: Date.now() })
     for (const k of answers.keys()) if (k !== keyOf(FIRM)) answers.delete(k)
     return say()
   }
   // Their rights changed: everything of that page goes, and what is on screen is asked for again.
   if (r.error === 'closed' && page) {
+    closings.set(pageOf(page), (closings.get(pageOf(page)) ?? 0) + 1)
     for (const k of [...answers.keys()]) {
       const [read, q] = split(k)
       if (!read || pageOf(read) !== pageOf(page)) continue
@@ -70,10 +78,15 @@ function load(page: FirmRead | '', query?: Query): Promise<void> {
   const key = keyOf(page, query)
   const now = asking.get(key)
   if (now) return now
-  const next = ask(page, query).finally(() => asking.delete(key))
+  const next = ask(page, query).finally(() => {
+    if (asking.get(key) === next) asking.delete(key)
+  })
   asking.set(key, next)
   return next
 }
+
+/** What the server last said of a page, if anything. */
+export const known = <P extends FirmRead>(page: P, query?: Query) => (answers.get(keyOf(page, query))?.data ?? null) as FirmAnswers[P] | null
 
 /** Gets a page ready before it is opened, unless it already is. */
 export function prepare(page: FirmRead, query?: Query): void {
@@ -146,16 +159,23 @@ function remembered(key: string): FirmPage[] {
   return pages
 }
 
-/** Makes one change, then asks again for what it touched. Says what went wrong, in the server's words when it has them. */
+/** Makes one change and waits until what it touched is up to date. Says what went wrong, in the server's words when it has them. */
 export async function change(what: FirmChange): Promise<string | null> {
   const r = await act({ a: 'firm_change', ...what }).catch(() => ({ ok: false as const, error: 'network', message: undefined }))
   changes++
   const page: FirmPage = what.change === 'my-week' ? 'my-week' : 'approvals'
+  // A saved week comes back whole, so it is shown without asking for it again.
+  const saved = r.ok && what.change === 'my-week' ? (r.result as { data: MyWeek }).data : null
   if (r.ok || r.error === 'refused') {
-    for (const key of [...answers.keys()]) {
+    await Promise.all([...answers].map(([key, answer]) => {
       const [read, query] = split(key)
-      if (!read || pageOf(read) === page) void load(read, query)
-    }
+      if (saved && read === 'my-week') {
+        if ((answer.data as MyWeek | null)?.weekStart === saved.weekStart) answers.set(key, { data: saved, error: null, at: Date.now() })
+        return
+      }
+      if (!read || pageOf(read) === page) return load(read, query)
+    }))
+    say()
   }
   if (r.ok) return null
   if (r.error === 'closed' || r.error === 'denied') void load(FIRM)
