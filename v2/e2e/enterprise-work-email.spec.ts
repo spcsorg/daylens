@@ -153,7 +153,7 @@ test('an unsent timesheet reminds once its deadline is near, and the reminder op
   const page = d.window
   try {
     const sync = await fakeServices(d)
-    await sync.evaluate((service) => { service.timesheet = { weekStart: '2031-03-17', dueMs: Date.now() + 2 * 3_600_000 } })
+    await sync.evaluate((service) => { service.timesheet = { weekStart: '2031-02-24', dueMs: Date.now() + 2 * 3_600_000 } })
     // Catch the real notification at the OS boundary, even on runners without a notification service.
     const shown = await d.app.evaluateHandle(({ Notification }) => {
       const notes: Electron.Notification[] = []
@@ -167,9 +167,10 @@ test('an unsent timesheet reminds once its deadline is near, and the reminder op
     await expect.poll(() => shown.evaluate(notes => notes.length)).toBe(1)
     const { title, body } = await shown.evaluate(([note]) => ({ title: note!.title, body: note!.body }))
     expect(title).toMatch(/^Your timesheet is due (today|tomorrow) at \d{1,2}:\d{2} [AP]M$/)
-    expect(body).toBe('Your week of 17–23 March isn’t sent yet.')
+    expect(body).toBe('Your week of 24 February – 2 March isn’t sent yet.')
     await shown.evaluate(([note]) => note!.emit('click', {}))
-    await expect.poll(() => sync.evaluate(s => s.opened)).toEqual(['https://work.example.com/my-week?date=2031-03-17'])
+    await expect(page.getByRole('main').getByRole('heading', { level: 1 })).toHaveText('24 February – 2 March')
+    expect(await sync.evaluate(s => s.opened), 'nothing opens a browser').toEqual([])
     expect(takeErrors(d)).toEqual([])
   } finally {
     await close(d)

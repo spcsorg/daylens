@@ -5,7 +5,7 @@ import path from 'node:path'
 import { test } from 'node:test'
 import { createWorkEmail, WorkEmailError } from '../../app/main/workEmail.ts'
 import { keyStore, type KeyStore } from '../../retrieval/apiKey.ts'
-import type { WorkMember, WorkPage } from '../../app/shared/onboarding.ts'
+import type { WorkMember } from '../../app/shared/onboarding.ts'
 
 const publishableKey = 'pk_test_' + Buffer.from('clerk.example.com$').toString('base64url')
 const server = 'https://work.example.com'
@@ -36,23 +36,46 @@ function fixture(custom?: KeyStore) {
 
 const fails = (code: string) => (err: unknown) => err instanceof WorkEmailError && err.code === code && err.message === code
 
-test('work pages use the configured origin and allow only known paths for the verified role', () => {
+test('an address that isn’t a safe server is refused', () => {
   const { vault } = fixture()
-  const { pageURL } = createWorkEmail({ publishableKey, server: server + '/ignored?x=1#fragment', vault })
-  for (const role of ['owner', 'admin', 'approver', 'employee'] as const) {
-    const admin = role === 'owner' || role === 'admin'
-    assert.equal(pageURL(role, 'directory'), admin ? server + '/directory' : null)
-    assert.equal(pageURL(role, 'reports'), admin ? server + '/reports' : null)
-    assert.equal(pageURL(role, 'timesheets'), role === 'employee' ? null : server + '/timesheets')
-    assert.equal(pageURL(role, 'my-week'), server + '/my-week')
-  }
-  assert.equal(pageURL('unknown' as WorkMember['role'], 'my-week'), null)
-  for (const page of ['//other.example', 'https://other.example', '/reports', '../reports', 'reports?x=1', 'my-week#token', '__proto__']) {
-    assert.equal(pageURL('owner', page as WorkPage), null)
-  }
   for (const invalid of ['http://work.example.com', 'https://user@work.example.com', 'file:///reports']) {
     assert.throws(() => createWorkEmail({ publishableKey, server: invalid, vault }), WorkEmailError)
   }
+})
+
+test('the firm’s pages share one token, name the member, and say what the server says', async () => {
+  const { client, vault, calls, replies } = fixture()
+  const auth = client()
+  await auth.send(member.email)
+  replies.push(signIn(complete, 'third'), Response.json({ jwt: 'session' }), Response.json(member))
+  const who = await auth.verify('424242')
+  calls.length = 0
+  const firm = auth.firm(who)
+  replies.push(Response.json({ jwt: 'firm' }), Response.json(member), Response.json({ pages: ['my-week'] }), Response.json({ data: 1 }))
+  assert.deepEqual(await Promise.all([firm(''), firm('/people?date=2031-03-03')]), [{ pages: ['my-week'] }, { data: 1 }])
+  assert.deepEqual(calls.slice(-2).map((c) => [c.method, c.url]), [['GET', server + '/api/desktop/firm'], ['GET', server + '/api/desktop/firm/people?date=2031-03-03']])
+  assert.equal(calls.length, 4)
+  for (const c of calls.slice(-2)) assert.deepEqual(['Authorization', 'X-Daylens-Org', 'X-Daylens-Member'].map((h) => c.headers.get(h)), ['Bearer firm', 'org_1', 'member_1'])
+
+  replies.push(Response.json({ data: {} }))
+  await firm('/approve', { sheets: [] })
+  assert.equal(calls.at(-1)!.method, 'POST')
+  assert.equal(await calls.at(-1)!.text(), '{"sheets":[]}')
+
+  const says = async (reply: Response, code: string, message = code) => {
+    replies.push(reply)
+    await assert.rejects(firm('/people'), (err) => err instanceof WorkEmailError && err.code === code && err.message === message)
+  }
+  await says(Response.json({ error: 'refused', message: 'This week changed.' }, { status: 400 }), 'refused', 'This week changed.')
+  await says(Response.json({ error: 'refused', message: 'No access.' }, { status: 403 }), 'closed', 'No access.')
+  await says(Response.json({ error: 'denied' }, { status: 403 }), 'denied')
+  await says(new Response('<!doctype html>', { status: 404 }), 'missing')
+  await says(Response.json({}, { status: 503 }), 'network')
+  assert.ok(vault.load(), 'a page’s refusal never ends the sign-in')
+
+  replies.push(Response.json({}))
+  await auth.signOut()
+  await assert.rejects(firm('/people'), fails('denied'))
 })
 
 test('email code uses the native client, rotates credentials and persists only after Daylens verifies membership', async () => {

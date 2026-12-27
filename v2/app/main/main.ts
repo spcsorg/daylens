@@ -37,6 +37,7 @@ import { installUpdate, startUpdates, updatePrompt } from './updates.ts'
 import { shareUsage, type UsageDestination } from './usage.ts'
 import { DashboardConfigurationError } from './localDashboard.ts'
 import { enterpriseEdition, mode, openWorkEmail, workError } from './workAccount.ts'
+import { WorkEmailError } from './workEmail.ts'
 import { timesheetReminder } from './timesheetReminder.ts'
 import { addonOn, waylandDesktop } from './waylandWindows.ts'
 import { startWorkSync } from './workSync.ts'
@@ -340,7 +341,7 @@ function createWindow(): BrowserWindow {
 }
 
 // A window still loading gets the message once it has loaded; the preload holds it until the page listens.
-function showAndNavigate(to: 'today' | 'search' | 'search-toggle' | 'settings'): void {
+function showAndNavigate(to: 'today' | 'search' | 'search-toggle' | 'settings' | `my-week:${string}`): void {
   if (quitting) return
   if (!win) win = createWindow()
   win.show()
@@ -473,11 +474,7 @@ function remindTimesheet(due: TimesheetDue | null): void {
     if (!due || !reminder || !Notification.isSupported()) return
     savePrefs({ timesheetReminders: [...shown, reminder.key].slice(-6) })
     const n = timesheetNote = new Notification({ title: reminder.title, body: reminder.body })
-    n.on('click', async () => {
-      const url = work?.member && auth?.pageURL(work.member.role, 'my-week')
-      if (!url) return log('Timesheet reminder clicked after sign-out')
-      await shell.openExternal(url + '?date=' + encodeURIComponent(due.weekStart)).catch((err) => log(`Opening My week failed: ${err}`))
-    })
+    n.on('click', () => showAndNavigate(`my-week:${due.weekStart}`))
     n.on('failed', (_, error) => log(`Timesheet reminder failed: ${error}`))
     n.show()
   } catch (err) {
@@ -616,8 +613,22 @@ async function workAction(action: WorkAction): Promise<ActionResult> {
   }
 }
 
+let askFirm: ReturnType<NonNullable<typeof auth>['firm']> | undefined
+
+async function firmAction(path: string, body?: object): Promise<ActionResult> {
+  if (!work?.member || !auth) return { ok: false, error: 'denied' }
+  askFirm ??= auth.firm(work.member)
+  try {
+    return { ok: true, result: await askFirm(path, body) }
+  } catch (err) {
+    const error = workError(err)
+    return { ok: false, error, ...(err instanceof WorkEmailError && err.message !== error && { message: err.message }) }
+  }
+}
+
 const ctx: Ctx = {
   work: workAction,
+  firm: firmAction,
   retryBrowserHosts: setupBrowserHosts,
   capture,
   win: () => win,

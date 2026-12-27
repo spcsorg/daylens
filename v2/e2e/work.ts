@@ -3,6 +3,7 @@ import { test } from '@playwright/test'
 import { createHash } from 'node:crypto'
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
+import type { Firm, QueueRow } from '../app/shared/firm.ts'
 import type { SyncConfig, SyncPayload, TimesheetDue } from '../app/shared/desktopSync.ts'
 import type { Daylens } from './daylens.ts'
 import { member } from './member.ts'
@@ -23,7 +24,27 @@ export async function fakeServices(d: Daylens, offline = false, person = member)
     const factor = { strategy: 'email_code', email_address_id: 'idn_1' }
     const start = { id: 'sia_1', status: 'needs_first_factor', supported_first_factors: [factor] }
     const headers = { Authorization: 'Bearer fixture-client-token' }
-    const sync = { offline, reads: 0, failed: [] as SyncPayload[], accepted: [] as SyncPayload[], opened: [] as string[], timesheet: null as TimesheetDue | null }
+    const sync = { offline, reads: 0, failed: [] as SyncPayload[], accepted: [] as SyncPayload[], opened: [] as string[], timesheet: null as TimesheetDue | null,
+      // The firm's pages: none until a test gives them, as on a server from before them.
+      firm: null as { firm: Firm; answers: Partial<Record<string, unknown>> } | null, firmMs: 0, read: [] as string[], changes: [] as { change: string; body: unknown }[], refuse: null as string | null, closed: [] as string[] }
+    // The server's own part of each change, as far as the app shows it.
+    const apply = (change: string, body: any) => {
+      const { firm, answers } = sync.firm!
+      if (change === 'my-week') {
+        answers['my-week'] = { ...answers['my-week'] as object, version: body.version + 1, lines: body.lines, status: body.submit ? 'submitted' : 'draft' }
+        return answers['my-week']
+      }
+      const status = change === 'approve' ? 'approved' : change === 'send-back' ? 'rejected' : 'submitted'
+      const queue = answers.approvals as { people: QueueRow[] }
+      for (const { id, version } of body.sheets ?? [body.sheet]) {
+        const row = queue.people.find((p) => p.sheet?.id === id)!
+        row.status = status
+        row.sheet!.version = version + 1
+        answers['approval ' + id] = { ...answers['approval ' + id] as object, version: version + 1, status, note: body.comment ?? body.reason ?? null }
+      }
+      firm.waiting = queue.people.filter((p) => p.status === 'submitted').length
+      return {}
+    }
     shell.openExternal = async (url) => {
       sync.opened.push(url)
     }
@@ -35,6 +56,22 @@ export async function fakeServices(d: Daylens, offline = false, person = member)
       if (request.headers.get('origin') !== 'daylens://app') throw new Error('Unexpected origin')
       if (request.method === 'GET' && request.url === 'https://work.example.com/api/desktop/me' && auth === 'Bearer fixture-session-token') {
         return email === person.email ? Response.json(person) : Response.json({}, { status: 403 })
+      }
+      if (url.origin === 'https://work.example.com' && url.pathname.startsWith('/api/desktop/firm')) {
+        if (auth !== 'Bearer fixture-session-token' || request.headers.get('X-Daylens-Member') !== person.memberId) return Response.json({ error: 'denied' }, { status: 403 })
+        const page = url.pathname.slice('/api/desktop/firm/'.length)
+        if (request.method === 'GET') sync.read.push(page)
+        if (!sync.firm) return new Response('<!doctype html>', { status: 404 })
+        if (sync.firmMs) await new Promise((resolve) => setTimeout(resolve, sync.firmMs))
+        if (request.method === 'POST') {
+          if (sync.refuse) return Response.json({ error: 'refused', message: sync.refuse }, { status: 400 })
+          const body = await request.json()
+          sync.changes.push({ change: page, body })
+          return Response.json({ data: apply(page, body) })
+        }
+        if (sync.closed.includes(page)) return Response.json({ error: 'refused', message: 'You don’t have access to this page' }, { status: 403 })
+        const id = url.searchParams.get('id')
+        return Response.json(page ? { data: sync.firm.answers[id ? page + ' ' + id : page] } : sync.firm.firm)
       }
       if (request.url === 'https://work.example.com/api/desktop/sync') {
         if (email !== person.email || auth !== 'Bearer fixture-session-token' || request.headers.get('X-Daylens-Org') !== person.orgId ||

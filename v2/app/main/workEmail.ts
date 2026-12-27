@@ -3,15 +3,17 @@ import type { KeyStore } from '../../retrieval/apiKey.ts'
 import type { SyncConfig, SyncPayload, TimesheetDue } from '../shared/desktopSync.ts'
 import type { WorkUpdate } from './updates.ts'
 import { workRelease } from '../shared/workRelease.ts'
-import { workPages, workServer, type WorkMember, type WorkPage } from '../shared/onboarding.ts'
+import { workServer, type WorkMember } from '../shared/onboarding.ts'
 
 export type { WorkMember }
-type Reason = 'wrong' | 'expired' | 'network' | 'denied' | 'storage' | 'removed'
+// The last three answer the firm's pages: a change the server turned down, a page this person no longer has, and a server
+// from before the pages.
+type Reason = 'wrong' | 'expired' | 'network' | 'denied' | 'storage' | 'removed' | 'refused' | 'closed' | 'missing'
 
 export class WorkEmailError extends Error {
   readonly code: Reason
-  constructor(code: Reason) {
-    super(code)
+  constructor(code: Reason, message: string = code) {
+    super(message)
     this.code = code
   }
 }
@@ -27,7 +29,7 @@ interface SignIn {
 // `member`: who the server last said this is, without their email, so the app can open before it is asked again.
 type Session = { token: string; session: string; member?: WorkMember }
 type Options = { publishableKey: string; server: string; vault: KeyStore; fetch?: typeof fetch }
-type Call = { body?: string | URLSearchParams; headers?: Record<string, string>; signal?: AbortSignal; rotate?: (token: string) => void; removed?: boolean }
+type Call = { body?: string | URLSearchParams; headers?: Record<string, string>; signal?: AbortSignal; rotate?: (token: string) => void; removed?: boolean; firm?: boolean }
 
 function requireValid(ok: unknown): asserts ok {
   if (!ok) throw new WorkEmailError('denied')
@@ -53,11 +55,12 @@ export function createWorkEmail({ publishableKey, server, vault, fetch: request 
   const me = origin + '/api/desktop/me'
   const syncURL = origin + '/api/desktop/sync'
   const updateURL = origin + '/api/desktop/update?platform=' + process.platform
+  const firmURL = origin + '/api/desktop/firm'
   let pending: { id: string; token: string; email: string } | null = null
   let firstSync: { orgId: string; memberId: string; jwt: string; minted: number } | undefined
   let generation = 0
 
-  async function call<T>(url: string, token: string, { body, headers, signal, rotate, removed }: Call = {}): Promise<T> {
+  async function call<T>(url: string, token: string, { body, headers, signal, rotate, removed, firm }: Call = {}): Promise<T> {
     try {
       const timeout = AbortSignal.timeout(12_000)
       const response = await request(url, {
@@ -68,11 +71,13 @@ export function createWorkEmail({ publishableKey, server, vault, fetch: request 
       const next = response.headers.get('Authorization')?.replace(/^Bearer /i, '')
       if (next) rotate?.(next)
       if (response.status >= 500 || response.status === 429) throw new WorkEmailError('network')
-      const data = await response.json() as T & { error?: string; errors?: { code?: string }[] }
+      if (firm && response.status === 404) throw new WorkEmailError('missing')
+      const data = await response.json() as T & { error?: string; message?: string; errors?: { code?: string }[] }
       if (!response.ok) {
         if (url === syncURL && body && response.status === 400 && data?.error === 'invalid_attribution') return data
         // A saved session that Clerk still honours but the server no longer matches to an active member was removed by the firm.
         if (removed && response.status === 403) throw new WorkEmailError('removed')
+        if (firm && (response.status === 400 || data?.error === 'refused')) throw new WorkEmailError(response.status === 400 ? 'refused' : 'closed', data?.message)
         const reason = data?.errors?.[0]?.code
         if (reason === 'form_code_incorrect') throw new WorkEmailError('wrong')
         if (reason === 'verification_expired') throw new WorkEmailError('expired')
@@ -221,8 +226,28 @@ export function createWorkEmail({ publishableKey, server, vault, fetch: request 
       return { ...release, url: url.href }
     },
 
-    pageURL(role: WorkMember['role'], page: WorkPage) {
-      return workPages(role).includes(page) ? origin + '/' + page : null
+    /** Reads and changes the firm's pages as this person. The server checks their rights again on every call. */
+    firm(expected: WorkMember) {
+      const id = generation
+      const headers = { 'X-Daylens-Org': expected.orgId, 'X-Daylens-Member': expected.memberId }
+      let token: { jwt: Promise<string>; minted: number } | undefined
+      // Pages asked for together share one token.
+      function mint() {
+        const now = Date.now()
+        if (token && now >= token.minted && now - token.minted < 30_000) return token.jwt
+        const next = { minted: now, jwt: renew(id, expected).then((r) => r.jwt) }
+        next.jwt.catch(() => {
+          if (token === next) token = undefined
+        })
+        token = next
+        return next.jwt
+      }
+      return async (path: string, body?: object): Promise<unknown> => {
+        requireValid(id === generation)
+        const jwt = await mint()
+        requireValid(id === generation)
+        return call(firmURL + path, jwt, { firm: true, headers: body ? { ...headers, 'Content-Type': 'application/json' } : headers, body: body && JSON.stringify(body) })
+      }
     },
 
     sync(expected: WorkMember, refreshed?: (member: WorkMember) => void, owed?: (timesheet: TimesheetDue | null) => void) {
