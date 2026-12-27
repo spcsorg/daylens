@@ -123,4 +123,4 @@ export const answers: Partial<Record<string, FirmAnswers[keyof FirmAnswers]>> = 
 
 const pages = { admin: ['my-week', 'approvals', 'clients', 'people', 'reports', 'directory'], approver: ['my-week', 'approvals'], employee: ['my-week'] } satisfies Record<string, FirmPage[]>
 
-export const firmOf = (role: keyof typeof pages): Firm => ({ pages: pages[role], waiting: role === 'employee' ? 0 : 2, me: role === 'admin' ? {} : null, timeZone: role === 'employee' ? null : 'America/Phoenix' })
+export const firmOf = (role: keyof typeof pages): Firm => ({ pages: pages[role], waiting: role === 'employee' ? 0 : 2, chat: false, me: role === 'admin' ? {} : null, timeZone: role === 'employee' ? null : 'America/Phoenix' })

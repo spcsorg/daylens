@@ -26,8 +26,8 @@ function Item({ icon, label, current, badge = 0, ready = false, onClick }: { ico
   )
 }
 
-/** `account`: the signed-in person's button, whose menu holds Settings. `firm`: the firm's pages they have. */
-export function Sidebar({ screen, onScreen, paused, collapsed, account, firm = [], approvals = 0 }: { screen: Screen; onScreen: (s: Screen) => void; paused: boolean; collapsed: boolean; account?: ReactNode; firm?: FirmPage[]; approvals?: number }) {
+/** `account`: the signed-in person's button, whose menu holds Settings. `firm`: the firm's pages they have. `chat`: a firm can have it off. */
+export function Sidebar({ screen, onScreen, paused, collapsed, account, chat = true, firm = [], approvals = 0 }: { screen: Screen; onScreen: (s: Screen) => void; paused: boolean; collapsed: boolean; account?: ReactNode; chat?: boolean; firm?: FirmPage[]; approvals?: number }) {
   // Open, Chat says it on its own Agents icon.
   const waiting = useChatBadge()
   const ready = useAnswerReady() && screen !== 'chat'
@@ -36,7 +36,7 @@ export function Sidebar({ screen, onScreen, paused, collapsed, account, firm = [
     <nav className="sidebar">
       {place('today', 'today', 'Today')}
       {place('apps', 'apps', 'Apps')}
-      {place('chat', 'ask', 'Chat', screen === 'chat' ? 0 : waiting, ready)}
+      {chat && place('chat', 'ask', 'Chat', screen === 'chat' ? 0 : waiting, ready)}
       {firm.length > 0 && <div className="nav-sep" />}
       {(Object.keys(FIRM) as FirmScreen[]).filter((p) => firm.includes(p)).map((p) => (
         <Item key={p} icon={FIRM[p][0]} label={FIRM[p][1]} current={screen === p} badge={p === 'approvals' ? approvals : 0} onClick={() => onScreen(p)} />

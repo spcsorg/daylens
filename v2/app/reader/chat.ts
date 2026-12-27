@@ -1,14 +1,16 @@
-// Chat, in the reader: finds the person's Claude Code and Codex, asks what each offers and keeps the conversations.
+// Chat, in the reader: finds the person's Claude Code and Codex, asks what each offers and keeps the conversations. A
+// firm's Daylens uses the one the firm picked, or else its server answers.
 import { AssistantStore } from '../../retrieval/assistantStore.ts'
-import { CHAT_PROMPT, CHAT_TOOLS, Chats, type Outcome, type Turn } from '../../retrieval/chat.ts'
+import { Chats, type Outcome, type Turn } from '../../retrieval/chat.ts'
 import { ClaudeRun, claudeModels } from '../../retrieval/chatClaude.ts'
 import { SHIPPED, spanOf } from '../../retrieval/chatOpening.ts'
 import { sessionCommits } from '../../retrieval/commits.ts'
-import { CodexChat, codexModels } from '../../retrieval/chatCodex.ts'
+import { CodexChat, codexModels, codexOffer } from '../../retrieval/chatCodex.ts'
+import { askDaylens, type Post } from '../../retrieval/chatDaylens.ts'
 import { findCli } from '../../retrieval/cli.ts'
 import type { Reader } from '../../retrieval/reader.ts'
 import { subscription } from '../main/subscriptions.ts'
-import type { ChatCommit, ChatHarness, ChatQuery, ChatResults, Harness, Pick } from '../shared/chat.ts'
+import type { ChatCommit, ChatHarness, ChatQuery, ChatResults, Cli, Pick } from '../shared/chat.ts'
 import type { Query, ReaderEvent } from '../shared/types.ts'
 import { Reader as ScreenReader } from './queries.ts'
 import { Projects } from './work.ts'
@@ -22,6 +24,7 @@ export class ChatHost {
   private readonly store: AssistantStore
   private readonly chats: Chats
   private readonly off: () => boolean
+  private readonly firm: { post: Post; ai: Cli | null } | null
   private codex: Promise<CodexChat> | null = null
   private server: CodexChat | null = null
   private listing: AbortController | null = null
@@ -31,11 +34,12 @@ export class ChatHost {
   private closed = false
   private cooling: NodeJS.Timeout | undefined
 
-  constructor(reader: Reader, file: string, off: () => boolean, emit: (e: ReaderEvent) => void) {
+  constructor(reader: Reader, file: string, off: () => boolean, emit: (e: ReaderEvent) => void, firm: { post: Post; ai: Cli | null } | null = null) {
     this.store = AssistantStore.open(file)
     this.off = off
+    this.firm = firm
     this.reader = reader
-    this.chats = new Chats({ reader, store: this.store, off, emit, onSend: () => emit({ e: 'ai_send' }), run: { claude: (t) => this.claude(t), codex: (t) => this.askCodex(t) } })
+    this.chats = new Chats({ reader, store: this.store, off, emit, firm: !!firm, onSend: () => emit({ e: 'ai_send' }), run: { claude: (t) => this.claude(t), codex: (t) => this.askCodex(t), ...(firm && { daylens: (t: Turn) => askDaylens(firm.post, t) }) } })
   }
 
   close(): void {
@@ -57,14 +61,18 @@ export class ChatHost {
   async handle(q: ChatQuery): Promise<ChatResults[ChatQuery['q']]> {
     switch (q.q) {
       case 'chat_harnesses':
+        if (this.firm?.ai) return [await firmHarness(this.firm.ai)]
+        if (this.firm) return [{ id: 'daylens', state: 'ready', models: [{ id: 'daylens', name: 'Daylens', efforts: [], is_default: true }] }]
         return Promise.all((['claude', 'codex'] as const).map((id) => (this.off() ? { id, state: 'off' as const, models: [] } : harness(id))))
       case 'chats':
         return this.chats.list()
       case 'chat':
         return this.chats.read(q.chat_id)
       case 'chat_ask':
+        this.checkFirm(q.pick)
         return this.chats.ask(q.chat_id, q.question, q.pick)
       case 'chat_retry':
+        this.checkFirm(q.pick)
         return this.chats.retry(q.exchange_id, q.pick)
       case 'chat_stop':
         this.chats.stop(q.exchange_id)
@@ -87,6 +95,18 @@ export class ChatHost {
     }
   }
 
+  /** The firm picked another AI, or none. An answer being written goes on. */
+  follow(ai: Cli | null): void {
+    if (!this.firm) return
+    this.firm.ai = ai
+    this.cool()
+  }
+
+  /** A firm's people ask only the AI it picked. */
+  private checkFirm(pick: Pick): void {
+    if (this.firm && pick?.harness !== (this.firm.ai ?? 'daylens')) throw new TypeError('Your firm changed the AI for Chat. Ask again.')
+  }
+
   /** Every AI kept ready goes, once nothing has been asked for a while. */
   private cool(): void {
     this.claudeSpare?.stop()
@@ -107,9 +127,11 @@ export class ChatHost {
 
   private async warm(pick: Pick): Promise<void> {
     this.chats.checkPick(pick)
+    this.checkFirm(pick)
     if (this.off()) return this.cool()
     const { harness: id, model, effort } = pick
-    const setup = { system: CHAT_PROMPT, model, effort, tools: CHAT_TOOLS }
+    if (id === 'daylens') return
+    const setup = { ...this.chats.setup, model, effort }
     const command = await findCli(id)
     if (!command || this.closed) return
     this.rest()
@@ -193,9 +215,23 @@ export class ChatHost {
   }
 }
 
+/** The AI a firm picked, with whose account it is signed in to. */
+async function firmHarness(id: Cli): Promise<ChatHarness> {
+  const { status, email } = await subscription(id)
+  if (!status.signedIn) return { id, state: status.installed ? 'signed_out' : 'not_installed', models: [] }
+  try {
+    const command = (await findCli(id))!
+    const offer = id === 'claude' ? { models: await claudeModels(command), email, plan: status.plan } : await codexOffer(command)
+    const plan = offer.plan && `${offer.plan[0]!.toUpperCase()}${offer.plan.slice(1)} plan`
+    return { id, state: 'ready', models: offer.models, account: [offer.email, plan].filter(Boolean).join(' · ') || undefined }
+  } catch (err) {
+    return { id, state: isolation(err), models: [] }
+  }
+}
+
 const isolation = (err: unknown) => (err instanceof Error && err.message === 'Codex configuration not isolated' ? 'not_isolated' : 'failed')
 
-async function harness(id: Harness): Promise<ChatHarness> {
+async function harness(id: Cli): Promise<ChatHarness> {
   const { status } = await subscription(id)
   if (!status.installed) return { id, state: 'not_installed', models: [] }
   if (!status.signedIn) return { id, state: 'signed_out', models: [] }

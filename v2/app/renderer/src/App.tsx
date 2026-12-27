@@ -8,6 +8,7 @@ import { addDays, dateKey, weekStart } from './lib/format.ts'
 import { Apps, type AppsNav } from './screens/apps/Apps.tsx'
 import { AssistantRequests } from './screens/assistants/AssistantRequests.tsx'
 import { Chat } from './screens/chat/Chat.tsx'
+import { loadHarnesses } from './screens/chat/store.ts'
 import { Approvals } from './screens/firm/Approvals.tsx'
 import { Clients } from './screens/firm/Clients.tsx'
 import { MyTimesheet } from './screens/firm/MyTimesheet.tsx'
@@ -64,9 +65,15 @@ function Shell() {
   const signedOut = !!work && (!work.member || !shell.saw_firm)
   const [todayNav, setTodayNav] = useState<TodayNav>({ date: dateKey(new Date()), scope: 'day', openHour: null })
   const [firmNav, setFirmNav] = useState<Partial<Record<Screen, FirmNav>>>({})
-  const { pages, firm } = useFirmPages(signedOut ? undefined : work?.member?.memberId)
+  const { pages, chat: firmChat, ai: firmAi, firm } = useFirmPages(signedOut ? undefined : work?.member?.memberId)
+  // A firm's Daylens has Chat once the firm has picked an AI or its server can answer.
+  const chats = !work || !!firmAi || firmChat
+  // Search asks without opening Chat first.
+  useEffect(() => {
+    if (firmAi || firmChat) void loadHarnesses().catch(() => {})
+  }, [firmAi, firmChat])
   // A page the firm has taken away, or never gave, closes.
-  const gone = firm !== null && isFirmScreen(screen) && !pages.includes(screen)
+  const gone = (firm !== null && isFirmScreen(screen) && !pages.includes(screen)) || (screen === 'chat' && !chats)
   useEffect(() => {
     if (gone) setScreen('today')
   }, [gone])
@@ -198,12 +205,12 @@ function Shell() {
       <Topbar collapsed={railCollapsed} onToggle={() => collapseRail(!railCollapsed)} onSearch={() => setSearch(true)} slot={setNavSlot} />
       <TopbarSlot value={navSlot}>
         <div className="shell-body">
-          <Sidebar screen={screen} onScreen={go} paused={!!rec?.pause} collapsed={railCollapsed} firm={pages} approvals={firm?.waiting ?? 0} account={work?.member && <Account member={work.member} current={screen === 'settings'} onSettings={openSettings} />} />
+          <Sidebar screen={screen} onScreen={go} paused={!!rec?.pause} collapsed={railCollapsed} chat={chats} firm={pages} approvals={firm?.waiting ?? 0} account={work?.member && <Account member={work.member} current={screen === 'settings'} onSettings={openSettings} />} />
           <div className="sheet">
             <main className="main">
-              {screen === 'today' && <Today nav={todayNav} setNav={setTodayNav} shell={shell} rec={rec} onAsk={askInChat} onMark={onMark} />}
+              {screen === 'today' && <Today nav={todayNav} setNav={setTodayNav} shell={shell} rec={rec} onAsk={chats ? askInChat : undefined} onMark={onMark} />}
               {screen === 'apps' && <Apps nav={appsNav} setNav={setAppsNav} firstDay={rec?.first_day ?? null} onMark={onMark} />}
-              {screen === 'chat' && <Chat draft={askDraft} onMark={onMark} />}
+              {screen === 'chat' && chats && <Chat draft={askDraft} onMark={onMark} />}
               {screen === 'my-week' && <MyTimesheet week={firmAt('my-week').week} onWeek={(week) => setFirmAt('my-week')({ week, open: null })} />}
               {has('approvals') && <Approvals nav={firmAt('approvals')} setNav={setFirmAt('approvals')} admin={!!firm?.me} timeZone={timeZone} />}
               {has('clients') && <Clients nav={firmAt('clients')} setNav={setFirmAt('clients')} reports={pages.includes('reports')} onPerson={openIn('people', 'clients')} />}
@@ -214,7 +221,7 @@ function Shell() {
           </div>
         </div>
       </TopbarSlot>
-      {search && <SearchOverlay onClose={() => setSearch(false)} onOpenHour={openHour} onOpenDate={openDate} chat={{ show: () => setScreen('chat'), ask: askInChat }} />}
+      {search && <SearchOverlay onClose={() => setSearch(false)} onOpenHour={openHour} onOpenDate={openDate} chat={chats ? { show: () => setScreen('chat'), ask: askInChat } : undefined} />}
       <AssistantRequests />
       {!shell.bench && <ShareNotice shell={shell} />}
     </div>
