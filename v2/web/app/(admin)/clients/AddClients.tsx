@@ -58,7 +58,7 @@ export function AddClients({ data, onClose, onAdded }: { data: Catalog; onClose:
     firm: data.firm,
     you: data.you,
     teams: data.teams,
-    clients: data.clients.filter((c) => !c.archived).map((c) => ({ ...c, own: false, projects: c.projects.filter((p) => !p.archived) })),
+    clients: data.clients.filter((c) => !c.archived).map((c) => ({ ...c, own: false, teamIds: c.teamIds.filter((id) => data.teams.some((t) => t.id === id)), projects: c.projects.filter((p) => !p.archived) })),
     archived: data.clients.filter((c) => c.archived),
   }), [data]);
   return <Close value={onClose}><NewClients data={firm} Frame={InDialog} onDone={onAdded} /></Close>;

@@ -1,12 +1,17 @@
 -- An owner names their firm and its teams while setting it up, through the existing owner_update policy on orgs.
 GRANT UPDATE (name, short_name) ON orgs TO daylens_app;--> statement-breakpoint
--- Removing a team also removes who is in it, who sees it and which clients are under it, so only an empty one can go.
+-- Removing a team also removes who is in it, who sees it, which clients are under it and its place on projects. So only an empty one can go,
+-- and never the only one on an open project.
 CREATE FUNCTION app_team_in_use(team uuid) RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public
   AS $$
     SELECT EXISTS (SELECT 1 FROM team_members WHERE team_id = team)
       OR EXISTS (SELECT 1 FROM access_grants WHERE team_id = team)
       OR EXISTS (SELECT 1 FROM teams WHERE department_id = team)
       OR EXISTS (SELECT 1 FROM client_teams ct JOIN clients c ON c.id = ct.client_id WHERE ct.team_id = team AND c.archived_at IS NULL)
+      OR EXISTS (
+        SELECT 1 FROM assignments a JOIN projects p ON p.id = a.project_id JOIN clients c ON c.id = p.client_id
+        WHERE a.team_id = team AND p.archived_at IS NULL AND c.archived_at IS NULL
+          AND NOT EXISTS (SELECT 1 FROM assignments o WHERE o.project_id = a.project_id AND o.team_id IS DISTINCT FROM team))
   $$;--> statement-breakpoint
 GRANT UPDATE (name), DELETE ON teams TO daylens_app;--> statement-breakpoint
 CREATE POLICY owner_update ON teams FOR UPDATE TO daylens_app

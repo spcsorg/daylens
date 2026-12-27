@@ -1,6 +1,6 @@
 {
-  "id": "c7294f0b-50e7-492d-987a-195d649321c3",
-  "prevId": "d75e5b6f-36ca-495d-9737-a14763cab3fa",
+  "id": "5a0c1b0e-f776-4d84-96fc-0a622bf1e74b",
+  "prevId": "69fec99a-34a0-4984-ae1a-80b645832cce",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -874,90 +874,6 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.client_teams": {
-      "name": "client_teams",
-      "schema": "",
-      "columns": {
-        "org_id": {
-          "name": "org_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "client_id": {
-          "name": "client_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "team_id": {
-          "name": "team_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "client_teams_org_id_orgs_id_fk": {
-          "name": "client_teams_org_id_orgs_id_fk",
-          "tableFrom": "client_teams",
-          "columnsFrom": [
-            "org_id"
-          ],
-          "tableTo": "orgs",
-          "columnsTo": [
-            "id"
-          ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
-        },
-        "client_teams_org_id_client_id_clients_org_id_id_fk": {
-          "name": "client_teams_org_id_client_id_clients_org_id_id_fk",
-          "tableFrom": "client_teams",
-          "columnsFrom": [
-            "org_id",
-            "client_id"
-          ],
-          "tableTo": "clients",
-          "columnsTo": [
-            "org_id",
-            "id"
-          ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
-        },
-        "client_teams_org_id_team_id_teams_org_id_id_fk": {
-          "name": "client_teams_org_id_team_id_teams_org_id_id_fk",
-          "tableFrom": "client_teams",
-          "columnsFrom": [
-            "org_id",
-            "team_id"
-          ],
-          "tableTo": "teams",
-          "columnsTo": [
-            "org_id",
-            "id"
-          ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
-        }
-      },
-      "compositePrimaryKeys": {
-        "client_teams_org_id_client_id_team_id_pk": {
-          "name": "client_teams_org_id_client_id_team_id_pk",
-          "columns": [
-            "org_id",
-            "client_id",
-            "team_id"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
     "public.clients": {
       "name": "clients",
       "schema": "",
@@ -1011,13 +927,6 @@
           "type": "boolean",
           "primaryKey": false,
           "notNull": true
-        },
-        "private": {
-          "name": "private",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
         },
         "archived_at": {
           "name": "archived_at",
@@ -1362,6 +1271,19 @@
           "type": "date",
           "primaryKey": false,
           "notNull": true
+        },
+        "odoo_id": {
+          "name": "odoo_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "odoo_unsure": {
+          "name": "odoo_unsure",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         }
       },
       "indexes": {
@@ -1437,7 +1359,16 @@
         }
       },
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
+      "uniqueConstraints": {
+        "leave_orgId_odooId_unique": {
+          "name": "leave_orgId_odooId_unique",
+          "columns": [
+            "org_id",
+            "odoo_id"
+          ],
+          "nullsNotDistinct": false
+        }
+      },
       "policies": {},
       "checkConstraints": {
         "leave_dates_in_order": {
@@ -1684,6 +1615,32 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true
+        },
+        "leave_sync": {
+          "name": "leave_sync",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "leave_synced_at": {
+          "name": "leave_synced_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "leave_problem": {
+          "name": "leave_problem",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "leave_skipped": {
+          "name": "leave_skipped",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'[]'::jsonb"
         }
       },
       "indexes": {},
@@ -1833,13 +1790,6 @@
           "type": "jsonb",
           "primaryKey": false,
           "notNull": true
-        },
-        "setup": {
-          "name": "setup",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'{\"done\":[]}'::jsonb"
         }
       },
       "indexes": {},

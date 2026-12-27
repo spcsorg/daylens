@@ -16,7 +16,7 @@ export function started(t: Tables, session: Session, hours: boolean) {
   const on = new Set(t.devices.map((d) => d.memberId));
   const teams = t.teams.filter((x) => x.orgId === org.id && !x.leadId);
   const teamOf = (id: string) => teams.find((x) => t.teamMembers.some((r) => r.memberId === id && r.teamId === x.id));
-  const owner = member.role === "owner" ? member : t.members.find((m) => m.orgId === org.id && m.role === "owner" && m.status === "active");
+  const owner = member.role === "owner" && !member.support ? member : t.members.find((m) => m.orgId === org.id && m.role === "owner" && m.status === "active");
   const groups = new Map<string, { key: string; you: boolean; lead: string; team: string | null; people: string[] }>();
   for (const p of people.filter((m) => !on.has(m.id))) {
     const team = teamOf(p.id);

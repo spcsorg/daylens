@@ -208,22 +208,50 @@
     {
       "idx": 29,
       "version": "7",
-      "when": 1798361324423,
-      "tag": "0029_client_teams",
+      "when": 1798363013264,
+      "tag": "0029_odoo_leave",
       "breakpoints": true
     },
     {
       "idx": 30,
       "version": "7",
-      "when": 1798361325423,
-      "tag": "0030_setup",
+      "when": 1798363013542,
+      "tag": "0030_odoo_leave_policies",
       "breakpoints": true
     },
     {
       "idx": 31,
       "version": "7",
-      "when": 1798361326423,
-      "tag": "0031_your_firm",
+      "when": 1798363027113,
+      "tag": "0031_firm_visits",
+      "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1798363027430,
+      "tag": "0032_firm_visit_rules",
+      "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1798363027431,
+      "tag": "0033_client_teams",
+      "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1798363027432,
+      "tag": "0034_setup",
+      "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1798363027433,
+      "tag": "0035_your_firm",
       "breakpoints": true
     }
   ]

@@ -1,13 +1,13 @@
 import { and, eq, sql } from "drizzle-orm";
 import { appDb, asAdmin, type Db, type Tx } from "../db/client";
 import * as s from "../db/schema";
-import { loadOrg } from "../db/store";
+import { loadAssignments, loadOrg } from "../db/store";
 import { same, teamInUse } from "../domain/lists";
 import { SETUP_STEPS, type AccessLevel, type Client, type SetupStep, type Tables } from "../domain/model";
 import { roleOf, type GivenRole } from "../domain/roles";
 import { dashboardAccess, type Access, type Session } from "./access";
 import { localDate } from "../domain/time";
-import { addClient, addProject as insertProject, asEditor, asWriter, audit, changeClient, createProject, validDate, ValidationError } from "./catalog";
+import { addClient, addProject as insertProject, asEditor, asWriter, audit, changeClient, createProject, putTeamsOn, validDate, ValidationError } from "./catalog";
 import { inviteMember } from "./invite";
 import { requireOwner, setAccess, updateMember, updatePolicy, type Policy } from "./settings";
 
@@ -19,15 +19,20 @@ export const DEFAULT_PROJECT = "Client work";
 /** The firm's own work, such as training and admin: a client that isn't billable and is under no team. */
 const isOwnWork = (t: Tables, c: Client) => !c.billable && !t.clientTeams.some((x) => x.clientId === c.id);
 
-/** Who is in a team or sees it, and the clients under it: what would go with it if it were removed. */
+/** Who is in a team or sees it, and the clients under it or that only it is on: what would lose something if it were removed. Needs loadAssignments. */
 function teamUse(t: Tables, id: string) {
   const people = [
     ...t.teamMembers.flatMap((x) => (x.teamId === id ? [x.memberId] : [])),
     ...t.accessGrants.flatMap((x) => (x.teamId === id ? [x.memberId] : [])),
     ...t.teams.flatMap((x) => (x.departmentId === id && x.leadId ? [x.leadId] : [])),
   ];
-  const clients = t.clientTeams.filter((x) => x.teamId === id && t.clients.some((c) => c.id === x.clientId && !c.archivedAt));
-  return { people: new Set(people).size, clients: clients.length };
+  const on = new Set(t.assignments.flatMap((a) => (a.teamId === id ? [a.projectId] : [])));
+  for (const a of t.assignments) if (a.teamId !== id) on.delete(a.projectId);
+  const clients = new Set([
+    ...t.clientTeams.flatMap((x) => (x.teamId === id ? [x.clientId] : [])),
+    ...t.projects.flatMap((p) => (on.has(p.id) && !p.archivedAt ? [p.clientId] : [])),
+  ]);
+  return { people: new Set(people).size, clients: t.clients.filter((c) => clients.has(c.id) && !c.archivedAt).length };
 }
 
 export function setup(t: Tables, session: Session) {
@@ -69,8 +74,8 @@ export function setup(t: Tables, session: Session) {
         projects: projects.map(({ id, name }) => ({ id, name })),
       };
     }).sort(byName),
-    /** Removed clients keep their codes, and one that comes back on a list takes its own again. */
-    archived: t.clients.filter((c) => c.orgId === org.id && c.archivedAt).map(({ name, code }) => ({ name, code })),
+    /** Removed clients keep their codes, and one that comes back on a list comes back as it was. */
+    archived: t.clients.filter((c) => c.orgId === org.id && c.archivedAt).map((c) => ({ name: c.name, code: c.code, private: !!c.private, billable: c.billable })),
     domains: org.domains.map((d) => d.trim().toLowerCase()),
     emails: t.members.filter((m) => m.orgId === org.id).map((m) => m.email.trim().toLowerCase()),
     people: active.filter((m) => m.id !== member.id).map((m) => ({
@@ -116,7 +121,11 @@ export type SetupClient = Setup["clients"][number];
 export type SetupPerson = Setup["people"][number];
 
 export function getSetup(session: Session, db: Db = appDb()) {
-  return asAdmin(db, session.memberId, async (tx) => setup(await loadOrg(tx, session.memberId), session));
+  return asAdmin(db, session.memberId, async (tx) => {
+    const t = await loadOrg(tx, session.memberId);
+    if (t.orgs[0]) await loadAssignments(tx, t, t.orgs[0].id);
+    return setup(t, session);
+  });
 }
 
 /** A code from these words that nothing in taken uses yet, and adds it there. */
@@ -149,6 +158,7 @@ export function addClients(session: Session, rows: NewClient[], db: Db = appDb()
   return asEditor(session, db, async (tx, t, access) => {
     const orgId = access.org.id;
     const taken = codes(t.projects);
+    await loadAssignments(tx, t, orgId);
     for (const { projects, ...fields } of rows) {
       const { name, billable } = fields;
       let client = t.clients.find((c) => same(c.name, name.trim()));
@@ -156,14 +166,20 @@ export function addClients(session: Session, rows: NewClient[], db: Db = appDb()
       else if (client.archivedAt) {
         await tx.update(s.clients).set({ archivedAt: null }).where(and(eq(s.clients.id, client.id), eq(s.clients.orgId, orgId)));
         await audit(tx, access, "client.restored", `client:${client.id}`);
+        const { id } = client;
         client.archivedAt = undefined;
-        await changeClient(tx, t, access, client.id, fields);
+        await changeClient(tx, t, access, id, fields);
+        client.private = fields.private;
+        t.clientTeams = t.clientTeams.filter((x) => x.clientId !== id);
       } else {
         const { id } = client;
         const now = t.clientTeams.flatMap((x) => (x.clientId === id ? [x.teamId] : []));
         if (fields.teamIds.some((x) => !now.includes(x))) await changeClient(tx, t, access, id, { teamIds: [...new Set([...now, ...fields.teamIds])] });
       }
       const { id: clientId, code } = client;
+      const before = new Set(t.clientTeams.flatMap((x) => (x.clientId === clientId ? [x.teamId] : [])));
+      const joining = fields.teamIds.filter((x) => !before.has(x));
+      t.clientTeams.push(...joining.map((teamId) => ({ orgId, clientId, teamId })));
       const open = t.projects.some((p) => p.clientId === clientId && !p.archivedAt);
       for (const title of projects.length || open ? projects : [DEFAULT_PROJECT]) {
         const had = t.projects.find((p) => p.clientId === clientId && same(p.name, title.trim()));
@@ -174,6 +190,7 @@ export function addClients(session: Session, rows: NewClient[], db: Db = appDb()
           had.archivedAt = undefined;
         }
       }
+      await putTeamsOn(tx, t, access, client, joining);
     }
   }, "clients");
 }
@@ -242,7 +259,7 @@ export async function addPerson(session: Session, input: { name: string; email: 
   return id;
 }
 
-/** Nobody can fill in a week for a client without a project, and the firm's own hours need somewhere to go. */
+/** Nobody can see or fill in a client until it has a project with them on it, and the firm's own hours need somewhere to go. */
 async function fillGaps(tx: Tx, t: Tables, access: Access) {
   const { org } = access;
   const orgId = org.id;
@@ -250,11 +267,14 @@ async function fillGaps(tx: Tx, t: Tables, access: Access) {
   const project = async (clientId: string, name: string, code: string, billable: boolean) => {
     const [{ id }] = (await tx.insert(s.projects).values({ orgId, clientId, name, code: freeCode(code, taken), billable, keywords: [] }).returning({ id: s.projects.id })) as [{ id: string }];
     await audit(tx, access, "project.created", `project:${id}`);
+    t.projects.push({ id, orgId, clientId, name, code, billable, keywords: [] });
     return id;
   };
+  await loadAssignments(tx, t, orgId);
   for (const c of t.clients) {
-    if (c.archivedAt || t.projects.some((p) => p.clientId === c.id && !p.archivedAt)) continue;
-    await project(c.id, DEFAULT_PROJECT, `${c.code} work`, c.billable);
+    if (c.archivedAt) continue;
+    if (!t.projects.some((p) => p.clientId === c.id && !p.archivedAt)) await project(c.id, DEFAULT_PROJECT, `${c.code} work`, c.billable);
+    await putTeamsOn(tx, t, access, c);
   }
   if (t.clients.some((c) => isOwnWork(t, c))) return;
   const name = `${org.shortName}’s own work`;
@@ -303,6 +323,7 @@ export async function saveFirm(session: Session, { name, shortName, teams, ...po
 
     const ordinary = (id: string) => t.teams.find((x) => x.id === id && !x.leadId);
     const names = new Map(t.teams.map((x) => [x.id, x.name]));
+    if (teams.removed.length) await loadAssignments(tx, t, org.id);
     for (const id of teams.removed) {
       const team = ordinary(id);
       if (!team) continue;
@@ -312,6 +333,7 @@ export async function saveFirm(session: Session, { name, shortName, teams, ...po
       if (!rowCount) throw new ValidationError({ teams: `${team.name} is in use. Reload the page and try again.` });
       await audit(tx, access, "team.removed", `team:${id}`, team.name);
       names.delete(id);
+      t.assignments = t.assignments.filter((a) => a.teamId !== id);
     }
     const renamed = Object.entries(teams.renamed).flatMap(([id, to]) => (names.has(id) && ordinary(id) && names.get(id) !== to.trim() ? [{ id, to: to.trim() }] : []));
     for (const { id } of renamed) names.delete(id);

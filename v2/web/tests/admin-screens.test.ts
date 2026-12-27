@@ -190,7 +190,7 @@ describe("the Client summary", () => {
 describe("Clients", () => {
   const buttons = (html: string, name: string) => [...html.matchAll(/<button[^>]*>(.*?)<\/button>/g)].filter((m) => text(m[1]!).trim() === name).length;
   const teams = [{ id: "a", name: "Audit" }, { id: "t", name: "Tax" }];
-  const list = (clients: unknown[], more = {}) => render(ClientsScreen, { data: { firm: "Kestrel", you: "Paul Mwangi", canEdit: true, showsHours: true, clients, teams, assignable: { teams: [], members: [] }, ...more } });
+  const list = (clients: unknown[], more = {}) => render(ClientsScreen, { data: { firm: "Kestrel", you: "Paul Mwangi", canEdit: true, showsHours: true, clients, teams, teamLists: teams, assignable: { teams: [], members: [] }, ...more } });
   const client = { id: "c1", name: "Lakeside Breweries", code: "LKB", billable: true, private: false, aliases: [], domains: [], emailDomains: [], archived: false, seconds: 0, teamIds: ["a"], projects: [] as unknown[] };
   const project = { id: "p1", clientId: "c1", name: "Year-end audit", code: "LKB-24", billable: true, keywords: ["stock count"], archived: false, seconds: 74 * H, people: 6, assignments: [] as unknown[] };
   const on = (who: string, name: string, more = {}) => ({ id: who, who, name, team: false, known: true, past: false, startsAt: null, endsAt: null, editable: true, ...more });
@@ -227,7 +227,7 @@ describe("Clients", () => {
   });
 
   it("shows how Daylens spots a project when it's opened", () => {
-    const html = text(render(ClientsScreen, { data: { firm: "Kestrel", you: "Paul Mwangi", canEdit: true, showsHours: true, clients: [{ ...client, projects: [project] }], teams, assignable: { teams: [], members: [] } }, selected: "p1" }));
+    const html = text(render(ClientsScreen, { data: { firm: "Kestrel", you: "Paul Mwangi", canEdit: true, showsHours: true, clients: [{ ...client, projects: [project] }], teams, teamLists: teams, assignable: { teams: [], members: [] } }, selected: "p1" }));
     expect(html).toContain("How Daylens spots it");
     expect(html).toContain("Lakeside Breweries · LKB-24");
   });

@@ -33,10 +33,11 @@ export function ClientsList({ Frame = SetupStep, teams, clients, own, title, lin
   const tone = clientTones(clients);
   const needle = q.trim().toLowerCase();
   const shown = clients.filter((c) => !needle || [c.name, c.code, ...c.projects.map((p) => p.name)].some((x) => x.toLowerCase().includes(needle)));
-  const wrong = clients.filter((c) => problems[c.id]);
+  const teamUnknown = clients.filter((c) => problems[c.id]?.field === "team");
+  const wrong = clients.filter((c) => problems[c.id] && !teamUnknown.includes(c));
   const right = shown.filter((c) => !problems[c.id]);
-  const ready = clients.length - wrong.length;
-  const teamless = right.filter((c) => !c.teamIds.length);
+  const ready = clients.length - wrong.length - teamUnknown.length;
+  const teamless = [...teamUnknown, ...right.filter((c) => !c.teamIds.length)];
   const bare = clients.filter((c) => !c.projects.length && !c.here && !problems[c.id]).length;
 
   const drop = (teamId: string) => {
@@ -125,7 +126,7 @@ export function ClientsList({ Frame = SetupStep, teams, clients, own, title, lin
       card={
         <>
           <span className="setup-count">{ready}</span>
-          <span>{ready === 1 ? "client" : "clients"}{wrong.length > 0 && " ready"}</span>
+          <span>{ready === 1 ? "client" : "clients"}{ready < clients.length && " ready"}</span>
           <div className="setup-dots">{clients.map((c) => <span key={c.id} className="tone-dot" data-tone={problems[c.id] ? undefined : tone(c.id)} />)}</div>
         </>
       }
@@ -140,7 +141,7 @@ export function ClientsList({ Frame = SetupStep, teams, clients, own, title, lin
                   {nameAndCode(c)}
                   <td>
                     <div className="setup-choices">
-                      {teams.map((t) => <button key={t.id} type="button" className="btn secondary small" aria-label={`${t.name}, for ${c.name}`} onClick={() => edits.change(c, { teamIds: [t.id] })}>{t.name}</button>)}
+                      {teams.map((t) => <button key={t.id} type="button" className="btn secondary small" aria-label={`${t.name}, for ${c.name}`} onClick={() => edits.change(c, { teamIds: [...new Set([...c.teamIds, t.id])] })}>{t.name}</button>)}
                     </div>
                   </td>
                   {cross(c)}
@@ -181,7 +182,7 @@ export function ClientsList({ Frame = SetupStep, teams, clients, own, title, lin
           }) : <tbody>{right.map((c) => row(c, ""))}</tbody>}
         </table>
       )}
-      {needle && !shown.length && !wrong.length && (
+      {needle && !shown.length && ready === clients.length && (
         <div className="empty">
           <p className="lede">Nothing matches “{q}”.</p>
           <button type="button" className="btn secondary small" onClick={() => setQ("")}>Clear search</button>

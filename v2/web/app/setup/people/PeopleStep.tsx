@@ -1,8 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import type { Setup, SetupPerson } from "@/lib/data/setup";
-import { leadsFor, peopleFrom, peopleProblems, type Sheet } from "@/lib/domain/lists";
+import type { Setup } from "@/lib/data/setup";
+import { type DraftPerson, leadsFor, peopleFrom, peopleProblems, type Sheet } from "@/lib/domain/lists";
 import { newPeople, personApprover, personRole, personTeam } from "../actions";
 import { AddList, typedLists, UNREAD } from "../AddList";
 import { SetupStep } from "../SetupFrame";
@@ -18,7 +18,7 @@ const AT_ONCE = 5;
 /** Nobody listed yet: the ways to add them. Then the list to check, and after that the firm's people, saved as they're edited. */
 export function PeopleStep({ data }: { data: Setup }) {
   const key = `${data.firm} ${data.you} people`;
-  const [drafts, setDrafts] = useKept<SetupPerson[]>(key, []);
+  const [drafts, setDrafts] = useKept<DraftPerson[]>(key, []);
   const [adding, setAdding] = useState(false);
   const [here, setHere] = useState(0);
   const has = data.people.length > 0;
@@ -42,7 +42,7 @@ export function PeopleStep({ data }: { data: Setup }) {
   return <SavedPeople data={data} onAddMore={addMore} />;
 }
 
-function AddPeople({ data, drafts, onBack, onRead }: { data: Setup; drafts: SetupPerson[]; onBack?: () => void; onRead: (rows: SetupPerson[], here: number) => void }) {
+function AddPeople({ data, drafts, onBack, onRead }: { data: Setup; drafts: DraftPerson[]; onBack?: () => void; onRead: (rows: DraftPerson[], here: number) => void }) {
   const [texts, setTexts] = useKept<Record<string, string>>(`${data.firm} ${data.you} typed people`, {});
   const typed = peopleFrom(typedLists(BOX, texts), data, drafts);
 
@@ -79,7 +79,7 @@ function AddPeople({ data, drafts, onBack, onRead }: { data: Setup; drafts: Setu
 }
 
 /** Nobody here is added until Continue. */
-function CheckPeople({ data, drafts, here, onEdit, onAddMore, onAdded }: { data: Setup; drafts: SetupPerson[]; here: number; onEdit: (edit: (rows: SetupPerson[]) => SetupPerson[]) => void; onAddMore: () => void; onAdded: () => void }) {
+function CheckPeople({ data, drafts, here, onEdit, onAddMore, onAdded }: { data: Setup; drafts: DraftPerson[]; here: number; onEdit: (edit: (rows: DraftPerson[]) => DraftPerson[]) => void; onAddMore: () => void; onAdded: () => void }) {
   // The firm as it was when the list was opened, so rows don't turn into "already here" while they're being added.
   const [firm] = useState(data);
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -90,12 +90,12 @@ function CheckPeople({ data, drafts, here, onEdit, onAddMore, onAdded }: { data:
   const wrong = drafts.length - ready.length;
   const teams = new Set(drafts.map((p) => p.teamId).filter(Boolean)).size;
 
-  const edit = (id: string, change: (p: SetupPerson) => Partial<SetupPerson>) => {
+  const edit = (id: string, change: (p: DraftPerson) => Partial<DraftPerson>) => {
     setErrors((now) => ({ ...now, [id]: "" }));
     onEdit((rows) => rows.map((p) => (p.id === id ? { ...p, ...change(p) } : p)));
   };
   const edits: PeopleEdits = {
-    team: (p, teamId) => edit(p.id, (now) => ({ teamId, leads: leadsFor(now.role, teamId) })),
+    team: (p, teamId) => edit(p.id, (now) => ({ teamId, leads: leadsFor(now.role, teamId), unknownTeam: undefined })),
     role: (p, role) => edit(p.id, (now) => ({ role, leads: leadsFor(role, now.teamId) })),
     approver: (p, approverId) => edit(p.id, () => ({ approverId })),
     words: async (p, { name, email }) => {

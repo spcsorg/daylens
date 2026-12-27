@@ -10,10 +10,15 @@ import SetupPage from "@/app/setup/page";
 import { Ready } from "@/app/setup/ready/Ready";
 import { defaultApprover } from "@/app/setup/people/PeopleList";
 import { PeopleStep } from "@/app/setup/people/PeopleStep";
-import { addClients, addPerson, addProject, createClient, finishStep, getMe, getSetup, saveFirm, setAccess, setClientBillable, setPersonRole, setPersonTeam, setWhoSees, setClientArchived, updateMember, ValidationError } from "@/lib/data";
+import { addClients, addPerson, addProject, createClient, finishStep, getMe, getSetup, putOnClient, saveFirm, setAccess, setClientBillable, setPersonRole, setPersonTeam, setWhoSees, setClientArchived, updateClient, updateMember, ValidationError } from "@/lib/data";
+import { getMyWeek } from "@/lib/data/my-week";
 import { markSetUp } from "@/lib/data/setup";
 import { AccessError } from "@/lib/data/access";
 import { appDb, asAdmin } from "@/lib/db/client";
+import { me } from "@/lib/data/queries";
+import { loadOrg } from "@/lib/db/store";
+import { desktopSync } from "@/lib/desktop-sync";
+import { clientsFrom } from "@/lib/domain/lists";
 import { seededDatabase } from "./db";
 
 const signedIn = vi.hoisted(() => ({ memberId: "" }));
@@ -49,6 +54,9 @@ it("sends an owner to setup until they've opened it, and nobody else", async () 
   expect((await getMe(as(owner), env.db)).settingUp).toBe(false);
   await env.pool.query("update orgs set setup = default");
   expect((await getMe(as(owner), env.db)).settingUp).toBe(true);
+  const t = await asAdmin(env.db, id(owner), (tx) => loadOrg(tx, id(owner)));
+  t.support = [{ ...t.members.find((m) => m.id === id(owner))!, id: "support", support: true }];
+  expect(me(t, { memberId: "support" }).settingUp).toBe(false);
   const overview = () => OverviewPage({ searchParams: Promise.resolve({}) });
   await expect(overview()).rejects.toThrow("to /setup");
   await expect(SetupPage()).rejects.toThrow("to /how-it-works");
@@ -88,6 +96,27 @@ it("gives a client without a project one, and the firm's own work a place, once"
   expect(rows.map((r) => r.team_id).sort()).toEqual(after.teams.map((t) => t.id).sort());
 });
 
+it("puts teams on clients loaded without anyone, so staff get them on their computer and in My week", async () => {
+  const loaded = (name: string, code: string, extra = {}) => createClient(as(owner), { ...newClient, name, code, ...extra }, env.db);
+  const [open, taxOnly, hidden] = [await loaded("Oakmere Hotels", "OAK"), await loaded("Birchway Motors", "BIR", { teamIds: [team("Tax")] }), await loaded("Sorrel Insurance", "SOR", { private: true })];
+  await finishStep(as(owner), "clients", env.db);
+  const teamsOn = async (client: string) => (await env.pool.query("select a.team_id from assignments a join projects p on p.id = a.project_id where p.client_id = $1", [client])).rows.map((r) => r.team_id).sort();
+  expect(await teamsOn(open)).toEqual((await read()).teams.map((x) => x.id).sort());
+  expect(await teamsOn(taxOnly)).toEqual([team("Tax")]);
+  expect(await teamsOn(hidden)).toEqual([]);
+
+  const { rows: [adviser] } = await env.pool.query("select m.id, m.org_id from members m join team_members tm on tm.member_id = m.id where m.role = 'employee' and m.status = 'active' group by m.id having array_agg(tm.team_id) = array[$1::uuid] order by m.id limit 1", [team("Advisory")]);
+  const mine = (clients: string[]) => clients.filter((c) => [open, taxOnly, hidden].includes(c));
+  expect(mine((await getMyWeek({ memberId: adviser.id }, undefined, env.db)).projects.map((x) => x.clientId))).toEqual([open]);
+  expect(mine((await desktopSync({ orgId: adviser.org_id, memberId: adviser.id }) as { projects: { clientId: string }[] }).projects.map((x) => x.clientId))).toEqual([open]);
+
+  const row = { name: "Birchway Motors", code: "BIR", billable: true, private: false, teamIds: [team("Audit")], projects: [] };
+  await addClients(as(owner), [row], env.db);
+  expect(await teamsOn(taxOnly)).toEqual([team("Tax"), team("Audit")].sort());
+  await finishStep(as(owner), "clients", env.db);
+  expect(await teamsOn(taxOnly)).toHaveLength(2);
+});
+
 it("makes codes that are free, and moves billing with the client's projects", async () => {
   const client = await createClient(as(owner), { ...newClient, name: "Tamsin Foods", code: "TAM" }, env.db);
   await addProject(as(owner), client, "Tax return 2026", env.db);
@@ -115,9 +144,21 @@ it("adds a checked list all at once or not at all, and only what's missing the s
   expect(now.projects.map((p) => p.name)).toEqual(["Sale advice", "Tax return"]);
 
   await setClientArchived(as(owner), now.id, true, env.db);
-  expect((await read()).archived).toContainEqual({ name: "Heron Holdings", code: "HER" });
+  expect((await read()).archived).toContainEqual({ name: "Heron Holdings", code: "HER", private: true, billable: true });
   await addClients(as(owner), [{ ...row, private: false }], env.db);
   expect(await heron()).toMatchObject({ id: now.id, private: false, teamIds: [tax] });
+
+  // Back on a list by name alone, a private client is still private, and nobody new is put on it.
+  await updateClient(as(owner), now.id, { private: true }, env.db);
+  await setClientArchived(as(owner), now.id, true, env.db);
+  const people = async () => (await env.pool.query("select a.id from assignments a join projects p on p.id = a.project_id where p.client_id = $1", [now.id])).rows.length;
+  const had = await people();
+  const { rows: [again] } = clientsFrom([{ teamId: null, rows: [["Heron Holdings"]] }], await read());
+  expect(again).toMatchObject({ code: "HER", private: true });
+  await addClients(as(owner), [{ ...again!, projects: [] }], env.db);
+  expect(await heron()).toMatchObject({ id: now.id, private: true });
+  expect(await people()).toBe(had);
+
   await addClients(as("Diane Ingabire"), [{ ...row, name: "Quayside Clinic", code: "QUA", projects: [] }], env.db);
   expect((await read()).clients.find((c) => c.name === "Quayside Clinic")!.projects.map((p) => p.name)).toEqual(["Client work"]);
 });
@@ -225,6 +266,22 @@ it("keeps a team with people in it, whatever asks the database to remove it", as
   expect(await drop(owner)).toBe(1);
 });
 
+it("keeps the only team on an open project, and lets it go once another is on it", async () => {
+  const teams = (removed: string[], added: string[] = []) => saveFirm(as(owner), { teams: { renamed: {}, removed, added } }, env.db);
+  await teams([], ["Valuations"]);
+  const valuations = (await read()).teams.find((x) => x.name === "Valuations")!.id;
+  const client = await createClient(as(owner), { ...newClient, name: "Stonecrop Mills", code: "STO" }, env.db);
+  await addProject(as(owner), client, "Share valuation", env.db);
+  await putOnClient(as(owner), client, { teamId: valuations }, env.db);
+  expect((await read()).teams.find((x) => x.id === valuations)).toMatchObject({ people: 0, clients: 1 });
+  await expect(teams([valuations])).rejects.toThrow("Valuations still has 1 client.");
+  const raw = () => asAdmin(env.db, id(owner), async (tx) => (await tx.execute(sql`delete from teams where id = ${valuations}`)).rowCount);
+  expect(await raw()).toBe(0);
+  await putOnClient(as(owner), client, { teamId: team("Audit") }, env.db);
+  await teams([valuations]);
+  expect((await read()).teams.map((x) => x.id)).not.toContain(valuations);
+});
+
 it("changes only what someone sees, and says who can see a person", async () => {
   const hana = id(staff);
   const [audit, tax] = [team("Audit"), team("Tax")];
@@ -262,4 +319,8 @@ it("thanks the owner with what the firm really has", async () => {
   const clients = data.clients.filter((c) => !c.own);
   expect(screen).toContain(`Thank you, ${data.you.split(" ")[0]}. ${data.firm} has ${clients.length} clients, ${clients.flatMap((c) => c.projects).length} projects and ${data.people.length + 1} people.`);
   for (const t of data.teams) expect(screen).toContain(t.name);
+
+  const loaded = clients.map((c, i) => ({ ...c, teamIds: [], private: i > 0 }));
+  const folders = text(Ready, { data: { ...data, clients: loaded } });
+  for (const t of data.teams) expect(folders).toContain(`${t.name} 1 client `);
 });

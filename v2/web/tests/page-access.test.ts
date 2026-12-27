@@ -1,5 +1,6 @@
 import { isValidElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import CheckPage from "@/app/(admin)/clients/check/page";
 import ClientsPage from "@/app/(admin)/clients/page";
@@ -7,15 +8,22 @@ import IntelligencePage from "@/app/(admin)/intelligence/page";
 import AdminLayout from "@/app/(admin)/layout";
 import OverviewPage from "@/app/(admin)/overview/page";
 import ReportsPage from "@/app/(admin)/reports/page";
+import SettingsPage from "@/app/(admin)/settings/page";
 import MyWeekLayout from "@/app/my-week/layout";
 import MyWeekPage from "@/app/my-week/page";
 import type { ReportProps } from "@/app/(admin)/reports/parts";
+import { disconnectClaude, getClaude } from "@/lib/data/claude";
 import { appDb } from "@/lib/db/client";
+import { loadWaiting } from "@/lib/db/store";
 import { seededDatabase } from "./db";
 
 const signedIn = vi.hoisted(() => ({ memberId: "" }));
 vi.mock("@/lib/auth", () => ({ currentSession: async () => signedIn }));
 vi.mock("@/lib/db/client", async (original) => ({ ...(await original<typeof import("@/lib/db/client")>()), appDb: vi.fn() }));
+vi.mock("@/lib/db/store", async (original) => {
+  const store = await original<typeof import("@/lib/db/store")>();
+  return { ...store, loadWaiting: vi.fn(store.loadWaiting) };
+});
 vi.mock("@/app/my-week/Exit", () => ({ Exit: () => null }));
 vi.mock("next/navigation", () => ({
   redirect: (to: string) => { throw new Error(`to ${to}`); },
@@ -75,6 +83,31 @@ describe("who can open Intelligence and Clients from the sidebar", () => {
     await env.pool.query("delete from waiting_clients");
   });
 
+  it("lets someone who now sees only totals end their Claude in Settings, and shows them nothing else there", async () => {
+    vi.stubEnv("DAYLENS_WEB_URL", "https://work.example");
+    as(teamAdmin);
+    const me = signedIn.memberId;
+    const settings = async (tab?: string) => renderToStaticMarkup(await open(SettingsPage, tab ? { tab } : {}));
+    await env.pool.query(`insert into claude_connections (org_id, member_id, access_hash, access_expires, refresh_hash, refresh_expires, connected_at)
+      select org_id, id, 'a', now() + interval '1 hour', 'r', now() + interval '1 day', now() from members where id = $1`, [me]);
+    expect(await settings("members")).toContain("Audit log");
+    await env.pool.query("update access_grants set level = 'statistics' where member_id = $1", [me]);
+    expect(renderToStaticMarkup(await AdminLayout({ children: null }))).toContain('href="/settings"');
+    for (const tab of [undefined, "policy", "members", "access", "odoo", "audit", "claude"]) {
+      const html = await settings(tab);
+      expect(html, tab).toContain("Disconnect");
+      expect(html, tab).not.toMatch(/settings-tabs|Audit log|Core hours|Paul Mwangi|Grace Mukamana/);
+    }
+    await disconnectClaude({ memberId: me }, env.db);
+    expect(await getClaude({ memberId: me }, env.db)).toMatchObject({ connected: false });
+    expect(await settings()).not.toContain("Disconnect");
+    await env.pool.query("update members set can_add = false where id = $1", [me]);
+    await expect(open(SettingsPage)).rejects.toThrow("to /totals");
+    await env.pool.query("update members set can_add = true where id = $1", [me]);
+    await env.pool.query("update access_grants set level = 'everything' where member_id = $1", [me]);
+    vi.unstubAllEnvs();
+  });
+
   it("keeps old Ask links working, with their week and filters", async () => {
     await expect(open(ReportsPage, { ask: "1" })).rejects.toThrow("to /intelligence?");
     await expect(open(ReportsPage, { date: "2026-11-16", team: "t1", client: "c1", ask: "1" })).rejects.toThrow("to /intelligence?date=2026-11-16&team=t1&client=c1");
@@ -95,6 +128,26 @@ describe("the sidebar on My week", () => {
       expect(await frame()).toContain('href="/intelligence"');
       expect(await page()).toBe("my-week");
     }
+  });
+
+  it("opens without the count when the waiting timesheets can't be counted, and Firm doesn't call it 0", async () => {
+    const firm = async () => renderToStaticMarkup(await open(OverviewPage, { date: "2026-11-23" }));
+    const toReview = /To review<\/span><span class="stat-value">([^<]*)</;
+    expect(await frame()).toContain('class="count"');
+    expect((await firm()).match(toReview)![1]).toMatch(/^[1-9]/);
+    vi.mocked(loadWaiting).mockImplementation(async (tx) => { await tx.execute(sql`select 1 / 0`); return []; });
+    try {
+      const html = await frame();
+      expect(html).toContain("the week");
+      expect(html).toContain("<span>Approvals</span>");
+      expect(html).not.toContain('class="count"');
+      const page = await firm();
+      expect(page.match(toReview)![1]).toBe("—");
+      expect(page).toContain(">Review weeks</a>");
+    } finally {
+      vi.mocked(loadWaiting).mockReset();
+    }
+    expect(await frame()).toContain('class="count"');
   });
 
   it("never shows to approvers or employees", async () => {

@@ -1,7 +1,7 @@
 import type { Member, Org, Tables } from "../domain/model";
 
-/** The member a signed-in session belongs to. */
-export type Session = { memberId: string };
+/** The member a signed-in session belongs to, and the visit it is when that's Daylens support in someone's firm. */
+export type Session = { memberId: string; visit?: { id: string; canChange: boolean; endsAt: number; msLeft: number } };
 
 export class AccessError extends Error {}
 
@@ -28,7 +28,7 @@ function reach(t: Tables, grants: { teamId: string | null }[]) {
 /** The signed-in owner or admin, whatever they see. Anything that shows a person needs requireAdmin instead. */
 export function dashboardAccess(t: Tables, session: Session | null): Access {
   if (!session) throw new AccessError("Not signed in");
-  const member = t.members.find((m) => m.id === session.memberId);
+  const member = [...t.members, ...(t.support ?? [])].find((m) => m.id === session.memberId);
   if (!member || member.status !== "active") throw new AccessError("You’re not a member of this organisation");
   if (member.role !== "owner" && member.role !== "admin") throw new AccessError("Only admins can open the dashboard");
   const org = t.orgs.find((o) => o.id === member.orgId);
@@ -96,6 +96,10 @@ export function requireAssignee(t: Tables, access: Access, who: { memberId?: str
   const team = t.teams.find((x) => x.id === who.teamId && x.orgId === access.org.id);
   if (!team || (access.teamIds && !access.teamIds.includes(team.id))) throw new AccessError("That team is outside your admin scope");
 }
+
+/** Whether this person lists clients under a team: any of the firm's for an owner, only the ones they run for an admin of chosen teams, and never a lead's own. */
+export const mayList = (t: Tables, access: Access, teamId: string) =>
+  t.teams.some((x) => x.id === teamId && x.orgId === access.org.id && !x.leadId) && (!access.teamIds || access.teamIds.includes(teamId));
 
 export function requireMemberInScope(t: Tables, access: Access, memberId: string, everyone = false): Member {
   const member = membersInScope(t, access, undefined, everyone).find((m) => m.id === memberId);

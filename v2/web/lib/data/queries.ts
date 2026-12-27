@@ -3,7 +3,7 @@ import { leadsOf, ROLE_NAMES, roleOf } from "../domain/roles";
 import { coreSecondsPerDay, countOnce, rollupDay } from "../domain/rollup";
 import { ACTIVE_DAY_SECONDS, addDays, dayEnd, dayStart, datesBetween, isoWeekday, localDate, mondayOf, timesheetDue } from "../domain/time";
 import { timeline, totalsBy } from "../domain/timeline";
-import { AccessError, dashboardAccess, leaveMembers, membersInScope, requireAdmin, requireAssignee, requireMemberInScope, requirePower, seesPeople, type Session } from "./access";
+import { AccessError, dashboardAccess, leaveMembers, mayList, membersInScope, requireAdmin, requireAssignee, requireMemberInScope, requirePower, seesPeople, type Session } from "./access";
 import type { ReviewAccess } from "./review";
 
 /** The desktop checks in every 15 minutes, so the window outlasts one. */
@@ -54,10 +54,11 @@ export function me(t: Tables, session: Session | null) {
   const people = seesPeople(access);
   const teams = t.teams.filter((x) => x.orgId === org.id && (!teamIds || teamIds.includes(x.id)));
   return {
+    support: !!member.support,
     member: { name: member.name, title: member.title, role: member.role, scope: teamIds ? teams.map((x) => x.name) : null },
     can,
     /** An owner who hasn't opened setup yet goes there first. */
-    settingUp: member.role === "owner" && org.setup?.done.length === 0,
+    settingUp: member.role === "owner" && !member.support && org.setup?.done.length === 0,
     /** Whether they see anyone's days, and whether some team or the firm shows them only its totals. */
     sees: { people, totals: teamIds !== null && (totalTeamIds === null || totalTeamIds.length > teamIds.length) },
     leads: t.teams.some((x) => x.leadId === member.id && (!teamIds || teamIds.includes(x.id))),
@@ -369,7 +370,9 @@ export function catalog(t: Tables, session: Session | null, range: Range) {
     showsHours: seesPeople(access),
     clients,
     /** The teams clients are listed under. A lead's own team isn't one. */
-    teams: t.teams.filter((x) => x.orgId === org.id && !x.leadId).map((x) => ({ id: x.id, name: x.name })).sort((a, b) => a.name.localeCompare(b.name)),
+    teamLists: t.teams.filter((x) => x.orgId === org.id && !x.leadId).map((x) => ({ id: x.id, name: x.name })).sort((a, b) => a.name.localeCompare(b.name)),
+    /** The teams this person can list a client under. */
+    teams: t.teams.filter((x) => access.can.add && mayList(t, access, x.id)).map((x) => ({ id: x.id, name: x.name })).sort((a, b) => a.name.localeCompare(b.name)),
     assignable: {
       teams: assignTeams.map((x) => ({ id: x.id, name: x.name })).sort((a, b) => a.name.localeCompare(b.name)),
       members: people.map((m) => ({ id: m.id, name: m.name })).sort((a, b) => a.name.localeCompare(b.name)),
@@ -468,7 +471,7 @@ export function timesheetReview(t: Tables, access: ReviewAccess, id: string, las
       total: sum(own, (l) => l.hours),
     };
   });
-  const name = (who: string | null | undefined) => (!who ? null : who === access.member.id ? "you" : (t.members.find((m) => m.id === who)?.name ?? "another admin"));
+  const name = (who: string | null | undefined) => (!who ? null : who === access.member.id ? "you" : ([...t.members, ...(t.support ?? [])].find((m) => m.id === who)?.name ?? "another admin"));
   return {
     id: sheet.id,
     version: sheet.version,
@@ -550,7 +553,8 @@ export function attendance(t: Tables, session: Session | null, args: AttendanceA
       id: l.id,
       memberId: l.memberId,
       name: names.get(l.memberId)!,
-      editable: looksAfter.has(l.memberId),
+      editable: looksAfter.has(l.memberId) && !l.fromOdoo,
+      fromOdoo: !!l.fromOdoo,
       type: l.type,
       startsOn: l.startsOn,
       endsOn: l.endsOn,

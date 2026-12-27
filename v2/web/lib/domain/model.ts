@@ -44,6 +44,7 @@ export type Member = {
   canExport: boolean;
   canAdd: boolean;
   status: "active" | "deactivated";
+  support?: boolean;
 };
 
 /** A department, or a team its lead made inside one. */
@@ -112,12 +113,14 @@ export type Timesheet = {
 };
 export type TimesheetLine = { timesheetId: string; date: string; projectId: string; hours: number; description: string };
 /** Whole days, startsOn to endsOn inclusive; the type is one of the org's leave types when it was recorded. */
-export type Leave = { id: string; orgId: string; memberId: string; type: string; startsOn: string; endsOn: string };
+export type Leave = { id: string; orgId: string; memberId: string; type: string; startsOn: string; endsOn: string; fromOdoo?: boolean };
 export type AuditEntry = { orgId: string; actorId?: string; action: string; target: string; detail?: string; at: number };
 
 export type Tables = {
   orgs: Org[];
   members: Member[];
+  /** Daylens support, kept apart so no list or count of the firm's people includes it. */
+  support?: Member[];
   teams: Team[];
   teamMembers: TeamMember[];
   accessGrants: AccessGrant[];

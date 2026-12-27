@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, inArray, lt } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, lt, sql } from "drizzle-orm";
 import { appDb, asAdmin, type Db } from "../db/client";
 import * as s from "../db/schema";
 import { loadOrg } from "../db/store";
@@ -23,6 +23,10 @@ export const AUDIT_ACTIONS: Record<string, string> = {
   "org.odoo_key_rotated": "Odoo key secret rotated",
   "org.pruned": "Old data deleted",
   "org.totals_rebuilt": "Daily totals rebuilt",
+  "org.leave_synced": "Leave brought in from Odoo",
+  "support.opened": "Opened the firm",
+  "support.changes_on": "Turned on making changes",
+  "support.left": "Left the firm",
   "member.added": "Person added",
   "member.role_changed": "Role changed",
   "member.access_changed": "Access changed",
@@ -113,7 +117,7 @@ export function auditView(t: Tables, session: Session | null, args: AuditArgs, r
     ?? t.teams.find((x) => x.id === id)?.name
     ?? t.clients.find((x) => x.id === id)?.name
     ?? projectName(t, id);
-  const person = (id: string | null | undefined) => (!id ? "Daylens" : (t.members.find((m) => m.id === id && (inScope(m.id) || away.has(m.id) || m.id === access.member.id))?.name ?? "Someone outside your teams"));
+  const person = (id: string | null | undefined) => (!id ? "Daylens" : t.support?.some((m) => m.id === id) ? "Daylens support" : (t.members.find((m) => m.id === id && (inScope(m.id) || away.has(m.id) || m.id === access.member.id))?.name ?? "Someone outside your teams"));
 
   const target = (r: AuditRecord) => {
     const [head, tail] = r.target.split("/");
@@ -177,8 +181,10 @@ function scopeOf(t: Tables, access: Access) {
 export function getAudit(session: Session, args: AuditArgs, shown = AUDIT_SHOWN, db: Db = appDb()) {
   return asAdmin(db, session.memberId, async (tx) => {
     const t = await loadOrg(tx, session.memberId);
-    const { org } = requireAdmin(t, session);
+    const { org, member } = requireAdmin(t, session);
     const tz = org.policy.timeZone;
+    // A visit whose hour ran out after the browser was closed is written down here, at the time it ended.
+    if (!t.support?.includes(member)) await tx.execute(sql`select app_end_visits()`);
     const records = (await tx
       .select({ id: s.auditLog.id, actorId: s.auditLog.actorId, action: s.auditLog.action, target: s.auditLog.target, detail: s.auditLog.detail, at: s.auditLog.at })
       .from(s.auditLog)
