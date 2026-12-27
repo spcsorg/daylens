@@ -15,7 +15,7 @@ import { MyTimesheet } from './screens/firm/MyTimesheet.tsx'
 import type { FirmNav } from './screens/firm/parts.tsx'
 import { People } from './screens/firm/People.tsx'
 import { Reports } from './screens/firm/Reports.tsx'
-import { unsaved } from './screens/firm/week.ts'
+import { sending } from './screens/firm/week.ts'
 import { FirmPage, Onboarding } from './screens/onboarding/Onboarding.tsx'
 import { SearchOverlay } from './screens/search/Search.tsx'
 import { opensSearch } from './screens/search/shortcut.ts'
@@ -159,7 +159,7 @@ function Shell() {
   }, [shell?.bench])
 
   const switchApp = async () => {
-    if (unsaved()) return toast({ text: 'Save your timesheet first.', error: true })
+    if (sending()) return toast({ text: 'Your timesheet is still being saved. Try again in a moment.', error: true })
     const r = await act({ a: 'switch_app', place: { screen, date: todayNav.date, scope: todayNav.scope } }).catch(() => null)
     if (!r?.ok) toast({ text: 'The other Daylens couldn’t be opened.', error: true })
   }
@@ -178,7 +178,7 @@ function Shell() {
         <main className="main">
           <Onboarding shell={shell} onDone={() => setFinished(true)} />
         </main>
-        {leave}
+        {!work?.member && leave}
       </div>
     )
 

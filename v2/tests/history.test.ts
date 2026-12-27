@@ -9,7 +9,8 @@ import path from 'node:path'
 import Database from 'better-sqlite3'
 import { DB_FILE } from '../capture/store.ts'
 import { FROM_KEY, HistoryReader, historyCopyDir, historyProfiles, readVisits, snapshot, STATUS_KEY, windowsHistoryBrowsers } from '../capture/history.ts'
-import { createHandOver, type Edition } from '../app/main/handOver.ts'
+import type { Edition } from '../app/shared/edition.ts'
+import { takeTurn } from '../capture/turn.ts'
 import { Reader } from '../app/reader/queries.ts'
 import { month } from '../app/reader/month.ts'
 import * as today from '../app/reader/today.ts'
@@ -295,14 +296,11 @@ test('with both on one computer, a page opened while one is closed never joins i
   const records = { personal: tmpDir(), enterprise: tmpDir() }
   const visit = (title: string, at: number) => chromiumVisit(hist, { url: `https://${title.replaceAll(' ', '-')}.example/`, title, at })
 
-  // Opens one at `from`, as the app does, and closes it at `to`. The answer is every page its record then holds.
+  // Opens one at `from`, as its recorder does, and closes it at `to`. The answer is every page its record then holds.
   const use = async (me: Edition, from: number, to: number) => {
-    const handOver = createHandOver({ dir: opened, me, self: path.join(opened, 'Daylens.app'), alive: () => false })
-    assert.equal(await handOver.arrive(false), true)
     const r = rig(records[me])
     r.clock.t = from
-    if (handOver.came()) r.storage.recordFrom(from)
-    handOver.recording()
+    const end = takeTurn(opened, me, () => r.storage.recordFrom(from))
     r.storage.start()
     const reader = new HistoryReader(r.store, { home, copyDir: path.join(records[me], 'history-copy'), intervalMs: 60_000, now: () => r.clock.t })
     await reader.readAll()
@@ -310,6 +308,7 @@ test('with both on one computer, a page opened while one is closed never joins i
     await reader.readAll()
     const titles = r.q<{ title: string }>("SELECT title FROM observations WHERE kind = 'visit' ORDER BY event_wall_ms").map(v => v.title)
     r.close()
+    end()
     return titles
   }
 

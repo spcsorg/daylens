@@ -75,7 +75,6 @@ describe("summary facts", () => {
     expect(f.billableSeconds).toBeCloseTo(sum(rows.map((r) => r.billableSeconds)), 2);
     expect(f.unattributedSeconds).toBeCloseTo(sum(rows.filter((r) => !r.projectId).map((r) => r.seconds)), 2);
     expect(f.idleSeconds).toBeCloseTo(sum(rows.map((r) => r.idleSeconds)), 2);
-    expect(f.outsideCoreSeconds).toBeCloseTo(sum(rows.map((r) => r.seconds - r.coreSeconds)), 2);
     expect(f.previousWorkedSeconds).toBeCloseTo(sum(stored("Grace Mukamana", addDays(WEEK, -7), addDays(WEEK, -1)).map((r) => r.seconds)), 2);
     const clients = byClient("Grace Mukamana", WEEK, to);
     expect(f.clients.map((c) => c.name)).toEqual(clients.slice(0, 3).map(([name]) => name));

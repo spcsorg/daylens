@@ -4,6 +4,7 @@
 //        [--browser-history]  reads browser history files (macOS and Windows), from the start of the day they are first read
 //        [--no-extension]     leaves the browser extension to another Daylens on this computer
 //        [--v1-app-data <dir>] a new store starts with the pause and exclusions V1 kept under this folder
+//        [--turn-dir <dir> --edition personal|enterprise]  the folder shared with the other Daylens on this computer: only one records
 //        [--init-only]        creates and migrates the store, then exits; needs no --helper
 
 import '../app/shared/childClock.ts'
@@ -28,6 +29,7 @@ import { ServiceNormalizer } from './pipeline.ts'
 import { helperSecrets } from './secrets.ts'
 import { defaultDataDir, PAUSE_OWED_KEY, Store } from './store.ts'
 import { Supervisor } from './supervisor.ts'
+import { takeTurn } from './turn.ts'
 import { readOrderingPoint } from './ordering.ts'
 import { readV1Privacy } from './v1Privacy.ts'
 import { importHistory, restoreV1Exclusions } from './v1History.ts'
@@ -58,6 +60,8 @@ const { values } = parseArgs({
     'review-v1-privacy': { type: 'boolean', default: false },
     'init-only': { type: 'boolean', default: false },
     'record-from': { type: 'string' },
+    'turn-dir': { type: 'string' },
+    edition: { type: 'string' },
   },
 })
 
@@ -130,6 +134,20 @@ if (values['init-only']) {
 }
 if (!values.helper) process.exit(64)
 if (values['record-from']) storage.recordFrom(Number(values['record-from']))
+let endTurn = () => {}
+if (values['turn-dir']) {
+  if (values.edition !== 'personal' && values.edition !== 'enterprise') process.exit(64)
+  // Browser history and agent logs reach back to while the other Daylens was recording, and that is its record's alone.
+  endTurn = takeTurn(values['turn-dir'], values.edition, () => {
+    // On disk before the turn is claimed, even if the computer loses power.
+    store.database.pragma('synchronous = FULL')
+    try {
+      storage.recordFrom(Date.now())
+    } finally {
+      store.database.pragma('synchronous = NORMAL')
+    }
+  })
+}
 // The session tables survive a restart with reading turned off.
 const readAgents = values['agent-sessions'] && privacyState !== 'review'
 store.setMeta('agent_sessions_enabled', readAgents ? '1' : '0')
@@ -243,6 +261,7 @@ async function shutdown(signal: string): Promise<void> {
   await stopClis()
   storage.stop()
   store.close()
+  endTurn()
   process.exit(0)
 }
 process.on('SIGTERM', () => void shutdown('SIGTERM'))

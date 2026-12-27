@@ -160,8 +160,8 @@ test('the sync read hands over the timesheet the person owes, apart from the cat
   replies.push(signIn(complete, 'third'), Response.json({ jwt: 'initial' }), Response.json(member))
   const owed: unknown[] = []
   const sync = auth.sync(await auth.verify('123456'), undefined, (timesheet) => owed.push(timesheet))
-  const timesheet = { weekStart: '2031-03-17', dueMs: Date.UTC(2031, 2, 21, 16) }
-  replies.push(Response.json({ ...catalog, timesheet }), Response.json(catalog), Response.json({ ...catalog, timesheet: { weekStart: '2031-03-17' } }))
+  const timesheet = { weekStart: '2031-03-17' }
+  replies.push(Response.json({ ...catalog, timesheet }), Response.json(catalog), Response.json({ ...catalog, timesheet: { weekStart: 'last week' } }))
   assert.deepEqual(await sync.config(signal), catalog)
   assert.deepEqual(await sync.config(signal), catalog)
   await assert.rejects(sync.config(signal))

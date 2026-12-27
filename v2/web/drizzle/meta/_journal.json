@@ -239,6 +239,27 @@
       "when": 1798363027431,
       "tag": "0033_client_teams",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1798363027432,
+      "tag": "0034_setup",
+      "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1798363027433,
+      "tag": "0035_your_firm",
+      "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1798391145495,
+      "tag": "0036_photos",
+      "breakpoints": true
     }
   ]
 }

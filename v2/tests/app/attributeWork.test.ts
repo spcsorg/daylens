@@ -30,6 +30,13 @@ function block(changes: Partial<Span>, corrections: AttributionCorrection[] = []
   return daySnapshot(day, config, corrections, [{ ...span, ...changes }])[0]!
 }
 
+test('never takes the made-up project name as a sign of whose work it is', () => {
+  const made = { ...config, projects: [...config.projects, { id: 'made', clientId: 'pine', name: 'Client work', code: 'PW-43-WORK', keywords: [] }] }
+  const seen = (title: string) => daySnapshot(day, made, [], [{ ...span, title }])[0]!
+  assert.equal(seen('Client work notes.docx').clientId, null)
+  assert.equal(seen('Pine Works invoice.docx').clientId, 'pine')
+})
+
 test('identifies assigned clients and projects locally and sends only display fields', () => {
   const meeting = block({ app_name: 'Teams', title: 'Baylight meeting about QR-11 with editor@reedmail.example' })
   assert.deepEqual(meeting, {

@@ -4,6 +4,7 @@ import { AccessError, dashboardAccess, mayList, requireAssignee, requirePower, t
 import { appDb, asAdmin, LOOKING, type Db, type Tx } from "../db/client";
 import * as s from "../db/schema";
 import { loadAssignments, loadOrg } from "../db/store";
+import { CODE } from "../domain/lists";
 import type { Tables } from "../domain/model";
 
 /**
@@ -24,7 +25,6 @@ export type ClientInput = { name: string; code: string; billable: boolean; alias
 export type ProjectInput = { clientId: string; name: string; code: string; billable: boolean; keywords: string[] };
 export type AssignmentInput = { projectId: string; memberId?: string; teamId?: string; startsAt?: string; endsAt?: string };
 
-const CODE = /^[A-Z0-9][A-Z0-9._-]{0,31}$/;
 export const DOMAIN = /^(?=.{4,253}$)([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z][a-z0-9-]*[a-z0-9]$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -187,15 +187,18 @@ export function createClient(session: Session, input: ClientInput, db: Db = appD
   return asEditor(session, db, async (tx, t, access) => (await addClient(tx, t, access, input)).id);
 }
 
+/** addClient, for changes to one. */
+export async function changeClient(tx: Tx, t: Tables, access: Access, id: string, changes: Partial<ClientInput>) {
+  const client = findClient(t, access, id);
+  const row = checkClient(t, access, { ...client, ...changes }, id);
+  const set = given(row, changes);
+  if (Object.keys(set).length) await codeConflict("client", row.code, () => tx.update(s.clients).set(set).where(and(eq(s.clients.id, id), eq(s.clients.orgId, access.org.id))));
+  if (changes.teamIds) await setClientTeams(tx, t, access, id, changes.teamIds);
+  await audit(tx, access, "client.updated", `client:${id}`, row.private !== !!client.private ? `private ${row.private ? "on" : "off"}` : undefined);
+}
+
 export function updateClient(session: Session, id: string, changes: Partial<ClientInput>, db: Db = appDb()) {
-  return asEditor(session, db, async (tx, t, access) => {
-    const client = findClient(t, access, id);
-    const row = checkClient(t, access, { ...client, ...changes }, id);
-    const set = given(row, changes);
-    if (Object.keys(set).length) await codeConflict("client", row.code, () => tx.update(s.clients).set(set).where(and(eq(s.clients.id, id), eq(s.clients.orgId, access.org.id))));
-    if (changes.teamIds) await setClientTeams(tx, t, access, id, changes.teamIds);
-    await audit(tx, access, "client.updated", `client:${id}`, row.private !== !!client.private ? `private ${row.private ? "on" : "off"}` : undefined);
-  });
+  return asEditor(session, db, (tx, t, access) => changeClient(tx, t, access, id, changes));
 }
 
 export function setClientArchived(session: Session, id: string, archived: boolean, db: Db = appDb()) {
@@ -251,6 +254,62 @@ export function assign(session: Session, input: AssignmentInput, db: Db = appDb(
     await audit(tx, access, "assignment.created", `project:${project.id}/${assignee(who)}`);
     return id;
   });
+}
+
+/** Puts a person or a team on every open project of a client they aren't on yet. */
+export function putOnClient(session: Session, clientId: string, who: { memberId?: string; teamId?: string }, db: Db = appDb()) {
+  return asEditor(session, db, async (tx, t, access) => {
+    const client = findClient(t, access, clientId);
+    if (!who.memberId === !who.teamId) throw new ValidationError({ who: "Pick a person or a team." });
+    requireAssignee(t, access, who, true);
+    await loadAssignments(tx, t, access.org.id);
+    const open = t.projects.filter((p) => p.clientId === clientId && !p.archivedAt);
+    if (client.archivedAt || !open.length) throw new ValidationError({ form: `Add a project to ${client.name} first, so there’s something to put hours on.` });
+    for (const p of open) {
+      if (t.assignments.some((a) => a.projectId === p.id && assignee(a) === assignee(who) && !a.startsAt && !a.endsAt)) continue;
+      await tx.insert(s.assignments).values({ orgId: access.org.id, projectId: p.id, memberId: who.memberId ?? null, teamId: who.teamId ?? null });
+      await audit(tx, access, "assignment.created", `project:${p.id}/${assignee(who)}`);
+    }
+  }, "clients");
+}
+
+/** The teams a client is for: the ones it's listed under, or every team when it's under none. Someone who runs only some teams gets those of them. */
+export function teamsFor(t: Tables, access: Access, clientId?: string) {
+  const listed = t.clientTeams.flatMap((x) => (x.clientId === clientId ? [x.teamId] : []));
+  return (listed.length ? listed : t.teams.map((x) => x.id)).filter((id) => mayList(t, access, id));
+}
+
+/**
+ * Puts a client's teams on its open projects that have nobody yet, because staff only see and fill in projects they're on.
+ * `joining` teams go on every open project. A private client waits for people to be added.
+ * Needs loadAssignments first.
+ */
+export async function putTeamsOn(tx: Tx, t: Tables, access: Access, client: { id: string; private?: boolean }, joining: string[] = []) {
+  if (client.private) return;
+  const teams = teamsFor(t, access, client.id);
+  for (const p of t.projects.filter((x) => x.clientId === client.id && !x.archivedAt)) {
+    const on = t.assignments.filter((a) => a.projectId === p.id);
+    for (const teamId of on.length ? joining.filter((id) => mayList(t, access, id) && !on.some((a) => a.teamId === id)) : teams) {
+      const [{ id }] = (await tx.insert(s.assignments).values({ orgId: access.org.id, projectId: p.id, teamId }).returning({ id: s.assignments.id })) as [{ id: string }];
+      t.assignments.push({ id, orgId: access.org.id, projectId: p.id, teamId });
+      await audit(tx, access, "assignment.created", `project:${p.id}/team:${teamId}`);
+    }
+  }
+}
+
+/** Takes a person or a team off all of a client's projects. Their hours stay. */
+export function takeOffClient(session: Session, clientId: string, who: { memberId?: string; teamId?: string }, db: Db = appDb()) {
+  return asEditor(session, db, async (tx, t, access) => {
+    findClient(t, access, clientId);
+    if (!who.memberId === !who.teamId) throw new ValidationError({ who: "Pick a person or a team." });
+    requireAssignee(t, access, who, false);
+    await loadAssignments(tx, t, access.org.id);
+    const own = new Set(t.projects.filter((p) => p.clientId === clientId).map((p) => p.id));
+    for (const a of t.assignments.filter((x) => own.has(x.projectId) && assignee(x) === assignee(who))) {
+      await tx.delete(s.assignments).where(and(eq(s.assignments.id, a.id), eq(s.assignments.orgId, access.org.id)));
+      await audit(tx, access, "assignment.removed", `project:${a.projectId}/${assignee(a)}`);
+    }
+  }, "clients");
 }
 
 async function findAssignment(tx: Tx, t: Tables, access: Access, id: string) {

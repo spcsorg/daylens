@@ -27,7 +27,6 @@ export type SummaryFacts = {
   billableSeconds: number;
   unattributedSeconds: number;
   idleSeconds: number;
-  outsideCoreSeconds: number;
   clients: { name: string; internal: boolean; seconds: number; projects: Share[]; otherProjects: Others }[];
   otherClients: Others;
   leave: { type: string; days: number }[];
@@ -36,7 +35,7 @@ export type SummaryFacts = {
   previousWorkedSeconds: number | null;
 };
 
-type Rollup = Pick<DailyRollup, "date" | "projectId" | "seconds" | "billableSeconds" | "coreSeconds" | "idleSeconds">;
+type Rollup = Pick<DailyRollup, "date" | "projectId" | "seconds" | "billableSeconds" | "idleSeconds">;
 type Source = {
   memberId: string;
   from: string;
@@ -49,7 +48,7 @@ type Source = {
 };
 
 const TOP = 3;
-/** Smaller side facts (time without a project, outside core hours, idle) aren't worth a sentence. */
+/** Smaller side facts (time without a project, idle) aren't worth a sentence. */
 const NOTABLE = 900;
 
 const sum = <T>(rows: T[], pick: (r: T) => number) => rows.reduce((a, r) => a + pick(r), 0);
@@ -98,7 +97,6 @@ function summaryFacts(src: Source): SummaryFacts {
     billableSeconds: sum(rows, (r) => r.billableSeconds),
     unattributedSeconds: sum(rows.filter((r) => !r.projectId), (r) => r.seconds),
     idleSeconds: sum(rows, (r) => r.idleSeconds),
-    outsideCoreSeconds: worked - sum(rows, (r) => r.coreSeconds),
     clients: shown.map(({ byProject, ...c }) => {
       const [projects, otherProjects] = top([...byProject.values()].sort(bySize));
       return { ...c, projects, otherProjects };
@@ -167,7 +165,6 @@ function slots(f: SummaryFacts): Slots {
   });
   if (f.otherClients) s.otherClients = `${count(f.otherClients.count, "other client")} (${hrs(f.otherClients.seconds)})`;
   if (f.unattributedSeconds >= NOTABLE) s.unassigned = `${hrs(f.unattributedSeconds)} without a project`;
-  if (f.outsideCoreSeconds >= NOTABLE) s.outsideCore = `${hrs(f.outsideCoreSeconds)} outside core hours`;
   if (f.idleSeconds >= NOTABLE) s.idle = `${hrs(f.idleSeconds)} idle or away`;
   if (f.leave.length) s.leave = list(f.leave.map((l) => `${count(l.days, "day")} of ${lower(l.type)}`));
   if (f.timesheet) s.timesheet = `Your timesheet ${TIMESHEET[f.timesheet]}.`;

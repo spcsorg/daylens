@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { roleLabel, type Role } from "@/lib/domain/model";
-import { initials } from "@/lib/format";
+import { Avatar } from "./Avatar";
 import { Icon, type IconName } from "./Icon";
 
 type Item = { href: string; label: string; icon: IconName };
@@ -29,7 +29,7 @@ export function Sidebar({
 }: {
   org: string;
   waiting: number | null;
-  admin: { name: string; role: Role; scope: string[] | null };
+  admin: { id: string; name: string; role: Role; scope: string[] | null };
   /** What their access opens, from lib/pages.ts. */
   pages: string[];
   signOut: ReactNode;
@@ -93,7 +93,7 @@ export function Sidebar({
       </Link>
     );
   };
-  const avatar = <span className="avatar">{initials(admin.name)}</span>;
+  const avatar = <Avatar id={admin.id} name={admin.name} />;
   return (
     <>
       <header className="topbar">
@@ -126,6 +126,7 @@ export function Sidebar({
           <b>{admin.name}</b>
           <small>{org} · {roleLabel(admin.role)} · {admin.scope ? admin.scope.join(", ") || "Totals only" : "Whole firm"}</small>
         </div>
+        {pages.includes("/people") && nav("/how-it-works", "How Daylens works", "info", false)}
         {pages.includes("/settings") && nav("/settings", "Settings", "settings", inside(path, "/settings"))}
         <hr />
         {signOut}

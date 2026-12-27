@@ -1,5 +1,6 @@
-import { owesTimesheet, roleLabel, type AccessLevel, type DailyRollup, type Org, type Tables, type TimesheetStatus } from "../domain/model";
-import { coreSecondsPerDay, countOnce, rollupDay } from "../domain/rollup";
+import type { AccessLevel, DailyRollup, Tables, TimesheetStatus } from "../domain/model";
+import { leadsOf, ROLE_NAMES, roleOf } from "../domain/roles";
+import { countOnce, rollupDay } from "../domain/rollup";
 import { ACTIVE_DAY_SECONDS, addDays, dayEnd, dayStart, datesBetween, isoWeekday, localDate, mondayOf, timesheetDue } from "../domain/time";
 import { timeline, totalsBy } from "../domain/timeline";
 import { AccessError, dashboardAccess, leaveMembers, mayList, membersInScope, requireAdmin, requireAssignee, requireMemberInScope, requirePower, seesPeople, type Session } from "./access";
@@ -18,14 +19,6 @@ function checkRange({ from, to }: Range) {
 
 const sum = <T>(rows: T[], pick: (r: T) => number) => rows.reduce((a, r) => a + pick(r), 0);
 const isWeek = ({ from, to }: Range) => mondayOf(from) === from && addDays(from, 6) === to;
-
-/** Core-hours seconds one person could have covered in the range, stopping at today. */
-function expectedCoreSeconds(org: Org, { from, to }: Range, now: number): number {
-  const today = localDate(now, org.policy.timeZone);
-  const last = to < today ? to : today;
-  if (last < from) return 0;
-  return datesBetween(from, last).filter((d) => org.policy.workingDays.includes(isoWeekday(d))).length * coreSecondsPerDay(org.policy);
-}
 
 function rollups(t: Tables, orgId: string, { from, to }: Range, members: Set<string>) {
   return t.dailyRollups.filter((r) => r.orgId === orgId && r.date >= from && r.date <= to && members.has(r.memberId));
@@ -56,6 +49,8 @@ export function me(t: Tables, session: Session | null) {
     support: !!member.support,
     member: { name: member.name, title: member.title, role: member.role, scope: teamIds ? teams.map((x) => x.name) : null },
     can,
+    /** An owner who hasn't opened setup yet goes there first. */
+    settingUp: member.role === "owner" && !member.support && org.setup?.done.length === 0,
     /** Whether they see anyone's days, and whether some team or the firm shows them only its totals. */
     sees: { people, totals: teamIds !== null && (totalTeamIds === null || totalTeamIds.length > teamIds.length) },
     leads: t.teams.some((x) => x.leadId === member.id && (!teamIds || teamIds.includes(x.id))),
@@ -91,14 +86,23 @@ export function directory(t: Tables, session: Session) {
     .sort((a, b) => a.name.localeCompare(b.name));
   // Client tones come from the whole firm's list, so a client looks the same on every screen and to every admin.
   const firmClients = t.clients.filter((c) => c.orgId === org.id && !c.archivedAt).map(({ id, code, billable }) => ({ id, code, billable }));
+  const owner = t.members.find((m) => m.orgId === org.id && m.role === "owner" && m.status === "active");
   const people = members.map((m) => {
     const inTeams = ownTeams.filter((x) => joined.get(m.id)?.has(x.id));
     const approver = approvers.find((a) => a.id === m.approverId);
+    const role = roleOf(t, m);
+    const department = teams.find((x) => joined.get(m.id)?.has(x.id));
+    // Someone who sees only some teams may not see who approves a week, so nobody is named instead of the wrong person.
+    const lead = role === "staff" || role === "approver" ? department && leadsOf(t, department.id).find((x) => x.id !== m.id) : undefined;
+    const weeksTo = role === "owner" ? "Nobody" : approver?.name ?? (m.approverId && teamIds ? null : (lead ?? owner)?.name ?? null);
     return {
       id: m.id,
       name: m.name,
       email: m.email,
-      role: roleLabel(m.role),
+      role,
+      roleName: ROLE_NAMES[role],
+      /** Whoever gets their week: the approver they name, whoever leads their team, or an owner. */
+      weeksTo,
       editable: canManage && (m.role === "employee" || m.role === "approver"),
       teams: inTeams.map((x) => x.name),
       teamIds: inTeams.filter((x) => !x.leadId).map((x) => x.id),
@@ -107,7 +111,7 @@ export function directory(t: Tables, session: Session) {
       clients: clients.filter((c) => assigned.get(m.id)?.has(c.id)),
     };
   });
-  return { orgName: org.name, people, clients, firmClients, canManage, teams, approvers };
+  return { orgName: org.name, people, clients, firmClients, canManage, givesRoles: access.member.role === "owner", teams, approvers };
 }
 
 export type OverviewArgs = Range & { teamId?: string; clientId?: string; projectId?: string; billable?: boolean };
@@ -141,10 +145,6 @@ export function overview(t: Tables, session: Session | null, args: OverviewArgs,
     if (id) byClient.set(id, (byClient.get(id) ?? 0) + r.seconds);
   }
 
-  const expected = expectedCoreSeconds(org, args, now);
-  const core = new Map<string, number>();
-  for (const r of rows) core.set(r.memberId, (core.get(r.memberId) ?? 0) + r.coreSeconds);
-
   const activeIds = new Set(t.devices.filter((d) => d.orgId === org.id && d.lastSeenAt >= now - ACTIVE_WINDOW_MS && ids.has(d.memberId)).map((d) => d.memberId));
   const today = localDate(now, org.policy.timeZone);
   const active = people
@@ -177,7 +177,6 @@ export function overview(t: Tables, session: Session | null, args: OverviewArgs,
     withProjectSeconds: sum(withProject, (r) => r.seconds),
     billableSeconds: sum(rows, (r) => r.billableSeconds),
     unattributedSeconds: sum(rows.filter((r) => !r.projectId), (r) => r.seconds),
-    coverage: expected > 0 && tracked.length > 0 ? sum(tracked, (m) => Math.min(1, (core.get(m.id) ?? 0) / expected)) / tracked.length : null,
     byClient: [...byClient]
       .filter(([, s]) => s > 0)
       .map(([id, seconds]) => ({ id, name: clients.get(id)?.name ?? "", billable: clients.get(id)?.billable ?? false, seconds }))
@@ -190,7 +189,7 @@ export function overview(t: Tables, session: Session | null, args: OverviewArgs,
 export type Overview = ReturnType<typeof overview>;
 export type PeopleArgs = Range & { teamId?: string; clientId?: string };
 
-export function people(t: Tables, session: Session | null, args: PeopleArgs, now: number) {
+export function people(t: Tables, session: Session | null, args: PeopleArgs) {
   checkRange(args);
   const access = requireAdmin(t, session);
   const { org } = access;
@@ -199,14 +198,12 @@ export function people(t: Tables, session: Session | null, args: PeopleArgs, now
   const clientOf = new Map(t.projects.map((p) => [p.id, p.clientId]));
   const teams = teamsByMember(t, org.id);
   const sheets = isWeek(args) ? new Map(t.timesheets.filter((s) => s.orgId === org.id && s.weekStart === args.from).map((s) => [s.memberId, s.status])) : null;
-  const expected = expectedCoreSeconds(org, args, now);
   return members
     .filter((m) => !args.clientId || rows.some((r) => r.memberId === m.id && (r.projectId ? clientOf.get(r.projectId) : r.clientId) === args.clientId && r.seconds > 0))
     .map((m) => {
       const own = rows.filter((r) => r.memberId === m.id);
       const seconds = sum(own, (r) => r.seconds);
       const withProject = sum(own.filter((r) => r.projectId), (r) => r.seconds);
-      const core = sum(own, (r) => r.coreSeconds);
       return {
         memberId: m.id,
         name: m.name,
@@ -214,9 +211,7 @@ export function people(t: Tables, session: Session | null, args: PeopleArgs, now
         teams: teams.get(m.id) ?? [],
         seconds,
         billableShare: seconds > 0 ? sum(own, (r) => r.billableSeconds) / seconds : null,
-        coverage: expected > 0 ? Math.min(1, core / expected) : null,
         idleSeconds: sum(own, (r) => r.idleSeconds),
-        outsideCoreSeconds: seconds - core,
         unattributedSeconds: seconds - withProject,
         timesheet: sheets ? ((sheets.get(m.id) ?? "missing") as TimesheetStatus | "missing") : null,
       };
@@ -225,7 +220,7 @@ export function people(t: Tables, session: Session | null, args: PeopleArgs, now
 
 export type PersonRow = ReturnType<typeof people>[number];
 
-export function person(t: Tables, session: Session | null, args: Range & { memberId: string }, now: number) {
+export function person(t: Tables, session: Session | null, args: Range & { memberId: string }) {
   checkRange(args);
   const access = requireAdmin(t, session);
   const { org } = access;
@@ -243,8 +238,6 @@ export function person(t: Tables, session: Session | null, args: Range & { membe
   const referenced = new Set([...rows, ...work].flatMap((r) => (r.projectId ? [r.projectId] : [])));
   const seconds = sum(rows, (r) => r.seconds);
   const withProject = sum(rows.filter((r) => r.projectId), (r) => r.seconds);
-  const core = sum(rows, (r) => r.coreSeconds);
-  const expected = expectedCoreSeconds(org, args, now);
   const sheet = isWeek(args) ? t.timesheets.find((s) => s.memberId === member.id && s.weekStart === args.from) : undefined;
   const lines = sheet ? t.timesheetLines.filter((l) => l.timesheetId === sheet.id) : [];
 
@@ -255,8 +248,6 @@ export function person(t: Tables, session: Session | null, args: Range & { membe
       seconds,
       billableSeconds: sum(rows, (r) => r.billableSeconds),
       withProjectSeconds: withProject,
-      coverage: expected > 0 ? Math.min(1, core / expected) : null,
-      outsideCoreSeconds: seconds - core,
       idleSeconds: sum(rows, (r) => r.idleSeconds),
     },
     byProject: [...byProject].filter(([, s]) => s > 0).map(([projectId, s]) => ({ projectId, seconds: s })).sort((a, b) => b.seconds - a.seconds),
@@ -317,6 +308,8 @@ export function catalog(t: Tables, session: Session | null, range: Range) {
           .filter((a) => a.projectId === p.id)
           .map((a) => ({
             id: a.id,
+            who: a.teamId ? `team:${a.teamId}` : `member:${a.memberId}`,
+            past: !!a.endsAt && a.endsAt < range.from,
             team: !!a.teamId,
             known: !!a.teamId || names.has(a.memberId!),
             name: a.teamId ? (teams.get(a.teamId) ?? "A team") : (names.get(a.memberId!) ?? "Someone outside your teams"),
@@ -350,9 +343,13 @@ export function catalog(t: Tables, session: Session | null, range: Range) {
     .sort((a, b) => Number(a.archived) - Number(b.archived) || Number(b.billable) - Number(a.billable) || b.seconds - a.seconds || a.name.localeCompare(b.name));
   const assignTeams = t.teams.filter((x) => x.orgId === org.id && (!access.teamIds || access.teamIds.includes(x.id)));
   return {
+    firm: org.shortName,
+    you: access.member.name,
     canEdit: access.can.add,
     showsHours: seesPeople(access),
     clients,
+    /** The teams clients are listed under. A lead's own team isn't one. */
+    teamLists: t.teams.filter((x) => x.orgId === org.id && !x.leadId).map((x) => ({ id: x.id, name: x.name })).sort((a, b) => a.name.localeCompare(b.name)),
     /** The teams this person can list a client under. */
     teams: t.teams.filter((x) => access.can.add && mayList(t, access, x.id)).map((x) => ({ id: x.id, name: x.name })).sort((a, b) => a.name.localeCompare(b.name)),
     assignable: {
@@ -369,7 +366,7 @@ export type CatalogProject = CatalogClient["projects"][number];
 export type Waiting = { weekStart: string; count: number }[];
 
 /** Everyone in scope for one week, with their timesheet's status, the hours they claimed and the time Daylens tracked. */
-export function timesheetQueue(t: Tables, access: ReviewAccess, args: { weekStart: string; teamId?: string }, waiting: Waiting, now: number) {
+export function timesheetQueue(t: Tables, access: ReviewAccess, args: { weekStart: string; teamId?: string }, waiting: Waiting) {
   const week = { from: args.weekStart, to: addDays(args.weekStart, 6) };
   checkRange(week);
   if (mondayOf(args.weekStart) !== args.weekStart) throw new AccessError("A timesheet week starts on a Monday");
@@ -398,7 +395,8 @@ export function timesheetQueue(t: Tables, access: ReviewAccess, args: { weekStar
           teams: detail?.teams ?? teams.get(m.id) ?? [],
           sheet: sheet ? { id: sheet.id, version: sheet.version, submittedAt: sheet.submittedAt ?? null } : null,
           status,
-          late: now > due && owesTimesheet(status, !!sheet || trackedSeconds > 0),
+          /** Nobody is late any more. The desktop app may still read it. */
+          late: false,
           hours: sum(lines, (l) => l.hours),
           billableHours: sum(lines.filter((l) => detail?.projects?.[l.projectId]?.billable ?? billable.get(l.projectId)), (l) => l.hours),
           trackedSeconds,
@@ -474,14 +472,14 @@ export function timesheetReview(t: Tables, access: ReviewAccess, id: string, las
 export type TimesheetReview = ReturnType<typeof timesheetReview>;
 
 /**
- * worked; leave (a working day inside recorded leave); none (a past working day with neither); off (a non-working day);
+ * worked; leave (a working day inside recorded leave); off (a past day with neither, which says nothing about them);
  * later (today so far, or after); before (before the person's first day in Daylens, so nothing to compare).
  */
-export type AttendanceKind = "worked" | "leave" | "none" | "off" | "later" | "before";
+export type AttendanceKind = "worked" | "leave" | "off" | "later" | "before";
 
 export type AttendanceArgs = Range & { teamId?: string };
 
-/** Each person in scope by day: time active, leave recorded, and the days where the two don't agree (FR-23). */
+/** Each person in scope by day: time active and leave recorded (FR-23). */
 export function attendance(t: Tables, session: Session | null, args: AttendanceArgs, firstDays: Map<string, string>, now: number) {
   checkRange(args);
   const access = dashboardAccess(t, session);
@@ -504,7 +502,6 @@ export function attendance(t: Tables, session: Session | null, args: AttendanceA
     .filter((l) => l.orgId === org.id && ids.has(l.memberId) && l.startsOn <= args.to && l.endsOn >= args.from)
     .sort((a, b) => a.startsOn.localeCompare(b.startsOn) || a.endsOn.localeCompare(b.endsOn));
   const names = new Map(members.map((m) => [m.id, m.name]));
-  const flags: { memberId: string; name: string; date: string; leaveType: string | null; seconds: number; mostly: ProjectLabel | null }[] = [];
 
   const people = members.map((m) => {
     let daysWorked = 0;
@@ -516,13 +513,8 @@ export function attendance(t: Tables, session: Session | null, args: AttendanceA
       if (active) daysWorked++;
       if (on) leaveDays++;
       const first = firstDays.get(m.id);
-      const kind: AttendanceKind = on ? "leave" : !seen.has(m.id) ? "before" : active ? "worked" : date >= today ? "later" : !first || date < first ? "before" : working ? "none" : "off";
-      const flag = (on && active) || kind === "none";
-      if (flag) {
-        const top = rows.filter((r) => r.memberId === m.id && r.date === date && r.projectId).sort((a, b) => b.seconds - a.seconds)[0];
-        flags.push({ memberId: m.id, name: m.name, date, leaveType: on?.type ?? null, seconds: s, mostly: active && top ? projectLabel(t, top.projectId!) : null });
-      }
-      return { date, kind, seconds: s, leaveType: on?.type ?? null, flag };
+      const kind: AttendanceKind = on ? "leave" : !seen.has(m.id) ? "before" : active ? "worked" : date >= today ? "later" : !first || date < first ? "before" : "off";
+      return { date, kind, seconds: s, leaveType: on?.type ?? null };
     });
     return { memberId: m.id, name: m.name, title: m.title, cells, daysWorked: seen.has(m.id) ? daysWorked : null, leaveDays, canLeave: looksAfter.has(m.id) };
   });
@@ -530,7 +522,6 @@ export function attendance(t: Tables, session: Session | null, args: AttendanceA
   return {
     days,
     people,
-    flags: flags.sort((a, b) => a.date.localeCompare(b.date) || a.name.localeCompare(b.name)),
     leave: leave.map((l) => ({
       id: l.id,
       memberId: l.memberId,

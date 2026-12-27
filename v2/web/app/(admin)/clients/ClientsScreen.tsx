@@ -4,15 +4,20 @@ import Link from "next/link";
 import { useEffect, useRef, useState, useTransition, type ReactNode } from "react";
 import { clientTones } from "@/lib/colors";
 import type { Catalog, CatalogClient, CatalogProject } from "@/lib/data/queries";
-import { hoursText, hrs, initials, shortDate } from "@/lib/format";
+import { hoursText, shortDate } from "@/lib/format";
+import { Avatar } from "../../ui/Avatar";
 import { Dialog, Field, Toggle, ToastView, useToast, type Toast } from "../../ui/controls";
 import { Icon } from "../../ui/Icon";
 import { Empty, Header, Stat } from "../../ui/parts";
-import { archiveClient, archiveProject, removeAssignment, saveAssignment, saveClient, saveProject, type Result } from "./actions";
+import { Pick } from "../../ui/Pick";
+import { archiveClient, archiveProject, removeAssignment, saveAssignment, saveClient, saveProject, setOnClient, type Result } from "./actions";
+import { AddClients } from "./AddClients";
+import "./clients.css";
 
 type Assignment = CatalogProject["assignments"][number];
 type Open =
-  | { kind: "client"; id: string | null }
+  | { kind: "add" }
+  | { kind: "client"; id: string }
   | { kind: "project"; id: string | null; clientId?: string }
   | { kind: "assign"; projectId: string }
   | { kind: "dates"; assignment: Assignment };
@@ -28,48 +33,77 @@ function when(a: { startsAt: string | null; endsAt: string | null }) {
   return "Always";
 }
 
+type Worker = { who: string; team: boolean; known: boolean; name: string; editable: boolean; projects: string[] };
+
+/** Who is on a client now, once each, with the projects they're on when it isn't all of them. */
+export function workersOn(client: CatalogClient): Worker[] {
+  const open = client.projects.filter((p) => !p.archived);
+  const found = new Map<string, Worker>();
+  for (const p of open) {
+    for (const a of p.assignments) {
+      if (a.past) continue;
+      const worker = found.get(a.who) ?? { who: a.who, team: a.team, known: a.known, name: a.name, editable: true, projects: [] };
+      if (!worker.projects.includes(p.name)) worker.projects.push(p.name);
+      worker.editable &&= a.editable;
+      found.set(a.who, worker);
+    }
+  }
+  return [...found.values()]
+    .map((w) => (w.projects.length === open.length ? { ...w, projects: [] } : w))
+    .sort((a, b) => Number(b.team) - Number(a.team) || a.name.localeCompare(b.name));
+}
+
+/** The teams on a client by name, or Everyone when it's all of the firm's. */
+function teamsOn(workers: Worker[], all: Catalog["teamLists"]) {
+  const on = workers.filter((w) => w.team);
+  return all.length && all.every((t) => on.some((w) => w.who === `team:${t.id}`)) ? "Everyone" : on.map((w) => w.name).join(", ");
+}
+
+/** The person behind "member:<id>". */
+const memberOf = ({ who }: { who: string }) => who.slice("member:".length);
+const workerName = (w: Worker) => (w.team ? `${w.name} team` : w.name);
+const Face = ({ worker }: { worker: Worker }) => (
+  worker.known && !worker.team ? <Avatar id={memberOf(worker)} name={worker.name} className="small" title={workerName(worker)} />
+    : <span className="avatar small" title={workerName(worker)}>{worker.team ? <Icon name="people" size={14} /> : "?"}</span>
+);
+
 export function ClientsScreen({ data, selected, waiting = 0 }: { data: Catalog; selected?: string; waiting?: number }) {
   const [q, setQ] = useState("");
   const [current, setCurrent] = useState(selected);
   const [open, setOpen] = useState<Open | null>(null);
   const [toast, notify] = useToast();
-  const tone = clientTones(data.clients.filter((c) => !c.archived));
-  const projects = data.clients.flatMap((c) => c.projects);
-  const project = projects.find((p) => p.id === current) ?? projects.find((p) => !p.archived) ?? projects[0];
-  const client = project && data.clients.find((c) => c.id === project.clientId);
   const active = data.clients.filter((c) => !c.archived);
-  const select = (id: string) => {
+  const tone = clientTones(active);
+  const projects = data.clients.flatMap((c) => c.projects);
+  const project = projects.find((p) => p.id === current);
+  const client = project && data.clients.find((c) => c.id === project.clientId);
+  const count = active.flatMap((c) => c.projects).filter((p) => !p.archived).length;
+  const select = (id?: string) => {
     setCurrent(id);
-    window.history.replaceState(null, "", `?project=${id}`);
+    window.history.replaceState(null, "", id ? `?project=${id}` : "/clients");
   };
 
+  const add = <button type="button" className="btn primary small" onClick={() => setOpen({ kind: "add" })}><Icon name="plus" />Add clients</button>;
   const head = (
-    <Header title="Clients and projects" sub={`${active.length} clients · ${active.flatMap((c) => c.projects).filter((p) => !p.archived).length} projects`}>
+    <Header title="Clients" sub={data.clients.length ? `${active.length} ${active.length === 1 ? "client" : "clients"} · ${count} ${count === 1 ? "project" : "projects"}` : ""}>
       {waiting > 0 && <Link href="/clients/check" className="btn secondary small">{waiting} from Claude to check</Link>}
-      {data.canEdit && data.clients.length > 0 && <button type="button" className="btn quiet small" onClick={() => setOpen({ kind: "client", id: null })}>New client</button>}
-      {data.canEdit && active.length > 0 && projects.length > 0 && (
-        <button type="button" className="btn primary small" onClick={() => setOpen({ kind: "project", id: null, clientId: client && !client.archived ? client.id : undefined })}>
-          <Icon name="plus" />
-          New project
-        </button>
-      )}
+      {data.canEdit && data.clients.length > 0 && add}
     </Header>
   );
-
+  const edited = open?.kind === "client" ? data.clients.find((c) => c.id === open.id) : undefined;
   const dialogs = (
     <>
-      {open?.kind === "client" && (
-        <ClientDialog
-          client={data.clients.find((c) => c.id === open.id)}
-          teams={data.teams}
+      {open?.kind === "add" && (
+        <AddClients
+          data={data}
           onClose={() => setOpen(null)}
-          notify={notify}
-          onCreated={(id, name) => {
-            notify({ text: `Added ${name}. Add its first project next` });
-            setOpen({ kind: "project", id: null, clientId: id });
+          onAdded={(added) => {
+            notify({ text: `Added ${added} ${added === 1 ? "client" : "clients"}` });
+            setOpen(null);
           }}
         />
       )}
+      {edited && <ClientDialog client={edited} data={data} onClose={() => setOpen(null)} notify={notify} />}
       {open?.kind === "project" && (
         <ProjectDialog
           project={projects.find((p) => p.id === open.id)}
@@ -77,7 +111,6 @@ export function ClientsScreen({ data, selected, waiting = 0 }: { data: Catalog; 
           clients={data.clients}
           onClose={() => setOpen(null)}
           notify={notify}
-          onCreated={select}
         />
       )}
       {open?.kind === "assign" && project && <AssignDialog project={project} data={data} onClose={() => setOpen(null)} notify={notify} />}
@@ -90,11 +123,17 @@ export function ClientsScreen({ data, selected, waiting = 0 }: { data: Catalog; 
     return (
       <>
         {head}
+        <div className="scroll"><Empty lede="No clients yet." action={data.canEdit && add} /></div>
+        {dialogs}
+      </>
+    );
+  }
+  if (project && client) {
+    return (
+      <>
+        {head}
         <div className="scroll">
-          <Empty
-            lede="No clients yet."
-            action={data.canEdit && <button type="button" className="btn primary small" onClick={() => setOpen({ kind: "client", id: null })}><Icon name="plus" />New client</button>}
-          />
+          <ProjectDetail key={project.id} canEdit={data.canEdit} showsHours={data.showsHours} project={project} client={client} notify={notify} open={setOpen} back={() => select()} />
         </div>
         {dialogs}
       </>
@@ -102,79 +141,76 @@ export function ClientsScreen({ data, selected, waiting = 0 }: { data: Catalog; 
   }
 
   const needle = q.trim().toLowerCase();
-  const shown = (c: CatalogClient, archived: boolean) =>
-    c.projects.filter((p) => (archived ? p.archived || c.archived : !p.archived && !c.archived) && (!needle || matches(needle, c.name, c.code, p.name, p.code)));
-  const groups = active.filter((c) => (needle ? shown(c, false).length > 0 || matches(needle, c.name, c.code) : true));
-  const archivedRows = data.clients.flatMap((c) => shown(c, true).map((p) => ({ c, p })));
-  const archivedEmpty = data.clients.filter((c) => c.archived && !c.projects.length && (!needle || matches(needle, c.name, c.code)));
-  const row = (c: CatalogClient, p: CatalogProject, archived = false) => (
-    <button key={p.id} type="button" className="app-row" aria-current={p.id === project?.id} onClick={() => select(p.id)}>
-      <span className="tone-dot" data-tone={archived ? "none" : tone(c.id)} />
-      <span className="app-row-text">
-        <span className="app-row-name">{p.name}</span>
-        <span className="app-row-detail"><span className={archived ? undefined : "row-client"}>{c.name} · </span>{p.code}{p.billable ? "" : " · non-billable"}</span>
-      </span>
-      {data.showsHours && <span className="app-row-ms">{p.seconds > 0 ? hrs(p.seconds) : "—"}</span>}
-      <Icon name="chevron-right" />
-    </button>
-  );
+  const found = (c: CatalogClient) => !needle || matches(needle, c.name, c.code, ...c.projects.flatMap((p) => [p.name, p.code]));
+  const shown = active.filter(found).sort((a, b) => a.name.localeCompare(b.name));
+  const listed = new Set(data.teamLists.map((t) => t.id));
+  const teamless = shown.filter((c) => !c.teamIds.some((id) => listed.has(id)));
+  const groups = [
+    ...data.teamLists.map((t) => ({ id: t.id, name: t.name, clients: shown.filter((c) => c.teamIds.includes(t.id)) })),
+    { id: "", name: teamless.length < shown.length ? "No team" : "", clients: teamless },
+  ].filter((g) => g.clients.length);
+  const past = data.clients.filter((c) => (c.archived || c.projects.some((p) => p.archived)) && found(c));
+
+  const row = (c: CatalogClient, archived = false) => {
+    const workers = archived ? [] : workersOn(c);
+    const people = workers.filter((w) => !w.team);
+    return (
+      <tr key={c.id}>
+        <td>
+          <div className="client-name">
+            <span className="tone-dot" data-tone={archived ? "none" : tone(c.id)} />
+            {data.canEdit ? <button type="button" className="row-link" aria-label={`Edit ${c.name}`} onClick={() => setOpen({ kind: "client", id: c.id })}>{c.name}</button> : <b>{c.name}</b>}
+            {c.private && <span role="img" aria-label="Private" title="Private"><Icon name="lock" size={14} /></span>}
+          </div>
+        </td>
+        <td>{c.code}</td>
+        <td>
+          <div className="client-projects">
+            {c.projects.filter((p) => (archived ? p.archived || c.archived : !p.archived)).map((p) => <button key={p.id} type="button" className="client-project" onClick={() => select(p.id)}>{p.name}</button>)}
+            {data.canEdit && !archived && <button type="button" className="icon-btn" aria-label={`Add a project to ${c.name}`} title="Add a project" onClick={() => setOpen({ kind: "project", id: null, clientId: c.id })}><Icon name="plus" /></button>}
+          </div>
+        </td>
+        <td>
+          <div className="client-workers">
+            {workers.length > people.length && <span>{teamsOn(workers, data.teamLists)}</span>}
+            {people.slice(0, 6).map((w) => <Face key={w.who} worker={w} />)}
+            {people.length > 6 && <span className="avatar small more">+{people.length - 6}</span>}
+          </div>
+        </td>
+      </tr>
+    );
+  };
 
   return (
     <>
       {head}
       <div className="scroll">
-        <div className="split" data-showing={current ? "detail" : "list"}>
-          <div className="list-panel">
-            <label className="search">
-              <Icon name="search" />
-              <input className="field small" placeholder="Find a client, project or code" aria-label="Find a client, project or code" value={q} onChange={(e) => setQ(e.target.value)} />
-            </label>
-            {groups.length === 0 && archivedRows.length === 0 && archivedEmpty.length === 0 ? (
-              <div className="empty">
-                <p className="lede">Nothing matches “{q}”.</p>
-                <button type="button" className="btn secondary small" onClick={() => setQ("")}>Clear search</button>
-              </div>
-            ) : (
-              <>
-                {groups.map((c) => (
-                  <div key={c.id}>
-                    <button type="button" className="list-group" disabled={!data.canEdit} title={data.canEdit ? `Edit ${c.name}` : undefined} onClick={() => setOpen({ kind: "client", id: c.id })}>
-                      <span className="tone-dot" data-tone={tone(c.id)} />
-                      <span className="grow">{c.name}</span>
-                      <span className="faint">{c.private ? "Private · " : ""}{c.code}</span>
-                    </button>
-                    {shown(c, false).map((p) => row(c, p))}
-                    {data.canEdit && !c.projects.some((p) => !p.archived) && (
-                      <button type="button" className="app-row" onClick={() => setOpen({ kind: "project", id: null, clientId: c.id })}>
-                        <span className="app-row-detail">No projects yet. Add one.</span>
-                      </button>
-                    )}
-                  </div>
-                ))}
-                {(archivedRows.length > 0 || archivedEmpty.length > 0) && <div className="list-divider">Archived</div>}
-                {archivedRows.map(({ c, p }) => row(c, p, true))}
-                {archivedEmpty.map((c) => (
-                  <button key={c.id} type="button" className="list-group" disabled={!data.canEdit} onClick={() => setOpen({ kind: "client", id: c.id })}>
-                    <span className="tone-dot" data-tone="none" />
-                    <span className="grow">{c.name}</span>
-                    <span className="faint">{c.code}</span>
-                  </button>
-                ))}
-              </>
-            )}
+        <label className="search client-search">
+          <Icon name="search" />
+          <input className="field small" placeholder="Find a client, project or code" aria-label="Find a client, project or code" value={q} onChange={(e) => setQ(e.target.value)} />
+        </label>
+        {!groups.length && !past.length ? (
+          <div className="empty">
+            <p className="lede">Nothing matches “{q}”.</p>
+            <button type="button" className="btn secondary small" onClick={() => setQ("")}>Clear search</button>
           </div>
-          {project && client ? (
-            <ProjectDetail key={project.id} canEdit={data.canEdit} showsHours={data.showsHours} project={project} client={client} notify={notify} open={setOpen} back={() => {
-              setCurrent(undefined);
-              window.history.replaceState(null, "", "/clients");
-            }} />
-          ) : (
-            <Empty
-              lede="No projects yet."
-              action={data.canEdit && <button type="button" className="btn primary small" onClick={() => setOpen({ kind: "project", id: null })}><Icon name="plus" />New project</button>}
-            />
-          )}
-        </div>
+        ) : (
+          <table className="table clients-table">
+            <thead><tr><th>Client</th><th>Code</th><th>Projects</th><th>Who works on it</th></tr></thead>
+            {groups.map((g) => (
+              <tbody key={g.id}>
+                {g.name && <tr className="client-team"><th colSpan={4} scope="colgroup">{g.name} <span>{g.clients.length}</span></th></tr>}
+                {g.clients.map((c) => row(c))}
+              </tbody>
+            ))}
+            {past.length > 0 && (
+              <tbody>
+                <tr className="client-team"><th colSpan={4} scope="colgroup">Archived</th></tr>
+                {past.map((c) => row(c, true))}
+              </tbody>
+            )}
+          </table>
+        )}
       </div>
       {dialogs}
     </>
@@ -202,7 +238,7 @@ function ProjectDetail({ canEdit, showsHours, project, client, notify, open, bac
   return (
     <div className="stack detail">
       <div className="detail-head">
-        <button type="button" className="icon-btn outline detail-back" aria-label="All projects" onClick={back}>
+        <button type="button" className="icon-btn outline detail-back" aria-label="All clients" onClick={back}>
           <Icon name="chevron-left" />
         </button>
         <div className="grow">
@@ -293,7 +329,7 @@ function ProjectDetail({ canEdit, showsHours, project, client, notify, open, bac
           ) : (
             project.assignments.map((a) => (
               <div key={a.id} className="settings-row">
-                <span className="avatar">{a.team ? <Icon name="people" size={14} /> : a.known ? initials(a.name) : "?"}</span>
+                {a.known && !a.team ? <Avatar id={memberOf(a)} name={a.name} /> : <span className="avatar">{a.team ? <Icon name="people" size={14} /> : "?"}</span>}
                 <div className="settings-row-text">
                   <span className="settings-row-label">{a.team ? `${a.name} team` : a.name}</span>
                   <span className="settings-row-detail">{when(a)}</span>
@@ -398,46 +434,46 @@ function Actions({ busy, label, onClose, left }: { busy: boolean; label: string;
   );
 }
 
-function ClientDialog({ client, teams, onClose, notify, onCreated }: { client?: CatalogClient; teams: Catalog["teams"]; onClose: () => void; notify: Notify; onCreated: (id: string, name: string) => void }) {
-  const f = useForm({ name: client?.name ?? "", code: client?.code ?? "", email: "", billable: client?.billable ?? true, private: client?.private ?? false });
-  const [teamIds, setTeamIds] = useState(client?.teamIds ?? []);
+function ClientDialog({ client, data, onClose, notify }: { client: CatalogClient; data: Catalog; onClose: () => void; notify: Notify }) {
+  const { teams, assignable } = data;
+  const f = useForm({ name: client.name, code: client.code, billable: client.billable, private: client.private });
+  const [teamIds, setTeamIds] = useState(client.teamIds);
+  const [moving, save] = useSave(notify);
+  const workers = workersOn(client);
+  const others = [
+    ...assignable.teams.map((t) => ({ value: `team:${t.id}`, label: `${t.name} team` })),
+    ...assignable.members.map((m) => ({ value: `member:${m.id}`, label: m.name })),
+  ].filter((o) => !workers.some((w) => w.who === o.value && !w.projects.length));
   const [archiving, start] = useTransition();
   const { values: v, errors: e } = f;
   const archive = () =>
     start(async () => {
-      const r = await archiveClient(client!.id, !client!.archived).catch((): Result => ({ ok: false, message: "Couldn’t archive the client: Daylens didn’t answer. Try again." }));
-      notify(r.ok ? { text: client!.archived ? `Restored ${client!.name}` : `Archived ${client!.name} and hid its projects from pickers` } : { text: r.message, error: true });
+      const r = await archiveClient(client.id, !client.archived).catch((): Result => ({ ok: false, message: "Couldn’t archive the client: Daylens didn’t answer. Try again." }));
+      notify(r.ok ? { text: client.archived ? `Restored ${client.name}` : `Archived ${client.name} and hid its projects from pickers` } : { text: r.message, error: true });
       if (r.ok && f.alive.current) onClose();
     });
   return (
     <Dialog
-      title={client ? "Edit client" : "New client"}
+      title="Edit client"
       onClose={onClose}
       onSubmit={() =>
         f.submit(
-          () => saveClient(client?.id ?? null, { name: v.name, code: v.code, billable: v.billable, private: v.private, teamIds, ...(client ? {} : { emailDomains: csv(v.email) }) }),
-          (r) => {
+          () => saveClient(client.id, { name: v.name, code: v.code, billable: v.billable, private: v.private, teamIds }),
+          () => {
             if (!f.alive.current) return;
-            if (client) {
-              notify({ text: `Saved ${v.name.trim()}` });
-              onClose();
-            } else onCreated(r.id!, v.name.trim());
+            notify({ text: `Saved ${v.name.trim()}` });
+            onClose();
           },
         )
       }
     >
-      <Field label="Name" error={e.name}>
-        <input className="field" aria-invalid={!!e.name} value={v.name} onChange={(x) => f.set("name")(x.target.value)} placeholder="Mara Coffee Exporters" />
-      </Field>
-      <div className="form-row">
-        <Field label="Code" error={e.code}>
-          <input className="field" aria-invalid={!!e.code} value={v.code} onChange={(x) => f.set("code")(x.target.value)} placeholder="MCE" />
+      <div className="form-row client-words">
+        <Field label="Name" error={e.name}>
+          <input className="field" aria-invalid={!!e.name} value={v.name} onChange={(x) => f.set("name")(x.target.value)} />
         </Field>
-        {!client && (
-          <Field label="Email domain" error={e.emailDomains}>
-            <input className="field" aria-invalid={!!e.emailDomains} value={v.email} onChange={(x) => f.set("email")(x.target.value)} placeholder="maracoffee.example" />
-          </Field>
-        )}
+        <Field label="Code" error={e.code}>
+          <input className="field" aria-invalid={!!e.code} value={v.code} onChange={(x) => f.set("code")(x.target.value)} />
+        </Field>
       </div>
       {teams.length > 0 && (
         <div className="field-label" role="group" aria-label="Teams">
@@ -466,12 +502,28 @@ function ClientDialog({ client, teams, onClose, notify, onCreated }: { client?: 
         </span>
         <Toggle checked={v.private} label="Private" onChange={f.set("private")} />
       </div>
+      {!client.archived && (
+        <section className="client-people" aria-label="Who works on it">
+          <div>
+            <span className="grow">Who works on it</span>
+            {others.length > 0 && <Pick quiet label="Add someone" options={others} disabled={moving} onPick={(who) => save(() => setOnClient(client.id, who, true), `Added ${others.find((o) => o.value === who)!.label} to ${client.name}`)} />}
+          </div>
+          {workers.map((w) => (
+            <div key={w.who}>
+              <Face worker={w} />
+              <span className="grow">{workerName(w)}{w.projects.length > 0 && <small>Only {w.projects.join(", ")}</small>}</span>
+              {w.editable && <button type="button" className="icon-btn" aria-label={`Take ${workerName(w)} off ${client.name}`} title="Remove" disabled={moving} onClick={() => save(() => setOnClient(client.id, w.who, false), `Took ${workerName(w)} off ${client.name}`)}><Icon name="x" /></button>}
+            </div>
+          ))}
+          {!workers.length && <p className="muted">Nobody yet.</p>}
+        </section>
+      )}
       {e.form && <p className="form-error">{e.form}</p>}
       <Actions
         busy={f.busy}
-        label={client ? "Save" : "Add client"}
+        label="Save"
         onClose={onClose}
-        left={client && (
+        left={(
           <button type="button" className={`btn small ${client.archived ? "secondary" : "danger-quiet"}`} disabled={archiving} aria-busy={archiving} onClick={archive}>
             {client.archived ? "Restore client" : "Archive client"}
           </button>
@@ -487,14 +539,12 @@ function ProjectDialog({
   clients,
   onClose,
   notify,
-  onCreated,
 }: {
   project?: CatalogProject;
   clientId?: string;
   clients: CatalogClient[];
   onClose: () => void;
   notify: Notify;
-  onCreated: (id: string) => void;
 }) {
   const choices = clients.filter((c) => !c.archived || c.id === project?.clientId);
   const f = useForm({ name: project?.name ?? "", clientId: project?.clientId ?? clientId ?? choices[0]?.id ?? "", code: project?.code ?? "", keywords: project?.keywords.join(", ") ?? "", billable: project?.billable ?? true });
@@ -513,17 +563,15 @@ function ProjectDialog({
       onSubmit={() =>
         f.submit(
           () => saveProject(project?.id ?? null, { name: v.name, clientId: v.clientId, code: v.code, keywords: csv(v.keywords), billable: v.billable }),
-          (r) => {
+          () => {
             notify({ text: project ? `Saved ${v.name.trim()}` : `Created ${v.name.trim()}` });
-            if (!f.alive.current) return;
-            if (!project) onCreated(r.id!);
-            onClose();
+            if (f.alive.current) onClose();
           },
         )
       }
     >
       <Field label="Name" error={e.name}>
-        <input className="field" aria-invalid={!!e.name} value={v.name} onChange={(x) => f.set("name")(x.target.value)} placeholder="FY2027 statutory audit" />
+        <input className="field" aria-invalid={!!e.name} value={v.name} onChange={(x) => f.set("name")(x.target.value)} placeholder="2027 tax return" />
       </Field>
       <div className="form-row">
         <Field label="Client" error={e.clientId}>
@@ -532,7 +580,7 @@ function ProjectDialog({
           </select>
         </Field>
         <Field label="Code" error={e.code}>
-          <input className="field" aria-invalid={!!e.code} value={v.code} onChange={(x) => f.set("code")(x.target.value)} placeholder="LKB-AUD-27" />
+          <input className="field" aria-invalid={!!e.code} value={v.code} onChange={(x) => f.set("code")(x.target.value)} placeholder="LKB-TAX-27" />
         </Field>
       </div>
       <Field label="Keywords people’s work might mention" error={e.keywords}>

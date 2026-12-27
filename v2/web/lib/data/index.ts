@@ -10,12 +10,14 @@ import { ACTIVE_WINDOW_MS, attendance, catalog, directory, me, overview, people,
 export { approveTimesheets, getReviewer, rejectTimesheet, reopenTimesheet } from "./review";
 export { recordLeave, removeLeave, updateLeave } from "./leave";
 export { getFirmAi, setAccess, setFirmAi, setMemberActive, updateMember, updatePolicy } from "./settings";
+export { getStarted } from "./started";
+export { addClients, addPerson, addProject, finishStep, getSetup, saveFirm, setClientBillable, setFirstDay, setPersonRole, setPersonTeam, setWhoSees } from "./setup";
 export { getTotals } from "./totals-only";
 export { getMyTeam, pickPerson, startTeam } from "./my-team";
 export { getLeaveSync, setLeaveSync, syncLeaveNow } from "./odoo-leave";
 export { getOdoo, saveOdoo, sendToOdoo, type OdooResult } from "./odoo";
 export { getAudit, logExport } from "./audit";
-export { assign, createClient, createProject, setClientArchived, setProjectArchived, unassign, updateAssignment, updateClient, updateProject, ValidationError } from "./catalog";
+export { assign, createClient, createProject, putOnClient, setClientArchived, setProjectArchived, takeOffClient, unassign, updateAssignment, updateClient, updateProject, ValidationError } from "./catalog";
 
 /**
  * The one way screens read and write org data. Each call loads only the admin's org and scope, as daylens_app,
@@ -61,7 +63,7 @@ export function getOverview(session: Session, args: OverviewArgs, now = Date.now
   });
 }
 
-export function getPeople(session: Session, args: PeopleArgs, now = Date.now(), db: Db = appDb()) {
+export function getPeople(session: Session, args: PeopleArgs, db: Db = appDb()) {
   return asAdmin(db, session.memberId, async (tx) => {
     const t = await loadOrg(tx, session.memberId);
     const access = requireAdmin(t, session);
@@ -69,11 +71,11 @@ export function getPeople(session: Session, args: PeopleArgs, now = Date.now(), 
     await loadRollups(tx, t, access.org.id, args.from, args.to, ids);
     await splitClientTime(tx, t, access.org, args.from, args.to);
     if (isWeek(args)) await loadTimesheets(tx, t, access.org.id, args.from, ids, false);
-    return people(t, session, args, now);
+    return people(t, session, args);
   });
 }
 
-export function getPerson(session: Session, args: Range & { memberId: string }, now = Date.now(), db: Db = appDb()) {
+export function getPerson(session: Session, args: Range & { memberId: string }, db: Db = appDb()) {
   return asAdmin(db, session.memberId, async (tx) => {
     const t = await loadOrg(tx, session.memberId);
     const access = requireAdmin(t, session);
@@ -85,7 +87,7 @@ export function getPerson(session: Session, args: Range & { memberId: string }, 
       await loadBlocks(tx, t, access.org.id, dayStart(args.from, tz), dayEnd(args.to, tz), [id]);
     }
     if (isWeek(args)) await loadTimesheets(tx, t, access.org.id, args.from, [id], true);
-    return person(t, session, args, now);
+    return person(t, session, args);
   });
 }
 
@@ -106,7 +108,7 @@ function readTimesheets<T>(session: Session, args: { weekStart: string; teamId?:
     await loadTimesheets(tx, t, access.org.id, args.weekStart, ids, true);
     if ("details" in access) access.details = await reviewDetails(tx, t.timesheets.map((s) => s.id));
     else if (ids) await loadRollups(tx, t, access.org.id, args.weekStart, addDays(args.weekStart, 6), ids);
-    return read(t, access, timesheetQueue(t, access, args, await loadWaiting(tx, access.org.id, ids), Date.now()));
+    return read(t, access, timesheetQueue(t, access, args, await loadWaiting(tx, access.org.id, ids)));
   });
 }
 

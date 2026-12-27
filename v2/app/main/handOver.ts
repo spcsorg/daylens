@@ -1,12 +1,12 @@
-// Personal Daylens and Daylens Enterprise on one computer. Only the one opened last runs, so only it records, and each
-// keeps its own record. They find each other through a folder of their own, which holds where each app is, which one is
-// open and where its window was, and nothing from either record.
+// Personal Daylens and Daylens Enterprise on one computer. Only the one opened last runs, and each keeps its own record.
+// They find each other through a folder of their own, which holds where each app is, which one is open and where its
+// window was, and nothing from either record. That only one records is kept by the recorders (capture/turn.ts).
 import { existsSync, mkdirSync, readFileSync, renameSync, unwatchFile, watchFile, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { setTimeout as wait } from 'node:timers/promises'
+import { otherThan, type Edition } from '../shared/edition.ts'
 
-export type Edition = 'personal' | 'enterprise'
 export interface Bounds { x: number; y: number; width: number; height: number; maximized?: boolean }
 
 interface State {
@@ -14,8 +14,6 @@ interface State {
   open: Edition
   pid: number
   at: number
-  // The last one to have recorded.
-  recorded?: Edition
   // Where the window it takes over from was.
   bounds?: Bounds
   shown?: boolean
@@ -33,10 +31,9 @@ function isAlive(pid: number): boolean {
 }
 
 /** `dir` null: this Daylens never shares the computer, as when it runs from source. */
-export function createHandOver({ dir, me, self, alive = isAlive, log = () => {}, loginMs = 15_000, quitMs = 10_000, openMs = 15_000 }: { dir: string | null; me: Edition; self: string; alive?: (pid: number) => boolean; log?: (line: string) => void; loginMs?: number; quitMs?: number; openMs?: number }) {
-  const them: Edition = me === 'personal' ? 'enterprise' : 'personal'
+export function createHandOver({ dir, me, self, alive = isAlive, log = () => {}, loginMs = 15_000, quitMs = 10_000, openMs = 30_000 }: { dir: string | null; me: Edition; self: string; alive?: (pid: number) => boolean; log?: (line: string) => void; loginMs?: number; quitMs?: number; openMs?: number }) {
+  const them = otherThan(me)
   const file = dir && path.join(dir, 'open.json')
-  let came = false
   let bounds: Bounds | undefined
   let switched = false
 
@@ -48,15 +45,17 @@ export function createHandOver({ dir, me, self, alive = isAlive, log = () => {},
     }
   }
   // Written beside and renamed, so the other never reads half of it.
-  function write(name: string, value: object): void {
-    if (!dir) return
+  function write(name: string, value: object): boolean {
+    if (!dir) return false
     try {
       mkdirSync(dir, { recursive: true, mode: 0o700 })
       const part = path.join(dir, `${name}.${process.pid}`)
       writeFileSync(part, JSON.stringify(value), { mode: 0o600 })
       renameSync(part, path.join(dir, name))
+      return true
     } catch (err) {
       log(`hand-over: ${name} wasn't saved: ${err}`)
+      return false
     }
   }
   const state = () => (dir ? read<State>('open.json') : null)
@@ -71,8 +70,6 @@ export function createHandOver({ dir, me, self, alive = isAlive, log = () => {},
 
   return {
     other,
-    /** The other was the last to record, so what happened until now belongs to its record and not to this one. */
-    came: () => came,
     bounds: () => bounds,
     /** The person switched here from the other. */
     switched: () => switched,
@@ -84,18 +81,11 @@ export function createHandOver({ dir, me, self, alive = isAlive, log = () => {},
       if (atLogin && state()?.open === them && other())
         for (const until = Date.now() + loginMs; Date.now() < until; await wait(250)) if (running(state())) return false
       const was = state()
-      came = was?.recorded === them
       switched = was?.open === me && was.pid === 0 && !!was.bounds
       if (switched) bounds = was!.bounds
-      write('open.json', { open: me, pid: process.pid, at: Date.now(), recorded: was?.recorded } satisfies State)
+      write('open.json', { open: me, pid: process.pid, at: Date.now() } satisfies State)
       if (running(was)) for (const until = Date.now() + quitMs; alive(was!.pid) && Date.now() < until; await wait(100));
       return true
-    },
-
-    /** This one is about to record. */
-    recording(): void {
-      const now = state()
-      if (now?.open === me) write('open.json', { ...now, recorded: me })
     },
 
     shown(): void {
@@ -105,7 +95,11 @@ export function createHandOver({ dir, me, self, alive = isAlive, log = () => {},
 
     /** `asked` runs once the other has been opened. */
     watch(asked: () => void): void {
-      if (file) watchFile(file, { interval: 500 }, () => state()?.open === them && asked())
+      if (!file) return
+      const look = () => state()?.open === them && asked()
+      watchFile(file, { interval: 500 }, look)
+      // The other may have opened since this one arrived.
+      look()
     },
 
     /** Opens the other, once this one has stopped recording. False when it never came. */
@@ -113,7 +107,7 @@ export function createHandOver({ dir, me, self, alive = isAlive, log = () => {},
       const at = other()
       if (!at) return false
       if (file) unwatchFile(file)
-      write('open.json', { open: them, pid: 0, at: Date.now(), recorded: state()?.recorded, bounds: from } satisfies State)
+      if (!write('open.json', { open: them, pid: 0, at: Date.now(), bounds: from } satisfies State)) return false
       try {
         await open(at)
       } catch (err) {
@@ -122,10 +116,10 @@ export function createHandOver({ dir, me, self, alive = isAlive, log = () => {},
       }
       for (const until = Date.now() + openMs; Date.now() < until; await wait(100)) {
         const now = state()
-        if (now?.open === them && now.shown) return true
+        if (now?.shown && running(now)) return true
       }
-      // Open but slow to show its window, it still has the computer.
-      return running(state())
+      // Never opened, gone again, or stuck without a window: this one comes back, and one still starting then closes.
+      return false
     },
   }
 }

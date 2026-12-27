@@ -46,7 +46,7 @@ it("opens Reports in one scoped transaction using the firm's Monday and clamps a
   const logQuery = vi.fn();
   const db = drizzle(env.pool, { schema, casing: "snake_case", logger: { logQuery } });
   const now = Date.parse("2026-11-22T22:30:00Z");
-  const teamId = team("Audit");
+  const teamId = team("Accounting");
   const page = await getReportPage(admin(), { date: "2026-12-01", teamId }, db, now);
   expect(logQuery.mock.calls.length).toBeLessThanOrEqual(7);
   expect(page).toEqual({ now: weekStart, data: await getReports(admin(), { weekStart, teamId }, env.db, now) });
@@ -97,10 +97,10 @@ it("compares this week so far with the same days last week, never a part week ag
 });
 
 it("keeps team scope on the people, client details and answers and denies staff and foreign teams", async () => {
-  const teamId = team("Audit");
+  const teamId = team("Accounting");
   const scoped = await getReports(admin(), { weekStart, teamId }, env.db);
   const ids = new Set(env.tables.teamMembers.filter((x) => x.teamId === teamId).map((x) => x.memberId));
-  expect(scoped.teams.map((t) => t.name)).toEqual(["Audit", "Tax"]);
+  expect(scoped.teams.map((t) => t.name)).toEqual(["Accounting", "Tax"]);
   expect(new Set(scoped.people.map((p) => p.id))).toEqual(ids);
   expect(scoped.clients.every((c) => c.contributors.every((p) => ids.has(p.id)))).toBe(true);
   expect(JSON.stringify(scoped)).not.toContain("Tomás Herrera");
@@ -111,7 +111,7 @@ it("keeps team scope on the people, client details and answers and denies staff 
 });
 
 it("keeps every client option in the selected team's two weeks after filtering", async () => {
-  const teamId = team("Audit");
+  const teamId = team("Accounting");
   const all = await getReports(admin(), { weekStart, teamId }, env.db);
   const [first, second] = all.clients.filter((c) => c.id);
   const filtered = await getReports(admin(), { weekStart, teamId, clientId: first!.id! }, env.db);
@@ -168,7 +168,7 @@ it("splits direct client work at local midnight, applies corrections and answers
   const org = env.tables.orgs[0]!;
   const start = dayStart(weekStart, org.policy.timeZone);
   const scope = { orgId: org.id, ...as("Grace Mukamana") };
-  const project = env.tables.projects.find((p) => p.code === "LKB-AUD-26")!;
+  const project = env.tables.projects.find((p) => p.code === "LKB-ACC-26")!;
   const direct = randomUUID();
   await env.pool.query("insert into clients (id,org_id,name,code,aliases,domains,billable) values ($1,$2,'Bakery','BAKE','{}','{}',true)", [direct, org.id]);
   await env.pool.query("insert into client_assignments (org_id,member_id,client_id) values ($1,$2,$3)", [org.id, scope.memberId, direct]);
@@ -181,7 +181,7 @@ it("splits direct client work at local midnight, applies corrections and answers
   const clientOnly = { ...block(-1, 1), clientId: direct };
   const assigned = { ...block(2, 5), clientId: project.clientId, projectId: project.id };
   await send(clientOnly, block(1, 2), assigned, { ...block(5, 6), kind: "idle" });
-  const read = (clientId?: string) => getReports(admin(), { weekStart, teamId: team("Audit"), clientId }, env.db);
+  const read = (clientId?: string) => getReports(admin(), { weekStart, teamId: team("Accounting"), clientId }, env.db);
   const data = await read();
   expect(data.current).toEqual({ seconds: 18000, billableSeconds: 14400, approved: 0, unattributedSeconds: 3600 });
   expect(data.previous).toEqual({ seconds: 3600, billableSeconds: 3600, approved: 0, unattributedSeconds: 0 });
@@ -324,7 +324,7 @@ it("gives the same billable share in Reports, Overview, People and a person's we
   const org = env.tables.orgs[0]!;
   const start = dayStart(range.from, org.policy.timeZone) + 9 * 3_600_000;
   const scope = { orgId: org.id, ...as("Grace Mukamana") };
-  const project = env.tables.projects.find((p) => p.code === "LKB-AUD-26")!;
+  const project = env.tables.projects.find((p) => p.code === "LKB-ACC-26")!;
   const client = randomUUID();
   await env.pool.query("insert into clients (id,org_id,name,code,aliases,domains,billable) values ($1,$2,'Orchard','ORCH','{}','{}',true)", [client, org.id]);
   await env.pool.query("insert into client_assignments (org_id,member_id,client_id) values ($1,$2,$3)", [org.id, scope.memberId, client]);
@@ -355,7 +355,7 @@ it("counts time on two computers once in Reports, Overview, People and a person'
   const org = env.tables.orgs[0]!;
   const start = dayStart(range.from, org.policy.timeZone) + 9 * 3_600_000;
   const scope = { orgId: org.id, ...as("Grace Mukamana") };
-  const project = env.tables.projects.find((p) => p.code === "LKB-AUD-26")!;
+  const project = env.tables.projects.find((p) => p.code === "LKB-ACC-26")!;
   const client = randomUUID();
   await env.pool.query("insert into clients (id,org_id,name,code,aliases,domains,billable) values ($1,$2,'Two Desks','DESK','{}','{}',true)", [client, org.id]);
   await env.pool.query("insert into client_assignments (org_id,member_id,client_id) values ($1,$2,$3)", [org.id, scope.memberId, client]);
@@ -436,7 +436,6 @@ it("gives a firm that uses clients but no projects the same hours in My Firm, Pe
   }
   const monday = { from: range.from, to: range.from };
   expect((await getOverview(owner(), { ...monday, clientId: bakery })).totalSeconds).toBe(3.5 * hour);
-  expect((await getOverview(owner(), range)).coverage).toBe(firm.coverage);
 });
 
 it("follows a client's billable setting in My Firm, People, a person's week and Client summary as Reports does, without a new sync", async () => {
@@ -444,7 +443,7 @@ it("follows a client's billable setting in My Firm, People, a person's week and 
   const org = env.tables.orgs[0]!;
   const start = dayStart(range.from, org.policy.timeZone);
   const scope = { orgId: org.id, ...as("Grace Mukamana") };
-  const project = env.tables.projects.find((p) => p.code === "LKB-AUD-26")!;
+  const project = env.tables.projects.find((p) => p.code === "LKB-ACC-26")!;
   const [off, on] = [randomUUID(), randomUUID()];
   for (const [id, name, code, billable] of [[off, "Quiet Mill", "MILL", false], [on, "Loud Forge", "FORGE", true]]) {
     await env.pool.query("insert into clients (id,org_id,name,code,aliases,domains,billable) values ($1,$2,$3,$4,'{}','{}',$5)", [id, org.id, name, code, billable]);
@@ -473,7 +472,7 @@ it("follows a client's billable setting in My Firm, People, a person's week and 
       billable: [firm.billableSeconds, report.current.billableSeconds, person.billableShare! * person.seconds, own.totals.billableSeconds].map(Math.round),
       byClient,
       still: {
-        seconds: [firm.totalSeconds, report.current.seconds, person.seconds, own.totals.seconds], coverage: [firm.coverage, person.coverage, own.totals.coverage],
+        seconds: [firm.totalSeconds, report.current.seconds, person.seconds, own.totals.seconds],
         idle: [person.idleSeconds, own.totals.idleSeconds], project: [firm.withProjectSeconds, own.totals.withProjectSeconds], clients: firm.byClient.map((c) => [c.id, c.seconds]),
       },
     };

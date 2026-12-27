@@ -39,10 +39,11 @@ it("gives each sample team one approver and names that approver for each employe
   const { people } = await directory("Paul Mwangi");
   for (const team of env.tables.teams) {
     const rows = people.filter((p) => p.teams.includes(team.name));
-    const approvers = rows.filter((p) => p.role === "Approver");
+    const approvers = rows.filter((p) => p.roleName === "Approver");
     expect(approvers, team.name).toHaveLength(1);
-    for (const employee of rows.filter((p) => p.role === "Employee")) {
+    for (const employee of rows.filter((p) => p.roleName === "Staff")) {
       expect(employee.approver, employee.name).toBe(approvers[0]!.name);
+      expect(employee.weeksTo, employee.name).toBe(approvers[0]!.name);
     }
   }
 });
@@ -51,11 +52,12 @@ it("shows direct client assignments separately from project work and keeps each 
   const grace = member("Grace Mukamana");
   const { people, clients } = await directory("Paul Mwangi");
   expect(people.find((p) => p.id === grace.id)).toEqual({
-    id: grace.id, name: grace.name, email: grace.email, role: "Employee", teams: ["Audit"],
-    editable: true, teamIds: [env.tables.teams.find((t) => t.name === "Audit")!.id],
+    id: grace.id, name: grace.name, email: grace.email, role: "staff", roleName: "Staff", weeksTo: expect.any(String), teams: ["Accounting"],
+    editable: true, teamIds: [env.tables.teams.find((t) => t.name === "Accounting")!.id],
     approver: expect.any(String), approverId: grace.approverId, clients: [{ id: client, name: "Fern Books" }],
   });
-  expect(people.find((p) => p.name === "Paul Mwangi")?.role).toBe("Admin");
+  expect(people.find((p) => p.name === "Paul Mwangi")).toMatchObject({ roleName: "Owner", weeksTo: "Nobody" });
+  expect(people.find((p) => p.name === "Diane Ingabire")).toMatchObject({ roleName: "Director", weeksTo: "Paul Mwangi" });
   expect(people.some((p) => p.id === otherOwner)).toBe(false);
   expect(clients.some((c) => c.id === otherClient)).toBe(false);
   const other = await getDirectory({ memberId: otherOwner }, env.db);
@@ -98,4 +100,15 @@ it("keeps normalised emails unique within a firm and sign-in identities unique a
   const grace = member("Grace Mukamana");
   await expect(env.pool.query("update members set email = $1 where id = $2", [` ${grace.email.toUpperCase()} `, member("Eric Nkurunziza").id])).rejects.toMatchObject({ code: "23505" });
   await expect(env.pool.query("update members set clerk_subject = 'user_other' where id = $1", [grace.id])).rejects.toMatchObject({ code: "23505" });
+});
+
+it("sends a week to whoever leads the team when no approver is named, and never guesses for someone who can't see who that is", async () => {
+  const grace = member("Grace Mukamana");
+  const row = async (viewer: string) => (await directory(viewer)).people.find((p) => p.id === grace.id)!;
+  await env.pool.query("update members set approver_id = null where id = $1", [grace.id]);
+  expect((await row("Paul Mwangi")).weeksTo).toBe("Diane Ingabire");
+  expect((await row("Diane Ingabire")).weeksTo).toBe("Diane Ingabire");
+  await env.pool.query("update members set approver_id = $1 where id = $2", [env.tables.members.find((m) => m.role === "approver" && !env.tables.teamMembers.some((r) => r.memberId === m.id && ["Accounting", "Tax"].includes(env.tables.teams.find((t) => t.id === r.teamId)!.name)))!.id, grace.id]);
+  expect((await row("Diane Ingabire")).weeksTo).toBeNull();
+  await env.pool.query("update members set approver_id = $1 where id = $2", [grace.approverId, grace.id]);
 });

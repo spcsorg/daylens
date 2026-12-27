@@ -8,7 +8,6 @@
 .my-week b, .my-week strong { font-weight: 500; }
 .my-week small { display: block; color: var(--ent-muted); font: var(--ent-caption); }
 .week-sub { margin-bottom: 16px; color: var(--ent-muted); }
-.week-late { color: var(--ent-negative); }
 .week-state {
   display: inline-flex; align-items: center; gap: 8px; height: 28px; padding: 0 12px; border-radius: 6px; white-space: nowrap;
   background: var(--ent-block); color: var(--ent-secondary); font: var(--ent-body-strong);

@@ -120,6 +120,8 @@ const win = Object.assign(new Target(), {
   matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
   daylens: {
     platform: 'darwin',
+    shell: () => new Promise(() => {}),
+    onShell: () => () => {},
     query: async (q: { q: string }) => (asked.push(q), structuredClone(answer(q))),
     onReader: (fn: Handler) => (hear.push(fn), () => (hear = hear.filter((f) => f !== fn))),
   },

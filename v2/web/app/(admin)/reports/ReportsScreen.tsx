@@ -3,8 +3,9 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import type { AttributionShares, Reports } from "@/lib/data/reports";
-import { hoursText, hrs, initials, roundHours } from "@/lib/format";
+import { hoursText, hrs, roundHours } from "@/lib/format";
 import { webEvent } from "@/lib/productEvents";
+import { Avatar } from "../../ui/Avatar";
 import { Icon } from "../../ui/Icon";
 import { AskButton, Header } from "../../ui/parts";
 import { columns, orderedPeople, percentages, type Sort } from "./order";
@@ -23,17 +24,18 @@ const SHARES = [
 
 function Attribution({ data }: { data: Reports["attribution"] }) {
   const total = worked(data);
-  const split = (p: AttributionShares) => percentages(SHARES.map(([key]) => p[key]));
+  const shown = SHARES.filter(([key]) => data[key] > 0 || key !== "unattributedSeconds");
+  const split = (p: AttributionShares) => percentages(shown.map(([key]) => p[key]));
   const firm = split(data);
   return (
     <section className="report-card report-attribution" aria-labelledby="report-attribution">
       <div className="report-key"><h2 id="report-attribution">Who set the client</h2><small>Share of this week’s work time</small></div>
       {total ? <>
         <span className="attribution-bar" aria-hidden="true">
-          {SHARES.map(([key]) => <span key={key} data-share={key} style={{ width: (100 * data[key] / total) + "%" }} />)}
+          {shown.map(([key]) => <span key={key} data-share={key} style={{ width: (100 * data[key] / total) + "%" }} />)}
         </span>
         <div className="attribution-shares">
-          {SHARES.map(([key, label], i) => (
+          {shown.map(([key, label], i) => (
             <div key={key} data-share={key}>
               <h3>{label}</h3>
               <strong>{firm[i]}%</strong> <b>{hrs(data[key])}</b>
@@ -46,14 +48,14 @@ function Attribution({ data }: { data: Reports["attribution"] }) {
         <h3 className="attribution-people">By person ({data.people.length})</h3>
         <div className="report-table attribution-table">
           <table aria-label={`Who set the client, by person (${data.people.length})`}>
-            <thead><tr><th>Person</th><th>Work</th>{SHARES.map(([key, label]) => <th key={key}>{label}</th>)}</tr></thead>
+            <thead><tr><th>Person</th><th>Work</th>{shown.map(([key, label]) => <th key={key}>{label}</th>)}</tr></thead>
             <tbody>{data.people.map((p) => {
               const shares = split(p);
               return (
                 <tr key={p.id}>
-                  <td><span className="report-person"><span className="avatar" aria-hidden="true">{initials(p.name)}</span>{p.name}</span><small>{hrs(worked(p))}</small></td>
+                  <td><span className="report-person"><Avatar id={p.id} name={p.name} aria-hidden="true" />{p.name}</span><small>{hrs(worked(p))}</small></td>
                   <td>{hrs(worked(p))}</td>
-                  {SHARES.map(([key], i) => <td key={key}>{hrs(p[key])}<span>{shares[i]}%</span></td>)}
+                  {shown.map(([key], i) => <td key={key}>{hrs(p[key])}<span>{shares[i]}%</span></td>)}
                 </tr>
               );
             })}</tbody>
@@ -81,7 +83,7 @@ function People({ data, last, sort, dir, onSort }: { data: Reports; last: string
             const delta = p.seconds - p.previousSeconds;
             return (
               <tr key={p.id}>
-                <td><span className="report-person"><span className="avatar" aria-hidden="true">{initials(p.name)}</span>{p.name}</span><small>{p.team}</small></td>
+                <td><span className="report-person"><Avatar id={p.id} name={p.name} aria-hidden="true" />{p.name}</span><small>{p.team}</small></td>
                 <td>{p.team || "No team"}</td><td>{hrs(p.seconds)}</td><td>{share(billable(p))}</td>
                 <td title={`${last} ${hrs(p.previousSeconds)}`}>{roundHours(Math.abs(delta)) === 0 ? "" : delta > 0 ? "↑ " : "↓ "}{hrs(Math.abs(delta))}</td>
               </tr>
@@ -147,7 +149,7 @@ export function ReportsScreen({ data, now, team, client, canExport }: ReportProp
           <Metric label="Hours recorded" value={hoursText(current.seconds)} unit="h" previous={hrs(previous.seconds)} last={last} />
           <Metric label="Billable" value={pct === null ? "No hours" : String(pct)} unit={pct === null ? undefined : "%"} previous={share(lastPct)} last={last} points={pct === null || lastPct === null ? null : pct - lastPct} />
           <Metric label="Weeks approved" value={String(current.approved)} unit={`of ${people.length}`} previous={String(previous.approved)} last="Last week" />
-          <Metric label="No client" value={hoursText(current.unattributedSeconds)} unit="h" previous={hrs(previous.unattributedSeconds)} last={last} />
+          {current.unattributedSeconds + previous.unattributedSeconds > 0 && <Metric label="No client" value={hoursText(current.unattributedSeconds)} unit="h" previous={hrs(previous.unattributedSeconds)} last={last} />}
         </div>
         <div className="report-grid">
           <section className="report-clients">

@@ -3,7 +3,7 @@
 import { useCallback, useState, useTransition } from "react";
 import type { Settings, SettingsMember } from "@/lib/data/queries";
 import { roleLabel } from "@/lib/domain/model";
-import { initials } from "@/lib/format";
+import { Avatar } from "../../ui/Avatar";
 import { Dialog, Field, ToastView, useToast, type Toast } from "../../ui/controls";
 import { Icon } from "../../ui/Icon";
 import { accessLine } from "./AccessTab";
@@ -11,11 +11,9 @@ import { saveMember, saveOdooConnection, savePolicy, setActive, type Result } fr
 
 type Notify = (t: Toast) => void;
 
-const DUE_DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+const WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 const failed = (): Result => ({ ok: false, message: "Couldn’t save: Daylens didn’t answer. Try again." });
 const first = (name: string) => name.split(" ")[0];
-const hhmm = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
-const minutes = (v: string) => (/^\d{2}:\d{2}$/.test(v) ? Number(v.slice(0, 2)) * 60 + Number(v.slice(3)) : NaN);
 
 /** Pulses a button once on success instead of changing its label. */
 function usePulse(): [boolean, () => void, () => void] {
@@ -39,12 +37,8 @@ export function Row({ label, detail, error, children }: { label: string; detail:
 export function PolicyTab({ data }: { data: Settings }) {
   const p = data.policy;
   const [timeZone, setTimeZone] = useState(p.timeZone);
-  const [start, setStart] = useState(hhmm(p.coreStart));
-  const [end, setEnd] = useState(hhmm(p.coreEnd));
   const [days, setDays] = useState(p.workingDays);
   const [types, setTypes] = useState(p.leaveTypes);
-  const [dueDay, setDueDay] = useState(p.deadlineDay);
-  const [dueTime, setDueTime] = useState(hhmm(p.deadlineTime));
   const [months, setMonths] = useState(String(data.retention.activityMonths));
   const [years, setYears] = useState(String(data.retention.timesheetYears));
   const [adding, setAdding] = useState<string | null>(null);
@@ -55,9 +49,9 @@ export function PolicyTab({ data }: { data: Settings }) {
   const zones = [...new Set([p.timeZone, ...Intl.supportedValuesOf("timeZone")])].sort();
   const fields = result && !result.ok ? (result.fields ?? {}) : {};
   const off = !data.canEdit || busy;
-  const recounts = timeZone !== p.timeZone || minutes(start) !== p.coreStart || minutes(end) !== p.coreEnd || [...days].sort().join() !== [...p.workingDays].sort().join();
+  const recounts = timeZone !== p.timeZone || [...days].sort().join() !== [...p.workingDays].sort().join();
   const shorter = Number(months) < data.retention.activityMonths || Number(years) < data.retention.timesheetYears;
-  const dirty = recounts || types.join("|") !== p.leaveTypes.join("|") || dueDay !== p.deadlineDay || minutes(dueTime) !== p.deadlineTime ||
+  const dirty = recounts || types.join("|") !== p.leaveTypes.join("|") ||
     Number(months) !== data.retention.activityMonths || Number(years) !== data.retention.timesheetYears;
 
   const addType = () => {
@@ -68,7 +62,7 @@ export function PolicyTab({ data }: { data: Settings }) {
 
   const save = () =>
     run(async () => {
-      const r = await savePolicy({ timeZone, coreStart: minutes(start), coreEnd: minutes(end), workingDays: days, leaveTypes: types, deadlineDay: dueDay, deadlineTime: minutes(dueTime),
+      const r = await savePolicy({ ...p, timeZone, workingDays: days, leaveTypes: types,
         // Only limits changed here, so a save from an older tab can't shorten what another tab set.
         activityMonths: Number(months) !== data.retention.activityMonths ? Number(months) : undefined,
         timesheetYears: Number(years) !== data.retention.timesheetYears ? Number(years) : undefined,
@@ -76,7 +70,7 @@ export function PolicyTab({ data }: { data: Settings }) {
       setResult(r);
       if (!r.ok) return notify({ text: r.message, error: true });
       pulsed();
-      if (recounts) notify({ text: "Saved. Core-hours coverage is recounted on every screen" });
+      if (recounts) notify({ text: "Saved. Every screen counts days this way now." });
     });
 
   return (
@@ -88,45 +82,20 @@ export function PolicyTab({ data }: { data: Settings }) {
       }}
     >
       <div>
-        <h2 className="settings-heading">Working time</h2>
+        <h2 className="settings-heading">Days</h2>
         <div className="settings-card">
           <Row label="Time zone" detail="Where the firm’s days start and end." error={fields.timeZone}>
             <select className="field small" style={{ width: 240 }} value={timeZone} disabled={off} onChange={(e) => setTimeZone(e.target.value)} aria-label="Time zone">
               {zones.map((z) => <option key={z}>{z}</option>)}
             </select>
           </Row>
-          <Row label="Core hours" detail="Time inside these hours counts toward coverage." error={fields.coreStart ?? fields.coreEnd}>
-            <span className="toolbar">
-              <input className="field small" style={{ width: 120 }} type="time" step={300} value={start} disabled={off} aria-label="Core hours start" onChange={(e) => setStart(e.target.value)} />
-              <span className="faint">to</span>
-              <input className="field small" style={{ width: 120 }} type="time" step={300} value={end} disabled={off} aria-label="Core hours end" onChange={(e) => setEnd(e.target.value)} />
-            </span>
-          </Row>
-          <Row label="Working days" detail="Days off don’t count against attendance." error={fields.workingDays}>
+          <Row label="Working days" detail="The days leave counts, and My week shows." error={fields.workingDays}>
             <span className="day-pick" role="group" aria-label="Working days">
-              {DUE_DAYS.map((w, i) => (
+              {WEEKDAYS.map((w, i) => (
                 <button key={w} type="button" aria-label={w} aria-pressed={days.includes(i + 1)} disabled={off} onClick={() => setDays(days.includes(i + 1) ? days.filter((d) => d !== i + 1) : [...days, i + 1].sort())}>
                   {w[0]}
                 </button>
               ))}
-            </span>
-          </Row>
-        </div>
-      </div>
-      <div>
-        <h2 className="settings-heading">Timesheets</h2>
-        <div className="settings-card">
-          <Row label="Due" detail="Late ones can still be sent." error={fields.deadlineDay ?? fields.deadlineTime}>
-            <span className="toolbar">
-              <select className="field small" style={{ width: 170 }} value={dueDay} disabled={off} aria-label="Day timesheets are due" onChange={(e) => setDueDay(Number(e.target.value))}>
-                <optgroup label="The same week">
-                  {DUE_DAYS.map((d, i) => <option key={d} value={i + 1}>{d}</option>)}
-                </optgroup>
-                <optgroup label="The week after">
-                  {DUE_DAYS.map((d, i) => <option key={d} value={i + 8}>{d} after</option>)}
-                </optgroup>
-              </select>
-              <input className="field small" style={{ width: 120 }} type="time" step={300} value={dueTime} disabled={off} aria-label="Time timesheets are due" onChange={(e) => setDueTime(e.target.value)} />
             </span>
           </Row>
         </div>
@@ -194,7 +163,7 @@ export function PolicyTab({ data }: { data: Settings }) {
         <div className="toolbar">
           {shorter && <span className="settings-warning">Shorter limits delete older data for good.</span>}
           <span className="grow" />
-          <button type="button" className="btn quiet small" disabled={!dirty || busy} onClick={() => { setTimeZone(p.timeZone); setStart(hhmm(p.coreStart)); setEnd(hhmm(p.coreEnd)); setDays(p.workingDays); setTypes(p.leaveTypes); setDueDay(p.deadlineDay); setDueTime(hhmm(p.deadlineTime)); setMonths(String(data.retention.activityMonths)); setYears(String(data.retention.timesheetYears)); setResult(null); }}>
+          <button type="button" className="btn quiet small" disabled={!dirty || busy} onClick={() => { setTimeZone(p.timeZone); setDays(p.workingDays); setTypes(p.leaveTypes); setMonths(String(data.retention.activityMonths)); setYears(String(data.retention.timesheetYears)); setResult(null); }}>
             Undo changes
           </button>
           <button type="submit" className={`btn primary small${pulse ? " pulse" : ""}`} disabled={!dirty || busy} aria-busy={busy} onAnimationEnd={settled}>
@@ -297,7 +266,7 @@ export function MembersTab({ data }: { data: Settings }) {
             <tr key={m.id}>
               <td>
                 <div className="who">
-                  <span className="avatar">{initials(m.name)}</span>
+                  <Avatar id={m.id} name={m.name} />
                   <div>
                     <b>{m.name}</b>
                     <small>{m.email}</small>
@@ -363,7 +332,7 @@ function MemberDialog({ member, data, onClose, notify }: { member: SettingsMembe
     return (
       <Dialog title={`Deactivate ${member.name}?`} onClose={() => setConfirm(false)} onSubmit={toggleActive}>
         <p className="muted">
-          {name} leaves People, Timesheets and Attendance{member.role === "owner" || member.role === "admin" ? " and can’t open the dashboard" : ""}. Their history stays, and you can reactivate them here.
+          {name} can’t sign in any more, and leaves People and Attendance. Weeks they already sent stay in Approvals. Their history stays, and you can reactivate them here.
         </p>
         <div className="dialog-actions">
           <button type="button" className="btn quiet small" onClick={() => setConfirm(false)}>Cancel</button>

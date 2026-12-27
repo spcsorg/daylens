@@ -14,14 +14,14 @@ export interface Prefs {
   sawFirm?: boolean
   /** Where the person was when they switched to the other Daylens on this computer. */
   place?: Place
-  /** When Start Daylens was last pressed, this person last signed in, or the other Daylens on this computer last handed over. Nothing earlier joins the record. */
+  /** When Start Daylens was last pressed, or this person last signed in. Nothing earlier joins the record. */
   recordFrom?: number
   /** Enterprise: the AI the firm last said its people use in Chat. */
   firmAi?: Cli
   /** Unset until the person has seen the choice. */
   sharing?: boolean
   usage?: UsageLog
-  /** The latest timesheet reminders shown, each "<week start>:soon" or "<week start>:late". */
+  /** The latest timesheet reminders shown, each named by the day its week starts. */
   timesheetReminders?: string[]
 }
 

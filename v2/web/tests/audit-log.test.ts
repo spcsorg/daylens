@@ -30,7 +30,7 @@ beforeAll(async () => {
     { action: "timesheet.rejected", actor: id("Kwame Mensah"), target: `timesheet:${sheet("Grace Mukamana", "2026-11-16")}`, detail: "Split the audit hours by client", at: "2026-11-20T08:02:00Z" },
     { action: "timesheet.approved", actor: id("Kwame Mensah"), target: `timesheet:${sheet("Tomás Herrera", "2026-11-16")}`, at: "2026-11-20T08:03:00Z" },
     { action: "assignment.created", actor: id("Paul Mwangi"), target: `project:${project.id}/team:${team("Advisory")}`, at: "2026-11-20T08:04:00Z" },
-    { action: "assignment.created", actor: id("Diane Ingabire"), target: `project:${project.id}/team:${team("Audit")}`, at: "2026-11-20T08:05:00Z" },
+    { action: "assignment.created", actor: id("Diane Ingabire"), target: `project:${project.id}/team:${team("Accounting")}`, at: "2026-11-20T08:05:00Z" },
     { action: "org.policy_changed", actor: id("Paul Mwangi"), target: `org:${org}`, detail: "deadline Friday 18:00", at: "2026-11-20T08:06:00Z" },
     { action: "leave.recorded", actor: id("Diane Ingabire"), target: `member:${id("Grace Mukamana")}/leave:${LEAVE}`, detail: "Annual leave 2026-12-01 to 2026-12-03", at: "2026-11-20T08:07:00Z" },
     { action: "client.assigned", actor: id("Diane Ingabire"), target: `member:${id("Grace Mukamana")}`, detail: client.id, at: "2026-11-20T08:08:00Z" },
@@ -76,7 +76,7 @@ describe("the audit log screen", () => {
     expect(client!.detail).toBe(env.tables.clients[0]!.name);
     expect(leave).toMatchObject({ who: "Diane Ingabire", target: "Grace Mukamana’s leave" });
     expect(policy).toMatchObject({ target: "Kestrel & Vale Advisory", detail: "deadline Friday 18:00" });
-    expect(audit!.target).toMatch(/^Audit team on /);
+    expect(audit!.target).toMatch(/^Accounting team on /);
     expect(advisory!.target).toMatch(/^Advisory team on /);
     expect(rejected).toMatchObject({ who: "Kwame Mensah", target: "Grace Mukamana’s timesheet, week of 16 Nov", detail: "Split the audit hours by client" });
   });

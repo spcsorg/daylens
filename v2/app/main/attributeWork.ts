@@ -11,6 +11,8 @@ export interface AttributionCorrection {
   source?: { appId: string; site: string; after: number }
 }
 
+// What the dashboard calls the project of a client that has none. Every such client shares it, so it says nothing about whose work this is.
+const DEFAULT_PROJECT = 'client work'
 const unassigned = { clientId: null, projectId: null, confidence: null }
 const display = (s: string | null, limit: number) => s?.replaceAll('\0', '').trim().slice(0, limit).toWellFormed() || null
 const fold = (s: string) => s.normalize('NFKC').toLowerCase().trim()
@@ -52,7 +54,7 @@ export function correctionExample(config: SyncConfig, summary: string, spans: Sp
 function matcher(config: SyncConfig, corrections: readonly AttributionCorrection[]) {
   const ids = new Set(config.clients.map((c) => c.id))
   const clients = config.clients.map((c) => ({ ...c, terms: [c.name, c.code, ...c.aliases].map(words).filter(Boolean) }))
-  const projects = config.projects.filter((p) => ids.has(p.clientId)).map((p) => ({ ...p, terms: [p.name, p.code, ...p.keywords].map(words).filter(Boolean) }))
+  const projects = config.projects.filter((p) => ids.has(p.clientId)).map((p) => ({ ...p, terms: [fold(p.name) === DEFAULT_PROJECT ? '' : p.name, p.code, ...p.keywords].map(words).filter(Boolean) }))
 
   const rules = corrections.filter(r => !r.source)
   const examples = new Map<string, AttributionCorrection[]>()
@@ -123,15 +125,16 @@ function totals(hour: HourRow): Span[] {
   return [{ s: hour.start_ms, e: hour.start_ms + ms, app_id: app?.id ?? '', app_name: app?.name ?? '', title: null, site: null, url: null }]
 }
 
-export function daySnapshot(day: DayView, config: SyncConfig, corrections: readonly AttributionCorrection[] = [], spans?: readonly Span[]): DayBlock[] {
+/** `quiet`: an hour whose words, though the person's own, stay on this computer. */
+export function daySnapshot(day: DayView, config: SyncConfig, corrections: readonly AttributionCorrection[] = [], spans?: readonly Span[], quiet: (hour: HourRow) => boolean = () => false): DayBlock[] {
   const attribute = matcher(config, corrections)
   const ordered = spans?.slice().sort((a, b) => a.s - b.s || a.e - b.e)
   const blocks: DayBlock[] = []
   let cursor = 0
   for (const hour of day.hours) {
     if (hour.gap || hour.from_history) continue
-    const label = hour.edited ? display(hour.title, 2048) : null
-    const summary = hour.edited ? display(hour.summary, 8192) : null
+    const words: [string | null, string | null] = hour.edited ? [display(hour.title, 2048), display(hour.summary, 8192)] : [null, null]
+    const [label, summary] = quiet(hour) ? [null, null] : words
     const assignment = hour.edited ? editedAssignment(config, hour.summary) : undefined
     const until = Math.min(hour.end_ms, hour.recorded_until_ms ?? hour.end_ms)
     for (const span of ordered ?? totals(hour)) {

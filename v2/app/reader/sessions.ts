@@ -146,7 +146,7 @@ function byTopic(s: Stretch): Stretch[] {
 
 const isNow = (s: Stretch, now: number) => now - endsAt(s) < 5 * MIN
 
-function cut(all: readonly Piece[], now: number): Stretch[] {
+function cut(all: readonly Piece[]): Stretch[] {
   const out: Stretch[] = []
   for (const run of runs(all)) {
     for (const s of stretches(run).flatMap(byTopic)) {
@@ -159,9 +159,21 @@ function cut(all: readonly Piece[], now: number): Stretch[] {
       } else out.push(s)
     }
   }
-  const long = out.filter((s) => s.ms >= PASSING_MS || isNow(s, now))
-  // The first minutes of someone's first day are all there is to show.
-  return long.length > 0 ? long : out
+  return out
+}
+
+/** The sessions a day shows: not the passing ones, unless they are all there is, as in the first minutes of someone's first day. */
+function shown(all: Stretch[], now: number): Stretch[] {
+  const long = all.filter((s) => s.ms >= PASSING_MS || isNow(s, now))
+  return long.length > 0 ? long : all
+}
+
+/** When the session going on at a moment ends that day, however short it is. */
+export function sessionEnd(r: Reader, at: number): number {
+  const date = dateOf(at)
+  const projects = new Projects(r, startOf(date), startOf(date, 1))
+  const { all } = buildDays(r, date, 1, projects, r.now())[0]!
+  return Math.max(at, ...all.filter((s) => startsAt(s) < at).map(endsAt).filter((end) => end > at))
 }
 
 /** What each of a session's pieces was for. Reading and looking things up belong to the project around them. */
@@ -249,6 +261,8 @@ interface Built {
   spans: readonly Span[]
   // When the person wrote to a coding agent.
   inputs: readonly number[]
+  // Every session; `stretches` are the ones the day shows.
+  all: Stretch[]
   stretches: Stretch[]
   hours: ReadonlyMap<number, Hour | null>
   // Pages opened while Daylens wasn't recording: no time, only when.
@@ -310,7 +324,8 @@ function buildDays(r: Reader, start: string, count: number, projects: Projects, 
 }
 
 function build(from: number, { spans, visits, hours, inputs }: DayFacts, projects: Projects, now: number): Built {
-  const found = cut(pieces(spans, projects, hours), now)
+  const all = cut(pieces(spans, projects, hours))
+  const found = shown(all, now)
   const opened: Stretch[] = []
   for (const x of pieces(visits.map((v) => ({ ...v, s: v.t, e: v.t })), projects, hours)) {
     if (found.some((s) => x.s >= startsAt(s) - BREAK_MS && x.s <= endsAt(s) + BREAK_MS)) continue
@@ -320,7 +335,7 @@ function build(from: number, { spans, visits, hours, inputs }: DayFacts, project
   }
   // A lone page is not a session, unless it is all the day has.
   const long = opened.filter((s) => endsAt(s) - startsAt(s) >= VISITED_MS)
-  return { date: dateOf(from), total_ms: active(spans), spans, inputs, stretches: found, hours, history: found.length + long.length > 0 ? long : opened }
+  return { date: dateOf(from), total_ms: active(spans), spans, inputs, all, stretches: found, hours, history: found.length + long.length > 0 ? long : opened }
 }
 
 /** Whether next to nothing happened in the hour outside the session, so words about the one are about the other. */

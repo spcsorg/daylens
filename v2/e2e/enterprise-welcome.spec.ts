@@ -26,7 +26,7 @@ async function onStep(main: Locator, i: number): Promise<void> {
 async function onFirmPage(main: Locator): Promise<Locator> {
   await expect(main.getByRole('heading', { level: 1 })).toHaveText('What your firm sees')
   await expect(main.getByRole('img', { name: 'Step 4 of 4' })).toBeVisible()
-  await expect(main.getByRole('listitem')).toHaveCount(7)
+  await expect(main.getByRole('listitem')).toHaveCount(8)
   await expect(main.getByText('Your firm never sees', { exact: true })).toBeVisible()
   const start = main.getByRole('button', { name: 'Start Daylens', exact: true })
   await expect(start).toBeInViewport({ ratio: 1 })

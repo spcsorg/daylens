@@ -18,7 +18,7 @@ export function CheckScreen({ rows }: { rows: WaitingClient[] }) {
 
   const answer = (add: boolean) =>
     run(async () => {
-      const r = await answerList(add, picked.map((x) => x.id)).catch(() => ({ ok: false as const, message: "Daylens didn’t answer. Try again." }));
+      const r = await answerList(add, picked.map(({ id, project, teamIds }) => ({ id, project, teamIds }))).catch(() => ({ ok: false as const, message: "Daylens didn’t answer. Try again." }));
       if (!r.ok) return notify({ text: r.message, error: true });
       notify({ text: `${add ? "Added" : "Discarded"} ${picked.length}` });
     });

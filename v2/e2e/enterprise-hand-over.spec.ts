@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test'
 import { once } from 'node:events'
 import { rmSync } from 'node:fs'
 import { launch, sized, takeErrors, type Daylens } from './daylens.ts'
-import { handed, installOther } from './otherDaylens.ts'
+import { handed, installOther, recordedLast } from './otherDaylens.ts'
 import { attach, fakeServices, returning, signIn } from './work.ts'
 
 test.skip(process.env.VITE_DAYLENS_ENTERPRISE !== '1' || !!process.env.DAYLENS_E2E_APP, 'Enterprise source build only')
@@ -26,7 +26,7 @@ async function leaves(d: Daylens, press: () => Promise<void>, recorded: string |
     await press().catch(() => {})
     await exited
     expect(handed(d.world).open).toBe('personal')
-    expect(handed(d.world).recorded).toBe(recorded)
+    expect(recordedLast(d.world)).toBe(recorded)
   } finally {
     await d.app.close().catch(() => {})
     rmSync(d.world.root, { recursive: true, force: true, maxRetries: 10 })
