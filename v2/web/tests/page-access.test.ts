@@ -1,5 +1,6 @@
 import { isValidElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import ClientsPage from "@/app/(admin)/clients/page";
 import IntelligencePage from "@/app/(admin)/intelligence/page";
@@ -10,11 +11,16 @@ import MyWeekLayout from "@/app/my-week/layout";
 import MyWeekPage from "@/app/my-week/page";
 import type { ReportProps } from "@/app/(admin)/reports/parts";
 import { appDb } from "@/lib/db/client";
+import { loadWaiting } from "@/lib/db/store";
 import { seededDatabase } from "./db";
 
 const signedIn = vi.hoisted(() => ({ memberId: "" }));
 vi.mock("@/lib/auth", () => ({ currentSession: async () => signedIn }));
 vi.mock("@/lib/db/client", async (original) => ({ ...(await original<typeof import("@/lib/db/client")>()), appDb: vi.fn() }));
+vi.mock("@/lib/db/store", async (original) => {
+  const store = await original<typeof import("@/lib/db/store")>();
+  return { ...store, loadWaiting: vi.fn(store.loadWaiting) };
+});
 vi.mock("@/app/my-week/Exit", () => ({ Exit: () => null }));
 vi.mock("next/navigation", () => ({
   redirect: (to: string) => { throw new Error(`to ${to}`); },
@@ -77,6 +83,15 @@ describe("the sidebar on My week", () => {
       expect(await frame()).toContain('href="/intelligence"');
       expect(await page()).toBe("my-week");
     }
+  });
+
+  it("opens without the count when the waiting timesheets can't be counted", async () => {
+    expect(await frame()).toContain('class="count"');
+    vi.mocked(loadWaiting).mockImplementationOnce(async (tx) => { await tx.execute(sql`select 1 / 0`); return []; });
+    const html = await frame();
+    expect(html).toContain("the week");
+    expect(html).toContain("<span>Approvals</span>");
+    expect(html).not.toContain('class="count"');
   });
 
   it("never shows to approvers or employees", async () => {

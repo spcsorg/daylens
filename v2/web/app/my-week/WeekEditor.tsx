@@ -9,6 +9,8 @@ import { Header, Steps } from "../ui/parts";
 import { saveWeek } from "./actions";
 
 const states = { draft: "Draft", submitted: "Waiting for approval", rejected: "Sent back", approved: "Approved" };
+/** How far into the tab's history this page is, in browsers that say. */
+const historyIndex = () => (window as { navigation?: { currentEntry: { index: number } | null } }).navigation?.currentEntry?.index;
 const hours = (lines: WeekLine[]) => hrs(lines.reduce((sum, line) => sum + line.hours * 3600, 0));
 
 export function WeekEditor({ week, current, summary }: { week: MyWeek; current: string; summary: ReactNode }) {
@@ -30,18 +32,34 @@ export function WeekEditor({ week, current, summary }: { week: MyWeek; current: 
   useEffect(() => {
     if (!draft && !busy) return;
     const warn = (event: BeforeUnloadEvent) => event.preventDefault();
+    const discard = () => !busy && window.confirm("Discard your unsaved changes?");
     const leave = (event: MouseEvent) => {
-      if (!(event.target as Element).closest("a, [data-leaves]") || (!busy && window.confirm("Discard your unsaved changes?"))) return;
+      if (!(event.target as Element).closest("a, [data-leaves]") || discard()) return;
       event.preventDefault();
       event.stopPropagation();
     };
+    // Back and Forward report a move already made. To stay, hide it from the router and undo it.
+    let here = historyIndex();
+    let returning = false;
+    const moved = (event: PopStateEvent) => {
+      const now = historyIndex();
+      if (!returning && discard()) {
+        here = now;
+        return;
+      }
+      event.stopImmediatePropagation();
+      returning = !returning;
+      if (returning) window.history.go(here === undefined || now === undefined ? 1 : here - now);
+    };
     window.addEventListener("beforeunload", warn);
+    window.addEventListener("popstate", moved, true);
     document.addEventListener("click", leave, true);
     return () => {
       window.removeEventListener("beforeunload", warn);
+      window.removeEventListener("popstate", moved, true);
       document.removeEventListener("click", leave, true);
     };
-  }, [draft, busy]);
+  }, [draft, busy, week]);
 
   function change(next: WeekLine[]) {
     setError(null);
