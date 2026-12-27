@@ -27,12 +27,12 @@ export function getMe(session: Session, db: Db = appDb()) {
     const t = await loadOrg(tx, session.memberId);
     const out = me(t, session);
     const access = requireAdmin(t, session);
-    // In a savepoint, so a count that fails leaves out the badge instead of the page.
+    // In a savepoint, so a count that fails is unknown (null) and doesn't take the page with it.
     const waiting = await tx.transaction((sp) => loadWaiting(sp, access.org.id, membersInScope(t, access, undefined, true).map((m) => m.id))).catch(() => {
       serverFailure("NextRender");
-      return [];
+      return null;
     });
-    return { ...out, waitingTimesheets: waiting.reduce((a, w) => a + w.count, 0) };
+    return { ...out, waitingTimesheets: waiting && waiting.reduce((a, w) => a + w.count, 0) };
   });
 }
 

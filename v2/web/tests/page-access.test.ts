@@ -85,13 +85,24 @@ describe("the sidebar on My week", () => {
     }
   });
 
-  it("opens without the count when the waiting timesheets can't be counted", async () => {
+  it("opens without the count when the waiting timesheets can't be counted, and Firm doesn't call it 0", async () => {
+    const firm = async () => renderToStaticMarkup(await open(OverviewPage, { date: "2026-11-23" }));
+    const toReview = /To review<\/span><span class="stat-value">([^<]*)</;
     expect(await frame()).toContain('class="count"');
-    vi.mocked(loadWaiting).mockImplementationOnce(async (tx) => { await tx.execute(sql`select 1 / 0`); return []; });
-    const html = await frame();
-    expect(html).toContain("the week");
-    expect(html).toContain("<span>Approvals</span>");
-    expect(html).not.toContain('class="count"');
+    expect((await firm()).match(toReview)![1]).toMatch(/^[1-9]/);
+    vi.mocked(loadWaiting).mockImplementation(async (tx) => { await tx.execute(sql`select 1 / 0`); return []; });
+    try {
+      const html = await frame();
+      expect(html).toContain("the week");
+      expect(html).toContain("<span>Approvals</span>");
+      expect(html).not.toContain('class="count"');
+      const page = await firm();
+      expect(page.match(toReview)![1]).toBe("—");
+      expect(page).toContain(">Review weeks</a>");
+    } finally {
+      vi.mocked(loadWaiting).mockReset();
+    }
+    expect(await frame()).toContain('class="count"');
   });
 
   it("never shows to approvers or employees", async () => {

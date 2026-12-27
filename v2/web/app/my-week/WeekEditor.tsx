@@ -1,16 +1,16 @@
 "use client";
 
-import { useEffect, useState, useTransition, type ReactNode } from "react";
+import { useEffect, useRef, useState, useTransition, type ReactNode } from "react";
 import type { MyWeek, WeekLine } from "@/lib/data/my-week";
 import { addDays, isoWeekday } from "@/lib/domain/time";
 import { dayRange, dueAt, hrs, longDate } from "@/lib/format";
 import { Icon } from "../ui/Icon";
 import { Header, Steps } from "../ui/parts";
 import { saveWeek } from "./actions";
+import { holdPlace } from "./hold";
 
 const states = { draft: "Draft", submitted: "Waiting for approval", rejected: "Sent back", approved: "Approved" };
-/** How far into the tab's history this page is, in browsers that say. */
-const historyIndex = () => (window as { navigation?: { currentEntry: { index: number } | null } }).navigation?.currentEntry?.index;
+const discard = (busy: boolean) => !busy && window.confirm("Discard your unsaved changes?");
 const hours = (lines: WeekLine[]) => hrs(lines.reduce((sum, line) => sum + line.hours * 3600, 0));
 
 export function WeekEditor({ week, current, summary }: { week: MyWeek; current: string; summary: ReactNode }) {
@@ -29,37 +29,30 @@ export function WeekEditor({ week, current, summary }: { week: MyWeek; current: 
   const blank = !recorded && !week.lines.length;
   const link = (offset: number) => "/my-week?date=" + addDays(weekStart, offset);
 
+  const hold = useRef<ReturnType<typeof holdPlace>>(null);
+  useEffect(() => {
+    hold.current = holdPlace();
+    return hold.current.release;
+  }, []);
+  useEffect(() => {
+    hold.current?.update(() => (!draft && !busy) || discard(busy));
+  });
+
   useEffect(() => {
     if (!draft && !busy) return;
     const warn = (event: BeforeUnloadEvent) => event.preventDefault();
-    const discard = () => !busy && window.confirm("Discard your unsaved changes?");
     const leave = (event: MouseEvent) => {
-      if (!(event.target as Element).closest("a, [data-leaves]") || discard()) return;
+      if (!(event.target as Element).closest("a, [data-leaves]") || discard(busy)) return;
       event.preventDefault();
       event.stopPropagation();
     };
-    // Back and Forward report a move already made. To stay, refuse it before the router acts (instrumentation-client.ts) and undo it.
-    let here = historyIndex();
-    let returning = false;
-    const moved = (event: Event) => {
-      const now = historyIndex();
-      if (!returning && discard()) {
-        here = now;
-        return;
-      }
-      event.preventDefault();
-      returning = !returning;
-      if (returning) window.history.go(here === undefined || now === undefined ? 1 : here - now);
-    };
     window.addEventListener("beforeunload", warn);
-    window.addEventListener("daylens:moved", moved);
     document.addEventListener("click", leave, true);
     return () => {
       window.removeEventListener("beforeunload", warn);
-      window.removeEventListener("daylens:moved", moved);
       document.removeEventListener("click", leave, true);
     };
-  }, [draft, busy, week]);
+  }, [draft, busy]);
 
   function change(next: WeekLine[]) {
     setError(null);
