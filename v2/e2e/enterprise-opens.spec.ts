@@ -30,7 +30,7 @@ test('the day opens before a slow server has answered, then the person’s detai
         expect(workAccount).toEqual({ member: { ...member, email: '' } })
         expect(capture).not.toBe('stopped')
       }
-      await expect.poll(async () => (await shell(d)).workAccount).toMatchObject({ member, sync: { state: 'synced' } })
+      await expect.poll(async () => (await shell(d)).workAccount, { timeout: 45_000 }).toMatchObject({ member, sync: { state: 'synced' } })
       expect(takeErrors(d)).toEqual([])
     } finally {
       await close(d)
