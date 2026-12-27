@@ -10,6 +10,7 @@ import { dayOf, identity, replaceTime } from './calendarTime.ts'
 import { corrections, forgetDeleted, onCorrections, setCorrections } from './corrections.ts'
 import { DateControls } from '../../shell/DateControls.tsx'
 import { StatusNotice } from '../../ui/status.tsx'
+import { StudyLabels } from '../settings/Study.tsx'
 import { DayFolder, FolderShapes } from './DayFolder.tsx'
 import { SessionDay } from './SessionDay.tsx'
 import { SessionWeek } from './SessionWeek.tsx'
@@ -138,6 +139,7 @@ export function Today({ nav, setNav, shell, rec, onAsk, onMark }: { nav: TodayNa
   const notice = (
     <div className="today-notice">
       <StatusNotice shell={shell} rec={rec} />
+      {shell?.study?.phase === 'on' && data && 'sessions' in data && <StudyLabels key={data.date} day={data} since={shell.study.since} />}
     </div>
   )
   return (

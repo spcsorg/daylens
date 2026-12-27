@@ -136,6 +136,7 @@ export interface WorkSyncStatus {
 }
 
 export interface ShellState {
+  study?: import('./study.ts').StudyStatus
   workAccount?: { member: WorkMember | null; error?: string; sync?: WorkSyncStatus }
   platform: string
   // null when Windows owns it: the Store package's startup task, which only Windows Settings turns on and off. 'approval'

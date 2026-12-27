@@ -4,6 +4,7 @@ import { execFile } from 'node:child_process'
 import { writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { previousDate, type Previous, type SettingsAction } from '../../shared/settings.ts'
+import type { DaySessions } from '../../shared/sessions.ts'
 import { opensAtLogin, setOpensAtLogin } from '../loginItem.ts'
 import { paths, STORE } from '../paths.ts'
 import { TEST_BUILD } from '../testEnv.ts'
@@ -11,6 +12,27 @@ import { setAddon, waylandDesktop } from '../waylandWindows.ts'
 import { capture, type ActionHandlers } from './context.ts'
 
 export const settings: ActionHandlers<SettingsAction> = {
+  study_choice: async (ctx, a) => {
+    if (!ctx.study || typeof a.on !== 'boolean') return { ok: false, error: 'denied' }
+    try {
+      ctx.study.choose(a.on)
+      return { ok: true }
+    } finally {
+      ctx.pushShell()
+    }
+  },
+  study_preview: async (ctx, a) => {
+    if (ctx.study?.status().phase !== 'on' || !Number.isSafeInteger(a.start) || !/^\d{4}-\d\d-\d\d$/.test(a.date)) return { ok: false, error: 'denied' }
+    const day = await ctx.query<DaySessions>({ q: 'sessions', date: a.date })
+    const session = day.sessions.find(s => s.start_ms === a.start)
+    if (!session) return { ok: false, error: 'missing_record' }
+    return { ok: true, result: ctx.study.preview(session) }
+  },
+  study_label: async (ctx, a) => {
+    if (!ctx.study || typeof a.block !== 'string') return { ok: false, error: 'denied' }
+    ctx.study.label(a.label, a.block)
+    return { ok: true }
+  },
   remove_previous: (ctx, a) => capture(ctx, { op: 'remove_previous', record: a.id }),
   export_previous: async (ctx, a) => {
     const win = ctx.win()

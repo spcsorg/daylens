@@ -36,7 +36,8 @@ import { createTray } from './tray.ts'
 import { installUpdate, startUpdates, updatePrompt } from './updates.ts'
 import { shareUsage, type UsageDestination } from './usage.ts'
 import { DashboardConfigurationError } from './localDashboard.ts'
-import { enterpriseEdition, mode, openWorkEmail, workError } from './workAccount.ts'
+import { enterpriseEdition, mode, openWorkEmail, volunteerEdition, workError } from './workAccount.ts'
+import { openStudy } from './study.ts'
 import { WorkEmailError } from './workEmail.ts'
 import { timesheetReminder } from './timesheetReminder.ts'
 import { addonOn, waylandDesktop } from './waylandWindows.ts'
@@ -100,7 +101,8 @@ function usageDestination(): UsageDestination | undefined {
     return undefined
   }
 }
-const usage = mode === 'personal' ? shareUsage({
+const study = volunteerEdition ? openStudy(app.getPath('userData')) : undefined
+const usage = mode === 'personal' && !study ? shareUsage({
   version: app.getVersion(),
   os: process.platform,
   destination: usageDestination,
@@ -278,6 +280,7 @@ function shellState(): ShellState {
     appearance: prefs.appearance,
     onboarded: prefs.onboarded,
     ...(usage && { sharing: prefs.sharing ?? null }),
+    ...(study && { study: study.status() }),
     helper: capture.helper,
     capture: capture.state,
     capture_error: capture.error,
@@ -647,6 +650,7 @@ const ctx: Ctx = {
   icon: iconAt,
   savePrefs,
   share: usage?.share,
+  study,
   pushShell,
   quit: () => void quit(),
   requests,
@@ -886,6 +890,6 @@ function startServices(): void {
     })
     // The tray end-to-end test opens this menu; a release build never exposes it.
     if (TEST_BUILD || !app.isPackaged) (globalThis as { daylensTray?: Tray }).daylensTray = tray
-    if (mode === 'personal') watchUpdates()
+    if (mode === 'personal' && !study) watchUpdates()
   }
 }

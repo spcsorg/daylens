@@ -19,6 +19,7 @@ import { SearchOverlay } from './screens/search/Search.tsx'
 import { opensSearch } from './screens/search/shortcut.ts'
 import { Settings, type SettingsTab } from './screens/settings/Settings.tsx'
 import { ShareNotice } from './screens/settings/ShareUsage.tsx'
+import { StudyWelcome } from './screens/settings/Study.tsx'
 import { forgetDeleted } from './screens/today/corrections.ts'
 import { Today, type TodayNav } from './screens/today/Today.tsx'
 import { Account } from './shell/Account.tsx'
@@ -141,11 +142,11 @@ function Shell() {
   }, [shell?.bench])
 
   if (!shell) return <div className="window" />
-  if ((work && !work.member) || (!shell.onboarded && !shell.bench && !finished))
+  if (shell.study?.phase === 'new' || (work && !work.member) || (!shell.onboarded && !shell.bench && !finished))
     return (
       <div className="window">
         <main className="main">
-          <Onboarding shell={shell} onDone={() => setFinished(true)} />
+          {shell.study?.phase === 'new' ? <StudyWelcome /> : <Onboarding shell={shell} onDone={() => setFinished(true)} />}
         </main>
       </div>
     )

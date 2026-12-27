@@ -5,6 +5,7 @@ import type { Action, ActionResult, Query } from '../../shared/types.ts'
 import type { AssistantRequests } from '../assistantRequests.ts'
 import type { Capture } from '../capture.ts'
 import type { Prefs } from '../prefs.ts'
+import type { openStudy } from '../study.ts'
 
 export interface Ctx {
   capture: Capture
@@ -18,6 +19,7 @@ export interface Ctx {
   savePrefs(next: Partial<Prefs>): void
   // Absent in Enterprise.
   share?(on: boolean): void
+  study?: ReturnType<typeof openStudy>
   pushShell(): void
   quit(): void
   requests: AssistantRequests
