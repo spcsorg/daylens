@@ -42,6 +42,7 @@ import { timesheetReminder } from './timesheetReminder.ts'
 import { addonOn, waylandDesktop } from './waylandWindows.ts'
 import { startWorkSync } from './workSync.ts'
 import { answerOver } from '../shared/chatPort.ts'
+import { pickedAi, type Firm } from '../shared/firm.ts'
 import { keepAside, windowAt } from './windowAt.ts'
 import { OFFSET_ARG } from '../shared/clock.ts'
 
@@ -223,7 +224,7 @@ function startReader(): void {
   reader = utilityProcess.fork(paths.reader, [], { serviceName: 'Daylens Reader', stdio: 'inherit' })
   const toFirm = work && new MessageChannelMain()
   if (toFirm) answerOver(toFirm.port2, firmChat)
-  reader.postMessage({ type: 'init', dataDir: dataDir(), analytics: auth?.analytics }, toFirm ? [toFirm.port1] : [])
+  reader.postMessage({ type: 'init', dataDir: dataDir(), analytics: auth?.analytics, firmAi: prefs.firmAi }, toFirm ? [toFirm.port1] : [])
   configureReader()
   const { port1, port2 } = new MessageChannelMain()
   reader.postMessage({ type: 'port' }, [port1])
@@ -632,12 +633,23 @@ async function firmAction(path: string, body?: object): Promise<ActionResult> {
   if (!work?.member || !auth) return { ok: false, error: 'denied' }
   askFirm ??= auth.firm(work.member)
   try {
-    return { ok: true, result: await askFirm.page(path, body) }
+    const result = await askFirm.page(path, body)
+    if (!path) followFirm(result as Firm)
+    return { ok: true, result }
   } catch (err) {
     const error = workError(err)
+    if (!path && error === 'missing') followFirm(null)
     if (error === 'denied' && verified) recheckWork()
     return { ok: false, error, ...(err instanceof WorkEmailError && err.message !== error && { message: err.message }) }
   }
+}
+
+/** Chat uses the AI the firm picked, from the next question on. It is kept, so Chat also works before the firm answers. */
+function followFirm(firm: Firm | null): void {
+  const firmAi = pickedAi(firm) ?? undefined
+  if (firmAi === prefs.firmAi) return
+  savePrefs({ firmAi })
+  reader?.postMessage({ type: 'firm_ai', ai: firmAi })
 }
 
 /** One of Chat's calls to the firm's server. */
@@ -759,7 +771,9 @@ app.whenReady().then(() => {
   })
   ipcMain.handle('action', (_event, a: Action) => {
     if (quitting || typeof a?.a !== 'string' || (work && !started && !a.a.startsWith('work_'))) return { ok: false, error: 'denied' }
-    if (work && (a.a.startsWith('ai_') || ['assistant_apps', 'assistant_connect', 'assistant_test', 'assistant_copy_setup'].includes(a.a))) return { ok: false, error: 'denied' }
+    // A firm's people sign in to the AI it picked, and set up no other.
+    const signsIn = (a.a === 'ai_login' || a.a === 'ai_login_cancel') && !!prefs.firmAi && a.provider === prefs.firmAi
+    if (work && ((a.a.startsWith('ai_') && !signsIn) || ['assistant_apps', 'assistant_connect', 'assistant_test', 'assistant_copy_setup'].includes(a.a))) return { ok: false, error: 'denied' }
     return act(ctx, a).catch((err: unknown): ActionResult => ({ ok: false, error: err instanceof Error ? err.message : 'failed' }))
   })
   ipcMain.handle('shell', () => shellState())
@@ -791,7 +805,7 @@ app.whenReady().then(() => {
 
 function startRecording(): void {
   capture.start()
-  // In a firm's Daylens nothing goes to an AI of the person's own.
+  // In a firm's Daylens no AI writes the hours.
   startAi(work ? 'none' : prefs.aiProvider, () => {
     configureReader()
     configureHours()

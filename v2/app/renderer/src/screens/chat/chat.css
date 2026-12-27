@@ -1083,6 +1083,10 @@
   margin-bottom: 12px;
 }
 
+.chat-choose > .btn {
+  align-self: center;
+}
+
 .chat-choice {
   transition: border-color 120ms var(--ease);
 }

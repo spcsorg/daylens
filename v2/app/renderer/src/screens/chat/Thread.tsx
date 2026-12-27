@@ -344,7 +344,8 @@ function Ending({ x, last }: { x: Exchange; last: boolean }) {
       </div>
     )
   if (x.state !== 'answered') {
-    const fixable = x.harness !== 'daylens' && (x.state === 'signed_out' || x.state === 'not_installed')
+    // One a firm no longer picks can't be signed in to; asking again goes to the one it did.
+    const fixable = x.harness !== 'daylens' && harnesses?.some((h) => h.id === x.harness) !== false && (x.state === 'signed_out' || x.state === 'not_installed')
     return (
       <div className="chat-card" role="alert">
         <Logo of={x.harness} size={24} />

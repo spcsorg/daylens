@@ -1,6 +1,7 @@
 // What the firm's server last said, kept in memory only. A page shows it at once and asks again behind it.
 import { useCallback, useEffect, useSyncExternalStore } from 'react'
-import type { Firm, FirmAnswers, FirmChange, FirmPage, FirmRead, MyWeek } from '../../../shared/firm.ts'
+import type { Cli } from '../../../shared/chat.ts'
+import { pickedAi, type Firm, type FirmAnswers, type FirmChange, type FirmPage, type FirmRead, type MyWeek } from '../../../shared/firm.ts'
 import { act, keep } from './api.ts'
 
 type Query = Record<string, string>
@@ -124,17 +125,17 @@ export function useFirm<P extends FirmRead>(page: P | null, query?: Query): { da
 }
 
 /** The places the firm gives someone, remembered by name alone so the sidebar opens with them. */
-type Places = Pick<Firm, 'pages' | 'chat'>
+type Places = Pick<Firm, 'pages' | 'chat' | 'ai'>
 const NONE: Places = { pages: [], chat: false }
 
-export function useFirmPages(memberId: string | undefined): Places & { firm: Firm | null } {
+export function useFirmPages(memberId: string | undefined): Places & { ai: Cli | null; firm: Firm | null } {
   const { answer, refetch } = useAnswer(memberId ? FIRM : null)
   const firm = answer?.data as Firm | null | undefined
   const saved = `daylens.firmPlaces.${memberId}`
   const before = useSyncExternalStore(watch, () => remembered(saved))
   useEffect(() => {
     if (!memberId || !answer) return
-    if (firm) localStorage.setItem(saved, JSON.stringify({ pages: firm.pages, chat: firm.chat } satisfies Places))
+    if (firm) localStorage.setItem(saved, JSON.stringify({ pages: firm.pages, chat: firm.chat, ai: firm.ai } satisfies Places))
     else if (answer.error === 'missing') localStorage.removeItem(saved)
     // Offline as the app opened: ask again until the firm has answered.
     else {
@@ -146,8 +147,8 @@ export function useFirmPages(memberId: string | undefined): Places & { firm: Fir
     if (!firm) return
     for (const page of firm.pages) prepare(page)
   }, [firm])
-  const { pages, chat } = firm ?? (answer?.error === 'missing' || !memberId ? NONE : before)
-  return { pages, chat, firm: firm ?? null }
+  const places = firm ?? (answer?.error === 'missing' || !memberId ? NONE : before)
+  return { pages: places.pages, chat: places.chat, ai: pickedAi(places), firm: firm ?? null }
 }
 
 const names = new Map<string, { text: string | null; places: Places }>()

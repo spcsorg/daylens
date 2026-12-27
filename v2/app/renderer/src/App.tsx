@@ -64,13 +64,13 @@ function Shell() {
   const signedOut = !!work && (!work.member || !shell.saw_firm)
   const [todayNav, setTodayNav] = useState<TodayNav>({ date: dateKey(new Date()), scope: 'day', openHour: null })
   const [firmNav, setFirmNav] = useState<Partial<Record<Screen, FirmNav>>>({})
-  const { pages, chat: firmChat, firm } = useFirmPages(signedOut ? undefined : work?.member?.memberId)
-  // A firm's Daylens has Chat once its server can answer.
-  const chats = !work || firmChat
+  const { pages, chat: firmChat, ai: firmAi, firm } = useFirmPages(signedOut ? undefined : work?.member?.memberId)
+  // A firm's Daylens has Chat once the firm has picked an AI or its server can answer.
+  const chats = !work || !!firmAi || firmChat
   // Search asks without opening Chat first.
   useEffect(() => {
-    if (firmChat) void loadHarnesses().catch(() => {})
-  }, [firmChat])
+    if (firmAi || firmChat) void loadHarnesses().catch(() => {})
+  }, [firmAi, firmChat])
   // A page the firm has taken away, or never gave, closes.
   const gone = (firm !== null && isFirmScreen(screen) && !pages.includes(screen)) || (screen === 'chat' && !chats)
   useEffect(() => {

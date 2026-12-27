@@ -127,6 +127,13 @@ export function sourceTitle(s: ChatSource): string {
   return s.kind === 'agent' ? sessionTitle(s) : (s.title ?? 'An hour')
 }
 
+/** What the one AI a firm picked needs before Chat can use it. */
+export function needs(h: ChatHarness): string {
+  if (h.state === 'signed_out') return `Sign in to ${NAME[h.id]} to use Chat`
+  if (h.state === 'not_installed') return `Chat needs ${NAME[h.id]} on this computer`
+  return h.state === 'not_isolated' ? `Daylens can’t use ${NAME[h.id]} with the settings it has here` : `${NAME[h.id]} couldn’t start`
+}
+
 /** Why there is no answer, and nothing more. */
 export function problem(x: Exchange): string | null {
   const ai = NAME[x.harness]

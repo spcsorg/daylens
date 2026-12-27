@@ -54,6 +54,8 @@ export interface ChatsOptions {
   store: AssistantStore
   // Each AI that can be asked here.
   run: Partial<Record<Harness, RunTurn>>
+  // In a firm's Daylens.
+  firm?: boolean
   // No AI is chosen in Settings.
   off: () => boolean
   emit: (e: ChatEvent) => void
@@ -85,7 +87,7 @@ const PROMPT = [
 
 export const CHAT_PROMPT = PROMPT.join('\n')
 
-/** What each AI is told and may look up. What was said to a coding agent never goes to a firm's server. */
+/** What an AI is told and may look up. In a firm's Daylens, what was said to a coding agent never leaves the computer. */
 const OWN = { system: CHAT_PROMPT, tools: CHAT_TOOLS }
 const FIRM = { system: PROMPT.filter((line) => line !== SESSIONS).join('\n'), tools: CHAT_READS }
 
@@ -300,6 +302,10 @@ export class Chats {
     return this.db.prepare('SELECT * FROM chat_exchanges WHERE id = ?').get(id) as Row | undefined
   }
 
+  get setup(): typeof OWN {
+    return this.o.firm ? FIRM : OWN
+  }
+
   checkPick(p: Pick): void {
     if (!p || !Object.hasOwn(this.o.run, p.harness) || typeof p.model !== 'string' || !/^[\w.:[\]-]+$/.test(p.model) || (p.effort !== null && !/^[a-z]+$/.test(p.effort))) throw new TypeError('Choose a model first.')
   }
@@ -333,7 +339,7 @@ export class Chats {
     const { reader, store, emit } = this.o
     const { id } = row
     const name = NAMES[row.harness]
-    const { system, tools } = row.harness === 'daylens' ? FIRM : OWN
+    const { system, tools } = this.setup
     const started = this.now()
     const stamp = reader.stamp()
     let changed = false
