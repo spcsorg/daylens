@@ -221,6 +221,13 @@ export function presenceFromCapture(db: Database.Database, from: number, to: num
        ) ORDER BY event_wall_ms, id`,
     )
     .all({ from, to, ahead: to + IDLE_NOTICE_MS }) as { kind: string; state: string; at: number; detail: string | null; source: string }[]
+  const prior = rows.find(r => r.at < from && r.kind === 'power')
+  if (prior?.state === 'resume' && prior.source === 'v1_history') {
+    const native = db.prepare(`SELECT kind, state, event_wall_ms AS at, detail, source FROM observations
+      WHERE ${PRESENCE_KINDS} AND kind = 'power' AND source <> 'v1_history' AND event_wall_ms < ? ${kept('event_wall_ms')}
+      ORDER BY event_wall_ms DESC, id DESC LIMIT 1`).get(from) as typeof prior | undefined
+    if (native?.state === 'resume') rows.splice(rows.findIndex(r => r.at >= native.at), 0, native)
+  }
   // woke: the machine woke by itself and nobody has given evidence of being back yet, which is away like idle.
   const open: Record<'locked' | 'asleep' | 'idle' | 'woke', number | null> = { locked: null, asleep: null, idle: null, woke: null }
   const inputs: PresenceInputs = { covered: [], locked: [], asleep: [], idle: [], unknown: [] }
@@ -260,8 +267,8 @@ export function presenceFromCapture(db: Database.Database, from: number, to: num
       } else if (r.state === 'resume' || r.state === 'resume_user') {
         closeIf('asleep', r.at)
         // Waking alone is not the person coming back: presence starts at the capture's evidence of them (below).
-        if (r.state === 'resume' && r.source !== 'v1_history') open.woke ??= r.at
-        else closeIf('woke', r.at)
+        if (r.state === 'resume_user') closeIf('woke', r.at)
+        else if (r.source !== 'v1_history') open.woke ??= r.at
         // A wake that came while no helper was running is never reported, but a computer whose screen is on is not asleep.
       } else if (r.state === 'display_on') closeIf('asleep', r.at)
     } else if (r.kind === 'presence') {

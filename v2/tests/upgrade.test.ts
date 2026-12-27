@@ -5,6 +5,7 @@ import path from 'node:path'
 import { test } from 'node:test'
 import Database from 'better-sqlite3'
 import { DB_FILE, Store } from '../capture/store.ts'
+import { presenceFromCapture } from '../capture/agents/attribution.ts'
 import { Storage } from '../storage/index.ts'
 import { applyMigrations } from '../storage/migrations.ts'
 import { Privacy } from '../capture/normalize.ts'
@@ -449,6 +450,27 @@ test('a lock or sleep in Daylens 1 itself still excludes activity, even with awa
   const dest = open()
   verifyMinutes(dest, start, 10)
   await verifyChat(dest, start, 10)
+  dest.close()
+})
+
+test('an imported resume does not end a native wait for the person to return', () => {
+  const { data, legacy, launch, open } = world()
+  const r = rig(data)
+  const at = (min: number) => T0 + min * MIN
+  r.feed(line('power', { state: 'sleep' }, at(5)))
+  r.feed(line('power', { state: 'resume' }, at(20)))
+  r.feed(line('input', { state: 'active', last_input_wall_ms: at(40), threshold_s: 120, snapshot: false }, at(40)))
+  r.close()
+  const { db } = legacy(root)
+  db.exec(`CREATE TABLE activity_state_events(id INTEGER PRIMARY KEY,event_ts INTEGER,event_type TEXT);
+    INSERT INTO activity_state_events VALUES(1,${at(20.05)},'resume')`)
+  db.close()
+  const result = launch()
+  assert.equal(result.status, 0, result.stderr)
+  const dest = open()
+  for (const from of [at(0), at(25)]) {
+    assert.deepEqual(presenceFromCapture(dest, from, at(60)).idle, [{ start: at(20), end: at(40) }])
+  }
   dest.close()
 })
 
