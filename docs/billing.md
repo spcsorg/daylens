@@ -44,4 +44,4 @@ What exists today:
 - `plan_cache` exists and nothing fills it.
 - Settings › AI offers only Your own AI (a subscription or an Anthropic API key) and No AI. There are no Free or Pro limits, prices, payment screens or accounts.
 
-Daylens Enterprise doesn't use this service. The pilot has no charge, and the firm's work account is a Clerk sign-in, not a plan. Ask in Reports sends nothing to an AI provider. The optional summary rewrites run on the key the operator sets in `DAYLENS_SUMMARY_API_KEY`, so their cost is the operator's. Enterprise prices and terms are a decision for the maintainer, recorded here when made.
+Daylens Enterprise doesn't use this service. The pilot has no charge, and the firm's work account is a Clerk sign-in, not a plan. Intelligence, on the dashboard, sends nothing to an AI provider. The optional summary rewrites run on the key the operator sets in `DAYLENS_SUMMARY_API_KEY`, so their cost is the operator's. Enterprise prices and terms are a decision for the maintainer, recorded here when made.

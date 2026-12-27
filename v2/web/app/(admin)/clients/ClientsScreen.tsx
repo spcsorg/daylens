@@ -45,8 +45,8 @@ export function ClientsScreen({ data, selected }: { data: Catalog; selected?: st
 
   const head = (
     <Header title="Clients and projects" sub={`${active.length} clients · ${active.flatMap((c) => c.projects).filter((p) => !p.archived).length} projects`}>
-      {data.canEdit && <button type="button" className="btn quiet small" onClick={() => setOpen({ kind: "client", id: null })}>New client</button>}
-      {data.canEdit && active.length > 0 && (
+      {data.canEdit && data.clients.length > 0 && <button type="button" className="btn quiet small" onClick={() => setOpen({ kind: "client", id: null })}>New client</button>}
+      {data.canEdit && active.length > 0 && projects.length > 0 && (
         <button type="button" className="btn primary small" onClick={() => setOpen({ kind: "project", id: null, clientId: client && !client.archived ? client.id : undefined })}>
           <Icon name="plus" />
           New project
