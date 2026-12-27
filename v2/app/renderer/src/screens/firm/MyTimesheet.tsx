@@ -1,20 +1,27 @@
 // The person's own week: what Daylens recorded as entries they can change, then send for approval.
-import { useState } from 'react'
-import type { MyWeek, WeekLine } from '../../../../shared/firm.ts'
+import { useEffect, useState } from 'react'
+import type { FirmDay, MyWeek, WeekLine } from '../../../../shared/firm.ts'
+import { act, useQuery, useShell } from '../../lib/api.ts'
 import { useFirm } from '../../lib/firm.ts'
 import { addDays, plainDay, rangeTitle } from '../../lib/format.ts'
 import { Button, IconButton } from '../../ui/controls.tsx'
 import { Icon } from '../../ui/Icon.tsx'
 import { Popover, useToast } from '../../ui/overlays.tsx'
-import { firmTime, NotYet, thisWeek, time, WeekControls, weekQuery } from './parts.tsx'
+import { NotYet, thisWeek, time, WeekControls, weekQuery } from './parts.tsx'
 import { edit, save, useDraft } from './week.ts'
 import './firm.css'
 
+const QUARTER = 15 * 60_000
 const hours = (lines: WeekLine[]) => lines.reduce((n, l) => n + l.hours, 0) * 3600
 
 export function MyTimesheet({ week, onWeek }: { week: string | null; onWeek: (week: string | null) => void }) {
   const { data, error, refetch } = useFirm('my-week', weekQuery(week))
   const monday = week ?? thisWeek()
+  // What this computer has just sent is in the week the firm answers with.
+  const synced = useShell()?.workAccount?.sync?.lastSyncMs
+  useEffect(() => {
+    if (synced) refetch()
+  }, [synced, refetch])
   return (
     <>
       <WeekControls read="my-week" week={week} onWeek={onWeek} />
@@ -36,18 +43,19 @@ function WeekHeader({ monday, seconds }: { monday: string; seconds?: number }) {
 function state(week: MyWeek): string {
   if (week.status === 'submitted') return 'Waiting for approval'
   if (week.status === 'approved') return 'Approved'
-  return `${week.late ? 'Late. It was due' : 'Due'} ${firmTime(week.due, week.timeZone, true)}`
+  return 'Not sent yet'
 }
 
 function Week({ week }: { week: MyWeek }) {
   const toast = useToast()
+  const { data: here } = useQuery({ q: 'firm_days', start: week.weekStart }, { live: week.weekStart === thisWeek() })
   const { draft, busy } = useDraft(week.weekStart)
   const [everyDay, setEveryDay] = useState(false)
   const [checked, setChecked] = useState(false)
   const lines = draft?.lines ?? week.lines
   const editable = week.status === 'draft' || week.status === 'rejected'
   const isoDay = (date: string) => new Date(`${date}T00:00:00Z`).getUTCDay() || 7
-  const days = week.tracked.filter((d) => everyDay || d.seconds > 0 || lines.some((l) => l.date === d.date) || week.workingDays.includes(isoDay(d.date)))
+  const days = week.tracked.filter((d) => everyDay || d.seconds > 0 || here?.some((h) => h.date === d.date && Math.max(h.here_ms, h.waits_ms) >= QUARTER) || lines.some((l) => l.date === d.date) || week.workingDays.includes(isoDay(d.date)))
 
   const wrong = (l: WeekLine) => !l.projectId || !(l.hours > 0 && l.hours <= 24 && Number.isInteger(l.hours * 4)) || !week.projects.some((p) => p.id === l.projectId && p.dates.includes(l.date))
   const send = async (submit: boolean) => {
@@ -66,9 +74,7 @@ function Week({ week }: { week: MyWeek }) {
       <WeekHeader monday={week.weekStart} seconds={hours(lines)} />
       <div className="scroll">
         <div className="firm-sheet">
-          <p className="firm-state" data-late={(editable && week.late) || undefined}>
-            {state(week)}
-          </p>
+          <p className="firm-state">{state(week)}</p>
           {week.reviewNote && (
             <div className="firm-note">
               <b>{week.status === 'rejected' ? 'Sent back' : 'Reopened'}</b>
@@ -76,7 +82,7 @@ function Week({ week }: { week: MyWeek }) {
             </div>
           )}
           {days.map((d) => (
-            <Day key={d.date} week={week} date={d.date} recorded={d.seconds} lines={lines} editable={editable && !busy} wrong={checked ? wrong : () => false} onLines={(next) => edit(week, next)} />
+            <Day key={d.date} week={week} date={d.date} recorded={d.seconds} here={here?.find((h) => h.date === d.date)} lines={lines} editable={editable && !busy} wrong={checked ? wrong : () => false} onLines={(next) => edit(week, next)} />
           ))}
           {editable && days.length < 7 && (
             <Button kind="quiet" className="firm-more" onClick={() => setEveryDay(true)}>
@@ -111,7 +117,7 @@ function Week({ week }: { week: MyWeek }) {
   )
 }
 
-function Day({ week, date, recorded, lines, editable, wrong, onLines }: { week: MyWeek; date: string; recorded: number; lines: WeekLine[]; editable: boolean; wrong: (l: WeekLine) => boolean; onLines: (lines: WeekLine[]) => void }) {
+function Day({ week, date, recorded, here, lines, editable, wrong, onLines }: { week: MyWeek; date: string; recorded: number; here: FirmDay | undefined; lines: WeekLine[]; editable: boolean; wrong: (l: WeekLine) => boolean; onLines: (lines: WeekLine[]) => void }) {
   const own = lines.filter((l) => l.date === date)
   const free = week.projects.filter((p) => p.dates.includes(date) && !own.some((l) => l.projectId === p.id))
   const day = plainDay(date)
@@ -145,7 +151,43 @@ function Day({ week, date, recorded, lines, editable, wrong, onLines }: { week: 
           </div>
         )
       })}
+      {editable && here && <Here here={here} beyond={hours(own) - recorded} projects={free} choosing={own.some((l) => !l.projectId)} onAdd={(projectId, hours) => onLines([...lines, { date, projectId, hours, description: '' }])} />}
     </section>
+  )
+}
+
+/** The day's time the firm doesn't have: matched to no client, so it stays unless they add it, or today's web work.
+ * `beyond`: the seconds they entered past what the firm has recorded, which came out of what stayed. */
+function Here({ here, beyond, projects, choosing, onAdd }: { here: FirmDay; beyond: number; projects: MyWeek['projects']; choosing: boolean; onAdd: (projectId: string, hours: number) => void }) {
+  const [busy, setBusy] = useState(false)
+  const toast = useToast()
+  const left = here.here_ms - Math.max(0, beyond * 1000)
+  const firms = projects.filter((p) => !p.billable)
+  const add = (projectId: string) => onAdd(projectId, Math.min(24, Math.round(left / QUARTER) / 4))
+  const send = async () => {
+    setBusy(true)
+    const r = await act({ a: 'firm_release', date: here.date }).catch(() => null)
+    setBusy(false)
+    if (!r?.ok) toast({ text: 'Couldn’t send it. Try again.', error: true })
+  }
+  return (
+    <>
+      {left >= QUARTER && (
+        <div className="firm-here">
+          <Icon name="lock" size={14} />
+          <span className="grow">{time(left / 1000)} stayed on this computer</span>
+          {firms.length === 1 && <Button kind="quiet" onClick={() => add(firms[0]!.id)}>Firm work</Button>}
+          {projects.length > 0 && !choosing && <Button kind="quiet" onClick={() => add('')}>Add</Button>}
+        </div>
+      )}
+      {here.waits_ms >= QUARTER && (
+        <div className="firm-here">
+          <Icon name="globe" size={14} />
+          <span className="grow">{time(here.waits_ms / 1000)} of web work goes to your firm tomorrow</span>
+          <Button kind="quiet" loading={busy} onClick={() => void send()}>Send now</Button>
+        </div>
+      )}
+    </>
   )
 }
 

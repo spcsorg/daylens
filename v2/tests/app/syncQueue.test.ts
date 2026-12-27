@@ -122,3 +122,14 @@ test('a change only to who attributed a block sends a new revision', (t) => {
   queue.replaceDay(day, [corrected])
   assert.deepEqual(queue.pending(), [{ ...corrected, revision: 2, deleted: false }])
 })
+
+test('private stretches join when they meet, and letting the firm have part of one leaves the rest', (t) => {
+  const queue = new SyncQueue(':memory:')
+  t.after(() => queue.close())
+  queue.keep({ startMs: 10, endMs: 20 }, true)
+  queue.keep({ startMs: 15, endMs: 40 }, true)
+  queue.keep({ startMs: 60, endMs: 70 }, true)
+  assert.deepEqual(queue.kept(), [{ startMs: 10, endMs: 40 }, { startMs: 60, endMs: 70 }])
+  queue.keep({ startMs: 20, endMs: 30 }, false)
+  assert.deepEqual(queue.kept(), [{ startMs: 10, endMs: 20 }, { startMs: 30, endMs: 40 }, { startMs: 60, endMs: 70 }])
+})

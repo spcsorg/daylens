@@ -377,6 +377,14 @@
   font: var(--body);
 }
 
+.session-shared {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  min-height: 32px;
+  color: var(--text-2);
+}
+
 .session-foot {
   display: flex;
   gap: var(--space-8);

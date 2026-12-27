@@ -45,7 +45,7 @@ test('sync automatically retries the full history after startup derivation finis
   const starts: number[] = []
   const worker = startWorkSync({
     appVersion: '1.0',
-    config: async () => ({ clients: [], projects: [], timeZone: 'Etc/GMT+5' }),
+    config: async () => ({ clients: [{ id: 'shop', name: 'Deliveries', code: 'DEL', aliases: ['Stock', 'Orders'], domains: [], emailDomains: [] }], projects: [], timeZone: 'Etc/GMT+5' }),
     read: msg => sync.batch(msg, () => {}).catch(() => ({ type: 'sync-error' as const })),
     status: value => states.push(value.state),
     async upload({ blocks }) {
@@ -122,15 +122,17 @@ test('reader sync submits only corrected fields and reconciles older work before
   assert.equal(ack.blocks[0]?.summary, 'Checked delivery times.')
   assert.doesNotMatch(JSON.stringify(ack), /Generated|Route planning/)
   const removed = await run({ ...config, clients: [] })
-  assert.equal(removed.blocks[0]?.clientId, null)
-  assert.equal(removed.blocks[0]?.revision, 3)
+  assert.deepEqual([removed.blocks[0]?.deleted, removed.blocks[0]?.revision], [true, 3], 'what matches no client any more is taken back')
   assert.deepEqual((await sync.batch({ type: 'sync-ack', blocks: removed.blocks }, catchUp)).blocks, [])
 
+  const again = await run(config)
+  assert.deepEqual([again.blocks[0]?.clientId, again.blocks[0]?.revision], ['bakery', 4])
+  await sync.batch({ type: 'sync-ack', blocks: again.blocks }, catchUp)
   r.storage.deleteRange(start, start + HOUR)
   const deletion = await run(null)
   assert.equal(deletion.blocks[0]?.deleted, true)
   assert.equal(deletion.blocks[0]?.summary, null)
-  assert.equal(deletion.blocks[0]?.revision, 4)
+  assert.equal(deletion.blocks[0]?.revision, 5)
 })
 
 test('two explicit corrections teach only future repeats in the same app, and undo removes the inference', async t => {
@@ -178,4 +180,65 @@ test('two explicit corrections teach only future repeats in the same app, and un
   queue.ack(initial.blocks)
   r.storage.undoCorrection(second)
   assert.equal((await run()).blocks.find(b => b.startMs === times[5]! + 5 * MIN)?.projectId, null)
+})
+
+test('only time matched to a client leaves, web work waits a day, and a private stretch is taken back with its words', async t => {
+  resetSeq()
+  const r = rig()
+  const queue = new SyncQueue(':memory:')
+  t.after(() => { queue.close(); r.close() })
+  const insert = r.storage.db.prepare("INSERT INTO intervals (obs_id,start_wall_ms,end_wall_ms,tz_offset_min,app_id,app_name,title,title_state,site) VALUES (?,?,?,-300,?,?,?,'ok',?)")
+  const nine = T0 + 9 * HOUR
+  const span = (n: number, from: number, minutes: number, app: string, title: string, site: string | null = null) => insert.run(n, nine + from * MIN, nine + (from + minutes) * MIN, 'app.' + app.toLowerCase(), app, title, site)
+  span(1, 0, 20, 'Excel', 'Pine Works schedules.xlsx')
+  span(2, 20, 30, 'Notes', 'Holiday plans')
+  span(3, 60, 15, 'Chrome', 'Pine Works statements', 'bank.example')
+  span(4, 75, 10, 'Excel', 'Pine Works schedules.xlsx')
+  r.clock.t = nine + 2 * HOUR
+  const row = r.storage.writeHour({ start_wall_ms: nine + HOUR, tz: 'Example/Town', status: 'facts' }, r.storage.hourBasis(nine + HOUR))
+  r.storage.correct(row.id, 'summary', 'Moved my own savings.')
+  const config: SyncConfig = { clients: [{ id: 'pine', name: 'Pine Works', code: 'PW', aliases: [], domains: [], emailDomains: [] }], projects: [], timeZone: 'Etc/GMT+5' }
+  const sync = new ReaderSync(new Reader(r.storage.db, () => r.clock.t), queue)
+  const day = new Date(T0).toLocaleDateString('en-CA')
+  assert.equal(sync.share(nine, nine + HOUR), null, 'nothing to say before the firm has sent its clients')
+  const send = async () => {
+    const { blocks } = await sync.batch({ type: 'sync', config }, () => {})
+    queue.ack(blocks)
+    return blocks.map(b => [(b.startMs - nine) / MIN, (b.endMs - nine) / MIN, b.deleted ? 'taken back' : b.app, b.summary])
+  }
+
+  assert.deepEqual(await send(), [[0, 20, 'Excel', null], [75, 85, 'Excel', 'Moved my own savings.']])
+  assert.deepEqual(sync.days(day), [{ date: day, here_ms: 30 * MIN, waits_ms: 15 * MIN }])
+  assert.deepEqual(sync.share(nine + 20 * MIN, nine + 50 * MIN), { state: 'here', clients: [], waits: false })
+  assert.deepEqual(sync.share(nine + 60 * MIN, nine + 75 * MIN), { state: 'firm', clients: ['Pine Works'], waits: true })
+
+  sync.release(day)
+  assert.deepEqual(await send(), [[60, 75, 'Chrome', 'Moved my own savings.']])
+  assert.equal(sync.days(day)![0]!.waits_ms, 0)
+
+  // Kept private: the page goes, and so do the words written about that hour.
+  sync.keep(nine + 60 * MIN, nine + 75 * MIN, true)
+  assert.deepEqual(await send(), [[60, 75, 'taken back', null], [75, 85, 'Excel', null]])
+  assert.equal(sync.share(nine + 60 * MIN, nine + 75 * MIN)!.state, 'private')
+  assert.equal(sync.days(day)![0]!.here_ms, 30 * MIN, 'private time isn’t offered for the timesheet')
+  sync.changed()
+  r.clock.t += 48 * HOUR
+  assert.deepEqual(await send(), [], 'and never goes later')
+
+  sync.keep(nine + 60 * MIN, nine + 75 * MIN, false)
+  assert.deepEqual((await send()).map(b => b[2]), ['Chrome', 'Excel'])
+})
+
+test('web work not sent early goes once its day is over', async t => {
+  const r = rig()
+  const queue = new SyncQueue(':memory:')
+  t.after(() => { queue.close(); r.close() })
+  const nine = T0 + 9 * HOUR
+  r.storage.db.prepare("INSERT INTO intervals (obs_id,start_wall_ms,end_wall_ms,tz_offset_min,app_id,app_name,title,title_state,site) VALUES (1,?,?,-300,'app.chrome','Chrome','Pine Works statements','ok','bank.example')").run(nine, nine + 20 * MIN)
+  r.clock.t = nine + HOUR
+  const sync = new ReaderSync(new Reader(r.storage.db, () => r.clock.t), queue)
+  const send = async () => (await sync.batch({ type: 'sync', config: { clients: [{ id: 'pine', name: 'Pine Works', code: 'PW', aliases: [], domains: [], emailDomains: [] }], projects: [], timeZone: 'Etc/GMT+5' } }, () => {})).blocks
+  assert.deepEqual(await send(), [])
+  r.clock.t = T0 + 24 * HOUR
+  assert.deepEqual((await send()).map(b => b.app), ['Chrome'])
 })

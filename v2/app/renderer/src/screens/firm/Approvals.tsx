@@ -43,7 +43,7 @@ export function Approvals({ nav, setNav, admin, timeZone }: { nav: FirmNav; setN
                   key={r.memberId}
                   name={r.name}
                   seconds={r.sheet ? r.hours * 3600 : null}
-                  note={[STATUS[r.status], r.late && 'Late'].filter(Boolean).join(' · ')}
+                  note={STATUS[r.status]}
                   waiting={r.status === 'submitted'}
                   selected={r === selected}
                   onNear={() => r.sheet && prepare('approval', { id: r.sheet.id })}
@@ -61,9 +61,10 @@ export function Approvals({ nav, setNav, admin, timeZone }: { nav: FirmNav; setN
 
 /** What is worth a second look before approving. */
 function flags(r: QueueRow): string[] {
-  const gap = r.hours * 3600 - r.trackedSeconds
+  // Entering more is usual: time matched to no client stays on the person's computer, and they add it themselves.
+  const missing = r.trackedSeconds - r.hours * 3600
   return [
-    Math.abs(gap) >= 2 * 3600 && `${time(Math.abs(gap))} ${gap > 0 ? 'more' : 'less'} than Daylens recorded`,
+    missing >= 2 * 3600 && `${time(missing)} less than Daylens recorded`,
     r.unattributedSeconds >= 1.5 * 3600 && `${time(r.unattributedSeconds)} recorded without a project`,
   ].filter((x) => x !== false)
 }

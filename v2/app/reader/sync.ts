@@ -2,11 +2,25 @@ import { setImmediate } from 'node:timers/promises'
 import { readHour } from '../../storage/hours.ts'
 import type { Change } from '../../storage/changes.ts'
 import { correctionExample, daySnapshot, type AttributionCorrection } from '../main/attributeWork.ts'
-import type { SyncQueue } from '../main/syncQueue.ts'
-import type { SyncBlock, SyncConfig } from '../shared/desktopSync.ts'
-import { dateOf, startOf, type Reader } from './queries.ts'
+import type { Interval, SyncQueue } from '../main/syncQueue.ts'
+import type { DayBlock, SyncBlock, SyncConfig } from '../shared/desktopSync.ts'
+import type { FirmDay, FirmShare } from '../shared/firm.ts'
+import { HOUR_MS, dateOf, startOf, type Reader, type Span } from './queries.ts'
+import { isBrowser } from './work.ts'
 
 export type SyncRequest = { type: 'sync'; config: SyncConfig | null } | { type: 'sync-ack'; blocks: SyncBlock[] }
+
+const web = (x: Span) => x.site !== null || isBrowser(x)
+
+/** The spans outside the stretches the person kept private. */
+function without(spans: readonly Span[], kept: readonly Interval[]): Span[] {
+  let left = [...spans]
+  for (const { startMs, endMs } of kept)
+    left = left.flatMap((x) => (x.e <= startMs || x.s >= endMs ? [x] : [{ ...x, e: startMs }, { ...x, s: endMs }].filter((p) => p.e > p.s)))
+  return left
+}
+
+const length = (blocks: readonly DayBlock[]) => blocks.reduce((n, b) => n + b.endMs - b.startMs, 0)
 
 export class ReaderSync {
   private readonly reader: Reader
@@ -51,6 +65,64 @@ export class ReaderSync {
       if (example) examples.push(example)
     }
     return examples
+  }
+
+  /** A day's blocks: all of them but what the person kept private, and `web` false leaves out web work too. */
+  private blocks(date: string, config: SyncConfig, examples: AttributionCorrection[], options: { web: boolean }): DayBlock[] {
+    const spans = this.reader.spans(startOf(date), Math.min(this.reader.now(), startOf(date, 1)))
+    const kept = this.queue.kept()
+    const open = without(options.web ? spans : spans.filter((x) => !web(x)), kept)
+    // What someone wrote about an hour can be about the part they kept private.
+    const quiet = (h: { start_ms: number }) => kept.some((k) => k.startMs < h.start_ms + HOUR_MS && k.endMs > h.start_ms)
+    return daySnapshot(this.reader.day(date, { spans }), config, examples, open, quiet)
+  }
+
+  /** Today's web work waits until the day is over, so a page can be kept private before the firm has it. */
+  private waits(date: string): boolean {
+    return date >= dateOf(this.reader.now()) && !this.queue.released(date)
+  }
+
+  /** What stays here, and what waits, on each day of a week. */
+  days(start: string): FirmDay[] | null {
+    const config = this.queue.config()
+    if (!config) return null
+    const examples = this.examples(config)
+    const today = dateOf(this.reader.now())
+    return Array.from({ length: 7 }, (_, i) => dateOf(startOf(start, i))).filter((date) => date <= today).map((date) => {
+      const all = this.blocks(date, config, examples, { web: true })
+      const matched = length(all.filter((b) => b.clientId))
+      const sent = this.waits(date) ? length(this.blocks(date, config, examples, { web: false }).filter((b) => b.clientId)) : matched
+      return { date, here_ms: length(all) - matched, waits_ms: matched - sent }
+    })
+  }
+
+  /** What the firm gets of the time between two moments. */
+  share(startMs: number, endMs: number): FirmShare | null {
+    const config = this.queue.config()
+    if (!config) return null
+    const date = dateOf(startMs)
+    const examples = this.examples(config)
+    const inside = (blocks: DayBlock[]) => blocks.filter((b) => b.clientId && b.startMs < endMs && b.endMs > startMs)
+    const matched = inside(this.blocks(date, config, examples, { web: true }))
+    const kept = this.queue.kept().some((k) => k.startMs < endMs && k.endMs > startMs)
+    if (!matched.length) return { state: kept ? 'private' : 'here', clients: [], waits: false }
+    const ids = [...new Set(matched.map((b) => b.clientId))]
+    return {
+      state: 'firm',
+      clients: config.clients.filter((c) => ids.includes(c.id)).map((c) => c.name),
+      waits: this.waits(date) && !inside(this.blocks(date, config, examples, { web: false })).length,
+    }
+  }
+
+  /** Keeps a stretch private, taking back what the firm already had of it, or lets the firm have it. */
+  keep(startMs: number, endMs: number, on: boolean): void {
+    this.queue.keep({ startMs, endMs }, on)
+    for (let day = dateOf(startMs); day <= dateOf(endMs); day = dateOf(startOf(day, 1))) this.dirty.add(day)
+  }
+
+  release(date: string): void {
+    this.queue.release(date)
+    this.dirty.add(date)
   }
 
   private *backfill(dates: Set<string>) {
@@ -100,11 +172,9 @@ export class ReaderSync {
         const examples = this.reader.read(() => this.examples(config))
         let count = 0
         for (const date of dates) {
-          const blocks = this.reader.read(() => {
-            const spans = this.reader.spans(startOf(date), Math.min(this.reader.now(), startOf(date, 1)))
-            return daySnapshot(this.reader.day(date, { spans }), config, examples, spans)
-          })
-          this.queue.replaceDay(date, blocks)
+          // Time matched to no client never leaves this computer.
+          const blocks = this.reader.read(() => this.blocks(date, config, examples, { web: !this.waits(date) }))
+          this.queue.replaceDay(date, blocks.filter((b) => b.clientId))
           if (++count % 3 === 0) await setImmediate()
         }
       } catch (err) {

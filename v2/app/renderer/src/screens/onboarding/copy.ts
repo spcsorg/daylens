@@ -9,18 +9,19 @@ export const WELCOME_STEPS = [
 // The last page, before anything is recorded, and Settings › Account. It must stay true of what syncs.
 export const firmSees = (firm: string) => `What ${firm} sees`
 export const FIRM_SEES = [
-  ['today', 'When you work, including right now'],
-  ['apps', 'The app you’re in, like Excel or Teams'],
+  ['today', 'When you work for a client, including right now'],
+  ['apps', 'The app you use for it, like Excel or Teams'],
   ['directory', 'The client and project'],
   ['pencil', 'Anything you change or write in an entry'],
 ] as const
 export const FIRM_NEVER_SEES = [
+  ['lock', 'Time that matches no client, unless you add it'],
   ['doc', 'Window titles or file names'],
   ['globe', 'Websites you visit'],
   ['mic', 'Screenshots, sound, or what you type in other apps'],
 ] as const
 export const FIRM_WHO = 'Your firm’s owner, admins and anyone they give access see this as you work. Whoever approves your week sees it once you send it.'
-export const FIRM_WHEN = 'Evenings and weekends count if you use this computer. Pause any time in Settings.'
+export const FIRM_WHEN = 'Keep any session private in Today. Pause any time in Settings.'
 
 export const WRONG_CODE = 'That code didn’t work. Try the newest email.'
 

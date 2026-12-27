@@ -19,6 +19,8 @@ export interface Ctx {
   // Absent in Enterprise.
   share?(on: boolean): void
   pushShell(): void
+  // Sends the firm what changed, rather than at the next quarter of an hour.
+  sync(): void
   quit(): void
   requests: AssistantRequests
   retryBrowserHosts(): Promise<ActionResult>

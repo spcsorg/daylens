@@ -1,8 +1,18 @@
 // The firm's pages, read and changed on its server. Nothing of them is kept on this computer.
 import type { FirmAction } from '../../shared/firm.ts'
-import type { ActionHandlers } from './context.ts'
+import type { ActionResult, Query } from '../../shared/types.ts'
+import type { ActionHandlers, Ctx } from './context.ts'
+
+/** Changes what this computer sends, and sends that now. */
+async function here(ctx: Ctx, q: Query): Promise<ActionResult> {
+  await ctx.query(q)
+  ctx.sync()
+  return { ok: true }
+}
 
 export const firm: ActionHandlers<FirmAction> = {
   firm_read: (ctx, a) => ctx.firm(a.page ? `/${encodeURIComponent(a.page)}?${new URLSearchParams(a.query)}` : ''),
   firm_change: (ctx, a) => ctx.firm(`/${encodeURIComponent(a.change)}`, a.body),
+  firm_keep: (ctx, a) => here(ctx, { q: 'firm_keep', start_ms: a.start_ms, end_ms: a.end_ms, on: a.on }),
+  firm_release: (ctx, a) => here(ctx, { q: 'firm_release', date: a.date }),
 }

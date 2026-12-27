@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto'
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import type { Firm, QueueRow } from '../app/shared/firm.ts'
-import type { SyncConfig, SyncPayload, TimesheetDue } from '../app/shared/desktopSync.ts'
+import type { SyncConfig, SyncPayload, TimesheetUnsent } from '../app/shared/desktopSync.ts'
 import type { Daylens } from './daylens.ts'
 import { member } from './member.ts'
 
@@ -24,7 +24,7 @@ export async function fakeServices(d: Daylens, offline = false, person = member)
     const factor = { strategy: 'email_code', email_address_id: 'idn_1' }
     const start = { id: 'sia_1', status: 'needs_first_factor', supported_first_factors: [factor] }
     const headers = { Authorization: 'Bearer fixture-client-token' }
-    const sync = { offline, removed: false, reads: 0, failed: [] as SyncPayload[], accepted: [] as SyncPayload[], opened: [] as string[], timesheet: null as TimesheetDue | null,
+    const sync = { offline, removed: false, reads: 0, failed: [] as SyncPayload[], accepted: [] as SyncPayload[], opened: [] as string[], timesheet: null as TimesheetUnsent | null,
       // The firm's pages: none until a test gives them, as on a server from before them.
       firm: null as { firm: Firm; answers: Partial<Record<string, unknown>> } | null, firmMs: 0, read: [] as string[], changes: [] as { change: string; body: unknown }[], refuse: null as string | null, closed: [] as string[],
       // Chat's replies in order: what the AI streams, or a refusal. And what was asked for each.
@@ -92,7 +92,7 @@ export async function fakeServices(d: Daylens, offline = false, person = member)
             projects: [{ id: 'billing', clientId: 'cafe', name: 'Billing', code: 'BIL', keywords: ['invoice for October'] }],
             timeZone: 'America/Phoenix',
             timesheet: sync.timesheet,
-          } satisfies SyncConfig & { timesheet: TimesheetDue | null })
+          } satisfies SyncConfig & { timesheet: TimesheetUnsent | null })
         }
         if (request.method === 'POST' && request.headers.get('content-type') === 'application/json') {
           const payload = await request.json() as SyncPayload

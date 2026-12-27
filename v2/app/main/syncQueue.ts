@@ -5,6 +5,7 @@ import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
 import type { DayBlock, SyncBlock, SyncConfig } from '../shared/desktopSync.ts'
 
+export type Interval = Pick<DayBlock, 'startMs' | 'endMs'>
 type Identity = Pick<DayBlock, 'id' | 'startMs' | 'endMs' | 'kind'>
 
 export class SyncQueue {
@@ -22,6 +23,8 @@ export class SyncQueue {
         id TEXT PRIMARY KEY, day TEXT NOT NULL, startMs INTEGER NOT NULL, endMs INTEGER NOT NULL, kind TEXT NOT NULL,
         revision INTEGER NOT NULL DEFAULT 1, digest BLOB, pending TEXT
       );
+      CREATE TABLE IF NOT EXISTS kept (startMs INTEGER NOT NULL, endMs INTEGER NOT NULL, PRIMARY KEY (startMs, endMs));
+      CREATE TABLE IF NOT EXISTS released (day TEXT PRIMARY KEY);
       CREATE INDEX IF NOT EXISTS active_day ON blocks(day) WHERE digest IS NOT NULL;
       CREATE INDEX IF NOT EXISTS pending_order ON blocks(startMs, id) WHERE pending IS NOT NULL;
     `)
@@ -36,6 +39,34 @@ export class SyncQueue {
 
   setConfig(config: SyncConfig): void {
     this.db.prepare('UPDATE device SET config = @body WHERE config IS NOT @body').run({ body: JSON.stringify(config) })
+  }
+
+  /** The stretches the person kept private. */
+  kept(): Interval[] {
+    return this.db.prepare<[], Interval>('SELECT startMs, endMs FROM kept ORDER BY startMs').all()
+  }
+
+  /** Keeps a stretch private, or lets the firm have it again. */
+  keep({ startMs, endMs }: Interval, on: boolean): void {
+    this.db.transaction(() => {
+      const overlaps = this.db.prepare<[number, number], Interval>('SELECT startMs, endMs FROM kept WHERE startMs < ? AND endMs > ?').all(endMs, startMs)
+      this.db.prepare('DELETE FROM kept WHERE startMs < ? AND endMs > ?').run(endMs, startMs)
+      const add = this.db.prepare('INSERT OR IGNORE INTO kept (startMs, endMs) VALUES (?, ?)')
+      if (on) add.run(Math.min(startMs, ...overlaps.map((x) => x.startMs)), Math.max(endMs, ...overlaps.map((x) => x.endMs)))
+      else for (const x of overlaps) {
+        if (x.startMs < startMs) add.run(x.startMs, startMs)
+        if (x.endMs > endMs) add.run(endMs, x.endMs)
+      }
+    })()
+  }
+
+  /** Whether the person sent a day's web work before the day was over. */
+  released(day: string): boolean {
+    return this.db.prepare('SELECT 1 FROM released WHERE day = ?').get(day) !== undefined
+  }
+
+  release(day: string): void {
+    this.db.prepare('INSERT OR IGNORE INTO released (day) VALUES (?)').run(day)
   }
 
   dates(): string[] {
