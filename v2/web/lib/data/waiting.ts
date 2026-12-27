@@ -170,6 +170,12 @@ export function approveWaiting(session: Session, ids: string[], db: Db = appDb()
       }
       if (!row.teamId) continue;
       requireAssignee(t, access, { teamId: row.teamId }, true);
+      // The client goes on that team's list too, unless it's a lead's own team, which has none.
+      const link = { orgId: access.org.id, clientId: client.id, teamId: row.teamId };
+      if (t.teams.some((x) => x.id === row.teamId && !x.leadId) && !t.clientTeams.some((x) => x.clientId === client.id && x.teamId === row.teamId)) {
+        await tx.insert(s.clientTeams).values(link).onConflictDoNothing();
+        t.clientTeams.push(link);
+      }
       if (t.assignments.some((a) => a.projectId === project.id && a.teamId === row.teamId && !a.endsAt)) continue;
       if (project.archivedAt) throw new ValidationError({ form: `${project.name} is archived. Restore it to assign people.` });
       const [made] = await tx.insert(s.assignments).values({ orgId: access.org.id, projectId: project.id, teamId: row.teamId }).returning({ id: s.assignments.id });
