@@ -22,7 +22,7 @@ beforeAll(async () => {
   env = await seededDatabase();
   await setAccess(as(owner), id(hr), { ...none, firm: "statistics" }, env.db);
   await setAccess(as(owner), id(auditor), { ...none, firm: "statistics" }, env.db);
-  await setAccess(as(owner), id(director), { ...none, teams: { [team("Audit")]: "everything" } }, env.db);
+  await setAccess(as(owner), id(director), { ...none, teams: { [team("Accounting")]: "everything" } }, env.db);
 });
 
 afterAll(async () => {
@@ -32,9 +32,9 @@ afterAll(async () => {
 
 it("lists a client under several teams, and moves it", async () => {
   const input = { name: "Mara Coffee", code: "MCE", billable: true, aliases: [], domains: [], emailDomains: [] };
-  const client = await createClient(as(owner), { ...input, teamIds: [team("Audit"), team("Tax")] }, env.db);
+  const client = await createClient(as(owner), { ...input, teamIds: [team("Accounting"), team("Tax")] }, env.db);
   const teams = async () => (await getCatalog(as(owner), WEEK, env.db)).clients.find((c) => c.id === client)!.teamIds.sort();
-  expect(await teams()).toEqual([team("Audit"), team("Tax")].sort());
+  expect(await teams()).toEqual([team("Accounting"), team("Tax")].sort());
   await updateClient(as(owner), client, { name: "Mara Coffee Exporters" }, env.db);
   expect(await teams()).toHaveLength(2);
   await updateClient(as(owner), client, { teamIds: [team("Advisory")] }, env.db);
@@ -45,7 +45,7 @@ it("refuses a team that isn't the firm's, or is a lead's own", async () => {
   const org = env.tables.orgs[0]!.id;
   const [other] = (await env.pool.query("insert into orgs (name, short_name, domains, policy, retention) values ('Other', 'Other', '{}', '{}', '{}') returning id")).rows;
   const [theirs] = (await env.pool.query("insert into teams (org_id, name) values ($1, 'Theirs') returning id", [other.id])).rows;
-  const [leads] = (await env.pool.query("insert into teams (org_id, name, lead_id, department_id) values ($1, 'A lead''s', $2, $3) returning id", [org, id("Grace Mukamana"), team("Audit")])).rows;
+  const [leads] = (await env.pool.query("insert into teams (org_id, name, lead_id, department_id) values ($1, 'A lead''s', $2, $3) returning id", [org, id("Grace Mukamana"), team("Accounting")])).rows;
   for (const teamId of [theirs.id, leads.id]) {
     await expect(updateClient(as(owner), lakeside(), { teamIds: [teamId] }, env.db)).rejects.toThrow(ValidationError);
     expect(await refused(raw(owner, sql`insert into client_teams (org_id, client_id, team_id) values (${org}, ${lakeside()}, ${teamId})`))).toMatch(/row-level security/);
@@ -81,12 +81,12 @@ it("still shows it to a director, who sees the people working on it, to an admin
 });
 
 it("shows someone who sees one team in full only the private clients that team is on", async () => {
-  const client = await createClient(as(owner), { name: "Heron Holdings", code: "HER", billable: true, aliases: [], domains: [], emailDomains: [], private: true, teamIds: [team("Audit")] }, env.db);
+  const client = await createClient(as(owner), { name: "Heron Holdings", code: "HER", billable: true, aliases: [], domains: [], emailDomains: [], private: true, teamIds: [team("Accounting")] }, env.db);
   const project = await createProject(as(owner), { clientId: client, name: "Sale advice", code: "HER-SALE", billable: true, keywords: [] }, env.db);
   const names = async (name: string) => (await getCatalog(as(name), WEEK, env.db)).clients.map((c) => c.name);
   expect(await names(director)).not.toContain("Heron Holdings");
   expect((await raw(director, sql`select 1 from projects where id = ${project}`)).rows).toEqual([]);
-  const member = env.tables.teamMembers.find((r) => r.teamId === team("Audit") && r.memberId !== id(director))!.memberId;
+  const member = env.tables.teamMembers.find((r) => r.teamId === team("Accounting") && r.memberId !== id(director))!.memberId;
   await assign(as(owner), { projectId: project, memberId: member }, env.db);
   expect(await names(director)).toContain("Heron Holdings");
   expect(await names(hr)).not.toContain("Heron Holdings");
@@ -100,18 +100,18 @@ it("logs who made a client private or opened it up", async () => {
 });
 
 it("keeps an admin of one team to that team's list", async () => {
-  await setAccess(as(owner), id(director), { ...none, teams: { [team("Audit")]: "everything" }, add: true }, env.db);
+  await setAccess(as(owner), id(director), { ...none, teams: { [team("Accounting")]: "everything" }, add: true }, env.db);
   const input = { name: "Quarry Lane Dental", code: "QLD", billable: true, aliases: [], domains: [], emailDomains: [] };
-  const client = await createClient(as(owner), { ...input, teamIds: [team("Audit"), team("Tax")] }, env.db);
+  const client = await createClient(as(owner), { ...input, teamIds: [team("Accounting"), team("Tax")] }, env.db);
   const move = (...names: string[]) => updateClient(as(director), client, { teamIds: names.map(team) }, env.db);
   const teams = async () => (await getCatalog(as(owner), WEEK, env.db)).clients.find((c) => c.id === client)!.teamIds.sort();
 
-  expect((await getCatalog(as(director), WEEK, env.db)).teams.map((t) => t.name)).toEqual(["Audit"]);
+  expect((await getCatalog(as(director), WEEK, env.db)).teams.map((t) => t.name)).toEqual(["Accounting"]);
   await move();
   expect(await teams()).toEqual([team("Tax")]);
-  await move("Audit", "Tax");
-  expect(await teams()).toEqual([team("Audit"), team("Tax")].sort());
-  await expect(move("Audit", "Tax", "Advisory")).rejects.toThrow("Pick from the teams you run.");
+  await move("Accounting", "Tax");
+  expect(await teams()).toEqual([team("Accounting"), team("Tax")].sort());
+  await expect(move("Accounting", "Tax", "Advisory")).rejects.toThrow("Pick from the teams you run.");
   await expect(createClient(as(director), { ...input, name: "Ridgeway Farms", code: "RID", teamIds: [team("Tax")] }, env.db)).rejects.toThrow("Pick from the teams you run.");
 
   const org = env.tables.orgs[0]!.id;
