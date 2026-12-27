@@ -1,0 +1,202 @@
+// The firm's pages inside Daylens: each one opens at once on what the server last said, changes go to the server, and
+// nobody is offered a page their rights don't give them.
+import { expect, test } from '@playwright/test'
+import { answers, firmOf } from './firm.ts'
+import { close, launch, sized, takeErrors, type Daylens } from './daylens.ts'
+import { attach, fakeServices, member, returning, signIn } from './work.ts'
+
+test.skip(process.env.VITE_DAYLENS_ENTERPRISE !== '1' || !!process.env.DAYLENS_E2E_APP, 'Enterprise source build only')
+
+const PLACES = ['My timesheet', 'Approvals', 'Clients', 'People', 'Reports']
+const nav = (d: Daylens) => d.window.getByRole('navigation')
+const place = (d: Daylens, name: string) => nav(d).getByRole('button', { name: new RegExp(`^${name}`) })
+const main = (d: Daylens) => d.window.getByRole('main')
+
+async function start(role: 'admin' | 'approver' | 'employee', older = false) {
+  const d = await launch({}, returning({ sawFirm: true }))
+  const service = await fakeServices(d, false, { ...member, role })
+  if (!older) await service.evaluate((s, firm) => void (s.firm = firm), { firm: firmOf(role), answers })
+  await sized(d, { width: 1280, height: 680 })
+  await signIn(d)
+  await expect(place(d, 'Today')).toBeVisible()
+  return { d, service }
+}
+
+async function done(d: Daylens, service: Awaited<ReturnType<typeof fakeServices>>) {
+  expect(takeErrors(d)).toEqual([])
+  expect(await service.evaluate((s) => s.opened), 'nothing opens a browser').toEqual([])
+}
+
+/** From the click to the frame that shows the page's own content. */
+async function click(d: Daylens, name: string, content: string): Promise<number> {
+  await d.window.evaluate((content) => {
+    performance.clearMeasures('firm')
+    addEventListener('click', (event) => {
+      const check = () => {
+        if (!document.querySelector(content)?.textContent?.trim()) return void requestAnimationFrame(check)
+        requestAnimationFrame(() => performance.measure('firm', { start: event.timeStamp }))
+      }
+      requestAnimationFrame(check)
+    }, { once: true, capture: true })
+  }, content)
+  await place(d, name).click()
+  return Math.round(await (await d.window.waitForFunction(() => performance.getEntriesByName('firm')[0]?.duration ?? 0)).jsonValue())
+}
+
+test('an admin’s pages open at once while the server takes two seconds, in light and dark', async () => {
+  const { d, service } = await start('admin')
+  try {
+    for (const name of PLACES) await expect(place(d, name)).toBeVisible()
+    await expect(place(d, 'Approvals')).toHaveAccessibleName('Approvals, 2 waiting on you')
+    await expect.poll(() => service.evaluate((s) => s.read)).toEqual(expect.arrayContaining(['my-week', 'approvals', 'clients', 'people', 'reports', 'directory']))
+    await service.evaluate((s) => void (s.firmMs = 2000))
+    const took: Record<string, number> = {}
+    for (const [name, content] of [['My timesheet', '.firm-day'], ['Approvals', '.firm-row'], ['Clients', '.firm-row'], ['People', '.firm-row'], ['Reports', '.firm-stats']] as const) {
+      took[name] = await click(d, name, content)
+      expect(took[name]).toBeLessThan(1000)
+    }
+    console.log('DAYLENS_FIRM_CLICKS ' + JSON.stringify(took))
+    await service.evaluate((s) => void (s.firmMs = 0))
+    for (const colorScheme of ['light', 'dark'] as const) {
+      await d.window.emulateMedia({ colorScheme })
+      for (const name of PLACES) {
+        await place(d, name).click()
+        if (name === 'Approvals') await expect(main(d).getByRole('table')).toBeVisible()
+        if (name === 'People') await expect(main(d).getByRole('heading', { name: 'Work' })).toBeVisible()
+        await attach(d, `${name.toLowerCase().replace(' ', '-')}-${colorScheme}`)
+      }
+    }
+    await done(d, service)
+  } finally {
+    await close(d)
+  }
+})
+
+test('an approver approves a week, sends one back with a reason, and moves on without the browser', async () => {
+  const { d, service } = await start('approver')
+  try {
+    await expect(place(d, 'Approvals')).toBeVisible()
+    for (const name of ['Clients', 'People', 'Reports']) await expect(place(d, name)).toHaveCount(0)
+    await place(d, 'Approvals').click()
+    await expect(main(d).getByRole('heading', { name: 'Amara Quill' })).toBeVisible()
+    await main(d).getByRole('button', { name: 'Approve', exact: true }).click()
+    await expect(d.window.getByText('Approved Amara Quill’s week.')).toBeVisible()
+    await main(d).getByRole('button', { name: /^Benno Hale/ }).click()
+    await expect(main(d).getByText('2h 30m more than Daylens recorded')).toBeVisible()
+    await main(d).getByRole('button', { name: 'Send back', exact: true }).click()
+    const dialog = d.window.getByRole('dialog', { name: 'Send back' })
+    await expect(dialog.getByRole('button', { name: 'Send back' })).toBeDisabled()
+    await dialog.getByRole('textbox').fill('Tuesday looks too long.')
+    await dialog.getByRole('button', { name: 'Send back' }).click()
+    await expect(dialog).toHaveCount(0)
+    await expect(main(d).getByText('Tuesday looks too long.')).toBeVisible()
+    await expect(place(d, 'Approvals')).toHaveAccessibleName('Approvals')
+    expect(await service.evaluate((s) => s.changes)).toEqual([
+      { change: 'approve', body: { sheets: [{ id: 'sheet-p1', version: 3 }] } },
+      { change: 'send-back', body: { sheet: { id: 'sheet-p2', version: 3 }, comment: 'Tuesday looks too long.' } },
+    ])
+    // Only an owner or admin reopens a week.
+    await main(d).getByRole('button', { name: /^Cleo Marsh/ }).click()
+    await expect(main(d).getByText(/^Approved by you/)).toBeVisible()
+    await expect(main(d).getByRole('button', { name: 'Reopen' })).toHaveCount(0)
+    await done(d, service)
+  } finally {
+    await close(d)
+  }
+})
+
+test('someone fills in their week, keeps it while they look elsewhere, and sends it', async () => {
+  const { d, service } = await start('employee')
+  try {
+    for (const name of PLACES.slice(1)) await expect(place(d, name)).toHaveCount(0)
+    await place(d, 'My timesheet').click()
+    const tuesday = main(d).getByRole('region', { name: 'Tuesday 4 March' })
+    await tuesday.getByRole('spinbutton').fill('6.5')
+    const wednesday = main(d).getByRole('region', { name: 'Wednesday 5 March' })
+    await wednesday.getByRole('button', { name: 'Add an entry on Wednesday 5 March' }).click()
+    await main(d).getByRole('button', { name: 'Send for approval' }).click()
+    await expect(d.window.getByText('Every entry needs a project and its time, in quarter hours.')).toBeVisible()
+    expect(await service.evaluate((s) => s.changes)).toEqual([])
+    await wednesday.getByRole('button', { name: /^Project for entry 1/ }).click()
+    await d.window.getByRole('menuitem', { name: 'Payroll' }).click()
+    await wednesday.getByRole('spinbutton').fill('2')
+    await attach(d, 'my-timesheet-unsaved')
+    await place(d, 'Today').click()
+    await place(d, 'My timesheet').click()
+    await expect(main(d).getByText('Not saved yet')).toBeVisible()
+    await expect(tuesday.getByRole('spinbutton')).toHaveValue('6.5')
+    await main(d).getByRole('button', { name: 'Send for approval' }).click()
+    await expect(main(d).getByText('Waiting for approval')).toBeVisible()
+    await expect(main(d).getByRole('spinbutton')).toHaveCount(0)
+    const [sent, ...more] = await service.evaluate((s) => s.changes)
+    expect(more).toEqual([])
+    expect(sent).toMatchObject({ change: 'my-week', body: { weekStart: '2031-03-03', version: 0, submit: true } })
+    expect((sent!.body as { lines: unknown[] }).lines).toContainEqual({ date: '2031-03-05', projectId: 'kestrel-payroll', hours: 2, description: '' })
+    await done(d, service)
+  } finally {
+    await close(d)
+  }
+})
+
+test('a slow save goes on while they look elsewhere, and what they change after it is kept', async () => {
+  const { d, service } = await start('employee')
+  try {
+    await place(d, 'My timesheet').click()
+    const tuesday = main(d).getByRole('region', { name: 'Tuesday 4 March' })
+    await tuesday.getByRole('spinbutton').fill('6.5')
+    await service.evaluate((s) => void (s.firmMs = 3000))
+    await main(d).getByRole('button', { name: 'Save', exact: true }).click()
+    await place(d, 'Today').click()
+    await place(d, 'My timesheet').click()
+    // Still on its way: nothing can be typed that the answer would then replace.
+    await expect(main(d).getByRole('button', { name: 'Send for approval' })).toBeDisabled()
+    await expect(main(d).getByRole('spinbutton')).toHaveCount(0)
+    await expect(tuesday.getByRole('spinbutton')).toHaveValue('6.5')
+    await expect(main(d).getByText('Not saved yet')).toHaveCount(0)
+    await service.evaluate((s) => void (s.firmMs = 0))
+    await tuesday.getByRole('spinbutton').fill('5')
+    await main(d).getByRole('button', { name: 'Save', exact: true }).click()
+    await expect(main(d).getByText('Not saved yet')).toHaveCount(0)
+    await expect(tuesday.getByRole('spinbutton')).toHaveValue('5')
+    const sent = await service.evaluate((s) => s.changes) as { body: { version: number; lines: { date: string; hours: number }[] } }[]
+    expect(sent.map(({ body }) => [body.version, body.lines.find((l) => l.date === '2031-03-04')!.hours])).toEqual([[0, 6.5], [1, 5]])
+    await done(d, service)
+  } finally {
+    await close(d)
+  }
+})
+
+test('a change the firm turns down says why and loses nothing, and a page taken away leaves the sidebar', async () => {
+  const { d, service } = await start('admin')
+  try {
+    await place(d, 'My timesheet').click()
+    await main(d).getByRole('spinbutton').first().fill('4')
+    await service.evaluate((s) => void (s.refuse = 'This week changed since you opened it. Reload before saving.'))
+    await main(d).getByRole('button', { name: 'Save', exact: true }).click()
+    await expect(d.window.getByText('This week changed since you opened it. Reload before saving.')).toBeVisible()
+    await expect(main(d).getByRole('spinbutton').first()).toHaveValue('4')
+    await service.evaluate((s) => {
+      s.refuse = null
+      s.firm!.firm = { ...s.firm!.firm, pages: ['my-week'], me: null }
+      s.closed = ['people']
+    })
+    await place(d, 'People').click()
+    await expect(place(d, 'People')).toHaveCount(0)
+    await expect(d.window.getByText('Amara Quill')).toHaveCount(0)
+    await expect(place(d, 'Today')).toHaveAttribute('aria-current', 'page')
+    await done(d, service)
+  } finally {
+    await close(d)
+  }
+})
+
+test('a server from before these pages leaves them out', async () => {
+  const { d, service } = await start('admin', true)
+  try {
+    await expect.poll(() => service.evaluate((s) => s.read)).toContain('')
+    for (const name of PLACES) await expect(place(d, name)).toHaveCount(0)
+    await done(d, service)
+  } finally {
+    await close(d)
+  }
+})

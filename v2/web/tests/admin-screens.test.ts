@@ -213,11 +213,25 @@ describe("Clients", () => {
       { ...client, teamIds: ["a", "t"], private: true, projects: [{ ...project, assignments: [on("team:a", "Audit", { team: true }), on("member:m", "Aline Keza"), on("member:n", "Eric Mugabo", { past: true })] }] },
       { ...client, id: "c2", name: "Mara Coffee", code: "MCE", teamIds: [] },
     ]);
-    expect(text(html).replace(/\s+/g, " ")).toMatch(/Audit 1 Lakeside Breweries LKB Year-end audit AK Tax 1 Lakeside Breweries LKB Year-end audit AK No team 1 Mara Coffee MCE/);
+    expect(text(html).replace(/\s+/g, " ")).toMatch(/Audit 1 Lakeside Breweries LKB Year-end audit Audit AK Tax 1 Lakeside Breweries LKB Year-end audit Audit AK No team 1 Mara Coffee MCE/);
     expect(html).toContain('class="tone-dot" data-tone="1"');
     expect(html).toContain('aria-label="Private"');
-    expect(html).toContain('title="Audit team"');
+    expect(html).toContain('title="Aline Keza"');
     expect(html).not.toContain("Eric Mugabo");
+  });
+
+  it("names the teams on a client, says Everyone when it's all of them, and keeps faces for people", () => {
+    const [audit, tax, lead] = [on("team:a", "Audit", { team: true }), on("team:t", "Tax", { team: true }), on("team:l", "Paul’s team", { team: true })];
+    const cell = (assignments: unknown[]) => {
+      const inside = list([{ ...client, projects: [{ ...project, assignments }] }]).split('class="client-workers"')[1]!.split("</td>")[0]!;
+      return [text(inside.slice(1)).replace(/\s+/g, " ").trim(), inside.split('class="avatar').length - 1];
+    };
+    expect(cell([audit])).toEqual(["Audit", 0]);
+    expect(cell([audit, lead])).toEqual(["Audit, Paul’s team", 0]);
+    expect(cell([tax, audit])).toEqual(["Everyone", 0]);
+    expect(cell([tax, audit, on("member:m", "Aline Keza")])).toEqual(["Everyone AK", 1]);
+    expect(cell([on("member:m", "Aline Keza")])).toEqual(["AK", 1]);
+    expect(cell([])).toEqual(["", 0]);
   });
 
   it("says which projects someone is on only when it isn't all of them", () => {

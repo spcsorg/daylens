@@ -344,14 +344,15 @@ function Ending({ x, last }: { x: Exchange; last: boolean }) {
       </div>
     )
   if (x.state !== 'answered') {
-    const fixable = x.state === 'signed_out' || x.state === 'not_installed'
+    // One a firm no longer picks can't be signed in to; asking again goes to the one it did.
+    const fixable = x.harness !== 'daylens' && harnesses?.some((h) => h.id === x.harness) !== false && (x.state === 'signed_out' || x.state === 'not_installed')
     return (
       <div className="chat-card" role="alert">
         <Logo of={x.harness} size={24} />
         <span className="chat-card-text">
           <span className="chat-card-title">{problem(x)}</span>
         </span>
-        {last && fixable ? <Fix h={{ id: x.harness, state: x.state as 'signed_out' }} onReady={() => again()} /> : x.state !== 'off' && x.state !== 'not_isolated' && retryButton}
+        {last && fixable ? <Fix h={{ id: x.harness, state: x.state as 'signed_out' }} onReady={() => again()} /> : !['off', 'not_on', 'too_long', 'not_isolated'].includes(x.state) && retryButton}
         {x.state !== 'off' && x.state !== 'changed' && useOther}
       </div>
     )

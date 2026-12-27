@@ -1,0 +1,157 @@
+// The firm's pages as the dashboard's server sends them (web/lib/desktop-firm.ts), with only the parts the app shows.
+// web/tests/desktop-firm-shape.test.ts keeps the two the same.
+export type FirmPage = 'my-week' | 'approvals' | 'clients' | 'people' | 'reports' | 'directory'
+
+export type FirmAi = 'claude' | 'codex'
+
+export interface Firm {
+  pages: FirmPage[]
+  // Timesheets waiting for this person; null when they couldn't be counted.
+  waiting: number | null
+  // Whether Chat can answer this person through the firm's server.
+  chat: boolean
+  // The AI the firm picked for Chat, which each person signs in to on their own computer. It comes before `chat`.
+  ai?: FirmAi | null
+  // An owner's or admin's own rights; null for everyone else.
+  me: object | null
+  timeZone: string | null
+}
+
+/** A choice this version doesn't know counts as none. */
+export const pickedAi = (firm: Pick<Firm, 'ai'> | null | undefined): FirmAi | null => (firm?.ai === 'claude' || firm?.ai === 'codex' ? firm.ai : null)
+
+export type SheetStatus = 'draft' | 'submitted' | 'approved' | 'rejected'
+
+export interface WeekLine {
+  date: string
+  projectId: string
+  hours: number
+  description: string
+}
+
+export interface MyWeek {
+  weekStart: string
+  timeZone: string
+  workingDays: number[]
+  due: number
+  late: boolean
+  version: number
+  status: SheetStatus
+  reviewNote: string | null
+  projects: { id: string; name: string; clientName: string; dates: string[] }[]
+  tracked: { date: string; seconds: number; unassignedSeconds: number }[]
+  lines: WeekLine[]
+}
+
+export interface QueueRow {
+  memberId: string
+  name: string
+  teams: string[]
+  sheet: { id: string; version: number; submittedAt: number | null } | null
+  status: SheetStatus | 'missing'
+  late: boolean
+  hours: number
+  billableHours: number
+  trackedSeconds: number
+  unattributedSeconds: number
+}
+
+export interface Approvals {
+  people: QueueRow[]
+  waitingElsewhere: { weekStart: string; count: number }[]
+  due: number
+}
+
+export interface Review {
+  id: string
+  version: number
+  status: SheetStatus
+  approved: { by: string | null; at: number } | null
+  note: string | null
+  days: string[]
+  rows: { projectId: string; project: { name: string; clientName: string }; hours: number[]; descriptions: string[]; total: number }[]
+  claimed: number[]
+  tracked: number[]
+}
+
+export interface FirmClients {
+  // Someone who sees only a team's totals gets the clients without hours.
+  showsHours: boolean
+  clients: {
+    id: string
+    name: string
+    billable: boolean
+    archived: boolean
+    seconds: number
+    projects: { id: string; name: string; billable: boolean; archived: boolean; seconds: number; assignments: { id: string; team: boolean; name: string }[] }[]
+  }[]
+}
+
+export interface PersonRow {
+  memberId: string
+  name: string
+  title: string
+  teams: string[]
+  seconds: number
+  billableShare: number | null
+}
+
+export interface PersonWork {
+  projects: Record<string, { name: string; clientId: string; clientName: string }>
+  totals: { seconds: number; billableSeconds: number }
+  byProject: { projectId: string | null; seconds: number }[]
+  days: { date: string; seconds: number }[]
+  entries: ({ kind: 'work'; start: number; end: number; label: string; summary?: string | null; projectId?: string | null } | { kind: 'idle' | 'away'; start: number; end: number })[]
+  apps: { name: string; seconds: number }[]
+  timesheet: { status: SheetStatus } | null
+}
+
+export interface FirmDirectory {
+  people: { id: string; email: string; approver: string | null; clients: { id: string; name: string }[] }[]
+}
+
+interface Compared {
+  id: string
+  name: string
+  seconds: number
+  previousSeconds: number
+}
+
+interface ReportTotals {
+  seconds: number
+  billableSeconds: number
+  approved: number
+  unattributedSeconds: number
+}
+
+export interface Reports {
+  current: ReportTotals
+  previous: ReportTotals
+  clients: (Omit<Compared, 'id'> & { id: string | null; contributors: Compared[] })[]
+  people: (Compared & { billableSeconds: number })[]
+}
+
+/** What each read answers with. `approval` and `person` belong to the page before them. */
+export interface FirmAnswers {
+  'my-week': MyWeek
+  approvals: Approvals
+  approval: Review
+  clients: FirmClients
+  people: PersonRow[]
+  person: PersonWork
+  reports: Reports
+  directory: FirmDirectory
+}
+
+export type FirmRead = keyof FirmAnswers
+
+export type FirmChange =
+  | { change: 'my-week'; body: { weekStart: string; version: number; submit: boolean; lines: WeekLine[] } }
+  | { change: 'approve'; body: { sheets: { id: string; version: number }[] } }
+  | { change: 'send-back'; body: { sheet: { id: string; version: number }; comment: string } }
+  | { change: 'reopen'; body: { sheet: { id: string; version: number }; reason: string } }
+
+export type FirmAction =
+  // Without a page, which pages this person has.
+  | { a: 'firm_read'; page?: FirmRead; query?: Record<string, string> }
+  | ({ a: 'firm_change' } & FirmChange)

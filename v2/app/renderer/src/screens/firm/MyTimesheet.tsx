@@ -1,0 +1,188 @@
+// The person's own week: what Daylens recorded as entries they can change, then send for approval.
+import { useState } from 'react'
+import type { MyWeek, WeekLine } from '../../../../shared/firm.ts'
+import { useFirm } from '../../lib/firm.ts'
+import { addDays, plainDay, rangeTitle } from '../../lib/format.ts'
+import { Button, IconButton } from '../../ui/controls.tsx'
+import { Icon } from '../../ui/Icon.tsx'
+import { Popover, useToast } from '../../ui/overlays.tsx'
+import { firmTime, NotYet, thisWeek, time, WeekControls, weekQuery } from './parts.tsx'
+import { edit, save, useDraft } from './week.ts'
+import './firm.css'
+
+const hours = (lines: WeekLine[]) => lines.reduce((n, l) => n + l.hours, 0) * 3600
+
+export function MyTimesheet({ week, onWeek }: { week: string | null; onWeek: (week: string | null) => void }) {
+  const { data, error, refetch } = useFirm('my-week', weekQuery(week))
+  const monday = week ?? thisWeek()
+  return (
+    <>
+      <WeekControls read="my-week" week={week} onWeek={onWeek} />
+      {data ? <Week key={data.weekStart} week={data} /> : <WeekHeader monday={monday} />}
+      {!data && <NotYet error={error} what="your timesheet" refetch={refetch} />}
+    </>
+  )
+}
+
+function WeekHeader({ monday, seconds }: { monday: string; seconds?: number }) {
+  return (
+    <div className="header">
+      <h1 className="title grow">{rangeTitle(monday, addDays(monday, 6))}</h1>
+      {seconds !== undefined && <p className="apps-total">{time(seconds)}</p>}
+    </div>
+  )
+}
+
+function state(week: MyWeek): string {
+  if (week.status === 'submitted') return 'Waiting for approval'
+  if (week.status === 'approved') return 'Approved'
+  return `${week.late ? 'Late. It was due' : 'Due'} ${firmTime(week.due, week.timeZone, true)}`
+}
+
+function Week({ week }: { week: MyWeek }) {
+  const toast = useToast()
+  const { draft, busy } = useDraft(week.weekStart)
+  const [everyDay, setEveryDay] = useState(false)
+  const [checked, setChecked] = useState(false)
+  const lines = draft?.lines ?? week.lines
+  const editable = week.status === 'draft' || week.status === 'rejected'
+  const isoDay = (date: string) => new Date(`${date}T00:00:00Z`).getUTCDay() || 7
+  const days = week.tracked.filter((d) => everyDay || d.seconds > 0 || lines.some((l) => l.date === d.date) || week.workingDays.includes(isoDay(d.date)))
+
+  const wrong = (l: WeekLine) => !l.projectId || !(l.hours > 0 && l.hours <= 24 && Number.isInteger(l.hours * 4)) || !week.projects.some((p) => p.id === l.projectId && p.dates.includes(l.date))
+  const send = async (submit: boolean) => {
+    if (lines.some(wrong)) {
+      setChecked(true)
+      return toast({ text: 'Every entry needs a project and its time, in quarter hours.', error: true })
+    }
+    const failed = await save(week, submit)
+    if (failed) return toast({ text: failed, error: true })
+    setChecked(false)
+    toast({ text: submit ? 'Sent for approval.' : 'Saved.' })
+  }
+
+  return (
+    <>
+      <WeekHeader monday={week.weekStart} seconds={hours(lines)} />
+      <div className="scroll">
+        <div className="firm-sheet">
+          <p className="firm-state" data-late={(editable && week.late) || undefined}>
+            {state(week)}
+          </p>
+          {week.reviewNote && (
+            <div className="firm-note">
+              <b>{week.status === 'rejected' ? 'Sent back' : 'Reopened'}</b>
+              <p>{week.reviewNote}</p>
+            </div>
+          )}
+          {days.map((d) => (
+            <Day key={d.date} week={week} date={d.date} recorded={d.seconds} lines={lines} editable={editable && !busy} wrong={checked ? wrong : () => false} onLines={(next) => edit(week, next)} />
+          ))}
+          {editable && days.length < 7 && (
+            <Button kind="quiet" className="firm-more" onClick={() => setEveryDay(true)}>
+              Show every day
+            </Button>
+          )}
+        </div>
+      </div>
+      {editable && (draft || lines.length > 0) && (
+        <div className="firm-foot">
+          <span className="grow" role="status">
+            {draft && 'Not saved yet'}
+          </span>
+          {draft && (
+            <>
+              <Button kind="quiet" disabled={!!busy} onClick={() => edit(week, null)}>
+                Discard
+              </Button>
+              <Button loading={busy === 'save'} disabled={!!busy} onClick={() => void send(false)}>
+                Save
+              </Button>
+            </>
+          )}
+          {lines.length > 0 && (
+            <Button kind="primary" loading={busy === 'send'} disabled={!!busy} onClick={() => void send(true)}>
+              {week.status === 'rejected' ? 'Send again' : 'Send for approval'}
+            </Button>
+          )}
+        </div>
+      )}
+    </>
+  )
+}
+
+function Day({ week, date, recorded, lines, editable, wrong, onLines }: { week: MyWeek; date: string; recorded: number; lines: WeekLine[]; editable: boolean; wrong: (l: WeekLine) => boolean; onLines: (lines: WeekLine[]) => void }) {
+  const own = lines.filter((l) => l.date === date)
+  const free = week.projects.filter((p) => p.dates.includes(date) && !own.some((l) => l.projectId === p.id))
+  const day = plainDay(date)
+  return (
+    <section className="firm-day" aria-label={day}>
+      <div className="firm-day-head">
+        <h2>{day}</h2>
+        <span className="grow">{recorded > 0 && Math.abs(hours(own) - recorded) >= 450 && `${time(recorded)} recorded`}</span>
+        {own.length > 0 && <b>{time(hours(own))}</b>}
+        {editable && free.length > 0 && !own.some((l) => !l.projectId) && <IconButton icon="plus" label={`Add an entry on ${day}`} onClick={() => onLines([...lines, { date, projectId: '', hours: 0, description: '' }])} />}
+      </div>
+      {own.map((line, i) => {
+        const update = (patch: Partial<WeekLine>) => onLines(lines.map((l) => (l === line ? { ...line, ...patch } : l)))
+        const project = week.projects.find((p) => p.id === line.projectId)
+        if (!editable)
+          return (
+            <div className="firm-entry" key={i}>
+              <span className="grow">
+                <b>{project ? `${project.clientName} · ${project.name}` : 'A project you no longer have'}</b>
+                {line.description && <p>{line.description}</p>}
+              </span>
+              {time(line.hours * 3600)}
+            </div>
+          )
+        return (
+          <div className="firm-line" key={i} data-wrong={wrong(line) || undefined}>
+            <ProjectPicker projects={free} project={project} label={`Project for entry ${i + 1} on ${day}`} open={!line.projectId} onPick={(projectId) => update({ projectId })} />
+            <input className="field" value={line.description} maxLength={2000} placeholder="What you did" aria-label={`What you did, entry ${i + 1} on ${day}`} onChange={(e) => update({ description: e.target.value })} />
+            <input className="field firm-hours" type="number" min="0.25" max="24" step="0.25" value={line.hours || ''} placeholder="Hours" aria-label={`Hours for entry ${i + 1} on ${day}`} onChange={(e) => update({ hours: Number(e.target.value) })} />
+            <IconButton icon="x" label={`Remove entry ${i + 1} on ${day}`} onClick={() => onLines(lines.filter((l) => l !== line))} />
+          </div>
+        )
+      })}
+    </section>
+  )
+}
+
+/** The projects someone can still add that day, under their clients. */
+function ProjectPicker({ projects, project, label, open: first, onPick }: { projects: MyWeek['projects']; project: MyWeek['projects'][number] | undefined; label: string; open: boolean; onPick: (id: string) => void }) {
+  const [open, setOpen] = useState(first)
+  const clients = [...Map.groupBy(projects, (p) => p.clientName)]
+  return (
+    <div className="firm-picker">
+      <button type="button" className="field" aria-label={label} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <span className="grow">{project ? `${project.clientName} · ${project.name}` : 'Choose a project'}</span>
+        <Icon name="chevron-down" size={12} />
+      </button>
+      <Popover open={open} onClose={() => setOpen(false)} align="left" className="firm-menu">
+        <div role="menu" aria-label="Projects">
+          {clients.map(([client, own]) => (
+            <div key={client} role="group" aria-label={client}>
+              <p>{client}</p>
+              {own.map((p) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  role="menuitem"
+                  className="menu-item"
+                  onClick={() => {
+                    setOpen(false)
+                    onPick(p.id)
+                  }}
+                >
+                  {p.name}
+                </button>
+              ))}
+            </div>
+          ))}
+          {!clients.length && <p>No other project that day.</p>}
+        </div>
+      </Popover>
+    </div>
+  )
+}

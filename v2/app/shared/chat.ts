@@ -1,9 +1,11 @@
-// Chat: a front end for the Claude Code or Codex on this computer, with Daylens's record to look things up in.
+// Chat: a front end for the Claude Code or Codex on this computer, with Daylens's record to look things up in. A firm
+// picks which of them its people use, or answers through its own server instead.
 
 import type { AgentStatus } from '../../retrieval/agentStatus.ts'
 import type { PageView } from './page.ts'
 
-export type Harness = 'claude' | 'codex'
+export type Cli = 'claude' | 'codex'
+export type Harness = Cli | 'daylens'
 
 export interface ChatModel {
   id: string
@@ -19,6 +21,8 @@ export interface ChatHarness {
   // off: No AI is chosen in Settings, so neither is even started.
   state: 'ready' | 'signed_out' | 'not_installed' | 'not_isolated' | 'failed' | 'off'
   models: ChatModel[]
+  // In a firm's Daylens, whose account it is signed in to, as far as it says.
+  account?: string
 }
 
 /** Something an answer cites, as the record holds it, so a click opens the thing itself. */
@@ -38,7 +42,8 @@ export type ChatSource =
   | { kind: 'agent'; agent: string; session_id: string; project: string | null; branch: string | null; status: AgentStatus; resets_ms: number | null; at_ms: number | null }
 
 // off: No AI is chosen in Settings. changed: the record was corrected or deleted from while the answer was written.
-export type ChatState = 'answering' | 'answered' | 'stopped' | 'limit' | 'unreachable' | 'signed_out' | 'not_installed' | 'not_isolated' | 'no_model' | 'busy' | 'off' | 'changed' | 'failed'
+// not_on, too_long: from the firm's server, whose Chat is off or can't take a conversation this long.
+export type ChatState = 'answering' | 'answered' | 'stopped' | 'limit' | 'unreachable' | 'signed_out' | 'not_installed' | 'not_isolated' | 'no_model' | 'busy' | 'off' | 'changed' | 'not_on' | 'too_long' | 'failed'
 
 export interface Exchange {
   previous?: { role: 'user' | 'assistant' | 'instructions'; rating: 'up' | 'down' | null }
@@ -124,6 +129,8 @@ export interface ChatResults {
 
 // chat_text adds to the answer and carries everything cited so far; a lookup that starts after some text means that text was not the answer, so it clears it.
 export type ChatEvent =
+  // The firm picked another AI for Chat.
+  | { e: 'chat_ai' }
   | { e: 'chat_lookup'; exchange_id: number; lookup: Lookup }
   | { e: 'chat_text'; exchange_id: number; text: string; sources: ChatSource[] }
   | { e: 'chat_done'; exchange: Exchange }

@@ -386,6 +386,14 @@ describe("team totals never come down to fewer than four people", () => {
     expect(totalsTable({ orgName: "Firm", weekStart: "2026-11-16", earlier: "", later: null, scopes: [a!] }, "week").rows[0]).toEqual(["A", "Total", expect.anything(), expect.anything(), null, null]);
   });
 
+  it("leaves out the weeks in of a team where everyone the viewer doesn't know has left", () => {
+    const t = firm({ A: range(0, 5), B: range(5, 12) }, same(12));
+    t.members.filter((m) => ["p0", "p1", "p2", "p3", "p4"].includes(m.id)).forEach((m) => { m.status = "deactivated"; });
+    const [whole, a, b] = run(t);
+    expect(a).toMatchObject({ hidden: false, weeks: null });
+    expect([whole, b].map((x) => !x!.hidden && x!.weeks)).toEqual([{ sent: 0, people: 8 }, { sent: 0, people: 7 }]);
+  });
+
   it("holds for any mix of teams, overlaps and clients", () => {
     let seed = 7;
     const rand = (n: number) => (seed = (seed * 48271) % 2147483647) % n;

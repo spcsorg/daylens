@@ -7,6 +7,7 @@ let hear: (e: unknown) => void = () => {}
 const asked: [number | null, string][] = []
 let refuses = false
 let listed = 0
+let offered: object[] = [{ id: 'claude', state: 'ready', models: [{ id: 'newer', name: 'Newer', efforts: [], is_default: true }] }]
 let held: PromiseWithResolvers<void> | null = null
 const retried = Promise.withResolvers<Exchange>()
 const answers = new Map<number, PromiseWithResolvers<Exchange[]>>()
@@ -18,7 +19,7 @@ Object.assign(globalThis, {
       onReader: (f: typeof hear) => (hear = f, () => {}),
       query: (q: { q: string; chat_id?: number | null; question?: string }) => {
         if (q.q === 'chat') return (answers.get(q.chat_id!) ?? answers.set(q.chat_id!, Promise.withResolvers()).get(q.chat_id!)!).promise
-        if (q.q === 'chat_harnesses') return Promise.resolve([{ id: 'claude', state: 'ready', models: [{ id: 'newer', name: 'Newer', efforts: [], is_default: true }] }])
+        if (q.q === 'chat_harnesses') return Promise.resolve(offered)
         if (q.q === 'chat_retry') return retried.promise
         if (q.q === 'chat_ask' && refuses) return Promise.reject(new Error('Not now.'))
         if (q.q === 'chat_ask') {
@@ -33,7 +34,7 @@ Object.assign(globalThis, {
     },
   },
 })
-const { ask, get, loadDays, open, remove, retry, set, start, type, unwait, wait } = await import('../../app/renderer/src/screens/chat/store.ts')
+const { ask, get, loadDays, loadHarnesses, open, remove, retry, set, start, type, unwait, wait } = await import('../../app/renderer/src/screens/chat/store.ts')
 
 test('the conversation clicked last is the one shown, whichever is read first', async () => {
   const [a, b] = [open(1), open(2)]
@@ -221,4 +222,15 @@ test('an answer that failed because its model is gone leaves one still offered t
   hear({ e: 'chat_done', exchange: { ...exchange(80, 8), state: 'no_model', answer: null } })
   await new Promise((r) => setTimeout(r))
   assert.equal(get().pick?.model, 'newer')
+})
+
+test('with one AI, the firm’s, Chat uses it as soon as it is ready and nothing before', async () => {
+  set({ pick: null })
+  offered = [{ id: 'codex', state: 'signed_out', models: [] }]
+  await loadHarnesses()
+  assert.equal(get().pick, null)
+  offered = [{ id: 'codex', state: 'ready', models: [{ id: 'gpt', name: 'GPT', efforts: ['low'], is_default: true }] }]
+  hear({ e: 'chat_ai' })
+  await idle()
+  assert.deepEqual([get().pick?.harness, get().pick?.model], ['codex', 'gpt'])
 })

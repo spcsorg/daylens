@@ -1,11 +1,11 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { saveOdoo, setAccess, setLeaveSync, syncLeaveNow, setMemberActive, updateMember, updatePolicy, ValidationError } from "@/lib/data";
+import { saveOdoo, setAccess, setFirmAi, setLeaveSync, syncLeaveNow, setMemberActive, updateMember, updatePolicy, ValidationError } from "@/lib/data";
 import { AccessError, type Session } from "@/lib/data/access";
 import type { Fields } from "@/lib/data/catalog";
 import { disconnectClaude } from "@/lib/data/claude";
-import type { AccessLevel } from "@/lib/domain/model";
+import type { AccessLevel, FirmAi } from "@/lib/domain/model";
 import { serverFailure } from "@/lib/serverFailures";
 import { requireSession } from "@/lib/session";
 
@@ -43,6 +43,10 @@ export async function savePolicy(input: { timeZone?: unknown; coreStart?: unknow
       },
     }),
   );
+}
+
+export async function pickAi(ai: unknown) {
+  return run("change Chat", (s) => setFirmAi(s, ai as FirmAi | null));
 }
 
 export async function saveMember(id: string, input: { role?: unknown; teamIds?: unknown }) {

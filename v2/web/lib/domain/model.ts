@@ -15,6 +15,9 @@ export const owesTimesheet = (status: TimesheetStatus | "missing", started: bool
 export const SETUP_STEPS = ["welcome", "firm", "clients", "people", "access", "share"] as const;
 export type SetupStep = (typeof SETUP_STEPS)[number];
 
+/** The AI a firm's people ask in Chat, each signed in to their own account on their own computer. */
+export type FirmAi = "claude" | "codex";
+
 export type Org = {
   id: string;
   name: string;
@@ -22,7 +25,7 @@ export type Org = {
   domains: string[];
   entraTenantId?: string | null;
   /** Timesheets are due on deadlineDay, the week's Monday being 1 and the Sunday after 14, at deadlineTime minutes after local midnight. */
-  policy: { timeZone: string; coreStart: number; coreEnd: number; workingDays: number[]; leaveTypes: string[]; deadlineDay: number; deadlineTime: number };
+  policy: { timeZone: string; coreStart: number; coreEnd: number; workingDays: number[]; leaveTypes: string[]; deadlineDay: number; deadlineTime: number; ai?: FirmAi };
   retention: { activityMonths: number; timesheetYears: number };
   /** firstDay is when staff start using Daylens, as the owner picked it. */
   setup?: { done: SetupStep[]; firstDay?: string };

@@ -1,10 +1,16 @@
 import { useChatBadge } from '../screens/chat/badge.ts'
 import { useAnswerReady } from '../screens/chat/store.ts'
 import { upTo9 } from '../screens/chat/words.ts'
+import type { ReactNode } from 'react'
+import type { FirmPage } from '../../../shared/firm.ts'
 import { Icon, type IconName } from '../ui/Icon.tsx'
 import { PausedNotice } from '../ui/status.tsx'
 
-export type Screen = 'today' | 'apps' | 'chat' | 'settings'
+export type Screen = 'today' | 'apps' | 'chat' | 'settings' | 'my-week' | 'approvals' | 'clients' | 'people' | 'reports'
+
+const FIRM = { 'my-week': ['calendar', 'My timesheet'], approvals: ['timesheets', 'Approvals'], clients: ['clients', 'Clients'], people: ['directory', 'People'], reports: ['reports', 'Reports'] } as const
+type FirmScreen = keyof typeof FIRM
+export const isFirmScreen = (s: Screen): s is FirmScreen => s in FIRM
 
 function Item({ icon, label, current, badge = 0, ready = false, onClick }: { icon: IconName; label: string; current: boolean; badge?: number; ready?: boolean; onClick: () => void }) {
   return (
@@ -20,7 +26,8 @@ function Item({ icon, label, current, badge = 0, ready = false, onClick }: { ico
   )
 }
 
-export function Sidebar({ screen, onScreen, paused, collapsed }: { screen: Screen; onScreen: (s: Screen) => void; paused: boolean; collapsed: boolean }) {
+/** `account`: the signed-in person's button, whose menu holds Settings. `firm`: the firm's pages they have. `chat`: a firm can have it off. */
+export function Sidebar({ screen, onScreen, paused, collapsed, account, chat = true, firm = [], approvals = 0 }: { screen: Screen; onScreen: (s: Screen) => void; paused: boolean; collapsed: boolean; account?: ReactNode; chat?: boolean; firm?: FirmPage[]; approvals?: number }) {
   // Open, Chat says it on its own Agents icon.
   const waiting = useChatBadge()
   const ready = useAnswerReady() && screen !== 'chat'
@@ -29,14 +36,18 @@ export function Sidebar({ screen, onScreen, paused, collapsed }: { screen: Scree
     <nav className="sidebar">
       {place('today', 'today', 'Today')}
       {place('apps', 'apps', 'Apps')}
-      {place('chat', 'ask', 'Chat', screen === 'chat' ? 0 : waiting, ready)}
+      {chat && place('chat', 'ask', 'Chat', screen === 'chat' ? 0 : waiting, ready)}
+      {firm.length > 0 && <div className="nav-sep" />}
+      {(Object.keys(FIRM) as FirmScreen[]).filter((p) => firm.includes(p)).map((p) => (
+        <Item key={p} icon={FIRM[p][0]} label={FIRM[p][1]} current={screen === p} badge={p === 'approvals' ? approvals : 0} onClick={() => onScreen(p)} />
+      ))}
       <div className="spacer" />
       {paused && (
         <div title={collapsed ? 'Paused · Resume' : undefined}>
           <PausedNotice />
         </div>
       )}
-      {place('settings', 'settings', 'Settings')}
+      {account || place('settings', 'settings', 'Settings')}
     </nav>
   )
 }

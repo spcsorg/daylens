@@ -9,7 +9,7 @@ import { ACTIVE_WINDOW_MS, attendance, catalog, directory, me, overview, people,
 
 export { approveTimesheets, getReviewer, rejectTimesheet, reopenTimesheet } from "./review";
 export { recordLeave, removeLeave, updateLeave } from "./leave";
-export { setAccess, setMemberActive, updateMember, updatePolicy } from "./settings";
+export { getFirmAi, setAccess, setFirmAi, setMemberActive, updateMember, updatePolicy } from "./settings";
 export { getStarted } from "./started";
 export { addClients, addPerson, addProject, finishStep, getSetup, saveFirm, setClientBillable, setFirstDay, setPersonRole, setPersonTeam, setWhoSees } from "./setup";
 export { getTotals } from "./totals-only";
@@ -114,6 +114,14 @@ function readTimesheets<T>(session: Session, args: { weekStart: string; teamId?:
 
 export function getTimesheets(session: Session, args: { weekStart: string; teamId?: string }, db: Db = appDb()) {
   return readTimesheets(session, args, db, (_t, _access, queue) => queue);
+}
+
+/** How many timesheets wait for the person who reviews them, across every week. */
+export function getWaitingForReviewer(session: Session, db: Db = appDb()) {
+  return asReviewer(session, db, async (tx, t, access) => {
+    const ids = "details" in access ? null : membersInScope(t, access, undefined, true).map((m) => m.id);
+    return (await loadWaiting(tx, access.org.id, ids)).reduce((n, w) => n + w.count, 0);
+  });
 }
 
 /** The week's queue and the lines of its sent timesheets, read in one snapshot so an export's lines add up to its totals. */

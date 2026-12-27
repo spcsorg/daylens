@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Icon } from './Icon.tsx'
 import { RISE, riseFrom } from './toastRise.ts'
@@ -25,8 +25,8 @@ export function Dialog({ children, onClose, label }: { children: ReactNode; onCl
   )
 }
 
-/** A popover anchored under its trigger, closed by Escape or a click outside. Its parent holds only it and the trigger, whose own click closes it. */
-export function Popover({ open, onClose, children, align = 'right', className = '' }: { open: boolean; onClose: () => void; children: ReactNode; align?: 'left' | 'right'; className?: string }) {
+/** A popover anchored under its trigger, or where `at` puts it, closed by Escape or a click outside. Its parent holds only it and the trigger, whose own click closes it. */
+export function Popover({ open, onClose, children, align = 'right', className = '', at }: { open: boolean; onClose: () => void; children: ReactNode; align?: 'left' | 'right'; className?: string; at?: CSSProperties }) {
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (!open) return
@@ -51,7 +51,7 @@ export function Popover({ open, onClose, children, align = 'right', className = 
   }, [open, onClose])
   if (!open) return null
   return (
-    <div ref={ref} className={`popover ${className}`} style={{ top: 'calc(100% + 4px)', [align]: 0 }}>
+    <div ref={ref} className={`popover ${className}`} style={at ?? { top: 'calc(100% + 4px)', [align]: 0 }}>
       {children}
     </div>
   )
