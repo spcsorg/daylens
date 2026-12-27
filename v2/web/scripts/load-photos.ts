@@ -4,7 +4,7 @@ import { ValidationError } from "../lib/data/catalog";
 import { loadPhotos, type PhotoRow } from "../lib/data/photos";
 import { connect } from "../lib/db/client";
 
-const usage = `Usage: <a program that prints [{"email","photo"}]> | npm run -s db:load-photos -- --name "Exact firm name" [--apply]
+const usage = `Usage: <a program that prints [{"email","photo"}]> | npm run db:load-photos -- --name "Exact firm name" [--apply]
 Each photo is a JPEG in base64. They replace every photo the firm has. Without --apply it only counts them.`;
 let v;
 try {
