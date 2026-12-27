@@ -630,6 +630,7 @@ async function firmAction(path: string, body?: object): Promise<ActionResult> {
     return { ok: true, result: await askFirm(path, body) }
   } catch (err) {
     const error = workError(err)
+    if (error === 'denied' && verified) recheckWork()
     return { ok: false, error, ...(err instanceof WorkEmailError && err.message !== error && { message: err.message }) }
   }
 }
