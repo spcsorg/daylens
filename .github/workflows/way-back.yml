@@ -98,6 +98,24 @@ jobs:
           test "$(psql "$DATABASE_URL" -X -Atc 'select count(*) from drizzle.__drizzle_migrations')" = "$(ls drizzle/*.sql | wc -l | tr -d ' ')"
           ls drizzle/*.sql | tail -8
           npm run db:migrate
+      - name: No firm is marked as set up, and one can be marked by hand
+        working-directory: new/v2/web
+        run: |
+          steps() { psql "$DATABASE_URL" -X -Atc "select name || ' ' || jsonb_array_length(setup->'done') from orgs order by 1"; }
+          steps | tee /tmp/setup
+          test "$(wc -l < /tmp/setup | tr -d ' ')" = 2
+          test "$(grep -c ' 0$' /tmp/setup)" = 2
+          npm run db:finish-setup -- --name "Empty Firm" | tee /dev/stderr | grep 'Dry run: nothing changed' > /dev/null
+          steps | diff /tmp/setup -
+          npm run db:finish-setup -- --name "empty firm" --apply && { echo "It took a name that doesn't match"; exit 1; }
+          steps | diff /tmp/setup -
+          npm run db:finish-setup -- --name "Empty Firm" --apply | tee /dev/stderr | grep -x 'Marked Empty Firm as set up.' > /dev/null
+          steps | tee /tmp/marked
+          test "$(grep -c ' 0$' /tmp/marked)" = 1
+          grep -E '^Empty Firm [1-9]' /tmp/marked
+          psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -c "update orgs set setup = '{\"done\":[]}' where name = 'Empty Firm'"
+          steps | diff /tmp/setup -
+          npm run db:finish-setup -- --name "Empty Firm" --apply
       - name: The new dashboard shows everyone what they had
         working-directory: new/v2/web
         run: |
