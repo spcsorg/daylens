@@ -14,7 +14,7 @@ let env: Awaited<ReturnType<typeof seededDatabase>>;
 const as = (name: string) => ({ memberId: env.tables.members.find((m) => m.name === name)!.id });
 const employee = () => as("Grace Mukamana");
 const reviewer = () => as("Patrick Mugisha");
-const project = () => env.tables.projects.find((p) => p.code === "LKB-AUD-26")!;
+const project = () => env.tables.projects.find((p) => p.code === "LKB-ACC-26")!;
 
 beforeAll(async () => {
   env = await seededDatabase();

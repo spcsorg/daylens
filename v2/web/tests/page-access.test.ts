@@ -61,7 +61,7 @@ describe("who can open Intelligence and Clients from the sidebar", () => {
   it("answers a team admin from their teams only, and refuses a team outside them", async () => {
     expect((await report()).teams.length).toBeGreaterThan(2);
     as(teamAdmin);
-    expect((await report()).teams.map((t) => t.name).sort()).toEqual(["Audit", "Tax"]);
+    expect((await report()).teams.map((t) => t.name).sort()).toEqual(["Accounting", "Tax"]);
     const advisory = env.tables.teams.find((t) => t.name === "Advisory")!;
     await expect(report({ team: advisory.id })).rejects.toThrow("outside your admin scope");
   });
