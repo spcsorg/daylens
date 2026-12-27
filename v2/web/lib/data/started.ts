@@ -17,13 +17,13 @@ export function started(t: Tables, session: Session, hours: boolean) {
   const teams = t.teams.filter((x) => x.orgId === org.id && !x.leadId);
   const teamOf = (id: string) => teams.find((x) => t.teamMembers.some((r) => r.memberId === id && r.teamId === x.id));
   const owner = member.role === "owner" && !member.support ? member : t.members.find((m) => m.orgId === org.id && m.role === "owner" && m.status === "active");
-  const groups = new Map<string, { key: string; you: boolean; lead: string; team: string | null; people: string[] }>();
+  const groups = new Map<string, { key: string; you: boolean; leadId: string; lead: string; team: string | null; people: string[] }>();
   for (const p of people.filter((m) => !on.has(m.id))) {
     const team = teamOf(p.id);
     // Someone who sees only some teams leads whoever they see here.
     const lead = access.teamIds ? member : (team && leadsOf(t, team.id).find((m) => m.id !== p.id)) ?? owner;
     const key = `${lead?.id}:${team?.id}`;
-    const group = groups.get(key) ?? { key, you: lead?.id === member.id, lead: lead?.name ?? "", team: team?.name ?? null, people: [] };
+    const group = groups.get(key) ?? { key, you: lead?.id === member.id, leadId: lead?.id ?? "", lead: lead?.name ?? "", team: team?.name ?? null, people: [] };
     group.people.push(p.name);
     groups.set(key, group);
   }

@@ -13,7 +13,9 @@
 .directory .table th button { vertical-align: middle; }
 .directory-people th:first-child { width: 40%; }
 .directory-list .search { width: 240px; max-width: 100%; }
+.directory-people .who { max-width: 100%; }
 .directory-people .who > span:last-child { min-width: 0; }
+.directory-people .who small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .directory .table td { height: 48px; color: var(--ent-secondary); overflow-wrap: anywhere; white-space: normal; transition: background-color 120ms linear; }
 .directory .table tr:has(.row-link):hover td { background: var(--ent-hover); transition-duration: 80ms; }
 .directory .table tr[aria-selected="true"] td { background: var(--ent-selection); }
