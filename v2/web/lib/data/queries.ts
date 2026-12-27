@@ -57,7 +57,7 @@ export function me(t: Tables, session: Session | null) {
     can,
     /** Whether they see anyone's days, and whether some team or the firm shows them only its totals. */
     sees: { people, totals: teamIds !== null && (totalTeamIds === null || totalTeamIds.length > teamIds.length) },
-    leads: t.teams.some((x) => x.leadId === member.id),
+    leads: t.teams.some((x) => x.leadId === member.id && (!teamIds || teamIds.includes(x.id))),
     org: { name: org.name, shortName: org.shortName, timeZone: org.policy.timeZone, coreStart: org.policy.coreStart, coreEnd: org.policy.coreEnd, workingDays: org.policy.workingDays },
     teams: teams.map((x) => ({ id: x.id, name: x.name })),
     clients: t.clients.filter((c) => people && c.orgId === org.id && !c.archivedAt).map((c) => ({ id: c.id, name: c.name, code: c.code, billable: c.billable })),

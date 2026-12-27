@@ -5,7 +5,7 @@ import OverviewPage from "@/app/(admin)/overview/page";
 vi.mock("next/navigation", () => ({ usePathname: () => "/overview", useSearchParams: () => new URLSearchParams(), useRouter: () => ({ refresh() {} }) }));
 vi.mock("@/lib/session", () => ({
   requireSession: async () => ({ memberId: "owner" }),
-  loadMe: async () => ({
+  openPage: async () => ({
     member: { scope: null }, teams: [], clients: [], projects: [], waitingTimesheets: 0,
     org: { shortName: "Cedar Lane", timeZone: "Africa/Kigali", workingDays: [1, 2, 3, 4, 5], coreStart: 480, coreEnd: 1020 },
   }),

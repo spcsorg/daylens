@@ -11,7 +11,7 @@ const failed = (): Result => ({ ok: false, message: "Daylens didn’t answer. Tr
 
 /** A function lead names their team, then switches on the people from their department. */
 export function TeamScreen({ team }: { team: MyTeam }) {
-  const [name, setName] = useState("");
+  const [name, setName] = useState(team.name ?? "");
   const [busy, start] = useTransition();
   const [toast, notify] = useToast();
   const joined = team.people.filter((p) => p.joined).length;
@@ -22,7 +22,7 @@ export function TeamScreen({ team }: { team: MyTeam }) {
     });
   return (
     <>
-      <Header title={team.name ?? "Your team"} sub={team.id ? `${joined} ${joined === 1 ? "person" : "people"} from ${team.department}` : team.department} />
+      <Header title={(team.id && team.name) || "Your team"} sub={team.id ? `${joined} ${joined === 1 ? "person" : "people"} from ${team.department}` : team.department} />
       <div className="scroll">
         {!team.department ? (
           <Empty lede="You aren’t in a department yet." line="Ask the firm’s owner to put you in one." />

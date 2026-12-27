@@ -197,7 +197,7 @@ $$;
 CREATE FUNCTION app_my_team() RETURNS jsonb
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
   SELECT jsonb_build_object(
-    'id', own.id, 'name', own.name, 'department', d.name,
+    'id', CASE WHEN me.role = 'admin' THEN own.id END, 'name', own.name, 'department', d.name,
     'people', ARRAY(
       SELECT jsonb_build_object('id', m.id, 'name', m.name, 'title', m.title,
         'joined', own.id IS NOT NULL AND EXISTS (SELECT 1 FROM team_members r WHERE r.member_id = m.id AND r.team_id = own.id),
@@ -209,7 +209,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_te
     )
   )
   FROM members me LEFT JOIN teams own ON own.lead_id = me.id LEFT JOIN teams d ON d.id = app_lead_department()
-  WHERE me.id = app_admin_id() AND me.status = 'active' AND (me.role = 'approver' OR (me.role = 'admin' AND own.id IS NOT NULL))
+  WHERE me.id = app_admin_id() AND me.status = 'active' AND (me.role = 'approver' OR (me.role = 'admin' AND own.id IS NOT NULL AND app_runs(me.org_id, own.id)))
 $$;
 --> statement-breakpoint
 CREATE FUNCTION app_start_team(team_name text) RETURNS text
@@ -224,7 +224,7 @@ BEGIN
   PERFORM pg_advisory_xact_lock(hashtextextended(me.org_id::text || ':teams', 0));
   IF department IS NULL THEN RETURN 'no department'; END IF;
   IF team_name IS NULL OR length(btrim(team_name)) NOT BETWEEN 1 AND 120 THEN RETURN 'name'; END IF;
-  IF EXISTS (SELECT 1 FROM teams WHERE org_id = me.org_id AND lower(btrim(name)) = lower(btrim(team_name))) THEN RETURN 'taken'; END IF;
+  IF EXISTS (SELECT 1 FROM teams WHERE org_id = me.org_id AND lower(btrim(name)) = lower(btrim(team_name)) AND lead_id IS DISTINCT FROM me.id) THEN RETURN 'taken'; END IF;
   -- A lead who was made an employee and then an approver again takes their old team back up.
   SELECT id INTO made FROM teams WHERE lead_id = me.id;
   IF made IS NULL THEN
@@ -237,7 +237,9 @@ BEGIN
   INSERT INTO audit_log (org_id, actor_id, action, target, detail) VALUES
     (me.org_id, me.id, 'team.created', 'team:' || made, btrim(team_name)),
     (me.org_id, me.id, 'member.access_changed', 'member:' || me.id, 'Everything for ' || btrim(team_name) || '; approve weeks');
-  -- The people who already name them as approver come along, unless another lead has them.
+  -- The people who already name them as approver come along, unless another lead has them. Each waits its turn, as in app_pick_person.
+  PERFORM pg_advisory_xact_lock(hashtextextended(me.org_id::text || ':teams:' || p.id, 0))
+    FROM (SELECT id FROM members WHERE org_id = me.org_id AND approver_id = me.id ORDER BY id) p;
   WITH joined AS (
     INSERT INTO team_members (org_id, team_id, member_id)
       SELECT p.org_id, made, p.id FROM members p WHERE p.org_id = me.org_id AND p.approver_id = me.id AND p.status = 'active' AND NOT EXISTS (
@@ -258,7 +260,7 @@ DECLARE
 BEGIN
   SELECT * INTO me FROM members WHERE id = app_admin_id() AND status = 'active' AND role = 'admin';
   SELECT * INTO own FROM teams WHERE lead_id = me.id;
-  IF own.id IS NULL OR NOT EXISTS (SELECT 1 FROM access_grants WHERE member_id = me.id AND team_id = own.id AND level = 'everything') THEN RETURN 'denied'; END IF;
+  IF own.id IS NULL OR NOT app_runs(me.org_id, own.id) THEN RETURN 'denied'; END IF;
   -- Two leads picking the same person at once wait here, as an owner moving them does.
   PERFORM pg_advisory_xact_lock(hashtextextended(me.org_id::text || ':teams:' || person, 0));
   IF joining THEN
