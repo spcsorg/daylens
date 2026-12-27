@@ -53,7 +53,8 @@ const WORK = process.env.VITE_DAYLENS_ENTERPRISE === '1'
 const pilot = !LINUX && !TEST && WORK ? pilotSettings() : null
 const product = pilot ? enterprise.productName : 'Daylens'
 const helperApp = `${WORK ? enterprise.productName : 'Daylens'}.app`
-const ICONS = path.join(ROOT, 'build', ...(WORK ? ['enterprise'] : []))
+const ICONS = path.join(ROOT, 'build')
+const TRAY = path.join(ICONS, ...(WORK ? ['enterprise'] : []))
 const output = path.join(OUT, TEST ? 'test' : pilot ? 'enterprise' : 'release')
 const edition = pilot && 'localDashboard' in pilot ? 'local'
   : !pilot?.server ? 'unconfigured-test' : pilot.server.startsWith('http:') ? 'local' : 'pilot'
@@ -203,8 +204,8 @@ function config(sign: { teamId: string } | null, local: LocalIdentity | null, st
       onlyLoadAppFromAsar: true,
     },
     extraResources: [
-      { from: path.join(ICONS, 'trayTemplate.png'), to: 'trayTemplate.png' },
-      { from: path.join(ICONS, 'trayTemplate@2x.png'), to: 'trayTemplate@2x.png' },
+      { from: path.join(TRAY, 'trayTemplate.png'), to: 'trayTemplate.png' },
+      { from: path.join(TRAY, 'trayTemplate@2x.png'), to: 'trayTemplate@2x.png' },
       { from: path.join(ICONS, 'icon.png'), to: 'icon.png' },
       ...(WINDOWS ? [{ from: path.join(V2, 'native', 'windows', 'publish', 'daylens-capture-windows.exe'), to: 'daylens-capture-windows.exe' }] : []),
       // The updater needs this file for its download folder. Where updates come from is the dashboard's to say (main/updates.ts).
@@ -238,7 +239,7 @@ function config(sign: { teamId: string } | null, local: LocalIdentity | null, st
       maxVersionTested: '10.0.26100.0',
     },
     linux: {
-      icon: path.join(ROOT, 'build', 'icon.png'),
+      icon: path.join(ICONS, 'icon.png'),
       category: 'Utility',
       executableName: 'daylens',
       maintainer: 'Daylens',
@@ -251,8 +252,8 @@ function config(sign: { teamId: string } | null, local: LocalIdentity | null, st
     // version keeps apt from choosing OSS's libasound2 stand-in, which lacks symbols Electron needs.
     deb: { depends: ['libgtk-3-0', 'libnotify4', 'libnss3', 'libxss1', 'libxtst6', 'xdg-utils', 'libatspi2.0-0', 'libuuid1', 'libsecret-1-0', 'libgbm1', 'libasound2 (>= 1.0.17)'] },
     mac: {
-      // Enterprise's is an Icon Composer file, so macOS 26 and later draw its light, dark and tinted looks.
-      icon: path.join(ICONS, WORK ? 'icon.icon' : 'icon.icns'),
+      // An Icon Composer file, so macOS 26 and later draw its light, dark and tinted looks.
+      icon: path.join(ICONS, 'icon.icon'),
       category: 'public.app-category.productivity',
       minimumSystemVersion: '13.0',
       artifactName: artifact + '-mac.${ext}',

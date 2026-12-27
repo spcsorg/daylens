@@ -33,6 +33,8 @@ jobs:
     timeout-minutes: 45
     env:
       CSC_FOR_PULL_REQUEST: 'true'
+      # The app's icon is an Icon Composer file, which only Xcode 26 and later compile.
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
     defaults:
       run:
         working-directory: v2
