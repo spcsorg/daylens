@@ -48,7 +48,8 @@ test('Chat answers with no key and nothing to choose, and says when the month’
     expect(asked[0]!.tools.map((t) => t.name)).not.toContain('read_session')
     expect(JSON.stringify(asked)).not.toContain(member.email)
 
-    const resets = new Date(2031, 0, 1).getTime()
+    // Midnight on 1 January in Phoenix, where the test's computer is.
+    const resets = Date.UTC(2031, 0, 1, 7)
     await service.evaluate((s, resets_ms) => void (s.chat = [{ status: 402, body: { error: 'cap', scope: 'person', resets_ms } }]), resets)
     await ask(d, 'And yesterday?')
     await expect(main.getByRole('alert')).toContainText('This month’s Chat is used up. It starts again on 1 January')
