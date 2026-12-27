@@ -1,19 +1,28 @@
 import { createElement, type FunctionComponent } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
+import OverviewPage from "@/app/(admin)/overview/page";
 import { ClientsStep } from "@/app/setup/clients/ClientsStep";
+import SetupPage from "@/app/setup/page";
 import { defaultApprover, PeopleStep } from "@/app/setup/people/PeopleStep";
 import { addProject, createClient, finishStep, getMe, getSetup, setAccess, setClientBillable, setPersonRole, setPersonTeam, ValidationError } from "@/lib/data";
 import { AccessError } from "@/lib/data/access";
+import { appDb } from "@/lib/db/client";
 import { seededDatabase } from "./db";
 
-vi.mock("next/navigation", () => ({ usePathname: () => "/setup/clients", useRouter: () => ({ push() {} }) }));
+const signedIn = vi.hoisted(() => ({ memberId: "" }));
+vi.mock("@/lib/auth", () => ({ currentSession: async () => signedIn }));
+vi.mock("@/lib/db/client", async (original) => ({ ...(await original<typeof import("@/lib/db/client")>()), appDb: vi.fn() }));
+vi.mock("next/navigation", () => ({
+  redirect: (to: string) => { throw new Error(`to ${to}`); },
+  usePathname: () => "/setup/clients", useSearchParams: () => new URLSearchParams(), useRouter: () => ({ push() {}, refresh() {} }),
+}));
 
 let env: Awaited<ReturnType<typeof seededDatabase>>;
 const id = (name: string) => env.tables.members.find((m) => m.name === name)!.id;
 const as = (name: string) => ({ memberId: id(name) });
 const team = (name: string) => env.tables.teams.find((t) => t.name === name)!.id;
-const [owner, approver, staff] = ["Paul Mwangi", "Grace Mukamana", "Hana Tesfaye"];
+const [owner, approver, staff] = ["Paul Mwangi", "Patrick Mugisha", "Hana Tesfaye"];
 const read = () => getSetup(as(owner), env.db);
 const person = async (name: string) => (await read()).people.find((p) => p.name === name)!;
 const text = <P,>(component: FunctionComponent<P>, props: P) => renderToStaticMarkup(createElement(component as FunctionComponent<object>, props as object)).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
@@ -21,6 +30,8 @@ const newClient = { billable: true, aliases: [], domains: [], emailDomains: [] }
 
 beforeAll(async () => {
   env = await seededDatabase();
+  vi.mocked(appDb).mockReturnValue(env.db);
+  signedIn.memberId = id(owner);
 });
 
 afterAll(async () => {
@@ -32,12 +43,18 @@ it("sends an owner to setup until they've opened it, and nobody else", async () 
   expect((await getMe(as(owner), env.db)).settingUp).toBe(false);
   await env.pool.query("update orgs set setup = default");
   expect((await getMe(as(owner), env.db)).settingUp).toBe(true);
+  const overview = () => OverviewPage({ searchParams: Promise.resolve({}) });
+  await expect(overview()).rejects.toThrow("to /setup");
+  await expect(SetupPage()).rejects.toThrow("to /setup/clients");
   await setAccess(as(owner), id("Mercy Atieno"), { firm: "everything", teams: {}, leave: true, approve: true, export: true, add: true }, env.db);
   expect((await getMe(as("Mercy Atieno"), env.db)).settingUp).toBe(false);
   await finishStep(as(owner), "welcome", env.db);
   await finishStep(as(owner), "welcome", env.db);
   expect((await read()).done).toEqual(["welcome"]);
-  expect((await getMe(as(owner), env.db)).settingUp).toBe(false);
+  await expect(overview()).resolves.toBeTruthy();
+  signedIn.memberId = id("Mercy Atieno");
+  await expect(SetupPage()).rejects.toThrow("to /overview");
+  signedIn.memberId = id(owner);
 });
 
 it("keeps setup to the owner", async () => {
