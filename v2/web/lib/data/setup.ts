@@ -9,7 +9,7 @@ import { dashboardAccess, type Access, type Session } from "./access";
 import { localDate } from "../domain/time";
 import { addClient, addProject as insertProject, asEditor, asWriter, audit, changeClient, createProject, putTeamsOn, validDate, ValidationError } from "./catalog";
 import { inviteMember } from "./invite";
-import { requireOwner, setAccess, updateMember, updatePolicy, type Policy } from "./settings";
+import { requireOwner, setAccess, updateMember } from "./settings";
 
 /** Setting a firm up: the lists its owner checks, and which steps are finished. Every change saves as it's made, through the same writes as the dashboard. */
 
@@ -52,10 +52,6 @@ export function setup(t: Tables, session: Session) {
     firstDay: org.setup?.firstDay ?? null,
     timeZone: org.policy.timeZone,
     workingDays: org.policy.workingDays,
-    coreStart: org.policy.coreStart,
-    coreEnd: org.policy.coreEnd,
-    dueDay: org.policy.deadlineDay,
-    dueTime: org.policy.deadlineTime,
     teams,
     /** Archived ones count, so taking it off the list doesn't bring it back. */
     hasOwnWork: t.clients.some((c) => isOwnWork(t, c)),
@@ -302,15 +298,11 @@ export function finishStep(session: Session, step: SetupStep, db: Db = appDb()) 
   }, "create");
 }
 
-export type FirmEdits = Partial<Omit<Policy, "leaveTypes">> & { name?: string; shortName?: string; teams: { renamed: Record<string, string>; removed: string[]; added: string[] } };
+export type FirmEdits = { name?: string; shortName?: string; teams: { renamed: Record<string, string>; removed: string[]; added: string[] } };
 
 /** Saves what the owner changed about their firm, and finishes the step. The names, the teams and the step are saved together or not at all. */
-export async function saveFirm(session: Session, { name, shortName, teams, ...policy }: FirmEdits, db: Db = appDb()) {
-  if (Object.keys(policy).length) {
-    const now = await asAdmin(db, session.memberId, async (tx) => dashboardAccess(await loadOrg(tx, session.memberId), session).org.policy);
-    await updatePolicy(session, { ...now, ...policy }, db);
-  }
-  await asWriter(session, db, async (tx, t, access) => {
+export function saveFirm(session: Session, { name, shortName, teams }: FirmEdits, db: Db = appDb()) {
+  return asWriter(session, db, async (tx, t, access) => {
     requireOwner(access);
     const { org } = access;
     const next = { name: name?.trim() ?? org.name, shortName: shortName?.trim() ?? org.shortName };

@@ -71,7 +71,7 @@ describe("the timesheet queue", () => {
   });
 
   it("opens a review with rows by project and day and the tracked hours, only inside the admin's scope", async () => {
-    const [s] = await sheets("Audit", "submitted");
+    const [s] = await sheets("Accounting", "submitted");
     const review = await getTimesheetReview(as("Diane Ingabire"), s!.id, env.db);
     expect(review.rows.length).toBeGreaterThan(0);
     expect(review.claimed.reduce((a, x) => a + x, 0)).toBeCloseTo(review.rows.reduce((a, r) => a + r.total, 0));
@@ -125,7 +125,7 @@ describe("late timesheets", () => {
 });
 
 describe("review scope", () => {
-  it("stops an Audit and Tax admin approving, sending back or reopening an Advisory timesheet through the module", async () => {
+  it("stops an Accounting and Tax admin approving, sending back or reopening an Advisory timesheet through the module", async () => {
     const [submitted] = await sheets("Advisory", "submitted");
     const [approved] = await sheets("Advisory", "approved");
     const diane = as("Diane Ingabire");
@@ -149,14 +149,14 @@ describe("review scope", () => {
     expect((await row(submitted!.id)).status).toBe("submitted");
     expect((await row(approved!.id)).status).toBe("approved");
 
-    const [own] = await sheets("Audit", "submitted");
+    const [own] = await sheets("Accounting", "submitted");
     expect(await pgError(raw(sql`update timesheets set status = 'approved', approved_by = ${member("Paul Mwangi")}, approved_at = now() where id = ${own!.id}`))).toMatch(/row-level security/);
     expect(await pgError(raw(sql`update timesheets set member_id = ${member("Tomás Herrera")} where id = ${own!.id}`))).toMatch(/permission denied/);
     expect(await pgError(raw(sql`update timesheet_lines set hours = 1 where timesheet_id = ${own!.id}`))).toMatch(/permission denied/);
   });
 
   it("keeps employees from reviewing, in the module and in Postgres", async () => {
-    const [s] = await sheets("Audit", "submitted");
+    const [s] = await sheets("Accounting", "submitted");
     await expect(approveTimesheets(as("Grace Mukamana"), [seen(s!)], env.db)).rejects.toThrow("Only admins");
     const grace = member("Grace Mukamana");
     const raw = await asAdmin(env.db, grace, (tx) => tx.execute(sql`update timesheets set status = 'approved', approved_by = ${grace}, approved_at = now() where id = ${s!.id} returning id`));
@@ -185,7 +185,7 @@ describe("sending back", () => {
 
 describe("an approved timesheet", () => {
   it("is locked against edits and a second approval until an admin reopens it with a reason", async () => {
-    const [s] = await sheets("Audit", "submitted");
+    const [s] = await sheets("Accounting", "submitted");
     const diane = as("Diane Ingabire");
     await approveTimesheets(diane, [seen(s!)], env.db);
     const approved = await row(s!.id);
@@ -226,7 +226,7 @@ describe("a stale review", () => {
     expect((err as Error).message).toMatch(/changed since you opened it, so nothing was approved/);
     expect((await row(s!.id)).status).toBe("rejected");
 
-    const [line] = await sheets("Audit", "submitted");
+    const [line] = await sheets("Accounting", "submitted");
     await env.db.execute(sql`update timesheet_lines set description = 'Stock count follow-up' where timesheet_id = ${line!.id}`);
     await expect(approveTimesheets(as("Diane Ingabire"), [seen(line!)], env.db)).rejects.toThrow("changed since you opened it");
   });

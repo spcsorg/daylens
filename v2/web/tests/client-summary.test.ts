@@ -24,7 +24,7 @@ async function unlocked(run: () => Promise<unknown>) {
   }
 }
 function scopedIds() {
-  const teams = new Set(env.tables.teams.filter((t) => t.name === "Audit" || t.name === "Tax").map((t) => t.id));
+  const teams = new Set(env.tables.teams.filter((t) => t.name === "Accounting" || t.name === "Tax").map((t) => t.id));
   return new Set(env.tables.teamMembers.filter((l) => teams.has(l.teamId)).map((l) => l.memberId));
 }
 /** The client's stored rollups and timesheet lines for the given people, counted only on days inside the range. */
@@ -101,7 +101,7 @@ describe("client summary facts", () => {
     const ids = scopedIds();
     const s = stored(ids, client("Kivu Shipping"));
     const firm = await getClientSummary(owner(), KIVU(), env.db);
-    expect(f).toMatchObject({ scope: ["Audit", "Tax"], people: s.byMember.length });
+    expect(f).toMatchObject({ scope: ["Accounting", "Tax"], people: s.byMember.length });
     expect(f.workedSeconds).toBeCloseTo(s.worked, 0);
     expect(f.workedSeconds).toBeLessThan(firm.workedSeconds - 3600);
     expect(f.approvedSeconds).toBeCloseTo(s.approved, 0);
@@ -114,11 +114,11 @@ describe("client summary facts", () => {
       const first = m.name.split(" ")[0]!;
       if (!ids.has(m.id) && !firsts.has(first)) expect(text).not.toMatch(new RegExp(`\\b${first}\\b`));
     }
-    expect(clientText(f)).toMatch(/^The Audit and Tax teams tracked /);
-    expect(clientText(f)).toContain("This counts only the Audit and Tax teams’ time.");
+    expect(clientText(f)).toMatch(/^The Accounting and Tax teams tracked /);
+    expect(clientText(f)).toContain("This counts only the Accounting and Tax teams’ time.");
     const none = await getClientSummary(diane(), { ...KIVU(), clientId: client("Twiga Logistics") }, env.db);
     expect(none).toMatchObject({ workedSeconds: 0, approvedSeconds: 0, members: [], projects: [] });
-    expect(clientText(none)).toBe("The Audit and Tax teams tracked no time for Twiga Logistics from 4 to 25 November. This counts only the Audit and Tax teams’ time.");
+    expect(clientText(none)).toBe("The Accounting and Tax teams tracked no time for Twiga Logistics from 4 to 25 November. This counts only the Accounting and Tax teams’ time.");
   });
 
   it("refuse anyone but an admin, another org's client and a bad range", async () => {
@@ -139,7 +139,7 @@ describe("client summary facts", () => {
     expect(text).toContain(`${hrs(f.approvedSeconds)} approved and ${hrs(f.notApprovedSeconds)} not approved yet`);
     for (const n of f.notes.flatMap((x) => x.texts)) expect(text).toContain(`“${n}”`);
     expect(text).toContain(`Approved timesheet notes on ${f.notes[0]!.project}: “`);
-    expect(text).not.toContain("Audit and Tax");
+    expect(text).not.toContain("Accounting and Tax");
     expect(text).not.toMatch(/\.\./);
     const over = clientText({ ...f, projects: [{ name: "Audit file", seconds: 3 * 3600, approvedSeconds: 8 * 3600 }], otherProjects: null });
     expect(over).toContain("Audit file (3.00 h tracked, 8.00 h approved on timesheets)");

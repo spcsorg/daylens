@@ -22,7 +22,7 @@ const page = async (name: string, firm = true) =>
 
 beforeAll(async () => {
   env = await seededDatabase();
-  await setAccess(as(owner), id(director), { firm: null, teams: { [team("Audit")]: "everything" }, leave: false, approve: true, export: false, add: false }, env.db);
+  await setAccess(as(owner), id(director), { firm: null, teams: { [team("Accounting")]: "everything" }, leave: false, approve: true, export: false, add: false }, env.db);
 });
 
 afterAll(async () => {
@@ -32,17 +32,17 @@ afterAll(async () => {
 
 it("counts who has started and puts the rest under whoever leads their team", async () => {
   expect(await getStarted(as(owner), env.db)).toMatchObject({ hours: true, left: [], steps: [] });
-  const auditor = env.tables.teamMembers.find((r) => r.teamId === team("Audit") && ![id(owner), id(director)].includes(r.memberId) && env.tables.teamMembers.filter((x) => x.memberId === r.memberId).length === 1)!.memberId;
+  const auditor = env.tables.teamMembers.find((r) => r.teamId === team("Accounting") && ![id(owner), id(director)].includes(r.memberId) && env.tables.teamMembers.filter((x) => x.memberId === r.memberId).length === 1)!.memberId;
   const adviser = env.tables.teamMembers.find((r) => r.teamId === team("Advisory") && r.memberId !== id(owner) && env.tables.teamMembers.filter((x) => x.memberId === r.memberId).length === 1)!.memberId;
   const nameOf = (x: string) => env.tables.members.find((m) => m.id === x)!.name;
   await env.pool.query("delete from devices where member_id = any($1)", [[auditor, adviser]]);
   const { left, begun, total } = await getStarted(as(owner), env.db);
   expect(total - begun.length).toBe(2);
-  // Hana leads Audit too, but Diane works in it.
-  expect(left).toContainEqual(expect.objectContaining({ you: false, lead: "Diane Ingabire", team: "Audit", people: [nameOf(auditor)] }));
+  // Hana leads Accounting too, but Diane works in it.
+  expect(left).toContainEqual(expect.objectContaining({ you: false, lead: "Diane Ingabire", team: "Accounting", people: [nameOf(auditor)] }));
   expect(left.flatMap((g) => g.people).sort()).toEqual([nameOf(auditor), nameOf(adviser)].sort());
   const theirs = await getStarted(as(director), env.db);
-  expect(theirs.left).toMatchObject([{ you: true, team: "Audit", people: [nameOf(auditor)] }]);
+  expect(theirs.left).toMatchObject([{ you: true, team: "Accounting", people: [nameOf(auditor)] }]);
   expect(theirs.steps).toEqual([]);
 });
 
@@ -76,12 +76,11 @@ it("keeps the first day the owner picks, beside the finished steps", async () =>
   await expect(setFirstDay(as(director), day, env.db)).rejects.toThrow(AccessError);
 });
 
-it("writes the messages with the firm's own days and people", () => {
-  const words = invitation({ day: "2027-01-05", link: LINK, dueDay: 5, from: "Ines Mukamana" });
+it("writes the messages with the firm's own first day and people", () => {
+  const words = invitation({ day: "2027-01-05", link: LINK, from: "Ines Mukamana" });
   expect(words).toContain("on Tuesday 5 January.");
   expect(words).toContain(`open ${LINK}, sign in`);
-  expect(words).toMatch(/your own week on Fridays\.\n\nInes$/);
-  expect(invitation({ day: "2027-01-05", link: LINK, dueDay: 8, from: "Ines" })).toContain("on Mondays.");
+  expect(words).toMatch(/your own week\.\n\nInes$/);
   expect(nudge({ you: false, lead: "David Mugabo", people: ["Bruno Keza", "Jonas Ndayisaba", "Leon Bizimana"] }, LINK)).toBe(`Hi David, Bruno, Jonas and Leon haven’t started Daylens yet. Could you send this link? ${LINK}`);
   expect(nudge({ you: false, lead: "Clara Nshuti", people: ["Irene Mutoni"] }, LINK)).toContain("Irene hasn’t started");
 });

@@ -42,20 +42,13 @@ export async function finish(step: string) {
   });
 }
 
-type YourFirm = { name?: string; shortName?: string; timeZone?: string; coreStart?: number; coreEnd?: number; workingDays?: number[]; deadlineDay?: number; deadlineTime?: number; teams: { renamed: Record<string, string>; removed: string[]; added: string[] } };
+type YourFirm = { name?: string; shortName?: string; teams: { renamed: Record<string, string>; removed: string[]; added: string[] } };
 
 /** Only the fields that are there are changed. */
 export async function saveYourFirm(input: YourFirm) {
-  const num = (x: unknown) => (typeof x === "number" ? x : NaN);
   return run((s) => saveFirm(s, {
     ...(input.name !== undefined && { name: str(input.name) }),
     ...(input.shortName !== undefined && { shortName: str(input.shortName) }),
-    ...(input.timeZone !== undefined && { timeZone: str(input.timeZone) }),
-    ...(input.coreStart !== undefined && { coreStart: num(input.coreStart) }),
-    ...(input.coreEnd !== undefined && { coreEnd: num(input.coreEnd) }),
-    ...(input.workingDays !== undefined && { workingDays: Array.isArray(input.workingDays) ? input.workingDays.map(num) : [] }),
-    ...(input.deadlineDay !== undefined && { deadlineDay: num(input.deadlineDay) }),
-    ...(input.deadlineTime !== undefined && { deadlineTime: num(input.deadlineTime) }),
     teams: {
       renamed: Object.fromEntries(Object.entries(input.teams?.renamed ?? {}).map(([id, name]) => [id, str(name)])),
       removed: strs(input.teams?.removed),

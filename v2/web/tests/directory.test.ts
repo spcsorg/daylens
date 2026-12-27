@@ -52,8 +52,8 @@ it("shows direct client assignments separately from project work and keeps each 
   const grace = member("Grace Mukamana");
   const { people, clients } = await directory("Paul Mwangi");
   expect(people.find((p) => p.id === grace.id)).toEqual({
-    id: grace.id, name: grace.name, email: grace.email, role: "staff", roleName: "Staff", weeksTo: expect.any(String), teams: ["Audit"],
-    editable: true, teamIds: [env.tables.teams.find((t) => t.name === "Audit")!.id],
+    id: grace.id, name: grace.name, email: grace.email, role: "staff", roleName: "Staff", weeksTo: expect.any(String), teams: ["Accounting"],
+    editable: true, teamIds: [env.tables.teams.find((t) => t.name === "Accounting")!.id],
     approver: expect.any(String), approverId: grace.approverId, clients: [{ id: client, name: "Fern Books" }],
   });
   expect(people.find((p) => p.name === "Paul Mwangi")).toMatchObject({ roleName: "Owner", weeksTo: "Nobody" });
@@ -108,7 +108,7 @@ it("sends a week to whoever leads the team when no approver is named, and never 
   await env.pool.query("update members set approver_id = null where id = $1", [grace.id]);
   expect((await row("Paul Mwangi")).weeksTo).toBe("Diane Ingabire");
   expect((await row("Diane Ingabire")).weeksTo).toBe("Diane Ingabire");
-  await env.pool.query("update members set approver_id = $1 where id = $2", [env.tables.members.find((m) => m.role === "approver" && !env.tables.teamMembers.some((r) => r.memberId === m.id && ["Audit", "Tax"].includes(env.tables.teams.find((t) => t.id === r.teamId)!.name)))!.id, grace.id]);
+  await env.pool.query("update members set approver_id = $1 where id = $2", [env.tables.members.find((m) => m.role === "approver" && !env.tables.teamMembers.some((r) => r.memberId === m.id && ["Accounting", "Tax"].includes(env.tables.teams.find((t) => t.id === r.teamId)!.name)))!.id, grace.id]);
   expect((await row("Diane Ingabire")).weeksTo).toBeNull();
   await env.pool.query("update members set approver_id = $1 where id = $2", [grace.approverId, grace.id]);
 });

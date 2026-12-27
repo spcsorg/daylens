@@ -110,9 +110,9 @@ it("puts teams on clients loaded without anyone, so staff get them on their comp
   expect(mine((await getMyWeek({ memberId: adviser.id }, undefined, env.db)).projects.map((x) => x.clientId))).toEqual([open]);
   expect(mine((await desktopSync({ orgId: adviser.org_id, memberId: adviser.id }) as { projects: { clientId: string }[] }).projects.map((x) => x.clientId))).toEqual([open]);
 
-  const row = { name: "Birchway Motors", code: "BIR", billable: true, private: false, teamIds: [team("Audit")], projects: [] };
+  const row = { name: "Birchway Motors", code: "BIR", billable: true, private: false, teamIds: [team("Accounting")], projects: [] };
   await addClients(as(owner), [row], env.db);
-  expect(await teamsOn(taxOnly)).toEqual([team("Tax"), team("Audit")].sort());
+  expect(await teamsOn(taxOnly)).toEqual([team("Tax"), team("Accounting")].sort());
   await finishStep(as(owner), "clients", env.db);
   expect(await teamsOn(taxOnly)).toHaveLength(2);
 });
@@ -129,7 +129,7 @@ it("makes codes that are free, and moves billing with the client's projects", as
 });
 
 it("adds a checked list all at once or not at all, and only what's missing the second time", async () => {
-  const [tax, audit] = [team("Tax"), team("Audit")];
+  const [tax, audit] = [team("Tax"), team("Accounting")];
   const row = { name: "Heron Holdings", code: "HER", billable: true, private: true, teamIds: [tax], projects: ["Sale advice"] };
   const heron = async () => (await read()).clients.find((c) => c.name === "Heron Holdings");
   await expect(addClients(as(staff), [row], env.db)).rejects.toThrow(AccessError);
@@ -183,7 +183,7 @@ it("sets each role with the rights its line promises", async () => {
 });
 
 it("keeps someone in every team they're in when their role changes", async () => {
-  const [tax, audit] = [team("Tax"), team("Audit")];
+  const [tax, audit] = [team("Tax"), team("Accounting")];
   await updateMember(as(owner), id(staff), { role: "employee", teamIds: [tax, audit] }, env.db);
   await setPersonRole(as(owner), id(staff), "approver", tax, env.db);
   await setPersonRole(as(owner), id(staff), "staff", tax, env.db);
@@ -221,35 +221,35 @@ it("marks one named firm as set up, and leaves a firm with hours to its owner un
 
 it("adds someone as a director or admin only for an owner, and nobody when the role can't be given", async () => {
   vi.stubEnv("DAYLENS_DEV_SIGN_IN", "1");
-  const person = { name: "Nadia Umuhire", email: `nadia@${env.tables.orgs[0]!.domains[0]}`, teamId: team("Audit") };
+  const person = { name: "Nadia Umuhire", email: `nadia@${env.tables.orgs[0]!.domains[0]}`, teamId: team("Accounting") };
   const members = async () => Number((await env.pool.query("select count(*) from members")).rows[0].count);
   const before = await members();
   await expect(addPerson(as(owner), { ...person, role: "director", teamId: null }, env.db)).rejects.toThrow(ValidationError);
   await expect(addPerson(as("Diane Ingabire"), { ...person, role: "admin" }, env.db)).rejects.toThrow(AccessError);
   expect(await members()).toBe(before);
   const added = await addPerson(as(owner), { ...person, role: "director" }, env.db);
-  expect((await getSetup(as(owner), env.db)).people.find((p) => p.id === added)).toMatchObject({ role: "director", teamId: team("Audit"), leads: [team("Audit")] });
+  expect((await getSetup(as(owner), env.db)).people.find((p) => p.id === added)).toMatchObject({ role: "director", teamId: team("Accounting"), leads: [team("Accounting")] });
   vi.unstubAllEnvs();
 });
 
-it("saves the firm's names, week and teams together, and only what changed", async () => {
+it("saves the firm's names and teams together, and only what changed", async () => {
   await env.pool.query("update orgs set setup = default");
   const before = await read();
   const none = { renamed: {}, removed: [], added: [] };
   await expect(saveFirm(as("Diane Ingabire"), { name: "Calderwood & Finch", teams: none }, env.db)).rejects.toThrow(AccessError);
-  await expect(saveFirm(as(owner), { coreStart: 18 * 60, coreEnd: 9 * 60, teams: none }, env.db)).rejects.toThrow(ValidationError);
   await expect(saveFirm(as(owner), { name: "Calderwood & Finch", teams: { ...none, added: ["Payroll"], removed: [team("Tax")] } }, env.db)).rejects.toThrow(/^Tax still has \d+ people/);
-  await expect(saveFirm(as(owner), { name: "Calderwood & Finch", teams: { ...none, added: ["audit"] } }, env.db)).rejects.toThrow("Two teams are called audit. Change one.");
+  await expect(saveFirm(as(owner), { name: "Calderwood & Finch", teams: { ...none, added: ["accounting"] } }, env.db)).rejects.toThrow("Two teams are called accounting. Change one.");
   expect(await read()).toEqual(before);
 
-  await saveFirm(as(owner), { name: "Calderwood & Finch", shortName: "Calderwood", workingDays: [1, 2, 3, 4, 5, 6], teams: { ...none, renamed: { [team("Tax")]: "Tax and payroll" }, added: ["Deals"] } }, env.db);
+  await saveFirm(as(owner), { name: "Calderwood & Finch", shortName: "Calderwood", teams: { ...none, renamed: { [team("Tax")]: "Tax and payroll" }, added: ["Deals"] } }, env.db);
   const after = await read();
-  expect(after).toMatchObject({ name: "Calderwood & Finch", firm: "Calderwood", workingDays: [1, 2, 3, 4, 5, 6], coreStart: before.coreStart, dueDay: before.dueDay, done: ["firm"] });
+  expect(after).toMatchObject({ name: "Calderwood & Finch", firm: "Calderwood", done: ["firm"] });
   expect(after.teams.find((x) => x.id === team("Tax"))).toMatchObject({ name: "Tax and payroll", people: before.teams.find((x) => x.name === "Tax")!.people });
   const deals = after.teams.find((x) => x.name === "Deals")!;
   expect(deals).toMatchObject({ people: 0, clients: 0 });
   const screen = text(FirmStep, { data: after });
-  for (const words of ["Let’s set up Calderwood", "Weeks are due Friday", "Your week"]) expect(screen).toContain(words);
+  expect(screen).toContain("Let’s set up Calderwood");
+  expect(screen).not.toMatch(/time zone|working days|hours|due/i);
 
   await saveFirm(as(owner), { teams: { ...none, removed: [deals.id] } }, env.db);
   expect((await read()).teams.map((x) => x.name)).not.toContain("Deals");
@@ -258,7 +258,7 @@ it("saves the firm's names, week and teams together, and only what changed", asy
 });
 
 it("keeps a team with people in it, whatever asks the database to remove it", async () => {
-  const remove = (who: string) => asAdmin(env.db, id(who), async (tx) => (await tx.execute(sql`delete from teams where id = ${team("Audit")}`)).rowCount);
+  const remove = (who: string) => asAdmin(env.db, id(who), async (tx) => (await tx.execute(sql`delete from teams where id = ${team("Accounting")}`)).rowCount);
   expect(await remove(owner)).toBe(0);
   const { rows } = await env.pool.query<{ id: string }>("insert into teams (org_id, name) values ($1, 'Empty') returning id", [env.tables.orgs[0]!.id]);
   const drop = (who: string) => asAdmin(env.db, id(who), async (tx) => (await tx.execute(sql`delete from teams where id = ${rows[0]!.id}`)).rowCount);
@@ -277,14 +277,14 @@ it("keeps the only team on an open project, and lets it go once another is on it
   await expect(teams([valuations])).rejects.toThrow("Valuations still has 1 client.");
   const raw = () => asAdmin(env.db, id(owner), async (tx) => (await tx.execute(sql`delete from teams where id = ${valuations}`)).rowCount);
   expect(await raw()).toBe(0);
-  await putOnClient(as(owner), client, { teamId: team("Audit") }, env.db);
+  await putOnClient(as(owner), client, { teamId: team("Accounting") }, env.db);
   await teams([valuations]);
   expect((await read()).teams.map((x) => x.id)).not.toContain(valuations);
 });
 
 it("changes only what someone sees, and says who can see a person", async () => {
   const hana = id(staff);
-  const [audit, tax] = [team("Audit"), team("Tax")];
+  const [audit, tax] = [team("Accounting"), team("Tax")];
   await setAccess(as(owner), hana, { firm: null, teams: { [audit]: "everything" }, leave: true, approve: true, export: false, add: false }, env.db);
   await expect(setWhoSees(as("Diane Ingabire"), hana, { teams: { [tax]: "everything" } }, env.db)).rejects.toThrow(AccessError);
   await expect(setWhoSees(as(owner), hana, { teams: { [audit]: null } }, env.db)).rejects.toThrow("Pick at least one team.");

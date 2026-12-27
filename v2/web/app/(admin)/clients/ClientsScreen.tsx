@@ -567,7 +567,7 @@ function ProjectDialog({
       }
     >
       <Field label="Name" error={e.name}>
-        <input className="field" aria-invalid={!!e.name} value={v.name} onChange={(x) => f.set("name")(x.target.value)} placeholder="FY2027 statutory audit" />
+        <input className="field" aria-invalid={!!e.name} value={v.name} onChange={(x) => f.set("name")(x.target.value)} placeholder="2027 tax return" />
       </Field>
       <div className="form-row">
         <Field label="Client" error={e.clientId}>
@@ -576,7 +576,7 @@ function ProjectDialog({
           </select>
         </Field>
         <Field label="Code" error={e.code}>
-          <input className="field" aria-invalid={!!e.code} value={v.code} onChange={(x) => f.set("code")(x.target.value)} placeholder="LKB-AUD-27" />
+          <input className="field" aria-invalid={!!e.code} value={v.code} onChange={(x) => f.set("code")(x.target.value)} placeholder="LKB-TAX-27" />
         </Field>
       </div>
       <Field label="Keywords people’s work might mention" error={e.keywords}>
