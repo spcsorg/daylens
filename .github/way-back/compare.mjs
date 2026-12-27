@@ -18,6 +18,8 @@ if (mode === "same") {
   let pages = 0, answered = 0;
   for (const who of new Set([...Object.keys(left), ...Object.keys(right)])) {
     for (const page of Object.keys(left[who] ?? right[who])) {
+      // The new dashboard also says which day timesheets are due.
+      if (page === "me" && left[who]?.me?.org && !("dueDay" in left[who].me.org)) delete right[who]?.me?.org?.dueDay;
       const [x, y] = [JSON.stringify(flat(left[who]?.[page])), JSON.stringify(flat(right[who]?.[page]))];
       pages++;
       if (page !== "role" && left[who]?.[page] !== "refused") answered++;
