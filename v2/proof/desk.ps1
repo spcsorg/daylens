@@ -80,7 +80,7 @@ switch ($Command) {
     $pids = New-Object 'System.Collections.Generic.HashSet[uint32]'
     $app | ForEach-Object { [void]$pids.Add([uint32]$_.Id) }
     $uninstall = @(Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*' -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -like 'Daylens*' })
-    $run = (Get-Item 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run').GetValue('com.daylens.enterprise')
+    $run = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -ErrorAction SilentlyContinue).'com.daylens.enterprise'
     $places = @([Environment]::GetFolderPath('Programs'), [Environment]::GetFolderPath('Desktop'))
     Out @{
       app = $app.Count
