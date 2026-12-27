@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { createHash } from 'node:crypto'
-import { copyFileSync, existsSync, mkdirSync, renameSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import type { SyncConfig, SyncPayload, TimesheetDue } from '../app/shared/desktopSync.ts'
 import type { ShellState } from '../app/shared/types.ts'
@@ -82,6 +82,16 @@ async function fakeServices(d: Daylens, offline = false, person = member) {
   }, { person, offline })
 }
 
+// Seeds a returning member's own folder, leaving the signed-out app with no session.
+const returning = (prefs: object) => (w: Daylens['world']) => {
+  w.env.DAYLENS_TEST_WORK_ACCOUNT = '1'
+  const id = createHash('sha256').update(JSON.stringify([member.orgId, member.memberId])).digest('hex')
+  const members = path.join(w.shell, 'Enterprise', 'members')
+  mkdirSync(members, { recursive: true })
+  renameSync(w.data, path.join(members, id))
+  writeFileSync(path.join(members, id, 'shell.json'), JSON.stringify({ ...JSON.parse(readFileSync(path.join(w.shell, 'shell.json'), 'utf8')), ...prefs }))
+}
+
 function forgedLink(d: Daylens, page: string) {
   return d.window.evaluate(page => {
     const { daylens } = window as unknown as { daylens: { action(input: unknown): Promise<unknown> } }
@@ -89,22 +99,29 @@ function forgedLink(d: Daylens, page: string) {
   }, page)
 }
 
-test('only a verified work member can start capture, see history and open Settings', async () => {
+test('nothing is recorded before Start Daylens, and only a verified work member can press it', async () => {
   const d = await launch({ world: 'empty', onboarded: false }, (w) => { w.env.DAYLENS_TEST_WORK_ACCOUNT = '1' })
   const page = d.window
   const vault = path.join(d.world.shell, 'Enterprise', 'work-session')
   const shell = () => page.evaluate(() => (window as unknown as { daylens: { shell(): Promise<ShellState> } }).daylens.shell())
-  const locked = async () => {
-    expect(await shell()).toMatchObject({ capture: 'stopped', helper: { running: false }, workAccount: { member: null } })
+  const act = (a: object) => page.evaluate(a => (window as unknown as { daylens: { action(input: unknown): Promise<unknown> } }).daylens.action(a), a)
+  const idle = async () => {
+    expect(await shell()).toMatchObject({ capture: 'stopped', helper: { running: false } })
     expect(await d.app.evaluate(({ app }) => app.getAppMetrics().some(p => /^Daylens (Capture|Reader)$/.test(p.name ?? p.serviceName ?? '')))).toBe(false)
     expect(existsSync(path.join(d.world.shell, 'Enterprise', 'members'))).toBe(false)
-    expect(existsSync(vault)).toBe(false)
+    for (const a of [{ a: 'onboarded' }, { a: 'resume' }]) expect(await act(a)).toEqual({ ok: false, error: 'denied' })
     await page.keyboard.press('Control+Comma')
     await expect(page.getByRole('dialog', { name: 'Settings' })).toHaveCount(0)
     await page.keyboard.press('Control+k')
     await expect(page.getByRole('dialog')).toHaveCount(0)
     await expect(page.getByRole('navigation')).toHaveCount(0)
+  }
+  const locked = async () => {
+    await idle()
+    expect(await shell()).toMatchObject({ workAccount: { member: null } })
+    expect(existsSync(vault)).toBe(false)
     expect(await forgedLink(d, 'my-week')).toEqual({ ok: false, error: 'denied' })
+    expect(await act({ a: 'work_start' })).toEqual({ ok: false, error: 'denied' })
   }
   try {
     const service = await fakeServices(d)
@@ -131,16 +148,20 @@ test('only a verified work member can start capture, see history and open Settin
     await next.click()
     await code.fill('424242')
     await expect(page.getByRole('heading', { name: 'Your calendar fills itself in' })).toBeVisible()
-    await expect.poll(shell).toMatchObject({ capture: 'running', helper: { running: true }, workAccount: { member } })
+    await expect.poll(shell).toMatchObject({ workAccount: { member } })
     expect(existsSync(vault)).toBe(true)
-    for (const a of ['assistant_apps', 'assistant_test']) {
-      const result = await page.evaluate(a => (window as unknown as { daylens: { action(input: { a: string }): Promise<unknown> } }).daylens.action({ a }), a)
-      expect(result).toEqual({ ok: false, error: 'denied' })
-    }
     for (let step = 1; step <= 3; step++) {
-      await expect(page.getByRole('img', { name: `Step ${step} of 3` })).toBeVisible()
+      await expect(page.getByRole('img', { name: `Step ${step} of 4` })).toBeVisible()
       await next.click()
     }
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('What Example Firm sees')
+    await expect(page.getByText('Example Firm never sees', { exact: true })).toBeVisible()
+    await attach(d, 'what-the-firm-sees')
+    await idle()
+    expect(await service.evaluate(s => s.reads)).toBe(0)
+    await page.getByRole('button', { name: 'Start Daylens', exact: true }).click()
+    await expect.poll(shell).toMatchObject({ capture: 'running', helper: { running: true }, saw_firm: true, workAccount: { member } })
+    for (const a of ['assistant_apps', 'assistant_test']) expect(await act({ a })).toEqual({ ok: false, error: 'denied' })
     const rail = page.getByRole('navigation')
     await expect(rail.getByRole('button', { name: 'Today', exact: true })).toHaveAttribute('aria-current', 'page')
     const profile = rail.getByRole('button', { name: 'Profile and settings' })
@@ -189,15 +210,7 @@ test('a sign-in that cannot be saved securely says why, not that the email lacks
 })
 
 test('Account shows the failed upload, then retries the same attributed work automatically', async () => {
-  const d = await launch({ world: 'bakery' }, (w) => {
-    w.env.DAYLENS_TEST_WORK_ACCOUNT = '1'
-    // Seed a returning member's own folder, leaving the signed-out app with no session.
-    const id = createHash('sha256').update(JSON.stringify([member.orgId, member.memberId])).digest('hex')
-    const members = path.join(w.shell, 'Enterprise', 'members')
-    mkdirSync(members, { recursive: true })
-    renameSync(w.data, path.join(members, id))
-    copyFileSync(path.join(w.shell, 'shell.json'), path.join(members, id, 'shell.json'))
-  })
+  const d = await launch({ world: 'bakery' }, returning({ sawFirm: true }))
   const page = d.window
   try {
     const sync = await fakeServices(d, true, { ...member, role: 'admin', name: 'Example Admin' })
@@ -258,14 +271,7 @@ test('Account shows the failed upload, then retries the same attributed work aut
 })
 
 test('an unsent timesheet reminds once its deadline is near, and the reminder opens that week', async () => {
-  const d = await launch({ world: 'bakery' }, (w) => {
-    w.env.DAYLENS_TEST_WORK_ACCOUNT = '1'
-    const id = createHash('sha256').update(JSON.stringify([member.orgId, member.memberId])).digest('hex')
-    const members = path.join(w.shell, 'Enterprise', 'members')
-    mkdirSync(members, { recursive: true })
-    renameSync(w.data, path.join(members, id))
-    copyFileSync(path.join(w.shell, 'shell.json'), path.join(members, id, 'shell.json'))
-  })
+  const d = await launch({ world: 'bakery' }, returning({ sawFirm: true }))
   const page = d.window
   try {
     const sync = await fakeServices(d)
@@ -288,6 +294,57 @@ test('an unsent timesheet reminds once its deadline is near, and the reminder op
     expect(body).toBe('Your week of 17–23 March isn’t sent yet.')
     await shown.evaluate(([note]) => note!.emit('click', {}))
     await expect.poll(() => sync.evaluate(s => s.opened)).toEqual(['https://work.example.com/my-week?date=2031-03-17'])
+    expect(takeErrors(d)).toEqual([])
+  } finally {
+    await close(d)
+  }
+})
+
+test('Start Daylens holds for someone who closed the app before setup was finished', async () => {
+  const d = await launch({ world: 'bakery' }, returning({ onboarded: false, sawFirm: true }))
+  const page = d.window
+  try {
+    await fakeServices(d)
+    await sized(d, { width: 1280, height: 800 })
+    await page.getByRole('textbox', { name: 'Work email' }).fill(member.email)
+    await page.getByRole('button', { name: 'Continue', exact: true }).click()
+    await page.locator('input[autocomplete="one-time-code"]').fill('424242')
+    const shell = () => page.evaluate(() => (window as unknown as { daylens: { shell(): Promise<ShellState> } }).daylens.shell())
+    await expect.poll(shell).toMatchObject({ capture: 'running', helper: { running: true }, saw_firm: true })
+    // Only macOS has a permission left to ask for.
+    if (process.platform === 'darwin') await expect(page.getByRole('heading', { name: 'Let Daylens see your windows' })).toBeVisible()
+    else await expect(page.getByRole('navigation').getByRole('button', { name: 'Today', exact: true })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Start Daylens' })).toHaveCount(0)
+    expect(takeErrors(d)).toEqual([])
+  } finally {
+    await close(d)
+  }
+})
+
+test('someone set up before the page came keeps recording, and reads what the firm sees once', async () => {
+  const d = await launch({ world: 'bakery' }, returning({}))
+  const page = d.window
+  try {
+    await fakeServices(d)
+    await sized(d, { width: 1280, height: 800 })
+    await page.getByRole('textbox', { name: 'Work email' }).fill(member.email)
+    await page.getByRole('button', { name: 'Continue', exact: true }).click()
+    await page.locator('input[autocomplete="one-time-code"]').fill('424242')
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('What Example Firm sees')
+    const shell = () => page.evaluate(() => (window as unknown as { daylens: { shell(): Promise<ShellState> } }).daylens.shell())
+    const recorder = () => d.app.evaluate(({ app }) => app.getAppMetrics().find(p => (p.name ?? p.serviceName) === 'Daylens Capture')?.pid)
+    await expect.poll(shell).toMatchObject({ capture: 'running', helper: { running: true }, onboarded: true, saw_firm: false })
+    const before = await recorder()
+    expect(before).toBeTruthy()
+    await expect(page.getByRole('button', { name: 'Back' })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Start Daylens' })).toHaveCount(0)
+    await attach(d, 'what-the-firm-sees-returning')
+    await page.getByRole('button', { name: 'Continue', exact: true }).click()
+    await expect(page.getByRole('navigation').getByRole('button', { name: 'Today', exact: true })).toBeVisible()
+    expect(await shell()).toMatchObject({ capture: 'running', saw_firm: true })
+    expect(await recorder()).toBe(before)
+    await page.reload()
+    await expect(page.getByRole('navigation').getByRole('button', { name: 'Today', exact: true })).toBeVisible()
     expect(takeErrors(d)).toEqual([])
   } finally {
     await close(d)

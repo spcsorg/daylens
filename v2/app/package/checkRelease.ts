@@ -7,7 +7,7 @@ import { extractFile, listPackage } from '@electron/asar'
 import { FuseV1Options, getCurrentFuseWire } from '@electron/fuses'
 import Database from 'better-sqlite3'
 import { spawn, spawnSync } from 'node:child_process'
-import { existsSync, rmSync } from 'node:fs'
+import { existsSync, readFileSync, rmSync } from 'node:fs'
 import path from 'node:path'
 import { createInterface } from 'node:readline'
 import { parseArgs } from 'node:util'
@@ -69,20 +69,22 @@ if (import.meta.main) {
   const test = values.test!
   const V2 = path.resolve(import.meta.dirname, '..', '..')
   const windows = process.platform === 'win32'
-  const work = windows && !test && process.env.VITE_DAYLENS_ENTERPRISE === '1'
+  const work = !test && process.env.VITE_DAYLENS_ENTERPRISE === '1'
+  const product = work ? enterprise.productName : 'Daylens'
   const output = path.join(V2, 'build', test ? 'test' : work ? 'enterprise' : 'release')
-  const app = positionals[0] ?? (windows ? path.join(output, 'win-unpacked') : path.join(output, test ? (process.arch === 'arm64' ? 'mac-arm64' : 'mac') : 'mac-universal', 'Daylens.app'))
-  const binary = windows ? path.join(app, work ? enterprise.productName + '.exe' : 'Daylens.exe') : path.join(app, 'Contents', 'MacOS', 'Daylens')
+  const app = positionals[0] ?? (windows ? path.join(output, 'win-unpacked') : path.join(output, test ? (process.arch === 'arm64' ? 'mac-arm64' : 'mac') : 'mac-universal', product + '.app'))
+  const binary = windows ? path.join(app, product + '.exe') : path.join(app, 'Contents', 'MacOS', product)
   if (!existsSync(binary)) throw new Error(`no app at ${app}`)
   const problems: string[] = []
 
   problems.push(...fuseProblems(await getCurrentFuseWire(binary), test))
 
-  const archive = path.join(app, ...(windows ? ['resources'] : ['Contents', 'Resources']), 'app.asar')
+  const resources = path.join(app, ...(windows ? ['resources'] : ['Contents', 'Resources']))
+  const archive = path.join(resources, 'app.asar')
   if (work) {
     const settings = extractFile(archive, path.normalize('build/app/app/renderer/dist/enterprise.json')).toString()
     if (settings !== JSON.stringify(pilotSettings())) problems.push('unexpected Enterprise configuration')
-    if (existsSync(path.join(app, 'resources', 'app-update.yml'))) problems.push('unexpected update feed')
+    if (readFileSync(path.join(resources, 'app-update.yml'), 'utf8') !== readFileSync(path.join(import.meta.dirname, 'enterprise-update.yml'), 'utf8')) problems.push('unexpected update feed')
   }
   const files = listPackage(archive, { isPack: false })
   const tools = toolCode(files)
