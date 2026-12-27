@@ -1,7 +1,7 @@
 /* V2's tokens and fonts, shared with the desktop app; the classes below follow the admin prototype and V2's stylesheets. */
 @import "../../app/renderer/src/styles/tokens.css";
 @import "../../app/renderer/src/styles/enterprise.css";
-@import "../../app/renderer/src/screens/today/hour-card.css";
+@import "./hour-card.css";
 
 /* Polished status, leave and client colours. Clients take tints 1 to 4 in turn; non-billable (internal) work takes Internal. */
 :root[data-edition="enterprise"] {
