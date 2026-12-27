@@ -8,7 +8,7 @@ Last updated: [date]
 
 This policy is for people whose employer or firm uses Daylens for work (Daylens Enterprise): the people who install the desktop app and sign in with a work email, and the owners, admins and approvers who use the Daylens dashboard on the web.
 
-Your firm decides to use Daylens, chooses its settings and decides who can see what. For the information your firm's Daylens server holds, your firm is responsible for how it is used, and [Daylens operator name] runs the service for it. Firms are expected to tell their staff that they use Daylens. Questions about your firm's use go to your firm first; you can also reach us at [contact email].
+Your firm decides to use Daylens, chooses its settings and decides who can see what. For the information your firm's Daylens server holds, your firm is responsible for how it is used, and [Daylens operator name] runs the service for it. Staff agree to its use when they sign for their work computer. Questions about your firm's use go to your firm first; you can also reach us at [contact email].
 
 The personal Daylens app has its own policy at https://christian-tonny.dev/daylens/privacy.
 
@@ -32,8 +32,6 @@ While you're signed in to your work account, the app sends your firm's Daylens s
 - a random device ID, your operating system and the app's version;
 - your work blocks. Each block has its start and end times, an activity type (work, idle or away) and a general label such as "Meeting". It can include the app name, the client and project it was matched to, and how confident that match was;
 - titles and notes you edit yourself. Only the fields you change are sent.
-
-Window titles, page titles, web addresses, browsing history, file paths and AI-written text that you haven't edited are not sent to your firm. Some of them go to the AI you choose, if you choose one (see AI below).
 
 The app syncs at startup, on wake, after changes and every 15 minutes. If you delete work on your computer, or keep less of it there, the change reaches your firm's copy at the next successful sync, and the server keeps only a marker so an old upload can't bring it back. Timesheets you already sent are separate and stay. Signing out stops uploads; changes not yet sent wait on your computer.
 

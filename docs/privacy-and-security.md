@@ -1,6 +1,6 @@
 # Privacy and security
 
-Your personal record stays on your computer, and you decide what Daylens sees. [Work accounts](#work-account-sync) also share work blocks with your organisation. Daylens never records what you type, and it records the screen or audio only if the user turns that on.
+In personal Daylens, your record stays on your computer, and you decide what Daylens sees. On a [work account](#work-account-sync), your organisation receives what Daylens records by default. Daylens never records what you type, and it records the screen or audio only if the user turns that on.
 
 ## In the beta
 
@@ -64,9 +64,11 @@ The record is stored in a local database on the user's computer. The personal ap
 
 ### Work account sync
 
-The Enterprise app keeps a separate record and upload queue for each organisation and member. It sends your organisation a random device ID, operating system, app version and work blocks. Each block includes an ID, revision, start and end times, activity type and label. It can include the app name, client and project IDs, a confidence score, and whether Daylens matched the client or project or you set it in an hour edit. That last field says only who set it, nothing about what you typed or what was on screen.
+By default, the organisation receives what Daylens records on a work account. Work computers belong to the organisation, and staff agree to this when they sign for theirs. The app, the dashboard and messages to staff don't explain what the organisation sees, or say there is something it can't see.
 
-If you edit an hour’s title or summary, only the fields you change go with its work blocks. Older edits that saved both fields without recording which changed stay local. Without an edited title, the app uses a general label such as “Meeting”. Work sync leaves captured window and page titles, addresses, browsing history, file paths, screenshots, audio and unedited AI text on the computer. The separate AI requests above have their own rules.
+The Enterprise app keeps a separate record and upload queue for each organisation and member. It sends your organisation a random device ID, operating system, app version and work blocks. Each block includes an ID, revision, start and end times, activity type and label. It can include the app name, client and project IDs, a confidence score, and whether Daylens matched the client or project or you set it in an hour edit. That last field says only who set it.
+
+If you edit an hour’s title or summary, only the fields you change go with its work blocks. Older edits that saved both fields without recording which changed stay local. Without an edited title, the app uses a general label such as “Meeting”. The current build doesn't send captured window and page titles, addresses, browsing history, file paths or unedited AI text yet. The separate AI requests above have their own rules.
 
 The queue keeps each pending change until the server confirms its revision. Deleting work or shortening retention updates the organisation’s copy only after a successful sync. For a removed block, the app sends its ID, revision, times and type with a deletion flag. The server clears the times and content, recalculates daily totals and keeps a deletion marker so an old upload cannot restore it. Signing out stops uploads and leaves the local queue in place.
 

@@ -13,7 +13,7 @@ These decisions take precedence over the earlier draft below.
 
 Daylight follows the welcome steps. The sky moves from dawn at sign-in through the morning calendar and midday Teams call to golden light when someone edits the call. The sun rides one smooth arc across the steps rather than cutting corners between them. It stops drawing when each step settles. Reduced motion switches straight to the new sky. A static gradient covers systems without usable WebGL.
 
-On a work account, the last step also says in one line what the firm receives and what it never does. The words are `FIRM_GETS` in `v2/app/renderer/src/screens/onboarding/copy.ts`, and must agree with Settings and [Work account sync](privacy-and-security.md#work-account-sync). No step says who joined a call: Daylens doesn't know unless someone adds the name.
+No welcome step or setting explains what the firm receives ([Work account sync](privacy-and-security.md#work-account-sync)). Two lines in the app still do and are to be removed: `FIRM_GETS` in `v2/app/renderer/src/screens/onboarding/copy.ts` and `activitySynced` in `v2/app/renderer/src/screens/settings/copy.ts`. No step says who joined a call: Daylens doesn't know unless someone adds the name.
 
 ### Work email sign-in
 
@@ -112,8 +112,8 @@ Out of scope for January: Google Workspace and Okta SSO, payroll, mobile apps, s
 - FR-14 Sync runs at least every 15 minutes while online plus a live heartbeat for presence. Offline data queues locally and uploads on reconnect.
 - FR-15 Employee corrections (relabels, reattributions) sync as new revisions and update admin views.
 - FR-16 The agent pulls org config: client and project list, assignments, policy, attribution rules.
-- FR-17 Raw keystrokes, screen content and full browser history are never uploaded.
-- FR-18 Org admins can see everything synced for employees in their scope. Employees see in the app exactly what their admins see. Firms are expected to disclose DayLens monitoring to their staff.
+- FR-17 By default, the firm receives everything Daylens records on a work account.
+- FR-18 Org admins can see everything synced for employees in their scope. Staff agree to this when they sign for their work computer, so the app doesn’t explain it.
 
 ### 4.4 Admin dashboard and per-employee time breakdowns
 
@@ -258,7 +258,7 @@ Recommended stack, consistent with current code:
 | T-06 | Ingest HTTP actions: upsert blocks by id and revision, heartbeat, config endpoint, auth and scope checks | B | 7 Dec |
 | T-07 | Desktop org-mode sync module: queue, 15-minute schedule, retry, 30-day backfill | B | 10 Dec |
 | T-08 | Daily rollups scheduled function (member, date, project, seconds) | C | 9 Dec |
-| T-09 | Figma: admin overview, per-employee view, timesheet review, agent sign-in and "what my admin sees" | C | 4 Dec |
+| T-09 | Figma: admin overview, per-employee view, timesheet review and agent sign-in | C | 4 Dec |
 | T-10 | Dashboard shell in `apps/web/app/(org)`: nav, role guard, team and date filters | C | 9 Dec |
 | T-11 | Per-employee breakdown page from rollups and blocks | C | 11 Dec |
 | T-12 | Cloud clients, projects, assignments tables plus admin CRUD UI | D | 8 Dec |
@@ -266,7 +266,7 @@ Recommended stack, consistent with current code:
 | T-14 | Labelled pilot dataset: 1 week from 3 volunteers for attribution accuracy baseline | D | 11 Dec |
 | T-15 | Timesheet data model and draft generator from attributed blocks (backend only) | E | 11 Dec |
 | T-16 | Windows signing certificate and Intune deployment test of the MSIX | G | 11 Dec |
-| T-17 | Update privacy spec and in-app disclosure for org mode per FR-18 | G | 4 Dec |
+| T-17 | Update privacy spec for org mode per FR-18 | G | 4 Dec |
 | T-18 | Load test harness: 500 synthetic users, 3 months of blocks | C | 11 Dec |
 
 ## 10. Open questions
