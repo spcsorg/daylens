@@ -23,3 +23,10 @@ it("keeps the sun accessible without advertising it, and shows the team's saved 
   expect(html).toContain('/photos/lio?v=3');
   expect(html).not.toMatch(/working days|due day|time zone|core hours/i);
 });
+
+it("keeps the short name open when it is required and empty", () => {
+  const data = { name: "Lake & Linden", firm: "", teams: [], seen: [] } as unknown as Setup;
+  const html = renderToStaticMarkup(createElement(FirmStep, { data }));
+  expect(html).toMatch(/aria-label="Short name" aria-expanded="true" disabled=""/);
+  expect(html).toContain("Short name<input");
+});

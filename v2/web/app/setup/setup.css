@@ -13,6 +13,8 @@
   --field: var(--paper-sheet); --btn-primary-hover: var(--action);
 }
 .setup-later { position: absolute; }
+.welcome.setup .wl-actions .btn { height: auto; border-radius: 16px; font: 570 16px/1.4 var(--paper-type); }
+.setup .toggle[aria-checked="true"] { background: var(--action); }
 .setup .wl-actions .btn:disabled:not([aria-busy="true"]) { opacity: 0.45; cursor: default; }
 .setup .wl-actions .btn.quiet { color: var(--secondary); }
 .setup .wl-actions .setup-back { width: 52px; padding: 0; }
@@ -20,49 +22,12 @@
 
 /* A step with a list: it scrolls between the heading and Continue, which stay still. */
 .painted .paper-pane > .setup-list { flex: 0 1 auto; min-height: 0; }
-.setup-list .setup-body { flex: 0 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 20px; margin: -8px -14px; padding: 8px 14px 16px; }
+.setup-list .setup-body { flex: 0 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 20px; margin: -8px -14px; padding: 8px 14px 16px; mask: linear-gradient(transparent, #000 12px, #000 calc(100% - 16px), transparent); }
 .setup-list > :not(.setup-body) { flex: none; }
 
-/* The card on the sky keeps the light colours in dark, as the sky does. */
-.setup-card {
-  position: relative; grid-area: 1 / 2; place-self: center; width: min(288px, 100% - 64px); padding: 24px; border-radius: 14px;
-  background: #ffffff; color: #405a74; font: var(--ent-body); box-shadow: 0 1px 2px rgb(18 43 71 / 0.06), 0 16px 40px -8px rgb(18 43 71 / 0.2);
-  --ent-mark-1: #437cef; --ent-mark-2: #1f9d74; --ent-mark-3: #7a5af0; --ent-mark-4: #d98a1c; --ent-border: #c1d2e5;
-  animation: setup-rise 320ms cubic-bezier(0.32, 0.72, 0, 1);
-}
 @keyframes setup-rise { from { opacity: 0; transform: translateY(12px); } }
-.setup-card > span { display: block; }
-.setup-card b { font: var(--ent-body-strong); color: #122b47; }
-.setup-count { font: var(--ent-number); color: #122b47; font-variant-numeric: tabular-nums; }
-.setup-dots { display: flex; flex-wrap: wrap; gap: 8px; max-height: 280px; margin-top: 16px; overflow: hidden; }
-.setup-dots .tone-dot { width: 14px; height: 14px; }
-.setup-dots .tone-dot:not([data-tone]) { background: #eaf1f9; }
-
 .setup-failed { padding: 10px 12px; border-radius: 6px; background: var(--ent-negative-soft); font: var(--ent-body); color: var(--ent-negative); }
-.setup-sees { gap: 16px; }
-.setup-seer { display: grid; gap: 4px; padding: 12px; border: 1px solid var(--ent-line); border-radius: 10px; }
-.setup-seer[data-problem="true"] { border-color: var(--ent-negative); }
-.setup-seer header { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; font: var(--ent-body-strong); color: var(--ent-ink); }
-.setup-seer header > span:last-child { margin-left: auto; font: var(--ent-caption); color: var(--ent-secondary); }
-.setup-seer fieldset { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0; padding: 0; border: 0; font: var(--ent-caption); color: var(--ent-ink); }
-.setup-seer legend { float: left; padding: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.setup-levels { flex: none; display: flex; padding: 2px; border-radius: 6px; background: var(--ent-block); }
-.setup-levels label { position: relative; padding: 2px 6px; border-radius: 4px; color: var(--ent-secondary); cursor: pointer; }
-.setup-levels input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: inherit; }
-.setup-levels label:has(:checked) { background: var(--ent-surface); color: var(--ent-ink); box-shadow: var(--ent-shadow-card); }
-.setup-levels label:has(:disabled) { cursor: default; }
-.setup-levels label:has(:focus-visible) { box-shadow: inset 0 0 0 1.5px var(--ent-action); }
-.setup-levels small { position: absolute; top: calc(100% + 6px); right: -40px; z-index: 3; width: 200px; padding: 8px 10px; border-radius: 6px; background: var(--ent-surface); color: var(--ent-secondary); font: var(--ent-caption); box-shadow: var(--ent-shadow); opacity: 0; visibility: hidden; transition: opacity 120ms ease-out 200ms; pointer-events: none; }
-.setup-levels label:is(:hover, :has(:focus-visible)) small { opacity: 1; visibility: visible; }
-.setup-quiet { display: grid; gap: 6px; font: var(--ent-caption); color: var(--ent-secondary); }
-.setup-asks { display: grid; gap: 8px; }
-.setup-asks label { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 12px; font: var(--ent-body); color: var(--ent-ink); }
-.setup-asks .field { border-color: var(--ent-border); border-radius: 6px; }
-.setup-asks p { font: var(--ent-body-strong); color: var(--ent-ink); }
-.setup-sees-card h2 { margin-bottom: 16px; font: var(--ent-headline); color: #122b47; }
-.setup-sees-card section { display: grid; grid-template-columns: auto 1fr; column-gap: 8px; align-items: center; }
-.setup-sees-card section + section { margin-top: 12px; }
-.setup-sees-card section p { grid-column: 2; font: var(--ent-caption); }
+
 .paper { position: relative; width: min(400px, 100%); aspect-ratio: 400 / 396; perspective: 1400px; --paper: #fdf8ef; color: #122b47; animation: setup-rise 320ms cubic-bezier(0.32, 0.72, 0, 1); }
 .paper::before, .paper::after { content: ""; position: absolute; inset: 0 8px -6px; border-radius: 19px; background: #efe8da; box-shadow: 0 16px 32px -8px rgb(60 30 30 / 0.28); }
 .paper::after { inset: 0 4px -3px; background: #f6f0e4; box-shadow: 0 0 0 1px rgb(120 100 70 / 0.12); }
@@ -78,7 +43,7 @@
 .paper-days button[data-off="true"] { color: #857e6e; }
 .paper-days button:disabled { opacity: 0.4; cursor: default; }
 .paper-days button:hover:enabled { background: #f0e9da; }
-.paper-days button[aria-pressed="true"] { background: #1565d8; color: #ffffff; }
+.paper-days button[aria-pressed="true"] { background: #0d413d; color: #ffffff; }
 .paper-corner { position: absolute; right: 0; bottom: 0; width: 44px; height: 44px; touch-action: none; cursor: grab; }
 .paper-corner::after {
   content: ""; position: absolute; right: 0; bottom: 0; width: 20px; height: 20px; border-radius: 6px 0 19px 0;
@@ -99,9 +64,8 @@
 .paper-arrows button:hover:enabled { background: #f0e9da; }
 .paper-arrows button:disabled { opacity: 0.35; cursor: default; }
 
-.painted .paper-pane { padding-top:62px; padding-bottom:62px; }
-/* Until who sees whom is redrawn: nothing sits on the painting. */
-.painted .setup-card { display: none; }
+.welcome.setup .paper-pane { padding-top:62px; padding-bottom:62px; }
+.welcome.setup .paper-pane:has(.setup-list) { padding-top:76px; padding-bottom:40px; }
 .painted .setup-later { top:12px; right:18px; min-height:44px; background:none; color:var(--secondary); }
 .painted .setup-later:hover { background:var(--bg-hover); }
 .painted .setup-foot { position:absolute; top:28px; left:clamp(42px,5vw,90px); padding:0; }
@@ -120,7 +84,7 @@
 .setup-faces .avatar { background:var(--bg-hover); color:var(--secondary); width:29px; height:29px; box-shadow:0 0 0 2px var(--paper-sheet); margin-left:-7px; }
 @media(max-width:850px) {
   .painted .setup-foot { display:none; }
-  .painted .paper-pane { padding-top:28px; padding-bottom:max(26px,env(safe-area-inset-bottom)); }
+  .welcome.setup .paper-pane, .welcome.setup .paper-pane:has(.setup-list) { padding-top:28px; padding-bottom:max(26px,env(safe-area-inset-bottom)); }
   .painted .setup-later { top:10px; right:10px; background:#ffffffe0; color:#142f37; }
   .setup-sheet { padding:0 14px; }
   .setup-row { min-height:52px; gap:9px; }
@@ -197,6 +161,22 @@
 .painted .setup-upload { min-height: 59px; border-radius: 20px; font: 14px/1.42 var(--paper-type); color: var(--secondary); }
 .painted .setup-upload b { font: 520 16px/1.42 var(--paper-type); color: var(--ink); }
 
+/* Who sees whom: one director at a time, and a level for each team. */
+.access-person { display: flex; align-items: center; gap: 14px; margin-bottom: 14px; }
+.access-person > div { min-width: 0; }
+.access-person b, .access-person .pick { font: 570 18px/1.42 var(--paper-type); color: var(--ink); }
+.access-person small { display: block; font: 14px/1.42 var(--paper-type); color: var(--secondary); }
+.setup :is(.access-person, .access-level) .pick { width: auto; max-width: 100%; height: 44px; margin: -8px -10px; padding: 0 10px; gap: 6px; border: 0; border-radius: 10px; background: none; }
+.access-level > b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 520 16px/1.42 var(--paper-type); }
+.setup .access-level .pick { flex: none; margin: 0 -10px 0 -8px; font: 550 14px/1.42 var(--paper-type); }
+.setup :is(.access-person, .access-level) .pick:hover:enabled { background: var(--ent-hover); }
+.access-level .pick:disabled > svg { visibility: hidden; }
+.access-more { display: grid; gap: 10px; padding: 0 0 16px 32px; font: 14px/1.5 var(--paper-type); color: var(--secondary); }
+.access-more b { display: block; font-weight: 550; color: var(--ink); }
+.access-more .pick { height: 40px; border-radius: 10px; font: 520 14px/1.42 var(--paper-type); }
+.access-problem { font: 14px/1.42 var(--paper-type); color: var(--ent-negative); }
+.access-problem button { min-height: 32px; text-align: left; text-decoration: underline; }
+
 /* The link, its first day and a message. */
 .setup-link b { user-select: all; }
 .fold > .paper { min-height: 352px; margin: 12px auto 22px; }
@@ -209,7 +189,7 @@
 .setup:has(.setup-end) .setup-later { display: none; }
 
 @media (max-width: 850px) {
-  .setup-list .setup-body { overflow: visible; }
+  .setup-list .setup-body { overflow: visible; mask: none; }
   .setup-list .wl-actions { position: sticky; bottom: 0; z-index: 2; margin: 0 -22px; padding: 12px 22px max(12px, env(safe-area-inset-bottom)); background: var(--paper-surface); }
   .fold-team[data-over="true"] { margin: 0 -14px; padding: 0 14px; }
   .fold-rows { padding-left: 12px; }
