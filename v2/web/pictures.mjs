@@ -89,6 +89,49 @@ for (const [view, options] of views) {
     await o.close();
   });
 }
+// A firm that starts empty. Its lists are hidden, not deleted, so the owner can still sign in.
+await db.query("update clients set archived_at = now()");
+await db.query("update members set status = 'inactive' where email <> (select email from members where name = 'Paul Mwangi')");
+const domain = (await db.query("select domains[1] as d from orgs")).rows[0].d;
+for (const [view, options] of views) {
+  await attempt(`${view} paste`, async () => {
+    await setup({ done: ["welcome"] });
+    const o = await open("Paul Mwangi", options);
+    await o.shot(`${view}-add-clients`, "/setup/clients");
+    const boxes = o.page.locator("textarea");
+    await boxes.nth(0).fill("Hollin Estates, Year-end audit\nLarkspur Schools, Grant audit\nMarlow Bakery, 2026 audit\nOakmere Hotels");
+    await boxes.nth(1).fill("Birchway Motors, Payroll\nMarlow Bakery, VAT review");
+    await o.shot(`${view}-add-clients-typed`);
+    if (view === "light") {
+      await o.page.locator('input[type="file"]').setInputFiles({ name: "clients.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF") });
+      await o.page.getByRole("alert").first().waitFor();
+      await o.shot(`${view}-add-clients-refused`);
+    }
+    await o.page.locator('input[type="file"]').setInputFiles({ name: "clients.csv", mimeType: "text/csv", buffer: Buffer.from("Client,Code,Project\nDunmore Freight,ZZ1,Customs advice\nPelham Dairy,ZZ1,Tax return 2026\n,,VAT review") });
+    await o.page.getByText("need a look").waitFor();
+    await o.shot(`${view}-check-clients-fix`);
+    for (const x of ["Pelham Dairy", "this line"]) { await o.page.getByRole("button", { name: `Remove ${x}` }).first().click({ force: true }); }
+    await o.shot(`${view}-check-clients`);
+    if (view === "light") {
+      await o.page.getByRole("button", { name: "Continue" }).click();
+      await o.page.waitForURL("**/setup/people");
+      await o.shot(`${view}-add-people`);
+      await o.shot(`${view}-saved-clients`, "/setup/clients");
+    }
+    await o.shot(`${view}-add-people`, "/setup/people");
+    await o.page.locator("textarea").fill(`Clara Nshuti, clara@${domain}, Audit, Director\nGrace Uwera, grace@${domain}, Audit, Approver\nBruno Keza, bruno@mail.example, Tax\nEric Habimana, eric@${domain}, Audit`);
+    await o.page.getByRole("button", { name: "Continue" }).click();
+    await o.shot(`${view}-check-people`);
+    if (view === "light") {
+      await o.page.getByRole("button", { name: "Continue with 3" }).click();
+      await o.page.waitForURL("**/setup/share");
+      await o.shot(`${view}-saved-people`, "/setup/people");
+      await db.query("update clients set archived_at = now()");
+      await db.query("update members set status = 'inactive' where name in ('Clara Nshuti', 'Grace Uwera', 'Eric Habimana')");
+    }
+    await o.close();
+  });
+}
 console.log(problems.length ? `Problems:\n${[...new Set(problems)].join("\n")}` : "No problems.");
 await browser.close();
 await db.end();
