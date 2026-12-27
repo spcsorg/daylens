@@ -109,37 +109,39 @@ export async function issueTokens(form: Form, origin: string, db: Db = appDb()):
     : form.grant_type === "refresh_token" ? await renew(form.refresh_token ?? "", hashes, now, db)
     : null;
   if (granted === null) return { error: "unsupported_grant_type" };
-  return granted ? { access_token: access, token_type: "Bearer", expires_in: ACCESS_MS / 1000, refresh_token: refresh } : { error: "invalid_grant" };
+  return granted ? { access_token: access, token_type: "Bearer", expires_in: Math.floor((granted.getTime() - now) / 1000), refresh_token: refresh } : { error: "invalid_grant" };
 }
 
 type Hashes = { accessHash: string; accessExpires: Date; refreshHash: string };
 
-async function connect(form: Form, hashes: Hashes, now: number, db: Db) {
-  // A code works once. It is gone before anything else about the request is checked.
-  const [code] = await db.delete(s.claudeCodes).where(eq(s.claudeCodes.codeHash, hash(form.code ?? ""))).returning();
-  if (!code || code.expiresAt.getTime() < now || code.redirectUri !== form.redirect_uri || code.challenge !== hash(form.code_verifier ?? "")) return false;
+/** When the new access token ends, or false. */
+function connect(form: Form, hashes: Hashes, now: number, db: Db): Promise<Date | false> {
+  // One transaction, so Disconnect, which deletes codes and then connections, waits for the code and then finds the connection.
   return db.transaction(async (tx) => {
+    // A code works once. It is gone even when the rest of the request is wrong.
+    const [code] = await tx.delete(s.claudeCodes).where(eq(s.claudeCodes.codeHash, hash(form.code ?? ""))).returning();
+    if (!code || code.expiresAt.getTime() < now || code.redirectUri !== form.redirect_uri || code.challenge !== hash(form.code_verifier ?? "")) return false;
     const [member] = await tx.select({ id: s.members.id }).from(s.members).where(and(eq(s.members.id, code.memberId), mayConnect));
     if (!member) return false;
     const who = { orgId: code.orgId, memberId: code.memberId };
     await tx.insert(s.claudeConnections).values({ ...who, ...hashes, refreshExpires: new Date(now + REFRESH_MS), connectedAt: new Date(now) });
     await logConnection(tx, who, "claude.connected");
-    return true;
+    return hashes.accessExpires;
   });
 }
 
-async function renew(presented: string, hashes: Hashes, now: number, db: Db) {
+async function renew(presented: string, hashes: Hashes, now: number, db: Db): Promise<Date | false> {
   const c = s.claudeConnections;
   const old = hash(presented);
+  const within = (end: Date) => sql`least(${end.toISOString()}::timestamptz, ${c.connectedAt} + ${`${LONGEST_MS} milliseconds`}::interval)`;
   // One statement, so of two renewals that cross only one gets new tokens.
   const renewed = await db.update(c)
     .set({
-      ...hashes, previousHash: old, rotatedAt: new Date(now),
-      refreshExpires: sql`least(${new Date(now + REFRESH_MS).toISOString()}::timestamptz, ${c.connectedAt} + ${`${LONGEST_MS} milliseconds`}::interval)`,
+      ...hashes, previousHash: old, rotatedAt: new Date(now), accessExpires: within(hashes.accessExpires), refreshExpires: within(new Date(now + REFRESH_MS)),
     })
     .where(and(eq(c.refreshHash, old), gt(c.refreshExpires, new Date(now)), inArray(c.memberId, db.select({ id: s.members.id }).from(s.members).where(mayConnect))))
-    .returning({ id: c.id });
-  if (renewed.length) return true;
+    .returning({ accessExpires: c.accessExpires });
+  if (renewed[0]) return renewed[0].accessExpires;
   // A refresh token that was already used has been copied, so whoever holds the newer one loses it too.
   await end(and(eq(c.previousHash, old), lt(c.rotatedAt, new Date(now - GRACE_MS))), db);
   return false;

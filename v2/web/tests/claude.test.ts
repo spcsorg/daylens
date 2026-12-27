@@ -152,8 +152,16 @@ it("renews without the person, and ends the connection when an old refresh token
   const old = await connect(as("Paul Mwangi"));
   await q("update claude_connections set access_expires = now() - interval '1 second', connected_at = now() - interval '89 days'");
   expect((await send(old.access_token, "ping")).status).toBe(401);
-  expect((await renew(old.refresh_token)).status).toBe(200);
+  const renewed = await renew(old.refresh_token);
+  expect(renewed.status).toBe(200);
   expect(await q("select refresh_expires <= connected_at + interval '90 days' as within from claude_connections")).toEqual([{ within: true }]);
+
+  // The last renewal before 90 days gives an access token that ends with the connection, and says so.
+  await q("update claude_connections set refresh_expires = now() + interval '10 minutes', connected_at = now() - interval '90 days' + interval '10 minutes'");
+  const last = (await renew(renewed.body.refresh_token)).body;
+  expect(last.expires_in).toBeGreaterThan(590);
+  expect(last.expires_in).toBeLessThanOrEqual(600);
+  expect(await q("select access_expires <= connected_at + interval '90 days' as within, refresh_expires <= connected_at + interval '90 days' as renewable from claude_connections")).toEqual([{ within: true, renewable: true }]);
   await q("update claude_connections set refresh_expires = now() - interval '1 second'");
   expect(await getClaude(as("Paul Mwangi"), env.db)).toMatchObject({ connected: false });
 });
@@ -192,6 +200,35 @@ it("stops at once when the person disconnects, is switched off or loses the role
   await revoke(post("/oauth/revoke", new URLSearchParams({ token: hers.access_token }).toString()));
   expect(await works(hers)).toBe(false);
   expect((await revoke(post("/oauth/revoke", "token=unknown"))).status).toBe(200);
+});
+
+it("ends a connection Claude is still making when the person disconnects", async () => {
+  const paul = as("Paul Mwangi");
+  const { verifier, challenge } = pkce();
+  const code = await allowClaude(paul, ask(challenge)!);
+  const waiting = async (n: number) => {
+    for (let i = 0; i < 200; i++) {
+      if ((await q("select 1 from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'")).length >= n) return true;
+      await new Promise((done) => setTimeout(done, 10));
+    }
+    return false;
+  };
+  const hold = await env.pool.connect();
+  try {
+    // Holding the audit log stops the connection after it is written and before it is saved.
+    await hold.query("begin; lock table audit_log in share mode");
+    const connecting = exchange({ grant_type: "authorization_code", client_id: "claude", code, redirect_uri: BACK, code_verifier: verifier });
+    expect(await waiting(1)).toBe(true);
+    const disconnecting = disconnectClaude(paul, env.db);
+    await Promise.race([disconnecting, waiting(2)]);
+    await hold.query("commit");
+    const [{ body }] = await Promise.all([connecting, disconnecting]);
+    expect((await send(body.access_token, "ping")).status).toBe(401);
+    expect(await getClaude(paul, env.db)).toMatchObject({ connected: false });
+  } finally {
+    await hold.query("rollback");
+    hold.release();
+  }
 });
 
 it("keeps every firm, and every person, to their own names, lists and connections", async () => {
@@ -310,6 +347,44 @@ it("adds only what the person picks, with codes, projects and teams, all or noth
   expect(said("Claude connected")).toEqual([["Paul Mwangi", "Paul Mwangi", ""]]);
 });
 
+it("adds exactly what the list shows, whatever order its rows are in and whatever was added since", async () => {
+  const paul = as("Paul Mwangi");
+  const { access_token } = await connect(paul);
+  const made = (client: string) => q(`select p.name as project, t.name as team from clients c join projects p on p.client_id = c.id
+    left join assignments a on a.project_id = p.id left join teams t on t.id = a.team_id where c.name = $1 order by p.name, t.name`, [client]);
+  const shown = async () => (await getWaiting(paul, env.db)).map((r) => ({ project: r.project, team: r.team })).sort((a, b) => a.project!.localeCompare(b.project!));
+  const orders = (name: string) => [[{ name, project: "Audit 2026" }, { name, team: "Tax" }], [{ name, team: "Tax" }, { name, project: "Audit 2026" }]];
+  for (const [client, rows] of [["Pella Mills", orders("Pella Mills")[0]!], ["Quill Press", orders("Quill Press")[1]!]] as const) {
+    await list(access_token, rows);
+    const before = await shown();
+    expect(before).toEqual([{ project: "Audit 2026", team: null }, { project: "Client work", team: "Tax" }]);
+    await approveWaiting(paul, (await getWaiting(paul, env.db)).map((r) => r.id), env.db);
+    expect(await made(client), client).toEqual(before);
+  }
+
+  // The client, its project and the team on it can all have been added while the list waited.
+  await list(access_token, [{ name: "Rowan Dairy", team: "Tax" }, { name: "Rowan Dairy", project: "client work", team: "Audit" }]);
+  const [one, two] = (await getWaiting(paul, env.db)).map((r) => r.id);
+  await approveWaiting(paul, [one!], env.db);
+  await approveWaiting(paul, [two!], env.db);
+  await list(access_token, [{ name: "Umber Tools", team: "Tax" }, { name: "Umber Tools", project: "Client work", team: "Tax" }]);
+  await approveWaiting(paul, (await getWaiting(paul, env.db)).map((r) => r.id), env.db);
+  expect(await made("Umber Tools")).toEqual([{ project: "Client work", team: "Tax" }]);
+  expect(await made("Rowan Dairy")).toEqual([{ project: "Client work", team: "Audit" }, { project: "Client work", team: "Tax" }]);
+});
+
+it("adds or discards nothing when any picked row has gone", async () => {
+  const paul = as("Paul Mwangi");
+  const { access_token } = await connect(paul);
+  await list(access_token, [{ name: "Sable Freight" }, { name: "Teal Optics" }]);
+  const [gone, stays] = (await getWaiting(paul, env.db)).map((r) => r.id);
+  await discardWaiting(paul, [gone!], env.db);
+  for (const answer of [approveWaiting, discardWaiting]) await expect(answer(paul, [gone!, stays!], env.db)).rejects.toThrow("That list has changed");
+  expect(await q("select 1 from clients where name = 'Teal Optics'")).toEqual([]);
+  expect((await getWaiting(paul, env.db)).map((r) => r.id)).toEqual([stays]);
+  expect(await approveWaiting(paul, [stays!, stays!], env.db)).toEqual({ clients: 1, projects: 0 });
+});
+
 it("gives a team admin's Claude their own teams, and refuses a team they have lost since", async () => {
   const diane = as("Diane Ingabire");
   const { access_token } = await connect(diane);
@@ -318,6 +393,7 @@ it("gives a team admin's Claude their own teams, and refuses a team they have lo
   const ids = (await getWaiting(diane, env.db)).map((r) => r.id);
   const tax = env.tables.teams.find((t) => t.name === "Tax")!.id;
   await q("update team_members set is_admin_scope = false where member_id = $1 and team_id = $2", [diane.memberId, tax]);
+  expect((await getWaiting(diane, env.db)).map((r) => [r.name, r.team])).toEqual([["Fern Books", null], ["Tamsin Foods", null]]);
   await expect(approveWaiting(diane, ids, env.db)).rejects.toThrow(AccessError);
   expect(await q("select 1 from clients where name in ('Tamsin Foods', 'Fern Books')")).toEqual([]);
   await q("update team_members set is_admin_scope = true where member_id = $1 and team_id = $2", [diane.memberId, tax]);
