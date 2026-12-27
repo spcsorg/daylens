@@ -48,8 +48,10 @@ export async function connect(login: Login): Promise<{ call: Call; uid: number }
 /** Read by the server's own connection: the app role can't select the key. */
 export async function apiKey(db: Db, orgId: string) {
   const [row] = await db.select({ url: s.odooConnections.url, apiKey: s.odooConnections.apiKey }).from(s.odooConnections).where(eq(s.odooConnections.orgId, orgId));
-  return row ? usable(() => openKey(row.apiKey, orgId, row.url)) : null;
+  return row ? openSaved(row, orgId) : null;
 }
+
+export const openSaved = (row: { url: string; apiKey: string }, orgId: string) => usable(() => openKey(row.apiKey, orgId, row.url));
 
 /** A missing or changed ODOO_KEY_SECRET reaches the screen as a message for whoever runs the server. */
 function usable<T>(fn: () => T) {
@@ -106,6 +108,8 @@ export async function saveOdoo(session: Session, input: OdooInput, db: Db = appD
   await connect({ ...next, apiKey: key });
   await asWriter(session, db, async (tx, _t, access) => {
     requireOwner(access);
+    // Read again under a lock: another owner, or a run bringing in leave, may have been here since.
+    const [old] = await tx.select(fields).from(s.odooConnections).where(eq(s.odooConnections.orgId, access.org.id)).for("update");
     const changes = [
       old?.url !== next.url && `address ${next.url}`,
       old?.database !== next.database && `database ${next.database}`,
@@ -116,7 +120,7 @@ export async function saveOdoo(session: Session, input: OdooInput, db: Db = appD
     await tx.insert(s.odooConnections).values({ orgId: access.org.id, ...next, apiKey: sealed })
       .onConflictDoUpdate({ target: s.odooConnections.orgId, set: { url: next.url, database: next.database, login: next.login, apiKey: sealed } });
     // Another Odoo numbers its leave afresh. What's here stays, and the next sync takes it up again by its dates.
-    if (old && (old.url !== next.url || old.database !== next.database)) await tx.update(s.leave).set({ odooId: null }).where(eq(s.leave.orgId, access.org.id));
+    if (old && (old.url !== next.url || old.database !== next.database)) await tx.update(s.leave).set({ odooId: null, odooUnsure: false }).where(eq(s.leave.orgId, access.org.id));
     await audit(tx, access, "org.odoo_changed", `org:${access.org.id}`, changes.join("; "));
   });
 }

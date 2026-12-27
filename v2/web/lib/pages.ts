@@ -15,6 +15,7 @@ export function pages(me: Pick<Me, "can" | "sees" | "leads"> & { support?: boole
     "/reports": people,
     "/intelligence": people,
     "/clients": true,
-    "/settings": people,
+    // Without anyone's days to see, it shows only their own Claude.
+    "/settings": people || me.can.add,
   }).flatMap(([href, open]) => (open ? [href] : []));
 }
