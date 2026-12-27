@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getOverview, getStarted } from "@/lib/data";
-import { coreHours, hoursText, hrs, workingDays } from "@/lib/format";
+import { hoursText, hrs } from "@/lib/format";
 import { period } from "@/lib/period";
 import { openPage, requireSession, today } from "@/lib/session";
 import { AutoRefresh } from "../../ui/AutoRefresh";
@@ -80,13 +80,6 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
             <div className="stats stats-desktop">
               <Stat href="/people" label="Total hours" value={hoursText(o.totalSeconds)} unit="h" note={`${o.tracked} ${o.tracked === 1 ? "person" : "people"} tracked · ${hrs(o.totalSeconds / Math.max(1, o.tracked))} each`} />
               <Stat label="Billable" value={Math.round(billShare * 100)} unit="%" share={billShare} note={`${hoursText(o.billableSeconds)} of ${hrs(o.totalSeconds)} recorded`} />
-              <Stat
-                label="Core hours"
-                value={o.coverage === null ? "—" : Math.round(o.coverage * 100)}
-                unit={o.coverage === null ? undefined : "%"}
-                share={o.coverage ?? 0}
-                note={`${coreHours(me.org.coreStart, me.org.coreEnd)}, ${workingDays(me.org.workingDays)}`}
-              />
               <Stat label="Active now" value={o.activeCount} unit={`of ${o.people}`} note={<><span className="dot-now" />In the last 20 minutes</>} />
             </div>
             <div className="stats stats-phone">

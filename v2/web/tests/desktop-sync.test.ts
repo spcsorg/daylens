@@ -240,47 +240,25 @@ it("updates both stored days when billing changes, even with an unchanged retry 
   expect(await totals()).toEqual([{ seconds: 60, billable_seconds: 60 }, { seconds: 120, billable_seconds: 120 }]);
 });
 
-it("names the unsent week due within a day or already late, once it has work in it, until it's sent", async () => {
-  const due = Date.parse("2027-01-08T16:00:00Z"); // Friday 6:00 PM in the sample firm's time zone.
-  const read = async (now: number) => {
-    vi.mocked(Date.now).mockReturnValue(now);
+it("names last week until it's sent, whether or not anything was recorded in it", async () => {
+  const read = async (now: string) => {
+    vi.mocked(Date.now).mockReturnValue(Date.parse(now));
     return (await (await GET(new Request(url, { headers: accountHeaders() }))).json()).timesheet;
   };
-  expect(await read(due - 3600_000)).toBeNull();
-  const monday = Date.parse("2027-01-04T07:00:00Z");
-  vi.mocked(Date.now).mockReturnValue(monday + 3600_000);
-  await send(batch(randomUUID(), { ...block(), id: "week-reminder", startMs: monday, endMs: monday + 30 * minute }));
-  expect(await read(due - 25 * 3600_000)).toBeNull();
-  expect(await read(due - 3600_000)).toEqual({ weekStart: "2027-01-04", dueMs: due });
-  expect(await read(due + 2 * 86_400_000)).toEqual({ weekStart: "2027-01-04", dueMs: due });
-  await env.pool.query("insert into timesheets (org_id, member_id, week_start, status, submitted_at) values ($1, $2, '2027-01-04', 'submitted', now())", [org().id, memberId]);
-  expect(await read(due + 2 * 86_400_000)).toBeNull();
-});
-
-it("prefers this week once its reminder is due, and keeps a week due the week after for a week past its deadline", async () => {
-  const day = 86_400_000;
-  const owed = async (now: number) => {
-    vi.mocked(Date.now).mockReturnValue(now);
-    return (await (await GET(new Request(url, { headers: accountHeaders() }))).json()).timesheet;
+  const status = async (value: string) => {
+    await env.pool.query("delete from timesheets where member_id = $1 and week_start = '2027-01-04'", [memberId]);
+    await env.pool.query(`insert into timesheets (org_id, member_id, week_start, status, submitted_at, approved_by, approved_at, review_note) values ($1, $2, '2027-01-04', $3, now(), $4, $5, $6)`,
+      [org().id, memberId, value, value === "approved" ? memberId : null, value === "approved" ? new Date() : null, value === "rejected" ? "Check Monday." : null]);
   };
-  for (const monday of [Date.parse("2027-03-01T07:00:00Z"), Date.parse("2027-03-08T07:00:00Z")]) {
-    vi.mocked(Date.now).mockReturnValue(monday + 3600_000);
-    await send(batch(randomUUID(), { ...block(), id: "owed-" + monday, startMs: monday, endMs: monday + 30 * minute }));
+  const last = { weekStart: "2027-01-04", dueMs: Date.parse("2027-01-08T16:00:00Z") };
+  expect(await read("2027-01-10T21:59:00Z")).toMatchObject({ weekStart: "2026-12-28" });
+  expect(await read("2027-01-10T22:00:00Z")).toEqual(last); // Monday, midnight in Kigali.
+  expect(await read("2027-01-17T21:59:00Z")).toEqual(last);
+  for (const [value, answer] of [["draft", last], ["submitted", null], ["rejected", last], ["approved", null]] as const) {
+    await status(value);
+    expect(await read("2027-01-12T08:00:00Z")).toEqual(answer);
   }
-  const first = Date.parse("2027-03-05T16:00:00Z");
-  const second = Date.parse("2027-03-12T16:00:00Z");
-  expect(await owed(second - 2 * day)).toEqual({ weekStart: "2027-03-01", dueMs: first });
-  expect(await owed(second - 3600_000)).toEqual({ weekStart: "2027-03-08", dueMs: second });
-  expect(await owed(second + 3600_000)).toEqual({ weekStart: "2027-03-08", dueMs: second });
-
-  await env.pool.query(`update orgs set policy = policy || '{"deadlineDay": 14}' where id = $1`, [org().id]);
-  try {
-    const sunday = Date.parse("2027-03-14T16:00:00Z");
-    expect(await owed(sunday + 2 * day)).toEqual({ weekStart: "2027-03-01", dueMs: sunday });
-    expect(await owed(sunday + 8 * day)).toEqual({ weekStart: "2027-03-08", dueMs: sunday + 7 * day });
-  } finally {
-    await env.pool.query(`update orgs set policy = policy || '{"deadlineDay": 5}' where id = $1`, [org().id]);
-  }
+  expect(await read("2027-01-18T08:00:00Z")).toMatchObject({ weekStart: "2027-01-11" });
 });
 
 it("stops a member's sync as soon as they're deactivated, on reads and uploads", async () => {

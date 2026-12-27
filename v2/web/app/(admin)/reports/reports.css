@@ -21,7 +21,7 @@
 #report-filters div, .report-answer b { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 #report-filters a, .report-messages a, .clear-report { color: var(--blue); }
 .clear-report { display: inline-flex; align-items: center; gap: 4px; margin-bottom: 12px; }
-.report-metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--ent-shadow-card); }
+.report-metrics { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--ent-shadow-card); }
 .report-metrics .metric { padding: 20px 24px; min-width: 0; }
 .report-metrics .metric + .metric { border-left: 1px solid var(--line); }
 .report-card { min-width: 0; }
@@ -111,7 +111,8 @@
   .report-grid { grid-template-columns: minmax(0, 1fr); gap: 32px; }
 }
 @container (max-width: 790px) {
-  .report-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .report-metrics { grid-auto-flow: row; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .report-metrics .metric:last-child:nth-child(odd) { grid-column: 1 / -1; }
   .report-metrics .metric:nth-child(3) { border-left: 0; }
   .report-metrics .metric:nth-child(n+3) { border-top: 1px solid var(--line); }
 }

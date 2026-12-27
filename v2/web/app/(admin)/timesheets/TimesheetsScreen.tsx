@@ -63,7 +63,6 @@ export function TimesheetsScreen({ queue, review, problem, tab, week, timeZone, 
   const selected = selectable.filter((s) => picked.get(s.id) === s.version);
   const all = selectable.length > 0 && selected.length === selectable.length;
   const earlier = queue.waitingElsewhere[0];
-  const dueDay = localDate(queue.due, timeZone);
   const elsewhere = queue.waitingElsewhere.reduce((a, w) => a + w.count, 0);
   const close = () => router.replace(link({}), { scroll: false });
   const bulk = () =>
@@ -78,7 +77,7 @@ export function TimesheetsScreen({ queue, review, problem, tab, week, timeZone, 
 
   return (
     <div className="approvals">
-      <Header title="Approvals" sub={`Week of ${dayOfMonth(week.from)} ${monthName(week.from)} · due ${weekdayName(dueDay)} ${dayOfMonth(dueDay)} ${monthName(dueDay)}, ${clock(queue.due, timeZone).replace(":00", "")}`}>
+      <Header title="Approvals" sub={`Week of ${dayOfMonth(week.from)} ${monthName(week.from)}`}>
         <Steps earlier={link({ date: week.earlier })} later={week.later && link({ date: week.later })} />
         {canExport && <ExportButtons table="timesheets" params={{ date: week.from, team: teamId, tab }} />}
       </Header>
@@ -113,7 +112,6 @@ export function TimesheetsScreen({ queue, review, problem, tab, week, timeZone, 
                   <small>
                     <span className="approval-hours">{sheet ? duration(r.hours) : "No timesheet"}</span>
                     {!waiting && <span>{r.status === "draft" ? "Draft" : statuses[r.status]}</span>}
-                    {r.late && <span className="approval-late">Late</span>}
                   </small>
                 </span>
                 {waiting && <span className="approval-dot" role="img" aria-label="To review" />}
