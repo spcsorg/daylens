@@ -100,7 +100,7 @@ const QUESTIONS_MAX = 200;
 const ASKS_A_DAY = 200;
 
 /**
- * Logs the last question an admin asked in Reports, with the answer worked out here from the same report and the
+ * Logs the last question an admin asked in Intelligence, with the answer worked out here from the same report and the
  * questions before it (FR-29), so the log never takes an answer from the browser. Owners read it in the audit log.
  */
 export async function logReportAsk(session: Session, args: PageArgs, questions: string[], db: Db = appDb(), now = Date.now()) {

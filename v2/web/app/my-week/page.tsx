@@ -26,23 +26,23 @@ export default async function MyWeekPage({ searchParams }: { searchParams: Promi
   }
   const now = await today(week.timeZone);
   const weekStart = week.weekStart;
+  const editor = (
+    <WeekEditor key={session.memberId + week.weekStart} week={week} current={mondayOf(now)} summary={
+      <Summary load={async () => summaryRequest(await getMySummary(session, weekStart))} />
+    } />
+  );
+  if (week.role === "owner" || week.role === "admin") return <div className="my-week">{editor}</div>;
   return (
-    <div className="my-week">
+    <div className="my-week week-alone">
       <header className="week-account">
         <span className="rail-logo" aria-hidden="true" />
         <b className="grow">Daylens</b>
         <span className="avatar">{initials(week.name)}</span>
         <span className="week-name" title={week.orgName}>{week.name}</span>
-        {week.role !== "employee" && (
-          <Link className="btn quiet small" href={week.role === "approver" ? "/timesheets" : "/overview"}>
-            {week.role === "approver" ? "Approvals" : "Dashboard"}
-          </Link>
-        )}
+        {week.role === "approver" && <Link className="btn quiet small" href="/timesheets">Approvals</Link>}
         <Exit className="btn quiet small" />
       </header>
-      <WeekEditor key={session.memberId + week.weekStart} week={week} current={mondayOf(now)} summary={
-        <Summary load={async () => summaryRequest(await getMySummary(session, weekStart))} />
-      } />
+      <main>{editor}</main>
     </div>
   );
 }

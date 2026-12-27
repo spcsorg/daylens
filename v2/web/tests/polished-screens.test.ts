@@ -1,8 +1,9 @@
 import { createElement, type FunctionComponent } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { AttendanceScreen } from "@/app/(admin)/attendance/AttendanceScreen";
 import { DirectoryScreen } from "@/app/(admin)/directory/DirectoryScreen";
+import { IntelligenceScreen } from "@/app/(admin)/intelligence/IntelligenceScreen";
 import { ReportsScreen } from "@/app/(admin)/reports/ReportsScreen";
 import { AuditTab } from "@/app/(admin)/settings/AuditTab";
 import { MembersTab, OdooTab, PolicyTab } from "@/app/(admin)/settings/SettingsScreen";
@@ -96,7 +97,7 @@ it("tints a client the same in a team's directory as everywhere else in the firm
 it("labels the report stats against last week and calls time without a client No client", () => {
   const totals = { seconds: 36000, billableSeconds: 18000, approved: 1, unattributedSeconds: 3600 };
   const html = render(ReportsScreen, {
-    now: "2026-12-23", initialAsk: false,
+    now: "2026-12-23",
     data: {
       orgName: "Kivu Advisory", weekStart: "2026-12-21", previousWeekStart: "2026-12-14", previousThrough: "2026-12-16",
       current: totals, previous: { ...totals, seconds: 7200 }, teams: [], clientOptions: [], people: [],
@@ -140,6 +141,28 @@ it("leads Odoo with one line on what it does and lists members with a status dot
   expect(html).toContain('aria-label="Edit Alice Uwase"');
 });
 
+const reported = {
+  orgName: "Kivu Advisory", weekStart: "2026-12-14", previousWeekStart: "2026-12-07", previousThrough: "2026-12-13",
+  current: { seconds: 36000, billableSeconds: 18000, approved: 0, unattributedSeconds: 0 }, previous: { seconds: 0, billableSeconds: 0, approved: 0, unattributedSeconds: 0 },
+  teams: [{ id: "a", name: "Audit" }], clientOptions: [], people: [], clients: [],
+  attribution: { autoSeconds: 0, correctedSeconds: 0, unattributedSeconds: 0, inferredSeconds: 0, people: [] },
+};
+
+it("opens Intelligence from Reports with one labelled icon that carries the week and filters", () => {
+  const html = render(ReportsScreen, { now: "2026-12-23", data: reported, team: "a", client: "c1" });
+  expect(html).toMatch(/<a class="icon-btn outline" aria-label="Ask Intelligence"[^>]*href="\/intelligence\?date=2026-12-14&amp;team=a&amp;client=c1"/);
+  expect(html).not.toContain("Ask Daylens");
+});
+
+it("gives Intelligence its own page: the week and filters it answers from, and the first questions to ask", () => {
+  const html = render(IntelligenceScreen, { now: "2026-12-23", data: reported, team: "a" });
+  expect(html).toContain('<h1 class="title">Intelligence</h1>');
+  expect(html).toContain("14 – 20 December · Audit");
+  expect(html).toContain("Who recorded the most hours?");
+  expect(html).toContain('action="/intelligence"');
+  expect(html).not.toContain("Ask Daylens");
+});
+
 it("says nothing changed when the audit month is empty", () => {
   expect(render(AuditTab, { view: { rows: [], total: 0 }, month: "December" })).toBe('<p class="empty">Nothing changed in December.</p>');
 });
@@ -164,4 +187,35 @@ it("shows the firm's working days and any day with time, one quiet button for th
   expect(html).toContain(">Add another day</button>");
   expect(html.indexOf("</form>")).toBeLessThan(html.indexOf("summary-under-test"));
   expect(html).not.toContain("Enter hours in quarter-hour steps");
+});
+
+describe("My week with nothing in it", () => {
+  const project = { id: "p1", name: "Year-end audit", code: "LKB-24", clientId: "c1", clientName: "Lakeside Breweries", billable: true, dates: ["2026-12-21", "2026-12-22"] };
+  const line = { date: "2026-12-21", projectId: "p1", hours: 2, description: "Stock count" };
+  const week = (changes: object) => render(WeekEditor, {
+    current: "2026-12-21", summary: createElement("p", { className: "digest" }, "You haven’t recorded any work this week yet."),
+    week: {
+      name: "Alice Uwase", orgName: "Kivu Advisory", role: "owner", timeZone: "Africa/Kigali", weekStart: "2026-12-21",
+      due: Date.parse("2026-12-25T15:00:00Z"), late: false, id: null, version: 0, status: "draft", reviewNote: null, projects: [], workingDays: [1, 2, 3, 4, 5],
+      tracked: ["21", "22", "23", "24", "25", "26", "27"].map((d) => ({ date: `2026-12-${d}`, seconds: 0, unassignedSeconds: 0 })), lines: [], ...changes,
+    },
+  });
+
+  it("says so once and offers nothing to submit, save or fill in when no project is assigned", () => {
+    const html = week({});
+    expect(html.match(/haven’t recorded any work/g)).toHaveLength(1);
+    for (const words of ["Nothing yet", "0.00 h", "Submit week", "Save draft", "Add another day", "Due "]) expect(html).not.toContain(words);
+    expect(html).toContain("No projects are assigned to you this week.");
+  });
+
+  it("offers Add entry on the days a project covers, and Submit week only once there is an entry", () => {
+    const empty = week({ projects: [project] });
+    expect(empty.match(/Add entry/g)).toHaveLength(2);
+    expect(empty).not.toContain("Nothing yet");
+    expect(empty).not.toContain("Submit week");
+    const filled = week({ projects: [project], lines: [line] });
+    expect(filled).toContain("Submit week");
+    expect(filled).toContain("2.00 h entered");
+    expect(filled).toContain("Due Friday 25 December");
+  });
 });

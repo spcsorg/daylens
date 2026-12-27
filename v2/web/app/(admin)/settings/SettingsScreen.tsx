@@ -133,7 +133,7 @@ export function PolicyTab({ data }: { data: Settings }) {
       <div>
         <h2 className="settings-heading">Keeping data</h2>
         <div className="settings-card">
-          <Row label="Activity" detail="Work blocks, daily totals, unsent timesheets and questions asked in Reports." error={fields.activityMonths}>
+          <Row label="Activity" detail="Work blocks, daily totals, unsent timesheets and questions asked in Intelligence." error={fields.activityMonths}>
             <span className="toolbar">
               <input className="field small" style={{ width: 80 }} type="number" required min={1} max={120} step={1} value={months} disabled={off} aria-label="Months to keep activity" onChange={(e) => setMonths(e.target.value)} />
               <span className="faint">months</span>

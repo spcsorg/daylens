@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import type { getDirectory } from "@/lib/data";
 import type { DirectoryEdit } from "@/lib/data/directory";
@@ -60,15 +59,12 @@ export function DirectoryScreen({ data, sample, inviting = false }: { data: Dire
 
   return (
     <div className="directory" data-picked={!!selected && !!person}>
-      <Header title="People & clients" sub={`${plural(people.length, "person", "people")} · ${plural(clients.length, "client", "clients")}`}>
+      <Header title="People" sub={`${plural(people.length, "person", "people")} · ${plural(clients.length, "client", "clients")}`}>
         <div className="segmented" role="group" aria-label="View by">
-          <button type="button" ref={!byClient ? activeView : null} aria-pressed={!byClient} onClick={() => setByClient(false)}>People</button>
-          <button type="button" ref={byClient ? activeView : null} aria-pressed={byClient} onClick={() => setByClient(true)}>Clients</button>
+          <button type="button" ref={!byClient ? activeView : null} aria-pressed={!byClient} onClick={() => setByClient(false)}>By person</button>
+          <button type="button" ref={byClient ? activeView : null} aria-pressed={byClient} onClick={() => setByClient(true)}>By client</button>
         </div>
-        <Link href="/reports?ask=1" className="btn quiet small">Ask Daylens</Link>
-        {canManage && (byClient
-          ? <Link href="/clients" className="btn secondary small">Manage clients</Link>
-          : <button type="button" className="btn primary small" onClick={() => setForm("invite")}><Icon name="plus" />Invite people</button>)}
+        {canManage && <button type="button" className="btn primary small" onClick={() => setForm("invite")}><Icon name="plus" />Invite people</button>}
       </Header>
       <section className="directory-list">
         <div className="scroll">

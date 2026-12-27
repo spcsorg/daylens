@@ -13,15 +13,24 @@ export const requireSession = cache(async () => {
   return session;
 });
 
+const loadRole = cache(async () => getMyRole(await requireSession()));
+
+/** The owner or admin behind the dashboard's sidebar; null for approvers and employees, who don't have it. */
+export const loadAdmin = cache(async () => {
+  const role = await loadRole();
+  return role === "owner" || role === "admin" ? getMe(await requireSession()) : null;
+});
+
 export const loadViewer = cache(async () => {
   const session = await requireSession();
-  const role = await getMyRole(session);
+  const role = await loadRole();
   if (role === "employee") redirect("/my-week");
   if (role === "approver") {
     const reviewer = await getReviewer(session);
     if (reviewer) return { admin: null, reviewer };
   }
-  if (role === "owner" || role === "admin") return { admin: await getMe(session), reviewer: null };
+  const admin = await loadAdmin();
+  if (admin) return { admin, reviewer: null };
   throw new AccessError("You don’t have access to this organisation.");
 });
 

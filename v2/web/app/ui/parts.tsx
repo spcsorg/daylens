@@ -55,6 +55,15 @@ export function Steps({ earlier, later, label }: { earlier: string; later: strin
   );
 }
 
+/** Opens Intelligence on the week and filters the page shows. */
+export function AskButton({ params }: { params: URLSearchParams }) {
+  return (
+    <Link className="icon-btn outline" href={params.size ? `/intelligence?${params}` : "/intelligence"} aria-label="Ask Intelligence" title="Ask Intelligence">
+      <Icon name="ask" />
+    </Link>
+  );
+}
+
 export function Share({ value, color = "var(--ent-action)" }: { value: number; color?: string }) {
   return (
     <div className="share">
