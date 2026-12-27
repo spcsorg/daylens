@@ -1,0 +1,110 @@
+name: Switching between personal and Enterprise on a Mac
+on:
+  push:
+    branches: [enterprise-mac-check]
+permissions: {}
+concurrency:
+  group: enterprise-mac-check
+  cancel-in-progress: true
+jobs:
+  check:
+    runs-on: macos-26
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: v2/package-lock.json
+      - name: Build both apps as a release is built, signed for this Mac only
+        working-directory: v2
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build:sqlite
+          # Only for this check: the app that is opened can be driven, and trusts the invented sign-in service's certificate.
+          sed -i '' "s#execFile('/usr/bin/open', \[to\],#execFile('/usr/bin/open', [to, '--args', '--remote-debugging-port=' + (to.includes('Enterprise') ? 9334 : 9333), '--remote-allow-origins=*'],#" app/main/main.ts
+          grep -q "remote-debugging-port" app/main/main.ts
+          sed -i '' 's/enableNodeOptionsEnvironmentVariable: false/enableNodeOptionsEnvironmentVariable: true/' app/package/build.ts
+          npm run app:package -- --dir
+          mv build/release/mac-universal/Daylens.app /Applications/
+          export VITE_DAYLENS_ENTERPRISE=1 DAYLENS_WEB_URL=http://127.0.0.1:43210
+          export NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY="pk_test_$(node -e 'process.stdout.write(Buffer.from("clerk.daylens.test$").toString("base64url"))')"
+          npm run app:package -- --dir
+          mv "build/enterprise/mac-universal/Daylens Enterprise.app" /Applications/
+          ls /Applications | grep Daylens
+      - name: Switch between them
+        run: |
+          export OUT="$RUNNER_TEMP/out"; mkdir -p "$OUT"
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=clerk.daylens.test' -addext 'subjectAltName=DNS:clerk.daylens.test' -keyout "$RUNNER_TEMP/key.pem" -out "$RUNNER_TEMP/cert.pem" 2>/dev/null
+          echo '127.0.0.1 clerk.daylens.test' | sudo tee -a /etc/hosts >/dev/null
+          sudo "$(command -v node)" .github/fake-work-server.mjs "$RUNNER_TEMP" > "$OUT/server.txt" 2>&1 &
+          launchctl setenv NODE_EXTRA_CA_CERTS "$RUNNER_TEMP/cert.pem"
+          sleep 2
+          node .github/switch.mjs
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: switch
+          path: ${{ runner.temp }}/out
+          retention-days: 3
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      MSYS2_ARG_CONV_EXCL: '*'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: v2/package-lock.json
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          dotnet-version: 10.0.x
+      - name: Build both apps as a release is built, unsigned
+        working-directory: v2
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build:sqlite
+          sed -i "s#spawn(to, {#spawn(to, ['--remote-debugging-port=' + (to.includes('Enterprise') ? 9334 : 9333), '--remote-allow-origins=*'], {#" app/main/main.ts
+          grep -q "remote-debugging-port" app/main/main.ts
+          sed -i 's/enableNodeOptionsEnvironmentVariable: false/enableNodeOptionsEnvironmentVariable: true/' app/package/build.ts
+          mkdir -p ../apps
+          npm run app:package -- --dir
+          mv build/release/win-unpacked ../apps/Daylens
+          export VITE_DAYLENS_ENTERPRISE=1 DAYLENS_WEB_URL=http://127.0.0.1:43210
+          export NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY="pk_test_$(node -e 'process.stdout.write(Buffer.from("clerk.daylens.test$").toString("base64url"))')"
+          npm run app:package -- --dir
+          mv build/enterprise/win-unpacked "../apps/Daylens Enterprise"
+          ls ../apps/*
+      - name: Switch between them
+        run: |
+          export OUT="$RUNNER_TEMP/out" APPS="$GITHUB_WORKSPACE/apps"; mkdir -p "$OUT"
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=clerk.daylens.test' -addext 'subjectAltName=DNS:clerk.daylens.test' -keyout "$RUNNER_TEMP/key.pem" -out "$RUNNER_TEMP/cert.pem" 2>/dev/null || openssl version
+          echo '127.0.0.1 clerk.daylens.test' >> /c/Windows/System32/drivers/etc/hosts
+          node .github/fake-work-server.mjs "$RUNNER_TEMP" > "$OUT/server.txt" 2>&1 &
+          export NODE_EXTRA_CA_CERTS="$RUNNER_TEMP/cert.pem"
+          sleep 2
+          node .github/switch.mjs
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: switch-windows
+          path: ${{ runner.temp }}/out
+          retention-days: 3
