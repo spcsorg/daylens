@@ -117,7 +117,11 @@ export default function PrivacyPage() {
               installed on your computer, on your own Anthropic API key, or not at all.
             </li>
             <li>
-              <strong>No log of what was sent to AI yet.</strong> Settings doesn&rsquo;t show it in the beta.
+              <strong>No commits, calendar events, screenshots or audio yet.</strong> The beta records none of them.
+            </li>
+            <li>
+              <strong>The browser extension isn&rsquo;t in the stores yet.</strong> Without it, pages come from your
+              browsers&rsquo; history.
             </li>
             <li>
               <strong>The record isn&rsquo;t encrypted by Daylens.</strong> It&rsquo;s a database in your user
@@ -190,7 +194,7 @@ export default function PrivacyPage() {
             If AI is on, Daylens sends the record of an hour (titles, addresses, app names and times, plus screen text
             and transcripts if you turned them on) to write that hour, with a little context from the hours around it:
             the previous hour&rsquo;s title and summary, the threads still open from earlier hours, and any corrections
-            you made to nearby hours. To answer a question you ask, it sends the relevant hours. Screenshots and audio
+            you made to nearby hours. To answer a question you ask, it sends the question, the chat so far and the relevant hours. Screenshots and audio
             themselves never leave your computer. Nothing else is sent. Where it goes depends on your choice:
           </p>
           <ul>
@@ -227,8 +231,8 @@ export default function PrivacyPage() {
           <p>
             Daylens can tell us when part of it fails, and count a few moments: installed, setup finished, first day
             recorded, first chat answered, updated, and each day it is used. We use this to fix problems and see whether
-            Daylens is useful. You see the switch in setup before anything is sent, and you can turn it off at any time in
-            Settings › Recording &amp; privacy.
+            Daylens is useful. The switch starts on, and nothing is sent until you&rsquo;ve seen it in setup and gone on. You can turn it off
+            at any time in Settings › Recording &amp; privacy.
           </p>
           <p>
             Each report is a fixed name with the time, the app version and your operating system. A failure adds a reason
@@ -306,7 +310,7 @@ export default function PrivacyPage() {
 
           <h2 id="extension">The browser extension</h2>
           <p>
-            The Daylens browser extension is optional and is available for Chrome, Edge and Firefox. It lets Daylens
+            The Daylens browser extension is optional, and is for Chrome, Edge and Firefox. It isn&rsquo;t in their stores yet. It lets Daylens
             know exactly which page you were on, so your hours and search show the right pages.
           </p>
           <h3>What it collects</h3>
