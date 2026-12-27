@@ -343,6 +343,8 @@ it("adds only what the person picks, with codes, projects and teams, all or noth
     { name: "Marsh & Co", code: "MAR2", project: "Client work", project_code: "MAR2-1", team: "Tax" },
     { name: "Sorrel Insurance", code: "SOR", project: null, project_code: null, team: null },
   ]);
+  expect(await q("select c.name, t.name as team from client_teams x join clients c on c.id = x.client_id join teams t on t.id = x.team_id where c.name in ('Marlow Bakery', 'Marsh & Co', 'Sorrel Insurance') order by c.name"))
+    .toEqual([{ name: "Marlow Bakery", team: "Audit" }, { name: "Marsh & Co", team: "Tax" }]);
   expect((await audited("client.created")).map((r) => [r.actor_id, r.detail])).toEqual(Array(3).fill([paul.memberId, "From Claude’s list"]));
 
   const [left] = await getWaiting(paul, env.db);
