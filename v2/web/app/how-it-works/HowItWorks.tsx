@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useState, type ReactNode } from "react";
 import { Sky } from "../../../app/renderer/src/screens/onboarding/Sky";
-import { initials, weekdayName } from "@/lib/format";
+import { hrs, initials, weekdayName } from "@/lib/format";
 import { useWideStage } from "../sign-in/SignInStage";
 import { STEPS, type Step } from "../setup/steps";
 import { Icon, type IconName } from "../ui/Icon";
@@ -36,12 +36,12 @@ const count = (n: number) => `${n} ${n === 1 ? "person" : "people"}`;
 
 /** Examples, so the slides look the same whether or not the firm has any hours yet. */
 const DAY = [
-  { at: "8:30", icon: "doc", what: "Document", client: "Marlow Bakery", time: "1h 30m", tone: 1 },
-  { at: "10:00", icon: "people", what: "Meeting", client: "Sorrel Insurance", time: "1h", tone: 2 },
-  { at: "11:15", icon: "doc", what: "Document", client: "Hollin Estates", time: "45m", tone: 3 },
+  { at: "8:30", icon: "doc", what: "Document", client: "Marlow Bakery", seconds: 5400, tone: 1 },
+  { at: "10:00", icon: "people", what: "Meeting", client: "Sorrel Insurance", seconds: 3600, tone: 2 },
+  { at: "11:15", icon: "doc", what: "Document", client: "Hollin Estates", seconds: 2700, tone: 3 },
 ] as const;
-const WEEK = [["Marlow Bakery", 16, 1], ["Hollin Estates", 12.5, 3], ["Sorrel Insurance", 9, 2]] as const;
-const ANSWER = [["Clara Nshuti", 14.5], ["Eric Habimana", 9], ["Grace Uwera", 4.25]] as const;
+const WEEK = [["Marlow Bakery", 57_600, 1], ["Hollin Estates", 45_000, 3], ["Sorrel Insurance", 32_400, 2]] as const;
+const ANSWER = [["Clara Nshuti", 52_200], ["Eric Habimana", 32_400], ["Grace Uwera", 15_300]] as const;
 const bar = (share: number, tone: number) => <span className="how-bar"><i data-tone={tone} style={{ width: `${share * 100}%` }} /></span>;
 
 export function slides({ you, firm, whole, teams, people, approves, settingUp }: HowItWorksProps): Slide[] {
@@ -60,11 +60,11 @@ export function slides({ you, firm, whole, teams, people, approves, settingUp }:
       line: "Daylens writes everyone’s day as they work, tidies it up, and puts the time on the right client.",
       card: (
         <div className="how-card how-day">
-          <header><b>Eric’s Tuesday</b><span>3h 15m</span></header>
+          <header><b>Eric’s Tuesday</b><span>{hrs(11_700)}</span></header>
           {DAY.map((x) => (
             <div key={x.at} data-tone={x.tone}>
               <time>{x.at}</time>
-              <section><b><Icon name={x.icon} />{x.what}</b><span>{x.time}</span><p>{x.client}</p></section>
+              <section><b><Icon name={x.icon} />{x.what}</b><span>{hrs(x.seconds)}</span><p>{x.client}</p></section>
             </div>
           ))}
         </div>
@@ -95,8 +95,8 @@ export function slides({ you, firm, whole, teams, people, approves, settingUp }:
       line: `People check their week and send it on ${weekdayName(`2026-06-0${((firm.dueDay - 1) % 7) + 1}`)}. You approve it, or send it back.`,
       card: (
         <div className="how-card how-week">
-          <header><span className="avatar">HK</span><div><b>Henri Kagabo</b><p>Last week</p></div><b>37.50 h</b></header>
-          {WEEK.map(([client, hours, tone]) => <section key={client}><span>{client}</span><span>{hours.toFixed(2)} h</span>{bar(hours / 37.5, tone)}</section>)}
+          <header><span className="avatar">HK</span><div><b>Henri Kagabo</b><p>Last week</p></div><b>{hrs(135_000)}</b></header>
+          {WEEK.map(([client, seconds, tone]) => <section key={client}><span>{client}</span><span>{hrs(seconds)}</span>{bar(seconds / 135_000, tone)}</section>)}
           <footer><span className="btn small secondary">Send back</span><span className="btn small primary">Approve week</span></footer>
         </div>
       ),
@@ -108,7 +108,7 @@ export function slides({ you, firm, whole, teams, people, approves, settingUp }:
         <div className="how-ask">
           <p>Who worked on Tamsin Foods?</p>
           <div className="how-card how-week">
-            {ANSWER.map(([name, hours]) => <section key={name}><span>{name}</span><span>{hours.toFixed(2)} h</span>{bar(hours / 14.5, 3)}</section>)}
+            {ANSWER.map(([name, seconds]) => <section key={name}><span>{name}</span><span>{hrs(seconds)}</span>{bar(seconds / 52_200, 3)}</section>)}
           </div>
         </div>
       ),
