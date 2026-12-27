@@ -91,7 +91,7 @@ describe("what comes in", () => {
     odoo.leave = [];
     expect(await run()).toMatchObject({ removed: 2 });
     expect(await stored()).toEqual([]);
-    expect((await log("org.leave_synced")).map((r) => r.detail)).toEqual(["3 added, 0 changed, 0 removed", "0 added, 0 changed, 0 removed", "0 added, 2 changed, 1 removed", "0 added, 0 changed, 2 removed"]);
+    expect((await log("org.leave_synced")).map((r) => r.detail)).toEqual(["3 added, 0 changed, 0 removed", "0 added, 2 changed, 1 removed", "0 added, 0 changed, 2 removed"]);
   });
 
   it("leaves older leave alone, and keeps leave Odoo moved into the past", async () => {

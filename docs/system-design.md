@@ -365,7 +365,7 @@ Daylens Enterprise adds an admin web app for firms. It lives in `v2/web`, beside
 - Daylens keeps whole days, so half days and hours are left out. The owner sees who and when, and how many people with leave in Odoo have no one in Daylens under their work email.
 - The Odoo user must be a Time Off officer. Odoo gives anyone else only their own leave without saying so, which would look like everyone else's was cancelled, so a run checks that first and changes nothing if it isn't so.
 - Leave from Odoo is changed in Odoo, not in Daylens; the policies in `drizzle/0029_odoo_leave_policies.sql` refuse it too. Where it overlaps leave typed into Daylens, Odoo's wins, with a `leave.removed` row; leave typed for the same days becomes Odoo's. Moving the firm to another Odoo address or database keeps the leave, and the next run takes it up again by its dates.
-- Each run adds an `org.leave_synced` row with counts. A run that fails changes no leave, and the owner reads why under Settings › Odoo. One firm failing doesn't stop the next, and the command then ends with an error so the schedule shows it.
+- A run that changes something adds an `org.leave_synced` row with counts. A run that fails changes no leave, and the owner reads why under Settings › Odoo. One firm failing doesn't stop the next, and the command then ends with an error so the schedule shows it.
 - The type of leave shows only to owners and people with the leave switch, as for any leave.
 - The scheduled job needs `DATABASE_URL` and the dashboard's `ODOO_KEY_SECRET`. The daily clean-up's image (`v2/web/jobs.Dockerfile`) runs it with `node_modules/.bin/tsx scripts/sync-leave.ts` as its command.
 

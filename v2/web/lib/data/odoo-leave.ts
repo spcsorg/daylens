@@ -110,7 +110,7 @@ async function bringIn(db: Db, orgId: string, actorId: string | null, now: numbe
         result.changed++;
       }
     }
-    await tx.insert(s.auditLog).values({ orgId, actorId, action: "org.leave_synced", target: `org:${orgId}`, detail: `${result.added} added, ${result.changed} changed, ${result.removed} removed` });
+    if (result.added + result.changed + result.removed) await tx.insert(s.auditLog).values({ orgId, actorId, action: "org.leave_synced", target: `org:${orgId}`, detail: `${result.added} added, ${result.changed} changed, ${result.removed} removed` });
     await tx.update(s.odooConnections).set({ leaveSyncedAt: new Date(now), leaveProblem: null, leaveSkipped: skipped }).where(eq(s.odooConnections.orgId, orgId));
     return result;
   });
