@@ -10,10 +10,11 @@ import SetupPage from "@/app/setup/page";
 import { Ready } from "@/app/setup/ready/Ready";
 import { defaultApprover } from "@/app/setup/people/PeopleList";
 import { PeopleStep } from "@/app/setup/people/PeopleStep";
-import { addClients, addPerson, addProject, createClient, finishStep, getMe, getSetup, saveFirm, setAccess, setClientBillable, setPersonRole, setPersonTeam, setWhoSees, setClientArchived, updateMember, ValidationError } from "@/lib/data";
+import { addClients, addPerson, addProject, createClient, finishStep, getMe, getMyWeek, getSetup, saveFirm, setAccess, setClientBillable, setPersonRole, setPersonTeam, setWhoSees, setClientArchived, updateMember, ValidationError } from "@/lib/data";
 import { markSetUp } from "@/lib/data/setup";
 import { AccessError } from "@/lib/data/access";
 import { appDb, asAdmin } from "@/lib/db/client";
+import { desktopSync } from "@/lib/desktop-sync";
 import { seededDatabase } from "./db";
 
 const signedIn = vi.hoisted(() => ({ memberId: "" }));
@@ -88,8 +89,7 @@ it("gives a client without a project one, and the firm's own work a place, once"
   expect(rows.map((r) => r.team_id).sort()).toEqual(after.teams.map((t) => t.id).sort());
 });
 
-it("puts teams on clients loaded without anyone, so staff can see them and send a week", async () => {
-  await env.pool.query("begin; delete from timesheet_lines; delete from assignments; delete from client_teams; commit");
+it("puts teams on clients loaded without anyone, so staff get them on their computer and in My week", async () => {
   const loaded = (name: string, code: string, extra = {}) => createClient(as(owner), { ...newClient, name, code, ...extra }, env.db);
   const [open, taxOnly, hidden] = [await loaded("Oakmere Hotels", "OAK"), await loaded("Birchway Motors", "BIR", { teamIds: [team("Tax")] }), await loaded("Sorrel Insurance", "SOR", { private: true })];
   await finishStep(as(owner), "clients", env.db);
@@ -97,6 +97,11 @@ it("puts teams on clients loaded without anyone, so staff can see them and send 
   expect(await teamsOn(open)).toEqual((await read()).teams.map((x) => x.id).sort());
   expect(await teamsOn(taxOnly)).toEqual([team("Tax")]);
   expect(await teamsOn(hidden)).toEqual([]);
+
+  const { rows: [adviser] } = await env.pool.query("select m.id, m.org_id from members m join team_members tm on tm.member_id = m.id where m.role = 'employee' and m.status = 'active' group by m.id having array_agg(tm.team_id) = array[$1::uuid] order by m.id limit 1", [team("Advisory")]);
+  const mine = (clients: string[]) => clients.filter((c) => [open, taxOnly, hidden].includes(c));
+  expect(mine((await getMyWeek({ memberId: adviser.id }, undefined, env.db)).projects.map((x) => x.clientId))).toEqual([open]);
+  expect(mine((await desktopSync({ orgId: adviser.org_id, memberId: adviser.id }) as { projects: { clientId: string }[] }).projects.map((x) => x.clientId))).toEqual([open]);
 
   const row = { name: "Birchway Motors", code: "BIR", billable: true, private: false, teamIds: [team("Audit")], projects: [] };
   await addClients(as(owner), [row], env.db);
@@ -279,4 +284,9 @@ it("thanks the owner with what the firm really has", async () => {
   const clients = data.clients.filter((c) => !c.own);
   expect(screen).toContain(`Thank you, ${data.you.split(" ")[0]}. ${data.firm} has ${clients.length} clients, ${clients.flatMap((c) => c.projects).length} projects and ${data.people.length + 1} people.`);
   for (const t of data.teams) expect(screen).toContain(t.name);
+
+  const [one, ...rest] = clients;
+  const loaded = [{ ...one, teamIds: [], private: false }, ...rest.map((c) => ({ ...c, teamIds: [], private: true }))];
+  const folders = text(Ready, { data: { ...data, clients: loaded } });
+  for (const t of data.teams) expect(folders).toContain(`${t.name} 1 client `);
 });
