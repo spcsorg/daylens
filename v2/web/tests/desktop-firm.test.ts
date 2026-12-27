@@ -2,13 +2,14 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { GET as getOne, POST as post } from "@/app/api/desktop/firm/[page]/route";
 import { GET as getFirm } from "@/app/api/desktop/firm/route";
-import { getCatalog, getDirectory, getPeople, getPerson, getTimesheetReview, getTimesheets, setAccess } from "@/lib/data";
+import { getCatalog, getDirectory, getPeople, getPerson, getSettings, getTimesheetReview, getTimesheets, setAccess, setFirmAi, updatePolicy, ValidationError } from "@/lib/data";
+import { AccessError } from "@/lib/data/access";
 import { getMyWeek } from "@/lib/data/my-week";
 import { getReports } from "@/lib/data/reports";
 import { approveTimesheets, rejectTimesheet, reopenTimesheet } from "@/lib/data/review";
 import { appDb } from "@/lib/db/client";
 import { loadWaiting } from "@/lib/db/store";
-import type { Role } from "@/lib/domain/model";
+import type { FirmAi, Role } from "@/lib/domain/model";
 import { authenticateDesktop } from "@/lib/work-email";
 import { NOW, seededDatabase } from "./db";
 
@@ -81,14 +82,38 @@ it("lists only the pages each person may open, with how many weeks wait for them
   signIn(approver);
   const named = new Set(env.tables.members.filter((m) => m.approverId === member(approver).id).map((m) => m.id));
   expect(await firm()).toEqual({
-    pages: ["my-week", "approvals"], waiting: submitted.filter((s) => named.has(s.memberId)).length, chat: false, me: null, timeZone: "Africa/Kigali",
+    pages: ["my-week", "approvals"], waiting: submitted.filter((s) => named.has(s.memberId)).length, chat: false, ai: null, me: null, timeZone: "Africa/Kigali",
   });
 
   vi.mocked(loadWaiting).mockRejectedValueOnce(new Error("no count"));
   expect(await firm()).toMatchObject({ pages: ["my-week", "approvals"], waiting: null });
 
   signIn(employee);
-  expect(await firm()).toEqual({ pages: ["my-week"], waiting: 0, chat: false, me: null, timeZone: null });
+  expect(await firm()).toEqual({ pages: ["my-week"], waiting: 0, chat: false, ai: null, me: null, timeZone: null });
+});
+
+it("tells everyone in the firm which AI its owner picked, and only the owner can pick", async () => {
+  const seen = async (name: string) => { signIn(name); return (await firm()).ai; };
+  const everyone = [owner, teamAdmin, approver, employee];
+  for (const name of [teamAdmin, approver, employee]) await expect(setFirmAi(as(name), "claude", env.db)).rejects.toThrow(AccessError);
+  await expect(setFirmAi(as(owner), "other" as FirmAi, env.db)).rejects.toThrow(ValidationError);
+  for (const name of everyone) expect(await seen(name)).toBe(null);
+
+  await setFirmAi(as(owner), "claude", env.db);
+  for (const name of everyone) expect(await seen(name)).toBe("claude");
+  // Saving the rest of the policy, even from a page opened before the choice, leaves it alone.
+  await updatePolicy(as(owner), env.tables.orgs[0]!.policy, env.db);
+  await updatePolicy(as(owner), { ...env.tables.orgs[0]!.policy, leaveTypes: ["Annual leave"] }, env.db);
+  expect(await seen(employee)).toBe("claude");
+  await updatePolicy(as(owner), env.tables.orgs[0]!.policy, env.db);
+
+  await setFirmAi(as(owner), "codex", env.db);
+  await setFirmAi(as(owner), "codex", env.db);
+  await setFirmAi(as(owner), null, env.db);
+  expect(await seen(employee)).toBe(null);
+  const { rows } = await env.pool.query("select detail from audit_log where action = 'org.ai_changed' order by at, id");
+  expect(rows.map((r) => r.detail).sort()).toEqual(["Claude to Codex", "Codex to none", "none to Claude"]);
+  expect((await getSettings(as(owner), env.db)).policy).toEqual(env.tables.orgs[0]!.policy);
 });
 
 it("gives each page the same data as the web page", async () => {

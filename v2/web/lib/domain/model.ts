@@ -11,6 +11,9 @@ export type TimesheetStatus = "draft" | "submitted" | "approved" | "rejected";
 /** Someone owes a week's timesheet while it's unsent and has work in it: a saved sheet or tracked time. Past its deadline it's late. */
 export const owesTimesheet = (status: TimesheetStatus | "missing", started: boolean) => started && status !== "submitted" && status !== "approved";
 
+/** The AI a firm's people ask in Chat, each signed in to their own account on their own computer. */
+export type FirmAi = "claude" | "codex";
+
 export type Org = {
   id: string;
   name: string;
@@ -18,7 +21,7 @@ export type Org = {
   domains: string[];
   entraTenantId?: string | null;
   /** Timesheets are due on deadlineDay, the week's Monday being 1 and the Sunday after 14, at deadlineTime minutes after local midnight. */
-  policy: { timeZone: string; coreStart: number; coreEnd: number; workingDays: number[]; leaveTypes: string[]; deadlineDay: number; deadlineTime: number };
+  policy: { timeZone: string; coreStart: number; coreEnd: number; workingDays: number[]; leaveTypes: string[]; deadlineDay: number; deadlineTime: number; ai?: FirmAi };
   retention: { activityMonths: number; timesheetYears: number };
 };
 

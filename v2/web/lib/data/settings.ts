@@ -1,7 +1,7 @@
 import { and, eq, sql } from "drizzle-orm";
-import { appDb, type Db, type Tx } from "../db/client";
+import { appDb, asAdmin, type Db, type Tx } from "../db/client";
 import * as s from "../db/schema";
-import type { AccessLevel, Member, Org, Role, Tables } from "../domain/model";
+import type { AccessLevel, FirmAi, Member, Org, Role, Tables } from "../domain/model";
 import { validZone } from "../domain/time";
 import { AccessError, dashboardAccess, membersInScope, type Access, type Power, type Session } from "./access";
 import { asWriter, audit, ValidationError, type Fields } from "./catalog";
@@ -74,10 +74,34 @@ export function updatePolicy(session: Session, input: Policy & { retention?: Par
       kept.timesheetYears !== retention.timesheetYears && `sent timesheets kept ${kept.timesheetYears} to ${retention.timesheetYears} years`,
     ].filter((x): x is string => !!x);
     if (!changes.length) return;
-    await tx.update(s.orgs).set({ policy: next, retention }).where(eq(s.orgs.id, access.org.id));
+    await tx.update(s.orgs).set({ policy: { ...next, ai: old.ai }, retention }).where(eq(s.orgs.id, access.org.id));
     const recount = old.timeZone !== next.timeZone || old.coreStart !== next.coreStart || old.coreEnd !== next.coreEnd || days(old.workingDays) !== days(next.workingDays);
     if (recount) await rebuildOrgRollups(tx, { ...access.org, policy: next, retention }, t.members.filter((m) => m.orgId === access.org.id).map((m) => m.id));
     await audit(tx, access, "org.policy_changed", `org:${access.org.id}`, changes.join("; "));
+  });
+}
+
+const AI = { claude: "Claude", codex: "Codex" };
+
+/** The AI this person's firm chose for Chat. Null until an owner picks one. */
+export function getFirmAi(session: Session, db: Db = appDb()): Promise<FirmAi | null> {
+  return asAdmin(db, session.memberId, async (tx) => {
+    const [org] = await tx.select({ policy: s.orgs.policy }).from(s.orgs);
+    return org?.policy.ai ?? null;
+  });
+}
+
+/** Picks the AI for the whole firm, or none. Each person still signs in to their own account on their own computer. */
+export function setFirmAi(session: Session, ai: FirmAi | null, db: Db = appDb()) {
+  return asWriter(session, db, async (tx, _, access) => {
+    requireOwner(access);
+    if (ai !== null && !Object.hasOwn(AI, ai)) throw new ValidationError({ ai: "Pick Claude, Codex or none." });
+    const [org] = await tx.select({ policy: s.orgs.policy }).from(s.orgs).where(eq(s.orgs.id, access.org.id)).for("update");
+    if (!org) throw new ValidationError({ form: "That firm isn’t there any more." });
+    const old = org.policy.ai ?? null;
+    if (old === ai) return;
+    await tx.update(s.orgs).set({ policy: { ...org.policy, ai: ai ?? undefined } }).where(eq(s.orgs.id, access.org.id));
+    await audit(tx, access, "org.ai_changed", `org:${access.org.id}`, `${old ? AI[old] : "none"} to ${ai ? AI[ai] : "none"}`);
   });
 }
 
