@@ -1083,6 +1083,11 @@
   margin-bottom: 12px;
 }
 
+.chat-needs {
+  width: 560px;
+  text-wrap: balance;
+}
+
 .chat-choose > .btn {
   align-self: center;
 }

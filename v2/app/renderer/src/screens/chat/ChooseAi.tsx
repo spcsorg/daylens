@@ -61,7 +61,7 @@ export function ChooseAi() {
   if (harnesses?.length === 1) {
     const [only] = harnesses as [ChatHarness]
     return (
-      <div className="chat-choose">
+      <div className="chat-choose chat-needs">
         <h1 className="chat-hello">{needs(only)}</h1>
         {only.state === 'signed_out' || only.state === 'not_installed' ? <Fix h={only} kind="primary" /> : <Button onClick={() => void loadHarnesses()}>Try again</Button>}
       </div>
