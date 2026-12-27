@@ -5,7 +5,7 @@
 }
 
 /* The list takes the left, up to 1072 wide, and the sky keeps the rest. Both hold still while the list scrolls. */
-.setup { position: relative; height: 100dvh; display: grid; grid-template-columns: minmax(0, 1072px) minmax(352px, 1fr); padding: 16px 16px 16px 0; }
+.welcome.setup { position: relative; height: 100dvh; display: grid; grid-template-columns: minmax(0, 1072px) minmax(352px, 1fr); padding: 16px 16px 16px 0; }
 .setup .wl-stage {
   grid-area: 1 / 2;
   background:
@@ -24,7 +24,7 @@
 
 /* The card on the sky keeps the light colours in dark, as the sky does. */
 .setup-card {
-  grid-area: 1 / 2; place-self: center; width: min(288px, 100% - 64px); padding: 24px; border-radius: 14px;
+  position: relative; grid-area: 1 / 2; place-self: center; width: min(288px, 100% - 64px); padding: 24px; border-radius: 14px;
   background: #ffffff; color: #405a74; font: var(--ent-body); box-shadow: 0 1px 2px rgb(18 43 71 / 0.06), 0 16px 40px -8px rgb(18 43 71 / 0.2);
   --ent-mark-1: #437cef; --ent-mark-2: #1f9d74; --ent-mark-3: #7a5af0; --ent-mark-4: #d98a1c; --ent-border: #c1d2e5;
   animation: setup-rise 320ms cubic-bezier(0.32, 0.72, 0, 1);
@@ -110,7 +110,7 @@
 .setup-picked b { margin-right: 8px; font: var(--ent-body-strong); }
 
 @media (max-width: 1100px) {
-  .setup { grid-template-columns: minmax(0, 1fr); padding: 0; }
+  .welcome.setup { grid-template-columns: minmax(0, 1fr); padding: 0; }
   .setup .wl-stage, .setup-card { display: none; }
   .setup-left { padding: 24px 24px 0; }
   .setup-foot { padding-bottom: 20px; }
