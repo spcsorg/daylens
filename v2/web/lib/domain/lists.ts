@@ -135,8 +135,8 @@ const ENDING = /^(ltd|limited|inc|llc|llp|plc|gmbh|sarl|sa|co|corp)\.?$/i;
 /** Puts back a company's ending that the comma cut off, as in "Hollin Estates, Ltd". */
 const withEndings = (row: string[]) => row.reduce<string[]>((out, x) => (out.length && ENDING.test(x) ? [...out.slice(0, -1), `${out.at(-1)}, ${x}`] : [...out, x]), []);
 
-/** What a yes or no column says, or null when it's empty. Anything that isn't a no is a yes, so an odd word never makes a client public. */
-const flag = (cell: string) => (cell ? !/^(no?|false|0|none|n\/a|-|public|open)$/i.test(cell) : null);
+/** What a yes or no column says, or null when it's empty or says there's nothing to say. Any other word is a yes, so an odd one never makes a client public. */
+const flag = (cell: string) => (/^(|n\/?a|none|unknown|tbc|tbd|[-–—?.]+)$/i.test(cell) ? null : !/^(no?|false|0|public|open)$/i.test(cell));
 
 /** Up to three letters of the name, then a number once they're taken. */
 export function madeCode(name: string, taken: string[]) {
@@ -155,7 +155,7 @@ export const codesTaken = ({ clients, archived }: FirmClients, rows: DraftClient
 
 /**
  * Adds what the lists say to the rows already waiting. A client on several lines becomes one, with every team and project. A line with
- * another code or privacy than the client it names stays a row of its own, which clientProblems then points at.
+ * another code or privacy than the client it names stays a row of its own, and clientProblems holds them both until someone settles it.
  */
 export function clientsFrom(sheets: Sheet[], firm: FirmClients, have: DraftClient[] = []) {
   const rows = have.map((c) => ({ ...c, teamIds: [...c.teamIds], projects: [...c.projects] }));
@@ -221,7 +221,7 @@ export function clientProblems(rows: DraftClient[], firm: FirmClients) {
     if (c.here) return;
     const known = firm.clients.find((x) => same(x.name, c.name));
     if (known) say("name", `${c.name} is already here${!same(known.code, c.code) ? `, with the code ${known.code}` : known.private === c.private ? "" : known.private ? ", and it’s private" : ", and it isn’t private"}.`);
-    if (before.some((x) => same(x.name, c.name))) say("name", `${c.name} is on this list twice.`);
+    if (c.name && rows.some((x) => x !== c && same(x.name, c.name))) say("name", `${c.name} is on this list twice.`);
     if (!CODE.test(c.code)) say("code", "Use letters, numbers and dashes in the code, up to 32.");
     if (codesTaken(firm, before, c.name).some((x) => same(x, c.code))) say("code", `Two clients have the code ${c.code}. Change one.`);
   });
@@ -279,14 +279,15 @@ export const leadsFor = (role: SetupPerson["role"], teamId: string | null) => (r
 /** What has to change before someone can be added. */
 export function peopleProblems(rows: DraftPerson[], firm: FirmPeople) {
   const problems: Record<string, Problem> = {};
-  rows.forEach((p, i) => {
+  rows.forEach((p) => {
     const say = (field: Problem["field"], text: string) => (problems[p.id] ??= { field, text });
     const [, domain = ""] = p.email.split("@");
     if (!p.name) say("name", "This line has no name.");
     if (p.name.length > NAME_MOST) say("name", `Keep names under ${NAME_MOST} characters.`);
     if (!p.email) say("email", `${p.name} needs a work email.`);
     if (!firm.domains.some((d) => same(d, domain))) say("email", `Use a work email that ends in ${firm.domains.join(" or ")}.`);
-    if (firm.emails.includes(p.email) || rows.slice(0, i).some((x) => x.email === p.email)) say("email", "This work email is already here.");
+    if (firm.emails.includes(p.email)) say("email", "This work email is already here.");
+    if (p.email && rows.some((x) => x !== p && x.email === p.email)) say("email", "This work email is on this list twice.");
     if (p.unknownTeam) say("team", strange(p.unknownTeam));
     if (p.role === "director" && !p.teamId) say("team", "Pick their team first.");
   });
