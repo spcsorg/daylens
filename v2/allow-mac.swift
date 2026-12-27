@@ -38,16 +38,30 @@ func key(_ code: CGKeyCode, _ text: String? = nil, _ flags: CGEventFlags = []) {
   }
 }
 // The name and password of an administrator made for this run go into the sheet macOS shows before the list changes.
-if mode == "password" {
+if mode == "password" || mode == "enter" {
   let env = ProcessInfo.processInfo.environment
-  key(48, nil, .maskShift)
-  key(0, nil, .maskCommand)
-  for c in env["ALLOW_USER"] ?? "" { key(0, String(c)) }
-  key(48)
-  for c in env["ALLOW_PASSWORD"] ?? "" { key(0, String(c)) }
+  guard let app = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.systempreferences").first else { exit(20) }
+  walk(AXUIElementCreateApplication(app.processIdentifier))
+  guard let sheet = nodes.lastIndex(where: { $0.role == "AXSheet" }) else { print("no sheet"); exit(28) }
+  let boxes = nodes[sheet...].filter { $0.role == "AXTextField" }
+  if mode == "enter" {
+    guard let ok = nodes[sheet...].first(where: { $0.text.contains("AXTitle=Modify Settings") }) else { exit(29) }
+    exit(press(ok.e) ? 0 : 30)
+  }
+  guard boxes.count == 2 else { print("\(boxes.count) fields"); exit(31) }
+  for (box, text) in zip(boxes, [env["ALLOW_USER"] ?? "", env["ALLOW_PASSWORD"] ?? ""]) {
+    guard let p = center(box.e) else { exit(32) }
+    click(p)
+    Thread.sleep(forTimeInterval: 0.4)
+    AXUIElementSetAttributeValue(box.e, "AXFocused" as CFString, kCFBooleanTrue)
+    key(0, nil, .maskCommand)
+    Thread.sleep(forTimeInterval: 0.2)
+    for c in text { key(0, String(c)) }
+    Thread.sleep(forTimeInterval: 0.4)
+  }
+  print("name field: \(read(boxes[0].e, "AXValue") ?? "" as AnyObject)")
   exit(0)
 }
-if mode == "enter" { key(36); exit(0) }
 if mode == "dump" {
   for id in ["com.apple.systempreferences", "com.apple.SecurityAgent", "com.apple.LocalAuthentication.UIAgent", "com.apple.accessibility.universalAccessAuthWarn"] {
     for app in NSRunningApplication.runningApplications(withBundleIdentifier: id) {
