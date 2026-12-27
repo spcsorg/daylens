@@ -17,6 +17,8 @@ export function mockOdoo(login: { database: string; login: string; apiKey: strin
     employees: [] as { id: number; work_email: string; active?: boolean }[],
     lines: new Map<number, Line>(),
     leave: [] as MockLeave[],
+    /** Runs once, while a search for leave is being answered. */
+    during: null as null | (() => Promise<unknown>),
     leaveTypes: [] as { id: number; name: string }[],
     /** Whether the user is a Time Off officer. Odoo answers anyone else with their own leave and no error. */
     officer: true,
@@ -88,7 +90,7 @@ export function mockOdoo(login: { database: string; login: string; apiKey: strin
   const server: Server = createServer((req, res) => {
     let body = "";
     req.on("data", (chunk) => (body += chunk));
-    req.on("end", () => {
+    req.on("end", async () => {
       const { id, params } = JSON.parse(body);
       const reply = (payload: object) => res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ jsonrpc: "2.0", id, ...payload }));
       if (req.url !== "/jsonrpc") return res.writeHead(404).end();
@@ -100,6 +102,11 @@ export function mockOdoo(login: { database: string; login: string; apiKey: strin
       const [db, uid, key, model, method, args, kwargs] = params.args;
       if (params.service !== "object" || params.method !== "execute_kw" || !known(db, uid, key)) {
         return reply({ error: { code: 100, message: "Odoo Session Expired", data: { name: "odoo.http.SessionExpiredException", message: "Session expired" } } });
+      }
+      if (model === "hr.leave" && odoo.during) {
+        const { during } = odoo;
+        odoo.during = null;
+        await during();
       }
       try {
         reply({ result: execute(model, method, args, kwargs ?? {}) });

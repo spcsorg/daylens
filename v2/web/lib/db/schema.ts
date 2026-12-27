@@ -275,6 +275,8 @@ export const leave = pgTable(
     endsOn: date({ mode: "string" }).notNull(),
     /** The hr.leave record it came from. Leave typed into Daylens has none. */
     odooId: integer(),
+    /** The last run couldn't tell from Odoo whether it still stands. It stays, and can be changed or removed here. */
+    odooUnsure: boolean().notNull().default(false),
   },
   (t) => [index().on(t.orgId, t.startsOn), index().on(t.memberId, t.startsOn), unique().on(t.orgId, t.odooId), check("leave_dates_in_order", sql`${t.endsOn} >= ${t.startsOn}`)],
 );

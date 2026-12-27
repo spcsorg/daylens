@@ -43,7 +43,7 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
-  Object.assign(odoo, { leave: [], officer: true, older: false, refuse: null });
+  Object.assign(odoo, { leave: [], officer: true, older: false, refuse: null, during: null });
   await env.pool.query("delete from leave");
   await env.pool.query("delete from audit_log");
   await env.pool.query("delete from odoo_connections");
@@ -74,7 +74,7 @@ describe("what comes in", () => {
       { name: "Wen Liu", reason: "Part of 4 Dec. Daylens keeps whole days of leave." },
       { name: "1 person in Odoo", reason: "No one in Daylens has their work email." },
     ] });
-    expect(odoo.leaveFields).toEqual(["employee_id", "holiday_status_id", "request_date_from", "request_date_to", "request_unit_half", "request_unit_hours"]);
+    expect(odoo.leaveFields).toEqual(["state", "employee_id", "holiday_status_id", "request_date_from", "request_date_to", "request_unit_half", "request_unit_hours"]);
     expect(JSON.stringify((await env.pool.query("select * from audit_log")).rows)).not.toContain("private reason");
     odoo.employees.pop();
   });
@@ -88,7 +88,8 @@ describe("what comes in", () => {
     odoo.leave[2]!.employee_id = employee("Aoife Byrne");
     expect(await run()).toMatchObject({ added: 0, changed: 2, removed: 1 });
     expect((await stored()).map((l) => [l.name, l.type, l.to])).toEqual([["Aoife Byrne", "Annual Leave", "2026-12-15"], ["Grace Mukamana", "Sick Leave", "2026-12-16"]]);
-    odoo.leave = [];
+    odoo.leave[0]!.state = "cancel";
+    odoo.leave[2]!.request_unit_half = true;
     expect(await run()).toMatchObject({ removed: 2 });
     expect(await stored()).toEqual([]);
     expect((await log("org.leave_synced")).map((r) => r.detail)).toEqual(["3 added, 0 changed, 0 removed", "0 added, 2 changed, 1 removed", "0 added, 0 changed, 2 removed"]);
@@ -102,19 +103,33 @@ describe("what comes in", () => {
     expect((await stored()).map((l) => [l.name, l.from])).toEqual([["Grace Mukamana", "2026-10-01"], ["Ken Baraka", "2026-08-03"]]);
   });
 
-  it("takes the place of leave typed into Daylens that it overlaps, and says so", async () => {
+  it("takes the days it shares with leave typed into Daylens, keeps the others, and says so", async () => {
     const same = await recordLeave(owner(), { memberId: id("Grace Mukamana"), type: "Annual leave", startsOn: "2026-12-14", endsOn: "2026-12-15" }, env.db);
     await recordLeave(owner(), { memberId: id("Ken Baraka"), type: "Sick leave", startsOn: "2026-12-14", endsOn: "2026-12-17" }, env.db);
     await recordLeave(owner(), { memberId: id("Ken Baraka"), type: "Study leave", startsOn: "2026-12-21", endsOn: "2026-12-21" }, env.db);
-    odoo.leave = [leave("Grace Mukamana", "2026-12-14", "2026-12-15"), leave("Ken Baraka", "2026-12-16", "2026-12-18")];
-    expect(await run()).toMatchObject({ added: 1, changed: 1, removed: 0 });
+    await recordLeave(owner(), { memberId: id("Wen Liu"), type: "Study leave", startsOn: "2026-12-14", endsOn: "2026-12-18" }, env.db);
+    await recordLeave(owner(), { memberId: id("Aoife Byrne"), type: "Sick leave", startsOn: "2026-12-15", endsOn: "2026-12-15" }, env.db);
+    odoo.leave = [
+      leave("Grace Mukamana", "2026-12-14", "2026-12-15"), leave("Ken Baraka", "2026-12-16", "2026-12-18"),
+      leave("Wen Liu", "2026-12-15", "2026-12-15"), leave("Wen Liu", "2026-12-17", "2026-12-17"), leave("Aoife Byrne", "2026-12-14", "2026-12-16"),
+    ];
+    expect(await run()).toMatchObject({ added: 4, changed: 1, removed: 0 });
     expect((await stored()).map((l) => [l.name, l.type, l.from, l.to, !!l.odoo])).toEqual([
+      ["Aoife Byrne", "Annual Leave", "2026-12-14", "2026-12-16", true],
       ["Grace Mukamana", "Annual Leave", "2026-12-14", "2026-12-15", true],
+      ["Ken Baraka", "Sick leave", "2026-12-14", "2026-12-15", false],
       ["Ken Baraka", "Annual Leave", "2026-12-16", "2026-12-18", true],
       ["Ken Baraka", "Study leave", "2026-12-21", "2026-12-21", false],
+      ["Wen Liu", "Study leave", "2026-12-14", "2026-12-14", false],
+      ["Wen Liu", "Annual Leave", "2026-12-15", "2026-12-15", true],
+      ["Wen Liu", "Study leave", "2026-12-16", "2026-12-16", false],
+      ["Wen Liu", "Annual Leave", "2026-12-17", "2026-12-17", true],
+      ["Wen Liu", "Study leave", "2026-12-18", "2026-12-18", false],
     ]);
     expect((await env.pool.query("select id from leave where member_id = $1", [id("Grace Mukamana")])).rows).toEqual([{ id: same }]);
-    expect((await log("leave.removed")).map((r) => r.detail)).toEqual(["Sick leave, 2026-12-14 to 2026-12-17. Odoo has Annual Leave, 2026-12-16 to 2026-12-18"]);
+    expect((await log("leave.removed")).map((r) => r.detail)).toEqual(["Sick leave, 2026-12-15 to 2026-12-15. Odoo has Annual Leave, 2026-12-14 to 2026-12-16"]);
+    expect((await log("leave.updated")).map((r) => r.detail)).toContain("Sick leave, 2026-12-14 to 2026-12-17. Odoo has Annual Leave, 2026-12-16 to 2026-12-18. 2026-12-14 to 2026-12-15 stayed");
+    expect(await run()).toMatchObject({ added: 0, changed: 0, removed: 0 });
   });
 
   it("stays when the firm moves to another Odoo, and is taken up again by its dates", async () => {
@@ -126,6 +141,95 @@ describe("what comes in", () => {
     odoo.leave = [{ ...odoo.leave[0]!, id: next++ }];
     expect(await run()).toMatchObject({ added: 0, changed: 1 });
     expect((await stored()).map((l) => l.odoo)).toEqual([odoo.leave[0]!.id]);
+  });
+});
+
+describe("when Odoo leaves something out", () => {
+  const two = async () => {
+    odoo.leave = [leave("Grace Mukamana", "2026-12-14", "2026-12-15"), leave("Ken Baraka", "2026-12-16", "2026-12-18")];
+    await run();
+    return [...odoo.leave] as [MockLeave, MockLeave];
+  };
+  const kept = (dates: string) => `Daylens can’t match ${dates} to leave in Odoo any more, so it stays. If it’s wrong, remove it in Attendance.`;
+
+  it("keeps leave that is missing from a short or empty list, tells the owner, and takes it up again when it's back", async () => {
+    const [grace, ken] = await two();
+    for (const [answer, names] of [[[grace], ["Ken Baraka"]], [[], ["Grace Mukamana", "Ken Baraka"]]] as const) {
+      odoo.leave = [...answer];
+      const result = await run();
+      expect(result).toMatchObject({ added: 0, removed: 0 });
+      expect(result.skipped.map((x) => x.name)).toEqual(names);
+      expect(await stored()).toHaveLength(2);
+    }
+    expect((await getLeaveSync(owner(), env.db))!.skipped).toEqual([{ name: "Grace Mukamana", reason: kept("14 Dec to 15 Dec") }, { name: "Ken Baraka", reason: kept("16 Dec to 18 Dec") }]);
+    odoo.leave = [grace, { ...ken, request_date_to: "2026-12-17" }];
+    expect((await run()).skipped).toEqual([]);
+    expect((await stored()).map((l) => [l.name, l.to, l.odoo])).toEqual([["Grace Mukamana", "2026-12-15", grace.id], ["Ken Baraka", "2026-12-17", ken.id]]);
+    odoo.leave = [grace, { ...ken, state: "something new" }];
+    expect(await run()).toMatchObject({ removed: 0, skipped: [{ name: "Ken Baraka" }] });
+  });
+
+  it("keeps leave when the employee or their work email is missing", async () => {
+    await two();
+    const everyone = odoo.employees;
+    try {
+      odoo.employees = everyone.filter((e) => e.id !== employee("Grace Mukamana")).map((e) => (e.id === odoo.leave[1]!.employee_id ? { ...e, work_email: "" } : e));
+      const result = await run();
+      expect(result).toMatchObject({ added: 0, changed: 0, removed: 0 });
+      expect(result.skipped.map((x) => x.name).sort()).toEqual(["2 people in Odoo", "Grace Mukamana", "Ken Baraka"]);
+      expect((await stored()).map((l) => [l.name, l.to])).toEqual([["Grace Mukamana", "2026-12-15"], ["Ken Baraka", "2026-12-18"]]);
+    } finally {
+      odoo.employees = everyone;
+    }
+  });
+
+  it("lets someone who looks after leave change or remove what can't be matched, and nothing else from Odoo", async () => {
+    const { db } = env;
+    const [grace] = await two();
+    odoo.leave = [];
+    await run();
+    const { rows } = await env.pool.query("select l.id, m.name from leave l join members m on m.id = l.member_id order by m.name");
+    const month = await getAttendance(owner(), { from: "2026-12-01", to: "2026-12-31" }, NOW, db);
+    expect(month.leave.map((l) => [l.editable, l.fromOdoo])).toEqual([[true, false], [true, false]]);
+    await updateLeave(owner(), rows[0].id, { type: "Annual Leave", startsOn: "2026-12-14", endsOn: "2026-12-14" }, db);
+    await removeLeave(owner(), rows[1].id, db);
+    expect((await stored()).map((l) => [l.name, l.to, l.odoo])).toEqual([["Grace Mukamana", "2026-12-14", null]]);
+    odoo.leave = [grace];
+    expect(await run()).toMatchObject({ added: 1, skipped: [] });
+    expect((await stored()).map((l) => [l.name, l.to, l.odoo])).toEqual([["Grace Mukamana", "2026-12-15", grace.id]]);
+    await expect(removeLeave(owner(), (await env.pool.query("select id from leave")).rows[0].id, db)).rejects.toThrow("comes from Odoo");
+  });
+
+  it("doesn't count leave twice that was deleted in Odoo and put in again", async () => {
+    const [grace, ken] = await two();
+    odoo.leave = [{ ...grace, id: next++ }, { ...ken, id: next++, request_date_from: "2026-12-17" }];
+    expect((await run()).skipped).toEqual([]);
+    expect((await stored()).map((l) => [l.name, l.from, l.to, l.odoo])).toEqual([
+      ["Grace Mukamana", "2026-12-14", "2026-12-15", odoo.leave[0]!.id], ["Ken Baraka", "2026-12-16", "2026-12-16", null], ["Ken Baraka", "2026-12-17", "2026-12-18", odoo.leave[1]!.id],
+    ]);
+  });
+});
+
+describe("when the settings change while leave is coming in", () => {
+  beforeEach(async () => {
+    odoo.leave = [leave("Grace Mukamana", "2026-12-14", "2026-12-15")];
+    await run();
+    odoo.leave = [{ ...odoo.leave[0]!, request_date_to: "2026-12-18" }, leave("Ken Baraka", "2026-12-16", "2026-12-18")];
+  });
+
+  it("writes nothing from the Odoo the firm has left, and doesn't blame the new one", async () => {
+    odoo.during = () => saveOdoo(owner(), { ...connection(), url: odoo.url.replace("127.0.0.1", "localhost") }, env.db);
+    await expect(run()).rejects.toThrow("settings changed");
+    expect((await stored()).map((l) => [l.name, l.to, l.odoo])).toEqual([["Grace Mukamana", "2026-12-15", null]]);
+    expect(await getLeaveSync(owner(), env.db)).toMatchObject({ on: true, problem: null });
+    expect(await run()).toMatchObject({ removed: 0 });
+    expect((await stored()).map((l) => [l.name, l.to])).toEqual([["Grace Mukamana", "2026-12-18"], ["Ken Baraka", "2026-12-18"]]);
+  });
+
+  it("writes nothing once an owner has switched it off", async () => {
+    odoo.during = () => setLeaveSync(owner(), false, env.db);
+    await expect(run()).rejects.toThrow("settings changed");
+    expect((await stored()).map((l) => [l.name, l.to])).toEqual([["Grace Mukamana", "2026-12-15"]]);
   });
 });
 

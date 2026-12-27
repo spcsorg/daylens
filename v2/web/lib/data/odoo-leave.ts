@@ -4,112 +4,153 @@ import * as s from "../db/schema";
 import { addDays, localDate } from "../domain/time";
 import { shortDate } from "../format";
 import { requireAdmin, type Session } from "./access";
-import { asWriter, audit, ValidationError } from "./catalog";
-import { apiKey, connect, fields, m2o } from "./odoo";
+import { asWriter, audit, validDate, ValidationError } from "./catalog";
+import { connect, fields, m2o, openSaved } from "./odoo";
 import { requireOwner } from "./settings";
 
 /**
  * Approved leave from the firm's Odoo (hr.leave), read once a day by db:sync-leave and when an owner asks. People match by work email.
- * Only the dates and the type are read, never the reason. Every run compares everything from DAYS_BACK days ago on, so leave
- * changed, refused or cancelled in Odoo follows here. It runs on the server's own connection.
+ * Only the dates, the type and whether it's approved are read, never the reason. Every run compares everything from DAYS_BACK days ago on,
+ * so leave changed, refused or cancelled in Odoo follows here. Leave goes only when Odoo says it isn't approved any more: an answer that
+ * leaves something out keeps it, and the owner is told. It runs on the server's own connection.
  */
 const DAYS_BACK = 60;
 /** Without this group Odoo quietly returns only the user's own leave, which would look like everyone else's was cancelled. */
 const SEES_ALL_LEAVE = "hr_holidays.group_hr_holidays_user";
+/** Every state but approved ("validate"). Any other answer isn't one Daylens acts on. */
+const NOT_APPROVED = ["draft", "confirm", "validate1", "refuse", "cancel"];
 
 type Skipped = { name: string; reason: string };
 export type LeaveSync = { added: number; changed: number; removed: number; skipped: Skipped[] };
 type OdooLeave = {
-  id: number; employee_id: unknown; holiday_status_id: unknown; request_date_from: string; request_date_to: string;
+  id: number; state: unknown; employee_id: unknown; holiday_status_id: unknown; request_date_from: unknown; request_date_to: unknown;
   request_unit_half: boolean; request_unit_hours: boolean;
 };
+type Dated = { type: string; startsOn: string; endsOn: string };
 
-const text = (l: { type: string; startsOn: string; endsOn: string }) => `${l.type}, ${l.startsOn} to ${l.endsOn}`;
+const text = (l: Dated) => `${l.type}, ${l.startsOn} to ${l.endsOn}`;
+const days = (l: Dated) => (l.startsOn === l.endsOn ? shortDate(l.startsOn) : `${shortDate(l.startsOn)} to ${shortDate(l.endsOn)}`);
 
 /** One firm's leave, once. A problem is kept for the owner to read in Settings, and thrown. */
 export function syncLeave(db: Db, orgId: string, actorId: string | null, now = Date.now()): Promise<LeaveSync> {
   return db.transaction(async (lock) => {
     const { rows } = await lock.execute<{ locked: boolean }>(sql`select pg_try_advisory_xact_lock(hashtextextended('odoo-leave:' || ${orgId}, 0)) as locked`);
     if (!rows[0]!.locked) throw new ValidationError({ form: "Leave is already being brought in. Try again in a minute." });
+    // One read, so the address and the key are the same connection's. Saving any part of it seals the key afresh.
+    const [conn] = await db.select({ ...fields, apiKey: s.odooConnections.apiKey, on: s.odooConnections.leaveSync, policy: s.orgs.policy }).from(s.odooConnections)
+      .innerJoin(s.orgs, eq(s.orgs.id, s.odooConnections.orgId)).where(eq(s.odooConnections.orgId, orgId));
+    if (!conn?.on) throw new ValidationError({ form: "Turn on leave from Odoo in Settings first." });
+    const same = and(eq(s.odooConnections.orgId, orgId), eq(s.odooConnections.apiKey, conn.apiKey), eq(s.odooConnections.leaveSync, true));
     try {
-      return await bringIn(db, orgId, actorId, now);
+      return await bringIn(db, orgId, actorId, now, conn, same);
     } catch (e) {
-      if (e instanceof ValidationError) await db.update(s.odooConnections).set({ leaveProblem: e.message }).where(eq(s.odooConnections.orgId, orgId));
+      if (e instanceof ValidationError) await db.update(s.odooConnections).set({ leaveProblem: e.message }).where(same);
       throw e;
     }
   });
 }
 
-async function bringIn(db: Db, orgId: string, actorId: string | null, now: number): Promise<LeaveSync> {
-  const [conn] = await db.select({ ...fields, on: s.odooConnections.leaveSync, policy: s.orgs.policy }).from(s.odooConnections)
-    .innerJoin(s.orgs, eq(s.orgs.id, s.odooConnections.orgId)).where(eq(s.odooConnections.orgId, orgId));
-  const key = conn?.on ? await apiKey(db, orgId) : null;
-  if (!conn || !key) throw new ValidationError({ form: "Turn on leave from Odoo in Settings first." });
+type Connection = { url: string; database: string; login: string; apiKey: string; policy: { timeZone: string } };
+
+async function bringIn(db: Db, orgId: string, actorId: string | null, now: number, conn: Connection, same: ReturnType<typeof and>): Promise<LeaveSync> {
   const from = addDays(localDate(now, conn.policy.timeZone), -DAYS_BACK);
   const recent = and(eq(s.leave.orgId, orgId), isNotNull(s.leave.odooId), gte(s.leave.endsOn, from));
-  const held = (await db.select({ odooId: s.leave.odooId }).from(s.leave).where(recent)).map((r) => r.odooId);
+  const held = (await db.select({ odooId: s.leave.odooId }).from(s.leave).where(recent)).map((r) => r.odooId!);
 
-  const { call, uid } = await connect({ ...conn, apiKey: key });
+  const { call, uid } = await connect({ ...conn, apiKey: openSaved(conn, orgId) });
+  const list = async <T>(model: string, domain: unknown[], read: string[], context = {}) => {
+    const rows = await call(model, "search_read", [domain], { fields: read, context });
+    if (!Array.isArray(rows)) throw new ValidationError({ form: `Odoo at ${conn.url} sent an answer Daylens can’t read.` });
+    return rows as T[];
+  };
   // Odoo 18 asks a user record, earlier ones the model.
   const seesAll = await call("res.users", "has_group", [[uid], SEES_ALL_LEAVE]).catch(() => call("res.users", "has_group", [SEES_ALL_LEAVE]));
   if (seesAll !== true) throw new ValidationError({ form: `${conn.login} can’t see everyone’s time off in Odoo. Make that user a Time Off officer there, then try again.` });
-  const found = await call("hr.leave", "search_read", [["&", ["state", "=", "validate"], "|", ["request_date_to", ">=", from], ["id", "in", held]]], {
-    fields: ["employee_id", "holiday_status_id", "request_date_from", "request_date_to", "request_unit_half", "request_unit_hours"],
-  }) as OdooLeave[];
-  const named = async <T>(model: string, field: "employee_id" | "holiday_status_id", read: string) => {
+  // Leave already here is asked for whatever its state, so refused leave is told apart from leave the answer left out.
+  const found = await list<OdooLeave>("hr.leave", ["|", ["id", "in", held], "&", ["state", "=", "validate"], ["request_date_to", ">=", from]],
+    ["state", "employee_id", "holiday_status_id", "request_date_from", "request_date_to", "request_unit_half", "request_unit_hours"]);
+  const named = async (model: string, field: "employee_id" | "holiday_status_id", read: string) => {
     const ids = [...new Set(found.filter((l) => l[field]).map((l) => m2o(l[field])))];
-    const rows = ids.length ? await call(model, "search_read", [[["id", "in", ids]]], { fields: [read], context: { active_test: false } }) as Record<string, unknown>[] : [];
-    return new Map(rows.map((r) => [r.id as number, r[read] as T]));
+    const rows = ids.length ? await list<Record<string, unknown>>(model, [["id", "in", ids]], [read], { active_test: false }) : [];
+    return new Map(rows.map((r) => [r.id as number, typeof r[read] === "string" ? r[read].trim() : ""]));
   };
-  const emails = await named<string | false>("hr.employee", "employee_id", "work_email");
-  const types = await named<string>("hr.leave.type", "holiday_status_id", "name");
+  const emails = await named("hr.employee", "employee_id", "work_email");
+  const types = await named("hr.leave.type", "holiday_status_id", "name");
 
   const members = await db.select({ id: s.members.id, name: s.members.name, email: s.members.email }).from(s.members).where(eq(s.members.orgId, orgId));
   const byEmail = new Map(members.map((m) => [m.email.trim().toLowerCase(), m]));
   const skipped: Skipped[] = [];
   const unknown = new Set<number>();
-  const wanted: { odooId: number; memberId: string; type: string; startsOn: string; endsOn: string }[] = [];
+  const over = new Set<number>();
+  const wanted: ({ odooId: number; memberId: string } & Dated)[] = [];
   for (const l of found) {
-    if (!l.employee_id) continue;
-    const member = byEmail.get(String(emails.get(m2o(l.employee_id)) || "").trim().toLowerCase());
+    if (l.state !== "validate") {
+      if (NOT_APPROVED.includes(l.state as string)) over.add(l.id);
+      continue;
+    }
+    const [startsOn, endsOn] = [String(l.request_date_from), String(l.request_date_to)];
+    if (!l.employee_id || !validDate(startsOn) || !validDate(endsOn) || endsOn < startsOn) continue;
+    const member = byEmail.get(emails.get(m2o(l.employee_id))?.toLowerCase() ?? "");
     if (!member) unknown.add(m2o(l.employee_id));
-    else if (l.request_unit_half || l.request_unit_hours) skipped.push({ name: member.name, reason: `Part of ${shortDate(l.request_date_from)}. Daylens keeps whole days of leave.` });
-    else wanted.push({ odooId: l.id, memberId: member.id, type: types.get(m2o(l.holiday_status_id)) ?? "Leave", startsOn: l.request_date_from, endsOn: l.request_date_to });
+    else if (l.request_unit_half || l.request_unit_hours) {
+      over.add(l.id);
+      skipped.push({ name: member.name, reason: `Part of ${shortDate(startsOn)}. Daylens keeps whole days of leave.` });
+    } else wanted.push({ odooId: l.id, memberId: member.id, type: types.get(m2o(l.holiday_status_id)) ?? "", startsOn, endsOn });
   }
-  skipped.sort((a, b) => a.name.localeCompare(b.name));
   if (unknown.size) skipped.push({ name: unknown.size === 1 ? "1 person in Odoo" : `${unknown.size} people in Odoo`, reason: "No one in Daylens has their work email." });
 
   return db.transaction(async (tx) => {
+    // Saving the connection or switching this off waits here, or was first, and then what was read is another connection's or not wanted.
+    const [still] = await tx.select({ orgId: s.odooConnections.orgId }).from(s.odooConnections).where(same).for("update");
+    if (!still) throw new ValidationError({ form: "The Odoo settings changed while leave was coming in, so nothing was changed. Try again." });
     // The lock recordLeave takes, so leave someone is typing in can't slip between the overlap check and the write.
     for (const id of [...new Set(wanted.map((l) => l.memberId))].sort()) await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${id}))`);
     const ids = wanted.map((l) => l.odooId);
     const before = await tx.select().from(s.leave).where(or(recent, ids.length ? and(eq(s.leave.orgId, orgId), inArray(s.leave.odooId, ids)) : undefined));
     const typed = ids.length ? await tx.select().from(s.leave).where(and(eq(s.leave.orgId, orgId), isNull(s.leave.odooId), inArray(s.leave.memberId, wanted.map((l) => l.memberId)))) : [];
     const result: LeaveSync = { added: 0, changed: 0, removed: 0, skipped };
+    const unsure = new Map<string, Skipped>();
     for (const old of before.filter((l) => !ids.includes(l.odooId!))) {
-      await tx.delete(s.leave).where(eq(s.leave.id, old.id));
-      result.removed++;
+      if (over.has(old.odooId!)) {
+        await tx.delete(s.leave).where(eq(s.leave.id, old.id));
+        result.removed++;
+        continue;
+      }
+      if (!old.odooUnsure) await tx.update(s.leave).set({ odooUnsure: true }).where(eq(s.leave.id, old.id));
+      unsure.set(old.id, { name: members.find((m) => m.id === old.memberId)!.name, reason: `Daylens can’t match ${days(old)} to leave in Odoo any more, so it stays. If it’s wrong, remove it in Attendance.` });
+      typed.push(old);
     }
     for (const l of wanted) {
       let old = before.find((x) => x.odooId === l.odooId);
-      // Leave typed in for the same days is the same leave. Any other that overlaps gives way to Odoo's.
+      const leave = { ...l, type: l.type || old?.type || "Leave", odooUnsure: false };
+      // Leave typed in for the same days is the same leave. Any other gives Odoo's the days they share, and keeps the rest.
       for (const x of typed.filter((x) => x.memberId === l.memberId && x.startsOn <= l.endsOn && x.endsOn >= l.startsOn)) {
         typed.splice(typed.indexOf(x), 1);
+        unsure.delete(x.id);
         if (!old && x.startsOn === l.startsOn && x.endsOn === l.endsOn) {
           old = x;
           continue;
         }
-        await tx.delete(s.leave).where(eq(s.leave.id, x.id));
-        await tx.insert(s.auditLog).values({ orgId, actorId, action: "leave.removed", target: `member:${x.memberId}/leave:${x.id}`, detail: `${text(x)}. Odoo has ${text(l)}` });
+        const [first, second] = [{ startsOn: x.startsOn, endsOn: addDays(l.startsOn, -1) }, { startsOn: addDays(l.endsOn, 1), endsOn: x.endsOn }].filter((p) => p.startsOn <= p.endsOn);
+        if (first) typed.push(...await tx.update(s.leave).set({ ...first, odooId: null, odooUnsure: false }).where(eq(s.leave.id, x.id)).returning());
+        else await tx.delete(s.leave).where(eq(s.leave.id, x.id));
+        if (second) typed.push(...await tx.insert(s.leave).values({ orgId, memberId: x.memberId, type: x.type, ...second }).returning());
+        const rest = [first, second].flatMap((p) => (p ? [`${p.startsOn} to ${p.endsOn}`] : [])).join(" and ");
+        await tx.insert(s.auditLog).values({
+          orgId, actorId, action: first ? "leave.updated" : "leave.removed", target: `member:${x.memberId}/leave:${x.id}`,
+          detail: `${text(x)}. Odoo has ${text(leave)}${rest && `. ${rest} stayed`}`,
+        });
       }
       if (!old) {
-        await tx.insert(s.leave).values({ ...l, orgId });
+        await tx.insert(s.leave).values({ ...leave, orgId });
         result.added++;
-      } else if (old.odooId !== l.odooId || old.memberId !== l.memberId || text(old) !== text(l)) {
-        await tx.update(s.leave).set(l).where(eq(s.leave.id, old.id));
+      } else if (old.odooId !== l.odooId || old.odooUnsure || old.memberId !== l.memberId || text(old) !== text(leave)) {
+        await tx.update(s.leave).set(leave).where(eq(s.leave.id, old.id));
         result.changed++;
       }
     }
+    skipped.push(...unsure.values());
+    skipped.sort((a, b) => a.name.localeCompare(b.name));
     if (result.added + result.changed + result.removed) await tx.insert(s.auditLog).values({ orgId, actorId, action: "org.leave_synced", target: `org:${orgId}`, detail: `${result.added} added, ${result.changed} changed, ${result.removed} removed` });
     await tx.update(s.odooConnections).set({ leaveSyncedAt: new Date(now), leaveProblem: null, leaveSkipped: skipped }).where(eq(s.odooConnections.orgId, orgId));
     return result;
