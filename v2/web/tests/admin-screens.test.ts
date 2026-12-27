@@ -29,19 +29,29 @@ describe("the sidebar", () => {
   it("lists the firm's pages in the Polished order, with Approvals counting what's waiting", () => {
     const rail = sidebar("/overview").split('class="rail-links"')[1]!.split('class="admin"')[0]!;
     const links = [...rail.matchAll(/class="nav"[^>]*>.*?<span>([^<]+)<\/span>/g)].map((m) => m[1]);
-    expect(links).toEqual(["My Firm", "My week", "Attendance and leave", "People report", "People &amp; clients", "Approvals", "Reports"]);
+    expect(links).toEqual(["Firm", "My week", "Attendance and leave", "People report", "People", "Clients", "Approvals", "Reports", "Intelligence"]);
     expect(sidebar("/overview")).toMatch(/Approvals<\/span><span class="count"[^>]*>3</);
     expect(sidebar("/overview")).not.toContain("Timesheets");
   });
 
-  it("calls the first page My Team for a team admin, and names the current page in the phone's top bar", () => {
-    expect(sidebar("/overview", ["Audit"])).toContain(">My Team<");
+  it("calls the first page Team for a team admin, and names the current page in the phone's top bar", () => {
+    expect(sidebar("/overview", ["Audit"])).toContain("<span>Team</span>");
+    expect(sidebar("/overview", ["Audit"])).not.toMatch(/\bMy (Team|Firm)\b/);
     expect(sidebar("/timesheets")).toMatch(/class="topbar-title">Approvals</);
     expect(sidebar("/clients/summary")).toMatch(/class="topbar-title">Client summary</);
   });
+
+  it("marks Clients and Intelligence as the page you're on, and lists each page once", () => {
+    const here = (at: string) => [...sidebar(at).matchAll(/aria-current="page"[^>]*>.*?<span>([^<]+)<\/span>/g)].map((m) => m[1]);
+    expect(here("/clients")).toEqual(["Clients"]);
+    expect(here("/clients/summary")).toEqual(["Clients"]);
+    expect(here("/directory")).toEqual(["People"]);
+    expect(here("/intelligence")).toEqual(["Intelligence"]);
+    expect(sidebar("/overview").match(/href="\/clients"/g)).toHaveLength(1);
+  });
 });
 
-describe("My Firm", () => {
+describe("Firm", () => {
   it("leads with one sentence of hours, the people who logged them, billable hours and the top client", () => {
     const o = {
       people: 52, logged: 40, totalSeconds: 276 * H, billableSeconds: 209 * H,
@@ -178,6 +188,22 @@ describe("the Client summary", () => {
 });
 
 describe("Clients and projects", () => {
+  const buttons = (html: string, name: string) => [...html.matchAll(/<button[^>]*>(.*?)<\/button>/g)].filter((m) => text(m[1]!).trim() === name).length;
+
+  it("offers each action once: New client in the middle until there are clients, New project until there are projects", () => {
+    const list = (clients: unknown[]) => render(ClientsScreen, { data: { clients, assignable: { teams: [], members: [] } } });
+    const client = { id: "c1", name: "Lakeside Breweries", code: "LKB", billable: true, aliases: [], domains: [], emailDomains: [], archived: false, seconds: 0, projects: [] };
+    const project = { id: "p1", clientId: "c1", name: "Year-end audit", code: "LKB-24", billable: true, keywords: [], archived: false, seconds: 0, people: 0, assignments: [] };
+    const middle = (html: string) => html.split('class="empty"')[1] ?? "";
+    expect(buttons(list([]), "New client")).toBe(1);
+    expect(buttons(middle(list([])), "New client")).toBe(1);
+    expect(buttons(list([client]), "New client")).toBe(1);
+    expect(buttons(middle(list([client])), "New project")).toBe(1);
+    expect(buttons(list([client]), "New project")).toBe(1);
+    const full = list([{ ...client, projects: [project] }]);
+    expect([buttons(full, "New client"), buttons(full, "New project"), middle(full)]).toEqual([1, 1, ""]);
+  });
+
   it("says there are no clients yet in one sentence, without explaining the app", () => {
     const html = text(render(ClientsScreen, { data: { clients: [], assignable: { teams: [], members: [] } } }));
     expect(html).toContain("No clients yet.");

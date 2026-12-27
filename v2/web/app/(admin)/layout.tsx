@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { AccessError } from "@/lib/data/access";
 import { loadViewer } from "@/lib/session";
 import { Exit } from "../my-week/Exit";
-import { Sidebar } from "../ui/Sidebar";
+import { Shell } from "../ui/Shell";
 import { Empty } from "../ui/parts";
 
 export const dynamic = "force-dynamic";
@@ -36,10 +36,5 @@ export default async function AdminLayout({ children }: { children: ReactNode })
       <main className="main">{children}</main>
     </div>
   );
-  return (
-    <div className="window">
-      <Sidebar org={me.org.shortName} admin={me.member} waiting={me.waitingTimesheets} signOut={<Exit className="menu-item" />} />
-      <main className="main">{children}</main>
-    </div>
-  );
+  return <Shell me={me}>{children}</Shell>;
 }
