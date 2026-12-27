@@ -125,14 +125,15 @@ export async function setPersonTeam(session: Session, id: string, teamId: string
   return updateMember(session, id, { role: role ?? "employee", teamIds: teamId ? [teamId] : [] }, db);
 }
 
-/** Directors start with the team they're in; which others they see comes from Settings. */
+/** Directors start with the team they're in; which others they see comes from Settings. Nobody's teams change with their role. */
 export async function setPersonRole(session: Session, id: string, role: "admin" | "director" | "approver" | "staff", teamId: string | null, db: Db = appDb()) {
   if (role === "admin") return setAccess(session, id, { firm: "everything", teams: {}, leave: true, approve: true, export: true, add: true }, db);
   if (role === "director") {
     if (!teamId) throw new ValidationError({ teamId: "Pick their team first." });
     return setAccess(session, id, { firm: null, teams: { [teamId]: "everything" }, leave: false, approve: true, export: false, add: false }, db);
   }
-  return updateMember(session, id, { role: role === "approver" ? "approver" : "employee", teamIds: teamId ? [teamId] : [] }, db);
+  const teamIds = await asAdmin(db, session.memberId, async (tx) => (await loadOrg(tx, session.memberId)).teamMembers.flatMap((r) => (r.memberId === id ? [r.teamId] : [])));
+  return updateMember(session, id, { role: role === "approver" ? "approver" : "employee", teamIds }, db);
 }
 
 /** Nobody can fill in a week for a client without a project, and the firm's own hours need somewhere to go. */
