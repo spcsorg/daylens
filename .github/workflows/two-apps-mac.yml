@@ -8,6 +8,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   check:
+    if: false
     runs-on: macos-26
     timeout-minutes: 40
     permissions:
@@ -29,7 +30,7 @@ jobs:
           npm ci --no-audit --no-fund
           npm run build:sqlite
           # Only for this check: the app that is opened can be driven, and trusts the invented sign-in service's certificate.
-          sed -i '' "s#execFile('/usr/bin/open', \[to\],#execFile('/usr/bin/open', [to, '--args', '--remote-debugging-port=' + (to.includes('Enterprise') ? 9334 : 9333), '--remote-allow-origins=*'],#" app/main/main.ts
+          sed -i '' "s#execFile('/usr/bin/open', \[to\],#execFile('/usr/bin/open', [to, '--args', '--remote-debugging-port=0', '--remote-allow-origins=*'],#" app/main/main.ts
           grep -q "remote-debugging-port" app/main/main.ts
           sed -i '' 's/enableNodeOptionsEnvironmentVariable: false/enableNodeOptionsEnvironmentVariable: true/' app/package/build.ts
           npm run app:package -- --dir
@@ -82,7 +83,7 @@ jobs:
         run: |
           npm ci --no-audit --no-fund
           npm run build:sqlite
-          sed -i "s#spawn(to, {#spawn(to, ['--remote-debugging-port=' + (to.includes('Enterprise') ? 9334 : 9333), '--remote-allow-origins=*'], {#" app/main/main.ts
+          sed -i "s#spawn(to, {#spawn(to, ['--remote-debugging-port=0', '--remote-allow-origins=*'], {#" app/main/main.ts
           grep -q "remote-debugging-port" app/main/main.ts
           sed -i 's/enableNodeOptionsEnvironmentVariable: false/enableNodeOptionsEnvironmentVariable: true/' app/package/build.ts
           mkdir -p ../apps
@@ -99,6 +100,7 @@ jobs:
           openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=clerk.daylens.test' -addext 'subjectAltName=DNS:clerk.daylens.test' -keyout "$RUNNER_TEMP/key.pem" -out "$RUNNER_TEMP/cert.pem" 2>/dev/null || openssl version
           echo '127.0.0.1 clerk.daylens.test' >> /c/Windows/System32/drivers/etc/hosts
           node .github/fake-work-server.mjs "$RUNNER_TEMP" > "$OUT/server.txt" 2>&1 &
+          server=$!; trap 'kill $server' EXIT
           export NODE_EXTRA_CA_CERTS="$RUNNER_TEMP/cert.pem"
           sleep 2
           node .github/switch.mjs

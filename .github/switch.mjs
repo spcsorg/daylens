@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -27,14 +27,17 @@ async function until(what, f, ms = 60_000, every = 300) {
 const commands = () => WIN ? sh('tasklist', '/fo', 'csv', '/nh').split('\n').map((l) => l.split('"')[1]) : sh('/bin/ps', '-axo', 'command=').split('\n')
 const has = (list, app, part = '') => WIN ? list.includes(app.name + '.exe') : list.some((l) => l.startsWith('/Applications/' + app.name + '.app/Contents/' + part))
 const running = (app) => has(commands(), app)
-const start = (app) => WIN ? void spawn(path.join(process.env.APPS, app.name, app.name + '.exe'), ['--remote-debugging-port=' + app.port, '--remote-allow-origins=*'], { detached: true, stdio: 'ignore' }).unref() : sh('/usr/bin/open', '/Applications/' + app.name + '.app', '--args', '--remote-debugging-port=' + app.port, '--remote-allow-origins=*')
+// Each launch picks a free port and says which: a port used a moment ago can still be taken on Windows.
+const portFile = (app) => path.join(support, app === personal ? 'Daylens V2 Shell' : 'Daylens V2 Shell Enterprise', 'DevToolsActivePort')
+const forget = (app) => rmSync(portFile(app), { force: true })
+const start = (app) => WIN ? void spawn(path.join(process.env.APPS, app.name, app.name + '.exe'), ['--remote-debugging-port=0', '--remote-allow-origins=*'], { detached: true, stdio: 'ignore' }).unref() : sh('/usr/bin/open', '/Applications/' + app.name + '.app', '--args', '--remote-debugging-port=0', '--remote-allow-origins=*')
 
 // The recorder of each, looked for all the way through.
 let looks = 0, both = 0
 const recorders = setInterval(() => { try { const l = commands(); looks++; if (WIN ? l.filter((n) => n === 'daylens-capture-windows.exe').length > 1 : has(l, personal, 'Helpers/') && has(l, enterprise, 'Helpers/')) both++ } catch {} }, WIN ? 1000 : 200)
 
 async function page(app) {
-  const target = await until(app.name + ' window', async () => (await (await fetch(`http://127.0.0.1:${app.port}/json`)).json()).find((t) => t.type === 'page' && t.url.includes('index.html')))
+  const target = await until(app.name + ' window', async () => (await (await fetch(`http://127.0.0.1:${readFileSync(portFile(app), 'utf8').split('\n')[0].trim()}/json`)).json()).find((t) => t.type === 'page' && t.url.includes('index.html')))
   const ws = new WebSocket(target.webSocketDebuggerUrl)
   await new Promise((r, j) => { ws.onopen = r; ws.onerror = () => j(new Error('no debugger')) })
   let n = 0
@@ -76,6 +79,7 @@ async function change(w, word, to) {
   for (let i = 0; i < 3; i++) await w.enter()
   await sleep(800)
   assert.ok(running(to === enterprise ? personal : enterprise) && !running(to), 'three presses do nothing')
+  forget(to)
   const began = Date.now()
   void w.enter()
   const next = await page(to)
@@ -190,4 +194,5 @@ try {
   process.exitCode = 1
 }
 clearInterval(recorders)
+if (WIN) for (const n of ['Daylens.exe', 'Daylens Enterprise.exe']) try { sh('taskkill', '/f', '/t', '/im', n) } catch {}
 process.exit()
