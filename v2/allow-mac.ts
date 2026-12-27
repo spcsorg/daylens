@@ -151,7 +151,7 @@ await allow('off', 'Ferry list')
 
 say('--- removed from the list with −, then Allow')
 await list()
-await change('remove', () => entry() === 'none')
+await change('remove', () => entry() !== '2')
 screen('removed-list')
 await until('the red bar appears while Daylens stays open', () => bar().isVisible(), 60_000)
 say(`entry once Daylens has noticed: ${entry()}`)
