@@ -253,6 +253,20 @@
       "when": 1798363027433,
       "tag": "0035_your_firm",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1798388225266,
+      "tag": "0036_chat",
+      "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1798388225595,
+      "tag": "0037_chat_policies",
+      "breakpoints": true
     }
   ]
 }

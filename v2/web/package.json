@@ -25,6 +25,7 @@
     "db:sync-leave": "tsx scripts/sync-leave.ts",
     "db:rebuild-totals": "tsx scripts/rebuild-totals.ts",
     "db:delete-org": "tsx scripts/delete-org.ts",
+    "db:chat-cap": "tsx --conditions=react-server scripts/chat-cap.ts",
     "db:finish-setup": "tsx scripts/finish-setup.ts",
     "db:rotate-odoo-key": "tsx scripts/rotate-odoo-key.ts"
   },

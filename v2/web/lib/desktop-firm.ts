@@ -1,3 +1,4 @@
+import { chatOn } from "./chat";
 import {
   approveTimesheets, getCatalog, getDirectory, getFirmAi, getMe, getPeople, getPerson, getReviewer, getTimesheetReview, getTimesheets,
   getWaitingForReviewer, rejectTimesheet, reopenTimesheet, ValidationError,
@@ -30,7 +31,7 @@ export type Firm = {
   pages: FirmPage[];
   /** Timesheets waiting for this person. Null when they couldn't be counted. */
   waiting: number | null;
-  /** Whether Chat can answer this person through Daylens. */
+  /** Whether Chat can answer this person through Daylens at all, whatever is left of this month's cap. */
   chat: boolean;
   /** The AI the firm picked for Chat, which each person signs in to on their own computer. Nothing of it passes through here. */
   ai: FirmAi | null;
@@ -62,7 +63,7 @@ async function openTo(session: Session): Promise<Firm> {
 }
 
 export async function getFirm(session: Session): Promise<Firm> {
-  const firm = { ...(await openTo(session)), ai: await getFirmAi(session) };
+  const firm = { ...(await openTo(session)), chat: await chatOn(session), ai: await getFirmAi(session) };
   if (firm.me || !firm.pages.includes("approvals")) return firm;
   const waiting = await getWaitingForReviewer(session).catch(() => {
     serverFailure("NextRoute");

@@ -29,6 +29,8 @@ Open http://localhost:3000, pick Paul Mwangi (owner, whole firm) or Diane Ingabi
 | `DAYLENS_SUMMARY_API_KEY` | Server-only. The provider's API key. Rewrites stay off without it. Never logged. |
 | `DAYLENS_SUMMARY_MODEL` | Optional. The model to ask; defaults to `claude-haiku-5-5`, sent with thinking off. Only `claude-haiku*` models are supported for now: others keep thinking on and will mostly time out and fall back to the facts text. A rewrite that fails the grounding check isn't asked for again until the facts change or the server restarts. |
 | `DAYLENS_SUMMARY_BASE_URL` | For tests and a local stand-in provider only. Replaces `https://api.anthropic.com`; the key is sent to it. It must be https, or http on `localhost` or `127.0.0.1`, or rewrites stay off. Leave unset in deployments. |
+| `DAYLENS_CHAT_API_KEY` | Server-only. The Anthropic API key Chat in Daylens Enterprise uses. Chat stays off without it, and for every firm without a [cap](#turn-on-chat-for-a-firm). Never logged. What is sent: [privacy](../../docs/privacy-and-security.md#what-leaves-the-computer-today). |
+| `DAYLENS_CHAT_BASE_URL` | For tests and a local stand-in only, with the same rules as `DAYLENS_SUMMARY_BASE_URL`. Leave unset in deployments. |
 | `INSTALLER_BUCKET_ENDPOINT`, `INSTALLER_BUCKET`, `INSTALLER_BUCKET_REGION`, `INSTALLER_BUCKET_KEY_ID`, `INSTALLER_BUCKET_SECRET` | Server-only. The private S3-compatible bucket that holds Daylens Enterprise, for `/start` and for its updates. Without them nobody can download it and no update is offered. See [Publish Daylens Enterprise](../../docs/operations/windows-enterprise.md#publish-it-to-the-firm). |
 | `BACKUP_DIR` | Where `db:backup` writes, if no directory is passed. Defaults to `backups/`. |
 
@@ -43,6 +45,18 @@ Set `DATABASE_URL` to the migrated staging database, `DAYLENS_WEB_URL` to the HT
 ## Connect Claude
 
 An owner, or an admin who may add clients, adds Daylens to their own Claude from Settings › Claude, or by adding a custom connector in Claude with the address `https://<the dashboard>/mcp`. Claude sees team and client names and sends lists of clients to check. It needs `DAYLENS_WEB_URL` set to an address Claude's servers can reach over HTTPS, so it doesn't work with a dashboard on `localhost`; Claude Code on the same computer does. How it works: [System design](../../docs/system-design.md#enterprise-admin-dashboard-and-org-database).
+
+## Turn on Chat for a firm
+
+Chat needs `DAYLENS_CHAT_API_KEY` on the service and a monthly cap for the firm, in US dollars. With the firm database's `DATABASE_URL`:
+
+```sh
+npm run db:chat-cap                                                        # each firm's caps, and its cost this month
+npm run db:chat-cap -- --name "Exact firm name" --firm 50 --person 5          # says what it would set
+npm run db:chat-cap -- --name "Exact firm name" --firm 50 --person 5 --apply  # sets it
+```
+
+`--firm` is the most the whole firm can spend in a month and `--person` the most any one person can. Zero for either turns Chat off at once. The month follows the firm's own calendar.
 
 ## Set up a firm
 
