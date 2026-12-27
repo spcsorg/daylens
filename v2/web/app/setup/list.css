@@ -8,8 +8,11 @@
 .setup-ways > .setup-refused { padding: 10px 12px; border-radius: 6px; background: var(--ent-negative-soft); color: var(--ent-negative); }
 .setup-box { display: grid; gap: 6px; font: var(--ent-caption); color: var(--ent-secondary); }
 .setup-box textarea { field-sizing: content; min-height: 112px; max-height: 320px; border-color: var(--ent-border); border-radius: 6px; font: var(--ent-body); }
+.setup-box textarea:focus { border-color: var(--ent-action); }
 .setup-box:only-of-type textarea { min-height: 240px; }
-.setup-upload { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 8px 16px; border: 1px solid var(--ent-line); border-radius: 10px; color: var(--ent-ink); text-align: left; }
+/* With many teams, shorter boxes, and the other way in stays in view. */
+.setup-ways:has(.setup-box:nth-of-type(4)) textarea { min-height: 68px; }
+.setup-upload { position: sticky; bottom: 0; background: var(--ent-surface); display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 8px 16px; border: 1px solid var(--ent-line); border-radius: 10px; color: var(--ent-ink); text-align: left; }
 .setup-upload:hover { background: var(--ent-hover); }
 .setup-upload span { font: var(--ent-caption); color: var(--ent-muted); }
 .setup-upload b { display: block; font: var(--ent-body-strong); color: var(--ent-ink); }
@@ -23,6 +26,9 @@
 .setup-table .setup-team th { padding: 24px 0 8px; border: 0; }
 .setup-table thead th { padding-left: 0; }
 .setup-table thead { position: sticky; top: 0; z-index: 2; background: var(--ent-surface); }
+.setup-table :is(.toggle, .check) { vertical-align: middle; }
+.setup-table tr[data-problem="true"] > td:first-child { padding-left: 8px; }
+.setup-name .edit-text[aria-invalid="true"] { margin-left: 0; }
 .setup-table td { height: 48px; padding: 6px 12px 6px 0; }
 .setup-table tbody[data-over="true"] { background: var(--ent-selection); }
 .setup-table tr[draggable="true"] { cursor: grab; }
