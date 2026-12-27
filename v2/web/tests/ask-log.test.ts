@@ -8,7 +8,7 @@ import { getReportPage, logReportAsk } from "@/lib/data/reports";
 import { asAdmin } from "@/lib/db/client";
 import { localDate } from "@/lib/domain/time";
 import { period } from "@/lib/period";
-import { seededDatabase } from "./db";
+import { makeFirmAdmin, seededDatabase } from "./db";
 
 let env: Awaited<ReturnType<typeof seededDatabase>>;
 const id = (name: string) => env.tables.members.find((m) => m.name === name)!.id;
@@ -22,7 +22,7 @@ const WEEK = { date: "2026-11-23" };
 beforeAll(async () => {
   env = await seededDatabase();
   // A second, firm-wide admin, to check that admins don't read each other's questions.
-  await env.pool.query("update members set role = 'admin', admin_scope = 'org' where id = $1", [id("Joyce Nyiramana")]);
+  await makeFirmAdmin(env.pool, id("Joyce Nyiramana"));
 });
 
 afterAll(async () => {
@@ -98,7 +98,8 @@ describe("logging each admin's Reports questions (FR-29)", () => {
     const record = { id: "00000000-0000-4000-8000-000000000001", actorId: id("Diane Ingabire"), action: "report.asked", target: `ask:${id("Diane Ingabire")}`, detail: "“Top people”: …", at: NOW };
     const t = structuredClone(env.tables);
     const joyce = t.members.find((m) => m.id === id("Joyce Nyiramana"))!;
-    Object.assign(joyce, { role: "admin", adminScope: "org" });
+    Object.assign(joyce, { role: "admin" });
+    t.accessGrants.push({ orgId: joyce.orgId, memberId: joyce.id, teamId: null, level: "everything" });
     expect(auditView(t, as("Joyce Nyiramana"), MONTH, [record], []).rows).toEqual([]);
     expect(auditView(t, as("Paul Mwangi"), MONTH, [record], []).rows).toHaveLength(1);
   });

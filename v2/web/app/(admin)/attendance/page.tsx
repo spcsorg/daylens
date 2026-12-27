@@ -1,7 +1,7 @@
 import { getAttendance } from "@/lib/data";
 import { coreHours } from "@/lib/format";
 import { period } from "@/lib/period";
-import { loadMe, requireSession, today } from "@/lib/session";
+import { openPage, requireSession, today } from "@/lib/session";
 import { ExportButtons } from "../../ui/ExportButtons";
 import { Filters } from "../../ui/Filters";
 import { Steps } from "../../ui/parts";
@@ -16,7 +16,7 @@ function href(params: Params, changes: Params) {
 
 export default async function AttendancePage({ searchParams }: { searchParams: Promise<Params> }) {
   const params = await searchParams;
-  const [session, me, now] = [await requireSession(), await loadMe(), await today()];
+  const [session, me, now] = [await requireSession(), await openPage("/attendance"), await today()];
   const p = period("month", params.date, now);
   const data = await getAttendance(session, { from: p.from, to: p.to, teamId: params.team });
   return (
@@ -28,10 +28,10 @@ export default async function AttendancePage({ searchParams }: { searchParams: P
       controls={
         <>
           <Steps earlier={href(params, { date: p.earlier })} later={p.later && href(params, { date: p.later })} />
-          <ExportButtons table="attendance" params={{ ...params, date: p.from }} disabled={!data.people.length} />
+          {me.can.export && <ExportButtons table="attendance" params={{ ...params, date: p.from }} disabled={!data.people.length} />}
         </>
       }
-      filters={<Filters filters={[{ key: "team", label: "Team", all: "All teams", options: me.teams.map((t) => ({ value: t.id, label: t.name })) }]} />}
+      filters={<Filters filters={[{ key: "team", label: "Team", all: "All teams", options: data.teams.map((t) => ({ value: t.id, label: t.name })) }]} />}
       today={now}
     />
   );

@@ -5,6 +5,7 @@ import { getMe, getReviewer } from "./data";
 import { AccessError } from "./data/access";
 import { getMyRole } from "./data/my-week";
 import { localDate } from "./domain/time";
+import { pages } from "./pages";
 
 /** The signed-in member for this request, or a trip to the sign-in page. */
 export const requireSession = cache(async () => {
@@ -20,6 +21,12 @@ export const loadAdmin = cache(async () => {
   const role = await loadRole();
   return role === "owner" || role === "admin" ? getMe(await requireSession()) : null;
 });
+
+/** The same for My week, which an admin without access to any team can still open. */
+export const loadWeekAdmin = cache(() => loadAdmin().catch((e) => {
+  if (e instanceof AccessError) return null;
+  throw e;
+}));
 
 export const loadViewer = cache(async () => {
   const session = await requireSession();
@@ -39,6 +46,14 @@ export const loadMe = cache(async () => {
   if (!admin) redirect("/timesheets");
   return admin;
 });
+
+/** The signed-in admin, if their access opens this page. Otherwise the first page theirs does. */
+export async function openPage(href: string) {
+  const me = await loadMe();
+  const open = pages(me);
+  if (!open.includes(href)) redirect(open[0]!);
+  return me;
+}
 
 export async function today(timeZone?: string): Promise<string> {
   return localDate(Date.now(), timeZone ?? (await loadMe()).org.timeZone);

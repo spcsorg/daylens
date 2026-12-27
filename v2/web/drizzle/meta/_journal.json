@@ -190,6 +190,20 @@
       "when": 1798352057417,
       "tag": "0026_claude_connector",
       "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "7",
+      "when": 1798361322978,
+      "tag": "0027_access_grants",
+      "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1798361323423,
+      "tag": "0028_access_rights",
+      "breakpoints": true
     }
   ]
 }

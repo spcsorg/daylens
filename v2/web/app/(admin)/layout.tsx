@@ -30,6 +30,8 @@ export default async function AdminLayout({ children }: { children: ReactNode })
       <header className="toolbar" style={{ padding: "10px 16px", borderBottom: "1px solid var(--line)" }}>
         <span className="rail-logo" aria-hidden="true" />
         <span className="grow">{reviewer.name} · {reviewer.orgName}</span>
+        <Link href="/timesheets" className="btn quiet small">Approvals</Link>
+        <Link href="/team" className="btn quiet small">Your team</Link>
         <Link href="/my-week" className="btn quiet small">My week</Link>
         <Exit />
       </header>

@@ -199,7 +199,7 @@ async function approvals(mobile) {
   const expected = await rows(`select m.name, sum(l.hours)::float8 hours from timesheets t join members m on m.id=t.member_id
     join timesheet_lines l on t.id=l.timesheet_id
     where t.week_start=(select max(week_start) from timesheets) and t.status='approved' and m.id in (
-      select member_id from team_members where team_id in (select team_id from team_members tm join members a on a.id=tm.member_id where a.name=$1 and tm.is_admin_scope)
+      select member_id from team_members where team_id in (select team_id from access_grants g join members a on a.id=g.member_id where a.name=$1 and g.level='everything')
     ) group by m.name`, lead);
   assert.equal(csv.length, expected.length);
   for (const {name, hours} of expected) {

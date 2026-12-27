@@ -5,7 +5,7 @@ import { getMyWeek } from "@/lib/data/my-week";
 import { getMySummary, summaryRequest } from "@/lib/data/summaries";
 import { mondayOf } from "@/lib/domain/time";
 import { initials } from "@/lib/format";
-import { requireSession, today } from "@/lib/session";
+import { loadWeekAdmin, requireSession, today } from "@/lib/session";
 import { Summary } from "../ui/Summary";
 import { Exit } from "./Exit";
 import { WeekEditor } from "./WeekEditor";
@@ -31,7 +31,7 @@ export default async function MyWeekPage({ searchParams }: { searchParams: Promi
       <Summary load={async () => summaryRequest(await getMySummary(session, weekStart))} />
     } />
   );
-  if (week.role === "owner" || week.role === "admin") return <div className="my-week">{editor}</div>;
+  if (await loadWeekAdmin()) return <div className="my-week">{editor}</div>;
   return (
     <div className="my-week week-alone">
       <header className="week-account">

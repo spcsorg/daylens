@@ -91,7 +91,6 @@ export async function getClientSummary(session: Session, args: { clientId: strin
     const t = await loadOrg(tx, session.memberId);
     const access = requireAdmin(t, session);
     const { org } = access;
-    if (access.teamIds?.length === 0) throw new AccessError("You don’t look after any teams yet");
     const client = t.clients.find((c) => c.id === args.clientId && c.orgId === org.id);
     if (!client) throw new AccessError("That client doesn’t exist");
     // People who have since left still count: last month's bill includes their time.

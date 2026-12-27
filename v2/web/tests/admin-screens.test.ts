@@ -23,7 +23,7 @@ const H = 3600;
 describe("the sidebar", () => {
   const sidebar = (at: string, scope: string[] | null = null) => {
     path.current = at;
-    return render(Sidebar, { org: "Kivu Advisory", admin: { name: "Aline Keza", scope }, waiting: 3, signOut: null });
+    return render(Sidebar, { org: "Kivu Advisory", admin: { name: "Aline Keza", scope }, waiting: 3, signOut: null, pages: ["/overview", "/my-week", "/attendance", "/people", "/directory", "/timesheets", "/reports", "/intelligence", "/clients", "/settings"] });
   };
 
   it("lists the firm's pages in the Polished order, with Approvals counting what's waiting", () => {
@@ -191,7 +191,7 @@ describe("Clients and projects", () => {
   const buttons = (html: string, name: string) => [...html.matchAll(/<button[^>]*>(.*?)<\/button>/g)].filter((m) => text(m[1]!).trim() === name).length;
 
   it("offers each action once: New client in the middle until there are clients, New project until there are projects", () => {
-    const list = (clients: unknown[]) => render(ClientsScreen, { data: { clients, assignable: { teams: [], members: [] } } });
+    const list = (clients: unknown[]) => render(ClientsScreen, { data: { canEdit: true, showsHours: true, clients, assignable: { teams: [], members: [] } } });
     const client = { id: "c1", name: "Lakeside Breweries", code: "LKB", billable: true, aliases: [], domains: [], emailDomains: [], archived: false, seconds: 0, projects: [] };
     const project = { id: "p1", clientId: "c1", name: "Year-end audit", code: "LKB-24", billable: true, keywords: [], archived: false, seconds: 0, people: 0, assignments: [] };
     const middle = (html: string) => html.split('class="empty"')[1] ?? "";
@@ -205,7 +205,7 @@ describe("Clients and projects", () => {
   });
 
   it("says there are no clients yet in one sentence, without explaining the app", () => {
-    const html = text(render(ClientsScreen, { data: { clients: [], assignable: { teams: [], members: [] } } }));
+    const html = text(render(ClientsScreen, { data: { canEdit: true, showsHours: true, clients: [], assignable: { teams: [], members: [] } } }));
     expect(html).toContain("No clients yet.");
     expect(html).not.toContain("starts matching");
   });
@@ -213,7 +213,7 @@ describe("Clients and projects", () => {
   it("shows how Daylens spots a project and its client's colour in the list", () => {
     const project = { id: "p1", clientId: "c1", name: "Year-end audit", code: "LKB-24", billable: true, keywords: ["stock count"], archived: false, seconds: 74 * H, people: 6, assignments: [] };
     const client = { id: "c1", name: "Lakeside Breweries", code: "LKB", billable: true, aliases: [], domains: [], emailDomains: [], archived: false, seconds: 74 * H, projects: [project] };
-    const html = render(ClientsScreen, { data: { clients: [client], assignable: { teams: [], members: [] } }, selected: "p1" });
+    const html = render(ClientsScreen, { data: { canEdit: true, showsHours: true, clients: [client], assignable: { teams: [], members: [] } }, selected: "p1" });
     expect(text(html)).toContain("How Daylens spots it");
     expect(text(html)).toContain("Lakeside Breweries · LKB-24");
     expect(html).toContain('class="tone-dot" data-tone="1"');

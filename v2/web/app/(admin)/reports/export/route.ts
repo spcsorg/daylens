@@ -1,4 +1,5 @@
 import { currentSession } from "@/lib/auth";
+import { logExport } from "@/lib/data";
 import { AccessError } from "@/lib/data/access";
 import { getReports } from "@/lib/data/reports";
 import { addDays } from "@/lib/domain/time";
@@ -25,7 +26,9 @@ export async function GET(request: Request) {
       for (const p of people) table.rows.push([week, through, "Person", p.name.trim(), p.team.trim(), hours(current ? p.seconds : p.previousSeconds),
         hours(current ? p.billableSeconds : p.previousBillableSeconds), Number(current ? p.approved : p.previousApproved), null]);
     }
-    return await download([table], q.get("format") === "pdf" ? "pdf" : "csv", `daylens-reports-${data.weekStart}`);
+    const format = q.get("format") === "pdf" ? "pdf" : "csv";
+    await logExport(session, `Reports, week of ${data.weekStart}, ${format}`);
+    return await download([table], format, `daylens-reports-${data.weekStart}`);
   } catch (error) {
     if (error instanceof AccessError) return new Response(error.message, { status: 403 });
     return new Response("Daylens couldn’t export this report. Try again.", { status: 500 });

@@ -12,7 +12,7 @@ import { POST as mcp } from "@/app/mcp/route";
 import { POST as register } from "@/app/oauth/register/route";
 import { POST as revoke } from "@/app/oauth/revoke/route";
 import { POST as token } from "@/app/oauth/token/route";
-import { getAudit, setClientArchived, setMemberActive, updateMember } from "@/lib/data";
+import { getAudit, setAccess, setClientArchived, setMemberActive, updateMember } from "@/lib/data";
 import { AccessError } from "@/lib/data/access";
 import { allowClaude, backToClaude, disconnectClaude, getClaude, readRequest } from "@/lib/data/claude";
 import { pruneOrgs } from "@/lib/data/retention";
@@ -166,7 +166,7 @@ it("renews without the person, and ends the connection when an old refresh token
   expect(await getClaude(as("Paul Mwangi"), env.db)).toMatchObject({ connected: false });
 });
 
-it("stops at once when the person disconnects, is switched off or loses the role, and when Claude signs out", async () => {
+it("stops at once when the person disconnects, is switched off, loses the role or the switch to add, and when Claude signs out", async () => {
   const [paul, diane] = [as("Paul Mwangi"), as("Diane Ingabire")];
   const works = async (t: { access_token: string }) => (await send(t.access_token, "tools/call", { name: "list_clients" })).status === 200;
 
@@ -186,16 +186,25 @@ it("stops at once when the person disconnects, is switched off or loses the role
   expect(await works(hers)).toBe(true);
 
   const teams = env.tables.teamMembers.filter((r) => r.memberId === diane.memberId);
-  const put = (role: "employee" | "approver" | "admin") => updateMember(paul, diane.memberId, {
-    role, adminScope: role === "admin" ? "teams" : null, teamIds: teams.map((r) => r.teamId), adminTeamIds: role === "admin" ? teams.filter((r) => r.isAdminScope).map((r) => r.teamId) : [],
-  }, env.db);
+  const audit = env.tables.teams.find((t) => t.name === "Audit")!.id;
+  const give = (level: "statistics" | "everything", add: boolean) => setAccess(paul, diane.memberId, { firm: null, teams: { [audit]: level }, leave: true, approve: true, export: true, add }, env.db);
+  const refused = async (why: string) => {
+    expect(await works(hers), why).toBe(false);
+    expect((await renew(hers.refresh_token)).body, why).toEqual({ error: "invalid_grant" });
+    for (const read of [getClaude, getWaiting, (who: typeof diane) => allowClaude(who, ask(challenge)!, env.db), (who: typeof diane) => discardWaiting(who, [], env.db)]) await expect(read(diane, env.db), why).rejects.toThrow(AccessError);
+  };
+  await give("everything", false);
+  await refused("no switch to add");
+  await give("statistics", true);
+  expect(await works(hers), "sees totals and may add clients").toBe(true);
+  expect((await tool(hers.access_token, "list_teams")).structuredContent).toEqual({ teams: [] });
   for (const role of ["employee", "approver"] as const) {
-    await put(role);
-    expect(await works(hers), role).toBe(false);
-    await expect(getClaude(diane, env.db)).rejects.toThrow(AccessError);
-    await expect(allowClaude(diane, ask(challenge)!, env.db)).rejects.toThrow(AccessError);
+    await updateMember(paul, diane.memberId, { role, teamIds: teams.map((r) => r.teamId) }, env.db);
+    await refused(role);
   }
-  await put("admin");
+  await setAccess(paul, diane.memberId, {
+    firm: null, teams: Object.fromEntries(env.tables.accessGrants.filter((g) => g.memberId === diane.memberId).map((g) => [g.teamId!, g.level])), leave: true, approve: true, export: true, add: true,
+  }, env.db);
 
   await revoke(post("/oauth/revoke", new URLSearchParams({ token: hers.access_token }).toString()));
   expect(await works(hers)).toBe(false);
@@ -392,11 +401,11 @@ it("gives a team admin's Claude their own teams, and refuses a team they have lo
   expect((await list(access_token, [{ name: "Tamsin Foods", team: "Advisory" }, { name: "Fern Books", team: "Tax" }])).structuredContent).toMatchObject({ waiting: 2, unknown_teams: ["Advisory"] });
   const ids = (await getWaiting(diane, env.db)).map((r) => r.id);
   const tax = env.tables.teams.find((t) => t.name === "Tax")!.id;
-  await q("update team_members set is_admin_scope = false where member_id = $1 and team_id = $2", [diane.memberId, tax]);
+  await q("delete from access_grants where member_id = $1 and team_id = $2", [diane.memberId, tax]);
   expect((await getWaiting(diane, env.db)).map((r) => [r.name, r.team])).toEqual([["Fern Books", null], ["Tamsin Foods", null]]);
   await expect(approveWaiting(diane, ids, env.db)).rejects.toThrow(AccessError);
   expect(await q("select 1 from clients where name in ('Tamsin Foods', 'Fern Books')")).toEqual([]);
-  await q("update team_members set is_admin_scope = true where member_id = $1 and team_id = $2", [diane.memberId, tax]);
+  await q("insert into access_grants (org_id, member_id, team_id, level) values ($1, $2, $3, 'everything')", [env.tables.orgs[0]!.id, diane.memberId, tax]);
   expect(await approveWaiting(diane, ids, env.db)).toEqual({ clients: 2, projects: 1 });
 });
 

@@ -24,11 +24,14 @@ export function Sidebar({
   org,
   admin,
   waiting,
+  pages,
   signOut,
 }: {
   org: string;
   waiting: number | null;
   admin: { name: string; role: Role; scope: string[] | null };
+  /** What their access opens, from lib/pages.ts. */
+  pages: string[];
   signOut: ReactNode;
 }) {
   const path = usePathname();
@@ -60,18 +63,21 @@ export function Sidebar({
   }, [sheet]);
 
   const top = admin.scope ? "Team" : "Firm";
-  const items: (Item | null)[] = [
+  const all: (Item | null)[] = [
     { href: "/overview", label: top, icon: "grid" },
+    { href: "/totals", label: "Team totals", icon: "grid" },
     { href: "/my-week", label: "My week", icon: "columns" },
     { href: "/attendance", label: "Attendance and leave", icon: "clipboard" },
     { href: "/people", label: "People report", icon: "chart" },
     null,
     { href: "/directory", label: "People", icon: "people" },
     { href: "/clients", label: "Clients", icon: "briefcase" },
+    { href: "/team", label: "Your team", icon: "people" },
     { href: "/timesheets", label: "Approvals", icon: "approvals" },
     { href: "/reports", label: "Reports", icon: "chart" },
     { href: "/intelligence", label: "Intelligence", icon: "ask" },
   ];
+  const items = all.filter((x) => !x || pages.includes(x.href)).filter((x, i, kept) => x || i < kept.length - 1);
   const current = items.find((x) => x && inside(path, x.href));
   const title = TITLES.find(([href]) => inside(path, href))?.[1] ?? current?.label ?? top;
 
@@ -118,9 +124,9 @@ export function Sidebar({
       <div popover="auto" ref={menu} id="rail-menu">
         <div className="rail-user">
           <b>{admin.name}</b>
-          <small>{org} · {roleLabel(admin.role)} · {admin.scope ? admin.scope.join(", ") : "Whole firm"}</small>
+          <small>{org} · {roleLabel(admin.role)} · {admin.scope ? admin.scope.join(", ") || "Totals only" : "Whole firm"}</small>
         </div>
-        {nav("/settings", "Settings", "settings", inside(path, "/settings"))}
+        {pages.includes("/settings") && nav("/settings", "Settings", "settings", inside(path, "/settings"))}
         <hr />
         {signOut}
       </div>

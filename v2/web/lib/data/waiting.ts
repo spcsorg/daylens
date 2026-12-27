@@ -3,8 +3,8 @@ import { appDb, asAdmin, type Db, type Tx } from "../db/client";
 import * as s from "../db/schema";
 import { loadAssignments, loadOrg } from "../db/store";
 import type { Tables } from "../domain/model";
-import { requireAdmin, requireAssignee, type Access, type Session } from "./access";
-import { addClient, addProject, asWriter, audit, ValidationError } from "./catalog";
+import { dashboardAccess, requireAssignee, requirePower, type Access, type Session } from "./access";
+import { addClient, addProject, asEditor, audit, ValidationError } from "./catalog";
 
 /**
  * What Claude can read and send, and the list a person then checks. Claude sees team and client names and nothing else, and
@@ -22,7 +22,7 @@ export const FIRST_PROJECT = "Client work";
 
 const key = (name: string) => name.toLowerCase();
 
-/** The teams this person can add to a project: every team, or the ones they are an admin of. */
+/** The teams this person can add to a project: every team, or the ones whose people they see. */
 const teamsOf = (t: Tables, access: Access) => t.teams.filter((x) => x.orgId === access.org.id && (!access.teamIds || access.teamIds.includes(x.id)));
 
 /** The clients whose names this person sees in Daylens. */
@@ -37,7 +37,9 @@ const projectOf = (row: { project: string; teamId: string | null }) => row.proje
 const read = <T>(session: Session, db: Db, fn: (t: Tables, access: Access, tx: Tx) => T | Promise<T>) =>
   asAdmin(db, session.memberId, async (tx) => {
     const t = await loadOrg(tx, session.memberId);
-    return fn(t, requireAdmin(t, session), tx);
+    const access = dashboardAccess(t, session);
+    requirePower(access, "add");
+    return fn(t, access, tx);
   });
 
 export function listTeams(session: Session, db: Db = appDb()) {
@@ -78,7 +80,7 @@ function readList(input: unknown): Sent[] {
 /** Keeps a list Claude sent, for this person to check. Sending one again changes its teams and adds nothing twice. */
 export function sendClients(session: Session, input: unknown, db: Db = appDb()) {
   const sent = readList(input);
-  return asWriter(session, db, async (tx, t, access) => {
+  return asEditor(session, db, async (tx, t, access) => {
     const teams = new Map(teamsOf(t, access).map((x) => [key(x.name), x.id]));
     const isHere = ({ name, project }: Sent) => {
       const client = findClient(t, access, name);
@@ -144,7 +146,7 @@ function free(taken: { code: string }[], make: (n: number) => string) {
 
 /** Adds the rows a person picked as clients, projects and team assignments. All of them or none. */
 export function approveWaiting(session: Session, ids: string[], db: Db = appDb()) {
-  return asWriter(session, db, async (tx, t, access) => {
+  return asEditor(session, db, async (tx, t, access) => {
     const rows = await take(tx, access, ids);
     await loadAssignments(tx, t, access.org.id);
     const added = { clients: 0, projects: 0 };
@@ -181,7 +183,7 @@ export function approveWaiting(session: Session, ids: string[], db: Db = appDb()
 
 /** Removes the rows a person picked from their list. */
 export function discardWaiting(session: Session, ids: string[], db: Db = appDb()) {
-  return asWriter(session, db, async (tx, _t, access) => {
+  return asEditor(session, db, async (tx, _t, access) => {
     const rows = await take(tx, access, ids);
     await audit(tx, access, "client_list.discarded", `member:${access.member.id}`, count(rows.length, "client"));
   });

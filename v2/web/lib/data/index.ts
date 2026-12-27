@@ -2,16 +2,18 @@ import { addDays, dayEnd, dayStart, datesBetween, DAY_MS, mondayOf } from "../do
 import { appDb, asAdmin, type Db } from "../db/client";
 import type { Tables } from "../domain/model";
 import { loadAssignments, loadBlocks, loadClientAssignments, loadDevices, loadFirstDays, loadLastReview, loadLeave, loadOrg, loadRollups, loadTimesheet, loadTimesheets, loadWaiting, splitClientTime } from "../db/store";
-import { AccessError, membersInScope, requireAdmin, requireMemberInScope, type Session } from "./access";
+import { AccessError, dashboardAccess, leaveMembers, membersInScope, requireAdmin, requireMemberInScope, seesPeople, type Session } from "./access";
 import { serverFailure } from "../serverFailures";
 import { asReviewer, reviewDetails, type ReviewAccess } from "./review";
 import { ACTIVE_WINDOW_MS, attendance, catalog, directory, me, overview, people, person, sentLines, settings, timesheetQueue, timesheetReview, type AttendanceArgs, type OverviewArgs, type PeopleArgs, type Range, type TimesheetQueue } from "./queries";
 
 export { approveTimesheets, getReviewer, rejectTimesheet, reopenTimesheet } from "./review";
 export { recordLeave, removeLeave, updateLeave } from "./leave";
-export { setMemberActive, updateMember, updatePolicy } from "./settings";
+export { setAccess, setMemberActive, updateMember, updatePolicy } from "./settings";
+export { getTotals } from "./totals-only";
+export { getMyTeam, pickPerson, startTeam } from "./my-team";
 export { getOdoo, saveOdoo, sendToOdoo, type OdooResult } from "./odoo";
-export { getAudit } from "./audit";
+export { getAudit, logExport } from "./audit";
 export { assign, createClient, createProject, setClientArchived, setProjectArchived, unassign, updateAssignment, updateClient, updateProject, ValidationError } from "./catalog";
 
 /**
@@ -26,12 +28,12 @@ export function getMe(session: Session, db: Db = appDb()) {
   return asAdmin(db, session.memberId, async (tx) => {
     const t = await loadOrg(tx, session.memberId);
     const out = me(t, session);
-    const access = requireAdmin(t, session);
+    const access = dashboardAccess(t, session);
     // In a savepoint, so a count that fails is unknown (null) and doesn't take the page with it.
-    const waiting = await tx.transaction((sp) => loadWaiting(sp, access.org.id, membersInScope(t, access, undefined, true).map((m) => m.id))).catch(() => {
+    const waiting = access.can.approve ? await tx.transaction((sp) => loadWaiting(sp, access.org.id, membersInScope(t, access, undefined, true).map((m) => m.id))).catch(() => {
       serverFailure("NextRender");
       return null;
-    });
+    }) : [];
     return { ...out, waitingTimesheets: waiting && waiting.reduce((a, w) => a + w.count, 0) };
   });
 }
@@ -89,7 +91,7 @@ export function getPerson(session: Session, args: Range & { memberId: string }, 
 export function getCatalog(session: Session, range: Range, db: Db = appDb()) {
   return asAdmin(db, session.memberId, async (tx) => {
     const t = await loadOrg(tx, session.memberId);
-    const access = requireAdmin(t, session);
+    const access = dashboardAccess(t, session);
     await loadAssignments(tx, t, access.org.id);
     await loadRollups(tx, t, access.org.id, range.from, range.to, membersInScope(t, access, undefined, true).map((m) => m.id));
     return catalog(t, session, range);
@@ -130,10 +132,10 @@ export function getTimesheetReview(session: Session, id: string, db: Db = appDb(
 export function getAttendance(session: Session, args: AttendanceArgs, now = Date.now(), db: Db = appDb()) {
   return asAdmin(db, session.memberId, async (tx) => {
     const t = await loadOrg(tx, session.memberId);
-    const access = requireAdmin(t, session);
-    const ids = membersInScope(t, access, args.teamId).map((m) => m.id);
+    const access = dashboardAccess(t, session);
+    const ids = (seesPeople(access) ? membersInScope(t, access) : []).map((m) => m.id);
     await loadRollups(tx, t, access.org.id, args.from, args.to, ids);
-    await loadLeave(tx, t, access.org.id, args.from, args.to, ids);
+    await loadLeave(tx, t, access.org.id, args.from, args.to, [...new Set([...ids, ...leaveMembers(t, access).map((m) => m.id)])]);
     return attendance(t, session, args, await loadFirstDays(tx, access.org.id, ids), now);
   });
 }

@@ -1,7 +1,7 @@
 import { getOdoo, getTimesheetReview, getTimesheets } from "@/lib/data";
 import { AccessError } from "@/lib/data/access";
 import { period } from "@/lib/period";
-import { loadViewer, requireSession, today } from "@/lib/session";
+import { loadViewer, openPage, requireSession, today } from "@/lib/session";
 import { reviewRows, tabs } from "./queue";
 import { TimesheetsScreen } from "./TimesheetsScreen";
 
@@ -9,6 +9,7 @@ export default async function TimesheetsPage({ searchParams }: { searchParams: P
   const params = await searchParams;
   const session = await requireSession();
   const { admin, reviewer } = await loadViewer();
+  if (admin) await openPage("/timesheets");
   const timeZone = reviewer ? reviewer.timeZone : admin.org.timeZone;
   const week = period("week", params.date, await today(timeZone));
   const teamId = admin ? params.team : undefined;
@@ -37,7 +38,8 @@ export default async function TimesheetsPage({ searchParams }: { searchParams: P
       review={review}
       problem={problem}
       timeZone={timeZone}
-      odoo={!!admin && !!(await getOdoo(session))}
+      canExport={!!admin?.can.export}
+      odoo={!!admin?.can.export && !!(await getOdoo(session))}
     />
   );
 }

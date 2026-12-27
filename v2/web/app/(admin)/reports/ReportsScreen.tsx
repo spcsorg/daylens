@@ -94,7 +94,7 @@ function People({ data, last, sort, dir, onSort }: { data: Reports; last: string
   );
 }
 
-export function ReportsScreen({ data, now, team, client }: ReportProps) {
+export function ReportsScreen({ data, now, team, client, canExport }: ReportProps & { canExport: boolean }) {
   const { weekStart, people, current, previous, clients } = data;
   const last = lastWeek(data);
   const [sort, setSort] = useState<Sort>("seconds");
@@ -130,7 +130,7 @@ export function ReportsScreen({ data, now, team, client }: ReportProps) {
       <div className="report-body">
         <Header title="Reports" sub={reportSub({ data, now, team, client })}>
           <ReportFilters path="/reports" data={data} now={now} team={team} client={client} />
-          <button className="btn secondary small" popoverTarget="report-export" disabled={exporting} aria-busy={exporting}>
+          {canExport && <><button className="btn secondary small" popoverTarget="report-export" disabled={exporting} aria-busy={exporting}>
             <Icon name="download" />Export
           </button>
           <div id="report-export" popover="auto">
@@ -138,7 +138,7 @@ export function ReportsScreen({ data, now, team, client }: ReportProps) {
               e.currentTarget.parentElement?.hidePopover();
               void exportReport(format);
             }}>{format.toUpperCase()}</button>)}
-          </div>
+          </div></>}
           <AskButton params={params} />
         </Header>
         {failed && <p className="notice problem" role="alert">Daylens couldn’t export this report. Check your connection and try again.</p>}

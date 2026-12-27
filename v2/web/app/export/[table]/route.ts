@@ -1,12 +1,12 @@
 import { currentSession } from "@/lib/auth";
 import { reviewRows, tabs } from "@/app/(admin)/timesheets/queue";
-import { getAttendance, getAudit, getMe, getPeople, getTimesheetExport } from "@/lib/data";
+import { getAttendance, getAudit, getMe, getPeople, getTimesheetExport, getTotals, logExport } from "@/lib/data";
 import { AccessError, type Session } from "@/lib/data/access";
 import { localDate } from "@/lib/domain/time";
 import { download, type Format } from "@/lib/export";
 import { period } from "@/lib/period";
 import { serverFailure } from "@/lib/serverFailures";
-import { attendanceTable, auditTable, peopleTable, sortPeople, timesheetLinesTable, timesheetProjectsTable, timesheetsTable, type Table } from "@/lib/tables";
+import { attendanceTable, auditTable, peopleTable, sortPeople, timesheetLinesTable, timesheetProjectsTable, timesheetsTable, totalsTable, type Table } from "@/lib/tables";
 
 export const dynamic = "force-dynamic";
 
@@ -45,6 +45,10 @@ async function build(session: Session, table: string, format: Format, q: Record<
     const view = await getAudit(session, { from: p.from, to: p.to, person: q.person, action: q.action }, Infinity);
     return { data: [auditTable(view, p.label)], file: `audit-log-${p.from.slice(0, 7)}` };
   }
+  if (table === "totals") {
+    const data = await getTotals(session, { date: q.date });
+    return { data: [totalsTable(data, period("week", data.weekStart, today).label)], file: `team-totals-${data.weekStart}` };
+  }
   return null;
 }
 
@@ -58,6 +62,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ tabl
   try {
     const built = await build(session, table, format, Object.fromEntries(url.searchParams));
     if (!built) return new Response("Couldn’t export: there’s no such table.", { status: 404 });
+    await logExport(session, `${built.data[0]!.name}, ${format}`);
     return await download(built.data, format, built.file);
   } catch (e) {
     if (e instanceof AccessError) return new Response(`Couldn’t export. ${e.message}.`, { status: 403 });

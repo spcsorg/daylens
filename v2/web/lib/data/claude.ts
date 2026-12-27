@@ -3,7 +3,7 @@ import { and, eq, gt, inArray, lt, or, sql } from "drizzle-orm";
 import { appDb, asAdmin, type Db, type Tx } from "../db/client";
 import * as s from "../db/schema";
 import { loadOrg } from "../db/store";
-import { requireAdmin, type Session } from "./access";
+import { dashboardAccess, requirePower, type Session } from "./access";
 import { asWriter, audit } from "./catalog";
 
 /**
@@ -52,10 +52,17 @@ export function backToClaude(asked: Asked, origin: string, answer: { code: strin
   return url.toString();
 }
 
+/** This person and their firm, if they may add clients. */
+async function adder(tx: Tx, session: Session) {
+  const access = dashboardAccess(await loadOrg(tx, session.memberId), session);
+  requirePower(access, "add");
+  return access;
+}
+
 /** The firm Claude would connect to, and whether this person's Claude is connected. Refuses anyone who can't add clients. */
 export function getClaude(session: Session, db: Db = appDb()) {
   return asAdmin(db, session.memberId, async (tx) => {
-    const { org, member } = requireAdmin(await loadOrg(tx, session.memberId), session);
+    const { org, member } = await adder(tx, session);
     const connections = await tx.select({ id: s.claudeConnections.id }).from(s.claudeConnections)
       .where(and(eq(s.claudeConnections.memberId, member.id), gt(s.claudeConnections.refreshExpires, new Date())));
     return { firm: org.shortName, email: member.email, connected: connections.length > 0 };
@@ -64,7 +71,7 @@ export function getClaude(session: Session, db: Db = appDb()) {
 
 /** A one-time code for a person who pressed Allow. */
 export async function allowClaude(session: Session, asked: Asked, db: Db = appDb()) {
-  const { org, member } = await asAdmin(db, session.memberId, async (tx) => requireAdmin(await loadOrg(tx, session.memberId), session));
+  const { org, member } = await asAdmin(db, session.memberId, (tx) => adder(tx, session));
   const code = secret();
   await db.insert(s.claudeCodes).values({
     codeHash: hash(code), orgId: org.id, memberId: member.id, redirectUri: asked.redirectUri, challenge: asked.challenge, expiresAt: new Date(Date.now() + CODE_MS),
@@ -81,8 +88,8 @@ export function disconnectClaude(session: Session, db: Db = appDb()) {
   });
 }
 
-/** The people Claude may act for: active, in a role that can add clients. Checked on every request, so a change to either counts at once. */
-const mayConnect = and(eq(s.members.status, "active"), inArray(s.members.role, ["owner", "admin"]));
+/** The people Claude may act for: active, and an owner or an admin with the switch to add. Checked on every request, so a change counts at once. */
+const mayConnect = and(eq(s.members.status, "active"), or(eq(s.members.role, "owner"), and(eq(s.members.role, "admin"), eq(s.members.canAdd, true))));
 
 /** The person a request from Claude acts for, or null. */
 export async function claudeSession(authorization: string | null, db: Db = appDb()): Promise<Session | null> {

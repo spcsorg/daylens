@@ -2,7 +2,7 @@ import Link from "next/link";
 import { getOverview } from "@/lib/data";
 import { coreHours, hoursText, hrs, workingDays } from "@/lib/format";
 import { period } from "@/lib/period";
-import { loadMe, requireSession, today } from "@/lib/session";
+import { openPage, requireSession, today } from "@/lib/session";
 import { AutoRefresh } from "../../ui/AutoRefresh";
 import { Filters } from "../../ui/Filters";
 import { AskButton, Empty, Header, Segmented, Stat, Steps } from "../../ui/parts";
@@ -17,7 +17,7 @@ function href(params: Params, changes: Params) {
 
 export default async function OverviewPage({ searchParams }: { searchParams: Promise<Params> }) {
   const params = await searchParams;
-  const [session, me, now] = [await requireSession(), await loadMe(), await today()];
+  const [session, me, now] = [await requireSession(), await openPage("/overview"), await today()];
   const p = period(params.period, params.date, now);
   const billable = params.billable === "billable" ? true : params.billable === "non-billable" ? false : undefined;
   const team = me.teams.find((t) => t.id === params.team);

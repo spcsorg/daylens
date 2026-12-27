@@ -1,7 +1,7 @@
 import { and, eq, sql } from "drizzle-orm";
 import { appDb, type Db } from "../db/client";
 import { clientAssignments, teamMembers } from "../db/schema";
-import { AccessError, requireMemberInScope, type Session } from "./access";
+import { AccessError, requireMemberInScope, requirePower, type Session } from "./access";
 import { asWriter, audit, ValidationError } from "./catalog";
 
 export type DirectoryEdit =
@@ -13,6 +13,7 @@ export type DirectoryEdit =
 export function editDirectory(session: Session, input: DirectoryEdit, db: Db = appDb()) {
   return asWriter(session, db, async (tx, t, access) => {
     if (access.teamIds !== null) throw new AccessError("You need admin access to the whole firm.");
+    requirePower(access, "add");
     const orgId = access.org.id;
     if (input.kind === "createTeam") {
       const name = input.name.trim();
@@ -32,11 +33,11 @@ export function editDirectory(session: Session, input: DirectoryEdit, db: Db = a
     const target = `member:${memberId}`;
     if (input.kind === "team") {
       const { teamId } = input;
-      if (teamId !== null && !t.teams.some((x) => x.id === teamId)) throw new ValidationError({ teamId: "Choose a team in this firm." });
-      const current = t.teamMembers.filter((r) => r.memberId === memberId && !r.isAdminScope);
+      if (teamId !== null && !t.teams.some((x) => x.id === teamId && !x.leadId)) throw new ValidationError({ teamId: "Choose a team in this firm." });
+      const current = t.teamMembers.filter((r) => r.memberId === memberId && !t.teams.find((x) => x.id === r.teamId)?.leadId);
       if (teamId === null ? !current.length : current.length === 1 && current[0]!.teamId === teamId) return;
-      await tx.delete(teamMembers).where(and(eq(teamMembers.orgId, orgId), eq(teamMembers.memberId, memberId), eq(teamMembers.isAdminScope, false)));
-      if (teamId) await tx.insert(teamMembers).values({ orgId, teamId, memberId, isAdminScope: false });
+      await tx.delete(teamMembers).where(and(eq(teamMembers.orgId, orgId), eq(teamMembers.memberId, memberId)));
+      if (teamId) await tx.insert(teamMembers).values({ orgId, teamId, memberId });
       await audit(tx, access, "member.teams_changed", target, teamId ?? "No team");
     } else if (input.kind === "approver") {
       const { approverId } = input;

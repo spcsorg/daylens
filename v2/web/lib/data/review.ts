@@ -3,7 +3,7 @@ import { appDb, asAdmin, type Db, type Tx } from "../db/client";
 import * as s from "../db/schema";
 import { emptyTables, loadOrg } from "../db/store";
 import type { Org, Tables, TimesheetStatus } from "../domain/model";
-import { AccessError, requireAdmin, requireAssignee, type Access, type Session } from "./access";
+import { AccessError, requireAdmin, requireAssignee, requirePower, type Access, type Session } from "./access";
 import { asWriter, audit, ValidationError } from "./catalog";
 import type { ProjectLabel } from "./queries";
 
@@ -47,7 +47,9 @@ export function asReviewer<T>(session: Session, db: Db, fn: (tx: Tx, t: Tables, 
       return fn(tx, emptyTables(), { member: { id: session.memberId }, org, details: [] });
     }
     const t = await loadOrg(tx, session.memberId);
-    return fn(tx, t, requireAdmin(t, session));
+    const access = requireAdmin(t, session);
+    requirePower(access, "approve");
+    return fn(tx, t, access);
   });
 }
 
@@ -118,6 +120,7 @@ export function rejectTimesheet(session: Session, seen: Seen, comment: string, d
 /** Unlocks an approved timesheet and puts it back to submitted; the reason goes on the timesheet and in the audit log. */
 export function reopenTimesheet(session: Session, seen: Seen, reason: string, db: Db = appDb()) {
   return asWriter(session, db, async (tx, t, access) => {
+    requirePower(access, "approve");
     const v = note(reason, "reason", "Say why it needs reopening. It goes in the audit log.");
     await move(tx, t, access, [seen], "approved", "submitted", { approvedBy: null, approvedAt: null, reviewNote: v }, v);
   });

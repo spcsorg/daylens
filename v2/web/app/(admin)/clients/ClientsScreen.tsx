@@ -46,8 +46,8 @@ export function ClientsScreen({ data, selected, waiting = 0 }: { data: Catalog; 
   const head = (
     <Header title="Clients and projects" sub={`${active.length} clients · ${active.flatMap((c) => c.projects).filter((p) => !p.archived).length} projects`}>
       {waiting > 0 && <Link href="/clients/check" className="btn secondary small">{waiting} from Claude to check</Link>}
-      {data.clients.length > 0 && <button type="button" className="btn quiet small" onClick={() => setOpen({ kind: "client", id: null })}>New client</button>}
-      {active.length > 0 && projects.length > 0 && (
+      {data.canEdit && data.clients.length > 0 && <button type="button" className="btn quiet small" onClick={() => setOpen({ kind: "client", id: null })}>New client</button>}
+      {data.canEdit && active.length > 0 && projects.length > 0 && (
         <button type="button" className="btn primary small" onClick={() => setOpen({ kind: "project", id: null, clientId: client && !client.archived ? client.id : undefined })}>
           <Icon name="plus" />
           New project
@@ -92,7 +92,7 @@ export function ClientsScreen({ data, selected, waiting = 0 }: { data: Catalog; 
         <div className="scroll">
           <Empty
             lede="No clients yet."
-            action={<button type="button" className="btn primary small" onClick={() => setOpen({ kind: "client", id: null })}><Icon name="plus" />New client</button>}
+            action={data.canEdit && <button type="button" className="btn primary small" onClick={() => setOpen({ kind: "client", id: null })}><Icon name="plus" />New client</button>}
           />
         </div>
         {dialogs}
@@ -113,7 +113,7 @@ export function ClientsScreen({ data, selected, waiting = 0 }: { data: Catalog; 
         <span className="app-row-name">{p.name}</span>
         <span className="app-row-detail"><span className={archived ? undefined : "row-client"}>{c.name} · </span>{p.code}{p.billable ? "" : " · non-billable"}</span>
       </span>
-      <span className="app-row-ms">{p.seconds > 0 ? hrs(p.seconds) : "—"}</span>
+      {data.showsHours && <span className="app-row-ms">{p.seconds > 0 ? hrs(p.seconds) : "—"}</span>}
       <Icon name="chevron-right" />
     </button>
   );
@@ -137,13 +137,13 @@ export function ClientsScreen({ data, selected, waiting = 0 }: { data: Catalog; 
               <>
                 {groups.map((c) => (
                   <div key={c.id}>
-                    <button type="button" className="list-group" title={`Edit ${c.name}`} onClick={() => setOpen({ kind: "client", id: c.id })}>
+                    <button type="button" className="list-group" disabled={!data.canEdit} title={data.canEdit ? `Edit ${c.name}` : undefined} onClick={() => setOpen({ kind: "client", id: c.id })}>
                       <span className="tone-dot" data-tone={tone(c.id)} />
                       <span className="grow">{c.name}</span>
                       <span className="faint">{c.code}</span>
                     </button>
                     {shown(c, false).map((p) => row(c, p))}
-                    {!c.projects.some((p) => !p.archived) && (
+                    {data.canEdit && !c.projects.some((p) => !p.archived) && (
                       <button type="button" className="app-row" onClick={() => setOpen({ kind: "project", id: null, clientId: c.id })}>
                         <span className="app-row-detail">No projects yet. Add one.</span>
                       </button>
@@ -153,7 +153,7 @@ export function ClientsScreen({ data, selected, waiting = 0 }: { data: Catalog; 
                 {(archivedRows.length > 0 || archivedEmpty.length > 0) && <div className="list-divider">Archived</div>}
                 {archivedRows.map(({ c, p }) => row(c, p, true))}
                 {archivedEmpty.map((c) => (
-                  <button key={c.id} type="button" className="list-group" onClick={() => setOpen({ kind: "client", id: c.id })}>
+                  <button key={c.id} type="button" className="list-group" disabled={!data.canEdit} onClick={() => setOpen({ kind: "client", id: c.id })}>
                     <span className="tone-dot" data-tone="none" />
                     <span className="grow">{c.name}</span>
                     <span className="faint">{c.code}</span>
@@ -163,14 +163,14 @@ export function ClientsScreen({ data, selected, waiting = 0 }: { data: Catalog; 
             )}
           </div>
           {project && client ? (
-            <ProjectDetail key={project.id} project={project} client={client} notify={notify} open={setOpen} back={() => {
+            <ProjectDetail key={project.id} canEdit={data.canEdit} showsHours={data.showsHours} project={project} client={client} notify={notify} open={setOpen} back={() => {
               setCurrent(undefined);
               window.history.replaceState(null, "", "/clients");
             }} />
           ) : (
             <Empty
               lede="No projects yet."
-              action={<button type="button" className="btn primary small" onClick={() => setOpen({ kind: "project", id: null })}><Icon name="plus" />New project</button>}
+              action={data.canEdit && <button type="button" className="btn primary small" onClick={() => setOpen({ kind: "project", id: null })}><Icon name="plus" />New project</button>}
             />
           )}
         </div>
@@ -193,8 +193,9 @@ function useSave(notify: Notify) {
   return [busy, save] as const;
 }
 
-function ProjectDetail({ project, client, notify, open, back }: { project: CatalogProject; client: CatalogClient; notify: Notify; open: (o: Open) => void; back: () => void }) {
-  const [busy, save] = useSave(notify);
+function ProjectDetail({ canEdit, showsHours, project, client, notify, open, back }: { canEdit: boolean; showsHours: boolean; project: CatalogProject; client: CatalogClient; notify: Notify; open: (o: Open) => void; back: () => void }) {
+  const [saving, save] = useSave(notify);
+  const busy = saving || !canEdit;
   const archived = project.archived || client.archived;
   const setClient = (changes: Record<string, string[]>, done: string) => save(() => saveClient(client.id, changes), done);
   return (
@@ -207,10 +208,10 @@ function ProjectDetail({ project, client, notify, open, back }: { project: Catal
           <div className="detail-kicker">{client.name} · {project.code}</div>
           <h2>{project.name}</h2>
         </div>
-        <button type="button" className="btn secondary small" onClick={() => open({ kind: "project", id: project.id })}>
+        {canEdit && <button type="button" className="btn secondary small" onClick={() => open({ kind: "project", id: project.id })}>
           <Icon name="edit" />
           Edit
-        </button>
+        </button>}
       </div>
       {archived && (
         <div className="notice">
@@ -227,10 +228,10 @@ function ProjectDetail({ project, client, notify, open, back }: { project: Catal
           </button>
         </div>
       )}
-      <div className="stats">
+      {showsHours && <div className="stats">
         <Stat label="This week" value={hoursText(project.seconds)} unit="h" />
         <Stat label="People with time on it" value={project.people} />
-      </div>
+      </div>}
       <section>
         <h3 className="section-title">Billing</h3>
         <div className="rows">
@@ -253,32 +254,32 @@ function ProjectDetail({ project, client, notify, open, back }: { project: Catal
             </div>
             <span className="muted num">{project.code}</span>
           </div>
-          <div className="settings-row">
+          {showsHours && <div className="settings-row">
             <div className="settings-row-text">
               <span className="settings-row-label">Client summary</span>
               <span className="settings-row-detail">Hours, approvals and notes over a range, in words for a bill.</span>
             </div>
             <Link className="btn secondary small" href={`/clients/summary?client=${client.id}`}>Open</Link>
-          </div>
+          </div>}
         </div>
       </section>
       <section>
         <h3 className="section-title">How Daylens spots it</h3>
         <dl className="kv spots">
             <dt>Client names</dt>
-            <dd><Chips label="Other name" fixed={client.name} busy={busy} items={client.aliases} onChange={(aliases, done) => setClient({ aliases }, done)} /></dd>
+            <dd><Chips label="Other name" fixed={client.name} canEdit={canEdit} busy={busy} items={client.aliases} onChange={(aliases, done) => setClient({ aliases }, done)} /></dd>
             <dt>Keywords</dt>
-            <dd><Chips label="Keyword" busy={busy} items={project.keywords} onChange={(keywords, done) => save(() => saveProject(project.id, { keywords }), done)} /></dd>
+            <dd><Chips label="Keyword" canEdit={canEdit} busy={busy} items={project.keywords} onChange={(keywords, done) => save(() => saveProject(project.id, { keywords }), done)} /></dd>
             <dt>Websites</dt>
-            <dd><Chips label="Website" busy={busy} items={client.domains} onChange={(domains, done) => setClient({ domains }, done)} /></dd>
+            <dd><Chips label="Website" canEdit={canEdit} busy={busy} items={client.domains} onChange={(domains, done) => setClient({ domains }, done)} /></dd>
             <dt>Email domains</dt>
-            <dd><Chips label="Email domain" busy={busy} items={client.emailDomains} onChange={(emailDomains, done) => setClient({ emailDomains }, done)} /></dd>
+            <dd><Chips label="Email domain" canEdit={canEdit} busy={busy} items={client.emailDomains} onChange={(emailDomains, done) => setClient({ emailDomains }, done)} /></dd>
         </dl>
       </section>
       <section>
         <div className="section-head">
           <h3 className="section-title">Assigned</h3>
-          {!archived && (
+          {canEdit && !archived && (
             <button type="button" className="btn quiet small" onClick={() => open({ kind: "assign", projectId: project.id })}>
               <Icon name="plus" />
               Assign
@@ -291,7 +292,7 @@ function ProjectDetail({ project, client, notify, open, back }: { project: Catal
           ) : (
             project.assignments.map((a) => (
               <div key={a.id} className="settings-row">
-                <span className="avatar">{a.team ? <Icon name="people" size={14} /> : a.editable ? initials(a.name) : "?"}</span>
+                <span className="avatar">{a.team ? <Icon name="people" size={14} /> : a.known ? initials(a.name) : "?"}</span>
                 <div className="settings-row-text">
                   <span className="settings-row-label">{a.team ? `${a.name} team` : a.name}</span>
                   <span className="settings-row-detail">{when(a)}</span>
@@ -321,7 +322,7 @@ function ProjectDetail({ project, client, notify, open, back }: { project: Catal
   );
 }
 
-function Chips({ items, fixed, label, busy, onChange }: { items: string[]; fixed?: string; label: string; busy: boolean; onChange: (next: string[], done: string) => Promise<boolean> }) {
+function Chips({ canEdit, items, fixed, label, busy, onChange }: { canEdit: boolean; items: string[]; fixed?: string; label: string; busy: boolean; onChange: (next: string[], done: string) => Promise<boolean> }) {
   const [adding, setAdding] = useState<string | null>(null);
   const add = async () => {
     const v = adding?.trim();
@@ -334,12 +335,12 @@ function Chips({ items, fixed, label, busy, onChange }: { items: string[]; fixed
       {items.map((x) => (
         <span key={x} className="chip-x">
           {x}
-          <button type="button" aria-label={`Remove ${x}`} disabled={busy} onClick={() => onChange(items.filter((y) => y !== x), `Removed ${x}`)}>
+          {canEdit && <button type="button" aria-label={`Remove ${x}`} disabled={busy} onClick={() => onChange(items.filter((y) => y !== x), `Removed ${x}`)}>
             <Icon name="x" size={12} />
-          </button>
+          </button>}
         </span>
       ))}
-      {adding === null ? (
+      {!canEdit ? !fixed && !items.length && <span className="faint">None</span> : adding === null ? (
         <button type="button" className="chip-x add" disabled={busy} onClick={() => setAdding("")}>
           <Icon name="plus" size={12} />
           Add

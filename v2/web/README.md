@@ -42,7 +42,7 @@ Set `DATABASE_URL` to the migrated staging database, `DAYLENS_WEB_URL` to the HT
 
 ## Connect Claude
 
-An owner or admin adds Daylens to their own Claude from Settings › Claude, or by adding a custom connector in Claude with the address `https://<the dashboard>/mcp`. Claude sees team and client names and sends lists of clients to check. It needs `DAYLENS_WEB_URL` set to an address Claude's servers can reach over HTTPS, so it doesn't work with a dashboard on `localhost`; Claude Code on the same computer does. How it works: [System design](../../docs/system-design.md#enterprise-admin-dashboard-and-org-database).
+An owner, or an admin who may add clients, adds Daylens to their own Claude from Settings › Claude, or by adding a custom connector in Claude with the address `https://<the dashboard>/mcp`. Claude sees team and client names and sends lists of clients to check. It needs `DAYLENS_WEB_URL` set to an address Claude's servers can reach over HTTPS, so it doesn't work with a dashboard on `localhost`; Claude Code on the same computer does. How it works: [System design](../../docs/system-design.md#enterprise-admin-dashboard-and-org-database).
 
 ## Set up a firm
 

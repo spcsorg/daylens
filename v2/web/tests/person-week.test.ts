@@ -10,7 +10,7 @@ const extra = vi.hoisted(() => ({ entries: [] as unknown[], days: {} as Record<s
 vi.mock("next/navigation", () => ({ usePathname: () => "/people/m1", useSearchParams: () => new URLSearchParams(), useRouter: () => ({}) }));
 vi.mock("@/lib/session", () => ({
   requireSession: async () => ({ memberId: "owner" }),
-  loadMe: async () => ({ org: { timeZone: extra.timeZone, workingDays: [1, 2, 3, 4, 5], coreStart: 480, coreEnd: 1020 }, clients: [] }),
+  openPage: async () => ({ org: { timeZone: extra.timeZone, workingDays: [1, 2, 3, 4, 5], coreStart: 480, coreEnd: 1020 }, clients: [] }),
   today: async () => "2026-12-21",
 }));
 vi.mock("@/lib/data", () => ({

@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { getPeople } from "@/lib/data";
 import { period } from "@/lib/period";
-import { loadMe, requireSession, today } from "@/lib/session";
+import { openPage, requireSession, today } from "@/lib/session";
 import { sortPeople } from "@/lib/tables";
 import { ExportButtons } from "../../ui/ExportButtons";
 import { Filters } from "../../ui/Filters";
@@ -17,7 +17,7 @@ function href(params: Params, changes: Params) {
 
 export default async function PeoplePage({ searchParams }: { searchParams: Promise<Params> }) {
   const params = await searchParams;
-  const [session, me, now] = [await requireSession(), await loadMe(), await today()];
+  const [session, me, now] = [await requireSession(), await openPage("/people"), await today()];
   const p = period("week", params.date, now);
   const rows = await getPeople(session, { from: p.from, to: p.to, teamId: params.team, clientId: params.client });
   const { sort, dir } = sortPeople(rows, params.sort, params.dir);
@@ -26,7 +26,7 @@ export default async function PeoplePage({ searchParams }: { searchParams: Promi
     <>
       <Header title="People report" sub={p.current ? `This week · ${p.label}` : `Week of ${p.label}`}>
         <Steps earlier={href(params, { date: p.earlier })} later={p.later && href(params, { date: p.later })} />
-        <ExportButtons table="people" params={{ ...params, date: p.from }} disabled={!rows.length} />
+        {me.can.export && <ExportButtons table="people" params={{ ...params, date: p.from }} disabled={!rows.length} />}
       </Header>
       <div className="scroll">
         <Filters

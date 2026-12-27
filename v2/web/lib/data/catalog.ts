@@ -1,6 +1,6 @@
 import { and, eq, sql } from "drizzle-orm";
 import type { Access } from "./access";
-import { requireAdmin, requireAssignee, type Session } from "./access";
+import { dashboardAccess, requireAssignee, requirePower, type Session } from "./access";
 import { appDb, asAdmin, type Db, type Tx } from "../db/client";
 import * as s from "../db/schema";
 import { loadAssignments, loadOrg } from "../db/store";
@@ -131,10 +131,17 @@ export function asWriter<T>(session: Session, db: Db, fn: (tx: Tx, t: Tables, ac
       await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(app_org_id()::text || ${key}, 0))`);
     }
     const t = await loadOrg(tx, session.memberId);
-    const access = requireAdmin(t, session);
+    const access = dashboardAccess(t, session);
     return fn(tx, t, access);
   });
 }
+
+/** asWriter, for someone who may add clients. */
+export const asEditor: typeof asWriter = (session, db, fn, lock) =>
+  asWriter(session, db, (tx, t, access) => {
+    requirePower(access, "add");
+    return fn(tx, t, access);
+  }, lock);
 
 function findClient(t: Tables, access: Access, id: string) {
   const client = t.clients.find((c) => c.id === id && c.orgId === access.org.id);
@@ -159,11 +166,11 @@ export async function addClient(tx: Tx, t: Tables, access: Access, input: Client
 }
 
 export function createClient(session: Session, input: ClientInput, db: Db = appDb()) {
-  return asWriter(session, db, async (tx, t, access) => (await addClient(tx, t, access, input)).id);
+  return asEditor(session, db, async (tx, t, access) => (await addClient(tx, t, access, input)).id);
 }
 
 export function updateClient(session: Session, id: string, changes: Partial<ClientInput>, db: Db = appDb()) {
-  return asWriter(session, db, async (tx, t, access) => {
+  return asEditor(session, db, async (tx, t, access) => {
     const client = findClient(t, access, id);
     const row = checkClient(t, access, { ...client, ...changes }, id);
     await codeConflict("client", row.code, () => tx.update(s.clients).set(given(row, changes)).where(and(eq(s.clients.id, id), eq(s.clients.orgId, access.org.id))));
@@ -172,7 +179,7 @@ export function updateClient(session: Session, id: string, changes: Partial<Clie
 }
 
 export function setClientArchived(session: Session, id: string, archived: boolean, db: Db = appDb()) {
-  return asWriter(session, db, async (tx, t, access) => {
+  return asEditor(session, db, async (tx, t, access) => {
     findClient(t, access, id);
     await tx.update(s.clients).set({ archivedAt: archived ? new Date() : null }).where(and(eq(s.clients.id, id), eq(s.clients.orgId, access.org.id)));
     await audit(tx, access, archived ? "client.archived" : "client.restored", `client:${id}`);
@@ -190,11 +197,11 @@ export async function addProject(tx: Tx, t: Tables, access: Access, input: Proje
 }
 
 export function createProject(session: Session, input: ProjectInput, db: Db = appDb()) {
-  return asWriter(session, db, async (tx, t, access) => (await addProject(tx, t, access, input)).id);
+  return asEditor(session, db, async (tx, t, access) => (await addProject(tx, t, access, input)).id);
 }
 
 export function updateProject(session: Session, id: string, changes: Partial<ProjectInput>, db: Db = appDb()) {
-  return asWriter(session, db, async (tx, t, access) => {
+  return asEditor(session, db, async (tx, t, access) => {
     const project = findProject(t, access, id);
     const row = checkProject(t, access, { ...project, ...changes }, id);
     await codeConflict("project", row.code, () => tx.update(s.projects).set(given(row, changes)).where(and(eq(s.projects.id, id), eq(s.projects.orgId, access.org.id))));
@@ -203,7 +210,7 @@ export function updateProject(session: Session, id: string, changes: Partial<Pro
 }
 
 export function setProjectArchived(session: Session, id: string, archived: boolean, db: Db = appDb()) {
-  return asWriter(session, db, async (tx, t, access) => {
+  return asEditor(session, db, async (tx, t, access) => {
     findProject(t, access, id);
     await tx.update(s.projects).set({ archivedAt: archived ? new Date() : null }).where(and(eq(s.projects.id, id), eq(s.projects.orgId, access.org.id)));
     await audit(tx, access, archived ? "project.archived" : "project.restored", `project:${id}`);
@@ -213,7 +220,7 @@ export function setProjectArchived(session: Session, id: string, archived: boole
 const assignee = (a: { memberId?: string | null; teamId?: string | null }) => (a.teamId ? `team:${a.teamId}` : `member:${a.memberId}`);
 
 export function assign(session: Session, input: AssignmentInput, db: Db = appDb()) {
-  return asWriter(session, db, async (tx, t, access) => {
+  return asEditor(session, db, async (tx, t, access) => {
     const project = findProject(t, access, input.projectId);
     if (project.archivedAt) throw new ValidationError({ form: `${project.name} is archived. Restore it to assign people.` });
     if (!input.memberId === !input.teamId) throw new ValidationError({ who: "Pick a person or a team." });
@@ -235,7 +242,7 @@ async function findAssignment(tx: Tx, t: Tables, access: Access, id: string) {
 }
 
 export function updateAssignment(session: Session, id: string, input: { startsAt?: string; endsAt?: string }, db: Db = appDb()) {
-  return asWriter(session, db, async (tx, t, access) => {
+  return asEditor(session, db, async (tx, t, access) => {
     const a = await findAssignment(tx, t, access, id);
     await tx.update(s.assignments).set(checkDates(input.startsAt, input.endsAt)).where(and(eq(s.assignments.id, id), eq(s.assignments.orgId, access.org.id)));
     await audit(tx, access, "assignment.updated", `project:${a.projectId}/${assignee(a)}`);
@@ -243,7 +250,7 @@ export function updateAssignment(session: Session, id: string, input: { startsAt
 }
 
 export function unassign(session: Session, id: string, db: Db = appDb()) {
-  return asWriter(session, db, async (tx, t, access) => {
+  return asEditor(session, db, async (tx, t, access) => {
     const a = await findAssignment(tx, t, access, id);
     await tx.delete(s.assignments).where(and(eq(s.assignments.id, id), eq(s.assignments.orgId, access.org.id)));
     await audit(tx, access, "assignment.removed", `project:${a.projectId}/${assignee(a)}`);

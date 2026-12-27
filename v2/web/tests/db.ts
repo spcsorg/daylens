@@ -1,4 +1,4 @@
-import { Client } from "pg";
+import { Client, type Pool } from "pg";
 import { connect } from "@/lib/db/client";
 import { migrateDb } from "@/lib/db/ops";
 import { replaceAll } from "@/lib/db/store";
@@ -39,4 +39,10 @@ export async function seededDatabase() {
   const tables = seedTables(NOW);
   await replaceAll(db, tables);
   return { ...fresh, db, pool, tables };
+}
+
+/** Makes someone an admin of the whole firm who may do everything an owner can give. */
+export async function makeFirmAdmin(pool: Pool, memberId: string) {
+  await pool.query("update members set role = 'admin', can_leave = true, can_approve = true, can_export = true, can_add = true where id = $1", [memberId]);
+  await pool.query("insert into access_grants (org_id, member_id, level) select org_id, id, 'everything' from members where id = $1", [memberId]);
 }

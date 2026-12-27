@@ -4,7 +4,7 @@ import * as s from "../db/schema";
 import { loadTimesheets } from "../db/store";
 import { mondayOf } from "../domain/time";
 import { KeyError, openKey, sealKey } from "../odoo-key";
-import { membersInScope, type Session } from "./access";
+import { membersInScope, requireAdmin, requirePower, type Session } from "./access";
 import { asWriter, audit, ValidationError, type Fields } from "./catalog";
 import { requireOwner } from "./settings";
 
@@ -64,7 +64,8 @@ const fields = { url: s.odooConnections.url, database: s.odooConnections.databas
 
 /** The connection without its API key, for Settings. Admins see it; only owners change it. */
 export function getOdoo(session: Session, db: Db = appDb()) {
-  return asWriter(session, db, async (tx, _t, access) => {
+  return asWriter(session, db, async (tx, t) => {
+    const access = requireAdmin(t, session);
     const [row] = await tx.select(fields).from(s.odooConnections).where(eq(s.odooConnections.orgId, access.org.id));
     return row ?? null;
   });
@@ -134,6 +135,7 @@ export function sendToOdoo(session: Session, args: { weekStart: string; teamId?:
 
 async function send(session: Session, args: { weekStart: string; teamId?: string }, db: Db): Promise<OdooResult> {
   const plan = await asWriter(session, db, async (tx, t, access) => {
+    requirePower(access, "export");
     if (mondayOf(args.weekStart) !== args.weekStart) throw new ValidationError({ form: "Choose a Monday to start the week." });
     const [conn] = await tx.select(fields).from(s.odooConnections).where(eq(s.odooConnections.orgId, access.org.id));
     if (!conn) throw new ValidationError({ form: "Connect Odoo in Settings first." });

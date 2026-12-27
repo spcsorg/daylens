@@ -102,9 +102,9 @@ export function Panel({ title, figure, children }: { title: string; figure?: Rea
 
 export type Ranked = { key: string; name: string; seconds: number; label: string; detail?: string; muted?: boolean };
 
-/** Rows ranked by time, each with a bar against the first: the leader in Action, the rest lighter, internal work in Border. */
+/** Rows ranked by time, each with a bar against the longest: the leader in Action, the rest lighter, internal work in Border. */
 export function RankedBars({ rows }: { rows: Ranked[] }) {
-  const max = rows[0]?.seconds || 1;
+  const max = Math.max(1, ...rows.map((r) => r.seconds));
   return (
     <div className="ranked">
       {rows.map((r, i) => (

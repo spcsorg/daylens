@@ -7,7 +7,7 @@ import type { Person, ProjectLabel } from "@/lib/data/queries";
 import { isoWeekday, wallHours } from "@/lib/domain/time";
 import { clock, dayOfMonth, hrs, span } from "@/lib/format";
 import { period } from "@/lib/period";
-import { loadMe, requireSession, today } from "@/lib/session";
+import { openPage, requireSession, today } from "@/lib/session";
 import { Icon } from "../../../ui/Icon";
 import { AppIcon, Empty, Header, Panel, ProjectTag, Segmented, Share, Stat, Steps } from "../../../ui/parts";
 import { personSentence, PersonWeek } from "./PersonWeek";
@@ -178,7 +178,7 @@ function Month({ data, id, from, today: now }: { data: Person; id: string; from:
 export default async function PersonPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<Params> }) {
   const { id } = await params;
   const query = await searchParams;
-  const [session, me, now] = [await requireSession(), await loadMe(), await today()];
+  const [session, me, now] = [await requireSession(), await openPage("/people"), await today()];
   const kind = query.range === "week" || query.range === "month" ? query.range : "day";
   const p = period(kind, query.date, now);
   const link = (changes: Params) => {

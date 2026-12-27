@@ -6,6 +6,7 @@ import { roleLabel } from "@/lib/domain/model";
 import { initials } from "@/lib/format";
 import { Dialog, Field, ToastView, useToast, type Toast } from "../../ui/controls";
 import { Icon } from "../../ui/Icon";
+import { accessLine } from "./AccessTab";
 import { saveMember, saveOdooConnection, savePolicy, setActive, type Result } from "./actions";
 
 type Notify = (t: Toast) => void;
@@ -274,13 +275,6 @@ export function OdooTab({ odoo, canEdit }: { odoo: Odoo; canEdit: boolean }) {
   );
 }
 
-/** What an admin's role reaches, under the role itself. */
-function scope(m: SettingsMember, teams: Map<string, string>) {
-  if (m.role === "owner") return "Whole firm and settings";
-  if (m.role !== "admin") return null;
-  return m.adminScope === "org" ? "Whole firm" : m.adminTeamIds.map((id) => teams.get(id)).sort().join(", ") || "No teams";
-}
-
 export function MembersTab({ data }: { data: Settings }) {
   const [editing, setEditing] = useState<SettingsMember | null>(null);
   const close = useCallback(() => setEditing(null), []);
@@ -312,7 +306,7 @@ export function MembersTab({ data }: { data: Settings }) {
               </td>
               <td>
                 {roleLabel(m.role)}
-                {scope(m, teams) && <small>{scope(m, teams)}</small>}
+                {accessLine(m, data.teams) && <small>{accessLine(m, data.teams)}</small>}
               </td>
               <td className="muted">{m.teamIds.map((id) => teams.get(id)).sort().join(", ") || "—"}</td>
               <td><span className={`status ${m.active ? "approved" : "missing"}`}>{m.active ? "Active" : "Deactivated"}</span></td>
@@ -333,9 +327,7 @@ export function MembersTab({ data }: { data: Settings }) {
 
 function MemberDialog({ member, data, onClose, notify }: { member: SettingsMember; data: Settings; onClose: () => void; notify: Notify }) {
   const [role, setRole] = useState(member.role);
-  const [scope, setScope] = useState<"org" | "teams">(member.adminScope ?? "teams");
   const [teamIds, setTeamIds] = useState(member.teamIds);
-  const [adminTeamIds, setAdminTeamIds] = useState(member.adminTeamIds);
   const [confirm, setConfirm] = useState(false);
   const [result, setResult] = useState<Result | null>(null);
   const [busy, run] = useTransition();
@@ -346,7 +338,7 @@ function MemberDialog({ member, data, onClose, notify }: { member: SettingsMembe
 
   const save = () =>
     run(async () => {
-      const r = await saveMember(member.id, { role, adminScope: role === "admin" ? scope : null, teamIds, adminTeamIds: role === "admin" && scope === "teams" ? adminTeamIds : [] }).catch(failed);
+      const r = await saveMember(member.id, { role, teamIds }).catch(failed);
       setResult(r);
       if (!r.ok) {
         if (!r.fields) notify({ text: r.message, error: true });
@@ -388,37 +380,22 @@ function MemberDialog({ member, data, onClose, notify }: { member: SettingsMembe
         <select className="field" value={role} onChange={(e) => setRole(e.target.value as SettingsMember["role"])} aria-invalid={!!fields.role}>
           <option value="employee">Employee</option>
           <option value="approver">Approver</option>
-          <option value="admin">Admin · whole firm or chosen teams</option>
+          {member.role === "admin" && <option value="admin">Admin · set in Access</option>}
           <option value="owner">Admin · whole firm and settings</option>
         </select>
       </Field>
-      {role === "admin" && (
-        <Field label="Admin of" error={fields.adminScope}>
-          <select className="field" value={scope} onChange={(e) => setScope(e.target.value as "org" | "teams")}>
-            <option value="org">The whole firm</option>
-            <option value="teams">Chosen teams</option>
-          </select>
-        </Field>
-      )}
       <div className="team-pick" role="group" aria-label="Teams">
         <span className="faint">Team</span>
         <span className="faint">In team</span>
-        <span className="faint">{role === "admin" && scope === "teams" ? "Admin" : ""}</span>
+        <span />
         {data.teams.map((t) => {
-          const isAdmin = role === "admin" && scope === "teams" && adminTeamIds.includes(t.id);
-          const inTeam = teamIds.includes(t.id) || isAdmin;
+          const inTeam = teamIds.includes(t.id);
           return [
             <span key={t.id}>{t.name}</span>,
-            <button key={t.id + "-in"} type="button" className="check" role="checkbox" aria-checked={inTeam} aria-label={`In ${t.name}`} disabled={isAdmin} onClick={() => setTeamIds(flip(teamIds, t.id))}>
+            <button key={t.id + "-in"} type="button" className="check" role="checkbox" aria-checked={inTeam} aria-label={`In ${t.name}`} onClick={() => setTeamIds(flip(teamIds, t.id))}>
               {inTeam && <Icon name="check" size={12} />}
             </button>,
-            role === "admin" && scope === "teams" ? (
-              <button key={t.id + "-admin"} type="button" className="check" role="checkbox" aria-checked={isAdmin} aria-label={`Admin of ${t.name}`} onClick={() => setAdminTeamIds(flip(adminTeamIds, t.id))}>
-                {isAdmin && <Icon name="check" size={12} />}
-              </button>
-            ) : (
-              <span key={t.id + "-admin"} />
-            ),
+            <span key={t.id + "-end"} />,
           ];
         })}
       </div>

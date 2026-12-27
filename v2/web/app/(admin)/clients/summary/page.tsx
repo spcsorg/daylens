@@ -1,7 +1,7 @@
 import { AccessError } from "@/lib/data/access";
 import { chooseClient, clientText, getClientOptions, getClientSummary, MAX_DAYS, rangeProblem, type ClientFacts } from "@/lib/data/client-summary";
 import { addDays } from "@/lib/domain/time";
-import { loadMe, requireSession, today } from "@/lib/session";
+import { openPage, requireSession, today } from "@/lib/session";
 import { Empty, Header } from "../../../ui/parts";
 import { ClientSummaryView } from "./ClientSummary";
 import { CopyText, RangeForm } from "./SummaryControls";
@@ -11,7 +11,7 @@ type Params = Record<string, string | undefined>;
 /** FR-45: a client's work over a range, with the words for a bill a click away. The range defaults to last month. */
 export default async function ClientSummaryPage({ searchParams }: { searchParams: Promise<Params> }) {
   const params = await searchParams;
-  const [session, me, now] = [await requireSession(), await loadMe(), await today()];
+  const [session, me, now] = [await requireSession(), await openPage("/people"), await today()];
   const lastMonthEnd = addDays(now.slice(0, 8) + "01", -1);
   const from = params.from ?? lastMonthEnd.slice(0, 8) + "01";
   const to = params.to ?? lastMonthEnd;

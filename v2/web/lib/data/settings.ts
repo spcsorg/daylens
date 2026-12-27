@@ -1,19 +1,19 @@
 import { and, eq, sql } from "drizzle-orm";
-import { appDb, type Db } from "../db/client";
+import { appDb, type Db, type Tx } from "../db/client";
 import * as s from "../db/schema";
-import type { Org, Role, Tables } from "../domain/model";
+import type { AccessLevel, Member, Org, Role, Tables } from "../domain/model";
 import { validZone } from "../domain/time";
-import { AccessError, type Access, type Session } from "./access";
+import { AccessError, dashboardAccess, membersInScope, type Access, type Power, type Session } from "./access";
 import { asWriter, audit, ValidationError, type Fields } from "./catalog";
 import { rebuildOrgRollups } from "./totals";
 
 /**
- * Org settings (FR-9, FR-10): the policy, and members' roles, admin scope, teams and status. Owners change them; admins only read them.
+ * Org settings (FR-9, FR-10): the policy, and members' roles, access, teams and status. Owners change them; admins only read them.
  * Each write runs as daylens_app with an audit row in the same transaction. Postgres keeps an active owner in every org whatever the caller.
  */
 
 export type Policy = Org["policy"];
-export type MemberInput = { role: Role; adminScope: "org" | "teams" | null; teamIds: string[]; adminTeamIds: string[] };
+export type MemberInput = { role: Role; teamIds: string[] };
 
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const hhmm = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
@@ -91,7 +91,7 @@ function otherActiveOwner(t: Tables, access: Access, id: string) {
   return t.members.some((m) => m.orgId === access.org.id && m.id !== id && m.role === "owner" && m.status === "active");
 }
 
-/** Changes someone's role, admin scope and teams in one go. Admin of a team keeps them in that team, as scope has always worked. */
+/** Changes someone's role and teams in one go. Admins come from setAccess, so one stays an admin here or stops being one. */
 export function updateMember(session: Session, id: string, input: MemberInput, db: Db = appDb()) {
   return asWriter(session, db, async (tx, t, access) => {
     requireOwner(access);
@@ -99,34 +99,103 @@ export function updateMember(session: Session, id: string, input: MemberInput, d
     const teams = new Map(t.teams.filter((x) => x.orgId === access.org.id).map((x) => [x.id, x.name]));
     const errors: Fields = {};
     if (!["owner", "admin", "employee", "approver"].includes(input.role)) errors.role = "Pick a role.";
-    const adminScope = input.role === "admin" ? input.adminScope : null;
-    if (input.role === "admin" && adminScope !== "org" && adminScope !== "teams") errors.adminScope = "Pick what they admin.";
-    const adminTeamIds = adminScope === "teams" ? [...new Set(input.adminTeamIds)] : [];
-    const teamIds = [...new Set([...input.teamIds, ...adminTeamIds])];
+    else if (input.role === "admin" && member.role !== "admin") errors.role = "Give them access in the Access tab instead.";
+    const teamIds = [...new Set(input.teamIds)];
     if (teamIds.some((x) => !teams.has(x))) errors.teams = "One of those teams no longer exists. Reload and try again.";
-    if (adminScope === "teams" && !adminTeamIds.length) errors.adminScope = "Pick at least one team they admin.";
     if (member.role === "owner" && input.role !== "owner" && member.status === "active" && !otherActiveOwner(t, access, id)) {
       errors.role = LAST_ADMIN;
     }
     if (Object.keys(errors).length) throw new ValidationError(errors);
 
-    const before = t.teamMembers.filter((r) => r.memberId === id && teams.has(r.teamId));
-    const describe = (rows: { teamId: string; isAdminScope: boolean }[]) =>
-      rows.map((r) => teams.get(r.teamId)! + (r.isAdminScope ? " (admin)" : "")).sort().join(", ") || "no teams";
-    const after = teamIds.map((teamId) => ({ teamId, isAdminScope: adminTeamIds.includes(teamId) }));
-    if (describe(before) !== describe(after)) {
+    const describe = (ids: string[]) => ids.map((x) => teams.get(x)!).sort().join(", ") || "no teams";
+    const before = describe(t.teamMembers.filter((r) => r.memberId === id && teams.has(r.teamId)).map((r) => r.teamId));
+    const after = describe(teamIds);
+    if (before !== after) {
       await tx.delete(s.teamMembers).where(and(eq(s.teamMembers.memberId, id), eq(s.teamMembers.orgId, access.org.id)));
-      if (after.length) await tx.insert(s.teamMembers).values(after.map((r) => ({ ...r, orgId: access.org.id, memberId: id })));
-      await audit(tx, access, "member.teams_changed", `member:${id}`, `${describe(before)} to ${describe(after)}`);
+      if (teamIds.length) await tx.insert(s.teamMembers).values(teamIds.map((teamId) => ({ teamId, orgId: access.org.id, memberId: id })));
+      await audit(tx, access, "member.teams_changed", `member:${id}`, `${before} to ${after}`);
     }
     // Last, because row-level security reads this row: an owner changing their own role still needs their old one for the writes above.
-    if (member.role !== input.role || (member.adminScope ?? null) !== adminScope) {
-      const scope = (role: Role, sc: string | null) => (role === "admin" ? `admin of ${sc === "org" ? "the whole firm" : "chosen teams"}` : role);
-      await audit(tx, access, "member.role_changed", `member:${id}`, `${scope(member.role, member.adminScope ?? null)} to ${scope(input.role, adminScope)}`);
-      const changed = await tx.update(s.members).set({ role: input.role, adminScope }).where(and(eq(s.members.id, id), eq(s.members.orgId, access.org.id))).returning({ id: s.members.id });
-      if (!changed.length) throw new ValidationError({ form: "Someone changed that person's role while you were editing it." });
+    if (member.role !== input.role) {
+      await audit(tx, access, "member.role_changed", `member:${id}`, `${member.role} to ${input.role}`);
+      await tx.delete(s.accessGrants).where(and(eq(s.accessGrants.memberId, id), eq(s.accessGrants.orgId, access.org.id)));
+      await changeMember(tx, access, id, { role: input.role, ...NO_POWERS });
     }
   }, { memberId: id });
+}
+
+const NO_POWERS = { canLeave: false, canApprove: false, canExport: false, canAdd: false };
+
+async function changeMember(tx: Tx, access: Access, id: string, set: { role: Role } & typeof NO_POWERS) {
+  const changed = await tx.update(s.members).set(set).where(and(eq(s.members.id, id), eq(s.members.orgId, access.org.id))).returning({ id: s.members.id });
+  if (!changed.length) throw new ValidationError({ form: "Someone changed that person's role while you were editing it." });
+}
+
+/** A level for the whole firm and for each team by id, and what they may do there. Nothing chosen takes their access away. */
+export type AccessInput = { firm: AccessLevel | null; teams: Record<string, AccessLevel> } & Record<Power, boolean>;
+
+/** Sets what someone sees and may do (FR-8). Having any of it makes them an admin; losing it all makes them an employee again. */
+export function setAccess(session: Session, id: string, input: AccessInput, db: Db = appDb()) {
+  return asWriter(session, db, async (tx, t, access) => {
+    requireOwner(access);
+    const member = findMember(t, access, id);
+    if (member.role === "owner") throw new ValidationError({ form: "An owner already sees and does everything." });
+    const orgId = access.org.id;
+    const names = new Map(t.teams.filter((x) => x.orgId === orgId).map((x) => [x.id, x.name]));
+    const level = (x: unknown) => x === "statistics" || x === "everything";
+    if (Object.keys(input.teams).some((x) => !names.has(x))) throw new ValidationError({ form: "One of those teams no longer exists. Reload and try again." });
+    if ((input.firm !== null && !level(input.firm)) || !Object.values(input.teams).every(level)) throw new ValidationError({ form: "Pick Nothing, Statistics or Everything." });
+    // A team adds something only when it's more than the whole firm already gives.
+    const grants: { teamId: string | null; level: AccessLevel }[] = [
+      ...(input.firm ? [{ teamId: null, level: input.firm }] : []),
+      ...Object.entries(input.teams).filter(([, x]) => input.firm !== "everything" && x !== input.firm).map(([teamId, x]) => ({ teamId, level: x })),
+    ];
+    const powers = grants.length
+      ? { canLeave: input.leave, canApprove: input.approve, canExport: input.export, canAdd: input.add }
+      : NO_POWERS;
+    const role = grants.length ? "admin" as const : member.role === "admin" ? "employee" as const : member.role;
+    const next = { ...t, accessGrants: grants.map((g) => ({ ...g, orgId, memberId: id })), members: t.members.map((m) => (m.id === id ? { ...m, ...powers, role, status: "active" as const } : m)) };
+
+    // An admin approves by team, so people who name this approver have to be in the teams they now see.
+    const named = role === "admin" ? t.members.filter((m) => m.approverId === id && m.status === "active") : [];
+    if (named.length) {
+      const seen = new Set(powers.canApprove ? membersInScope(next, dashboardAccess(next, { memberId: id })).map((m) => m.id) : []);
+      const left = named.filter((m) => !seen.has(m.id)).length;
+      if (left) {
+        throw new ValidationError({ form: `${left} ${left === 1 ? "person has" : "people have"} ${member.name} as their approver. Give Everything and Approve weeks for their team, or pick them another approver first.` });
+      }
+    }
+
+    const key = (x: Tables) => {
+      const m = x.members.find((y) => y.id === id)!;
+      const own = x.accessGrants.filter((g) => g.memberId === id).map((g) => `${g.teamId}:${g.level}`).sort();
+      return JSON.stringify([m.role, m.canLeave, m.canApprove, m.canExport, m.canAdd, own]);
+    };
+    if (key(t) === key(next)) return;
+    const before = describeAccess(t, orgId, member);
+    const after = describeAccess(next, orgId, next.members.find((m) => m.id === id)!);
+    await tx.delete(s.accessGrants).where(and(eq(s.accessGrants.memberId, id), eq(s.accessGrants.orgId, orgId)));
+    if (grants.length) await tx.insert(s.accessGrants).values(grants.map((g) => ({ ...g, orgId, memberId: id })));
+    for (const m of named) {
+      await tx.execute(sql`select app_set_approver(${m.id}, null)`);
+      await audit(tx, access, "member.approver_changed", `member:${m.id}`, "No approver");
+    }
+    await audit(tx, access, "member.access_changed", `member:${id}`, `${before} to ${after}`);
+    await changeMember(tx, access, id, { role, ...powers });
+  }, { memberId: id });
+}
+
+/** "Everything for Audit; Statistics for the whole firm; leave, export", or "own time only". */
+export function describeAccess(t: Tables, orgId: string, m: Member) {
+  if (m.role === "owner") return "everything";
+  const grants = m.role === "admin" ? t.accessGrants.filter((g) => g.memberId === m.id) : [];
+  const names = new Map(t.teams.filter((x) => x.orgId === orgId).map((x) => [x.id, x.name]));
+  const at = (level: AccessLevel, label: string) => {
+    const own = grants.filter((g) => g.level === level).map((g) => (g.teamId ? names.get(g.teamId) ?? "a team" : "the whole firm")).sort();
+    return own.length ? `${label} for ${own.join(", ")}` : null;
+  };
+  const powers = [m.canLeave && "leave", m.canApprove && "approve weeks", m.canExport && "export", m.canAdd && "add people and clients"].filter(Boolean).join(", ");
+  return [at("everything", "Everything"), at("statistics", "Statistics"), grants.length ? powers : ""].filter(Boolean).join("; ") || "own time only";
 }
 
 export function setMemberActive(session: Session, id: string, active: boolean, db: Db = appDb()) {
