@@ -2,6 +2,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { paths } from './paths.ts'
 import type { AiProvider } from '../shared/ai.ts'
+import type { Cli } from '../shared/chat.ts'
 import type { UsageLog } from './usage.ts'
 
 export interface Prefs {
@@ -12,6 +13,8 @@ export interface Prefs {
   sawFirm?: boolean
   /** Enterprise: when Start Daylens was last pressed or this person last signed in. Nothing earlier joins the record. */
   recordFrom?: number
+  /** Enterprise: the AI the firm last said its people use in Chat. */
+  firmAi?: Cli
   /** Unset until the person has seen the choice. */
   sharing?: boolean
   usage?: UsageLog

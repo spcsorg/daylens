@@ -12,15 +12,24 @@ const MAX_OUTPUT = 60_000
 // The items a turn made only of words and Daylens's reads has.
 const EXPECTED = new Set(['userMessage', 'agentMessage', 'reasoning', 'dynamicToolCall'])
 
-export async function codexModels(command: string, launch: Launch = launchCodex, signal?: AbortSignal): Promise<ChatModel[]> {
+async function brief<T>(command: string, launch: Launch, signal: AbortSignal | undefined, ask: (server: CodexServer) => Promise<T>): Promise<T> {
   const server = new CodexServer(command, launch, null)
   signal?.addEventListener('abort', () => server.close(), { once: true })
   try {
-    return (await server.listModels()).map((m) => ({ id: m.id, name: m.displayName, efforts: m.supportedReasoningEfforts.map((e) => e.reasoningEffort), is_default: m.isDefault }))
+    return await ask(server)
   } finally {
     server.close()
   }
 }
+
+const listed = async (server: CodexServer): Promise<ChatModel[]> =>
+  (await server.listModels()).map((m) => ({ id: m.id, name: m.displayName, efforts: m.supportedReasoningEfforts.map((e) => e.reasoningEffort), is_default: m.isDefault }))
+
+export const codexModels = (command: string, launch: Launch = launchCodex, signal?: AbortSignal): Promise<ChatModel[]> => brief(command, launch, signal, listed)
+
+/** Its models, and whose account they are used on. */
+export const codexOffer = (command: string, launch: Launch = launchCodex) =>
+  brief(command, launch, undefined, async (server) => ({ models: await listed(server), ...(await server.signedInAs()) }))
 
 /** Whether a try failed with nothing answering at all: an answer, even a refusal, has a status. */
 const unanswered = (info: unknown) => info !== null && typeof info === 'object' && Object.values(info).some((v) => v?.httpStatusCode === null)

@@ -50,7 +50,7 @@ test('the firm’s pages share one token, name the member, and say what the serv
   replies.push(signIn(complete, 'third'), Response.json({ jwt: 'session' }), Response.json(member))
   const who = await auth.verify('424242')
   calls.length = 0
-  const firm = auth.firm(who)
+  const { page: firm, chat } = auth.firm(who)
   replies.push(Response.json({ jwt: 'firm' }), Response.json(member), Response.json({ pages: ['my-week'] }), Response.json({ data: 1 }))
   assert.deepEqual(await Promise.all([firm(''), firm('/people?date=2031-03-03')]), [{ pages: ['my-week'] }, { data: 1 }])
   assert.deepEqual(calls.slice(-2).map((c) => [c.method, c.url]), [['GET', server + '/api/desktop/firm'], ['GET', server + '/api/desktop/firm/people?date=2031-03-03']])
@@ -72,6 +72,19 @@ test('the firm’s pages share one token, name the member, and say what the serv
   await says(new Response('<!doctype html>', { status: 404 }), 'missing')
   await says(Response.json({}, { status: 503 }), 'network')
   assert.ok(vault.load(), 'a page’s refusal never ends the sign-in')
+
+  const signal = new AbortController().signal
+  replies.push(new Response('streamed', { headers: { 'Content-Type': 'text/event-stream' } }))
+  assert.equal(await (await chat('{"messages":[]}', signal)).text(), 'streamed')
+  const asked = calls.at(-1)!
+  assert.deepEqual([asked.method, asked.url, await asked.text()], ['POST', server + '/api/desktop/chat/v1/messages', '{"messages":[]}'])
+  assert.deepEqual(['Origin', 'Authorization', 'X-Daylens-Org', 'X-Daylens-Member'].map((h) => asked.headers.get(h)), ['daylens://app', 'Bearer firm', 'org_1', 'member_1'])
+  for (const status of [402, 403, 503]) {
+    replies.push(Response.json({ error: 'off' }, { status }))
+    assert.equal((await chat('{}', signal)).status, status)
+  }
+  replies.push(Response.json({ error: 'denied' }, { status: 403 }))
+  await assert.rejects(chat('{}', signal), fails('denied'))
 
   replies.push(Response.json({}))
   await auth.signOut()

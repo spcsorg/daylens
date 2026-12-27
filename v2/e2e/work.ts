@@ -26,7 +26,9 @@ export async function fakeServices(d: Daylens, offline = false, person = member)
     const headers = { Authorization: 'Bearer fixture-client-token' }
     const sync = { offline, removed: false, reads: 0, failed: [] as SyncPayload[], accepted: [] as SyncPayload[], opened: [] as string[], timesheet: null as TimesheetDue | null,
       // The firm's pages: none until a test gives them, as on a server from before them.
-      firm: null as { firm: Firm; answers: Partial<Record<string, unknown>> } | null, firmMs: 0, read: [] as string[], changes: [] as { change: string; body: unknown }[], refuse: null as string | null, closed: [] as string[] }
+      firm: null as { firm: Firm; answers: Partial<Record<string, unknown>> } | null, firmMs: 0, read: [] as string[], changes: [] as { change: string; body: unknown }[], refuse: null as string | null, closed: [] as string[],
+      // Chat's replies in order: what the AI streams, or a refusal. And what was asked for each.
+      chat: [] as (string | { status: number; body: object })[], asked: [] as unknown[] }
     // The server's own part of each change, as far as the app shows it.
     const apply = (change: string, body: any) => {
       const { firm, answers } = sync.firm!
@@ -72,6 +74,13 @@ export async function fakeServices(d: Daylens, offline = false, person = member)
         if (sync.closed.includes(page)) return Response.json({ error: 'refused', message: 'You don’t have access to this page' }, { status: 403 })
         const id = url.searchParams.get('id')
         return Response.json(page ? { data: sync.firm.answers[id ? page + ' ' + id : page] } : sync.firm.firm)
+      }
+      if (request.url === 'https://work.example.com/api/desktop/chat/v1/messages') {
+        if (sync.removed || auth !== 'Bearer fixture-session-token' || request.headers.get('X-Daylens-Member') !== person.memberId) return Response.json({ error: 'denied' }, { status: 403 })
+        sync.asked.push(await request.json())
+        const reply = sync.chat.shift()
+        if (!reply) throw new Error('Unexpected question')
+        return typeof reply === 'string' ? new Response(reply, { headers: { 'Content-Type': 'text/event-stream' } }) : Response.json(reply.body, { status: reply.status })
       }
       if (request.url === 'https://work.example.com/api/desktop/sync') {
         if (sync.removed || email !== person.email || auth !== 'Bearer fixture-session-token' || request.headers.get('X-Daylens-Org') !== person.orgId ||

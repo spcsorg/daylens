@@ -20,12 +20,12 @@ const TABS: { value: SettingsTab; label: string; icon: IconName }[] = [
   { value: 'account', label: 'Account', icon: 'user' },
 ]
 
-/** `first`: the tab to open on. A firm's Daylens has an Account and no Assistants, which the main process refuses there. */
+/** `first`: the tab to open on. A firm's Daylens has an Account, and no Assistants or AI of the person's own, which the main process refuses there. */
 export function Settings({ shell, rec, first = 'recording' }: { shell: ShellState | null; rec: RecordingView | null; first?: SettingsTab }) {
   const [tab, setTab] = useState(first)
   const [done, setDone] = useState<string | null>(null)
   const work = shell?.workAccount
-  const tabs = TABS.filter((t) => t.value !== (work ? 'assistants' : 'account'))
+  const tabs = TABS.filter((t) => (work ? t.value !== 'assistants' && t.value !== 'ai' : t.value !== 'account'))
   const current = TABS.find((t) => t.value === tab)!
   return (
     <div className="settings">
@@ -69,7 +69,12 @@ export function Settings({ shell, rec, first = 'recording' }: { shell: ShellStat
                   <SentToAi />
                 </>
               )}
-              {tab === 'account' && work && <AccountTab work={work} />}
+              {tab === 'account' && work && (
+                <>
+                  <AccountTab work={work} />
+                  <SentToAi />
+                </>
+              )}
             </>
           )}
         </div>

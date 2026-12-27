@@ -89,6 +89,8 @@ bridge.onReader((e) => {
     follow(e.exchange)
     // Its list has changed since it was read: Retry then asks one still offered.
     if (e.exchange.state === 'no_model') void loadHarnesses().catch(() => {})
+  } else if (e.e === 'chat_ai') {
+    void loadHarnesses().catch(() => {})
   } else if (e.e === 'changed' && e.kinds.some((k) => ['correction', 'deletion', 'retention', 'reset', 'connected'].includes(k))) {
     void loadDays()
     if (state.chat !== null) void read(state.chat)
@@ -114,9 +116,14 @@ export async function loadHarnesses(): Promise<void> {
 
 /**
  * The pick kept while it is still offered, else its AI's own first choice of model. Null until the person has chosen an
- * AI here: nothing goes to one they didn't pick.
+ * AI here: nothing goes to one they didn't pick. In a firm's Daylens the firm picked, so there is only one.
  */
 function settle(pick: NamedPick | null, all: ChatHarness[]): NamedPick | null {
+  if (all.length === 1) {
+    const [only] = all as [ChatHarness]
+    if (only.state !== 'ready' || !only.models.length) return null
+    return pick?.harness === only.id && only.models.some((m) => m.id === pick.model) ? pick : firstOf(only)
+  }
   if (!pick) return null
   const ready = all.filter((h) => h.state === 'ready' && h.models.length)
   if (ready.some((h) => h.id === pick.harness && h.models.some((m) => m.id === pick.model))) return pick
