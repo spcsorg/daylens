@@ -183,6 +183,13 @@
       "when": 1797697168513,
       "tag": "0025_audit_hours",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1798352057417,
+      "tag": "0026_claude_connector",
+      "breakpoints": true
     }
   ]
 }

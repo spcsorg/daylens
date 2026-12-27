@@ -1,0 +1,457 @@
+import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { sql } from "drizzle-orm";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { unstable_doesMiddlewareMatch } from "next/experimental/testing/server";
+import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
+import { GET as authServer } from "@/app/.well-known/oauth-authorization-server/route";
+import { GET as resource } from "@/app/.well-known/oauth-protected-resource/mcp/route";
+import { CheckScreen } from "@/app/(admin)/clients/check/CheckScreen";
+import { ClaudeTab } from "@/app/(admin)/settings/ClaudeTab";
+import { POST as mcp } from "@/app/mcp/route";
+import { POST as register } from "@/app/oauth/register/route";
+import { POST as revoke } from "@/app/oauth/revoke/route";
+import { POST as token } from "@/app/oauth/token/route";
+import { getAudit, setClientArchived, setMemberActive, updateMember } from "@/lib/data";
+import { AccessError } from "@/lib/data/access";
+import { allowClaude, backToClaude, disconnectClaude, getClaude, readRequest } from "@/lib/data/claude";
+import { pruneOrgs } from "@/lib/data/retention";
+import { approveWaiting, discardWaiting, getWaiting } from "@/lib/data/waiting";
+import { appDb, asAdmin } from "@/lib/db/client";
+import { config } from "@/proxy";
+import { NOW, seededDatabase } from "./db";
+
+vi.mock("@clerk/nextjs/server", () => ({ clerkMiddleware: vi.fn() }));
+vi.mock("@/lib/db/client", async (original) => ({ ...(await original<typeof import("@/lib/db/client")>()), appDb: vi.fn() }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({}) }));
+
+const ORIGIN = "https://work.example";
+const BACK = "https://claude.ai/api/mcp/auth_callback";
+let env: Awaited<ReturnType<typeof seededDatabase>>;
+const zebra = { org: randomUUID(), owner: randomUUID(), client: randomUUID(), team: randomUUID() };
+const as = (name: string) => ({ memberId: env.tables.members.find((m) => m.name === name)!.id });
+const q = async <T extends object>(text: string, values: unknown[] = []) => (await env.pool.query<T>(text, values)).rows;
+const audited = (action: string) => q<{ actor_id: string; target: string; detail: string | null }>("select actor_id, target, detail from audit_log where action = $1 order by at", [action]);
+
+beforeAll(async () => {
+  env = await seededDatabase();
+  vi.mocked(appDb).mockReturnValue(env.db);
+  vi.stubEnv("DAYLENS_WEB_URL", ORIGIN);
+  await q("insert into orgs (id, name, short_name, domains, policy, retention) select $1, 'Zebra Partners', 'Zebra', '{zebra.example}', policy, retention from orgs limit 1", [zebra.org]);
+  await q("insert into members (id, org_id, email, name, title, role, status) values ($1, $2, 'owner@zebra.example', 'Zebra Owner', '', 'owner', 'active')", [zebra.owner, zebra.org]);
+  await q("insert into teams (id, org_id, name) values ($1, $2, 'Zebra team')", [zebra.team, zebra.org]);
+  await q("insert into clients (id, org_id, name, code, aliases, domains, billable) values ($1, $2, 'Zebra client', 'ZEB', '{}', '{}', true)", [zebra.client, zebra.org]);
+});
+afterAll(async () => {
+  vi.unstubAllEnvs();
+  await env.pool.end();
+  await env.drop();
+});
+beforeEach(async () => { await q("delete from audit_log where action like 'claude.%' or action like 'client_list.%'"); });
+afterEach(async () => { await q("delete from claude_connections"); await q("delete from claude_codes"); await q("delete from waiting_clients"); });
+
+const pkce = () => {
+  const verifier = randomBytes(32).toString("base64url");
+  return { verifier, challenge: createHash("sha256").update(verifier).digest("base64url") };
+};
+const post = (path: string, body: string, headers: Record<string, string> = {}) => new Request(ORIGIN + path, { method: "POST", body, headers });
+const exchange = async (form: Record<string, string>) => {
+  const response = await token(post("/oauth/token", new URLSearchParams(form).toString()));
+  return { status: response.status, body: await response.json() };
+};
+const ask = (challenge: string, over: Record<string, string> = {}) =>
+  readRequest({ client_id: "claude", redirect_uri: BACK, response_type: "code", code_challenge: challenge, code_challenge_method: "S256", state: "s1", resource: `${ORIGIN}/mcp`, ...over }, ORIGIN);
+
+/** Signs a person's Claude in the way Claude does it, from registering to tokens. */
+async function connect(session: { memberId: string }) {
+  const { client_id } = await (await register(post("/oauth/register", JSON.stringify({ client_name: "Claude", redirect_uris: [BACK] })))).json();
+  const { verifier, challenge } = pkce();
+  const code = await allowClaude(session, ask(challenge)!);
+  const { status, body } = await exchange({ grant_type: "authorization_code", client_id, code, redirect_uri: BACK, code_verifier: verifier, resource: `${ORIGIN}/mcp` });
+  expect(status).toBe(200);
+  return body as { access_token: string; refresh_token: string };
+}
+const renew = (refresh_token: string) => exchange({ grant_type: "refresh_token", client_id: "claude", refresh_token });
+
+async function send(access: string | null, method: string, params: object = {}, headers: Record<string, string> = {}) {
+  const response = await mcp(post("/mcp", JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }), { ...(access && { Authorization: `Bearer ${access}` }), ...headers }));
+  const text = await response.text();
+  return { status: response.status, headers: response.headers, body: text ? JSON.parse(text) : null };
+}
+const tool = async (access: string, name: string, args: object = {}) => (await send(access, "tools/call", { name, arguments: args })).body.result;
+const list = async (access: string, clients: unknown) => tool(access, "send_clients", { clients });
+
+it("lets Claude find the sign-in, connect once as the person who allowed it, and see only team and client names", async () => {
+  const refused = await send(null, "initialize");
+  expect(refused.status).toBe(401);
+  expect(refused.headers.get("www-authenticate")).toBe(`Bearer resource_metadata="${ORIGIN}/.well-known/oauth-protected-resource/mcp"`);
+  expect(await resource().json()).toMatchObject({ resource: `${ORIGIN}/mcp`, authorization_servers: [ORIGIN] });
+  expect(await authServer().json()).toMatchObject({ issuer: ORIGIN, code_challenge_methods_supported: ["S256"], registration_endpoint: `${ORIGIN}/oauth/register` });
+
+  const { access_token, refresh_token } = await connect(as("Paul Mwangi"));
+  expect(await getClaude(as("Paul Mwangi"), env.db)).toMatchObject({ connected: true });
+  expect(await getClaude(as("Diane Ingabire"), env.db)).toMatchObject({ connected: false });
+  expect(await audited("claude.connected")).toEqual([{ actor_id: as("Paul Mwangi").memberId, target: `member:${as("Paul Mwangi").memberId}`, detail: null }]);
+  const stored = JSON.stringify(await q("select * from claude_connections"));
+  expect(stored).not.toContain(access_token);
+  expect(stored).not.toContain(refresh_token);
+
+  const { tools } = (await send(access_token, "tools/list")).body.result;
+  expect(tools.map((x: { name: string }) => x.name)).toEqual(["list_teams", "list_clients", "send_clients"]);
+  expect((await tool(access_token, "list_teams")).structuredContent).toEqual({ teams: env.tables.teams.map((x) => x.name).sort() });
+  const names = env.tables.clients.filter((c) => !c.archivedAt).map((c) => c.name).sort((a, b) => a.localeCompare(b));
+  expect((await tool(access_token, "list_clients")).structuredContent).toEqual({ clients: names, total: names.length });
+});
+
+it("accepts only Claude's own return addresses, with PKCE, for this server", async () => {
+  const { challenge } = pkce();
+  expect(ask(challenge)).toEqual({ redirectUri: BACK, challenge, state: "s1" });
+  expect(ask(challenge, { redirect_uri: "http://localhost:3118/callback" })).not.toBeNull();
+  for (const redirect_uri of ["https://claude.ai.evil.example/api/mcp/auth_callback", "https://evil.example/callback", "http://localhost:3118/callback@evil.example", "http://localhost.evil.example/callback", `${BACK}?next=https://evil.example`, `${BACK}\n`, "javascript:alert(1)"]) {
+    expect(ask(challenge, { redirect_uri }), redirect_uri).toBeNull();
+    expect((await register(post("/oauth/register", JSON.stringify({ redirect_uris: [redirect_uri] })))).status, redirect_uri).toBe(400);
+  }
+  for (const [name, value] of [["code_challenge_method", "plain"], ["code_challenge", "short"], ["response_type", "token"], ["client_id", "other"], ["resource", "https://other.example/mcp"]] as const) expect(ask(challenge, { [name]: value }), name).toBeNull();
+  expect((await register(post("/oauth/register", "not json"))).status).toBe(400);
+  expect(backToClaude(ask(challenge)!, ORIGIN, { code: "c" })).toBe(`${BACK}?code=c&state=s1&iss=${encodeURIComponent(ORIGIN)}`);
+});
+
+it("uses a code once, for five minutes, with the verifier it was asked with", async () => {
+  const good = async (over: Record<string, string> = {}) => {
+    const { verifier, challenge } = pkce();
+    const code = await allowClaude(as("Paul Mwangi"), ask(challenge)!);
+    return { grant_type: "authorization_code", client_id: "claude", code, redirect_uri: BACK, code_verifier: verifier, ...over };
+  };
+  const form = await good();
+  expect((await exchange(form)).status).toBe(200);
+  expect(await exchange(form)).toEqual({ status: 400, body: { error: "invalid_grant" } });
+  for (const [name, value] of [["code_verifier", "x".repeat(43)], ["redirect_uri", "http://localhost:1/callback"]] as const) expect((await exchange(await good({ [name]: value }))).body, name).toEqual({ error: "invalid_grant" });
+  expect((await exchange(await good({ resource: "https://other.example/mcp" }))).body).toEqual({ error: "invalid_target" });
+  const late = await good();
+  await q("update claude_codes set expires_at = now() - interval '1 second'");
+  expect((await exchange(late)).body).toEqual({ error: "invalid_grant" });
+  const left = await good();
+  await setMemberActive(as("Paul Mwangi"), as("Diane Ingabire").memberId, false, env.db);
+  await q("update claude_codes set member_id = $1", [as("Diane Ingabire").memberId]);
+  expect((await exchange(left)).body).toEqual({ error: "invalid_grant" });
+  await setMemberActive(as("Paul Mwangi"), as("Diane Ingabire").memberId, true, env.db);
+});
+
+it("renews without the person, and ends the connection when an old refresh token is used again", async () => {
+  const first = await connect(as("Paul Mwangi"));
+  const second = (await renew(first.refresh_token)).body;
+  expect((await send(first.access_token, "ping")).status).toBe(401);
+  expect((await send(second.access_token, "ping")).status).toBe(200);
+  expect((await renew(first.refresh_token)).body).toEqual({ error: "invalid_grant" });
+  expect((await send(second.access_token, "ping")).status).toBe(200);
+  await q("update claude_connections set rotated_at = now() - interval '2 minutes'");
+  expect((await renew(first.refresh_token)).body).toEqual({ error: "invalid_grant" });
+  expect((await send(second.access_token, "ping")).status).toBe(401);
+  expect(await audited("claude.disconnected")).toHaveLength(1);
+
+  const old = await connect(as("Paul Mwangi"));
+  await q("update claude_connections set access_expires = now() - interval '1 second', connected_at = now() - interval '89 days'");
+  expect((await send(old.access_token, "ping")).status).toBe(401);
+  const renewed = await renew(old.refresh_token);
+  expect(renewed.status).toBe(200);
+  expect(await q("select refresh_expires <= connected_at + interval '90 days' as within from claude_connections")).toEqual([{ within: true }]);
+
+  // The last renewal before 90 days gives an access token that ends with the connection, and says so.
+  await q("update claude_connections set refresh_expires = now() + interval '10 minutes', connected_at = now() - interval '90 days' + interval '10 minutes'");
+  const last = (await renew(renewed.body.refresh_token)).body;
+  expect(last.expires_in).toBeGreaterThan(590);
+  expect(last.expires_in).toBeLessThanOrEqual(600);
+  expect(await q("select access_expires <= connected_at + interval '90 days' as within, refresh_expires <= connected_at + interval '90 days' as renewable from claude_connections")).toEqual([{ within: true, renewable: true }]);
+  await q("update claude_connections set refresh_expires = now() - interval '1 second'");
+  expect(await getClaude(as("Paul Mwangi"), env.db)).toMatchObject({ connected: false });
+});
+
+it("stops at once when the person disconnects, is switched off or loses the role, and when Claude signs out", async () => {
+  const [paul, diane] = [as("Paul Mwangi"), as("Diane Ingabire")];
+  const works = async (t: { access_token: string }) => (await send(t.access_token, "tools/call", { name: "list_clients" })).status === 200;
+
+  const [mine, hers] = [await connect(paul), await connect(diane)];
+  const { challenge } = pkce();
+  await allowClaude(paul, ask(challenge)!);
+  await disconnectClaude(paul, env.db);
+  expect([await works(mine), await works(hers)]).toEqual([false, true]);
+  expect((await renew(mine.refresh_token)).body).toEqual({ error: "invalid_grant" });
+  expect(await q("select 1 from claude_codes")).toEqual([]);
+  expect((await audited("claude.disconnected")).map((r) => r.actor_id)).toEqual([paul.memberId]);
+
+  await setMemberActive(paul, diane.memberId, false, env.db);
+  expect(await works(hers)).toBe(false);
+  expect((await renew(hers.refresh_token)).body).toEqual({ error: "invalid_grant" });
+  await setMemberActive(paul, diane.memberId, true, env.db);
+  expect(await works(hers)).toBe(true);
+
+  const teams = env.tables.teamMembers.filter((r) => r.memberId === diane.memberId);
+  const put = (role: "employee" | "approver" | "admin") => updateMember(paul, diane.memberId, {
+    role, adminScope: role === "admin" ? "teams" : null, teamIds: teams.map((r) => r.teamId), adminTeamIds: role === "admin" ? teams.filter((r) => r.isAdminScope).map((r) => r.teamId) : [],
+  }, env.db);
+  for (const role of ["employee", "approver"] as const) {
+    await put(role);
+    expect(await works(hers), role).toBe(false);
+    await expect(getClaude(diane, env.db)).rejects.toThrow(AccessError);
+    await expect(allowClaude(diane, ask(challenge)!, env.db)).rejects.toThrow(AccessError);
+  }
+  await put("admin");
+
+  await revoke(post("/oauth/revoke", new URLSearchParams({ token: hers.access_token }).toString()));
+  expect(await works(hers)).toBe(false);
+  expect((await revoke(post("/oauth/revoke", "token=unknown"))).status).toBe(200);
+});
+
+it("ends a connection Claude is still making when the person disconnects", async () => {
+  const paul = as("Paul Mwangi");
+  const { verifier, challenge } = pkce();
+  const code = await allowClaude(paul, ask(challenge)!);
+  const waiting = async (n: number) => {
+    for (let i = 0; i < 200; i++) {
+      if ((await q("select 1 from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'")).length >= n) return true;
+      await new Promise((done) => setTimeout(done, 10));
+    }
+    return false;
+  };
+  const hold = await env.pool.connect();
+  try {
+    // Holding the audit log stops the connection after it is written and before it is saved.
+    await hold.query("begin; lock table audit_log in share mode");
+    const connecting = exchange({ grant_type: "authorization_code", client_id: "claude", code, redirect_uri: BACK, code_verifier: verifier });
+    expect(await waiting(1)).toBe(true);
+    const disconnecting = disconnectClaude(paul, env.db);
+    await Promise.race([disconnecting, waiting(2)]);
+    await hold.query("commit");
+    const [{ body }] = await Promise.all([connecting, disconnecting]);
+    expect((await send(body.access_token, "ping")).status).toBe(401);
+    expect(await getClaude(paul, env.db)).toMatchObject({ connected: false });
+  } finally {
+    await hold.query("rollback");
+    hold.release();
+  }
+});
+
+it("keeps every firm, and every person, to their own names, lists and connections", async () => {
+  const [paul, other] = [as("Paul Mwangi"), { memberId: zebra.owner }];
+  const [mine, theirs] = [await connect(paul), await connect(other)];
+  expect((await tool(theirs.access_token, "list_clients")).structuredContent).toEqual({ clients: ["Zebra client"], total: 1 });
+  expect((await tool(theirs.access_token, "list_teams")).structuredContent).toEqual({ teams: ["Zebra team"] });
+  for (const name of ["list_clients", "list_teams"]) expect(JSON.stringify(await tool(mine.access_token, name))).not.toMatch(/zebra/i);
+  // Asking about the other firm's names says nothing about whether they exist.
+  const guess = (await list(mine.access_token, [{ name: "Zebra client", team: "Zebra team" }])).structuredContent;
+  expect(guess).toMatchObject({ waiting: 1, already_in_daylens: [], unknown_teams: ["Zebra team"] });
+
+  await list(theirs.access_token, [{ name: "Zebra secret" }]);
+  const [secret] = await getWaiting(other, env.db);
+  for (const session of [paul, as("Diane Ingabire")]) {
+    expect(JSON.stringify(await getWaiting(session, env.db))).not.toContain("secret");
+    await expect(approveWaiting(session, [secret!.id], env.db)).rejects.toThrow("That list has changed");
+    await expect(discardWaiting(session, [secret!.id], env.db)).rejects.toThrow("That list has changed");
+  }
+  expect(await getWaiting(as("Diane Ingabire"), env.db)).toEqual([]);
+
+  // Row-level security says the same to SQL that skips the module.
+  const raw = (query: ReturnType<typeof sql>, member = paul.memberId) => asAdmin(env.db, member, (tx) => tx.execute(query));
+  expect((await raw(sql`select member_id from waiting_clients union select member_id from claude_connections`)).rows).toEqual([{ member_id: paul.memberId }]);
+  await raw(sql`delete from waiting_clients where id = ${secret!.id}`);
+  await raw(sql`delete from claude_connections where member_id = ${other.memberId}`);
+  expect((await send(theirs.access_token, "ping")).status).toBe(200);
+  expect(await getWaiting(other, env.db)).toHaveLength(1);
+  const denied = (query: ReturnType<typeof sql>, member?: string) => raw(query, member).then(() => "allowed", (e: Error & { cause?: Error }) => e.cause?.message);
+  expect(await denied(sql`select access_hash from claude_connections`)).toMatch(/permission denied/);
+  expect(await denied(sql`select code_hash from claude_codes`)).toMatch(/permission denied/);
+  const add = (org: string, member: string, team: string | null) => sql`insert into waiting_clients (org_id, member_id, name, project, team_id) values (${org}, ${member}, 'X', '', ${team})`;
+  const own = env.tables.orgs[0]!.id;
+  expect(await denied(add(zebra.org, other.memberId, null))).toMatch(/row-level security/);
+  expect(await denied(add(own, as("Diane Ingabire").memberId, null))).toMatch(/row-level security/);
+  expect(await denied(add(own, paul.memberId, zebra.team))).toMatch(/row-level security/);
+  expect(await denied(add(own, as("Brian Otieno").memberId, null), as("Brian Otieno").memberId)).toMatch(/row-level security/);
+  await disconnectClaude(paul, env.db);
+  expect((await send(theirs.access_token, "ping")).status).toBe(200);
+});
+
+it("keeps a sent list waiting, never adds it, and doesn't double it", async () => {
+  const { access_token } = await connect(as("Paul Mwangi"));
+  const before = await q("select id from clients");
+  const clients = [{ name: "Marlow Bakery", project: "2026 audit", team: "audit" }, { name: "  Sorrel \n Insurance\u202e " }, { name: "sorrel insurance" }, { name: "Lakeside" }, { name: "Hollin Estates", team: "Nobody" }];
+  const first = (await list(access_token, clients)).structuredContent;
+  expect(first).toEqual({ waiting: 3, already_in_daylens: ["Lakeside"], unknown_teams: ["Nobody"], next: `Nothing is added yet. The person checks and adds the list at ${ORIGIN}/clients/check` });
+  expect((await list(access_token, clients)).structuredContent).toEqual(first);
+  await list(access_token, [{ name: "MARLOW BAKERY", project: "2026 Audit", team: "Tax" }]);
+  expect((await getWaiting(as("Paul Mwangi"), env.db)).map(({ name, project, team, isNew }) => [name, project, team, isNew])).toEqual([
+    ["Hollin Estates", null, null, true], ["MARLOW BAKERY", "2026 Audit", "Tax", true], ["sorrel insurance", null, null, true],
+  ]);
+  expect(await q("select id from clients")).toEqual(before);
+  expect((await audited("client_list.sent")).map((r) => r.detail)).toEqual(["4 clients, 1 already in Daylens", "4 clients, 1 already in Daylens", "1 client"]);
+});
+
+it("refuses lists that are too long, unnamed or not a list, and says why without keeping any of it", async () => {
+  const { access_token } = await connect(as("Paul Mwangi"));
+  const many = (n: number, from = 0) => Array.from({ length: n }, (_, i) => ({ name: `Client ${from + i}` }));
+  for (const [clients, why] of [
+    [many(101), "Send up to 100 clients at a time."], [[], "Send at least one client."], ["Marlow", "Send at least one client."], [undefined, "Send at least one client."],
+    [[{ name: "Marlow" }, { name: " \u200b " }], "Client 2 has no name."], [[null], "Client 1 has no name."], [[{ name: "x".repeat(121) }], "The name of client 1 is longer than 120 characters."],
+    [[{ name: "Marlow", project: { a: 1 } }], "The project of client 1 has to be text."],
+  ] as const) expect(await list(access_token, clients), why).toEqual({ content: [{ type: "text", text: why }], isError: true });
+  expect(await getWaiting(as("Paul Mwangi"), env.db)).toEqual([]);
+  await list(access_token, many(100));
+  await list(access_token, many(100, 100));
+  expect((await list(access_token, many(1, 200))).content[0].text).toMatch(/^Up to 200 clients can wait at once/);
+  expect(await getWaiting(as("Paul Mwangi"), env.db)).toHaveLength(200);
+  const huge = await mcp(post("/mcp", "x".repeat(300_000), { Authorization: `Bearer ${access_token}` }));
+  expect(huge.status).toBe(413);
+});
+
+it("adds only what the person picks, with codes, projects and teams, all or nothing", async () => {
+  const paul = as("Paul Mwangi");
+  const { access_token } = await connect(paul);
+  await list(access_token, [
+    { name: "Marlow Bakery", project: "2026 audit", team: "Audit" }, { name: "Marlow Bakery", project: "Payroll" }, { name: "Marsh & Co", team: "Tax" }, { name: "Sorrel Insurance" },
+    { name: "Lakeside", project: "Stock count" }, { name: "Not this one" },
+  ]);
+  const rows = await getWaiting(paul, env.db);
+  expect(rows.find((r) => r.name === "Marsh & Co")).toMatchObject({ project: "Client work", team: "Tax" });
+  expect(rows.find((r) => r.name === "Lakeside")).toMatchObject({ isNew: false });
+  const picked = rows.filter((r) => r.name !== "Not this one").map((r) => r.id);
+
+  const lakeside = env.tables.clients.find((c) => c.code === "LKB")!.id;
+  await setClientArchived(paul, lakeside, true, env.db);
+  await expect(approveWaiting(paul, picked, env.db)).rejects.toThrow("Lakeside Breweries is archived. Restore it first.");
+  expect(await q("select 1 from clients where name like 'Mar%'")).toEqual([]);
+  expect(await getWaiting(paul, env.db)).toHaveLength(6);
+  await setClientArchived(paul, lakeside, false, env.db);
+
+  // Two windows press Add together: one adds them, the other is told the list changed.
+  const both = await Promise.allSettled([approveWaiting(paul, picked, env.db), approveWaiting(paul, picked, env.db)]);
+  expect(both.map((r) => r.status).sort()).toEqual(["fulfilled", "rejected"]);
+  expect(both.find((r) => r.status === "fulfilled")).toMatchObject({ value: { clients: 3, projects: 4 } });
+  expect(await q(`select c.name, c.code, p.name as project, p.code as project_code, t.name as team from clients c
+    left join projects p on p.client_id = c.id left join assignments a on a.project_id = p.id left join teams t on t.id = a.team_id
+    where c.name in ('Marlow Bakery', 'Marsh & Co', 'Sorrel Insurance') or p.name = 'Stock count' order by c.name, p.name`)).toEqual([
+    { name: "Lakeside Breweries", code: "LKB", project: "Stock count", project_code: "LKB-1", team: null },
+    { name: "Marlow Bakery", code: "MAR", project: "2026 audit", project_code: "MAR-1", team: "Audit" },
+    { name: "Marlow Bakery", code: "MAR", project: "Payroll", project_code: "MAR-2", team: null },
+    { name: "Marsh & Co", code: "MAR2", project: "Client work", project_code: "MAR2-1", team: "Tax" },
+    { name: "Sorrel Insurance", code: "SOR", project: null, project_code: null, team: null },
+  ]);
+  expect((await audited("client.created")).map((r) => [r.actor_id, r.detail])).toEqual(Array(3).fill([paul.memberId, "From Claude’s list"]));
+
+  const [left] = await getWaiting(paul, env.db);
+  await discardWaiting(paul, [left!.id, "not-an-id"], env.db);
+  expect(await getWaiting(paul, env.db)).toEqual([]);
+  await expect(discardWaiting(paul, [], env.db)).rejects.toThrow("That list has changed");
+  const log = await getAudit(paul, { from: "2020-01-01", to: "2030-12-31" }, 500, env.db);
+  const said = (what: string) => log.rows.filter((r) => r.what === what).map((r) => [r.who, r.target, r.detail]);
+  expect(said("Client list added")).toEqual([["Paul Mwangi", "Paul Mwangi", "3 clients, 4 projects"]]);
+  expect(said("Client list discarded")).toEqual([["Paul Mwangi", "Paul Mwangi", "1 client"]]);
+  expect(said("Claude connected")).toEqual([["Paul Mwangi", "Paul Mwangi", ""]]);
+});
+
+it("adds exactly what the list shows, whatever order its rows are in and whatever was added since", async () => {
+  const paul = as("Paul Mwangi");
+  const { access_token } = await connect(paul);
+  const made = (client: string) => q(`select p.name as project, t.name as team from clients c join projects p on p.client_id = c.id
+    left join assignments a on a.project_id = p.id left join teams t on t.id = a.team_id where c.name = $1 order by p.name, t.name`, [client]);
+  const shown = async () => (await getWaiting(paul, env.db)).map((r) => ({ project: r.project, team: r.team })).sort((a, b) => a.project!.localeCompare(b.project!));
+  const orders = (name: string) => [[{ name, project: "Audit 2026" }, { name, team: "Tax" }], [{ name, team: "Tax" }, { name, project: "Audit 2026" }]];
+  for (const [client, rows] of [["Pella Mills", orders("Pella Mills")[0]!], ["Quill Press", orders("Quill Press")[1]!]] as const) {
+    await list(access_token, rows);
+    const before = await shown();
+    expect(before).toEqual([{ project: "Audit 2026", team: null }, { project: "Client work", team: "Tax" }]);
+    await approveWaiting(paul, (await getWaiting(paul, env.db)).map((r) => r.id), env.db);
+    expect(await made(client), client).toEqual(before);
+  }
+
+  // The client, its project and the team on it can all have been added while the list waited.
+  await list(access_token, [{ name: "Rowan Dairy", team: "Tax" }, { name: "Rowan Dairy", project: "client work", team: "Audit" }]);
+  const [one, two] = (await getWaiting(paul, env.db)).map((r) => r.id);
+  await approveWaiting(paul, [one!], env.db);
+  await approveWaiting(paul, [two!], env.db);
+  await list(access_token, [{ name: "Umber Tools", team: "Tax" }, { name: "Umber Tools", project: "Client work", team: "Tax" }]);
+  await approveWaiting(paul, (await getWaiting(paul, env.db)).map((r) => r.id), env.db);
+  expect(await made("Umber Tools")).toEqual([{ project: "Client work", team: "Tax" }]);
+  expect(await made("Rowan Dairy")).toEqual([{ project: "Client work", team: "Audit" }, { project: "Client work", team: "Tax" }]);
+});
+
+it("adds or discards nothing when any picked row has gone", async () => {
+  const paul = as("Paul Mwangi");
+  const { access_token } = await connect(paul);
+  await list(access_token, [{ name: "Sable Freight" }, { name: "Teal Optics" }]);
+  const [gone, stays] = (await getWaiting(paul, env.db)).map((r) => r.id);
+  await discardWaiting(paul, [gone!], env.db);
+  for (const answer of [approveWaiting, discardWaiting]) await expect(answer(paul, [gone!, stays!], env.db)).rejects.toThrow("That list has changed");
+  expect(await q("select 1 from clients where name = 'Teal Optics'")).toEqual([]);
+  expect((await getWaiting(paul, env.db)).map((r) => r.id)).toEqual([stays]);
+  expect(await approveWaiting(paul, [stays!, stays!], env.db)).toEqual({ clients: 1, projects: 0 });
+});
+
+it("gives a team admin's Claude their own teams, and refuses a team they have lost since", async () => {
+  const diane = as("Diane Ingabire");
+  const { access_token } = await connect(diane);
+  expect((await tool(access_token, "list_teams")).structuredContent).toEqual({ teams: ["Audit", "Tax"] });
+  expect((await list(access_token, [{ name: "Tamsin Foods", team: "Advisory" }, { name: "Fern Books", team: "Tax" }])).structuredContent).toMatchObject({ waiting: 2, unknown_teams: ["Advisory"] });
+  const ids = (await getWaiting(diane, env.db)).map((r) => r.id);
+  const tax = env.tables.teams.find((t) => t.name === "Tax")!.id;
+  await q("update team_members set is_admin_scope = false where member_id = $1 and team_id = $2", [diane.memberId, tax]);
+  expect((await getWaiting(diane, env.db)).map((r) => [r.name, r.team])).toEqual([["Fern Books", null], ["Tamsin Foods", null]]);
+  await expect(approveWaiting(diane, ids, env.db)).rejects.toThrow(AccessError);
+  expect(await q("select 1 from clients where name in ('Tamsin Foods', 'Fern Books')")).toEqual([]);
+  await q("update team_members set is_admin_scope = true where member_id = $1 and team_id = $2", [diane.memberId, tax]);
+  expect(await approveWaiting(diane, ids, env.db)).toEqual({ clients: 2, projects: 1 });
+});
+
+it("speaks the July 2026 version of MCP and the ones that open with initialize", async () => {
+  const { access_token } = await connect(as("Paul Mwangi"));
+  const meta = { "io.modelcontextprotocol/protocolVersion": "2026-07-28", "io.modelcontextprotocol/clientCapabilities": {} };
+  const now = (method: string, params: object = {}, headers: Record<string, string> = {}) => send(access_token, method, { ...params, _meta: meta }, { "MCP-Protocol-Version": "2026-07-28", "Mcp-Method": method, ...headers });
+
+  expect((await now("server/discover")).body.result).toMatchObject({ resultType: "complete", supportedVersions: expect.arrayContaining(["2026-07-28", "2025-11-25"]), capabilities: { tools: {} }, ttlMs: 3_600_000 });
+  expect((await now("tools/list")).body.result.tools).toHaveLength(3);
+  expect((await now("tools/call", { name: "list_teams" }, { "Mcp-Name": "list_teams" })).body.result).toMatchObject({ resultType: "complete", isError: false });
+  for (const headers of [{ "Mcp-Name": "send_clients" }, {}, { "Mcp-Name": "list_teams", "Mcp-Method": "tools/list" }, { "Mcp-Name": "list_teams", "MCP-Protocol-Version": "2025-11-25" }] as Record<string, string>[]) {
+    expect(await now("tools/call", { name: "list_teams" }, headers)).toMatchObject({ status: 400, body: { error: { code: -32020 } } });
+  }
+  expect(await now("resources/list")).toMatchObject({ status: 404, body: { error: { code: -32601 } } });
+  expect(await send(access_token, "tools/list", {}, { "MCP-Protocol-Version": "2026-07-28", "Mcp-Method": "tools/list" })).toMatchObject({ status: 400, body: { error: { code: -32602 } } });
+  expect(await send(access_token, "tools/list", {}, { "MCP-Protocol-Version": "1900-01-01" })).toMatchObject({ status: 400, body: { error: { code: -32022, data: { requested: "1900-01-01" } } } });
+
+  expect((await send(access_token, "initialize", { protocolVersion: "2025-06-18" })).body.result).toMatchObject({ protocolVersion: "2025-06-18", serverInfo: { name: "daylens" } });
+  expect((await send(access_token, "initialize", { protocolVersion: "1900-01-01" })).body.result.protocolVersion).toBe("2025-11-25");
+  expect((await mcp(post("/mcp", JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }), { Authorization: `Bearer ${access_token}` }))).status).toBe(202);
+  expect((await send(access_token, "tools/call", { name: "approve_clients" })).body.error).toMatchObject({ code: -32602 });
+  for (const [body, status] of [["{", 400], ["[]", 400], ["null", 400]] as const) expect((await mcp(post("/mcp", body, { Authorization: `Bearer ${access_token}` }))).status).toBe(status);
+  expect((await send(access_token, "ping", {}, { Origin: "https://evil.example" })).status).toBe(403);
+});
+
+it("is off until the site has its own address", async () => {
+  vi.stubEnv("DAYLENS_WEB_URL", "");
+  expect([(await send(null, "ping")).status, resource().status, authServer().status, (await token(post("/oauth/token", ""))).status]).toEqual([404, 404, 404, 404]);
+  vi.stubEnv("DAYLENS_WEB_URL", ORIGIN);
+});
+
+it("leaves Claude's requests out of the web sign-in, and keeps the page where a person allows it in", () => {
+  for (const url of ["/mcp", "/oauth/register", "/oauth/token", "/oauth/revoke", "/.well-known/oauth-protected-resource/mcp", "/.well-known/oauth-authorization-server"]) expect(unstable_doesMiddlewareMatch({ config, url }), url).toBe(false);
+  for (const url of ["/oauth/authorize", "/clients/check", "/settings"]) expect(unstable_doesMiddlewareMatch({ config, url }), url).toBe(true);
+});
+
+it("clears lists nobody used after 30 days, and connections and codes past their end", async () => {
+  await list((await connect(as("Paul Mwangi"))).access_token, [{ name: "Old" }, { name: "New" }]);
+  await allowClaude(as("Paul Mwangi"), ask(pkce().challenge)!);
+  await q("update waiting_clients set sent_at = $1 where name = 'Old'", [new Date(NOW - 31 * 86_400_000)]);
+  await q("update waiting_clients set sent_at = $1 where name = 'New'", [new Date(NOW - 29 * 86_400_000)]);
+  await q("update claude_connections set refresh_expires = $1", [new Date(NOW - 1000)]);
+  await q("update claude_codes set expires_at = $1", [new Date(NOW - 1000)]);
+  await pruneOrgs(env.db, { now: NOW, apply: true });
+  expect((await getWaiting(as("Paul Mwangi"), env.db)).map((r) => r.name)).toEqual(["New"]);
+  expect(await q("select id::text from claude_connections union select code_hash from claude_codes")).toEqual([]);
+});
+
+it("shows names from Claude as plain text, and one way in and out of the connection", () => {
+  const html = renderToStaticMarkup(createElement(CheckScreen, { rows: [{ id: "1", name: "<img src=x onerror=alert(1)>", isNew: true, project: null, team: "Audit" }] }));
+  expect(html).toContain("&lt;img src=x onerror=alert(1)&gt;");
+  expect(html).toContain(">Add 1<");
+  const off = renderToStaticMarkup(createElement(ClaudeTab, { connected: false, address: `${ORIGIN}/mcp`, waiting: 0 }));
+  expect(off).toContain(`connectorUrl=${encodeURIComponent(`${ORIGIN}/mcp`)}`);
+  expect(off).not.toContain("Disconnect");
+  expect(renderToStaticMarkup(createElement(ClaudeTab, { connected: true, address: `${ORIGIN}/mcp`, waiting: 2 }))).toMatch(/Disconnect.*2 from Claude to check/);
+});
