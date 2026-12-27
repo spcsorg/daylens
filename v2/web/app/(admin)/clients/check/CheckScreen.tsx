@@ -26,10 +26,10 @@ export function CheckScreen({ rows }: { rows: WaitingClient[] }) {
   return (
     <>
       <Header title="Clients from Claude" sub={rows.length ? "Check them, then add the ones that are right." : ""}>
-        {rows.length > 0 && (
+        {picked.length > 0 && (
           <>
-            <button type="button" className="btn quiet small" disabled={busy || !picked.length} onClick={() => answer(false)}>Discard</button>
-            <button type="button" className="btn primary small" disabled={busy || !picked.length} aria-busy={busy} onClick={() => answer(true)}>Add {picked.length}</button>
+            <button type="button" className="btn quiet small" disabled={busy} onClick={() => answer(false)}>Discard</button>
+            <button type="button" className="btn primary small" disabled={busy} aria-busy={busy} onClick={() => answer(true)}>Add {picked.length}</button>
           </>
         )}
       </Header>
@@ -37,7 +37,7 @@ export function CheckScreen({ rows }: { rows: WaitingClient[] }) {
         {rows.length ? (
           <table className="table">
             <thead>
-              <tr><th aria-label="Picked" /><th>Client</th><th>Project</th><th>Team</th></tr>
+              <tr><th aria-label="Picked" style={{ width: 42 }} /><th>Client</th><th>Project</th><th>Team</th></tr>
             </thead>
             <tbody>
               {rows.map((r) => {
