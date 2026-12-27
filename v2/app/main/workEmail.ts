@@ -135,6 +135,18 @@ export function createWorkEmail({ publishableKey, server, vault, fetch: request 
     return { member, jwt }
   }
 
+  let turn: Promise<unknown> = Promise.resolve()
+  /** A new token for the saved session. One at a time, because each can replace the saved client token. */
+  function renew(id: number, expected: WorkMember, signal?: AbortSignal) {
+    const next = turn.then(() => {
+      const client = load()
+      requireValid(client)
+      return authorize(client, id, expected, signal)
+    })
+    turn = next.catch(() => {})
+    return next
+  }
+
   return {
     async send(email: string) {
       pending = null
@@ -185,9 +197,7 @@ export function createWorkEmail({ publishableKey, server, vault, fetch: request 
 
     /** The newest Daylens the dashboard has, or null when it has none. */
     async latest(expected: WorkMember): Promise<WorkUpdate | null> {
-      const client = load()
-      requireValid(client)
-      const { jwt } = await authorize(client, generation, expected)
+      const { jwt } = await renew(generation, expected)
       const answer = await call<{ version?: string; url?: string }>(updateURL, jwt)
       if (answer.version === undefined) return null
       const release = workRelease(answer)
@@ -210,9 +220,7 @@ export function createWorkEmail({ publishableKey, server, vault, fetch: request 
         requireValid(!signal.aborted && id === generation)
         const now = Date.now()
         if (!token || now < minted || now - minted >= 30_000) {
-          const client = load()
-          requireValid(client)
-          const { jwt, member } = await authorize(client, id, expected, signal)
+          const { jwt, member } = await renew(id, expected, signal)
           if (!signal.aborted && id === generation) refreshed?.(member)
           token = jwt
           minted = now

@@ -30,7 +30,8 @@ const workAuth: WelcomeAuth = {
 
 /**
  * Window-title permission, then an AI for Chat, then Today. Enterprise builds open on the welcome steps
- * instead, ask for the permission only while it is still missing, and go straight to Today after it.
+ * instead, which record nothing until Start Daylens, ask for the permission only while it is still missing, and go
+ * straight to Today after it.
  */
 export function Onboarding({ shell, onDone }: { shell: ShellState | null; onDone: () => void }) {
   const [step, setStep] = useState<'welcome' | 'waiting' | 'permission' | 'ai'>(ENTERPRISE ? 'welcome' : 'permission')
@@ -49,18 +50,31 @@ export function Onboarding({ shell, onDone }: { shell: ShellState | null; onDone
     setSaving(true)
     const r = await act({ a: 'onboarded' })
     setSaving(false)
-    if (!r.ok) return toast({ text: errorText(r.error), error: true })
-    onDone()
+    if (r.ok) return onDone()
+    if (ENTERPRISE) setStep('welcome')
+    toast({ text: errorText(r.error), error: true })
   }
   const afterPermission = () => (ENTERPRISE ? void finish() : setStep('ai'))
   const goOn = async () => {
     if (await share.keep()) afterPermission()
   }
+  const start = async () => {
+    if (work) {
+      setSaving(true)
+      const r = await act({ a: 'work_start' })
+      setSaving(false)
+      if (!r.ok) return toast({ text: errorText(r.error), error: true })
+    }
+    setStep('waiting')
+  }
   useEffect(() => {
-    if (step === 'waiting' && permission) {
-      setStep('permission')
-      if (allowed) void finish()
-    } else if (notApplicable && step === 'permission') afterPermission()
+    if (step === 'permission' && notApplicable) return afterPermission()
+    if (step !== 'waiting' || seesNoWindows(shell)) return
+    if (allowed || notApplicable) return void finish()
+    if (permission) return setStep('permission')
+    // Only macOS asks for the permission. Elsewhere a recorder slow to answer holds nobody up.
+    const timer = setTimeout(() => (bridge.platform === 'darwin' ? setStep('permission') : void finish()), 3000)
+    return () => clearTimeout(timer)
   }, [permission, step])
   // The drag tile closes once access arrives; it turns green by itself.
   useEffect(() => {
@@ -69,21 +83,10 @@ export function Onboarding({ shell, onDone }: { shell: ShellState | null; onDone
   const work = shell?.workAccount
   const signedOut = !!work && !work.member
   if (!signedOut && seesNoWindows(shell)) return <NoWindows shell={shell} choice={choice} text={noWindowsText(shell)} onDone={onDone} />
-  if (signedOut || (ENTERPRISE && step === 'welcome')) {
+  if (signedOut || (ENTERPRISE && (step === 'welcome' || step === 'waiting'))) {
     const auth = signedOut ? { ...workAuth, error: work.error } : work ? undefined : testAuth
-    return <Welcome auth={auth} syncs={!!(work ?? testAuth)} onDone={() => (allowed || notApplicable ? finish() : setStep(permission ? 'permission' : 'waiting'))} />
+    return <Welcome auth={auth} firm={work?.member?.orgName} starting={saving || step === 'waiting'} onStart={() => void start()} />
   }
-  if (ENTERPRISE && notApplicable)
-    return (
-      <div className="onboarding">
-        <div className="onboarding-col">
-          <h1>You’re ready to go</h1>
-          <Button kind="primary" size="large" enter loading={saving} onClick={() => void finish()}>
-            Continue
-          </Button>
-        </div>
-      </div>
-    )
   if (step === 'ai') return <FirstAi shell={shell} choice={choice} onDone={onDone} />
   const openSettings = async () => {
     setStep('permission')
@@ -143,6 +146,19 @@ export function Onboarding({ shell, onDone }: { shell: ShellState | null; onDone
       )}
     </div>
   )
+}
+
+/** For someone who finished setup before the welcome said what the firm sees. Recording goes on behind it. */
+export function FirmPage({ firm }: { firm: string }) {
+  const toast = useToast()
+  const [saving, setSaving] = useState(false)
+  const read = async () => {
+    setSaving(true)
+    const r = await act({ a: 'work_start' })
+    setSaving(false)
+    if (!r.ok) toast({ text: errorText(r.error), error: true })
+  }
+  return <Welcome reread firm={firm} starting={saving} onStart={() => void read()} />
 }
 
 function NoWindows({ shell, choice, text, onDone }: { shell: ShellState | null; choice: ReturnType<typeof useShareChoice>; text: string; onDone: () => void }) {

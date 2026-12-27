@@ -13,13 +13,13 @@ These decisions take precedence over the earlier draft below.
 
 Daylight follows the welcome steps. The sky moves from dawn at sign-in through the morning calendar and midday Teams call to golden light when someone edits the call. The sun rides one smooth arc across the steps rather than cutting corners between them. It stops drawing when each step settles. Reduced motion switches straight to the new sky. A static gradient covers systems without usable WebGL.
 
-On a work account, the last step also says in one line what the firm receives and what it never does. The words are `FIRM_GETS` in `v2/app/renderer/src/screens/onboarding/copy.ts`, and must agree with Settings and [Work account sync](privacy-and-security.md#work-account-sync). No step says who joined a call: Daylens doesn't know unless someone adds the name.
+The last page says what the firm sees and never sees, and its button is Start Daylens. Nothing is recorded, read or sent before it is pressed. Someone who finished setup before this page existed keeps recording and sees it once. The words are `FIRM_SEES` and `FIRM_NEVER_SEES` in `v2/app/renderer/src/screens/onboarding/copy.ts`, and must agree with Settings and [Work account sync](privacy-and-security.md#work-account-sync). No step says who joined a call: Daylens doesn't know unless someone adds the name.
 
 ### Work email sign-in
 
 For launch, Clerk’s six-digit work email code supersedes the Entra plan below. Enable email codes and the Native API for desktop in Clerk. Allow `daylens://app` as the origin. Sign-in must finish with the code alone. SSO and additional factors are unsupported.
 
-Provision an active Daylens member with the Clerk user ID and matching verified primary email before sign-in. The server checks both at sign-in and on restart. Until it confirms membership, capture, history and the tray stay off. Each member has a separate local record.
+Provision an active Daylens member with the Clerk user ID and matching verified primary email before sign-in. The server checks both at sign-in and on restart. Until it confirms membership and the person presses Start Daylens, capture, history and the tray stay off. Each member has a separate local record.
 
 The session is kept in the computer’s secure storage: the Keychain on macOS, DPAPI on Windows, the Secret Service or KWallet on Linux. When it can’t be saved there, sign-in stops and says the session couldn’t be saved or read securely and what to do (unlock or start the keychain or keyring), on all three platforms, instead of saying the email has no access. A saved session that secure storage can’t read right now (a locked keyring at startup) is kept, not deleted, and a running sync retries instead of stopping as denied. On Linux, Electron picks the keyring from the desktop session. A session with no recognised desktop (`XDG_CURRENT_DESKTOP` unset, as on a bare X server) falls back to a fixed password, which Daylens refuses. The check gives the same answer at ready and later, so it isn’t a timing problem. Starting with `--password-store=gnome-libsecret` (or `kwallet6`) selects the keyring.
 

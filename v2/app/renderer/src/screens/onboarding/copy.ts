@@ -6,8 +6,21 @@ export const WELCOME_STEPS = [
   { phase: 3, title: 'Change anything by asking', lead: 'Type a sentence to fix an entry.' },
 ] as const
 
-/** Shown with the last step when a work account syncs. Settings says the same at more length. */
-export const FIRM_GETS = 'Your firm gets times, apps, clients, projects and your edits, never window titles or browsing.'
+// The last page, before anything is recorded. Settings says the same in one line, and both must stay true of what syncs.
+export const firmSees = (firm: string) => `What ${firm} sees`
+export const FIRM_SEES = [
+  ['today', 'When you work, including right now'],
+  ['apps', 'The app you’re in, like Excel or Teams'],
+  ['directory', 'The client and project'],
+  ['pencil', 'Anything you change or write in an entry'],
+] as const
+export const FIRM_NEVER_SEES = [
+  ['doc', 'Window titles or file names'],
+  ['globe', 'Websites you visit'],
+  ['mic', 'Screenshots, sound, or what you type in other apps'],
+] as const
+export const FIRM_WHO = 'Your firm’s owner, admins and anyone they give access see this as you work. Whoever approves your week sees it once you send it.'
+export const FIRM_WHEN = 'Evenings and weekends count if you use this computer. Pause any time from your name, bottom left.'
 
 export const WRONG_CODE = 'That code didn’t work. Try the newest email.'
 
