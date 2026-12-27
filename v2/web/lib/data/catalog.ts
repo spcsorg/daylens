@@ -20,7 +20,7 @@ export class ValidationError extends Error {
   }
 }
 
-export type ClientInput = { name: string; code: string; billable: boolean; aliases: string[]; domains: string[]; emailDomains: string[] };
+export type ClientInput = { name: string; code: string; billable: boolean; aliases: string[]; domains: string[]; emailDomains: string[]; private?: boolean; teamIds?: string[] };
 export type ProjectInput = { clientId: string; name: string; code: string; billable: boolean; keywords: string[] };
 export type AssignmentInput = { projectId: string; memberId?: string; teamId?: string; startsAt?: string; endsAt?: string };
 
@@ -64,10 +64,12 @@ function checkClient(t: Tables, access: Access, input: ClientInput, self?: strin
     name: name(input.name, "client", errors),
     code: code(input.code, t.clients.filter((c) => c.orgId === access.org.id), self, "client", errors),
     billable: input.billable,
+    private: input.private ?? false,
     aliases: list(input.aliases),
     domains: domains(input.domains, domain, "domains", "client.com", errors),
     emailDomains: domains(input.emailDomains, emailDomain, "emailDomains", "client.com", errors),
   };
+  if (input.teamIds?.some((id) => !t.teams.some((x) => x.id === id && x.orgId === access.org.id && !x.leadId))) errors.teamIds = "One of those teams is gone. Pick again.";
   if (Object.keys(errors).length) throw new ValidationError(errors);
   return row;
 }
@@ -154,10 +156,17 @@ function findProject(t: Tables, access: Access, id: string) {
   return project;
 }
 
+async function setClientTeams(tx: Tx, access: Access, clientId: string, teamIds: string[]) {
+  const orgId = access.org.id;
+  await tx.delete(s.clientTeams).where(and(eq(s.clientTeams.clientId, clientId), eq(s.clientTeams.orgId, orgId)));
+  if (teamIds.length) await tx.insert(s.clientTeams).values(teamIds.map((teamId) => ({ orgId, clientId, teamId }))).onConflictDoNothing();
+}
+
 export function createClient(session: Session, input: ClientInput, db: Db = appDb()) {
   return asEditor(session, db, async (tx, t, access) => {
     const row = checkClient(t, access, input);
     const [{ id }] = await codeConflict("client", row.code, () => tx.insert(s.clients).values({ ...row, orgId: access.org.id }).returning({ id: s.clients.id })) as [{ id: string }];
+    await setClientTeams(tx, access, id, input.teamIds ?? []);
     await audit(tx, access, "client.created", `client:${id}`);
     return id;
   });
@@ -167,7 +176,9 @@ export function updateClient(session: Session, id: string, changes: Partial<Clie
   return asEditor(session, db, async (tx, t, access) => {
     const client = findClient(t, access, id);
     const row = checkClient(t, access, { ...client, ...changes }, id);
-    await codeConflict("client", row.code, () => tx.update(s.clients).set(given(row, changes)).where(and(eq(s.clients.id, id), eq(s.clients.orgId, access.org.id))));
+    const set = given(row, changes);
+    if (Object.keys(set).length) await codeConflict("client", row.code, () => tx.update(s.clients).set(set).where(and(eq(s.clients.id, id), eq(s.clients.orgId, access.org.id))));
+    if (changes.teamIds) await setClientTeams(tx, access, id, changes.teamIds);
     await audit(tx, access, "client.updated", `client:${id}`);
   });
 }

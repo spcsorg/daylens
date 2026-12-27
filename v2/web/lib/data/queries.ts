@@ -339,6 +339,8 @@ export function catalog(t: Tables, session: Session | null, range: Range) {
         aliases: c.aliases,
         domains: c.domains,
         emailDomains: c.emailDomains,
+        private: !!c.private,
+        teamIds: t.clientTeams.filter((x) => x.clientId === c.id).map((x) => x.teamId),
         archived: !!c.archivedAt,
         seconds: sum(own, (p) => p.seconds),
         projects: own,
@@ -350,6 +352,8 @@ export function catalog(t: Tables, session: Session | null, range: Range) {
     canEdit: access.can.add,
     showsHours: seesPeople(access),
     clients,
+    /** The teams a client can be listed under. A lead's own team isn't one. */
+    teams: t.teams.filter((x) => access.can.add && x.orgId === org.id && !x.leadId).map((x) => ({ id: x.id, name: x.name })).sort((a, b) => a.name.localeCompare(b.name)),
     assignable: {
       teams: assignTeams.map((x) => ({ id: x.id, name: x.name })).sort((a, b) => a.name.localeCompare(b.name)),
       members: people.map((m) => ({ id: m.id, name: m.name })).sort((a, b) => a.name.localeCompare(b.name)),

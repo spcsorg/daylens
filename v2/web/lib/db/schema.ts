@@ -126,9 +126,22 @@ export const clients = pgTable(
     domains: text().array().notNull(),
     emailDomains: text().array().notNull().default(sql`'{}'`),
     billable: boolean().notNull(),
+    /** Hidden from staff who aren't on it, and from anyone who sees only team totals. */
+    private: boolean().notNull().default(false),
     archivedAt: at(),
   },
   (t) => [unique().on(t.orgId, t.id), uniqueIndex("clients_org_id_code_index").on(t.orgId, sql`lower(${t.code})`)],
+);
+
+/** The teams a client is listed under. It gives nobody the client. */
+export const clientTeams = pgTable(
+  "client_teams",
+  { orgId: orgId(), clientId: uuid().notNull(), teamId: uuid().notNull() },
+  (t) => [
+    primaryKey({ columns: [t.orgId, t.clientId, t.teamId] }),
+    foreignKey({ columns: [t.orgId, t.clientId], foreignColumns: [clients.orgId, clients.id] }).onDelete("cascade"),
+    foreignKey({ columns: [t.orgId, t.teamId], foreignColumns: [teams.orgId, teams.id] }).onDelete("cascade"),
+  ],
 );
 
 export const clientAssignments = pgTable(

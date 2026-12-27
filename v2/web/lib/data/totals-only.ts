@@ -10,7 +10,7 @@ import { validDate } from "./catalog";
  *
  * Every figure is built from groups of at least FEWEST people the viewer doesn't already see, so no sum or difference of figures
  * comes down to fewer. Teams that would allow it are hidden, whichever team or total it takes. Within a group, a client fewer people
- * worked on goes under "Other clients", and so does the client in any total that includes that group.
+ * worked on goes under "Other clients", and so does the client in any total that includes that group. A private client always does.
  */
 export const FEWEST = 4;
 
@@ -62,13 +62,14 @@ export function totals(t: Tables, access: Access, weekStart: string): TotalsScop
     shown = shown.filter((x) => (smallest ? x !== smallest : x.id));
   }
 
+  const unnamed = new Set(t.clients.filter((c) => c.private).map((c) => c.id));
   // The clients each group can name: enough people on each, and enough on what's left over.
   const named = groups.map((ids) => {
     const people = new Map<string, Set<string>>();
     for (const r of work) if (ids.includes(r.memberId)) people.set(r.client, (people.get(r.client) ?? new Set()).add(r.memberId));
     const ranked = [...people].sort((a, b) => b[1].size - a[1].size);
-    const names = ranked.filter(([, who]) => who.size >= FEWEST);
-    const rest = ranked.slice(names.length);
+    const names = ranked.filter(([c, who]) => who.size >= FEWEST && !unnamed.has(c));
+    const rest = ranked.filter((x) => !names.includes(x));
     for (;;) {
       const left = new Set(rest.flatMap(([, who]) => [...who]));
       if (!left.size || left.size >= FEWEST || !names.length) break;
