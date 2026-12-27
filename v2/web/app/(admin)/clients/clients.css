@@ -16,7 +16,7 @@
 .client-projects .icon-btn { opacity: 0; }
 .clients-table tr:hover .icon-btn, .client-projects .icon-btn:focus-visible { opacity: 1; }
 @media (hover: none) { .client-projects .icon-btn { opacity: 1; } }
-.client-workers { display: flex; gap: 4px; }
+.client-workers { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
 .client-words { grid-template-columns: minmax(0, 1fr) 104px; }
 .client-people { display: grid; gap: 4px; font: var(--ent-body); color: var(--ent-ink); }
 .client-people > div { display: flex; align-items: center; gap: 12px; min-height: 36px; }

@@ -52,6 +52,12 @@ export function workersOn(client: CatalogClient): Worker[] {
     .sort((a, b) => Number(b.team) - Number(a.team) || a.name.localeCompare(b.name));
 }
 
+/** The teams on a client by name, or Everyone when it's all of the firm's. */
+function teamsOn(workers: Worker[], all: Catalog["teamLists"]) {
+  const on = workers.filter((w) => w.team);
+  return all.length && all.every((t) => on.some((w) => w.who === `team:${t.id}`)) ? "Everyone" : on.map((w) => w.name).join(", ");
+}
+
 const workerName = (w: Worker) => (w.team ? `${w.name} team` : w.name);
 const Face = ({ worker }: { worker: Worker }) => (
   <span className="avatar small" title={workerName(worker)}>{worker.team ? <Icon name="people" size={14} /> : worker.known ? initials(worker.name) : "?"}</span>
@@ -143,6 +149,7 @@ export function ClientsScreen({ data, selected, waiting = 0 }: { data: Catalog; 
 
   const row = (c: CatalogClient, archived = false) => {
     const workers = archived ? [] : workersOn(c);
+    const people = workers.filter((w) => !w.team);
     return (
       <tr key={c.id}>
         <td>
@@ -161,8 +168,9 @@ export function ClientsScreen({ data, selected, waiting = 0 }: { data: Catalog; 
         </td>
         <td>
           <div className="client-workers">
-            {workers.slice(0, 6).map((w) => <Face key={w.who} worker={w} />)}
-            {workers.length > 6 && <span className="avatar small more">+{workers.length - 6}</span>}
+            {workers.length > people.length && <span>{teamsOn(workers, data.teamLists)}</span>}
+            {people.slice(0, 6).map((w) => <Face key={w.who} worker={w} />)}
+            {people.length > 6 && <span className="avatar small more">+{people.length - 6}</span>}
           </div>
         </td>
       </tr>
