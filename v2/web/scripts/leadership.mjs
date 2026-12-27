@@ -30,7 +30,7 @@ const lead = "Diane Ingabire", partner = "Paul Mwangi";
 const button = (area, name) => area.getByRole("button", { name, exact: typeof name === "string" });
 async function shot(page, slug, check = true) {
   await page.evaluate(() => document.fonts.ready);
-  const overflow = await page.evaluate(() => Array.from(document.querySelectorAll("html, .window, .main, .main > .scroll, .main > .header .title, .main > .header .subhead, .dialog, .approval-queue, .approval-review, .report-body, .report-table, #report-ask"))
+  const overflow = await page.evaluate(() => Array.from(document.querySelectorAll("html, .window, .main, .main > .scroll, .main > .header .title, .main > .header .subhead, .dialog, .approval-queue, .approval-review, .report-body, .report-table, .report-ask"))
     .filter(el => el.clientWidth && el.scrollWidth > el.clientWidth + 1).map(el => [el.className, el.clientWidth, el.scrollWidth]));
   const name = `${page.viewportSize().width === 390 ? "phone" : "desktop"}-${slug}`;
   await page.screenshot({ path: join(out, name + ".png"), animations: "disabled" });
@@ -73,7 +73,7 @@ async function secondary() {
   await page.getByRole("link", { name: "Month" }).click();
   await page.locator(".month").waitFor();
   await shot(page, "person-month");
-  await nav(page, "Clients and projects");
+  await nav(page, "Clients");
   const item = page.locator(".list-panel button.app-row:has(.app-row-name)").nth(1);
   const project = await item.locator(".app-row-name").innerText();
   await item.click();
@@ -138,7 +138,7 @@ async function download(page, folder, format, label) {
 }
 async function approvals(mobile) {
   const page = await login(lead, mobile);
-  await page.getByRole("heading", {name:"My Team"}).waitFor();
+  await page.getByRole("heading", {name:"Team"}).waitFor();
   await shot(page, "team");
   await page.getByRole("link", {name:"Weekly approvals"}).click();
   const waiting = page.locator(".approval-entry:has(.submitted)");
@@ -213,7 +213,7 @@ async function approvals(mobile) {
 
 async function directory() {
   const page = await login(partner, false);
-  await nav(page, "People & clients");
+  await nav(page, /^People$/);
   await button(page,"Invite people").waitFor();
   await shot(page, "directory");
   await button(page,"Invite people").click();
@@ -253,8 +253,8 @@ async function directory() {
   await one(`select m.id from members m join members a on a.id=m.approver_id join team_members tm on tm.member_id=m.id join teams t on t.id=tm.team_id
     join client_assignments ca on ca.member_id=m.id where m.id=$1 and a.name='Patrick Mugisha' and t.name='Audit' and ca.client_id=$2`, member.memberId, extra.id);
   await shot(page, "assignments");
-  await button(page, "Clients").click();
-  await page.getByRole("link", {name:"Manage clients"}).waitFor();
+  await button(page, "By client").click();
+  await page.locator(".directory-member").first().waitFor();
   await shot(page, "clients");
 
   await isolation(page, member, name);
@@ -271,7 +271,7 @@ async function isolation(page, member, name) {
     await forbidden(page, `/reports/export?date=${current.date}&team=${other.id}&format=pdf`);
     await assert.rejects(desktopSync({...member, orgId:foreign.id}), /denied/);
     const scoped = await login(lead, false);
-    await nav(scoped, "People & clients");
+    await nav(scoped, /^People$/);
     await scoped.locator(".directory").waitFor();
     assert.equal(await button(scoped,"Invite people").count(),0);
     const team = await one("select id from teams where name='Advisory'");
@@ -280,7 +280,7 @@ async function isolation(page, member, name) {
     await scoped.close();
 
     const employee = await login(name, false);
-    for (const path of ["/reports", "/directory", "/timesheets"]) {
+    for (const path of ["/reports", "/intelligence", "/clients", "/directory", "/timesheets"]) {
       await employee.goto(origin + path);
       await employee.waitForURL("**/my-week");
       await employee.locator(".my-week").waitFor();
@@ -293,7 +293,7 @@ async function isolation(page, member, name) {
     await db.query("delete from orgs where id=$1 and short_name='Abroad'", [foreign.id]);
   }
   await page.close();
-  metrics.isolation = {deniedExports:4, redirectedViews:3, deniedCrossOrgSync:true};
+  metrics.isolation = {deniedExports:4, redirectedViews:5, deniedCrossOrgSync:true};
 }
 
 async function reportContext() {
@@ -320,11 +320,9 @@ async function expectedReport(week) {
 async function reports(mobile) {
   const {weekStart} = await reportContext();
   const page = await login(partner,mobile);
-  await page.getByRole("heading",{name:"My Firm"}).waitFor();
+  await page.getByRole("heading",{name:"Firm"}).waitFor();
   await shot(page,"firm");
-  await page.getByRole("link",{name:"Ask Daylens"}).click();
-  const ask = page.locator("#report-ask");
-  await ask.waitFor();
+  await page.goto(origin + "/reports");
   const current = await expectedReport(weekStart);
   const {last} = await one("select ($1::date - 7)::text last",weekStart);
   const prior = await expectedReport(last);
@@ -349,6 +347,8 @@ async function reports(mobile) {
     const row = clients[labels.indexOf(bar.label.substring("Filter by ".length))];
     assert(row && Math.abs(bar.width-100*row.now/max)<0.001 && Math.abs(bar.tick-100*row.last/max)<0.001,bar.label);
   }
+  await page.getByRole("link",{name:"Ask Intelligence"}).click();
+  const ask = page.locator(".report-ask");
   await ask.getByRole("textbox").fill("How much was billable?");
   await button(ask,"Send question").click();
   const answer = ask.getByText(/^Billable time was/);
@@ -357,8 +357,7 @@ async function reports(mobile) {
   assert(text.includes(pct(current)) && text.includes(pct(prior)));
   await shot(page,"billable");
   const cells = locator => locator.evaluateAll(rows=>rows.map(row=>Array.from(row.cells,cell=>cell.textContent)));
-  await button(ask,"Close Ask Daylens").click();
-  await ask.waitFor({state:"detached"});
+  await page.goto(origin + "/reports");
   await shot(page,"reports");
   await button(page.locator(".report-people"),"Name").click();
   const table = await cells(page.locator(".report-people tbody tr"));
