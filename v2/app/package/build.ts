@@ -252,8 +252,11 @@ function config(sign: { teamId: string } | null, local: LocalIdentity | null, st
     // version keeps apt from choosing OSS's libasound2 stand-in, which lacks symbols Electron needs.
     deb: { depends: ['libgtk-3-0', 'libnotify4', 'libnss3', 'libxss1', 'libxtst6', 'xdg-utils', 'libatspi2.0-0', 'libuuid1', 'libsecret-1-0', 'libgbm1', 'libasound2 (>= 1.0.17)'] },
     mac: {
-      // An Icon Composer file, so macOS 26 and later draw its light, dark and tinted looks.
-      icon: path.join(ICONS, 'icon.icon'),
+      icon: path.join(ICONS, 'icon.icns'),
+      // build/icon.icon compiled, which macOS 26 and later draw instead, light, dark or tinted. It is kept compiled because
+      // Xcode 26's actool crashes now and then on the macOS 15 machines that build releases.
+      extendInfo: { CFBundleIconName: 'Icon' },
+      extraResources: [{ from: path.join(ICONS, 'Assets.car'), to: 'Assets.car' }],
       category: 'public.app-category.productivity',
       minimumSystemVersion: '13.0',
       artifactName: artifact + '-mac.${ext}',

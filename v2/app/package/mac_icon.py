@@ -1,6 +1,7 @@
-# Draws build/icon.png, its copy in the window (app-icon.png) and icon.icns from build/icon.icon, the layered file made
-# for Icon Composer, with Icon Composer's own renderer. On a Mac with Xcode 26 or later:
+# Draws build/icon.png, its copy in the window (app-icon.png), icon.icns and Assets.car from build/icon.icon, the layered
+# file made for Icon Composer, with Icon Composer's own renderer and Xcode's compiler. On a Mac with Xcode 26 or later:
 # python3 app/package/mac_icon.py (needs Pillow), then appx.py for everything drawn from icon.png.
+import hashlib
 import io
 import shutil
 import subprocess
@@ -34,3 +35,15 @@ with tempfile.TemporaryDirectory(suffix='.iconset') as iconset:
         draw(size, Path(iconset) / f'icon_{size}x{size}.png')
         draw(size * 2, Path(iconset) / f'icon_{size}x{size}@2x.png')
     subprocess.run(['iconutil', '-c', 'icns', iconset, '-o', BUILD / 'icon.icns'], check=True)
+with tempfile.TemporaryDirectory() as out:
+    # The app's Info.plist names the icon "Icon", which actool takes from the file's name.
+    shutil.copytree(BUILD / 'icon.icon', Path(out) / 'Icon.icon')
+    options = ['--app-icon', 'Icon', '--output-partial-info-plist', Path(out) / 'info.plist', '--platform', 'macosx', '--target-device', 'mac', '--minimum-deployment-target', '26.0']
+    subprocess.run(['xcrun', 'actool', Path(out) / 'Icon.icon', '--compile', out, *options], check=True, stdout=subprocess.DEVNULL)
+    shutil.copy(Path(out) / 'Assets.car', BUILD / 'Assets.car')
+# appIcon.test.ts compares these with the files, so an edited icon can't ship with the old Assets.car.
+source = hashlib.sha256()
+for file in sorted(p.relative_to(BUILD / 'icon.icon').as_posix() for p in (BUILD / 'icon.icon').rglob('*') if p.is_file()):
+    source.update(file.encode() + b'\n' + (BUILD / 'icon.icon' / file).read_bytes())
+compiled = hashlib.sha256((BUILD / 'Assets.car').read_bytes())
+(BUILD / 'Assets.car.sha256').write_text(f'{source.hexdigest()}  icon.icon\n{compiled.hexdigest()}  Assets.car\n')
