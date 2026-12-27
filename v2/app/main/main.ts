@@ -85,9 +85,11 @@ protocol.registerSchemesAsPrivileged([{ scheme: 'daylens-icon', privileges: { st
 
 // Only installed apps share a computer: a test says where its two meet.
 const installed = app.isPackaged && !TEST_BUILD && !STORE && !BENCH && !MOVE_FIRST && process.platform !== 'linux'
+const switchDir = process.env.DAYLENS_SWITCH_DIR ?? (installed ? path.join(appData(), 'Daylens Open') : null)
+const edition = work ? 'enterprise' : 'personal'
 const handOver = createHandOver({
-  dir: process.env.DAYLENS_SWITCH_DIR ?? (installed ? path.join(appData(), 'Daylens Open') : null),
-  me: work ? 'enterprise' : 'personal',
+  dir: switchDir,
+  me: edition,
   self: process.platform === 'darwin' ? path.resolve(process.execPath, '..', '..', '..') : process.execPath,
   log,
 })
@@ -171,6 +173,7 @@ const capture = new Capture({
   // A work record has no path until the server has verified the member.
   get dataDir() { return dataDir() },
   get recordFrom() { return prefs.recordFrom },
+  ...(switchDir && { turn: { dir: switchDir, me: edition } }),
   v1AppData: !work && app.isPackaged && !TEST_BUILD ? appData() : undefined,
   log,
 })
@@ -913,15 +916,6 @@ function watchUpdates(): void {
 
 function startServices(): void {
   started = true
-  // Browser history and agent logs reach back to while the other Daylens was open, and that is its record's alone.
-  if (handOver.came()) {
-    try {
-      savePrefs({ recordFrom: Date.now() })
-    } catch (err) {
-      log(`Saving the start of recording failed: ${err}`) // It still holds for this run.
-    }
-  }
-  handOver.recording()
   capture.on('state', () => {
     pushShell()
     configureHours()

@@ -1,9 +1,11 @@
 // A stand-in for the other Daylens on the computer. Opened, it keeps what it was handed, says its window is there as the
-// real one does, and ends.
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+// real one does, and ends once the first has had time to see it.
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import type { World } from '../app/tools/world.ts'
-import type { Edition } from '../app/main/handOver.ts'
+import Database from 'better-sqlite3'
+import { otherThan, type Edition } from '../app/shared/edition.ts'
+import { TURN_FILE } from '../capture/turn.ts'
 
 const NAMES = { personal: 'Daylens', enterprise: 'Daylens Enterprise' }
 
@@ -22,14 +24,29 @@ export function installOther(w: World, edition: Edition): void {
 const file = ${JSON.stringify(path.join(dir, 'open.json'))}
 const was = JSON.parse(fs.readFileSync(file, 'utf8'))
 fs.writeFileSync(${JSON.stringify(path.join(dir, 'handed.json'))}, JSON.stringify(was))
-fs.writeFileSync(file, JSON.stringify({ open: ${JSON.stringify(edition)}, pid: process.pid, at: Date.now(), recorded: ${JSON.stringify(edition)}, shown: true }))
+fs.writeFileSync(file, JSON.stringify({ open: ${JSON.stringify(edition)}, pid: process.pid, at: Date.now(), shown: true }))
+setTimeout(() => {}, 5000)
 `)
   writeFileSync(app, `#!/bin/sh\nexec "${process.execPath}" "${path.join(dir, 'other.cjs')}"\n`, { mode: 0o755 })
   writeFileSync(path.join(dir, `${edition}.json`), JSON.stringify({ path: app }))
 }
 
-/** The other hands back, as when the person switches from it. */
+/** Which of the two recorded last, if either has. */
+export function recordedLast(w: World): Edition | undefined {
+  const file = path.join(switchDir(w), TURN_FILE)
+  if (!existsSync(file)) return
+  const db = new Database(file, { readonly: true })
+  try {
+    return db.prepare('SELECT recorded FROM turn').pluck().get() as Edition | undefined
+  } finally {
+    db.close()
+  }
+}
+
+/** The other has recorded and hands back, as when the person switches from it. */
 export function handBack(w: World, to: Edition, bounds: { x: number; y: number; width: number; height: number }): void {
-  const { recorded } = read(w, 'open.json')
-  writeFileSync(path.join(switchDir(w), 'open.json'), JSON.stringify({ open: to, pid: 0, at: Date.now(), recorded, bounds }))
+  const db = new Database(path.join(switchDir(w), TURN_FILE))
+  db.prepare('UPDATE turn SET recorded = ?').run(otherThan(to))
+  db.close()
+  writeFileSync(path.join(switchDir(w), 'open.json'), JSON.stringify({ open: to, pid: 0, at: Date.now(), bounds }))
 }

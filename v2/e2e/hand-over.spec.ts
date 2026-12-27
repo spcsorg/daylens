@@ -7,7 +7,7 @@ import { rmSync } from 'node:fs'
 import path from 'node:path'
 import { DB_FILE } from '../capture/store.ts'
 import { launch, open, openSearch, screen, takeErrors } from './daylens.ts'
-import { handBack, handed, installOther } from './otherDaylens.ts'
+import { handBack, handed, installOther, recordedLast } from './otherDaylens.ts'
 
 test.skip(process.platform === 'win32', 'The stand-in for the other app is a shell script')
 
@@ -43,7 +43,8 @@ test('Enterprise and Enter four times switches to it, and coming back returns to
     const exited = once(d.app.process(), 'exit')
     await field.press('Enter').catch(() => {})
     await exited
-    expect(handed(world)).toMatchObject({ open: 'enterprise', pid: 0, recorded: 'personal', bounds })
+    expect(handed(world)).toMatchObject({ open: 'enterprise', pid: 0, bounds })
+    expect(recordedLast(world)).toBe('personal')
     expect(last().run, 'its record was closed first').toBe('service_stopped')
 
     const moved = { ...bounds, x: bounds.x + 30, y: bounds.y + 20 }
@@ -52,7 +53,7 @@ test('Enterprise and Enter four times switches to it, and coming back returns to
     d = await open(world)
     await expect(d.window.getByRole('navigation').getByRole('button', { name: 'Apps' })).toHaveAttribute('aria-current', 'page')
     if (process.env.DAYLENS_WINDOW_AT === undefined) expect(await d.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.getNormalBounds())).toEqual(moved)
-    await expect.poll(() => { const { refused } = last(); return !!refused && refused.until > refused.since }, { message: 'the time between is refused' }).toBe(true)
+    await expect.poll(() => { const { refused } = last(); return !!refused && refused.until >= left + 30 * 60_000 }, { message: 'the time between is refused' }).toBe(true)
     expect(takeErrors(d)).toEqual([])
   } finally {
     await d.app.close().catch(() => {})
