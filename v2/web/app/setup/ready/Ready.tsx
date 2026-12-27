@@ -26,7 +26,7 @@ export function Ready({ data }: { data: Setup }) {
           />
         ))}
       </div>
-      <button type="button" className="btn primary" autoFocus onClick={() => router.push("/setup/share")}>Continue</button>
+      <button type="button" className="btn primary" onClick={() => router.push("/setup/share")}>Continue</button>
     </section>
   );
 }
