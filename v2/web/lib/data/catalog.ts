@@ -123,11 +123,11 @@ export async function audit(tx: Tx, access: { org: { id: string }; member: { id:
   await tx.insert(s.auditLog).values({ orgId: access.org.id, actorId: access.member.id, action, target, detail });
 }
 
-export function asWriter<T>(session: Session, db: Db, fn: (tx: Tx, t: Tables, access: Access) => Promise<T>, teamLock?: "create" | { memberId: string }) {
+export function asWriter<T>(session: Session, db: Db, fn: (tx: Tx, t: Tables, access: Access) => Promise<T>, lock?: "create" | "clients" | { memberId: string }) {
   return asAdmin(db, session.memberId, async (tx) => {
     // Only owners can lock org or member rows for update. Serialize before reading the directory.
-    if (teamLock) {
-      const key = teamLock === "create" ? ":teams" : `:teams:${teamLock.memberId}`;
+    if (lock) {
+      const key = lock === "create" ? ":teams" : lock === "clients" ? ":clients" : `:teams:${lock.memberId}`;
       await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(app_org_id()::text || ${key}, 0))`);
     }
     const t = await loadOrg(tx, session.memberId);
@@ -141,11 +141,12 @@ export function asWriter<T>(session: Session, db: Db, fn: (tx: Tx, t: Tables, ac
   });
 }
 
-const asEditor: typeof asWriter = (session, db, fn) =>
+/** asWriter, for someone who may add clients. */
+export const asEditor: typeof asWriter = (session, db, fn, lock) =>
   asWriter(session, db, (tx, t, access) => {
     requirePower(access, "add");
     return fn(tx, t, access);
-  });
+  }, lock);
 
 function findClient(t: Tables, access: Access, id: string) {
   const client = t.clients.find((c) => c.id === id && c.orgId === access.org.id);
@@ -159,13 +160,18 @@ function findProject(t: Tables, access: Access, id: string) {
   return project;
 }
 
+/** Adds one client inside a write that is already open, and to the loaded rows, so the next one sees its name and code. */
+export async function addClient(tx: Tx, t: Tables, access: Access, input: ClientInput, detail?: string) {
+  const row = { ...checkClient(t, access, input), orgId: access.org.id };
+  const [{ id }] = await codeConflict("client", row.code, () => tx.insert(s.clients).values(row).returning({ id: s.clients.id })) as [{ id: string }];
+  await audit(tx, access, "client.created", `client:${id}`, detail);
+  const client = { ...row, id };
+  t.clients.push(client);
+  return client;
+}
+
 export function createClient(session: Session, input: ClientInput, db: Db = appDb()) {
-  return asEditor(session, db, async (tx, t, access) => {
-    const row = checkClient(t, access, input);
-    const [{ id }] = await codeConflict("client", row.code, () => tx.insert(s.clients).values({ ...row, orgId: access.org.id }).returning({ id: s.clients.id })) as [{ id: string }];
-    await audit(tx, access, "client.created", `client:${id}`);
-    return id;
-  });
+  return asEditor(session, db, async (tx, t, access) => (await addClient(tx, t, access, input)).id);
 }
 
 export function updateClient(session: Session, id: string, changes: Partial<ClientInput>, db: Db = appDb()) {
@@ -185,13 +191,18 @@ export function setClientArchived(session: Session, id: string, archived: boolea
   });
 }
 
+/** addClient, for a project. */
+export async function addProject(tx: Tx, t: Tables, access: Access, input: ProjectInput, detail?: string) {
+  const row = { ...checkProject(t, access, input), orgId: access.org.id };
+  const [{ id }] = await codeConflict("project", row.code, () => tx.insert(s.projects).values(row).returning({ id: s.projects.id })) as [{ id: string }];
+  await audit(tx, access, "project.created", `project:${id}`, detail);
+  const project = { ...row, id };
+  t.projects.push(project);
+  return project;
+}
+
 export function createProject(session: Session, input: ProjectInput, db: Db = appDb()) {
-  return asEditor(session, db, async (tx, t, access) => {
-    const row = checkProject(t, access, input);
-    const [{ id }] = await codeConflict("project", row.code, () => tx.insert(s.projects).values({ ...row, orgId: access.org.id }).returning({ id: s.projects.id })) as [{ id: string }];
-    await audit(tx, access, "project.created", `project:${id}`);
-    return id;
-  });
+  return asEditor(session, db, async (tx, t, access) => (await addProject(tx, t, access, input)).id);
 }
 
 export function updateProject(session: Session, id: string, changes: Partial<ProjectInput>, db: Db = appDb()) {

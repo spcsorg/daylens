@@ -1,6 +1,6 @@
 # Windows Enterprise pilot
 
-Daylens Enterprise is an unsigned per-user x64 installer for internal testing. It installs `Daylens Enterprise.exe` in `%LOCALAPPDATA%\Programs\daylens-enterprise` with app ID `com.daylens.enterprise`. It uses `%APPDATA%\Daylens V2 Shell Enterprise` and keeps each work account in a separate member folder. It can coexist with the [personal Store app](windows-store.md). Updates are manual.
+Daylens Enterprise is an unsigned per-user x64 installer. It installs `Daylens Enterprise.exe` in `%LOCALAPPDATA%\Programs\daylens-enterprise` with app ID `com.daylens.enterprise`. It uses `%APPDATA%\Daylens V2 Shell Enterprise` and keeps each work account in a separate member folder. It can coexist with the [personal Store app](windows-store.md). A hosted build updates itself from the firm's dashboard. Nothing is recorded until the person presses Start Daylens on the last welcome page.
 
 ## Build a desktop installer for a hosted server
 
@@ -19,7 +19,7 @@ The installer carries the dashboard's address and Clerk key, so the dashboard co
 5. Set the five repository secrets above and run **Hosted Windows pilot**.
 6. Install on a Windows 11 PC, sign in as the owner and run the [analytics](#before-go-live) and [error report](#enterprise-error-reports) checks with invented data.
 7. Schedule `db:prune -- --apply` daily and `db:backup`, and `db:sync-leave` daily if the firm brings in leave from Odoo. Until `db:prune` runs, nothing older than the retention setting is deleted.
-8. Add the staff in Directory, then give them the installer.
+8. [Publish the installer](#publish-it-to-the-firm), add the staff in Directory, then send them `<dashboard address>/start`.
 
 ### Build on a Windows PC
 
@@ -33,11 +33,26 @@ npm ci && npm run build:sqlite
 npm run app:package -- --dir && node app/package/checkRelease.ts && npm run app:package -- --prepackaged
 ```
 
-Keep the same environment through all three packaging steps. The last step wraps the checked folder in `build/enterprise/Daylens-Enterprise-pilot-<version>-win-x64.exe`. The installer leaves the app closed. Open Daylens Enterprise from Start. Sign-in needs a provisioned work email on the configured server.
+Keep the same environment through all three packaging steps. The last step wraps the checked folder in `build/enterprise/Daylens-Enterprise-pilot-<version>-win-x64.exe`. The installer opens Daylens when it finishes. Sign-in needs a provisioned work email on the configured server.
 
 For a hosted build, leave `DAYLENS_LOCAL_DASHBOARD` unset. If either public value is missing, both are left blank. The output is labelled `unconfigured-test` and cannot sign in.
 
-Packaging does not sign or publish. Keep these builds out of public releases.
+Packaging does not sign or publish. Keep these builds out of public releases: personal Daylens looks there for its own updates.
+
+## Publish it to the firm
+
+People get Daylens from `<dashboard address>/start`, and installed copies update from the same place. Both need a private S3-compatible bucket, such as a Railway bucket beside the dashboard. The dashboard checks that the person or the app belongs to a firm, then gives a link to the file that works for five minutes. The bucket itself stays closed.
+
+1. Create a private bucket, and set `INSTALLER_BUCKET_ENDPOINT`, `INSTALLER_BUCKET`, `INSTALLER_BUCKET_REGION`, `INSTALLER_BUCKET_KEY_ID` and `INSTALLER_BUCKET_SECRET` on the dashboard. The bucket must answer at `<name>.<endpoint host>`.
+2. Raise `version` in `v2/package.json` before building. An installed copy takes only a higher version.
+3. Test the installer from **Hosted Windows pilot**, then publish that exact file from `v2/` with the same five settings: `node app/package/publishEnterprise.ts <Daylens-Enterprise-pilot-<version>-win-x64.exe>`. It uploads the file, reads it back, compares the two, and only then makes it the newest. It prints the SHA-256 to give IT.
+4. Open `/start` on a Windows computer and download it.
+
+Daylens asks the dashboard for a newer version ten seconds after sign-in and every four hours. It downloads in the background, refuses a file that is cut short or whose SHA-512 differs from the one the dashboard gave, and installs when Daylens quits or at once from Restart to Update. To stop a bad version, publish the previous file again: nobody new gets the bad one, but whoever has it keeps it until a higher version is published.
+
+Installers made before 27 December 2026 have no updater. Install the current one over them once: the record, the sign-in and the settings stay.
+
+Someone who finished setup in one of those sees what the firm sees once, after the update, and recording carries on meanwhile.
 
 ## Local Windows pilot
 

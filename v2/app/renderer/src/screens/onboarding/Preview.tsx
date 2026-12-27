@@ -59,7 +59,7 @@ export function assetUrl(asset: StaticAsset): string {
 
 type BlockProps = { i: number; tint: string; at: string; icon: StaticAsset; title: string; time: string; meta: string; children?: ReactNode }
 
-function Block({ i, tint, at, icon, title, time, meta, children }: BlockProps) {
+export function Block({ i, tint, at, icon, title, time, meta, children }: BlockProps) {
   return (
     <div className={`pv-block ${tint}`} style={{ '--i': i } as CSSProperties}>
       <span className="pv-at">{at}</span>

@@ -59,6 +59,11 @@ export const AUDIT_ACTIONS: Record<string, string> = {
   "timesheet.reopened": "Timesheet reopened",
   "timesheet.sent_to_odoo": "Timesheet sent to Odoo",
   "report.asked": "Asked Daylens",
+  "claude.connected": "Claude connected",
+  "claude.disconnected": "Claude disconnected",
+  "client_list.sent": "Client list sent by Claude",
+  "client_list.approved": "Client list added",
+  "client_list.discarded": "Client list discarded",
 };
 
 /** The most rows the screen lists; the export carries every row that matches. */

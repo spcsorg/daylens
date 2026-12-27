@@ -1,10 +1,11 @@
-import { randomBytes, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { currentOperator, currentSession } from "@/lib/auth";
 import { createClient, getDirectory, getMe, getOverview, getSettings, logExport, sendToOdoo, setMemberActive, syncLeaveNow, updateMember } from "@/lib/data";
 import { AccessError } from "@/lib/data/access";
 import { getAudit } from "@/lib/data/audit";
+import { allowClaude, claudeSession, getClaude } from "@/lib/data/claude";
 import { allowChanges, closeOverdue, leaveFirm, listFirms, openFirm, setOperator, type Operator } from "@/lib/data/firms";
 import { appDb, asAdmin } from "@/lib/db/client";
 import { members } from "@/lib/db/schema";
@@ -144,6 +145,24 @@ describe("while in a firm", () => {
     expect((await log()).map((r) => [r.name, r.action])).toEqual(["support.opened", "support.changes_on", "client.created", "table.exported"].map((a) => ["Daylens support", a]));
     await q("delete from clients where code = 'FERN'");
     await q("delete from odoo_connections");
+  });
+
+  it("can't connect Claude, which would outlast the visit", async () => {
+    await enter();
+    await allowChanges(env.db, operator);
+    const me = await support();
+    await expect(getClaude(me, env.db)).rejects.toThrow("can’t connect Claude");
+    await expect(allowClaude(me, { redirectUri: "https://claude.ai/api/mcp/auth_callback", challenge: "x" }, env.db)).rejects.toThrow("can’t connect Claude");
+    expect(await q("select 1 from claude_codes")).toEqual([]);
+    const token = randomBytes(32).toString("base64url");
+    const connection = (memberId: string) => q("insert into claude_connections (org_id, member_id, access_hash, access_expires, refresh_hash, refresh_expires, connected_at) values ($1, $2, $3, now() + interval '1 hour', $3, now() + interval '1 day', now())",
+      [org().id, memberId, createHash("sha256").update(token).digest("base64url")]);
+    await connection(me.memberId);
+    expect(await claudeSession("Bearer " + token, env.db)).toBeNull();
+    await q("delete from claude_connections");
+    await connection(owner().memberId);
+    expect(await claudeSession("Bearer " + token, env.db)).toEqual(owner());
+    await q("delete from claude_connections");
   });
 
   it("ends on Leave or after the hour, and the log says which", async () => {

@@ -10,7 +10,7 @@ import { provision } from "./invite";
 
 /**
  * The page over every firm, for the few people who run Daylens. It shows counts only. To see more, an operator opens one firm for up to an
- * hour as "Daylens support", with a reason that goes in that firm's audit log in the same transaction. drizzle/0031 holds the database's side.
+ * hour as "Daylens support", with a reason that goes in that firm's audit log in the same transaction. drizzle/0032 holds the database's side.
  */
 const VISIT_MS = 60 * 60_000;
 /** One sign-in opens every firm, so a browser left open isn't enough: the code has to be this recent. */

@@ -10,6 +10,7 @@ const RESOURCES = path.join(path.sep, 'Daylens', 'resources')
 test('macOS starts the Swift helper: its release build from source, its own app bundle packaged', () => {
   assert.equal(helperPath('darwin', false, V2, RESOURCES), path.join(V2, 'native', 'macos', '.build', 'release', 'daylens-capture-macos'))
   assert.equal(helperPath('darwin', true, V2, RESOURCES), path.join(RESOURCES, '..', 'Helpers', 'Daylens.app', 'Contents', 'MacOS', 'daylens-capture-macos'))
+  assert.equal(helperPath('darwin', true, V2, RESOURCES, 'Daylens Enterprise'), path.join(RESOURCES, '..', 'Helpers', 'Daylens Enterprise.app', 'Contents', 'MacOS', 'daylens-capture-macos'))
 })
 
 test('Windows starts the published C# helper, never the Mac one', () => {
