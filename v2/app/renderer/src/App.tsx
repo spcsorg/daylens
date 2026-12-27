@@ -1,11 +1,19 @@
 // The app shell: the sidebar, the screen beside it and Search over both. Each screen owns its folder under screens/.
 import type { PageUnit } from '../../shared/page.ts'
+import type { FirmPage as FirmPlace } from '../../shared/firm.ts'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { act, bridge, query, useQuery, useShell } from './lib/api.ts'
-import { addDays, dateKey } from './lib/format.ts'
+import { useFirmPages } from './lib/firm.ts'
+import { addDays, dateKey, weekStart } from './lib/format.ts'
 import { Apps, type AppsNav } from './screens/apps/Apps.tsx'
 import { AssistantRequests } from './screens/assistants/AssistantRequests.tsx'
 import { Chat } from './screens/chat/Chat.tsx'
+import { Approvals } from './screens/firm/Approvals.tsx'
+import { Clients } from './screens/firm/Clients.tsx'
+import { MyTimesheet } from './screens/firm/MyTimesheet.tsx'
+import type { FirmNav } from './screens/firm/parts.tsx'
+import { People } from './screens/firm/People.tsx'
+import { Reports } from './screens/firm/Reports.tsx'
 import { FirmPage, Onboarding } from './screens/onboarding/Onboarding.tsx'
 import { SearchOverlay } from './screens/search/Search.tsx'
 import { opensSearch } from './screens/search/shortcut.ts'
@@ -14,7 +22,7 @@ import { ShareNotice } from './screens/settings/ShareUsage.tsx'
 import { forgetDeleted } from './screens/today/corrections.ts'
 import { Today, type TodayNav } from './screens/today/Today.tsx'
 import { Account } from './shell/Account.tsx'
-import { Sidebar, type Screen } from './shell/Sidebar.tsx'
+import { isFirmScreen, Sidebar, type Screen } from './shell/Sidebar.tsx'
 import { Topbar, TopbarSlot } from './shell/Topbar.tsx'
 import { ToastHost, useToast } from './ui/overlays.tsx'
 
@@ -54,6 +62,13 @@ function Shell() {
   // Nothing can be asked for or opened until the person has read what the firm sees.
   const signedOut = !!work && (!work.member || !shell.saw_firm)
   const [todayNav, setTodayNav] = useState<TodayNav>({ date: dateKey(new Date()), scope: 'day', openHour: null })
+  const [firmNav, setFirmNav] = useState<Partial<Record<Screen, FirmNav>>>({})
+  const { pages, firm } = useFirmPages(signedOut ? undefined : work?.member?.memberId)
+  // A page the firm has taken away, or never gave, closes.
+  const gone = firm !== null && isFirmScreen(screen) && !pages.includes(screen)
+  useEffect(() => {
+    if (gone) setScreen('today')
+  }, [gone])
   const [appsNav, setAppsNav] = useState<AppsNav>({ date: dateKey(new Date()), scope: 'day', app: null })
   const { data: rec } = useQuery(loading || signedOut ? null : { q: 'recording' }, { live: true })
   const toast = useToast()
@@ -72,6 +87,12 @@ function Shell() {
         if (to === 'settings') {
           setSearch(false)
           setScreen('settings')
+        }
+        if (to.startsWith('my-week:')) {
+          const week = to.slice('my-week:'.length)
+          setSearch(false)
+          setFirmNav((was) => ({ ...was, 'my-week': { week: week < weekStart(dateKey(new Date())) ? week : null, open: null } }))
+          setScreen('my-week')
         }
         if (to === 'search' || to === 'search-toggle') setSearch((s) => to === 'search' || !s)
       })
@@ -157,6 +178,16 @@ function Shell() {
     setScreen('today')
     setTodayNav({ date, scope, openHour: null, jump: Date.now() })
   }
+  const firmAt = (s: Screen): FirmNav => firmNav[s] ?? { week: null, open: null }
+  const setFirmAt = (s: Screen) => (nav: FirmNav) => setFirmNav((was) => ({ ...was, [s]: nav }))
+  // From one firm page to another, on the same week.
+  const openIn = (s: 'clients' | 'people', from: Screen) => (open: string) => {
+    if (!pages.includes(s)) return
+    setFirmAt(s)({ week: firmAt(from).week, open })
+    setScreen(s)
+  }
+  const has = (s: FirmPlace) => screen === s && pages.includes(s)
+  const timeZone = firm?.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone
   const openSettings = (tab?: SettingsTab) => {
     setSettingsAt({ tab, n: Date.now() })
     setScreen('settings')
@@ -166,12 +197,17 @@ function Shell() {
       <Topbar collapsed={railCollapsed} onToggle={() => collapseRail(!railCollapsed)} onSearch={() => setSearch(true)} slot={setNavSlot} />
       <TopbarSlot value={navSlot}>
         <div className="shell-body">
-          <Sidebar screen={screen} onScreen={go} paused={!!rec?.pause} collapsed={railCollapsed} account={work?.member && <Account member={work.member} current={screen === 'settings'} onSettings={openSettings} />} />
+          <Sidebar screen={screen} onScreen={go} paused={!!rec?.pause} collapsed={railCollapsed} firm={pages} approvals={firm?.waiting ?? 0} account={work?.member && <Account member={work.member} current={screen === 'settings'} onSettings={openSettings} />} />
           <div className="sheet">
             <main className="main">
               {screen === 'today' && <Today nav={todayNav} setNav={setTodayNav} shell={shell} rec={rec} onAsk={askInChat} onMark={onMark} />}
               {screen === 'apps' && <Apps nav={appsNav} setNav={setAppsNav} firstDay={rec?.first_day ?? null} onMark={onMark} />}
               {screen === 'chat' && <Chat draft={askDraft} onMark={onMark} />}
+              {screen === 'my-week' && <MyTimesheet week={firmAt('my-week').week} onWeek={(week) => setFirmAt('my-week')({ week, open: null })} />}
+              {has('approvals') && <Approvals nav={firmAt('approvals')} setNav={setFirmAt('approvals')} admin={!!firm?.me} timeZone={timeZone} />}
+              {has('clients') && <Clients nav={firmAt('clients')} setNav={setFirmAt('clients')} reports={pages.includes('reports')} onPerson={openIn('people', 'clients')} />}
+              {has('people') && <People nav={firmAt('people')} setNav={setFirmAt('people')} directory={pages.includes('directory')} timeZone={timeZone} />}
+              {has('reports') && <Reports week={firmAt('reports').week} onWeek={(week) => setFirmAt('reports')({ week, open: null })} onClient={openIn('clients', 'reports')} onPerson={openIn('people', 'reports')} />}
               {screen === 'settings' && <Settings key={settingsAt?.n} first={settingsAt?.tab} shell={shell} rec={rec} />}
             </main>
           </div>

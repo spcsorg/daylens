@@ -9,6 +9,8 @@ import type { Prefs } from '../prefs.ts'
 export interface Ctx {
   capture: Capture
   work(action: WorkAction): Promise<ActionResult>
+  // A path under the firm's pages, and what to change there.
+  firm(path: string, body?: object): Promise<ActionResult>
   win(): BrowserWindow | null
   query<T>(q: Query): Promise<T>
   // An app's or a site's icon, by its daylens-icon address.

@@ -7,8 +7,6 @@ export interface WorkMember {
   orgName: string
 }
 
-export type WorkPage = 'directory' | 'timesheets' | 'reports' | 'my-week'
-
 export function workServer(url: string, publishableKey: string): URL | null {
   const server = URL.parse(url)
   if (!server || server.username || server.password) return null
@@ -20,12 +18,6 @@ export function workServer(url: string, publishableKey: string): URL | null {
   }
   const local = ['localhost', '127.0.0.1', '[::1]'].includes(host)
   return server.protocol === 'http:' && local && publishableKey.startsWith('pk_test_') ? server : null
-}
-
-export function workPages(role?: WorkMember['role']): WorkPage[] {
-  if (role === 'admin' || role === 'owner') return ['directory', 'timesheets', 'reports', 'my-week']
-  if (role === 'approver') return ['timesheets', 'my-week']
-  return role === 'employee' ? ['my-week'] : []
 }
 
 export type WorkAction =

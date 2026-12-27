@@ -120,6 +120,13 @@
   padding-inline: 10px;
 }
 
+.nav-sep {
+  flex: none;
+  height: 1px;
+  margin: var(--space-8) 10px;
+  background: var(--line);
+}
+
 .sidebar .spacer {
   flex: 1;
 }

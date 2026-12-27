@@ -38,6 +38,7 @@ test('No AI records and answers locally even with all three providers ready', as
       } else if (req.headers.authorization === 'Bearer fixture-session-token') {
         if (key === 'GET 127.0.0.1:43210/api/desktop/me') answer = member
         if (req.headers['x-daylens-org'] === member.orgId && req.headers['x-daylens-member'] === member.memberId) {
+          if (key === 'GET 127.0.0.1:43210/api/desktop/firm') answer = { pages: [], waiting: 0, chat: false, me: null, timeZone: null }
           if (key === 'GET 127.0.0.1:43210/api/desktop/sync') answer = { clients: [], projects: [], timeZone: fixtures.zone }
           if (key === 'POST 127.0.0.1:43210/api/desktop/sync') {
             const parts: Buffer[] = []
