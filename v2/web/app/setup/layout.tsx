@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { SetupFrame } from "./SetupFrame";
+import "./list.css";
 import "./setup.css";
 
 export const dynamic = "force-dynamic";

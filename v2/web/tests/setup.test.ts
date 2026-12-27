@@ -99,7 +99,7 @@ it("adds a checked list all at once or not at all, and only what's missing the s
   const [tax, audit] = [team("Tax"), team("Audit")];
   const row = { name: "Heron Holdings", code: "HER", billable: true, private: true, teamIds: [tax], projects: ["Sale advice"] };
   const heron = async () => (await read()).clients.find((c) => c.name === "Heron Holdings");
-  await expect(addClients(as("Diane Ingabire"), [row], env.db)).rejects.toThrow(AccessError);
+  await expect(addClients(as(staff), [row], env.db)).rejects.toThrow(AccessError);
   await expect(addClients(as(owner), [row, { ...row, name: "Pelham Dairy" }], env.db)).rejects.toThrow("Another client already uses HER.");
   expect(await heron()).toBeUndefined();
 
@@ -114,6 +114,8 @@ it("adds a checked list all at once or not at all, and only what's missing the s
   expect((await read()).archived).toContainEqual({ name: "Heron Holdings", code: "HER" });
   await addClients(as(owner), [{ ...row, private: false }], env.db);
   expect(await heron()).toMatchObject({ id: now.id, private: false, teamIds: [tax] });
+  await addClients(as("Diane Ingabire"), [{ ...row, name: "Quayside Clinic", code: "QUA", projects: [] }], env.db);
+  expect((await read()).clients.find((c) => c.name === "Quayside Clinic")!.projects.map((p) => p.name)).toEqual(["Client work"]);
 });
 
 it("asks a firm with nothing listed to add its clients and people", async () => {

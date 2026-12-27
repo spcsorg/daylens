@@ -125,7 +125,7 @@ export function madeCode(name: string, taken: string[]) {
   }
 }
 
-type FirmClients = Pick<Setup, "teams" | "clients" | "archived">;
+export type FirmClients = Pick<Setup, "teams" | "clients" | "archived">;
 /** Codes nothing new can take. A client that was removed and is on the list again takes its own back. */
 export const codesTaken = ({ clients, archived }: FirmClients, rows: DraftClient[], name = "") =>
   [...clients, ...archived.filter((x) => !same(x.name, name)), ...rows].map((x) => x.code).filter(Boolean);

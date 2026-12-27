@@ -1,12 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ComponentType, type ReactNode } from "react";
 import type { Setup } from "@/lib/data/setup";
-import { clientProblems, clientsFrom, codesTaken, madeCode, type DraftClient, type Sheet } from "@/lib/domain/lists";
+import { clientProblems, clientsFrom, codesTaken, madeCode, type DraftClient, type FirmClients, type Sheet } from "@/lib/domain/lists";
 import { archiveClient, archiveProject, saveClient, saveProject } from "../../(admin)/clients/actions";
 import { billable, newClients, newProject } from "../actions";
 import { AddList, typedLists, UNREAD } from "../AddList";
-import { SetupStep } from "../SetupFrame";
+import { SetupStep, type StepProps } from "../SetupFrame";
 import { forget, useKept } from "../useKept";
 import { useRows } from "../useRows";
 import { ClientsList, type ClientEdits } from "./ClientsList";
@@ -15,21 +15,32 @@ const count = (n: number, what: string) => `${n} ${what}${n === 1 ? "" : "s"}`;
 const ALL_HERE = "Every client on that list is already here.";
 const alreadyHere = (n: number) => (n === 1 ? "1 is already here." : `${n} are already here.`);
 
-/** Nothing listed yet: the ways to add them. Then the list to check, and after that the firm's clients, saved as they're edited. */
+/** What adding clients needs to know about the firm. */
+type Firm = FirmClients & Pick<Setup, "firm" | "you">;
+
+/** The firm's own work, which Continue adds when there is none. */
+const ownWork = (data: Setup, names: string[]) => (names.length ? names : data.hasOwnWork ? [] : [`${data.firm}’s own work`]);
+
 export function ClientsStep({ data }: { data: Setup }) {
+  const has = data.clients.some((c) => !c.own);
+  return <NewClients data={data} own={ownWork(data, data.clients.filter((c) => c.own).map((c) => c.name))} saved={has ? (addMore) => <SavedClients data={data} onAddMore={addMore} /> : undefined} />;
+}
+
+/** The ways to add clients, then the list to check. `saved` is what shows when nothing is waiting to be added. */
+export function NewClients({ data, own = [], Frame, saved, onDone }: { data: Firm; own?: string[]; Frame?: ComponentType<StepProps>; saved?: (addMore: () => void) => ReactNode; onDone?: (added: number) => void }) {
   const key = `${data.firm} ${data.you} clients`;
   const [drafts, setDrafts] = useKept<DraftClient[]>(key, []);
   const [adding, setAdding] = useState(false);
   const [here, setHere] = useState(0);
-  const has = data.clients.some((c) => !c.own);
   const addMore = () => setAdding(true);
 
-  if (adding || (!drafts.length && !has)) {
+  if (adding || (!drafts.length && !saved)) {
     return (
       <AddClients
         data={data}
         drafts={drafts}
-        onBack={adding && (drafts.length > 0 || has) ? () => setAdding(false) : undefined}
+        Frame={Frame}
+        onBack={adding && (drafts.length > 0 || saved) ? () => setAdding(false) : undefined}
         onRead={(rows, already) => {
           setDrafts(rows);
           setHere(already);
@@ -38,11 +49,27 @@ export function ClientsStep({ data }: { data: Setup }) {
       />
     );
   }
-  if (drafts.length) return <CheckClients data={data} drafts={drafts} here={here} onEdit={setDrafts} onAddMore={addMore} onAdded={() => forget(key)} />;
-  return <SavedClients data={data} onAddMore={addMore} />;
+  if (drafts.length) {
+    return (
+      <CheckClients
+        data={data}
+        own={own}
+        drafts={drafts}
+        here={here}
+        Frame={Frame}
+        onEdit={setDrafts}
+        onAddMore={addMore}
+        onAdded={(added) => {
+          forget(key);
+          onDone?.(added);
+        }}
+      />
+    );
+  }
+  return saved!(addMore);
 }
 
-function AddClients({ data, drafts, onBack, onRead }: { data: Setup; drafts: DraftClient[]; onBack?: () => void; onRead: (rows: DraftClient[], here: number) => void }) {
+function AddClients({ data, drafts, Frame = SetupStep, onBack, onRead }: { data: Firm; drafts: DraftClient[]; Frame?: ComponentType<StepProps>; onBack?: () => void; onRead: (rows: DraftClient[], here: number) => void }) {
   const [texts, setTexts] = useKept<Record<string, string>>(`${data.firm} ${data.you} typed clients`, {});
   const boxes = data.teams.length ? data.teams.map((t, i) => ({ id: t.id, label: t.name, example: i ? undefined : "Marlow Bakery, 2026 audit" })) : [{ id: "", label: "Clients", example: "Marlow Bakery, 2026 audit" }];
   const typed = clientsFrom(typedLists(boxes, texts), data, drafts);
@@ -61,7 +88,7 @@ function AddClients({ data, drafts, onBack, onRead }: { data: Setup; drafts: Dra
   };
 
   return (
-    <SetupStep
+    <Frame
       title="Which clients does each team handle?"
       line="One client on each line. Add a project after a comma if you like."
       skip={!onBack}
@@ -79,12 +106,12 @@ function AddClients({ data, drafts, onBack, onRead }: { data: Setup; drafts: Dra
       }
     >
       <AddList boxes={boxes} texts={texts} teams={data.teams} onType={(id, text) => setTexts((now) => ({ ...now, [id]: text }))} onFile={readSheets} />
-    </SetupStep>
+    </Frame>
   );
 }
 
 /** Nothing here is saved until Continue. */
-function CheckClients({ data, drafts, here, onEdit, onAddMore, onAdded }: { data: Setup; drafts: DraftClient[]; here: number; onEdit: (edit: (rows: DraftClient[]) => DraftClient[]) => void; onAddMore: () => void; onAdded: () => void }) {
+function CheckClients({ data, own, drafts, here, Frame, onEdit, onAddMore, onAdded }: { data: Firm; own: string[]; drafts: DraftClient[]; here: number; Frame?: ComponentType<StepProps>; onEdit: (edit: (rows: DraftClient[]) => DraftClient[]) => void; onAddMore: () => void; onAdded: (added: number) => void }) {
   // The firm as it was when the list was opened, so rows don't turn into "already here" while they're being added.
   const [firm] = useState(data);
   const problems = clientProblems(drafts, firm);
@@ -115,9 +142,10 @@ function CheckClients({ data, drafts, here, onEdit, onAddMore, onAdded }: { data
 
   return (
     <ClientsList
-      data={data}
+      Frame={Frame}
+      teams={data.teams}
       clients={drafts}
-      own={firm.clients.filter((c) => c.own)}
+      own={own}
       title={wrong ? `${count(ready.length, "client")} ${ready.length === 1 ? "is" : "are"} ready, ${wrong} ${wrong === 1 ? "needs" : "need"} a look` : [count(drafts.length, "client"), ...(projects ? [count(projects, "project")] : [])].join(", ")}
       line={wrong ? undefined : "Check the list, then continue."}
       note={[here ? alreadyHere(here) : "", made ? `We made up codes for ${count(made, "client")}.` : ""].filter(Boolean).join(" ")}
@@ -131,7 +159,7 @@ function CheckClients({ data, drafts, here, onEdit, onAddMore, onAdded }: { data
           const r = await newClients(ready.map(({ name, code, billable, private: hidden, teamIds, projects }) => ({ name, code, billable, private: hidden, teamIds, projects: projects.map((p) => p.name) })))
             .catch(() => ({ ok: false as const, message: "We couldn’t save that. Check your connection and try again." }));
           if (!r.ok) return r.message;
-          onAdded();
+          onAdded(ready.length);
           return true;
         },
       }}
@@ -172,9 +200,9 @@ function SavedClients({ data, onAddMore }: { data: Setup; onAddMore: () => void 
   };
   return (
     <ClientsList
-      data={data}
+      teams={data.teams}
       clients={clients}
-      own={rows.filter((c) => c.own)}
+      own={ownWork(data, rows.filter((c) => c.own).map((c) => c.name))}
       title={clients.length ? `Your ${clients.length === 1 ? "client is" : `${clients.length} clients are`} here` : "No clients yet"}
       line={clients.length ? "Check them, then continue." : "You can add them later, on the Clients page."}
       errors={errors}

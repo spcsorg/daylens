@@ -1,7 +1,7 @@
 import { createElement, type FunctionComponent } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import { ClientsScreen } from "@/app/(admin)/clients/ClientsScreen";
+import { ClientsScreen, workersOn } from "@/app/(admin)/clients/ClientsScreen";
 import { clientSentence, ClientSummaryView } from "@/app/(admin)/clients/summary/ClientSummary";
 import { ActiveNow, leadSentence } from "@/app/(admin)/overview/Overview";
 import { PeopleTable } from "@/app/(admin)/people/PeopleTable";
@@ -187,36 +187,49 @@ describe("the Client summary", () => {
   });
 });
 
-describe("Clients and projects", () => {
+describe("Clients", () => {
   const buttons = (html: string, name: string) => [...html.matchAll(/<button[^>]*>(.*?)<\/button>/g)].filter((m) => text(m[1]!).trim() === name).length;
+  const teams = [{ id: "a", name: "Audit" }, { id: "t", name: "Tax" }];
+  const list = (clients: unknown[], more = {}) => render(ClientsScreen, { data: { firm: "Kestrel", you: "Paul Mwangi", canEdit: true, showsHours: true, clients, teams, assignable: { teams: [], members: [] }, ...more } });
+  const client = { id: "c1", name: "Lakeside Breweries", code: "LKB", billable: true, private: false, aliases: [], domains: [], emailDomains: [], archived: false, seconds: 0, teamIds: ["a"], projects: [] as unknown[] };
+  const project = { id: "p1", clientId: "c1", name: "Year-end audit", code: "LKB-24", billable: true, keywords: ["stock count"], archived: false, seconds: 74 * H, people: 6, assignments: [] as unknown[] };
+  const on = (who: string, name: string, more = {}) => ({ id: who, who, name, team: false, known: true, past: false, startsAt: null, endsAt: null, editable: true, ...more });
 
-  it("offers each action once: New client in the middle until there are clients, New project until there are projects", () => {
-    const list = (clients: unknown[]) => render(ClientsScreen, { data: { canEdit: true, showsHours: true, clients, assignable: { teams: [], members: [] } } });
-    const client = { id: "c1", name: "Lakeside Breweries", code: "LKB", billable: true, aliases: [], domains: [], emailDomains: [], archived: false, seconds: 0, projects: [] };
-    const project = { id: "p1", clientId: "c1", name: "Year-end audit", code: "LKB-24", billable: true, keywords: [], archived: false, seconds: 0, people: 0, assignments: [] };
+  it("offers Add clients once: in the middle until there are clients, then at the top", () => {
     const middle = (html: string) => html.split('class="empty"')[1] ?? "";
-    expect(buttons(list([]), "New client")).toBe(1);
-    expect(buttons(middle(list([])), "New client")).toBe(1);
-    expect(buttons(list([client]), "New client")).toBe(1);
-    expect(buttons(middle(list([client])), "New project")).toBe(1);
-    expect(buttons(list([client]), "New project")).toBe(1);
-    const full = list([{ ...client, projects: [project] }]);
-    expect([buttons(full, "New client"), buttons(full, "New project"), middle(full)]).toEqual([1, 1, ""]);
+    expect([buttons(list([]), "Add clients"), buttons(middle(list([])), "Add clients")]).toEqual([1, 1]);
+    expect([buttons(list([client]), "Add clients"), middle(list([client]))]).toEqual([1, ""]);
+    expect(buttons(list([client], { canEdit: false }), "Add clients")).toBe(0);
   });
 
   it("says there are no clients yet in one sentence, without explaining the app", () => {
-    const html = text(render(ClientsScreen, { data: { canEdit: true, showsHours: true, clients: [], assignable: { teams: [], members: [] } } }));
+    const html = text(list([]));
     expect(html).toContain("No clients yet.");
     expect(html).not.toContain("starts matching");
   });
 
-  it("shows how Daylens spots a project and its client's colour in the list", () => {
-    const project = { id: "p1", clientId: "c1", name: "Year-end audit", code: "LKB-24", billable: true, keywords: ["stock count"], archived: false, seconds: 74 * H, people: 6, assignments: [] };
-    const client = { id: "c1", name: "Lakeside Breweries", code: "LKB", billable: true, aliases: [], domains: [], emailDomains: [], archived: false, seconds: 74 * H, projects: [project] };
-    const html = render(ClientsScreen, { data: { canEdit: true, showsHours: true, clients: [client], assignable: { teams: [], members: [] } }, selected: "p1" });
-    expect(text(html)).toContain("How Daylens spots it");
-    expect(text(html)).toContain("Lakeside Breweries · LKB-24");
+  it("lists each client under its teams, with its colour, projects, lock and who works on it", () => {
+    const html = list([
+      { ...client, teamIds: ["a", "t"], private: true, projects: [{ ...project, assignments: [on("team:a", "Audit", { team: true }), on("member:m", "Aline Keza"), on("member:n", "Eric Mugabo", { past: true })] }] },
+      { ...client, id: "c2", name: "Mara Coffee", code: "MCE", teamIds: [] },
+    ]);
+    expect(text(html).replace(/\s+/g, " ")).toMatch(/Audit 1 Lakeside Breweries LKB Year-end audit AK Tax 1 Lakeside Breweries LKB Year-end audit AK No team 1 Mara Coffee MCE/);
     expect(html).toContain('class="tone-dot" data-tone="1"');
+    expect(html).toContain('aria-label="Private"');
+    expect(html).toContain('title="Audit team"');
+    expect(html).not.toContain("Eric Mugabo");
+  });
+
+  it("says which projects someone is on only when it isn't all of them", () => {
+    const [aline, eric] = [on("member:m", "Aline Keza"), on("member:n", "Eric Mugabo")];
+    const projects = [{ ...project, assignments: [eric, aline] }, { ...project, id: "p2", name: "VAT review", assignments: [aline] }, { ...project, id: "p3", archived: true }];
+    expect(workersOn({ ...client, projects } as never).map((w) => [w.name, w.projects])).toEqual([["Aline Keza", []], ["Eric Mugabo", ["Year-end audit"]]]);
+  });
+
+  it("shows how Daylens spots a project when it's opened", () => {
+    const html = text(render(ClientsScreen, { data: { firm: "Kestrel", you: "Paul Mwangi", canEdit: true, showsHours: true, clients: [{ ...client, projects: [project] }], teams, assignable: { teams: [], members: [] } }, selected: "p1" }));
+    expect(html).toContain("How Daylens spots it");
+    expect(html).toContain("Lakeside Breweries · LKB-24");
   });
 });
 

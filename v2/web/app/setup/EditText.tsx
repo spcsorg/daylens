@@ -18,7 +18,11 @@ export function EditText({ value, label, className, autoFocus, invalid = false, 
       maxLength={120}
       onKeyDown={(e) => {
         if (e.key === "Escape") e.currentTarget.value = value;
-        if (e.key === "Escape" || e.key === "Enter") e.currentTarget.blur();
+        if (e.key !== "Escape" && e.key !== "Enter") return;
+        // In a dialog, the keys that finish these words don't also close or send it.
+        e.preventDefault();
+        e.nativeEvent.stopImmediatePropagation();
+        e.currentTarget.blur();
       }}
       onBlur={async (e) => {
         const next = e.currentTarget.value.trim();

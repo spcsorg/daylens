@@ -1,13 +1,12 @@
 "use client";
 
-import { Fragment, useState } from "react";
+import { Fragment, useState, type ComponentType } from "react";
 import { clientTones } from "@/lib/colors";
-import type { Setup } from "@/lib/data/setup";
-import type { DraftClient, Problem } from "@/lib/domain/lists";
+import type { DraftClient, FirmClients, Problem } from "@/lib/domain/lists";
 import { Toggle } from "../../ui/controls";
 import { Icon } from "../../ui/Icon";
 import { EditText } from "../EditText";
-import { SetupStep, type Go } from "../SetupFrame";
+import { SetupStep, type Go, type StepProps } from "../SetupFrame";
 
 const PRIVATE = "Hidden from staff, unless you add them.";
 
@@ -21,11 +20,11 @@ export type ClientEdits = {
 };
 
 /** The list to check, for clients the firm has and for ones about to be added. Rows with a problem come first. */
-export function ClientsList({ data, clients, own, title, line, note, errors = {}, problems = {}, edits, go, onAddMore, onBack }: {
-  data: Setup; clients: DraftClient[]; own: { id: string; name: string }[]; title: string; line?: string; note?: string;
+export function ClientsList({ Frame = SetupStep, teams, clients, own, title, line, note, errors = {}, problems = {}, edits, go, onAddMore, onBack }: {
+  /** What the list sits in: a step of setup, or a dialog. */
+  Frame?: ComponentType<StepProps>; teams: FirmClients["teams"]; clients: DraftClient[]; own: string[]; title: string; line?: string; note?: string;
   errors?: Record<string, string>; problems?: Record<string, Problem>; edits: ClientEdits; go?: Go; onAddMore: () => void; onBack?: () => void;
 }) {
-  const { teams, firm } = data;
   const [q, setQ] = useState("");
   const [adding, setAdding] = useState<string | null>(null);
   const [dragged, setDragged] = useState<{ id: string; from: string } | null>(null);
@@ -108,7 +107,7 @@ export function ClientsList({ data, clients, own, title, line, note, errors = {}
   );
 
   return (
-    <SetupStep
+    <Frame
       title={title}
       line={line}
       go={go}
@@ -188,10 +187,10 @@ export function ClientsList({ data, clients, own, title, line, note, errors = {}
           <button type="button" className="btn secondary small" onClick={() => setQ("")}>Clear search</button>
         </div>
       )}
-      {bare > 0 && <p className="setup-note">{bare === 1 ? "1 client has no project. Continue gives it one called Client work." : `${bare} clients have no project. Continue gives each one called Client work.`}</p>}
-      {(own.length ? own.map((c) => c.name) : data.hasOwnWork ? [] : [`${firm}’s own work`]).map((name) => (
+      {bare > 0 && <p className="setup-note">{bare === 1 ? "1 client has no project, so it gets one called Client work." : `${bare} clients have no project, so each gets one called Client work.`}</p>}
+      {own.map((name) => (
         <div key={name} className="setup-own"><Icon name="clock" /><b>{name}</b> not billable</div>
       ))}
-    </SetupStep>
+    </Frame>
   );
 }

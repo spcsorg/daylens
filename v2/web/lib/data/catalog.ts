@@ -247,6 +247,38 @@ export function assign(session: Session, input: AssignmentInput, db: Db = appDb(
   });
 }
 
+/** Puts a person or a team on every open project of a client they aren't on yet. */
+export function putOnClient(session: Session, clientId: string, who: { memberId?: string; teamId?: string }, db: Db = appDb()) {
+  return asEditor(session, db, async (tx, t, access) => {
+    const client = findClient(t, access, clientId);
+    if (!who.memberId === !who.teamId) throw new ValidationError({ who: "Pick a person or a team." });
+    requireAssignee(t, access, who, true);
+    await loadAssignments(tx, t, access.org.id);
+    const open = t.projects.filter((p) => p.clientId === clientId && !p.archivedAt);
+    if (client.archivedAt || !open.length) throw new ValidationError({ form: `Add a project to ${client.name} first, so there’s something to put hours on.` });
+    for (const p of open) {
+      if (t.assignments.some((a) => a.projectId === p.id && assignee(a) === assignee(who) && !a.startsAt && !a.endsAt)) continue;
+      await tx.insert(s.assignments).values({ orgId: access.org.id, projectId: p.id, memberId: who.memberId ?? null, teamId: who.teamId ?? null });
+      await audit(tx, access, "assignment.created", `project:${p.id}/${assignee(who)}`);
+    }
+  }, "clients");
+}
+
+/** Takes a person or a team off all of a client's projects. Their hours stay. */
+export function takeOffClient(session: Session, clientId: string, who: { memberId?: string; teamId?: string }, db: Db = appDb()) {
+  return asEditor(session, db, async (tx, t, access) => {
+    findClient(t, access, clientId);
+    if (!who.memberId === !who.teamId) throw new ValidationError({ who: "Pick a person or a team." });
+    requireAssignee(t, access, who, false);
+    await loadAssignments(tx, t, access.org.id);
+    const own = new Set(t.projects.filter((p) => p.clientId === clientId).map((p) => p.id));
+    for (const a of t.assignments.filter((x) => own.has(x.projectId) && assignee(x) === assignee(who))) {
+      await tx.delete(s.assignments).where(and(eq(s.assignments.id, a.id), eq(s.assignments.orgId, access.org.id)));
+      await audit(tx, access, "assignment.removed", `project:${a.projectId}/${assignee(a)}`);
+    }
+  }, "clients");
+}
+
 async function findAssignment(tx: Tx, t: Tables, access: Access, id: string) {
   await loadAssignments(tx, t, access.org.id);
   const a = t.assignments.find((x) => x.id === id);
