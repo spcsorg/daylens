@@ -5,21 +5,25 @@ import { Button } from '../../ui/controls.tsx'
 import { Icon } from '../../ui/Icon.tsx'
 import { useToast } from '../../ui/overlays.tsx'
 import { Logo } from './icons.tsx'
-import { choose, firstOf, loadHarnesses, useChat } from './store.ts'
-import { INSTALL, NAME, problem } from './words.ts'
+import { choose, firstOf, get, loadHarnesses, useChat } from './store.ts'
+import { INSTALL, NAME, needs, problem } from './words.ts'
 
 /** The one button that gets an AI ready: its own sign-in, or where to install it. */
 export function Fix({ h, kind = 'secondary', onReady }: { h: Pick<ChatHarness, 'id' | 'state'>; kind?: 'primary' | 'secondary'; onReady?: () => void }) {
   const [busy, setBusy] = useState(false)
   const toast = useToast()
-  if (h.state === 'not_installed') return <Button kind={kind} aria-label={`Install ${NAME[h.id]}`} onClick={() => void act({ a: 'open_url', url: INSTALL[h.id] })}>Install</Button>
+  const id = h.id
+  if (id === 'daylens') return null
+  if (h.state === 'not_installed') return <Button kind={kind} aria-label={`Install ${NAME[h.id]}`} onClick={() => void act({ a: 'open_url', url: INSTALL[id] })}>Install</Button>
   if (h.state !== 'signed_out') return null
   const signIn = async () => {
     setBusy(true)
-    const r = await act({ a: 'ai_login', provider: h.id })
+    const r = await act({ a: 'ai_login', provider: id })
     setBusy(false)
     if (!r.ok) return toast({ text: r.error, error: true })
     await loadHarnesses()
+    const account = get().harnesses?.find((x) => x.id === id)?.account
+    if (account) toast({ text: `Signed in as ${account}` })
     onReady?.()
   }
   return <Button kind={kind} loading={busy} aria-label={`Sign in to ${NAME[h.id]}`} onClick={() => void signIn()}>Sign in</Button>
@@ -54,6 +58,15 @@ export function AiRow({ id, h, chosen = false, onUse }: { id: Harness; h?: ChatH
 export function ChooseAi() {
   const { harnesses } = useChat()
   if (harnesses?.every((h) => h.state === 'off')) return <h1 className="chat-hello">AI is off in Settings</h1>
+  if (harnesses?.length === 1) {
+    const [only] = harnesses as [ChatHarness]
+    return (
+      <div className="chat-choose chat-needs">
+        <h1 className="chat-hello">{needs(only)}</h1>
+        {only.state === 'signed_out' || only.state === 'not_installed' ? <Fix h={only} kind="primary" /> : <Button onClick={() => void loadHarnesses()}>Try again</Button>}
+      </div>
+    )
+  }
   return (
     <div className="chat-choose">
       <h1 className="chat-hello">Choose an AI</h1>

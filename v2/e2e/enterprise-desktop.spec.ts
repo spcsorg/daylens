@@ -11,6 +11,8 @@ let service: Awaited<ReturnType<typeof fakeServices>>
 test.beforeAll(async () => {
   d = await launch({}, returning({ sawFirm: true }))
   service = await fakeServices(d, false, { ...member, role: 'admin' })
+  // A firm with Chat on, and none of its own pages here.
+  await service.evaluate((s) => void (s.firm = { firm: { pages: [], waiting: 0, chat: true, me: null, timeZone: null }, answers: {} }))
   await signIn(d)
   await expect(nav()).toBeVisible()
 })
@@ -59,7 +61,7 @@ test('the account menu opens Settings and what the firm sees, and closes on Esca
   // Already on Settings, the menu's Settings still goes to its first page.
   await account().click()
   await d.window.getByRole('menuitem', { name: 'Settings', exact: true }).click()
-  await expect(d.window.getByRole('tab')).toHaveText(['Recording & privacy', 'General', 'AI', 'Account'])
+  await expect(d.window.getByRole('tab')).toHaveText(['Recording & privacy', 'General', 'Account'])
   await expect(d.window.getByRole('tab', { name: 'Recording & privacy' })).toHaveAttribute('aria-selected', 'true')
   await expect(d.window.getByRole('main').getByRole('button', { name: 'Pause…' })).toBeVisible()
 

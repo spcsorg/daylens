@@ -11,7 +11,7 @@ import { PlaceIcon, SessionCard, when } from './SessionCard.tsx'
 import type { TodayNav } from './Today.tsx'
 import type { ReactNode } from 'react'
 
-export function SessionDay({ day, nav, setNav, onAsk, onMark, notice }: { day: DaySessions; nav: TodayNav; setNav: (n: TodayNav) => void; onAsk: (question: string) => void; onMark: (name: string) => void; notice: ReactNode }) {
+export function SessionDay({ day, nav, setNav, onAsk, onMark, notice }: { day: DaySessions; nav: TodayNav; setNav: (n: TodayNav) => void; onAsk?: (question: string) => void; onMark: (name: string) => void; notice: ReactNode }) {
   const list = useRef<HTMLDivElement>(null)
   const open = nav.openHour !== null ? day.sessions.find(s => identity(s) === nav.openHour) ?? sessionAt(day.sessions, nav.openHour) : null
   const openId = open && identity(open)

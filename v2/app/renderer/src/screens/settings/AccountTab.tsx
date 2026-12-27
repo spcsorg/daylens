@@ -4,6 +4,9 @@ import { clock, dateKey, dayMonth } from '../../lib/format.ts'
 import { useSignOut } from '../../shell/Account.tsx'
 import { Button } from '../../ui/controls.tsx'
 import { Icon } from '../../ui/Icon.tsx'
+import { Fix } from '../chat/ChooseAi.tsx'
+import { useChat } from '../chat/store.ts'
+import { NAME } from '../chat/words.ts'
 import { FIRM_NEVER_SEES, FIRM_SEES, FIRM_WHEN, FIRM_WHO, firmSees } from '../onboarding/copy.ts'
 import { Row, Section } from './Row.tsx'
 
@@ -21,6 +24,8 @@ function syncText({ state, lastSyncMs }: WorkSyncStatus): string {
 export function AccountTab({ work }: { work: NonNullable<ShellState['workAccount']> }) {
   const [busy, signOut] = useSignOut()
   const { member, sync } = work
+  // The AI the firm picked, signed in to on this computer.
+  const ai = useChat().harnesses?.find((h) => h.id !== 'daylens')
   if (!member) return null
   return (
     <>
@@ -30,6 +35,11 @@ export function AccountTab({ work }: { work: NonNullable<ShellState['workAccount
         </Row>
         <Row label="Firm" value={member.orgName} />
         {sync && <Row label="Sync" detail={syncText(sync)} />}
+        {ai && (
+          <Row label="Chat" value={ai.state === 'ready' ? NAME[ai.id] : undefined} detail={ai.state === 'ready' ? ai.account : NAME[ai.id]}>
+            <Fix h={ai} />
+          </Row>
+        )}
       </Section>
       <Section title={firmSees(member.orgName)}>
         <List items={FIRM_SEES} />

@@ -56,6 +56,7 @@ export function createWorkEmail({ publishableKey, server, vault, fetch: request 
   const syncURL = origin + '/api/desktop/sync'
   const updateURL = origin + '/api/desktop/update?platform=' + process.platform
   const firmURL = origin + '/api/desktop/firm'
+  const chatURL = origin + '/api/desktop/chat/v1/messages'
   let pending: { id: string; token: string; email: string } | null = null
   let firstSync: { orgId: string; memberId: string; jwt: string; minted: number } | undefined
   let generation = 0
@@ -228,7 +229,7 @@ export function createWorkEmail({ publishableKey, server, vault, fetch: request 
       return { ...release, url: url.href }
     },
 
-    /** Reads and changes the firm's pages as this person. The server checks their rights again on every call. */
+    /** The firm's pages and Chat, as this person. The server checks their rights again on every call. */
     firm(expected: WorkMember) {
       const id = generation
       const headers = { 'X-Daylens-Org': expected.orgId, 'X-Daylens-Member': expected.memberId }
@@ -244,12 +245,31 @@ export function createWorkEmail({ publishableKey, server, vault, fetch: request 
         token = next
         return next.jwt
       }
-      return async (path: string, body?: object): Promise<unknown> => {
+      async function signed() {
         requireValid(id === generation)
         const jwt = await mint()
         requireValid(id === generation)
+        return jwt
+      }
+      const page = async (path: string, body?: object): Promise<unknown> => {
+        const jwt = await signed()
         return call(firmURL + path, jwt, { firm: true, headers: body ? { ...headers, 'Content-Type': 'application/json' } : headers, body: body && JSON.stringify(body) })
       }
+      /** One call to the AI, whose answer is passed on as it streams. Only a refusal of the account itself throws 'denied'. */
+      const chat = async (body: string, signal: AbortSignal): Promise<Response> => {
+        const jwt = await signed()
+        const answer = await request(chatURL, {
+          method: 'POST', body, redirect: 'error', credentials: 'omit',
+          headers: { ...headers, Origin: 'daylens://app', Authorization: 'Bearer ' + jwt, 'Content-Type': 'application/json' },
+          // The server gives the AI three minutes.
+          signal: AbortSignal.any([signal, AbortSignal.timeout(200_000)]),
+        })
+        if (answer.status !== 401 && answer.status !== 403) return answer
+        const said = await answer.text()
+        if (answer.status === 401 || !said.includes('"off"')) throw new WorkEmailError('denied')
+        return new Response(said, { status: 403 })
+      }
+      return { page, chat }
     },
 
     sync(expected: WorkMember, refreshed?: (member: WorkMember) => void, owed?: (timesheet: TimesheetDue | null) => void) {

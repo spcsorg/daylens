@@ -24,7 +24,7 @@ export function useOpenPrivacy(): () => void {
       .then((r) => r?.ok || toast({ text: 'Daylens couldn’t open the privacy policy. Try again.', error: true }))
 }
 
-const SENT_TO: Record<string, string> = { 'claude-cli': 'Claude', codex: 'ChatGPT', anthropic: 'Anthropic API' }
+const SENT_TO: Record<string, string> = { 'claude-cli': 'Claude', codex: 'ChatGPT', anthropic: 'Anthropic API', daylens: 'Claude, through your firm’s Daylens' }
 
 const SENT_STATE: Record<AiSend['state'], string> = { sending: ' · Sending', answered: '', failed: ' · Failed: no answer came back' }
 
