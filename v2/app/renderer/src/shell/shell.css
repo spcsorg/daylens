@@ -7,8 +7,9 @@
 
 .back-to-personal {
   position: fixed;
-  left: 20px;
-  bottom: 20px;
+  /* Its words line up with the sign-in form's. */
+  left: calc(min(64px, 12.5vw - 88px) - 12px);
+  bottom: 24px;
 }
 
 .shell {

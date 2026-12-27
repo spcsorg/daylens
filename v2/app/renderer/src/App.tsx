@@ -178,7 +178,7 @@ function Shell() {
         <main className="main">
           <Onboarding shell={shell} onDone={() => setFinished(true)} />
         </main>
-        {leave}
+        {!work?.member && leave}
       </div>
     )
 
