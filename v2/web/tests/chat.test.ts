@@ -111,7 +111,7 @@ it("streams the answer unchanged and keeps only who, when and what it cost", asy
   expect(await chatUse(env.db)).toEqual([{ org: firm().name, firmCents: 5000, personCents: 500, spentCents: 1, calls: 1 }]);
 });
 
-it("chooses the model and its limits itself, and passes on only words and Daylens's lookups", async () => {
+it("chooses the model and its limits itself, and passes on only words, its thinking and Daylens's lookups", async () => {
   const messages = [
     { role: "user", content: QUESTION },
     { role: "assistant", content: [{ type: "thinking", thinking: "", signature: "abc" }, { type: "tool_use", id: "t1", name: "get_day", input: { date: "2026-11-26" }, caller: "x" }] },
@@ -128,7 +128,8 @@ it("chooses the model and its limits itself, and passes on only words and Daylen
     body({ messages: [] }), body({ system: undefined }), body({ messages: [{ role: "assistant", content: "Hi" }] }), body({ messages: [{ role: "user", content: [] }] }),
     body({ messages: [{ role: "user", content: [{ type: "image", source: { type: "url", url: "https://example.com/a.png" } }] }] }),
     body({ messages: [{ role: "user", content: [{ type: "tool_result", tool_use_id: "t1", content: [{ type: "document" }] }] }] }),
-    body({ tools: [{ type: "web_search_20260209", name: "web_search" }] }), [], "{",
+    body({ tools: [{ type: "web_search_20260209", name: "web_search" }] }), body({ tools: [{ name: "a b", description: "", input_schema: {} }] }),
+    body({ tools: Array.from({ length: 33 }, (_, i) => ({ name: `t${i}`, description: "", input_schema: {} })) }), [], "{",
   ];
   for (const input of refused) expect((await ask(input)).status, JSON.stringify(input)).toBe(400);
   expect((await ask(body({ system: "x".repeat(LARGEST_CHAT) }))).status).toBe(413);
@@ -170,26 +171,59 @@ it("never lets calls made together pass the cap", async () => {
   expect((await calls()).map((c) => c.cost)).toEqual([COST, COST]);
 });
 
-it("charges nothing when the AI didn't answer, and says nothing it was told", async () => {
-  for (const [status, expected, error] of [[429, 503, "busy"], [529, 503, "busy"], [401, 502, "failed"], [500, 502, "failed"]] as const) {
+it("charges nothing only when the AI certainly did nothing, and says nothing it was told", async () => {
+  const refuse = async (status: number, expected: number, error: string) => {
     reply = (res) => res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify({ error: { message: `${KEY} ${QUESTION}` } }));
     const res = await ask();
     expect([res.status, await res.json()]).toEqual([expected, { error }]);
-  }
-  reply = (res) => res.destroy();
+  };
+  await refuse(429, 503, "busy");
+  await refuse(529, 503, "busy");
+  await refuse(400, 502, "failed");
+  await refuse(401, 502, "failed");
+  const closed = createServer();
+  await new Promise<void>((done) => closed.listen(0, "127.0.0.1", done));
+  const { port } = closed.address() as AddressInfo;
+  await new Promise((done) => closed.close(done));
+  const open = process.env.DAYLENS_CHAT_BASE_URL!;
+  vi.stubEnv("DAYLENS_CHAT_BASE_URL", `http://127.0.0.1:${port}`);
   expect((await ask()).status).toBe(502);
   expect(await calls()).toEqual([]);
+
+  vi.stubEnv("DAYLENS_CHAT_BASE_URL", open);
+  await refuse(500, 502, "failed");
+  reply = (res) => res.destroy();
+  expect((await ask()).status).toBe(502);
+  const kept = await calls();
+  expect(kept).toHaveLength(2);
+  for (const call of kept) {
+    expect(call).toMatchObject({ input_tokens: null, output_tokens: null });
+    expect(call.cost).toBeGreaterThan(160_000);
+  }
 });
 
-it("counts an answer that broke off as the longest it could be, and one the person stopped as what it was", async () => {
-  reply = (res) => {
-    res.writeHead(200, { "content-type": "text/event-stream" }).write(START + WORDS);
-    setTimeout(() => res.destroy(), 50);
+it("keeps an answer that broke off, or didn't say what it used, at the most it could cost", async () => {
+  const most = async (send: (res: ServerResponse) => unknown, whole: boolean) => {
+    await env.pool.query("delete from chat_calls");
+    reply = send;
+    const reading = (await ask()).text();
+    if (whole) await reading;
+    else await expect(reading).rejects.toThrow("The answer broke off");
+    const [call] = await calls();
+    expect(call).toMatchObject({ input_tokens: null, output_tokens: null });
+    expect(call.cost).toBeGreaterThan(160_000);
   };
-  await expect((await ask()).text()).rejects.toThrow();
-  await vi.waitFor(async () => expect(await calls()).toMatchObject([{ input_tokens: 3100, output_tokens: null, cost: 5_800 + 160_000 }]));
+  const stream = (text: string) => (res: ServerResponse) => res.writeHead(200, { "content-type": "text/event-stream" }).end(text);
+  await most((res) => {
+    res.writeHead(200, { "content-type": "text/event-stream" }).write(START + WORDS + event("message_delta", { usage: { output_tokens: 50 } }));
+    setTimeout(() => res.destroy(), 50);
+  }, false);
+  await most(stream(START + WORDS), true);
+  await most(stream(event("message_start", { message: { usage: { output_tokens: 1 } } }) + WORDS + END), true);
+  await most(stream(START + WORDS + event("message_stop", {})), true);
+});
 
-  await env.pool.query("delete from chat_calls");
+it("counts an answer the person stopped as what it was", async () => {
   reply = (res) => {
     res.writeHead(200, { "content-type": "text/event-stream" }).write(START + WORDS);
     setTimeout(() => res.end(END), 50);
@@ -198,6 +232,21 @@ it("counts an answer that broke off as the longest it could be, and one the pers
   await reader.read();
   await reader.cancel();
   await vi.waitFor(async () => expect(await calls()).toMatchObject([{ output_tokens: 50, cost: COST }]));
+});
+
+it("counts a call that waited past the end of the month in the new one", async () => {
+  const midnight = Date.parse("2026-11-30T22:00:00Z");
+  vi.mocked(Date.now).mockReturnValue(midnight - 1);
+  const holder = await env.pool.connect();
+  await holder.query("begin");
+  await holder.query("select 1 from chat_caps for update");
+  const waiting = ask();
+  await vi.waitFor(async () => expect((await env.pool.query("select 1 from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'")).rowCount).toBe(1));
+  vi.mocked(Date.now).mockReturnValue(midnight);
+  await holder.query("commit");
+  holder.release();
+  await (await waiting).text();
+  expect((await calls())[0].at).toEqual(new Date(midnight));
 });
 
 it("shows the caps and costs to nobody signed in, and clears old calls with old activity", async () => {

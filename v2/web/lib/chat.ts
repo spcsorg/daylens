@@ -20,8 +20,9 @@ const MODEL = { id: "claude-opus-5-6", input: 4, output: 20 };
 const CACHE_WRITE = 1.25;
 const CACHE_READ = 0.05;
 const MAX_OUTPUT = 8_000;
-/** What Anthropic adds to a call that has tools, rounded well up. */
-const TOOL_TOKENS = 2_000;
+/** What Anthropic can add around a call, each lookup and each piece of the conversation, in tokens, rounded well up. */
+const ADDED = { call: 2_000, tool: 200, piece: 50 };
+const MOST_TOOLS = 32;
 const TIMEOUT_MS = 180_000;
 /** The largest request, in bytes. */
 export const LARGEST_CHAT = 400_000;
@@ -39,7 +40,10 @@ const text = (x: unknown): string => { if (typeof x !== "string") throw new Unre
 
 class Unreadable extends Error {}
 
-/** One piece of the conversation, rebuilt from the fields it may have, so nothing else reaches the AI: no files, addresses to fetch or tools of its own. */
+/**
+ * One piece of the conversation, rebuilt from the fields it may have, so nothing else reaches the AI: no files, addresses to fetch
+ * or tools of its own. Its own thinking goes back as it came, since Anthropic refuses the next lookup without it.
+ */
 function block(x: unknown): Json {
   if (!object(x)) throw new Unreadable();
   switch (x.type) {
@@ -57,7 +61,7 @@ function block(x: unknown): Json {
 const KEEP = { cache_control: { type: "ephemeral" } };
 
 /** What is sent on: the app's instructions, lookups and conversation, with the model and its limits set here. Null when it can't be read. */
-export function chatRequest(body: unknown): Json | null {
+export function chatRequest(body: unknown) {
   try {
     if (!object(body)) return null;
     const messages = list(body.messages).map((m) => {
@@ -71,9 +75,10 @@ export function chatRequest(body: unknown): Json | null {
     // The AI rereads the same start on every lookup, so it is kept for a twentieth of the price.
     Object.assign(last.content.at(-1)!, KEEP);
     const tools = body.tools === undefined ? [] : list(body.tools).map((t) => {
-      if (!object(t) || !object(t.input_schema)) throw new Unreadable();
+      if (!object(t) || !object(t.input_schema) || !/^[\w-]{1,64}$/.test(text(t.name))) throw new Unreadable();
       return { name: text(t.name), description: text(t.description), input_schema: t.input_schema };
     });
+    if (tools.length > MOST_TOOLS) return null;
     return {
       model: MODEL.id, max_tokens: MAX_OUTPUT, stream: true, output_config: { effort: "low" },
       system: [{ type: "text", text: text(body.system), ...KEEP }],
@@ -84,6 +89,13 @@ export function chatRequest(body: unknown): Json | null {
     if (e instanceof Unreadable) return null;
     throw e;
   }
+}
+
+/** The most a call can cost, in millionths of a dollar. A token is at least a byte, so there are never more tokens than bytes. */
+function mostFor(request: NonNullable<ReturnType<typeof chatRequest>>, sent: string) {
+  const pieces = request.messages.reduce((n, m) => n + m.content.length, 0);
+  const tokens = Buffer.byteLength(sent) + ADDED.call + (request.tools?.length ?? 0) * ADDED.tool + pieces * ADDED.piece;
+  return Math.ceil(tokens * MODEL.input * CACHE_WRITE + MAX_OUTPUT * MODEL.output);
 }
 
 /** The month a cap covers, by the firm's own calendar. */
@@ -113,11 +125,13 @@ export async function chatOn(session: Session, db: Db = appDb()): Promise<boolea
 type Reserved = { id: string } | { over: "person" | "firm"; resets: Date } | null;
 
 /** Sets aside the most a call can cost. One at a time for a firm, so calls made together can't pass a cap between them. */
-function reserve(db: Db, session: Session, most: number, now: number): Promise<Reserved> {
+function reserve(db: Db, session: Session, most: number): Promise<Reserved> {
   return db.transaction(async (tx) => {
     await tx.execute(sql`select 1 from chat_caps where org_id = (select org_id from members where id = ${session.memberId}) for update`);
     const cap = await capOf(tx, session);
     if (!cap) return null;
+    // Read after the wait for the lock, so a call that waited past midnight counts in the month it goes out.
+    const now = Date.now();
     const { from, resets } = month(now, cap.policy.timeZone);
     if (await spent(tx, cap.orgId, from, session.memberId) + most > cap.personCents * MICRO_PER_CENT) return { over: "person" as const, resets };
     if (await spent(tx, cap.orgId, from) + most > cap.firmCents * MICRO_PER_CENT) return { over: "firm" as const, resets };
@@ -126,35 +140,38 @@ function reserve(db: Db, session: Session, most: number, now: number): Promise<R
   });
 }
 
-type Usage = { input_tokens?: number; cache_creation_input_tokens?: number; cache_read_input_tokens?: number; output_tokens?: number };
+type Usage = Partial<Record<"input_tokens" | "cache_creation_input_tokens" | "cache_read_input_tokens" | "output_tokens", unknown>>;
+const isCount = (n: unknown): n is number => Number.isSafeInteger(n) && (n as number) >= 0;
 
 /** Reads what a call used from its events as they pass. */
 function counter() {
   const decoder = new TextDecoder();
   let line = "";
   let started: Usage | null = null;
-  let output: number | null = null;
+  let output: unknown;
+  let ended = false;
   return {
     add(part: Uint8Array) {
       line += decoder.decode(part, { stream: true });
       const lines = line.split("\n");
       line = lines.pop()!;
       for (const l of lines) {
-        if (!l.startsWith("data:") || !/"message_(?:start|delta)"/.test(l)) continue;
+        if (!l.startsWith("data:") || !/"message_(?:start|delta|stop)"/.test(l)) continue;
         try {
           const e = JSON.parse(l.slice(5)) as { type?: string; message?: { usage?: Usage }; usage?: Usage };
           if (e.type === "message_start") started = e.message?.usage ?? null;
           else if (e.type === "message_delta") output = e.usage?.output_tokens ?? output;
+          else if (e.type === "message_stop") ended = true;
         } catch {
           // A line that can't be read leaves the call at the most it could cost.
         }
       }
     },
-    /** Null until the AI said what it read. An answer that broke off counts as the longest one. */
+    /** Null unless the answer ended and said everything it used. The call then stays at the most it could cost. */
     used() {
-      if (!started) return null;
-      const plain = started.input_tokens ?? 0, written = started.cache_creation_input_tokens ?? 0, read = started.cache_read_input_tokens ?? 0;
-      const cost = Math.ceil((plain + written * CACHE_WRITE + read * CACHE_READ) * MODEL.input + (output ?? MAX_OUTPUT) * MODEL.output);
+      const { input_tokens: plain, cache_creation_input_tokens: written, cache_read_input_tokens: read } = started ?? {};
+      if (!ended || !isCount(plain) || !isCount(written) || !isCount(read) || !isCount(output)) return null;
+      const cost = Math.ceil((plain + written * CACHE_WRITE + read * CACHE_READ) * MODEL.input + output * MODEL.output);
       return { inputTokens: plain + written + read, outputTokens: output, cost };
     },
   };
@@ -163,23 +180,25 @@ function counter() {
 const headers = { "Cache-Control": "no-store" };
 const no = (status: number, body: object) => Response.json(body, { status, headers });
 
+/** The request provably never left: no name, no route or nobody listening. Any other failure may have been charged. */
+const UNSENT = new Set(["ENOTFOUND", "EAI_AGAIN", "ECONNREFUSED", "ENETUNREACH", "EHOSTUNREACH", "UND_ERR_CONNECT_TIMEOUT"]);
+const neverSent = (e: unknown) => UNSENT.has(((e as Error)?.cause as { code?: string } | undefined)?.code ?? "");
+
 /** One call for one person, streamed as the AI sends it, or a refusal the app can show. */
-export async function answerChat(session: Session, body: unknown, now = Date.now(), db: Db = appDb()): Promise<Response> {
+export async function answerChat(session: Session, body: unknown, db: Db = appDb()): Promise<Response> {
   const to = provider();
   if (!to || !(await capOf(db, session))) return no(403, { error: "off" });
   const request = chatRequest(body);
   if (!request) return no(400, { error: "invalid" });
   const sent = JSON.stringify(request);
-  // A token is at least a byte, so a request never has more tokens than bytes.
-  const most = Math.ceil((Buffer.byteLength(sent) + TOOL_TOKENS) * MODEL.input * CACHE_WRITE + MAX_OUTPUT * MODEL.output);
-  const reserved = await reserve(db, session, most, now);
+  const reserved = await reserve(db, session, mostFor(request, sent));
   if (!reserved) return no(403, { error: "off" });
   if ("over" in reserved) {
     const whose = reserved.over === "person" ? "You’ve used your Chat for this month" : "Your firm has used its Chat for this month";
     return no(402, { error: "cap", scope: reserved.over, resets_ms: reserved.resets.getTime(), message: `${whose}. It starts again next month.` });
   }
   const call = eq(chatCalls.id, reserved.id);
-  // Nothing was answered, so nothing was charged.
+  // Only for a call that certainly wasn't charged. In doubt, it keeps what was set aside.
   const release = () => db.delete(chatCalls).where(call).catch(() => serverFailure("AiFailed"));
 
   let answer: Response;
@@ -190,13 +209,13 @@ export async function answerChat(session: Session, body: unknown, now = Date.now
     });
   } catch (e) {
     serverFailure("AiFailed");
-    // One that ran out of time may have been charged, so it keeps what was set aside.
-    if (!(e instanceof Error && e.name === "TimeoutError")) await release();
+    if (neverSent(e)) await release();
     return no(502, { error: "failed" });
   }
   if (!answer.ok || !answer.body) {
     void answer.body?.cancel().catch(() => {});
-    await release();
+    // Turned away, or too busy to start. Any other server error may have come after some work.
+    if ((answer.status >= 400 && answer.status < 500) || answer.status === 529) await release();
     serverFailure("AiFailed");
     return answer.status === 429 || answer.status === 529 ? no(503, { error: "busy" }) : no(502, { error: "failed" });
   }
@@ -218,9 +237,9 @@ export async function answerChat(session: Session, body: unknown, now = Date.now
         }
         await settle();
         if (watching) out.close();
-      } catch (e) {
+      } catch {
         await settle();
-        if (watching) out.error(e);
+        if (watching) out.error(new Error("The answer broke off"));
       }
     },
     cancel() {
