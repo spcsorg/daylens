@@ -7,7 +7,7 @@ let hear: (e: unknown) => void = () => {}
 const asked: [number | null, string][] = []
 let refuses = false
 let listed = 0
-let offered: object[] = [{ id: 'claude', state: 'ready', models: [{ id: 'newer', name: 'Newer', efforts: [], is_default: true }] }]
+let offered: object[] | Promise<object[]> = [{ id: 'claude', state: 'ready', models: [{ id: 'newer', name: 'Newer', efforts: [], is_default: true }] }]
 let held: PromiseWithResolvers<void> | null = null
 const retried = Promise.withResolvers<Exchange>()
 const answers = new Map<number, PromiseWithResolvers<Exchange[]>>()
@@ -233,4 +233,15 @@ test('with one AI, the firm’s, Chat uses it as soon as it is ready and nothing
   hear({ e: 'chat_ai' })
   await idle()
   assert.deepEqual([get().pick?.harness, get().pick?.model], ['codex', 'gpt'])
+})
+
+test('a list of AIs that comes back late never replaces a newer one', async () => {
+  const late = Promise.withResolvers<object[]>()
+  offered = late.promise
+  const first = loadHarnesses()
+  offered = [{ id: 'claude', state: 'ready', models: [{ id: 'opus', name: 'Opus', efforts: [], is_default: true }] }]
+  await loadHarnesses()
+  late.resolve([{ id: 'codex', state: 'ready', models: [{ id: 'gpt', name: 'GPT', efforts: [], is_default: true }] }])
+  await first
+  assert.deepEqual([get().harnesses?.map((h) => h.id), get().pick?.harness], [['claude'], 'claude'])
 })
