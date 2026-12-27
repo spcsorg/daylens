@@ -104,11 +104,13 @@ async function bringIn(db: Db, orgId: string, actorId: string | null, now: numbe
     // Saving the connection or switching this off waits here, or was first, and then what was read is another connection's or not wanted.
     const [still] = await tx.select({ orgId: s.odooConnections.orgId }).from(s.odooConnections).where(same).for("update");
     if (!still) throw new ValidationError({ form: "The Odoo settings changed while leave was coming in, so nothing was changed. Try again." });
-    // The lock recordLeave takes, so leave someone is typing in can't slip between the overlap check and the write.
-    for (const id of [...new Set(wanted.map((l) => l.memberId))].sort()) await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${id}))`);
+    // Everyone whose leave this may touch gets the lock recordLeave takes, and then the rows themselves are locked. Leave someone is typing in,
+    // changing or removing is finished first and read as they left it.
+    const holders = await tx.selectDistinct({ id: s.leave.memberId }).from(s.leave).where(recent);
+    for (const id of [...new Set([...holders.map((m) => m.id), ...wanted.map((l) => l.memberId)])].sort()) await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${id}))`);
     const ids = wanted.map((l) => l.odooId);
-    const before = await tx.select().from(s.leave).where(or(recent, ids.length ? and(eq(s.leave.orgId, orgId), inArray(s.leave.odooId, ids)) : undefined));
-    const typed = ids.length ? await tx.select().from(s.leave).where(and(eq(s.leave.orgId, orgId), isNull(s.leave.odooId), inArray(s.leave.memberId, wanted.map((l) => l.memberId)))) : [];
+    const before = await tx.select().from(s.leave).where(or(recent, ids.length ? and(eq(s.leave.orgId, orgId), inArray(s.leave.odooId, ids)) : undefined)).for("update");
+    const typed = ids.length ? await tx.select().from(s.leave).where(and(eq(s.leave.orgId, orgId), isNull(s.leave.odooId), inArray(s.leave.memberId, wanted.map((l) => l.memberId)))).for("update") : [];
     const result: LeaveSync = { added: 0, changed: 0, removed: 0, skipped };
     const unsure = new Map<string, Skipped>();
     for (const old of before.filter((l) => !ids.includes(l.odooId!))) {

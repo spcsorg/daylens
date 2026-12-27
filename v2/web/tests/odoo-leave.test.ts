@@ -210,6 +210,42 @@ describe("when Odoo leaves something out", () => {
   });
 });
 
+describe("when someone changes leave while it is coming in", () => {
+  /** Starts a run with this change made but not saved yet, and saves it once the run is waiting for it. */
+  async function during(change: string, values: unknown[]) {
+    const person = await env.pool.connect();
+    try {
+      await person.query("begin");
+      expect((await person.query(change, values)).rowCount).toBe(1);
+      const result = run();
+      await Promise.race([result, expect.poll(async () => (await env.pool.query("select count(*)::int n from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'")).rows[0].n, { timeout: 5000 }).toBe(1)]);
+      await person.query("commit");
+      return await result;
+    } finally {
+      await person.query("rollback");
+      person.release();
+    }
+  }
+
+  it("keeps a correction to leave Odoo then refuses", async () => {
+    odoo.leave = [leave("Grace Mukamana", "2026-12-14", "2026-12-15")];
+    const [refused] = odoo.leave;
+    await run();
+    odoo.leave = [];
+    await run();
+    odoo.leave = [{ ...refused!, state: "refuse" }];
+    expect(await during("update leave set odoo_id = null, odoo_unsure = false, ends_on = '2026-12-17' where odoo_id = $1", [refused!.id])).toMatchObject({ removed: 0 });
+    expect((await stored()).map((l) => [l.name, l.to, l.odoo])).toEqual([["Grace Mukamana", "2026-12-17", null]]);
+  });
+
+  it("doesn't bring back part of leave that was just removed", async () => {
+    const typed = await recordLeave(owner(), { memberId: id("Grace Mukamana"), type: "Annual leave", startsOn: "2026-12-14", endsOn: "2026-12-18" }, env.db);
+    odoo.leave = [leave("Grace Mukamana", "2026-12-16", "2026-12-16")];
+    expect(await during("delete from leave where id = $1", [typed])).toMatchObject({ added: 1 });
+    expect((await stored()).map((l) => [l.from, l.to])).toEqual([["2026-12-16", "2026-12-16"]]);
+  });
+});
+
 describe("when the settings change while leave is coming in", () => {
   beforeEach(async () => {
     odoo.leave = [leave("Grace Mukamana", "2026-12-14", "2026-12-15")];
