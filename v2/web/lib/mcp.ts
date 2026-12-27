@@ -70,11 +70,10 @@ const TOOLS = [
 async function call(name: string, args: Record<string, unknown>, session: Session, origin: string, db?: Db) {
   if (name === "list_teams") return { teams: await listTeams(session, db) };
   if (name === "list_clients") return listClients(session, db);
-  const { waiting, alreadyInDaylens, unknownTeams } = await sendClients(session, args.clients, db);
+  const { waiting, alreadyInDaylens } = await sendClients(session, args.clients, db);
   return {
     waiting,
     already_in_daylens: alreadyInDaylens,
-    unknown_teams: unknownTeams,
     next: waiting ? `Nothing is added yet. The person checks and adds the list at ${origin}/clients/check` : "Every client on this list is already in Daylens.",
   };
 }

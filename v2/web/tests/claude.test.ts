@@ -247,14 +247,16 @@ it("keeps every firm, and every person, to their own names, lists and connection
   expect((await tool(theirs.access_token, "list_teams")).structuredContent).toEqual({ teams: ["Zebra team"] });
   for (const name of ["list_clients", "list_teams"]) expect(JSON.stringify(await tool(mine.access_token, name))).not.toMatch(/zebra/i);
   // Asking about the other firm's names says nothing about whether they exist.
-  const guess = (await list(mine.access_token, [{ name: "Zebra client", team: "Zebra team" }])).structuredContent;
-  expect(guess).toMatchObject({ waiting: 1, already_in_daylens: [], unknown_teams: ["Zebra team"] });
+  for (const team of ["Zebra team", "No such team"]) {
+    expect((await list(mine.access_token, [{ name: "Zebra client", team }])).content[0].text).toBe(`“${team}” isn’t a team this person can pick. Use a name from list_teams, or leave the team out.`);
+  }
+  expect((await list(mine.access_token, [{ name: "Zebra client" }])).structuredContent).toMatchObject({ waiting: 1, already_in_daylens: [] });
 
   await list(theirs.access_token, [{ name: "Zebra secret" }]);
   const [secret] = await getWaiting(other, env.db);
   for (const session of [paul, as("Diane Ingabire")]) {
     expect(JSON.stringify(await getWaiting(session, env.db))).not.toContain("secret");
-    await expect(approveWaiting(session, [secret!.id], env.db)).rejects.toThrow("That list has changed");
+    await expect(approveWaiting(session, [secret!], env.db)).rejects.toThrow("That list has changed");
     await expect(discardWaiting(session, [secret!.id], env.db)).rejects.toThrow("That list has changed");
   }
   expect(await getWaiting(as("Diane Ingabire"), env.db)).toEqual([]);
@@ -282,9 +284,11 @@ it("keeps every firm, and every person, to their own names, lists and connection
 it("keeps a sent list waiting, never adds it, and doesn't double it", async () => {
   const { access_token } = await connect(as("Paul Mwangi"));
   const before = await q("select id from clients");
-  const clients = [{ name: "Marlow Bakery", project: "2026 audit", team: "accounting" }, { name: "  Sorrel \n Insurance\u202e " }, { name: "sorrel insurance" }, { name: "Lakeside" }, { name: "Hollin Estates", team: "Nobody" }];
+  const clients = [{ name: "Marlow Bakery", project: "2026 audit", team: "accounting" }, { name: "  Sorrel \n Insurance\u202e " }, { name: "sorrel insurance" }, { name: "Lakeside" }, { name: "Hollin Estates" }];
+  expect((await list(access_token, [...clients, { name: "Hollin Hotels", team: "Nobody" }])).isError).toBe(true);
+  expect(await getWaiting(as("Paul Mwangi"), env.db)).toEqual([]);
   const first = (await list(access_token, clients)).structuredContent;
-  expect(first).toEqual({ waiting: 3, already_in_daylens: ["Lakeside"], unknown_teams: ["Nobody"], next: `Nothing is added yet. The person checks and adds the list at ${ORIGIN}/clients/check` });
+  expect(first).toEqual({ waiting: 3, already_in_daylens: ["Lakeside"], next: `Nothing is added yet. The person checks and adds the list at ${ORIGIN}/clients/check` });
   expect((await list(access_token, clients)).structuredContent).toEqual(first);
   await list(access_token, [{ name: "MARLOW BAKERY", project: "2026 Audit", team: "Tax" }]);
   expect((await getWaiting(as("Paul Mwangi"), env.db)).map(({ name, project, team, isNew }) => [name, project, team, isNew])).toEqual([
@@ -322,7 +326,7 @@ it("adds only what the person picks, with codes, projects and teams, all or noth
   expect(rows.find((r) => r.name === "Marsh & Co")).toMatchObject({ project: "Client work", team: "Tax" });
   expect(rows.find((r) => r.name === "Sorrel Insurance")).toMatchObject({ project: "Client work", team: "Everyone" });
   expect(rows.find((r) => r.name === "Lakeside")).toMatchObject({ isNew: false, team: "Accounting, Tax" });
-  const picked = rows.filter((r) => r.name !== "Not this one").map((r) => r.id);
+  const picked = rows.filter((r) => r.name !== "Not this one");
 
   const lakeside = env.tables.clients.find((c) => c.code === "LKB")!.id;
   await setClientArchived(paul, lakeside, true, env.db);
@@ -373,17 +377,17 @@ it("adds exactly what the list shows, whatever order its rows are in and whateve
     await list(access_token, rows);
     const before = await shown();
     expect(before).toEqual([{ project: "Audit 2026", team: "Everyone" }, { project: "Client work", team: "Tax" }]);
-    await approveWaiting(paul, (await getWaiting(paul, env.db)).map((r) => r.id), env.db);
+    await approveWaiting(paul, await getWaiting(paul, env.db), env.db);
     expect(await made(client), client).toEqual(before);
   }
 
   // The client, its project and the team on it can all have been added while the list waited.
   await list(access_token, [{ name: "Rowan Dairy", team: "Tax" }, { name: "Rowan Dairy", project: "client work", team: "Accounting" }]);
-  const [one, two] = (await getWaiting(paul, env.db)).map((r) => r.id);
+  const [one, two] = await getWaiting(paul, env.db);
   await approveWaiting(paul, [one!], env.db);
   await approveWaiting(paul, [two!], env.db);
   await list(access_token, [{ name: "Umber Tools", team: "Tax" }, { name: "Umber Tools", project: "Client work", team: "Tax" }]);
-  await approveWaiting(paul, (await getWaiting(paul, env.db)).map((r) => r.id), env.db);
+  await approveWaiting(paul, await getWaiting(paul, env.db), env.db);
   expect(await made("Umber Tools")).toEqual([{ project: "Client work", team: "Tax" }]);
   expect(await made("Rowan Dairy")).toEqual([{ project: "Client work", team: "Accounting, Tax" }]);
 });
@@ -400,7 +404,7 @@ it("puts nobody on a private client, or on a project someone is on, and adds no 
   await project(await client("Yarrow Farm", false), "Harvest", "YAR-9");
   const rows = await getWaiting(paul, env.db);
   expect(rows.map((r) => [r.name, r.project, r.team])).toEqual([["Heron Holdings", "Share sale", null], ["Wren Foods", "Payroll", null], ["Yarrow Farm", null, null]]);
-  expect(await approveWaiting(paul, rows.map((r) => r.id), env.db)).toEqual({ clients: 0, projects: 1 });
+  expect(await approveWaiting(paul, rows, env.db)).toEqual({ clients: 0, projects: 1 });
   expect(await q("select 1 from assignments a join projects p on p.id = a.project_id join clients c on c.id = p.client_id where a.team_id is not null and c.name in ('Heron Holdings', 'Wren Foods', 'Yarrow Farm')")).toEqual([]);
 });
 
@@ -408,27 +412,54 @@ it("adds or discards nothing when any picked row has gone", async () => {
   const paul = as("Paul Mwangi");
   const { access_token } = await connect(paul);
   await list(access_token, [{ name: "Sable Freight" }, { name: "Teal Optics" }]);
-  const [gone, stays] = (await getWaiting(paul, env.db)).map((r) => r.id);
-  await discardWaiting(paul, [gone!], env.db);
-  for (const answer of [approveWaiting, discardWaiting]) await expect(answer(paul, [gone!, stays!], env.db)).rejects.toThrow("That list has changed");
+  const [gone, stays] = await getWaiting(paul, env.db);
+  await discardWaiting(paul, [gone!.id], env.db);
+  await expect(approveWaiting(paul, [gone!, stays!], env.db)).rejects.toThrow("That list has changed");
+  await expect(discardWaiting(paul, [gone!.id, stays!.id], env.db)).rejects.toThrow("That list has changed");
   expect(await q("select 1 from clients where name = 'Teal Optics'")).toEqual([]);
-  expect((await getWaiting(paul, env.db)).map((r) => r.id)).toEqual([stays]);
+  expect((await getWaiting(paul, env.db)).map((r) => r.id)).toEqual([stays!.id]);
   expect(await approveWaiting(paul, [stays!, stays!], env.db)).toEqual({ clients: 1, projects: 1 });
+});
+
+it("adds nothing when a row would no longer make what the person saw", async () => {
+  const paul = as("Paul Mwangi");
+  const { access_token } = await connect(paul);
+  const org = env.tables.orgs[0]!.id;
+  const [payroll] = await q<{ id: string }>("insert into teams (org_id, name) values ($1, 'Payroll') returning id", [org]);
+  await list(access_token, [{ name: "Alder Clinic", team: "Payroll" }, { name: "Briar Motors" }]);
+  const seen = await getWaiting(paul, env.db);
+  expect(seen.map((r) => r.team)).toEqual(["Payroll", "Everyone"]);
+  // Without its team, the first client would go to everyone.
+  await q("delete from teams where id = $1", [payroll!.id]);
+  await expect(approveWaiting(paul, [seen[0]!], env.db)).rejects.toThrow("That list has changed");
+  // The second no longer goes to the team that's gone.
+  await expect(approveWaiting(paul, [seen[1]!], env.db)).rejects.toThrow("That list has changed");
+  expect(await q("select 1 from clients where name in ('Alder Clinic', 'Briar Motors')")).toEqual([]);
+  const now = await getWaiting(paul, env.db);
+  expect(now.map((r) => [r.name, r.team])).toEqual([["Alder Clinic", "Everyone"], ["Briar Motors", "Everyone"]]);
+  await expect(approveWaiting(paul, now.map((r) => ({ ...r, project: "Something else" })), env.db)).rejects.toThrow("That list has changed");
+  expect(await approveWaiting(paul, now, env.db)).toEqual({ clients: 2, projects: 2 });
 });
 
 it("gives a team admin's Claude their own teams, and refuses a team they have lost since", async () => {
   const diane = as("Diane Ingabire");
   const { access_token } = await connect(diane);
   expect((await tool(access_token, "list_teams")).structuredContent).toEqual({ teams: ["Accounting", "Tax"] });
-  expect((await list(access_token, [{ name: "Tamsin Foods", team: "Advisory" }, { name: "Fern Books", team: "Tax" }])).structuredContent).toMatchObject({ waiting: 2, unknown_teams: ["Advisory"] });
-  const ids = (await getWaiting(diane, env.db)).map((r) => r.id);
+  expect((await list(access_token, [{ name: "Tamsin Foods", team: "Advisory" }, { name: "Fern Books", team: "Tax" }])).content[0].text).toMatch(/^“Advisory” isn’t a team this person can pick/);
+  await list(access_token, [{ name: "Tamsin Foods" }, { name: "Fern Books", team: "Tax" }]);
+  const before = await getWaiting(diane, env.db);
+  expect(before.map((r) => [r.name, r.team])).toEqual([["Fern Books", "Tax"], ["Tamsin Foods", "Accounting, Tax"]]);
   const tax = env.tables.teams.find((t) => t.name === "Tax")!.id;
   await q("delete from access_grants where member_id = $1 and team_id = $2", [diane.memberId, tax]);
-  expect((await getWaiting(diane, env.db)).map((r) => [r.name, r.team])).toEqual([["Fern Books", null], ["Tamsin Foods", "Accounting"]]);
-  await expect(approveWaiting(diane, ids, env.db)).rejects.toThrow(AccessError);
+  const fewer = await getWaiting(diane, env.db);
+  expect(fewer.map((r) => [r.name, r.team])).toEqual([["Fern Books", null], ["Tamsin Foods", "Accounting"]]);
+  await expect(approveWaiting(diane, before, env.db)).rejects.toThrow("That list has changed");
+  await expect(approveWaiting(diane, fewer, env.db)).rejects.toThrow(AccessError);
   expect(await q("select 1 from clients where name in ('Tamsin Foods', 'Fern Books')")).toEqual([]);
   await q("insert into access_grants (org_id, member_id, team_id, level) values ($1, $2, $3, 'everything')", [env.tables.orgs[0]!.id, diane.memberId, tax]);
-  expect(await approveWaiting(diane, ids, env.db)).toEqual({ clients: 2, projects: 2 });
+  // Getting the team back widens what Add would do, so the shorter list can't be used.
+  await expect(approveWaiting(diane, fewer, env.db)).rejects.toThrow("That list has changed");
+  expect(await approveWaiting(diane, await getWaiting(diane, env.db), env.db)).toEqual({ clients: 2, projects: 2 });
   expect(await q("select t.name from assignments a join projects p on p.id = a.project_id join clients c on c.id = p.client_id join teams t on t.id = a.team_id where c.name = 'Tamsin Foods' order by t.name"))
     .toEqual([{ name: "Accounting" }, { name: "Tax" }]);
 });
@@ -480,7 +511,7 @@ it("clears lists nobody used after 30 days, and connections and codes past their
 });
 
 it("shows names from Claude as plain text, and one way in and out of the connection", () => {
-  const html = renderToStaticMarkup(createElement(CheckScreen, { rows: [{ id: "1", name: "<img src=x onerror=alert(1)>", isNew: true, project: null, team: "Accounting" }] }));
+  const html = renderToStaticMarkup(createElement(CheckScreen, { rows: [{ id: "1", name: "<img src=x onerror=alert(1)>", isNew: true, project: null, teamIds: [], team: "Accounting" }] }));
   expect(html).toContain("&lt;img src=x onerror=alert(1)&gt;");
   expect(html).toContain(">Add 1<");
   const off = renderToStaticMarkup(createElement(ClaudeTab, { connected: false, address: `${ORIGIN}/mcp`, waiting: 0 }));

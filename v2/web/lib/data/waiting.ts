@@ -93,6 +93,9 @@ export function sendClients(session: Session, input: unknown, db: Db = appDb()) 
   const sent = readList(input);
   return asEditor(session, db, async (tx, t, access) => {
     const teams = new Map(teamsOf(t, access).map((x) => [key(x.name), x.id]));
+    // No team means every team, so a name that isn't one is sent back instead of read as none.
+    const unknown = sent.find((x) => x.team && !teams.has(key(x.team)));
+    if (unknown) throw new ValidationError({ clients: `“${unknown.team}” isn’t a team this person can pick. Use a name from list_teams, or leave the team out.` });
     const isHere = ({ name, project }: Sent) => {
       const client = findClient(t, access, name);
       return !!client && (!project || !!findProject(t, client.id, project));
@@ -114,7 +117,6 @@ export function sendClients(session: Session, input: unknown, db: Db = appDb()) 
     return {
       waiting,
       alreadyInDaylens: [...new Set(here.map((x) => x.name))],
-      unknownTeams: [...new Set(sent.map((x) => x.team).filter((x) => x && !teams.has(key(x))))],
     };
   }, "clients");
 }
@@ -136,6 +138,7 @@ export function getWaiting(session: Session, db: Db = appDb()) {
         name: row.name,
         isNew: !findClient(t, access, row.name),
         project,
+        teamIds,
         team: !row.teamId && teams.length > 0 && teams.length === lists.length ? "Everyone" : teams.join(", ") || null,
       };
     });
@@ -143,7 +146,10 @@ export function getWaiting(session: Session, db: Db = appDb()) {
 }
 
 export type WaitingClient = Awaited<ReturnType<typeof getWaiting>>[number];
+/** A row as its person saw it: what adding it was going to make. */
+export type Seen = Pick<WaitingClient, "id" | "project" | "teamIds">;
 
+const CHANGED = "That list has changed. Look at it again.";
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
 /** Takes the rows a person picked off their list, all or none, so the same ones can't be added twice from two windows. */
@@ -152,7 +158,7 @@ async function take(tx: Tx, access: Access, ids: string[]) {
   const rows = picked.length
     ? await tx.delete(s.waitingClients).where(and(eq(s.waitingClients.memberId, access.member.id), inArray(s.waitingClients.id, picked))).returning()
     : [];
-  if (!rows.length || rows.length !== picked.length) throw new ValidationError({ form: "That list has changed. Look at it again." });
+  if (!rows.length || rows.length !== picked.length) throw new ValidationError({ form: CHANGED });
   return rows;
 }
 
@@ -161,14 +167,17 @@ function free(taken: { code: string }[], make: (n: number) => string) {
   for (let n = 1; ; n++) if (!used.has(make(n))) return make(n);
 }
 
-/** Adds the rows a person picked as clients, projects and team assignments. All of them or none. */
-export function approveWaiting(session: Session, ids: string[], db: Db = appDb()) {
+/** Adds the rows a person picked as clients, projects and team assignments. All of them or none, and only if they'd still make what the person saw. */
+export function approveWaiting(session: Session, seen: Seen[], db: Db = appDb()) {
   return asEditor(session, db, async (tx, t, access) => {
-    const rows = await take(tx, access, ids);
+    const rows = await take(tx, access, seen.map((x) => x.id));
     await loadAssignments(tx, t, access.org.id);
     const added = { clients: 0, projects: 0 };
     // Worked out before anything is added, so one row can't change what another was shown to make.
-    for (const { row, name, teamIds } of rows.map((row) => ({ row, ...planOf(t, access, row) }))) {
+    const plans = rows.map((row) => ({ row, ...planOf(t, access, row) }));
+    const same = (x: Seen, name: string | null, teamIds: string[]) => x.project === name && [...x.teamIds].sort().join() === [...teamIds].sort().join();
+    if (!plans.every((p) => seen.some((x) => x.id === p.row.id && same(x, p.name, p.teamIds)))) throw new ValidationError({ form: CHANGED });
+    for (const { row, name, teamIds } of plans) {
       const from = "From Claude’s list";
       let client = findClient(t, access, row.name);
       if (!client) {
