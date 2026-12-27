@@ -12,6 +12,11 @@
   --sans: var(--paper-type);
 }
 
+/* Clear of the Mac's window buttons, however small the window. */
+.welcome.painted .daylight-brand {
+  top: clamp(44px, 4vw, 52px);
+}
+
 .fr-firm {
   margin: 0 0 9px 2px;
   font: 570 14px/1.42 var(--paper-type);
