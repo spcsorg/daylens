@@ -26,6 +26,7 @@ try {
   await p.quit(); page = await p.start(); await p.today(page).waitFor(); check('the page is not shown again', true)
 
   say('== An update installed by quitting')
+  await wait(15_000) // Past its check ten seconds after opening, so the newer version is found by the next one.
   check('a newer version is published', p.publish(B)); await p.quit(); page = await p.start(); await p.today(page).waitFor(); await page.bringToFront()
   check('it is offered', await until(() => p.desk('update'), 180_000, 3000)); p.desk('update', 'Later'); await wait(1000)
   const kept = p.counts(); check('Daylens quits', await p.quit())

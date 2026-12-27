@@ -82,18 +82,16 @@ try {
 
   say('== A newer version, first changed, then cut short, then whole')
   check('the newer version is published', p.publish(B), p.sha(B).slice(0, 12))
+  await p.quit()
   for (const bad of ['changed', 'cut']) {
     await p.mode({ mode: bad }); const seen = p.serverLog().length
-    await p.quit(); page = await p.start(); await p.today(page).waitFor()
+    page = await p.start(); await p.today(page).waitFor()
     const word = bad === 'cut' ? /bucket cut/ : /bucket GET .*exe changed/
     check(`Daylens fetches the ${bad} file`, await until(() => word.test(p.serverLog().slice(seen)), 180_000)); await wait(20_000)
     check(`the ${bad} file is refused: nothing is offered`, !updated().length && !p.desk('update'), JSON.stringify(updated()))
     await p.quit(); await wait(12_000)
     check(`quitting after the ${bad} file installs nothing`, p.version() !== next, p.version())
-    page = await p.start(); await p.today(page).waitFor(); await p.mode({ mode: 'good' })
-    if (bad === 'changed') await wait(1000)
   }
-  await p.quit()
   await p.mode({ mode: 'good' }); page = await p.start(); await p.today(page).waitFor(); await page.bringToFront()
   const offered = await until(() => p.desk('update'), 180_000, 3000)
   check('the whole file is offered', offered, JSON.stringify(updated())); p.screenShot('update-offered')
