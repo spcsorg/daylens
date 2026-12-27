@@ -1,4 +1,5 @@
 import { owesTimesheet, roleLabel, type DailyRollup, type Org, type Tables, type TimesheetStatus } from "../domain/model";
+import { holidayOn, isWorkingDay } from "../domain/holidays";
 import { coreSecondsPerDay } from "../domain/rollup";
 import { ACTIVE_DAY_SECONDS, addDays, dayEnd, dayStart, datesBetween, isoWeekday, localDate, mondayOf, timesheetDue } from "../domain/time";
 import { timeline, totalsBy } from "../domain/timeline";
@@ -23,7 +24,7 @@ function expectedCoreSeconds(org: Org, { from, to }: Range, now: number): number
   const today = localDate(now, org.policy.timeZone);
   const last = to < today ? to : today;
   if (last < from) return 0;
-  return datesBetween(from, last).filter((d) => org.policy.workingDays.includes(isoWeekday(d))).length * coreSecondsPerDay(org.policy);
+  return datesBetween(from, last).filter((d) => isWorkingDay(org.policy, d)).length * coreSecondsPerDay(org.policy);
 }
 
 function rollups(t: Tables, orgId: string, { from, to }: Range, members: Set<string>) {
@@ -449,10 +450,11 @@ export function timesheetReview(t: Tables, access: ReviewAccess, id: string, las
 export type TimesheetReview = ReturnType<typeof timesheetReview>;
 
 /**
- * worked; leave (a working day inside recorded leave); none (a past working day with neither); off (a non-working day);
+ * worked; leave (a working day inside recorded leave); holiday (a public holiday on a weekday, not worked); none (a past working day
+ * with neither); off (a non-working day);
  * later (today so far, or after); before (before the person's first day in Daylens, so nothing to compare).
  */
-export type AttendanceKind = "worked" | "leave" | "none" | "off" | "later" | "before";
+export type AttendanceKind = "worked" | "leave" | "holiday" | "none" | "off" | "later" | "before";
 
 export type AttendanceArgs = Range & { teamId?: string };
 
@@ -467,8 +469,8 @@ export function attendance(t: Tables, session: Session | null, args: AttendanceA
   const rows = rollups(t, org.id, args, ids);
   const seconds = new Map<string, number>();
   for (const r of rows) seconds.set(`${r.memberId}|${r.date}`, (seconds.get(`${r.memberId}|${r.date}`) ?? 0) + r.seconds);
-  const isWorking = (date: string) => org.policy.workingDays.includes(isoWeekday(date));
-  const days = datesBetween(args.from, args.to).map((date) => ({ date, working: isWorking(date), today: date === today }));
+  const isWorking = (date: string) => isWorkingDay(org.policy, date);
+  const days = datesBetween(args.from, args.to).map((date) => ({ date, working: isWorking(date), holiday: holidayOn(org.policy, date), today: date === today }));
   const leave = t.leave
     .filter((l) => l.orgId === org.id && ids.has(l.memberId) && l.startsOn <= args.to && l.endsOn >= args.from)
     .sort((a, b) => a.startsOn.localeCompare(b.startsOn) || a.endsOn.localeCompare(b.endsOn));
@@ -478,20 +480,20 @@ export function attendance(t: Tables, session: Session | null, args: AttendanceA
   const people = members.map((m) => {
     let daysWorked = 0;
     let leaveDays = 0;
-    const cells = days.map(({ date, working }) => {
+    const cells = days.map(({ date, working, holiday }) => {
       const s = seconds.get(`${m.id}|${date}`) ?? 0;
       const active = s >= ACTIVE_DAY_SECONDS;
       const on = working ? leave.find((l) => l.memberId === m.id && l.startsOn <= date && l.endsOn >= date) : undefined;
       if (active) daysWorked++;
       if (on) leaveDays++;
       const first = firstDays.get(m.id);
-      const kind: AttendanceKind = on ? "leave" : active ? "worked" : date >= today ? "later" : !first || date < first ? "before" : working ? "none" : "off";
+      const kind: AttendanceKind = on ? "leave" : active ? "worked" : holiday ? "holiday" : date >= today ? "later" : !first || date < first ? "before" : working ? "none" : "off";
       const flag = (on && active) || kind === "none";
       if (flag) {
         const top = rows.filter((r) => r.memberId === m.id && r.date === date && r.projectId).sort((a, b) => b.seconds - a.seconds)[0];
         flags.push({ memberId: m.id, name: m.name, date, leaveType: on?.type ?? null, seconds: s, mostly: active && top ? projectLabel(t, top.projectId!) : null });
       }
-      return { date, kind, seconds: s, leaveType: on?.type ?? null, flag };
+      return { date, kind, seconds: s, leaveType: on?.type ?? null, holiday, flag };
     });
     return { memberId: m.id, name: m.name, title: m.title, cells, daysWorked, leaveDays };
   });

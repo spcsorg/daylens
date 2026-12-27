@@ -1,11 +1,13 @@
+import { isWorkingDay, type Holiday } from "./holidays";
 import type { Block, DailyRollup, Org, Project } from "./model";
-import { addDays, atLocalTime, dayStart, datesBetween, isoWeekday, localDate } from "./time";
+import { addDays, atLocalTime, dayStart, datesBetween, localDate } from "./time";
 
 export type Policy = {
   timeZone: string;
   coreStart: number;
   coreEnd: number;
   workingDays: number[];
+  holidays?: Holiday[];
 };
 
 export type RollupBlock<P> = {
@@ -43,7 +45,7 @@ export function rollupDay<P extends string>(
   const from = dayStart(date, policy.timeZone);
   // The next local midnight, which is 23 or 25 hours away when the clocks change.
   const to = dayStart(addDays(date, 1), policy.timeZone);
-  const working = policy.workingDays.includes(isoWeekday(date));
+  const working = isWorkingDay(policy, date);
   const coreFrom = atLocalTime(date, policy.coreStart, policy.timeZone);
   const coreTo = atLocalTime(date, policy.coreEnd, policy.timeZone);
   const rows = new Map<P | undefined, RollupRow<P>>();

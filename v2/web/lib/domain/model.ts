@@ -1,3 +1,5 @@
+import type { Holiday } from "./holidays";
+
 /** The org data model from SRS section 6, kept independent of the database that will store it. */
 
 export type Role = "owner" | "admin" | "employee" | "approver";
@@ -18,7 +20,7 @@ export type Org = {
   domains: string[];
   entraTenantId?: string | null;
   /** Timesheets are due on deadlineDay, the week's Monday being 1 and the Sunday after 14, at deadlineTime minutes after local midnight. */
-  policy: { timeZone: string; coreStart: number; coreEnd: number; workingDays: number[]; leaveTypes: string[]; deadlineDay: number; deadlineTime: number };
+  policy: { timeZone: string; coreStart: number; coreEnd: number; workingDays: number[]; leaveTypes: string[]; holidays?: Holiday[]; deadlineDay: number; deadlineTime: number };
   retention: { activityMonths: number; timesheetYears: number };
 };
 

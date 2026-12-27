@@ -2,7 +2,8 @@ import { and, eq, gte, lte, ne, sql } from "drizzle-orm";
 import { appDb, type Db, type Tx } from "../db/client";
 import * as s from "../db/schema";
 import type { Tables } from "../domain/model";
-import { addDays, datesBetween, isoWeekday } from "../domain/time";
+import { isWorkingDay } from "../domain/holidays";
+import { addDays, datesBetween } from "../domain/time";
 import { requireMemberInScope, type Access, type Session } from "./access";
 import { asWriter, audit, validDate, ValidationError, type Fields } from "./catalog";
 
@@ -28,7 +29,7 @@ async function check(tx: Tx, t: Tables, access: Access, input: LeaveInput, self?
   if (Object.keys(errors).length) throw new ValidationError(errors);
   if (input.endsOn > addDays(input.startsOn, 365)) throw new ValidationError({ endsOn: "Record a year or less at a time." });
   const days = datesBetween(input.startsOn, input.endsOn);
-  if (!days.some((d) => access.org.policy.workingDays.includes(isoWeekday(d)))) {
+  if (!days.some((d) => isWorkingDay(access.org.policy, d))) {
     throw new ValidationError({ endsOn: "Those are all non-working days, so there’s no leave to record." });
   }
   // Two admins recording leave for one person at once wait here, so the overlap check below can't miss either write.

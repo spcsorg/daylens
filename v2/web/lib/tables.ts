@@ -157,6 +157,7 @@ export function attendanceTable(a: Attendance, month: string): Table {
       ...p.cells.map((c): Cell => {
         if (c.kind === "leave") return c.flag ? `${c.leaveType}, ${hrs(c.seconds)} active` : c.leaveType;
         if (c.kind === "none") return "No activity";
+        if (c.kind === "holiday" && c.seconds < 60) return c.holiday;
         return c.seconds >= 60 ? hours(c.seconds) : null;
       }),
       p.daysWorked,

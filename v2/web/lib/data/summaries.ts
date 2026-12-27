@@ -42,6 +42,7 @@ type Source = {
   from: string;
   today: string;
   workingDays: number[];
+  holidays?: Holiday[];
   rollups: Rollup[];
   projects: Map<string, { name: string; clientId: string; clientName: string; internal: boolean }>;
   leave: { type: string; startsOn: string; endsOn: string }[];
@@ -83,7 +84,7 @@ function summaryFacts(src: Source): SummaryFacts {
 
   const leave = new Map<string, number>();
   for (const date of datesBetween(from, to)) {
-    if (!src.workingDays.includes(isoWeekday(date))) continue;
+    if (!isWorkingDay(src, date)) continue;
     const l = src.leave.find((x) => x.startsOn <= date && x.endsOn >= date);
     if (l) leave.set(l.type, (leave.get(l.type) ?? 0) + 1);
   }
@@ -110,7 +111,7 @@ function summaryFacts(src: Source): SummaryFacts {
   };
 }
 
-type Mine = Pick<Source, "workingDays" | "rollups" | "leave" | "timesheets"> & {
+type Mine = Pick<Source, "workingDays" | "holidays" | "rollups" | "leave" | "timesheets"> & {
   timeZone: string;
   projects: { id: string; name: string; clientId: string; clientName: string; clientBillable: boolean }[];
 };
@@ -129,6 +130,7 @@ export function getMySummary(session: Session, date: string, now = Date.now(), d
       from,
       today: localDate(now, mine.timeZone),
       workingDays: mine.workingDays,
+      holidays: mine.holidays,
       rollups: mine.rollups.map((r) => ({ ...r, projectId: r.projectId ?? undefined })),
       projects: new Map(mine.projects.map((p) => [p.id, { name: p.name, clientId: p.clientId, clientName: p.clientName, internal: !p.clientBillable }])),
       leave: mine.leave,
