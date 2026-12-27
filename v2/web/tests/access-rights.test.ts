@@ -218,7 +218,7 @@ describe("a function lead's own team", () => {
     expect(mine).toMatchObject({ name: "Deals", department: "Advisory" });
     expect(mine.people.filter((p) => p.joined).map((p) => p.name)).toEqual(["Aoife Byrne"]);
     expect((await getPeople(as(lead), WEEK, NOW, db)).map((p) => p.name)).toEqual(["Aoife Byrne"]);
-    expect(pages(await getMe(as(lead), db))).toEqual(["/overview", "/my-week", "/attendance", "/people", "/directory", "/team", "/timesheets", "/reports", "/clients", "/settings"]);
+    expect(pages(await getMe(as(lead), db))).toEqual(["/overview", "/my-week", "/attendance", "/people", "/directory", "/team", "/timesheets", "/reports", "/intelligence", "/clients", "/settings"]);
     expect((await getTimesheets(as(lead), { weekStart: WEEK.from }, db)).people.map((p) => p.name)).toEqual(["Aoife Byrne"]);
   });
 
