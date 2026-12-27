@@ -14,6 +14,7 @@ import { SyncQueue } from '../main/syncQueue.ts'
 import { productEvents, type Project } from '../shared/productEvents.ts'
 import type { ChatQuery, Cli } from '../shared/chat.ts'
 import { askOver } from '../shared/chatPort.ts'
+import type { FirmQuery, FirmResults } from '../shared/firm.ts'
 import type { Query, ReaderEvent } from '../shared/types.ts'
 import { agents, shipped } from './agents.ts'
 import { answer, openLog, setModel } from './ask.ts'
@@ -62,7 +63,25 @@ const core: Handlers<Extract<Query, { q: 'day' | 'recorded_days' | 'recording' |
 }
 
 // Ask and Chat answer over the network and shipped runs git, all asynchronously, so none is a handler here.
-const handlers: Handlers<Exclude<Query, { q: 'ask' | 'shipped' } | ChatQuery>> = { ...core, ...today, ...sessions, ...apps, ...agents, ...search, ...settings, ...assistants }
+const handlers: Handlers<Exclude<Query, { q: 'ask' | 'shipped' } | ChatQuery | FirmQuery>> = { ...core, ...today, ...sessions, ...apps, ...agents, ...search, ...settings, ...assistants }
+
+/** What of this member's time goes to the firm. */
+function toFirm(): ReaderSync {
+  queue ??= new SyncQueue(path.join(path.dirname(file!), 'sync.sqlite'))
+  return (sync ??= new ReaderSync(reader!, queue))
+}
+
+const isFirm = (q: Query): q is FirmQuery => q.q.startsWith('firm_')
+
+function firmAnswer(q: FirmQuery): FirmResults[FirmQuery['q']] {
+  const own = toFirm()
+  if (q.q === 'firm_days') return reader!.read(() => own.days(q.start))
+  if (q.q === 'firm_share') return reader!.read(() => own.share(q.start_ms, q.end_ms))
+  if (q.q === 'firm_keep') own.keep(q.start_ms, q.end_ms, q.on)
+  else own.release(q.date)
+  broadcast({ e: 'changed', kinds: ['firm'] })
+  return null
+}
 
 function ready(): Promise<void> {
   return reader ? Promise.resolve() : new Promise((resolve) => waiting.push(resolve))
@@ -120,8 +139,9 @@ function attach(port: MessagePortMain): void {
       )
     const t0 = performance.now()
     try {
+      if (isFirm(data.query) && !firm) throw new Error('denied')
       const run = handlers[data.query.q as keyof typeof handlers] as (src: Sources, q: Query) => unknown
-      const result = reader!.read(() => run({ record: reader!, finder: finder! }, data.query))
+      const result = isFirm(data.query) ? firmAnswer(data.query) : reader!.read(() => run({ record: reader!, finder: finder! }, data.query))
       port.postMessage({ id: data.id, ok: true, result, ms: performance.now() - t0 })
     } catch (err) {
       port.postMessage({ id: data.id, ok: false, error: err instanceof Error ? err.message : 'failed' })
@@ -155,12 +175,8 @@ process.parentPort.on('message', (e: { data: Parent; ports: MessagePortMain[] })
     // Only the main process requests sync, after it has selected the verified member's folder.
     sending = sending.then(async () => {
       await ready()
-      if (!sync) {
-        if (msg.type !== 'sync') throw new Error('sync_not_started')
-        queue = new SyncQueue(path.join(path.dirname(file!), 'sync.sqlite'))
-        sync = new ReaderSync(reader!, queue)
-      }
-      process.parentPort.postMessage(await sync.batch(msg, () => watcher!.catchUp()))
+      if (!sync && msg.type !== 'sync') throw new Error('sync_not_started')
+      process.parentPort.postMessage(await toFirm().batch(msg, () => watcher!.catchUp()))
     }).catch(() => process.parentPort.postMessage({ type: 'sync-error' }))
   }
 })

@@ -12,7 +12,6 @@ export function Reports({ week, onWeek, onClient, onPerson }: { week: string | n
   const stats = data && [
     ['Recorded', time(data.current.seconds), time(data.previous.seconds)],
     ['Billable', share(data.current), share(data.previous)],
-    ['Without a client', time(data.current.unattributedSeconds), time(data.previous.unattributedSeconds)],
     ['Timesheets approved', `${data.current.approved} of ${data.people.length}`, String(data.previous.approved)],
   ]
   return (

@@ -5,7 +5,7 @@ import type { AgentsAction, AgentsQuery, AgentsResults } from './agents.ts'
 import type { AiAction, AskEvent, AskQuery, AskResults } from './ai.ts'
 import type { AppsQuery, AppsResults } from './apps.ts'
 import type { AssistantsAction, AssistantsQuery, AssistantsResults } from './assistants.ts'
-import type { FirmAction } from './firm.ts'
+import type { FirmAction, FirmQuery, FirmResults } from './firm.ts'
 import type { OnboardingAction, WorkMember } from './onboarding.ts'
 import type { ChatEvent, ChatQuery, ChatResults } from './chat.ts'
 import type { SearchQuery, SearchResultsByQuery } from './search.ts'
@@ -99,9 +99,9 @@ interface CoreResults {
   document: { path: string; app_path: string | null } | null
 }
 
-export type Query = CoreQuery | TodayQuery | SessionsQuery | AppsQuery | AgentsQuery | SearchQuery | SettingsQuery | AskQuery | ChatQuery | AssistantsQuery
+export type Query = CoreQuery | TodayQuery | SessionsQuery | AppsQuery | AgentsQuery | SearchQuery | SettingsQuery | AskQuery | ChatQuery | AssistantsQuery | FirmQuery
 
-export interface QueryResult extends CoreResults, TodayResults, SessionsResults, AppsResults, AgentsResults, SearchResultsByQuery, SettingsResults, AskResults, ChatResults, AssistantsResults {}
+export interface QueryResult extends CoreResults, TodayResults, SessionsResults, AppsResults, AgentsResults, SearchResultsByQuery, SettingsResults, AskResults, ChatResults, AssistantsResults, FirmResults {}
 
 // Changes the reader announces so screens refetch: activity (new observations), or a shared-state change.
 export type ReaderEvent = { e: 'changed'; kinds: string[] } | { e: 'activity' } | AskEvent | ChatEvent

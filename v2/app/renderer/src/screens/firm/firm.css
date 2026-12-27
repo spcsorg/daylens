@@ -229,10 +229,6 @@
   color: var(--text-2);
 }
 
-.firm-state[data-late] {
-  color: var(--danger);
-}
-
 .firm-sheet > .firm-note {
   margin-bottom: var(--space-16);
 }
@@ -329,6 +325,16 @@
   padding: var(--space-6) var(--space-12) var(--space-2);
   font: var(--caption);
   color: var(--text-3);
+}
+
+.firm-here {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  min-height: 36px;
+  margin-top: var(--space-8);
+  color: var(--text-3);
+  font: var(--caption);
 }
 
 .firm-more {

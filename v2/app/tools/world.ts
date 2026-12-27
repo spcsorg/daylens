@@ -39,6 +39,8 @@ export interface WorldOptions {
   world?: string
   // An ISO time: the world is seeded as of it and the app launches with DAYLENS_TEST_NOW set to it.
   now?: string
+  // How many days the bakery has, today the last of them. Two unless given.
+  days?: number
   // Pinned for the seed and the app, so days and hours fall the same on every machine. null keeps this computer's own
   // time zone and language.
   zone?: string | null
@@ -93,7 +95,7 @@ export function makeWorld(o: WorldOptions = {}): World {
       ...window,
     }
     if (o.world !== 'empty') {
-      const seed = [path.join(V2, 'app', 'tools', 'seed.ts'), '--data-dir', data, '--world', o.world ?? 'pricing', '--repos', ...(o.now !== undefined ? ['--now', o.now] : [])]
+      const seed = [path.join(V2, 'app', 'tools', 'seed.ts'), '--data-dir', data, '--world', o.world ?? 'pricing', '--repos', ...(o.now !== undefined ? ['--now', o.now] : []), ...(o.days !== undefined ? ['--days', String(o.days)] : [])]
       execFileSync(process.execPath, seed, { env, stdio: ['ignore', 'ignore', 'inherit'] })
     }
     if (o.paused) {

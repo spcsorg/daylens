@@ -1,28 +1,20 @@
-import type { TimesheetDue } from '../shared/desktopSync.ts'
+import type { TimesheetUnsent } from '../shared/desktopSync.ts'
 
 const DAY = 86_400_000
 
-const onDay = (ms: number, timeZone: string) => new Intl.DateTimeFormat('en-CA', { timeZone }).format(ms)
+const from = (weekStart: string, days: number) => new Date(Date.parse(weekStart + 'T00:00:00Z') + days * DAY).toISOString().slice(0, 10)
+
+/** A week's days, Monday first. */
+export const daysOf = (weekStart: string): string[] => Array.from({ length: 7 }, (_, i) => from(weekStart, i))
 
 function weekOf(weekStart: string): string {
-  const from = Date.parse(weekStart + 'T00:00:00Z')
-  const day = (ms: number, month: boolean) => new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', day: 'numeric', month: month ? 'long' : undefined }).format(ms)
-  const sameMonth = new Date(from).getUTCMonth() === new Date(from + 6 * DAY).getUTCMonth()
-  return sameMonth ? `${day(from, false)}–${day(from + 6 * DAY, true)}` : `${day(from, true)} – ${day(from + 6 * DAY, true)}`
+  const day = (date: string, month: boolean) => new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', day: 'numeric', month: month ? 'long' : undefined }).format(new Date(date))
+  const last = from(weekStart, 6)
+  return weekStart.slice(0, 7) === last.slice(0, 7) ? `${day(weekStart, false)}–${day(last, true)}` : `${day(weekStart, true)} – ${day(last, true)}`
 }
 
-/** The notification for a week the person still owes, once as its deadline nears and once when it passes. */
-export function timesheetReminder(due: TimesheetDue | null, now: number, shown: string[], timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone) {
-  if (!due) return null
-  const late = now > due.dueMs
-  const key = `${due.weekStart}:${late ? 'late' : 'soon'}`
-  if (shown.includes(key) || shown.includes(`${due.weekStart}:late`)) return null
-  const time = new Intl.DateTimeFormat('en-US', { timeZone, hour: 'numeric', minute: '2-digit' }).format(due.dueMs)
-  const week = weekOf(due.weekStart)
-  if (late) {
-    const weekday = new Intl.DateTimeFormat('en-GB', { timeZone, weekday: 'long' }).format(due.dueMs)
-    return { key, title: 'Your timesheet is late', body: `Your week of ${week} was due ${weekday} at ${time}.` }
-  }
-  const day = onDay(due.dueMs, timeZone) === onDay(now, timeZone) ? 'today' : 'tomorrow'
-  return { key, title: `Your timesheet is due ${day} at ${time}`, body: `Your week of ${week} isn’t sent yet.` }
+/** The notification for a week that isn't sent, once, from the Monday after it. `today` is a local date. */
+export function timesheetReminder(unsent: TimesheetUnsent | null, today: string, shown: string[]) {
+  if (!unsent || today < from(unsent.weekStart, 7) || shown.some((key) => key.startsWith(unsent.weekStart))) return null
+  return { key: unsent.weekStart, title: 'Your timesheet isn’t sent yet', body: `Open your week of ${weekOf(unsent.weekStart)} to check and send it.` }
 }

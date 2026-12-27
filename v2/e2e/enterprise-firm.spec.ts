@@ -82,7 +82,8 @@ test('an approver approves a week, sends one back with a reason, and moves on wi
     await main(d).getByRole('button', { name: 'Approve', exact: true }).click()
     await expect(d.window.getByText('Approved Amara Quill’s week.')).toBeVisible()
     await main(d).getByRole('button', { name: /^Benno Hale/ }).click()
-    await expect(main(d).getByText('2h 30m more than Daylens recorded')).toBeVisible()
+    // They entered time of their own that stayed on their computer: nothing to question.
+    await expect(main(d).getByText(/than Daylens recorded/)).toHaveCount(0)
     await main(d).getByRole('button', { name: 'Send back', exact: true }).click()
     const dialog = d.window.getByRole('dialog', { name: 'Send back' })
     await expect(dialog.getByRole('button', { name: 'Send back' })).toBeDisabled()
