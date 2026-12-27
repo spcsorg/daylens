@@ -181,7 +181,7 @@ it("shows the firm's working days and any day with time, one quiet button for th
       name: "Alice Uwase", orgName: "Kivu Advisory", role: "employee", timeZone: "Africa/Kigali", weekStart: "2026-12-21",
       due: Date.parse("2026-12-25T15:00:00Z"), late: false, id: null, version: 0, status: "draft", reviewNote: null, projects: [],
       workingDays: [1, 2, 3, 4, 6],
-      tracked: ["21", "22", "23", "24", "25", "26", "27"].map((d) => ({ date: `2026-12-${d}`, seconds: d === "21" ? 3600 : 0, unassignedSeconds: 0 })),
+      tracked: ["21", "22", "23", "24", "25", "26", "27"].map((d) => ({ date: `2026-12-${d}`, seconds: d === "21" ? 3600 : 0, unassignedSeconds: 0, projects: [] })),
       lines: [],
     },
   });
@@ -204,7 +204,7 @@ describe("My week with nothing in it", () => {
     week: {
       name: "Alice Uwase", orgName: "Kivu Advisory", role: "owner", timeZone: "Africa/Kigali", weekStart: "2026-12-21",
       due: Date.parse("2026-12-25T15:00:00Z"), late: false, id: null, version: 0, status: "draft", reviewNote: null, projects: [], workingDays: [1, 2, 3, 4, 5],
-      tracked: ["21", "22", "23", "24", "25", "26", "27"].map((d) => ({ date: `2026-12-${d}`, seconds: 0, unassignedSeconds: 0 })), lines: [], ...changes,
+      tracked: ["21", "22", "23", "24", "25", "26", "27"].map((d) => ({ date: `2026-12-${d}`, seconds: 0, unassignedSeconds: 0, projects: [] })), lines: [], ...changes,
     },
   });
 
@@ -213,6 +213,15 @@ describe("My week with nothing in it", () => {
     expect(html.match(/haven’t recorded any work/g)).toHaveLength(1);
     for (const words of ["Nothing yet", "0.00 h", "Submit week", "Save draft", "Add another day", "Due "]) expect(html).not.toContain(words);
     expect(html).toContain("No projects are assigned to you this week.");
+  });
+
+  it("says what was recorded for a project but isn't entered, until it is", () => {
+    const small = { ...project, id: "p2", name: "Tax return", clientName: "Hollin Works" };
+    const tracked = [{ date: "2026-12-21", seconds: 4530, unassignedSeconds: 0, projects: [{ projectId: "p1", seconds: 4140 }, { projectId: "p2", seconds: 360 }, { projectId: "gone", seconds: 900 }] }];
+    expect(week({ projects: [project, small], tracked, lines: [line] })).toContain("Not entered: 0.10 h for Hollin Works · Tax return<");
+    expect(week({ projects: [project, small], tracked, lines: [line, { ...line, projectId: "p2", hours: 0.25 }] })).not.toContain("Not entered");
+    expect(week({ projects: [project, small], tracked, lines: [line], status: "submitted" })).not.toContain("Not entered");
+    expect(week({ projects: [project, small], tracked: [{ ...tracked[0], projects: [{ projectId: "p2", seconds: 59 }] }], lines: [line] })).not.toContain("Not entered");
   });
 
   it("offers Add entry on the days a project covers, and Submit week only once there is an entry", () => {

@@ -164,6 +164,20 @@ it("rounds assigned time once per day and breaks equal remainders by project ID"
   expect(draft.tracked.slice(0, 2).map((d) => d.unassignedSeconds)).toEqual([600, 600]);
 });
 
+it("names recorded work that rounding left out of the day, before and after the draft is saved", async () => {
+  const me = employee();
+  const weekStart = "2031-05-05";
+  const [a, b] = (await getMyWeek(me, weekStart, env.db)).projects.filter((p) => p.dates.length === 7).map((p) => p.id);
+  await env.pool.query(`insert into daily_rollups (org_id, member_id, date, project_id, seconds, billable_seconds, core_seconds, idle_seconds)
+    values ($1,$2,$3,$4,4140,0,0,0), ($1,$2,$3,$5,360,0,0,0)`, [project().orgId, me.memberId, weekStart, a, b]);
+  const draft = await getMyWeek(me, weekStart, env.db);
+  expect(draft.lines).toMatchObject([{ projectId: a, date: weekStart, hours: 1.25 }]);
+  const recorded = [{ projectId: a, seconds: 4140 }, { projectId: b, seconds: 360 }];
+  expect(draft.tracked[0]!.projects).toEqual(recorded);
+  const saved = await saveMyWeek(me, { weekStart, version: 0, submit: false, lines: draft.lines }, env.db);
+  expect(saved.tracked[0]!.projects).toEqual(recorded);
+});
+
 it("never says a week is late, however long after", async () => {
   const me = employee();
   const now = vi.spyOn(Date, "now").mockReturnValue(Date.parse("2031-05-01T16:00:00Z"));
