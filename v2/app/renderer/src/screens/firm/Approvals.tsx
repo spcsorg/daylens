@@ -1,0 +1,209 @@
+// The weeks people sent, and what they sent, to approve or send back.
+import { useState } from 'react'
+import type { QueueRow, Review } from '../../../../shared/firm.ts'
+import { change, prepare, useFirm } from '../../lib/firm.ts'
+import { addDays, dayMonth, rangeTitle, shortDay } from '../../lib/format.ts'
+import { Button } from '../../ui/controls.tsx'
+import { Dialog, useToast } from '../../ui/overlays.tsx'
+import { SlidingList } from '../../ui/records.tsx'
+import { EmptyState } from '../../ui/status.tsx'
+import { firmTime, FirmRow, NotYet, STATUS, thisWeek, time, WeekControls, weekQuery, type FirmNav } from './parts.tsx'
+import './firm.css'
+
+const ORDER = ['submitted', 'rejected', 'draft', 'missing', 'approved'] as const
+
+/** `admin`: an owner or admin, who can also reopen an approved week. */
+export function Approvals({ nav, setNav, admin, timeZone }: { nav: FirmNav; setNav: (n: FirmNav) => void; admin: boolean; timeZone: string }) {
+  const { data, error, refetch } = useFirm('approvals', weekQuery(nav.week))
+  const monday = nav.week ?? thisWeek()
+  const rows = data ? ORDER.flatMap((s) => data.people.filter((p) => p.status === s)) : []
+  const selected = rows.find((r) => r.memberId === nav.open) ?? rows[0]
+  const waiting = rows.filter((r) => r.status === 'submitted').length
+  const elsewhere = data?.waitingElsewhere[0]
+  return (
+    <>
+      <WeekControls read="approvals" week={nav.week} onWeek={(week) => setNav({ ...nav, week })} />
+      <div className="header">
+        <h1 className="title grow">{rangeTitle(monday, addDays(monday, 6))}</h1>
+        {data && <p className="apps-total">{waiting ? `${waiting} to review` : 'Nothing to review'}</p>}
+      </div>
+      <div className="apps">
+        {!data && <NotYet error={error} what="the timesheets" refetch={refetch} />}
+        {elsewhere && (
+          <button type="button" className="firm-elsewhere" onPointerEnter={() => prepare('approvals', { date: elsewhere.weekStart })} onClick={() => setNav({ week: elsewhere.weekStart, open: null })}>
+            {elsewhere.count} more to review in the week of {dayMonth(elsewhere.weekStart)}
+          </button>
+        )}
+        {data && !rows.length && <EmptyState>No one has sent you a timesheet for this week.</EmptyState>}
+        {data && selected && (
+          <div className="apps-layout">
+            <SlidingList of={data} selected={selected.memberId}>
+              {rows.map((r) => (
+                <FirmRow
+                  key={r.memberId}
+                  name={r.name}
+                  seconds={r.sheet ? r.hours * 3600 : null}
+                  note={[STATUS[r.status], r.late && 'Late'].filter(Boolean).join(' · ')}
+                  waiting={r.status === 'submitted'}
+                  selected={r === selected}
+                  onNear={() => r.sheet && prepare('approval', { id: r.sheet.id })}
+                  onClick={() => setNav({ ...nav, open: r.memberId })}
+                />
+              ))}
+            </SlidingList>
+            <Sheet key={selected.sheet?.id ?? selected.memberId} row={selected} admin={admin} timeZone={timeZone} />
+          </div>
+        )}
+      </div>
+    </>
+  )
+}
+
+/** What is worth a second look before approving. */
+function flags(r: QueueRow): string[] {
+  const gap = r.hours * 3600 - r.trackedSeconds
+  return [
+    Math.abs(gap) >= 2 * 3600 && `${time(Math.abs(gap))} ${gap > 0 ? 'more' : 'less'} than Daylens recorded`,
+    r.unattributedSeconds >= 1.5 * 3600 && `${time(r.unattributedSeconds)} recorded without a project`,
+  ].filter((x) => x !== false)
+}
+
+function Sheet({ row, admin, timeZone }: { row: QueueRow; admin: boolean; timeZone: string }) {
+  const { data, error, refetch } = useFirm(row.sheet ? 'approval' : null, row.sheet ? { id: row.sheet.id } : undefined)
+  const [busy, setBusy] = useState(false)
+  const [asking, setAsking] = useState<'send-back' | 'reopen' | null>(null)
+  const toast = useToast()
+  const first = row.name.split(' ')[0]!
+  const approve = async () => {
+    if (!data) return
+    setBusy(true)
+    const failed = await change({ change: 'approve', body: { sheets: [{ id: data.id, version: data.version }] } })
+    setBusy(false)
+    toast(failed ? { text: failed, error: true } : { text: `Approved ${row.name}’s week.` })
+  }
+  const status = data?.status ?? row.status
+  return (
+    <div className="app-detail" aria-label={row.name}>
+      <div className="app-head">
+        <div className="grow">
+          <h2 className="app-name">{row.name}</h2>
+          <p className="app-time">{row.sheet ? `${time(row.hours * 3600)} entered · ${time(row.trackedSeconds)} recorded · ${time(row.billableHours * 3600)} billable` : `${time(row.trackedSeconds)} recorded`}</p>
+        </div>
+        {status === 'submitted' && (
+          <>
+            <Button disabled={busy || !data} onClick={() => setAsking('send-back')}>
+              Send back
+            </Button>
+            <Button kind="primary" loading={busy} disabled={!data} onClick={() => void approve()}>
+              Approve
+            </Button>
+          </>
+        )}
+        {status === 'approved' && admin && (
+          <Button disabled={!data} onClick={() => setAsking('reopen')}>
+            Reopen
+          </Button>
+        )}
+      </div>
+      {status === 'submitted' && flags(row).map((f) => <p key={f} className="firm-flag">{f}</p>)}
+      {data?.note && (
+        <div className="firm-note">
+          <b>{status === 'rejected' ? 'Sent back' : 'Reopened'}</b>
+          <p>{data.note}</p>
+        </div>
+      )}
+      {!row.sheet && <p className="muted">{first} hasn’t started this week’s timesheet.</p>}
+      {row.sheet && !data && <NotYet error={error} what="this timesheet" refetch={refetch} />}
+      {data && (data.rows.length ? <Hours review={data} /> : <p className="muted">Nothing on it yet.</p>)}
+      {data?.approved && <p className="muted">Approved{data.approved.by ? ` by ${data.approved.by}` : ''} on {firmTime(data.approved.at, timeZone, true)}.</p>}
+      {data && asking && <Reason asking={asking} first={first} review={data} onClose={() => setAsking(null)} />}
+    </div>
+  )
+}
+
+function Hours({ review }: { review: Review }) {
+  const cell = (hours: number) => (hours ? time(hours * 3600) : '')
+  const sum = (xs: number[]) => xs.reduce((a, x) => a + x, 0)
+  return (
+    <table className="firm-table">
+      <thead>
+        <tr>
+          <th />
+          {review.days.map((d) => (
+            <th key={d}>{shortDay(d)}</th>
+          ))}
+          <th>Total</th>
+        </tr>
+      </thead>
+      <tbody>
+        {review.rows.map((r) => (
+          <tr key={r.projectId}>
+            <th scope="row">
+              {r.project.clientName} · {r.project.name}
+              {r.descriptions.length > 0 && <small>{r.descriptions.join(' · ')}</small>}
+            </th>
+            {r.hours.map((h, i) => (
+              <td key={i}>{cell(h)}</td>
+            ))}
+            <td>{cell(r.total)}</td>
+          </tr>
+        ))}
+      </tbody>
+      <tfoot>
+        <tr>
+          <th scope="row">Total</th>
+          {review.claimed.map((h, i) => (
+            <td key={i}>{cell(h)}</td>
+          ))}
+          <td>{cell(sum(review.claimed))}</td>
+        </tr>
+        <tr className="firm-recorded">
+          <th scope="row">Recorded</th>
+          {review.tracked.map((h, i) => (
+            <td key={i}>{cell(h)}</td>
+          ))}
+          <td>{cell(sum(review.tracked))}</td>
+        </tr>
+      </tfoot>
+    </table>
+  )
+}
+
+/** Sending back and reopening each need a reason, which the person reads on their timesheet. */
+function Reason({ asking, first, review, onClose }: { asking: 'send-back' | 'reopen'; first: string; review: Review; onClose: () => void }) {
+  const [text, setText] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [failed, setFailed] = useState<string | null>(null)
+  const toast = useToast()
+  const back = asking === 'send-back'
+  const sheet = { id: review.id, version: review.version }
+  const save = async () => {
+    setBusy(true)
+    const problem = await change(back ? { change: 'send-back', body: { sheet, comment: text } } : { change: 'reopen', body: { sheet, reason: text } })
+    setBusy(false)
+    if (problem) return setFailed(problem)
+    onClose()
+    toast({ text: back ? `Sent back to ${first}.` : 'Reopened.' })
+  }
+  return (
+    <Dialog onClose={onClose} label={back ? 'Send back' : 'Reopen'}>
+      <h2>{back ? `Send ${first}’s week back` : `Reopen ${first}’s week`}</h2>
+      <form
+        className="firm-reason"
+        onSubmit={(e) => {
+          e.preventDefault()
+          if (text.trim() && !busy) void save()
+        }}
+      >
+        <textarea className="field" rows={3} autoFocus aria-label={back ? 'What should change' : 'Why'} placeholder={back ? 'What should change?' : 'Why does it need reopening?'} value={text} onChange={(e) => setText(e.target.value)} />
+        {failed && <p role="alert">{failed}</p>}
+        <div className="dialog-actions">
+          <Button kind="primary" type="submit" loading={busy} disabled={!text.trim()}>
+            {back ? 'Send back' : 'Reopen'}
+          </Button>
+          <Button onClick={onClose}>Cancel</Button>
+        </div>
+      </form>
+    </Dialog>
+  )
+}

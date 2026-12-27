@@ -1,6 +1,6 @@
 import { chatOn } from "./chat";
 import {
-  approveTimesheets, getCatalog, getDirectory, getMe, getPeople, getPerson, getReviewer, getTimesheetReview, getTimesheets,
+  approveTimesheets, getCatalog, getDirectory, getFirmAi, getMe, getPeople, getPerson, getReviewer, getTimesheetReview, getTimesheets,
   getWaitingForReviewer, rejectTimesheet, reopenTimesheet, ValidationError,
 } from "./data";
 import { AccessError, type Session } from "./data/access";
@@ -9,6 +9,7 @@ import { getMyRole, getMyWeek, saveMyWeek, type WeekInput } from "./data/my-week
 import type { Me } from "./data/queries";
 import { getReportPage } from "./data/reports";
 import type { Seen } from "./data/review";
+import type { FirmAi } from "./domain/model";
 import { localDate, mondayOf } from "./domain/time";
 import { pages } from "./pages";
 import { period } from "./period";
@@ -32,6 +33,8 @@ export type Firm = {
   waiting: number | null;
   /** Whether Chat can answer this person through Daylens at all, whatever is left of this month's cap. */
   chat: boolean;
+  /** The AI the firm picked for Chat, which each person signs in to on their own computer. Nothing of it passes through here. */
+  ai: FirmAi | null;
   /** An owner's or admin's rights, and the teams, clients and projects their filters offer. */
   me: Me | null;
   timeZone: string | null;
@@ -41,7 +44,7 @@ export type Firm = {
 async function openTo(session: Session): Promise<Firm> {
   const role = await getMyRole(session);
   if (!role) throw new AccessError("You’re not a member of this organisation");
-  const own: Firm = { pages: ["my-week"], waiting: 0, chat: false, me: null, timeZone: null };
+  const own: Firm = { pages: ["my-week"], waiting: 0, chat: false, ai: null, me: null, timeZone: null };
   if (role === "employee") return own;
   if (role === "approver") {
     const reviewer = await getReviewer(session);
@@ -60,7 +63,7 @@ async function openTo(session: Session): Promise<Firm> {
 }
 
 export async function getFirm(session: Session): Promise<Firm> {
-  const firm = { ...(await openTo(session)), chat: await chatOn(session) };
+  const firm = { ...(await openTo(session)), chat: await chatOn(session), ai: await getFirmAi(session) };
   if (firm.me || !firm.pages.includes("approvals")) return firm;
   const waiting = await getWaitingForReviewer(session).catch(() => {
     serverFailure("NextRoute");

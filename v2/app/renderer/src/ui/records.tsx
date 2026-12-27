@@ -1,5 +1,5 @@
 // The rows that show the record: a week block, an app, a search result, a window or page.
-import { useState, type ComponentProps, type ReactNode } from 'react'
+import { useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react'
 import { siteName } from '../../../shared/sites.ts'
 import type { Place } from '../../../shared/apps.ts'
 import type { DeleteWhat, Source } from '../../../shared/types.ts'
@@ -44,6 +44,26 @@ export function OtherIcon({ size = 20 }: { size?: number }) {
 export function PlaceIcon({ place, size }: { place: Pick<Place, 'name' | 'app_id' | 'site'>; size?: number }) {
   if (place.app_id) return <AppIcon id={place.app_id} name={place.name} size={size} />
   return place.site ? <SiteIcon site={place.site} size={size} /> : <OtherIcon size={size} />
+}
+
+/** Rows to pick from, whose highlight slides from row to row instead of jumping. `of` is what they list. */
+export function SlidingList({ of, selected, children }: { of: unknown; selected: string | null; children: ReactNode }) {
+  const list = useRef<HTMLDivElement>(null)
+  const shown = useRef<{ selected: string | null; of: unknown } | null>(null)
+  const [mark, setMark] = useState<{ y: number; h: number; slides: boolean } | null>(null)
+  useLayoutEffect(() => {
+    // Only a new pick on the same list slides; a refresh or another day places the mark directly.
+    const slides = shown.current !== null && shown.current.of === of && shown.current.selected !== selected
+    shown.current = { selected, of }
+    const on = list.current?.querySelector<HTMLElement>('[aria-current="true"]')
+    setMark(on ? { y: on.offsetTop, h: on.offsetHeight, slides } : null)
+  }, [selected, of])
+  return (
+    <div className="apps-list" ref={list}>
+      {mark && <span className={`apps-list-mark${mark.slides ? ' slides' : ''}`} style={{ transform: `translateY(${mark.y}px)`, height: mark.h }} />}
+      {children}
+    </div>
+  )
 }
 
 /** A site or an app and its time, over a bar of its `share` (0 to 1) of the whole. */

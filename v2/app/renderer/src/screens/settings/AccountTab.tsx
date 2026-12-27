@@ -25,7 +25,7 @@ export function AccountTab({ work }: { work: NonNullable<ShellState['workAccount
   return (
     <>
       <Section>
-        <Row label={member.name} detail={member.email}>
+        <Row label={member.name} detail={member.email || undefined}>
           <Button loading={busy} onClick={signOut}>Sign out</Button>
         </Row>
         <Row label="Firm" value={member.orgName} />
