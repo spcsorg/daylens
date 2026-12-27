@@ -13,7 +13,7 @@ export function Shell({ me, visit, children }: { me: Me & { waitingTimesheets: n
     <div className="window">
       <Sidebar org={me.org.shortName} admin={me.member} waiting={me.waitingTimesheets} pages={pages(me)} signOut={<Exit className="menu-item" />} />
       <main className="main">
-        {visit && <VisitBar firm={me.org.name} canChange={visit.canChange} until={clock(visit.endsAt, me.org.timeZone)} />}
+        {visit && <VisitBar id={visit.id} firm={me.org.name} canChange={visit.canChange} until={clock(visit.endsAt, me.org.timeZone)} msLeft={visit.msLeft} />}
         {children}
       </main>
     </div>

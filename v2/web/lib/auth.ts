@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { auth, clerkClient } from "@clerk/nextjs/server";
 import { and, asc, eq, gt } from "drizzle-orm";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { appDb } from "./db/client";
 import { members, orgs, sessions } from "./db/schema";
@@ -67,9 +67,15 @@ export async function currentSession(): Promise<Session | null> {
   } catch {
     return null;
   }
+  // The browser says which visit its page shows (instrumentation-client.ts), except when it loads a whole page. A tab left open on one
+  // firm must not read or change the one opened since, in another tab.
+  const sent = await headers();
+  const shown = sent.get("x-daylens-visit") ?? (sent.has("next-action") ? "none" : null);
+  if (shown !== null && shown !== (visit?.id ?? "none")) redirect("/firms");
   // Not straight back to their own firm: they'd think they were still in the other one.
-  if (visit && visit.endsAt <= Date.now()) redirect("/firms");
-  if (visit) return { memberId: visit.memberId, visit: { canChange: visit.canChange, endsAt: visit.endsAt } };
+  const msLeft = visit ? visit.endsAt - Date.now() : 0;
+  if (visit && msLeft <= 0) redirect("/firms");
+  if (visit) return { memberId: visit.memberId, visit: { id: visit.id, canChange: visit.canChange, endsAt: visit.endsAt, msLeft } };
   return memberId ? { memberId } : null;
 }
 

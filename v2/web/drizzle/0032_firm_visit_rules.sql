@@ -27,6 +27,22 @@ REVOKE ALL ON FUNCTION app_enter(text) FROM PUBLIC;
 --> statement-breakpoint
 GRANT EXECUTE ON FUNCTION app_enter(text) TO daylens_app;
 --> statement-breakpoint
+-- Writes down the firm's visits whose hour ran out without anyone coming back, at the time each ended. Reading the audit log calls it.
+CREATE FUNCTION app_end_visits() RETURNS void
+LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+  WITH ended AS (
+    UPDATE visits v SET ended_at = v.ends_at FROM members m
+    WHERE v.org_id = app_org_id() AND m.org_id = v.org_id AND m.support AND v.ended_at IS NULL AND v.ends_at <= clock_timestamp()
+    RETURNING v.org_id, m.id AS member_id, v.ends_at
+  )
+  INSERT INTO audit_log (org_id, actor_id, action, target, detail, at)
+  SELECT org_id, member_id, 'support.left', 'org:' || org_id, 'The hour was up', ends_at FROM ended;
+$$;
+--> statement-breakpoint
+REVOKE ALL ON FUNCTION app_end_visits() FROM PUBLIC;
+--> statement-breakpoint
+GRANT EXECUTE ON FUNCTION app_end_visits() TO daylens_app;
+--> statement-breakpoint
 -- So every admin who reads the audit log sees who it was.
 CREATE POLICY support_in_own_firm ON members FOR SELECT TO daylens_app USING (support AND org_id = app_org_id());
 --> statement-breakpoint

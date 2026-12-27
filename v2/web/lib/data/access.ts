@@ -1,7 +1,7 @@
 import type { Member, Org, Tables } from "../domain/model";
 
 /** The member a signed-in session belongs to, and the visit it is when that's Daylens support in someone's firm. */
-export type Session = { memberId: string; visit?: { canChange: boolean; endsAt: number } };
+export type Session = { memberId: string; visit?: { id: string; canChange: boolean; endsAt: number; msLeft: number } };
 
 export class AccessError extends Error {}
 

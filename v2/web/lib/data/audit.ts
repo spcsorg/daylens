@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, inArray, lt } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, lt, sql } from "drizzle-orm";
 import { appDb, asAdmin, type Db } from "../db/client";
 import * as s from "../db/schema";
 import { loadOrg } from "../db/store";
@@ -178,8 +178,10 @@ function scopeOf(t: Tables, access: Access) {
 export function getAudit(session: Session, args: AuditArgs, shown = AUDIT_SHOWN, db: Db = appDb()) {
   return asAdmin(db, session.memberId, async (tx) => {
     const t = await loadOrg(tx, session.memberId);
-    const { org } = requireAdmin(t, session);
+    const { org, member } = requireAdmin(t, session);
     const tz = org.policy.timeZone;
+    // A visit whose hour ran out after the browser was closed is written down here, at the time it ended.
+    if (!t.support?.includes(member)) await tx.execute(sql`select app_end_visits()`);
     const records = (await tx
       .select({ id: s.auditLog.id, actorId: s.auditLog.actorId, action: s.auditLog.action, target: s.auditLog.target, detail: s.auditLog.detail, at: s.auditLog.at })
       .from(s.auditLog)

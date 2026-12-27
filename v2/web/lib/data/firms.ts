@@ -15,10 +15,11 @@ import { provision } from "./invite";
 const VISIT_MS = 60 * 60_000;
 /** One sign-in opens every firm, so a browser left open isn't enough: the code has to be this recent. */
 const FRESH_MS = 10 * 60_000;
+export const VISIT_OVER = "This visit is over. Open the firm again.";
 const SIGN_IN_AGAIN = "Sign out and in again to open a firm. Your last sign-in was more than 10 minutes ago.";
 
 export type Operator = { id: string } & Pick<SignedIn, "sessionId" | "signedInAt">;
-export type Visit = { orgId: string; memberId: string; canChange: boolean; endsAt: number };
+export type Visit = { id: string; orgId: string; memberId: string; canChange: boolean; endsAt: number };
 
 const same = (user: SignedIn) => and(eq(s.operators.clerkSubject, user.subject), eq(sql`lower(btrim(${s.operators.email}))`, user.email));
 
@@ -29,7 +30,7 @@ export async function findOperator(db: Db, user: SignedIn): Promise<Operator | n
 
 /** The visit this sign-in has open, even when its hour is over, until they're back on the page over every firm. */
 export async function findVisit(db: Db, user: SignedIn): Promise<Visit | null> {
-  const [row] = await db.select({ orgId: s.visits.orgId, memberId: s.members.id, canChange: s.visits.canChange, endsAt: s.visits.endsAt })
+  const [row] = await db.select({ id: s.visits.id, orgId: s.visits.orgId, memberId: s.members.id, canChange: s.visits.canChange, endsAt: s.visits.endsAt })
     .from(s.visits)
     .innerJoin(s.operators, eq(s.operators.id, s.visits.operatorId))
     .innerJoin(s.members, and(eq(s.members.orgId, s.visits.orgId), eq(s.members.support, true)))
@@ -75,23 +76,24 @@ export function openFirm(db: Db, operator: Operator, input: { orgId: string; rea
   });
 }
 
-/** Lets the open visit change things until it ends. */
-export function allowChanges(db: Db, operator: Operator, now = Date.now()) {
+/** Lets this visit change things until it ends. The page says which visit it shows, so an old tab can't turn changes on in another firm. */
+export function allowChanges(db: Db, operator: Operator, visitId: string, now = Date.now()) {
   return db.transaction(async (tx) => {
     const { rowCount } = await tx.execute(sql`
       with on_now as (
         update visits v set can_change = true from members m
-        where m.org_id = v.org_id and m.support and v.operator_id = ${operator.id} and v.session_id = ${operator.sessionId}
+        where m.org_id = v.org_id and m.support and v.id = ${visitId} and v.operator_id = ${operator.id} and v.session_id = ${operator.sessionId}
           and v.ended_at is null and v.ends_at > ${at(now)} and not v.can_change
         returning v.org_id, m.id as member_id
       )
       insert into audit_log (org_id, actor_id, action, target, at) select org_id, member_id, 'support.changes_on', 'org:' || org_id, ${at(now)} from on_now`);
-    if (!rowCount) throw new ValidationError({ form: "This visit is over. Open the firm again." });
+    if (!rowCount) throw new ValidationError({ form: VISIT_OVER });
   });
 }
 
-export function leaveFirm(db: Db, operator: Operator, now = Date.now()) {
-  return db.transaction((tx) => endVisits(tx, sql`v.operator_id = ${operator.id}`, now));
+/** Ends this visit and no other. */
+export function leaveFirm(db: Db, operator: Operator, visitId: string, now = Date.now()) {
+  return db.transaction((tx) => endVisits(tx, sql`v.id = ${visitId} and v.operator_id = ${operator.id}`, now));
 }
 
 /** Writes down any of the operator's visits whose hour ran out while they were away. */

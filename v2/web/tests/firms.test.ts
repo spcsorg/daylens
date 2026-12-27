@@ -13,8 +13,8 @@ import { sealKey } from "@/lib/odoo-key";
 import { pages } from "@/lib/pages";
 import { seededDatabase } from "./db";
 
-const jar = vi.hoisted(() => ({ token: "" }));
-vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => ({ value: jar.token }) }) }));
+const jar = vi.hoisted(() => ({ token: "", sent: {} as Record<string, string> }));
+vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => ({ value: jar.token }) }), headers: async () => new Headers(jar.sent) }));
 vi.mock("next/navigation", () => ({ redirect: (to: string) => { throw new Error(`to ${to}`); } }));
 vi.mock("@/lib/db/client", async (original) => ({ ...(await original<typeof import("@/lib/db/client")>()), appDb: vi.fn() }));
 
@@ -30,6 +30,7 @@ const person = (name: string) => env.tables.members.find((m) => m.name === name)
 const owner = () => ({ memberId: person("Paul Mwangi").id });
 const support = async (id = org().id) => ({ memberId: (await q<{ id: string }>("select id from members where org_id = $1 and support", [id]))[0]!.id });
 const enter = (reason = "Check why Odoo stopped", orgId = org().id) => openFirm(env.db, operator, { orgId, reason });
+const visitId = async () => (await q<{ id: string }>("select id from visits where ended_at is null"))[0]!.id;
 const connectOdoo = (login: string, problem: string | null = null) => q(
   "insert into odoo_connections (org_id, url, database, login, api_key, leave_sync, leave_problem) values ($1, $2, 'sample', $3, $4, true, $5)",
   [org().id, "https://odoo.example", login, sealKey("sample-key", org().id, "https://odoo.example"), problem]);
@@ -60,6 +61,7 @@ beforeEach(async () => {
   vi.mocked(appDb).mockReturnValue(env.db);
   await q("delete from operators");
   await q("delete from audit_log");
+  jar.sent = {};
   // Tonny's place is taken by someone in a firm of their own, as he is.
   const token = await signIn("Grace Mukamana");
   const [row] = await q<{ id: string }>("insert into operators (clerk_subject, email) values ($1, $2) returning id", [`dev:${person("Grace Mukamana").id}`, person("Grace Mukamana").email.toLowerCase()]);
@@ -85,7 +87,7 @@ describe("opening a firm", () => {
 
   it("holds only for the sign-in that opened it, and gives everyone else their own firm", async () => {
     await enter();
-    expect(await currentSession()).toEqual({ ...(await support()), visit: { canChange: false, endsAt: expect.any(Number) } });
+    expect(await currentSession()).toEqual({ ...(await support()), visit: { id: await visitId(), canChange: false, endsAt: expect.any(Number), msLeft: expect.any(Number) } });
     await signIn("Grace Mukamana");
     expect(await currentSession()).toEqual({ memberId: person("Grace Mukamana").id });
     await signIn("Paul Mwangi");
@@ -139,7 +141,7 @@ describe("while in a firm", () => {
     })).rejects.toThrow();
     expect((await log()).map((r) => r.action)).toEqual(["support.opened"]);
 
-    await allowChanges(env.db, operator);
+    await allowChanges(env.db, operator, await visitId());
     await createClient(me, client, env.db);
     await logExport(me, "People, csv", env.db);
     expect((await log()).map((r) => [r.name, r.action])).toEqual(["support.opened", "support.changes_on", "client.created", "table.exported"].map((a) => ["Daylens support", a]));
@@ -149,7 +151,7 @@ describe("while in a firm", () => {
 
   it("can't connect Claude, which would outlast the visit", async () => {
     await enter();
-    await allowChanges(env.db, operator);
+    await allowChanges(env.db, operator, await visitId());
     const me = await support();
     await expect(getClaude(me, env.db)).rejects.toThrow("can’t connect Claude");
     await expect(allowClaude(me, { redirectUri: "https://claude.ai/api/mcp/auth_callback", challenge: "x" }, env.db)).rejects.toThrow("can’t connect Claude");
@@ -167,22 +169,61 @@ describe("while in a firm", () => {
 
   it("ends on Leave or after the hour, and the log says which", async () => {
     await enter();
-    const me = await support();
-    await leaveFirm(env.db, operator);
+    const [me, first] = [await support(), await visitId()];
+    await leaveFirm(env.db, operator, first);
     await expect(getMe(me, env.db)).rejects.toThrow(AccessError);
-    await expect(allowChanges(env.db, operator)).rejects.toThrow("This visit is over");
+    await expect(allowChanges(env.db, operator, first)).rejects.toThrow("This visit is over");
     expect(await currentSession()).toEqual({ memberId: person("Grace Mukamana").id });
 
     const start = Date.now() - 2 * HOUR;
     await openFirm(env.db, { ...operator, signedInAt: start }, { orgId: org().id, reason: "Earlier" }, start);
     await expect(getMe(me, env.db)).rejects.toThrow(AccessError);
-    await expect(allowChanges(env.db, operator)).rejects.toThrow("This visit is over");
+    await expect(allowChanges(env.db, operator, await visitId())).rejects.toThrow("This visit is over");
     await expect(currentSession()).rejects.toThrow("to /firms");
     await closeOverdue(env.db, operator);
     expect(await currentSession()).toEqual({ memberId: person("Grace Mukamana").id });
     const left = (await log()).filter((r) => r.action === "support.left");
     expect(left.map((r) => r.detail)).toEqual(["The hour was up", null]);
     expect(left[0]!.at.getTime()).toBe(start + HOUR);
+  });
+
+  it("refuses a tab that still shows another firm, or the operator's own", async () => {
+    await enter();
+    const [first, me] = [await visitId(), await support()];
+    jar.sent = { "x-daylens-visit": first, "next-action": "a" };
+    expect(await currentSession()).toMatchObject(me);
+    await enter("Second", other.org);
+    const second = await visitId();
+    await expect(allowChanges(env.db, operator, first)).rejects.toThrow("This visit is over");
+    await leaveFirm(env.db, operator, first);
+    expect(await q("select id, can_change from visits where ended_at is null")).toEqual([{ id: second, can_change: false }]);
+    for (const sent of [{ "x-daylens-visit": first }, { "x-daylens-visit": "none" }, { "next-action": "a" }] as Record<string, string>[]) {
+      jar.sent = sent;
+      await expect(currentSession()).rejects.toThrow("to /firms");
+    }
+    for (const sent of [{ "x-daylens-visit": second, "next-action": "a" }, {}] as Record<string, string>[]) {
+      jar.sent = sent;
+      expect(await currentSession()).toMatchObject(await support(other.org));
+    }
+    await leaveFirm(env.db, operator, second);
+    jar.sent = { "x-daylens-visit": second };
+    await expect(currentSession()).rejects.toThrow("to /firms");
+    jar.sent = { "x-daylens-visit": "none", "next-action": "a" };
+    expect(await currentSession()).toEqual({ memberId: person("Grace Mukamana").id });
+  });
+
+  it("shows the firm when the hour ran out, even if nobody from Daylens comes back", async () => {
+    const start = Date.now() - 2 * HOUR;
+    const read = async (who: { memberId: string }) => (await getAudit(who, { from: "2026-01-01", to: "2099-01-01" }, 500, env.db)).rows.map((r) => [r.what, r.detail, r.at]);
+    await openFirm(env.db, { ...operator, signedInAt: start }, { orgId: org().id, reason: "Earlier" }, start);
+    await getAudit({ memberId: other.owner }, { from: "2026-01-01", to: "2099-01-01" }, 500, env.db);
+    expect((await log()).map((r) => r.action)).toEqual(["support.opened"]);
+    const [once, again] = [await read(owner()), await read(owner())];
+    expect(once).toEqual([["Left the firm", "The hour was up", start + HOUR], ["Opened the firm", expect.any(String), start]]);
+    expect(again).toEqual(once);
+    await enter("Now");
+    expect((await read(owner())).filter(([what]) => what === "Left the firm")).toHaveLength(1);
+    expect((await read(await support()))[0]![0]).toBe("Opened the firm");
   });
 
   it("is never the owner a firm has to keep, and an owner can't change or remove it", async () => {
