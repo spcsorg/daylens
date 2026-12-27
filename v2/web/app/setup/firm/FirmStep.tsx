@@ -20,7 +20,7 @@ const NONE: Edits = { set: {}, renamed: {}, removed: [], added: [] };
 export function FirmStep({ data }: { data: Setup }) {
   const router = useRouter();
   const [edits, setEdits] = useKept<Edits>("firm", NONE);
-  const [shortOpen, setShortOpen] = useState(false);
+  const [shortOpen, setShortOpen] = useState(() => !(edits.set.shortName ?? data.firm).trim());
   const [failed, setFailed] = useState("");
   const [busy, start] = useTransition();
   const f = { ...fields(data), ...edits.set };
@@ -83,9 +83,9 @@ export function FirmStep({ data }: { data: Setup }) {
             <div className="setup-row">
               <Icon name="grid" size={20} />
               <input aria-label="Firm name" value={f.name} maxLength={120} autoComplete="off" onChange={(e) => set({ name: e.target.value })} />
-              <button type="button" aria-label="Short name" aria-expanded={shortOpen || !f.shortName.trim()} onClick={() => setShortOpen(!shortOpen)}><Icon name={shortOpen ? "minus" : "chevron-down"} /></button>
+              <button type="button" aria-label="Short name" aria-expanded={shortOpen} disabled={!f.shortName.trim()} onClick={() => setShortOpen(!shortOpen)}><Icon name={shortOpen ? "minus" : "chevron-down"} /></button>
             </div>
-            {(shortOpen || !f.shortName.trim()) && <label className="setup-row">Short name<input value={f.shortName} maxLength={40} autoComplete="off" onChange={(e) => set({ shortName: e.target.value })} /></label>}
+            {shortOpen && <label className="setup-row">Short name<input value={f.shortName} maxLength={40} autoComplete="off" onChange={(e) => set({ shortName: e.target.value })} /></label>}
           </div>
         </section>
         <section>
