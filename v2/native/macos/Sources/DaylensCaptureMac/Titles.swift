@@ -118,7 +118,7 @@ final class TitleWorker: Thread {
     if faultBlockTitles { while true { Thread.sleep(forTimeInterval: 3600) } }
     let pid = pid_t(r.app.pid ?? 0)
     if pid != observedPid || observer == nil { observe(pid: pid, app: r.app) } else { observedApp = r.app }
-    guard AXIsProcessTrusted() else {
+    guard access.granted else {
       emitIfChanged(r.trigger, WindowInfo(window: nil, title: nil, titleState: .no_permission), time: r.time, force: true, generation: r.generation)
       return
     }
@@ -148,7 +148,7 @@ final class TitleWorker: Thread {
     observedApp = app
     registrationFailed = false
     refreshAttempt = 0
-    guard pid > 0, AXIsProcessTrusted() else { updateDegraded(); return }
+    guard pid > 0, access.granted else { updateDegraded(); return }
     appElement = AXUIElementCreateApplication(pid)
     var obs: AXObserver?
     guard AXObserverCreate(pid, axCallback, &obs) == .success, let obs else {
@@ -330,6 +330,7 @@ final class TitleWorker: Thread {
   }
 
   private func readTitle(_ win: AXUIElement) -> WindowInfo {
+    guard access.granted else { return WindowInfo(window: nil, title: nil, titleState: .no_permission) }
     let id = "ax-\(CFHash(win))"
     var ref: CFTypeRef?
     switch AXUIElementCopyAttributeValue(win, kAXTitleAttribute as CFString, &ref) {
@@ -346,11 +347,12 @@ final class TitleWorker: Thread {
 
   /// The window's file, from `AXDocument` (a file URL); only local files are kept.
   private func documentPath(_ win: AXUIElement) -> String? {
-    guard let s = string(win, kAXDocumentAttribute), let url = URL(string: s), url.isFileURL, !url.path.isEmpty else { return nil }
+    guard access.granted, let s = string(win, kAXDocumentAttribute), let url = URL(string: s), url.isFileURL, !url.path.isEmpty else { return nil }
     return url.path
   }
 
-  private func emitIfChanged(_ trigger: FocusTrigger, _ w: WindowInfo, time: EventTime, force: Bool, generation: Int? = nil) {
+  private func emitIfChanged(_ trigger: FocusTrigger, _ read: WindowInfo, time: EventTime, force: Bool, generation: Int? = nil) {
+    let w = access.allowed(read)
     if let g = generation, g != currentGeneration {
       queue.recordLoss(wallMs: time.wallMs)
       reportLoss()
