@@ -474,6 +474,27 @@ test('an imported resume does not end a native wait for the person to return', (
   dest.close()
 })
 
+test('a late imported sleep does not end a native wait for the person to return', () => {
+  const { data, legacy, launch, open } = world()
+  const r = rig(data)
+  const at = (min: number) => T0 + min * MIN
+  r.feed(line('power', { state: 'sleep' }, at(5)))
+  r.feed(line('power', { state: 'resume' }, at(20)))
+  r.feed(line('input', { state: 'active', last_input_wall_ms: at(40), threshold_s: 120, snapshot: false }, at(40)))
+  r.close()
+  const { db } = legacy(root)
+  db.exec(`CREATE TABLE activity_state_events(id INTEGER PRIMARY KEY,event_ts INTEGER,event_type TEXT);
+    INSERT INTO activity_state_events VALUES(1,${at(20.02)},'suspend'),(2,${at(20.05)},'resume')`)
+  db.close()
+  const result = launch()
+  assert.equal(result.status, 0, result.stderr)
+  const dest = open()
+  for (const from of [at(0), at(20.03), at(25)]) {
+    assert.deepEqual(presenceFromCapture(dest, from, at(60)).idle, [{ start: at(20), end: at(40) }])
+  }
+  dest.close()
+})
+
 test('a Daylens 1 restart without an unlock or wake cannot hide the next session', () => {
   const { legacy, launch, open } = world()
   const { db } = legacy(root)

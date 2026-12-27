@@ -20,8 +20,9 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className={`${sans.variable} ${mono.variable} lx-html`}>
+    <html lang="en" className={`${sans.variable} ${mono.variable} lx-html`} suppressHydrationWarning>
       <body>
+        <script dangerouslySetInnerHTML={{ __html: 'if(/Mac/.test(navigator.platform))document.documentElement.dataset.mac=""' }} />
         <SiteSchema />
         {children}
       </body>

@@ -1,6 +1,6 @@
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import type { Access } from "./access";
-import { AccessError, dashboardAccess, requireAssignee, requirePower, type Session } from "./access";
+import { AccessError, dashboardAccess, mayList, requireAssignee, requirePower, type Session } from "./access";
 import { appDb, asAdmin, LOOKING, type Db, type Tx } from "../db/client";
 import * as s from "../db/schema";
 import { loadAssignments, loadOrg } from "../db/store";
@@ -20,7 +20,7 @@ export class ValidationError extends Error {
   }
 }
 
-export type ClientInput = { name: string; code: string; billable: boolean; aliases: string[]; domains: string[]; emailDomains: string[] };
+export type ClientInput = { name: string; code: string; billable: boolean; aliases: string[]; domains: string[]; emailDomains: string[]; private?: boolean; teamIds?: string[] };
 export type ProjectInput = { clientId: string; name: string; code: string; billable: boolean; keywords: string[] };
 export type AssignmentInput = { projectId: string; memberId?: string; teamId?: string; startsAt?: string; endsAt?: string };
 
@@ -64,10 +64,13 @@ function checkClient(t: Tables, access: Access, input: ClientInput, self?: strin
     name: name(input.name, "client", errors),
     code: code(input.code, t.clients.filter((c) => c.orgId === access.org.id), self, "client", errors),
     billable: input.billable,
+    private: input.private ?? false,
     aliases: list(input.aliases),
     domains: domains(input.domains, domain, "domains", "client.com", errors),
     emailDomains: domains(input.emailDomains, emailDomain, "emailDomains", "client.com", errors),
   };
+  const added = input.teamIds?.filter((id) => !t.clientTeams.some((x) => x.clientId === self && x.teamId === id)) ?? [];
+  if (added.some((id) => !mayList(t, access, id))) errors.teamIds = access.teamIds ? "Pick from the teams you run." : "One of those teams is gone. Pick again.";
   if (Object.keys(errors).length) throw new ValidationError(errors);
   return row;
 }
@@ -160,11 +163,21 @@ function findProject(t: Tables, access: Access, id: string) {
   return project;
 }
 
+/** Lists a client under these teams. The ones this person doesn't run stay as they are. */
+async function setClientTeams(tx: Tx, t: Tables, access: Access, clientId: string, teamIds: string[]) {
+  const orgId = access.org.id;
+  const mine = t.teams.filter((x) => mayList(t, access, x.id)).map((x) => x.id);
+  if (mine.length) await tx.delete(s.clientTeams).where(and(eq(s.clientTeams.clientId, clientId), eq(s.clientTeams.orgId, orgId), inArray(s.clientTeams.teamId, mine)));
+  const listed = teamIds.filter((id) => mine.includes(id));
+  if (listed.length) await tx.insert(s.clientTeams).values(listed.map((teamId) => ({ orgId, clientId, teamId }))).onConflictDoNothing();
+}
+
 /** Adds one client inside a write that is already open, and to the loaded rows, so the next one sees its name and code. */
 export async function addClient(tx: Tx, t: Tables, access: Access, input: ClientInput, detail?: string) {
   const row = { ...checkClient(t, access, input), orgId: access.org.id };
   const [{ id }] = await codeConflict("client", row.code, () => tx.insert(s.clients).values(row).returning({ id: s.clients.id })) as [{ id: string }];
-  await audit(tx, access, "client.created", `client:${id}`, detail);
+  await setClientTeams(tx, t, access, id, input.teamIds ?? []);
+  await audit(tx, access, "client.created", `client:${id}`, detail ?? (row.private ? "private on" : undefined));
   const client = { ...row, id };
   t.clients.push(client);
   return client;
@@ -178,8 +191,10 @@ export function updateClient(session: Session, id: string, changes: Partial<Clie
   return asEditor(session, db, async (tx, t, access) => {
     const client = findClient(t, access, id);
     const row = checkClient(t, access, { ...client, ...changes }, id);
-    await codeConflict("client", row.code, () => tx.update(s.clients).set(given(row, changes)).where(and(eq(s.clients.id, id), eq(s.clients.orgId, access.org.id))));
-    await audit(tx, access, "client.updated", `client:${id}`);
+    const set = given(row, changes);
+    if (Object.keys(set).length) await codeConflict("client", row.code, () => tx.update(s.clients).set(set).where(and(eq(s.clients.id, id), eq(s.clients.orgId, access.org.id))));
+    if (changes.teamIds) await setClientTeams(tx, t, access, id, changes.teamIds);
+    await audit(tx, access, "client.updated", `client:${id}`, row.private !== !!client.private ? `private ${row.private ? "on" : "off"}` : undefined);
   });
 }
 

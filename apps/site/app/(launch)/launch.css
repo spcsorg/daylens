@@ -267,6 +267,37 @@ a {
   text-wrap: pretty;
 }
 
+/* Download */
+.lx-downloads {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
+  margin-top: 24px;
+}
+
+.lx-html[data-mac] .lx-download.is-mac {
+  order: -1;
+}
+
+.lx-download {
+  display: inline-flex;
+  align-items: center;
+  min-height: 48px;
+  padding: 0 22px;
+  border-radius: 14px;
+  background: var(--ink);
+  color: var(--paper);
+  font-size: 16px;
+  font-weight: 500;
+  text-decoration: none;
+  transition: opacity 0.2s var(--ease);
+}
+
+.lx-download:hover {
+  opacity: 0.88;
+}
+
 /* Form */
 .lx-form {
   width: min(100%, 440px);

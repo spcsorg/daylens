@@ -4,7 +4,7 @@ import { docMetadata } from "../_launch/doc";
 import { CONTACT_EMAIL, GITHUB_URL } from "../_launch/site";
 import { Footer, Nav } from "../_launch/Chrome";
 
-const UPDATED = "December 26, 2026";
+const UPDATED = "December 27, 2026";
 
 export const metadata: Metadata = docMetadata(
   "/privacy",
@@ -106,27 +106,27 @@ export default function PrivacyPage() {
           <p>We don&rsquo;t sell your data, and we don&rsquo;t use it for advertising.</p>
 
           <h2 id="beta">In the beta</h2>
-          <p>This page describes Daylens as it will be. The first beta differs in these ways:</p>
+          <p>This page describes Daylens as it will be. The beta differs in these ways:</p>
           <ul>
             <li>
-              <strong>Mac only, not notarized.</strong> macOS asks you to choose Open Anyway the first time. Updates
-              are off; new versions come from GitHub releases.
-            </li>
-            <li>
-              <strong>Crash reports and usage.</strong> The first betas send none. Later ones show you the switch before
-              anything is sent.
+              <strong>Not signed on Windows.</strong> Windows asks you to choose More info, then Run anyway, the first
+              time. Updates come from GitHub releases, and Daylens checks each one before it installs.
             </li>
             <li>
               <strong>No Daylens AI and no billing.</strong> AI runs on your Claude or ChatGPT subscription, through Claude Code or Codex
               installed on your computer, on your own Anthropic API key, or not at all.
             </li>
             <li>
-              <strong>No log of what was sent to AI yet.</strong> Settings doesn&rsquo;t show it in the beta.
+              <strong>No commits, calendar events, screenshots or audio yet.</strong> The beta records none of them.
             </li>
             <li>
-              <strong>The record isn&rsquo;t encrypted by Daylens.</strong> It&rsquo;s a database in your Library
-              folder. Other accounts on the computer can&rsquo;t open it; any program running as you can. Turn on
-              FileVault to encrypt it at rest.
+              <strong>The browser extension isn&rsquo;t in the stores yet.</strong> Without it, pages come from your
+              browsers&rsquo; history.
+            </li>
+            <li>
+              <strong>The record isn&rsquo;t encrypted by Daylens.</strong> It&rsquo;s a database in your user
+              account. Any program running as you can open it, and on Windows so can the computer&rsquo;s administrators.
+              Turn on FileVault on a Mac, or BitLocker or device encryption on Windows, to encrypt it at rest.
             </li>
           </ul>
 
@@ -194,7 +194,7 @@ export default function PrivacyPage() {
             If AI is on, Daylens sends the record of an hour (titles, addresses, app names and times, plus screen text
             and transcripts if you turned them on) to write that hour, with a little context from the hours around it:
             the previous hour&rsquo;s title and summary, the threads still open from earlier hours, and any corrections
-            you made to nearby hours. To answer a question you ask, it sends the relevant hours. Screenshots and audio
+            you made to nearby hours. To answer a question you ask, it sends the question, the chat so far and the relevant hours. Screenshots and audio
             themselves never leave your computer. Nothing else is sent. Where it goes depends on your choice:
           </p>
           <ul>
@@ -231,8 +231,8 @@ export default function PrivacyPage() {
           <p>
             Daylens can tell us when part of it fails, and count a few moments: installed, setup finished, first day
             recorded, first chat answered, updated, and each day it is used. We use this to fix problems and see whether
-            Daylens is useful. You see the switch in setup before anything is sent, and you can turn it off at any time in
-            Settings › Recording &amp; privacy.
+            Daylens is useful. The switch starts on, and nothing is sent until you&rsquo;ve seen it in setup and gone on. You can turn it off
+            at any time in Settings › Recording &amp; privacy.
           </p>
           <p>
             Each report is a fixed name with the time, the app version and your operating system. A failure adds a reason
@@ -266,8 +266,8 @@ export default function PrivacyPage() {
           <h3>Updates</h3>
           <p>
             On Windows, the Microsoft Store installs Daylens and its updates. On macOS, Daylens checks for updates and
-            downloads them. These requests carry the app version and platform, not your history. In the beta, updates
-            are off: new versions come from GitHub releases, and Daylens makes no update requests.
+            downloads them. In the beta, Daylens does this on both, from GitHub. These requests carry the app version and
+            platform, not your history.
           </p>
 
           <h2 id="controls">Your controls</h2>
@@ -310,7 +310,7 @@ export default function PrivacyPage() {
 
           <h2 id="extension">The browser extension</h2>
           <p>
-            The Daylens browser extension is optional and is available for Chrome, Edge and Firefox. It lets Daylens
+            The Daylens browser extension is optional, and is for Chrome, Edge and Firefox. It isn&rsquo;t in their stores yet. It lets Daylens
             know exactly which page you were on, so your hours and search show the right pages.
           </p>
           <h3>What it collects</h3>
@@ -391,9 +391,8 @@ export default function PrivacyPage() {
               tools and can take no actions, and what it writes is checked before it is stored.
             </li>
             <li>
-              Releases are signed: by the Microsoft Store on Windows, and with a notarized Developer ID on macOS.
-              Until Apple approves the developer account, macOS beta builds are not notarized, and macOS asks you to
-              allow Daylens once in System Settings. Updates are verified before they install.
+              Releases are signed: by the Microsoft Store on Windows, and with a notarized Developer ID on macOS. The
+              beta isn&rsquo;t signed on Windows yet. Updates are verified before they install.
             </li>
             <li>Card numbers are entered only in the payment provider&rsquo;s checkout.</li>
             <li>

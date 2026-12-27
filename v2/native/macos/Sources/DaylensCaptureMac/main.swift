@@ -61,7 +61,7 @@ func emit(_ kind: String, _ source: String, _ obs: JSON, time: EventTime = Clock
   emitter.emit(kind: kind, source: source, time: time, obs: obs, priority: kind == "focus" || kind == "input" ? .normal : .critical)
 }
 
-func permissions() -> Permissions { Permissions(accessibility: AXIsProcessTrusted() ? "granted" : "denied") }
+func permissions() -> Permissions { Permissions(accessibility: access.granted ? "granted" : "denied") }
 
 // MARK: focus
 
@@ -173,13 +173,15 @@ final class DistributedObserver: NSObject {
   }
   @objc func accessibilityChanged(_ n: Notification) {
     // The trust change lands slightly after the notification.
-    DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-      diag("accessibility", AXIsProcessTrusted() ? "granted" : "denied")
-      // Daylens hears of it now, not at the next heartbeat.
-      autoreleasepool { beat() }
-      titles.permissionChanged()
-    }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { reportAccess() }
   }
+}
+
+func reportAccess() {
+  diag("accessibility", access.granted ? "granted" : "denied")
+  // Daylens hears of it now, not at the next heartbeat.
+  autoreleasepool { beat() }
+  titles.permissionChanged()
 }
 
 // MARK: start
@@ -250,6 +252,7 @@ let dnc = DistributedNotificationCenter.default()
 dnc.addObserver(dObserver, selector: #selector(DistributedObserver.locked(_:)), name: Notification.Name("com.apple.screenIsLocked"), object: nil, suspensionBehavior: .deliverImmediately)
 dnc.addObserver(dObserver, selector: #selector(DistributedObserver.unlocked(_:)), name: Notification.Name("com.apple.screenIsUnlocked"), object: nil, suspensionBehavior: .deliverImmediately)
 dnc.addObserver(dObserver, selector: #selector(DistributedObserver.accessibilityChanged(_:)), name: Notification.Name("com.apple.accessibility.api"), object: nil, suspensionBehavior: .deliverImmediately)
+access.watch { DispatchQueue.main.async { reportAccess() } }
 
 NotificationCenter.default.addObserver(forName: .NSSystemClockDidChange, object: nil, queue: .main) { _ in
   emit("clock", "notification", Obs.clock("time_changed"))
@@ -306,7 +309,7 @@ Thread.detachNewThread {
 
 frontPid = NSWorkspace.shared.frontmostApplication?.processIdentifier ?? 0
 snapshot()
-diag("started", AXIsProcessTrusted() ? "ax_granted" : "ax_denied")
+diag("started", access.granted ? "ax_granted" : "ax_denied")
 // Screen sleep and wake notices only reach a process that is an NSApplication; .prohibited keeps it out of the Dock and menu bar.
 let nsApp = NSApplication.shared
 nsApp.setActivationPolicy(.prohibited)

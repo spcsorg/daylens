@@ -232,6 +232,13 @@
       "when": 1798363027430,
       "tag": "0032_firm_visit_rules",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1798363027431,
+      "tag": "0033_client_teams",
+      "breakpoints": true
     }
   ]
 }
