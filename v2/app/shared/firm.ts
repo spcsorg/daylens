@@ -6,6 +6,8 @@ export interface Firm {
   pages: FirmPage[]
   // Timesheets waiting for this person; null when they couldn't be counted.
   waiting: number | null
+  // Whether Chat can answer this person through the firm's server.
+  chat: boolean
   // An owner's or admin's own rights; null for everyone else.
   me: object | null
   timeZone: string | null

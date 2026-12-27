@@ -1,10 +1,10 @@
 // What Chat says about a lookup, an agent session and an answer that didn't come.
-import type { ChatHarness, ChatSource, Exchange, Harness, Lookup } from '../../../../shared/chat.ts'
+import type { ChatHarness, ChatSource, Cli, Exchange, Harness, Lookup } from '../../../../shared/chat.ts'
 import type { AgentStatus } from '../../../../shared/agents.ts'
 import { addDays, clock, dateKey, dayMonth, parseKey, shortDay, weekStart } from '../../lib/format.ts'
 
-export const NAME: Record<Harness, string> = { claude: 'Claude Code', codex: 'Codex' }
-export const INSTALL: Record<Harness, string> = { claude: 'https://code.claude.com/docs/en/setup', codex: 'https://learn.chatgpt.com/docs/codex/cli' }
+export const NAME: Record<Harness, string> = { claude: 'Claude Code', codex: 'Codex', daylens: 'Daylens' }
+export const INSTALL: Record<Cli, string> = { claude: 'https://code.claude.com/docs/en/setup', codex: 'https://learn.chatgpt.com/docs/codex/cli' }
 export const harnessOf = (agent: string): Harness => (agent === 'Codex' ? 'codex' : 'claude')
 
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
@@ -132,10 +132,13 @@ export function problem(x: Exchange): string | null {
   const ai = NAME[x.harness]
   switch (x.state) {
     case 'limit':
+      // A firm's cap is by the month, and is one person's or everyone's.
+      if (x.harness === 'daylens') return x.resets_ms ? `This month’s Chat is used up. It starts again on ${dayMonth(dateKey(new Date(x.resets_ms)))}` : 'This month’s Chat is used up'
       return x.resets_ms ? `${ai} is at its limit until ${when(x.resets_ms)}` : `${ai} is at its limit`
     case 'unreachable':
-      return x.harness === 'codex' ? 'Can’t reach Codex' : 'Can’t reach Claude'
+      return x.harness === 'claude' ? 'Can’t reach Claude' : `Can’t reach ${ai}`
     case 'signed_out':
+      if (x.harness === 'daylens') return 'Daylens couldn’t check your sign-in'
       return `${ai} is signed out`
     case 'not_installed':
       return `${ai} isn’t on this computer`
@@ -149,6 +152,10 @@ export function problem(x: Exchange): string | null {
       return 'AI is off in Settings'
     case 'changed':
       return 'Your record changed while this was answered'
+    case 'not_on':
+      return 'Chat isn’t on for your firm'
+    case 'too_long':
+      return 'This chat is too long. Start a new one'
     case 'failed':
       return `${ai} couldn’t answer`
     default:

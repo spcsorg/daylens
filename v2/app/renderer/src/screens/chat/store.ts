@@ -114,9 +114,10 @@ export async function loadHarnesses(): Promise<void> {
 
 /**
  * The pick kept while it is still offered, else its AI's own first choice of model. Null until the person has chosen an
- * AI here: nothing goes to one they didn't pick.
+ * AI here: nothing goes to one they didn't pick. In a firm's Daylens there is nothing to choose: its server answers.
  */
 function settle(pick: NamedPick | null, all: ChatHarness[]): NamedPick | null {
+  if (all[0]?.id === 'daylens') return firstOf(all[0])
   if (!pick) return null
   const ready = all.filter((h) => h.state === 'ready' && h.models.length)
   if (ready.some((h) => h.id === pick.harness && h.models.some((m) => m.id === pick.model))) return pick

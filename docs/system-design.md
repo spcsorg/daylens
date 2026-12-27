@@ -298,6 +298,8 @@ Settings › AI offers Claude, ChatGPT, Anthropic API key or No AI. An installat
 
 Chat takes its AI from the picker beside the question, not from this choice, unless this is No AI. It runs in the reader. [Engine](engine.md#using-a-subscription) covers how each command is locked down.
 
+**Daylens Enterprise** has no AI to choose. Chat's questions go to the firm's server at `/api/desktop/chat/v1/messages`, laid out like Anthropic's Messages API, which adds the key, the model and the caps. `v2/retrieval/chatDaylens.ts` runs the conversation in the reader: each lookup the AI asks for runs on the computer, and what it returns goes back with the AI's own words unchanged. The sign-in stays in the main process, so the reader hands it each call over a private port and gets the answer back as it streams (`v2/app/shared/chatPort.ts`). A call is never repeated by itself, since each one costs. The app shows Chat only when `GET /api/desktop/firm` says `chat` is true, and remembers that for the next opening.
+
 See [Engine](engine.md) for how the models were evaluated and which checks remain.
 
 ## Billing service

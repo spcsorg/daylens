@@ -12,11 +12,13 @@ import { INSTALL, NAME, problem } from './words.ts'
 export function Fix({ h, kind = 'secondary', onReady }: { h: Pick<ChatHarness, 'id' | 'state'>; kind?: 'primary' | 'secondary'; onReady?: () => void }) {
   const [busy, setBusy] = useState(false)
   const toast = useToast()
-  if (h.state === 'not_installed') return <Button kind={kind} aria-label={`Install ${NAME[h.id]}`} onClick={() => void act({ a: 'open_url', url: INSTALL[h.id] })}>Install</Button>
+  const id = h.id
+  if (id === 'daylens') return null
+  if (h.state === 'not_installed') return <Button kind={kind} aria-label={`Install ${NAME[h.id]}`} onClick={() => void act({ a: 'open_url', url: INSTALL[id] })}>Install</Button>
   if (h.state !== 'signed_out') return null
   const signIn = async () => {
     setBusy(true)
-    const r = await act({ a: 'ai_login', provider: h.id })
+    const r = await act({ a: 'ai_login', provider: id })
     setBusy(false)
     if (!r.ok) return toast({ text: r.error, error: true })
     await loadHarnesses()

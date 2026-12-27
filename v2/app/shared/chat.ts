@@ -1,9 +1,11 @@
-// Chat: a front end for the Claude Code or Codex on this computer, with Daylens's record to look things up in.
+// Chat: a front end for the Claude Code or Codex on this computer, with Daylens's record to look things up in. A firm's
+// Daylens asks through the firm's server instead.
 
 import type { AgentStatus } from '../../retrieval/agentStatus.ts'
 import type { PageView } from './page.ts'
 
-export type Harness = 'claude' | 'codex'
+export type Cli = 'claude' | 'codex'
+export type Harness = Cli | 'daylens'
 
 export interface ChatModel {
   id: string
@@ -38,7 +40,8 @@ export type ChatSource =
   | { kind: 'agent'; agent: string; session_id: string; project: string | null; branch: string | null; status: AgentStatus; resets_ms: number | null; at_ms: number | null }
 
 // off: No AI is chosen in Settings. changed: the record was corrected or deleted from while the answer was written.
-export type ChatState = 'answering' | 'answered' | 'stopped' | 'limit' | 'unreachable' | 'signed_out' | 'not_installed' | 'not_isolated' | 'no_model' | 'busy' | 'off' | 'changed' | 'failed'
+// not_on, too_long: from the firm's server, whose Chat is off or can't take a conversation this long.
+export type ChatState = 'answering' | 'answered' | 'stopped' | 'limit' | 'unreachable' | 'signed_out' | 'not_installed' | 'not_isolated' | 'no_model' | 'busy' | 'off' | 'changed' | 'not_on' | 'too_long' | 'failed'
 
 export interface Exchange {
   previous?: { role: 'user' | 'assistant' | 'instructions'; rating: 'up' | 'down' | null }

@@ -110,17 +110,18 @@ export function useFirm<P extends FirmRead>(page: P | null, query?: Query): { da
   return { data: (answer?.data ?? null) as FirmAnswers[P] | null, error: answer?.error ?? null, refetch }
 }
 
-const NO_PAGES: FirmPage[] = []
+/** The places the firm gives someone, remembered by name alone so the sidebar opens with them. */
+type Places = Pick<Firm, 'pages' | 'chat'>
+const NONE: Places = { pages: [], chat: false }
 
-/** Which of the firm's pages this person has. They are remembered by name alone, so the sidebar opens with them. */
-export function useFirmPages(memberId: string | undefined): { pages: FirmPage[]; firm: Firm | null } {
+export function useFirmPages(memberId: string | undefined): Places & { firm: Firm | null } {
   const { answer, refetch } = useAnswer(memberId ? FIRM : null)
   const firm = answer?.data as Firm | null | undefined
-  const saved = `daylens.firmPages.${memberId}`
-  const pages = useSyncExternalStore(watch, () => remembered(saved))
+  const saved = `daylens.firmPlaces.${memberId}`
+  const before = useSyncExternalStore(watch, () => remembered(saved))
   useEffect(() => {
     if (!memberId || !answer) return
-    if (firm) localStorage.setItem(saved, JSON.stringify(firm.pages))
+    if (firm) localStorage.setItem(saved, JSON.stringify({ pages: firm.pages, chat: firm.chat } satisfies Places))
     else if (answer.error === 'missing') localStorage.removeItem(saved)
     // Offline as the app opened: ask again until the firm has answered.
     else {
@@ -132,18 +133,19 @@ export function useFirmPages(memberId: string | undefined): { pages: FirmPage[];
     if (!firm) return
     for (const page of firm.pages) prepare(page)
   }, [firm])
-  return { pages: firm ? firm.pages : answer?.error === 'missing' || !memberId ? NO_PAGES : pages, firm: firm ?? null }
+  const { pages, chat } = firm ?? (answer?.error === 'missing' || !memberId ? NONE : before)
+  return { pages, chat, firm: firm ?? null }
 }
 
-const names = new Map<string, { text: string | null; pages: FirmPage[] }>()
+const names = new Map<string, { text: string | null; places: Places }>()
 
-function remembered(key: string): FirmPage[] {
+function remembered(key: string): Places {
   const text = localStorage.getItem(key)
   const was = names.get(key)
-  if (was && was.text === text) return was.pages
-  const pages = text ? (JSON.parse(text) as FirmPage[]) : NO_PAGES
-  names.set(key, { text, pages })
-  return pages
+  if (was && was.text === text) return was.places
+  const places = text ? (JSON.parse(text) as Places) : NONE
+  names.set(key, { text, places })
+  return places
 }
 
 /** Makes one change, then asks again for what it touched. Says what went wrong, in the server's words when it has them. */

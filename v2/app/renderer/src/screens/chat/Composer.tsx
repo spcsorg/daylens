@@ -61,7 +61,7 @@ export function Composer({ up }: { up: boolean }) {
         type(e.target.value)
       }} onKeyDown={onKey} />
       <div className="chat-composer-row">
-        <Picker up={up} onClosed={() => input.current?.focus()} />
+        {pick?.harness === 'daylens' ? <span /> : <Picker up={up} onClosed={() => input.current?.focus()} />}
         <button
           type={busy === null ? 'submit' : 'button'}
           className="chat-send"

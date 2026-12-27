@@ -41,6 +41,7 @@ import { WorkEmailError } from './workEmail.ts'
 import { timesheetReminder } from './timesheetReminder.ts'
 import { addonOn, waylandDesktop } from './waylandWindows.ts'
 import { startWorkSync } from './workSync.ts'
+import { answerOver } from '../shared/chatPort.ts'
 import { keepAside, windowAt } from './windowAt.ts'
 import { OFFSET_ARG } from '../shared/clock.ts'
 
@@ -220,7 +221,9 @@ function startSync(): void {
 function startReader(): void {
   if (quitting) return
   reader = utilityProcess.fork(paths.reader, [], { serviceName: 'Daylens Reader', stdio: 'inherit' })
-  reader.postMessage({ type: 'init', dataDir: dataDir(), analytics: auth?.analytics })
+  const toFirm = work && new MessageChannelMain()
+  if (toFirm) answerOver(toFirm.port2, firmChat)
+  reader.postMessage({ type: 'init', dataDir: dataDir(), analytics: auth?.analytics }, toFirm ? [toFirm.port1] : [])
   configureReader()
   const { port1, port2 } = new MessageChannelMain()
   reader.postMessage({ type: 'port' }, [port1])
@@ -629,11 +632,24 @@ async function firmAction(path: string, body?: object): Promise<ActionResult> {
   if (!work?.member || !auth) return { ok: false, error: 'denied' }
   askFirm ??= auth.firm(work.member)
   try {
-    return { ok: true, result: await askFirm(path, body) }
+    return { ok: true, result: await askFirm.page(path, body) }
   } catch (err) {
     const error = workError(err)
     if (error === 'denied' && verified) recheckWork()
     return { ok: false, error, ...(err instanceof WorkEmailError && err.message !== error && { message: err.message }) }
+  }
+}
+
+/** One of Chat's calls to the firm's server. */
+async function firmChat(body: string, signal: AbortSignal): Promise<Response> {
+  if (!work?.member || !auth) return Response.json({ error: 'denied' }, { status: 401 })
+  askFirm ??= auth.firm(work.member)
+  try {
+    return await askFirm.chat(body, signal)
+  } catch (err) {
+    if (workError(err) !== 'denied') throw err
+    if (verified) recheckWork()
+    return Response.json({ error: 'denied' }, { status: 401 })
   }
 }
 
@@ -743,7 +759,7 @@ app.whenReady().then(() => {
   })
   ipcMain.handle('action', (_event, a: Action) => {
     if (quitting || typeof a?.a !== 'string' || (work && !started && !a.a.startsWith('work_'))) return { ok: false, error: 'denied' }
-    if (work && ['assistant_apps', 'assistant_connect', 'assistant_test', 'assistant_copy_setup'].includes(a.a)) return { ok: false, error: 'denied' }
+    if (work && (a.a.startsWith('ai_') || ['assistant_apps', 'assistant_connect', 'assistant_test', 'assistant_copy_setup'].includes(a.a))) return { ok: false, error: 'denied' }
     return act(ctx, a).catch((err: unknown): ActionResult => ({ ok: false, error: err instanceof Error ? err.message : 'failed' }))
   })
   ipcMain.handle('shell', () => shellState())
@@ -775,7 +791,8 @@ app.whenReady().then(() => {
 
 function startRecording(): void {
   capture.start()
-  startAi(prefs.aiProvider, () => {
+  // In a firm's Daylens nothing goes to an AI of the person's own.
+  startAi(work ? 'none' : prefs.aiProvider, () => {
     configureReader()
     configureHours()
   })

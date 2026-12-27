@@ -43,7 +43,7 @@ function setup(opts: { holdDeletions?: boolean } = {}) {
     turn.sending()
     return Promise.resolve(script(turn))
   }
-  const chats = new Chats({ reader, store, run: { claude: run('claude'), codex: run('codex') }, off: () => off, emit: (e) => events.push(e), now: () => r.clock.t })
+  const chats = new Chats({ reader, store, run: { claude: run('claude'), codex: run('codex'), daylens: run('daylens') }, off: () => off, emit: (e) => events.push(e), now: () => r.clock.t })
   const done = async (id: number): Promise<Exchange> => {
     await chats.settled()
     return (events.filter((e) => e.e === 'chat_done').map((e) => e.exchange).findLast((x) => x.id === id))!
@@ -352,6 +352,22 @@ test('Chat offers only the allowed tools, leaves out its own writing and explain
   await s.ask('And now?')
   assert.match(all, /Costed the bakery order/)
   assert.doesNotMatch(all, /Invented AI/)
+  await s.close()
+})
+
+test('a firm’s Chat never reads what was said to a coding agent, nor is told it can', async () => {
+  const s = setup()
+  let bad = ''
+  s.answers(async (t) => {
+    bad = await t.lookup('search_sessions', { query: 'orchard' })
+    return said('Done.')
+  })
+  await s.ask('What did I decide?', null, { harness: 'daylens', model: 'daylens', effort: null })
+  const [turn] = s.turns
+  assert.deepEqual(turn!.tools.map((t) => t.name).sort(), ['get_agent_work', 'get_apps', 'get_day', 'get_hour', 'get_status', 'list_days', 'make_page', 'search'])
+  assert.doesNotMatch(turn!.system, /search_sessions|read_session/)
+  assert.match(bad, /there is no tool search_sessions/)
+  assert.deepEqual(s.r.q('SELECT DISTINCT provider FROM ai_sends'), [{ provider: 'daylens' }])
   await s.close()
 })
 

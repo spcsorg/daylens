@@ -1,4 +1,5 @@
-// Chat: conversations with the person's own Claude Code or Codex about their record, and their coding agents' sessions.
+// Chat: conversations with the person's own Claude Code or Codex about their record, and their coding agents' sessions. In
+// a firm's Daylens the firm's server answers.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { ChatDay } from '../../../../shared/chat.ts'
 import { addDays, clock, dateKey, dayMonth } from '../../lib/format.ts'

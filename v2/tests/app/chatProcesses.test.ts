@@ -5,14 +5,14 @@ import path from 'node:path'
 import { test } from 'node:test'
 import { setTimeout as wait } from 'node:timers/promises'
 import { ChatHost } from '../../app/reader/chat.ts'
-import type { Exchange, Pick } from '../../app/shared/chat.ts'
+import type { Cli, Exchange, Pick } from '../../app/shared/chat.ts'
 import { DB_FILE } from '../../capture/store.ts'
 import { Reader } from '../../retrieval/reader.ts'
 import { standIns } from '../support/standIns.ts'
 import { rig } from '../storage/support.ts'
 
 const { running, quiet } = standIns()
-const PICKS: Pick[] = [{ harness: 'claude', model: 'opus', effort: 'low' }, { harness: 'codex', model: 'gpt-a', effort: 'low' }]
+const PICKS: (Pick & { harness: Cli })[] = [{ harness: 'claude', model: 'opus', effort: 'low' }, { harness: 'codex', model: 'gpt-a', effort: 'low' }]
 
 function setup() {
   const r = rig()
@@ -31,14 +31,14 @@ function setup() {
 }
 
 /** How many are left once they have had a moment to go. */
-async function left(name: Pick['harness'], most: number): Promise<number> {
+async function left(name: Cli, most: number): Promise<number> {
   for (let i = 0; i < 100 && running(name) > most; i++) await wait(50)
   await wait(300)
   return running(name)
 }
 
 /** Whether one is running, once it has had time to start: a busy computer can take seconds. */
-async function started(name: Pick['harness']): Promise<boolean> {
+async function started(name: Cli): Promise<boolean> {
   for (let i = 0; i < 200 && running(name) === 0; i++) await wait(50)
   return running(name) > 0
 }
