@@ -12,7 +12,7 @@ export type TimesheetStatus = "draft" | "submitted" | "approved" | "rejected";
 export const owesTimesheet = (status: TimesheetStatus | "missing", started: boolean) => started && status !== "submitted" && status !== "approved";
 
 /** What an owner goes through when setting their firm up. "welcome" is done once they've opened setup, whether or not they carried on. */
-export const SETUP_STEPS = ["welcome", "clients", "people", "share"] as const;
+export const SETUP_STEPS = ["welcome", "firm", "clients", "people", "access", "share"] as const;
 export type SetupStep = (typeof SETUP_STEPS)[number];
 
 export type Org = {

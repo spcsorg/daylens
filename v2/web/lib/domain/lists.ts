@@ -14,6 +14,14 @@ export type Problem = { field: "name" | "code" | "email" | "team"; text: string 
 type Team = { id: string; name: string };
 
 export const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+
+const amount = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+/** Why a team can't be removed yet, or null when nobody and nothing is in it. */
+export function teamInUse({ name, people, clients }: { name: string; people: number; clients: number }) {
+  const what = [people && amount(people, "person", "people"), clients && amount(clients, "client", "clients")].filter(Boolean).join(" and ");
+  return what ? `${name} still has ${what}.` : null;
+}
+
 const tidy = (cell: unknown) => String(cell ?? "").normalize("NFC").replace(/\s+/g, " ").replace(/[\p{Cc}\p{Cf}]/gu, "").trim();
 const filled = (rows: unknown[][]) => rows.map((row) => row.map(tidy)).filter((row) => row.some(Boolean));
 
@@ -125,7 +133,7 @@ export function madeCode(name: string, taken: string[]) {
   }
 }
 
-export type FirmClients = Pick<Setup, "teams" | "clients" | "archived">;
+export type FirmClients = Pick<Setup, "clients" | "archived"> & { teams: Team[] };
 /** Codes nothing new can take. A client that was removed and is on the list again takes its own back. */
 export const codesTaken = ({ clients, archived }: FirmClients, rows: DraftClient[], name = "") =>
   [...clients, ...archived.filter((x) => !same(x.name, name)), ...rows].map((x) => x.code).filter(Boolean);
@@ -191,7 +199,7 @@ export function clientProblems(rows: DraftClient[], firm: FirmClients) {
 }
 
 const EMAIL = /[^\s<>()"',;]+@[^\s<>()"',;]+/;
-type FirmPeople = Pick<Setup, "teams" | "domains" | "emails">;
+type FirmPeople = Pick<Setup, "domains" | "emails"> & { teams: Team[] };
 
 /** Adds the people the lists name to the rows already waiting. It reads columns, "Name, email, team" lines and addresses copied from an email. */
 export function peopleFrom(sheets: Sheet[], firm: FirmPeople, have: SetupPerson[] = []) {

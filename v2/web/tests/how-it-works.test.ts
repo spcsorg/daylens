@@ -40,8 +40,8 @@ it("shows an owner the firm, then what's left to do only while they're setting u
   expect(text).toContain("send it on Friday");
   await env.pool.query("update orgs set setup = default");
   const first = await open("Paul Mwangi");
-  expect(first.titles.at(-1)).toBe("Three things to do");
-  expect(first.props.done).toBe("/setup/clients");
+  expect(first.titles.at(-1)).toBe("Four things to do");
+  expect(first.props.done).toBe("/setup/firm");
 });
 
 it("shows someone who leads a team that team, without themselves, and approving only if they may", async () => {

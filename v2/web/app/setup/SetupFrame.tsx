@@ -42,6 +42,24 @@ export function SetupFrame({ children }: { children: ReactNode }) {
   );
 }
 
+/** A step whose words take a narrow column: its content in the middle, and where the owner is at the bottom. */
+export function Narrow({ step, foot, children }: { step: Step; foot?: ReactNode; children: ReactNode }) {
+  return (
+    <div className="setup-left">
+      <span role="img" aria-label="Daylens" className="login-logo" />
+      <div className="wl-spacer" />
+      {children}
+      <div className="wl-spacer" />
+      <footer className="setup-foot">
+        <div className="wl-steps" role="img" aria-label={`Step ${STEPS.indexOf(step) + 1} of ${STEPS.length}`}>
+          {STEPS.map((x) => <span key={x} className={x === step ? "on" : undefined} />)}
+        </div>
+        {foot}
+      </footer>
+    </div>
+  );
+}
+
 /** What Continue does before the step is finished. `save` answers true to go on, false to stay, or what went wrong. */
 export type Go = { label?: string; disabled?: boolean; save: () => boolean | string | Promise<boolean | string> };
 

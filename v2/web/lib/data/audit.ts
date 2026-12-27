@@ -15,6 +15,7 @@ import { asWriter, audit } from "./catalog";
 
 export const AUDIT_ACTIONS: Record<string, string> = {
   "org.created": "Firm set up",
+  "org.renamed": "Firm renamed",
   "org.set_up": "Setup marked as finished",
   "org.seeded": "Sample data loaded",
   "org.policy_changed": "Policy changed",
@@ -31,6 +32,7 @@ export const AUDIT_ACTIONS: Record<string, string> = {
   "member.reactivated": "Person reactivated",
   "team.created": "Team created",
   "team.renamed": "Team renamed",
+  "team.removed": "Team removed",
   "table.exported": "Exported",
   "client.created": "Client added",
   "client.updated": "Client changed",

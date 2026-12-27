@@ -218,6 +218,13 @@
       "when": 1798361325423,
       "tag": "0030_setup",
       "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1798361326423,
+      "tag": "0031_your_firm",
+      "breakpoints": true
     }
   ]
 }

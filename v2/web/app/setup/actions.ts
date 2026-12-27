@@ -1,10 +1,10 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { addClients, addPerson, addProject, finishStep, setClientBillable, setFirstDay, setPersonRole, setPersonTeam, ValidationError } from "@/lib/data";
+import { addClients, addPerson, addProject, finishStep, saveFirm, setClientBillable, setFirstDay, setPersonRole, setPersonTeam, setWhoSees, ValidationError } from "@/lib/data";
 import { AccessError, type Session } from "@/lib/data/access";
 import { editDirectory } from "@/lib/data/directory";
-import { SETUP_STEPS } from "@/lib/domain/model";
+import { SETUP_STEPS, type AccessLevel } from "@/lib/domain/model";
 import { ROLES } from "@/lib/domain/roles";
 import { serverFailure } from "@/lib/serverFailures";
 import { requireSession } from "@/lib/session";
@@ -42,6 +42,28 @@ export async function finish(step: string) {
   });
 }
 
+type YourFirm = { name?: string; shortName?: string; timeZone?: string; coreStart?: number; coreEnd?: number; workingDays?: number[]; deadlineDay?: number; deadlineTime?: number; teams: { renamed: Record<string, string>; removed: string[]; added: string[] } };
+
+/** Only the fields that are there are changed. */
+export async function saveYourFirm(input: YourFirm) {
+  const num = (x: unknown) => (typeof x === "number" ? x : NaN);
+  return run((s) => saveFirm(s, {
+    ...(input.name !== undefined && { name: str(input.name) }),
+    ...(input.shortName !== undefined && { shortName: str(input.shortName) }),
+    ...(input.timeZone !== undefined && { timeZone: str(input.timeZone) }),
+    ...(input.coreStart !== undefined && { coreStart: num(input.coreStart) }),
+    ...(input.coreEnd !== undefined && { coreEnd: num(input.coreEnd) }),
+    ...(input.workingDays !== undefined && { workingDays: Array.isArray(input.workingDays) ? input.workingDays.map(num) : [] }),
+    ...(input.deadlineDay !== undefined && { deadlineDay: num(input.deadlineDay) }),
+    ...(input.deadlineTime !== undefined && { deadlineTime: num(input.deadlineTime) }),
+    teams: {
+      renamed: Object.fromEntries(Object.entries(input.teams?.renamed ?? {}).map(([id, name]) => [id, str(name)])),
+      removed: strs(input.teams?.removed),
+      added: strs(input.teams?.added),
+    },
+  }));
+}
+
 export async function firstDay(date: string) {
   return run((s) => setFirstDay(s, str(date)));
 }
@@ -72,6 +94,23 @@ export async function personRole(id: string, role: string, teamId: string | null
 export async function newPeople(rows: { name: string; email: string; role: string; teamId: string | null }[]) {
   const answers: Result[] = [];
   for (const p of rows) answers.push(await run((s) => addPerson(s, { name: str(p.name), email: str(p.email), role: given(p.role), teamId: str(p.teamId) || null })));
+  return answers;
+}
+
+const level = (x: unknown): AccessLevel | null => {
+  if (x === null || x === "statistics" || x === "everything") return x;
+  throw new ValidationError({ form: "Pick Nothing, Statistics or Everything." });
+};
+
+/** What a few people see, one after another, with an answer for each. */
+export async function whoSees(rows: { id: string; firm?: AccessLevel | null; teams: Record<string, AccessLevel | null> }[]) {
+  const answers: Result[] = [];
+  for (const x of rows) {
+    answers.push(await run((s) => setWhoSees(s, str(x.id), {
+      ...(x.firm !== undefined && { firm: level(x.firm) }),
+      teams: Object.fromEntries(Object.entries(x.teams ?? {}).map(([id, to]) => [id, level(to)])),
+    })));
+  }
   return answers;
 }
 

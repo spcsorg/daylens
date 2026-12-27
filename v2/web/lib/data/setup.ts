@@ -2,14 +2,14 @@ import { and, eq, sql } from "drizzle-orm";
 import { appDb, asAdmin, type Db, type Tx } from "../db/client";
 import * as s from "../db/schema";
 import { loadOrg } from "../db/store";
-import { same } from "../domain/lists";
-import { SETUP_STEPS, type Client, type SetupStep, type Tables } from "../domain/model";
+import { same, teamInUse } from "../domain/lists";
+import { SETUP_STEPS, type AccessLevel, type Client, type SetupStep, type Tables } from "../domain/model";
 import { roleOf, type GivenRole } from "../domain/roles";
 import { dashboardAccess, type Access, type Session } from "./access";
 import { localDate } from "../domain/time";
 import { addClient, addProject as insertProject, asEditor, asWriter, audit, changeClient, createProject, validDate, ValidationError } from "./catalog";
 import { inviteMember } from "./invite";
-import { requireOwner, setAccess, updateMember } from "./settings";
+import { requireOwner, setAccess, updateMember, updatePolicy, type Policy } from "./settings";
 
 /** Setting a firm up: the lists its owner checks, and which steps are finished. Every change saves as it's made, through the same writes as the dashboard. */
 
@@ -19,23 +19,38 @@ export const DEFAULT_PROJECT = "Client work";
 /** The firm's own work, such as training and admin: a client that isn't billable and is under no team. */
 const isOwnWork = (t: Tables, c: Client) => !c.billable && !t.clientTeams.some((x) => x.clientId === c.id);
 
+/** Who is in a team or sees it, and the clients under it: what would go with it if it were removed. */
+function teamUse(t: Tables, id: string) {
+  const people = [
+    ...t.teamMembers.flatMap((x) => (x.teamId === id ? [x.memberId] : [])),
+    ...t.accessGrants.flatMap((x) => (x.teamId === id ? [x.memberId] : [])),
+    ...t.teams.flatMap((x) => (x.departmentId === id && x.leadId ? [x.leadId] : [])),
+  ];
+  const clients = t.clientTeams.filter((x) => x.teamId === id && t.clients.some((c) => c.id === x.clientId && !c.archivedAt));
+  return { people: new Set(people).size, clients: clients.length };
+}
+
 export function setup(t: Tables, session: Session) {
   const access = dashboardAccess(t, session);
   requireOwner(access);
   const { org, member } = access;
   const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name);
-  const teams = t.teams.filter((x) => x.orgId === org.id && !x.leadId).map(({ id, name }) => ({ id, name })).sort(byName);
+  const teams = t.teams.filter((x) => x.orgId === org.id && !x.leadId).map(({ id, name }) => ({ id, name, ...teamUse(t, id) })).sort(byName);
   const listed = new Set(teams.map((x) => x.id));
   const active = t.members.filter((m) => m.orgId === org.id && m.status === "active");
   const approvers = new Set(active.filter((m) => m.role === "approver").map((m) => m.id));
   return {
+    name: org.name,
     firm: org.shortName,
     done: org.setup?.done ?? [],
     you: member.name,
     firstDay: org.setup?.firstDay ?? null,
     timeZone: org.policy.timeZone,
     workingDays: org.policy.workingDays,
+    coreStart: org.policy.coreStart,
+    coreEnd: org.policy.coreEnd,
     dueDay: org.policy.deadlineDay,
+    dueTime: org.policy.deadlineTime,
     teams,
     /** Archived ones count, so taking it off the list doesn't bring it back. */
     hasOwnWork: t.clients.some((c) => isOwnWork(t, c)),
@@ -68,8 +83,33 @@ export function setup(t: Tables, session: Session) {
       /** The teams whose weeks they approve because they see everything there. */
       leads: m.role === "admin" && m.canApprove ? t.accessGrants.flatMap((g) => (g.memberId === m.id && g.level === "everything" && g.teamId ? [g.teamId] : [])) : [],
     })).sort(byName),
+    checksAccess: othersSee(t),
+    /** Whoever sees others' hours because the owner said so, and what they see. */
+    seers: active.filter((m) => m.role === "admin").map((m) => ({ id: m.id, name: m.name, role: roleOf(t, m), ...levelsOf(t, m.id) })).sort(byName),
+    /** Everyone but the reader, with every team their hours show under. */
+    seen: active.filter((m) => m.id !== member.id).map((m) => ({
+      id: m.id,
+      name: m.name,
+      owner: m.role === "owner",
+      teamIds: t.teamMembers.flatMap((r) => {
+        const team = r.memberId === m.id && t.teams.find((x) => x.id === r.teamId);
+        return team ? [team.id, ...(team.departmentId ? [team.departmentId] : [])] : [];
+      }),
+      approverId: m.approverId && approvers.has(m.approverId) ? m.approverId : null,
+    })).sort(byName),
   };
 }
+
+/** Whether anyone but an owner sees other people's hours, now or once a week is sent. */
+const othersSee = (t: Tables) => t.members.some((m) => m.status === "active" && (m.role === "admin" || m.role === "approver"));
+
+const levelsOf = (t: Tables, id: string) => {
+  const grants = t.accessGrants.filter((g) => g.memberId === id);
+  return {
+    firm: grants.find((g) => !g.teamId)?.level ?? null,
+    teams: Object.fromEntries(grants.flatMap((g) => (g.teamId ? [[g.teamId, g.level]] : []))) as Record<string, AccessLevel>,
+  };
+};
 
 export type Setup = ReturnType<typeof setup>;
 export type SetupClient = Setup["clients"][number];
@@ -170,6 +210,23 @@ export async function setPersonRole(session: Session, id: string, role: GivenRol
   return updateMember(session, id, { role: role === "approver" ? "approver" : "employee", teamIds }, db);
 }
 
+export type LevelEdits = { firm?: AccessLevel | null; teams: Record<string, AccessLevel | null> };
+
+/** Changes what someone sees where it's given here. The rest of what they see, and what they may do, stays. */
+export async function setWhoSees(session: Session, id: string, { firm, teams }: LevelEdits, db: Db = appDb()) {
+  const now = await asAdmin(db, session.memberId, async (tx) => {
+    const t = await loadOrg(tx, session.memberId);
+    requireOwner(dashboardAccess(t, session));
+    const m = t.members.find((x) => x.id === id && x.role === "admin");
+    if (!m) throw new ValidationError({ form: "They no longer see anyone else’s hours. Pick their role on People first." });
+    return { ...levelsOf(t, id), leave: m.canLeave, approve: m.canApprove, export: m.canExport, add: m.canAdd };
+  });
+  const levels = Object.entries({ ...now.teams, ...teams }).filter((x): x is [string, AccessLevel] => !!x[1]);
+  const next = { ...now, firm: firm === undefined ? now.firm : firm, teams: Object.fromEntries(levels) };
+  if (!next.firm && !levels.length) throw new ValidationError({ form: "Pick at least one team." });
+  return setAccess(session, id, next, db);
+}
+
 /** Adds someone with any role. Only an owner gives the ones that see other people's hours. */
 export async function addPerson(session: Session, input: { name: string; email: string; role: GivenRole; teamId: string | null }, db: Db = appDb()) {
   const { role, teamId } = input;
@@ -210,12 +267,71 @@ async function fillGaps(tx: Tx, t: Tables, access: Access) {
   }
 }
 
+async function markDone(tx: Tx, access: Access, step: SetupStep) {
+  if (access.org.setup?.done.includes(step)) return;
+  await tx.update(s.orgs).set({ setup: sql`jsonb_set(${s.orgs.setup}, '{done}', (${s.orgs.setup}->'done') || to_jsonb(${step}::text))` }).where(eq(s.orgs.id, access.org.id));
+}
+
 export function finishStep(session: Session, step: SetupStep, db: Db = appDb()) {
   return asWriter(session, db, async (tx, t, access) => {
     requireOwner(access);
     if (step === "clients") await fillGaps(tx, t, access);
-    if (access.org.setup?.done.includes(step)) return;
-    await tx.update(s.orgs).set({ setup: sql`jsonb_set(${s.orgs.setup}, '{done}', (${s.orgs.setup}->'done') || to_jsonb(${step}::text))` }).where(eq(s.orgs.id, access.org.id));
+    await markDone(tx, access, step);
+    // With nobody but the owner seeing anyone's hours, there's nothing to check about who sees whom.
+    if (step === "people" && !othersSee(t)) await markDone(tx, access, "access");
+  }, "create");
+}
+
+export type FirmEdits = Partial<Omit<Policy, "leaveTypes">> & { name?: string; shortName?: string; teams: { renamed: Record<string, string>; removed: string[]; added: string[] } };
+
+/** Saves what the owner changed about their firm, and finishes the step. The names, the teams and the step are saved together or not at all. */
+export async function saveFirm(session: Session, { name, shortName, teams, ...policy }: FirmEdits, db: Db = appDb()) {
+  if (Object.keys(policy).length) {
+    const now = await asAdmin(db, session.memberId, async (tx) => dashboardAccess(await loadOrg(tx, session.memberId), session).org.policy);
+    await updatePolicy(session, { ...now, ...policy }, db);
+  }
+  await asWriter(session, db, async (tx, t, access) => {
+    requireOwner(access);
+    const { org } = access;
+    const next = { name: name?.trim() ?? org.name, shortName: shortName?.trim() ?? org.shortName };
+    if (!next.name || next.name.length > 120) throw new ValidationError({ name: "Enter your firm’s name, up to 120 characters." });
+    if (!next.shortName || next.shortName.length > 40) throw new ValidationError({ shortName: "Enter a short name of up to 40 characters." });
+    if (next.name !== org.name || next.shortName !== org.shortName) {
+      await tx.update(s.orgs).set(next).where(eq(s.orgs.id, org.id));
+      await audit(tx, access, "org.renamed", `org:${org.id}`, `${org.name} (${org.shortName}) to ${next.name} (${next.shortName})`);
+    }
+
+    const ordinary = (id: string) => t.teams.find((x) => x.id === id && !x.leadId);
+    const names = new Map(t.teams.map((x) => [x.id, x.name]));
+    for (const id of teams.removed) {
+      const team = ordinary(id);
+      if (!team) continue;
+      const used = teamInUse({ name: team.name, ...teamUse(t, id) });
+      if (used) throw new ValidationError({ teams: used });
+      const { rowCount } = await tx.delete(s.teams).where(and(eq(s.teams.id, id), eq(s.teams.orgId, org.id)));
+      if (!rowCount) throw new ValidationError({ teams: `${team.name} is in use. Reload the page and try again.` });
+      await audit(tx, access, "team.removed", `team:${id}`, team.name);
+      names.delete(id);
+    }
+    const renamed = Object.entries(teams.renamed).flatMap(([id, to]) => (names.has(id) && ordinary(id) && names.get(id) !== to.trim() ? [{ id, to: to.trim() }] : []));
+    for (const { id } of renamed) names.delete(id);
+    const taken = new Set([...names.values()].map((x) => x.trim().toLowerCase()));
+    const added = teams.added.map((x) => x.trim());
+    for (const to of [...renamed.map((x) => x.to), ...added]) {
+      if (!to || to.length > 120) throw new ValidationError({ teams: "Enter a team name of up to 120 characters." });
+      if (taken.has(to.toLowerCase())) throw new ValidationError({ teams: `Two teams are called ${to}. Change one.` });
+      taken.add(to.toLowerCase());
+    }
+    for (const { id, to } of renamed) {
+      await tx.update(s.teams).set({ name: to }).where(and(eq(s.teams.id, id), eq(s.teams.orgId, org.id)));
+      await audit(tx, access, "team.renamed", `team:${id}`, `${ordinary(id)!.name} to ${to}`);
+    }
+    for (const to of added) {
+      const { rows } = await tx.execute<{ id: string }>(sql`insert into teams (org_id, name) values (${org.id}, ${to}) returning id`);
+      await audit(tx, access, "team.created", `team:${rows[0]!.id}`, to);
+    }
+    if (!added.length && ![...names.keys(), ...renamed.map((x) => x.id)].some(ordinary)) throw new ValidationError({ teams: "Add at least one team." });
+    await markDone(tx, access, "firm");
   }, "create");
 }
 
