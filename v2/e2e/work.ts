@@ -23,7 +23,7 @@ export async function fakeServices(d: Daylens, offline = false, person = member)
     const factor = { strategy: 'email_code', email_address_id: 'idn_1' }
     const start = { id: 'sia_1', status: 'needs_first_factor', supported_first_factors: [factor] }
     const headers = { Authorization: 'Bearer fixture-client-token' }
-    const sync = { offline, reads: 0, failed: [] as SyncPayload[], accepted: [] as SyncPayload[], opened: [] as string[], timesheet: null as TimesheetDue | null }
+    const sync = { offline, removed: false, reads: 0, failed: [] as SyncPayload[], accepted: [] as SyncPayload[], opened: [] as string[], timesheet: null as TimesheetDue | null }
     shell.openExternal = async (url) => {
       sync.opened.push(url)
     }
@@ -34,10 +34,10 @@ export async function fakeServices(d: Daylens, offline = false, person = member)
       const auth = request.headers.get('authorization')
       if (request.headers.get('origin') !== 'daylens://app') throw new Error('Unexpected origin')
       if (request.method === 'GET' && request.url === 'https://work.example.com/api/desktop/me' && auth === 'Bearer fixture-session-token') {
-        return email === person.email ? Response.json(person) : Response.json({}, { status: 403 })
+        return email === person.email && !sync.removed ? Response.json(person) : Response.json({}, { status: 403 })
       }
       if (request.url === 'https://work.example.com/api/desktop/sync') {
-        if (email !== person.email || auth !== 'Bearer fixture-session-token' || request.headers.get('X-Daylens-Org') !== person.orgId ||
+        if (sync.removed || email !== person.email || auth !== 'Bearer fixture-session-token' || request.headers.get('X-Daylens-Org') !== person.orgId ||
             request.headers.get('X-Daylens-Member') !== person.memberId) return Response.json({}, { status: 403 })
         if (request.method === 'GET') {
           sync.reads++
