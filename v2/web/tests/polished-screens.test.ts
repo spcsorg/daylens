@@ -127,7 +127,8 @@ it("groups the policy and saves it with one word", () => {
       policy: { timeZone: "Africa/Kigali", coreStart: 480, coreEnd: 1020, workingDays: [1, 2, 3, 4, 5], leaveTypes: ["Annual leave"], deadlineDay: 5, deadlineTime: 1020 },
     },
   });
-  for (const heading of ["Working time", "Timesheets", "Keeping data", "Leave types"]) expect(html).toContain(`>${heading}</h2>`);
+  for (const heading of ["Days", "Keeping data", "Leave types"]) expect(html).toContain(`>${heading}</h2>`);
+  expect(html).not.toMatch(/core hours|\bdue\b/i);
   expect(html).toContain(">Save</button>");
   expect(html).not.toContain("Save policy");
   expect(html).toContain('aria-label="Saturday"');

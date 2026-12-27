@@ -83,7 +83,7 @@ it("returns active individual and team projects plus direct clients on the firm'
   const clients = env.tables.clients.filter((c) => [0, 1, 2].some((i) => project(i).clientId === c.id))
     .map(({ id, name, code, domains, aliases, emailDomains }) => ({ id, name, code, domains, aliases, emailDomains }));
   const projects = [project(0), project(1)].map(({ id, clientId, name, code, keywords }) => ({ id, clientId, name, code, keywords }));
-  expect(data).toEqual({ clients: expect.arrayContaining(clients), projects: expect.arrayContaining(projects), timeZone: org().policy.timeZone, timesheet: null });
+  expect(data).toEqual({ clients: expect.arrayContaining(clients), projects: expect.arrayContaining(projects), timeZone: org().policy.timeZone, timesheet: { weekStart: "2026-11-16", dueMs: Date.parse("2026-11-20T16:00:00Z") } });
   expect(data.clients).toHaveLength(clients.length);
   expect(data.projects).toHaveLength(projects.length);
 });
