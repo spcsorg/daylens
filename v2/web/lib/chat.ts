@@ -15,10 +15,10 @@ import { messagesUrl } from "./summary-provider";
  * (db:chat-cap). Nothing that was asked or answered is stored or logged, only who, when and the cost.
  */
 
-/** US dollars per million tokens, which is also millionths of a dollar per token: Anthropic's prices on 6 October 2026. */
-const MODEL = { id: "claude-opus-5-5", input: 4, output: 20 };
+/** US dollars per million tokens, which is also millionths of a dollar per token: Anthropic's prices on 27 December 2026. */
+const MODEL = { id: "claude-opus-5-6", input: 4, output: 20 };
 const CACHE_WRITE = 1.25;
-const CACHE_READ = 0.1;
+const CACHE_READ = 0.05;
 const MAX_OUTPUT = 8_000;
 /** What Anthropic adds to a call that has tools, rounded well up. */
 const TOOL_TOKENS = 2_000;
@@ -68,7 +68,7 @@ export function chatRequest(body: unknown): Json | null {
     });
     const last = messages.at(-1);
     if (last?.role !== "user") return null;
-    // The AI rereads the same start on every lookup, so it is kept for a tenth of the price.
+    // The AI rereads the same start on every lookup, so it is kept for a twentieth of the price.
     Object.assign(last.content.at(-1)!, KEEP);
     const tools = body.tools === undefined ? [] : list(body.tools).map((t) => {
       if (!object(t) || !object(t.input_schema)) throw new Unreadable();

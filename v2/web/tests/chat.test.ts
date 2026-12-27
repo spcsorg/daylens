@@ -25,8 +25,8 @@ const event = (type: string, data: object) => `event: ${type}\ndata: ${JSON.stri
 const START = event("message_start", { message: { usage: { input_tokens: 100, cache_creation_input_tokens: 1000, cache_read_input_tokens: 2000, output_tokens: 1 } } });
 const WORDS = event("content_block_delta", { index: 0, delta: { type: "text_delta", text: "You worked on it until lunch." } });
 const END = event("message_delta", { delta: { stop_reason: "end_turn" }, usage: { output_tokens: 50 } }) + event("message_stop", {});
-/** (100 + 1000 × 1.25 + 2000 × 0.1) × $4 + 50 × $20, per million. */
-const COST = 7_200;
+/** (100 + 1000 × 1.25 + 2000 × 0.05) × $4 + 50 × $20, per million. */
+const COST = 6_800;
 const whole = (res: ServerResponse) => res.writeHead(200, { "content-type": "text/event-stream" }).end(START + WORDS + END);
 
 const firm = () => env.tables.orgs[0]!;
@@ -119,7 +119,7 @@ it("chooses the model and its limits itself, and passes on only words and Daylen
   ];
   await (await ask(body({ messages, model: "claude-fable-5-1", max_tokens: 64_000, stream: false, output_config: { effort: "max" }, mcp_servers: [{ url: "https://example.com" }], metadata: { user_id: "x" } }))).text();
   const sent = asked[0]!.body;
-  expect(sent).toMatchObject({ model: "claude-opus-5-5", max_tokens: 8000, stream: true, output_config: { effort: "low" } });
+  expect(sent).toMatchObject({ model: "claude-opus-5-6", max_tokens: 8000, stream: true, output_config: { effort: "low" } });
   expect(Object.keys(sent).sort()).toEqual(["max_tokens", "messages", "model", "output_config", "stream", "system", "tools"]);
   expect((sent.messages as { content: unknown }[])[1]!.content).toEqual([messages[1]!.content[0], { type: "tool_use", id: "t1", name: "get_day", input: { date: "2026-11-26" } }]);
 
@@ -187,7 +187,7 @@ it("counts an answer that broke off as the longest it could be, and one the pers
     setTimeout(() => res.destroy(), 50);
   };
   await expect((await ask()).text()).rejects.toThrow();
-  await vi.waitFor(async () => expect(await calls()).toMatchObject([{ input_tokens: 3100, output_tokens: null, cost: 6_200 + 160_000 }]));
+  await vi.waitFor(async () => expect(await calls()).toMatchObject([{ input_tokens: 3100, output_tokens: null, cost: 5_800 + 160_000 }]));
 
   await env.pool.query("delete from chat_calls");
   reply = (res) => {

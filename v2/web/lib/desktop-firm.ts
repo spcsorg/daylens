@@ -39,7 +39,7 @@ export type Firm = {
 async function openTo(session: Session): Promise<Firm> {
   const role = await getMyRole(session);
   if (!role) throw new AccessError("You’re not a member of this organisation");
-  const own: Firm = { pages: ["my-week"], waiting: 0, chat: await chatOn(session), me: null, timeZone: null };
+  const own: Firm = { pages: ["my-week"], waiting: 0, chat: false, me: null, timeZone: null };
   if (role === "employee") return own;
   if (role === "approver") {
     const reviewer = await getReviewer(session);
@@ -58,7 +58,7 @@ async function openTo(session: Session): Promise<Firm> {
 }
 
 export async function getFirm(session: Session): Promise<Firm> {
-  const firm = await openTo(session);
+  const firm = { ...(await openTo(session)), chat: await chatOn(session) };
   if (firm.me || !firm.pages.includes("approvals")) return firm;
   const waiting = await getWaitingForReviewer(session).catch(() => {
     serverFailure("NextRoute");
