@@ -21,13 +21,21 @@ jobs:
           cache: npm
           cache-dependency-path: v2/package-lock.json
       - run: npm ci
-      - run: npm run build:sqlite
-      - run: npm run app:package -- --dir
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        id: app
+        with:
+          path: v2/app.tgz
+          key: allow-app-a7942d00
+      - if: steps.app.outputs.cache-hit != 'true'
+        run: |
+          npm run build:sqlite
+          npm run app:package -- --dir
+          app=$(find build -maxdepth 3 -name Daylens.app -path '*mac*' | head -1)
+          tar -czf app.tgz -C "$(dirname "$app")" Daylens.app
       - name: Install it, with nothing to set up
         run: |
-          app=$(find build -maxdepth 3 -name Daylens.app -path '*mac*' | head -1)
-          test -n "$app"
-          ditto "$app" /Applications/Daylens.app
+          tar -xzf app.tgz -C /Applications
+          codesign --verify --deep --strict /Applications/Daylens.app
           mkdir -p "$HOME/Library/Application Support/Daylens V2 Shell"
           echo '{"onboarded":true,"appearance":"dark","sharing":false,"aiProvider":"none"}' > "$HOME/Library/Application Support/Daylens V2 Shell/shell.json"
       - name: Allow

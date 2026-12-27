@@ -73,8 +73,10 @@ const signed = spawnSync('codesign', ['-dv', '--verbose=2', HELPER], { encoding:
 say(`signature: ${/^Authority=Developer ID Application/m.test(signed) ? 'Developer ID' : /adhoc/.test(signed) ? 'ad hoc' : 'other'}`)
 if (helpers().length) throw new Error('Daylens is already running')
 run('swiftc', 'allow-mac.swift', '-o', path.join(WORK, 'ax'))
+let trees = 0
 const ax = (mode: string) => {
   const r = spawnSync(path.join(WORK, 'ax'), [mode], { encoding: 'utf8', timeout: 60_000 })
+  if (mode === 'dump') return Boolean(writeFileSync(path.join(OUT, `tree-${++trees}.txt`), r.stdout))
   if (r.stdout.trim()) say(`System Settings: ${r.stdout.trim().replaceAll('\n', ' | ')}`)
   return r.status === 0
 }
@@ -94,11 +96,28 @@ await until('no red bar while access is given', async () => !(await bar.isVisibl
 await records('Harbour plan')
 await page.screenshot({ path: path.join(OUT, '1-recording.png') })
 
-// 2. Daylens removed from the list.
-run('tccutil', 'reset', 'Accessibility', ID)
-say(`entry after removing it: ${entry()}`)
+// 2. Daylens removed from the list in System Settings, as a person does it; its switch if the − can't be reached.
+// Settings asks for an administrator's password first, which a runner has nobody to type.
+for (const right of ['system.preferences', 'system.preferences.security', 'system.preferences.accessibility']) spawnSync('sudo', ['-n', 'security', 'authorizationdb', 'write', right, 'allow'])
+run('open', 'x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility')
+await sleep(8000)
+ax('dump')
+screen('2-list')
+ax('remove')
+await sleep(3000)
+ax('dump')
+screen('2-list-after')
+if (entry() === '2') {
+  ax('switch')
+  await sleep(3000)
+  screen('2-list-switched')
+}
+say(`entry after taking access away in System Settings: ${entry()}`)
+if (entry() === '2') throw new Error('System Settings did not take access away')
 await until('the red bar appears', () => bar.isVisible(), 120_000)
 await page.screenshot({ path: path.join(OUT, '2-red-bar.png') })
+spawnSync('killall', ['System Settings'])
+await until('System Settings is closed', () => spawnSync('pgrep', ['-x', 'System Settings']).status !== 0)
 
 // 3. Allow, pressed once.
 const old = helpers()
@@ -110,6 +129,7 @@ await until('System Settings is open', () => spawnSync('pgrep', ['-x', 'System S
 await sleep(6000)
 await page.screenshot({ path: path.join(OUT, '3-after-allow.png') })
 screen('3-screen')
+ax('dump')
 ax('list')
 
 // 4. Daylens turned on in the list: with its switch if macOS lets a script, else straight in macOS's own record.
