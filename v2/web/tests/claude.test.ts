@@ -282,7 +282,7 @@ it("keeps every firm, and every person, to their own names, lists and connection
 it("keeps a sent list waiting, never adds it, and doesn't double it", async () => {
   const { access_token } = await connect(as("Paul Mwangi"));
   const before = await q("select id from clients");
-  const clients = [{ name: "Marlow Bakery", project: "2026 audit", team: "audit" }, { name: "  Sorrel \n Insurance\u202e " }, { name: "sorrel insurance" }, { name: "Lakeside" }, { name: "Hollin Estates", team: "Nobody" }];
+  const clients = [{ name: "Marlow Bakery", project: "2026 audit", team: "accounting" }, { name: "  Sorrel \n Insurance\u202e " }, { name: "sorrel insurance" }, { name: "Lakeside" }, { name: "Hollin Estates", team: "Nobody" }];
   const first = (await list(access_token, clients)).structuredContent;
   expect(first).toEqual({ waiting: 3, already_in_daylens: ["Lakeside"], unknown_teams: ["Nobody"], next: `Nothing is added yet. The person checks and adds the list at ${ORIGIN}/clients/check` });
   expect((await list(access_token, clients)).structuredContent).toEqual(first);

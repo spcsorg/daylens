@@ -211,7 +211,7 @@ describe("a function lead's own team", () => {
     expect(before.people.every((p) => env.tables.teamMembers.some((r) => r.memberId === p.id && r.teamId === team("Advisory")))).toBe(true);
     await expect(getMyTeam(as("Grace Mukamana"), db)).rejects.toThrow(AccessError);
     await expect(startTeam(as("Grace Mukamana"), "Mine", db)).rejects.toThrow(AccessError);
-    await expect(startTeam(as(lead), "audit", db)).rejects.toThrow(ValidationError);
+    await expect(startTeam(as(lead), "accounting", db)).rejects.toThrow(ValidationError);
     await pool.query("update members set approver_id = null where approver_id = $1 and id <> $2", [id(lead), id("Aoife Byrne")]);
     await startTeam(as(lead), "Deals", db);
     const mine = await reload();

@@ -94,7 +94,7 @@ describe("assignment scope on writes", () => {
 
 describe("client and project codes", () => {
   it("are unique per org whatever the case, as a form error from the module and a constraint in Postgres", async () => {
-    const input = { clientId: client("LKB"), name: "Another audit", code: "lkb-aud-26", billable: true, keywords: [] };
+    const input = { clientId: client("LKB"), name: "Another audit", code: "lkb-acc-26", billable: true, keywords: [] };
     const err = await createProject(as("Paul Mwangi"), input, env.db).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(ValidationError);
     expect((err as ValidationError).fields).toEqual({ code: "Another project already uses LKB-ACC-26." });
