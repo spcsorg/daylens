@@ -2,7 +2,7 @@
 .my-week main { max-width: 800px; margin: auto; padding: 48px 40px; }
 .week-account, .week-heading, .week-actions, .week-day-head, .week-detail, .week-empty { display: flex; align-items: center; gap: 12px; }
 .week-account { height: 56px; padding: 0 24px; border-bottom: 1px solid var(--ent-line); }
-.week-account b { font: var(--ent-headline); }
+.week-account b { flex-shrink: 0; min-width: auto; font: var(--ent-headline); }
 .week-account .avatar { background: var(--ent-selection); color: var(--ent-action); }
 .week-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .my-week b, .my-week strong { font-weight: 500; }

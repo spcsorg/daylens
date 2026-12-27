@@ -2,7 +2,7 @@ import "server-only";
 import { and, eq, gte, inArray, lte } from "drizzle-orm";
 import { appDb, asAdmin, type Db } from "../db/client";
 import { timesheetLines, timesheets } from "../db/schema";
-import { loadOrg, loadRollups } from "../db/store";
+import { loadOrg, loadRollups, splitClientTime } from "../db/store";
 import { datesBetween, mondayOf } from "../domain/time";
 import { dayOfMonth, hrs, monthName, roundHours } from "../format";
 import type { Slots } from "../summary-provider";
@@ -101,6 +101,7 @@ export async function getClientSummary(session: Session, args: { clientId: strin
     const ids = members.map((m) => m.id);
     const projects = new Map(t.projects.filter((p) => p.clientId === client.id).map((p) => [p.id, p.name]));
     await loadRollups(tx, t, org.id, from, to, ids);
+    await splitClientTime(tx, t, org, from, to);
     const sheets = ids.length && projects.size
       ? await tx.select({ id: timesheets.id, status: timesheets.status }).from(timesheets)
           .where(and(eq(timesheets.orgId, org.id), inArray(timesheets.memberId, ids), gte(timesheets.weekStart, mondayOf(from)), lte(timesheets.weekStart, to)))
@@ -114,15 +115,15 @@ export async function getClientSummary(session: Session, args: { clientId: strin
 
     const memberName = new Map(members.map((m) => [m.id, m.name]));
     const byProject = new Map<string, Hours & { approvedSeconds: number }>();
-    const project = (id: string) => byProject.get(id) ?? byProject.set(id, { name: projects.get(id)!, seconds: 0, approvedSeconds: 0 }).get(id)!;
+    const project = (id: string) => byProject.get(id) ?? byProject.set(id, { name: projects.get(id) ?? "No project", seconds: 0, approvedSeconds: 0 }).get(id)!;
     const byMember = new Map<string, Hours>();
     let workedSeconds = 0;
     let billableSeconds = 0;
     for (const r of t.dailyRollups) {
-      if (!r.projectId || !projects.has(r.projectId) || r.date < from || r.date > to || !r.seconds) continue;
+      if (!(r.projectId ? projects.has(r.projectId) : r.clientId === client.id) || r.date < from || r.date > to || !r.seconds) continue;
       workedSeconds += r.seconds;
       billableSeconds += r.billableSeconds;
-      project(r.projectId).seconds += r.seconds;
+      project(r.projectId ?? "").seconds += r.seconds;
       const m = byMember.get(r.memberId) ?? byMember.set(r.memberId, { name: memberName.get(r.memberId) ?? "", seconds: 0 }).get(r.memberId)!;
       m.seconds += r.seconds;
     }

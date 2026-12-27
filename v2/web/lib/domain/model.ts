@@ -75,6 +75,8 @@ export type DailyRollup = {
   memberId: string;
   date: string;
   projectId?: string;
+  /** Set only on time with a client and no project, once splitClientTime has taken it out of the stored row. */
+  clientId?: string;
   seconds: number;
   billableSeconds: number;
   coreSeconds: number;

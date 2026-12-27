@@ -1,7 +1,7 @@
 import { addDays, dayEnd, dayStart, datesBetween, DAY_MS, mondayOf } from "../domain/time";
 import { appDb, asAdmin, type Db } from "../db/client";
 import type { Tables } from "../domain/model";
-import { loadAssignments, loadBlocks, loadClientAssignments, loadDevices, loadFirstDays, loadLastReview, loadLeave, loadOrg, loadRollups, loadTimesheet, loadTimesheets, loadWaiting } from "../db/store";
+import { loadAssignments, loadBlocks, loadClientAssignments, loadDevices, loadFirstDays, loadLastReview, loadLeave, loadOrg, loadRollups, loadTimesheet, loadTimesheets, loadWaiting, splitClientTime } from "../db/store";
 import { AccessError, membersInScope, requireAdmin, requireMemberInScope, type Session } from "./access";
 import { asReviewer, reviewDetails, type ReviewAccess } from "./review";
 import { ACTIVE_WINDOW_MS, attendance, catalog, directory, me, overview, people, person, sentLines, settings, timesheetQueue, timesheetReview, type AttendanceArgs, type OverviewArgs, type PeopleArgs, type Range, type TimesheetQueue } from "./queries";
@@ -46,6 +46,7 @@ export function getOverview(session: Session, args: OverviewArgs, now = Date.now
     const access = requireAdmin(t, session);
     const ids = membersInScope(t, access, args.teamId, true).map((m) => m.id);
     await loadRollups(tx, t, access.org.id, args.from, args.to, ids);
+    await splitClientTime(tx, t, access.org, args.from, args.to);
     await loadDevices(tx, t, access.org.id, now - ACTIVE_WINDOW_MS, ids);
     await loadBlocks(tx, t, access.org.id, now - DAY_MS, now + 1, t.devices.map((d) => d.memberId));
     return overview(t, session, args, now);
@@ -58,6 +59,7 @@ export function getPeople(session: Session, args: PeopleArgs, now = Date.now(), 
     const access = requireAdmin(t, session);
     const ids = membersInScope(t, access, args.teamId).map((m) => m.id);
     await loadRollups(tx, t, access.org.id, args.from, args.to, ids);
+    if (args.clientId) await splitClientTime(tx, t, access.org, args.from, args.to);
     if (isWeek(args)) await loadTimesheets(tx, t, access.org.id, args.from, ids, false);
     return people(t, session, args, now);
   });

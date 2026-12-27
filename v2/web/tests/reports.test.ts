@@ -1,17 +1,21 @@
 import { randomUUID } from "node:crypto";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
+import { GET as exportReports } from "@/app/(admin)/reports/export/route";
 import { AccessError } from "@/lib/data/access";
 import { askReports } from "@/lib/data/askReports";
 import { getOverview, getPeople, getPerson, updatePolicy } from "@/lib/data";
+import { clientText, getClientSummary } from "@/lib/data/client-summary";
 import { getReportPage, getReports, type ReportClient } from "@/lib/data/reports";
 import { appDb } from "@/lib/db/client";
 import * as schema from "@/lib/db/schema";
 import * as store from "@/lib/db/store";
 import { desktopSync } from "@/lib/desktop-sync";
 import { dayStart } from "@/lib/domain/time";
+import { peopleTable } from "@/lib/tables";
 import { seededDatabase } from "./db";
 
+vi.mock("@/lib/auth", () => ({ currentSession: async () => owner() }));
 vi.mock("@/lib/db/client", async (original) => ({ ...(await original<typeof import("@/lib/db/client")>()), appDb: vi.fn() }));
 
 let env: Awaited<ReturnType<typeof seededDatabase>>;
@@ -378,4 +382,59 @@ it("counts time on two computers once in Reports, Overview, People and a person'
   expect(report.clients.find((c) => c.id === project.clientId)!.seconds).toBe(60 * 60);
   expect(report.current).toMatchObject({ seconds, unattributedSeconds: 25 * 60 });
   expect(report.attribution).toMatchObject({ unattributedSeconds: 25 * 60 });
+});
+
+it("gives a firm that uses clients but no projects the same hours in My Firm, People, Reports, the People export and a client's summary", async () => {
+  const range = { from: "2031-11-03", to: "2031-11-09" };
+  const org = env.tables.orgs[0]!;
+  const start = dayStart(range.from, org.policy.timeZone);
+  const [grace, tomas] = [as("Grace Mukamana").memberId, as("Tomás Herrera").memberId];
+  const [bakery, office] = [randomUUID(), randomUUID()];
+  for (const [id, name, code, billable] of [[bakery, "Hill Bakery", "HILL", true], [office, "Own office", "OWN", false]]) {
+    await env.pool.query("insert into clients (id,org_id,name,code,aliases,domains,billable) values ($1,$2,$3,$4,'{}','{}',$5)", [id, org.id, name, code, billable]);
+    for (const member of [grace, tomas]) await env.pool.query("insert into client_assignments (org_id,member_id,client_id) values ($1,$2,$3)", [org.id, member, id]);
+  }
+  const block = (from: number, to: number, clientId: string | null, kind = "work") => ({
+    id: String(from), revision: 1, startMs: start + from * 3_600_000, endMs: start + to * 3_600_000, kind,
+    clientId, projectId: null, app: null, label: "Private sample", summary: null, deleted: false, confidence: null,
+  });
+  const send = (memberId: string, ...blocks: unknown[]) => desktopSync({ orgId: org.id, memberId }, { deviceId: randomUUID(), platform: "windows", appVersion: "2", blocks });
+  // Before core hours, past midnight, with idle time, and half an hour a second computer counts for the office instead.
+  await send(grace, block(7, 10, bakery), block(10, 11, bakery, "idle"), block(11, 12, null), block(23, 26, bakery));
+  await send(grace, block(9, 9.5, office));
+  await send(tomas, block(13, 15, office), block(33, 34, bakery));
+
+  const hour = 3600;
+  const [firm, people, reports] = [await getOverview(owner(), range), await getPeople(owner(), range), await getReports(owner(), { weekStart: range.from })];
+  const clients = [{ id: bakery, name: "Hill Bakery", billable: true, seconds: 6.5 * hour }, { id: office, name: "Own office", billable: false, seconds: 2.5 * hour }];
+  expect(firm.byClient).toEqual(clients);
+  expect(reports.clients.filter((c) => c.id).map(({ id, seconds }) => ({ id, seconds }))).toEqual(clients.map(({ id, seconds }) => ({ id, seconds })));
+  expect(firm).toMatchObject({ totalSeconds: 10 * hour, billableSeconds: 6.5 * hour, unattributedSeconds: 10 * hour, logged: 2 });
+  expect(reports.current).toMatchObject({ seconds: 10 * hour, billableSeconds: 6.5 * hour, unattributedSeconds: hour });
+  const exported = peopleTable(people, "").rows;
+  for (const [memberId, seconds] of [[grace, 7 * hour], [tomas, 3 * hour]] as const) {
+    const person = people.find((p) => p.memberId === memberId)!;
+    expect(person.seconds).toBe(seconds);
+    expect(reports.people.find((p) => p.id === memberId)!.seconds).toBe(seconds);
+    expect(String(exported.find((r) => r[0] === person.name)![3])).toBe((seconds / hour).toFixed(2));
+  }
+
+  const csv = await (await exportReports(new Request(`https://example.test/reports/export?date=${range.from}`))).text();
+  for (const name of ["Total", "Hill Bakery", "Own office", "Grace Mukamana", "Tomás Herrera"]) expect(csv).toContain(name);
+  expect(csv).toMatch(/Hill Bakery"?,[^,]*,"?6\.50/);
+  expect(csv).toMatch(/Own office"?,[^,]*,"?2\.50/);
+
+  for (const { id, seconds, billable } of clients) {
+    const [one, report] = [await getOverview(owner(), { ...range, clientId: id }), await getReports(owner(), { weekStart: range.from, clientId: id })];
+    expect(one).toMatchObject({ totalSeconds: seconds, billableSeconds: billable ? seconds : 0, logged: 2 });
+    expect(report.current).toMatchObject({ seconds, billableSeconds: billable ? seconds : 0 });
+    expect((await getPeople(owner(), { ...range, clientId: id })).map((p) => p.memberId).sort()).toEqual([grace, tomas].sort());
+    expect((await getOverview(owner(), { ...range, billable })).totalSeconds).toBe(seconds);
+    const summary = await getClientSummary(owner(), { ...range, clientId: id });
+    expect(summary).toMatchObject({ workedSeconds: seconds, billableSeconds: billable ? seconds : 0, people: 2, projects: [{ name: "No project", seconds }] });
+    expect(clientText(summary)).toContain(`tracked ${(seconds / hour).toFixed(2)} h for`);
+  }
+  const monday = { from: range.from, to: range.from };
+  expect((await getOverview(owner(), { ...monday, clientId: bakery })).totalSeconds).toBe(3.5 * hour);
+  expect((await getOverview(owner(), range)).coverage).toBe(firm.coverage);
 });
