@@ -57,6 +57,7 @@ const { values } = parseArgs({
     'v1-app-data': { type: 'string' },
     'review-v1-privacy': { type: 'boolean', default: false },
     'init-only': { type: 'boolean', default: false },
+    'record-from': { type: 'string' },
   },
 })
 
@@ -128,6 +129,7 @@ if (values['init-only']) {
   process.exit(0)
 }
 if (!values.helper) process.exit(64)
+if (values['record-from']) storage.recordFrom(Number(values['record-from']))
 // The session tables survive a restart with reading turned off.
 const readAgents = values['agent-sessions'] && privacyState !== 'review'
 store.setMeta('agent_sessions_enabled', readAgents ? '1' : '0')

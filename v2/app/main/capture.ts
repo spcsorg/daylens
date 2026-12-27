@@ -15,6 +15,8 @@ export interface CaptureOptions {
   // No browser's extension can reach this Daylens.
   noExtension?: boolean
   dataDir: string
+  // Enterprise: nothing from before this joins the record, whichever reader finds it.
+  readonly recordFrom?: number
   // Where V1 kept its settings; a new store starts with V1's pause and exclusions from there.
   v1AppData?: string
   log: (line: string) => void
@@ -77,7 +79,7 @@ export class Capture extends EventEmitter {
     this.state = 'starting'
     this.emit('state')
     this.startedAt = Date.now()
-    const child = utilityProcess.fork(this.o.service, ['--helper', this.o.helper, ...(this.o.helperArgs ?? []).flatMap((arg) => ['--helper-arg', arg]), '--data-dir', this.o.dataDir, ...APP_CAPTURE_FLAGS.filter((f) => f !== '--browser-history' || this.o.browserHistory), ...(this.o.noExtension ? ['--no-extension'] : []), ...previous], {
+    const child = utilityProcess.fork(this.o.service, ['--helper', this.o.helper, ...(this.o.helperArgs ?? []).flatMap((arg) => ['--helper-arg', arg]), '--data-dir', this.o.dataDir, ...APP_CAPTURE_FLAGS.filter((f) => f !== '--browser-history' || this.o.browserHistory), ...(this.o.noExtension ? ['--no-extension'] : []), ...(this.o.recordFrom ? ['--record-from', String(this.o.recordFrom)] : []), ...previous], {
       serviceName: 'Daylens Capture',
       stdio: ['ignore', 'pipe', 'pipe'],
     })
