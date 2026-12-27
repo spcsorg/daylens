@@ -8,7 +8,7 @@ import { CopyButton } from "../../ui/CopyButton";
 import { ToastView, useToast } from "../../ui/controls";
 import { Icon } from "../../ui/Icon";
 import { finish, firstDay } from "../actions";
-import { STEPS } from "../steps";
+import { Narrow } from "../SetupFrame";
 import { PaperCalendar } from "./PaperCalendar";
 
 const first = (name: string) => name.split(" ")[0]!;
@@ -68,9 +68,7 @@ export function ShareStep({ data, today, suggested, link }: { data: Setup; today
   );
   return (
     <>
-      <div className="setup-left">
-        <span role="img" aria-label="Daylens" className="login-logo" />
-        <div className="wl-spacer" />
+      <Narrow step="share" foot={<button type="button" className="btn quiet small" onClick={() => router.push(data.checksAccess ? "/setup/access" : "/setup/people")}>Back</button>}>
         <div className="wl-content">
           <div className="wl-heading">
             <h1>Share this link with your team</h1>
@@ -93,14 +91,7 @@ export function ShareStep({ data, today, suggested, link }: { data: Setup; today
           )}
           {copied && <button type="button" className="btn primary setup-on" aria-busy={busy} disabled={busy} onClick={carryOn}>Continue</button>}
         </div>
-        <div className="wl-spacer" />
-        <footer className="setup-foot">
-          <div className="wl-steps" role="img" aria-label={`Step ${STEPS.length} of ${STEPS.length}`}>
-            {STEPS.map((x) => <span key={x} className={x === "share" ? "on" : undefined} />)}
-          </div>
-          <button type="button" className="btn quiet small" onClick={() => router.push("/setup/people")}>Back</button>
-        </footer>
-      </div>
+      </Narrow>
       <div className="setup-calendar"><PaperCalendar value={day} today={today} workingDays={data.workingDays} onPick={pick} /></div>
       <ToastView toast={toast} />
     </>

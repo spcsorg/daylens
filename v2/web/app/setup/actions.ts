@@ -1,10 +1,10 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { addClients, addPerson, addProject, finishStep, saveFirm, setClientBillable, setFirstDay, setPersonRole, setPersonTeam, ValidationError } from "@/lib/data";
+import { addClients, addPerson, addProject, finishStep, saveFirm, setClientBillable, setFirstDay, setPersonRole, setPersonTeam, setWhoSees, ValidationError } from "@/lib/data";
 import { AccessError, type Session } from "@/lib/data/access";
 import { editDirectory } from "@/lib/data/directory";
-import { SETUP_STEPS } from "@/lib/domain/model";
+import { SETUP_STEPS, type AccessLevel } from "@/lib/domain/model";
 import { ROLES } from "@/lib/domain/roles";
 import { serverFailure } from "@/lib/serverFailures";
 import { requireSession } from "@/lib/session";
@@ -94,6 +94,23 @@ export async function personRole(id: string, role: string, teamId: string | null
 export async function newPeople(rows: { name: string; email: string; role: string; teamId: string | null }[]) {
   const answers: Result[] = [];
   for (const p of rows) answers.push(await run((s) => addPerson(s, { name: str(p.name), email: str(p.email), role: given(p.role), teamId: str(p.teamId) || null })));
+  return answers;
+}
+
+const level = (x: unknown): AccessLevel | null => {
+  if (x === null || x === "statistics" || x === "everything") return x;
+  throw new ValidationError({ form: "Pick Nothing, Statistics or Everything." });
+};
+
+/** What a few people see, one after another, with an answer for each. */
+export async function whoSees(rows: { id: string; firm?: AccessLevel | null; teams: Record<string, AccessLevel | null> }[]) {
+  const answers: Result[] = [];
+  for (const x of rows) {
+    answers.push(await run((s) => setWhoSees(s, str(x.id), {
+      ...(x.firm !== undefined && { firm: level(x.firm) }),
+      teams: Object.fromEntries(Object.entries(x.teams ?? {}).map(([id, to]) => [id, level(to)])),
+    })));
+  }
   return answers;
 }
 

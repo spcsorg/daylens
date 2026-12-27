@@ -3,12 +3,13 @@ import { createElement, type FunctionComponent } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import OverviewPage from "@/app/(admin)/overview/page";
+import { AccessStep, whoCanSee } from "@/app/setup/access/AccessStep";
 import { ClientsStep } from "@/app/setup/clients/ClientsStep";
 import { FirmStep } from "@/app/setup/firm/FirmStep";
 import SetupPage from "@/app/setup/page";
 import { defaultApprover } from "@/app/setup/people/PeopleList";
 import { PeopleStep } from "@/app/setup/people/PeopleStep";
-import { addClients, addPerson, addProject, createClient, finishStep, getMe, getSetup, saveFirm, setAccess, setClientBillable, setPersonRole, setPersonTeam, setClientArchived, updateMember, ValidationError } from "@/lib/data";
+import { addClients, addPerson, addProject, createClient, finishStep, getMe, getSetup, saveFirm, setAccess, setClientBillable, setPersonRole, setPersonTeam, setWhoSees, setClientArchived, updateMember, ValidationError } from "@/lib/data";
 import { markSetUp } from "@/lib/data/setup";
 import { AccessError } from "@/lib/data/access";
 import { appDb, asAdmin } from "@/lib/db/client";
@@ -221,4 +222,34 @@ it("keeps a team with people in it, whatever asks the database to remove it", as
   const drop = (who: string) => asAdmin(env.db, id(who), async (tx) => (await tx.execute(sql`delete from teams where id = ${rows[0]!.id}`)).rowCount);
   expect(await drop("Diane Ingabire")).toBe(0);
   expect(await drop(owner)).toBe(1);
+});
+
+it("changes only what someone sees, and says who can see a person", async () => {
+  const hana = id(staff);
+  const [audit, tax] = [team("Audit"), team("Tax")];
+  await setAccess(as(owner), hana, { firm: null, teams: { [audit]: "everything" }, leave: true, approve: true, export: false, add: false }, env.db);
+  await expect(setWhoSees(as("Diane Ingabire"), hana, { teams: { [tax]: "everything" } }, env.db)).rejects.toThrow(AccessError);
+  await expect(setWhoSees(as(owner), hana, { teams: { [audit]: null } }, env.db)).rejects.toThrow("Pick at least one team.");
+  await setWhoSees(as(owner), hana, { teams: { [tax]: "statistics" } }, env.db);
+  expect((await getMe(as(staff), env.db)).can).toEqual({ leave: true, approve: true, export: false, add: false });
+  const data = await read();
+  const seer = data.seers.find((x) => x.id === hana)!;
+  expect(seer).toMatchObject({ firm: null, teams: { [audit]: "everything", [tax]: "statistics" } });
+
+  const someone = { id: "eric", name: "Eric Habimana", owner: false, teamIds: [audit], approverId: "grace" };
+  const everyone = [someone, { id: "grace", name: "Grace Uwera", owner: false, teamIds: [], approverId: null }];
+  expect(whoCanSee(someone, [seer], everyone)).toBe("You and Hana, as Eric works. Grace, once Eric sends the week.");
+  expect(whoCanSee({ ...someone, teamIds: [tax] }, [seer], [])).toBe("You, as Eric works.");
+  const screen = text(AccessStep, { data });
+  for (const words of ["Who sees whom", staff, "Whole firm", "Who can see"]) expect(screen).toContain(words);
+});
+
+it("has nothing to check about who sees whom when only the owner sees anyone", async () => {
+  await env.pool.query("update orgs set setup = default");
+  await finishStep(as(owner), "people", env.db);
+  expect((await read()).done).toEqual(["people"]);
+  await env.pool.query("update orgs set setup = default");
+  await env.pool.query("begin; delete from access_grants; update members set role = 'employee', can_leave = false, can_approve = false, can_export = false, can_add = false, approver_id = null where role in ('admin', 'approver'); commit");
+  await finishStep(as(owner), "people", env.db);
+  expect((await read()).done).toEqual(["people", "access"]);
 });

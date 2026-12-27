@@ -7,7 +7,7 @@ import { teamInUse } from "@/lib/domain/lists";
 import { clockOf, weekdayName } from "@/lib/format";
 import { Icon } from "../../ui/Icon";
 import { saveYourFirm } from "../actions";
-import { STEPS } from "../steps";
+import { Narrow } from "../SetupFrame";
 import { forget, useKept } from "../useKept";
 
 const WEEK = [1, 2, 3, 4, 5, 6, 7];
@@ -82,9 +82,7 @@ export function FirmStep({ data }: { data: Setup }) {
 
   return (
     <>
-      <div className="setup-left">
-        <span role="img" aria-label="Daylens" className="login-logo" />
-        <div className="wl-spacer" />
+      <Narrow step="firm">
         <form
           className="wl-content setup-firm"
           noValidate
@@ -162,11 +160,7 @@ export function FirmStep({ data }: { data: Setup }) {
           {failed && <p className="setup-failed" role="alert">{failed}</p>}
           <div className="wl-actions"><button type="submit" className="btn primary wl-continue" aria-busy={busy} disabled={busy || !ready}>Continue</button></div>
         </form>
-        <div className="wl-spacer" />
-        <footer className="setup-foot">
-          <div className="wl-steps" role="img" aria-label={`Step 1 of ${STEPS.length}`}>{STEPS.map((x) => <span key={x} className={x === "firm" ? "on" : undefined} />)}</div>
-        </footer>
-      </div>
+      </Narrow>
       <aside className="setup-card setup-week" aria-hidden="true">
         <header><b>Your week</b><span>{f.start && f.end && `${at(f.start)} to ${at(f.end)}`}</span></header>
         <div>{WEEK.map((n) => <span key={n} data-on={f.workingDays.includes(n)}>{weekday(n)[0]}<i /></span>)}</div>
