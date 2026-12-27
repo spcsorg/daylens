@@ -17,7 +17,11 @@ export function Dialog({ title, heading, wide, onClose, onSubmit, children }: { 
     const opener = document.activeElement as HTMLElement | null;
     (ref.current?.querySelector<HTMLElement>("input, select, textarea") ?? ref.current?.querySelector<HTMLElement>(FOCUSABLE))?.focus();
     const key = (e: KeyboardEvent) => {
-      if (e.key === "Escape") return escape();
+      if (e.key === "Escape") {
+        // An open menu closes first.
+        if (!document.querySelector(":popover-open")) escape();
+        return;
+      }
       if (e.key !== "Tab" || !ref.current) return;
       const inside = [...ref.current.querySelectorAll<HTMLElement>(FOCUSABLE)];
       const first = inside[0];

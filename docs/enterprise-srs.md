@@ -7,7 +7,8 @@ These decisions take precedence over the earlier draft below.
 - Employees and Approvers have no admin access. An Admin sees what an owner gives them: totals or everything, for the whole organisation or selected teams. At least one active Admin must have access to the whole firm and settings. Internally, that role is called `owner`.
 - Postgres checks that team memberships, named approvers and client and project assignments stay within one organisation. Work email is unique within the organisation, ignoring case and surrounding spaces. Each linked Clerk subject identifies one member. Entra IDs are optional.
 - Postgres limits member and direct client assignment rows to an admin’s scope. The client catalogue remains available to admins across the firm. In the directory, an organisation admin sees all active clients. A team admin sees only active clients directly assigned to active people in scope. Project assignments stay separate.
-- The directory shows an employee’s named approver only when that person is an active Approver in the admin’s scope.
+- The directory shows an employee’s named approver only when that person is an active Approver in the admin’s scope. “Weeks go to” names that approver, or whoever leads their team, or an owner. When a team admin can’t see who it is, nobody is named.
+- The People page calls an employee Staff, an owner Owner, and an admin who sees everything in their own teams and approves their weeks a Director. Only an owner gives or changes the Director and Admin roles.
 
 ### Enterprise welcome
 
