@@ -41,7 +41,8 @@ export async function letGo() { await browser?.close().catch(() => {}); browser 
 export async function quit() {
   // The invented person keeps their hands off the mouse meanwhile, or their click closes the menu.
   const hold = path.join(DIR, 'hold'); writeFileSync(hold, ''); await wait(500)
-  try { desk('tray'); await wait(1500); desk('menu', 'Quit Daylens') } finally { rmSync(hold) }
+  // Windows closes a menu whose app isn't in front.
+  try { const front = desk('front'); await wait(700); desk('tray'); await wait(1500); screenShot('tray-menu'); say(`   in front: ${front}`); desk('menu', 'Quit Daylens') } finally { rmSync(hold) }
   const ok = await until(() => state().app === 0, 40_000)
   await letGo(); return ok
 }

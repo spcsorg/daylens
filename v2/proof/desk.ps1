@@ -47,6 +47,22 @@ public static class Desk {
     }, IntPtr.Zero);
     return found;
   }
+  [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
+  // Raises the app's window and clicks its title bar, as a person does before using the app.
+  public static bool Front(HashSet<uint> pids) {
+    var done = false;
+    EnumWindows((h, l) => {
+      uint pid; GetWindowThreadProcessId(h, out pid);
+      var s = new System.Text.StringBuilder(256); GetWindowTextW(h, s, 256);
+      Rect r;
+      if (!IsWindowVisible(h) || s.Length == 0 || !pids.Contains(pid) || !GetWindowRect(h, out r)) return true;
+      SetWindowPos(h, (IntPtr)(-1), 0, 0, 0, 0, 0x13); SetWindowPos(h, (IntPtr)(-2), 0, 0, 0, 0, 0x13);
+      Click((r.left + r.right) / 2, r.top + 20);
+      done = true;
+      return false;
+    }, IntPtr.Zero);
+    return done;
+  }
   public static List<string> Visible(HashSet<uint> pids) {
     var found = new List<string>();
     EnumWindows((h, l) => {
@@ -67,6 +83,11 @@ function Processes($name) { @(Get-Process -Name $name -ErrorAction SilentlyConti
 switch ($Command) {
   'pids' { Out ((Processes 'daylens-capture-windows' | ForEach-Object Id) -join ',') }
   'installing' { Out ([bool](Get-Process | Where-Object { $_.Name -like 'Daylens-Enterprise*' -or $_.Name -like 'Un_*' -or $_.Name -like 'old-uninstaller*' })) }
+  'front' {
+    $pids = New-Object 'System.Collections.Generic.HashSet[uint32]'
+    Processes 'Daylens Enterprise' | ForEach-Object { [void]$pids.Add([uint32]$_.Id) }
+    Out ([Desk]::Front($pids))
+  }
   'shot' {
     $b = [System.Windows.Forms.SystemInformation]::VirtualScreen
     $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
