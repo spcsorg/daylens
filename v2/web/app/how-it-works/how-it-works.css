@@ -4,7 +4,8 @@
   from { opacity: 0; }
 }
 
-.how { position: relative; min-height: 100svh; }
+.welcome.how { position: relative; min-height: 100svh; }
+.how h1 { text-wrap: balance; }
 .how-mark, .how-logo { flex: none; background: url("../../../app/renderer/src/screens/onboarding/welcome/logo.svg") center / contain no-repeat; }
 .how-mark { width: 28px; height: 28px; }
 .how .wl-left { padding-left: clamp(24px, 12.5vw - 88px, 72px); }
@@ -68,7 +69,7 @@
   .how-day section { animation: none; }
 }
 @media (max-width: 800px) {
-  .how { flex-direction: column-reverse; justify-content: flex-end; gap: 24px; padding: 16px; }
+  .welcome.how { flex-direction: column-reverse; justify-content: flex-end; gap: 24px; padding: 16px; }
   .how .wl-stage { flex: 1 1 50svh; min-height: 420px; }
   .how .wl-left { width: 100%; padding: 0 8px 8px; }
   .how .wl-content { width: 100%; }
