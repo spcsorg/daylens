@@ -1,4 +1,4 @@
-type Navigation = { currentEntry: { key: string } | null; traverseTo(key: string): Record<"committed" | "finished", Promise<unknown>> };
+type Navigation = { currentEntry: { key: string } | null; entries(): { key: string }[]; traverseTo(key: string): Record<"committed" | "finished", Promise<unknown>> };
 
 const browser = () => window as { navigation?: Navigation } & Pick<Window, "history" | "location">;
 const place = () => ({ key: browser().navigation?.currentEntry?.key, url: window.location.href, state: window.history.state as unknown });
@@ -27,10 +27,14 @@ export function holdPlace() {
     const { navigation } = browser();
     if (navigation && home.key) {
       returning = true;
-      // A move that overtakes this one rejects these; it reports itself, and the page returns again.
       const { committed, finished } = navigation.traverseTo(home.key);
-      committed.catch(() => {});
       finished.catch(() => {});
+      committed.catch(() => {
+        // Another move overtook this one, which reports itself, or a save made the router put the page on a new entry.
+        if (navigation.entries().some((entry) => entry.key === home.key)) return;
+        returning = false;
+        home = place();
+      });
     } else {
       // Older browsers can't say which way the move went, so the page's address goes back on top.
       window.history.pushState(home.state, "", home.url);

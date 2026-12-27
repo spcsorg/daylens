@@ -12,6 +12,7 @@ function tab(keys: boolean, entries: string[], at: number) {
     },
     navigation: keys ? {
       get currentEntry() { return { key: entries[at]! }; },
+      entries: () => entries.map((key) => ({ key })),
       traverseTo: vi.fn((key: string) => {
         queue.push(key);
         return { committed: Promise.reject(new Error("overtaken")), finished: Promise.reject(new Error("overtaken")) };
@@ -28,7 +29,7 @@ function tab(keys: boolean, entries: string[], at: number) {
       browser.addEventListener("popstate", () => router(entries[at]));
     },
     go(to: string) { at = entries.indexOf(to); browser.dispatchEvent(new Event("popstate")); },
-    settle() { for (let key; (key = queue.shift()); ) if (key !== entries[at]) this.go(key); },
+    settle() { for (let key; (key = queue.shift()); ) if (key !== entries[at] && entries.includes(key)) this.go(key); },
     get at() { return entries[at]; },
     entries,
   };
@@ -92,6 +93,21 @@ it("returns when another move overtakes the return", async () => {
   expect(t.at).toBe("week");
   expect(ask).toHaveBeenCalledTimes(1);
   expect(t.router).not.toHaveBeenCalled();
+});
+
+it("lets go when a save puts the page on a new entry before the return arrives", async () => {
+  const t = tab(true, ["firm", "week"], 1);
+  await t.open();
+  const hold = holdPlace();
+  hold.update(() => false);
+  t.go("firm");
+  t.browser.history.pushState(null, "", "saved week");
+  hold.update(() => true);
+  t.settle();
+  await new Promise((done) => setTimeout(done));
+  expect(t.entries).toEqual(["firm", "saved week"]);
+  t.go("firm");
+  expect(t.router.mock.calls).toEqual([["firm"]]);
 });
 
 it("puts the page's own address back in browsers that can't name an entry", async () => {
