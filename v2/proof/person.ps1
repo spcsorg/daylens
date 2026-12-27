@@ -9,7 +9,7 @@ public static class Hand {
 '@
 $f = New-Object System.Windows.Forms.Form
 $f.Text = $Title; $f.TopMost = $true
-$click = { [void][Hand]::SetCursorPos($f.Left + $f.Width / 2 + (Get-Random -Maximum 20), $f.Top + $f.Height / 2); [Hand]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); [Hand]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero) }
+$click = { if (Test-Path (Join-Path $env:PROOF_DIR 'hold')) { return }; [void][Hand]::SetCursorPos($f.Left + $f.Width / 2 + (Get-Random -Maximum 20), $f.Top + $f.Height / 2); [Hand]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); [Hand]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero) }
 $t = New-Object System.Windows.Forms.Timer; $t.Interval = 10000; $t.Add_Tick($click)
 $f.Add_Shown({ & $click; $t.Start() })
 [System.Windows.Forms.Application]::Run($f)

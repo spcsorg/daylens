@@ -64,7 +64,7 @@ try {
   check('the last page names the firm', /^What .+ sees$/.test(await page.getByRole('heading', { level: 1 }).innerText()), await page.getByRole('heading', { level: 1 }).innerText())
   await wait(45_000)
   check('45 seconds of work before Start leaves no recorder, no record and nothing sent', nothing(), JSON.stringify(p.state().helper))
-  p.desk('close', 'Daylens Enterprise'); check('closing the window before Start ends Daylens', await until(() => p.state().app === 0, 30_000)); await p.letGo()
+  p.desk('close', p.state().windows[0]); check('closing the window before Start ends Daylens', await until(() => p.state().app === 0, 30_000)); await p.letGo()
   page = await p.start()
   await page.getByRole('heading', { name: 'Your calendar fills itself in' }).waitFor()
   await wait(5000); check('opened again it is still signed in, and still records nothing', nothing())

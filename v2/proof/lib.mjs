@@ -2,7 +2,7 @@ import { chromium } from '@playwright/test'
 import Database from 'better-sqlite3'
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { claude, claudeCtx } from '../tests/agents/fixtures.ts'
 
@@ -39,7 +39,9 @@ export async function start(launch = true) {
 }
 export async function letGo() { await browser?.close().catch(() => {}); browser = undefined }
 export async function quit() {
-  desk('tray'); await wait(1500); desk('menu', 'Quit Daylens')
+  // The invented person keeps their hands off the mouse meanwhile, or their click closes the menu.
+  const hold = path.join(DIR, 'hold'); writeFileSync(hold, ''); await wait(500)
+  try { desk('tray'); await wait(1500); desk('menu', 'Quit Daylens') } finally { rmSync(hold) }
   const ok = await until(() => state().app === 0, 40_000)
   await letGo(); return ok
 }
