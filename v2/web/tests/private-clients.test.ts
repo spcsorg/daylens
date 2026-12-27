@@ -1,6 +1,6 @@
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it } from "vitest";
-import { createClient, getCatalog, getMe, getTotals, setAccess, updateClient, ValidationError } from "@/lib/data";
+import { assign, createClient, createProject, getCatalog, getMe, getTotals, setAccess, updateClient, ValidationError } from "@/lib/data";
 import { asAdmin } from "@/lib/db/client";
 import { NOW, seededDatabase } from "./db";
 
@@ -75,4 +75,23 @@ it("hides a private client, its projects and its teams from someone who sees onl
 it("still shows it to a director, who sees the people working on it, and to nobody on the staff", async () => {
   expect(await seen(director)).toMatchObject({ private: true });
   expect((await raw("Grace Mukamana", sql`select 1 from clients where id = ${lakeside()}`)).rows).toEqual([]);
+});
+
+it("shows someone who sees one team in full only the private clients that team is on", async () => {
+  const client = await createClient(as(owner), { name: "Heron Holdings", code: "HER", billable: true, aliases: [], domains: [], emailDomains: [], private: true, teamIds: [team("Audit")] }, env.db);
+  const project = await createProject(as(owner), { clientId: client, name: "Sale advice", code: "HER-SALE", billable: true, keywords: [] }, env.db);
+  const names = async (name: string) => (await getCatalog(as(name), WEEK, env.db)).clients.map((c) => c.name);
+  expect(await names(director)).not.toContain("Heron Holdings");
+  expect((await raw(director, sql`select 1 from projects where id = ${project}`)).rows).toEqual([]);
+  const auditor = env.tables.teamMembers.find((r) => r.teamId === team("Audit") && r.memberId !== id(director))!.memberId;
+  await assign(as(owner), { projectId: project, memberId: auditor }, env.db);
+  expect(await names(director)).toContain("Heron Holdings");
+  expect(await names(hr)).not.toContain("Heron Holdings");
+});
+
+it("logs who made a client private or opened it up", async () => {
+  await updateClient(as(owner), lakeside(), { private: false }, env.db);
+  await updateClient(as(owner), lakeside(), { name: NAME }, env.db);
+  const { rows } = await env.pool.query("select detail from audit_log where action = 'client.updated' and target = $1 order by at", [`client:${lakeside()}`]);
+  expect(rows.map((r) => r.detail)).toEqual(["private on", "private off", null]);
 });
