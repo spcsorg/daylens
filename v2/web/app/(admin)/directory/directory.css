@@ -62,5 +62,6 @@
   .directory-people td:first-child { grid-column: 1 / -1; }
   .directory-people td:nth-child(2) { padding-left: 40px; }
   .directory :is(.field, .pick) { font-size: 16px; height: 44px; }
+  .directory .search > svg { top: 14px; }
   .directory .form-row { grid-template-columns: 1fr; }
 }
