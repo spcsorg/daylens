@@ -37,7 +37,7 @@ it("shows an owner the firm, then what's left to do only while they're setting u
   expect(titles).toEqual(["Welcome to Daylens", `This is set up for ${env.tables.orgs[0]!.shortName}`, "Timesheets fill themselves in", "Weeks come to you", "Ask about any week"]);
   expect(props.done).toBe("/overview");
   expect(text).toContain(`${env.tables.teams.length} teams, ${env.tables.members.length} people`);
-  expect(text).toContain("send it on Friday");
+  expect(text).toContain("send it. You approve it");
   await env.pool.query("update orgs set setup = default");
   const first = await open("Paul Mwangi");
   expect(first.titles.at(-1)).toBe("Four things to do");
