@@ -5,8 +5,9 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import type { SyncConfig, SyncPayload, TimesheetDue } from '../app/shared/desktopSync.ts'
 import type { Daylens } from './daylens.ts'
+import { member } from './member.ts'
 
-export const member = { memberId: 'member_1', orgId: 'org_1', name: 'Example Employee', email: 'staff@example.com', orgName: 'Example Firm', role: 'employee' }
+export { member }
 
 export const attach = async (d: Daylens, name: string) => test.info().attach(name, {
   body: await d.window.screenshot({ path: test.info().outputPath(name + '.png'), animations: 'disabled', scale: 'css' }), contentType: 'image/png',
@@ -87,6 +88,13 @@ export const returning = (prefs: object) => (w: Daylens['world']) => {
   mkdirSync(members, { recursive: true })
   renameSync(w.data, path.join(members, id))
   writeFileSync(path.join(members, id, 'shell.json'), JSON.stringify({ ...JSON.parse(readFileSync(path.join(w.shell, 'shell.json'), 'utf8')), ...prefs }))
+}
+
+/** Leaves a returning member signed in, as Daylens last closed. Without `known`, as Daylens saved it before it kept who the person was. */
+export const signedIn = (known = true) => (w: Daylens['world']) => {
+  returning({ sawFirm: true })(w)
+  const saved = { token: 'fixture-client-token', session: 'sess_1', issuer: 'https://clerk.example.com', me: 'https://work.example.com/api/desktop/me', ...(known && { member: { ...member, email: undefined } }) }
+  writeFileSync(path.join(w.shell, 'Enterprise', 'work-session'), Buffer.from(JSON.stringify(saved)).reverse(), { mode: 0o600 })
 }
 
 export async function signIn({ window }: Daylens): Promise<void> {

@@ -24,7 +24,8 @@ interface SignIn {
   created_session_id?: string
 }
 
-type Session = { token: string; session: string }
+// `member`: who the server last said this is, without their email, so the app can open before it is asked again.
+type Session = { token: string; session: string; member?: WorkMember }
 type Options = { publishableKey: string; server: string; vault: KeyStore; fetch?: typeof fetch }
 type Call = { body?: string | URLSearchParams; headers?: Record<string, string>; signal?: AbortSignal; rotate?: (token: string) => void; removed?: boolean }
 
@@ -103,7 +104,7 @@ export function createWorkEmail({ publishableKey, server, vault, fetch: request 
       if (raw === null) return null
       const saved = JSON.parse(raw)
       requireValid(saved.issuer === issuer && saved.me === me && text(saved.token) && text(saved.session))
-      return { token: saved.token, session: saved.session }
+      return { token: saved.token, session: saved.session, member: saved.member }
     } catch {
       throw new WorkEmailError('denied')
     }
@@ -126,7 +127,7 @@ export function createWorkEmail({ publishableKey, server, vault, fetch: request 
     if (typeof expected === 'string') requireValid(member.email.toLowerCase() === expected.toLowerCase())
     else if (expected) requireValid(member.orgId === expected.orgId && member.memberId === expected.memberId)
     try {
-      vault.save(JSON.stringify({ ...client, issuer, me }))
+      vault.save(JSON.stringify({ token: client.token, session: client.session, member: { ...member, email: undefined }, issuer, me }))
     } catch {
       throw new WorkEmailError('storage')
     }
@@ -183,12 +184,26 @@ export function createWorkEmail({ publishableKey, server, vault, fetch: request 
       return (await authorize({ token: attempt.token, session: response.created_session_id }, id, attempt.email)).member
     },
 
+    /** Who the saved session was last verified as, at once and without the network, or null. `resume` still has to check it. */
+    saved(): WorkMember | null {
+      try {
+        const member = load()?.member
+        return member ? { ...memberOf({ ...member, email: member.name }), email: '' } : null
+      } catch {
+        return null
+      }
+    },
+
     async resume() {
       firstSync = undefined
       const id = generation
-      try {
+      const next = turn.then(async () => {
         const client = load()
         return client ? (await authorize(client, id)).member : null
+      })
+      turn = next.catch(() => {})
+      try {
+        return await next
       } catch (e) {
         if (id === generation && !(e instanceof WorkEmailError && (e.code === 'network' || e.code === 'storage'))) clear()
         throw e

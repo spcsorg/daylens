@@ -58,7 +58,7 @@ export function Account({ member, current, onSettings }: { member: WorkMember; c
       {/* Fixed, so the sidebar doesn't cut it off, folded or open. */}
       <Popover open={open} onClose={close} className="account-menu" at={{ position: 'fixed', left: 12, bottom: 56 }}>
         <div className="account-who">
-          <Fade>{member.email}</Fade>
+          {member.email && <Fade>{member.email}</Fade>}
           <Fade>{member.orgName}</Fade>
         </div>
         <div className="menu-sep" />

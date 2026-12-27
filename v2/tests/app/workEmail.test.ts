@@ -216,6 +216,27 @@ test('revoked membership clears saved credentials and network failure cannot pre
   assert.equal(vault.load(), null)
 })
 
+test('a saved sign-in says who it was for without the network, with no email, until it is cleared', async () => {
+  const { client, replies, calls, vault } = fixture()
+  const auth = client()
+  assert.equal(auth.saved(), null)
+  await auth.send(member.email)
+  replies.push(signIn(complete, 'third'), Response.json({ jwt: 'short-lived' }), Response.json(member))
+  await auth.verify('123456')
+  const asked = calls.length
+  assert.deepEqual(client().saved(), { ...member, email: '' })
+  assert.equal(calls.length, asked)
+  const { member: _, ...older } = JSON.parse(vault.load()!)
+  vault.save(JSON.stringify(older))
+  assert.equal(client().saved(), null, 'an older sign-in is checked first')
+  vault.save(JSON.stringify({ ...older, member: { ...member, role: 'king' } }))
+  assert.equal(client().saved(), null)
+  vault.save(JSON.stringify({ ...older, member, me: 'https://other.example/api/desktop/me' }))
+  assert.equal(client().saved(), null, 'another server')
+  vault.clear()
+  assert.equal(client().saved(), null)
+})
+
 test('a session that cannot be saved securely says so instead of refusing the work email', async () => {
   const cipher = (backend: string) => ({
     isEncryptionAvailable: () => backend !== 'basic_text',

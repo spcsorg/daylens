@@ -60,6 +60,9 @@ let authorizing = false
 let started = false
 let manualSignIn = false
 let resumeTimer: ReturnType<typeof setTimeout> | undefined
+// The saved sign-in was checked with the server, or couldn't be for want of a network.
+let checked = false
+let verified = false
 const log = (line: string) => process.stderr.write(`${line}\n`)
 
 // macOS also names the key that encrypts the saved sign-in after the app.
@@ -181,6 +184,36 @@ function configureHours(): void {
   void capture.request({ op: 'ai', ...message }, undefined, ports)
 }
 
+/** Sync waits for the first check of a saved sign-in, which it would otherwise repeat; offline, it starts and retries by itself. */
+function startSync(): void {
+  if (!work?.member || !auth || !reader || sync || !checked || work.sync?.state === 'denied') return
+  const child = reader
+  let lastOutcome: string | undefined
+  sync = startWorkSync({
+    ...auth.sync(work.member, (member) => {
+      if (work.member && member.role !== work.member.role) {
+        work.member = member
+        pushShell()
+      }
+    }, remindTimesheet),
+    appVersion: app.getVersion(),
+    lastSyncMs: work.sync?.lastSyncMs,
+    async read(message, signal) {
+      child.postMessage(message)
+      const [response] = await once(child, 'message', { signal })
+      return response
+    },
+    status(value) {
+      if (value.state !== 'syncing' && value.state !== lastOutcome) {
+        lastOutcome = value.state
+        void auth?.track(value.state === 'synced' ? 'sync_succeeded' : 'sync_failed')
+      }
+      work.sync = value
+      pushShell()
+    },
+  })
+}
+
 function startReader(): void {
   if (quitting) return
   reader = utilityProcess.fork(paths.reader, [], { serviceName: 'Daylens Reader', stdio: 'inherit' })
@@ -188,33 +221,7 @@ function startReader(): void {
   configureReader()
   const { port1, port2 } = new MessageChannelMain()
   reader.postMessage({ type: 'port' }, [port1])
-  if (work?.member && auth && work.sync?.state !== 'denied') {
-    const child = reader
-    let lastOutcome: string | undefined
-    sync = startWorkSync({
-      ...auth.sync(work.member, (member) => {
-        if (work.member && member.role !== work.member.role) {
-          work.member = member
-          pushShell()
-        }
-      }, remindTimesheet),
-      appVersion: app.getVersion(),
-      lastSyncMs: work.sync?.lastSyncMs,
-      async read(message, signal) {
-        child.postMessage(message)
-        const [response] = await once(child, 'message', { signal })
-        return response
-      },
-      status(value) {
-        if (value.state !== 'syncing' && value.state !== lastOutcome) {
-          lastOutcome = value.state
-          void auth?.track(value.state === 'synced' ? 'sync_succeeded' : 'sync_failed')
-        }
-        work.sync = value
-        pushShell()
-      },
-    })
-  }
+  startSync()
   mainPort = port2
   port2.on('message', ({ data }) => {
     if (typeof data?.id === 'number') {
@@ -492,24 +499,53 @@ const requests = new AssistantRequests({
   log,
 })
 
+/** Checks the saved sign-in. The app may already be open on it, and closes again if the firm has ended it. */
 async function resumeWork(delay = 5_000): Promise<void> {
-  if (!work || !auth || work.member || manualSignIn || quitting) return
+  if (!work || !auth || verified || manualSignIn || quitting) return
   let member: WorkMember | null = null
+  let failed: string | undefined
   try {
     member = await auth.resume()
   } catch (err) {
-    if (manualSignIn || quitting) return
-    work.error = workError(err)
-    if (work.error === 'network') resumeTimer = setTimeout(() => void resumeWork(Math.min(delay * 3, 120_000)), delay)
+    failed = workError(err)
   }
   if (manualSignIn || quitting) return
+  const open = work.member
+  if (failed === 'network' || (open && failed === 'storage')) resumeTimer = setTimeout(() => void resumeWork(Math.min(delay * 3, 120_000)), delay)
+  else if (open && (!member || member.memberId !== open.memberId || member.orgId !== open.orgId)) return endWork(failed)
+  if (open) {
+    checked = true
+    if (member) {
+      verified = true
+      work.member = member
+      pushShell()
+    }
+    return startSync()
+  }
+  if (failed) work.error = failed
   if (member) signedIn(member)
   else if (win) pushShell()
   else win = createWindow()
 }
 
-function reopen(): void {
-  if (app.isPackaged && !TEST_BUILD) app.relaunch()
+const ENDED = '--work-ended='
+
+/** Back to the sign-in page, which says why. The sign-in itself is already gone from this computer. */
+async function endWork(reason = ''): Promise<void> {
+  if (!work) return
+  quitting = true
+  sync?.stop()
+  stopServer()
+  win?.hide()
+  tray?.destroy()
+  work.member = null
+  await Promise.allSettled([stopServices()])
+  reopen(reason)
+}
+
+function reopen(reason = ''): void {
+  const args = process.argv.slice(1).filter((a) => !a.startsWith(ENDED))
+  if (app.isPackaged && !TEST_BUILD) app.relaunch({ args: reason ? [...args, ENDED + reason] : args })
   app.exit(0)
 }
 
@@ -552,7 +588,7 @@ async function workAction(action: WorkAction): Promise<ActionResult> {
         await dialog.showMessageBox({ type: 'error', message: 'Daylens couldn’t finish signing out. Reopen Daylens and try again.' })
       } else if (updateReady) {
         // It installs as Daylens ends, which a plain restart would get in the way of.
-        await installUpdate(reopen)
+        await installUpdate(() => reopen())
         return { ok: true }
       }
       reopen()
@@ -702,6 +738,10 @@ app.whenReady().then(() => {
     }
     reportWork = crashReporter(auth.sentryDsn, app.getVersion())
     watchFailures(reportWork)
+    // Their day is on this computer, so it opens and records at once, and the server is asked behind it.
+    const known = auth.saved()
+    if (known) signedIn(known, undefined, true)
+    else if (process.argv.some((a) => a === ENDED + 'removed')) work.error = 'removed'
     if (interactive && !win) win = createWindow()
     void resumeWork()
   } else {
@@ -720,8 +760,10 @@ function startRecording(): void {
   startReader()
 }
 
-function signedIn(member: WorkMember, from?: number): void {
+/** `saved`: the server hasn't been asked yet whether this is still so. */
+function signedIn(member: WorkMember, from?: number, saved = false): void {
   if (!work || work.member) return
+  checked = verified = !saved
   selectWorkMember(member)
   work.member = member
   delete work.error
