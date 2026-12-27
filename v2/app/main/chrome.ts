@@ -4,10 +4,10 @@
 import { nativeTheme, type BrowserWindow, type BrowserWindowConstructorOptions } from 'electron'
 
 // tokens.css --bg-sidebar and --text-2, light and dark; and the page setup shows with no title bar over it: --bg-window, or
-// in Enterprise --ent-chrome and --ent-secondary.
+// in Enterprise the paper's own surface and quiet text (screens/onboarding/daylight/paper.css).
 const HEIGHT = 44
 const PERSONAL = { light: { bg: '#f4f5f7', symbols: '#4b5158' }, dark: { bg: '#1c1f23', symbols: '#b4b9bf' } }
-const WORK_WELCOME = { light: { bg: '#f9fbfc', symbols: '#405a74' }, dark: { bg: '#0b1520', symbols: '#a9b8c8' } }
+const WORK_WELCOME = { light: { bg: '#fafaf7', symbols: '#4b5c5c' }, dark: { bg: '#0b1617', symbols: '#b4c1bd' } }
 const WELCOME = { light: { ...PERSONAL.light, bg: '#ffffff' }, dark: { ...PERSONAL.dark, bg: '#141619' } }
 
 function frame(enterprise: boolean, onboarded: boolean) {

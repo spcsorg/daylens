@@ -1,0 +1,104 @@
+/* The desktop's own pages beside the lake (daylight/paper.css): sign-in, the welcome and the window permission. */
+.welcome.painted {
+  --border: var(--paper-line);
+  --muted: var(--secondary);
+  --field: var(--paper-sheet);
+  --bg-raised: var(--paper-sheet);
+  --bg-hover: color-mix(in oklch, var(--ink) 6%, transparent);
+  --sel: var(--bg-hover);
+  --line: var(--paper-line);
+  --text: var(--ink);
+  --sans: var(--paper-type);
+}
+
+.fr-firm {
+  margin: 0 0 9px 2px;
+  font: 570 14px/1.42 var(--paper-type);
+}
+
+.fr-card {
+  margin: 0;
+  padding: 0 17px;
+  list-style: none;
+  background: var(--paper-sheet);
+  border-radius: 20px;
+  box-shadow: 0 0 0 1px var(--paper-line), 0 2px 3px #0b392507, 0 8px 16px -12px #0b392512;
+}
+
+.fr-card li {
+  display: flex;
+  gap: 14px;
+  padding: 16px 0;
+}
+
+.fr-card li + li {
+  border-top: 1px solid var(--paper-line);
+}
+
+.fr-card svg {
+  flex: none;
+  margin-top: 1px;
+  color: var(--action);
+}
+
+.fr-card strong {
+  font: 570 15px/1.42 var(--paper-type);
+}
+
+.fr-card p {
+  margin: 3px 0 0;
+  font: 14px/1.4 var(--paper-type);
+  color: var(--secondary);
+  text-wrap: pretty;
+}
+
+.welcome.painted :is(.wl-field, .wl-email) {
+  font: 570 14px/1.42 var(--paper-type);
+  color: var(--ink);
+}
+
+.welcome.painted .wl-email input {
+  height: 59px;
+  padding: 0 17px;
+  border-radius: 20px;
+  font: 520 16px/1.4 var(--paper-type);
+}
+
+.welcome.painted .wl-code {
+  font: 570 20px/1 var(--paper-type);
+}
+
+.welcome.painted .wl-code span {
+  border-radius: 14px;
+}
+
+.welcome.painted .wl-sign-in [role='alert'] {
+  font: 14px/1.42 var(--paper-type);
+}
+
+.welcome.painted .wl-code-links {
+  font: 14px/1.42 var(--paper-type);
+}
+
+.welcome.painted .wl-sign-in .wl-continue:disabled:not([aria-busy='true']) {
+  background: var(--action);
+  color: var(--on-primary);
+  opacity: 0.5;
+}
+
+.welcome.painted .chat-card {
+  min-height: 62px;
+  padding: 10px 17px;
+  border: none;
+  border-radius: 20px;
+  box-shadow: 0 0 0 1px var(--paper-line), 0 2px 3px #0b392507, 0 8px 16px -12px #0b392512;
+}
+
+.welcome.painted .chat-card-title {
+  font: 570 15px/1.42 var(--paper-type);
+}
+
+.welcome.painted :is(.chat-card-detail, .ob-detail) {
+  font: 14px/1.4 var(--paper-type);
+  color: var(--secondary);
+}
