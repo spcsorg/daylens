@@ -78,7 +78,7 @@ export function AccessStep({ data }: { data: Setup }) {
     const r = await finish("access").catch(() => lost);
     if (!r.ok) return notify({ text: r.message, error: true });
     forget("access");
-    router.push("/setup/share");
+    router.push("/setup/ready");
   });
 
   return (
@@ -130,7 +130,7 @@ export function AccessStep({ data }: { data: Setup }) {
           )}
           <div className="wl-actions">
             <button type="button" className="btn quiet" disabled={busy} onClick={() => router.push("/setup/people")}>Back</button>
-            <button type="button" className="btn primary wl-continue" aria-busy={busy} disabled={busy || seers.some(blind)} onClick={save}>Continue</button>
+            <button type="button" className="btn primary wl-continue" aria-busy={busy} disabled={busy || seers.some(blind)} onClick={save}>Finish</button>
           </div>
         </div>
       </Narrow>

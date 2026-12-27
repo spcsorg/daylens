@@ -7,6 +7,7 @@ import { AccessStep, whoCanSee } from "@/app/setup/access/AccessStep";
 import { ClientsStep } from "@/app/setup/clients/ClientsStep";
 import { FirmStep } from "@/app/setup/firm/FirmStep";
 import SetupPage from "@/app/setup/page";
+import { Ready } from "@/app/setup/ready/Ready";
 import { defaultApprover } from "@/app/setup/people/PeopleList";
 import { PeopleStep } from "@/app/setup/people/PeopleStep";
 import { addClients, addPerson, addProject, createClient, finishStep, getMe, getSetup, saveFirm, setAccess, setClientBillable, setPersonRole, setPersonTeam, setWhoSees, setClientArchived, updateMember, ValidationError } from "@/lib/data";
@@ -252,4 +253,13 @@ it("has nothing to check about who sees whom when only the owner sees anyone", a
   await env.pool.query("begin; delete from access_grants; update members set role = 'employee', can_leave = false, can_approve = false, can_export = false, can_add = false, approver_id = null where role in ('admin', 'approver'); commit");
   await finishStep(as(owner), "people", env.db);
   expect((await read()).done).toEqual(["people", "access"]);
+});
+
+it("thanks the owner with what the firm really has", async () => {
+  await env.pool.query("update clients set archived_at = null");
+  const data = await read();
+  const screen = text(Ready, { data });
+  const clients = data.clients.filter((c) => !c.own);
+  expect(screen).toContain(`Thank you, ${data.you.split(" ")[0]}. ${data.firm} has ${clients.length} clients, ${clients.flatMap((c) => c.projects).length} projects and ${data.people.length + 1} people.`);
+  for (const t of data.teams) expect(screen).toContain(t.name);
 });
