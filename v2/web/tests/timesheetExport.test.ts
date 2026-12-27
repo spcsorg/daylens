@@ -24,6 +24,7 @@ vi.mock("@/lib/data", () => ({
       { memberId: "submitted", date: "2026-12-16", projectId: "p3", client: "Kivu Ridge (internal)", project: "Training", hours: 3, billable: false, description: "IFRS 18 course" },
     ],
   }),
+  logExport: async () => {},
 }));
 
 const request = (filter: string, format = "csv") => GET(new Request(`https://example.test/export/timesheets?format=${format}${filter}`), {
