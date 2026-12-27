@@ -132,14 +132,15 @@ export function getWaiting(session: Session, db: Db = appDb()) {
       .orderBy(asc(sql`lower(${s.waitingClients.name})`), asc(sql`lower(${s.waitingClients.project})`));
     return rows.map((row) => {
       const { name: project, teamIds } = planOf(t, access, row);
-      const teams = teamsOf(t, access).filter((x) => teamIds.includes(x.id)).map((x) => x.name).sort((a, b) => a.localeCompare(b));
+      const shown = teamsOf(t, access).filter((x) => teamIds.includes(x.id)).sort((a, b) => a.name.localeCompare(b.name));
       return {
         id: row.id,
         name: row.name,
         isNew: !findClient(t, access, row.name),
         project,
-        teamIds,
-        team: !row.teamId && teams.length > 0 && teams.length === lists.length ? "Everyone" : teams.join(", ") || null,
+        /** Only the teams named on screen, so one the person has lost can't come back unseen. */
+        teamIds: shown.map((x) => x.id),
+        team: !row.teamId && shown.length > 0 && shown.length === lists.length ? "Everyone" : shown.map((x) => x.name).join(", ") || null,
       };
     });
   });
@@ -175,6 +176,7 @@ export function approveWaiting(session: Session, seen: Seen[], db: Db = appDb())
     const added = { clients: 0, projects: 0 };
     // Worked out before anything is added, so one row can't change what another was shown to make.
     const plans = rows.map((row) => ({ row, ...planOf(t, access, row) }));
+    for (const { row } of plans) if (row.teamId) requireAssignee(t, access, { teamId: row.teamId }, true);
     const same = (x: Seen, name: string | null, teamIds: string[]) => x.project === name && [...x.teamIds].sort().join() === [...teamIds].sort().join();
     if (!plans.every((p) => seen.some((x) => x.id === p.row.id && same(x, p.name, p.teamIds)))) throw new ValidationError({ form: CHANGED });
     for (const { row, name, teamIds } of plans) {
@@ -195,7 +197,6 @@ export function approveWaiting(session: Session, seen: Seen[], db: Db = appDb())
         added.projects++;
       }
       if (row.teamId) {
-        requireAssignee(t, access, { teamId: row.teamId }, true);
         // The client goes on that team's list too, unless it's a lead's own team, which has none.
         const link = { orgId: access.org.id, clientId: client.id, teamId: row.teamId };
         if (t.teams.some((x) => x.id === row.teamId && !x.leadId) && !t.clientTeams.some((x) => x.clientId === client.id && x.teamId === row.teamId)) {

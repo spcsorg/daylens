@@ -453,12 +453,13 @@ it("gives a team admin's Claude their own teams, and refuses a team they have lo
   await q("delete from access_grants where member_id = $1 and team_id = $2", [diane.memberId, tax]);
   const fewer = await getWaiting(diane, env.db);
   expect(fewer.map((r) => [r.name, r.team])).toEqual([["Fern Books", null], ["Tamsin Foods", "Accounting"]]);
-  await expect(approveWaiting(diane, before, env.db)).rejects.toThrow("That list has changed");
-  await expect(approveWaiting(diane, fewer, env.db)).rejects.toThrow(AccessError);
+  for (const rows of [before, fewer, [fewer[0]!]]) await expect(approveWaiting(diane, rows, env.db)).rejects.toThrow(AccessError);
+  await expect(approveWaiting(diane, [before[1]!], env.db)).rejects.toThrow("That list has changed");
   expect(await q("select 1 from clients where name in ('Tamsin Foods', 'Fern Books')")).toEqual([]);
   await q("insert into access_grants (org_id, member_id, team_id, level) values ($1, $2, $3, 'everything')", [env.tables.orgs[0]!.id, diane.memberId, tax]);
-  // Getting the team back widens what Add would do, so the shorter list can't be used.
-  await expect(approveWaiting(diane, fewer, env.db)).rejects.toThrow("That list has changed");
+  // Getting the team back widens what Add would do, so neither row can be added as it was shown without it.
+  for (const row of fewer) await expect(approveWaiting(diane, [row], env.db)).rejects.toThrow("That list has changed");
+  expect(await q("select 1 from clients where name in ('Tamsin Foods', 'Fern Books')")).toEqual([]);
   expect(await approveWaiting(diane, await getWaiting(diane, env.db), env.db)).toEqual({ clients: 2, projects: 2 });
   expect(await q("select t.name from assignments a join projects p on p.id = a.project_id join clients c on c.id = p.client_id join teams t on t.id = a.team_id where c.name = 'Tamsin Foods' order by t.name"))
     .toEqual([{ name: "Accounting" }, { name: "Tax" }]);
