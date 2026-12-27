@@ -81,6 +81,15 @@
 
 @media (max-width: 760px) {
   .setup-table { min-width: 720px; }
+  /* The teams to pick from go under the client's name, so they're in view. */
+  .setup-table.setup-teamless { min-width: 0; }
+  .setup-teamless, .setup-teamless :is(caption, tbody) { display: block; }
+  .setup-teamless tbody tr { display: flex; flex-wrap: wrap; align-items: center; border-bottom: 1px solid var(--ent-line); }
+  .setup-teamless tbody tr[data-problem="true"] { border-bottom: 0; }
+  .setup-table.setup-teamless tbody tr td { width: auto; height: auto; border: 0; }
+  .setup-table.setup-teamless tbody tr td:nth-child(1):not([colspan]) { flex: 1; }
+  .setup-table.setup-teamless tbody tr td:nth-child(3) { order: 1; flex-basis: 100%; }
+  .setup-choices { justify-content: flex-start; }
 }
 
 .dialog:has(.setup-ways, .setup-table) { width: 960px; }
