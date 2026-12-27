@@ -95,7 +95,7 @@ export function sendClients(session: Session, input: unknown, db: Db = appDb()) 
     const teams = new Map(teamsOf(t, access).map((x) => [key(x.name), x.id]));
     // No team means every team, so a name that isn't one is sent back instead of read as none.
     const unknown = sent.find((x) => x.team && !teams.has(key(x.team)));
-    if (unknown) throw new ValidationError({ clients: `“${unknown.team}” isn’t a team this person can pick. Use a name from list_teams, or leave the team out.` });
+    if (unknown) throw new ValidationError({ clients: `“${unknown.team}” isn’t a team this person can pick. Use a name from list_teams, or ask the person.` });
     const isHere = ({ name, project }: Sent) => {
       const client = findClient(t, access, name);
       return !!client && (!project || !!findProject(t, client.id, project));

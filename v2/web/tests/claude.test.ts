@@ -248,7 +248,7 @@ it("keeps every firm, and every person, to their own names, lists and connection
   for (const name of ["list_clients", "list_teams"]) expect(JSON.stringify(await tool(mine.access_token, name))).not.toMatch(/zebra/i);
   // Asking about the other firm's names says nothing about whether they exist.
   for (const team of ["Zebra team", "No such team"]) {
-    expect((await list(mine.access_token, [{ name: "Zebra client", team }])).content[0].text).toBe(`“${team}” isn’t a team this person can pick. Use a name from list_teams, or leave the team out.`);
+    expect((await list(mine.access_token, [{ name: "Zebra client", team }])).content[0].text).toBe(`“${team}” isn’t a team this person can pick. Use a name from list_teams, or ask the person.`);
   }
   expect((await list(mine.access_token, [{ name: "Zebra client" }])).structuredContent).toMatchObject({ waiting: 1, already_in_daylens: [] });
 
