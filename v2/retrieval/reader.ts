@@ -3,7 +3,7 @@
 import Database from 'better-sqlite3'
 import { Reader as ScreenReader } from '../app/reader/queries.ts'
 import type { Stamp } from '../app/shared/conversation.ts'
-import { presenceFromCapture } from '../capture/agents/attribution.ts'
+import { importedPresence, presenceFromCapture, subtractSorted } from '../capture/agents/attribution.ts'
 import { isSystemWindow } from '../capture/defaults.ts'
 import { dbHostLookup, resolveHost, type HostLookup, type HostSpan } from '../capture/agents/gate.ts'
 import type { Agent } from '../capture/agents/types.ts'
@@ -300,9 +300,13 @@ export class Reader {
       )
       .all(from - HOUR_MS - MAX_INTERVAL_MS, to + HOUR_MS, from - HOUR_MS) as IntervalRow[]
     const byHour = new Map<number, { tz: number; apps: Map<string, AppTime>; sources: Map<string, Source>; recorded: number; sightings: Sighting[] }>()
+    const history = importedPresence(this.db, from, to + HOUR_MS)
     for (const i of rows) {
       if (isSystemWindow(i.app_id)) continue
-      for (const [s, e] of fenced(i, pending)) {
+      const parts = fenced(i, pending)
+      const visible = history?.away.length ? parts.flatMap(([start, end]) => start === end ? [[start, end] as const] :
+        subtractSorted({ start, end }, history.away).map(p => [p.start, p.end] as const)) : parts
+      for (const [s, e] of visible) {
         for (const h of hoursOf(s, e, i.tz_offset_min)) {
           if (h < from || h >= to) continue
           const cs = Math.max(s, h)
@@ -354,7 +358,7 @@ export class Reader {
     }
     const starts = [...new Set([...byHour.keys(), ...hourRows.keys()])].sort((a, b) => a - b)
     const ends = new Map(starts.map((s) => [s, hourRows.get(s)?.end_wall_ms ?? s + HOUR_MS]))
-    const gaps = starts.length ? this.gapsOver(starts[0]!, Math.max(...ends.values()), pending) : () => []
+    const gaps = starts.length ? this.gapsOver(starts[0]!, Math.max(...ends.values()), pending, history) : () => []
     return starts.map((start) => {
       const slot = byHour.get(start)
       const hour = hourRows.get(start) ?? null
@@ -521,16 +525,20 @@ export class Reader {
    * range deletion already applies, as the deletion will leave them: a gap that begins inside it goes, pauses included,
    * and presence is read as attribution reads it.
    */
-  private gapsOver(from: number, to: number, pending: readonly Tombstone[]): (hourFrom: number, hourTo: number) => HourGap[] {
+  private gapsOver(from: number, to: number, pending: readonly Tombstone[], history: ReturnType<typeof importedPresence>): (hourFrom: number, hourTo: number) => HourGap[] {
     const ranges = pending.filter((t) => t.kind === 'range').map((t) => [t.from_wall_ms ?? Number.MIN_SAFE_INTEGER, t.to_wall_ms ?? Number.MAX_SAFE_INTEGER] as const)
     const rows = this.db
       .prepare(`SELECT reason, start_wall_ms AS s, end_wall_ms AS end FROM capture_gaps WHERE scope = 'all' AND start_wall_ms < ? AND coalesce(end_wall_ms, ?) > ?`)
       .all(to, to, from) as { reason: string; s: number; end: number | null }[]
     const spans: { reason: string; s: number; e: number }[] = []
     // The deletion's fence has already cut and split the gaps crossing the range's edges; those inside it go.
-    for (const g of rows) if (!ranges.some(([a, b]) => g.s >= a && g.s < b)) spans.push({ reason: g.reason, s: g.s, e: g.end ?? to })
+    for (const g of rows) {
+      if (ranges.some(([a, b]) => g.s >= a && g.s < b)) continue
+      const parts = subtractSorted({ start: g.s, end: g.end ?? to }, g.reason === 'service_down' ? history?.sessions ?? [] : [])
+      for (const p of parts) spans.push({ reason: g.reason, s: p.start, e: p.end })
+    }
     // Presence leaves out every range deletion's rows itself, pending or done, and ends a lock, sleep or idle where one begins.
-    const presence = presenceFromCapture(this.db, from, to)
+    const presence = presenceFromCapture(this.db, from, to, history)
     for (const k of ['locked', 'asleep', 'idle'] as const) for (const p of presence[k]) spans.push({ reason: k, s: p.start, e: p.end })
     return (hourFrom, hourTo) => {
       const out = new Map<string, number>()

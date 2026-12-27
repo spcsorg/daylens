@@ -1,5 +1,6 @@
 // Intervals and activity search documents, derived from observations. Both can be dropped and rebuilt.
 import type Database from 'better-sqlite3'
+import type { ObservationRow } from '../capture/normalize.ts'
 import { MAX_ROW_SPAN_MS } from '../capture/store.ts'
 import { immediate } from './tx.ts'
 import { hasColumn } from './migrations.ts'
@@ -142,6 +143,7 @@ export class IntervalBuilder {
       this.close(r)
       this.open = this.admit(r) ? r : null
     } else if (isStop(r)) {
+      if (r.source === 'v1_history' && isIdle(r) && this.open?.source === 'v1_history') return
       this.close(r)
       this.front = null
     }
@@ -274,6 +276,42 @@ export class Derived {
       this.derive(this.startKey(Number(mark.value)), null)
       this.db.prepare(`DELETE FROM meta WHERE key = 'derive_from'`).run()
     })
+  }
+
+  restoreImportedTime(allowed: (row: ObservationRow & ObsRow) => boolean): { restored: number; kept: number } {
+    const candidates = this.db.prepare(`SELECT o.*, i.end_wall_ms FROM intervals i JOIN observations o ON o.id=i.obs_id
+      WHERE o.source='v1_history' AND o.kind='focus' AND i.end_wall_ms<o.last_seen_wall_ms
+      AND EXISTS (SELECT 1 FROM observations a WHERE a.event_wall_ms=i.end_wall_ms AND a.source='v1_history' AND a.kind='input' AND a.state='idle')`)
+      .all() as (ObsRow & ObservationRow & { end_wall_ms: number })[]
+    const next = this.db.prepare(`SELECT ${this.obsColumns} FROM observations WHERE event_wall_ms BETWEEN ? AND ?
+      AND (event_wall_ms > ? OR id > ?) AND (kind IN ('focus','page') OR ${STOPS}) ORDER BY event_wall_ms, id`)
+    const extend = this.db.prepare('UPDATE intervals SET end_wall_ms=? WHERE obs_id=? RETURNING *')
+    const longer: IntervalRow[] = []
+    const kept = new Set<number>()
+    const day = (i: IntervalRow, at: number) => Math.floor((at + i.tz_offset_min * 60000) / 86400000)
+    for (const row of candidates) {
+      if (!allowed(row)) continue
+      const build = new IntervalBuilder(i => {
+        if (i.obs_id !== row.id) return
+        if (i.end_wall_ms < row.end_wall_ms) {
+          for (let d = day(i, i.end_wall_ms); d <= day(i, row.end_wall_ms - 1); d++) kept.add(d)
+        } else if (i.end_wall_ms > row.end_wall_ms) longer.push(i)
+      }, this.cut, this.admit)
+      build.push(row)
+      for (const o of next.all(row.event_wall_ms, row.last_seen_wall_ms, row.event_wall_ms, row.id) as ObsRow[]) {
+        build.push(o)
+        if (o.kind === 'focus' || (isStop(o) && !(isIdle(o) && o.source === 'v1_history'))) break
+      }
+      build.finish()
+    }
+    let restored = 0
+    for (const i of longer) {
+      if (hoursOf(i.start_wall_ms, i.end_wall_ms, i.tz_offset_min).some(h => kept.has(day(i, h)))) continue
+      const updated = extend.get(i.end_wall_ms, i.obs_id) as IntervalRow
+      this.writeDocs(updated)
+      restored++
+    }
+    return { restored, kept: kept.size }
   }
 
   /**

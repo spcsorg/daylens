@@ -12,6 +12,8 @@ import { tempDir } from './support/tmp.ts'
 import { Reader, dateOf } from '../app/reader/queries.ts'
 import { settings } from '../app/reader/settings.ts'
 import { month } from '../app/reader/month.ts'
+import { appsView } from '../app/reader/apps.ts'
+import { sessionsWeek } from '../app/reader/sessions.ts'
 import { week } from '../app/reader/today.ts'
 import { ask } from '../retrieval/ask.ts'
 import { Reader as Retrieval } from '../retrieval/reader.ts'
@@ -325,6 +327,252 @@ test('old sessions ending before, during and after beta downtime keep their time
       [{ app_name: 'Walk', ms: 10000 }, { app_name: 'Paint', ms: 120000 }, { app_name: 'Write', ms: HOUR }])
   }
   after.close()
+})
+
+async function verifyChat(db: Database.Database, startMs: number, minutes: number) {
+  let prompt = ''
+  await ask('What did I work on yesterday?', {
+    reader: new Retrieval(db), now: () => startMs + day,
+    log: { recordRead: () => 1, recordUsage: () => 1, recordSend: () => 1, settleSend: () => {} },
+    model: { name: 'Test', provider: 'test', run: async req => {
+      prompt = req.prompt
+      return { output: { answerable: false, statements: [] }, model: 'test', input_tokens: 1, output_tokens: 1, cost_micro_usd: 0 }
+    } },
+  }, { maxHours: 24, maxSources: 40, perGroup: 8 })
+  const record = JSON.parse(prompt) as { hours: { apps: { minutes: number }[] }[] }
+  assert.equal(record.hours.flatMap(h => h.apps).reduce((n, a) => n + a.minutes, 0), minutes)
+  assert.doesNotMatch(prompt, /Forbidden|blocked.invalid/)
+}
+
+function verifyMinutes(db: Database.Database, startMs: number, minutes: number) {
+  const reader = new Reader(db, () => startMs + 10 * day)
+  const date = dateOf(startMs)
+  const expected = minutes * MIN
+  assert.equal(reader.day(date).total_ms, expected, `Day ${date}`)
+  assert.equal(sessionsWeek(reader, date).days[0]!.total_ms, expected, `Week ${date}`)
+  assert.equal(month(reader, date.slice(0, 7)).days.find(d => d.date === date)!.total_ms, expected, `Month ${date}`)
+  assert.equal(appsView(reader, date, 1).total_ms, expected, `Apps ${date}`)
+  assert.equal(week(reader, date).days[0]!.total_ms, expected, `Weekly total ${date}`)
+  const midnight = Date.parse(date)
+  const hours = new Retrieval(db).hours(midnight, midnight + day)
+  assert.equal(hours.reduce((n, h) => n + h.recorded_ms, 0), expected, `Chat ${date}`)
+}
+
+for (const stop of ['locked', 'sleep'] as const) {
+  test(`an earlier ${stop} beta shows old activity without repeating its stale state`, async () => {
+    const { data, legacy, launch, open } = world()
+    const r = rig(data)
+    const at = (minutes: number) => T0 + minutes * MIN
+    if (stop === 'locked') r.feed(line('session', { state: 'locked', snapshot: false }, at(1)))
+    else r.feed(line('power', { state: 'sleep' }, at(1)))
+    const point = (minutes: number) => ({ wall_ms: at(minutes), mono_us: null, boot: null })
+    const gap = r.store.openGap({ reason: 'service_down', scope: 'all', run: null, start: point(10), detail: null })
+    r.store.closeGap(gap, point(30))
+    r.close()
+    const { db } = legacy(root)
+    db.exec(`DELETE FROM app_sessions;
+      ALTER TABLE app_sessions ADD COLUMN window_title TEXT;
+      INSERT INTO app_sessions VALUES
+        (1,'example.walk','Walk',${at(9)},${at(11)},120,'Crossing'),
+        (2,'example.harbour','Harbour',${at(12)},${at(22)},600,'Old after quit'),
+        (3,'example.paint','Paint',${at(29)},${at(31)},120,'Painting')`)
+    db.close()
+    const result = launch()
+    assert.equal(result.status, 0, result.stderr)
+    const dest = open()
+    const reader = new Reader(dest, () => at(60))
+    assert.equal(search(new Retrieval(dest), 'Old after quit', { perGroup: 8 }).windows.length, 1)
+    verifyMinutes(dest, T0, 14)
+    await verifyChat(dest, T0, 14)
+    assert.deepEqual(reader.spans(at(13), at(21)).map(x => [x.s, x.e]), [[at(13), at(21)]])
+    const gaps = new Retrieval(dest).hourAt(T0)!.gaps
+    assert.equal(gaps.find(g => g.reason === 'service_down')!.ms, 8 * MIN)
+    assert.equal(gaps.find(g => g.reason === (stop === 'locked' ? 'locked' : 'asleep'))!.ms, 45 * MIN)
+    dest.close()
+  })
+}
+
+test('Daylens 1 sessions after a wake, a long break and a short idle agree across the calendar and Chat', async () => {
+  const { legacy, launch, open } = world()
+  const { db } = legacy(root)
+  db.exec(`DELETE FROM app_sessions; CREATE TABLE activity_state_events(id INTEGER PRIMARY KEY,event_ts INTEGER,event_type TEXT)`)
+  const session = (d: number, min: number, duration: number) => db.prepare("INSERT INTO app_sessions VALUES(NULL,'example.paint','Paint',?,NULL,?)").run(start + day * d + MIN * min, duration * 60)
+  const event = (d: number, min: number, kind: string) => db.prepare('INSERT INTO activity_state_events VALUES(NULL,?,?)').run(start + day * d + MIN * min, kind)
+  session(0, 0, 13)
+  event(0, 13, 'suspend')
+  event(0, 60, 'resume')
+  session(0, 61, 19)
+  session(1, 0, 12)
+  event(1, 12, 'lock_screen')
+  event(1, 13, 'suspend')
+  event(1, 50, 'resume')
+  event(1, 55, 'unlock_screen')
+  session(1, 60, 18)
+  session(2, 0, 20)
+  event(2, 22, 'idle_start')
+  event(2, 50, 'away_end')
+  session(2, 50, 40)
+  session(3, 0, 60)
+  event(3, 22, 'idle_start')
+  event(3, 24, 'idle_end')
+  session(4, 770, 25)
+  event(4, 779, 'idle_start')
+  event(4, 782, 'idle_end')
+  session(9, 0, 60)
+  event(9, 22, 'idle_start')
+  event(9, 75, 'away_end')
+  db.close()
+  const result = launch()
+  assert.equal(result.status, 0, result.stderr)
+  const dest = open()
+  for (const [d, minutes] of [32, 30, 60, 60, 10, 15, 0, 0, 0, 60].entries()) {
+    verifyMinutes(dest, start + day * d, minutes)
+    if (minutes) await verifyChat(dest, start + day * d, minutes)
+  }
+  assert.deepEqual(new Retrieval(dest).hourAt(start + HOUR)!.gaps, [])
+  dest.close()
+})
+
+test('a lock or sleep in Daylens 1 itself still excludes activity, even with away_end', async () => {
+  const { legacy, launch, open } = world()
+  const { db } = legacy(root)
+  db.exec(`DELETE FROM app_sessions;
+    INSERT INTO app_sessions VALUES (1,'example.paint','Paint',${start + MIN},NULL,600),
+      (2,'example.write','Write',${start + 21 * MIN},NULL,600),
+      (3,'example.walk','Walk',${start + 41 * MIN},NULL,600);
+    CREATE TABLE activity_state_events(id INTEGER PRIMARY KEY,event_ts INTEGER,event_type TEXT);
+    INSERT INTO activity_state_events VALUES (1,${start},'lock_screen'),(2,${start + MIN},'away_end'),
+      (3,${start + 15 * MIN},'unlock_screen'),(4,${start + 20 * MIN},'suspend'),(5,${start + 40 * MIN},'resume')`)
+  db.close()
+  const result = launch()
+  assert.equal(result.status, 0, result.stderr)
+  const dest = open()
+  verifyMinutes(dest, start, 10)
+  await verifyChat(dest, start, 10)
+  dest.close()
+})
+
+test('a Daylens 1 restart without an unlock or wake cannot hide the next session', () => {
+  const { legacy, launch, open } = world()
+  const { db } = legacy(root)
+  db.exec(`DELETE FROM app_sessions;
+    INSERT INTO app_sessions VALUES (1,'example.paint','Paint',${start},NULL,7200),
+      (2,'example.write','Write',${start + 3 * HOUR},NULL,3600),
+      (3,'example.walk','Walk',${start + day},NULL,3600);
+    CREATE TABLE activity_state_events(id INTEGER PRIMARY KEY,event_ts INTEGER,event_type TEXT);
+    INSERT INTO activity_state_events VALUES (1,${start - 14 * HOUR},'lock_screen'),(2,${start + 2 * HOUR},'lock_screen'),
+      (3,${start + 3 * HOUR},'unlock_screen'),(4,${start + 12 * HOUR},'suspend')`)
+  db.close()
+  const result = launch()
+  assert.equal(result.status, 0, result.stderr)
+  const dest = open()
+  verifyMinutes(dest, start, 180)
+  verifyMinutes(dest, start + day, 60)
+  dest.close()
+})
+
+test('restoring imported time is atomic, retries once, and cannot extend across a pause or deletion', async () => {
+  const { legacy, launch, open, data } = world()
+  const r = rig(data, { holdDeletions: true })
+  r.feed(focus(app('example.live'), 'Live', T0))
+  const privateWindow = focus(app('example.live'), 'Forbidden window', T0 + MIN)
+  assert.equal(privateWindow.kind, 'focus')
+  privateWindow.obs.window.mode = 'private'
+  r.feed(privateWindow)
+  r.feed(line('session', { state: 'locked', snapshot: false }, T0 + 2 * MIN))
+  r.storage.deleteRange(start + day + 37 * MIN, start + day + HOUR)
+  r.storage.db.prepare('INSERT INTO pauses(since_wall_ms,ended_wall_ms) VALUES(?,?)').run(start + 2 * day + 41 * MIN, start + 2 * day + HOUR)
+  r.close()
+  const { db, dir } = legacy(root)
+  writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ trackingControlsEnabled: true, trackingExcludedApps: ['example.blocked'], trackingExcludedSites: ['blocked.invalid'] }))
+  db.exec(`DELETE FROM app_sessions;
+    ALTER TABLE app_sessions ADD COLUMN window_title TEXT;
+    CREATE TABLE activity_state_events(id INTEGER PRIMARY KEY,event_ts INTEGER,event_type TEXT);
+    CREATE TABLE website_visits(id INTEGER PRIMARY KEY,browser_bundle_id TEXT,domain TEXT,url TEXT,page_title TEXT,visit_time INTEGER);
+    INSERT INTO website_visits VALUES(1,'browser','blocked.invalid','https://blocked.invalid','Forbidden site',${start});
+    CREATE TABLE evidence_exclusions(kind TEXT,bundle_id TEXT,app_name TEXT,domain TEXT,span_start_ms INTEGER,span_end_ms INTEGER);
+    INSERT INTO evidence_exclusions VALUES('app','example.private','Private',NULL,${start},${start + day});
+    INSERT INTO app_sessions VALUES
+      (1,'example.blocked','Blocked',${start + 2 * HOUR},NULL,600,'Forbidden app'),
+      (2,'example.private','Private',${start + 3 * HOUR},NULL,600,'Forbidden private'),
+      (3,'example.paint','Paint',${start + day + 38 * MIN},NULL,60,'Forbidden deleted'),
+      (4,'example.paint','Paint',${start + 2 * day + 42 * MIN},NULL,60,'Forbidden paused')`)
+  for (let n = 0; n < 3; n++) {
+    const t = start + n * day
+    db.prepare("INSERT INTO app_sessions VALUES(NULL,'example.maps','Maps',?,NULL,3600,'Island')").run(t)
+    db.prepare("INSERT INTO activity_state_events VALUES(NULL,?,'idle_start'),(NULL,?,'idle_end')").run(t + 22 * MIN, t + 24 * MIN)
+  }
+  db.close()
+  const first = launch()
+  assert.equal(first.status, 0, first.stderr)
+  const dest = open()
+  dest.exec(`DELETE FROM meta WHERE key='v1_session_time_indexed';
+    UPDATE intervals SET end_wall_ms=start_wall_ms+${22 * MIN} WHERE title='Island';
+    CREATE TRIGGER full_disk BEFORE UPDATE ON intervals WHEN old.start_wall_ms=${start + day}
+    BEGIN SELECT raise(ABORT, 'full'); END`)
+  const live = "intervals WHERE obs_id IN (SELECT id FROM observations WHERE source<>'v1_history')"
+  assert.equal(dest.prepare(`SELECT count(*) FROM ${live}`).pluck().get(), 2)
+  const snapshot = () => ['observations', 'deletions', 'exclusions', 'exclusion_periods', 'pauses', "meta WHERE key='v1_history_imported'", live]
+    .map(t => dest.prepare(`SELECT * FROM ${t}`).all())
+  const before = snapshot()
+  const durations = () => dest.prepare("SELECT (end_wall_ms-start_wall_ms)/60000 FROM intervals WHERE title='Island' ORDER BY start_wall_ms").pluck().all()
+  assert.deepEqual(durations(), [22, 22, 22])
+  assert.match(launch().stderr, /index unchanged/)
+  assert.deepEqual(durations(), [22, 22, 22])
+  assert.deepEqual(snapshot(), before)
+  dest.exec('DROP TRIGGER full_disk')
+  const cut = spawnSync(process.execPath, ['--input-type=module', '-e', `
+    import { Store } from './capture/store.ts'
+    import { Storage } from './storage/index.ts'
+    import { importHistory } from './capture/v1History.ts'
+    const [data, home] = process.argv.slice(1)
+    const storage = new Storage(new Store(data), data, { deletionStallMs: Infinity })
+    storage.db.function('power_cut', () => process.exit(77))
+    storage.db.exec("CREATE TEMP TRIGGER stop BEFORE INSERT ON meta WHEN NEW.key='v1_session_time_indexed' BEGIN SELECT power_cut(); END")
+    importHistory(home, storage, () => {})
+  `, data, path.dirname(dir)], { cwd: path.resolve(import.meta.dirname, '..'), timeout: 20000, encoding: 'utf8' })
+  assert.equal(cut.status, 77, cut.stderr)
+  assert.deepEqual(durations(), [22, 22, 22])
+  assert.deepEqual(snapshot(), before)
+  assert.match(launch().stderr, /restored=3 kept=0/)
+  assert.doesNotMatch(launch().stderr, /v1 time/)
+  assert.ok(!readdirSync(data).some(f => f.startsWith('.upgrade-')))
+  assert.deepEqual(snapshot(), before)
+  assert.deepEqual(durations(), [60, 37, 41])
+  for (const [n, minutes] of [60, 37, 41].entries()) {
+    verifyMinutes(dest, start + n * day, minutes)
+    await verifyChat(dest, start + n * day, minutes)
+  }
+  const read = new Retrieval(dest)
+  const hits = search(read, 'Forbidden', { perGroup: 8 })
+  assert.deepEqual([...hits.pages, ...hits.windows], [])
+  assert.doesNotMatch(JSON.stringify(read.hours(T0, T0 + HOUR)), /Forbidden/)
+  assert.doesNotMatch(JSON.stringify(read.hours(start, start + 3 * day)), /Forbidden|blocked.invalid/)
+  assert.equal(dest.pragma('integrity_check', { simple: true }), 'ok')
+  dest.close()
+})
+
+test('a shorter candidate keeps the whole imported day and logs only the count', () => {
+  const { legacy, launch, open } = world()
+  const { db } = legacy(root)
+  db.exec(`DELETE FROM app_sessions;
+    CREATE TABLE activity_state_events(id INTEGER PRIMARY KEY,event_ts INTEGER,event_type TEXT)`)
+  for (const t of [start, start + HOUR, start + day]) {
+    db.prepare("INSERT INTO app_sessions VALUES(NULL,'example.maps','Maps',?,NULL,3600)").run(t)
+    db.prepare("INSERT INTO activity_state_events VALUES(NULL,?,'idle_start'),(NULL,?,'idle_end')").run(t + 22 * MIN, t + 24 * MIN)
+  }
+  db.close()
+  assert.equal(launch().status, 0)
+  const dest = open()
+  dest.exec(`DELETE FROM meta WHERE key='v1_session_time_indexed';
+    UPDATE intervals SET end_wall_ms=start_wall_ms+${22 * MIN};
+    INSERT INTO pauses(since_wall_ms,ended_wall_ms) VALUES(${start + MIN},${start + HOUR})`)
+  const result = launch()
+  assert.equal(result.status, 0, result.stderr)
+  assert.match(result.stderr, /restored=1 kept=1/)
+  assert.doesNotMatch(result.stderr, /Maps|example.maps/)
+  assert.deepEqual(dest.prepare('SELECT (end_wall_ms-start_wall_ms)/60000 FROM intervals ORDER BY start_wall_ms').pluck().all(), [22, 22, 60])
+  dest.close()
 })
 
 test('a first launch brings both days across including uncheckpointed records, without changing version 1', () => {

@@ -2,6 +2,8 @@
 // Derived on read, never stored, so it always reflects the latest observations and corrections.
 
 import type Database from 'better-sqlite3'
+import { MAX_INTERVAL_MS } from '../../storage/derive.ts'
+import { pendingTombstones, tombstoneMatches } from '../../storage/rules.ts'
 import { PRESENCE_KINDS } from '../../storage/schema.ts'
 import type { EventRow, TurnRow } from './store.ts'
 
@@ -40,7 +42,8 @@ export function presenceTimeline(from: number, to: number, inputs: PresenceInput
     [clip(inputs.unknown, from, to), 'unknown', undefined],
     [clip(inputs.idle, from, to), 'away', 'idle'],
   ]
-  const covered = clip(inputs.covered, from, to)
+  const covered = clip(inputs.covered, from, to).sort((a, b) => a.start - b.start)
+  let run = 0
   const cuts = new Set<number>([from, to])
   for (const [list] of layers) for (const i of list) cuts.add(i.start).add(i.end)
   for (const i of covered) cuts.add(i.start).add(i.end)
@@ -50,7 +53,8 @@ export function presenceTimeline(from: number, to: number, inputs: PresenceInput
     const a = points[k]!
     const b = points[k + 1]!
     const mid = a + (b - a) / 2
-    let state: Presence = covered.some((i) => i.start <= mid && mid < i.end) ? 'present' : 'unknown'
+    while (run < covered.length && covered[run]!.end <= mid) run++
+    let state: Presence = run < covered.length && covered[run]!.start <= mid ? 'present' : 'unknown'
     let why: PresenceSpan['why']
     for (const [list, s, w] of layers) {
       if (list.some((i) => i.start <= mid && mid < i.end)) {
@@ -189,13 +193,6 @@ export function summarize(segments: readonly WorkSegment[], events: readonly Eve
 const LOCK_START = new Set(['locked', 'console_disconnect', 'remote_disconnect', 'logoff'])
 const LOCK_END = new Set(['unlocked', 'console_connect', 'remote_connect', 'logon'])
 
-// What is left of an interval once the given ones are taken out of it.
-function without(i: Interval, out: readonly Interval[]): Interval[] {
-  let parts = [i]
-  for (const o of out) parts = parts.flatMap((p) => [{ start: p.start, end: Math.min(p.end, o.start) }, { start: Math.max(p.start, o.end), end: p.end }].filter((x) => x.end > x.start))
-  return parts
-}
-
 // The longest an idle report can trail the last input: the app runs the helper with a 120 s threshold.
 const IDLE_NOTICE_MS = 3_600_000
 
@@ -208,23 +205,22 @@ function lastInput(detail: string | null): number | null {
   }
 }
 
-// Presence inputs from the capture tables: session, power and input observations, helper runs, and capture gaps.
-export function presenceFromCapture(db: Database.Database, from: number, to: number): PresenceInputs {
+export function presenceFromCapture(db: Database.Database, from: number, to: number, history = importedPresence(db, from, to)): PresenceInputs {
   // A deleted range keeps nothing, and one still being removed shows nothing: its rows and the gaps begun in it are left out.
   const ranges = db.prepare(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'deletions'`).get() !== undefined
   const kept = (col: string) => (ranges ? `AND NOT EXISTS (SELECT 1 FROM deletions d WHERE d.kind = 'range' AND ${col} >= d.from_wall_ms AND ${col} < d.to_wall_ms)` : '')
   // The state in force at `from` is the latest row of each kind before it; each lookup is one step down the index.
   const latest = (kind: string) =>
-    `SELECT * FROM (SELECT id, kind, state, event_wall_ms, detail FROM observations WHERE ${PRESENCE_KINDS} AND kind = '${kind}' AND event_wall_ms < @from ${kept('event_wall_ms')} ORDER BY event_wall_ms DESC, id DESC LIMIT 1)`
+    `SELECT * FROM (SELECT id, kind, state, event_wall_ms, detail, source FROM observations WHERE ${PRESENCE_KINDS} AND kind = '${kind}' AND event_wall_ms < @from ${kept('event_wall_ms')} ORDER BY event_wall_ms DESC, id DESC LIMIT 1)`
   const rows = db
     .prepare(
-      `SELECT kind, state, event_wall_ms AS at, detail FROM (
-         SELECT id, kind, state, event_wall_ms, detail FROM observations WHERE ${PRESENCE_KINDS} AND event_wall_ms >= @from AND event_wall_ms < @to ${kept('event_wall_ms')}
+      `SELECT kind, state, event_wall_ms AS at, detail, source FROM (
+         SELECT id, kind, state, event_wall_ms, detail, source FROM observations WHERE ${PRESENCE_KINDS} AND event_wall_ms >= @from AND event_wall_ms < @to ${kept('event_wall_ms')}
          UNION ALL ${['session', 'power', 'input', 'presence'].map(latest).join(' UNION ALL ')}
-         UNION ALL SELECT * FROM (SELECT id, kind, state, event_wall_ms, detail FROM observations WHERE ${PRESENCE_KINDS} AND kind = 'input' AND state = 'idle' AND event_wall_ms >= @to AND event_wall_ms < @ahead ${kept('event_wall_ms')} ORDER BY event_wall_ms, id LIMIT 1)
+         UNION ALL SELECT * FROM (SELECT id, kind, state, event_wall_ms, detail, source FROM observations WHERE ${PRESENCE_KINDS} AND kind = 'input' AND state = 'idle' AND event_wall_ms >= @to AND event_wall_ms < @ahead ${kept('event_wall_ms')} ORDER BY event_wall_ms, id LIMIT 1)
        ) ORDER BY event_wall_ms, id`,
     )
-    .all({ from, to, ahead: to + IDLE_NOTICE_MS }) as { kind: string; state: string; at: number; detail: string | null }[]
+    .all({ from, to, ahead: to + IDLE_NOTICE_MS }) as { kind: string; state: string; at: number; detail: string | null; source: string }[]
   // woke: the machine woke by itself and nobody has given evidence of being back yet, which is away like idle.
   const open: Record<'locked' | 'asleep' | 'idle' | 'woke', number | null> = { locked: null, asleep: null, idle: null, woke: null }
   const inputs: PresenceInputs = { covered: [], locked: [], asleep: [], idle: [], unknown: [] }
@@ -264,7 +260,7 @@ export function presenceFromCapture(db: Database.Database, from: number, to: num
       } else if (r.state === 'resume' || r.state === 'resume_user') {
         closeIf('asleep', r.at)
         // Waking alone is not the person coming back: presence starts at the capture's evidence of them (below).
-        if (r.state === 'resume') open.woke ??= r.at
+        if (r.state === 'resume' && r.source !== 'v1_history') open.woke ??= r.at
         else closeIf('woke', r.at)
         // A wake that came while no helper was running is never reported, but a computer whose screen is on is not asleep.
       } else if (r.state === 'display_on') closeIf('asleep', r.at)
@@ -282,8 +278,8 @@ export function presenceFromCapture(db: Database.Database, from: number, to: num
     .prepare('SELECT started_wall_ms AS s, coalesce(ended_wall_ms, last_heartbeat_wall_ms, started_wall_ms) AS e FROM capture_runs WHERE started_wall_ms < ? AND coalesce(ended_wall_ms, last_heartbeat_wall_ms, started_wall_ms) > ?')
     .all(to, from) as { s: number; e: number }[]
   // A deleted range was not recorded, whatever ran then: covered time stops at it and starts again after it.
-  const deleted = ranges ? (db.prepare(`SELECT from_wall_ms AS start, to_wall_ms AS end FROM deletions WHERE kind = 'range' AND from_wall_ms < ? AND to_wall_ms > ?`).all(to, from) as Interval[]) : []
-  inputs.covered = runs.flatMap((r) => without({ start: r.s, end: r.e }, deleted))
+  const deleted = ranges ? (db.prepare(`SELECT from_wall_ms AS start, to_wall_ms AS end FROM deletions WHERE kind = 'range' AND from_wall_ms < ? AND to_wall_ms > ? ORDER BY from_wall_ms`).all(to, from) as Interval[]) : []
+  inputs.covered = runs.flatMap((r) => subtractSorted({ start: r.s, end: r.e }, deleted))
   const gaps = db
     .prepare(
       `SELECT start_wall_ms AS s, coalesce(end_wall_ms, ?) AS e FROM capture_gaps
@@ -291,5 +287,58 @@ export function presenceFromCapture(db: Database.Database, from: number, to: num
     )
     .all(to, to, to, from) as { s: number; e: number }[]
   inputs.unknown = gaps.map((g) => ({ start: g.s, end: g.e }))
+  if (history) {
+    for (const k of ['locked', 'asleep', 'idle', 'unknown'] as const) inputs[k] = inputs[k].flatMap(p => subtractSorted(p, history.sessions))
+    for (const p of history.away) inputs[p.reason].push(p)
+    inputs.covered.push(...history.sessions)
+  }
   return inputs
+}
+
+export function subtractSorted(span: Interval, recorded: readonly Interval[]): Interval[] {
+  const parts: Interval[] = []
+  let start = span.start
+  for (const r of recorded) {
+    if (r.start >= span.end) break
+    if (r.end <= start) continue
+    if (r.start > start) parts.push({ start, end: r.start })
+    start = r.end
+  }
+  if (start < span.end) parts.push({ start, end: span.end })
+  return parts
+}
+
+export function importedPresence(db: Database.Database, from: number, to: number) {
+  if (!db.prepare(`SELECT 1 FROM meta WHERE key='v1_history_imported'`).get()) return null
+  const rows = db.prepare(`SELECT i.start_wall_ms AS start, i.end_wall_ms AS end, i.app_id, i.url
+    FROM intervals i JOIN observations o ON o.id=i.obs_id WHERE i.start_wall_ms >= ? AND i.start_wall_ms < ?
+    AND i.end_wall_ms > ? AND i.end_wall_ms > i.start_wall_ms AND o.source='v1_history' ORDER BY i.start_wall_ms`)
+    .all(from - MAX_INTERVAL_MS, to, from) as (Interval & { app_id: string | null; url: string | null })[]
+  if (!rows.length) return null
+  const pending = pendingTombstones(db).sort((a, b) => (a.from_wall_ms ?? -Infinity) - (b.from_wall_ms ?? -Infinity))
+  const sessions = rows.flatMap(r => subtractSorted({ start: Math.max(from, r.start), end: Math.min(to, r.end) }, pending
+    .filter(t => tombstoneMatches(t, r.app_id, r.url))
+    .map(t => ({ start: t.from_wall_ms ?? -Infinity, end: t.to_wall_ms ?? Infinity }))))
+  const states = `SELECT id, state, event_wall_ms AS at FROM observations WHERE ${PRESENCE_KINDS}
+    AND kind=@kind AND source='v1_history' AND NOT EXISTS (SELECT 1 FROM deletions d WHERE d.kind='range' AND event_wall_ms>=d.from_wall_ms AND event_wall_ms<d.to_wall_ms)`
+  const events = db.prepare(`SELECT * FROM (${states} AND event_wall_ms < @from ORDER BY at DESC, id DESC LIMIT 1)
+    UNION ALL ${states} AND event_wall_ms >= @from AND event_wall_ms < @to
+    UNION ALL SELECT * FROM (${states} AND event_wall_ms >= @to ORDER BY at, id LIMIT 1) ORDER BY at, id`)
+  const cut = db.prepare(`SELECT min(from_wall_ms) FROM deletions WHERE kind='range' AND from_wall_ms > ? AND from_wall_ms < ?`).pluck()
+  const away: (Interval & { reason: 'locked' | 'asleep' })[] = []
+  for (const [kind, reason, returned] of [['session', 'locked', 'unlocked'], ['power', 'asleep', 'resume']] as const) {
+    const rows = events.all({ kind, from, to }) as { at: number; state: string }[]
+    let i = 0
+    for (const [n, r] of rows.entries()) {
+      const prev = rows[n - 1]
+      if (!prev || r.state !== returned || prev.state === returned) continue
+      const end = (cut.get(prev.at, r.at) as number | null) ?? r.at
+      while (i < sessions.length && sessions[i]!.end <= prev.at) i++
+      for (let j = i; j < sessions.length && sessions[j]!.start < end; j++) {
+        const s = sessions[j]!
+        away.push({ start: Math.max(s.start, prev.at), end: Math.min(s.end, end), reason })
+      }
+    }
+  }
+  return { sessions, away: away.sort((a, b) => a.start - b.start) }
 }
