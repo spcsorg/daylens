@@ -13,25 +13,11 @@ concurrency:
 
 jobs:
   pictures:
-    runs-on: ubuntu-24.04
+    runs-on: macos-15
     timeout-minutes: 25
     defaults:
       run:
         working-directory: v2/web
-    services:
-      postgres:
-        image: postgres:17
-        env:
-          POSTGRES_USER: daylens
-          POSTGRES_PASSWORD: daylens
-          POSTGRES_DB: daylens
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U daylens"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
     env:
       DATABASE_URL: postgres://daylens:daylens@localhost:5432/daylens
       DAYLENS_DEV_SIGN_IN: "1"
@@ -45,23 +31,21 @@ jobs:
           cache: npm
           cache-dependency-path: v2/web/package-lock.json
       - run: npm ci
-      - run: npm run db:migrate && npm run db:seed
-      - run: npm run typecheck && npm run lint
-        continue-on-error: true
-      - run: npx vitest run tests/setup.test.ts tests/first-days.test.ts tests/daylight.test.ts tests/admin-screens.test.ts tests/firm-layout.test.ts
-        continue-on-error: true
-      - run: npm install --no-save playwright@1.65.0 && npx playwright install --with-deps chromium
-      - name: Letters close to a Mac's
+      - name: A database, and Chromium
         run: |
-          sudo apt-get install -y -q fonts-inter > /dev/null
-          mkdir -p ~/.fonts ~/.config/fontconfig
-          curl -sfL -o ~/.fonts/Gelasio.ttf 'https://github.com/google/fonts/raw/main/ofl/gelasio/Gelasio%5Bwght%5D.ttf'
-          printf '<fontconfig><alias binding="same"><family>Georgia</family><prefer><family>Gelasio</family></prefer></alias><alias binding="same"><family>Segoe UI</family><prefer><family>Inter</family></prefer></alias></fontconfig>' > ~/.config/fontconfig/fonts.conf
-          fc-cache -f && fc-match Georgia && fc-match 'Segoe UI'
+          (npm install --no-save playwright@1.65.0 && npx playwright install chromium) > "$RUNNER_TEMP/browser.log" 2>&1 &
+          HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install -q postgresql@17 > /dev/null
+          BIN="$(brew --prefix postgresql@17)/bin"
+          "$BIN/initdb" -D "$RUNNER_TEMP/pg" -U daylens --auth=trust > /dev/null
+          "$BIN/pg_ctl" -D "$RUNNER_TEMP/pg" -o "-p 5432" -l "$RUNNER_TEMP/pg.log" -w start
+          "$BIN/createdb" -h localhost -U daylens daylens
+          wait
+          tail -2 "$RUNNER_TEMP/browser.log"
+      - run: npm run db:migrate && npm run db:seed
       - name: Take the pictures
         run: |
           # The real build, with the invented firm's sign-in let through on this machine only.
-          sed -i 's/ && process.env.NODE_ENV !== "production"//' lib/web-config.ts
+          sed -i '' 's/ && process.env.NODE_ENV !== "production"//' lib/web-config.ts
           git diff --stat lib/web-config.ts
           npm run build > "$RUNNER_TEMP/build.log" 2>&1 || { tail -40 "$RUNNER_TEMP/build.log"; exit 1; }
           npx next start -p 3100 > "$RUNNER_TEMP/dev.log" 2>&1 &

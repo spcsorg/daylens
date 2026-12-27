@@ -42,7 +42,7 @@ async function open(view, options) {
     await page.waitForTimeout(700);
     const wide = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
     if (wide > 0) problems.push(`${view} ${name}: ${wide}px wider than the window`);
-    const cut = await page.evaluate(() => [...document.querySelectorAll(".paper-pane, .setup-body")].filter((x) => x.scrollWidth > x.clientWidth + 1).map((x) => `${x.className} ${x.scrollWidth}>${x.clientWidth}`));
+    const cut = await page.evaluate(() => [...document.querySelectorAll(".paper-pane, .setup-body, .setup-picked")].filter((x) => x.scrollWidth > x.clientWidth + 1).map((x) => `${x.className} ${x.scrollWidth}>${x.clientWidth}`));
     if (cut.length) problems.push(`${view} ${name}: scrolls sideways ${cut}`);
     await page.addStyleTag({ content: "nextjs-portal { display: none !important; }" });
     await page.screenshot({ path: `pictures/picked-${view}-${name}.jpg`, type: "jpeg", quality: 82 });
@@ -198,6 +198,9 @@ for (const [view, options] of views.slice(0, 3)) {
     await next();
     await page.locator(".sheet-item").first().waitFor();
     await shot("d-check-people");
+    await page.getByRole("button", { name: "Pick several" }).click();
+    for (const i of [0, 1]) await page.locator('.sheet-item [role="checkbox"]:not(:disabled)').nth(i).click();
+    await shot("d-check-people-picked");
     await context.close();
   });
 }
