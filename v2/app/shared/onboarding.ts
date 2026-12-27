@@ -32,7 +32,6 @@ export type WorkAction =
   | { a: 'work_send'; email: string }
   | { a: 'work_verify'; code: string }
   | { a: 'work_sign_out' }
-  | { a: 'work_open'; page: WorkPage }
   | { a: 'work_welcome'; step: 1 | 2 | 3 }
   | { a: 'work_start' }
 

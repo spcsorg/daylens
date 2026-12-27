@@ -11,7 +11,7 @@ import { DB_FILE } from '../capture/store.ts'
 import type { AiProviders } from '../app/shared/ai.ts'
 import type { SyncPayload } from '../app/shared/desktopSync.ts'
 import type { ActionResult, ShellState } from '../app/shared/types.ts'
-import { close, launch, screen, shows, sized, takeErrors } from './daylens.ts'
+import { close, launch, openSettings, screen, shows, sized, takeErrors } from './daylens.ts'
 import fixtures from './fixtures.json' with { type: 'json' }
 
 const edition = process.env.DAYLENS_NO_AI_EDITION
@@ -113,37 +113,23 @@ fi
       const state = () => p.evaluate(() => (window as unknown as { daylens: { shell(): Promise<ShellState> } }).daylens.shell())
       await expect.poll(state).toMatchObject({ capture: 'running', helper: { running: true }, ...(enterprise && { workAccount: { member } }) })
       await expect.poll(() => sql("SELECT count(*) FROM observations WHERE source = 'demo' AND kind = 'focus'")).toBeGreaterThan(0)
-      if (enterprise) await expect(p.getByRole('main').getByText('Notion', { exact: true }).last()).toBeVisible()
-      else {
-        // What the recorder saw since the start is in the session going on now.
-        await p.locator('.session[data-current]').click()
-        await expect(p.locator('.session-card').getByText('Pricing research', { exact: true })).toBeVisible()
-        await p.keyboard.press('Escape')
-        await expect(p.locator('.session-card')).toHaveCount(0)
-      }
+      // What the recorder saw since the start is in the session going on now.
+      await p.locator('.session[data-current]').click()
+      await expect(p.locator('.session-card').getByText('Pricing research', { exact: true })).toBeVisible()
+      await p.keyboard.press('Escape')
+      await expect(p.locator('.session-card')).toHaveCount(0)
       await expect(p.getByRole('main')).toContainText(fixtures.hour.open)
       await p.getByText(fixtures.hour.open, { exact: true }).click()
-      const hour = enterprise ? p.getByRole('dialog', { name: fixtures.hour.open }) : p.locator('.session-card')
-      await shows(hour, (enterprise ? fixtures.hour.expect : fixtures.hour.session).slice(0, 1))
+      const hour = p.locator('.session-card')
+      await shows(hour, fixtures.hour.session.slice(0, 1))
       await p.keyboard.press('Escape')
       await expect(hour).toHaveCount(0)
 
-      if (enterprise) await p.getByRole('banner').getByRole('button', { name: 'Ask Daylens', exact: true }).click()
-      else await screen(p, 'Chat')
-      const ask = p.getByRole(enterprise ? 'complementary' : 'main')
-      // Personal Chat has nothing to ask with while AI is off, and says so.
-      if (!enterprise) await expect(ask.getByRole('heading', { name: 'AI is off in Settings' })).toBeVisible()
-      const field = ask.getByRole('textbox', { name: 'Ask Daylens' })
-      for (const [i, { question, expect: [match] }] of fixtures.ask.slice(0, enterprise ? 2 : 0).entries()) {
-        await field.fill(question)
-        await ask.getByRole('button', { name: 'Send', exact: true }).click()
-        await shows(ask.locator('.ask-exchange').nth(i), [question, match!])
-      }
-      if (enterprise) {
-        await ask.getByRole('button', { name: 'Close Ask Daylens' }).click()
-        await p.keyboard.press('Control+Comma')
-      } else await screen(p, 'Settings')
-      await p.getByRole('tab', { name: enterprise ? 'Account' : 'AI', exact: true }).click()
+      await screen(p, 'Chat')
+      // Chat has nothing to ask with while AI is off, and says so.
+      await expect(p.getByRole('main').getByRole('heading', { name: 'AI is off in Settings' })).toBeVisible()
+      await openSettings(p)
+      await p.getByRole('tab', { name: 'AI', exact: true }).click()
       await expect(p.getByRole('radio', { name: 'No AI', exact: true })).toBeChecked()
       const options = await p.evaluate(() => (window as unknown as { daylens: { action(input: { a: string }): Promise<ActionResult> } }).daylens.action({ a: 'ai_providers' }))
       expect(options).toMatchObject({ ok: true })
@@ -164,7 +150,7 @@ fi
             expect(block.summary).toBeNull()
           }
         }
-        for (const text of ['Pricing research', fixtures.hour.open, ...fixtures.ask.slice(0, 2).map(row => row.question)]) {
+        for (const text of ['Pricing research', fixtures.hour.open]) {
           expect(JSON.stringify(uploads)).not.toContain(text)
         }
       }

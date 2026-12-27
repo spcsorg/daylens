@@ -3,22 +3,10 @@ import { quoted } from '../../../../../storage/assistantRequests.ts'
 import type { ReadEntry } from '../../../../shared/assistants.ts'
 import { dateKey, plainDay, rangeTitle, span } from '../../lib/format.ts'
 
-// Shown in the personal app's Recording & privacy and in Enterprise's Account.
 export const WHAT_GOES_TO_AI = 'Your question and relevant activity, including agent conversations when needed. Follow-ups include the earlier chat. Hour summaries use that hour’s apps, window and page titles.'
 
 // Open at login while macOS has it switched off in Login Items.
 export const LOGIN_ITEM_OFF = 'Off in System Settings'
-
-// Enterprise Settings only.
-export const SETTINGS_COPY = {
-  login: 'Open at login',
-  keep: 'Keep days on this computer',
-  keepDetail: 'Shorter deletes older days.',
-  never: 'Apps and sites Daylens skips.',
-  activityLocal: 'Stays on this computer. Nothing is sent to your firm.',
-  // Signed in, the firm does get each block, so this can't say nothing is sent.
-  activitySynced: 'Your firm gets each block’s times, app, client and project, and what you edit. Window titles and browsing stay on this computer.',
-}
 
 function days(r: ReadEntry): string {
   const from = dateKey(new Date(r.from_wall_ms))

@@ -37,24 +37,17 @@ function sentText(s: AiSend): string {
 }
 
 /** What was sent to AI and when, newest first: each hour's summary, each answer in Ask Daylens and each follow-up's
- * rewrite, a send that got no answer included. Folded, it opens from one row. */
-export function SentToAi({ fold = false }: { fold?: boolean }) {
+ * rewrite, a send that got no answer included. It opens from one row. */
+export function SentToAi() {
   const { data, error } = useQuery({ q: 'ai_sent' }, { live: true })
   if (error) return <p className="settings-problem">Daylens couldn’t load what was sent to AI. Close Settings and open it again.</p>
   if (!data?.length) return null
   const rows = data.map((s) => <Row key={s.id} label={sentText(s)} detail={`${SENT_TO[s.provider] ?? s.provider} · ${seenAt(s.at_wall_ms)}${SENT_STATE[s.state]}`} />)
-  if (fold)
-    return (
-      <div className="settings-group">
-        <Disclosure label="Sent to AI" count={data.length}>
-          {rows}
-        </Disclosure>
-      </div>
-    )
   return (
-    <div>
-      <h2 className="settings-heading">Sent to AI</h2>
-      <div className="settings-card">{rows}</div>
+    <div className="settings-group">
+      <Disclosure label="Sent to AI" count={data.length}>
+        {rows}
+      </Disclosure>
     </div>
   )
 }
@@ -71,8 +64,7 @@ function dotsShown(input: HTMLInputElement, length: number): number {
 }
 
 /** Paste a key, check it with Anthropic, save it. Once saved the key folds into four dots and the line under it closes,
- * then onSaved with where the folded key sits. With reduced motion the four dots are there at once. Used here and in
- * Ask. */
+ * then onSaved with where the folded key sits. With reduced motion the four dots are there at once. */
 export function KeyForm({ onSaved, autoFocus }: { onSaved: (folded: DOMRect) => void; autoFocus?: boolean }) {
   const [key, setKey] = useState('')
   const [checking, setChecking] = useState(false)
@@ -187,9 +179,8 @@ const SUBSCRIPTIONS: Record<Subscription, { title: string; cli: string; install:
 
 // Coming back to the window checks again, but not more often than this.
 const RECHECK_MS = 5_000
-// Chat has its own pick beside the question, so in the personal app this one is only for summaries.
-const ENTERPRISE = import.meta.env.VITE_DAYLENS_ENTERPRISE === '1'
-const PURPOSE = ENTERPRISE ? 'AI for summaries and Ask' : 'AI for summaries'
+// Chat has its own pick beside the question, so this one is only for summaries.
+const PURPOSE = 'AI for summaries'
 
 // A choice is saved once the radios have been still this long, so arrowing through them saves only where they stop.
 const SETTLE_MS = 400
@@ -396,7 +387,6 @@ export function AiTab() {
       : keyBroken ? 'No key saved. Nothing is sent until you add one.' : null)
   const options = (
     <div className="settings-group ai-options" role="radiogroup" aria-label={PURPOSE} ref={group}>
-      {ENTERPRISE && <Row label={PURPOSE} />}
       {loadError && (
         <div className="ai-recheck" role="alert">
           <span>Daylens couldn’t check your AI options. {loadError}</span>
@@ -455,9 +445,7 @@ export function AiTab() {
       {option('none', 'No AI', null, { available: true })}
     </div>
   )
-  return ENTERPRISE ? (
-    options
-  ) : (
+  return (
     <section>
       <h2 className="settings-heading">{PURPOSE}</h2>
       {options}
