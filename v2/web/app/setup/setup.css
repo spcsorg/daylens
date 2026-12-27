@@ -5,7 +5,7 @@
 }
 
 /* The list takes the left, up to 1072 wide, and the sky keeps the rest. Both hold still while the list scrolls. */
-.welcome.setup:not(.painted) { position: relative; height: 100dvh; display: grid; grid-template-columns: minmax(0, 1072px) minmax(352px, 1fr); padding: 16px 16px 16px 0; }
+.welcome.setup:where(:not(.painted)) { position: relative; height: 100dvh; display: grid; grid-template-columns: minmax(0, 1072px) minmax(352px, 1fr); padding: 16px 16px 16px 0; }
 .setup .wl-stage {
   grid-area: 1 / 2;
   background:
@@ -135,7 +135,7 @@
 .setup-end .btn { margin-top: 24px; padding: 0 24px; }
 
 @media (max-width: 1100px) {
-  .welcome.setup:not(.painted) { grid-template-columns: minmax(0, 1fr); padding: 0; }
+  .welcome.setup:where(:not(.painted)) { grid-template-columns: minmax(0, 1fr); padding: 0; }
   .setup:is([data-step="access"], [data-step="share"]) { grid-template-columns: minmax(0, 1fr); align-content: start; overflow-y: auto; }
   .setup:is([data-step="access"], [data-step="share"]) .setup-left { min-height: auto; overflow: visible; }
   .setup[data-step="share"]:has(.setup-end) { align-content: center; }
