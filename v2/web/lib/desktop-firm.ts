@@ -1,6 +1,6 @@
 import {
   approveTimesheets, getCatalog, getDirectory, getMe, getPeople, getPerson, getReviewer, getTimesheetReview, getTimesheets,
-  rejectTimesheet, reopenTimesheet, ValidationError,
+  getWaitingForReviewer, rejectTimesheet, reopenTimesheet, ValidationError,
 } from "./data";
 import { AccessError, type Session } from "./data/access";
 import { validDate } from "./data/catalog";
@@ -12,6 +12,7 @@ import { localDate, mondayOf } from "./domain/time";
 import { pages } from "./pages";
 import { period } from "./period";
 import { serverEvent } from "./serverEvents";
+import { serverFailure } from "./serverFailures";
 
 /**
  * The firm's pages as data, for Daylens Enterprise on the desktop. Each one calls the function the web page calls, which
@@ -33,13 +34,8 @@ export type Firm = {
   timeZone: string | null;
 };
 
-const waitingFor = async (session: Session, timeZone: string) => {
-  const queue = await getTimesheets(session, { weekStart: mondayOf(localDate(Date.now(), timeZone)) });
-  return queue.waitingElsewhere.reduce((n, w) => n + w.count, queue.people.filter((p) => p.status === "submitted").length);
-};
-
 /** Employees have their own week, approvers the weeks sent to them too, and owners and admins what they were given. */
-export async function getFirm(session: Session): Promise<Firm> {
+async function openTo(session: Session): Promise<Firm> {
   const role = await getMyRole(session);
   if (!role) throw new AccessError("You’re not a member of this organisation");
   const own: Firm = { pages: ["my-week"], waiting: 0, chat: false, me: null, timeZone: null };
@@ -47,7 +43,7 @@ export async function getFirm(session: Session): Promise<Firm> {
   if (role === "approver") {
     const reviewer = await getReviewer(session);
     if (!reviewer) return own;
-    return { ...own, pages: ["my-week", "approvals"], waiting: await waitingFor(session, reviewer.timeZone), timeZone: reviewer.timeZone };
+    return { ...own, pages: ["my-week", "approvals"], timeZone: reviewer.timeZone };
   }
   try {
     const { waitingTimesheets, ...me } = await getMe(session);
@@ -60,13 +56,25 @@ export async function getFirm(session: Session): Promise<Firm> {
   }
 }
 
+export async function getFirm(session: Session): Promise<Firm> {
+  const firm = await openTo(session);
+  if (firm.me || !firm.pages.includes("approvals")) return firm;
+  const waiting = await getWaitingForReviewer(session).catch(() => {
+    serverFailure("NextRoute");
+    return null;
+  });
+  return { ...firm, waiting };
+}
+
 export class RequestError extends Error {}
 
 const ID = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
 
-function readQuery(query: URLSearchParams) {
+function readQuery(page: string, query: URLSearchParams) {
   const id = (name: string) => {
     const value = query.get(name) || undefined;
+    // Reports lists time without a client under a name of its own.
+    if (page === "reports" && name === "client" && value === "unattributed") return value;
     if (value && !ID.test(value)) throw new RequestError(name);
     return value;
   };
@@ -77,12 +85,12 @@ function readQuery(query: URLSearchParams) {
 
 /** One page's data, or null when there is no such page. */
 export async function readFirmPage(session: Session, page: string, query: URLSearchParams) {
-  const { date, range, teamId, clientId, id } = readQuery(query);
+  const { date, range, teamId, clientId, id } = readQuery(page, query);
   if (page === "my-week") return { data: await getMyWeek(session, date && mondayOf(date)) };
 
   const base = page === "person" ? "people" : page === "approval" ? "approvals" : page;
   if (!Object.hasOwn(PAGES, base)) return null;
-  const firm = await getFirm(session);
+  const firm = await openTo(session);
   if (!firm.pages.includes(base as FirmPage) || !firm.timeZone) throw new AccessError("You don’t have access to this page");
   const today = localDate(Date.now(), firm.timeZone);
   const week = period("week", date, today);
@@ -105,7 +113,7 @@ export async function readFirmPage(session: Session, page: string, query: URLSea
     case "reports": {
       const report = await getReportPage(session, { date, teamId, clientId });
       if (typeof report === "string") throw new AccessError("You don’t have access to this page");
-      return { period: week, data: report.data };
+      return { period: period("week", report.data.weekStart, report.now), data: report.data };
     }
     default:
       return { data: await getDirectory(session) };

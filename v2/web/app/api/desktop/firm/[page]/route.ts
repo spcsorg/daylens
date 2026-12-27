@@ -4,8 +4,8 @@ import { answerDesktop } from "@/lib/desktop-route";
 
 type Props = { params: Promise<{ page: string }> };
 
-// The longest week that can be saved: 672 lines, each with 2,000 characters of up to four bytes.
-const LARGEST = 6_000_000;
+// The longest week that can be saved: 672 lines, each with 2,000 characters that JSON can write in six bytes.
+const LARGEST = 9_000_000;
 
 export async function GET(request: Request, { params }: Props) {
   const { page } = await params;
