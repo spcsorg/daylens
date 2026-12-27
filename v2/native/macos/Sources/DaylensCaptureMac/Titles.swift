@@ -330,6 +330,7 @@ final class TitleWorker: Thread {
   }
 
   private func readTitle(_ win: AXUIElement) -> WindowInfo {
+    guard access.granted else { return WindowInfo(window: nil, title: nil, titleState: .no_permission) }
     let id = "ax-\(CFHash(win))"
     var ref: CFTypeRef?
     switch AXUIElementCopyAttributeValue(win, kAXTitleAttribute as CFString, &ref) {
@@ -350,7 +351,8 @@ final class TitleWorker: Thread {
     return url.path
   }
 
-  private func emitIfChanged(_ trigger: FocusTrigger, _ w: WindowInfo, time: EventTime, force: Bool, generation: Int? = nil) {
+  private func emitIfChanged(_ trigger: FocusTrigger, _ read: WindowInfo, time: EventTime, force: Bool, generation: Int? = nil) {
+    let w = access.allowed(read)
     if let g = generation, g != currentGeneration {
       queue.recordLoss(wallMs: time.wallMs)
       reportLoss()

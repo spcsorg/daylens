@@ -1,47 +1,112 @@
+import CaptureCore
 import XCTest
 @testable import DaylensCaptureMac
 
 final class AccessTests: XCTestCase {
+  private let quick = Access.Timing(settle: 0.02, spacing: 0, answer: 5, retries: [0.02])
+
+  private func eventually(_ what: String, _ test: () -> Bool) {
+    let end = Date() + 5
+    while !test() && Date() < end { Thread.sleep(forTimeInterval: 0.005) }
+    XCTAssertTrue(test(), what)
+  }
+
   func testAnEntryRemovedFromTheListEndsAccessUntilItIsPutBack() {
-    var fresh: Bool? = true
-    let access = Access(trusted: { true }, askNewProcess: { fresh })
+    let fresh = Shared(false)
+    let access = Access(trusted: { true }, timing: quick, askNewProcess: { $0(fresh.value) })
     XCTAssertTrue(access.granted)
-    XCTAssertFalse(access.recheck())
+    access.notice()
+    eventually("AXIsProcessTrusted still says true") { !access.granted }
+    fresh.value = true
+    access.notice()
+    eventually("put back") { access.granted }
+  }
 
-    fresh = false
-    XCTAssertTrue(access.recheck())
-    XCTAssertFalse(access.granted, "AXIsProcessTrusted still says true")
-    XCTAssertFalse(access.recheck(), "nothing new")
+  func testNoAnswerWithholdsTitlesAndIsAskedAgainWithoutAnotherNotice() {
+    let answers = Shared<[Bool?]>([nil, nil, false])
+    let asked = Shared(0)
+    let seen = Shared<[Bool]>([])
+    let access = Access(trusted: { true }, timing: quick, askNewProcess: { answer in
+      asked.value += 1
+      answer(answers.value.isEmpty ? true : answers.value.removeFirst())
+    })
+    access.watch { seen.value.append(access.granted) }
+    access.notice()
+    eventually("asked until it answers") { asked.value == 3 }
+    Thread.sleep(forTimeInterval: 0.1)
+    XCTAssertEqual(asked.value, 3, "an answer ends the asking")
+    XCTAssertFalse(access.granted)
 
-    fresh = nil
-    XCTAssertFalse(access.recheck())
-    XCTAssertFalse(access.granted, "no answer changes nothing")
+    answers.value = [nil]
+    access.notice()
+    eventually("given back by the retry") { access.granted }
+    XCTAssertEqual(seen.value, [false, true])
+  }
 
-    fresh = true
-    XCTAssertTrue(access.recheck())
-    XCTAssertTrue(access.granted)
+  func testAProcessThatNeverAnswersWithholdsTitles() {
+    var timing = quick
+    timing.answer = 0.05
+    let access = Access(trusted: { true }, timing: timing, askNewProcess: { _ in })
+    access.notice()
+    eventually("withheld") { !access.granted }
+  }
+
+  func testAnAnswerFromBeforeTheLastChangeGivesNothingBack() {
+    let waiting = Shared<[(Bool?) -> Void]>([])
+    let access = Access(trusted: { true }, timing: quick, askNewProcess: { waiting.value.append($0) })
+    access.notice()
+    eventually("first") { waiting.value.count == 1 }
+    waiting.value[0](false)
+    eventually("removed") { !access.granted }
+
+    access.notice()
+    eventually("second") { waiting.value.count == 2 }
+    access.notice()
+    waiting.value[1](true)
+    eventually("asked again") { waiting.value.count == 3 }
+    XCTAssertFalse(access.granted)
+    waiting.value[2](true)
+    eventually("given back") { access.granted }
+  }
+
+  func testManyNoticesStartFewProcesses() {
+    var timing = quick
+    timing.spacing = 0.2
+    let asked = Shared(0)
+    let access = Access(trusted: { true }, timing: timing, askNewProcess: { asked.value += 1; $0(true) })
+    for _ in 0..<50 { access.notice(); Thread.sleep(forTimeInterval: 0.01) }
+    eventually("asked") { asked.value > 0 }
+    XCTAssertLessThan(asked.value, 10)
   }
 
   func testAProcessWithoutAccessAsksNobody() {
-    var asked = 0
-    var trusted = false
-    let access = Access(trusted: { trusted }, askNewProcess: { asked += 1; return true })
-    XCTAssertFalse(access.recheck())
+    let trusted = Shared(false)
+    let asked = Shared(0)
+    let access = Access(trusted: { trusted.value }, timing: quick, askNewProcess: { asked.value += 1; $0(true) })
+    access.notice()
+    Thread.sleep(forTimeInterval: 0.1)
     XCTAssertFalse(access.granted)
-    XCTAssertEqual(asked, 0)
-
-    trusted = true
+    XCTAssertEqual(asked.value, 0)
+    trusted.value = true
     XCTAssertTrue(access.granted, "switching it on needs no new process")
   }
 
-  func testRemovedThenSwitchedOffThenOnGivesAccess() {
-    var trusted = true
-    let access = Access(trusted: { trusted }, askNewProcess: { false })
-    XCTAssertTrue(access.recheck())
-    trusted = false
-    _ = access.recheck()
-    XCTAssertFalse(access.granted)
-    trusted = true
-    XCTAssertTrue(access.granted)
+  func testATitleReadAsAccessEndsIsNotReported() {
+    let access = Access(trusted: { true }, timing: quick, askNewProcess: { $0(false) })
+    let read = WindowInfo(window: "w", title: "Lantern note", titleState: .ok, document: "/tmp/lantern.txt")
+    XCTAssertEqual(access.allowed(read), read)
+    access.notice()
+    eventually("removed") { !access.granted }
+    XCTAssertEqual(access.allowed(read), WindowInfo(window: nil, title: nil, titleState: .no_permission))
+  }
+}
+
+private final class Shared<T> {
+  private let lock = NSLock()
+  private var held: T
+  init(_ value: T) { held = value }
+  var value: T {
+    get { lock.lock(); defer { lock.unlock() }; return held }
+    set { lock.lock(); held = newValue; lock.unlock() }
   }
 }
