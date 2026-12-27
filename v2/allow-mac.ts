@@ -74,17 +74,20 @@ const signed = spawnSync('codesign', ['-dv', '--verbose=2', HELPER], { encoding:
 say(`signature: ${/^Authority=Developer ID Application/m.test(signed) ? 'Developer ID' : /adhoc/.test(signed) ? 'ad hoc' : 'other'}`)
 if (helpers().length) throw new Error('Daylens is already running')
 run('swiftc', 'allow-mac.swift', '-o', path.join(WORK, 'ax'))
-// macOS asks for an administrator's password before the list changes. This throwaway machine gets a new one to type.
-const me = os.userInfo().username
+// macOS asks for an administrator before the list changes. The runner's own password isn't known, so this machine gets a new one.
+const me = 'allowtest'
 const password = randomBytes(12).toString('hex')
-run('sudo', '-n', 'dscl', '.', '-passwd', `/Users/${me}`, password)
-run('dscl', '.', '-authonly', me, password)
+spawnSync('sudo', ['-n', 'sysadminctl', '-addUser', me, '-password', password, '-admin'])
+if (spawnSync('dscl', ['.', '-authonly', me, password]).status !== 0) throw new Error('no administrator to type')
 async function change(mode: 'remove' | 'switch', done: () => boolean): Promise<void> {
   if (!ax(mode)) throw new Error(`System Settings: could not ${mode}`)
   await sleep(3000)
   screen(`password-${mode}`)
   if (!done()) {
+    ax('dump')
     ax('password')
+    screen(`typed-${mode}`)
+    ax('enter')
     say('typed the password macOS asked for')
   }
   try {
@@ -95,7 +98,7 @@ async function change(mode: 'remove' | 'switch', done: () => boolean): Promise<v
 }
 let trees = 0
 const ax = (mode: string) => {
-  const r = spawnSync(path.join(WORK, 'ax'), [mode], { encoding: 'utf8', timeout: 60_000, env: { ...process.env, ALLOW_PASSWORD: password } })
+  const r = spawnSync(path.join(WORK, 'ax'), [mode], { encoding: 'utf8', timeout: 60_000, env: { ...process.env, ALLOW_USER: me, ALLOW_PASSWORD: password } })
   if (mode === 'dump') return Boolean(writeFileSync(path.join(OUT, `tree-${++trees}.txt`), r.stdout))
   if (r.stdout.trim()) say(`System Settings: ${r.stdout.trim().replaceAll('\n', ' | ')}`)
   return r.status === 0

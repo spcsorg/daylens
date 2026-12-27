@@ -28,20 +28,26 @@ func click(_ p: CGPoint) {
 }
 func press(_ e: AXUIElement) -> Bool { AXUIElementPerformAction(e, "AXPress" as CFString) == .success }
 
-func key(_ code: CGKeyCode, _ text: String? = nil) {
+func key(_ code: CGKeyCode, _ text: String? = nil, _ flags: CGEventFlags = []) {
   for down in [true, false] {
     let ev = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: down)
     if let text { let u = Array(text.utf16); ev?.keyboardSetUnicodeString(stringLength: u.count, unicodeString: u) }
+    ev?.flags = flags
     ev?.post(tap: .cghidEventTap)
     Thread.sleep(forTimeInterval: 0.03)
   }
 }
-// The runner's own password, set for this run, goes into the sheet that macOS shows before a change to the list.
+// The name and password of an administrator made for this run go into the sheet macOS shows before the list changes.
 if mode == "password" {
-  for c in ProcessInfo.processInfo.environment["ALLOW_PASSWORD"] ?? "" { key(0, String(c)) }
-  key(36)
+  let env = ProcessInfo.processInfo.environment
+  key(48, nil, .maskShift)
+  key(0, nil, .maskCommand)
+  for c in env["ALLOW_USER"] ?? "" { key(0, String(c)) }
+  key(48)
+  for c in env["ALLOW_PASSWORD"] ?? "" { key(0, String(c)) }
   exit(0)
 }
+if mode == "enter" { key(36); exit(0) }
 if mode == "dump" {
   for id in ["com.apple.systempreferences", "com.apple.SecurityAgent", "com.apple.LocalAuthentication.UIAgent", "com.apple.accessibility.universalAccessAuthWarn"] {
     for app in NSRunningApplication.runningApplications(withBundleIdentifier: id) {
