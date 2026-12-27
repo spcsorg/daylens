@@ -32,7 +32,16 @@ export class SyncQueue {
       CREATE INDEX IF NOT EXISTS pending_order ON blocks(startMs, id) WHERE pending IS NOT NULL;
     `)
     // `sentEndMs`: the end the firm may have, null for a block never handed over. An earlier version's may all have gone.
-    if (!(db.pragma('table_info(blocks)') as { name: string }[]).some((c) => c.name === 'sentEndMs')) db.exec('ALTER TABLE blocks ADD COLUMN sentEndMs INTEGER; UPDATE blocks SET sentEndMs = endMs')
+    // Both or neither: a column added and left empty would read as nothing sent.
+    try {
+      db.transaction(() => {
+        if ((db.pragma('table_info(blocks)') as { name: string }[]).some((c) => c.name === 'sentEndMs')) return
+        db.exec('ALTER TABLE blocks ADD COLUMN sentEndMs INTEGER; UPDATE blocks SET sentEndMs = endMs')
+      })()
+    } catch (err) {
+      db.close()
+      throw err
+    }
     db.prepare('INSERT OR IGNORE INTO device (singleton, id) VALUES (1, ?)').run(randomUUID())
     this.deviceId = db.prepare('SELECT id FROM device').pluck().get() as string
   }

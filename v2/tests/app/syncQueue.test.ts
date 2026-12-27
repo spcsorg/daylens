@@ -156,12 +156,15 @@ test('a block never handed over leaves without a word, and taking one back names
   assert.deepEqual(queue.pending().map((b) => [b.deleted, b.endMs]), [[true, block.endMs]])
 })
 
-test('blocks from an earlier version’s queue are still taken back', (t) => {
+test('blocks from an earlier version’s queue are still taken back, even if its upgrade was cut short', (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'daylens-sync-'))
   const file = join(dir, 'sync.db')
   const old = new Database(file)
   old.exec(`CREATE TABLE blocks (id TEXT PRIMARY KEY, day TEXT NOT NULL, startMs INTEGER NOT NULL, endMs INTEGER NOT NULL, kind TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 1, digest BLOB, pending TEXT);
-    INSERT INTO blocks VALUES ('a', '${day}', ${startMs}, ${block.endMs}, 'work', 2, x'00', NULL)`)
+    INSERT INTO blocks VALUES ('a', '${day}', ${startMs}, ${block.endMs}, 'work', 2, x'00', NULL);
+    CREATE TRIGGER full BEFORE UPDATE ON blocks BEGIN SELECT RAISE(ABORT, 'disk full'); END`)
+  assert.throws(() => new SyncQueue(file), /disk full/)
+  old.exec('DROP TRIGGER full')
   old.close()
   const queue = new SyncQueue(file)
   t.after(() => {
