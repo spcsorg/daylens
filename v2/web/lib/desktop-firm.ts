@@ -23,6 +23,8 @@ import { serverFailure } from "./serverFailures";
 const PAGES = { "my-week": "/my-week", approvals: "/timesheets", clients: "/clients", people: "/people", reports: "/reports", directory: "/directory" } as const;
 export type FirmPage = keyof typeof PAGES;
 
+const NO_PAGE = "You don’t have access to this page";
+
 export type Firm = {
   /** What the app may show, in the sidebar's order. */
   pages: FirmPage[];
@@ -67,6 +69,13 @@ export async function getFirm(session: Session): Promise<Firm> {
   return { ...firm, waiting };
 }
 
+/** Refuses a page that isn't on the person's own list, before anything of it is read or changed. */
+async function requirePage(session: Session, page: FirmPage) {
+  const { pages, timeZone } = await openTo(session);
+  if (!pages.includes(page) || !timeZone) throw new AccessError(NO_PAGE);
+  return timeZone;
+}
+
 export class RequestError extends Error {}
 
 const ID = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
@@ -91,9 +100,7 @@ export async function readFirmPage(session: Session, page: string, query: URLSea
 
   const base = page === "person" ? "people" : page === "approval" ? "approvals" : page;
   if (!Object.hasOwn(PAGES, base)) return null;
-  const firm = await openTo(session);
-  if (!firm.pages.includes(base as FirmPage) || !firm.timeZone) throw new AccessError("You don’t have access to this page");
-  const today = localDate(Date.now(), firm.timeZone);
+  const today = localDate(Date.now(), await requirePage(session, base as FirmPage));
   const week = period("week", date, today);
   const { from, to } = week;
   switch (page) {
@@ -113,7 +120,7 @@ export async function readFirmPage(session: Session, page: string, query: URLSea
     }
     case "reports": {
       const report = await getReportPage(session, { date, teamId, clientId });
-      if (typeof report === "string") throw new AccessError("You don’t have access to this page");
+      if (typeof report === "string") throw new AccessError(NO_PAGE);
       return { period: period("week", report.data.weekStart, report.now), data: report.data };
     }
     default:
@@ -158,6 +165,7 @@ const ACTIONS: Record<string, (session: Session, body: Body) => Promise<unknown>
 /** Makes one change, or null when there is no such change. */
 export async function writeFirm(session: Session, action: string, body: unknown) {
   if (!Object.hasOwn(ACTIONS, action)) return null;
+  if (action !== "my-week") await requirePage(session, "approvals");
   if (typeof body !== "object" || !body || Array.isArray(body)) throw new RequestError("body");
   return { data: await ACTIONS[action]!(session, body as Body) };
 }
