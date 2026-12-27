@@ -125,7 +125,9 @@ export function createWorkEmail({ publishableKey, server, vault, fetch: request 
     const member = memberOf(await call<WorkMember>(me, jwt, { signal, removed: expected === undefined }))
     requireValid(!signal?.aborted && id === generation)
     if (typeof expected === 'string') requireValid(member.email.toLowerCase() === expected.toLowerCase())
-    else if (expected) requireValid(member.orgId === expected.orgId && member.memberId === expected.memberId)
+    // A saved session that has become someone else's is never saved as theirs: they sign in themselves.
+    const known = typeof expected === 'object' ? expected : client.member
+    if (known) requireValid(member.orgId === known.orgId && member.memberId === known.memberId)
     try {
       vault.save(JSON.stringify({ token: client.token, session: client.session, member: { ...member, email: undefined }, issuer, me }))
     } catch {

@@ -210,6 +210,7 @@ function startSync(): void {
       }
       work.sync = value
       pushShell()
+      if (value.state === 'denied') recheckWork()
     },
   })
 }
@@ -512,7 +513,7 @@ async function resumeWork(delay = 5_000): Promise<void> {
   if (manualSignIn || quitting) return
   const open = work.member
   if (failed === 'network' || (open && failed === 'storage')) resumeTimer = setTimeout(() => void resumeWork(Math.min(delay * 3, 120_000)), delay)
-  else if (open && (!member || member.memberId !== open.memberId || member.orgId !== open.orgId)) return endWork(failed)
+  else if (open && !member) return endWork(failed)
   if (open) {
     checked = true
     if (member) {
@@ -526,6 +527,13 @@ async function resumeWork(delay = 5_000): Promise<void> {
   if (member) signedIn(member)
   else if (win) pushShell()
   else win = createWindow()
+}
+
+/** The server refused this person while Daylens was open, which may mean the firm removed them. */
+function recheckWork(): void {
+  clearTimeout(resumeTimer)
+  verified = false
+  void resumeWork()
 }
 
 const ENDED = '--work-ended='

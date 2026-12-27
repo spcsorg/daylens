@@ -40,15 +40,19 @@ test('the day opens before a slow server has answered, then the person’s detai
   expect(took.after).toBeLessThan(took.before!)
 })
 
-test('someone the firm removed is signed out once the server says so, and told why', async () => {
-  const d = await start('removed', 1500)
+for (const [server, when, reason, words] of [
+  ['removed', 'someone the firm removed is signed out once the server says so', 'removed', 'Your access to Daylens was removed.'],
+  ['leaves', 'someone the firm removes while Daylens is open is signed out at the next sync', 'removed', 'Your access to Daylens was removed.'],
+  ['other', 'a sign-in that is now someone else’s is erased, and never opens as them', 'denied', 'Sign in again to continue.'],
+] as const) test(when + ', and told why', async () => {
+  const d = await start(server, 1500)
   const vault = path.join(d.world.shell, 'Enterprise', 'work-session')
   let again: Daylens | undefined
   try {
     await d.app.waitForEvent('close')
     expect(existsSync(vault)).toBe(false)
-    again = await open(d.world, [entry, '--work-ended=removed'])
-    await expect(again.window.getByRole('alert')).toContainText('Your access to Daylens was removed.')
+    again = await open(d.world, [entry, '--work-ended=' + reason])
+    await expect(again.window.getByRole('alert')).toContainText(words)
     expect(await shell(again)).toMatchObject({ capture: 'stopped', workAccount: { member: null } })
     await expect(again.window.getByRole('navigation')).toHaveCount(0)
     expect(takeErrors(again)).toEqual([])

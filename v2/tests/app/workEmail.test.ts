@@ -237,6 +237,20 @@ test('a saved sign-in says who it was for without the network, with no email, un
   assert.equal(client().saved(), null)
 })
 
+test('a saved session that has become another member is erased and never saved as theirs', async () => {
+  for (const other of [{ memberId: 'member_2' }, { orgId: 'org_2' }]) {
+    const { client, replies, vault } = fixture()
+    const auth = client()
+    await auth.send(member.email)
+    replies.push(signIn(complete, 'third'), Response.json({ jwt: 'short-lived' }), Response.json(member))
+    await auth.verify('123456')
+    replies.push(Response.json({ jwt: 'fresh' }), Response.json({ ...member, ...other }))
+    await assert.rejects(client().resume(), fails('denied'))
+    assert.equal(vault.load(), null)
+    assert.equal(client().saved(), null)
+  }
+})
+
 test('a session that cannot be saved securely says so instead of refusing the work email', async () => {
   const cipher = (backend: string) => ({
     isEncryptionAvailable: () => backend !== 'basic_text',
