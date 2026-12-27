@@ -3,6 +3,7 @@ import { appDb, asAdmin, type Db } from "../db/client";
 import type { Tables } from "../domain/model";
 import { loadAssignments, loadBlocks, loadClientAssignments, loadDevices, loadFirstDays, loadLastReview, loadLeave, loadOrg, loadRollups, loadTimesheet, loadTimesheets, loadWaiting, splitClientTime } from "../db/store";
 import { AccessError, membersInScope, requireAdmin, requireMemberInScope, type Session } from "./access";
+import { serverFailure } from "../serverFailures";
 import { asReviewer, reviewDetails, type ReviewAccess } from "./review";
 import { ACTIVE_WINDOW_MS, attendance, catalog, directory, me, overview, people, person, sentLines, settings, timesheetQueue, timesheetReview, type AttendanceArgs, type OverviewArgs, type PeopleArgs, type Range, type TimesheetQueue } from "./queries";
 
@@ -26,8 +27,12 @@ export function getMe(session: Session, db: Db = appDb()) {
     const t = await loadOrg(tx, session.memberId);
     const out = me(t, session);
     const access = requireAdmin(t, session);
-    const waiting = await loadWaiting(tx, access.org.id, membersInScope(t, access, undefined, true).map((m) => m.id));
-    return { ...out, waitingTimesheets: waiting.reduce((a, w) => a + w.count, 0) };
+    // In a savepoint, so a count that fails is unknown (null) and doesn't take the page with it.
+    const waiting = await tx.transaction((sp) => loadWaiting(sp, access.org.id, membersInScope(t, access, undefined, true).map((m) => m.id))).catch(() => {
+      serverFailure("NextRender");
+      return null;
+    });
+    return { ...out, waitingTimesheets: waiting && waiting.reduce((a, w) => a + w.count, 0) };
   });
 }
 
