@@ -2,14 +2,23 @@
 // web/tests/desktop-firm-shape.test.ts keeps the two the same.
 export type FirmPage = 'my-week' | 'approvals' | 'clients' | 'people' | 'reports' | 'directory'
 
+export type FirmAi = 'claude' | 'codex'
+
 export interface Firm {
   pages: FirmPage[]
   // Timesheets waiting for this person; null when they couldn't be counted.
   waiting: number | null
+  // Whether Chat can answer this person through the firm's server.
+  chat: boolean
+  // The AI the firm picked for Chat, which each person signs in to on their own computer. It comes before `chat`.
+  ai?: FirmAi | null
   // An owner's or admin's own rights; null for everyone else.
   me: object | null
   timeZone: string | null
 }
+
+/** A choice this version doesn't know counts as none. */
+export const pickedAi = (firm: Pick<Firm, 'ai'> | null | undefined): FirmAi | null => (firm?.ai === 'claude' || firm?.ai === 'codex' ? firm.ai : null)
 
 export type SheetStatus = 'draft' | 'submitted' | 'approved' | 'rejected'
 

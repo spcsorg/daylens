@@ -59,7 +59,7 @@ const answerInstructions = [
 ].join('\n')
 
 type Reply = {
-  account?: { type: string; planType?: string }
+  account?: { type: string; email?: string | null; planType?: string }
   config?: { openai_base_url?: string | null; chatgpt_base_url?: string; mcp_servers?: Record<string, unknown> }
   origins?: Record<string, { name: { type: string } }>
   thread?: { id: string; ephemeral: boolean }
@@ -205,6 +205,13 @@ export class CodexServer {
     await this.started()
     const { account } = await this.rpc('account/read', { refreshToken: false })
     return { signedIn: account?.type === 'chatgpt', plan: account?.type === 'chatgpt' ? account.planType ?? null : null }
+  }
+
+  /** Whose ChatGPT account it is signed in to. */
+  async signedInAs(): Promise<{ email: string | null; plan: string | null }> {
+    await this.started()
+    const { account } = await this.rpc('account/read', { refreshToken: false })
+    return { email: account?.email ?? null, plan: account?.planType ?? null }
   }
 
   async call(req: ApiRequest, read?: () => Promise<string>): Promise<CallResult> {

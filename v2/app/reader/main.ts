@@ -6,12 +6,14 @@ import { existsSync } from 'node:fs'
 import path from 'node:path'
 import type { MessagePortMain } from 'electron'
 import { DB_FILE } from '../../capture/store.ts'
+import type { Post } from '../../retrieval/chatDaylens.ts'
 import { stopClis } from '../../retrieval/cliProcess.ts'
 import { openReadOnly, Reader as RetrievalReader } from '../../retrieval/reader.ts'
 import { ChangeWatcher } from '../../storage/changes.ts'
 import { SyncQueue } from '../main/syncQueue.ts'
 import { productEvents, type Project } from '../shared/productEvents.ts'
-import type { ChatQuery } from '../shared/chat.ts'
+import type { ChatQuery, Cli } from '../shared/chat.ts'
+import { askOver } from '../shared/chatPort.ts'
 import type { Query, ReaderEvent } from '../shared/types.ts'
 import { agents, shipped } from './agents.ts'
 import { answer, openLog, setModel } from './ask.ts'
@@ -25,8 +27,9 @@ import { settings } from './settings.ts'
 import { ReaderSync, type SyncRequest } from './sync.ts'
 import { today } from './today.ts'
 
-type Init = { type: 'init'; dataDir: string; analytics?: Project }
-type Parent = Init | { type: 'quit' } | { type: 'activity' } | { type: 'port' } | { type: 'ai'; revision: number; key: string | null; unread?: boolean; off: boolean; claude?: string } | SyncRequest
+// A firm's Daylens comes with a port to its server, for Chat, and the AI the firm picked, if any.
+type Init = { type: 'init'; dataDir: string; analytics?: Project; firmAi?: Cli }
+type Parent = Init | { type: 'firm_ai'; ai?: Cli } | { type: 'quit' } | { type: 'activity' } | { type: 'port' } | { type: 'ai'; revision: number; key: string | null; unread?: boolean; off: boolean; claude?: string } | SyncRequest
 
 let track = productEvents('desktop')
 let reader: Reader | null = null
@@ -37,6 +40,8 @@ let watcher: ChangeWatcher | null = null
 let queue: SyncQueue | null = null
 let sync: ReaderSync | null = null
 let chat: ChatHost | null = null
+let firm: Post | null = null
+let firmAi: Cli | null = null
 let aiOff = false
 let sending = Promise.resolve()
 const ports = new Set<MessagePortMain>()
@@ -73,7 +78,7 @@ function open(dataDir: string, waitMs = 50): void {
     db.pragma('query_only = ON')
     openLog(file)
     finder = new RetrievalReader(db)
-    chat = new ChatHost(finder, file, () => aiOff, broadcast)
+    chat = new ChatHost(finder, file, () => aiOff, broadcast, firm && { post: firm, ai: firmAi })
   } catch {
     db?.close()
     db = null
@@ -106,6 +111,7 @@ function attach(port: MessagePortMain): void {
   port.on('message', async ({ data }: { data: { id: number; query: Query } }) => {
     await ready()
     if (data.query.q === 'ask') return void answer(finder!, port, data.id, data.query, track, broadcast)
+    if (firm && (data.query.q === 'chat_ask' || data.query.q === 'chat_retry')) void track('ask_requested')
     const later = data.query.q === 'shipped' ? shipped({ record: reader!, finder: finder! }) : isChat(data.query) ? chat!.handle(data.query) : null
     if (later)
       return void later.then(
@@ -129,12 +135,19 @@ process.parentPort.on('message', (e: { data: Parent; ports: MessagePortMain[] })
   const msg = e.data
   if (msg.type === 'init') {
     track = productEvents('desktop', msg.analytics)
+    if (e.ports[0]) firm = askOver(e.ports[0])
+    firmAi = msg.firmAi ?? null
     open(msg.dataDir)
+  } else if (msg.type === 'firm_ai') {
+    firmAi = msg.ai ?? null
+    chat?.follow(firmAi)
+    broadcast({ e: 'chat_ai' })
   } else if (msg.type === 'quit') void stopClis().then(() => process.exit())
   else if (msg.type === 'activity') broadcast({ e: 'activity' })
   else if (msg.type === 'port') for (const p of e.ports) attach(p)
   else if (msg.type === 'ai') {
-    aiOff = msg.off
+    // A firm's Chat has its own AI, whatever writes the hours here.
+    aiOff = msg.off && !firm
     if (aiOff) chat?.turnedOff()
     setModel(msg.revision, msg.key, msg.claude, e.ports[0], msg.unread)
   }

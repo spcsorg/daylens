@@ -1,12 +1,18 @@
-// Stands in for Claude Code in a world's home folder: signed in, two models, and answers made from what Daylens sent it.
+// Stands in for Claude Code in a world's home folder: signed in unless told otherwise, two models, and answers made from what Daylens sent it.
 import { mkdirSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import type { World } from '../app/tools/world.ts'
 
 const SCRIPT = `#!/usr/bin/env node
 const send = (m) => console.log(JSON.stringify(m))
+const signedOut = require('node:path').join(__dirname, 'signed-out')
+if (process.argv.includes('login')) {
+  require('node:fs').rmSync(signedOut, { force: true })
+  process.exit(0)
+}
 if (process.argv.includes('status')) {
-  send({ loggedIn: true, authMethod: 'claude.ai', subscriptionType: 'max' })
+  if (require('node:fs').existsSync(signedOut)) send({ loggedIn: false, authMethod: 'none' })
+  else send({ loggedIn: true, authMethod: 'claude.ai', subscriptionType: 'max', email: 'dana@example.com' })
   process.exit(0)
 }
 const model = (value, displayName) => ({ value, displayName, resolvedModel: 'm-' + value, supportedEffortLevels: ['low', 'high'] })
@@ -90,9 +96,10 @@ lines.on('line', async (l) => {
 })
 `
 
-export function fakeClaude(world: World): void {
+export function fakeClaude(world: World, { signedIn = true } = {}): void {
   const bin = path.join(world.home, '.local', 'bin')
   mkdirSync(bin, { recursive: true })
+  if (!signedIn) writeFileSync(path.join(bin, 'signed-out'), '')
   if (process.platform === 'win32') {
     writeFileSync(path.join(bin, 'claude.cjs'), SCRIPT)
     writeFileSync(path.join(bin, 'claude.cmd'), '@echo off\r\nnode "%~dp0claude.cjs" %*\r\n')

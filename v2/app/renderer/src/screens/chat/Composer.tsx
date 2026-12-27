@@ -1,5 +1,6 @@
 // Where a question is written, with the AI and model that will answer it.
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
+import type { Harness } from '../../../../shared/chat.ts'
 import { errorText } from '../../ui/status.tsx'
 import { Icon } from '../../ui/Icon.tsx'
 import { useToast } from '../../ui/overlays.tsx'
@@ -61,7 +62,7 @@ export function Composer({ up }: { up: boolean }) {
         type(e.target.value)
       }} onKeyDown={onKey} />
       <div className="chat-composer-row">
-        <Picker up={up} onClosed={() => input.current?.focus()} />
+        {pick?.harness === 'daylens' ? <span /> : <Picker up={up} onClosed={() => input.current?.focus()} />}
         <button
           type={busy === null ? 'submit' : 'button'}
           className="chat-send"
@@ -82,7 +83,8 @@ export function Composer({ up }: { up: boolean }) {
 function Picker({ up, onClosed }: { up: boolean; onClosed: () => void }) {
   const { harnesses, pick } = useChat()
   const [shown, setShown] = useState(false)
-  const [at, setAt] = useState(pick?.harness ?? 'claude')
+  const offered: Harness[] = harnesses?.length === 1 ? harnesses.map((h) => h.id) : ['claude', 'codex']
+  const [at, setAt] = useState(pick?.harness ?? offered[0]!)
   const root = useRef<HTMLDivElement>(null)
   const close = () => {
     setShown(false)
@@ -122,7 +124,7 @@ function Picker({ up, onClosed }: { up: boolean; onClosed: () => void }) {
         aria-haspopup="dialog"
         aria-expanded={shown}
         onClick={() => {
-          setAt(pick?.harness ?? 'claude')
+          setAt(pick?.harness ?? offered[0]!)
           setShown(!shown)
         }}
       >
@@ -139,13 +141,15 @@ function Picker({ up, onClosed }: { up: boolean; onClosed: () => void }) {
       </button>
       {shown && (
         <div className={`chat-models${up ? ' up' : ''}`} role="dialog" aria-label="Model">
-          <div className="chat-rail" data-column role="radiogroup" aria-label="AI">
-            {(['claude', 'codex'] as const).map((id) => (
-              <button key={id} type="button" role="radio" aria-checked={at === id} title={NAME[id]} aria-label={NAME[id]} onClick={() => setAt(id)}>
-                <Logo of={id} size={20} />
-              </button>
-            ))}
-          </div>
+          {offered.length > 1 && (
+            <div className="chat-rail" data-column role="radiogroup" aria-label="AI">
+              {offered.map((id) => (
+                <button key={id} type="button" role="radio" aria-checked={at === id} title={NAME[id]} aria-label={NAME[id]} onClick={() => setAt(id)}>
+                  <Logo of={id} size={20} />
+                </button>
+              ))}
+            </div>
+          )}
           <div className="chat-column" data-column role="radiogroup" aria-label={NAME[at]}>
             <span className="chat-column-head">{NAME[at]}</span>
             {!here && <Icon name="spinner" className="spin chat-column-wait" />}
