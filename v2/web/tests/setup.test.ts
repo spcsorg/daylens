@@ -5,7 +5,7 @@ import OverviewPage from "@/app/(admin)/overview/page";
 import { ClientsStep } from "@/app/setup/clients/ClientsStep";
 import SetupPage from "@/app/setup/page";
 import { defaultApprover, PeopleStep } from "@/app/setup/people/PeopleStep";
-import { addProject, createClient, finishStep, getMe, getSetup, setAccess, setClientBillable, setPersonRole, setPersonTeam, ValidationError } from "@/lib/data";
+import { addProject, createClient, finishStep, getMe, getSetup, setAccess, setClientBillable, setPersonRole, setPersonTeam, updateMember, ValidationError } from "@/lib/data";
 import { markSetUp } from "@/lib/data/setup";
 import { AccessError } from "@/lib/data/access";
 import { appDb } from "@/lib/db/client";
@@ -103,6 +103,16 @@ it("sets each role with the rights its line promises", async () => {
   await setPersonRole(as(owner), id(staff), "staff", team("Tax"), env.db);
   expect(await person(staff)).toMatchObject({ role: "staff", teamId: team("Tax"), leads: [] });
   await expect(setPersonRole(as(owner), id(staff), "director", null, env.db)).rejects.toThrow(ValidationError);
+});
+
+it("keeps someone in every team they're in when their role changes", async () => {
+  const [tax, audit] = [team("Tax"), team("Audit")];
+  await updateMember(as(owner), id(staff), { role: "employee", teamIds: [tax, audit] }, env.db);
+  await setPersonRole(as(owner), id(staff), "approver", tax, env.db);
+  await setPersonRole(as(owner), id(staff), "staff", tax, env.db);
+  const { rows } = await env.pool.query("select team_id from team_members where member_id = $1", [id(staff)]);
+  expect(rows.map((r) => r.team_id).sort()).toEqual([tax, audit].sort());
+  await setPersonTeam(as(owner), id(staff), tax, env.db);
 });
 
 it("calls access it can't describe what it is, instead of naming a role", async () => {
