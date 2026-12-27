@@ -15,6 +15,7 @@ export async function answerDesktop(request: Request, answer: (session: Session)
   }
   try {
     const body = await answer({ memberId: auth.member.memberId });
+    if (body instanceof Response) return body;
     return body ? Response.json(body, { headers }) : Response.json({ error: "missing" }, { status: 404, headers });
   } catch (e) {
     const refused = refusal(e);

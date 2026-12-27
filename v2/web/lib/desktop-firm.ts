@@ -1,3 +1,4 @@
+import { chatOn } from "./chat";
 import {
   approveTimesheets, getCatalog, getDirectory, getMe, getPeople, getPerson, getReviewer, getTimesheetReview, getTimesheets,
   rejectTimesheet, reopenTimesheet, ValidationError,
@@ -26,7 +27,7 @@ export type Firm = {
   pages: FirmPage[];
   /** Timesheets waiting for this person. Null when they couldn't be counted. */
   waiting: number | null;
-  /** Whether Chat can answer this person through Daylens. */
+  /** Whether Chat can answer this person through Daylens at all, whatever is left of this month's cap. */
   chat: boolean;
   /** An owner's or admin's rights, and the teams, clients and projects their filters offer. */
   me: Me | null;
@@ -42,7 +43,7 @@ const waitingFor = async (session: Session, timeZone: string) => {
 export async function getFirm(session: Session): Promise<Firm> {
   const role = await getMyRole(session);
   if (!role) throw new AccessError("You’re not a member of this organisation");
-  const own: Firm = { pages: ["my-week"], waiting: 0, chat: false, me: null, timeZone: null };
+  const own: Firm = { pages: ["my-week"], waiting: 0, chat: await chatOn(session), me: null, timeZone: null };
   if (role === "employee") return own;
   if (role === "approver") {
     const reviewer = await getReviewer(session);

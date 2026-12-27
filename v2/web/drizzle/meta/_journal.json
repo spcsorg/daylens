@@ -204,6 +204,20 @@
       "when": 1798361323423,
       "tag": "0028_access_rights",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1798370403053,
+      "tag": "0029_chat",
+      "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1798370403428,
+      "tag": "0030_chat_policies",
+      "breakpoints": true
     }
   ]
 }
