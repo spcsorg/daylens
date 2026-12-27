@@ -1,7 +1,6 @@
-/* The thank-you: each team a folder of its clients. A folder is 367 units wide and 294 tall, as in the desktop app. */
-.setup-end.setup-ready { width: 100%; max-height: 100dvh; overflow: hidden auto; }
-.folders { --u: 0.6px; display: flex; flex-wrap: wrap; justify-content: center; gap: 72px 48px; max-width: 1040px; padding: 88px 32px 24px; }
-.folders[data-many="true"] { --u: 0.52px; gap: 56px 40px; padding-top: 64px; }
+/* The thank-you: each team a folder of its clients, two across the paper. A folder is 367 units wide and 294 tall, as in the desktop app. */
+.setup-ready { container-type: inline-size; }
+.folders { --u: calc((100cqw - 24px) / 734); display: grid; grid-template-columns: repeat(2, max-content); gap: 52px 24px; padding: 44px 0 12px; }
 .folder {
   position: relative; isolation: isolate; width: calc(367 * var(--u)); height: calc(294 * var(--u)); text-align: left;
   --ent-mark-1: #437cef; --ent-mark-2: #1f9d74; --ent-mark-3: #7a5af0; --ent-mark-4: #d98a1c;
@@ -29,10 +28,6 @@
 .folder-face b { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: var(--ent-headline); }
 .folder-people { display: flex; gap: 4px; margin-top: auto; }
 .folder-people .avatar { width: 20px; height: 20px; background: rgb(255 255 255 / 0.72); color: #1565d8; font-size: 9px; }
-@media (max-width: 760px) {
-  .folders, .folders[data-many="true"] { --u: 0.4px; gap: 48px 20px; padding: 48px 0 8px; }
-  .folder-people { display: none; }
-}
 @media (prefers-reduced-motion: reduce) {
   .folder :is(.folder-back, .folder-face, .folder-cards > span) { transition: none; animation: none; }
 }

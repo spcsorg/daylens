@@ -1,14 +1,14 @@
 "use client";
 
-import { Fragment, useState, type ComponentType } from "react";
-import { clientTones } from "@/lib/colors";
+import { Fragment, type ComponentType } from "react";
 import type { DraftClient, FirmClients, Problem } from "@/lib/domain/lists";
 import { Toggle } from "../../ui/controls";
 import { Icon } from "../../ui/Icon";
 import { EditText } from "../EditText";
-import { SetupStep, type Go, type StepProps } from "../SetupFrame";
+import type { Go, StepProps } from "../SetupFrame";
+import { useClientList } from "./useClientList";
 
-const PRIVATE = "Hidden from staff, unless you add them.";
+export const PRIVATE = "Hidden from staff, unless you add them.";
 
 /** What editing a row does. Each answers whether it was taken, so words that were refused stay for fixing. */
 export type ClientEdits = {
@@ -19,33 +19,14 @@ export type ClientEdits = {
   remove: (c: DraftClient) => Promise<boolean>;
 };
 
-/** The list to check, for clients the firm has and for ones about to be added. Rows with a problem come first. */
-export function ClientsList({ Frame = SetupStep, teams, clients, own, title, line, note, errors = {}, problems = {}, edits, go, onAddMore, onBack }: {
-  /** What the list sits in: a step of setup, or a dialog. */
-  Frame?: ComponentType<StepProps>; teams: FirmClients["teams"]; clients: DraftClient[]; own: string[]; title: string; line?: string; note?: string;
+export type ClientsListProps = {
+  teams: FirmClients["teams"]; clients: DraftClient[]; own: string[]; title: string; line?: string; note?: string;
   errors?: Record<string, string>; problems?: Record<string, Problem>; edits: ClientEdits; go?: Go; onAddMore: () => void; onBack?: () => void;
-}) {
-  const [q, setQ] = useState("");
-  const [adding, setAdding] = useState<string | null>(null);
-  const [dragged, setDragged] = useState<{ id: string; from: string } | null>(null);
-  const [over, setOver] = useState<string | null>(null);
+};
 
-  const tone = clientTones(clients);
-  const needle = q.trim().toLowerCase();
-  const shown = clients.filter((c) => !needle || [c.name, c.code, ...c.projects.map((p) => p.name)].some((x) => x.toLowerCase().includes(needle)));
-  const teamUnknown = clients.filter((c) => problems[c.id]?.field === "team");
-  const wrong = clients.filter((c) => problems[c.id] && !teamUnknown.includes(c));
-  const right = shown.filter((c) => !problems[c.id]);
-  const ready = clients.length - wrong.length - teamUnknown.length;
-  const teamless = [...teamUnknown, ...right.filter((c) => !c.teamIds.length)];
-  const bare = clients.filter((c) => !c.projects.length && !c.here && !problems[c.id]).length;
-
-  const drop = (teamId: string) => {
-    const c = dragged && clients.find((x) => x.id === dragged.id);
-    if (c && dragged.from !== teamId) void edits.change(c, { teamIds: [...new Set([...c.teamIds.filter((x) => x !== dragged.from), teamId])] });
-    setDragged(null);
-    setOver(null);
-  };
+/** The list to check in the Clients page's dialog. Rows with a problem come first. */
+export function ClientsList({ Frame, teams, clients, own, title, line, note, errors = {}, problems = {}, edits, go, onAddMore, onBack }: ClientsListProps & { Frame: ComponentType<StepProps> }) {
+  const { q, setQ, adding, setAdding, dragged, setDragged, over, setOver, tone, needle, shown, wrong, right, ready, teamless, bare, drop, problemOf } = useClientList(clients, problems, errors, edits);
 
   const nameAndCode = (c: DraftClient) => (
     <>
@@ -58,7 +39,6 @@ export function ClientsList({ Frame = SetupStep, teams, clients, own, title, lin
       <td>{c.here ? c.code : <EditText value={c.code} label={`Code for ${c.name || "this client"}`} className="code" invalid={problems[c.id]?.field === "code"} onSave={(code) => edits.change(c, { code: code.toUpperCase() })} />}</td>
     </>
   );
-  const problemOf = (c: DraftClient) => errors[c.id] || problems[c.id]?.text;
   const problem = (c: DraftClient, columns = 6) => problemOf(c) && <tr className="setup-problem"><td colSpan={columns} role="alert">{problemOf(c)}</td></tr>;
   const cross = (c: DraftClient) => (
     <td className="setup-remove">
@@ -121,13 +101,6 @@ export function ClientsList({ Frame = SetupStep, teams, clients, own, title, lin
           </label>
           {note && <span className="setup-note">{note}</span>}
           <button type="button" className="btn quiet small" onClick={onAddMore}>Add more</button>
-        </>
-      }
-      card={
-        <>
-          <span className="setup-count">{ready}</span>
-          <span>{ready === 1 ? "client" : "clients"}{ready < clients.length && " ready"}</span>
-          <div className="setup-dots">{clients.map((c) => <span key={c.id} className="tone-dot" data-tone={problems[c.id] ? undefined : tone(c.id)} />)}</div>
         </>
       }
     >

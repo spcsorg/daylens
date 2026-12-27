@@ -9,7 +9,8 @@ import { AddList, typedLists, UNREAD } from "../AddList";
 import { SetupStep, type StepProps } from "../SetupFrame";
 import { forget, useKept } from "../useKept";
 import { useRows } from "../useRows";
-import { ClientsList, type ClientEdits } from "./ClientsList";
+import { ClientsList, type ClientEdits, type ClientsListProps } from "./ClientsList";
+import { ClientsSheet } from "./ClientsSheet";
 
 const count = (n: number, what: string) => `${n} ${what}${n === 1 ? "" : "s"}`;
 const ALL_HERE = "Every client on that list is already here.";
@@ -73,7 +74,6 @@ function AddClients({ data, drafts, Frame = SetupStep, onBack, onRead }: { data:
   const [texts, setTexts] = useKept<Record<string, string>>(`${data.firm} ${data.you} typed clients`, {});
   const boxes = data.teams.length ? data.teams.map((t, i) => ({ id: t.id, label: t.name, example: i ? undefined : "Marlow Bakery, 2026 audit" })) : [{ id: "", label: "Clients", example: "Marlow Bakery, 2026 audit" }];
   const typed = clientsFrom(typedLists(boxes, texts), data, drafts);
-  const listed = typed.rows.length;
 
   const read = ({ rows, found, here }: typeof typed) => {
     if (!found) return UNREAD;
@@ -97,13 +97,6 @@ function AddClients({ data, drafts, Frame = SetupStep, onBack, onRead }: { data:
         disabled: !typed.found,
         save: () => read(typed) || false,
       }}
-      card={
-        <>
-          <span className="setup-count">{listed}</span>
-          <span>{listed === 1 ? "client" : "clients"}</span>
-          <div className="setup-dots">{Array.from({ length: Math.max(listed, 40) }, (_, i) => <span key={i} className="tone-dot" data-tone={i < listed ? String((i % 4) + 1) : undefined} />)}</div>
-        </>
-      }
     >
       <AddList boxes={boxes} texts={texts} teams={data.teams} onType={(id, text) => setTexts((now) => ({ ...now, [id]: text }))} onFile={readSheets} />
     </Frame>
@@ -144,31 +137,29 @@ function CheckClients({ data, own, drafts, here, Frame, onEdit, onAddMore, onAdd
     },
   };
 
-  return (
-    <ClientsList
-      Frame={Frame}
-      teams={data.teams}
-      clients={drafts}
-      own={own}
-      title={wrong ? `${count(ready.length, "client")} ${ready.length === 1 ? "is" : "are"} ready, ${wrong} ${wrong === 1 ? "needs" : "need"} a look` : [count(drafts.length, "client"), ...(projects ? [count(projects, "project")] : [])].join(", ")}
-      line={wrong ? undefined : "Check the list, then continue."}
-      note={[here ? alreadyHere(here) : "", made ? `We made up codes for ${count(made, "client")}.` : ""].filter(Boolean).join(" ")}
-      problems={problems}
-      edits={edits}
-      onAddMore={onAddMore}
-      go={{
-        label: wrong ? `Continue with ${ready.length}` : undefined,
-        disabled: !ready.length,
-        save: async () => {
-          const r = await newClients(ready.map(({ name, code, billable, private: hidden, teamIds, projects }) => ({ name, code, billable, private: hidden, teamIds, projects: projects.map((p) => p.name) })))
-            .catch(() => ({ ok: false as const, message: "We couldn’t save that. Check your connection and try again." }));
-          if (!r.ok) return r.message;
-          onAdded(ready.length);
-          return true;
-        },
-      }}
-    />
-  );
+  const list: ClientsListProps = {
+    teams: data.teams,
+    clients: drafts,
+    own,
+    title: wrong ? `${count(ready.length, "client")} ${ready.length === 1 ? "is" : "are"} ready, ${wrong} ${wrong === 1 ? "needs" : "need"} a look` : [count(drafts.length, "client"), ...(projects ? [count(projects, "project")] : [])].join(", "),
+    line: wrong ? undefined : "Check the list, then continue.",
+    note: [here ? alreadyHere(here) : "", made ? `We made up codes for ${count(made, "client")}.` : ""].filter(Boolean).join(" "),
+    problems,
+    edits,
+    onAddMore,
+    go: {
+      label: wrong ? `Continue with ${ready.length}` : undefined,
+      disabled: !ready.length,
+      save: async () => {
+        const r = await newClients(ready.map(({ name, code, billable, private: hidden, teamIds, projects }) => ({ name, code, billable, private: hidden, teamIds, projects: projects.map((p) => p.name) })))
+          .catch(() => ({ ok: false as const, message: "We couldn’t save that. Check your connection and try again." }));
+        if (!r.ok) return r.message;
+        onAdded(ready.length);
+        return true;
+      },
+    },
+  };
+  return Frame ? <ClientsList Frame={Frame} {...list} /> : <ClientsSheet {...list} />;
 }
 
 function SavedClients({ data, onAddMore }: { data: Setup; onAddMore: () => void }) {
@@ -203,7 +194,7 @@ function SavedClients({ data, onAddMore }: { data: Setup; onAddMore: () => void 
     },
   };
   return (
-    <ClientsList
+    <ClientsSheet
       teams={data.teams}
       clients={clients}
       own={ownWork(data, rows.filter((c) => c.own).map((c) => c.name))}
