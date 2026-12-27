@@ -4,7 +4,8 @@ import Link from "next/link";
 import { useEffect, useRef, useState, useTransition, type ReactNode } from "react";
 import { clientTones } from "@/lib/colors";
 import type { Catalog, CatalogClient, CatalogProject } from "@/lib/data/queries";
-import { hoursText, initials, shortDate } from "@/lib/format";
+import { hoursText, shortDate } from "@/lib/format";
+import { Avatar } from "../../ui/Avatar";
 import { Dialog, Field, Toggle, ToastView, useToast, type Toast } from "../../ui/controls";
 import { Icon } from "../../ui/Icon";
 import { Empty, Header, Stat } from "../../ui/parts";
@@ -58,9 +59,12 @@ function teamsOn(workers: Worker[], all: Catalog["teamLists"]) {
   return all.length && all.every((t) => on.some((w) => w.who === `team:${t.id}`)) ? "Everyone" : on.map((w) => w.name).join(", ");
 }
 
+/** The person behind "member:<id>". */
+const memberOf = ({ who }: { who: string }) => who.slice("member:".length);
 const workerName = (w: Worker) => (w.team ? `${w.name} team` : w.name);
 const Face = ({ worker }: { worker: Worker }) => (
-  <span className="avatar small" title={workerName(worker)}>{worker.team ? <Icon name="people" size={14} /> : worker.known ? initials(worker.name) : "?"}</span>
+  worker.known && !worker.team ? <Avatar id={memberOf(worker)} name={worker.name} className="small" title={workerName(worker)} />
+    : <span className="avatar small" title={workerName(worker)}>{worker.team ? <Icon name="people" size={14} /> : "?"}</span>
 );
 
 export function ClientsScreen({ data, selected, waiting = 0 }: { data: Catalog; selected?: string; waiting?: number }) {
@@ -325,7 +329,7 @@ function ProjectDetail({ canEdit, showsHours, project, client, notify, open, bac
           ) : (
             project.assignments.map((a) => (
               <div key={a.id} className="settings-row">
-                <span className="avatar">{a.team ? <Icon name="people" size={14} /> : a.known ? initials(a.name) : "?"}</span>
+                {a.known && !a.team ? <Avatar id={memberOf(a)} name={a.name} /> : <span className="avatar">{a.team ? <Icon name="people" size={14} /> : "?"}</span>}
                 <div className="settings-row-text">
                   <span className="settings-row-label">{a.team ? `${a.name} team` : a.name}</span>
                   <span className="settings-row-detail">{when(a)}</span>

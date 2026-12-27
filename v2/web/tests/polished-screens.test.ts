@@ -37,7 +37,8 @@ it("titles the timesheet queue Approvals and labels the grid by client and proje
   expect(html).toContain("Client and project");
   expect(html).toContain("Recorded by Daylens");
   expect(html).toContain("Approve week");
-  expect(html).toContain("due Friday 25 December, 6 PM");
+  expect(html).toContain("Week of 21 December<");
+  expect(html).not.toMatch(/\b(due|late)\b/i);
 });
 
 it("exports from one Export button that discloses a plain list of formats, not a menu", () => {
@@ -49,14 +50,14 @@ it("exports from one Export button that discloses a plain list of formats, not a
 
 it("explains the attendance shades in the legend and says plainly when a team has no one", () => {
   const html = render(AttendanceScreen, {
-    data: { days: [], people: [{ memberId: "m1", name: "Alice Uwase", title: null, cells: [], daysWorked: 0, leaveDays: 0, canLeave: true }], flags: [], leave: [], leaveTypes: ["Annual leave"], showsHours: true },
+    data: { days: [], people: [{ memberId: "m1", name: "Alice Uwase", title: null, cells: [], daysWorked: 0, leaveDays: 0, canLeave: true }], leave: [], leaveTypes: ["Annual leave"], showsHours: true },
     month: "December", sub: "", controls: null, filters: null, today: "2026-12-21",
   });
   expect(html).toContain("Worked, darker is longer");
-  expect(html).toContain("No activity");
+  for (const gone of ["No activity", "add up"]) expect(html).not.toContain(gone);
   expect(html).toContain("No leave in December.");
   const empty = render(AttendanceScreen, {
-    data: { days: [], people: [], flags: [], leave: [], leaveTypes: [] }, month: "December", sub: "", controls: null, filters: null, today: "2026-12-21",
+    data: { days: [], people: [], leave: [], leaveTypes: [] }, month: "December", sub: "", controls: null, filters: null, today: "2026-12-21",
   });
   expect(empty).toContain("No one is in this team yet.");
 });
@@ -126,7 +127,8 @@ it("groups the policy and saves it with one word", () => {
       policy: { timeZone: "Africa/Kigali", coreStart: 480, coreEnd: 1020, workingDays: [1, 2, 3, 4, 5], leaveTypes: ["Annual leave"], deadlineDay: 5, deadlineTime: 1020 },
     },
   });
-  for (const heading of ["Working time", "Timesheets", "Keeping data", "Leave types"]) expect(html).toContain(`>${heading}</h2>`);
+  for (const heading of ["Days", "Keeping data", "Leave types"]) expect(html).toContain(`>${heading}</h2>`);
+  expect(html).not.toMatch(/core hours|\bdue\b/i);
   expect(html).toContain(">Save</button>");
   expect(html).not.toContain("Save policy");
   expect(html).toContain('aria-label="Saturday"');
@@ -179,7 +181,7 @@ it("shows the firm's working days and any day with time, one quiet button for th
       name: "Alice Uwase", orgName: "Kivu Advisory", role: "employee", timeZone: "Africa/Kigali", weekStart: "2026-12-21",
       due: Date.parse("2026-12-25T15:00:00Z"), late: false, id: null, version: 0, status: "draft", reviewNote: null, projects: [],
       workingDays: [1, 2, 3, 4, 6],
-      tracked: ["21", "22", "23", "24", "25", "26", "27"].map((d) => ({ date: `2026-12-${d}`, seconds: d === "21" ? 3600 : 0, unassignedSeconds: 0 })),
+      tracked: ["21", "22", "23", "24", "25", "26", "27"].map((d) => ({ date: `2026-12-${d}`, seconds: d === "21" ? 3600 : 0, unassignedSeconds: 0, projects: [] })),
       lines: [],
     },
   });
@@ -202,7 +204,7 @@ describe("My week with nothing in it", () => {
     week: {
       name: "Alice Uwase", orgName: "Kivu Advisory", role: "owner", timeZone: "Africa/Kigali", weekStart: "2026-12-21",
       due: Date.parse("2026-12-25T15:00:00Z"), late: false, id: null, version: 0, status: "draft", reviewNote: null, projects: [], workingDays: [1, 2, 3, 4, 5],
-      tracked: ["21", "22", "23", "24", "25", "26", "27"].map((d) => ({ date: `2026-12-${d}`, seconds: 0, unassignedSeconds: 0 })), lines: [], ...changes,
+      tracked: ["21", "22", "23", "24", "25", "26", "27"].map((d) => ({ date: `2026-12-${d}`, seconds: 0, unassignedSeconds: 0, projects: [] })), lines: [], ...changes,
     },
   });
 
@@ -213,6 +215,15 @@ describe("My week with nothing in it", () => {
     expect(html).toContain("No projects are assigned to you this week.");
   });
 
+  it("says what was recorded for a project but isn't entered, until it is", () => {
+    const small = { ...project, id: "p2", name: "Tax return", clientName: "Hollin Works" };
+    const tracked = [{ date: "2026-12-21", seconds: 4530, unassignedSeconds: 0, projects: [{ projectId: "p1", seconds: 4140 }, { projectId: "p2", seconds: 360 }, { projectId: "gone", seconds: 900 }] }];
+    expect(week({ projects: [project, small], tracked, lines: [line] })).toContain("Not entered: 0.10 h for Hollin Works · Tax return<");
+    expect(week({ projects: [project, small], tracked, lines: [line, { ...line, projectId: "p2", hours: 0.25 }] })).not.toContain("Not entered");
+    expect(week({ projects: [project, small], tracked, lines: [line], status: "submitted" })).not.toContain("Not entered");
+    expect(week({ projects: [project, small], tracked: [{ ...tracked[0], projects: [{ projectId: "p2", seconds: 59 }] }], lines: [line] })).not.toContain("Not entered");
+  });
+
   it("offers Add entry on the days a project covers, and Submit week only once there is an entry", () => {
     const empty = week({ projects: [project] });
     expect(empty.match(/Add entry/g)).toHaveLength(2);
@@ -221,6 +232,6 @@ describe("My week with nothing in it", () => {
     const filled = week({ projects: [project], lines: [line] });
     expect(filled).toContain("Submit week");
     expect(filled).toContain("2.00 h entered");
-    expect(filled).toContain("Due Friday 25 December");
+    expect(filled).not.toMatch(/\b(due|late)\b/i);
   });
 });

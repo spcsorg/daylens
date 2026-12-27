@@ -14,6 +14,7 @@ The app lives in `v2/`; work happens on `main`. Start at [`docs/README.md`](docs
 8. **Comment only what the code can't say**: a constraint, workaround or gotcha, in one line. No narration, dates or names.
 9. **Daylens talks like a person.** Everything Daylens writes for someone (Ask answers, hour titles and summaries, notes) reads the way you'd tell a colleague what you got done: grouped by the work, never by clock hour; no lists of window titles or file names unless one is the answer or the link; a "when did I…" question leads with the answer and a link to it; the same question gets the same answer. Rules and examples: [`docs/experience.md`](docs/experience.md#how-daylens-talks).
 10. **No personal data.** This repo is public. No real activity, window or page titles, names, file paths, dates of real days, or screenshots of a real day, in code, tests, fixtures, docs, commits or PRs. Use invented data.
+11. **Enterprise screens don't explain what the firm sees.** The first run, My timesheet and My week carry no line about it. The full, true list is in Settings › Account, on the privacy page and behind the link on `/start`: change those when what's sent changes.
 
 ## How to ship
 

@@ -1,6 +1,7 @@
 import type { AuditView } from "./data/audit";
 import type { Attendance, Person, PersonRow, QueueRow, SentLine } from "./data/queries";
 import type { Totals } from "./data/totals-only";
+import { ACTIVE_DAY_SECONDS } from "./domain/time";
 import { dayOfMonth, hrs, roundHours, sentOn, weekdayShort } from "./format";
 
 /**
@@ -20,15 +21,13 @@ export type Cell = string | number | null | Hours;
 /** `sheet` names it in a workbook, where a name runs to 31 characters. */
 export type Table = { name: string; sheet?: string; columns: string[]; rows: Cell[][] };
 
-type PeopleSort = "name" | "seconds" | "billableShare" | "coverage" | "idleSeconds" | "outsideCoreSeconds" | "unattributedSeconds" | "timesheet";
+type PeopleSort = "name" | "seconds" | "billableShare" | "idleSeconds" | "unattributedSeconds" | "timesheet";
 
 export const PEOPLE_COLUMNS: [PeopleSort, string, boolean][] = [
   ["name", "Person", false],
   ["seconds", "Hours", true],
   ["billableShare", "Billable", true],
-  ["coverage", "Core hours", false],
   ["idleSeconds", "Idle", true],
-  ["outsideCoreSeconds", "Evenings", true],
   ["unattributedSeconds", "No project", true],
   ["timesheet", "Timesheet", false],
 ];
@@ -54,14 +53,13 @@ export type Tab = "submitted" | "rejected" | "approved" | "missing";
 
 export const inTab = (tab: Tab, r: QueueRow) => (tab === "missing" ? r.status === "missing" || r.status === "draft" : r.status === tab);
 
-/** What's worth a second look before approving: hours far from what Daylens tracked, time with no project, a long week. */
+/** What's worth a second look before approving: recorded client time left out, or without a project. Time someone added themselves isn't, because Daylens keeps what it can't match on their computer. */
 export function timesheetFlags(r: QueueRow) {
   if (r.status === "missing") return [];
   const out: string[] = [];
-  const gap = r.hours * 3600 - r.trackedSeconds;
-  if (Math.abs(gap) >= 2 * 3600) out.push(`${hrs(Math.abs(gap))} ${gap > 0 ? "more" : "less"} than tracked`);
+  const left = r.trackedSeconds - r.hours * 3600;
+  if (left >= 2 * 3600) out.push(`${hrs(left)} less than tracked`);
   if (r.unattributedSeconds >= 1.5 * 3600) out.push(`${hrs(r.unattributedSeconds)} needs a project`);
-  if (r.hours > 45) out.push(`Over ${hrs(45 * 3600)}`);
   return out;
 }
 
@@ -83,16 +81,14 @@ const percent = (x: number | null) => (x === null ? null : Math.round(x * 100));
 export function peopleTable(rows: PersonRow[], weekOf: string): Table {
   return {
     name: `People, week of ${weekOf}`,
-    columns: ["Person", "Title", "Teams", "Hours", "Billable %", "Core-hours coverage %", "Idle hours", "Evening hours", "Hours needing a project", "Timesheet"],
+    columns: ["Person", "Title", "Teams", "Hours", "Billable %", "Idle hours", "Hours needing a project", "Timesheet"],
     rows: rows.map((r) => [
       r.name,
       r.title,
       r.teams.join(", "),
       hours(r.seconds),
       percent(r.billableShare),
-      percent(r.coverage),
       hours(r.idleSeconds),
-      hours(r.outsideCoreSeconds),
       hours(r.unattributedSeconds),
       r.timesheet ? STATUS[r.timesheet] : null,
     ]),
@@ -156,8 +152,7 @@ export function attendanceTable(a: Attendance, month: string): Table {
       p.name,
       p.title,
       ...p.cells.map((c): Cell => {
-        if (c.kind === "leave") return c.flag ? `${c.leaveType}, ${hrs(c.seconds)} active` : c.leaveType;
-        if (c.kind === "none") return "No activity";
+        if (c.kind === "leave") return c.seconds >= ACTIVE_DAY_SECONDS ? `${c.leaveType}, ${hrs(c.seconds)} active` : c.leaveType;
         return c.seconds >= 60 ? hours(c.seconds) : null;
       }),
       p.daysWorked,

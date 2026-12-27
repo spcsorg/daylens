@@ -106,21 +106,12 @@ describe("the timesheet queue", () => {
   });
 });
 
-describe("late timesheets", () => {
-  it("marks unsent weeks with work in them late once the deadline passes, in the admin's scope", async () => {
-    const due = Date.parse("2026-11-27T16:00:00Z"); // Friday 6:00 PM in the sample firm's time zone.
-    vi.spyOn(Date, "now").mockReturnValue(due - 60_000);
-    expect((await getTimesheets(as("Paul Mwangi"), { weekStart: WEEK }, env.db)).people.filter((p) => p.late)).toEqual([]);
-
-    vi.mocked(Date.now).mockReturnValue(due + 60_000);
-    const owner = await getTimesheets(as("Paul Mwangi"), { weekStart: WEEK }, env.db);
-    const late = owner.people.filter((p) => p.late);
-    expect(new Set(late.map((p) => p.status))).toEqual(new Set(["draft", "rejected", "missing"]));
-    expect(late.every((p) => p.sheet || p.trackedSeconds > 0)).toBe(true);
-    expect(owner.people.filter((p) => !p.late && ["draft", "rejected", "missing"].includes(p.status)).every((p) => !p.sheet && p.trackedSeconds === 0)).toBe(true);
-
-    const scoped = (await getTimesheets(as("Diane Ingabire"), { weekStart: WEEK }, env.db)).people.filter((p) => p.late);
-    expect(scoped.length).toBeLessThan(late.length);
+describe("unsent weeks", () => {
+  it("never calls one late, however long ago it was", async () => {
+    vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-12-20T16:00:00Z"));
+    const { people } = await getTimesheets(as("Paul Mwangi"), { weekStart: WEEK }, env.db);
+    expect(people.some((p) => p.status === "missing" || p.status === "draft")).toBe(true);
+    expect(people.filter((p) => p.late)).toEqual([]);
   });
 });
 
@@ -291,8 +282,8 @@ describe("someone who has left", () => {
 
     expect(await read()).toEqual(before);
     expect((await getOverview(owner, range, NOW, env.db)).people).toBe(people - 1);
-    expect((await getPeople(owner, range, NOW, env.db)).map((p) => p.memberId)).not.toContain(gone.memberId);
-    expect((await getPerson(owner, { ...range, memberId: gone.memberId }, NOW, env.db)).totals.seconds).toBeCloseTo(gone.trackedSeconds, 0);
+    expect((await getPeople(owner, range, env.db)).map((p) => p.memberId)).not.toContain(gone.memberId);
+    expect((await getPerson(owner, { ...range, memberId: gone.memberId }, env.db)).totals.seconds).toBeCloseTo(gone.trackedSeconds, 0);
     expect((await getCatalog(owner, range, env.db)).assignable.members.map((m) => m.id)).not.toContain(gone.memberId);
     const later = await getReports(owner, { weekStart: "2026-12-14" }, env.db, NOW);
     expect(later.people.map((p) => p.id)).not.toContain(gone.memberId);

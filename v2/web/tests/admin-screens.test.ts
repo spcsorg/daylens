@@ -82,8 +82,8 @@ describe("Firm", () => {
 
 describe("the People report", () => {
   const row = (name: string, timesheet: string | null) => ({
-    memberId: name, name, title: "Associate", teams: ["Accounting"], seconds: 30 * H, billableShare: 0.8, coverage: 0.9,
-    idleSeconds: 600, outsideCoreSeconds: 0, unattributedSeconds: 0, timesheet,
+    memberId: name, name, title: "Associate", teams: ["Accounting"], seconds: 30 * H, billableShare: 0.8,
+    idleSeconds: 600, unattributedSeconds: 0, timesheet,
   });
   const html = render(PeopleTable, {
     rows: [row("Aline Keza", "rejected"), row("Eric Mugabo", "missing")], sort: "seconds", dir: "desc",
@@ -98,8 +98,7 @@ describe("the People report", () => {
 
   it("heads its columns in plain words and gives the phone one row per person with hours and billable", () => {
     expect(html).toContain(">No project<");
-    expect(html).toContain(">Core hours<");
-    expect(html).not.toContain("Core-hours coverage");
+    for (const gone of ["Core hours", "Evenings"]) expect(html).not.toContain(gone);
     expect(text(html)).toContain("Accounting · Sent back 30.00 h 80% billable");
   });
 });
@@ -276,7 +275,7 @@ describe("Approvals on a phone", () => {
     expect(list(["2026-12-21", "2026-12-23", "2026-12-25"])).toContain("Monday, Wednesday, Friday ·");
   });
 
-  it("gives each person in the queue their status and Late apart from their hours, so a phone can show them alone", () => {
+  it("gives each person in the queue their status apart from their hours, and calls nobody late, so a phone can show them alone", () => {
     const person = (memberId: string, status: string, late: boolean) => ({
       memberId, name: memberId, teams: [], status, late, hours: 30, billableHours: 0, sheet: { id: memberId, version: 1, submittedAt: null },
     });
@@ -286,7 +285,7 @@ describe("Approvals on a phone", () => {
     const smalls = [...html.matchAll(/<small><span class="approval-hours">.*?<\/small>/g)].map((m) => m[0]);
     expect(smalls).toEqual([
       '<small><span class="approval-hours">30.00 h</span></small>',
-      '<small><span class="approval-hours">30.00 h</span><span>Draft</span><span class="approval-late">Late</span></small>',
+      '<small><span class="approval-hours">30.00 h</span><span>Draft</span></small>',
     ]);
   });
 });

@@ -1,6 +1,6 @@
 # Daylens Enterprise admin
 
-The admin dashboard for firms: Overview, People, with each person's day, week and month, Clients with their projects and who works on them, Timesheets, where admins approve, send back and reopen them, Attendance and leave, where admins record leave and see the days that don't add up, and Settings, where an owner sets the firm's policy and people's roles. People, Timesheets and Attendance each export to Excel and CSV. Design and decisions: [System design](../../docs/system-design.md#enterprise-admin-dashboard-and-org-database).
+The admin dashboard for firms: Overview, People, with each person's day, week and month, Clients with their projects and who works on them, Timesheets, where admins approve, send back and reopen them, Attendance and leave, where admins see the days worked and record leave, and Settings, where an owner sets the firm's policy and people's roles. People, Timesheets and Attendance each export to Excel and CSV. Design and decisions: [System design](../../docs/system-design.md#enterprise-admin-dashboard-and-org-database).
 
 ## Run it locally
 
@@ -121,6 +121,17 @@ npm run db:finish-setup -- --name "Larchmont Partners" --apply    # marks it as 
 ```
 
 The name must match exactly. It changes nothing else, and adds a line to the firm's audit log.
+
+## Add people's photos
+
+Photos come from the firm's own staff list, such as Odoo's `image_128`. Pipe them in as JSON, so they never sit in a file:
+
+```sh
+your-reader | npm run db:load-photos -- --name "Larchmont Partners"            # dry run: counts only
+your-reader | npm run db:load-photos -- --name "Larchmont Partners" --apply    # saves them
+```
+
+`your-reader` prints `[{"email": "...", "photo": "<JPEG in base64>"}]`. People match by work email, each photo is at most 100 KB, and anything that isn't a JPEG is left out, which covers the initials Odoo draws for people without a photo. A run replaces every photo the firm has. To remove them all, run `delete from photos where org_id = '<firm id>'`. The command prints counts, never names.
 
 ## Delete a firm
 

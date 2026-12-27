@@ -1,8 +1,9 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { AccessError } from "@/lib/data/access";
-import { loadViewer, requireSession } from "@/lib/session";
+import { loadPhotos, loadViewer, requireSession } from "@/lib/session";
 import { Exit } from "../my-week/Exit";
+import { Photos } from "../ui/Avatar";
 import { Shell } from "../ui/Shell";
 import { Empty } from "../ui/parts";
 
@@ -25,6 +26,7 @@ export default async function AdminLayout({ children }: { children: ReactNode })
     );
   }
   const { admin: me, reviewer } = viewer;
+  const [session, saved] = [await requireSession(), await loadPhotos()];
   if (reviewer) return (
     <div className="window" style={{ flexDirection: "column" }}>
       <header className="toolbar" style={{ padding: "10px 16px", borderBottom: "1px solid var(--line)" }}>
@@ -35,8 +37,8 @@ export default async function AdminLayout({ children }: { children: ReactNode })
         <Link href="/my-week" className="btn quiet small">My week</Link>
         <Exit />
       </header>
-      <main className="main">{children}</main>
+      <main className="main"><Photos saved={saved}>{children}</Photos></main>
     </div>
   );
-  return <Shell me={me} visit={(await requireSession()).visit}>{children}</Shell>;
+  return <Photos saved={saved}><Shell me={me} you={session.memberId} visit={session.visit}>{children}</Shell></Photos>;
 }

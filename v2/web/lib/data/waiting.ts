@@ -4,7 +4,7 @@ import * as s from "../db/schema";
 import { loadAssignments, loadOrg } from "../db/store";
 import type { Tables } from "../domain/model";
 import { dashboardAccess, requireAssignee, requirePower, type Access, type Session } from "./access";
-import { addClient, addProject, asEditor, audit, ValidationError } from "./catalog";
+import { addClient, addProject, asEditor, audit, teamsFor, ValidationError } from "./catalog";
 
 /**
  * What Claude can read and send, and the list a person then checks. Claude sees team and client names and nothing else, and
@@ -17,7 +17,7 @@ export const WAITING_MOST = 200;
 /** The most client names Claude is given at once. */
 const NAMES_MOST = 1000;
 const NAME_MOST = 120;
-/** The project a team gets when its new client came without one, since a team is added to projects, not to clients. */
+/** The project a client gets when it came without one, since hours and teams go on projects, not on clients. */
 export const FIRST_PROJECT = "Client work";
 
 const key = (name: string) => name.toLowerCase();
@@ -31,8 +31,19 @@ const clientsOf = (t: Tables, access: Access) => t.clients.filter((c) => c.orgId
 const findClient = (t: Tables, access: Access, name: string) => clientsOf(t, access).find((c) => [c.name, ...c.aliases].some((x) => key(x) === key(name)));
 const findProject = (t: Tables, clientId: string, name: string) => t.projects.find((p) => p.clientId === clientId && key(p.name) === key(name));
 
-/** The project a waiting row is for. It depends on the row alone, so what a person was shown is what Add makes. */
-const projectOf = (row: { project: string; teamId: string | null }) => row.project || (row.teamId ? FIRST_PROJECT : null);
+/**
+ * What adding a waiting row makes: its project, and the teams that go on it. Without a team the client is for the same teams as one added in setup,
+ * unless it's private or someone is on that project already. Needs loadAssignments, and never looks at the other rows, so what a person was shown is what Add makes.
+ */
+function planOf(t: Tables, access: Access, row: { name: string; project: string; teamId: string | null }) {
+  const client = findClient(t, access, row.name);
+  const open = t.projects.some((p) => p.clientId === client?.id && !p.archivedAt);
+  const name = row.project || (row.teamId || !open ? FIRST_PROJECT : null);
+  if (row.teamId) return { name, teamIds: [row.teamId] };
+  const project = client && name && findProject(t, client.id, name);
+  const taken = !!project && t.assignments.some((a) => a.projectId === project.id);
+  return { name, teamIds: name && !client?.private && !taken ? teamsFor(t, access, client?.id) : [] };
+}
 
 const read = <T>(session: Session, db: Db, fn: (t: Tables, access: Access, tx: Tx) => T | Promise<T>) =>
   asAdmin(db, session.memberId, async (tx) => {
@@ -82,6 +93,9 @@ export function sendClients(session: Session, input: unknown, db: Db = appDb()) 
   const sent = readList(input);
   return asEditor(session, db, async (tx, t, access) => {
     const teams = new Map(teamsOf(t, access).map((x) => [key(x.name), x.id]));
+    // No team means every team, so a name that isn't one is sent back instead of read as none.
+    const unknown = sent.find((x) => x.team && !teams.has(key(x.team)));
+    if (unknown) throw new ValidationError({ clients: `“${unknown.team}” isn’t a team this person can pick. Use a name from list_teams, or ask the person.` });
     const isHere = ({ name, project }: Sent) => {
       const client = findClient(t, access, name);
       return !!client && (!project || !!findProject(t, client.id, project));
@@ -103,7 +117,6 @@ export function sendClients(session: Session, input: unknown, db: Db = appDb()) 
     return {
       waiting,
       alreadyInDaylens: [...new Set(here.map((x) => x.name))],
-      unknownTeams: [...new Set(sent.map((x) => x.team).filter((x) => x && !teams.has(key(x))))],
     };
   }, "clients");
 }
@@ -113,20 +126,31 @@ const count = (n: number, what: string) => `${n} ${what}${n === 1 ? "" : "s"}`;
 /** This person's waiting list, with what adding each row would make. */
 export function getWaiting(session: Session, db: Db = appDb()) {
   return read(session, db, async (t, access, tx) => {
+    await loadAssignments(tx, t, access.org.id);
+    const lists = t.teams.filter((x) => x.orgId === access.org.id && !x.leadId);
     const rows = await tx.select().from(s.waitingClients).where(eq(s.waitingClients.memberId, access.member.id))
       .orderBy(asc(sql`lower(${s.waitingClients.name})`), asc(sql`lower(${s.waitingClients.project})`));
-    return rows.map((row) => ({
-      id: row.id,
-      name: row.name,
-      isNew: !findClient(t, access, row.name),
-      project: projectOf(row),
-      team: teamsOf(t, access).find((x) => x.id === row.teamId)?.name ?? null,
-    }));
+    return rows.map((row) => {
+      const { name: project, teamIds } = planOf(t, access, row);
+      const shown = teamsOf(t, access).filter((x) => teamIds.includes(x.id)).sort((a, b) => a.name.localeCompare(b.name));
+      return {
+        id: row.id,
+        name: row.name,
+        isNew: !findClient(t, access, row.name),
+        project,
+        /** Only the teams named on screen, so one the person has lost can't come back unseen. */
+        teamIds: shown.map((x) => x.id),
+        team: !row.teamId && shown.length > 0 && shown.length === lists.length ? "Everyone" : shown.map((x) => x.name).join(", ") || null,
+      };
+    });
   });
 }
 
 export type WaitingClient = Awaited<ReturnType<typeof getWaiting>>[number];
+/** A row as its person saw it: what adding it was going to make. */
+export type Seen = Pick<WaitingClient, "id" | "project" | "teamIds">;
 
+const CHANGED = "That list has changed. Look at it again.";
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
 /** Takes the rows a person picked off their list, all or none, so the same ones can't be added twice from two windows. */
@@ -135,7 +159,7 @@ async function take(tx: Tx, access: Access, ids: string[]) {
   const rows = picked.length
     ? await tx.delete(s.waitingClients).where(and(eq(s.waitingClients.memberId, access.member.id), inArray(s.waitingClients.id, picked))).returning()
     : [];
-  if (!rows.length || rows.length !== picked.length) throw new ValidationError({ form: "That list has changed. Look at it again." });
+  if (!rows.length || rows.length !== picked.length) throw new ValidationError({ form: CHANGED });
   return rows;
 }
 
@@ -144,13 +168,18 @@ function free(taken: { code: string }[], make: (n: number) => string) {
   for (let n = 1; ; n++) if (!used.has(make(n))) return make(n);
 }
 
-/** Adds the rows a person picked as clients, projects and team assignments. All of them or none. */
-export function approveWaiting(session: Session, ids: string[], db: Db = appDb()) {
+/** Adds the rows a person picked as clients, projects and team assignments. All of them or none, and only if they'd still make what the person saw. */
+export function approveWaiting(session: Session, seen: Seen[], db: Db = appDb()) {
   return asEditor(session, db, async (tx, t, access) => {
-    const rows = await take(tx, access, ids);
+    const rows = await take(tx, access, seen.map((x) => x.id));
     await loadAssignments(tx, t, access.org.id);
     const added = { clients: 0, projects: 0 };
-    for (const row of rows) {
+    // Worked out before anything is added, so one row can't change what another was shown to make.
+    const plans = rows.map((row) => ({ row, ...planOf(t, access, row) }));
+    for (const { row } of plans) if (row.teamId) requireAssignee(t, access, { teamId: row.teamId }, true);
+    const same = (x: Seen, name: string | null, teamIds: string[]) => x.project === name && [...x.teamIds].sort().join() === [...teamIds].sort().join();
+    if (!plans.every((p) => seen.some((x) => x.id === p.row.id && same(x, p.name, p.teamIds)))) throw new ValidationError({ form: CHANGED });
+    for (const { row, name, teamIds } of plans) {
       const from = "From Claude’s list";
       let client = findClient(t, access, row.name);
       if (!client) {
@@ -159,7 +188,6 @@ export function approveWaiting(session: Session, ids: string[], db: Db = appDb()
         client = await addClient(tx, t, access, { name: row.name, code, billable: true, aliases: [], domains: [], emailDomains: [] }, from);
         added.clients++;
       }
-      const name = projectOf(row);
       if (!name) continue;
       let project = findProject(t, client.id, name);
       if (!project) {
@@ -168,19 +196,21 @@ export function approveWaiting(session: Session, ids: string[], db: Db = appDb()
         project = await addProject(tx, t, access, { clientId: client.id, name, code, billable: client.billable, keywords: [] }, from);
         added.projects++;
       }
-      if (!row.teamId) continue;
-      requireAssignee(t, access, { teamId: row.teamId }, true);
-      // The client goes on that team's list too, unless it's a lead's own team, which has none.
-      const link = { orgId: access.org.id, clientId: client.id, teamId: row.teamId };
-      if (t.teams.some((x) => x.id === row.teamId && !x.leadId) && !t.clientTeams.some((x) => x.clientId === client.id && x.teamId === row.teamId)) {
-        await tx.insert(s.clientTeams).values(link).onConflictDoNothing();
-        t.clientTeams.push(link);
+      if (row.teamId) {
+        // The client goes on that team's list too, unless it's a lead's own team, which has none.
+        const link = { orgId: access.org.id, clientId: client.id, teamId: row.teamId };
+        if (t.teams.some((x) => x.id === row.teamId && !x.leadId) && !t.clientTeams.some((x) => x.clientId === client.id && x.teamId === row.teamId)) {
+          await tx.insert(s.clientTeams).values(link).onConflictDoNothing();
+          t.clientTeams.push(link);
+        }
       }
-      if (t.assignments.some((a) => a.projectId === project.id && a.teamId === row.teamId && !a.endsAt)) continue;
-      if (project.archivedAt) throw new ValidationError({ form: `${project.name} is archived. Restore it to assign people.` });
-      const [made] = await tx.insert(s.assignments).values({ orgId: access.org.id, projectId: project.id, teamId: row.teamId }).returning({ id: s.assignments.id });
-      t.assignments.push({ id: made!.id, orgId: access.org.id, projectId: project.id, teamId: row.teamId });
-      await audit(tx, access, "assignment.created", `project:${project.id}/team:${row.teamId}`, from);
+      for (const teamId of teamIds) {
+        if (t.assignments.some((a) => a.projectId === project.id && a.teamId === teamId && !a.endsAt)) continue;
+        if (project.archivedAt) throw new ValidationError({ form: `${project.name} is archived. Restore it to assign people.` });
+        const [made] = await tx.insert(s.assignments).values({ orgId: access.org.id, projectId: project.id, teamId }).returning({ id: s.assignments.id });
+        t.assignments.push({ id: made!.id, orgId: access.org.id, projectId: project.id, teamId });
+        await audit(tx, access, "assignment.created", `project:${project.id}/team:${teamId}`, from);
+      }
     }
     await audit(tx, access, "client_list.approved", `member:${access.member.id}`, `${count(added.clients, "client")}, ${count(added.projects, "project")}`);
     return added;

@@ -1,7 +1,7 @@
 import { and, eq, sql } from "drizzle-orm";
 import { appDb, asAdmin, type Db, type Tx } from "../db/client";
 import { members } from "../db/schema";
-import { owesTimesheet, type Role, type TimesheetStatus } from "../domain/model";
+import type { Role, TimesheetStatus } from "../domain/model";
 import { addDays, isoWeekday, timesheetDue } from "../domain/time";
 import { hrs, shortDate, weekdayShort } from "../format";
 import { AccessError, type Session } from "./access";
@@ -10,10 +10,13 @@ import { validDate, ValidationError } from "./catalog";
 export type WeekLine = { date: string; projectId: string; hours: number; description: string };
 export type WeekInput = { weekStart: string; version: number; submit: boolean; lines: WeekLine[] };
 export type MyWeek = {
-  name: string; orgName: string; role: Role; timeZone: string; workingDays: number[]; weekStart: string; due: number; late: boolean;
+  name: string; orgName: string; role: Role; timeZone: string; workingDays: number[]; weekStart: string;
+  /** Nobody is late any more. The desktop app may still read these. */
+  due: number; late: boolean;
   id: string | null; version: number; status: TimesheetStatus; reviewNote: string | null;
   projects: { id: string; name: string; code: string; clientId: string; clientName: string; billable: boolean; dates: string[] }[];
-  tracked: { date: string; seconds: number; unassignedSeconds: number }[];
+  /** `projects` is what was recorded for each, so a week can say what rounding left out of its entries. */
+  tracked: { date: string; seconds: number; unassignedSeconds: number; projects: { projectId: string; seconds: number }[] }[];
   lines: WeekLine[];
 };
 
@@ -40,12 +43,13 @@ async function read(tx: Tx, weekStart?: string): Promise<MyWeek> {
   const { rows } = await tx.execute<{ week: Snapshot | null }>(sql`select app_my_week(${weekStart ?? null}::date) as week`);
   if (!rows[0]?.week) throw new AccessError("You need an active work account to open your week.");
   const { activity, deadlineDay, deadlineTime, ...week } = rows[0].week;
-  const tracked = Array.from({ length: 7 }, (_, day) => ({ date: addDays(week.weekStart, day), seconds: 0, unassignedSeconds: 0 }));
+  const tracked: MyWeek["tracked"] = Array.from({ length: 7 }, (_, day) => ({ date: addDays(week.weekStart, day), seconds: 0, unassignedSeconds: 0, projects: [] }));
   for (const day of tracked) {
     const rows = activity.filter((a) => a.date === day.date);
     day.seconds = rows.reduce((n, a) => n + a.seconds, 0);
     // Projectless rollups include work matched to a client only.
     day.unassignedSeconds = rows.reduce((n, a) => a.projectId ? n : n + a.seconds, 0);
+    day.projects = rows.flatMap(({ projectId, seconds }) => projectId ? [{ projectId, seconds }] : []).sort((a, b) => b.seconds - a.seconds || a.projectId.localeCompare(b.projectId));
     if (week.id) continue;
 
     // Round once per day, then award remaining quarters to the largest remainders.
@@ -69,8 +73,7 @@ async function read(tx: Tx, weekStart?: string): Promise<MyWeek> {
     }
   }
   const due = timesheetDue({ timeZone: week.timeZone, deadlineDay, deadlineTime }, week.weekStart);
-  const late = Date.now() > due && owesTimesheet(week.status, !!week.id || tracked.some((d) => d.seconds > 0));
-  return { ...week, tracked, due, late };
+  return { ...week, tracked, due, late: false };
 }
 
 /** Each entry whose hours differ, for the audit log, which shows the project's id as its name. */
