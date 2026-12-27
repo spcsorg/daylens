@@ -41,12 +41,27 @@ for (const [view, options] of views) {
       if (i < 6) await o.page.getByRole("button", { name: "Continue" }).click();
     }
     await o.page.locator(".wl-continue").click();
+    await o.page.waitForURL("**/setup/firm");
+    await o.shot(`${view}-your-firm`);
+    await o.page.getByRole("button", { name: /^Remove Audit/ }).click();
+    await o.page.getByRole("button", { name: "Add a team" }).click();
+    await o.page.getByLabel("Team name").last().fill("Deals");
+    await o.page.getByLabel("The day ends").fill("07:00");
+    await o.shot(`${view}-your-firm-wrong`);
+    await o.page.getByLabel("The day ends").fill("17:30");
+    await o.page.getByRole("button", { name: "Remove Deals" }).click();
+    await o.page.getByRole("button", { name: "Continue" }).click();
     await o.page.waitForURL("**/setup/clients");
     await o.shot(`${view}-clients`);
     await o.shot(`${view}-people`, "/setup/people");
     if (view === "light") {
       await o.page.getByRole("button", { name: /^Role for/ }).first().click();
       await o.shot(`${view}-people-role`);
+    }
+    await o.shot(`${view}-access`, "/setup/access");
+    if (view === "light") {
+      await o.page.locator(".setup-levels label", { hasText: "Statistics" }).first().hover();
+      await o.shot(`${view}-access-statistics`);
     }
     await o.shot(`${view}-share`, "/setup/share");
     await o.page.getByRole("button", { name: "Copy link" }).click();
@@ -58,10 +73,10 @@ for (const [view, options] of views) {
     await o.close();
   });
   await attempt(`${view} rest`, async () => {
-    await setup({ done: ["welcome", "clients"] });
+    await setup({ done: ["welcome", "firm", "clients"] });
     const o = await open("Paul Mwangi", options);
     await o.shot(`${view}-firm-setup-left`, "/overview");
-    await setup({ done: ["welcome", "clients", "people", "share"] });
+    await setup({ done: ["welcome", "firm", "clients", "people", "access", "share"] });
     await o.shot(`${view}-firm`, "/overview");
     await o.shot(`${view}-clients-page`, "/clients");
     await attempt(`${view} clients`, async () => {
@@ -74,7 +89,6 @@ for (const [view, options] of views) {
           await o.page.getByRole("menuitemradio").nth(6).click();
           await o.page.getByText(/^Added .* to Lakeside/).waitFor();
           await o.shot(`${view}-client-added`);
-          await o.page.keyboard.press("Escape");
         }
         await o.page.getByRole("button", { name: "Cancel" }).click();
       }
@@ -109,10 +123,10 @@ for (const [view, options] of views) {
 await db.query("truncate daily_rollups, blocks, devices cascade");
 for (const [view, options] of views) {
   await attempt(`${view} first days`, async () => {
-    await setup({ done: ["welcome", "clients"] });
+    await setup({ done: ["welcome", "firm", "clients"] });
     const o = await open("Paul Mwangi", options);
     await o.shot(`${view}-first-setup-left`, "/overview");
-    await setup({ done: ["welcome", "clients", "people", "share"] });
+    await setup({ done: ["welcome", "firm", "clients", "people", "access", "share"] });
     await o.shot(`${view}-first-nobody`, "/overview");
     await o.close();
   });
@@ -152,7 +166,8 @@ for (const [view, options] of views) {
     await o.shot(`${view}-check-people`);
     if (view === "light") {
       await o.page.getByRole("button", { name: "Continue with 3" }).click();
-      await o.page.waitForURL("**/setup/share");
+      await o.page.waitForURL("**/setup/access");
+      await o.shot(`${view}-access-new`);
       await o.shot(`${view}-saved-people`, "/setup/people");
       await db.query("update clients set archived_at = now()");
       await db.query("update members set status = 'deactivated' where name in ('Clara Nshuti', 'Grace Uwera', 'Eric Habimana')");
