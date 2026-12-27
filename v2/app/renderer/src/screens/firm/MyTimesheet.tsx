@@ -82,7 +82,7 @@ function Week({ week }: { week: MyWeek }) {
             </div>
           )}
           {days.map((d) => (
-            <Day key={d.date} week={week} date={d.date} recorded={d.seconds} here={here?.find((h) => h.date === d.date)} lines={lines} editable={editable && !busy} wrong={checked ? wrong : () => false} onLines={(next) => edit(week, next)} />
+            <Day key={d.date} week={week} date={d.date} recorded={d.seconds} recordedFor={d.projects ?? []} here={here?.find((h) => h.date === d.date)} lines={lines} editable={editable && !busy} wrong={checked ? wrong : () => false} onLines={(next) => edit(week, next)} />
           ))}
           {editable && days.length < 7 && (
             <Button kind="quiet" className="firm-more" onClick={() => setEveryDay(true)}>
@@ -117,10 +117,15 @@ function Week({ week }: { week: MyWeek }) {
   )
 }
 
-function Day({ week, date, recorded, here, lines, editable, wrong, onLines }: { week: MyWeek; date: string; recorded: number; here: FirmDay | undefined; lines: WeekLine[]; editable: boolean; wrong: (l: WeekLine) => boolean; onLines: (lines: WeekLine[]) => void }) {
+function Day({ week, date, recorded, recordedFor, here, lines, editable, wrong, onLines }: { week: MyWeek; date: string; recorded: number; recordedFor: { projectId: string; seconds: number }[]; here: FirmDay | undefined; lines: WeekLine[]; editable: boolean; wrong: (l: WeekLine) => boolean; onLines: (lines: WeekLine[]) => void }) {
   const own = lines.filter((l) => l.date === date)
   const free = week.projects.filter((p) => p.dates.includes(date) && !own.some((l) => l.projectId === p.id))
   const day = plainDay(date)
+  // Entries are quarter hours, so a few minutes on one project can be in none of them.
+  const missing = recordedFor.flatMap(({ projectId, seconds }) => {
+    const project = week.projects.find((p) => p.id === projectId)
+    return project && seconds >= 60 && !own.some((l) => l.projectId === projectId) ? [`${time(seconds)} for ${project.clientName} · ${project.name}`] : []
+  })
   return (
     <section className="firm-day" aria-label={day}>
       <div className="firm-day-head">
@@ -151,6 +156,12 @@ function Day({ week, date, recorded, here, lines, editable, wrong, onLines }: { 
           </div>
         )
       })}
+      {editable && missing.length > 0 && (
+        <div className="firm-here">
+          <Icon name="today" size={14} />
+          <span className="grow">Not entered: {missing.join(', ')}</span>
+        </div>
+      )}
       {editable && here && <Here here={here} beyond={hours(own) - recorded} projects={free} choosing={own.some((l) => !l.projectId)} onAdd={(projectId, hours) => onLines([...lines, { date, projectId, hours, description: '' }])} />}
     </section>
   )
