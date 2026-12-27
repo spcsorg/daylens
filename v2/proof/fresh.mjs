@@ -57,7 +57,7 @@ try {
   page = await p.start()
   await p.signIn(page)
   check('the code signs in', true)
-  const stop = p.work('Harbour tender pricing notes')
+  const stop = p.work('Harbour tender pricing notes'), earlier = p.session(Date.now() - 3_600_000)
   const nothing = () => { const s = p.state(); return s.helper === 0 && p.records().length === 0 && !/api\/desktop\/sync/.test(p.serverLog()) }
   for (let i = 1; i <= 3; i++) { await page.getByRole('img', { name: `Step ${i} of 4` }).waitFor(); await p.button(page, 'Continue').click() }
   await p.button(page, 'Start Daylens').waitFor(); await p.shot(page, 'what-the-firm-sees')
@@ -75,6 +75,9 @@ try {
   await wait(75_000); await p.shot(page, 'today')
   check('the work is in the record', p.counts().titles > 0, JSON.stringify(p.counts()))
   const first = p.firstWork(); check('the record begins after Start, without the minute of work before it', first >= pressed, `${new Date(first).toISOString().slice(11, 19)} after ${new Date(pressed).toISOString().slice(11, 19)}`)
+  const later = p.session(Date.now())
+  check('a coding session after Start is recorded', await until(() => p.sessions().includes(later), 90_000))
+  check('one from an hour before Start is not', !p.sessions().includes(earlier), JSON.stringify(p.sessions().length))
   check('it reaches the dashboard', await until(() => /200 POST \/api\/desktop\/sync/.test(p.serverLog()), 60_000))
 
   say('== A newer version, first changed, then cut short, then whole')

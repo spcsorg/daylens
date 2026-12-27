@@ -33,7 +33,7 @@ Pop-Location
 $bucket = @{ INSTALLER_BUCKET_ENDPOINT = 'https://storage.daylens.test'; INSTALLER_BUCKET = 'installers'; INSTALLER_BUCKET_REGION = 'auto'; INSTALLER_BUCKET_KEY_ID = 'proof-key'; INSTALLER_BUCKET_SECRET = 'proof-secret' }
 foreach ($k in $bucket.Keys) { Set-Item "env:$k" $bucket[$k]; "$k=$($bucket[$k])" >> $env:GITHUB_ENV }
 Start-Process node -ArgumentList 'proof/server.mjs' -RedirectStandardOutput "$dir\standins.out" -RedirectStandardError "$dir\standins.err" -WindowStyle Hidden
-$env:DAYLENS_WEB_URL = 'https://work.daylens.test'; $env:CLERK_SECRET_KEY = 'sk_live_proof'; $env:NODE_ENV = 'production'; $env:PORT = '3000'; $env:HOSTNAME = '127.0.0.1'
+$env:DAYLENS_WEB_URL = 'https://work.daylens.test'; $env:CLERK_SECRET_KEY = 'sk_live_proof'; $env:NODE_ENV = 'production'; $env:PORT = '3000'; $env:HOSTNAME = '0.0.0.0'
 Start-Process node -ArgumentList 'web/server.js' -WorkingDirectory "$PWD\dashboard" -RedirectStandardOutput "$dir\dashboard.out" -RedirectStandardError "$dir\dashboard.err" -WindowStyle Hidden
 $env:NODE_ENV = ''
 for ($i = 0; $i -lt 60; $i++) { try { $r = Invoke-WebRequest https://work.daylens.test/sign-in -TimeoutSec 5; if ($r.StatusCode -eq 200) { break } } catch { Start-Sleep 1 } }

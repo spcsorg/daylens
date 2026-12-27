@@ -2,8 +2,9 @@ import { chromium } from '@playwright/test'
 import Database from 'better-sqlite3'
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
+import { claude, claudeCtx } from '../tests/agents/fixtures.ts'
 
 export const wait = (ms) => new Promise((r) => setTimeout(r, ms))
 export const DIR = process.env.PROOF_DIR, OUT = path.resolve('build/proof'); mkdirSync(OUT, { recursive: true })
@@ -67,6 +68,16 @@ export function counts() {
     const n = Object.fromEntries(['observations', 'intervals', 'hours', 'capture_runs', 'corrections', 'exclusions'].filter((t) => has.has(t)).map((t) => [t, db.prepare(`select count(*) from ${t}`).pluck().get()]))
     return { ...n, titles: db.prepare("select count(*) from observations where instr(coalesce(title,''), 'Harbour tender') > 0").pluck().get() }
   } finally { db.close() }
+}
+// An invented coding session, as Claude Code writes one, started at a time.
+export function session(at) {
+  const c = claudeCtx(), dir = path.join(process.env.USERPROFILE, '.claude', 'projects', '-proof'); mkdirSync(dir, { recursive: true })
+  writeFileSync(path.join(dir, c.session + '.jsonl'), [claude.prompt(c, at, 'hi'), claude.assistant(c, at + 1000, 'end_turn')].map((l) => l + '\n').join(''))
+  return c.session
+}
+export function sessions() {
+  const db = new Database(p0(), { readonly: true })
+  try { return db.prepare('select distinct session_id from agent_turns').pluck().all() } finally { db.close() }
 }
 export const kept = (before, after) => Object.keys(before).every((k) => !(k in after) || after[k] >= before[k])
 export function firstWork() {
