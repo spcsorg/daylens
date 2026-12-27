@@ -1,16 +1,23 @@
 import { app } from 'electron'
 import { createHash } from 'node:crypto'
+import { existsSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { enterprise } from '../package/windowsEnterprise.ts'
 import type { WorkMember } from '../shared/onboarding.ts'
 import { helperPath } from './helperPath.ts'
 
 // From source this is v2/; packaged it is the compiled copy of v2/ inside app.asar, laid out the same way.
 const V2 = path.resolve(import.meta.dirname, '..', '..')
 const EXT = path.extname(import.meta.filename)
-const HELPER_APP = path.join(process.resourcesPath, '..', 'Helpers', 'Daylens.app')
+const HELPERS = path.join(process.resourcesPath, '..', 'Helpers')
+// On a Mac, Enterprise carries a recorder with its own name and ID, so each app has its own Accessibility access.
+const OWN = existsSync(path.join(HELPERS, `${enterprise.productName}.app`))
+const PRODUCT = OWN ? enterprise.productName : 'Daylens'
+export const HELPER_ID = OWN ? enterprise.helperId : 'com.daylens.desktop.capture'
+const HELPER_APP = path.join(HELPERS, `${PRODUCT}.app`)
 export const PACKAGED_HELPER = path.join(HELPER_APP, 'Contents', 'MacOS', 'daylens-capture-macos')
-export const MOVE_FIRST = /\/AppTranslocation\/|^\/Volumes\//.test(process.execPath) ? 'Move Daylens to Applications, open it from there, then connect.' : null
+export const MOVE_FIRST = /\/AppTranslocation\/|^\/Volumes\//.test(process.execPath) ? `Move ${PRODUCT} to Applications, open it from there, then connect.` : null
 
 // Installed from the Microsoft Store: Windows, not Daylens, owns launch at login, and the install folder moves with
 // every update.
@@ -56,7 +63,7 @@ export const paths = {
   reader: path.join(V2, 'app', 'reader', `main${EXT}`),
   preload: path.join(V2, 'app', 'preload', 'preload.cjs'),
   renderer: path.join(V2, 'app', 'renderer', 'dist', 'index.html'),
-  helper: process.env.DAYLENS_HELPER ?? helperPath(process.platform, app.isPackaged, V2, process.resourcesPath),
+  helper: process.env.DAYLENS_HELPER ?? helperPath(process.platform, app.isPackaged, V2, process.resourcesPath, PRODUCT),
   // The GNOME Shell extension and KWin script that show the helper the window in front under Wayland.
   linuxDesktop: app.isPackaged ? path.join(process.resourcesPath, 'desktop') : path.join(V2, 'native', 'linux', 'desktop'),
   helperArgs: JSON.parse(process.env.DAYLENS_HELPER_ARGS ?? '[]') as string[],

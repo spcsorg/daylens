@@ -56,13 +56,16 @@ if (at && process.platform === 'darwin') app.setActivationPolicy('accessory')
 const work: ShellState['workAccount'] = mode === 'work' || mode === 'work-test' ? { member: null } : undefined
 let auth: ReturnType<typeof openWorkEmail> | undefined
 let authorizing = false
+// No work is recorded, read or sent before this: at once in personal Daylens, and on Start Daylens in Enterprise.
+let started = false
 let manualSignIn = false
 let resumeTimer: ReturnType<typeof setTimeout> | undefined
 const log = (line: string) => process.stderr.write(`${line}\n`)
 
-const windowsWork = process.platform === 'win32' && app.isPackaged && !STORE && !TEST_BUILD && !!work
-app.setName(windowsWork ? enterprise.productName : 'Daylens')
-if (process.platform === 'win32' && app.isPackaged && !STORE) app.setAppUserModelId(windowsWork ? enterprise.appId : 'com.daylens.desktop')
+// macOS also names the key that encrypts the saved sign-in after the app.
+const ownApp = process.platform !== 'linux' && app.isPackaged && !STORE && !TEST_BUILD && !!work
+app.setName(ownApp ? enterprise.productName : 'Daylens')
+if (process.platform === 'win32' && app.isPackaged && !STORE) app.setAppUserModelId(ownApp ? enterprise.appId : 'com.daylens.desktop')
 const shellName = BENCH ? 'Daylens V2 Dev Shell Bench' : work ? `${paths.shellName} Enterprise` : paths.shellName
 const shellDir = process.env.DAYLENS_SHELL_DIR
 app.setPath('userData', shellDir ? (work ? path.join(shellDir, 'Enterprise') : shellDir) : path.join(appData(), shellName))
@@ -100,9 +103,13 @@ const usage = mode === 'personal' ? shareUsage({
   save: savePrefs,
   firstDay: async () => (await query<RecordingView>({ q: 'recording' })).first_day,
 }) : undefined
+let reportWork: ReturnType<typeof crashReporter>
+const reportUpdate = (reason: string) => void (work ? reportWork : usage?.report)?.('UpdateFailed', reason)
 // Being offline is no fault of Daylens.
 const reportOnline = (failure: 'UpdateFailed' | 'AiFailed', reason: string) => {
-  if (net.isOnline()) void usage?.report(failure, reason)
+  if (!net.isOnline()) return
+  if (failure === 'UpdateFailed') reportUpdate(reason)
+  else void usage?.report(failure, reason)
 }
 
 let win: BrowserWindow | null = null
@@ -118,7 +125,8 @@ let updateReady: string | null = null
 let browserHostError: string | null = null
 
 async function setupBrowserHosts(): Promise<ActionResult> {
-  if (process.platform !== 'darwin' || !app.isPackaged) return { ok: true }
+  // A browser starts one app for the extension, and on a Mac that is personal Daylens.
+  if (process.platform !== 'darwin' || !app.isPackaged || work) return { ok: true }
   if (TEST_BUILD && (!process.env.DAYLENS_V2_DATA_DIR || !process.env.DAYLENS_SHELL_DIR || process.env.DAYLENS_V2_HISTORY_HOME !== os.homedir() || !process.env.DAYLENS_V2_BROWSER_SOCKET)) return { ok: true }
   if (MOVE_FIRST) browserHostError = MOVE_FIRST
   else {
@@ -140,8 +148,10 @@ const capture = new Capture({
   helperArgs: paths.helperArgs,
   // Enterprise on Windows gets pages only from the extension (docs/privacy-and-security.md).
   browserHistory: !(work && process.platform === 'win32'),
+  noExtension: !!work && process.platform === 'darwin',
   // A work record has no path until the server has verified the member.
   get dataDir() { return dataDir() },
+  get recordFrom() { return prefs.recordFrom },
   v1AppData: !work && app.isPackaged && !TEST_BUILD ? appData() : undefined,
   log,
 })
@@ -252,7 +262,7 @@ function connectWindow(w: BrowserWindow): void {
 
 function shellState(): ShellState {
   return {
-    ...(work && { workAccount: work }),
+    ...(work && { workAccount: work, saw_firm: prefs.sawFirm ?? false }),
     platform: process.platform,
     login_item: STORE ? null : opensAtLogin(),
     appearance: prefs.appearance,
@@ -283,7 +293,7 @@ function createWindow(): BrowserWindow {
     minWidth: 880,
     minHeight: 560,
     show: false,
-    title: 'Daylens',
+    title: app.name,
     ...(at !== 'hidden' && at),
     ...chrome(enterpriseEdition, prefs.onboarded),
     webPreferences: { preload: paths.preload, contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false, backgroundThrottling: !at, additionalArguments: testOffsetMs ? [`${OFFSET_ARG}${testOffsetMs}`] : [] },
@@ -311,7 +321,7 @@ function createWindow(): BrowserWindow {
   w.on('close', (e) => {
     if (quitting || BENCH) return
     e.preventDefault()
-    if (work && !work.member) void quit()
+    if (work && !started) void quit()
     else w.hide()
   })
   w.on('closed', () => {
@@ -328,7 +338,7 @@ function showAndNavigate(to: 'today' | 'search' | 'search-toggle' | 'settings'):
   if (!win) win = createWindow()
   win.show()
   win.focus()
-  if (work && !work.member) return
+  if (work && !started) return
   const w = win
   if (w.webContents.isLoading()) w.webContents.once('did-finish-load', () => w.webContents.send('navigate', to))
   else w.webContents.send('navigate', to)
@@ -493,9 +503,14 @@ async function resumeWork(delay = 5_000): Promise<void> {
     if (work.error === 'network') resumeTimer = setTimeout(() => void resumeWork(Math.min(delay * 3, 120_000)), delay)
   }
   if (manualSignIn || quitting) return
-  if (member) startServices(member)
+  if (member) signedIn(member)
   else if (win) pushShell()
   else win = createWindow()
+}
+
+function reopen(): void {
+  if (app.isPackaged && !TEST_BUILD) app.relaunch()
+  app.exit(0)
 }
 
 async function workAction(action: WorkAction): Promise<ActionResult> {
@@ -506,6 +521,17 @@ async function workAction(action: WorkAction): Promise<ActionResult> {
     if (action.step === 1) void auth.track('welcome_calendar')
     if (action.step === 2) void auth.track('welcome_capture')
     if (action.step === 3) void auth.track('welcome_ask')
+    return { ok: true }
+  }
+  if (action.a === 'work_start') {
+    if (!work.member) return { ok: false, error: 'denied' }
+    try {
+      savePrefs({ sawFirm: true, ...(!started && { recordFrom: Date.now() }) })
+    } catch {
+      return { ok: false, error: 'save_failed' }
+    }
+    if (!started) startServices()
+    pushShell()
     return { ok: true }
   }
   if (action.a === 'work_open') {
@@ -534,8 +560,12 @@ async function workAction(action: WorkAction): Promise<ActionResult> {
       const stopped = await Promise.allSettled([revoked, stopServices()])
       if (stopped.some((r) => r.status === 'rejected')) {
         await dialog.showMessageBox({ type: 'error', message: 'Daylens couldn’t finish signing out. Reopen Daylens and try again.' })
-      } else if (app.isPackaged && !TEST_BUILD) app.relaunch()
-      app.exit(0)
+      } else if (updateReady) {
+        // It installs as Daylens ends, which a plain restart would get in the way of.
+        await installUpdate(reopen)
+        return { ok: true }
+      }
+      reopen()
     } else {
       if (work.member) return { ok: false, error: 'denied' }
       if (action.a === 'work_send') {
@@ -548,7 +578,7 @@ async function workAction(action: WorkAction): Promise<ActionResult> {
       } else {
         const member = await auth.verify(action.code)
         void auth.track('code_verified')
-        if (!quitting) startServices(member)
+        if (!quitting) signedIn(member, Date.now())
       }
     }
     return { ok: true }
@@ -610,11 +640,11 @@ async function restartToUpdate(): Promise<void> {
   await prepareToQuit()
   await installUpdate((err) => {
     log(`update install failed ${err.message}`)
-    void usage?.report('UpdateFailed', 'install')
+    reportUpdate('install')
     quitting = false
     updateReady = null
     resumeClis()
-    startRecording()
+    if (started) startRecording()
     if (loadedWindow && !loadedWindow.isDestroyed()) connectWindow(loadedWindow)
     void dialog.showMessageBox({ type: 'error', message: 'Daylens couldn’t install the update.', detail: 'Daylens will try again later.' })
   })
@@ -664,7 +694,7 @@ app.whenReady().then(() => {
     return icon ? new Response(icon.bytes, { headers: { 'content-type': icon.type, 'access-control-allow-origin': '*', 'cache-control': work || url.host === 'site' ? 'no-store' : 'max-age=86400' } }) : new Response(null, { status: 404 })
   })
   ipcMain.handle('action', (event, a: Action) => {
-    if (quitting || typeof a?.a !== 'string' || (work && !work.member && a.a !== 'work_send' && a.a !== 'work_verify')) return { ok: false, error: 'denied' }
+    if (quitting || typeof a?.a !== 'string' || (work && !started && !a.a.startsWith('work_'))) return { ok: false, error: 'denied' }
     if (a.a === 'work_open' && (event.sender !== win?.webContents || event.senderFrame !== event.sender.mainFrame)) return { ok: false, error: 'denied' }
     if (work && ['assistant_apps', 'assistant_connect', 'assistant_test', 'assistant_copy_setup'].includes(a.a)) return { ok: false, error: 'denied' }
     return act(ctx, a).catch((err: unknown): ActionResult => ({ ok: false, error: err instanceof Error ? err.message : 'failed' }))
@@ -681,12 +711,13 @@ app.whenReady().then(() => {
       else pushShell()
       return
     }
-    watchFailures(crashReporter(auth.sentryDsn, app.getVersion()))
+    reportWork = crashReporter(auth.sentryDsn, app.getVersion())
+    watchFailures(reportWork)
     if (interactive && !win) win = createWindow()
     void resumeWork()
   } else {
     watchFailures(usage?.report)
-    startServices(null)
+    startServices()
     if (interactive && !win) win = createWindow()
   }
 })
@@ -700,15 +731,46 @@ function startRecording(): void {
   startReader()
 }
 
-function startServices(member: WorkMember | null): void {
-  if (work) {
-    if (!member || work.member) return
-    selectWorkMember(member)
-    work.member = member
-    delete work.error
-    prefs = loadPrefs()
-    nativeTheme.themeSource = prefs.appearance
+function signedIn(member: WorkMember, from?: number): void {
+  if (!work || work.member) return
+  selectWorkMember(member)
+  work.member = member
+  delete work.error
+  prefs = loadPrefs()
+  const agreed = prefs.sawFirm || prefs.onboarded
+  if (from && agreed) {
+    try {
+      savePrefs({ recordFrom: from })
+    } catch (err) {
+      log(`Saving the start of recording failed: ${err}`) // It still holds for this run.
+    }
   }
+  nativeTheme.themeSource = prefs.appearance
+  watchUpdates()
+  // Pressing Start Daylens holds even if the app closed before setup was finished. Someone who finished setup before
+  // that page came keeps recording, and reads it once.
+  if (agreed) startServices()
+  if (prefs.onboarded) return
+  if (win) pushShell()
+  else win = createWindow()
+}
+
+function watchUpdates(): void {
+  const prompt = updatePrompt(() => void restartToUpdate())
+  startUpdates({
+    log,
+    onReady: (version) => {
+      if (quitting) return
+      updateReady = version
+      prompt(version)
+    },
+    onFailed: (stage) => reportOnline('UpdateFailed', stage),
+    ...(work && { latest: async () => work.member && auth && work.sync?.state !== 'denied' ? auth.latest(work.member) : null }),
+  })
+}
+
+function startServices(): void {
+  started = true
   capture.on('state', () => {
     pushShell()
     configureHours()
@@ -770,17 +832,6 @@ function startServices(member: WorkMember | null): void {
     })
     // The tray end-to-end test opens this menu; a release build never exposes it.
     if (TEST_BUILD || !app.isPackaged) (globalThis as { daylensTray?: Tray }).daylensTray = tray
-    if (mode === 'personal') {
-      const prompt = updatePrompt(() => void restartToUpdate())
-      startUpdates({
-        log,
-        onReady: (version) => {
-          if (quitting) return
-          updateReady = version
-          prompt(version)
-        },
-        onFailed: (stage) => reportOnline('UpdateFailed', stage),
-      })
-    }
+    if (mode === 'personal') watchUpdates()
   }
 }

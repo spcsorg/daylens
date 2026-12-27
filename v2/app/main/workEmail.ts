@@ -1,6 +1,8 @@
 // Clerk Frontend API 2026-08-20. The native client token stays in main. Only Daylens receives a session JWT.
 import type { KeyStore } from '../../retrieval/apiKey.ts'
 import type { SyncConfig, SyncPayload, TimesheetDue } from '../shared/desktopSync.ts'
+import type { WorkUpdate } from './updates.ts'
+import { workRelease } from '../shared/workRelease.ts'
 import { workPages, workServer, type WorkMember, type WorkPage } from '../shared/onboarding.ts'
 
 export type { WorkMember }
@@ -49,6 +51,7 @@ export function createWorkEmail({ publishableKey, server, vault, fetch: request 
   const origin = api.origin
   const me = origin + '/api/desktop/me'
   const syncURL = origin + '/api/desktop/sync'
+  const updateURL = origin + '/api/desktop/update?platform=' + process.platform
   let pending: { id: string; token: string; email: string } | null = null
   let firstSync: { orgId: string; memberId: string; jwt: string; minted: number } | undefined
   let generation = 0
@@ -132,6 +135,18 @@ export function createWorkEmail({ publishableKey, server, vault, fetch: request 
     return { member, jwt }
   }
 
+  let turn: Promise<unknown> = Promise.resolve()
+  /** A new token for the saved session. One at a time, because each can replace the saved client token. */
+  function renew(id: number, expected: WorkMember, signal?: AbortSignal) {
+    const next = turn.then(() => {
+      const client = load()
+      requireValid(client)
+      return authorize(client, id, expected, signal)
+    })
+    turn = next.catch(() => {})
+    return next
+  }
+
   return {
     async send(email: string) {
       pending = null
@@ -180,6 +195,17 @@ export function createWorkEmail({ publishableKey, server, vault, fetch: request 
       }
     },
 
+    /** The newest Daylens the dashboard has, or null when it has none. */
+    async latest(expected: WorkMember): Promise<WorkUpdate | null> {
+      const { jwt } = await renew(generation, expected)
+      const answer = await call<{ version?: string; url?: string }>(updateURL, jwt)
+      if (answer.version === undefined) return null
+      const release = workRelease(answer)
+      const url = URL.parse(answer.url ?? '')
+      requireValid(release && url?.protocol === api.protocol)
+      return { ...release, url: url.href }
+    },
+
     pageURL(role: WorkMember['role'], page: WorkPage) {
       return workPages(role).includes(page) ? origin + '/' + page : null
     },
@@ -194,9 +220,7 @@ export function createWorkEmail({ publishableKey, server, vault, fetch: request 
         requireValid(!signal.aborted && id === generation)
         const now = Date.now()
         if (!token || now < minted || now - minted >= 30_000) {
-          const client = load()
-          requireValid(client)
-          const { jwt, member } = await authorize(client, id, expected, signal)
+          const { jwt, member } = await renew(id, expected, signal)
           if (!signal.aborted && id === generation) refreshed?.(member)
           token = jwt
           minted = now

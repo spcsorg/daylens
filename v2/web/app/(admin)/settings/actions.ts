@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { saveOdoo, setAccess, setMemberActive, updateMember, updatePolicy, ValidationError } from "@/lib/data";
 import { AccessError, type Session } from "@/lib/data/access";
 import type { Fields } from "@/lib/data/catalog";
+import { disconnectClaude } from "@/lib/data/claude";
 import type { AccessLevel } from "@/lib/domain/model";
 import { serverFailure } from "@/lib/serverFailures";
 import { requireSession } from "@/lib/session";
@@ -70,4 +71,8 @@ export async function setActive(id: string, active: boolean) {
 
 export async function saveOdooConnection(input: { url?: unknown; database?: unknown; login?: unknown; apiKey?: unknown }) {
   return run("save the Odoo connection", (s) => saveOdoo(s, { url: str(input.url), database: str(input.database), login: str(input.login), apiKey: str(input.apiKey) }));
+}
+
+export async function disconnect() {
+  return run("disconnect Claude", (s) => disconnectClaude(s));
 }

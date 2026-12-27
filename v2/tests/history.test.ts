@@ -256,6 +256,35 @@ test('a new profile found on a later day does not backfill to an earlier privacy
   assert.deepEqual(visits(), [])
 })
 
+test('a work record takes no page from before Start Daylens, or from while its person was signed out', async t => {
+  const { r, hist, reader, visits } = setup()
+  t.after(() => { hist.close(); r.close() })
+  r.clock.t = NOON
+  r.storage.recordFrom(NOON)
+  r.storage.start()
+  chromiumVisit(hist, { url: 'https://morning.example/', title: 'Before Start', at: NOON - 3 * HOUR })
+  chromiumVisit(hist, { url: 'https://first.example/', title: 'After Start', at: NOON + MIN })
+  r.clock.t = NOON + 2 * MIN
+  await reader().readAll()
+  assert.deepEqual(visits().map(v => v.title), ['After Start'])
+
+  // A crashed recorder starts again with the same boundary, which must not touch what came after it.
+  r.storage.recordFrom(NOON)
+  chromiumVisit(hist, { url: 'https://second.example/', title: 'Still recording', at: NOON + 3 * MIN })
+  r.clock.t = NOON + 4 * MIN
+  await reader().readAll()
+  assert.deepEqual(visits().map(v => v.title), ['After Start', 'Still recording'])
+
+  // Signed out at 12:04, back at 13:00: someone else may have used the browser between.
+  chromiumVisit(hist, { url: 'https://other.example/', title: 'Someone else', at: NOON + 30 * MIN })
+  r.clock.t = NOON + HOUR
+  r.storage.recordFrom(NOON + HOUR)
+  chromiumVisit(hist, { url: 'https://back.example/', title: 'Back', at: NOON + HOUR + MIN })
+  r.clock.t = NOON + HOUR + 2 * MIN
+  await reader().readAll()
+  assert.deepEqual(visits().map(v => v.title), ['After Start', 'Still recording', 'Back'])
+})
+
 test('review left paused overnight starts the first browser read at Resume', async t => {
   const { r, hist, reader, visits } = setup()
   t.after(() => { hist.close(); r.close() })
