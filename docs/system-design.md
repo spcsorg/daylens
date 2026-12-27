@@ -84,6 +84,15 @@ The live daily summary in 1.0.44 was held only in memory. Its wording is unavail
 
 Recording stays off if earlier privacy settings cannot be read. A name-only exclusion missed by a beta is restored before import and applies even to an app installed later. A rule the person removed remains removed. An earlier beta's existing activity is not erased. Automatic hour summaries skip any packet whose time range includes imported intervals, even if that hour also has newer activity.
 
+### Personal and Enterprise on one computer
+
+Installed personal Daylens and Daylens Enterprise share one small folder, `Daylens Open` in the computer's application data (`v2/app/main/handOver.ts`). It holds where each app is, which one is open, its window's place and which one recorded last, and nothing from either record. Linux, the Store build, test builds and runs from source leave it alone.
+
+- **One at a time.** The app that opens takes over: it waits up to 10 seconds for the other to stop recording and close before it shows a window or records. When both open at login, the one used last stays.
+- **Switching.** The app being left closes its record first, then opens the other and waits up to 15 seconds for its window. If the other never opens, this one opens again.
+- **Two records.** When the other was the last to record, everything from this record's last recording until now is refused, through the same boundary as Start Daylens (`recordFrom` in `v2/storage/index.ts`). Browser history and agent logs reach back past a closed app, so without it each would copy the other's time.
+- **Nothing recorded, nothing refused.** Enterprise opened but never started leaves personal Daylens's catch-up as it was.
+
 ### Test builds and the test clock
 
 - **One way onto an invented world.** `v2/app/tools/world.ts` seeds a world into a throwaway folder and returns the environment to launch with: every reader of the computer's own files points into that folder, the stand-in helper reports invented windows, and the time zone and language are pinned (`America/Phoenix`, `en_US.UTF-8`) so days fall the same on every machine. It also sets the starting state: onboarded or not, the appearance, capture paused (written through storage, as the pause action writes it), and an empty record instead of a seeded one. The demo, the launch test and the release check launch through it; the end-to-end tests and the bench will.

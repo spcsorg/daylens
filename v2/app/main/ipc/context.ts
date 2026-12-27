@@ -1,7 +1,7 @@
 // What an action handler can reach in the shell. Each screen's actions live in their own file under ipc/.
 import type { BrowserWindow } from 'electron'
 import type { WorkAction } from '../../shared/onboarding.ts'
-import type { Action, ActionResult, Query } from '../../shared/types.ts'
+import type { Action, ActionResult, Place, Query } from '../../shared/types.ts'
 import type { AssistantRequests } from '../assistantRequests.ts'
 import type { Capture } from '../capture.ts'
 import type { Prefs } from '../prefs.ts'
@@ -20,6 +20,7 @@ export interface Ctx {
   share?(on: boolean): void
   pushShell(): void
   quit(): void
+  switchApp(place: Place): Promise<ActionResult>
   requests: AssistantRequests
   retryBrowserHosts(): Promise<ActionResult>
 }

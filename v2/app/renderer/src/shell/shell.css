@@ -5,6 +5,12 @@
   height: 100%;
 }
 
+.back-to-personal {
+  position: fixed;
+  left: 20px;
+  bottom: 20px;
+}
+
 .shell {
   --side: 232px;
   --fold: 220ms;

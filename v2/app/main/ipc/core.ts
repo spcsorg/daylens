@@ -11,7 +11,7 @@ import { dataDir, paths } from '../paths.ts'
 import { capture, type ActionHandlers } from './context.ts'
 import { clearPages } from './pages.ts'
 
-type CoreAction = Extract<Action, { a: 'pause' | 'resume' | 'delete' | 'exclude' | 'open_url' | 'open_app' | 'open_settings_privacy' | 'report_answer' | 'restart_capture' | 'bench' }>
+type CoreAction = Extract<Action, { a: 'pause' | 'resume' | 'delete' | 'exclude' | 'open_url' | 'open_app' | 'open_settings_privacy' | 'report_answer' | 'restart_capture' | 'switch_app' | 'bench' }>
 
 export const core: ActionHandlers<CoreAction> = {
   pause: (ctx, a) => capture(ctx, { op: 'pause', until: a.until }),
@@ -60,6 +60,7 @@ export const core: ActionHandlers<CoreAction> = {
     ctx.capture.restart()
     return { ok: true }
   },
+  switch_app: (ctx, a) => ctx.switchApp(a.place),
   bench: async (ctx, a) => {
     // What this run ran on, apart from the marks, so a check can see a release build ignore the test switches.
     process.stdout.write(`DAYLENS_BENCH_RUN ${JSON.stringify({ now_ms: Date.now(), data_dir: dataDir(), shell_dir: app.getPath('userData'), helper_args: paths.helperArgs })}\n`)

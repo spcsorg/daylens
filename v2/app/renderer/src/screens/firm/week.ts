@@ -23,6 +23,9 @@ const watch = (fn: () => void) => (watching.add(fn), () => void watching.delete(
 /** A week's unsaved changes, and whether they are on their way. */
 export const stateOf = (weekStart: string): { draft?: Draft; busy: 'save' | 'send' | null } => ({ draft: drafts.get(weekStart), busy: saving.get(weekStart) ?? null })
 
+/** Whether closing Daylens now would lose changes to a week. */
+export const unsaved = () => drafts.size + saving.size > 0
+
 export function useDraft(weekStart: string) {
   useSyncExternalStore(watch, () => seen)
   return stateOf(weekStart)

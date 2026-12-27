@@ -2,8 +2,8 @@
 // in their own processes, and routes the interface's actions. It never opens the database.
 // First, so the environment and the clock are settled before any other module reads them.
 import { TEST_BUILD, testOffsetMs } from './testEnv.ts'
-import { BrowserWindow, Menu, MessageChannelMain, Notification, Tray, app, dialog, ipcMain, nativeImage, nativeTheme, net, powerMonitor, protocol, session, shell, utilityProcess, type UtilityProcess } from 'electron'
-import { execFile } from 'node:child_process'
+import { BrowserWindow, Menu, MessageChannelMain, Notification, Tray, app, dialog, ipcMain, nativeImage, nativeTheme, net, powerMonitor, protocol, screen, session, shell, utilityProcess, type UtilityProcess } from 'electron'
+import { execFile, spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
@@ -17,7 +17,7 @@ import type { WorkAction, WorkMember } from '../shared/onboarding.ts'
 import type { AssistantRequest } from '../shared/assistants.ts'
 import type { TimesheetDue } from '../shared/desktopSync.ts'
 import { REVIEW_EXCLUSIONS } from '../shared/settings.ts'
-import type { Action, ActionResult, DayView, Query, RecordingView, ShellState } from '../shared/types.ts'
+import type { Action, ActionResult, DayView, Place, Query, RecordingView, ShellState } from '../shared/types.ts'
 import { describeRequest, runsWithoutAsking } from '../../storage/assistantRequests.ts'
 import { AssistantRequests } from './assistantRequests.ts'
 import { Capture } from './capture.ts'
@@ -27,6 +27,7 @@ import { stopServer } from './subscriptions.ts'
 import { act } from './ipc/index.ts'
 import { clearPages } from './ipc/pages.ts'
 import type { Ctx } from './ipc/context.ts'
+import { createHandOver } from './handOver.ts'
 import { openedAtLogin, opensAtLogin } from './loginItem.ts'
 import { isDaylens } from './ownApp.ts'
 import { appData, dataDir, MOVE_FIRST, PACKAGED_HELPER, paths, selectWorkMember, STORE } from './paths.ts'
@@ -81,6 +82,17 @@ if (work) selectWorkMember(null)
 if (!BENCH && !app.requestSingleInstanceLock()) app.exit(0)
 
 protocol.registerSchemesAsPrivileged([{ scheme: 'daylens-icon', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } }])
+
+// Only installed apps share a computer: a test says where its two meet.
+const installed = app.isPackaged && !TEST_BUILD && !STORE && !BENCH && !MOVE_FIRST && process.platform !== 'linux'
+const handOver = createHandOver({
+  dir: process.env.DAYLENS_SWITCH_DIR ?? (installed ? path.join(appData(), 'Daylens Open') : null),
+  me: work ? 'enterprise' : 'personal',
+  self: process.platform === 'darwin' ? path.resolve(process.execPath, '..', '..', '..') : process.execPath,
+  log,
+})
+// No window or record of this one before the other has stopped.
+let arrived = false
 
 let prefs: Prefs = work ? { onboarded: false, appearance: 'system' } : loadPrefs()
 function savePrefs(next: Partial<Prefs>): void {
@@ -288,6 +300,8 @@ function shellState(): ShellState {
     browser_host_error: browserHostError,
     wayland_addon: waylandAddon(),
     bench: BENCH,
+    other_app: !!handOver.other(),
+    ...(handOver.switched() && prefs.place && { place: prefs.place }),
   }
 }
 
@@ -300,6 +314,14 @@ function pushShell(): void {
   win?.webContents.send('shell', shellState())
 }
 
+/** Where the other Daylens's window was, unless its screen has gone. */
+function inPlace() {
+  const b = handOver.bounds()
+  if (!b) return
+  const { x, y, width, height } = screen.getDisplayMatching(b).workArea
+  return b.x < x + width && b.x + b.width > x && b.y >= y && b.y < y + height ? b : undefined
+}
+
 function createWindow(): BrowserWindow {
   const w = new BrowserWindow({
     width: 1120,
@@ -308,6 +330,7 @@ function createWindow(): BrowserWindow {
     minHeight: 560,
     show: false,
     title: app.name,
+    ...inPlace(),
     ...(at !== 'hidden' && at),
     ...chrome(enterpriseEdition, prefs.onboarded),
     webPreferences: { preload: paths.preload, contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false, backgroundThrottling: !at, additionalArguments: testOffsetMs ? [`${OFFSET_ARG}${testOffsetMs}`] : [] },
@@ -318,6 +341,7 @@ function createWindow(): BrowserWindow {
   })
   w.once('ready-to-show', () => {
     if (!BENCH || process.env.DAYLENS_BENCH_SHOW === '1') w.show()
+    handOver.shown()
   })
   w.webContents.on('will-navigate', (e) => e.preventDefault())
   w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
@@ -348,7 +372,7 @@ function createWindow(): BrowserWindow {
 
 // A window still loading gets the message once it has loaded; the preload holds it until the page listens.
 function showAndNavigate(to: 'today' | 'search' | 'search-toggle' | 'settings' | `my-week:${string}`): void {
-  if (quitting) return
+  if (quitting || !arrived) return
   if (!win) win = createWindow()
   win.show()
   win.focus()
@@ -677,6 +701,7 @@ const ctx: Ctx = {
   share: usage?.share,
   pushShell,
   quit: () => void quit(),
+  switchApp,
   requests,
 }
 
@@ -706,9 +731,30 @@ async function prepareToQuit(): Promise<void> {
 async function quit(): Promise<void> {
   if (quitting) return
   await prepareToQuit()
+  exit()
+}
+
+function exit(): void {
   // Everything is saved. On a busy Mac app.exit() waits, sometimes for good, for Chromium's lowest-priority startup work.
   if (process.platform === 'darwin' && !BENCH) process.kill(process.pid, 'SIGKILL')
   app.exit(0)
+}
+
+const openOther = (to: string) => new Promise<void>((resolve, reject) => {
+  if (to.endsWith('.app')) return void execFile('/usr/bin/open', [to], (err) => (err ? reject(err) : resolve()))
+  spawn(to, { detached: true, stdio: 'ignore' }).once('error', reject).once('spawn', resolve).unref()
+})
+
+/** This one stops recording before the other opens, and its window stays until the other's is there. */
+async function switchApp(place: Place): Promise<ActionResult> {
+  if (quitting || !handOver.other()) return { ok: false, error: 'missing' }
+  if (started) savePrefs({ place })
+  const from = win?.getNormalBounds()
+  await prepareToQuit()
+  if (await handOver.leave(from, openOther)) exit()
+  // The other never came, so this one opens again.
+  else reopen()
+  return { ok: true }
 }
 
 async function restartToUpdate(): Promise<void> {
@@ -757,7 +803,11 @@ app.on('before-quit', (e) => {
   void quit()
 })
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
+  if (!await handOver.arrive(app.isPackaged && openedAtLogin())) return app.exit(0)
+  if (quitting) return
+  arrived = true
+  handOver.watch(() => void quit())
   // Chromium can download a dictionary even when spelling is disabled in every window.
   session.defaultSession.setSpellCheckerLanguages([])
   nativeTheme.themeSource = prefs.appearance
@@ -770,7 +820,7 @@ app.whenReady().then(() => {
     return icon ? new Response(icon.bytes, { headers: { 'content-type': icon.type, 'access-control-allow-origin': '*', 'cache-control': work || url.host === 'site' ? 'no-store' : 'max-age=86400' } }) : new Response(null, { status: 404 })
   })
   ipcMain.handle('action', (_event, a: Action) => {
-    if (quitting || typeof a?.a !== 'string' || (work && !started && !a.a.startsWith('work_'))) return { ok: false, error: 'denied' }
+    if (quitting || typeof a?.a !== 'string' || (work && !started && !a.a.startsWith('work_') && a.a !== 'switch_app')) return { ok: false, error: 'denied' }
     // A firm's people sign in to the AI it picked, and set up no other.
     const signsIn = (a.a === 'ai_login' || a.a === 'ai_login_cancel') && !!prefs.firmAi && a.provider === prefs.firmAi
     if (work && ((a.a.startsWith('ai_') && !signsIn) || ['assistant_apps', 'assistant_connect', 'assistant_test', 'assistant_copy_setup'].includes(a.a))) return { ok: false, error: 'denied' }
@@ -856,6 +906,15 @@ function watchUpdates(): void {
 
 function startServices(): void {
   started = true
+  // Browser history and agent logs reach back to while the other Daylens was open, and that is its record's alone.
+  if (handOver.came()) {
+    try {
+      savePrefs({ recordFrom: Date.now() })
+    } catch (err) {
+      log(`Saving the start of recording failed: ${err}`) // It still holds for this run.
+    }
+  }
+  handOver.recording()
   capture.on('state', () => {
     pushShell()
     configureHours()
