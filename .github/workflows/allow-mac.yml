@@ -41,13 +41,11 @@ jobs:
         run: |
           tar -xzf app.tgz -C /Applications
           codesign --verify --deep --strict /Applications/Daylens.app
-          mkdir -p "$HOME/Library/Application Support/Daylens V2 Shell"
-          echo '{"onboarded":true,"appearance":"dark","sharing":false,"aiProvider":"none"}' > "$HOME/Library/Application Support/Daylens V2 Shell/shell.json"
-      - name: Allow
-        run: node allow-mac.ts
+      - name: Reports, with nowhere to send
+        run: REPORTS_DRY=1 node reports-mac.ts
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: allow-mac
-          path: v2/build/allow
+          path: v2/build/reports
           retention-days: 7
