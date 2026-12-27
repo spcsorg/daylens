@@ -51,6 +51,13 @@ jobs:
       - run: npx vitest run tests/setup.test.ts tests/first-days.test.ts tests/daylight.test.ts tests/admin-screens.test.ts
         continue-on-error: true
       - run: npm install --no-save playwright@1.65.0 && npx playwright install --with-deps chromium
+      - name: Letters close to a Mac's
+        run: |
+          sudo apt-get install -y -q fonts-inter > /dev/null
+          mkdir -p ~/.fonts ~/.config/fontconfig
+          curl -sfL -o ~/.fonts/Gelasio.ttf 'https://github.com/google/fonts/raw/main/ofl/gelasio/Gelasio%5Bwght%5D.ttf'
+          printf '<fontconfig><alias binding="same"><family>Georgia</family><prefer><family>Gelasio</family></prefer></alias><alias binding="same"><family>Segoe UI</family><prefer><family>Inter</family></prefer></alias></fontconfig>' > ~/.config/fontconfig/fonts.conf
+          fc-cache -f && fc-match Georgia && fc-match 'Segoe UI'
       - name: Take the pictures
         run: |
           npx next dev -p 3100 > "$RUNNER_TEMP/dev.log" 2>&1 &

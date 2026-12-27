@@ -117,7 +117,21 @@ for (const [view, options] of views) {
   await attempt(`${view} access`, async () => {
     const { context, page, shot } = await open(view, options);
     await page.goto(`${URL}/setup/access`);
-    await shot("4-access-not-mine");
+    await shot("4-access");
+    await page.locator(".access-level .pick:enabled").first().click();
+    await shot("4-access-levels");
+    await page.keyboard.press("Escape");
+    await page.locator("summary", { hasText: /^What/ }).click();
+    await page.locator("summary", { hasText: /^What/ }).scrollIntoViewIfNeeded();
+    await shot("4-access-sees");
+    await page.locator("summary", { hasText: /^What/ }).click();
+    await page.locator("summary", { hasText: "Who can see" }).click();
+    await shot("4-access-who");
+    if (await page.locator(".access-person .pick").count()) {
+      await page.locator(".access-person .pick").click();
+      await page.getByRole("menuitemradio").nth(1).click();
+      await shot("4-access-second");
+    }
     await context.close();
   });
   await attempt(`${view} ready`, async () => {
@@ -140,6 +154,19 @@ for (const [view, options] of views) {
     await page.getByRole("button", { name: "Continue" }).click();
     await page.getByRole("button", { name: "Open Daylens" }).waitFor();
     await shot("7-welcome");
+    await context.close();
+  });
+}
+for (const [view, options] of views.slice(0, 1)) {
+  await attempt(`${view} dialog`, async () => {
+    await done(["welcome", "firm", "clients", "people", "access", "share"]);
+    const { context, page, shot } = await open(view, options);
+    await page.goto(`${URL}/clients`);
+    await page.getByRole("button", { name: "Add clients" }).click();
+    await shot("z-dialog");
+    await page.locator('[role="dialog"] textarea').nth(1).fill("Birchway Motors, Payroll\nFenwick Textiles, Transfer pricing");
+    await page.locator('[role="dialog"]').getByRole("button", { name: "Continue" }).click();
+    await shot("z-dialog-check");
     await context.close();
   });
 }
