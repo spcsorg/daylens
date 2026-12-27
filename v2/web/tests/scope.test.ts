@@ -12,7 +12,7 @@ const week = { from: "2026-11-16", to: "2026-11-22" };
 const advisory = t.teams.find((x) => x.name === "Advisory")!;
 
 describe("admin scope in the data-access module", () => {
-  it("stops an admin scoped to Audit and Tax from reading an Advisory member", () => {
+  it("stops an admin scoped to Accounting and Tax from reading an Advisory member", () => {
     expect(() => person(t, diane, { ...week, memberId: byName("Tomás Herrera").id }, NOW)).toThrow(AccessError);
     expect(person(t, diane, { ...week, memberId: byName("Grace Mukamana").id }, NOW).member.name).toBe("Grace Mukamana");
   });
@@ -20,9 +20,9 @@ describe("admin scope in the data-access module", () => {
   it("lists only the admin's teams in the people table and the overview", () => {
     const rows = people(t, diane, week, NOW);
     expect(rows.length).toBe(26);
-    expect(rows.every((r) => r.teams.some((x) => x === "Audit" || x === "Tax"))).toBe(true);
+    expect(rows.every((r) => r.teams.some((x) => x === "Accounting" || x === "Tax"))).toBe(true);
     expect(overview(t, diane, week, NOW).people).toBe(26);
-    expect(me(t, diane).teams.map((x) => x.name).sort()).toEqual(["Audit", "Tax"]);
+    expect(me(t, diane).teams.map((x) => x.name).sort()).toEqual(["Accounting", "Tax"]);
   });
 
   it("refuses a team filter outside the admin's scope", () => {

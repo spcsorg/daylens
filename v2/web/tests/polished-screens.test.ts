@@ -19,11 +19,11 @@ const week = { from: "2026-12-21", to: "2026-12-27", label: "21–27 December" }
 
 it("titles the timesheet queue Approvals and labels the grid by client and project, ending on what Daylens recorded", () => {
   const person = {
-    memberId: "m1", name: "Alice Uwase", teams: ["Audit"], sheet: { id: "t1", version: 1, submittedAt: null }, status: "submitted",
+    memberId: "m1", name: "Alice Uwase", teams: ["Accounting"], sheet: { id: "t1", version: 1, submittedAt: null }, status: "submitted",
     late: false, hours: 2, billableHours: 2, trackedSeconds: 7200, unattributedSeconds: 0,
   };
   const review = {
-    id: "t1", version: 1, status: "submitted", weekStart: "2026-12-21", member: { id: "m1", name: "Alice Uwase", teams: ["Audit"] },
+    id: "t1", version: 1, status: "submitted", weekStart: "2026-12-21", member: { id: "m1", name: "Alice Uwase", teams: ["Accounting"] },
     submittedAt: null, approved: null, note: null, lastReview: null, days: ["2026-12-21"],
     rows: [{ projectId: "p1", project: { name: "Year-end audit", clientName: "Fern Books", clientId: "c1" }, hours: [2], descriptions: [], total: 2 }],
     claimed: [2], tracked: [2],
@@ -63,11 +63,11 @@ it("explains the attendance shades in the legend and says plainly when a team ha
 
 it("names the person in the directory drawer instead of he or she", () => {
   const person = {
-    id: "m1", name: "Alice Uwase", email: "alice@example.com", role: "staff", roleName: "Staff", weeksTo: "Clara Nshuti", teams: ["Audit"], teamIds: ["a"],
+    id: "m1", name: "Alice Uwase", email: "alice@example.com", role: "staff", roleName: "Staff", weeksTo: "Clara Nshuti", teams: ["Accounting"], teamIds: ["a"],
     editable: true, approver: null, approverId: null, clients: [{ id: "c1", name: "Fern Books" }],
   };
   const data = {
-    orgName: "Kivu Advisory", canManage: true, givesRoles: true, teams: [{ id: "a", name: "Audit" }], approvers: [],
+    orgName: "Kivu Advisory", canManage: true, givesRoles: true, teams: [{ id: "a", name: "Accounting" }], approvers: [],
     clients: [{ id: "c1", name: "Fern Books" }], firmClients: [{ id: "c1", code: "FERN", billable: true }], people: [person],
   };
   const list = render(DirectoryScreen, { sample: false, data });
@@ -138,7 +138,7 @@ it("leads Odoo with one line on what it does and lists members with a status dot
   expect(odoo).toContain("The Odoo user Daylens writes as.<");
   const html = render(MembersTab, {
     data: {
-      canEdit: true, selfId: "m0", teams: [{ id: "a", name: "Audit" }],
+      canEdit: true, selfId: "m0", teams: [{ id: "a", name: "Accounting" }],
       members: [{ id: "m1", name: "Alice Uwase", email: "alice@example.com", role: "employee", teamIds: ["a"], active: true }],
     },
   });
@@ -149,7 +149,7 @@ it("leads Odoo with one line on what it does and lists members with a status dot
 const reported = {
   orgName: "Kivu Advisory", weekStart: "2026-12-14", previousWeekStart: "2026-12-07", previousThrough: "2026-12-13",
   current: { seconds: 36000, billableSeconds: 18000, approved: 0, unattributedSeconds: 0 }, previous: { seconds: 0, billableSeconds: 0, approved: 0, unattributedSeconds: 0 },
-  teams: [{ id: "a", name: "Audit" }], clientOptions: [], people: [], clients: [],
+  teams: [{ id: "a", name: "Accounting" }], clientOptions: [], people: [], clients: [],
   attribution: { autoSeconds: 0, correctedSeconds: 0, unattributedSeconds: 0, inferredSeconds: 0, people: [] },
 };
 
@@ -162,7 +162,7 @@ it("opens Intelligence from Reports with one labelled icon that carries the week
 it("gives Intelligence its own page: the week and filters it answers from, and the first questions to ask", () => {
   const html = render(IntelligenceScreen, { now: "2026-12-23", data: reported, team: "a" });
   expect(html).toContain('<h1 class="title">Intelligence</h1>');
-  expect(html).toContain("14 – 20 December · Audit");
+  expect(html).toContain("14 – 20 December · Accounting");
   expect(html).toContain("Who recorded the most hours?");
   expect(html).toContain('action="/intelligence"');
   expect(html).not.toContain("Ask Daylens");

@@ -34,21 +34,21 @@ afterAll(async () => {
 });
 
 describe("assignment scope on writes", () => {
-  it("stops an Audit and Tax admin assigning an Advisory person or team through the data module", async () => {
+  it("stops an Accounting and Tax admin assigning an Advisory person or team through the data module", async () => {
     const before = await count(sql`select count(*)::int as n from assignments`);
-    await expect(assign(as("Diane Ingabire"), { projectId: project("LKB-AUD-26"), memberId: member("Tomás Herrera") }, env.db)).rejects.toThrow(AccessError);
-    await expect(assign(as("Diane Ingabire"), { projectId: project("LKB-AUD-26"), teamId: team("Advisory") }, env.db)).rejects.toThrow(AccessError);
+    await expect(assign(as("Diane Ingabire"), { projectId: project("LKB-ACC-26"), memberId: member("Tomás Herrera") }, env.db)).rejects.toThrow(AccessError);
+    await expect(assign(as("Diane Ingabire"), { projectId: project("LKB-ACC-26"), teamId: team("Advisory") }, env.db)).rejects.toThrow(AccessError);
     const tomas = (await env.db.execute(sql`select id from assignments where member_id = ${member("Tomás Herrera")}`)).rows[0] as { id: string };
     await expect(unassign(as("Diane Ingabire"), tomas.id, env.db)).rejects.toThrow(AccessError);
     await expect(updateAssignment(as("Diane Ingabire"), tomas.id, { endsAt: "2026-12-31" }, env.db)).rejects.toThrow(AccessError);
     expect(await count(sql`select count(*)::int as n from assignments`)).toBe(before);
 
-    const id = await assign(as("Diane Ingabire"), { projectId: project("LKB-AUD-26"), memberId: member("Grace Mukamana"), startsAt: "2026-11-23", endsAt: "2026-12-18" }, env.db);
+    const id = await assign(as("Diane Ingabire"), { projectId: project("LKB-ACC-26"), memberId: member("Grace Mukamana"), startsAt: "2026-11-23", endsAt: "2026-12-18" }, env.db);
     expect(await count(sql`select count(*)::int as n from assignments where id = ${id} and starts_at = '2026-11-23'`)).toBe(1);
   });
 
   it("stops the same admin with row-level security when the SQL skips the module", async () => {
-    const [org, lkb] = [env.tables.orgs[0]!.id, project("LKB-AUD-26")];
+    const [org, lkb] = [env.tables.orgs[0]!.id, project("LKB-ACC-26")];
     const raw = (q: ReturnType<typeof sql>) => asAdmin(env.db, member("Diane Ingabire"), (tx) => tx.execute(q));
     expect(await pgError(raw(sql`insert into assignments (org_id, project_id, member_id) values (${org}, ${lkb}, ${member("Tomás Herrera")})`))).toMatch(/row-level security/);
     expect(await pgError(raw(sql`insert into assignments (org_id, project_id, team_id) values (${org}, ${lkb}, ${team("Advisory")})`))).toMatch(/row-level security/);
@@ -97,7 +97,7 @@ describe("client and project codes", () => {
     const input = { clientId: client("LKB"), name: "Another audit", code: "lkb-aud-26", billable: true, keywords: [] };
     const err = await createProject(as("Paul Mwangi"), input, env.db).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(ValidationError);
-    expect((err as ValidationError).fields).toEqual({ code: "Another project already uses LKB-AUD-26." });
+    expect((err as ValidationError).fields).toEqual({ code: "Another project already uses LKB-ACC-26." });
     await expect(updateClient(as("Paul Mwangi"), client("NYT"), { code: "lkb" }, env.db)).rejects.toThrow("Another client already uses LKB.");
     const copy = env.db.execute(sql`insert into projects (org_id, client_id, name, code, keywords, billable) values (${env.tables.orgs[0]!.id}, ${client("LKB")}, 'Copy', 'Lkb-Aud-26', '{}', true)`);
     expect(await pgError(copy)).toMatch(/projects_org_id_code_index/);
@@ -108,9 +108,9 @@ describe("client and project codes", () => {
   });
 
   it("reject a date that isn't one, as a field error rather than a crash", async () => {
-    const err = (await assign(as("Paul Mwangi"), { projectId: project("LKB-AUD-26"), teamId: team("Audit"), endsAt: "2026-02-31" }, env.db).catch((e: unknown) => e)) as ValidationError;
+    const err = (await assign(as("Paul Mwangi"), { projectId: project("LKB-ACC-26"), teamId: team("Accounting"), endsAt: "2026-02-31" }, env.db).catch((e: unknown) => e)) as ValidationError;
     expect(err.fields).toEqual({ endsAt: "Pick an end date." });
-    const impossible = (await assign(as("Paul Mwangi"), { projectId: project("LKB-AUD-26"), teamId: team("Audit"), startsAt: "2026-13-01" }, env.db).catch((e: unknown) => e)) as ValidationError;
+    const impossible = (await assign(as("Paul Mwangi"), { projectId: project("LKB-ACC-26"), teamId: team("Accounting"), startsAt: "2026-13-01" }, env.db).catch((e: unknown) => e)) as ValidationError;
     expect(impossible.fields).toEqual({ startsAt: "Pick a start date." });
   });
 
@@ -123,7 +123,7 @@ describe("client and project codes", () => {
 describe("editing one field", () => {
   it("leaves the other fields as they stand, including someone else's change", async () => {
     const owner = as("Paul Mwangi");
-    const projectId = await createProject(owner, { clientId: client("LKB"), name: "Reworked audit", code: "LKB-AUD-27", billable: true, keywords: ["year-end"] }, env.db);
+    const projectId = await createProject(owner, { clientId: client("LKB"), name: "Reworked audit", code: "LKB-ACC-27", billable: true, keywords: ["year-end"] }, env.db);
     await env.db.execute(sql`update projects set keywords = '{year-end, stock count}' where id = ${projectId}`);
     await updateProject(owner, projectId, { billable: false }, env.db);
     const row = (await env.db.execute(sql`select billable, keywords from projects where id = ${projectId}`)).rows[0];
@@ -141,13 +141,13 @@ describe("audit log", () => {
     await updateClient(paul, clientId, { aliases: ["Mara", "MCE"] }, env.db);
     const projectId = await createProject(paul, { clientId, name: "Export audit", code: "MCE-AUD-27", billable: true, keywords: ["export"] }, env.db);
     await updateProject(paul, projectId, { billable: false }, env.db);
-    const assignmentId = await assign(paul, { projectId, teamId: team("Audit") }, env.db);
+    const assignmentId = await assign(paul, { projectId, teamId: team("Accounting") }, env.db);
     await updateAssignment(paul, assignmentId, { startsAt: "2027-01-04" }, env.db);
     await unassign(paul, assignmentId, env.db);
     await setProjectArchived(paul, projectId, true, env.db);
     await setProjectArchived(paul, projectId, false, env.db);
 
-    const audit = team("Audit");
+    const audit = team("Accounting");
     expect(await auditRows()).toEqual(
       [
         ["client.created", `client:${clientId}`],
@@ -167,11 +167,11 @@ describe("audit log", () => {
 
   it("gets no row when the write fails", async () => {
     const before = (await auditRows()).length;
-    await expect(assign(as("Diane Ingabire"), { projectId: project("LKB-AUD-26"), teamId: team("Advisory") }, env.db)).rejects.toThrow();
+    await expect(assign(as("Diane Ingabire"), { projectId: project("LKB-ACC-26"), teamId: team("Advisory") }, env.db)).rejects.toThrow();
     await expect(
       asAdmin(env.db, member("Paul Mwangi"), async (tx) => {
         await tx.execute(sql`insert into audit_log (org_id, actor_id, action, target) values (${env.tables.orgs[0]!.id}, ${member("Paul Mwangi")}, 'project.updated', 'x')`);
-        await tx.execute(sql`update projects set code = 'LKB-TAX-HC' where id = ${project("LKB-AUD-26")}`);
+        await tx.execute(sql`update projects set code = 'LKB-TAX-HC' where id = ${project("LKB-ACC-26")}`);
       }),
     ).rejects.toThrow();
     expect((await auditRows()).length).toBe(before);
@@ -206,7 +206,7 @@ describe("the clients and projects list", () => {
     const sum = (c: typeof all) => c.clients.reduce((a, x) => a + x.seconds, 0);
     expect(sum(all)).toBeCloseTo((await getOverview(as("Paul Mwangi"), week, NOW, env.db)).withProjectSeconds, 3);
     expect(scoped.assignable.members).toHaveLength(26);
-    expect(scoped.assignable.teams.map((t) => t.name)).toEqual(["Audit", "Tax"]);
+    expect(scoped.assignable.teams.map((t) => t.name)).toEqual(["Accounting", "Tax"]);
     const erp = scoped.clients.flatMap((c) => c.projects).find((p) => p.code === "TWG-ADV-ERP")!;
     expect(erp.assignments.find((a) => !a.team)).toMatchObject({ name: "Someone outside your teams", editable: false });
   });

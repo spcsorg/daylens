@@ -45,9 +45,9 @@ it("shows an owner the firm, then what's left to do only while they're setting u
 });
 
 it("shows someone who leads a team that team, without themselves, and approving only if they may", async () => {
-  await setAccess({ memberId: id("Paul Mwangi") }, id("Mercy Atieno"), { firm: null, teams: { [env.tables.teams.find((t) => t.name === "Audit")!.id]: "everything" }, leave: false, approve: false, export: false, add: false }, env.db);
+  await setAccess({ memberId: id("Paul Mwangi") }, id("Mercy Atieno"), { firm: null, teams: { [env.tables.teams.find((t) => t.name === "Accounting")!.id]: "everything" }, leave: false, approve: false, export: false, add: false }, env.db);
   const { props, titles } = await open("Mercy Atieno");
-  expect(titles).toEqual(["Mercy, this is Audit", "Ask about any week"]);
+  expect(titles).toEqual(["Mercy, this is Accounting", "Ask about any week"]);
   expect(props.people).toContain("Grace Mukamana");
   expect(props.people).not.toContain("Mercy Atieno");
   expect(props.people).not.toContain("Tomás Herrera");

@@ -35,8 +35,8 @@ describe("the sidebar", () => {
   });
 
   it("calls the first page Team for a team admin, and names the current page in the phone's top bar", () => {
-    expect(sidebar("/overview", ["Audit"])).toContain("<span>Team</span>");
-    expect(sidebar("/overview", ["Audit"])).not.toMatch(/\bMy (Team|Firm)\b/);
+    expect(sidebar("/overview", ["Accounting"])).toContain("<span>Team</span>");
+    expect(sidebar("/overview", ["Accounting"])).not.toMatch(/\bMy (Team|Firm)\b/);
     expect(sidebar("/timesheets")).toMatch(/class="topbar-title">Approvals</);
     expect(sidebar("/clients/summary")).toMatch(/class="topbar-title">Client summary</);
   });
@@ -64,7 +64,7 @@ describe("Firm", () => {
   it("marks the filter row once a filter is in the address, so a phone shows it and its Clear filters", () => {
     const filters = (search: string) => {
       path.search = search;
-      const html = render(Filters, { filters: [{ key: "team", label: "Team", all: "All teams", options: [{ value: "t1", label: "Audit" }] }] });
+      const html = render(Filters, { filters: [{ key: "team", label: "Team", all: "All teams", options: [{ value: "t1", label: "Accounting" }] }] });
       path.search = "";
       return html;
     };
@@ -82,7 +82,7 @@ describe("Firm", () => {
 
 describe("the People report", () => {
   const row = (name: string, timesheet: string | null) => ({
-    memberId: name, name, title: "Associate", teams: ["Audit"], seconds: 30 * H, billableShare: 0.8, coverage: 0.9,
+    memberId: name, name, title: "Associate", teams: ["Accounting"], seconds: 30 * H, billableShare: 0.8, coverage: 0.9,
     idleSeconds: 600, outsideCoreSeconds: 0, unattributedSeconds: 0, timesheet,
   });
   const html = render(PeopleTable, {
@@ -100,7 +100,7 @@ describe("the People report", () => {
     expect(html).toContain(">No project<");
     expect(html).toContain(">Core hours<");
     expect(html).not.toContain("Core-hours coverage");
-    expect(text(html)).toContain("Audit · Sent back 30.00 h 80% billable");
+    expect(text(html)).toContain("Accounting · Sent back 30.00 h 80% billable");
   });
 });
 
@@ -189,7 +189,7 @@ describe("the Client summary", () => {
 
 describe("Clients", () => {
   const buttons = (html: string, name: string) => [...html.matchAll(/<button[^>]*>(.*?)<\/button>/g)].filter((m) => text(m[1]!).trim() === name).length;
-  const teams = [{ id: "a", name: "Audit" }, { id: "t", name: "Tax" }];
+  const teams = [{ id: "a", name: "Accounting" }, { id: "t", name: "Tax" }];
   const list = (clients: unknown[], more = {}) => render(ClientsScreen, { data: { firm: "Kestrel", you: "Paul Mwangi", canEdit: true, showsHours: true, clients, teams, teamLists: teams, assignable: { teams: [], members: [] }, ...more } });
   const client = { id: "c1", name: "Lakeside Breweries", code: "LKB", billable: true, private: false, aliases: [], domains: [], emailDomains: [], archived: false, seconds: 0, teamIds: ["a"], projects: [] as unknown[] };
   const project = { id: "p1", clientId: "c1", name: "Year-end audit", code: "LKB-24", billable: true, keywords: ["stock count"], archived: false, seconds: 74 * H, people: 6, assignments: [] as unknown[] };
@@ -210,10 +210,10 @@ describe("Clients", () => {
 
   it("lists each client under its teams, with its colour, projects, lock and who works on it", () => {
     const html = list([
-      { ...client, teamIds: ["a", "t"], private: true, projects: [{ ...project, assignments: [on("team:a", "Audit", { team: true }), on("member:m", "Aline Keza"), on("member:n", "Eric Mugabo", { past: true })] }] },
+      { ...client, teamIds: ["a", "t"], private: true, projects: [{ ...project, assignments: [on("team:a", "Accounting", { team: true }), on("member:m", "Aline Keza"), on("member:n", "Eric Mugabo", { past: true })] }] },
       { ...client, id: "c2", name: "Mara Coffee", code: "MCE", teamIds: [] },
     ]);
-    expect(text(html).replace(/\s+/g, " ")).toMatch(/Audit 1 Lakeside Breweries LKB Year-end audit Audit AK Tax 1 Lakeside Breweries LKB Year-end audit Audit AK No team 1 Mara Coffee MCE/);
+    expect(text(html).replace(/\s+/g, " ")).toMatch(/Accounting 1 Lakeside Breweries LKB Year-end audit Accounting AK Tax 1 Lakeside Breweries LKB Year-end audit Accounting AK No team 1 Mara Coffee MCE/);
     expect(html).toContain('class="tone-dot" data-tone="1"');
     expect(html).toContain('aria-label="Private"');
     expect(html).toContain('title="Aline Keza"');
@@ -221,13 +221,13 @@ describe("Clients", () => {
   });
 
   it("names the teams on a client, says Everyone when it's all of them, and keeps faces for people", () => {
-    const [audit, tax, lead] = [on("team:a", "Audit", { team: true }), on("team:t", "Tax", { team: true }), on("team:l", "Paul’s team", { team: true })];
+    const [audit, tax, lead] = [on("team:a", "Accounting", { team: true }), on("team:t", "Tax", { team: true }), on("team:l", "Paul’s team", { team: true })];
     const cell = (assignments: unknown[]) => {
       const inside = list([{ ...client, projects: [{ ...project, assignments }] }]).split('class="client-workers"')[1]!.split("</td>")[0]!;
       return [text(inside.slice(1)).replace(/\s+/g, " ").trim(), inside.split('class="avatar').length - 1];
     };
-    expect(cell([audit])).toEqual(["Audit", 0]);
-    expect(cell([audit, lead])).toEqual(["Audit, Paul’s team", 0]);
+    expect(cell([audit])).toEqual(["Accounting", 0]);
+    expect(cell([audit, lead])).toEqual(["Accounting, Paul’s team", 0]);
     expect(cell([tax, audit])).toEqual(["Everyone", 0]);
     expect(cell([tax, audit, on("member:m", "Aline Keza")])).toEqual(["Everyone AK", 1]);
     expect(cell([on("member:m", "Aline Keza")])).toEqual(["AK", 1]);

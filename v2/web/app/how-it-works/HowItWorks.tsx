@@ -3,14 +3,14 @@
 import Link from "next/link";
 import { useState, type ReactNode } from "react";
 import { Sky } from "../../../app/renderer/src/screens/onboarding/Sky";
-import { hrs, initials, weekdayName } from "@/lib/format";
+import { hrs, initials } from "@/lib/format";
 import { useWideStage } from "../sign-in/SignInStage";
 import { Icon, type IconName } from "../ui/Icon";
 import "./how-it-works.css";
 
 export type HowItWorksProps = {
   you: string;
-  firm: { name: string; shortName: string; dueDay: number };
+  firm: { name: string; shortName: string };
   /** Whether they see the whole firm, or only the people in some teams. */
   whole: boolean;
   teams: { id: string; name: string; people: number }[];
@@ -92,7 +92,7 @@ export function slides({ you, firm, whole, teams, people, approves, settingUp }:
     ...start,
     ...(approves ? [{
       title: "Weeks come to you",
-      line: `People check their week and send it on ${weekdayName(`2026-06-0${((firm.dueDay - 1) % 7) + 1}`)}. You approve it, or send it back.`,
+      line: "People check their week and send it. You approve it, or send it back.",
       card: (
         <div className="how-card how-week">
           <header><span className="avatar">HK</span><div><b>Henri Kagabo</b><p>Last week</p></div><b>{hrs(135_000)}</b></header>
