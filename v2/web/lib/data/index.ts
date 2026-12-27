@@ -9,7 +9,7 @@ import { ACTIVE_WINDOW_MS, attendance, catalog, directory, me, overview, people,
 
 export { approveTimesheets, getReviewer, rejectTimesheet, reopenTimesheet } from "./review";
 export { recordLeave, removeLeave, updateLeave } from "./leave";
-export { setAccess, setMemberActive, updateMember, updatePolicy } from "./settings";
+export { getFirmAi, setAccess, setFirmAi, setMemberActive, updateMember, updatePolicy } from "./settings";
 export { getTotals } from "./totals-only";
 export { getMyTeam, pickPerson, startTeam } from "./my-team";
 export { getLeaveSync, setLeaveSync, syncLeaveNow } from "./odoo-leave";
