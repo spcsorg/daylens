@@ -38,7 +38,7 @@ After sign-in, the desktop app checks in at startup, on wake, after edits or del
 
 The server checks the organisation and member on every request. The app matches work locally against current client and project assignments, and sends only blocks matched to a client. An ambiguous match counts as none. A block that no longer matches, or that the person keeps private, is taken back. Browser work from today waits until the day is over unless the person sends it sooner. The server checks assignments again before accepting changes. If a match is no longer valid, the app refreshes assignments and scans again.
 
-An already signed-in app can keep recording offline. It queues revisions using the last available assignments and retries with increasing delays up to two minutes. Without a first download, work stays in the local record until the app can build blocks. Restart requires online verification. Sign-out or an access denial stops sync.
+An already signed-in app can keep recording offline. It queues revisions using the last available assignments and retries with increasing delays up to two minutes. Without a first download, work stays in the local record until the app can build blocks. After a restart without internet, it opens the signed-in person's own record and keeps recording, so work goes on through an outage. It asks the server as soon as it reconnects. If the person has been removed, it closes their record and signs them out. Sign-out or an access denial stops sync.
 
 ### Windows desktop build
 
