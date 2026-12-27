@@ -10,6 +10,7 @@ import { requireSession } from "@/lib/session";
 
 export async function saveWeek(input: WeekInput) {
   const session = await requireSession();
+  if (session.visit) return "Daylens support has no week here.";
   try {
     await saveMyWeek(session, input);
     if (input.submit) serverEvent("week_submitted");

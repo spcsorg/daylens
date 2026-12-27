@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import type { PgTransactionConfig } from "drizzle-orm/pg-core";
 import { Pool } from "pg";
+import { AccessError } from "../data/access";
 import * as schema from "./schema";
 
 export type Db = NodePgDatabase<typeof schema>;
@@ -23,11 +24,22 @@ export function appDb(): Db {
   return shared;
 }
 
-/** Runs fn as the daylens_app role with the admin set, so row-level security checks every read again. */
-export function asAdmin<T>(db: Db, adminId: string, fn: (tx: Tx) => Promise<T>, config?: PgTransactionConfig): Promise<T> {
-  return db.transaction(async (tx) => {
-    await tx.execute(sql`set local role daylens_app`);
-    await tx.execute(sql`select set_config('app.admin_id', ${adminId}, true)`);
-    return fn(tx);
-  }, config);
+export const LOOKING = "You’re only looking. Choose Make changes first";
+
+/**
+ * Runs fn as the daylens_app role with the admin set, so row-level security checks every read again. For Daylens support, app_enter
+ * lets them in only during an open visit and makes the transaction read only until they've chosen to make changes.
+ */
+export async function asAdmin<T>(db: Db, adminId: string, fn: (tx: Tx) => Promise<T>, config?: PgTransactionConfig): Promise<T> {
+  try {
+    return await db.transaction(async (tx) => {
+      await tx.execute(sql`set local role daylens_app`);
+      await tx.execute(sql`select app_enter(${adminId})`);
+      return fn(tx);
+    }, config);
+  } catch (e) {
+    const { code, cause } = e as { code?: string; cause?: { code?: string } };
+    if ((code ?? cause?.code) === "25006") throw new AccessError(LOOKING);
+    throw e;
+  }
 }
