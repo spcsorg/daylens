@@ -65,7 +65,6 @@ for (const [view, options] of views) {
     }
     await o.shot(`${view}-ready`, "/setup/ready");
     await o.page.locator(".folder-face").nth(1).click();
-    await o.page.mouse.move(5, 5);
     await o.shot(`${view}-ready-open`);
     await o.shot(`${view}-share`, "/setup/share");
     await o.page.getByRole("button", { name: "Copy link" }).click();
