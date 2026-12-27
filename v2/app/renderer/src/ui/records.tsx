@@ -1,10 +1,9 @@
 // The rows that show the record: a week block, an app, a search result, a window or page.
-import { useState, type ComponentProps, type ReactNode } from 'react'
+import { useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react'
 import { siteName } from '../../../shared/sites.ts'
 import type { Place } from '../../../shared/apps.ts'
 import type { DeleteWhat, Source } from '../../../shared/types.ts'
 import { act } from '../lib/api.ts'
-import { Fade } from './Fade.tsx'
 import { Icon } from './Icon.tsx'
 import { monogram } from './monogram.ts'
 import { iconSrc } from './ownColor.ts'
@@ -47,13 +46,23 @@ export function PlaceIcon({ place, size }: { place: Pick<Place, 'name' | 'app_id
   return place.site ? <SiteIcon site={place.site} size={size} /> : <OtherIcon size={size} />
 }
 
-/** An hour in the week grid. Enterprise also gives its length, under the title, and draws a call in its own tint. */
-export function WeekBlock({ title, length, call, current, start, open, onClick }: { title: string; length?: string; call?: boolean; current?: boolean; start?: number; open?: boolean; onClick: () => void }) {
+/** Rows to pick from, whose highlight slides from row to row instead of jumping. `of` is what they list. */
+export function SlidingList({ of, selected, children }: { of: unknown; selected: string | null; children: ReactNode }) {
+  const list = useRef<HTMLDivElement>(null)
+  const shown = useRef<{ selected: string | null; of: unknown } | null>(null)
+  const [mark, setMark] = useState<{ y: number; h: number; slides: boolean } | null>(null)
+  useLayoutEffect(() => {
+    // Only a new pick on the same list slides; a refresh or another day places the mark directly.
+    const slides = shown.current !== null && shown.current.of === of && shown.current.selected !== selected
+    shown.current = { selected, of }
+    const on = list.current?.querySelector<HTMLElement>('[aria-current="true"]')
+    setMark(on ? { y: on.offsetTop, h: on.offsetHeight, slides } : null)
+  }, [selected, of])
   return (
-    <button type="button" className={`week-block${current ? ' current' : call ? ' call' : ''}`} title={title} data-hour={start} aria-expanded={open} onClick={onClick}>
-      <Fade className="week-block-text">{title}</Fade>
-      {length && <span className="week-block-length">{length}</span>}
-    </button>
+    <div className="apps-list" ref={list}>
+      {mark && <span className={`apps-list-mark${mark.slides ? ' slides' : ''}`} style={{ transform: `translateY(${mark.y}px)`, height: mark.h }} />}
+      {children}
+    </div>
   )
 }
 

@@ -586,41 +586,6 @@
   }
 }
 
-/* Week block */
-.week-block {
-  display: block;
-  width: 100%;
-  height: 100%;
-  padding: var(--space-6) var(--space-8);
-  border-radius: var(--radius-sm);
-  background: var(--block);
-  font: var(--caption-strong);
-  text-align: left;
-  overflow: hidden;
-  transition: background-color var(--quick) var(--ease);
-}
-
-/* The clamp hides nothing past two lines in a taller box, so the text gets its own box two lines high. */
-.week-block-text {
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-  max-height: 2lh;
-}
-
-.week-block-text.fade-end {
-  white-space: normal;
-}
-
-.week-block:hover {
-  background: var(--sel);
-}
-
-.week-block.current {
-  background: var(--accent-soft);
-}
-
 /* App row */
 .app-row {
   display: grid;
@@ -930,4 +895,15 @@
   .icon-check[data-on='true'] path {
     animation: none;
   }
+}
+
+/* A title that doesn't fit fades out at its end instead of breaking off with an ellipsis (ui/Fade.tsx). */
+.fade-end {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: clip;
+}
+
+.fade-end[data-clipped] {
+  mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
 }

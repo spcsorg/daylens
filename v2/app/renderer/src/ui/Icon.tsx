@@ -20,10 +20,3 @@ export function Icon({ name, size = 16, filled: fill = false, ...rest }: { name:
     />
   )
 }
-
-export type EnterpriseIconName = 'ask' | 'chevron-down' | 'chevron-left' | 'chevron-right' | 'chevron-up-down' | 'close' | 'doc' | 'record' | 'settings' | 'sidebar' | 'today' | 'user' | 'week'
-
-/** An Enterprise Desktop icon from Figma (styles/enterprise.css), in the text colour around it. */
-export function EnterpriseIcon({ name, small = false }: { name: EnterpriseIconName; small?: boolean }) {
-  return <span className={`ent-icon ent-icon-${name}${small ? ' ent-icon-small' : ''}`} aria-hidden="true" />
-}

@@ -121,6 +121,14 @@ export async function screen(window: Page, name: 'Today' | 'Apps' | 'Chat' | 'Se
   await window.getByRole('navigation').getByRole('button', { name: name === 'Chat' ? /^Chat/ : name }).click()
 }
 
+// Settings is a place of its own, or in the signed-in person's menu in a firm's Daylens.
+export async function openSettings(window: Page): Promise<void> {
+  const account = window.getByRole('navigation').getByRole('button', { name: /, account$/ })
+  if (!(await account.count())) return screen(window, 'Settings')
+  await account.click()
+  await window.getByRole('menuitem', { name: 'Settings', exact: true }).click()
+}
+
 // On macOS Cmd+K belongs to the Edit menu's Search… item, which only the main process can press; elsewhere the window
 // takes Ctrl+K itself.
 export async function openSearch(d: Daylens): Promise<void> {

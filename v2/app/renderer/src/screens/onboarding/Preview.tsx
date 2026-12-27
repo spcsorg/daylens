@@ -1,11 +1,11 @@
-import type { CSSProperties, ReactNode } from 'react'
+import type { CSSProperties } from 'react'
 import doc from './welcome/doc.svg'
 import video from './welcome/video.svg'
 import './preview.css'
 
 /**
  * A live picture of an invented day on the welcome stage. Phase 0 is empty, 1 fills the day in,
- * 2 adds the Teams call, 3 edits that call by asking. Cards enter on mount, so going back is instant.
+ * 2 adds the Teams call, 3 asks about that call. Cards enter on mount, so going back is instant.
  */
 export function Preview({ phase }: { phase: number }) {
   if (phase < 1) return null
@@ -20,15 +20,7 @@ export function Preview({ phase }: { phase: number }) {
         {phase >= 2 && (
           <div className="pv-slot">
             <div>
-              <Block i={1} tint="nyungwe wl-call" at="10:00" icon={video} title="Tax planning call" time="1h" meta="Nyungwe Logistics · VAT review · Teams">
-                {phase >= 3 && (
-                  <div className="pv-slot">
-                    <div className="wl-people">
-                      <span className="pv-chip pv-new">Aline</span>
-                    </div>
-                  </div>
-                )}
-              </Block>
+              <Block i={1} tint="nyungwe wl-call" at="10:00" icon={video} title="Tax planning call" time="1h" meta="Nyungwe Logistics · VAT review · Teams" />
             </div>
           </div>
         )}
@@ -37,13 +29,8 @@ export function Preview({ phase }: { phase: number }) {
       </section>
       {phase >= 3 && (
         <section className="wl-card wl-ask">
-          <p className="pv-you">Add Aline from Nyungwe to the 10:00 call</p>
-          <p className="pv-reply">
-            <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
-              <path d="M3.5 8.5l3 3 6-6.5" />
-            </svg>
-            Done. Aline joined the 10:00 call.
-          </p>
+          <p className="pv-you">How long did I spend on Nyungwe?</p>
+          <p className="pv-reply">One hour, on the tax planning call.</p>
         </section>
       )}
     </>
@@ -57,9 +44,9 @@ export function assetUrl(asset: StaticAsset): string {
   return typeof asset === 'string' ? asset : asset.src
 }
 
-type BlockProps = { i: number; tint: string; at: string; icon: StaticAsset; title: string; time: string; meta: string; children?: ReactNode }
+type BlockProps = { i: number; tint: string; at: string; icon: StaticAsset; title: string; time: string; meta: string }
 
-export function Block({ i, tint, at, icon, title, time, meta, children }: BlockProps) {
+export function Block({ i, tint, at, icon, title, time, meta }: BlockProps) {
   return (
     <div className={`pv-block ${tint}`} style={{ '--i': i } as CSSProperties}>
       <span className="pv-at">{at}</span>
@@ -70,7 +57,6 @@ export function Block({ i, tint, at, icon, title, time, meta, children }: BlockP
           <span className="pv-at">{time}</span>
         </div>
         <span className="pv-meta">{meta}</span>
-        {children}
       </div>
     </div>
   )

@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useLayoutEffect, useState } from 'react'
 import type { PlaceDetail, PlacesView } from '../../../../shared/apps.ts'
 import { siteKey, siteName } from '../../../../shared/sites.ts'
 import type { Source } from '../../../../shared/types.ts'
@@ -7,7 +7,7 @@ import { addDays, clock, dateKey, dayMonth, duration, hoursList, longDay, parseK
 import { DateControls } from '../../shell/DateControls.tsx'
 import { Button, IconButton } from '../../ui/controls.tsx'
 import { Icon } from '../../ui/Icon.tsx'
-import { AppIcon, OpensTo, PlaceIcon, PlaceRow, RemoveDialog, SiteIcon, SourceRow, type RemoveTarget } from '../../ui/records.tsx'
+import { AppIcon, OpensTo, PlaceIcon, PlaceRow, RemoveDialog, SiteIcon, SlidingList, SourceRow, type RemoveTarget } from '../../ui/records.tsx'
 import { EmptyState } from '../../ui/status.tsx'
 import './apps.css'
 
@@ -40,11 +40,15 @@ export function Apps({ nav, setNav, firstDay, onMark }: { nav: AppsNav; setNav: 
       </div>
       <div className="apps">
         {error && !view && <EmptyState action={<Button onClick={refetch}>Try again</Button>}>Couldn’t load your apps.</EmptyState>}
-        {view && nav.scope === 'week' && <WeekBars view={view} today={today} onDay={(date) => setNav({ ...nav, scope: 'day', date })} />}
+        {view && nav.scope === 'week' && <WeekBars days={view.per_day} today={today} onDay={(date) => setNav({ ...nav, scope: 'day', date })} />}
         {view && view.places.length === 0 && <EmptyState>{live ? 'Nothing recorded yet.' : 'Nothing recorded.'}</EmptyState>}
         {view && view.places.length > 0 && (
           <div className="apps-layout">
-            <PlaceList view={view} selected={selected} onSelect={(app) => setNav({ ...nav, app })} />
+            <SlidingList of={view} selected={selected}>
+              {view.places.map((p) => (
+                <PlaceRow key={p.id} place={p} share={p.ms / view.total_ms} selected={p.id === selected} onClick={() => setNav({ ...nav, app: p.id })} />
+              ))}
+            </SlidingList>
             {selected && <Detail key={`${selected}|${from}|${days}`} id={selected} from={from} days={days} when={when} live={live} />}
           </div>
         )}
@@ -55,34 +59,12 @@ export function Apps({ nav, setNav, firstDay, onMark }: { nav: AppsNav; setNav: 
 
 const LIST = new Intl.ListFormat('en-GB')
 
-/** The sites and apps and their shares; the selection's highlight slides from row to row instead of jumping. */
-function PlaceList({ view, selected, onSelect }: { view: PlacesView; selected: string | null; onSelect: (app: string) => void }) {
-  const list = useRef<HTMLDivElement>(null)
-  const shown = useRef<{ selected: string | null; view: PlacesView } | null>(null)
-  const [mark, setMark] = useState<{ y: number; h: number; slides: boolean } | null>(null)
-  useLayoutEffect(() => {
-    // Only a new pick on the same list slides; a refresh or another day places the mark directly.
-    const slides = shown.current !== null && shown.current.view === view && shown.current.selected !== selected
-    shown.current = { selected, view }
-    const on = list.current?.querySelector<HTMLElement>('[aria-current="true"]')
-    setMark(on ? { y: on.offsetTop, h: on.offsetHeight, slides } : null)
-  }, [selected, view])
-  return (
-    <div className="apps-list" ref={list}>
-      {mark && <span className={`apps-list-mark${mark.slides ? ' slides' : ''}`} style={{ transform: `translateY(${mark.y}px)`, height: mark.h }} />}
-      {view.places.map((p) => (
-        <PlaceRow key={p.id} place={p} share={p.ms / view.total_ms} selected={p.id === selected} onClick={() => onSelect(p.id)} />
-      ))}
-    </div>
-  )
-}
-
 /** Time recorded each day of the week, each bar labeled; a day with time opens that day. */
-function WeekBars({ view, today, onDay }: { view: PlacesView; today: string; onDay: (date: string) => void }) {
-  const max = Math.max(1, ...view.per_day.map((d) => d.total_ms))
+export function WeekBars({ days, today, onDay }: { days: PlacesView['per_day']; today: string; onDay: (date: string) => void }) {
+  const max = Math.max(1, ...days.map((d) => d.total_ms))
   return (
     <div className="bars" aria-label="Time recorded each day">
-      {view.per_day.map((d, i) => (
+      {days.map((d, i) => (
         <button type="button" className={`bar${d.date === today ? ' today' : ''}`} key={d.date} disabled={d.total_ms === 0} title={d.total_ms > 0 ? `Open ${longDay(d.date)}` : undefined} onClick={() => onDay(d.date)}>
           {d.total_ms > 0 ? (
             <>

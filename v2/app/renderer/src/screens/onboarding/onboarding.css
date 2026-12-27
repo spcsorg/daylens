@@ -27,10 +27,6 @@
   letter-spacing: -0.02em;
 }
 
-:root[data-edition='enterprise'] .onboarding h1 {
-  font-weight: 600;
-}
-
 .lead {
   font: var(--body);
   color: var(--text-2);

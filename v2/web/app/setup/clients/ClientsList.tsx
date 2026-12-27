@@ -59,7 +59,7 @@ export function ClientsList({ Frame = SetupStep, teams, clients, own, title, lin
     </>
   );
   const problemOf = (c: DraftClient) => errors[c.id] || problems[c.id]?.text;
-  const problem = (c: DraftClient) => problemOf(c) && <tr className="setup-problem"><td colSpan={6} role="alert">{problemOf(c)}</td></tr>;
+  const problem = (c: DraftClient, columns = 6) => problemOf(c) && <tr className="setup-problem"><td colSpan={columns} role="alert">{problemOf(c)}</td></tr>;
   const cross = (c: DraftClient) => (
     <td className="setup-remove">
       <button type="button" className="icon-btn" aria-label={`Remove ${c.name || "this line"}`} title="Remove" onClick={() => edits.remove(c)}>
@@ -146,7 +146,7 @@ export function ClientsList({ Frame = SetupStep, teams, clients, own, title, lin
                   </td>
                   {cross(c)}
                 </tr>
-                {problem(c)}
+                {problem(c, 4)}
               </Fragment>
             ))}
           </tbody>

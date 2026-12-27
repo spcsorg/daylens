@@ -11,7 +11,7 @@ test.skip(process.env.VITE_DAYLENS_ENTERPRISE !== '1', 'enterprise build only')
 const STEPS = [
   ['Your calendar fills itself in', 'Meetings, documents and email become your day, grouped by client.'],
   ['Calls are picked up for you', 'Teams calls land in your day on their own.'],
-  ['Change anything by asking', 'Type a sentence to fix an entry.'],
+  ['Ask about any day', 'Chat answers from what you worked on.'],
 ] as const
 
 async function onStep(main: Locator, i: number): Promise<void> {
@@ -125,7 +125,6 @@ for (const motion of ['no-preference', 'reduce'] as const) {
       for (let i = 0; i < STEPS.length; i++) {
         if (i) await next.click()
         await onStep(main, i)
-        await expect(main.locator('.wl-people > span')).toHaveCount(i === 2 ? 1 : 0)
         await expect(main.locator('.wl-ask')).toHaveCount(i === 2 ? 1 : 0)
         const stage = main.locator('.wl-stage')
         if (motion === 'reduce') expect(await stage.evaluate((el) => el.getAnimations({ subtree: true }).length)).toBe(0)
@@ -268,7 +267,7 @@ for (const [permission, title] of [
     await expect(d.window.getByRole('navigation').getByRole('button', { name: 'Today', exact: true })).toHaveAttribute('aria-current', 'page')
     expect(await gate.evaluate(g => g.attempts())).toBe(retry ? 2 : 1)
     if (!retry) {
-      await expect(main.getByRole('region', { name: 'Timeline' })).toBeVisible()
+      await expect(main.locator('.session').first()).toBeVisible()
       await d.window.screenshot({ path: info.outputPath('enterprise-welcome-today.png'), animations: 'disabled' })
     }
     expect(takeErrors(d)).toEqual([])
@@ -329,8 +328,7 @@ test('enterprise welcome: in Dark the cards on the sky keep dark, readable text'
       if (i) await next.click()
       await onStep(main, i)
       await expect(main.locator('.wl-stage .wl-card').first()).toBeVisible()
-      // Contrast against white: the cards are at least 68% white over a bright sky. An avatar's tinted initial repeats
-      // the name beside it, as in Light.
+      // Contrast against white: the cards are at least 68% white over a bright sky.
       const weak = await main.locator('.wl-stage .wl-card').evaluateAll((cards) => {
         const channel = (c: number) => (c /= 255) <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4
         const contrast = (color: string) => {
@@ -338,7 +336,7 @@ test('enterprise welcome: in Dark the cards on the sky keep dark, readable text'
           return 1.05 / (0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b) + 0.05)
         }
         return cards.flatMap((card) => [...card.querySelectorAll<HTMLElement>('*')])
-          .filter((el) => !el.matches('.pv-chip b') && [...el.childNodes].some((n) => n.nodeType === Node.TEXT_NODE && n.textContent!.trim()))
+          .filter((el) => [...el.childNodes].some((n) => n.nodeType === Node.TEXT_NODE && n.textContent!.trim()))
           .map((el) => ({ text: el.textContent!.trim(), ratio: contrast(getComputedStyle(el).color) }))
           .filter(({ ratio }) => ratio < 4.5)
       })
