@@ -6,13 +6,13 @@ RUN npm ci --no-audit --no-fund
 COPY web/next.config.ts web/tsconfig.json web/proxy.ts web/instrumentation*.ts ./
 COPY web/app ./app
 COPY web/lib ./lib
-COPY app/shared/crashReports.ts app/shared/productEvents.ts /build/app/shared/
+COPY app/shared/bucket.ts app/shared/crashReports.ts app/shared/productEvents.ts app/shared/workRelease.ts /build/app/shared/
 COPY app/renderer/src/styles /build/app/renderer/src/styles
 COPY app/renderer/src/fonts /build/app/renderer/src/fonts
 COPY app/renderer/src/screens/ask /build/app/renderer/src/screens/ask
 COPY app/renderer/src/screens/today/hour-card.css /build/app/renderer/src/screens/today/
 COPY app/renderer/src/ui/anchor.ts /build/app/renderer/src/ui/
-COPY app/renderer/src/screens/onboarding/Sky.tsx app/renderer/src/screens/onboarding/sunPath.ts app/renderer/src/screens/onboarding/Preview.tsx app/renderer/src/screens/onboarding/preview.css app/renderer/src/screens/onboarding/welcome.css app/renderer/src/screens/onboarding/sign-in.css /build/app/renderer/src/screens/onboarding/
+COPY app/renderer/src/screens/onboarding/Sky.tsx app/renderer/src/screens/onboarding/sunPath.ts app/renderer/src/screens/onboarding/Preview.tsx app/renderer/src/screens/onboarding/preview.css app/renderer/src/screens/onboarding/welcome.css app/renderer/src/screens/onboarding/sign-in.css app/renderer/src/screens/onboarding/copy.ts /build/app/renderer/src/screens/onboarding/
 COPY app/renderer/src/screens/onboarding/welcome /build/app/renderer/src/screens/onboarding/welcome
 RUN DAYLENS_LOCAL_BUILD=1 NEXT_TELEMETRY_DISABLED=1 npm run build
 

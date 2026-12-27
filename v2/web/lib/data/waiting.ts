@@ -1,0 +1,190 @@
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { appDb, asAdmin, type Db, type Tx } from "../db/client";
+import * as s from "../db/schema";
+import { loadAssignments, loadOrg } from "../db/store";
+import type { Tables } from "../domain/model";
+import { dashboardAccess, requireAssignee, requirePower, type Access, type Session } from "./access";
+import { addClient, addProject, asEditor, audit, ValidationError } from "./catalog";
+
+/**
+ * What Claude can read and send, and the list a person then checks. Claude sees team and client names and nothing else, and
+ * what it sends waits in waiting_clients: only the person it was sent for turns it into clients, in Daylens.
+ */
+
+/** The most clients in one list, and the most that can wait for one person. */
+export const LIST_MOST = 100;
+export const WAITING_MOST = 200;
+/** The most client names Claude is given at once. */
+const NAMES_MOST = 1000;
+const NAME_MOST = 120;
+/** The project a team gets when its new client came without one, since a team is added to projects, not to clients. */
+export const FIRST_PROJECT = "Client work";
+
+const key = (name: string) => name.toLowerCase();
+
+/** The teams this person can add to a project: every team, or the ones whose people they see. */
+const teamsOf = (t: Tables, access: Access) => t.teams.filter((x) => x.orgId === access.org.id && (!access.teamIds || access.teamIds.includes(x.id)));
+
+/** The clients whose names this person sees in Daylens. */
+const clientsOf = (t: Tables, access: Access) => t.clients.filter((c) => c.orgId === access.org.id);
+
+const findClient = (t: Tables, access: Access, name: string) => clientsOf(t, access).find((c) => [c.name, ...c.aliases].some((x) => key(x) === key(name)));
+const findProject = (t: Tables, clientId: string, name: string) => t.projects.find((p) => p.clientId === clientId && key(p.name) === key(name));
+
+/** The project a waiting row is for. It depends on the row alone, so what a person was shown is what Add makes. */
+const projectOf = (row: { project: string; teamId: string | null }) => row.project || (row.teamId ? FIRST_PROJECT : null);
+
+const read = <T>(session: Session, db: Db, fn: (t: Tables, access: Access, tx: Tx) => T | Promise<T>) =>
+  asAdmin(db, session.memberId, async (tx) => {
+    const t = await loadOrg(tx, session.memberId);
+    const access = dashboardAccess(t, session);
+    requirePower(access, "add");
+    return fn(t, access, tx);
+  });
+
+export function listTeams(session: Session, db: Db = appDb()) {
+  return read(session, db, (t, access) => teamsOf(t, access).map((x) => x.name).sort((a, b) => a.localeCompare(b)));
+}
+
+export function listClients(session: Session, db: Db = appDb()) {
+  return read(session, db, (t, access) => {
+    const names = clientsOf(t, access).filter((c) => !c.archivedAt).map((c) => c.name).sort((a, b) => a.localeCompare(b));
+    return { clients: names.slice(0, NAMES_MOST), total: names.length };
+  });
+}
+
+type Sent = { name: string; project: string; team: string };
+
+/** One line of plain text: no control or invisible characters that could make a name read as something else. */
+function line(value: unknown, what: string) {
+  if (value === undefined || value === null) return "";
+  if (typeof value !== "string") throw new ValidationError({ clients: `${what} has to be text.` });
+  const text = value.normalize("NFC").replace(/\s+/g, " ").replace(/[\p{Cc}\p{Cf}\p{Cs}\p{Co}]/gu, "").trim();
+  if (text.length > NAME_MOST) throw new ValidationError({ clients: `${what} is longer than ${NAME_MOST} characters.` });
+  return text;
+}
+
+function readList(input: unknown): Sent[] {
+  if (!Array.isArray(input) || !input.length) throw new ValidationError({ clients: "Send at least one client." });
+  if (input.length > LIST_MOST) throw new ValidationError({ clients: `Send up to ${LIST_MOST} clients at a time.` });
+  const sent = new Map<string, Sent>();
+  input.forEach((item: unknown, i) => {
+    const row = (typeof item === "object" && item ? item : {}) as Record<string, unknown>;
+    const [name, project, team] = [line(row.name, `The name of client ${i + 1}`), line(row.project, `The project of client ${i + 1}`), line(row.team, `The team of client ${i + 1}`)];
+    if (!name) throw new ValidationError({ clients: `Client ${i + 1} has no name.` });
+    sent.set(JSON.stringify([key(name), key(project)]), { name, project, team });
+  });
+  return [...sent.values()];
+}
+
+/** Keeps a list Claude sent, for this person to check. Sending one again changes its teams and adds nothing twice. */
+export function sendClients(session: Session, input: unknown, db: Db = appDb()) {
+  const sent = readList(input);
+  return asEditor(session, db, async (tx, t, access) => {
+    const teams = new Map(teamsOf(t, access).map((x) => [key(x.name), x.id]));
+    const isHere = ({ name, project }: Sent) => {
+      const client = findClient(t, access, name);
+      return !!client && (!project || !!findProject(t, client.id, project));
+    };
+    const here = sent.filter(isHere);
+    const sentAt = new Date();
+    for (const row of sent.filter((x) => !isHere(x))) {
+      const teamId = teams.get(key(row.team)) ?? null;
+      await tx.delete(s.waitingClients).where(and(
+        eq(s.waitingClients.memberId, access.member.id),
+        sql`lower(${s.waitingClients.name}) = lower(${row.name})`,
+        sql`lower(${s.waitingClients.project}) = lower(${row.project})`,
+      ));
+      await tx.insert(s.waitingClients).values({ orgId: access.org.id, memberId: access.member.id, name: row.name, project: row.project, teamId, sentAt });
+    }
+    const waiting = await tx.$count(s.waitingClients, eq(s.waitingClients.memberId, access.member.id));
+    if (waiting > WAITING_MOST) throw new ValidationError({ clients: `Up to ${WAITING_MOST} clients can wait at once. Check the ones in Daylens first.` });
+    await audit(tx, access, "client_list.sent", `member:${access.member.id}`, `${count(sent.length, "client")}${here.length ? `, ${here.length} already in Daylens` : ""}`);
+    return {
+      waiting,
+      alreadyInDaylens: [...new Set(here.map((x) => x.name))],
+      unknownTeams: [...new Set(sent.map((x) => x.team).filter((x) => x && !teams.has(key(x))))],
+    };
+  }, "clients");
+}
+
+const count = (n: number, what: string) => `${n} ${what}${n === 1 ? "" : "s"}`;
+
+/** This person's waiting list, with what adding each row would make. */
+export function getWaiting(session: Session, db: Db = appDb()) {
+  return read(session, db, async (t, access, tx) => {
+    const rows = await tx.select().from(s.waitingClients).where(eq(s.waitingClients.memberId, access.member.id))
+      .orderBy(asc(sql`lower(${s.waitingClients.name})`), asc(sql`lower(${s.waitingClients.project})`));
+    return rows.map((row) => ({
+      id: row.id,
+      name: row.name,
+      isNew: !findClient(t, access, row.name),
+      project: projectOf(row),
+      team: teamsOf(t, access).find((x) => x.id === row.teamId)?.name ?? null,
+    }));
+  });
+}
+
+export type WaitingClient = Awaited<ReturnType<typeof getWaiting>>[number];
+
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+
+/** Takes the rows a person picked off their list, all or none, so the same ones can't be added twice from two windows. */
+async function take(tx: Tx, access: Access, ids: string[]) {
+  const picked = [...new Set(ids)].filter((id) => UUID.test(id));
+  const rows = picked.length
+    ? await tx.delete(s.waitingClients).where(and(eq(s.waitingClients.memberId, access.member.id), inArray(s.waitingClients.id, picked))).returning()
+    : [];
+  if (!rows.length || rows.length !== picked.length) throw new ValidationError({ form: "That list has changed. Look at it again." });
+  return rows;
+}
+
+function free(taken: { code: string }[], make: (n: number) => string) {
+  const used = new Set(taken.map((x) => x.code.toUpperCase()));
+  for (let n = 1; ; n++) if (!used.has(make(n))) return make(n);
+}
+
+/** Adds the rows a person picked as clients, projects and team assignments. All of them or none. */
+export function approveWaiting(session: Session, ids: string[], db: Db = appDb()) {
+  return asEditor(session, db, async (tx, t, access) => {
+    const rows = await take(tx, access, ids);
+    await loadAssignments(tx, t, access.org.id);
+    const added = { clients: 0, projects: 0 };
+    for (const row of rows) {
+      const from = "From Claude’s list";
+      let client = findClient(t, access, row.name);
+      if (!client) {
+        const letters = row.name.normalize("NFKD").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 3) || "C";
+        const code = free(clientsOf(t, access), (n) => (n === 1 ? letters : `${letters}${n}`));
+        client = await addClient(tx, t, access, { name: row.name, code, billable: true, aliases: [], domains: [], emailDomains: [] }, from);
+        added.clients++;
+      }
+      const name = projectOf(row);
+      if (!name) continue;
+      let project = findProject(t, client.id, name);
+      if (!project) {
+        const stem = client.code.slice(0, 26);
+        const code = free(t.projects.filter((p) => p.orgId === access.org.id), (n) => `${stem}-${n}`.toUpperCase());
+        project = await addProject(tx, t, access, { clientId: client.id, name, code, billable: client.billable, keywords: [] }, from);
+        added.projects++;
+      }
+      if (!row.teamId) continue;
+      requireAssignee(t, access, { teamId: row.teamId }, true);
+      if (t.assignments.some((a) => a.projectId === project.id && a.teamId === row.teamId && !a.endsAt)) continue;
+      if (project.archivedAt) throw new ValidationError({ form: `${project.name} is archived. Restore it to assign people.` });
+      const [made] = await tx.insert(s.assignments).values({ orgId: access.org.id, projectId: project.id, teamId: row.teamId }).returning({ id: s.assignments.id });
+      t.assignments.push({ id: made!.id, orgId: access.org.id, projectId: project.id, teamId: row.teamId });
+      await audit(tx, access, "assignment.created", `project:${project.id}/team:${row.teamId}`, from);
+    }
+    await audit(tx, access, "client_list.approved", `member:${access.member.id}`, `${count(added.clients, "client")}, ${count(added.projects, "project")}`);
+    return added;
+  }, "clients");
+}
+
+/** Removes the rows a person picked from their list. */
+export function discardWaiting(session: Session, ids: string[], db: Db = appDb()) {
+  return asEditor(session, db, async (tx, _t, access) => {
+    const rows = await take(tx, access, ids);
+    await audit(tx, access, "client_list.discarded", `member:${access.member.id}`, count(rows.length, "client"));
+  });
+}

@@ -16,7 +16,7 @@ import {
 } from "./otp";
 import { SignInShell } from "./SignInStage";
 
-export function WorkEmail() {
+export function WorkEmail({ next }: { next?: string }) {
   const { signIn } = useSignIn();
   const { loaded } = useClerk();
   const [email, setEmail] = useState("");
@@ -51,7 +51,7 @@ export function WorkEmail() {
     try {
       if (digits === undefined) void webEvent("code_requested");
       const address = email.trim();
-      const message = digits === undefined ? await sendCode(signIn, address) : await verifyCode(signIn, digits);
+      const message = digits === undefined ? await sendCode(signIn, address) : await verifyCode(signIn, digits, next);
       if (message) {
         void webEvent("sign_in_failed");
         setError(message);

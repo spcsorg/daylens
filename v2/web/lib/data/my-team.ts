@@ -5,7 +5,7 @@ import { ValidationError } from "./catalog";
 
 /**
  * A function lead sets up their own people (FR-8): an approver names one team, then picks from their department. The people stay in the
- * department too, so its director and the owner still see them. The checks and audit rows are in drizzle/0027_access_rights.sql.
+ * department too, so its director and the owner still see them. The checks and audit rows are in drizzle/0028_access_rights.sql.
  */
 export type MyTeam = {
   id: string | null;

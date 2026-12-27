@@ -1,4 +1,4 @@
-// Enterprise first run: the three welcome steps, Back and Continue, then the existing finish to Today. Runs only on a
+// Enterprise first run: the three welcome steps, Back and Continue, what the firm sees, then Start Daylens to Today. Runs only on a
 // build made with VITE_DAYLENS_ENTERPRISE=1; the standard build keeps the personal onboarding.
 import { test, expect, type Locator } from '@playwright/test'
 import { execFile } from 'node:child_process'
@@ -18,9 +18,19 @@ async function onStep(main: Locator, i: number): Promise<void> {
   const [title, lead] = STEPS[i]!
   await expect(main.getByRole('heading', { level: 1 })).toHaveText(title)
   await expect(main.getByText(lead, { exact: true })).toBeVisible()
-  await expect(main.getByRole('img', { name: `Step ${i + 1} of 3` })).toBeVisible()
+  await expect(main.getByRole('img', { name: `Step ${i + 1} of 4` })).toBeVisible()
   await expect(main.getByRole('button', { name: 'Back', exact: true })).toHaveCount(i === 0 ? 0 : 1)
   await expect(main.locator('canvas.wl-sky')).toHaveAttribute('data-phase', String(i + 1))
+}
+
+async function onFirmPage(main: Locator): Promise<Locator> {
+  await expect(main.getByRole('heading', { level: 1 })).toHaveText('What your firm sees')
+  await expect(main.getByRole('img', { name: 'Step 4 of 4' })).toBeVisible()
+  await expect(main.getByRole('listitem')).toHaveCount(7)
+  await expect(main.getByText('Your firm never sees', { exact: true })).toBeVisible()
+  const start = main.getByRole('button', { name: 'Start Daylens', exact: true })
+  await expect(start).toBeInViewport({ ratio: 1 })
+  return start
 }
 
 const onboarded = (d: Daylens) => (JSON.parse(readFileSync(path.join(d.world.shell, 'shell.json'), 'utf8')) as { onboarded: boolean }).onboarded
@@ -116,7 +126,6 @@ for (const motion of ['no-preference', 'reduce'] as const) {
         if (i) await next.click()
         await onStep(main, i)
         await expect(main.locator('.wl-people > span')).toHaveCount(i === 2 ? 1 : 0)
-        await expect(main.getByText('Your firm gets', { exact: false })).toHaveCount(i === 2 ? 1 : 0)
         await expect(main.locator('.wl-ask')).toHaveCount(i === 2 ? 1 : 0)
         const stage = main.locator('.wl-stage')
         if (motion === 'reduce') expect(await stage.evaluate((el) => el.getAnimations({ subtree: true }).length)).toBe(0)
@@ -211,7 +220,7 @@ test('enterprise sign-in: typing during a wrong code\'s hold keeps what you type
 })
 
 for (const [permission, title] of [
-  ['granted', 'a late permission grant opens Today without a fourth Continue'],
+  ['granted', 'a late permission grant opens Today by itself'],
   ['not_applicable', 'a late Windows permission result still lets Continue retry a failed automatic save'],
 ] as const) test(title, async ({}, info) => {
   const retry = permission === 'not_applicable'
@@ -244,12 +253,17 @@ for (const [permission, title] of [
     await next.click()
     await next.click()
     await next.click()
-    await expect(main.getByRole('heading', { name: 'Let Daylens see your windows' })).toBeVisible()
-    await gate.evaluate((g, permission) => g.release(permission), permission)
+    const start = await onFirmPage(main)
+    await start.click()
+    // Only macOS has a permission to ask for; elsewhere a slow answer holds nobody up.
+    if (process.platform === 'darwin') {
+      await expect(main.getByRole('heading', { name: 'Let Daylens see your windows' })).toBeVisible()
+      await gate.evaluate((g, permission) => g.release(permission), permission)
+    }
     if (retry) {
       await expect(d.window.getByRole('status')).toHaveText('That didn’t work. Try again.')
       await expect(main.getByRole('button', { name: 'Open System Settings' })).toHaveCount(0)
-      await next.click()
+      await main.getByRole('button', { name: 'Start Daylens', exact: true }).or(next).click()
     }
     await expect(d.window.getByRole('navigation').getByRole('button', { name: 'Today', exact: true })).toHaveAttribute('aria-current', 'page')
     expect(await gate.evaluate(g => g.attempts())).toBe(retry ? 2 : 1)
@@ -263,7 +277,7 @@ for (const [permission, title] of [
   }
 })
 
-test('enterprise welcome: three steps with Back, then Today, remembered on disk', async ({}, info) => {
+test('enterprise welcome: three steps with Back, what the firm sees, then Today, remembered on disk', async ({}, info) => {
   const d = await launch({ world: 'empty', onboarded: false })
   try {
     await sized(d)
@@ -285,8 +299,16 @@ test('enterprise welcome: three steps with Back, then Today, remembered on disk'
     await expect(cards).toHaveCount(2)
     for (const card of await cards.all()) await expect(card).toBeInViewport({ ratio: 1 })
     await d.window.screenshot({ path: info.outputPath('enterprise-welcome-3.png'), animations: 'disabled' })
-    expect(onboarded(d)).toBe(false)
     await next.click()
+    const start = await onFirmPage(main)
+    await expect(main.locator('.wl-stage .wl-card')).toHaveCount(1)
+    await d.window.screenshot({ path: info.outputPath('enterprise-welcome-4.png'), animations: 'disabled' })
+    await sized(d, { width: 880, height: 560 })
+    await onFirmPage(main)
+    await expect(main.getByRole('heading', { level: 1 })).toBeInViewport({ ratio: 1 })
+    await d.window.screenshot({ path: info.outputPath('enterprise-welcome-4-small.png'), animations: 'disabled' })
+    expect(onboarded(d)).toBe(false)
+    await start.click()
     await expect(d.window.getByRole('navigation').getByRole('button', { name: 'Today', exact: true })).toHaveAttribute('aria-current', 'page')
     expect(onboarded(d)).toBe(true)
     expect(takeErrors(d)).toEqual([])
@@ -323,13 +345,16 @@ test('enterprise welcome: in Dark the cards on the sky keep dark, readable text'
       expect(weak).toEqual([])
     }
     await d.window.screenshot({ path: info.outputPath('enterprise-welcome-3-dark.png'), animations: 'disabled' })
+    await next.click()
+    await onFirmPage(main)
+    await d.window.screenshot({ path: info.outputPath('enterprise-welcome-4-dark.png'), animations: 'disabled' })
     expect(takeErrors(d)).toEqual([])
   } finally {
     await close(d)
   }
 })
 
-// Where there is no permission to ask for (Windows), the last Continue finishes; a failed save says so and stays put.
+// Where there is no permission to ask for (Windows), Start Daylens finishes; a failed save says so and stays put.
 test('enterprise welcome: a failed finish keeps the last step open and shows an error', async ({}, info) => {
   const d = await launch({ world: 'empty', onboarded: false })
   try {
@@ -350,9 +375,11 @@ test('enterprise welcome: a failed finish keeps the last step open and shows an 
     await next.click()
     await onStep(main, 2)
     await next.click()
+    const start = await onFirmPage(main)
+    await start.click()
     await expect(d.window.getByText('That didn’t work. Try again.', { exact: true })).toBeVisible()
-    await onStep(main, 2)
-    await expect(next).toBeEnabled()
+    await onFirmPage(main)
+    await expect(start).toBeEnabled()
     await d.window.screenshot({ path: info.outputPath('enterprise-welcome-save-error.png'), animations: 'disabled' })
     expect(onboarded(d)).toBe(false)
     expect(takeErrors(d)).toEqual([])

@@ -1,6 +1,6 @@
 // The menu bar item. Its menu is built when clicked, from the current hour as the reader sees it, so nothing refreshes it
 // in the background.
-import { Menu, Tray, dialog, nativeImage, type MenuItemConstructorOptions, type NativeImage } from 'electron'
+import { app, Menu, Tray, dialog, nativeImage, type MenuItemConstructorOptions, type NativeImage } from 'electron'
 import { paths } from './paths.ts'
 
 export interface TrayNow {
@@ -42,7 +42,7 @@ function trayImage(): NativeImage {
 
 export function createTray(actions: TrayActions): Tray {
   const tray = new Tray(trayImage())
-  tray.setToolTip('Daylens')
+  tray.setToolTip(app.name)
   tray.setIgnoreDoubleClickEvents(true)
   const open = async () => {
     let now: TrayNow

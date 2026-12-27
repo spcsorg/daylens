@@ -75,7 +75,7 @@ test('No AI records and answers locally even with all three providers ready', as
         renameSync(w.data, data)
         saved(path.join(base, 'work-session'), JSON.stringify({ issuer, me: server + '/api/desktop/me', session: 'sess_1', token: 'fixture-client-token' }))
       }
-      writeFileSync(path.join(prefs, 'shell.json'), JSON.stringify({ onboarded: true, appearance: 'system', sharing: false, aiProvider: 'none' }))
+      writeFileSync(path.join(prefs, 'shell.json'), JSON.stringify({ onboarded: true, sawFirm: true, appearance: 'system', sharing: false, aiProvider: 'none' }))
       saved(path.join(data, 'anthropic-key'), 'sk-ant-invented-no-ai-test')
       const db = new Database(path.join(data, DB_FILE))
       try {
