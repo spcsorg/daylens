@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { roleLabel, type Role } from "@/lib/domain/model";
 import { initials } from "@/lib/format";
@@ -32,7 +32,6 @@ export function Sidebar({
   signOut: ReactNode;
 }) {
   const path = usePathname();
-  const router = useRouter();
   const [collapsed, setCollapsed] = useState(wasCollapsed);
   const [sheet, setSheet] = useState(false);
   const menu = useRef<HTMLDivElement>(null);
@@ -42,12 +41,12 @@ export function Sidebar({
     function settings(event: KeyboardEvent) {
       if (event.defaultPrevented || event.key !== "," || !event.ctrlKey || event.altKey || event.shiftKey || document.querySelector('[aria-modal="true"], dialog[open]')) return;
       event.preventDefault();
-      menu.current?.hidePopover();
-      router.push("/settings");
+      // Through the link, so My week can ask about unsaved entries as it does for any other.
+      menu.current?.querySelector<HTMLAnchorElement>('a[href="/settings"]')?.click();
     }
     window.addEventListener("keydown", settings);
     return () => window.removeEventListener("keydown", settings);
-  }, [router]);
+  }, []);
   useEffect(() => {
     if (!sheet) return;
     const back = opener.current;
