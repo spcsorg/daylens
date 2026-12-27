@@ -5,7 +5,7 @@
 }
 
 /* The list takes the left, up to 1072 wide, and the sky keeps the rest. Both hold still while the list scrolls. */
-.welcome.setup { position: relative; height: 100dvh; display: grid; grid-template-columns: minmax(0, 1072px) minmax(352px, 1fr); padding: 16px 16px 16px 0; }
+.welcome.setup:not(.painted) { position: relative; height: 100dvh; display: grid; grid-template-columns: minmax(0, 1072px) minmax(352px, 1fr); padding: 16px 16px 16px 0; }
 .setup .wl-stage {
   grid-area: 1 / 2;
   background:
@@ -135,7 +135,7 @@
 .setup-end .btn { margin-top: 24px; padding: 0 24px; }
 
 @media (max-width: 1100px) {
-  .welcome.setup { grid-template-columns: minmax(0, 1fr); padding: 0; }
+  .welcome.setup:not(.painted) { grid-template-columns: minmax(0, 1fr); padding: 0; }
   .setup:is([data-step="access"], [data-step="share"]) { grid-template-columns: minmax(0, 1fr); align-content: start; overflow-y: auto; }
   .setup:is([data-step="access"], [data-step="share"]) .setup-left { min-height: auto; overflow: visible; }
   .setup[data-step="share"]:has(.setup-end) { align-content: center; }
@@ -152,7 +152,8 @@
   .setup-body { overflow-x: auto; }
 }
 
-.painted .paper-pane { padding-top:62px; padding-bottom:62px; }
+.welcome.setup.painted { position:relative; }
+.welcome.setup.painted .paper-pane { padding-top:62px; padding-bottom:62px; }
 .painted .setup-later { top:12px; right:18px; min-height:44px; background:none; color:var(--secondary); }
 .painted .setup-later:hover { background:var(--bg-hover); }
 .painted .setup-foot { position:absolute; top:28px; left:clamp(42px,5vw,90px); padding:0; }
@@ -171,7 +172,7 @@
 .setup-faces .avatar { background:var(--bg-hover); color:var(--secondary); width:29px; height:29px; box-shadow:0 0 0 2px var(--paper-sheet); margin-left:-7px; }
 @media(max-width:850px) {
   .painted .setup-foot { display:none; }
-  .painted .paper-pane { padding-top:28px; padding-bottom:max(26px,env(safe-area-inset-bottom)); }
+  .welcome.setup.painted .paper-pane { padding-top:28px; padding-bottom:max(26px,env(safe-area-inset-bottom)); }
   .painted .setup-later { top:10px; right:10px; background:#ffffffe0; color:#142f37; }
   .setup-sheet { padding:0 14px; }
   .setup-row { min-height:52px; gap:9px; }
