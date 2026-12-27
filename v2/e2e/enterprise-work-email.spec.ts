@@ -166,7 +166,7 @@ test('nothing is recorded before Start Daylens, and only a verified work member 
     await expect(rail.getByRole('button', { name: 'Today', exact: true })).toHaveAttribute('aria-current', 'page')
     const profile = rail.getByRole('button', { name: 'Profile and settings' })
     await expect(profile).toContainText(member.name)
-    await expect(rail.getByRole('button', { name: /People & clients|Approvals|Reports/ })).toHaveCount(0)
+    await expect(rail.getByRole('button', { name: /People|Approvals|Reports/ })).toHaveCount(0)
     expect(await forgedLink(d, 'reports')).toEqual({ ok: false, error: 'denied' })
     await profile.click()
     await page.getByRole('menuitem', { name: 'My timesheet' }).click()
@@ -236,7 +236,7 @@ test('Account shows the failed upload, then retries the same attributed work aut
     await restore.evaluate(reset => reset())
     await attach(d, 'work-admin-rail')
     expect(await forgedLink(d, '//other.example')).toEqual({ ok: false, error: 'denied' })
-    for (const name of ['People & clients', 'Approvals', 'Reports']) {
+    for (const name of ['People', 'Approvals', 'Reports']) {
       await rail.getByRole('button', { name, exact: true }).click()
     }
     await expect.poll(() => sync.evaluate(s => s.opened)).toEqual([
