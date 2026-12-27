@@ -8,6 +8,8 @@ export interface Prefs {
   aiProvider?: AiProvider
   appearance: 'light' | 'dark' | 'system'
   onboarded: boolean
+  /** Enterprise: the person has read what the firm sees. */
+  sawFirm?: boolean
   /** Unset until the person has seen the choice. */
   sharing?: boolean
   usage?: UsageLog

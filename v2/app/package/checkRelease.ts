@@ -7,7 +7,7 @@ import { extractFile, listPackage } from '@electron/asar'
 import { FuseV1Options, getCurrentFuseWire } from '@electron/fuses'
 import Database from 'better-sqlite3'
 import { spawn, spawnSync } from 'node:child_process'
-import { existsSync, rmSync } from 'node:fs'
+import { existsSync, readFileSync, rmSync } from 'node:fs'
 import path from 'node:path'
 import { createInterface } from 'node:readline'
 import { parseArgs } from 'node:util'
@@ -82,7 +82,7 @@ if (import.meta.main) {
   if (work) {
     const settings = extractFile(archive, path.normalize('build/app/app/renderer/dist/enterprise.json')).toString()
     if (settings !== JSON.stringify(pilotSettings())) problems.push('unexpected Enterprise configuration')
-    if (existsSync(path.join(app, 'resources', 'app-update.yml'))) problems.push('unexpected update feed')
+    if (readFileSync(path.join(app, 'resources', 'app-update.yml'), 'utf8') !== readFileSync(path.join(import.meta.dirname, 'enterprise-update.yml'), 'utf8')) problems.push('unexpected update feed')
   }
   const files = listPackage(archive, { isPack: false })
   const tools = toolCode(files)

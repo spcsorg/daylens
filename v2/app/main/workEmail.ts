@@ -1,6 +1,8 @@
 // Clerk Frontend API 2026-08-20. The native client token stays in main. Only Daylens receives a session JWT.
 import type { KeyStore } from '../../retrieval/apiKey.ts'
 import type { SyncConfig, SyncPayload, TimesheetDue } from '../shared/desktopSync.ts'
+import type { WorkUpdate } from './updates.ts'
+import { workRelease } from '../shared/workRelease.ts'
 import { workPages, workServer, type WorkMember, type WorkPage } from '../shared/onboarding.ts'
 
 export type { WorkMember }
@@ -49,6 +51,7 @@ export function createWorkEmail({ publishableKey, server, vault, fetch: request 
   const origin = api.origin
   const me = origin + '/api/desktop/me'
   const syncURL = origin + '/api/desktop/sync'
+  const updateURL = origin + '/api/desktop/update?platform=' + process.platform
   let pending: { id: string; token: string; email: string } | null = null
   let firstSync: { orgId: string; memberId: string; jwt: string; minted: number } | undefined
   let generation = 0
@@ -178,6 +181,19 @@ export function createWorkEmail({ publishableKey, server, vault, fetch: request 
         if (id === generation && !(e instanceof WorkEmailError && (e.code === 'network' || e.code === 'storage'))) clear()
         throw e
       }
+    },
+
+    /** The newest Daylens the dashboard has, or null when it has none. */
+    async latest(expected: WorkMember): Promise<WorkUpdate | null> {
+      const client = load()
+      requireValid(client)
+      const { jwt } = await authorize(client, generation, expected)
+      const answer = await call<{ version?: string; url?: string }>(updateURL, jwt)
+      if (answer.version === undefined) return null
+      const release = workRelease(answer)
+      const url = URL.parse(answer.url ?? '')
+      requireValid(release && url?.protocol === api.protocol)
+      return { ...release, url: url.href }
     },
 
     pageURL(role: WorkMember['role'], page: WorkPage) {

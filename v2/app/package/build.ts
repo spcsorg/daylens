@@ -202,6 +202,8 @@ function config(sign: { teamId: string } | null, local: LocalIdentity | null, st
       { from: path.join(ROOT, 'build', 'trayTemplate@2x.png'), to: 'trayTemplate@2x.png' },
       { from: path.join(ROOT, 'build', 'icon.png'), to: 'icon.png' },
       ...(WINDOWS ? [{ from: path.join(V2, 'native', 'windows', 'publish', 'daylens-capture-windows.exe'), to: 'daylens-capture-windows.exe' }] : []),
+      // The updater needs this file for its download folder. Where updates come from is the dashboard's to say (main/updates.ts).
+      ...(pilot ? [{ from: path.join(PKG, 'enterprise-update.yml'), to: 'app-update.yml' }] : []),
       ...(LINUX ? [{ from: path.join(V2, 'native', 'linux', 'publish', 'daylens-capture-linux'), to: 'daylens-capture-linux' }, { from: path.join(V2, 'native', 'linux', 'desktop'), to: 'desktop' }] : []),
     ],
     extraFiles: [
@@ -217,7 +219,7 @@ function config(sign: { teamId: string } | null, local: LocalIdentity | null, st
       signtoolOptions: { signingHashAlgorithms: ['sha256'] },
     },
     // installer.nsh, beside this file, is included by its name.
-    nsis: { artifactName: installer, perMachine: false, runAfterFinish: !pilot, packElevateHelper: false, differentialPackage: false },
+    nsis: { artifactName: installer, perMachine: false, packElevateHelper: false, differentialPackage: false },
     // The logos are in appx/, drawn from build/icon.png by appx.py.
     appx: store && {
       ...store,
