@@ -2,6 +2,7 @@
 
 import { useEffect, useTransition } from "react";
 import { leave, makeChanges } from "../firms/actions";
+import { loadPage } from "../firms/load";
 import { ToastView, useToast } from "./controls";
 
 /** Over every page while Daylens support is in a firm. Every request says which visit this is, from data-visit. */
@@ -16,7 +17,7 @@ export function VisitBar({ id, firm, canChange, until, msLeft }: { id: string; f
   // Checked against the clock, because a timer stops while the computer sleeps.
   useEffect(() => {
     const from = Date.now();
-    const timer = setInterval(() => { if (Date.now() - from >= msLeft) window.location.assign("/firms"); }, 5_000);
+    const timer = setInterval(() => { if (Date.now() - from >= msLeft) loadPage("/firms"); }, 5_000);
     return () => clearInterval(timer);
   }, [id, msLeft]);
 
@@ -26,7 +27,7 @@ export function VisitBar({ id, firm, canChange, until, msLeft }: { id: string; f
       {!canChange && <button type="button" className="btn quiet small" disabled={busy} onClick={() => run(() => makeChanges(id))}>Make changes</button>}
       <button type="button" className="btn secondary small" disabled={busy} onClick={() => run(async () => {
         const failed = await leave(id);
-        if (!failed) window.location.assign("/firms");
+        if (!failed) loadPage("/firms");
         return failed;
       })}>Leave</button>
       <ToastView toast={toast} />

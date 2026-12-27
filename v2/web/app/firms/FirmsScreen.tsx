@@ -5,9 +5,7 @@ import type { FirmRow } from "@/lib/data/firms";
 import { Dialog, Field } from "../ui/controls";
 import { Header } from "../ui/parts";
 import { open } from "./actions";
-
-/** A whole page load, so the browser keeps nothing of the page it had for another firm. */
-const goIn = () => window.location.assign("/overview");
+import { loadPage } from "./load";
 
 type Firm = Omit<FirmRow, "lastReceived"> & { lastReceived: string | null };
 
@@ -35,7 +33,7 @@ export function FirmsScreen({ firms, exit }: { firms: Firm[]; exit: ReactNode })
                 <td className="r" data-label="Last week sent">{f.weeksIn}</td>
                 <td data-label="Odoo">{odoo(f)}</td>
                 <td className="r">
-                  {f.open ? <button type="button" className="btn secondary small" onClick={goIn}>Go back in</button>
+                  {f.open ? <button type="button" className="btn secondary small" onClick={() => loadPage("/overview")}>Go back in</button>
                     : <button type="button" className="btn secondary small" aria-label={`Open ${f.name}`} onClick={() => setOpening(f)}>Open</button>}
                 </td>
               </tr>
@@ -55,7 +53,7 @@ function OpenDialog({ firm, onClose }: { firm: Firm; onClose: () => void }) {
   const submit = () => start(async () => {
     const refused = await open(firm.id, reason).catch(() => "Daylens didn’t answer. Try again.");
     setFailed(refused);
-    if (!refused) goIn();
+    if (!refused) loadPage("/overview");
   });
   return (
     <Dialog title={`Open ${firm.name}`} onClose={onClose} onSubmit={submit}>
