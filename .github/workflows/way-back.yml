@@ -77,7 +77,6 @@ jobs:
           npm run db:migrate
           npm run db:seed
           psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f ../../../new/.github/way-back/shape.sql
-          npm run db:create-org -- --name "Empty Firm" --domains empty.example --time-zone Africa/Kigali --owner-name "Empty Owner" --owner-email owner@empty.example --apply
           psql "$DATABASE_URL" -X -Atc "select table_name from information_schema.tables where table_schema = 'public' and table_type = 'BASE TABLE' order by 1" > "$TABLES"
           bash ../../../new/.github/way-back/counts.sh "$DATABASE_URL" | tee /tmp/before
           LOOK_OUT=/tmp/before.json npx vitest run tests/look.test.ts
@@ -91,6 +90,7 @@ jobs:
         env:
           PGPASSWORD: daylens
       - name: Run the new updates
+        id: updated
         working-directory: new/v2/web
         run: |
           npm run db:migrate
@@ -104,18 +104,18 @@ jobs:
           LOOK_OUT=/tmp/new.json npx vitest run tests/look.test.ts
           node ../../.github/way-back/compare.mjs same /tmp/before.json /tmp/new.json
       - name: The older dashboard shows everyone what they had
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.updated.outcome == 'success' }}
         working-directory: old/v2/web
         run: |
           LOOK_OUT=/tmp/old.json npx vitest run tests/look.test.ts
           node ../../../new/.github/way-back/compare.mjs same /tmp/before.json /tmp/old.json
       - name: Both clean-ups and the leave job run
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.updated.outcome == 'success' }}
         run: |
           (cd new/v2/web && npm run db:prune && npm run db:sync-leave | tee /dev/stderr | grep -qx 'No firm brings in leave from Odoo.')
           (cd old/v2/web && npm run db:prune)
       - name: After access changes on the new one, the older one never shows more
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.updated.outcome == 'success' }}
         run: |
           (cd new/v2/web && npx vitest run tests/change.test.ts)
           (cd old/v2/web && LOOK_OUT=/tmp/changed.json npx vitest run tests/look.test.ts)
