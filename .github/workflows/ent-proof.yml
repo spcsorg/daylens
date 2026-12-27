@@ -27,5 +27,8 @@ jobs:
           npx --yes @electron/fuses read --app "$dir\Daylens Enterprise.exe"
           $asar = [Text.Encoding]::Latin1.GetString([IO.File]::ReadAllBytes("$dir\resources\app.asar"))
           foreach ($want in 'daylens.christian-tonny.dev', '/api/desktop/update', 'sentry.io/4512668666429440') { "HAS $want $($asar.Contains($want))" }
-          "TEST ADDRESS INSIDE $($asar.Contains('daylens.test'))"
+          $hits = [regex]::Matches($asar, '.{0,40}daylens\.test.{0,40}'); "MATCHES FOR daylens.test: $($hits.Count)"; $hits | ForEach-Object { "  [" + ($_.Value -replace '[^\x20-\x7e]', '?') + "]" }
+          foreach ($bad in 'clerk.daylens.test', 'https://daylens.test', 'http://127.0.0.1', 'http://localhost', 'pk_test_', 'Y2xlcmsuZGF5bGVucy50ZXN0') { "TEST VALUE $bad $($asar.Contains($bad))" }
+          [regex]::Matches($asar, 'https://[a-z0-9.-]*(clerk|christian-tonny)[a-z0-9.-]*[a-z0-9/._-]{0,40}') | ForEach-Object Value | Sort-Object -Unique | ForEach-Object { "ADDRESS $_" }
+          [regex]::Matches($asar, '"version": ?"2\.[^"]+"') | ForEach-Object Value | Sort-Object -Unique | ForEach-Object { "APP $_" }
           "UPDATE FILE:"; Get-Content "$dir\resources\app-update.yml"
