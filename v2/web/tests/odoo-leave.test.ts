@@ -17,7 +17,7 @@ const id = (name: string) => env.tables.members.find((m) => m.name === name)!.id
 const as = (name: string) => ({ memberId: id(name) });
 const owner = () => as("Paul Mwangi");
 const connection = () => ({ url: odoo.url, database: login.database, login: login.login, apiKey: login.apiKey });
-const employee = (name: string) => odoo.employees.find((e) => e.work_email.toLowerCase() === env.tables.members.find((m) => m.name === name)!.email.toLowerCase())!.id;
+const employee = (name: string) => odoo.employees.find((e) => e.work_email.trim().toLowerCase() === env.tables.members.find((m) => m.name === name)!.email.toLowerCase())!.id;
 const ANNUAL = 1;
 const SICK = 2;
 let next = 1000;
