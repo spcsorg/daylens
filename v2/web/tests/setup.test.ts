@@ -286,8 +286,7 @@ it("thanks the owner with what the firm really has", async () => {
   expect(screen).toContain(`Thank you, ${data.you.split(" ")[0]}. ${data.firm} has ${clients.length} clients, ${clients.flatMap((c) => c.projects).length} projects and ${data.people.length + 1} people.`);
   for (const t of data.teams) expect(screen).toContain(t.name);
 
-  const [one, ...rest] = clients;
-  const loaded = [{ ...one, teamIds: [], private: false }, ...rest.map((c) => ({ ...c, teamIds: [], private: true }))];
+  const loaded = clients.map((c, i) => ({ ...c, teamIds: [], private: i > 0 }));
   const folders = text(Ready, { data: { ...data, clients: loaded } });
   for (const t of data.teams) expect(folders).toContain(`${t.name} 1 client `);
 });
