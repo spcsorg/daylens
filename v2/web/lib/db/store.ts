@@ -1,6 +1,7 @@
-import { and, desc, eq, getTableColumns, gte, inArray, lt, lte, sql } from "drizzle-orm";
+import { and, desc, eq, getTableColumns, gte, inArray, lt, lte, sql, type SQL } from "drizzle-orm";
 import { alias, type PgColumn, type PgTable } from "drizzle-orm/pg-core";
-import type { Block, Tables, Timesheet } from "../domain/model";
+import type { Block, Org, Tables, Timesheet } from "../domain/model";
+import { addDays, atLocalTime, datesBetween, DAY_MS, dayStart, isoWeekday } from "../domain/time";
 import type { Db, Tx } from "./client";
 import * as s from "./schema";
 
@@ -97,6 +98,61 @@ export async function loadRollups(tx: Tx, t: Tables, orgId: string, from: string
     .from(s.dailyRollups)
     .where(and(eq(s.dailyRollups.orgId, orgId), gte(s.dailyRollups.date, from), lte(s.dailyRollups.date, to), inArray(s.dailyRollups.memberId, memberIds)));
   t.dailyRollups.push(...rows.map((r) => ({ ...r, projectId: opt(r.projectId) })));
+}
+
+/**
+ * People's work between two instants with no moment counted twice, by the rule countOnce uses for the rollups: the block that started last keeps it.
+ * Sync caps a block at 31 days, so the lower bound on start lets the (org, member, start) index serve the range.
+ */
+export function workOnce(orgId: string, memberIds: string[], from: number, to: number, only: SQL = sql`true`) {
+  const at = (x: number) => sql`${new Date(x).toISOString()}::timestamptz`;
+  return sql`
+    select b.member_id, b.project_id, b.client_id, b.attribution, b.confidence, lower(piece) as beginning, upper(piece) as finish
+    from blocks b cross join lateral unnest(tstzmultirange(tstzrange(b.start, b."end")) - coalesce((
+      select range_agg(tstzrange(o.start, o."end")) from blocks o
+      where o.org_id = b.org_id and o.member_id = b.member_id and o.kind = 'work' and not o.deleted
+        and o.start >= b.start and o.start < b."end" and (o.start > b.start or o.id collate "C" > b.id collate "C")
+    ), '{}'::tstzmultirange)) as piece
+    where b.org_id = ${orgId} and b.member_id in ${memberIds} and b.kind = 'work' and not b.deleted
+      and b.start >= ${at(from - 31 * DAY_MS)} and b.start < ${at(to)} and b."end" > ${at(from)} and ${only}`;
+}
+
+/**
+ * Rollups keep one row a day for all work without a project, whichever client it was for. This moves each client's part of the
+ * loaded rows into a row of its own, read from the blocks, and leaves every day's hours as they were stored. Whether that time is
+ * billable follows the client's setting now, as in Reports: changing it doesn't rewrite the stored rows.
+ */
+export async function splitClientTime(tx: Tx, t: Tables, org: Org, from: string, to: string) {
+  const stored = new Map(t.dailyRollups.filter((r) => !r.projectId && r.seconds > 0).map((r) => [`${r.memberId} ${r.date}`, r]));
+  if (!stored.size) return;
+  const { timeZone, coreStart, coreEnd, workingDays } = org.policy;
+  const at = (x: number) => sql`${new Date(x).toISOString()}::timestamptz`;
+  const days = datesBetween(from, to).map((day) => {
+    const start = dayStart(day, timeZone);
+    const core = workingDays.includes(isoWeekday(day)) ? [atLocalTime(day, coreStart, timeZone), atLocalTime(day, coreEnd, timeZone)] as const : [start, start] as const;
+    return sql`(${day}::date, ${at(start)}, ${at(dayStart(addDays(day, 1), timeZone))}, ${at(core[0])}, ${at(core[1])})`;
+  });
+  const members = [...new Set([...stored.values()].map((r) => r.memberId))];
+  const { rows } = await tx.execute<{ member_id: string; date: string; client_id: string; seconds: number; core: number }>(sql`
+    select w.member_id, d.date::text as date, w.client_id,
+           sum(extract(epoch from least(w.finish, d.finish) - greatest(w.beginning, d.beginning)))::float8 as seconds,
+           sum(extract(epoch from greatest(interval '0', least(w.finish, d.core_to) - greatest(w.beginning, d.core_from))))::float8 as core
+    from (${workOnce(org.id, members, dayStart(from, timeZone), dayStart(addDays(to, 1), timeZone), sql`b.project_id is null and b.client_id is not null`)}) w
+    cross join lateral generate_series((w.beginning at time zone ${timeZone})::date, (w.finish at time zone ${timeZone})::date, interval '1 day') day
+    join (values ${sql.join(days, sql`, `)}) d(date, beginning, finish, core_from, core_to) on d.date = day::date and w.beginning < d.finish and w.finish > d.beginning
+    group by w.member_id, d.date, w.client_id`);
+  const billable = new Map(t.clients.map((c) => [c.id, c.billable]));
+  // What's left has no client, so none of it is billable.
+  for (const rest of stored.values()) rest.billableSeconds = 0;
+  for (const row of rows) {
+    const rest = stored.get(`${row.member_id} ${row.date}`);
+    if (!rest) continue;
+    const seconds = Math.min(row.seconds, rest.seconds);
+    const coreSeconds = Math.min(row.core, rest.coreSeconds);
+    rest.seconds -= seconds;
+    rest.coreSeconds -= coreSeconds;
+    t.dailyRollups.push({ orgId: org.id, memberId: row.member_id, date: row.date, clientId: row.client_id, seconds, coreSeconds, billableSeconds: billable.get(row.client_id) ? seconds : 0, idleSeconds: 0 });
+  }
 }
 
 export async function loadDevices(tx: Tx, t: Tables, orgId: string, seenSince: number, memberIds: string[]) {

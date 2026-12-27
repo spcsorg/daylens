@@ -117,19 +117,20 @@ export function overview(t: Tables, session: Session | null, args: OverviewArgs,
   const keep = (r: DailyRollup) => {
     if (!filtered) return true;
     const p = r.projectId ? projects.get(r.projectId) : undefined;
-    if (!p) return false;
-    if (args.projectId && p.id !== args.projectId) return false;
-    if (args.clientId && p.clientId !== args.clientId) return false;
-    return args.billable === undefined || p.billable === args.billable;
+    const client = clients.get(p?.clientId ?? r.clientId ?? "");
+    if (!client) return false;
+    if (args.projectId && p?.id !== args.projectId) return false;
+    if (args.clientId && client.id !== args.clientId) return false;
+    return args.billable === undefined || (p ?? client).billable === args.billable;
   };
   const scopedRows = rollups(t, org.id, args, ids);
   const rows = scopedRows.filter(keep);
   const withProject = rows.filter((r) => r.projectId);
 
   const byClient = new Map<string, number>();
-  for (const r of withProject) {
-    const p = projects.get(r.projectId!);
-    if (p) byClient.set(p.clientId, (byClient.get(p.clientId) ?? 0) + r.seconds);
+  for (const r of rows) {
+    const id = r.projectId ? projects.get(r.projectId)?.clientId : r.clientId;
+    if (id) byClient.set(id, (byClient.get(id) ?? 0) + r.seconds);
   }
 
   const expected = expectedCoreSeconds(org, args, now);
@@ -192,7 +193,7 @@ export function people(t: Tables, session: Session | null, args: PeopleArgs, now
   const sheets = isWeek(args) ? new Map(t.timesheets.filter((s) => s.orgId === org.id && s.weekStart === args.from).map((s) => [s.memberId, s.status])) : null;
   const expected = expectedCoreSeconds(org, args, now);
   return members
-    .filter((m) => !args.clientId || rows.some((r) => r.memberId === m.id && r.projectId && clientOf.get(r.projectId) === args.clientId && r.seconds > 0))
+    .filter((m) => !args.clientId || rows.some((r) => r.memberId === m.id && (r.projectId ? clientOf.get(r.projectId) : r.clientId) === args.clientId && r.seconds > 0))
     .map((m) => {
       const own = rows.filter((r) => r.memberId === m.id);
       const seconds = sum(own, (r) => r.seconds);

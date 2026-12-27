@@ -1,7 +1,7 @@
 import { and, eq, gt, inArray, sql } from "drizzle-orm";
 import { appDb, asAdmin, type Db, type Tx } from "../db/client";
 import { auditLog, timesheets } from "../db/schema";
-import { loadOrg } from "../db/store";
+import { loadOrg, workOnce } from "../db/store";
 import { addDays, DAY_MS, dayStart, isoWeekday, localDate, mondayOf } from "../domain/time";
 import { period } from "../period";
 import { AccessError, membersInScope, requireAdmin, type Session } from "./access";
@@ -45,20 +45,8 @@ async function work(tx: Tx, orgId: string, ids: string[], week: string, through:
   const midnight = (day: string) => new Date(dayStart(day, zone)).toISOString();
   // Projectless rollups mix direct client work with unattributed time. Replace just that bucket, in the same snapshot.
   // Rows with a share split this week's work by who attributed it, guessing from confidence for desktops that don't say.
-  // Sync caps a block at 31 days, so the lower bound on start lets the (org, member, start) index serve the week.
-  // `work` counts overlapping time once, by the rule countOnce uses for the rollups: the block that started last keeps it.
   const { rows } = await tx.execute<Work>(sql`
-    with work as materialized (
-      select b.member_id, b.project_id, b.client_id, b.attribution, b.confidence, lower(piece) as beginning, upper(piece) as finish
-      from blocks b cross join lateral unnest(tstzmultirange(tstzrange(b.start, b."end")) - coalesce((
-        select range_agg(tstzrange(o.start, o."end")) from blocks o
-        where o.org_id = b.org_id and o.member_id = b.member_id and o.kind = 'work' and not o.deleted
-          and o.start >= b.start and o.start < b."end" and (o.start > b.start or o.id collate "C" > b.id collate "C")
-      ), '{}'::tstzmultirange)) as piece
-      where b.org_id = ${orgId} and b.member_id in ${ids} and b.kind = 'work' and not b.deleted
-        and b.start >= ${new Date(dayStart(previous, zone) - 31 * DAY_MS).toISOString()}::timestamptz
-        and b.start < ${midnight(next)}::timestamptz and b."end" > ${midnight(previous)}::timestamptz
-    )
+    with work as materialized (${workOnce(orgId, ids, dayStart(previous, zone), dayStart(next, zone))})
     select member_id, project_id, null::uuid as client_id, date >= ${week} as this_week,
            sum(seconds::float8) as seconds, sum(billable_seconds::float8) as billable, null as share, false as inferred
     from daily_rollups
