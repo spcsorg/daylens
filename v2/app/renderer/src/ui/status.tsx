@@ -98,10 +98,13 @@ export function recordingState(shell: ShellState | null, rec: RecordingView | nu
   return 'ok'
 }
 
+// The name of the recorder in macOS's list.
+const LISTED = import.meta.env.VITE_DAYLENS_ENTERPRISE === '1' ? 'Daylens Enterprise' : 'Daylens'
+
 const ALLOW_STEPS: Record<AllowStep, string> = {
-  switch: 'Turn on Daylens in the list.',
+  switch: `Turn on ${LISTED} in the list.`,
   add: 'In the list, press +, then ⇧⌘G. Paste, and choose Open.',
-  replace: 'In the list, remove Daylens if it’s there. Then press +, ⇧⌘G, and paste.',
+  replace: `In the list, remove ${LISTED} if it’s there. Then press +, ⇧⌘G, and paste.`,
 }
 
 /** What is left to do in macOS's list since Allow was pressed, until access arrives. */

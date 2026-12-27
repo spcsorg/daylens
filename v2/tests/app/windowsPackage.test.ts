@@ -19,7 +19,7 @@ interface PackageRun {
     appId: string
     productName: string
     extraMetadata: { name: string; daylensTestBuild?: boolean }
-    nsis: { artifactName: string; runAfterFinish: boolean }
+    nsis: { artifactName: string; runAfterFinish?: boolean }
     win: { signExecutable?: boolean }
     publish: unknown
   }
@@ -111,7 +111,8 @@ test('the personal installer needs no Store identity, opens Daylens when it fini
   assert.equal(run.config.productName, 'Daylens')
   assert.equal(run.config.appx, null)
   assert.equal(run.config.nsis.artifactName, 'Daylens-${version}-win-x64.exe')
-  assert.equal(run.config.nsis.runAfterFinish, true)
+  assert.ok(!run.config.extraResources.some(r => r.to === 'app-update.yml'))
+  assert.notEqual(run.config.nsis.runAfterFinish, false)
   assert.deepEqual(run.config.publish, { provider: 'github', owner: 'spcsorg', repo: 'daylens', releaseType: 'prerelease' })
   assert.equal(run.publish, 'never')
   assert.throws(() => windowsPackage(false, {}, ['--installer', '--dir']), /on its own/)
@@ -127,7 +128,7 @@ test('every installer is built with the repaired plug-ins, and ships their licen
   assert.deepEqual([packages[0]!.repaired, licence(packages[0]!)], [false, false])
 })
 
-test('the Enterprise installer uses a separate unsigned Windows identity and no personal update feed', () => {
+test('the Enterprise installer uses a separate unsigned Windows identity, opens when it finishes and has no personal update feed', () => {
   const run = windowsPackage(false, PILOT)
   assert.deepEqual(run.targets, { names: ['nsis'], arch: 1 })
   assert.equal(run.config.appId, 'com.daylens.enterprise')
@@ -136,7 +137,8 @@ test('the Enterprise installer uses a separate unsigned Windows identity and no 
   assert.equal(run.config.extraMetadata.daylensTestBuild, undefined)
   assert.equal(run.config.appx, null)
   assert.equal(run.config.win.signExecutable, false)
-  assert.equal(run.config.nsis.runAfterFinish, false)
+  assert.notEqual(run.config.nsis.runAfterFinish, false)
+  assert.deepEqual(run.config.extraResources.filter(r => r.to === 'app-update.yml').map(r => path.basename(r.from)), ['enterprise-update.yml'])
   assert.match(run.config.nsis.artifactName, /-pilot-.*-win-x64\.exe$/)
   assert.equal(run.config.publish, null)
   assert.equal(run.publish, 'never')

@@ -1,0 +1,33 @@
+.start-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 0;
+  padding-left: 18px;
+  font: var(--ent-body);
+  color: var(--secondary);
+}
+
+.start-steps b { font-weight: 600; color: var(--ink); }
+.start-note { font: var(--ent-label); color: var(--muted); }
+
+/* A small drawing of Windows's own blue notice, with the two places to press outlined. */
+.start-warning {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 8px;
+  max-width: 260px;
+  margin-top: 8px;
+  padding: 12px;
+  border-radius: 6px;
+  background: #0b5cad;
+  color: #fff;
+  font: var(--ent-label);
+}
+
+.start-warning b { grid-column: 1 / -1; color: inherit; }
+.start-mark { justify-self: start; align-self: center; padding: 3px 6px; border-radius: 4px; outline: 1.5px solid #ffd84d; }
+.start-run { justify-self: end; }
+
+.start-list h3 { font: var(--ent-body-strong); margin-bottom: 4px; }
+.start-list ul { margin: 0; padding-left: 18px; color: var(--ent-ink-2, inherit); }

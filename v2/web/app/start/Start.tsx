@@ -1,0 +1,79 @@
+"use client";
+
+import { useState } from "react";
+import { FIRM_NEVER_SEES, FIRM_SEES, FIRM_WHO, firmSees } from "../../../app/renderer/src/screens/onboarding/copy";
+import { Dialog } from "../ui/controls";
+import { installerLink } from "./actions";
+
+export function Download({ name, firm, email, ask }: { name: string; firm: string; email: string; ask: string | null }) {
+  const [state, setState] = useState<"before" | "busy" | "started" | "failed">("before");
+  const [downloaded, setDownloaded] = useState(false);
+  const [sees, setSees] = useState(false);
+  const download = async () => {
+    if (state === "busy") return;
+    setState("busy");
+    const url = await installerLink().catch(() => null);
+    if (!url) return setState("failed");
+    window.location.assign(url);
+    setDownloaded(true);
+    setState("started");
+  };
+  return (
+    <div className="wl-content">
+      <div className="wl-heading">
+        <h1>Get Daylens on this computer</h1>
+        <p>{name}, {firm} uses Daylens to fill in timesheets.</p>
+      </div>
+      {downloaded && (
+        <ol className="start-steps">
+          <li>Open the file you downloaded. If your browser stops it, choose <b>Keep</b>.</li>
+          <li>
+            Windows doesn’t know Daylens yet, so it asks first. Choose <b>More info</b>, then <b>Run anyway</b>.
+            <div className="start-warning" aria-hidden="true">
+              <b>Windows protected your PC</b>
+              <span className="start-mark">More info</span>
+              <span className="start-mark start-run">Run anyway</span>
+            </div>
+          </li>
+          <li>Daylens opens. Sign in with {email}.</li>
+        </ol>
+      )}
+      <div className="wl-field">
+        {state === "failed" && <p role="alert">The download didn’t start. Try again.</p>}
+        <div className="wl-actions">
+          <button type="button" className={downloaded ? "btn quiet" : "btn primary wl-continue"} aria-busy={state === "busy" || undefined} disabled={state === "busy"} onClick={() => void download()}>
+            {downloaded ? "Download again" : "Download for Windows"}
+          </button>
+        </div>
+        {!downloaded && <p className="start-note">Windows 11 · for you only, no administrator needed</p>}
+      </div>
+      <div className="wl-code-links">
+        <button type="button" onClick={() => setSees(true)}>{firmSees(firm)}</button>
+      </div>
+      {downloaded && ask && <p className="start-note">Can’t install it? Ask {ask}.</p>}
+      {sees && (
+        <Dialog title={firmSees(firm)} onClose={() => setSees(false)} onSubmit={() => setSees(false)}>
+          <List title={`${firm} sees`} items={FIRM_SEES} />
+          <List title={`${firm} never sees`} items={FIRM_NEVER_SEES} />
+          <p className="muted">{FIRM_WHO}</p>
+          <div className="dialog-actions"><button type="submit" className="btn primary">Close</button></div>
+        </Dialog>
+      )}
+    </div>
+  );
+}
+
+function List({ title, items }: { title: string; items: readonly (readonly [string, string])[] }) {
+  return (
+    <section className="start-list">
+      <h3>{title}</h3>
+      <ul>{items.map(([icon, text]) => <li key={icon}>{text}</li>)}</ul>
+    </section>
+  );
+}
+
+export function CopyLink() {
+  const [text, setText] = useState("Copy link");
+  const copy = () => navigator.clipboard.writeText(window.location.origin + "/start").then(() => setText("Copied"), () => setText("Copy the address above"));
+  return <div className="wl-actions"><button type="button" className="btn primary wl-continue" onClick={() => void copy()}>{text}</button></div>;
+}

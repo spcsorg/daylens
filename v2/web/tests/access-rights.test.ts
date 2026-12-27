@@ -49,7 +49,7 @@ it("gives everyone who was an admin exactly what they had when the database is u
     }
   };
   try {
-    await run("0000", "0026");
+    await run("0000", "0027");
     const [org, a, b, firm, scoped, staff] = Array.from({ length: 6 }, () => randomUUID());
     await c.query("insert into orgs (id, name, short_name, domains, policy, retention) values ($1, 'Firm', 'Firm', '{}', '{}', '{}')", [org]);
     await c.query("insert into teams (id, org_id, name) values ($1, $3, 'A'), ($2, $3, 'B')", [a, b, org]);
@@ -57,7 +57,7 @@ it("gives everyone who was an admin exactly what they had when the database is u
       ($1, $4, 'a@x.example', 'Firm admin', '', 'admin', 'org', 'active'), ($2, $4, 'b@x.example', 'Team admin', '', 'admin', 'teams', 'active'),
       ($3, $4, 'c@x.example', 'Staff', '', 'employee', null, 'active')`, [firm, scoped, staff, org]);
     await c.query("insert into team_members (org_id, team_id, member_id, is_admin_scope) values ($1, $2, $4, true), ($1, $3, $4, false), ($1, $3, $5, false)", [org, a, b, scoped, staff]);
-    await run("0026", "9");
+    await run("0027", "9");
     expect((await c.query("select member_id, team_id, level from access_grants order by team_id nulls first")).rows)
       .toEqual([{ member_id: firm, team_id: null, level: "everything" }, { member_id: scoped, team_id: a, level: "everything" }]);
     expect((await c.query("select id from members where can_leave and can_approve and can_export and can_add order by name")).rows).toEqual([{ id: firm }, { id: scoped }]);
