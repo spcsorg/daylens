@@ -11,7 +11,7 @@ import { WorkKey } from './WorkKey.tsx'
 
 const MIN_PX = 18
 
-export function SessionWeek({ week, setNav, onAsk, onMark, notice }: { week: WeekSessions; setNav: (n: TodayNav) => void; onAsk: (question: string) => void; onMark: (name: string) => void; notice: ReactNode }) {
+export function SessionWeek({ week, setNav, onAsk, onMark, notice }: { week: WeekSessions; setNav: (n: TodayNav) => void; onAsk?: (question: string) => void; onMark: (name: string) => void; notice: ReactNode }) {
   const { start } = week
   const [openAt, setOpenAt] = useState<number | null>(null)
   const grid = useRef<HTMLDivElement>(null)

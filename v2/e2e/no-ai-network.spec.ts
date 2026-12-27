@@ -126,19 +126,26 @@ fi
       await p.keyboard.press('Escape')
       await expect(hour).toHaveCount(0)
 
-      await screen(p, 'Chat')
-      // Chat has nothing to ask with while AI is off, and says so.
-      await expect(p.getByRole('main').getByRole('heading', { name: 'AI is off in Settings' })).toBeVisible()
-      await openSettings(p)
-      await p.getByRole('tab', { name: 'AI', exact: true }).click()
-      await expect(p.getByRole('radio', { name: 'No AI', exact: true })).toBeChecked()
-      const options = await p.evaluate(() => (window as unknown as { daylens: { action(input: { a: string }): Promise<ActionResult> } }).daylens.action({ a: 'ai_providers' }))
-      expect(options).toMatchObject({ ok: true })
-      if (!options.ok) throw new Error(options.error)
-      expect(options.result as AiProviders).toMatchObject({
-        selected: 'none', active: 'none', saved: true,
-        claude: { installed: true, signedIn: true }, codex: { installed: true, signedIn: true },
-      })
+      const providers = () => p.evaluate(() => (window as unknown as { daylens: { action(input: { a: string }): Promise<ActionResult> } }).daylens.action({ a: 'ai_providers' }))
+      if (enterprise) {
+        // A firm's Daylens has no AI of the person's own to choose, and no Chat until the firm has it on.
+        await expect(p.getByRole('navigation').getByRole('button', { name: /^Chat/ })).toHaveCount(0)
+        expect(await providers()).toMatchObject({ ok: false, error: 'denied' })
+      } else {
+        await screen(p, 'Chat')
+        // Chat has nothing to ask with while AI is off, and says so.
+        await expect(p.getByRole('main').getByRole('heading', { name: 'AI is off in Settings' })).toBeVisible()
+        await openSettings(p)
+        await p.getByRole('tab', { name: 'AI', exact: true }).click()
+        await expect(p.getByRole('radio', { name: 'No AI', exact: true })).toBeChecked()
+        const options = await providers()
+        expect(options).toMatchObject({ ok: true })
+        if (!options.ok) throw new Error(options.error)
+        expect(options.result as AiProviders).toMatchObject({
+          selected: 'none', active: 'none', saved: true,
+          claude: { installed: true, signedIn: true }, codex: { installed: true, signedIn: true },
+        })
+      }
       expect(sql('SELECT count(*) FROM ai_sends')).toBe(0)
       expect(sql(`SELECT status FROM hours WHERE start_wall_ms = ${dueHour}`)).toBe('facts')
       if (enterprise) {

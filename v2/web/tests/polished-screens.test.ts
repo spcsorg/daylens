@@ -2,7 +2,7 @@ import { createElement, type FunctionComponent } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { AttendanceScreen } from "@/app/(admin)/attendance/AttendanceScreen";
-import { DirectoryScreen } from "@/app/(admin)/directory/DirectoryScreen";
+import { DirectoryScreen, PersonDetails } from "@/app/(admin)/directory/DirectoryScreen";
 import { IntelligenceScreen } from "@/app/(admin)/intelligence/IntelligenceScreen";
 import { ReportsScreen } from "@/app/(admin)/reports/ReportsScreen";
 import { AuditTab } from "@/app/(admin)/settings/AuditTab";
@@ -62,18 +62,22 @@ it("explains the attendance shades in the legend and says plainly when a team ha
 });
 
 it("names the person in the directory drawer instead of he or she", () => {
-  const html = render(DirectoryScreen, {
-    sample: false,
-    data: {
-      orgName: "Kivu Advisory", canManage: true, teams: [{ id: "a", name: "Audit" }], approvers: [],
-      clients: [{ id: "c1", name: "Fern Books" }], firmClients: [{ id: "c1", code: "FERN", billable: true }],
-      people: [{
-        id: "m1", name: "Alice Uwase", email: "alice@example.com", role: "Employee", teams: ["Audit"], teamIds: ["a"],
-        editable: true, approver: null, approverId: null, clients: [{ id: "c1", name: "Fern Books" }],
-      }],
-    },
-  });
-  expect(html).toContain("1 person · 1 client");
+  const person = {
+    id: "m1", name: "Alice Uwase", email: "alice@example.com", role: "staff", roleName: "Staff", weeksTo: "Clara Nshuti", teams: ["Audit"], teamIds: ["a"],
+    editable: true, approver: null, approverId: null, clients: [{ id: "c1", name: "Fern Books" }],
+  };
+  const data = {
+    orgName: "Kivu Advisory", canManage: true, givesRoles: true, teams: [{ id: "a", name: "Audit" }], approvers: [],
+    clients: [{ id: "c1", name: "Fern Books" }], firmClients: [{ id: "c1", code: "FERN", billable: true }], people: [person],
+  };
+  const list = render(DirectoryScreen, { sample: false, data });
+  expect(list).toContain("1 person · 1 client");
+  expect(list).toContain("<td>Staff</td><td>Clara Nshuti</td>");
+  // Nothing opens beside the list until someone is picked.
+  expect(list).not.toContain("Alice’s clients");
+  const html = render(PersonDetails, { person, data, onClose() {} });
+  expect(html).toContain("Records time and sends a week");
+  expect(render(PersonDetails, { person, data: { ...data, givesRoles: false }, onClose() {} })).not.toContain("Records time and sends a week");
   expect(html).toContain("Approves Alice’s timesheets");
   expect(html).toContain("Alice’s clients");
   expect(html).toContain("var(--ent-tint-1)");
@@ -82,12 +86,13 @@ it("names the person in the directory drawer instead of he or she", () => {
 
 it("tints a client the same in a team's directory as everywhere else in the firm", () => {
   const fern = { id: "c2", name: "Fern Books" };
-  const html = render(DirectoryScreen, {
-    sample: false,
+  const person = { id: "m1", name: "Alice Uwase", email: "alice@example.com", role: "staff", roleName: "Staff", weeksTo: null, teams: [], teamIds: [], editable: true, approver: null, approverId: null, clients: [fern] };
+  const html = render(PersonDetails, {
+    person, onClose() {},
     data: {
-      orgName: "Kivu Advisory", canManage: true, teams: [], approvers: [], clients: [fern],
+      orgName: "Kivu Advisory", canManage: true, givesRoles: true, teams: [], approvers: [], clients: [fern],
       firmClients: [{ id: "c1", code: "ASH", billable: true }, { id: "c2", code: "FERN", billable: true }],
-      people: [{ id: "m1", name: "Alice Uwase", email: "alice@example.com", role: "Employee", teams: [], teamIds: [], editable: true, approver: null, approverId: null, clients: [fern] }],
+      people: [person],
     },
   });
   expect(html).toContain("var(--ent-tint-2)");

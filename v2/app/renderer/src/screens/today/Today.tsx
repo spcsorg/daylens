@@ -52,7 +52,7 @@ const order = { day: 0, week: 1, month: 2 }
 /** Whether new activity can still change the day, week or month a date is in. */
 export const changing = (scope: Scope, date: string) => period[scope](date) >= period[scope](dateKey(new Date(Date.now() - SETTLES_MS)))
 
-export function Today({ nav, setNav, shell, rec, onAsk, onMark }: { nav: TodayNav; setNav: (n: TodayNav) => void; shell: ShellState | null; rec: RecordingView | null; onAsk: (question: string) => void; onMark: (name: string) => void }) {
+export function Today({ nav, setNav, shell, rec, onAsk, onMark }: { nav: TodayNav; setNav: (n: TodayNav) => void; shell: ShellState | null; rec: RecordingView | null; onAsk?: (question: string) => void; onMark: (name: string) => void }) {
   const { date, scope } = nav
   const toast = useToast()
   const [selected, select] = useState<string | null>(null)

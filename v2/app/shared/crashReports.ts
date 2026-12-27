@@ -3,7 +3,7 @@ const failures = [
   'MainException', 'RendererException', 'RendererExit', 'PreloadFailed', 'GpuExit', 'ReaderExit',
   'CaptureExit', 'HelperStopped', 'UtilityExit', 'BrowserException', 'BrowserRejection',
   'NextRender', 'NextRoute', 'NextAction', 'NextProxy', 'DirectoryWrite', 'ClientsWrite',
-  'TimesheetReview', 'WeekWrite', 'AttendanceWrite', 'SettingsWrite', 'ExportFailed', 'SyncFailed',
+  'TimesheetReview', 'WeekWrite', 'AttendanceWrite', 'SettingsWrite', 'SetupWrite', 'ExportFailed', 'SyncFailed',
   'UpdateFailed', 'AiFailed',
 ] as const
 export type Failure = typeof failures[number]

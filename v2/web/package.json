@@ -26,6 +26,7 @@
     "db:rebuild-totals": "tsx scripts/rebuild-totals.ts",
     "db:delete-org": "tsx scripts/delete-org.ts",
     "db:chat-cap": "tsx --conditions=react-server scripts/chat-cap.ts",
+    "db:finish-setup": "tsx scripts/finish-setup.ts",
     "db:rotate-odoo-key": "tsx scripts/rotate-odoo-key.ts"
   },
   "dependencies": {
@@ -38,6 +39,7 @@
     "pg": "8.23.1",
     "react": "19.2.4",
     "react-dom": "19.2.4",
+    "read-excel-file": "9.3.20",
     "write-excel-file": "4.1.1"
   },
   "devDependencies": {
@@ -49,7 +51,6 @@
     "drizzle-kit": "0.31.11",
     "eslint": "9.39.5",
     "eslint-config-next": "16.4.6",
-    "read-excel-file": "9.3.20",
     "tsx": "4.23.15",
     "typescript": "5.9.3",
     "vitest": "4.1.12"

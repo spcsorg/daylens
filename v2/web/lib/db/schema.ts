@@ -1,4 +1,5 @@
 import { sql } from "drizzle-orm";
+import type { SetupStep } from "../domain/model";
 import { boolean, check, date, foreignKey, index, uniqueIndex, integer, jsonb, pgEnum, pgTable, primaryKey, real, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
 import type { FirmAi } from "../domain/model";
 
@@ -24,6 +25,8 @@ export const orgs = pgTable("orgs", {
   entraTenantId: text().unique(),
   policy: jsonb().$type<{ timeZone: string; coreStart: number; coreEnd: number; workingDays: number[]; leaveTypes: string[]; deadlineDay: number; deadlineTime: number; ai?: FirmAi }>().notNull(),
   retention: jsonb().$type<{ activityMonths: number; timesheetYears: number }>().notNull(),
+  /** The setup steps the firm's owner has finished. */
+  setup: jsonb().$type<{ done: SetupStep[]; firstDay?: string }>().notNull().default({ done: [] }),
 });
 
 export const members = pgTable(
