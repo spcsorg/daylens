@@ -1,0 +1,56 @@
+/* The welcome's last page: what the firm sees and never sees, in two short lists. */
+.wl-firm {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  margin-block: 8px;
+}
+
+.wl-firm h2 {
+  margin: 0 0 6px;
+  font: var(--ent-body-strong);
+  color: var(--ink);
+}
+
+.wl-firm ul {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.wl-firm li {
+  display: flex;
+  gap: 8px;
+  font: var(--ent-body);
+  color: var(--secondary);
+}
+
+.wl-firm svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--muted);
+}
+
+/* A short window has no room for one list under the other, so they sit side by side and the sky narrows. */
+@media (max-height: 680px) {
+  .wl-left:has(.wl-firm) {
+    width: min(560px, 62vw);
+  }
+
+  .wl-content:has(.wl-firm) {
+    width: calc(100% - 16px);
+    gap: 16px;
+  }
+
+  .wl-firm {
+    flex-direction: row;
+    gap: 20px;
+  }
+
+  .wl-firm section {
+    flex: 1;
+  }
+}

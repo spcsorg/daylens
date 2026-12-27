@@ -1,10 +1,14 @@
 // Updates from the releases of spcsorg/daylens. Downloads run in the background and install when Daylens quits, or at
 // once from the menu bar. On macOS only a Developer ID–signed build updates itself: Squirrel.Mac installs a download only
 // when it carries the running app's signature, which an ad-hoc build can never match. On Windows the installer updates,
-// checked against the release's SHA-512; the Store updates its own package.
+// checked against the release's SHA-512; the Store updates its own package. Daylens Enterprise asks the firm's dashboard
+// instead, which answers only its own people.
 import { execFile } from 'node:child_process'
 import path from 'node:path'
 import { app, autoUpdater as nativeUpdater, BrowserWindow, dialog } from 'electron'
+import type { UpdateInfo } from 'electron-updater'
+import type { ProviderRuntimeOptions } from 'electron-updater/out/providers/Provider.js'
+import type { WorkRelease } from '../shared/workRelease.ts'
 import { STORE } from './paths.ts'
 
 const FIRST_CHECK_MS = 10_000
@@ -17,6 +21,24 @@ export function developerIdSigned(): Promise<boolean> {
       resolve(!err && /^Authority=Developer ID Application: /m.test(details) && /^TeamIdentifier=[A-Z0-9]{10}$/m.test(details))
     })
   })
+}
+
+export type WorkUpdate = WorkRelease & { url: string }
+
+/** Tells the updater what the dashboard answered. No answer newer than this version means no update. */
+export function workFeed(Provider: typeof import('electron-updater').Provider, latest: () => Promise<WorkUpdate | null>) {
+  return class extends Provider<UpdateInfo> {
+    constructor(_options: unknown, _updater: unknown, runtime: ProviderRuntimeOptions) {
+      super(runtime)
+    }
+    async getLatestVersion(): Promise<UpdateInfo> {
+      const { version, url, sha512, size } = await latest() ?? { version: app.getVersion(), url: '', sha512: '', size: 0 }
+      return { version, files: [{ url, sha512, size }], path: url, sha512, releaseDate: '' }
+    }
+    resolveFiles(info: UpdateInfo) {
+      return info.files.map((file) => ({ url: new URL(file.url), info: file }))
+    }
+  }
 }
 
 // electron-updater loads a lot of code; it stays out of launch.
@@ -66,12 +88,17 @@ export function watchDownloads(downloads: NodeJS.EventEmitter, native: NodeJS.Ev
   })
 }
 
-export function startUpdates(o: { log: (line: string) => void; onReady: (version: string) => void; onFailed: (at: typeof stage) => void }): void {
+export function startUpdates(o: { log: (line: string) => void; onReady: (version: string) => void; onFailed: (at: typeof stage) => void; latest?: () => Promise<WorkUpdate | null> }): void {
   if (!app.isPackaged || STORE || (process.platform !== 'darwin' && process.platform !== 'win32')) return
   setTimeout(async () => {
     if (process.platform === 'darwin' && !(await developerIdSigned())) return o.log('updates off: this build is not Developer ID signed')
     const u = await updater()
     u.logger = null
+    if (o.latest) {
+      // Installers here have no block map to download only the difference from.
+      u.disableDifferentialDownload = true
+      u.setFeedURL({ provider: 'custom', updateProvider: workFeed((await import('electron-updater')).default.Provider, o.latest) })
+    }
     u.on('update-available', () => { stage = 'download' })
     u.on('error', (err: Error) => {
       o.log(`update failed ${err.message}`)
