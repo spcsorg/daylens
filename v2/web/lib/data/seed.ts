@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { CLIENTS, graceDateFor, MEMBERS, ORG, PROJECTS, rng, seedDay, TEAMS } from "../domain/firm";
-import type { Leave, Org, Tables, Timesheet, TimesheetLine } from "../domain/model";
+import { SETUP_STEPS, type Leave, type Org, type Tables, type Timesheet, type TimesheetLine } from "../domain/model";
 import { rollupsFor } from "../domain/rollup";
 import { addDays, dayStart, datesBetween, localDate, mondayOf } from "../domain/time";
 
@@ -28,6 +28,7 @@ export function seedTables(now: number, weeks = 4): Tables {
       deadlineTime: 18 * 60,
     },
     retention: { activityMonths: 13, timesheetYears: 7 },
+    setup: { done: [...SETUP_STEPS] },
   };
   const t: Tables = {
     orgs: [org],

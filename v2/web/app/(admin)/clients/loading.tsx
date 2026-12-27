@@ -3,12 +3,10 @@ import { Header } from "../../ui/parts";
 export default function Loading() {
   return (
     <>
-      <Header title="Clients and projects" sub="Loading…" />
+      <Header title="Clients" sub="Loading…" />
       <div className="scroll">
-        <div className="split">
-          <div className="skel" style={{ height: 520 }} />
-          <div className="skel" style={{ height: 520 }} />
-        </div>
+        <div className="skel" style={{ width: 320, maxWidth: "100%", height: 32, marginBottom: 24 }} />
+        <div className="skel" style={{ height: 520 }} />
       </div>
     </>
   );

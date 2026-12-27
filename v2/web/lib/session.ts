@@ -55,6 +55,13 @@ export async function openPage(href: string) {
   return me;
 }
 
+/** The signed-in owner's session. Setting the firm up is theirs alone. */
+export async function openSetup() {
+  const me = await loadMe();
+  if (me.member.role !== "owner") redirect(pages(me)[0]!);
+  return requireSession();
+}
+
 export async function today(timeZone?: string): Promise<string> {
   return localDate(Date.now(), timeZone ?? (await loadMe()).org.timeZone);
 }

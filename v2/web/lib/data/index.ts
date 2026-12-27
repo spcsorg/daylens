@@ -10,12 +10,14 @@ import { ACTIVE_WINDOW_MS, attendance, catalog, directory, me, overview, people,
 export { approveTimesheets, getReviewer, rejectTimesheet, reopenTimesheet } from "./review";
 export { recordLeave, removeLeave, updateLeave } from "./leave";
 export { getFirmAi, setAccess, setFirmAi, setMemberActive, updateMember, updatePolicy } from "./settings";
+export { getStarted } from "./started";
+export { addClients, addPerson, addProject, finishStep, getSetup, saveFirm, setClientBillable, setFirstDay, setPersonRole, setPersonTeam, setWhoSees } from "./setup";
 export { getTotals } from "./totals-only";
 export { getMyTeam, pickPerson, startTeam } from "./my-team";
 export { getLeaveSync, setLeaveSync, syncLeaveNow } from "./odoo-leave";
 export { getOdoo, saveOdoo, sendToOdoo, type OdooResult } from "./odoo";
 export { getAudit, logExport } from "./audit";
-export { assign, createClient, createProject, setClientArchived, setProjectArchived, unassign, updateAssignment, updateClient, updateProject, ValidationError } from "./catalog";
+export { assign, createClient, createProject, putOnClient, setClientArchived, setProjectArchived, takeOffClient, unassign, updateAssignment, updateClient, updateProject, ValidationError } from "./catalog";
 
 /**
  * The one way screens read and write org data. Each call loads only the admin's org and scope, as daylens_app,

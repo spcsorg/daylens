@@ -1,11 +1,14 @@
 import Link from "next/link";
-import { getOverview } from "@/lib/data";
+import { redirect } from "next/navigation";
+import { getOverview, getStarted } from "@/lib/data";
 import { coreHours, hoursText, hrs, workingDays } from "@/lib/format";
 import { period } from "@/lib/period";
 import { openPage, requireSession, today } from "@/lib/session";
 import { AutoRefresh } from "../../ui/AutoRefresh";
 import { Filters } from "../../ui/Filters";
 import { AskButton, Empty, Header, Segmented, Stat, Steps } from "../../ui/parts";
+import { startLink } from "@/lib/web-config";
+import { FirstDays, NotStarted, SetupLeft } from "./FirstDays";
 import { ActiveNow, ByClient, leadSentence } from "./Overview";
 
 type Params = Record<string, string | undefined>;
@@ -18,6 +21,18 @@ function href(params: Params, changes: Params) {
 export default async function OverviewPage({ searchParams }: { searchParams: Promise<Params> }) {
   const params = await searchParams;
   const [session, me, now] = [await requireSession(), await openPage("/overview"), await today()];
+  if (me.settingUp) redirect("/setup");
+  const start = await getStarted(session);
+  if (!start.hours && start.total > 0) return (
+    <>
+      <Header title={me.member.scope ? "Team" : "Firm"} sub="" />
+      <div className="scroll overview">
+        <AutoRefresh seconds={30} />
+        <FirstDays start={start} link={startLink()} firm={!me.member.scope} />
+      </div>
+    </>
+  );
+  const missing = start.left.reduce((n, g) => n + g.people.length, 0);
   const p = period(params.period, params.date, now);
   const billable = params.billable === "billable" ? true : params.billable === "non-billable" ? false : undefined;
   const team = me.teams.find((t) => t.id === params.team);
@@ -43,6 +58,7 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
       </Header>
       <div className="scroll overview">
         <AutoRefresh seconds={30} />
+        <SetupLeft steps={start.steps} />
         {(o.totalSeconds > 0 || waiting !== 0) && (
           <div className="lead">
             {o.totalSeconds > 0 && <p>{leadSentence(o, p.current)}</p>}
@@ -84,6 +100,12 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
               <ActiveNow o={o} />
             </div>
           </>
+        )}
+        {missing > 0 && (
+          <details className="first-left">
+            <summary>{missing === 1 ? "1 person hasn’t started" : `${missing} people haven’t started`} <span>See who</span></summary>
+            <NotStarted left={start.left} link={startLink()} />
+          </details>
         )}
       </div>
     </>
