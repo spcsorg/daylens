@@ -1,7 +1,7 @@
 import type { Member, Org, Tables } from "../domain/model";
 
-/** The member a signed-in session belongs to. */
-export type Session = { memberId: string };
+/** The member a signed-in session belongs to, and the visit it is when that's Daylens support in someone's firm. */
+export type Session = { memberId: string; visit?: { canChange: boolean; endsAt: number } };
 
 export class AccessError extends Error {}
 
@@ -28,7 +28,7 @@ function reach(t: Tables, grants: { teamId: string | null }[]) {
 /** The signed-in owner or admin, whatever they see. Anything that shows a person needs requireAdmin instead. */
 export function dashboardAccess(t: Tables, session: Session | null): Access {
   if (!session) throw new AccessError("Not signed in");
-  const member = t.members.find((m) => m.id === session.memberId);
+  const member = [...t.members, ...(t.support ?? [])].find((m) => m.id === session.memberId);
   if (!member || member.status !== "active") throw new AccessError("You’re not a member of this organisation");
   if (member.role !== "owner" && member.role !== "admin") throw new AccessError("Only admins can open the dashboard");
   const org = t.orgs.find((o) => o.id === member.orgId);

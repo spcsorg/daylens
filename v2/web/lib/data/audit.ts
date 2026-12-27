@@ -22,6 +22,9 @@ export const AUDIT_ACTIONS: Record<string, string> = {
   "org.pruned": "Old data deleted",
   "org.totals_rebuilt": "Daily totals rebuilt",
   "org.leave_synced": "Leave brought in from Odoo",
+  "support.opened": "Opened the firm",
+  "support.changes_on": "Turned on making changes",
+  "support.left": "Left the firm",
   "member.added": "Person added",
   "member.role_changed": "Role changed",
   "member.access_changed": "Access changed",
@@ -106,7 +109,7 @@ export function auditView(t: Tables, session: Session | null, args: AuditArgs, r
     ?? t.teams.find((x) => x.id === id)?.name
     ?? t.clients.find((x) => x.id === id)?.name
     ?? projectName(t, id);
-  const person = (id: string | null | undefined) => (!id ? "Daylens" : (t.members.find((m) => m.id === id && (inScope(m.id) || away.has(m.id) || m.id === access.member.id))?.name ?? "Someone outside your teams"));
+  const person = (id: string | null | undefined) => (!id ? "Daylens" : t.support?.some((m) => m.id === id) ? "Daylens support" : (t.members.find((m) => m.id === id && (inScope(m.id) || away.has(m.id) || m.id === access.member.id))?.name ?? "Someone outside your teams"));
 
   const target = (r: AuditRecord) => {
     const [head, tail] = r.target.split("/");

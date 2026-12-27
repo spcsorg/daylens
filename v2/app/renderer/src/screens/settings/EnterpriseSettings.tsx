@@ -271,6 +271,7 @@ function Account({ work }: { work: ShellState['workAccount'] }) {
         {member && <Button kind="quiet" loading={busy} onClick={() => void signOut()}>Sign out</Button>}
       </Line>
       <Line label="Your activity" detail={work ? COPY.activitySynced : COPY.activityLocal} />
+      {work && <Line label="Daylens support" detail={COPY.support} />}
       {work?.sync && <Line label="Sync" detail={syncText(work.sync)} />}
       <div className="ent-sent">
         <SentToAi />

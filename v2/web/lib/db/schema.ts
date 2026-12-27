@@ -44,9 +44,12 @@ export const members = pgTable(
     canExport: boolean().notNull().default(false),
     canAdd: boolean().notNull().default(false),
     status: memberStatus().notNull(),
+    /** Daylens support in this firm. Has no sign-in of its own and no access outside an open visit. */
+    support: boolean().notNull().default(false),
   },
   (t) => [
     unique().on(t.orgId, t.id),
+    uniqueIndex("members_one_support").on(t.orgId).where(sql`${t.support}`),
     uniqueIndex().on(t.orgId, t.entraObjectId),
     uniqueIndex("members_org_email").on(t.orgId, sql`lower(btrim(${t.email}))`),
     foreignKey({ columns: [t.orgId, t.approverId], foreignColumns: [t.orgId, t.id] }),
@@ -60,6 +63,29 @@ export const sessions = pgTable("sessions", {
   memberId: memberId(),
   expires: at().notNull(),
 });
+
+/** Who may open the page over every firm. Added by db:add-operator, never from a page. */
+export const operators = pgTable("operators", { id: id(), clerkSubject: text().notNull().unique(), email: text().notNull() });
+
+/** Each time an operator opened a firm: why, from which sign-in, and until when. */
+export const visits = pgTable(
+  "visits",
+  {
+    id: id(),
+    orgId: orgId(),
+    operatorId: uuid().notNull().references(() => operators.id, { onDelete: "cascade" }),
+    sessionId: text().notNull(),
+    reason: text().notNull(),
+    canChange: boolean().notNull().default(false),
+    startedAt: at().notNull(),
+    endsAt: at().notNull(),
+    endedAt: at(),
+  },
+  (t) => [
+    uniqueIndex("visits_one_open_per_firm").on(t.orgId).where(sql`${t.endedAt} is null`),
+    uniqueIndex("visits_one_open_per_operator").on(t.operatorId).where(sql`${t.endedAt} is null`),
+  ],
+);
 
 /** A department, or a team its lead made inside one. A lead's people are in both, so the department still covers them. */
 export const teams = pgTable(
