@@ -965,6 +965,21 @@ export class Storage {
     return state
   }
 
+  /**
+   * Refuses everything between the last recording and `from`, whichever reader brings it later: browser history and
+   * agent logs reach back to before a person agreed to be recorded, or to while someone else was signed in.
+   */
+  recordFrom(from: number): void {
+    const since = this.store.previousCoverage()?.endWallMs ?? 0
+    if (since >= from) return
+    this.privacyWrite(true, () => this.bus.commit(
+      'pause',
+      { since_wall_ms: since, until_wall_ms: from },
+      () => void this.db.prepare('INSERT INTO pauses (since_wall_ms, until_wall_ms, ended_wall_ms) VALUES (?, ?, ?)').run(since, from, from),
+      () => this.installPauses(),
+    ))
+  }
+
   resume(): void {
     const p = this.paused()
     if (p) this.endPause(p, 'resumed')
