@@ -31,7 +31,7 @@ export function WeekEditor({ week, current, summary }: { week: MyWeek; current: 
     if (!draft && !busy) return;
     const warn = (event: BeforeUnloadEvent) => event.preventDefault();
     const leave = (event: MouseEvent) => {
-      if (!(event.target as Element).closest("a") || (!busy && window.confirm("Discard your unsaved changes?"))) return;
+      if (!(event.target as Element).closest("a, [data-leaves]") || (!busy && window.confirm("Discard your unsaved changes?"))) return;
       event.preventDefault();
       event.stopPropagation();
     };
