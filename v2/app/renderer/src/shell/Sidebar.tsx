@@ -1,6 +1,7 @@
 import { useChatBadge } from '../screens/chat/badge.ts'
 import { useAnswerReady } from '../screens/chat/store.ts'
 import { upTo9 } from '../screens/chat/words.ts'
+import type { ReactNode } from 'react'
 import { Icon, type IconName } from '../ui/Icon.tsx'
 import { PausedNotice } from '../ui/status.tsx'
 
@@ -20,7 +21,8 @@ function Item({ icon, label, current, badge = 0, ready = false, onClick }: { ico
   )
 }
 
-export function Sidebar({ screen, onScreen, paused, collapsed }: { screen: Screen; onScreen: (s: Screen) => void; paused: boolean; collapsed: boolean }) {
+/** `account`: the signed-in person's button, whose menu holds Settings. */
+export function Sidebar({ screen, onScreen, paused, collapsed, account }: { screen: Screen; onScreen: (s: Screen) => void; paused: boolean; collapsed: boolean; account?: ReactNode }) {
   // Open, Chat says it on its own Agents icon.
   const waiting = useChatBadge()
   const ready = useAnswerReady() && screen !== 'chat'
@@ -36,7 +38,7 @@ export function Sidebar({ screen, onScreen, paused, collapsed }: { screen: Scree
           <PausedNotice />
         </div>
       )}
-      {place('settings', 'settings', 'Settings')}
+      {account || place('settings', 'settings', 'Settings')}
     </nav>
   )
 }

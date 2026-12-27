@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useLayoutEffect, useState } from 'react'
 import { act } from '../../lib/api.ts'
 import { Button } from '../../ui/controls.tsx'
 import { WELCOME_STEPS as STEPS } from './copy.ts'
@@ -7,6 +7,7 @@ import { Preview } from './Preview.tsx'
 import { SignIn } from './SignIn.tsx'
 import { Sky } from './Sky.tsx'
 import logo from './welcome/logo.svg'
+import '../../styles/enterprise.css'
 import './welcome.css'
 
 export interface WelcomeAuth {
@@ -17,6 +18,11 @@ export interface WelcomeAuth {
 
 /** Sign-in, three steps, then what the firm sees and Start Daylens. `reread` shows only that last page, to someone already recording. */
 export function Welcome({ onStart, starting, auth, firm, reread }: { onStart: () => void; starting: boolean; auth?: WelcomeAuth; firm?: string; reread?: boolean }) {
+  // Setup keeps the dashboard's look, which goes when the app itself opens.
+  useLayoutEffect(() => {
+    document.documentElement.dataset.edition = 'enterprise'
+    return () => void delete document.documentElement.dataset.edition
+  }, [])
   const [verified, setVerified] = useState(false)
   const [step, setStep] = useState(reread ? STEPS.length : 0)
   const s = STEPS[step]
