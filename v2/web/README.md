@@ -106,6 +106,17 @@ Run it from a checkout of `v2/web` after `npm ci`, once the new dashboard is liv
 
 The script refuses a secret that isn't 32 random bytes in standard base64, and refuses two that are the same. If any firm's key opens with neither secret, it names those firms, exits with an error and changes nothing, in a dry run or with `--apply`. Each firm is named with its id, since two firms can share a name. Most often `ODOO_KEY_SECRET_OLD` isn't the secret the dashboard uses now, so check it. If it is, the dashboard can't read that firm's key today either: have the firm's owner paste the API key again in Settings › Odoo, which seals it with the current secret, then start again from step 2. A key still stored in plain text fails the same way; run `db:migrate` with the current secret first. With `--apply` it waits up to 10 seconds for a save in progress, then stops without changing anything; run it again. After any other error, run the dry run to confirm nothing changed. Keys that already open with the new secret are reported and left as they are, so running it again is safe. It never prints a secret or a key.
 
+## Skip setup for a firm
+
+An owner's first sign-in opens setup, whatever the firm has already recorded. For a firm that needs none:
+
+```sh
+npm run db:finish-setup -- --name "Larchmont Partners"            # dry run: lists the steps left
+npm run db:finish-setup -- --name "Larchmont Partners" --apply    # marks it as set up
+```
+
+The name must match exactly. It changes nothing else, and adds a line to the firm's audit log.
+
 ## Delete a firm
 
 When a firm asks for its data to be deleted:

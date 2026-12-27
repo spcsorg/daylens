@@ -8,7 +8,7 @@ import { AutoRefresh } from "../../ui/AutoRefresh";
 import { Filters } from "../../ui/Filters";
 import { AskButton, Empty, Header, Segmented, Stat, Steps } from "../../ui/parts";
 import { startLink } from "@/lib/web-config";
-import { FirstDays, NotStarted } from "./FirstDays";
+import { FirstDays, NotStarted, SetupLeft } from "./FirstDays";
 import { ActiveNow, ByClient, leadSentence } from "./Overview";
 
 type Params = Record<string, string | undefined>;
@@ -58,6 +58,7 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
       </Header>
       <div className="scroll overview">
         <AutoRefresh seconds={30} />
+        <SetupLeft steps={start.steps} />
         {(o.totalSeconds > 0 || waiting > 0) && (
           <div className="lead">
             {o.totalSeconds > 0 && <p>{leadSentence(o, p.current)}</p>}

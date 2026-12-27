@@ -264,6 +264,7 @@ a.stat:hover { background: var(--ent-hover); }
 .first-days :is(b, small) { display: block; }
 .first-days b { font: var(--ent-body-strong); }
 .first-days small { font: var(--ent-body); color: var(--ent-muted); }
+.setup-left-over { display: flex; align-items: center; justify-content: space-between; gap: var(--space-12); max-width: 760px; margin-bottom: var(--space-24); padding: var(--space-8) var(--space-8) var(--space-8) var(--space-16); border-radius: var(--radius-lg); background: var(--ent-block); font: var(--ent-body-strong); color: var(--ent-ink); }
 .first-steps { max-width: 640px; border: 0; }
 .first-steps li[data-done="true"] { font: var(--ent-body); color: var(--ent-muted); }
 .first-tick { width: 20px; height: 20px; border-radius: 50%; border: 1.5px solid var(--ent-border); display: inline-flex; align-items: center; justify-content: center; flex: none; }

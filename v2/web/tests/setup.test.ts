@@ -6,6 +6,7 @@ import { ClientsStep } from "@/app/setup/clients/ClientsStep";
 import SetupPage from "@/app/setup/page";
 import { defaultApprover, PeopleStep } from "@/app/setup/people/PeopleStep";
 import { addProject, createClient, finishStep, getMe, getSetup, setAccess, setClientBillable, setPersonRole, setPersonTeam, ValidationError } from "@/lib/data";
+import { markSetUp } from "@/lib/data/setup";
 import { AccessError } from "@/lib/data/access";
 import { appDb } from "@/lib/db/client";
 import { seededDatabase } from "./db";
@@ -25,7 +26,7 @@ const team = (name: string) => env.tables.teams.find((t) => t.name === name)!.id
 const [owner, approver, staff] = ["Paul Mwangi", "Patrick Mugisha", "Hana Tesfaye"];
 const read = () => getSetup(as(owner), env.db);
 const person = async (name: string) => (await read()).people.find((p) => p.name === name)!;
-const text = <P,>(component: FunctionComponent<P>, props: P) => renderToStaticMarkup(createElement(component as FunctionComponent<object>, props as object)).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+const text = <P,>(component: FunctionComponent<P>, props: P) => renderToStaticMarkup(createElement(component as FunctionComponent<object>, props as object)).replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/\s+/g, " ");
 const newClient = { billable: true, aliases: [], domains: [], emailDomains: [] };
 
 beforeAll(async () => {
@@ -116,4 +117,17 @@ it("says whose hands someone's weeks go to when no approver is named", async () 
   expect(defaultApprover({ id: "p", teamId: "audit" }, [...people, director], you)).toBe("Clara Nshuti");
   expect(defaultApprover({ id: "d", teamId: "audit" }, [...people, director], you)).toBe(owner);
   expect(people.find((p) => p.name === approver)!.role).toBe("approver");
+});
+
+it("marks one named firm as set up, and leaves a firm with hours to its owner until then", async () => {
+  await env.pool.query("update orgs set setup = default");
+  const { name } = env.tables.orgs[0]!;
+  expect((await env.pool.query("select 1 from blocks limit 1")).rowCount).toBe(1);
+  expect((await getMe(as(owner), env.db)).settingUp).toBe(true);
+  await expect(markSetUp(env.db, "Someone Else", { apply: true })).rejects.toThrow(ValidationError);
+  expect((await markSetUp(env.db, name)).length).toBeGreaterThan(0);
+  expect((await getMe(as(owner), env.db)).settingUp).toBe(true);
+  await markSetUp(env.db, name, { apply: true });
+  expect((await getMe(as(owner), env.db)).settingUp).toBe(false);
+  expect(await markSetUp(env.db, name)).toEqual([]);
 });

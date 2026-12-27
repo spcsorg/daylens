@@ -1,7 +1,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
-import { FirstDays, nudge } from "@/app/(admin)/overview/FirstDays";
+import { FirstDays, nudge, SetupLeft } from "@/app/(admin)/overview/FirstDays";
 import { daysOf, PaperCalendar } from "@/app/setup/share/PaperCalendar";
 import { invitation } from "@/app/setup/share/ShareStep";
 import { finishStep, getSetup, getStarted, setAccess, setFirstDay, ValidationError } from "@/lib/data";
@@ -43,6 +43,16 @@ it("counts who has started and puts the rest under whoever leads their team", as
   const theirs = await getStarted(as(director), env.db);
   expect(theirs.left).toMatchObject([{ you: true, team: "Audit", people: [nameOf(auditor)] }]);
   expect(theirs.steps).toEqual([]);
+});
+
+it("keeps the way back to setup above the page when staff started first", async () => {
+  await env.pool.query("update orgs set setup = '{\\"done\\":[\\"welcome\\",\\"clients\\"]}'");
+  const start = await getStarted(as(owner), env.db);
+  expect(start).toMatchObject({ hours: true, steps: ["people", "share"] });
+  const html = renderToStaticMarkup(createElement(SetupLeft, start));
+  expect(html).toContain("Two things left to set up.");
+  expect(html).toContain('href="/setup"');
+  expect(renderToStaticMarkup(createElement(SetupLeft, { steps: [] }))).toBe("");
 });
 
 it("shows what's left to set up until it's done, then that nobody has started", async () => {

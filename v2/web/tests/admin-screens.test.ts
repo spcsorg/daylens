@@ -191,7 +191,7 @@ describe("Clients and projects", () => {
   const buttons = (html: string, name: string) => [...html.matchAll(/<button[^>]*>(.*?)<\/button>/g)].filter((m) => text(m[1]!).trim() === name).length;
 
   it("offers each action once: New client in the middle until there are clients, New project until there are projects", () => {
-    const list = (clients: unknown[]) => render(ClientsScreen, { data: { clients, assignable: { teams: [], members: [] } } });
+    const list = (clients: unknown[]) => render(ClientsScreen, { data: { canEdit: true, showsHours: true, clients, assignable: { teams: [], members: [] } } });
     const client = { id: "c1", name: "Lakeside Breweries", code: "LKB", billable: true, aliases: [], domains: [], emailDomains: [], archived: false, seconds: 0, projects: [] };
     const project = { id: "p1", clientId: "c1", name: "Year-end audit", code: "LKB-24", billable: true, keywords: [], archived: false, seconds: 0, people: 0, assignments: [] };
     const middle = (html: string) => html.split('class="empty"')[1] ?? "";

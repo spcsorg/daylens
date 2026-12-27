@@ -167,7 +167,7 @@ export function createClient(session: Session, input: ClientInput, db: Db = appD
     const row = checkClient(t, access, input);
     const [{ id }] = await codeConflict("client", row.code, () => tx.insert(s.clients).values({ ...row, orgId: access.org.id }).returning({ id: s.clients.id })) as [{ id: string }];
     await setClientTeams(tx, access, id, input.teamIds ?? []);
-    await audit(tx, access, "client.created", `client:${id}`);
+    await audit(tx, access, "client.created", `client:${id}`, row.private ? "private on" : undefined);
     return id;
   });
 }
@@ -179,7 +179,7 @@ export function updateClient(session: Session, id: string, changes: Partial<Clie
     const set = given(row, changes);
     if (Object.keys(set).length) await codeConflict("client", row.code, () => tx.update(s.clients).set(set).where(and(eq(s.clients.id, id), eq(s.clients.orgId, access.org.id))));
     if (changes.teamIds) await setClientTeams(tx, access, id, changes.teamIds);
-    await audit(tx, access, "client.updated", `client:${id}`);
+    await audit(tx, access, "client.updated", `client:${id}`, row.private !== !!client.private ? `private ${row.private ? "on" : "off"}` : undefined);
   });
 }
 

@@ -38,6 +38,12 @@ export function NotStarted({ left, link }: { left: Group[]; link: string }) {
   );
 }
 
+/** For an owner whose staff started before setup was finished: the way back to it, above the usual page. */
+export function SetupLeft({ steps }: { steps: Started["steps"] }) {
+  if (!steps.length) return null;
+  return <div className="setup-left-over"><span>{COUNT[steps.length]} left to set up.</span><Link className="btn small secondary" href="/setup">Carry on</Link></div>;
+}
+
 /** The Firm page until the first hours arrive: what's left to set up, then who has started. */
 export function FirstDays({ start, link, firm }: { start: Started; link: string; firm: boolean }) {
   const { steps, begun, total, left } = start;
