@@ -23,7 +23,7 @@ it("looks", async () => {
         me: async () => pick(await getMe(s, db), ["member", "org", "teams", "clients", "projects", "waitingTimesheets"]),
         people: () => getPeople(s, week, now, db),
         person: async () => {
-          const [first] = await getPeople(s, week, now, db);
+          const [first] = (await getPeople(s, week, now, db)).sort((a, b) => (a.name < b.name ? -1 : 1));
           return first ? getPerson(s, { ...week, memberId: first.memberId }, now, db) : "nobody";
         },
         overview: () => getOverview(s, week, now, db),
