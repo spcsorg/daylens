@@ -111,6 +111,8 @@ test('someone fills in their week, keeps it while they look elsewhere, and sends
   try {
     for (const name of PLACES.slice(1)) await expect(place(d, name)).toHaveCount(0)
     await place(d, 'My timesheet').click()
+    // Six minutes round to no quarter hour. A project they no longer have isn't theirs to enter.
+    await expect(main(d).getByRole('region', { name: 'Monday 3 March' }).getByText(/^Not entered:/)).toHaveText(/^Not entered: 6m for Larkspur Foods · [^,]+$/)
     const tuesday = main(d).getByRole('region', { name: 'Tuesday 4 March' })
     await tuesday.getByRole('spinbutton').fill('6.5')
     const wednesday = main(d).getByRole('region', { name: 'Wednesday 5 March' })

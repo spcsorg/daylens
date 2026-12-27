@@ -26,13 +26,16 @@ const length = (blocks: readonly DayBlock[]) => blocks.reduce((n, b) => n + b.en
 export class ReaderSync {
   private readonly reader: Reader
   private readonly queue: SyncQueue
+  private readonly onClients: () => void
   private full = true
   private dirty = new Set<string>()
   private today = ''
 
-  constructor(reader: Reader, queue: SyncQueue) {
+  /** `onClients`: the firm's clients changed, and with them what it gets. */
+  constructor(reader: Reader, queue: SyncQueue, onClients = () => {}) {
     this.reader = reader
     this.queue = queue
+    this.onClients = onClients
   }
 
   changed(change?: Change): void {
@@ -156,6 +159,7 @@ export class ReaderSync {
     else {
       if (JSON.stringify(config) !== JSON.stringify(saved)) {
         this.queue.setConfig(config)
+        this.onClients()
         this.full = true
       }
       const today = dateOf(this.reader.now())
