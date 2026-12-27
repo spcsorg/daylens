@@ -13,6 +13,7 @@ export function pages(me: Pick<Me, "can" | "sees" | "leads">): string[] {
     "/team": me.leads,
     "/timesheets": people && me.can.approve,
     "/reports": people,
+    "/intelligence": people,
     "/clients": true,
     "/settings": people,
   }).flatMap(([href, open]) => (open ? [href] : []));
