@@ -1,0 +1,56 @@
+.welcome.painted {
+  --paper-surface: oklch(98.4% .004 110);
+  --paper-sheet: white;
+  --paper-line: rgb(21 46 43 / .11);
+  --ink: oklch(23% .029 196);
+  --secondary: oklch(46% .02 198);
+  --action: oklch(34% .055 190);
+  --on-primary: white;
+  --paper-type: -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+  display: grid;
+  grid-template-columns: minmax(0,1fr) clamp(510px,43vw,740px);
+  grid-template-rows: minmax(0,1fr);
+  height: 100dvh;
+  padding: 0;
+  background: var(--paper-surface);
+  color: var(--ink);
+  font: 15px/1.42 var(--paper-type);
+}
+:root[data-theme='dark'] .welcome.painted {
+  --paper-surface: oklch(19% .016 202);
+  --paper-sheet: oklch(24% .016 201);
+  --paper-line: #ffffff1c;
+  --ink: #f4f7f5;
+  --secondary: #b4c1bd;
+  --action: oklch(88% .064 179);
+  --on-primary: #0c312d;
+}
+.welcome.painted .daylight { grid-area:1 / 1; }
+.welcome.painted .paper-pane {
+  grid-area:1 / 2;
+  position:relative;
+  display:flex;
+  flex-direction:column;
+  min-height:0;
+  overflow-y:auto;
+  padding:48px clamp(42px,5vw,90px);
+  background:var(--paper-surface);
+}
+.painted .paper-pane > .wl-content { width:100%; max-width:458px; margin:auto; gap:20px; }
+.painted .wl-heading { gap:10px; }
+.painted .wl-heading h1 { font:400 clamp(42px,3.6vw,62px)/1.1 Georgia,"Times New Roman",serif; letter-spacing:-.053em; text-wrap:balance; overflow-wrap:anywhere; }
+.painted .wl-heading p { font:16px/1.5 var(--paper-type); text-wrap:pretty; overflow-wrap:anywhere; }
+.welcome.painted .wl-actions .btn { height:auto; min-width:52px; min-height:52px; border-radius:16px; font:570 16px/1.4 var(--paper-type); }
+.painted .wl-actions .btn.primary { background:var(--action); color:var(--on-primary); flex:1; }
+.painted .wl-actions .btn.primary:enabled:hover { background:color-mix(in oklch,var(--action) 90%,var(--on-primary)); }
+.painted .wl-actions { margin-top:8px; gap:12px; }
+@media (max-width:850px) {
+  .welcome.painted { display:block; overflow-y:auto; }
+  .welcome.painted .daylight { height:clamp(205px,31dvh,318px); }
+  .welcome.painted .paper-pane { margin-top:-20px; border-radius:22px 22px 0 0; padding:28px max(22px,env(safe-area-inset-left)) max(26px,env(safe-area-inset-bottom)); overflow:visible; }
+  .painted .paper-pane > .wl-content { gap:16px; }
+  .painted .wl-heading { gap:6px; }
+  .painted .wl-heading h1 { font-size:39px; }
+  .painted .wl-heading p { font-size:15px; }
+  .painted .wl-actions { margin-top:5px; }
+}
