@@ -11,7 +11,7 @@ const ms = (d: Date | string | null) => (typeof d === "string" ? Date.parse(d) :
 const date = (x: number | undefined) => (x === undefined ? null : new Date(x));
 
 export function emptyTables(): Tables {
-  return { orgs: [], members: [], teams: [], teamMembers: [], accessGrants: [], devices: [], clients: [], clientAssignments: [], projects: [], assignments: [], blocks: [], dailyRollups: [], timesheets: [], timesheetLines: [], leave: [], auditLog: [] };
+  return { orgs: [], members: [], teams: [], teamMembers: [], accessGrants: [], devices: [], clients: [], clientTeams: [], clientAssignments: [], projects: [], assignments: [], blocks: [], dailyRollups: [], timesheets: [], timesheetLines: [], leave: [], auditLog: [] };
 }
 
 async function insertAll<T>(rows: T[], insert: (batch: T[]) => Promise<unknown>) {
@@ -30,6 +30,7 @@ export async function replaceAll(db: Db, t: Tables, check?: (tx: Tx) => Promise<
     await insertAll(t.accessGrants, (b) => tx.insert(s.accessGrants).values(b));
     await insertAll(t.devices, (b) => tx.insert(s.devices).values(b.map((d) => ({ ...d, lastSeenAt: new Date(d.lastSeenAt) }))));
     await insertAll(t.clients, (b) => tx.insert(s.clients).values(b.map((x) => ({ ...x, archivedAt: date(x.archivedAt) }))));
+    await insertAll(t.clientTeams, (b) => tx.insert(s.clientTeams).values(b));
     await insertAll(t.clientAssignments, (b) => tx.insert(s.clientAssignments).values(b));
     await insertAll(t.projects, (b) => tx.insert(s.projects).values(b.map((x) => ({ ...x, archivedAt: date(x.archivedAt) }))));
     await insertAll(t.assignments, (b) => tx.insert(s.assignments).values(b));
@@ -70,7 +71,7 @@ export async function loadOrg(tx: Tx, adminId: string): Promise<Tables> {
   const [data] = await tx.select({
     orgs: rows(s.orgs, s.orgs.id), members: rows(s.members, s.members.orgId),
     teams: rows(s.teams, s.teams.orgId), links: rows(s.teamMembers, s.teamMembers.orgId), grants: rows(s.accessGrants, s.accessGrants.orgId),
-    clients: rows(s.clients, s.clients.orgId), projects: rows(s.projects, s.projects.orgId),
+    clients: rows(s.clients, s.clients.orgId), clientTeams: rows(s.clientTeams, s.clientTeams.orgId), projects: rows(s.projects, s.projects.orgId),
   }).from(viewer).where(eq(viewer.id, adminId));
   if (!data) return t;
   const { teams, links, clients, projects } = data;
@@ -81,6 +82,7 @@ export async function loadOrg(tx: Tx, adminId: string): Promise<Tables> {
   t.teamMembers = links;
   t.accessGrants = data.grants;
   t.clients = clients.map((c) => ({ ...c, archivedAt: ms(c.archivedAt) }));
+  t.clientTeams = data.clientTeams;
   t.projects = projects.map((p) => ({ ...p, odooId: opt(p.odooId), archivedAt: ms(p.archivedAt) }));
   return t;
 }
