@@ -1,6 +1,6 @@
 // Builds macOS apps, the Windows x64 Store package (MSIX) or installer (NSIS), Enterprise for macOS or Windows (NSIS), or
 // the Linux .deb for this machine's architecture (x64 or arm64). Build on the target OS.
-// Usage: node app/package/build.ts [--dir] [--installer] [--test] [--prepackaged]
+// Usage: node app/package/build.ts [--dir] [--installer] [--test [--volunteer]] [--prepackaged]
 //   --dir stops at the app folder, without making archives.
 //   --installer builds personal Daylens's Windows installer instead of the Store package. It never wraps a folder from
 //   --dir: electron-builder writes the update feed (app-update.yml) into the app only when it packs for an installer.
@@ -38,7 +38,7 @@ import { enterprise, pilotSettings } from './windowsEnterprise.ts'
 
 const { values } = parseArgs({ options: { dir: { type: 'boolean' }, installer: { type: 'boolean' }, test: { type: 'boolean', default: false }, volunteer: { type: 'boolean' }, prepackaged: { type: 'boolean' } } })
 const TEST = values.test!
-if (values.volunteer && !TEST) throw new Error('--volunteer needs --test and an invented world')
+if (values.volunteer && (!TEST || values.dir || process.env.VITE_DAYLENS_ENTERPRISE === '1')) throw new Error('--volunteer needs a personal --test archive and an invented world')
 const WINDOWS = process.platform === 'win32'
 const LINUX = process.platform === 'linux'
 const MAC = process.platform === 'darwin'
@@ -322,7 +322,7 @@ if (prepackaged) {
   js()
   helper()
 }
-// A test build stops at the app folder; it is never a release artifact.
+// Only the isolated volunteer rehearsal needs a downloadable test archive.
 const targets = values.volunteer ? ['zip'] : DIR ? ['dir'] : (pilot && WINDOWS) || values.installer ? ['nsis'] : WINDOWS ? ['appx'] : LINUX ? ['deb'] : ['dmg', 'zip']
 if (targets.includes('nsis')) await installerPlugins(path.join(OUT, 'nsis'))
 await build({ projectDir: V2, prepackaged, targets: (WINDOWS ? Platform.WINDOWS : LINUX ? Platform.LINUX : Platform.MAC).createTarget(targets, ARCH), config: config(sign, local, store), publish: 'never' })

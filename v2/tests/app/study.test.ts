@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
@@ -55,4 +55,39 @@ test('no receiver before Continue and a saved label, only six fields, correction
   assert.equal(openStudy(dir).status().phase, 'off')
   again.choose(true, start + 1)
   assert.throws(() => again.preview(session))
+})
+
+test('a skipped preview leaves nothing behind; stale previews cannot save a different block', t => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'study-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const study = openStudy(dir)
+  study.choose(true, start)
+  const first = study.preview(session)
+  assert.deepEqual(JSON.parse(readFileSync(path.join(dir, 'study.json'), 'utf8')).blocks, {})
+  const next = study.preview({ ...session, start_ms: start + 100_000, end_ms: start + 180_000 })
+  assert.throws(() => study.label('P1', first.block))
+  study.label('unknown', next.block)
+  assert.deepEqual(JSON.parse(readFileSync(path.join(dir, 'study-inbox.json'), 'utf8')).rows, [{ ...next, label: 'unknown' }])
+})
+
+test('failed withdrawal stays stopped across restarts and never deletes another inbox', t => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'study-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const study = openStudy(dir)
+  study.choose(true, start)
+  study.preview(session)
+  study.label('none')
+  const file = path.join(dir, 'study-inbox.json')
+  const original = readFileSync(file)
+  writeFileSync(file, JSON.stringify({ receipt: 'different', rows: [] }))
+  assert.throws(() => study.choose(false))
+  const again = openStudy(dir)
+  assert.equal(again.status().phase, 'deleting')
+  assert.throws(() => again.preview(session))
+  assert.throws(() => again.choose(true))
+  assert.equal(existsSync(file), true)
+  writeFileSync(file, original)
+  again.choose(false)
+  assert.equal(existsSync(file), false)
+  assert.equal(again.status().phase, 'off')
 })

@@ -26,7 +26,9 @@ function startupMode() {
   const folder = data && (existsSync(data) ? realpathSync(data) : path.resolve(data))
   const standIn = folder && env.DAYLENS_HELPER && path.basename(path.dirname(folder)).toLowerCase() !== 'members'
   if (volunteerEdition) {
-    if (enterpriseEdition || !testOffsetMs || !isolated || !standIn || !env.DAYLENS_SHELL_DIR) throw new Error('The volunteer preview needs an invented world')
+    const root = path.dirname(os.homedir())
+    if (enterpriseEdition || !testOffsetMs || !isolated || !standIn || path.basename(paths.helperArgs[0] ?? '') !== 'demoHelper.ts'
+      || env.DAYLENS_SHELL_DIR !== path.join(root, 'shell') || data !== path.join(root, 'data')) throw new Error('The volunteer preview needs an invented world')
     return 'personal'
   }
   // Release validation runs the real helper under makeWorld's temporary home, with all test overrides stripped.

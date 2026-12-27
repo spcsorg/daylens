@@ -16,7 +16,7 @@ export function openStudy(dir: string) {
   const file = path.join(dir, 'study.json')
   const inbox = path.join(dir, 'study-inbox.json')
   let account: Enrollment | null | undefined = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : undefined
-  let pending: StudyPreview | undefined
+  let pending: { at: number; row: StudyPreview } | undefined
 
   function save(next: Enrollment | null) {
     replace(file, next)
@@ -46,6 +46,7 @@ export function openStudy(dir: string) {
         save({ ...account, deleting: true })
         receive(account.receipt)
         if (existsSync(inbox)) unlinkSync(inbox)
+        if (existsSync(inbox + '.tmp')) unlinkSync(inbox + '.tmp')
       }
       save(null)
     },
@@ -57,16 +58,17 @@ export function openStudy(dir: string) {
       const at = session.start_ms
       const block = account.blocks[at] ?? randomUUID()
       const label = receive(account.receipt).rows.find(r => r.block === block)?.label ?? null
-      pending = { study: account.study, block, ...fields, label }
-      if (!account.blocks[at]) save({ ...account, blocks: { ...account.blocks, [at]: block } })
-      return pending
+      pending = { at, row: { study: account.study, block, ...fields, label } }
+      return pending.row
     },
-    label(value: string, block = pending?.block) {
+    label(value: string, block = pending?.row.block) {
       const label = labels.find(l => l === value)
-      if (!account || account.deleting || !pending || pending.block !== block || !label) throw new Error('study_invalid')
+      if (!account || account.deleting || !pending || pending.row.block !== block || !label) throw new Error('study_invalid')
+      const { at, row } = pending
+      if (!account.blocks[at]) save({ ...account, blocks: { ...account.blocks, [at]: row.block } })
       const data = receive(account.receipt)
       data.rows = data.rows.filter(row => row.block !== block)
-      data.rows.push({ ...pending, label })
+      data.rows.push({ ...row, label })
       replace(inbox, data)
       pending = undefined
     },
