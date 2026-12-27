@@ -118,7 +118,7 @@ final class TitleWorker: Thread {
     if faultBlockTitles { while true { Thread.sleep(forTimeInterval: 3600) } }
     let pid = pid_t(r.app.pid ?? 0)
     if pid != observedPid || observer == nil { observe(pid: pid, app: r.app) } else { observedApp = r.app }
-    guard AXIsProcessTrusted() else {
+    guard access.granted else {
       emitIfChanged(r.trigger, WindowInfo(window: nil, title: nil, titleState: .no_permission), time: r.time, force: true, generation: r.generation)
       return
     }
@@ -148,7 +148,7 @@ final class TitleWorker: Thread {
     observedApp = app
     registrationFailed = false
     refreshAttempt = 0
-    guard pid > 0, AXIsProcessTrusted() else { updateDegraded(); return }
+    guard pid > 0, access.granted else { updateDegraded(); return }
     appElement = AXUIElementCreateApplication(pid)
     var obs: AXObserver?
     guard AXObserverCreate(pid, axCallback, &obs) == .success, let obs else {
