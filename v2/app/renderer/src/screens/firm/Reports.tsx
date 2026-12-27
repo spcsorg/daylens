@@ -58,7 +58,7 @@ function Ranked({ title, rows, onOpen }: { title: string; rows: { id: string | n
           <span className="app-row-name">{r.name}</span>
           <span className="app-row-ms">{time(r.seconds)}</span>
           <span className="app-row-share">
-            <span style={{ width: `${(r.seconds / most) * 100}%` }} />
+            {r.seconds > 0 && <span style={{ width: `${(r.seconds / most) * 100}%` }} />}
           </span>
         </button>
       ))}

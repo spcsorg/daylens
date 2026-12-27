@@ -87,7 +87,7 @@ function Sheet({ row, admin, timeZone }: { row: QueueRow; admin: boolean; timeZo
       <div className="app-head">
         <div className="grow">
           <h2 className="app-name">{row.name}</h2>
-          <p className="app-time">{row.sheet ? `${time(row.hours * 3600)} sent · ${time(row.trackedSeconds)} recorded · ${time(row.billableHours * 3600)} billable` : `${time(row.trackedSeconds)} recorded`}</p>
+          <p className="app-time">{row.sheet ? `${time(row.hours * 3600)} entered · ${time(row.trackedSeconds)} recorded · ${time(row.billableHours * 3600)} billable` : `${time(row.trackedSeconds)} recorded`}</p>
         </div>
         {status === 'submitted' && (
           <>
