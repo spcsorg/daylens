@@ -134,6 +134,20 @@ for (const [view, options] of views) {
     await o.close();
   });
 }
+// A firm whose clients were loaded without a team, a project or anyone on them.
+for (const [view, options] of views.filter(([v]) => v === "light" || v === "dark" || v === "phone")) {
+  await attempt(`${view} loaded`, async () => {
+    await db.query("begin; delete from assignments; delete from client_teams; update projects set archived_at = now(); commit");
+    await setup({ done: ["welcome", "firm"] });
+    const o = await open("Paul Mwangi", options);
+    await o.shot(`picked-${view}-loaded-clients`, "/setup/clients");
+    await o.page.getByRole("button", { name: "Continue" }).click();
+    await o.page.waitForURL("**/setup/people");
+    await o.shot(`picked-${view}-loaded-ready`, "/setup/ready");
+    await o.shot(`picked-${view}-loaded-clients-page`, "/clients");
+    await o.close();
+  });
+}
 // A firm that starts empty. Its lists are hidden, not deleted, so the owner can still sign in.
 await db.query("update clients set archived_at = now()");
 await db.query("update members set status = 'deactivated' where email <> (select email from members where name = 'Paul Mwangi')");
@@ -152,10 +166,10 @@ for (const [view, options] of views) {
       await o.page.getByRole("alert").first().waitFor();
       await o.shot(`${view}-add-clients-refused`);
     }
-    await o.page.locator('input[type="file"]').setInputFiles({ name: "clients.csv", mimeType: "text/csv", buffer: Buffer.from("Client,Code,Project\nDunmore Freight,ZZ1,Customs advice\nPelham Dairy,ZZ1,Tax return 2026\n,,VAT review") });
+    await o.page.locator('input[type="file"]').setInputFiles({ name: "clients.csv", mimeType: "text/csv", buffer: Buffer.from("Client,Code,Project,Team\nDunmore Freight,ZZ1,Customs advice,\nPelham Dairy,ZZ1,Tax return 2026,\n,,VAT review,\nFenwick Textiles,FEN,Transfer pricing,Taxx") });
     await o.page.getByText("need a look").waitFor();
-    await o.shot(`${view}-check-clients-fix`);
-    for (const x of ["Pelham Dairy", "this line"]) { await o.page.getByRole("button", { name: `Remove ${x}` }).first().click({ force: true }); }
+    await o.shot(`picked-${view}-check-clients-fix`);
+    for (const x of ["Pelham Dairy", "Fenwick Textiles", "this line"]) { await o.page.getByRole("button", { name: `Remove ${x}` }).first().click({ force: true }); }
     await o.shot(`${view}-check-clients`);
     if (view === "light") {
       await o.page.getByRole("button", { name: "Continue" }).click();
