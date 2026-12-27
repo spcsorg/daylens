@@ -320,3 +320,48 @@ export const odooLines = pgTable(
   },
   (t) => [primaryKey({ columns: [t.timesheetId, t.date, t.projectId] })],
 );
+
+/** One-time codes from the page that connects Claude, by hash. Each works once, for five minutes. */
+export const claudeCodes = pgTable(
+  "claude_codes",
+  { codeHash: text().primaryKey(), orgId: orgId(), memberId: uuid().notNull(), redirectUri: text().notNull(), challenge: text().notNull(), expiresAt: at().notNull() },
+  (t) => [foreignKey({ columns: [t.orgId, t.memberId], foreignColumns: [members.orgId, members.id] }).onDelete("cascade")],
+);
+
+/** A person's Claude, connected. Tokens are kept only as hashes, and the app role can't read even those. */
+export const claudeConnections = pgTable(
+  "claude_connections",
+  {
+    id: id(),
+    orgId: orgId(),
+    memberId: uuid().notNull(),
+    accessHash: text().notNull().unique(),
+    accessExpires: at().notNull(),
+    refreshHash: text().notNull().unique(),
+    refreshExpires: at().notNull(),
+    /** The refresh token this one replaced, so a copied one that is used again ends the connection. */
+    previousHash: text(),
+    rotatedAt: at(),
+    connectedAt: at().notNull(),
+  },
+  (t) => [foreignKey({ columns: [t.orgId, t.memberId], foreignColumns: [members.orgId, members.id] }).onDelete("cascade")],
+);
+
+/** Clients Claude sent for a person to check. None is a client until that person adds it. */
+export const waitingClients = pgTable(
+  "waiting_clients",
+  {
+    id: id(),
+    orgId: orgId(),
+    memberId: uuid().notNull(),
+    name: text().notNull(),
+    project: text().notNull(),
+    teamId: uuid().references(() => teams.id, { onDelete: "set null" }),
+    sentAt: at().notNull().default(sql`now()`),
+  },
+  (t) => [
+    uniqueIndex("waiting_clients_once").on(t.memberId, sql`lower(${t.name})`, sql`lower(${t.project})`),
+    foreignKey({ columns: [t.orgId, t.memberId], foreignColumns: [members.orgId, members.id] }).onDelete("cascade"),
+    check("waiting_clients_length", sql`char_length(${t.name}) between 1 and 120 and char_length(${t.project}) <= 120`),
+  ],
+);

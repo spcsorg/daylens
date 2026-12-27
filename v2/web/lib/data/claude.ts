@@ -1,0 +1,172 @@
+import { createHash, randomBytes } from "node:crypto";
+import { and, eq, gt, inArray, lt, or, sql } from "drizzle-orm";
+import { appDb, asAdmin, type Db, type Tx } from "../db/client";
+import * as s from "../db/schema";
+import { loadOrg } from "../db/store";
+import { dashboardAccess, requirePower, type Session } from "./access";
+import { asWriter, audit } from "./catalog";
+
+/**
+ * How Claude connects: OAuth 2.1 with PKCE, as the MCP standard asks. A person signs in as usual and allows it once, and
+ * the connection then acts as that person and nobody else. Only Claude's own return addresses are accepted, so there is one
+ * client, and registering keeps nothing. Codes and tokens are looked up on the server's own connection, because a request
+ * from Claude has no signed-in person until its token is found.
+ */
+
+export const CLIENT_ID = "claude";
+const HOSTED = "https://claude.ai/api/mcp/auth_callback";
+// Claude Code listens on this computer, on a port that changes each time.
+const LOCAL = /^http:\/\/(localhost|127\.0\.0\.1)(:\d{1,5})?\/callback$/;
+
+const CODE_MS = 5 * 60_000;
+const ACCESS_MS = 3_600_000;
+const REFRESH_MS = 30 * 86_400_000;
+/** Renewing never carries a connection past this; the person allows it again. */
+const LONGEST_MS = 90 * 86_400_000;
+/** How long after a renewal its old refresh token can come back, as when two renewals cross, without ending the connection. */
+const GRACE_MS = 60_000;
+
+const hash = (value: string) => createHash("sha256").update(value).digest("base64url");
+const secret = () => randomBytes(32).toString("base64url");
+
+export const isClaude = (uri: unknown): uri is string => typeof uri === "string" && (uri === HOSTED || LOCAL.test(uri));
+export const onThisComputer = (uri: string) => uri !== HOSTED;
+
+/** Whether a token is being asked for this server. Leaving it out, or naming the site alone, means the same (RFC 8707). */
+const forUs = (resource: string | undefined, origin: string) => !resource || [origin, `${origin}/`, `${origin}/mcp`].includes(resource);
+
+export type Asked = { redirectUri: string; challenge: string; state?: string };
+
+/** What Claude asked for, or null when it isn't a request Daylens can answer. Nothing is sent back to an address that isn't Claude's. */
+export function readRequest(params: Record<string, string | undefined>, origin: string): Asked | null {
+  const { redirect_uri: redirectUri, code_challenge: challenge = "", state } = params;
+  if (params.client_id !== CLIENT_ID || !isClaude(redirectUri) || params.response_type !== "code" || params.code_challenge_method !== "S256") return null;
+  if (!/^[\w-]{43}$/.test(challenge) || (state?.length ?? 0) > 2000 || !forUs(params.resource, origin)) return null;
+  return { redirectUri, challenge, state };
+}
+
+/** The address that takes the person back to Claude. */
+export function backToClaude(asked: Asked, origin: string, answer: { code: string } | { error: string }) {
+  const url = new URL(asked.redirectUri);
+  for (const [key, value] of Object.entries({ ...answer, state: asked.state, iss: origin })) if (value) url.searchParams.set(key, value);
+  return url.toString();
+}
+
+/** This person and their firm, if they may add clients. */
+async function adder(tx: Tx, session: Session) {
+  const access = dashboardAccess(await loadOrg(tx, session.memberId), session);
+  requirePower(access, "add");
+  return access;
+}
+
+/** The firm Claude would connect to, and whether this person's Claude is connected. Refuses anyone who can't add clients. */
+export function getClaude(session: Session, db: Db = appDb()) {
+  return asAdmin(db, session.memberId, async (tx) => {
+    const { org, member } = await adder(tx, session);
+    const connections = await tx.select({ id: s.claudeConnections.id }).from(s.claudeConnections)
+      .where(and(eq(s.claudeConnections.memberId, member.id), gt(s.claudeConnections.refreshExpires, new Date())));
+    return { firm: org.shortName, email: member.email, connected: connections.length > 0 };
+  });
+}
+
+/** A one-time code for a person who pressed Allow. */
+export async function allowClaude(session: Session, asked: Asked, db: Db = appDb()) {
+  const { org, member } = await asAdmin(db, session.memberId, (tx) => adder(tx, session));
+  const code = secret();
+  await db.insert(s.claudeCodes).values({
+    codeHash: hash(code), orgId: org.id, memberId: member.id, redirectUri: asked.redirectUri, challenge: asked.challenge, expiresAt: new Date(Date.now() + CODE_MS),
+  });
+  return code;
+}
+
+/** Ends every Claude this person connected. The next request with one of its tokens is refused. */
+export function disconnectClaude(session: Session, db: Db = appDb()) {
+  return asWriter(session, db, async (tx, _t, access) => {
+    await tx.delete(s.claudeCodes).where(eq(s.claudeCodes.memberId, access.member.id));
+    const ended = await tx.delete(s.claudeConnections).where(eq(s.claudeConnections.memberId, access.member.id)).returning({ id: s.claudeConnections.id });
+    if (ended.length) await audit(tx, access, "claude.disconnected", `member:${access.member.id}`);
+  });
+}
+
+/** The people Claude may act for: active, and an owner or an admin with the switch to add. Checked on every request, so a change counts at once. */
+const mayConnect = and(eq(s.members.status, "active"), or(eq(s.members.role, "owner"), and(eq(s.members.role, "admin"), eq(s.members.canAdd, true))));
+
+/** The person a request from Claude acts for, or null. */
+export async function claudeSession(authorization: string | null, db: Db = appDb()): Promise<Session | null> {
+  const token = /^Bearer ([\w-]{43})$/i.exec(authorization ?? "")?.[1];
+  if (!token) return null;
+  const [row] = await db.select({ memberId: s.members.id }).from(s.claudeConnections)
+    .innerJoin(s.members, eq(s.members.id, s.claudeConnections.memberId))
+    .where(and(eq(s.claudeConnections.accessHash, hash(token)), gt(s.claudeConnections.accessExpires, new Date()), mayConnect));
+  return row ?? null;
+}
+
+type Form = Record<string, string | undefined>;
+export type Tokens = { access_token: string; token_type: "Bearer"; expires_in: number; refresh_token: string };
+
+/** The tokens for a code or a refresh token, or the standard's name for what was wrong. */
+export async function issueTokens(form: Form, origin: string, db: Db = appDb()): Promise<Tokens | { error: string }> {
+  if (!forUs(form.resource, origin)) return { error: "invalid_target" };
+  if (form.client_id !== CLIENT_ID) return { error: "invalid_client" };
+  const access = secret();
+  const refresh = secret();
+  const now = Date.now();
+  const hashes = { accessHash: hash(access), accessExpires: new Date(now + ACCESS_MS), refreshHash: hash(refresh) };
+  const granted = form.grant_type === "authorization_code" ? await connect(form, hashes, now, db)
+    : form.grant_type === "refresh_token" ? await renew(form.refresh_token ?? "", hashes, now, db)
+    : null;
+  if (granted === null) return { error: "unsupported_grant_type" };
+  return granted ? { access_token: access, token_type: "Bearer", expires_in: Math.floor((granted.getTime() - now) / 1000), refresh_token: refresh } : { error: "invalid_grant" };
+}
+
+type Hashes = { accessHash: string; accessExpires: Date; refreshHash: string };
+
+/** When the new access token ends, or false. */
+function connect(form: Form, hashes: Hashes, now: number, db: Db): Promise<Date | false> {
+  // One transaction, so Disconnect, which deletes codes and then connections, waits for the code and then finds the connection.
+  return db.transaction(async (tx) => {
+    // A code works once. It is gone even when the rest of the request is wrong.
+    const [code] = await tx.delete(s.claudeCodes).where(eq(s.claudeCodes.codeHash, hash(form.code ?? ""))).returning();
+    if (!code || code.expiresAt.getTime() < now || code.redirectUri !== form.redirect_uri || code.challenge !== hash(form.code_verifier ?? "")) return false;
+    const [member] = await tx.select({ id: s.members.id }).from(s.members).where(and(eq(s.members.id, code.memberId), mayConnect));
+    if (!member) return false;
+    const who = { orgId: code.orgId, memberId: code.memberId };
+    await tx.insert(s.claudeConnections).values({ ...who, ...hashes, refreshExpires: new Date(now + REFRESH_MS), connectedAt: new Date(now) });
+    await logConnection(tx, who, "claude.connected");
+    return hashes.accessExpires;
+  });
+}
+
+async function renew(presented: string, hashes: Hashes, now: number, db: Db): Promise<Date | false> {
+  const c = s.claudeConnections;
+  const old = hash(presented);
+  const within = (end: Date) => sql`least(${end.toISOString()}::timestamptz, ${c.connectedAt} + ${`${LONGEST_MS} milliseconds`}::interval)`;
+  // One statement, so of two renewals that cross only one gets new tokens.
+  const renewed = await db.update(c)
+    .set({
+      ...hashes, previousHash: old, rotatedAt: new Date(now), accessExpires: within(hashes.accessExpires), refreshExpires: within(new Date(now + REFRESH_MS)),
+    })
+    .where(and(eq(c.refreshHash, old), gt(c.refreshExpires, new Date(now)), inArray(c.memberId, db.select({ id: s.members.id }).from(s.members).where(mayConnect))))
+    .returning({ accessExpires: c.accessExpires });
+  if (renewed[0]) return renewed[0].accessExpires;
+  // A refresh token that was already used has been copied, so whoever holds the newer one loses it too.
+  await end(and(eq(c.previousHash, old), lt(c.rotatedAt, new Date(now - GRACE_MS))), db);
+  return false;
+}
+
+/** Claude's own goodbye, when someone removes Daylens there (RFC 7009). */
+export async function revokeToken(token: string, db: Db = appDb()) {
+  await end(or(eq(s.claudeConnections.accessHash, hash(token)), eq(s.claudeConnections.refreshHash, hash(token))), db);
+}
+
+function end(which: ReturnType<typeof and>, db: Db) {
+  return db.transaction(async (tx) => {
+    const ended = await tx.delete(s.claudeConnections).where(which).returning({ orgId: s.claudeConnections.orgId, memberId: s.claudeConnections.memberId });
+    for (const who of ended) await logConnection(tx, who, "claude.disconnected");
+  });
+}
+
+function logConnection(tx: Tx, who: { orgId: string; memberId: string }, action: string) {
+  return audit(tx, { org: { id: who.orgId }, member: { id: who.memberId } }, action, `member:${who.memberId}`);
+}
+

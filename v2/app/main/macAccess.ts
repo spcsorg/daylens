@@ -3,7 +3,7 @@ import { once } from 'node:events'
 import { app, clipboard } from 'electron'
 import type { AllowStep } from '../shared/onboarding.ts'
 import type { Capture } from './capture.ts'
-import { PACKAGED_HELPER, paths } from './paths.ts'
+import { HELPER_ID, PACKAGED_HELPER, paths } from './paths.ts'
 import { TEST_BUILD } from './testEnv.ts'
 
 const run = (file: string, args: string[]) => new Promise<string | null>((resolve) => childProcess.execFile(file, args, { encoding: 'utf8', timeout: 5000 }, (err, out) => resolve(err ? null : out.trim())))
@@ -23,7 +23,7 @@ async function ready(capture: Capture): Promise<AllowStep | null> {
   if (app.isPackaged && !TEST_BUILD && capture.helper.accessibility === 'denied') {
     // What the running recorder last said can be out of date, and access just given must not be removed.
     const access = await run(PACKAGED_HELPER, ['--check-access'])
-    if (access === 'denied') removed = (await run('/usr/bin/tccutil', ['reset', 'Accessibility', 'com.daylens.desktop.capture'])) !== null
+    if (access === 'denied') removed = (await run('/usr/bin/tccutil', ['reset', 'Accessibility', HELPER_ID])) !== null
     // macOS lists a recorder, switched off, when it starts.
     capture.restart()
     if (access === 'granted') return null
