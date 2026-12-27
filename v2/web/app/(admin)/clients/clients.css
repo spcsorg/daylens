@@ -1,0 +1,28 @@
+.client-search { width: 320px; max-width: 100%; margin: 0 0 24px; }
+.clients-table { table-layout: fixed; }
+.clients-table :is(th, td):first-child { width: 28%; padding-left: 0; }
+.clients-table :is(th, td):nth-child(2) { width: 96px; }
+.clients-table :is(th, td):nth-child(4) { width: 200px; padding-right: 0; }
+.clients-table td { height: 48px; padding-block: 6px; color: var(--ent-secondary); white-space: normal; }
+.clients-table .client-team th { width: auto; padding: 24px 0 8px; border: 0; font: var(--ent-headline); letter-spacing: -0.005em; color: var(--ent-ink); }
+.client-team span { margin-left: 4px; font: var(--ent-body); color: var(--ent-muted); }
+.client-name { display: flex; align-items: center; gap: 8px; min-width: 0; color: var(--ent-muted); }
+.client-name :is(b, button) { min-width: 0; font: var(--ent-body-strong); color: var(--ent-ink); text-align: left; overflow-wrap: anywhere; }
+.client-name > [role="img"] { display: inline-flex; }
+.client-projects { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.client-projects > button { position: relative; z-index: 1; }
+.client-project { max-width: 100%; padding: 3px 8px; border-radius: 6px; background: var(--ent-block); color: var(--ent-ink); font: var(--ent-body); text-align: left; }
+.client-project:hover { background: var(--ent-selection); }
+.client-projects .icon-btn { opacity: 0; }
+.clients-table tr:hover .icon-btn, .client-projects .icon-btn:focus-visible { opacity: 1; }
+@media (hover: none) { .client-projects .icon-btn { opacity: 1; } }
+.client-workers { display: flex; gap: 4px; }
+.client-words { grid-template-columns: minmax(0, 1fr) 104px; }
+.client-people { display: grid; gap: 4px; font: var(--ent-body); color: var(--ent-ink); }
+.client-people > div { display: flex; align-items: center; gap: 12px; min-height: 36px; }
+.client-people > div:first-child { font: var(--ent-caption); color: var(--ent-secondary); }
+.client-people small { display: block; font: var(--ent-caption); color: var(--ent-muted); }
+@media (max-width: 760px) {
+  .clients-table :is(th, td):is(:nth-child(2), :nth-child(4)):not([colspan]) { display: none; }
+  .clients-table :is(th, td):first-child { width: 45%; }
+}

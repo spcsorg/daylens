@@ -29,6 +29,7 @@ const outline = {
   "chevron-left": d("M10 3.5L5.5 8L10 12.5"),
   "chevron-right": d("M6 3.5L10.5 8L6 12.5"),
   download: d("M8 2.75V10M4.75 7L8 10.25L11.25 7|M3 13.25H13"),
+  lock: d(rect(3.25, 7, 9.5, 6.5, 1.5) + "|M5.25 7V5A2.75 2.75 0 0 1 10.75 5V7"),
   upload: d("M8 10.25V3M4.75 6.25L8 3L11.25 6.25|M3 13.25H13"),
   clock: d(RING + "|M8 4.75V8L10.25 9.5"),
   info: d(RING + "|M8 7.5V11") + dot(8, 5.1, 0.85),

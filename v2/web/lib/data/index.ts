@@ -15,7 +15,7 @@ export { getTotals } from "./totals-only";
 export { getMyTeam, pickPerson, startTeam } from "./my-team";
 export { getOdoo, saveOdoo, sendToOdoo, type OdooResult } from "./odoo";
 export { getAudit, logExport } from "./audit";
-export { assign, createClient, createProject, setClientArchived, setProjectArchived, unassign, updateAssignment, updateClient, updateProject, ValidationError } from "./catalog";
+export { assign, createClient, createProject, putOnClient, setClientArchived, setProjectArchived, takeOffClient, unassign, updateAssignment, updateClient, updateProject, ValidationError } from "./catalog";
 
 /**
  * The one way screens read and write org data. Each call loads only the admin's org and scope, as daylens_app,

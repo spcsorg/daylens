@@ -101,10 +101,12 @@ export async function addProject(session: Session, clientId: string, name: strin
 
 export type NewClient = { name: string; code: string; billable: boolean; private: boolean; teamIds: string[]; projects: string[] };
 
-/** Adds a checked list: all of it or none. A client the firm has gets the teams and projects it lacks, and a removed one comes back. */
+/**
+ * Adds a checked list: all of it or none. A client the firm has gets the teams and projects it lacks, a removed one
+ * comes back, and one without a project gets one, because hours need somewhere to go.
+ */
 export function addClients(session: Session, rows: NewClient[], db: Db = appDb()) {
   return asEditor(session, db, async (tx, t, access) => {
-    requireOwner(access);
     const orgId = access.org.id;
     const taken = codes(t.projects);
     for (const { projects, ...fields } of rows) {
@@ -122,7 +124,8 @@ export function addClients(session: Session, rows: NewClient[], db: Db = appDb()
         if (fields.teamIds.some((x) => !now.includes(x))) await changeClient(tx, t, access, id, { teamIds: [...new Set([...now, ...fields.teamIds])] });
       }
       const { id: clientId, code } = client;
-      for (const title of projects) {
+      const open = t.projects.some((p) => p.clientId === clientId && !p.archivedAt);
+      for (const title of projects.length || open ? projects : [DEFAULT_PROJECT]) {
         const had = t.projects.find((p) => p.clientId === clientId && same(p.name, title.trim()));
         if (!had) await insertProject(tx, t, access, { clientId, name: title, code: freeCode(`${code} ${title}`, taken), billable, keywords: [] });
         else if (had.archivedAt) {

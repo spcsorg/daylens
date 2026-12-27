@@ -328,6 +328,8 @@ export function catalog(t: Tables, session: Session | null, range: Range) {
           .filter((a) => a.projectId === p.id)
           .map((a) => ({
             id: a.id,
+            who: a.teamId ? `team:${a.teamId}` : `member:${a.memberId}`,
+            past: !!a.endsAt && a.endsAt < range.from,
             team: !!a.teamId,
             known: !!a.teamId || names.has(a.memberId!),
             name: a.teamId ? (teams.get(a.teamId) ?? "A team") : (names.get(a.memberId!) ?? "Someone outside your teams"),
@@ -361,11 +363,13 @@ export function catalog(t: Tables, session: Session | null, range: Range) {
     .sort((a, b) => Number(a.archived) - Number(b.archived) || Number(b.billable) - Number(a.billable) || b.seconds - a.seconds || a.name.localeCompare(b.name));
   const assignTeams = t.teams.filter((x) => x.orgId === org.id && (!access.teamIds || access.teamIds.includes(x.id)));
   return {
+    firm: org.shortName,
+    you: access.member.name,
     canEdit: access.can.add,
     showsHours: seesPeople(access),
     clients,
-    /** The teams a client can be listed under. A lead's own team isn't one. */
-    teams: t.teams.filter((x) => access.can.add && x.orgId === org.id && !x.leadId).map((x) => ({ id: x.id, name: x.name })).sort((a, b) => a.name.localeCompare(b.name)),
+    /** The teams clients are listed under. A lead's own team isn't one. */
+    teams: t.teams.filter((x) => x.orgId === org.id && !x.leadId).map((x) => ({ id: x.id, name: x.name })).sort((a, b) => a.name.localeCompare(b.name)),
     assignable: {
       teams: assignTeams.map((x) => ({ id: x.id, name: x.name })).sort((a, b) => a.name.localeCompare(b.name)),
       members: people.map((m) => ({ id: m.id, name: m.name })).sort((a, b) => a.name.localeCompare(b.name)),

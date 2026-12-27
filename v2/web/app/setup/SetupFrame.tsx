@@ -45,8 +45,10 @@ export function SetupFrame({ children }: { children: ReactNode }) {
 /** What Continue does before the step is finished. `save` answers true to go on, false to stay, or what went wrong. */
 export type Go = { label?: string; disabled?: boolean; save: () => boolean | string | Promise<boolean | string> };
 
+export type StepProps = { title: string; line?: string; tools?: ReactNode; card: ReactNode; go?: Go; skip?: boolean; onBack?: () => void; children: ReactNode };
+
 /** One step: its heading and list on the left, its card on the sky, and the way on at the bottom. */
-export function SetupStep({ title, line, tools, card, go, skip, onBack, children }: { title: string; line?: string; tools?: ReactNode; card: ReactNode; go?: Go; skip?: boolean; onBack?: () => void; children: ReactNode }) {
+export function SetupStep({ title, line, tools, card, go, skip, onBack, children }: StepProps) {
   const step = useStep();
   const router = useRouter();
   const [busy, start] = useTransition();
