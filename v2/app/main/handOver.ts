@@ -7,7 +7,7 @@ import path from 'node:path'
 import { setTimeout as wait } from 'node:timers/promises'
 
 export type Edition = 'personal' | 'enterprise'
-export interface Bounds { x: number; y: number; width: number; height: number }
+export interface Bounds { x: number; y: number; width: number; height: number; maximized?: boolean }
 
 interface State {
   // The one that should be running. `pid` is 0 while it is being opened by the other.

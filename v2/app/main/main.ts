@@ -323,6 +323,7 @@ function inPlace() {
 }
 
 function createWindow(): BrowserWindow {
+  const place = inPlace()
   const w = new BrowserWindow({
     width: 1120,
     height: 720,
@@ -330,7 +331,7 @@ function createWindow(): BrowserWindow {
     minHeight: 560,
     show: false,
     title: app.name,
-    ...inPlace(),
+    ...(place && { x: place.x, y: place.y, width: place.width, height: place.height }),
     ...(at !== 'hidden' && at),
     ...chrome(enterpriseEdition, prefs.onboarded),
     webPreferences: { preload: paths.preload, contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false, backgroundThrottling: !at, additionalArguments: testOffsetMs ? [`${OFFSET_ARG}${testOffsetMs}`] : [] },
@@ -340,6 +341,7 @@ function createWindow(): BrowserWindow {
     app.exit(65)
   })
   w.once('ready-to-show', () => {
+    if (place?.maximized) w.maximize()
     if (!BENCH || process.env.DAYLENS_BENCH_SHOW === '1') w.show()
     handOver.shown()
   })
@@ -749,7 +751,7 @@ const openOther = (to: string) => new Promise<void>((resolve, reject) => {
 async function switchApp(place: Place): Promise<ActionResult> {
   if (quitting || !handOver.other()) return { ok: false, error: 'missing' }
   if (started) savePrefs({ place })
-  const from = win?.getNormalBounds()
+  const from = win ? { ...win.getNormalBounds(), maximized: win.isMaximized() } : undefined
   await prepareToQuit()
   if (await handOver.leave(from, openOther)) exit()
   // The other never came, so this one opens again.
