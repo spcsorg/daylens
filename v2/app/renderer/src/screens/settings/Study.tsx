@@ -114,7 +114,7 @@ export function StudyLabels({ day, since }: { day: DaySessions; since: number })
           </div>
         </> : <>
           <div className="study-blocks">
-            {blocks.length === 0 && <p>Finished blocks in one app appear here after you join.</p>}
+            {blocks.length === 0 && <p>Blocks recorded in one app after you join appear here 30 minutes after they end.</p>}
             {blocks.map(s => <button key={s.start_ms} type="button" className="menu-item" disabled={busy} onClick={() => void show(s)}>
               <span className="grow">{s.places[0]!.app.name}</span>{span(s.start_ms, s.end_ms)}
             </button>)}

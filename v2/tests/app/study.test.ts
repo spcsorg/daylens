@@ -9,7 +9,7 @@ import { studyBlock } from '../../app/shared/study.ts'
 
 const start = new Date(2031, 2, 4, 10).getTime()
 const session: SessionView = {
-  start_ms: start, end_ms: start + 80_000, ms: 75_100, current: false, edited: false, hour_ms: start,
+  start_ms: start, end_ms: start + 80_000, ms: 75_100, current: false, edited: false, hour_ms: start, studyReady: true,
   title: 'Secret memo', summary: 'Private notes', work: [{ key: 'a', color: 1, name: 'Private client', ms: 75_100 }],
   places: [{ app: { id: 'browser', name: 'Google Chrome' }, site: 'private.example' }],
 }

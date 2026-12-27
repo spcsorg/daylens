@@ -23,7 +23,7 @@ export const settings: ActionHandlers<SettingsAction> = {
   },
   study_preview: async (ctx, a) => {
     if (ctx.study?.status().phase !== 'on' || !Number.isSafeInteger(a.start) || !/^\d{4}-\d\d-\d\d$/.test(a.date)) return { ok: false, error: 'denied' }
-    const day = await ctx.query<DaySessions>({ q: 'sessions', date: a.date })
+    const day = await ctx.query<DaySessions>({ q: 'sessions', date: a.date, study: true })
     const session = day.sessions.find(s => s.start_ms === a.start)
     if (!session) return { ok: false, error: 'missing_record' }
     return { ok: true, result: ctx.study.preview(session) }

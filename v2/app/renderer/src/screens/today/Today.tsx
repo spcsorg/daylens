@@ -65,7 +65,7 @@ export function Today({ nav, setNav, shell, rec, onAsk, onMark }: { nav: TodayNa
   }, rec?.first_day ?? null)
   const sourceLink = nav.jump !== undefined && nav.openHour !== null
   const { data, error, current } = useQuery<'sessions' | 'sessions_week' | 'month'>(
-    scope === 'day' ? { q: 'sessions', date, times: sourceLink ? [] : times } : scope === 'week' ? { q: 'sessions_week', start: weekStart(date), times } : { q: 'month', month: monthOf(date), times },
+    scope === 'day' ? { q: 'sessions', date, times: sourceLink ? [] : times, ...(shell?.study?.phase === 'on' && { study: true }) } : scope === 'week' ? { q: 'sessions_week', start: weekStart(date), times } : { q: 'month', month: monthOf(date), times },
     { live: changing(scope, date) },
   )
   const page = useRef<HTMLDivElement>(null)

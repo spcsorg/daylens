@@ -424,7 +424,7 @@ function historyView(s: Stretch, b: Built, paint: (g: Group) => Work): SessionVi
   }
 }
 
-function view(b: Built, now: number, paint: (g: Group) => Work): SessionDay {
+function view(b: Built, now: number, paint: (g: Group) => Work, study = false): SessionDay {
   const sessions = b.stretches.map((s): SessionView => {
     const groups = groupsOf(s)
     const { title, ...words } = wordsFor(s, b)
@@ -437,6 +437,7 @@ function view(b: Built, now: number, paint: (g: Group) => Work): SessionDay {
       end_ms: endsAt(s),
       ms,
       current: isNow(s, now),
+      ...(study && { studyReady: now - endsAt(s) >= 30 * MIN && s.pieces.every(x => !unnamed(x) && x.app_id === s.pieces[0]!.app_id) }),
       title: title ?? plainTitle(s, ordered),
       ...words,
       work: ordered.filter((g, i) => i === 0 || g.ms >= Math.min(10 * MIN, ms / 10)).map(paint),
@@ -462,9 +463,9 @@ function painted(r: Reader, start: string, count: number): { built: Built[]; pai
   return { built, paint, work: [...work.values()].sort((a, b) => b.ms - a.ms), now }
 }
 
-function days(r: Reader, start: string, count: number): { days: SessionDay[]; work: Work[] } {
+function days(r: Reader, start: string, count: number, study = false): { days: SessionDay[]; work: Work[] } {
   const { built, paint, work, now } = painted(r, start, count)
-  return { days: built.map((b) => view(b, now, paint)), work }
+  return { days: built.map((b) => view(b, now, paint, study)), work }
 }
 
 /** Those days with all their recorded time, and the work each part of a session was for. */
@@ -565,7 +566,7 @@ function detail(r: Reader, startMs: number, endMs: number): SessionDetail {
 
 export const sessions: Handlers<SessionsQuery> = {
   sessions: ({ record }, q) => {
-    const day = days(record, q.date, 1).days
+    const day = days(record, q.date, 1, q.study).days
     applyTimes(record, day, q.times)
     return { today: dateOf(record.now()), ...day[0]! }
   },

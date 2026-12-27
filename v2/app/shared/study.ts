@@ -26,7 +26,7 @@ function day(ms: number) {
 
 export function studyBlock(s: SessionView, since: number) {
   const app = s.places[0]?.app
-  if (!app || s.places.some(p => p.app.id !== app.id) || s.current || s.recorded || s.start_ms < since) return null
+  if (!s.studyReady || !app || s.places.some(p => p.app.id !== app.id) || s.current || s.recorded || s.start_ms < since) return null
   const seconds = Math.round((s.ms ?? 0) / 1000)
   if (!Number.isSafeInteger(seconds) || seconds < 1 || seconds > 86400) return null
   return { day: day(s.start_ms) - day(since) + 1, category: category(app.name), seconds }

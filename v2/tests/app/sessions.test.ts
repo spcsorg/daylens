@@ -16,6 +16,7 @@ import { summaryFor } from '../../app/reader/sessionWords.ts'
 import { month as monthView, monthApp } from '../../app/reader/month.ts'
 import { kindOfWork, Projects, projectTitle } from '../../app/reader/work.ts'
 import { siteName, withSiteNames } from '../../app/shared/sites.ts'
+import { studyBlock } from '../../app/shared/study.ts'
 import type { DaySessions, SessionDetail, SessionView } from '../../app/shared/sessions.ts'
 import { AgentStore } from '../../capture/agents/store.ts'
 import { handleControl, type ControlReply } from '../../capture/control.ts'
@@ -61,6 +62,23 @@ const dayOf = (reader: Reader) => sessions.sessions({ record: reader } as never,
 const detailOf = (reader: Reader, s: SessionView) => sessions.session({ record: reader } as never, { q: 'session', start_ms: s.start_ms, end_ms: s.end_ms }) as SessionDetail
 const at = (ms: number) => (ms - T0) / MIN
 const H = 60
+
+test('a hidden browser stretch cannot add minutes to a meeting in the volunteer preview', async t => {
+  resetSeq()
+  const r = rig()
+  t.after(() => r.close())
+  const zoom = app('us.zoom.xos', { name: 'Zoom' })
+  work(r, 9 * H, [[zoom, 'Call', 40]])
+  work(r, 11 * H, [[zoom, 'Call', 40], [chrome, 'Chrome', 12]])
+  work(r, 19 * H, [[zoom, 'Recent call', 40]])
+  r.clock.t = T0 + 20 * HOUR
+  await read(r, record => {
+    const day = sessions.sessions({ record } as never, { q: 'sessions', date: DAY, study: true }) as DaySessions
+    assert.deepEqual(day.sessions.map(s => s.places.map(p => p.app.name)), [['Zoom'], ['Zoom'], ['Zoom']])
+    assert.deepEqual(day.sessions.map(s => studyBlock(s, T0)), [{ day: 1, category: 'Meeting', seconds: 2400 }, null, null])
+    assert.ok(dayOf(record).sessions.every(s => !('studyReady' in s)))
+  })
+})
 
 test('calendar corrections follow a session across months without changing the recorded facts or totals', async () => {
   resetSeq()
