@@ -13,6 +13,7 @@ import { MAX_ROW_SPAN_MS } from './store.ts'
 import { appsByName, readV1Privacy, v1Dirs } from './v1Privacy.ts'
 
 const MARK = 'v1_history_imported'
+const INDEXED = 'v1_session_time_indexed'
 const RETRY = 'v1_damaged_activity'
 type Pending = { file: string; stamp: string; rows: Record<string, (string | number)[]> }
 const SOURCE = 'v1_history'
@@ -107,7 +108,7 @@ interface Visit {
 const states = new Map<string, [ObservationRow['kind'], string]>([
   ['lock_screen', ['session', 'locked']], ['unlock_screen', ['session', 'unlocked']],
   ['suspend', ['power', 'sleep']], ['resume', ['power', 'resume']],
-  ['idle_start', ['input', 'idle']], ['idle_end', ['input', 'active']],
+  ['idle_start', ['input', 'idle']], ['idle_end', ['input', 'active']], ['away_end', ['input', 'active']],
 ])
 
 function merge(src: Database.Database, storage: Storage, hidden: ReturnType<typeof hiddenEvidence>, pending: Pending, prior?: Pending) {
@@ -193,6 +194,7 @@ function merge(src: Database.Database, storage: Storage, hidden: ReturnType<type
     storage.derived.refreshFromMark()
   }
   db.prepare('INSERT OR IGNORE INTO meta(key,value) VALUES(?,?)').run(MARK, '1')
+  db.prepare('INSERT OR IGNORE INTO meta(key,value) VALUES(?,?)').run(INDEXED, '1')
   if (invalid) db.prepare('INSERT OR REPLACE INTO meta(key,value) VALUES(?,?)').run(RETRY, JSON.stringify(pending))
   else if (prior) db.prepare('DELETE FROM meta WHERE key=?').run(RETRY)
   return { read, imported, filtered, duplicates, invalid }
@@ -200,6 +202,19 @@ function merge(src: Database.Database, storage: Storage, hidden: ReturnType<type
 
 export function importHistory(appData: string, storage: Storage, log: (line: string) => void): number | undefined {
   const historyDone = storage.store.meta(MARK)
+  if (historyDone && !storage.store.meta(INDEXED)) {
+    try {
+      const { restored, kept } = checkedUpgrade(storage.db, () => {
+        const result = storage.derived.restoreImportedTime(row => !storage.rules.excluded(row) && !storage.rules.visitExcluded(row, row.event_wall_ms, row.last_seen_wall_ms - 1))
+        storage.db.prepare('INSERT INTO meta(key,value) VALUES(?,?)').run(INDEXED, '1')
+        return result
+      }, write => storage.bus.commit('hour', { imported: true }, write))
+      log(`v1 time restored=${restored} kept=${kept}`)
+    } catch {
+      log('v1 time index unchanged; retry on next start')
+      return
+    }
+  }
   const retry = storage.store.meta(RETRY)
   const prior: Pending | undefined = retry ? JSON.parse(retry) : undefined
   if (historyDone && !prior && storage.store.meta('v1_personal_imported')) return
