@@ -55,6 +55,7 @@
 .setup-firm { gap: 16px; }
 .setup-firm .wl-heading { margin-bottom: 4px; }
 .setup-firm .field { border-color: var(--ent-border); border-radius: 6px; color: var(--ent-ink); }
+.setup-firm [type="time"]::-webkit-calendar-picker-indicator { display: none; }
 .setup-firm .field:focus { border-color: var(--ent-action); }
 .setup-firm .field[aria-invalid="true"] { border-color: var(--ent-negative); }
 .setup-firm .chip-x { border-radius: 6px; background: var(--ent-block); color: var(--ent-ink); }
