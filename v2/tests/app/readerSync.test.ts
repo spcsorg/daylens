@@ -318,6 +318,14 @@ test('words about an hour with a private stretch give none of its other time to 
   assert.deepEqual(await send(), [[0, 10, true], [30, 40, true]])
 })
 
+test('a sync says when the firm’s clients changed, so an open session can say anew what the firm gets', async t => {
+  const { sync } = workday(t)
+  const changed = async (config: SyncConfig) => (await sync.batch({ type: 'sync', config }, () => {})).clientsChanged
+  assert.equal(await changed(PINE), true)
+  assert.equal(await changed(PINE), false)
+  assert.equal(await changed({ ...PINE, clients: [] }), true)
+})
+
 test('web work not sent early goes once its day is over', async t => {
   const { r, chrome, send } = workday(t)
   chrome(0, 20)

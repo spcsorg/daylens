@@ -82,7 +82,7 @@ function Week({ week }: { week: MyWeek }) {
             </div>
           )}
           {days.map((d) => (
-            <Day key={d.date} week={week} date={d.date} recorded={d.seconds} recordedFor={d.projects ?? []} here={here?.find((h) => h.date === d.date)} lines={lines} editable={editable && !busy} wrong={checked ? wrong : () => false} onLines={(next) => edit(week, next)} />
+            <Day key={d.date} week={week} date={d.date} recorded={d.seconds} unassigned={d.unassignedSeconds} recordedFor={d.projects ?? []} here={here?.find((h) => h.date === d.date)} lines={lines} editable={editable && !busy} wrong={checked ? wrong : () => false} onLines={(next) => edit(week, next)} />
           ))}
           {editable && days.length < 7 && (
             <Button kind="quiet" className="firm-more" onClick={() => setEveryDay(true)}>
@@ -117,7 +117,7 @@ function Week({ week }: { week: MyWeek }) {
   )
 }
 
-function Day({ week, date, recorded, recordedFor, here, lines, editable, wrong, onLines }: { week: MyWeek; date: string; recorded: number; recordedFor: { projectId: string; seconds: number }[]; here: FirmDay | undefined; lines: WeekLine[]; editable: boolean; wrong: (l: WeekLine) => boolean; onLines: (lines: WeekLine[]) => void }) {
+function Day({ week, date, recorded, unassigned, recordedFor, here, lines, editable, wrong, onLines }: { week: MyWeek; date: string; recorded: number; unassigned: number; recordedFor: { projectId: string; seconds: number }[]; here: FirmDay | undefined; lines: WeekLine[]; editable: boolean; wrong: (l: WeekLine) => boolean; onLines: (lines: WeekLine[]) => void }) {
   const own = lines.filter((l) => l.date === date)
   const free = week.projects.filter((p) => p.dates.includes(date) && !own.some((l) => l.projectId === p.id))
   const day = plainDay(date)
@@ -162,13 +162,13 @@ function Day({ week, date, recorded, recordedFor, here, lines, editable, wrong, 
           <span className="grow">Not entered: {missing.join(', ')}</span>
         </div>
       )}
-      {editable && here && <Here here={here} beyond={hours(own) - recorded} projects={free} choosing={own.some((l) => !l.projectId)} onAdd={(projectId, hours) => onLines([...lines, { date, projectId, hours, description: '' }])} />}
+      {editable && here && <Here here={here} beyond={hours(own) - (recorded - unassigned)} projects={free} choosing={own.some((l) => !l.projectId)} onAdd={(projectId, hours) => onLines([...lines, { date, projectId, hours, description: '' }])} />}
     </section>
   )
 }
 
 /** The day's time the firm doesn't have: matched to no client, so it stays unless they add it, or today's web work.
- * `beyond`: the seconds they entered past what the firm has recorded, which came out of what stayed. */
+ * `beyond`: the seconds they entered past what the firm has recorded on their projects, which came out of what stayed. */
 function Here({ here, beyond, projects, choosing, onAdd }: { here: FirmDay; beyond: number; projects: MyWeek['projects']; choosing: boolean; onAdd: (projectId: string, hours: number) => void }) {
   const [busy, setBusy] = useState(false)
   const toast = useToast()

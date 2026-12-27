@@ -152,9 +152,10 @@ export class ReaderSync {
     const saved = this.queue.config()
     const config = (request.type === 'sync' && request.config) || saved
     if (!config) throw new Error('sync_config_unavailable')
+    const clientsChanged = JSON.stringify(config) !== JSON.stringify(saved)
     if (request.type === 'sync-ack') this.queue.ack(request.blocks)
     else {
-      if (JSON.stringify(config) !== JSON.stringify(saved)) {
+      if (clientsChanged) {
         this.queue.setConfig(config)
         this.full = true
       }
@@ -197,6 +198,6 @@ export class ReaderSync {
       // An edit or deletion may have committed while a long backfill yielded to the screens.
       catchUp()
     }
-    return { type: 'sync-batch' as const, deviceId: this.queue.deviceId, blocks: this.queue.pending(request.type === 'sync-ack' || request.config !== null) }
+    return { type: 'sync-batch' as const, deviceId: this.queue.deviceId, blocks: this.queue.pending(request.type === 'sync-ack' || request.config !== null), clientsChanged }
   }
 }

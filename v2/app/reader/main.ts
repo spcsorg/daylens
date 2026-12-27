@@ -176,7 +176,10 @@ process.parentPort.on('message', (e: { data: Parent; ports: MessagePortMain[] })
     sending = sending.then(async () => {
       await ready()
       if (!sync && msg.type !== 'sync') throw new Error('sync_not_started')
-      process.parentPort.postMessage(await toFirm().batch(msg, () => watcher!.catchUp()))
+      const { clientsChanged, ...batch } = await toFirm().batch(msg, () => watcher!.catchUp())
+      process.parentPort.postMessage(batch)
+      // What goes to the firm changes with its clients, even while nothing is recorded.
+      if (clientsChanged) broadcast({ e: 'changed', kinds: ['firm'] })
     }).catch(() => process.parentPort.postMessage({ type: 'sync-error' }))
   }
 })
