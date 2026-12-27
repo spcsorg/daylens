@@ -84,9 +84,9 @@ export const COPY = {
   },
   local:
     "The record stays on this computer. With AI on, only the hour being written (with a little context from the hours around it), or the excerpts a question needs, go to the AI provider you pick. Pause recording or delete any of it, from one page up to everything, and choose apps and sites to keep out before recording starts. You choose whether to share crash reports and usage.",
-  ai: "You choose the AI: in the beta, your own API key or no AI at all. What an assistant reads can go to its own AI service.",
+  ai: "You choose the AI: your own Claude or ChatGPT account, an Anthropic key, or no AI at all. What an assistant reads can go to its own AI service.",
   closing: "Get Daylens.",
-  platforms: "The beta is on Windows 11. Mac and Linux follow.",
+  platforms: "The beta is on Windows 11, and on GitHub for Mac. Linux follows.",
   platform: "Your computer",
   platformChoices: [
     { value: "mac", label: "Mac" },
