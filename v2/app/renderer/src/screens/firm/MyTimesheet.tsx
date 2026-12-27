@@ -161,6 +161,7 @@ function Day({ week, date, recorded, here, lines, editable, wrong, onLines }: { 
 function Here({ here, beyond, projects, choosing, onAdd }: { here: FirmDay; beyond: number; projects: MyWeek['projects']; choosing: boolean; onAdd: (projectId: string, hours: number) => void }) {
   const [busy, setBusy] = useState(false)
   const toast = useToast()
+  const firm = useShell()?.workAccount?.member?.orgName ?? 'your firm'
   const left = here.here_ms - Math.max(0, beyond * 1000)
   const firms = projects.filter((p) => !p.billable)
   const add = (projectId: string) => onAdd(projectId, Math.min(24, Math.round(left / QUARTER) / 4))
@@ -175,7 +176,7 @@ function Here({ here, beyond, projects, choosing, onAdd }: { here: FirmDay; beyo
       {left >= QUARTER && (
         <div className="firm-here">
           <Icon name="lock" size={14} />
-          <span className="grow">{time(left / 1000)} stayed on this computer</span>
+          <span className="grow">{time(left / 1000)} not sent to {firm}</span>
           {firms.length === 1 && <Button kind="quiet" onClick={() => add(firms[0]!.id)}>Firm work</Button>}
           {projects.length > 0 && !choosing && <Button kind="quiet" onClick={() => add('')}>Add</Button>}
         </div>
@@ -183,7 +184,7 @@ function Here({ here, beyond, projects, choosing, onAdd }: { here: FirmDay; beyo
       {here.waits_ms >= 60_000 && (
         <div className="firm-here">
           <Icon name="globe" size={14} />
-          <span className="grow">{time(here.waits_ms / 1000)} of web work goes to your firm tomorrow</span>
+          <span className="grow">{time(here.waits_ms / 1000)} of web work goes to {firm} tomorrow</span>
           <Button kind="quiet" loading={busy} onClick={() => void send()}>Send now</Button>
         </div>
       )}

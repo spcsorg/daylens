@@ -13,7 +13,7 @@ test('the welcome steps read as the frames do', () => {
 
 test('the welcome’s last page and Settings say what the firm sees and never sees', () => {
   assert.equal(firmSees('Example Firm'), 'What Example Firm sees')
-  assert.deepEqual(FIRM_SEES.map(([, text]) => text), ['When you work for a client, including right now', 'The app you use for it, like Excel or Teams', 'The client and project', 'Anything you change or write in an entry'])
+  assert.deepEqual(FIRM_SEES.map(([, text]) => text), ['When you work for a client, including right now', 'The app and the kind of work, like Excel or a meeting', 'The client and project', 'Anything you change or write in an entry'])
   assert.deepEqual(FIRM_NEVER_SEES.map(([, text]) => text), ['Time that matches no client, unless you add it', 'Window titles or file names', 'Websites you visit', 'Screenshots, sound, or what you type in other apps'])
   assert.match(FIRM_WHEN, /Keep any session private in Today. Pause any time in Settings/)
 })

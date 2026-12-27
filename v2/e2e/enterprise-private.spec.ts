@@ -55,14 +55,14 @@ test('My timesheet shows what stayed, and adds it as firm work or to a project',
     await place(d, 'My timesheet').click()
     const main = d.window.getByRole('main')
     const tuesday = main.getByRole('region', { name: 'Tuesday 4 March' })
-    await expect(tuesday.getByText(/stayed on this computer$/)).toBeVisible()
+    await expect(tuesday.getByText(/not sent to Example Firm$/)).toBeVisible()
     for (const colorScheme of ['light', 'dark'] as const) {
       await d.window.emulateMedia({ colorScheme })
       await attach(d, `my-timesheet-stayed-${colorScheme}`)
     }
     // The café's own page, open in Chrome this afternoon.
     const chrome = () => service.evaluate((s) => s.accepted.flatMap((p) => p.blocks).some((b) => b.app === 'Google Chrome' && !b.deleted && b.endMs > Date.UTC(2031, 2, 4, 12)))
-    const web = tuesday.getByText('10m of web work goes to your firm tomorrow')
+    const web = tuesday.getByText('10m of web work goes to Example Firm tomorrow')
     await expect(web).toBeVisible()
     expect(await chrome()).toBe(false)
     await tuesday.getByRole('button', { name: 'Send now' }).click()
@@ -72,7 +72,7 @@ test('My timesheet shows what stayed, and adds it as firm work or to a project',
     await tuesday.getByRole('button', { name: 'Firm work' }).click()
     await expect(tuesday.getByRole('spinbutton')).toHaveCount(before + 1)
     await expect(tuesday.getByRole('button', { name: /^Project for entry/ }).last()).toHaveText('Example Firm · Training')
-    await expect(tuesday.getByText(/stayed on this computer$/)).toHaveCount(0)
+    await expect(tuesday.getByText(/not sent to Example Firm$/)).toHaveCount(0)
     await attach(d, 'my-timesheet-firm-work')
     await main.getByRole('button', { name: 'Send for approval' }).click()
     await expect(main.getByText('Waiting for approval')).toBeVisible()

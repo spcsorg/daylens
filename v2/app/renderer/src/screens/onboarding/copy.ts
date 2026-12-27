@@ -10,7 +10,7 @@ export const WELCOME_STEPS = [
 export const firmSees = (firm: string) => `What ${firm} sees`
 export const FIRM_SEES = [
   ['today', 'When you work for a client, including right now'],
-  ['apps', 'The app you use for it, like Excel or Teams'],
+  ['apps', 'The app and the kind of work, like Excel or a meeting'],
   ['directory', 'The client and project'],
   ['pencil', 'Anything you change or write in an entry'],
 ] as const
