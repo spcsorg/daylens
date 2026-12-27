@@ -97,7 +97,6 @@ async function bringIn(db: Db, orgId: string, actorId: string | null, now: numbe
       skipped.push({ name: member.name, reason: `Part of ${shortDate(startsOn)}. Daylens keeps whole days of leave.` });
     } else wanted.push({ odooId: l.id, memberId: member.id, type: types.get(m2o(l.holiday_status_id)) ?? "", startsOn, endsOn });
   }
-  if (unknown.size) skipped.push({ name: unknown.size === 1 ? "1 person in Odoo" : `${unknown.size} people in Odoo`, reason: "No one in Daylens has their work email." });
 
   return db.transaction(async (tx) => {
     // Saving the connection or switching this off waits here, or was first, and then what was read is another connection's or not wanted.
@@ -153,6 +152,7 @@ async function bringIn(db: Db, orgId: string, actorId: string | null, now: numbe
     }
     skipped.push(...unsure.values());
     skipped.sort((a, b) => a.name.localeCompare(b.name));
+    if (unknown.size) skipped.push({ name: unknown.size === 1 ? "1 person in Odoo" : `${unknown.size} people in Odoo`, reason: "No one in Daylens has their work email." });
     if (result.added + result.changed + result.removed) await tx.insert(s.auditLog).values({ orgId, actorId, action: "org.leave_synced", target: `org:${orgId}`, detail: `${result.added} added, ${result.changed} changed, ${result.removed} removed` });
     await tx.update(s.odooConnections).set({ leaveSyncedAt: new Date(now), leaveProblem: null, leaveSkipped: skipped }).where(eq(s.odooConnections.orgId, orgId));
     return result;
