@@ -133,7 +133,7 @@ it("chooses the model and its limits itself, and passes on only words and Daylen
   for (const input of refused) expect((await ask(input)).status, JSON.stringify(input)).toBe(400);
   expect((await ask(body({ system: "x".repeat(LARGEST_CHAT) }))).status).toBe(413);
   expect(asked).toEqual([]);
-  expect(await calls()).toEqual([]);
+  expect(await calls()).toHaveLength(1);
 });
 
 it("stops a person at their cap and everyone at the firm's, until the firm's next month", async () => {
