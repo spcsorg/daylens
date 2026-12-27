@@ -10,6 +10,7 @@ import { dayOf, identity, replaceTime } from './calendarTime.ts'
 import { corrections, forgetDeleted, onCorrections, setCorrections } from './corrections.ts'
 import { DateControls } from '../../shell/DateControls.tsx'
 import { StatusNotice } from '../../ui/status.tsx'
+import { StudyLabels } from '../settings/Study.tsx'
 import { DayFolder, FolderShapes } from './DayFolder.tsx'
 import { SessionDay } from './SessionDay.tsx'
 import { SessionWeek } from './SessionWeek.tsx'
@@ -64,7 +65,7 @@ export function Today({ nav, setNav, shell, rec, onAsk, onMark }: { nav: TodayNa
   }, rec?.first_day ?? null)
   const sourceLink = nav.jump !== undefined && nav.openHour !== null
   const { data, error, current } = useQuery<'sessions' | 'sessions_week' | 'month'>(
-    scope === 'day' ? { q: 'sessions', date, times: sourceLink ? [] : times } : scope === 'week' ? { q: 'sessions_week', start: weekStart(date), times } : { q: 'month', month: monthOf(date), times },
+    scope === 'day' ? { q: 'sessions', date, times: sourceLink ? [] : times, ...(shell?.study?.phase === 'on' && { study: true }) } : scope === 'week' ? { q: 'sessions_week', start: weekStart(date), times } : { q: 'month', month: monthOf(date), times },
     { live: changing(scope, date) },
   )
   const page = useRef<HTMLDivElement>(null)
@@ -138,6 +139,7 @@ export function Today({ nav, setNav, shell, rec, onAsk, onMark }: { nav: TodayNa
   const notice = (
     <div className="today-notice">
       <StatusNotice shell={shell} rec={rec} />
+      {shell?.study?.phase === 'on' && data && 'sessions' in data && <StudyLabels key={data.date} day={data} since={shell.study.since} />}
     </div>
   )
   return (

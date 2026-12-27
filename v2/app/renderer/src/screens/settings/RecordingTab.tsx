@@ -15,6 +15,7 @@ import { retentionCuts } from './retention.ts'
 import { Disclosure, Row, Section } from './Row.tsx'
 import { PreviousRecords } from './PreviousRecords.tsx'
 import { ShareRow } from './ShareUsage.tsx'
+import { StudyRow } from './Study.tsx'
 
 function names(list: string[]): string {
   return list.length < 2 ? list.join('') : `${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}`
@@ -167,6 +168,7 @@ export function RecordingTab({ shell, rec, onDeleted }: { shell: ShellState | nu
           <p className="settings-disclosure-text">{WHAT_GOES_TO_AI}</p>
         </Disclosure>
         {shell && shell.sharing !== undefined && <ShareRow shell={shell} />}
+        {shell?.study && <StudyRow study={shell.study} />}
         {/* The published policy is personal Daylens's. */}
         {!shell?.workAccount && (
           <Row label="Privacy policy">

@@ -31,6 +31,7 @@ function usageConfig(): string | undefined {
 }
 
 let enterprise = false
+let volunteer = false
 export default defineConfig({
   root: path.join(import.meta.dirname, 'renderer'),
   base: './',
@@ -39,12 +40,16 @@ export default defineConfig({
     name: 'daylens-edition',
     configResolved(config) {
       enterprise = config.env.VITE_DAYLENS_ENTERPRISE === '1'
+      volunteer = config.mode === 'volunteer'
+      if (volunteer && enterprise) throw new Error('The volunteer preview is only for personal Daylens')
     },
     transformIndexHtml() {
       if (enterprise) return [{ tag: 'meta', attrs: { name: 'daylens-enterprise', content: '1' } }]
+      if (volunteer) return [{ tag: 'meta', attrs: { name: 'daylens-volunteer', content: '1' } }]
     },
     generateBundle() {
       if (enterprise) return void this.emitFile({ type: 'asset', fileName: 'enterprise.json', source: enterpriseConfig() })
+      if (volunteer) return
       const usage = usageConfig()
       if (usage) this.emitFile({ type: 'asset', fileName: 'usage.json', source: usage })
     },

@@ -1,6 +1,6 @@
 // Builds macOS apps, the Windows x64 Store package (MSIX) or installer (NSIS), Enterprise for macOS or Windows (NSIS), or
 // the Linux .deb for this machine's architecture (x64 or arm64). Build on the target OS.
-// Usage: node app/package/build.ts [--dir] [--installer] [--test] [--prepackaged]
+// Usage: node app/package/build.ts [--dir] [--installer] [--test [--volunteer]] [--prepackaged]
 //   --dir stops at the app folder, without making archives.
 //   --installer builds personal Daylens's Windows installer instead of the Store package. It never wraps a folder from
 //   --dir: electron-builder writes the update feed (app-update.yml) into the app only when it packs for an installer.
@@ -36,8 +36,9 @@ import { installerPlugins } from './installerPlugins.ts'
 import { localIdentity, type LocalIdentity } from './localSigning.ts'
 import { enterprise, pilotSettings } from './windowsEnterprise.ts'
 
-const { values } = parseArgs({ options: { dir: { type: 'boolean' }, installer: { type: 'boolean' }, test: { type: 'boolean', default: false }, prepackaged: { type: 'boolean' } } })
+const { values } = parseArgs({ options: { dir: { type: 'boolean' }, installer: { type: 'boolean' }, test: { type: 'boolean', default: false }, volunteer: { type: 'boolean' }, prepackaged: { type: 'boolean' } } })
 const TEST = values.test!
+if (values.volunteer && (!TEST || values.dir || process.env.VITE_DAYLENS_ENTERPRISE === '1')) throw new Error('--volunteer needs a personal --test archive and an invented world')
 const WINDOWS = process.platform === 'win32'
 const LINUX = process.platform === 'linux'
 const MAC = process.platform === 'darwin'
@@ -54,7 +55,7 @@ const pilot = !LINUX && !TEST && WORK ? pilotSettings() : null
 const product = pilot ? enterprise.productName : 'Daylens'
 const helperApp = `${WORK ? enterprise.productName : 'Daylens'}.app`
 const ICONS = path.join(ROOT, 'build', ...(WORK ? ['enterprise'] : []))
-const output = path.join(OUT, TEST ? 'test' : pilot ? 'enterprise' : 'release')
+const output = path.join(OUT, values.volunteer ? 'volunteer' : TEST ? 'test' : pilot ? 'enterprise' : 'release')
 const edition = pilot && 'localDashboard' in pilot ? 'local'
   : !pilot?.server ? 'unconfigured-test' : pilot.server.startsWith('http:') ? 'local' : 'pilot'
 const artifact = (pilot ? 'Daylens-Enterprise-' + edition : 'Daylens') + '-${version}'
@@ -115,7 +116,7 @@ function sqlite(): void {
 
 function js(): void {
   rmSync(path.join(OUT, 'app'), { recursive: true, force: true })
-  run(process.execPath, [path.join(V2, 'node_modules', 'vite', 'bin', 'vite.js'), 'build', '--config', path.join(V2, 'app', 'vite.config.ts')])
+  run(process.execPath, [path.join(V2, 'node_modules', 'vite', 'bin', 'vite.js'), 'build', '--config', path.join(V2, 'app', 'vite.config.ts'), ...(values.volunteer ? ['--mode', 'volunteer'] : [])])
   run(process.execPath, [path.join(V2, 'node_modules', 'typescript', 'bin', 'tsc'), '-p', path.join(PKG, 'tsconfig.json')])
   mkdirSync(path.join(OUT, 'app', 'app', 'preload'), { recursive: true })
   copyFileSync(path.join(V2, 'app', 'preload', 'preload.cjs'), path.join(OUT, 'app', 'app', 'preload', 'preload.cjs'))
@@ -217,6 +218,7 @@ function config(sign: { teamId: string } | null, local: LocalIdentity | null, st
       ...(WINDOWS && !store ? [{ from: path.join(PKG, 'LICENSE.StdUtils.txt'), to: 'LICENSE.StdUtils.txt' }] : []),
     ],
     win: {
+      ...(values.volunteer && { artifactName: 'Daylens-Volunteer.zip' }),
       ...(pilot && { signExecutable: false }),
       icon: path.join(ICONS, 'icon.ico'),
       requestedExecutionLevel: 'asInvoker',
@@ -245,7 +247,7 @@ function config(sign: { teamId: string } | null, local: LocalIdentity | null, st
       synopsis: 'A calendar of what you did.',
       description: 'Daylens records the apps, windows and pages you use and turns them into a calendar of what you did, one you can ask anything.',
       // Named like the macOS and Windows packages; electron-builder's own name says amd64 for x64.
-      artifactName: `Daylens-\${version}-linux-${Arch[ARCH]}.\${ext}`,
+      artifactName: values.volunteer ? 'Daylens-Volunteer.zip' : `Daylens-\${version}-linux-${Arch[ARCH]}.\${ext}`,
     },
     // electron-builder's defaults leave out two libraries Electron loads, which a minimal Ubuntu doesn't have. The
     // version keeps apt from choosing OSS's libasound2 stand-in, which lacks symbols Electron needs.
@@ -254,7 +256,7 @@ function config(sign: { teamId: string } | null, local: LocalIdentity | null, st
       icon: path.join(ICONS, 'icon.icns'),
       category: 'public.app-category.productivity',
       minimumSystemVersion: '13.0',
-      artifactName: artifact + '-mac.${ext}',
+      artifactName: values.volunteer ? 'Daylens-Volunteer.zip' : artifact + '-mac.${ext}',
       // The helper and better-sqlite3 are already universal; the merge keeps them as they are.
       x64ArchFiles: `{${helperPath}/Contents/MacOS/daylens-capture-macos,Contents/Resources/app.asar.unpacked/node_modules/better-sqlite3/build/Release/better_sqlite3.node}`,
       identity: sign ? `(${sign.teamId})` : '-',
@@ -320,10 +322,17 @@ if (prepackaged) {
   js()
   helper()
 }
-// A test build stops at the app folder; it is never a release artifact.
-const targets = DIR ? ['dir'] : (pilot && WINDOWS) || values.installer ? ['nsis'] : WINDOWS ? ['appx'] : LINUX ? ['deb'] : ['dmg', 'zip']
+// Only the isolated volunteer rehearsal needs a downloadable test archive.
+const targets = values.volunteer ? ['zip'] : DIR ? ['dir'] : (pilot && WINDOWS) || values.installer ? ['nsis'] : WINDOWS ? ['appx'] : LINUX ? ['deb'] : ['dmg', 'zip']
 if (targets.includes('nsis')) await installerPlugins(path.join(OUT, 'nsis'))
 await build({ projectDir: V2, prepackaged, targets: (WINDOWS ? Platform.WINDOWS : LINUX ? Platform.LINUX : Platform.MAC).createTarget(targets, ARCH), config: config(sign, local, store), publish: 'never' })
+if (values.volunteer) {
+  const page = path.join(output, 'volunteer.html')
+  if (!existsSync(path.join(output, 'Daylens-Volunteer.zip'))) throw new Error('Missing volunteer archive')
+  copyFileSync(path.join(PKG, 'volunteer.html'), page)
+  copyFileSync(path.join(V2, 'app/renderer/public/app-icon.png'), path.join(output, 'app-icon.png'))
+  process.stdout.write(`${page}\n`)
+}
 
 if (WINDOWS) {
   if ((pilot || values.installer) && !DIR) process.stdout.write(`${path.join(output, installer.replace('${version}', version))}\nunsigned\n`)
