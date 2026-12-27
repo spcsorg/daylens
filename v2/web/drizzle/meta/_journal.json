@@ -222,15 +222,29 @@
     {
       "idx": 31,
       "version": "7",
-      "when": 1798373038598,
-      "tag": "0031_chat",
+      "when": 1798363027113,
+      "tag": "0031_firm_visits",
       "breakpoints": true
     },
     {
       "idx": 32,
       "version": "7",
-      "when": 1798373038899,
-      "tag": "0032_chat_policies",
+      "when": 1798363027430,
+      "tag": "0032_firm_visit_rules",
+      "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1798373961623,
+      "tag": "0033_chat",
+      "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1798373961930,
+      "tag": "0034_chat_policies",
       "breakpoints": true
     }
   ]

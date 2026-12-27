@@ -139,6 +139,23 @@ h1, h2, h3, p { margin: 0; }
 .notice.problem > svg { color: var(--danger); flex: none; }
 .notice-action { white-space: nowrap; font: var(--label); padding: var(--space-4) var(--space-8); margin-left: auto; margin-right: calc(-1 * var(--space-8)); border-radius: var(--radius-sm); }
 .notice-action:hover { background: rgb(0 0 0 / 0.05); }
+.visit-bar { flex: none; margin: var(--space-12) 40px 0; }
+/* On a phone the firms page has no bar above it for its title, and each firm is its name and Open, with the counts under them. */
+@media (max-width: 760px) {
+  .visit-bar { flex-wrap: wrap; justify-content: flex-end; margin-inline: var(--space-16); padding-block: var(--space-8); }
+  .visit-bar .grow { flex-basis: 100%; }
+  .main.firms .header .title { position: static; clip-path: none; }
+  .main.firms .header .grow { flex-basis: 0; }
+  .firms .table, .firms .table tbody { display: block; }
+  .firms .table thead { position: absolute; clip-path: inset(50%); width: 1px; overflow: hidden; }
+  .firms .table tr { display: flex; flex-wrap: wrap; align-items: center; gap: 2px var(--space-16); padding: var(--space-12) 0; border-bottom: 1px solid var(--ent-line); }
+  .firms .table tr::before { content: ""; order: 3; flex-basis: 100%; }
+  .firms .table td { order: 4; height: auto; padding: 0; border: 0; }
+  .firms .table td:first-child { order: 1; flex: 1; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+  .firms .table td:last-child { order: 2; }
+  .firms .table .btn { height: 40px; }
+  .firms .table td[data-label]::before { content: attr(data-label) " "; color: var(--ent-muted); }
+}
 .empty { display: flex; flex-direction: column; align-items: center; gap: var(--space-16); padding: var(--space-48) var(--space-24); text-align: center; color: var(--ent-secondary); }
 .empty .lede { font: var(--ent-headline); letter-spacing: -0.005em; color: var(--ent-ink); }
 .popover { position: absolute; top: calc(100% + 6px); left: 0; z-index: 55; background: var(--ent-surface); border: 1px solid var(--ent-line); border-radius: var(--radius-lg); box-shadow: var(--ent-shadow); padding: var(--space-4); min-width: 220px; max-height: 360px; overflow-y: auto; animation: menu-in 120ms ease-out; }
@@ -452,8 +469,8 @@ textarea.field { height: auto; padding: var(--space-8) var(--space-12); resize: 
 .btn[aria-busy="true"] { opacity: 0.6; cursor: progress; }
 .btn.danger-quiet { color: var(--danger); }
 .btn.danger-quiet:hover { background: var(--danger-soft); }
-.toast { position: fixed; left: 50%; bottom: var(--space-24); transform: translateX(-50%); display: flex; align-items: center; gap: var(--space-8); height: 36px; padding: 0 var(--space-16); border-radius: var(--radius-pill); background: var(--bg-float); box-shadow: var(--shadow-pop); font: var(--label); white-space: nowrap; z-index: 60; animation: float-in var(--reveal) var(--ease); }
-.toast.error > svg { color: var(--danger); }
+.toast { position: fixed; left: 50%; bottom: var(--space-24); transform: translateX(-50%); display: flex; align-items: center; gap: var(--space-8); width: max-content; max-width: calc(100% - 32px); min-height: 36px; padding: var(--space-8) var(--space-16); border-radius: var(--radius-pill); background: var(--bg-float); box-shadow: var(--shadow-pop); font: var(--label); overflow-wrap: anywhere; z-index: 60; animation: float-in var(--reveal) var(--ease); }
+.toast.error > svg { flex: none; color: var(--danger); }
 .toast .ok { color: var(--ok); display: inline-flex; }
 .settings-heading { font: var(--label); color: var(--text-2); margin: 0 0 var(--space-8) var(--space-4); }
 .settings-card { background: var(--bg-subtle); border: 1px solid var(--line); border-radius: 12px; padding: 0 var(--space-20); }
