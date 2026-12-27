@@ -38,7 +38,8 @@ it("counts who has started and puts the rest under whoever leads their team", as
   await env.pool.query("delete from devices where member_id = any($1)", [[auditor, adviser]]);
   const { left, begun, total } = await getStarted(as(owner), env.db);
   expect(total - begun.length).toBe(2);
-  expect(left).toContainEqual(expect.objectContaining({ you: false, lead: director, team: "Audit", people: [nameOf(auditor)] }));
+  // Hana leads Audit too, but Diane works in it.
+  expect(left).toContainEqual(expect.objectContaining({ you: false, lead: "Diane Ingabire", team: "Audit", people: [nameOf(auditor)] }));
   expect(left.flatMap((g) => g.people).sort()).toEqual([nameOf(auditor), nameOf(adviser)].sort());
   const theirs = await getStarted(as(director), env.db);
   expect(theirs.left).toMatchObject([{ you: true, team: "Audit", people: [nameOf(auditor)] }]);

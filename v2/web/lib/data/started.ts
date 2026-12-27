@@ -14,14 +14,18 @@ export function started(t: Tables, session: Session, hours: boolean) {
   const people = membersInScope(t, access).filter((m) => m.id !== member.id).sort((a, b) => a.name.localeCompare(b.name));
   const on = new Set(t.devices.map((d) => d.memberId));
   const teams = t.teams.filter((x) => x.orgId === org.id && !x.leadId);
-  const teamOf = (id: string) => teams.find((x) => t.teamMembers.some((r) => r.memberId === id && r.teamId === x.id));
+  const inTeam = (id: string, teamId: string) => t.teamMembers.some((r) => r.memberId === id && r.teamId === teamId);
+  const teamOf = (id: string) => teams.find((x) => inTeam(id, x.id));
   const owner = member.role === "owner" ? member : t.members.find((m) => m.orgId === org.id && m.role === "owner" && m.status === "active");
+  /** Whoever sees everything in the team and approves its weeks. When several do, someone who works in it comes first. */
+  const leadsOf = (teamId: string) => t.members
+    .filter((m) => m.role === "admin" && m.status === "active" && m.canApprove && t.accessGrants.some((g) => g.memberId === m.id && g.level === "everything" && g.teamId === teamId))
+    .sort((a, b) => Number(inTeam(b.id, teamId)) - Number(inTeam(a.id, teamId)) || a.name.localeCompare(b.name));
   const groups = new Map<string, { key: string; you: boolean; lead: string; team: string | null; people: string[] }>();
   for (const p of people.filter((m) => !on.has(m.id))) {
     const team = teamOf(p.id);
     // Someone who sees only some teams leads whoever they see here.
-    const lead = access.teamIds ? member : t.members.find((m) => m.id !== p.id && m.role === "admin" && m.status === "active" && m.canApprove &&
-      t.accessGrants.some((g) => g.memberId === m.id && g.level === "everything" && g.teamId === team?.id && team)) ?? owner;
+    const lead = access.teamIds ? member : (team && leadsOf(team.id).find((m) => m.id !== p.id)) ?? owner;
     const key = `${lead?.id}:${team?.id}`;
     const group = groups.get(key) ?? { key, you: lead?.id === member.id, lead: lead?.name ?? "", team: team?.name ?? null, people: [] };
     group.people.push(p.name);
