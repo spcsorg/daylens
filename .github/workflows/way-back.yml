@@ -143,7 +143,17 @@ jobs:
           s = open(p).read()
           o = '  await replaceAll(db, tables);\n'
           assert s.count(o) == 1
-          s = s.replace(o, o + '  await migrate(db, { migrationsFolder: "drizzle-next" });\n')
+          # Some tests make an admin of the whole firm after the update, straight in the database. The update gives access only to people
+          # who were admins before it, so this makes theirs one of those.
+          had = '''  await pool.query(`create function had_access() returns trigger language plpgsql security definer set search_path = public as $$ begin
+              insert into access_grants (org_id, member_id, level) values (new.org_id, new.id, 'everything') on conflict do nothing;
+              update members set can_leave = true, can_approve = true, can_export = true, can_add = true where id = new.id;
+              return null;
+            end $$;
+            create trigger had_access after insert or update of role, admin_scope on members for each row
+              when (new.role = 'admin' and new.admin_scope = 'org') execute function had_access()`);
+          '''.rstrip() + '\n'
+          s = s.replace(o, o + '  await migrate(db, { migrationsFolder: "drizzle-next" });\n' + had)
           open(p, 'w').write('import { migrate } from "drizzle-orm/node-postgres/migrator";\n' + s)
           E
           git diff --stat
