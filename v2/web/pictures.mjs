@@ -91,7 +91,7 @@ for (const [view, options] of views) {
 }
 // A firm that starts empty. Its lists are hidden, not deleted, so the owner can still sign in.
 await db.query("update clients set archived_at = now()");
-await db.query("update members set status = 'inactive' where email <> (select email from members where name = 'Paul Mwangi')");
+await db.query("update members set status = 'deactivated' where email <> (select email from members where name = 'Paul Mwangi')");
 const domain = (await db.query("select domains[1] as d from orgs")).rows[0].d;
 for (const [view, options] of views) {
   await attempt(`${view} paste`, async () => {
@@ -119,7 +119,7 @@ for (const [view, options] of views) {
       await o.shot(`${view}-saved-clients`, "/setup/clients");
     }
     await o.shot(`${view}-add-people`, "/setup/people");
-    await o.page.locator("textarea").fill(`Clara Nshuti, clara@${domain}, Audit, Director\nGrace Uwera, grace@${domain}, Audit, Approver\nBruno Keza, bruno@mail.example, Tax\nEric Habimana, eric@${domain}, Audit`);
+    await o.page.locator("textarea").fill(`Clara Nshuti, clara.${view}@${domain}, Audit, Director\nGrace Uwera, grace.${view}@${domain}, Audit, Approver\nBruno Keza, bruno@mail.example, Tax\nEric Habimana, eric.${view}@${domain}, Audit`);
     await o.page.getByRole("button", { name: "Continue" }).click();
     await o.shot(`${view}-check-people`);
     if (view === "light") {
@@ -127,7 +127,7 @@ for (const [view, options] of views) {
       await o.page.waitForURL("**/setup/share");
       await o.shot(`${view}-saved-people`, "/setup/people");
       await db.query("update clients set archived_at = now()");
-      await db.query("update members set status = 'inactive' where name in ('Clara Nshuti', 'Grace Uwera', 'Eric Habimana')");
+      await db.query("update members set status = 'deactivated' where name in ('Clara Nshuti', 'Grace Uwera', 'Eric Habimana')");
     }
     await o.close();
   });
