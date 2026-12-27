@@ -5,6 +5,7 @@ import type { AgentsAction, AgentsQuery, AgentsResults } from './agents.ts'
 import type { AiAction, AskEvent, AskQuery, AskResults } from './ai.ts'
 import type { AppsQuery, AppsResults } from './apps.ts'
 import type { AssistantsAction, AssistantsQuery, AssistantsResults } from './assistants.ts'
+import type { FirmAction } from './firm.ts'
 import type { OnboardingAction, WorkMember } from './onboarding.ts'
 import type { ChatEvent, ChatQuery, ChatResults } from './chat.ts'
 import type { SearchQuery, SearchResultsByQuery } from './search.ts'
@@ -127,7 +128,7 @@ type CoreAction =
   | { a: 'restart_capture' }
   | { a: 'bench'; marks: Record<string, number> }
 
-export type Action = CoreAction | SettingsAction | OnboardingAction | AiAction | AssistantsAction | TodayAction | AgentsAction | PageAction
+export type Action = CoreAction | SettingsAction | OnboardingAction | AiAction | AssistantsAction | TodayAction | AgentsAction | PageAction | FirmAction
 
 export interface WorkSyncStatus {
   state: 'syncing' | 'offline' | 'synced' | 'denied'
@@ -155,4 +156,5 @@ export interface ShellState {
   bench: boolean
 }
 
-export type ActionResult = { ok: true; result?: unknown } | { ok: false; error: string }
+// `message`: what the firm's server says to the person, shown as it is.
+export type ActionResult = { ok: true; result?: unknown } | { ok: false; error: string; message?: string }

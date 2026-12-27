@@ -6,7 +6,7 @@ import { act, useQuery } from '../../lib/api.ts'
 import { addDays, dateKey, dayMonth, parseKey, plainDay, rangeTitle, span } from '../../lib/format.ts'
 import { CalendarPicker } from '../../ui/CalendarPicker.tsx'
 import { Button, Toggle } from '../../ui/controls.tsx'
-import { EnterpriseIcon, Icon } from '../../ui/Icon.tsx'
+import { Icon } from '../../ui/Icon.tsx'
 import { Dialog, Popover, useToast } from '../../ui/overlays.tsx'
 import { ADDON, ADDON_LABEL, errorText, noWindowsText, pauseText, recordingState, seesNoWindows, useAllowStep } from '../../ui/status.tsx'
 import { useOpenPrivacy } from './AiTab.tsx'
@@ -167,9 +167,12 @@ export function RecordingTab({ shell, rec, onDeleted }: { shell: ShellState | nu
           <p className="settings-disclosure-text">{WHAT_GOES_TO_AI}</p>
         </Disclosure>
         {shell && shell.sharing !== undefined && <ShareRow shell={shell} />}
-        <Row label="Privacy policy">
-          <Button onClick={openPrivacy}>Read</Button>
-        </Row>
+        {/* The published policy is personal Daylens's. */}
+        {!shell?.workAccount && (
+          <Row label="Privacy policy">
+            <Button onClick={openPrivacy}>Read</Button>
+          </Row>
+        )}
       </Section>
       <Section title="History">
         <PreviousRecords />
@@ -194,14 +197,12 @@ export function RecordingTab({ shell, rec, onDeleted }: { shell: ShellState | nu
   )
 }
 
-/** How long history is kept: a menu of lengths, and a warning before a shorter one deletes days now. `select` draws the
- * trigger as Enterprise Settings' plain select. */
-export function KeepHistory({ rec, privacy, select = false }: { rec: RecordingView | null; privacy: PrivacyView | null; select?: boolean }) {
+/** How long history is kept: a menu of lengths, and a warning before a shorter one deletes days now. */
+function KeepHistory({ rec, privacy }: { rec: RecordingView | null; privacy: PrivacyView | null }) {
   const [open, setOpen] = useState(false)
   const [shorten, setShorten] = useState<{ days: number; label: string; deletes: string } | null>(null)
   const toast = useToast()
-  const options = select ? KEEP.map((k) => ({ days: k.days, label: k.days === null ? 'Forever' : `${k.days} days` })) : KEEP
-  const keep = options.find((k) => k.days === (privacy?.retention_days ?? null))
+  const keep = KEEP.find((k) => k.days === (privacy?.retention_days ?? null))
   const label = keep?.label ?? `${privacy?.retention_days} days`
   const deletesNow = (days: number | null) => retentionCuts(rec?.first_day ?? null, days, Date.now())
   const save = async (days: number | null) => {
@@ -210,19 +211,12 @@ export function KeepHistory({ rec, privacy, select = false }: { rec: RecordingVi
   }
   return (
     <div className="settings-anchor">
-      {select ? (
-        <button type="button" className="ent-select" aria-expanded={open} disabled={!rec || !privacy} onClick={() => setOpen((o) => !o)}>
-          {privacy ? label : '…'}
-          <EnterpriseIcon name="chevron-down" small />
-        </button>
-      ) : (
-        <Button className="settings-popup" disabled={!rec || !privacy} onClick={() => setOpen((o) => !o)}>
-          {label}
-          <Icon name="chevron-down" size={12} />
-        </Button>
-      )}
-      <Popover open={open} onClose={() => setOpen(false)} className={select ? 'ent-menu ent-retention' : ''}>
-        {options.map((k) => (
+      <Button className="settings-popup" disabled={!rec || !privacy} onClick={() => setOpen((o) => !o)}>
+        {label}
+        <Icon name="chevron-down" size={12} />
+      </Button>
+      <Popover open={open} onClose={() => setOpen(false)}>
+        {KEEP.map((k) => (
           <button
             key={k.label}
             className="menu-item"
@@ -271,7 +265,7 @@ function siteOf(text: string): string | null {
   return /^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(t) ? t : null
 }
 
-export function NeverRecord({ exclusions, defaults: all, seen, platform, review = false }: { exclusions: Exclusion[]; defaults: Omit<Exclusion, 'is_default'>[]; seen: { id: string; name: string }[]; platform: string; review?: boolean }) {
+function NeverRecord({ exclusions, defaults: all, seen, platform, review = false }: { exclusions: Exclusion[]; defaults: Omit<Exclusion, 'is_default'>[]; seen: { id: string; name: string }[]; platform: string; review?: boolean }) {
   const [adding, setAdding] = useState(false)
   const [confirming, setConfirming] = useState(false)
   const managers = useRef<HTMLElement | null>(null)

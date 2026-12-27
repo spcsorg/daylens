@@ -120,6 +120,13 @@
   padding-inline: 10px;
 }
 
+.nav-sep {
+  flex: none;
+  height: 1px;
+  margin: var(--space-8) 10px;
+  background: var(--line);
+}
+
 .sidebar .spacer {
   flex: 1;
 }
@@ -201,6 +208,48 @@
   opacity: 1;
   transform: none;
   transition-delay: 100ms;
+}
+
+.nav:disabled {
+  opacity: 0.5;
+}
+
+/* The person's initials hang a little past an icon's 16px, on the same centre, so names line up with the labels above. */
+.account-initials {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  margin: 0 -4px;
+  border-radius: 50%;
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font: var(--tag);
+  line-height: 1;
+}
+
+.account-menu {
+  width: 232px;
+  transform-origin: bottom left;
+  -webkit-app-region: no-drag;
+}
+
+.account-menu .menu-item {
+  gap: 10px;
+}
+
+.account-menu .menu-item svg {
+  flex: none;
+  color: var(--text-2);
+}
+
+.account-who {
+  display: flex;
+  flex-direction: column;
+  padding: var(--space-6) var(--space-12);
+  font: var(--caption);
+  color: var(--text-3);
 }
 
 [data-collapsed] .notice.paused {

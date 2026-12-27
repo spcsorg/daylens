@@ -19,6 +19,7 @@ export const AUDIT_ACTIONS: Record<string, string> = {
   "org.set_up": "Setup marked as finished",
   "org.seeded": "Sample data loaded",
   "org.policy_changed": "Policy changed",
+  "org.ai_changed": "AI for Chat changed",
   "org.odoo_changed": "Odoo connection changed",
   "org.odoo_key_rotated": "Odoo key secret rotated",
   "org.pruned": "Old data deleted",

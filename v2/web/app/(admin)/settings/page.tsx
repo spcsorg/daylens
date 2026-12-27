@@ -11,6 +11,7 @@ import { Icon } from "../../ui/Icon";
 import { Header, Steps } from "../../ui/parts";
 import { AccessTab } from "./AccessTab";
 import { AuditTab } from "./AuditTab";
+import { ChatAi } from "./ChatAi";
 import { ClaudeTab } from "./ClaudeTab";
 import { LeaveSync } from "./LeaveSync";
 import { MembersTab, OdooTab, PolicyTab } from "./SettingsScreen";
@@ -52,6 +53,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
           <Link href="/settings?tab=audit" aria-current={tab === "audit" ? "page" : undefined}>Audit log</Link>
         </nav>}
         {data && tab === "policy" && <PolicyTab data={data} />}
+        {data && tab === "policy" && <ChatAi ai={data.policy.ai ?? null} canEdit={data.canEdit} />}
         {data && tab === "members" && <MembersTab data={data} />}
         {data && tab === "access" && <AccessTab data={data} />}
         {data && tab === "odoo" && <OdooTab odoo={await getOdoo(session)} canEdit={data.canEdit} />}

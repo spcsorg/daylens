@@ -88,6 +88,8 @@
   .setup-teamless tbody tr[data-problem="true"] { border-bottom: 0; }
   .setup-table.setup-teamless tbody tr td { width: auto; height: auto; border: 0; }
   .setup-table.setup-teamless tbody tr td:nth-child(1):not([colspan]) { flex: 1; }
+  .setup-table.setup-teamless tbody tr td[colspan] { flex-basis: 100%; }
+  .setup-teamless tr[data-problem="true"] .setup-choices { padding-left: 8px; }
   .setup-table.setup-teamless tbody tr td:nth-child(3) { order: 1; flex-basis: 100%; }
   .setup-choices { justify-content: flex-start; }
 }

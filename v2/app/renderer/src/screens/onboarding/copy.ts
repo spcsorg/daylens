@@ -3,10 +3,10 @@
 export const WELCOME_STEPS = [
   { phase: 1, title: 'Your calendar fills itself in', lead: 'Meetings, documents and email become your day, grouped by client.' },
   { phase: 2, title: 'Calls are picked up for you', lead: 'Teams calls land in your day on their own.' },
-  { phase: 3, title: 'Change anything by asking', lead: 'Type a sentence to fix an entry.' },
+  { phase: 3, title: 'Ask about any day', lead: 'Chat answers from what you worked on.' },
 ] as const
 
-// The last page, before anything is recorded. Settings says the same in one line, and both must stay true of what syncs.
+// The last page, before anything is recorded, and Settings › Account. It must stay true of what syncs.
 export const firmSees = (firm: string) => `What ${firm} sees`
 export const FIRM_SEES = [
   ['today', 'When you work, including right now'],
@@ -20,7 +20,7 @@ export const FIRM_NEVER_SEES = [
   ['mic', 'Screenshots, sound, or what you type in other apps'],
 ] as const
 export const FIRM_WHO = 'Your firm’s owner, admins and anyone they give access see this as you work. Whoever approves your week sees it once you send it.'
-export const FIRM_WHEN = 'Evenings and weekends count if you use this computer. Pause any time from your name, bottom left.'
+export const FIRM_WHEN = 'Evenings and weekends count if you use this computer. Pause any time in Settings.'
 
 export const WRONG_CODE = 'That code didn’t work. Try the newest email.'
 

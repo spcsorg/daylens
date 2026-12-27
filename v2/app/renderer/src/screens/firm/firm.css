@@ -1,0 +1,394 @@
+/* The firm's pages, laid out like Apps (screens/apps/apps.css): a list on the left, what is open in a card on the right. */
+.firm-step {
+  display: contents;
+}
+
+.firm-initials {
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-family: var(--sans);
+  font-weight: 600;
+  line-height: 1;
+}
+
+.firm-row {
+  row-gap: 0;
+}
+
+.firm-row-note {
+  grid-column: 2 / span 2;
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: var(--caption);
+  color: var(--text-3);
+}
+
+.firm-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.firm-people {
+  flex: none;
+  width: clamp(220px, 35%, 340px);
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+}
+
+.firm-people .apps-list {
+  width: 100%;
+  min-height: 0;
+  flex: 1;
+}
+
+.firm-people .apps-filter {
+  flex: none;
+}
+
+.firm-elsewhere {
+  align-self: flex-start;
+  margin: 0 0 var(--space-12);
+  padding: var(--space-6) var(--space-12);
+  border-radius: var(--radius-pill);
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font: var(--label);
+}
+
+.firm-heading {
+  font: var(--headline);
+}
+
+.app-detail .firm-heading {
+  margin-bottom: calc(-1 * var(--space-8));
+}
+
+.firm-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.firm-list li,
+.firm-list li > button {
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+  min-height: 40px;
+}
+
+.firm-list li {
+  padding: var(--space-6) 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.firm-list li:last-child {
+  border-bottom: 0;
+}
+
+.firm-list li:has(> button) {
+  padding: 0;
+}
+
+.firm-list li > button {
+  width: 100%;
+  text-align: left;
+}
+
+.firm-list b,
+.firm-entry b {
+  font: var(--label);
+}
+
+.firm-list small {
+  display: block;
+  font: var(--caption);
+  color: var(--text-3);
+}
+
+.firm-facts {
+  display: grid;
+  gap: var(--space-8);
+  margin: 0;
+  padding-top: var(--space-16);
+  border-top: 1px solid var(--line);
+}
+
+.firm-facts > div {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr);
+}
+
+.firm-facts dt {
+  color: var(--text-3);
+}
+
+.firm-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.firm-flag {
+  color: var(--accent-text);
+}
+
+.firm-note {
+  padding: var(--space-12) var(--space-16);
+  border-radius: var(--radius-md);
+  background: var(--bg-hover);
+}
+
+.firm-note b {
+  font: var(--label);
+}
+
+/* A week's hours by project and day. */
+.firm-table {
+  width: 100%;
+  border-collapse: collapse;
+  font: var(--label-regular);
+  font-variant-numeric: tabular-nums;
+}
+
+.firm-table :is(th, td) {
+  padding: var(--space-8) var(--space-6);
+  border-bottom: 1px solid var(--line);
+  text-align: right;
+  vertical-align: top;
+  white-space: nowrap;
+}
+
+.firm-table thead th {
+  font: var(--caption);
+  color: var(--text-3);
+}
+
+.firm-table th[scope='row'] {
+  width: 40%;
+  padding-left: 0;
+  font: var(--label);
+  text-align: left;
+  white-space: normal;
+}
+
+.firm-table small {
+  display: block;
+  font: var(--caption);
+  color: var(--text-3);
+}
+
+.firm-table tr > :last-child {
+  padding-right: 0;
+  font: var(--label);
+}
+
+.firm-table tfoot tr:last-child > * {
+  border-bottom: 0;
+}
+
+.firm-table .firm-recorded > * {
+  font: var(--label-regular);
+  color: var(--text-3);
+}
+
+.firm-reason {
+  display: grid;
+  gap: var(--space-16);
+}
+
+.firm-reason textarea {
+  width: 100%;
+  height: auto;
+  padding: var(--space-8) var(--space-12);
+  resize: vertical;
+}
+
+.firm-reason [role='alert'] {
+  color: var(--danger);
+}
+
+/* My timesheet */
+.firm-sheet {
+  max-width: 760px;
+}
+
+.firm-state {
+  margin-bottom: var(--space-16);
+  color: var(--text-2);
+}
+
+.firm-state[data-late] {
+  color: var(--danger);
+}
+
+.firm-sheet > .firm-note {
+  margin-bottom: var(--space-16);
+}
+
+.firm-day {
+  padding: var(--space-12) 0;
+  border-top: 1px solid var(--line);
+}
+
+.firm-day-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+  min-height: 28px;
+}
+
+.firm-day-head h2 {
+  font: var(--headline);
+}
+
+.firm-day-head > .grow {
+  font: var(--caption);
+  color: var(--text-3);
+}
+
+.firm-day-head b {
+  font: var(--label);
+}
+
+.firm-line {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 6fr) 76px 28px;
+  align-items: center;
+  gap: var(--space-8);
+  padding-top: var(--space-8);
+}
+
+.firm-line .field {
+  height: 36px;
+  width: 100%;
+  border-color: var(--line);
+}
+
+.firm-line .field:focus {
+  border-color: var(--text);
+}
+
+.firm-line[data-wrong] .field {
+  border-color: var(--danger);
+}
+
+.firm-hours {
+  text-align: right;
+}
+
+.firm-hours::-webkit-inner-spin-button {
+  display: none;
+}
+
+.firm-entry {
+  display: flex;
+  gap: var(--space-12);
+  padding-top: var(--space-8);
+}
+
+.firm-entry p {
+  color: var(--text-2);
+}
+
+.firm-picker {
+  position: relative;
+}
+
+.firm-picker > .field {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  text-align: left;
+}
+
+.firm-picker > .field > .grow {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.firm-menu {
+  min-width: 260px;
+  max-height: 300px;
+  overflow-y: auto;
+}
+
+.firm-menu p {
+  padding: var(--space-6) var(--space-12) var(--space-2);
+  font: var(--caption);
+  color: var(--text-3);
+}
+
+.firm-more {
+  margin-left: calc(-1 * var(--space-16));
+}
+
+.firm-foot {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  padding: var(--space-12) var(--space-24);
+  border-top: 1px solid var(--line);
+  color: var(--text-3);
+}
+
+/* Reports */
+.firm-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-16);
+  margin: 0 0 var(--space-32);
+}
+
+.firm-stats > div {
+  padding: var(--space-16);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-card);
+}
+
+.firm-stats dt,
+.firm-stats small {
+  font: var(--caption);
+  color: var(--text-3);
+}
+
+.firm-stats dd {
+  margin: var(--space-4) 0;
+  font: var(--section-title);
+  letter-spacing: -0.02em;
+}
+
+.firm-columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-32);
+}
+
+.firm-rank {
+  grid-template-columns: minmax(0, 1fr) auto;
+  margin: 0 calc(-1 * var(--space-12));
+  width: calc(100% + 2 * var(--space-12));
+}
+
+.firm-rank .app-row-share {
+  grid-column: 1 / span 2;
+}
+
+.firm-rank:disabled:hover {
+  background: transparent;
+}
