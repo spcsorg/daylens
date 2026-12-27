@@ -91,7 +91,7 @@ export function WeekEditor({ week, current, summary }: { week: MyWeek; current: 
           {editable && unused && <p className="week-sub">No projects are assigned to you this week.</p>}
           {error && <p role="alert" className="notice problem">{error}</p>}
           <fieldset disabled={busy}>
-            {!(blank && unused) && days.map(({ date, seconds, unassignedSeconds }) => {
+            {!(blank && unused) && days.map(({ date, seconds, unassignedSeconds, projects: recordedFor }) => {
               const day = longDate(date);
               const rows = lines.filter((line) => line.date === date);
               const available = projects.filter((p) => p.dates.includes(date));
@@ -100,6 +100,11 @@ export function WeekEditor({ week, current, summary }: { week: MyWeek; current: 
                 change([...lines, { date, projectId: "", description: "", hours: 0 }])}>
                 <Icon name="plus" />Add entry
               </button>;
+              // Rounding to quarter hours can leave a short piece of work out of the day's entries.
+              const missing = recordedFor.flatMap((r) => {
+                const project = projects.find((p) => p.id === r.projectId);
+                return project && r.seconds >= 60 && !rows.some((row) => row.projectId === r.projectId) ? [`${hrs(r.seconds)} for ${project.clientName} · ${project.name}`] : [];
+              });
               if (!rows.length && !seconds) return (
                 <div className="week-empty" key={date}>
                   <h2 className="grow">{day}</h2>
@@ -112,6 +117,7 @@ export function WeekEditor({ week, current, summary }: { week: MyWeek; current: 
                     <div className="grow">
                       <h2>{day}</h2>
                       {editable && <small>{hrs(seconds)} recorded{!!unassignedSeconds && ` · ${hrs(unassignedSeconds)} without a project`}</small>}
+                      {editable && !!missing.length && <small>Not entered: {missing.join(", ")}</small>}
                     </div>
                     <strong>{hours(rows)}</strong>
                     {add}

@@ -332,7 +332,7 @@ function MemberDialog({ member, data, onClose, notify }: { member: SettingsMembe
     return (
       <Dialog title={`Deactivate ${member.name}?`} onClose={() => setConfirm(false)} onSubmit={toggleActive}>
         <p className="muted">
-          {name} leaves People, Timesheets and Attendance{member.role === "owner" || member.role === "admin" ? " and can’t open the dashboard" : ""}. Their history stays, and you can reactivate them here.
+          {name} can’t sign in any more, and leaves People and Attendance. Weeks they already sent stay in Approvals. Their history stays, and you can reactivate them here.
         </p>
         <div className="dialog-actions">
           <button type="button" className="btn quiet small" onClick={() => setConfirm(false)}>Cancel</button>
