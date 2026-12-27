@@ -347,7 +347,7 @@ final class TitleWorker: Thread {
 
   /// The window's file, from `AXDocument` (a file URL); only local files are kept.
   private func documentPath(_ win: AXUIElement) -> String? {
-    guard let s = string(win, kAXDocumentAttribute), let url = URL(string: s), url.isFileURL, !url.path.isEmpty else { return nil }
+    guard access.granted, let s = string(win, kAXDocumentAttribute), let url = URL(string: s), url.isFileURL, !url.path.isEmpty else { return nil }
     return url.path
   }
 
