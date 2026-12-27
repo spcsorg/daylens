@@ -24,7 +24,7 @@ export default async function PeoplePage({ searchParams }: { searchParams: Promi
 
   return (
     <>
-      <Header title="People" sub={p.current ? `This week · ${p.label}` : `Week of ${p.label}`}>
+      <Header title="People report" sub={p.current ? `This week · ${p.label}` : `Week of ${p.label}`}>
         <Steps earlier={href(params, { date: p.earlier })} later={p.later && href(params, { date: p.later })} />
         {me.can.export && <ExportButtons table="people" params={{ ...params, date: p.from }} disabled={!rows.length} />}
       </Header>

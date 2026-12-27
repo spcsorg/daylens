@@ -59,7 +59,7 @@ Owners, and admins they allow, can download what they see. Each download goes in
   - for Ask: your question, the earlier conversation, and excerpts from your record for the days or hours it asks about.
 
   With Claude Code, Claude Code adds your Claude account's email address, which goes only to Anthropic. Nothing is sent with No AI. Account lists the last 50 sends the AI answered, and when.
-- **On the dashboard:** Ask in Reports works its answers out from the report's own numbers, without sending anything to an AI provider. Each question an admin asks is logged with its answer, up to a daily limit; the firm's owners and the admin who asked can read it.
+- **On the dashboard:** Intelligence works its answers out from the report's own numbers, without sending anything to an AI provider. Each question an admin asks is logged with its answer, up to a daily limit; the firm's owners and the admin who asked can read it.
 
 ## Sign-in
 
@@ -79,7 +79,7 @@ We don't sell your information, and we don't use it for advertising.
 
 ## How long it's kept
 
-- Work blocks, daily totals, timesheets never sent, and questions asked in Reports with their answers: your firm's activity setting, 13 months by default.
+- Work blocks, daily totals, timesheets never sent, and questions asked in Intelligence with their answers: your firm's activity setting, 13 months by default.
 - Timesheets that were sent: your firm's timesheet setting, 7 years by default.
 - Your name, work email, title, role and teams, your firm's clients and projects, recorded leave, devices, deletion markers and the rest of the audit log: as long as your firm uses Daylens, including after you're deactivated.
 - On your computer: as long as you choose in Settings. You can also delete an app's or a site's activity from your record.

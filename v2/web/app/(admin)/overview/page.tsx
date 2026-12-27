@@ -6,7 +6,7 @@ import { period } from "@/lib/period";
 import { openPage, requireSession, today } from "@/lib/session";
 import { AutoRefresh } from "../../ui/AutoRefresh";
 import { Filters } from "../../ui/Filters";
-import { Empty, Header, Segmented, Stat, Steps } from "../../ui/parts";
+import { AskButton, Empty, Header, Segmented, Stat, Steps } from "../../ui/parts";
 import { ActiveNow, ByClient, leadSentence } from "./Overview";
 
 type Params = Record<string, string | undefined>;
@@ -31,27 +31,26 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
   if (params.date) report.set("date", params.date);
   if (team) report.set("team", team.id);
   const approvals = report.size ? `/timesheets?${report}` : "/timesheets";
-  report.set("ask", "1");
   if (params.client) report.set("client", params.client);
   const waiting = me.waitingTimesheets;
 
   return (
     <>
-      <Header title={me.member.scope ? "My Team" : "My Firm"} sub={sub}>
+      <Header title={me.member.scope ? "Team" : "Firm"} sub={sub}>
         <Segmented
           options={(["day", "week", "month"] as const).map((k) => ({ label: k[0]!.toUpperCase() + k.slice(1), href: href(params, { period: k, date: undefined }), current: p.kind === k }))}
         />
         <Steps earlier={href(params, { date: p.earlier })} later={p.later && href(params, { date: p.later })} />
+        <AskButton params={report} />
       </Header>
-      <div className="scroll">
+      <div className="scroll overview">
         <AutoRefresh seconds={30} />
-        <div className="lead">
-          {o.totalSeconds > 0 && <p>{leadSentence(o, p.current)}</p>}
-          <div className="lead-actions">
+        {(o.totalSeconds > 0 || waiting > 0) && (
+          <div className="lead">
+            {o.totalSeconds > 0 && <p>{leadSentence(o, p.current)}</p>}
             {waiting > 0 && <Link className="btn small primary" href={approvals}>Review {waiting} week{waiting === 1 ? "" : "s"}</Link>}
-            <Link className="btn small secondary" href={`/reports?${report}`}>Ask Daylens</Link>
           </div>
-        </div>
+        )}
         <Filters
           filters={[
             { key: "team", label: "Team", all: "All teams", options: me.teams.map((t) => ({ value: t.id, label: t.name })) },
