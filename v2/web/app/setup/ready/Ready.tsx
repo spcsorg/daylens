@@ -15,7 +15,7 @@ export function Ready({ data }: { data: Setup }) {
     <section className="setup-end setup-ready">
       <h1>Thank you, {data.you.split(" ")[0]}.</h1>
       <p>{data.firm} has {count(clients.length, "client", "clients")}, {count(projects, "project", "projects")} and {count(data.seen.length + 1, "person", "people")}.</p>
-      <div className="folders" data-many={data.teams.length > 4}>
+      <div className="folders" data-many={data.teams.length > 3}>
         {data.teams.map((team, i) => (
           <TeamFolder
             key={team.id}
