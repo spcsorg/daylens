@@ -31,4 +31,9 @@ jobs:
           foreach ($bad in 'clerk.daylens.test', 'https://daylens.test', 'http://127.0.0.1', 'http://localhost', 'pk_test_', 'Y2xlcmsuZGF5bGVucy50ZXN0') { "TEST VALUE $bad $($asar.Contains($bad))" }
           [regex]::Matches($asar, 'https://[a-z0-9.-]*(clerk|christian-tonny)[a-z0-9.-]*[a-z0-9/._-]{0,40}') | ForEach-Object Value | Sort-Object -Unique | ForEach-Object { "ADDRESS $_" }
           [regex]::Matches($asar, '"version": ?"2\.[^"]+"') | ForEach-Object Value | Sort-Object -Unique | ForEach-Object { "APP $_" }
+          $live = [regex]::Match((Invoke-WebRequest -UseBasicParsing 'https://daylens.christian-tonny.dev/sign-in').Content, 'pk_live_[A-Za-z0-9+/=]{10,}').Value
+          "LIVE PAGE HAS A KEY $($live.Length -gt 10)"
+          $keys = @([regex]::Matches($asar, 'pk_(live|test)_[A-Za-z0-9+/=]{10,}') | ForEach-Object Value | Sort-Object -Unique)
+          "KEYS INSIDE $($keys.Count)"; $keys | ForEach-Object { "  $($_.Substring(0, 8)) same as the live dashboard: $($_ -ceq $live)" }
+          [regex]::Matches($asar, '.{0,60}(http://127\.0\.0\.1|pk_test_).{0,40}') | Select-Object -First 12 | ForEach-Object { "  NEAR [" + ($_.Value -replace '[^\x20-\x7e]', '?') + "]" }
           "UPDATE FILE:"; Get-Content "$dir\resources\app-update.yml"
