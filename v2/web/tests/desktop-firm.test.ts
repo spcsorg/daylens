@@ -6,12 +6,18 @@ import { getCatalog, getDirectory, getPeople, getPerson, getTimesheetReview, get
 import { getMyWeek } from "@/lib/data/my-week";
 import { getReports } from "@/lib/data/reports";
 import { appDb } from "@/lib/db/client";
+import { loadWaiting } from "@/lib/db/store";
 import type { Role } from "@/lib/domain/model";
 import { authenticateDesktop } from "@/lib/work-email";
 import { NOW, seededDatabase } from "./db";
 
 vi.mock("@/lib/work-email", () => ({ authenticateDesktop: vi.fn() }));
 vi.mock("@/lib/db/client", async (original) => ({ ...(await original<typeof import("@/lib/db/client")>()), appDb: vi.fn() }));
+
+vi.mock("@/lib/db/store", async (original) => {
+  const store = await original<typeof import("@/lib/db/store")>();
+  return { ...store, loadWaiting: vi.fn(store.loadWaiting) };
+});
 
 const owner = "Paul Mwangi", teamAdmin = "Diane Ingabire", approver = "Patrick Mugisha", employee = "Grace Mukamana", outsider = "Mercy Atieno";
 const week = { from: "2026-11-16", to: "2026-11-22" };
@@ -73,6 +79,9 @@ it("lists only the pages each person may open, with how many weeks wait for them
     pages: ["my-week", "approvals"], waiting: submitted.filter((s) => named.has(s.memberId)).length, chat: false, me: null, timeZone: "Africa/Kigali",
   });
 
+  vi.mocked(loadWaiting).mockRejectedValueOnce(new Error("no count"));
+  expect(await firm()).toMatchObject({ pages: ["my-week", "approvals"], waiting: null });
+
   signIn(employee);
   expect(await firm()).toEqual({ pages: ["my-week"], waiting: 0, chat: false, me: null, timeZone: null });
 });
@@ -90,6 +99,7 @@ it("gives each page the same data as the web page", async () => {
     ["people", { date, client }, await getPeople(s, { ...week, clientId: client }, NOW, db)],
     ["person", { id: person, date, range: "week" }, await getPerson(s, { ...week, memberId: person }, NOW, db)],
     ["reports", { date }, await getReports(s, { weekStart: date }, db, NOW)],
+    ["reports", { date, client: "unattributed" }, await getReports(s, { weekStart: date, clientId: "unattributed" }, db, NOW)],
     ["directory", {}, await getDirectory(s, db)],
   ];
   for (const [page, query, data] of pairs) expect((await read(page, query)).data, page).toEqual(plain(data));
@@ -179,6 +189,7 @@ it("refuses a wrong account, an unknown page and anything it can't read", async 
     await write(page, {}, 404);
   }
   await read("people", { team: "x' or 1=1" }, 400);
+  await read("people", { client: "unattributed" }, 400);
   await read("people", { date: "2026-02-31" }, 400);
   await read("person", {}, 400);
   for (const body of ["{", "[]", "null", JSON.stringify({ sheets: [{ id: "x", version: 1 }] })]) expect(await write("approve", body, 400)).toEqual({ error: "invalid" });
