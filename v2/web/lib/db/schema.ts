@@ -289,8 +289,12 @@ export const leave = pgTable(
     type: text().notNull(),
     startsOn: date({ mode: "string" }).notNull(),
     endsOn: date({ mode: "string" }).notNull(),
+    /** The hr.leave record it came from. Leave typed into Daylens has none. */
+    odooId: integer(),
+    /** The last run couldn't tell from Odoo whether it still stands. It stays, and can be changed or removed here. */
+    odooUnsure: boolean().notNull().default(false),
   },
-  (t) => [index().on(t.orgId, t.startsOn), index().on(t.memberId, t.startsOn), check("leave_dates_in_order", sql`${t.endsOn} >= ${t.startsOn}`)],
+  (t) => [index().on(t.orgId, t.startsOn), index().on(t.memberId, t.startsOn), unique().on(t.orgId, t.odooId), check("leave_dates_in_order", sql`${t.endsOn} >= ${t.startsOn}`)],
 );
 
 export const auditLog = pgTable(
@@ -315,6 +319,11 @@ export const odooConnections = pgTable("odoo_connections", {
   database: text().notNull(),
   login: text().notNull(),
   apiKey: text().notNull(),
+  leaveSync: boolean().notNull().default(false),
+  leaveSyncedAt: at(),
+  /** Why the last try failed, until one works. */
+  leaveProblem: text(),
+  leaveSkipped: jsonb().$type<{ name: string; reason: string }[]>().notNull().default([]),
 });
 
 /** The Odoo timesheet line each approved Daylens line became, so sending a week again updates instead of duplicating. */

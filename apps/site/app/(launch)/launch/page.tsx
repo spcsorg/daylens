@@ -1,5 +1,5 @@
 import Backdrop from "../_launch/Backdrop";
-import { Footer, Nav } from "../_launch/Chrome";
+import { Downloads, Footer, Nav } from "../_launch/Chrome";
 import { COPY } from "../_launch/content";
 import Signup from "../_launch/Signup";
 import Stage from "../_launch/Stage";
@@ -68,6 +68,7 @@ export default function Page() {
           <section className="lx-closing" id="join" aria-labelledby="lx-closing-title">
             <h2 id="lx-closing-title">{COPY.closing}</h2>
             <p>{COPY.platforms}</p>
+            <Downloads />
             <Signup id="lx-email-closing" />
           </section>
 

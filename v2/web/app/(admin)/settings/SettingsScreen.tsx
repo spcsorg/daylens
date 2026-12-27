@@ -23,7 +23,7 @@ function usePulse(): [boolean, () => void, () => void] {
   return [on, () => setOn(true), () => setOn(false)];
 }
 
-function Row({ label, detail, error, children }: { label: string; detail: string; error?: string; children: React.ReactNode }) {
+export function Row({ label, detail, error, children }: { label: string; detail: string; error?: string; children: React.ReactNode }) {
   return (
     <div className="settings-row">
       <div className="settings-row-text">

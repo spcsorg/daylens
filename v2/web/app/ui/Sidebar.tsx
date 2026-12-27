@@ -28,7 +28,7 @@ export function Sidebar({
   signOut,
 }: {
   org: string;
-  waiting: number;
+  waiting: number | null;
   admin: { name: string; role: Role; scope: string[] | null };
   /** What their access opens, from lib/pages.ts. */
   pages: string[];
@@ -81,7 +81,7 @@ export function Sidebar({
   const current = items.find((x) => x && inside(path, x.href));
   const title = TITLES.find(([href]) => inside(path, href))?.[1] ?? current?.label ?? top;
 
-  const nav = (href: string, label: string, icon: IconName, selected: boolean, count?: number) => {
+  const nav = (href: string, label: string, icon: IconName, selected: boolean, count?: number | null) => {
     const settings = href === "/settings";
     return (
       <Link key={href} className="nav" href={href} aria-current={selected ? "page" : undefined} title={collapsed ? label : undefined}
