@@ -48,7 +48,7 @@ jobs:
       - run: npm run db:migrate && npm run db:seed
       - run: npm run typecheck && npm run lint
         continue-on-error: true
-      - run: npx vitest run tests/setup.test.ts tests/first-days.test.ts tests/daylight.test.ts tests/admin-screens.test.ts
+      - run: npx vitest run tests/setup.test.ts tests/first-days.test.ts tests/daylight.test.ts tests/admin-screens.test.ts tests/firm-layout.test.ts
         continue-on-error: true
       - run: npm install --no-save playwright@1.65.0 && npx playwright install --with-deps chromium
       - name: Letters close to a Mac's
