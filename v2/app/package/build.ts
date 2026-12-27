@@ -251,7 +251,8 @@ function config(sign: { teamId: string } | null, local: LocalIdentity | null, st
     // version keeps apt from choosing OSS's libasound2 stand-in, which lacks symbols Electron needs.
     deb: { depends: ['libgtk-3-0', 'libnotify4', 'libnss3', 'libxss1', 'libxtst6', 'xdg-utils', 'libatspi2.0-0', 'libuuid1', 'libsecret-1-0', 'libgbm1', 'libasound2 (>= 1.0.17)'] },
     mac: {
-      icon: path.join(ICONS, 'icon.icns'),
+      // Enterprise's is an Icon Composer file, so macOS 26 and later draw its light, dark and tinted looks.
+      icon: path.join(ICONS, WORK ? 'icon.icon' : 'icon.icns'),
       category: 'public.app-category.productivity',
       minimumSystemVersion: '13.0',
       artifactName: artifact + '-mac.${ext}',
