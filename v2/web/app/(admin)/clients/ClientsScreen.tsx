@@ -61,6 +61,7 @@ export function ClientsScreen({ data, selected, waiting = 0 }: { data: Catalog; 
       {open?.kind === "client" && (
         <ClientDialog
           client={data.clients.find((c) => c.id === open.id)}
+          teams={data.teams}
           onClose={() => setOpen(null)}
           notify={notify}
           onCreated={(id, name) => {
@@ -140,7 +141,7 @@ export function ClientsScreen({ data, selected, waiting = 0 }: { data: Catalog; 
                     <button type="button" className="list-group" disabled={!data.canEdit} title={data.canEdit ? `Edit ${c.name}` : undefined} onClick={() => setOpen({ kind: "client", id: c.id })}>
                       <span className="tone-dot" data-tone={tone(c.id)} />
                       <span className="grow">{c.name}</span>
-                      <span className="faint">{c.code}</span>
+                      <span className="faint">{c.private ? "Private · " : ""}{c.code}</span>
                     </button>
                     {shown(c, false).map((p) => row(c, p))}
                     {data.canEdit && !c.projects.some((p) => !p.archived) && (
@@ -397,8 +398,9 @@ function Actions({ busy, label, onClose, left }: { busy: boolean; label: string;
   );
 }
 
-function ClientDialog({ client, onClose, notify, onCreated }: { client?: CatalogClient; onClose: () => void; notify: Notify; onCreated: (id: string, name: string) => void }) {
-  const f = useForm({ name: client?.name ?? "", code: client?.code ?? "", email: "", billable: client?.billable ?? true });
+function ClientDialog({ client, teams, onClose, notify, onCreated }: { client?: CatalogClient; teams: Catalog["teams"]; onClose: () => void; notify: Notify; onCreated: (id: string, name: string) => void }) {
+  const f = useForm({ name: client?.name ?? "", code: client?.code ?? "", email: "", billable: client?.billable ?? true, private: client?.private ?? false });
+  const [teamIds, setTeamIds] = useState(client?.teamIds ?? []);
   const [archiving, start] = useTransition();
   const { values: v, errors: e } = f;
   const archive = () =>
@@ -413,7 +415,7 @@ function ClientDialog({ client, onClose, notify, onCreated }: { client?: Catalog
       onClose={onClose}
       onSubmit={() =>
         f.submit(
-          () => saveClient(client?.id ?? null, client ? { name: v.name, code: v.code, billable: v.billable } : { name: v.name, code: v.code, billable: v.billable, emailDomains: csv(v.email) }),
+          () => saveClient(client?.id ?? null, { name: v.name, code: v.code, billable: v.billable, private: v.private, teamIds, ...(client ? {} : { emailDomains: csv(v.email) }) }),
           (r) => {
             if (!f.alive.current) return;
             if (client) {
@@ -437,9 +439,32 @@ function ClientDialog({ client, onClose, notify, onCreated }: { client?: Catalog
           </Field>
         )}
       </div>
+      {teams.length > 0 && (
+        <div className="field-label" role="group" aria-label="Teams">
+          Teams
+          <div className="chips">
+            {teams.map((t) => {
+              const on = teamIds.includes(t.id);
+              return (
+                <button key={t.id} type="button" className="chip-x add" aria-pressed={on} onClick={() => setTeamIds(on ? teamIds.filter((x) => x !== t.id) : [...teamIds, t.id])}>
+                  {t.name}
+                </button>
+              );
+            })}
+          </div>
+          {e.teamIds && <span className="field-error">{e.teamIds}</span>}
+        </div>
+      )}
       <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
         <span className="grow" style={{ font: "var(--body-strong)" }}>Billable client</span>
         <Toggle checked={v.billable} label="Billable client" onChange={f.set("billable")} />
+      </div>
+      <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+        <span className="grow">
+          <span style={{ display: "block", font: "var(--body-strong)" }}>Private</span>
+          <span className="muted" style={{ font: "var(--caption)" }}>Hidden from staff, unless you add them.</span>
+        </span>
+        <Toggle checked={v.private} label="Private" onChange={f.set("private")} />
       </div>
       {e.form && <p className="form-error">{e.form}</p>}
       <Actions

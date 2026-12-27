@@ -490,6 +490,7 @@ textarea.field { height: auto; padding: var(--space-8) var(--space-12); resize: 
 .chip-x button { width: 18px; height: 18px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; color: var(--text-3); }
 .chip-x button:hover { background: var(--sel); color: var(--text); }
 button.chip-x.add { padding: 0 10px; color: var(--text-2); gap: 6px; }
+button.chip-x[aria-pressed="true"] { background: var(--ent-selection); color: var(--ent-action); }
 button.chip-x.add:hover { background: var(--sel); color: var(--text); }
 .chip-input { height: 26px; width: 180px; border: 1px solid var(--line-strong); border-radius: var(--radius-pill); background: var(--bg-raised); color: var(--text); padding: 0 10px; font: var(--label-regular); outline: none; }
 .chip-input:focus { border-color: var(--text); }

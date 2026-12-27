@@ -10,8 +10,8 @@ import { validDate } from "./catalog";
  *
  * Every figure is built from groups of at least FEWEST people the viewer doesn't already see, so no sum or difference of figures
  * comes down to fewer. Teams that would allow it are hidden, whichever team or total it takes. Within a group, a client fewer people
- * worked on goes under "Other clients", and so does the client in any total that includes that group. The billable hours and the
- * weeks in follow the same rule over the people behind them, and are left out where they'd break it.
+ * worked on goes under "Other clients", and so does the client in any total that includes that group. A private client always does.
+ * The billable hours and the weeks in follow the same rule over the people behind them, and are left out where they'd break it.
  */
 export const FEWEST = 4;
 
@@ -74,13 +74,14 @@ export function totals(t: Tables, access: Access, weekStart: string): TotalsScop
 
   const { shown, groups } = enough([...firm, ...teams].filter((x) => size(x.ids) >= FEWEST), strangers, (g) => g.length);
 
+  const unnamed = new Set(t.clients.filter((c) => c.private).map((c) => c.id));
   // The clients each group can name: enough people on each, and enough on what's left over.
   const named = groups.map((ids) => {
     const people = new Map<string, Set<string>>();
     for (const r of work) if (ids.includes(r.memberId)) people.set(r.client, (people.get(r.client) ?? new Set()).add(r.memberId));
     const ranked = [...people].sort((a, b) => b[1].size - a[1].size);
-    const names = ranked.filter(([, who]) => who.size >= FEWEST);
-    const rest = ranked.slice(names.length);
+    const names = ranked.filter(([c, who]) => who.size >= FEWEST && !unnamed.has(c));
+    const rest = ranked.filter((x) => !names.includes(x));
     for (;;) {
       const left = new Set(rest.flatMap(([, who]) => [...who]));
       if (!left.size || left.size >= FEWEST || !names.length) break;
@@ -114,7 +115,7 @@ export function totals(t: Tables, access: Access, weekStart: string): TotalsScop
     const rows = work.filter((r) => ids.has(r.memberId));
     const byClient = new Map<string, number>();
     for (const r of rows) {
-      const key = inside.every((g) => !g.clients.has(r.client) || g.names.has(r.client)) ? r.client : OTHER;
+      const key = !unnamed.has(r.client) && inside.every((g) => !g.clients.has(r.client) || g.names.has(r.client)) ? r.client : OTHER;
       byClient.set(key, (byClient.get(key) ?? 0) + r.seconds);
     }
     const people = everyone.filter((m) => m.status === "active" && ids.has(m.id));

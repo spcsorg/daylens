@@ -61,6 +61,10 @@ export function seedTables(now: number, weeks = 4): Tables {
       appVersion: "2.0.0-beta.1",
       lastSeenAt: m.activeNow ? now - Math.floor(rng(i)() * 4) * 60_000 : now - 3 * 3_600_000,
     })),
+    clientTeams: CLIENTS.filter((c) => c.billable).flatMap((c) =>
+      TEAMS.filter((team) => MEMBERS.some((m) => m.team === team && clientOf.get(m.primary) === c.key))
+        .map((team) => ({ orgId, clientId: id("client_" + c.key), teamId: id("team_" + team) })),
+    ),
     clientAssignments: MEMBERS.flatMap((m) =>
       [...new Set([clientOf.get(m.primary), clientOf.get(m.secondary)])]
         .filter((key) => key !== "int")
