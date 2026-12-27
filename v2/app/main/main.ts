@@ -56,7 +56,7 @@ if (at && process.platform === 'darwin') app.setActivationPolicy('accessory')
 const work: ShellState['workAccount'] = mode === 'work' || mode === 'work-test' ? { member: null } : undefined
 let auth: ReturnType<typeof openWorkEmail> | undefined
 let authorizing = false
-// Nothing is recorded, read or sent before this: at once in personal Daylens, and on Start Daylens in Enterprise.
+// No work is recorded, read or sent before this: at once in personal Daylens, and on Start Daylens in Enterprise.
 let started = false
 let manualSignIn = false
 let resumeTimer: ReturnType<typeof setTimeout> | undefined
@@ -151,6 +151,7 @@ const capture = new Capture({
   noExtension: !!work && process.platform === 'darwin',
   // A work record has no path until the server has verified the member.
   get dataDir() { return dataDir() },
+  get recordFrom() { return prefs.recordFrom },
   v1AppData: !work && app.isPackaged && !TEST_BUILD ? appData() : undefined,
   log,
 })
@@ -525,7 +526,7 @@ async function workAction(action: WorkAction): Promise<ActionResult> {
   if (action.a === 'work_start') {
     if (!work.member) return { ok: false, error: 'denied' }
     try {
-      savePrefs({ sawFirm: true })
+      savePrefs({ sawFirm: true, ...(!started && { recordFrom: Date.now() }) })
     } catch {
       return { ok: false, error: 'save_failed' }
     }
@@ -577,7 +578,7 @@ async function workAction(action: WorkAction): Promise<ActionResult> {
       } else {
         const member = await auth.verify(action.code)
         void auth.track('code_verified')
-        if (!quitting) signedIn(member)
+        if (!quitting) signedIn(member, Date.now())
       }
     }
     return { ok: true }
@@ -730,12 +731,13 @@ function startRecording(): void {
   startReader()
 }
 
-function signedIn(member: WorkMember): void {
+function signedIn(member: WorkMember, from?: number): void {
   if (!work || work.member) return
   selectWorkMember(member)
   work.member = member
   delete work.error
   prefs = loadPrefs()
+  if (from) savePrefs({ recordFrom: from })
   nativeTheme.themeSource = prefs.appearance
   watchUpdates()
   // Someone who finished setup before this page came keeps recording, and reads it once.

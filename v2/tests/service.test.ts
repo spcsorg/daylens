@@ -676,6 +676,37 @@ test('started the way the app starts it, the service records agent sessions from
   }
 })
 
+test('a work record takes no agent session from before Start Daylens', async () => {
+  const { work, dataDir } = setup()
+  const home = path.join(work, 'home')
+  const project = path.join(home, '.claude', 'projects', '-w')
+  mkdirSync(project, { recursive: true })
+  const start = Date.now() - 60_000
+  const [before, after] = [claudeCtx(), claudeCtx()]
+  for (const [c, at] of [[before, start - 3_600_000], [after, start + 1000]] as const)
+    writeFileSync(path.join(project, `${c.session}.jsonl`), [claude.prompt(c, at, 'hi'), claude.assistant(c, at + 1000, 'end_turn')].map((l) => l + '\n').join(''))
+  const env = { HOME: home, USERPROFILE: home, CLAUDE_CONFIG_DIR: path.join(home, '.claude'), CODEX_HOME: path.join(home, '.codex') }
+  const svc = startService(dataDir, work, env, ['--agent-sessions', '--record-from', String(start)])
+  const sessions = () => {
+    if (!existsSync(path.join(dataDir, DB_FILE))) return []
+    const db = new Database(path.join(dataDir, DB_FILE), { readonly: true })
+    try {
+      return db.prepare('SELECT DISTINCT session_id FROM agent_turns').pluck().all()
+    } catch {
+      return []
+    } finally {
+      db.close()
+    }
+  }
+  try {
+    await waitFor(() => sessions().length > 0, 30_000)
+    await sleep(6000)
+    assert.deepEqual(sessions(), [after.session])
+  } finally {
+    await stopService(svc.proc)
+  }
+})
+
 test('with no helper, --init-only creates and migrates an empty store the reader opens, then exits without capturing', async () => {
   const { dataDir } = setup()
   let log = ''
