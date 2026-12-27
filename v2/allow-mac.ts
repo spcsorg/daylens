@@ -1,4 +1,5 @@
 // Runs only on a GitHub runner, against the Daylens already installed in /Applications. Invented data only.
+// Only Settings, its switch, its − button and Allow change access; macOS's own record is only read.
 import { randomBytes } from 'node:crypto'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
@@ -40,15 +41,6 @@ async function until(what: string, test: () => unknown, ms = 90_000): Promise<vo
   }
   screen('failed')
   throw new Error(`not seen: ${what}${last ? ` (${last})` : ''}`)
-}
-
-function grant(): void {
-  const req = execFileSync('codesign', ['-d', '-r-', HELPER], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).replace(/^.*designated => /s, '').trim()
-  const file = path.join(WORK, 'req')
-  run('csreq', `-r=${req}`, '-b', file)
-  const hex = run('xxd', '-p', file).replaceAll('\n', '')
-  tcc(`INSERT OR REPLACE INTO access(service,client,client_type,auth_value,auth_reason,auth_version,csreq,indirect_object_identifier,flags) VALUES('kTCCServiceAccessibility','${ID}',0,2,3,1,X'${hex}','UNUSED',0)`)
-  spawnSync('sudo', ['-n', 'pkill', 'tccd'])
 }
 
 const seen = (what: string, test: () => unknown, ms: number) => until(what, test, ms).then(() => true, () => (say(`NOT SEEN in ${ms / 1000} s: ${what}`), false))
@@ -138,9 +130,8 @@ async function allow(name: string, title: string): Promise<void> {
   await page.screenshot({ path: path.join(OUT, `${name}-4-recording.png`) })
 }
 
-// 1. Access given, as it is for someone who has used Daylens for a while.
-grant()
 say(`entry before opening: ${entry()}`)
+if (entry() !== 'none') throw new Error('expected a Mac that never gave Daylens access')
 let page = await open()
 const resume = page.getByRole('button', { name: 'Resume' }).first()
 await sleep(5000)
@@ -148,8 +139,9 @@ if (await resume.isVisible()) {
   await resume.click()
   say('ok: resumed a paused record')
 }
-await until('no red bar while access is given', async () => !(await bar().isVisible()))
-await records('Harbour plan')
+say('--- a new install, then Allow')
+await until('the red bar appears', () => bar().isVisible())
+await allow('new', 'Harbour plan')
 
 say('--- switched off in the list, then Allow')
 await list()
