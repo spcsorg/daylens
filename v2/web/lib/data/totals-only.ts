@@ -123,7 +123,7 @@ export function totals(t: Tables, access: Access, weekStart: string): TotalsScop
       id, name, hidden: false,
       seconds: rows.reduce((a, r) => a + r.seconds, 0),
       billableSeconds: billable.includes(scope) ? rows.reduce((a, r) => a + r.billableSeconds, 0) : null,
-      weeks: weeks.includes(scope) ? { sent: people.filter((m) => sheets.has(m.id)).length, people: people.length } : null,
+      weeks: weeks.includes(scope) && active.some((x) => ids.has(x)) ? { sent: people.filter((m) => sheets.has(m.id)).length, people: people.length } : null,
       clients: [...byClient].map(([key, seconds]) => ({
         name: key === OTHER ? "Other clients" : clients.get(key)?.name ?? "No client", seconds, billable: key === OTHER || !!clients.get(key)?.billable, last: key === OTHER || key === NONE,
       })).sort((a, b) => Number(a.last) - Number(b.last) || b.seconds - a.seconds).map(({ name, seconds, billable }) => ({ name, seconds, billable })),
