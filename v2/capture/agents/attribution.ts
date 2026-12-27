@@ -222,7 +222,7 @@ export function presenceFromCapture(db: Database.Database, from: number, to: num
     )
     .all({ from, to, ahead: to + IDLE_NOTICE_MS }) as { kind: string; state: string; at: number; detail: string | null; source: string }[]
   const prior = rows.find(r => r.at < from && r.kind === 'power')
-  if (prior?.state === 'resume' && prior.source === 'v1_history') {
+  if (prior?.source === 'v1_history') {
     const native = db.prepare(`SELECT kind, state, event_wall_ms AS at, detail, source FROM observations
       WHERE ${PRESENCE_KINDS} AND kind = 'power' AND source <> 'v1_history' AND event_wall_ms < ? ${kept('event_wall_ms')}
       ORDER BY event_wall_ms DESC, id DESC LIMIT 1`).get(from) as typeof prior | undefined
@@ -262,7 +262,7 @@ export function presenceFromCapture(db: Database.Database, from: number, to: num
       else if (LOCK_END.has(r.state)) closeIf('locked', r.at)
     } else if (r.kind === 'power') {
       if (r.state === 'sleep') {
-        closeIf('woke', r.at)
+        if (r.source !== 'v1_history') closeIf('woke', r.at)
         open.asleep ??= r.at
       } else if (r.state === 'resume' || r.state === 'resume_user') {
         closeIf('asleep', r.at)
