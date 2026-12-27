@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import type { Setup } from "@/lib/data/setup";
-import { longDate, weekdayName } from "@/lib/format";
+import { longDate } from "@/lib/format";
 import { CopyButton } from "../../ui/CopyButton";
 import { ToastView, useToast } from "../../ui/controls";
 import { Icon } from "../../ui/Icon";
@@ -12,17 +12,15 @@ import { Narrow } from "../SetupFrame";
 import { PaperCalendar } from "./PaperCalendar";
 
 const first = (name: string) => name.split(" ")[0]!;
-/** Monday to Sunday by number; past 7 it's the week after. */
-const weekday = (n: number) => weekdayName(`2026-06-0${((n - 1) % 7) + 1}`);
 
-export function invitation({ day, link, dueDay, from }: { day: string; link: string; dueDay: number; from: string }) {
+export function invitation({ day, link, from }: { day: string; link: string; from: string }) {
   return `Hi all,
 
 We start using Daylens on ${longDate(day)}. It fills in your timesheet from the work you do on your computer.
 
 On your work computer, open ${link}, sign in with your work email, and download Daylens.
 
-You can fix anything, and you send your own week on ${weekday(dueDay)}s.
+You can fix anything, and you send your own week.
 
 ${first(from)}`;
 }
@@ -37,7 +35,7 @@ export function ShareStep({ data, today, suggested, link }: { data: Setup; today
   const [done, setDone] = useState(false);
   const [busy, start] = useTransition();
   const [toast, notify] = useToast();
-  const message = edited ?? invitation({ day, link, dueDay: data.dueDay, from: data.you });
+  const message = edited ?? invitation({ day, link, from: data.you });
 
   const pick = (next: string) => {
     const before = day;

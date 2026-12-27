@@ -15,7 +15,7 @@ vi.mock("@/lib/session", () => ({
 }));
 vi.mock("@/lib/data", () => ({
   getPerson: async () => ({
-    member: { id: "m1", name: "Esther Mukeshimana", title: "Associate", teams: ["Audit"] },
+    member: { id: "m1", name: "Esther Mukeshimana", title: "Associate", teams: ["Accounting"] },
     projects: {},
     totals: { seconds: 3 * 3600, billableSeconds: 0, withProjectSeconds: 0, coverage: null, outsideCoreSeconds: 0, idleSeconds: 0 },
     byProject: [{ projectId: null, seconds: 3 * 3600 }],

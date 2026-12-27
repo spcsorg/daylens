@@ -11,7 +11,7 @@ export const ORG = {
   coreEnd: 17 * 60 + 30,
 };
 
-export const TEAMS = ["Audit", "Tax", "Advisory", "Operations"] as const;
+export const TEAMS = ["Accounting", "Tax", "Advisory", "Operations"] as const;
 export type Team = (typeof TEAMS)[number];
 
 export const CLIENTS = [
@@ -28,17 +28,17 @@ export const CLIENTS = [
 type Work = { label: string; summary: string; apps: string[]; docs: string[]; site?: string };
 
 export const PROJECTS: { key: string; client: string; name: string; code: string; billable: boolean; keywords: string[]; work: Work[] }[] = [
-  { key: "lkb-aud", client: "lkb", name: "FY2026 statutory audit", code: "LKB-AUD-26", billable: true, keywords: ["year-end", "stock count", "revenue testing"], work: [
+  { key: "lkb-aud", client: "lkb", name: "FY2026 year-end accounts", code: "LKB-ACC-26", billable: true, keywords: ["year-end", "stock count", "revenue testing"], work: [
     { label: "Lakeside stock count reconciliation", summary: "Matched the warehouse count sheets against the stock report and flagged the bins that don’t agree.", apps: ["Excel", "Outlook"], docs: ["Stock count reconciliation FY26.xlsx"] },
     { label: "Lakeside revenue testing", summary: "Traced the December sales sample from invoices to delivery notes.", apps: ["Excel", "Edge"], docs: ["Revenue sample – December.xlsx"], site: "portal.lakesidebrew.example" },
     { label: "Lakeside cut-off testing", summary: "Checked goods received either side of year-end against the purchase ledger.", apps: ["Excel", "Acrobat"], docs: ["Cut-off testing FY26.xlsx"] },
-    { label: "Lakeside audit planning meeting", summary: "Walked the team through the testing plan and agreed who covers the depots.", apps: ["Teams", "PowerPoint"], docs: ["Revenue testing plan.pptx"] },
+    { label: "Lakeside accounts planning meeting", summary: "Walked the team through the testing plan and agreed who covers the depots.", apps: ["Teams", "PowerPoint"], docs: ["Revenue testing plan.pptx"] },
   ] },
   { key: "nyt-vat", client: "nyt", name: "Q4 VAT and withholding returns", code: "NYT-TAX-Q4", billable: true, keywords: ["VAT", "WHT", "return"], work: [
     { label: "Nyota VAT return workings", summary: "Reconciled output VAT to the sales ledger and listed the queries for the client.", apps: ["Excel", "Outlook"], docs: ["Nyota VAT workings Q4.xlsx"] },
     { label: "Nyota withholding tax schedule", summary: "Built the withholding schedule from the supplier payments and checked the rates.", apps: ["Excel", "Edge"], docs: ["WHT schedule Q4.xlsx"], site: "etax.revenue.example" },
   ] },
-  { key: "hcs-grant", client: "hcs", name: "Grant compliance audit", code: "HCS-AUD-GR", billable: true, keywords: ["grant", "donor report"], work: [
+  { key: "hcs-grant", client: "hcs", name: "Grant compliance review", code: "HCS-ACC-GR", billable: true, keywords: ["grant", "donor report"], work: [
     { label: "Hillcrest grant working papers", summary: "Tied the donor report back to the grant ledger and wrote up the unsupported expenses.", apps: ["Excel", "Word", "Acrobat"], docs: ["Grant ledger tie-out.xlsx", "Hillcrest findings draft.docx"] },
     { label: "Hillcrest grant schedules", summary: "Checked the remaining grant schedules before the review.", apps: ["Excel"], docs: ["Grant schedules FY26.xlsx"] },
   ] },
@@ -61,7 +61,7 @@ export const PROJECTS: { key: string; client: string; name: string; code: string
     { label: "Lakeside tax health check", summary: "Went through last year’s returns for gaps and listed the risks to raise.", apps: ["Excel", "Word"], docs: ["Lakeside tax health check.docx"] },
   ] },
   { key: "kv-bd", client: "int", name: "Business development", code: "KV-BD", billable: false, keywords: ["proposal", "pitch"], work: [
-    { label: "Proposal for Umuco", summary: "Drafted the scope and fee sections of the internal audit proposal.", apps: ["Word", "PowerPoint"], docs: ["Umuco proposal.docx"] },
+    { label: "Proposal for Umuco", summary: "Drafted the scope and fee sections of the proposal.", apps: ["Word", "PowerPoint"], docs: ["Umuco proposal.docx"] },
   ] },
   { key: "kv-trn", client: "int", name: "Training and CPD", code: "KV-TRN", billable: false, keywords: ["CPD", "IFRS", "course"], work: [
     { label: "IFRS 18 refresher course", summary: "The firm’s online course on the new presentation rules.", apps: ["Edge"], docs: ["IFRS 18 refresher"], site: "learn.ifrs-academy.example" },
@@ -78,21 +78,21 @@ const UNATTRIBUTED: Work[] = [
 ];
 
 const NAMES = ["Grace Mukamana", "Eric Nkurunziza", "Aline Uwera", "Patrick Mugisha", "Leah Wanjiru", "Samuel Okafor", "Diane Ingabire", "Tomás Herrera", "Priya Raman", "Kwame Mensah", "Aoife Byrne", "Wen Liu", "Claudine Umutoni", "Olivier Habimana", "Fatuma Said", "Daniel Kimani", "Ruth Achieng", "Moses Tumusiime", "Joyce Nyiramana", "Ivan Petrov", "Sofia Marques", "Brian Otieno", "Chantal Uwase", "Yusuf Abdi", "Esther Mutoni", "Felix Ndayishimiye", "Nadia Haddad", "Ken Baraka", "Alice Iradukunda", "Jonas Berg", "Mercy Atieno", "Noah Gasana", "Hana Tesfaye", "Rajiv Menon", "Beatrice Kayitesi", "Paul Mwangi", "Zainab Bello", "Theo Rukundo", "Ines Carvalho", "David Ishimwe"];
-const TEAM_OF: Team[] = ["Audit", "Audit", "Audit", "Audit", "Tax", "Tax", "Audit", "Advisory", "Tax", "Advisory", "Advisory", "Advisory", "Audit", "Audit", "Tax", "Audit", "Tax", "Audit", "Operations", "Advisory", "Tax", "Audit", "Audit", "Tax", "Operations", "Audit", "Advisory", "Tax", "Operations", "Advisory", "Audit", "Tax", "Advisory", "Tax", "Operations", "Audit", "Advisory", "Audit", "Operations", "Tax"];
+const TEAM_OF: Team[] = ["Accounting", "Accounting", "Accounting", "Accounting", "Tax", "Tax", "Accounting", "Advisory", "Tax", "Advisory", "Advisory", "Advisory", "Accounting", "Accounting", "Tax", "Accounting", "Tax", "Accounting", "Operations", "Advisory", "Tax", "Accounting", "Accounting", "Tax", "Operations", "Accounting", "Advisory", "Tax", "Operations", "Advisory", "Accounting", "Tax", "Advisory", "Tax", "Operations", "Accounting", "Advisory", "Accounting", "Operations", "Tax"];
 const TITLES: Record<Team, string[]> = {
-  Audit: ["Audit senior", "Audit associate", "Audit manager"],
+  Accounting: ["Accounting senior", "Accounting associate", "Accounting manager"],
   Tax: ["Tax consultant", "Tax senior", "Tax manager"],
   Advisory: ["Consultant", "Senior consultant", "Manager"],
   Operations: ["Office manager", "IT and facilities", "Finance officer"],
 };
 const PRIMARY: Record<Team, string[]> = {
-  Audit: ["lkb-aud", "lkb-aud", "hcs-grant"],
+  Accounting: ["lkb-aud", "lkb-aud", "hcs-grant"],
   Tax: ["nyt-vat", "nyt-vat", "lkb-tax", "kvs-tp"],
   Advisory: ["umf-lbr", "twg-erp", "kvs-tp", "rzp-tm"],
   Operations: ["kv-adm"],
 };
 const SECONDARY: Record<Team, [string, string]> = {
-  Audit: ["hcs-grant", "lkb-aud"],
+  Accounting: ["hcs-grant", "lkb-aud"],
   Tax: ["lkb-tax", "nyt-vat"],
   Advisory: ["umf-lbr", "twg-erp"],
   Operations: ["kv-bd", "kv-trn"],
@@ -126,7 +126,7 @@ export const MEMBERS: SeedMember[] = NAMES.map((name, i) => {
   const r = rng(i * 7 + 3);
   const team = TEAM_OF[i]!;
   const primary = PRIMARY[team][Math.floor(r() * PRIMARY[team].length)]!;
-  const title = i === 0 ? "Audit associate" : i === 6 ? "Audit partner" : i === 35 ? "Managing partner" : TITLES[team][Math.floor(r() * 3)]!;
+  const title = i === 0 ? "Accounting associate" : i === 6 ? "Accounting partner" : i === 35 ? "Managing partner" : TITLES[team][Math.floor(r() * 3)]!;
   return {
     key: "m" + i,
     name,
@@ -134,7 +134,7 @@ export const MEMBERS: SeedMember[] = NAMES.map((name, i) => {
     team,
     title,
     role: i === 35 ? "owner" : i === 6 ? "admin" : [3, 5, 9, 18].includes(i) ? "approver" : "employee",
-    adminOf: i === 6 ? ["Audit", "Tax"] : [],
+    adminOf: i === 6 ? ["Accounting", "Tax"] : [],
     primary: i === 0 ? "lkb-aud" : primary,
     secondary: SECONDARY[team][primary === SECONDARY[team][0] ? 1 : 0],
     eveningRate: i === 13 ? 0.9 : r() < 0.3 ? 0.5 : 0.08,
@@ -227,8 +227,8 @@ function graceThursday(base: number): SeedBlock[] {
     w([8, 12], [9, 10], "lkb-aud", "Lakeside stock count reconciliation", "Matched the warehouse count sheets against the stock report and flagged two bins that don’t agree.", "Excel", "Stock count reconciliation FY26.xlsx", 0.96, lkb),
     w([9, 10], [9, 40], "lkb-aud", "Lakeside stock count reconciliation", "Matched the warehouse count sheets against the stock report and flagged two bins that don’t agree.", "Outlook", "Stock count queries", 0.96, lkb),
     w([9, 40], [10, 5], undefined, "Email with two clients", "Replies on the Nyota VAT queries and a Lakeside document request, mixed together.", "Outlook", "Inbox", 0.48, []),
-    w([10, 5], [11, 10], "lkb-aud", "Lakeside audit planning meeting", "Walked the team through the revenue testing plan and agreed who covers the depots.", "Teams", "Lakeside planning call", 0.93, lkb),
-    w([11, 10], [11, 30], "lkb-aud", "Lakeside audit planning meeting", "Walked the team through the revenue testing plan and agreed who covers the depots.", "PowerPoint", "Revenue testing plan.pptx", 0.93, lkb),
+    w([10, 5], [11, 10], "lkb-aud", "Lakeside accounts planning meeting", "Walked the team through the revenue testing plan and agreed who covers the depots.", "Teams", "Lakeside planning call", 0.93, lkb),
+    w([11, 10], [11, 30], "lkb-aud", "Lakeside accounts planning meeting", "Walked the team through the revenue testing plan and agreed who covers the depots.", "PowerPoint", "Revenue testing plan.pptx", 0.93, lkb),
     w([11, 30], [12, 3], "lkb-aud", "Lakeside revenue testing", "Picked the December sales sample and started tracing invoices to delivery notes.", "Excel", "Revenue sample – December.xlsx", 0.91, lkb),
     w([12, 3], [12, 30], "lkb-aud", "Lakeside revenue testing", "Picked the December sales sample and started tracing invoices to delivery notes.", "Edge", "Lakeside client portal", 0.91, lkb, "portal.lakesidebrew.example"),
     { start: at(base, 12, 30), end: at(base, 13, 15), kind: "away" },

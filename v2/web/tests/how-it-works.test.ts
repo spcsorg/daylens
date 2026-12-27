@@ -37,7 +37,7 @@ it("shows an owner the firm, then what's left to do only while they're setting u
   expect(titles).toEqual(["Welcome to Daylens", `This is set up for ${env.tables.orgs[0]!.shortName}`, "Timesheets fill themselves in", "Weeks come to you", "Ask about any week"]);
   expect(props.done).toBe("/overview");
   expect(text).toContain(`${env.tables.teams.length} teams, ${env.tables.members.length} people`);
-  expect(text).toContain("send it on Friday");
+  expect(text).toContain("send it. You approve it");
   await env.pool.query("update orgs set setup = default");
   const first = await open("Paul Mwangi");
   expect(first.titles.at(-1)).toBe("Four things to do");
@@ -45,9 +45,9 @@ it("shows an owner the firm, then what's left to do only while they're setting u
 });
 
 it("shows someone who leads a team that team, without themselves, and approving only if they may", async () => {
-  await setAccess({ memberId: id("Paul Mwangi") }, id("Mercy Atieno"), { firm: null, teams: { [env.tables.teams.find((t) => t.name === "Audit")!.id]: "everything" }, leave: false, approve: false, export: false, add: false }, env.db);
+  await setAccess({ memberId: id("Paul Mwangi") }, id("Mercy Atieno"), { firm: null, teams: { [env.tables.teams.find((t) => t.name === "Accounting")!.id]: "everything" }, leave: false, approve: false, export: false, add: false }, env.db);
   const { props, titles } = await open("Mercy Atieno");
-  expect(titles).toEqual(["Mercy, this is Audit", "Ask about any week"]);
+  expect(titles).toEqual(["Mercy, this is Accounting", "Ask about any week"]);
   expect(props.people).toContain("Grace Mukamana");
   expect(props.people).not.toContain("Mercy Atieno");
   expect(props.people).not.toContain("Tomás Herrera");

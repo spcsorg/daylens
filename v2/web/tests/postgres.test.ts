@@ -20,7 +20,7 @@ afterAll(async () => {
 });
 
 describe("tenant isolation in Postgres", () => {
-  it("blocks an Audit and Tax admin from an Advisory member through the data-access module", async () => {
+  it("blocks an Accounting and Tax admin from an Advisory member through the data-access module", async () => {
     const diane = { memberId: id("Diane Ingabire") };
     await expect(getPerson(diane, { ...week, memberId: id("Tomás Herrera") }, NOW, env.db)).rejects.toThrow(AccessError);
     expect((await getPerson(diane, { ...week, memberId: id("Grace Mukamana") }, NOW, env.db)).member.name).toBe("Grace Mukamana");

@@ -128,7 +128,7 @@ describe("statistics", () => {
 
 describe("the switches", () => {
   const lead = "Hana Tesfaye";
-  beforeAll(() => give(lead, { teams: { [team("Audit")]: "everything" } }));
+  beforeAll(() => give(lead, { teams: { [team("Accounting")]: "everything" } }));
   afterAll(() => give(lead, {}));
 
   it("each refuse their part to someone who sees the team without them", async () => {
@@ -174,7 +174,7 @@ describe("giving access", () => {
     const { db } = env;
     await expect(setAccess(as("Diane Ingabire"), id("Eric Nkurunziza"), { ...none, firm: "everything" }, db)).rejects.toThrow(AccessError);
     await expect(give("Paul Mwangi", { firm: "statistics" })).rejects.toThrow("already sees");
-    await give("Eric Nkurunziza", { firm: "statistics", teams: { [team("Tax")]: "everything", [team("Audit")]: "statistics" }, export: true });
+    await give("Eric Nkurunziza", { firm: "statistics", teams: { [team("Tax")]: "everything", [team("Accounting")]: "statistics" }, export: true });
     const eric = (await getSettings(as("Paul Mwangi"), db)).members.find((m) => m.id === id("Eric Nkurunziza"))!;
     expect(eric).toMatchObject({ role: "admin", access: { firm: "statistics", teams: { [team("Tax")]: "everything" }, export: true } });
     await give("Eric Nkurunziza", { export: true });
@@ -211,7 +211,7 @@ describe("a function lead's own team", () => {
     expect(before.people.every((p) => env.tables.teamMembers.some((r) => r.memberId === p.id && r.teamId === team("Advisory")))).toBe(true);
     await expect(getMyTeam(as("Grace Mukamana"), db)).rejects.toThrow(AccessError);
     await expect(startTeam(as("Grace Mukamana"), "Mine", db)).rejects.toThrow(AccessError);
-    await expect(startTeam(as(lead), "audit", db)).rejects.toThrow(ValidationError);
+    await expect(startTeam(as(lead), "accounting", db)).rejects.toThrow(ValidationError);
     await pool.query("update members set approver_id = null where approver_id = $1 and id <> $2", [id(lead), id("Aoife Byrne")]);
     await startTeam(as(lead), "Deals", db);
     const mine = await reload();
@@ -272,7 +272,7 @@ describe("a function lead's own team", () => {
     await pickPerson(as(lead), id("Wen Liu"), true, db);
     await give(lead, { firm: "everything", approve: true });
     await pickPerson(as(lead), id("Wen Liu"), false, db);
-    await give(lead, { teams: { [team("Audit")]: "everything" } });
+    await give(lead, { teams: { [team("Accounting")]: "everything" } });
     expect((await getMe(as(lead), db)).leads).toBe(false);
     await expect(reload()).rejects.toThrow(AccessError);
     await expect(pickPerson(as(lead), id("Wen Liu"), true, db)).rejects.toThrow(AccessError);
