@@ -268,11 +268,22 @@ a {
 }
 
 /* Download */
+.lx-downloads {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
+  margin-top: 24px;
+}
+
+.lx-html[data-mac] .lx-download.is-mac {
+  order: -1;
+}
+
 .lx-download {
   display: inline-flex;
   align-items: center;
   min-height: 48px;
-  margin-top: 24px;
   padding: 0 22px;
   border-radius: 14px;
   background: var(--ink);

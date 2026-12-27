@@ -1,8 +1,7 @@
 import Backdrop from "../_launch/Backdrop";
-import { Footer, Nav } from "../_launch/Chrome";
+import { Downloads, Footer, Nav } from "../_launch/Chrome";
 import { COPY } from "../_launch/content";
 import Signup from "../_launch/Signup";
-import { WINDOWS_URL } from "../_launch/site";
 import Stage from "../_launch/Stage";
 
 const RECORD_ICONS = [
@@ -69,9 +68,7 @@ export default function Page() {
           <section className="lx-closing" id="join" aria-labelledby="lx-closing-title">
             <h2 id="lx-closing-title">{COPY.closing}</h2>
             <p>{COPY.platforms}</p>
-            <a className="lx-download" href={WINDOWS_URL}>
-              {COPY.windows}
-            </a>
+            <Downloads />
             <Signup id="lx-email-closing" />
           </section>
 
