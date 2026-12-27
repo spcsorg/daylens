@@ -6,7 +6,7 @@ import { Icon } from "../ui/Icon";
 export type Option = { value: string; label: string; detail?: string };
 
 /** A menu with room for a line under each choice. It opens in the top layer, so a scrolling list never clips it. */
-export function Pick({ label, value, options, quiet, invalid, onPick }: { label: string; value?: string; options: Option[]; quiet?: boolean; invalid?: boolean; onPick: (value: string) => void }) {
+export function Pick({ label, value, options, quiet, onPick }: { label: string; value?: string; options: Option[]; quiet?: boolean; onPick: (value: string) => void }) {
   const id = useId();
   const button = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
@@ -26,7 +26,6 @@ export function Pick({ label, value, options, quiet, invalid, onPick }: { label:
         className={quiet ? "btn quiet small" : "pick"}
         popoverTarget={id}
         aria-haspopup="menu"
-        aria-invalid={invalid}
         aria-label={quiet ? undefined : `${label}: ${options.find((o) => o.value === value)?.label ?? "None"}`}
       >
         <span>{quiet ? label : options.find((o) => o.value === value)?.label ?? "Choose"}</span>
