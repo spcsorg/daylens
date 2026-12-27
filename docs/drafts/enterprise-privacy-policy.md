@@ -39,16 +39,18 @@ The app syncs at startup, on wake, after changes and every 15 minutes. If you de
 
 ## What your firm can see
 
-On the dashboard, your firm's owners and admins can see what is synced for the people in their scope. An admin may cover the whole firm or chosen teams. They see:
+On the dashboard, your firm's owners can see what is synced for everyone. They choose what each admin sees, for the whole firm or for chosen teams. With full access, they see:
 
 - your hours by day, week and month, by client and project, how much was billable, time inside and outside core hours, and idle time;
 - your work blocks, with the details listed above;
 - your weekly timesheet, which you review and send, and whether it was approved or sent back, with any comment;
 - who is active now and on which project, your first and last activity of the day, and the apps you used most;
-- leave recorded for you, and days with no activity;
+- days you were away, and days with no activity. The type of leave shows only to owners and the people they choose to look after leave;
 - an audit log of changes made in Daylens: who changed what, and when.
 
-They can also download these as exports. Approvers see the timesheets of the people they approve, with your tracked hours for each day of that week. You see your own week and timesheet in My week.
+An admin can instead be given totals only: a team's hours, billable share and clients for a finished week, never for fewer than four people and with no names. People who look after leave see who is away and when, without your hours unless they also have full access. A function lead can choose people from their own department for their team, and then sees them in full.
+
+Owners, and admins they allow, can download what they see. Each download goes in the audit log. Approvers see the timesheets of the people they approve, with your tracked hours for each day of that week. You see your own week and timesheet in My week.
 
 ## AI
 

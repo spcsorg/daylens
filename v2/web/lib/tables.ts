@@ -1,5 +1,6 @@
 import type { AuditView } from "./data/audit";
 import type { Attendance, Person, PersonRow, QueueRow, SentLine } from "./data/queries";
+import type { Totals } from "./data/totals-only";
 import { dayOfMonth, hrs, roundHours, sentOn, weekdayShort } from "./format";
 
 /**
@@ -163,6 +164,16 @@ export function attendanceTable(a: Attendance, month: string): Table {
       p.leaveDays,
     ]),
   };
+}
+
+export function totalsTable(t: Totals, week: string): Table {
+  const rows = t.scopes.flatMap((x): Cell[][] => x.hidden
+    ? [[x.name, "Too few people to show on its own", null, null, null, null]]
+    : [
+      [x.name, "Total", hours(x.seconds), hours(x.billableSeconds), x.sent, x.people],
+      ...x.clients.map((c): Cell[] => [x.name, c.name, hours(c.seconds), null, null, null]),
+    ]);
+  return { name: `Team totals, ${week}`, sheet: "Team totals", columns: ["Team", "Client", "Hours", "Billable hours", "Weeks in", "People"], rows };
 }
 
 export function auditTable(view: AuditView, month: string): Table {

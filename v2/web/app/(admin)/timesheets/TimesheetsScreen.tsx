@@ -36,7 +36,7 @@ function useLink() {
   };
 }
 
-export function TimesheetsScreen({ queue, review, problem, tab, week, timeZone, teams, teamId, odoo }: {
+export function TimesheetsScreen({ queue, review, problem, tab, week, timeZone, teams, teamId, canExport, odoo }: {
   queue: TimesheetQueue;
   review: TimesheetReview | null;
   problem: string | null;
@@ -45,6 +45,7 @@ export function TimesheetsScreen({ queue, review, problem, tab, week, timeZone, 
   timeZone: string;
   teams: Me["teams"] | null;
   teamId?: string;
+  canExport: boolean;
   odoo: boolean;
 }) {
   const link = useLink();
@@ -78,7 +79,7 @@ export function TimesheetsScreen({ queue, review, problem, tab, week, timeZone, 
     <div className="approvals">
       <Header title="Approvals" sub={`Week of ${dayOfMonth(week.from)} ${monthName(week.from)} · due ${weekdayName(dueDay)} ${dayOfMonth(dueDay)} ${monthName(dueDay)}, ${clock(queue.due, timeZone).replace(":00", "")}`}>
         <Steps earlier={link({ date: week.earlier })} later={week.later && link({ date: week.later })} />
-        {teams && <ExportButtons table="timesheets" params={{ date: week.from, team: teamId, tab }} />}
+        {canExport && <ExportButtons table="timesheets" params={{ date: week.from, team: teamId, tab }} />}
       </Header>
       <div className="approval-split">
         <section className="approval-queue" aria-label="Weekly approvals">

@@ -5,7 +5,7 @@ import { getDirectory, ValidationError } from "@/lib/data";
 import { AccessError } from "@/lib/data/access";
 import { editDirectory, type DirectoryEdit } from "@/lib/data/directory";
 import { asAdmin } from "@/lib/db/client";
-import { seededDatabase } from "./db";
+import { makeFirmAdmin, seededDatabase } from "./db";
 
 let env: Awaited<ReturnType<typeof seededDatabase>>;
 const owner = () => env.tables.members.find((m) => m.role === "owner")!.id;
@@ -17,8 +17,9 @@ const denied = { cause: { code: "42501" } };
 
 beforeAll(async () => {
   env = await seededDatabase();
-  await env.pool.query(`insert into members (id, org_id, name, email, title, role, admin_scope, status)
-    values ($1, $2, 'Firm admin', 'admin@kestrelvale.example', '', 'admin', 'org', 'active')`, [admin, staff().orgId]);
+  await env.pool.query(`insert into members (id, org_id, name, email, title, role, status)
+    values ($1, $2, 'Firm admin', 'admin@kestrelvale.example', '', 'employee', 'active')`, [admin, staff().orgId]);
+  await makeFirmAdmin(env.pool, admin);
 });
 
 afterAll(async () => {

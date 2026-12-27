@@ -1,6 +1,6 @@
 import { and, desc, eq, getTableColumns, gte, inArray, lt, lte, sql, type SQL } from "drizzle-orm";
 import { alias, type PgColumn, type PgTable } from "drizzle-orm/pg-core";
-import type { Block, Org, Tables, Timesheet } from "../domain/model";
+import type { Block, Leave, Org, Tables, Timesheet } from "../domain/model";
 import { addDays, atLocalTime, datesBetween, DAY_MS, dayStart, isoWeekday } from "../domain/time";
 import type { Db, Tx } from "./client";
 import * as s from "./schema";
@@ -11,7 +11,7 @@ const ms = (d: Date | string | null) => (typeof d === "string" ? Date.parse(d) :
 const date = (x: number | undefined) => (x === undefined ? null : new Date(x));
 
 export function emptyTables(): Tables {
-  return { orgs: [], members: [], teams: [], teamMembers: [], devices: [], clients: [], clientAssignments: [], projects: [], assignments: [], blocks: [], dailyRollups: [], timesheets: [], timesheetLines: [], leave: [], auditLog: [] };
+  return { orgs: [], members: [], teams: [], teamMembers: [], accessGrants: [], devices: [], clients: [], clientAssignments: [], projects: [], assignments: [], blocks: [], dailyRollups: [], timesheets: [], timesheetLines: [], leave: [], auditLog: [] };
 }
 
 async function insertAll<T>(rows: T[], insert: (batch: T[]) => Promise<unknown>) {
@@ -27,6 +27,7 @@ export async function replaceAll(db: Db, t: Tables, check?: (tx: Tx) => Promise<
     await insertAll(t.members, (b) => tx.insert(s.members).values(b));
     await insertAll(t.teams, (b) => tx.insert(s.teams).values(b));
     await insertAll(t.teamMembers, (b) => tx.insert(s.teamMembers).values(b));
+    await insertAll(t.accessGrants, (b) => tx.insert(s.accessGrants).values(b));
     await insertAll(t.devices, (b) => tx.insert(s.devices).values(b.map((d) => ({ ...d, lastSeenAt: new Date(d.lastSeenAt) }))));
     await insertAll(t.clients, (b) => tx.insert(s.clients).values(b.map((x) => ({ ...x, archivedAt: date(x.archivedAt) }))));
     await insertAll(t.clientAssignments, (b) => tx.insert(s.clientAssignments).values(b));
@@ -68,15 +69,16 @@ export async function loadOrg(tx: Tx, adminId: string): Promise<Tables> {
   }
   const [data] = await tx.select({
     orgs: rows(s.orgs, s.orgs.id), members: rows(s.members, s.members.orgId),
-    teams: rows(s.teams, s.teams.orgId), links: rows(s.teamMembers, s.teamMembers.orgId),
+    teams: rows(s.teams, s.teams.orgId), links: rows(s.teamMembers, s.teamMembers.orgId), grants: rows(s.accessGrants, s.accessGrants.orgId),
     clients: rows(s.clients, s.clients.orgId), projects: rows(s.projects, s.projects.orgId),
   }).from(viewer).where(eq(viewer.id, adminId));
   if (!data) return t;
-  const { members, teams, links, clients, projects } = data;
+  const { teams, links, clients, projects } = data;
   t.orgs = data.orgs;
-  t.members = members.map((m) => ({ ...m, adminScope: opt(m.adminScope) }));
+  t.members = data.members;
   t.teams = teams;
   t.teamMembers = links;
+  t.accessGrants = data.grants;
   t.clients = clients.map((c) => ({ ...c, archivedAt: ms(c.archivedAt) }));
   t.projects = projects.map((p) => ({ ...p, odooId: opt(p.odooId), archivedAt: ms(p.archivedAt) }));
   return t;
@@ -235,13 +237,11 @@ export async function loadFirstDays(tx: Tx, orgId: string, memberIds: string[]) 
   return new Map(rows.map((r) => [r.memberId, r.first]));
 }
 
-/** Leave overlapping the range, for the people given. */
+/** Leave overlapping the range, for the people given. Its type reads "Away" to anyone who doesn't look after leave. */
 export async function loadLeave(tx: Tx, t: Tables, orgId: string, from: string, to: string, memberIds: string[]) {
   if (!memberIds.length) return;
-  t.leave = await tx
-    .select()
-    .from(s.leave)
-    .where(and(eq(s.leave.orgId, orgId), lte(s.leave.startsOn, to), gte(s.leave.endsOn, from), inArray(s.leave.memberId, memberIds)));
+  const { rows } = await tx.execute<Leave>(sql`select * from app_leave(${from}::date, ${to}::date) l where "orgId" = ${orgId} and "memberId" in ${memberIds}`);
+  t.leave = rows;
 }
 
 /** Submitted timesheets per week, for the people given: what's waiting for the admin. */

@@ -3,6 +3,8 @@ import { boolean, check, date, foreignKey, index, uniqueIndex, integer, jsonb, p
 
 export const role = pgEnum("member_role", ["owner", "admin", "employee", "approver"]);
 export const adminScope = pgEnum("admin_scope", ["org", "teams"]);
+/** Statistics is a team's totals without its people; everything is its people, hours, days and apps too. */
+export const accessLevel = pgEnum("access_level", ["statistics", "everything"]);
 export const memberStatus = pgEnum("member_status", ["active", "deactivated"]);
 export const blockKind = pgEnum("block_kind", ["work", "idle", "away"]);
 export const blockAttribution = pgEnum("block_attribution", ["auto", "corrected"]);
@@ -35,7 +37,12 @@ export const members = pgTable(
     name: text().notNull(),
     title: text().notNull(),
     role: role().notNull(),
+    /** Not read since access_grants. Kept so the dashboard before it still runs on this database. */
     adminScope: adminScope(),
+    canLeave: boolean().notNull().default(false),
+    canApprove: boolean().notNull().default(false),
+    canExport: boolean().notNull().default(false),
+    canAdd: boolean().notNull().default(false),
     status: memberStatus().notNull(),
   },
   (t) => [
@@ -54,7 +61,17 @@ export const sessions = pgTable("sessions", {
   expires: at().notNull(),
 });
 
-export const teams = pgTable("teams", { id: id(), orgId: orgId(), name: text().notNull() }, (t) => [unique().on(t.orgId, t.id)]);
+/** A department, or a team its lead made inside one. A lead's people are in both, so the department still covers them. */
+export const teams = pgTable(
+  "teams",
+  { id: id(), orgId: orgId(), name: text().notNull(), leadId: uuid().unique(), departmentId: uuid() },
+  (t) => [
+    unique().on(t.orgId, t.id),
+    foreignKey({ columns: [t.orgId, t.leadId], foreignColumns: [members.orgId, members.id] }),
+    foreignKey({ columns: [t.orgId, t.departmentId], foreignColumns: [t.orgId, t.id] }),
+    check("teams_lead_in_department", sql`(${t.leadId} is null) = (${t.departmentId} is null)`),
+  ],
+);
 
 export const teamMembers = pgTable(
   "team_members",
@@ -62,7 +79,8 @@ export const teamMembers = pgTable(
     orgId: orgId(),
     teamId: uuid().notNull(),
     memberId: uuid().notNull(),
-    isAdminScope: boolean().notNull(),
+    /** Not read since access_grants, as members.adminScope. */
+    isAdminScope: boolean().notNull().default(false),
   },
   (t) => [
     primaryKey({ columns: [t.orgId, t.teamId, t.memberId] }),
@@ -70,6 +88,17 @@ export const teamMembers = pgTable(
     index().on(t.memberId),
     foreignKey({ columns: [t.orgId, t.teamId], foreignColumns: [teams.orgId, teams.id] }).onDelete("cascade"),
     foreignKey({ columns: [t.orgId, t.memberId], foreignColumns: [members.orgId, members.id] }).onDelete("cascade"),
+  ],
+);
+
+/** What an admin sees: a level for one team, or for the whole firm when there's no team. Owners need none. */
+export const accessGrants = pgTable(
+  "access_grants",
+  { orgId: orgId(), memberId: uuid().notNull(), teamId: uuid(), level: accessLevel().notNull() },
+  (t) => [
+    unique().on(t.orgId, t.memberId, t.teamId).nullsNotDistinct(),
+    foreignKey({ columns: [t.orgId, t.memberId], foreignColumns: [members.orgId, members.id] }).onDelete("cascade"),
+    foreignKey({ columns: [t.orgId, t.teamId], foreignColumns: [teams.orgId, teams.id] }).onDelete("cascade"),
   ],
 );
 

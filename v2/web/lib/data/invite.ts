@@ -6,7 +6,7 @@ import { appDb, type Db } from "../db/client";
 import { validZone } from "../domain/time";
 import { devSignInEnabled } from "../web-config";
 import { auditLog, members, orgs, teamMembers } from "../db/schema";
-import { AccessError, type Session } from "./access";
+import { AccessError, requirePower, type Session } from "./access";
 import { asWriter, audit, DOMAIN, type Fields, ValidationError } from "./catalog";
 
 export type InviteInput = { name: string; email: string; role: "employee" | "approver"; teamId: string | null };
@@ -40,6 +40,7 @@ async function provision(email: string) {
 export function inviteMember(session: Session, input: InviteInput, db: Db = appDb()) {
   return asWriter(session, db, async (tx, t, access) => {
     if (access.teamIds !== null) throw new AccessError("Only admins with access to the whole firm can add people.");
+    requirePower(access, "add");
     const { role, teamId } = input;
     const name = input.name.trim();
     const email = input.email.trim().toLowerCase();
@@ -64,7 +65,7 @@ export function inviteMember(session: Session, input: InviteInput, db: Db = appD
       values (${id}, ${orgId}, ${subject}, ${email}, ${name}, '', ${role}, 'active')
       on conflict do nothing`);
     if (!result.rowCount) throw new ValidationError({ email: "This work email can’t be added." });
-    if (teamId) await tx.insert(teamMembers).values({ orgId, teamId, memberId: id, isAdminScope: false });
+    if (teamId) await tx.insert(teamMembers).values({ orgId, teamId, memberId: id });
     await audit(tx, access, "member.added", `member:${id}`, role);
     return id;
   });

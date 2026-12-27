@@ -48,7 +48,7 @@ it("exports from one Export button that discloses a plain list of formats, not a
 
 it("explains the attendance shades in the legend and says plainly when a team has no one", () => {
   const html = render(AttendanceScreen, {
-    data: { days: [], people: [{ memberId: "m1", name: "Alice Uwase", title: null, cells: [], daysWorked: 0, leaveDays: 0 }], flags: [], leave: [], leaveTypes: ["Annual leave"] },
+    data: { days: [], people: [{ memberId: "m1", name: "Alice Uwase", title: null, cells: [], daysWorked: 0, leaveDays: 0, canLeave: true }], flags: [], leave: [], leaveTypes: ["Annual leave"], showsHours: true },
     month: "December", sub: "", controls: null, filters: null, today: "2026-12-21",
   });
   expect(html).toContain("Worked, darker is longer");
@@ -96,7 +96,7 @@ it("tints a client the same in a team's directory as everywhere else in the firm
 it("labels the report stats against last week and calls time without a client No client", () => {
   const totals = { seconds: 36000, billableSeconds: 18000, approved: 1, unattributedSeconds: 3600 };
   const html = render(ReportsScreen, {
-    now: "2026-12-23", initialAsk: false,
+    now: "2026-12-23", initialAsk: false, canExport: true,
     data: {
       orgName: "Kivu Advisory", weekStart: "2026-12-21", previousWeekStart: "2026-12-14", previousThrough: "2026-12-16",
       current: totals, previous: { ...totals, seconds: 7200 }, teams: [], clientOptions: [], people: [],
@@ -133,7 +133,7 @@ it("leads Odoo with one line on what it does and lists members with a status dot
   const html = render(MembersTab, {
     data: {
       canEdit: true, selfId: "m0", teams: [{ id: "a", name: "Audit" }],
-      members: [{ id: "m1", name: "Alice Uwase", email: "alice@example.com", role: "employee", adminScope: null, adminTeamIds: [], teamIds: ["a"], active: true }],
+      members: [{ id: "m1", name: "Alice Uwase", email: "alice@example.com", role: "employee", teamIds: ["a"], active: true }],
     },
   });
   expect(html).toContain('class="status approved"');

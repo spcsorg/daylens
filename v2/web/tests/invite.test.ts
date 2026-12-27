@@ -3,7 +3,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from "vite
 import { AccessError } from "@/lib/data/access";
 import { ValidationError } from "@/lib/data/catalog";
 import { inviteMember, type InviteInput } from "@/lib/data/invite";
-import { seededDatabase } from "./db";
+import { makeFirmAdmin, seededDatabase } from "./db";
 
 const users = vi.hoisted(() => ({ getUserList: vi.fn(), createUser: vi.fn() }));
 vi.mock("@clerk/backend", () => ({ createClerkClient: () => ({ users }) }));
@@ -51,7 +51,7 @@ it("provisions a passwordless approver, team membership and audit entry once", a
 
 it("lets a firm-wide admin retry an interrupted create using the exact existing primary email", async () => {
   const memberId = env.tables.members.filter((m) => m.role === "employee").at(-1)!.id;
-  await env.pool.query("update members set role = 'admin', admin_scope = 'org' where id = $1", [memberId]);
+  await makeFirmAdmin(env.pool, memberId);
   const person = { ...input, email: "retry@kestrelvale.example" };
   users.createUser.mockRejectedValueOnce(new Error("private provider detail"));
   await expect(inviteMember({ memberId }, person, env.db)).rejects.toThrow("Try again");

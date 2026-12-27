@@ -1,9 +1,10 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { saveOdoo, setMemberActive, updateMember, updatePolicy, ValidationError } from "@/lib/data";
+import { saveOdoo, setAccess, setMemberActive, updateMember, updatePolicy, ValidationError } from "@/lib/data";
 import { AccessError, type Session } from "@/lib/data/access";
 import type { Fields } from "@/lib/data/catalog";
+import type { AccessLevel } from "@/lib/domain/model";
 import { serverFailure } from "@/lib/serverFailures";
 import { requireSession } from "@/lib/session";
 
@@ -43,15 +44,22 @@ export async function savePolicy(input: { timeZone?: unknown; coreStart?: unknow
   );
 }
 
-export async function saveMember(id: string, input: { role?: unknown; adminScope?: unknown; teamIds?: unknown; adminTeamIds?: unknown }) {
+export async function saveMember(id: string, input: { role?: unknown; teamIds?: unknown }) {
   const role = str(input.role);
-  const adminScope = str(input.adminScope);
   return run("save the change", (s) =>
     updateMember(s, str(id), {
       role: role === "owner" || role === "admin" || role === "approver" || role === "employee" ? role : ("" as "employee"),
-      adminScope: adminScope === "org" || adminScope === "teams" ? adminScope : null,
       teamIds: strs(input.teamIds),
-      adminTeamIds: strs(input.adminTeamIds),
+    }),
+  );
+}
+
+export async function saveAccess(id: string, input: { firm?: unknown; teams?: unknown; leave?: unknown; approve?: unknown; export?: unknown; add?: unknown }) {
+  return run("save their access", (s) =>
+    setAccess(s, str(id), {
+      firm: (input.firm ?? null) as AccessLevel | null,
+      teams: (input.teams && typeof input.teams === "object" ? input.teams : {}) as Record<string, AccessLevel>,
+      leave: input.leave === true, approve: input.approve === true, export: input.export === true, add: input.add === true,
     }),
   );
 }

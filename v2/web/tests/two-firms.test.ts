@@ -3,7 +3,7 @@ import { afterAll, beforeAll, expect, it } from "vitest";
 import {
   approveTimesheets, assign, createProject, getAttendance, getAudit, getCatalog, getDirectory, getOverview, getPeople, getPerson, getSettings,
   getTimesheetReview, getTimesheets, recordLeave, rejectTimesheet, removeLeave, reopenTimesheet, setClientArchived, setMemberActive,
-  setProjectArchived, unassign, updateAssignment, updateClient, updateLeave, updateMember, updateProject,
+  setAccess, setProjectArchived, unassign, updateAssignment, updateClient, updateLeave, updateMember, updateProject,
 } from "@/lib/data";
 import { getClientSummary } from "@/lib/data/client-summary";
 import { editDirectory } from "@/lib/data/directory";
@@ -18,7 +18,7 @@ const other = {
 };
 const week = "2026-11-16";
 const range = { from: week, to: "2026-11-22" };
-const TABLES = ["orgs", "members", "teams", "team_members", "clients", "client_assignments", "projects", "assignments", "blocks", "daily_rollups", "timesheets", "leave", "audit_log", "devices"];
+const TABLES = ["orgs", "members", "teams", "team_members", "access_grants", "clients", "client_assignments", "projects", "assignments", "blocks", "daily_rollups", "timesheets", "leave", "audit_log", "devices"];
 
 async function otherFirm() {
   const out: Record<string, unknown> = {};
@@ -62,14 +62,14 @@ afterAll(async () => {
 
 it("gives an owner and a team admin nothing of another firm and changes nothing in it, whatever ID they send", async () => {
   const { db, tables } = env;
-  const member = (role: string, scope?: string) => tables.members.find((m) => m.role === role && m.status === "active" && (!scope || m.adminScope === scope))!;
+  const member = (role: string) => tables.members.find((m) => m.role === role && m.status === "active")!;
   const employee = tables.members.find((m) => m.name === "Grace Mukamana")!;
   const mine = { project: tables.projects[0]!, client: tables.clients[0]!, team: tables.teams[0]! };
   const before = await otherFirm();
   const leave = { type: "Annual leave", startsOn: "2026-11-19", endsOn: "2026-11-19" };
   const seen = { id: other.sheet, version: 1 };
 
-  for (const actor of [member("owner"), member("admin", "teams")]) {
+  for (const actor of [member("owner"), member("admin")]) {
     const s = { memberId: actor.id };
     const reads = (o: typeof other): [string, () => Promise<unknown>][] => [
       ["person", () => getPerson(s, { ...range, memberId: o.staff }, NOW, db)],
@@ -122,9 +122,10 @@ it("gives an owner and a team admin nothing of another firm and changes nothing 
     ];
     // A team admin is refused these for their role before any ID is read, so only the owner's calls test the firm boundary.
     const firmWide: typeof writes = [
-      ["change role", () => updateMember(s, other.staff, { role: "owner", adminScope: null, teamIds: [], adminTeamIds: [] }, db)],
-      ["join their team", () => updateMember(s, employee.id, { role: "employee", adminScope: null, teamIds: [other.team], adminTeamIds: [] }, db)],
-      ["admin of their team", () => updateMember(s, employee.id, { role: "admin", adminScope: "teams", teamIds: [], adminTeamIds: [other.team] }, db)],
+      ["change role", () => updateMember(s, other.staff, { role: "owner", teamIds: [] }, db)],
+      ["join their team", () => updateMember(s, employee.id, { role: "employee", teamIds: [other.team] }, db)],
+      ["admin of their team", () => setAccess(s, employee.id, { firm: null, teams: { [other.team]: "everything" }, leave: true, approve: true, export: true, add: true }, db)],
+      ["access for their person", () => setAccess(s, other.staff, { firm: "everything", teams: {}, leave: true, approve: true, export: true, add: true }, db)],
       ["deactivate", () => setMemberActive(s, other.staff, false, db)],
       ["directory team", () => editDirectory(s, { kind: "team", memberId: other.staff, teamId: mine.team.id }, db)],
       ["directory their team", () => editDirectory(s, { kind: "team", memberId: employee.id, teamId: other.team }, db)],

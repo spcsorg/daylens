@@ -9,6 +9,7 @@ import {
   getTimesheets,
   recordLeave,
   removeLeave,
+  setAccess,
   setMemberActive,
   updateLeave,
   updateMember,
@@ -159,7 +160,7 @@ describe("settings", () => {
     expect(owner.members.length).toBe(40);
     expect(admin.members.length).toBe(26);
     expect(admin.members.map((m) => m.name)).not.toContain("Tomás Herrera");
-    expect(admin.members.find((m) => m.name === "Diane Ingabire")).toMatchObject({ role: "admin", adminScope: "teams", adminTeamIds: expect.arrayContaining([env.tables.teams.find((t) => t.name === "Audit")!.id]) });
+    expect(admin.members.find((m) => m.name === "Diane Ingabire")).toMatchObject({ role: "admin", access: { firm: null, teams: { [env.tables.teams.find((t) => t.name === "Audit")!.id]: "everything" } } });
 
     const policy = { ...admin.policy, coreEnd: 16 * 60 };
     await expect(updatePolicy(as("Diane Ingabire"), policy, env.db)).rejects.toThrow(AccessError);
@@ -172,15 +173,17 @@ describe("settings", () => {
   it("changes someone's role, admin scope and teams, and deactivates and reactivates them", async () => {
     const eric = id("Eric Nkurunziza");
     const audit = env.tables.teams.find((t) => t.name === "Audit")!.id;
-    await updateMember(as("Paul Mwangi"), eric, { role: "admin", adminScope: "teams", teamIds: [audit], adminTeamIds: [audit] }, env.db);
+    const tax = env.tables.teams.find((t) => t.name === "Tax")!.id;
+    await updateMember(as("Paul Mwangi"), eric, { role: "employee", teamIds: [audit, tax] }, env.db);
+    await setAccess(as("Paul Mwangi"), eric, { firm: null, teams: { [audit]: "everything" }, leave: false, approve: true, export: false, add: false }, env.db);
     const afterRole = await getSettings(as("Paul Mwangi"), env.db);
-    expect(afterRole.members.find((m) => m.id === eric)).toMatchObject({ role: "admin", adminScope: "teams", adminTeamIds: [audit] });
-    expect((await audits(`member:${eric}`)).map((a) => a.action)).toEqual(expect.arrayContaining(["member.role_changed", "member.teams_changed"]));
+    expect(afterRole.members.find((m) => m.id === eric)).toMatchObject({ role: "admin", access: { firm: null, teams: { [audit]: "everything" }, leave: false, approve: true } });
+    expect((await audits(`member:${eric}`)).map((a) => a.action)).toEqual(expect.arrayContaining(["member.access_changed", "member.teams_changed"]));
     expect((await getPeople(as("Eric Nkurunziza"), WEEK, NOW, env.db)).every((r) => r.teams.includes("Audit"))).toBe(true);
 
-    await updateMember(as("Paul Mwangi"), eric, { role: "employee", adminScope: null, teamIds: [audit], adminTeamIds: [] }, env.db);
+    await updateMember(as("Paul Mwangi"), eric, { role: "employee", teamIds: [audit] }, env.db);
     const afterRevert = await getSettings(as("Paul Mwangi"), env.db).then((d) => d.members.find((m) => m.id === eric)!);
-    expect(afterRevert).toMatchObject({ role: "employee", adminScope: null, adminTeamIds: [] });
+    expect(afterRevert).toMatchObject({ role: "employee", access: { firm: null, teams: {}, approve: false } });
     await expect(getPeople(as("Eric Nkurunziza"), WEEK, NOW, env.db)).rejects.toThrow("Only admins can open the dashboard");
 
     await setMemberActive(as("Paul Mwangi"), eric, false, env.db);
@@ -195,19 +198,20 @@ describe("settings", () => {
   it("lets an owner step down when another owner is there, with their teams and the audit row", async () => {
     const diane = id("Diane Ingabire");
     const tax = env.tables.teams.find((t) => t.name === "Tax")!.id;
-    await updateMember(as("Paul Mwangi"), diane, { role: "owner", adminScope: null, teamIds: [tax], adminTeamIds: [] }, env.db);
-    await updateMember(as("Diane Ingabire"), diane, { role: "admin", adminScope: "teams", teamIds: [tax], adminTeamIds: [tax] }, env.db);
+    await updateMember(as("Paul Mwangi"), diane, { role: "owner", teamIds: [tax] }, env.db);
+    await updateMember(as("Diane Ingabire"), diane, { role: "employee", teamIds: [] }, env.db);
+    await updateMember(as("Paul Mwangi"), diane, { role: "employee", teamIds: [tax] }, env.db);
+    await setAccess(as("Paul Mwangi"), diane, { firm: null, teams: { [tax]: "everything" }, leave: true, approve: true, export: true, add: true }, env.db);
     const after = (await getSettings(as("Paul Mwangi"), env.db).then((d) => d.members.find((m) => m.id === diane)!));
-    expect(after).toMatchObject({ role: "admin", adminScope: "teams", adminTeamIds: [tax] });
+    expect(after).toMatchObject({ role: "admin", access: { firm: null, teams: { [tax]: "everything" } } });
     expect((await audits(`member:${diane}`)).map((a) => a.action)).toEqual(expect.arrayContaining(["member.teams_changed", "member.role_changed"]));
-    await updateMember(as("Paul Mwangi"), diane, { role: "admin", adminScope: "teams", teamIds: [tax], adminTeamIds: [tax] }, env.db);
   });
 
   it("keeps the last active owner, in the module and in Postgres", async () => {
     const paul = id("Paul Mwangi");
     const audit = env.tables.teams.find((t) => t.name === "Audit")!.id;
     await expect(setMemberActive(as("Paul Mwangi"), paul, false, env.db)).rejects.toThrow(ValidationError);
-    await expect(updateMember(as("Paul Mwangi"), paul, { role: "admin", adminScope: "org", teamIds: [audit], adminTeamIds: [] }, env.db)).rejects.toThrow("Give another admin access to settings first.");
+    await expect(updateMember(as("Paul Mwangi"), paul, { role: "admin", teamIds: [audit] }, env.db)).rejects.toThrow("Give another admin access to settings first.");
 
     const demoted = pgError(asAdmin(env.db, paul, (tx) => tx.update(s.members).set({ role: "employee" }).where(sql`id = ${paul}`)));
     expect(await demoted).toMatch(/at least one active owner/);
@@ -224,15 +228,16 @@ describe("settings", () => {
     const paul = id("Paul Mwangi");
     const diane = id("Diane Ingabire");
     const audit = env.tables.teams.find((t) => t.name === "Audit")!.id;
-    await updateMember(as("Paul Mwangi"), diane, { role: "owner", adminScope: null, teamIds: [audit], adminTeamIds: [] }, env.db);
+    await updateMember(as("Paul Mwangi"), diane, { role: "owner", teamIds: [audit] }, env.db);
     await expect(setMemberActive(as("Paul Mwangi"), paul, false, env.db)).rejects.toThrow(/yourself/);
     await setMemberActive(as("Diane Ingabire"), paul, false, env.db);
     const [row] = (await env.db.execute(sql`select status from members where id = ${paul}`)).rows as { status: string }[];
     expect(row!.status).toBe("deactivated");
     await setMemberActive(as("Diane Ingabire"), paul, true, env.db);
-    await updateMember(as("Paul Mwangi"), diane, { role: "admin", adminScope: "teams", teamIds: [audit], adminTeamIds: [audit] }, env.db);
+    await updateMember(as("Paul Mwangi"), diane, { role: "employee", teamIds: [audit] }, env.db);
+    await setAccess(as("Paul Mwangi"), diane, { firm: null, teams: { [audit]: "everything" }, leave: true, approve: true, export: true, add: true }, env.db);
     const diane2 = await getSettings(as("Paul Mwangi"), env.db).then((d) => d.members.find((m) => m.id === diane)!);
-    expect(diane2).toMatchObject({ role: "admin", adminScope: "teams" });
+    expect(diane2).toMatchObject({ role: "admin", access: { teams: { [audit]: "everything" } } });
   });
 });
 

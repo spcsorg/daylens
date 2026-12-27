@@ -32,13 +32,20 @@ export type Member = {
   name: string;
   title: string;
   role: Role;
-  /** An admin sees the whole org, or only the teams whose team_members row has isAdminScope. */
-  adminScope?: "org" | "teams";
+  /** What an admin may do in the teams they see. Owners may do all of it. */
+  canLeave: boolean;
+  canApprove: boolean;
+  canExport: boolean;
+  canAdd: boolean;
   status: "active" | "deactivated";
 };
 
-export type Team = { id: string; orgId: string; name: string };
-export type TeamMember = { orgId: string; teamId: string; memberId: string; isAdminScope: boolean };
+/** A department, or a team its lead made inside one. */
+export type Team = { id: string; orgId: string; name: string; leadId?: string | null; departmentId?: string | null };
+export type TeamMember = { orgId: string; teamId: string; memberId: string };
+export type AccessLevel = "statistics" | "everything";
+/** What an admin sees of one team, or of the whole firm when teamId is null. */
+export type AccessGrant = { orgId: string; memberId: string; teamId: string | null; level: AccessLevel };
 export type ClientAssignment = { orgId: string; memberId: string; clientId: string };
 export type Device = { id: string; orgId: string; memberId: string; platform: "windows" | "macos" | "linux"; appVersion: string; lastSeenAt: number };
 /** An archived client or project leaves the pickers but keeps its history; neither is ever deleted. */
@@ -105,6 +112,7 @@ export type Tables = {
   members: Member[];
   teams: Team[];
   teamMembers: TeamMember[];
+  accessGrants: AccessGrant[];
   devices: Device[];
   clients: Client[];
   clientAssignments: ClientAssignment[];

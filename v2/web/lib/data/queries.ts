@@ -1,8 +1,8 @@
-import { owesTimesheet, roleLabel, type DailyRollup, type Org, type Tables, type TimesheetStatus } from "../domain/model";
+import { owesTimesheet, roleLabel, type AccessLevel, type DailyRollup, type Org, type Tables, type TimesheetStatus } from "../domain/model";
 import { coreSecondsPerDay, countOnce, rollupDay } from "../domain/rollup";
 import { ACTIVE_DAY_SECONDS, addDays, dayEnd, dayStart, datesBetween, isoWeekday, localDate, mondayOf, timesheetDue } from "../domain/time";
 import { timeline, totalsBy } from "../domain/timeline";
-import { AccessError, membersInScope, requireAdmin, requireAssignee, requireMemberInScope, type Session } from "./access";
+import { AccessError, dashboardAccess, leaveMembers, membersInScope, requireAdmin, requireAssignee, requireMemberInScope, requirePower, seesPeople, type Session } from "./access";
 import type { ReviewAccess } from "./review";
 
 /** The desktop checks in every 15 minutes, so the window outlasts one. */
@@ -46,17 +46,23 @@ function projectLabel(t: Tables, projectId: string) {
 
 export type ProjectLabel = ReturnType<typeof projectLabel>;
 
-/** The signed-in admin, their org, and what the filter menus offer within their scope. */
+/** The signed-in admin, their org, what they may do, and what the filter menus offer within their scope. */
 export function me(t: Tables, session: Session | null) {
-  const { org, member, teamIds } = requireAdmin(t, session);
+  const access = dashboardAccess(t, session);
+  const { org, member, teamIds, totalTeamIds, can } = access;
+  const people = seesPeople(access);
   const teams = t.teams.filter((x) => x.orgId === org.id && (!teamIds || teamIds.includes(x.id)));
   return {
     member: { name: member.name, title: member.title, role: member.role, scope: teamIds ? teams.map((x) => x.name) : null },
+    can,
+    /** Whether they see anyone's days, and whether some team or the firm shows them only its totals. */
+    sees: { people, totals: teamIds !== null && (totalTeamIds === null || totalTeamIds.length > teamIds.length) },
+    leads: t.teams.some((x) => x.leadId === member.id),
     org: { name: org.name, shortName: org.shortName, timeZone: org.policy.timeZone, coreStart: org.policy.coreStart, coreEnd: org.policy.coreEnd, workingDays: org.policy.workingDays },
     teams: teams.map((x) => ({ id: x.id, name: x.name })),
-    clients: t.clients.filter((c) => c.orgId === org.id && !c.archivedAt).map((c) => ({ id: c.id, name: c.name, code: c.code, billable: c.billable })),
+    clients: t.clients.filter((c) => people && c.orgId === org.id && !c.archivedAt).map((c) => ({ id: c.id, name: c.name, code: c.code, billable: c.billable })),
     projects: t.projects
-      .filter((p) => p.orgId === org.id && !p.archivedAt && !t.clients.find((c) => c.id === p.clientId)?.archivedAt)
+      .filter((p) => people && p.orgId === org.id && !p.archivedAt && !t.clients.find((c) => c.id === p.clientId)?.archivedAt)
       .map((p) => ({ id: p.id, name: p.name, clientId: p.clientId })),
   };
 }
@@ -66,12 +72,13 @@ export type Me = ReturnType<typeof me>;
 /** Direct client assignments are independent of project work and team membership. */
 export function directory(t: Tables, session: Session) {
   const access = requireAdmin(t, session);
-  const { org, teamIds } = access;
+  const { org, teamIds, can } = access;
   const members = membersInScope(t, access).sort((a, b) => a.name.localeCompare(b.name));
-  const canManage = teamIds === null;
+  const canManage = teamIds === null && can.add;
   const approvers = members.filter((m) => m.role === "approver").map(({ id, name }) => ({ id, name }));
-  const teams = t.teams.filter((x) => x.orgId === org.id && (!teamIds || teamIds.includes(x.id)))
-    .map(({ id, name }) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name));
+  const ownTeams = t.teams.filter((x) => x.orgId === org.id && (!teamIds || teamIds.includes(x.id))).sort((a, b) => a.name.localeCompare(b.name));
+  // A lead's team sits inside a department, so moving someone picks among departments only.
+  const teams = ownTeams.filter((x) => !x.leadId).map(({ id, name }) => ({ id, name }));
   const joined = new Map(members.map((m) => [m.id, new Set<string>()]));
   for (const r of t.teamMembers) if (r.orgId === org.id) joined.get(r.memberId)?.add(r.teamId);
   const assigned = new Map(members.map((m) => [m.id, new Set<string>()]));
@@ -84,7 +91,7 @@ export function directory(t: Tables, session: Session) {
   // Client tones come from the whole firm's list, so a client looks the same on every screen and to every admin.
   const firmClients = t.clients.filter((c) => c.orgId === org.id && !c.archivedAt).map(({ id, code, billable }) => ({ id, code, billable }));
   const people = members.map((m) => {
-    const ownTeams = teams.filter((x) => joined.get(m.id)?.has(x.id));
+    const inTeams = ownTeams.filter((x) => joined.get(m.id)?.has(x.id));
     const approver = approvers.find((a) => a.id === m.approverId);
     return {
       id: m.id,
@@ -92,8 +99,8 @@ export function directory(t: Tables, session: Session) {
       email: m.email,
       role: roleLabel(m.role),
       editable: canManage && (m.role === "employee" || m.role === "approver"),
-      teams: ownTeams.map((x) => x.name),
-      teamIds: ownTeams.map((x) => x.id),
+      teams: inTeams.map((x) => x.name),
+      teamIds: inTeams.filter((x) => !x.leadId).map((x) => x.id),
       approver: approver?.name ?? null,
       approverId: approver?.id ?? null,
       clients: clients.filter((c) => assigned.get(m.id)?.has(c.id)),
@@ -272,16 +279,18 @@ export function person(t: Tables, session: Session | null, args: Range & { membe
 export type Person = ReturnType<typeof person>;
 
 
-/** Clients with their projects, each project's hours in the range from rollups, and who it's assigned to, within the admin's scope. */
+/** Clients with their projects, each project's hours in the range from rollups, and who it's assigned to, within the admin's scope. Someone who sees only totals gets the list without hours or names. */
 export function catalog(t: Tables, session: Session | null, range: Range) {
   checkRange(range);
-  const access = requireAdmin(t, session);
+  const access = dashboardAccess(t, session);
   const { org } = access;
   const people = membersInScope(t, access);
-  const rows = rollups(t, org.id, range, new Set(membersInScope(t, access, undefined, true).map((m) => m.id)));
-  const names = new Map(t.members.map((m) => [m.id, m.name]));
+  const everyone = membersInScope(t, access, undefined, true);
+  const rows = rollups(t, org.id, range, new Set(everyone.map((m) => m.id)));
+  const names = new Map([access.member, ...everyone].map((m) => [m.id, m.name]));
   const teams = new Map(t.teams.filter((x) => x.orgId === org.id).map((x) => [x.id, x.name]));
   const mayAssign = (a: { memberId?: string; teamId?: string }) => {
+    if (!access.can.add) return false;
     try {
       requireAssignee(t, access, a, false);
       return true;
@@ -308,6 +317,7 @@ export function catalog(t: Tables, session: Session | null, range: Range) {
           .map((a) => ({
             id: a.id,
             team: !!a.teamId,
+            known: !!a.teamId || names.has(a.memberId!),
             name: a.teamId ? (teams.get(a.teamId) ?? "A team") : (names.get(a.memberId!) ?? "Someone outside your teams"),
             startsAt: a.startsAt ?? null,
             endsAt: a.endsAt ?? null,
@@ -337,6 +347,8 @@ export function catalog(t: Tables, session: Session | null, range: Range) {
     .sort((a, b) => Number(a.archived) - Number(b.archived) || Number(b.billable) - Number(a.billable) || b.seconds - a.seconds || a.name.localeCompare(b.name));
   const assignTeams = t.teams.filter((x) => x.orgId === org.id && (!access.teamIds || access.teamIds.includes(x.id)));
   return {
+    canEdit: access.can.add,
+    showsHours: seesPeople(access),
     clients,
     assignable: {
       teams: assignTeams.map((x) => ({ id: x.id, name: x.name })).sort((a, b) => a.name.localeCompare(b.name)),
@@ -467,12 +479,18 @@ export type AttendanceArgs = Range & { teamId?: string };
 /** Each person in scope by day: time active, leave recorded, and the days where the two don't agree (FR-23). */
 export function attendance(t: Tables, session: Session | null, args: AttendanceArgs, firstDays: Map<string, string>, now: number) {
   checkRange(args);
-  const access = requireAdmin(t, session);
+  const access = dashboardAccess(t, session);
+  if (!seesPeople(access)) requirePower(access, "leave");
   const { org } = access;
   const today = localDate(now, org.policy.timeZone);
-  const members = membersInScope(t, access, args.teamId).sort((a, b) => a.name.localeCompare(b.name));
+  const reaches = (teamIds: string[] | null) => !args.teamId || teamIds === null || teamIds.includes(args.teamId);
+  if (!reaches(access.teamIds) && !(access.can.leave && reaches(access.totalTeamIds))) throw new AccessError("That team is outside your admin scope");
+  // Someone who looks after leave sees who is away in every team they see anything of, and hours only where they see people.
+  const seen = new Set((reaches(access.teamIds) ? membersInScope(t, access, args.teamId) : []).map((m) => m.id));
+  const looksAfter = new Set(leaveMembers(t, access, args.teamId).map((m) => m.id));
+  const members = t.members.filter((m) => seen.has(m.id) || looksAfter.has(m.id)).sort((a, b) => a.name.localeCompare(b.name));
   const ids = new Set(members.map((m) => m.id));
-  const rows = rollups(t, org.id, args, ids);
+  const rows = rollups(t, org.id, args, seen);
   const seconds = new Map<string, number>();
   for (const r of rows) seconds.set(`${r.memberId}|${r.date}`, (seconds.get(`${r.memberId}|${r.date}`) ?? 0) + r.seconds);
   const isWorking = (date: string) => org.policy.workingDays.includes(isoWeekday(date));
@@ -493,7 +511,7 @@ export function attendance(t: Tables, session: Session | null, args: AttendanceA
       if (active) daysWorked++;
       if (on) leaveDays++;
       const first = firstDays.get(m.id);
-      const kind: AttendanceKind = on ? "leave" : active ? "worked" : date >= today ? "later" : !first || date < first ? "before" : working ? "none" : "off";
+      const kind: AttendanceKind = on ? "leave" : !seen.has(m.id) ? "before" : active ? "worked" : date >= today ? "later" : !first || date < first ? "before" : working ? "none" : "off";
       const flag = (on && active) || kind === "none";
       if (flag) {
         const top = rows.filter((r) => r.memberId === m.id && r.date === date && r.projectId).sort((a, b) => b.seconds - a.seconds)[0];
@@ -501,7 +519,7 @@ export function attendance(t: Tables, session: Session | null, args: AttendanceA
       }
       return { date, kind, seconds: s, leaveType: on?.type ?? null, flag };
     });
-    return { memberId: m.id, name: m.name, title: m.title, cells, daysWorked, leaveDays };
+    return { memberId: m.id, name: m.name, title: m.title, cells, daysWorked: seen.has(m.id) ? daysWorked : null, leaveDays, canLeave: looksAfter.has(m.id) };
   });
 
   return {
@@ -512,19 +530,23 @@ export function attendance(t: Tables, session: Session | null, args: AttendanceA
       id: l.id,
       memberId: l.memberId,
       name: names.get(l.memberId)!,
+      editable: looksAfter.has(l.memberId),
       type: l.type,
       startsOn: l.startsOn,
       endsOn: l.endsOn,
       days: datesBetween(l.startsOn, l.endsOn).filter(isWorking).length,
     })),
     leaveTypes: org.policy.leaveTypes,
+    showsHours: seen.size > 0,
+    teams: t.teams.filter((x) => access.teamIds === null || access.teamIds.includes(x.id) || (access.can.leave && (access.totalTeamIds === null || access.totalTeamIds.includes(x.id))))
+      .map((x) => ({ id: x.id, name: x.name })).sort((a, b) => a.name.localeCompare(b.name)),
   };
 }
 
 export type Attendance = ReturnType<typeof attendance>;
 export type AttendanceLeave = Attendance["leave"][number];
 
-/** The org's policy and its people with their role, admin scope, teams and status, for Settings. Only owners may change them. */
+/** The org's policy and its people with their role, access, teams and status, for Settings. Only owners may change them. */
 export function settings(t: Tables, session: Session | null) {
   const access = requireAdmin(t, session);
   const { org } = access;
@@ -535,20 +557,27 @@ export function settings(t: Tables, session: Session | null) {
     selfId: access.member.id,
     policy: org.policy,
     retention: org.retention,
-    teams: teams.map((x) => ({ id: x.id, name: x.name })),
+    teams: teams.map((x) => ({ id: x.id, name: x.name, lead: t.members.find((m) => m.id === x.leadId)?.name ?? null })),
     members: t.members
       .filter((m) => m.orgId === org.id && (access.teamIds === null || inScope.has(m.id)))
       .map((m) => {
         const links = t.teamMembers.filter((r) => r.memberId === m.id && teams.some((x) => x.id === r.teamId));
+        const grants = m.role === "admin" ? t.accessGrants.filter((g) => g.memberId === m.id) : [];
         return {
           id: m.id,
           name: m.name,
           email: m.email,
           title: m.title,
           role: m.role,
-          adminScope: m.adminScope ?? null,
           teamIds: links.map((r) => r.teamId),
-          adminTeamIds: links.filter((r) => r.isAdminScope).map((r) => r.teamId),
+          access: {
+            firm: grants.find((g) => !g.teamId)?.level ?? null,
+            teams: Object.fromEntries(grants.flatMap((g) => (g.teamId ? [[g.teamId, g.level]] : []))) as Record<string, AccessLevel>,
+            leave: m.canLeave,
+            approve: m.canApprove,
+            export: m.canExport,
+            add: m.canAdd,
+          },
           active: m.status === "active",
         };
       })

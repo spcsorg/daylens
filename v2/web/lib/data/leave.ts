@@ -3,7 +3,7 @@ import { appDb, type Db, type Tx } from "../db/client";
 import * as s from "../db/schema";
 import type { Tables } from "../domain/model";
 import { addDays, datesBetween, isoWeekday } from "../domain/time";
-import { requireMemberInScope, type Access, type Session } from "./access";
+import { AccessError, leaveMembers, requirePower, type Access, type Session } from "./access";
 import { asWriter, audit, validDate, ValidationError, type Fields } from "./catalog";
 
 /**
@@ -16,10 +16,17 @@ export type LeaveInput = { memberId: string; type: string; startsOn: string; end
 const longDay = (d: string) => new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", day: "numeric", month: "long" }).format(new Date(`${d}T00:00:00Z`));
 const span = (a: string, b: string) => (a === b ? longDay(a) : `${longDay(a)} to ${longDay(b)}`);
 
+function requireLeaveMember(t: Tables, access: Access, id: string) {
+  requirePower(access, "leave");
+  const member = leaveMembers(t, access).find((m) => m.id === id);
+  if (!member) throw new AccessError("That person is outside your admin scope");
+  return member;
+}
+
 async function check(tx: Tx, t: Tables, access: Access, input: LeaveInput, self?: { id: string; type: string }) {
   const errors: Fields = {};
   if (!input.memberId) errors.memberId = "Pick who’s on leave.";
-  const member = input.memberId ? requireMemberInScope(t, access, input.memberId) : null;
+  const member = input.memberId ? requireLeaveMember(t, access, input.memberId) : null;
   const type = input.type.trim();
   if (!access.org.policy.leaveTypes.includes(type) && type !== self?.type) errors.type = "Pick a type of leave.";
   if (!validDate(input.startsOn)) errors.startsOn = "Pick the first day.";
@@ -55,7 +62,7 @@ async function check(tx: Tx, t: Tables, access: Access, input: LeaveInput, self?
 async function find(tx: Tx, t: Tables, access: Access, id: string) {
   const [row] = /^[0-9a-f-]{36}$/i.test(id) ? await tx.select().from(s.leave).where(and(eq(s.leave.id, id), eq(s.leave.orgId, access.org.id))) : [];
   if (!row) throw new ValidationError({ form: "That leave was already removed." });
-  requireMemberInScope(t, access, row.memberId);
+  requireLeaveMember(t, access, row.memberId);
   return row;
 }
 

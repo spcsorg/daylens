@@ -5,7 +5,8 @@ import { loadOrg } from "../db/store";
 import type { Tables } from "../domain/model";
 import { dayEnd, dayStart, localDate } from "../domain/time";
 import { clock, shortDate } from "../format";
-import { requireAdmin, type Access, type Session } from "./access";
+import { leaveMembers, requireAdmin, requirePower, type Access, type Session } from "./access";
+import { asWriter, audit } from "./catalog";
 
 /**
  * The audit log screen (FR-11): who did what, to what, and when, newest first. A team-scoped admin sees the rows about
@@ -22,11 +23,14 @@ export const AUDIT_ACTIONS: Record<string, string> = {
   "org.totals_rebuilt": "Daily totals rebuilt",
   "member.added": "Person added",
   "member.role_changed": "Role changed",
+  "member.access_changed": "Access changed",
   "member.teams_changed": "Teams changed",
   "member.approver_changed": "Approver changed",
   "member.deactivated": "Person deactivated",
   "member.reactivated": "Person reactivated",
   "team.created": "Team created",
+  "team.renamed": "Team renamed",
+  "table.exported": "Exported",
   "client.created": "Client added",
   "client.updated": "Client changed",
   "client.archived": "Client archived",
@@ -63,13 +67,13 @@ export type AuditSheet = { id: string; memberId: string; weekStart: string };
 const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
 const OUTSIDE = "someone outside your teams";
 
-type Subject = { member?: string; team?: string; sheet?: string; ask?: boolean };
+type Subject = { member?: string; leave?: boolean; team?: string; sheet?: string; ask?: boolean };
 
 /** Who or what a row is about, read from its target. Anything else is about the firm, its clients or its projects. */
 function subject(target: string): Subject {
   if (new RegExp(`^ask:${UUID}$`).test(target)) return { ask: true };
   let m = new RegExp(`^member:(${UUID})(/leave:${UUID})?$`).exec(target);
-  if (m) return { member: m[1] };
+  if (m) return { member: m[1], leave: !!m[2] };
   m = new RegExp(`^timesheet:(${UUID})$`).exec(target);
   if (m) return { sheet: m[1] };
   m = new RegExp(`^project:${UUID}/member:(${UUID})$`).exec(target);
@@ -83,6 +87,7 @@ export function auditView(t: Tables, session: Session | null, args: AuditArgs, r
   const access = requireAdmin(t, session);
   const tz = access.org.policy.timeZone;
   const inScope = scopeOf(t, access);
+  const away = new Set(leaveMembers(t, access, undefined, true).map((m) => m.id));
   const sheetOf = new Map(sheets.map((x) => [x.id, x]));
   const people = t.members.filter((m) => m.orgId === access.org.id && inScope(m.id)).sort((a, b) => a.name.localeCompare(b.name));
   const known = !args.person || people.some((m) => m.id === args.person);
@@ -90,7 +95,7 @@ export function auditView(t: Tables, session: Session | null, args: AuditArgs, r
   const about = (r: AuditRecord) => {
     const sub = subject(r.target);
     const member = sub.member ?? (sub.sheet ? sheetOf.get(sub.sheet)?.memberId : undefined);
-    const visible = sub.ask ? access.member.role === "owner" || r.actorId === access.member.id : access.teamIds === null
+    const visible = sub.ask ? access.member.role === "owner" || r.actorId === access.member.id : sub.leave ? away.has(sub.member!) : access.teamIds === null
       || (sub.member ? inScope(sub.member) : sub.sheet ? !!member && inScope(member) : sub.team ? access.teamIds.includes(sub.team) : true);
     return { member, visible };
   };
@@ -100,7 +105,7 @@ export function auditView(t: Tables, session: Session | null, args: AuditArgs, r
     ?? t.teams.find((x) => x.id === id)?.name
     ?? t.clients.find((x) => x.id === id)?.name
     ?? projectName(t, id);
-  const person = (id: string | null | undefined) => (!id ? "Daylens" : (t.members.find((m) => m.id === id && (inScope(m.id) || m.id === access.member.id))?.name ?? "Someone outside your teams"));
+  const person = (id: string | null | undefined) => (!id ? "Daylens" : (t.members.find((m) => m.id === id && (inScope(m.id) || away.has(m.id) || m.id === access.member.id))?.name ?? "Someone outside your teams"));
 
   const target = (r: AuditRecord) => {
     const [head, tail] = r.target.split("/");
@@ -181,5 +186,13 @@ export function getAudit(session: Session, args: AuditArgs, shown = AUDIT_SHOWN,
       ? await tx.select({ id: s.timesheets.id, memberId: s.timesheets.memberId, weekStart: s.timesheets.weekStart }).from(s.timesheets).where(and(eq(s.timesheets.orgId, org.id), inArray(s.timesheets.id, ids)))
       : [];
     return auditView(t, session, args, records, sheets, shown);
+  });
+}
+
+/** Every download goes in the audit log, about the person who took it. Refuses anyone who may not export. */
+export function logExport(session: Session, what: string, db: Db = appDb()) {
+  return asWriter(session, db, async (tx, _t, access) => {
+    requirePower(access, "export");
+    await audit(tx, access, "table.exported", `member:${access.member.id}`, what);
   });
 }

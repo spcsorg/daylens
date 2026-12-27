@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { AccessError } from "@/lib/data/access";
+import { pages } from "@/lib/pages";
 import { loadViewer } from "@/lib/session";
 import { Exit } from "../my-week/Exit";
 import { Sidebar } from "../ui/Sidebar";
@@ -30,6 +31,8 @@ export default async function AdminLayout({ children }: { children: ReactNode })
       <header className="toolbar" style={{ padding: "10px 16px", borderBottom: "1px solid var(--line)" }}>
         <span className="rail-logo" aria-hidden="true" />
         <span className="grow">{reviewer.name} · {reviewer.orgName}</span>
+        <Link href="/timesheets" className="btn quiet small">Approvals</Link>
+        <Link href="/team" className="btn quiet small">Your team</Link>
         <Link href="/my-week" className="btn quiet small">My week</Link>
         <Exit />
       </header>
@@ -38,7 +41,7 @@ export default async function AdminLayout({ children }: { children: ReactNode })
   );
   return (
     <div className="window">
-      <Sidebar org={me.org.shortName} admin={me.member} waiting={me.waitingTimesheets} signOut={<Exit className="menu-item" />} />
+      <Sidebar org={me.org.shortName} admin={me.member} waiting={me.waitingTimesheets} pages={pages(me)} signOut={<Exit className="menu-item" />} />
       <main className="main">{children}</main>
     </div>
   );

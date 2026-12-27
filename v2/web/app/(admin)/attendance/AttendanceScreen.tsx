@@ -29,10 +29,10 @@ export function AttendanceScreen({ data, month, sub, controls, filters, today }:
   const head = (
     <Header title="Attendance and leave" sub={sub} className="att-head">
       {controls}
-      <button type="button" className="btn primary small att-record" disabled={!data.people.length} onClick={() => setOpen({ kind: "new" })}>
+      {data.people.some((p) => p.canLeave) && <button type="button" className="btn primary small att-record" onClick={() => setOpen({ kind: "new" })}>
         <Icon name="plus" />
         Record leave
-      </button>
+      </button>}
     </Header>
   );
 
@@ -43,17 +43,17 @@ export function AttendanceScreen({ data, month, sub, controls, filters, today }:
         <div className="att-bar">
           {filters}
           {!!data.people.length && <div className="legend">
-            <span><span className="swatch" style={{ background: "var(--ent-action)" }} />Worked, darker is longer</span>
+            {data.showsHours && <span><span className="swatch" style={{ background: "var(--ent-action)" }} />Worked, darker is longer</span>}
             <span><span className="swatch att-leave" />Leave</span>
-            <span><span className="swatch none" />No activity</span>
+            {data.showsHours && <span><span className="swatch none" />No activity</span>}
           </div>}
         </div>
         {data.people.length === 0 ? (
           <p className="empty">No one is in this team yet.</p>
         ) : (
           <>
-            <div className="grid-2 attendance-panels">
-              <Panel title="Doesn’t add up" figure={data.flags.length ? `${data.flags.length} day${data.flags.length === 1 ? "" : "s"}` : undefined}>
+            <div className={data.showsHours ? "grid-2 attendance-panels" : "attendance-panels"}>
+              {data.showsHours && <Panel title="Doesn’t add up" figure={data.flags.length ? `${data.flags.length} day${data.flags.length === 1 ? "" : "s"}` : undefined}>
                 {data.flags.length === 0 ? (
                   <p className="att-quiet">Every working day so far adds up.</p>
                 ) : (
@@ -71,13 +71,13 @@ export function AttendanceScreen({ data, month, sub, controls, filters, today }:
                     </Link>
                   ))
                 )}
-              </Panel>
+              </Panel>}
               <Panel title={`Leave in ${month}`} figure={data.leave.length ? `${people(data.leave)} ${people(data.leave) === 1 ? "person" : "people"}` : undefined}>
                 {data.leave.length === 0 ? (
                   <p className="att-quiet">No leave in {month}.</p>
                 ) : (
                   data.leave.map((l) => (
-                    <button key={l.id} type="button" className="app-row" aria-label={`Edit ${first(l.name)}’s ${l.type.toLowerCase()}`} onClick={() => setOpen({ kind: "edit", leave: l })}>
+                    <button key={l.id} type="button" className="app-row" disabled={!l.editable} aria-label={`Edit ${first(l.name)}’s ${l.type.toLowerCase()}`} onClick={() => setOpen({ kind: "edit", leave: l })}>
                       <span className="avatar">{initials(l.name)}</span>
                       <span className="app-row-text">
                         <span className="app-row-name">{l.name}</span>
@@ -85,7 +85,7 @@ export function AttendanceScreen({ data, month, sub, controls, filters, today }:
                           {l.type} · {when(l.startsOn, l.endsOn)} · {l.days} day{l.days === 1 ? "" : "s"}
                         </span>
                       </span>
-                      <span className="att-edit">Edit</span>
+                      {l.editable && <span className="att-edit">Edit</span>}
                     </button>
                   ))
                 )}
@@ -103,7 +103,7 @@ export function AttendanceScreen({ data, month, sub, controls, filters, today }:
                         {dayOfMonth(d.date)}
                       </th>
                     ))}
-                    <th className="r">Days</th>
+                    {data.showsHours && <th className="r">Days</th>}
                     <th className="r">Leave</th>
                   </tr>
                 </thead>
@@ -116,7 +116,7 @@ export function AttendanceScreen({ data, month, sub, controls, filters, today }:
                           <div>
                             <b>{p.name}</b>
                             <small>{p.title}</small>
-                            <span className="att-sum">{p.daysWorked} day{p.daysWorked === 1 ? "" : "s"}{p.leaveDays ? ` · ${p.leaveDays} leave` : ""}</span>
+                            <span className="att-sum">{[p.daysWorked !== null && `${p.daysWorked} day${p.daysWorked === 1 ? "" : "s"}`, p.leaveDays > 0 && `${p.leaveDays} leave`].filter(Boolean).join(" · ")}</span>
                           </div>
                         </div>
                       </td>
@@ -127,7 +127,7 @@ export function AttendanceScreen({ data, month, sub, controls, filters, today }:
                         const cls = `att-cell ${c.kind}`;
                         return (
                           <td key={c.date} className="att" title={label}>
-                            {c.kind === "worked" || c.kind === "leave" || c.kind === "none" ? (
+                            {p.daysWorked !== null && (c.kind === "worked" || c.kind === "leave" || c.kind === "none") ? (
                               <Link className={cls} style={c.kind === "worked" ? { background: shade(c.seconds) } : undefined} href={dayLink(p.memberId, c.date)} aria-label={`${p.name}, ${label}`} />
                             ) : (
                               <span className={cls} />
@@ -135,7 +135,7 @@ export function AttendanceScreen({ data, month, sub, controls, filters, today }:
                           </td>
                         );
                       })}
-                      <td className="r">{p.daysWorked}</td>
+                      {data.showsHours && <td className="r">{p.daysWorked ?? "—"}</td>}
                       <td className="r muted">{p.leaveDays || "—"}</td>
                     </tr>
                   ))}
@@ -154,7 +154,8 @@ export function AttendanceScreen({ data, month, sub, controls, filters, today }:
 function LeaveDialog({ open, data, today, onClose, notify }: { open: NonNullable<Open>; data: Attendance; today: string; onClose: () => void; notify: (t: Toast) => void }) {
   const editing = open.kind === "edit" ? open.leave : null;
   const types = editing && !data.leaveTypes.includes(editing.type) ? [...data.leaveTypes, editing.type] : data.leaveTypes;
-  const [memberId, setMemberId] = useState(editing?.memberId ?? data.people[0]?.memberId ?? "");
+  const people = data.people.filter((p) => p.canLeave);
+  const [memberId, setMemberId] = useState(editing?.memberId ?? people[0]?.memberId ?? "");
   const [type, setType] = useState(editing?.type ?? types[0] ?? "");
   const [startsOn, setStartsOn] = useState(editing?.startsOn ?? today);
   const [endsOn, setEndsOn] = useState(editing?.endsOn ?? today);
@@ -191,7 +192,7 @@ function LeaveDialog({ open, data, today, onClose, notify }: { open: NonNullable
       ) : (
         <Field label="Person" error={fields.memberId}>
           <select className="field" value={memberId} onChange={(e) => setMemberId(e.target.value)} aria-invalid={!!fields.memberId}>
-            {data.people.map((p) => (
+            {people.map((p) => (
               <option key={p.memberId} value={p.memberId}>{p.name}</option>
             ))}
           </select>

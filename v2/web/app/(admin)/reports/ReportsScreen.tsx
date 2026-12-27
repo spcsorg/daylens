@@ -14,7 +14,7 @@ import { logAsk } from "./actions";
 import { columns, orderedPeople, percentages, type Sort } from "./order";
 import "./reports.css";
 
-type Props = { data: Reports; now: string; team?: string; client?: string; initialAsk: boolean };
+type Props = { data: Reports; now: string; team?: string; client?: string; initialAsk: boolean; canExport: boolean };
 const billable = (p: { seconds: number; billableSeconds: number }) => p.seconds ? Math.round(100 * p.billableSeconds / p.seconds) : null;
 const share = (n: number | null) => n === null ? "No hours" : n + "%";
 
@@ -166,7 +166,7 @@ function People({ data, last, sort, dir, onSort }: { data: Reports; last: string
   );
 }
 
-export function ReportsScreen({ data, now, team, client, initialAsk }: Props) {
+export function ReportsScreen({ data, now, team, client, initialAsk, canExport }: Props) {
   const { weekStart, previousWeekStart, previousThrough, people, current, previous, clients } = data;
   const last = previousThrough < addDays(previousWeekStart, 6) ? "Same point last week" : "Last week";
   const [sort, setSort] = useState<Sort>("seconds");
@@ -248,7 +248,7 @@ export function ReportsScreen({ data, now, team, client, initialAsk }: Props) {
           <button className="btn secondary small" popoverTarget="report-filters" aria-label="Choose week and filters">
             {thisWeek ? "This week" : weekStart === addDays(mondayOf(now), -7) ? "Last week" : weekLabel(weekStart)} <Icon name="chevron-down" size={12} />
           </button>
-          <button className="btn secondary small" popoverTarget="report-export" disabled={exporting} aria-busy={exporting}>
+          {canExport && <><button className="btn secondary small" popoverTarget="report-export" disabled={exporting} aria-busy={exporting}>
             <Icon name="download" />Export
           </button>
           <div id="report-export" popover="auto">
@@ -256,7 +256,7 @@ export function ReportsScreen({ data, now, team, client, initialAsk }: Props) {
               e.currentTarget.parentElement?.hidePopover();
               void exportReport(format);
             }}>{format.toUpperCase()}</button>)}
-          </div>
+          </div></>}
           <button ref={askButton} className="btn quiet small" aria-expanded={open} aria-controls="report-ask" onClick={toggleAsk}>Ask Daylens</button>
         </Header>
         {failed && <p className="notice problem" role="alert">Daylens couldn’t export this report. Check your connection and try again.</p>}

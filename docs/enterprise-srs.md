@@ -4,7 +4,7 @@
 
 These decisions take precedence over the earlier draft below.
 
-- Employees and Approvers have no admin access. An Admin can manage the whole organisation or selected teams. At least one active Admin must have access to the whole firm and settings. Internally, that role is called `owner`.
+- Employees and Approvers have no admin access. An Admin sees what an owner gives them: totals or everything, for the whole organisation or selected teams. At least one active Admin must have access to the whole firm and settings. Internally, that role is called `owner`.
 - Postgres checks that team memberships, named approvers and client and project assignments stay within one organisation. Work email is unique within the organisation, ignoring case and surrounding spaces. Each linked Clerk subject identifies one member. Entra IDs are optional.
 - Postgres limits member and direct client assignment rows to an admin’s scope. The client catalogue remains available to admins across the firm. In the directory, an organisation admin sees all active clients. A team admin sees only active clients directly assigned to active people in scope. Project assignments stay separate.
 - The directory shows an employee’s named approver only when that person is an active Approver in the admin’s scope.
@@ -100,7 +100,7 @@ Out of scope for January: Google Workspace and Okta SSO, payroll, mobile apps, s
 ### 4.2 Org and team model
 
 - FR-7 An org has teams, members, roles, clients, projects, policy and retention settings.
-- FR-8 A member belongs to one or more teams. Admin scope is the whole org or selected teams.
+- FR-8 A member belongs to one or more teams. An owner gives each admin a level for the whole firm or for each team, Statistics (totals only) or Everything, and switches for leave, approving weeks, export, and adding people and clients. An approver can make one team of their own from people in their department.
 - FR-9 Org owner can invite, deactivate and change roles of members.
 - FR-10 Org policy sets core hours, working days, time zone and leave types.
 - FR-11 Every org action is written to an audit log (who, what, when).
@@ -113,7 +113,7 @@ Out of scope for January: Google Workspace and Okta SSO, payroll, mobile apps, s
 - FR-15 Employee corrections (relabels, reattributions) sync as new revisions and update admin views.
 - FR-16 The agent pulls org config: client and project list, assignments, policy, attribution rules.
 - FR-17 Raw keystrokes, screen content and full browser history are never uploaded.
-- FR-18 Org admins can see everything synced for employees in their scope. Employees see in the app exactly what their admins see. Firms are expected to disclose DayLens monitoring to their staff.
+- FR-18 Admins can see everything synced for employees in the teams where they have Everything. Statistics shows a finished week's totals, never fewer than four people's. Employees see in the app exactly what their admins see. Firms are expected to disclose DayLens monitoring to their staff.
 
 ### 4.4 Admin dashboard and per-employee time breakdowns
 
@@ -128,7 +128,7 @@ Out of scope for January: Google Workspace and Okta SSO, payroll, mobile apps, s
 
 - FR-25 Admins ask questions in natural language over org data, for example "who worked on Client X last month" or "how much time did the audit team spend in email this week".
 - FR-26 Answers cite the underlying blocks, people and date ranges and link to the dashboard view.
-- FR-27 Q&A respects admin scope; an admin never gets data outside their teams.
+- FR-27 Q&A respects what an admin sees; an admin never gets data outside their teams, and one with only Statistics can't ask.
 - FR-28 Numbers in answers come from database queries, never from model estimation.
 - FR-29 Every question and answer is logged per admin.
 
