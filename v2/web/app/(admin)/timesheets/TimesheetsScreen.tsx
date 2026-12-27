@@ -223,7 +223,6 @@ function Review({ review, row, admin, timeZone, onClose, notify }: {
           <p>{duration(tracked)} recorded · {row.billableHours ? `${duration(row.billableHours)} billable` : "none billable"} · {clients} {clients === 1 ? "client" : "clients"}</p>
         </div>
         <div className="approval-actions">
-          {admin && <Link className="btn quiet small" href="/reports?ask=1">Ask Daylens</Link>}
           {review.status === "submitted" && <>
             <button type="button" className="btn secondary small" disabled={busy} onClick={() => setStep("send-back")}>Send back</button>
             <button type="button" className="btn primary small" disabled={busy} aria-busy={busy} onClick={doApprove}>Approve week</button>

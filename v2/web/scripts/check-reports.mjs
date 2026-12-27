@@ -69,10 +69,10 @@ try {
     await page.goto("/sign-in");
     await page.getByRole("button",{name:new RegExp(owner)}).click();
     await page.waitForURL("**/overview");
-    await page.getByRole("heading",{name:"My Firm"}).waitFor();
-    await capture("my-firm");
-    await page.getByText("Ask Daylens",{exact:true}).click();
-    const input = page.getByRole("textbox",{name:"Ask Daylens"});
+    await page.getByRole("heading",{name:"Firm"}).waitFor();
+    await capture("firm");
+    await page.getByRole("link",{name:"Ask Intelligence"}).click();
+    const input = page.getByRole("textbox",{name:"Ask a question"});
     const log = page.getByRole("log");
     const ask = async text => {
       await input.fill(text);
@@ -83,10 +83,10 @@ try {
     const reduced = screen === "phone";
     await page.emulateMedia({ reducedMotion: reduced ? "reduce" : "no-preference" });
     const firstPaint = await page.evaluateHandle(() => ({
-      answer: new Promise(resolve => document.querySelector("#report-ask form").addEventListener("submit", () => {
+      answer: new Promise(resolve => document.querySelector(".report-ask > form").addEventListener("submit", () => {
         requestAnimationFrame(() => resolve({
           text: document.querySelector(".report-reply")?.textContent,
-          moving: document.querySelector("#report-ask header").getAnimations({ subtree: true }).length > 0,
+          moving: document.querySelector(".report-ask > .header").getAnimations({ subtree: true }).length > 0,
         }));
       }, { once: true })),
     }));
@@ -120,7 +120,7 @@ try {
       assert.deepEqual(body.sort(),details.filter(d=>d[key]).map(d=>[d[key],hours(d.current),hours(d.previous)]).sort());
     }
     await capture("client");
-    await page.getByRole("button",{name:"Close Ask Daylens"}).click();
+    await page.goto("/reports");
     const metrics = await page.locator(".report-metrics strong").allInnerTexts();
     assert.deepEqual(metrics,[hours(current.seconds),Math.round(100*current.billable/current.seconds)+"%",current.approved+" of "+firm.staff,hours(current.unassigned)]);
     await capture("report");
