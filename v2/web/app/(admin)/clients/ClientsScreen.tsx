@@ -4,7 +4,8 @@ import Link from "next/link";
 import { useEffect, useRef, useState, useTransition, type ReactNode } from "react";
 import { clientTones } from "@/lib/colors";
 import type { Catalog, CatalogClient, CatalogProject } from "@/lib/data/queries";
-import { hoursText, initials, shortDate } from "@/lib/format";
+import { hoursText, shortDate } from "@/lib/format";
+import { Avatar } from "../../ui/Avatar";
 import { Dialog, Field, Toggle, ToastView, useToast, type Toast } from "../../ui/controls";
 import { Icon } from "../../ui/Icon";
 import { Empty, Header, Stat } from "../../ui/parts";
@@ -52,9 +53,18 @@ export function workersOn(client: CatalogClient): Worker[] {
     .sort((a, b) => Number(b.team) - Number(a.team) || a.name.localeCompare(b.name));
 }
 
+/** The teams on a client by name, or Everyone when it's all of the firm's. */
+function teamsOn(workers: Worker[], all: Catalog["teamLists"]) {
+  const on = workers.filter((w) => w.team);
+  return all.length && all.every((t) => on.some((w) => w.who === `team:${t.id}`)) ? "Everyone" : on.map((w) => w.name).join(", ");
+}
+
+/** The person behind "member:<id>". */
+const memberOf = ({ who }: { who: string }) => who.slice("member:".length);
 const workerName = (w: Worker) => (w.team ? `${w.name} team` : w.name);
 const Face = ({ worker }: { worker: Worker }) => (
-  <span className="avatar small" title={workerName(worker)}>{worker.team ? <Icon name="people" size={14} /> : worker.known ? initials(worker.name) : "?"}</span>
+  worker.known && !worker.team ? <Avatar id={memberOf(worker)} name={worker.name} className="small" title={workerName(worker)} />
+    : <span className="avatar small" title={workerName(worker)}>{worker.team ? <Icon name="people" size={14} /> : "?"}</span>
 );
 
 export function ClientsScreen({ data, selected, waiting = 0 }: { data: Catalog; selected?: string; waiting?: number }) {
@@ -143,6 +153,7 @@ export function ClientsScreen({ data, selected, waiting = 0 }: { data: Catalog; 
 
   const row = (c: CatalogClient, archived = false) => {
     const workers = archived ? [] : workersOn(c);
+    const people = workers.filter((w) => !w.team);
     return (
       <tr key={c.id}>
         <td>
@@ -161,8 +172,9 @@ export function ClientsScreen({ data, selected, waiting = 0 }: { data: Catalog; 
         </td>
         <td>
           <div className="client-workers">
-            {workers.slice(0, 6).map((w) => <Face key={w.who} worker={w} />)}
-            {workers.length > 6 && <span className="avatar small more">+{workers.length - 6}</span>}
+            {workers.length > people.length && <span>{teamsOn(workers, data.teamLists)}</span>}
+            {people.slice(0, 6).map((w) => <Face key={w.who} worker={w} />)}
+            {people.length > 6 && <span className="avatar small more">+{people.length - 6}</span>}
           </div>
         </td>
       </tr>
@@ -317,7 +329,7 @@ function ProjectDetail({ canEdit, showsHours, project, client, notify, open, bac
           ) : (
             project.assignments.map((a) => (
               <div key={a.id} className="settings-row">
-                <span className="avatar">{a.team ? <Icon name="people" size={14} /> : a.known ? initials(a.name) : "?"}</span>
+                {a.known && !a.team ? <Avatar id={memberOf(a)} name={a.name} /> : <span className="avatar">{a.team ? <Icon name="people" size={14} /> : "?"}</span>}
                 <div className="settings-row-text">
                   <span className="settings-row-label">{a.team ? `${a.name} team` : a.name}</span>
                   <span className="settings-row-detail">{when(a)}</span>
@@ -559,7 +571,7 @@ function ProjectDialog({
       }
     >
       <Field label="Name" error={e.name}>
-        <input className="field" aria-invalid={!!e.name} value={v.name} onChange={(x) => f.set("name")(x.target.value)} placeholder="FY2027 statutory audit" />
+        <input className="field" aria-invalid={!!e.name} value={v.name} onChange={(x) => f.set("name")(x.target.value)} placeholder="2027 tax return" />
       </Field>
       <div className="form-row">
         <Field label="Client" error={e.clientId}>
@@ -568,7 +580,7 @@ function ProjectDialog({
           </select>
         </Field>
         <Field label="Code" error={e.code}>
-          <input className="field" aria-invalid={!!e.code} value={v.code} onChange={(x) => f.set("code")(x.target.value)} placeholder="LKB-AUD-27" />
+          <input className="field" aria-invalid={!!e.code} value={v.code} onChange={(x) => f.set("code")(x.target.value)} placeholder="LKB-TAX-27" />
         </Field>
       </div>
       <Field label="Keywords people’s work might mention" error={e.keywords}>

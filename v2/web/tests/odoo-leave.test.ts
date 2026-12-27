@@ -307,7 +307,7 @@ describe("who sees and changes it", () => {
     const month = { from: "2026-11-01", to: "2026-11-30" };
     const seen = async (name: string) => (await getAttendance(as(name), month, NOW, db)).leave.map(({ type, editable, fromOdoo }) => ({ type, editable, fromOdoo }));
     expect(await seen("Paul Mwangi")).toEqual([{ type: "Sick Leave", editable: false, fromOdoo: true }]);
-    const audit = env.tables.teams.find((t) => t.name === "Audit")!.id;
+    const audit = env.tables.teams.find((t) => t.name === "Accounting")!.id;
     await setAccess(owner(), id("Diane Ingabire"), { firm: null, teams: { [audit]: "everything" }, leave: false, approve: true, export: true, add: true }, db);
     expect(await seen("Diane Ingabire")).toEqual([{ type: "Away", editable: false, fromOdoo: true }]);
     const log = await getAudit(as("Diane Ingabire"), { from: "2026-01-01", to: "2030-01-01" }, 500, db);

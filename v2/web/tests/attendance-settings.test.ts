@@ -59,39 +59,28 @@ afterAll(async () => {
 });
 
 describe("attendance for a month", () => {
-  it("counts working days with no activity, leaves weekends alone, and flags both kinds of day that don't add up", async () => {
+  it("shows days worked and leave, and leaves a day with neither plain, whatever day of the week it is", async () => {
     const data = await getAttendance(as("Paul Mwangi"), MONTH, NOW, env.db);
     expect(data.people.length).toBe(40);
     expect(data.days.length).toBe(30);
 
     const quiet = cell(data, "Aline Uwera", "2026-11-09");
-    expect(quiet.kind).toBe("none");
-    expect(quiet.flag).toBe(true);
+    expect(quiet.kind).toBe("off");
     expect(quiet.seconds).toBe(0);
 
     const weekend = cell(data, "Aline Uwera", "2026-11-07");
     expect(weekend.kind).toBe("off");
-    expect(weekend.flag).toBe(false);
 
     const onLeave = cell(data, "Olivier Habimana", "2026-11-12");
     expect(onLeave.kind).toBe("leave");
     expect(onLeave.leaveType).toBe("Annual leave");
-    expect(onLeave.flag).toBe(true);
     expect(onLeave.seconds).toBe(126 * 60);
 
     const plainLeave = cell(data, "Moses Tumusiime", "2026-11-17");
     expect(plainLeave.kind).toBe("leave");
-    expect(plainLeave.flag).toBe(false);
 
     const worked = cell(data, "Grace Mukamana", "2026-11-26");
     expect(worked.kind).toBe("worked");
-    expect(worked.flag).toBe(false);
-
-    expect(data.flags.map((f) => `${f.name} ${f.date}`)).toEqual(expect.arrayContaining(["Olivier Habimana 2026-11-12", "Aline Uwera 2026-11-09"]));
-    const leaveFlag = data.flags.find((f) => f.name === "Olivier Habimana")!;
-    expect(leaveFlag.leaveType).toBe("Annual leave");
-    expect(leaveFlag.mostly?.name).toBeTruthy();
-    expect(data.flags.find((f) => f.name === "Aline Uwera")!.leaveType).toBeNull();
 
     const moses = data.people.find((p) => p.name === "Moses Tumusiime")!;
     expect(moses.leaveDays).toBe(3);
@@ -101,7 +90,6 @@ describe("attendance for a month", () => {
   it("shows an admin only their own teams", async () => {
     const data = await getAttendance(as("Diane Ingabire"), MONTH, NOW, env.db);
     expect(data.people.map((p) => p.name)).not.toContain("Tomás Herrera");
-    expect(data.flags.every((f) => f.name !== "Tomás Herrera")).toBe(true);
     expect(data.people.length).toBe(26);
     const advisory = env.tables.teams.find((t) => t.name === "Advisory")!.id;
     await expect(getAttendance(as("Diane Ingabire"), { ...MONTH, teamId: advisory }, NOW, env.db)).rejects.toThrow(AccessError);
@@ -160,7 +148,7 @@ describe("settings", () => {
     expect(owner.members.length).toBe(40);
     expect(admin.members.length).toBe(26);
     expect(admin.members.map((m) => m.name)).not.toContain("Tomás Herrera");
-    expect(admin.members.find((m) => m.name === "Diane Ingabire")).toMatchObject({ role: "admin", access: { firm: null, teams: { [env.tables.teams.find((t) => t.name === "Audit")!.id]: "everything" } } });
+    expect(admin.members.find((m) => m.name === "Diane Ingabire")).toMatchObject({ role: "admin", access: { firm: null, teams: { [env.tables.teams.find((t) => t.name === "Accounting")!.id]: "everything" } } });
 
     const policy = { ...admin.policy, coreEnd: 16 * 60 };
     await expect(updatePolicy(as("Diane Ingabire"), policy, env.db)).rejects.toThrow(AccessError);
@@ -172,27 +160,27 @@ describe("settings", () => {
 
   it("changes someone's role, admin scope and teams, and deactivates and reactivates them", async () => {
     const eric = id("Eric Nkurunziza");
-    const audit = env.tables.teams.find((t) => t.name === "Audit")!.id;
+    const audit = env.tables.teams.find((t) => t.name === "Accounting")!.id;
     const tax = env.tables.teams.find((t) => t.name === "Tax")!.id;
     await updateMember(as("Paul Mwangi"), eric, { role: "employee", teamIds: [audit, tax] }, env.db);
     await setAccess(as("Paul Mwangi"), eric, { firm: null, teams: { [audit]: "everything" }, leave: false, approve: true, export: false, add: false }, env.db);
     const afterRole = await getSettings(as("Paul Mwangi"), env.db);
     expect(afterRole.members.find((m) => m.id === eric)).toMatchObject({ role: "admin", access: { firm: null, teams: { [audit]: "everything" }, leave: false, approve: true } });
     expect((await audits(`member:${eric}`)).map((a) => a.action)).toEqual(expect.arrayContaining(["member.access_changed", "member.teams_changed"]));
-    expect((await getPeople(as("Eric Nkurunziza"), WEEK, NOW, env.db)).every((r) => r.teams.includes("Audit"))).toBe(true);
+    expect((await getPeople(as("Eric Nkurunziza"), WEEK, env.db)).every((r) => r.teams.includes("Accounting"))).toBe(true);
 
     await updateMember(as("Paul Mwangi"), eric, { role: "employee", teamIds: [audit] }, env.db);
     const afterRevert = await getSettings(as("Paul Mwangi"), env.db).then((d) => d.members.find((m) => m.id === eric)!);
     expect(afterRevert).toMatchObject({ role: "employee", access: { firm: null, teams: {}, approve: false } });
-    await expect(getPeople(as("Eric Nkurunziza"), WEEK, NOW, env.db)).rejects.toThrow("Only admins can open the dashboard");
+    await expect(getPeople(as("Eric Nkurunziza"), WEEK, env.db)).rejects.toThrow("Only admins can open the dashboard");
 
     await setMemberActive(as("Paul Mwangi"), eric, false, env.db);
-    expect((await getPeople(as("Paul Mwangi"), WEEK, NOW, env.db)).map((r) => r.memberId)).not.toContain(eric);
+    expect((await getPeople(as("Paul Mwangi"), WEEK, env.db)).map((r) => r.memberId)).not.toContain(eric);
     expect((await getSettings(as("Paul Mwangi"), env.db)).members.find((m) => m.id === eric)!.active).toBe(false);
     expect((await audits(`member:${eric}`)).map((a) => a.action)).toContain("member.deactivated");
 
     await setMemberActive(as("Paul Mwangi"), eric, true, env.db);
-    expect((await getPeople(as("Paul Mwangi"), WEEK, NOW, env.db)).map((r) => r.memberId)).toContain(eric);
+    expect((await getPeople(as("Paul Mwangi"), WEEK, env.db)).map((r) => r.memberId)).toContain(eric);
   });
 
   it("lets an owner step down when another owner is there, with their teams and the audit row", async () => {
@@ -209,7 +197,7 @@ describe("settings", () => {
 
   it("keeps the last active owner, in the module and in Postgres", async () => {
     const paul = id("Paul Mwangi");
-    const audit = env.tables.teams.find((t) => t.name === "Audit")!.id;
+    const audit = env.tables.teams.find((t) => t.name === "Accounting")!.id;
     await expect(setMemberActive(as("Paul Mwangi"), paul, false, env.db)).rejects.toThrow(ValidationError);
     await expect(updateMember(as("Paul Mwangi"), paul, { role: "admin", teamIds: [audit] }, env.db)).rejects.toThrow("Give another admin access to settings first.");
 
@@ -227,7 +215,7 @@ describe("settings", () => {
   it("lets a second owner take over, and then the first can step down", async () => {
     const paul = id("Paul Mwangi");
     const diane = id("Diane Ingabire");
-    const audit = env.tables.teams.find((t) => t.name === "Audit")!.id;
+    const audit = env.tables.teams.find((t) => t.name === "Accounting")!.id;
     await updateMember(as("Paul Mwangi"), diane, { role: "owner", teamIds: [audit] }, env.db);
     await expect(setMemberActive(as("Paul Mwangi"), paul, false, env.db)).rejects.toThrow(/yourself/);
     await setMemberActive(as("Diane Ingabire"), paul, false, env.db);
@@ -245,7 +233,7 @@ describe("exports", () => {
   const lines = (csv: string) => csv.replace(/^\uFEFF/, "").trimEnd().split("\r\n");
 
   it("carries only the rows on screen, and opens as a valid xlsx", async () => {
-    const rows = await getPeople(as("Diane Ingabire"), WEEK, NOW, env.db);
+    const rows = await getPeople(as("Diane Ingabire"), WEEK, env.db);
     const table = peopleTable(rows, "23–29 November");
     const csv = toCsv(table);
     const body = lines(csv);
@@ -290,25 +278,21 @@ describe("exports", () => {
 });
 
 describe("changing the policy", () => {
-  it("recounts core-hours coverage when the working days change", async () => {
+  it("recounts every day when the working days change, and says so in the audit log", async () => {
     const grace = id("Grace Mukamana");
-    const before = (await getPeople(as("Paul Mwangi"), WEEK, NOW, env.db)).find((r) => r.memberId === grace)!.coverage!;
     const core = async (date: string) =>
-      (await env.db.execute(sql`select coalesce(sum(core_seconds), 0)::float as s from daily_rollups where member_id = ${grace} and date = ${date}`)).rows[0] as { s: number };
-    const saturdayBefore = await core("2026-11-28");
+      ((await env.db.execute(sql`select coalesce(sum(core_seconds), 0)::float as s from daily_rollups where member_id = ${grace} and date = ${date}`)).rows[0] as { s: number }).s;
+    const before = await core("2026-11-26");
+    expect(await core("2026-11-28")).toBe(0);
 
     const policy = (await getSettings(as("Paul Mwangi"), env.db)).policy;
     await updatePolicy(as("Paul Mwangi"), { ...policy, workingDays: [1, 2, 3, 4, 5, 6], coreEnd: 16 * 60 }, env.db);
-
-    const after = (await getPeople(as("Paul Mwangi"), WEEK, NOW, env.db)).find((r) => r.memberId === grace)!.coverage!;
-    expect(after).toBeLessThan(before);
-    expect((await core("2026-11-26")).s).toBeLessThan(9 * 3600);
-    expect(saturdayBefore.s).toBe(0);
+    expect(await core("2026-11-26")).toBeLessThan(before);
     const [entry] = (await audits(`org:${env.tables.orgs[0]!.id}`)).filter((a) => a.action === "org.policy_changed");
     expect(entry!.detail).toBe("core hours 08:30–17:30 to 08:30–16:00; working days Mon, Tue, Wed, Thu, Fri to Mon, Tue, Wed, Thu, Fri, Sat");
 
     await updatePolicy(as("Paul Mwangi"), policy, env.db);
-    expect((await getPeople(as("Paul Mwangi"), WEEK, NOW, env.db)).find((r) => r.memberId === grace)!.coverage).toBeCloseTo(before, 6);
+    expect(await core("2026-11-26")).toBeCloseTo(before, 6);
   });
 
   it("refuses a policy that can't be saved", async () => {

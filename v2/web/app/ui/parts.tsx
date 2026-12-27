@@ -1,11 +1,11 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { initials } from "@/lib/format";
 import type { ProjectLabel } from "@/lib/data/queries";
 import { STATUS } from "@/lib/tables";
+import { Avatar } from "./Avatar";
 import { Icon } from "./Icon";
 
-export function Header({ title, sub, back, avatar, className, children }: { title: string; sub: ReactNode; back?: string; avatar?: string; className?: string; children?: ReactNode }) {
+export function Header({ title, sub, back, avatar, className, children }: { title: string; sub: ReactNode; back?: string; avatar?: { id: string; name: string }; className?: string; children?: ReactNode }) {
   return (
     <header className={className ? `header ${className}` : "header"}>
       {back && (
@@ -13,7 +13,7 @@ export function Header({ title, sub, back, avatar, className, children }: { titl
           <Icon name="chevron-left" />
         </Link>
       )}
-      {avatar && <span className="avatar lg">{initials(avatar)}</span>}
+      {avatar && <Avatar id={avatar.id} name={avatar.name} className="lg" />}
       <div className="grow header-text">
         <h1 className="title">{title}</h1>
         {sub && <div className="subhead">{sub}</div>}

@@ -1,5 +1,4 @@
 import { getAttendance } from "@/lib/data";
-import { coreHours } from "@/lib/format";
 import { period } from "@/lib/period";
 import { openPage, requireSession, today } from "@/lib/session";
 import { ExportButtons } from "../../ui/ExportButtons";
@@ -24,7 +23,7 @@ export default async function AttendancePage({ searchParams }: { searchParams: P
       key={p.from}
       data={data}
       month={p.label}
-      sub={<>{p.label}<span className="att-core"> · core hours {coreHours(me.org.coreStart, me.org.coreEnd)}</span></>}
+      sub={p.label}
       controls={
         <>
           <Steps earlier={href(params, { date: p.earlier })} later={p.later && href(params, { date: p.later })} />

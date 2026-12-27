@@ -15,7 +15,7 @@ import { enterprise } from '../package/windowsEnterprise.ts'
 import { crashReporter, type Failure } from '../shared/crashReports.ts'
 import type { WorkAction, WorkMember } from '../shared/onboarding.ts'
 import type { AssistantRequest } from '../shared/assistants.ts'
-import type { TimesheetDue } from '../shared/desktopSync.ts'
+import type { TimesheetUnsent } from '../shared/desktopSync.ts'
 import { REVIEW_EXCLUSIONS } from '../shared/settings.ts'
 import type { Action, ActionResult, DayView, Place, Query, RecordingView, ShellState } from '../shared/types.ts'
 import { describeRequest, runsWithoutAsking } from '../../storage/assistantRequests.ts'
@@ -39,7 +39,7 @@ import { shareUsage, type UsageDestination } from './usage.ts'
 import { DashboardConfigurationError } from './localDashboard.ts'
 import { enterpriseEdition, mode, openWorkEmail, workError } from './workAccount.ts'
 import { WorkEmailError } from './workEmail.ts'
-import { timesheetReminder } from './timesheetReminder.ts'
+import { daysOf, timesheetReminder } from './timesheetReminder.ts'
 import { addonOn, waylandDesktop } from './waylandWindows.ts'
 import { startWorkSync } from './workSync.ts'
 import { answerOver } from '../shared/chatPort.ts'
@@ -211,7 +211,7 @@ function startSync(): void {
         work.member = member
         pushShell()
       }
-    }, remindTimesheet),
+    }, (unsent) => void remindTimesheet(unsent)),
     appVersion: app.getVersion(),
     lastSyncMs: work.sync?.lastSyncMs,
     async read(message, signal) {
@@ -499,14 +499,18 @@ const refreshPause = pauseReminders(currentPause, (since, hours) => {
 // Held so a click from the notification centre still reaches it after garbage collection.
 let timesheetNote: Notification | undefined
 
-function remindTimesheet(due: TimesheetDue | null): void {
+/** Once a week, when they are at the computer, and only for a week with work in it. */
+async function remindTimesheet(unsent: TimesheetUnsent | null): Promise<void> {
   try {
     const shown = prefs.timesheetReminders ?? []
-    const reminder = timesheetReminder(due, Date.now(), shown)
-    if (!due || !reminder || !Notification.isSupported()) return
+    const reminder = timesheetReminder(unsent, new Date().toLocaleDateString('en-CA'), shown)
+    if (!unsent || !reminder || !Notification.isSupported() || powerMonitor.getSystemIdleTime() > 60) return
+    const days = daysOf(unsent.weekStart)
+    const recorded = await Promise.all([...new Set(days.map((day) => day.slice(0, 7)))].map((month) => query<string[]>({ q: 'recorded_days', month })))
+    if (quitting || !recorded.flat().some((day) => days.includes(day)) || prefs.timesheetReminders?.includes(reminder.key)) return
     savePrefs({ timesheetReminders: [...shown, reminder.key].slice(-6) })
     const n = timesheetNote = new Notification({ title: reminder.title, body: reminder.body })
-    n.on('click', () => showAndNavigate(`my-week:${due.weekStart}`))
+    n.on('click', () => showAndNavigate(`my-week:${unsent.weekStart}`))
     n.on('failed', (_, error) => log(`Timesheet reminder failed: ${error}`))
     n.show()
   } catch (err) {
@@ -702,6 +706,7 @@ const ctx: Ctx = {
   savePrefs,
   share: usage?.share,
   pushShell,
+  sync: () => sync?.refresh(),
   quit: () => void quit(),
   switchApp,
   requests,

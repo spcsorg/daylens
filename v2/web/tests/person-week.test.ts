@@ -15,9 +15,9 @@ vi.mock("@/lib/session", () => ({
 }));
 vi.mock("@/lib/data", () => ({
   getPerson: async () => ({
-    member: { id: "m1", name: "Esther Mukeshimana", title: "Associate", teams: ["Audit"] },
+    member: { id: "m1", name: "Esther Mukeshimana", title: "Associate", teams: ["Accounting"] },
     projects: {},
-    totals: { seconds: 3 * 3600, billableSeconds: 0, withProjectSeconds: 0, coverage: null, outsideCoreSeconds: 0, idleSeconds: 0 },
+    totals: { seconds: 3 * 3600, billableSeconds: 0, withProjectSeconds: 0, idleSeconds: 0 },
     byProject: [{ projectId: null, seconds: 3 * 3600 }],
     days: (extra.week ?? week).map((date) => ({ date, seconds: (worked.has(date) ? 3600 : 0) + (extra.days[date] ?? 0), topProjectId: null })),
     entries: [...[...worked].map((date) => ({ kind: "work", start: at(date, 9), end: at(date, 10), label: `Audit file on ${date}`, projectId: null, parts: [] })), ...extra.entries],

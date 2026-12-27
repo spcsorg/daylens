@@ -273,15 +273,20 @@ export function putOnClient(session: Session, clientId: string, who: { memberId?
   }, "clients");
 }
 
+/** The teams a client is for: the ones it's listed under, or every team when it's under none. Someone who runs only some teams gets those of them. */
+export function teamsFor(t: Tables, access: Access, clientId?: string) {
+  const listed = t.clientTeams.flatMap((x) => (x.clientId === clientId ? [x.teamId] : []));
+  return (listed.length ? listed : t.teams.map((x) => x.id)).filter((id) => mayList(t, access, id));
+}
+
 /**
  * Puts a client's teams on its open projects that have nobody yet, because staff only see and fill in projects they're on.
- * A client under no team is for every team, and `joining` teams go on every open project. A private client waits for people to be added.
+ * `joining` teams go on every open project. A private client waits for people to be added.
  * Needs loadAssignments first.
  */
 export async function putTeamsOn(tx: Tx, t: Tables, access: Access, client: { id: string; private?: boolean }, joining: string[] = []) {
   if (client.private) return;
-  const listed = t.clientTeams.flatMap((x) => (x.clientId === client.id ? [x.teamId] : []));
-  const teams = (listed.length ? listed : t.teams.map((x) => x.id)).filter((id) => mayList(t, access, id));
+  const teams = teamsFor(t, access, client.id);
   for (const p of t.projects.filter((x) => x.clientId === client.id && !x.archivedAt)) {
     const on = t.assignments.filter((a) => a.projectId === p.id);
     for (const teamId of on.length ? joining.filter((id) => mayList(t, access, id) && !on.some((a) => a.teamId === id)) : teams) {

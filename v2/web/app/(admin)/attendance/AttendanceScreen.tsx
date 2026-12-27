@@ -3,7 +3,9 @@
 import Link from "next/link";
 import { useCallback, useState, useTransition, type ReactNode } from "react";
 import type { Attendance, AttendanceLeave } from "@/lib/data/queries";
-import { dayOfMonth, hrs, initials, longDate, shortDate, weekdayShort } from "@/lib/format";
+import { ACTIVE_DAY_SECONDS } from "@/lib/domain/time";
+import { dayOfMonth, hrs, longDate, shortDate, weekdayShort } from "@/lib/format";
+import { Avatar } from "../../ui/Avatar";
 import { Dialog, Field, ToastView, useToast, type Toast } from "../../ui/controls";
 import { Icon } from "../../ui/Icon";
 import { Header, Panel } from "../../ui/parts";
@@ -45,40 +47,20 @@ export function AttendanceScreen({ data, month, sub, controls, filters, today }:
           {!!data.people.length && <div className="legend">
             {data.showsHours && <span><span className="swatch" style={{ background: "var(--ent-action)" }} />Worked, darker is longer</span>}
             <span><span className="swatch att-leave" />Leave</span>
-            {data.showsHours && <span><span className="swatch none" />No activity</span>}
           </div>}
         </div>
         {data.people.length === 0 ? (
           <p className="empty">No one is in this team yet.</p>
         ) : (
           <>
-            <div className={data.showsHours ? "grid-2 attendance-panels" : "attendance-panels"}>
-              {data.showsHours && <Panel title="Doesn’t add up" figure={data.flags.length ? `${data.flags.length} day${data.flags.length === 1 ? "" : "s"}` : undefined}>
-                {data.flags.length === 0 ? (
-                  <p className="att-quiet">Every working day so far adds up.</p>
-                ) : (
-                  data.flags.map((f) => (
-                    <Link key={f.memberId + f.date} className="app-row" href={dayLink(f.memberId, f.date)}>
-                      <span className="avatar">{initials(f.name)}</span>
-                      <span className="app-row-text">
-                        <span className="app-row-name">{f.name} · {longDate(f.date)}</span>
-                        <span className="app-row-detail">
-                          {f.leaveType
-                            ? `${f.leaveType}, but ${hrs(f.seconds)}${f.mostly ? ` on ${f.mostly.internal ? f.mostly.name : f.mostly.clientName}` : " active"}.`
-                            : "Working day with no activity and no leave."}
-                        </span>
-                      </span>
-                    </Link>
-                  ))
-                )}
-              </Panel>}
+            <div className="attendance-panels">
               <Panel title={`Leave in ${month}`} figure={data.leave.length ? `${people(data.leave)} ${people(data.leave) === 1 ? "person" : "people"}` : undefined}>
                 {data.leave.length === 0 ? (
                   <p className="att-quiet">No leave in {month}.</p>
                 ) : (
                   data.leave.map((l) => (
                     <button key={l.id} type="button" className="app-row" disabled={!l.editable} aria-label={`Edit ${first(l.name)}’s ${l.type.toLowerCase()}`} onClick={() => setOpen({ kind: "edit", leave: l })}>
-                      <span className="avatar">{initials(l.name)}</span>
+                      <Avatar id={l.memberId} name={l.name} />
                       <span className="app-row-text">
                         <span className="app-row-name">{l.name}</span>
                         <span className="app-row-detail">
@@ -112,7 +94,7 @@ export function AttendanceScreen({ data, month, sub, controls, filters, today }:
                     <tr key={p.memberId}>
                       <td className="att-sticky">
                         <div className="who">
-                          <span className="avatar">{initials(p.name)}</span>
+                          <Avatar id={p.memberId} name={p.name} />
                           <div>
                             <b>{p.name}</b>
                             <small>{p.title}</small>
@@ -122,12 +104,12 @@ export function AttendanceScreen({ data, month, sub, controls, filters, today }:
                       </td>
                       {p.cells.map((c) => {
                         const label = `${longDate(c.date)}: ${
-                          c.kind === "leave" ? (c.flag ? `${c.leaveType}, ${hrs(c.seconds)} active` : c.leaveType) : c.kind === "none" ? "no activity, no leave recorded" : c.seconds >= 60 ? hrs(c.seconds) : "nothing recorded"
+                          c.kind === "leave" ? (c.seconds >= ACTIVE_DAY_SECONDS ? `${c.leaveType}, ${hrs(c.seconds)} active` : c.leaveType) : c.seconds >= 60 ? hrs(c.seconds) : "nothing recorded"
                         }`;
                         const cls = `att-cell ${c.kind}`;
                         return (
                           <td key={c.date} className="att" title={label}>
-                            {p.daysWorked !== null && (c.kind === "worked" || c.kind === "leave" || c.kind === "none") ? (
+                            {p.daysWorked !== null && (c.kind === "worked" || c.kind === "leave") ? (
                               <Link className={cls} style={c.kind === "worked" ? { background: shade(c.seconds) } : undefined} href={dayLink(p.memberId, c.date)} aria-label={`${p.name}, ${label}`} />
                             ) : (
                               <span className={cls} />

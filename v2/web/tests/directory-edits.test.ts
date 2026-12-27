@@ -95,7 +95,7 @@ it("rejects invalid teams, self approval, a non-approver and archived clients", 
   const { db, tables } = env;
   const actor = { memberId: admin };
   const memberId = tables.members.find((m) => m.role === "approver")!.id;
-  await expect(editDirectory(actor, { kind: "createTeam", name: " audit " }, db)).rejects.toThrow(ValidationError);
+  await expect(editDirectory(actor, { kind: "createTeam", name: " accounting " }, db)).rejects.toThrow(ValidationError);
   await expect(editDirectory(actor, { kind: "team", memberId, teamId: randomUUID() }, db)).rejects.toThrow(ValidationError);
   for (const approverId of [memberId, staff().id]) {
     await expect(editDirectory(actor, { kind: "approver", memberId, approverId }, db)).rejects.toThrow(ValidationError);

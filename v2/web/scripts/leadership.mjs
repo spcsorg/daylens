@@ -238,7 +238,7 @@ async function directory() {
       return !select.disabled && select.value === value;
     }, {index,value});
   };
-  await select(0,"Audit");
+  await select(0,"Accounting");
   await select(1,"Patrick Mugisha");
   const inherited = await desktopSync(member);
   assert(inherited.projects.length > 0);
@@ -251,14 +251,14 @@ async function directory() {
   assert(catalog.clients.some(c => c.id === extra.id));
   assert.deepEqual(catalog.projects, inherited.projects);
   await one(`select m.id from members m join members a on a.id=m.approver_id join team_members tm on tm.member_id=m.id join teams t on t.id=tm.team_id
-    join client_assignments ca on ca.member_id=m.id where m.id=$1 and a.name='Patrick Mugisha' and t.name='Audit' and ca.client_id=$2`, member.memberId, extra.id);
+    join client_assignments ca on ca.member_id=m.id where m.id=$1 and a.name='Patrick Mugisha' and t.name='Accounting' and ca.client_id=$2`, member.memberId, extra.id);
   await shot(page, "assignments");
   await button(page, "By client").click();
   await page.locator(".directory-member").first().waitFor();
   await shot(page, "clients");
 
   await isolation(page, member, name);
-  metrics.directory = {sampleMember:true, team:"Audit", approver:true, inheritedClients:inherited.clients.length, projects:catalog.projects.length,
+  metrics.directory = {sampleMember:true, team:"Accounting", approver:true, inheritedClients:inherited.clients.length, projects:catalog.projects.length,
     directClients:1};
 }
 async function isolation(page, member, name) {

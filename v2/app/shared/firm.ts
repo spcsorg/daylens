@@ -33,12 +33,10 @@ export interface MyWeek {
   weekStart: string
   timeZone: string
   workingDays: number[]
-  due: number
-  late: boolean
   version: number
   status: SheetStatus
   reviewNote: string | null
-  projects: { id: string; name: string; clientName: string; dates: string[] }[]
+  projects: { id: string; name: string; clientName: string; billable: boolean; dates: string[] }[]
   tracked: { date: string; seconds: number; unassignedSeconds: number }[]
   lines: WeekLine[]
 }
@@ -49,7 +47,6 @@ export interface QueueRow {
   teams: string[]
   sheet: { id: string; version: number; submittedAt: number | null } | null
   status: SheetStatus | 'missing'
-  late: boolean
   hours: number
   billableHours: number
   trackedSeconds: number
@@ -121,7 +118,6 @@ interface ReportTotals {
   seconds: number
   billableSeconds: number
   approved: number
-  unattributedSeconds: number
 }
 
 export interface Reports {
@@ -155,3 +151,31 @@ export type FirmAction =
   // Without a page, which pages this person has.
   | { a: 'firm_read'; page?: FirmRead; query?: Record<string, string> }
   | ({ a: 'firm_change' } & FirmChange)
+  // Keeps a stretch private, taking back what the firm had of it; `on` false lets the firm have it.
+  | { a: 'firm_keep'; start_ms: number; end_ms: number; on: boolean }
+  // Sends a day's web work before the day is over.
+  | { a: 'firm_release'; date: string }
+
+/** A day's time as this computer splits it. `here_ms`: matched to no client, so it never leaves. `waits_ms`: today's web work for a client, sent once the day is over. */
+export interface FirmDay {
+  date: string
+  here_ms: number
+  waits_ms: number
+}
+
+/** What the firm gets of a session: nothing, or its time for these clients, `waits` once the day is over. */
+export interface FirmShare {
+  state: 'here' | 'private' | 'firm'
+  clients: string[]
+  waits: boolean
+}
+
+// Answered on this computer, from the clients the firm last sent. Null before it has sent any.
+export type FirmQuery = { q: 'firm_days'; start: string } | { q: 'firm_share'; start_ms: number; end_ms: number } | { q: 'firm_keep'; start_ms: number; end_ms: number; on: boolean } | { q: 'firm_release'; date: string }
+
+export interface FirmResults {
+  firm_days: FirmDay[] | null
+  firm_share: FirmShare | null
+  firm_keep: null
+  firm_release: null
+}

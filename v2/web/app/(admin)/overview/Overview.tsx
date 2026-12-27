@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { Overview } from "@/lib/data/queries";
-import { hrs, initials, pct, roundHours } from "@/lib/format";
+import { hrs, pct, roundHours } from "@/lib/format";
+import { Avatar } from "../../ui/Avatar";
 import { Icon } from "../../ui/Icon";
 import { Panel, RankedBars } from "../../ui/parts";
 
@@ -44,7 +45,7 @@ export function ActiveNow({ o }: { o: Pick<Overview, "active" | "activeCount" | 
       <div className="active-list">
         {o.active.map((a) => (
           <Link className="app-row" key={a.memberId} href={`/people/${a.memberId}?range=day`}>
-            <span className="avatar">{initials(a.name)}</span>
+            <Avatar id={a.memberId} name={a.name} />
             <span className="app-row-text">
               <span className="app-row-name">{a.name}</span>
               <span className="app-row-detail">{a.project ? (a.project.internal ? a.project.name : `${a.project.clientName} · ${a.project.name}`) : "Needs a project"}</span>

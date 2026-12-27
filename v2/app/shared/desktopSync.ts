@@ -31,8 +31,7 @@ export interface SyncPayload {
   blocks: SyncBlock[]
 }
 
-/** A week's timesheet the person still owes, due within a day or already late. */
-export interface TimesheetDue {
+/** The last week, when its timesheet isn't sent. */
+export interface TimesheetUnsent {
   weekStart: string
-  dueMs: number
 }

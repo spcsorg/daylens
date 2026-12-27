@@ -14,7 +14,7 @@ let env: Awaited<ReturnType<typeof seededDatabase>>;
 const as = (name: string) => ({ memberId: env.tables.members.find((m) => m.name === name)!.id });
 const employee = () => as("Grace Mukamana");
 const reviewer = () => as("Patrick Mugisha");
-const project = () => env.tables.projects.find((p) => p.code === "LKB-AUD-26")!;
+const project = () => env.tables.projects.find((p) => p.code === "LKB-ACC-26")!;
 
 beforeAll(async () => {
   env = await seededDatabase();
@@ -47,7 +47,7 @@ it("drafts from synced work, preserves edits and locks a revised week after appr
   const draft = await open();
   expect(draft).toMatchObject({ id: null, status: "draft", version: 0, role: "employee", name: "Grace Mukamana" });
   expect(draft.projects.find((p) => p.id === block.projectId)).toMatchObject({ clientName: "Lakeside Breweries", name: project().name });
-  expect(draft.tracked[0]).toEqual({ date: weekStart, seconds: 118 * 60, unassignedSeconds: 35 * 60 });
+  expect(draft.tracked[0]).toEqual({ date: weekStart, seconds: 118 * 60, unassignedSeconds: 35 * 60, projects: [{ projectId: draft.lines[0]!.projectId, seconds: 83 * 60 }] });
   expect(draft.lines).toEqual([{ date: weekStart, projectId: block.projectId, hours: 1.5, description: block.label }]);
 
   const edited = { ...draft.lines[0]!, hours: 1.75, description: "Reviewed the ledger and the supporting receipts" };
@@ -164,23 +164,27 @@ it("rounds assigned time once per day and breaks equal remainders by project ID"
   expect(draft.tracked.slice(0, 2).map((d) => d.unassignedSeconds)).toEqual([600, 600]);
 });
 
-it("says a week is late once its deadline passes with work in it and nothing sent", async () => {
+it("names recorded work that rounding left out of the day, before and after the draft is saved", async () => {
   const me = employee();
-  const weekStart = "2031-03-17";
-  const due = Date.parse("2031-03-21T16:00:00Z"); // Friday 6:00 PM in the sample firm's time zone.
-  const now = vi.spyOn(Date, "now").mockReturnValue(due + 60_000);
+  const weekStart = "2031-05-05";
+  const [a, b] = (await getMyWeek(me, weekStart, env.db)).projects.filter((p) => p.dates.length === 7).map((p) => p.id);
+  await env.pool.query(`insert into daily_rollups (org_id, member_id, date, project_id, seconds, billable_seconds, core_seconds, idle_seconds)
+    values ($1,$2,$3,$4,4140,0,0,0), ($1,$2,$3,$5,360,0,0,0)`, [project().orgId, me.memberId, weekStart, a, b]);
+  const draft = await getMyWeek(me, weekStart, env.db);
+  expect(draft.lines).toMatchObject([{ projectId: a, date: weekStart, hours: 1.25 }]);
+  const recorded = [{ projectId: a, seconds: 4140 }, { projectId: b, seconds: 360 }];
+  expect(draft.tracked[0]!.projects).toEqual(recorded);
+  const saved = await saveMyWeek(me, { weekStart, version: 0, submit: false, lines: draft.lines }, env.db);
+  expect(saved.tracked[0]!.projects).toEqual(recorded);
+});
+
+it("never says a week is late, however long after", async () => {
+  const me = employee();
+  const now = vi.spyOn(Date, "now").mockReturnValue(Date.parse("2031-05-01T16:00:00Z"));
   try {
-    expect((await getMyWeek(me, weekStart, env.db)).late).toBe(false);
-    const week = (await getMyWeek(me, weekStart, env.db)).projects.find((p) => p.dates.includes("2031-03-17"))!;
-    await env.pool.query(`insert into daily_rollups (org_id, member_id, date, project_id, seconds, billable_seconds, core_seconds, idle_seconds)
-      values ($1,$2,'2031-03-17',$3,3600,0,0,0)`, [project().orgId, me.memberId, week.id]);
-    now.mockReturnValue(due - 60_000);
-    expect((await getMyWeek(me, weekStart, env.db)).late).toBe(false);
-    now.mockReturnValue(due + 60_000);
-    const late = await getMyWeek(me, weekStart, env.db);
-    expect(late.late).toBe(true);
-    const sent = await saveMyWeek(me, { weekStart, version: late.version, submit: true, lines: late.lines }, env.db);
-    expect(sent.late).toBe(false);
+    const week = await getMyWeek(me, "2031-03-10", env.db);
+    expect(week.tracked.some((d) => d.seconds > 0)).toBe(true);
+    expect(week.late).toBe(false);
   } finally {
     now.mockRestore();
   }

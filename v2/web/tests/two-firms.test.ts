@@ -72,9 +72,9 @@ it("gives an owner and a team admin nothing of another firm and changes nothing 
   for (const actor of [member("owner"), member("admin")]) {
     const s = { memberId: actor.id };
     const reads = (o: typeof other): [string, () => Promise<unknown>][] => [
-      ["person", () => getPerson(s, { ...range, memberId: o.staff }, NOW, db)],
-      ["people by team", () => getPeople(s, { ...range, teamId: o.team }, NOW, db)],
-      ["people by client", () => getPeople(s, { ...range, clientId: o.client }, NOW, db)],
+      ["person", () => getPerson(s, { ...range, memberId: o.staff }, db)],
+      ["people by team", () => getPeople(s, { ...range, teamId: o.team }, db)],
+      ["people by client", () => getPeople(s, { ...range, clientId: o.client }, db)],
       ["overview by team", () => getOverview(s, { ...range, teamId: o.team }, NOW, db)],
       ["overview by project", () => getOverview(s, { ...range, clientId: o.client, projectId: o.project }, NOW, db)],
       ["attendance", () => getAttendance(s, { ...range, teamId: o.team }, NOW, db)],

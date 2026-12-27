@@ -62,9 +62,9 @@ describe("hours format", () => {
   });
 
   it("writes the People export in the same hours as the People screen", () => {
-    const row = { name: "Grace Uwase", title: "Partner", teams: ["Advisory"], seconds: 46_550, idleSeconds: 900, outsideCoreSeconds: 0, unattributedSeconds: 108_900, billableShare: 0.5, coverage: 0.9, timesheet: null };
+    const row = { name: "Grace Uwase", title: "Partner", teams: ["Advisory"], seconds: 46_550, idleSeconds: 900, unattributedSeconds: 108_900, billableShare: 0.5, timesheet: null };
     const [cells] = peopleTable([row as never], "week").rows;
-    expect([cells![3], cells![6], cells![7], cells![8]].map(String)).toEqual([hoursText(46_550), hoursText(900), hoursText(0), hoursText(108_900)]);
+    expect([cells![3], cells![5], cells![6]].map(String)).toEqual([hoursText(46_550), hoursText(900), hoursText(108_900)]);
   });
 
   it("does not call a change of seconds a change of hours in an Ask answer", () => {

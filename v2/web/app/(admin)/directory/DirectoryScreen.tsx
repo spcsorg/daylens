@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import type { getDirectory } from "@/lib/data";
 import { clientTones } from "@/lib/colors";
 import { ROLES, type GivenRole } from "@/lib/domain/roles";
-import { initials } from "@/lib/format";
+import { Avatar } from "../../ui/Avatar";
 import { Dialog, Field, Toggle, ToastView, useToast } from "../../ui/controls";
 import { Icon } from "../../ui/Icon";
 import { Header } from "../../ui/parts";
@@ -98,7 +98,7 @@ export function DirectoryScreen({ data, sample, inviting = false }: { data: Dire
                   <tr key={p.id} aria-selected={p === person}>
                     <td>
                       <button type="button" className="row-link who" aria-pressed={p === person} onClick={(e) => pick(e.currentTarget, p.id)}>
-                        <span className="avatar" aria-hidden="true">{initials(p.name)}</span>
+                        <Avatar id={p.id} name={p.name} aria-hidden="true" />
                         <span><b>{p.name}</b><small>{p.email}</small></span>
                       </button>
                     </td>
@@ -147,7 +147,7 @@ export function PersonDetails({ person, data, onClose }: { person: Person; data:
   return (
     <div aria-busy={busy}>
       <div className="who">
-        <span className="avatar lg" aria-hidden="true">{initials(person.name)}</span>
+        <Avatar id={person.id} name={person.name} className="lg" aria-hidden="true" />
         <div className="grow">
           <h2>{person.name}</h2>
           <small>{person.email}</small>

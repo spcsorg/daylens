@@ -79,7 +79,7 @@ describe("statistics", () => {
     expect(pages(await getMe(s, db))).toEqual(["/totals", "/my-week", "/attendance", "/clients"]);
     const person = { ...WEEK, memberId: id("Grace Mukamana") };
     const reads: [string, () => Promise<unknown>][] = [
-      ["overview", () => getOverview(s, WEEK, NOW, db)], ["people", () => getPeople(s, WEEK, NOW, db)], ["person", () => getPerson(s, person, NOW, db)],
+      ["overview", () => getOverview(s, WEEK, NOW, db)], ["people", () => getPeople(s, WEEK, db)], ["person", () => getPerson(s, person, db)],
       ["directory", () => getDirectory(s, db)], ["settings", () => getSettings(s, db)], ["audit", () => getAudit(s, MONTH, 10, db)],
       ["reports", () => getReports(s, { weekStart: WEEK.from }, db, NOW)], ["timesheets", () => getTimesheets(s, { weekStart: WEEK.from }, db)],
       ["client summary", () => getClientSummary(s, { clientId: env.tables.clients[0]!.id, ...WEEK }, db)],
@@ -114,7 +114,7 @@ describe("statistics", () => {
     const data = await getAttendance(as(hr), MONTH, NOW, env.db);
     expect(data.people).toHaveLength(40);
     expect(data.people.every((p) => p.daysWorked === null && p.cells.every((c) => c.seconds === 0 && (c.kind === "leave" || c.kind === "before")))).toBe(true);
-    expect(data).toMatchObject({ flags: [], showsHours: false });
+    expect(data).toMatchObject({ showsHours: false });
     expect(data.leave.map((l) => l.type)).toContain("Sick leave");
     const made = await recordLeave(as(hr), { memberId: id("Ken Baraka"), type: "Annual leave", startsOn: "2026-12-14", endsOn: "2026-12-15" }, env.db);
     await removeLeave(as(hr), made, env.db);
@@ -128,13 +128,13 @@ describe("statistics", () => {
 
 describe("the switches", () => {
   const lead = "Hana Tesfaye";
-  beforeAll(() => give(lead, { teams: { [team("Audit")]: "everything" } }));
+  beforeAll(() => give(lead, { teams: { [team("Accounting")]: "everything" } }));
   afterAll(() => give(lead, {}));
 
   it("each refuse their part to someone who sees the team without them", async () => {
     const { db } = env;
     const s = as(lead);
-    expect((await getPeople(s, WEEK, NOW, db)).length).toBeGreaterThan(5);
+    expect((await getPeople(s, WEEK, db)).length).toBeGreaterThan(5);
     expect(pages(await getMe(s, db))).not.toContain("/timesheets");
     const sheet = env.tables.timesheets.find((x) => x.status === "submitted" && x.memberId === id("Grace Mukamana"))!;
     await expect(getTimesheets(s, { weekStart: WEEK.from }, db)).rejects.toThrow("approve weeks");
@@ -174,7 +174,7 @@ describe("giving access", () => {
     const { db } = env;
     await expect(setAccess(as("Diane Ingabire"), id("Eric Nkurunziza"), { ...none, firm: "everything" }, db)).rejects.toThrow(AccessError);
     await expect(give("Paul Mwangi", { firm: "statistics" })).rejects.toThrow("already sees");
-    await give("Eric Nkurunziza", { firm: "statistics", teams: { [team("Tax")]: "everything", [team("Audit")]: "statistics" }, export: true });
+    await give("Eric Nkurunziza", { firm: "statistics", teams: { [team("Tax")]: "everything", [team("Accounting")]: "statistics" }, export: true });
     const eric = (await getSettings(as("Paul Mwangi"), db)).members.find((m) => m.id === id("Eric Nkurunziza"))!;
     expect(eric).toMatchObject({ role: "admin", access: { firm: "statistics", teams: { [team("Tax")]: "everything" }, export: true } });
     await give("Eric Nkurunziza", { export: true });
@@ -211,13 +211,13 @@ describe("a function lead's own team", () => {
     expect(before.people.every((p) => env.tables.teamMembers.some((r) => r.memberId === p.id && r.teamId === team("Advisory")))).toBe(true);
     await expect(getMyTeam(as("Grace Mukamana"), db)).rejects.toThrow(AccessError);
     await expect(startTeam(as("Grace Mukamana"), "Mine", db)).rejects.toThrow(AccessError);
-    await expect(startTeam(as(lead), "audit", db)).rejects.toThrow(ValidationError);
+    await expect(startTeam(as(lead), "accounting", db)).rejects.toThrow(ValidationError);
     await pool.query("update members set approver_id = null where approver_id = $1 and id <> $2", [id(lead), id("Aoife Byrne")]);
     await startTeam(as(lead), "Deals", db);
     const mine = await reload();
     expect(mine).toMatchObject({ name: "Deals", department: "Advisory" });
     expect(mine.people.filter((p) => p.joined).map((p) => p.name)).toEqual(["Aoife Byrne"]);
-    expect((await getPeople(as(lead), WEEK, NOW, db)).map((p) => p.name)).toEqual(["Aoife Byrne"]);
+    expect((await getPeople(as(lead), WEEK, db)).map((p) => p.name)).toEqual(["Aoife Byrne"]);
     expect(pages(await getMe(as(lead), db))).toEqual(["/overview", "/my-week", "/attendance", "/people", "/directory", "/team", "/timesheets", "/reports", "/intelligence", "/clients", "/settings"]);
     expect((await getTimesheets(as(lead), { weekStart: WEEK.from }, db)).people.map((p) => p.name)).toEqual(["Aoife Byrne"]);
   });
@@ -245,21 +245,21 @@ describe("a function lead's own team", () => {
     await give("Ivan Petrov", { teams: { [team("Advisory")]: "everything" }, approve: true });
     const director = await getMe(as("Ivan Petrov"), db);
     expect(director.teams.map((t) => t.name).sort()).toEqual(["Advisory", "Deals", "Second"]);
-    const seen = (await getPeople(as("Ivan Petrov"), WEEK, NOW, db)).map((p) => p.name);
+    const seen = (await getPeople(as("Ivan Petrov"), WEEK, db)).map((p) => p.name);
     expect(seen).toEqual(expect.arrayContaining(["Wen Liu", "Aoife Byrne", lead]));
     expect((await getTimesheets(as(lead), { weekStart: WEEK.from }, db)).people.map((p) => p.name)).not.toContain(lead);
-    await expect(getPerson(as(lead), { ...WEEK, memberId: id("Tomás Herrera") }, NOW, db)).rejects.toThrow(AccessError);
+    await expect(getPerson(as(lead), { ...WEEK, memberId: id("Tomás Herrera") }, db)).rejects.toThrow(AccessError);
     await pickPerson(as(lead), id("Wen Liu"), false, db);
-    await expect(getPerson(as(lead), { ...WEEK, memberId: id("Wen Liu") }, NOW, db)).rejects.toThrow(AccessError);
+    await expect(getPerson(as(lead), { ...WEEK, memberId: id("Wen Liu") }, db)).rejects.toThrow(AccessError);
     await give("Ivan Petrov", {});
   });
 
   it("goes with the person when an owner moves them to another department or changes the lead's role", async () => {
     const { db } = env;
     await editDirectory(as("Paul Mwangi"), { kind: "team", memberId: id("Aoife Byrne"), teamId: team("Tax") }, db);
-    expect((await getPeople(as(lead), WEEK, NOW, db))).toEqual([]);
+    expect((await getPeople(as(lead), WEEK, db))).toEqual([]);
     await updateMember(as("Paul Mwangi"), id(lead), { role: "employee", teamIds: [team("Advisory")] }, db);
-    await expect(getPeople(as(lead), WEEK, NOW, db)).rejects.toThrow(AccessError);
+    await expect(getPeople(as(lead), WEEK, db)).rejects.toThrow(AccessError);
     await expect(pickPerson(as(lead), id("Wen Liu"), true, db)).rejects.toThrow(AccessError);
   });
 
@@ -272,7 +272,7 @@ describe("a function lead's own team", () => {
     await pickPerson(as(lead), id("Wen Liu"), true, db);
     await give(lead, { firm: "everything", approve: true });
     await pickPerson(as(lead), id("Wen Liu"), false, db);
-    await give(lead, { teams: { [team("Audit")]: "everything" } });
+    await give(lead, { teams: { [team("Accounting")]: "everything" } });
     expect((await getMe(as(lead), db)).leads).toBe(false);
     await expect(reload()).rejects.toThrow(AccessError);
     await expect(pickPerson(as(lead), id("Wen Liu"), true, db)).rejects.toThrow(AccessError);

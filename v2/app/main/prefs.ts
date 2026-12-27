@@ -21,7 +21,7 @@ export interface Prefs {
   /** Unset until the person has seen the choice. */
   sharing?: boolean
   usage?: UsageLog
-  /** The latest timesheet reminders shown, each "<week start>:soon" or "<week start>:late". */
+  /** The latest timesheet reminders shown, each named by the day its week starts. */
   timesheetReminders?: string[]
 }
 

@@ -3,9 +3,10 @@ import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState }
 import { CalendarContext } from './SessionGesture.tsx'
 import { createPortal } from 'react-dom'
 import { OTHER_PAGES } from '../../../../shared/sites.ts'
+import type { FirmShare } from '../../../../shared/firm.ts'
 import type { TodayAction } from '../../../../shared/today.ts'
 import type { Place, ProjectName, SessionItem, SessionView, WorkDetail } from '../../../../shared/sessions.ts'
-import { act, useQuery } from '../../lib/api.ts'
+import { act, useQuery, useShell } from '../../lib/api.ts'
 import { clock, dateKey, duration, longDay, span } from '../../lib/format.ts'
 import { Button, IconButton } from '../../ui/controls.tsx'
 import { Icon } from '../../ui/Icon.tsx'
@@ -16,6 +17,7 @@ import { HourEditor, useHourEdit } from './HourEditor.tsx'
 import { sessionAt } from './sessionAt.ts'
 import './sessions.css'
 
+const ENTERPRISE = import.meta.env.VITE_DAYLENS_ENTERPRISE === '1'
 const OPEN_MS = 320
 const CLOSE_MS = 220
 const STILL_MS = 120
@@ -104,6 +106,35 @@ function WorkHeading({ g }: { g: WorkDetail }) {
       )}
       <span className="grow" />
       {g.ms > 0 && duration(g.ms)}
+    </div>
+  )
+}
+
+function shareText({ state, clients, waits }: FirmShare, firm: string): string {
+  if (state === 'here') return `Not sent to ${firm}`
+  if (state === 'private') return `Kept private from ${firm}`
+  return `${firm} gets this ${waits ? 'tomorrow ' : ''}as ${clients.join(' and ')}`
+}
+
+/** What the firm gets of a session, and a way to keep it private. */
+function Shared({ start, end }: { start: number; end: number }) {
+  const firm = useShell()?.workAccount?.member?.orgName
+  const { data } = useQuery({ q: 'firm_share', start_ms: start, end_ms: end }, { live: true })
+  const [busy, setBusy] = useState(false)
+  const toast = useToast()
+  if (!firm || !data) return null
+  const keep = async (on: boolean) => {
+    setBusy(true)
+    const r = await act({ a: 'firm_keep', start_ms: start, end_ms: end, on }).catch(() => null)
+    setBusy(false)
+    if (!r?.ok) toast({ text: 'Couldn’t change it. Try again.', error: true })
+  }
+  return (
+    <div className="session-shared">
+      <Icon name={data.state === 'firm' ? 'clients' : 'lock'} />
+      <span className="grow">{shareText(data, firm)}</span>
+      {data.state === 'firm' && <Button loading={busy} onClick={() => void keep(true)}>Keep private</Button>}
+      {data.state === 'private' && <Button kind="quiet" loading={busy} onClick={() => void keep(false)}>Undo</Button>}
     </div>
   )
 }
@@ -218,6 +249,7 @@ export function SessionCard({ s, from, onClose, onAsk, onMark }: Props & { s: Se
         </div>
         <div className="session-body">
           <div className="session-inside">
+            {ENTERPRISE && <Shared start={recorded.start_ms} end={recorded.end_ms} />}
             {error && <p className="muted">Couldn’t read what’s in this session.</p>}
             {editor.edit ? <HourEditor e={editor} /> : s.summary && <p>{s.summary}</p>}
             {current && data?.previous?.map(edit => <p key={edit.id} style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}><strong>{edit.title}</strong>{edit.body && '\n' + edit.body}</p>)}

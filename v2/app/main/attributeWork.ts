@@ -125,15 +125,16 @@ function totals(hour: HourRow): Span[] {
   return [{ s: hour.start_ms, e: hour.start_ms + ms, app_id: app?.id ?? '', app_name: app?.name ?? '', title: null, site: null, url: null }]
 }
 
-export function daySnapshot(day: DayView, config: SyncConfig, corrections: readonly AttributionCorrection[] = [], spans?: readonly Span[]): DayBlock[] {
+/** `quiet`: an hour whose words, though the person's own, stay on this computer. */
+export function daySnapshot(day: DayView, config: SyncConfig, corrections: readonly AttributionCorrection[] = [], spans?: readonly Span[], quiet: (hour: HourRow) => boolean = () => false): DayBlock[] {
   const attribute = matcher(config, corrections)
   const ordered = spans?.slice().sort((a, b) => a.s - b.s || a.e - b.e)
   const blocks: DayBlock[] = []
   let cursor = 0
   for (const hour of day.hours) {
     if (hour.gap || hour.from_history) continue
-    const label = hour.edited ? display(hour.title, 2048) : null
-    const summary = hour.edited ? display(hour.summary, 8192) : null
+    const words: [string | null, string | null] = hour.edited ? [display(hour.title, 2048), display(hour.summary, 8192)] : [null, null]
+    const [label, summary] = quiet(hour) ? [null, null] : words
     const assignment = hour.edited ? editedAssignment(config, hour.summary) : undefined
     const until = Math.min(hour.end_ms, hour.recorded_until_ms ?? hour.end_ms)
     for (const span of ordered ?? totals(hour)) {
