@@ -1,7 +1,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { AccessError } from "@/lib/data/access";
-import { loadViewer } from "@/lib/session";
+import { loadViewer, requireSession } from "@/lib/session";
 import { Exit } from "../my-week/Exit";
 import { Shell } from "../ui/Shell";
 import { Empty } from "../ui/parts";
@@ -38,5 +38,5 @@ export default async function AdminLayout({ children }: { children: ReactNode })
       <main className="main">{children}</main>
     </div>
   );
-  return <Shell me={me}>{children}</Shell>;
+  return <Shell me={me} visit={(await requireSession()).visit}>{children}</Shell>;
 }
