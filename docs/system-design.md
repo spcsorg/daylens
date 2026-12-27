@@ -379,7 +379,7 @@ Daylens Enterprise adds an admin web app for firms. It lives in `v2/web`, beside
 - Sign-in is OAuth 2.1 with PKCE, as MCP asks (`lib/data/claude.ts`). `/oauth/authorize` uses the dashboard's own sign-in, then asks the person to allow it once. Only owners, and admins with the switch to add people and clients, can. Daylens accepts only Claude's own return addresses: `https://claude.ai/api/mcp/auth_callback` for the web and desktop apps, and this computer for Claude Code. So there is one client, `claude`, and registering stores nothing. Another app that calls itself Claude has nowhere to receive a code.
 - A code works once, for five minutes. An access token lasts an hour. A refresh token lasts 30 days, is replaced each time it is used, and never carries a connection past 90 days. All are stored as SHA-256 hashes. A refresh token used again after it was replaced ends the connection, with a minute's grace for two renewals that cross. Every request checks that the person is still active and may still add clients.
 - A sent list waits in `waiting_clients`, one row per client and project, and belongs to the person it was sent for. Sending the same one again adds nothing. It can hold 200. Names are cleaned of control and invisible characters and only ever shown as text. `/clients/check` lists it, and adding goes through the same checks as the New client and New project forms, all or nothing. Codes are made from the name's first letters. A new client with a team but no project gets one called Client work, because teams are added to projects. The design for the finished screens replaces this page; `getWaiting`, `approveWaiting` and `discardWaiting` stay.
-- Settings › Claude connects and disconnects. Disconnecting deletes every connection the person has, so the next request is refused. Connecting, disconnecting, and each list sent, added or discarded are in the audit log, and each client added this way says it came from Claude's list.
+- Settings › Claude connects and disconnects. Someone who sees only totals but may add clients gets that page alone under Settings. Disconnecting deletes every connection the person has, so the next request is refused. Connecting, disconnecting, and each list sent, added or discarded are in the audit log, and each client added this way says it came from Claude's list.
 - `drizzle/0026_claude_connector.sql` adds the three tables. Row-level security keeps each person to their own rows, and the app role can't read a hash. `db:prune` clears lists nobody used after 30 days, and connections and codes past their end.
 - It needs `DAYLENS_WEB_URL`, and an address Claude's servers can reach over HTTPS.
 
@@ -404,7 +404,7 @@ Writes go through `lib/data/leave.ts` like every other write: they run as `dayle
 
 | | Everything | Statistics | Nothing |
 |---|---|---|---|
-| Firm, People, Reports, Intelligence, Client summary, Settings, audit log | Their teams' people | Refused | Refused |
+| Firm, People, Reports, Intelligence, Client summary, Settings, audit log | Their teams' people | Refused, except their own Claude in Settings with the switch to add | Refused |
 | Team totals | Not needed | Finished weeks: hours, billable share, clients, weeks in | Refused |
 | Attendance | Hours and days away; the type of leave only with the leave switch | Leave only, with the leave switch | Refused |
 | Approvals | With the approve switch | Refused | Refused; a named approver sees the weeks sent to them |

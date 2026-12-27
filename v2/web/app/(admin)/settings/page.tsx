@@ -26,20 +26,21 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
   const params = await searchParams;
   const session = await requireSession();
   const me = await openPage("/settings");
-  const data = await getSettings(session);
-  const tab = params.tab === "members" || params.tab === "access" || params.tab === "odoo" || params.tab === "audit" || (params.tab === "claude" && me.can.add) ? params.tab : "policy";
+  // Someone who sees only totals but may add clients manages their own Claude here, and nothing about the firm.
+  const data = me.sees.people ? await getSettings(session) : null;
+  const tab = !data ? "claude" : params.tab === "members" || params.tab === "access" || params.tab === "odoo" || params.tab === "audit" || (params.tab === "claude" && me.can.add) ? params.tab : "policy";
   const origin = webOrigin();
   const month = tab === "audit" ? period("month", params.date, await today()) : null;
   const audit = month && (await getAudit(session, { from: month.from, to: month.to, person: params.person, action: params.action }));
   const leave = tab === "odoo" ? await getLeaveSync(session) : null;
   return (
     <>
-      <Header title="Settings" sub={data.canEdit ? me.org.name : `${me.org.name} · read only`}>
-        {tab === "members" && data.canEdit && <Link href="/directory?invite=1" className="btn primary small"><Icon name="plus" />Invite people</Link>}
+      <Header title="Settings" sub={!data || data.canEdit ? me.org.name : `${me.org.name} · read only`}>
+        {tab === "members" && data?.canEdit && <Link href="/directory?invite=1" className="btn primary small"><Icon name="plus" />Invite people</Link>}
         {month && audit && me.can.export && <ExportButtons table="audit" params={{ date: month.from, person: params.person, action: params.action }} disabled={!audit.rows.length} />}
       </Header>
       <div className="scroll">
-        <nav className="settings-tabs" aria-label="Settings">
+        {data && <nav className="settings-tabs" aria-label="Settings">
           <Link href="/settings" aria-current={tab === "policy" ? "page" : undefined}>Policy</Link>
           <Link href="/settings?tab=members" aria-current={tab === "members" ? "page" : undefined}>
             Members <span className="faint">{data.members.filter((m) => m.active).length}</span>
@@ -48,12 +49,12 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
           <Link href="/settings?tab=odoo" aria-current={tab === "odoo" ? "page" : undefined}>Odoo</Link>
           {me.can.add && <Link href="/settings?tab=claude" aria-current={tab === "claude" ? "page" : undefined}>Claude</Link>}
           <Link href="/settings?tab=audit" aria-current={tab === "audit" ? "page" : undefined}>Audit log</Link>
-        </nav>
-        {tab === "policy" && <PolicyTab data={data} />}
-        {tab === "members" && <MembersTab data={data} />}
-        {tab === "access" && <AccessTab data={data} />}
-        {tab === "odoo" && <OdooTab odoo={await getOdoo(session)} canEdit={data.canEdit} />}
-        {leave && <LeaveSync sync={leave} canEdit={data.canEdit} timeZone={data.policy.timeZone} />}
+        </nav>}
+        {data && tab === "policy" && <PolicyTab data={data} />}
+        {data && tab === "members" && <MembersTab data={data} />}
+        {data && tab === "access" && <AccessTab data={data} />}
+        {data && tab === "odoo" && <OdooTab odoo={await getOdoo(session)} canEdit={data.canEdit} />}
+        {data && leave && <LeaveSync sync={leave} canEdit={data.canEdit} timeZone={data.policy.timeZone} />}
         {tab === "claude" && <ClaudeTab connected={(await getClaude(session)).connected} waiting={(await getWaiting(session)).length} address={origin && `${origin}/mcp`} />}
         {month && audit && (
           <>
