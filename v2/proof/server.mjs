@@ -14,7 +14,7 @@ const jwk = { ...createPublicKey(privateKey).export({ format: 'jwk' }), kid: 'in
 const b64 = (v) => Buffer.from(typeof v === 'string' ? v : JSON.stringify(v)).toString('base64url')
 function mint(key, azp) {
   const now = Math.floor(Date.now() / 1000)
-  const body = b64({ alg: 'RS256', typ: 'JWT', kid: 'ins_proof' }) + '.' + b64({ azp, exp: now + 3600, iat: now, nbf: now - 10, iss: 'https://clerk.daylens.test', sid: 'sess_' + key, sub: people[key].sub })
+  const body = b64({ alg: 'RS256', typ: 'JWT', kid: 'ins_proof', cat: 'cl_B7d4PD111AAA' }) + '.' + b64({ azp, exp: now + 3600, iat: now, nbf: now - 10, iss: 'https://clerk.daylens.test', sid: 'sess_' + key, sub: people[key].sub })
   return body + '.' + sign('RSA-SHA256', Buffer.from(body), privateKey).toString('base64url')
 }
 const control = { mode: 'good', skewMs: 0 }
