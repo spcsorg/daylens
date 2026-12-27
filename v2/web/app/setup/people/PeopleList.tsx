@@ -1,14 +1,15 @@
 "use client";
 
-import { Fragment, useState } from "react";
+import { useState } from "react";
 import type { Setup, SetupPerson } from "@/lib/data/setup";
 import type { Problem } from "@/lib/domain/lists";
 import { ROLES } from "@/lib/domain/roles";
-import { initials } from "@/lib/format";
+import { Avatar } from "../../ui/Avatar";
 import { Icon } from "../../ui/Icon";
 import { Pick, type Option } from "../../ui/Pick";
 import { EditText } from "../EditText";
 import { SetupStep, type Go } from "../SetupFrame";
+import { Field, SheetHead, SheetSearch, TeamFold } from "../Sheet";
 
 const FIXED = { owner: "Owner", custom: "Set in Settings" };
 
@@ -21,25 +22,7 @@ export function defaultApprover(person: Pick<SetupPerson, "id" | "teamId">, peop
   return leads.map((p) => p.name).join(", ") || owner;
 }
 
-/** Everyone in the list, under their team, on the sky. */
-export function Crews({ teams, people }: { teams: Setup["teams"]; people: SetupPerson[] }) {
-  return (
-    <div className="setup-crews">
-      {teams.map((t, i) => {
-        const crew = people.filter((p) => p.teamId === t.id);
-        return (
-          <section key={t.id}>
-            <div><span className="tone-dot" data-tone={String((i % 4) + 1)} /><b>{t.name}</b><span>{crew.length}</span></div>
-            <div className="setup-crew">
-              {crew.slice(0, 13).map((p) => <span key={p.id} className="avatar">{initials(p.name)}</span>)}
-              {crew.length > 13 && <span className="avatar more">+{crew.length - 13}</span>}
-            </div>
-          </section>
-        );
-      })}
-    </div>
-  );
-}
+const roleName = (p: SetupPerson) => FIXED[p.role as keyof typeof FIXED] ?? ROLES.find((r) => r.value === p.role)?.label;
 
 export type PeopleEdits = {
   team: (p: SetupPerson, teamId: string | null) => unknown;
@@ -50,7 +33,7 @@ export type PeopleEdits = {
   remove?: (ids: string[]) => void;
 };
 
-/** The list to check, for people the firm has and for ones about to be added. Rows with a problem come first. */
+/** The list to check, for people the firm has and for ones about to be added: each team opens to its people, and a person opens to what they do. */
 export function PeopleList({ data, people, others = [], title, line, note, errors = {}, problems = {}, edits, go, onAddMore, onBack }: {
   data: Setup; people: SetupPerson[]; others?: SetupPerson[]; title: string; line?: string; note?: string;
   errors?: Record<string, string>; problems?: Record<string, Problem>; edits: PeopleEdits; go?: Go; onAddMore: () => void; onBack?: () => void;
@@ -59,12 +42,14 @@ export function PeopleList({ data, people, others = [], title, line, note, error
   const everyone = [...others, ...people];
   const problemOf = (p: SetupPerson) => errors[p.id] || problems[p.id]?.text;
   const [q, setQ] = useState("");
+  const [picking, setPicking] = useState(false);
   const [picked, setPicked] = useState<string[]>([]);
 
   const needle = q.trim().toLowerCase();
   const found = people.filter((p) => !needle || problemOf(p) || [p.name, p.email].some((x) => x.toLowerCase().includes(needle)));
-  const shown = [...found.filter(problemOf), ...found.filter((p) => !problemOf(p))];
-  const pickable = shown.filter((p) => !fixed(p));
+  const wrong = found.filter(problemOf);
+  const right = found.filter((p) => !problemOf(p));
+  const pickable = found.filter((p) => !fixed(p));
   const chosen = people.filter((p) => picked.includes(p.id));
   const approvers = everyone.filter((p) => p.role === "approver");
   const teamOptions: Option[] = [...teams.map((t) => ({ value: t.id, label: t.name })), { value: "", label: "No team" }];
@@ -81,77 +66,97 @@ export function PeopleList({ data, people, others = [], title, line, note, error
   const toggle = (id: string) => setPicked((ids) => (ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]));
   const all = pickable.length > 0 && pickable.every((p) => picked.includes(p.id));
 
+  const done = () => { setPicked([]); setPicking(false); };
+
+  const row = (p: SetupPerson) => {
+    const name = p.name || p.email || "this line";
+    const who = (
+      <>
+        <Avatar id={p.id} name={p.name} />
+        <span className="sheet-name"><b>{p.name || "No name"}</b><small>{p.email}</small></span>
+      </>
+    );
+    return (
+      <div key={p.id} className="sheet-item" data-problem={!!problemOf(p)}>
+        {picking ? (
+          <button type="button" className="setup-row" role="checkbox" aria-checked={picked.includes(p.id)} aria-label={`Pick ${name}`} disabled={fixed(p)} onClick={() => toggle(p.id)}>
+            {who}
+            {!fixed(p) && <span className="check" data-on={picked.includes(p.id)}>{picked.includes(p.id) && <Icon name="check" size={12} />}</span>}
+          </button>
+        ) : (
+          <details open={!!problemOf(p) || undefined}>
+            <summary className="setup-row">
+              {who}
+              {p.role !== "staff" && <span className="sheet-value">{roleName(p)}</span>}
+              <Icon name="chevron-down" />
+            </summary>
+            <div className="sheet-fields">
+              {edits.words && (
+                <>
+                  <Field label="Name"><EditText value={p.name} label={`Name for ${p.email || "this line"}`} placeholder="Name" invalid={problems[p.id]?.field === "name"} onSave={(x) => edits.words!(p, { name: x })} /></Field>
+                  <Field label="Work email"><EditText value={p.email} label={`Work email for ${p.name || "this line"}`} placeholder="Work email" invalid={problems[p.id]?.field === "email"} onSave={(email) => edits.words!(p, { email })} /></Field>
+                </>
+              )}
+              <Field label="Team"><Pick label={`Team for ${p.name}`} value={p.teamId ?? ""} options={teamOptions} onPick={(id) => edits.team(p, id || null)} /></Field>
+              <Field label="Role">{fixed(p) ? <span>{roleName(p)}</span> : <Pick label={`Role for ${p.name}`} value={p.role} options={ROLES} onPick={(role) => setRole(p, role)} />}</Field>
+              <Field label="Weeks go to">{ordinary(p) ? <Pick label={`${p.name}’s weeks go to`} value={approvers.some((a) => a.id === p.approverId) ? p.approverId! : ""} options={weeksOptions(p)} onPick={(id) => edits.approver(p, id || null)} /> : <span>{you}</span>}</Field>
+              {edits.remove && <button type="button" className="sheet-remove" aria-label={`Remove ${name}`} onClick={() => edits.remove!([p.id])}>Remove</button>}
+            </div>
+          </details>
+        )}
+        {problemOf(p) && <p className="sheet-problem" role="alert">{problemOf(p)}</p>}
+      </div>
+    );
+  };
+  const groups = [
+    { id: "", name: "No team", crew: right.filter((p) => !teams.some((t) => t.id === p.teamId)) },
+    ...teams.map((t) => ({ ...t, crew: right.filter((p) => p.teamId === t.id) })),
+  ].filter((g) => g.crew.length || (g.id && !needle));
+
   return (
-    <SetupStep
-      title={title}
-      line={line}
-      go={go}
-      onBack={onBack}
-      tools={
-        <>
-          <label className="search">
-            <Icon name="search" />
-            <input className="field small" placeholder="Search people" aria-label="Search people" value={q} onChange={(e) => setQ(e.target.value)} />
-          </label>
-          {note && <span className="setup-note">{note}</span>}
-          <button type="button" className="btn quiet small" onClick={onAddMore}>Add more</button>
-        </>
-      }
-      card={<Crews teams={teams} people={people} />}
-    >
-      {shown.length > 0 && (
-        <table className="table setup-table setup-people">
-          <thead>
-            <tr>
-              <th>
-                <button type="button" className="check" role="checkbox" aria-checked={all} aria-label="Pick everyone" onClick={() => setPicked(all ? [] : pickable.map((p) => p.id))}>{all && <Icon name="check" size={12} />}</button>
-              </th>
-              <th>Person</th>
-              <th>Team</th>
-              <th>Role</th>
-              <th>Weeks go to</th>
-            </tr>
-          </thead>
-          <tbody>
-            {shown.map((p) => {
-              const on = picked.includes(p.id);
-              return (
-                <Fragment key={p.id}>
-                  <tr aria-selected={on} data-problem={!!problemOf(p)}>
-                    <td>{!fixed(p) && <button type="button" className="check" role="checkbox" aria-checked={on} aria-label={`Pick ${p.name || p.email || "this line"}`} onClick={() => toggle(p.id)}>{on && <Icon name="check" size={12} />}</button>}</td>
-                    <td><div className="who"><span className="avatar" aria-hidden="true">{initials(p.name)}</span><div>
-                      {edits.words ? (
-                        <>
-                          <EditText value={p.name} label={`Name for ${p.email || "this line"}`} placeholder="Name" className="name" invalid={problems[p.id]?.field === "name"} onSave={(name) => edits.words!(p, { name })} />
-                          <EditText value={p.email} label={`Work email for ${p.name || "this line"}`} placeholder="Work email" invalid={problems[p.id]?.field === "email"} onSave={(email) => edits.words!(p, { email })} />
-                        </>
-                      ) : <><b>{p.name}</b><small>{p.email}</small></>}
-                    </div></div></td>
-                    <td><Pick label={`Team for ${p.name}`} value={p.teamId ?? ""} options={teamOptions} onPick={(id) => edits.team(p, id || null)} /></td>
-                    <td>{fixed(p) ? FIXED[p.role as keyof typeof FIXED] : <Pick label={`Role for ${p.name}`} value={p.role} options={ROLES} onPick={(role) => setRole(p, role)} />}</td>
-                    <td>{ordinary(p) ? <Pick label={`${p.name}’s weeks go to`} value={approvers.some((a) => a.id === p.approverId) ? p.approverId! : ""} options={weeksOptions(p)} onPick={(id) => edits.approver(p, id || null)} /> : you}</td>
-                  </tr>
-                  {problemOf(p) && <tr className="setup-problem"><td colSpan={5} role="alert">{problemOf(p)}</td></tr>}
-                </Fragment>
-              );
-            })}
-          </tbody>
-        </table>
+    <SetupStep title={title} line={line} go={go} onBack={onBack} tools={<SheetSearch label="Search people" value={q} onChange={setQ} />}>
+      {wrong.length > 0 && (
+        <section>
+          <SheetHead>Needs a look</SheetHead>
+          <div className="setup-sheet">{wrong.map(row)}</div>
+        </section>
       )}
-      {needle && !shown.length && (
+      {(!needle || right.length > 0) && (
+        <section>
+          <SheetHead
+            addLabel="Add more people"
+            onAdd={onAddMore}
+            tools={pickable.length > 1 && <button type="button" aria-label="Pick several" title="Pick several" aria-pressed={picking} onClick={() => (picking ? done() : setPicking(true))}><Icon name="approvals" size={20} /></button>}
+          >
+            People
+          </SheetHead>
+          <div className="setup-sheet">
+            {groups.map((g) => (
+              <TeamFold key={g.id} name={g.name} count={g.crew.length} people={g.crew} open={!!needle || picking || !g.id || groups.length === 1}>{g.crew.map(row)}</TeamFold>
+            ))}
+          </div>
+        </section>
+      )}
+      {needle && !found.length && (
         <div className="empty">
           <p className="lede">Nobody matches “{q}”.</p>
           <button type="button" className="btn secondary small" onClick={() => setQ("")}>Clear search</button>
         </div>
       )}
-      {chosen.length > 0 && (
+      {note && <p className="setup-note">{note}</p>}
+      {picking && (
         <div className="setup-picked" role="toolbar" aria-label="Change everyone picked">
-          <b>{chosen.length} picked</b>
-          <Pick quiet label="Team" options={teamOptions} onPick={(id) => each((p) => edits.team(p, id || null))} />
-          <Pick quiet label="Role" options={ROLES} onPick={(role) => each((p) => setRole(p, role))} />
-          {chosen.every(ordinary) && <Pick quiet label="Weeks go to" options={[{ value: "", label: "Whoever leads their team" }, ...approvers.filter((a) => !picked.includes(a.id)).map((a) => ({ value: a.id, label: a.name }))]} onPick={(id) => each((p) => edits.approver(p, id || null))} />}
-          {edits.remove && <button type="button" className="btn quiet small" onClick={() => { edits.remove!(picked); setPicked([]); }}>Remove</button>}
-          <button type="button" className="icon-btn" aria-label="Pick nobody" onClick={() => setPicked([])}><Icon name="x" /></button>
+          <button type="button" className="btn quiet small" aria-pressed={all} onClick={() => setPicked(all ? [] : pickable.map((p) => p.id))}>{all ? "Nobody" : "Everyone"}</button>
+          {chosen.length > 0 && (
+            <>
+              <b>{chosen.length} picked</b>
+              <Pick quiet label="Team" options={teamOptions} onPick={(id) => each((p) => edits.team(p, id || null))} />
+              <Pick quiet label="Role" options={ROLES} onPick={(role) => each((p) => setRole(p, role))} />
+              {chosen.every(ordinary) && <Pick quiet label="Weeks go to" options={[{ value: "", label: "Whoever leads their team" }, ...approvers.filter((a) => !picked.includes(a.id)).map((a) => ({ value: a.id, label: a.name }))]} onPick={(id) => each((p) => edits.approver(p, id || null))} />}
+              {edits.remove && <button type="button" className="btn quiet small" onClick={() => { edits.remove!(picked); done(); }}>Remove</button>}
+            </>
+          )}
+          <button type="button" className="icon-btn" aria-label="Stop picking" title="Stop picking" onClick={done}><Icon name="x" /></button>
         </div>
       )}
     </SetupStep>

@@ -3,29 +3,27 @@
 import { usePathname, useRouter } from "next/navigation";
 import { useTransition, type ReactNode } from "react";
 import { Daylight } from "../../../app/renderer/src/screens/onboarding/Daylight";
-import { Sky } from "../../../app/renderer/src/screens/onboarding/Sky";
-import { useWideStage } from "../sign-in/SignInStage";
 import { ToastView, useToast } from "../ui/controls";
+import { Icon } from "../ui/Icon";
 import { finish } from "./actions";
-import { SKY, STEPS, stepHref, type Step } from "./steps";
+import { STEPS, SUN, stepHref, type Step } from "./steps";
 
 const useStep = () => {
   const name = usePathname().split("/")[2];
   return STEPS.find((step) => step === name);
 };
 
-/** The sky stays mounted between steps, so the sun moves on instead of starting again. */
+/** The painting beside every step, and the way out. */
 export function SetupFrame({ children }: { children: ReactNode }) {
   const named = useStep();
   const ready = usePathname() === "/setup/ready";
   const step: Step | "ready" = ready ? "ready" : named ?? STEPS[0];
-  const wide = useWideStage();
   const router = useRouter();
   const [busy, start] = useTransition();
   const [toast, notify] = useToast();
   return (
-    <main className={step === "firm" ? "welcome setup painted" : "welcome setup"} data-step={step}>
-      {step === "firm" ? <Daylight /> : <div className="wl-stage" aria-hidden="true">{wide && <Sky phase={SKY[step]} />}</div>}
+    <main className="welcome setup painted" data-step={step}>
+      <Daylight initial={SUN[step]} />
       {children}
       <button
         type="button"
@@ -45,20 +43,29 @@ export function SetupFrame({ children }: { children: ReactNode }) {
   );
 }
 
-/** A step whose words take a narrow column: its content in the middle, and where the owner is at the bottom. */
-export function Narrow({ step, foot, children }: { step: Step; foot?: ReactNode; children: ReactNode }) {
+/** Where the owner is in the steps. */
+function Progress({ step }: { step: Step }) {
   return (
-    <div className={step === "firm" ? "paper-pane" : "setup-left"}>
-      {step !== "firm" && <span role="img" aria-label="Daylens" className="login-logo" />}
+    <footer className="setup-foot">
+      <div className="wl-steps" role="img" aria-label={`Step ${STEPS.indexOf(step) + 1} of ${STEPS.length}`}>
+        {STEPS.map((x) => <span key={x} className={x === step ? "on" : undefined} />)}
+      </div>
+    </footer>
+  );
+}
+
+export function Back({ disabled, onClick }: { disabled?: boolean; onClick: () => void }) {
+  return <button type="button" className="btn secondary setup-back" aria-label="Back" title="Back" disabled={disabled} onClick={onClick}><Icon name="arrow-right" size={20} /></button>;
+}
+
+/** A step that fits on the paper: its content in the middle, and where the owner is at the top. */
+export function Narrow({ step, children }: { step: Step; children: ReactNode }) {
+  return (
+    <div className="paper-pane">
       <div className="wl-spacer" />
       {children}
       <div className="wl-spacer" />
-      <footer className="setup-foot">
-        <div className="wl-steps" role="img" aria-label={`Step ${STEPS.indexOf(step) + 1} of ${STEPS.length}`}>
-          {STEPS.map((x) => <span key={x} className={x === step ? "on" : undefined} />)}
-        </div>
-        {foot}
-      </footer>
+      <Progress step={step} />
     </div>
   );
 }
@@ -66,10 +73,10 @@ export function Narrow({ step, foot, children }: { step: Step; foot?: ReactNode;
 /** What Continue does before the step is finished. `save` answers true to go on, false to stay, or what went wrong. */
 export type Go = { label?: string; disabled?: boolean; save: () => boolean | string | Promise<boolean | string> };
 
-export type StepProps = { title: string; line?: string; tools?: ReactNode; card: ReactNode; go?: Go; skip?: boolean; onBack?: () => void; children: ReactNode };
+export type StepProps = { title: string; line?: string; tools?: ReactNode; go?: Go; skip?: boolean; onBack?: () => void; children: ReactNode };
 
-/** One step: its heading and list on the left, its card on the sky, and the way on at the bottom. */
-export function SetupStep({ title, line, tools, card, go, skip, onBack, children }: StepProps) {
+/** A step with a list: the list scrolls between its heading and the way on. */
+export function SetupStep({ title, line, tools, go, skip, onBack, children }: StepProps) {
   const step = useStep();
   const router = useRouter();
   const [busy, start] = useTransition();
@@ -85,26 +92,22 @@ export function SetupStep({ title, line, tools, card, go, skip, onBack, children
   });
   return (
     <>
-      <div className="setup-left">
-        <span role="img" aria-label="Daylens" className="login-logo" />
-        <div className="wl-heading">
-          <h1>{title}</h1>
-          {line && <p>{line}</p>}
-        </div>
-        {tools && <div className="setup-tools">{tools}</div>}
-        <div className="setup-body">{children}</div>
-        <footer className="setup-foot">
-          <div className="wl-steps" role="img" aria-label={`Step ${STEPS.indexOf(step!) + 1} of ${STEPS.length}`}>
-            {STEPS.map((x) => <span key={x} className={x === step ? "on" : undefined} />)}
+      <div className="paper-pane">
+        <div className="wl-content setup-list">
+          <div className="wl-heading">
+            <h1>{title}</h1>
+            {line && <p>{line}</p>}
           </div>
+          {tools}
+          <div className="setup-body">{children}</div>
           <div className="wl-actions">
-            {(onBack || back) && <button type="button" className="btn quiet" disabled={busy} onClick={onBack ?? (() => router.push(back!))}>Back</button>}
+            {(onBack || back) && <Back disabled={busy} onClick={onBack ?? (() => router.push(back!))} />}
             {skip && <button type="button" className="btn quiet" disabled={busy} onClick={() => leave()}>Skip for now</button>}
-            <button type="button" className="btn primary" aria-busy={busy} disabled={busy || go?.disabled} onClick={() => leave(go?.save)}>{go?.label ?? "Continue"}</button>
+            <button type="button" className="btn primary wl-continue" aria-busy={busy} disabled={busy || go?.disabled} onClick={() => leave(go?.save)}>{go?.label ?? "Continue"}</button>
           </div>
-        </footer>
+        </div>
+        <Progress step={step!} />
       </div>
-      <aside className="setup-card" aria-hidden="true">{card}</aside>
       <ToastView toast={toast} />
     </>
   );

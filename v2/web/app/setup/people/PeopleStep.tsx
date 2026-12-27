@@ -8,7 +8,7 @@ import { AddList, typedLists, UNREAD } from "../AddList";
 import { SetupStep } from "../SetupFrame";
 import { forget, useKept } from "../useKept";
 import { useRows } from "../useRows";
-import { Crews, PeopleList, type PeopleEdits } from "./PeopleList";
+import { PeopleList, type PeopleEdits } from "./PeopleList";
 
 const BOX = [{ id: "", label: "People" }];
 const ALL_HERE = "Everyone on that list is already here.";
@@ -65,7 +65,6 @@ function AddPeople({ data, drafts, onBack, onRead }: { data: Setup; drafts: Draf
       skip={!onBack}
       onBack={onBack}
       go={{ disabled: !typed.found, save: () => read(typed) || false }}
-      card={<Crews teams={data.teams} people={typed.rows} />}
     >
       <AddList
         boxes={[{ ...BOX[0]!, example: `Clara Nshuti, clara@${data.domains[0] ?? "calderwood.example"}${data.teams[0] ? `, ${data.teams[0].name}` : ""}` }]}
