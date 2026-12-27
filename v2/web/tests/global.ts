@@ -14,11 +14,14 @@ export default function setup({ provide }: TestProject) {
   const name = `daylens_seed_${Math.random().toString(36).slice(2, 10)}`;
   provide("seedDatabase", name);
   return async () => {
-    await rm(seedFile(name), { force: true });
+    for (const file of [seedFile(name), seedFile(name) + ".part"]) await rm(file, { force: true });
     if (!process.env.DATABASE_URL) return;
     const c = new Client({ connectionString: process.env.DATABASE_URL });
     await c.connect();
-    await c.query(`drop database if exists ${name} with (force)`);
-    await c.end();
+    try {
+      await c.query(`drop database if exists ${name} with (force)`);
+    } finally {
+      await c.end();
+    }
   };
 }
