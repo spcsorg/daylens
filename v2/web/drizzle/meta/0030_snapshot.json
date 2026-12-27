@@ -1,6 +1,6 @@
 {
-  "id": "3a5cfc33-837d-42b0-9e86-f2b9b1bf7ad5",
-  "prevId": "dd89bd69-e37d-4ebe-a4b3-2cb7e35b0c8d",
+  "id": "5a0c1b0e-f776-4d84-96fc-0a622bf1e74b",
+  "prevId": "69fec99a-34a0-4984-ae1a-80b645832cce",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -1277,6 +1277,13 @@
           "type": "integer",
           "primaryKey": false,
           "notNull": false
+        },
+        "odoo_unsure": {
+          "name": "odoo_unsure",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         }
       },
       "indexes": {
