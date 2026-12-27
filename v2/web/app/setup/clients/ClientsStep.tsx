@@ -72,7 +72,7 @@ export function NewClients({ data, own = [], Frame, saved, onDone }: { data: Fir
 
 function AddClients({ data, drafts, Frame = SetupStep, onBack, onRead }: { data: Firm; drafts: DraftClient[]; Frame?: ComponentType<StepProps>; onBack?: () => void; onRead: (rows: DraftClient[], here: number) => void }) {
   const [texts, setTexts] = useKept<Record<string, string>>(`${data.firm} ${data.you} typed clients`, {});
-  const boxes = data.teams.length ? data.teams.map((t, i) => ({ id: t.id, label: t.name, example: i ? undefined : "Marlow Bakery, 2026 audit" })) : [{ id: "", label: "Clients", example: "Marlow Bakery, 2026 audit" }];
+  const boxes = data.teams.length ? data.teams.map((t, i) => ({ id: t.id, label: t.name, example: i ? undefined : "Marlow Bakery, 2026 accounts" })) : [{ id: "", label: "Clients", example: "Marlow Bakery, 2026 accounts" }];
   const typed = clientsFrom(typedLists(boxes, texts), data, drafts);
 
   const read = ({ rows, found, here }: typeof typed) => {
