@@ -1,6 +1,7 @@
 import { isValidElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import CheckPage from "@/app/(admin)/clients/check/page";
 import ClientsPage from "@/app/(admin)/clients/page";
 import IntelligencePage from "@/app/(admin)/intelligence/page";
 import AdminLayout from "@/app/(admin)/layout";
@@ -55,6 +56,23 @@ describe("who can open Intelligence and Clients from the sidebar", () => {
     expect((await report()).teams.map((t) => t.name).sort()).toEqual(["Audit", "Tax"]);
     const advisory = env.tables.teams.find((t) => t.name === "Advisory")!;
     await expect(report({ team: advisory.id })).rejects.toThrow("outside your admin scope");
+  });
+
+  it("offers what Claude sent only to someone who may add clients", async () => {
+    as(teamAdmin);
+    const waiting = async () => ((await open(ClientsPage)) as ReactElement<{ waiting: number }>).props.waiting;
+    await env.pool.query("insert into waiting_clients (org_id, member_id, name, project) select org_id, id, 'Marlow Bakery', '' from members where id = $1", [signedIn.memberId]);
+    expect(await waiting()).toBe(1);
+    expect(((await open(CheckPage)) as ReactElement<{ rows: unknown[] }>).props.rows).toHaveLength(1);
+    await env.pool.query("update members set can_add = false where id = $1", [signedIn.memberId]);
+    for (const level of ["everything", "statistics"]) {
+      await env.pool.query("update access_grants set level = $2 where member_id = $1", [signedIn.memberId, level]);
+      expect(await waiting(), level).toBe(0);
+      await expect(open(CheckPage), level).rejects.toThrow("to /clients");
+    }
+    await env.pool.query("update members set can_add = true where id = $1", [signedIn.memberId]);
+    await env.pool.query("update access_grants set level = 'everything' where member_id = $1", [signedIn.memberId]);
+    await env.pool.query("delete from waiting_clients");
   });
 
   it("keeps old Ask links working, with their week and filters", async () => {

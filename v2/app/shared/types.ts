@@ -142,6 +142,8 @@ export interface ShellState {
   login_item: boolean | 'approval' | null
   appearance: 'light' | 'dark' | 'system'
   onboarded: boolean
+  // Enterprise only: whether the person has read what the firm sees.
+  saw_firm?: boolean
   // Null until the person has seen the choice; absent in Enterprise, whose firm decides.
   sharing?: boolean | null
   helper: { running: boolean; accessibility: string | null; titles: string | null; windows: boolean | null }
