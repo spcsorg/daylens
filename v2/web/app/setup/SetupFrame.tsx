@@ -73,10 +73,10 @@ export function Narrow({ step, children }: { step: Step; children: ReactNode }) 
 /** What Continue does before the step is finished. `save` answers true to go on, false to stay, or what went wrong. */
 export type Go = { label?: string; disabled?: boolean; save: () => boolean | string | Promise<boolean | string> };
 
-export type StepProps = { title: string; line?: string; tools?: ReactNode; go?: Go; skip?: boolean; onBack?: () => void; children: ReactNode };
+export type StepProps = { title: string; line?: string; tools?: ReactNode; bar?: ReactNode; go?: Go; skip?: boolean; onBack?: () => void; children: ReactNode };
 
 /** A step with a list: the list scrolls between its heading and the way on. */
-export function SetupStep({ title, line, tools, go, skip, onBack, children }: StepProps) {
+export function SetupStep({ title, line, tools, bar, go, skip, onBack, children }: StepProps) {
   const step = useStep();
   const router = useRouter();
   const [busy, start] = useTransition();
@@ -100,6 +100,7 @@ export function SetupStep({ title, line, tools, go, skip, onBack, children }: St
           </div>
           {tools}
           <div className="setup-body">{children}</div>
+          {bar}
           <div className="wl-actions">
             {(onBack || back) && <Back disabled={busy} onClick={onBack ?? (() => router.push(back!))} />}
             {skip && <button type="button" className="btn quiet" disabled={busy} onClick={() => leave()}>Skip for now</button>}

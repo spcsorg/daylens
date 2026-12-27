@@ -113,8 +113,19 @@ export function PeopleList({ data, people, others = [], title, line, note, error
     ...teams.map((t) => ({ ...t, crew: right.filter((p) => p.teamId === t.id) })),
   ].filter((g) => g.crew.length || (g.id && !needle));
 
+  const bar = picking && chosen.length > 0 && (
+    <div className="setup-picked" role="toolbar" aria-label="Change everyone picked">
+      <b>{chosen.length}<span> picked</span></b>
+      <Pick quiet label="Team" options={teamOptions} onPick={(id) => each((p) => edits.team(p, id || null))} />
+      <Pick quiet label="Role" options={ROLES} onPick={(role) => each((p) => setRole(p, role))} />
+      {chosen.every(ordinary) && <Pick quiet label="Weeks go to" options={[{ value: "", label: "Whoever leads their team" }, ...approvers.filter((a) => !picked.includes(a.id)).map((a) => ({ value: a.id, label: a.name }))]} onPick={(id) => each((p) => edits.approver(p, id || null))} />}
+      {edits.remove && <button type="button" className="btn quiet small" onClick={() => { edits.remove!(picked); done(); }}>Remove</button>}
+      <button type="button" className="icon-btn" aria-label="Stop picking" title="Stop picking" onClick={done}><Icon name="x" /></button>
+    </div>
+  );
+
   return (
-    <SetupStep title={title} line={line} go={go} onBack={onBack} tools={<SheetSearch label="Search people" value={q} onChange={setQ} />}>
+    <SetupStep title={title} line={line} go={go} onBack={onBack} bar={bar} tools={<SheetSearch label="Search people" value={q} onChange={setQ} />}>
       {wrong.length > 0 && (
         <section>
           <SheetHead>Needs a look</SheetHead>
@@ -126,7 +137,12 @@ export function PeopleList({ data, people, others = [], title, line, note, error
           <SheetHead
             addLabel="Add more people"
             onAdd={onAddMore}
-            tools={pickable.length > 1 && <button type="button" aria-label="Pick several" title="Pick several" aria-pressed={picking} onClick={() => (picking ? done() : setPicking(true))}><Icon name="approvals" size={20} /></button>}
+            tools={pickable.length > 1 && (
+              <>
+                {picking && <button type="button" className="sheet-all" aria-pressed={all} onClick={() => setPicked(all ? [] : pickable.map((p) => p.id))}>Everyone</button>}
+                <button type="button" aria-label="Pick several" title="Pick several" aria-pressed={picking} onClick={() => (picking ? done() : setPicking(true))}><Icon name="approvals" size={20} /></button>
+              </>
+            )}
           >
             People
           </SheetHead>
@@ -144,21 +160,6 @@ export function PeopleList({ data, people, others = [], title, line, note, error
         </div>
       )}
       {note && <p className="setup-note">{note}</p>}
-      {picking && (
-        <div className="setup-picked" role="toolbar" aria-label="Change everyone picked">
-          <button type="button" className="btn quiet small" aria-pressed={all} onClick={() => setPicked(all ? [] : pickable.map((p) => p.id))}>{all ? "Nobody" : "Everyone"}</button>
-          {chosen.length > 0 && (
-            <>
-              <b>{chosen.length} picked</b>
-              <Pick quiet label="Team" options={teamOptions} onPick={(id) => each((p) => edits.team(p, id || null))} />
-              <Pick quiet label="Role" options={ROLES} onPick={(role) => each((p) => setRole(p, role))} />
-              {chosen.every(ordinary) && <Pick quiet label="Weeks go to" options={[{ value: "", label: "Whoever leads their team" }, ...approvers.filter((a) => !picked.includes(a.id)).map((a) => ({ value: a.id, label: a.name }))]} onPick={(id) => each((p) => edits.approver(p, id || null))} />}
-              {edits.remove && <button type="button" className="btn quiet small" onClick={() => { edits.remove!(picked); done(); }}>Remove</button>}
-            </>
-          )}
-          <button type="button" className="icon-btn" aria-label="Stop picking" title="Stop picking" onClick={done}><Icon name="x" /></button>
-        </div>
-      )}
     </SetupStep>
   );
 }

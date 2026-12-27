@@ -66,8 +66,6 @@
 .setup-own b { font: var(--ent-body-strong); color: var(--ent-ink); }
 .setup-own + .setup-own { margin-top: -16px; }
 
-.setup-picked { position: sticky; bottom: 0; align-self: center; z-index: 3; display: flex; align-items: center; gap: 4px; padding: 8px 8px 8px 16px; border-radius: 14px; background: var(--ent-raised); box-shadow: var(--ent-shadow); font: var(--ent-body); }
-.setup-picked b { margin-right: 8px; font: var(--ent-body-strong); }
 
 @media (max-width: 760px) {
   .setup-table { min-width: 720px; }
