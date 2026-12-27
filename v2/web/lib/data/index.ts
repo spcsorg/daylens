@@ -113,9 +113,12 @@ export function getTimesheets(session: Session, args: { weekStart: string; teamI
   return readTimesheets(session, args, db, (_t, _access, queue) => queue);
 }
 
-/** How many timesheets wait for an approver, across every week. */
+/** How many timesheets wait for the person who reviews them, across every week. */
 export function getWaitingForReviewer(session: Session, db: Db = appDb()) {
-  return asReviewer(session, db, async (tx, _t, access) => (await loadWaiting(tx, access.org.id, null)).reduce((n, w) => n + w.count, 0));
+  return asReviewer(session, db, async (tx, t, access) => {
+    const ids = "details" in access ? null : membersInScope(t, access, undefined, true).map((m) => m.id);
+    return (await loadWaiting(tx, access.org.id, ids)).reduce((n, w) => n + w.count, 0);
+  });
 }
 
 /** The week's queue and the lines of its sent timesheets, read in one snapshot so an export's lines add up to its totals. */

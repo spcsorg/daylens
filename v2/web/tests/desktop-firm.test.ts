@@ -5,6 +5,7 @@ import { GET as getFirm } from "@/app/api/desktop/firm/route";
 import { getCatalog, getDirectory, getPeople, getPerson, getTimesheetReview, getTimesheets, setAccess } from "@/lib/data";
 import { getMyWeek } from "@/lib/data/my-week";
 import { getReports } from "@/lib/data/reports";
+import { approveTimesheets, rejectTimesheet, reopenTimesheet } from "@/lib/data/review";
 import { appDb } from "@/lib/db/client";
 import { loadWaiting } from "@/lib/db/store";
 import type { Role } from "@/lib/domain/model";
@@ -14,6 +15,10 @@ import { NOW, seededDatabase } from "./db";
 vi.mock("@/lib/work-email", () => ({ authenticateDesktop: vi.fn() }));
 vi.mock("@/lib/db/client", async (original) => ({ ...(await original<typeof import("@/lib/db/client")>()), appDb: vi.fn() }));
 
+vi.mock("@/lib/data/review", async (original) => {
+  const review = await original<typeof import("@/lib/data/review")>();
+  return { ...review, approveTimesheets: vi.fn(review.approveTimesheets), rejectTimesheet: vi.fn(review.rejectTimesheet), reopenTimesheet: vi.fn(review.reopenTimesheet) };
+});
 vi.mock("@/lib/db/store", async (original) => {
   const store = await original<typeof import("@/lib/db/store")>();
   return { ...store, loadWaiting: vi.fn(store.loadWaiting) };
@@ -129,6 +134,33 @@ it("opens nothing past someone's rights", async () => {
   expect(shown.map((r) => r.name)).not.toContain(other.name);
 });
 
+it("gives someone who sees only totals no person, hour or timesheet", async () => {
+  const give = (firm: "statistics" | null) => setAccess(as(owner), member(outsider).id, { firm, teams: {}, leave: false, approve: false, export: false, add: false }, env.db);
+  await give("statistics");
+  signIn(outsider);
+  expect(await firm()).toMatchObject({ pages: ["my-week", "clients"], waiting: 0, me: { sees: { people: false, totals: true }, clients: [], projects: [] } });
+  for (const page of ["approvals", "people", "reports", "directory"]) await read(page, {}, 403);
+  await read("person", { id: member(employee).id }, 403);
+  await read("approval", { id: env.tables.timesheets[0]!.id }, 403);
+  expect((await read("clients")).data).toMatchObject({ canEdit: false, showsHours: false, assignable: { teams: [], members: [] } });
+  await give(null);
+});
+
+it("refuses a review before it reaches the timesheet, from anyone without Approvals", async () => {
+  const sheet = { id: env.tables.timesheets.find((x) => x.status === "submitted")!.id, version: 1 };
+  await setAccess(as(owner), member(outsider).id, { firm: "everything", teams: {}, leave: true, approve: false, export: true, add: true }, env.db);
+  const writers = [approveTimesheets, rejectTimesheet, reopenTimesheet].map((f) => vi.mocked(f));
+  for (const w of writers) w.mockClear();
+  for (const name of [employee, outsider]) {
+    signIn(name);
+    for (const [action, body] of [["approve", { sheets: [sheet] }], ["send-back", { sheet, comment: "No" }], ["reopen", { sheet, reason: "No" }]] as const) {
+      expect(await write(action, body, 403)).toEqual({ error: "refused", message: "You don’t have access to this page" });
+    }
+  }
+  for (const w of writers) expect(w).not.toHaveBeenCalled();
+  await setAccess(as(owner), member(outsider).id, { firm: null, teams: {}, leave: false, approve: false, export: false, add: false }, env.db);
+});
+
 it("follows a change to someone's rights on the next request", async () => {
   const give = (approve: boolean) => setAccess(as(owner), member(outsider).id, { firm: "everything", teams: {}, leave: false, approve, export: false, add: false }, env.db);
   await give(false);
@@ -175,10 +207,11 @@ it("approves, reopens and sends back only the version that was shown, and only f
 });
 
 it("refuses a wrong account, an unknown page and anything it can't read", async () => {
-  headers = { ...headers, "X-Daylens-Member": randomUUID() };
-  expect(await firm(403)).toEqual({ error: "denied" });
-  await read("my-week", {}, 403);
-  await write("approve", { sheets: [] }, 403);
+  const right = headers;
+  for (const wrong of [{ ...right, "X-Daylens-Member": randomUUID() }, { ...right, "X-Daylens-Org": randomUUID() }, { "X-Daylens-Org": right["X-Daylens-Org"]! }, {}]) {
+    headers = wrong as Record<string, string>;
+    for (const denied of [await firm(403), await read("my-week", {}, 403), await write("approve", { sheets: [] }, 403)]) expect(denied).toEqual({ error: "denied" });
+  }
   for (const status of [401, 403, 503] as const) {
     vi.mocked(authenticateDesktop).mockResolvedValueOnce({ status });
     expect(await firm(status)).toEqual({ error: "denied" });
