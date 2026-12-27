@@ -14,6 +14,14 @@ export type Problem = { field: "name" | "code" | "email" | "team"; text: string 
 type Team = { id: string; name: string };
 
 export const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+
+const amount = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+/** Why a team can't be removed yet, or null when nobody and nothing is in it. */
+export function teamInUse({ name, people, clients }: { name: string; people: number; clients: number }) {
+  const what = [people && amount(people, "person", "people"), clients && amount(clients, "client", "clients")].filter(Boolean).join(" and ");
+  return what ? `${name} still has ${what}.` : null;
+}
+
 const tidy = (cell: unknown) => String(cell ?? "").normalize("NFC").replace(/\s+/g, " ").replace(/[\p{Cc}\p{Cf}]/gu, "").trim();
 const filled = (rows: unknown[][]) => rows.map((row) => row.map(tidy)).filter((row) => row.some(Boolean));
 

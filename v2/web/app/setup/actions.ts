@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { addClients, addPerson, addProject, finishStep, setClientBillable, setFirstDay, setPersonRole, setPersonTeam, ValidationError } from "@/lib/data";
+import { addClients, addPerson, addProject, finishStep, saveFirm, setClientBillable, setFirstDay, setPersonRole, setPersonTeam, ValidationError } from "@/lib/data";
 import { AccessError, type Session } from "@/lib/data/access";
 import { editDirectory } from "@/lib/data/directory";
 import { SETUP_STEPS } from "@/lib/domain/model";
@@ -40,6 +40,28 @@ export async function finish(step: string) {
     if (!known) throw new ValidationError({ form: "That isn’t a step of setup." });
     await finishStep(s, known);
   });
+}
+
+type YourFirm = { name?: string; shortName?: string; timeZone?: string; coreStart?: number; coreEnd?: number; workingDays?: number[]; deadlineDay?: number; deadlineTime?: number; teams: { renamed: Record<string, string>; removed: string[]; added: string[] } };
+
+/** Only the fields that are there are changed. */
+export async function saveYourFirm(input: YourFirm) {
+  const num = (x: unknown) => (typeof x === "number" ? x : NaN);
+  return run((s) => saveFirm(s, {
+    ...(input.name !== undefined && { name: str(input.name) }),
+    ...(input.shortName !== undefined && { shortName: str(input.shortName) }),
+    ...(input.timeZone !== undefined && { timeZone: str(input.timeZone) }),
+    ...(input.coreStart !== undefined && { coreStart: num(input.coreStart) }),
+    ...(input.coreEnd !== undefined && { coreEnd: num(input.coreEnd) }),
+    ...(input.workingDays !== undefined && { workingDays: Array.isArray(input.workingDays) ? input.workingDays.map(num) : [] }),
+    ...(input.deadlineDay !== undefined && { deadlineDay: num(input.deadlineDay) }),
+    ...(input.deadlineTime !== undefined && { deadlineTime: num(input.deadlineTime) }),
+    teams: {
+      renamed: Object.fromEntries(Object.entries(input.teams?.renamed ?? {}).map(([id, name]) => [id, str(name)])),
+      removed: strs(input.teams?.removed),
+      added: strs(input.teams?.added),
+    },
+  }));
 }
 
 export async function firstDay(date: string) {

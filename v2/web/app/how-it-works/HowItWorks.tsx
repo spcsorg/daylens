@@ -28,6 +28,7 @@ type Slide = { title: string; line: string; card: ReactNode };
 const MOST = 7;
 const COUNT = ["Nothing", "One thing", "Two things", "Three things", "Four things"];
 const TODO: Record<Step, { icon: IconName; label: string; line: string }> = {
+  firm: { icon: "flag", label: "Your firm", line: "Your firm." },
   clients: { icon: "briefcase", label: "Your clients", line: "Your clients." },
   people: { icon: "people", label: "Your people", line: "Your people." },
   share: { icon: "link", label: "One link to share", line: "Then one link for everyone to download Daylens." },
@@ -127,7 +128,6 @@ export function HowItWorks(props: HowItWorksProps) {
   const all = slides(props);
   const { title, line, card } = all[at]!;
   const last = at === all.length - 1;
-  // The sun comes up on the last slide, and is still up on the first step of setup.
   return (
     <main className="welcome how">
       <div className="wl-left">
@@ -147,7 +147,7 @@ export function HowItWorks(props: HowItWorksProps) {
         <div className="wl-steps" role="img" aria-label={`${at + 1} of ${all.length}`}>{all.map((x, i) => <span key={x.title} className={i === at ? "on" : undefined} />)}</div>
       </div>
       <div className="wl-stage" aria-hidden="true">
-        {wide && <Sky phase={props.settingUp && last ? 1 : 0} />}
+        {wide && <Sky phase={0} />}
         <div key={at} className="how-stage">{card}</div>
       </div>
       {!last && <Link className="btn small how-skip" href={props.done}>Skip</Link>}

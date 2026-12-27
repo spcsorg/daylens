@@ -2,14 +2,14 @@ import { and, eq, sql } from "drizzle-orm";
 import { appDb, asAdmin, type Db, type Tx } from "../db/client";
 import * as s from "../db/schema";
 import { loadOrg } from "../db/store";
-import { same } from "../domain/lists";
+import { same, teamInUse } from "../domain/lists";
 import { SETUP_STEPS, type Client, type SetupStep, type Tables } from "../domain/model";
 import { roleOf, type GivenRole } from "../domain/roles";
 import { dashboardAccess, type Access, type Session } from "./access";
 import { localDate } from "../domain/time";
 import { addClient, addProject as insertProject, asEditor, asWriter, audit, changeClient, createProject, validDate, ValidationError } from "./catalog";
 import { inviteMember } from "./invite";
-import { requireOwner, setAccess, updateMember } from "./settings";
+import { requireOwner, setAccess, updateMember, updatePolicy, type Policy } from "./settings";
 
 /** Setting a firm up: the lists its owner checks, and which steps are finished. Every change saves as it's made, through the same writes as the dashboard. */
 
@@ -19,23 +19,38 @@ export const DEFAULT_PROJECT = "Client work";
 /** The firm's own work, such as training and admin: a client that isn't billable and is under no team. */
 const isOwnWork = (t: Tables, c: Client) => !c.billable && !t.clientTeams.some((x) => x.clientId === c.id);
 
+/** Who is in a team or sees it, and the clients under it: what would go with it if it were removed. */
+function teamUse(t: Tables, id: string) {
+  const people = [
+    ...t.teamMembers.flatMap((x) => (x.teamId === id ? [x.memberId] : [])),
+    ...t.accessGrants.flatMap((x) => (x.teamId === id ? [x.memberId] : [])),
+    ...t.teams.flatMap((x) => (x.departmentId === id && x.leadId ? [x.leadId] : [])),
+  ];
+  const clients = t.clientTeams.filter((x) => x.teamId === id && t.clients.some((c) => c.id === x.clientId && !c.archivedAt));
+  return { people: new Set(people).size, clients: clients.length };
+}
+
 export function setup(t: Tables, session: Session) {
   const access = dashboardAccess(t, session);
   requireOwner(access);
   const { org, member } = access;
   const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name);
-  const teams = t.teams.filter((x) => x.orgId === org.id && !x.leadId).map(({ id, name }) => ({ id, name })).sort(byName);
+  const teams = t.teams.filter((x) => x.orgId === org.id && !x.leadId).map(({ id, name }) => ({ id, name, ...teamUse(t, id) })).sort(byName);
   const listed = new Set(teams.map((x) => x.id));
   const active = t.members.filter((m) => m.orgId === org.id && m.status === "active");
   const approvers = new Set(active.filter((m) => m.role === "approver").map((m) => m.id));
   return {
+    name: org.name,
     firm: org.shortName,
     done: org.setup?.done ?? [],
     you: member.name,
     firstDay: org.setup?.firstDay ?? null,
     timeZone: org.policy.timeZone,
     workingDays: org.policy.workingDays,
+    coreStart: org.policy.coreStart,
+    coreEnd: org.policy.coreEnd,
     dueDay: org.policy.deadlineDay,
+    dueTime: org.policy.deadlineTime,
     teams,
     /** Archived ones count, so taking it off the list doesn't bring it back. */
     hasOwnWork: t.clients.some((c) => isOwnWork(t, c)),
@@ -210,12 +225,69 @@ async function fillGaps(tx: Tx, t: Tables, access: Access) {
   }
 }
 
+async function markDone(tx: Tx, access: Access, step: SetupStep) {
+  if (access.org.setup?.done.includes(step)) return;
+  await tx.update(s.orgs).set({ setup: sql`jsonb_set(${s.orgs.setup}, '{done}', (${s.orgs.setup}->'done') || to_jsonb(${step}::text))` }).where(eq(s.orgs.id, access.org.id));
+}
+
 export function finishStep(session: Session, step: SetupStep, db: Db = appDb()) {
   return asWriter(session, db, async (tx, t, access) => {
     requireOwner(access);
     if (step === "clients") await fillGaps(tx, t, access);
-    if (access.org.setup?.done.includes(step)) return;
-    await tx.update(s.orgs).set({ setup: sql`jsonb_set(${s.orgs.setup}, '{done}', (${s.orgs.setup}->'done') || to_jsonb(${step}::text))` }).where(eq(s.orgs.id, access.org.id));
+    await markDone(tx, access, step);
+  }, "create");
+}
+
+export type FirmEdits = Partial<Omit<Policy, "leaveTypes">> & { name?: string; shortName?: string; teams: { renamed: Record<string, string>; removed: string[]; added: string[] } };
+
+/** Saves what the owner changed about their firm, and finishes the step. The names, the teams and the step are saved together or not at all. */
+export async function saveFirm(session: Session, { name, shortName, teams, ...policy }: FirmEdits, db: Db = appDb()) {
+  if (Object.keys(policy).length) {
+    const now = await asAdmin(db, session.memberId, async (tx) => dashboardAccess(await loadOrg(tx, session.memberId), session).org.policy);
+    await updatePolicy(session, { ...now, ...policy }, db);
+  }
+  await asWriter(session, db, async (tx, t, access) => {
+    requireOwner(access);
+    const { org } = access;
+    const next = { name: name?.trim() ?? org.name, shortName: shortName?.trim() ?? org.shortName };
+    if (!next.name || next.name.length > 120) throw new ValidationError({ name: "Enter your firm’s name, up to 120 characters." });
+    if (!next.shortName || next.shortName.length > 40) throw new ValidationError({ shortName: "Enter a short name of up to 40 characters." });
+    if (next.name !== org.name || next.shortName !== org.shortName) {
+      await tx.update(s.orgs).set(next).where(eq(s.orgs.id, org.id));
+      await audit(tx, access, "org.renamed", `org:${org.id}`, `${org.name} (${org.shortName}) to ${next.name} (${next.shortName})`);
+    }
+
+    const ordinary = (id: string) => t.teams.find((x) => x.id === id && !x.leadId);
+    const names = new Map(t.teams.map((x) => [x.id, x.name]));
+    for (const id of teams.removed) {
+      const team = ordinary(id);
+      if (!team) continue;
+      const used = teamInUse({ name: team.name, ...teamUse(t, id) });
+      if (used) throw new ValidationError({ teams: used });
+      const { rowCount } = await tx.delete(s.teams).where(and(eq(s.teams.id, id), eq(s.teams.orgId, org.id)));
+      if (!rowCount) throw new ValidationError({ teams: `${team.name} is in use. Reload the page and try again.` });
+      await audit(tx, access, "team.removed", `team:${id}`, team.name);
+      names.delete(id);
+    }
+    const renamed = Object.entries(teams.renamed).flatMap(([id, to]) => (names.has(id) && ordinary(id) && names.get(id) !== to.trim() ? [{ id, to: to.trim() }] : []));
+    for (const { id } of renamed) names.delete(id);
+    const taken = new Set([...names.values()].map((x) => x.trim().toLowerCase()));
+    const added = teams.added.map((x) => x.trim());
+    for (const to of [...renamed.map((x) => x.to), ...added]) {
+      if (!to || to.length > 120) throw new ValidationError({ teams: "Enter a team name of up to 120 characters." });
+      if (taken.has(to.toLowerCase())) throw new ValidationError({ teams: `Two teams are called ${to}. Change one.` });
+      taken.add(to.toLowerCase());
+    }
+    for (const { id, to } of renamed) {
+      await tx.update(s.teams).set({ name: to }).where(and(eq(s.teams.id, id), eq(s.teams.orgId, org.id)));
+      await audit(tx, access, "team.renamed", `team:${id}`, `${ordinary(id)!.name} to ${to}`);
+    }
+    for (const to of added) {
+      const { rows } = await tx.execute<{ id: string }>(sql`insert into teams (org_id, name) values (${org.id}, ${to}) returning id`);
+      await audit(tx, access, "team.created", `team:${rows[0]!.id}`, to);
+    }
+    if (!added.length && ![...names.keys(), ...renamed.map((x) => x.id)].some(ordinary)) throw new ValidationError({ teams: "Add at least one team." });
+    await markDone(tx, access, "firm");
   }, "create");
 }
 

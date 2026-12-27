@@ -47,7 +47,7 @@ it("counts who has started and puts the rest under whoever leads their team", as
 });
 
 it("keeps the way back to setup above the page when staff started first", async () => {
-  await env.pool.query("update orgs set setup = '{\"done\":[\"welcome\",\"clients\"]}'");
+  await env.pool.query("update orgs set setup = '{\"done\":[\"welcome\",\"firm\",\"clients\"]}'");
   const start = await getStarted(as(owner), env.db);
   expect(start).toMatchObject({ hours: true, steps: ["people", "share"] });
   const html = renderToStaticMarkup(createElement(SetupLeft, start));
@@ -59,8 +59,8 @@ it("keeps the way back to setup above the page when staff started first", async 
 it("shows what's left to set up until it's done, then that nobody has started", async () => {
   await env.pool.query("delete from devices");
   await env.pool.query("delete from daily_rollups");
-  await env.pool.query("update orgs set setup = '{\"done\":[\"welcome\",\"clients\"]}'");
-  expect(await page(owner)).toMatch(/Two things left before your team can start\. Clients People Check people Share the link/);
+  await env.pool.query("update orgs set setup = '{\"done\":[\"welcome\",\"firm\",\"clients\"]}'");
+  expect(await page(owner)).toMatch(/Two things left before your team can start\. Your firm Clients People Check people Share the link/);
   await finishStep(as(owner), "people", env.db);
   await finishStep(as(owner), "share", env.db);
   expect(await page(owner)).toContain("Your firm is ready. Nobody has started yet.");
@@ -70,7 +70,7 @@ it("shows what's left to set up until it's done, then that nobody has started", 
 it("keeps the first day the owner picks, beside the finished steps", async () => {
   const day = addDays(localDate(Date.now(), "Africa/Kigali"), 9);
   await setFirstDay(as(owner), day, env.db);
-  expect(await getSetup(as(owner), env.db)).toMatchObject({ firstDay: day, done: ["welcome", "clients", "people", "share"] });
+  expect(await getSetup(as(owner), env.db)).toMatchObject({ firstDay: day, done: ["welcome", "firm", "clients", "people", "share"] });
   await expect(setFirstDay(as(owner), "2020-01-06", env.db)).rejects.toThrow(ValidationError);
   await expect(setFirstDay(as(director), day, env.db)).rejects.toThrow(AccessError);
 });

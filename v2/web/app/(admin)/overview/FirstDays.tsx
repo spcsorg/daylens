@@ -5,11 +5,12 @@ import { CopyButton } from "../../ui/CopyButton";
 import { Icon } from "../../ui/Icon";
 
 const STEP = {
+  firm: { name: "Your firm", action: "Check your firm", href: "/setup/firm" },
   clients: { name: "Clients", action: "Check clients", href: "/setup/clients" },
   people: { name: "People", action: "Check people", href: "/setup/people" },
   share: { name: "Share the link", action: "Share the link", href: "/setup/share" },
 };
-const COUNT = ["Nothing", "One thing", "Two things", "Three things"];
+const COUNT = ["Nothing", "One thing", "Two things", "Three things", "Four things"];
 const first = (name: string) => name.split(" ")[0]!;
 const list = (names: string[]) => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`);
 
@@ -51,7 +52,7 @@ export function FirstDays({ start, link, firm }: { start: Started; link: string;
     <>
       <div className="lead"><p>{COUNT[steps.length]} left before your team can start.</p></div>
       <ul className="first-days first-steps">
-        {(["clients", "people", "share"] as const).map((x) => {
+        {(["firm", "clients", "people", "share"] as const).map((x) => {
           const open = steps.includes(x);
           return (
             <li key={x} data-done={!open}>
