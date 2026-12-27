@@ -63,6 +63,10 @@ for (const [view, options] of views) {
       await o.page.locator(".setup-levels label", { hasText: "Statistics" }).first().hover();
       await o.shot(`${view}-access-statistics`);
     }
+    await o.shot(`${view}-ready`, "/setup/ready");
+    await o.page.locator(".folder-face").nth(1).click();
+    await o.page.mouse.move(5, 5);
+    await o.shot(`${view}-ready-open`);
     await o.shot(`${view}-share`, "/setup/share");
     await o.page.getByRole("button", { name: "Copy link" }).click();
     await o.shot(`${view}-share-copied`);
