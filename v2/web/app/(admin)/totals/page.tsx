@@ -25,8 +25,8 @@ export default async function TotalsPage({ searchParams }: { searchParams: Promi
                 <>
                   <div className="stats">
                     <Stat label="Total hours" value={hoursText(x.seconds)} unit="h" />
-                    <Stat label="Billable" value={Math.round((x.billableSeconds / x.seconds) * 100)} unit="%" share={x.billableSeconds / x.seconds} />
-                    <Stat label="Weeks in" value={x.sent} unit={`of ${x.people}`} />
+                    {x.billableSeconds !== null && <Stat label="Billable" value={Math.round((x.billableSeconds / x.seconds) * 100)} unit="%" share={x.billableSeconds / x.seconds} />}
+                    {x.weeks && <Stat label="Weeks in" value={x.weeks.sent} unit={`of ${x.weeks.people}`} />}
                   </div>
                   <RankedBars rows={x.clients.map((c) => ({ key: c.name, name: c.name, seconds: c.seconds, label: hrs(c.seconds), muted: !c.billable }))} />
                 </>

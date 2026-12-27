@@ -170,7 +170,7 @@ export function totalsTable(t: Totals, week: string): Table {
   const rows = t.scopes.flatMap((x): Cell[][] => x.hidden
     ? [[x.name, "Too few people to show on its own", null, null, null, null]]
     : [
-      [x.name, "Total", hours(x.seconds), hours(x.billableSeconds), x.sent, x.people],
+      [x.name, "Total", hours(x.seconds), x.billableSeconds === null ? null : hours(x.billableSeconds), x.weeks?.sent ?? null, x.weeks?.people ?? null],
       ...x.clients.map((c): Cell[] => [x.name, c.name, hours(c.seconds), null, null, null]),
     ]);
   return { name: `Team totals, ${week}`, sheet: "Team totals", columns: ["Team", "Client", "Hours", "Billable hours", "Weeks in", "People"], rows };

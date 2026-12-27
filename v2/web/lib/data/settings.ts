@@ -166,9 +166,14 @@ export function setAccess(session: Session, id: string, input: AccessInput, db: 
       }
     }
 
-    const before = describeAccess(t, access.org.id, member);
-    const after = describeAccess(next, access.org.id, next.members.find((m) => m.id === id)!);
-    if (before === after) return;
+    const key = (x: Tables) => {
+      const m = x.members.find((y) => y.id === id)!;
+      const own = x.accessGrants.filter((g) => g.memberId === id).map((g) => `${g.teamId}:${g.level}`).sort();
+      return JSON.stringify([m.role, m.canLeave, m.canApprove, m.canExport, m.canAdd, own]);
+    };
+    if (key(t) === key(next)) return;
+    const before = describeAccess(t, orgId, member);
+    const after = describeAccess(next, orgId, next.members.find((m) => m.id === id)!);
     await tx.delete(s.accessGrants).where(and(eq(s.accessGrants.memberId, id), eq(s.accessGrants.orgId, orgId)));
     if (grants.length) await tx.insert(s.accessGrants).values(grants.map((g) => ({ ...g, orgId, memberId: id })));
     for (const m of named) {

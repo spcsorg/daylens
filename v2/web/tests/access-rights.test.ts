@@ -17,6 +17,7 @@ import { asAdmin } from "@/lib/db/client";
 import { emptyTables } from "@/lib/db/store";
 import type { Tables } from "@/lib/domain/model";
 import { pages } from "@/lib/pages";
+import { totalsTable } from "@/lib/tables";
 import { freshDatabase, NOW, seededDatabase } from "./db";
 
 let env: Awaited<ReturnType<typeof seededDatabase>>;
@@ -103,7 +104,7 @@ describe("statistics", () => {
     const owner = await getReports(as("Paul Mwangi"), { weekStart: WEEK.from }, env.db, NOW);
     expect(firm.seconds).toBeCloseTo(owner.current.seconds, 0);
     expect(firm.billableSeconds).toBeCloseTo(owner.current.billableSeconds, 0);
-    expect(firm.people).toBe(40);
+    expect(firm.weeks?.people).toBe(40);
     const written = JSON.stringify(data);
     for (const m of env.tables.members) expect(written).not.toContain(m.name);
     expect((await getTotals(as(hr), { date: "2026-11-25" }, NOW, env.db)).weekStart).toBe(WEEK.from);
@@ -182,6 +183,17 @@ describe("giving access", () => {
       .toEqual(["own time only to Everything for Tax; Statistics for the whole firm; export", "Everything for Tax; Statistics for the whole firm; export to own time only"]);
   });
 
+  it("tells a team from the whole firm even when the team is named like it", async () => {
+    const { db, pool } = env;
+    await editDirectory(as("Paul Mwangi"), { kind: "createTeam", name: "the whole firm" }, db);
+    const teamId = (await pool.query("select id from teams where name = 'the whole firm'")).rows[0].id;
+    await give("Eric Nkurunziza", { firm: "everything" });
+    await give("Eric Nkurunziza", { teams: { [teamId]: "everything" } });
+    expect((await pool.query("select team_id, level from access_grants where member_id = $1", [id("Eric Nkurunziza")])).rows).toEqual([{ team_id: teamId, level: "everything" }]);
+    await give("Eric Nkurunziza", {});
+    await pool.query("delete from teams where id = $1", [teamId]);
+  });
+
   it("doesn't leave an approver's people without one", async () => {
     await expect(give("Patrick Mugisha", { teams: { [team("Tax")]: "statistics" } })).rejects.toThrow(/as their approver/);
     expect((await env.pool.query("select role from members where id = $1", [id("Patrick Mugisha")])).rows).toEqual([{ role: "approver" }]);
@@ -250,12 +262,52 @@ describe("a function lead's own team", () => {
     await expect(getPeople(as(lead), WEEK, NOW, db)).rejects.toThrow(AccessError);
     await expect(pickPerson(as(lead), id("Wen Liu"), true, db)).rejects.toThrow(AccessError);
   });
+
+  it("is theirs to take up again, under the same name, when they become an approver again", async () => {
+    const { db } = env;
+    await updateMember(as("Paul Mwangi"), id(lead), { role: "approver", teamIds: [team("Advisory")] }, db);
+    expect(await reload()).toMatchObject({ id: null, name: "Deals", department: "Advisory" });
+    await startTeam(as(lead), "Deals", db);
+    expect(await reload()).toMatchObject({ id: expect.any(String), name: "Deals" });
+    await pickPerson(as(lead), id("Wen Liu"), true, db);
+    await give(lead, { firm: "everything", approve: true });
+    await pickPerson(as(lead), id("Wen Liu"), false, db);
+    await give(lead, { teams: { [team("Audit")]: "everything" } });
+    expect((await getMe(as(lead), db)).leads).toBe(false);
+    await expect(reload()).rejects.toThrow(AccessError);
+    await expect(pickPerson(as(lead), id("Wen Liu"), true, db)).rejects.toThrow(AccessError);
+  });
+
+  it("never gets someone another lead is picking at that moment", async () => {
+    const { db, pool } = env;
+    const orgId = env.tables.orgs[0]!.id;
+    const inTeam = env.tables.teamMembers.filter((r) => r.teamId === team("Operations")).map((r) => r.memberId);
+    const [first, second, person] = env.tables.members.filter((m) => m.role === "employee" && inTeam.includes(m.id)).map((m) => m.id) as [string, string, string];
+    await pool.query("update members set role = 'approver', approver_id = null where id = any($1)", [[first, second]]);
+    await pool.query("update members set approver_id = $1 where id = $2", [second, person]);
+    await startTeam({ memberId: first }, "Front desk", db);
+    const picking = await pool.connect();
+    try {
+      await picking.query("begin");
+      await picking.query("select set_config('app.admin_id', $1, true)", [first]);
+      expect((await picking.query("select app_pick_person($1, true) as result", [person])).rows).toEqual([{ result: "ok" }]);
+      const starting = startTeam({ memberId: second }, "Back office", db);
+      await expect.poll(async () => (await pool.query("select count(*)::int n from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'")).rows[0].n, { timeout: 10_000 }).toBe(1);
+      await picking.query("commit");
+      await starting;
+    } finally {
+      await picking.query("rollback");
+      picking.release();
+    }
+    const { rows } = await pool.query("select t.name from team_members r join teams t on t.id = r.team_id where r.org_id = $1 and r.member_id = $2 and t.lead_id is not null", [orgId, person]);
+    expect(rows).toEqual([{ name: "Front desk" }]);
+  });
 });
 
 describe("team totals never come down to fewer than four people", () => {
   const WEEKDAY = "2026-11-18";
   /** A firm from teams of people, each with the clients they worked on; the viewer is its HR. */
-  function firm(teams: Record<string, number[]>, work: Record<number, Record<string, number>>, everything: string[] = [], whole = true): Tables {
+  function firm(teams: Record<string, number[]>, work: Record<number, Record<string, number>>, everything: string[] = [], whole = true, share: (n: number, client: string) => number = () => 1): Tables {
     const t = emptyTables();
     const orgId = "org";
     t.orgs = [{ id: orgId, name: "Firm", shortName: "Firm", domains: [], policy: { timeZone: "UTC", coreStart: 480, coreEnd: 1020, workingDays: [1, 2, 3, 4, 5], leaveTypes: [], deadlineDay: 5, deadlineTime: 1080 }, retention: { activityMonths: 13, timesheetYears: 7 } }];
@@ -264,7 +316,7 @@ describe("team totals never come down to fewer than four people", () => {
     t.teams = Object.keys(teams).map((name) => ({ id: name, orgId, name }));
     t.teamMembers = Object.entries(teams).flatMap(([teamId, ns]) => ns.map((n) => ({ orgId, teamId, memberId: `p${n}` })));
     t.clients = [...new Set(Object.values(work).flatMap((w) => Object.keys(w)))].map((c) => ({ id: c, orgId, name: `Client ${c}`, code: c, aliases: [], domains: [], emailDomains: [], billable: true }));
-    t.dailyRollups = Object.entries(work).flatMap(([n, w]) => Object.entries(w).map(([clientId, seconds]) => ({ orgId, memberId: `p${n}`, date: WEEKDAY, clientId, seconds, billableSeconds: seconds, coreSeconds: 0, idleSeconds: 0 })));
+    t.dailyRollups = Object.entries(work).flatMap(([n, w]) => Object.entries(w).map(([clientId, seconds]) => ({ orgId, memberId: `p${n}`, date: WEEKDAY, clientId, seconds, billableSeconds: seconds * share(Number(n), clientId), coreSeconds: 0, idleSeconds: 0 })));
     t.accessGrants = [
       ...(whole ? [{ orgId, memberId: "phr", teamId: null, level: "statistics" as const }] : Object.keys(teams).map((teamId) => ({ orgId, memberId: "phr", teamId, level: "statistics" as const })).filter((g) => !everything.includes(g.teamId))),
       ...everything.map((teamId) => ({ orgId, memberId: "phr", teamId, level: "everything" as const })),
@@ -299,17 +351,49 @@ describe("team totals never come down to fewer than four people", () => {
     expect(wide).toMatchObject({ clients: [{ name: "Client a" }, { name: "Client b" }, { name: "Other clients", seconds: 240 }] });
   });
 
+  it("leaves out the billable hours when too few people's billable or non-billable time is behind them", () => {
+    const only = (n: number, bills: boolean) => run(firm({}, same(8), [], true, (p) => Number(p < n === bills)))[0];
+    for (const bills of [true, false]) {
+      expect(only(1, bills)).toMatchObject({ hidden: false, billableSeconds: null });
+      expect(only(3, bills)).toMatchObject({ hidden: false, billableSeconds: null });
+      expect(only(4, bills)).toMatchObject({ billableSeconds: expect.any(Number) });
+    }
+    // Everyone bills client a and no one bills b, except person 0: total less client a would be that one person's hours.
+    const work = Object.fromEntries(range(0, 8).map((n) => [n, { a: 3600, b: 600 }]));
+    expect(run(firm({}, work, [], true, (n, c) => Number(c === "a" || n === 0)))[0]).toMatchObject({ billableSeconds: null });
+    expect(run(firm({}, work, [], true, (_, c) => Number(c === "a")))[0]).toMatchObject({ billableSeconds: 8 * 3600 });
+    // The firm less A would be B's one billing person, so the firm keeps its share and A gives up its own.
+    const two = run(firm({ A: range(0, 10), B: range(10, 15) }, same(15), [], true, (n) => Number(n < 5 || n === 10)));
+    expect(two.map((x) => (x.hidden ? "hidden" : x.billableSeconds === null ? "left out" : "shown"))).toEqual(["shown", "left out", "left out"]);
+  });
+
+  it("counts the weeks in only among enough people who are still active", () => {
+    const t = firm({ A: range(0, 5), B: range(5, 12) }, same(12));
+    t.members.filter((m) => ["p0", "p1", "p2", "p3"].includes(m.id)).forEach((m) => { m.status = "deactivated"; });
+    t.timesheets = [{ id: "s", orgId: "org", memberId: "p4", weekStart: "2026-11-16", status: "submitted", version: 1 } as Tables["timesheets"][number]];
+    const [whole, a, b] = run(t);
+    expect(a).toMatchObject({ hidden: false, weeks: null });
+    // The firm less B would be A's one active person.
+    expect([whole, b].map((x) => !x!.hidden && x!.weeks)).toEqual([{ sent: 1, people: 9 }, null]);
+    expect(totalsTable({ orgName: "Firm", weekStart: "2026-11-16", earlier: "", later: null, scopes: [a!] }, "week").rows[0]).toEqual(["A", "Total", expect.anything(), expect.anything(), null, null]);
+  });
+
   it("holds for any mix of teams, overlaps and clients", () => {
     let seed = 7;
     const rand = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
     let shownTeams = 0;
     let namedClients = 0;
+    let billableShown = 0;
+    let billableLeftOut = 0;
     for (let round = 0; round < 400; round++) {
       const people = 4 + rand(30);
       const work = Object.fromEntries(range(0, people).map((n) => [n, Object.fromEntries(range(0, 1 + rand(3)).map(() => ["abcdef"[rand(6)]!, 600 * (1 + rand(50))]))]));
       const teams = Object.fromEntries(range(0, 1 + rand(5)).map((k) => [`T${k}`, range(0, people).filter(() => rand(3) === 0)]));
       const everything = rand(3) === 0 ? ["T0"] : [];
-      const t = firm(teams, work, everything, rand(4) > 0);
+      const odd = rand(3) ? rand(people) : -1;
+      const bills = (n: number, c: string) => (n === odd ? 0.5 : Number("abcd".includes(c)));
+      const t = firm(teams, work, everything, rand(4) > 0, bills);
+      for (const m of t.members) if (m.id !== "phr" && rand(6) === 0) m.status = "deactivated";
       if (dashboardAccess(t, { memberId: "phr" }).totalTeamIds?.length === everything.length) continue;
       const known = new Set(everything.flatMap((x) => teams[x]!));
       const inScope = (scope: { id: string | null }, n: number) => scope.id === null || teams[scope.id]!.includes(n);
@@ -331,6 +415,27 @@ describe("team totals never come down to fewer than four people", () => {
           }
         }
       }
+      // Every way of taking the clients someone can tell apart from the billable hours leaves no one or enough people.
+      const cells = (scopes: typeof shown, who: number[]) => Object.values(Object.groupBy(who, (n) => scopes.map((x) => Number(inScope(x, n))).join(""))).filter((ns) => scopes.some((x) => inScope(x, ns![0]!))) as number[][];
+      const withShare = shown.filter((x) => !x.hidden && x.billableSeconds !== null);
+      billableShown += withShare.length;
+      billableLeftOut += shown.length - withShare.length;
+      const line = (n: number, c: string) => (shown.some((x) => !x.hidden && inScope(x, n) && x.clients.some((y) => y.name === `Client ${c}`)) ? c : "other");
+      const worked = strangers.filter((n) => Object.keys(work[n]!).length);
+      for (const ns of cells(withShare, worked)) {
+        const where = (n: number, c: string) => `${shown.map((x) => Number(inScope(x, n))).join("")} ${line(n, c)}`;
+        const lines = [...new Set(ns.flatMap((n) => Object.keys(work[n]!).map((c) => where(n, c))))];
+        const mixes = lines.filter((l) => new Set(ns.flatMap((n) => Object.keys(work[n]!).filter((c) => where(n, c) === l).map((c) => bills(n, c)))).size > 1 || ns.some((n) => n === odd && Object.keys(work[n]!).some((c) => where(n, c) === l)));
+        for (let mask = 0; mask < 2 ** Math.min(mixes.length, 10); mask++) {
+          const left = ns.filter((n) => Object.keys(work[n]!).some((c) => {
+            const i = mixes.indexOf(where(n, c));
+            return i >= 0 && (mask & (2 ** i) ? bills(n, c) < 1 : bills(n, c) > 0);
+          })).length;
+          expect(left === 0 || left >= FEWEST, `round ${round}, ${left} people behind the billable hours`).toBe(true);
+        }
+      }
+      const active = strangers.filter((n) => t.members.find((m) => m.id === `p${n}`)!.status === "active");
+      for (const ns of cells(shown.filter((x) => !x.hidden && x.weeks), active)) expect(ns.length, `round ${round}, weeks in`).toBeGreaterThanOrEqual(FEWEST);
       for (const x of shown) {
         if (x.hidden) continue;
         shownTeams++;
@@ -339,5 +444,7 @@ describe("team totals never come down to fewer than four people", () => {
     }
     expect(shownTeams).toBeGreaterThan(200);
     expect(namedClients).toBeGreaterThan(200);
+    expect(billableShown).toBeGreaterThan(100);
+    expect(billableLeftOut).toBeGreaterThan(100);
   });
 });
