@@ -17,7 +17,7 @@ export function Avatar({ id, name, className = "", ...rest }: { id: string; name
   return (
     <span className={`avatar ${className}`.trim()} {...rest}>
       {/* eslint-disable-next-line @next/next/no-img-element -- next/image would keep a copy of a private photo on the server. */}
-      {saved && !failed ? <img src={`/photos/${id}?v=${saved}`} alt="" onError={() => setFailed(true)} /> : initials(name)}
+      {saved && !failed ? <img src={`/photos/${id}?v=${saved}`} alt="" loading="lazy" onError={() => setFailed(true)} /> : initials(name)}
     </span>
   );
 }

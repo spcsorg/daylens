@@ -87,7 +87,7 @@ it("replaces every photo the firm has, and only that firm's", async () => {
 
 it("draws the photo where there is one, and initials where there isn't", () => {
   const draw = (saved: Record<string, number>) => renderToStaticMarkup(createElement(Photos, { saved }, createElement(Avatar, { id: "a", name: "Grace Mukamana", className: "lg" })));
-  expect(draw({ a: 5 })).toBe('<span class="avatar lg"><img src="/photos/a?v=5" alt=""/></span>');
+  expect(draw({ a: 5 })).toBe('<span class="avatar lg"><img src="/photos/a?v=5" alt="" loading="lazy"/></span>');
   expect(draw({ b: 5 })).toBe('<span class="avatar lg">GM</span>');
   expect(renderToStaticMarkup(createElement(Avatar, { id: "a", name: "Grace Mukamana" }))).toBe('<span class="avatar">GM</span>');
 });

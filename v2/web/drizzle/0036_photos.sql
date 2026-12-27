@@ -14,4 +14,8 @@ ALTER TABLE photos ENABLE ROW LEVEL SECURITY;
 -- Only the server's own connection writes one, through npm run db:load-photos.
 GRANT SELECT ON photos TO daylens_app;
 --> statement-breakpoint
-CREATE POLICY own_org ON photos FOR SELECT TO daylens_app USING (org_id = app_org_id());
+-- app_org_id() is null for anyone but an owner or admin, and staff see their colleagues' photos too.
+CREATE FUNCTION app_staff_org_id() RETURNS uuid LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp
+  AS $$ SELECT org_id FROM members WHERE id = app_admin_id() AND status = 'active' $$;
+--> statement-breakpoint
+CREATE POLICY own_org ON photos FOR SELECT TO daylens_app USING (org_id = app_staff_org_id());
