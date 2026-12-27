@@ -85,7 +85,12 @@ export const answers: Partial<Record<string, FirmAnswers[keyof FirmAnswers]>> = 
     status: 'draft',
     reviewNote: null,
     projects: clients.flatMap((c) => c.projects.map(([id, name]) => ({ id, name, clientName: c.name, billable: c.billable, dates: days }))),
-    tracked: days.map((date, i) => ({ date, seconds: ([8, 7.5][i] ?? 0) * H, unassignedSeconds: 0 })),
+    tracked: days.map((date, i) => ({
+      date,
+      seconds: ([8, 7.5][i] ?? 0) * H,
+      unassignedSeconds: 0,
+      projects: i ? [] : [{ projectId: 'harbor-books', seconds: 5 * H }, { projectId: 'larkspur-audit', seconds: 0.1 * H }, { projectId: 'gone', seconds: H }],
+    })),
     lines: [
       { date: days[0]!, projectId: 'harbor-books', hours: 5, description: 'February close' },
       { date: days[0]!, projectId: 'training', hours: 2.5, description: 'New tax rules' },
