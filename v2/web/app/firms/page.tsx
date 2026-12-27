@@ -15,7 +15,7 @@ export default async function FirmsPage() {
   await closeOverdue(appDb(), operator);
   const firms = await listFirms(appDb(), operator);
   return (
-    <main className="main" style={{ height: "100dvh" }}>
+    <main className="main firms" style={{ height: "100dvh" }}>
       <FirmsScreen exit={<Exit />} firms={firms.map((f) => ({ ...f, lastReceived: f.lastReceived && f.timeZone ? sentOn(f.lastReceived, f.timeZone) : null }))} />
     </main>
   );

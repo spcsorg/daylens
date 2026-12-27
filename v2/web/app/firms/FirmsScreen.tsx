@@ -25,13 +25,13 @@ export function FirmsScreen({ firms, exit }: { firms: Firm[]; exit: ReactNode })
             {firms.map((f) => (
               <tr key={f.id}>
                 <td><b>{f.name}</b></td>
-                <td className="r">{f.people}</td>
-                <td className="r">{f.signedIn ?? "—"}</td>
-                <td className="r">{f.computers}</td>
-                <td>{f.versions.join(", ") || "—"}</td>
-                <td>{f.lastReceived ?? "—"}</td>
-                <td className="r">{f.weeksIn}</td>
-                <td>{odoo(f)}</td>
+                <td className="r" data-label="People">{f.people}</td>
+                <td className="r" data-label="Signed in">{f.signedIn ?? "—"}</td>
+                <td className="r" data-label="Computers">{f.computers}</td>
+                <td data-label="App">{f.versions.join(", ") || "—"}</td>
+                <td data-label="Last received">{f.lastReceived ?? "—"}</td>
+                <td className="r" data-label="Last week sent">{f.weeksIn}</td>
+                <td data-label="Odoo">{odoo(f)}</td>
                 <td className="r">
                   {f.open ? <Link className="btn secondary small" href="/overview">Go back in</Link>
                     : <button type="button" className="btn secondary small" aria-label={`Open ${f.name}`} onClick={() => setOpening(f)}>Open</button>}
