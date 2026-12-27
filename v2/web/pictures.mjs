@@ -10,7 +10,7 @@ const browser = await chromium.launch();
 const problems = [];
 
 async function open(owner, { scheme = "light", width = 1440, height = 900 } = {}) {
-  const context = await browser.newContext({ viewport: { width, height }, colorScheme: scheme, reducedMotion: "reduce" });
+  const context = await browser.newContext({ viewport: { width, height }, colorScheme: scheme, reducedMotion: "reduce", permissions: ["clipboard-read", "clipboard-write"] });
   const page = await context.newPage();
   page.setDefaultTimeout(60000);
   page.on("pageerror", (e) => problems.push(`${page.url()} ${e.message}`));
@@ -49,6 +49,12 @@ for (const [view, options] of views) {
       await o.shot(`${view}-people-role`);
     }
     await o.shot(`${view}-share`, "/setup/share");
+    await o.page.getByRole("button", { name: "Copy link" }).click();
+    await o.shot(`${view}-share-copied`);
+    await o.page.getByText("Copy a message with it").click();
+    await o.shot(`${view}-share-message`);
+    await o.page.getByRole("button", { name: "Continue" }).click();
+    await o.shot(`${view}-welcome-end`);
     await o.close();
   });
   await attempt(`${view} rest`, async () => {
