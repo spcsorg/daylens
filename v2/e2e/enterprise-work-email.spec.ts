@@ -300,6 +300,27 @@ test('an unsent timesheet reminds once its deadline is near, and the reminder op
   }
 })
 
+test('Start Daylens holds for someone who closed the app before setup was finished', async () => {
+  const d = await launch({ world: 'bakery' }, returning({ onboarded: false, sawFirm: true }))
+  const page = d.window
+  try {
+    await fakeServices(d)
+    await sized(d, { width: 1280, height: 800 })
+    await page.getByRole('textbox', { name: 'Work email' }).fill(member.email)
+    await page.getByRole('button', { name: 'Continue', exact: true }).click()
+    await page.locator('input[autocomplete="one-time-code"]').fill('424242')
+    const shell = () => page.evaluate(() => (window as unknown as { daylens: { shell(): Promise<ShellState> } }).daylens.shell())
+    await expect.poll(shell).toMatchObject({ capture: 'running', helper: { running: true }, saw_firm: true })
+    // Only macOS has a permission left to ask for.
+    if (process.platform === 'darwin') await expect(page.getByRole('heading', { name: 'Let Daylens see your windows' })).toBeVisible()
+    else await expect(page.getByRole('navigation').getByRole('button', { name: 'Today', exact: true })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Start Daylens' })).toHaveCount(0)
+    expect(takeErrors(d)).toEqual([])
+  } finally {
+    await close(d)
+  }
+})
+
 test('someone set up before the page came keeps recording, and reads what the firm sees once', async () => {
   const d = await launch({ world: 'bakery' }, returning({}))
   const page = d.window

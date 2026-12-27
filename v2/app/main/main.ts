@@ -737,12 +737,21 @@ function signedIn(member: WorkMember, from?: number): void {
   work.member = member
   delete work.error
   prefs = loadPrefs()
-  if (from) savePrefs({ recordFrom: from })
+  const agreed = prefs.sawFirm || prefs.onboarded
+  if (from && agreed) {
+    try {
+      savePrefs({ recordFrom: from })
+    } catch (err) {
+      log(`Saving the start of recording failed: ${err}`) // It still holds for this run.
+    }
+  }
   nativeTheme.themeSource = prefs.appearance
   watchUpdates()
-  // Someone who finished setup before this page came keeps recording, and reads it once.
-  if (prefs.onboarded) startServices()
-  else if (win) pushShell()
+  // Pressing Start Daylens holds even if the app closed before setup was finished. Someone who finished setup before
+  // that page came keeps recording, and reads it once.
+  if (agreed) startServices()
+  if (prefs.onboarded) return
+  if (win) pushShell()
   else win = createWindow()
 }
 

@@ -34,7 +34,11 @@ const workAuth: WelcomeAuth = {
  * straight to Today after it.
  */
 export function Onboarding({ shell, onDone }: { shell: ShellState | null; onDone: () => void }) {
-  const [step, setStep] = useState<'welcome' | 'waiting' | 'permission' | 'ai'>(ENTERPRISE ? 'welcome' : 'permission')
+  const work = shell?.workAccount
+  // Pressed before the app last closed: setup goes on from there, already recording.
+  const started = !!work?.member && !!shell?.saw_firm
+  const [resumed, setResumed] = useState(started)
+  const [step, setStep] = useState<'welcome' | 'waiting' | 'permission' | 'ai'>(started ? 'waiting' : ENTERPRISE ? 'welcome' : 'permission')
   const [visited, setVisited] = useState(false)
   const [saving, setSaving] = useState(false)
   const permission = shell?.helper.accessibility
@@ -68,6 +72,11 @@ export function Onboarding({ shell, onDone }: { shell: ShellState | null; onDone
     setStep('waiting')
   }
   useEffect(() => {
+    if (!started || saving || step !== 'welcome') return
+    setResumed(true)
+    setStep('waiting')
+  }, [started])
+  useEffect(() => {
     if (step === 'permission' && notApplicable) return afterPermission()
     if (step !== 'waiting' || seesNoWindows(shell)) return
     if (allowed || notApplicable) return void finish()
@@ -80,12 +89,11 @@ export function Onboarding({ shell, onDone }: { shell: ShellState | null; onDone
   useEffect(() => {
     if (allowed) setVisited(false)
   }, [allowed])
-  const work = shell?.workAccount
   const signedOut = !!work && !work.member
   if (!signedOut && seesNoWindows(shell)) return <NoWindows shell={shell} choice={choice} text={noWindowsText(shell)} onDone={onDone} />
   if (signedOut || (ENTERPRISE && (step === 'welcome' || step === 'waiting'))) {
     const auth = signedOut ? { ...workAuth, error: work.error } : work ? undefined : testAuth
-    return <Welcome auth={auth} firm={work?.member?.orgName} starting={saving || step === 'waiting'} onStart={() => void start()} />
+    return <Welcome key={String(resumed)} reread={resumed} auth={auth} firm={work?.member?.orgName} starting={saving || step === 'waiting'} onStart={() => void start()} />
   }
   if (step === 'ai') return <FirstAi shell={shell} choice={choice} onDone={onDone} />
   const openSettings = async () => {
