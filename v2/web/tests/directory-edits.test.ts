@@ -82,7 +82,7 @@ it("keeps scoped admins read-only and guards elevated members, roles and admin s
   expect(result.canManage).toBe(false);
   expect(result.people.every((p) => !p.editable)).toBe(true);
   const teamId = result.teams[0]!.id;
-  const memberId = result.people.find((p) => p.role === "Employee")!.id;
+  const memberId = result.people.find((p) => p.role === "staff")!.id;
   await expect(editDirectory(viewer, { kind: "team", memberId, teamId: null }, db)).rejects.toThrow(AccessError);
   await expect(editDirectory({ memberId: owner() }, { kind: "team", memberId: admin, teamId }, db)).rejects.toThrow(AccessError);
   expect((await raw(scoped(), sql`delete from team_members where member_id = ${memberId}`)).rowCount).toBe(0);

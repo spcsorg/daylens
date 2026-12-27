@@ -1,4 +1,5 @@
-import { owesTimesheet, roleLabel, type AccessLevel, type DailyRollup, type Org, type Tables, type TimesheetStatus } from "../domain/model";
+import { owesTimesheet, type AccessLevel, type DailyRollup, type Org, type Tables, type TimesheetStatus } from "../domain/model";
+import { leadsOf, ROLE_NAMES, roleOf } from "../domain/roles";
 import { coreSecondsPerDay, countOnce, rollupDay } from "../domain/rollup";
 import { ACTIVE_DAY_SECONDS, addDays, dayEnd, dayStart, datesBetween, isoWeekday, localDate, mondayOf, timesheetDue } from "../domain/time";
 import { timeline, totalsBy } from "../domain/timeline";
@@ -56,10 +57,12 @@ export function me(t: Tables, session: Session | null) {
     support: !!member.support,
     member: { name: member.name, title: member.title, role: member.role, scope: teamIds ? teams.map((x) => x.name) : null },
     can,
+    /** An owner who hasn't opened setup yet goes there first. */
+    settingUp: member.role === "owner" && !member.support && org.setup?.done.length === 0,
     /** Whether they see anyone's days, and whether some team or the firm shows them only its totals. */
     sees: { people, totals: teamIds !== null && (totalTeamIds === null || totalTeamIds.length > teamIds.length) },
     leads: t.teams.some((x) => x.leadId === member.id && (!teamIds || teamIds.includes(x.id))),
-    org: { name: org.name, shortName: org.shortName, timeZone: org.policy.timeZone, coreStart: org.policy.coreStart, coreEnd: org.policy.coreEnd, workingDays: org.policy.workingDays },
+    org: { name: org.name, shortName: org.shortName, timeZone: org.policy.timeZone, coreStart: org.policy.coreStart, coreEnd: org.policy.coreEnd, workingDays: org.policy.workingDays, dueDay: org.policy.deadlineDay },
     teams: teams.map((x) => ({ id: x.id, name: x.name })),
     clients: t.clients.filter((c) => people && c.orgId === org.id && !c.archivedAt).map((c) => ({ id: c.id, name: c.name, code: c.code, billable: c.billable })),
     projects: t.projects
@@ -91,14 +94,23 @@ export function directory(t: Tables, session: Session) {
     .sort((a, b) => a.name.localeCompare(b.name));
   // Client tones come from the whole firm's list, so a client looks the same on every screen and to every admin.
   const firmClients = t.clients.filter((c) => c.orgId === org.id && !c.archivedAt).map(({ id, code, billable }) => ({ id, code, billable }));
+  const owner = t.members.find((m) => m.orgId === org.id && m.role === "owner" && m.status === "active");
   const people = members.map((m) => {
     const inTeams = ownTeams.filter((x) => joined.get(m.id)?.has(x.id));
     const approver = approvers.find((a) => a.id === m.approverId);
+    const role = roleOf(t, m);
+    const department = teams.find((x) => joined.get(m.id)?.has(x.id));
+    // Someone who sees only some teams may not see who approves a week, so nobody is named instead of the wrong person.
+    const lead = role === "staff" || role === "approver" ? department && leadsOf(t, department.id).find((x) => x.id !== m.id) : undefined;
+    const weeksTo = role === "owner" ? "Nobody" : approver?.name ?? (m.approverId && teamIds ? null : (lead ?? owner)?.name ?? null);
     return {
       id: m.id,
       name: m.name,
       email: m.email,
-      role: roleLabel(m.role),
+      role,
+      roleName: ROLE_NAMES[role],
+      /** Whoever gets their week: the approver they name, whoever leads their team, or an owner. */
+      weeksTo,
       editable: canManage && (m.role === "employee" || m.role === "approver"),
       teams: inTeams.map((x) => x.name),
       teamIds: inTeams.filter((x) => !x.leadId).map((x) => x.id),
@@ -107,7 +119,7 @@ export function directory(t: Tables, session: Session) {
       clients: clients.filter((c) => assigned.get(m.id)?.has(c.id)),
     };
   });
-  return { orgName: org.name, people, clients, firmClients, canManage, teams, approvers };
+  return { orgName: org.name, people, clients, firmClients, canManage, givesRoles: access.member.role === "owner", teams, approvers };
 }
 
 export type OverviewArgs = Range & { teamId?: string; clientId?: string; projectId?: string; billable?: boolean };
@@ -317,6 +329,8 @@ export function catalog(t: Tables, session: Session | null, range: Range) {
           .filter((a) => a.projectId === p.id)
           .map((a) => ({
             id: a.id,
+            who: a.teamId ? `team:${a.teamId}` : `member:${a.memberId}`,
+            past: !!a.endsAt && a.endsAt < range.from,
             team: !!a.teamId,
             known: !!a.teamId || names.has(a.memberId!),
             name: a.teamId ? (teams.get(a.teamId) ?? "A team") : (names.get(a.memberId!) ?? "Someone outside your teams"),
@@ -350,9 +364,13 @@ export function catalog(t: Tables, session: Session | null, range: Range) {
     .sort((a, b) => Number(a.archived) - Number(b.archived) || Number(b.billable) - Number(a.billable) || b.seconds - a.seconds || a.name.localeCompare(b.name));
   const assignTeams = t.teams.filter((x) => x.orgId === org.id && (!access.teamIds || access.teamIds.includes(x.id)));
   return {
+    firm: org.shortName,
+    you: access.member.name,
     canEdit: access.can.add,
     showsHours: seesPeople(access),
     clients,
+    /** The teams clients are listed under. A lead's own team isn't one. */
+    teamLists: t.teams.filter((x) => x.orgId === org.id && !x.leadId).map((x) => ({ id: x.id, name: x.name })).sort((a, b) => a.name.localeCompare(b.name)),
     /** The teams this person can list a client under. */
     teams: t.teams.filter((x) => access.can.add && mayList(t, access, x.id)).map((x) => ({ id: x.id, name: x.name })).sort((a, b) => a.name.localeCompare(b.name)),
     assignable: {

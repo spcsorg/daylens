@@ -4,25 +4,30 @@ import { revalidatePath } from "next/cache";
 import { AccessError } from "@/lib/data/access";
 import { ValidationError } from "@/lib/data/catalog";
 import { editDirectory, type DirectoryEdit } from "@/lib/data/directory";
-import { inviteMember, type InviteInput } from "@/lib/data/invite";
+import { addPerson, setPersonRole } from "@/lib/data/setup";
+import { ROLES, type GivenRole } from "@/lib/domain/roles";
 import { serverEvent } from "@/lib/serverEvents";
 import { serverFailure } from "@/lib/serverFailures";
 import { requireSession } from "@/lib/session";
 
-type Invite = InviteInput & { kind: "invite" };
+type Invite = { kind: "invite"; name: string; email: string; role: GivenRole; teamId: string | null };
+type RoleChange = { kind: "role"; memberId: string; role: GivenRole; teamId: string | null };
 export type Result = { ok: true; id?: string } | { ok: false; message: string };
 
-export async function saveDirectory(input: DirectoryEdit | Invite): Promise<Result> {
+export async function saveDirectory(input: DirectoryEdit | Invite | RoleChange): Promise<Result> {
   const session = await requireSession();
   try {
+    if ((input.kind === "invite" || input.kind === "role") && !ROLES.some((r) => r.value === input.role)) throw new ValidationError({ role: "Pick a role." });
     const id = input.kind === "invite"
-      ? await inviteMember(session, { name: input.name, email: input.email, role: input.role, teamId: input.teamId })
-      : await editDirectory(session, input);
+      ? await addPerson(session, { name: input.name, email: input.email, role: input.role, teamId: input.teamId })
+      : input.kind === "role"
+        ? await setPersonRole(session, input.memberId, input.role, input.teamId)
+        : await editDirectory(session, input);
     serverEvent(input.kind === "invite" ? "member_provisioned" : "directory_updated");
     revalidatePath("/directory");
     revalidatePath("/clients");
     revalidatePath("/settings");
-    return { ok: true, id };
+    return { ok: true, id: id ?? undefined };
   } catch (error) {
     if (error instanceof ValidationError || error instanceof AccessError) return { ok: false, message: error.message };
     serverFailure("DirectoryWrite");

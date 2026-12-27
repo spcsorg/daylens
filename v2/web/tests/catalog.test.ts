@@ -1,7 +1,7 @@
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { AccessError } from "@/lib/data/access";
-import { assign, createClient, createProject, getCatalog, getMe, getOverview, setProjectArchived, unassign, updateAssignment, updateClient, updateProject, ValidationError } from "@/lib/data";
+import { assign, createClient, createProject, getCatalog, getMe, getOverview, putOnClient, setProjectArchived, takeOffClient, unassign, updateAssignment, updateClient, updateProject, ValidationError } from "@/lib/data";
 import { asAdmin } from "@/lib/db/client";
 import { NOW, seededDatabase } from "./db";
 
@@ -64,6 +64,23 @@ describe("assignment scope on writes", () => {
     await raw(sql`insert into assignments (org_id, project_id, team_id) values (${org}, ${lkb}, ${team("Tax")})`);
     const owner = await asAdmin(env.db, member("Paul Mwangi"), (tx) => tx.execute(sql`insert into assignments (org_id, project_id, team_id) values (${org}, ${lkb}, ${team("Advisory")}) returning id`));
     expect(owner.rows).toHaveLength(1);
+  });
+
+  it("puts someone on all of a client's open projects, and takes them off again, inside the admin's scope", async () => {
+    const lkb = env.tables.clients.find((c) => c.code === "LKB")!.id;
+    const [grace, tomas] = [member("Grace Mukamana"), member("Tomás Herrera")];
+    const open = env.tables.projects.filter((p) => p.clientId === lkb && !p.archivedAt).map((p) => p.id).sort();
+    const on = async (who: string) => (await env.db.execute<{ id: string }>(sql`select distinct a.project_id as id from assignments a join projects p on p.id = a.project_id where p.client_id = ${lkb} and a.member_id = ${who} order by 1`)).rows.map((r) => r.id);
+    await expect(putOnClient(as("Diane Ingabire"), lkb, { memberId: tomas }, env.db)).rejects.toThrow(AccessError);
+    await putOnClient(as("Diane Ingabire"), lkb, { memberId: grace }, env.db);
+    await putOnClient(as("Diane Ingabire"), lkb, { memberId: grace }, env.db);
+    expect(await on(grace)).toEqual(open);
+    expect(await count(sql`select count(*)::int as n from assignments where member_id = ${grace} and starts_at is null and project_id = ${open[0]!}`)).toBe(1);
+    await takeOffClient(as("Diane Ingabire"), lkb, { memberId: grace }, env.db);
+    expect(await on(grace)).toEqual([]);
+    const before = await on(tomas);
+    await expect(takeOffClient(as("Diane Ingabire"), lkb, { memberId: tomas }, env.db)).rejects.toThrow(AccessError);
+    expect(await on(tomas)).toEqual(before);
   });
 
   it("keeps employees from writing, in the module and in Postgres", async () => {
