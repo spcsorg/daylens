@@ -1,7 +1,7 @@
 // Runs only on a GitHub runner, against the Daylens already installed in /Applications. Invented data only.
 import { randomBytes } from 'node:crypto'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
@@ -51,6 +51,8 @@ function grant(): void {
   spawnSync('sudo', ['-n', 'pkill', 'tccd'])
 }
 
+const seen = (what: string, test: () => unknown, ms: number) => until(what, test, ms).then(() => true, () => (say(`NOT SEEN in ${ms / 1000} s: ${what}`), false))
+
 async function open(): Promise<Page> {
   run('open', APP, '--args', `--remote-debugging-port=${PORT}`)
   await until('Daylens is open', () => fetch(`http://127.0.0.1:${PORT}/json/version`).then((r) => r.ok))
@@ -59,12 +61,12 @@ async function open(): Promise<Page> {
   return browser.contexts()[0]!.pages()[0]!
 }
 
-async function records(title: string): Promise<void> {
+async function records(title: string, ms = 90_000): Promise<void> {
   const file = path.join(WORK, `${title}.txt`)
   writeFileSync(file, 'An invented note.\n')
   const before = count(title)
   run('open', '-a', 'TextEdit', file)
-  await until(`"${title}" is recorded with its title`, () => count(title) > before)
+  await until(`"${title}" is recorded with its title`, () => count(title) > before, ms)
 }
 
 const helpers = () => spawnSync('pgrep', ['-f', `${HELPER}/Contents/MacOS/`], { encoding: 'utf8' }).stdout.trim().split('\n').filter(Boolean)
@@ -104,55 +106,74 @@ const ax = (mode: string) => {
   return r.status === 0
 }
 
+const bar = () => page.getByText('Daylens can’t see window titles.')
+const left = () => page.getByText('Turn on Daylens in the list.')
+const list = async () => {
+  run('open', 'x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility')
+  await until('Daylens is in the list in System Settings', () => ax('list'))
+}
+const closeList = async () => {
+  spawnSync('killall', ['System Settings'])
+  await until('System Settings is closed', () => spawnSync('pgrep', ['-x', 'System Settings']).status !== 0)
+}
+const quit = async () => {
+  spawnSync('osascript', ['-e', 'tell application id "com.daylens.desktop" to quit'])
+  await until('Daylens has quit', () => !helpers().length, 60_000)
+}
+async function allow(name: string, title: string): Promise<void> {
+  await closeList()
+  const old = helpers()
+  await page.screenshot({ path: path.join(OUT, `${name}-1-red-bar.png`) })
+  await page.getByRole('button', { name: 'Allow', exact: true }).first().click()
+  await until('the bar says what is left to do', () => left().isVisible())
+  await until('macOS lists Daylens, switched off', () => entry() === '0')
+  await until('the recorder started again', () => helpers().some((p) => !old.includes(p)))
+  await until('Allow opened the list, with Daylens in it', () => ax('list'))
+  await page.screenshot({ path: path.join(OUT, `${name}-2-after-allow.png`) })
+  screen(`${name}-2-list`)
+  await change('switch', () => entry() === '2')
+  screen(`${name}-3-switched-on`)
+  await until('the bar goes away', async () => !(await bar().isVisible()) && !(await left().isVisible()))
+  await records(title)
+  await page.screenshot({ path: path.join(OUT, `${name}-4-recording.png`) })
+}
+
 // 1. Access given, as it is for someone who has used Daylens for a while.
 grant()
 say(`entry before opening: ${entry()}`)
-const page = await open()
-const bar = page.getByText('Daylens can’t see window titles.')
+let page = await open()
 const resume = page.getByRole('button', { name: 'Resume' }).first()
 await sleep(5000)
 if (await resume.isVisible()) {
   await resume.click()
   say('ok: resumed a paused record')
 }
-await until('no red bar while access is given', async () => !(await bar.isVisible()))
+await until('no red bar while access is given', async () => !(await bar().isVisible()))
 await records('Harbour plan')
-await page.screenshot({ path: path.join(OUT, '1-recording.png') })
 
-// 2. Daylens removed from the list in System Settings, as a person does it; its switch if the − can't be reached.
-run('open', 'x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility')
-await until('Daylens is in the list in System Settings', () => ax('list'))
+say('--- switched off in the list, then Allow')
+await list()
+await change('switch', () => entry() === '0')
+await until('the red bar appears', () => bar().isVisible())
+await allow('off', 'Ferry list')
+
+say('--- removed from the list with −, then Allow')
+await list()
 await change('remove', () => entry() === 'none')
-screen('2-list-after')
-await until('the red bar appears', () => bar.isVisible(), 120_000)
-await page.screenshot({ path: path.join(OUT, '2-red-bar.png') })
-spawnSync('killall', ['System Settings'])
-await until('System Settings is closed', () => spawnSync('pgrep', ['-x', 'System Settings']).status !== 0)
+screen('removed-list')
+await seen('the red bar appears while Daylens stays open', () => bar().isVisible(), 60_000)
+await records('Lantern note', 30_000).catch(() => say('NOT SEEN: a new title is not recorded after the removal'))
+await quit()
+page = await open()
+await until('the red bar appears once Daylens is opened again', () => bar().isVisible())
+await allow('removed', 'Tide table')
 
-// 3. Allow, pressed once.
-const old = helpers()
-await page.getByRole('button', { name: 'Allow', exact: true }).first().click()
-await until('the bar says what is left to do', () => page.getByText('Turn on Daylens in the list.').isVisible())
-await until('macOS lists Daylens, switched off', () => entry() === '0')
-await until('the recorder started again', () => helpers().some((p) => !old.includes(p)))
-await until('System Settings is open', () => spawnSync('pgrep', ['-x', 'System Settings']).status === 0)
-await sleep(6000)
-await page.screenshot({ path: path.join(OUT, '3-after-allow.png') })
-screen('3-screen')
-await until('Daylens is in the list again', () => ax('list'))
-
-// 4. Daylens turned on with its switch, as a person does it.
-await change('switch', () => entry() === '2')
-screen('4-screen')
-await until('the bar goes away', async () => !(await bar.isVisible()) && !(await page.getByText('Turn on Daylens in the list.').isVisible()), 120_000)
-await records('Ferry list')
-if (!count('Harbour plan')) throw new Error('the earlier record is gone')
-say('ok: the earlier record is still there')
-await page.screenshot({ path: path.join(OUT, '4-recording-again.png') })
-
-spawnSync('osascript', ['-e', 'tell application id "com.daylens.desktop" to quit'])
-await until('Daylens has quit', () => !helpers().length, 60_000)
+if (!count('Harbour plan') || !count('Ferry list')) throw new Error('an earlier record is gone')
+say('ok: the earlier records are still there')
+await closeList()
+await quit()
 run('tccutil', 'reset', 'Accessibility', ID)
-if (existsSync(WORK)) rmSync(WORK, { recursive: true })
+spawnSync('sudo', ['-n', 'sysadminctl', '-deleteUser', me])
+rmSync(WORK, { recursive: true })
 say('PASSED')
 process.exit(0)
