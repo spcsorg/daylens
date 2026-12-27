@@ -28,3 +28,20 @@ it("reports browser and server failures without copying exceptions or request co
   expect(send.mock.calls[1]![1].body).toContain("NextRender");
   expect(JSON.stringify(send.mock.calls)).not.toMatch(/sample|private|123456|authorization|Bearer|stacktrace/);
 });
+
+it("lets a page refuse Back before the router hears of it", async () => {
+  const browser = new EventTarget();
+  vi.stubGlobal("window", browser);
+  await import("@/instrumentation-client");
+  const router = vi.fn();
+  browser.addEventListener("popstate", router);
+  browser.dispatchEvent(new Event("popstate"));
+  expect(router).toHaveBeenCalledTimes(1);
+  const refuse = (event: Event) => event.preventDefault();
+  browser.addEventListener("daylens:moved", refuse);
+  browser.dispatchEvent(new Event("popstate"));
+  expect(router).toHaveBeenCalledTimes(1);
+  browser.removeEventListener("daylens:moved", refuse);
+  browser.dispatchEvent(new Event("popstate"));
+  expect(router).toHaveBeenCalledTimes(2);
+});

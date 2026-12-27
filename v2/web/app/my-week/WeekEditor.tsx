@@ -38,25 +38,25 @@ export function WeekEditor({ week, current, summary }: { week: MyWeek; current: 
       event.preventDefault();
       event.stopPropagation();
     };
-    // Back and Forward report a move already made. To stay, hide it from the router and undo it.
+    // Back and Forward report a move already made. To stay, refuse it before the router acts (instrumentation-client.ts) and undo it.
     let here = historyIndex();
     let returning = false;
-    const moved = (event: PopStateEvent) => {
+    const moved = (event: Event) => {
       const now = historyIndex();
       if (!returning && discard()) {
         here = now;
         return;
       }
-      event.stopImmediatePropagation();
+      event.preventDefault();
       returning = !returning;
       if (returning) window.history.go(here === undefined || now === undefined ? 1 : here - now);
     };
     window.addEventListener("beforeunload", warn);
-    window.addEventListener("popstate", moved, true);
+    window.addEventListener("daylens:moved", moved);
     document.addEventListener("click", leave, true);
     return () => {
       window.removeEventListener("beforeunload", warn);
-      window.removeEventListener("popstate", moved, true);
+      window.removeEventListener("daylens:moved", moved);
       document.removeEventListener("click", leave, true);
     };
   }, [draft, busy, week]);
