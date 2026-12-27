@@ -2,7 +2,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { appDb, asAdmin, type Db, type Tx } from "../db/client";
 import * as s from "../db/schema";
 import { loadOrg } from "../db/store";
-import type { Client, Member, SetupStep, Tables } from "../domain/model";
+import { SETUP_STEPS, type Client, type Member, type SetupStep, type Tables } from "../domain/model";
 import { dashboardAccess, type Access, type Session } from "./access";
 import { asWriter, audit, createProject, ValidationError } from "./catalog";
 import { requireOwner, setAccess, updateMember } from "./settings";
@@ -162,4 +162,19 @@ export function finishStep(session: Session, step: SetupStep, db: Db = appDb()) 
     if (access.org.setup?.done.includes(step)) return;
     await tx.update(s.orgs).set({ setup: sql`jsonb_set(${s.orgs.setup}, '{done}', (${s.orgs.setup}->'done') || to_jsonb(${step}::text))` }).where(eq(s.orgs.id, access.org.id));
   }, "create");
+}
+
+/** For the operator, on the server's own connection: marks a firm that needs no setup as set up, so its owner lands on the Firm page. */
+export function markSetUp(db: Db, name: string, { apply = false } = {}) {
+  return db.transaction(async (tx) => {
+    const { rows } = await tx.execute<{ id: string; done: SetupStep[] }>(sql`select id, setup->'done' as done from orgs where name = ${name} ${apply ? sql`for update` : sql``}`);
+    if (rows.length !== 1) throw new ValidationError({ name: rows.length ? `${rows.length} firms are named “${name}”. Rename one first.` : `No firm is named “${name}”.` });
+    const { id, done } = rows[0]!;
+    const left = SETUP_STEPS.filter((x) => !done.includes(x));
+    if (apply && left.length) {
+      await tx.update(s.orgs).set({ setup: sql`jsonb_set(${s.orgs.setup}, '{done}', ${JSON.stringify(SETUP_STEPS)}::jsonb)` }).where(eq(s.orgs.id, id));
+      await tx.insert(s.auditLog).values({ orgId: id, action: "org.set_up", target: `org:${id}`, detail: left.join(", ") });
+    }
+    return left;
+  }, apply ? undefined : { accessMode: "read only" });
 }

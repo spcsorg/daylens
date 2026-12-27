@@ -15,6 +15,7 @@ import { asWriter, audit } from "./catalog";
 
 export const AUDIT_ACTIONS: Record<string, string> = {
   "org.created": "Firm set up",
+  "org.set_up": "Setup marked as finished",
   "org.seeded": "Sample data loaded",
   "org.policy_changed": "Policy changed",
   "org.odoo_changed": "Odoo connection changed",
