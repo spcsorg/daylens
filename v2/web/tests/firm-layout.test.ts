@@ -43,11 +43,14 @@ it.runIf(Boolean(chrome))("keeps the painting beside the form or above it regard
         document.body.textContent = JSON.stringify(results);
       };
     </script>`);
-    const html = execFileSync(chrome, ["--headless", "--disable-gpu", "--dump-dom", "--user-data-dir=" + dir,
-      pathToFileURL(file).href], { encoding: "utf8", timeout: 15000 });
+    const html = execFileSync(chrome, [
+      "--headless", "--disable-gpu", "--disable-background-networking", "--disable-extensions",
+      "--no-first-run", "--no-default-browser-check", "--dump-dom", "--user-data-dir=" + dir,
+      pathToFileURL(file).href,
+    ], { encoding: "utf8", timeout: 60_000 });
     const expected = [[619, false, "16px", "16px"], [510, false, "16px", "16px"], [390, true, "16px", "16px"]];
     expect(html).toContain(JSON.stringify([...expected, ...expected]));
   } finally {
     rmSync(dir, { force: true, recursive: true });
   }
-}, 20000);
+});
