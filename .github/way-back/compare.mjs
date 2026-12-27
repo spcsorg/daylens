@@ -29,7 +29,8 @@ if (mode === "same") {
     }
   }
   console.log(`${Object.keys(left).length} people, ${pages} answers compared, ${answered} of them with something to see, ${wrong} different.`);
-  if (answered < 100) fail("Too little was compared to mean anything");
+  // Everyone's own week, and at least three people with every other page.
+  if (answered < 70) fail("Too little was compared to mean anything");
 } else {
   // After access changed on the new dashboard, the older one may show those three less, never more.
   for (const who of ["Diane Ingabire", "Mercy Atieno", "Kwame Mensah"]) {
@@ -37,7 +38,9 @@ if (mode === "same") {
     console.log(who, seen.role, Object.entries(seen).map(([k, v]) => `${k}: ${v === "refused" ? "refused" : Array.isArray(v) ? v.length : "opens"}`).join(", "));
   }
   const diane = left["Diane Ingabire"];
-  if (diane.people !== "refused" && diane.people.length) fail(`Diane still sees ${diane.people.length} people`);
+  // Everyone sees themselves.
+  const others = diane.people === "refused" ? [] : diane.people.filter((p) => p.name !== "Diane Ingabire");
+  if (others.length) fail(`Diane still sees ${others.length} other people`);
   if (JSON.stringify(diane.timesheets).includes("Grace Mukamana")) fail("Diane still sees a timesheet");
 }
 process.exit(wrong ? 1 : 0);
