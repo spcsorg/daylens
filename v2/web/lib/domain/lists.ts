@@ -133,7 +133,7 @@ export function madeCode(name: string, taken: string[]) {
   }
 }
 
-export type FirmClients = Pick<Setup, "teams" | "clients" | "archived">;
+export type FirmClients = Pick<Setup, "clients" | "archived"> & { teams: Team[] };
 /** Codes nothing new can take. A client that was removed and is on the list again takes its own back. */
 export const codesTaken = ({ clients, archived }: FirmClients, rows: DraftClient[], name = "") =>
   [...clients, ...archived.filter((x) => !same(x.name, name)), ...rows].map((x) => x.code).filter(Boolean);
@@ -199,7 +199,7 @@ export function clientProblems(rows: DraftClient[], firm: FirmClients) {
 }
 
 const EMAIL = /[^\s<>()"',;]+@[^\s<>()"',;]+/;
-type FirmPeople = Pick<Setup, "teams" | "domains" | "emails">;
+type FirmPeople = Pick<Setup, "domains" | "emails"> & { teams: Team[] };
 
 /** Adds the people the lists name to the rows already waiting. It reads columns, "Name, email, team" lines and addresses copied from an email. */
 export function peopleFrom(sheets: Sheet[], firm: FirmPeople, have: SetupPerson[] = []) {
