@@ -60,11 +60,14 @@ test('My timesheet shows what stayed, and adds it as firm work or to a project',
       await d.window.emulateMedia({ colorScheme })
       await attach(d, `my-timesheet-stayed-${colorScheme}`)
     }
-    const web = tuesday.getByText(/of web work goes to your firm tomorrow$/)
-    if (await web.count()) {
-      await tuesday.getByRole('button', { name: 'Send now' }).click()
-      await expect(web).toHaveCount(0)
-    }
+    // The café's own page, open in Chrome this afternoon.
+    const chrome = () => service.evaluate((s) => s.accepted.flatMap((p) => p.blocks).some((b) => b.app === 'Google Chrome' && !b.deleted && b.endMs > Date.UTC(2031, 2, 4, 12)))
+    const web = tuesday.getByText('10m of web work goes to your firm tomorrow')
+    await expect(web).toBeVisible()
+    expect(await chrome()).toBe(false)
+    await tuesday.getByRole('button', { name: 'Send now' }).click()
+    await expect(web).toHaveCount(0)
+    await expect.poll(chrome).toBe(true)
     const before = await tuesday.getByRole('spinbutton').count()
     await tuesday.getByRole('button', { name: 'Firm work' }).click()
     await expect(tuesday.getByRole('spinbutton')).toHaveCount(before + 1)

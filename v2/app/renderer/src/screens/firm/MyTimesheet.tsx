@@ -180,7 +180,7 @@ function Here({ here, beyond, projects, choosing, onAdd }: { here: FirmDay; beyo
           {projects.length > 0 && !choosing && <Button kind="quiet" onClick={() => add('')}>Add</Button>}
         </div>
       )}
-      {here.waits_ms >= QUARTER && (
+      {here.waits_ms >= 60_000 && (
         <div className="firm-here">
           <Icon name="globe" size={14} />
           <span className="grow">{time(here.waits_ms / 1000)} of web work goes to your firm tomorrow</span>
