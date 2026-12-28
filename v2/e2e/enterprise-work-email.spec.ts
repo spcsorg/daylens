@@ -37,7 +37,7 @@ test('nothing is recorded before Start Daylens, and only a verified work member 
     const code = page.locator('input[autocomplete="one-time-code"]')
     const next = page.getByRole('button', { name: 'Continue', exact: true })
     await expect(email).toBeVisible()
-    await expect(page.locator('canvas.wl-sky')).toHaveAttribute('data-renderer', /^(webgl|fallback)$/)
+    await expect(page.getByRole('slider', { name: 'Sun, morning to evening' })).toBeVisible()
     await attach(d, 'work-email')
     await locked()
     await email.fill('unassigned@example.com')
@@ -54,16 +54,11 @@ test('nothing is recorded before Start Daylens, and only a verified work member 
     await email.fill(member.email)
     await next.click()
     await code.fill('424242')
-    await expect(page.getByRole('heading', { name: 'Your calendar fills itself in' })).toBeVisible()
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Welcome, Example')
+    await expect(page.getByRole('heading', { level: 2 })).toHaveText('Example Firm')
     await expect.poll(shell).toMatchObject({ workAccount: { member } })
     expect(existsSync(vault)).toBe(true)
-    for (let step = 1; step <= 3; step++) {
-      await expect(page.getByRole('img', { name: `Step ${step} of 4` })).toBeVisible()
-      await next.click()
-    }
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText('What Example Firm sees')
-    await expect(page.getByText('Example Firm never sees', { exact: true })).toBeVisible()
-    await attach(d, 'what-the-firm-sees')
+    await attach(d, 'welcome')
     await idle()
     expect(await service.evaluate(s => s.reads)).toBe(0)
     await page.getByRole('button', { name: 'Start Daylens', exact: true }).click()
@@ -212,7 +207,10 @@ test('an unsent week with nothing recorded in it isn’t reminded', async () => 
 })
 
 test('Start Daylens holds for someone who closed the app before setup was finished', async () => {
-  const d = await launch({ world: 'bakery' }, returning({ onboarded: false, sawFirm: true }))
+  const d = await launch({ world: 'bakery' }, (w) => {
+    returning({ onboarded: false, sawFirm: true })(w)
+    if (process.platform === 'darwin') w.env.DEMO_ACCESSIBILITY = 'denied'
+  })
   const page = d.window
   try {
     await fakeServices(d)
@@ -230,28 +228,17 @@ test('Start Daylens holds for someone who closed the app before setup was finish
   }
 })
 
-test('someone set up before the page came keeps recording, and reads what the firm sees once', async () => {
+test('someone set up before Start Daylens came opens on Today and keeps recording', async () => {
   const d = await launch({ world: 'bakery' }, returning({}))
   const page = d.window
   try {
     await fakeServices(d)
     await sized(d, { width: 1280, height: 680 })
     await signIn(d)
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText('What Example Firm sees')
+    await expect(page.getByRole('navigation').getByRole('button', { name: 'Today', exact: true })).toBeVisible()
     const shell = () => page.evaluate(() => (window as unknown as { daylens: { shell(): Promise<ShellState> } }).daylens.shell())
-    const recorder = () => d.app.evaluate(({ app }) => app.getAppMetrics().find(p => (p.name ?? p.serviceName) === 'Daylens Capture')?.pid)
-    await expect.poll(shell).toMatchObject({ capture: 'running', helper: { running: true }, onboarded: true, saw_firm: false })
-    const before = await recorder()
-    expect(before).toBeTruthy()
-    await expect(page.getByRole('button', { name: 'Back' })).toHaveCount(0)
+    await expect.poll(shell).toMatchObject({ capture: 'running', helper: { running: true }, onboarded: true })
     await expect(page.getByRole('button', { name: 'Start Daylens' })).toHaveCount(0)
-    await attach(d, 'what-the-firm-sees-returning')
-    await page.getByRole('button', { name: 'Continue', exact: true }).click()
-    await expect(page.getByRole('navigation').getByRole('button', { name: 'Today', exact: true })).toBeVisible()
-    expect(await shell()).toMatchObject({ capture: 'running', saw_firm: true })
-    expect(await recorder()).toBe(before)
-    await page.reload()
-    await expect(page.getByRole('navigation').getByRole('button', { name: 'Today', exact: true })).toBeVisible()
     expect(takeErrors(d)).toEqual([])
   } finally {
     await close(d)
