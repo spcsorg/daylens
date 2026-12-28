@@ -36,6 +36,7 @@ it("titles the timesheet queue Approvals and labels the grid by client and proje
   expect(html).toContain("Up next");
   expect(html).toContain("Client and project");
   expect(html).toContain("Recorded by Daylens");
+  expect(html).toContain("2.00 h billable on the timesheet");
   expect(html).toContain("Approve week");
   expect(html).toContain("Week of 21 December<");
   expect(html).not.toMatch(/\b(due|late)\b/i);
@@ -114,10 +115,27 @@ it("labels the report stats against last week and calls time without a client No
   expect(html).toContain("No client");
   expect(html).not.toContain("Unattributed");
   expect(html).toContain("Same point last week 2.00 h");
+  expect(html).toContain("Billable share of recorded time</h2><strong>50<small>%");
   expect(html).toContain("Last week 1<");
   expect(html).toContain("Who set the client");
   expect(html).toContain("This week");
   expect(html).toContain(">Export<");
+});
+
+it("keeps an approved week visible without claiming a billable percentage when nothing was recorded", () => {
+  const empty = { seconds: 0, billableSeconds: 0, approved: 0, unattributedSeconds: 0 };
+  const html = render(ReportsScreen, {
+    now: week.from,
+    data: {
+      weekStart: week.from, previousWeekStart: "2026-12-14", previousThrough: "2026-12-14",
+      current: { ...empty, approved: 1 }, previous: empty, teams: [], clientOptions: [], clients: [],
+      people: [{ id: "m1", name: "Alex Hill", seconds: 0, previousSeconds: 0, billableSeconds: 0, approved: true }],
+      attribution: { autoSeconds: 0, correctedSeconds: 0, unattributedSeconds: 0, inferredSeconds: 0, people: [] },
+    },
+  });
+  expect(html).toContain("Billable share of recorded time</h2><strong>–</strong>");
+  expect(html).toContain("Weeks approved</h2><strong>1<small>of 1");
+  expect(html).toContain("<td>0.00 h</td><td>–</td>");
 });
 
 it("groups the policy and saves it with one word", () => {

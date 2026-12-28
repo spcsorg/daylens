@@ -13,7 +13,7 @@ import { Bar, lastWeek, Metric, ReportFilters, reportQuery, reportSub, type Repo
 import "./reports.css";
 
 const billable = (p: { seconds: number; billableSeconds: number }) => p.seconds ? Math.round(100 * p.billableSeconds / p.seconds) : null;
-const share = (n: number | null) => n === null ? "No hours" : n + "%";
+const share = (n: number | null) => n === null ? "–" : n + "%";
 
 const worked = (p: AttributionShares) => p.autoSeconds + p.correctedSeconds + p.unattributedSeconds;
 const SHARES = [
@@ -147,7 +147,7 @@ export function ReportsScreen({ data, now, team, client, canExport }: ReportProp
         {(client || team) && <Link className="clear-report" href={`/reports?date=${weekStart}`}>Clear filters <Icon name="x" /></Link>}
         <div className="report-metrics">
           <Metric label="Hours recorded" value={hoursText(current.seconds)} unit="h" previous={hrs(previous.seconds)} last={last} />
-          <Metric label="Billable" value={pct === null ? "No hours" : String(pct)} unit={pct === null ? undefined : "%"} previous={share(lastPct)} last={last} points={pct === null || lastPct === null ? null : pct - lastPct} />
+          <Metric label="Billable share of recorded time" value={pct === null ? "–" : String(pct)} unit={pct === null ? undefined : "%"} previous={share(lastPct)} last={last} points={pct === null || lastPct === null ? null : pct - lastPct} />
           <Metric label="Weeks approved" value={String(current.approved)} unit={`of ${people.length}`} previous={String(previous.approved)} last="Last week" />
           {current.unattributedSeconds + previous.unattributedSeconds > 0 && <Metric label="No client" value={hoursText(current.unattributedSeconds)} unit="h" previous={hrs(previous.unattributedSeconds)} last={last} />}
         </div>
