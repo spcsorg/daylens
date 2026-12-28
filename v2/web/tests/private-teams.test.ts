@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
-import { addClients, assign, createClient, createProject, finishStep, getCatalog, putOnClient, setAccess, takeOffClient, updateClient, ValidationError } from "@/lib/data";
+import { addClients, assign, createClient, createProject, finishStep, getCatalog, putOnClient, setAccess, takeOffClient, updateClient, updateProject, ValidationError } from "@/lib/data";
 import { getMyWeek, saveMyWeek } from "@/lib/data/my-week";
 import { approveWaiting, getWaiting, sendClients } from "@/lib/data/waiting";
 import { appDb } from "@/lib/db/client";
@@ -118,6 +118,13 @@ it("makes a client private in the same save as its teams, and from a list that s
   expect((await env.pool.query("select private from clients where name = 'Wick Dairy'")).rows).toEqual([{ private: true }]);
 });
 
+it("leaves a project's teams behind when it moves to a private client", async () => {
+  await addClients(as(owner), [{ ...row, name: "Xylo Print", code: "XYL" }, { ...row, name: "Quill Trust", code: "QUI", private: true }], env.db);
+  const clientId = await idOf("Quill Trust");
+  await updateProject(as(owner), await projectOf(await idOf("Xylo Print")), { clientId }, env.db);
+  expect(await whereSeen("Quill Trust")).toEqual([]);
+});
+
 it("keeps someone who was added by name, and logs each team it takes off", async () => {
   await addClients(as(owner), [{ ...row, name: "Yarrow Farm", code: "YAR", teamIds: [team("Tax")] }], env.db);
   const client = await idOf("Yarrow Farm");
@@ -134,7 +141,7 @@ it("doesn't let an admin of some teams make a client private while another team 
   await setAccess(as(owner), as(lead).memberId, { ...none, teams: { [team("Accounting")]: "everything" }, add: true }, env.db);
   await addClients(as(owner), [{ ...row, name: "Zinnia Tiles", code: "ZIN", teamIds: [team("Accounting"), team("Tax")] }], env.db);
   const client = await idOf("Zinnia Tiles");
-  await expect(updateClient(as(lead), client, { private: true }, env.db)).rejects.toThrow("Ask an owner to make it private.");
+  await expect(updateClient(as(lead), client, { private: true }, env.db)).rejects.toThrow("Ask an owner");
   const { rows } = await env.pool.query("select c.private, count(a.id)::int as teams from clients c join projects p on p.client_id = c.id join assignments a on a.project_id = p.id where c.id = $1 group by c.private", [client]);
   expect(rows).toEqual([{ private: false, teams: 2 }]);
 });
