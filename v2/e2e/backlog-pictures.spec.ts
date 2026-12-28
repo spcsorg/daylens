@@ -68,7 +68,7 @@ test('two projects share a folder name', async () => {
   try {
     await sized(d, size)
     const w = d.window
-    await w.locator('.session', { hasText: 'Pricing tiers draft' }).click()
+    await w.locator('.session', { hasText: 'Pricing tiers draft' }).first().click()
     const card = w.getByRole('dialog')
     await card.getByRole('button', { name: 'More for Pilot' }).click()
     await expect(w.getByRole('button', { name: 'Separate red/pilot' })).toBeVisible()
