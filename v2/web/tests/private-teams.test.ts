@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
-import { addClients, assign, createClient, createProject, finishStep, getCatalog, putOnClient, setAccess, takeOffClient, updateClient, updateProject, ValidationError } from "@/lib/data";
+import { addClients, assign, createClient, createProject, finishStep, getCatalog, putOnClient, setAccess, setClientArchived, takeOffClient, updateClient, updateProject, ValidationError } from "@/lib/data";
 import { getMyWeek, saveMyWeek } from "@/lib/data/my-week";
 import { approveWaiting, getWaiting, sendClients } from "@/lib/data/waiting";
 import { appDb } from "@/lib/db/client";
@@ -48,7 +48,7 @@ async function whereSeen(name: string) {
   };
   return Object.entries(given).flatMap(([where, data]) => (JSON.stringify(data).includes(client) ? [where] : []));
 }
-const EVERYWHERE = ["computer", "My week", "the app's My week", "a director"];
+const EVERYWHERE = ["computer", "My week", "the app's My week", "the app and Chat", "a director"];
 const makePrivate = (client: string) => updateClient(as(owner), client, { private: true }, env.db);
 
 async function fromClaude(clients: object[]) {
@@ -98,6 +98,22 @@ it.each(WAYS)("takes teams off a client added through %s once it's private, and 
   expect(await whereSeen(name)).toEqual([]);
   await putOnClient(as(owner), client, { memberId: adviser.memberId }, env.db);
   expect(await whereSeen(name)).toEqual(EVERYWHERE);
+});
+
+it("keeps a client private when a stale checked list restores it and adds a project", async () => {
+  const entry = { ...row, name: "Willow Grove", code: "WLG", teamIds: [team("Advisory")] };
+  await addClients(as(owner), [entry], env.db);
+  const client = await idOf(entry.name);
+  expect(await whereSeen(entry.name)).toEqual(EVERYWHERE);
+  const draft = { ...entry, projects: ["New lease"] };
+  await makePrivate(client);
+  await setClientArchived(as(owner), client, true, env.db);
+  await addClients(as(owner), [draft], env.db);
+  const restored = await env.pool.query("select c.private from clients c join projects p on p.client_id = c.id where c.id = $1 and c.archived_at is null and p.name = $2", [client, draft.projects[0]]);
+  expect(restored.rows).toEqual([{ private: true }]);
+  expect(await whereSeen(entry.name)).toEqual([]);
+  await finishStep(as(owner), "clients", env.db);
+  expect(await whereSeen(entry.name)).toEqual([]);
 });
 
 it("puts nobody on a client that was private before its teams", async () => {
