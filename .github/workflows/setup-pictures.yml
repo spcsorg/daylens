@@ -42,7 +42,12 @@ jobs:
           wait
           tail -2 "$RUNNER_TEMP/browser.log"
       - run: npm run db:migrate && npm run db:seed
+      - run: npm run typecheck && npm run lint && npm test -- tests/setup-claude.test.ts tests/claude.test.ts tests/private-teams.test.ts
+        id: tests
+        continue-on-error: true
       - name: Take the pictures
+        env:
+          DAYLENS_WEB_URL: https://work.example
         run: |
           # The real build, with the invented firm's sign-in let through on this machine only.
           sed -i '' 's/ && process.env.NODE_ENV !== "production"//' lib/web-config.ts
@@ -50,7 +55,9 @@ jobs:
           npm run build > "$RUNNER_TEMP/build.log" 2>&1 || { tail -40 "$RUNNER_TEMP/build.log"; exit 1; }
           npx next start -p 3100 > "$RUNNER_TEMP/dev.log" 2>&1 &
           for i in $(seq 60); do curl -sf http://localhost:3100/sign-in > /dev/null && break; sleep 2; done
-          node pictures.mjs || { tail -60 "$RUNNER_TEMP/dev.log"; exit 1; }
+          node claude-pictures.mjs || { tail -60 "$RUNNER_TEMP/dev.log"; exit 1; }
+      - if: steps.tests.outcome == 'failure'
+        run: exit 1
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
