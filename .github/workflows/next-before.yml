@@ -1,0 +1,53 @@
+name: Next Enterprise and pictures
+on:
+  push:
+    branches: [next-before]
+permissions:
+  contents: read
+jobs:
+  personal:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15]
+        version: [before]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+        working-directory: ${{ matrix.version == 'before' && 'before/v2' || 'v2' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: v2/package-lock.json
+      - if: matrix.version == 'before'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          ref: 72ffcaad7dc45232d4c6db0591a2de57e5f7fbcb
+          path: before
+      - if: matrix.version == 'before'
+        run: cp ../../v2/e2e/backlog-pictures.spec.ts e2e/
+      - run: npm ci
+      - run: npm run build:sqlite
+      - run: npm run app:build
+      - if: always()
+        env:
+          BEFORE: ${{ matrix.version == 'before' && '1' || '0' }}
+        run: npm run e2e -- backlog-pictures --output build/e2e/personal
+      - if: matrix.version == 'before'
+        env:
+          VITE_DAYLENS_ENTERPRISE: '1'
+        run: npm run app:build && npm run e2e -- enterprise-firm --output build/e2e/firm
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: ${{ matrix.version }}-personal
+          path: "**/build/e2e/**/*.png"
+          retention-days: 7
