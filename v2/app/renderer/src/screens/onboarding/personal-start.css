@@ -86,7 +86,7 @@
   box-shadow: 0 0 0 1px var(--paper-line), 0 2px 5px #0b392508;
 }
 
-.welcome.painted.personal-start .chat-choice {
+.personal-start .chat-choice {
   box-shadow: none;
   background: transparent;
 }
