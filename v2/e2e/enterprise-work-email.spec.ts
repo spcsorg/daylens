@@ -143,6 +143,23 @@ test('Account shows the failed upload, then retries the same attributed work aut
   }
 })
 
+test('a refused upload resumes after the same member is verified again', async () => {
+  const d = await launch({ world: 'bakery' }, returning({ sawFirm: true }))
+  try {
+    const sync = await fakeServices(d)
+    await sync.evaluate((service) => { service.expireUpload = true })
+    await signIn(d)
+    await expect.poll(() => sync.evaluate((s) => s.accepted.length), { timeout: 20_000 }).toBeGreaterThan(0)
+    const { failed, accepted } = await sync.jsonValue()
+    expect(failed).toHaveLength(1)
+    expect(failed[0]!.blocks.length).toBeGreaterThan(0)
+    expect(accepted.flatMap((batch) => batch.blocks)).toContainEqual(failed[0]!.blocks[0])
+    await expect(await openAccount(d)).toContainText('Last synced on')
+  } finally {
+    await close(d)
+  }
+})
+
 test('someone who signed in with a code and is removed before Daylens closes is signed out', async () => {
   const d = await launch({ world: 'bakery' }, returning({ sawFirm: true }))
   try {

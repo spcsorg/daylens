@@ -1,6 +1,7 @@
 // Clerk Frontend API 2026-08-20. The native client token stays in main. Only Daylens receives a session JWT.
 import type { KeyStore } from '../../retrieval/apiKey.ts'
 import type { SyncConfig, SyncPayload, TimesheetUnsent } from '../shared/desktopSync.ts'
+import type { MyWeek } from '../shared/firm.ts'
 import type { WorkUpdate } from './updates.ts'
 import { workRelease } from '../shared/workRelease.ts'
 import { workServer, type WorkMember } from '../shared/onboarding.ts'
@@ -71,9 +72,12 @@ export function createWorkEmail({ publishableKey, server, vault, fetch: request 
       })
       const next = response.headers.get('Authorization')?.replace(/^Bearer /i, '')
       if (next) rotate?.(next)
-      if (response.status >= 500 || response.status === 429) throw new WorkEmailError('network')
+      if (response.status >= 500 || response.status === 408 || response.status === 429) throw new WorkEmailError('network')
       if (firm && response.status === 404) throw new WorkEmailError('missing')
-      const data = await response.json() as T & { error?: string; message?: string; errors?: { code?: string }[] }
+      const data = await response.json().catch((err) => {
+        if (response.ok) throw new WorkEmailError('network')
+        throw err
+      }) as T & { error?: string; message?: string; errors?: { code?: string }[] }
       if (!response.ok) {
         if (url === syncURL && body && response.status === 400 && data?.error === 'invalid_attribution') return data
         // A saved session that Clerk still honours but the server no longer matches to an active member was removed by the firm.
@@ -253,7 +257,15 @@ export function createWorkEmail({ publishableKey, server, vault, fetch: request 
       }
       const page = async (path: string, body?: object): Promise<unknown> => {
         const jwt = await signed()
-        return call(firmURL + path, jwt, { firm: true, headers: body ? { ...headers, 'Content-Type': 'application/json' } : headers, body: body && JSON.stringify(body) })
+        const used = token
+        try {
+          const answer = await call<{ data?: MyWeek }>(firmURL + path, jwt, { firm: true, headers: body ? { ...headers, 'Content-Type': 'application/json' } : headers, body: body && JSON.stringify(body) })
+          if ((path === '/my-week' || path.startsWith('/my-week?')) && !Array.isArray(answer.data?.lines)) throw new WorkEmailError('network')
+          return answer
+        } catch (err) {
+          if (err instanceof WorkEmailError && err.code === 'denied' && token === used) token = undefined
+          throw err
+        }
       }
       /** One call to the AI, whose answer is passed on as it streams. Only a refusal of the account itself throws 'denied'. */
       const chat = async (body: string, signal: AbortSignal): Promise<Response> => {

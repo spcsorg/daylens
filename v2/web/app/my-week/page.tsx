@@ -27,7 +27,7 @@ export default async function MyWeekPage({ searchParams }: { searchParams: Promi
   const now = await today(week.timeZone);
   const weekStart = week.weekStart;
   const editor = (
-    <WeekEditor key={session.memberId + week.weekStart} week={week} current={mondayOf(now)} summary={
+    <WeekEditor key={session.memberId + week.weekStart} memberId={session.memberId} week={week} current={mondayOf(now)} summary={
       <Summary load={async () => summaryRequest(await getMySummary(session, weekStart))} />
     } />
   );

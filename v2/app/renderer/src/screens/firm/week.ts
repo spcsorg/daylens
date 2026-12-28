@@ -1,6 +1,6 @@
 // Changes to the person's own weeks, kept while Daylens is open: another page never loses them, and a save goes on.
-import { useSyncExternalStore } from 'react'
-import type { MyWeek, WeekLine } from '../../../../shared/firm.ts'
+import { useEffect, useSyncExternalStore } from 'react'
+import { matchesWeek, type MyWeek, type WeekLine } from '../../../../shared/firm.ts'
 import { change } from '../../lib/firm.ts'
 
 interface Draft {
@@ -23,9 +23,15 @@ const watch = (fn: () => void) => (watching.add(fn), () => void watching.delete(
 /** A week's unsaved changes, and whether they are on their way. */
 export const stateOf = (weekStart: string): { draft?: Draft; busy: 'save' | 'send' | null } => ({ draft: drafts.get(weekStart), busy: saving.get(weekStart) ?? null })
 
-export function useDraft(weekStart: string) {
+export function useDraft(week: MyWeek) {
   useSyncExternalStore(watch, () => seen)
-  return stateOf(weekStart)
+  const { draft, busy } = stateOf(week.weekStart)
+  // The first confirmation may have been lost too. Only clear edits the firm now has.
+  const confirmed = draft && !busy && matchesWeek({ weekStart: week.weekStart, ...draft }, week)
+  useEffect(() => {
+    if (confirmed && draft === drafts.get(week.weekStart)) edit(week, null)
+  }, [confirmed, draft, week])
+  return { draft: confirmed ? undefined : draft, busy }
 }
 
 /** `lines` null discards the changes. A week being saved can't be changed until the server has answered. */
@@ -39,7 +45,7 @@ export function edit(week: Pick<MyWeek, 'weekStart' | 'version'>, lines: WeekLin
 /** Says what went wrong, or null once the saved week is the one shown. */
 export async function save(week: Pick<MyWeek, 'weekStart' | 'version' | 'lines'>, submit: boolean): Promise<string | null> {
   const { weekStart } = week
-  if (saving.has(weekStart)) return null
+  if (saving.has(weekStart)) return 'Wait for the firm to confirm your changes.'
   const { version, lines } = drafts.get(weekStart) ?? week
   saving.set(weekStart, submit ? 'send' : 'save')
   say()

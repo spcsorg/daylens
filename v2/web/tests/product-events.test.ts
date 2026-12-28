@@ -21,11 +21,13 @@ it("schedules an anonymous event only after a submitted week commits", async () 
   const { saveWeek } = await import("@/app/my-week/actions");
   const { AccessError } = await import("@/lib/data/access");
   const input = { weekStart: "2031-01-06", version: 0, submit: true, lines: [] };
+  expect(await saveWeek(input, "another-member")).toMatch(/sign-in changed/);
+  expect(mocks.write).not.toHaveBeenCalled();
   mocks.write.mockRejectedValueOnce(new AccessError("denied"));
-  expect(await saveWeek(input)).toBe("denied");
-  expect(await saveWeek({ ...input, submit: false })).toBeNull();
+  expect(await saveWeek(input, "sample-member")).toBe("denied");
+  expect(await saveWeek({ ...input, submit: false }, "sample-member")).toBeNull();
   expect(mocks.after).not.toHaveBeenCalled();
-  expect(await saveWeek(input)).toBeNull();
+  expect(await saveWeek(input, "sample-member")).toBeNull();
   expect(mocks.after).toHaveBeenCalledOnce();
   expect(send).not.toHaveBeenCalled();
   await mocks.after.mock.calls[0]![0]();
@@ -36,7 +38,7 @@ it("schedules an anonymous event only after a submitted week commits", async () 
   expect(body).not.toContain(input.weekStart);
 
   mocks.after.mockImplementation(() => { throw new Error("unavailable"); });
-  expect(await saveWeek(input)).toBeNull();
+  expect(await saveWeek(input, "sample-member")).toBeNull();
 });
 
 it("uses the dashboard's public settings when the browser bundle was built without keys", async () => {

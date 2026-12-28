@@ -42,6 +42,13 @@ export interface MyWeek {
   lines: WeekLine[]
 }
 
+export function matchesWeek(input: Pick<MyWeek, 'weekStart' | 'version' | 'lines'> & { submit?: boolean }, week: MyWeek): boolean {
+  const sent = week.status === 'submitted' || week.status === 'approved'
+  return week.weekStart === input.weekStart && week.version > input.version && (input.submit === undefined || sent === input.submit) &&
+    week.lines.length === input.lines.length && week.lines.every((saved) => input.lines.some((line) =>
+      line.date === saved.date && line.projectId === saved.projectId && line.hours === saved.hours && line.description.trim() === saved.description))
+}
+
 export interface QueueRow {
   memberId: string
   name: string

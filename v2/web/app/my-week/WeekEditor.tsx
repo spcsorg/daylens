@@ -1,27 +1,32 @@
 "use client";
 
 import { useEffect, useRef, useState, useTransition, type ReactNode } from "react";
-import type { MyWeek, WeekLine } from "@/lib/data/my-week";
+import type { MyWeek, WeekInput, WeekLine } from "@/lib/data/my-week";
 import { addDays, isoWeekday } from "@/lib/domain/time";
 import { dayRange, hrs, longDate } from "@/lib/format";
 import { Icon } from "../ui/Icon";
 import { Header, Steps } from "../ui/parts";
-import { saveWeek } from "./actions";
+import { saveOrCheck } from "./save";
 import { holdPlace } from "./hold";
 
 const states = { draft: "Draft", submitted: "Waiting for approval", rejected: "Sent back", approved: "Approved" };
 const discard = (busy: boolean) => !busy && window.confirm("Discard your unsaved changes?");
 const hours = (lines: WeekLine[]) => hrs(lines.reduce((sum, line) => sum + line.hours * 3600, 0));
 
-export function WeekEditor({ week, current, summary }: { week: MyWeek; current: string; summary: ReactNode }) {
-  const [draft, setDraft] = useState<WeekLine[] | null>(null);
+export function WeekEditor({ memberId, week: initial, current, summary }: { memberId: string; week: MyWeek; current: string; summary: ReactNode }) {
+  const [draft, setDraft] = useState<Pick<WeekInput, "version" | "lines"> | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [everyDay, setEveryDay] = useState(false);
   const [busy, start] = useTransition();
+  const [pending, setPending] = useState<WeekInput | null>(null);
+  const [checked, setChecked] = useState<MyWeek | null>(null);
+  const week = checked && checked.version > initial.version ? checked : initial;
   const { weekStart, status, projects } = week;
-  const lines = draft ?? week.lines;
+  const lines = draft?.lines ?? week.lines;
   const editable = status === "draft" || status === "rejected";
+  const conflict = !!draft && draft.version !== week.version;
+  const blocked = busy || !!pending || conflict;
   const end = addDays(weekStart, 6);
   const recorded = week.tracked.reduce((sum, day) => sum + day.seconds, 0);
   const unused = !projects.some((project) => project.dates.length);
@@ -58,17 +63,30 @@ export function WeekEditor({ week, current, summary }: { week: MyWeek; current: 
     setError(null);
     setSaved(false);
     // Taking back the only entry of an unsaved week leaves nothing to save.
-    setDraft(next.length || week.lines.length ? next : null);
+    setDraft(next.length || week.lines.length ? { version: week.version, lines: next } : null);
   }
 
   function save(submit: boolean) {
+    const input = pending ?? { weekStart, version: week.version, lines, submit };
     setError(null);
+    setSaved(false);
     start(async () => {
-      const failure = await saveWeek({ weekStart, version: week.version, lines, submit })
-        .catch(() => "We couldn’t reach Daylens. Check your connection and try again.");
-      if (failure) return setError(failure);
+      const result = await saveOrCheck(memberId, input, !!pending);
+      if (result.unknown) {
+        setPending(input);
+        return setError("Couldn’t confirm this week’s status. Check again when you’re online.");
+      }
+      setPending(null);
+      if (result.error) return setError(result.error);
+      if (result.week) setChecked(result.week);
+      if (!result.confirmed) {
+        if (result.week && result.week.version !== input.version) {
+          return setDraft(input);
+        }
+        return setError("The firm hasn’t confirmed your changes. Check your entries before trying again.");
+      }
       setDraft(null);
-      setSaved(!submit);
+      setSaved(!input.submit);
     });
   }
 
@@ -78,19 +96,23 @@ export function WeekEditor({ week, current, summary }: { week: MyWeek; current: 
   return (
     <>
       <Header title="My week" sub={dayRange(weekStart, end) + (lines.length || recorded ? ` · ${hours(lines)} entered, ${hrs(recorded)} recorded` : "")}>
-        <span className={`week-state ${status}`}>{states[status]}</span>
+        <span role="status" className={`week-state ${busy || pending ? "" : status}`}>
+          {busy ? (pending ? "Checking…" : "Saving…") : pending ? "Status unknown" : states[status]}
+        </span>
         <Steps earlier={link(-7)} later={weekStart < current ? link(7) : null} />
       </Header>
       <div className="scroll">
         {blank && summary}
         <form onSubmit={(event) => {
           event.preventDefault();
-          if (editable && !busy) save((event.nativeEvent as SubmitEvent).submitter?.getAttribute("name") === "submitWeek");
+          if (editable && !blocked) save((event.nativeEvent as SubmitEvent).submitter?.getAttribute("name") === "submitWeek");
         }}>
           {week.reviewNote && <p className="week-note"><b>{status === "rejected" ? "Sent back for changes" : "Reopened for review"}</b>{week.reviewNote}</p>}
           {editable && unused && <p className="week-sub">No projects are assigned to you this week.</p>}
+          {conflict && <p role="alert" className="notice problem">The firm has a different version. These are your unsaved entries. Reload to see the firm’s version.</p>}
           {error && <p role="alert" className="notice problem">{error}</p>}
-          <fieldset disabled={busy}>
+          {pending && !busy && <button type="button" className="btn secondary small" onClick={() => save(pending.submit)}>Check status</button>}
+          <fieldset disabled={blocked}>
             {!(blank && unused) && days.map(({ date, seconds, unassignedSeconds, projects: recordedFor }) => {
               const day = longDate(date);
               const rows = lines.filter((line) => line.date === date);
@@ -162,9 +184,9 @@ export function WeekEditor({ week, current, summary }: { week: MyWeek; current: 
             )}
           </fieldset>
           {editable && (lines.length > 0 || draft || saved) && <div className="week-actions">
-            <span className="grow" role="status">{busy ? "Saving…" : draft ? "Unsaved changes" : saved ? "Draft saved" : ""}</span>
-            <button type="submit" className="btn secondary small" disabled={busy}>Save draft</button>
-            {lines.length > 0 && <button type="submit" name="submitWeek" className="btn primary small" disabled={busy}>
+            <span className="grow" role="status">{pending || busy ? "" : draft ? "Unsaved changes" : saved ? "Draft saved" : ""}</span>
+            <button type="submit" className="btn secondary small" disabled={blocked}>Save draft</button>
+            {lines.length > 0 && <button type="submit" name="submitWeek" className="btn primary small" disabled={blocked}>
               {status === "rejected" ? "Resubmit week" : "Submit week"}
             </button>}
           </div>}

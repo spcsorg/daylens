@@ -1,7 +1,7 @@
 // What the firm's server last said, kept in memory only. A page shows it at once and asks again behind it.
 import { useCallback, useEffect, useSyncExternalStore } from 'react'
 import type { Cli } from '../../../shared/chat.ts'
-import { pickedAi, type Firm, type FirmAnswers, type FirmChange, type FirmPage, type FirmRead, type MyWeek } from '../../../shared/firm.ts'
+import { matchesWeek, pickedAi, type Firm, type FirmAnswers, type FirmChange, type FirmPage, type FirmRead, type MyWeek } from '../../../shared/firm.ts'
 import { act, keep } from './api.ts'
 
 type Query = Record<string, string>
@@ -101,8 +101,12 @@ function useAnswer(page: FirmRead | '' | null, query?: Query) {
   const key = page === null ? null : keyOf(page, query)
   const answer = useSyncExternalStore(watch, () => (key === null ? undefined : answers.get(key)))
   const refetch = useCallback(() => {
-    if (key !== null) void load(...split(key))
-  }, [key])
+    if (key === null) return
+    const last = answers.get(key)
+    const week = page === 'my-week' && last?.error === 'network' && (last.data as MyWeek | null)
+    if (week) void checkWeek(week.weekStart)
+    else void load(...split(key))
+  }, [key, page])
   useEffect(refetch, [refetch])
   useEffect(() => {
     const back = () => {
@@ -169,10 +173,31 @@ function remembered(key: string): Places {
   return places
 }
 
+// The connection can drop after the firm accepts the week. Check that Monday, even if this week has changed.
+async function checkWeek(weekStart: string): Promise<MyWeek | null> {
+  const query = { date: weekStart }
+  await load('my-week', query)
+  const answer = answers.get(keyOf('my-week', query))
+  const week = known('my-week', query)
+  for (const [key, old] of answers) {
+    if (split(key)[0] !== 'my-week' || (old.data as MyWeek | null)?.weekStart !== weekStart) continue
+    if (answer && !answer.error && week?.weekStart === weekStart) answers.set(key, answer)
+    else answers.set(key, { ...old, error: 'network' })
+  }
+  say()
+  return !answer?.error && week?.weekStart === weekStart ? week : null
+}
+
 /** Makes one change and waits until what it touched is up to date. Says what went wrong, in the server's words when it has them. */
 export async function change(what: FirmChange): Promise<string | null> {
   const r = await act({ a: 'firm_change', ...what }).catch(() => ({ ok: false as const, error: 'network', message: undefined }))
   changes++
+  if (!r.ok && r.error === 'network' && what.change === 'my-week') {
+    const week = await checkWeek(what.body.weekStart)
+    if (!week) return 'Couldn’t confirm this week’s status. Check again when you’re online.'
+    if (matchesWeek(what.body, week)) return null
+    return week.version === what.body.version ? 'Your firm hasn’t confirmed your changes. Check them before trying again.' : 'Your firm has a different version of this week.'
+  }
   const page: FirmPage = what.change === 'my-week' ? 'my-week' : 'approvals'
   // A saved week comes back whole, so it is shown without asking for it again.
   const saved = r.ok && what.change === 'my-week' ? (r.result as { data: MyWeek }).data : null
@@ -191,5 +216,6 @@ export async function change(what: FirmChange): Promise<string | null> {
   }
   if (r.ok) return null
   if (r.error === 'closed' || r.error === 'denied') void load(FIRM)
+  if (r.error === 'denied' && what.change === 'my-week') return what.body.submit ? 'Week not sent. Check your sign-in and try again.' : 'Week not saved. Check your sign-in and try again.'
   return r.message ?? 'Daylens couldn’t reach your firm. Check your connection and try again.'
 }
