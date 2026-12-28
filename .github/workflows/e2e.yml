@@ -10,7 +10,7 @@ on:
       - "build/**"
       - ".github/workflows/e2e.yml"
   push:
-    branches: [main]
+    branches: [next-full]
     paths:
       - "v2/**"
       - "!v2/web/**"

@@ -17,7 +17,7 @@ on:
       - "v2/app/renderer/src/fonts/**"
       - ".github/workflows/web.yml"
   push:
-    branches: [main]
+    branches: [next-full]
     paths:
       - "v2/web/**"
       - "v2/app/shared/productEvents.ts"
