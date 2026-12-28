@@ -15,7 +15,7 @@ import { MyTimesheet } from './screens/firm/MyTimesheet.tsx'
 import type { FirmNav } from './screens/firm/parts.tsx'
 import { People } from './screens/firm/People.tsx'
 import { Reports } from './screens/firm/Reports.tsx'
-import { FirmPage, Onboarding } from './screens/onboarding/Onboarding.tsx'
+import { Onboarding } from './screens/onboarding/Onboarding.tsx'
 import { PersonalStart } from './screens/onboarding/PersonalStart.tsx'
 import { SearchOverlay } from './screens/search/Search.tsx'
 import { opensSearch } from './screens/search/shortcut.ts'
@@ -61,8 +61,8 @@ function Shell() {
   const [finished, setFinished] = useState(false)
   const work = shell?.workAccount
   const loading = ENTERPRISE && !shell
-  // Nothing can be asked for or opened until the person has read what the firm sees.
-  const signedOut = !!work && (!work.member || !shell.saw_firm)
+  // Nothing can be asked for or opened until the person has pressed Start Daylens and finished setup.
+  const signedOut = !!work && (!work.member || !shell.onboarded)
   const [todayNav, setTodayNav] = useState<TodayNav>({ date: dateKey(new Date()), scope: 'day', openHour: null })
   const [firmNav, setFirmNav] = useState<Partial<Record<Screen, FirmNav>>>({})
   const { pages, chat: firmChat, ai: firmAi, firm } = useFirmPages(signedOut ? undefined : work?.member?.memberId)
@@ -159,15 +159,6 @@ function Shell() {
       </div>
     )
   }
-
-  if (work?.member && !shell.saw_firm)
-    return (
-      <div className="window">
-        <main className="main">
-          <FirmPage firm={work.member.orgName} />
-        </main>
-      </div>
-    )
 
   const go = (s: Screen) => {
     if (s === 'today') setTodayNav({ date: dateKey(new Date()), scope: 'day', openHour: null })

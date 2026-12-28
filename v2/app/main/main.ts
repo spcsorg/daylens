@@ -123,7 +123,7 @@ const reportOnline = (failure: 'UpdateFailed' | 'AiFailed', reason: string) => {
 }
 
 let win: BrowserWindow | null = null
-const paint = () => win && paintChrome(win, enterpriseEdition, prefs.onboarded && (!work || !!prefs.sawFirm))
+const paint = () => win && paintChrome(win, enterpriseEdition, prefs.onboarded)
 nativeTheme.on('updated', paint)
 let loadedWindow: BrowserWindow | null = null
 // Held for the life of the app: a tray nothing references is collected and leaves the menu bar.
@@ -570,13 +570,6 @@ function reopen(reason = ''): void {
 async function workAction(action: WorkAction): Promise<ActionResult> {
   if (!work || authorizing || quitting) return { ok: false, error: 'denied' }
   if (!auth) return { ok: false, error: 'configuration' }
-  if (action.a === 'work_welcome') {
-    if (!work.member || prefs.onboarded) return { ok: false, error: 'denied' }
-    if (action.step === 1) void auth.track('welcome_calendar')
-    if (action.step === 2) void auth.track('welcome_capture')
-    if (action.step === 3) void auth.track('welcome_ask')
-    return { ok: true }
-  }
   if (action.a === 'work_start') {
     if (!work.member) return { ok: false, error: 'denied' }
     try {
@@ -848,8 +841,7 @@ function signedIn(member: WorkMember, from?: number, saved = false): void {
   nativeTheme.themeSource = prefs.appearance
   paint()
   watchUpdates()
-  // Pressing Start Daylens holds even if the app closed before setup was finished. Someone who finished setup before
-  // that page came keeps recording, and reads it once.
+  // Pressing Start Daylens holds even if the app closed before setup was finished.
   if (agreed) startServices()
   if (prefs.onboarded) return
   if (win) pushShell()

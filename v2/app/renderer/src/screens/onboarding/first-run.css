@@ -1,0 +1,118 @@
+/* The desktop's own pages beside the lake (daylight/paper.css): sign-in, the welcome and the window permission. Its colours
+   outrank welcome.css's own for Dark, which are for the pages without the lake. */
+:root[data-edition='enterprise']:has(.welcome.painted:not(.setup)) {
+  --sans: var(--system-sans);
+}
+
+:root[data-edition] .welcome.painted {
+  --border: var(--paper-line);
+  --muted: var(--secondary);
+  --field: var(--paper-sheet);
+  --bg-raised: var(--paper-sheet);
+  --bg-hover: color-mix(in oklch, var(--ink) 6%, transparent);
+  --sel: var(--bg-hover);
+  --line: var(--paper-line);
+  --text: var(--ink);
+}
+
+/* Clear of the Mac's window buttons, however small the window. */
+.welcome.painted .daylight-brand {
+  top: clamp(44px, 4vw, 52px);
+}
+
+.fr-firm {
+  margin: 0 0 9px 2px;
+  font: var(--label);
+}
+
+.fr-card {
+  margin: 0;
+  padding: 0 17px;
+  list-style: none;
+  background: var(--paper-sheet);
+  border-radius: 20px;
+  box-shadow: 0 0 0 1px var(--paper-line), 0 2px 3px #0b392507, 0 8px 16px -12px #0b392512;
+}
+
+.fr-card li {
+  display: flex;
+  gap: 14px;
+  padding: 16px 0;
+}
+
+.fr-card li + li {
+  border-top: 1px solid var(--paper-line);
+}
+
+.fr-card svg {
+  flex: none;
+  margin-top: 1px;
+  color: var(--action);
+}
+
+.fr-card strong {
+  font: var(--body-strong);
+}
+
+.fr-card p {
+  margin: 3px 0 0;
+  font: var(--body);
+  color: var(--secondary);
+  text-wrap: pretty;
+}
+
+.welcome.painted :is(.wl-field, .wl-email) {
+  font: var(--label);
+  color: var(--ink);
+}
+
+.welcome.painted .wl-email input {
+  height: 59px;
+  padding: 0 17px;
+  border-radius: 20px;
+  font: var(--body);
+}
+
+.welcome.painted .wl-code {
+  font: var(--section-title);
+}
+
+.welcome.painted .wl-code span {
+  border-radius: 14px;
+}
+
+.welcome.painted .wl-sign-in [role='alert'] {
+  font: var(--caption);
+}
+
+.welcome.painted .wl-code-links {
+  font: var(--caption);
+}
+
+.welcome.painted .wl-sign-in .wl-continue:disabled:not([aria-busy='true']) {
+  background: var(--action);
+  color: var(--on-primary);
+  opacity: 0.5;
+}
+
+.welcome.painted .chat-card {
+  min-height: 62px;
+  padding: 10px 17px;
+  border: none;
+  border-radius: 20px;
+  box-shadow: 0 0 0 1px var(--paper-line), 0 2px 3px #0b392507, 0 8px 16px -12px #0b392512;
+}
+
+.welcome.painted .chat-card-title {
+  font: var(--body-strong);
+}
+
+.welcome.painted :is(.chat-card-detail, .ob-detail) {
+  font: var(--caption);
+  white-space: normal;
+  color: var(--secondary);
+}
+
+.welcome.painted .ob-label {
+  font: var(--body-strong);
+}

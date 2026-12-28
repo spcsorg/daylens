@@ -1,17 +1,24 @@
 // What setup tells someone joining their firm: never a promise the app doesn't keep.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { FIRM_NEVER_SEES, FIRM_SEES, FIRM_WHEN, firmSees, resendIn, WELCOME_STEPS, WRONG_CODE } from '../../app/renderer/src/screens/onboarding/copy.ts'
+import { FIRM_NEVER_SEES, FIRM_SEES, FIRM_WHEN, firmSees, resendIn, WELCOME_LEAD, WELCOME_ROWS, welcomeTitle, WRONG_CODE } from '../../app/renderer/src/screens/onboarding/copy.ts'
 
-test('the welcome steps read as the frames do', () => {
-  assert.deepEqual(WELCOME_STEPS.map((s) => [s.title, s.lead]), [
-    ['Your calendar fills itself in', 'Meetings, documents and email become your day, grouped by client.'],
-    ['Calls are picked up for you', 'Teams calls land in your day on their own.'],
-    ['Ask about any day', 'Chat answers from what you worked on.'],
+test('the welcome reads as it was drawn, and says nothing about what the firm sees', () => {
+  assert.equal(WELCOME_LEAD, 'Daylens puts client work in your timesheet.')
+  assert.deepEqual(WELCOME_ROWS.map(([, title, text]) => [title, text]), [
+    ['Work as usual', 'Daylens matches time to clients and projects.'],
+    ['Review your week', 'Check the entries and add anything missing.'],
+    ['Send for approval', 'Send your week when it’s ready.'],
   ])
 })
 
-test('the welcome’s last page and Settings say what the firm sees and never sees', () => {
+test('the welcome greets someone by first name, or no one', () => {
+  assert.equal(welcomeTitle('Lio Hart'), 'Welcome, Lio')
+  assert.equal(welcomeTitle(' Lio '), 'Welcome, Lio')
+  for (const name of [undefined, '', '  ', 'lio@example.com']) assert.equal(welcomeTitle(name), 'Welcome')
+})
+
+test('Settings and /start say what the firm sees and never sees', () => {
   assert.equal(firmSees('Example Firm'), 'What Example Firm sees')
   assert.deepEqual(FIRM_SEES.map(([, text]) => text), ['When you work for a client, including right now', 'The app and the kind of work, like Excel or a meeting', 'The client and project', 'Anything you change or write in an entry'])
   assert.deepEqual(FIRM_NEVER_SEES.map(([, text]) => text), ['Time that matches no client, unless you add it', 'Window titles or file names', 'Websites you visit', 'Screenshots, sound, or what you type in other apps'])

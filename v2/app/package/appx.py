@@ -1,5 +1,5 @@
 # Draws everything that comes from build/icon.png: the Store package's logos in appx/, the .exe's build/icon.ico, the
-# browser extension's icons, and build/icon-small.png with its copy in the window (app-icon.png):
+# browser extension's icons, the dashboard's tab icon, and build/icon-small.png with its copy in the window (app-icon.png):
 # python3 app/package/appx.py (needs Pillow).
 # Tiles hold the icon at two thirds of their height, as Windows' tile guidance asks; the small logos hold it whole.
 # Up to 48 px the tile has a thin light edge, or it is lost on a dark background.
@@ -52,6 +52,8 @@ ico = [drawn(s, s <= SMALL) for s in (256, 64, 48, 40, 32, 24, 20, 16)]
 ico[0].save(BUILD / 'icon.ico', sizes=[i.size for i in ico], append_images=ico[1:], bitmap_format='bmp')
 for size in (16, 32, 48, 128):
     drawn(size, size <= SMALL).save(PKG.parents[1] / f'browser/extension/icons/icon-{size}.png', optimize=True)
+tab = [drawn(s, True) for s in (48, 32, 16)]
+tab[0].save(PKG.parents[1] / 'web/app/favicon.ico', sizes=[i.size for i in tab], append_images=tab[1:])
 # The window shows it at 24 and 36 points and the Windows tray at 16, on screens of up to three pixels a point.
 drawn(3 * SMALL, True).save(BUILD / 'icon-small.png', optimize=True)
 shutil.copy(BUILD / 'icon-small.png', PKG.parent / 'renderer/public/app-icon.png')

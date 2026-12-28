@@ -12,9 +12,9 @@ These decisions take precedence over the earlier draft below.
 
 ### Enterprise welcome
 
-Daylight follows the welcome steps. The sky moves from dawn at sign-in through the morning calendar and midday Teams call to golden light when someone edits the call. The sun rides one smooth arc across the steps rather than cutting corners between them. It stops drawing when each step settles. Reduced motion switches straight to the new sky. A static gradient covers systems without usable WebGL.
+Sign-in, the welcome and, on a Mac, the window permission stand beside one painted lake (`Daylight.tsx`, shared with the dashboard's setup). Its sun can be dragged, or moved with the arrow keys, from morning to evening, and stays where it was left from page to page. Nothing on screen explains the painting. It draws only while something moves, and with reduced motion it doesn't drift.
 
-The last page says what the firm sees and never sees, and its button is Start Daylens. Before it is pressed no work is recorded, read or sent, and nothing from before then joins the record later (`recordFrom` in `v2/storage/index.ts`). Someone who finished setup before this page existed keeps recording and sees it once. The words are `FIRM_SEES` and `FIRM_NEVER_SEES` in `v2/app/renderer/src/screens/onboarding/copy.ts`, and must agree with Settings and [Work account sync](privacy-and-security.md#work-account-sync). No step says who joined a call: Daylens doesn't know unless someone adds the name.
+After sign-in there is one page: a greeting by first name, the firm, what a week looks like, and Start Daylens. Before it is pressed no work is recorded, read or sent, and nothing from before then joins the record later (`recordFrom` in `v2/storage/index.ts`). Setup doesn't say what the firm sees. That list is whole in Settings › Account and behind the link on the web's /start; the words are `FIRM_SEES` and `FIRM_NEVER_SEES` in `v2/app/renderer/src/screens/onboarding/copy.ts`, and must agree with [Work account sync](privacy-and-security.md#work-account-sync).
 
 ### Work email sign-in
 
