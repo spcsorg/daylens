@@ -16,6 +16,9 @@ export function mockOdoo(login: { database: string; login: string; apiKey: strin
     projects: [] as { id: number; account_id: number }[],
     employees: [] as { id: number; work_email: string; active?: boolean }[],
     lines: new Map<number, Line>(),
+    externalIds: new Map<number, string>(),
+    loseLineReply: 0,
+    lineReply: null as null | { method: string; result: unknown },
     leave: [] as MockLeave[],
     /** Runs once, while a search for leave is being answered. */
     during: null as null | (() => Promise<unknown>),
@@ -51,7 +54,10 @@ export function mockOdoo(login: { database: string; login: string; apiKey: strin
 
   function execute(model: string, method: string, args: unknown[], kwargs: Record<string, unknown>): unknown {
     odoo.calls.push(`${model}.${method}`);
-    if (odoo.refuse && odoo.refuse.model === model && odoo.refuse.method === method) throw odoo.refuse;
+    if (odoo.refuse && odoo.refuse.model === model && odoo.refuse.method === method) {
+      if (method === "load") return { ids: false, messages: [{ type: "error", message: odoo.refuse.message }] };
+      throw odoo.refuse;
+    }
     const fields = (kwargs.fields as string[]) ?? ["id"];
     if (model === "res.users" && method === "has_group") {
       if (args.length !== (odoo.older ? 1 : 2)) throw { name: "builtins.TypeError", message: "has_group() got the wrong arguments" };
@@ -70,6 +76,25 @@ export function mockOdoo(login: { database: string; login: string; apiKey: strin
     }
     if (model === "project.project" && method === "fields_get") return { account_id: { type: "many2one" }, name: { type: "char" } };
     if (model !== "account.analytic.line") throw new Error("unknown call");
+    if (odoo.lineReply?.method === method) return odoo.lineReply.result;
+    if (method === "load") {
+      const [columns, rows] = args as [string[], string[][]];
+      const ids = rows.map((row) => {
+        const val = Object.fromEntries(columns.map((field, i) => [field, row[i]!]));
+        const external = val.id!;
+        const project_id = Number(val["project_id/.id"]);
+        const employee_id = Number(val["employee_id/.id"]);
+        if (!external || !odoo.projects.some((p) => p.id === project_id) || !odoo.employees.some((e) => e.id === employee_id && e.active !== false)) {
+          throw new Error("Invalid import");
+        }
+        const id = [...odoo.lines.keys()].find((id) => odoo.externalIds.get(id) === external) ?? odoo.next++;
+        odoo.externalIds.set(id, external);
+        odoo.lines.set(id, { id, date: val.date!, unit_amount: Number(val.unit_amount), name: val.name!, project_id, employee_id });
+        return id;
+      });
+      return { ids, messages: [] };
+    }
+    if (method === "get_external_id") return Object.fromEntries((args[0] as number[]).map((id) => [id, odoo.externalIds.get(id) ?? ""]));
     if (method === "create") {
       const id = odoo.next++;
       odoo.lines.set(id, { id, ...(args[0] as Omit<Line, "id">) });
@@ -83,7 +108,7 @@ export function mockOdoo(login: { database: string; login: string; apiKey: strin
       for (const id of args[0] as number[]) odoo.lines.delete(id);
       return true;
     }
-    if (method === "search") return [...odoo.lines.keys()].filter((id) => matches({ id }, args[0] as Domain));
+    if (method === "search") return [...odoo.lines.values()].filter((line) => matches(line, args[0] as Domain)).map((line) => line.id);
     throw new Error("unknown method " + method);
   }
 
@@ -109,7 +134,11 @@ export function mockOdoo(login: { database: string; login: string; apiKey: strin
         await during();
       }
       try {
-        reply({ result: execute(model, method, args, kwargs ?? {}) });
+        const result = execute(model, method, args, kwargs ?? {});
+        if (model === "account.analytic.line" && (method === "create" || method === "load") && odoo.loseLineReply > 0 && --odoo.loseLineReply === 0) {
+          return res.destroy();
+        }
+        reply({ result });
       } catch (e) {
         const { name, message } = e as { name: string; message: string };
         reply({ error: { code: 200, message: "Odoo Server Error", data: { name, message } } });
