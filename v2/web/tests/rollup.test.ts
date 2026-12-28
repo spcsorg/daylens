@@ -46,6 +46,14 @@ describe("rollupDay", () => {
     expect(rows).toEqual([{ projectId: "audit", seconds: 3600, billableSeconds: 3600, coreSeconds: 0, idleSeconds: 0 }]);
   });
 
+  it("keeps Saturday's last hour when Sunday starts at 1 AM", () => {
+    const chile = { ...policy, timeZone: "America/Santiago" };
+    const start = Date.parse("2026-09-05T23:15:00-04:00");
+    const blocks = [{ start, end: start + 30 * 60_000, kind: "work" as const }];
+    expect(rollupDay(blocks, "2026-09-05", chile, billable)[0]?.seconds).toBe(1800);
+    expect(rollupDay(blocks, "2026-09-06", chile, billable)).toEqual([]);
+  });
+
   it("counts no core hours on a day the org doesn't work", () => {
     const saturday = "2026-11-21";
     const rows = rollupDay([{ start: at(saturday, 9), end: at(saturday, 11), kind: "work", projectId: "audit" }], saturday, policy, billable);

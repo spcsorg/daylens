@@ -47,12 +47,12 @@ export function PersonWeek({ data, tz, from, today, workingDays, tone }: { data:
   const all = data.days.map(({ date }) => {
     const [start, end] = [dayStart(date, tz), dayEnd(date, tz)];
     const entries = work.filter((e) => e.start >= start && e.start < end);
-    return { date, entries, seconds: entries.reduce((a, e) => a + (e.end - e.start) / 1000, 0) };
+    return { date, start, entries, seconds: entries.reduce((a, e) => a + (e.end - e.start) / 1000, 0) };
   });
   const days = daysDrawn(all, workingDays);
   const hours = days.flatMap((d) => d.entries.map((e) => [wallHours(e.start, d.date, tz), Math.min(24, wallHours(e.end, d.date, tz))] as const));
-  // Where a day's midnight doesn't exist (a spring-forward at midnight), its first block can read as before it.
-  const first = Math.max(0, Math.min(FIRST_HOUR, ...hours.map(([start]) => Math.floor(start))));
+  const skipsMidnight = all.some(({ start, date }) => wallHours(start, date, tz) > 0);
+  const first = skipsMidnight ? 0 : Math.max(0, Math.min(FIRST_HOUR, ...hours.map(([start]) => Math.floor(start))));
   const last = Math.max(LAST_HOUR, ...hours.map(([, end]) => Math.ceil(end)));
   const height = (last - first) * HOUR_PX;
   const y = (ms: number, date: string) => (Math.min(last, Math.max(first, wallHours(ms, date, tz))) - first) * HOUR_PX;

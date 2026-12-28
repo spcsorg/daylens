@@ -32,7 +32,10 @@ export function localDate(ms: number, timeZone: string): string {
 export function atLocalTime(date: string, minutes: number, timeZone: string): number {
   const utc = Date.parse(`${date}T00:00:00Z`) + minutes * MINUTE;
   const guess = utc - offsetMinutes(utc, timeZone) * MINUTE;
-  return utc - offsetMinutes(guess, timeZone) * MINUTE;
+  const offset = offsetMinutes(guess, timeZone);
+  const adjusted = utc - offset * MINUTE;
+  // When the clock skips the requested time, use the later instant so midnight never falls on yesterday.
+  return adjusted < guess && offsetMinutes(adjusted, timeZone) !== offset ? guess : adjusted;
 }
 
 export function dayStart(date: string, timeZone: string): number {
