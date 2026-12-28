@@ -1,5 +1,5 @@
-# Draws the Store package's logos in appx/, and the .exe's build/icon.ico, from build/icon.png; and Enterprise's
-# build/enterprise/icon.ico from the icon.png beside it:
+# Draws everything that comes from build/icon.png: the Store package's logos in appx/, the .exe's build/icon.ico and the
+# browser extension's icons:
 # python3 app/package/appx.py (needs Pillow).
 # Tiles hold the icon at two thirds of their height, as Windows' tile guidance asks; the small logos hold it whole.
 from pathlib import Path
@@ -31,5 +31,6 @@ for size in (16, 24, 32, 48, 256):
     draw(f'Square44x44Logo.targetsize-{size}.png', size, size, 1)
     draw(f'Square44x44Logo.targetsize-{size}_altform-unplated.png', size, size, 1)
 # Chromium reads an app's icon at 32 px, where it can't decode a PNG and falls back to Windows' generic one.
-for folder in (BUILD, BUILD / 'enterprise'):
-    Image.open(folder / 'icon.png').convert('RGBA').save(folder / 'icon.ico', sizes=[(s, s) for s in (16, 20, 24, 32, 40, 48, 64, 256)], bitmap_format='bmp')
+ICON.save(BUILD / 'icon.ico', sizes=[(s, s) for s in (16, 20, 24, 32, 40, 48, 64, 256)], bitmap_format='bmp')
+for size in (16, 32, 48, 128):
+    ICON.resize((size, size), Image.LANCZOS).save(PKG.parents[1] / f'browser/extension/icons/icon-{size}.png', optimize=True)
