@@ -20,11 +20,13 @@ test('the notice names both ends in local time and stays dismissed until another
   assert.ok(downtimeNotice(downtime, today, downtime.start_ms, false))
 })
 
-test('Turn on opens Login Items when a Mac needs approval, and a computer that opens Daylens at login gets no notice', () => {
-  const today = '2031-02-11'
-  assert.deepEqual(downtimeNotice(downtime, today, 0, 'approval')?.request, { a: 'open_login_items' })
-  assert.equal(downtimeNotice(downtime, today, 0, true), null)
-  assert.equal(downtimeNotice(downtime, today, 0, null), null)
+test('every login setting gets the line, and only one that is off or needs approval gets Turn on', () => {
+  const at = (login: boolean | 'approval' | null) => downtimeNotice(downtime, '2031-02-11', 0, login)
+  const text = 'Daylens wasn’t running from Friday 7:26 PM to today 8:48 PM.'
+  assert.deepEqual(at(true), { text, request: undefined })
+  assert.deepEqual(at(false), { text, request: { a: 'login_item', on: true } })
+  assert.deepEqual(at('approval'), { text, request: { a: 'open_login_items' } })
+  assert.deepEqual(at(null), { text, request: undefined })
 })
 
 test('only an empty missed day replaces Nothing recorded', () => {
