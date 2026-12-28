@@ -1,0 +1,45 @@
+name: Isolated release checks
+on:
+  push:
+    branches: [check-release-holds]
+permissions:
+  contents: read
+jobs:
+  destination:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        commit: [ba30fc4f789e72bf1f73821efde77d64a460eabe, ba581d498bffaf3cac4246fa83f777d0ca33c2b7]
+    services:
+      postgres:
+        image: postgres:18
+        env: { POSTGRES_USER: daylens, POSTGRES_PASSWORD: daylens, POSTGRES_DB: daylens }
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U daylens" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgres://daylens:daylens@localhost:5432/daylens
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { ref: "${{ matrix.commit }}", persist-credentials: false }
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with: { node-version: 24 }
+      - working-directory: v2/web
+        run: |
+          npm ci --no-audit --no-fund
+          export ODOO_KEY_SECRET=$(openssl rand -base64 32)
+          npm run db:migrate
+          npx vitest run tests/odoo.test.ts tests/odoo-leave.test.ts
+          npx tsc --noEmit
+  sync:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { ref: ad0866dba9da928666048ffadb6c68555120e86d, persist-credentials: false }
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with: { node-version: 24 }
+      - working-directory: v2
+        run: |
+          npm ci --no-audit --no-fund
+          node --test tests/app/workSync.test.ts tests/app/workEmail.test.ts
+          npm run app:typecheck
