@@ -14,6 +14,18 @@ interface Options {
   lastSyncMs?: number | null
 }
 
+export function syncRefusals() {
+  let delay = 5_000
+  return {
+    next() {
+      const wait = delay
+      delay = Math.min(delay * 3, 15 * 60_000)
+      return wait
+    },
+    reset() { delay = 5_000 },
+  }
+}
+
 export function startWorkSync({ config, upload, read, status, appVersion, lastSyncMs = null }: Options) {
   const platform = process.platform === 'darwin' ? 'macos' : process.platform === 'win32' ? 'windows' : 'linux'
   const controller = new AbortController()

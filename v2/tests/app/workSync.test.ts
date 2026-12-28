@@ -2,13 +2,43 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { setImmediate } from 'node:timers/promises'
 import { createWorkEmail, WorkEmailError, type WorkMember } from '../../app/main/workEmail.ts'
-import { startWorkSync } from '../../app/main/workSync.ts'
+import { startWorkSync, syncRefusals } from '../../app/main/workSync.ts'
 import type { SyncRequest } from '../../app/reader/sync.ts'
 import type { SyncBlock, SyncPayload } from '../../app/shared/desktopSync.ts'
 import type { WorkSyncStatus } from '../../app/shared/types.ts'
 
 const catalog = { clients: [], projects: [], timeZone: 'UTC' }
 const deviceId = '81818181-1111-4111-8111-919191919191'
+test('repeated refused uploads back off across workers until a sync succeeds', async () => {
+  const refusals = syncRefusals()
+  const delays: number[] = []
+  let refuse = true
+  async function attempt() {
+    const worker = startWorkSync({
+      appVersion: 'test',
+      config: async () => catalog,
+      read: async () => ({ type: 'sync-batch', deviceId, blocks: [] }),
+      upload: async () => {
+        if (refuse) throw new WorkEmailError('denied')
+        return { ok: true }
+      },
+      status(value) {
+        if (value.state === 'denied') delays.push(refusals.next())
+        if (value.state === 'synced') refusals.reset()
+      },
+    })
+    await setImmediate()
+    worker.stop()
+  }
+  for (let i = 0; i < 7; i++) await attempt()
+  assert.deepEqual(delays, [5_000, 15_000, 45_000, 135_000, 405_000, 900_000, 900_000])
+  refuse = false
+  await attempt()
+  refuse = true
+  await attempt()
+  assert.equal(delays.at(-1), 5_000)
+})
+
 const block: SyncBlock = {
   id: 'test', revision: 2, deleted: true, startMs: 1, endMs: 2, kind: 'work', app: null,
   label: null, summary: null, clientId: null, projectId: null, confidence: null, attribution: null,
