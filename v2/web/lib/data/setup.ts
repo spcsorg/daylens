@@ -164,8 +164,9 @@ export function addClients(session: Session, rows: NewClient[], db: Db = appDb()
         await audit(tx, access, "client.restored", `client:${client.id}`);
         const { id } = client;
         client.archivedAt = undefined;
-        await changeClient(tx, t, access, id, fields);
-        client.private = fields.private;
+        const hide = client.private || fields.private;
+        await changeClient(tx, t, access, id, { ...fields, private: hide });
+        client.private = hide;
         t.clientTeams = t.clientTeams.filter((x) => x.clientId !== id);
       } else {
         const { id } = client;
