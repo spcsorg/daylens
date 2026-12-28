@@ -69,6 +69,12 @@ export const isBrowser = ({ app_id, app_name }: { app_id: string; app_name: stri
 
 /** "larkspur-web" as a person writes it: "Larkspur web". */
 export function projectTitle(name: string): string {
+  // Folder names cannot contain a slash. A separated repository is saved as folder/host/owner/repo.
+  if (name.includes('/')) {
+    const remote = name.slice(name.indexOf('/') + 1)
+    if (/^(\/|\.\.?\/)|\\/.test(remote)) return remote.split(/[\\/]/).slice(-2).join('/')
+    return remote.replace(/^github\.com\//, '')
+  }
   const words = name.replace(/[-_]+/g, ' ').trim()
   return words === words.toLowerCase() ? words.charAt(0).toUpperCase() + words.slice(1) : words
 }
@@ -96,6 +102,8 @@ export class Projects {
   private readonly merges: ReadonlyMap<string, string[]>
   private readonly ids = new Map<string, string>()
   private readonly busy = new Map<string, number>()
+  private readonly choices = new Map<string, string[]>()
+  private readonly splitNames = new Set<string>()
 
   private readonly directories = new Map<string, ReturnType<typeof projectOf>>()
   private folder(dir: string): ReturnType<typeof projectOf> {
@@ -103,13 +111,41 @@ export class Projects {
     if (!f) {
       f = projectOf(dir)
       if (f.name !== null && (COMMON.has(f.name.toLowerCase()) || MADE_UP.test(f.name) || dir === os.homedir())) f.name = null
+      if (f.remote) f.remote = f.remote.replace(/(?:\.git)?[?#].*$/, '')
       this.directories.set(dir, f)
     }
     return f
   }
 
+  private key({ name, remote }: ReturnType<typeof projectOf>): string | null {
+    if (!name || !remote || !this.splitNames.has(name)) return name
+    const key = `${name}/${remote}`
+    return this.choices.get(name)?.includes(key) ? name : key
+  }
+
   /** From and to bound the prompts `prompted` looks through; the names and colours come from the whole record. */
-  constructor(r: Reader, from = 0, to = from) {
+  constructor(r: Pick<Reader, 'agentProjects' | 'agentPrompts' | 'projectSplits' | 'projectMerges'>, from = 0, to = from) {
+    const apart = r.projectSplits()
+    for (const key of apart) if (key.includes('/')) this.splitNames.add(key.split('/')[0]!)
+    this.merges = r.projectMerges()
+    const linked = new Set([...this.merges].flatMap(([from, into]) => [from, ...into]))
+    const dirs = r.agentProjects()
+    const addresses = new Map<string, Set<string>>()
+    for (const { dir } of dirs) {
+      const { name, remote } = this.folder(dir)
+      if (!name || !remote) continue
+      const keys = addresses.get(name) ?? new Set<string>()
+      addresses.set(name, keys.add(`${name}/${remote}`))
+    }
+    for (const [name, keys] of addresses) {
+      if (keys.size < 2 && !this.splitNames.has(name)) continue
+      const rest = [...keys].filter((x) => !apart.has(x))
+      // Older merges into the shared name stay with the repository left behind.
+      if (rest.length === 1 && linked.has(name)) this.same.set(name, rest[0]!)
+      // A later fork cannot take a repository out of a merge saved under its own address.
+      const together = rest.filter((x) => !linked.has(x))
+      if (together.length > 1) this.choices.set(name, together.sort())
+    }
     const names = new Map<string, number>()
     const shared = new Map<string, Map<string, number>>()
     const held = new Map<string, Map<string, number>>()
@@ -118,21 +154,21 @@ export class Projects {
       const m = by.get(key) ?? new Map<string, number>()
       by.set(key, m.set(name, (m.get(name) ?? 0) + n))
     }
-    for (const { dir, n } of r.agentProjects()) {
-      const { name, found, remote } = this.folder(dir)
+    for (const { dir, n } of dirs) {
+      const folder = this.folder(dir)
+      const { found, remote } = folder
+      const name = this.key(folder)
       if (!name) continue
       const short = WORKTREES_FOLDER.exec(dir)?.[1]
       if (found || short !== name) guessed.delete(name)
       else if (!names.has(name)) guessed.add(name)
       names.set(name, (names.get(name) ?? 0) + n)
-      if (remote) count(shared, remote, name, n)
+      // A name kept at two addresses says nothing about which of them another folder is.
+      if (remote && addresses.get(name)?.size === 1) count(shared, remote, name, n)
       if (short) count(held, short, name, n)
     }
-    // A name kept at two addresses says nothing about which of them another folder is.
-    const addresses = (name: string) => [...shared.values()].filter((by) => by.has(name)).length
     for (const by of shared.values()) {
-      const only = new Map([...by].filter(([name]) => addresses(name) === 1))
-      for (const name of only.keys()) this.same.set(name, most(only)!)
+      for (const name of by.keys()) this.same.set(name, most(by)!)
     }
     // "larkspur-worktrees" holds larkspur-web's worktrees: a removed one, which can no longer say so, is the one project
     // the others there are, else the one project its name starts. That project then goes by the shorter name the person
@@ -149,20 +185,23 @@ export class Projects {
     }
     this.names = names
     // What the person separated leaves its project, and the rest stays together.
-    const apart = r.projectSplits()
     for (const id of new Set(this.same.values())) {
       const all = this.folders(id)
       const rest = all.filter((x) => !apart.has(x))
       for (const x of all) this.same.set(x, apart.has(x) ? x : apart.has(id) ? rest[0]! : id)
     }
-    this.merges = r.projectMerges()
     for (const [name, n] of names) this.busy.set(this.id(name), (this.busy.get(this.id(name)) ?? 0) + n)
     for (const [i, [name]] of [...this.busy].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).entries()) this.colors.set(name, PROJECT_COLORS[i % PROJECT_COLORS.length]!)
-    const said = [...names].filter(([name, n]) => n > 1 && name.length >= 5 && !guessed.has(name)).map(([name]) => name)
-    for (const name of said) this.byMention.set(name.toLowerCase().replace(/[-_ ]+/g, ' '), this.id(name))
+    const said: string[] = []
+    for (const [name, n] of names) {
+      if (!name.includes('/') && (n < 2 || name.length < 5 || guessed.has(name) || this.splitNames.has(name))) continue
+      const label = name.includes('/') ? projectTitle(name) : name
+      said.push(label)
+      this.byMention.set(label.toLowerCase().replace(/[-_ ]+/g, ' '), this.id(name))
+    }
     this.mention = said.length ? new RegExp(`(?<![\\p{L}\\p{N}])(${said.sort((a, b) => b.length - a.length).map((n) => n.replace(/[.*+?^$()|[\]{}\\]/g, '\\$&').replace(/[-_ ]+/g, '[-_ ]')).join('|')})(?![\\p{L}\\p{N}])`, 'iu') : null
     this.prompts = r.agentPrompts(from, to).flatMap(({ t, dir }) => {
-      const { name } = this.folder(dir)
+      const name = this.key(this.folder(dir))
       return name ? [{ t, project: this.id(name) }] : []
     })
   }
@@ -188,7 +227,9 @@ export class Projects {
 
   /** The name a person knows a session's folder by: its project's, or its own when it is no project. */
   title(dir: string | null): string | null {
-    const name = dir === null ? null : this.folder(dir).name === null ? projectName(dir) : this.id(this.folder(dir).name!)
+    if (dir === null) return null
+    const key = this.key(this.folder(dir))
+    const name = key === null ? projectName(dir) : this.id(key)
     return name === null ? null : projectTitle(name)
   }
 
@@ -201,12 +242,13 @@ export class Projects {
   /** The folders Daylens joined that the person can separate: of two, separating the other one is enough. */
   joined(id: string): string[] {
     const all = this.folders(id)
-    return all.length > 2 ? all : all.filter((x) => x !== id)
+    const folders = all.length > 2 ? all : all.filter((x) => x !== id)
+    return [...folders, ...all.flatMap((x) => this.choices.get(x) ?? [])]
   }
 
   /** The busiest projects besides this one, which it could be merged into. */
   others(name: string): string[] {
-    const frequent = [...this.busy].filter(([, n]) => n > 1).sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).map(([x]) => x)
+    const frequent = [...this.busy].filter(([id, n]) => n > 1 || id.includes('/')).sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).map(([x]) => x)
     const editors = [...this.ids.values()].filter((id) => !this.busy.has(id))
     return [...new Set([...frequent, ...editors])].filter((x) => x !== name).slice(0, 5)
   }
@@ -215,7 +257,7 @@ export class Projects {
   merged(name: string): string[] {
     // A project separates as it was merged, with earlier merges intact so Undo restores the same links.
     const folders = this.folders(name)
-    const all = [...this.merges].filter(([x, into]) => this.ids.has(x) && into.some((f) => folders.includes(f))).map(([x]) => this.same.get(x) ?? x)
+    const all = [...this.merges].filter(([x, into]) => this.ids.has(x) && into.some((f) => folders.includes(f) || this.same.get(f) === name)).map(([x]) => this.same.get(x) ?? x)
     return [...new Set(all)].filter((x) => x !== name && this.id(x) === name)
   }
 
@@ -239,7 +281,7 @@ export class Projects {
     if (x.title && !x.url && EDITOR.test(plain(x.app_name))) {
       const parts = x.title.split(/ [—–-] /).map((p) => p.trim()).filter((p) => p && !EDITOR.test(p))
       const folder = parts.length > 1 ? parts.at(-1)! : null
-      if (folder && /^[\w.@-]+$/.test(folder) && !COMMON.has(folder.toLowerCase())) project = this.id(folder)
+      if (folder && /^[\w.@-]+$/.test(folder) && !COMMON.has(folder.toLowerCase()) && !this.splitNames.has(folder)) project = this.id(folder)
     }
     project ??= this.named(`${x.title ?? ''} ${x.url ?? ''}`)
     this.byTitle.set(key, project)
