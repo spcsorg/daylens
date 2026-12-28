@@ -25,6 +25,7 @@ import { chrome, paintChrome } from './chrome.ts'
 import { aiConnection, aiUnavailable, checkAgain, keyNeeded, startAi } from './ipc/ai.ts'
 import { stopServer } from './subscriptions.ts'
 import { act } from './ipc/index.ts'
+import { savingWeek } from './ipc/firm.ts'
 import { clearPages } from './ipc/pages.ts'
 import type { Ctx } from './ipc/context.ts'
 import { openedAtLogin, opensAtLogin } from './loginItem.ts'
@@ -708,8 +709,19 @@ async function prepareToQuit(): Promise<void> {
   await stopServices()
 }
 
+function canQuit(): boolean {
+  if (quitting) return false
+  return !savingWeek() || dialog.showMessageBoxSync({
+    type: 'warning',
+    message: 'Your firm hasn’t confirmed your timesheet yet.',
+    detail: 'If you quit now, you could lose unsaved changes. Check My timesheet when you reopen Daylens.',
+    buttons: ['Keep open', 'Quit anyway'],
+    defaultId: 0, cancelId: 0,
+  }) === 1
+}
+
 async function quit(): Promise<void> {
-  if (quitting) return
+  if (!canQuit()) return
   await prepareToQuit()
   // Everything is saved. On a busy Mac app.exit() waits, sometimes for good, for Chromium's lowest-priority startup work.
   if (process.platform === 'darwin' && !BENCH) process.kill(process.pid, 'SIGKILL')
@@ -717,7 +729,7 @@ async function quit(): Promise<void> {
 }
 
 async function restartToUpdate(): Promise<void> {
-  if (quitting) return
+  if (!canQuit()) return
   await prepareToQuit()
   await installUpdate((err) => {
     log(`update install failed ${err.message}`)

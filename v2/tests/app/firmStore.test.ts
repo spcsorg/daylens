@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import * as ipc from '../../app/main/ipc/firm.ts'
+import type { Ctx } from '../../app/main/ipc/context.ts'
 import type { MyWeek, WeekLine } from '../../app/shared/firm.ts'
 
 // The store asks window.daylens; each question waits here until the test answers it.
@@ -77,4 +79,60 @@ test('an answer asked for before a page was closed, or the account turned away, 
   ;(await next('reports')).answer({ ok: true, result: { data: { back: true } } })
   await tick()
   assert.deepEqual(firm.known('reports'), { back: true })
+})
+
+test('a lost send reply checks the exact Monday once, even after sleeping into another week', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2031-03-09T20:00Z') })
+  const original = week(0, 1)
+  firm.prepare('my-week')
+  ;(await next('my-week')).answer({ ok: true, result: { data: original } })
+  await tick()
+  edit(original, [{ ...line(2), description: '  Stock count ' }])
+  const sending = save(original, true)
+  t.mock.timers.tick(12 * 3_600_000)
+  ;(await next()).answer({ ok: false, error: 'network' })
+  const check = await next('my-week')
+  assert.deepEqual(check.query, { date: original.weekStart })
+  assert.equal(stateOf(original.weekStart).busy, 'send')
+  const received = { ...week(1, 2), lines: [{ ...line(2), description: 'Stock count' }], status: 'submitted' }
+  check.answer({ ok: true, result: { data: received } })
+  assert.equal(await sending, null)
+  assert.deepEqual(firm.known('my-week'), received)
+  assert.deepEqual(stateOf(original.weekStart), { draft: undefined, busy: null })
+  assert.deepEqual(asked, [])
+})
+
+test('an outage keeps the draft until the firm confirms the same entries', async () => {
+  const original = { ...week(2, 1), weekStart: '2031-02-24', status: 'draft' as const }
+  const query = { date: original.weekStart }
+  const entry = { ...line(3), date: original.weekStart }
+  original.lines = [{ ...entry, hours: 1 }]
+  firm.prepare('my-week', query)
+  ;(await next('my-week')).answer({ ok: true, result: { data: original } })
+  await tick()
+  edit(original, [entry])
+  const lost = async (reply: object) => {
+    const sending = save(original, true)
+    ;(await next()).answer({ ok: false, error: 'network' })
+    ;(await next('my-week')).answer(reply)
+    const message = await sending
+    assert.deepEqual(stateOf(original.weekStart), { draft: { version: 2, lines: [entry] }, busy: null })
+    assert.deepEqual(asked, [])
+    return message
+  }
+  assert.match((await lost({ ok: true, result: { data: original } }))!, /hasn’t confirmed/)
+  assert.match((await lost({ ok: false, error: 'network' }))!, /Couldn’t confirm/)
+  const other = { ...original, version: 3, status: 'submitted' }
+  assert.match((await lost({ ok: true, result: { data: other } }))!, /different version/)
+  assert.deepEqual(firm.known('my-week', query), other)
+})
+
+test('quitting can tell when the last timesheet request has finished, including on failure', async () => {
+  const pending = Promise.withResolvers<{ ok: false; error: string }>()
+  const ctx = { firm: () => pending.promise } as unknown as Ctx
+  const send = ipc.firm.firm_change(ctx, { a: 'firm_change', change: 'my-week', body: { ...week(0, 1), submit: true } })
+  assert.equal(ipc.savingWeek(), true)
+  pending.resolve({ ok: false, error: 'network' })
+  await send
+  assert.equal(ipc.savingWeek(), false)
 })

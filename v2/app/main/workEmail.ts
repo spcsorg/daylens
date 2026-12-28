@@ -73,7 +73,10 @@ export function createWorkEmail({ publishableKey, server, vault, fetch: request 
       if (next) rotate?.(next)
       if (response.status >= 500 || response.status === 429) throw new WorkEmailError('network')
       if (firm && response.status === 404) throw new WorkEmailError('missing')
-      const data = await response.json() as T & { error?: string; message?: string; errors?: { code?: string }[] }
+      const data = await response.json().catch((err) => {
+        if (firm && response.ok) throw new WorkEmailError('network')
+        throw err
+      }) as T & { error?: string; message?: string; errors?: { code?: string }[] }
       if (!response.ok) {
         if (url === syncURL && body && response.status === 400 && data?.error === 'invalid_attribution') return data
         // A saved session that Clerk still honours but the server no longer matches to an active member was removed by the firm.
@@ -253,7 +256,13 @@ export function createWorkEmail({ publishableKey, server, vault, fetch: request 
       }
       const page = async (path: string, body?: object): Promise<unknown> => {
         const jwt = await signed()
-        return call(firmURL + path, jwt, { firm: true, headers: body ? { ...headers, 'Content-Type': 'application/json' } : headers, body: body && JSON.stringify(body) })
+        const used = token
+        try {
+          return await call(firmURL + path, jwt, { firm: true, headers: body ? { ...headers, 'Content-Type': 'application/json' } : headers, body: body && JSON.stringify(body) })
+        } catch (err) {
+          if (err instanceof WorkEmailError && err.code === 'denied' && token === used) token = undefined
+          throw err
+        }
       }
       /** One call to the AI, whose answer is passed on as it streams. Only a refusal of the account itself throws 'denied'. */
       const chat = async (body: string, signal: AbortSignal): Promise<Response> => {

@@ -22,10 +22,15 @@ export function MyTimesheet({ week, onWeek }: { week: string | null; onWeek: (we
   useEffect(() => {
     if (synced) refetch()
   }, [synced, refetch])
+  useEffect(() => {
+    if (error !== 'network') return
+    window.addEventListener('online', refetch)
+    return () => window.removeEventListener('online', refetch)
+  }, [error, refetch])
   return (
     <>
       <WeekControls read="my-week" week={week} onWeek={onWeek} />
-      {data ? <Week key={data.weekStart} week={data} /> : <WeekHeader monday={monday} />}
+      {data ? <Week key={data.weekStart} week={data} check={error ? refetch : undefined} /> : <WeekHeader monday={monday} />}
       {!data && <NotYet error={error} what="your timesheet" refetch={refetch} />}
     </>
   )
@@ -46,14 +51,14 @@ function state(week: MyWeek): string {
   return 'Not sent yet'
 }
 
-function Week({ week }: { week: MyWeek }) {
+function Week({ week, check }: { week: MyWeek; check?: () => void }) {
   const toast = useToast()
   const { data: here } = useQuery({ q: 'firm_days', start: week.weekStart }, { live: week.weekStart === thisWeek() })
   const { draft, busy } = useDraft(week.weekStart)
   const [everyDay, setEveryDay] = useState(false)
   const [checked, setChecked] = useState(false)
-  const lines = draft?.lines ?? week.lines
   const editable = week.status === 'draft' || week.status === 'rejected'
+  const lines = editable && draft ? draft.lines : week.lines
   const isoDay = (date: string) => new Date(`${date}T00:00:00Z`).getUTCDay() || 7
   const days = week.tracked.filter((d) => everyDay || d.seconds > 0 || here?.some((h) => h.date === d.date && Math.max(h.here_ms, h.waits_ms) >= QUARTER) || lines.some((l) => l.date === d.date) || week.workingDays.includes(isoDay(d.date)))
 
@@ -74,7 +79,11 @@ function Week({ week }: { week: MyWeek }) {
       <WeekHeader monday={week.weekStart} seconds={hours(lines)} />
       <div className="scroll">
         <div className="firm-sheet">
-          <p className="firm-state">{state(week)}</p>
+          <p className="firm-state" role="status">
+            {busy === 'send' ? 'Sending…' : check ? (
+              <>Couldn’t confirm this week’s status. <Button kind="quiet" onClick={check}>Check status</Button></>
+            ) : state(week)}
+          </p>
           {week.reviewNote && (
             <div className="firm-note">
               <b>{week.status === 'rejected' ? 'Sent back' : 'Reopened'}</b>
@@ -94,20 +103,20 @@ function Week({ week }: { week: MyWeek }) {
       {editable && (draft || lines.length > 0) && (
         <div className="firm-foot">
           <span className="grow" role="status">
-            {draft && 'Not saved yet'}
+            {draft && !busy && (check ? 'Changes kept in Daylens until you quit' : 'Not saved yet')}
           </span>
           {draft && (
             <>
               <Button kind="quiet" disabled={!!busy} onClick={() => edit(week, null)}>
                 Discard
               </Button>
-              <Button loading={busy === 'save'} disabled={!!busy} onClick={() => void send(false)}>
+              <Button loading={busy === 'save'} disabled={!!busy || !!check} onClick={() => void send(false)}>
                 Save
               </Button>
             </>
           )}
           {lines.length > 0 && (
-            <Button kind="primary" loading={busy === 'send'} disabled={!!busy} onClick={() => void send(true)}>
+            <Button kind="primary" loading={busy === 'send'} disabled={!!busy || !!check} onClick={() => void send(true)}>
               {week.status === 'rejected' ? 'Send again' : 'Send for approval'}
             </Button>
           )}

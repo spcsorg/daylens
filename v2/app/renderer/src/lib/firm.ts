@@ -162,10 +162,30 @@ function remembered(key: string): Places {
   return places
 }
 
+// The connection can drop after the firm accepts the week. Check that Monday, even if this week has changed.
+async function checkSend({ weekStart, version, lines }: Extract<FirmChange, { change: 'my-week' }>['body']): Promise<string | null> {
+  const query = { date: weekStart }
+  await load('my-week', query)
+  const answer = answers.get(keyOf('my-week', query))
+  const week = known('my-week', query)
+  for (const [key, old] of answers) {
+    if (split(key)[0] !== 'my-week' || (old.data as MyWeek | null)?.weekStart !== weekStart) continue
+    if (answer && !answer.error && week?.weekStart === weekStart) answers.set(key, answer)
+    else answers.set(key, { ...old, error: 'network' })
+  }
+  say()
+  if (!week || answer?.error || week.weekStart !== weekStart) return 'Couldn’t confirm whether your week was sent. Check its status when you’re back online.'
+  if (week.status !== 'submitted' && week.status !== 'approved') return 'Your firm hasn’t confirmed this week. Check it before sending again.'
+  const matches = week.version > version && week.lines.length === lines.length && week.lines.every((saved) =>
+    lines.some((line) => line.date === saved.date && line.projectId === saved.projectId && line.hours === saved.hours && line.description.trim() === saved.description))
+  return matches ? null : 'Your firm has a different version of this week.'
+}
+
 /** Makes one change and waits until what it touched is up to date. Says what went wrong, in the server's words when it has them. */
 export async function change(what: FirmChange): Promise<string | null> {
   const r = await act({ a: 'firm_change', ...what }).catch(() => ({ ok: false as const, error: 'network', message: undefined }))
   changes++
+  if (!r.ok && r.error === 'network' && what.change === 'my-week' && what.body.submit) return checkSend(what.body)
   const page: FirmPage = what.change === 'my-week' ? 'my-week' : 'approvals'
   // A saved week comes back whole, so it is shown without asking for it again.
   const saved = r.ok && what.change === 'my-week' ? (r.result as { data: MyWeek }).data : null
@@ -182,5 +202,6 @@ export async function change(what: FirmChange): Promise<string | null> {
   }
   if (r.ok) return null
   if (r.error === 'closed' || r.error === 'denied') void load(FIRM)
+  if (r.error === 'denied' && what.change === 'my-week') return what.body.submit ? 'Week not sent. Check your sign-in and try again.' : 'Week not saved. Check your sign-in and try again.'
   return r.message ?? 'Daylens couldn’t reach your firm. Check your connection and try again.'
 }

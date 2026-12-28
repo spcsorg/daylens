@@ -68,9 +68,11 @@ test('the firm’s pages share one token, name the member, and say what the serv
   }
   await says(Response.json({ error: 'refused', message: 'This week changed.' }, { status: 400 }), 'refused', 'This week changed.')
   await says(Response.json({ error: 'refused', message: 'No access.' }, { status: 403 }), 'closed', 'No access.')
-  await says(Response.json({ error: 'denied' }, { status: 403 }), 'denied')
+  await says(new Response('{"data":'), 'network')
   await says(new Response('<!doctype html>', { status: 404 }), 'missing')
   await says(Response.json({}, { status: 503 }), 'network')
+  await says(Response.json({ error: 'denied' }, { status: 403 }), 'denied')
+  replies.push(Response.json({ jwt: 'firm' }), Response.json(member))
   assert.ok(vault.load(), 'a page’s refusal never ends the sign-in')
 
   const signal = new AbortController().signal
@@ -89,6 +91,20 @@ test('the firm’s pages share one token, name the member, and say what the serv
   replies.push(Response.json({}))
   await auth.signOut()
   await assert.rejects(firm('/people'), fails('denied'))
+})
+
+test('a rejected send never lends its expired sign-in to the next firm read', async () => {
+  const { client, calls, replies } = fixture()
+  const auth = client()
+  await auth.send(member.email)
+  replies.push(signIn(complete, 'third'), Response.json({ jwt: 'session' }), Response.json(member))
+  const { page } = auth.firm(await auth.verify('424242'))
+  replies.push(Response.json({ jwt: 'old' }), Response.json(member), new Response(null, { status: 401 }))
+  await assert.rejects(page('/my-week', { submit: true }), fails('denied'))
+  replies.push(Response.json({ jwt: 'new' }), Response.json(member), Response.json({ pages: ['my-week'] }))
+  assert.deepEqual(await page(''), { pages: ['my-week'] })
+  assert.equal(calls.at(-1)!.headers.get('Authorization'), 'Bearer new')
+  assert.equal(calls.filter((c) => c.url.endsWith('/my-week')).length, 1)
 })
 
 test('email code uses the native client, rotates credentials and persists only after Daylens verifies membership', async () => {
