@@ -59,6 +59,56 @@ afterAll(async () => {
   await env.drop();
 });
 
+it("refuses a rename or switch after sending, preserving the original lines and unrelated IDs", async () => {
+  const first = mockOdoo(login);
+  const second = mockOdoo(login);
+  const isolated = await seededDatabase();
+  const owner = { memberId: isolated.tables.members.find((m) => m.role === "owner")!.id };
+  try {
+    for (const target of [first, second]) {
+      await target.start();
+      isolated.tables.projects.forEach((p, i) => {
+        target.odoo.accounts.push({ id: 100 + i, code: p.code });
+        target.odoo.projects.push({ id: 200 + i, account_id: 100 + i });
+      });
+      isolated.tables.members.forEach((m, i) => target.odoo.employees.push({ id: 300 + i, work_email: m.email }));
+    }
+    const save = (url: string) => saveOdoo(owner, { ...login, url }, isolated.db);
+    const send = () => sendToOdoo(owner, { weekStart: WEEK }, isolated.db);
+    const ids = async () => (await isolated.pool.query("select odoo_id from odoo_lines order by odoo_id")).rows;
+    await save(first.odoo.url);
+    await send();
+    const original = await ids();
+    expect(original.length).toBeGreaterThan(0);
+    await save(first.odoo.url);
+    expect(await ids()).toEqual(original);
+    const foreign = { ...first.odoo.lines.values().next().value!, name: "Independent work" };
+    second.odoo.lines.set(foreign.id, foreign);
+    second.odoo.next = foreign.id + 1;
+    const before = structuredClone(first.odoo.lines);
+    const unrelated = structuredClone(second.odoo.lines);
+    for (const change of [
+      { url: first.odoo.url.replace("127.0.0.1", "localhost") },
+      { url: second.odoo.url },
+      { url: first.odoo.url, database: "renamed" },
+    ]) {
+      await expect(saveOdoo(owner, { ...login, ...change }, isolated.db)).rejects.toThrow("Keep the same Odoo address and database");
+      expect(await getOdoo(owner, isolated.db)).toMatchObject({ url: first.odoo.url, database: login.database });
+      await save(first.odoo.url);
+      await send();
+      expect(await ids()).toEqual(original);
+      expect(first.odoo.lines).toEqual(before);
+      expect(second.odoo.lines).toEqual(unrelated);
+      expect(second.odoo.calls).toEqual([]);
+    }
+  } finally {
+    await first.stop();
+    await second.stop();
+    await isolated.pool.end();
+    await isolated.drop();
+  }
+}, 60_000);
+
 describe("the Odoo connection", () => {
   it("is the owner's to set, needs Odoo to accept it, and its API key is never read back", async () => {
     expect(await getOdoo(as("Paul Mwangi"), env.db)).toBeNull();

@@ -123,11 +123,12 @@ test('each day offline is counted, on its own day', async (t) => {
 })
 
 test('a failure that keeps happening is reported once a day, and an error the window survives is no crash', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: at(2) })
   const d = start(t)
   d.usage.share(true)
   await d.settle()
   await d.usage.report('CaptureExit', 'crashed')
-  t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 120_000 })
+  t.mock.timers.tick(120_000)
   await d.usage.report('CaptureExit', 'crashed')
   await d.usage.report('RendererException')
   t.mock.timers.tick(24 * 3600_000)

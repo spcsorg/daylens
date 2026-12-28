@@ -1,18 +1,18 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { initials } from "@/lib/format";
+import { Avatar } from "../../ui/Avatar";
 import { cardPose, DWELL_MS, INTENT_MS, LINGER_MS, type FolderState } from "../../../../app/renderer/src/screens/today/folderPose";
 
 const SHUT: FolderState = { active: false, open: false, raised: null };
-const MOST = 6;
+const MOST = 4;
 // The same outline as a day's folder in the desktop app: a lip along the top, higher at the right.
 const BACK = "M0 .0748Q0 0 .0627 0H.3351C.406 0 .3924 .085 .4768 .085H.9401Q1 .085 1 .1633V.9252Q1 1 .9401 1H.0599Q0 1 0 .9252Z";
 const FACE = "M0 .2136Q0 .1019 .0627 .1019H.4169C.4959 .1019 .4823 0 .5668 0H.9373Q1 0 1 .1117V.8835Q1 1 .9373 1H.0627Q0 1 0 .8835Z";
 const u = (n: number) => `calc(${n} * var(--u))`;
 
 /** A team as a folder of its clients. Resting on it or pressing it fans three of them out, and one under the pointer lifts. */
-export function TeamFolder({ name, tone, clients, people }: { name: string; tone: number; clients: string[]; people: string[] }) {
+export function TeamFolder({ name, tone, clients, people }: { name: string; tone: number; clients: string[]; people: { id: string; name: string }[] }) {
   const [s, setS] = useState(SHUT);
   const timer = useRef<number | undefined>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
@@ -76,7 +76,7 @@ export function TeamFolder({ name, tone, clients, people }: { name: string; tone
         <b>{name}</b>
         <span>{count}</span>
         <span className="folder-people">
-          {people.slice(0, MOST).map((p) => <span key={p} className="avatar">{initials(p)}</span>)}
+          {people.slice(0, MOST).map((p) => <Avatar key={p.id} id={p.id} name={p.name} />)}
           {people.length > MOST && <span className="avatar">+{people.length - MOST}</span>}
         </span>
       </button>

@@ -44,7 +44,7 @@ h1, h2, h3, p { margin: 0; }
   background: var(--bg-sidebar); color: var(--ink);
 }
 .rail-brand { display: flex; align-items: center; gap: 8px; height: 32px; flex: none; padding: 0 var(--space-8); margin-bottom: var(--space-8); font: var(--ent-headline); letter-spacing: -0.005em; }
-.rail-logo { width: 20px; height: 20px; background: url("../../app/renderer/src/styles/enterprise/logo.svg") center / contain no-repeat; }
+.rail-logo { width: 20px; height: 20px; background: url("../../app/renderer/src/screens/onboarding/welcome/logo.svg") center / contain no-repeat; }
 .sidebar .icon-btn { margin-left: auto; color: var(--muted); }
 .rail-links { display: flex; flex-direction: column; gap: 2px; min-height: 0; overflow-y: auto; }
 .sidebar hr, #rail-menu hr { border: 0; border-top: 1px solid var(--line); margin: var(--space-8); }
@@ -577,6 +577,8 @@ a.att-cell:hover { outline: 2px solid var(--ent-border); outline-offset: 1px; }
 .settings-stack input[type="time"]::-webkit-calendar-picker-indicator { opacity: 0.6; cursor: pointer; }
 .settings-warning { font: var(--ent-caption); color: var(--ent-negative); }
 .settings-edit { color: var(--ent-action); font: var(--ent-body-strong); }
+.settings-members td { padding-block: var(--space-8); }
+.settings-members td:nth-child(2) small { white-space: normal; }
 .settings-members small, .audit-log small { display: block; font: var(--ent-caption); color: var(--ent-muted); }
 .settings-members .status { font: var(--ent-body); color: var(--ent-secondary); }
 .settings-members .status.approved::before { background: var(--ent-positive); }

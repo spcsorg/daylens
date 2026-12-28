@@ -434,7 +434,7 @@ async function appIcon(id: string): Promise<Buffer | null> {
   if (hit) return hit
   const recorded = await query<string | null>({ q: 'app_path', id }).catch(() => null)
   if (isDaylens(id, recorded, process.execPath)) {
-    const png = nativeImage.createFromPath(paths.appIcon).resize({ width: 96, height: 96, quality: 'best' }).toPNG()
+    const png = nativeImage.createFromPath(paths.smallIcon).resize({ width: 96, height: 96, quality: 'best' }).toPNG()
     iconCache.set(id, png)
     return png
   }

@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it } from "vitest";
-import { getDirectory, ValidationError } from "@/lib/data";
+import { getMyWeek, saveMyWeek } from "@/lib/data/my-week";
+import { assign, createClient, createProject, getDirectory, setProjectArchived, ValidationError } from "@/lib/data";
 import { AccessError } from "@/lib/data/access";
 import { editDirectory, type DirectoryEdit } from "@/lib/data/directory";
 import { asAdmin } from "@/lib/db/client";
@@ -57,6 +58,8 @@ it("lets a whole-firm admin change staff assignments and records each change onc
   const clientId = tables.clients.find((c) => !tables.clientAssignments.some((r) => r.memberId === memberId && r.clientId === c.id))!.id;
   await editDirectory(actor, { kind: "team", memberId, teamId: teamId! }, db);
   await editDirectory(actor, { kind: "approver", memberId, approverId }, db);
+  const projectId = tables.projects.find((p) => p.clientId === clientId && !p.archivedAt)!.id;
+  await assign({ memberId: owner() }, { teamId: teamId!, projectId }, db);
   for (let i = 0; i < 2; i++) await editDirectory(actor, { kind: "client", memberId, clientId, assigned: true }, db);
   const result = await getDirectory(actor, db);
   expect(result.canManage).toBe(true);
@@ -142,4 +145,43 @@ it("keeps one team when two admins replace the same person's membership together
   expect(person.teamIds).toHaveLength(1);
   expect(choices).toContain(person.teamIds[0]);
   await editDirectory(actor, { kind: "team", memberId, teamId: person.teamIds[0]! }, env.db);
+});
+
+it("leaves assignments made on the Clients page when a client is ticked and unticked", async () => {
+  const { db, pool } = env;
+  const actor = { memberId: admin };
+  const memberId = randomUUID();
+  await pool.query(`insert into members (id, org_id, name, email, title, role, status)
+    values ($1, $2, 'Own projects', 'own.projects@kestrelvale.example', '', 'employee', 'active')`, [memberId, staff().orgId]);
+  const clientId = await createClient(actor, { name: "Four projects", code: "FOUR", billable: true, aliases: [], domains: [], emailDomains: [] }, db);
+  const project = (code: string) => createProject(actor, { clientId, name: code, code, billable: true, keywords: [] }, db);
+  const [dated, expired, archived] = [await project("DATED"), await project("EXPIRED"), await project("ARCHIVED")];
+  const current = await project("NEW");
+  await assign(actor, { projectId: dated, memberId, startsAt: "2099-02-01", endsAt: "2099-02-28" }, db);
+  await assign(actor, { projectId: expired, memberId, endsAt: "2001-01-01" }, db);
+  await assign(actor, { projectId: archived, memberId }, db);
+  await setProjectArchived(actor, archived, true, db);
+  const rows = async () => (await pool.query("select id, project_id, starts_at::text, ends_at::text from assignments where member_id = $1 order by id", [memberId])).rows;
+  const initial = await rows();
+  expect(initial).toHaveLength(3);
+  const give = (assigned: boolean) => editDirectory(actor, { kind: "client", memberId, clientId, assigned }, db);
+
+  await expect(give(true)).rejects.toThrow("On the Clients page");
+  expect((await getDirectory(actor, db)).people.find((p) => p.id === memberId)!.clients).toEqual([]);
+  await give(false);
+  expect(await rows()).toEqual(initial);
+  const id = await assign(actor, { projectId: current, memberId }, db);
+  const before = await rows();
+  await give(true);
+  expect(await rows()).toEqual(before);
+  const weekStart = "2026-11-23";
+  const week = await saveMyWeek({ memberId }, { weekStart, version: 0, submit: true, lines: [{ date: weekStart, projectId: current, hours: 1, description: "Review" }] }, db);
+  expect(week.status).toBe("submitted");
+  for (let i = 0; i < 2; i++) await give(false);
+  expect(await rows()).toEqual(before);
+  await pool.query("delete from assignments where id = $1", [id]);
+  const saved = await getMyWeek({ memberId }, weekStart, db);
+  expect(saved.lines).toMatchObject([{ projectId: current, hours: 1 }]);
+  expect(saved.projects).toMatchObject([{ id: current, dates: [] }]);
+  expect((await getMyWeek({ memberId }, "2026-11-16", db)).projects).toEqual([]);
 });
