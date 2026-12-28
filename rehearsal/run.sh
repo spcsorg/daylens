@@ -45,7 +45,7 @@ saved() {
 
 echo "== beta 3 on the invented record"
 open -g /Applications/Daylens.app; for i in $(seq 60); do mainpid >/dev/null && break; sleep 1; done; sleep 20
-yes "beta 3 opened" 'mainpid >/dev/null'; ok version "$(ver)" 2.0.0-beta.3
+yes "beta 3 opened" 'mainpid >/dev/null'; ok "beta 3 is in place" "$(ver)" "$OLD"
 t=$(now); yes "beta 3 records" "records $((t-20000))"; shot 1-beta3
 saved before
 M=$(q 'SELECT max(id) FROM observations'); T0=$(( $(now) - 3600000 )); S0=$(sums $M $T0 | tr '\n' ' '); echo "  rows $M, checks $S0"; P0=$(mainpid)
