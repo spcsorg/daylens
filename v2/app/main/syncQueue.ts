@@ -9,8 +9,8 @@ export type Interval = Pick<DayBlock, 'startMs' | 'endMs'>
 /** `until`: where the session kept private ended, when it went on after they kept it. */
 export type Kept = Interval & { until: number }
 type Identity = Pick<DayBlock, 'id' | 'startMs' | 'endMs' | 'kind' | 'clientId' | 'projectId'> & { sentEndMs: number | null }
-/** A day as it is now: every stretch still here and not kept private, matched or not, and those that several clients match. */
-export type DayNow = { here: readonly Interval[]; several: readonly Interval[] }
+/** A day as it is now: every stretch still here and not kept private, matched or not, and those matched only by words that stay here. */
+export type DayNow = { here: readonly Interval[]; hushed: readonly Interval[] }
 
 const HOUR_MS = 3_600_000
 const overlaps = (a: Interval, b: Interval) => a.startMs < b.endMs && a.endMs > b.startMs
@@ -22,7 +22,7 @@ const outside = ({ startMs, endMs }: Interval, cuts: readonly Interval[]): Inter
     : [x])), [{ startMs, endMs }])
 
 /** The parts of a stretch inside any of the others, touching parts joined. */
-function inside(span: Interval, others: readonly Interval[]): Interval[] {
+export function inside(span: Interval, others: readonly Interval[]): Interval[] {
   const parts: Interval[] = []
   for (const x of others.filter((o) => overlaps(o, span)).sort((a, b) => a.startMs - b.startMs)) {
     const startMs = Math.max(span.startMs, x.startMs)
@@ -127,9 +127,9 @@ export class SyncQueue {
   /**
    * `blocks`: what of the day is matched to a client now. A block the firm may have that no longer is one of them is taken
    * back only if it isn't here any more or was kept private. Otherwise it goes up as still here, naming no client, and the
-   * server keeps it if it was for a client or project this person has since lost, or if several clients match it now.
+   * server keeps it if it had one: a client lost or renamed, or two that now fit, takes nothing back.
    */
-  replaceDay(date: string, blocks: readonly DayBlock[], now: () => DayNow = () => ({ here: [], several: [] })): void {
+  replaceDay(date: string, blocks: readonly DayBlock[], now: () => DayNow = () => ({ here: [], hushed: [] })): void {
     const active = this.db.prepare<[string], Identity>('SELECT id, startMs, endMs, kind, sentEndMs, clientId, projectId FROM blocks WHERE day = ? AND digest IS NOT NULL')
     const save = this.db.prepare(`
       INSERT INTO blocks (id, day, startMs, endMs, kind, digest, pending, clientId, projectId, sentEndMs) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -177,18 +177,20 @@ export class SyncQueue {
         const span = { startMs: row.startMs, endMs: sentEndMs }
         let rest = outside(span, next)
         if (rest.length) rest = rest.flatMap((part) => inside(part, day().here))
-        // A block that is neither lost nor from an earlier version only stays where several clients match it.
-        if (rest.length && row.clientId && !lost({ ...row, sentEndMs })) rest = rest.flatMap((part) => inside(part, day().several))
-        if (!rest.length) {
+        if (rest.length && !lost({ ...row, sentEndMs })) rest = rest.flatMap((part) => outside(part, day().hushed))
+        // An earlier version's row names no client here, so what other blocks now cover is still asked about: the server
+        // keeps that only if its client or project is lost. Confidence 0 says so.
+        const covered = row.clientId ? [] : inside(span, next.filter((block) => block.id !== row.id))
+        const pieces = [...rest.map((part) => ({ part, confidence: null })), ...covered.map((part) => ({ part, confidence: 0 }))]
+        if (!pieces.length) {
           if (replaced) continue
           const tombstone = { id: row.id, startMs: row.startMs, endMs: sentEndMs, kind: row.kind, label: null, summary: null, app: null, clientId: null, projectId: null, confidence: null, attribution: null, deleted: true }
           save.run(row.id, date, row.startMs, sentEndMs, row.kind, null, JSON.stringify(tombstone), null, null, null)
           continue
         }
-        rest.forEach((part, i) => {
+        pieces.forEach(({ part, confidence }, i) => {
           const own = i === 0 && !replaced
           const id = own ? row.id : `${row.id}+${part.startMs}`
-          const confidence = day().several.some((x) => overlaps(x, part)) ? 0 : null
           const payload = JSON.stringify({ id, ...part, kind: row.kind, label: null, summary: quiet(part.startMs) ? '' : null, app: null, clientId: null, projectId: null, confidence, attribution: null, deleted: false })
           // The firm already has a split off piece, under the block it came from.
           save.run(id, date, part.startMs, part.endMs, row.kind, createHash('sha256').update(payload).digest(), payload,
@@ -196,6 +198,13 @@ export class SyncQueue {
         })
       }
     })()
+  }
+
+  /** What of a stretch has been handed over and not taken back, which the firm may have. */
+  held(span: Interval): Interval[] {
+    return inside(span, this.db.prepare<[number, number], Interval>(
+      'SELECT startMs, sentEndMs AS endMs FROM blocks WHERE digest IS NOT NULL AND startMs < ? AND sentEndMs > ?',
+    ).all(span.endMs, span.startMs))
   }
 
   /** The next blocks to upload. `sending` false only looks: while offline, nothing is handed over. */

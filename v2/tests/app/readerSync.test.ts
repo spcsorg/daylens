@@ -351,5 +351,22 @@ test('a second client that fits takes back nothing the first one had', async t =
   }
   assert.deepEqual(await run(PINE), [[false, 'pine', null]])
   const second = { id: 'two', name: 'Schedules', code: 'SCH', aliases: [], domains: [], emailDomains: [] }
-  assert.deepEqual(await run({ ...PINE, clients: [...PINE.clients, second] }), [[false, null, 0]])
+  assert.deepEqual(await run({ ...PINE, clients: [...PINE.clients, second] }), [[false, null, null]])
+})
+
+test('time the firm holds for a lost client says so, can be kept private, and isn’t offered again', async t => {
+  const { nine, sync, excel, keep } = workday(t)
+  excel(0, 20)
+  const day = new Date(T0).toLocaleDateString('en-CA')
+  const run = async (config: SyncConfig) => {
+    const { blocks } = await sync.batch({ type: 'sync', config }, () => {})
+    await sync.batch({ type: 'sync-ack', blocks }, () => {})
+  }
+  await run(PINE)
+  await run({ ...PINE, clients: [] })
+  assert.deepEqual(sync.share(nine, nine + 20 * MIN), { state: 'firm', clients: [], waits: false })
+  assert.equal(sync.days(day)![0]!.here_ms, 0)
+  keep(0, 20)
+  await run({ ...PINE, clients: [] })
+  assert.equal(sync.share(nine, nine + 20 * MIN)!.state, 'private')
 })

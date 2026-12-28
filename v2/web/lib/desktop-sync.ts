@@ -139,10 +139,11 @@ async function upload(tx: Tx, { orgId, memberId }: Scope, policy: Policy, retent
     ? await tx.select().from(b).where(and(own, eq(b.deleted, false), or(...dropped.map((old) => and(lte(b.start, old.start), gte(b.end, old.end))))))
     : [];
   const now = [
-    ...around.filter((x) => !latest.has(x.id)).map(({ id, start, end, label, clientId, projectId }) => ({ id, start: +start, end: +end, label, clientId, projectId })),
-    ...[...latest].filter(([, x]) => !x.deleted).map(([id, x]) => ({ id, start: x.startMs, end: x.endMs, label: x.label, clientId: x.clientId, projectId: x.projectId })),
+    ...around.filter((x) => !latest.has(x.id)).map(({ id, start, end, label, clientId, projectId, attribution }) => ({ id, start: +start, end: +end, label, clientId, projectId, attribution })),
+    ...[...latest].filter(([, x]) => !x.deleted).map(([id, x]) => ({ id, start: x.startMs, end: x.endMs, label: x.label, clientId: x.clientId, projectId: x.projectId, attribution: x.attribution })),
   ];
-  const stillThere = (old: typeof b.$inferSelect) => now.some((x) => x.id !== old.id && x.label !== null &&
+  // A correction is the person's own, so it never stands for what was there before.
+  const stillThere = (old: typeof b.$inferSelect) => now.some((x) => x.id !== old.id && x.label !== null && x.attribution !== "corrected" &&
     (x.clientId === null || (x.clientId === old.clientId && x.projectId === null)) && x.start <= +old.start && x.end >= +old.end);
 
   const rows = [...latest].map(([id, block]) => {
@@ -155,19 +156,23 @@ async function upload(tx: Tx, { orgId, memberId }: Scope, policy: Policy, retent
       throw new SyncError("invalid_attribution");
     }
     mark(startMs, endMs);
-    // Still on the computer, matched to no client now. It stays if its client or project has since been lost, or if
-    // several clients fit it (confidence 0). An empty summary says something in its hour is private.
-    if (kind === "work" && clientId === null && label === null) {
-      const source = sources.get(id)!.map((name) => stored.get(name))
-        .find((x) => x && !x.deleted && x.clientId && +x.start < endMs && +x.end > startMs && (confidence === 0 || lost(x)));
-      if (!source) return removed;
+    /** What the firm had, cut to what is still on the computer, without its words if that is less or "wordless". */
+    const keep = (source: typeof b.$inferSelect, wordless = false) => {
       const start = Math.max(+source.start, startMs);
       const end = Math.min(+source.end, endMs);
-      const wordless = summary === "" || start !== +source.start || end !== +source.end;
-      return { ...source, id, revision, start: new Date(start), end: new Date(end), label: wordless ? null : source.label, summary: wordless ? null : source.summary };
+      if (end <= start) return removed;
+      const drop = wordless || start !== +source.start || end !== +source.end;
+      return { ...source, id, revision, start: new Date(start), end: new Date(end), label: drop ? null : source.label, summary: drop ? null : source.summary };
+    };
+    // Still on the computer, matched to no client now: what had one stays. Confidence 0 says other blocks cover it now, so it
+    // stays only for a lost client or project. An empty summary says something in its hour is private.
+    if (kind === "work" && clientId === null && label === null) {
+      const source = sources.get(id)!.map((name) => stored.get(name))
+        .find((x) => x && !x.deleted && x.clientId && +x.start < endMs && +x.end > startMs && (confidence !== 0 || lost(x)));
+      return source ? keep(source, summary === "") : removed;
     }
     // Only the person's own correction moves time off what they've lost. An app up to beta 3 re-matches it by itself.
-    if (old && lost(old) && !(attribution === "corrected" && clientId)) return { ...old, revision };
+    if (old && lost(old) && !(attribution === "corrected" && clientId)) return keep(old);
     return { ...key, start: new Date(startMs), end: new Date(endMs), kind, label, summary, app, clientId, projectId, confidence, attribution };
   });
   // The member lock serializes revisions across devices. Replacing the whole row also erases old evidence on deletion.

@@ -190,7 +190,7 @@ test('what the firm has of a lost client is split around what is no longer here,
   queue.ack(queue.pending())
   queue.ack(queue.pending())
   const here = [{ startMs: lostAt, endMs: lostAt + 20 * 60_000 }, { startMs: lostAt + 30 * 60_000, endMs: lostAt + 60 * 60_000 }]
-  queue.replaceDay('2031-05-07', earlier.map((b) => ({ ...b, label: 'Edited' })), () => ({ here, several: [] }))
+  queue.replaceDay('2031-05-07', earlier.map((b) => ({ ...b, label: 'Edited' })), () => ({ here, hushed: [] }))
   const first = queue.pending()
   assert.equal(first.length, 99)
   assert.ok(first.every((b) => b.label === 'Edited'))

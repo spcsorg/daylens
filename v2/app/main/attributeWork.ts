@@ -14,8 +14,6 @@ export interface AttributionCorrection {
 // What the dashboard calls the project of a client that has none. Every such client shares it, so it says nothing about whose work this is.
 const DEFAULT_PROJECT = 'client work'
 const unassigned = { clientId: null, projectId: null, confidence: null }
-// No answer because more than one client or project fits, which a new client can cause to time already matched.
-const several = { ...unassigned }
 const display = (s: string | null, limit: number) => s?.replaceAll('\0', '').trim().slice(0, limit).toWellFormed() || null
 const fold = (s: string) => s.normalize('NFKC').toLowerCase().trim()
 const words = (s: string) => fold(s).replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
@@ -34,10 +32,10 @@ function editedAssignment(config: SyncConfig, summary: string | null) {
   const client = edit.client && fold(edit.client)
   const project = edit.project && fold(edit.project)
   const clients = client ? config.clients.filter((c) => fold(c.name) === client) : config.clients
-  if (client && clients.length !== 1) return clients.length ? several : unassigned
+  if (client && clients.length !== 1) return unassigned
   if (!project) return client ? { clientId: clients[0]!.id, projectId: null, confidence: 1 } : unassigned
   const matches = config.projects.filter((p) => fold(p.name) === project && clients.some((c) => c.id === p.clientId))
-  if (matches.length !== 1) return matches.length ? several : unassigned
+  if (matches.length !== 1) return unassigned
   return { clientId: matches[0]!.clientId, projectId: matches[0]!.id, confidence: 1 }
 }
 
@@ -91,12 +89,12 @@ function matcher(config: SyncConfig, corrections: readonly AttributionCorrection
     })
     const matches = (term: string) => input.some((s) => s.includes(' ' + term + ' '))
     const hits = clients.filter((c) => c.terms.some(matches) || c.domains.some((d) => within(site, d)) || c.emailDomains.some((d) => emails.some((e) => within(e, d))))
-    if (hits.length > 1) return several
+    if (hits.length > 1) return unassigned
     const terms = projects.flatMap(p => p.terms.filter(matches))
     if (terms.length) {
       // A common service name can occur at several firms. Every clue must fit the same engagement.
       const jobs = projects.filter(p => (!hits.length || p.clientId === hits[0]!.id) && terms.every(term => p.terms.includes(term)))
-      if (jobs.length !== 1) return several
+      if (jobs.length !== 1) return unassigned
       return { clientId: jobs[0]!.clientId, projectId: jobs[0]!.id, confidence: null }
     }
     // Even a repeatedly corrected template can move between clients. Require independent client evidence.
@@ -127,8 +125,8 @@ function totals(hour: HourRow): Span[] {
   return [{ s: hour.start_ms, e: hour.start_ms + ms, app_id: app?.id ?? '', app_name: app?.name ?? '', title: null, site: null, url: null }]
 }
 
-/** `quiet`: an hour whose words, though the person's own, stay on this computer. `contested`: told each stretch several clients fit. */
-export function daySnapshot(day: DayView, config: SyncConfig, corrections: readonly AttributionCorrection[] = [], spans?: readonly Span[], quiet: (hour: HourRow) => boolean = () => false, contested: (startMs: number, endMs: number) => void = () => {}): DayBlock[] {
+/** `quiet`: an hour whose words, though the person's own, stay on this computer. */
+export function daySnapshot(day: DayView, config: SyncConfig, corrections: readonly AttributionCorrection[] = [], spans?: readonly Span[], quiet: (hour: HourRow) => boolean = () => false): DayBlock[] {
   const attribute = matcher(config, corrections)
   const ordered = spans?.slice().sort((a, b) => a.s - b.s || a.e - b.e)
   const blocks: DayBlock[] = []
@@ -149,7 +147,6 @@ export function daySnapshot(day: DayView, config: SyncConfig, corrections: reado
       const site = host(span.site ?? '')
       const title = span.title ?? ''
       const match = assignment ?? attribute(title, app ?? '', site, [label, summary].join('\n'), span.app_id, startMs)
-      if (match === several) contested(startMs, endMs)
       const attribution = assignment ? 'corrected' : match.clientId ? 'auto' : null
       const description = label || activity(app ?? '', site, title)
       const prev = blocks.at(-1)

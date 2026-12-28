@@ -113,6 +113,7 @@ function WorkHeading({ g }: { g: WorkDetail }) {
 function shareText({ state, clients, waits }: FirmShare, firm: string): string {
   if (state === 'here') return `Not sent to ${firm}`
   if (state === 'private') return `Kept private from ${firm}`
+  if (!clients.length) return `${firm} has this`
   return `${firm} gets this ${waits ? 'tomorrow ' : ''}as ${clients.join(' and ')}`
 }
 

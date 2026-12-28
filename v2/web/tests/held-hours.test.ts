@@ -74,16 +74,13 @@ function computer(who: Person, file = path.join(folder, randomUUID() + ".db")) {
     const { clients, projects, timeZone } = (await desktopSync(who)) as never as { clients: never[]; projects: never[]; timeZone: string };
     const config = { clients, projects, timeZone };
     queue.setConfig(config);
-    const snapshot = (contested?: (startMs: number, endMs: number) => void) => {
+    const snapshot = () => {
       const open = queue.kept().reduce((left, k) => left.flatMap((x) => (x.e <= k.startMs || x.s >= k.until ? [x] : [{ ...x, e: k.startMs }, { ...x, s: k.until }].filter((p) => p.e > p.s))), spans);
       const hours = [...new Set(spans.flatMap((x) => Array.from({ length: Math.ceil((x.e - nine) / HOUR) }, (_, i) => nine + i * HOUR)))]
         .map((start_ms) => ({ start_ms, end_ms: start_ms + HOUR, recorded_until_ms: null, gap: false, from_history: false, title: null, edited: written.has(start_ms), summary: written.get(start_ms) ?? null, facts: { apps: [] } }));
-      return daySnapshot({ hours } as never, config, [], open, undefined, contested);
+      return daySnapshot({ hours } as never, config, [], open);
     };
-    queue.replaceDay(DAY, snapshot().filter((b) => b.clientId), () => {
-      const several: { startMs: number; endMs: number }[] = [];
-      return { here: snapshot((startMs, endMs) => several.push({ startMs, endMs })), several };
-    });
+    queue.replaceDay(DAY, snapshot().filter((b) => b.clientId), () => ({ here: snapshot(), hushed: [] }));
     for (let blocks = queue.pending(); blocks.length; blocks = queue.pending()) {
       await desktopSync(who, { deviceId: queue.deviceId, platform: "windows", appVersion: "2.0.0-beta.4", blocks });
       queue.ack(blocks);
@@ -215,6 +212,27 @@ it("moves an hour the person assigns by hand, once", async () => {
   expect([await firm(who, c), await firm(who, other)]).toEqual([60, 60]);
 });
 
+/** A block as a beta 3 app sends it, from and to in minutes. */
+function old3(from: number, to: number, revision: number, clientId: string | null, deleted = false) {
+  return {
+    id: String(nine + from * MIN), revision, startMs: nine + from * MIN, endMs: nine + to * MIN, kind: "work",
+    label: deleted ? null : "Ledger", summary: null, app: deleted ? null : "Excel", clientId, projectId: null as string | null, confidence: null, attribution: null, deleted,
+  };
+}
+const batchOf = (deviceId: string, ...blocks: unknown[]) => ({ deviceId, platform: "windows", appVersion: "2.0.0-beta.3", blocks });
+
+/** A queue as beta 3 left it. Each row: from and to in minutes, its revision, and whether beta 3 had dropped it. */
+function beta3Queue(deviceId: string, ...rows: [number, number, number, boolean?][]) {
+  const file = path.join(folder, randomUUID() + ".db");
+  const old = new Database(file);
+  old.exec("CREATE TABLE device (singleton INTEGER PRIMARY KEY CHECK(singleton = 1), id TEXT NOT NULL, config TEXT); CREATE TABLE blocks (id TEXT PRIMARY KEY, day TEXT NOT NULL, startMs INTEGER NOT NULL, endMs INTEGER NOT NULL, kind TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 1, digest BLOB, pending TEXT)");
+  old.prepare("INSERT INTO device (singleton, id) VALUES (1, ?)").run(deviceId);
+  const add = old.prepare("INSERT INTO blocks VALUES (?, ?, ?, ?, 'work', ?, ?, NULL)");
+  for (const [from, to, revision, dropped] of rows) add.run(String(nine + from * MIN), DAY, nine + from * MIN, nine + to * MIN, revision, dropped ? null : new Uint8Array([1]));
+  old.close();
+  return file;
+}
+
 /** As a beta 3 app, which sends everything and drops a block that merged into the one before. */
 async function beta3() {
   const who = await person();
@@ -233,11 +251,63 @@ async function beta3() {
   return { who, c, deviceId, block, send };
 }
 
-it("refuses a beta 3 app's drop of merged time, and still takes its deletion", async () => {
-  const { who, c, block, send } = await beta3();
+it("refuses a beta 3 app's drop of merged time", async () => {
+  const { who, c } = await beta3();
   expect(await firm(who, c)).toBe(30);
-  await send(block(0, 30, 3, null), block(30, 60, 4, null, true));
+});
+
+it("still takes a beta 3 app's deletion after the client is lost", async () => {
+  const who = await person();
+  const c = await client("Audit");
+  await onProject(who, c);
+  const deviceId = randomUUID();
+  await desktopSync(who, batchOf(deviceId, old3(30, 60, 1, c.id)));
+  await offEverything(who);
+  await desktopSync(who, batchOf(deviceId, old3(30, 60, 2, null, true)));
   expect(await firm(who, c)).toBe(0);
+});
+
+it("keeps time when a client is renamed, matched or set by hand", async () => {
+  const { who, c, pc } = await sentTwoHours();
+  pc.record(120, 180, "Plans.xlsx");
+  pc.write(2, "Client: " + c.name);
+  await pc.sync();
+  expect(await firm(who, c)).toBe(180);
+  await q("update clients set name = $2 where id = $1", [c.id, "Marigold" + ++n]);
+  await pc.sync();
+  expect(await firm(who, c)).toBe(180);
+});
+
+it("cuts an earlier row to what is still public when it refuses the new match", async () => {
+  const who = await person();
+  const c = await client("Payroll");
+  await onClient(who, c);
+  await onProject(who, c);
+  const deviceId = randomUUID();
+  await desktopSync(who, batchOf(deviceId, { ...old3(0, 60, 1, c.id), projectId: c.projectId }));
+  await q("update projects set archived_at = now() where id = $1", [c.projectId]);
+  const pc = computer(who, beta3Queue(deviceId, [0, 60, 1]));
+  pc.record(0, 60, c.name + " Payroll.xlsx");
+  pc.keep(30, 60);
+  await pc.sync();
+  expect([await firm(who, c, true), await firm(who, c)]).toEqual([30, 30]);
+});
+
+it("still lets an earlier project row be kept private after a new block covers it", async () => {
+  const who = await person();
+  const c = await client("Payroll");
+  await onClient(who, c);
+  await onProject(who, c);
+  const deviceId = randomUUID();
+  await desktopSync(who, batchOf(deviceId, { ...old3(30, 60, 1, c.id), projectId: c.projectId }));
+  await q("update projects set archived_at = now() where id = $1", [c.projectId]);
+  const pc = computer(who, beta3Queue(deviceId, [30, 60, 1]));
+  pc.record(0, 60, c.name + " ledger.xlsx");
+  await pc.sync();
+  expect([await firm(who, c, true), await firm(who, c)]).toEqual([30, 60]);
+  pc.keep(30, 60);
+  await pc.sync();
+  expect([await firm(who, c, true), await firm(who, c)]).toEqual([0, 30]);
 });
 
 it("lets the person take back merged time after updating from beta 3", async () => {
