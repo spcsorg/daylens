@@ -151,19 +151,30 @@ await step('Nothing of the real one’s changed', async () => {
   await wait(2000); spawnSync('sudo', ['pkill', '-INT', 'fs_usage']); await wait(2000)
   const changed = differ(before, real()); check('its app, record, settings, permissions, login item, keys, browser and Claude connections are byte for byte the same', changed.length === 0, `${before.size} compared. ` + changed.slice(0, 12).join(' | '))
   const lines = readFileSync(trace, 'utf8').split('\n').filter((l) => /Daylens TEST(\s+He\w*)?\.\d+\s*$/.test(l) || /Daylens TES\S*\s*$/.test(l)); say(`${lines.length} file events by Daylens TEST traced`)
-  const outside = lines.filter((l, i) => {
-    if (!/Daylens V2|\/Applications\/Daylens\.app|Keychains|NativeMessagingHosts|\.claude|claude_desktop|daylens-v2|History/.test(l) || l.includes(ROOT + '/')) return false
-    const relative = l.match(/\b(?:openat|unlinkat)\b.*\[(\d+)\]\/daylens-v2\.sqlite\s/)
-    if (!relative) return true
-    const fd = new RegExp(`\\bF=${relative[1]}\\s`)
+  const dirs = new Map(), outside = []
+  for (const l of lines) {
     const tid = l.trim().split('.').at(-1)
-    const parent = lines.slice(0, i).reverse().find((s) => s.trim().endsWith('.' + tid) && /\b(open|openat|close|dup|dup2)\b/.test(s) && fd.test(s))
-    say(`relative sqlite event: ${l.trim()} parent: ${parent?.trim()}`)
-    if (parent?.includes(ROOT + '/data ') && new RegExp(`\\bopen(?:at)?\\s+F=${relative[1]}\\s`).test(parent)) return false
-    say(lines.slice(i - 20, i + 4).join('\n'))
-    return true
-  })
-  check('it opened none of them either', lines.length > 100 && outside.length === 0, outside.slice(0, 8).join('\n'))
+    const fd = l.match(/\b(openat|open|close|dup2?)\s+F=(\d+)\s/)
+    const relative = l.match(/\b(?:openat|unlinkat)\b.*\[(\d+)\]\/(.+?)\s+\d+\.\d+\s/)
+    const base = relative && dirs.get(tid + ':' + relative[1])
+    const resolved = base && path.resolve(base, relative[2])
+    if (fd) {
+      const key = tid + ':' + fd[2]
+      dirs.delete(key)
+      const absolute = l.match(/(\/Users\/.+?)\s+\d+\.\d+\s/)?.[1]
+      const target = relative ? resolved : absolute
+      if (fd[1].startsWith('open') && target) dirs.set(key, path.normalize(target))
+    }
+    if (!/Daylens V2|\/Applications\/Daylens\.app|Keychains|NativeMessagingHosts|\.claude|claude_desktop|daylens-v2|History/.test(l) || l.includes(ROOT + '/')) continue
+    if (relative) say(`${l.trim()} resolved: ${resolved}`)
+    if (resolved?.startsWith(ROOT + '/')) continue
+    if (/\sgetattrlist\s+\/Users\/runner\/Library\/Keychains(?:\/login\.keychain-db)?\s/.test(l)) {
+      say('Keychain file metadata only: ' + l.trim())
+      continue
+    }
+    outside.push(l)
+  }
+  check('it opened none of them either', lines.length > 100 && outside.length === 0, outside.join('\n'))
   say('new in the home folders: ' + support().filter((n) => !lib.includes(n)).join(', '))
 })
 await step('Both open, side by side', async () => {
