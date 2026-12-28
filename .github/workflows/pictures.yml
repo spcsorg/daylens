@@ -1,0 +1,76 @@
+name: Pictures
+# A temporary branch, never merged: the web dashboard before and now, with the invented sample firm.
+
+on:
+  push:
+    branches: [check-ask-height]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: true
+
+jobs:
+  pictures:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: daylens
+          POSTGRES_PASSWORD: daylens
+          POSTGRES_DB: daylens
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U daylens"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      NEW_DB: postgres://daylens:daylens@localhost:5432/daylens
+      OLD_DB: postgres://daylens:daylens@localhost:5432/older
+      DAYLENS_DEV_SIGN_IN: "1"
+      OUT: /tmp/pictures
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: new
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: 72ffcaad7dc45232d4c6db0591a2de57e5f7fbcb
+          path: old
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - run: |
+          # The older sample firm still has a team the newer one doesn't, so both use the newer names.
+          cp new/v2/web/lib/domain/firm.ts old/v2/web/lib/domain/firm.ts
+          (cd old/v2/web && npm ci --no-audit --no-fund) & (cd new/v2/web && npm ci --no-audit --no-fund); wait
+          mkdir -p /tmp/pw /tmp/raw "$OUT" && cd /tmp/pw && npm init -y >/dev/null && npm install --no-audit --no-fund playwright-core@1.56.1
+      - run: |
+          key=$(openssl rand -base64 32); echo "::add-mask::$key"; echo "ODOO_KEY_SECRET=$key" >> "$GITHUB_ENV"
+      - run: |
+          PGPASSWORD=daylens createdb -h localhost -U daylens older
+          (cd old/v2/web && export DATABASE_URL="$OLD_DB" && npm run db:migrate && npm run db:seed)
+          (cd new/v2/web && export DATABASE_URL="$NEW_DB" && npm run db:migrate && npm run db:seed)
+      - run: |
+          (cd old/v2/web && DATABASE_URL="$OLD_DB" exec npx next dev -p 3918 -H 127.0.0.1) > "$OUT/server-old.log" 2>&1 &
+          (cd new/v2/web && DATABASE_URL="$NEW_DB" DAYLENS_WEB_URL=http://127.0.0.1:3917 exec npx next dev -p 3917 -H 127.0.0.1) > "$OUT/server-now.log" 2>&1 &
+          for p in 3917 3918; do for i in $(seq 90); do curl -fs -o /dev/null http://127.0.0.1:$p/sign-in && break; sleep 1; done; done
+          cp new/.github/pictures/take.mjs /tmp/pw/
+          node /tmp/pw/take.mjs 2>&1 | tee "$OUT/notes.txt"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: pictures
+          path: /tmp/pictures
+          retention-days: 3
