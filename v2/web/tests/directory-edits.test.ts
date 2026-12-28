@@ -151,7 +151,8 @@ it("lets someone without a team send hours on a client they're given", async () 
   const memberId = randomUUID();
   await pool.query(`insert into members (id, org_id, name, email, title, role, status)
     values ($1, $2, 'No team', 'no.team@kestrelvale.example', '', 'employee', 'active')`, [memberId, staff().orgId]);
-  const { clientId } = tables.projects.find((p) => !p.archivedAt)!;
+  // An earlier test archives the first client.
+  const { clientId } = tables.projects.find((p) => !p.archivedAt && p.clientId !== tables.clients[0]!.id)!;
   const open = tables.projects.filter((p) => p.clientId === clientId && !p.archivedAt).map((p) => p.id).sort();
   const theirs = async () => (await getMyWeek({ memberId }, "2026-11-23", db)).projects.map((p) => p.id).sort();
   const give = (assigned: boolean, id = clientId) => editDirectory(actor, { kind: "client", memberId, clientId: id, assigned }, db);
