@@ -577,6 +577,8 @@ a.att-cell:hover { outline: 2px solid var(--ent-border); outline-offset: 1px; }
 .settings-stack input[type="time"]::-webkit-calendar-picker-indicator { opacity: 0.6; cursor: pointer; }
 .settings-warning { font: var(--ent-caption); color: var(--ent-negative); }
 .settings-edit { color: var(--ent-action); font: var(--ent-body-strong); }
+.settings-members td { padding-block: var(--space-8); }
+.settings-members td:nth-child(2) small { white-space: normal; }
 .settings-members small, .audit-log small { display: block; font: var(--ent-caption); color: var(--ent-muted); }
 .settings-members .status { font: var(--ent-body); color: var(--ent-secondary); }
 .settings-members .status.approved::before { background: var(--ent-positive); }

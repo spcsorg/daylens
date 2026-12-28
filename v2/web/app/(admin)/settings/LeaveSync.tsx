@@ -19,7 +19,7 @@ export function LeaveSync({ sync, canEdit, timeZone }: { sync: LeaveSyncState; c
       notify(r.ok ? { text: done } : { text: r.message, error: true });
     });
   return (
-    <div className="settings-stack">
+    <div className="settings-stack" style={{ marginTop: "var(--space-32)" }}>
       <div>
         <h2 className="settings-heading">Leave</h2>
         <div className="settings-card">
