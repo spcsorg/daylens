@@ -1,13 +1,15 @@
 "use client";
 
 import { usePathname, useRouter } from "next/navigation";
-import { useTransition, type ReactNode } from "react";
+import { useState, useTransition, type ReactNode } from "react";
 import { Daylight } from "../../../app/renderer/src/screens/onboarding/Daylight";
 import { Sky } from "../../../app/renderer/src/screens/onboarding/Sky";
 import { useWideStage } from "../sign-in/SignInStage";
 import { ToastView, useToast } from "../ui/controls";
 import { finish } from "./actions";
 import { SKY, STEPS, stepHref, type Step } from "./steps";
+
+export const saveFailed = () => ({ ok: false as const, message: "We couldn’t save that. Check your connection and try again." });
 
 const useStep = () => {
   const name = usePathname().split("/")[2];
@@ -33,7 +35,7 @@ export function SetupFrame({ children }: { children: ReactNode }) {
         aria-busy={busy}
         disabled={busy}
         onClick={() => start(async () => {
-          const r = await finish("welcome");
+          const r = await finish("welcome").catch(saveFailed);
           if (r.ok) router.push("/overview");
           else notify({ text: r.message, error: true });
         })}
@@ -75,11 +77,16 @@ export function SetupStep({ title, line, tools, card, go, skip, onBack, children
   const [busy, start] = useTransition();
   const [toast, notify] = useToast();
   const back = stepHref(step, -1);
+  const [added, setAdded] = useState(false);
   const leave = (save?: Go["save"]) => start(async () => {
-    const saved = save ? await save() : true;
-    if (typeof saved === "string") return notify({ text: saved, error: true });
-    if (!saved) return;
-    const r = await finish(step!);
+    // Adding the list and finishing the step are separate requests. Retry only the one that failed.
+    if (save && !added) {
+      const saved = await save();
+      if (typeof saved === "string") return notify({ text: saved, error: true });
+      if (!saved) return;
+      setAdded(true);
+    }
+    const r = await finish(step!).catch(saveFailed);
     if (r.ok) router.push(stepHref(step, 1) ?? "/overview");
     else notify({ text: r.message, error: true });
   });
@@ -91,8 +98,8 @@ export function SetupStep({ title, line, tools, card, go, skip, onBack, children
           <h1>{title}</h1>
           {line && <p>{line}</p>}
         </div>
-        {tools && <div className="setup-tools">{tools}</div>}
-        <div className="setup-body">{children}</div>
+        {tools && <div className="setup-tools" inert={busy || added}>{tools}</div>}
+        <div className="setup-body" inert={busy || added}>{children}</div>
         <footer className="setup-foot">
           <div className="wl-steps" role="img" aria-label={`Step ${STEPS.indexOf(step!) + 1} of ${STEPS.length}`}>
             {STEPS.map((x) => <span key={x} className={x === step ? "on" : undefined} />)}

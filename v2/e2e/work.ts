@@ -65,6 +65,7 @@ export async function fakeServices(d: Daylens, offline = false, person = member)
         if (request.method === 'GET') sync.read.push(page)
         if (!sync.firm) return new Response('<!doctype html>', { status: 404 })
         if (sync.firmMs) await new Promise((resolve) => setTimeout(resolve, sync.firmMs))
+        if (sync.offline) return Response.json({ error: 'unavailable' }, { status: 503 })
         if (request.method === 'POST') {
           if (sync.refuse) return Response.json({ error: 'refused', message: sync.refuse }, { status: 400 })
           const body = await request.json()

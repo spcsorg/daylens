@@ -72,6 +72,33 @@ test('an admin’s pages open at once while the server takes two seconds, in lig
   }
 })
 
+test('an uncached week shows progress during the first read and a retry, then the empty result', async () => {
+  const { d, service } = await start('admin')
+  try {
+    await place(d, 'People').click()
+    await expect(main(d).getByRole('heading', { name: 'Work' })).toBeVisible()
+    await service.evaluate((s) => {
+      s.offline = true
+      s.firmMs = 1200
+      s.firm!.answers.people = []
+    })
+    const previous = d.window.getByRole('button', { name: 'Previous week' })
+    const progress = main(d).getByRole('status', { name: 'Loading the people' })
+    await previous.press('Enter')
+    await expect(progress).toBeVisible()
+    const retry = main(d).getByRole('button', { name: 'Try again' })
+    await expect(retry).toBeVisible()
+    await service.evaluate((s) => void (s.offline = false))
+    await retry.click()
+    await expect(progress).toBeVisible()
+    await expect(retry).toHaveCount(0)
+    await expect(main(d).getByText('No one has joined yet.')).toBeVisible()
+    await done(d, service)
+  } finally {
+    await close(d)
+  }
+})
+
 test('an approver approves a week, sends one back with a reason, and moves on without the browser', async () => {
   const { d, service } = await start('approver')
   try {

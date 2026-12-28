@@ -75,6 +75,14 @@ async function ask(page: FirmRead | '', query: Query = {}): Promise<void> {
   say()
 }
 
+function answerFor(key: string) {
+  const answer = answers.get(key)
+  if (answer || asking.has(key)) return answer
+  // A refusal of the account cancels even the reads that haven't answered yet.
+  const firm = answers.get(keyOf(FIRM))
+  return firm?.error === 'missing' ? firm : undefined
+}
+
 function load(page: FirmRead | '', query?: Query): Promise<void> {
   const key = keyOf(page, query)
   const now = asking.get(key)
@@ -82,7 +90,12 @@ function load(page: FirmRead | '', query?: Query): Promise<void> {
   const next = ask(page, query).finally(() => {
     if (asking.get(key) === next) asking.delete(key)
   })
+  const retry = page && answerFor(key)?.data === null
   asking.set(key, next)
+  if (retry) {
+    answers.delete(key)
+    say()
+  }
   return next
 }
 
@@ -99,7 +112,7 @@ const FRESH = 60_000
 /** Asks once it opens and again when the window comes back, after a minute away. */
 function useAnswer(page: FirmRead | '' | null, query?: Query) {
   const key = page === null ? null : keyOf(page, query)
-  const answer = useSyncExternalStore(watch, () => (key === null ? undefined : answers.get(key)))
+  const answer = useSyncExternalStore(watch, () => (key === null ? undefined : answerFor(key)))
   const refetch = useCallback(() => {
     if (key !== null) void load(...split(key))
   }, [key])
