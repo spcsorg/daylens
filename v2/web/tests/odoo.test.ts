@@ -156,11 +156,26 @@ describe("the stored API key", () => {
 });
 
 describe("sending approved timesheets", () => {
-  it("creates each line once, mapping projects by code and people by work email, and lists who it couldn't send", async () => {
+  it("shows a refused import without counting the line as sent", async () => {
+    odoo.refuse = { model: "account.analytic.line", method: "load", name: "ValidationError", message: "The week is locked." };
+    try {
+      await expect(sendToOdoo(as("Paul Mwangi"), { weekStart: WEEK }, env.db)).rejects.toThrow("Odoo said: The week is locked.");
+      expect(odoo.lines.size).toBe(0);
+    } finally {
+      odoo.refuse = null;
+    }
+  });
+
+  it("finishes a partial send after a lost reply, keeping each line once and listing who it couldn't send", async () => {
     const sheets = await approved();
     const missing = sheets[0]!;
     odoo.employees = odoo.employees.filter((e) => e.work_email.toLowerCase() !== missing.email.toLowerCase());
+    odoo.loseLineReply = 2;
+    await expect(sendToOdoo(as("Paul Mwangi"), { weekStart: WEEK }, env.db)).rejects.toThrow(/Couldn’t reach Odoo/);
+    expect(odoo.lines.size).toBe(2);
+    const accepted = [...odoo.lines.keys()];
     const result = await sendToOdoo(as("Paul Mwangi"), { weekStart: WEEK }, env.db);
+    expect([...odoo.lines.keys()]).toEqual(expect.arrayContaining(accepted));
     expect(result.sent.map((s) => s.name).sort()).toEqual(sheets.slice(1).map((s) => s.name).sort());
     expect(result.skipped).toEqual([{ name: missing.name, reason: `Odoo has no employee with the work email ${missing.email}.` }]);
 
@@ -175,6 +190,7 @@ describe("sending approved timesheets", () => {
     await sendToOdoo(as("Paul Mwangi"), { weekStart: WEEK }, env.db);
     expect([...odoo.lines.keys()]).toEqual(ids);
     expect(odoo.calls).not.toContain("account.analytic.line.create");
+    expect(odoo.calls).not.toContain("account.analytic.line.load");
     const audits = (await env.db.execute(sql`select target from audit_log where action = 'timesheet.sent_to_odoo'`)).rows as { target: string }[];
     expect(new Set(audits.map((a) => a.target))).toEqual(new Set(sheets.slice(1).map((s) => "timesheet:" + s.id)));
   });
@@ -183,8 +199,15 @@ describe("sending approved timesheets", () => {
     const [changed, other] = (await approved()).slice(1);
     const before = await lines([changed!.id]);
     expect(before.length).toBeGreaterThan(1);
-    await reopenTimesheet(as("Paul Mwangi"), { id: changed!.id, version: changed!.version }, "Wrong client on Tuesday", env.db);
     const [gone, kept] = before;
+    const lost = [...odoo.lines.values()].find((l) => l.employee_id === odooEmployee(changed!.email) && l.date === gone!.date && l.project_id === odooProject(projectCode(gone!.project_id)))!;
+    odoo.lines.delete(lost.id);
+    const manual = { ...lost, id: odoo.next++ };
+    odoo.lines.set(manual.id, manual);
+    odoo.externalIds.set(manual.id, odoo.externalIds.get(lost.id) + "_copy");
+    odoo.loseLineReply = 1;
+    await expect(sendToOdoo(as("Paul Mwangi"), { weekStart: WEEK }, env.db)).rejects.toThrow(/Couldn’t reach Odoo/);
+    await reopenTimesheet(as("Paul Mwangi"), { id: changed!.id, version: changed!.version }, "Wrong client on Tuesday", env.db);
     await env.pool.query("delete from timesheet_lines where timesheet_id = $1 and date = $2 and project_id = $3", [changed!.id, gone!.date, gone!.project_id]);
     await env.pool.query("update timesheet_lines set hours = 0.25 where timesheet_id = $1 and date = $2 and project_id = $3", [changed!.id, kept!.date, kept!.project_id]);
     const { version } = (await env.pool.query("select version from timesheets where id = $1", [changed!.id])).rows[0];
@@ -193,6 +216,8 @@ describe("sending approved timesheets", () => {
     odoo.lines.delete(deleted.id);
 
     await sendToOdoo(as("Paul Mwangi"), { weekStart: WEEK }, env.db);
+    expect(odoo.lines.get(manual.id)).toEqual(manual);
+    odoo.lines.delete(manual.id);
     const mine = [...odoo.lines.values()].filter((l) => l.employee_id === odooEmployee(changed!.email));
     expect(sorted(mine.map((l) => [l.date, l.unit_amount]))).toEqual(sorted((await lines([changed!.id])).map((l) => [l.date, l.hours])));
     expect([...odoo.lines.values()].some((l) => l.employee_id === deleted.employee_id && l.date === deleted.date && l.project_id === deleted.project_id)).toBe(true);
