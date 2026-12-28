@@ -37,9 +37,9 @@ const hours={commit:process.env.GITHUB_SHA, platform:process.platform}
 const appPath=win?path.join(process.env.LOCALAPPDATA,'Programs','daylens-enterprise-test','Daylens Enterprise TEST.exe'):'/Applications/Daylens Enterprise TEST.app/Contents/MacOS/Daylens Enterprise TEST'
 let web,tab,db,server,app,desktop,child,installed=false
 try {
-run(path.join(bin,win?'initdb.exe':'initdb'),['-D',data,'-U','daylens','-A','trust','-E','UTF8','--locale=C','--no-sync'])
-db=spawn(path.join(bin,win?'postgres.exe':'postgres'),['-D',data,'-h','127.0.0.1','-p','54873','-c','unix_socket_directories='],{stdio:'inherit'})
-await wait(3500)
+assertRunner()
+function assertRunner(){ if(process.env.RUNNER_ENVIRONMENT!=='github-hosted'||!win) throw Error('Hosted Windows only') }
+env.DATABASE_URL='postgres://postgres:root@127.0.0.1:5432/daylens_test_0334b24f'
 execFileSync(process.execPath,['node_modules/tsx/dist/cli.mjs','scripts/test-firm.ts','drizzle','../try/days.json'],{cwd:'web',env,stdio:'inherit'})
 server=spawn(process.execPath,['web/.next/dashboard/web/server.js'],{env,stdio:'inherit'})
 if (!await until(up,60000)) throw Error('No local dashboard')

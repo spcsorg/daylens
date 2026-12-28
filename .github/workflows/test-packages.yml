@@ -1,13 +1,13 @@
-name: Enterprise TEST installers
+name: Existing Windows TEST installer
 on:
   push:
-    branches: [enterprise-test-build]
-permissions: { contents: read }
+    branches: [test-installed-windows]
+permissions: { contents: read, actions: read }
 jobs:
   install:
     strategy:
       fail-fast: false
-      matrix: { os: [macos-15, windows-2025, ubuntu-24.04] }
+      matrix: { os: [windows-2025] }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 35
     defaults: { run: { shell: bash, working-directory: v2 } }
@@ -22,36 +22,21 @@ jobs:
         with: { persist-credentials: false }
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with: { node-version: 26.13.0, cache: npm, cache-dependency-path: 'v2/**/package-lock.json' }
-      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
-        if: runner.os == 'Windows'
-        with: { dotnet-version: 10.0.x }
-      - run: npm ci && npx playwright install chromium
-      - if: runner.os != 'Linux'
+      - run: npm ci --ignore-scripts && npx playwright install chromium
+      - run: |
+          gh run download 52209198628 -n TEST-windows-2025
+          sha256sum -c kit.sha256
+          test "$(git rev-parse 0334b24feadf61bad3bd0f1d450e7c718affdcc3)" = "$(tr -d '\r\n' < kit.commit)"
+        env: { GH_TOKEN: '${{ github.token }}' }
+      - shell: pwsh
         run: |
-          npm run build:sqlite
-          npm run app:package
-          mkdir -p kit
-          if [[ "$RUNNER_OS" = Windows ]]; then cp build/enterprise/*.exe kit/Daylens-Enterprise-TEST.exe; else cp build/enterprise/*.dmg kit/Daylens-Enterprise-TEST.dmg; fi
-          shasum -a 256 kit/* > kit.sha256 || sha256sum kit/* > kit.sha256
-          cat kit.sha256
-          echo "$GITHUB_SHA" > kit.commit
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        if: runner.os != 'Linux'
-        with:
-          name: TEST-${{ matrix.os }}
-          path: |
-            v2/kit/
-            v2/kit.sha256
-            v2/kit.commit
-          if-no-files-found: error
-          retention-days: 2
-          compression-level: 0
+          $pg = Get-Service 'postgresql*' | Select-Object -First 1
+          Set-Service $pg.Name -StartupType Manual
+          Start-Service $pg.Name
       - run: cd web && npm ci && npm run package:local
       - run: |
           mkdir -p try/shots
           cp ../testbuild/{installed.mjs,person.ps1} try/
-          mkdir try/pg
-          (cd try/pg && npm pack --silent @embedded-postgres/$(node -p "process.platform === 'win32' ? 'windows' : process.platform")-$(node -p process.arch)@18.7.0-beta.19 && tar xzf ./*.tgz && cd package && if [ -f scripts/hydrate-symlinks.js ]; then node scripts/hydrate-symlinks.js; fi && chmod +x native/bin/*)
           node try/installed.mjs
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
