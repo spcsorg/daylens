@@ -95,6 +95,38 @@ export function peopleTable(rows: PersonRow[], weekOf: string): Table {
   };
 }
 
+function distinctNames<T>(items: T[], key: (item: T) => string, label: (item: T, group: T[]) => T) {
+  const name = (item: T) => key(item).normalize().toLowerCase();
+  const groups = Map.groupBy(items, name);
+  const pending = new Set([...groups.values()].filter(group => group.length > 1));
+  const renamed = new Map<T, T>();
+  for (const group of pending) {
+    for (const item of group) {
+      const next = label(item, group);
+      renamed.set(item, next);
+      // A generated label may already be another person's or project's name.
+      const existing = groups.get(name(next));
+      if (existing) pending.add(existing);
+    }
+  }
+  return items.map(item => renamed.get(item) ?? item);
+}
+
+export function timesheetExportRows(people: QueueRow[], sent: SentLine[]) {
+  const rows = distinctNames(people, p => p.name, (p, matches) => {
+    const short = p.memberId.slice(0, 8);
+    const clash = matches.some(m => m !== p && m.memberId.startsWith(short));
+    return { ...p, name: `${p.name} (${clash ? p.memberId : short})` };
+  });
+
+  const members = new Set(people.map(p => p.memberId));
+  const lines = sent.filter(l => members.has(l.memberId));
+  const projects = new Map(lines.map(l => [l.projectId, l]));
+  const named = distinctNames([...projects.values()], l => JSON.stringify([l.client, l.project]), l => ({ ...l, project: `${l.projectCode} · ${l.project}` }));
+  const labels = new Map(named.map(l => [l.projectId, l.project]));
+  return { rows, lines: lines.map(l => ({ ...l, project: labels.get(l.projectId)! })) };
+}
+
 export function timesheetsTable(rows: QueueRow[], weekOf: string, timeZone: string): Table {
   return {
     name: `Timesheets, week of ${weekOf}`,
@@ -105,7 +137,7 @@ export function timesheetsTable(rows: QueueRow[], weekOf: string, timeZone: stri
       r.teams.join(", "),
       r.sheet ? hours(r.hours * 3600) : null,
       hours(r.trackedSeconds),
-      r.hours ? percent(r.billableHours / r.hours) : null,
+      r.hours ? Math.round(r.billableHours * 100 / r.hours) : null,
       sentAt(r, timeZone),
       timesheetFlags(r).join(" · ") || null,
       STATUS[r.status],
