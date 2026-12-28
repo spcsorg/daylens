@@ -24,7 +24,6 @@ export type WorkAction =
   | { a: 'work_send'; email: string }
   | { a: 'work_verify'; code: string }
   | { a: 'work_sign_out' }
-  | { a: 'work_welcome'; step: 1 | 2 | 3 }
   | { a: 'work_start' }
 
 // What is left to do in macOS's Accessibility list: turn Daylens on, add it, or remove an old entry first.

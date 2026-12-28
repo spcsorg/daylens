@@ -1,14 +1,12 @@
-import { useLayoutEffect, useState } from 'react'
-import { act } from '../../lib/api.ts'
+import { useLayoutEffect, useState, type ReactNode } from 'react'
 import { Button } from '../../ui/controls.tsx'
-import { WELCOME_STEPS as STEPS } from './copy.ts'
-import { FirmEntry, FirmSees } from './FirmSees.tsx'
-import { Preview } from './Preview.tsx'
+import { Icon } from '../../ui/Icon.tsx'
+import { welcomeTitle, WELCOME_LEAD, WELCOME_ROWS } from './copy.ts'
 import { SignIn } from './SignIn.tsx'
-import { Sky } from './Sky.tsx'
-import logo from './welcome/logo.svg'
 import '../../styles/enterprise.css'
 import './welcome.css'
+import { Daylight } from './Daylight.tsx'
+import './first-run.css'
 
 export interface WelcomeAuth {
   error?: string
@@ -16,67 +14,49 @@ export interface WelcomeAuth {
   verify(code: string): Promise<void>
 }
 
-/** Sign-in, three steps, then what the firm sees and Start Daylens. `reread` shows only that last page, to someone already recording. */
-export function Welcome({ onStart, starting, auth, firm, reread }: { onStart: () => void; starting: boolean; auth?: WelcomeAuth; firm?: string; reread?: boolean }) {
+/** A page of setup beside the lake. The lake stays from sign-in to the last page, with the sun where it was left. */
+export function FirstRun({ children }: { children: ReactNode }) {
   // Setup keeps the dashboard's look, which goes when the app itself opens.
   useLayoutEffect(() => {
     document.documentElement.dataset.edition = 'enterprise'
     return () => void delete document.documentElement.dataset.edition
   }, [])
-  const [verified, setVerified] = useState(false)
-  const [step, setStep] = useState(reread ? STEPS.length : 0)
-  const s = STEPS[step]
-  const signIn = auth && !verified
-  const phase = signIn ? 0 : step + 1
-  const sky = Math.min(phase, STEPS.length)
-  const next = () => {
-    if (!s) return onStart()
-    void act({ a: 'work_welcome', step: s.phase }).catch(() => {})
-    setStep(step + 1)
-  }
   return (
-    <div className="welcome" data-phase={sky}>
-      <div className="wl-left">
-        <img src={logo} width={28} height={28} alt="Daylens" />
-        <div className="wl-spacer" />
-        {signIn ? (
-          <SignIn auth={auth} onVerified={() => setVerified(true)} />
-        ) : (
-          <div className="wl-content">
-            <div className="wl-heading" key={step}>
-              {s ? (
-                <>
-                  <h1>{s.title}</h1>
-                  <p>{s.lead}</p>
-                </>
-              ) : (
-                <FirmSees firm={firm} />
-              )}
-            </div>
-            <div className="wl-actions">
-              {step > 0 && !reread && (
-                <Button kind="quiet" onClick={() => setStep(step - 1)} disabled={starting}>
-                  Back
-                </Button>
-              )}
-              <Button kind="primary" className="wl-continue" autoFocus loading={starting} onClick={next}>
-                {s || reread ? 'Continue' : 'Start Daylens'}
-              </Button>
-            </div>
-          </div>
-        )}
-        <div className="wl-spacer" />
-        {!signIn && !reread && (
-          <div className="wl-steps" role="img" aria-label={`Step ${phase} of ${STEPS.length + 1}`}>
-            {[...STEPS, null].map((_, i) => (
-              <span key={i} className={i === step ? 'on' : undefined} />
-            ))}
-          </div>
-        )}
+    <div className="welcome painted">
+      <Daylight />
+      <div className="paper-pane">{children}</div>
+    </div>
+  )
+}
+
+/** Sign-in, then Start Daylens. `started`: it was pressed before, and setup is only being finished. */
+export function Welcome({ onStart, starting, started, auth, name, firm }: { onStart: () => void; starting: boolean; started: boolean; auth?: WelcomeAuth; name?: string; firm?: string }) {
+  const [verified, setVerified] = useState(false)
+  if (auth && !verified) return <SignIn auth={auth} onVerified={() => setVerified(true)} />
+  return (
+    <div className="wl-content">
+      <div className="wl-heading">
+        <h1>{welcomeTitle(name)}</h1>
+        <p>{WELCOME_LEAD}</p>
       </div>
-      <div className="wl-stage" aria-hidden="true">
-        <Sky phase={sky} />
-        {signIn || s ? <Preview phase={phase} /> : <FirmEntry />}
+      <section>
+        {firm && <h2 className="fr-firm">{firm}</h2>}
+        <ul className="fr-card">
+          {WELCOME_ROWS.map(([icon, title, text]) => (
+            <li key={title}>
+              <Icon name={icon} size={20} />
+              <div>
+                <strong>{title}</strong>
+                <p>{text}</p>
+              </div>
+            </li>
+          ))}
+        </ul>
+      </section>
+      <div className="wl-actions">
+        <Button kind="primary" className="wl-continue" autoFocus loading={starting} onClick={onStart}>
+          {started ? 'Continue' : 'Start Daylens'}
+        </Button>
       </div>
     </div>
   )
