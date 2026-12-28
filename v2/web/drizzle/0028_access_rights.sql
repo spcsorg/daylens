@@ -237,17 +237,23 @@ BEGIN
   INSERT INTO audit_log (org_id, actor_id, action, target, detail) VALUES
     (me.org_id, me.id, 'team.created', 'team:' || made, btrim(team_name)),
     (me.org_id, me.id, 'member.access_changed', 'member:' || me.id, 'Everything for ' || btrim(team_name) || '; approve weeks');
-  -- The people who already name them as approver come along, unless another lead has them. Each waits its turn, as in app_pick_person.
+  -- The people of their department who already name them as approver come along, unless another lead has them. Each waits its turn, as in app_pick_person.
   PERFORM pg_advisory_xact_lock(hashtextextended(me.org_id::text || ':teams:' || p.id, 0))
     FROM (SELECT id FROM members WHERE org_id = me.org_id AND approver_id = me.id ORDER BY id) p;
   WITH joined AS (
     INSERT INTO team_members (org_id, team_id, member_id)
-      SELECT p.org_id, made, p.id FROM members p WHERE p.org_id = me.org_id AND p.approver_id = me.id AND p.status = 'active' AND NOT EXISTS (
+      SELECT p.org_id, made, p.id FROM members p WHERE p.org_id = me.org_id AND p.approver_id = me.id AND p.status = 'active'
+        AND EXISTS (SELECT 1 FROM team_members d WHERE d.member_id = p.id AND d.team_id = department) AND NOT EXISTS (
         SELECT 1 FROM team_members r JOIN teams t ON t.id = r.team_id WHERE r.member_id = p.id AND t.lead_id <> me.id)
       ON CONFLICT DO NOTHING RETURNING member_id
   )
   INSERT INTO audit_log (org_id, actor_id, action, target, detail)
     SELECT me.org_id, me.id, 'member.teams_changed', 'member:' || member_id, 'Added to ' || made FROM joined;
+  -- Whoever stays where they are loses this approver: their weeks go to their own team's lead or the owner, and the log says whose.
+  INSERT INTO audit_log (org_id, actor_id, action, target, detail)
+    SELECT me.org_id, me.id, 'member.approver_changed', 'member:' || p.id, 'No approver' FROM members p
+    WHERE p.org_id = me.org_id AND p.approver_id = me.id
+      AND NOT EXISTS (SELECT 1 FROM team_members r WHERE r.member_id = p.id AND r.team_id = made);
   UPDATE members SET approver_id = NULL WHERE org_id = me.org_id AND approver_id = me.id;
   RETURN 'ok';
 END $$;
