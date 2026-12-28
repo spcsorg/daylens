@@ -33,6 +33,11 @@ export interface Span {
   site: string | null
 }
 
+interface SpanFilter {
+  apps: string[]
+  sites: string[]
+}
+
 interface VisitRow {
   t: number
   app_id: string
@@ -53,7 +58,7 @@ export function startOf(date: string, addDays = 0): number {
 }
 
 /** Adds each stretch of [spans] to the slots it falls in; `starts` are the slots' beginnings, in order. */
-export function spread(spans: readonly Span[], starts: readonly number[]): number[] {
+export function spread(spans: Iterable<Pick<Span, 's' | 'e'>>, starts: readonly number[]): number[] {
   const out = starts.map(() => 0)
   let i = 0
   for (const x of spans) {
@@ -118,24 +123,49 @@ export class Reader {
   }
 
   /** Focus time in [from, to), clipped to it, with the system's own windows, pending deletions and time the person was away cut out. */
-  spans(from: number, to: number): Span[] {
-    return this.front(from, to, 'app_id IS NOT NULL') as Span[]
+  spans(from: number, to: number, only?: SpanFilter): Span[] {
+    return this.front(from, to, 'app_id IS NOT NULL', only) as Span[]
   }
 
-  private front(from: number, to: number, which: 'app_id IS NOT NULL' | 'app_id IS NULL'): (Omit<Span, 'app_id' | 'app_name'> & { app_id: string | null; app_name: string | null })[] {
+  // Only the time is needed behind the bars of a chart. A pending deletion may need the URL too.
+  *activity(from: number, to: number): Generator<Pick<Span, 's' | 'e'>> {
+    const lo = Math.max(from, this.cutoff() ?? from)
+    if (lo >= to) return
+    const pending = this.tombstones()
+    const visible = this.visible(lo, to, pending)
+    const rows = this.db.prepare(`SELECT start_wall_ms, end_wall_ms, app_id${pending.length ? ', url' : ''} FROM intervals
+      WHERE start_wall_ms >= ? AND start_wall_ms < ? AND end_wall_ms > ? AND app_id IS NOT NULL ORDER BY start_wall_ms`)
+      .raw().iterate(lo - MAX_INTERVAL_MS, to, lo) as Iterable<[number, number, string, (string | null)?]>
+    for (const [start, end, id, url] of rows) {
+      for (const [s, e] of visible(start, end, id, url ?? null)) yield { s, e }
+    }
+  }
+
+  private front(from: number, to: number, which: 'app_id IS NOT NULL' | 'app_id IS NULL', only?: SpanFilter): (Omit<Span, 'app_id' | 'app_name'> & { app_id: string | null; app_name: string | null })[] {
     const cutoff = this.cutoff()
     const lo = cutoff === null ? from : Math.max(from, cutoff)
     if (lo >= to) return []
+    const match = only ? `AND id IN (SELECT id FROM intervals WHERE app_id IN (SELECT value FROM json_each(?))
+      OR site IN (SELECT value FROM json_each(?)))` : ''
     const rows = this.db
       .prepare(
         `SELECT start_wall_ms AS s, end_wall_ms AS e, app_id, app_name, title, title_state, url, site FROM intervals
-         WHERE start_wall_ms >= ? AND start_wall_ms < ? AND end_wall_ms > ? AND ${which} ORDER BY start_wall_ms`,
+         WHERE start_wall_ms >= ? AND start_wall_ms < ? AND end_wall_ms > ? AND ${which} ${match} ORDER BY start_wall_ms`,
       )
-      .all(lo - MAX_INTERVAL_MS, to, lo) as { s: number; e: number; app_id: string | null; app_name: string | null; title: string | null; title_state: string | null; url: string | null; site: string | null }[]
+      .all(lo - MAX_INTERVAL_MS, to, lo, ...(only ? [JSON.stringify(only.apps), JSON.stringify(only.sites)] : [])) as { s: number; e: number; app_id: string | null; app_name: string | null; title: string | null; title_state: string | null; url: string | null; site: string | null }[]
     if (rows.length === 0) return []
-    const pending = this.tombstones()
-    // A window in front while the screen was locked, the computer asleep or input idle is not time the person spent:
-    // agents and apps bring windows forward on their own.
+    const visible = this.visible(lo, to, this.tombstones())
+    const out: ReturnType<Reader['front']> = []
+    for (const r of rows) {
+      for (const [s, e] of visible(r.s, r.e, r.app_id, r.url)) {
+        out.push({ s, e, app_id: r.app_id, app_name: r.app_name ?? r.app_id, title: r.title_state === 'ok' ? r.title : null, url: r.url, site: r.site })
+      }
+    }
+    return out
+  }
+
+  // Read in start order so each stretch of time away can be skipped once it ends.
+  private visible(lo: number, to: number, pending: Tombstone[]) {
     const away = presenceTimeline(lo, to, presenceFromCapture(this.db, lo, to)).filter((p) => p.state === 'away' || p.state === 'asleep')
     const cut = (parts: [number, number][], ts: number, te: number): [number, number][] =>
       parts.flatMap(([a, b]): [number, number][] => {
@@ -145,23 +175,18 @@ export class Reader {
         if (te < b) keep.push([te, b])
         return keep
       })
-    const out: ReturnType<Reader['front']> = []
     let k = 0
-    for (const r of rows) {
-      if (isSystemWindow(r.app_id)) continue
-      const s = Math.max(r.s, lo), e = Math.min(r.e, to)
+    return (start: number, end: number, id: string | null, url: string | null): [number, number][] => {
+      const s = Math.max(start, lo), e = Math.min(end, to)
+      if (e <= s || isSystemWindow(id)) return []
       let parts: [number, number][] = [[s, e]]
       for (const t of pending) {
-        if (tombstoneMatches(t, r.app_id, r.url)) parts = cut(parts, t.from_wall_ms ?? Number.NEGATIVE_INFINITY, t.to_wall_ms ?? Number.POSITIVE_INFINITY)
+        if (tombstoneMatches(t, id, url)) parts = cut(parts, t.from_wall_ms ?? Number.NEGATIVE_INFINITY, t.to_wall_ms ?? Number.POSITIVE_INFINITY)
       }
       while (k < away.length && away[k]!.end <= s) k++
       for (let j = k; j < away.length && away[j]!.start < e; j++) parts = cut(parts, away[j]!.start, away[j]!.end)
-      for (const [a, b] of parts) {
-        if (b <= a) continue
-        out.push({ s: a, e: b, app_id: r.app_id, app_name: r.app_name ?? r.app_id, title: r.title_state === 'ok' ? r.title : null, url: r.url, site: r.site })
-      }
+      return parts
     }
-    return out
   }
 
   /** Pages opened in [from, to), from browser history, with pending deletions left out. */

@@ -51,6 +51,29 @@ function setup() {
 type Found = ReturnType<typeof searchTime>
 const total = (f: Found) => Math.round((f!.blocks.find((b) => b.show === 'total')?.ms ?? 0) / MIN)
 
+test('looking up an old app skips unrelated windows but counts their time in the chart', t => {
+  const r = rig()
+  t.after(() => r.close())
+  const db = r.storage.db
+  db.exec(`
+    WITH RECURSIVE days(n) AS (VALUES(0) UNION ALL SELECT n+1 FROM days WHERE n < 364)
+    INSERT INTO intervals(obs_id,start_wall_ms,end_wall_ms,tz_offset_min,app_id,app_name,title,title_state)
+      SELECT n, ${T0}+n*86400000, ${T0 + MIN}+n*86400000, -300,
+        CASE WHEN n=0 THEN 'archive' ELSE 'notes' END, CASE WHEN n=0 THEN 'Archive' ELSE 'Notes' END,
+        'Orders ' || n, 'ok' FROM days;
+  `)
+  const sr = new ScreenReader(db, () => T0 + 364 * DAY + HOUR)
+  const reads = t.mock.method(sr, 'spans')
+  const find = (text: string) => sr.read(() => searchTime(new Reader(db), sr, text))
+  assert.deepEqual(find('Archive today')?.blocks, [])
+  const found = find('Archive')!
+  assert.equal(total(found), 1)
+  const chart = found.blocks.find(b => b.show === 'over_time')!
+  assert.equal(chart.columns.reduce((n, c) => n + c.ms, 0), 365 * MIN)
+  assert.equal(chart.columns.reduce((n, c) => n + c.part!, 0), MIN)
+  assert.ok(reads.mock.calls.every(c => c.result!.length <= 30), 'window details outside the last month belong to the named app only')
+})
+
 test('Google’s editors are each their own, though they share an address', () => {
   const s = setup()
   const use = (title: string, url: string, from: number, mins: number) => {
@@ -161,5 +184,7 @@ test('what is being deleted is not named', () => {
   s.r.storage.deleteSite('youtube.com')
   assert.equal(s.find('time in YouTube'), null)
   assert.deepEqual(s.find('kestrel')!.rows.map((r) => r.name), ['Claude', 'Gmail', 'X'])
+  const chart = s.find('odoo')!.blocks.find(b => b.show === 'over_time')!
+  assert.equal(chart.columns.reduce((n, c) => n + c.ms, 0), 45 * MIN, 'the year’s totals also hide the deleted site')
   s.close()
 })

@@ -78,3 +78,22 @@ test('an answer asked for before a page was closed, or the account turned away, 
   await tick()
   assert.deepEqual(firm.known('reports'), { back: true })
 })
+
+test('approving one week refreshes the queue and that sheet even after previewing 100 people', async () => {
+  const sheets = Array.from({ length: 100 }, (_, i) => ({ id: String(i), version: 1 }))
+  firm.prepare('approvals')
+  for (const { id } of sheets) firm.prepare('approval', { id })
+  for (const a of asked.splice(0)) a.answer({ ok: true, result: { data: a.query ?? {} } })
+  await tick()
+
+  const sheet = sheets[42]!
+  const changed = firm.change({ change: 'approve', body: { sheets: [sheet] } })
+  ;(await next()).answer({ ok: true })
+  await tick()
+  const reads = asked.splice(0)
+  for (const a of reads) a.answer({ ok: true, result: { data: { status: 'approved' } } })
+  assert.equal(await changed, null)
+  assert.equal(reads.filter(a => a.page === 'approvals').length, 1)
+  assert.deepEqual(reads.filter(a => a.page === 'approval').map(a => a.query?.id), [sheet.id])
+  assert.equal(firm.known('approval', { id: sheet.id })?.status, 'approved')
+})
