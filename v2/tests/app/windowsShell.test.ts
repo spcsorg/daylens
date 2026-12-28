@@ -69,7 +69,7 @@ test('finishing onboarding rewrites an entry an earlier version left, which woul
 
 test('the Windows tray shows the app’s color icon, and Quit names no Mac shortcut', async () => {
   createTray({ now: async () => ({ title: 'Daylens', summary: '', paused: null, asking: 0 }), update: () => false } as unknown as Parameters<typeof createTray>[0])
-  assert.match(world.icons.join(), /icon\.png$/)
+  assert.match(world.icons.join(), /icon-small\.png$/)
   assert.equal(world.template, false)
   world.click!()
   await new Promise((r) => setImmediate(r))

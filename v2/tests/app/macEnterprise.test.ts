@@ -29,7 +29,7 @@ interface MacPackage {
     extraMetadata: { name: string }
     extraResources: { from: string; to: string }[]
     extraFiles: { from: string; to: string }[]
-    mac: { icon: string; artifactName: string; x64ArchFiles: string }
+    mac: { icon: string; extendInfo: object; extraResources: object[]; artifactName: string; x64ArchFiles: string }
     dmg: { icon: string; title: string }
   }
   targets: string[]
@@ -72,7 +72,10 @@ const helperId = (p: MacPackage) => /<key>CFBundleIdentifier<\/key>\s*<string>(.
 const helperName = (p: MacPackage) => /<key>CFBundleDisplayName<\/key>\s*<string>(.*?)<\/string>/.exec(p.plist)?.[1]
 const resource = (p: MacPackage, to: string) => p.config.extraResources.find((r) => r.to === to)?.from
 
-test('Enterprise on a Mac is its own app: name, IDs, icon, recorder and update source', () => {
+// The compiled Icon Composer file, and the name macOS 26 looks it up by.
+const LAYERED = [{ CFBundleIconName: 'Icon' }, [{ from: path.join(ROOT, 'build', 'Assets.car'), to: 'Assets.car' }]]
+
+test('Enterprise on a Mac is its own app: name, IDs, tray icon, recorder and update source', () => {
   const { config, targets, ...p } = macPackage(ENTERPRISE)
   const built = { config, targets, ...p }
   assert.equal(config.productName, 'Daylens Enterprise')
@@ -81,8 +84,10 @@ test('Enterprise on a Mac is its own app: name, IDs, icon, recorder and update s
   assert.deepEqual([helperName(built), helperId(built)], ['Daylens Enterprise', 'com.daylens.enterprise.capture'])
   assert.ok(config.extraFiles.some((f) => f.to === 'Helpers/Daylens Enterprise.app'))
   assert.match(config.mac.x64ArchFiles, /Helpers\/Daylens Enterprise\.app/)
-  for (const icon of [config.mac.icon, config.dmg.icon]) assert.equal(icon, path.join(ROOT, 'build', 'enterprise', 'icon.icns'))
-  for (const drawn of ['icon.png', 'trayTemplate.png', 'trayTemplate@2x.png']) assert.equal(resource(built, drawn), path.join(ROOT, 'build', 'enterprise', drawn))
+  for (const icon of [config.mac.icon, config.dmg.icon]) assert.equal(icon, path.join(ROOT, 'build', 'icon.icns'))
+  assert.deepEqual([config.mac.extendInfo, config.mac.extraResources], LAYERED)
+  assert.equal(resource(built, 'icon.png'), path.join(ROOT, 'build', 'icon.png'))
+  for (const drawn of ['trayTemplate.png', 'trayTemplate@2x.png']) assert.equal(resource(built, drawn), path.join(ROOT, 'build', 'enterprise', drawn))
   assert.equal(path.basename(resource(built, 'app-update.yml')!), 'enterprise-update.yml')
   assert.equal(config.publish, null)
   assert.equal(config.mac.artifactName, 'Daylens-Enterprise-pilot-${version}-mac.${ext}')
@@ -96,6 +101,7 @@ test('personal Daylens on a Mac keeps the name, IDs, icon and recorder people al
   assert.deepEqual([helperName(p), helperId(p)], ['Daylens', 'com.daylens.desktop.capture'])
   assert.ok(p.config.extraFiles.some((f) => f.to === 'Helpers/Daylens.app'))
   assert.equal(p.config.mac.icon, path.join(ROOT, 'build', 'icon.icns'))
+  assert.deepEqual([p.config.mac.extendInfo, p.config.mac.extraResources], LAYERED)
   assert.equal(resource(p, 'app-update.yml'), undefined)
   assert.equal(p.config.mac.artifactName, 'Daylens-${version}-mac.${ext}')
 })

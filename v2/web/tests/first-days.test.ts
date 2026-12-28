@@ -1,9 +1,10 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
-import { FirstDays, nudge, SetupLeft } from "@/app/(admin)/overview/FirstDays";
+import { FirstDays, NotStarted, nudge, SetupLeft } from "@/app/(admin)/overview/FirstDays";
 import { daysOf, PaperCalendar } from "@/app/setup/share/PaperCalendar";
 import { invitation } from "@/app/setup/share/ShareStep";
+import { Photos } from "@/app/ui/Avatar";
 import { finishStep, getSetup, getStarted, setAccess, setFirstDay, ValidationError } from "@/lib/data";
 import { AccessError } from "@/lib/data/access";
 import { addDays, localDate } from "@/lib/domain/time";
@@ -44,6 +45,17 @@ it("counts who has started and puts the rest under whoever leads their team", as
   const theirs = await getStarted(as(director), env.db);
   expect(theirs.left).toMatchObject([{ you: true, team: "Accounting", people: [nameOf(auditor)] }]);
   expect(theirs.steps).toEqual([]);
+});
+
+it("shows the photo of each team's lead beside whoever hasn't started", async () => {
+  const { left } = await getStarted(as(owner), env.db);
+  const saved = Object.fromEntries(env.tables.members.map((m) => [m.id, 1]));
+  const html = renderToStaticMarkup(createElement(Photos, { saved }, createElement(NotStarted, { left, link: LINK })));
+  expect(left.length).toBeGreaterThan(0);
+  for (const g of left) {
+    expect(g.leadId).toBe(id(g.lead));
+    expect(html).toContain(`src="/photos/${g.leadId}?v=1"`);
+  }
 });
 
 it("keeps the way back to setup above the page when staff started first", async () => {
