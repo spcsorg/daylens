@@ -71,5 +71,6 @@ export const paths = {
   helperDrag: process.env.DAYLENS_HELPER ?? (app.isPackaged ? HELPER_APP : path.join(V2, 'native', 'macos', '.build', 'release', 'daylens-capture-macos')),
   trayIcon: app.isPackaged ? path.join(process.resourcesPath, 'trayTemplate.png') : path.join(V2, '..', 'build', 'trayTemplate.png'),
   appIcon: app.isPackaged ? path.join(process.resourcesPath, 'icon.png') : path.join(V2, '..', 'build', 'icon.png'),
+  smallIcon: app.isPackaged ? path.join(process.resourcesPath, 'icon-small.png') : path.join(V2, '..', 'build', 'icon-small.png'),
   prefs: () => path.join(memberDir ?? app.getPath('userData'), 'shell.json'),
 }
