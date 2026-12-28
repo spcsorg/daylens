@@ -54,7 +54,14 @@ jobs:
         run: |
           sudo systemsetup -settimezone Africa/Kigali || sudo ln -sf /var/db/timezone/zoneinfo/Africa/Kigali /etc/localtime
           tar xzf daylens-enterprise-test.tar.gz -C "$HOME"
-          mkdir -p v2/try && cp testbuild/try.mjs v2/try/ && cd v2 && node try/try.mjs
+          # The clock Tonny will have when he opens it.
+          sudo systemsetup -setusingnetworktime off || true
+          BEFORE=$(date +%s); sudo date -f %Y-%m-%dT%H:%M:%S 2026-12-28T08:10:00; AHEAD=$(( $(date +%s) - BEFORE ))
+          mkdir -p v2/try && cp testbuild/try.mjs v2/try/
+          (cd v2 && node try/try.mjs); RESULT=$?
+          sudo date -r $(( $(date +%s) - AHEAD )) >/dev/null; sudo date -f %s $(( $(date +%s) - AHEAD ))
+          mkdir -p v2/try/small && for f in v2/try/shots/*.png; do sips -s format jpeg -s formatOptions 60 -Z 1100 "$f" --out "v2/try/small/$(basename "$f" .png).jpg" >/dev/null; done
+          exit $RESULT
       - if: always()
         run: |
           cp "$HOME/Library/Application Support/Daylens Enterprise TEST Server/log.txt" v2/try/shots/server-log.txt || true
@@ -62,3 +69,6 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with: { name: 'try-${{ matrix.os }}', path: v2/try/shots, retention-days: 3 }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with: { name: 'small-${{ matrix.os }}', path: v2/try/small, retention-days: 3 }

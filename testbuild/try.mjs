@@ -25,6 +25,7 @@ const APP = 'Daylens Enterprise TEST.app/Contents/MacOS/Daylens Enterprise TEST'
 const button = (page, name) => page.getByRole('button', { name, exact: true })
 const step = async (name, f) => { say('== ' + name); try { await f() } catch (e) { check(name, false, e.message.split('\n').slice(0, 6).join(' | ')); screen('failed') } }
 
+say('Gatekeeper: ' + spawnSync('spctl', ['--status'], { encoding: 'utf8' }).stdout.trim() + ', macOS ' + spawnSync('sw_vers', ['-productVersion'], { encoding: 'utf8' }).stdout.trim() + ', ' + new Date().toString())
 const quarantined = spawnSync('xattr', ['-r', '-p', 'com.apple.quarantine', F], { encoding: 'utf8' }).stdout.trim()
 check('the copied folder carries no download mark', !quarantined)
 
@@ -107,7 +108,7 @@ await step('Owner setup', async () => {
   check('no page error or server failure in setup', !errors.length, errors.splice(0).slice(0, 4).join(' | '))
 })
 
-const editor = async (seconds) => { spawnSync('open', ['-a', 'TextEdit', path.resolve('../README.md')]); await wait(seconds * 1000) }
+const editor = async (seconds) => { spawnSync('osascript', ['-e', 'quit app "System Settings"'], { timeout: 10_000 }); spawnSync('open', ['-a', 'TextEdit', path.resolve('../README.md')]); await wait(seconds * 1000); say('in front: ' + spawnSync('lsappinfo', ['info', '-only', 'name', spawnSync('lsappinfo', ['front'], { encoding: 'utf8' }).stdout.trim()], { encoding: 'utf8' }).stdout.trim()) }
 await step('Staff first run, as someone the owner just added', async () => {
   await signIn(app, 'clara.nshuti@caldermoss.example', true)
   await app.getByRole('heading', { name: 'Welcome, Clara' }).waitFor(); await wait(1500); await shot(app, 'first-run-welcome')
@@ -144,15 +145,17 @@ await step('Close and open again', async () => {
 await step('Someone with a month of work', async () => {
   await signIn(app, 'grace.mukamana@kestrelvale.example')
   await today(app).waitFor(); await wait(4000); await shot(app, 'today-grace')
-  const text = (await app.getByRole('main').innerText()).replaceAll('\n', ' ')
-  say('today: ' + text.slice(0, 200))
-  await app.keyboard.press('ArrowLeft').catch(() => {})
-  for (const name of ['Week', 'Month']) { const b = app.getByRole('navigation').getByRole('button', { name, exact: true }); if (await b.count()) { await b.click(); await wait(2500); await shot(app, name.toLowerCase() + '-grace') } }
+  check('this morning is there', await app.locator('.session').count() > 2, (await app.getByRole('main').innerText()).replaceAll('\n', ' ').slice(0, 200))
+  await app.locator('.session').first().click().catch(() => {}); await wait(1200); await shot(app, 'today-grace-session'); await app.keyboard.press('Escape')
+  for (let i = 0; i < 4; i++) { await button(app, 'Previous day').click(); await wait(700) }
+  await wait(1500); await shot(app, 'thursday-grace')
+  check('Thursday is a full day', await app.locator('.session').count() > 5, await app.locator('.session').count() + ' sessions')
+  await app.getByLabel('Show', { exact: true }).getByText('Week', { exact: true }).click(); await wait(2500); await shot(app, 'week-grace')
+  await app.getByLabel('Show', { exact: true }).getByText('Month', { exact: true }).click(); await wait(2500); await shot(app, 'month-grace')
   const nav = await app.getByRole('navigation').innerText(); say('places: ' + nav.replaceAll('\n', ', '))
   check('her work reached the server', await until(async () => /synced/.test((await shell(app)).workAccount?.sync?.state ?? ''), 60_000), JSON.stringify((await shell(app)).workAccount?.sync))
   await app.getByRole('navigation').getByRole('button', { name: 'My timesheet' }).click(); await wait(3000); await shot(app, 'my-timesheet-grace')
-  const back = app.getByRole('main').getByRole('button', { name: /previous week|week before|back/i }).first()
-  if (await back.count()) { await back.click(); await wait(3000) }
+  await button(app, 'Previous week').click(); await wait(4000)
   await shot(app, 'my-timesheet-last-week')
   const boxes = await app.getByRole('main').getByRole('spinbutton').count()
   check('last week is filled in from her work', boxes > 3, boxes + ' entries')
