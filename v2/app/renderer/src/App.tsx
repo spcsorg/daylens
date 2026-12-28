@@ -16,6 +16,7 @@ import type { FirmNav } from './screens/firm/parts.tsx'
 import { People } from './screens/firm/People.tsx'
 import { Reports } from './screens/firm/Reports.tsx'
 import { Onboarding } from './screens/onboarding/Onboarding.tsx'
+import { PersonalStart } from './screens/onboarding/PersonalStart.tsx'
 import { SearchOverlay } from './screens/search/Search.tsx'
 import { opensSearch } from './screens/search/shortcut.ts'
 import { Settings, type SettingsTab } from './screens/settings/Settings.tsx'
@@ -148,14 +149,16 @@ function Shell() {
   }, [shell?.bench])
 
   if (!shell) return <div className="window" />
-  if ((work && !work.member) || (!shell.onboarded && !shell.bench && !finished))
+  if ((work && !work.member) || (!shell.onboarded && !shell.bench && !finished)) {
+    const steps = <Onboarding shell={shell} onDone={() => setFinished(true)} />
     return (
       <div className="window">
         <main className="main">
-          <Onboarding shell={shell} onDone={() => setFinished(true)} />
+          {ENTERPRISE || work ? steps : <PersonalStart>{steps}</PersonalStart>}
         </main>
       </div>
     )
+  }
 
   const go = (s: Screen) => {
     if (s === 'today') setTodayNav({ date: dateKey(new Date()), scope: 'day', openHour: null })

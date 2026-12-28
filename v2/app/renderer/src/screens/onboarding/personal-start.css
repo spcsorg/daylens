@@ -1,0 +1,157 @@
+.welcome.painted.personal-start {
+  --primary: var(--action);
+  --text: var(--ink);
+  --text-2: var(--secondary);
+  --btn-primary: var(--action);
+  --btn-primary-hover: color-mix(in oklch, var(--action) 90%, var(--on-primary));
+  --btn-primary-press: color-mix(in oklch, var(--action) 84%, var(--on-primary));
+  grid-template-columns: minmax(0, 1fr) clamp(464px, 43vw, 700px);
+}
+
+.personal-start .daylight-brand {
+  top: clamp(46px, 5vw, 60px);
+}
+
+.welcome.painted.personal-start .paper-pane {
+  padding: 48px clamp(36px, 4vw, 80px) 36px;
+}
+
+.personal-start .onboarding {
+  flex: none;
+  flex-direction: column;
+  width: min(100%, 458px);
+  margin: auto;
+  overflow: visible;
+}
+
+.personal-start .onboarding-col {
+  width: 100%;
+  max-width: none;
+  padding: 0;
+  align-items: stretch;
+  gap: 16px;
+  text-align: left;
+}
+
+.personal-start .onboarding h1 {
+  margin: 0 0 12px;
+  font: var(--paper-title);
+  letter-spacing: -0.025em;
+  text-wrap: balance;
+}
+
+.personal-start .lead {
+  font: var(--body);
+  text-wrap: pretty;
+}
+
+.personal-start .chat-card {
+  gap: 14px;
+  padding: 14px 18px;
+  min-height: 74px;
+  border: none;
+  border-radius: 20px;
+  background: var(--paper-sheet);
+  box-shadow: 0 0 0 1px var(--paper-line), 0 2px 5px #0b392508;
+}
+
+.personal-start .chat-card :is(img, .chat-logo) {
+  width: 32px;
+  height: 32px;
+  flex: none;
+}
+
+.personal-start .chat-card-title {
+  font: var(--body-strong);
+  white-space: normal;
+}
+
+.personal-start :is(.chat-card-detail, .ob-detail) {
+  margin-top: 3px;
+  font: var(--caption);
+  color: var(--secondary);
+  white-space: normal;
+}
+
+.personal-start .toggle::before {
+  content: '';
+  position: absolute;
+  inset: -11px -6px;
+}
+
+.personal-start .ob-rows {
+  gap: 0;
+  border-radius: 20px;
+  background: var(--paper-sheet);
+  box-shadow: 0 0 0 1px var(--paper-line), 0 2px 5px #0b392508;
+}
+
+.personal-start .chat-choice {
+  box-shadow: none;
+  background: transparent;
+}
+
+.personal-start .chat-choice + .chat-choice {
+  border-radius: 0;
+  border-top: 1px solid var(--paper-line);
+}
+
+.personal-start .chat-choice .btn {
+  min-height: 44px;
+  border-radius: 12px;
+  font: var(--label);
+  color: var(--action);
+  background: color-mix(in oklch, var(--action) 9%, transparent);
+}
+
+.personal-start .chat-choice .btn:enabled:hover {
+  background: color-mix(in oklch, var(--action) 16%, transparent);
+}
+
+.personal-start .chat-choice[data-chosen] .chat-choice-mark,
+.personal-start .ob-ok {
+  color: var(--action);
+}
+
+.personal-start .ob-actions {
+  flex-direction: column;
+  margin-top: 8px;
+}
+
+.personal-start .ob-actions .btn {
+  height: 52px;
+  border-radius: 16px;
+  font: var(--paper-button);
+}
+
+.personal-start .ob-privacy {
+  position: static;
+  transform: none;
+  align-self: center;
+  margin-top: 8px;
+  min-height: 44px;
+  padding: 0 12px;
+  font: var(--caption);
+}
+
+.personal-start .drag-tile {
+  position: static;
+  margin-top: 16px;
+  padding: 14px 18px;
+  background: var(--paper-sheet);
+  border: 1px dashed var(--secondary);
+  border-radius: 20px;
+  box-shadow: none;
+}
+
+.personal-start .ob-label {
+  font: var(--body-strong);
+}
+
+@media (max-height: 630px) {
+  .personal-start .onboarding-col { gap: 10px; }
+  .personal-start .onboarding h1 { margin-bottom: 6px; }
+  .personal-start .chat-card { min-height: 62px; padding-block: 9px; }
+  .personal-start .ob-actions { margin-top: 4px; gap: 2px; }
+  .personal-start .drag-tile { margin-top: 10px; padding-block: 10px; }
+}
