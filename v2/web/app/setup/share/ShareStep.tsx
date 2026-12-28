@@ -8,7 +8,7 @@ import { CopyButton } from "../../ui/CopyButton";
 import { ToastView, useToast } from "../../ui/controls";
 import { Icon } from "../../ui/Icon";
 import { finish, firstDay } from "../actions";
-import { Narrow } from "../SetupFrame";
+import { Narrow, saveFailed } from "../SetupFrame";
 import { PaperCalendar } from "./PaperCalendar";
 
 const first = (name: string) => name.split(" ")[0]!;
@@ -43,16 +43,20 @@ export function ShareStep({ data, today, suggested, link }: { data: Setup; today
     // Words the owner has changed stay theirs; only the day in them moves.
     setEdited((words) => words?.replaceAll(longDate(before), longDate(next)) ?? null);
     start(async () => {
-      const r = await firstDay(next);
+      const r = await firstDay(next).catch(saveFailed);
       if (r.ok) return setSaved(next);
       setDay(before);
-      setEdited((words) => words?.replaceAll(longDate(next), longDate(before)) ?? null);
+      setEdited(edited);
       notify({ text: r.message, error: true });
     });
   };
   const carryOn = () => start(async () => {
-    const kept = saved === day ? { ok: true as const } : await firstDay(day);
-    const r = kept.ok ? await finish("share") : kept;
+    if (saved !== day) {
+      const kept = await firstDay(day).catch(saveFailed);
+      if (!kept.ok) return notify({ text: kept.message, error: true });
+      setSaved(day);
+    }
+    const r = await finish("share").catch(saveFailed);
     if (r.ok) setDone(true);
     else notify({ text: r.message, error: true });
   });
@@ -82,7 +86,7 @@ export function ShareStep({ data, today, suggested, link }: { data: Setup; today
             <Icon name={writing ? "chevron-down" : "chevron-right"} />
           </button>
           {writing && (
-            <div className="setup-message">
+            <div className="setup-message" inert={busy}>
               <textarea className="field" aria-label="Message to your team" rows={12} value={message} onChange={(e) => setEdited(e.target.value)} />
               <CopyButton text={message} className="btn secondary" onCopied={() => setCopied(true)}>Copy message</CopyButton>
             </div>
@@ -90,7 +94,7 @@ export function ShareStep({ data, today, suggested, link }: { data: Setup; today
           {copied && <button type="button" className="btn primary setup-on" aria-busy={busy} disabled={busy} onClick={carryOn}>Continue</button>}
         </div>
       </Narrow>
-      <div className="setup-calendar"><PaperCalendar value={day} today={today} workingDays={data.workingDays} onPick={pick} /></div>
+      <div className="setup-calendar"><PaperCalendar value={day} today={today} workingDays={data.workingDays} onPick={busy ? undefined : pick} /></div>
       <ToastView toast={toast} />
     </>
   );

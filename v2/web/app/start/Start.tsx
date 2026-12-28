@@ -74,6 +74,13 @@ function List({ title, items }: { title: string; items: readonly (readonly [stri
 
 export function CopyLink() {
   const [text, setText] = useState("Copy link");
-  const copy = () => navigator.clipboard.writeText(window.location.origin + "/start").then(() => setText("Copied"), () => setText("Copy the address above"));
-  return <div className="wl-actions"><button type="button" className="btn primary wl-continue" onClick={() => void copy()}>{text}</button></div>;
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(window.location.origin + "/start");
+      setText("Copied");
+    } catch {
+      setText("Copy the address above");
+    }
+  };
+  return <div className="wl-actions"><button type="button" className="btn primary wl-continue" onClick={copy}>{text}</button></div>;
 }

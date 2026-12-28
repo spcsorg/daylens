@@ -5,6 +5,7 @@ import { prepare } from '../../lib/firm.ts'
 import { addDays, duration } from '../../lib/format.ts'
 import { TopbarControls } from '../../shell/Topbar.tsx'
 import { Button, IconButton } from '../../ui/controls.tsx'
+import { Icon } from '../../ui/Icon.tsx'
 import { EmptyState } from '../../ui/status.tsx'
 
 export interface FirmNav {
@@ -75,9 +76,9 @@ export function FirmRow({ name, icon = <Initials name={name} />, seconds, note, 
   )
 }
 
-/** Before a page has arrived: nothing for the moment it takes, or why it won't come. */
+/** Before a page has arrived: a spinner once it takes more than a moment, or why it won’t come. */
 export function NotYet({ error, what, refetch }: { error: string | null; what: string; refetch: () => void }) {
-  if (!error) return null
+  if (!error) return <EmptyState><span className="firm-loading" role="status" aria-label={`Loading ${what}`}><Icon name="spinner" className="spin" /></span></EmptyState>
   if (error === 'closed') return <EmptyState>You don’t have access to this anymore.</EmptyState>
   return <EmptyState action={<Button onClick={refetch}>Try again</Button>}>Couldn’t load {what}.</EmptyState>
 }

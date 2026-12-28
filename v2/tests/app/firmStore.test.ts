@@ -54,6 +54,27 @@ test('a save the firm turns down keeps every change', async () => {
   edit(week(2, 4), null)
 })
 
+test('a failed refresh after approval cannot offer the submitted sheet again', async () => {
+  const sheet = { id: 's1', version: 3 }
+  const query = { id: sheet.id }
+  firm.prepare('approvals')
+  firm.prepare('approval', query)
+  ;(await next('approvals')).answer({ ok: true, result: { data: { people: [{ sheet, status: 'submitted' }] } } })
+  ;(await next('approval')).answer({ ok: true, result: { data: { ...sheet, status: 'submitted' } } })
+  await tick()
+  assert.equal(firm.known('approval', query)?.status, 'submitted')
+
+  const saved = firm.change({ change: 'approve', body: { sheets: [sheet] } })
+  ;(await next()).answer({ ok: true, result: {} })
+  const again = await next('approvals')
+  assert.ok(firm.known('approvals'), 'the list stays on screen while it is asked for again')
+  again.answer({ ok: false, error: 'network' })
+  ;(await next('approval')).answer({ ok: false, error: 'network' })
+  assert.equal(await saved, null)
+  assert.equal(firm.known('approval', query), null)
+  assert.equal(firm.known('approvals'), null)
+})
+
 test('an answer asked for before a page was closed, or the account turned away, never comes back', async () => {
   firm.prepare('people')
   firm.prepare('person', { id: 'p1' })

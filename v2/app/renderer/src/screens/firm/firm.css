@@ -398,3 +398,8 @@
 .firm-rank:disabled:hover {
   background: transparent;
 }
+
+/* Most pages answer sooner than this, so the spinner doesn't flash. */
+.firm-loading {
+  animation: fade 160ms 400ms both;
+}

@@ -1,6 +1,7 @@
 import { and, asc, eq } from "drizzle-orm";
 import type { Metadata } from "next";
 import { headers } from "next/headers";
+import { redirect } from "next/navigation";
 import { webIdentity } from "@/lib/auth";
 import { appDb } from "@/lib/db/client";
 import { members, orgs } from "@/lib/db/schema";
@@ -23,7 +24,7 @@ export default async function Start() {
   const [me] = await appDb()
     .select({ name: members.name, email: members.email, orgId: members.orgId, firm: orgs.name })
     .from(members).innerJoin(orgs, eq(orgs.id, members.orgId)).where(eq(members.id, memberId));
-  if (!me) return null;
+  if (!me) redirect("/sign-in");
   const agent = (await headers()).get("user-agent") ?? "";
   if (!/Windows NT/.test(agent)) {
     const phone = /Mobi|Android|iPhone|iPad/.test(agent);
