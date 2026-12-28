@@ -126,10 +126,13 @@ export async function audit(tx: Tx, access: { org: { id: string }; member: { id:
   await tx.insert(s.auditLog).values({ orgId: access.org.id, actorId: access.member.id, action, target, detail });
 }
 
-export function asWriter<T>(session: Session, db: Db, fn: (tx: Tx, t: Tables, access: Access) => Promise<T>, lock?: "create" | "clients" | { memberId: string }) {
+type Lock = "create" | "clients" | { memberId: string };
+
+/** `locks` hold other writes of their kind back until this one is saved. One that needs two takes "create" first. */
+export function asWriter<T>(session: Session, db: Db, fn: (tx: Tx, t: Tables, access: Access) => Promise<T>, ...locks: Lock[]) {
   return asAdmin(db, session.memberId, async (tx) => {
     // Only owners can lock org or member rows for update. Serialize before reading the directory.
-    if (lock) {
+    for (const lock of locks) {
       const key = lock === "create" ? ":teams" : lock === "clients" ? ":clients" : `:teams:${lock.memberId}`;
       await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(app_org_id()::text || ${key}, 0))`);
     }
@@ -145,11 +148,11 @@ export function asWriter<T>(session: Session, db: Db, fn: (tx: Tx, t: Tables, ac
 }
 
 /** asWriter, for someone who may add clients. */
-export const asEditor: typeof asWriter = (session, db, fn, lock) =>
+export const asEditor: typeof asWriter = (session, db, fn, ...locks) =>
   asWriter(session, db, (tx, t, access) => {
     requirePower(access, "add");
     return fn(tx, t, access);
-  }, lock);
+  }, ...locks);
 
 function findClient(t: Tables, access: Access, id: string) {
   const client = t.clients.find((c) => c.id === id && c.orgId === access.org.id);
@@ -187,6 +190,19 @@ export function createClient(session: Session, input: ClientInput, db: Db = appD
   return asEditor(session, db, async (tx, t, access) => (await addClient(tx, t, access, input)).id);
 }
 
+/** Takes every team off these projects, for a client that's private now. People added by name stay, and so do everyone's hours. */
+async function takeTeamsOff(tx: Tx, t: Tables, access: Access, projectIds: string[]) {
+  await loadAssignments(tx, t, access.org.id);
+  const off = t.assignments.filter((a) => a.teamId && projectIds.includes(a.projectId));
+  for (const a of off) {
+    // Row-level security leaves a team this person doesn't run where it is, and then the client can't be private.
+    const { rowCount } = await tx.delete(s.assignments).where(and(eq(s.assignments.id, a.id), eq(s.assignments.orgId, access.org.id)));
+    if (!rowCount) throw new ValidationError({ form: "A team you don’t run is on this client. Ask an owner to make this change." });
+    await audit(tx, access, "assignment.removed", `project:${a.projectId}/${assignee(a)}`);
+  }
+  t.assignments = t.assignments.filter((a) => !off.includes(a));
+}
+
 /** addClient, for changes to one. */
 export async function changeClient(tx: Tx, t: Tables, access: Access, id: string, changes: Partial<ClientInput>) {
   const client = findClient(t, access, id);
@@ -194,11 +210,12 @@ export async function changeClient(tx: Tx, t: Tables, access: Access, id: string
   const set = given(row, changes);
   if (Object.keys(set).length) await codeConflict("client", row.code, () => tx.update(s.clients).set(set).where(and(eq(s.clients.id, id), eq(s.clients.orgId, access.org.id))));
   if (changes.teamIds) await setClientTeams(tx, t, access, id, changes.teamIds);
+  if (row.private && !client.private) await takeTeamsOff(tx, t, access, t.projects.filter((p) => p.clientId === id).map((p) => p.id));
   await audit(tx, access, "client.updated", `client:${id}`, row.private !== !!client.private ? `private ${row.private ? "on" : "off"}` : undefined);
 }
 
 export function updateClient(session: Session, id: string, changes: Partial<ClientInput>, db: Db = appDb()) {
-  return asEditor(session, db, (tx, t, access) => changeClient(tx, t, access, id, changes));
+  return asEditor(session, db, (tx, t, access) => changeClient(tx, t, access, id, changes), "clients");
 }
 
 export function setClientArchived(session: Session, id: string, archived: boolean, db: Db = appDb()) {
@@ -228,8 +245,9 @@ export function updateProject(session: Session, id: string, changes: Partial<Pro
     const project = findProject(t, access, id);
     const row = checkProject(t, access, { ...project, ...changes }, id);
     await codeConflict("project", row.code, () => tx.update(s.projects).set(given(row, changes)).where(and(eq(s.projects.id, id), eq(s.projects.orgId, access.org.id))));
+    if (row.clientId !== project.clientId && findClient(t, access, row.clientId).private) await takeTeamsOff(tx, t, access, [id]);
     await audit(tx, access, "project.updated", `project:${id}`);
-  });
+  }, "clients");
 }
 
 export function setProjectArchived(session: Session, id: string, archived: boolean, db: Db = appDb()) {
@@ -253,7 +271,7 @@ export function assign(session: Session, input: AssignmentInput, db: Db = appDb(
     const [{ id }] = (await tx.insert(s.assignments).values({ orgId: access.org.id, projectId: project.id, ...who, ...dates }).returning({ id: s.assignments.id })) as [{ id: string }];
     await audit(tx, access, "assignment.created", `project:${project.id}/${assignee(who)}`);
     return id;
-  });
+  }, "clients");
 }
 
 /** Puts a person or a team on every open project of a client they aren't on yet. */
