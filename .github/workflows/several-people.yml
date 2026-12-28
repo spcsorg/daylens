@@ -16,7 +16,7 @@ env:
 jobs:
   server:
     runs-on: ubuntu-latest
-    timeout-minutes: 75
+    timeout-minutes: 85
     services:
       postgres:
         image: postgres:17
@@ -97,8 +97,20 @@ jobs:
           nohup node $RUNNER_TEMP/gate.cjs > $RUNNER_TEMP/gate.log 2>&1 &
           curl -sSfL -o $RUNNER_TEMP/cloudflared https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64
           chmod +x $RUNNER_TEMP/cloudflared
-          nohup $RUNNER_TEMP/cloudflared tunnel --no-autoupdate --url http://127.0.0.1:4874 > $RUNNER_TEMP/tunnel.log 2>&1 &
-          for i in $(seq 60); do grep -qE 'https://[a-z0-9]+(-[a-z0-9]+)+\.trycloudflare\.com' $RUNNER_TEMP/tunnel.log && break; sleep 2; done
+          for attempt in 1 2 3 4 5 6; do
+            nohup $RUNNER_TEMP/cloudflared tunnel --no-autoupdate --url http://127.0.0.1:4874 > $RUNNER_TEMP/tunnel.log 2>&1 &
+            tunnel=$!
+            for i in $(seq 45); do
+              grep -qE 'https://[a-z0-9]+(-[a-z0-9]+)+\.trycloudflare\.com' $RUNNER_TEMP/tunnel.log && break
+              kill -0 $tunnel 2>/dev/null || break
+              sleep 2
+            done
+            grep -qE 'https://[a-z0-9]+(-[a-z0-9]+)+\.trycloudflare\.com' $RUNNER_TEMP/tunnel.log && break
+            echo "no tunnel on attempt $attempt"; tail -5 $RUNNER_TEMP/tunnel.log
+            kill $tunnel 2>/dev/null || true
+            sleep $((attempt * 30))
+          done
+          grep -qE 'https://[a-z0-9]+(-[a-z0-9]+)+\.trycloudflare\.com' $RUNNER_TEMP/tunnel.log
           curl -sSf -o /dev/null --retry 10 --retry-delay 3 --retry-all-errors http://localhost:4873/sign-in
       - name: Hand each app computer the address, readable only by it
         run: |
