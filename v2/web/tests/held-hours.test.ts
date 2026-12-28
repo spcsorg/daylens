@@ -1,0 +1,260 @@
+import { randomUUID } from "node:crypto";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
+import { daySnapshot } from "../../app/main/attributeWork.ts";
+import { SyncQueue } from "../../app/main/syncQueue.ts";
+import { updateClient } from "@/lib/data";
+import { appDb } from "@/lib/db/client";
+import { desktopSync } from "@/lib/desktop-sync";
+import { countOnce } from "@/lib/domain/rollup";
+import { NOW, seededDatabase } from "./db";
+import Database from "./sqlite";
+
+// The app's matcher and queue against the dashboard's own sync and database, with an invented firm.
+vi.mock("@/lib/db/client", async (original) => ({ ...(await original<typeof import("@/lib/db/client")>()), appDb: vi.fn() }));
+
+const MIN = 60_000;
+const HOUR = 60 * MIN;
+const DAY = "2026-11-26";
+const nine = Date.parse("2026-11-26T07:00:00Z");
+const folder = mkdtempSync(path.join(tmpdir(), "daylens-held-"));
+let env: Awaited<ReturnType<typeof seededDatabase>>;
+let n = 0;
+
+beforeAll(async () => {
+  env = await seededDatabase();
+});
+beforeEach(() => {
+  vi.spyOn(Date, "now").mockReturnValue(NOW);
+  vi.mocked(appDb).mockReturnValue(env.db);
+});
+afterAll(async () => {
+  vi.restoreAllMocks();
+  rmSync(folder, { recursive: true, force: true });
+  await env.pool.end();
+  await env.drop();
+});
+
+const q = (sql: string, values: unknown[]) => env.pool.query(sql, values);
+const orgId = () => env.tables.orgs[0]!.id;
+const owner = () => ({ memberId: env.tables.members.find((m) => m.name === "Paul Mwangi")!.id });
+
+type Client = { id: string; name: string; projectId: string | null };
+type Person = { memberId: string; orgId: string; teamId: string };
+
+async function client(project?: string): Promise<Client> {
+  const id = randomUUID();
+  const name = "Quillfeather" + ++n;
+  await q("insert into clients (id, org_id, name, code, aliases, domains, billable) values ($1, $2, $3, $4, '{}', '{}', true)", [id, orgId(), name, "QF" + n]);
+  const projectId = project ? randomUUID() : null;
+  if (project) await q("insert into projects (id, org_id, client_id, name, code, billable, keywords) values ($1, $2, $3, $4, $5, true, '{}')", [projectId, orgId(), id, project, "QP" + n]);
+  return { id, name, projectId };
+}
+
+async function person(): Promise<Person> {
+  const memberId = randomUUID();
+  const teamId = randomUUID();
+  await q("insert into members (id, org_id, email, name, title, role, status) values ($1, $2, $3, 'Invented Person', 'Staff', 'employee', 'active')", [memberId, orgId(), memberId + "@example.com"]);
+  await q("insert into teams (id, org_id, name) values ($1, $2, $3)", [teamId, orgId(), "Invented " + ++n]);
+  await q("insert into team_members (org_id, team_id, member_id, is_admin_scope) values ($1, $2, $3, false)", [orgId(), teamId, memberId]);
+  return { memberId, orgId: orgId(), teamId };
+}
+
+const onProject = (who: Person, c: Client) => q("insert into assignments (org_id, member_id, team_id, project_id) values ($1, null, $2, $3)", [orgId(), who.teamId, c.projectId]);
+const onClient = (who: Person, c: Client) => q("insert into client_assignments (org_id, member_id, client_id) values ($1, $2, $3)", [orgId(), who.memberId, c.id]);
+const offEverything = (who: Person) => q("delete from assignments where team_id = $1", [who.teamId]);
+
+function computer(who: Person, file = path.join(folder, randomUUID() + ".db")) {
+  const queue = new SyncQueue(file);
+  let spans: { s: number; e: number; app_id: string; app_name: string; title: string; site: null; url: null }[] = [];
+  const written = new Map<number, string>();
+  async function sync() {
+    const { clients, projects, timeZone } = (await desktopSync(who)) as never as { clients: never[]; projects: never[]; timeZone: string };
+    const config = { clients, projects, timeZone };
+    queue.setConfig(config);
+    const snapshot = (contested?: (startMs: number, endMs: number) => void) => {
+      const open = queue.kept().reduce((left, k) => left.flatMap((x) => (x.e <= k.startMs || x.s >= k.until ? [x] : [{ ...x, e: k.startMs }, { ...x, s: k.until }].filter((p) => p.e > p.s))), spans);
+      const hours = [...new Set(spans.flatMap((x) => Array.from({ length: Math.ceil((x.e - nine) / HOUR) }, (_, i) => nine + i * HOUR)))]
+        .map((start_ms) => ({ start_ms, end_ms: start_ms + HOUR, recorded_until_ms: null, gap: false, from_history: false, title: null, edited: written.has(start_ms), summary: written.get(start_ms) ?? null, facts: { apps: [] } }));
+      return daySnapshot({ hours } as never, config, [], open, undefined, contested);
+    };
+    queue.replaceDay(DAY, snapshot().filter((b) => b.clientId), () => {
+      const several: { startMs: number; endMs: number }[] = [];
+      return { here: snapshot((startMs, endMs) => several.push({ startMs, endMs })), several };
+    });
+    for (let blocks = queue.pending(); blocks.length; blocks = queue.pending()) {
+      await desktopSync(who, { deviceId: queue.deviceId, platform: "windows", appVersion: "2.0.0-beta.4", blocks });
+      queue.ack(blocks);
+    }
+  }
+  return {
+    queue,
+    sync,
+    record: (from: number, to: number, title: string) => spans.push({ s: nine + from * MIN, e: nine + to * MIN, app_id: "app.excel", app_name: "Excel", title, site: null, url: null }),
+    erase: () => { spans = []; },
+    write: (hour: number, summary: string) => written.set(nine + hour * HOUR, summary),
+    keep: (from: number, to: number) => queue.keep({ startMs: nine + from * MIN, endMs: nine + to * MIN }, true),
+  };
+}
+
+/** The minutes the firm has for a client from one person, no minute counted twice. */
+async function firm(who: Person, c: Client, project = false) {
+  const { rows } = await q("select id, start, \"end\", client_id, project_id from blocks where member_id = $1 and not deleted", [who.memberId]);
+  return countOnce(rows.map((r) => ({ ...r, start: +r.start, end: +r.end })))
+    .filter((r) => (project ? r.project_id === c.projectId : r.client_id === c.id))
+    .reduce((sum, r) => sum + (r.end - r.start) / MIN, 0);
+}
+
+/** Someone on a client through their team, with two hours of it at the firm. */
+async function sentTwoHours() {
+  const who = await person();
+  const c = await client("Audit");
+  await onProject(who, c);
+  const pc = computer(who);
+  pc.record(0, 120, c.name + " ledger.xlsx");
+  await pc.sync();
+  expect(await firm(who, c)).toBe(120);
+  return { who, c, pc };
+}
+
+const losses: [string, (who: Person, c: Client) => Promise<unknown>][] = [
+  ["the client is archived", (_, c) => q("update clients set archived_at = now() where id = $1", [c.id])],
+  ["the client is made private", (_, c) => updateClient(owner(), c.id, { private: true }, env.db)],
+  ["the assignment ends", (who) => q("update assignments set ends_at = $2 where team_id = $1", [who.teamId, DAY])],
+  ["the team is taken off the client", (who) => offEverything(who)],
+  ["the person moves to another team", (who) => q("delete from team_members where member_id = $1", [who.memberId])],
+];
+
+it.each(losses)("keeps the same hours at the firm when %s", async (_, lose) => {
+  const { who, c, pc } = await sentTwoHours();
+  await q("insert into timesheets (org_id, member_id, week_start, status, submitted_at, approved_by, approved_at) values ($1, $2, '2026-11-23', 'approved', now(), $2, now())", [orgId(), who.memberId]);
+  pc.record(130, 140, c.name + " ledger.xlsx");
+  await lose(who, c);
+  expect(((await desktopSync(who)) as never as { clients: { id: string }[] }).clients.map((x) => x.id)).not.toContain(c.id);
+  await pc.sync();
+  await pc.sync();
+  expect(await firm(who, c)).toBe(120);
+});
+
+it("counts nothing twice when the person is put back", async () => {
+  const { who, c, pc } = await sentTwoHours();
+  await offEverything(who);
+  await pc.sync();
+  await onProject(who, c);
+  await pc.sync();
+  expect(await firm(who, c)).toBe(120);
+  const { rows } = await q("select sum(extract(epoch from \"end\" - start))::int / 60 as minutes from blocks where member_id = $1 and not deleted", [who.memberId]);
+  expect(rows[0].minutes).toBe(120);
+});
+
+it("still takes back what is kept private or deleted after the client is lost", async () => {
+  const { who, c, pc } = await sentTwoHours();
+  await offEverything(who);
+  await pc.sync();
+  pc.keep(30, 40);
+  await pc.sync();
+  expect(await firm(who, c)).toBe(110);
+  pc.keep(60, 120);
+  await pc.sync();
+  expect(await firm(who, c)).toBe(50);
+  pc.erase();
+  await pc.sync();
+  expect(await firm(who, c)).toBe(0);
+});
+
+it("leaves time with its client when a second one comes to fit it", async () => {
+  const who = await person();
+  const [one, two] = [await client(), await client()];
+  await onClient(who, one);
+  const pc = computer(who);
+  pc.record(0, 60, one.name + " " + two.name + " notes.xlsx");
+  await pc.sync();
+  await onClient(who, two);
+  await pc.sync();
+  expect([await firm(who, one), await firm(who, two)]).toEqual([60, 0]);
+});
+
+it("doesn't hand a lost client's time to another that shares a project name", async () => {
+  const who = await person();
+  const [one, two] = [await client("Audit"), await client("Audit")];
+  await onProject(who, one);
+  const pc = computer(who);
+  pc.record(0, 60, one.name + " Audit.xlsx");
+  await pc.sync();
+  await onProject(who, two);
+  await pc.sync();
+  await q("delete from assignments where team_id = $1 and project_id = $2", [who.teamId, one.projectId]);
+  await pc.sync();
+  expect([await firm(who, one), await firm(who, two)]).toEqual([60, 0]);
+});
+
+it("keeps a project's hours when the project is archived and its client stays", async () => {
+  const who = await person();
+  const c = await client("Payroll");
+  await onClient(who, c);
+  await onProject(who, c);
+  const pc = computer(who);
+  pc.record(0, 60, c.name + " Payroll.xlsx");
+  await pc.sync();
+  expect(await firm(who, c, true)).toBe(60);
+  await q("update projects set archived_at = now() where id = $1", [c.projectId]);
+  await pc.sync();
+  expect(await firm(who, c, true)).toBe(60);
+});
+
+it("moves an hour the person assigns by hand, once", async () => {
+  const { who, c, pc } = await sentTwoHours();
+  const other = await client();
+  await onClient(who, other);
+  await offEverything(who);
+  await pc.sync();
+  pc.write(0, "Client: " + other.name);
+  await pc.sync();
+  expect([await firm(who, c), await firm(who, other)]).toEqual([60, 60]);
+});
+
+/** As a beta 3 app, which sends everything and drops a block that merged into the one before. */
+async function beta3() {
+  const who = await person();
+  const c = await client("Audit");
+  await onProject(who, c);
+  const deviceId = randomUUID();
+  const block = (from: number, to: number, revision: number, clientId: string | null, deleted = false) => ({
+    id: String(nine + from * MIN), revision, startMs: nine + from * MIN, endMs: nine + to * MIN, kind: "work",
+    label: deleted ? null : "Ledger", summary: null, app: deleted ? null : "Excel", clientId, projectId: null, confidence: null, attribution: null, deleted,
+  });
+  const send = (...blocks: unknown[]) => desktopSync(who, { deviceId, platform: "windows", appVersion: "2.0.0-beta.3", blocks });
+  await send(block(0, 30, 1, null), block(30, 60, 1, c.id));
+  await offEverything(who);
+  await send(block(30, 60, 2, null));
+  await send(block(0, 60, 2, null), block(30, 60, 3, null, true));
+  return { who, c, deviceId, block, send };
+}
+
+it("refuses a beta 3 app's drop of merged time, and still takes its deletion", async () => {
+  const { who, c, block, send } = await beta3();
+  expect(await firm(who, c)).toBe(30);
+  await send(block(0, 30, 3, null), block(30, 60, 4, null, true));
+  expect(await firm(who, c)).toBe(0);
+});
+
+it("lets the person take back merged time after updating from beta 3", async () => {
+  const { who, c, deviceId } = await beta3();
+  const file = path.join(folder, randomUUID() + ".db");
+  const old = new Database(file);
+  old.exec("CREATE TABLE device (singleton INTEGER PRIMARY KEY CHECK(singleton = 1), id TEXT NOT NULL, config TEXT); CREATE TABLE blocks (id TEXT PRIMARY KEY, day TEXT NOT NULL, startMs INTEGER NOT NULL, endMs INTEGER NOT NULL, kind TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 1, digest BLOB, pending TEXT)");
+  old.prepare("INSERT INTO device (singleton, id) VALUES (1, ?)").run(deviceId);
+  const add = old.prepare("INSERT INTO blocks VALUES (?, ?, ?, ?, 'work', ?, ?, NULL)");
+  add.run(String(nine), DAY, nine, nine + 60 * MIN, 2, new Uint8Array([1]));
+  add.run(String(nine + 30 * MIN), DAY, nine + 30 * MIN, nine + 60 * MIN, 3, null);
+  old.close();
+  const pc = computer(who, file);
+  pc.record(0, 60, c.name + " ledger.xlsx");
+  await pc.sync();
+  expect(await firm(who, c)).toBe(30);
+  pc.keep(30, 60);
+  await pc.sync();
+  expect(await firm(who, c)).toBe(0);
+});
