@@ -88,7 +88,7 @@ export function getPerson(session: Session, args: Range & { memberId: string }, 
     }
     if (isWeek(args)) await loadTimesheets(tx, t, access.org.id, args.from, [id], true);
     return person(t, session, args);
-  });
+  }, { isolationLevel: "repeatable read" });
 }
 
 export function getCatalog(session: Session, range: Range, db: Db = appDb()) {
@@ -109,7 +109,7 @@ function readTimesheets<T>(session: Session, args: { weekStart: string; teamId?:
     if ("details" in access) access.details = await reviewDetails(tx, t.timesheets.map((s) => s.id));
     else if (ids) await loadRollups(tx, t, access.org.id, args.weekStart, addDays(args.weekStart, 6), ids);
     return read(t, access, timesheetQueue(t, access, args, await loadWaiting(tx, access.org.id, ids)));
-  });
+  }, { isolationLevel: "repeatable read" });
 }
 
 export function getTimesheets(session: Session, args: { weekStart: string; teamId?: string }, db: Db = appDb()) {
@@ -137,7 +137,7 @@ export function getTimesheetReview(session: Session, id: string, db: Db = appDb(
     if ("details" in access) access.details = await reviewDetails(tx, [id]);
     else if (sheet) await loadRollups(tx, t, access.org.id, sheet.weekStart, addDays(sheet.weekStart, 6), [sheet.memberId]);
     return timesheetReview(t, access, id, await loadLastReview(tx, access.org.id, id));
-  });
+  }, { isolationLevel: "repeatable read" });
 }
 
 export function getAttendance(session: Session, args: AttendanceArgs, now = Date.now(), db: Db = appDb()) {

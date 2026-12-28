@@ -1,6 +1,7 @@
 // The firm's pages inside Daylens: each one opens at once on what the server last said, changes go to the server, and
 // nobody is offered a page their rights don't give them.
 import { expect, test } from '@playwright/test'
+import type { Approvals, Review } from '../app/shared/firm.ts'
 import { answers, firmOf } from './firm.ts'
 import { close, launch, sized, takeErrors, type Daylens } from './daylens.ts'
 import { attach, fakeServices, member, returning, signIn } from './work.ts'
@@ -101,6 +102,42 @@ test('an approver approves a week, sends one back with a reason, and moves on wi
     await expect(main(d).getByText(/^Approved by you/)).toBeVisible()
     await expect(main(d).getByRole('button', { name: 'Reopen' })).toHaveCount(0)
     await done(d, service)
+  } finally {
+    await close(d)
+  }
+})
+
+test('a refused send-back keeps the note but cannot retry it on a resubmission', async () => {
+  const { d, service } = await start('approver')
+  try {
+    await place(d, 'Approvals').click()
+    await main(d).getByRole('button', { name: 'Send back' }).click()
+    const dialog = d.window.getByRole('dialog', { name: 'Send back' })
+    await dialog.getByRole('textbox').fill('Check Tuesday.')
+    await service.evaluate((s) => {
+      const answers = s.firm!.answers
+      const review = answers['approval sheet-p1'] as Review
+      review.version += 4
+      review.rows[1]!.descriptions = ['Corrected Tuesday']
+      const queue = answers.approvals as Approvals
+      queue.people.find((p) => p.sheet?.id === review.id)!.sheet!.version = review.version
+      s.refuse = 'The week changed.'
+    })
+    const submit = dialog.getByRole('button', { name: 'Send back' })
+    await submit.click()
+    await expect(main(d).getByText('Corrected Tuesday')).toBeAttached()
+    await service.evaluate((s) => void (s.refuse = null))
+    await expect(dialog.getByRole('alert')).toBeVisible()
+    await expect(dialog.getByRole('textbox')).toHaveValue('Check Tuesday.')
+    await expect(submit).toBeDisabled()
+    await dialog.getByRole('button', { name: 'Cancel' }).click()
+    await main(d).getByRole('button', { name: 'Send back' }).click()
+    await dialog.getByRole('textbox').fill('Check Friday.')
+    await submit.click()
+    await expect(dialog).toHaveCount(0)
+    expect(await service.evaluate((s) => s.changes)).toEqual([
+      { change: 'send-back', body: { sheet: { id: 'sheet-p1', version: 7 }, comment: 'Check Friday.' } },
+    ])
   } finally {
     await close(d)
   }

@@ -168,7 +168,7 @@ export async function getClientSummary(session: Session, args: { clientId: strin
       notApprovedSeconds,
       notes,
     } satisfies ClientFacts;
-  });
+  }, { isolationLevel: "repeatable read" });
 }
 
 function span(from: string, to: string) {

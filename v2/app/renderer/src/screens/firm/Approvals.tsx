@@ -177,8 +177,10 @@ function Reason({ asking, first, review, onClose }: { asking: 'send-back' | 'reo
   const [failed, setFailed] = useState<string | null>(null)
   const toast = useToast()
   const back = asking === 'send-back'
-  const sheet = { id: review.id, version: review.version }
+  const [sheet] = useState({ id: review.id, version: review.version })
+  const changed = sheet.id !== review.id || sheet.version !== review.version
   const save = async () => {
+    if (changed) return
     setBusy(true)
     const problem = await change(back ? { change: 'send-back', body: { sheet, comment: text } } : { change: 'reopen', body: { sheet, reason: text } })
     setBusy(false)
@@ -197,9 +199,9 @@ function Reason({ asking, first, review, onClose }: { asking: 'send-back' | 'reo
         }}
       >
         <textarea className="field" rows={3} autoFocus aria-label={back ? 'What should change' : 'Why'} placeholder={back ? 'What should change?' : 'Why does it need reopening?'} value={text} onChange={(e) => setText(e.target.value)} />
-        {failed && <p role="alert">{failed}</p>}
+        {(changed || failed) && <p role="alert">{changed ? 'This week changed. Cancel and check it again.' : failed}</p>}
         <div className="dialog-actions">
-          <Button kind="primary" type="submit" loading={busy} disabled={!text.trim()}>
+          <Button kind="primary" type="submit" loading={busy} disabled={changed || !text.trim()}>
             {back ? 'Send back' : 'Reopen'}
           </Button>
           <Button onClick={onClose}>Cancel</Button>

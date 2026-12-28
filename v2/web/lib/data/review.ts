@@ -1,4 +1,5 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
+import type { PgTransactionConfig } from "drizzle-orm/pg-core";
 import { appDb, asAdmin, type Db, type Tx } from "../db/client";
 import * as s from "../db/schema";
 import { emptyTables, loadOrg } from "../db/store";
@@ -38,7 +39,7 @@ export function getReviewer(session: Session, db: Db = appDb()) {
   });
 }
 
-export function asReviewer<T>(session: Session, db: Db, fn: (tx: Tx, t: Tables, access: ReviewAccess) => Promise<T>) {
+export function asReviewer<T>(session: Session, db: Db, fn: (tx: Tx, t: Tables, access: ReviewAccess) => Promise<T>, config?: PgTransactionConfig) {
   return asAdmin(db, session.memberId, async (tx) => {
     const account = await reviewer(tx);
     if (account) {
@@ -50,7 +51,7 @@ export function asReviewer<T>(session: Session, db: Db, fn: (tx: Tx, t: Tables, 
     const access = requireAdmin(t, session);
     requirePower(access, "approve");
     return fn(tx, t, access);
-  });
+  }, config);
 }
 
 export async function reviewDetails(tx: Tx, ids: string[]) {

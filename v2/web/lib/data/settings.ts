@@ -183,7 +183,10 @@ export function setAccess(session: Session, id: string, input: AccessInput, db: 
     const next = { ...t, accessGrants: grants.map((g) => ({ ...g, orgId, memberId: id })), members: t.members.map((m) => (m.id === id ? { ...m, ...powers, role, status: "active" as const } : m)) };
 
     // An admin approves by team, so people who name this approver have to be in the teams they now see.
-    const named = role === "admin" ? t.members.filter((m) => m.approverId === id && m.status === "active") : [];
+    // A replacement chosen in People must survive clearing the former approver's assignments.
+    const named = role === "admin" ? await tx.select({ id: s.members.id }).from(s.members)
+      .where(and(eq(s.members.orgId, orgId), eq(s.members.approverId, id), eq(s.members.status, "active")))
+      .for("no key update") : [];
     if (named.length) {
       const seen = new Set(powers.canApprove ? membersInScope(next, dashboardAccess(next, { memberId: id })).map((m) => m.id) : []);
       const left = named.filter((m) => !seen.has(m.id)).length;

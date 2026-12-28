@@ -1,10 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
-import { afterAll, beforeAll, expect, it } from "vitest";
-import { getDirectory, ValidationError } from "@/lib/data";
+import { afterAll, beforeAll, expect, it, vi } from "vitest";
+import { getDirectory, setAccess, ValidationError } from "@/lib/data";
 import { AccessError } from "@/lib/data/access";
 import { editDirectory, type DirectoryEdit } from "@/lib/data/directory";
 import { asAdmin } from "@/lib/db/client";
+import * as store from "@/lib/db/store";
 import { makeFirmAdmin, seededDatabase } from "./db";
 
 let env: Awaited<ReturnType<typeof seededDatabase>>;
@@ -142,4 +143,25 @@ it("keeps one team when two admins replace the same person's membership together
   expect(person.teamIds).toHaveLength(1);
   expect(choices).toContain(person.teamIds[0]);
   await editDirectory(actor, { kind: "team", memberId, teamId: person.teamIds[0]! }, env.db);
+});
+
+it("keeps a replacement chosen while the former approver becomes an admin", async () => {
+  const { db, tables } = env;
+  const [former, next] = tables.members.filter((m) => m.role === "approver");
+  const memberId = staff().id;
+  const assign = (approverId: string) => editDirectory({ memberId: admin }, { kind: "approver", memberId, approverId }, db);
+  await assign(former!.id);
+  const load = store.loadOrg;
+  const spy = vi.spyOn(store, "loadOrg").mockImplementationOnce(async (tx, actor) => {
+    const data = await load(tx, actor);
+    await assign(next!.id);
+    return data;
+  });
+  try {
+    await setAccess({ memberId: owner() }, former!.id, { firm: "everything", teams: {}, approve: true, add: false, leave: false, export: false }, db);
+    const directory = await getDirectory({ memberId: owner() }, db);
+    expect(directory.people.find((p) => p.id === memberId)?.approverId).toBe(next!.id);
+  } finally {
+    spy.mockRestore();
+  }
 });
