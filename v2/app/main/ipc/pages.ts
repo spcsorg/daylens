@@ -4,10 +4,12 @@ import { mkdtemp, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { app, dialog, shell } from 'electron'
 import type { PageAction } from '../../shared/page.ts'
+import { PERSONAL_TEST } from '../testEnv.ts'
 import type { ActionHandlers, Ctx } from './context.ts'
 
 const MOST_CHARS = 5_000_000
-const PREFIX = 'daylens-page-'
+// Clearing another Daylens's would take away pages it has open.
+const PREFIX = PERSONAL_TEST ? 'daylens-test-page-' : 'daylens-page-'
 
 /** Pages opened in a browser hold the person's record, so they go when Daylens starts or quits, or any of it is deleted. */
 export function clearPages(): void {

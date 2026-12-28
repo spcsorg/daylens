@@ -51,6 +51,8 @@ export async function findCli(name: 'claude' | 'codex', env = cliEnv()): Promise
       if (await executable(file)) return file
     }
   }
+  // Daylens TEST: only the stand-ins in its own home, never a command installed on this Mac.
+  if (process.env.DAYLENS_TEST_HOME_ONLY === '1') return null
   if (!windows && env.SHELL && path.isAbsolute(env.SHELL)) {
     try {
       const { stdout } = await promisify(execFile)(env.SHELL, ['-ilc', `command -v ${name}`], { env, cwd: home, timeout: 10_000 })

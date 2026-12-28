@@ -1,7 +1,8 @@
 // Daylens V2 shell. Owns the window, the menu bar item and launch at login, starts the capture service and the reader
 // in their own processes, and routes the interface's actions. It never opens the database.
 // First, so the environment and the clock are settled before any other module reads them.
-import { TEST_BUILD, testOffsetMs } from './testEnv.ts'
+import { PERSONAL_TEST, TEST_BUILD, testOffsetMs } from './testEnv.ts'
+import { forgetPersonalTest, TEST_NAME } from './personalTest.ts'
 import { BrowserWindow, Menu, MessageChannelMain, Notification, Tray, app, dialog, ipcMain, nativeImage, nativeTheme, net, powerMonitor, protocol, session, shell, utilityProcess, type UtilityProcess } from 'electron'
 import { execFile } from 'node:child_process'
 import { once } from 'node:events'
@@ -71,7 +72,9 @@ const log = (line: string) => process.stderr.write(`${line}\n`)
 
 // macOS also names the key that encrypts the saved sign-in after the app.
 const ownApp = process.platform !== 'linux' && app.isPackaged && !STORE && !TEST_BUILD && !!work
-app.setName(ownApp ? enterprise.productName : 'Daylens')
+app.setName(PERSONAL_TEST ? TEST_NAME : ownApp ? enterprise.productName : 'Daylens')
+// The Mac's keychain is never opened: what would be kept there is encrypted with a stand-in key.
+if (PERSONAL_TEST) app.commandLine.appendSwitch('use-mock-keychain')
 if (process.platform === 'win32' && app.isPackaged && !STORE) app.setAppUserModelId(ownApp ? enterprise.appId : 'com.daylens.desktop')
 const shellName = BENCH ? 'Daylens V2 Dev Shell Bench' : work ? `${paths.shellName} Enterprise` : paths.shellName
 const shellDir = process.env.DAYLENS_SHELL_DIR
@@ -133,7 +136,7 @@ let browserHostError: string | null = null
 
 async function setupBrowserHosts(): Promise<ActionResult> {
   // A browser starts one app for the extension, and on a Mac that is personal Daylens.
-  if (process.platform !== 'darwin' || !app.isPackaged || work) return { ok: true }
+  if (process.platform !== 'darwin' || !app.isPackaged || work || PERSONAL_TEST) return { ok: true }
   if (TEST_BUILD && (!process.env.DAYLENS_V2_DATA_DIR || !process.env.DAYLENS_SHELL_DIR || process.env.DAYLENS_V2_HISTORY_HOME !== os.homedir() || !process.env.DAYLENS_V2_BROWSER_SOCKET)) return { ok: true }
   if (MOVE_FIRST) browserHostError = MOVE_FIRST
   else {
@@ -375,7 +378,7 @@ function setAppMenu(): void {
     Menu.buildFromTemplate([
       {
         role: 'appMenu',
-        submenu: [{ role: 'about' }, { type: 'separator' }, { label: 'Settings…', accelerator: 'Command+,', click: () => showAndNavigate('settings') }, { type: 'separator' }, { role: 'services' }, { type: 'separator' }, { role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' }, { type: 'separator' }, { role: 'quit' }],
+        submenu: [{ role: 'about' }, { type: 'separator' }, { label: 'Settings…', accelerator: 'Command+,', click: () => showAndNavigate('settings') }, { type: 'separator' }, { role: 'services' }, { type: 'separator' }, { role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' }, { type: 'separator' }, ...(PERSONAL_TEST ? [{ label: 'Start Again from the First Screen', click: () => void startAgain() }, { type: 'separator' } as const] : []), { role: 'quit' }],
       },
       { label: 'File', submenu: [{ role: 'close' }] },
       {
@@ -410,7 +413,7 @@ async function appIcon(id: string): Promise<Buffer | null> {
     return png
   }
   // A test build draws every other app with its fallback icon, whatever this computer has installed.
-  if (TEST_BUILD) return null
+  if (TEST_BUILD && !PERSONAL_TEST) return null
   // An app no longer on this Mac gets no icon: getFileIcon would draw a generic document.
   const appPath = recorded && existsSync(recorded) ? recorded : await bundlePath(id)
   if (!appPath) return null
@@ -716,6 +719,14 @@ async function quit(): Promise<void> {
   app.exit(0)
 }
 
+async function startAgain(): Promise<void> {
+  if (quitting) return
+  await prepareToQuit()
+  forgetPersonalTest()
+  app.relaunch()
+  app.exit(0)
+}
+
 async function restartToUpdate(): Promise<void> {
   if (quitting) return
   await prepareToQuit()
@@ -922,6 +933,7 @@ function startServices(): void {
     })
     // The tray end-to-end test opens this menu; a release build never exposes it.
     if (TEST_BUILD || !app.isPackaged) (globalThis as { daylensTray?: Tray }).daylensTray = tray
-    if (mode === 'personal') watchUpdates()
+    if (PERSONAL_TEST) tray.setTitle('TEST')
+    else if (mode === 'personal') watchUpdates()
   }
 }

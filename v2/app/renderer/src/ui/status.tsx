@@ -27,6 +27,8 @@ export function errorText(code: string): string {
       return 'Daylens couldn’t change that. Try again.'
     case 'login_items_unopened':
       return 'Daylens couldn’t open Settings. Try again.'
+    case 'test_only':
+      return 'Daylens TEST leaves your Mac alone, so this does nothing here.'
     default:
       return 'That didn’t work. Try again.'
   }

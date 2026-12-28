@@ -8,10 +8,15 @@ import { CONTACT_EMAIL } from '../../shared/contact.ts'
 import type { Action } from '../../shared/types.ts'
 import { readyAccess } from '../macAccess.ts'
 import { dataDir, paths } from '../paths.ts'
+import { allowRecorder } from '../personalTest.ts'
+import { PERSONAL_TEST } from '../testEnv.ts'
 import { capture, type ActionHandlers } from './context.ts'
 import { clearPages } from './pages.ts'
 
 type CoreAction = Extract<Action, { a: 'pause' | 'resume' | 'delete' | 'exclude' | 'open_url' | 'open_app' | 'open_settings_privacy' | 'report_answer' | 'restart_capture' | 'bench' }>
+
+// The pages an invented day links to don't exist; the app's own links do.
+const REAL_LINKS = ['christian-tonny.dev', 'code.claude.com', 'learn.chatgpt.com', 'console.anthropic.com']
 
 export const core: ActionHandlers<CoreAction> = {
   pause: (ctx, a) => capture(ctx, { op: 'pause', until: a.until }),
@@ -30,15 +35,18 @@ export const core: ActionHandlers<CoreAction> = {
   open_url: async (_ctx, a) => {
     const url = new URL(a.url)
     if (url.protocol !== 'https:' && url.protocol !== 'http:') return { ok: false, error: 'not_a_web_address' }
+    if (PERSONAL_TEST && !REAL_LINKS.includes(url.hostname)) return { ok: false, error: 'test_only' }
     await shell.openExternal(url.toString())
     return { ok: true }
   },
   // Nothing here can tell whether an email app opened, so what asked for it shows the address as well.
   report_answer: async () => {
+    if (PERSONAL_TEST) return { ok: true }
     await shell.openExternal(`mailto:${CONTACT_EMAIL}?subject=${encodeURIComponent('An answer in Daylens')}`).catch(() => {})
     return { ok: true }
   },
   open_app: async (ctx, a) => {
+    if (PERSONAL_TEST) return { ok: false, error: 'test_only' }
     const doc = a.title ? await ctx.query<{ path: string; app_path: string | null } | null>({ q: 'document', app_id: a.id, title: a.title }).catch(() => null) : null
     // Only an existing local file, handed to the app that showed it, so a recorded path can never launch something itself.
     if (doc?.app_path && process.platform === 'darwin' && path.isAbsolute(doc.path) && existsSync(doc.path)) {
@@ -52,6 +60,14 @@ export const core: ActionHandlers<CoreAction> = {
     return a.title ? { ok: true, result: { fell_back: doc ? 'document_gone' : 'no_document' } } : { ok: true }
   },
   open_settings_privacy: async (ctx) => {
+    if (PERSONAL_TEST) {
+      // System Settings stays closed: its list holds the real Daylens. Access arrives as if it had been given there.
+      setTimeout(() => {
+        allowRecorder()
+        ctx.capture.restart()
+      }, 6000)
+      return { ok: true, result: 'switch' }
+    }
     const step = await readyAccess(ctx.capture)
     if (step) await shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility')
     return { ok: true, result: step }

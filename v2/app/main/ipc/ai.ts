@@ -12,6 +12,7 @@ import type { CodexServer } from '../../../retrieval/codex.ts'
 import { cancelSignIn, chosenProvider, selectProvider, signIn, signingIn, stopServer, subscription } from '../subscriptions.ts'
 import type { ActionResult } from '../../shared/types.ts'
 import { dataDir } from '../paths.ts'
+import { PERSONAL_TEST } from '../testEnv.ts'
 import type { ActionHandlers } from './context.ts'
 
 const CHECK_TIMEOUT_MS = 15_000
@@ -146,6 +147,7 @@ export const ai: ActionHandlers<AiAction> = {
     return { ok: true }
   },
   ai_select: async (ctx, { provider }) => {
+    if (PERSONAL_TEST && provider !== 'none') return { ok: false, error: 'Daylens TEST has its hours written already.' }
     let verified
     if (provider === 'claude' || provider === 'codex') {
       verified = await subscription(provider, true)
@@ -168,6 +170,7 @@ export const ai: ActionHandlers<AiAction> = {
     return { ok: true }
   },
   ai_key_save: async (_ctx, a) => {
+    if (PERSONAL_TEST) return { ok: false, error: 'Daylens TEST keeps no keys.' }
     const key = a.key.trim()
     if (!key) return { ok: false, error: 'Paste your Anthropic API key first.' }
     const err = await check(key)

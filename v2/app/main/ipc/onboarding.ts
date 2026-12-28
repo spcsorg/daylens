@@ -3,7 +3,8 @@ import { app } from 'electron'
 import type { OnboardingAction } from '../../shared/onboarding.ts'
 import { setOpensAtLogin } from '../loginItem.ts'
 import { paths, STORE } from '../paths.ts'
-import { TEST_BUILD } from '../testEnv.ts'
+import { allowRecorder } from '../personalTest.ts'
+import { PERSONAL_TEST, TEST_BUILD } from '../testEnv.ts'
 import type { ActionHandlers } from './context.ts'
 
 export const onboarding: ActionHandlers<OnboardingAction> = {
@@ -13,6 +14,11 @@ export const onboarding: ActionHandlers<OnboardingAction> = {
   work_welcome: (ctx, a) => ctx.work(a),
   work_start: (ctx, a) => ctx.work(a),
   drag_helper: async (ctx) => {
+    if (PERSONAL_TEST) {
+      allowRecorder()
+      ctx.capture.restart()
+      return { ok: true }
+    }
     ctx.win()?.webContents.startDrag({ file: paths.helperDrag, icon: paths.appIcon })
     return { ok: true }
   },

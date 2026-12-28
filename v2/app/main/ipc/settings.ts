@@ -6,7 +6,7 @@ import path from 'node:path'
 import { previousDate, type Previous, type SettingsAction } from '../../shared/settings.ts'
 import { opensAtLogin, setOpensAtLogin } from '../loginItem.ts'
 import { paths, STORE } from '../paths.ts'
-import { TEST_BUILD } from '../testEnv.ts'
+import { PERSONAL_TEST, TEST_BUILD } from '../testEnv.ts'
 import { setAddon, waylandDesktop } from '../waylandWindows.ts'
 import { capture, type ActionHandlers } from './context.ts'
 
@@ -35,6 +35,7 @@ export const settings: ActionHandlers<SettingsAction> = {
   },
   retention: (ctx, a) => capture(ctx, { op: 'retention', days: a.days }),
   login_item: async (ctx, a) => {
+    if (PERSONAL_TEST) return { ok: false, error: 'test_only' }
     if (TEST_BUILD || STORE) return { ok: false, error: 'login_item_refused' }
     setOpensAtLogin(a.on)
     ctx.pushShell()
@@ -43,6 +44,7 @@ export const settings: ActionHandlers<SettingsAction> = {
     return now === a.on || (a.on && now === 'approval') ? { ok: true } : { ok: false, error: 'login_item_refused' }
   },
   open_login_items: async () => {
+    if (PERSONAL_TEST) return { ok: false, error: 'test_only' }
     const url = process.platform === 'darwin' ? 'x-apple.systempreferences:com.apple.LoginItems-Settings.extension' : 'ms-settings:startupapps'
     return shell.openExternal(url).then(() => ({ ok: true }), () => ({ ok: false, error: 'login_items_unopened' }))
   },

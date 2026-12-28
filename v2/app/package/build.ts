@@ -50,8 +50,9 @@ const ROOT = path.join(V2, '..')
 const PKG = import.meta.dirname
 const OUT = path.join(V2, 'build')
 const WORK = process.env.VITE_DAYLENS_ENTERPRISE === '1'
+const PERSONAL_TEST = TEST && MAC && process.env.DAYLENS_PERSONAL_TEST === '1'
 const pilot = !LINUX && !TEST && WORK ? pilotSettings() : null
-const product = pilot ? enterprise.productName : 'Daylens'
+const product = PERSONAL_TEST ? 'Daylens TEST' : pilot ? enterprise.productName : 'Daylens'
 const helperApp = `${WORK ? enterprise.productName : 'Daylens'}.app`
 const ICONS = path.join(ROOT, 'build')
 const TRAY = path.join(ICONS, ...(WORK ? ['enterprise'] : []))
@@ -172,7 +173,7 @@ function helper(): void {
 function config(sign: { teamId: string } | null, local: LocalIdentity | null, store: StoreIdentity | null): Configuration {
   const helperPath = `Contents/Helpers/${helperApp}`
   return {
-    appId: pilot ? enterprise.appId : 'com.daylens.desktop',
+    appId: PERSONAL_TEST ? 'com.daylens.desktop.test' : pilot ? enterprise.appId : 'com.daylens.desktop',
     productName: product,
     copyright: 'Copyright © 2026 Daylens',
     directories: { output, buildResources: PKG },
@@ -187,7 +188,7 @@ function config(sign: { teamId: string } | null, local: LocalIdentity | null, st
       '!node_modules/node-addon-api/**',
     ],
     // A separate name keeps electron-updater's cache apart from V1's.
-    extraMetadata: { name: pilot ? enterprise.name : 'daylens-v2', main: 'build/app/app/main/main.js', ...(TEST && { daylensTestBuild: true }), ...(LINUX && { homepage: 'https://github.com/spcsorg/daylens', license: 'MIT' }) },
+    extraMetadata: { name: PERSONAL_TEST ? 'daylens-test' : pilot ? enterprise.name : 'daylens-v2', main: 'build/app/app/main/main.js', ...(TEST && { daylensTestBuild: true }), ...(PERSONAL_TEST && { daylensPersonalTest: true }), ...(LINUX && { homepage: 'https://github.com/spcsorg/daylens', license: 'MIT' }) },
     asar: true,
     asarUnpack: ['node_modules/better-sqlite3/build/Release/better_sqlite3.node'],
     npmRebuild: false,
@@ -196,7 +197,7 @@ function config(sign: { teamId: string } | null, local: LocalIdentity | null, st
     electronFuses: {
       // The MCP server runs as Node in this binary. Safe only while the main app holds no macOS privacy permission.
       runAsNode: true,
-      enableCookieEncryption: true,
+      enableCookieEncryption: !PERSONAL_TEST,
       enableNodeOptionsEnvironmentVariable: false,
       // A test build lets Playwright attach to the main process.
       enableNodeCliInspectArguments: TEST,
@@ -214,7 +215,8 @@ function config(sign: { teamId: string } | null, local: LocalIdentity | null, st
       ...(LINUX ? [{ from: path.join(V2, 'native', 'linux', 'publish', 'daylens-capture-linux'), to: 'daylens-capture-linux' }, { from: path.join(V2, 'native', 'linux', 'desktop'), to: 'desktop' }] : []),
     ],
     extraFiles: [
-      ...(MAC ? [{ from: path.join(OUT, 'helper', helperApp), to: `Helpers/${helperApp}` }] : []),
+      // Daylens TEST carries no recorder, so it can't record or ask for access.
+      ...(MAC && !PERSONAL_TEST ? [{ from: path.join(OUT, 'helper', helperApp), to: `Helpers/${helperApp}` }] : []),
       // For the plug-in the installer carries; the app folder is packed before there is an installer.
       ...(WINDOWS && !store ? [{ from: path.join(PKG, 'LICENSE.StdUtils.txt'), to: 'LICENSE.StdUtils.txt' }] : []),
     ],
@@ -324,7 +326,7 @@ if (prepackaged) {
   }
   sqlite()
   js()
-  helper()
+  if (!PERSONAL_TEST) helper()
 }
 // A test build stops at the app folder; it is never a release artifact.
 const targets = DIR ? ['dir'] : (pilot && WINDOWS) || values.installer ? ['nsis'] : WINDOWS ? ['appx'] : LINUX ? ['deb'] : ['dmg', 'zip']

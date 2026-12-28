@@ -5,10 +5,14 @@ import { app } from 'electron'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { OFFSET_ENV, shiftClock } from '../shared/clock.ts'
+import { openPersonalTest } from './personalTest.ts'
 import { windowAt } from './windowAt.ts'
 
 // app:package --test marks the package.json it builds.
-export const TEST_BUILD = app.isPackaged && (JSON.parse(readFileSync(path.join(app.getAppPath(), 'package.json'), 'utf8')) as { daylensTestBuild?: unknown }).daylensTestBuild === true
+const built = app.isPackaged ? (JSON.parse(readFileSync(path.join(app.getAppPath(), 'package.json'), 'utf8')) as { daylensTestBuild?: unknown; daylensPersonalTest?: unknown }) : {}
+export const TEST_BUILD = built.daylensTestBuild === true
+export const PERSONAL_TEST = TEST_BUILD && built.daylensPersonalTest === true
+if (PERSONAL_TEST) openPersonalTest()
 
 if (app.isPackaged && !TEST_BUILD) for (const k of ['DAYLENS_TEST_NOW', 'DAYLENS_V2_DATA_DIR', 'DAYLENS_SHELL_DIR', 'DAYLENS_HELPER', 'DAYLENS_HELPER_ARGS', 'DAYLENS_WINDOW_AT']) delete process.env[k]
 

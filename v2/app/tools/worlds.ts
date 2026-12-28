@@ -400,7 +400,7 @@ export function pricing(weekdays: number[]): WorldDay[] {
       ]
       return [...early, ...hours(TODAY)]
     }
-    if (i === last - 1) return hours(MEMO_DAY)
+    if (i === weekdays.findLastIndex((d, n) => n < last && d >= 1 && d <= 5)) return hours(MEMO_DAY)
     if (dow === 0) return []
     if (dow === 6) return hours([10, ['saturday', 'saturdayLater']])
     const day = hours(WEEKDAYS[cycle++ % WEEKDAYS.length]!)

@@ -1,0 +1,81 @@
+# TEST build only, from a branch that is never merged.
+name: Daylens TEST build
+on:
+  push:
+    branches: [personal-test-build]
+permissions:
+  contents: read
+concurrency:
+  group: personal-test-build
+  cancel-in-progress: true
+env:
+  CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with: { node-version: 26.13.0, cache: npm, cache-dependency-path: v2/package-lock.json }
+      - run: npm ci && npm run build:sqlite && npx tsc --noEmit -p tsconfig.json
+        working-directory: v2
+      - run: npm run app:package -- --test
+        working-directory: v2
+        env: { DAYLENS_PERSONAL_TEST: '1' }
+      - name: Its own name, and no recorder
+        run: |
+          A="v2/build/test/mac-arm64/Daylens TEST.app"; I="$A/Contents/Info"
+          defaults read "$PWD/$I" CFBundleIdentifier; defaults read "$PWD/$I" CFBundleName; du -sh "$A"
+          [ "$(defaults read "$PWD/$I" CFBundleIdentifier)" = com.daylens.desktop.test ]
+          [ ! -e "$A/Contents/Helpers" ] && [ ! -e "$A/Contents/Resources/app-update.yml" ]
+          find "$A" -name Info.plist -exec plutil -extract CFBundleIdentifier raw {} \; | sort -u
+          ! find "$A" -name 'daylens-capture*' | grep .
+          tar czf daylens-test.tar.gz -C v2/build/test/mac-arm64 "Daylens TEST.app"
+      - name: Only what Tonny's Mac doesn't have
+        run: |
+          E=$(find ~/Library/Caches/electron -name 'electron-v*-darwin-arm64.zip' | head -1); echo "$E"; : > none
+          python3 testbuild/delta.py make "v2/build/test/mac-arm64/Daylens TEST.app" "$E" none delta.tar.xz
+          mkdir again && python3 testbuild/delta.py apply delta.tar.xz "$E" none again
+          diff -r "v2/build/test/mac-arm64/Daylens TEST.app" "again/Daylens TEST.app" && codesign --verify --deep --strict "again/Daylens TEST.app"
+          shasum -a 256 "$E" delta.tar.xz
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: delta, path: delta.tar.xz, if-no-files-found: error, retention-days: 3, compression-level: 0 }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: daylens-test, path: daylens-test.tar.gz, if-no-files-found: error, retention-days: 3, compression-level: 0 }
+  try:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix: { os: [xcode-27, macos-26] }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with: { node-version: 26.13.0, cache: npm, cache-dependency-path: v2/package-lock.json }
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
+        with: { name: daylens-test }
+      - run: npm ci && npm run build:sqlite
+        working-directory: v2
+      - name: Public beta 3 on an invented record, as the real app
+        run: |
+          sudo systemsetup -settimezone Africa/Kigali || sudo ln -sf /var/db/timezone/zoneinfo/Africa/Kigali /etc/localtime
+          curl -fsSL --retry 5 -o b3.zip https://github.com/spcsorg/daylens/releases/download/v2.0.0-beta.3/Daylens-2.0.0-beta.3-mac.zip
+          echo "5f8040d621a25e9c54c6008d960799dfd8ae9346753e5f61fac9798d15d1f976  b3.zip" | shasum -a 256 -c
+          ditto -x -k b3.zip /Applications && codesign --verify --deep --strict /Applications/Daylens.app
+          A="$HOME/Library/Application Support"; mkdir -p "$A/Daylens V2 Shell" "$A/Claude" "$A/Google/Chrome" "$HOME/.claude"
+          echo '{"onboarded":true,"appearance":"light","sharing":false}' > "$A/Daylens V2 Shell/shell.json"
+          echo '{"mcpServers":{"daylens":{"command":"/Applications/Daylens.app/Contents/MacOS/Daylens","args":["main.js"],"env":{"ELECTRON_RUN_AS_NODE":"1"}}}}' > "$A/Claude/claude_desktop_config.json"
+          echo '{"mcpServers":{}}' > "$HOME/.claude.json"
+          (cd v2 && node app/tools/seed.ts --data-dir "$A/Daylens V2" --world bakery --now "$(date -u -v-1d +%Y-%m-%dT17:30:00.000Z)")
+          mkdir -p "$HOME/Applications" && tar xzf daylens-test.tar.gz -C "$HOME/Applications"
+      - name: Try it beside the real one
+        run: cp testbuild/try.mjs v2/try.mjs && cd v2 && node try.mjs
+      - if: always()
+        run: log show --last 20m --style compact --predicate 'eventMessage CONTAINS[c] "Daylens TEST"' 2>/dev/null | tail -150 > v2/shots/system-log.txt || true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with: { name: 'try-${{ matrix.os }}', path: v2/shots, retention-days: 3 }
