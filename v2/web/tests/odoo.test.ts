@@ -59,7 +59,7 @@ afterAll(async () => {
   await env.drop();
 });
 
-it("keeps line IDs only for the same destination and leaves another database's matching IDs alone", async () => {
+it("refuses a rename or switch after sending, preserving the original lines and unrelated IDs", async () => {
   const first = mockOdoo(login);
   const second = mockOdoo(login);
   const isolated = await seededDatabase();
@@ -85,14 +85,22 @@ it("keeps line IDs only for the same destination and leaves another database's m
     const foreign = { ...first.odoo.lines.values().next().value!, name: "Independent work" };
     second.odoo.lines.set(foreign.id, foreign);
     second.odoo.next = foreign.id + 1;
-    await save(second.odoo.url);
-    expect(await ids()).toEqual([]);
-    await send();
-    expect(second.odoo.lines.get(foreign.id)).toEqual({ ...foreign, name: "Independent work" });
-    expect(second.odoo.lines.size).toBe(original.length + 1);
-    await isolated.pool.query("update odoo_connections set database = 'previous'");
-    await save(second.odoo.url);
-    expect(await ids()).toEqual([]);
+    const before = structuredClone(first.odoo.lines);
+    const unrelated = structuredClone(second.odoo.lines);
+    for (const change of [
+      { url: first.odoo.url.replace("127.0.0.1", "localhost") },
+      { url: second.odoo.url },
+      { url: first.odoo.url, database: "renamed" },
+    ]) {
+      await expect(saveOdoo(owner, { ...login, ...change }, isolated.db)).rejects.toThrow("Keep the same Odoo address and database");
+      expect(await getOdoo(owner, isolated.db)).toMatchObject({ url: first.odoo.url, database: login.database });
+      await save(first.odoo.url);
+      await send();
+      expect(await ids()).toEqual(original);
+      expect(first.odoo.lines).toEqual(before);
+      expect(second.odoo.lines).toEqual(unrelated);
+      expect(second.odoo.calls).toEqual([]);
+    }
   } finally {
     await first.stop();
     await second.stop();

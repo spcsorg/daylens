@@ -1,5 +1,5 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
-import { appDb, asAdmin, type Db } from "../db/client";
+import { appDb, asAdmin, type Db, type Tx } from "../db/client";
 import * as s from "../db/schema";
 import { loadOrg, loadTimesheets } from "../db/store";
 import { mondayOf } from "../domain/time";
@@ -97,9 +97,15 @@ function checkInput(input: OdooInput) {
 /** Saves the connection once Odoo accepts it. An empty API key keeps the saved one. */
 export async function saveOdoo(session: Session, input: OdooInput, db: Db = appDb()) {
   const next = checkInput(input);
+  async function checkDestination(tx: Tx, orgId: string, current?: Pick<OdooInput, "url" | "database">) {
+    if (current?.url === next.url && current.database === next.database) return;
+    const [sent] = await tx.select({ id: s.odooLines.odooId }).from(s.odooLines).where(eq(s.odooLines.orgId, orgId)).limit(1);
+    if (sent) throw new ValidationError({ form: "Timesheets have already been sent. Keep the same Odoo address and database." });
+  }
   const { orgId, old } = await asWriter(session, db, async (tx, _t, access) => {
     requireOwner(access);
     const [row] = await tx.select(fields).from(s.odooConnections).where(eq(s.odooConnections.orgId, access.org.id));
+    await checkDestination(tx, access.org.id, row);
     return { orgId: access.org.id, old: row ?? null };
   });
   const key = next.apiKey || (old?.url === next.url ? await apiKey(db, orgId) : null);
@@ -112,6 +118,7 @@ export async function saveOdoo(session: Session, input: OdooInput, db: Db = appD
     if (!send?.locked) throw new ValidationError({ form: "Someone is already sending to Odoo. Try again once it’s done." });
     // Read again under a lock: another owner, or a run bringing in leave, may have been here since.
     const [old] = await tx.select(fields).from(s.odooConnections).where(eq(s.odooConnections.orgId, access.org.id)).for("update");
+    await checkDestination(tx, access.org.id, old);
     const changes = [
       old?.url !== next.url && `address ${next.url}`,
       old?.database !== next.database && `database ${next.database}`,
@@ -122,10 +129,7 @@ export async function saveOdoo(session: Session, input: OdooInput, db: Db = appD
     await tx.insert(s.odooConnections).values({ orgId: access.org.id, ...next, apiKey: sealed })
       .onConflictDoUpdate({ target: s.odooConnections.orgId, set: { url: next.url, database: next.database, login: next.login, apiKey: sealed } });
     // Another Odoo numbers its leave afresh. What's here stays, and the next sync takes it up again by its dates.
-    if (old && (old.url !== next.url || old.database !== next.database)) {
-      await tx.delete(s.odooLines).where(eq(s.odooLines.orgId, access.org.id));
-      await tx.update(s.leave).set({ odooId: null, odooUnsure: false }).where(eq(s.leave.orgId, access.org.id));
-    }
+    if (old && (old.url !== next.url || old.database !== next.database)) await tx.update(s.leave).set({ odooId: null, odooUnsure: false }).where(eq(s.leave.orgId, access.org.id));
     await audit(tx, access, "org.odoo_changed", `org:${access.org.id}`, changes.join("; "));
   });
 }
