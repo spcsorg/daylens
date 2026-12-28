@@ -12,24 +12,24 @@ const downtime = { start_ms: Date.parse('2031-02-07T19:26:00'), end_ms: Date.par
 test('the notice names both ends in local time and stays dismissed until another gap', () => {
   const today = '2031-02-11'
   assert.deepEqual(downtimeNotice(downtime, today, 0, false), {
-    text: "Daylens wasn't running from Friday 7:26 PM to today 8:48 PM.",
+    text: 'Daylens wasn’t running from Friday 7:26 PM to today 8:48 PM.',
     request: { a: 'login_item', on: true },
   })
-  assert.equal(downtimeNotice(downtime, '2031-02-12', 0, true)?.text, "Daylens wasn't running from Friday 7:26 PM to Tuesday 8:48 PM.")
+  assert.equal(downtimeNotice(downtime, '2031-02-12', 0, false)?.text, 'Daylens wasn’t running from Friday 7:26 PM to Tuesday 8:48 PM.')
   assert.equal(downtimeNotice(downtime, today, downtime.end_ms, false), null)
-  assert.ok(downtimeNotice(downtime, today, downtime.start_ms, true))
+  assert.ok(downtimeNotice(downtime, today, downtime.start_ms, false))
 })
 
-test('Turn on opens system settings for managed login items and is absent when already on', () => {
+test('Turn on opens Login Items when a Mac needs approval, and a computer that opens Daylens at login gets no notice', () => {
   const today = '2031-02-11'
   assert.deepEqual(downtimeNotice(downtime, today, 0, 'approval')?.request, { a: 'open_login_items' })
-  assert.deepEqual(downtimeNotice(downtime, today, 0, null)?.request, { a: 'open_login_items' })
-  assert.equal(downtimeNotice(downtime, today, 0, true)?.request, undefined)
+  assert.equal(downtimeNotice(downtime, today, 0, true), null)
+  assert.equal(downtimeNotice(downtime, today, 0, null), null)
 })
 
 test('only an empty missed day replaces Nothing recorded', () => {
   const day = { date, today: '2031-02-11', sessions: [], total_ms: 0, downtime }
-  assert.equal(emptyDayText(day), "Daylens wasn't running")
+  assert.equal(emptyDayText(day), 'Daylens wasn’t running')
   assert.equal(emptyDayText({ ...day, downtime: null }), 'Nothing recorded')
   assert.equal(emptyDayText({ ...day, date: day.today }), 'Nothing recorded yet')
   assert.equal(emptyDayText({ ...day, total_ms: STEP }), 'No sessions on this day')

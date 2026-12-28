@@ -9,16 +9,17 @@ export const identity = (s: SessionView) => s.recorded?.start_ms ?? s.start_ms
 export const dayOf = (ms: number) => dateKey(new Date(ms))
 
 export function downtimeNotice(gap: Interval, today: string, dismissed: number, login: ShellState['login_item']) {
-  if (gap.end_ms <= dismissed) return null
-  const text = `Daylens wasn't running from ${dayAndTime(gap.start_ms, today)} to ${dayAndTime(gap.end_ms, today)}.`
-  const request: Action | undefined = login === true ? undefined : login === false ? { a: 'login_item', on: true } : { a: 'open_login_items' }
+  // When it opens at login, a gap is mostly the computer being off. The Store version can't tell, so it says nothing either.
+  if (login === true || login === null || gap.end_ms <= dismissed) return null
+  const text = `Daylens wasn’t running from ${dayAndTime(gap.start_ms, today)} to ${dayAndTime(gap.end_ms, today)}.`
+  const request: Action = login === 'approval' ? { a: 'open_login_items' } : { a: 'login_item', on: true }
   return { text, request }
 }
 
 export function emptyDayText(day: DaySessions): string {
   if (day.total_ms > 0) return 'No sessions on this day'
   if (day.date === day.today) return 'Nothing recorded yet'
-  return day.downtime ? "Daylens wasn't running" : 'Nothing recorded'
+  return day.downtime ? 'Daylens wasn’t running' : 'Nothing recorded'
 }
 
 export function adjust(s: Interval, edge: Edge, steps: number, date: string, now: number): Interval | null {

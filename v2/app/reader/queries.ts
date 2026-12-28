@@ -279,12 +279,13 @@ export class Reader {
     return current && reason === 'nothing' ? null : reason
   }
 
+  /** The last time Daylens was closed for a day or more, if it came back this week, or the closed time that covers a whole day. */
   downtime(day?: string): Interval | null {
     const gap = this.db.prepare(`SELECT start_wall_ms AS start_ms, end_wall_ms AS end_ms FROM capture_gaps
       WHERE reason = 'service_down' AND scope = 'all' AND end_wall_ms <= ?
-        AND ${day ? 'start_wall_ms <= ? AND end_wall_ms >= ?' : 'end_wall_ms - start_wall_ms >= ?'}
+        AND ${day ? 'start_wall_ms <= ? AND end_wall_ms >= ?' : 'end_wall_ms - start_wall_ms >= ? AND end_wall_ms > ?'}
       ORDER BY start_wall_ms DESC LIMIT 1`)
-      .get(this.now(), ...(day ? [startOf(day), startOf(day, 1)] : [DAY_MS])) as Interval | undefined
+      .get(this.now(), ...(day ? [startOf(day), startOf(day, 1)] : [DAY_MS, this.now() - 7 * DAY_MS])) as Interval | undefined
     if (!gap || gap.start_ms < (this.cutoff() ?? -Infinity)) return null
     if (this.tombstones().some(t => t.kind === 'range' && (t.from_wall_ms ?? -Infinity) < gap.end_ms && (t.to_wall_ms ?? Infinity) > gap.start_ms)) return null
     return gap

@@ -84,6 +84,10 @@ test('Today reports the latest gap of at least 24 hours and only marks days miss
   assert.deepEqual(day('2026-10-13').downtime, { start_ms, end_ms })
   assert.equal(day('2026-10-11').downtime, null)
   assert.equal(day('2026-10-15').downtime, null)
+  // Back for more than a week: said no more, though the days it missed still say so.
+  const later = new Reader(r.store.database, () => end_ms + 7 * 24 * HOUR)
+  assert.equal(later.downtime(), null)
+  assert.deepEqual(later.downtime('2026-10-13'), { start_ms, end_ms })
   gap('service_down', T0 - 4 * HOUR, T0 + 20 * HOUR)
   gap('service_down', T0 + 21 * HOUR, T0 + 22 * HOUR)
   assert.deepEqual(day().downtime, { start_ms: T0 - 4 * HOUR, end_ms: T0 + 20 * HOUR })
