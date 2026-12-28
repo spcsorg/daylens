@@ -2,12 +2,12 @@
 import { useState } from 'react'
 import type { PersonRow, PersonWork } from '../../../../shared/firm.ts'
 import { prepare, useFirm } from '../../lib/firm.ts'
-import { addDays, dateKey, plainDay, rangeTitle } from '../../lib/format.ts'
+import { addDays, firmWeek, firmDay, plainDay, rangeTitle, workOnDay } from '../../lib/format.ts'
 import { WeekBars } from '../apps/Apps.tsx'
 import { Icon } from '../../ui/Icon.tsx'
 import { SlidingList } from '../../ui/records.tsx'
 import { EmptyState } from '../../ui/status.tsx'
-import { firmDay, FirmRow, Initials, NotYet, STATUS, thisWeek, time, WeekControls, weekQuery, type FirmNav } from './parts.tsx'
+import { FirmRow, Initials, NotYet, STATUS, time, WeekControls, weekQuery, type FirmNav } from './parts.tsx'
 import './firm.css'
 
 const personQuery = (id: string, week: string | null) => ({ id, range: 'week', ...weekQuery(week) })
@@ -16,14 +16,15 @@ const personQuery = (id: string, week: string | null) => ({ id, range: 'week', .
 export function People({ nav, setNav, directory, timeZone }: { nav: FirmNav; setNav: (n: FirmNav) => void; directory: boolean; timeZone: string }) {
   const { data, error, refetch } = useFirm('people', weekQuery(nav.week))
   const [find, setFind] = useState('')
-  const monday = nav.week ?? thisWeek()
+  const current = firmWeek(timeZone)
+  const monday = nav.week ?? current
   const words = find.trim().toLowerCase()
   const everyone = data?.toSorted((a, b) => b.seconds - a.seconds || a.name.localeCompare(b.name)) ?? []
   const rows = everyone.filter((p) => [p.name, p.title, ...p.teams].some((x) => x.toLowerCase().includes(words)))
   const selected = everyone.find((p) => p.memberId === nav.open) ?? rows[0]
   return (
     <>
-      <WeekControls read="people" week={nav.week} onWeek={(week) => setNav({ ...nav, week })} />
+      <WeekControls current={current} read="people" week={nav.week} onWeek={(week) => setNav({ ...nav, week })} />
       <div className="header">
         <h1 className="title grow">{rangeTitle(monday, addDays(monday, 6))}</h1>
         {data && <p className="apps-total">{time(everyone.reduce((n, p) => n + p.seconds, 0))}</p>}
@@ -74,7 +75,7 @@ function Person({ row, week, directory, timeZone }: { row: PersonRow; week: stri
         </div>
       </div>
       {!data && <NotYet error={error} what={`${row.name.split(' ')[0]}’s week`} refetch={refetch} />}
-      {data && data.totals.seconds > 0 && <WeekBars days={data.days.map((d) => ({ date: d.date, total_ms: d.seconds * 1000 }))} today={dateKey(new Date())} onDay={(d) => setDay(d === day ? null : d)} />}
+      {data && data.totals.seconds > 0 && <WeekBars days={data.days.map((d) => ({ date: d.date, total_ms: d.seconds * 1000 }))} today={firmDay(Date.now(), timeZone)} onDay={(d) => setDay(d === day ? null : d)} />}
       {data && data.totals.seconds === 0 && <p className="muted">Nothing recorded this week.</p>}
       {data && day && <PersonDay data={data} day={day} timeZone={timeZone} />}
       {data && !day && data.totals.seconds > 0 && <PersonWeek data={data} />}
@@ -129,25 +130,22 @@ function PersonWeek({ data }: { data: PersonWork }) {
 /** One day's pieces of work in order, at the firm's own time. */
 function PersonDay({ data, day, timeZone }: { data: PersonWork; day: string; timeZone: string }) {
   const at = (ms: number) => new Intl.DateTimeFormat('en-US', { timeZone, hour: 'numeric', minute: '2-digit' }).format(ms).replace(':00', '')
-  const entries = data.entries.filter((e) => e.kind === 'work' && firmDay(e.start, timeZone) === day)
+  const entries = workOnDay(data.entries, day, timeZone)
   return (
     <>
       <h3 className="firm-heading">{plainDay(day)}</h3>
       <ul className="firm-list">
-        {entries.map(
-          (e) =>
-            e.kind === 'work' && (
-              <li key={e.start}>
-                <span className="grow">
-                  <b>{e.label}</b>
-                  <small>
-                    {at(e.start)} to {at(e.end)} · {workOf(data, e.projectId)}
-                  </small>
-                </span>
-                {time((e.end - e.start) / 1000)}
-              </li>
-            ),
-        )}
+        {entries.map((e) => (
+          <li key={e.start}>
+            <span className="grow">
+              <b>{e.label}</b>
+              <small>
+                {at(e.start)} to {at(e.end)} · {workOf(data, e.projectId)}
+              </small>
+            </span>
+            {time((e.end - e.start) / 1000)}
+          </li>
+        ))}
       </ul>
     </>
   )

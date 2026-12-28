@@ -34,7 +34,7 @@ const ALLOWED: [file: string, line: string][] = [
   ["lib/tables.ts", "toFixed(2)"],
   ["lib/data/seed.ts", "Math.round((r.seconds / 3600) * 4) / 4"],
   ["app/(admin)/attendance/AttendanceScreen.tsx", "color-mix"],
-  ["lib/data/queries.ts", "tracked: days.map((d) => sum(tracked.filter((r) => r.date === d), (r) => r.seconds) / 3600),"],
+  ["lib/data/queries.ts", "tracked: trackedSeconds.map((seconds) => seconds / 3600),"],
 ];
 
 const strays = (file: string, text: string) =>

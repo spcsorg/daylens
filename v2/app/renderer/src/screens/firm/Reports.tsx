@@ -1,13 +1,14 @@
 // The firm's week in numbers: its hours by client and by person, beside the week before.
 import { useFirm } from '../../lib/firm.ts'
-import { addDays, rangeTitle } from '../../lib/format.ts'
+import { addDays, firmWeek, rangeTitle } from '../../lib/format.ts'
 import { EmptyState } from '../../ui/status.tsx'
-import { NotYet, thisWeek, time, WeekControls, weekQuery } from './parts.tsx'
+import { NotYet, time, WeekControls, weekQuery } from './parts.tsx'
 import './firm.css'
 
-export function Reports({ week, onWeek, onClient, onPerson }: { week: string | null; onWeek: (week: string | null) => void; onClient: (id: string) => void; onPerson: (id: string) => void }) {
+export function Reports({ timeZone, week, onWeek, onClient, onPerson }: { timeZone: string; week: string | null; onWeek: (week: string | null) => void; onClient: (id: string) => void; onPerson: (id: string) => void }) {
   const { data, error, refetch } = useFirm('reports', weekQuery(week))
-  const monday = week ?? thisWeek()
+  const current = firmWeek(timeZone)
+  const monday = week ?? current
   const share = (t: { seconds: number; billableSeconds: number }) => (t.seconds ? `${Math.round((t.billableSeconds / t.seconds) * 100)}%` : '0%')
   const stats = data && [
     ['Recorded', time(data.current.seconds), time(data.previous.seconds)],
@@ -16,7 +17,7 @@ export function Reports({ week, onWeek, onClient, onPerson }: { week: string | n
   ]
   return (
     <>
-      <WeekControls read="reports" week={week} onWeek={onWeek} />
+      <WeekControls current={current} read="reports" week={week} onWeek={onWeek} />
       <div className="header">
         <h1 className="title grow">{rangeTitle(monday, addDays(monday, 6))}</h1>
       </div>

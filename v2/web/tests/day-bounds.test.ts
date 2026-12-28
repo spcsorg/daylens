@@ -8,7 +8,7 @@ import { seededDatabase } from "./db";
 
 /** Europe/London's clocks go back on 31 Oct 2027 (a 25-hour day) and forward on 26 Mar 2028 (a 23-hour day). */
 const NOW = Date.parse("2028-04-03T12:00:00Z");
-const LONG_DAY_LATE = Date.parse("2027-10-31T23:30:00Z");
+const LONG_DAY_LATE = Date.parse("2027-10-31T23:55:00Z");
 const AFTER_SHORT_DAY = Date.parse("2028-03-26T23:30:00Z");
 
 function block(t: Tables, memberId: string, start: number, id: string): Block {
@@ -44,7 +44,7 @@ describe("a day's length and its hours on the clock", () => {
 
   it("places a time by the clock, not by the hours since midnight, so the day and week views line up with its label", () => {
     expect(wallHours(Date.parse("2027-10-31T09:00:00Z"), "2027-10-31", "Europe/London")).toBe(9);
-    expect(wallHours(LONG_DAY_LATE, "2027-10-31", "Europe/London")).toBe(23.5);
+    expect(wallHours(LONG_DAY_LATE, "2027-10-31", "Europe/London")).toBeCloseTo(23 + 55 / 60, 6);
     expect(wallHours(Date.parse("2028-03-26T09:00:00Z"), "2028-03-26", "Europe/London")).toBe(10);
     expect(wallHours(Date.parse("2026-11-27T08:40:00Z"), "2026-11-27", "Africa/Kigali")).toBeCloseTo(10 + 40 / 60, 6);
   });
@@ -71,6 +71,8 @@ describe("loading a person's day from the database when the clocks change", () =
     const owner = { memberId: env.tables.members.find((m) => m.name === "Paul Mwangi")!.id };
     const grace = env.tables.members.find((m) => m.name === "Grace Mukamana")!.id;
     expect(starts((await getPerson(owner, { from: "2027-10-31", to: "2027-10-31", memberId: grace }, env.db)).entries)).toContain(LONG_DAY_LATE);
+    const next = await getPerson(owner, { from: "2027-11-01", to: "2027-11-07", memberId: grace }, env.db);
+    expect(next.entries[0]).toMatchObject({ start: Date.parse("2027-11-01T00:00:00Z"), end: Date.parse("2027-11-01T00:15:00Z") });
     expect(starts((await getPerson(owner, { from: "2028-03-26", to: "2028-03-26", memberId: grace }, env.db)).entries)).not.toContain(AFTER_SHORT_DAY);
   });
 });

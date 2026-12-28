@@ -1,25 +1,26 @@
 // The firm's clients with this week's time, and one client's projects and people.
 import { useFirm } from '../../lib/firm.ts'
-import { addDays, rangeTitle } from '../../lib/format.ts'
+import { addDays, firmWeek, rangeTitle } from '../../lib/format.ts'
 import { Icon } from '../../ui/Icon.tsx'
 import { SlidingList } from '../../ui/records.tsx'
 import { EmptyState } from '../../ui/status.tsx'
 import type { FirmClients } from '../../../../shared/firm.ts'
-import { FirmRow, Initials, NotYet, thisWeek, time, WeekControls, weekQuery, type FirmNav } from './parts.tsx'
+import { FirmRow, Initials, NotYet, time, WeekControls, weekQuery, type FirmNav } from './parts.tsx'
 import './firm.css'
 
 const LIST = new Intl.ListFormat('en-GB')
 const count = (n: number) => `${n} ${n === 1 ? 'project' : 'projects'}`
 
 /** `reports`: whether this person can also see who worked on a client. */
-export function Clients({ nav, setNav, reports, onPerson }: { nav: FirmNav; setNav: (n: FirmNav) => void; reports: boolean; onPerson: (id: string) => void }) {
+export function Clients({ timeZone, nav, setNav, reports, onPerson }: { timeZone: string; nav: FirmNav; setNav: (n: FirmNav) => void; reports: boolean; onPerson: (id: string) => void }) {
   const { data, error, refetch } = useFirm('clients', weekQuery(nav.week))
-  const monday = nav.week ?? thisWeek()
+  const current = firmWeek(timeZone)
+  const monday = nav.week ?? current
   const clients = data?.clients.filter((c) => !c.archived) ?? []
   const selected = clients.find((c) => c.id === nav.open) ?? clients[0]
   return (
     <>
-      <WeekControls read="clients" week={nav.week} onWeek={(week) => setNav({ ...nav, week })} />
+      <WeekControls current={current} read="clients" week={nav.week} onWeek={(week) => setNav({ ...nav, week })} />
       <div className="header">
         <h1 className="title grow">{rangeTitle(monday, addDays(monday, 6))}</h1>
         {data?.showsHours && <p className="apps-total">{time(clients.reduce((n, c) => n + c.seconds, 0))}</p>}

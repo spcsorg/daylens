@@ -1,4 +1,4 @@
-import type { AccessLevel, DailyRollup, Tables, TimesheetStatus } from "../domain/model";
+import type { AccessLevel, Block, DailyRollup, Tables, TimesheetStatus } from "../domain/model";
 import { leadsOf, ROLE_NAMES, roleOf } from "../domain/roles";
 import { countOnce, rollupDay } from "../domain/rollup";
 import { ACTIVE_DAY_SECONDS, addDays, dayEnd, dayStart, datesBetween, isoWeekday, localDate, mondayOf, timesheetDue } from "../domain/time";
@@ -229,9 +229,11 @@ export function person(t: Tables, session: Session | null, args: Range & { membe
   const short = datesBetween(args.from, args.to).length <= 7;
   const from = dayStart(args.from, org.policy.timeZone);
   const to = dayEnd(args.to, org.policy.timeZone);
-  const own = short ? t.blocks.filter((b) => b.memberId === member.id && !b.deleted && b.start >= from && b.start < to) : [];
-  const work = countOnce(own.filter((b) => b.kind === "work"));
-  const blocks = [...work, ...own.filter((b) => b.kind !== "work")].sort((a, b) => a.start - b.start);
+  const own = short ? t.blocks.filter((b) => b.memberId === member.id && !b.deleted && b.end > from && b.start < to) : [];
+  // Resolve overlapping devices by their original start times before clipping to the requested day or week.
+  const clip = (b: Block) => ({ ...b, start: Math.max(from, b.start), end: Math.min(to, b.end) });
+  const work = countOnce(own.filter((b) => b.kind === "work")).filter((b) => b.end > from && b.start < to).map(clip);
+  const blocks = [...work, ...own.filter((b) => b.kind !== "work").map(clip)].sort((a, b) => a.start - b.start);
 
   const byProject = new Map<string | null, number>();
   for (const r of rows) byProject.set(r.projectId ?? null, (byProject.get(r.projectId ?? null) ?? 0) + r.seconds);
@@ -440,7 +442,8 @@ export function timesheetReview(t: Tables, access: ReviewAccess, id: string, las
   const lines = t.timesheetLines.filter((l) => l.timesheetId === sheet.id);
   const tracked: { date: string; seconds: number }[] = detail?.tracked ?? t.dailyRollups.filter((r) => r.memberId === member.id);
   const week = datesBetween(sheet.weekStart, addDays(sheet.weekStart, 6));
-  const days = week.filter((d) => access.org.policy.workingDays.includes(isoWeekday(d)) || lines.some((l) => l.date === d) || sum(tracked.filter((r) => r.date === d), (r) => r.seconds) >= ACTIVE_DAY_SECONDS);
+  const days = week.filter((d) => access.org.policy.workingDays.includes(isoWeekday(d)) || lines.some((l) => l.date === d) || tracked.some((r) => r.date === d && r.seconds > 0));
+  const trackedSeconds = days.map((d) => sum(tracked.filter((r) => r.date === d), (r) => r.seconds));
   const byProject = [...new Set(lines.map((l) => l.projectId))].map((projectId) => {
     const own = lines.filter((l) => l.projectId === projectId).sort((a, b) => a.date.localeCompare(b.date));
     return {
@@ -465,7 +468,9 @@ export function timesheetReview(t: Tables, access: ReviewAccess, id: string, las
     days,
     rows: byProject.sort((a, b) => b.total - a.total),
     claimed: days.map((d) => sum(lines.filter((l) => l.date === d), (l) => l.hours)),
-    tracked: days.map((d) => sum(tracked.filter((r) => r.date === d), (r) => r.seconds) / 3600),
+    trackedSeconds,
+    // Older desktop versions read recorded hours.
+    tracked: trackedSeconds.map((seconds) => seconds / 3600),
   };
 }
 

@@ -3,11 +3,11 @@ import { useEffect, useState } from 'react'
 import type { FirmDay, MyWeek, WeekLine } from '../../../../shared/firm.ts'
 import { act, useQuery, useShell } from '../../lib/api.ts'
 import { useFirm } from '../../lib/firm.ts'
-import { addDays, plainDay, rangeTitle } from '../../lib/format.ts'
+import { addDays, firmWeek, plainDay, rangeTitle } from '../../lib/format.ts'
 import { Button, IconButton } from '../../ui/controls.tsx'
 import { Icon } from '../../ui/Icon.tsx'
 import { Popover, useToast } from '../../ui/overlays.tsx'
-import { NotYet, thisWeek, time, WeekControls, weekQuery } from './parts.tsx'
+import { NotYet, time, WeekControls, weekQuery } from './parts.tsx'
 import { edit, save, useDraft } from './week.ts'
 import './firm.css'
 
@@ -16,7 +16,8 @@ const hours = (lines: WeekLine[]) => lines.reduce((n, l) => n + l.hours, 0) * 36
 
 export function MyTimesheet({ week, onWeek }: { week: string | null; onWeek: (week: string | null) => void }) {
   const { data, error, refetch } = useFirm('my-week', weekQuery(week))
-  const monday = week ?? thisWeek()
+  const current = firmWeek(data?.timeZone)
+  const monday = week ?? current
   // What this computer has just sent is in the week the firm answers with.
   const synced = useShell()?.workAccount?.sync?.lastSyncMs
   useEffect(() => {
@@ -24,7 +25,7 @@ export function MyTimesheet({ week, onWeek }: { week: string | null; onWeek: (we
   }, [synced, refetch])
   return (
     <>
-      <WeekControls read="my-week" week={week} onWeek={onWeek} />
+      <WeekControls current={current} read="my-week" week={week} onWeek={onWeek} />
       {data ? <Week key={data.weekStart} week={data} /> : <WeekHeader monday={monday} />}
       {!data && <NotYet error={error} what="your timesheet" refetch={refetch} />}
     </>
@@ -48,7 +49,7 @@ function state(week: MyWeek): string {
 
 function Week({ week }: { week: MyWeek }) {
   const toast = useToast()
-  const { data: here } = useQuery({ q: 'firm_days', start: week.weekStart }, { live: week.weekStart === thisWeek() })
+  const { data: here } = useQuery({ q: 'firm_days', start: week.weekStart }, { live: week.weekStart === firmWeek(week.timeZone) })
   const { draft, busy } = useDraft(week.weekStart)
   const [everyDay, setEveryDay] = useState(false)
   const [checked, setChecked] = useState(false)

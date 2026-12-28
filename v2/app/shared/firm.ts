@@ -69,6 +69,7 @@ export interface Review {
   days: string[]
   rows: { projectId: string; project: { name: string; clientName: string }; hours: number[]; descriptions: string[]; total: number }[]
   claimed: number[]
+  trackedSeconds?: number[]
   tracked: number[]
 }
 
@@ -157,7 +158,7 @@ export type FirmAction =
   // Sends a day's web work before the day is over.
   | { a: 'firm_release'; date: string }
 
-/** A day's time as this computer splits it. `here_ms`: matched to no client, so it never leaves. `waits_ms`: today's web work for a client, sent once the day is over. */
+/** Time on this computer by firm date. `here_ms`: matched to no client, so it never leaves. `waits_ms`: web work for a client, sent at local midnight. */
 export interface FirmDay {
   date: string
   here_ms: number
