@@ -62,6 +62,38 @@ const detailOf = (reader: Reader, s: SessionView) => sessions.session({ record: 
 const at = (ms: number) => (ms - T0) / MIN
 const H = 60
 
+test('Today reports the latest gap of at least 24 hours and only marks days missed from midnight to midnight', t => {
+  const r = rig()
+  t.after(() => r.close())
+  const reader = new Reader(r.store.database, () => T0 + 22 * HOUR)
+  const day = (date = DAY) => sessions.sessions({ record: reader } as never, { q: 'sessions', date })
+  const point = (wall_ms: number) => ({ wall_ms, mono_us: null, boot: null })
+  const gap = (reason: 'service_down' | 'paused' | 'service_starting', start: number, end: number | null) =>
+    r.store.writeGapNow({ reason, scope: 'all', run: null, start: point(start), detail: null }, end === null ? null : point(end))
+  gap('service_starting', T0 - 12 * 24 * HOUR, T0 - 10 * 24 * HOUR)
+  gap('paused', T0 - 9 * 24 * HOUR, T0 - 7 * 24 * HOUR)
+  gap('service_down', T0 - 144 * HOUR, T0 - 120 * HOUR - 1)
+  assert.equal(day().downtime, null)
+  assert.equal(day('2026-10-08').downtime, null)
+  const start_ms = T0 - 100 * HOUR
+  const end_ms = T0 - 20 * HOUR
+  const id = gap('service_down', start_ms, null)
+  assert.equal(day().downtime, null)
+  r.store.setGapEndNow(id, point(end_ms))
+  assert.deepEqual(day().downtime, { start_ms, end_ms })
+  assert.deepEqual(day('2026-10-13').downtime, { start_ms, end_ms })
+  assert.equal(day('2026-10-11').downtime, null)
+  assert.equal(day('2026-10-15').downtime, null)
+  // Back for more than a week: said no more, though the days it missed still say so.
+  const later = new Reader(r.store.database, () => end_ms + 7 * 24 * HOUR)
+  assert.equal(later.downtime(), null)
+  assert.deepEqual(later.downtime('2026-10-13'), { start_ms, end_ms })
+  gap('service_down', T0 - 4 * HOUR, T0 + 20 * HOUR)
+  gap('service_down', T0 + 21 * HOUR, T0 + 22 * HOUR)
+  assert.deepEqual(day().downtime, { start_ms: T0 - 4 * HOUR, end_ms: T0 + 20 * HOUR })
+  assert.deepEqual(day('2026-10-13').downtime, { start_ms, end_ms })
+})
+
 test('calendar corrections follow a session across months without changing the recorded facts or totals', async () => {
   resetSeq()
   const r = rig()

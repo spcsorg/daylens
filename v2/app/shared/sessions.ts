@@ -49,6 +49,8 @@ export interface SessionDay {
 
 export interface DaySessions extends SessionDay {
   today: string
+  // Today shows the latest absence of at least 24 hours. An older day only shows one that covered the whole day.
+  downtime: Interval | null
 }
 
 export interface WeekSessions {

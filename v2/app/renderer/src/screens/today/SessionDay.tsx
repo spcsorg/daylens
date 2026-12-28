@@ -1,7 +1,7 @@
 // A day: its length, a ribbon of when each session ran, and the sessions.
 import { memo, useCallback, useLayoutEffect, useRef, type CSSProperties } from 'react'
 import type { DaySessions, SessionView } from '../../../../shared/sessions.ts'
-import { identity } from './calendarTime.ts'
+import { emptyDayText, identity } from './calendarTime.ts'
 import { useSessionGesture, useTargets } from './SessionGesture.tsx'
 import { duration, longDay, parseKey } from '../../lib/format.ts'
 import { Clamp } from '../../ui/Clamp.tsx'
@@ -38,7 +38,7 @@ export function SessionDay({ day, nav, setNav, onAsk, onMark, notice }: { day: D
         {day.sessions.map((s) => (
           <SessionRow key={identity(s)} s={s} all={targets} onOpen={toggle} />
         ))}
-        {day.sessions.length === 0 && <p className="session-none">{day.total_ms > 0 ? 'No sessions on this day' : day.date === day.today ? 'Nothing recorded yet' : 'Nothing recorded'}</p>}
+        {day.sessions.length === 0 && <p className="session-none">{emptyDayText(day)}</p>}
       </div>
       {open && <SessionCard key={nav.openHour} s={open} from={from} onClose={close} onAsk={onAsk} onMark={onMark} />}
     </div>
