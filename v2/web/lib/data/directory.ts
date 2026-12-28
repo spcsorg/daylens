@@ -1,7 +1,7 @@
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { appDb, type Db } from "../db/client";
-import { assignments, clientAssignments, teamMembers } from "../db/schema";
-import { loadAssignments } from "../db/store";
+import { clientAssignments, teamMembers } from "../db/schema";
+import { localDate } from "../domain/time";
 import { AccessError, requireMemberInScope, requirePower, type Session } from "./access";
 import { asWriter, audit, ValidationError } from "./catalog";
 
@@ -51,26 +51,21 @@ export function editDirectory(session: Session, input: DirectoryEdit, db: Db = a
       await audit(tx, access, "member.approver_changed", target, approverId ?? "No approver");
     } else if (input.kind === "client") {
       const { clientId, assigned } = input;
-      const client = t.clients.find((c) => c.id === clientId && !c.archivedAt);
-      if (typeof assigned !== "boolean" || !client) throw new ValidationError({ clientId: "Choose an active client in this firm." });
-      const projects = t.projects.filter((p) => p.clientId === clientId);
-      const open = projects.filter((p) => !p.archivedAt);
-      if (assigned && !open.length) throw new ValidationError({ clientId: `Add a project to ${client.name} first, so there’s something to put hours on.` });
+      if (typeof assigned !== "boolean" || !t.clients.some((c) => c.id === clientId && !c.archivedAt)) {
+        throw new ValidationError({ clientId: "Choose an active client in this firm." });
+      }
+      if (assigned) {
+        const today = localDate(Date.now(), access.org.policy.timeZone);
+        const eligible = await tx.execute(sql`select 1 from projects p join assignments a on a.org_id = p.org_id and a.project_id = p.id
+          where p.org_id = ${orgId} and p.client_id = ${clientId} and p.archived_at is null
+            and (a.member_id = ${memberId} or exists (select 1 from team_members tm where tm.org_id = a.org_id and tm.team_id = a.team_id and tm.member_id = ${memberId}))
+            and (a.starts_at is null or a.starts_at <= ${today}::date) and (a.ends_at is null or a.ends_at >= ${today}::date) limit 1`);
+        if (!eligible.rowCount) throw new ValidationError({ clientId: "On the Clients page, put this person on an open project for this client first." });
+      }
       const result = assigned
         ? await tx.insert(clientAssignments).values({ orgId, memberId, clientId }).onConflictDoNothing()
         : await tx.delete(clientAssignments).where(and(eq(clientAssignments.orgId, orgId), eq(clientAssignments.memberId, memberId), eq(clientAssignments.clientId, clientId)));
-      let changed = result.rowCount ?? 0;
-      // Hours go on projects, so whoever is on a client is on its open projects too.
-      await loadAssignments(tx, t, orgId);
-      const own = t.assignments.filter((a) => a.memberId === memberId);
-      if (assigned) {
-        const missing = open.filter((p) => !own.some((a) => a.projectId === p.id && !a.startsAt && !a.endsAt));
-        if (missing.length) changed += (await tx.insert(assignments).values(missing.map((p) => ({ orgId, projectId: p.id, memberId })))).rowCount ?? 0;
-      } else {
-        const gone = own.filter((a) => projects.some((p) => p.id === a.projectId)).map((a) => a.id);
-        if (gone.length) changed += (await tx.delete(assignments).where(and(eq(assignments.orgId, orgId), inArray(assignments.id, gone)))).rowCount ?? 0;
-      }
-      if (changed) await audit(tx, access, assigned ? "client.assigned" : "client.unassigned", target, clientId);
+      if (result.rowCount) await audit(tx, access, assigned ? "client.assigned" : "client.unassigned", target, clientId);
     } else throw new ValidationError({ form: "Choose a directory change." });
-  }, input.kind === "createTeam" ? "create" : input.kind === "team" ? input : input.kind === "client" ? "clients" : undefined);
+  }, input.kind === "createTeam" ? "create" : input.kind === "team" ? input : undefined);
 }
