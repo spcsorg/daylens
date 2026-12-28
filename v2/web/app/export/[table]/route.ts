@@ -6,7 +6,7 @@ import { localDate } from "@/lib/domain/time";
 import { download, type Format } from "@/lib/export";
 import { period } from "@/lib/period";
 import { serverFailure } from "@/lib/serverFailures";
-import { attendanceTable, auditTable, peopleTable, sortPeople, timesheetLinesTable, timesheetProjectsTable, timesheetsTable, totalsTable, type Table } from "@/lib/tables";
+import { attendanceTable, auditTable, peopleTable, sortPeople, timesheetExportRows, timesheetLinesTable, timesheetProjectsTable, timesheetsTable, totalsTable, type Table } from "@/lib/tables";
 
 export const dynamic = "force-dynamic";
 
@@ -26,8 +26,8 @@ async function build(session: Session, table: string, format: Format, q: Record<
   if (table === "timesheets") {
     const p = period("week", q.date, today);
     const tab = q.tab === "all" ? "all" : tabs.find((t) => t === q.tab) ?? "submitted";
-    const { queue, lines } = await getTimesheetExport(session, { weekStart: p.from, teamId: q.team });
-    const rows = reviewRows(queue.people, tab);
+    const { queue, lines: sent } = await getTimesheetExport(session, { weekStart: p.from, teamId: q.team });
+    const { rows, lines } = timesheetExportRows(reviewRows(queue.people, tab), sent);
     const file = `timesheets-${p.from}-${tab}`;
     const summary = timesheetsTable(rows, p.label, timeZone);
     if (format === "csv") return q.sheet === "summary" ? { data: [summary], file: `${file}-summary` } : { data: [timesheetLinesTable(rows, lines, p.label)], file: `${file}-lines` };
