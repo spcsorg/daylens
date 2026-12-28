@@ -10,7 +10,7 @@ import { windowAt } from './windowAt.ts'
 // app:package --test marks the package.json it builds.
 export const TEST_BUILD = app.isPackaged && (JSON.parse(readFileSync(path.join(app.getAppPath(), 'package.json'), 'utf8')) as { daylensTestBuild?: unknown }).daylensTestBuild === true
 
-if (app.isPackaged && !TEST_BUILD) for (const k of ['DAYLENS_TEST_NOW', 'DAYLENS_V2_DATA_DIR', 'DAYLENS_SHELL_DIR', 'DAYLENS_HELPER', 'DAYLENS_HELPER_ARGS', 'DAYLENS_WINDOW_AT']) delete process.env[k]
+if (app.isPackaged && !TEST_BUILD) for (const k of ['DAYLENS_TEST_NOW', 'DAYLENS_V2_DATA_DIR', 'DAYLENS_SHELL_DIR', 'DAYLENS_HELPER', 'DAYLENS_HELPER_ARGS', 'DAYLENS_WINDOW_AT', 'DAYLENS_SWITCH_DIR', 'DAYLENS_TEST_INSTALL']) delete process.env[k]
 
 // A window placed somewhere unreadable would open nowhere with capture already running, so a bad value stops here.
 try {

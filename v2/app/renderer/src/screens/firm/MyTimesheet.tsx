@@ -49,11 +49,17 @@ function state(week: MyWeek): string {
 function Week({ week }: { week: MyWeek }) {
   const toast = useToast()
   const { data: here } = useQuery({ q: 'firm_days', start: week.weekStart }, { live: week.weekStart === thisWeek() })
-  const { draft, busy } = useDraft(week.weekStart)
+  const { draft: changes, busy } = useDraft(useShell()?.workAccount?.member?.memberId ?? '', week.weekStart)
   const [everyDay, setEveryDay] = useState(false)
   const [checked, setChecked] = useState(false)
-  const lines = draft?.lines ?? week.lines
   const editable = week.status === 'draft' || week.status === 'rejected'
+  // Changes left from before the week was sent, on the web or as Daylens closed, are to one that has moved on.
+  const over = !editable && !busy && !!changes
+  useEffect(() => {
+    if (over) edit(week, null)
+  }, [over, week])
+  const draft = over ? undefined : changes
+  const lines = draft?.lines ?? week.lines
   const isoDay = (date: string) => new Date(`${date}T00:00:00Z`).getUTCDay() || 7
   const days = week.tracked.filter((d) => everyDay || d.seconds > 0 || here?.some((h) => h.date === d.date && Math.max(h.here_ms, h.waits_ms) >= QUARTER) || lines.some((l) => l.date === d.date) || week.workingDays.includes(isoDay(d.date)))
 

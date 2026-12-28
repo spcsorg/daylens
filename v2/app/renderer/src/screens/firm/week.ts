@@ -1,4 +1,5 @@
-// Changes to the person's own weeks, kept while Daylens is open: another page never loses them, and a save goes on.
+// Changes to the person's own weeks, kept on this computer until they are saved or discarded: neither another page nor
+// closing Daylens loses them, and a save goes on.
 import { useSyncExternalStore } from 'react'
 import type { MyWeek, WeekLine } from '../../../../shared/firm.ts'
 import { change } from '../../lib/firm.ts'
@@ -14,6 +15,23 @@ const saving = new Map<string, 'save' | 'send'>()
 const watching = new Set<() => void>()
 let seen = 0
 
+let file = ''
+/** Brings back what this person hadn't saved when Daylens closed. Signing out reopens it, so one person is all there is. */
+function open(memberId: string): void {
+  const name = `daylens.timesheets.${memberId}`
+  if (!memberId || file === name) return
+  file = name
+  try {
+    for (const [weekStart, draft] of Object.entries(JSON.parse(localStorage.getItem(file) ?? '{}') as Record<string, Draft>)) if (Array.isArray(draft?.lines)) drafts.set(weekStart, draft)
+  } catch {}
+}
+
+const store = () => {
+  if (!file) return
+  if (drafts.size) localStorage.setItem(file, JSON.stringify(Object.fromEntries(drafts)))
+  else localStorage.removeItem(file)
+}
+
 const say = () => {
   seen++
   watching.forEach((fn) => fn())
@@ -23,7 +41,11 @@ const watch = (fn: () => void) => (watching.add(fn), () => void watching.delete(
 /** A week's unsaved changes, and whether they are on their way. */
 export const stateOf = (weekStart: string): { draft?: Draft; busy: 'save' | 'send' | null } => ({ draft: drafts.get(weekStart), busy: saving.get(weekStart) ?? null })
 
-export function useDraft(weekStart: string) {
+/** Whether a week is on its way to the firm. */
+export const sending = () => saving.size > 0
+
+export function useDraft(memberId: string, weekStart: string) {
+  open(memberId)
   useSyncExternalStore(watch, () => seen)
   return stateOf(weekStart)
 }
@@ -33,6 +55,7 @@ export function edit(week: Pick<MyWeek, 'weekStart' | 'version'>, lines: WeekLin
   if (saving.has(week.weekStart)) return
   if (lines) drafts.set(week.weekStart, { version: drafts.get(week.weekStart)?.version ?? week.version, lines })
   else drafts.delete(week.weekStart)
+  store()
   say()
 }
 
@@ -46,6 +69,7 @@ export async function save(week: Pick<MyWeek, 'weekStart' | 'version' | 'lines'>
   const failed = await change({ change: 'my-week', body: { weekStart, version, submit, lines } })
   saving.delete(weekStart)
   if (!failed) drafts.delete(weekStart)
+  store()
   say()
   return failed
 }

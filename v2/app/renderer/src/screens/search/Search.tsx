@@ -46,8 +46,9 @@ function rows(r: SearchResults, t: SearchTime | null, limit: Limit): { found: Ro
 
 /** Search across every day: the time on an app or site named, and what was seen, grouped as people remember it, each
  * opening the thing itself. Before anything is typed it offers where you left off, as Raycast and Linear offer recents.
- * With `chat`, a question is answered here: `ask` takes it to Chat when no AI has been chosen yet. */
-export function SearchOverlay({ onClose, onOpenHour, onOpenDate, chat }: { onClose: () => void; onOpenHour: (startMs: number) => void; onOpenDate: (unit: PageUnit, date: string) => void; chat?: { show: () => void; ask: (text: string) => void } }) {
+ * With `chat`, a question is answered here: `ask` takes it to Chat when no AI has been chosen yet. `other`: typing its
+ * word and pressing Enter four times opens the other Daylens on this computer. */
+export function SearchOverlay({ onClose, onOpenHour, onOpenDate, chat, other }: { other?: { word: string; open: () => void }; onClose: () => void; onOpenHour: (startMs: number) => void; onOpenDate: (unit: PageUnit, date: string) => void; chat?: { show: () => void; ask: (text: string) => void } }) {
   const [text, setText] = useState('')
   const [limit, setLimit] = useState<Limit>({ things: FIRST, hours: FIRST })
   // The selection is a row, not a position: rows added above it by Show more leave it on the same result.
@@ -199,8 +200,15 @@ export function SearchOverlay({ onClose, onOpenHour, onOpenDate, chat }: { onClo
   }
 
   const last = aside.at(-1)
+  const presses = useRef(0)
+  useEffect(() => void (presses.current = 0), [typed])
   const onKey = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.nativeEvent.isComposing) return
+    if (other && e.key === 'Enter' && asked === null && typed.toLowerCase() === other.word) {
+      e.preventDefault()
+      if (!e.repeat && ++presses.current === 4) other.open()
+      return
+    }
     if (asked !== null) {
       if (e.key === 'Enter' && text.trim() && last && last.state !== 'answering') askHere(text.trim())
       return

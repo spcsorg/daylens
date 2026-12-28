@@ -126,6 +126,10 @@ type CoreAction =
   // Opens an email to us in the person's own email app, with nothing of theirs in it.
   | { a: 'report_answer' }
   | { a: 'restart_capture' }
+  // Closes this Daylens and opens the other on this computer in its place. `place`: where to come back to.
+  | { a: 'switch_app'; place: Place }
+  | { a: 'install_enterprise'; place: Place }
+  | { a: 'cancel_enterprise_install' }
   | { a: 'bench'; marks: Record<string, number> }
 
 export type Action = CoreAction | SettingsAction | OnboardingAction | AiAction | AssistantsAction | TodayAction | AgentsAction | PageAction | FirmAction
@@ -134,6 +138,9 @@ export interface WorkSyncStatus {
   state: 'syncing' | 'offline' | 'synced' | 'denied'
   lastSyncMs: number | null
 }
+
+export type InstallFailure = 'offline' | 'unavailable' | 'refused' | 'incomplete' | 'space' | 'outdated' | 'failed'
+export type InstallStep = { step: 'download'; percent: number } | { step: 'check' } | { step: 'install' }
 
 export interface ShellState {
   workAccount?: { member: WorkMember | null; error?: string; sync?: WorkSyncStatus }
@@ -154,7 +161,15 @@ export interface ShellState {
   // A Wayland session on GNOME or KDE, whose add-on can show Daylens the window in front, and whether it is installed.
   wayland_addon: { desktop: 'gnome' | 'kde'; on: boolean } | null
   bench: boolean
+  // Both personal Daylens and Daylens Enterprise are on this computer.
+  other_app: boolean
+  /** Personal Daylens: whether Enterprise can be installed from here, and how an install is going. */
+  enterprise_install?: { offered: boolean; step?: InstallStep; failed?: InstallFailure }
+  // Where the person was when they last switched away, on switching back.
+  place?: Place
 }
+
+export interface Place { screen: string; date: string; scope: string }
 
 // `message`: what the firm's server says to the person, shown as it is.
 export type ActionResult = { ok: true; result?: unknown } | { ok: false; error: string; message?: string }

@@ -2,7 +2,7 @@
 // nobody is offered a page their rights don't give them.
 import { expect, test } from '@playwright/test'
 import { answers, firmOf } from './firm.ts'
-import { close, launch, sized, takeErrors, type Daylens } from './daylens.ts'
+import { close, launch, open, sized, takeErrors, type Daylens } from './daylens.ts'
 import { attach, fakeServices, member, returning, signIn } from './work.ts'
 
 test.skip(process.env.VITE_DAYLENS_ENTERPRISE !== '1' || !!process.env.DAYLENS_E2E_APP, 'Enterprise source build only')
@@ -138,6 +138,30 @@ test('someone fills in their week, keeps it while they look elsewhere, and sends
     await done(d, service)
   } finally {
     await close(d)
+  }
+})
+
+test('changes to a week not saved yet are still there after Daylens closes, however it closes', async () => {
+  const { d } = await start('employee')
+  let again: Daylens | undefined
+  try {
+    await place(d, 'My timesheet').click()
+    await main(d).getByRole('region', { name: 'Tuesday 4 March' }).getByRole('spinbutton').fill('6.5')
+    await expect(main(d).getByText('Not saved yet')).toBeVisible()
+    await d.app.close()
+    again = await open(d.world)
+    const service = await fakeServices(again, false, { ...member, role: 'employee' })
+    await service.evaluate((s, firm) => void (s.firm = firm), { firm: firmOf('employee'), answers })
+    await signIn(again)
+    await place(again, 'My timesheet').click()
+    await expect(main(again).getByText('Not saved yet')).toBeVisible()
+    const hours = main(again).getByRole('region', { name: 'Tuesday 4 March' }).getByRole('spinbutton')
+    await expect(hours).toHaveValue('6.5')
+    await main(again).getByRole('button', { name: 'Discard' }).click()
+    await expect(hours).toHaveValue('7.5')
+    expect(await again.window.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('daylens.timesheets')))).toEqual([])
+  } finally {
+    await close(again ?? d)
   }
 })
 

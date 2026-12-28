@@ -5,6 +5,7 @@ import { utilityProcess, type UtilityProcess } from 'electron'
 import { EventEmitter } from 'node:events'
 import { createInterface } from 'node:readline'
 import { APP_CAPTURE_FLAGS } from '../../capture/appFlags.ts'
+import type { Edition } from '../shared/edition.ts'
 
 export interface CaptureOptions {
   service: string
@@ -17,6 +18,8 @@ export interface CaptureOptions {
   dataDir: string
   // Enterprise: nothing from before this joins the record, whichever reader finds it.
   readonly recordFrom?: number
+  // The folder shared with the other Daylens on this computer: only one records at a time.
+  turn?: { dir: string; me: Edition }
   // Where V1 kept its settings; a new store starts with V1's pause and exclusions from there.
   v1AppData?: string
   log: (line: string) => void
@@ -79,7 +82,7 @@ export class Capture extends EventEmitter {
     this.state = 'starting'
     this.emit('state')
     this.startedAt = Date.now()
-    const child = utilityProcess.fork(this.o.service, ['--helper', this.o.helper, ...(this.o.helperArgs ?? []).flatMap((arg) => ['--helper-arg', arg]), '--data-dir', this.o.dataDir, ...APP_CAPTURE_FLAGS.filter((f) => f !== '--browser-history' || this.o.browserHistory), ...(this.o.noExtension ? ['--no-extension'] : []), ...(this.o.recordFrom ? ['--record-from', String(this.o.recordFrom)] : []), ...previous], {
+    const child = utilityProcess.fork(this.o.service, ['--helper', this.o.helper, ...(this.o.helperArgs ?? []).flatMap((arg) => ['--helper-arg', arg]), '--data-dir', this.o.dataDir, ...APP_CAPTURE_FLAGS.filter((f) => f !== '--browser-history' || this.o.browserHistory), ...(this.o.noExtension ? ['--no-extension'] : []), ...(this.o.recordFrom ? ['--record-from', String(this.o.recordFrom)] : []), ...(this.o.turn ? ['--turn-dir', this.o.turn.dir, '--edition', this.o.turn.me] : []), ...previous], {
       serviceName: 'Daylens Capture',
       stdio: ['ignore', 'pipe', 'pipe'],
     })
@@ -117,6 +120,8 @@ export class Capture extends EventEmitter {
       this.restart()
     } else if (msg.op === 'history_import_partial' && typeof msg.count === 'number') {
       this.emit('history_import_partial', msg.count)
+    } else if (msg.op === 'carry_failed') {
+      this.emit('carry_failed')
     } else if (msg.op === 'history_import_failed') {
       this.emit('history_import_failed')
     } else if (msg.op === 'ai_unavailable') {

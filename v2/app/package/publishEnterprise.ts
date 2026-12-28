@@ -4,9 +4,10 @@
 // INSTALLER_BUCKET_SECRET, with keys that may write. Publishing an older one again stops the newer: nobody new gets it,
 // and whoever has it keeps it.
 import { createHash } from 'node:crypto'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { bucketFrom, signedUrl } from '../shared/bucket.ts'
+import { signedRelease } from '../shared/enterpriseRelease.ts'
 import { appFile, releaseFile, workRelease } from '../shared/workRelease.ts'
 
 const file = process.argv[2] ?? ''
@@ -26,8 +27,13 @@ const sha512 = (bytes: Uint8Array) => createHash('sha512').update(bytes).digest(
 const bytes = new Uint8Array(readFileSync(file))
 const release = workRelease({ version, sha512: sha512(bytes), size: bytes.length })
 if (!release) throw new Error(`${version} is not a version`)
+// signEnterprise.ts writes this. Without it the release still updates installed copies, but personal Daylens won't install it.
+const sidecar = `${file}.release.json`
+const signed = existsSync(sidecar) ? signedRelease(platform, JSON.parse(readFileSync(sidecar, 'utf8'))) : null
+if (existsSync(sidecar) && (!signed || signed.version !== release.version || signed.size !== release.size || signed.sha512 !== release.sha512))
+  throw new Error(`${sidecar} does not sign this file with a key the apps know`)
 await send('PUT', appFile(platform, version), bytes)
 if (sha512(await send('GET', appFile(platform, version))) !== release.sha512) throw new Error('the bucket gave back a different file')
 // Last, so nobody is offered a file that isn't there yet.
-await send('PUT', releaseFile(platform), new TextEncoder().encode(JSON.stringify(release)))
-process.stdout.write(`Daylens Enterprise ${version} for ${platform === 'darwin' ? 'Mac' : 'Windows'} is the one people get now\nSHA-256 ${createHash('sha256').update(bytes).digest('hex')}\n`)
+await send('PUT', releaseFile(platform), new TextEncoder().encode(JSON.stringify(signed ?? release)))
+process.stdout.write(`Daylens Enterprise ${version} for ${platform === 'darwin' ? 'Mac' : 'Windows'} is the one people get now, ${signed ? 'signed' : 'not signed, so personal Daylens can’t install it'}\nSHA-256 ${createHash('sha256').update(bytes).digest('hex')}\n`)

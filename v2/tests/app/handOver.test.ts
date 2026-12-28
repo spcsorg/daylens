@@ -1,0 +1,113 @@
+import assert from 'node:assert/strict'
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import path from 'node:path'
+import { test } from 'node:test'
+import { setTimeout as wait } from 'node:timers/promises'
+import { createHandOver } from '../../app/main/handOver.ts'
+import type { Edition } from '../../app/shared/edition.ts'
+import { tempDir } from '../support/tmp.ts'
+
+function computer() {
+  const dir = tempDir('daylens-hand-over-')
+  const at = { personal: path.join(dir, 'Daylens.app'), enterprise: path.join(dir, 'Daylens Enterprise.app') }
+  for (const app of Object.values(at)) writeFileSync(app, '')
+  const living = new Set<number>([process.pid])
+  const state = () => JSON.parse(readFileSync(path.join(dir, 'open.json'), 'utf8'))
+  const start = (me: Edition) => createHandOver({ dir, me, self: at[me], alive: (pid) => living.has(pid), loginMs: 600, quitMs: 600, openMs: 600 })
+  const run = async (me: Edition, atLogin = false) => {
+    const app = start(me)
+    return { ...app, stays: await app.arrive(atLogin) }
+  }
+  return { dir, at, living, state, start, run }
+}
+
+test('each knows of the other only once both have been opened here', async () => {
+  const c = computer()
+  const personal = await c.run('personal')
+  assert.equal(personal.other(), null)
+  await c.run('enterprise')
+  assert.equal(personal.other(), c.at.enterprise)
+  writeFileSync(path.join(c.dir, 'enterprise.json'), JSON.stringify({ path: '/usr/bin/true' }))
+  assert.equal(personal.other(), null, 'nothing else is ever opened')
+})
+
+test('switching opens the other where this one was', async () => {
+  const c = computer()
+  await c.run('enterprise')
+  const personal = await c.run('personal')
+  const bounds = { x: 40, y: 60, width: 1000, height: 700 }
+  let enterprise
+  const opened = await personal.leave(bounds, async (to) => {
+    assert.equal(to, c.at.enterprise)
+    assert.equal(c.state().open, 'enterprise')
+    enterprise = c.start('enterprise')
+    await enterprise.arrive(false)
+    assert.deepEqual([enterprise.switched(), enterprise.bounds()], [true, bounds])
+    enterprise.shown()
+  })
+  assert.equal(opened, true)
+  assert.equal((await c.run('enterprise')).switched(), false, 'opened again by itself, it goes on from where it was')
+})
+
+test('one opened by itself waits until the other has stopped', async () => {
+  const c = computer()
+  const personal = await c.run('personal')
+  let asked = 0
+  personal.watch(() => asked++)
+  const was = c.state()
+  writeFileSync(path.join(c.dir, 'open.json'), JSON.stringify({ ...was, pid: 4_000_001 }))
+  c.living.add(4_000_001)
+  setTimeout(() => c.living.delete(4_000_001), 250)
+  const began = Date.now()
+  await c.run('enterprise')
+  assert.ok(Date.now() - began >= 200)
+  for (let i = 0; i < 40 && !asked; i++) await wait(50)
+  assert.ok(asked > 0, 'personal was told')
+  await personal.leave(undefined, async () => {})
+})
+
+test('when both open at login, the one in use last stays', async () => {
+  const c = computer()
+  await c.run('enterprise')
+  await c.run('personal')
+  const [enterprise, personal] = await Promise.all([c.run('enterprise', true), c.run('personal', true)])
+  assert.deepEqual([personal.stays, enterprise.stays], [true, false])
+  c.living.clear()
+  assert.equal((await c.run('enterprise', true)).stays, true, 'alone at login, it opens')
+})
+
+test('one that can’t be opened says so', async () => {
+  const c = computer()
+  await c.run('enterprise')
+  const personal = await c.run('personal')
+  assert.equal(await personal.leave(undefined, async () => { throw new Error('gone') }), false)
+  assert.equal(await personal.leave(undefined, async () => {}), false, 'it never came')
+  assert.equal(await personal.leave(undefined, async () => void await c.run('enterprise')), false, 'it came, but its window never did')
+  assert.equal(await personal.leave(undefined, async () => {
+    const enterprise = await c.run('enterprise')
+    enterprise.shown()
+    c.living.delete(process.pid)
+  }), false, 'its window came, and it closed at once')
+})
+
+test('without a word to the other, nothing is opened', async () => {
+  const c = computer()
+  await c.run('enterprise')
+  const personal = await c.run('personal')
+  // As when the folder can't be written: nothing can be put in the file's place.
+  rmSync(path.join(c.dir, 'open.json'))
+  mkdirSync(path.join(c.dir, 'open.json', 'full'), { recursive: true })
+  let opened = false
+  assert.equal(await personal.leave(undefined, async () => void (opened = true)), false)
+  assert.equal(opened, false)
+})
+
+test('one that opened a moment later wins even if it did so before this one was watching', async () => {
+  const c = computer()
+  const personal = await c.run('personal')
+  await c.run('enterprise')
+  let asked = 0
+  personal.watch(() => asked++)
+  assert.equal(asked, 1)
+  await personal.leave(undefined, async () => { throw new Error('gone') })
+})

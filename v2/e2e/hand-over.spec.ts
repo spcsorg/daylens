@@ -1,0 +1,78 @@
+// With Daylens Enterprise on the same computer: its name in Search and Enter four times opens it in this one's place, and
+// coming back opens this one where the person was, with nothing recorded from between.
+import { expect, test } from '@playwright/test'
+import Database from 'better-sqlite3'
+import { once } from 'node:events'
+import { rmSync } from 'node:fs'
+import path from 'node:path'
+import { DB_FILE } from '../capture/store.ts'
+import { launch, open, openSearch, screen, takeErrors } from './daylens.ts'
+import { handBack, handed, installOther, recordedLast } from './otherDaylens.ts'
+
+test.skip(process.platform === 'win32', 'The stand-in for the other app is a shell script')
+
+test('Enterprise and Enter four times switches to it, and coming back returns to the same screen', async () => {
+  let d = await launch({}, (w) => installOther(w, 'enterprise'))
+  const { world } = d
+  const last = () => {
+    const db = new Database(path.join(world.data, DB_FILE), { readonly: true, fileMustExist: true })
+    try {
+      return {
+        run: db.prepare('SELECT end_reason FROM capture_runs ORDER BY id DESC LIMIT 1').pluck().get(),
+        refused: db.prepare('SELECT since_wall_ms AS since, until_wall_ms AS until FROM pauses ORDER BY id DESC LIMIT 1').get() as { since: number; until: number } | undefined,
+      }
+    } finally {
+      db.close()
+    }
+  }
+  try {
+    await d.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setBounds({ x: 20, y: 60, width: 900, height: 600 }))
+    await screen(d.window, 'Chat')
+    await openSearch(d)
+    const field = d.window.getByRole('dialog', { name: 'Search' }).getByRole('textbox')
+    await field.fill('enterprise')
+    for (let i = 0; i < 3; i++) await field.press('Enter')
+    // Typing anything else starts the count again.
+    await field.fill('enterprises')
+    await field.fill('Enterprise')
+    for (let i = 0; i < 3; i++) await field.press('Enter')
+    await expect(field).toHaveValue('Enterprise')
+    expect(takeErrors(d)).toEqual([])
+    const bounds = await d.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.getNormalBounds())
+    const left = await d.app.evaluate(() => Date.now())
+    const exited = once(d.app.process(), 'exit')
+    await field.press('Enter').catch(() => {})
+    await exited
+    expect(handed(world)).toMatchObject({ open: 'enterprise', pid: 0, bounds })
+    expect(recordedLast(world)).toBe('personal')
+    expect(last().run, 'its record was closed first').toBe('service_stopped')
+
+    const moved = { ...bounds, x: bounds.x + 30, y: bounds.y + 20 }
+    handBack(world, 'personal', moved)
+    world.env.DAYLENS_TEST_NOW = new Date(left + 30 * 60_000).toISOString()
+    d = await open(world)
+    await expect(d.window.getByRole('navigation').getByRole('button', { name: /^Chat/ })).toHaveAttribute('aria-current', 'page')
+    if (process.env.DAYLENS_WINDOW_AT === undefined) expect(await d.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.getNormalBounds())).toEqual(moved)
+    await expect.poll(() => { const { refused } = last(); return !!refused && refused.until >= left + 30 * 60_000 }, { message: 'the time between is refused' }).toBe(true)
+    expect(takeErrors(d)).toEqual([])
+  } finally {
+    await d.app.close().catch(() => {})
+    rmSync(world.root, { recursive: true, force: true, maxRetries: 10 })
+  }
+})
+
+test('without Enterprise on this computer its name is only a search', async () => {
+  const d = await launch()
+  try {
+    await expect(d.window.getByRole('navigation')).toBeVisible()
+    await openSearch(d)
+    const field = d.window.getByRole('dialog', { name: 'Search' }).getByRole('textbox')
+    await field.fill('enterprise')
+    for (let i = 0; i < 4; i++) await field.press('Enter')
+    await d.window.waitForTimeout(500)
+    expect(await d.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)).toBe(1)
+  } finally {
+    await d.app.close()
+    rmSync(d.world.root, { recursive: true, force: true, maxRetries: 10 })
+  }
+})
