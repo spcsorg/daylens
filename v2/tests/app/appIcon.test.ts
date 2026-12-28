@@ -64,6 +64,11 @@ test('the flat logo in the app has the same blues', () => {
   for (const blue of ['#1B3A5E', '#0E2440', '#5AA0F0']) assert.ok(logo.includes(blue), blue)
 })
 
+test('the dashboard’s browser tab has the icon at the sizes tabs use', () => {
+  const ico = readFileSync(new URL('../../web/app/favicon.ico', import.meta.url))
+  assert.deepEqual(Array.from({ length: ico.readUInt16LE(4) }, (_, i) => ico[6 + 16 * i]).sort((a, b) => a! - b!), [16, 32, 48])
+})
+
 test('the compiled Mac icon was made from the icon.icon beside it', () => {
   const build = new URL('../../../build/', import.meta.url)
   const layered = new URL('icon.icon/', build)

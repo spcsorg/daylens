@@ -9,7 +9,7 @@
 .web-login .login-logo {
   width: 28px;
   height: 28px;
-  background: url("../../../app/renderer/src/styles/enterprise/logo.svg") center / contain no-repeat;
+  background: url("../../../app/renderer/src/screens/onboarding/welcome/logo.svg") center / contain no-repeat;
 }
 .web-login .wl-left { gap: 12px; padding-left: clamp(24px, 12.5vw - 88px, 72px); }
 .web-login .wl-code input { font: inherit; }
