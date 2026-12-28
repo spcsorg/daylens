@@ -122,7 +122,7 @@ test('reader sync submits only corrected fields and reconciles older work before
   assert.equal(ack.blocks[0]?.summary, 'Checked delivery times.')
   assert.doesNotMatch(JSON.stringify(ack), /Generated|Route planning/)
   const removed = await run({ ...config, clients: [] })
-  assert.deepEqual([removed.blocks[0]?.deleted, removed.blocks[0]?.revision], [true, 3], 'what matches no client any more is taken back')
+  assert.deepEqual([removed.blocks[0]?.deleted, removed.blocks[0]?.revision, removed.blocks[0]?.clientId, removed.blocks[0]?.label], [false, 3, null, null], 'time of a client no longer theirs is still here, and says nothing else')
   assert.deepEqual((await sync.batch({ type: 'sync-ack', blocks: removed.blocks }, catchUp)).blocks, [])
 
   const again = await run(config)
@@ -339,4 +339,17 @@ test('web work not sent early goes once its day is over', async t => {
   assert.deepEqual(await send(), [])
   r.clock.t = T0 + 24 * HOUR
   assert.deepEqual(await send(), [[0, 20, false]])
+})
+
+test('a second client that fits takes back nothing the first one had', async t => {
+  const { sync, excel } = workday(t)
+  excel(0, 20)
+  const run = async (config: SyncConfig) => {
+    const { blocks } = await sync.batch({ type: 'sync', config }, () => {})
+    await sync.batch({ type: 'sync-ack', blocks }, () => {})
+    return blocks.map(b => [b.deleted, b.clientId, b.confidence])
+  }
+  assert.deepEqual(await run(PINE), [[false, 'pine', null]])
+  const second = { id: 'two', name: 'Schedules', code: 'SCH', aliases: [], domains: [], emailDomains: [] }
+  assert.deepEqual(await run({ ...PINE, clients: [...PINE.clients, second] }), [[false, null, 0]])
 })

@@ -2,7 +2,7 @@ import { setImmediate } from 'node:timers/promises'
 import { readHour } from '../../storage/hours.ts'
 import type { Change } from '../../storage/changes.ts'
 import { correctionExample, daySnapshot, type AttributionCorrection } from '../main/attributeWork.ts'
-import type { Kept, SyncQueue } from '../main/syncQueue.ts'
+import type { Interval, Kept, SyncQueue } from '../main/syncQueue.ts'
 import type { DayBlock, SyncBlock, SyncConfig } from '../shared/desktopSync.ts'
 import type { FirmDay, FirmShare } from '../shared/firm.ts'
 import { HOUR_MS, dateOf, startOf, type Reader, type Span } from './queries.ts'
@@ -83,13 +83,13 @@ export class ReaderSync {
   }
 
   /** A day's blocks: all of them but what the person kept private, with web work only up to `webUntil`. */
-  private blocks(date: string, config: SyncConfig, examples: AttributionCorrection[], webUntil: number): DayBlock[] {
+  private blocks(date: string, config: SyncConfig, examples: AttributionCorrection[], webUntil: number, several?: Interval[]): DayBlock[] {
     const spans = this.reader.spans(startOf(date), Math.min(this.reader.now(), startOf(date, 1)))
     const kept = this.kept(date)
     const open = without(spans.flatMap((x) => (!web(x) || x.e <= webUntil ? [x] : x.s < webUntil ? [{ ...x, e: webUntil }] : [])), kept)
     // What someone wrote about an hour can be about the part they kept private.
     const quiet = (h: { start_ms: number }) => kept.some((k) => k.startMs < h.start_ms + HOUR_MS && k.until > h.start_ms)
-    return daySnapshot(this.reader.day(date, { spans }), config, examples, open, quiet)
+    return daySnapshot(this.reader.day(date, { spans }), config, examples, open, quiet, several && ((startMs, endMs) => several.push({ startMs, endMs })))
   }
 
   /** Today's web work waits until the day is over or they send it, so a page can be kept private before the firm has it. */
@@ -191,7 +191,10 @@ export class ReaderSync {
         for (const date of dates) {
           // Time matched to no client never leaves this computer.
           const blocks = this.reader.read(() => this.blocks(date, config, examples, this.webUntil(date)))
-          this.queue.replaceDay(date, blocks.filter((b) => b.clientId))
+          this.queue.replaceDay(date, blocks.filter((b) => b.clientId), () => {
+            const several: Interval[] = []
+            return { here: this.reader.read(() => this.blocks(date, config, examples, Infinity, several)), several }
+          })
           if (++count % 3 === 0) await setImmediate()
         }
       } catch (err) {

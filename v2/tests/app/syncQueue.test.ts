@@ -174,3 +174,28 @@ test('blocks from an earlier version’s queue are still taken back, even if its
   queue.replaceDay(day, [])
   assert.deepEqual(queue.pending().map((b) => [b.id, b.revision, b.deleted, b.endMs]), [['a', 3, true, block.endMs]])
 })
+
+const lostAt = Date.UTC(2031, 4, 7, 9)
+const lostBlock = (id: string, from: number, to: number) => ({
+  id, startMs: lostAt + from * 60_000, endMs: lostAt + to * 60_000, kind: 'work' as const, label: 'Ledger', summary: null,
+  app: 'Excel', clientId: 'gone', projectId: null, confidence: null, attribution: 'auto' as const,
+})
+
+test('what the firm has of a lost client is split around what is no longer here, and its pieces go in one upload', (t) => {
+  const queue = new SyncQueue(':memory:')
+  t.after(() => queue.close())
+  const earlier = Array.from({ length: 99 }, (_, i) => ({ ...lostBlock('e' + i, -200 + i, -199 + i), clientId: 'mine' }))
+  queue.setConfig({ clients: [{ id: 'mine', name: 'Mine', code: 'M', aliases: [], domains: [], emailDomains: [] }], projects: [], timeZone: 'Etc/UTC' })
+  queue.replaceDay('2031-05-07', [...earlier, lostBlock('a', 0, 60)])
+  queue.ack(queue.pending())
+  queue.ack(queue.pending())
+  const here = [{ startMs: lostAt, endMs: lostAt + 20 * 60_000 }, { startMs: lostAt + 30 * 60_000, endMs: lostAt + 60 * 60_000 }]
+  queue.replaceDay('2031-05-07', earlier.map((b) => ({ ...b, label: 'Edited' })), () => ({ here, several: [] }))
+  const first = queue.pending()
+  assert.equal(first.length, 99)
+  assert.ok(first.every((b) => b.label === 'Edited'))
+  queue.ack(first)
+  assert.deepEqual(queue.pending().map((b) => [b.id, (b.startMs - lostAt) / 60_000, (b.endMs - lostAt) / 60_000, b.deleted, b.clientId]), [
+    ['a', 0, 20, false, null], ['a+' + (lostAt + 30 * 60_000), 30, 60, false, null],
+  ])
+})

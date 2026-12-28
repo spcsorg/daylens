@@ -82,6 +82,13 @@ async function recount(tx: Tx, { orgId, memberId }: Scope, policy: Policy, chang
   for (let i = 0; i < rows.length; i += 1000) await tx.insert(dailyRollups).values(rows.slice(i, i + 1000));
 }
 
+/** A block's name, then those of the blocks it was split off: a piece is its block's name, "+" and its start. */
+function names(id: string) {
+  const all = [id];
+  for (let at = id.lastIndexOf("+"); at > 0; at = id.lastIndexOf("+")) all.push(id = id.slice(0, at));
+  return all;
+}
+
 async function upload(tx: Tx, { orgId, memberId }: Scope, policy: Policy, retention: Org["retention"], batch: Batch) {
   const { platform, appVersion } = batch;
   const deviceId = batch.deviceId.toLowerCase();
@@ -95,39 +102,76 @@ async function upload(tx: Tx, { orgId, memberId }: Scope, policy: Policy, retent
   const blocks = batch.blocks.filter((x) => x.deleted || x.endMs > kept);
   if (!blocks.length) return;
 
+  // Desktop IDs may contain activity timestamps. Keep only a device-specific digest on the server.
+  const digest = (name: string) => createHash("sha256").update(deviceId).update(name).digest("hex");
   const latest = new Map<string, Block>();
   for (const block of blocks) {
-    // Desktop IDs may contain activity timestamps. Keep only a device-specific digest on the server.
-    const id = createHash("sha256").update(deviceId).update(block.id).digest("hex");
+    const id = digest(block.id);
     if ((latest.get(id)?.revision ?? -1) < block.revision) latest.set(id, block);
   }
   const own = and(eq(b.orgId, orgId), eq(b.memberId, memberId), eq(b.deviceId, deviceId));
-  const prior = await tx.select({ id: b.id, revision: b.revision, start: b.start, end: b.end, deleted: b.deleted })
-    .from(b).where(and(own, inArray(b.id, [...latest.keys()])));
+  const sources = new Map([...latest].map(([id, block]) => [id, names(block.id).map(digest)]));
+  // As the rows were before this upload.
+  const stored = new Map((await tx.select().from(b).where(and(own, inArray(b.id, [...new Set([...sources.values()].flat())]))))
+    .map((row) => [row.id, row]));
   const changed = new Set<string>();
   function mark(start: number, end: number) {
     for (const day of datesBetween(localDate(start, policy.timeZone), localDate(end - 1, policy.timeZone))) changed.add(day);
   }
-  for (const old of prior) {
-    if (old.revision >= latest.get(old.id)!.revision) latest.delete(old.id);
+  for (const [id, block] of latest) {
+    const old = stored.get(id);
+    if (!old) continue;
+    if (old.revision >= block.revision) latest.delete(id);
     else if (!old.deleted) mark(+old.start, +old.end);
   }
   if (!latest.size) return;
 
-  const attributed = [...latest.values()].some((x) => !x.deleted && (x.clientId || x.projectId));
-  const { clients, projects } = attributed ? await catalog(tx, { orgId, memberId }, policy.timeZone) : { clients: [], projects: [] };
+  const { clients, projects } = await catalog(tx, { orgId, memberId }, policy.timeZone);
+  /** For a client or project this person no longer gets. */
+  const lost = (x: typeof b.$inferSelect) => !x.deleted && !!x.clientId &&
+    (!clients.some((c) => c.id === x.clientId) || (!!x.projectId && !projects.some((p) => p.id === x.projectId)));
+  // An app up to beta 3 drops a block that merged into another. That isn't the person taking it back.
+  const dropped = [...latest].flatMap(([id, x]) => {
+    const old = stored.get(id);
+    return x.deleted && old && lost(old) ? [old] : [];
+  });
+  const around = dropped.length
+    ? await tx.select().from(b).where(and(own, eq(b.deleted, false), or(...dropped.map((old) => and(lte(b.start, old.start), gte(b.end, old.end))))))
+    : [];
+  const now = [
+    ...around.filter((x) => !latest.has(x.id)).map(({ id, start, end, label, clientId, projectId }) => ({ id, start: +start, end: +end, label, clientId, projectId })),
+    ...[...latest].filter(([, x]) => !x.deleted).map(([id, x]) => ({ id, start: x.startMs, end: x.endMs, label: x.label, clientId: x.clientId, projectId: x.projectId })),
+  ];
+  const stillThere = (old: typeof b.$inferSelect) => now.some((x) => x.id !== old.id && x.label !== null &&
+    (x.clientId === null || (x.clientId === old.clientId && x.projectId === null)) && x.start <= +old.start && x.end >= +old.end);
+
   const rows = [...latest].map(([id, block]) => {
     const { revision, deleted, startMs, endMs, kind, label, summary, app, clientId, projectId, confidence, attribution = null } = block;
     const key = { id, revision, deleted, deviceId, orgId, memberId };
-    if (deleted) return { ...key, start: new Date(0), end: new Date(0), kind: "away" as const };
+    const removed = { ...key, deleted: true, start: new Date(0), end: new Date(0), kind: "away" as const };
+    const old = stored.get(id);
+    if (deleted) return old && lost(old) && stillThere(old) ? { ...old, revision } : removed;
     if ((clientId && !clients.some((c) => c.id === clientId)) || (projectId && !projects.some((p) => p.id === projectId && p.clientId === clientId))) {
       throw new SyncError("invalid_attribution");
     }
     mark(startMs, endMs);
+    // Still on the computer, matched to no client now. It stays if its client or project has since been lost, or if
+    // several clients fit it (confidence 0). An empty summary says something in its hour is private.
+    if (kind === "work" && clientId === null && label === null) {
+      const source = sources.get(id)!.map((name) => stored.get(name))
+        .find((x) => x && !x.deleted && x.clientId && +x.start < endMs && +x.end > startMs && (confidence === 0 || lost(x)));
+      if (!source) return removed;
+      const start = Math.max(+source.start, startMs);
+      const end = Math.min(+source.end, endMs);
+      const wordless = summary === "" || start !== +source.start || end !== +source.end;
+      return { ...source, id, revision, start: new Date(start), end: new Date(end), label: wordless ? null : source.label, summary: wordless ? null : source.summary };
+    }
+    // Only the person's own correction moves time off what they've lost. An app up to beta 3 re-matches it by itself.
+    if (old && lost(old) && !(attribution === "corrected" && clientId)) return { ...old, revision };
     return { ...key, start: new Date(startMs), end: new Date(endMs), kind, label, summary, app, clientId, projectId, confidence, attribution };
   });
   // The member lock serializes revisions across devices. Replacing the whole row also erases old evidence on deletion.
-  if (prior.length) await tx.delete(b).where(and(own, inArray(b.id, [...latest.keys()])));
+  if (stored.size) await tx.delete(b).where(and(own, inArray(b.id, [...latest.keys()])));
   await tx.insert(b).values(rows);
   await recount(tx, { orgId, memberId }, policy, changed);
 }
