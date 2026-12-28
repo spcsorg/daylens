@@ -383,7 +383,7 @@ it("private clients", async () => {
     const role = (id: string) => own.tables.members.find((x) => x.id === id)!.role;
     const [mate, colleague] = c.inTeam("Accounting").filter((id) => role(id) === "employee" && !c.picked.includes(id) && !Object.values(c.roles).includes(id)) as [string, string];
     const other = c.inTeam("Advisory").find((id) => role(id) === "employee" && !Object.values(c.roles).includes(id) && id !== c.adv[0])!;
-    const director = own.tables.members.find((x) => x.name === "Hana Tesfaye")!.id;
+    const director = c.inTeam("Tax").find((id) => role(id) === "employee" && !Object.values(c.roles).includes(id) && ![mate, colleague, other].includes(id))!;
     await data.setAccess(owner, director, { firm: null, teams: { [acc]: "everything" }, leave: false, approve: false, export: false, add: false });
 
     let n = 0;
