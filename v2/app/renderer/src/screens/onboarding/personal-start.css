@@ -1,5 +1,4 @@
 .welcome.painted.personal-start {
-  --paper-type: var(--sans);
   --primary: var(--action);
   --text: var(--ink);
   --text-2: var(--secondary);
@@ -36,13 +35,13 @@
 
 .personal-start .onboarding h1 {
   margin: 0 0 12px;
-  font: 400 clamp(42px, 3.8vw, 58px)/1.08 Georgia, 'Times New Roman', serif;
-  letter-spacing: -0.05em;
+  font: var(--paper-title);
+  letter-spacing: -0.025em;
   text-wrap: balance;
 }
 
 .personal-start .lead {
-  font: 16px/1.5 var(--sans);
+  font: var(--body);
   text-wrap: pretty;
 }
 
@@ -63,13 +62,13 @@
 }
 
 .personal-start .chat-card-title {
-  font: 550 16px/1.4 var(--sans);
+  font: var(--body-strong);
   white-space: normal;
 }
 
 .personal-start :is(.chat-card-detail, .ob-detail) {
   margin-top: 3px;
-  font: 14px/1.45 var(--sans);
+  font: var(--caption);
   color: var(--secondary);
   white-space: normal;
 }
@@ -100,7 +99,7 @@
 .personal-start .chat-choice .btn {
   min-height: 44px;
   border-radius: 12px;
-  font: 550 15px/1.4 var(--sans);
+  font: var(--label);
   color: var(--action);
   background: color-mix(in oklch, var(--action) 9%, transparent);
 }
@@ -122,7 +121,7 @@
 .personal-start .ob-actions .btn {
   height: 52px;
   border-radius: 16px;
-  font: 570 16px/1.4 var(--sans);
+  font: var(--paper-button);
 }
 
 .personal-start .ob-privacy {
@@ -132,7 +131,7 @@
   margin-top: 8px;
   min-height: 44px;
   padding: 0 12px;
-  font: 14px/1.4 var(--sans);
+  font: var(--caption);
 }
 
 .personal-start .drag-tile {
@@ -146,12 +145,12 @@
 }
 
 .personal-start .ob-label {
-  font: 550 16px/1.4 var(--sans);
+  font: var(--body-strong);
 }
 
 @media (max-height: 630px) {
   .personal-start .onboarding-col { gap: 10px; }
-  .personal-start .onboarding h1 { margin-bottom: 6px; font-size: 38px; }
+  .personal-start .onboarding h1 { margin-bottom: 6px; }
   .personal-start .chat-card { min-height: 62px; padding-block: 9px; }
   .personal-start .ob-actions { margin-top: 4px; gap: 2px; }
   .personal-start .drag-tile { margin-top: 10px; padding-block: 10px; }
