@@ -1,4 +1,4 @@
-# Draws build/icon.png, its copy in the window (app-icon.png), icon.icns and Assets.car from build/icon.icon, the layered
+# Draws build/icon.png, icon.icns and Assets.car from build/icon.icon, the layered
 # file made for Icon Composer, with Icon Composer's own renderer and Xcode's compiler. On a Mac with Xcode 26 or later:
 # python3 app/package/mac_icon.py (needs Pillow), then appx.py for everything drawn from icon.png.
 import hashlib
@@ -29,7 +29,6 @@ def draw(size, out):
 
 
 draw(1024, BUILD / 'icon.png')
-shutil.copy(BUILD / 'icon.png', V2 / 'app/renderer/public/app-icon.png')
 with tempfile.TemporaryDirectory(suffix='.iconset') as iconset:
     for size in (16, 32, 128, 256, 512):
         draw(size, Path(iconset) / f'icon_{size}x{size}.png')
