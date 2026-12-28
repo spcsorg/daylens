@@ -1,5 +1,9 @@
 /* The desktop's own pages beside the lake (daylight/paper.css): sign-in, the welcome and the window permission. Its colours
    outrank welcome.css's own for Dark, which are for the pages without the lake. */
+:root[data-edition='enterprise']:has(.welcome.painted:not(.setup)) {
+  --sans: var(--system-sans);
+}
+
 :root[data-edition] .welcome.painted {
   --border: var(--paper-line);
   --muted: var(--secondary);
@@ -9,7 +13,6 @@
   --sel: var(--bg-hover);
   --line: var(--paper-line);
   --text: var(--ink);
-  --sans: var(--paper-type);
 }
 
 /* Clear of the Mac's window buttons, however small the window. */
@@ -19,7 +22,7 @@
 
 .fr-firm {
   margin: 0 0 9px 2px;
-  font: 570 14px/1.42 var(--paper-type);
+  font: var(--label);
 }
 
 .fr-card {
@@ -48,18 +51,18 @@
 }
 
 .fr-card strong {
-  font: 570 15px/1.42 var(--paper-type);
+  font: var(--body-strong);
 }
 
 .fr-card p {
   margin: 3px 0 0;
-  font: 14px/1.4 var(--paper-type);
+  font: var(--body);
   color: var(--secondary);
   text-wrap: pretty;
 }
 
 .welcome.painted :is(.wl-field, .wl-email) {
-  font: 570 14px/1.42 var(--paper-type);
+  font: var(--label);
   color: var(--ink);
 }
 
@@ -67,11 +70,11 @@
   height: 59px;
   padding: 0 17px;
   border-radius: 20px;
-  font: 520 16px/1.4 var(--paper-type);
+  font: var(--body);
 }
 
 .welcome.painted .wl-code {
-  font: 570 20px/1 var(--paper-type);
+  font: var(--section-title);
 }
 
 .welcome.painted .wl-code span {
@@ -79,11 +82,11 @@
 }
 
 .welcome.painted .wl-sign-in [role='alert'] {
-  font: 14px/1.42 var(--paper-type);
+  font: var(--caption);
 }
 
 .welcome.painted .wl-code-links {
-  font: 14px/1.42 var(--paper-type);
+  font: var(--caption);
 }
 
 .welcome.painted .wl-sign-in .wl-continue:disabled:not([aria-busy='true']) {
@@ -101,14 +104,15 @@
 }
 
 .welcome.painted .chat-card-title {
-  font: 570 15px/1.42 var(--paper-type);
+  font: var(--body-strong);
 }
 
 .welcome.painted :is(.chat-card-detail, .ob-detail) {
-  font: 14px/1.4 var(--paper-type);
+  font: var(--caption);
+  white-space: normal;
   color: var(--secondary);
 }
 
 .welcome.painted .ob-label {
-  font: 570 15px/1.42 var(--paper-type);
+  font: var(--body-strong);
 }
