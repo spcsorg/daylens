@@ -24,6 +24,10 @@ export function weekStart(key: string): string {
   return addDays(key, -((d.getDay() + 6) % 7))
 }
 
+export const firmDay = (ms: number, timeZone: string | undefined) => new Intl.DateTimeFormat('en-CA', { timeZone }).format(ms)
+
+export const firmWeek = (timeZone: string | undefined, now = Date.now()) => weekStart(firmDay(now, timeZone))
+
 export function monthOf(key: string): string {
   return key.slice(0, 7)
 }

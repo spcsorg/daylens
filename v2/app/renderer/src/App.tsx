@@ -4,7 +4,7 @@ import type { FirmPage as FirmPlace } from '../../shared/firm.ts'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { act, bridge, query, useQuery, useShell } from './lib/api.ts'
 import { useFirmPages } from './lib/firm.ts'
-import { addDays, dateKey, weekStart } from './lib/format.ts'
+import { addDays, dateKey } from './lib/format.ts'
 import { Apps, type AppsNav } from './screens/apps/Apps.tsx'
 import { AssistantRequests } from './screens/assistants/AssistantRequests.tsx'
 import { Chat } from './screens/chat/Chat.tsx'
@@ -98,7 +98,7 @@ function Shell() {
         if (to.startsWith('my-week:')) {
           const week = to.slice('my-week:'.length)
           setSearch(false)
-          setFirmNav((was) => ({ ...was, 'my-week': { week: week < weekStart(dateKey(new Date())) ? week : null, open: null } }))
+          setFirmNav((was) => ({ ...was, 'my-week': { week, open: null } }))
           setScreen('my-week')
         }
         if (to === 'search' || to === 'search-toggle') setSearch((s) => to === 'search' || !s)
@@ -212,9 +212,9 @@ function Shell() {
               {screen === 'chat' && chats && <Chat draft={askDraft} onMark={onMark} />}
               {screen === 'my-week' && <MyTimesheet week={firmAt('my-week').week} onWeek={(week) => setFirmAt('my-week')({ week, open: null })} />}
               {has('approvals') && <Approvals nav={firmAt('approvals')} setNav={setFirmAt('approvals')} admin={!!firm?.me} timeZone={timeZone} />}
-              {has('clients') && <Clients nav={firmAt('clients')} setNav={setFirmAt('clients')} reports={pages.includes('reports')} onPerson={openIn('people', 'clients')} />}
+              {has('clients') && <Clients timeZone={timeZone} nav={firmAt('clients')} setNav={setFirmAt('clients')} reports={pages.includes('reports')} onPerson={openIn('people', 'clients')} />}
               {has('people') && <People nav={firmAt('people')} setNav={setFirmAt('people')} directory={pages.includes('directory')} timeZone={timeZone} />}
-              {has('reports') && <Reports week={firmAt('reports').week} onWeek={(week) => setFirmAt('reports')({ week, open: null })} onClient={openIn('clients', 'reports')} onPerson={openIn('people', 'reports')} />}
+              {has('reports') && <Reports timeZone={timeZone} week={firmAt('reports').week} onWeek={(week) => setFirmAt('reports')({ week, open: null })} onClient={openIn('clients', 'reports')} onPerson={openIn('people', 'reports')} />}
               {screen === 'settings' && <Settings key={settingsAt?.n} first={settingsAt?.tab} shell={shell} rec={rec} />}
             </main>
           </div>

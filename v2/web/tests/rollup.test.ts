@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
+import { requireAdmin } from "@/lib/data/access";
+import { sentLines, timesheetQueue, timesheetReview } from "@/lib/data/queries";
+import { seedTables } from "@/lib/data/seed";
 import { countOnce, rollupDay, type Policy } from "@/lib/domain/rollup";
 import { atLocalTime, dayStart, timesheetDue } from "@/lib/domain/time";
+import { period } from "@/lib/period";
 
 const policy: Policy = { timeZone: "Africa/Kigali", coreStart: 8 * 60 + 30, coreEnd: 17 * 60 + 30, workingDays: [1, 2, 3, 4, 5] };
 const thursday = "2026-11-19";
@@ -39,6 +43,14 @@ describe("rollupDay", () => {
     expect(rows).toEqual([{ projectId: "audit", seconds: 3600, billableSeconds: 3600, coreSeconds: 0, idleSeconds: 0 }]);
   });
 
+  it("keeps Saturday's last hour when Sunday starts at 1 AM", () => {
+    const chile = { ...policy, timeZone: "America/Santiago" };
+    const start = Date.parse("2026-09-05T23:15:00-04:00");
+    const blocks = [{ start, end: start + 30 * 60_000, kind: "work" as const }];
+    expect(rollupDay(blocks, "2026-09-05", chile, billable)[0]?.seconds).toBe(1800);
+    expect(rollupDay(blocks, "2026-09-06", chile, billable)).toEqual([]);
+  });
+
   it("counts no core hours on a day the org doesn't work", () => {
     const saturday = "2026-11-21";
     const rows = rollupDay([{ start: at(saturday, 9), end: at(saturday, 11), kind: "work", projectId: "audit" }], saturday, policy, billable);
@@ -75,6 +87,31 @@ describe("rollupDay", () => {
   it("ignores deleted blocks", () => {
     expect(rollupDay([{ start: at(thursday, 9), end: at(thursday, 10), kind: "work", projectId: "audit", deleted: true }], thursday, policy, billable)).toEqual([]);
   });
+});
+
+it("keeps short Sunday work in the review and export across New Year, separate from edited hours", () => {
+  const t = seedTables(Date.parse("2026-12-28T10:00:00Z"), 0);
+  const access = requireAdmin(t, { memberId: t.members.find((m) => m.role === "owner")!.id });
+  const sheet = t.timesheets.find((s) => s.status === "submitted")!;
+  const { memberId, orgId } = sheet;
+  const projectId = t.projects[0]!.id;
+  const week = period("week", "2027-01-03", "2027-01-04");
+  const start = Date.parse("2026-12-31T23:30:00+02:00");
+  const blocks = [
+    { id: "a", start, end: start + 60 * 60_000, kind: "work" as const, projectId },
+    { id: "b", start: start + 30 * 60_000, end: start + 60 * 60_000, kind: "work" as const, projectId },
+  ];
+  t.dailyRollups = ["2026-12-31", "2027-01-01"].flatMap((date) =>
+    rollupDay(blocks, date, policy, billable).map((r) => ({ ...r, memberId, orgId, date })));
+  t.dailyRollups.push({ memberId, orgId, date: week.to, seconds: 360, coreSeconds: 0, billableSeconds: 0, idleSeconds: 0 });
+  t.timesheetLines = [{ timesheetId: sheet.id, date: "2027-01-01", projectId, hours: 1.25, description: "Revised" }];
+  const row = timesheetQueue(t, access, { weekStart: week.from }, []).people.find((p) => p.memberId === memberId)!;
+  const review = timesheetReview(t, access, sheet.id, null);
+  expect(row.trackedSeconds).toBe(66 * 60);
+  expect(review.tracked.reduce((a, h) => a + h, 0) * 3600).toBeCloseTo(row.trackedSeconds);
+  expect(review.days.at(-1)).toBe("2027-01-03");
+  expect(review.claimed.reduce((a, h) => a + h, 0)).toBe(1.25);
+  expect(sentLines(t, access, [row]).map((l) => l.hours)).toEqual([1.25]);
 });
 
 describe("timesheetDue", () => {

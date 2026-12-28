@@ -2,12 +2,12 @@
 import { useState } from 'react'
 import type { QueueRow, Review } from '../../../../shared/firm.ts'
 import { change, prepare, useFirm } from '../../lib/firm.ts'
-import { addDays, dayMonth, rangeTitle, shortDay } from '../../lib/format.ts'
+import { addDays, firmWeek, dayMonth, rangeTitle, shortDay } from '../../lib/format.ts'
 import { Button } from '../../ui/controls.tsx'
 import { Dialog, useToast } from '../../ui/overlays.tsx'
 import { SlidingList } from '../../ui/records.tsx'
 import { EmptyState } from '../../ui/status.tsx'
-import { firmTime, FirmRow, NotYet, STATUS, thisWeek, time, WeekControls, weekQuery, type FirmNav } from './parts.tsx'
+import { firmTime, FirmRow, NotYet, STATUS, time, WeekControls, weekQuery, type FirmNav } from './parts.tsx'
 import './firm.css'
 
 const ORDER = ['submitted', 'rejected', 'draft', 'missing', 'approved'] as const
@@ -15,14 +15,15 @@ const ORDER = ['submitted', 'rejected', 'draft', 'missing', 'approved'] as const
 /** `admin`: an owner or admin, who can also reopen an approved week. */
 export function Approvals({ nav, setNav, admin, timeZone }: { nav: FirmNav; setNav: (n: FirmNav) => void; admin: boolean; timeZone: string }) {
   const { data, error, refetch } = useFirm('approvals', weekQuery(nav.week))
-  const monday = nav.week ?? thisWeek()
+  const current = firmWeek(timeZone)
+  const monday = nav.week ?? current
   const rows = data ? ORDER.flatMap((s) => data.people.filter((p) => p.status === s)) : []
   const selected = rows.find((r) => r.memberId === nav.open) ?? rows[0]
   const waiting = rows.filter((r) => r.status === 'submitted').length
   const elsewhere = data?.waitingElsewhere[0]
   return (
     <>
-      <WeekControls read="approvals" week={nav.week} onWeek={(week) => setNav({ ...nav, week })} />
+      <WeekControls current={current} read="approvals" week={nav.week} onWeek={(week) => setNav({ ...nav, week })} />
       <div className="header">
         <h1 className="title grow">{rangeTitle(monday, addDays(monday, 6))}</h1>
         {data && <p className="apps-total">{waiting ? `${waiting} to review` : 'Nothing to review'}</p>}
