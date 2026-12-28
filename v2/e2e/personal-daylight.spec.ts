@@ -1,6 +1,21 @@
 import { expect, test } from '@playwright/test'
 import { close, launch, takeErrors } from './daylens.ts'
 
+test('the AI list draws one box, with none around each row', async () => {
+  const d = await launch({ world: 'empty', onboarded: false })
+  try {
+    const main = d.window.getByRole('main')
+    await main.getByRole('button', { name: 'Continue', exact: true }).click()
+    const rows = main.locator('.ob-rows > .chat-choice')
+    await expect(rows).toHaveCount(2)
+    for (const row of await rows.all()) await expect(row).toHaveCSS('box-shadow', 'none')
+    await expect(main.locator('.ob-rows')).not.toHaveCSS('box-shadow', 'none')
+    expect(takeErrors(d)).toEqual([])
+  } finally {
+    await close(d)
+  }
+})
+
 test('exploring the painting does not save preferences or open System Settings', async () => {
   const d = await launch({ world: 'empty', onboarded: false }, w => { w.env.DEMO_ACCESSIBILITY = 'denied' })
   try {
