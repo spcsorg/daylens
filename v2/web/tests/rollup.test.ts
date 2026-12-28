@@ -1,10 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { requireAdmin } from "@/lib/data/access";
-import { sentLines, timesheetQueue, timesheetReview } from "@/lib/data/queries";
+import { person, sentLines, timesheetQueue, timesheetReview } from "@/lib/data/queries";
 import { seedTables } from "@/lib/data/seed";
 import { countOnce, rollupDay, type Policy } from "@/lib/domain/rollup";
 import { atLocalTime, dayStart, timesheetDue } from "@/lib/domain/time";
+import { hoursText } from "@/lib/format";
 import { period } from "@/lib/period";
+import { timesheetsTable } from "@/lib/tables";
+import { duration, workOnDay } from "../../app/renderer/src/lib/format.ts";
 
 const policy: Policy = { timeZone: "Africa/Kigali", coreStart: 8 * 60 + 30, coreEnd: 17 * 60 + 30, workingDays: [1, 2, 3, 4, 5] };
 const thursday = "2026-11-19";
@@ -89,6 +92,43 @@ describe("rollupDay", () => {
   });
 });
 
+it("shows only the part of each session inside the person's day or week, counting overlapping devices once", () => {
+  const t = seedTables(Date.parse("2026-12-28T10:00:00Z"), 0);
+  const owner = { memberId: t.members.find((m) => m.role === "owner")!.id };
+  const { memberId, orgId, id: deviceId } = t.devices[0]!;
+  const week = { memberId, from: "2026-12-28", to: "2027-01-03" };
+  const monday = at(week.from, 0);
+  const next = at("2027-01-04", 0);
+  const quarter = 15 * 60_000;
+  const block = { memberId, orgId, deviceId, revision: 1, deleted: false, kind: "work" as const, app: "Planner" };
+  t.blocks = [
+    { ...block, id: "a", start: monday - quarter, end: monday + quarter },
+    { ...block, id: "b", deviceId: "other", start: monday, end: monday + quarter / 3, app: "Notes" },
+    { ...block, id: "c", start: next - quarter, end: next + quarter },
+  ];
+  const data = person(t, owner, week);
+  expect(data.entries.map((e) => [e.start, e.end])).toEqual([
+    [monday, monday + quarter / 3], [monday + quarter / 3, monday + quarter], [next - quarter, next],
+  ]);
+  expect([data.firstSeen, data.lastSeen]).toEqual([monday, next]);
+  expect(data.apps).toEqual([{ name: "Planner", seconds: 1500 }, { name: "Notes", seconds: 300 }]);
+  const day = person(t, owner, { ...week, from: "2027-01-04", to: "2027-01-04" });
+  expect(day.entries[0]).toMatchObject({ start: next, end: next + quarter });
+});
+
+it("shows the same midnight carry on the desktop day selected within a week and the web day", () => {
+  const t = seedTables(Date.parse("2026-12-28T10:00:00Z"), 0);
+  const owner = { memberId: t.members.find((m) => m.role === "owner")!.id };
+  const { memberId, orgId, id: deviceId } = t.devices[0]!;
+  const midnight = at("2027-01-01", 0);
+  t.blocks = [{ memberId, orgId, deviceId, id: "a", revision: 1, deleted: false, kind: "work", start: midnight - 900_000, end: midnight + 900_000 }];
+  const week = person(t, owner, { memberId, from: "2026-12-28", to: "2027-01-03" });
+  for (const date of ["2026-12-31", "2027-01-01"]) {
+    const day = person(t, owner, { memberId, from: date, to: date });
+    expect(workOnDay(week.entries, date, policy.timeZone).map((e) => [e.start, e.end])).toEqual(day.entries.map((e) => [e.start, e.end]));
+  }
+});
+
 it("keeps short Sunday work in the review and export across New Year, separate from edited hours", () => {
   const t = seedTables(Date.parse("2026-12-28T10:00:00Z"), 0);
   const access = requireAdmin(t, { memberId: t.members.find((m) => m.role === "owner")!.id });
@@ -112,6 +152,22 @@ it("keeps short Sunday work in the review and export across New Year, separate f
   expect(review.days.at(-1)).toBe("2027-01-03");
   expect(review.claimed.reduce((a, h) => a + h, 0)).toBe(1.25);
   expect(sentLines(t, access, [row]).map((l) => l.hours)).toEqual([1.25]);
+});
+
+it("rounds recorded time the same way in approval details, the queue and the export", () => {
+  const t = seedTables(Date.parse("2026-12-28T10:00:00Z"), 0);
+  const access = requireAdmin(t, { memberId: t.members.find((m) => m.role === "owner")!.id });
+  const sheet = t.timesheets.find((s) => s.status === "submitted")!;
+  const { memberId, orgId, weekStart } = sheet;
+  for (const seconds of [3654, 1950]) {
+    t.dailyRollups = [{ memberId, orgId, date: weekStart, seconds, coreSeconds: 0, billableSeconds: 0, idleSeconds: 0 }];
+    const row = timesheetQueue(t, access, { weekStart }, []).people.find((p) => p.memberId === memberId)!;
+    const review = timesheetReview(t, access, sheet.id, null);
+    const recorded = review.trackedSeconds.reduce((a, s) => a + s, 0);
+    const exported = timesheetsTable([row], weekStart, policy.timeZone).rows[0]![3];
+    expect(hoursText(recorded)).toBe(String(exported));
+    expect(duration(recorded * 1000)).toBe(duration(row.trackedSeconds * 1000));
+  }
 });
 
 describe("timesheetDue", () => {

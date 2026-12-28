@@ -124,7 +124,9 @@ function Sheet({ row, admin, timeZone }: { row: QueueRow; admin: boolean; timeZo
 }
 
 function Hours({ review }: { review: Review }) {
-  const cell = (hours: number) => (hours ? time(hours * 3600) : '')
+  const recorded = (seconds: number) => (seconds ? time(seconds) : '')
+  const cell = (hours: number) => recorded(hours * 3600)
+  const tracked = review.trackedSeconds ?? review.tracked.map((h) => Math.round(h * 3_600_000) / 1000)
   const sum = (xs: number[]) => xs.reduce((a, x) => a + x, 0)
   return (
     <table className="firm-table">
@@ -161,10 +163,10 @@ function Hours({ review }: { review: Review }) {
         </tr>
         <tr className="firm-recorded">
           <th scope="row">Recorded</th>
-          {review.tracked.map((h, i) => (
-            <td key={i}>{cell(h)}</td>
+          {tracked.map((seconds, i) => (
+            <td key={i}>{recorded(seconds)}</td>
           ))}
-          <td>{cell(sum(review.tracked))}</td>
+          <td>{recorded(sum(tracked))}</td>
         </tr>
       </tfoot>
     </table>

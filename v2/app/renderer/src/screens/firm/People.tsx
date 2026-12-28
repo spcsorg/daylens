@@ -2,7 +2,7 @@
 import { useState } from 'react'
 import type { PersonRow, PersonWork } from '../../../../shared/firm.ts'
 import { prepare, useFirm } from '../../lib/firm.ts'
-import { addDays, firmWeek, firmDay, plainDay, rangeTitle } from '../../lib/format.ts'
+import { addDays, firmWeek, firmDay, plainDay, rangeTitle, workOnDay } from '../../lib/format.ts'
 import { WeekBars } from '../apps/Apps.tsx'
 import { Icon } from '../../ui/Icon.tsx'
 import { SlidingList } from '../../ui/records.tsx'
@@ -130,25 +130,22 @@ function PersonWeek({ data }: { data: PersonWork }) {
 /** One day's pieces of work in order, at the firm's own time. */
 function PersonDay({ data, day, timeZone }: { data: PersonWork; day: string; timeZone: string }) {
   const at = (ms: number) => new Intl.DateTimeFormat('en-US', { timeZone, hour: 'numeric', minute: '2-digit' }).format(ms).replace(':00', '')
-  const entries = data.entries.filter((e) => e.kind === 'work' && firmDay(e.start, timeZone) === day)
+  const entries = workOnDay(data.entries, day, timeZone)
   return (
     <>
       <h3 className="firm-heading">{plainDay(day)}</h3>
       <ul className="firm-list">
-        {entries.map(
-          (e) =>
-            e.kind === 'work' && (
-              <li key={e.start}>
-                <span className="grow">
-                  <b>{e.label}</b>
-                  <small>
-                    {at(e.start)} to {at(e.end)} · {workOf(data, e.projectId)}
-                  </small>
-                </span>
-                {time((e.end - e.start) / 1000)}
-              </li>
-            ),
-        )}
+        {entries.map((e) => (
+          <li key={e.start}>
+            <span className="grow">
+              <b>{e.label}</b>
+              <small>
+                {at(e.start)} to {at(e.end)} · {workOf(data, e.projectId)}
+              </small>
+            </span>
+            {time((e.end - e.start) / 1000)}
+          </li>
+        ))}
       </ul>
     </>
   )

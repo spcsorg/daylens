@@ -1,4 +1,4 @@
-import { and, desc, eq, getTableColumns, gte, inArray, lt, lte, sql, type SQL } from "drizzle-orm";
+import { and, desc, eq, getTableColumns, gt, gte, inArray, lt, lte, sql, type SQL } from "drizzle-orm";
 import { alias, type PgColumn, type PgTable } from "drizzle-orm/pg-core";
 import type { Block, Leave, Org, Tables, Timesheet } from "../domain/model";
 import { addDays, atLocalTime, datesBetween, DAY_MS, dayStart, isoWeekday } from "../domain/time";
@@ -178,7 +178,8 @@ export async function loadBlocks(tx: Tx, t: Tables, orgId: string, from: number,
       and(
         eq(s.blocks.orgId, orgId),
         inArray(s.blocks.memberId, memberIds),
-        gte(s.blocks.start, new Date(from)),
+        gte(s.blocks.start, new Date(from - 31 * DAY_MS)),
+        gt(s.blocks.end, new Date(from)),
         lt(s.blocks.start, new Date(to)),
         eq(s.blocks.deleted, false),
       ),

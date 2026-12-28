@@ -1,5 +1,8 @@
 // Dates and durations as the design writes them: "Tuesday, 5 March", "7 PM", "12–3 PM", "1h 35m".
 
+import { dayEnd, dayStart } from '../../../../web/lib/domain/time.ts'
+import type { PersonWork } from '../../../shared/firm.ts'
+
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
 
@@ -27,6 +30,14 @@ export function weekStart(key: string): string {
 export const firmDay = (ms: number, timeZone: string | undefined) => new Intl.DateTimeFormat('en-CA', { timeZone }).format(ms)
 
 export const firmWeek = (timeZone: string | undefined, now = Date.now()) => weekStart(firmDay(now, timeZone))
+
+export function workOnDay(entries: PersonWork['entries'], day: string, timeZone: string) {
+  const from = dayStart(day, timeZone)
+  const to = dayEnd(day, timeZone)
+  return entries.flatMap((e) => e.kind === 'work' && e.start < to && e.end > from
+    ? [{ ...e, start: Math.max(from, e.start), end: Math.min(to, e.end) }]
+    : [])
+}
 
 export function monthOf(key: string): string {
   return key.slice(0, 7)
