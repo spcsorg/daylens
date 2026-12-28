@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useContext, useMemo, useTransition } from "react";
+import type { Connector } from "../../setup/clients/ClaudeDialog";
 import type { Catalog } from "@/lib/data/queries";
 import { NewClients } from "../../setup/clients/ClientsStep";
 import type { StepProps } from "../../setup/SetupFrame";
@@ -53,7 +54,7 @@ function InDialog({ title, line, tools, go, onBack, children }: StepProps) {
   );
 }
 
-export function AddClients({ data, onClose, onAdded }: { data: Catalog; onClose: () => void; onAdded: (count: number) => void }) {
+export function AddClients({ data, onClose, onAdded, claude }: { claude?: Connector; data: Catalog; onClose: () => void; onAdded: (count: number) => void }) {
   const firm = useMemo(() => ({
     firm: data.firm,
     you: data.you,
@@ -61,5 +62,5 @@ export function AddClients({ data, onClose, onAdded }: { data: Catalog; onClose:
     clients: data.clients.filter((c) => !c.archived).map((c) => ({ ...c, own: false, teamIds: c.teamIds.filter((id) => data.teams.some((t) => t.id === id)), projects: c.projects.filter((p) => !p.archived) })),
     archived: data.clients.filter((c) => c.archived),
   }), [data]);
-  return <Close value={onClose}><NewClients data={firm} Frame={InDialog} onDone={onAdded} /></Close>;
+  return <Close value={onClose}><NewClients claude={claude} data={firm} Frame={InDialog} onDone={onAdded} /></Close>;
 }

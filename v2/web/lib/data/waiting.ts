@@ -33,16 +33,17 @@ const findProject = (t: Tables, clientId: string, name: string) => t.projects.fi
 
 /**
  * What adding a waiting row makes: its project, and the teams that go on it. Without a team the client is for the same teams as one added in setup,
- * unless it's private or someone is on that project already. Needs loadAssignments, and never looks at the other rows, so what a person was shown is what Add makes.
+ * unless someone is on that project already. A private client gets no team, not even one the row names. Needs loadAssignments, and never looks at the other rows, so what a person was shown is what Add makes.
  */
 function planOf(t: Tables, access: Access, row: { name: string; project: string; teamId: string | null }) {
   const client = findClient(t, access, row.name);
   const open = t.projects.some((p) => p.clientId === client?.id && !p.archivedAt);
+  if (client?.private) return { name: row.project || (open ? null : FIRST_PROJECT), teamIds: [] };
   const name = row.project || (row.teamId || !open ? FIRST_PROJECT : null);
   if (row.teamId) return { name, teamIds: [row.teamId] };
   const project = client && name && findProject(t, client.id, name);
   const taken = !!project && t.assignments.some((a) => a.projectId === project.id);
-  return { name, teamIds: name && !client?.private && !taken ? teamsFor(t, access, client?.id) : [] };
+  return { name, teamIds: name && !taken ? teamsFor(t, access, client?.id) : [] };
 }
 
 const read = <T>(session: Session, db: Db, fn: (t: Tables, access: Access, tx: Tx) => T | Promise<T>) =>
@@ -148,7 +149,7 @@ export function getWaiting(session: Session, db: Db = appDb()) {
 
 export type WaitingClient = Awaited<ReturnType<typeof getWaiting>>[number];
 /** A row as its person saw it: what adding it was going to make. */
-export type Seen = Pick<WaitingClient, "id" | "project" | "teamIds">;
+export type Seen = Pick<WaitingClient, "id" | "project" | "teamIds"> & { makePrivate?: boolean };
 
 const CHANGED = "That list has changed. Look at it again.";
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
@@ -179,13 +180,17 @@ export function approveWaiting(session: Session, seen: Seen[], db: Db = appDb())
     for (const { row } of plans) if (row.teamId) requireAssignee(t, access, { teamId: row.teamId }, true);
     const same = (x: Seen, name: string | null, teamIds: string[]) => x.project === name && [...x.teamIds].sort().join() === [...teamIds].sort().join();
     if (!plans.every((p) => seen.some((x) => x.id === p.row.id && same(x, p.name, p.teamIds)))) throw new ValidationError({ form: CHANGED });
+    const hidden = new Set(rows.filter((row) => seen.some((x) => x.id === row.id && x.makePrivate === true)).map((row) => key(row.name)));
+    for (const row of rows) {
+      if (hidden.has(key(row.name)) && findClient(t, access, row.name)) throw new ValidationError({ form: CHANGED });
+    }
     for (const { row, name, teamIds } of plans) {
       const from = "From Claude’s list";
       let client = findClient(t, access, row.name);
       if (!client) {
         const letters = row.name.normalize("NFKD").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 3) || "C";
         const code = free(clientsOf(t, access), (n) => (n === 1 ? letters : `${letters}${n}`));
-        client = await addClient(tx, t, access, { name: row.name, code, billable: true, aliases: [], domains: [], emailDomains: [] }, from);
+        client = await addClient(tx, t, access, { name: row.name, code, billable: true, private: hidden.has(key(row.name)), aliases: [], domains: [], emailDomains: [] }, from);
         added.clients++;
       }
       if (!name) continue;
@@ -196,7 +201,8 @@ export function approveWaiting(session: Session, seen: Seen[], db: Db = appDb())
         project = await addProject(tx, t, access, { clientId: client.id, name, code, billable: client.billable, keywords: [] }, from);
         added.projects++;
       }
-      if (row.teamId) {
+      if (client.private) continue;
+      if (row.teamId && teamIds.length) {
         // The client goes on that team's list too, unless it's a lead's own team, which has none.
         const link = { orgId: access.org.id, clientId: client.id, teamId: row.teamId };
         if (t.teams.some((x) => x.id === row.teamId && !x.leadId) && !t.clientTeams.some((x) => x.clientId === client.id && x.teamId === row.teamId)) {

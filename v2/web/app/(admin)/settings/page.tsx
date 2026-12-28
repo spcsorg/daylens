@@ -1,7 +1,6 @@
 import Link from "next/link";
 import { getAudit, getLeaveSync, getOdoo, getSettings } from "@/lib/data";
 import { getClaude } from "@/lib/data/claude";
-import { getWaiting } from "@/lib/data/waiting";
 import { period } from "@/lib/period";
 import { openPage, requireSession, today } from "@/lib/session";
 import { webOrigin } from "@/lib/web-config";
@@ -32,6 +31,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
   const claude = me.can.add && !me.support;
   const tab = !data ? "claude" : params.tab === "members" || params.tab === "access" || params.tab === "odoo" || params.tab === "audit" || (params.tab === "claude" && claude) ? params.tab : "policy";
   const origin = webOrigin();
+  const connection = tab === "claude" && await getClaude(session);
   const month = tab === "audit" ? period("month", params.date, await today()) : null;
   const audit = month && (await getAudit(session, { from: month.from, to: month.to, person: params.person, action: params.action }));
   const leave = tab === "odoo" ? await getLeaveSync(session) : null;
@@ -58,7 +58,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
         {data && tab === "access" && <AccessTab data={data} />}
         {data && tab === "odoo" && <OdooTab odoo={await getOdoo(session)} canEdit={data.canEdit} />}
         {data && leave && <LeaveSync sync={leave} canEdit={data.canEdit} timeZone={data.policy.timeZone} />}
-        {tab === "claude" && <ClaudeTab connected={(await getClaude(session)).connected} waiting={(await getWaiting(session)).length} address={origin && `${origin}/mcp`} />}
+        {connection && <ClaudeTab connected={connection.connected} waiting={connection.waiting} address={origin && `${origin}/mcp`} />}
         {month && audit && (
           <>
             <div className="audit-bar">

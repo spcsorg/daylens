@@ -9,6 +9,7 @@ import { AddList, typedLists, UNREAD } from "../AddList";
 import { SetupStep, type StepProps } from "../SetupFrame";
 import { forget, useKept } from "../useKept";
 import { useRows } from "../useRows";
+import { ClaudeDialog, type Connector } from "./ClaudeDialog";
 import { ClientsList, type ClientEdits, type ClientsListProps } from "./ClientsList";
 import { ClientsSheet } from "./ClientsSheet";
 
@@ -22,32 +23,44 @@ type Firm = FirmClients & Pick<Setup, "firm" | "you">;
 /** The firm's own work, which Continue adds when there is none. */
 const ownWork = (data: Setup, names: string[]) => (names.length ? names : data.hasOwnWork ? [] : [`${data.firm}’s own work`]);
 
-export function ClientsStep({ data }: { data: Setup }) {
+export function ClientsStep({ data, claude }: { data: Setup; claude?: Connector }) {
   const has = data.clients.some((c) => !c.own);
-  return <NewClients data={data} own={ownWork(data, data.clients.filter((c) => c.own).map((c) => c.name))} saved={has ? (addMore) => <SavedClients data={data} onAddMore={addMore} /> : undefined} />;
+  return <NewClients data={data} claude={claude} own={ownWork(data, data.clients.filter((c) => c.own).map((c) => c.name))} saved={has ? (addMore) => <SavedClients data={data} onAddMore={addMore} /> : undefined} />;
 }
 
 /** The ways to add clients, then the list to check. `saved` is what shows when nothing is waiting to be added. */
-export function NewClients({ data, own = [], Frame, saved, onDone }: { data: Firm; own?: string[]; Frame?: ComponentType<StepProps>; saved?: (addMore: () => void) => ReactNode; onDone?: (added: number) => void }) {
+export function NewClients({ data, claude, own = [], Frame, saved, onDone }: { data: Firm; claude?: Connector; own?: string[]; Frame?: ComponentType<StepProps>; saved?: (addMore: () => void) => ReactNode; onDone?: (added: number) => void }) {
   const key = `${data.firm} ${data.you} clients`;
   const [drafts, setDrafts] = useKept<DraftClient[]>(key, []);
   const [adding, setAdding] = useState(false);
+  const [claudeOpen, setClaudeOpen] = useState(false);
   const [here, setHere] = useState(0);
   const addMore = () => setAdding(true);
 
   if (adding || (!drafts.length && !saved)) {
     return (
-      <AddClients
-        data={data}
-        drafts={drafts}
-        Frame={Frame}
-        onBack={adding && (drafts.length > 0 || saved) ? () => setAdding(false) : undefined}
-        onRead={(rows, already) => {
-          setDrafts(rows);
-          setHere(already);
-          setAdding(false);
-        }}
-      />
+      <>
+        {claudeOpen && claude && <ClaudeDialog key={claude.memberId} connector={claude} onClose={(added) => {
+          setClaudeOpen(false);
+          if (added) {
+            setAdding(false);
+            onDone?.(added);
+          }
+        }} />}
+        {(!Frame || !claudeOpen) && <AddClients
+          claude={claude}
+          onClaude={claude ? () => setClaudeOpen(true) : undefined}
+          data={data}
+          drafts={drafts}
+          Frame={Frame}
+          onBack={adding && (drafts.length > 0 || saved) ? () => setAdding(false) : undefined}
+          onRead={(rows, already) => {
+            setDrafts(rows);
+            setHere(already);
+            setAdding(false);
+          }}
+        />}
+      </>
     );
   }
   if (drafts.length) {
@@ -70,7 +83,7 @@ export function NewClients({ data, own = [], Frame, saved, onDone }: { data: Fir
   return saved!(addMore);
 }
 
-function AddClients({ data, drafts, Frame = SetupStep, onBack, onRead }: { data: Firm; drafts: DraftClient[]; Frame?: ComponentType<StepProps>; onBack?: () => void; onRead: (rows: DraftClient[], here: number) => void }) {
+function AddClients({ data, drafts, Frame = SetupStep, claude, onClaude, onBack, onRead }: { data: Firm; claude?: Connector; onClaude?: () => void; drafts: DraftClient[]; Frame?: ComponentType<StepProps>; onBack?: () => void; onRead: (rows: DraftClient[], here: number) => void }) {
   const [texts, setTexts] = useKept<Record<string, string>>(`${data.firm} ${data.you} typed clients`, {});
   const boxes = data.teams.length ? data.teams.map((t, i) => ({ id: t.id, label: t.name, example: i ? undefined : "Marlow Bakery, 2026 accounts" })) : [{ id: "", label: "Clients", example: "Marlow Bakery, 2026 accounts" }];
   const typed = clientsFrom(typedLists(boxes, texts), data, drafts);
@@ -98,7 +111,7 @@ function AddClients({ data, drafts, Frame = SetupStep, onBack, onRead }: { data:
         save: () => read(typed) || false,
       }}
     >
-      <AddList boxes={boxes} texts={texts} teams={data.teams} onType={(id, text) => setTexts((now) => ({ ...now, [id]: text }))} onFile={readSheets} />
+      <AddList claude={claude} onClaude={onClaude} boxes={boxes} texts={texts} teams={data.teams} onType={(id, text) => setTexts((now) => ({ ...now, [id]: text }))} onFile={readSheets} />
     </Frame>
   );
 }

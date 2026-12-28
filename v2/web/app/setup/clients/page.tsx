@@ -1,7 +1,10 @@
 import { getSetup } from "@/lib/data";
 import { openSetup } from "@/lib/session";
+import { clientConnector } from "@/lib/client-connector";
 import { ClientsStep } from "./ClientsStep";
 
 export default async function SetupClients() {
-  return <ClientsStep data={await getSetup(await openSetup())} />;
+  const session = await openSetup();
+  const [data, claude] = await Promise.all([getSetup(session), clientConnector(session)]);
+  return <ClientsStep data={data} claude={claude} />;
 }
