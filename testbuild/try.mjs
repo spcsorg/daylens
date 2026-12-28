@@ -106,6 +106,12 @@ await step('First run', async () => {
   await page.mouse.move(box.x + box.width / 2 + (Number(await sun.getAttribute('aria-valuenow')) > 50 ? -135 : 135), box.y + box.height / 2, { steps: 10 })
   await page.mouse.up()
   await wait(600)
+  const hull = await boat.boundingBox()
+  await boat.hover()
+  await page.mouse.down()
+  await page.mouse.move(hull.x + hull.width / 2 - 70, hull.y + hull.height / 2 + 30, { steps: 12 })
+  await page.mouse.up()
+  await wait(600)
   await shot(page, 'first-2')
   const [b2, w2] = [await at(), await clip(size[1] * 0.45, 120)]
   check('the boat moves', b1 !== b2, b1 + ' then ' + b2); check('the water moves', w1 !== w2); check('the flowers move', g1 !== g2)
@@ -153,7 +159,7 @@ await step('Nothing of the real one’s changed', async () => {
     const tid = l.trim().split('.').at(-1)
     const parent = lines.slice(0, i).reverse().find((s) => s.trim().endsWith('.' + tid) && /\b(open|openat|close|dup|dup2)\b/.test(s) && fd.test(s))
     say(`relative sqlite open: ${l.trim()} parent: ${parent?.trim()}`)
-    if (parent?.includes(ROOT + '/data ') && /\bopen\b/.test(parent)) return false
+    if (parent?.includes(ROOT + '/data ') && new RegExp(`\\bopen(?:at)?\\s+F=${relative[1]}\\s`).test(parent)) return false
     say(lines.slice(i - 20, i + 4).join('\n'))
     return true
   })
