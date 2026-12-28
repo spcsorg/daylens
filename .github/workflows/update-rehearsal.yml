@@ -1,0 +1,86 @@
+name: Update rehearsal
+on:
+  push:
+    branches: [update-rehearsal]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  mac:
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { persist-credentials: false, path: tools }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { persist-credentials: false, path: old, ref: a7942d000273156493c14d6054acef3f3a2c834d }
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with: { node-version: 24 }
+      - name: The candidate built in run 52268863079
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          for i in 1 2 3; do gh run download 52268863079 -R "$GITHUB_REPOSITORY" -n candidate-personal-mac -D kit && break; rm -rf kit; sleep 10; done
+          (cd kit && cat SHA256SUMS && shasum -a 256 -c SHA256SUMS)
+          mkdir -p "$HOME/new" && ditto -x -k kit/*-mac.zip "$HOME/new"
+          codesign --verify --deep --strict "$HOME/new/Daylens.app"; codesign -dv --verbose=4 "$HOME/new/Daylens.app" 2>&1 | grep -E '^(Identifier|CDHash|TeamIdentifier)='
+          defaults read "$HOME/new/Daylens.app/Contents/Info" CFBundleShortVersionString
+      - name: Public beta 3 on an invented record
+        run: |
+          (cd old/v2 && npm ci && npm run build:sqlite)
+          curl -fsSL --retry 5 -o b3.zip https://github.com/spcsorg/daylens/releases/download/v2.0.0-beta.3/Daylens-2.0.0-beta.3-mac.zip
+          echo "5f8040d621a25e9c54c6008d960799dfd8ae9346753e5f61fac9798d15d1f976  b3.zip" | shasum -a 256 -c
+          ditto -x -k b3.zip /Applications && codesign --verify --deep --strict /Applications/Daylens.app
+          A="$HOME/Library/Application Support"; mkdir -p "$A/Daylens V2 Shell"
+          echo '{"onboarded":true,"appearance":"light","sharing":false}' > "$A/Daylens V2 Shell/shell.json"
+          node old/v2/app/tools/seed.ts --data-dir "$A/Daylens V2" --world pricing --now "$(date -u -v-1d +%Y-%m-%dT17:30:00.000Z)"
+          mkdir -p "$A/Claude" "$A/Google/Chrome"
+          echo '{"mcpServers":{}}' > "$HOME/.claude.json"
+          echo '{"mcpServers":{}}' > "$A/Claude/claude_desktop_config.json"
+          cp tools/rehearsal/saved.mjs old/v2/
+          (cd old/v2 && node --input-type=module -e 'import {fakeClaude} from "./e2e/fakeClaude.ts"; fakeClaude({home:process.env.HOME,env:{}})')
+          sqlite3 "$A/Daylens V2/daylens-v2.sqlite" "INSERT INTO chats(id,title) VALUES(919,'Which memo?'); INSERT INTO chat_exchanges(chat_id,question,answer,state,harness,model,asked_wall_ms) VALUES(919,'Which memo?','Spring pricing memo.','answered','claude','opus',unixepoch('now','-9 days')*1000);"
+          mkdir -p "$HOME/up" && cp -R tools/rehearsal/beta2 tools/rehearsal/next "$HOME/up/" && chmod +x "$HOME"/up/*/*.sh
+          mkdir -p ~/Library/LaunchAgents && cp tools/rehearsal/keep-open.plist ~/Library/LaunchAgents/app.daylens.keep-open.plist
+          for c in /bin/bash /usr/bin/osascript /opt/hca/hosted-compute-agent; do sqlite3 "$HOME/Library/Application Support/com.apple.TCC/TCC.db" "INSERT OR REPLACE INTO access VALUES('kTCCServiceAppleEvents','$c',1,2,3,1,NULL,NULL,0,'com.daylens.desktop',NULL,NULL,1687786159,NULL,NULL,'UNUSED',1687786159);" || true; done
+          "$HOME/up/beta2/counts.sh" "$A/Daylens V2/daylens-v2.sqlite" | head -40
+      - name: Update, roll back, and a new app that fails
+        run: bash tools/rehearsal/run.sh "$HOME/new/Daylens.app" "$(defaults read "$HOME/new/Daylens.app/Contents/Info" CFBundleShortVersionString)"
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with: { name: update-rehearsal, path: out, retention-days: 3 }
+  painting:
+    needs: mac
+    if: ${{ !cancelled() }}
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with: { node-version: 24 }
+      - name: The candidate built in run 52268863079
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          for i in 1 2 3; do gh run download 52268863079 -R "$GITHUB_REPOSITORY" -n candidate-personal-mac -D kit && break; rm -rf kit; sleep 10; done
+          (cd kit && cat SHA256SUMS && shasum -a 256 -c SHA256SUMS)
+          mkdir -p "$HOME/new" && ditto -x -k kit/*-mac.zip "$HOME/new"
+          codesign --verify --deep --strict "$HOME/new/Daylens.app"; codesign -dv --verbose=4 "$HOME/new/Daylens.app" 2>&1 | grep -E '^(Identifier|CDHash|TeamIdentifier)='
+          defaults read "$HOME/new/Daylens.app/Contents/Info" CFBundleShortVersionString
+      - name: The candidate installed on an invented record, set up before
+        run: |
+          (cd v2 && npm ci && npm run build:sqlite)
+          ditto "$HOME/new/Daylens.app" /Applications/Daylens.app
+          A="$HOME/Library/Application Support"; mkdir -p "$A/Daylens V2 Shell" "$A/Claude" "$A/Google/Chrome"
+          echo '{"onboarded":true,"appearance":"light","sharing":false}' > "$A/Daylens V2 Shell/shell.json"
+          echo '{"mcpServers":{}}' > "$A/Claude/claude_desktop_config.json"; echo '{"mcpServers":{}}' > "$HOME/.claude.json"
+          (cd v2 && node app/tools/seed.ts --data-dir "$A/Daylens V2" --world pricing --now "$(date -u -v-1d +%Y-%m-%dT17:30:00.000Z)")
+          cp rehearsal/painting.mjs v2/
+      - name: Move the lake by hand, beside the installed app
+        run: cd v2 && node painting.mjs
+      - if: always()
+        run: |
+          brew install ffmpeg >/dev/null 2>&1 || true
+          cd out && ffmpeg -y -loglevel error -f concat -safe 0 -i film.txt -vf "fps=30,scale=trunc(iw/2)*2:trunc(ih/2)*2" -c:v libx264 -crf 18 -pix_fmt yuv420p -movflags +faststart lake.mp4 && rm -rf film && ls -l
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with: { name: painting, path: out, retention-days: 3 }
