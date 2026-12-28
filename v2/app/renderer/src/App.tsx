@@ -18,6 +18,7 @@ import { Reports } from './screens/firm/Reports.tsx'
 import { sending } from './screens/firm/week.ts'
 import { Onboarding } from './screens/onboarding/Onboarding.tsx'
 import { PersonalStart } from './screens/onboarding/PersonalStart.tsx'
+import { InstallEnterprise } from './screens/search/InstallEnterprise.tsx'
 import { SearchOverlay } from './screens/search/Search.tsx'
 import { opensSearch } from './screens/search/shortcut.ts'
 import { Settings, type SettingsTab } from './screens/settings/Settings.tsx'
@@ -164,7 +165,10 @@ function Shell() {
     const r = await act({ a: 'switch_app', place: { screen, date: todayNav.date, scope: todayNav.scope } }).catch(() => null)
     if (!r?.ok) toast({ text: 'The other Daylens couldn’t be opened.', error: true })
   }
-  const toOther = shell?.other_app ? () => void switchApp() : undefined
+  const [installing, setInstalling] = useState(false)
+  const install = shell?.enterprise_install
+  const installEnterprise = () => void act({ a: 'install_enterprise', place: { screen, date: todayNav.date, scope: todayNav.scope } }).catch(() => null)
+  const toOther = shell?.other_app ? () => void switchApp() : install?.offered ? () => (setSearch(false), setInstalling(true)) : undefined
   // The way back from the firm's sign-in, for someone who hasn't signed in.
   const leave = work && toOther && (
     <Button kind="quiet" className="back-to-personal" onClick={toOther}>
@@ -240,6 +244,9 @@ function Shell() {
         </div>
       </TopbarSlot>
       {search && <SearchOverlay onClose={() => setSearch(false)} onOpenHour={openHour} onOpenDate={openDate} chat={chats ? { show: () => setScreen('chat'), ask: askInChat } : undefined} other={toOther && { word: work ? 'personal' : 'enterprise', open: toOther }} />}
+      {install && (installing || install.step) && (
+        <InstallEnterprise install={install} onInstall={installEnterprise} onClose={() => (setInstalling(false), void act({ a: 'cancel_enterprise_install' }))} />
+      )}
       <AssistantRequests />
       {!shell.bench && <ShareNotice shell={shell} />}
     </div>

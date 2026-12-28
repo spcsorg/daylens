@@ -23,6 +23,8 @@ export interface Ctx {
   sync(): void
   quit(): void
   switchApp(place: Place): Promise<ActionResult>
+  installEnterprise(place: Place): Promise<ActionResult>
+  cancelEnterpriseInstall(): void
   requests: AssistantRequests
   retryBrowserHosts(): Promise<ActionResult>
 }

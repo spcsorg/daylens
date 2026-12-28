@@ -70,7 +70,16 @@ export function createHandOver({ dir, me, self, alive = isAlive, log = () => {},
 
   return {
     other,
+    /** Where the other app now is, when this one installed it and it has never been opened. */
+    found: (at: string) => write(`${them}.json`, { path: at }),
     bounds: () => bounds,
+    /** Whether this one is still the one that should be running. */
+    mine: () => state()?.open === me,
+    /** Settings this one leaves for the other to take up. */
+    carry: (value: object) => write('carry.json', value),
+    carried<T>(): T | null {
+      return dir ? read<T>('carry.json') : null
+    },
     /** The person switched here from the other. */
     switched: () => switched,
 
@@ -103,7 +112,7 @@ export function createHandOver({ dir, me, self, alive = isAlive, log = () => {},
     },
 
     /** Opens the other, once this one has stopped recording. False when it never came. */
-    async leave(from: Bounds | undefined, open: (at: string) => Promise<void>): Promise<boolean> {
+    async leave(from: Bounds | undefined, open: (at: string) => Promise<void>, waitMs = openMs): Promise<boolean> {
       const at = other()
       if (!at) return false
       if (file) unwatchFile(file)
@@ -114,7 +123,7 @@ export function createHandOver({ dir, me, self, alive = isAlive, log = () => {},
         log(`hand-over: ${err}`)
         return false
       }
-      for (const until = Date.now() + openMs; Date.now() < until; await wait(100)) {
+      for (const until = Date.now() + waitMs; Date.now() < until; await wait(100)) {
         const now = state()
         if (now?.shown && running(now)) return true
       }

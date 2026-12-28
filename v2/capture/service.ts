@@ -29,6 +29,7 @@ import { ServiceNormalizer } from './pipeline.ts'
 import { helperSecrets } from './secrets.ts'
 import { defaultDataDir, PAUSE_OWED_KEY, Store } from './store.ts'
 import { Supervisor } from './supervisor.ts'
+import { addCarried } from './carried.ts'
 import { takeTurn } from './turn.ts'
 import { readOrderingPoint } from './ordering.ts'
 import { readV1Privacy } from './v1Privacy.ts'
@@ -148,6 +149,9 @@ if (values['turn-dir']) {
     }
   })
 }
+// Before anything is recorded: what the person kept private in personal Daylens stays so here.
+if (values['turn-dir'] && values.edition === 'enterprise' && addCarried(path.join(values['turn-dir'], 'carry.json'), storage) === 'unreadable')
+  process.stdout.write(JSON.stringify({ op: 'carry_failed' }) + '\n')
 // The session tables survive a restart with reading turned off.
 const readAgents = values['agent-sessions'] && privacyState !== 'review'
 store.setMeta('agent_sessions_enabled', readAgents ? '1' : '0')

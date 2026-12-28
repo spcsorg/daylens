@@ -27,7 +27,7 @@ test('Enterprise and Enter four times switches to it, and coming back returns to
   }
   try {
     await d.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setBounds({ x: 20, y: 60, width: 900, height: 600 }))
-    await screen(d.window, 'Apps')
+    await screen(d.window, 'Chat')
     await openSearch(d)
     const field = d.window.getByRole('dialog', { name: 'Search' }).getByRole('textbox')
     await field.fill('enterprise')
@@ -51,7 +51,7 @@ test('Enterprise and Enter four times switches to it, and coming back returns to
     handBack(world, 'personal', moved)
     world.env.DAYLENS_TEST_NOW = new Date(left + 30 * 60_000).toISOString()
     d = await open(world)
-    await expect(d.window.getByRole('navigation').getByRole('button', { name: 'Apps' })).toHaveAttribute('aria-current', 'page')
+    await expect(d.window.getByRole('navigation').getByRole('button', { name: /^Chat/ })).toHaveAttribute('aria-current', 'page')
     if (process.env.DAYLENS_WINDOW_AT === undefined) expect(await d.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.getNormalBounds())).toEqual(moved)
     await expect.poll(() => { const { refused } = last(); return !!refused && refused.until >= left + 30 * 60_000 }, { message: 'the time between is refused' }).toBe(true)
     expect(takeErrors(d)).toEqual([])
