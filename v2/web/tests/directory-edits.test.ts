@@ -1,9 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, expect, it } from "vitest";
-import { getDirectory, ValidationError } from "@/lib/data";
+import { createClient, getDirectory, ValidationError } from "@/lib/data";
 import { AccessError } from "@/lib/data/access";
 import { editDirectory, type DirectoryEdit } from "@/lib/data/directory";
+import { getMyWeek, saveMyWeek } from "@/lib/data/my-week";
 import { asAdmin } from "@/lib/db/client";
 import { makeFirmAdmin, seededDatabase } from "./db";
 
@@ -142,4 +143,35 @@ it("keeps one team when two admins replace the same person's membership together
   expect(person.teamIds).toHaveLength(1);
   expect(choices).toContain(person.teamIds[0]);
   await editDirectory(actor, { kind: "team", memberId, teamId: person.teamIds[0]! }, env.db);
+});
+
+it("lets someone without a team send hours on a client they're given", async () => {
+  const { db, pool, tables } = env;
+  const actor = { memberId: admin };
+  const memberId = randomUUID();
+  await pool.query(`insert into members (id, org_id, name, email, title, role, status)
+    values ($1, $2, 'No team', 'no.team@kestrelvale.example', '', 'employee', 'active')`, [memberId, staff().orgId]);
+  const { clientId } = tables.projects.find((p) => !p.archivedAt)!;
+  const open = tables.projects.filter((p) => p.clientId === clientId && !p.archivedAt).map((p) => p.id).sort();
+  const theirs = async () => (await getMyWeek({ memberId }, "2026-11-23", db)).projects.map((p) => p.id).sort();
+  const give = (assigned: boolean, id = clientId) => editDirectory(actor, { kind: "client", memberId, clientId: id, assigned }, db);
+
+  expect(await theirs()).toEqual([]);
+  // Given before projects came with the client.
+  await pool.query("insert into client_assignments (org_id, member_id, client_id) values ($1, $2, $3)", [staff().orgId, memberId, clientId]);
+  for (let i = 0; i < 2; i++) await give(true);
+  expect(await theirs()).toEqual(open);
+  const { rows } = await pool.query("select count(*)::int as n from assignments where member_id = $1", [memberId]);
+  expect(rows[0].n).toBe(open.length);
+  const week = await saveMyWeek({ memberId }, { weekStart: "2026-11-23", version: 0, submit: true, lines: [{ date: "2026-11-23", projectId: open[0]!, hours: 1, description: "Review" }] }, db);
+  expect(week.status).toBe("submitted");
+
+  await give(false);
+  expect(await theirs()).toEqual([]);
+  const log = await pool.query("select action from audit_log where target = $1 and action like 'client.%' order by at", [`member:${memberId}`]);
+  expect(log.rows.map((r) => r.action)).toEqual(["client.assigned", "client.unassigned"]);
+
+  const empty = await createClient(actor, { name: "No projects yet", code: "NOPROJ", billable: true, aliases: [], domains: [], emailDomains: [] }, db);
+  await expect(give(true, empty)).rejects.toThrow("Add a project to No projects yet first, so there’s something to put hours on.");
+  expect((await getDirectory(actor, db)).people.find((p) => p.id === memberId)!.clients).toEqual([]);
 });

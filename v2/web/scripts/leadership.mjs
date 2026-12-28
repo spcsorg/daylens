@@ -249,7 +249,8 @@ async function directory() {
   await details.getByRole("switch", {name:extra.name, exact:true, checked:true}).waitFor();
   const catalog = await desktopSync(member);
   assert(catalog.clients.some(c => c.id === extra.id));
-  assert.deepEqual(catalog.projects, inherited.projects);
+  assert(catalog.projects.some(p => p.clientId === extra.id));
+  assert(inherited.projects.every(p => catalog.projects.some(x => x.id === p.id)));
   await one(`select m.id from members m join members a on a.id=m.approver_id join team_members tm on tm.member_id=m.id join teams t on t.id=tm.team_id
     join client_assignments ca on ca.member_id=m.id where m.id=$1 and a.name='Patrick Mugisha' and t.name='Accounting' and ca.client_id=$2`, member.memberId, extra.id);
   await shot(page, "assignments");
