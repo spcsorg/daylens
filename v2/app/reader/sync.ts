@@ -83,7 +83,8 @@ export class ReaderSync {
   }
 
   /** A day's blocks: all of them but what the person kept private, with web work only up to `webUntil`. */
-  private blocks(date: string, config: SyncConfig, examples: AttributionCorrection[], webUntil: number): DayBlock[] {
+  // Earlier edits can refine a project only within an already matched client. Only the upload needs them.
+  private blocks(date: string, config: SyncConfig, webUntil: number, examples: AttributionCorrection[] = []): DayBlock[] {
     const spans = this.reader.spans(startOf(date), Math.min(this.reader.now(), startOf(date, 1)))
     const kept = this.kept(date)
     const open = without(spans.flatMap((x) => (!web(x) || x.e <= webUntil ? [x] : x.s < webUntil ? [{ ...x, e: webUntil }] : [])), kept)
@@ -101,13 +102,12 @@ export class ReaderSync {
   days(start: string): FirmDay[] | null {
     const config = this.queue.config()
     if (!config) return null
-    const examples = this.examples(config)
     const today = dateOf(this.reader.now())
     return Array.from({ length: 7 }, (_, i) => dateOf(startOf(start, i))).filter((date) => date <= today).map((date) => {
-      const all = this.blocks(date, config, examples, Infinity)
+      const all = this.blocks(date, config, Infinity)
       const matched = length(all.filter((b) => b.clientId))
       const until = this.webUntil(date)
-      const sent = until === Infinity ? matched : length(this.blocks(date, config, examples, until).filter((b) => b.clientId))
+      const sent = until === Infinity ? matched : length(this.blocks(date, config, until).filter((b) => b.clientId))
       return { date, here_ms: length(all) - matched, waits_ms: matched - sent }
     })
   }
@@ -117,16 +117,15 @@ export class ReaderSync {
     const config = this.queue.config()
     if (!config) return null
     const date = dateOf(startMs)
-    const examples = this.examples(config)
     const inside = (blocks: DayBlock[]) => blocks.filter((b) => b.clientId && b.startMs < endMs && b.endMs > startMs)
-    const matched = inside(this.blocks(date, config, examples, Infinity))
+    const matched = inside(this.blocks(date, config, Infinity))
     const kept = this.kept(date).some((k) => k.startMs < endMs && k.until > startMs)
     if (!matched.length) return { state: kept ? 'private' : 'here', clients: [], waits: false }
     const ids = [...new Set(matched.map((b) => b.clientId))]
     return {
       state: 'firm',
       clients: config.clients.filter((c) => ids.includes(c.id)).map((c) => c.name),
-      waits: !inside(this.blocks(date, config, examples, this.webUntil(date))).length,
+      waits: !inside(this.blocks(date, config, this.webUntil(date))).length,
     }
   }
 
@@ -190,7 +189,7 @@ export class ReaderSync {
         let count = 0
         for (const date of dates) {
           // Time matched to no client never leaves this computer.
-          const blocks = this.reader.read(() => this.blocks(date, config, examples, this.webUntil(date)))
+          const blocks = this.reader.read(() => this.blocks(date, config, this.webUntil(date), examples))
           this.queue.replaceDay(date, blocks.filter((b) => b.clientId))
           if (++count % 3 === 0) await setImmediate()
         }

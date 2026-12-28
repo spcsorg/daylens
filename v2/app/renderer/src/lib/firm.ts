@@ -177,8 +177,10 @@ export async function change(what: FirmChange): Promise<string | null> {
   // A saved week comes back whole, so it is shown without asking for it again.
   const saved = r.ok && what.change === 'my-week' ? (r.result as { data: MyWeek }).data : null
   if (r.ok || r.error === 'refused') {
+    const sheets = what.change === 'my-week' ? [] : what.change === 'approve' ? what.body.sheets : [what.body.sheet]
     await Promise.all([...answers].map(([key, answer]) => {
       const [read, query] = split(key)
+      if (read === 'approval' && !sheets.some(s => s.id === query.id)) return
       if (saved && read === 'my-week') {
         if ((answer.data as MyWeek | null)?.weekStart === saved.weekStart) answers.set(key, { data: saved, error: null, at: Date.now() })
         return
