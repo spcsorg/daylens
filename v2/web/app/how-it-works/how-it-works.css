@@ -6,7 +6,7 @@
 
 .welcome.how { position: relative; min-height: 100svh; }
 .how h1 { text-wrap: balance; }
-.how-mark, .how-logo { flex: none; background: url("../../../app/renderer/src/screens/onboarding/welcome/logo.svg") center / contain no-repeat; }
+.how-mark, .how-logo { flex: none; background: url("../../../app/renderer/src/styles/enterprise/logo.svg") center / contain no-repeat; }
 .how-mark { width: 28px; height: 28px; }
 .how .wl-left { padding-left: clamp(24px, 12.5vw - 88px, 72px); }
 .how .wl-steps { margin-bottom: 8px; }
