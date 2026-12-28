@@ -54,10 +54,11 @@ function state(week: MyWeek): string {
 function Week({ week, check }: { week: MyWeek; check?: () => void }) {
   const toast = useToast()
   const { data: here } = useQuery({ q: 'firm_days', start: week.weekStart }, { live: week.weekStart === thisWeek() })
-  const { draft, busy } = useDraft(week.weekStart)
+  const { draft, busy } = useDraft(week)
   const [everyDay, setEveryDay] = useState(false)
   const [checked, setChecked] = useState(false)
   const editable = week.status === 'draft' || week.status === 'rejected'
+  const conflict = !!draft && !busy && draft.version !== week.version
   const lines = editable && draft ? draft.lines : week.lines
   const isoDay = (date: string) => new Date(`${date}T00:00:00Z`).getUTCDay() || 7
   const days = week.tracked.filter((d) => everyDay || d.seconds > 0 || here?.some((h) => h.date === d.date && Math.max(h.here_ms, h.waits_ms) >= QUARTER) || lines.some((l) => l.date === d.date) || week.workingDays.includes(isoDay(d.date)))
@@ -84,6 +85,9 @@ function Week({ week, check }: { week: MyWeek; check?: () => void }) {
               <>Couldn’t confirm this week’s status. <Button kind="quiet" onClick={check}>Check status</Button></>
             ) : state(week)}
           </p>
+          {conflict && <p className="firm-note" role="alert">
+            {editable ? 'This week changed. Discard your edits to see the firm’s version.' : 'The firm received different entries. You’re seeing the firm’s version.'}
+          </p>}
           {week.reviewNote && (
             <div className="firm-note">
               <b>{week.status === 'rejected' ? 'Sent back' : 'Reopened'}</b>
@@ -110,13 +114,13 @@ function Week({ week, check }: { week: MyWeek; check?: () => void }) {
               <Button kind="quiet" disabled={!!busy} onClick={() => edit(week, null)}>
                 Discard
               </Button>
-              <Button loading={busy === 'save'} disabled={!!busy || !!check} onClick={() => void send(false)}>
+              <Button loading={busy === 'save'} disabled={!!busy || !!check || conflict} onClick={() => void send(false)}>
                 Save
               </Button>
             </>
           )}
           {lines.length > 0 && (
-            <Button kind="primary" loading={busy === 'send'} disabled={!!busy || !!check} onClick={() => void send(true)}>
+            <Button kind="primary" loading={busy === 'send'} disabled={!!busy || !!check || conflict} onClick={() => void send(true)}>
               {week.status === 'rejected' ? 'Send again' : 'Send for approval'}
             </Button>
           )}

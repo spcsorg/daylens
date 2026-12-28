@@ -1,10 +1,11 @@
 // The firm's pages, read and changed on its server. Nothing of them is kept on this computer.
-import type { FirmAction } from '../../shared/firm.ts'
+import type { FirmAction, MyWeek } from '../../shared/firm.ts'
 import type { ActionResult, Query } from '../../shared/types.ts'
 import type { ActionHandlers, Ctx } from './context.ts'
 
 let writing = 0
-export const savingWeek = () => writing > 0
+const unconfirmed = new Set<string>()
+export const savingWeek = () => writing > 0 || unconfirmed.size > 0
 
 /** Changes what this computer sends, and sends that now. */
 async function here(ctx: Ctx, q: Query): Promise<ActionResult> {
@@ -14,12 +15,24 @@ async function here(ctx: Ctx, q: Query): Promise<ActionResult> {
 }
 
 export const firm: ActionHandlers<FirmAction> = {
-  firm_read: (ctx, a) => ctx.firm(a.page ? `/${encodeURIComponent(a.page)}?${new URLSearchParams(a.query)}` : ''),
+  firm_read: async (ctx, a) => {
+    // A read started before a lost reply can't confirm it.
+    const checking = a.page === 'my-week' && unconfirmed.size ? new Set(unconfirmed) : null
+    const reply = await ctx.firm(a.page ? `/${encodeURIComponent(a.page)}?${new URLSearchParams(a.query)}` : '')
+    if (checking && reply.ok) {
+      const { weekStart } = (reply.result as { data: MyWeek }).data
+      if (checking.has(weekStart)) unconfirmed.delete(weekStart)
+    }
+    return reply
+  },
   firm_change: async (ctx, a) => {
     if (a.change !== 'my-week') return ctx.firm(`/${encodeURIComponent(a.change)}`, a.body)
     writing++
     try {
-      return await ctx.firm('/my-week', a.body)
+      const reply = await ctx.firm('/my-week', a.body)
+      if (!reply.ok && reply.error === 'network') unconfirmed.add(a.body.weekStart)
+      else if (reply.ok) unconfirmed.delete(a.body.weekStart)
+      return reply
     } finally {
       writing--
     }

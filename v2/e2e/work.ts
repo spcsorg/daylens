@@ -24,7 +24,7 @@ export async function fakeServices(d: Daylens, offline = false, person = member)
     const factor = { strategy: 'email_code', email_address_id: 'idn_1' }
     const start = { id: 'sia_1', status: 'needs_first_factor', supported_first_factors: [factor] }
     const headers = { Authorization: 'Bearer fixture-client-token' }
-    const sync = { offline, removed: false, reads: 0, failed: [] as SyncPayload[], accepted: [] as SyncPayload[], opened: [] as string[], timesheet: null as TimesheetUnsent | null,
+    const sync = { offline, removed: false, expireUpload: false, reads: 0, failed: [] as SyncPayload[], accepted: [] as SyncPayload[], opened: [] as string[], timesheet: null as TimesheetUnsent | null,
       // The firm's pages: none until a test gives them, as on a server from before them.
       firm: null as { firm: Firm; answers: Partial<Record<string, unknown>> } | null, firmMs: 0, read: [] as string[], changes: [] as { change: string; body: unknown }[], refuse: null as string | null, closed: [] as string[],
       // Chat's replies in order: what the AI streams, or a refusal. And what was asked for each.
@@ -96,6 +96,11 @@ export async function fakeServices(d: Daylens, offline = false, person = member)
         }
         if (request.method === 'POST' && request.headers.get('content-type') === 'application/json') {
           const payload = await request.json() as SyncPayload
+          if (sync.expireUpload) {
+            sync.expireUpload = false
+            sync.failed.push(payload)
+            return Response.json({ error: 'denied' }, { status: 401 })
+          }
           if (sync.offline) {
             sync.failed.push(payload)
             return Response.json({}, { status: 503 })

@@ -1,6 +1,7 @@
 // Clerk Frontend API 2026-08-20. The native client token stays in main. Only Daylens receives a session JWT.
 import type { KeyStore } from '../../retrieval/apiKey.ts'
 import type { SyncConfig, SyncPayload, TimesheetUnsent } from '../shared/desktopSync.ts'
+import type { MyWeek } from '../shared/firm.ts'
 import type { WorkUpdate } from './updates.ts'
 import { workRelease } from '../shared/workRelease.ts'
 import { workServer, type WorkMember } from '../shared/onboarding.ts'
@@ -71,10 +72,10 @@ export function createWorkEmail({ publishableKey, server, vault, fetch: request 
       })
       const next = response.headers.get('Authorization')?.replace(/^Bearer /i, '')
       if (next) rotate?.(next)
-      if (response.status >= 500 || response.status === 429) throw new WorkEmailError('network')
+      if (response.status >= 500 || response.status === 408 || response.status === 429) throw new WorkEmailError('network')
       if (firm && response.status === 404) throw new WorkEmailError('missing')
       const data = await response.json().catch((err) => {
-        if (firm && response.ok) throw new WorkEmailError('network')
+        if (response.ok) throw new WorkEmailError('network')
         throw err
       }) as T & { error?: string; message?: string; errors?: { code?: string }[] }
       if (!response.ok) {
@@ -258,7 +259,9 @@ export function createWorkEmail({ publishableKey, server, vault, fetch: request 
         const jwt = await signed()
         const used = token
         try {
-          return await call(firmURL + path, jwt, { firm: true, headers: body ? { ...headers, 'Content-Type': 'application/json' } : headers, body: body && JSON.stringify(body) })
+          const answer = await call<{ data?: MyWeek }>(firmURL + path, jwt, { firm: true, headers: body ? { ...headers, 'Content-Type': 'application/json' } : headers, body: body && JSON.stringify(body) })
+          if ((path === '/my-week' || path.startsWith('/my-week?')) && !Array.isArray(answer.data?.lines)) throw new WorkEmailError('network')
+          return answer
         } catch (err) {
           if (err instanceof WorkEmailError && err.code === 'denied' && token === used) token = undefined
           throw err

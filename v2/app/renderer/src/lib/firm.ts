@@ -1,7 +1,7 @@
 // What the firm's server last said, kept in memory only. A page shows it at once and asks again behind it.
 import { useCallback, useEffect, useSyncExternalStore } from 'react'
 import type { Cli } from '../../../shared/chat.ts'
-import { pickedAi, type Firm, type FirmAnswers, type FirmChange, type FirmPage, type FirmRead, type MyWeek } from '../../../shared/firm.ts'
+import { matchesWeek, pickedAi, type Firm, type FirmAnswers, type FirmChange, type FirmPage, type FirmRead, type MyWeek } from '../../../shared/firm.ts'
 import { act, keep } from './api.ts'
 
 type Query = Record<string, string>
@@ -101,8 +101,12 @@ function useAnswer(page: FirmRead | '' | null, query?: Query) {
   const key = page === null ? null : keyOf(page, query)
   const answer = useSyncExternalStore(watch, () => (key === null ? undefined : answers.get(key)))
   const refetch = useCallback(() => {
-    if (key !== null) void load(...split(key))
-  }, [key])
+    if (key === null) return
+    const last = answers.get(key)
+    const week = page === 'my-week' && last?.error === 'network' && (last.data as MyWeek | null)
+    if (week) void checkWeek(week.weekStart)
+    else void load(...split(key))
+  }, [key, page])
   useEffect(refetch, [refetch])
   useEffect(() => {
     const back = () => {
@@ -163,7 +167,7 @@ function remembered(key: string): Places {
 }
 
 // The connection can drop after the firm accepts the week. Check that Monday, even if this week has changed.
-async function checkSend({ weekStart, version, lines }: Extract<FirmChange, { change: 'my-week' }>['body']): Promise<string | null> {
+async function checkWeek(weekStart: string): Promise<MyWeek | null> {
   const query = { date: weekStart }
   await load('my-week', query)
   const answer = answers.get(keyOf('my-week', query))
@@ -174,18 +178,19 @@ async function checkSend({ weekStart, version, lines }: Extract<FirmChange, { ch
     else answers.set(key, { ...old, error: 'network' })
   }
   say()
-  if (!week || answer?.error || week.weekStart !== weekStart) return 'Couldn’t confirm whether your week was sent. Check its status when you’re back online.'
-  if (week.status !== 'submitted' && week.status !== 'approved') return 'Your firm hasn’t confirmed this week. Check it before sending again.'
-  const matches = week.version > version && week.lines.length === lines.length && week.lines.every((saved) =>
-    lines.some((line) => line.date === saved.date && line.projectId === saved.projectId && line.hours === saved.hours && line.description.trim() === saved.description))
-  return matches ? null : 'Your firm has a different version of this week.'
+  return !answer?.error && week?.weekStart === weekStart ? week : null
 }
 
 /** Makes one change and waits until what it touched is up to date. Says what went wrong, in the server's words when it has them. */
 export async function change(what: FirmChange): Promise<string | null> {
   const r = await act({ a: 'firm_change', ...what }).catch(() => ({ ok: false as const, error: 'network', message: undefined }))
   changes++
-  if (!r.ok && r.error === 'network' && what.change === 'my-week' && what.body.submit) return checkSend(what.body)
+  if (!r.ok && r.error === 'network' && what.change === 'my-week') {
+    const week = await checkWeek(what.body.weekStart)
+    if (!week) return 'Couldn’t confirm this week’s status. Check again when you’re online.'
+    if (matchesWeek(what.body, week)) return null
+    return week.version === what.body.version ? 'Your firm hasn’t confirmed your changes. Check them before trying again.' : 'Your firm has a different version of this week.'
+  }
   const page: FirmPage = what.change === 'my-week' ? 'my-week' : 'approvals'
   // A saved week comes back whole, so it is shown without asking for it again.
   const saved = r.ok && what.change === 'my-week' ? (r.result as { data: MyWeek }).data : null

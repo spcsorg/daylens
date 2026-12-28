@@ -191,7 +191,7 @@ function configureHours(): void {
 
 /** Sync waits for the first check of a saved sign-in, which it would otherwise repeat; offline, it starts and retries by itself. */
 function startSync(): void {
-  if (!work?.member || !auth || !reader || sync || !checked || work.sync?.state === 'denied') return
+  if (quitting || !work?.member || !auth || !reader || sync || !checked || (!verified && work.sync?.state === 'denied')) return
   const child = reader
   let lastOutcome: string | undefined
   sync = startWorkSync({
@@ -528,6 +528,12 @@ async function resumeWork(delay = 5_000): Promise<void> {
       verified = true
       work.member = member
       pushShell()
+      if (work.sync?.state === 'denied') {
+        // The denied worker stopped. Give a server that keeps refusing sync a pause between checks.
+        sync = undefined
+        resumeTimer = setTimeout(startSync, 5_000)
+        return
+      }
     }
     return startSync()
   }
