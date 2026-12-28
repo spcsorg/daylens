@@ -1,0 +1,45 @@
+name: Permission race check
+on:
+  push:
+    branches: [permission-race-check]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env:
+      VITE_DAYLENS_ENTERPRISE: '1'
+    defaults:
+      run:
+        shell: bash
+        working-directory: v2
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: v2/package-lock.json
+      - run: npm ci
+      - run: npm run build:sqlite
+      - run: npm run app:build
+      - if: runner.os == 'Linux'
+        run: |
+          node -e "require('electron')"
+          sudo chown root:root node_modules/electron/dist/chrome-sandbox
+          sudo chmod 4755 node_modules/electron/dist/chrome-sandbox
+      - run: if [ "$RUNNER_OS" = Linux ]; then xvfb-run -a -s '-screen 0 3200x2000x24' npm run e2e -- enterprise-; else npm run e2e -- enterprise-; fi
+      - name: The new test fails on the old page
+        if: runner.os == 'Linux'
+        run: |
+          sed -i 's/!opening.current/!visited/' app/renderer/src/screens/onboarding/Onboarding.tsx
+          npm run app:build
+          if xvfb-run -a -s '-screen 0 3200x2000x24' npm run e2e -- enterprise-welcome -g 'arrives as System Settings opens'; then exit 1; fi
+          echo OLD_PAGE_FAILS
