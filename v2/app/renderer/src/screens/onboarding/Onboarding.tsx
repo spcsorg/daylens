@@ -39,6 +39,8 @@ export function Onboarding({ shell, onDone }: { shell: ShellState | null; onDone
   const started = !!work?.member && !!shell?.saw_firm
   const [step, setStep] = useState<'welcome' | 'waiting' | 'permission' | 'ai'>(started ? 'waiting' : ENTERPRISE ? 'welcome' : 'permission')
   const [visited, setVisited] = useState(false)
+  // From the press itself, before the list has opened: the permission can arrive in between, and they go on with Continue.
+  const opening = useRef(false)
   const [saving, setSaving] = useState(false)
   const permission = shell?.helper.accessibility
   const allowed = permission === 'granted'
@@ -76,7 +78,7 @@ export function Onboarding({ shell, onDone }: { shell: ShellState | null; onDone
   }, [started])
   useEffect(() => {
     // A recorder slow to say the permission is there leaves nothing to do on this page.
-    if (step === 'permission' && (notApplicable || (ENTERPRISE && allowed && !visited))) return afterPermission()
+    if (step === 'permission' && (notApplicable || (ENTERPRISE && allowed && !opening.current))) return afterPermission()
     if (step !== 'waiting' || seesNoWindows(shell)) return
     if (allowed || notApplicable) return void finish()
     if (permission) return setStep('permission')
@@ -101,9 +103,13 @@ export function Onboarding({ shell, onDone }: { shell: ShellState | null; onDone
   if (step === 'ai') return <FirstAi shell={shell} choice={choice} onDone={onDone} />
   const openSettings = async () => {
     setStep('permission')
-    if (!(await share.keep())) return
-    const r = await act({ a: 'open_settings_privacy' })
-    if (!r.ok) return toast({ text: errorText(r.error), error: true })
+    opening.current = true
+    const r = (await share.keep()) && (await act({ a: 'open_settings_privacy' }))
+    if (!r || !r.ok) {
+      opening.current = false
+      if (r) toast({ text: errorText(r.error), error: true })
+      return
+    }
     allow.opened(r.result)
     setVisited(true)
   }

@@ -205,6 +205,56 @@ for (const [permission, title] of [
   }
 })
 
+test('a permission that arrives as System Settings opens waits for Continue', async () => {
+  const d = await launch({ world: 'pricing', onboarded: false })
+  try {
+    await sized(d)
+    const main = d.window.getByRole('main')
+    const start = await onWelcome(main)
+    const gate = await d.app.evaluateHandle(({ BrowserWindow, ipcMain }) => {
+      const wc = BrowserWindow.getAllWindows()[0]!.webContents
+      const send = wc.send.bind(wc)
+      const opens = Promise.withResolvers<void>()
+      let accessibility = 'denied'
+      const asked: string[] = []
+      wc.send = (channel, ...args) => {
+        if (channel !== 'shell') return send(channel, ...args)
+        send('shell', { onboarded: false, helper: { running: true, accessibility, titles: null } })
+      }
+      wc.send('shell')
+      ipcMain.removeHandler('action')
+      ipcMain.handle('action', async (_, { a }) => {
+        asked.push(a)
+        if (a === 'open_settings_privacy') await opens.promise
+        return { ok: true, result: null }
+      })
+      return {
+        asked: () => asked,
+        open: () => opens.resolve(),
+        allow() {
+          accessibility = 'granted'
+          wc.send('shell')
+        },
+      }
+    })
+    const asked = () => gate.evaluate((g) => g.asked())
+    await start.click()
+    await main.getByRole('button', { name: 'Open System Settings' }).click()
+    await expect.poll(asked).toContain('open_settings_privacy')
+    await gate.evaluate((g) => g.allow())
+    const next = main.getByRole('button', { name: 'Continue', exact: true })
+    await expect(next).toBeVisible()
+    await gate.evaluate((g) => g.open())
+    await expect(next).toBeEnabled()
+    expect(await asked()).not.toContain('onboarded')
+    await next.click()
+    await expect(d.window.getByRole('navigation').getByRole('button', { name: 'Today', exact: true })).toHaveAttribute('aria-current', 'page')
+    expect(takeErrors(d)).toEqual([])
+  } finally {
+    await close(d)
+  }
+})
+
 test('enterprise welcome: one page beside the lake, then Today, remembered on disk', async ({}, info) => {
   const d = await launch({ world: 'empty', onboarded: false })
   try {
