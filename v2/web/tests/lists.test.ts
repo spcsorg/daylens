@@ -108,6 +108,11 @@ it("keeps apostrophes in work emails when matching repeated addresses", () => {
   expect(who(peopleFrom([list], people))).toEqual([["Pip Row", "o'row@calderwood.example", "t", "staff"]]);
 });
 
+it("matches a quoted address in a work email column to the same directory entry", () => {
+  const list = box("Name,Work email\nPip Row, 'O'ROW@Calderwood.example' ", null);
+  expect(peopleFrom([list], { ...people, emails: ["o'row@calderwood.example"] })).toEqual({ rows: [], found: 1, here: 1 });
+});
+
 it("says what each person needs before they can be added", () => {
   const { rows, here } = peopleFrom([box("Ines Mukamana, ines@calderwood.example\nLeon Bizimana\nBruno Keza, bruno@mail.example\nSandrine Teta, st@calderwood.example\nPeter Ganza, st@calderwood.example\nDavid Mugabo, david@calderwood.example, Director", null)], people);
   expect(here).toBe(1);

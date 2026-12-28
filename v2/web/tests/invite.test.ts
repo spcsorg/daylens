@@ -3,8 +3,8 @@ import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from "vite
 import { AccessError } from "@/lib/data/access";
 import { ValidationError } from "@/lib/data/catalog";
 import { inviteMember, type InviteInput } from "@/lib/data/invite";
-import { setMemberActive } from "@/lib/data/settings";
-import { getSetup } from "@/lib/data/setup";
+import * as settings from "@/lib/data/settings";
+import { addPerson, getSetup } from "@/lib/data/setup";
 import { cells, peopleFrom, peopleProblems } from "@/lib/domain/lists";
 import { makeFirmAdmin, seededDatabase } from "./db";
 
@@ -116,12 +116,32 @@ it("rejects secondary, unverified, locked or ambiguous identities without creati
   expect((await env.pool.query("select id from members where email = $1", [person.email])).rows).toEqual([]);
 });
 
+it.each(["director", "admin"] as const)("leaves no Staff membership when saving a new %s fails and lets the owner retry", async (role) => {
+  const owner = as("owner");
+  const person = { name: "Linn Vale", email: `${role}@kestrelvale.example`, role, teamId: env.tables.teams[0]!.id };
+  const account = profile(`user_${role}`, person.email);
+  users.createUser.mockResolvedValue(account);
+  const save = vi.spyOn(settings, "setAccess").mockRejectedValueOnce(new Error("Role save failed"));
+  try {
+    await expect(addPerson(owner, person, env.db)).rejects.toThrow();
+    expect(save).toHaveBeenCalledOnce();
+  } finally {
+    save.mockRestore();
+  }
+  expect((await env.pool.query("select id from members where email = $1", [person.email])).rows).toEqual([]);
+
+  users.getUserList.mockResolvedValue({ data: [account], totalCount: 1 });
+  const id = await addPerson(owner, person, env.db);
+  expect((await getSetup(owner, env.db)).people.find((p) => p.id === id)).toMatchObject({ role, teamId: person.teamId });
+  expect(users.createUser).toHaveBeenCalledOnce();
+});
+
 it("points the owner to reactivation in setup and the directory when inviting a former member", async () => {
   const owner = as("owner");
   const person = { ...input, name: "Cal Reed", email: "reed@kestrelvale.example" };
   users.createUser.mockResolvedValue(profile("user_reed", person.email));
   const id = await inviteMember(owner, person, env.db);
-  await setMemberActive(owner, id, false, env.db);
+  await settings.setMemberActive(owner, id, false, env.db);
 
   const data = await getSetup(owner, env.db);
   const email = " REED@KestrelVale.example ";

@@ -240,7 +240,7 @@ export function peopleFrom(sheets: Sheet[], firm: FirmPeople, have: DraftPerson[
   const take = (person: { name: string; email: string; role: string; teamId: string | null; unknownTeam?: string }) => {
     if (!person.name && !person.email) return;
     found++;
-    const email = person.email.toLowerCase();
+    const email = person.email.replace(/^'(.+)'$/, "$1").trim().toLowerCase();
     if (email && firm.emails.includes(email)) {
       here++;
       return;
@@ -263,9 +263,8 @@ export function peopleFrom(sheets: Sheet[], firm: FirmPeople, have: DraftPerson[
     const withEmail = row.filter((x) => EMAIL.test(x));
     // Several addresses on one line are several people, as an email's "To" copies.
     for (const line of withEmail.length > 1 ? withEmail.map((x) => [x]) : [row]) {
-      const address = line.map((x) => x.match(EMAIL)?.[0]).find(Boolean) ?? "";
-      const email = address.replace(/^'(.+)'$/, "$1");
-      const words = line.map((x) => bare(tidy(x.replace(address, "").replace(/[<>()]/g, "")))).filter(Boolean);
+      const email = line.map((x) => x.match(EMAIL)?.[0]).find(Boolean) ?? "";
+      const words = line.map((x) => bare(tidy(x.replace(email, "").replace(/[<>()]/g, "")))).filter(Boolean);
       const teamAt = words.findIndex((x) => teamNamed(firm.teams, x));
       const role = words.find((x, i) => i !== teamAt && ROLES.some((r) => same(r.label, x))) ?? "";
       const [name = "", ...rest] = words.filter((x, i) => x !== role && i !== teamAt);
