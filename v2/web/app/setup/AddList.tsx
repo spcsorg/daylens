@@ -13,7 +13,7 @@ export const typedLists = (boxes: { id: string }[], texts: Record<string, string
   boxes.map((b) => ({ teamId: b.id || null, rows: cells(texts[b.id] ?? "") })).filter((x) => x.rows.length);
 
 /** The ways to add a list: paste it in a box, or upload or drop a file. `onFile` answers what's wrong with it, if anything. */
-export function AddList({ boxes, texts, teams, onType, onFile }: { boxes: Box[]; texts: Record<string, string>; teams: { id: string; name: string }[]; onType: (id: string, text: string) => void; onFile: (sheets: Sheet[]) => string }) {
+export function AddList({ boxes, texts, teams, onType, onFile, onClaude }: { onClaude?: () => void; boxes: Box[]; texts: Record<string, string>; teams: { id: string; name: string }[]; onType: (id: string, text: string) => void; onFile: (sheets: Sheet[]) => string }) {
   const picker = useRef<HTMLInputElement>(null);
   const [reading, setReading] = useState("");
   const [refused, setRefused] = useState("");
@@ -61,10 +61,18 @@ export function AddList({ boxes, texts, teams, onType, onFile }: { boxes: Box[];
           <textarea className="field" rows={boxes.length === 1 ? 9 : 4} placeholder={b.example} value={texts[b.id] ?? ""} onChange={(e) => onType(b.id, e.target.value)} />
         </label>
       ))}
-      <button type="button" className="setup-upload" onClick={() => picker.current!.click()}>
-        <Icon name="upload" />
-        <span><b>Upload a document</b>Excel or CSV</span>
-      </button>
+      <div className="setup-sources">
+        <button type="button" className="setup-upload" onClick={() => picker.current!.click()}>
+          <Icon name="upload" />
+          <span><b>Upload a document</b>Excel or CSV</span>
+        </button>
+        {onClaude && (
+          <button type="button" className="setup-upload" onClick={onClaude}>
+            <Icon name="ask" />
+            <span><b>Open in Claude</b>Build a list from reports and email</span>
+          </button>
+        )}
+      </div>
       <input
         ref={picker}
         type="file"

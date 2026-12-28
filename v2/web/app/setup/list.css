@@ -12,7 +12,8 @@
 .setup-box:only-of-type textarea { min-height: 240px; }
 /* With many teams, shorter boxes, and the other way in stays in view. */
 .setup-ways:has(.setup-box:nth-of-type(4)) textarea { min-height: 68px; }
-.setup-upload { position: sticky; bottom: 0; background: var(--ent-surface); display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 8px 16px; border: 1px solid var(--ent-line); border-radius: 10px; color: var(--ent-ink); text-align: left; }
+.setup-sources { position: sticky; bottom: 0; display: flex; flex-wrap: wrap; gap: 12px; }
+.setup-upload { flex: 1 1 240px; background: var(--ent-surface); display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 8px 16px; border: 1px solid var(--ent-line); border-radius: 10px; color: var(--ent-ink); text-align: left; }
 .setup-upload:hover { background: var(--ent-hover); }
 .setup-upload span { font: var(--ent-caption); color: var(--ent-muted); }
 .setup-upload b { display: block; font: var(--ent-body-strong); color: var(--ent-ink); }
