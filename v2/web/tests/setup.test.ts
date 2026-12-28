@@ -146,6 +146,8 @@ it("adds a checked list all at once or not at all, and only what's missing the s
   await setClientArchived(as(owner), now.id, true, env.db);
   expect((await read()).archived).toContainEqual({ name: "Heron Holdings", code: "HER", private: true, billable: true });
   await addClients(as(owner), [{ ...row, private: false }], env.db);
+  expect(await heron()).toMatchObject({ id: now.id, private: true, teamIds: [tax] });
+  await updateClient(as(owner), now.id, { private: false }, env.db);
   expect(await heron()).toMatchObject({ id: now.id, private: false, teamIds: [tax] });
 
   // Back on a list by name alone, a private client is still private, and nobody new is put on it.
