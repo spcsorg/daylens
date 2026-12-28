@@ -23,6 +23,23 @@ public class Win32TimeTests
     public void TickDeltaSurvivesThe49DayWrap(uint now, uint then, uint expected) =>
         Assert.Equal(expected, Win32Time.TickDelta(now, then));
 
+    [Fact]
+    public void FailedInputSnapshotAfterWakeWaitsForRealInput()
+    {
+        var idle = new IdleScheduler(120);
+        idle.MarkResume(100_000_000);
+        var failed = Win32Time.CheckIdle(idle, false, 0, 101_000_000, snapshot: true);
+        Assert.Null(failed.Emit);
+        Assert.Equal(2, failed.NextCheckS);
+        Assert.Equal(100_000_000L, idle.ResumeBoundaryUs);
+
+        var retry = Win32Time.CheckIdle(idle, true, 30_000, 103_000_000, snapshot: false);
+        Assert.False(retry.Returned);
+        var input = Win32Time.CheckIdle(idle, true, 0, 105_000_000, snapshot: false);
+        Assert.True(input.Returned);
+        Assert.False(input.Emit);
+    }
+
     const long Wall = 1_792_130_412_345, Mono = 881_234_567_890;
 
     [Fact]
@@ -202,6 +219,31 @@ public class SessionsTests
     [InlineData(-1, "unknown")]    // WTS_SESSIONSTATE_UNKNOWN (0xFFFFFFFF)
     [InlineData(2, "unknown")]
     public void SessionFlags(int flags, string expected) => Assert.Equal(expected, Sessions.FromSessionFlags(flags));
+
+    [Theory]
+    [InlineData(Sessions.WTS_REMOTE_DISCONNECT, "remote_disconnect")]
+    [InlineData(Sessions.WTS_CONSOLE_DISCONNECT, "console_disconnect")]
+    public void UnlockedFlagsDoNotEndADisconnect(int notice, string expected)
+    {
+        var watch = new StateWatch();
+        watch.NoteLock(Sessions.Classify(notice)!);
+        Assert.Equal(expected, Sessions.Snapshot(true, 4, 1, watch.Lock));
+        Assert.Equal("unlocked", watch.ReadLock(Sessions.Snapshot(true, 0, 1, watch.Lock)));
+    }
+
+    [Fact]
+    public void StartingInADisconnectedSessionDoesNotReportAnUnlock() =>
+        Assert.Equal("unknown", Sessions.Snapshot(true, 4, 1, null));
+
+    [Fact]
+    public void UnlockedSnapshotsWaitForLockNotificationsToRecover()
+    {
+        var registrations = new RegistrationRetry();
+        registrations.Run(0, source => source != RegistrationRetry.Source.Session);
+        Assert.Equal("unknown", Sessions.Snapshot(registrations.Report().Session, 0, 1, null));
+        Assert.True(registrations.Run(5_000, _ => true).SnapshotSession);
+        Assert.Equal("unlocked", Sessions.Snapshot(registrations.Report().Session, 0, 1, "unknown"));
+    }
 }
 
 public class BrowsersTests

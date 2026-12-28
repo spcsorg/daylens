@@ -11,6 +11,14 @@ public static class Win32Time
     /// Tick counts (GetTickCount, GetLastInputInfo, WinEvent dwmsEventTime) wrap every 49.7 days.
     public static uint TickDelta(uint now, uint then) => unchecked(now - then);
 
+    public static IdleScheduler.Decision CheckIdle(IdleScheduler idle, bool read, uint sinceMs, long monoUs, bool snapshot)
+    {
+        // A failed read is not input at the moment the machine woke.
+        if (!read) return new(null, 2);
+        var d = idle.Evaluate(sinceMs / 1000.0, monoUs);
+        return snapshot || d.Returned ? d with { Emit = idle.Idle } : d;
+    }
+
     /// Places an event that happened at <paramref name="eventTick"/> on our clocks, measured now.
     public static (long WallMs, long MonoUs) BackDate(long nowWallMs, long nowMonoUs, uint nowTick, uint eventTick)
     {
@@ -77,6 +85,16 @@ public static class Sessions
 
     /// WTSINFOEX_LEVEL1.SessionFlags on Windows 8 and later.
     public static string FromSessionFlags(int flags) => flags switch { 0 => "locked", 1 => "unlocked", _ => "unknown" };
+
+    public static string Snapshot(bool registered, int connectionState, int flags, string? previous)
+    {
+        const int WTSActive = 0, WTSDisconnected = 4;
+        if (!registered) return "unknown";
+        if (connectionState == WTSActive) return FromSessionFlags(flags);
+        // SessionFlags can still say unlocked after disconnect. Only the notice identifies which connection ended.
+        if (connectionState == WTSDisconnected && previous is "console_disconnect" or "remote_disconnect") return previous;
+        return "unknown";
+    }
 }
 
 public readonly record struct ChildWindow(nint Hwnd, int Pid, string ClassName);

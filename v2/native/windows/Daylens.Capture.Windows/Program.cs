@@ -142,11 +142,7 @@ internal static unsafe class Program
             Diag.Write("display_status_read_failed");
             if (_watch.ReadDisplay(null) is string unknown) Emit("power", "power", Obs.Power(unknown, snapshot: true));
         }
-        var lockState = _watch.ReadLock(SessionState());
-        if (lockState is null) return;
-        _locked = lockState == "locked";
-        SuspendIdle(_locked);
-        Emit("session", "wts", Obs.Session(lockState, true));
+        SessionSnapshot(changesOnly: true);
     }
 
     static void RetryRegistrations()
@@ -155,11 +151,7 @@ internal static unsafe class Program
         if (r.NextDelayMs is long ms) Native.SetTimer(_hwnd, TimerRegister, (uint)ms, 0);
         else Native.KillTimer(_hwnd, TimerRegister);
         foreach (var s in r.Recovered) Diag.Write(DiagCode(s) + "_recovered");
-        if (r.SnapshotSession)
-        {
-            SessionSnapshot();
-            SuspendIdle(_locked);
-        }
+        if (r.SnapshotSession) SessionSnapshot();
         if (r.Recovered.Contains(RegistrationRetry.Source.Focus)) Focus(FocusTrigger.Reconcile, Native.GetForegroundWindow(), Clock.Now());
     }
 
@@ -246,21 +238,15 @@ internal static unsafe class Program
 
     // --- idle -----------------------------------------------------------------
 
-    static double SecondsSinceInput()
-    {
-        var info = new Native.LASTINPUTINFO { cbSize = (uint)sizeof(Native.LASTINPUTINFO) };
-        if (!Native.GetLastInputInfo(ref info)) return 0;
-        return Win32Time.TickDelta(Native.GetTickCount(), info.dwTime) / 1000.0;
-    }
-
     static void CheckIdle(bool snapshot = false)
     {
-        var since = SecondsSinceInput();
+        var info = new Native.LASTINPUTINFO { cbSize = (uint)sizeof(Native.LASTINPUTINFO) };
+        var read = Native.GetLastInputInfo(ref info);
+        var sinceMs = Win32Time.TickDelta(Native.GetTickCount(), info.dwTime);
         var time = Clock.Now();
-        var d = _idle.Evaluate(since, time.MonoUs);
-        var report = d.Emit ?? (snapshot || d.Returned ? _idle.Idle : null);
-        if (report is bool idle)
-            Emit("input", "idle_timer", Obs.Input(idle, time.WallMs - (long)(since * 1000), _idleThresholdS, snapshot && !d.Returned), time);
+        var d = Win32Time.CheckIdle(_idle, read, sinceMs, time.MonoUs, snapshot);
+        if (d.Emit is bool idle)
+            Emit("input", "idle_timer", Obs.Input(idle, time.WallMs - sinceMs, _idleThresholdS, snapshot && !d.Returned), time);
         if (!_idleSuspended)
             Native.SetCoalescableTimer(_hwnd, TimerIdle, (uint)(d.NextCheckS * 1000), 0, d.NextCheckS > 5 ? 1000u : 500u);
     }
@@ -284,7 +270,12 @@ internal static unsafe class Program
         if (!Native.WTSQuerySessionInformation(0, -1, Native.WTSSessionInfoEx, out var buf, out var bytes) || buf == 0) return "unknown";
         // WTSINFOEXW: Level (4 bytes), then the union aligned to 8 (it holds LARGE_INTEGERs):
         // SessionId at 8, SessionState at 12, SessionFlags at 16.
-        try { return bytes >= 20 ? Sessions.FromSessionFlags(Marshal.ReadInt32(buf, 16)) : "unknown"; }
+        try
+        {
+            if (bytes < 20) return "unknown";
+            return Sessions.Snapshot(_registrations.IsRegistered(RegistrationRetry.Source.Session),
+                Marshal.ReadInt32(buf, 12), Marshal.ReadInt32(buf, 16), _watch.Lock);
+        }
         finally { Native.WTSFreeMemory(buf); }
     }
 
@@ -313,12 +304,12 @@ internal static unsafe class Program
     }
 
     // An unlock a snapshot finds resumes idle checks: the notice that would have was missed, and reconcile sees no change.
-    static void SessionSnapshot()
+    static void SessionSnapshot(bool changesOnly = false)
     {
         var state = SessionState();
-        _watch.NoteLock(state);
+        if (_watch.ReadLock(state) is null && changesOnly) return;
         _locked = state == "locked";
-        SuspendIdle(_locked);
+        SuspendIdle(_locked || state is "console_disconnect" or "remote_disconnect");
         Emit("session", "wts", Obs.Session(state, true));
     }
 
@@ -468,7 +459,7 @@ internal static unsafe class Program
         Emit("session", "wts", Obs.Session(state, false));
         if (state is "locked" or "console_disconnect" or "remote_disconnect")
         {
-            if (state == "locked") _watch.NoteLock("locked");
+            _watch.NoteLock(state);
             _locked = state == "locked" || _locked;
             SuspendIdle(true);
         }
