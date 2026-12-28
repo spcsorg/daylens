@@ -1,6 +1,5 @@
 import Link from "next/link";
 import type { Started } from "@/lib/data/started";
-import { initials } from "@/lib/format";
 import { Avatar } from "../../ui/Avatar";
 import { CopyButton } from "../../ui/CopyButton";
 import { Icon } from "../../ui/Icon";
@@ -29,7 +28,7 @@ export function NotStarted({ left, link }: { left: Group[]; link: string }) {
     <ul className="first-days">
       {left.map((g) => (
         <li key={g.key}>
-          <span className="avatar" aria-hidden="true">{initials(g.lead)}</span>
+          <Avatar id={g.leadId} name={g.lead} aria-hidden="true" />
           <div className="grow">
             <b>{g.you ? "You" : g.lead}{g.team && `, ${g.team}`} · {g.people.length} left</b>
             <small>{g.people.join(", ")}</small>
