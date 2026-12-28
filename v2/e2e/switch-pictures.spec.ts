@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 import { close, launch, openSearch, sized, type Daylens } from './daylens.ts'
 import { installOther } from './otherDaylens.ts'
-import { attach, fakeServices, member, returning, signIn } from './work.ts'
+import { attach, fakeServices, member, returning } from './work.ts'
 
 const WORK = process.env.VITE_DAYLENS_ENTERPRISE === '1'
 const size = { width: 1280, height: 680 }
@@ -38,7 +38,9 @@ test('from Enterprise', async () => {
     await sized(d, { width: 880, height: 560 })
     await both(d, '3-sign-in-smallest')
     await sized(d, size)
-    await signIn(d)
+    await d.window.getByRole('textbox', { name: 'Work email' }).fill(lio.email)
+    await d.window.getByRole('button', { name: 'Continue', exact: true }).click()
+    await d.window.locator('input[autocomplete="one-time-code"]').fill('424242')
     await d.window.getByRole('navigation').getByRole('button', { name: /, account$/ }).click()
     await expect(d.window.getByRole('menuitem', { name: 'Open personal Daylens' })).toBeVisible()
     await both(d, '4-menu')
