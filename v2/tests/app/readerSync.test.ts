@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict'
 import path from 'node:path'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import Database from 'better-sqlite3'
 import { test, type TestContext } from 'node:test'
 import { setImmediate } from 'node:timers/promises'
 import { SyncQueue } from '../../app/main/syncQueue.ts'
@@ -369,4 +372,27 @@ test('time the firm holds for a lost client says so, can be kept private, and is
   keep(0, 20)
   await run({ ...PINE, clients: [] })
   assert.equal(sync.share(nine, nine + 20 * MIN)!.state, 'private')
+})
+
+test('time an earlier version sent that never matched a client isn’t said to be with the firm', async t => {
+  resetSeq()
+  const r = rig()
+  const dir = mkdtempSync(path.join(tmpdir(), 'daylens-sync-'))
+  const file = path.join(dir, 'sync.db')
+  const nine = T0 + 9 * HOUR
+  const day = new Date(T0).toLocaleDateString('en-CA')
+  r.storage.db.prepare("INSERT INTO intervals (obs_id,start_wall_ms,end_wall_ms,tz_offset_min,app_id,app_name,title,title_state) VALUES (1,?,?,-300,'app.notes','Notes','Plans','ok')").run(nine, nine + 20 * MIN)
+  r.clock.t = nine + HOUR
+  const old = new Database(file)
+  old.exec('CREATE TABLE blocks (id TEXT PRIMARY KEY, day TEXT NOT NULL, startMs INTEGER NOT NULL, endMs INTEGER NOT NULL, kind TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 1, digest BLOB, pending TEXT)')
+  old.prepare("INSERT INTO blocks VALUES (?, ?, ?, ?, 'work', 1, x'00', NULL)").run(String(nine), day, nine, nine + 20 * MIN)
+  old.close()
+  const queue = new SyncQueue(file)
+  t.after(() => { queue.close(); r.close(); rmSync(dir, { recursive: true, force: true }) })
+  const sync = new ReaderSync(new Reader(r.storage.db, () => r.clock.t), queue)
+  const { blocks } = await sync.batch({ type: 'sync', config: PINE }, () => {})
+  assert.deepEqual(blocks.map(b => [b.deleted, b.clientId]), [[false, null]])
+  await sync.batch({ type: 'sync-ack', blocks }, () => {})
+  assert.equal(sync.share(nine, nine + 20 * MIN)!.state, 'here')
+  assert.equal(sync.days(day)![0]!.here_ms, 20 * MIN)
 })

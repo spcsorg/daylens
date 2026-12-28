@@ -203,7 +203,7 @@ export class SyncQueue {
   /** What of a stretch has been handed over and not taken back, which the firm may have. */
   held(span: Interval): Interval[] {
     return inside(span, this.db.prepare<[number, number], Interval>(
-      'SELECT startMs, sentEndMs AS endMs FROM blocks WHERE digest IS NOT NULL AND startMs < ? AND sentEndMs > ?',
+      'SELECT startMs, sentEndMs AS endMs FROM blocks WHERE digest IS NOT NULL AND clientId IS NOT NULL AND startMs < ? AND sentEndMs > ?',
     ).all(span.endMs, span.startMs))
   }
 
