@@ -412,7 +412,7 @@ it("private clients", async () => {
         const seen = Object.keys(got).filter((k) => got[k]);
         say({ kind: "private", scenario, who, may, judged, seen });
         if (judged && !may && seen.length) wrong.push(scenario + ": " + who + " gets it from " + seen.join(", "));
-        if (judged && may && !(got.sync && got.week)) wrong.push(scenario + ": " + who + " should have it and doesn't");
+        if (judged && may && !(who === "director" ? got.catalog : got.sync && got.week)) wrong.push(scenario + ": " + who + " should have it and doesn't");
       }
     }
     async function scenario(title: string, make: (name: string) => Promise<unknown>, hide: ((id: string, name: string) => Promise<unknown>) | null, allowedTo: Who[] = [], judged = true) {
