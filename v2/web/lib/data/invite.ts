@@ -3,6 +3,7 @@ import { createClerkClient } from "@clerk/backend";
 import { parsePublishableKey } from "@clerk/shared/keys";
 import { sql } from "drizzle-orm";
 import { appDb, type Db } from "../db/client";
+import { DEACTIVATED_EMAIL } from "../domain/lists";
 import { validZone } from "../domain/time";
 import { devSignInEnabled } from "../web-config";
 import { auditLog, members, orgs, teamMembers } from "../db/schema";
@@ -52,8 +53,9 @@ export function inviteMember(session: Session, input: InviteInput, db: Db = appD
     const domain = email.split("@")[1];
     if (email.length > 254 || !/^[^\s@]+@[^\s@]+$/.test(email) || !access.org.domains.some((d) => d.trim().toLowerCase() === domain)) {
       errors.email = "Use a work email on one of your firm’s approved domains.";
-    } else if (t.members.some((m) => m.email.trim().toLowerCase() === email)) {
-      errors.email = "This work email is already in your directory.";
+    } else {
+      const existing = t.members.find((m) => m.email.trim().toLowerCase() === email);
+      if (existing) errors.email = existing.status === "deactivated" ? DEACTIVATED_EMAIL : "This work email is already in your directory.";
     }
     if (Object.keys(errors).length) throw new ValidationError(errors);
 
