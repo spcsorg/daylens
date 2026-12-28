@@ -1,14 +1,20 @@
 import { expect, test } from '@playwright/test'
-import { close, launch, takeErrors } from './daylens.ts'
+import { close, launch, sized, takeErrors } from './daylens.ts'
 
-test('the AI list draws one box, with none around each row', async () => {
+test('the staff pages’ styles stay off personal setup, so the AI list draws one box', async () => {
   const d = await launch({ world: 'empty', onboarded: false })
   try {
+    await sized(d, { width: 1120, height: 680 })
     const main = d.window.getByRole('main')
+    await expect(d.window.locator('.daylight-brand')).toHaveCSS('top', '56px')
     await main.getByRole('button', { name: 'Continue', exact: true }).click()
     const rows = main.locator('.ob-rows > .chat-choice')
     await expect(rows).toHaveCount(2)
-    for (const row of await rows.all()) await expect(row).toHaveCSS('box-shadow', 'none')
+    for (const row of await rows.all()) {
+      await expect(row).toHaveCSS('box-shadow', 'none')
+      await expect(row).toHaveCSS('min-height', '74px')
+      await expect(row).toHaveCSS('padding', '14px 18px')
+    }
     await expect(main.locator('.ob-rows')).not.toHaveCSS('box-shadow', 'none')
     expect(takeErrors(d)).toEqual([])
   } finally {
