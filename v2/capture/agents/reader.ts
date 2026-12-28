@@ -151,7 +151,7 @@ export class AgentReader {
   private readonly backfill: ReaderOptions['backfill'] | null
   private readonly dirty = new Map<string, RootState>()
   private timer: ReturnType<typeof setTimeout> | null = null
-  private reconcileTimer: ReturnType<typeof setInterval> | null = null
+  private reconcileTimer: ReturnType<typeof setTimeout> | null = null
   private followUpTimer: ReturnType<typeof setTimeout> | null = null
   private readonly followUpMs: number
   private draining: Promise<void> | null = null
@@ -254,8 +254,12 @@ export class AgentReader {
     for (const r of this.roots) await this.reconcile(r)
     await this.drain()
     if (this.stopped) return
-    this.reconcileTimer = setInterval(() => void this.tick(), this.reconcileMs)
-    this.reconcileTimer.unref()
+    const schedule = () => {
+      if (this.stopped) return
+      this.reconcileTimer = setTimeout(() => void this.tick().finally(schedule), this.reconcileMs)
+      this.reconcileTimer.unref()
+    }
+    schedule()
     this.followUpTimer = setTimeout(() => void this.followUp(), this.followUpMs)
     this.followUpTimer.unref()
   }
@@ -268,7 +272,7 @@ export class AgentReader {
   async stop(): Promise<void> {
     this.stopped = true
     if (this.timer) clearTimeout(this.timer)
-    if (this.reconcileTimer) clearInterval(this.reconcileTimer)
+    if (this.reconcileTimer) clearTimeout(this.reconcileTimer)
     if (this.followUpTimer) clearTimeout(this.followUpTimer)
     for (const r of this.roots) r.watcher?.close()
     try {
@@ -326,16 +330,17 @@ export class AgentReader {
       const prev = this.store.healthFor(root.agent, root.dir)
       if (!prev || prev.state === 'not_found' || prev.state === 'unreadable') this.store.setHealth(root.agent, root.dir, 'ok', null, null)
     }
-    const known = new Map(this.store.sourcesUnder(root.dir).map((s) => [s.path, s]))
+    const known = appeared ? null : this.store.sourcesUnder(root.dir)
     for (const name of names) {
+      if (this.stopped) return
       const file = path.join(root.dir, name)
       if (!classifyFile(root, file)) continue
-      const row = known.get(file)
-      if (appeared || !row) this.dirty.set(file, r)
+      const size = known?.get(file)
+      if (size === undefined) this.dirty.set(file, r)
       else {
         try {
           const st = await stat(file)
-          if (st.size !== row.size) this.dirty.set(file, r)
+          if (st.size !== size) this.dirty.set(file, r)
         } catch {}
       }
     }

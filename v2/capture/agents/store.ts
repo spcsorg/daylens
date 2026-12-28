@@ -710,8 +710,8 @@ export class AgentStore implements GatePolicy {
     return this.stmt('SELECT path, agent, root, session_id, dev, ino, offset, size, state, turnless FROM agent_sources WHERE dev = ? AND ino = ?').all(dev, ino) as SourceRow[]
   }
 
-  sourcesUnder(root: string): SourceRow[] {
-    return this.stmt('SELECT path, agent, root, session_id, dev, ino, offset, size, state, turnless FROM agent_sources WHERE root = ?').all(root) as SourceRow[]
+  sourcesUnder(root: string): Map<string, number> {
+    return new Map(this.stmt('SELECT path, size FROM agent_sources WHERE root = ?').raw().iterate(root) as Iterable<[string, number]>)
   }
 
   movedSource(from: string, to: string, root: string): void {

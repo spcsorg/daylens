@@ -137,10 +137,17 @@ export function useFirmPages(memberId: string | undefined): Places & { ai: Cli |
     if (!memberId || !answer) return
     if (firm) localStorage.setItem(saved, JSON.stringify({ pages: firm.pages, chat: firm.chat, ai: firm.ai } satisfies Places))
     else if (answer.error === 'missing') localStorage.removeItem(saved)
-    // Offline as the app opened: ask again until the firm has answered.
+    // Offline at startup: a retry due while hidden waits for the window to return.
     else {
-      const t = setTimeout(refetch, 30_000)
-      return () => clearTimeout(t)
+      const retry = () => {
+        if (document.hidden) document.addEventListener('visibilitychange', retry, { once: true })
+        else refetch()
+      }
+      const t = setTimeout(retry, 30_000)
+      return () => {
+        clearTimeout(t)
+        document.removeEventListener('visibilitychange', retry)
+      }
     }
   }, [answer, firm, memberId, refetch, saved])
   useEffect(() => {
