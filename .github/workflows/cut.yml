@@ -1,0 +1,46 @@
+name: Cut connection
+# A temporary check on its own branch, never merged: what a dropped line leaves behind when the database updates run through an SSH tunnel.
+on:
+  push:
+    branches: [go-live-job]
+permissions:
+  contents: read
+env:
+  OLD: bd743b16e0bd256fb193268ce825e74377e06dba
+defaults:
+  run:
+    shell: bash
+jobs:
+  cut:
+    name: Cut the tunnel during the updates
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:18
+        env: { POSTGRES_USER: daylens, POSTGRES_PASSWORD: daylens, POSTGRES_DB: daylens }
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U daylens" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      PGPASSWORD: daylens
+      DATABASE_URL: postgres://daylens:daylens@localhost:5432/daylens
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { path: new, persist-credentials: false }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { ref: "${{ env.OLD }}", path: old, persist-credentials: false }
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with: { node-version: 24 }
+      - name: Fill a database at the older version
+        run: |
+          (cd old/v2/web && npm ci --no-audit --no-fund && npm run db:migrate && npm run db:seed)
+          (cd new/v2/web && npm ci --no-audit --no-fund)
+          echo "ODOO_KEY_SECRET=$(openssl rand -base64 32)" >> "$GITHUB_ENV"
+      - name: An SSH server standing in for Railway's
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq openssh-server iproute2 iptables > /dev/null
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh && ssh-keygen -q -t ed25519 -N "" -f ~/.ssh/k && cat ~/.ssh/k.pub >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys
+          chmod go-w ~ && sudo mkdir -p /run/sshd && sudo /usr/sbin/sshd -p 2222
+          ssh -i ~/.ssh/k -p 2222 -o StrictHostKeyChecking=accept-new localhost true && echo "ssh works"
+      - name: Cut it
+        run: bash new/.github/cut/cut.sh
