@@ -74,7 +74,8 @@ await step('The real Daylens records, then closes', async () => {
   before = real(); say(`${before.size} things of its own noted; permissions: ${before.get('permissions').trim().replaceAll('\n', ' ')}`)
 })
 const lib = support()
-const trace = path.resolve('trace.txt'), tracer = spawn('sudo', ['fs_usage', '-w', '-f', 'pathname'], { stdio: ['ignore', openSync(trace, 'w'), 'ignore'] })
+const trace = path.resolve('trace.txt'), tracer = spawn('sudo', ['fs_usage', '-w', '-f', 'filesys'], { stdio: ['ignore', 'pipe', 'ignore'] })
+tracer.stdout.pipe(spawn('grep', ['Daylens TES'], { stdio: ['pipe', openSync(trace, 'w'), 'ignore'] }).stdin)
 await wait(3000)
 
 await step('Double-click', async () => {
@@ -89,8 +90,24 @@ await step('First run', async () => {
   const boat = page.locator('.daylight-boat'), at = async () => { const b = await boat.boundingBox(); return [b.x, b.y].map((n) => n.toFixed(2)).join() + ' ' + await boat.evaluate((e) => getComputedStyle(e).transform) }
   const clip = async (y, h) => createHash('sha256').update(await page.screenshot({ clip: { x: 0, y, width: 400, height: h } })).digest('hex')
   const size = await page.evaluate(() => [innerWidth, innerHeight]); say('window ' + size.join(' by '))
-  const [b1, w1, g1] = [await at(), await clip(size[1] * 0.45, 120), await clip(size[1] - 160, 160)]; await shot(page, 'first-1'); await wait(1500); await shot(page, 'first-2')
-  const [b2, w2, g2] = [await at(), await clip(size[1] * 0.45, 120), await clip(size[1] - 160, 160)]
+  await shot(page, 'first-1')
+  const sun = page.locator('.daylight-sun')
+  await sun.hover()
+  await wait(600)
+  const g1 = await clip(size[1] - 160, 160)
+  await page.mouse.move(12, size[1] - 40, { steps: 8 })
+  await wait(600)
+  const g2 = await clip(size[1] - 160, 160)
+  await sun.hover()
+  await wait(600)
+  const [b1, w1] = [await at(), await clip(size[1] * 0.45, 120)]
+  const box = await sun.boundingBox()
+  await page.mouse.down()
+  await page.mouse.move(box.x + box.width / 2 + (Number(await sun.getAttribute('aria-valuenow')) > 50 ? -135 : 135), box.y + box.height / 2, { steps: 10 })
+  await page.mouse.up()
+  await wait(600)
+  await shot(page, 'first-2')
+  const [b2, w2] = [await at(), await clip(size[1] * 0.45, 120)]
   check('the boat moves', b1 !== b2, b1 + ' then ' + b2); check('the water moves', w1 !== w2); check('the flowers move', g1 !== g2)
   await button(page, 'Open System Settings').click(); await wait(2000); await shot(page, 'permission-asked')
   check('System Settings stays closed', !run('pgrep', '-x', 'System Settings').trim())
@@ -128,7 +145,18 @@ await step('Nothing of the real one’s changed', async () => {
   await wait(2000); spawnSync('sudo', ['pkill', '-INT', 'fs_usage']); await wait(2000)
   const changed = differ(before, real()); check('its app, record, settings, permissions, login item, keys, browser and Claude connections are byte for byte the same', changed.length === 0, `${before.size} compared. ` + changed.slice(0, 12).join(' | '))
   const lines = readFileSync(trace, 'utf8').split('\n').filter((l) => /Daylens TEST(\s+He\w*)?\.\d+\s*$/.test(l) || /Daylens TES\S*\s*$/.test(l)); say(`${lines.length} file events by Daylens TEST traced`)
-  const outside = lines.filter((l) => /Daylens V2|\/Applications\/Daylens\.app|Keychains|NativeMessagingHosts|\.claude|claude_desktop|daylens-v2|History/.test(l) && !l.includes('Application Support/Daylens TEST'))
+  const outside = lines.filter((l, i) => {
+    if (!/Daylens V2|\/Applications\/Daylens\.app|Keychains|NativeMessagingHosts|\.claude|claude_desktop|daylens-v2|History/.test(l) || l.includes(ROOT + '/')) return false
+    const relative = l.match(/\bopenat\b.*\[(\d+)\]\/daylens-v2\.sqlite\s/)
+    if (!relative) return true
+    const fd = new RegExp(`(?:F=|\\[\\s*)${relative[1]}(?:\\]|\\s)`)
+    const tid = l.trim().split('.').at(-1)
+    const parent = lines.slice(0, i).reverse().find((s) => s.trim().endsWith('.' + tid) && /\b(open|openat|close|dup|dup2)\b/.test(s) && fd.test(s))
+    say(`relative sqlite open: ${l.trim()} parent: ${parent?.trim()}`)
+    if (parent?.includes(ROOT + '/data ') && /\bopen\b/.test(parent)) return false
+    say(lines.slice(i - 20, i + 4).join('\n'))
+    return true
+  })
   check('it opened none of them either', lines.length > 100 && outside.length === 0, outside.slice(0, 8).join('\n'))
   say('new in the home folders: ' + support().filter((n) => !lib.includes(n)).join(', '))
 })

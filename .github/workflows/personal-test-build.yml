@@ -48,6 +48,7 @@ jobs:
     needs: build
     strategy:
       fail-fast: false
+      max-parallel: 1
       matrix: { os: [xcode-27, macos-26] }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
