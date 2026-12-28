@@ -14,18 +14,18 @@
 .folder-cards > span {
   position: absolute; top: 0; left: calc(31 * var(--u)); width: calc(305 * var(--u)); height: calc(202 * var(--u)); padding: calc(16 * var(--u)) calc(20 * var(--u)); border-radius: calc(16 * var(--u));
   background: color-mix(in srgb, var(--tone-mark) 12%, #ffffff); box-shadow: 0 1px 4px rgb(18 43 71 / 0.12), inset 0 0 0 1px color-mix(in srgb, var(--tone-mark) 18%, transparent);
-  font: 12px/1.42 var(--paper-type); color: #122b47; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font: var(--ent-caption); color: #122b47; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   transition: transform 440ms cubic-bezier(0.3, 1.25, 0.5, 1); animation: folder-drop 460ms cubic-bezier(0.32, 0.72, 0, 1) backwards;
 }
 @keyframes folder-drop { from { translate: 0 -72px; opacity: 0; } }
 .folder-face {
   position: absolute; inset: calc(88 * var(--u)) 0 0; z-index: 3; display: flex; flex-direction: column; align-items: flex-start; padding: calc(44 * var(--u)) calc(26 * var(--u)) calc(18 * var(--u));
-  clip-path: url(#folder-face); background: color-mix(in srgb, var(--tone-mark) 28%, #ffffff); color: #122b47; font: 13px/1.42 var(--paper-type); text-align: left;
+  clip-path: url(#folder-face); background: color-mix(in srgb, var(--tone-mark) 28%, #ffffff); color: #122b47; font: var(--ent-body); text-align: left;
   transform-origin: 50% 100%; transition: transform 240ms ease-out;
 }
 .folder:is(:hover, [data-open="true"]) .folder-face { transform: perspective(600px) rotateX(-8deg); }
 .folder-face:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--ent-action); }
-.folder-face b { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 570 15px/1.42 var(--paper-type); }
+.folder-face b { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: var(--ent-headline); }
 .folder-people { display: flex; gap: 4px; margin-top: auto; }
 .folder-people .avatar { width: 20px; height: 20px; background: rgb(255 255 255 / 0.72); color: #1565d8; font-size: 9px; }
 @media (prefers-reduced-motion: reduce) {
