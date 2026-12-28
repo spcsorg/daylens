@@ -6,10 +6,10 @@ import { useQuery } from '../../lib/api.ts'
 import { dateKey, monthOf, monthTitle, parseKey, weekStart } from '../../lib/format.ts'
 import { useToast } from '../../ui/overlays.tsx'
 import { CalendarContext } from './SessionGesture.tsx'
-import { dayOf, identity, replaceTime } from './calendarTime.ts'
+import { dayOf, downtimeNotice, identity, replaceTime } from './calendarTime.ts'
 import { corrections, forgetDeleted, onCorrections, setCorrections } from './corrections.ts'
 import { DateControls } from '../../shell/DateControls.tsx'
-import { StatusNotice } from '../../ui/status.tsx'
+import { Notice, StatusNotice } from '../../ui/status.tsx'
 import { DayFolder, FolderShapes } from './DayFolder.tsx'
 import { SessionDay } from './SessionDay.tsx'
 import { SessionWeek } from './SessionWeek.tsx'
@@ -138,6 +138,9 @@ export function Today({ nav, setNav, shell, rec, onAsk, onMark }: { nav: TodayNa
   const notice = (
     <div className="today-notice">
       <StatusNotice shell={shell} rec={rec} />
+      {shell && data && 'downtime' in data && data.date === data.today && data.downtime && (
+        <DowntimeNotice shell={shell} gap={data.downtime} today={data.today} />
+      )}
     </div>
   )
   return (
@@ -153,6 +156,23 @@ export function Today({ nav, setNav, shell, rec, onAsk, onMark }: { nav: TodayNa
       </CalendarContext.Provider>
     </>
   )
+}
+
+function DowntimeNotice({ shell, gap, today }: { shell: ShellState; gap: Interval; today: string }) {
+  const toast = useToast()
+  const key = `daylens.dismissedDowntime.${shell.workAccount?.member?.memberId ?? 'personal'}`
+  const [dismissed, setDismissed] = useState(() => Number(localStorage.getItem(key)))
+  const notice = downtimeNotice(gap, today, dismissed, shell.login_item)
+  if (!notice) return null
+  const dismiss = () => {
+    try {
+      localStorage.setItem(key, String(gap.end_ms))
+      setDismissed(gap.end_ms)
+    } catch {
+      toast({ text: 'Couldn’t dismiss this notice. Free some space and try again.', error: true })
+    }
+  }
+  return <Notice kind="history" {...notice} action="Turn on" onDismiss={dismiss} />
 }
 
 function Month({ view, setNav, onMark, notice }: { view: MonthView; setNav: (n: TodayNav) => void; onMark: (name: string) => void; notice: ReactNode }) {

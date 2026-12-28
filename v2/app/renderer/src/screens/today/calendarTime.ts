@@ -1,11 +1,25 @@
-import type { Interval, SessionView, TimeCorrection } from '../../../../shared/sessions.ts'
-import { dateKey, parseKey } from '../../lib/format.ts'
+import type { DaySessions, Interval, SessionView, TimeCorrection } from '../../../../shared/sessions.ts'
+import type { Action, ShellState } from '../../../../shared/types.ts'
+import { dateKey, dayAndTime, parseKey } from '../../lib/format.ts'
 
 export const HOUR_PX = 62
 export const STEP = 5 * 60_000
 export type Edge = 'move' | 'start' | 'end'
 export const identity = (s: SessionView) => s.recorded?.start_ms ?? s.start_ms
 export const dayOf = (ms: number) => dateKey(new Date(ms))
+
+export function downtimeNotice(gap: Interval, today: string, dismissed: number, login: ShellState['login_item']) {
+  if (gap.end_ms <= dismissed) return null
+  const text = `Daylens wasn't running from ${dayAndTime(gap.start_ms, today)} to ${dayAndTime(gap.end_ms, today)}.`
+  const request: Action | undefined = login === true ? undefined : login === false ? { a: 'login_item', on: true } : { a: 'open_login_items' }
+  return { text, request }
+}
+
+export function emptyDayText(day: DaySessions): string {
+  if (day.total_ms > 0) return 'No sessions on this day'
+  if (day.date === day.today) return 'Nothing recorded yet'
+  return day.downtime ? "Daylens wasn't running" : 'Nothing recorded'
+}
 
 export function adjust(s: Interval, edge: Edge, steps: number, date: string, now: number): Interval | null {
   const day = parseKey(date)

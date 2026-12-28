@@ -82,6 +82,13 @@ export function clock(ms: number): string {
   return `${p.h}${p.m ? `:${String(p.m).padStart(2, '0')}` : ''} ${p.pm ? 'PM' : 'AM'}`
 }
 
+export function dayAndTime(ms: number, today: string): string {
+  const d = new Date(ms)
+  const date = dateKey(d)
+  const day = date === today ? 'today' : date < addDays(today, -6) ? dayMonth(date) : DAYS[d.getDay()]
+  return `${day} ${clock(ms)}`
+}
+
 /** "12:04 PM", or a span "12–3 PM" / "11 AM–1 PM" when it lasts a while. */
 export function span(from: number, to: number): string {
   if (to - from < 5 * 60_000) return clock(from)
