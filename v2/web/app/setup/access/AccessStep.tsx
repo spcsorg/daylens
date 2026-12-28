@@ -5,16 +5,23 @@ import { useState, useTransition } from "react";
 import type { LevelEdits, Setup } from "@/lib/data/setup";
 import type { AccessLevel } from "@/lib/domain/model";
 import { ROLE_NAMES } from "@/lib/domain/roles";
-import { initials } from "@/lib/format";
+import { Avatar } from "../../ui/Avatar";
 import { ToastView, useToast } from "../../ui/controls";
+import { Icon, type IconName } from "../../ui/Icon";
+import { Pick } from "../../ui/Pick";
 import { finish, whoSees } from "../actions";
-import { Narrow } from "../SetupFrame";
+import { Back, Narrow } from "../SetupFrame";
+import { Fold } from "../Sheet";
+import { TeamIcon } from "../TeamIcon";
 import { forget, useKept } from "../useKept";
 
 type Seer = Setup["seers"][number];
 type Level = AccessLevel | null;
-const LEVELS: { value: Level; label: string }[] = [{ value: null, label: "Nothing" }, { value: "statistics", label: "Statistics" }, { value: "everything", label: "Everything" }];
-const STATISTICS = "Total hours, billable share, hours by client and how many weeks are in, for finished weeks. No names, days or apps.";
+const LEVELS: { value: Level; label: string; icon: IconName; detail: string }[] = [
+  { value: null, label: "No access", icon: "lock", detail: "Nothing about this team" },
+  { value: "statistics", label: "Totals", icon: "chart", detail: "Finished weeks, with no names, days or apps" },
+  { value: "everything", label: "Full access", icon: "eye", detail: "Hours, days and apps, as they work" },
+];
 const rank = (level: Level) => LEVELS.findIndex((x) => x.value === level);
 const first = (name: string) => name.split(" ")[0]!;
 const list = (names: string[]) => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`);
@@ -81,78 +88,81 @@ export function AccessStep({ data }: { data: Setup }) {
     router.push("/setup/ready");
   });
 
+  const level = (key: string, name: string, now: Level, least: Level, set: (level: Level) => void) => {
+    const options = LEVELS.filter((l) => rank(l.value) >= rank(least));
+    return (
+      <div key={key} className="setup-row access-level">
+        {key === "firm" ? <Icon name="grid" size={20} /> : <TeamIcon name={name} />}
+        <b>{name}</b>
+        <Icon name={LEVELS[rank(now)]!.icon} />
+        <Pick label={name} value={now ?? ""} disabled={busy || options.length === 1} options={options.map((l) => ({ ...l, value: l.value ?? "" }))} onPick={(x) => set((x || null) as Level)} />
+      </div>
+    );
+  };
+  const problemOf = (x: Seer) => (blind(x) ? "Pick at least one team." : errors[x.id]);
+
   return (
     <>
       <Narrow step="access">
         <div className="wl-content setup-sees">
           <div className="wl-heading">
             <h1>Who sees whom</h1>
-            <p>You see everyone.{seers.length > 0 && " Directors see the teams you pick."}</p>
+            <p>{seers.length ? "Choose what each director can see." : "You see everyone."}</p>
           </div>
-          {seers.map((x) => {
-            const problem = blind(x) ? "Pick at least one team." : errors[x.id];
-            return (
-              <section key={x.id} className="setup-seer" data-problem={!!problem} onPointerEnter={() => setShown(x.id)} onFocus={() => setShown(x.id)}>
-                <header><span className="avatar" aria-hidden="true">{initials(x.name)}</span>{x.name}<span>{ROLE_NAMES[x.role]}</span></header>
-                {[...data.teams, { id: null, name: "Whole firm" }].map((team) => {
-                  const now = team.id ? levelIn(x, team.id) : x.firm;
-                  return (
-                    <fieldset key={team.id ?? "firm"}>
-                      <legend>{team.name}</legend>
-                      <div className="setup-levels">
-                        {LEVELS.map((l) => (
-                          <label key={l.label}>
-                            <input
-                              type="radio"
-                              name={`${x.id}-${team.id}`}
-                              checked={now === l.value}
-                              disabled={busy || (!!team.id && rank(l.value) < rank(x.firm))}
-                              onChange={() => pick(x.id, team.id, l.value)}
-                            />
-                            {l.label}
-                            {l.value === "statistics" && <small>{STATISTICS}</small>}
-                          </label>
-                        ))}
-                      </div>
-                    </fieldset>
-                  );
-                })}
-                {problem && <span className="field-error" role="alert">{problem}</span>}
-              </section>
-            );
-          })}
-          {approvers.length > 0 && (
-            <div className="setup-quiet">
-              {approvers.map((p) => <p key={p.id}>{p.weeks ? `${p.name} sees the weeks of ${count(p.weeks)}, once they’re sent.` : `Nobody’s weeks go to ${p.name} yet.`}</p>)}
-            </div>
+          {seer && (
+            <section>
+              <div className="access-person">
+                <Avatar key={seer.id} id={seer.id} name={seer.name} className="lg" />
+                <div>
+                  {seers.length > 1
+                    ? <Pick label="Director" value={seer.id} disabled={busy} options={seers.map((x) => ({ value: x.id, label: x.name, detail: problemOf(x) || ROLE_NAMES[x.role] }))} onPick={setShown} />
+                    : <b>{seer.name}</b>}
+                  <small>{ROLE_NAMES[seer.role]}</small>
+                </div>
+              </div>
+              <div className="setup-sheet">
+                {data.teams.map((t) => level(t.id, t.name, levelIn(seer, t.id), seer.firm, (l) => pick(seer.id, t.id, l)))}
+                {level("firm", "Whole firm", seer.firm, null, (l) => pick(seer.id, null, l))}
+              </div>
+            </section>
           )}
-          {person && (
-            <div className="setup-asks">
-              <label>Who can see<select className="field" value={asked} onChange={(e) => setAsked(e.target.value)}>{data.seen.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></label>
-              <p aria-live="polite">{whoCanSee(person, seers, data.seen)}</p>
-            </div>
-          )}
+          {seers.filter(problemOf).map((x) => (
+            <p key={x.id} className="access-problem" role="alert">{x.id === seer?.id ? problemOf(x) : <button type="button" onClick={() => setShown(x.id)}>{x.name}: {problemOf(x)}</button>}</p>
+          ))}
+          <div className="setup-sheet">
+            {seer && (
+              <Fold icon="eye" title={`What ${first(seer.name)} sees`}>
+                <div className="access-more">
+                  {data.teams.map((t) => {
+                    const l = levelIn(seer, t.id);
+                    return l && <p key={t.id}><b>{t.name}{l === "everything" && `, ${count(data.seen.filter((x) => x.teamIds.includes(t.id)).length)}`}</b>{LEVELS[rank(l)]!.detail}</p>;
+                  })}
+                  {blind(seer) && <p>Nothing yet.</p>}
+                </div>
+              </Fold>
+            )}
+            {person && (
+              <Fold icon="search" title="Who can see someone">
+                <div className="access-more">
+                  <Pick label="Who can see" value={person.id} options={data.seen.map((x) => ({ value: x.id, label: x.name }))} onPick={setAsked} />
+                  <p aria-live="polite">{whoCanSee(person, seers, data.seen)}</p>
+                </div>
+              </Fold>
+            )}
+            {approvers.length > 0 && (
+              <Fold icon="approvals" title={approvers.length === 1 ? "Approver" : "Approvers"} value={String(approvers.length)}>
+                <div className="access-more">
+                  {approvers.map((p) => <p key={p.id}>{p.weeks ? `${p.name} sees the weeks of ${count(p.weeks)}, once they’re sent.` : `Nobody’s weeks go to ${p.name} yet.`}</p>)}
+                </div>
+              </Fold>
+            )}
+          </div>
           <div className="wl-actions">
-            <button type="button" className="btn quiet" disabled={busy} onClick={() => router.push("/setup/people")}>Back</button>
+            <Back disabled={busy} onClick={() => router.push("/setup/people")} />
             <button type="button" className="btn primary wl-continue" aria-busy={busy} disabled={busy || seers.some(blind)} onClick={save}>Finish</button>
           </div>
         </div>
       </Narrow>
-      {seer && (
-        <aside className="setup-card setup-sees-card" aria-hidden="true">
-          <h2>What {first(seer.name)} sees</h2>
-          {data.teams.map((team, i) => {
-            const level = levelIn(seer, team.id);
-            return level && (
-              <section key={team.id}>
-                <span className="tone-dot" data-tone={(i % 4) + 1} />
-                <b>{team.name}{level === "everything" && ` · ${count(data.seen.filter((x) => x.teamIds.includes(team.id)).length)}`}</b>
-                <p>{level === "everything" ? "Hours, days and apps, as they work" : "Totals for finished weeks"}</p>
-              </section>
-            );
-          })}
-        </aside>
-      )}
       <ToastView toast={toast} />
     </>
   );

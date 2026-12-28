@@ -1,7 +1,6 @@
-/* The thank-you: each team a folder of its clients. A folder is 367 units wide and 294 tall, as in the desktop app. */
-.setup-end.setup-ready { width: 100%; max-height: 100dvh; overflow: hidden auto; }
-.folders { --u: 0.6px; display: flex; flex-wrap: wrap; justify-content: center; gap: 72px 48px; max-width: 1040px; padding: 88px 32px 24px; }
-.folders[data-many="true"] { --u: 0.52px; gap: 56px 40px; padding-top: 64px; }
+/* The thank-you: each team a folder of its clients, two across the paper. A folder is 367 units wide and 294 tall, as in the desktop app. */
+.setup-ready { container-type: inline-size; }
+.folders { --u: calc((100cqw - 24px) / 734); display: grid; grid-template-columns: repeat(2, max-content); gap: 30px 24px; padding: 26px 0 8px; }
 .folder {
   position: relative; isolation: isolate; width: calc(367 * var(--u)); height: calc(294 * var(--u)); text-align: left;
   --ent-mark-1: #437cef; --ent-mark-2: #1f9d74; --ent-mark-3: #7a5af0; --ent-mark-4: #d98a1c;
@@ -21,7 +20,7 @@
 @keyframes folder-drop { from { translate: 0 -72px; opacity: 0; } }
 .folder-face {
   position: absolute; inset: calc(88 * var(--u)) 0 0; z-index: 3; display: flex; flex-direction: column; align-items: flex-start; padding: calc(44 * var(--u)) calc(26 * var(--u)) calc(18 * var(--u));
-  clip-path: url(#folder-face); background: color-mix(in srgb, var(--tone-mark) 28%, #ffffff); color: #122b47; font: var(--ent-caption); text-align: left;
+  clip-path: url(#folder-face); background: color-mix(in srgb, var(--tone-mark) 28%, #ffffff); color: #122b47; font: var(--ent-body); text-align: left;
   transform-origin: 50% 100%; transition: transform 240ms ease-out;
 }
 .folder:is(:hover, [data-open="true"]) .folder-face { transform: perspective(600px) rotateX(-8deg); }
@@ -29,10 +28,6 @@
 .folder-face b { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: var(--ent-headline); }
 .folder-people { display: flex; gap: 4px; margin-top: auto; }
 .folder-people .avatar { width: 20px; height: 20px; background: rgb(255 255 255 / 0.72); color: #1565d8; font-size: 9px; }
-@media (max-width: 760px) {
-  .folders, .folders[data-many="true"] { --u: 0.4px; gap: 48px 20px; padding: 48px 0 8px; }
-  .folder-people { display: none; }
-}
 @media (prefers-reduced-motion: reduce) {
   .folder :is(.folder-back, .folder-face, .folder-cards > span) { transition: none; animation: none; }
 }

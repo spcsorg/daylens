@@ -8,7 +8,8 @@ import { CopyButton } from "../../ui/CopyButton";
 import { ToastView, useToast } from "../../ui/controls";
 import { Icon } from "../../ui/Icon";
 import { finish, firstDay } from "../actions";
-import { Narrow } from "../SetupFrame";
+import { Back, Narrow } from "../SetupFrame";
+import { Fold } from "../Sheet";
 import { PaperCalendar } from "./PaperCalendar";
 
 const first = (name: string) => name.split(" ")[0]!;
@@ -30,7 +31,6 @@ export function ShareStep({ data, today, suggested, link }: { data: Setup; today
   const [saved, setSaved] = useState(data.firstDay);
   const [day, setDay] = useState(data.firstDay ?? suggested);
   const [edited, setEdited] = useState<string | null>(null);
-  const [writing, setWriting] = useState(false);
   const [copied, setCopied] = useState(false);
   const [done, setDone] = useState(false);
   const [busy, start] = useTransition();
@@ -58,39 +58,48 @@ export function ShareStep({ data, today, suggested, link }: { data: Setup; today
   });
 
   if (done) return (
-    <section className="setup-end">
-      <h1>You’re welcome, {first(data.you)}.</h1>
-      <p>{data.firm} is ready for {longDate(day)}.</p>
-      <button type="button" className="btn primary" autoFocus onClick={() => router.push("/overview")}>Open Daylens</button>
-    </section>
+    <Narrow step="share">
+      <section className="wl-content setup-end">
+        <div className="wl-heading">
+          <h1>You’re welcome, {first(data.you)}.</h1>
+          <p>{data.firm} is ready for {longDate(day)}.</p>
+        </div>
+        <div className="wl-actions"><button type="button" className="btn primary wl-continue" autoFocus onClick={() => router.push("/overview")}>Open Daylens</button></div>
+      </section>
+    </Narrow>
   );
   return (
     <>
-      <Narrow step="share" foot={<button type="button" className="btn quiet small" onClick={() => router.push(data.checksAccess ? "/setup/access" : "/setup/people")}>Back</button>}>
+      <Narrow step="share">
         <div className="wl-content">
           <div className="wl-heading">
             <h1>Share this link with your team</h1>
             <p>They sign in, download Daylens and start.</p>
           </div>
-          <div className="setup-link">
-            <b>{link.replace(/^https?:\/\//, "")}</b>
-            <CopyButton text={link} className={`btn ${copied ? "secondary" : "primary"}`} onCopied={() => setCopied(true)}>Copy link</CopyButton>
-          </div>
-          <div className="setup-day"><span>First day</span><b aria-live="polite">{longDate(day)}</b></div>
-          <button type="button" className="setup-more" aria-expanded={writing} onClick={() => setWriting(!writing)}>
-            Copy a message with it
-            <Icon name={writing ? "chevron-down" : "chevron-right"} />
-          </button>
-          {writing && (
-            <div className="setup-message">
-              <textarea className="field" aria-label="Message to your team" rows={12} value={message} onChange={(e) => setEdited(e.target.value)} />
-              <CopyButton text={message} className="btn secondary" onCopied={() => setCopied(true)}>Copy message</CopyButton>
+          <div className="setup-sheet">
+            <div className="setup-row setup-link">
+              <Icon name="link" size={20} />
+              <b>{link.replace(/^https?:\/\//, "")}</b>
+              {copied && <CopyButton text={link} className="btn quiet small">Copy</CopyButton>}
             </div>
-          )}
-          {copied && <button type="button" className="btn primary setup-on" aria-busy={busy} disabled={busy} onClick={carryOn}>Continue</button>}
+            <Fold icon="calendar" title="First day" value={longDate(day)}>
+              <PaperCalendar value={day} today={today} workingDays={data.workingDays} onPick={pick} />
+            </Fold>
+            <Fold icon="edit" title="Copy a message with it">
+              <div className="setup-message">
+                <textarea className="field" aria-label="Message to your team" rows={12} value={message} onChange={(e) => setEdited(e.target.value)} />
+                <CopyButton text={message} className="btn secondary" onCopied={() => setCopied(true)}>Copy message</CopyButton>
+              </div>
+            </Fold>
+          </div>
+          <div className="wl-actions">
+            <Back disabled={busy} onClick={() => router.push(data.checksAccess ? "/setup/access" : "/setup/people")} />
+            {copied
+              ? <button type="button" className="btn primary wl-continue" aria-busy={busy} disabled={busy} onClick={carryOn}>Continue</button>
+              : <CopyButton text={link} className="btn primary wl-continue" onCopied={() => setCopied(true)}>Copy link</CopyButton>}
+          </div>
         </div>
       </Narrow>
-      <div className="setup-calendar"><PaperCalendar value={day} today={today} workingDays={data.workingDays} onPick={pick} /></div>
       <ToastView toast={toast} />
     </>
   );
