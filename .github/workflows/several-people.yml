@@ -1,0 +1,498 @@
+# Several invented people syncing to one test firm server. Runs only from this test branch; nothing is published.
+name: Several people
+on:
+  push:
+    branches: [ton-78-ship-proof]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: several-people
+  cancel-in-progress: true
+env:
+  CANDIDATE_SHA: 4ab3b083e4eb6fc04f2682bc2d66a81329505cf3
+  CANDIDATE_RUN: '52268863079'
+  NEXT_TELEMETRY_DISABLED: '1'
+jobs:
+  server:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    services:
+      postgres:
+        image: postgres:17
+        env: { POSTGRES_PASSWORD: root }
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+      DATABASE_URL: postgres://postgres:root@127.0.0.1:5432/daylens_ship
+    defaults: { run: { shell: bash, working-directory: v2 } }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { ref: '${{ env.CANDIDATE_SHA }}', persist-credentials: false }
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with: { node-version: 24, cache: npm, cache-dependency-path: 'v2/**/package-lock.json' }
+      - run: npm ci --ignore-scripts && npx playwright install --with-deps chromium
+      - run: cd web && npm ci && npm run package:local
+      - name: Invented firm, then clear every recorded day
+        run: |
+          cd web
+          node node_modules/tsx/dist/cli.mjs scripts/test-firm.ts drizzle $RUNNER_TEMP/days.json
+          cat > $RUNNER_TEMP/cast.mjs <<'EOF'
+          import { createRequire } from 'node:module'
+          import { writeFileSync } from 'node:fs'
+          import path from 'node:path'
+          const pg = createRequire(path.resolve('package.json'))('pg')
+          const db = new pg.Client({ connectionString: process.env.DATABASE_URL })
+          await db.connect()
+          await db.query('truncate timesheet_lines, timesheets, daily_rollups, blocks, devices cascade')
+          const found = await db.query([
+            'select m.email, m.name, m.id as member, p.id as project_id, p.name as project, p.code, c.name as client',
+            'from members m',
+            'join assignments a on a.org_id = m.org_id and (a.member_id = m.id or a.team_id in (select t.team_id from team_members t where t.member_id = m.id))',
+            ' and (a.starts_at is null or a.starts_at <= current_date) and (a.ends_at is null or a.ends_at >= current_date)',
+            'join projects p on p.id = a.project_id and p.archived_at is null and p.billable',
+            'join clients c on c.id = p.client_id and c.archived_at is null',
+            "where m.email like '%@kestrelvale.example' and m.status = 'active' and m.role = 'employee'",
+            'order by m.email, p.code',
+          ].join(' '))
+          const emails = [...new Set(found.rows.map((r) => r.email))]
+          const order = ['grace.mukamana@kestrelvale.example', 'aline.uwera@kestrelvale.example']
+          order.push(...emails.filter((e) => !order.includes(e)))
+          const used = new Set(), cast = {}
+          for (const email of order) {
+            const slot = ['a', 'b', 'c'][Object.keys(cast).length]
+            if (!slot) break
+            const row = found.rows.find((r) => r.email === email && !used.has(r.project_id))
+            if (!row) { if (order.indexOf(email) < 2) throw Error('No free assigned project for ' + email); continue }
+            used.add(row.project_id)
+            cast[slot] = { ...row, title: (row.code + ' ' + row.project).replace(/[^\p{L}\p{N} -]+/gu, ' ') }
+          }
+          if (Object.keys(cast).length !== 3) throw Error('Not three people: ' + JSON.stringify(cast))
+          console.log(cast)
+          writeFileSync(process.env.RUNNER_TEMP + '/cast.json', JSON.stringify(cast))
+          await db.end()
+          EOF
+          node $RUNNER_TEMP/cast.mjs
+      - name: Serve it to this run only
+        run: |
+          (cd web && DAYLENS_DEV_SIGN_IN=1 DAYLENS_WEB_URL=http://localhost:4873 HOSTNAME=localhost PORT=4873 NODE_ENV=production nohup node .next/dashboard/web/server.js > $RUNNER_TEMP/web.log 2>&1 &)
+          openssl rand -hex 24 > $RUNNER_TEMP/secret
+          cat > $RUNNER_TEMP/gate.cjs <<'EOF'
+          const http = require('node:http')
+          const secret = require('node:fs').readFileSync(process.env.RUNNER_TEMP + '/secret', 'utf8').trim()
+          http.createServer((req, res) => {
+            if (req.headers['x-gate'] !== secret) { res.writeHead(404); return res.end() }
+            console.log(new Date().toISOString(), req.headers['x-person'], req.method, req.url.split('?')[0])
+            const headers = { ...req.headers, host: 'localhost:4873' }
+            delete headers['x-gate']
+            const up = http.request({ host: 'localhost', port: 4873, path: req.url, method: req.method, headers }, (r) => { res.writeHead(r.statusCode, r.headers); r.pipe(res) })
+            up.on('error', () => req.socket.destroy())
+            req.pipe(up)
+          }).listen(4874, '127.0.0.1')
+          EOF
+          nohup node $RUNNER_TEMP/gate.cjs > $RUNNER_TEMP/gate.log 2>&1 &
+          curl -sSfL -o $RUNNER_TEMP/cloudflared https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64
+          chmod +x $RUNNER_TEMP/cloudflared
+          nohup $RUNNER_TEMP/cloudflared tunnel --no-autoupdate --url http://127.0.0.1:4874 > $RUNNER_TEMP/tunnel.log 2>&1 &
+          for i in $(seq 60); do grep -qE 'https://[a-z0-9]+(-[a-z0-9]+)+\.trycloudflare\.com' $RUNNER_TEMP/tunnel.log && break; sleep 2; done
+          curl -sSf -o /dev/null --retry 10 --retry-delay 3 --retry-all-errors http://localhost:4873/sign-in
+      - name: Hand each app computer the address, readable only by it
+        run: |
+          mkdir -p $RUNNER_TEMP/keys $RUNNER_TEMP/door
+          for i in $(seq 80); do
+            for p in a b c; do [ -f $RUNNER_TEMP/keys/$p.pem ] || gh run download $GITHUB_RUN_ID -n key-$p -D $RUNNER_TEMP/keys >/dev/null 2>&1 || true; done
+            [ $(ls $RUNNER_TEMP/keys | wc -l) -eq 3 ] && break
+            sleep 15
+          done
+          cat > $RUNNER_TEMP/door.cjs <<'EOF'
+          const fs = require('node:fs'), { publicEncrypt } = require('node:crypto')
+          const temp = process.env.RUNNER_TEMP
+          const host = /https:\/\/([a-z0-9]+(?:-[a-z0-9]+)+\.trycloudflare\.com)/.exec(fs.readFileSync(temp + '/tunnel.log', 'utf8'))[1]
+          const secret = fs.readFileSync(temp + '/secret', 'utf8').trim()
+          for (const file of fs.readdirSync(temp + '/keys'))
+            fs.writeFileSync(temp + '/door/' + file.replace('.pem', '.bin'), publicEncrypt({ key: fs.readFileSync(temp + '/keys/' + file), oaepHash: 'sha256' }, Buffer.from(JSON.stringify({ host, secret }))))
+          fs.copyFileSync(temp + '/cast.json', temp + '/door/cast.json')
+          EOF
+          node $RUNNER_TEMP/door.cjs
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: door, path: '${{ runner.temp }}/door', retention-days: 1 }
+      - name: Check what reached the firm
+        run: |
+          cat > ship-verify.mjs <<'EOF'
+          import { chromium } from '@playwright/test'
+          import { execFileSync } from 'node:child_process'
+          import { createRequire } from 'node:module'
+          import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+          import path from 'node:path'
+          const temp = process.env.RUNNER_TEMP, out = path.resolve('..', 'report')
+          mkdirSync(out, { recursive: true })
+          const wait = (ms) => new Promise((r) => setTimeout(r, ms))
+          const results = {}
+          for (let i = 0; i < 160 && Object.keys(results).length < 3; i++) {
+            for (const id of ['a', 'b', 'c']) {
+              if (results[id]) continue
+              try {
+                const dir = path.join(temp, 'result-' + id)
+                execFileSync('gh', ['run', 'download', process.env.GITHUB_RUN_ID, '-n', 'result-' + id, '-D', dir], { stdio: 'pipe' })
+                results[id] = existsSync(path.join(dir, 'results.json')) ? JSON.parse(readFileSync(path.join(dir, 'results.json'), 'utf8')) : { checks: [], marks: {} }
+              } catch {}
+            }
+            if (Object.keys(results).length < 3) await wait(15_000)
+          }
+          const cast = JSON.parse(readFileSync(path.join(temp, 'cast.json'), 'utf8'))
+          const pg = createRequire(path.resolve('web/package.json'))('pg')
+          const db = new pg.Client({ connectionString: process.env.DATABASE_URL })
+          await db.connect()
+          const blocks = (await db.query('select m.email, b.start, b."end", b.project_id, b.device_id, b.app from blocks b join members m on m.id = b.member_id where not b.deleted order by b.start')).rows
+          const devices = (await db.query('select m.email, d.platform, d.app_version from devices d join members m on m.id = d.member_id')).rows
+          await db.end()
+          const checks = []
+          const check = (what, ok, detail = '') => checks.push({ what, ok: !!ok, detail: String(detail) })
+          const union = (spans) => { let total = 0, end = 0; for (const [s, e] of [...spans].sort((x, y) => x[0] - y[0])) { if (e > end) { total += e - Math.max(s, end); end = e } } return total }
+          const minutes = (ms) => (ms / 60000).toFixed(2)
+          const emails = Object.values(cast).map((p) => p.email)
+          const strangers = blocks.filter((b) => !emails.includes(b.email))
+          check('nobody outside the three has time', !strangers.length, strangers.length + ' blocks')
+          const people = {}
+          for (const [id, person] of Object.entries(cast)) {
+            const mine = blocks.filter((b) => b.email === person.email)
+            const spans = mine.map((b) => [+b.start, +b.end])
+            const summed = spans.reduce((n, [s, e]) => n + e - s, 0)
+            const theirs = devices.filter((d) => d.email === person.email)
+            people[id] = { name: person.name, project: person.title, blocks: mine.length, minutes: minutes(summed), twice: minutes(summed - union(spans)), devices: theirs }
+            check(person.name + ': has time at the firm', mine.length, mine.length + ' blocks, ' + minutes(summed) + ' min')
+            check(person.name + ': all of it on their own project', mine.length && mine.every((b) => b.project_id === person.project_id), [...new Set(mine.map((b) => b.project_id))].join(' '))
+            check(person.name + ': nothing counted twice', summed - union(spans) < 1000, minutes(summed - union(spans)) + ' min overlap')
+            check(person.name + ': one computer', theirs.length === 1, JSON.stringify(theirs))
+            for (const [label, [from, to]] of Object.entries(results[id]?.marks ?? {})) {
+              if (!to) continue
+              const got = union(mine.map((b) => [Math.max(+b.start, from), Math.min(+b.end, to)]).filter(([s, e]) => e > s))
+              const detail = minutes(got) + ' of ' + minutes(to - from) + ' min'
+              if (label === 'personal only') check(person.name + ', ' + label + ': the firm got none of it', got < 15_000, detail)
+              else check(person.name + ', ' + label + ': reached the firm', got / (to - from) > 0.75, detail)
+            }
+          }
+          for (const id of ['a', 'b', 'c']) {
+            check('computer ' + id + ' reported', results[id]?.checks.length)
+            for (const c of results[id]?.checks ?? []) checks.push({ ...c, what: id + ': ' + c.what })
+          }
+          const web = await chromium.launch()
+          const tab = await (await web.newContext({ viewport: { width: 1440, height: 1000 }, timezoneId: 'Africa/Kigali' })).newPage()
+          const pages = {}
+          try {
+            await tab.goto('http://localhost:4873/sign-in')
+            await tab.locator('.app-row', { hasText: 'Paul Mwangi' }).click()
+            await tab.waitForURL((u) => u.pathname !== '/sign-in')
+            for (const where of ['overview', 'people', 'reports', 'timesheets']) {
+              await tab.goto('http://localhost:4873/' + where)
+              await wait(3000)
+              pages[where] = await tab.locator('body').innerText()
+              await tab.screenshot({ path: path.join(out, where + '.png'), fullPage: true })
+            }
+            for (const person of Object.values(cast)) check('the manager pages name ' + person.name, Object.values(pages).some((t) => t.includes(person.name)))
+          } catch (e) { check('the manager pages open', false, e.message.split('\n')[0]) }
+          await web.close()
+          writeFileSync(path.join(out, 'report.json'), JSON.stringify({ people, checks, pages, blocks }, null, 2))
+          const lines = checks.map((c) => (c.ok ? 'PASS ' : 'FAIL ') + c.what + (c.detail ? ' (' + c.detail + ')' : ''))
+          console.log(people)
+          console.log(lines.join('\n'))
+          appendFileSync(process.env.GITHUB_STEP_SUMMARY, lines.map((l) => '- ' + l).join('\n') + '\n')
+          process.exit(checks.every((c) => c.ok) ? 0 : 1)
+          EOF
+          node ship-verify.mjs
+      - if: always()
+        run: cp $RUNNER_TEMP/web.log $RUNNER_TEMP/gate.log ../report/ 2>/dev/null || true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with: { name: report, path: report, retention-days: 7 }
+
+  person:
+    name: person ${{ matrix.person }} on ${{ matrix.kind }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { person: a, os: macos-26, kind: mac }
+          - { person: b, os: windows-2025, kind: windows }
+          - { person: c, os: windows-2025, kind: windows }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 65
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PERSON: ${{ matrix.person }}
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { ref: '${{ env.CANDIDATE_SHA }}', persist-credentials: false }
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with: { node-version: 24, cache: npm, cache-dependency-path: v2/package-lock.json }
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
+        with: { name: 'candidate-enterprise-${{ matrix.kind }}', path: kit, run-id: '${{ env.CANDIDATE_RUN }}', github-token: '${{ github.token }}' }
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
+        if: matrix.person == 'a'
+        with: { name: 'candidate-baseline-enterprise-mac', path: base, run-id: '${{ env.CANDIDATE_RUN }}', github-token: '${{ github.token }}' }
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
+        if: matrix.person == 'c'
+        with: { name: 'candidate-personal-windows', path: personal, run-id: '${{ env.CANDIDATE_RUN }}', github-token: '${{ github.token }}' }
+      - name: Let the recorder read window titles, as a person would in System Settings
+        if: runner.os == 'macOS'
+        run: |
+          csrutil status || true
+          db="/Library/Application Support/com.apple.TCC/TCC.db"
+          grant() { sudo sqlite3 "$db" "insert or replace into access(service,client,client_type,auth_value,auth_reason,auth_version,indirect_object_identifier,flags) values('kTCCServiceAccessibility','$1',$2,2,4,1,'UNUSED',0)" || echo "could not grant $1"; }
+          grant com.daylens.enterprise 0
+          grant com.daylens.enterprise.capture 0
+          grant /usr/bin/osascript 1
+          grant /bin/bash 1
+          sudo pkill tccd || true
+      - run: npm ci --ignore-scripts
+        working-directory: v2
+      - run: |
+          node -e "const{generateKeyPairSync}=require('crypto'),fs=require('fs');const k=generateKeyPairSync('rsa',{modulusLength:2048,publicKeyEncoding:{type:'spki',format:'pem'},privateKeyEncoding:{type:'pkcs8',format:'pem'}});fs.writeFileSync(process.env.RUNNER_TEMP+'/key.pem',k.privateKey);fs.mkdirSync('pub',{recursive:true});fs.writeFileSync('pub/'+process.env.PERSON+'.pem',k.publicKey)"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: 'key-${{ matrix.person }}', path: pub, retention-days: 1 }
+      - name: Work as one person
+        run: |
+          cat > $RUNNER_TEMP/person.ps1 <<'EOF'
+          param([string]$Title)
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          Add-Type @'
+          using System; using System.Runtime.InteropServices;
+          public static class Hand {
+            [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+            [DllImport("user32.dll")] public static extern void mouse_event(uint flags, uint dx, uint dy, uint data, UIntPtr extra);
+          }
+          '@
+          $f = New-Object System.Windows.Forms.Form
+          $f.Text = $Title; $f.TopMost = $true
+          $click = { $f.Activate(); [void][Hand]::SetCursorPos($f.Left + $f.Width / 2 + (Get-Random -Maximum 20), $f.Top + $f.Height / 2); [Hand]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); [Hand]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero) }
+          $t = New-Object System.Windows.Forms.Timer; $t.Interval = 10000; $t.Add_Tick($click)
+          $f.Add_Shown({ & $click; $t.Start() })
+          [System.Windows.Forms.Application]::Run($f)
+          EOF
+          cat > v2/ship-person.mjs <<'EOF'
+          import { chromium } from '@playwright/test'
+          import { execFileSync, spawn, spawnSync } from 'node:child_process'
+          import { privateDecrypt } from 'node:crypto'
+          import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+          import http from 'node:http'
+          import https from 'node:https'
+          import os from 'node:os'
+          import path from 'node:path'
+          if (process.env.GITHUB_ACTIONS !== 'true') throw Error('Hosted runners only')
+          const ID = process.env.PERSON, mac = process.platform === 'darwin'
+          const temp = process.env.RUNNER_TEMP, ws = process.env.GITHUB_WORKSPACE, out = path.join(ws, 'out')
+          mkdirSync(out, { recursive: true })
+          const results = { id: ID, platform: process.platform, checks: [], marks: {}, requests: 0, refused: 0, seen: {} }
+          const save = () => writeFileSync(path.join(out, 'results.json'), JSON.stringify(results, null, 2))
+          const say = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a)
+          const check = (what, ok, detail = '') => { results.checks.push({ what, ok: !!ok, detail: String(detail) }); say(ok ? 'PASS' : 'FAIL', what, String(detail)); save(); return !!ok }
+          const wait = (ms) => new Promise((r) => setTimeout(r, ms))
+          const until = async (f, ms, every = 1000) => { for (const end = Date.now() + ms; Date.now() < end; await wait(every)) { try { const v = await f(); if (v) return v } catch {} } return null }
+          const picture = (name) => { if (mac) spawnSync('screencapture', ['-x', path.join(out, name + '.png')]) }
+
+          let offline = false, door, running, shots = 0
+          const relay = (req, res) => {
+            results.requests++
+            if (offline) { results.refused++; return req.socket.destroy() }
+            const headers = { ...req.headers, host: door.host, 'x-gate': door.secret, 'x-person': ID }
+            const up = https.request({ host: door.host, path: req.url, method: req.method, headers }, (r) => { res.writeHead(r.statusCode, r.headers); r.pipe(res) })
+            up.on('error', () => req.socket.destroy())
+            req.pipe(up)
+          }
+          const shot = (page, name) => page.screenshot({ path: path.join(out, String(++shots).padStart(2, '0') + '-' + name + '.png') }).catch((e) => say('no picture', name, e.message.split('\n')[0]))
+          const nav = (page, name) => page.getByRole('navigation').getByRole('button', { name, exact: true })
+          const work = (page) => page.evaluate(async () => (await window.daylens.shell()).workAccount)
+          const textOf = (page) => page.locator('main').first().innerText().catch(() => page.locator('body').innerText())
+          async function look(page, where, name) {
+            await nav(page, where).click()
+            await wait(3000)
+            await shot(page, name)
+            return (results.seen[name] = await textOf(page))
+          }
+          function install(kit, product) {
+            const file = readdirSync(kit).find((f) => f.endsWith(mac ? '.dmg' : '.exe'))
+            say('installing', file)
+            if (mac) {
+              const volume = path.join(temp, 'volume'), dest = '/Applications/' + product + '.app'
+              execFileSync('hdiutil', ['attach', '-nobrowse', '-mountpoint', volume, path.join(kit, file)], { stdio: 'inherit' })
+              rmSync(dest, { recursive: true, force: true })
+              execFileSync('ditto', [path.join(volume, product + '.app'), dest], { stdio: 'inherit' })
+              execFileSync('hdiutil', ['detach', volume], { stdio: 'inherit' })
+              return dest + '/Contents/MacOS/' + product
+            }
+            execFileSync(path.join(kit, file), ['/S'], { stdio: 'inherit' })
+            const programs = path.join(process.env.LOCALAPPDATA, 'Programs')
+            const exe = readdirSync(programs).map((d) => path.join(programs, d, product + '.exe')).find(existsSync)
+            if (!exe) throw Error('Not installed under ' + programs + ': ' + readdirSync(programs))
+            return exe
+          }
+          async function open(exe) {
+            const child = spawn(exe, ['--remote-debugging-port=9333'], { stdio: 'ignore' })
+            running = { child, name: path.basename(exe).replace(/\.exe$/, '') }
+            running.browser = await until(() => chromium.connectOverCDP('http://127.0.0.1:9333'), 90_000)
+            if (!running.browser) throw Error('No installed window')
+            const page = await until(() => running.browser.contexts()[0]?.pages()[0], 30_000)
+            page.setDefaultTimeout(30_000)
+            await page.locator('h1, h2, nav, input').first().waitFor({ timeout: 60_000 }).catch(() => {})
+            await wait(6000)
+            running.page = page
+            return page
+          }
+          async function close() {
+            if (!running) return
+            const { child, browser, name } = running
+            running = null
+            await browser?.close().catch(() => {})
+            if (mac) { child.kill('SIGTERM'); await wait(6000); spawnSync('pkill', ['-9', '-f', name + '.app/Contents']) }
+            else spawnSync('taskkill', ['/F', '/T', '/IM', name + '.exe'])
+            await wait(5000)
+          }
+          async function signIn(page, person) {
+            await page.getByRole('textbox', { name: 'Work email' }).fill(person.email)
+            await page.getByRole('button', { name: 'Continue', exact: true }).click()
+            await page.locator('input[autocomplete="one-time-code"]').fill('424242')
+            const start = page.getByRole('button', { name: 'Start Daylens' })
+            const first = await until(async () => (await start.isVisible()) ? 'start' : (await nav(page, 'Today').isVisible()) ? 'today' : null, 60_000)
+            if (first === 'start') await start.click()
+            const allow = page.getByRole('heading', { name: 'Let Daylens see your windows' })
+            const then = await until(async () => (await allow.isVisible()) ? 'permission' : (await nav(page, 'Today').isVisible()) ? 'today' : null, 45_000)
+            if (mac) check('the recorder has window access', then === 'today', then)
+            if (then === 'permission') { await shot(page, 'permission'); await page.getByRole('button', { name: 'Continue without' }).click() }
+            await nav(page, 'Today').waitFor()
+            check('signed in as ' + person.name, (await work(page))?.member, JSON.stringify((await work(page))?.member))
+          }
+          async function record(person, minutes, label) {
+            say('recording', label, minutes, 'min in', person.title)
+            let hand
+            results.marks[label] = [Date.now()]
+            if (mac) {
+              const file = path.join(temp, person.title + '.txt')
+              writeFileSync(file, 'Invented working paper.\n')
+              execFileSync('open', ['-a', 'TextEdit', file])
+              hand = spawn('osascript', ['-l', 'JavaScript', '-e', "ObjC.import('CoreGraphics'); for(let i=0;i<" + (minutes * 12 + 12) + ";i++){ $.CGEventPost(0,$.CGEventCreateMouseEvent($(),5,{x:300+(i%40)*5,y:400},0)); delay(5) }"])
+              for (let i = 0; i < minutes; i++) { await wait(60_000); spawnSync('open', ['-a', 'TextEdit', file]) }
+            } else {
+              hand = spawn('powershell.exe', ['-NoProfile', '-File', path.join(temp, 'person.ps1'), person.title], { stdio: 'ignore' })
+              await wait(minutes * 60_000)
+            }
+            results.marks[label].push(Date.now())
+            picture(label.replaceAll(' ', '-'))
+            if (mac) { hand.kill(); spawnSync('pkill', ['-x', 'TextEdit']) } else spawnSync('taskkill', ['/F', '/T', '/PID', String(hand.pid)])
+            save()
+          }
+          async function synced(page, since, what, ms = 6 * 60_000) {
+            const sync = await until(async () => { const s = (await work(page))?.sync; return s?.state === 'synced' && s.lastSyncMs >= since ? s : null }, ms, 3000)
+            const last = (await work(page).catch(() => null))?.sync
+            return check(what, sync, JSON.stringify(last))
+          }
+          async function reopen(exe, what) {
+            await wait(60_000)
+            await close()
+            const since = Date.now(), page = await open(exe)
+            await synced(page, since, what)
+            return page
+          }
+          async function ownProject(page, person, tag) {
+            await look(page, 'Today', tag + '-today')
+            const sheet = await look(page, 'My timesheet', tag + '-timesheet')
+            check('My timesheet shows their project with nothing typed', sheet.includes(person.project) || sheet.includes(person.client), sheet.replace(/\s+/g, ' ').slice(0, 300))
+          }
+          const root = mac ? path.join(os.homedir(), 'Library', 'Application Support') : process.env.APPDATA
+          function prefsFile() {
+            const base = path.join(root, 'Daylens V2 Shell Enterprise')
+            const has = (f) => { try { return readFileSync(f, 'utf8').includes('"appearance"') } catch { return false } }
+            return readdirSync(base, { recursive: true }).map((f) => path.join(base, f)).find((f) => f.endsWith('.json') && has(f))
+          }
+
+          try {
+            const got = await until(() => { execFileSync('gh', ['run', 'download', process.env.GITHUB_RUN_ID, '-n', 'door', '-D', path.join(temp, 'door')], { stdio: 'pipe' }); return true }, 30 * 60_000, 15_000)
+            if (!got) throw Error('The server never gave its address')
+            door = JSON.parse(privateDecrypt({ key: readFileSync(path.join(temp, 'key.pem')), oaepHash: 'sha256' }, readFileSync(path.join(temp, 'door', ID + '.bin'))).toString())
+            const me = JSON.parse(readFileSync(path.join(temp, 'door', 'cast.json'), 'utf8'))[ID]
+            for (const host of ['127.0.0.1', '::1']) http.createServer(relay).listen(4873, host)
+            if (!(await until(() => fetch('http://127.0.0.1:4873/sign-in').then((r) => r.ok), 180_000, 5000))) throw Error('The firm server does not answer')
+            const kit = path.join(ws, 'kit')
+
+            if (ID === 'a') {
+              let exe = install(path.join(ws, 'base'), 'Daylens Enterprise')
+              let page = await open(exe)
+              await shot(page, 'beta3-first')
+              await signIn(page, me)
+              await record(me, 8, 'before update')
+              page = await reopen(exe, 'beta.3 sends its record')
+              await ownProject(page, me, 'beta3')
+              await close()
+              const file = prefsFile()
+              const old = { ...JSON.parse(readFileSync(file, 'utf8')), appearance: 'dark' }
+              writeFileSync(file, JSON.stringify(old))
+              exe = install(kit, 'Daylens Enterprise')
+              const since = Date.now()
+              page = await open(exe)
+              await shot(page, 'updated-first')
+              picture('updated-screen')
+              const asked = await page.getByRole('textbox', { name: 'Work email' }).isVisible()
+              check('still signed in after the update', !asked && (await work(page))?.member, asked ? 'the sign-in screen came back' : JSON.stringify((await work(page))?.member))
+              const now = JSON.parse(readFileSync(prefsFile(), 'utf8'))
+              check('settings kept through the update', now.appearance === 'dark' && now.sawFirm === old.sawFirm && now.recordFrom === old.recordFrom, JSON.stringify({ old, now }))
+              const kept = await look(page, 'Today', 'updated-today')
+              check('the day recorded before the update is still there', kept.includes(me.project) || kept.includes(me.title) || kept.includes('TextEdit'), kept.replace(/\s+/g, ' ').slice(0, 300))
+              await synced(page, since, 'sends after the update')
+              await record(me, 5, 'after update')
+              page = await reopen(exe, 'the new record is sent')
+              await ownProject(page, me, 'updated')
+            }
+
+            if (ID === 'b') {
+              const exe = install(kit, 'Daylens Enterprise')
+              let page = await open(exe)
+              await signIn(page, me)
+              await record(me, 4, 'online')
+              await wait(45_000)
+              offline = true
+              say('the path to the firm server is cut')
+              await record(me, 5, 'offline')
+              const state = (await work(page))?.sync
+              check('the app knows it cannot send', state?.state === 'offline' && results.refused, JSON.stringify(state) + ', ' + results.refused + ' requests refused')
+              offline = false
+              say('the path to the firm server is back')
+              await synced(page, Date.now(), 'sends by itself once back', 8 * 60_000)
+              page = await reopen(exe, 'sends again after reopening')
+              await ownProject(page, me, 'offline')
+            }
+
+            if (ID === 'c') {
+              const exe = install(kit, 'Daylens Enterprise')
+              let page = await open(exe)
+              await signIn(page, me)
+              await record(me, 6, 'enterprise')
+              page = await reopen(exe, 'Enterprise sends its record')
+              await ownProject(page, me, 'enterprise')
+              await close()
+              await wait(30_000)
+              const personal = install(path.join(ws, 'personal'), 'Daylens')
+              const before = results.requests
+              page = await open(personal)
+              await record(me, 4, 'personal only')
+              await wait(60_000)
+              const recording = await page.evaluate(() => window.daylens.query({ q: 'recording' }))
+              await shot(page, 'personal')
+              check('Personal Daylens recorded', recording?.first_day, JSON.stringify(recording))
+              check('Personal Daylens asked the firm server for nothing', results.requests === before, (results.requests - before) + ' requests')
+            }
+          } catch (e) {
+            check('ran to the end', false, e.stack)
+            if (running?.page) await shot(running.page, 'error')
+            picture('error-screen')
+          } finally {
+            await close()
+            save()
+            process.exit(results.checks.every((c) => c.ok) ? 0 : 1)
+          }
+          EOF
+          cd v2 && node ship-person.mjs
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with: { name: 'result-${{ matrix.person }}', path: out, if-no-files-found: warn, retention-days: 7 }
