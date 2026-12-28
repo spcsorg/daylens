@@ -120,6 +120,7 @@ const win = Object.assign(new Target(), {
   matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
   daylens: {
     platform: 'darwin',
+    action: async () => ({ ok: false, error: 'network' }),
     shell: () => new Promise(() => {}),
     onShell: () => () => {},
     query: async (q: { q: string }) => (asked.push(q), structuredClone(answer(q))),
@@ -141,6 +142,7 @@ const { act, createElement } = await import('react')
 const { createRoot } = await import('react-dom/client')
 const load = (file: string) => vite.ssrLoadModule(`/src/${file}`)
 const { keep, useQuery } = await load('lib/api.ts')
+const { useFirmPages } = await load('lib/firm.ts')
 const { CalendarContext } = await load('screens/today/SessionGesture.tsx')
 const { DayFolder } = await load('screens/today/DayFolder.tsx')
 const { SessionCard } = await load('screens/today/SessionCard.tsx')
@@ -186,6 +188,32 @@ test('a kept answer is never stale: fields and rows that come or go, null, and b
     [null, {}], [{ a: null }, { a: {} }], [{ a: {} }, { a: null }], [new Uint8Array([1]), new Uint8Array([2])], ['1', 1],
   ]
   for (const [was, next] of pairs) assert.deepEqual(keep(was, next), next)
+})
+
+test('offline firm retries wait for a hidden window to return', async (t) => {
+  const requests = t.mock.method(win.daylens, 'action')
+  const clock = t.mock.timers
+  clock.enable({ apis: ['Date', 'setTimeout'], now: at(9) })
+  const Sidebar = () => {
+    useFirmPages('member')
+    return null
+  }
+  const s = await screen(() => createElement(Sidebar))
+  try {
+    assert.equal(requests.mock.callCount(), 1)
+    page.hidden = true
+    page.fire('visibilitychange')
+    await act(async () => clock.tick(30_000))
+    assert.equal(requests.mock.callCount(), 1)
+    page.hidden = false
+    await act(async () => page.fire('visibilitychange'))
+    assert.equal(requests.mock.callCount(), 2)
+    await act(async () => clock.tick(30_000))
+    assert.equal(requests.mock.callCount(), 3)
+  } finally {
+    page.hidden = false
+    await s.close()
+  }
 })
 
 test('activity that changes nothing draws nothing, and a change draws once', async () => {

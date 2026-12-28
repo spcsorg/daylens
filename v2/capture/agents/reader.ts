@@ -4,6 +4,7 @@
 import { existsSync, watch, type FSWatcher } from 'node:fs'
 import { open, readdir, stat } from 'node:fs/promises'
 import path from 'node:path'
+import { isBusy } from '../../storage/tx.ts'
 import { ClaudeParser } from './claude.ts'
 import { CodexParser } from './codex.ts'
 import type { HostFinding } from './host.ts'
@@ -151,7 +152,7 @@ export class AgentReader {
   private readonly backfill: ReaderOptions['backfill'] | null
   private readonly dirty = new Map<string, RootState>()
   private timer: ReturnType<typeof setTimeout> | null = null
-  private reconcileTimer: ReturnType<typeof setInterval> | null = null
+  private reconcileTimer: ReturnType<typeof setTimeout> | null = null
   private followUpTimer: ReturnType<typeof setTimeout> | null = null
   private readonly followUpMs: number
   private draining: Promise<void> | null = null
@@ -254,8 +255,12 @@ export class AgentReader {
     for (const r of this.roots) await this.reconcile(r)
     await this.drain()
     if (this.stopped) return
-    this.reconcileTimer = setInterval(() => void this.tick(), this.reconcileMs)
-    this.reconcileTimer.unref()
+    const schedule = () => {
+      if (this.stopped) return
+      this.reconcileTimer = setTimeout(() => void this.tick().finally(schedule), this.reconcileMs)
+      this.reconcileTimer.unref()
+    }
+    schedule()
     this.followUpTimer = setTimeout(() => void this.followUp(), this.followUpMs)
     this.followUpTimer.unref()
   }
@@ -268,7 +273,7 @@ export class AgentReader {
   async stop(): Promise<void> {
     this.stopped = true
     if (this.timer) clearTimeout(this.timer)
-    if (this.reconcileTimer) clearInterval(this.reconcileTimer)
+    if (this.reconcileTimer) clearTimeout(this.reconcileTimer)
     if (this.followUpTimer) clearTimeout(this.followUpTimer)
     for (const r of this.roots) r.watcher?.close()
     try {
@@ -298,6 +303,26 @@ export class AgentReader {
     await this.drain()
   }
 
+  private folderHealth(root: AgentRoot, code: string | null): boolean {
+    try {
+      const prev = this.store.healthFor(root.agent, root.dir)
+      if (code === null) {
+        // A format problem stays reported until a clean read clears it.
+        if (!prev || prev.state === 'not_found' || prev.state === 'unreadable') this.store.setHealth(root.agent, root.dir, 'ok', null, null)
+      } else {
+        const missing = code === 'ENOENT' || code === 'ENOTDIR'
+        const state = missing ? 'not_found' : 'unreadable'
+        const reason = missing ? null : code
+        if (prev?.state !== state || prev.reason !== reason) this.store.setHealth(root.agent, root.dir, state, reason, null)
+      }
+      return true
+    } catch (err) {
+      if (!isBusy(err)) throw err
+      this.log(`agent health deferred agent=${root.agent} code=${errCode(err)}`)
+      return false
+    }
+  }
+
   private async reconcile(r: RootState): Promise<void> {
     const { root } = r
     if (this.stopped || (root.available && !root.available())) return
@@ -310,32 +335,27 @@ export class AgentReader {
     } catch (err) {
       // A stop() can come while the listing is awaited, and the store may be closed right after it: write nothing then.
       if (this.stopped) return
-      const code = errCode(err)
       r.present = false
       r.watcher?.close()
       r.watcher = null
-      if (code === 'ENOENT' || code === 'ENOTDIR') this.store.setHealth(root.agent, root.dir, 'not_found', null, null)
-      else this.store.setHealth(root.agent, root.dir, 'unreadable', code, null)
+      this.folderHealth(root, errCode(err))
       return
     }
     if (this.stopped) return
     const appeared = !r.present
+    if (appeared && !this.folderHealth(root, null)) return
     r.present = true
-    // A folder that is back is readable again; a format problem stays reported until a clean read clears it.
-    if (appeared) {
-      const prev = this.store.healthFor(root.agent, root.dir)
-      if (!prev || prev.state === 'not_found' || prev.state === 'unreadable') this.store.setHealth(root.agent, root.dir, 'ok', null, null)
-    }
-    const known = new Map(this.store.sourcesUnder(root.dir).map((s) => [s.path, s]))
+    const known = appeared ? null : this.store.sourcesUnder(root.dir)
     for (const name of names) {
+      if (this.stopped) return
       const file = path.join(root.dir, name)
       if (!classifyFile(root, file)) continue
-      const row = known.get(file)
-      if (appeared || !row) this.dirty.set(file, r)
+      const size = known?.get(file)
+      if (size === undefined) this.dirty.set(file, r)
       else {
         try {
           const st = await stat(file)
-          if (st.size !== row.size) this.dirty.set(file, r)
+          if (st.size !== size) this.dirty.set(file, r)
         } catch {}
       }
     }
