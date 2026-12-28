@@ -7,7 +7,7 @@ import { DB_FILE } from '../capture/store.ts'
 import { close, launch, sized, type Daylens } from './daylens.ts'
 import { attach } from './work.ts'
 
-const size = { width: 1280, height: 800 }
+const size = { width: 1280, height: 680 }
 async function both(d: Daylens, name: string) {
   for (const colorScheme of ['light', 'dark'] as const) {
     await d.window.emulateMedia({ colorScheme })
