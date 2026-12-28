@@ -27,6 +27,8 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       DATABASE_URL: postgres://postgres:root@127.0.0.1:5432/daylens_ship
+      DAYLENS_DEV_SIGN_IN: '1'
+      DAYLENS_WEB_URL: http://localhost:4873
     defaults: { run: { shell: bash, working-directory: v2 } }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
