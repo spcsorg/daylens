@@ -14,6 +14,7 @@ import { getMySummary } from "@/lib/data/summaries";
 import { approveWaiting, discardWaiting, getWaiting, listClients, listTeams, sendClients } from "@/lib/data/waiting";
 import { appDb, type Db } from "@/lib/db/client";
 import { getFirm, readFirmPage, writeFirm } from "@/lib/desktop-firm";
+import { desktopSync } from "@/lib/desktop-sync";
 import { answer } from "@/lib/mcp";
 import { GET as exportTable } from "@/app/export/[table]/route";
 import { GET as exportReport } from "@/app/(admin)/reports/export/route";
@@ -369,3 +370,109 @@ async function changes(own: Env, role: string, db: Db, count: () => void) {
   await attempt("allowClaude", "", () => allowClaude(s, { redirectUri: "https://claude.ai/api/mcp/auth_callback", challenge: "x".repeat(43) }, db));
   await attempt("disconnectClaude", "", () => disconnectClaude(s, db));
 }
+
+/** A client's teams and its Private switch, in each order and from each place, and what staff and a director then get from the server. */
+it("private clients", async () => {
+  const own = await seededDatabase();
+  const wrong: string[] = [];
+  try {
+    await arrange(own);
+    vi.mocked(appDb).mockReturnValue(own.db);
+    const c = castOf(own);
+    const owner = { memberId: c.roles.owner! }, org = c.org, acc = c.team("Accounting");
+    const role = (id: string) => own.tables.members.find((x) => x.id === id)!.role;
+    const [mate, colleague] = c.inTeam("Accounting").filter((id) => role(id) === "employee" && !c.picked.includes(id) && !Object.values(c.roles).includes(id)) as [string, string];
+    const other = c.inTeam("Advisory").find((id) => role(id) === "employee" && !Object.values(c.roles).includes(id) && id !== c.adv[0])!;
+    const director = own.tables.members.find((x) => x.name === "Hana Tesfaye")!.id;
+    await data.setAccess(owner, director, { firm: null, teams: { [acc]: "everything" }, leave: false, approve: false, export: false, add: false });
+
+    let n = 0;
+    const input = (name: string, more = {}) => ({ name, code: "PCK" + n, billable: true, aliases: [], domains: [], emailDomains: [], ...more });
+    const idOf = async (name: string) => (await own.pool.query("select id from clients where name = $1", [name])).rows[0].id as string;
+    const projectOf = async (name: string) => (await own.pool.query("select p.id from projects p join clients c on c.id = p.client_id where c.name = $1", [name])).rows[0].id as string;
+    const gets = async (memberId: string, name: string) => {
+      const s = { memberId };
+      const has = async (run: () => Promise<unknown>) => JSON.stringify(await run()).includes(name);
+      const out = { sync: await has(() => desktopSync({ orgId: org, memberId })), week: await has(() => getMyWeek(s)), app: await has(() => readFirmPage(s, "my-week", new URLSearchParams())) };
+      return memberId === director ? { ...out, me: await has(() => data.getMe(s)), catalog: await has(() => data.getCatalog(s, WEEK)), reports: await has(() => getReportPage(s, { date: WEEK.from })) } : out;
+    };
+    const names = { mate, colleague, other, director };
+    type Who = keyof typeof names;
+    async function check(scenario: string, name: string, allowedTo: Who[], judged = true) {
+      for (const [who, id] of Object.entries(names) as [Who, string][]) {
+        const got: Record<string, boolean> = await gets(id, name);
+        const may = allowedTo.includes(who);
+        // Staff who aren't on it must not be able to put hours on it either.
+        if (who !== "director") {
+          const line = { date: "2026-10-12", projectId: await projectOf(name), hours: 1, description: "x" };
+          await own.pool.query("delete from timesheets where member_id = $1 and week_start = '2026-10-12'", [id]);
+          got.save = await saveMyWeek({ memberId: id }, { weekStart: "2026-10-12", version: 0, submit: false, lines: [line] }).then(() => true, () => false);
+          await own.pool.query("delete from timesheets where member_id = $1 and week_start = '2026-10-12'", [id]);
+        }
+        const seen = Object.keys(got).filter((k) => got[k]);
+        say({ kind: "private", scenario, who, may, judged, seen });
+        if (judged && !may && seen.length) wrong.push(scenario + ": " + who + " gets it from " + seen.join(", "));
+        if (judged && may && !(got.sync && got.week)) wrong.push(scenario + ": " + who + " should have it and doesn't");
+      }
+    }
+    async function scenario(title: string, make: (name: string) => Promise<unknown>, hide: ((id: string, name: string) => Promise<unknown>) | null, allowedTo: Who[] = [], judged = true) {
+      n++;
+      const name = "Copper Finch " + n;
+      await make(name);
+      // Shows the check can see it at all: before it is private, the whole team has it.
+      if (hide) {
+        const before = await gets(mate, name);
+        say({ kind: "private before", scenario: title, before });
+        expect(before.sync && before.week, title + " before it is private").toBe(true);
+        await hide(await idOf(name), name);
+      }
+      await check(title, name, allowedTo, judged);
+    }
+    const onPage = async (name: string) => {
+      const id = await data.createClient(owner, input(name, { teamIds: [acc] }));
+      await data.createProject(owner, { clientId: id, name: "Work", code: "PCKP" + n, billable: true, keywords: [] });
+      await data.putOnClient(owner, id, { teamId: acc });
+    };
+    const inSetup = (name: string, more = {}) => data.addClients(owner, [{ name, code: "PCK" + n, billable: true, private: false, teamIds: [acc], projects: [], ...more }]);
+    const byClaude = async (name: string) => {
+      await sendClients(owner, [{ name, project: "", team: "Accounting" }], own.db);
+      const rows = (await getWaiting(owner)).filter((x) => x.name === name);
+      expect(rows).toHaveLength(1);
+      await approveWaiting(owner, rows.map((x) => ({ id: x.id, project: x.project, teamIds: x.teamIds })), own.db);
+    };
+    const hide = (id: string) => data.updateClient(owner, id, { private: true });
+
+    await scenario("Clients page: teams, then private", onPage, hide);
+    await scenario("Setup: teams, then private", inSetup, hide);
+    await scenario("Setup: teams, then private, then Continue", inSetup, async (id) => { await hide(id); await data.finishStep(owner, "clients"); });
+    await scenario("Claude's list: teams, then private", byClaude, hide);
+    await scenario("Private and teams changed in one save", onPage, (id) => data.updateClient(owner, id, { private: true, teamIds: [acc] }));
+    await scenario("Already saved: teams, then private by the older code", onPage, async (id) => {
+      await own.pool.query("update clients set private = true where id = $1", [id]);
+      await own.pool.query("insert into audit_log (org_id, actor_id, action, target, detail) values ($1, $2, 'client.updated', $3, 'private on')", [org, owner.memberId, "client:" + id]);
+    });
+    await scenario("Already saved, then Continue in setup", inSetup, async (id) => {
+      await own.pool.query("update clients set private = true where id = $1", [id]);
+      await data.finishStep(owner, "clients");
+    });
+    await scenario("Setup: private with teams from the start", (name) => inSetup(name, { private: true }), null);
+    await scenario("Setup: private, then teams on a second list", async (name) => { await inSetup(name, { private: true, teamIds: [] }); await inSetup(name, { private: true }); }, null);
+    await scenario("Clients page: private, then listed under teams, then Continue", async (name) => {
+      const id = await data.createClient(owner, input(name, { private: true }));
+      await data.createProject(owner, { clientId: id, name: "Work", code: "PCKP" + n, billable: true, keywords: [] });
+      await data.updateClient(owner, id, { teamIds: [acc] });
+      await data.finishStep(owner, "clients");
+    }, null);
+    await scenario("Teams, private, then one person added on purpose", onPage, async (id) => { await hide(id); await data.putOnClient(owner, id, { memberId: mate }); }, ["mate", "director"]);
+    await scenario("Teams, private, then the team added on purpose", onPage, async (id) => { await hide(id); await data.putOnClient(owner, id, { teamId: acc }); }, ["mate", "colleague", "director"]);
+    // Who should have these isn't settled by the rules, so they are only written down.
+    await scenario("Someone added by name before it was private", async (name) => { await onPage(name); await data.putOnClient(owner, await idOf(name), { memberId: colleague }); }, hide, ["colleague"], false);
+    await scenario("Private, then opened up again", onPage, async (id) => { await hide(id); await data.updateClient(owner, id, { private: false }); }, ["mate", "colleague"], false);
+  } finally {
+    vi.mocked(appDb).mockReturnValue(env.db);
+    await own.pool.end();
+    await own.drop();
+  }
+  say({ kind: "private wrong", wrong });
+  expect(wrong).toEqual([]);
+}, 600_000);
