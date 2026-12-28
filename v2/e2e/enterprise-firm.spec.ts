@@ -1,6 +1,7 @@
 // The firm's pages inside Daylens: each one opens at once on what the server last said, changes go to the server, and
 // nobody is offered a page their rights don't give them.
 import { expect, test } from '@playwright/test'
+import type { Approvals, MyWeek, Review } from '../app/shared/firm.ts'
 import { answers, firmOf } from './firm.ts'
 import { close, launch, sized, takeErrors, type Daylens } from './daylens.ts'
 import { attach, fakeServices, member, returning, signIn } from './work.ts'
@@ -88,7 +89,13 @@ test('an approver approves a week, sends one back with a reason, and moves on wi
     const dialog = d.window.getByRole('dialog', { name: 'Send back' })
     await expect(dialog.getByRole('button', { name: 'Send back' })).toBeDisabled()
     await dialog.getByRole('textbox').fill('Tuesday looks too long.')
+    // The updated sheet arrives before the queue, while Send back is still busy.
+    await service.evaluate((s) => void (s.holdApprovals = Promise.withResolvers<void>()))
     await dialog.getByRole('button', { name: 'Send back' }).click()
+    await expect(main(d).getByText('Tuesday looks too long.')).toBeAttached()
+    await expect(dialog).toBeVisible()
+    await expect(dialog.getByRole('alert')).toHaveCount(0)
+    await service.evaluate((s) => s.holdApprovals!.resolve())
     await expect(dialog).toHaveCount(0)
     await expect(main(d).getByText('Tuesday looks too long.')).toBeVisible()
     await expect(place(d, 'Approvals')).toHaveAccessibleName('Approvals')
@@ -101,6 +108,42 @@ test('an approver approves a week, sends one back with a reason, and moves on wi
     await expect(main(d).getByText(/^Approved by you/)).toBeVisible()
     await expect(main(d).getByRole('button', { name: 'Reopen' })).toHaveCount(0)
     await done(d, service)
+  } finally {
+    await close(d)
+  }
+})
+
+test('a refused send-back keeps the note but cannot retry it on a resubmission', async () => {
+  const { d, service } = await start('approver')
+  try {
+    await place(d, 'Approvals').click()
+    await main(d).getByRole('button', { name: 'Send back' }).click()
+    const dialog = d.window.getByRole('dialog', { name: 'Send back' })
+    await dialog.getByRole('textbox').fill('Check Tuesday.')
+    await service.evaluate((s) => {
+      const answers = s.firm!.answers
+      const review = answers['approval sheet-p1'] as Review
+      review.version += 4
+      review.rows[1]!.descriptions = ['Corrected Tuesday']
+      const queue = answers.approvals as Approvals
+      queue.people.find((p) => p.sheet?.id === review.id)!.sheet!.version = review.version
+      s.refuse = 'The week changed.'
+    })
+    const submit = dialog.getByRole('button', { name: 'Send back' })
+    await submit.click()
+    await expect(main(d).getByText('Corrected Tuesday')).toBeAttached()
+    await service.evaluate((s) => void (s.refuse = null))
+    await expect(dialog.getByRole('alert')).toHaveText('This week changed. Cancel and check it again.')
+    await expect(dialog.getByRole('textbox')).toHaveValue('Check Tuesday.')
+    await expect(submit).toBeDisabled()
+    await dialog.getByRole('button', { name: 'Cancel' }).click()
+    await main(d).getByRole('button', { name: 'Send back' }).click()
+    await dialog.getByRole('textbox').fill('Check Friday.')
+    await submit.click()
+    await expect(dialog).toHaveCount(0)
+    expect(await service.evaluate((s) => s.changes)).toEqual([
+      { change: 'send-back', body: { sheet: { id: 'sheet-p1', version: 7 }, comment: 'Check Friday.' } },
+    ])
   } finally {
     await close(d)
   }
@@ -136,6 +179,39 @@ test('someone fills in their week, keeps it while they look elsewhere, and sends
     expect(sent).toMatchObject({ change: 'my-week', body: { weekStart: '2031-03-03', version: 0, submit: true } })
     expect((sent!.body as { lines: unknown[] }).lines).toContainEqual({ date: '2031-03-05', projectId: 'kestrel-payroll', hours: 2, description: '' })
     await done(d, service)
+  } finally {
+    await close(d)
+  }
+})
+
+test('a week sent and approved elsewhere shows the firm’s hours without losing local edits', async () => {
+  const { d, service } = await start('employee')
+  try {
+    await place(d, 'My timesheet').click()
+    const tuesday = main(d).getByRole('region', { name: 'Tuesday 4 March' })
+    await tuesday.getByRole('spinbutton').fill('6.5')
+    const refresh = async (status: MyWeek['status']) => {
+      await place(d, 'Today').click()
+      await service.evaluate((s, status) => {
+        const week = s.firm!.answers['my-week'] as MyWeek
+        week.version++
+        week.status = status
+      }, status)
+      await place(d, 'My timesheet').click()
+    }
+    await refresh('submitted')
+    await expect(main(d).getByText('Waiting for approval')).toBeVisible()
+    await expect(tuesday.getByText('7h 30m', { exact: true })).toBeVisible()
+    await refresh('approved')
+    await expect(main(d).getByText('Approved', { exact: true })).toBeVisible()
+    await expect(main(d).getByText('15h', { exact: true })).toBeVisible()
+    await expect(tuesday.getByText('7h 30m', { exact: true })).toBeVisible()
+    await refresh('submitted')
+    await expect(main(d).getByText('Waiting for approval')).toBeVisible()
+    await refresh('rejected')
+    await expect(tuesday.getByRole('spinbutton')).toHaveValue('6.5')
+    await expect(main(d).getByText('Not saved yet')).toBeVisible()
+    expect(await service.evaluate((s) => s.changes)).toEqual([])
   } finally {
     await close(d)
   }

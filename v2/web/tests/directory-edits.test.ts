@@ -1,10 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
-import { afterAll, beforeAll, expect, it } from "vitest";
-import { getDirectory, ValidationError } from "@/lib/data";
+import { afterAll, beforeAll, expect, it, vi } from "vitest";
+import { getDirectory, setAccess, ValidationError } from "@/lib/data";
 import { AccessError } from "@/lib/data/access";
 import { editDirectory, type DirectoryEdit } from "@/lib/data/directory";
 import { asAdmin } from "@/lib/db/client";
+import * as store from "@/lib/db/store";
 import { makeFirmAdmin, seededDatabase } from "./db";
 
 let env: Awaited<ReturnType<typeof seededDatabase>>;
@@ -27,7 +28,7 @@ afterAll(async () => {
   await env.drop();
 });
 
-async function overlap(first: DirectoryEdit, second: DirectoryEdit) {
+async function overlap(first: DirectoryEdit, second: DirectoryEdit | (() => Promise<void>)) {
   // Hold both transactions open until each is waiting on the audit log or the other writer.
   const gate = await env.pool.connect();
   try {
@@ -35,7 +36,7 @@ async function overlap(first: DirectoryEdit, second: DirectoryEdit) {
     await gate.query("lock table audit_log in share mode");
     const writes = Promise.allSettled([
       editDirectory({ memberId: admin }, first, env.db),
-      editDirectory({ memberId: owner() }, second, env.db),
+      typeof second === "function" ? second() : editDirectory({ memberId: owner() }, second, env.db),
     ]);
     await expect.poll(async () => {
       const waiting = await env.pool.query("select count(*)::int n from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'");
@@ -142,4 +143,36 @@ it("keeps one team when two admins replace the same person's membership together
   expect(person.teamIds).toHaveLength(1);
   expect(choices).toContain(person.teamIds[0]);
   await editDirectory(actor, { kind: "team", memberId, teamId: person.teamIds[0]! }, env.db);
+});
+
+it("cannot assign a week to someone becoming an admin without approval rights", async () => {
+  const { db, pool } = env;
+  const approverId = randomUUID();
+  await pool.query(`insert into members (id, org_id, name, email, title, role, status)
+    values ($1, $2, 'New lead', 'lead@example.test', '', 'approver', 'active')`, [approverId, staff().orgId]);
+  const writes = await overlap({ kind: "approver", memberId: staff().id, approverId }, () =>
+    setAccess({ memberId: owner() }, approverId, { firm: "statistics", teams: {}, approve: false, add: false, leave: false, export: false }, db));
+  expect(writes.filter((w) => w.status === "fulfilled")).toHaveLength(1);
+  expect(writes.find((w) => w.status === "rejected")?.reason).toBeInstanceOf(ValidationError);
+});
+
+it("keeps a replacement chosen while the former approver becomes an admin", async () => {
+  const { db, tables } = env;
+  const [former, next] = tables.members.filter((m) => m.role === "approver");
+  const memberId = staff().id;
+  const assign = (approverId: string) => editDirectory({ memberId: admin }, { kind: "approver", memberId, approverId }, db);
+  await assign(former!.id);
+  const load = store.loadOrg;
+  const spy = vi.spyOn(store, "loadOrg").mockImplementationOnce(async (tx, actor) => {
+    const data = await load(tx, actor);
+    await assign(next!.id);
+    return data;
+  });
+  try {
+    await setAccess({ memberId: owner() }, former!.id, { firm: "everything", teams: {}, approve: true, add: false, leave: false, export: false }, db);
+    const directory = await getDirectory({ memberId: owner() }, db);
+    expect(directory.people.find((p) => p.id === memberId)?.approverId).toBe(next!.id);
+  } finally {
+    spy.mockRestore();
+  }
 });

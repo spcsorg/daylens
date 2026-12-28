@@ -52,8 +52,8 @@ function Week({ week }: { week: MyWeek }) {
   const { draft, busy } = useDraft(week.weekStart)
   const [everyDay, setEveryDay] = useState(false)
   const [checked, setChecked] = useState(false)
-  const lines = draft?.lines ?? week.lines
   const editable = week.status === 'draft' || week.status === 'rejected'
+  const lines = editable && draft ? draft.lines : week.lines
   const isoDay = (date: string) => new Date(`${date}T00:00:00Z`).getUTCDay() || 7
   const days = week.tracked.filter((d) => everyDay || d.seconds > 0 || here?.some((h) => h.date === d.date && Math.max(h.here_ms, h.waits_ms) >= QUARTER) || lines.some((l) => l.date === d.date) || week.workingDays.includes(isoDay(d.date)))
 

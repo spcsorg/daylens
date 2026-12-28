@@ -1,10 +1,13 @@
-import { sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { AccessError } from "@/lib/data/access";
 import { approveTimesheets, getCatalog, getMe, getOverview, getPeople, getPerson, getTimesheetExport, getTimesheetReview, getTimesheets, rejectTimesheet, reopenTimesheet, ValidationError } from "@/lib/data";
 import { getClientSummary } from "@/lib/data/client-summary";
+import { getMyWeek, saveMyWeek } from "@/lib/data/my-week";
 import { getReports } from "@/lib/data/reports";
 import { asAdmin } from "@/lib/db/client";
+import { timesheetLines } from "@/lib/db/schema";
+import * as store from "@/lib/db/store";
 import { NOW, seededDatabase } from "./db";
 
 let env: Awaited<ReturnType<typeof seededDatabase>>;
@@ -208,6 +211,33 @@ describe("an approved timesheet", () => {
 });
 
 describe("a stale review", () => {
+  it("keeps the approved hours when a week is replaced during an export", async () => {
+    const { db } = env;
+    const owner = { memberId: env.tables.members.find((m) => m.role === "owner")!.id };
+    const employee = { memberId: env.tables.members.find((m) => m.role === "employee" && m.approverId)!.id };
+    const weekStart = "2031-03-03";
+    const projectId = (await getMyWeek(employee, weekStart, db)).projects.find((p) => p.dates.includes(weekStart))!.id;
+    const send = (version: number, hours: number) => saveMyWeek(employee, {
+      weekStart, version, submit: true, lines: [{ date: weekStart, projectId, hours, description: "Review" }],
+    }, db);
+    const first = await send(0, 2);
+    const id = first.id!;
+    await approveTimesheets(owner, [{ id, version: first.version }], db);
+    const load = store.loadTimesheets;
+    vi.spyOn(store, "loadTimesheets").mockImplementationOnce(async (tx, t, orgId, start, ids, withLines) => {
+      await load(tx, t, orgId, start, ids, false);
+      await reopenTimesheet(owner, t.timesheets[0]!, "Check the hours", db);
+      await rejectTimesheet(owner, { id, version: (await row(id)).version }, "Include Friday", db);
+      await send((await row(id)).version, 9);
+      // Read only the lines, keeping the approval the export already saw.
+      if (withLines) t.timesheetLines = await tx.select().from(timesheetLines).where(eq(timesheetLines.timesheetId, id));
+    });
+    const exported = await getTimesheetExport(owner, { weekStart }, db);
+    expect(exported.queue.people.find((p) => p.sheet?.id === id)).toMatchObject({ status: "approved", hours: 2 });
+    expect(exported.lines.map((l) => l.hours)).toEqual([2]);
+    expect((await getTimesheetReview(owner, id, db)).rows[0]?.total).toBe(9);
+  });
+
   it("is refused when the timesheet changed since the admin read it", async () => {
     const [s] = await sheets("Tax", "submitted");
     const shown = (await getTimesheets(as("Diane Ingabire"), { weekStart: WEEK }, env.db)).people.find((p) => p.sheet?.id === s!.id)!;

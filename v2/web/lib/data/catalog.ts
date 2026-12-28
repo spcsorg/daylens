@@ -1,4 +1,5 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
+import type { PgTransactionConfig } from "drizzle-orm/pg-core";
 import type { Access } from "./access";
 import { AccessError, dashboardAccess, mayList, requireAssignee, requirePower, type Session } from "./access";
 import { appDb, asAdmin, LOOKING, type Db, type Tx } from "../db/client";
@@ -126,7 +127,7 @@ export async function audit(tx: Tx, access: { org: { id: string }; member: { id:
   await tx.insert(s.auditLog).values({ orgId: access.org.id, actorId: access.member.id, action, target, detail });
 }
 
-export function asWriter<T>(session: Session, db: Db, fn: (tx: Tx, t: Tables, access: Access) => Promise<T>, lock?: "create" | "clients" | { memberId: string }) {
+export function asWriter<T>(session: Session, db: Db, fn: (tx: Tx, t: Tables, access: Access) => Promise<T>, lock?: "create" | "clients" | { memberId: string }, config?: PgTransactionConfig) {
   return asAdmin(db, session.memberId, async (tx) => {
     // Only owners can lock org or member rows for update. Serialize before reading the directory.
     if (lock) {
@@ -141,15 +142,15 @@ export function asWriter<T>(session: Session, db: Db, fn: (tx: Tx, t: Tables, ac
       if (now!.looking) throw new AccessError(LOOKING);
     }
     return fn(tx, t, access);
-  });
+  }, config);
 }
 
 /** asWriter, for someone who may add clients. */
-export const asEditor: typeof asWriter = (session, db, fn, lock) =>
+export const asEditor: typeof asWriter = (session, db, fn, lock, config) =>
   asWriter(session, db, (tx, t, access) => {
     requirePower(access, "add");
     return fn(tx, t, access);
-  }, lock);
+  }, lock, config);
 
 function findClient(t: Tables, access: Access, id: string) {
   const client = t.clients.find((c) => c.id === id && c.orgId === access.org.id);
