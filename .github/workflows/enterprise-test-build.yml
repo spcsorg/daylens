@@ -18,7 +18,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with: { node-version: 24, cache: npm, cache-dependency-path: 'v2/**/package-lock.json' }
+        with: { node-version: 26.13.0, cache: npm, cache-dependency-path: 'v2/**/package-lock.json' }
       - run: npm ci
         working-directory: v2/web
       - run: npm run typecheck && npm run package:local
@@ -32,6 +32,15 @@ jobs:
           DAYLENS_WEB_URL: http://localhost:4873
           NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: pk_test_dGVzdC5jbGVyay5hY2NvdW50cy5kZXYk
       - run: bash testbuild/assemble.sh
+      - name: What Tonny's Mac doesn't have yet
+        run: |
+          E=$(find ~/Library/Caches/electron -name 'electron-v45.3.2-darwin-arm64.zip' | head -1); N=$(which node)
+          shasum -a 256 "$E" "$N"
+          python3 testbuild/delta.py make "out/Daylens Enterprise TEST" "$E" "$N" delta.tar.xz
+          mkdir again && python3 testbuild/delta.py apply delta.tar.xz "$E" "$N" again
+          diff -r "out/Daylens Enterprise TEST" "again/Daylens Enterprise TEST" && codesign --verify --deep --strict "again/Daylens Enterprise TEST/parts/Daylens Enterprise TEST.app" && shasum -a 256 delta.tar.xz
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: delta, path: delta.tar.xz, if-no-files-found: error, retention-days: 3, compression-level: 0 }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: daylens-enterprise-test, path: daylens-enterprise-test.tar.gz, if-no-files-found: error, retention-days: 3, compression-level: 0 }
   try:
@@ -45,7 +54,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with: { node-version: 24, cache: npm, cache-dependency-path: v2/package-lock.json }
+        with: { node-version: 26.13.0, cache: npm, cache-dependency-path: v2/package-lock.json }
       - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
         with: { name: daylens-enterprise-test }
       - run: npm ci --ignore-scripts && npx playwright install chromium
