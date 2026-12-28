@@ -146,13 +146,29 @@ it("doesn't let an admin of some teams make a client private while another team 
   expect(rows).toEqual([{ private: false, teams: 2 }]);
 });
 
-it("holds when Continue or Claude's list is saved at the same moment", async () => {
-  for (const n of [1, 2, 3, 4]) {
-    const name = `Alder ${n}`;
-    const client = await createClient(as(owner), { ...blank, name, code: `AL${n}` }, env.db);
-    await sendClients(as(owner), [{ name, project: "Audit", team: "Advisory" }], env.db);
-    const seen = await getWaiting(as(owner), env.db);
-    await Promise.allSettled([finishStep(as(owner), "clients", env.db), makePrivate(client), approveWaiting(as(owner), seen, env.db)]);
-    expect(await whereSeen(name), name).toEqual([]);
+it("saves one change to who's on a client at a time, so two at once can't leave a team on a private one", async () => {
+  await addClients(as(owner), [{ ...row, name: "Alder Wharf", code: "ALD" }], env.db);
+  const client = await idOf("Alder Wharf");
+  const projectId = await projectOf(client);
+  const hold = await env.pool.connect();
+  try {
+    await hold.query("begin");
+    await hold.query("select pg_advisory_xact_lock(hashtextextended($1::text || ':clients', 0))", [adviser.orgId]);
+    const writes = Promise.all([
+      finishStep(as(owner), "clients", env.db),
+      updateProject(as(owner), projectId, { name: "Lease advice" }, env.db),
+      assign(as(owner), { projectId, memberId: adviser.memberId }, env.db),
+      makePrivate(client),
+    ]);
+    await vi.waitFor(async () => {
+      const { rows } = await hold.query("select count(*)::int as waiting from pg_locks where locktype = 'advisory' and not granted and database = (select oid from pg_database where datname = current_database())");
+      expect(rows).toEqual([{ waiting: 4 }]);
+    }, 5_000);
+    await hold.query("commit");
+    await writes;
+  } finally {
+    hold.release();
   }
+  const { rows } = await env.pool.query("select count(*)::int as teams from assignments where project_id = $1 and team_id is not null", [projectId]);
+  expect(rows).toEqual([{ teams: 0 }]);
 });
