@@ -117,6 +117,7 @@
   .report-metrics .metric:nth-child(n+3) { border-top: 1px solid var(--line); }
 }
 @media (max-width: 760px) {
+  .report-body .header .icon-btn.outline { width: 40px; height: 40px; }
   .report-body > :not(.header, [popover]) { margin-inline: 20px; }
   .report-ask > :not(.header) { width: auto; margin-inline: 20px; }
   .report-ask > form { margin-bottom: 16px; }
