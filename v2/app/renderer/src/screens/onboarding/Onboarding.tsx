@@ -11,7 +11,7 @@ import { AiRow } from '../chat/ChooseAi.tsx'
 import { choose, firstOf, loadHarnesses, useChat } from '../chat/store.ts'
 import { useOpenPrivacy } from '../settings/AiTab.tsx'
 import { useShareChoice, useShareLine } from '../settings/ShareUsage.tsx'
-import { Welcome, type WelcomeAuth } from './Welcome.tsx'
+import { FirstRun, Welcome, type WelcomeAuth } from './Welcome.tsx'
 import './onboarding.css'
 
 const ENTERPRISE = import.meta.env.VITE_DAYLENS_ENTERPRISE === '1'
@@ -29,7 +29,7 @@ const workAuth: WelcomeAuth = {
 }
 
 /**
- * Window-title permission, then an AI for Chat, then Today. Enterprise builds open on the welcome steps
+ * Window-title permission, then an AI for Chat, then Today. Enterprise builds open on sign-in and the welcome
  * instead, which record nothing until Start Daylens, ask for the permission only while it is still missing, and go
  * straight to Today after it.
  */
@@ -37,7 +37,6 @@ export function Onboarding({ shell, onDone }: { shell: ShellState | null; onDone
   const work = shell?.workAccount
   // Pressed before the app last closed: setup goes on from there, already recording.
   const started = !!work?.member && !!shell?.saw_firm
-  const [resumed, setResumed] = useState(started)
   const [step, setStep] = useState<'welcome' | 'waiting' | 'permission' | 'ai'>(started ? 'waiting' : ENTERPRISE ? 'welcome' : 'permission')
   const [visited, setVisited] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -73,11 +72,11 @@ export function Onboarding({ shell, onDone }: { shell: ShellState | null; onDone
   }
   useEffect(() => {
     if (!started || saving || step !== 'welcome') return
-    setResumed(true)
     setStep('waiting')
   }, [started])
   useEffect(() => {
-    if (step === 'permission' && notApplicable) return afterPermission()
+    // A recorder slow to say the permission is there leaves nothing to do on this page.
+    if (step === 'permission' && (notApplicable || (ENTERPRISE && allowed && !visited))) return afterPermission()
     if (step !== 'waiting' || seesNoWindows(shell)) return
     if (allowed || notApplicable) return void finish()
     if (permission) return setStep('permission')
@@ -93,7 +92,11 @@ export function Onboarding({ shell, onDone }: { shell: ShellState | null; onDone
   if (!signedOut && seesNoWindows(shell)) return <NoWindows shell={shell} choice={choice} text={noWindowsText(shell)} onDone={onDone} />
   if (signedOut || (ENTERPRISE && (step === 'welcome' || step === 'waiting'))) {
     const auth = signedOut ? { ...workAuth, error: work.error } : work ? undefined : testAuth
-    return <Welcome key={String(resumed)} reread={resumed} auth={auth} firm={work?.member?.orgName} starting={saving || step === 'waiting'} onStart={() => void start()} />
+    return (
+      <FirstRun>
+        <Welcome auth={auth} name={work?.member?.name} firm={work?.member?.orgName} started={started} starting={saving || step === 'waiting'} onStart={() => void start()} />
+      </FirstRun>
+    )
   }
   if (step === 'ai') return <FirstAi shell={shell} choice={choice} onDone={onDone} />
   const openSettings = async () => {
@@ -104,69 +107,73 @@ export function Onboarding({ shell, onDone }: { shell: ShellState | null; onDone
     allow.opened(r.result)
     setVisited(true)
   }
-  return (
-    <div className="onboarding">
-      <div className="onboarding-col">
-        <h1>Let Daylens see your windows</h1>
-        <div className="chat-card">
-          <img src="./app-icon.png" width={24} height={24} alt="" />
-          <span className="chat-card-text">
-            <span className="chat-card-title">Accessibility</span>
-            {visited && !allowed && <span className="chat-card-detail">{drags ? 'Turn on Daylens in the list' : allow.text}</span>}
+  const title = <h1>Let Daylens see your windows</h1>
+  const rest = (
+    <>
+      <div className="chat-card">
+        <img src="./app-icon.png" width={24} height={24} alt="" />
+        <span className="chat-card-text">
+          <span className="chat-card-title">Accessibility</span>
+          {visited && !allowed && <span className="chat-card-detail">{drags ? 'Turn on Daylens in the list' : allow.text}</span>}
+        </span>
+        {allowed && (
+          <span className="chat-choice-mark ob-ok" role="img" aria-label="Allowed">
+            <Icon name="check" />
           </span>
-          {allowed && (
-            <span className="chat-choice-mark ob-ok" role="img" aria-label="Allowed">
-              <Icon name="check" />
-            </span>
-          )}
-        </div>
-        {share.line}
-        <div className="ob-actions">
-          {allowed ? (
-            <Button kind="primary" size="large" enter loading={saving} onClick={() => void goOn()}>
-              Continue
+        )}
+      </div>
+      {share.line}
+      <div className={ENTERPRISE ? 'wl-actions' : 'ob-actions'}>
+        {allowed ? (
+          <Button kind="primary" size="large" enter={!ENTERPRISE} loading={saving} onClick={() => void goOn()}>
+            Continue
+          </Button>
+        ) : (
+          <>
+            <Button kind="primary" size="large" enter={!ENTERPRISE} onClick={() => void openSettings()}>
+              Open System Settings
             </Button>
-          ) : (
-            <>
-              <Button kind="primary" size="large" enter onClick={() => void openSettings()}>
-                Open System Settings
+            {visited && (
+              <Button kind="quiet" size="large" onClick={() => void goOn()}>
+                Continue without
               </Button>
-              {visited && (
-                <Button kind="quiet" size="large" onClick={() => void goOn()}>
-                  Continue without
-                </Button>
-              )}
-            </>
-          )}
-        </div>
-        {drags && !allowed && (
-          <p className="ob-detail">Already on? Remove Daylens from the list, then add it again.</p>
+            )}
+          </>
         )}
       </div>
       {drags && !allowed && (
-        <div className="drag-tile" draggable onDragStart={(e) => (e.preventDefault(), void bridge.action({ a: 'drag_helper' }))}>
-          <img src="./app-icon.png" width={36} height={36} alt="" draggable={false} />
-          <div className="ob-row-text">
-            <span className="ob-label">Drag Daylens into the list</span>
-            <span className="ob-detail">This turns green by itself.</span>
-          </div>
-        </div>
+        <p className="ob-detail">Already on? Remove Daylens from the list, then add it again.</p>
       )}
+    </>
+  )
+  const tile = drags && !allowed && (
+    <div className="drag-tile" draggable onDragStart={(e) => (e.preventDefault(), void bridge.action({ a: 'drag_helper' }))}>
+      <img src="./app-icon.png" width={36} height={36} alt="" draggable={false} />
+      <div className="ob-row-text">
+        <span className="ob-label">Drag Daylens into the list</span>
+        <span className="ob-detail">This turns green by itself.</span>
+      </div>
     </div>
   )
-}
-
-/** For someone who finished setup before the welcome said what the firm sees. Recording goes on behind it. */
-export function FirmPage({ firm }: { firm: string }) {
-  const toast = useToast()
-  const [saving, setSaving] = useState(false)
-  const read = async () => {
-    setSaving(true)
-    const r = await act({ a: 'work_start' })
-    setSaving(false)
-    if (!r.ok) toast({ text: errorText(r.error), error: true })
-  }
-  return <Welcome reread firm={firm} starting={saving} onStart={() => void read()} />
+  if (ENTERPRISE)
+    return (
+      <FirstRun>
+        <div className="wl-content">
+          <div className="wl-heading">{title}</div>
+          {rest}
+        </div>
+        {tile}
+      </FirstRun>
+    )
+  return (
+    <div className="onboarding">
+      <div className="onboarding-col">
+        {title}
+        {rest}
+      </div>
+      {tile}
+    </div>
+  )
 }
 
 function NoWindows({ shell, choice, text, onDone }: { shell: ShellState | null; choice: ReturnType<typeof useShareChoice>; text: string; onDone: () => void }) {
