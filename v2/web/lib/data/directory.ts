@@ -1,6 +1,7 @@
 import { and, eq, sql } from "drizzle-orm";
 import { appDb, type Db } from "../db/client";
 import { clientAssignments, teamMembers } from "../db/schema";
+import { localDate } from "../domain/time";
 import { AccessError, requireMemberInScope, requirePower, type Session } from "./access";
 import { asWriter, audit, ValidationError } from "./catalog";
 
@@ -52,6 +53,14 @@ export function editDirectory(session: Session, input: DirectoryEdit, db: Db = a
       const { clientId, assigned } = input;
       if (typeof assigned !== "boolean" || !t.clients.some((c) => c.id === clientId && !c.archivedAt)) {
         throw new ValidationError({ clientId: "Choose an active client in this firm." });
+      }
+      if (assigned) {
+        const today = localDate(Date.now(), access.org.policy.timeZone);
+        const eligible = await tx.execute(sql`select 1 from projects p join assignments a on a.org_id = p.org_id and a.project_id = p.id
+          where p.org_id = ${orgId} and p.client_id = ${clientId} and p.archived_at is null
+            and (a.member_id = ${memberId} or exists (select 1 from team_members tm where tm.org_id = a.org_id and tm.team_id = a.team_id and tm.member_id = ${memberId}))
+            and (a.starts_at is null or a.starts_at <= ${today}::date) and (a.ends_at is null or a.ends_at >= ${today}::date) limit 1`);
+        if (!eligible.rowCount) throw new ValidationError({ clientId: "On the Clients page, put this person on an open project for this client first." });
       }
       const result = assigned
         ? await tx.insert(clientAssignments).values({ orgId, memberId, clientId }).onConflictDoNothing()

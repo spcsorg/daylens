@@ -244,12 +244,19 @@ async function directory() {
   assert(inherited.projects.length > 0);
   const [extra] = await rows(`select id, name from clients where org_id=$1 and archived_at is null and billable and not (id = any($2)) order by name`,
     member.orgId, inherited.clients.map(c=>c.id));
+  const blocked = details.getByRole("switch", {name:extra.name, exact:true});
+  await blocked.click();
+  await details.getByText(/On the Clients page/).waitFor();
+  await one(`insert into assignments (org_id, member_id, project_id)
+    select org_id, $1, id from projects where client_id=$2 and archived_at is null limit 1 returning id`, member.memberId, extra.id);
+  const eligible = await desktopSync(member);
+  assert(eligible.projects.some(p => p.clientId === extra.id));
   const toggle = details.getByRole("switch", {name:extra.name, exact:true});
   await toggle.click();
   await details.getByRole("switch", {name:extra.name, exact:true, checked:true}).waitFor();
   const catalog = await desktopSync(member);
   assert(catalog.clients.some(c => c.id === extra.id));
-  assert.deepEqual(catalog.projects, inherited.projects);
+  assert.deepEqual(catalog.projects, eligible.projects);
   await one(`select m.id from members m join members a on a.id=m.approver_id join team_members tm on tm.member_id=m.id join teams t on t.id=tm.team_id
     join client_assignments ca on ca.member_id=m.id where m.id=$1 and a.name='Patrick Mugisha' and t.name='Accounting' and ca.client_id=$2`, member.memberId, extra.id);
   await shot(page, "assignments");
