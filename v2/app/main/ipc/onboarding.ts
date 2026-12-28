@@ -10,7 +10,6 @@ export const onboarding: ActionHandlers<OnboardingAction> = {
   work_send: (ctx, a) => ctx.work(a),
   work_verify: (ctx, a) => ctx.work(a),
   work_sign_out: (ctx, a) => ctx.work(a),
-  work_welcome: (ctx, a) => ctx.work(a),
   work_start: (ctx, a) => ctx.work(a),
   drag_helper: async (ctx) => {
     ctx.win()?.webContents.startDrag({ file: paths.helperDrag, icon: paths.appIcon })

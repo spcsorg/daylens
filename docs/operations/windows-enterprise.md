@@ -52,8 +52,6 @@ Daylens asks the dashboard for a newer version ten seconds after sign-in and eve
 
 Installers made before 27 December 2026 have no updater. Install the current one over them once: the record, the sign-in and the settings stay.
 
-Someone who finished setup in one of those sees what the firm sees once, after the update, and recording carries on meanwhile.
-
 ## Local Windows pilot
 
 ### Start the local dashboard
@@ -102,7 +100,7 @@ A missing or invalid pair disables delivery. Only hosted desktop builds require 
 
 Use a provisioned test account and invented data. Verify the [capture requests](https://posthog.com/docs/api/capture) in PostHog’s live events for the intended project. Check each source and the [privacy boundary](../privacy-and-security.md#where-data-lives-and-what-can-leave-the-computer). Only the event, source, temporary ID, timestamp, privacy controls and numeric Ask usage belong in the payload alongside the public token.
 
-1. Build a desktop funnel from `code_requested`, `code_sent`, `code_verified`, `welcome_calendar`, `welcome_capture`, `welcome_ask` and `welcome_completed`. The middle three record Continue. Check the first three on web too. A refused attempt emits `sign_in_failed`.
+1. Build a desktop funnel from `code_requested`, `code_sent`, `code_verified` and `welcome_completed`. Versions before 2.0.0-beta.4 also sent `welcome_calendar`, `welcome_capture` and `welcome_ask`, one for each page they had. Check the first three on web too. A refused attempt emits `sign_in_failed`.
 2. Check `sync_succeeded` and `sync_failed` on changes of sync outcome. Block only the sync endpoint to reproduce failure. Confirm recovery. `ask_requested` counts each Chat question sent or asked again, with nothing of the question.
 3. Check web `reports_opened`, `reports_asked` and `report_exported`. Check server `member_provisioned`, `directory_updated`, `week_submitted`, `week_approved`, `week_returned` and `week_reopened` on committed actions. A bulk approval counts once.
 4. Block PostHog and confirm sign-in, work and submissions still succeed. Offline events can be lost. The desktop launch, Ask process, browser page and each server write have separate random IDs. Use event counts for totals and limit funnels to one visit.
