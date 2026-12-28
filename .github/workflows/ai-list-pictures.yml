@@ -1,0 +1,40 @@
+name: AI list pictures
+on:
+  push:
+    branches: [ai-list-pictures]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+        working-directory: v2
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: v2/package-lock.json
+      - run: npm ci
+      - run: npm run build:sqlite
+      - run: npm run app:build
+      - run: PHASE=after npm run e2e -- pictures.spec personal-daylight --output build/e2e/after
+      - if: always()
+        run: git show 9d3d7e0cfc126cc277d844f2ff33b4f60cb35862:v2/app/renderer/src/screens/onboarding/personal-start.css > app/renderer/src/screens/onboarding/personal-start.css && npm run app:build && PHASE=before npm run e2e -- pictures.spec --output build/e2e/before
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: ai-list-${{ matrix.os }}
+          path: v2/build/pictures/*.png
+          retention-days: 7
