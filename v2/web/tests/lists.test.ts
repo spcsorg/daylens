@@ -84,7 +84,7 @@ it("tells a client called like a team from a heading, when the list has a column
   expect(short(clientsFrom([box("Client,Team\nTax,Accounting\nAccounting,", null)], firm)).map((x) => [x[0], x[2]])).toEqual([["Tax", "a"], ["Accounting", ""]]);
 });
 
-const people = { teams, domains: ["calderwood.example"], emails: ["ines@calderwood.example"] };
+const people = { teams, domains: ["calderwood.example"], emails: ["ines@calderwood.example"], deactivatedEmails: [] };
 const who = ({ rows }: { rows: SetupPerson[] }) => rows.map((p) => [p.name, p.email, p.teamId, p.role]);
 
 it("reads people from lines, columns and an email's addresses", () => {
@@ -92,6 +92,20 @@ it("reads people from lines, columns and an email's addresses", () => {
     .toEqual([["Clara Nshuti", "clara@calderwood.example", "a", "director"], ["Bruno Keza", "bruno@calderwood.example", null, "staff"]]);
   expect(who(peopleFrom([box("Clara Nshuti <clara@calderwood.example>; Bruno Keza <bruno@calderwood.example>", null)], people)).map((x) => x[0])).toEqual(["Clara Nshuti", "Bruno Keza"]);
   expect(who(peopleFrom([box("First name,Surname,Work email,Department\nGrace,Uwera,grace@calderwood.example,Tax", null)], people))).toEqual([["Grace Uwera", "grace@calderwood.example", "t", "staff"]]);
+});
+
+it("doesn't give a team called Admin the Admin role", () => {
+  const firm = { ...people, teams: [...teams, { id: "office", name: "Admin" }] };
+  const list = box("Linn Vale, linn@calderwood.example, Admin\nCal Reed, cal@calderwood.example, Admin, Approver", null);
+  expect(who(peopleFrom([list], firm))).toEqual([
+    ["Linn Vale", "linn@calderwood.example", "office", "staff"],
+    ["Cal Reed", "cal@calderwood.example", "office", "approver"],
+  ]);
+});
+
+it("keeps apostrophes in work emails when matching repeated addresses", () => {
+  const list = box("Pip Row,  'O'ROW@Calderwood.example'  , Tax\nPip Row <o'row@calderwood.example>", null);
+  expect(who(peopleFrom([list], people))).toEqual([["Pip Row", "o'row@calderwood.example", "t", "staff"]]);
 });
 
 it("says what each person needs before they can be added", () => {

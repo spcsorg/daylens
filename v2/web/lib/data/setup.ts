@@ -73,7 +73,8 @@ export function setup(t: Tables, session: Session) {
     /** Removed clients keep their codes, and one that comes back on a list comes back as it was. */
     archived: t.clients.filter((c) => c.orgId === org.id && c.archivedAt).map((c) => ({ name: c.name, code: c.code, private: !!c.private, billable: c.billable })),
     domains: org.domains.map((d) => d.trim().toLowerCase()),
-    emails: t.members.filter((m) => m.orgId === org.id).map((m) => m.email.trim().toLowerCase()),
+    emails: active.map((m) => m.email.trim().toLowerCase()),
+    deactivatedEmails: t.members.filter((m) => m.orgId === org.id && m.status === "deactivated").map((m) => m.email.trim().toLowerCase()),
     people: active.filter((m) => m.id !== member.id).map((m) => ({
       id: m.id,
       name: m.name,

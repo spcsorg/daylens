@@ -228,8 +228,9 @@ export function clientProblems(rows: DraftClient[], firm: FirmClients) {
   return problems;
 }
 
-const EMAIL = /[^\s<>()"',;]+@[^\s<>()"',;]+/;
-type FirmPeople = Pick<Setup, "domains" | "emails"> & { teams: Team[] };
+const EMAIL = /[^\s<>()",;]+@[^\s<>()",;]+/;
+export const DEACTIVATED_EMAIL = "This person is deactivated. An owner can reactivate them in Settings › Members.";
+type FirmPeople = Pick<Setup, "domains" | "emails" | "deactivatedEmails"> & { teams: Team[] };
 
 /** Adds the people the lists name to the rows already waiting. It reads columns, "Name, email, team" lines and addresses copied from an email. */
 export function peopleFrom(sheets: Sheet[], firm: FirmPeople, have: DraftPerson[] = []) {
@@ -262,12 +263,13 @@ export function peopleFrom(sheets: Sheet[], firm: FirmPeople, have: DraftPerson[
     const withEmail = row.filter((x) => EMAIL.test(x));
     // Several addresses on one line are several people, as an email's "To" copies.
     for (const line of withEmail.length > 1 ? withEmail.map((x) => [x]) : [row]) {
-      const email = line.map((x) => x.match(EMAIL)?.[0]).find(Boolean) ?? "";
-      const words = line.map((x) => bare(tidy(x.replace(email, "").replace(/[<>()]/g, "")))).filter(Boolean);
-      const role = words.find((x) => ROLES.some((r) => same(r.label, x))) ?? "";
-      const team = words.find((x) => teamNamed(firm.teams, x)) ?? "";
-      const [name = "", ...rest] = words.filter((x) => x !== role && x !== team);
-      const inTeam = teamNamed(firm.teams, team) ?? teamId;
+      const address = line.map((x) => x.match(EMAIL)?.[0]).find(Boolean) ?? "";
+      const email = address.replace(/^'(.+)'$/, "$1");
+      const words = line.map((x) => bare(tidy(x.replace(address, "").replace(/[<>()]/g, "")))).filter(Boolean);
+      const teamAt = words.findIndex((x) => teamNamed(firm.teams, x));
+      const role = words.find((x, i) => i !== teamAt && ROLES.some((r) => same(r.label, x))) ?? "";
+      const [name = "", ...rest] = words.filter((x, i) => x !== role && i !== teamAt);
+      const inTeam = teamNamed(firm.teams, words[teamAt] ?? "") ?? teamId;
       take({ name, email, role, teamId: inTeam, unknownTeam: inTeam || !firm.teams.length ? undefined : rest.at(-1) });
     }
   }
@@ -282,6 +284,7 @@ export function peopleProblems(rows: DraftPerson[], firm: FirmPeople) {
   rows.forEach((p) => {
     const say = (field: Problem["field"], text: string) => (problems[p.id] ??= { field, text });
     const [, domain = ""] = p.email.split("@");
+    if (firm.deactivatedEmails.includes(p.email)) say("email", DEACTIVATED_EMAIL);
     if (!p.name) say("name", "This line has no name.");
     if (p.name.length > NAME_MOST) say("name", `Keep names under ${NAME_MOST} characters.`);
     if (!p.email) say("email", `${p.name} needs a work email.`);

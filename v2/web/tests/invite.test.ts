@@ -3,6 +3,9 @@ import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from "vite
 import { AccessError } from "@/lib/data/access";
 import { ValidationError } from "@/lib/data/catalog";
 import { inviteMember, type InviteInput } from "@/lib/data/invite";
+import { setMemberActive } from "@/lib/data/settings";
+import { getSetup } from "@/lib/data/setup";
+import { cells, peopleFrom, peopleProblems } from "@/lib/domain/lists";
 import { makeFirmAdmin, seededDatabase } from "./db";
 
 const users = vi.hoisted(() => ({ getUserList: vi.fn(), createUser: vi.fn() }));
@@ -111,6 +114,22 @@ it("rejects secondary, unverified, locked or ambiguous identities without creati
   }
   expect(users.createUser).not.toHaveBeenCalled();
   expect((await env.pool.query("select id from members where email = $1", [person.email])).rows).toEqual([]);
+});
+
+it("points the owner to reactivation in setup and the directory when inviting a former member", async () => {
+  const owner = as("owner");
+  const person = { ...input, name: "Cal Reed", email: "reed@kestrelvale.example" };
+  users.createUser.mockResolvedValue(profile("user_reed", person.email));
+  const id = await inviteMember(owner, person, env.db);
+  await setMemberActive(owner, id, false, env.db);
+
+  const data = await getSetup(owner, env.db);
+  const email = " REED@KestrelVale.example ";
+  const { rows, here } = peopleFrom([{ teamId: null, rows: cells(email) }], data);
+  expect(here).toBe(0);
+  expect(peopleProblems(rows, data)[rows[0]!.id]?.text).toMatch(/reactivate.*Settings.*Members/i);
+  await expect(inviteMember(owner, { ...person, email }, env.db)).rejects.toThrow(/reactivate.*Settings.*Members/i);
+  expect(users.getUserList).toHaveBeenCalledTimes(1);
 });
 
 it("never reassigns a Clerk account already bound to another firm, even if deactivated", async () => {
