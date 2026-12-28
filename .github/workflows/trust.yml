@@ -1,0 +1,35 @@
+name: Can the real app trust a local certificate
+on:
+  push:
+    branches: [rehearse-installers]
+permissions: { contents: read }
+jobs:
+  trust:
+    strategy: { fail-fast: false, matrix: { os: [windows-2025, macos-26] } }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    defaults: { run: { shell: bash } }
+    steps:
+      - run: |
+          mkdir t && cd t && npm init -y >/dev/null && npm i electron@45.3.2 @electron/fuses >/dev/null 2>&1
+          export MSYS_NO_PATHCONV=1
+          openssl req -x509 -newkey rsa:2048 -nodes -keyout ca.key -out ca.pem -days 30 -subj "/CN=Rehearsal CA" -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign"
+          openssl req -newkey rsa:2048 -nodes -keyout leaf.key -out leaf.csr -subj "/CN=localhost"
+          printf 'subjectAltName=DNS:localhost\nextendedKeyUsage=serverAuth\nbasicConstraints=CA:FALSE\n' > ext
+          openssl x509 -req -in leaf.csr -CA ca.pem -CAkey ca.key -CAcreateserial -days 30 -extfile ext -out leaf.pem
+          if [ "$RUNNER_OS" = Windows ]; then powershell -c "Import-Certificate -FilePath ca.pem -CertStoreLocation Cert:\\LocalMachine\\Root"; else sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain ca.pem; fi
+          cat > server.js <<'E'
+          require('https').createServer({ key: require('fs').readFileSync('leaf.key'), cert: require('fs').readFileSync('leaf.pem') }, (q, r) => r.end('ok')).listen(8443)
+          E
+          cat > main.js <<'E'
+          const { app, net } = require('electron')
+          const tell = async (n, f) => { try { console.log(n, 'OK', await (await f('https://localhost:8443/')).text()) } catch (e) { console.log(n, 'FAILED', e.message, e.cause?.code ?? '') } }
+          app.whenReady().then(async () => { console.log('node', process.versions.node, process.env.NODE_USE_SYSTEM_CA); await tell('node fetch', fetch); await tell('net.fetch', (u) => net.fetch(u)); app.exit(0) })
+          E
+          cat > fuse.cjs <<'E'
+          const { flipFuses, FuseVersion, FuseV1Options } = require('@electron/fuses')
+          flipFuses(require('electron'), { version: FuseVersion.V1, resetAdHocDarwinSignature: true, [FuseV1Options.EnableNodeOptionsEnvironmentVariable]: false }).then(() => console.log('fuse off'))
+          E
+          node fuse.cjs; node server.js & sleep 2
+          B=$(node -p "require('electron')")
+          echo "== plain"; "$B" main.js 2>&1 | grep -E 'node|net'; echo "== system CA"; NODE_USE_SYSTEM_CA=1 "$B" main.js 2>&1 | grep -E 'node|net'; echo "== extra CA"; NODE_EXTRA_CA_CERTS=$PWD/ca.pem "$B" main.js 2>&1 | grep -E 'node|net'
