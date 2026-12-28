@@ -1,6 +1,6 @@
 import type { ReportPerson } from "@/lib/data/reports";
 
-export const columns = { name: "Name", team: "Team", seconds: "Hours", billable: "Billable", change: "vs last" };
+export const columns = { name: "Name", team: "Team", seconds: "Recorded", billable: "Billable %", change: "vs last" };
 export type Sort = keyof typeof columns;
 
 /** Whole percents of the total that add up to 100, by largest remainder. All zero when the total is. */

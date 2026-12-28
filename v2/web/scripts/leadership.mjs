@@ -327,7 +327,7 @@ async function reports(mobile) {
   const {last} = await one("select ($1::date - 7)::text last",weekStart);
   const prior = await expectedReport(last);
   const hours = seconds => (seconds/3600).toLocaleString("en-GB",{maximumFractionDigits:1})+"h";
-  const pct = r => r.seconds ? Math.round(100*r.billable/r.seconds)+"%" : "No hours";
+  const pct = r => r.seconds ? Math.round(100*r.billable/r.seconds)+"%" : "–";
   const totals = r => [hours(r.seconds),pct(r),String(r.approved),hours(r.unattributed)];
   const find = (rows,name) => rows.find(r=>r.name===name);
   const cards = totals(current);

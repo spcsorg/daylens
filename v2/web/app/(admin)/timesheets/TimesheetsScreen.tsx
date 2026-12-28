@@ -219,7 +219,7 @@ function Review({ review, row, admin, timeZone, onClose, notify }: {
       <div className="approval-head">
         <div className="grow">
           <h2>{review.member.name}</h2>
-          <p>{duration(tracked)} recorded · {row.billableHours ? `${duration(row.billableHours)} billable` : "none billable"} · {clients} {clients === 1 ? "client" : "clients"}</p>
+          <p>{duration(tracked)} recorded · {row.billableHours ? `${duration(row.billableHours)} billable` : "none billable"} on the timesheet · {clients} {clients === 1 ? "client" : "clients"}</p>
         </div>
         <div className="approval-actions">
           {review.status === "submitted" && <>
