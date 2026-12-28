@@ -44,8 +44,9 @@ export default async function SignIn() {
   const choices = await signInChoices();
   return (
     <main className="signin">
-      <h1>Dev sign-in</h1>
-      <p className="muted">Choose someone from the sample firm to see their workspace.</p>
+      <h1>Daylens Enterprise TEST</h1>
+      <p className="muted">Everyone here is invented. Choose who you want to be in the browser. Nia Calder owns a new firm that isn’t set up yet, and Paul Mwangi owns one that has been running for a month.</p>
+      <p className="muted">In the Mac app, sign in with one of these emails and the code 424242. aline.uwera@kestrelvale.example is new to the app, and grace.mukamana@kestrelvale.example already has a month of work.</p>
       {choices.length === 0 && <Empty lede="No one to sign in as" line="Seed the database first: npm run db:seed." />}
       <div>
         {choices.map((c) => (
@@ -55,7 +56,7 @@ export default async function SignIn() {
               <span className="app-row-text">
                 <span className="app-row-name">{c.name}</span>
                 <span className="app-row-detail">
-                  {c.title} · {roleLabel(c.role)} · {c.org}
+                  {[c.title, roleLabel(c.role), c.org].filter(Boolean).join(" · ")}
                 </span>
               </span>
             </button>

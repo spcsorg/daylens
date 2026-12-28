@@ -6,6 +6,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { appDb } from "./db/client";
 import { members, orgs } from "./db/schema";
 import type { Role } from "./domain/model";
+import { devSignInEnabled } from "./web-config";
 
 const origin = "daylens://app";
 const unavailable = new Set(["unexpected-error", Reason.InvalidSecretKey, Reason.JWKFailedToResolve, Reason.RemoteJWKFailedToLoad, Reason.RemoteJWKInvalid, Reason.RemoteJWKMissing]);
@@ -19,6 +20,15 @@ export type SignedIn = { subject: string; email: string; sessionId: string; sign
 export async function authenticateDesktop(request: Request): Promise<WorkIdentity> {
   const token = /^Bearer ([\w-]+\.[\w-]+\.[\w-]+)$/i.exec(request.headers.get("authorization") ?? "")?.[1];
   if (!token || request.headers.get("origin") !== origin) return { status: 401 };
+
+  if (devSignInEnabled()) {
+    const address = Buffer.from(token.split(".")[1]!, "base64url").toString();
+    const [member] = await appDb()
+      .select({ memberId: members.id, orgId: members.orgId, name: members.name, email: members.email, orgName: orgs.name, role: members.role })
+      .from(members).innerJoin(orgs, eq(orgs.id, members.orgId))
+      .where(and(eq(members.status, "active"), eq(sql`lower(btrim(${members.email}))`, address)));
+    return member ? { status: 200, member } : { status: 403 };
+  }
 
   const publishableKey = process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY;
   const secretKey = process.env.CLERK_SECRET_KEY;

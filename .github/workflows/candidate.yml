@@ -1,0 +1,117 @@
+# Release candidate for testing only, from a branch that is never merged. Nothing is published and no update feed is written.
+name: Release candidate
+on:
+  push:
+    branches: [release-candidate-test]
+permissions:
+  contents: read
+concurrency:
+  group: release-candidate
+  cancel-in-progress: true
+env:
+  CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+  NEXT_TELEMETRY_DISABLED: '1'
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: personal-mac, os: macos-15, edition: personal, ref: '' }
+          - { name: personal-windows, os: windows-2025, edition: personal, ref: '' }
+          - { name: enterprise-mac, os: macos-15, edition: enterprise, ref: '' }
+          - { name: enterprise-windows, os: windows-2025, edition: enterprise, ref: '' }
+          - { name: baseline-enterprise-mac, os: macos-26, edition: enterprise, ref: bd743b16e0bd256fb193268ce825e74377e06dba }
+          - { name: baseline-enterprise-windows, os: windows-2025, edition: enterprise, ref: bd743b16e0bd256fb193268ce825e74377e06dba }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false, fetch-depth: 0 }
+      - name: The released beta.3 source, with the same stand-in sign-in
+        if: matrix.ref != ''
+        run: |
+          cp v2/app/main/workAccount.ts "$RUNNER_TEMP/workAccount.ts"
+          git checkout -q --detach ${{ matrix.ref }}
+          git diff --quiet ${{ matrix.ref }} 9d3d7e0cfc126cc277d844f2ff33b4f60cb35862 -- v2/app/main/workAccount.ts
+          cp "$RUNNER_TEMP/workAccount.ts" v2/app/main/workAccount.ts
+      - name: What this is built from
+        run: |
+          git rev-parse HEAD
+          git diff --stat 9d3d7e0cfc126cc277d844f2ff33b4f60cb35862 -- v2/app v2/capture v2/storage v2/mcp v2/native v2/browser build v2/package.json v2/package-lock.json
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with: { node-version: 24, cache: npm, cache-dependency-path: v2/package-lock.json }
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        if: runner.os == 'Windows'
+        with: { dotnet-version: 10.0.x }
+      - name: Package the way a release is
+        working-directory: v2
+        env:
+          EDITION: ${{ matrix.edition }}
+        run: |
+          if [[ "$EDITION" = enterprise ]]; then
+            export VITE_DAYLENS_ENTERPRISE=1 DAYLENS_WEB_URL=http://localhost:4873 NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=pk_test_dGVzdC5jbGVyay5hY2NvdW50cy5kZXYk
+          fi
+          npm ci
+          if [[ "$RUNNER_OS" = macOS ]]; then node browser/build.ts; fi
+          npm run build:sqlite
+          if [[ "$RUNNER_OS" = macOS ]]; then
+            npm run app:package
+            node app/package/checkRelease.ts
+          elif [[ "$EDITION" = enterprise ]]; then
+            npm run app:package -- --dir
+            node app/package/checkRelease.ts
+            npm run app:package -- --prepackaged
+          else
+            npm run app:package -- --installer
+            node app/package/checkRelease.ts
+          fi
+          mkdir -p kit
+          out=build/release; [[ "$EDITION" = enterprise ]] && out=build/enterprise
+          if [[ "$RUNNER_OS" = macOS ]]; then cp "$out"/*-mac.dmg "$out"/*-mac.zip kit/; else cp "$out"/*-win-x64.exe kit/; fi
+          (cd kit && { sha256sum * 2>/dev/null || shasum -a 256 *; } > ../SHA256SUMS && mv ../SHA256SUMS .)
+          cat kit/SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: candidate-${{ matrix.name }}
+          path: v2/kit/
+          if-no-files-found: error
+          retention-days: 3
+          compression-level: 0
+  first-screen:
+    name: first screen ${{ matrix.name }}
+    needs: build
+    if: ${{ !cancelled() }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: personal-mac, os: macos-26 }
+          - { name: personal-windows, os: windows-2025 }
+          - { name: enterprise-mac, os: macos-26 }
+          - { name: enterprise-windows, os: windows-2025 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with: { node-version: 24, cache: npm, cache-dependency-path: v2/package-lock.json }
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
+        with: { name: 'candidate-${{ matrix.name }}', path: kit }
+      - run: npm ci --ignore-scripts
+        working-directory: v2
+      - name: Install it, look at the first screen, remove it
+        run: |
+          cp testbuild/first-screen.mjs v2/first-screen.mjs
+          cd v2 && node first-screen.mjs ../kit
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with: { name: 'screen-${{ matrix.name }}', path: v2/shots, retention-days: 3 }
