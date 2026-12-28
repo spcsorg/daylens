@@ -31,7 +31,18 @@ jobs:
       - run: npm run app:build
       - run: PHASE=after npm run e2e -- pictures.spec personal-daylight --output build/e2e/after
       - if: always()
-        run: git show 9d3d7e0cfc126cc277d844f2ff33b4f60cb35862:v2/app/renderer/src/screens/onboarding/personal-start.css > app/renderer/src/screens/onboarding/personal-start.css && npm run app:build && PHASE=before npm run e2e -- pictures.spec --output build/e2e/before
+        run: git show 9d3d7e0cfc126cc277d844f2ff33b4f60cb35862:v2/app/renderer/src/screens/onboarding/first-run.css > app/renderer/src/screens/onboarding/first-run.css && npm run app:build && PHASE=before npm run e2e -- pictures.spec --output build/e2e/before
+      - if: always()
+        run: |
+          git worktree add --detach ../../approved 09f3eea7f94b8c494e00ec30388fd34d945e934f
+          cp e2e/pictures.spec.ts ../../approved/v2/e2e/
+          pictures="$PWD/build/pictures"
+          cd ../../approved/v2
+          npm ci
+          npm run build:sqlite
+          npm run app:build
+          PHASE=approved npm run e2e -- pictures.spec --output build/e2e/approved
+          cp build/pictures/*.png "$pictures/"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
