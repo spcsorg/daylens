@@ -41,7 +41,7 @@ import { enterpriseEdition, mode, openWorkEmail, workError } from './workAccount
 import { WorkEmailError } from './workEmail.ts'
 import { daysOf, timesheetReminder } from './timesheetReminder.ts'
 import { addonOn, waylandDesktop } from './waylandWindows.ts'
-import { startWorkSync } from './workSync.ts'
+import { startWorkSync, syncRefusals } from './workSync.ts'
 import { answerOver } from '../shared/chatPort.ts'
 import { pickedAi, type Firm } from '../shared/firm.ts'
 import { keepAside, windowAt } from './windowAt.ts'
@@ -65,6 +65,7 @@ let started = false
 // Counts sign-ins by code, so a check of the saved sign-in from before one says nothing about who signed in after it.
 let signIns = 0
 let resumeTimer: ReturnType<typeof setTimeout> | undefined
+const refusals = syncRefusals()
 // The saved sign-in was checked with the server, or couldn't be for want of a network.
 let checked = false
 let verified = false
@@ -214,6 +215,7 @@ function startSync(): void {
         void auth?.track(value.state === 'synced' ? 'sync_succeeded' : 'sync_failed')
       }
       work.sync = value
+      if (value.state === 'synced') refusals.reset()
       pushShell()
       if (value.state === 'denied') recheckWork()
     },
@@ -531,7 +533,7 @@ async function resumeWork(delay = 5_000): Promise<void> {
       if (work.sync?.state === 'denied') {
         // The denied worker stopped. Give a server that keeps refusing sync a pause between checks.
         sync = undefined
-        resumeTimer = setTimeout(startSync, 5_000)
+        resumeTimer = setTimeout(startSync, refusals.next())
         return
       }
     }
@@ -833,6 +835,7 @@ function startRecording(): void {
 function signedIn(member: WorkMember, from?: number, saved = false): void {
   if (!work || work.member) return
   checked = verified = !saved
+  refusals.reset()
   selectWorkMember(member)
   work.member = member
   delete work.error
