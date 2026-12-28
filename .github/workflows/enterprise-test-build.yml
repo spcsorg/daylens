@@ -67,7 +67,7 @@ jobs:
           sudo systemsetup -setusingnetworktime off || true
           BEFORE=$(date +%s); sudo date -f %Y-%m-%dT%H:%M:%S 2026-12-28T08:10:00; AHEAD=$(( $(date +%s) - BEFORE ))
           mkdir -p v2/try && cp testbuild/try.mjs v2/try/
-          (cd v2 && node try/try.mjs); RESULT=$?
+          RESULT=0; (cd v2 && node try/try.mjs) || RESULT=$?
           sudo date -r $(( $(date +%s) - AHEAD )) >/dev/null; sudo date -f %s $(( $(date +%s) - AHEAD ))
           mkdir -p v2/try/small && for f in v2/try/shots/*.png; do sips -s format jpeg -s formatOptions 60 -Z 1100 "$f" --out "v2/try/small/$(basename "$f" .png).jpg" >/dev/null; done
           exit $RESULT
