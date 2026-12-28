@@ -207,6 +207,7 @@ function config(sign: { teamId: string } | null, local: LocalIdentity | null, st
       { from: path.join(TRAY, 'trayTemplate.png'), to: 'trayTemplate.png' },
       { from: path.join(TRAY, 'trayTemplate@2x.png'), to: 'trayTemplate@2x.png' },
       { from: path.join(ICONS, 'icon.png'), to: 'icon.png' },
+      { from: path.join(ICONS, 'icon-small.png'), to: 'icon-small.png' },
       ...(WINDOWS ? [{ from: path.join(V2, 'native', 'windows', 'publish', 'daylens-capture-windows.exe'), to: 'daylens-capture-windows.exe' }] : []),
       // The updater needs this file for its download folder. Where updates come from is the dashboard's to say (main/updates.ts).
       ...(pilot ? [{ from: path.join(PKG, 'enterprise-update.yml'), to: 'app-update.yml' }] : []),

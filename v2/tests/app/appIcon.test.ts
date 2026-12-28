@@ -34,7 +34,7 @@ function pixels(file: URL): { width: number; at: (x: number, y: number) => numbe
   return { width, at: (x, y) => [...out.subarray(y * row + x * 4, y * row + x * 4 + 4)] }
 }
 
-test('the app icon is the white window on a deep blue tile, and the window shows the same file', () => {
+test('the app icon is the white window on a deep blue tile', () => {
   const icon = new URL('../../../build/icon.png', import.meta.url)
   const { width, at } = pixels(icon)
   assert.equal(width, 1024)
@@ -43,7 +43,20 @@ test('the app icon is the white window on a deep blue tile, and the window shows
   assert.deepEqual(at(512, 880), [14, 35, 64, 255], 'the tile below it, darker')
   assert.deepEqual(at(620, 352), [255, 255, 255, 255], "the window's top bar")
   assert.deepEqual(at(512, 600), blue, 'the pane inside it')
-  assert.ok(readFileSync(icon).equals(readFileSync(new URL('../../app/renderer/public/app-icon.png', import.meta.url))))
+})
+
+test('the small sizes have a light edge, so the tile is not lost on a dark background', () => {
+  const small = new URL('../../../build/icon-small.png', import.meta.url)
+  const extension = (size: number) => new URL(`../../browser/extension/icons/icon-${size}.png`, import.meta.url)
+  // How far the blue goes from its lightest to its darkest between the tile's left side and the window, halfway down.
+  const lighter = (file: URL) => {
+    const { width, at } = pixels(file)
+    const blues = Array.from({ length: Math.floor(width * 0.19) }, (_, x) => at(x, width / 2)).filter((p) => p[3]! > 100).map((p) => p[2]!)
+    return Math.max(...blues) - Math.min(...blues)
+  }
+  for (const file of [small, extension(16), extension(32), extension(48)]) assert.ok(lighter(file) > 40, file.pathname)
+  assert.ok(lighter(extension(128)) < 40)
+  assert.ok(readFileSync(small).equals(readFileSync(new URL('../../app/renderer/public/app-icon.png', import.meta.url))))
 })
 
 test('the flat logo in the app has the same blues', () => {
