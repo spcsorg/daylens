@@ -149,7 +149,7 @@ await step('Someone with a month of work', async () => {
   await today(app).waitFor(); await wait(4000); await shot(app, 'today-grace')
   check('this morning is there', await app.locator('.session').count() > 0, (await app.getByRole('main').innerText()).replaceAll('\n', ' ').slice(0, 200))
   await app.locator('.session').first().click().catch(() => {}); await wait(1200); await shot(app, 'today-grace-session'); await app.keyboard.press('Escape')
-  for (let i = 0; i < 4; i++) { await button(app, 'Previous day').click(); await wait(700) }
+  for (let i = 0; i < 4; i++) { await button(app, 'Previous day').click(); await app.getByRole('main').getByText(['Sunday, 27 December', 'Saturday, 26 December', 'Friday, 25 December', 'Thursday, 24 December'][i], { exact: true }).waitFor() }
   await wait(1500); await shot(app, 'thursday-grace')
   const full = (await app.getByRole('main').innerText()).replaceAll('\n', ' '); check('Thursday is a full day', /^Thursday, 24 December [6-9]h/.test(full), full.slice(0, 120))
   await app.getByLabel('Show', { exact: true }).getByText('Week', { exact: true }).click(); await wait(2500); await shot(app, 'week-grace')
