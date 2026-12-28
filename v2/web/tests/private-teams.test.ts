@@ -22,9 +22,9 @@ let adviser: { memberId: string; orgId: string };
 beforeAll(async () => {
   env = await seededDatabase();
   vi.mocked(appDb).mockReturnValue(env.db);
+  await setAccess(as(owner), as(director).memberId, { ...none, teams: { [team("Advisory")]: "everything" } }, env.db);
   const { rows: [m] } = await env.pool.query("select m.id, m.org_id from members m join team_members tm on tm.member_id = m.id where m.role = 'employee' and m.status = 'active' group by m.id having array_agg(tm.team_id) = array[$1::uuid] order by m.id limit 1", [team("Advisory")]);
   adviser = { memberId: m.id, orgId: m.org_id };
-  await setAccess(as(owner), as(director).memberId, { ...none, teams: { [team("Advisory")]: "everything" } }, env.db);
 });
 
 afterAll(async () => {
@@ -43,12 +43,13 @@ async function whereSeen(name: string) {
     computer: await desktopSync(adviser),
     "My week": await getMyWeek(me, undefined, env.db),
     "the app's My week": await readFirmPage(me, "my-week", new URLSearchParams()),
-    "the app and Chat": await getFirm(me),
+    "the employee's app and Chat": await getFirm(me),
+    "the director's app and Chat": await getFirm(as(director)),
     "a director": await getCatalog(as(director), { from: "2026-11-16", to: "2026-11-22" }, env.db),
   };
   return Object.entries(given).flatMap(([where, data]) => (JSON.stringify(data).includes(client) ? [where] : []));
 }
-const EVERYWHERE = ["computer", "My week", "the app's My week", "the app and Chat", "a director"];
+const EVERYWHERE = ["computer", "My week", "the app's My week", "the director's app and Chat", "a director"];
 const makePrivate = (client: string) => updateClient(as(owner), client, { private: true }, env.db);
 
 async function fromClaude(clients: object[]) {
