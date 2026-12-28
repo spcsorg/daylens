@@ -153,12 +153,12 @@ await step('Nothing of the real one’s changed', async () => {
   const lines = readFileSync(trace, 'utf8').split('\n').filter((l) => /Daylens TEST(\s+He\w*)?\.\d+\s*$/.test(l) || /Daylens TES\S*\s*$/.test(l)); say(`${lines.length} file events by Daylens TEST traced`)
   const outside = lines.filter((l, i) => {
     if (!/Daylens V2|\/Applications\/Daylens\.app|Keychains|NativeMessagingHosts|\.claude|claude_desktop|daylens-v2|History/.test(l) || l.includes(ROOT + '/')) return false
-    const relative = l.match(/\bopenat\b.*\[(\d+)\]\/daylens-v2\.sqlite\s/)
+    const relative = l.match(/\b(?:openat|unlinkat)\b.*\[(\d+)\]\/daylens-v2\.sqlite\s/)
     if (!relative) return true
-    const fd = new RegExp(`(?:F=|\\[\\s*)${relative[1]}(?:\\]|\\s)`)
+    const fd = new RegExp(`\\bF=${relative[1]}\\s`)
     const tid = l.trim().split('.').at(-1)
     const parent = lines.slice(0, i).reverse().find((s) => s.trim().endsWith('.' + tid) && /\b(open|openat|close|dup|dup2)\b/.test(s) && fd.test(s))
-    say(`relative sqlite open: ${l.trim()} parent: ${parent?.trim()}`)
+    say(`relative sqlite event: ${l.trim()} parent: ${parent?.trim()}`)
     if (parent?.includes(ROOT + '/data ') && new RegExp(`\\bopen(?:at)?\\s+F=${relative[1]}\\s`).test(parent)) return false
     say(lines.slice(i - 20, i + 4).join('\n'))
     return true
