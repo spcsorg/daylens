@@ -1,0 +1,164 @@
+name: Next joins
+on:
+  push:
+    branches: [next-joins]
+permissions:
+  contents: read
+jobs:
+  desktop:
+    name: desktop ${{ matrix.at.n }}
+    strategy:
+      fail-fast: false
+      matrix:
+        at: [{"n": "00-the", "sha": "a5f54dbf0472791f3668c7322a09be2114a0b160"}, {"n": "02-daylens-small-machine-rest", "sha": "d49e9c1593da4fda2b35aa5992abe17b3e56c567"}, {"n": "03-same-folder-names", "sha": "d2019c4508c65a8b734fe59bb2949f10b9f6d473"}, {"n": "04-daylens-not-running", "sha": "1d2c656e5a7429c746458d40ee7ead24ca3cf445"}, {"n": "05-firm-year-of-data", "sha": "2dd2796613e8cefbf2ebb625505d16d0786bced7"}, {"n": "08-firm-approvals-races-rest", "sha": "cd7cbbe79209d6e246b87d48bff75ab11f0dde80"}, {"n": "10-firm-timesheet-math-rest", "sha": "2d0a8a502437cb9bd9c9d948c4bb4bf4f4218422"}, {"n": "11-firm-offline-send-rest", "sha": "34307f85beb8c7361f938dddfa3a36a47add05b7"}, {"n": "15-daylens-not-running's", "sha": "4d75f026aa39154c634c5cfb043f49baa1cf43f9"}]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: v2
+    env:
+      ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ matrix.at.sha }}
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: v2/package-lock.json
+      - run: npm ci
+      - name: Identify the native SQLite build
+        id: abi
+        shell: bash
+        run: |
+          node -e "console.log('file='+process.platform+'-'+process.arch+'.node'); console.log('node='+process.version+'-'+process.versions.modules)" >> "$GITHUB_OUTPUT"
+          echo "image=${ImageOS}-${ImageVersion}" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        id: sqlite
+        with:
+          path: v2/node_modules/better-sqlite3/prebuilds/${{ steps.abi.outputs.file }}
+          key: dbpage-v1-${{ steps.abi.outputs.image }}-${{ steps.abi.outputs.file }}-${{ steps.abi.outputs.node }}-${{ hashFiles('v2/package-lock.json', 'v2/tools/buildSqlite.ts') }}
+      - if: steps.sqlite.outputs.cache-hit != 'true'
+        run: npm run build:sqlite
+      - name: Verify SQLite version and page access on cache hits
+        if: steps.sqlite.outputs.cache-hit == 'true'
+        shell: bash
+        run: |
+          node <<'NODE'
+          const header = require('node:fs').readFileSync('node_modules/better-sqlite3/deps/sqlite3/sqlite3.h', 'utf8')
+          const db = require('better-sqlite3')(':memory:')
+          db.prepare('SELECT count(*) FROM sqlite_dbpage').get()
+          const version = db.prepare('SELECT sqlite_version()').pluck().get()
+          require('node:assert/strict').equal(version, /#define SQLITE_VERSION\s+"([^"]+)"/.exec(header)?.[1])
+          NODE
+      - run: npm run typecheck
+      - run: npm run app:typecheck
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        if: runner.os != 'macOS'
+        with:
+          dotnet-version: 10.0.x
+      # Published before npm test, so tests/realHelperWindows.test.ts runs the real helper where the app starts it.
+      - name: Publish the Windows helper
+        if: runner.os == 'Windows'
+        run: dotnet publish native/windows/Daylens.Capture.Windows -c Release -r win-x64 -o native/windows/publish
+      # tests/realHelperLinux.test.ts runs the published helper under Xvfb and openbox, and on Wayland under stand-in GNOME
+      # services, a headless sway, and headless GNOME Shell and KWin with Daylens's extension and script, opening GTK windows.
+      - name: Publish the Linux helper and install its test desktop
+        if: runner.os == 'Linux'
+        run: |
+          packages="xvfb openbox xdotool xterm x11-utils libxres1 dbus python3-dbusmock sway wtype gnome-shell kwin-wayland kpackagetool5 libkf5config-bin libglib2.0-bin python3-gi gir1.2-gtk-3.0"
+          # The mirror a machine tries first can take half an hour over what takes ten seconds. The next one gets what it hasn't sent.
+          for _ in 1 2 3; do
+            sudo timeout 60 apt-get update && sudo timeout 120 apt-get install -y --no-install-recommends --download-only $packages && break
+            sudo sed -i '/priority:1$/d' /etc/apt/apt-mirrors.txt
+          done
+          sudo apt-get install -y --no-install-recommends --no-download $packages
+          # The test runs a window in its own process namespace, as Flatpak does, which Ubuntu restricts by default.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          dotnet publish native/linux/Daylens.Capture.Linux -c Release -r linux-x64 -o native/linux/publish
+      - run: npm test
+      - name: Swift helper tests
+        if: runner.os == 'macOS'
+        run: swift test --package-path native/macos
+      - name: Windows helper tests
+        if: runner.os == 'Windows'
+        run: dotnet test native/windows/Daylens.Capture.sln
+      - name: Linux helper tests
+        if: runner.os == 'Linux'
+        run: |
+          dotnet test native/linux/Daylens.Capture.Linux.Tests/Daylens.Capture.Linux.Tests.csproj
+          dotnet test native/windows/Daylens.Capture.Core.Tests/Daylens.Capture.Core.Tests.csproj
+      - name: Linux helper builds for arm64
+        if: runner.os == 'Linux'
+        run: dotnet publish native/linux/Daylens.Capture.Linux -c Release -r linux-arm64 -o native/linux/publish-arm64
+
+  web:
+    name: web ${{ matrix.at.n }}
+    strategy:
+      fail-fast: false
+      matrix:
+        at: [{"n": "00-the", "sha": "a5f54dbf0472791f3668c7322a09be2114a0b160"}, {"n": "06-firm-export-files", "sha": "4fcc5e4aa567f7d77552561e7d19f8e8d0760c13"}, {"n": "07-firm-invites-rest", "sha": "ff7113f4e1780ee71d42e951aee95c47b2742540"}, {"n": "08-firm-approvals-races-rest", "sha": "cd7cbbe79209d6e246b87d48bff75ab11f0dde80"}, {"n": "09-firm-odoo-retry-rest", "sha": "e548d9a5d2d3d074069e8336a50938c39819af9f"}, {"n": "10-firm-timesheet-math-rest", "sha": "2d0a8a502437cb9bd9c9d948c4bb4bf4f4218422"}, {"n": "12-Copy", "sha": "251eb554b628ae2f35fc25ae7751946b4dbcf899"}]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: v2/web
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: daylens
+          POSTGRES_PASSWORD: daylens
+          POSTGRES_DB: daylens
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U daylens"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgres://daylens:daylens@localhost:5432/daylens
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ matrix.at.sha }}
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: v2/web/package-lock.json
+      # pg_dump must be at least the server's version; Ubuntu 24.04 ships 16.
+      - name: Postgres 17 client
+        run: |
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y postgresql-client-17
+          echo "/usr/lib/postgresql/17/bin" >> "$GITHUB_PATH"
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm run db:migrate
+      - run: npm test
+      - run: npm run build
+      - name: Build the dashboard's image
+        working-directory: v2
+        run: docker build -f web/Dockerfile -t daylens-dashboard .
+      - name: Run the daily clean-up from its image
+        working-directory: v2
+        run: |
+          docker build -f web/jobs.Dockerfile -t daylens-jobs .
+          docker run --rm --network host -e DATABASE_URL daylens-jobs | tee /dev/stderr | grep -qx 'Deleted.'
+          docker run --rm --network host -e DATABASE_URL daylens-jobs node_modules/.bin/tsx scripts/sync-leave.ts | tee /dev/stderr | grep -qx 'No firm brings in leave from Odoo.'
+
+
+  images:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: docker build -f web/Dockerfile -t web . && docker build -f web/jobs.Dockerfile -t jobs .
+        working-directory: v2
