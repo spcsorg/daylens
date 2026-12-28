@@ -108,6 +108,8 @@ export async function saveOdoo(session: Session, input: OdooInput, db: Db = appD
   await connect({ ...next, apiKey: key });
   await asWriter(session, db, async (tx, _t, access) => {
     requireOwner(access);
+    const [send] = (await tx.execute(sql`select pg_try_advisory_xact_lock(hashtextextended('odoo:' || ${access.org.id}::text, 0)) as locked`)).rows;
+    if (!send?.locked) throw new ValidationError({ form: "Someone is already sending to Odoo. Try again once it’s done." });
     // Read again under a lock: another owner, or a run bringing in leave, may have been here since.
     const [old] = await tx.select(fields).from(s.odooConnections).where(eq(s.odooConnections.orgId, access.org.id)).for("update");
     const changes = [
@@ -120,7 +122,10 @@ export async function saveOdoo(session: Session, input: OdooInput, db: Db = appD
     await tx.insert(s.odooConnections).values({ orgId: access.org.id, ...next, apiKey: sealed })
       .onConflictDoUpdate({ target: s.odooConnections.orgId, set: { url: next.url, database: next.database, login: next.login, apiKey: sealed } });
     // Another Odoo numbers its leave afresh. What's here stays, and the next sync takes it up again by its dates.
-    if (old && (old.url !== next.url || old.database !== next.database)) await tx.update(s.leave).set({ odooId: null, odooUnsure: false }).where(eq(s.leave.orgId, access.org.id));
+    if (old && (old.url !== next.url || old.database !== next.database)) {
+      await tx.delete(s.odooLines).where(eq(s.odooLines.orgId, access.org.id));
+      await tx.update(s.leave).set({ odooId: null, odooUnsure: false }).where(eq(s.leave.orgId, access.org.id));
+    }
     await audit(tx, access, "org.odoo_changed", `org:${access.org.id}`, changes.join("; "));
   });
 }
