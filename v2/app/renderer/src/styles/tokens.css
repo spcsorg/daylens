@@ -104,7 +104,8 @@
   --radius-pill: 999px;
 
   /* The system's own face: San Francisco on macOS, Segoe UI on Windows; Geist where there is neither. */
-  --sans: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'SF Pro Display', 'Segoe UI Variable Text', 'Segoe UI', Geist, Ubuntu, sans-serif;
+  --sans: var(--system-sans);
+  --system-sans: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'SF Pro Display', 'Segoe UI Variable Text', 'Segoe UI', Geist, Ubuntu, sans-serif;
   --page-title: 700 28px/34px var(--sans);
   --section-title: 600 20px/26px var(--sans);
   --headline: 600 15px/20px var(--sans);
