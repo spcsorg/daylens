@@ -170,7 +170,9 @@ export function addClients(session: Session, rows: NewClient[], db: Db = appDb()
       } else {
         const { id } = client;
         const now = t.clientTeams.flatMap((x) => (x.clientId === id ? [x.teamId] : []));
-        if (fields.teamIds.some((x) => !now.includes(x))) await changeClient(tx, t, access, id, { teamIds: [...new Set([...now, ...fields.teamIds])] });
+        const hide = fields.private && !client.private;
+        if (hide || fields.teamIds.some((x) => !now.includes(x))) await changeClient(tx, t, access, id, { teamIds: [...new Set([...now, ...fields.teamIds])], ...(hide && { private: true }) });
+        client.private ||= hide;
       }
       const { id: clientId, code } = client;
       const before = new Set(t.clientTeams.flatMap((x) => (x.clientId === clientId ? [x.teamId] : [])));
@@ -295,7 +297,7 @@ export function finishStep(session: Session, step: SetupStep, db: Db = appDb()) 
     await markDone(tx, access, step);
     // With nobody but the owner seeing anyone's hours, there's nothing to check about who sees whom.
     if (step === "people" && !othersSee(t)) await markDone(tx, access, "access");
-  }, "create");
+  }, "create", "clients");
 }
 
 export type FirmEdits = { name?: string; shortName?: string; teams: { renamed: Record<string, string>; removed: string[]; added: string[] } };
