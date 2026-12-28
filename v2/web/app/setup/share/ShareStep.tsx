@@ -46,7 +46,7 @@ export function ShareStep({ data, today, suggested, link }: { data: Setup; today
       const r = await firstDay(next).catch(saveFailed);
       if (r.ok) return setSaved(next);
       setDay(before);
-      setEdited((words) => words?.replaceAll(longDate(next), longDate(before)) ?? null);
+      setEdited(edited);
       notify({ text: r.message, error: true });
     });
   };
@@ -86,7 +86,7 @@ export function ShareStep({ data, today, suggested, link }: { data: Setup; today
             <Icon name={writing ? "chevron-down" : "chevron-right"} />
           </button>
           {writing && (
-            <div className="setup-message">
+            <div className="setup-message" inert={busy}>
               <textarea className="field" aria-label="Message to your team" rows={12} value={message} onChange={(e) => setEdited(e.target.value)} />
               <CopyButton text={message} className="btn secondary" onCopied={() => setCopied(true)}>Copy message</CopyButton>
             </div>
@@ -94,7 +94,7 @@ export function ShareStep({ data, today, suggested, link }: { data: Setup; today
           {copied && <button type="button" className="btn primary setup-on" aria-busy={busy} disabled={busy} onClick={carryOn}>Continue</button>}
         </div>
       </Narrow>
-      <div className="setup-calendar"><PaperCalendar value={day} today={today} workingDays={data.workingDays} onPick={pick} /></div>
+      <div className="setup-calendar"><PaperCalendar value={day} today={today} workingDays={data.workingDays} onPick={busy ? undefined : pick} /></div>
       <ToastView toast={toast} />
     </>
   );

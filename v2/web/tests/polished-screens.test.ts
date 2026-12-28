@@ -7,8 +7,15 @@ import { IntelligenceScreen } from "@/app/(admin)/intelligence/IntelligenceScree
 import { ReportsScreen } from "@/app/(admin)/reports/ReportsScreen";
 import { AuditTab } from "@/app/(admin)/settings/AuditTab";
 import { MembersTab, OdooTab, PolicyTab } from "@/app/(admin)/settings/SettingsScreen";
+import LoadingTeam from "@/app/(admin)/team/loading";
 import { TimesheetsScreen } from "@/app/(admin)/timesheets/TimesheetsScreen";
+import LoadingTotals from "@/app/(admin)/totals/loading";
+import LoadingIntro from "@/app/how-it-works/loading";
+import LoadingWeek from "@/app/my-week/loading";
 import { WeekEditor } from "@/app/my-week/WeekEditor";
+import LoadingAuthorize from "@/app/oauth/authorize/loading";
+import LoadingSignIn from "@/app/sign-in/loading";
+import LoadingStart from "@/app/start/loading";
 import { ExportButtons } from "@/app/ui/ExportButtons";
 
 vi.mock("next/navigation", () => ({ usePathname: () => "/", useSearchParams: () => new URLSearchParams(), useRouter: () => ({}) }));
@@ -16,6 +23,12 @@ vi.mock("next/navigation", () => ({ usePathname: () => "/", useSearchParams: () 
 // The fixtures carry only what each screen reads, so they are cast to its props.
 const render = (component: FunctionComponent<never>, props: unknown) => renderToStaticMarkup(createElement(component as FunctionComponent<object>, props as object));
 const week = { from: "2026-12-21", to: "2026-12-27", label: "21–27 December" };
+
+it("shows progress while opening a firm page or getting signed in", () => {
+  for (const Loading of [LoadingTeam, LoadingTotals, LoadingIntro, LoadingWeek, LoadingAuthorize, LoadingSignIn, LoadingStart]) {
+    expect(render(Loading, {})).toContain("Loading…");
+  }
+});
 
 it("titles the timesheet queue Approvals and labels the grid by client and project, ending on what Daylens recorded", () => {
   const person = {

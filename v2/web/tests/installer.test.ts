@@ -109,6 +109,11 @@ it("asks for a sign-in first and comes back to the download", async () => {
   await expect(page()).rejects.toThrow("NEXT_REDIRECT");
 });
 
+it("returns to sign-in if membership disappears after the session check", async () => {
+  vi.mocked(requireSession).mockResolvedValueOnce({ memberId: "00000000-0000-4000-8000-000000000000" });
+  await expect(page()).rejects.toThrow("NEXT_REDIRECT");
+});
+
 it("offers the download on Windows only, and names the firm", async () => {
   const html = await page();
   expect(html).toContain("Get Daylens on this computer");

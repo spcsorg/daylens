@@ -183,12 +183,16 @@ export async function change(what: FirmChange): Promise<string | null> {
   // A saved week comes back whole, so it is shown without asking for it again.
   const saved = r.ok && what.change === 'my-week' ? (r.result as { data: MyWeek }).data : null
   if (r.ok || r.error === 'refused') {
+    const changed = !r.ok || what.change === 'my-week' ? [] : what.change === 'approve' ? what.body.sheets : [what.body.sheet]
     await Promise.all([...answers].map(([key, answer]) => {
       const [read, query] = split(key)
       if (saved && read === 'my-week') {
         if ((answer.data as MyWeek | null)?.weekStart === saved.weekStart) answers.set(key, { data: saved, error: null, at: Date.now() })
         return
       }
+      // A failed refresh must not bring back the actions for a sheet we just changed.
+      if (read === 'approval' && changed.some((s) => s.id === query.id)) answers.delete(key)
+      if (read === 'approvals' && (answer.data as FirmAnswers['approvals'] | null)?.people.some((p) => changed.some((s) => s.id === p.sheet?.id))) answers.delete(key)
       if (!read || pageOf(read) === page) return load(read, query)
     }))
     say()
