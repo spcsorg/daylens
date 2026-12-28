@@ -107,7 +107,7 @@ test('approving one week refreshes the queue and that sheet even after previewin
   const sheets = Array.from({ length: 100 }, (_, i) => ({ id: String(i), version: 1 }))
   firm.prepare('approvals')
   for (const { id } of sheets) firm.prepare('approval', { id })
-  for (const a of asked.splice(0)) a.answer({ ok: true, result: { data: a.query ?? {} } })
+  for (const a of asked.splice(0)) a.answer({ ok: true, result: { data: a.query?.id ? a.query : { people: [{ sheet: sheets[42] }] } } })
   await tick()
 
   const sheet = sheets[42]!
