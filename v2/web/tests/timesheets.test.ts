@@ -1,4 +1,4 @@
-import { sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { AccessError } from "@/lib/data/access";
 import { approveTimesheets, getCatalog, getMe, getOverview, getPeople, getPerson, getTimesheetExport, getTimesheetReview, getTimesheets, rejectTimesheet, reopenTimesheet, ValidationError } from "@/lib/data";
@@ -6,6 +6,7 @@ import { getClientSummary } from "@/lib/data/client-summary";
 import { getMyWeek, saveMyWeek } from "@/lib/data/my-week";
 import { getReports } from "@/lib/data/reports";
 import { asAdmin } from "@/lib/db/client";
+import { timesheetLines } from "@/lib/db/schema";
 import * as store from "@/lib/db/store";
 import { NOW, seededDatabase } from "./db";
 
@@ -228,7 +229,8 @@ describe("a stale review", () => {
       await reopenTimesheet(owner, t.timesheets[0]!, "Check the hours", db);
       await rejectTimesheet(owner, { id, version: (await row(id)).version }, "Include Friday", db);
       await send((await row(id)).version, 9);
-      await load(tx, t, orgId, start, ids, withLines);
+      // Read only the lines, keeping the approval the export already saw.
+      if (withLines) t.timesheetLines = await tx.select().from(timesheetLines).where(eq(timesheetLines.timesheetId, id));
     });
     const exported = await getTimesheetExport(owner, { weekStart }, db);
     expect(exported.queue.people.find((p) => p.sheet?.id === id)).toMatchObject({ status: "approved", hours: 2 });

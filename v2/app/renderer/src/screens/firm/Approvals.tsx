@@ -178,7 +178,7 @@ function Reason({ asking, first, review, onClose }: { asking: 'send-back' | 'reo
   const toast = useToast()
   const back = asking === 'send-back'
   const [sheet] = useState({ id: review.id, version: review.version })
-  const changed = sheet.id !== review.id || sheet.version !== review.version
+  const changed = !busy && (sheet.id !== review.id || sheet.version !== review.version)
   const save = async () => {
     if (changed) return
     setBusy(true)
