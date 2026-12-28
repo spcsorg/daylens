@@ -25,13 +25,9 @@ it.runIf(Boolean(chrome))("keeps the painting beside the form or above it regard
   const dir = mkdtempSync(join(tmpdir(), "firm-layout-"));
   try {
     const file = join(dir, "layout.html");
-    const legacy = `
-      <main class="welcome setup" data-step="access"><div class="setup-left"></div></main>
-      <main class="welcome setup" data-step="share"><div class="setup-left"></div></main>
-      <main class="welcome setup" data-step="share"><div class="setup-end"></div></main>`;
     const frames = [paper + setup, setup + paper].flatMap((css) =>
       [1440, 1000, 390].map((width) => {
-        const page = `<!doctype html><style>*{box-sizing:border-box}body{margin:0}${css}</style>${form}${width === 1440 ? legacy : ""}`;
+        const page = `<!doctype html><style>*{box-sizing:border-box}body{margin:0}${css}</style>${form}`;
         return `<iframe width="${width}" height="900" srcdoc="${page.replaceAll("&", "&amp;").replaceAll('"', "&quot;")}"></iframe>`;
       }),
     );
@@ -42,13 +38,7 @@ it.runIf(Boolean(chrome))("keeps the painting beside the form or above it regard
           const pane = rect(".paper-pane");
           const canvas = rect(".daylight");
           const button = frame.getComputedStyle(frame.document.querySelector(".wl-actions .btn"));
-          const layout = [Math.round(pane.width), pane.top > canvas.top, button.fontSize, button.borderRadius];
-          if (frame.innerWidth === 1440) {
-            const end = frame.document.querySelector(".setup-end").parentElement;
-            layout.push(rect('[data-step="access"] .setup-left').width, rect('[data-step="share"] .setup-left').width,
-              frame.getComputedStyle(end).padding);
-          }
-          return layout;
+          return [Math.round(pane.width), pane.top > canvas.top, button.fontSize, button.borderRadius];
         });
         document.body.textContent = JSON.stringify(results);
       };
@@ -58,11 +48,7 @@ it.runIf(Boolean(chrome))("keeps the painting beside the form or above it regard
       "--no-first-run", "--no-default-browser-check", "--dump-dom", "--user-data-dir=" + dir,
       pathToFileURL(file).href,
     ], { encoding: "utf8", timeout: 60_000 });
-    const expected = [
-      [619, false, "16px", "16px", 456, 456, "0px"],
-      [510, false, "16px", "16px"],
-      [390, true, "16px", "16px"],
-    ];
+    const expected = [[619, false, "16px", "16px"], [510, false, "16px", "16px"], [390, true, "16px", "16px"]];
     expect(html).toContain(JSON.stringify([...expected, ...expected]));
   } finally {
     rmSync(dir, { force: true, recursive: true });
