@@ -59,6 +59,48 @@ afterAll(async () => {
   await env.drop();
 });
 
+it("keeps line IDs only for the same destination and leaves another database's matching IDs alone", async () => {
+  const first = mockOdoo(login);
+  const second = mockOdoo(login);
+  const isolated = await seededDatabase();
+  const owner = { memberId: isolated.tables.members.find((m) => m.role === "owner")!.id };
+  try {
+    for (const target of [first, second]) {
+      await target.start();
+      isolated.tables.projects.forEach((p, i) => {
+        target.odoo.accounts.push({ id: 100 + i, code: p.code });
+        target.odoo.projects.push({ id: 200 + i, account_id: 100 + i });
+      });
+      isolated.tables.members.forEach((m, i) => target.odoo.employees.push({ id: 300 + i, work_email: m.email }));
+    }
+    const save = (url: string) => saveOdoo(owner, { ...login, url }, isolated.db);
+    const send = () => sendToOdoo(owner, { weekStart: WEEK }, isolated.db);
+    const ids = async () => (await isolated.pool.query("select odoo_id from odoo_lines order by odoo_id")).rows;
+    await save(first.odoo.url);
+    await send();
+    const original = await ids();
+    expect(original.length).toBeGreaterThan(0);
+    await save(first.odoo.url);
+    expect(await ids()).toEqual(original);
+    const foreign = { ...first.odoo.lines.values().next().value!, name: "Independent work" };
+    second.odoo.lines.set(foreign.id, foreign);
+    second.odoo.next = foreign.id + 1;
+    await save(second.odoo.url);
+    expect(await ids()).toEqual([]);
+    await send();
+    expect(second.odoo.lines.get(foreign.id)).toEqual({ ...foreign, name: "Independent work" });
+    expect(second.odoo.lines.size).toBe(original.length + 1);
+    await isolated.pool.query("update odoo_connections set database = 'previous'");
+    await save(second.odoo.url);
+    expect(await ids()).toEqual([]);
+  } finally {
+    await first.stop();
+    await second.stop();
+    await isolated.pool.end();
+    await isolated.drop();
+  }
+}, 60_000);
+
 describe("the Odoo connection", () => {
   it("is the owner's to set, needs Odoo to accept it, and its API key is never read back", async () => {
     expect(await getOdoo(as("Paul Mwangi"), env.db)).toBeNull();
