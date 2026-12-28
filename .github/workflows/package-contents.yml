@@ -1,0 +1,65 @@
+name: Enterprise package contents
+on:
+  push:
+    branches: [package-contents]
+permissions:
+  contents: read
+jobs:
+  contents:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      VITE_DAYLENS_ENTERPRISE: '1'
+      DAYLENS_WEB_URL: ${{ secrets.DAYLENS_WEB_URL }}
+      NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: ${{ secrets.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY }}
+      NEXT_PUBLIC_POSTHOG_KEY: ${{ secrets.NEXT_PUBLIC_POSTHOG_KEY }}
+      NEXT_PUBLIC_POSTHOG_HOST: ${{ secrets.NEXT_PUBLIC_POSTHOG_HOST }}
+      NEXT_PUBLIC_SENTRY_DSN: ${{ secrets.NEXT_PUBLIC_SENTRY_DSN }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: v2
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: v2/package-lock.json
+      - if: runner.os == 'Windows'
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 10.0.x
+      - run: npm ci
+      - if: runner.os == 'macOS'
+        run: node browser/build.ts
+      - run: npm run build:sqlite
+      - name: The package people get
+        run: |
+          npm run app:package -- --dir
+          node app/package/checkRelease.ts
+          if [ "$RUNNER_OS" = Windows ]; then npm run app:package -- --prepackaged; fi
+      - name: What the Windows installer holds
+        if: runner.os == 'Windows'
+        run: |
+          out="$RUNNER_TEMP/unpacked"
+          7z x build/enterprise/Daylens-Enterprise-pilot-*-win-x64.exe -o"$out/setup" > /dev/null
+          inner=$(find "$out/setup" -name 'app-64.7z')
+          7z x "$inner" -o"$out/app" > /dev/null
+          rm "$inner"
+          npx --no-install asar extract "$out/app/resources/app.asar" "$out/app/resources/app"
+          echo '=== installer'; python -I ../.github/scan.py "$out/setup"
+          echo '=== installed resources'; python -I ../.github/scan.py "$out/app/resources"
+      - name: What the Mac app holds
+        if: runner.os == 'macOS'
+        run: |
+          app=$(find build/enterprise -maxdepth 2 -name 'Daylens Enterprise.app' | head -1)
+          npx --no-install asar extract "$app/Contents/Resources/app.asar" "$app/Contents/Resources/app"
+          python3 -I ../.github/scan.py "$app"
