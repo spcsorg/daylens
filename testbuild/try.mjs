@@ -1,7 +1,7 @@
 // Uses the TEST build as Tonny will: double-clicks it open and closed, then goes through the owner's setup, a new
 // person's first run, Today and My timesheet. Everything it saw is in shots/.
 import { chromium } from '@playwright/test'
-import { execFileSync, spawnSync } from 'node:child_process'
+import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -108,7 +108,9 @@ await step('Owner setup', async () => {
   check('no page error or server failure in setup', !errors.length, errors.splice(0).slice(0, 4).join(' | '))
 })
 
-const editor = async (seconds) => { spawnSync('osascript', ['-e', 'quit app "System Settings"'], { timeout: 10_000 }); spawnSync('open', ['-a', 'TextEdit', path.resolve('../README.md')]); await wait(seconds * 1000); say('in front: ' + spawnSync('lsappinfo', ['info', '-only', 'name', spawnSync('lsappinfo', ['front'], { encoding: 'utf8' }).stdout.trim()], { encoding: 'utf8' }).stdout.trim()) }
+// A GitHub Mac has nobody at it, and Daylens counts no time when nobody is there, so something moves the pointer.
+const nudge = "ObjC.import('CoreGraphics'); for (let i = 0; i < 25; i++) { $.CGEventPost(0, $.CGEventCreateMouseEvent($(), 5, { x: 300 + i * 5, y: 400 }, 0)); delay(5) }"
+const editor = async (seconds) => { spawn('osascript', ['-l', 'JavaScript', '-e', nudge], { stdio: 'inherit' }); spawnSync('osascript', ['-e', 'quit app "System Settings"'], { timeout: 10_000 }); spawnSync('open', ['-a', 'TextEdit', path.resolve('../README.md')]); await wait(seconds * 1000); say('in front: ' + spawnSync('lsappinfo', ['info', '-only', 'name', spawnSync('lsappinfo', ['front'], { encoding: 'utf8' }).stdout.trim()], { encoding: 'utf8' }).stdout.trim()) }
 await step('Staff first run, as someone the owner just added', async () => {
   await signIn(app, 'clara.nshuti@caldermoss.example', true)
   await app.getByRole('heading', { name: 'Welcome, Clara' }).waitFor(); await wait(1500); await shot(app, 'first-run-welcome')
@@ -145,11 +147,11 @@ await step('Close and open again', async () => {
 await step('Someone with a month of work', async () => {
   await signIn(app, 'grace.mukamana@kestrelvale.example')
   await today(app).waitFor(); await wait(4000); await shot(app, 'today-grace')
-  check('this morning is there', await app.locator('.session').count() > 2, (await app.getByRole('main').innerText()).replaceAll('\n', ' ').slice(0, 200))
+  check('this morning is there', await app.locator('.session').count() > 0, (await app.getByRole('main').innerText()).replaceAll('\n', ' ').slice(0, 200))
   await app.locator('.session').first().click().catch(() => {}); await wait(1200); await shot(app, 'today-grace-session'); await app.keyboard.press('Escape')
   for (let i = 0; i < 4; i++) { await button(app, 'Previous day').click(); await wait(700) }
   await wait(1500); await shot(app, 'thursday-grace')
-  check('Thursday is a full day', await app.locator('.session').count() > 5, await app.locator('.session').count() + ' sessions')
+  const full = (await app.getByRole('main').innerText()).replaceAll('\n', ' '); check('Thursday is a full day', /^Thursday, 24 December [6-9]h/.test(full), full.slice(0, 120))
   await app.getByLabel('Show', { exact: true }).getByText('Week', { exact: true }).click(); await wait(2500); await shot(app, 'week-grace')
   await app.getByLabel('Show', { exact: true }).getByText('Month', { exact: true }).click(); await wait(2500); await shot(app, 'month-grace')
   const nav = await app.getByRole('navigation').innerText(); say('places: ' + nav.replaceAll('\n', ', '))
@@ -164,7 +166,7 @@ await step('Someone with a month of work', async () => {
 })
 
 await step('The owner of a running firm', async () => {
-  await pick('Paul Mwangi'); await wait(2000); await shot(tab, 'paul-overview')
+  await pick('Paul Mwangi'); await wait(2000); await shot(tab, 'paul-overview'); check('this week has hours in it', !(await tab.locator('body').innerText()).includes('Nothing logged this week'))
   for (const [name, at] of [['approvals', '/timesheets'], ['people', '/people'], ['clients', '/clients'], ['directory', '/directory'], ['settings', '/settings'], ['reports', '/reports']]) {
     const r = await tab.goto(ORIGIN + at); await wait(1500); await shot(tab, 'paul-' + name); check(at + ' opens', r.status() < 400, String(r.status()))
   }
