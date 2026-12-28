@@ -18,6 +18,7 @@ export function mockOdoo(login: { database: string; login: string; apiKey: strin
     lines: new Map<number, Line>(),
     externalIds: new Map<number, string>(),
     loseLineReply: 0,
+    lineReply: null as null | { method: string; result: unknown },
     leave: [] as MockLeave[],
     /** Runs once, while a search for leave is being answered. */
     during: null as null | (() => Promise<unknown>),
@@ -75,6 +76,7 @@ export function mockOdoo(login: { database: string; login: string; apiKey: strin
     }
     if (model === "project.project" && method === "fields_get") return { account_id: { type: "many2one" }, name: { type: "char" } };
     if (model !== "account.analytic.line") throw new Error("unknown call");
+    if (odoo.lineReply?.method === method) return odoo.lineReply.result;
     if (method === "load") {
       const [columns, rows] = args as [string[], string[][]];
       const ids = rows.map((row) => {

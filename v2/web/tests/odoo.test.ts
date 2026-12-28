@@ -156,7 +156,19 @@ describe("the stored API key", () => {
 });
 
 describe("sending approved timesheets", () => {
+  const send = () => sendToOdoo(as("Paul Mwangi"), { weekStart: WEEK }, env.db);
+  async function unconfirmed(method: string, result: unknown, message = /Odoo didn’t confirm/) {
+    odoo.lineReply = { method, result };
+    try {
+      await expect(send()).rejects.toThrow(message);
+    } finally {
+      odoo.lineReply = null;
+    }
+  }
+
   it("shows a refused import without counting the line as sent", async () => {
+    await unconfirmed("load", { ids: [1, 2], messages: [] });
+    await unconfirmed("load", { ids: [1], messages: [{ type: "error", message: "Invalid hours" }] }, /Odoo said: Invalid hours/);
     odoo.refuse = { model: "account.analytic.line", method: "load", name: "ValidationError", message: "The week is locked." };
     try {
       await expect(sendToOdoo(as("Paul Mwangi"), { weekStart: WEEK }, env.db)).rejects.toThrow("Odoo said: The week is locked.");
@@ -195,7 +207,17 @@ describe("sending approved timesheets", () => {
     expect(new Set(audits.map((a) => a.target))).toEqual(new Set(sheets.slice(1).map((s) => "timesheet:" + s.id)));
   });
 
-  it("after a reopen and a change, updates and removes lines, and recreates one deleted in Odoo", async () => {
+  it("keeps older lines without external IDs when Odoo doesn't confirm the lookup or update", async () => {
+    const ids = [...odoo.lines.keys()];
+    const legacy = ids.at(-1)!;
+    odoo.externalIds.delete(legacy);
+    await unconfirmed("search", null);
+    await unconfirmed("write", false);
+    await send();
+    expect([...odoo.lines.keys()]).toEqual(ids);
+  });
+
+  it("removes the unconfirmed line even when the employee was replaced, and resends edits and missing lines", async () => {
     const [changed, other] = (await approved()).slice(1);
     const before = await lines([changed!.id]);
     expect(before.length).toBeGreaterThan(1);
@@ -207,6 +229,9 @@ describe("sending approved timesheets", () => {
     odoo.externalIds.set(manual.id, odoo.externalIds.get(lost.id) + "_copy");
     odoo.loseLineReply = 1;
     await expect(sendToOdoo(as("Paul Mwangi"), { weekStart: WEEK }, env.db)).rejects.toThrow(/Couldn’t reach Odoo/);
+    const original = odoo.employees.find((e) => e.id === lost.employee_id)!;
+    original.active = false;
+    odoo.employees.unshift({ id: 898, work_email: original.work_email });
     await reopenTimesheet(as("Paul Mwangi"), { id: changed!.id, version: changed!.version }, "Wrong client on Tuesday", env.db);
     await env.pool.query("delete from timesheet_lines where timesheet_id = $1 and date = $2 and project_id = $3", [changed!.id, gone!.date, gone!.project_id]);
     await env.pool.query("update timesheet_lines set hours = 0.25 where timesheet_id = $1 and date = $2 and project_id = $3", [changed!.id, kept!.date, kept!.project_id]);
@@ -215,8 +240,11 @@ describe("sending approved timesheets", () => {
     const deleted = [...odoo.lines.values()].find((l) => l.employee_id === odooEmployee(other!.email))!;
     odoo.lines.delete(deleted.id);
 
-    await sendToOdoo(as("Paul Mwangi"), { weekStart: WEEK }, env.db);
-    expect(odoo.lines.get(manual.id)).toEqual(manual);
+    await unconfirmed("get_external_id", {});
+    await unconfirmed("unlink", false);
+    expect((await env.pool.query("select odoo_id from odoo_lines where timesheet_id = $1 and odoo_id = $2", [changed!.id, lost.id])).rowCount).toBe(1);
+    await send();
+    expect([...odoo.lines.values()].filter((l) => l.employee_id === original.id)).toEqual([manual]);
     odoo.lines.delete(manual.id);
     const mine = [...odoo.lines.values()].filter((l) => l.employee_id === odooEmployee(changed!.email));
     expect(sorted(mine.map((l) => [l.date, l.unit_amount]))).toEqual(sorted((await lines([changed!.id])).map((l) => [l.date, l.hours])));
