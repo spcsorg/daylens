@@ -356,13 +356,29 @@ jobs:
             await page.getByRole('textbox', { name: 'Work email' }).fill(person.email)
             await page.getByRole('button', { name: 'Continue', exact: true }).click()
             await page.locator('input[autocomplete="one-time-code"]').fill('424242')
-            const start = page.getByRole('button', { name: 'Start Daylens' })
-            const first = await until(async () => (await start.isVisible()) ? 'start' : (await nav(page, 'Today').isVisible()) ? 'today' : null, 60_000)
-            if (first === 'start') await start.click()
             const allow = page.getByRole('heading', { name: 'Let Daylens see your windows' })
-            const then = await until(async () => (await allow.isVisible()) ? 'permission' : (await nav(page, 'Today').isVisible()) ? 'today' : null, 45_000)
+            const seen = []
+            const then = await until(async () => {
+              if (await allow.isVisible()) return 'permission'
+              if (await nav(page, 'Today').isVisible()) return 'today'
+              const heading = await page.locator('h1').first().innerText({ timeout: 1000 }).catch(() => '')
+              if (heading && seen.at(-1) !== heading) { seen.push(heading); say('screen', heading); await shot(page, 'first-run') }
+              for (const name of ['Start Daylens', 'Continue']) {
+                const button = page.getByRole('button', { name, exact: true })
+                if ((await button.isVisible()) && (await button.isEnabled())) { seen.push('pressed ' + name); await button.click(); break }
+              }
+              return null
+            }, 150_000, 2000)
+            results.seen['first run ' + person.name] = seen
+            say('first run', JSON.stringify(seen), then)
+            check(person.name + ' was shown Start Daylens and pressed it', seen.includes('pressed Start Daylens'), JSON.stringify(seen))
             if (mac) check('the recorder has window access', then === 'today', then)
-            if (then === 'permission') { await shot(page, 'permission'); await page.getByRole('button', { name: 'Continue without' }).click() }
+            if (then === 'permission') {
+              await shot(page, 'permission')
+              await page.getByRole('button', { name: 'Open System Settings' }).click()
+              await wait(5000)
+              await page.getByRole('button', { name: 'Continue without' }).click()
+            }
             await nav(page, 'Today').waitFor()
             check('signed in as ' + person.name, (await work(page))?.member, JSON.stringify((await work(page))?.member))
           }
@@ -455,6 +471,8 @@ jobs:
               await wait(45_000)
               offline = true
               say('the path to the firm server is cut')
+              await close()
+              page = await open(exe)
               await record(me, 5, 'offline')
               const state = (await work(page))?.sync
               check('the app knows it cannot send', state?.state === 'offline' && results.refused, JSON.stringify(state) + ', ' + results.refused + ' requests refused')
@@ -486,6 +504,7 @@ jobs:
             }
           } catch (e) {
             check('ran to the end', false, e.stack)
+            if (running?.page) say('screen text:', (await running.page.locator('body').innerText().catch(() => '')).replace(/\s+/g, ' ').slice(0, 900))
             if (running?.page) await shot(running.page, 'error')
             picture('error-screen')
           } finally {
@@ -496,5 +515,14 @@ jobs:
           EOF
           cd v2 && node ship-person.mjs
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: keep
         if: always()
+        continue-on-error: true
         with: { name: 'result-${{ matrix.person }}', path: out, if-no-files-found: warn, retention-days: 7 }
+      - if: always() && steps.keep.outcome == 'failure'
+        run: |
+          [ "$RUNNER_OS" = macOS ] && { scutil --dns | head -20; nslookup github.com; } || true
+          sleep 60
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && steps.keep.outcome == 'failure'
+        with: { name: 'result-${{ matrix.person }}', path: out, overwrite: true, retention-days: 7 }
