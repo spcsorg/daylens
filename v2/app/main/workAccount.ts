@@ -40,13 +40,33 @@ function readDesktop() {
   return readFileSync(path.join(dir, 'Daylens Dashboard', 'desktop.json'), 'utf8')
 }
 
+// Stands in for the sign-in service in the TEST app: any invented person's email, and one code. Nothing leaves this computer.
+const standIn: typeof fetch = async (input, init) => {
+  const request = new Request(input, init)
+  const url = new URL(request.url)
+  if (url.hostname !== 'test.clerk.accounts.dev') return fetch(input, init)
+  const fields = new URLSearchParams(await request.text())
+  const start = { id: 'sia_test', status: 'needs_first_factor', supported_first_factors: [{ strategy: 'email_code', email_address_id: 'idn_test' }] }
+  if (url.pathname === '/v1/client/sign_ins') {
+    const email = Buffer.from((fields.get('identifier') ?? '').trim().toLowerCase()).toString('base64url')
+    return Response.json({ response: start }, { headers: { Authorization: 'Bearer ' + email } })
+  }
+  if (url.pathname.endsWith('/prepare_first_factor')) return Response.json({ response: { ...start, first_factor_verification: { strategy: 'email_code', status: 'unverified' } } })
+  if (url.pathname.endsWith('/attempt_first_factor')) {
+    if (fields.get('code') !== '424242') return Response.json({ errors: [{ code: 'form_code_incorrect' }] }, { status: 422 })
+    return Response.json({ response: { ...start, status: 'complete', created_session_id: 'sess_test', first_factor_verification: { strategy: 'email_code', status: 'verified' } } })
+  }
+  if (url.pathname.endsWith('/tokens')) return Response.json({ jwt: 'test.' + request.headers.get('authorization')!.slice(7) + '.test' })
+  return Response.json({})
+}
+
 export function openWorkEmail() {
   const vault = keyStore(path.join(app.getPath('userData'), 'work-session'), safeStorage)
   const { publishableKey, server, analytics, sentryDsn } = mode === 'work-test' ? {
     publishableKey: 'pk_test_' + Buffer.from('clerk.example.com$').toString('base64url'),
     server: 'https://work.example.com',
   } : dashboardSettings(readFileSync(config, 'utf8'), readDesktop)
-  const request: typeof fetch | undefined = mode === 'work-test' ? (input, init) => globalThis.fetch(input, init) : undefined
+  const request: typeof fetch | undefined = mode === 'work-test' ? (input, init) => globalThis.fetch(input, init) : standIn
   return { ...createWorkEmail({ publishableKey, server, fetch: request, vault }), analytics, sentryDsn, track: productEvents('desktop', analytics) }
 }
 

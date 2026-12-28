@@ -44,7 +44,7 @@ const MAC = process.platform === 'darwin'
 if (!WINDOWS && !LINUX && !MAC) throw new Error('packaging is supported on macOS, Windows and Linux only')
 if (WINDOWS && process.arch !== 'x64') throw new Error('the Windows package currently supports x64 only')
 if (LINUX && process.arch !== 'x64' && process.arch !== 'arm64') throw new Error('the Linux package supports x64 and arm64 only')
-const ARCH = WINDOWS ? Arch.x64 : TEST || LINUX ? (process.arch === 'arm64' ? Arch.arm64 : Arch.x64) : Arch.universal
+const ARCH = WINDOWS ? Arch.x64 : TEST || LINUX ? (process.arch === 'arm64' ? Arch.arm64 : Arch.x64) : MAC ? Arch.arm64 : Arch.universal
 const V2 = path.resolve(import.meta.dirname, '..', '..')
 const ROOT = path.join(V2, '..')
 const PKG = import.meta.dirname

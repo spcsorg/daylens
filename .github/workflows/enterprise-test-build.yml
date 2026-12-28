@@ -1,0 +1,64 @@
+# TEST build only, from a branch that is never merged.
+name: Enterprise TEST build
+on:
+  push:
+    branches: [enterprise-test-build]
+permissions:
+  contents: read
+concurrency:
+  group: enterprise-test-build
+  cancel-in-progress: true
+env:
+  CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with: { node-version: 24, cache: npm, cache-dependency-path: 'v2/**/package-lock.json' }
+      - run: npm ci
+        working-directory: v2/web
+      - run: npm run typecheck && npm run package:local
+        working-directory: v2/web
+      - run: npm ci && npm run build:sqlite
+        working-directory: v2
+      - run: npm run app:package -- --dir
+        working-directory: v2
+        env:
+          VITE_DAYLENS_ENTERPRISE: '1'
+          DAYLENS_WEB_URL: http://localhost:4873
+          NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: pk_test_dGVzdC5jbGVyay5hY2NvdW50cy5kZXYk
+      - run: bash testbuild/assemble.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: daylens-enterprise-test, path: daylens-enterprise-test.tar.gz, if-no-files-found: error, retention-days: 3, compression-level: 0 }
+  try:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix: { os: [macos-15, macos-26] }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with: { node-version: 24, cache: npm, cache-dependency-path: v2/package-lock.json }
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
+        with: { name: daylens-enterprise-test }
+      - run: npm ci --ignore-scripts && npx playwright install chromium
+        working-directory: v2
+      - name: Try it from start to end
+        run: |
+          sudo systemsetup -settimezone Africa/Kigali || sudo ln -sf /var/db/timezone/zoneinfo/Africa/Kigali /etc/localtime
+          tar xzf daylens-enterprise-test.tar.gz -C "$HOME"
+          mkdir -p v2/try && cp testbuild/try.mjs v2/try/ && cd v2 && node try/try.mjs
+      - if: always()
+        run: |
+          cp "$HOME/Library/Application Support/Daylens Enterprise TEST Server/log.txt" v2/try/shots/server-log.txt || true
+          log show --last 25m --style compact --predicate 'eventMessage CONTAINS[c] "Daylens"' 2>/dev/null | tail -150 > v2/try/shots/system-log.txt || true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with: { name: 'try-${{ matrix.os }}', path: v2/try/shots, retention-days: 3 }

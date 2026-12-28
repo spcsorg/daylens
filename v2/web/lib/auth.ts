@@ -90,7 +90,7 @@ export async function startSession(memberId: string) {
   const sessionToken = randomBytes(32).toString("base64url");
   const expires = new Date(Date.now() + LIFETIME_MS);
   await appDb().insert(sessions).values({ sessionToken, memberId, expires });
-  (await cookies()).set(COOKIE, sessionToken, { httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", expires, path: "/" });
+  (await cookies()).set(COOKIE, sessionToken, { httpOnly: true, sameSite: "lax", secure: false, expires, path: "/" });
 }
 
 export async function endSession() {

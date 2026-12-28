@@ -89,7 +89,7 @@ export function watchDownloads(downloads: NodeJS.EventEmitter, native: NodeJS.Ev
 }
 
 export function startUpdates(o: { log: (line: string) => void; onReady: (version: string) => void; onFailed: (at: typeof stage) => void; latest?: () => Promise<WorkUpdate | null> }): void {
-  if (!app.isPackaged || STORE || (process.platform !== 'darwin' && process.platform !== 'win32')) return
+  if (app.getName().endsWith('TEST') || !app.isPackaged || STORE || (process.platform !== 'darwin' && process.platform !== 'win32')) return
   setTimeout(async () => {
     if (process.platform === 'darwin' && !(await developerIdSigned())) return o.log('updates off: this build is not Developer ID signed')
     const u = await updater()

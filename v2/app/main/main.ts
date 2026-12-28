@@ -73,7 +73,7 @@ const log = (line: string) => process.stderr.write(`${line}\n`)
 const ownApp = process.platform !== 'linux' && app.isPackaged && !STORE && !TEST_BUILD && !!work
 app.setName(ownApp ? enterprise.productName : 'Daylens')
 if (process.platform === 'win32' && app.isPackaged && !STORE) app.setAppUserModelId(ownApp ? enterprise.appId : 'com.daylens.desktop')
-const shellName = BENCH ? 'Daylens V2 Dev Shell Bench' : work ? `${paths.shellName} Enterprise` : paths.shellName
+const shellName = BENCH ? 'Daylens V2 Dev Shell Bench' : work ? `${paths.shellName} Enterprise TEST` : paths.shellName
 const shellDir = process.env.DAYLENS_SHELL_DIR
 app.setPath('userData', shellDir ? (work ? path.join(shellDir, 'Enterprise') : shellDir) : path.join(appData(), shellName))
 if (work) selectWorkMember(null)

@@ -13,6 +13,7 @@ export function opensAtLogin(): boolean | 'approval' {
 }
 
 export function setOpensAtLogin(on: boolean): void {
+  if (app.getName().endsWith('TEST')) return
   app.setLoginItemSettings({ openAtLogin: on, ...(WINDOWS && { args: [AT_LOGIN] }) })
 }
 

@@ -10,11 +10,11 @@ export function buildTelemetry() {
 }
 
 export const enterprise = {
-  appId: 'com.daylens.enterprise',
+  appId: 'com.daylens.enterprise.test',
   // The macOS recorder's own ID, so its Accessibility access is apart from personal Daylens's.
-  helperId: 'com.daylens.enterprise.capture',
-  productName: 'Daylens Enterprise',
-  name: 'daylens-enterprise',
+  helperId: 'com.daylens.enterprise.test.capture',
+  productName: 'Daylens Enterprise TEST',
+  name: 'daylens-enterprise-test',
 }
 
 export function localDashboardSettings() {
