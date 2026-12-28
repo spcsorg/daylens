@@ -10,7 +10,7 @@ type Format = "xlsx" | "csv" | "pdf";
  * One Export button that discloses a list of formats for the table on screen, with the same filters. Escape closes the list
  * and returns focus to the button. A failed export says so instead of saving an error page.
  */
-export function ExportButtons({ table, params, disabled }: { table: "people" | "timesheets" | "attendance" | "audit" | "totals"; params: Record<string, string | undefined>; disabled?: boolean }) {
+export function ExportButtons({ table, params, disabled }: { table: "people" | "timesheets" | "attendance" | "audit" | "totals" | "intelligence"; params: Record<string, string | undefined>; disabled?: boolean }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);

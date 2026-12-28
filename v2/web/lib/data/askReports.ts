@@ -2,7 +2,11 @@ import { addDays } from "../domain/time";
 import { hrs, roundHours } from "../format";
 import type { ReportClient, Reports } from "./reports";
 
-type Topic = "hours" | "billable" | "people" | "client" | "projects" | "unattributed" | "approved";
+const fixedQuestions = {
+  hours: "total hours", billable: "billable", people: "top people", approved: "approvals", unattributed: "unattributed",
+};
+type Topic = keyof typeof fixedQuestions | "client" | "projects" | "contributors";
+const isFixed = (topic: string): topic is keyof typeof fixedQuestions => Object.hasOwn(fixedQuestions, topic);
 type Pair = { name: string; seconds: number; previousSeconds: number };
 export type Answer = {
   text: string;
@@ -35,10 +39,14 @@ function projects(client: ReportClient): Answer {
   return { text, client, topic: "projects", dimension: "Projects", rows: client.projects, comparison: true };
 }
 
+function contributors(client: ReportClient, last: string): Answer {
+  return { ...describe(client, last), topic: "contributors", comparison: true, text: `People who recorded time for ${client.name} in either week.` };
+}
+
 function aboutClient(client: ReportClient, q: string, last: string): Answer | undefined {
   if (/^(?:which projects|show (?:the )?projects|(?:break (?:it |that )?down )?by project)(?: (?:for|of|on) (?:it|that|that client))?$/.test(q)) return projects(client);
   if (/^(who (?:worked on|contributed to) (?:it|that|that client)|show (?:the )?contributors|by person)$/.test(q)) {
-    return { ...describe(client, last), comparison: true, text: `People who recorded time for ${client.name} in either week.` };
+    return contributors(client, last);
   }
 }
 
@@ -52,11 +60,8 @@ export function askReports(data: Reports, question: string, prior?: Answer): Ans
   const subject = prior?.client && clients.find(c => c.id === prior.client?.id);
   const comparison = /^(?:and )?(?:compare(?: (?:it|that|them|those|this))?(?: (?:to|with|against|vs))?|what about|how about|vs|how (?:does|did) (?:that|it|this) compare (?:to|with)) (?:last|the previous) week$/.test(q);
   if (comparison && prior?.topic && (!prior.client || subject)) {
-    const base = subject ? describe(subject, last) : askReports(data, {
-      hours: "total hours", billable: "billable", people: "top people", approved: "approvals", unattributed: "unattributed",
-      client: "", projects: "",
-    }[prior.topic]);
-    const currentAnswer = prior.topic === "projects" && subject ? projects(subject) : base;
+    if (subject && prior.topic === "projects") return projects(subject);
+    const currentAnswer = subject ? describe(subject, last) : askReports(data, isFixed(prior.topic) ? fixedQuestions[prior.topic] : "");
     const metric = currentAnswer.metric;
     if (!metric) return currentAnswer;
     const delta = metric.seconds - metric.previousSeconds;
@@ -115,4 +120,33 @@ export function replayAsk(data: Reports, questions: string[]) {
     if (answer.topic) prior = answer;
     return { question, answer };
   });
+}
+
+/** Keep the subject, never the conversation or a copy of the firm's figures. */
+export function answerKey({ topic, client, comparison }: Answer) {
+  if (!topic) return;
+  return (comparison ? "compare:" : "") + topic + (client ? `:${client.id}` : "");
+}
+
+export function restoreAnswer(data: Reports, key: string): Answer | undefined {
+  const [topic, id] = key.replace(/^compare:/, "").split(":");
+  const client = id && data.clients.find(c => c.id === id);
+  let answer: Answer;
+  if (topic && isFixed(topic)) answer = askReports(data, fixedQuestions[topic]);
+  else if (client && topic === "client") answer = describe(client, lastWeek(data));
+  else if (client && topic === "projects") answer = projects(client);
+  else if (client && topic === "contributors") answer = contributors(client, lastWeek(data));
+  else return;
+  if (key.startsWith("compare:") && !answer.comparison) answer = askReports(data, "Compare with last week", answer);
+  return answerKey(answer) === key ? answer : undefined;
+}
+
+export type Presentation = { view?: string; sort?: string; dir?: string };
+
+export function visibleRows(answer: Answer, { view, sort, dir }: Presentation) {
+  const rows = answer.rows ?? [];
+  if (view === "summary") return answer.metric ? [] : rows.slice(0, 1);
+  if (view !== "table") return rows.slice(0, 4);
+  const field = sort === "previousSeconds" ? sort : "seconds";
+  return [...rows].sort((a, b) => (a[field] - b[field]) * (dir === "asc" ? 1 : -1));
 }

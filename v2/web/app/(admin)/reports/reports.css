@@ -10,11 +10,11 @@
 .report-body { flex: 1; min-width: 0; container-type: inline-size; overflow: auto; padding-bottom: 48px; }
 .report-body > :not(.header, [popover]) { margin-inline: 40px; }
 .reports .header { flex-wrap: wrap; }
-#report-filters, #report-export {
+#report-filters, #report-export, .answer-changes {
   border-radius: 14px; border: 1px solid var(--line); background: var(--ent-surface); color: var(--ink);
   box-shadow: var(--ent-shadow); padding: 20px; width: min(320px, 100% - 24px); max-height: calc(100dvh - 24px);
 }
-#report-export { width: 160px; padding: 4px; }
+#report-export, .answer-changes { width: 160px; padding: 4px; }
 #report-filters::backdrop { background: var(--ent-dim); }
 #report-filters label { display: block; margin: 12px 0; color: var(--secondary); }
 #report-filters :is(input, select) { display: block; width: 100%; margin-top: 8px; border: 1px solid var(--outline); border-radius: 6px; height: 32px; padding: 0 12px; color: var(--ink); background: var(--ent-surface); font: inherit; }
@@ -92,9 +92,9 @@
   .report-reply { animation: report-reply-in var(--settle) var(--ease); }
   @keyframes report-reply-in { from { opacity: 0.75; transform: translateY(3px); } }
 }
-.report-question, .report-messages button { display: block; width: fit-content; background: var(--wash); padding: 7px 12px; border-radius: 16px; }
-.report-messages button { margin: 8px 0; text-align: left; }
-.report-messages button:hover { background: var(--active); }
+.report-question, .report-messages button:where(:not(.btn, .menu-item)) { display: block; width: fit-content; background: var(--wash); padding: 7px 12px; border-radius: 16px; }
+.report-messages button:where(:not(.btn, .menu-item)) { margin: 8px 0; text-align: left; }
+.report-messages button:where(:not(.btn, .menu-item)):hover { background: var(--active); }
 .report-messages .report-question { margin: 0 0 14px auto; }
 .report-messages > div + div { margin-top: 24px; }
 .report-answer { border: 1px solid var(--line); border-radius: 12px; padding: 12px; margin: 10px 0 6px; font: var(--label-regular); }
@@ -145,6 +145,10 @@
 .report-answer .report-key h2 { font: var(--caption-strong); }
 .report-answer .report-bar { height: 6px; margin: 6px 0 12px; }
 .report-answer .report-bar i { height: 10px; }
+.answer-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.answer-actions:not(:first-child) { margin-top: 12px; }
+.answer-actions [aria-pressed="true"] { background: var(--active); color: var(--blue); }
+.answer-actions .export-menu { top: auto; bottom: calc(100% + 4px); }
 .answer-row b span { white-space: nowrap; }
 .report-comparison { max-height: 240px; overflow: auto; font-variant-numeric: tabular-nums; }
 .report-comparison table { border-spacing: 0; width: 100%; text-align: left; font: var(--caption); }

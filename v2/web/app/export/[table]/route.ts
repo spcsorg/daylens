@@ -2,11 +2,13 @@ import { currentSession } from "@/lib/auth";
 import { reviewRows, tabs } from "@/app/(admin)/timesheets/queue";
 import { getAttendance, getAudit, getMe, getPeople, getTimesheetExport, getTotals, logExport } from "@/lib/data";
 import { AccessError, type Session } from "@/lib/data/access";
+import { restoreAnswer } from "@/lib/data/askReports";
+import { getReports } from "@/lib/data/reports";
 import { localDate } from "@/lib/domain/time";
 import { download, type Format } from "@/lib/export";
 import { period } from "@/lib/period";
 import { serverFailure } from "@/lib/serverFailures";
-import { attendanceTable, auditTable, peopleTable, sortPeople, timesheetLinesTable, timesheetProjectsTable, timesheetsTable, totalsTable, type Table } from "@/lib/tables";
+import { answerTable, attendanceTable, auditTable, peopleTable, sortPeople, timesheetLinesTable, timesheetProjectsTable, timesheetsTable, totalsTable, type Table } from "@/lib/tables";
 
 export const dynamic = "force-dynamic";
 
@@ -15,6 +17,12 @@ export const dynamic = "force-dynamic";
  * Timesheets also carry the lines of each sent timesheet: a sheet of their own in Excel, the CSV itself (the summary is `sheet=summary`), and hours by client and project in the PDF.
  */
 async function build(session: Session, table: string, format: Format, q: Record<string, string | undefined>): Promise<{ data: Table[]; file: string } | null> {
+  if (table === "intelligence") {
+    const data = await getReports(session, { weekStart: q.date ?? "", teamId: q.team, clientId: q.client });
+    const answer = restoreAnswer(data, q.answer ?? "");
+    if (!answer) throw new AccessError("That answer isn’t available in this report");
+    return { data: [answerTable(data, answer, q)], file: `intelligence-${data.weekStart}` };
+  }
   const timeZone = (await getMe(session)).org.timeZone;
   const today = localDate(Date.now(), timeZone);
   if (table === "people") {

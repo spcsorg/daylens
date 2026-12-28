@@ -1,7 +1,9 @@
 import type { AuditView } from "./data/audit";
+import { visibleRows, type Answer, type Presentation } from "./data/askReports";
+import type { Reports } from "./data/reports";
 import type { Attendance, Person, PersonRow, QueueRow, SentLine } from "./data/queries";
 import type { Totals } from "./data/totals-only";
-import { ACTIVE_DAY_SECONDS } from "./domain/time";
+import { ACTIVE_DAY_SECONDS, addDays } from "./domain/time";
 import { dayOfMonth, hrs, roundHours, sentOn, weekdayShort } from "./format";
 
 /**
@@ -77,6 +79,26 @@ export function timesheetNote(sheet: NonNullable<Person["timesheet"]>, timeZone:
 
 export const hours = (seconds: number) => new Hours(roundHours(seconds));
 const percent = (x: number | null) => (x === null ? null : Math.round(x * 100));
+
+export function answerTable(data: Reports, answer: Answer, options: Presentation & { team?: string; client?: string }): Table {
+  const { weekStart, previousWeekStart, previousThrough } = data;
+  const team = data.teams.find(t => t.id === options.team)?.name ?? "";
+  const client = answer.client?.name ?? data.clientOptions.find(c => c.id === options.client)?.name ?? "";
+  const name = `Intelligence, week of ${weekStart}`;
+  const columns = ["Team", "Client", "Answer"];
+  const first = [team, client, answer.text];
+  if (answer.topic === "approved") {
+    return { name, columns: [...columns, `Approved, ${weekStart}`, `Approved, ${previousWeekStart}`],
+      rows: [[...first, data.current.approved, data.previous.approved]] };
+  }
+  const rows: Cell[][] = [];
+  if (answer.metric) rows.push([...first, "Total", answer.metric.name, hours(answer.metric.seconds), hours(answer.metric.previousSeconds)]);
+  for (const row of visibleRows(answer, options)) {
+    rows.push([team, client, rows.length ? "" : answer.text, answer.dimension ?? "", row.name, hours(row.seconds), hours(row.previousSeconds)]);
+  }
+  if (!rows.length) return { name, columns, rows: [first] };
+  return { name, columns: [...columns, "Group", "Name", `Hours, ${weekStart} to ${addDays(previousThrough, 7)}`, `Hours, ${previousWeekStart} to ${previousThrough}`], rows };
+}
 
 export function peopleTable(rows: PersonRow[], weekOf: string): Table {
   return {
