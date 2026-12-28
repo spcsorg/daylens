@@ -10,7 +10,7 @@ export interface Prefs {
   aiProvider?: AiProvider
   appearance: 'light' | 'dark' | 'system'
   onboarded: boolean
-  /** Enterprise: the person has read what the firm sees. */
+  /** Enterprise: the person has pressed Start Daylens. */
   sawFirm?: boolean
   /** Where the person was when they switched to the other Daylens on this computer. */
   place?: Place

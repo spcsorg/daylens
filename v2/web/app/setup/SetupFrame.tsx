@@ -2,6 +2,7 @@
 
 import { usePathname, useRouter } from "next/navigation";
 import { useTransition, type ReactNode } from "react";
+import { Daylight } from "../../../app/renderer/src/screens/onboarding/Daylight";
 import { Sky } from "../../../app/renderer/src/screens/onboarding/Sky";
 import { useWideStage } from "../sign-in/SignInStage";
 import { ToastView, useToast } from "../ui/controls";
@@ -23,8 +24,8 @@ export function SetupFrame({ children }: { children: ReactNode }) {
   const [busy, start] = useTransition();
   const [toast, notify] = useToast();
   return (
-    <main className="welcome setup" data-step={step}>
-      <div className="wl-stage" aria-hidden="true">{wide && <Sky phase={SKY[step]} />}</div>
+    <main className={step === "firm" ? "welcome setup painted" : "welcome setup"} data-step={step}>
+      {step === "firm" ? <Daylight /> : <div className="wl-stage" aria-hidden="true">{wide && <Sky phase={SKY[step]} />}</div>}
       {children}
       <button
         type="button"
@@ -47,8 +48,8 @@ export function SetupFrame({ children }: { children: ReactNode }) {
 /** A step whose words take a narrow column: its content in the middle, and where the owner is at the bottom. */
 export function Narrow({ step, foot, children }: { step: Step; foot?: ReactNode; children: ReactNode }) {
   return (
-    <div className="setup-left">
-      <span role="img" aria-label="Daylens" className="login-logo" />
+    <div className={step === "firm" ? "paper-pane" : "setup-left"}>
+      {step !== "firm" && <span role="img" aria-label="Daylens" className="login-logo" />}
       <div className="wl-spacer" />
       {children}
       <div className="wl-spacer" />

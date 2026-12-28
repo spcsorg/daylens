@@ -68,7 +68,7 @@ const handlers: Handlers<Exclude<Query, { q: 'ask' | 'shipped' } | ChatQuery | F
 /** What of this member's time goes to the firm. */
 function toFirm(): ReaderSync {
   queue ??= new SyncQueue(path.join(path.dirname(file!), 'sync.sqlite'))
-  return (sync ??= new ReaderSync(reader!, queue))
+  return (sync ??= new ReaderSync(reader!, queue, () => broadcast({ e: 'changed', kinds: ['firm'] })))
 }
 
 const isFirm = (q: Query): q is FirmQuery => q.q.startsWith('firm_')

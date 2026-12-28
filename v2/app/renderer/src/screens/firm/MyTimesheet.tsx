@@ -88,7 +88,7 @@ function Week({ week }: { week: MyWeek }) {
             </div>
           )}
           {days.map((d) => (
-            <Day key={d.date} week={week} date={d.date} recorded={d.seconds} here={here?.find((h) => h.date === d.date)} lines={lines} editable={editable && !busy} wrong={checked ? wrong : () => false} onLines={(next) => edit(week, next)} />
+            <Day key={d.date} week={week} date={d.date} recorded={d.seconds} unassigned={d.unassignedSeconds} recordedFor={d.projects ?? []} here={here?.find((h) => h.date === d.date)} lines={lines} editable={editable && !busy} wrong={checked ? wrong : () => false} onLines={(next) => edit(week, next)} />
           ))}
           {editable && days.length < 7 && (
             <Button kind="quiet" className="firm-more" onClick={() => setEveryDay(true)}>
@@ -123,10 +123,15 @@ function Week({ week }: { week: MyWeek }) {
   )
 }
 
-function Day({ week, date, recorded, here, lines, editable, wrong, onLines }: { week: MyWeek; date: string; recorded: number; here: FirmDay | undefined; lines: WeekLine[]; editable: boolean; wrong: (l: WeekLine) => boolean; onLines: (lines: WeekLine[]) => void }) {
+function Day({ week, date, recorded, unassigned, recordedFor, here, lines, editable, wrong, onLines }: { week: MyWeek; date: string; recorded: number; unassigned: number; recordedFor: { projectId: string; seconds: number }[]; here: FirmDay | undefined; lines: WeekLine[]; editable: boolean; wrong: (l: WeekLine) => boolean; onLines: (lines: WeekLine[]) => void }) {
   const own = lines.filter((l) => l.date === date)
   const free = week.projects.filter((p) => p.dates.includes(date) && !own.some((l) => l.projectId === p.id))
   const day = plainDay(date)
+  // Entries are quarter hours, so a few minutes on one project can be in none of them.
+  const missing = recordedFor.flatMap(({ projectId, seconds }) => {
+    const project = week.projects.find((p) => p.id === projectId)
+    return project && seconds >= 60 && !own.some((l) => l.projectId === projectId) ? [`${time(seconds)} for ${project.clientName} · ${project.name}`] : []
+  })
   return (
     <section className="firm-day" aria-label={day}>
       <div className="firm-day-head">
@@ -157,17 +162,23 @@ function Day({ week, date, recorded, here, lines, editable, wrong, onLines }: { 
           </div>
         )
       })}
-      {editable && here && <Here here={here} beyond={hours(own) - recorded} projects={free} choosing={own.some((l) => !l.projectId)} onAdd={(projectId, hours) => onLines([...lines, { date, projectId, hours, description: '' }])} />}
+      {editable && missing.length > 0 && (
+        <div className="firm-here">
+          <Icon name="today" size={14} />
+          <span className="grow">Not entered: {missing.join(', ')}</span>
+        </div>
+      )}
+      {editable && here && <Here here={here} beyond={hours(own) - (recorded - unassigned)} projects={free} choosing={own.some((l) => !l.projectId)} onAdd={(projectId, hours) => onLines([...lines, { date, projectId, hours, description: '' }])} />}
     </section>
   )
 }
 
 /** The day's time the firm doesn't have: matched to no client, so it stays unless they add it, or today's web work.
- * `beyond`: the seconds they entered past what the firm has recorded, which came out of what stayed. */
+ * `beyond`: the seconds they entered past what the firm has recorded on their projects, which came out of what stayed. */
 function Here({ here, beyond, projects, choosing, onAdd }: { here: FirmDay; beyond: number; projects: MyWeek['projects']; choosing: boolean; onAdd: (projectId: string, hours: number) => void }) {
   const [busy, setBusy] = useState(false)
   const toast = useToast()
-  const firm = useShell()?.workAccount?.member?.orgName ?? 'your firm'
+  const firm = useShell()?.workAccount?.member?.orgName
   const left = here.here_ms - Math.max(0, beyond * 1000)
   const firms = projects.filter((p) => !p.billable)
   const add = (projectId: string) => onAdd(projectId, Math.min(24, Math.round(left / QUARTER) / 4))
@@ -177,6 +188,7 @@ function Here({ here, beyond, projects, choosing, onAdd }: { here: FirmDay; beyo
     setBusy(false)
     if (!r?.ok) toast({ text: 'Couldn’t send it. Try again.', error: true })
   }
+  if (!firm) return null
   return (
     <>
       {left >= QUARTER && (

@@ -1,12 +1,18 @@
 // What Enterprise's welcome and sign-in say.
 
-export const WELCOME_STEPS = [
-  { phase: 1, title: 'Your calendar fills itself in', lead: 'Meetings, documents and email become your day, grouped by client.' },
-  { phase: 2, title: 'Calls are picked up for you', lead: 'Teams calls land in your day on their own.' },
-  { phase: 3, title: 'Ask about any day', lead: 'Chat answers from what you worked on.' },
+/** By first name, when the firm gave one. */
+export const welcomeTitle = (name = '') => {
+  const first = name.trim().split(/\s+/)[0]!
+  return first && !first.includes('@') ? `Welcome, ${first}` : 'Welcome'
+}
+export const WELCOME_LEAD = 'Daylens puts client work in your timesheet.'
+export const WELCOME_ROWS = [
+  ['clients', 'Work as usual', 'Daylens matches time to clients and projects.'],
+  ['calendar', 'Review your week', 'Check the entries and add anything missing.'],
+  ['send', 'Send for approval', 'Send your week when it’s ready.'],
 ] as const
 
-// The last page, before anything is recorded, and Settings › Account. It must stay true of what syncs.
+// Settings › Account, and the web's /start. It must stay true of what syncs.
 export const firmSees = (firm: string) => `What ${firm} sees`
 export const FIRM_SEES = [
   ['today', 'When you work for a client, including right now'],

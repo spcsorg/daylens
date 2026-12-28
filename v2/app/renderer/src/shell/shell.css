@@ -7,8 +7,9 @@
 
 .back-to-personal {
   position: fixed;
-  /* Its words line up with the sign-in form's. */
-  left: calc(min(64px, 12.5vw - 88px) - 12px);
+  /* Its words line up with the sign-in form's, beside the lake (daylight/paper.css). */
+  --pane: clamp(510px, 43vw, 740px);
+  left: calc(100vw - var(--pane) + max(clamp(42px, 5vw, 90px), (var(--pane) - 458px) / 2) - 12px);
   bottom: 24px;
 }
 
