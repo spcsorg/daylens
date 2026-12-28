@@ -149,7 +149,7 @@ export function getWaiting(session: Session, db: Db = appDb()) {
 
 export type WaitingClient = Awaited<ReturnType<typeof getWaiting>>[number];
 /** A row as its person saw it: what adding it was going to make. */
-export type Seen = Pick<WaitingClient, "id" | "project" | "teamIds">;
+export type Seen = Pick<WaitingClient, "id" | "project" | "teamIds"> & { makePrivate?: boolean };
 
 const CHANGED = "That list has changed. Look at it again.";
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
@@ -180,13 +180,17 @@ export function approveWaiting(session: Session, seen: Seen[], db: Db = appDb())
     for (const { row } of plans) if (row.teamId) requireAssignee(t, access, { teamId: row.teamId }, true);
     const same = (x: Seen, name: string | null, teamIds: string[]) => x.project === name && [...x.teamIds].sort().join() === [...teamIds].sort().join();
     if (!plans.every((p) => seen.some((x) => x.id === p.row.id && same(x, p.name, p.teamIds)))) throw new ValidationError({ form: CHANGED });
+    const hidden = new Set(rows.filter((row) => seen.some((x) => x.id === row.id && x.makePrivate === true)).map((row) => key(row.name)));
+    for (const row of rows) {
+      if (hidden.has(key(row.name)) && findClient(t, access, row.name)) throw new ValidationError({ form: CHANGED });
+    }
     for (const { row, name, teamIds } of plans) {
       const from = "From Claude’s list";
       let client = findClient(t, access, row.name);
       if (!client) {
         const letters = row.name.normalize("NFKD").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 3) || "C";
         const code = free(clientsOf(t, access), (n) => (n === 1 ? letters : `${letters}${n}`));
-        client = await addClient(tx, t, access, { name: row.name, code, billable: true, aliases: [], domains: [], emailDomains: [] }, from);
+        client = await addClient(tx, t, access, { name: row.name, code, billable: true, private: hidden.has(key(row.name)), aliases: [], domains: [], emailDomains: [] }, from);
         added.clients++;
       }
       if (!name) continue;
@@ -197,6 +201,7 @@ export function approveWaiting(session: Session, seen: Seen[], db: Db = appDb())
         project = await addProject(tx, t, access, { clientId: client.id, name, code, billable: client.billable, keywords: [] }, from);
         added.projects++;
       }
+      if (client.private) continue;
       if (row.teamId && teamIds.length) {
         // The client goes on that team's list too, unless it's a lead's own team, which has none.
         const link = { orgId: access.org.id, clientId: client.id, teamId: row.teamId };

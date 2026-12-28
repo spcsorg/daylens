@@ -1,5 +1,7 @@
 "use client";
 
+import { claudeChat, connectClaude } from "@/lib/claude-list";
+import type { Connector } from "./clients/ClaudeDialog";
 import { useRef, useState } from "react";
 import { cells, readFile, type Sheet } from "@/lib/domain/lists";
 import { Icon } from "../ui/Icon";
@@ -13,7 +15,7 @@ export const typedLists = (boxes: { id: string }[], texts: Record<string, string
   boxes.map((b) => ({ teamId: b.id || null, rows: cells(texts[b.id] ?? "") })).filter((x) => x.rows.length);
 
 /** The ways to add a list: paste it in a box, or upload or drop a file. `onFile` answers what's wrong with it, if anything. */
-export function AddList({ boxes, texts, teams, onType, onFile }: { boxes: Box[]; texts: Record<string, string>; teams: { id: string; name: string }[]; onType: (id: string, text: string) => void; onFile: (sheets: Sheet[]) => string }) {
+export function AddList({ boxes, texts, teams, onType, onFile, claude, onClaude }: { claude?: Connector; onClaude?: () => void; boxes: Box[]; texts: Record<string, string>; teams: { id: string; name: string }[]; onType: (id: string, text: string) => void; onFile: (sheets: Sheet[]) => string }) {
   const picker = useRef<HTMLInputElement>(null);
   const [reading, setReading] = useState("");
   const [refused, setRefused] = useState("");
@@ -61,10 +63,22 @@ export function AddList({ boxes, texts, teams, onType, onFile }: { boxes: Box[];
           <textarea className="field" rows={boxes.length === 1 ? 9 : 4} placeholder={b.example} value={texts[b.id] ?? ""} onChange={(e) => onType(b.id, e.target.value)} />
         </label>
       ))}
-      <button type="button" className="setup-upload" onClick={() => picker.current!.click()}>
-        <Icon name="upload" />
-        <span><b>Upload a document</b>Excel or CSV</span>
-      </button>
+      <div className="setup-sources">
+        <button type="button" className="setup-upload" onClick={() => picker.current!.click()}>
+          <Icon name="upload" />
+          <span><b>Upload a document</b>Excel or CSV</span>
+        </button>
+        {claude && onClaude && (claude.waiting ? (
+          <button type="button" className="setup-upload" onClick={onClaude}>
+            <Icon name="ask" /><span><b>Check Claude’s list</b>{claude.waiting} to review</span>
+          </button>
+        ) : (
+          <a className="setup-upload" href={claude.connected ? claudeChat : connectClaude(claude.address)} target="_blank" rel="noreferrer" onClick={onClaude}>
+            <Icon name="ask" />
+            <span><b>Open in Claude</b>{claude.connected ? "Build a list from reports and email" : "Connect Daylens to build a list"}</span>
+          </a>
+        ))}
+      </div>
       <input
         ref={picker}
         type="file"

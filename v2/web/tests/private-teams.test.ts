@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { addClients, assign, createClient, createProject, finishStep, getCatalog, putOnClient, setAccess, setClientArchived, takeOffClient, updateClient, updateProject, ValidationError } from "@/lib/data";
 import { getMyWeek, saveMyWeek } from "@/lib/data/my-week";
-import { approveWaiting, getWaiting, sendClients } from "@/lib/data/waiting";
+import { approveWaiting, discardWaiting, getWaiting, sendClients } from "@/lib/data/waiting";
 import { appDb } from "@/lib/db/client";
 import { getFirm, readFirmPage } from "@/lib/desktop-firm";
 import { desktopSync } from "@/lib/desktop-sync";
@@ -115,6 +115,27 @@ it("keeps a client private when a stale checked list restores it and adds a proj
   expect(await whereSeen(entry.name)).toEqual([]);
   await finishStep(as(owner), "clients", env.db);
   expect(await whereSeen(entry.name)).toEqual([]);
+});
+
+it("keeps all projects of a new client private when checking Claude's list", async () => {
+  const name = "Juniper Ware";
+  await sendClients(as(owner), [{ name, project: "Renewal", team: "Advisory" }, { name, project: "Sale" }], env.db);
+  const rows = await getWaiting(as(owner), env.db);
+  expect(rows).toHaveLength(2);
+  expect(await approveWaiting(as(owner), rows.map((r, i) => ({ ...r, makePrivate: i === 0 })), env.db)).toEqual({ clients: 1, projects: 2 });
+  expect(await whereSeen(name)).toEqual([]);
+  await finishStep(as(owner), "clients", env.db);
+  expect(await whereSeen(name)).toEqual([]);
+});
+
+it("refuses a private choice if the client was created after review", async () => {
+  const name = "Birch Mill";
+  await sendClients(as(owner), [{ name, project: "Lease", team: "Advisory" }], env.db);
+  const rows = await getWaiting(as(owner), env.db);
+  const id = await createClient(as(owner), { ...blank, name, code: "BRM" }, env.db);
+  await expect(approveWaiting(as(owner), rows.map((r) => ({ ...r, makePrivate: true })), env.db)).rejects.toThrow("That list has changed");
+  expect((await env.pool.query("select private from clients where id = $1", [id])).rows).toEqual([{ private: false }]);
+  await discardWaiting(as(owner), rows.map((r) => r.id), env.db);
 });
 
 it("puts nobody on a client that was private before its teams", async () => {

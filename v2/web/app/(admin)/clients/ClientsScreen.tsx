@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState, useTransition, type ReactNode } from "react";
 import { clientTones } from "@/lib/colors";
+import type { Connector } from "../../setup/clients/ClaudeDialog";
 import type { Catalog, CatalogClient, CatalogProject } from "@/lib/data/queries";
 import { hoursText, shortDate } from "@/lib/format";
 import { Avatar } from "../../ui/Avatar";
@@ -67,7 +68,7 @@ const Face = ({ worker }: { worker: Worker }) => (
     : <span className="avatar small" title={workerName(worker)}>{worker.team ? <Icon name="people" size={14} /> : "?"}</span>
 );
 
-export function ClientsScreen({ data, selected, waiting = 0 }: { data: Catalog; selected?: string; waiting?: number }) {
+export function ClientsScreen({ data, selected, waiting = 0, claude }: { claude?: Connector; data: Catalog; selected?: string; waiting?: number }) {
   const [q, setQ] = useState("");
   const [current, setCurrent] = useState(selected);
   const [open, setOpen] = useState<Open | null>(null);
@@ -95,6 +96,7 @@ export function ClientsScreen({ data, selected, waiting = 0 }: { data: Catalog; 
     <>
       {open?.kind === "add" && (
         <AddClients
+          claude={claude}
           data={data}
           onClose={() => setOpen(null)}
           onAdded={(added) => {

@@ -67,7 +67,8 @@ export function getClaude(session: Session, db: Db = appDb()) {
     const { org, member } = await adder(tx, session);
     const connections = await tx.select({ id: s.claudeConnections.id }).from(s.claudeConnections)
       .where(and(eq(s.claudeConnections.memberId, member.id), gt(s.claudeConnections.refreshExpires, new Date())));
-    return { firm: org.shortName, email: member.email, connected: connections.length > 0 };
+    const waiting = await tx.$count(s.waitingClients, eq(s.waitingClients.memberId, member.id));
+    return { firm: org.shortName, email: member.email, connected: connections.length > 0, waiting };
   });
 }
 
