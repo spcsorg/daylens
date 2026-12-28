@@ -30,7 +30,7 @@ const failed = (message: string) => void dialog.showMessageBox({ type: 'error', 
 // seen on a dark taskbar, so Windows gets the app's own.
 function trayImage(): NativeImage {
   if (process.platform === 'win32') {
-    const icon = nativeImage.createFromPath(paths.appIcon)
+    const icon = nativeImage.createFromPath(paths.smallIcon)
     const image = nativeImage.createEmpty()
     for (const scaleFactor of [1, 1.25, 1.5, 2, 3]) image.addRepresentation({ scaleFactor, buffer: icon.resize({ width: 16 * scaleFactor, quality: 'best' }).toPNG() })
     return image
