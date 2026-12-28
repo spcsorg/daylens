@@ -4,6 +4,7 @@
 import { existsSync, watch, type FSWatcher } from 'node:fs'
 import { open, readdir, stat } from 'node:fs/promises'
 import path from 'node:path'
+import { isBusy } from '../../storage/tx.ts'
 import { ClaudeParser } from './claude.ts'
 import { CodexParser } from './codex.ts'
 import type { HostFinding } from './host.ts'
@@ -302,6 +303,26 @@ export class AgentReader {
     await this.drain()
   }
 
+  private folderHealth(root: AgentRoot, code: string | null): boolean {
+    try {
+      const prev = this.store.healthFor(root.agent, root.dir)
+      if (code === null) {
+        // A format problem stays reported until a clean read clears it.
+        if (!prev || prev.state === 'not_found' || prev.state === 'unreadable') this.store.setHealth(root.agent, root.dir, 'ok', null, null)
+      } else {
+        const missing = code === 'ENOENT' || code === 'ENOTDIR'
+        const state = missing ? 'not_found' : 'unreadable'
+        const reason = missing ? null : code
+        if (prev?.state !== state || prev.reason !== reason) this.store.setHealth(root.agent, root.dir, state, reason, null)
+      }
+      return true
+    } catch (err) {
+      if (!isBusy(err)) throw err
+      this.log(`agent health deferred agent=${root.agent} code=${errCode(err)}`)
+      return false
+    }
+  }
+
   private async reconcile(r: RootState): Promise<void> {
     const { root } = r
     if (this.stopped || (root.available && !root.available())) return
@@ -314,22 +335,16 @@ export class AgentReader {
     } catch (err) {
       // A stop() can come while the listing is awaited, and the store may be closed right after it: write nothing then.
       if (this.stopped) return
-      const code = errCode(err)
       r.present = false
       r.watcher?.close()
       r.watcher = null
-      if (code === 'ENOENT' || code === 'ENOTDIR') this.store.setHealth(root.agent, root.dir, 'not_found', null, null)
-      else this.store.setHealth(root.agent, root.dir, 'unreadable', code, null)
+      this.folderHealth(root, errCode(err))
       return
     }
     if (this.stopped) return
     const appeared = !r.present
+    if (appeared && !this.folderHealth(root, null)) return
     r.present = true
-    // A folder that is back is readable again; a format problem stays reported until a clean read clears it.
-    if (appeared) {
-      const prev = this.store.healthFor(root.agent, root.dir)
-      if (!prev || prev.state === 'not_found' || prev.state === 'unreadable') this.store.setHealth(root.agent, root.dir, 'ok', null, null)
-    }
     const known = appeared ? null : this.store.sourcesUnder(root.dir)
     for (const name of names) {
       if (this.stopped) return
