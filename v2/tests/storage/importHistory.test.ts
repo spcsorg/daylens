@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict'
-import { readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { chmodSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { test } from 'node:test'
 import Database from 'better-sqlite3'
+import { Reader } from '../../app/reader/queries.ts'
+import { AgentStore } from '../../capture/agents/store.ts'
 import { DB_FILE, Store } from '../../capture/store.ts'
 import { app, focus, resetSeq } from '../support/lines.ts'
 import { HOUR, MIN, rig, T0, tmpDir } from './support.ts'
@@ -46,7 +49,9 @@ test('a checked copy includes the WAL and edits, cancel leaves no rows, a repeat
     const again = r.storage.previewHistory(old.dir)
     assert.deepEqual([again.records, again.hours, again.rules], [0, 0, 0])
     assert.equal(readdirSync(r.dir).filter(f => f.startsWith('.upgrade-')).length, 1)
-    r.storage.discardHistory()
+    const changes = r.q('SELECT * FROM change_log')
+    r.storage.importHistory(again.token)
+    assert.deepEqual(r.q('SELECT * FROM change_log'), changes)
     assert.ok(!readdirSync(r.dir).some(f => f.startsWith('.upgrade-')))
   } finally {
     r.close()
@@ -143,10 +148,12 @@ test('older capture schema migrates only on the copy, newer, damaged and unrelat
   store.database.exec("UPDATE meta SET value='4' WHERE key='schema_version'; ALTER TABLE observations DROP COLUMN document")
   store.close()
   const before = readFileSync(file)
+  chmodSync(file, 0o400)
   const r = rig()
   try {
     assert.equal(r.storage.previewHistory(dir).records, 0)
     assert.deepEqual(readFileSync(file), before)
+    chmodSync(file, 0o600)
     const db = new Database(file)
     db.exec("UPDATE meta SET value='99' WHERE key='schema_version'")
     db.close()
@@ -188,6 +195,92 @@ test('same-time rows in the saved file do not make preview disagree with commit'
     assert.equal(preview.records, 1)
     r.storage.importHistory(preview.token)
     assert.equal(r.storage.previewHistory(old.dir).records, 0)
+  } finally {
+    old.close()
+    r.close()
+  }
+})
+
+test('a local deletion through the middle of a saved focus keeps both surviving pieces', async () => {
+  const old = seed([T0])
+  const r = rig()
+  try {
+    await r.storage.deleteRange(T0 + 5 * MIN, T0 + 15 * MIN).done
+    const p = r.storage.previewHistory(old.dir)
+    r.storage.importHistory(p.token)
+    assert.deepEqual(r.q('SELECT start_wall_ms AS s,end_wall_ms AS e FROM intervals ORDER BY s'), [
+      { s: T0, e: T0 + 5 * MIN }, { s: T0 + 15 * MIN, e: T0 + 20 * MIN },
+    ])
+    assert.equal(r.storage.previewHistory(old.dir).records, 0)
+  } finally {
+    old.close()
+    r.close()
+  }
+})
+
+test('an interrupted writer leaves the old calendar and cleans up the copy on restart', () => {
+  const old = seed([T0])
+  const r = seed([T0 + day])
+  old.close()
+  r.close()
+  const child = spawnSync(process.execPath, ['--input-type=module', '-e', `
+    import { rig } from './tests/storage/support.ts'
+    const dest = rig(process.argv[1])
+    const preview = dest.storage.previewHistory(process.argv[2])
+    dest.storage.db.function('interrupt', () => process.exit(77))
+    dest.storage.db.exec('CREATE TEMP TRIGGER stop_import BEFORE INSERT ON intervals BEGIN SELECT interrupt(); END')
+    dest.storage.importHistory(preview.token)
+  `, r.dir, old.dir], { cwd: path.resolve(import.meta.dirname, '../..'), encoding: 'utf8', timeout: 30000 })
+  assert.equal(child.status, 77, child.stderr)
+  const after = rig(r.dir)
+  try {
+    assert.deepEqual(after.q('SELECT event_wall_ms FROM observations'), [{ event_wall_ms: T0 + day }])
+    assert.equal(after.q('SELECT * FROM intervals').length, 1)
+    assert.ok(!readdirSync(after.dir).some(f => f.startsWith('.upgrade-')))
+    assert.equal(after.storage.previewHistory(old.dir).records, 1)
+  } finally {
+    after.close()
+  }
+})
+
+test('sleep, lock and idle at the end of an old backup cannot hide newer local days', () => {
+  const old = seed([T0, T0 + HOUR, T0 + 2 * HOUR, T0 + 3 * HOUR])
+  const r = seed([T0 + day])
+  try {
+    const reader = new Reader(r.storage.db, () => r.clock.t)
+    const local = () => reader.spans(T0 + day, T0 + day + HOUR)
+    const before = local()
+    assert.ok(before.length > 0)
+    const update = old.storage.db.prepare('UPDATE observations SET kind=?, state=? WHERE event_wall_ms=?')
+    update.run('power', 'sleep', T0 + HOUR)
+    update.run('session', 'locked', T0 + 2 * HOUR)
+    update.run('input', 'idle', T0 + 3 * HOUR)
+    r.storage.importHistory(r.storage.previewHistory(old.dir).token)
+    assert.deepEqual(local(), before)
+    assert.equal(r.storage.previewHistory(old.dir).records, 0)
+  } finally {
+    old.close()
+    r.close()
+  }
+})
+
+test('an import with only deletion markers still protects sessions, time ranges and individual records', () => {
+  const old = rig()
+  const r = rig()
+  try {
+    new AgentStore(old.storage.db)
+    old.storage.db.exec(`
+      INSERT INTO agent_deleted_sessions VALUES ('codex','gone',1);
+      INSERT INTO agent_deleted_spans VALUES ('codex','part','example.app',10,20);
+      INSERT INTO agent_deleted_records VALUES ('codex','turn','removed');
+    `)
+    const preview = r.storage.previewHistory(old.dir)
+    assert.equal(preview.rules, 3)
+    r.storage.importHistory(preview.token)
+    new AgentStore(r.storage.db)
+    for (const table of ['agent_deleted_sessions', 'agent_deleted_spans', 'agent_deleted_records'])
+      assert.deepEqual(r.q('SELECT * FROM ' + table), old.q('SELECT * FROM ' + table))
+    assert.equal(r.storage.previewHistory(old.dir).rules, 0)
   } finally {
     old.close()
     r.close()

@@ -190,13 +190,13 @@ export function summarize(segments: readonly WorkSegment[], events: readonly Eve
   }
 }
 
-const LOCK_START = new Set(['locked', 'console_disconnect', 'remote_disconnect', 'logoff'])
-const LOCK_END = new Set(['unlocked', 'console_connect', 'remote_connect', 'logon'])
+export const LOCK_START = new Set(['locked', 'console_disconnect', 'remote_disconnect', 'logoff'])
+export const LOCK_END = new Set(['unlocked', 'console_connect', 'remote_connect', 'logon'])
 
 // The longest an idle report can trail the last input: the app runs the helper with a 120 s threshold.
 const IDLE_NOTICE_MS = 3_600_000
 
-function lastInput(detail: string | null): number | null {
+export function lastInput(detail: string | null): number | null {
   try {
     const v = (JSON.parse(detail ?? 'null') as { last_input_wall_ms?: unknown } | null)?.last_input_wall_ms
     return typeof v === 'number' ? v : null

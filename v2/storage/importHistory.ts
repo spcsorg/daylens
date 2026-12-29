@@ -1,15 +1,20 @@
 import Database from 'better-sqlite3'
 import { randomUUID } from 'node:crypto'
-import { copyFileSync, mkdtempSync, rmSync, statSync } from 'node:fs'
+import { chmodSync, copyFileSync, mkdtempSync, rmSync, statSync } from 'node:fs'
 import path from 'node:path'
-import { AGENT_MIGRATIONS, agentDeletedSessionsMigration } from '../capture/agents/store.ts'
+import { LOCK_END, LOCK_START, lastInput } from '../capture/agents/attribution.ts'
+import {
+  AGENT_MIGRATIONS, agentDeletedRecordsMigration, agentDeletedSessionsMigration, agentDeletedSpansMigration,
+  agentDeletedSpansAppMigration, agentDeletedSpansWholeRangeMigration,
+} from '../capture/agents/store.ts'
 import type { ObservationRow } from '../capture/normalize.ts'
 import { DB_FILE, MAX_ROW_SPAN_MS, SCHEMA_VERSION, Store } from '../capture/store.ts'
+import { fenceEdges } from './deletion.ts'
 import { Derived, HOUR_MS, hoursOf } from './derive.ts'
 import { indexHour, pendingVerdict, type HourSource } from './hours.ts'
 import { applyMigrations } from './migrations.ts'
 import { Rules } from './rules.ts'
-import { STORAGE_MIGRATIONS } from './schema.ts'
+import { PRESENCE_KINDS, STORAGE_MIGRATIONS } from './schema.ts'
 import { verifyDatabase } from './upgrade.ts'
 
 export class ImportProblem extends Error {}
@@ -35,7 +40,11 @@ function copyHistory(selected: string, live: string, target: string): void {
   const wal = statSync(file + '-wal', { throwIfNoEntry: false })
   if (wal && !wal.isFile()) throw new ImportProblem('damaged_history')
   copyFileSync(file, target)
-  if (wal?.size) copyFileSync(file + '-wal', target + '-wal')
+  chmodSync(target, 0o600)
+  if (wal?.size) {
+    copyFileSync(file + '-wal', target + '-wal')
+    chmodSync(target + '-wal', 0o600)
+  }
   const after = statSync(file)
   const end = statSync(file + '-wal', { throwIfNoEntry: false })
   if (before.mtimeMs !== after.mtimeMs || before.size !== after.size || wal?.mtimeMs !== end?.mtimeMs || wal?.size !== end?.size)
@@ -57,6 +66,8 @@ function checkCopy(file: string): void {
       for (const name of db.prepare('SELECT name FROM migrations').pluck().all() as string[])
         if (!known.has(name)) throw new ImportProblem('newer_history')
     }
+    if ((db.pragma('table_info(observations)') as { name: string }[]).some(c => !/^[a-z_]+$/.test(c.name)))
+      throw new ImportProblem('wrong_history')
     if (db.prepare('PRAGMA foreign_key_check').get()) throw new ImportProblem('damaged_history')
   } finally {
     db.close()
@@ -76,7 +87,41 @@ function allowed(r: Rules, row: Observation, local: boolean): boolean {
     !(local && r.excluded(row)) && !r.visitExcluded(row, start, through)
 }
 
-export function openHistory(selected: string, live: Store): SavedHistory {
+// An unpaired sleep, lock or idle can hide every later day. Only bring it over with its return, before any local work.
+function unsafeStops(source: Database.Database, db: Database.Database, local: Rules, saved: Rules): Set<number> {
+  const skip = new Set<number>()
+  const occupied = db.prepare('SELECT end_wall_ms FROM intervals WHERE start_wall_ms<=? ORDER BY start_wall_ms DESC, end_wall_ms DESC LIMIT 1').pluck()
+  const next = db.prepare('SELECT min(start_wall_ms) FROM intervals WHERE start_wall_ms>=?').pluck()
+  let unlocked: number | undefined
+  let awake: number | undefined
+  let returned: number | undefined
+  let active: number | undefined
+  for (const row of source.prepare(`SELECT * FROM observations WHERE ${PRESENCE_KINDS} ORDER BY event_wall_ms DESC,id DESC`).iterate() as Iterable<Observation>) {
+    const { event_wall_ms: at, state, kind } = row
+    if (!state || !allowed(local, row, true) || !allowed(saved, row, false) || Number(occupied.get(at)) > at) continue
+    const unsafe = (end: number | undefined, start = at) => {
+      if (end !== undefined && ((occupied.get(start) as number | undefined) ?? -Infinity) <= start && ((next.get(start) as number | null) ?? Infinity) >= end) return false
+      skip.add(row.id)
+      return true
+    }
+    if (kind === 'input') {
+      if (state === 'active') active = at
+      if (state === 'idle') unsafe(active, Math.min(at, lastInput(row.detail) ?? at))
+    } else if (kind === 'session') {
+      if (LOCK_END.has(state)) unlocked = at
+      if (LOCK_START.has(state)) unsafe(unlocked)
+    } else if (kind === 'presence' && state === 'returned') returned = at
+    else if (kind === 'power') {
+      if (state === 'resume_user') awake = returned = at
+      if (state === 'display_on') awake = at
+      if (state === 'resume' && (row.source === 'v1_history' || !unsafe(returned))) awake = at
+      if (state === 'sleep' && !unsafe(awake) && row.source !== 'v1_history') returned = at
+    }
+  }
+  return skip
+}
+
+export function openHistory(selected: string, live: Store, local: Rules): SavedHistory {
   const dir = mkdtempSync(path.join(path.dirname(live.file), '.upgrade-'))
   let store: Store | undefined
   try {
@@ -85,9 +130,15 @@ export function openHistory(selected: string, live: Store): SavedHistory {
     checkCopy(file)
     store = new Store(dir)
     applyMigrations(store.database, STORAGE_MIGRATIONS)
+    if (hasTable(store.database, 'agent_sessions')) applyMigrations(store.database, AGENT_MIGRATIONS)
     verifyDatabase(store.database)
     if (store.database.prepare("SELECT 1 FROM deletions WHERE state='pending'").get()) throw new ImportProblem('pending_history')
-    store.database.pragma('query_only = ON')
+    const copy = store
+    // Split rows on the copy just as deletion does, so the parts outside a deleted range survive.
+    copy.database.transaction(() => {
+      for (const tombstone of local.tombstones) fenceEdges(copy.database, tombstone, () => copy.allocateObservationId())
+    })()
+    copy.database.pragma('query_only = ON')
     return new SavedHistory(store)
   } catch (error) {
     store?.close()
@@ -127,6 +178,7 @@ export class SavedHistory {
       result.last = Math.max(result.last ?? end, end)
     }
     const added = (start: number) => { result.addedDay = Math.max(result.addedDay ?? start, start) }
+    const skip = unsafeStops(source, db, local, saved)
     const ids = new Map<number, number>()
     const blocked = new Set<number>()
     const existing = db.prepare('SELECT * FROM observations WHERE event_wall_ms=?')
@@ -150,6 +202,7 @@ export class SavedHistory {
           !Number.isSafeInteger(row.seq) || typeof row.run !== 'string' || !['focus','page','visit','input','power','clock','session','presence'].includes(row.kind))
         throw new ImportProblem('damaged_history')
       cover(start, end)
+      if (skip.has(row.id)) continue
       if (!allowed(local, row, true) || !allowed(saved, row, false)) {
         for (const h of hoursOf(start, end, offset)) blocked.add(h)
         continue
@@ -205,8 +258,11 @@ export class SavedHistory {
   private mergeHours(db: Database.Database, local: Rules, saved: Rules, ids: Map<number, number>, blocked: Set<number>, write: boolean,
     result: HistoryPreview, cover: (start: number, end: number) => void, added: (start: number) => void): void {
     const source = this.store.database
-    const deleted = [db, source].flatMap(conn => conn.prepare("SELECT 1 FROM sqlite_schema WHERE name='agent_deleted_sessions'").get()
-      ? [conn.prepare('SELECT 1 FROM agent_deleted_sessions WHERE agent=? AND session_id=?')] : [])
+    const deleted = [db, source].flatMap(conn => [
+      ...(hasTable(conn, 'agent_deleted_sessions') ? [conn.prepare('SELECT 1 FROM agent_deleted_sessions WHERE agent=@agent AND session_id=@session')] : []),
+      ...(hasTable(conn, 'agent_deleted_records') ? [conn.prepare("SELECT 1 FROM agent_deleted_records WHERE agent=@agent AND kind='session' AND key=@session")] : []),
+      ...(hasTable(conn, 'agent_deleted_spans') ? [conn.prepare('SELECT 1 FROM agent_deleted_spans WHERE agent=@agent AND session_id=@session AND from_wall_ms<@end AND to_wall_ms>@start')] : []),
+    ])
     const find = db.prepare('SELECT id, sources, observations FROM hours WHERE start_wall_ms=?')
     const corrections = source.prepare('SELECT * FROM corrections WHERE hour_id=? AND undone_wall_ms IS NULL ORDER BY id')
     const localFields = db.prepare('SELECT DISTINCT field FROM corrections WHERE hour_id=?').pluck()
@@ -225,7 +281,7 @@ export class SavedHistory {
       if (blocked.has(start) || refs.includes(undefined) || !local.accepts(start, null, null) ||
           pendingVerdict({ ...h, sources }, local.tombstones).verdict ||
           sources.some(s => local.privacy.excludes(s.app_id ?? null, null) || local.privacy.siteExcluded(s.site ?? null) ||
-            (s.agent && s.session && deleted.some(q => q.get(s.agent, s.session))))) continue
+            (s.agent && s.session && deleted.some(q => q.get({ ...s, start, end }))))) continue
       const prior = find.get(start) as SavedHour | undefined
       // Undo is a local decision too. Never reactivate a field the person undid here.
       const taken = new Set(prior ? localFields.all(prior.id) : [])
@@ -254,17 +310,34 @@ export class SavedHistory {
   }
 }
 
+function hasTable(db: Database.Database, table: string): boolean {
+  return !!db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name=?").get(table)
+}
+
 function mergeRules(db: Database.Database, source: Database.Database, write: boolean): number {
   let count = 0
-  if (source.prepare("SELECT 1 FROM sqlite_schema WHERE name='agent_deleted_sessions'").get()) {
-    const exists = db.prepare("SELECT 1 FROM sqlite_schema WHERE name='agent_deleted_sessions'").get()
-    for (const row of source.prepare('SELECT * FROM agent_deleted_sessions').all() as object[]) {
-      if (exists && db.prepare('SELECT 1 FROM agent_deleted_sessions WHERE agent=@agent AND session_id=@session_id').get(row)) continue
-      count++
-      if (write) {
-        if (!exists) agentDeletedSessionsMigration.up(db)
-        db.prepare('INSERT INTO agent_deleted_sessions VALUES (@agent,@session_id,@deleted_wall_ms)').run(row)
+  // A fresh install can receive deletion markers before its first read of any session logs.
+  for (const [table, keys, migrations] of [
+    ['agent_deleted_sessions', ['agent', 'session_id'], [agentDeletedSessionsMigration]],
+    ['agent_deleted_records', ['agent', 'kind', 'key'], [agentDeletedRecordsMigration]],
+    ['agent_deleted_spans', ['agent', 'session_id', 'app_id', 'from_wall_ms', 'to_wall_ms'],
+      [agentDeletedSpansMigration, agentDeletedSpansAppMigration, agentDeletedSpansWholeRangeMigration]],
+  ] as const) {
+    if (!hasTable(source, table) || !source.prepare(`SELECT 1 FROM ${table} LIMIT 1`).get()) continue
+    const exists = hasTable(db, table)
+    if (!exists && write) {
+      for (const migration of migrations) {
+        migration.up(db)
+        db.prepare('INSERT INTO migrations (name, applied_wall_ms) VALUES (?, ?)').run(migration.name, Date.now())
       }
+    }
+    const prior = exists && db.prepare(`SELECT 1 FROM ${table} WHERE ${keys.map(k => k + '=@' + k).join(' AND ')}`)
+    const columns = table === 'agent_deleted_sessions' ? [...keys, 'deleted_wall_ms'] : keys
+    const insert = write && db.prepare(`INSERT INTO ${table}(${columns}) VALUES (${columns.map(k => '@' + k)})`)
+    for (const row of source.prepare(`SELECT ${columns} FROM ${table}`).iterate() as Iterable<object>) {
+      if (prior && prior.get(row)) continue
+      count++
+      if (insert) insert.run(row)
     }
   }
   for (const rule of source.prepare('SELECT match,value,label,is_default FROM exclusions').all() as { match: string; value: string }[]) {
@@ -280,6 +353,12 @@ function mergeRules(db: Database.Database, source: Database.Database, write: boo
     if (db.prepare('SELECT 1 FROM exclusion_periods WHERE match=@match AND value=@value AND from_wall_ms=@from_wall_ms AND to_wall_ms=@to_wall_ms').get(p)) continue
     count++
     if (write) db.prepare('INSERT INTO exclusion_periods(match,value,from_wall_ms,to_wall_ms) VALUES (@match,@value,@from_wall_ms,@to_wall_ms)').run(p)
+  }
+  // Restore finished pause boundaries without pausing the new computer or reviving old browser holders.
+  for (const p of source.prepare('SELECT * FROM pauses WHERE ended_wall_ms IS NOT NULL').all() as object[]) {
+    if (db.prepare('SELECT 1 FROM pauses WHERE since_wall_ms=@since_wall_ms AND ended_wall_ms=@ended_wall_ms AND app_id IS @app_id').get(p)) continue
+    count++
+    if (write) db.prepare('INSERT INTO pauses(since_wall_ms,ended_wall_ms,app_id) VALUES (@since_wall_ms,@ended_wall_ms,@app_id)').run(p)
   }
   for (const d of source.prepare('SELECT * FROM deletions').all() as { id: number }[]) {
     let id = db.prepare(`SELECT id FROM deletions WHERE kind=@kind AND from_wall_ms IS @from_wall_ms AND to_wall_ms IS @to_wall_ms

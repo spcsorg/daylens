@@ -369,7 +369,8 @@ export class Storage {
 
   previewHistory(selected: string): HistoryPreview {
     this.discardHistory()
-    const copy = openHistory(selected, this.store)
+    if (pendingTombstones(this.db).length) throw new ImportProblem('pending_history')
+    const copy = openHistory(selected, this.store, this.rules)
     try {
       const preview = this.db.transaction(() => copy.merge(this.store, this.rules, false))()
       this.history = { copy, preview }
@@ -396,6 +397,7 @@ export class Storage {
     if (!this.history || this.history.preview.token !== token) throw new ImportProblem('expired_history')
     const { copy, preview } = this.history
     try {
+      if (!preview.records && !preview.hours && !preview.rules) return preview
       return this.privacyWrite(true, () => this.bus.commit('exclusion', { imported: true }, () => {
         if (pendingTombstones(this.db).length) throw new ImportProblem('pending_history')
         const result = copy.merge(this.store, this.rules, true)
@@ -405,6 +407,7 @@ export class Storage {
       }, result => {
         if (result.rules) {
           this.rules.loadTombstones()
+          this.rules.loadPauses()
           this.installExclusions()
         }
       }))
