@@ -11,6 +11,7 @@ import { DeletionWorker, fenceEdges, fenceGaps, planAfter, planDeletion, pruneSt
 import { Derived, HOUR_MS, siteName, siteOf } from './derive.ts'
 import { readFacts, type HourFacts } from './facts.ts'
 import { clearHoursForRemoved, indexHour, pendingVerdict, readHour, sourceMatches, type Hour, type HourField, type HourSource } from './hours.ts'
+import { ImportProblem, openHistory, type HistoryPreview, type SavedHistory } from './importHistory.ts'
 import { applyMigrations } from './migrations.ts'
 import { planAgentDeletion } from './agentDeletion.ts'
 import { AgentPolicy } from './agentPolicy.ts'
@@ -327,6 +328,7 @@ export class Storage {
 
   stop(): void {
     this.stopped = true
+    this.discardHistory()
     if (this.pauseTimer) clearTimeout(this.pauseTimer)
     if (this.retentionTimer) clearTimeout(this.retentionTimer)
     this.pauseTimer = this.retentionTimer = null
@@ -361,6 +363,54 @@ export class Storage {
       return false
     }
     return this.rules.accepts(row.event_wall_ms, row.app_id, row.url ?? null)
+  }
+
+  private history?: { copy: SavedHistory; preview: HistoryPreview }
+
+  previewHistory(selected: string): HistoryPreview {
+    this.discardHistory()
+    const copy = openHistory(selected, this.store)
+    try {
+      const preview = this.db.transaction(() => copy.merge(this.store, this.rules, false))()
+      this.history = { copy, preview }
+      return preview
+    } catch (error) {
+      copy.close()
+      throw error instanceof ImportProblem ? error : new ImportProblem('damaged_history')
+    }
+  }
+
+  discardHistory(token?: string): void {
+    if (!this.history || (token !== undefined && token !== this.history.preview.token)) return
+    const { copy } = this.history
+    this.history = undefined
+    try {
+      copy.close()
+    } catch {
+      // Startup also removes interrupted imports.
+      this.onError('history_cleanup_failed')
+    }
+  }
+
+  importHistory(token: string): HistoryPreview {
+    if (!this.history || this.history.preview.token !== token) throw new ImportProblem('expired_history')
+    const { copy, preview } = this.history
+    try {
+      return this.privacyWrite(true, () => this.bus.commit('exclusion', { imported: true }, () => {
+        if (pendingTombstones(this.db).length) throw new ImportProblem('pending_history')
+        const result = copy.merge(this.store, this.rules, true)
+        if (JSON.stringify(result) !== JSON.stringify(preview)) throw new ImportProblem('expired_history')
+        if (result.rules) this.forgetExcludedLogs(this.store.exclusions())
+        return result
+      }, result => {
+        if (result.rules) {
+          this.rules.loadTombstones()
+          this.installExclusions()
+        }
+      }))
+    } finally {
+      this.discardHistory()
+    }
   }
 
   /** Re-import (a backup, an older Daylens): the same rules as capture, so deleted material stays deleted. */

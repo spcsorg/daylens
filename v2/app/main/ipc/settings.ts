@@ -11,6 +11,21 @@ import { setAddon, waylandDesktop } from '../waylandWindows.ts'
 import { capture, type ActionHandlers } from './context.ts'
 
 export const settings: ActionHandlers<SettingsAction> = {
+  history_preview: async (ctx, a) => {
+    if (!ctx.share) return { ok: false, error: 'denied' }
+    const win = ctx.win()
+    if (!win) return { ok: false, error: 'failed' }
+    const picked = await dialog.showOpenDialog(win, {
+      title: a.folder ? 'Choose your saved Daylens V2 folder' : 'Choose daylens-v2.sqlite',
+      properties: [a.folder ? 'openDirectory' : 'openFile'],
+      filters: a.folder ? [] : [{ name: 'Daylens history', extensions: ['sqlite'] }],
+      buttonLabel: 'Check history',
+    })
+    if (picked.canceled || !picked.filePaths[0]) return { ok: true }
+    return capture(ctx, { op: 'history_preview', selected: picked.filePaths[0] })
+  },
+  history_cancel: async (ctx, a) => ctx.share ? capture(ctx, { op: 'history_cancel', token: a.token }) : { ok: false, error: 'denied' },
+  history_import: async (ctx, a) => ctx.share ? capture(ctx, { op: 'history_import', token: a.token }) : { ok: false, error: 'denied' },
   remove_previous: (ctx, a) => capture(ctx, { op: 'remove_previous', record: a.id }),
   export_previous: async (ctx, a) => {
     const win = ctx.win()

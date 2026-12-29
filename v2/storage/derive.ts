@@ -265,7 +265,9 @@ export class Derived {
     }
     if (minEvent === null) return
     const start = this.startKey(minEvent)
-    immediate(this.db, () => this.derive(start, null))
+    // A nested savepoint makes SQLite journal every search write again during large imports.
+    if (this.db.inTransaction) this.derive(start, null)
+    else immediate(this.db, () => this.derive(start, null))
   }
 
   /** Brings derived state up to date from the mark capture commits with its rows, and clears the mark with it. */

@@ -1,6 +1,7 @@
 // Writes the app asks for over the service's stdin, one JSON object per line. The service is the only writer, so the
 // interface's pause, deletions, exclusions and retention all arrive here. Each op with an id gets one reply line.
 import type { ExclusionRule } from './defaults.ts'
+import { ImportProblem } from '../storage/importHistory.ts'
 import { settleRequest } from '../storage/assistantRequests.ts'
 import type { HourField } from '../storage/hours.ts'
 import type { DeletionHandle, PauseFor, Storage } from '../storage/index.ts'
@@ -13,6 +14,8 @@ export type DeleteWhat =
   | { kind: 'everything' }
 
 export type ControlMsg =
+  | { op: 'history_preview'; id: string; selected: string }
+  | { op: 'history_import' | 'history_cancel'; id: string; token: string }
   | { op: 'pause'; id: string; until: PauseFor }
   | { op: 'resume'; id: string }
   | { op: 'delete'; id: string; what: DeleteWhat }
@@ -80,12 +83,23 @@ function startDeletion(storage: Storage, what: DeleteWhat, now: number): Deletio
 /** Returns false for a message that is not a control op, so the caller can route it elsewhere. */
 export function handleControl(storage: Storage, raw: Record<string, unknown>, send: (reply: ControlReply) => void, now: () => number = Date.now): boolean {
   const msg = raw as ControlMsg
-  if (!['pause', 'resume', 'delete', 'exclude', 'unexclude', 'retention', 'remove_previous', 'setting', 'merge_project', 'split_project', 'correct', 'edit_hour', 'undo_hour_edit', 'assistant_request'].includes(msg.op)) return false
+  if (!['history_preview', 'history_import', 'history_cancel', 'pause', 'resume', 'delete', 'exclude', 'unexclude', 'retention', 'remove_previous', 'setting', 'merge_project', 'split_project', 'correct', 'edit_hour', 'undo_hour_edit', 'assistant_request'].includes(msg.op)) return false
   const id = typeof msg.id === 'string' && msg.id.length <= 64 ? msg.id : null
   if (id === null) return true
   const fail = (err: unknown) => send({ op: 'reply', id, ok: false, error: err instanceof Error ? err.message : 'failed' })
   try {
     switch (msg.op) {
+      case 'history_preview':
+      case 'history_import':
+      case 'history_cancel':
+        try {
+          const result = msg.op === 'history_preview' ? storage.previewHistory(msg.selected)
+            : msg.op === 'history_cancel' ? storage.discardHistory(msg.token) : storage.importHistory(msg.token)
+          send({ op: 'reply', id, ok: true, result })
+        } catch (error) {
+          fail(error instanceof ImportProblem ? error : new Error('history_failed'))
+        }
+        break
       case 'pause':
         if (!PAUSE_FOR.includes(msg.until)) throw new Error('bad_pause')
         send({ op: 'reply', id, ok: true, result: storage.pause(msg.until) })

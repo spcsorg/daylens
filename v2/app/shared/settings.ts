@@ -72,6 +72,9 @@ export interface SettingsResults {
 }
 
 export type SettingsAction =
+  | { a: 'history_preview'; folder: boolean }
+  | { a: 'history_cancel'; token: string }
+  | { a: 'history_import'; token: string }
   | { a: 'export_previous'; id: number }
   | { a: 'remove_previous'; id: number }
   | { a: 'browser_hosts_retry' }

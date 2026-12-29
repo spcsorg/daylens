@@ -11,7 +11,7 @@ export function clearUpgradeCopies(dir: string): void {
     if (!entry.isDirectory() || !/^\.upgrade-[A-Za-z0-9]{6}$/.test(entry.name)) continue
     const staging = path.join(dir, entry.name)
     const files = readdirSync(staging, { withFileTypes: true })
-    if (files.every(f => f.isFile() && /^(?:(?:before|history)\.sqlite(?:-wal|-shm|-journal)?|config\.json|result-\d+)$/.test(f.name))) rmSync(staging, { recursive: true })
+    if (files.every(f => f.isFile() && /^(?:(?:before|history|daylens-v2)\.sqlite(?:-wal|-shm|-journal)?|capture-writer\.lock|config\.json|result-\d+)$/.test(f.name))) rmSync(staging, { recursive: true })
   }
 }
 
