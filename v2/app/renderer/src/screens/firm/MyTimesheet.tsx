@@ -114,8 +114,14 @@ function Week({ week, check }: { week: MyWeek; check?: () => void }) {
   const editable = ready && (week.status === 'draft' || week.status === 'rejected')
   const conflict = editable && draft && draft.version !== week.version
   const lines = editable && draft ? draft.lines : week.lines
-  const isoDay = (date: string) => new Date(`${date}T00:00:00Z`).getUTCDay() || 7
-  const days = week.tracked.filter((d) => everyDay || d.seconds > 0 || here?.some((h) => h.date === d.date && Math.max(h.here_ms, h.waits_ms) >= QUARTER) || lines.some((l) => l.date === d.date) || week.workingDays.includes(isoDay(d.date)))
+  const workingDay = (date: string) => week.workingDays.includes(new Date(`${date}T00:00:00Z`).getUTCDay() || 7)
+  const blank = editable && !lines.length && !week.lines.length
+  const available = blank ? new Set(week.projects.flatMap((p) => p.dates)) : null
+  // If assignments only cover days outside the working week, show those days first.
+  const regular = !available || [...available].some(workingDay)
+  const days = week.tracked.filter((d) => everyDay || (regular ? workingDay(d.date) : available.has(d.date))
+    || d.seconds > 0 || lines.some((l) => l.date === d.date)
+    || here?.some((h) => h.date === d.date && (h.here_ms >= QUARTER || h.waits_ms >= 60_000)))
 
   const needsTask = (l: WeekLine) => {
     const tasks = weekTasks(week.projects.find((p) => p.id === l.projectId), [], l)
@@ -141,7 +147,9 @@ function Week({ week, check }: { week: MyWeek; check?: () => void }) {
           <p className="firm-state" role="status">
             {busy === 'send' ? 'Sending…' : check ? (
               <>Couldn’t confirm this week’s status. <Button kind="quiet" onClick={check}>Check status</Button></>
-            ) : state(week)}
+            ) : available?.size === 0 ? 'No projects are assigned to you this week. Ask your admin to assign one.'
+              : blank && !week.version ? 'Daylens adds matching client work here. You can also enter hours yourself.'
+              : state(week)}
             {locked && !week.changeRequest && <Button kind="quiet" onClick={() => setRequesting(true)}>Request a change</Button>}
           </p>
           {locked && week.changeRequest && (
@@ -159,9 +167,9 @@ function Week({ week, check }: { week: MyWeek; check?: () => void }) {
             </div>
           )}
           {days.map((d) => (
-            <Day key={d.date} week={week} date={d.date} recorded={d.seconds} unassigned={d.unassignedSeconds} recordedFor={d.projects ?? []} here={here?.find((h) => h.date === d.date)} lines={lines} editable={editable && !busy} wrong={checked ? wrong : () => false} onLines={(next) => edit(week, next)} />
+            <Day key={d.date} week={week} date={d.date} recorded={d.seconds} unassigned={d.unassignedSeconds} recordedFor={d.projects ?? []} here={here?.find((h) => h.date === d.date)} lines={lines} editable={editable && !busy} wrong={checked ? wrong : () => false} onLines={(next) => edit(week, next.length || week.lines.length ? next : null)} />
           ))}
-          {editable && days.length < 7 && (
+          {editable && regular && days.length < 7 && (
             <Button kind="quiet" className="firm-more" onClick={() => setEveryDay(true)}>
               Show every day
             </Button>
@@ -202,6 +210,7 @@ function Day({ week, date, recorded, unassigned, recordedFor, here, lines, edita
   const free = week.projects.filter((p) => p.dates.includes(date) && weekTasks(p, own).canAdd)
   const pick = (projectId: string) => ({ projectId, taskId: weekTasks(free.find((p) => p.id === projectId), own).auto })
   const day = plainDay(date)
+  const add = () => onLines([...lines, { date, projectId: '', hours: 0, description: '' }])
   // Entries are quarter hours, so a few minutes on one project can be in none of them.
   const missing = recordedFor.flatMap(({ projectId, seconds }) => {
     const project = week.projects.find((p) => p.id === projectId)
@@ -213,7 +222,10 @@ function Day({ week, date, recorded, unassigned, recordedFor, here, lines, edita
         <h2>{day}</h2>
         <span className="grow">{recorded > 0 && Math.abs(hours(own) - recorded) >= 450 && `${time(recorded)} recorded`}</span>
         {own.length > 0 && <b>{time(hours(own))}</b>}
-        {editable && free.length > 0 && !own.some((l) => !l.projectId) && <IconButton icon="plus" label={`Add an entry on ${day}`} onClick={() => onLines([...lines, { date, projectId: '', hours: 0, description: '' }])} />}
+        {editable && free.length > 0 && !own.some((l) => !l.projectId) && (
+          !lines.length ? <Button kind="quiet" aria-label={`Add entry on ${day}`} onClick={add}><Icon name="plus" />Add entry</Button>
+            : <IconButton icon="plus" label={`Add an entry on ${day}`} onClick={add} />
+        )}
       </div>
       {own.map((line, i) => {
         const update = (patch: Partial<WeekLine>) => onLines(lines.map((l) => (l === line ? { ...line, ...patch } : l)))

@@ -468,3 +468,54 @@ test('weekly hours split across tasks, survive navigation and reach the firm onc
     await close(d)
   }
 })
+
+for (const setup of ['unassigned', 'assigned', 'saved'] as const) test(`a first week gives the next step for an empty timesheet (${setup})`, async () => {
+  const d = await launch({}, returning({ sawFirm: true }))
+  try {
+    const service = await fakeServices(d, false, { ...member, role: 'employee' })
+    const week = structuredClone(answers['my-week']) as MyWeek
+    week.lines = []
+    week.tracked = week.tracked.map(({ date }) => ({ date, seconds: 0, unassignedSeconds: 0 }))
+    if (setup === 'unassigned') week.projects = []
+    if (setup === 'saved') {
+      week.version = 1
+      for (const project of week.projects) project.dates = ['2031-03-09']
+    }
+    await service.evaluate((s, firm) => void (s.firm = firm), { firm: firmOf('employee'), answers: { ...answers, 'my-week': week } })
+    await sized(d, { width: 900, height: 600 })
+    await signIn(d)
+    await expect(place(d, 'My timesheet')).toBeVisible()
+    const took = await click(d, 'My timesheet', '.firm-state')
+    console.log('DAYLENS_FIRST_WEEK_CLICK ' + took)
+    const add = main(d).getByRole('button', { name: /^Add entry on/ })
+    const hint = main(d).getByText(/Daylens adds matching client work here/)
+    await expect(main(d).getByRole('button', { name: 'Send for approval' })).toHaveCount(0)
+    if (setup === 'unassigned') {
+      await expect(main(d).getByText('No projects are assigned to you this week. Ask your admin to assign one.')).toBeVisible()
+      await expect(main(d).getByRole('button', { name: /^Add/ })).toHaveCount(0)
+    } else if (setup === 'saved') {
+      await expect(add).toHaveAccessibleName('Add entry on Sunday 9 March')
+      await expect(hint).toHaveCount(0)
+    } else {
+      await expect(hint).toBeVisible()
+      await expect(add.first()).toHaveText('Add entry')
+    }
+    for (const colorScheme of ['light', 'dark'] as const) {
+      await d.window.emulateMedia({ colorScheme })
+      await attach(d, `first-week-${setup}-${colorScheme}`)
+    }
+    if (setup === 'assigned') {
+      await add.first().click()
+      await d.window.getByRole('menuitem', { name: 'Payroll' }).click()
+      await expect(hint).toHaveCount(0)
+      await expect(main(d).getByRole('spinbutton')).toBeVisible()
+      await main(d).getByRole('button', { name: /^Remove entry/ }).click()
+      await expect(hint).toBeVisible()
+      await expect(main(d).getByRole('button', { name: 'Save', exact: true })).toHaveCount(0)
+    }
+    expect(await service.evaluate((s) => s.changes)).toEqual([])
+    await done(d, service)
+  } finally {
+    await close(d)
+  }
+})
