@@ -376,6 +376,69 @@ it("withdraws both halves after beta 3 merged two lost clients and one became av
 
 const realOdoo = process.env.GITHUB_ACTIONS === "true" && process.env.DAYLENS_TEST_REAL_ODOO === "1";
 
+async function recordWeek(queue: SyncQueue, catalog: import("../../app/shared/desktopSync.ts").SyncConfig,
+  days: { date: string; hours: number; project: { id: string; name: string; clientId: string } }[]) {
+  const { rig } = await import("../../tests/storage/support.ts");
+  const { app, focus, line, resetSeq } = await import("../../tests/support/lines.ts");
+  const { DB_FILE } = await import("../../capture/store.ts");
+  const { openReadOnly } = await import("../../retrieval/reader.ts");
+  const { Reader } = await import("../../app/reader/queries.ts");
+  const { ReaderSync } = await import("../../app/reader/sync.ts");
+  resetSeq();
+  const editor = app("app.editor", { name: "Editor" });
+  const recording = rig(path.join(folder, "recording"), { holdDeletions: true });
+  try {
+    for (const { date, hours, project } of days) {
+      const start = Date.parse(date + "T08:00:00Z");
+      for (const [from, to] of [[0, 4], [5, 6], [7, hours + 3]] as const) {
+        const begin = start + from * HOUR;
+        const end = start + to * HOUR;
+        recording.feed(line("session", { state: "unlocked", snapshot: false }, begin));
+        const title = project.name + (from === 5 ? " private appointment" : " drawings");
+        for (let t = begin; t < end; t += 30_000) {
+          recording.feed(focus(editor, title, t, t === begin ? "title_changed" : "reconcile"));
+        }
+        recording.feed(line("session", { state: "locked", snapshot: false }, end));
+      }
+      queue.keep({ startMs: start + 5 * HOUR, endMs: start + 6 * HOUR }, true);
+    }
+    recording.store.flush();
+    recording.storage.start();
+    await recording.storage.derivationSettled();
+    const file = path.join(recording.dir, DB_FILE);
+    const now = recording.clock.t + 24 * HOUR;
+    const db = openReadOnly(file);
+    try {
+      const reader = new Reader(db, () => now);
+      const sync = new ReaderSync(reader, queue);
+      queue.setConfig(catalog);
+      await sync.batch({ type: "sync", config: null }, () => {});
+      for (const { date, hours, project } of days) {
+        const start = Date.parse(date + "T08:00:00Z");
+        const spans = reader.spans(start, start + 12 * HOUR);
+        expect(spans.some((s) => s.title?.includes("private appointment"))).toBe(true);
+        expect(spans.reduce((n, s) => n + s.e - s.s, 0)).toBe((hours + 1) * HOUR);
+        const blocks = queue.pending(false).filter((b) => b.startMs >= start && b.startMs < start + 12 * HOUR);
+        expect(blocks).toHaveLength(8);
+        expect(blocks.every((b) => b.projectId === project.id && b.clientId === project.clientId)).toBe(true);
+        expect(blocks.every((b) => b.endMs <= start + 4 * HOUR || b.startMs >= start + 7 * HOUR)).toBe(true);
+      }
+    } finally {
+      db.close();
+    }
+    return async (reopened: SyncQueue, config: typeof catalog) => {
+      const db = openReadOnly(file);
+      try {
+        await new ReaderSync(new Reader(db, () => now), reopened).batch({ type: "sync", config }, () => {});
+      } finally {
+        db.close();
+      }
+    };
+  } finally {
+    recording.close();
+  }
+}
+
 it.skipIf(!realOdoo)("records five days, submits edits and retries an approved week in real Odoo 18 without duplicates", async () => {
   const url = process.env.DAYLENS_TEST_ODOO_URL ?? "";
   const apiKey = process.env.DAYLENS_TEST_ODOO_KEY;
@@ -420,24 +483,10 @@ it.skipIf(!realOdoo)("records five days, submits edits and retries an approved w
     const file = path.join(folder, randomUUID() + ".db");
     let queue = new SyncQueue(file);
     try {
-      queue.setConfig(catalog);
-      for (const { date, hours, project } of days) {
-        const start = Date.parse(date + "T08:00:00Z");
-        const spans = Array.from({ length: 9 }, (_, i) => ({
-          s: start + i * HOUR, e: start + (i === 8 ? hours + 1 : i + 1) * HOUR, app_id: "app.editor", app_name: "Editor",
-          title: project.name + (i === 4 ? " private appointment" : " drawings"), site: null, url: null,
-        }));
-        queue.keep({ startMs: start + 4 * HOUR, endMs: start + 5 * HOUR }, true);
-        const open = publicSpans(spans, queue.kept());
-        const rows = spans.map(({ s, e }) => ({ start_ms: s, end_ms: e, recorded_until_ms: null, gap: false, from_history: false,
-          title: null, edited: false, summary: null, facts: { apps: [] } }));
-        const blocks = daySnapshot({ hours: rows } as never, catalog, [], open);
-        expect(blocks).toHaveLength(8);
-        expect(blocks.every((b) => b.projectId === project.id && b.clientId === project.clientId)).toBe(true);
-        queue.replaceDay(date, blocks);
-      }
+      const refresh = await recordWeek(queue, catalog, days);
       const offline = queue.pending(false);
       expect(offline).toHaveLength(40);
+      expect(JSON.stringify(offline)).not.toContain("private appointment");
       queue.close();
       queue = new SyncQueue(file);
       const payload = { deviceId: queue.deviceId, platform: "windows", appVersion: "2.0.0-beta.4", blocks: queue.pending() };
@@ -462,14 +511,13 @@ it.skipIf(!realOdoo)("records five days, submits edits and retries an approved w
       const updated = await desktopSync(scope);
       if (!("clients" in updated)) throw new Error("Missing refreshed catalog");
       expect(updated.projects).toHaveLength(0);
-      queue.setConfig(updated);
-      for (const { date } of days) queue.replaceDay(date, [], () => ({
-        here: offline.filter((b) => new Date(b.startMs).toISOString().startsWith(date)), hushed: [],
-      }));
+      await refresh(queue, updated);
       const changed = queue.pending();
       expect(changed).toHaveLength(40);
-      await desktopSync(scope, { ...payload, blocks: changed });
-      queue.ack(changed);
+      expect(JSON.stringify(changed)).not.toContain("private appointment");
+      const reply = await desktopSync(scope, { ...payload, blocks: changed });
+      queue.ack(changed, "held" in reply ? reply.held : undefined);
+      expect(queue.pending(false)).toEqual([]);
       const after = await getMyWeek(scope, weekStart, db);
       expect(after.lines).toEqual(lines);
       expect(after.tracked.map((d) => d.seconds)).toEqual(draft.tracked.map((d) => d.seconds));

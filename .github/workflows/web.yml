@@ -9,6 +9,13 @@ on:
       - "v2/app/shared/crashReports.ts"
       - "v2/app/shared/enterpriseRelease.ts"
       - "v2/app/shared/workRelease.ts"
+      - "v2/package*.json"
+      - "v2/capture/**"
+      - "v2/storage/**"
+      - "v2/retrieval/reader.ts"
+      - "v2/tests/storage/support.ts"
+      - "v2/tests/support/lines.ts"
+      - "v2/app/reader/**"
       - "v2/app/main/syncQueue.ts"
       - "v2/app/main/attributeWork.ts"
       - "v2/app/shared/workEdit.ts"
@@ -28,6 +35,13 @@ on:
       - "v2/app/shared/crashReports.ts"
       - "v2/app/shared/enterpriseRelease.ts"
       - "v2/app/shared/workRelease.ts"
+      - "v2/package*.json"
+      - "v2/capture/**"
+      - "v2/storage/**"
+      - "v2/retrieval/reader.ts"
+      - "v2/tests/storage/support.ts"
+      - "v2/tests/support/lines.ts"
+      - "v2/app/reader/**"
       - "v2/app/main/syncQueue.ts"
       - "v2/app/main/attributeWork.ts"
       - "v2/app/shared/workEdit.ts"
@@ -89,7 +103,10 @@ jobs:
       - run: npm run lint
       - run: npm run db:migrate
       - run: npm test
-      - name: Send an approved week to Odoo 18 twice
+      - name: Install the recorder’s runtime dependencies
+        working-directory: v2
+        run: npm ci --omit=dev --no-audit --no-fund && npm run build:sqlite
+      - name: Record a week, approve it and retry delivery to Odoo 18
         timeout-minutes: 10
         run: |
           network=daylens-odoo-test
@@ -126,7 +143,7 @@ jobs:
           url="http://$(docker port "$server" 8069/tcp)"
           for attempt in {1..60}; do
             if curl -fsS --max-time 2 "$url/web/health?db_server_status=1" >/dev/null 2>&1; then
-              DAYLENS_TEST_REAL_ODOO=1 DAYLENS_TEST_ODOO_URL="$url" DAYLENS_TEST_ODOO_KEY="$key" \
+              TZ=UTC DAYLENS_TEST_REAL_ODOO=1 DAYLENS_TEST_ODOO_URL="$url" DAYLENS_TEST_ODOO_KEY="$key" \
                 npm test -- tests/held-hours.test.ts -t 'real Odoo 18'
               exit
             fi
