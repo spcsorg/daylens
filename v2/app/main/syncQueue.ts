@@ -8,7 +8,34 @@ import type { DayBlock, SyncBlock, SyncConfig } from '../shared/desktopSync.ts'
 export type Interval = Pick<DayBlock, 'startMs' | 'endMs'>
 /** `until`: where the session kept private ended, when it went on after they kept it. */
 export type Kept = Interval & { until: number }
-type Identity = Pick<DayBlock, 'id' | 'startMs' | 'endMs' | 'kind'> & { sentEndMs: number | null }
+type Identity = Pick<DayBlock, 'id' | 'startMs' | 'endMs' | 'kind' | 'clientId' | 'projectId'> & { sentEndMs: number | null }
+/** A day as it is now: every stretch still here and not kept private, matched or not, and those matched only by words that stay here. */
+export type DayNow = { here: readonly Interval[]; hushed: readonly Interval[] }
+
+const HOUR_MS = 3_600_000
+const overlaps = (a: Interval, b: Interval) => a.startMs < b.endMs && a.endMs > b.startMs
+
+/** The parts of a stretch outside all of the cuts. */
+const outside = ({ startMs, endMs }: Interval, cuts: readonly Interval[]): Interval[] =>
+  cuts.reduce<Interval[]>((left, cut) => left.flatMap((x) => (overlaps(x, cut)
+    ? [{ startMs: x.startMs, endMs: cut.startMs }, { startMs: cut.endMs, endMs: x.endMs }].filter((p) => p.endMs > p.startMs)
+    : [x])), [{ startMs, endMs }])
+
+/** The parts of a stretch inside any of the others, touching parts joined. */
+export function inside(span: Interval, others: readonly Interval[]): Interval[] {
+  const parts: Interval[] = []
+  for (const x of others.filter((o) => overlaps(o, span)).sort((a, b) => a.startMs - b.startMs)) {
+    const startMs = Math.max(span.startMs, x.startMs)
+    const endMs = Math.min(span.endMs, x.endMs)
+    const last = parts.at(-1)
+    if (last && startMs <= last.endMs) last.endMs = Math.max(last.endMs, endMs)
+    else parts.push({ startMs, endMs })
+  }
+  return parts
+}
+
+// A piece split off a block is named for it, so the server can find what it came from.
+const root = (id: string) => id.split('+')[0]!
 
 export class SyncQueue {
   private readonly db: Database.Database
@@ -24,7 +51,7 @@ export class SyncQueue {
       CREATE TABLE IF NOT EXISTS blocks (
         id TEXT PRIMARY KEY, day TEXT NOT NULL, startMs INTEGER NOT NULL, endMs INTEGER NOT NULL, kind TEXT NOT NULL,
         revision INTEGER NOT NULL DEFAULT 1, digest BLOB, pending TEXT,
-        sentEndMs INTEGER
+        sentEndMs INTEGER, clientId TEXT, projectId TEXT
       );
       CREATE TABLE IF NOT EXISTS kept (startMs INTEGER PRIMARY KEY, endMs INTEGER NOT NULL, until INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS released (day TEXT PRIMARY KEY, until INTEGER NOT NULL);
@@ -37,6 +64,11 @@ export class SyncQueue {
       db.transaction(() => {
         if ((db.pragma('table_info(blocks)') as { name: string }[]).some((c) => c.name === 'sentEndMs')) return
         db.exec('ALTER TABLE blocks ADD COLUMN sentEndMs INTEGER; UPDATE blocks SET sentEndMs = endMs')
+      })()
+      // An earlier version dropped blocks the firm may still have, where two merged. Each is asked about once more.
+      db.transaction(() => {
+        if ((db.pragma('table_info(blocks)') as { name: string }[]).some((c) => c.name === 'clientId')) return
+        db.exec("ALTER TABLE blocks ADD COLUMN clientId TEXT; ALTER TABLE blocks ADD COLUMN projectId TEXT; UPDATE blocks SET digest = x'00' WHERE digest IS NULL")
       })()
     } catch (err) {
       db.close()
@@ -92,43 +124,99 @@ export class SyncQueue {
     return this.db.prepare('SELECT DISTINCT day FROM blocks WHERE digest IS NOT NULL ORDER BY day').pluck().all() as string[]
   }
 
-  replaceDay(date: string, blocks: readonly DayBlock[]): void {
-    const active = this.db.prepare<[string], Identity>('SELECT id, startMs, endMs, kind, sentEndMs FROM blocks WHERE day = ? AND digest IS NOT NULL')
+  /**
+   * `blocks`: what of the day is matched to a client now. A block the firm may have that no longer is one of them is taken
+   * back only if it isn't here any more or was kept private. Otherwise it goes up as still here, naming no client, and the
+   * server keeps it if it had one: a client lost or renamed, or two that now fit, takes nothing back.
+   */
+  replaceDay(date: string, blocks: readonly DayBlock[], now: () => DayNow = () => ({ here: [], hushed: [] })): void {
+    const active = this.db.prepare<[string], Identity>('SELECT id, startMs, endMs, kind, sentEndMs, clientId, projectId FROM blocks WHERE day = ? AND digest IS NOT NULL')
     const save = this.db.prepare(`
-      INSERT INTO blocks (id, day, startMs, endMs, kind, digest, pending) VALUES (?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO blocks (id, day, startMs, endMs, kind, digest, pending, clientId, projectId, sentEndMs) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT (id) DO UPDATE SET
         day = excluded.day, startMs = excluded.startMs, endMs = excluded.endMs, kind = excluded.kind,
         digest = excluded.digest,
         pending = CASE WHEN blocks.digest IS excluded.digest THEN blocks.pending ELSE excluded.pending END,
-        revision = revision + (blocks.digest IS NOT excluded.digest)
-      WHERE blocks.digest IS NOT excluded.digest OR blocks.day <> excluded.day
+        revision = revision + (blocks.digest IS NOT excluded.digest),
+        clientId = CASE WHEN excluded.clientId IS NULL THEN blocks.clientId ELSE excluded.clientId END,
+        projectId = CASE WHEN excluded.clientId IS NULL THEN blocks.projectId ELSE excluded.projectId END
+      WHERE blocks.digest IS NOT excluded.digest OR blocks.day <> excluded.day OR (blocks.clientId IS NULL AND excluded.clientId IS NOT NULL)
     `)
     const drop = this.db.prepare('DELETE FROM blocks WHERE id = ?')
+    const config = this.config()
+    const clients = new Set(config?.clients.map((c) => c.id))
+    const projects = new Set(config?.projects.map((p) => p.id))
+    const lost = (row: Identity) => !!config && !!row.clientId && (!clients.has(row.clientId) || (!!row.projectId && !projects.has(row.projectId)))
     this.db.transaction(() => {
-      const missing = new Map(active.all(date).map((row) => [row.id, row] as const))
+      const sent = active.all(date)
+      let read: DayNow | undefined
+      const day = () => (read ??= now())
+      // What the firm has for a client this person has lost stays where it is, unless they move it themselves.
+      const frozen = sent.flatMap((row) => (row.sentEndMs !== null && lost(row) ? inside({ startMs: row.startMs, endMs: row.sentEndMs }, day().here) : []))
+      const next = blocks.flatMap((block) => (block.attribution === 'corrected' || !frozen.length ? [block] : outside(block, frozen).map((part) =>
+        ({ ...block, ...part, id: part.startMs === block.startMs ? block.id : String(part.startMs) }))))
+      const taken = new Set(next.map((block) => block.id))
       // Project explicitly so incidental local fields can never enter the outbox.
-      for (const { id, startMs, endMs, kind, label, summary, app, clientId, projectId, confidence, attribution } of blocks) {
-        missing.delete(id)
+      for (const { id, startMs, endMs, kind, label, summary, app, clientId, projectId, confidence, attribution } of next) {
         const payload = JSON.stringify({ id, startMs, endMs, kind, label, summary, app, clientId, projectId, confidence, attribution, deleted: false })
-        save.run(id, date, startMs, endMs, kind, createHash('sha256').update(payload).digest(), payload)
+        save.run(id, date, startMs, endMs, kind, createHash('sha256').update(payload).digest(), payload, clientId, projectId, null)
       }
-      for (const { sentEndMs, ...row } of missing.values()) {
+      const privately = this.kept()
+      // The firm keeps the words of a block that stays only where nothing in its hour is private.
+      const quiet = (startMs: number) => {
+        const hour = new Date(startMs).setMinutes(0, 0, 0)
+        return privately.some((k) => k.startMs < hour + HOUR_MS && k.until > hour)
+      }
+      for (const { sentEndMs, ...row } of sent) {
+        const replaced = taken.has(row.id)
         // What was never handed over just goes: taking it back would tell the firm when it was.
         if (sentEndMs === null) {
-          drop.run(row.id)
+          if (!replaced) drop.run(row.id)
           continue
         }
-        const tombstone = { ...row, endMs: sentEndMs, label: null, summary: null, app: null, clientId: null, projectId: null, confidence: null, attribution: null, deleted: true }
-        save.run(row.id, date, row.startMs, sentEndMs, row.kind, null, JSON.stringify(tombstone))
+        const span = { startMs: row.startMs, endMs: sentEndMs }
+        let rest = outside(span, next)
+        if (rest.length) rest = rest.flatMap((part) => inside(part, day().here))
+        if (rest.length && !lost({ ...row, sentEndMs })) rest = rest.flatMap((part) => outside(part, day().hushed))
+        // An earlier version's row names no client here, so what other blocks now cover is still asked about: the server
+        // keeps that only if its client or project is lost. Confidence 0 says so.
+        const covered = row.clientId ? [] : inside(span, next.filter((block) => block.id !== row.id))
+        const pieces = [...rest.map((part) => ({ part, confidence: null })), ...covered.map((part) => ({ part, confidence: 0 }))]
+        if (!pieces.length) {
+          if (replaced) continue
+          const tombstone = { id: row.id, startMs: row.startMs, endMs: sentEndMs, kind: row.kind, label: null, summary: null, app: null, clientId: null, projectId: null, confidence: null, attribution: null, deleted: true }
+          save.run(row.id, date, row.startMs, sentEndMs, row.kind, null, JSON.stringify(tombstone), null, null, null)
+          continue
+        }
+        pieces.forEach(({ part, confidence }, i) => {
+          const own = i === 0 && !replaced
+          const id = own ? row.id : `${row.id}+${part.startMs}`
+          const payload = JSON.stringify({ id, ...part, kind: row.kind, label: null, summary: quiet(part.startMs) ? '' : null, app: null, clientId: null, projectId: null, confidence, attribution: null, deleted: false })
+          // The firm already has a split off piece, under the block it came from.
+          save.run(id, date, part.startMs, part.endMs, row.kind, createHash('sha256').update(payload).digest(), payload,
+            own ? null : row.clientId, own ? null : row.projectId, own ? null : part.endMs)
+        })
       }
     })()
   }
 
+  /** What of a stretch has been handed over and not taken back, which the firm may have. */
+  held(span: Interval): Interval[] {
+    return inside(span, this.db.prepare<[number, number], Interval>(
+      'SELECT startMs, sentEndMs AS endMs FROM blocks WHERE digest IS NOT NULL AND clientId IS NOT NULL AND startMs < ? AND sentEndMs > ?',
+    ).all(span.endMs, span.startMs))
+  }
+
   /** The next blocks to upload. `sending` false only looks: while offline, nothing is handed over. */
   pending(sending = true): SyncBlock[] {
-    const blocks: SyncBlock[] = this.db.prepare<[], { pending: string; revision: number }>(
-      'SELECT pending, revision FROM blocks WHERE pending IS NOT NULL ORDER BY startMs, id LIMIT 100',
-    ).all().map(({ pending, revision }) => ({ ...JSON.parse(pending), revision }))
+    const rows = this.db.prepare<[], { id: string; pending: string; revision: number }>(
+      'SELECT id, pending, revision FROM blocks WHERE pending IS NOT NULL ORDER BY startMs, id LIMIT 200',
+    ).all()
+    // The server reads a split block as it was before an upload, so its pieces go in one.
+    const split = new Set(rows.filter((r) => r.id.includes('+')).map((r) => root(r.id)))
+    const later = new Set(rows.slice(100).map((r) => root(r.id)))
+    const whole = rows.slice(0, 100).filter((r) => !split.has(root(r.id)) || !later.has(root(r.id)))
+    const blocks: SyncBlock[] = (whole.length ? whole : rows.slice(0, 100)).map(({ pending, revision }) => ({ ...JSON.parse(pending), revision }))
     if (sending) {
       const sent = this.db.prepare('UPDATE blocks SET sentEndMs = ? WHERE id = ?')
       this.db.transaction(() => blocks.forEach((b) => sent.run(b.endMs, b.id)))()
