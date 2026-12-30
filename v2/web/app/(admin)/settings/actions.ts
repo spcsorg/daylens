@@ -46,7 +46,7 @@ export async function savePolicy(input: { timeZone?: unknown; coreStart?: unknow
 }
 
 export async function pickAi(ai: unknown) {
-  return run("change Chat", (s) => setFirmAi(s, ai as FirmAi | null));
+  return run("change Chat", (s) => setFirmAi(s, ai as FirmAi | "hosted" | null));
 }
 
 export async function saveMember(id: string, input: { role?: unknown; teamIds?: unknown }) {

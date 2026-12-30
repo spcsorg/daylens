@@ -62,7 +62,7 @@ export function Composer({ up }: { up: boolean }) {
         type(e.target.value)
       }} onKeyDown={onKey} />
       <div className="chat-composer-row">
-        {pick?.harness === 'daylens' ? <span /> : <Picker up={up} onClosed={() => input.current?.focus()} />}
+        {pick?.harness === 'daylens' ? <span className="chat-sharing">Anthropic receives this chat and relevant activity through your firm’s server.</span> : <Picker up={up} onClosed={() => input.current?.focus()} />}
         <button
           type={busy === null ? 'submit' : 'button'}
           className="chat-send"

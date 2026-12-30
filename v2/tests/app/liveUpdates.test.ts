@@ -100,7 +100,7 @@ class Rect {
 
 const body = new El('body')
 const page = Object.assign(new Target(), {
-  nodeType: 9, nodeName: '#document', hidden: false, body, documentElement: new El('html'), activeElement: body,
+  nodeType: 9, nodeName: '#document', fonts: { status: 'loaded', ready: Promise.resolve() }, hidden: false, body, documentElement: new El('html'), activeElement: body,
   createElement: (name: string) => new El(name),
   createElementNS: (_: string, name: string) => new El(name),
   createTextNode: (text: string) => Object.assign(new El('#text'), { nodeType: 3, nodeValue: text }),

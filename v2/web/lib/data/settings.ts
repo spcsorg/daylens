@@ -81,7 +81,7 @@ export function updatePolicy(session: Session, input: Policy & { retention?: Par
   });
 }
 
-const AI = { claude: "Claude", codex: "Codex" };
+const AI = { hosted: "Firm-hosted Chat", claude: "Claude", codex: "Codex" };
 
 /**
  * The AI this person's firm chose for Chat. Null until an owner picks one. Postgres shows an employee no row of orgs, so this asks
@@ -90,14 +90,14 @@ const AI = { claude: "Claude", codex: "Codex" };
 export async function getFirmAi(session: Session, db: Db = appDb()): Promise<FirmAi | null> {
   const [org] = await db.select({ policy: s.orgs.policy }).from(s.members).innerJoin(s.orgs, eq(s.orgs.id, s.members.orgId))
     .where(and(eq(s.members.id, session.memberId), eq(s.members.status, "active")));
-  return org?.policy.ai ?? null;
+  return org?.policy.ai === "hosted" ? null : org?.policy.ai ?? null;
 }
 
 /** Picks the AI for the whole firm, or none. Each person still signs in to their own account on their own computer. */
-export function setFirmAi(session: Session, ai: FirmAi | null, db: Db = appDb()) {
+export function setFirmAi(session: Session, ai: FirmAi | "hosted" | null, db: Db = appDb()) {
   return asWriter(session, db, async (tx, _, access) => {
     requireOwner(access);
-    if (ai !== null && !Object.hasOwn(AI, ai)) throw new ValidationError({ ai: "Pick Claude, Codex or none." });
+    if (ai !== null && !Object.hasOwn(AI, ai)) throw new ValidationError({ ai: "Pick a Chat option." });
     const [org] = await tx.select({ policy: s.orgs.policy }).from(s.orgs).where(eq(s.orgs.id, access.org.id)).for("update");
     if (!org) throw new ValidationError({ form: "That firm isn’t there any more." });
     const old = org.policy.ai ?? null;

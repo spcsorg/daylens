@@ -346,7 +346,15 @@
   justify-content: space-between;
 }
 
+.chat-sharing {
+  min-width: 0;
+  padding-right: var(--space-12);
+  color: var(--text-2);
+  font: var(--caption);
+}
+
 .chat-send {
+  flex: none;
   position: relative;
   display: grid;
   place-items: center;

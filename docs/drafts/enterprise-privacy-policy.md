@@ -33,7 +33,7 @@ While you're signed in to your work account, the app sends your firm's Daylens s
 - your work blocks, which are only the time Daylens matched to one of your firm's clients. Time that matches no client isn't sent to your firm unless you add it to your timesheet, and you can keep any session private. Each block has its start and end times, an activity type (work, idle or away) and a general label such as "Meeting". It includes the client it was matched to, and can include the app name, the project and how confident that match was;
 - titles and notes you edit yourself. Only the fields you change are sent.
 
-Window titles, page titles, web addresses, browsing history, file paths and AI-written text that you haven't edited are not sent to your firm. Some of them go to the AI you choose, if you choose one (see AI below).
+Window titles, page titles, web addresses, browsing history, file paths and AI-written text that you haven't edited stay out of the firm’s activity reports. Chat can send them to an AI provider when you ask a question (see AI below).
 
 The app syncs at startup, on wake, after changes and every 15 minutes. If you delete work on your computer, or keep less of it there, the change reaches your firm's copy at the next successful sync, and the server keeps only a marker so an old upload can't bring it back. Timesheets you already sent are separate and stay. Signing out stops uploads; changes not yet sent wait on your computer.
 
@@ -53,6 +53,8 @@ An admin can instead be given totals only: a team's hours, billable share and cl
 Owners, and admins they allow, can download what they see. Each download goes in the audit log. Approvers see the timesheets of the people they approve, with your tracked hours for each day of that week. You see your own week and timesheet in My week.
 
 ## AI
+
+When your firm provides Chat through its server, asking a question sends the conversation and relevant activity through that server to Anthropic. That activity can include app names, titles, web addresses, file names and details of coding sessions. The server records your account, time of use, model, token counts and cost. It keeps no questions or replies. Your firm’s activity retention period applies to those usage records.
 
 - **On your computer:** hourly summaries and Ask in the desktop app use the AI you choose in Account: Claude or ChatGPT through your own subscription, your own Anthropic API key, or No AI. It goes directly to that provider, under its own terms:
   - for each hour's summary: that hour's window and page titles, web addresses, app names and times, agent sessions and their projects, the previous hour's text and your corrections from nearby hours;

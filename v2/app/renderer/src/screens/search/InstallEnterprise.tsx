@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { InstallFailure, ShellState } from '../../../../shared/types.ts'
 import { Button } from '../../ui/controls.tsx'
 import { Dialog } from '../../ui/overlays.tsx'
-import { FIRM_NEVER_SEES, FIRM_SEES, FIRM_WHO, firmSees } from '../onboarding/copy.ts'
+import { FIRM_CHAT, FIRM_NEVER_SEES, FIRM_SEES, FIRM_WHO, firmSees } from '../onboarding/copy.ts'
 import { List } from '../settings/AccountTab.tsx'
 
 const FAILED: Record<InstallFailure, string> = {
@@ -38,6 +38,7 @@ export function InstallEnterprise({ install, onInstall, onClose }: { install: No
             <h3>What your firm never sees</h3>
             <List items={FIRM_NEVER_SEES} />
             <p>{FIRM_WHO}</p>
+            <p>{FIRM_CHAT}</p>
           </div>
         )}
         {failed && !step && <p role="alert">{FAILED[failed]}</p>}

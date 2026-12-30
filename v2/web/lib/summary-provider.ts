@@ -43,10 +43,16 @@ export function summaryProvider(): Provider | null {
   const env = (name: string) => process.env[name]?.trim() || undefined;
   const key = env("DAYLENS_SUMMARY_API_KEY");
   if (env("DAYLENS_SUMMARY_PROVIDER") !== "anthropic" || !key) return null;
-  const base = URL.parse(env("DAYLENS_SUMMARY_BASE_URL") ?? ANTHROPIC);
+  const url = messagesUrl(env("DAYLENS_SUMMARY_BASE_URL"));
+  return url ? { key, model: env("DAYLENS_SUMMARY_MODEL") ?? DEFAULT_MODEL, url } : null;
+}
+
+/** Where the Messages API is: Anthropic's own, or a stand-in over https or on this computer. Null when that isn't usable. */
+export function messagesUrl(standIn?: string) {
+  const base = URL.parse(standIn ?? ANTHROPIC);
   const local = base?.protocol === "http:" && ["localhost", "127.0.0.1"].includes(base.hostname);
   if (!base || (base.protocol !== "https:" && !local) || base.username || base.password) return null;
-  return { key, model: env("DAYLENS_SUMMARY_MODEL") ?? DEFAULT_MODEL, url: `${base.origin}${base.pathname.replace(/\/+$/, "")}/v1/messages` };
+  return `${base.origin}${base.pathname.replace(/\/+$/, "")}/v1/messages`;
 }
 
 class ProviderError extends Error {}

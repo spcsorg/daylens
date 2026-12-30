@@ -57,9 +57,15 @@
   flex: none;
 }
 
+.firm-filters {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-12);
+  margin-bottom: var(--space-12);
+}
+
 .firm-elsewhere {
-  align-self: flex-start;
-  margin: 0 0 var(--space-12);
   padding: var(--space-6) var(--space-12);
   border-radius: var(--radius-pill);
   background: var(--accent-soft);
