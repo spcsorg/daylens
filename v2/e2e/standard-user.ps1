@@ -1,3 +1,4 @@
+param([switch]$Upgrade)
 $ErrorActionPreference = 'Stop'
 if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted') {
   throw 'This check requires a fresh GitHub-hosted runner.'
@@ -5,7 +6,7 @@ if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hoste
 $files = @(Get-ChildItem 'build\enterprise\Daylens-Enterprise-local-*-win-x64.exe')
 if ($files.Count -ne 1) { throw 'Expected exactly one local installer.' }
 $pwsh = (Get-Command pwsh.exe -CommandType Application | Select-Object -First 1).Source
-$name = 'DaylensFixture'
+$name = if ($Upgrade) { 'DaylensUpgrade' } else { 'DaylensFixture' }
 $secret = ConvertTo-SecureString ('aA7!' + [Guid]::NewGuid().ToString('N')) -AsPlainText -Force
 $stage = 'create account'
 trap {
@@ -28,7 +29,13 @@ try {
   Set-Acl -LiteralPath $root -AclObject $acl
   $script = Join-Path $root 'installed-launch.ps1'
   $status = Join-Path $root 'status.txt'
+  Copy-Item -LiteralPath (Get-Command node.exe -CommandType Application | Select-Object -First 1).Source -Destination (Join-Path $root 'node.exe')
   Copy-Item -LiteralPath $files[0].FullName -Destination (Join-Path $root 'Daylens-fixture.exe')
+  if ($Upgrade) {
+    $prior = @(Get-ChildItem '..\prior\v2\build\enterprise\Daylens-Enterprise-local-*-win-x64.exe')
+    if ($prior.Count -ne 1) { throw 'Expected one older local installer.' }
+    Copy-Item -LiteralPath $prior[0].FullName -Destination (Join-Path $root 'Daylens-previous.exe')
+  }
   Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'installed-launch.ps1') -Destination $script
   Set-Content -LiteralPath $status -Value 'waiting for child shell'
   $acl = Get-Acl -LiteralPath $status

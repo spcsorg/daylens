@@ -35,7 +35,9 @@ try {
   $installer = Join-Path $PSScriptRoot 'Daylens-fixture.exe'
   if (Test-Path -LiteralPath $folder) { exit 12 }
   Write-InstallStage 'clean install'
-  Invoke-FixtureInstaller $installer
+  $previous = Join-Path $PSScriptRoot 'Daylens-previous.exe'
+  $upgrade = Test-Path -LiteralPath $previous
+  if ($upgrade) { Invoke-FixtureInstaller $previous } else { Invoke-FixtureInstaller $installer }
   if (!(Test-Path -LiteralPath $executable)) { exit 13 }
 
   # Only the app sees the invented home. NSIS uses the same real standard user profile for every operation.
@@ -44,11 +46,24 @@ try {
   $roaming = Join-Path $isolated 'AppData\Roaming'
   $local = Join-Path $isolated 'AppData\Local'
   New-Item -ItemType Directory -Path $roaming,$local -Force | Out-Null
+  $archive = Join-Path $folder 'resources\app.asar'
+  $before = (Get-FileHash -LiteralPath $archive).Hash
+  $database = Join-Path $roaming 'Daylens V2\daylens-v2.sqlite'
+  $readRuns = @'
+const { DatabaseSync } = require("node:sqlite")
+const db = new DatabaseSync(process.argv[1], { readOnly: true })
+console.log(JSON.stringify(db.prepare("select run from capture_runs order by id").all().map(row => row.run)))
+db.close()
+'@
   foreach ($attempt in 1,2,3) {
     if ($attempt -eq 3) {
-      Write-InstallStage 'same-version reinstall'
+      if ($upgrade) { Write-InstallStage 'older version upgrade' } else { Write-InstallStage 'same-version reinstall' }
+      $saved = (Get-FileHash -LiteralPath $database).Hash
       Invoke-FixtureInstaller $installer
       if (!(Test-Path -LiteralPath $executable)) { exit 17 }
+      if ($upgrade -and (Get-FileHash -LiteralPath $archive).Hash -eq $before) { exit 19 }
+      if ((Get-FileHash -LiteralPath $database).Hash -ne $saved) { exit 20 }
+      Write-InstallStage 'prior database unchanged by installer'
     }
     Write-InstallStage "start installed app $attempt"
     $launch = [Diagnostics.ProcessStartInfo]::new($executable)
@@ -70,6 +85,21 @@ try {
     }
     Write-InstallStage "app $attempt exit $($app.ExitCode)"
     if ($app.ExitCode -or !$output.Wait(10000) -or $output.Result -notmatch '(?m)^DAYLENS_BENCH_RUN ') { exit 16 }
+    $report = $output.Result -split '\r?\n' | Where-Object { $_.StartsWith('DAYLENS_BENCH_RUN ') } | Select-Object -First 1
+    $data = ($report.Substring('DAYLENS_BENCH_RUN '.Length) | ConvertFrom-Json).data_dir
+    if ($data -ne (Split-Path -Parent $database)) { exit 21 }
+    $json = & (Join-Path $PSScriptRoot 'node.exe') --no-warnings -e $readRuns $database
+    if ($LASTEXITCODE) { exit 22 }
+    $runs = @($json | ConvertFrom-Json)
+    if (!$runs.Count) { exit 23 }
+    if ($attempt -gt 1) {
+      if ($runs.Count -le $oldRuns.Count) { exit 24 }
+      foreach ($run in $oldRuns) {
+        if ($runs -cnotcontains $run) { exit 25 }
+      }
+      Write-InstallStage 'retained earlier runs and added a new one'
+    }
+    $oldRuns = $runs
     Write-InstallStage "launch verified $attempt"
   }
   Write-InstallStage 'uninstall'

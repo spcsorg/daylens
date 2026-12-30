@@ -22,7 +22,7 @@ permissions:
 jobs:
   install:
     runs-on: windows-2025
-    timeout-minutes: 25
+    timeout-minutes: 40
     defaults:
       run:
         working-directory: v2
@@ -54,3 +54,24 @@ jobs:
           npm run app:package -- --prepackaged
       - name: Install and uninstall as a new standard Windows user
         run: ./e2e/standard-user.ps1
+
+      - name: Check out the pre-pilot app separately
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 76b57328089dc9eb5432b255a880d3d3720a6895
+          path: prior
+          persist-credentials: false
+      - name: Package the older source with a lower local test version
+        working-directory: prior/v2
+        env:
+          DAYLENS_LOCAL_DASHBOARD: '1'
+        run: |
+          npm ci
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          npm run build:sqlite
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          npm pkg set version=2.0.0-beta.3.fixture
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          npm run app:package
+      - name: Upgrade from the older app under another standard account
+        run: ./e2e/standard-user.ps1 -Upgrade
