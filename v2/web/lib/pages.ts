@@ -5,7 +5,7 @@ export function pages(me: Pick<Me, "can" | "sees" | "leads"> & { support?: boole
   const { people, totals } = me.sees;
   return Object.entries({
     "/overview": people,
-    "/roster": me.roster,
+    "/roster": me.roster && !me.support,
     "/totals": totals,
     "/my-week": !me.support,
     "/attendance": people || me.can.leave,

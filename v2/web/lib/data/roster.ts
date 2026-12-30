@@ -5,7 +5,7 @@ import { AccessError, type Access, type Session } from "./access";
 import { asWriter, validDate } from "./catalog";
 
 function requireRoster({ member }: Access) {
-  if (!member.hr && member.role !== "owner") throw new AccessError("Only HR and owners can manage staff.");
+  if (member.support || (!member.hr && member.role !== "owner")) throw new AccessError("Only HR and owners can manage staff.");
 }
 
 type Person = {

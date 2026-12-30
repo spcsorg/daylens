@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { readFile, readdir } from "node:fs/promises";
 import { sql } from "drizzle-orm";
 import { Client } from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   approveTimesheets, createClient, getAttendance, getAudit, getCatalog, getDirectory, getMe, getMyTeam, getOverview, getPeople, getPerson, getSettings, getTimesheets,
   getTotals, logExport, pickPerson, recordLeave, removeLeave, setAccess, startTeam, updateMember, ValidationError,
@@ -487,6 +487,21 @@ describe("HR sees the roster and weekly totals only", () => {
     await expect(setStaffActive(as(hr), id(hr), false, env.db)).rejects.toThrow(AccessError);
     await expect(setStaffActive(as(staff), id(staff), false, env.db)).rejects.toThrow(AccessError);
     expect((await raw(hr, sql`select * from blocks where member_id <> app_admin_id()`)).rowCount).toBe(0);
+    const { getMyWeek } = await import("@/lib/data/my-week");
+    expect((await getMyWeek(as(hr), WEEK.from, env.db)).projects.length).toBeGreaterThan(0);
+    const { inviteMember } = await import("@/lib/data/invite");
+    const newStaff = { name: "New starter", email: "new-starter@kestrelvale.example", role: "employee" as const, teamId: null };
+    await expect(inviteMember(as(hr), { ...newStaff, role: "approver" }, env.db)).rejects.toThrow(AccessError);
+    vi.stubEnv("DAYLENS_DEV_SIGN_IN", "1");
+    try {
+      const added = await inviteMember(as(hr), newStaff, env.db);
+      expect((await getRoster(as(hr), WEEK.from, env.db)).people.find((p) => p.id === added)).toMatchObject({ active: true, joined: false, sent: false });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    for (const table of ["clients", "projects", "project_tasks"]) {
+      expect((await raw(hr, sql`select * from ${sql.identifier(table)}`)).rowCount, table).toBe(0);
+    }
     await setStaffActive(as(hr), id(staff), false, env.db);
     expect((await getRoster(as(hr), WEEK.from, env.db)).people.find((p) => p.id === id(staff))!.active).toBe(false);
     await setStaffActive(as(hr), id(staff), true, env.db);

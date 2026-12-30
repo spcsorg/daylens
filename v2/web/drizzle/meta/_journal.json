@@ -309,6 +309,13 @@
       "when": 1798670724412,
       "tag": "0043_hr_roster",
       "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "7",
+      "when": 1798671302692,
+      "tag": "0044_hr_catalogue",
+      "breakpoints": true
     }
   ]
 }

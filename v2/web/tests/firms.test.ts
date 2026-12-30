@@ -115,7 +115,7 @@ describe("while in a firm", () => {
     await enter();
     const me = await getMe(await support(), env.db);
     expect(me).toEqual({ ...mine, support: true, member: { name: "Daylens support", title: "", role: "owner", scope: null } });
-    expect(pages(me)).toEqual(pages(mine).filter((p) => p !== "/my-week"));
+    expect(pages(me)).toEqual(pages(mine).filter((p) => p !== "/my-week" && p !== "/roster"));
     const week = { from: "2026-11-23", to: "2026-11-29" };
     expect(await getOverview(await support(), week, undefined, env.db)).toEqual(await getOverview(owner(), week, undefined, env.db));
     expect((await getSettings(owner(), env.db)).members).toEqual(before.members);
