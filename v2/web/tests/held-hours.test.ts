@@ -5,10 +5,11 @@ import path from "node:path";
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { daySnapshot } from "../../app/main/attributeWork.ts";
 import { publicSpans, SyncQueue } from "../../app/main/syncQueue.ts";
-import { approveTimesheets, getTimesheetReview, setClientArchived, updateClient, ValidationError } from "@/lib/data";
+import { approveTimesheets, reopenTimesheet, getTimesheetReview, setClientArchived, updateClient, ValidationError } from "@/lib/data";
 import { editDirectory } from "@/lib/data/directory";
 import { getSetup, setPersonTeam } from "@/lib/data/setup";
 import { getMyWeek, saveMyWeek } from "@/lib/data/my-week";
+import { importSales } from "@/lib/data/odoo-sales";
 import { connect as connectOdoo, saveOdoo, sendToOdoo } from "@/lib/data/odoo";
 import * as schema from "@/lib/db/schema";
 import { migrateDb } from "@/lib/db/ops";
@@ -649,6 +650,31 @@ it.skipIf(!realOdoo)("records five days, submits edits and retries an approved w
     }))).toEqual(expected);
     expect(await send()).toEqual(result);
     expect(await read()).toEqual(first);
+
+    const partner = await call("res.partner", "create", [{ name: "Fixture Customer" }]);
+    const product = await call("product.product", "create", [{
+      name: "Fixture service", type: "service", service_tracking: "task_in_project", list_price: 0,
+    }]);
+    const order = await call("sale.order", "create", [{
+      partner_id: partner, order_line: [[0, 0, { product_id: product, product_uom_qty: 1 }]],
+    }]);
+    expect((await importSales(owner, db)).projects).toBe(0);
+    await call("sale.order", "action_confirm", [[order]]);
+    expect(await importSales(owner, db)).toMatchObject({ projects: 1, tasks: 1 });
+    expect(await importSales(owner, db)).toMatchObject({ projects: 0, tasks: 0 });
+    const { rows: [link] } = await pool.query("select p.id, p.odoo_id as project, k.odoo_id as task, k.id as local, k.name from projects p join project_tasks k on p.id = k.project_id where p.org_id = $1 and p.odoo_id is not null", [orgId]);
+    const current = async () => (await pool.query("select id, version from timesheets where id = $1", [sheet!.id])).rows[0];
+    await reopenTimesheet(owner, await current(), "Move the first day to the sale", db);
+    await pool.query("update timesheet_lines set project_id = $1, task_id = $2, task_name = $3 where timesheet_id = $4 and date = $5",
+      [link.id, link.local, link.name, sheet!.id, weekStart]);
+    await approveTimesheets(owner, [await current()], db);
+    expect(await send()).toEqual(result);
+    expect(await send()).toEqual(result);
+    const routed = await call("account.analytic.line", "search_read", [[["employee_id", "=", employeeId], ["date", "=", weekStart]]],
+      { fields: ["project_id", "task_id", "unit_amount"] });
+    expect(routed).toEqual([expect.objectContaining({
+      project_id: [link.project, expect.any(String)], task_id: [link.task, expect.any(String)], unit_amount: 8,
+    })]);
   } finally {
     vi.unstubAllEnvs();
     try {

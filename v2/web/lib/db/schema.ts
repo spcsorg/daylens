@@ -158,10 +158,11 @@ export const clients = pgTable(
     emailDomains: text().array().notNull().default(sql`'{}'`),
     billable: boolean().notNull(),
     /** Hidden from staff who aren't on it, and from anyone who sees only team totals. */
+    odooPartnerId: integer(),
     private: boolean().notNull().default(false),
     archivedAt: at(),
   },
-  (t) => [unique().on(t.orgId, t.id), uniqueIndex("clients_org_id_code_index").on(t.orgId, sql`lower(${t.code})`)],
+  (t) => [unique().on(t.orgId, t.id), uniqueIndex("clients_partner").on(t.orgId, t.odooPartnerId), uniqueIndex("clients_org_id_code_index").on(t.orgId, sql`lower(${t.code})`)],
 );
 
 /** The teams a client is listed under. It gives nobody the client. */
@@ -303,10 +304,12 @@ export const projectTasks = pgTable(
     orgId: orgId(),
     projectId: uuid().notNull(),
     name: text().notNull(),
+    odooId: integer(),
     archivedAt: at(),
   },
   (t) => [
     unique().on(t.projectId, t.id),
+    uniqueIndex("project_tasks_odoo").on(t.orgId, t.odooId),
     uniqueIndex("project_tasks_name").on(t.projectId, sql`lower(btrim(${t.name}))`),
     foreignKey({ columns: [t.orgId, t.projectId], foreignColumns: [projects.orgId, projects.id] }).onDelete("cascade"),
     check("project_tasks_name_length", sql`char_length(btrim(${t.name})) between 1 and 120`),
@@ -397,10 +400,11 @@ export const odooLines = pgTable(
     timesheetId: uuid().notNull().references(() => timesheets.id, { onDelete: "cascade" }),
     date: date({ mode: "string" }).notNull(),
     projectId: uuid().notNull(),
+    taskKey: text().default("").notNull(),
     // Null from just before import until Odoo confirms the destination ID.
     odooId: integer(),
   },
-  (t) => [primaryKey({ columns: [t.timesheetId, t.date, t.projectId] })],
+  (t) => [primaryKey({ columns: [t.timesheetId, t.date, t.projectId, t.taskKey] })],
 );
 
 /** Only the desktop that opened the browser can redeem its code. */

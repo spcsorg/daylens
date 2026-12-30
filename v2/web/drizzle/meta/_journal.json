@@ -323,6 +323,20 @@
       "when": 1798671371506,
       "tag": "0045_scoped_dashboard",
       "breakpoints": true
+    },
+    {
+      "idx": 46,
+      "version": "7",
+      "when": 1798672426850,
+      "tag": "0046_sales_tasks",
+      "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1798672713578,
+      "tag": "0047_unique_sales_links",
+      "breakpoints": true
     }
   ]
 }

@@ -100,6 +100,8 @@ export async function saveOdoo(session: Session, input: OdooInput, db: Db = appD
   async function checkDestination(tx: Tx, orgId: string, current?: Pick<OdooInput, "url" | "database">) {
     if (current?.url === next.url && current.database === next.database) return;
     const [sent] = await tx.select({ id: s.odooLines.odooId }).from(s.odooLines).where(eq(s.odooLines.orgId, orgId)).limit(1);
+    const [mapped] = await tx.select({ id: s.projects.id }).from(s.projects).where(and(eq(s.projects.orgId, orgId), sql`${s.projects.odooId} is not null`)).limit(1);
+    if (mapped) throw new ValidationError({ form: "Projects are linked to this Odoo. Keep the same Odoo address and database." });
     if (sent) throw new ValidationError({ form: "Odoo may already have timesheets. Keep the same Odoo address and database." });
   }
   const { orgId, old } = await asWriter(session, db, async (tx, _t, access) => {
@@ -140,17 +142,21 @@ export type OdooResult = { sent: { name: string; lines: number }[]; skipped: { n
 
 /** Sends the week's approved timesheets in the admin's scope. Sending again updates what's in Odoo instead of duplicating it. */
 export function sendToOdoo(session: Session, args: { weekStart: string; teamId?: string }, db: Db = appDb()): Promise<OdooResult> {
-  // One send per org at a time: two at once would both create the same lines.
+  return withOdooLock(session, db, () => send(session, args, db));
+}
+
+export function withOdooLock<T>(session: Session, db: Db, run: () => Promise<T>) {
   return db.transaction(async (lock) => {
     const [row] = (await lock.execute(sql`select pg_try_advisory_xact_lock(hashtextextended('odoo:' || org_id::text, 0)) as locked from members where id = ${session.memberId}`)).rows;
     if (row && !row.locked) throw new ValidationError({ form: "Someone is already sending to Odoo. Try again once it’s done." });
-    return send(session, args, db);
+    return run();
   });
 }
 
 async function send(session: Session, args: { weekStart: string; teamId?: string }, db: Db): Promise<OdooResult> {
   const plan = await asWriter(session, db, async (tx, t, access) => {
     requirePower(access, "export");
+    requirePower(access, "approve");
     if (mondayOf(args.weekStart) !== args.weekStart) throw new ValidationError({ form: "Choose a Monday to start the week." });
     const [conn] = await tx.select(fields).from(s.odooConnections).where(eq(s.odooConnections.orgId, access.org.id));
     if (!conn) throw new ValidationError({ form: "Connect Odoo in Settings first." });
@@ -162,9 +168,14 @@ async function send(session: Session, args: { weekStart: string; teamId?: string
     const skipped = approved.filter((x) => waiting.has(x.id)).map((x) => ({
       name: t.members.find((m) => m.id === x.memberId)!.name, reason: "Waiting for a requested change.",
     }));
+    const taskIds = [...new Set(t.timesheetLines.flatMap((l) => l.taskId ? [l.taskId] : []))];
+    const mappings = taskIds.length ? await tx.select().from(s.projectTasks).where(and(eq(s.projectTasks.orgId, access.org.id), inArray(s.projectTasks.id, taskIds))) : [];
+    const mapped = new Map(mappings.map((k) => [k.id, k.odooId]));
+    const projectIds = t.projects.flatMap((p) => p.odooId ? [p.odooId] : []);
+    if (new Set(projectIds).size !== projectIds.length) throw new ValidationError({ form: "More than one project links to the same Odoo project. Check the links before sending." });
     const sheets = approved.filter((x) => !waiting.has(x.id)).map((x) => {
       const m = t.members.find((y) => y.id === x.memberId)!;
-      const lines = t.timesheetLines.filter((l) => l.timesheetId === x.id).map((l) => ({ ...l, project: t.projects.find((p) => p.id === l.projectId)! }));
+      const lines = t.timesheetLines.filter((l) => l.timesheetId === x.id).map((l) => ({ ...l, taskKey: l.taskId ?? "", odooTask: l.taskId ? mapped.get(l.taskId) : null, project: t.projects.find((p) => p.id === l.projectId)! }));
       return { id: x.id, name: m.name, email: m.email, lines };
     }).sort((a, b) => a.name.localeCompare(b.name));
     const ids = sheets.map((x) => x.id);
@@ -173,15 +184,13 @@ async function send(session: Session, args: { weekStart: string; teamId?: string
   }, "snapshot");
   const result: OdooResult = { sent: [], skipped: plan.skipped };
   if (!plan.sheets.length) return result;
-  if (plan.sheets.some((sheet) => sheet.lines.some((line) => line.taskId))) {
-    throw new ValidationError({ form: "This week includes tasks without an Odoo mapping. No hours were sent." });
-  }
   const key = await apiKey(db, plan.orgId);
   if (!key) throw new ValidationError({ form: "Connect Odoo in Settings first." });
   const { call } = await connect({ ...plan.conn, apiKey: key });
 
   // Odoo 18 renamed project.project's analytic_account_id to account_id.
-  const codes = [...new Set(plan.sheets.flatMap((x) => x.lines.map((l) => l.project.code)))];
+  const lines = plan.sheets.flatMap((x) => x.lines);
+  const codes = [...new Set(lines.filter((l) => !l.project.odooId).map((l) => l.project.code))];
   const accounts = await call("account.analytic.account", "search_read", [[["code", "in", codes]]], { fields: ["id", "code"] }) as { id: number; code: string }[];
   const field = "account_id" in (await call("project.project", "fields_get", [], { attributes: ["type"] }) as object) ? "account_id" : "analytic_account_id";
   const projects = await call("project.project", "search_read", [[[field, "in", accounts.map((a) => a.id)]]], { fields: ["id", field] }) as Record<string, unknown>[];
@@ -190,6 +199,25 @@ async function send(session: Session, args: { weekStart: string; teamId?: string
   for (const project of projects) {
     const code = accountCodes.get(m2o(project[field]));
     if (code !== undefined) projectByCode.set(code, projectByCode.has(code) ? null : project.id as number);
+  }
+  const pinned = [...new Set(lines.flatMap((l) => l.project.odooId ? [l.project.odooId] : []))];
+  if (pinned.length) {
+    const active = await call("project.project", "search_read", [[["id", "in", pinned]]], { fields: ["id"] }) as { id: number }[];
+    for (const { project } of lines) {
+      if (!project.odooId) continue;
+      projectByCode.delete(project.code);
+      if (active.some((p) => p.id === project.odooId)) projectByCode.set(project.code, project.odooId);
+    }
+  }
+  const projectsWithTasks = [...new Set(lines.filter((l) => l.taskId).map((l) => projectByCode.get(l.project.code)).filter(Boolean))];
+  const tasks = projectsWithTasks.length ? await call("project.task", "search_read", [[["project_id", "in", projectsWithTasks]]],
+    { fields: ["id", "project_id", "name"] }) as { id: number; name: string; project_id: [number, string] }[] : [];
+  const taskById = new Map<string, number>();
+  for (const line of lines) {
+    if (!line.taskId) continue;
+    const matches = tasks.filter((k) => m2o(k.project_id) === projectByCode.get(line.project.code) &&
+      (line.odooTask ? k.id === line.odooTask : k.name.trim().toLowerCase() === line.taskName?.trim().toLowerCase()));
+    if (matches.length === 1) taskById.set(line.taskId, matches[0]!.id);
   }
   const emails = [...new Set(plan.sheets.map((x) => x.email))];
   const domain = [...emails.slice(1).map(() => "|"), ...emails.map((e) => ["work_email", "=ilike", e])];
@@ -206,8 +234,10 @@ async function send(session: Session, args: { weekStart: string; teamId?: string
   const lineId = (id: unknown): id is number => typeof id === "number" && Number.isInteger(id) && id > 0;
   // An employee can be archived and replaced between a lost reply and the retry.
   const ids = ["id", "in", [...recorded]];
+  type Identity = { date: string; projectId: string; taskKey: string };
+  const same = (a: Identity, b: Identity) => a.date === b.date && a.projectId === b.projectId && a.taskKey === b.taskKey;
   const removedPending = plan.sent.some((r) => r.odooId === null && !plan.sheets.find((sheet) => sheet.id === r.timesheetId)
-    ?.lines.some((line) => line.date === r.date && line.projectId === r.projectId));
+    ?.lines.some((line) => same(r, line)));
   const search = removedPending ? ["|", ids, ["date", "in", days]] : [ids];
   const found = await call("account.analytic.line", "search", [search]);
   if (!Array.isArray(found) || !found.every(lineId)) throw new ValidationError(unconfirmed);
@@ -228,45 +258,51 @@ async function send(session: Session, args: { weekStart: string; teamId?: string
     else if (missing && projectByCode.has(missing.project.code)) result.skipped.push({ name: sheet.name, reason: `Multiple projects in Odoo use the code ${missing.project.code}.` });
     else if (missing) result.skipped.push({ name: sheet.name, reason: `Odoo has no project with the code ${missing.project.code}.` });
     if (!employee || missing) continue;
+    const missingTask = sheet.lines.find((l) => l.taskId && !taskById.has(l.taskId));
+    if (missingTask) {
+      result.skipped.push({ name: sheet.name, reason: `Check the task “${missingTask.taskName}” in ${missingTask.project.name}. Odoo needs one active match in that project.` });
+      continue;
+    }
     const before = plan.sent.filter((r) => r.timesheetId === sheet.id);
     const prefix = `__import__.daylens_${sheet.id}_`;
-    const externalId = (line: { date: string; projectId: string }) => `${prefix}${line.date}_${line.projectId}`;
+    const externalId = (line: Identity) => `${prefix}${line.date}_${line.projectId}${line.taskKey ? "_" + line.taskKey : ""}`;
     for (const line of sheet.lines) {
-      const vals = { date: line.date, unit_amount: line.hours, name: line.description || line.project.name, project_id: projectByCode.get(line.project.code), employee_id: employee };
-      const known = before.find((r) => r.date === line.date && r.projectId === line.projectId);
+      const task = line.taskId ? taskById.get(line.taskId) : undefined;
+      const vals = { ...(task ? { task_id: task } : {}), date: line.date, unit_amount: line.hours, name: line.description || line.project.name, project_id: projectByCode.get(line.project.code), employee_id: employee };
+      const known = before.find((r) => same(r, line));
       if (known?.odooId && alive.has(known.odooId)) {
         if (await call("account.analytic.line", "write", [[known.odooId], vals]) !== true) throw new ValidationError(unconfirmed);
         continue;
       }
       const remember = (odooId: number | null) => record((tx, _t, access) => tx.insert(s.odooLines)
-        .values({ orgId: access.org.id, timesheetId: sheet.id, date: line.date, projectId: line.projectId, odooId })
-        .onConflictDoUpdate({ target: [s.odooLines.timesheetId, s.odooLines.date, s.odooLines.projectId], set: { odooId } }));
+        .values({ orgId: access.org.id, timesheetId: sheet.id, date: line.date, projectId: line.projectId, taskKey: line.taskKey, odooId })
+        .onConflictDoUpdate({ target: [s.odooLines.timesheetId, s.odooLines.date, s.odooLines.projectId, s.odooLines.taskKey], set: { odooId } }));
       // Pin this exact line and destination before a first reply can be lost.
       if (known?.odooId !== null) await remember(null);
       // Odoo imports the same external ID as an update, even if the previous reply was lost.
       const imported = await call("account.analytic.line", "load", [
-        ["id", "date", "unit_amount", "name", "project_id/.id", "employee_id/.id"],
-        [[externalId(line), vals.date, String(vals.unit_amount), vals.name, String(vals.project_id), String(employee)]],
+        ["id", "date", "unit_amount", "name", "project_id/.id", "employee_id/.id", ...(task ? ["task_id/.id"] : [])],
+        [[externalId(line), vals.date, String(vals.unit_amount), vals.name, String(vals.project_id), String(employee), ...(task ? [String(task)] : [])]],
       ]) as { ids: number[] | false; messages: { type: string; message: string }[] };
       const error = imported?.messages?.find((m) => m.type === "error");
       if (error) {
         // An explicit refusal of the first attempt leaves no remote line. An earlier lost reply still may have.
         if (!known && imported.ids === false) await record((tx) => tx.delete(s.odooLines).where(and(eq(s.odooLines.timesheetId, sheet.id),
-          eq(s.odooLines.date, line.date), eq(s.odooLines.projectId, line.projectId), sql`${s.odooLines.odooId} is null`)));
+          eq(s.odooLines.date, line.date), eq(s.odooLines.projectId, line.projectId), eq(s.odooLines.taskKey, line.taskKey), sql`${s.odooLines.odooId} is null`)));
         throw new ValidationError({ form: `Odoo said: ${error.message}` });
       }
       const odooId = Array.isArray(imported?.ids) && imported.ids.length === 1 && imported.ids[0];
       if (!lineId(odooId)) throw new ValidationError(unconfirmed);
       await remember(odooId);
     }
-    const removed = before.filter((r) => !sheet.lines.some((l) => l.date === r.date && l.projectId === r.projectId));
+    const removed = before.filter((r) => !sheet.lines.some((l) => same(r, l)));
     const stale = removed.flatMap((r) => r.odooId === null
       ? unknown.filter((id) => external[id] === externalId(r))
       : alive.has(r.odooId) ? [r.odooId] : []);
     if (stale.length && await call("account.analytic.line", "unlink", [stale]) !== true) throw new ValidationError(unconfirmed);
     await record(async (tx, _t, access) => {
       for (const r of removed) {
-        await tx.delete(s.odooLines).where(and(eq(s.odooLines.timesheetId, sheet.id), eq(s.odooLines.date, r.date), eq(s.odooLines.projectId, r.projectId)));
+        await tx.delete(s.odooLines).where(and(eq(s.odooLines.timesheetId, sheet.id), eq(s.odooLines.date, r.date), eq(s.odooLines.projectId, r.projectId), eq(s.odooLines.taskKey, r.taskKey)));
       }
       await audit(tx, access, "timesheet.sent_to_odoo", `timesheet:${sheet.id}`, `${sheet.lines.length} lines to ${plan.conn.url}`);
     });

@@ -1,0 +1,2 @@
+CREATE UNIQUE INDEX "clients_partner" ON "clients" USING btree ("org_id","odoo_partner_id");--> statement-breakpoint
+CREATE UNIQUE INDEX "project_tasks_odoo" ON "project_tasks" USING btree ("org_id","odoo_id");

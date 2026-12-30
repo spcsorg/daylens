@@ -30,7 +30,7 @@ on:
       - "v2/app/renderer/src/fonts/**"
       - ".github/workflows/web.yml"
   push:
-    branches: [main]
+    branches: [main, enterprise-wip]
     paths:
       - "v2/web/**"
       - "v2/app/shared/productEvents.ts"
@@ -169,7 +169,7 @@ jobs:
             -e POSTGRES_USER=odoo -e POSTGRES_PASSWORD="$password" postgres:17
           odoo_args=(--network "$network" -v "$server-data:/var/lib/odoo" -e HOST="$database" -e USER=odoo -e PASSWORD="$password")
           docker run --rm --name "$server-init" "${odoo_args[@]}" odoo:18.0 -d daylens_fixture \
-            -i hr_timesheet --without-demo=all --stop-after-init --no-http
+            -i hr_timesheet,sale_timesheet --without-demo=all --stop-after-init --no-http
           key=$(openssl rand -hex 32)
           echo "::add-mask::$key"
           docker run --rm -i --name "$server-key" "${odoo_args[@]}" -e FIXTURE_PASSWORD="$key" \

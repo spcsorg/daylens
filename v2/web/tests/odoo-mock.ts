@@ -1,7 +1,7 @@
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 
-type Line = { id: number; date: string; unit_amount: number; name: string; project_id: number; employee_id: number };
+type Line = { id: number; date: string; unit_amount: number; name: string; project_id: number; task_id?: number; employee_id: number };
 type Domain = (string | [string, string, unknown])[];
 export type MockLeave = {
   id: number; employee_id: number; holiday_status_id: number; request_date_from: string; request_date_to: string; state: string; name?: string;
@@ -13,7 +13,9 @@ export function mockOdoo(login: { database: string; login: string; apiKey: strin
   const odoo = {
     url: "",
     accounts: [] as { id: number; code: string }[],
-    projects: [] as { id: number; account_id: number }[],
+    projects: [] as { id: number; account_id: number; name?: string }[],
+    tasks: [] as { id: number; project_id: number; name: string }[],
+    sales: [] as { id: number; order_id: number; order_partner_id: number; project_id: number; task_id: number; state: string }[],
     employees: [] as { id: number; work_email: string; active?: boolean }[],
     lines: new Map<number, Line>(),
     externalIds: new Map<number, string>(),
@@ -49,7 +51,7 @@ export function mockOdoo(login: { database: string; login: string; apiKey: strin
     while (rest.length) all = term() && all;
     return all;
   };
-  const LINKS = ["account_id", "employee_id", "holiday_status_id"];
+  const LINKS = ["project_id", "order_id", "order_partner_id", "task_id", "account_id", "employee_id", "holiday_status_id"];
   const pick = (row: Record<string, unknown>, fields: string[]) => Object.fromEntries(["id", ...fields].map((f) => [f, LINKS.includes(f) ? [row[f], "Linked"] : row[f] ?? false]));
 
   function execute(model: string, method: string, args: unknown[], kwargs: Record<string, unknown>): unknown {
@@ -68,7 +70,7 @@ export function mockOdoo(login: { database: string; login: string; apiKey: strin
       return odoo.leave.filter((row) => odoo.officer && matches(row, args[0] as Domain)).map((row) => pick(row, fields));
     }
     if (method === "search_read") {
-      const table = { "account.analytic.account": odoo.accounts, "project.project": odoo.projects, "hr.employee": odoo.employees, "hr.leave.type": odoo.leaveTypes }[model];
+      const table = { "sale.order.line": odoo.sales, "project.task": odoo.tasks, "account.analytic.account": odoo.accounts, "project.project": odoo.projects, "hr.employee": odoo.employees, "hr.leave.type": odoo.leaveTypes }[model];
       if (!table) throw new Error("unknown model " + model);
       // Odoo leaves archived records out of a search unless the context asks for them.
       const archivedToo = (kwargs.context as { active_test?: boolean } | undefined)?.active_test === false;
@@ -89,7 +91,7 @@ export function mockOdoo(login: { database: string; login: string; apiKey: strin
         }
         const id = [...odoo.lines.keys()].find((id) => odoo.externalIds.get(id) === external) ?? odoo.next++;
         odoo.externalIds.set(id, external);
-        odoo.lines.set(id, { id, date: val.date!, unit_amount: Number(val.unit_amount), name: val.name!, project_id, employee_id });
+        odoo.lines.set(id, { id, date: val.date!, unit_amount: Number(val.unit_amount), name: val.name!, project_id, employee_id, ...(val["task_id/.id"] ? { task_id: Number(val["task_id/.id"]) } : {}) });
         return id;
       });
       return { ids, messages: [] };

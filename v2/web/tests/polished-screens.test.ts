@@ -169,7 +169,11 @@ it("groups the policy and saves it with one word", () => {
 
 it("leads Odoo with one line on what it does and lists members with a status dot", () => {
   const odoo = render(OdooTab, { odoo: null, canEdit: true });
-  expect(odoo).toContain("Approved weeks go to Odoo as timesheet lines");
+  expect(odoo).toContain("Approved weeks go to the matching project and task in Odoo");
+  expect(odoo).not.toContain("Import orders");
+  const connected = { url: "https://orders.example", database: "orders", login: "owner@orders.example" };
+  expect(render(OdooTab, { odoo: connected, canEdit: false })).not.toContain("Import orders");
+  expect(render(OdooTab, { odoo: connected, canEdit: true })).toContain("Import orders");
   expect(odoo).toContain("The Odoo user Daylens writes as.<");
   const html = render(MembersTab, {
     data: {

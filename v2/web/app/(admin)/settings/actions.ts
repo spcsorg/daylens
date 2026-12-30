@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { saveOdoo, setAccess, setFirmAi, setLeaveSync, syncLeaveNow, setMemberActive, updateMember, updatePolicy, ValidationError } from "@/lib/data";
 import { AccessError, type Session } from "@/lib/data/access";
+import { importSales } from "@/lib/data/odoo-sales";
 import { setAppExclusion } from "@/lib/data/settings";
 import type { Fields } from "@/lib/data/catalog";
 import { disconnectClaude } from "@/lib/data/claude";
@@ -85,6 +86,18 @@ export async function switchLeaveSync(on: boolean) {
 
 export async function bringInLeave() {
   return run("bring in leave from Odoo", (s) => syncLeaveNow(s));
+}
+
+export async function bringInSales() {
+  let message = "";
+  const result = await run("bring in sales orders", async (session) => {
+    const { projects, tasks, skipped } = await importSales(session);
+    message = projects || tasks
+      ? `Added ${projects} ${projects === 1 ? "project" : "projects"} and ${tasks} ${tasks === 1 ? "task" : "tasks"}.`
+      : "No new projects or tasks.";
+    if (skipped) message += ` ${skipped} ${skipped === 1 ? "order has" : "orders have"} no active project. Check the service on the order in Odoo.`;
+  });
+  return result.ok ? { ok: true as const, message } : result;
 }
 
 export async function saveOdooConnection(input: { url?: unknown; database?: unknown; login?: unknown; apiKey?: unknown }) {

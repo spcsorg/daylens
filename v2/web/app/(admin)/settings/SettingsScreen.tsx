@@ -7,7 +7,7 @@ import { Avatar } from "../../ui/Avatar";
 import { Dialog, Field, ToastView, useToast, type Toast } from "../../ui/controls";
 import { Icon } from "../../ui/Icon";
 import { accessLine } from "./AccessTab";
-import { changeAppExclusion, saveMember, saveOdooConnection, savePolicy, setActive, type Result } from "./actions";
+import { bringInSales, changeAppExclusion, saveMember, saveOdooConnection, savePolicy, setActive, type Result } from "./actions";
 
 type Notify = (t: Toast) => void;
 
@@ -212,6 +212,8 @@ export function PolicyTab({ data }: { data: Settings }) {
 type Odoo = { url: string; database: string; login: string } | null;
 
 export function OdooTab({ odoo, canEdit }: { odoo: Odoo; canEdit: boolean }) {
+  const [sync, setSync] = useState<{ ok: boolean; message: string } | null>(null);
+  const [syncing, startSync] = useTransition();
   const [url, setUrl] = useState(odoo?.url ?? "");
   const [database, setDatabase] = useState(odoo?.database ?? "");
   const [login, setLogin] = useState(odoo?.login ?? "");
@@ -221,7 +223,7 @@ export function OdooTab({ odoo, canEdit }: { odoo: Odoo; canEdit: boolean }) {
   const [toast, notify] = useToast();
   const [pulse, pulsed, settled] = usePulse();
   const fields = result && !result.ok ? (result.fields ?? {}) : {};
-  const off = !canEdit || busy;
+  const off = !canEdit || busy || syncing;
   const dirty = url !== (odoo?.url ?? "") || database !== (odoo?.database ?? "") || login !== (odoo?.login ?? "") || !!apiKey;
 
   const save = () =>
@@ -232,6 +234,7 @@ export function OdooTab({ odoo, canEdit }: { odoo: Odoo; canEdit: boolean }) {
         if (!r.fields) notify({ text: r.message, error: true });
         return;
       }
+      setSync(null);
       setApiKey("");
       pulsed();
       notify({ text: odoo ? "Saved. Odoo accepted the connection" : "Connected. Admins can send approved weeks from Approvals" });
@@ -248,14 +251,14 @@ export function OdooTab({ odoo, canEdit }: { odoo: Odoo; canEdit: boolean }) {
       <div>
         <h2 className="settings-heading">{odoo ? "Odoo" : "Connect Odoo"}</h2>
         <p className="settings-lead">
-          Approved weeks go to Odoo as timesheet lines, matched by project code and work email.
+          Approved weeks go to the matching project and task in Odoo. Daylens finds people by work email.
           {!canEdit && (odoo ? " Only the firm’s owner can change this." : " The firm’s owner can connect it.")}
         </p>
         <div className="settings-card">
           <Row label="Address" detail="Your Odoo site." error={fields.url}>
             <input className="field small" style={{ width: 320 }} type="url" placeholder="https://yourfirm.odoo.com" value={url} disabled={off} aria-label="Odoo address" onChange={(e) => setUrl(e.target.value)} />
           </Row>
-          <Row label="Database" detail="Only if your site has more than one." error={fields.database}>
+          <Row label="Database" detail="The name of your Odoo database." error={fields.database}>
             <input className="field small" style={{ width: 320 }} value={database} disabled={off} aria-label="Odoo database" onChange={(e) => setDatabase(e.target.value)} />
           </Row>
           <Row label="Login" detail="The Odoo user Daylens writes as." error={fields.login}>
@@ -270,9 +273,25 @@ export function OdooTab({ odoo, canEdit }: { odoo: Odoo; canEdit: boolean }) {
       {canEdit && (
         <div className="toolbar">
           <span className="grow" />
-          <button type="submit" className={`btn primary small${pulse ? " pulse" : ""}`} disabled={!dirty || busy} aria-busy={busy} onAnimationEnd={settled}>
+          <button type="submit" className={`btn primary small${pulse ? " pulse" : ""}`} disabled={!dirty || busy || syncing} aria-busy={busy} onAnimationEnd={settled}>
             {odoo ? "Save" : "Connect"}
           </button>
+        </div>
+      )}
+      {canEdit && odoo && (
+        <div>
+          <h2 className="settings-heading">Sales orders</h2>
+          <p className="settings-lead">Bring in projects and tasks from confirmed orders. New clients stay private until you assign them in Clients.</p>
+          <div className="settings-card">
+            <Row label="Projects and tasks" detail={dirty ? "Save your connection changes first." : "Existing work and assignments stay in place."}>
+              <button type="button" className="btn secondary small" disabled={dirty || off} aria-busy={syncing}
+                onClick={() => startSync(async () => {
+                  setSync(null);
+                  setSync(await bringInSales().catch(() => ({ ok: false, message: "Daylens didn’t answer. Check your connection and try again." })));
+                })}>{syncing ? "Checking orders…" : "Import orders"}</button>
+            </Row>
+          </div>
+          {sync && <p className={sync.ok ? "settings-lead" : "form-error"} role={sync.ok ? "status" : "alert"}>{sync.message}</p>}
         </div>
       )}
       <ToastView toast={toast} />
