@@ -2,12 +2,12 @@
 import { useState } from 'react'
 import type { QueueRow, Review } from '../../../../shared/firm.ts'
 import { change, prepare, useFirm } from '../../lib/firm.ts'
-import { addDays, dayMonth, rangeTitle, shortDay } from '../../lib/format.ts'
+import { addDays, firmWeek, dayMonth, rangeTitle, shortDay } from '../../lib/format.ts'
 import { Button } from '../../ui/controls.tsx'
 import { Dialog, useToast } from '../../ui/overlays.tsx'
 import { SlidingList } from '../../ui/records.tsx'
 import { EmptyState } from '../../ui/status.tsx'
-import { firmTime, FirmRow, NotYet, STATUS, thisWeek, time, WeekControls, weekQuery, type FirmNav } from './parts.tsx'
+import { firmTime, FirmRow, NotYet, STATUS, time, WeekControls, weekQuery, type FirmNav } from './parts.tsx'
 import './firm.css'
 
 const ORDER = ['submitted', 'rejected', 'draft', 'missing', 'approved'] as const
@@ -15,14 +15,15 @@ const ORDER = ['submitted', 'rejected', 'draft', 'missing', 'approved'] as const
 /** `admin`: an owner or admin, who can also reopen an approved week. */
 export function Approvals({ nav, setNav, admin, timeZone }: { nav: FirmNav; setNav: (n: FirmNav) => void; admin: boolean; timeZone: string }) {
   const { data, error, refetch } = useFirm('approvals', weekQuery(nav.week))
-  const monday = nav.week ?? thisWeek()
+  const current = firmWeek(timeZone)
+  const monday = nav.week ?? current
   const rows = data ? ORDER.flatMap((s) => data.people.filter((p) => p.status === s)) : []
   const selected = rows.find((r) => r.memberId === nav.open) ?? rows[0]
   const waiting = rows.filter((r) => r.status === 'submitted').length
   const elsewhere = data?.waitingElsewhere[0]
   return (
     <>
-      <WeekControls read="approvals" week={nav.week} onWeek={(week) => setNav({ ...nav, week })} />
+      <WeekControls current={current} read="approvals" week={nav.week} onWeek={(week) => setNav({ ...nav, week })} />
       <div className="header">
         <h1 className="title grow">{rangeTitle(monday, addDays(monday, 6))}</h1>
         {data && <p className="apps-total">{waiting ? `${waiting} to review` : 'Nothing to review'}</p>}
@@ -123,7 +124,9 @@ function Sheet({ row, admin, timeZone }: { row: QueueRow; admin: boolean; timeZo
 }
 
 function Hours({ review }: { review: Review }) {
-  const cell = (hours: number) => (hours ? time(hours * 3600) : '')
+  const recorded = (seconds: number) => (seconds ? time(seconds) : '')
+  const cell = (hours: number) => recorded(hours * 3600)
+  const tracked = review.trackedSeconds ?? review.tracked.map((h) => Math.round(h * 3_600_000) / 1000)
   const sum = (xs: number[]) => xs.reduce((a, x) => a + x, 0)
   return (
     <table className="firm-table">
@@ -160,10 +163,10 @@ function Hours({ review }: { review: Review }) {
         </tr>
         <tr className="firm-recorded">
           <th scope="row">Recorded</th>
-          {review.tracked.map((h, i) => (
-            <td key={i}>{cell(h)}</td>
+          {tracked.map((seconds, i) => (
+            <td key={i}>{recorded(seconds)}</td>
           ))}
-          <td>{cell(sum(review.tracked))}</td>
+          <td>{recorded(sum(tracked))}</td>
         </tr>
       </tfoot>
     </table>

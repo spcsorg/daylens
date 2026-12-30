@@ -53,14 +53,15 @@ async function read(tx: Tx, weekStart?: string): Promise<MyWeek> {
     if (week.id) continue;
 
     // Round once per day, then award remaining quarters to the largest remainders.
-    const assigned = day.seconds - day.unassignedSeconds;
-    const unit = Math.max(900, assigned / 96);
-    let remaining = Math.min(96, Math.round(assigned / 900));
+    const assigned = day.projects.reduce((ms, p) => ms + Math.round(p.seconds * 1000), 0);
+    const unit = Math.max(900_000, assigned / 96);
+    let remaining = Math.min(96, Math.round(assigned / 900_000));
     const shares = rows.flatMap(({ projectId, description, seconds }) => {
       if (!projectId) return [];
-      const quarters = Math.floor(seconds / unit);
+      const ms = Math.round(seconds * 1000);
+      const quarters = Math.floor(ms / unit);
       remaining -= quarters;
-      return [{ projectId, description, quarters, remainder: seconds - quarters * unit }];
+      return [{ projectId, description, quarters, remainder: ms - quarters * unit }];
     });
     shares.sort((a, b) => b.remainder - a.remainder || a.projectId.localeCompare(b.projectId));
     for (const share of shares) {

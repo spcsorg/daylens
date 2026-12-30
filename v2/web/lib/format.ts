@@ -4,7 +4,7 @@ import { localDate } from "./domain/time";
  * The one way leadership screens and exports write time: decimal hours with two places, as Harvest and Toggl report it
  * ("12.93 h"). Two places keep a quarter hour exact, so a screen, an export and a timesheet entry agree.
  */
-export const roundHours = (seconds: number) => Math.round(seconds / 36) / 100;
+export const roundHours = (seconds: number) => Math.round(Math.round(seconds * 1000) / 36_000) / 100;
 
 export const hoursText = (seconds: number) => roundHours(seconds).toLocaleString("en-GB", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 

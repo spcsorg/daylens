@@ -156,10 +156,13 @@ it("rounds assigned time once per day and breaks equal remainders by project ID"
       values ($1,$2,$3,$4,$6,0,0,0), ($1,$2,$3,$5,$6,0,0,0), ($1,$2,$3,null,600,0,0,0)`,
     [project().orgId, me.memberId, date, ids[0], ids[1], minutes * 60]);
   }
+  await env.pool.query(`insert into daily_rollups (org_id, member_id, date, project_id, seconds, billable_seconds, core_seconds, idle_seconds)
+    values ($1,$2,'2031-03-12',$3,450,0,0,0), ($1,$2,'2031-03-12',null,100.002,0,0,0)`, [project().orgId, me.memberId, ids[0]]);
   const draft = await getMyWeek(me, weekStart, env.db);
   expect(draft.lines).toMatchObject([
     { projectId: ids[0], date: "2031-03-10", hours: 0.25 },
     { projectId: ids[0], date: "2031-03-11", hours: 0.25 },
+    { projectId: ids[0], date: "2031-03-12", hours: 0.25 },
   ]);
   expect(draft.tracked.slice(0, 2).map((d) => d.unassignedSeconds)).toEqual([600, 600]);
 });

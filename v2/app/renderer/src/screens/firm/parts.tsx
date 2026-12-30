@@ -2,7 +2,7 @@
 import { useEffect, type ReactNode } from 'react'
 import type { FirmRead, SheetStatus } from '../../../../shared/firm.ts'
 import { prepare } from '../../lib/firm.ts'
-import { addDays, dateKey, duration, weekStart } from '../../lib/format.ts'
+import { addDays, duration } from '../../lib/format.ts'
 import { TopbarControls } from '../../shell/Topbar.tsx'
 import { Button, IconButton } from '../../ui/controls.tsx'
 import { EmptyState } from '../../ui/status.tsx'
@@ -14,15 +14,13 @@ export interface FirmNav {
   open: string | null
 }
 
-export const thisWeek = () => weekStart(dateKey(new Date()))
 export const weekQuery = (week: string | null): Record<string, string> => (week ? { date: week } : {})
 export const time = (seconds: number) => duration(seconds * 1000)
 
 export const STATUS: Record<SheetStatus | 'missing', string> = { draft: 'Not sent', submitted: 'To review', approved: 'Approved', rejected: 'Sent back', missing: 'Not started' }
 
 /** Steps a week at a time from the title bar, never past this one. The week before is asked for ahead of the click. */
-export function WeekControls({ read, week, onWeek }: { read: FirmRead; week: string | null; onWeek: (week: string | null) => void }) {
-  const current = thisWeek()
+export function WeekControls({ read, current, week, onWeek }: { read: FirmRead; current: string; week: string | null; onWeek: (week: string | null) => void }) {
   const shown = week ?? current
   const to = (monday: string) => onWeek(monday >= current ? null : monday)
   const ready = () => prepare(read, { date: addDays(shown, -7) })
@@ -90,5 +88,3 @@ export function firmTime(ms: number, timeZone: string, withDate = false): string
   const at = new Intl.DateTimeFormat('en-US', { timeZone, hour: 'numeric', minute: '2-digit' }).format(ms).replace(':00', '')
   return `${part(withDate ? { weekday: 'long', day: 'numeric', month: 'long' } : { weekday: 'long' })}, ${at}`
 }
-
-export const firmDay = (ms: number, timeZone: string) => new Intl.DateTimeFormat('en-CA', { timeZone }).format(ms)

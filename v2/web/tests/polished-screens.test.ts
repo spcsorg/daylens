@@ -20,13 +20,13 @@ const week = { from: "2026-12-21", to: "2026-12-27", label: "21–27 December" }
 it("titles the timesheet queue Approvals and labels the grid by client and project, ending on what Daylens recorded", () => {
   const person = {
     memberId: "m1", name: "Alice Uwase", teams: ["Accounting"], sheet: { id: "t1", version: 1, submittedAt: null }, status: "submitted",
-    late: false, hours: 2, billableHours: 2, trackedSeconds: 7200, unattributedSeconds: 0,
+    late: false, hours: 2, billableHours: 2, trackedSeconds: 3654, unattributedSeconds: 0,
   };
   const review = {
     id: "t1", version: 1, status: "submitted", weekStart: "2026-12-21", member: { id: "m1", name: "Alice Uwase", teams: ["Accounting"] },
     submittedAt: null, approved: null, note: null, lastReview: null, days: ["2026-12-21"],
     rows: [{ projectId: "p1", project: { name: "Year-end audit", clientName: "Fern Books", clientId: "c1" }, hours: [2], descriptions: [], total: 2 }],
-    claimed: [2], tracked: [2],
+    claimed: [2], tracked: [1.015], trackedSeconds: [3654],
   };
   const html = render(TimesheetsScreen, {
     queue: { people: [person], waitingElsewhere: [], due: Date.parse("2026-12-25T16:00:00Z") },
@@ -37,6 +37,8 @@ it("titles the timesheet queue Approvals and labels the grid by client and proje
   expect(html).toContain("Client and project");
   expect(html).toContain("Recorded by Daylens");
   expect(html).toContain("2.00 h billable on the timesheet");
+  expect(html).toContain("1.02 h recorded");
+  expect(html).toContain("<td>1.02 h</td><td>1.02 h</td>");
   expect(html).toContain("Approve week");
   expect(html).toContain("Week of 21 December<");
   expect(html).not.toMatch(/\b(due|late)\b/i);

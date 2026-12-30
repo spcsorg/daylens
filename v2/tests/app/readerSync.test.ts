@@ -235,11 +235,10 @@ test('only time matched to a client leaves, web work waits a day, and a private 
 const PINE: SyncConfig = { clients: [{ id: 'pine', name: 'Pine Works', code: 'PW', aliases: [], domains: [], emailDomains: [] }], projects: [], timeZone: 'Etc/GMT+5' }
 
 /** A day from nine, its minutes filled as a test goes, and what each sync hands over. */
-function workday(t: TestContext) {
+function workday(t: TestContext, config = PINE, nine = T0 + 9 * HOUR) {
   const r = rig()
   const queue = new SyncQueue(':memory:')
   t.after(() => { queue.close(); r.close() })
-  const nine = T0 + 9 * HOUR
   let n = 0
   const add = (from: number, to: number, app: string, title: string, site: string | null) => {
     r.storage.db.prepare("INSERT INTO intervals (obs_id,start_wall_ms,end_wall_ms,tz_offset_min,app_id,app_name,title,title_state,site) VALUES (?,?,?,-300,?,?,?,'ok',?)").run(++n, nine + from * MIN, nine + to * MIN, 'app.' + app.toLowerCase(), app, title, site)
@@ -254,12 +253,41 @@ function workday(t: TestContext) {
     keep: (from: number, to: number, on = true) => sync.keep(nine + from * MIN, nine + to * MIN, on),
     offline: () => sync.batch({ type: 'sync', config: null }, () => {}),
     async send() {
-      const { blocks } = await sync.batch({ type: 'sync', config: PINE }, () => {})
+      const { blocks } = await sync.batch({ type: 'sync', config }, () => {})
       queue.ack(blocks)
       return blocks.map(b => [(b.startMs - nine) / MIN, (b.endMs - nine) / MIN, b.deleted])
     },
   }
 }
+
+test('unsent time follows firm midnight and Send now only releases the selected firm day', async t => {
+  const nine = Date.parse('2027-01-03T09:00:00-05:00')
+  const { sync, chrome, notes, send } = workday(t, { ...PINE, timeZone: 'Africa/Kigali' }, nine)
+  // Kigali reaches Monday at 5 PM on this computer.
+  notes(440, 460)
+  chrome(460, 500)
+  notes(500, 530)
+  assert.deepEqual(await send(), [])
+  const sunday = { date: '2027-01-03', here_ms: 20 * MIN, waits_ms: 20 * MIN }
+  assert.deepEqual(sync.days('2026-12-28')!.at(-1), sunday)
+  assert.deepEqual(sync.days('2027-01-04'), [{ date: '2027-01-04', here_ms: 30 * MIN, waits_ms: 20 * MIN }])
+  sync.release('2027-01-04')
+  assert.deepEqual(await send(), [[480, 500, false]])
+  assert.deepEqual(sync.days('2026-12-28')!.at(-1), sunday)
+  assert.equal(sync.days('2027-01-04')![0]!.waits_ms, 0)
+})
+
+test('a firm day behind the computer includes both local dates without releasing later work', async t => {
+  const nine = Date.parse('2027-01-03T09:00:00-05:00')
+  const { sync, notes, chrome, send } = workday(t, { ...PINE, timeZone: 'America/Los_Angeles' }, nine)
+  notes(880, 920)
+  chrome(1060, 1100)
+  assert.deepEqual(await send(), [])
+  assert.deepEqual(sync.days('2026-12-28')!.at(-1), { date: '2027-01-03', here_ms: 40 * MIN, waits_ms: 20 * MIN })
+  sync.release('2027-01-03')
+  assert.deepEqual(await send(), [[1060, 1080, false]])
+  assert.equal(sync.days('2027-01-04')![0]!.waits_ms, 20 * MIN)
+})
 
 test('a session kept private while it is going on stays private as it grows, and the next one goes', async t => {
   const { nine, sync, excel, keep, send } = workday(t)
@@ -395,4 +423,55 @@ test('time an earlier version sent that never matched a client isn’t said to b
   await sync.batch({ type: 'sync-ack', blocks }, () => {})
   assert.equal(sync.share(nine, nine + 20 * MIN)!.state, 'here')
   assert.equal(sync.days(day)![0]!.here_ms, 20 * MIN)
+})
+
+test('firm midnight splits a single stretch between Sunday and the new year', async t => {
+  const midnight = Date.parse('2034-12-31T18:15:00Z')
+  const { sync, notes, chrome, send } = workday(t, { ...PINE, timeZone: 'Asia/Kathmandu' }, midnight)
+  notes(-30, -10)
+  chrome(-10, 20)
+  notes(20, 35)
+  assert.deepEqual(await send(), [])
+  const sunday = sync.days('2034-12-25')!
+  assert.equal(sunday.length, 7)
+  assert.deepEqual(sunday.at(-1), { date: '2034-12-31', here_ms: 20 * MIN, waits_ms: 10 * MIN })
+  assert.deepEqual(sync.days('2035-01-01'), [{ date: '2035-01-01', here_ms: 15 * MIN, waits_ms: 20 * MIN }])
+})
+
+test('Send now releases only the selected firm day while both days are still on the laptop', async t => {
+  const midnight = Date.parse('2034-12-31T18:15:00Z')
+  const { sync, chrome, send } = workday(t, { ...PINE, timeZone: 'Asia/Kathmandu' }, midnight)
+  chrome(-10, 20)
+  assert.deepEqual(await send(), [])
+  sync.release('2035-01-01')
+  assert.deepEqual(await send(), [[0, 20, false]])
+  chrome(20, 25)
+  assert.equal(sync.days('2034-12-25')!.at(-1)!.waits_ms, 10 * MIN)
+  assert.equal(sync.days('2035-01-01')![0]!.waits_ms, 5 * MIN)
+  assert.equal(sync.share(midnight - 10 * MIN, midnight)!.waits, true)
+  assert.equal(sync.share(midnight, midnight + 20 * MIN)!.waits, false)
+})
+
+test('one firm day includes both sides of laptop midnight and stops at the firm’s today', async t => {
+  const midnight = Date.parse('2035-01-01T05:00:00Z')
+  const { sync, notes, chrome, send } = workday(t, { ...PINE, timeZone: 'America/Los_Angeles' }, midnight)
+  notes(-15, 15)
+  chrome(15, 35)
+  assert.deepEqual(await send(), [])
+  assert.deepEqual(sync.days('2034-12-25')!.at(-1), { date: '2034-12-31', here_ms: 30 * MIN, waits_ms: 20 * MIN })
+  assert.deepEqual(sync.days('2035-01-01'), [])
+  sync.release('2034-12-31')
+  assert.deepEqual(await send(), [[15, 35, false]])
+})
+
+test('web work still waits when the firm clock jumps from 23:59 to 01:00', async t => {
+  const jump = Date.parse('2034-09-03T04:00:00Z')
+  const { sync, chrome, send } = workday(t, { ...PINE, timeZone: 'America/Santiago' }, jump)
+  chrome(-20, -5)
+  assert.deepEqual(await send(), [])
+  chrome(-5, 10)
+  assert.deepEqual(sync.days('2034-08-28')!.slice(-2), [
+    { date: '2034-09-02', here_ms: 0, waits_ms: 20 * MIN },
+    { date: '2034-09-03', here_ms: 0, waits_ms: 10 * MIN },
+  ])
 })

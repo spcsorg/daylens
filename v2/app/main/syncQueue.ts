@@ -13,7 +13,7 @@ type Identity = Pick<DayBlock, 'id' | 'startMs' | 'endMs' | 'kind' | 'clientId' 
 export type DayNow = { here: readonly Interval[]; hushed: readonly Interval[] }
 
 /** The spans outside the stretches the person kept private. */
-export function publicSpans<T extends { s: number; e: number }>(spans: readonly T[], kept: readonly Kept[]): T[] {
+export function publicSpans<T extends { s: number; e: number }>(spans: readonly T[], kept: readonly Pick<Kept, 'startMs' | 'until'>[]): T[] {
   let left = [...spans]
   for (const { startMs, until } of kept)
     left = left.flatMap((x) => (x.e <= startMs || x.s >= until ? [x] : [{ ...x, e: startMs }, { ...x, s: until }].filter((p) => p.e > p.s)))

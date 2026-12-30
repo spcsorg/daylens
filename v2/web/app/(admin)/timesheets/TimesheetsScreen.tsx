@@ -199,7 +199,7 @@ function Review({ review, row, admin, timeZone, onClose, notify }: {
   const name = review.member.name.split(" ")[0];
   const seen = { id: review.id, version: review.version };
   const total = review.claimed.reduce((a, x) => a + x, 0);
-  const tracked = review.tracked.reduce((a, x) => a + x, 0);
+  const tracked = review.trackedSeconds.reduce((a, x) => a + x, 0);
   const clients = new Set(review.rows.map((r) => r.project.clientId)).size;
   const flags = timesheetFlags(row);
   const day = (ms: number) => weekdayName(localDate(ms, timeZone));
@@ -219,7 +219,7 @@ function Review({ review, row, admin, timeZone, onClose, notify }: {
       <div className="approval-head">
         <div className="grow">
           <h2>{review.member.name}</h2>
-          <p>{duration(tracked)} recorded · {row.billableHours ? `${duration(row.billableHours)} billable` : "none billable"} on the timesheet · {clients} {clients === 1 ? "client" : "clients"}</p>
+          <p>{hrs(tracked)} recorded · {row.billableHours ? `${duration(row.billableHours)} billable` : "none billable"} on the timesheet · {clients} {clients === 1 ? "client" : "clients"}</p>
         </div>
         <div className="approval-actions">
           {review.status === "submitted" && <>
@@ -263,8 +263,8 @@ function Review({ review, row, admin, timeZone, onClose, notify }: {
               </tr>
               <tr>
                 <th scope="row">Recorded by Daylens</th>
-                {review.tracked.map((h, i) => <td key={i}>{h ? duration(h) : "–"}</td>)}
-                <td>{duration(tracked)}</td>
+                {review.trackedSeconds.map((s, i) => <td key={i}>{s ? hrs(s) : "–"}</td>)}
+                <td>{hrs(tracked)}</td>
               </tr>
             </tfoot>
           </table>

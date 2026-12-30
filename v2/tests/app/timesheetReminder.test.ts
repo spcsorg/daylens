@@ -1,8 +1,16 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { daysOf, timesheetReminder } from '../../app/main/timesheetReminder.ts'
+import { addDays, firmWeek } from '../../app/renderer/src/lib/format.ts'
 
 const week = { weekStart: '2031-03-17' }
+
+test('Previous week follows the firm when only one clock has reached Monday', () => {
+  const now = Date.parse('2027-01-03T22:30:00Z')
+  assert.equal(firmWeek('America/New_York', now), '2026-12-28')
+  assert.equal(firmWeek('Africa/Kigali', now), '2027-01-04')
+  assert.equal(addDays(firmWeek('Africa/Kigali', now), -7), '2026-12-28')
+})
 
 test('reminds once of a week that isn’t sent, from the Monday after it', () => {
   assert.equal(timesheetReminder(week, '2031-03-21', []), null)
