@@ -26,7 +26,7 @@ export const FIRM_NEVER_SEES = [
   ['globe', 'Websites you visit'],
   ['mic', 'Screenshots, sound, or what you type in other apps'],
 ] as const
-export const FIRM_WHO = 'Your firm’s owner, admins and anyone they give access see this as you work. Whoever approves your week sees it once you send it.'
+export const FIRM_WHO = 'The owner and managers with access to your team see your work as you go. Your approver sees your week once you send it. HR can see your name, work email, whether you’ve joined and sent your week, and the total hours you sent.'
 export const FIRM_WEEK = 'Saving or sending a week shares its hours, tasks and notes with your firm. Your reviewers see why you ask for a change, including requests you authorize in Claude.'
 export const FIRM_FOLDERS = 'Your firm’s server saves your department and client choices to put your usual work first. They don’t change your assignments.'
 export const FIRM_CHAT = 'When you ask in firm-hosted Chat, your firm’s server passes the conversation and relevant activity to Anthropic. This can include titles, file names and web addresses. They stay out of the dashboard.'

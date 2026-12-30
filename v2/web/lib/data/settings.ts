@@ -150,7 +150,7 @@ export function updateMember(session: Session, id: string, input: MemberInput, d
   }, { memberId: id });
 }
 
-const NO_POWERS = { canLeave: false, canApprove: false, canExport: false, canAdd: false };
+const NO_POWERS = { hr: false, canLeave: false, canApprove: false, canExport: false, canAdd: false };
 
 async function changeMember(tx: Tx, access: Access, id: string, set: { role: Role } & typeof NO_POWERS) {
   const changed = await tx.update(s.members).set(set).where(and(eq(s.members.id, id), eq(s.members.orgId, access.org.id))).returning({ id: s.members.id });
@@ -158,7 +158,7 @@ async function changeMember(tx: Tx, access: Access, id: string, set: { role: Rol
 }
 
 /** A level for the whole firm and for each team by id, and what they may do there. Nothing chosen takes their access away. */
-export type AccessInput = { firm: AccessLevel | null; teams: Record<string, AccessLevel> } & Record<Power, boolean>;
+export type AccessInput = { hr?: boolean; firm: AccessLevel | null; teams: Record<string, AccessLevel> } & Record<Power, boolean>;
 
 /** Sets what someone sees and may do (FR-8). Having any of it makes them an admin; losing it all makes them an employee again. */
 export function setAccess(session: Session, id: string, input: AccessInput, db: Db = appDb()) {
@@ -167,6 +167,7 @@ export function setAccess(session: Session, id: string, input: AccessInput, db: 
     const member = findMember(t, access, id);
     if (member.role === "owner") throw new ValidationError({ form: "An owner already sees and does everything." });
     const orgId = access.org.id;
+    if (input.hr) input = { hr: true, firm: "statistics", teams: {}, leave: false, approve: false, export: false, add: false };
     const names = new Map(t.teams.filter((x) => x.orgId === orgId).map((x) => [x.id, x.name]));
     const level = (x: unknown) => x === "statistics" || x === "everything";
     if (Object.keys(input.teams).some((x) => !names.has(x))) throw new ValidationError({ form: "One of those teams no longer exists. Reload and try again." });
@@ -177,7 +178,7 @@ export function setAccess(session: Session, id: string, input: AccessInput, db: 
       ...Object.entries(input.teams).filter(([, x]) => input.firm !== "everything" && x !== input.firm).map(([teamId, x]) => ({ teamId, level: x })),
     ];
     const powers = grants.length
-      ? { canLeave: input.leave, canApprove: input.approve, canExport: input.export, canAdd: input.add }
+      ? { hr: !!input.hr, canLeave: input.leave, canApprove: input.approve, canExport: input.export, canAdd: input.add }
       : NO_POWERS;
     const role = grants.length ? "admin" as const : member.role === "admin" ? "employee" as const : member.role;
     const next = { ...t, accessGrants: grants.map((g) => ({ ...g, orgId, memberId: id })), members: t.members.map((m) => (m.id === id ? { ...m, ...powers, role, status: "active" as const } : m)) };
@@ -198,7 +199,7 @@ export function setAccess(session: Session, id: string, input: AccessInput, db: 
     const key = (x: Tables) => {
       const m = x.members.find((y) => y.id === id)!;
       const own = x.accessGrants.filter((g) => g.memberId === id).map((g) => `${g.teamId}:${g.level}`).sort();
-      return JSON.stringify([m.role, m.canLeave, m.canApprove, m.canExport, m.canAdd, own]);
+      return JSON.stringify([m.role, !!m.hr, m.canLeave, m.canApprove, m.canExport, m.canAdd, own]);
     };
     if (key(t) === key(next)) return;
     const before = describeAccess(t, orgId, member);
@@ -217,6 +218,7 @@ export function setAccess(session: Session, id: string, input: AccessInput, db: 
 /** "Everything for Audit; Statistics for the whole firm; leave, export", or "own time only". */
 export function describeAccess(t: Tables, orgId: string, m: Member) {
   if (m.role === "owner") return "everything";
+  if (m.hr) return "HR";
   const grants = m.role === "admin" ? t.accessGrants.filter((g) => g.memberId === m.id) : [];
   const names = new Map(t.teams.filter((x) => x.orgId === orgId).map((x) => [x.id, x.name]));
   const at = (level: AccessLevel, label: string) => {

@@ -44,6 +44,7 @@ export const members = pgTable(
     role: role().notNull(),
     /** Not read since access_grants. Kept so the dashboard before it still runs on this database. */
     adminScope: adminScope(),
+    hr: boolean().notNull().default(false),
     canLeave: boolean().notNull().default(false),
     canApprove: boolean().notNull().default(false),
     canExport: boolean().notNull().default(false),

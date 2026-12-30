@@ -42,6 +42,7 @@ export type Member = {
   title: string;
   role: Role;
   /** What an admin may do in the teams they see. Owners may do all of it. */
+  hr?: boolean;
   canLeave: boolean;
   canApprove: boolean;
   canExport: boolean;

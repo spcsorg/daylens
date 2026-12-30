@@ -59,9 +59,10 @@ export async function saveMember(id: string, input: { role?: unknown; teamIds?: 
   );
 }
 
-export async function saveAccess(id: string, input: { firm?: unknown; teams?: unknown; leave?: unknown; approve?: unknown; export?: unknown; add?: unknown }) {
+export async function saveAccess(id: string, input: { hr?: unknown; firm?: unknown; teams?: unknown; leave?: unknown; approve?: unknown; export?: unknown; add?: unknown }) {
   return run("save their access", (s) =>
     setAccess(s, str(id), {
+      hr: input.hr === true,
       firm: (input.firm ?? null) as AccessLevel | null,
       teams: (input.teams && typeof input.teams === "object" ? input.teams : {}) as Record<string, AccessLevel>,
       leave: input.leave === true, approve: input.approve === true, export: input.export === true, add: input.add === true,

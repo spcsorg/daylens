@@ -286,3 +286,7 @@ Recommended stack, consistent with current code:
 5. Odoo version and access at Andersen (Online or self-hosted, API user).
 6. Who staffs workstreams A, B, C, E, F and G?
 7. Timesheet granularity: hours rounded to 0.25 or exact minutes?
+
+### Staff and weeks
+
+The owner can choose HR in Settings → Access. This replaces dashboard grants and other powers. HR and owners can see names, work emails, whether a device has checked in, which weeks have been sent and total submitted or approved hours. The missing list compares current staff against the selected week, without inferring when they joined. No individual activity, clients, apps, notes or lines are included. HR can add staff without assigning access, deactivate them and restore them. Owners manage privileged accounts, assignments and roles.

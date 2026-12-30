@@ -226,7 +226,9 @@ export default function PrivacyPage() {
           <p>
             You can pause recording or keep a session private in Today. The next sync withdraws that session
             from the firm’s activity record. It doesn’t rewrite a timesheet you already sent. Who can see your
-            work depends on the access your firm gives each person. Settings › Account explains what your firm sees.
+            work depends on the access your firm gives each person. HR can manage staff accounts and see names, work
+            email addresses, whether someone has joined and sent their week, and the total hours they sent.
+            Settings › Account explains what your firm sees.
           </p>
 
           <h3>When you use firm-hosted Chat in Enterprise</h3>

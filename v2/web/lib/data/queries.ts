@@ -47,6 +47,7 @@ export function me(t: Tables, session: Session | null) {
   const teams = t.teams.filter((x) => x.orgId === org.id && (!teamIds || teamIds.includes(x.id)));
   return {
     support: !!member.support,
+    roster: member.hr || member.role === "owner",
     member: { name: member.name, title: member.title, role: member.role, scope: teamIds ? teams.map((x) => x.name) : null },
     can,
     /** An owner who hasn't opened setup yet goes there first. */
@@ -278,6 +279,7 @@ export function catalog(t: Tables, session: Session | null, range: Range, tasks:
   const byProject = Map.groupBy(tasks, (task) => task.projectId);
   checkRange(range);
   const access = dashboardAccess(t, session);
+  if (access.member.hr) throw new AccessError("HR can open the staff list and weekly totals.");
   const { org } = access;
   const people = membersInScope(t, access);
   const everyone = membersInScope(t, access, undefined, true);
@@ -578,6 +580,7 @@ export function settings(t: Tables, session: Session | null) {
           role: m.role,
           teamIds: links.map((r) => r.teamId),
           access: {
+            hr: !!m.hr,
             firm: grants.find((g) => !g.teamId)?.level ?? null,
             teams: Object.fromEntries(grants.flatMap((g) => (g.teamId ? [[g.teamId, g.level]] : []))) as Record<string, AccessLevel>,
             leave: m.canLeave,

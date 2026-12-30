@@ -40,8 +40,12 @@ export async function provision(email: string) {
 
 export function inviteMember(session: Session, input: InviteInput, db: Db = appDb()) {
   return asWriter(session, db, async (tx, t, access) => {
-    if (access.teamIds !== null) throw new AccessError("Only admins with access to the whole firm can add people.");
-    requirePower(access, "add");
+    if (access.member.hr) {
+      if (input.role !== "employee" || input.teamId !== null) throw new AccessError("HR can only add staff without assigning access.");
+    } else {
+      if (access.teamIds !== null) throw new AccessError("Only admins with access to the whole firm can add people.");
+      requirePower(access, "add");
+    }
     const { role, teamId } = input;
     const name = input.name.trim();
     const email = input.email.trim().toLowerCase();

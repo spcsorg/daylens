@@ -21,6 +21,7 @@ const failed = (): Result => ({ ok: false, message: "Couldn’t save: Daylens di
 export function accessLine(m: Pick<SettingsMember, "role" | "access">, teams: Settings["teams"]) {
   if (m.role === "owner") return "Whole firm and settings";
   if (m.role !== "admin") return null;
+  if (m.access.hr) return "HR · Staff, joining, leaving and weekly totals";
   const { firm, teams: levels } = m.access;
   const at = (level: AccessLevel) => [...(firm === level ? ["the whole firm"] : []), ...teams.filter((t) => levels[t.id] === level).map((t) => t.name)].join(", ");
   const powers = POWERS.filter(([key]) => m.access[key]).map(([, label], i) => (i ? label.toLowerCase() : label)).join(", ");
@@ -72,6 +73,7 @@ export function AccessTab({ data }: { data: Settings }) {
 }
 
 function AccessDialog({ member, teams, onClose, onSaved }: { member: SettingsMember; teams: Settings["teams"]; onClose: () => void; onSaved: () => void }) {
+  const [hr, setHr] = useState(member.access.hr);
   const [firm, setFirm] = useState<Level>(member.access.firm ?? "");
   const [levels, setLevels] = useState<Record<string, Level>>(member.access.teams);
   const [powers, setPowers] = useState(Object.fromEntries(POWERS.map(([key]) => [key, member.access[key]])) as Record<(typeof POWERS)[number][0], boolean>);
@@ -79,7 +81,7 @@ function AccessDialog({ member, teams, onClose, onSaved }: { member: SettingsMem
   const [busy, run] = useTransition();
   const save = () =>
     run(async () => {
-      const r = await saveAccess(member.id, { firm: firm || null, teams: Object.fromEntries(Object.entries(levels).filter(([, x]) => x)), ...powers }).catch(failed);
+      const r = await saveAccess(member.id, { hr, firm: firm || null, teams: Object.fromEntries(Object.entries(levels).filter(([, x]) => x)), ...powers }).catch(failed);
       if (r.ok) onSaved();
       else setError(r.message);
     });
@@ -98,6 +100,14 @@ function AccessDialog({ member, teams, onClose, onSaved }: { member: SettingsMem
   );
   return (
     <Dialog title={member.name} wide onClose={onClose} onSubmit={save}>
+      <div className="settings-row">
+        <div className="settings-row-text">
+          <span className="settings-row-label">Human resources</span>
+          <span className="settings-row-detail">Manage staff accounts, see who has joined and follow up on missing weeks. Replaces all other dashboard access.</span>
+        </div>
+        <Toggle checked={hr} label="Human resources" onChange={setHr} />
+      </div>
+      {!hr && <>
       <div>
         {row("firm", "Whole firm", null, firm, setFirm)}
         {teams.map((t) => row(t.id, t.name, t.lead && `${t.lead}’s team`, levels[t.id] ?? "", (x) => setLevels({ ...levels, [t.id]: x }), firm ? "Same as firm" : "Nothing"))}
@@ -117,6 +127,7 @@ function AccessDialog({ member, teams, onClose, onSaved }: { member: SettingsMem
           </div>
         ))}
       </div>
+      </>}
       {error && <p className="form-error" role="alert">{error}</p>}
       <div className="dialog-actions">
         <button type="button" className="btn quiet small" onClick={onClose}>Cancel</button>

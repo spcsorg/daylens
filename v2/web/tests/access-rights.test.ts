@@ -464,3 +464,33 @@ describe("team totals never come down to fewer than four people", () => {
     expect(billableLeftOut).toBeGreaterThan(100);
   });
 });
+
+describe("HR sees the roster and weekly totals only", () => {
+  const hr = "Esther Mutoni", staff = "Grace Mukamana";
+  it("keeps staff administration separate from work access and an ordinary statistics grant", async () => {
+    const { getRoster, setStaffActive } = await import("@/lib/data/roster");
+    await give(hr, { firm: "statistics" });
+    await expect(getRoster(as(hr), WEEK.from, env.db)).rejects.toThrow(AccessError);
+    await give(hr, { hr: true, firm: "everything", approve: true, add: true });
+    const me = await getMe(as(hr), env.db);
+    expect(pages(me)).toEqual(["/roster", "/my-week"]);
+    expect(me.clients).toEqual([]);
+    const list = await getRoster(as(hr), WEEK.from, env.db);
+    const person = list.people.find((p) => p.id === id(staff))!;
+    expect(Object.keys(person).sort()).toEqual(["active", "editable", "email", "hours", "id", "joined", "name", "sent"]);
+    expect(person.active).toBe(true);
+    await expect(getCatalog(as(hr), WEEK, env.db)).rejects.toThrow(AccessError);
+    await expect(getPeople(as(hr), WEEK, env.db)).rejects.toThrow(AccessError);
+    await expect(getTimesheets(as(hr), { weekStart: WEEK.from }, env.db)).rejects.toThrow(AccessError);
+    await expect(getTotals(as(hr), { date: WEEK.from }, NOW, env.db)).rejects.toThrow(AccessError);
+    await expect(setStaffActive(as(hr), id("Paul Mwangi"), false, env.db)).rejects.toThrow(AccessError);
+    await expect(setStaffActive(as(hr), id(hr), false, env.db)).rejects.toThrow(AccessError);
+    await expect(setStaffActive(as(staff), id(staff), false, env.db)).rejects.toThrow(AccessError);
+    expect((await raw(hr, sql`select * from blocks where member_id <> app_admin_id()`)).rowCount).toBe(0);
+    await setStaffActive(as(hr), id(staff), false, env.db);
+    expect((await getRoster(as(hr), WEEK.from, env.db)).people.find((p) => p.id === id(staff))!.active).toBe(false);
+    await setStaffActive(as(hr), id(staff), true, env.db);
+    await give(hr, {});
+    await expect(getRoster(as(hr), WEEK.from, env.db)).rejects.toThrow(AccessError);
+  });
+});

@@ -36,6 +36,7 @@ export function dashboardAccess(t: Tables, session: Session | null): Access {
   if (member.role === "owner") return { org, member, teamIds: null, totalTeamIds: null, can: { leave: true, approve: true, export: true, add: true } };
   const grants = t.accessGrants.filter((g) => g.memberId === member.id);
   if (!grants.length) throw new AccessError("You don’t have access to any teams yet");
+  if (member.hr) return { org, member, teamIds: [], totalTeamIds: [], can: { leave: false, approve: false, export: false, add: false } };
   return {
     org,
     member,

@@ -65,6 +65,7 @@ export function Sidebar({
   const top = admin.scope ? "Team" : "Firm";
   const all: (Item | null)[] = [
     { href: "/overview", label: top, icon: "grid" },
+    { href: "/roster", label: "Staff and weeks", icon: "people" },
     { href: "/totals", label: "Team totals", icon: "grid" },
     { href: "/my-week", label: "My week", icon: "columns" },
     { href: "/attendance", label: "Attendance and leave", icon: "clipboard" },
