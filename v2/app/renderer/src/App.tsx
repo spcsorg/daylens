@@ -182,6 +182,7 @@ function Shell() {
   )
 
   if (!shell || loading) return <div className="window" />
+  const review = shell.review_history && <ReviewHistory key="history" firm={work?.member?.orgName} needsAccess={shell.helper.accessibility === 'denied'} />
   if ((work && !work.member) || (!shell.onboarded && !shell.bench && !finished)) {
     const steps = <Onboarding shell={shell} onDone={() => setFinished(true)} />
     return (
@@ -190,6 +191,7 @@ function Shell() {
           {ENTERPRISE || work ? steps : <PersonalStart>{steps}</PersonalStart>}
         </main>
         {!work?.member && leave}
+        {review}
       </div>
     )
   }
@@ -254,7 +256,7 @@ function Shell() {
         choose(true)
       } }} />}
       {choosing && <SwitchEdition work={!!work} onClose={() => choose(false)} onSwitch={switchApp} />}
-      {shell.review_history && <ReviewHistory firm={work?.member?.orgName} />}
+      {review}
       {install && (installing || install.step) && (
         <InstallEnterprise install={install} onInstall={installEnterprise} onClose={() => (setInstalling(false), void act({ a: 'cancel_enterprise_install' }))} />
       )}

@@ -4,24 +4,27 @@ import XCTest
 
 final class AccessTests: XCTestCase {
   func testGuideFollowsTheSettingsSheetAndLeavesRoomForItsButtons() {
-    let screen = CGRect(x: 0, y: 0, width: 1400, height: 900)
+    let screen = CGRect(x: 0, y: 0, width: 1440, height: 900)
     let list = CGRect(x: 300, y: 200, width: 800, height: 640)
     let choice = CGRect(x: 400, y: 340, width: 600, height: 360)
     let review = CGRect(x: 400, y: 0, width: 600, height: 740)
     let add = GuidePlacement(target: list, screen: screen, sheet: false)
     XCTAssertEqual(add.step, .add)
-    XCTAssertEqual(add.frame.minX + 25, list.minX + 264)
+    XCTAssertGreaterThan(add.frame.minX, list.maxX)
     let picker = CGRect(x: 270, y: 240, width: 860, height: 510)
     XCTAssertEqual(GuidePlacement(target: picker, screen: screen, sheet: true).step, .file)
     let pick = GuidePlacement(target: choice, screen: screen, sheet: true)
     XCTAssertEqual(pick.step, .choose)
-    XCTAssertLessThan(pick.frame.maxY, choice.minY)
-    XCTAssertEqual(pick.frame.minX + 334, choice.maxX - 72)
+    XCTAssertGreaterThan(pick.frame.minX, choice.maxX)
     let warning = GuidePlacement(target: review, screen: screen, sheet: true)
     XCTAssertEqual(warning.step, .review)
-    XCTAssertGreaterThan(warning.frame.minY, review.maxY)
+    XCTAssertFalse(warning.frame.intersects(review))
     XCTAssertTrue(screen.contains(warning.frame))
-    XCTAssertTrue(GuidePlacement(target: screen, screen: screen, sheet: true).frame.isEmpty)
+    let compact = GuidePlacement(target: screen, screen: screen, sheet: false)
+    XCTAssertTrue(screen.contains(compact.frame))
+    XCTAssertLessThan(compact.frame.maxX, screen.midX)
+    let shifted = CGRect(x: 640, y: 100, width: 780, height: 700)
+    XCTAssertLessThan(GuidePlacement(target: shifted, screen: screen, sheet: false).frame.maxX, shifted.minX)
   }
 
   private let quick = Access.Timing(settle: 0.02, spacing: 0, answer: 5, retries: [0.02])

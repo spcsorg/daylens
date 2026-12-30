@@ -45,6 +45,7 @@ export function Onboarding({ shell, onDone }: { shell: ShellState | null; onDone
   const [step, setStep] = useState<'welcome' | 'waiting' | 'permission' | 'ai'>(started ? 'waiting' : ENTERPRISE ? 'welcome' : 'permission')
   const [folders, setFolders] = useState<{ ai?: FirmAi | null }>()
   const [visited, setVisited] = useState(false)
+  const [openingSettings, setOpeningSettings] = useState(false)
   // From the press itself, before the list has opened: the permission can arrive in between, and they go on with Continue.
   const opening = useRef(false)
   const [saving, setSaving] = useState(false)
@@ -117,13 +118,15 @@ export function Onboarding({ shell, onDone }: { shell: ShellState | null; onDone
   const openSettings = async () => {
     setStep('permission')
     opening.current = true
-    const r = (await share.keep()) && (await act({ a: 'open_settings_privacy' }))
+    setOpeningSettings(true)
+    const r = (await share.keep()) && (await act({ a: 'open_settings_privacy' }).catch(() => ({ ok: false as const, error: 'failed' })))
+    setOpeningSettings(false)
     if (!r || !r.ok) {
       opening.current = false
       if (r) toast({ text: errorText(r.error), error: true })
       return
     }
-    allow.opened(r.result)
+    allow.opened(r.result ?? 'switch')
     setVisited(true)
   }
   const title = <h1>Let Daylens see your windows</h1>
@@ -135,7 +138,7 @@ export function Onboarding({ shell, onDone }: { shell: ShellState | null; onDone
           <span className="chat-card-title">{shell?.appProtection ? 'System & App Protection Override' : 'Accessibility'}</span>
           {!visited && <span className="chat-card-detail">Daylens uses window titles to tell tasks apart. It works without them.</span>}
           {visited && allow.step === 'add' && <span className="chat-card-detail">Choose Apps limits access to the apps you select.</span>}
-          {visited && !allowed && <span className="chat-card-detail">{drags ? 'Turn on Daylens in the list' : allow.text}</span>}
+          {visited && !allowed && <span className="chat-card-detail">{allow.text}</span>}
         </span>
         {allowed && (
           <span className="chat-choice-mark ob-ok" role="img" aria-label="Allowed">
@@ -151,14 +154,12 @@ export function Onboarding({ shell, onDone }: { shell: ShellState | null; onDone
           </Button>
         ) : (
           <>
-            <Button kind="primary" size="large" enter={!ENTERPRISE} onClick={() => void openSettings()}>
+            <Button kind="primary" size="large" enter={!ENTERPRISE} loading={openingSettings} onClick={() => void openSettings()}>
               Open System Settings
             </Button>
-            {(!ENTERPRISE || visited) && (
-              <Button kind="quiet" size="large" onClick={() => void goOn()}>
-                Continue without
-              </Button>
-            )}
+            <Button kind="quiet" size="large" disabled={openingSettings} onClick={() => void goOn()}>
+              Continue without
+            </Button>
           </>
         )}
       </div>

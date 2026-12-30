@@ -55,7 +55,7 @@ export const core: ActionHandlers<CoreAction> = {
     const manage = process.platform === 'darwin' && Number.parseInt(process.getSystemVersion()) >= 27 && ctx.capture.helper.accessibility === 'granted'
     const step = manage ? null : await readyAccess(ctx.capture)
     if (step || manage) await shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility')
-    if (step === 'add') showGuide(ctx.capture)
+    if (step) showGuide(ctx.capture, step)
     return { ok: true, result: step }
   },
   restart_capture: async (ctx) => {

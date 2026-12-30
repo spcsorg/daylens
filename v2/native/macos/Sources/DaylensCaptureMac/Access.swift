@@ -145,83 +145,43 @@ final class Access {
 let access = Access()
 
 struct GuidePlacement {
-  enum Step { case add, file, choose, review }
+  enum Step: String { case add, file, choose, review }
   let step: Step
   let frame: CGRect
-  let arrow: String
 
   init(target: CGRect, screen: CGRect, sheet: Bool) {
     if !sheet { step = .add }
     else if target.width > 680 { step = .file }
     else if target.height > 480 { step = .review }
     else { step = .choose }
-    let w = min(396, screen.width), h: CGFloat = 104
-    // Approximate the sidebar edge and the trailing button without reading Settings contents.
-    let left: CGFloat
-    switch step {
-    case .add: left = target.minX + 264 - 25
-    case .choose: left = target.maxX - 72 - 334
-    case .file, .review: left = target.midX - w / 2
-    }
-    let x = max(screen.minX, min(left, screen.maxX - w))
+    let w: CGFloat = 294, h: CGFloat = 184, gap: CGFloat = 12
     let y = max(screen.minY, min(target.midY - h / 2, screen.maxY - h))
-    if target.minY - h - 10 >= screen.minY {
-      frame = CGRect(x: x, y: target.minY - h - 10, width: w, height: h)
-      arrow = "arrow.up"
-    } else if target.maxY + h + 10 <= screen.maxY {
-      frame = CGRect(x: x, y: target.maxY + 10, width: w, height: h)
-      arrow = "arrow.down"
-    } else if target.maxX + w + 10 <= screen.maxX {
-      frame = CGRect(x: target.maxX + 10, y: y, width: w, height: h)
-      arrow = "arrow.left"
-    } else if target.minX - w - 10 >= screen.minX {
-      frame = CGRect(x: target.minX - w - 10, y: y, width: w, height: h)
-      arrow = "arrow.right"
+    let x = max(screen.minX, min(target.midX - w / 2, screen.maxX - w))
+    if target.maxX + w + gap <= screen.maxX {
+      frame = CGRect(x: target.maxX + gap, y: y, width: w, height: h)
+    } else if target.minX - w - gap >= screen.minX {
+      frame = CGRect(x: target.minX - w - gap, y: y, width: w, height: h)
+    } else if target.minY - h - gap >= screen.minY {
+      frame = CGRect(x: x, y: target.minY - h - gap, width: w, height: h)
+    } else if target.maxY + h + gap <= screen.maxY {
+      frame = CGRect(x: x, y: target.maxY + gap, width: w, height: h)
     } else {
-      frame = .zero
-      arrow = "arrow.down"
+      // On a small display, overlap the sidebar instead of the list and its controls.
+      frame = CGRect(x: screen.minX + gap, y: y, width: w, height: h)
     }
   }
 }
 
-// Read window bounds only. The guide must work before the recorder can use Accessibility.
-final class AccessGuide: NSObject {
-  private let panel = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-  private let icon = NSImageView()
-  private let heading = NSTextField(labelWithString: "")
-  private let detail = NSTextField(wrappingLabelWithString: "")
+// No Accessibility or Screen Recording access is needed for window bounds. Never send window contents.
+final class AccessGuide {
   private let started = Date()
   private var seen = false
+  private var last: Data?
   private let parent = getppid()
 
-  @objc private func closeGuide() { NSApp.terminate(nil) }
+  private func closeGuide() { NSApp.terminate(nil) }
 
   func run() {
-    panel.level = .floating
-    panel.isOpaque = false
-    panel.backgroundColor = .clear
-    panel.hasShadow = true
-    panel.hidesOnDeactivate = false
-    let card = NSVisualEffectView(frame: NSRect(x: 0, y: 0, width: 396, height: 104))
-    card.material = .popover
-    card.state = .active
-    card.wantsLayer = true
-    card.layer?.cornerRadius = 18
-    card.layer?.masksToBounds = true
-    panel.setContentSize(card.frame.size)
-    panel.contentView = card
-    icon.frame = NSRect(x: 14, y: 65, width: 22, height: 22)
-    icon.contentTintColor = .controlAccentColor
-    heading.frame = NSRect(x: 46, y: 64, width: 312, height: 22)
-    heading.font = .systemFont(ofSize: 14, weight: .semibold)
-    detail.frame = NSRect(x: 46, y: 9, width: 326, height: 52)
-    detail.font = .systemFont(ofSize: 13)
-    detail.textColor = .labelColor
-    detail.alphaValue = 0.85
-    let close = NSButton(image: NSImage(systemSymbolName: "xmark", accessibilityDescription: "Close guide")!, target: self, action: #selector(closeGuide))
-    close.isBordered = false
-    close.frame = NSRect(x: 360, y: 64, width: 24, height: 24)
-    for view in [icon, heading, detail, close] { card.addSubview(view) }
     _ = Timer.scheduledTimer(withTimeInterval: 0.35, repeats: true) { _ in self.update() }
     NSApp.run()
   }
@@ -232,11 +192,9 @@ final class AccessGuide: NSObject {
           let top = NSScreen.screens.first?.frame.maxY,
           let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]
     else {
-      panel.orderOut(nil)
       if seen || Date().timeIntervalSince(started) > 10 { closeGuide() }
       return
     }
-    seen = true
     let frames = windows.compactMap { w -> CGRect? in
       guard w[kCGWindowOwnerPID as String] as? Int32 == app.processIdentifier,
             let bounds = w[kCGWindowBounds as String] as? NSDictionary,
@@ -246,29 +204,18 @@ final class AccessGuide: NSObject {
     }
     guard let target = frames.first,
           let screen = NSScreen.screens.first(where: { $0.frame.contains(CGPoint(x: target.midX, y: target.midY)) })
-    else { panel.orderOut(nil); return }
-    let p = GuidePlacement(target: target, screen: screen.visibleFrame, sheet: frames.dropFirst().contains { $0.intersects(target) })
-    guard !p.frame.isEmpty else { panel.orderOut(nil); return }
-    let trailing = p.step == .choose && (p.arrow == "arrow.up" || p.arrow == "arrow.down")
-    icon.frame.origin.x = trailing ? 323 : 14
-    heading.frame = NSRect(x: trailing ? 18 : 46, y: 64, width: trailing ? 299 : 312, height: 22)
-    detail.frame.origin.x = trailing ? 18 : 46
-    switch p.step {
-    case .add:
-      heading.stringValue = "Click + below the list"
-      detail.stringValue = "Press ⇧⌘G and paste the Daylens path. Press Return, then click Open."
-    case .file:
-      heading.stringValue = "Choose Daylens"
-      detail.stringValue = "Press ⇧⌘G, paste the copied path and press Return. Click Open to see the access options."
-    case .choose:
-      heading.stringValue = "Choose which apps share titles"
-      detail.stringValue = "Click Choose Apps to pick individual apps. Daylens works without a full override."
-    case .review:
-      heading.stringValue = "Review what you’re allowing"
-      detail.stringValue = "A full override gives broad access. Click Cancel to go back and choose individual apps instead."
+    else {
+      if seen || Date().timeIntervalSince(started) > 10 { closeGuide() }
+      return
     }
-    icon.image = NSImage(systemSymbolName: p.arrow, accessibilityDescription: nil)
-    panel.setFrame(p.frame, display: true)
-    panel.orderFrontRegardless()
+    seen = true
+    let p = GuidePlacement(target: target, screen: screen.visibleFrame, sheet: frames.dropFirst().contains { $0.intersects(target) })
+    let message: [String: Any] = [
+      "step": p.step.rawValue, "x": Int(p.frame.minX.rounded()), "y": Int((top - p.frame.maxY).rounded()),
+      "width": Int(p.frame.width), "height": Int(p.frame.height)
+    ]
+    guard let data = try? JSONSerialization.data(withJSONObject: message, options: .sortedKeys), data != last else { return }
+    last = data
+    FileHandle.standardOutput.write(data + Data([10]))
   }
 }

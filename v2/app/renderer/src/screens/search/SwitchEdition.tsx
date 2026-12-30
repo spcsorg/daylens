@@ -19,11 +19,18 @@ export function SwitchEdition({ work, onClose, onSwitch }: { work: boolean; onCl
   </Dialog>
 }
 
-export function ReviewHistory({ firm }: { firm?: string }) {
+export function ReviewHistory({ firm, needsAccess }: { firm?: string; needsAccess: boolean }) {
   const [preview, show] = useState<HistoryPreview>()
   const [busy, status] = useState('')
   const [error, fail] = useState('')
+  const [opening, setOpening] = useState(false)
   const toast = useToast()
+  const allow = async () => {
+    setOpening(true)
+    const r = await act({ a: 'open_settings_privacy' }).catch(() => null)
+    setOpening(false)
+    if (!r?.ok) toast({ text: 'Couldn’t open System Settings. Try again in Recording & privacy.', error: true })
+  }
   const run = async (step: 'preview' | 'cancel' | 'import') => {
     if (busy) return
     status(step === 'import' ? 'Adding history…' : step === 'preview' ? 'Checking history…' : 'Closing…')
@@ -43,8 +50,16 @@ export function ReviewHistory({ firm }: { firm?: string }) {
   const close = () => void run('cancel')
   const anything = preview && preview.records + preview.hours + preview.rules > 0
   return <Dialog label="Review history" onClose={close}>
-    <h2>{firm ? 'Bring in personal history?' : 'Bring in work history?'}</h2>
-    {busy ? <p role="status">{busy}</p> : <>
+    {busy ? <>
+      <h2><span role="status">{busy}</span></h2>
+      {needsAccess && busy === 'Adding history…' && <>
+        <p>Daylens can use window titles to tell tasks apart. You can set this up while your history imports, or later in Recording & privacy.</p>
+        <div className="dialog-actions">
+          <Button loading={opening} onClick={() => void allow()}>Open System Settings</Button>
+        </div>
+      </>}
+    </> : <>
+      <h2>{firm ? 'Bring in personal history?' : 'Bring in work history?'}</h2>
       {error && <p role="alert">{error}</p>}
       {preview && <p>{dates(preview)}</p>}
       <p>{preview ? anything ? 'Daylens will add ' + additions(preview) + '.' : 'Nothing new to add. Duplicates and excluded activity stay out.' : 'Check for activity, summaries, edits and privacy rules. Your original history stays in place.'}</p>
