@@ -17,6 +17,8 @@ The app lives in `v2/`. Product decisions are in `docs/`.
 
 ## Ship
 
+- Before anyone gets a release, including beta testers, show me what changed, the proposed What's New text and pictures of the changes. Wait for my explicit yes before distributing it.
+- Make each update worth the download. Mobile data costs money. Group small fixes with changes people will notice and explain them in plain words. Only a serious bug fix goes out on its own.
 - This repository is public. Never commit real activity, names, file paths, dates, screenshots or keys.
 - Ship straight to `main`. No pull requests.
 - One review by a different model before each push. Every check must pass.
