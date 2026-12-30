@@ -145,15 +145,25 @@ final class Access {
 let access = Access()
 
 struct GuidePlacement {
-  enum Step { case add, choose, review }
+  enum Step { case add, file, choose, review }
   let step: Step
   let frame: CGRect
   let arrow: String
 
   init(target: CGRect, screen: CGRect, sheet: Bool) {
-    step = !sheet ? .add : target.height > 480 ? .review : .choose
+    if !sheet { step = .add }
+    else if target.width > 680 { step = .file }
+    else if target.height > 480 { step = .review }
+    else { step = .choose }
     let w = min(396, screen.width), h: CGFloat = 104
-    let x = max(screen.minX, min(target.midX - w / 2, screen.maxX - w))
+    // Approximate the sidebar edge and the trailing button without reading Settings contents.
+    let left: CGFloat
+    switch step {
+    case .add: left = target.minX + 264 - 25
+    case .choose: left = target.maxX - 72 - 334
+    case .file, .review: left = target.midX - w / 2
+    }
+    let x = max(screen.minX, min(left, screen.maxX - w))
     let y = max(screen.minY, min(target.midY - h / 2, screen.maxY - h))
     if target.minY - h - 10 >= screen.minY {
       frame = CGRect(x: x, y: target.minY - h - 10, width: w, height: h)
@@ -206,7 +216,8 @@ final class AccessGuide: NSObject {
     heading.font = .systemFont(ofSize: 14, weight: .semibold)
     detail.frame = NSRect(x: 46, y: 9, width: 326, height: 52)
     detail.font = .systemFont(ofSize: 13)
-    detail.textColor = .secondaryLabelColor
+    detail.textColor = .labelColor
+    detail.alphaValue = 0.85
     let close = NSButton(image: NSImage(systemSymbolName: "xmark", accessibilityDescription: "Close guide")!, target: self, action: #selector(closeGuide))
     close.isBordered = false
     close.frame = NSRect(x: 360, y: 64, width: 24, height: 24)
@@ -238,16 +249,23 @@ final class AccessGuide: NSObject {
     else { panel.orderOut(nil); return }
     let p = GuidePlacement(target: target, screen: screen.visibleFrame, sheet: frames.dropFirst().contains { $0.intersects(target) })
     guard !p.frame.isEmpty else { panel.orderOut(nil); return }
+    let trailing = p.step == .choose && (p.arrow == "arrow.up" || p.arrow == "arrow.down")
+    icon.frame.origin.x = trailing ? 323 : 14
+    heading.frame = NSRect(x: trailing ? 18 : 46, y: 64, width: trailing ? 299 : 312, height: 22)
+    detail.frame.origin.x = trailing ? 18 : 46
     switch p.step {
     case .add:
       heading.stringValue = "Click + below the list"
-      detail.stringValue = "Press ⇧⌘G, paste the copied Daylens path and click Open. Choose Apps lets you limit access."
+      detail.stringValue = "Press ⇧⌘G and paste the Daylens path. Press Return, then click Open."
+    case .file:
+      heading.stringValue = "Choose Daylens"
+      detail.stringValue = "Press ⇧⌘G, paste the copied path and press Return. Click Open to see the access options."
     case .choose:
       heading.stringValue = "Choose which apps share titles"
-      detail.stringValue = "Click Choose Apps and select the apps you want. Daylens works without overriding system protections."
+      detail.stringValue = "Click Choose Apps to pick individual apps. Daylens works without a full override."
     case .review:
       heading.stringValue = "Review what you’re allowing"
-      detail.stringValue = "Only allow access you’re comfortable with. You can cancel and use Choose Apps or skip this step."
+      detail.stringValue = "A full override gives broad access. Click Cancel to go back and choose individual apps instead."
     }
     icon.image = NSImage(systemSymbolName: p.arrow, accessibilityDescription: nil)
     panel.setFrame(p.frame, display: true)

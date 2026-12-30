@@ -113,3 +113,9 @@ test('two quick presses remove the entry and start the recorder again once', asy
   assert.deepEqual(await Promise.all([press(capture), press(capture)]), [{ ok: true, result: 'switch' }, { ok: true, result: 'switch' }])
   assert.deepEqual(did, [CHECK, RESET, 'restart', LIST, LIST])
 })
+
+test('Manage opens the list without replacing the clipboard or access already granted', async () => {
+  macos = '27.3'
+  assert.deepEqual(await allow('granted'), { ok: true, result: null })
+  assert.deepEqual(did, [LIST])
+})

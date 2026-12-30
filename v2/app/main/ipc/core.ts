@@ -52,8 +52,9 @@ export const core: ActionHandlers<CoreAction> = {
     return a.title ? { ok: true, result: { fell_back: doc ? 'document_gone' : 'no_document' } } : { ok: true }
   },
   open_settings_privacy: async (ctx) => {
-    const step = await readyAccess(ctx.capture)
-    if (step) await shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility')
+    const manage = process.platform === 'darwin' && Number.parseInt(process.getSystemVersion()) >= 27 && ctx.capture.helper.accessibility === 'granted'
+    const step = manage ? null : await readyAccess(ctx.capture)
+    if (step || manage) await shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility')
     if (step === 'add') showGuide(ctx.capture)
     return { ok: true, result: step }
   },
