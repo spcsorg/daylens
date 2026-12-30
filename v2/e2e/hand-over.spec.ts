@@ -61,7 +61,7 @@ test('Enterprise and Enter four times switches to it, and coming back returns to
   }
 })
 
-test('without Enterprise on this computer its name is only a search', async () => {
+test('with switching disabled Enterprise is only a search', async () => {
   const d = await launch()
   try {
     await expect(d.window.getByRole('navigation')).toBeVisible()
@@ -71,6 +71,33 @@ test('without Enterprise on this computer its name is only a search', async () =
     for (let i = 0; i < 4; i++) await field.press('Enter')
     await d.window.waitForTimeout(500)
     expect(await d.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)).toBe(1)
+  } finally {
+    await d.app.close()
+    rmSync(d.world.root, { recursive: true, force: true, maxRetries: 10 })
+  }
+})
+
+test('four Enters offer a missing Enterprise and cancelling leaves personal Daylens recording', async () => {
+  test.skip(process.platform !== 'darwin')
+  const d = await launch({}, (w) => {
+    w.env.DAYLENS_SWITCH_DIR = switchDir(w)
+    w.env.DAYLENS_TEST_INSTALL = JSON.stringify({ folders: [path.join(w.root, 'Applications')] })
+  })
+  try {
+    await screen(d.window, 'Chat')
+    await openSearch(d)
+    const field = d.window.getByRole('dialog', { name: 'Search' }).getByRole('textbox')
+    await field.fill('enterprise')
+    const offer = d.window.getByRole('dialog', { name: 'Install Daylens Enterprise' })
+    for (let i = 0; i < 3; i++) await field.press('Enter')
+    await expect(offer).toHaveCount(0)
+    await field.press('Enter')
+    await expect(offer).toBeVisible()
+    await offer.getByRole('button', { name: 'Cancel' }).click()
+    await expect(offer).toHaveCount(0)
+    await expect(d.window.getByRole('navigation').getByRole('button', { name: /^Chat/ })).toHaveAttribute('aria-current', 'page')
+    expect(recordedLast(d.world)).toBe('personal')
+    expect(takeErrors(d)).toEqual([])
   } finally {
     await d.app.close()
     rmSync(d.world.root, { recursive: true, force: true, maxRetries: 10 })

@@ -31,7 +31,7 @@ import { clearPages } from './ipc/pages.ts'
 import type { Ctx } from './ipc/context.ts'
 import { createHandOver } from './handOver.ts'
 import { createEnterpriseInstall, type InstallOptions } from './installEnterprise.ts'
-import { FIRST_VERSION, INSTALL_SOURCE, MAC_REQUIREMENT, RELEASE_KEYS } from '../shared/enterpriseRelease.ts'
+import { FIRST_VERSION, INSTALL_SOURCE, MAC_REQUIREMENT, RELEASE_PINS } from '../shared/enterpriseRelease.ts'
 import type { Exclusion } from '../shared/settings.ts'
 import { openedAtLogin, opensAtLogin, setOpensAtLogin } from './loginItem.ts'
 import { isDaylens } from './ownApp.ts'
@@ -106,7 +106,7 @@ const enterprise = !work && switchDir && !STORE && (process.platform === 'darwin
   ? createEnterpriseInstall({
     platform: process.platform,
     source: INSTALL_SOURCE,
-    keys: RELEASE_KEYS,
+    pins: RELEASE_PINS,
     floor: FIRST_VERSION,
     folders: process.platform === 'darwin' ? ['/Applications', path.join(os.homedir(), 'Applications')] : [path.join(process.env.LOCALAPPDATA ?? '', 'Programs', 'daylens-enterprise')],
     requirement: MAC_REQUIREMENT,
@@ -330,7 +330,7 @@ function shellState(): ShellState {
     bench: BENCH,
     other_app: !!handOver.other(),
     connecting: !!work?.member && !!prefs.onboarded && !started,
-    ...(enterprise && { enterprise_install: { offered: (testInstall.keys ?? RELEASE_KEYS).length > 0 || !!enterprise.installed(), ...installState } }),
+    ...(enterprise && { enterprise_install: { offered: (testInstall.pins ?? RELEASE_PINS).length > 0 || !!enterprise.installed(), ...installState } }),
     ...(handOver.switched() && prefs.place && { place: prefs.place }),
   }
 }

@@ -24,3 +24,13 @@ node app/package/checkRelease.ts
 ```
 
 This makes `build/enterprise/Daylens-Enterprise-pilot-<version>-mac.dmg` for a first install and the `.zip` beside it for updates. macOS installs an update only when it has the same signature, so both must be signed and notarized.
+
+## Let personal Daylens install Enterprise
+
+Both platforms use one Enterprise release signer. It is separate from Apple signing. Keep its private file on the release Mac, outside the checkout, Drive and CI. The app and dashboard trust only SHA-256 fingerprints in `RELEASE_PINS` in `app/shared/enterpriseRelease.ts`.
+
+1. Test the signed, notarized Mac ZIP and the Windows installer. From `v2/`, run `node app/package/signEnterprise.ts <installer> <private-file>` for each. This writes a signed manifest beside the installer.
+2. After approval to deploy, publish each with `node app/package/publishEnterprise.ts <installer>`. The dashboard and personal Daylens both check the manifest’s public key against the trusted fingerprints and verify the signature for that platform, version, size and file hash.
+3. Set `DAYLENS_ENTERPRISE_INSTALL=1` on the dashboard only when both downloads are ready. Leave it unset to keep the endpoint closed.
+
+To rotate the signer, run `node app/package/signEnterprise.ts --new-key <new-private-file>` on the release Mac. It prints only the fingerprint. Ship the new fingerprint alongside the old one in the dashboard and personal app before switching signers. Remove a compromised fingerprint immediately and pause installation until updated copies are available.

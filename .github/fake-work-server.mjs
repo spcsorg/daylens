@@ -3,7 +3,7 @@ import { createServer } from 'node:http'
 import { createServer as createTls } from 'node:https'
 import { readFileSync, writeFileSync, createReadStream } from 'node:fs'
 import { createHash, generateKeyPairSync } from 'node:crypto'
-import { signRelease } from '../v2/app/shared/enterpriseRelease.ts'
+import { fingerprint, signRelease } from '../v2/app/shared/enterpriseRelease.ts'
 
 if (process.env.GITHUB_ACTIONS !== 'true' || process.env.RUNNER_ENVIRONMENT !== 'github-hosted') throw Error('Only on the disposable runner')
 const dir = process.argv[2]
@@ -14,10 +14,10 @@ if (process.argv[3] === 'prepare') {
   const version = JSON.parse(readFileSync('package.json', 'utf8')).version
   const manifest = signRelease(process.platform, { version, sha512: createHash('sha512').update(bytes).digest('base64'), size: bytes.length }, privateKey)
   writeFileSync(dir + '/manifest.json', JSON.stringify({ ...manifest, url: 'http://127.0.0.1:43210/installer' }))
-  const key = publicKey.export({ type: 'spki', format: 'der' }).toString('base64')
+  const pin = fingerprint(publicKey.export({ type: 'spki', format: 'der' }))
   // Only the disposable personal fixture knows this server and the runner's ad hoc app identity.
   const main = 'app/main/main.ts'
-  const options = { keys: [key], source: 'http://127.0.0.1:43210/manifest', loopback: true, notarized: false, requirement: 'identifier "com.daylens.enterprise"' }
+  const options = { pins: [pin], source: 'http://127.0.0.1:43210/manifest', loopback: true, notarized: false, requirement: 'identifier "com.daylens.enterprise"' }
   const src = readFileSync(main, 'utf8')
   const patched = src.replace("const testInstall = (!app.isPackaged || TEST_BUILD ? JSON.parse(process.env.DAYLENS_TEST_INSTALL ?? '{}') : {})", "const testInstall = " + JSON.stringify(options))
   if (patched === src || !src.includes('...testInstall,')) throw Error('Missing fixture options')

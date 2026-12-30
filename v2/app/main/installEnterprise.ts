@@ -29,7 +29,7 @@ class Failed extends Error {
 export interface InstallOptions {
   platform: 'darwin' | 'win32'
   source: string
-  keys: readonly string[]
+  pins: readonly string[]
   floor: string
   /** Where Enterprise is looked for. On a Mac a new one goes in the first that can be written to. */
   folders: string[]
@@ -56,7 +56,7 @@ async function sha512(file: string): Promise<string> {
 }
 
 export function createEnterpriseInstall(options: InstallOptions) {
-  const { platform, source, keys, floor, folders, requirement, notarized, loopback = false, stallMs = 60_000, log = () => {} } = options
+  const { platform, source, pins, floor, folders, requirement, notarized, loopback = false, stallMs = 60_000, log = () => {} } = options
   const request = options.fetch ?? fetch
   const run = options.run ?? ((file: string, args: string[]) => execute(file, args, { timeout: 10 * 60_000, windowsHide: true }))
   const temp = options.temp ?? os.tmpdir()
@@ -107,7 +107,7 @@ export function createEnterpriseInstall(options: InstallOptions) {
       throw new Failed('offline', err)
     }
     if (!response.ok) throw new Failed('unavailable')
-    const release = signedRelease(platform, body, keys)
+    const release = signedRelease(platform, body, pins)
     if (!release || !atLeast(release.version, floor)) throw new Failed('refused')
     return { ...release, url: address((body as { url?: unknown }).url) }
   }
@@ -210,7 +210,7 @@ export function createEnterpriseInstall(options: InstallOptions) {
       // Windows' installer updates an older one in place. On a Mac nothing is overwritten.
       if (platform === 'darwin') throw new Failed('outdated')
     }
-    if (!keys.length) throw new Failed('unavailable')
+    if (!pins.length) throw new Failed('unavailable')
     await sweep()
     const release = await current(signal)
     const dir = await mkdtemp(path.join(temp, TEMP))

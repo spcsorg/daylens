@@ -12,7 +12,7 @@ import type { InstallStep } from '../../app/shared/types.ts'
 
 const pair = () => {
   const { privateKey, publicKey } = generateKeyPairSync('ed25519')
-  return { privateKey, publicKey: publicKey.export({ type: 'spki', format: 'der' }).toString('base64') }
+  return { privateKey, pin: createHash('sha256').update(publicKey.export({ type: 'spki', format: 'der' })).digest('hex'), publicKey: publicKey.export({ type: 'spki', format: 'der' }).toString('base64') }
 }
 const ours = pair()
 const theirs = pair()
@@ -56,7 +56,7 @@ function mac(over: Partial<InstallOptions> = {}, { unsigned = false, inside = '2
   mkdirSync(temp)
   const ran: string[] = []
   const install = createEnterpriseInstall({
-    platform: 'darwin', source: origin + '/release', keys: [ours.publicKey], floor: '2.0.0-beta.4', folders: [folder],
+    platform: 'darwin', source: origin + '/release', pins: [ours.pin], floor: '2.0.0-beta.4', folders: [folder],
     requirement: 'ours', notarized: true, loopback: true, temp, stallMs: 2000,
     run: async (command, args) => {
       ran.push(path.basename(command) + ' ' + args[0])
@@ -117,7 +117,7 @@ for (const [name, set, why] of [
 
 test('offline, full disk and no key each say so', async () => {
   good()
-  for (const [over, why] of [[{ source: 'http://127.0.0.1:1/release' }, 'offline'], [{ free: async () => 10 }, 'space'], [{ keys: [] }, 'unavailable']] as const) {
+  for (const [over, why] of [[{ source: 'http://127.0.0.1:1/release' }, 'offline'], [{ free: async () => 10 }, 'space'], [{ pins: [] }, 'unavailable']] as const) {
     const m = mac(over)
     try {
       assert.deepEqual(await m.install.install(), { failed: why })
@@ -203,7 +203,7 @@ test('on Windows the installer runs quietly and the installed app is found', asy
   const exe = path.join(folder, 'Daylens Enterprise.exe')
   const ran: string[][] = []
   const options: InstallOptions = {
-    platform: 'win32', source: origin + '/release', keys: [ours.publicKey], floor: '2.0.0-beta.4', folders: [folder],
+    platform: 'win32', source: origin + '/release', pins: [ours.pin], floor: '2.0.0-beta.4', folders: [folder],
     requirement: '', notarized: false, loopback: true, temp: root,
     run: async (command, args) => {
       ran.push([path.basename(command), ...args])
@@ -223,16 +223,27 @@ test('on Windows the installer runs quietly and the installed app is found', asy
   }
 })
 
+test('only a pinned Enterprise signer can vouch for the public half in a manifest', () => {
+  const pin = createHash('sha256').update(Buffer.from(ours.publicKey, 'base64')).digest('hex')
+  const signed = signRelease('darwin', release(), ours.privateKey)
+  assert.deepEqual(signedRelease('darwin', signed, [pin]), signed)
+  assert.equal(signedRelease('darwin', { ...signed, publicKey: theirs.publicKey }, [pin]), null)
+  const swapped = { ...signRelease('darwin', release(), theirs.privateKey), publicKey: ours.publicKey }
+  assert.equal(signedRelease('darwin', swapped, [pin]), null)
+  assert.equal(signedRelease('darwin', { ...signed, publicKey: undefined }, [pin]), null)
+  assert.equal(signedRelease('darwin', { ...signed, publicKey: ours.publicKey + '!' }, [pin]), null)
+})
+
 test('a signature holds for one system, one version and one file', () => {
   const signed = signRelease('darwin', release(), ours.privateKey)
-  assert.deepEqual(signedRelease('darwin', signed, [ours.publicKey]), signed)
-  assert.equal(signedRelease('win32', signed, [ours.publicKey]), null)
-  assert.equal(signedRelease('darwin', { ...signed, version: '9.0.0' }, [ours.publicKey]), null)
-  assert.equal(signedRelease('darwin', { ...signed, size: 1 }, [ours.publicKey]), null)
-  assert.equal(signedRelease('darwin', release(), [ours.publicKey]), null)
+  assert.deepEqual(signedRelease('darwin', signed, [ours.pin]), signed)
+  assert.equal(signedRelease('win32', signed, [ours.pin]), null)
+  assert.equal(signedRelease('darwin', { ...signed, version: '9.0.0' }, [ours.pin]), null)
+  assert.equal(signedRelease('darwin', { ...signed, size: 1 }, [ours.pin]), null)
+  assert.equal(signedRelease('darwin', release(), [ours.pin]), null)
   assert.equal(signedRelease('darwin', signed, []), null)
   // A second key lets a new one take over from a lost one.
-  assert.ok(signedRelease('darwin', signed, [theirs.publicKey, ours.publicKey]))
+  assert.ok(signedRelease('darwin', signed, [theirs.pin, ours.pin]))
 })
 
 test('versions are compared as releases are numbered', () => {

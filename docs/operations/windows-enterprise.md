@@ -45,8 +45,9 @@ People get Daylens from `<dashboard address>/start`, and installed copies update
 
 1. Create a private bucket, and set `INSTALLER_BUCKET_ENDPOINT`, `INSTALLER_BUCKET`, `INSTALLER_BUCKET_REGION`, `INSTALLER_BUCKET_KEY_ID` and `INSTALLER_BUCKET_SECRET` on the dashboard. The bucket must answer at `<name>.<endpoint host>`.
 2. Raise `version` in `v2/package.json` before building. An installed copy takes only a higher version.
-3. Test the installer from **Hosted Windows pilot**, then publish that exact file from `v2/` with the same five settings: `node app/package/publishEnterprise.ts <Daylens-Enterprise-pilot-<version>-win-x64.exe>`. It uploads the file, reads it back, compares the two, and only then makes it the newest. It prints the SHA-256 to give IT.
-4. Open `/start` on a Windows computer and download it.
+3. Test the installer from **Hosted Windows pilot**. On the release Mac, [sign its manifest](mac-enterprise.md#let-personal-daylens-install-enterprise) and keep it beside the installer. An unsigned manifest disables installation from personal Daylens.
+4. After approval to deploy, publish that exact file from `v2/` with the same five settings using `node app/package/publishEnterprise.ts <Daylens-Enterprise-pilot-<version>-win-x64.exe>`. It uploads the file, reads it back, compares the two, and only then makes it the newest. It prints the SHA-256 to give IT.
+5. Open `/start` on a Windows computer and download it.
 
 Daylens asks the dashboard for a newer version ten seconds after sign-in and every four hours. It downloads in the background, refuses a file that is cut short or whose SHA-512 differs from the one the dashboard gave, and installs when Daylens quits or at once from Restart to Update. To stop a bad version, publish the previous file again: nobody new gets the bad one, but whoever has it keeps it until a higher version is published.
 
