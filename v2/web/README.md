@@ -73,6 +73,8 @@ On its own it's a dry run. It checks everything it can without writing, includin
 
 With `--apply` it creates the owner's Clerk account if there isn't one. The owner signs in with their work email and adds everyone else from Directory. The short name is shown in the sidebar and defaults to the name, up to 40 characters. The time zone must be an IANA name such as `Africa/Kigali`, not an offset.
 
+For private setup, supply `DAYLENS_FIRM_NAME`, `DAYLENS_FIRM_DOMAINS` (comma separated), `DAYLENS_TIME_ZONE`, `DAYLENS_OWNER_NAME` and `DAYLENS_OWNER_EMAIL` through the server environment. A long firm name also needs `DAYLENS_FIRM_SHORT_NAME`. Keep these values outside the checkout. Run `npm run db:create-org -- --from-env` to check them or `npm run db:create-org -- --from-env --apply` to provision once. This mode omits names and addresses from the output. Check the connected database and approved email domains privately before applying. Setup leaves firm chat off and sends no invitations.
+
 ## Keep data to each firm's retention setting
 
 Each firm's owner sets how long activity (including questions asked in Intelligence) and sent timesheets are kept, in Settings › Policy. This deletes what's older, for every firm in the database:

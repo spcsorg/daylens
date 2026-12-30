@@ -148,3 +148,37 @@ it("uses a short name when given one", async () => {
   const { orgId } = await createOrg({ ...input, name: "Birchwood Advisory Group", shortName: "Birchwood", domains: ["birchwood.example"], ownerEmail: "aime@birchwood.example" }, env.db, apply);
   expect((await env.pool.query("select short_name from orgs where id = $1", [orgId])).rows).toEqual([{ short_name: "Birchwood" }]);
 });
+
+it("provisions from private settings once without logging identities or enabling firm chat", async () => {
+  vi.stubEnv("DAYLENS_FIRM_NAME", "Blue Birch");
+  vi.stubEnv("DAYLENS_FIRM_DOMAINS", "bluebirch.example");
+  vi.stubEnv("DAYLENS_TIME_ZONE", "Africa/Kigali");
+  vi.stubEnv("DAYLENS_OWNER_NAME", "Blue Owner");
+  vi.stubEnv("DAYLENS_OWNER_EMAIL", "");
+  const args = ["--from-env"];
+  const missing = await script([...args, "--apply"]);
+  expect(missing.code).toBe(1);
+  expect(missing.stderr).toContain("DAYLENS_OWNER_EMAIL");
+  vi.stubEnv("DAYLENS_OWNER_EMAIL", "owner@bluebirch.test");
+  vi.stubEnv("DAYLENS_FIRM_DOMAINS", "bluebirch.test");
+  const signIn = await script([...args, "--apply"]);
+  expect(signIn.code).toBe(1);
+  expect(signIn.stderr).toContain("CLERK_SECRET_KEY");
+  vi.stubEnv("DAYLENS_FIRM_DOMAINS", "bluebirch.example");
+  vi.stubEnv("DAYLENS_OWNER_EMAIL", "owner@bluebirch.example");
+  expect((await script([...args, "--name", "Override", "--apply"])).code).toBe(1);
+  const dry = await script(args);
+  expect(dry.code).toBe(0);
+  expect(dry.stdout).toContain("Dry run");
+  expect(await orgs("Blue Birch")).toHaveLength(0);
+  const created = await script([...args, "--apply"]);
+  expect(created.code).toBe(0);
+  const duplicate = await script([...args, "--apply"]);
+  expect(duplicate.code).toBe(1);
+  for (const result of [missing, signIn, dry, created, duplicate]) expect(result.stdout + result.stderr).not.toMatch(/blue|birch|@/i);
+  const firms = await orgs("Blue Birch");
+  expect(firms).toHaveLength(1);
+  const id = firms[0].id;
+  expect((await env.pool.query("select role, status from members where org_id = $1", [id])).rows).toEqual([{ role: "owner", status: "active" }]);
+  expect((await env.pool.query("select 1 from chat_caps where org_id = $1", [id])).rows).toEqual([]);
+}, 90_000);
