@@ -1,0 +1,41 @@
+name: Enterprise privacy page
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, enterprise-wip]
+    paths:
+      - '.github/workflows/enterprise-site.yml'
+      - 'apps/site/app/(launch)/privacy/**'
+      - 'v2/app/renderer/src/screens/onboarding/copy.ts'
+
+permissions:
+  contents: read
+
+jobs:
+  privacy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    defaults:
+      run:
+        working-directory: apps/site
+    env:
+      NEXT_TELEMETRY_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 24
+      - run: npm install --no-package-lock --no-audit --no-fund
+      - run: npm run typecheck
+      - run: npm run build
+      - name: Check the built privacy page
+        run: |
+          set -euo pipefail
+          npm run start -- --hostname 127.0.0.1 --port 3255 &
+          server=$!
+          trap 'kill "$server"' EXIT
+          curl --retry 8 --retry-connrefused --max-time 20 -fsS http://127.0.0.1:3255/privacy > "$RUNNER_TEMP/privacy.html"
+          grep -qi Enterprise "$RUNNER_TEMP/privacy.html"
