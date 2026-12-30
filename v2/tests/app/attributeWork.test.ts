@@ -180,3 +180,18 @@ test('says whether the person, the matcher or nothing attributed each block', ()
   }
   assert.deepEqual([edit('Reviewed a draft.').clientId, edit('Reviewed a draft.').attribution], ['reed', 'auto'])
 })
+
+test('a late catalog suppresses work in an excluded app only for the time the policy covered', () => {
+  const appRules = [{ name: 'WRITER.EXE', from: span.s, to: span.e }]
+  const work = daySnapshot(day, { ...config, appRules }, [], [span, { ...span, s: span.e, e: span.e + 1000 }])
+  assert.deepEqual(work.map((b) => [b.startMs, b.endMs]), [[span.e, span.e + 1000]])
+})
+
+test('offline work spanning a temporary rule keeps the minutes on both sides and withholds mixed notes', () => {
+  const appRules = [{ name: 'Writer', from: span.s + 1000, to: span.e - 1000 }]
+  const edited = { ...day, hours: [{ ...hour, edited: true, summary: 'Private detail' }] }
+  const work = daySnapshot(edited, { ...config, appRules }, [], [span])
+  assert.deepEqual(work.map((b) => [b.startMs, b.endMs, b.summary]), [
+    [span.s, span.s + 1000, null], [span.e - 1000, span.e, null],
+  ])
+})

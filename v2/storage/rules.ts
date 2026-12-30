@@ -1,10 +1,16 @@
 // What may be stored and derived: pauses, deletions (tombstones), exclusions and retention. One copy of these rules
 // serves capture, import, derivation and the deletion worker, each loading them from the database.
+import { appKey, type AppRule } from '../app/shared/managedApps.ts'
 import type Database from 'better-sqlite3'
 import { addressHost } from '../capture/address.ts'
 import type { ExclusionRule } from '../capture/defaults.ts'
 import { Privacy, type ObservationRow } from '../capture/normalize.ts'
 import { siteOf, type ObsRow } from './derive.ts'
+
+export function firmRules(app: AppRule): ExclusionRule[] {
+  const name = appKey(app.name)
+  return [name, name + '.exe'].map((value) => ({ match: 'app_id', value, label: app.name }))
+}
 
 export const DAY_MS = 86_400_000
 
@@ -146,12 +152,18 @@ export class Rules {
   // not recorded), and rules no longer in force for the time they were.
   exclusionPeriods: { rule: ExclusionRule; privacy: Privacy; from: number; to: number }[] = []
 
+  managed: ExclusionRule[] = []
+
   loadExclusions(): void {
     const rules = this.db.prepare('SELECT match, value, label FROM exclusions ORDER BY id').all() as ExclusionRule[]
-    this.privacy = new Privacy(rules)
+    const saved = this.db.prepare("SELECT value FROM settings WHERE key = 'firm_apps'").pluck().get() as string | undefined
+    const apps: AppRule[] = saved ? JSON.parse(saved) : []
+    this.managed = apps.filter((app) => app.to === undefined).flatMap(firmRules)
+    this.privacy = new Privacy([...rules, ...this.managed])
     const periods = this.db.prepare(`SELECT match, value, from_wall_ms AS f, to_wall_ms AS t FROM exclusion_periods`).all() as { match: ExclusionRule['match']; value: string; f: number; t: number | null }[]
     const since = new Map(periods.filter((p) => p.t === null).map((p) => [`${p.match}\n${p.value}`, p.f]))
     this.exclusionPeriods = [
+      ...apps.flatMap((app) => firmRules(app).map((rule) => ({ rule, privacy: new Privacy([rule]), from: app.from, to: app.to ?? Infinity }))),
       ...rules.map((rule) => ({ rule, privacy: new Privacy([rule]), from: since.get(`${rule.match}\n${rule.value}`) ?? Number.NEGATIVE_INFINITY, to: Number.POSITIVE_INFINITY })),
       ...periods.filter((p) => p.t !== null).map((p) => {
         const rule: ExclusionRule = { match: p.match, value: p.value, label: p.value }
@@ -172,8 +184,8 @@ export class Rules {
   }
 
   /** Whether an app was excluded at a time. */
-  excludedAt(appId: string | null, path: string | null, wallMs: number): boolean {
-    return this.exclusionPeriods.some((p) => wallMs >= p.from && wallMs < p.to && p.privacy.excludes(appId, path))
+  excludedAt(appId: string | null, path: string | null, wallMs: number, name?: string | null): boolean {
+    return this.exclusionPeriods.some((p) => wallMs >= p.from && wallMs < p.to && p.privacy.excludes(appId, path, null, name))
   }
 
   /** Paused, past retention, or deleted material is never written. */

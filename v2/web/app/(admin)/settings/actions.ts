@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { saveOdoo, setAccess, setFirmAi, setLeaveSync, syncLeaveNow, setMemberActive, updateMember, updatePolicy, ValidationError } from "@/lib/data";
 import { AccessError, type Session } from "@/lib/data/access";
+import { setAppExclusion } from "@/lib/data/settings";
 import type { Fields } from "@/lib/data/catalog";
 import { disconnectClaude } from "@/lib/data/claude";
 import type { AccessLevel, FirmAi } from "@/lib/domain/model";
@@ -30,6 +31,10 @@ async function run(what: string, write: (session: Session) => Promise<unknown>):
   } finally {
     revalidatePath("/", "layout");
   }
+}
+
+export async function changeAppExclusion(name: string, exclude: boolean) {
+  return run("change the recording policy", (s) => setAppExclusion(s, str(name), exclude));
 }
 
 export async function savePolicy(input: { timeZone?: unknown; coreStart?: unknown; coreEnd?: unknown; workingDays?: unknown; leaveTypes?: unknown; deadlineDay?: unknown; deadlineTime?: unknown; activityMonths?: unknown; timesheetYears?: unknown }) {

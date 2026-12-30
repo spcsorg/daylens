@@ -198,6 +198,7 @@ const capture = new Capture({
   // A work record has no path until the server has verified the member.
   get dataDir() { return dataDir() },
   get recordFrom() { return prefs.recordFrom },
+  get firmApps() { return work?.member ? { rules: work.member.appRules ?? [], cached: !verified } : undefined },
   ...(turnDir && { turn: { dir: turnDir, me: edition } }),
   v1AppData: !work && app.isPackaged && !TEST_BUILD ? appData() : undefined,
   log,
@@ -243,6 +244,13 @@ function startSync(): void {
     appVersion: app.getVersion(),
     lastSyncMs: work.sync?.lastSyncMs,
     async read(message, signal) {
+      if (message.type === 'sync' && message.config && work.member && (message.config.appRules || work.member.appRules)) {
+        const rules = message.config.appRules ?? []
+        const reply = await capture.request({ op: 'firm_apps', rules })
+        signal.throwIfAborted()
+        if (!reply.ok) throw new Error('firm_rules_failed')
+        work.member.appRules = rules.filter((rule) => rule.to === undefined)
+      }
       child.postMessage(message)
       const [response] = await once(child, 'message', { signal })
       return response

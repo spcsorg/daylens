@@ -12,9 +12,11 @@ function privacy(r: Reader): PrivacyView {
     is_default: e.is_default === 1 || DEFAULT_EXCLUSIONS.some((d) => d.match === e.match && d.value.toLowerCase() === e.value.toLowerCase()),
   }))
   const row = r.db.prepare(`SELECT value FROM settings WHERE key = 'retention_days'`).get() as { value: string } | undefined
+  const saved = r.db.prepare("SELECT value FROM settings WHERE key = 'firm_apps'").pluck().get() as string | undefined
+  const firm = saved ? (JSON.parse(saved) as import('../shared/managedApps.ts').AppRule[]).filter((rule) => rule.to === undefined).map((rule) => rule.name) : []
   const now = r.now()
   const review_exclusions = !!r.db.prepare("SELECT 1 FROM meta WHERE key='v1_privacy_review' AND value='1'").get()
-  return { review_exclusions, exclusions, retention_days: row ? (JSON.parse(row.value) as number | null) : null, seen_apps: r.appTotals(r.spans(now - 14 * DAY_MS, now)), defaults: [...DEFAULT_EXCLUSIONS] }
+  return { ...(firm.length && { firm_apps: firm }), review_exclusions, exclusions, retention_days: row ? (JSON.parse(row.value) as number | null) : null, seen_apps: r.appTotals(r.spans(now - 14 * DAY_MS, now)), defaults: [...DEFAULT_EXCLUSIONS] }
 }
 
 const SENT_ROWS = 50

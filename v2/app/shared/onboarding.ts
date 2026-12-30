@@ -1,4 +1,5 @@
 export interface WorkMember {
+  appRules?: import('./managedApps.ts').AppRule[]
   memberId: string
   orgId: string
   name: string

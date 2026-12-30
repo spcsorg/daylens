@@ -1,3 +1,4 @@
+import { appKey, validAppName } from "../../../app/shared/managedApps";
 import { and, eq, sql } from "drizzle-orm";
 import { appDb, type Db, type Tx } from "../db/client";
 import * as s from "../db/schema";
@@ -74,10 +75,31 @@ export function updatePolicy(session: Session, input: Policy & { retention?: Par
       kept.timesheetYears !== retention.timesheetYears && `sent timesheets kept ${kept.timesheetYears} to ${retention.timesheetYears} years`,
     ].filter((x): x is string => !!x);
     if (!changes.length) return;
-    await tx.update(s.orgs).set({ policy: { ...next, ai: old.ai }, retention }).where(eq(s.orgs.id, access.org.id));
+    await tx.update(s.orgs).set({ policy: { ...old, ...next }, retention }).where(eq(s.orgs.id, access.org.id));
     const recount = old.timeZone !== next.timeZone || old.coreStart !== next.coreStart || old.coreEnd !== next.coreEnd || days(old.workingDays) !== days(next.workingDays);
     if (recount) await rebuildOrgRollups(tx, { ...access.org, policy: next, retention }, t.members.filter((m) => m.orgId === access.org.id).map((m) => m.id));
     await audit(tx, access, "org.policy_changed", `org:${access.org.id}`, changes.join("; "));
+  });
+}
+
+export function setAppExclusion(session: Session, value: string, exclude: boolean, db: Db = appDb()) {
+  return asWriter(session, db, async (tx, _t, access) => {
+    requireOwner(access);
+    if (typeof exclude !== "boolean") throw new ValidationError({ form: "Choose whether to exclude this app." });
+    const name = value.trim();
+    if (!validAppName(name)) throw new ValidationError({ form: "Enter an app name or executable, up to 90 characters. Leave out the folder path." });
+    const [org] = await tx.select({ policy: s.orgs.policy }).from(s.orgs).where(eq(s.orgs.id, access.org.id)).for("update");
+    if (!org) throw new ValidationError({ form: "The firm could not be found." });
+    const now = Date.now();
+    const active = (org.policy.appRules ?? []).filter((rule) => rule.to === undefined);
+    const found = active.find((rule) => appKey(rule.name) === appKey(name));
+    if (exclude && found) throw new ValidationError({ form: "This app is already excluded." });
+    if (exclude && active.length >= 100) throw new ValidationError({ form: "You can exclude up to 100 apps." });
+    if (!exclude && !found) throw new ValidationError({ form: "This app is no longer excluded. Refresh to see the latest list." });
+    const appRules = (org.policy.appRules ?? []).map((rule) => rule === found ? { ...rule, to: Math.max(rule.from, now) } : rule);
+    if (exclude) appRules.push({ name, from: now });
+    await tx.update(s.orgs).set({ policy: { ...org.policy, appRules } }).where(eq(s.orgs.id, access.org.id));
+    await audit(tx, access, "org.policy_changed", `org:${access.org.id}`, `${exclude ? "Stopped recording" : "Allowed recording of"} ${found?.name ?? name}`);
   });
 }
 

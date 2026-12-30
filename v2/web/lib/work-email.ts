@@ -10,7 +10,7 @@ import type { Role } from "./domain/model";
 const origin = "daylens://app";
 const unavailable = new Set(["unexpected-error", Reason.InvalidSecretKey, Reason.JWKFailedToResolve, Reason.RemoteJWKFailedToLoad, Reason.RemoteJWKInvalid, Reason.RemoteJWKMissing]);
 
-type WorkMember = { memberId: string; orgId: string; name: string; email: string; orgName: string; role: Role };
+type WorkMember = { memberId: string; orgId: string; name: string; email: string; orgName: string; role: Role; appRules?: import("../../app/shared/managedApps").AppRule[] };
 type WorkIdentity = { status: 200; member: WorkMember } | { status: 401 | 403 | 503 };
 /** Someone whose sign-in checked out, whether or not they're in a firm. */
 export type SignedIn = { subject: string; email: string; sessionId: string; signedInAt: number };
@@ -70,11 +70,15 @@ export async function membership(user: SignedIn): Promise<WorkIdentity> {
   try {
     const email = sql<string>`lower(btrim(${members.email}))`;
     const [member] = await appDb()
-      .select({ memberId: members.id, orgId: members.orgId, name: members.name, email, orgName: orgs.name, role: members.role })
+      .select({ memberId: members.id, orgId: members.orgId, name: members.name, email, orgName: orgs.name, role: members.role,
+        rules: sql<WorkMember["appRules"] | null>`${orgs.policy}->'appRules'` })
       .from(members)
       .innerJoin(orgs, eq(orgs.id, members.orgId))
       .where(and(eq(members.clerkSubject, user.subject), eq(members.status, "active"), eq(email, sql`lower(btrim(${user.email}))`)));
-    return member ? { status: 200, member } : { status: 403 };
+    if (!member) return { status: 403 };
+    const { rules, ...identity } = member;
+    const appRules = rules?.filter((rule) => rule.to === undefined);
+    return { status: 200, member: { ...identity, ...(appRules?.length && { appRules }) } };
   } catch {
     return { status: 503 };
   }

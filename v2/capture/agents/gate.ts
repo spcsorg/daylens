@@ -11,6 +11,7 @@ import { clearHoursForRemoved, type RemovedSpan } from '../../storage/hours.ts'
 export interface SessionHost {
   app_id: string | null
   app_path: string | null
+  app_name?: string | null
   // Ran in an excluded app; which one is not kept.
   excluded?: true
 }
@@ -20,6 +21,7 @@ const EXCLUDED_HOST: SessionHost = { app_id: null, app_path: null, excluded: tru
 export interface HostSpan {
   app_id: string | null
   app_path: string | null
+  app_name?: string | null
   basis: string
 }
 
@@ -38,7 +40,7 @@ export function resolveHost(look: HostLookup, agent: Agent, session: string, at:
   for (let s: string | null = session; s !== null && !seen.has(s); s = look.parent(agent, s)) {
     seen.add(s)
     const span = look.span(agent, s, at)
-    if (span) return span.basis === 'excluded' ? EXCLUDED_HOST : span.app_id === null ? null : { app_id: span.app_id, app_path: span.app_path }
+    if (span) return span.basis === 'excluded' ? EXCLUDED_HOST : span.app_id === null ? null : { app_id: span.app_id, app_path: span.app_path, app_name: span.app_name }
   }
   return null
 }
@@ -48,7 +50,7 @@ export function resolveHost(look: HostLookup, agent: Agent, session: string, at:
  * which writes a staging copy): the later span of the two holds, and a parent link from either counts.
  */
 export function dbHostLookup(db: Database.Database, live: Database.Database | null = null): HostLookup {
-  const spanSql = 'SELECT app_id, app_path, basis, from_wall_ms FROM agent_hosts WHERE agent = ? AND session_id = ? AND from_wall_ms <= ? ORDER BY from_wall_ms DESC, id DESC LIMIT 1'
+  const spanSql = 'SELECT app_id, app_path, app_name, basis, from_wall_ms FROM agent_hosts WHERE agent = ? AND session_id = ? AND from_wall_ms <= ? ORDER BY from_wall_ms DESC, id DESC LIMIT 1'
   const parentSql = 'SELECT parent_session_id AS p FROM agent_sessions WHERE agent = ? AND session_id = ?'
   const span = db.prepare(spanSql)
   const parent = db.prepare(parentSql)
@@ -195,7 +197,7 @@ export class Gate {
     const spans = this.refused(session)
     const host = resolveHost(this.look, this.agent, session, lo)
     if (host?.excluded) return [...spans, [lo, Number.POSITIVE_INFINITY]]
-    const k = host === null ? '' : `${host.app_id?.toLowerCase()}\n${host.app_path}`
+    const k = host === null ? '' : `${host.app_id?.toLowerCase()}\n${host.app_path}\n${host.app_name}`
     let refused = this.hostRefusedCache.get(k)
     if (refused === undefined) this.hostRefusedCache.set(k, (refused = this.policy.hostRefused(host)))
     return [...spans, ...refused]
@@ -234,7 +236,7 @@ export class Gate {
 
   /** Whether an app named for a session at `at` is kept only as excluded. */
   excludedAt(app: HostApp, at: number): boolean {
-    return app.app_id !== null && this.policy.hostExcludedAt({ app_id: app.app_id, app_path: app.path }, at)
+    return app.app_id !== null && this.policy.hostExcludedAt({ app_id: app.app_id, app_path: app.path, app_name: app.name }, at)
   }
 
   /**

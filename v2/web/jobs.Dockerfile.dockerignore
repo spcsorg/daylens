@@ -4,5 +4,6 @@
 !web/tsconfig.json
 !web/lib/**
 !app/shared/crashReports.ts
+!app/shared/managedApps.ts
 !web/scripts/**
 !web/drizzle/**

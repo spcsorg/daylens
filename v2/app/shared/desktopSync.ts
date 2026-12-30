@@ -1,4 +1,5 @@
 export interface SyncConfig {
+  appRules?: import('./managedApps.ts').AppRule[]
   clients: { id: string; name: string; code: string; aliases: string[]; domains: string[]; emailDomains: string[] }[]
   projects: { id: string; clientId: string; name: string; code: string; keywords: string[] }[]
   timeZone: string

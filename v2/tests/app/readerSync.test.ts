@@ -513,3 +513,15 @@ test('the next batch rematches an older day when the first upload never reached 
   assert.deepEqual(next.blocks.map(b => [b.clientId, b.startMs, b.endMs, b.revision]), [['replacement', nine, nine + 20 * MIN, 3]])
   assert.deepEqual((await sync.batch({ type: 'sync-ack', blocks: next.blocks }, () => {})).blocks, [])
 })
+
+test('an excluded browser still silences mixed notes before the rest of today’s web work is sent', async t => {
+  const config = { ...PINE, appRules: [{ name: 'Chrome', from: T0 }] }
+  const { r, nine, sync, chrome, excel } = workday(t, config)
+  chrome(2, 8)
+  excel(10, 24)
+  r.clock.t = nine + HOUR
+  const row = r.storage.writeHour({ start_wall_ms: nine, tz: 'Example/Town', status: 'facts' }, r.storage.hourBasis(nine))
+  r.storage.correct(row.id, 'summary', 'Hidden browser detail.')
+  const { blocks } = await sync.batch({ type: 'sync', config }, () => {})
+  assert.deepEqual(blocks.map(b => [b.app, b.summary]), [['Excel', null]])
+})

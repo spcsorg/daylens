@@ -1,5 +1,6 @@
 // Writes the app asks for over the service's stdin, one JSON object per line. The service is the only writer, so the
 // interface's pause, deletions, exclusions and retention all arrive here. Each op with an id gets one reply line.
+import type { AppRule } from '../app/shared/managedApps.ts'
 import type { ExclusionRule } from './defaults.ts'
 import { ImportProblem } from '../storage/importHistory.ts'
 import { settleRequest } from '../storage/assistantRequests.ts'
@@ -19,6 +20,7 @@ export type ControlMsg =
   | { op: 'pause'; id: string; until: PauseFor }
   | { op: 'resume'; id: string }
   | { op: 'delete'; id: string; what: DeleteWhat }
+  | { op: 'firm_apps'; id: string; rules: AppRule[] }
   | { op: 'exclude'; id: string; rule: ExclusionRule }
   | { op: 'unexclude'; id: string; match: ExclusionRule['match']; value: string }
   | { op: 'retention'; id: string; days: number | null }
@@ -83,7 +85,7 @@ function startDeletion(storage: Storage, what: DeleteWhat, now: number): Deletio
 /** Returns false for a message that is not a control op, so the caller can route it elsewhere. */
 export function handleControl(storage: Storage, raw: Record<string, unknown>, send: (reply: ControlReply) => void, now: () => number = Date.now): boolean {
   const msg = raw as ControlMsg
-  if (!['history_preview', 'history_import', 'history_cancel', 'pause', 'resume', 'delete', 'exclude', 'unexclude', 'retention', 'remove_previous', 'setting', 'merge_project', 'split_project', 'correct', 'edit_hour', 'undo_hour_edit', 'assistant_request'].includes(msg.op)) return false
+  if (!['history_preview', 'history_import', 'history_cancel', 'pause', 'resume', 'delete', 'firm_apps', 'exclude', 'unexclude', 'retention', 'remove_previous', 'setting', 'merge_project', 'split_project', 'correct', 'edit_hour', 'undo_hour_edit', 'assistant_request'].includes(msg.op)) return false
   const id = typeof msg.id === 'string' && msg.id.length <= 64 ? msg.id : null
   if (id === null) return true
   const fail = (err: unknown) => send({ op: 'reply', id, ok: false, error: err instanceof Error ? err.message : 'failed' })
@@ -122,6 +124,10 @@ export function handleControl(storage: Storage, raw: Record<string, unknown>, se
         )
         break
       }
+      case 'firm_apps':
+        storage.setFirmApps(msg.rules)
+        send({ op: 'reply', id, ok: true })
+        break
       case 'exclude': {
         const r = msg.rule
         if (!r || !MATCHES.includes(r.match) || !isText(r.value) || !isText(r.label)) throw new Error('bad_rule')

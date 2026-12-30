@@ -25,7 +25,7 @@ export type Org = {
   domains: string[];
   entraTenantId?: string | null;
   /** Timesheets are due on deadlineDay, the week's Monday being 1 and the Sunday after 14, at deadlineTime minutes after local midnight. */
-  policy: { timeZone: string; coreStart: number; coreEnd: number; workingDays: number[]; leaveTypes: string[]; deadlineDay: number; deadlineTime: number; ai?: FirmAi | "hosted" };
+  policy: { appRules?: import("../../../app/shared/managedApps").AppRule[]; timeZone: string; coreStart: number; coreEnd: number; workingDays: number[]; leaveTypes: string[]; deadlineDay: number; deadlineTime: number; ai?: FirmAi | "hosted" };
   retention: { activityMonths: number; timesheetYears: number };
   /** firstDay is when staff start using Daylens, as the owner picked it. */
   setup?: { done: SetupStep[]; firstDay?: string };

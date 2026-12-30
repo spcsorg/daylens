@@ -14,8 +14,8 @@ import { claude, claudeCtx, of, run, tmp } from './fixtures.ts'
 const ghostty = { app_id: 'com.mitchellh.ghostty', name: 'Ghostty', path: '/Applications/Ghostty.app' }
 const vscode = { app_id: 'com.microsoft.VSCode', name: 'Code', path: '/Applications/Visual Studio Code.app' }
 
-function setup() {
-  const r = rig()
+function setup(dir?: string) {
+  const r = rig(dir)
   // The logs come from macOS, where the Claude and Codex apps name themselves as the client.
   const agents = Object.assign(new AgentStore(r.store.database, () => r.clock.t), r.storage.agentPolicy(), { platform: 'darwin' as const })
   const turn = (session: string, key: string, at: number): AgentRecord[] => [
@@ -504,4 +504,28 @@ test('a record from before an exclusion began, read while it is in force, is kep
   agents.apply('claude_code', [...turn('s', 's2', T0 + 5 * MIN), ...turn('s', 's3', T0 + 12 * MIN), ...turn('s', 's4', T0 + 22 * MIN)], { ...log, offset: 30, size: 30 })
   assert.deepEqual(turns('s'), ['s1', 's2', 's4'], 'and a read from any earlier cursor gives the same answer: only time inside the exclusion is left out')
   r.close()
+})
+
+test('a firm exclusion by display name applies to running agent sessions and stays in force offline', () => {
+  const { r, agents, turn } = setup()
+  const host = { ...vscode, name: 'Visual Studio Code', path: '/apps/editor/Code' }
+  const log = { path: '/logs/s.jsonl', agent: 'claude_code' as const, root: '/logs', session: 's', dev: '1', ino: '2', offset: 10, size: 10, state: '{}', turnless: false, counts: emptyCounts() }
+  agents.recordHost('claude_code', 's', host, 'responsible', T0)
+  agents.apply('claude_code', turn('s', 'before', T0 + MIN), log)
+  assert.equal(r.q('SELECT path FROM agent_sources').length, 1)
+  r.clock.t = T0 + 2 * MIN
+  r.storage.setFirmApps([{ name: host.name, from: r.clock.t }])
+  assert.deepEqual(r.q('SELECT path FROM agent_sources'), [])
+  r.close()
+  const resumed = setup(r.dir)
+  try {
+    resumed.agents.apply('claude_code', turn('s', 'after', T0 + 3 * MIN), { ...log, offset: 20, size: 20 })
+    resumed.agents.recordHost('claude_code', 'new', host, 'responsible', T0 + 4 * MIN)
+    resumed.agents.apply('claude_code', turn('new', 'private', T0 + 5 * MIN))
+    assert.deepEqual(resumed.turns('s'), ['before'])
+    assert.deepEqual(resumed.turns('new'), [])
+    assert.deepEqual(resumed.r.q('SELECT path FROM agent_sources'), [])
+  } finally {
+    resumed.r.close()
+  }
 })

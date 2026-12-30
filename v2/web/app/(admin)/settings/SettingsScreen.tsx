@@ -7,7 +7,7 @@ import { Avatar } from "../../ui/Avatar";
 import { Dialog, Field, ToastView, useToast, type Toast } from "../../ui/controls";
 import { Icon } from "../../ui/Icon";
 import { accessLine } from "./AccessTab";
-import { saveMember, saveOdooConnection, savePolicy, setActive, type Result } from "./actions";
+import { changeAppExclusion, saveMember, saveOdooConnection, savePolicy, setActive, type Result } from "./actions";
 
 type Notify = (t: Toast) => void;
 
@@ -36,6 +36,8 @@ export function Row({ label, detail, error, children }: { label: string; detail:
 
 export function PolicyTab({ data }: { data: Settings }) {
   const p = data.policy;
+  const [app, setApp] = useState("");
+  const excluded = p.appRules?.filter((rule) => rule.to === undefined) ?? [];
   const [timeZone, setTimeZone] = useState(p.timeZone);
   const [days, setDays] = useState(p.workingDays);
   const [types, setTypes] = useState(p.leaveTypes);
@@ -53,6 +55,13 @@ export function PolicyTab({ data }: { data: Settings }) {
   const shorter = Number(months) < data.retention.activityMonths || Number(years) < data.retention.timesheetYears;
   const dirty = recounts || types.join("|") !== p.leaveTypes.join("|") ||
     Number(months) !== data.retention.activityMonths || Number(years) !== data.retention.timesheetYears;
+
+  const changeRule = (name: string, exclude: boolean) => run(async () => {
+    const r = await changeAppExclusion(name.trim(), exclude).catch(failed);
+    if (!r.ok) return notify({ text: r.message, error: true });
+    if (exclude) setApp("");
+    notify({ text: exclude ? `Excluded ${name.trim()} for everyone` : `Removed ${name} from the firm’s exclusions` });
+  });
 
   const addType = () => {
     const v = adding?.trim();
@@ -98,6 +107,30 @@ export function PolicyTab({ data }: { data: Settings }) {
               ))}
             </span>
           </Row>
+        </div>
+      </div>
+      <div>
+        <h2 className="settings-heading">Recording</h2>
+        <div className="settings-card">
+          <Row label="Never record" detail="Apps to skip for everyone. Each computer applies changes at its next sync. Earlier hours stay in place.">
+            {data.canEdit ? <div className="toolbar">
+              <input className="field small" aria-label="App to exclude" value={app} disabled={off} maxLength={90}
+                placeholder="App name or .exe" onChange={(e) => setApp(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key !== "Enter") return;
+                  e.preventDefault();
+                  if (app.trim() && !busy) changeRule(app, true);
+                }} />
+              <button type="button" className="btn secondary small" disabled={off || !app.trim()} onClick={() => changeRule(app, true)}>
+                Exclude app
+              </button>
+            </div> : <span className="faint">{excluded.length} excluded</span>}
+          </Row>
+          {excluded.map(({ name }) => (
+            <Row key={name} label={name} detail="Excluded by the firm">
+              {data.canEdit && <button type="button" className="btn quiet small" disabled={busy} aria-label={`Remove exclusion for ${name}`} onClick={() => changeRule(name, false)}>Remove</button>}
+            </Row>
+          ))}
         </div>
       </div>
       <div>

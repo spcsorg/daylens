@@ -1,4 +1,5 @@
 // Clerk Frontend API 2026-08-20. The native client token stays in main. Only Daylens receives a session JWT.
+import { validAppRules } from '../shared/managedApps.ts'
 import { browserSignIn } from './browserSignIn.ts'
 import type { KeyStore } from '../../retrieval/apiKey.ts'
 import type { SyncConfig, SyncPayload, TimesheetUnsent } from '../shared/desktopSync.ts'
@@ -40,9 +41,10 @@ function text(value: unknown): value is string {
   return typeof value === 'string' && value.trim().length > 0
 }
 
-function memberOf({ memberId, orgId, name, email, role, orgName }: WorkMember): WorkMember {
+function memberOf({ memberId, orgId, name, email, role, orgName, appRules }: WorkMember): WorkMember {
+  requireValid(appRules === undefined || validAppRules(appRules))
   requireValid([memberId, orgId, name, email, orgName].every(text) && ['owner', 'admin', 'employee', 'approver'].includes(role))
-  return { memberId, orgId, name, email, role, orgName }
+  return { memberId, orgId, name, email, role, orgName, ...(appRules && { appRules }) }
 }
 
 export function createWorkEmail({ publishableKey, server, vault, fetch: request = fetch }: Options) {
@@ -320,11 +322,12 @@ export function createWorkEmail({ publishableKey, server, vault, fetch: request 
       }
       return {
         async config(signal: AbortSignal): Promise<SyncConfig> {
-          const { clients, projects, timeZone, timesheet = null } = await send<SyncConfig & { timesheet?: TimesheetUnsent | null }>(signal)
+          const { clients, projects, timeZone, appRules, timesheet = null } = await send<SyncConfig & { timesheet?: TimesheetUnsent | null }>(signal)
           if (!Array.isArray(clients) || !Array.isArray(projects) || !text(timeZone)) throw new WorkEmailError('network')
           if (timesheet !== null && !/^\d{4}-\d{2}-\d{2}$/.test(timesheet.weekStart)) throw new WorkEmailError('network')
+          if (appRules !== undefined && !validAppRules(appRules)) throw new WorkEmailError('network')
           owed?.(timesheet)
-          return { clients, projects, timeZone }
+          return { clients, projects, timeZone, ...(appRules && { appRules }) }
         },
         upload: (payload: SyncPayload, signal: AbortSignal) => send<{ ok: true } | { error: 'invalid_attribution' }>(signal, payload),
       }

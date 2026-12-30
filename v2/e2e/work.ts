@@ -15,7 +15,7 @@ export const attach = async (d: Daylens, name: string) => test.info().attach(nam
 })
 
 // Keep the real account, IPC and vault paths. Stub the network, browser and OS keyring.
-export async function fakeServices(d: Daylens, offline = false, person = member) {
+export async function fakeServices(d: Daylens, offline = false, person: typeof member & Pick<SyncConfig, 'appRules'> = member) {
   return d.app.evaluateHandle(({ safeStorage, shell }, { person, offline }) => {
     safeStorage.isEncryptionAvailable = () => true
     if (process.platform === 'linux') safeStorage.getSelectedStorageBackend = () => 'gnome_libsecret'
@@ -101,7 +101,7 @@ export async function fakeServices(d: Daylens, offline = false, person = member)
             clients: [{ id: 'cafe', name: 'Corner Café', code: 'CAF', aliases: [], domains: ['cornercafe.example'], emailDomains: [] }],
             projects: [{ id: 'billing', clientId: 'cafe', name: 'Billing', code: 'BIL', keywords: ['invoice for October'] }],
             timeZone: 'America/Phoenix',
-            timesheet: sync.timesheet,
+            timesheet: sync.timesheet, appRules: person.appRules,
           } satisfies SyncConfig & { timesheet: TimesheetUnsent | null })
         }
         if (request.method === 'POST' && request.headers.get('content-type') === 'application/json') {

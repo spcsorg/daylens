@@ -165,7 +165,7 @@ export function RecordingTab({ shell, rec, onImported, onDeleted }: { shell: She
         )}
       </Section>
       {privacyError && <p className="settings-problem">Daylens couldn’t read what it keeps out. Close Settings and open it again.</p>}
-      {privacy && <NeverRecord exclusions={privacy.exclusions} defaults={privacy.defaults} seen={privacy.seen_apps} platform={shell?.platform ?? ''} review={privacy.review_exclusions} />}
+      {privacy && <NeverRecord managed={privacy.firm_apps} exclusions={privacy.exclusions} defaults={privacy.defaults} seen={privacy.seen_apps} platform={shell?.platform ?? ''} review={privacy.review_exclusions} />}
       <Section title="Privacy">
         <Row label="Private and incognito windows" value="Never recorded" />
         <Disclosure label="What goes to AI">
@@ -271,7 +271,7 @@ function siteOf(text: string): string | null {
   return /^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(t) ? t : null
 }
 
-function NeverRecord({ exclusions, defaults: all, seen, platform, review = false }: { exclusions: Exclusion[]; defaults: Omit<Exclusion, 'is_default'>[]; seen: { id: string; name: string }[]; platform: string; review?: boolean }) {
+function NeverRecord({ managed, exclusions, defaults: all, seen, platform, review = false }: { managed?: string[]; exclusions: Exclusion[]; defaults: Omit<Exclusion, 'is_default'>[]; seen: { id: string; name: string }[]; platform: string; review?: boolean }) {
   const [adding, setAdding] = useState(false)
   const [confirming, setConfirming] = useState(false)
   const managers = useRef<HTMLElement | null>(null)
@@ -326,6 +326,11 @@ function NeverRecord({ exclusions, defaults: all, seen, platform, review = false
     <div>
       <h2 className="settings-heading">Never record</h2>
       <div className="settings-card">
+        {managed?.map((name) => (
+          <Row key={name} label={name} detail="Excluded by your firm">
+            <Icon name="lock" size={16} />
+          </Row>
+        ))}
         {missing.length === 0 ? (
           <Row label="Password managers" detail={defaultNames.join(', ')}>
             <Button onClick={(e) => ((managers.current = e.currentTarget.closest('.settings-row')), setConfirming(true))}>

@@ -1,4 +1,6 @@
 import type { Span } from '../reader/queries.ts'
+import { publicSpans } from './syncQueue.ts'
+import { appCuts } from '../shared/managedApps.ts'
 import type { DayBlock, SyncConfig } from '../shared/desktopSync.ts'
 import type { DayView, HourRow } from '../shared/types.ts'
 import { readAssignment } from '../shared/workEdit.ts'
@@ -41,6 +43,7 @@ function editedAssignment(config: SyncConfig, summary: string | null) {
 
 // An hour-wide edit is evidence for a repeat only when it describes one identifiable foreground item.
 export function correctionExample(config: SyncConfig, summary: string, spans: Span[], after: number): AttributionCorrection | undefined {
+  if (config.appRules?.length && spans.some((span) => appCuts(config.appRules!, span.s, span.e, span.app_name, span.app_id).length)) return
   const first = spans[0]
   if (!first?.title || words(first.title).split(' ').length < 2) return
   const site = host(first.site ?? '')
@@ -128,16 +131,23 @@ function totals(hour: HourRow): Span[] {
 /** `quiet`: an hour whose words, though the person's own, stay on this computer. */
 export function daySnapshot(day: DayView, config: SyncConfig, corrections: readonly AttributionCorrection[] = [], spans?: readonly Span[], quiet: (hour: HourRow) => boolean = () => false): DayBlock[] {
   const attribute = matcher(config, corrections)
-  const ordered = spans?.slice().sort((a, b) => a.s - b.s || a.e - b.e)
+  const muted: { startMs: number; until: number }[] = []
+  const visible = (all: readonly Span[]) => config.appRules?.length ? all.flatMap((span) => {
+    const cuts = appCuts(config.appRules!, span.s, span.e, span.app_name, span.app_id)
+    muted.push(...cuts)
+    return publicSpans([span], cuts)
+  }) : all
+  const ordered = spans && visible(spans.slice().sort((a, b) => a.s - b.s || a.e - b.e))
   const blocks: DayBlock[] = []
   let cursor = 0
   for (const hour of day.hours) {
     if (hour.gap || hour.from_history) continue
+    const entries = ordered ?? visible(totals(hour))
     const words: [string | null, string | null] = hour.edited ? [display(hour.title, 2048), display(hour.summary, 8192)] : [null, null]
-    const [label, summary] = quiet(hour) ? [null, null] : words
+    const [label, summary] = quiet(hour) || muted.some((x) => x.startMs < hour.end_ms && x.until > hour.start_ms) ? [null, null] : words
     const assignment = hour.edited ? editedAssignment(config, hour.summary) : undefined
     const until = Math.min(hour.end_ms, hour.recorded_until_ms ?? hour.end_ms)
-    for (const span of ordered ?? totals(hour)) {
+    for (const span of entries) {
       const startMs = Math.max(hour.start_ms, span.s, cursor)
       const endMs = Math.min(until, span.e)
       if (endMs <= startMs) continue

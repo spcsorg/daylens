@@ -134,6 +134,12 @@ if (values['init-only']) {
   process.exit(0)
 }
 if (!values.helper) process.exit(64)
+const managed = process.env.DAYLENS_FIRM_APPS
+delete process.env.DAYLENS_FIRM_APPS
+if (managed) {
+  const { rules, cached } = JSON.parse(managed)
+  storage.setFirmApps(rules, cached)
+}
 if (values['record-from']) storage.recordFrom(Number(values['record-from']))
 let endTurn = () => {}
 if (values['turn-dir']) {

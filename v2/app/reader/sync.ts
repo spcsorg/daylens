@@ -6,6 +6,7 @@ import { correctionExample, daySnapshot, type AttributionCorrection } from '../m
 import { inside, publicSpans, type Interval, type Kept, type SyncQueue } from '../main/syncQueue.ts'
 import type { DayBlock, HeldReceipt, SyncBlock, SyncConfig } from '../shared/desktopSync.ts'
 import type { FirmDay, FirmShare } from '../shared/firm.ts'
+import { appCuts } from '../shared/managedApps.ts'
 import { HOUR_MS, dateOf, startOf, type Reader, type Span } from './queries.ts'
 import { sessionEnd } from './sessions.ts'
 import { isBrowser } from './work.ts'
@@ -85,8 +86,11 @@ export class ReaderSync {
     const visible = publicSpans(spans, kept)
     const open = waiting.length ? visible.flatMap((x) => (web(x) ? publicSpans([x], waiting) : [x])) : visible
     // What someone wrote about an hour can be about the part they kept private.
-    const quiet = (h: { start_ms: number }) => kept.some((k) => k.startMs < h.start_ms + HOUR_MS && k.until > h.start_ms)
-    return daySnapshot(this.reader.day(date, { spans }), config, examples, open, loud ? undefined : quiet)
+    const rules = config.appRules
+    const muted = rules?.length ? spans.flatMap((s) => appCuts(rules, s.s, s.e, s.app_name, s.app_id)) : []
+    const hidden = loud ? muted : [...kept, ...muted]
+    const quiet = (h: { start_ms: number }) => hidden.some((k) => k.startMs < h.start_ms + HOUR_MS && k.until > h.start_ms)
+    return daySnapshot(this.reader.day(date, { spans }), config, examples, open, quiet)
   }
 
   /** Web work waits until local midnight. Send now releases only the selected firm date. */

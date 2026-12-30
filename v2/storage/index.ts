@@ -16,7 +16,8 @@ import { applyMigrations } from './migrations.ts'
 import { planAgentDeletion } from './agentDeletion.ts'
 import { AgentPolicy } from './agentPolicy.ts'
 import type { Span } from '../capture/agents/withheld.ts'
-import { DAY_MS, fencedBy, pendingTombstones, Rules, searchFence, type PauseState, type Tombstone } from './rules.ts'
+import { validAppRules, type AppRule } from '../app/shared/managedApps.ts'
+import { DAY_MS, firmRules, fencedBy, pendingTombstones, Rules, searchFence, type PauseState, type Tombstone } from './rules.ts'
 import { deletePrevious } from './previous.ts'
 import { STORAGE_MIGRATIONS } from './schema.ts'
 import { scrubBlocked } from './scrub.ts'
@@ -547,7 +548,7 @@ export class Storage {
     const del = this.db.prepare('DELETE FROM agent_sources WHERE agent = ? AND session_id = ?')
     for (const s of this.db.prepare('SELECT DISTINCT agent, session_id FROM agent_sources WHERE session_id IS NOT NULL').all() as { agent: Agent; session_id: string }[]) {
       const host = resolveHost(look, s.agent, s.session_id, Number.MAX_SAFE_INTEGER)
-      const held = host === null ? (unknown ??= this.agentRules.unknownExcluded(privacy, rules)) : host.excluded === true || (host.app_id !== null && privacy.excludes(host.app_id, host.app_path))
+      const held = host === null ? (unknown ??= this.agentRules.unknownExcluded(privacy, rules)) : host.excluded === true || (host.app_id !== null && privacy.excludes(host.app_id, host.app_path, null, host.app_name))
       if (held) del.run(s.agent, s.session_id)
     }
   }
@@ -1122,6 +1123,24 @@ export class Storage {
 
   // --- exclusions and settings -------------------------------------------
 
+  /** These rules live separately so changing a personal exclusion never changes a firm rule. */
+  setFirmApps(apps: AppRule[], cached = false): void {
+    if (!validAppRules(apps)) throw new Error('bad_firm_rules')
+    const previous = this.getSetting<AppRule[]>('firm_apps') ?? []
+    // A saved sign-in can predate a later sync. Only fill missing intervals on an offline start.
+    const next = cached ? [...previous] : [...apps]
+    const key = (app: AppRule) => `${app.from}:${app.name}`
+    const seen = new Set(next.map(key))
+    for (const rule of cached ? apps : previous) {
+      if (!seen.has(key(rule))) next.push(cached ? rule : { ...rule, to: rule.to ?? this.now() })
+    }
+    if (JSON.stringify(next) === JSON.stringify(previous)) return
+    this.privacyWrite(true, () => this.bus.commit('exclusion', { managed: true }, () => {
+      this.putSetting('firm_apps', next)
+      this.forgetExcludedLogs([...this.store.exclusions(), ...next.filter((app) => app.to === undefined).flatMap(firmRules)])
+    }, () => this.installExclusions()))
+  }
+
   addExclusion(rule: ExclusionRule): void {
     this.privacyWrite(true, () => this.bus.commit('exclusion', { match: rule.match, added: true }, () => {
       const added = this.db.prepare('INSERT OR IGNORE INTO exclusions (match, value, label, is_default) VALUES (?, ?, ?, 0)').run(rule.match, rule.value, rule.label).changes > 0
@@ -1152,7 +1171,7 @@ export class Storage {
     const kept = this.keptTitleApps()
     if (kept.length > 0 && this.bootPoint === null) this.readBootPoint()
     const paused = this.pausedApps().map((p) => p.app_id!)
-    this.capture?.setPrivacy(new Privacy(this.store.exclusions(), undefined, kept, kept.length > 0 ? this.bootPoint : null, paused))
+    this.capture?.setPrivacy(new Privacy([...this.store.exclusions(), ...this.rules.managed], undefined, kept, kept.length > 0 ? this.bootPoint : null, paused))
   }
 
   private async readOrdering(): Promise<OrderingPoint | null> {

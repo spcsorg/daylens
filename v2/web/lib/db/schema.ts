@@ -1,7 +1,6 @@
 import { sql } from "drizzle-orm";
-import type { SetupStep } from "../domain/model";
+import type { Org, SetupStep } from "../domain/model";
 import { boolean, check, customType, date, foreignKey, index, uniqueIndex, integer, jsonb, pgEnum, pgTable, primaryKey, real, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
-import type { FirmAi } from "../domain/model";
 
 export const role = pgEnum("member_role", ["owner", "admin", "employee", "approver"]);
 export const adminScope = pgEnum("admin_scope", ["org", "teams"]);
@@ -24,7 +23,7 @@ export const orgs = pgTable("orgs", {
   shortName: text().notNull(),
   domains: text().array().notNull(),
   entraTenantId: text().unique(),
-  policy: jsonb().$type<{ timeZone: string; coreStart: number; coreEnd: number; workingDays: number[]; leaveTypes: string[]; deadlineDay: number; deadlineTime: number; ai?: FirmAi | "hosted" }>().notNull(),
+  policy: jsonb().$type<Org["policy"]>().notNull(),
   retention: jsonb().$type<{ activityMonths: number; timesheetYears: number }>().notNull(),
   /** The setup steps the firm's owner has finished. */
   setup: jsonb().$type<{ done: SetupStep[]; firstDay?: string }>().notNull().default({ done: [] }),

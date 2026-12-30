@@ -224,6 +224,11 @@ export default function PrivacyPage() {
             authorize Claude separately to request a change to your own week through Daylens.
           </p>
           <p>
+            Your firm can exclude apps for everyone. You can see these rules in Settings › Recording &amp; privacy.
+            Your computer checks them at sign-in and sync, and keeps using the last list while offline.
+            Earlier hours stay in place.
+          </p>
+          <p>
             You can pause recording or keep a session private in Today. The next sync withdraws that session
             from the firm’s activity record. It doesn’t rewrite a timesheet you already sent. Who can see your
             work depends on the access your firm gives each person. HR can manage staff accounts and see names, work

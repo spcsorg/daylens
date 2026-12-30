@@ -13,6 +13,7 @@ export interface Exclusion {
 }
 
 export interface PrivacyView {
+  firm_apps?: string[]
   review_exclusions: boolean
   exclusions: Exclusion[]
   retention_days: number | null

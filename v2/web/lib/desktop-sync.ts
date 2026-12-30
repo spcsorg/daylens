@@ -1,3 +1,4 @@
+import { appCuts } from "../../app/shared/managedApps";
 import { createHash } from "node:crypto";
 import { and, asc, eq, gt, gte, inArray, isNotNull, isNull, lt, lte, or, sql } from "drizzle-orm";
 import { appDb, type Tx } from "./db/client";
@@ -91,7 +92,7 @@ function names(id: string) {
 
 const anonymousWork = (x: Block) => !x.deleted && x.kind === "work" && x.label === null && !x.clientId;
 
-async function upload(tx: Tx, { orgId, memberId }: Scope, policy: Policy, retention: Org["retention"], batch: Batch) {
+async function upload(tx: Tx, { orgId, memberId }: Scope, policy: Org["policy"], retention: Org["retention"], batch: Batch) {
   const { platform, appVersion } = batch;
   const deviceId = batch.deviceId.toLowerCase();
   const heartbeat = { platform, appVersion, lastSeenAt: new Date(Date.now()) };
@@ -149,13 +150,15 @@ async function upload(tx: Tx, { orgId, memberId }: Scope, policy: Policy, retent
     (x.clientId === null || (x.clientId === old.clientId && x.projectId === null)) && x.start <= +old.start && x.end >= +old.end);
 
   const rows = [...latest].map(([id, block]) => {
-    const { revision, deleted, startMs, endMs, kind, label, summary, app, clientId, projectId, confidence, attribution = null } = block;
+    const { revision, deleted, startMs, kind, label, summary, app, clientId, projectId, confidence, attribution = null } = block;
+    const cuts = policy.appRules ? appCuts(policy.appRules, startMs, block.endMs, app) : [];
+    const endMs = cuts.reduce((end, cut) => Math.min(end, cut.startMs), block.endMs);
     const key = { id, revision, deleted, deviceId, orgId, memberId };
     const removed = { ...key, deleted: true, start: new Date(0), end: new Date(0), kind: "away" as const };
     const old = stored.get(id);
     if (deleted) return old && lost(old) && stillThere(old) ? { ...old, revision } : removed;
     // A privacy edit may leave only an expired prefix of a block that crosses the cutoff.
-    if (endMs <= kept) return removed;
+    if (endMs <= kept || endMs <= startMs) return removed;
     if ((clientId && !clients.some((c) => c.id === clientId)) || (projectId && !projects.some((p) => p.id === projectId && p.clientId === clientId))) {
       throw new SyncError("invalid_attribution");
     }
@@ -177,7 +180,7 @@ async function upload(tx: Tx, { orgId, memberId }: Scope, policy: Policy, retent
     }
     // Only the person's own correction moves time off what they've lost. An app up to beta 3 re-matches it by itself.
     if (old && lost(old) && !(attribution === "corrected" && clientId)) return keep(old, !summary);
-    return { ...key, start: new Date(startMs), end: new Date(endMs), kind, label, summary, app, clientId, projectId, confidence, attribution };
+    return { ...key, start: new Date(startMs), end: new Date(endMs), kind, label: cuts.length ? null : label, summary: cuts.length ? null : summary, app, clientId, projectId, confidence, attribution };
   });
   // Beta 3 sent one block for a merged stretch, then withdrew only that covering ID.
   if (appVersion === "2.0.0-beta.3") {
@@ -214,7 +217,7 @@ export async function desktopSync(scope: Scope, input?: unknown) {
       ${input ? sql`for share of o for no key update of m` : sql``}`);
     if (!rows[0]) throw new SyncError("denied");
     const { policy, retention } = rows[0];
-    if (!input) return { ...(await catalog(tx, scope, policy.timeZone)), timesheet: await reminder(tx, scope, policy) };
+    if (!input) return { ...(policy.appRules && { appRules: policy.appRules }), ...(await catalog(tx, scope, policy.timeZone)), timesheet: await reminder(tx, scope, policy) };
     await upload(tx, scope, policy, retention, input);
     // A migrated queue knows the time but not the former client. Confirm only what's still held, including on replay.
     const anonymous = input.blocks.filter(anonymousWork);

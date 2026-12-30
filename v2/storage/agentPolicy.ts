@@ -35,7 +35,7 @@ export class AgentPolicy implements GatePolicy {
    * sessions is excluded, since the session may have run in it.
    */
   hostAllowed = (host: SessionHost | null, atWallMs: number): boolean => {
-    if (host?.app_id) return this.rules.accepts(atWallMs, host.app_id, null) && !this.rules.excludedAt(host.app_id, host.app_path, atWallMs)
+    if (host?.app_id) return this.rules.accepts(atWallMs, host.app_id, null) && !this.rules.excludedAt(host.app_id, host.app_path, atWallMs, host.app_name)
     const rules = this.rules.exclusionsAt(atWallMs)
     return !this.unknownExcluded(new Privacy(rules), rules)
   }
@@ -49,15 +49,15 @@ export class AgentPolicy implements GatePolicy {
     const app = host.app_id.toLowerCase()
     const spans: Span[] = this.rules.pauses.filter((p) => p.app_id !== null && pauseCovers(p, app)).map((p) => [p.since_wall_ms, pauseEnd(p)] as const)
     for (const t of this.rules.tombstones) if (t.kind === 'source' && t.app_id === app) spans.push([t.from_wall_ms ?? Number.NEGATIVE_INFINITY, t.to_wall_ms ?? Number.POSITIVE_INFINITY])
-    for (const p of this.rules.exclusionPeriods) if (p.privacy.excludes(host.app_id, host.app_path)) spans.push([p.from, p.to])
+    for (const p of this.rules.exclusionPeriods) if (p.privacy.excludes(host.app_id, host.app_path, null, host.app_name)) spans.push([p.from, p.to])
     return spans
   }
 
   /** Whether the app an agent session ran in is excluded now. */
-  hostExcluded = (host: SessionHost): boolean => host.app_id !== null && this.rules.privacy.excludes(host.app_id, host.app_path)
+  hostExcluded = (host: SessionHost): boolean => host.app_id !== null && this.rules.privacy.excludes(host.app_id, host.app_path, null, host.app_name)
 
   /** Whether the app an agent session ran in was excluded at a time. */
-  hostExcludedAt = (host: SessionHost, atWallMs: number): boolean => host.app_id !== null && this.rules.excludedAt(host.app_id, host.app_path, atWallMs)
+  hostExcludedAt = (host: SessionHost, atWallMs: number): boolean => host.app_id !== null && this.rules.excludedAt(host.app_id, host.app_path, atWallMs, host.app_name)
 
   /** The ranges an app was deleted for. */
   appDeleted = (appId: string): Span[] => {
@@ -78,7 +78,7 @@ export class AgentPolicy implements GatePolicy {
     if (this.db.prepare(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'agent_hosts'`).get() === undefined) return false
     // A session seen in an excluded app is kept without the app's name, so any such session counts.
     if (this.db.prepare(`SELECT 1 FROM agent_hosts WHERE basis = 'excluded' LIMIT 1`).get() !== undefined) return true
-    const seen = this.db.prepare('SELECT DISTINCT app_id, app_path FROM agent_hosts WHERE app_id IS NOT NULL').all() as SessionHost[]
-    return seen.some((h) => privacy.excludes(h.app_id, h.app_path))
+    const seen = this.db.prepare('SELECT DISTINCT app_id, app_path, app_name FROM agent_hosts WHERE app_id IS NOT NULL').all() as SessionHost[]
+    return seen.some((h) => privacy.excludes(h.app_id, h.app_path, null, h.app_name))
   }
 }
