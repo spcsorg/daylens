@@ -1,5 +1,5 @@
-import { randomBytes, randomUUID } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { appendFileSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
@@ -28,16 +28,16 @@ let env: Awaited<ReturnType<typeof seededDatabase>>;
 let n = 0;
 
 beforeAll(async () => {
-  if (!realOdoo) env = await seededDatabase();
+  if (!realOdoo && !desktopWeek) env = await seededDatabase();
 });
 beforeEach(() => {
   vi.spyOn(Date, "now").mockReturnValue(NOW);
-  if (!realOdoo) vi.mocked(appDb).mockReturnValue(env.db);
+  if (!realOdoo && !desktopWeek) vi.mocked(appDb).mockReturnValue(env.db);
 });
 afterAll(async () => {
   vi.restoreAllMocks();
   rmSync(folder, { recursive: true, force: true });
-  if (realOdoo) return;
+  if (realOdoo || desktopWeek) return;
   await env.pool.end();
   await env.drop();
 });
@@ -376,6 +376,45 @@ it("withdraws both halves after beta 3 merged two lost clients and one became av
 
 const realOdoo = process.env.GITHUB_ACTIONS === "true" && process.env.DAYLENS_TEST_REAL_ODOO === "1";
 
+const desktopWeek = process.env.DAYLENS_TEST_DESKTOP_WEEK;
+
+const fingerprint = (blocks: ReturnType<SyncQueue["pending"]>) => createHash("sha256").update(JSON.stringify(blocks)).digest("hex");
+
+function fixtureWeek() {
+  const projects = ["Survey", "Plan"].map((name, i) => ({
+    id: `00000000-0000-4000-8000-00000000001${i}`, clientId: `00000000-0000-4000-8000-00000000002${i}`, name: "Fixture " + name, code: "FIX-" + name.toUpperCase(),
+  }));
+  const days = ["16", "17", "18", "19", "20"].map((day, i) => ({
+    date: "2026-11-" + day, project: projects[i % 2]!, hours: i === 4 ? 7.75 : 8, description: "Review drawings " + (i + 1),
+  }));
+  return { days, projects };
+}
+
+it.skipIf(!desktopWeek)("records a desktop week and reopens the offline queue", async () => {
+  expect(["windows", "macos"]).toContain(desktopWeek);
+  expect(process.platform).toBe(desktopWeek === "windows" ? "win32" : "darwin");
+  const { days, projects } = fixtureWeek();
+  const file = path.join(folder, "offline.db");
+  let queue = new SyncQueue(file);
+  try {
+    await recordWeek(queue, {
+      timeZone: "UTC", projects: projects.map((p) => ({ ...p, keywords: [] })),
+      clients: projects.map((p, i) => ({ id: p.clientId, name: "Fixture client " + i, code: "CLIENT" + i, aliases: [], domains: [], emailDomains: [] })),
+    }, days);
+    const blocks = queue.pending(false);
+    expect(blocks).toHaveLength(40);
+    expect(blocks.reduce((sum, b) => sum + b.endMs - b.startMs, 0)).toBe(39.75 * HOUR);
+    expect(JSON.stringify(blocks)).not.toContain("private appointment");
+    queue.close();
+    queue = new SyncQueue(file);
+    expect(queue.pending()).toEqual(blocks);
+    const output = process.env.GITHUB_OUTPUT;
+    if (output) appendFileSync(output, `${desktopWeek}=${fingerprint(blocks)}\n`);
+  } finally {
+    queue.close();
+  }
+});
+
 async function recordWeek(queue: SyncQueue, catalog: import("../../app/shared/desktopSync.ts").SyncConfig,
   days: { date: string; hours: number; project: { id: string; name: string; clientId: string } }[]) {
   const { rig } = await import("../../tests/storage/support.ts");
@@ -384,6 +423,7 @@ async function recordWeek(queue: SyncQueue, catalog: import("../../app/shared/de
   const { openReadOnly } = await import("../../retrieval/reader.ts");
   const { Reader } = await import("../../app/reader/queries.ts");
   const { ReaderSync } = await import("../../app/reader/sync.ts");
+  const platform = desktopWeek === "windows" ? "windows" : "macos";
   resetSeq();
   const editor = app("app.editor", { name: "Editor" });
   const recording = rig(path.join(folder, "recording"), { holdDeletions: true });
@@ -393,12 +433,12 @@ async function recordWeek(queue: SyncQueue, catalog: import("../../app/shared/de
       for (const [from, to] of [[0, 4], [5, 6], [7, hours + 3]] as const) {
         const begin = start + from * HOUR;
         const end = start + to * HOUR;
-        recording.feed(line("session", { state: "unlocked", snapshot: false }, begin));
+        recording.feed(line("session", { state: "unlocked", snapshot: false }, begin, { platform }));
         const title = project.name + (from === 5 ? " private appointment" : " drawings");
         for (let t = begin; t < end; t += 30_000) {
-          recording.feed(focus(editor, title, t, t === begin ? "title_changed" : "reconcile"));
+          recording.feed({ ...focus(editor, title, t, t === begin ? "title_changed" : "reconcile"), platform });
         }
-        recording.feed(line("session", { state: "locked", snapshot: false }, end));
+        recording.feed(line("session", { state: "locked", snapshot: false }, end, { platform }));
       }
       queue.keep({ startMs: start + 5 * HOUR, endMs: start + 6 * HOUR }, true);
     }
@@ -456,12 +496,7 @@ it.skipIf(!realOdoo)("records five days, submits edits and retries an approved w
     const owner = { memberId: ownerId };
     const staff = { name: "Fixture Staff", email: "staff@odoo-fixture.example" };
     const weekStart = "2026-11-16";
-    const projects = ["Survey", "Plan"].map((name) => ({
-      id: randomUUID(), clientId: randomUUID(), name: "Fixture " + name, code: "FIX-" + name.toUpperCase(),
-    }));
-    const days = ["16", "17", "18", "19", "20"].map((day, i) => ({
-      date: "2026-11-" + day, project: projects[i % 2]!, hours: i === 4 ? 7.75 : 8, description: "Review drawings " + (i + 1),
-    }));
+    const { days, projects } = fixtureWeek();
     await db.insert(schema.orgs).values({
       id: orgId, name: "Fixture Firm", shortName: "Fixture", domains: ["odoo-fixture.example"],
       policy: { timeZone: "UTC", coreStart: 9 * 60, coreEnd: 17 * 60, workingDays: [1, 2, 3, 4, 5], leaveTypes: [], deadlineDay: 5, deadlineTime: 17 * 60 },
@@ -486,6 +521,8 @@ it.skipIf(!realOdoo)("records five days, submits edits and retries an approved w
       const refresh = await recordWeek(queue, catalog, days);
       const offline = queue.pending(false);
       expect(offline).toHaveLength(40);
+      expect(fingerprint(offline)).toBe(process.env.DAYLENS_MAC_WEEK);
+      expect(fingerprint(offline)).toBe(process.env.DAYLENS_WINDOWS_WEEK);
       expect(JSON.stringify(offline)).not.toContain("private appointment");
       queue.close();
       queue = new SyncQueue(file);

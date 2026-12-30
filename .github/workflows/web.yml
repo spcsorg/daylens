@@ -61,7 +61,40 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
+  record:
+    strategy:
+      matrix:
+        include:
+          - os: macos-15
+            platform: macos
+          - os: windows-2025
+            platform: windows
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    outputs:
+      macos: ${{ steps.week.outputs.macos }}
+      windows: ${{ steps.week.outputs.windows }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 24
+      - run: npm ci --omit=dev --no-audit --no-fund && npm run build:sqlite
+        working-directory: v2
+      - run: npm ci
+        working-directory: v2/web
+      - name: Record the invented week and restart offline
+        id: week
+        working-directory: v2/web
+        env:
+          TZ: UTC
+          DAYLENS_TEST_DESKTOP_WEEK: ${{ matrix.platform }}
+        run: npm test -- tests/held-hours.test.ts -t 'desktop week'
+
   web:
+    needs: record
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     defaults:
@@ -106,7 +139,10 @@ jobs:
       - name: Install the recorder’s runtime dependencies
         working-directory: v2
         run: npm ci --omit=dev --no-audit --no-fund && npm run build:sqlite
-      - name: Record a week, approve it and retry delivery to Odoo 18
+      - name: Match both desktop weeks, approve and retry delivery to Odoo 18
+        env:
+          DAYLENS_MAC_WEEK: ${{ needs.record.outputs.macos }}
+          DAYLENS_WINDOWS_WEEK: ${{ needs.record.outputs.windows }}
         timeout-minutes: 10
         run: |
           network=daylens-odoo-test
