@@ -1,4 +1,4 @@
-import { isValidElement, type ReactElement, type ReactNode } from "react";
+import { createElement, isValidElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -9,6 +9,7 @@ import AdminLayout from "@/app/(admin)/layout";
 import OverviewPage from "@/app/(admin)/overview/page";
 import ReportsPage from "@/app/(admin)/reports/page";
 import SettingsPage from "@/app/(admin)/settings/page";
+import { TeamScreen } from "@/app/(admin)/team/TeamScreen";
 import MyWeekLayout from "@/app/my-week/layout";
 import MyWeekPage from "@/app/my-week/page";
 import type { ReportProps } from "@/app/(admin)/reports/parts";
@@ -56,6 +57,21 @@ describe("who can open Intelligence and Clients from the sidebar", () => {
     }
     as(employee);
     await expect(AdminLayout({ children: null })).rejects.toThrow("to /my-week");
+  });
+
+  it("separates the reviewer’s identity from navigation so the links can wrap below the account", async () => {
+    as(approver);
+    const html = renderToStaticMarkup(await AdminLayout({ children: "Review" }));
+    expect(html).toContain('class="reviewer-account"');
+    const nav = html.match(/<nav aria-label="Reviewer">(.+?)<\/nav>/)?.[1];
+    expect(nav).not.toContain(approver);
+    for (const href of ["/timesheets", "/team", "/my-week"]) expect(nav).toContain(`href="${href}"`);
+  });
+
+  it("keeps a lead’s chosen team name visible separately from the mobile navigation label", () => {
+    const team = { id: "t", name: "Accounting review", department: "Accounting", people: [] };
+    const html = renderToStaticMarkup(createElement(TeamScreen, { team }));
+    expect(html).toMatch(/class="header team-head".+<h1 class="title">Accounting review<\/h1>/);
   });
 
   it("answers a team admin from their teams only, and refuses a team outside them", async () => {

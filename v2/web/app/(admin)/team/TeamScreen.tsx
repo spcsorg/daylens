@@ -22,7 +22,7 @@ export function TeamScreen({ team }: { team: MyTeam }) {
     });
   return (
     <>
-      <Header title={(team.id && team.name) || "Your team"} sub={team.id ? `${joined} ${joined === 1 ? "person" : "people"} from ${team.department}` : team.department} />
+      <Header className={team.id ? "team-head" : undefined} title={(team.id && team.name) || "Your team"} sub={team.id ? `${joined} ${joined === 1 ? "person" : "people"} from ${team.department}` : team.department} />
       <div className="scroll">
         {!team.department ? (
           <Empty lede="You aren’t in a department yet." line="Ask the firm’s owner to put you in one." />
@@ -35,7 +35,7 @@ export function TeamScreen({ team }: { team: MyTeam }) {
           </form>
         ) : (
           <div className="settings-stack">
-            <div className="settings-card">
+            <div className="settings-card team-members">
               {!team.people.length && <p className="quiet-line">No one else is in {team.department} yet.</p>}
               {team.people.map((p) => (
                 <div key={p.id} className="settings-row">

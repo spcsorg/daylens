@@ -37,6 +37,12 @@ h1, h2, h3, p { margin: 0; }
 
 /* Shell (shell/shell.css) */
 .window { display: flex; height: 100dvh; background: var(--bg-window); }
+.window.reviewer { flex-direction: column; }
+.reviewer-bar, .reviewer-account, .reviewer-bar nav { display: flex; align-items: center; gap: var(--space-8); }
+.reviewer-bar { flex: none; padding: 10px var(--space-16); border-bottom: 1px solid var(--ent-line); }
+.reviewer-account { flex: 1; min-width: 0; }
+.reviewer-account .rail-logo { flex: none; }
+.reviewer-account span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sidebar {
   --ink: var(--ent-ink); --secondary: var(--ent-secondary); --muted: var(--ent-muted); --line: var(--ent-line);
   --bg-sidebar: var(--ent-rail); --bg-hover: var(--ent-hover); --focus: var(--ent-action);
@@ -82,6 +88,10 @@ h1, h2, h3, p { margin: 0; }
 @keyframes page-in { from { opacity: 0; } }
 @media (max-width: 760px) {
   .window { flex-direction: column; }
+  .reviewer-bar { flex-wrap: wrap; padding: var(--space-8) var(--space-12); }
+  .reviewer-bar nav { order: 1; flex-basis: 100%; gap: var(--space-4); }
+  .reviewer-bar nav a { flex: 1; padding-inline: var(--space-4); }
+  .reviewer-bar .btn.small { height: 40px; }
   .topbar { display: flex; align-items: center; gap: var(--space-8); height: 52px; flex: none; padding: 0 var(--space-12); border-bottom: 1px solid var(--ent-line); }
   .topbar .icon-btn { width: 44px; height: 44px; color: var(--ent-secondary); }
   .topbar-title { flex: 1; min-width: 0; text-align: center; font: var(--ent-headline); letter-spacing: -0.005em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -97,8 +107,9 @@ h1, h2, h3, p { margin: 0; }
   #rail-menu { inset: 56px 8px auto auto; width: min(300px, 100% - 16px); max-height: calc(100dvh - 64px); }
   .main .header { padding: var(--space-16) 20px; flex-wrap: wrap; row-gap: var(--space-12); }
   .main .header .title { position: absolute; clip-path: inset(50%); }
+  .reviewer .main .header .title, .main :is(.person-head, .team-head) .title { position: static; clip-path: none; white-space: normal; overflow-wrap: anywhere; font: var(--ent-title); }
   .main .header .grow { flex-basis: 100%; }
-  .main .header .avatar + .grow { flex-basis: calc(100% - 104px); }
+  .main .header .avatar + .grow { flex-basis: calc(100% - 110px); }
   .main .header .subhead { white-space: normal; overflow-wrap: anywhere; }
   .main .header .btn.small, .lead .btn.small { height: 40px; }
   .main .header .segmented { flex: 1; }
@@ -603,6 +614,7 @@ a.att-cell:hover { outline: 2px solid var(--ent-border); outline-offset: 1px; }
   .detail .kv { grid-template-columns: minmax(0, 1fr); gap: 6px; }
   .settings-tabs { column-gap: var(--space-16); }
   .settings-stack .settings-row { flex-direction: column; align-items: flex-start; gap: 10px; }
+  .team-members .settings-row { flex-direction: row; align-items: center; overflow-wrap: anywhere; }
   .settings-stack .toolbar { max-width: 100%; }
   :is(.settings-members, .audit-log), :is(.settings-members, .audit-log) tbody { display: block; }
   :is(.settings-members, .audit-log) thead { position: absolute; clip-path: inset(50%); width: 1px; overflow: hidden; }

@@ -13,6 +13,7 @@ export function RequestChange({ week, memberId }: { week: MyWeek; memberId: stri
   if (week.changeRequest) return <p className="week-note" role="status"><b>Change requested</b>{week.changeRequest}</p>;
   const send = () => {
     if (version === null || busy || !reason.trim()) return;
+    setError(null);
     start(async () => {
       const problem = await requestChange(memberId, week.weekStart, version, reason).catch(() => "Check your connection and try again.");
       if (problem) return setError(problem);

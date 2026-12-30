@@ -13,7 +13,7 @@ import { getReports } from "../lib/data/reports.ts";
 const origin = "http://localhost:3131";
 const out = process.env.DAYLENS_PROOF_DIR;
 const mode = process.argv[2] ?? "all";
-assert(["all", "admin", "lead", "phone", "partner", "mobileReports", "secondary", "timings"].includes(mode));
+assert(["all", "admin", "lead", "phone", "partner", "mobileReports", "secondary", "offline", "timings"].includes(mode));
 assert(out && process.env.DAYLENS_DEV_SIGN_IN === "1" && !process.env.CLERK_SECRET_KEY && !process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY);
 const url = new URL(process.env.DATABASE_URL);
 assert(url.hostname === "localhost" && url.username === "fixture" && url.searchParams.get("host") === `/tmp/daylens-check-${url.port}`);
@@ -66,6 +66,9 @@ async function secondary() {
   await shot(page, "people");
   await person.click();
   await page.locator(".week").waitFor();
+  const name = page.locator(".person-head .title");
+  assert.equal(await name.innerText(), "Aline Uwera");
+  assert.equal(await name.evaluate(el => getComputedStyle(el).clipPath), "none");
   await shot(page, "person-week");
   await page.locator(".week-block").first().click();
   await page.locator(".hour").first().waitFor();
@@ -95,12 +98,46 @@ async function secondary() {
   assert.deepEqual(errors, []);
   await page.close();
 }
+async function offline() {
+  const page = await login("Theo Rukundo", true);
+  await page.goto(origin + "/my-week");
+  const entry = page.locator('textarea[aria-label^="Description"]').first();
+  await entry.fill("Meeting notes");
+  const failPost = (route) => route.request().method() === "POST" ? route.abort("internetdisconnected") : route.continue();
+  await page.route("**/my-week**", failPost);
+  await button(page, "Save draft").click();
+  const alert = page.getByRole("alert").filter({ hasText: "Check your connection" });
+  await alert.waitFor();
+  assert.equal(await entry.inputValue(), "Meeting notes");
+  const box = await alert.boundingBox();
+  assert(box && box.y >= 0 && box.y + box.height <= page.viewportSize().height);
+  await shot(page, "draft-offline");
+  await page.close();
+
+  const submitted = await login("Grace Mukamana", true);
+  await submitted.goto(origin + "/my-week");
+  await button(submitted, "Request a change").click();
+  await submitted.getByRole("dialog").locator("textarea").fill("Please return my week.");
+  await submitted.route("**/my-week**", failPost);
+  await button(submitted, "Send request").click();
+  const failure = submitted.getByText("Check your connection and try again.");
+  await failure.waitFor();
+  const retry = Promise.withResolvers();
+  await submitted.route("**/my-week**", route => retry.resolve(route), { times: 1 });
+  await button(submitted, "Send request").click();
+  await button(submitted, "Sending…").waitFor();
+  assert.equal(await failure.isVisible(), false);
+  await (await retry.promise).abort("internetdisconnected");
+  await failure.waitFor();
+  await submitted.close();
+}
 async function run() {
   await mkdir(out, {recursive:true});
   const check = await one(`select current_user = 'fixture' and current_database() = 'postgres' and inet_server_addr() is null and
     count(*) >= 40 and bool_and(email like '%@kestrelvale.example' and (clerk_subject is null or clerk_subject like 'sample:%')) as safe from members`);
   assert(check.safe);
   browser = await chromium.launch({headless:true, executablePath:process.env.HEADLESS_SHELL});
+  if (mode === "offline" || mode === "all") await offline();
   if (mode === "secondary" || mode === "all") await secondary();
   if (mode === "admin" || mode === "all") await directory();
   for (const mobile of [false, true]) {

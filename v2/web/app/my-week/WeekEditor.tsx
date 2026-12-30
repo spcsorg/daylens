@@ -91,7 +91,6 @@ export function WeekEditor({ week, current, summary, connector, request }: { wee
         }}>
           {week.reviewNote && <p className="week-note"><b>{status === "rejected" ? "Sent back for changes" : "Reopened for review"}</b>{week.reviewNote}</p>}
           {editable && unused && <p className="week-sub">No projects are assigned to you this week.</p>}
-          {error && <p role="alert" className="notice problem">{error}</p>}
           <fieldset disabled={busy}>
             {!(blank && unused) && days.map(({ date, seconds, unassignedSeconds, projects: recordedFor }) => {
               const day = longDate(date);
@@ -177,7 +176,9 @@ export function WeekEditor({ week, current, summary, connector, request }: { wee
             )}
           </fieldset>
           {editable && (lines.length > 0 || draft || saved) && <div className="week-actions">
-            <span className="grow" role="status">{busy ? "Saving…" : draft ? "Unsaved changes" : saved ? "Draft saved" : ""}</span>
+            {error
+              ? <span className="grow field-error" role="alert">{error}</span>
+              : <span className="grow" role="status">{busy ? "Saving…" : draft ? "Unsaved changes" : saved ? "Draft saved" : ""}</span>}
             <button type="submit" className="btn secondary small" disabled={busy}>Save draft</button>
             {lines.length > 0 && <button type="submit" name="submitWeek" className="btn primary small" disabled={busy}>
               {status === "rejected" ? "Resubmit week" : "Submit week"}
