@@ -85,7 +85,7 @@ it("stays off without a key, without a cap, and with either cap at zero", async 
     const res = await ask();
     expect([res.status, await res.json()]).toEqual([403, { error: "off" }]);
   };
-  for (const [firmDollars, person] of [[0, 0], [50, 0]] as const) {
+  for (const [firmDollars, person] of [[0, 0], [50, 0], [0, 5]] as const) {
     await cap(firmDollars, person);
     await off();
   }
@@ -179,15 +179,47 @@ it("never lets calls made together pass the cap", async () => {
   // Each sets aside about 17 cents, so 50 cents has room for two.
   await cap(0.5, 0.5);
   const held: ServerResponse[] = [];
-  reply = (res) => held.push(res);
-  const all = Array.from({ length: 6 }, () => ask());
-  await vi.waitFor(async () => expect(await calls()).toHaveLength(2));
-  await vi.waitFor(() => expect(held).toHaveLength(2));
-  held.forEach(whole);
-  const answers = await Promise.all(all);
+  // Return the headers, but keep every reservation open until all six requests have a decision.
+  reply = (res) => {
+    held.push(res);
+    res.writeHead(200, { "content-type": "text/event-stream" }).write(START);
+  };
+  const answers = await Promise.all(Array.from({ length: 6 }, () => ask()));
+  held.forEach((res) => res.end(WORDS + END));
   expect(answers.map((r) => r.status).sort()).toEqual([200, 200, 402, 402, 402, 402]);
   await Promise.all(answers.map((r) => r.text()));
   expect((await calls()).map((c) => c.cost)).toEqual([COST, COST]);
+});
+
+it("counts one person’s outstanding reservation against the firm while another asks", async () => {
+  await cap(0.30, 0.30);
+  let finish!: () => void;
+  reply = (res) => {
+    res.writeHead(200, { "content-type": "text/event-stream" }).write(START);
+    finish = () => res.end(END);
+  };
+  const first = await ask();
+  try {
+    signIn("Paul Mwangi");
+    reply = whole;
+    const second = await ask();
+    expect(second.status).toBe(402);
+    expect(await second.json()).toMatchObject({ scope: "firm" });
+    expect(asked).toHaveLength(1);
+  } finally {
+    finish();
+    await first.text();
+  }
+  await (await ask()).text();
+  expect(asked).toHaveLength(2);
+});
+
+it("holds a possibly billed call against the cap after a proxy lost the connection", async () => {
+  await cap(0.30, 0.30);
+  reply = (res) => res.writeHead(499).end();
+  expect((await ask()).status).toBe(502);
+  expect((await ask()).status).toBe(402);
+  expect(asked).toHaveLength(1);
 });
 
 it("charges nothing only when the AI certainly did nothing, and says nothing it was told", async () => {
@@ -238,8 +270,23 @@ it("keeps an answer that broke off, or didn't say what it used, at the most it c
     setTimeout(() => res.destroy(), 50);
   }, false);
   await most(stream(START + WORDS), true);
+  await most(stream(START + START + END), true);
+  await most(stream(START + END + event("message_delta", { usage: { output_tokens: 0 } })), true);
+  await most(stream(event("message_delta", { usage: { output_tokens: 1 } }) + START + END), true);
   await most(stream(event("message_start", { message: { usage: { output_tokens: 1 } } }) + WORDS + END), true);
   await most(stream(START + WORDS + event("message_stop", {})), true);
+  await most(stream(START + event("message_delta", { usage: { input_tokens: null, output_tokens: 50 } }) + event("message_stop", {})), true);
+});
+
+it("keeps the reservation when a usage correction cannot be read", async () => {
+  await cap(0.30, 0.30);
+  const partial = event("message_delta", { usage: { output_tokens: 2 } });
+  const broken = 'event: message_delta\ndata: {"usage":{"output_tokens":\n\n';
+  const answer = START + WORDS + partial + broken + event("message_stop", {});
+  reply = (res) => res.writeHead(200, { "content-type": "text/event-stream" }).end(answer);
+  expect(await (await ask()).text()).toBe(answer);
+  expect((await ask()).status).toBe(402);
+  expect(asked).toHaveLength(1);
 });
 
 it("counts an answer the person stopped as what it was", async () => {

@@ -101,8 +101,8 @@ export async function answerChat(session: Session, body: unknown, db: Db = appDb
   }
   if (!answer.ok || !answer.body) {
     void answer.body?.cancel().catch(() => {});
-    // Turned away, or too busy to start. Any other server error may have come after some work.
-    if ((answer.status >= 400 && answer.status < 500) || answer.status === 529) await release();
+    // Only known refusals. A proxy can return 499 after the provider has already started work.
+    if ([400, 401, 402, 403, 404, 413, 429, 529].includes(answer.status)) await release();
     serverFailure("AiFailed");
     return answer.status === 429 || answer.status === 529 ? no(503, { error: "busy" }) : no(502, { error: "failed" });
   }
