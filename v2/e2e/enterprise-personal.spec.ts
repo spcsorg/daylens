@@ -86,9 +86,10 @@ test('a signed-in employee finds and edits past work offline and finds the saved
 
 const timesheet = (d: Daylens) => d.window.getByRole('navigation').getByRole('button', { name: /^My timesheet/ })
 const tuesday = (d: Daylens) => d.window.getByRole('region', { name: 'Tuesday 4 March' })
-const employee = async (d: Daylens) => {
+const employee = async (d: Daylens, version = 0) => {
   const service = await fakeServices(d)
-  await service.evaluate((s, firm) => void (s.firm = firm), { firm: firmOf('employee'), answers })
+  const week = { ...answers['my-week'], version }
+  await service.evaluate((s, firm) => void (s.firm = firm), { firm: firmOf('employee'), answers: { 'my-week': week } })
   await sized(d, size)
   await signIn(d)
   await timesheet(d).click()
@@ -130,16 +131,29 @@ test('an offline week keeps the last edit after quitting and waits for the emplo
     expect(takeErrors(d)).toEqual([])
     await d.app.close()
     d = await open(d.world)
-    const online = await employee(d)
+    const online = await employee(d, 2)
+    await sized(d, { width: 900, height: 640 })
     await expect(tuesday(d).getByRole('spinbutton')).toHaveValue('6.5')
     await expect(tuesday(d).getByRole('textbox')).toHaveValue(description)
+    const useEdits = d.window.getByRole('button', { name: 'Use my edits for the updated week' })
+    await expect(useEdits).toBeVisible()
+    await expect(d.window.getByRole('button', { name: 'Send for approval' })).toBeDisabled()
+    const lines = await d.window.locator('.firm-foot [role="status"]').evaluate(status => {
+      const text = document.createRange()
+      text.selectNodeContents(status.lastChild!)
+      return text.getClientRects().length
+    })
+    expect(lines, 'Not saved yet stays on one line beside or below the conflict action').toBe(1)
+    await attach(d, 'week-updated-elsewhere')
+    await useEdits.click()
+    await expect(d.window.getByRole('button', { name: 'Send for approval' })).toBeEnabled()
     await attach(d, 'draft-restored')
     expect(await online.evaluate(s => s.changes)).toEqual([])
     await d.window.getByRole('button', { name: 'Send for approval' }).click()
     await expect(d.window.getByText('Waiting for approval')).toBeVisible()
     await attach(d, 'sent-once')
     expect(await online.evaluate(s => s.changes)).toMatchObject([{
-      change: 'my-week', body: { submit: true, lines: expect.arrayContaining([expect.objectContaining({ hours: 6.5, description })]) },
+      change: 'my-week', body: { version: 2, submit: true, lines: expect.arrayContaining([expect.objectContaining({ hours: 6.5, description })]) },
     }])
     expect(takeErrors(d)).toEqual([])
   } finally {

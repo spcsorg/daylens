@@ -396,6 +396,16 @@
   color: var(--text-3);
 }
 
+.firm-foot > .grow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.firm-foot > .grow .btn {
+  margin-left: calc(-1 * var(--space-16));
+}
+
 /* Reports */
 .firm-stats {
   display: grid;
