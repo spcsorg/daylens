@@ -588,3 +588,34 @@ it.skipIf(!realOdoo)("records five days, submits edits and retries an approved w
     }
   }
 }, 180_000);
+
+it("confirms an empty receipt when an interrupted upload never reached the firm", async () => {
+  const who = await person();
+  const retry = batchOf(randomUUID(), { ...old3(0, 60, 2, null), label: null });
+  expect(await desktopSync(who, retry)).toEqual({ ok: true, held: [] });
+  expect(await desktopSync(who, retry)).toEqual({ ok: true, held: [] });
+});
+
+it("does not confirm an empty receipt for an older revision of live time", async () => {
+  const who = await person();
+  const c = await client("Audit");
+  await onProject(who, c);
+  const id = randomUUID();
+  await desktopSync(who, batchOf(id, old3(0, 60, 3, c.id)));
+  const reply = await desktopSync(who, batchOf(id, { ...old3(0, 60, 2, null), label: null }));
+  expect(reply).toEqual({ ok: true });
+  expect(await firm(who, c)).toBe(60);
+});
+
+it("takes back the private end of an hour even when the remaining minutes expired", async () => {
+  const who = await person();
+  const c = await client("Audit");
+  await onProject(who, c);
+  const device = randomUUID();
+  const cutoff = Date.parse("2025-10-26T22:00:00Z");
+  const row = { ...old3(0, 60, 1, c.id), startMs: cutoff - 30 * MIN, endMs: cutoff + 30 * MIN };
+  await desktopSync(who, batchOf(device, row));
+  expect(await firm(who, c)).toBe(60);
+  await desktopSync(who, batchOf(device, { ...row, revision: 2, endMs: cutoff, clientId: null, label: null }));
+  expect(await firm(who, c)).toBe(0);
+});

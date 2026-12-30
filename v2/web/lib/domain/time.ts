@@ -4,8 +4,11 @@ export const DAY_MS = 86_400_000;
 /** Less than this in a day reads as no activity: a glance at email on a day off isn't a day worked. */
 export const ACTIVE_DAY_SECONDS = 15 * 60;
 
+let last: { zone: string; format: Intl.DateTimeFormat } | undefined;
+
 function offsetMinutes(ms: number, timeZone: string): number {
-  const parts = new Intl.DateTimeFormat("en-US", {
+  // Reuse the formatter across a firm's blocks, but calculate the offset at each instant.
+  if (last?.zone !== timeZone) last = { zone: timeZone, format: new Intl.DateTimeFormat("en-US", {
     timeZone,
     hourCycle: "h23",
     year: "numeric",
@@ -13,7 +16,8 @@ function offsetMinutes(ms: number, timeZone: string): number {
     day: "2-digit",
     hour: "2-digit",
     minute: "2-digit",
-  }).formatToParts(ms);
+  }) };
+  const parts = last.format.formatToParts(ms);
   const get = (type: string) => Number(parts.find((p) => p.type === type)?.value);
   const asUtc = Date.UTC(get("year"), get("month") - 1, get("day"), get("hour"), get("minute"));
   return Math.round((asUtc - Math.floor(ms / MINUTE) * MINUTE) / MINUTE);

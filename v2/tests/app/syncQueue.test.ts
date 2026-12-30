@@ -323,3 +323,22 @@ test('a refused mixed batch retries a valid replacement under its own client', (
   queue.replaceDay(day, [{ ...replacement, label: 'edited' }], () => ({ here: [block], hushed: [] }))
   assert.equal(queue.pending()[0]?.clientId, 'new')
 })
+
+test('after an interrupted upload only confirmed client time stays frozen', (t) => {
+  for (const received of [undefined, [], [{ id: block.id, startMs, endMs: startMs + 30_000 }]]) {
+    const queue = new SyncQueue(':memory:')
+    t.after(() => queue.close())
+    queue.setConfig(config)
+    queue.replaceDay(day, [block])
+    queue.pending()
+    queue.setConfig({ ...config, clients: [], projects: [] })
+    const now = () => ({ here: [block], hushed: [] })
+    queue.replaceDay(day, [], now)
+    queue.ack(queue.pending(), received)
+    const kept = received === undefined ? block.endMs : received[0]?.endMs ?? startMs
+    assert.deepEqual(queue.held(block), kept === startMs ? [] : [{ startMs, endMs: kept }])
+    queue.replaceDay(day, [{ ...block, clientId: 'orchard', projectId: null }], now)
+    assert.deepEqual(queue.pending().filter(x => x.clientId === 'orchard').map(x => [x.startMs, x.endMs]),
+      kept === block.endMs ? [] : [[kept, block.endMs]])
+  }
+})

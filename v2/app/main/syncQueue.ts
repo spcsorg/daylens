@@ -296,21 +296,40 @@ export class SyncQueue {
     this.beforeUpload.clear()
   }
 
-  ack(blocks: readonly SyncBlock[], held: readonly HeldReceipt[] = []): void {
+  ack(blocks: readonly SyncBlock[], held?: readonly HeldReceipt[]): Set<string> {
+    const changed = new Set<string>()
     // Drop acknowledged content. Keep its digest and revision for later corrections or deletions.
-    const clear = this.db.prepare('UPDATE blocks SET pending = NULL WHERE id = ? AND revision = ?')
+    const clear = this.db.prepare<[string, number], { day: string; sentClientId: string | null }>(
+      'UPDATE blocks SET pending = NULL WHERE id = ? AND revision = ? AND pending IS NOT NULL RETURNING day, sentClientId',
+    )
     const forget = this.db.prepare('DELETE FROM receipts WHERE id = ?')
+    const release = this.db.prepare(`UPDATE blocks SET digest = NULL, sentClientId = NULL, sentProjectId = NULL,
+      clientId = NULL, projectId = NULL WHERE id = ?`)
+    const limit = this.db.prepare('UPDATE blocks SET sentStartMs = ?, sentEndMs = ? WHERE id = ?')
     const remember = this.db.prepare('INSERT INTO receipts VALUES (?, ?, ?)')
     this.db.transaction(() => {
-      for (const { id, revision, startMs, endMs, deleted, clientId } of blocks) {
-        if (!clear.run(id, revision).changes) continue
+      for (const { id, revision, startMs, endMs, deleted, clientId, label, kind } of blocks) {
+        const row = clear.get(id, revision)
+        if (!row) continue
         forget.run(id)
+        // Older servers omit receipts. Only an explicit answer can release time after a lost reply.
+        if (!held || deleted || clientId || label !== null || kind !== 'work') continue
         const part = held.find((x) => x.id === id)
-        if (!deleted && !clientId && part && part.startMs >= startMs && part.endMs <= endMs && part.endMs > part.startMs) {
+        if (!part) {
+          release.run(id)
+          if (row.sentClientId) changed.add(row.day)
+        } else if (part.startMs >= startMs && part.endMs <= endMs && part.endMs > part.startMs) {
+          if (row.sentClientId && (part.startMs !== startMs || part.endMs !== endMs)) changed.add(row.day)
+          limit.run(part.startMs, part.endMs, id)
           remember.run(id, part.startMs, part.endMs)
         }
       }
     })()
+    return changed
+  }
+
+  hasPending(): boolean {
+    return !!this.db.prepare('SELECT 1 FROM blocks WHERE pending IS NOT NULL LIMIT 1').get()
   }
 
   close(): void {

@@ -499,3 +499,17 @@ test('web work still waits when the firm clock jumps from 23:59 to 01:00', async
     { date: '2034-09-03', here_ms: 0, waits_ms: 10 * MIN },
   ])
 })
+
+test('the next batch rematches an older day when the first upload never reached the firm', async t => {
+  const { sync, excel, r, nine } = workday(t)
+  excel(0, 20)
+  r.clock.t += 5 * 24 * HOUR
+  const run = (config: SyncConfig) => sync.batch({ type: 'sync', config }, () => {})
+  const first = await run(PINE)
+  assert.equal(first.blocks[0]?.clientId, 'pine')
+  const retry = await run({ ...PINE, clients: [{ ...PINE.clients[0]!, id: 'replacement' }] })
+  assert.equal(retry.blocks[0]?.clientId, null)
+  const next = await sync.batch({ type: 'sync-ack', blocks: retry.blocks, held: [] }, () => {})
+  assert.deepEqual(next.blocks.map(b => [b.clientId, b.startMs, b.endMs, b.revision]), [['replacement', nine, nine + 20 * MIN, 3]])
+  assert.deepEqual((await sync.batch({ type: 'sync-ack', blocks: next.blocks }, () => {})).blocks, [])
+})
