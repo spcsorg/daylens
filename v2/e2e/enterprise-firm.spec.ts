@@ -49,12 +49,15 @@ test('an admin’s pages open at once while the server takes two seconds, in lig
   try {
     for (const name of PLACES) await expect(place(d, name)).toBeVisible()
     await expect(place(d, 'Approvals')).toHaveAccessibleName('Approvals, 2 waiting on you')
-    await expect.poll(() => service.evaluate((s) => s.read)).toEqual(expect.arrayContaining(['my-week', 'approvals', 'clients', 'people', 'reports', 'directory']))
+    const pages = firmOf('admin').pages
+    await d.window.waitForFunction((names) => names.every((page) => performance.getEntriesByName(`firm-ready-${page}`).length), pages)
+    const ready = await d.window.evaluate((names) => names.map((page) => performance.getEntriesByName(`firm-ready-${page}`)[0]!.startTime), pages)
+    console.log('DAYLENS_FIRM_READY_MS ' + Math.round(Math.max(...ready)))
     await service.evaluate((s) => void (s.firmMs = 2000))
     const took: Record<string, number> = {}
     for (const [name, content] of [['My timesheet', '.firm-day'], ['Approvals', '.firm-row'], ['Clients', '.firm-row'], ['People', '.firm-row'], ['Reports', '.firm-stats']] as const) {
       took[name] = await click(d, name, content)
-      expect(took[name]).toBeLessThan(1000)
+      expect(took[name], name).toBeLessThan(1000)
     }
     console.log('DAYLENS_FIRM_CLICKS ' + JSON.stringify(took))
     await service.evaluate((s) => void (s.firmMs = 0))

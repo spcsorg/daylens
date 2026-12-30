@@ -55,6 +55,10 @@ async function ask(page: FirmRead | '', query: Query = {}): Promise<void> {
       return say()
     }
     answers.set(key, { data: keep(was?.data, data), error: null, at: Date.now() })
+    if (!was && page && !Object.keys(query).length && data) {
+      performance.clearMarks(`firm-ready-${page}`)
+      performance.mark(`firm-ready-${page}`)
+    }
     return say()
   }
   // The account itself was turned away, or the server has no such pages: nothing of the firm stays.
