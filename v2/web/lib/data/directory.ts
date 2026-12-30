@@ -12,6 +12,8 @@ export type DirectoryEdit =
   | { kind: "createTeam"; name: string };
 
 export function editDirectory(session: Session, input: DirectoryEdit, db: Db = appDb()) {
+  // Settings checks who names this approver before changing their role.
+  const approver = input.kind === "approver" && input.approverId ? { memberId: input.approverId } : undefined;
   return asWriter(session, db, async (tx, t, access) => {
     if (access.teamIds !== null) throw new AccessError("You need admin access to the whole firm.");
     requirePower(access, "add");
@@ -67,5 +69,5 @@ export function editDirectory(session: Session, input: DirectoryEdit, db: Db = a
         : await tx.delete(clientAssignments).where(and(eq(clientAssignments.orgId, orgId), eq(clientAssignments.memberId, memberId), eq(clientAssignments.clientId, clientId)));
       if (result.rowCount) await audit(tx, access, assigned ? "client.assigned" : "client.unassigned", target, clientId);
     } else throw new ValidationError({ form: "Choose a directory change." });
-  }, input.kind === "createTeam" ? "create" : input.kind === "team" ? input : undefined);
+  }, input.kind === "createTeam" ? "create" : input.kind === "team" ? input : approver);
 }

@@ -84,12 +84,13 @@ function Sheet({ row, admin, timeZone }: { row: QueueRow; admin: boolean; timeZo
     toast(failed ? { text: failed, error: true } : { text: `Approved ${row.name}’s week.` })
   }
   const status = data?.status ?? row.status
+  const currentTotals = !data || (data.id === row.sheet?.id && data.version === row.sheet.version)
   return (
     <div className="app-detail" aria-label={row.name}>
       <div className="app-head">
         <div className="grow">
           <h2 className="app-name">{row.name}</h2>
-          <p className="app-time">{row.sheet ? `${time(row.hours * 3600)} entered · ${time(row.trackedSeconds)} recorded · ${time(row.billableHours * 3600)} billable` : `${time(row.trackedSeconds)} recorded`}</p>
+          {currentTotals && <p className="app-time">{row.sheet ? `${time(row.hours * 3600)} entered · ${time(row.trackedSeconds)} recorded · ${time(row.billableHours * 3600)} billable` : `${time(row.trackedSeconds)} recorded`}</p>}
         </div>
         {status === 'submitted' && (
           <>
@@ -107,7 +108,7 @@ function Sheet({ row, admin, timeZone }: { row: QueueRow; admin: boolean; timeZo
           </Button>
         )}
       </div>
-      {status === 'submitted' && flags(row).map((f) => <p key={f} className="firm-flag">{f}</p>)}
+      {currentTotals && status === 'submitted' && flags(row).map((f) => <p key={f} className="firm-flag">{f}</p>)}
       {data?.note && (
         <div className="firm-note">
           <b>{status === 'rejected' ? 'Sent back' : 'Reopened'}</b>
@@ -180,8 +181,10 @@ function Reason({ asking, first, review, onClose }: { asking: 'send-back' | 'reo
   const [failed, setFailed] = useState<string | null>(null)
   const toast = useToast()
   const back = asking === 'send-back'
-  const sheet = { id: review.id, version: review.version }
+  const [sheet] = useState({ id: review.id, version: review.version })
+  const changed = !busy && (sheet.id !== review.id || sheet.version !== review.version)
   const save = async () => {
+    if (changed) return
     setBusy(true)
     const problem = await change(back ? { change: 'send-back', body: { sheet, comment: text } } : { change: 'reopen', body: { sheet, reason: text } })
     setBusy(false)
@@ -200,9 +203,9 @@ function Reason({ asking, first, review, onClose }: { asking: 'send-back' | 'reo
         }}
       >
         <textarea className="field" rows={3} autoFocus aria-label={back ? 'What should change' : 'Why'} placeholder={back ? 'What should change?' : 'Why does it need reopening?'} value={text} onChange={(e) => setText(e.target.value)} />
-        {failed && <p role="alert">{failed}</p>}
+        {(changed || failed) && <p role="alert">{changed ? 'This week changed. Cancel and check it again.' : failed}</p>}
         <div className="dialog-actions">
-          <Button kind="primary" type="submit" loading={busy} disabled={!text.trim()}>
+          <Button kind="primary" type="submit" loading={busy} disabled={changed || !text.trim()}>
             {back ? 'Send back' : 'Reopen'}
           </Button>
           <Button onClick={onClose}>Cancel</Button>

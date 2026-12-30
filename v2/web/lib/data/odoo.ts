@@ -163,7 +163,7 @@ async function send(session: Session, args: { weekStart: string; teamId?: string
     const ids = sheets.map((x) => x.id);
     const sent = ids.length ? await tx.select().from(s.odooLines).where(inArray(s.odooLines.timesheetId, ids)) : [];
     return { orgId: access.org.id, conn, sheets, sent };
-  });
+  }, "snapshot");
   const result: OdooResult = { sent: [], skipped: [] };
   if (!plan.sheets.length) return result;
   const key = await apiKey(db, plan.orgId);

@@ -129,11 +129,11 @@ export async function audit(tx: Tx, access: { org: { id: string }; member: { id:
 type Lock = "create" | "clients" | { memberId: string };
 
 /** `locks` hold other writes of their kind back until this one is saved. One that needs two takes "create" first. */
-export function asWriter<T>(session: Session, db: Db, fn: (tx: Tx, t: Tables, access: Access) => Promise<T>, ...locks: (Lock | undefined)[]) {
+export function asWriter<T>(session: Session, db: Db, fn: (tx: Tx, t: Tables, access: Access) => Promise<T>, ...locks: (Lock | undefined)[] | ["snapshot"]) {
   return asAdmin(db, session.memberId, async (tx) => {
     // Only owners can lock org or member rows for update. Serialize before reading the directory.
     for (const lock of locks) {
-      if (!lock) continue;
+      if (!lock || lock === "snapshot") continue;
       const key = lock === "create" ? ":teams" : lock === "clients" ? ":clients" : `:teams:${lock.memberId}`;
       await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(app_org_id()::text || ${key}, 0))`);
     }
@@ -145,7 +145,7 @@ export function asWriter<T>(session: Session, db: Db, fn: (tx: Tx, t: Tables, ac
       if (now!.looking) throw new AccessError(LOOKING);
     }
     return fn(tx, t, access);
-  });
+  }, locks[0] === "snapshot" ? { isolationLevel: "repeatable read" } : undefined);
 }
 
 /** asWriter, for someone who may add clients. */
