@@ -77,7 +77,7 @@ export default function PrivacyPage() {
                 </tr>
                 <tr>
                   <td>An hour being written by AI (with a little context from the hours around it), or a question in Ask</td>
-                  <td>The AI provider you chose, straight from your computer</td>
+                  <td>Your chosen AI provider. Firm-hosted Enterprise Chat goes through your firm’s server to Anthropic.</td>
                   <td>Yes. Choose no AI</td>
                 </tr>
                 <tr>
@@ -113,7 +113,7 @@ export default function PrivacyPage() {
               time. Updates come from GitHub releases, and Daylens checks each one before it installs.
             </li>
             <li>
-              <strong>No Daylens AI and no billing.</strong> AI runs on your Claude or ChatGPT subscription, through Claude Code or Codex
+              <strong>No Daylens AI or billing in the personal beta.</strong> AI runs on your Claude or ChatGPT subscription, through Claude Code or Codex
               installed on your computer, on your own Anthropic API key, or not at all.
             </li>
             <li>
@@ -189,7 +189,14 @@ export default function PrivacyPage() {
 
           <h2 id="leaves">What leaves your computer, and when</h2>
 
-          <h3>When AI writes an hour or answers a question</h3>
+          <h3>When you use firm-hosted Chat in Enterprise</h3>
+          <p>
+            Your firm&rsquo;s server passes the conversation and relevant activity to Anthropic. This may include times,
+            app names, window titles, web addresses, file names and details of coding sessions. The server records
+            who used Chat, when, the model, token counts and cost. It keeps no questions or replies.
+          </p>
+
+          <h3>When AI writes an hour or answers a question in personal Daylens</h3>
           <p>
             If AI is on, Daylens sends the record of an hour (titles, addresses, app names and times, plus screen text
             and transcripts if you turned them on) to write that hour, with a little context from the hours around it:

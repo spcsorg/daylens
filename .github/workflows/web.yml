@@ -151,6 +151,10 @@ jobs:
           done
           docker logs "$server"
           exit 1
+      # Shared TSX must resolve React and its types from the dashboard, as in the production image.
+      - name: Remove the test recorder’s runtime dependencies
+        working-directory: v2
+        run: rm -rf node_modules
       - run: npm run build
       - name: Build the dashboard's image
         working-directory: v2

@@ -3,5 +3,6 @@
 !web/package-lock.json
 !web/tsconfig.json
 !web/lib/**
+!app/shared/crashReports.ts
 !web/scripts/**
 !web/drizzle/**

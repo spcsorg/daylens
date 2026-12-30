@@ -267,6 +267,13 @@
       "when": 1798640488763,
       "tag": "0037_odoo_pending",
       "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1798644785444,
+      "tag": "0038_chat",
+      "breakpoints": true
     }
   ]
 }

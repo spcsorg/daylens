@@ -1,5 +1,7 @@
 // Chat in a firm's Daylens, answered by the AI the firm picked, on the person's own sign-in, or else through the firm's
 // server. The lookups are made on this computer. Stand-ins give the AI's side; nothing reaches a real one.
+import { existsSync } from 'node:fs'
+import path from 'node:path'
 import { expect, test } from '@playwright/test'
 import { aiStream } from '../tests/support/aiStream.ts'
 import type { ActionResult } from '../app/shared/types.ts'
@@ -13,7 +15,14 @@ test.skip(process.env.VITE_DAYLENS_ENTERPRISE !== '1' || !!process.env.DAYLENS_E
 async function start(chat: boolean, ai: 'claude' | null = null) {
   const d = await launch({}, (world) => {
     returning({ sawFirm: true })(world)
-    if (ai) fakeClaude(world, { signedIn: false })
+    if (ai) {
+      fakeClaude(world, { signedIn: false })
+      // The test switches to an absent Codex. Keep the host's CLI out of the fixture.
+      for (const key of ['PATH', 'Path']) {
+        if (world.env[key]) world.env[key] = world.env[key].split(path.delimiter)
+          .filter(dir => !['codex', 'codex.exe', 'codex.cmd'].some(name => existsSync(path.join(dir, name)))).join(path.delimiter)
+      }
+    }
   })
   const service = await fakeServices(d)
   await service.evaluate((s, firm) => void (s.firm = firm), { firm: { ...firmOf('employee'), chat, ai }, answers })
@@ -39,6 +48,7 @@ test('Chat answers with no key and nothing to choose, and says when the month’
     await place(d, /^Chat/).click()
     await expect(d.window.getByRole('heading', { name: 'What do you want to know?' })).toBeVisible()
     await expect(d.window.getByRole('button', { name: /model|Claude|Codex/i })).toHaveCount(0)
+    await expect(d.window.getByText(/Anthropic receives/)).toBeVisible({ timeout: 1500 })
     await attach(d, 'chat-new')
     await ask(d, 'What did I work on today?')
     const main = d.window.getByRole('main')

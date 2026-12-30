@@ -24,7 +24,7 @@ export const orgs = pgTable("orgs", {
   shortName: text().notNull(),
   domains: text().array().notNull(),
   entraTenantId: text().unique(),
-  policy: jsonb().$type<{ timeZone: string; coreStart: number; coreEnd: number; workingDays: number[]; leaveTypes: string[]; deadlineDay: number; deadlineTime: number; ai?: FirmAi }>().notNull(),
+  policy: jsonb().$type<{ timeZone: string; coreStart: number; coreEnd: number; workingDays: number[]; leaveTypes: string[]; deadlineDay: number; deadlineTime: number; ai?: FirmAi | "hosted" }>().notNull(),
   retention: jsonb().$type<{ activityMonths: number; timesheetYears: number }>().notNull(),
   /** The setup steps the firm's owner has finished. */
   setup: jsonb().$type<{ done: SetupStep[]; firstDay?: string }>().notNull().default({ done: [] }),
@@ -392,6 +392,33 @@ export const claudeConnections = pgTable(
     connectedAt: at().notNull(),
   },
   (t) => [foreignKey({ columns: [t.orgId, t.memberId], foreignColumns: [members.orgId, members.id] }).onDelete("cascade")],
+);
+
+/** What a firm and each of its people may spend on Chat in a month, in US cents. No row, or a zero, keeps Chat off. */
+export const chatCaps = pgTable("chat_caps", {
+  orgId: orgId().primaryKey(),
+  firmCents: integer().notNull(),
+  personCents: integer().notNull(),
+}, (t) => [check("chat_caps_not_negative", sql`${t.firmCents} >= 0 and ${t.personCents} >= 0`)]);
+
+/** One call to the AI for Chat: who, when and what it cost, never what was asked or answered. */
+export const chatCalls = pgTable(
+  "chat_calls",
+  {
+    id: id(),
+    orgId: orgId(),
+    memberId: uuid().notNull(),
+    at: at().notNull(),
+    model: text().notNull(),
+    inputTokens: integer(),
+    outputTokens: integer(),
+    /** Millionths of a US dollar. The most the call could cost until it ends, then what it did. */
+    cost: integer().notNull(),
+  },
+  (t) => [
+    index().on(t.orgId, t.at),
+    foreignKey({ columns: [t.orgId, t.memberId], foreignColumns: [members.orgId, members.id] }).onDelete("cascade"),
+  ],
 );
 
 /** Clients Claude sent for a person to check. None is a client until that person adds it. */
