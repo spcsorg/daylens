@@ -66,9 +66,12 @@ function remoteOf(git: string): string | null {
   if (!url) return null
   const at = url.trim()
   const [, scheme, rest] = /^([a-z+]+):\/\/(.+)$/i.exec(at) ?? [, null, at]
+  // A file share or relative path may look like a host. Keep it local even after normalization.
+  const network = scheme ? /^(https?|ssh|git)$/i.test(scheme) : /^(?:[^@/]+@)?[^/:\\]{2,}:/.test(at)
   const plain = rest!.replace(/^[^@/]*@/, '')
   // In scp syntax the colon starts the path, even when its first part is a number.
   const address = scheme === null ? plain.replace(/^([^/:]+):\/?/, '$1/') : scheme.toLowerCase() === 'ssh' ? plain.replace(/^([^/:]+):22\//, '$1/') : plain
   const key = address.replace(/\/+$/, '').replace(/\.git$/, '').replace(/^[^/]+/, (host) => host.toLowerCase())
+  if (!network) return 'file:' + key
   return key.startsWith('github.com/') ? key.toLowerCase() : key
 }
