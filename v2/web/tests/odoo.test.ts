@@ -343,7 +343,7 @@ describe("sending approved timesheets", () => {
   });
 
   it("holds the sheet if two projects share an analytic account", async () => {
-    const sheet = (await approved())[0]!;
+    const sheet = (await approved()).find((s) => odooEmployee(s.email) !== undefined)!;
     const code = projectCode((await lines([sheet.id]))[0]!.project_id);
     const account = odoo.accounts.find((a) => a.code === code)!;
     odoo.projects.push({ id: 898, account_id: account.id });
