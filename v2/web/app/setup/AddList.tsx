@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { cells, readFile, type Sheet } from "@/lib/domain/lists";
 import { Icon } from "../ui/Icon";
 
@@ -19,11 +19,16 @@ export function AddList({ boxes, texts, teams, onType, onFile }: { boxes: Box[];
   const [refused, setRefused] = useState("");
   const [over, setOver] = useState(false);
 
+  const current = useRef(0);
+  useEffect(() => () => { current.current++; }, []);
+
   const open = async (file: File | undefined) => {
     if (!file) return;
     setRefused("");
     setReading(file.name);
-    const wrong = await readFile(file, teams).then(onFile).catch(() => UNREAD);
+    const request = ++current.current;
+    const wrong = await readFile(file, teams).then((sheets) => request === current.current ? onFile(sheets) : "").catch(() => UNREAD);
+    if (request !== current.current) return;
     setReading("");
     setRefused(wrong);
   };

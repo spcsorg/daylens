@@ -73,7 +73,8 @@ export function setup(t: Tables, session: Session) {
     /** Removed clients keep their codes, and one that comes back on a list comes back as it was. */
     archived: t.clients.filter((c) => c.orgId === org.id && c.archivedAt).map((c) => ({ name: c.name, code: c.code, private: !!c.private, billable: c.billable })),
     domains: org.domains.map((d) => d.trim().toLowerCase()),
-    emails: t.members.filter((m) => m.orgId === org.id).map((m) => m.email.trim().toLowerCase()),
+    emails: active.map((m) => m.email.trim().toLowerCase()),
+    deactivatedEmails: t.members.filter((m) => m.orgId === org.id && m.status === "deactivated").map((m) => m.email.trim().toLowerCase()),
     people: active.filter((m) => m.id !== member.id).map((m) => ({
       id: m.id,
       name: m.name,
@@ -246,16 +247,17 @@ export async function setWhoSees(session: Session, id: string, { firm, teams }: 
 /** Adds someone with any role. Only an owner gives the ones that see other people's hours. */
 export async function addPerson(session: Session, input: { name: string; email: string; role: GivenRole; teamId: string | null }, db: Db = appDb()) {
   const { role, teamId } = input;
-  const sees = role === "admin" || role === "director";
-  if (sees) await asAdmin(db, session.memberId, async (tx) => requireOwner(dashboardAccess(await loadOrg(tx, session.memberId), session)));
-  if (role === "director" && !teamId) throw new ValidationError({ teamId: "Pick their team first." });
-  const id = await inviteMember(session, { ...input, role: role === "approver" ? "approver" : "employee" }, db);
-  if (sees) {
-    await setPersonRole(session, id, role, teamId, db).catch(() => {
-      throw new ValidationError({ role: `${input.name.trim()} was added as Staff. Open them in the list and pick the role again.` });
-    });
+  if (role !== "admin" && role !== "director") {
+    return inviteMember(session, { ...input, role: role === "approver" ? "approver" : "employee" }, db);
   }
-  return id;
+  if (role === "director" && !teamId) throw new ValidationError({ teamId: "Pick their team first." });
+  await asAdmin(db, session.memberId, async (tx) => requireOwner(dashboardAccess(await loadOrg(tx, session.memberId), session)));
+  // Only Staff and Approvers can be inserted. Keep the new membership private until its access is saved.
+  return db.transaction(async (tx) => {
+    const id = await inviteMember(session, { ...input, role: "employee" }, tx);
+    await setPersonRole(session, id, role, teamId, tx);
+    return id;
+  });
 }
 
 /** Nobody can see or fill in a client until it has a project with them on it, and the firm's own hours need somewhere to go. */

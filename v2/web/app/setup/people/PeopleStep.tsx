@@ -18,7 +18,7 @@ const AT_ONCE = 5;
 /** Nobody listed yet: the ways to add them. Then the list to check, and after that the firm's people, saved as they're edited. */
 export function PeopleStep({ data }: { data: Setup }) {
   const key = `${data.firm} ${data.you} people`;
-  const [drafts, setDrafts] = useKept<DraftPerson[]>(key, []);
+  const [drafts, setDrafts] = useKept<DraftPerson[]>(key, [], (rows) => rows.length > 0);
   const [adding, setAdding] = useState(false);
   const [here, setHere] = useState(0);
   const has = data.people.length > 0;
@@ -43,13 +43,14 @@ export function PeopleStep({ data }: { data: Setup }) {
 }
 
 function AddPeople({ data, drafts, onBack, onRead }: { data: Setup; drafts: DraftPerson[]; onBack?: () => void; onRead: (rows: DraftPerson[], here: number) => void }) {
-  const [texts, setTexts] = useKept<Record<string, string>>(`${data.firm} ${data.you} typed people`, {});
+  const key = `${data.firm} ${data.you} typed people`;
+  const [texts, setTexts] = useKept<Record<string, string>>(key, {}, (text) => !!text[""]?.trim());
   const typed = peopleFrom(typedLists(BOX, texts), data, drafts);
 
   const read = ({ rows, found, here }: typeof typed) => {
     if (!found) return UNREAD;
     if (!rows.length) return ALL_HERE;
-    setTexts({});
+    forget(key);
     onRead(rows, here);
     return "";
   };
@@ -136,7 +137,10 @@ function CheckPeople({ data, drafts, here, onEdit, onAddMore, onAdded }: { data:
       onEdit((rows) => rows.filter((p) => !ids[p.id] || unsent[p.id]));
       return missing ? `${missing === 1 ? "1 person wasn’t" : `${missing} people weren’t`} added. Everyone else was.` : "We couldn’t save who some weeks go to. Try again.";
     }
-    onAdded();
+    if (wrong) {
+      onEdit((rows) => rows.filter((p) => !ids[p.id]).map((p) =>
+        p.approverId && ids[p.approverId] ? { ...p, approverId: ids[p.approverId]! } : p));
+    } else onAdded();
     return true;
   };
 
