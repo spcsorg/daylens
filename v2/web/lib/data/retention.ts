@@ -52,6 +52,7 @@ export async function pruneOrgs(db: Db, { now = Date.now(), apply = false, repor
           and action in ('timesheet.saved', 'timesheet.submitted', 'timesheet.resubmitted') and detail is not null`);
         await tx.execute(sql`delete from waiting_clients where org_id = ${org.id} and sent_at < ${new Date(now - 30 * DAY_MS).toISOString()}`);
         await tx.execute(sql`delete from chat_calls where org_id = ${org.id} and at < ${activityStart}`);
+        await tx.execute(sql`delete from desktop_codes where org_id = ${org.id} and expires_at < ${new Date(now).toISOString()}`);
         await tx.execute(sql`delete from claude_codes where org_id = ${org.id} and expires_at < ${new Date(now).toISOString()}`);
         await tx.execute(sql`delete from claude_connections where org_id = ${org.id} and refresh_expires < ${new Date(now).toISOString()}`);
       }

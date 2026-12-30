@@ -20,7 +20,14 @@ export function workServer(url: string, publishableKey: string): URL | null {
   return server.protocol === 'http:' && local && publishableKey.startsWith('pk_test_') ? server : null
 }
 
+export interface FolderSelection {
+  departmentId: string | null
+  clientIds: string[]
+}
+
 export type WorkAction =
+  | { a: 'work_browser' }
+  | { a: 'work_cancel_browser' }
   | { a: 'work_send'; email: string }
   | { a: 'work_verify'; code: string }
   | { a: 'work_sign_out' }
@@ -29,4 +36,4 @@ export type WorkAction =
 // What is left to do in macOS's Accessibility list: turn Daylens on, add it, or remove an old entry first.
 export type AllowStep = 'switch' | 'add' | 'replace'
 
-export type OnboardingAction = { a: 'drag_helper' } | { a: 'onboarded' } | WorkAction
+export type OnboardingAction = { a: 'drag_helper' } | { a: 'onboarded' } | WorkAction | { a: 'work_folders'; selection?: FolderSelection } | { a: 'work_connect_claude' }

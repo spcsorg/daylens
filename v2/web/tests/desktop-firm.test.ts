@@ -258,3 +258,62 @@ it("says only that it couldn't answer when the database fails", async () => {
   vi.mocked(appDb).mockReturnValue({ transaction: async () => { throw new Error("secret detail"); } } as never);
   expect(await firm(503)).toEqual({ error: "unavailable" });
 });
+
+it("keeps a person's selected folders across devices without giving them any new access", async () => {
+  signIn(employee);
+  const { tables, db, pool } = env;
+  const { memberId } = as(employee);
+  const departments = tables.teams.filter((t) => !t.leadId && tables.teamMembers.some((m) => m.memberId === memberId && m.teamId === t.id));
+  const { data } = await read("folders");
+  expect(data.departments).toEqual(departments.map(({ id, name }) => ({ id, name })));
+  const initial = await getMyWeek({ memberId }, thisWeek, db);
+  const pick = initial.projects.findLast((p) => p.clientId !== initial.projects[0]!.clientId)!;
+  const selected = { departmentId: departments[0]!.id, clientIds: [pick.clientId] };
+  const hidden = tables.clients.find((c) => !data.clients.some((a: { id: string }) => a.id === c.id))!;
+  expect(hidden).toBeDefined();
+  for (const bad of [{ clientIds: [hidden.id] }, { clientIds: [pick.clientId, pick.clientId] },
+    { departmentId: tables.teams.find((t) => !departments.includes(t))!.id }, { memberId: as(owner).memberId }]) {
+    await write("folders", { ...selected, ...bad }, 400);
+  }
+  await write("folders", selected);
+  await write("folders", selected);
+  expect((await read("folders")).data.selected).toEqual(selected);
+  const next = await getMyWeek({ memberId }, thisWeek, db);
+  expect(next.projects[0]!.clientId).toBe(pick.clientId);
+  expect(next.projects.map((p) => p.id).sort()).toEqual(initial.projects.map((p) => p.id).sort());
+  expect(next.lines).toEqual(initial.lines);
+  await read("people", {}, 403);
+  signIn(owner);
+  expect((await read("folders")).data.selected).toEqual({ departmentId: null, clientIds: [] });
+  signIn(employee);
+  const other = headers["X-Daylens-Member"];
+  headers["X-Daylens-Member"] = as(owner).memberId;
+  await read("folders", {}, 403);
+  headers["X-Daylens-Member"] = other!;
+  await pool.query("update clients set archived_at = now() where id = $1", [pick.clientId]);
+  try {
+    expect((await read("folders")).data.selected.clientIds).toEqual([]);
+    await write("folders", selected, 400);
+  } finally {
+    await pool.query("update clients set archived_at = null where id = $1", [pick.clientId]);
+    await pool.query("delete from folder_choices where member_id = $1", [memberId]);
+  }
+});
+
+it("clears a former department without losing clients still assigned directly", async () => {
+  signIn(employee);
+  const { memberId } = as(employee);
+  const { orgId } = member(employee);
+  const { teamId } = env.tables.teamMembers.find((x) => x.memberId === memberId)!;
+  const { clientId } = env.tables.clientAssignments.find((x) => x.memberId === memberId)!;
+  await write("folders", { departmentId: teamId, clientIds: [clientId] });
+  const values = [orgId, memberId, teamId];
+  await env.pool.query("delete from team_members where org_id = $1 and member_id = $2 and team_id = $3", values);
+  try {
+    expect((await read("folders")).data.selected).toEqual({ departmentId: null, clientIds: [clientId] });
+    await write("folders", { departmentId: teamId, clientIds: [clientId] }, 400);
+  } finally {
+    await env.pool.query("insert into team_members (org_id, member_id, team_id) values ($1, $2, $3)", values);
+    await env.pool.query("delete from folder_choices where member_id = $1", [memberId]);
+  }
+});

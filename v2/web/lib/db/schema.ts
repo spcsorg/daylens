@@ -368,6 +368,16 @@ export const odooLines = pgTable(
   (t) => [primaryKey({ columns: [t.timesheetId, t.date, t.projectId] })],
 );
 
+/** Only the desktop that opened the browser can redeem its code. */
+export const desktopCodes = pgTable(
+  "desktop_codes",
+  {
+    codeHash: text().primaryKey(), orgId: orgId(), memberId: uuid().notNull(), subject: text().notNull(),
+    challenge: text().notNull(), expiresAt: at().notNull(),
+  },
+  (t) => [foreignKey({ columns: [t.orgId, t.memberId], foreignColumns: [members.orgId, members.id] }).onDelete("cascade")],
+);
+
 /** One-time codes from the page that connects Claude, by hash. Each works once, for five minutes. */
 export const claudeCodes = pgTable(
   "claude_codes",
@@ -447,5 +457,16 @@ export const photos = pgTable(
   (t) => [
     foreignKey({ columns: [t.orgId, t.memberId], foreignColumns: [members.orgId, members.id] }).onDelete("cascade"),
     check("photos_small", sql`octet_length(${t.jpeg}) <= 100000`),
+  ],
+);
+
+/** The order of a person's project picker. These preferences never give access to a client or department. */
+export const folderChoices = pgTable(
+  "folder_choices",
+  { orgId: orgId(), memberId: uuid().primaryKey(), departmentId: uuid(), clientIds: uuid().array().notNull() },
+  (t) => [
+    foreignKey({ columns: [t.orgId, t.memberId], foreignColumns: [members.orgId, members.id] }).onDelete("cascade"),
+    // Postgres clears only department_id on a move. Drizzle can't name that column, so the migration does.
+    foreignKey({ name: "folder_department", columns: [t.orgId, t.departmentId, t.memberId], foreignColumns: [teamMembers.orgId, teamMembers.teamId, teamMembers.memberId] }).onDelete("set null"),
   ],
 );

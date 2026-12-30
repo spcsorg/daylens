@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ChatHarness } from '../../../../shared/chat.ts'
+import type { FirmAi } from '../../../../shared/firm.ts'
 import type { WorkAction } from '../../../../shared/onboarding.ts'
 import type { ShellState } from '../../../../shared/types.ts'
 import { act, bridge } from '../../lib/api.ts'
@@ -12,6 +13,7 @@ import { choose, firstOf, loadHarnesses, useChat } from '../chat/store.ts'
 import { useOpenPrivacy } from '../settings/AiTab.tsx'
 import { ImportHistory } from '../settings/ImportHistory.tsx'
 import { useShareChoice, useShareLine } from '../settings/ShareUsage.tsx'
+import { Folders } from './Folders.tsx'
 import { FirstRun, Welcome, type WelcomeAuth } from './Welcome.tsx'
 import './onboarding.css'
 
@@ -25,6 +27,8 @@ async function workAction(action: WorkAction) {
 }
 
 const workAuth: WelcomeAuth = {
+  browser: () => workAction({ a: 'work_browser' }),
+  cancelBrowser: () => workAction({ a: 'work_cancel_browser' }),
   send: (email) => workAction({ a: 'work_send', email }),
   verify: (code) => workAction({ a: 'work_verify', code }),
 }
@@ -39,6 +43,7 @@ export function Onboarding({ shell, onDone }: { shell: ShellState | null; onDone
   // Pressed before the app last closed: setup goes on from there, already recording.
   const started = !!work?.member && !!shell?.saw_firm
   const [step, setStep] = useState<'welcome' | 'waiting' | 'permission' | 'ai'>(started ? 'waiting' : ENTERPRISE ? 'welcome' : 'permission')
+  const [folders, setFolders] = useState<{ ai?: FirmAi | null }>()
   const [visited, setVisited] = useState(false)
   // From the press itself, before the list has opened: the permission can arrive in between, and they go on with Continue.
   const opening = useRef(false)
@@ -100,7 +105,11 @@ export function Onboarding({ shell, onDone }: { shell: ShellState | null; onDone
     const auth = signedOut ? { ...workAuth, error: work.error } : work ? undefined : testAuth
     return (
       <FirstRun>
-        <Welcome auth={auth} name={work?.member?.name} firm={work?.member?.orgName} started={started} starting={saving || step === 'waiting'} onStart={() => void start()} />
+        {work?.member && !started && !folders ? (
+          <Folders onDone={setFolders} />
+        ) : (
+          <Welcome claude={folders?.ai === 'claude'} auth={auth} name={work?.member?.name} firm={work?.member?.orgName} started={started} starting={saving || step === 'waiting'} onStart={() => void start()} />
+        )}
       </FirstRun>
     )
   }

@@ -9,6 +9,8 @@ const WRONG_CODE_HOLD_MS = 700
 
 function signInError(reason: unknown) {
   switch (reason) {
+    case 'browser':
+      return 'The browser didn’t finish signing in. Try again or use an email code.'
     case 'wrong':
     case 'invalid':
       return WRONG_CODE
@@ -33,9 +35,10 @@ function signInError(reason: unknown) {
 
 export function SignIn({ auth, onVerified }: { auth: WelcomeAuth; onVerified: () => void }) {
   const [email, setEmail] = useState('')
+  const [useCode, setUseCode] = useState(false)
   const [checking, setChecking] = useState(false)
   const [code, setCode] = useState('')
-  const [busy, setBusy] = useState<'send' | 'verify' | null>(null)
+  const [busy, setBusy] = useState<'send' | 'verify' | 'browser' | null>(null)
   const [actionError, setError] = useState<string>()
   // A saved session that lapses on startup also reports 'denied'; that person was approved, so don't say otherwise.
   const error = actionError ?? (auth.error && (auth.error === 'denied' ? 'Sign in again to continue.' : signInError(auth.error)))
@@ -108,6 +111,20 @@ export function SignIn({ auth, onVerified }: { auth: WelcomeAuth; onVerified: ()
       setBusy(null)
     }
   }
+  const browser = async () => {
+    if (busy || !auth.browser || missingConfig) return
+    setError('')
+    setBusy('browser')
+    try {
+      await auth.browser()
+      onVerified()
+    } catch (e) {
+      const reason = e instanceof Error ? e.message : e
+      if (reason !== 'cancelled') setError(signInError(reason))
+    } finally {
+      setBusy(null)
+    }
+  }
   const invalid = error === WRONG_CODE
   const inputCode = (value: string) => {
     const digits = value.replace(/\D/g, '').slice(0, 6)
@@ -123,6 +140,30 @@ export function SignIn({ auth, onVerified }: { auth: WelcomeAuth; onVerified: ()
     setClearing(false)
     setCode('')
     setCursor(0)
+  }
+  if (auth.browser && !useCode) {
+    const opening = busy === 'browser'
+    return (
+      <div className="wl-content wl-sign-in" aria-busy={opening}>
+        <div className="wl-heading" aria-live="polite">
+          <h1>{opening ? 'Check your browser' : 'Sign in to Daylens'}</h1>
+          <p>{opening ? 'Confirm your work account there. You’ll come back here automatically.' : 'Use the same work account you used to download Daylens.'}</p>
+        </div>
+        {error && <p role="alert">{error}</p>}
+        <div className="wl-actions">
+          <Button kind="primary" className="wl-continue" autoFocus disabled={missingConfig} loading={opening} onClick={() => void browser()}>
+            Sign in with your browser
+          </Button>
+        </div>
+        <div className="wl-code-links">
+          {opening ? (
+            <button type="button" onClick={() => void auth.cancelBrowser?.().catch(() => setError('Couldn’t cancel sign-in. Try again.'))}>Cancel</button>
+          ) : (
+            <button type="button" disabled={missingConfig} onClick={() => { setUseCode(true); setError('') }}>Use an email code instead</button>
+          )}
+        </div>
+      </div>
+    )
   }
   return (
     <form
@@ -206,6 +247,11 @@ export function SignIn({ auth, onVerified }: { auth: WelcomeAuth; onVerified: ()
           Continue
         </Button>
       </div>
+      {!checking && auth.browser && (
+        <div className="wl-code-links">
+          <button type="button" disabled={!!busy} onClick={() => { setUseCode(false); setError('') }}>Sign in with your browser</button>
+        </div>
+      )}
       {checking && (
         <div className="wl-code-links">
           {waiting ? (

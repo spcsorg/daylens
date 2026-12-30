@@ -36,7 +36,7 @@ function validBatch(input: unknown): input is Batch {
     );
 }
 
-async function catalog(tx: Tx, { orgId, memberId }: Scope, timeZone: string) {
+export async function catalog(tx: Tx, { orgId, memberId }: Scope, timeZone: string) {
   const today = localDate(Date.now(), timeZone);
   const teams = tx.select({ id: teamMembers.teamId }).from(teamMembers).where(and(eq(teamMembers.orgId, orgId), eq(teamMembers.memberId, memberId)));
   const assigned = tx.select({ id: a.projectId }).from(a).where(and(

@@ -119,6 +119,7 @@ try {
   await until('Enterprise installer', () => p.press('Install'))
   let e = await page(enterprise)
   assert.equal((await p.shell()).capture, 'running')
+  await until('email fallback', () => e.press('Use an email code instead'))
   await until('sign-in page', () => e.js("!!document.querySelector('input[type=email]')"))
   assert.ok((await e.text()).includes('Open personal Daylens'))
   await e.js("document.querySelector('input[type=email]').focus()")

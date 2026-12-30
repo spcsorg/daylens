@@ -14,9 +14,13 @@ These decisions take precedence over the earlier draft below.
 
 Sign-in, the welcome and, on a Mac, the window permission stand beside one painted lake (`Daylight.tsx`, shared with the dashboard's setup). Its sun can be dragged, or moved with the arrow keys, from morning to evening, and stays where it was left from page to page. Nothing on screen explains the painting. It draws only while something moves, and with reduced motion it doesn't drift.
 
-After sign-in there is one page: a greeting by first name, the firm, what a week looks like, and Start Daylens. Before it is pressed no work is recorded, read or sent, and nothing from before then joins the record later (`recordFrom` in `v2/storage/index.ts`). Setup doesn't say what the firm sees. That list is whole in Settings › Account and behind the link on the web's /start; the words are `FIRM_SEES` and `FIRM_NEVER_SEES` in `v2/app/renderer/src/screens/onboarding/copy.ts`, and must agree with [Work account sync](privacy-and-security.md#work-account-sync).
+After sign-in, pick a department and clients from your current assignments. The choices put your usual work first in the project picker and can be changed in Settings › Account. If your server predates folders, go straight to the welcome.
+
+The final page has a greeting by first name, the firm, what a week looks like, and Start Daylens. Before it is pressed no work is recorded, read or sent, and nothing from before then joins the record later (`recordFrom` in `v2/storage/index.ts`). Setup doesn't say what the firm sees. That list is whole in Settings › Account and behind the link on the web's /start; the words are `FIRM_SEES` and `FIRM_NEVER_SEES` in `v2/app/renderer/src/screens/onboarding/copy.ts`, and must agree with [Work account sync](privacy-and-security.md#work-account-sync).
 
 ### Work email sign-in
+
+After downloading from `/start`, choose **Sign in with your browser** in the desktop app and confirm the account and firm. Daylens listens on a temporary IPv4 loopback port for up to five minutes. The browser returns a one-use code bound to that app with PKCE. The code and the Clerk sign-in ticket it buys each last one minute. The app checks the native session against the confirmed member and firm before saving it. If the browser can’t return to Daylens, cancel and use an email code in the app. Run `npm run db:migrate` in `v2/web` before switching on this version of the dashboard.
 
 For launch, Clerk’s six-digit work email code supersedes the Entra plan below. Enable email codes and the Native API for desktop in Clerk. Allow `daylens://app` as the origin. Sign-in must finish with the code alone. SSO and additional factors are unsupported.
 

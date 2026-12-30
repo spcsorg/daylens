@@ -52,7 +52,8 @@ for (const motion of ['no-preference', 'reduce'] as const) {
       await expect(main.getByRole('alert')).toContainText('That code didn’t work.')
       await expect(code).toHaveAttribute('aria-invalid', 'true')
       await expect.poll(() => d.window.evaluate(() => performance.getEntriesByName('bounce').length)).toBe(motion === 'reduce' ? 0 : 1)
-      await d.window.screenshot({ path: info.outputPath('enterprise-welcome-wrong-code.png'), animations: 'disabled' })
+      // Finishing animations for this screenshot would also finish the clear we are timing.
+      await d.window.screenshot({ path: info.outputPath('enterprise-welcome-wrong-code.png') })
       // The wrong code clears from the right, box by box, or all at once with reduced motion; the message stays.
       await expect(code).toHaveValue('')
       const cleared = await boxes()
@@ -328,6 +329,33 @@ test('enterprise welcome: a failed finish keeps the last step open and shows an 
     await d.window.screenshot({ path: info.outputPath('enterprise-welcome-save-error.png'), animations: 'disabled' })
     expect(onboarded(d)).toBe(false)
     expect(takeErrors(d)).toEqual([])
+  } finally {
+    await close(d)
+  }
+})
+
+test('a slow laptop still finishes moving the sun in half a second', async () => {
+  const d = await launch({ world: 'empty', onboarded: false })
+  try {
+    await sized(d)
+    await d.window.emulateMedia({ reducedMotion: 'no-preference' })
+    const sun = d.window.getByRole('slider', { name: 'Sun, morning to evening' })
+    await expect(sun).toHaveAttribute('aria-valuetext', 'Morning')
+    const result = await sun.evaluate(async (element) => {
+      const request = window.requestAnimationFrame
+      await new Promise<void>((resolve) => request(() => request(() => resolve())))
+      const frames: FrameRequestCallback[] = []
+      window.requestAnimationFrame = (callback) => frames.push(callback)
+      try {
+        element.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true }))
+        const now = performance.now()
+        for (let ms = 0; ms <= 500; ms += 100) for (const frame of frames.splice(0)) frame(now + ms)
+        return { value: element.getAttribute('aria-valuenow'), pending: frames.length }
+      } finally {
+        window.requestAnimationFrame = request
+      }
+    })
+    expect(result).toEqual({ value: '100', pending: 0 })
   } finally {
     await close(d)
   }

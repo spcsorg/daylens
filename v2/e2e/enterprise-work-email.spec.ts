@@ -33,6 +33,7 @@ test('nothing is recorded before Start Daylens, and only a verified work member 
   try {
     const service = await fakeServices(d)
     await sized(d)
+    await page.getByRole('button', { name: 'Use an email code instead' }).click()
     const email = page.getByRole('textbox', { name: 'Work email' })
     const code = page.locator('input[autocomplete="one-time-code"]')
     const next = page.getByRole('button', { name: 'Continue', exact: true })
@@ -106,6 +107,7 @@ test('Account shows the failed upload, then retries the same attributed work aut
   try {
     const sync = await fakeServices(d, true, { ...member, role: 'admin', name: 'Example Admin' })
     await sized(d, { width: 1280, height: 680 })
+    await page.getByRole('button', { name: 'Use an email code instead' }).click()
     await page.getByRole('textbox', { name: 'Work email' }).fill(member.email)
     await page.getByRole('button', { name: 'Continue', exact: true }).click()
     // The sign-in document has loaded, but Electron can still report background resources loading.

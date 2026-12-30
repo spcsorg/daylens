@@ -38,8 +38,8 @@ export default function PrivacyPage() {
         <header className="lx-doc-head">
           <h1>Privacy policy</h1>
           <p>
-            Your history is stored only on your computer. We never keep a copy. This page explains exactly what that
-            means, and the few things that do leave your computer.
+            Your full history stays on your computer. If you use Enterprise, your firm also receives matched
+            client work and timesheet entries. Here’s what leaves your computer and when.
           </p>
           <p className="lx-doc-meta">
             Last updated {UPDATED}. This policy covers Daylens 2: the desktop app for Windows and macOS, the Daylens
@@ -74,6 +74,11 @@ export default function PrivacyPage() {
                   <td>Your history: apps, window titles, pages, commits, times</td>
                   <td>Stays on your computer</td>
                   <td>Pause, exclude or delete any of it</td>
+                </tr>
+                <tr>
+                  <td>Enterprise sign-in, folder choices, client work and timesheets</td>
+                  <td>Your firm’s server. Clerk handles sign-in.</td>
+                  <td>Skip folder choices, pause recording or keep a session private</td>
                 </tr>
                 <tr>
                   <td>An hour being written by AI (with a little context from the hours around it), or a question in Ask</td>
@@ -175,8 +180,9 @@ export default function PrivacyPage() {
 
           <h2 id="stored">Where it is stored</h2>
           <p>
-            Everything Daylens records is stored in a database on your computer, inside your user account. There is
-            no copy on our servers, and nothing is uploaded to back it up or sync it.
+            Daylens stores the full record in a database on your computer, inside your user account. Personal Daylens
+            doesn’t upload it for backup or sync. Enterprise keeps a separate record for each work account and
+            sends the work described below to your firm’s server.
           </p>
           <p>
             If you turn on day notes, Daylens also saves each finished day as a readable file in a folder you choose.
@@ -188,6 +194,36 @@ export default function PrivacyPage() {
           </p>
 
           <h2 id="leaves">What leaves your computer, and when</h2>
+
+          <h3>When you join a firm in Enterprise</h3>
+          <p>
+            Clerk checks your work email. Your firm’s server checks that your verified email and Clerk account
+            match an active member. You can sign in with an email code in the app or use your browser.
+          </p>
+          <p>
+            To return from the browser, Daylens opens a temporary connection on your computer. Your firm’s server
+            stores your account, member and firm IDs, a hash of a one-use code, a check that ties it to your app
+            and the expiry time. The code lasts one minute. The server removes this record on use or during its
+            next cleanup after expiry. The app then uses a Clerk sign-in ticket that also lasts one minute.
+          </p>
+          <p>
+            Daylens asks for the departments and clients assigned to you. If you choose folders, your firm’s server
+            saves those IDs to put your usual clients first, even before you press Start Daylens. You can skip this
+            or change your choices in Settings › Account. They don’t change your access or what work is sent.
+          </p>
+          <h3>When you start Daylens in Enterprise</h3>
+          <p>
+            Recording starts when you press Start Daylens. The app sends a device ID, operating system, app version
+            and last check-in to your firm. Work sync sends time matched to a client, the client and project,
+            the app and kind of work, and changes you make to entries. Your firm also receives the hours and
+            descriptions you add to your timesheet. Captured window titles, file names and web addresses stay
+            out of work sync.
+          </p>
+          <p>
+            You can pause recording or keep a session private in Today. The next sync withdraws that session
+            from the firm’s activity record. It doesn’t rewrite a timesheet you already sent. Who can see your
+            work depends on the access your firm gives each person. Settings › Account explains what your firm sees.
+          </p>
 
           <h3>When you use firm-hosted Chat in Enterprise</h3>
           <p>
@@ -414,6 +450,7 @@ export default function PrivacyPage() {
             <li>The AI model provider behind Daylens AI, for the requests described above, when you use Daylens AI.</li>
             <li>Polar and Flutterwave, for payments you make.</li>
             <li>Sentry, for crash reports, and PostHog, for usage, unless you turn them off.</li>
+            <li>Clerk for Enterprise sign-in and your firm’s server for your work account.</li>
             <li>Resend, which stores waitlist emails and sends our email.</li>
             <li>The services that host our website, waitlist and billing service.</li>
           </ul>

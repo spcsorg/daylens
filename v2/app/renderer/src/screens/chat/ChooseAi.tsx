@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { ChatHarness, Harness } from '../../../../shared/chat.ts'
-import { act } from '../../lib/api.ts'
+import { act, bridge } from '../../lib/api.ts'
 import { Button } from '../../ui/controls.tsx'
 import { Icon } from '../../ui/Icon.tsx'
 import { useToast } from '../../ui/overlays.tsx'
@@ -14,11 +14,13 @@ export function Fix({ h, kind = 'secondary', onReady }: { h: Pick<ChatHarness, '
   const toast = useToast()
   const id = h.id
   if (id === 'daylens') return null
-  if (h.state === 'not_installed') return <Button kind={kind} aria-label={`Install ${NAME[h.id]}`} onClick={() => void act({ a: 'open_url', url: INSTALL[id] })}>Install</Button>
-  if (h.state !== 'signed_out') return null
+  const install = id === 'claude' && h.state === 'not_installed' && bridge.platform === 'win32' && import.meta.env.VITE_DAYLENS_ENTERPRISE === '1'
+  if (!install && h.state === 'not_installed') return <Button kind={kind} aria-label={`Install ${NAME[h.id]}`} onClick={() => void act({ a: 'open_url', url: INSTALL[id] })}>Install</Button>
+  if (!install && h.state !== 'signed_out') return null
   const signIn = async () => {
     setBusy(true)
-    const r = await act({ a: 'ai_login', provider: id })
+    const r = await act(install ? { a: 'work_connect_claude' } : { a: 'ai_login', provider: id })
+      .catch(() => ({ ok: false as const, error: 'Couldn’t finish setup. Try again.' }))
     setBusy(false)
     if (!r.ok) return toast({ text: r.error, error: true })
     await loadHarnesses()
@@ -26,6 +28,7 @@ export function Fix({ h, kind = 'secondary', onReady }: { h: Pick<ChatHarness, '
     if (account) toast({ text: `Signed in as ${account}` })
     onReady?.()
   }
+  if (install) return <Button kind={kind} loading={busy} onClick={signIn}>Install Claude Code and sign in</Button>
   return <Button kind={kind} loading={busy} aria-label={`Sign in to ${NAME[h.id]}`} onClick={() => void signIn()}>Sign in</Button>
 }
 

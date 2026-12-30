@@ -30,7 +30,7 @@ export default async function Start() {
   const platform = phone ? null : /Windows NT/.test(agent) ? "win32" : /Macintosh/.test(agent) ? "darwin" : null;
   if (!platform) {
     return (
-      <SignInShell step="code">
+      <SignInShell desktop>
         <div className="wl-content">
           <div className="wl-heading">
             <h1>Open this on your work computer</h1>
@@ -44,7 +44,7 @@ export default async function Start() {
   const [owner] = await appDb().select({ name: members.name, id: members.id }).from(members)
     .where(and(eq(members.orgId, me.orgId), eq(members.role, "owner"), eq(members.status, "active"))).orderBy(asc(members.name)).limit(1);
   return (
-    <SignInShell step="code">
+    <SignInShell desktop>
       <Download platform={platform} name={me.name.split(" ")[0]!} firm={me.firm} email={me.email} ask={owner && owner.id !== memberId ? owner.name : null} />
     </SignInShell>
   );

@@ -1,0 +1,147 @@
+.folders {
+  --folder-ink: var(--action, var(--accent));
+  --folder-sheet: var(--paper-sheet, var(--bg-raised));
+  --folder-line: var(--paper-line, var(--line));
+  --folder-tint: color-mix(in srgb, var(--folder-ink) 8%, var(--folder-sheet));
+  --folder-text: var(--secondary, var(--text-2));
+}
+
+.folders section > h2 {
+  display: flex;
+  justify-content: space-between;
+  margin: 0 2px 9px;
+  font: var(--label);
+}
+
+.folders section > h2 span,
+.folders [role='status'],
+.folders [role='alert'] {
+  color: var(--folder-text);
+  font: var(--caption);
+}
+
+.folders .field { width: 100%; margin-bottom: 8px; }
+.folder-grid, .folder-list {
+  display: grid;
+  padding: 2px;
+  margin: -2px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.folder-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(108px, 100%), 1fr));
+  gap: 9px;
+  max-height: 156px;
+}
+.folder-list {
+  max-height: clamp(144px, 32vh, 260px);
+  border: 1px solid var(--folder-line);
+  border-radius: 18px;
+  background: var(--folder-sheet);
+}
+.folders label {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  padding: 12px 14px;
+  color: inherit;
+  font: var(--body);
+  overflow-wrap: anywhere;
+  transition: background-color 160ms ease;
+}
+.folder-grid label {
+  flex-direction: column;
+  justify-content: center;
+  gap: 8px;
+  border: 1px solid var(--folder-line);
+  border-radius: 16px;
+  background: var(--folder-sheet);
+  font: var(--body-strong);
+  text-align: center;
+  padding: 14px 8px 10px;
+}
+.folder-list label { min-height: 47px; border-radius: 14px; }
+.folder-list > p { padding: 14px; }
+.folders label:hover { background: var(--folder-tint); }
+.folder-grid label:has(:checked) { background: var(--folder-tint); border-color: var(--folder-ink); }
+.folders label:has(:focus-visible) { outline: 2px solid var(--folder-ink); outline-offset: -2px; }
+.folders label input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  width: 100%;
+  height: 100%;
+  cursor: pointer;
+  z-index: 1;
+  margin: 0;
+}
+.folder-check {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 19px;
+  height: 19px;
+  margin-left: auto;
+  border-radius: 6px;
+  border: 1px solid color-mix(in srgb, var(--folder-text) 50%, transparent);
+  color: transparent;
+}
+.folders :checked ~ .folder-check {
+  color: var(--on-primary);
+  background: var(--folder-ink);
+  border-color: transparent;
+}
+.folder-shape {
+  --back: #337c76;
+  --edge: #60aaa0;
+  --lip: #49978c;
+  position: relative;
+  flex: none;
+  font-size: 32px;
+  width: 1em;
+  height: .67em;
+  margin-top: .13em;
+  border-radius: .11em;
+  background: var(--back);
+  box-shadow: 0 .06em .09em #06292123;
+  perspective: 3em;
+}
+.folder-list .folder-shape { font-size: 22px; }
+.folder-grid label:nth-child(3n + 2) .folder-shape { --back: #b37536; --edge: #edb46b; --lip: #df994d; }
+.folder-grid label:nth-child(3n) .folder-shape { --back: #516d95; --edge: #89aed9; --lip: #7098c8; }
+.folder-shape::before, .folder-shape::after, .folder-shape i {
+  content: '';
+  position: absolute;
+  border-radius: .09em;
+}
+.folder-shape::before { width: .44em; height: .3em; left: 0; top: -.11em; background: var(--back); }
+.folder-shape i {
+  inset: .1em .1em .06em;
+  background: linear-gradient(#fff 25%, #dbeceb 25% 33%, white 33%);
+  transition: transform 220ms cubic-bezier(.2,.95,.32,1.25);
+}
+.folder-shape::after {
+  inset: .09em 0 0;
+  background: linear-gradient(var(--edge), var(--lip));
+  box-shadow: inset 0 1px #ffffff50;
+  transform-origin: bottom;
+  transition: transform 240ms cubic-bezier(.22,.85,.4,1);
+}
+.folders label:hover i { transform: translateY(-.09em); }
+.folders :checked + .folder-shape i { transform: translateY(-.2em) rotate(-5deg); }
+.folders :checked + .folder-shape::after { transform: rotateX(-39deg); }
+.folder-alert { display: flex; align-items: center; gap: 8px; }
+.dialog:has(.folders) { margin: auto; max-height: calc(100vh - 32px); overflow: auto; }
+.dialog .folders { width: 100%; gap: 16px; --folder-ink: var(--btn-primary); }
+.dialog .folders .wl-heading p { color: var(--text-2); font: var(--body); }
+.dialog .folders .wl-actions { justify-content: flex-end; }
+@media (min-width: 851px) and (max-height: 710px) {
+  .welcome.painted .paper-pane:has(.folders) { padding-block: 24px; }
+  .folders:has(input[type='search']) .folder-list { max-height: clamp(110px, 100vh - 475px, 218px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .folders label, .folder-shape i, .folder-shape::after { transition: none; }
+}

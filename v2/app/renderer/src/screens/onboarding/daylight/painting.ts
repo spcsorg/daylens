@@ -345,7 +345,8 @@ export function mountDaylight(
 
   function tick(now: number) {
     frame = 0
-    let dt = Math.min(48, now - last || 16)
+    // The springs and fades use elapsed time, so slow frames need no catch-up draws.
+    const dt = last ? Math.max(0, now - last) : 16
     last = now
     const k = 1 - Math.exp(-dt / 43)
     const swaying = life.tick(dt / 1000)
@@ -362,6 +363,7 @@ export function mountDaylight(
           : 'scale(1.035)'
     }
     if (wind !== lean || tilt !== breeze || day !== aim) wake()
+    if (!frame) last = 0
   }
   function wake() {
     if (!frame && !document.hidden && visible) frame = requestAnimationFrame(tick)

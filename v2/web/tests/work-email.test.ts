@@ -1,6 +1,8 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { ClerkAPIResponseError, TokenVerificationErrorReason } from "@clerk/backend/errors";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
+import { POST as exchange } from "@/app/api/desktop/sign-in/route";
+import { confirmDesktop, desktopRequest } from "@/lib/desktop-sign-in";
 import { GET } from "@/app/api/desktop/me/route";
 import { currentSession, devSignInEnabled, endSession, startSession } from "@/lib/auth";
 import { getMe } from "@/lib/data";
@@ -10,6 +12,7 @@ import { seededDatabase } from "./db";
 
 const clerk = vi.hoisted(() => ({
   auth: vi.fn(),
+  signInTokens: { createSignInToken: vi.fn() },
   cookies: vi.fn(),
   authenticateRequest: vi.fn(),
   sessions: { getSession: vi.fn() },
@@ -253,4 +256,55 @@ it("still signs a fixture in and out only in explicitly enabled development mode
   expect(jar.delete).toHaveBeenCalledWith("daylens_session");
   expect(await currentSession()).toBeNull();
   expect(clerk.auth).not.toHaveBeenCalled();
+});
+
+const verifier = randomBytes(32).toString("base64url");
+const desktop = { port: "51862", state: randomBytes(32).toString("base64url"), challenge: createHash("sha256").update(verifier).digest("base64url") };
+const signedIn = () => ({ subject: claims.sub, sessionId: claims.sid, signedInAt: Date.now(), email: employee().email });
+const redeem = (code: string, proof = verifier, from = origin) => exchange(new Request(web + "/api/desktop/sign-in", {
+  method: "POST", headers: { origin: from }, body: new URLSearchParams({ code, verifier: proof }),
+}));
+
+it("limits the browser return to a loopback port and the verified member shown", async () => {
+  for (const port of ["80", "65536", "01111", "1234@other.test", ["5432"]]) expect(desktopRequest({ ...desktop, port })).toBeNull();
+  expect(desktopRequest({ ...desktop, state: "" })).toBeNull();
+  expect(desktopRequest({ ...desktop, challenge: "plain" })).toBeNull();
+  expect(await confirmDesktop(signedIn(), randomUUID(), desktop)).toBeNull();
+  expect(await confirmDesktop({ ...signedIn(), subject: "user_other" }, employee().id, desktop)).toBeNull();
+  expect(await confirmDesktop({ ...signedIn(), email: "other@example.test" }, employee().id, desktop)).toBeNull();
+});
+
+async function codeForMember() {
+  const back = new URL((await confirmDesktop(signedIn(), employee().id, desktop))!);
+  expect(back.origin + back.pathname).toBe("http://127.0.0.1:51862/sign-in");
+  expect(back.searchParams.get("state")).toBe(desktop.state);
+  expect([...back.searchParams.keys()]).toEqual(["state", "code"]);
+  return back.searchParams.get("code")!;
+}
+
+it("returns a native ticket once to the original desktop and never puts the ticket in the browser", async () => {
+  const code = await codeForMember();
+  expect((await redeem(code, verifier, web)).status).toBe(403);
+  expect((await redeem(code, randomBytes(32).toString("base64url"))).status).toBe(403);
+  clerk.signInTokens.createSignInToken.mockResolvedValue({ token: "fixture-ticket" });
+  const responses = await Promise.all([redeem(code), redeem(code)]);
+  expect(responses.map((r) => r.status).sort()).toEqual([200, 403]);
+  const reply = responses.find((r) => r.ok)!;
+  expect(reply.headers.get("cache-control")).toBe("no-store");
+  expect(await reply.json()).toEqual({ ticket: "fixture-ticket", memberId: employee().id, orgId: employee().orgId });
+  expect(clerk.signInTokens.createSignInToken).toHaveBeenCalledExactlyOnceWith({ userId: claims.sub, expiresInSeconds: 60 });
+});
+
+it("a timed-out code or a member deactivated before the app returns can’t obtain a ticket", async () => {
+  const expired = await codeForMember();
+  await env.pool.query("update desktop_codes set expires_at = now() - interval '1 second'");
+  expect((await redeem(expired)).status).toBe(403);
+  const removed = await codeForMember();
+  try {
+    await env.pool.query("update members set status = 'deactivated' where id = $1", [employee().id]);
+    expect((await redeem(removed)).status).toBe(403);
+    expect(clerk.signInTokens.createSignInToken).not.toHaveBeenCalled();
+  } finally {
+    await env.pool.query("update members set status = 'active' where id = $1", [employee().id]);
+  }
 });

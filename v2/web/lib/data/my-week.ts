@@ -40,9 +40,13 @@ function checkMonday(day: string) {
 }
 
 async function read(tx: Tx, weekStart?: string): Promise<MyWeek> {
-  const { rows } = await tx.execute<{ week: Snapshot | null }>(sql`select app_my_week(${weekStart ?? null}::date) as week`);
+  const { rows } = await tx.execute<{ week: Snapshot | null; pins: string[] | null }>(sql`
+    select app_my_week(${weekStart ?? null}::date) as week,
+      (select client_ids from folder_choices where member_id = app_admin_id()) as pins`);
   if (!rows[0]?.week) throw new AccessError("You need an active work account to open your week.");
   const { activity, deadlineDay, deadlineTime, ...week } = rows[0].week;
+  const pins = new Set(rows[0].pins);
+  if (pins.size) week.projects.sort((a, b) => Number(pins.has(b.clientId)) - Number(pins.has(a.clientId)));
   const tracked: MyWeek["tracked"] = Array.from({ length: 7 }, (_, day) => ({ date: addDays(week.weekStart, day), seconds: 0, unassignedSeconds: 0, projects: [] }));
   for (const day of tracked) {
     const rows = activity.filter((a) => a.date === day.date);

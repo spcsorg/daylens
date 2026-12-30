@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import path from 'node:path'
 import { test } from 'node:test'
@@ -371,4 +372,45 @@ test('a session the server no longer matches to a member reads as removed only w
   await next.send(member.email)
   fresh.replies.push(signIn(complete, 'third'), Response.json({ jwt: 'short-lived' }), Response.json({}, { status: 403 }))
   await assert.rejects(next.verify('123456'), fails('denied'))
+})
+
+test('the browser receives only the challenge and the native session stays bound to the person who confirmed', async () => {
+  for (const mismatch of [false, true]) {
+    const { client, vault, calls, replies } = fixture()
+    replies.splice(0, replies.length,
+      Response.json({ ticket: 'fixture-ticket', memberId: member.memberId, orgId: member.orgId }),
+      signIn({ status: 'complete', created_session_id: 'sess_1' }, 'Bearer first'),
+      Response.json({ jwt: 'short-lived' }), Response.json(mismatch ? { ...member, memberId: 'different' } : member),
+    )
+    const opened = Promise.withResolvers<URL>()
+    const login = client().browser(async (url) => opened.resolve(new URL(url)), AbortSignal.timeout(10_000))
+    const { origin, pathname, searchParams } = await opened.promise
+    assert.equal(origin + pathname, server + '/sign-in/desktop')
+    assert.deepEqual([...searchParams.keys()].sort(), ['challenge', 'port', 'state'])
+    const code = 'z'.repeat(43)
+    const back = new URL('http://127.0.0.1:' + searchParams.get('port') + '/sign-in')
+    back.searchParams.set('code', code)
+    back.searchParams.set('state', searchParams.get('state')!)
+    const done = mismatch ? assert.rejects(login, fails('denied')) : login.then((who) => assert.deepEqual(who, member))
+    assert.equal((await fetch(back)).status, 200)
+    await done
+    const fields = new URLSearchParams(await calls[0]!.text())
+    assert.equal(fields.get('code'), code)
+    assert.equal(createHash('sha256').update(fields.get('verifier')!).digest('base64url'), searchParams.get('challenge'))
+    assert.equal(calls[0]!.url, server + '/api/desktop/sign-in')
+    assert.equal(calls[1]!.headers.get('authorization'), null)
+    assert.equal(await calls[1]!.text(), 'strategy=ticket&ticket=fixture-ticket')
+    assert.equal(calls.at(-1)!.url, server + '/api/desktop/me')
+    if (mismatch) assert.equal(vault.load(), null)
+    else assert.doesNotMatch(vault.load()!, /fixture-ticket|short-lived/)
+  }
+})
+
+test('if the browser cannot open the person can still request an email code', async () => {
+  const { client, calls } = fixture()
+  const auth = client()
+  await assert.rejects(auth.browser(async () => { throw new Error('no browser') }, new AbortController().signal), fails('browser'))
+  assert.equal(calls.length, 0)
+  await auth.send(member.email)
+  assert.equal(calls.length, 2)
 })

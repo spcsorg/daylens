@@ -34,6 +34,7 @@ export async function fakeServices(d: Daylens, offline = false, person = member)
     // The server's own part of each change, as far as the app shows it.
     const apply = (change: string, body: any) => {
       const { firm, answers } = sync.firm!
+      if (change === 'folders') return answers.folders = { ...answers.folders as object, selected: body }
       if (change === 'my-week') {
         answers['my-week'] = { ...answers['my-week'] as object, version: body.version + 1, lines: body.lines, status: body.submit ? 'submitted' : 'draft' }
         return answers['my-week']
@@ -109,9 +110,18 @@ export async function fakeServices(d: Daylens, offline = false, person = member)
           return Response.json({ ok: true })
         }
       }
+      if (request.url === 'https://work.example.com/api/desktop/sign-in') {
+        const fields = new URLSearchParams(await request.text())
+        if (fields.get('code') !== 'x'.repeat(43) || !fields.get('verifier')) throw new Error('Invalid code')
+        return Response.json({ memberId: person.memberId, orgId: person.orgId, ticket: 'fixture-sign-in-ticket' })
+      }
       if (request.method !== 'POST' || url.origin !== 'https://clerk.example.com' || url.searchParams.get('_is_native') !== '1') throw new Error('Unexpected request')
       const fields = new URLSearchParams(await request.text())
       if (url.pathname === '/v1/client/sign_ins' && !auth) {
+        if (fields.get('strategy') === 'ticket' && fields.get('ticket') === 'fixture-sign-in-ticket') {
+          email = person.email
+          return Response.json({ response: { status: 'complete', created_session_id: 'sess_1' } }, { headers })
+        }
         email = fields.get('identifier')
         return Response.json({ response: start }, { headers })
       }
@@ -149,6 +159,7 @@ export const signedIn = (known = true) => (w: Daylens['world']) => {
 }
 
 export async function signIn({ window }: Daylens): Promise<void> {
+  await window.getByRole('button', { name: 'Use an email code instead' }).click()
   await window.getByRole('textbox', { name: 'Work email' }).fill(member.email)
   await window.getByRole('button', { name: 'Continue', exact: true }).click()
   await window.locator('input[autocomplete="one-time-code"]').fill('424242')

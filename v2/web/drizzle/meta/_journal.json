@@ -274,6 +274,20 @@
       "when": 1798644785444,
       "tag": "0038_chat",
       "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1798669465462,
+      "tag": "0039_browser_sign_in",
+      "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1798669501656,
+      "tag": "0040_folder_choices",
+      "breakpoints": true
     }
   ]
 }

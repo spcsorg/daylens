@@ -103,6 +103,14 @@ it("renders the desktop Sky and Preview cards during SSR and progresses from ema
   expect(codeHtml).not.toContain("[object Object]");
 });
 
+it("keeps the same lake beside the installer and desktop browser confirmation", () => {
+  const props = { desktop: true, children: "Continue to Daylens" };
+  const html = renderToStaticMarkup(createElement(SignInShell, props));
+  expect(html).toContain('class="daylight"');
+  expect(html).toContain('class="paper-pane">Continue to Daylens');
+  expect(html).not.toContain('data-preview-phase');
+});
+
 it("handles animated OTP typing, pasting, deleting and wrong-code clearing state transitions", () => {
   expect(WRONG_CODE_HOLD_MS).toBe(700);
   expect(pastedCode("424 242")).toBe("424242");

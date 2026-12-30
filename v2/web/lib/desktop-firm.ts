@@ -5,6 +5,7 @@ import {
 } from "./data";
 import { AccessError, type Session } from "./data/access";
 import { validDate } from "./data/catalog";
+import { myFolders } from "./data/folders";
 import { getMyRole, getMyWeek, saveMyWeek, type WeekInput } from "./data/my-week";
 import type { Me } from "./data/queries";
 import { getReportPage } from "./data/reports";
@@ -99,6 +100,7 @@ function readQuery(page: string, query: URLSearchParams) {
 /** One page's data, or null when there is no such page. */
 export async function readFirmPage(session: Session, page: string, query: URLSearchParams) {
   const { date, range, teamId, clientId, id } = readQuery(page, query);
+  if (page === "folders") return { data: await myFolders(session) };
   if (page === "my-week") return { data: await getMyWeek(session, date && mondayOf(date)) };
 
   const base = page === "person" ? "people" : page === "approval" ? "approvals" : page;
@@ -142,6 +144,7 @@ const seen = (value: unknown): Seen => {
 
 /** What the app can change, each as the web page's own button does it. */
 const ACTIONS: Record<string, (session: Session, body: Body) => Promise<unknown>> = {
+  folders: myFolders,
   "my-week": async (session, body) => {
     const input = body as WeekInput;
     const week = await saveMyWeek(session, input);
@@ -168,7 +171,7 @@ const ACTIONS: Record<string, (session: Session, body: Body) => Promise<unknown>
 /** Makes one change, or null when there is no such change. */
 export async function writeFirm(session: Session, action: string, body: unknown) {
   if (!Object.hasOwn(ACTIONS, action)) return null;
-  if (action !== "my-week") await requirePage(session, "approvals");
+  if (action !== "my-week" && action !== "folders") await requirePage(session, "approvals");
   if (typeof body !== "object" || !body || Array.isArray(body)) throw new RequestError("body");
   return { data: await ACTIONS[action]!(session, body as Body) };
 }

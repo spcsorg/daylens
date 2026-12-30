@@ -12,7 +12,7 @@ COPY app/renderer/src/fonts /build/app/renderer/src/fonts
 COPY app/renderer/src/screens/ask /build/app/renderer/src/screens/ask
 COPY app/renderer/src/ui/anchor.ts /build/app/renderer/src/ui/
 COPY app/renderer/src/screens/onboarding/Sky.tsx app/renderer/src/screens/onboarding/sunPath.ts app/renderer/src/screens/onboarding/Preview.tsx app/renderer/src/screens/onboarding/preview.css app/renderer/src/screens/onboarding/welcome.css app/renderer/src/screens/onboarding/sign-in.css app/renderer/src/screens/onboarding/copy.ts /build/app/renderer/src/screens/onboarding/
-COPY app/renderer/src/screens/onboarding/Daylight.tsx /build/app/renderer/src/screens/onboarding/
+COPY app/renderer/src/screens/onboarding/Daylight.tsx app/renderer/src/screens/onboarding/first-run.css /build/app/renderer/src/screens/onboarding/
 COPY app/renderer/src/screens/onboarding/daylight /build/app/renderer/src/screens/onboarding/daylight
 COPY app/renderer/src/screens/onboarding/welcome /build/app/renderer/src/screens/onboarding/welcome
 COPY app/renderer/src/screens/today/folderPose.ts /build/app/renderer/src/screens/today/

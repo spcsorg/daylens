@@ -66,9 +66,10 @@ if (at && process.platform === 'darwin') app.setActivationPolicy('accessory')
 const work: ShellState['workAccount'] = mode === 'work' || mode === 'work-test' ? { member: null } : undefined
 let auth: ReturnType<typeof openWorkEmail> | undefined
 let authorizing = false
+let browserAttempt: AbortController | undefined
 // No work is recorded, read or sent before this: at once in personal Daylens, and on Start Daylens in Enterprise.
 let started = false
-// Counts sign-ins by code, so a check of the saved sign-in from before one says nothing about who signed in after it.
+// Counts sign-in attempts, so a check of the saved sign-in from before one says nothing about who signed in after it.
 let signIns = 0
 let resumeTimer: ReturnType<typeof setTimeout> | undefined
 // The saved sign-in was checked with the server, or couldn't be for want of a network.
@@ -622,7 +623,11 @@ function reopen(reason = ''): void {
 }
 
 async function workAction(action: WorkAction): Promise<ActionResult> {
-  if (!work || authorizing || quitting) return { ok: false, error: 'denied' }
+  if (action.a === 'work_cancel_browser' && browserAttempt) {
+    browserAttempt.abort()
+    return { ok: true }
+  }
+  if (!work || authorizing || quitting || action.a === 'work_cancel_browser') return { ok: false, error: 'denied' }
   if (!auth) return { ok: false, error: 'configuration' }
   if (action.a === 'work_start') {
     if (!work.member) return { ok: false, error: 'denied' }
@@ -664,10 +669,28 @@ async function workAction(action: WorkAction): Promise<ActionResult> {
       reopen()
     } else {
       if (work.member) return { ok: false, error: 'denied' }
-      if (action.a === 'work_send') {
+      if (action.a === 'work_send' || action.a === 'work_browser') {
         signIns++
         clearTimeout(resumeTimer)
         delete work.error
+        if (action.a === 'work_browser') {
+          browserAttempt = new AbortController()
+          const signal = AbortSignal.any([browserAttempt.signal, AbortSignal.timeout(5 * 60_000)])
+          try {
+            const member = await auth.browser((url) => shell.openExternal(url), signal)
+            if (!quitting) signedIn(member, Date.now())
+            return { ok: true }
+          } catch (err) {
+            if (browserAttempt.signal.aborted) return { ok: false, error: 'cancelled' }
+            throw err
+          } finally {
+            browserAttempt = undefined
+            if (!quitting) {
+              win?.show()
+              win?.focus()
+            }
+          }
+        }
         void auth.track('code_requested')
         await auth.send(action.email)
         void auth.track('code_sent')

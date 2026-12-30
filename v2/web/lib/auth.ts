@@ -17,7 +17,7 @@ export { devSignInEnabled };
 
 type Web = NonNullable<ReturnType<typeof webSignIn>>;
 
-async function webUser(web: Web) {
+export async function webUser(web: Web) {
   try {
     const state = await auth();
     if (!state.isAuthenticated) return null;

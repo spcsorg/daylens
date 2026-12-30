@@ -116,3 +116,11 @@
 .welcome.painted:where(:not(.personal-start)) .ob-label {
   font: var(--body-strong);
 }
+
+.fr-claude button {
+  margin-top: 10px;
+}
+
+.fr-claude p[role='alert'] {
+  color: var(--danger);
+}

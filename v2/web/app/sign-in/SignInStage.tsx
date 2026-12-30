@@ -1,6 +1,7 @@
 "use client";
 
 import { useSyncExternalStore, type ReactNode } from "react";
+import { Daylight } from "../../../app/renderer/src/screens/onboarding/Daylight";
 import { Preview } from "../../../app/renderer/src/screens/onboarding/Preview";
 import { Sky } from "../../../app/renderer/src/screens/onboarding/Sky";
 
@@ -30,9 +31,15 @@ export function signInPhases(step: SignInStep): { sky: number; preview: number }
   return step === "code" ? { sky: 1, preview: 2 } : { sky: 0, preview: 1 };
 }
 
-export function SignInShell({ step = "email", children }: { step?: SignInStep; children: ReactNode }) {
+export function SignInShell({ step = "email", children, desktop }: { step?: SignInStep; children: ReactNode; desktop?: boolean }) {
   const { sky, preview } = signInPhases(step);
   const showSky = useWideStage();
+  if (desktop) return (
+    <main className="welcome painted">
+      <Daylight />
+      <div className="paper-pane">{children}</div>
+    </main>
+  );
   return (
     <main className="welcome web-login" data-phase={sky}>
       <div className="wl-left">

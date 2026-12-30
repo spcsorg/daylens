@@ -1,6 +1,8 @@
 @import "../../../app/renderer/src/screens/onboarding/welcome.css";
 @import "../../../app/renderer/src/screens/onboarding/sign-in.css";
 
+@import "../../../app/renderer/src/screens/onboarding/first-run.css";
+
 @keyframes fade {
   from { opacity: 0; }
 }

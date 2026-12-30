@@ -1,4 +1,5 @@
 // Clerk Frontend API 2026-08-20. The native client token stays in main. Only Daylens receives a session JWT.
+import { browserSignIn } from './browserSignIn.ts'
 import type { KeyStore } from '../../retrieval/apiKey.ts'
 import type { SyncConfig, SyncPayload, TimesheetUnsent } from '../shared/desktopSync.ts'
 import type { WorkUpdate } from './updates.ts'
@@ -8,7 +9,7 @@ import { workServer, type WorkMember } from '../shared/onboarding.ts'
 export type { WorkMember }
 // The last three answer the firm's pages: a change the server turned down, a page this person no longer has, and a server
 // from before the pages.
-type Reason = 'wrong' | 'expired' | 'network' | 'denied' | 'storage' | 'removed' | 'refused' | 'closed' | 'missing'
+type Reason = 'browser' | 'wrong' | 'expired' | 'network' | 'denied' | 'storage' | 'removed' | 'refused' | 'closed' | 'missing'
 
 export class WorkEmailError extends Error {
   readonly code: Reason
@@ -127,7 +128,7 @@ export function createWorkEmail({ publishableKey, server, vault, fetch: request 
     }
   }
 
-  async function authorize(client: Session, id: number, expected?: string | WorkMember, signal?: AbortSignal) {
+  async function authorize(client: Session, id: number, expected?: string | Pick<WorkMember, 'orgId' | 'memberId'>, signal?: AbortSignal) {
     const minted = Date.now()
     const { jwt } = await clerk(client, 'sessions/' + encodeURIComponent(client.session) + '/tokens', {}, signal)
     requireValid(!signal?.aborted && id === generation && text(jwt))
@@ -160,6 +161,21 @@ export function createWorkEmail({ publishableKey, server, vault, fetch: request 
   }
 
   return {
+    async browser(open: (url: string) => Promise<void>, signal: AbortSignal) {
+      pending = null
+      firstSync = undefined
+      const id = ++generation
+      const fields = await browserSignIn(origin, open, signal).catch(() => { throw new WorkEmailError('browser') })
+      const grant = await call<{ ticket: string; memberId: string; orgId: string }>(origin + '/api/desktop/sign-in', '', {
+        body: new URLSearchParams(fields), signal,
+      })
+      requireValid(!signal.aborted && id === generation && text(grant.ticket) && text(grant.memberId) && text(grant.orgId))
+      const client = { token: '' }
+      const { response } = await clerk(client, 'sign_ins', { strategy: 'ticket', ticket: grant.ticket }, signal)
+      requireValid(id === generation && client.token && response?.status === 'complete' && text(response.created_session_id))
+      return (await authorize({ token: client.token, session: response.created_session_id }, id, grant, signal)).member
+    },
+
     async send(email: string) {
       pending = null
       firstSync = undefined

@@ -1,13 +1,16 @@
 // Settings › Account, in a firm's Daylens: who is signed in, and what the firm sees.
+import { useState } from 'react'
 import type { ShellState, WorkSyncStatus } from '../../../../shared/types.ts'
 import { clock, dateKey, dayMonth } from '../../lib/format.ts'
 import { useSignOut } from '../../shell/Account.tsx'
 import { Button } from '../../ui/controls.tsx'
 import { Icon } from '../../ui/Icon.tsx'
+import { Dialog } from '../../ui/overlays.tsx'
+import { Folders } from '../onboarding/Folders.tsx'
 import { Fix } from '../chat/ChooseAi.tsx'
 import { useChat } from '../chat/store.ts'
 import { NAME } from '../chat/words.ts'
-import { FIRM_CHAT, FIRM_NEVER_SEES, FIRM_SEES, FIRM_WHEN, FIRM_WHO, firmSees } from '../onboarding/copy.ts'
+import { FIRM_CHAT, FIRM_FOLDERS, FIRM_NEVER_SEES, FIRM_SEES, FIRM_WHEN, FIRM_WHO, firmSees } from '../onboarding/copy.ts'
 import { Row, Section } from './Row.tsx'
 
 const SYNC: Record<Exclude<WorkSyncStatus['state'], 'synced'>, string> = {
@@ -22,6 +25,7 @@ function syncText({ state, lastSyncMs }: WorkSyncStatus): string {
 }
 
 export function AccountTab({ work }: { work: NonNullable<ShellState['workAccount']> }) {
+  const [editing, setEditing] = useState(false)
   const [busy, signOut] = useSignOut()
   const { member, sync } = work
   // The AI the firm picked, signed in to on this computer.
@@ -34,6 +38,14 @@ export function AccountTab({ work }: { work: NonNullable<ShellState['workAccount
           <Button loading={busy} onClick={signOut}>Sign out</Button>
         </Row>
         <Row label="Firm" value={member.orgName} />
+        <Row label="Your folders" detail={FIRM_FOLDERS}>
+          <Button onClick={() => setEditing(true)}>Edit folders</Button>
+        </Row>
+        {editing && (
+          <Dialog label="Your folders" onClose={() => setEditing(false)}>
+            <Folders editing onDone={() => setEditing(false)} />
+          </Dialog>
+        )}
         {sync && <Row label="Sync" detail={syncText(sync)} />}
         {ai && (
           <Row label="Chat" value={ai.state === 'ready' ? NAME[ai.id] : undefined} detail={ai.state === 'ready' ? ai.account : NAME[ai.id]}>
