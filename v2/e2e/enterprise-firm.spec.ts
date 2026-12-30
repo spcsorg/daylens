@@ -78,6 +78,7 @@ test('an uncached week shows progress during the first read and a retry, then th
   try {
     await place(d, 'People').click()
     await expect(main(d).getByRole('heading', { name: 'Work' })).toBeVisible()
+    await expect(main(d).getByRole('heading', { name: 'Clients' })).toBeVisible()
     await service.evaluate((s) => {
       s.offline = true
       s.firmMs = 1200

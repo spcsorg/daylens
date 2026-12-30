@@ -3,7 +3,7 @@ import { projectTasks } from "../db/schema";
 import { addDays, dayEnd, dayStart, datesBetween, DAY_MS, mondayOf } from "../domain/time";
 import { appDb, asAdmin, type Db } from "../db/client";
 import type { Tables } from "../domain/model";
-import { loadAssignments, loadBlocks, loadClientAssignments, loadDevices, loadFirstDays, loadLastReview, loadLeave, loadOrg, loadRollups, loadTimesheet, loadTimesheets, loadWaiting, splitClientTime } from "../db/store";
+import { loadAppTotals, loadAssignments, loadBlocks, loadClientAssignments, loadDevices, loadFirstDays, loadLastReview, loadLeave, loadOrg, loadRollups, loadTimesheet, loadTimesheets, loadWaiting, splitClientTime } from "../db/store";
 import { AccessError, dashboardAccess, leaveMembers, membersInScope, requireAdmin, requireMemberInScope, requirePower, seesPeople, type Session } from "./access";
 import { serverFailure } from "../serverFailures";
 import { asReviewer, reviewDetails, type ReviewAccess } from "./review";
@@ -89,7 +89,11 @@ export function getPerson(session: Session, args: Range & { memberId: string }, 
       await loadBlocks(tx, t, access.org.id, dayStart(args.from, tz), dayEnd(args.to, tz), [id]);
     }
     if (isWeek(args)) await loadTimesheets(tx, t, access.org.id, args.from, [id], true);
-    return person(t, session, args);
+    const data = person(t, session, args);
+    if (data.days.length > 7 && data.totals.seconds > 0) {
+      data.apps = await loadAppTotals(tx, access.org.id, id, dayStart(args.from, tz), dayEnd(args.to, tz));
+    }
+    return data;
   }, { isolationLevel: "repeatable read" });
 }
 

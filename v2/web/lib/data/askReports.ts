@@ -10,7 +10,10 @@ export type Answer = {
   client?: ReportClient;
   metric?: Pair;
   rows?: Pair[];
-  dimension?: "Clients" | "People" | "Projects";
+  dimension?: "Clients" | "People" | "Projects" | "Apps";
+  personId?: string;
+  evidence?: { range: "week" | "month"; from: string; people: { id: string; name: string; seconds: number }[] };
+  detail?: string;
   comparison?: boolean;
 };
 
@@ -36,9 +39,44 @@ function projects(client: ReportClient): Answer {
 }
 
 function aboutClient(client: ReportClient, q: string, last: string): Answer | undefined {
+  if (/^(?:how much time|how many hours) did (?:we|the team) (?:spend|work|log) (?:on|for|with) (?:it|that|that client)$/.test(q)) return describe(client, last);
   if (/^(?:which projects|show (?:the )?projects|(?:break (?:it |that )?down )?by project)(?: (?:for|of|on) (?:it|that|that client))?$/.test(q)) return projects(client);
   if (/^(who (?:worked on|contributed to) (?:it|that|that client)|show (?:the )?contributors|by person)$/.test(q)) {
     return { ...describe(client, last), comparison: true, text: `People who recorded time for ${client.name} in either week.` };
+  }
+}
+
+function namedHours(data: Reports, q: string, last: string): Answer | undefined {
+  const exact = <T extends { name: string }>(items: T[], name: string) => {
+    const found = items.filter((item) => item.name.toLowerCase() === name);
+    if (found.length === 1) return found[0];
+  };
+  const detail = (metric: Pair): Answer => ({
+    detail: q, metric, comparison: true,
+    text: `${metric.name} accounted for ${hrs(metric.seconds)} this week and ${hrs(metric.previousSeconds)} ${last}.`,
+  });
+  const app = /^(?:how much time|how many hours) did (?:we|the team) (?:spend|work) in (.+)$/.exec(q);
+  if (app) {
+    const found = exact(data.apps, app[1]!);
+    if (found) return detail(found);
+  }
+  const person = /^how (?:many hours|much time) did (.+?) (?:work|record|log|spend)(?: (?:on|for|with) (.+))?$/.exec(q);
+  if (person) {
+    const who = exact(data.people, person[1]!);
+    if (!who) return;
+    if (!person[2]) return { ...detail(who), personId: who.id };
+    const client = exact(data.clients.filter((c) => c.id), person[2]);
+    const contribution = client?.contributors.find((c) => c.id === who.id);
+    if (client && contribution) return {
+      ...detail({ ...contribution, name: `${who.name} on ${client.name}` }), personId: who.id,
+    };
+  }
+  if (/^(?:hours by app|which app (?:did we use (?:the )?most|had (?:the )?most (?:time|hours)))$/.test(q)) {
+    const top = data.apps[0];
+    return {
+      detail: q, dimension: "Apps", rows: data.apps, comparison: true,
+      text: top?.seconds ? `${top.name} had the most recorded time this week at ${hrs(top.seconds)}.` : "No apps were recorded this week.",
+    };
   }
 }
 
@@ -51,6 +89,8 @@ export function askReports(data: Reports, question: string, prior?: Answer): Ans
   // Resolve the subject again in the current scope. Never carry totals or names between filtered reports.
   const subject = prior?.client && clients.find(c => c.id === prior.client?.id);
   const comparison = /^(?:and )?(?:compare(?: (?:it|that|them|those|this))?(?: (?:to|with|against|vs))?|what about|how about|vs|how (?:does|did) (?:that|it|this) compare (?:to|with)) (?:last|the previous) week$/.test(q);
+  const detail = namedHours(data, comparison && prior?.detail ? prior.detail : q, last);
+  if (detail) return detail;
   if (comparison && prior?.topic && (!prior.client || subject)) {
     const base = subject ? describe(subject, last) : askReports(data, {
       hours: "total hours", billable: "billable", people: "top people", approved: "approvals", unattributed: "unattributed",
@@ -104,7 +144,7 @@ export function askReports(data: Reports, question: string, prior?: Answer): Ans
     return { topic: "hours", metric: { name: "Recorded time", seconds: current.seconds, previousSeconds: previous.seconds },
       rows: data.clients, dimension: "Clients", text: `The team recorded ${hrs(current.seconds)} this week.` };
   }
-  return { text: "I can’t answer that from this report. I can compare hours, clients, top people, billable time, approved weeks and time with no client for the two weeks shown." };
+  return { text: "I can’t answer that from this report. I can compare hours by person, client and app for the two weeks shown. Try a full name or choose a team above." };
 }
 
 /** Answers each question in turn, a follow-up from the last answer with a topic, as the Reports screen and its log do. */
@@ -112,7 +152,7 @@ export function replayAsk(data: Reports, questions: string[]) {
   let prior: Answer | undefined;
   return questions.map((question) => {
     const answer = askReports(data, question, prior);
-    if (answer.topic) prior = answer;
+    if (answer.topic || answer.detail) prior = answer;
     return { question, answer };
   });
 }

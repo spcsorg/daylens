@@ -112,7 +112,7 @@ export async function loadRollups(tx: Tx, t: Tables, orgId: string, from: string
 export function workOnce(orgId: string, memberIds: string[], from: number, to: number, only: SQL = sql`true`) {
   const at = (x: number) => sql`${new Date(x).toISOString()}::timestamptz`;
   return sql`
-    select b.member_id, b.project_id, b.client_id, b.attribution, b.confidence, lower(piece) as beginning, upper(piece) as finish
+    select b.member_id, b.project_id, b.client_id, b.app, b.attribution, b.confidence, lower(piece) as beginning, upper(piece) as finish
     from blocks b cross join lateral unnest(tstzmultirange(tstzrange(b.start, b."end")) - coalesce((
       select range_agg(tstzrange(o.start, o."end")) from blocks o
       where o.org_id = b.org_id and o.member_id = b.member_id and o.kind = 'work' and not o.deleted
@@ -167,6 +167,17 @@ export async function loadDevices(tx: Tx, t: Tables, orgId: string, seenSince: n
     .from(s.devices)
     .where(and(eq(s.devices.orgId, orgId), gte(s.devices.lastSeenAt, new Date(seenSince)), inArray(s.devices.memberId, memberIds)));
   t.devices = rows.map((d) => ({ ...d, lastSeenAt: d.lastSeenAt.getTime() }));
+}
+
+/** A month needs the app totals without loading every title and document into memory. */
+export async function loadAppTotals(tx: Tx, orgId: string, memberId: string, from: number, to: number) {
+  const at = (ms: number) => sql`${new Date(ms).toISOString()}::timestamptz`;
+  const { rows } = await tx.execute<{ name: string; seconds: number }>(sql`
+    select app as name, sum(extract(epoch from least(finish, ${at(to)}) - greatest(beginning, ${at(from)})))::float8 as seconds
+    from (${workOnce(orgId, [memberId], from, to, sql`b.app is not null and b.app <> ''`)}) w
+    where beginning < ${at(to)} and finish > ${at(from)}
+    group by app order by seconds desc, app`);
+  return rows;
 }
 
 export async function loadBlocks(tx: Tx, t: Tables, orgId: string, from: number, to: number, memberIds: string[]) {

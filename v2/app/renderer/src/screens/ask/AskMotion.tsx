@@ -2,7 +2,6 @@ import './askMotion.css'
 
 export const SAYS = { thinking: 'Working out your question', reading: 'Reading your day', writing: 'Writing' }
 
-// Reports answer synchronously. Play the writing mark once there, without announcing a pending step.
 export function AskMotion({ stage }: { stage: keyof typeof SAYS | 'answered' }) {
   const compact = stage === 'writing' || stage === 'answered'
   return (

@@ -4,7 +4,8 @@ import { dayEnd, dayStart, wallHours } from "@/lib/domain/time";
 import { clock, dayOfMonth, hrs, roundHours, span, weekdayShort } from "@/lib/format";
 import { daysDrawn } from "@/lib/period";
 import { timesheetNote } from "@/lib/tables";
-import { Panel, RankedBars, TimesheetStatus } from "../../../ui/parts";
+import { TimeBreakdown } from "./TimeBreakdown";
+import { Panel, TimesheetStatus } from "../../../ui/parts";
 import { WeekCalendar, type CalendarBlock } from "./WeekCalendar";
 
 const SHEET: Record<string, string> = { approved: "Timesheet approved.", rejected: "Timesheet sent back.", submitted: "Timesheet sent.", draft: "Timesheet still a draft." };
@@ -80,11 +81,6 @@ export function PersonWeek({ data, tz, from, today, workingDays, tone }: { data:
     }),
   );
   const sheet = data.timesheet;
-  const pieces = data.byProject.map(({ projectId, seconds }) => {
-    const p = projectId ? data.projects[projectId] : undefined;
-    return { key: projectId ?? "none", name: p ? (p.internal ? p.name : `${p.clientName} · ${p.name}`) : "Needs a project", seconds, label: hrs(seconds), muted: !p || p.internal };
-  });
-
   return (
     <div className="person-week">
       <WeekCalendar
@@ -95,9 +91,7 @@ export function PersonWeek({ data, tz, from, today, workingDays, tone }: { data:
         blocks={blocks}
       />
       <div className="stack">
-        <Panel title="Time per piece of work" figure={hrs(data.totals.seconds)}>
-          {pieces.length ? <RankedBars rows={pieces} /> : <p className="quiet-line">No time this week.</p>}
-        </Panel>
+        <TimeBreakdown projects={data.projects} byProject={data.byProject} byClient={data.byClient} apps={data.apps} totals={data.totals} />
         <Panel title="Timesheet" figure={<TimesheetStatus status={sheet?.status ?? "missing"} pill />}>
           <p className="quiet-line">
             {!sheet

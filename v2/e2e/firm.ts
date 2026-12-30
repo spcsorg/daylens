@@ -57,6 +57,10 @@ const at = (day: number, hour: number) => Date.UTC(2031, 2, day, hour + 7)
 const person = (p: PersonOf): FirmAnswers['person'] => ({
   projects: { 'larkspur-audit': label(1), 'harbor-books': label(0) },
   totals: { seconds: total(p) * H, billableSeconds: total(p) * H * 0.75 },
+  byClient: [
+    { clientId: clients[1].id, name: clients[1].name, seconds: p.hours[0] * H },
+    { clientId: clients[0].id, name: clients[0].name, seconds: p.hours[1] * H },
+  ].filter((x) => x.seconds > 0),
   byProject: [
     { projectId: 'larkspur-audit', seconds: p.hours[0] * H },
     { projectId: 'harbor-books', seconds: p.hours[1] * H },

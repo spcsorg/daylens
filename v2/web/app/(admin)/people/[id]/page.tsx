@@ -3,24 +3,20 @@ import type { ReactNode } from "react";
 import { clientTones } from "@/lib/colors";
 import { getPerson } from "@/lib/data";
 import { AccessError } from "@/lib/data/access";
-import type { Person, ProjectLabel } from "@/lib/data/queries";
+import type { Person } from "@/lib/data/queries";
 import { isoWeekday, wallHours } from "@/lib/domain/time";
 import { clock, dayOfMonth, hrs, span } from "@/lib/format";
 import { period } from "@/lib/period";
 import { openPage, requireSession, today } from "@/lib/session";
 import { Icon } from "../../../ui/Icon";
 import { AppIcon, Empty, Header, Panel, ProjectTag, Segmented, Share, Stat, Steps } from "../../../ui/parts";
+import { TimeBreakdown } from "./TimeBreakdown";
 import { personSentence, PersonWeek } from "./PersonWeek";
 
 type Params = Record<string, string | undefined>;
 type Colour = (clientId: string | undefined) => string;
 
 const EVIDENCE: Record<string, string> = { assignment: "assignment", title: "title", keyword: "keyword", domain: "site", correction: "an earlier correction" };
-
-function label(project: ProjectLabel | undefined) {
-  if (!project) return "Needs a project";
-  return project.internal ? project.name : `${project.clientName} · ${project.name}`;
-}
 
 function Bars({ title, figure, items }: { title: string; figure?: string; items: { key: string; icon: ReactNode; name: string; seconds: number; color?: string }[] }) {
   const max = items[0]?.seconds ?? 1;
@@ -38,14 +34,6 @@ function Bars({ title, figure, items }: { title: string; figure?: string; items:
       ))}
     </Panel>
   );
-}
-
-function projectItems(data: Person, color: Colour) {
-  return data.byProject.map(({ projectId, seconds }) => {
-    const p = projectId ? data.projects[projectId] : undefined;
-    const c = p ? color(p.clientId) : "var(--line-strong)";
-    return { key: projectId ?? "none", icon: <span className={`swatch${p ? "" : " none"}`} style={p ? { background: c } : undefined} />, name: label(p), seconds, color: c };
-  });
 }
 
 function Day({ data, first, tz, date, color }: { data: Person; first: string; tz: string; date: string; color: Colour }) {
@@ -124,8 +112,7 @@ function Day({ data, first, tz, date, color }: { data: Person; first: string; tz
           )}
         </div>
         <div className="stack">
-          <Bars title="Clients and projects" items={projectItems(data, color)} />
-          {data.apps.length > 0 && <Bars title="Apps" items={data.apps.map((a) => ({ key: a.name, icon: <AppIcon app={a.name} />, name: a.name, seconds: a.seconds }))} />}
+          <TimeBreakdown projects={data.projects} byProject={data.byProject} byClient={data.byClient} apps={data.apps} totals={data.totals} />
           {data.sites.length > 0 && (
             <Bars
               title="Sites"
@@ -217,7 +204,10 @@ export default async function PersonPage({ params, searchParams }: { params: Pro
             ) : kind === "week" ? (
               <PersonWeek data={data} tz={tz} from={p.from} today={now} workingDays={me.org.workingDays} tone={tones} />
             ) : (
-              <Month data={data} id={id} from={p.from} today={now} />
+              <div className="person-week">
+                <div><Month data={data} id={id} from={p.from} today={now} /></div>
+                <TimeBreakdown projects={data.projects} byProject={data.byProject} byClient={data.byClient} apps={data.apps} totals={data.totals} />
+              </div>
             )}
           </>
         )}

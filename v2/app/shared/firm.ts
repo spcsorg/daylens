@@ -102,6 +102,7 @@ export interface PersonRow {
 export interface PersonWork {
   projects: Record<string, { name: string; clientId: string; clientName: string }>
   totals: { seconds: number; billableSeconds: number }
+  byClient?: { clientId: string | null; name: string; seconds: number }[]
   byProject: { projectId: string | null; seconds: number }[]
   days: { date: string; seconds: number }[]
   entries: ({ kind: 'work'; start: number; end: number; label: string; summary?: string | null; projectId?: string | null } | { kind: 'idle' | 'away'; start: number; end: number })[]

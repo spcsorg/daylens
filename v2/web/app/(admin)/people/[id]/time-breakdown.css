@@ -1,0 +1,5 @@
+.person-groups { display: flex; gap: 2px; padding: 2px; margin-bottom: 16px; background: var(--ent-block); border-radius: var(--radius-md); }
+.person-groups button { flex: 1; height: 32px; color: var(--ent-secondary); font: var(--ent-body); border-radius: var(--radius-sm); transition: background 150ms ease, color 150ms ease; }
+.person-groups button:hover { color: var(--ent-ink); }
+.person-groups button[aria-pressed="true"] { background: var(--ent-surface); color: var(--ent-ink); box-shadow: var(--ent-shadow-card); font: var(--ent-body-strong); }
+@media (max-width: 700px) { .person-groups button { height: 40px; } }

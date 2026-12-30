@@ -101,6 +101,19 @@ const workOf = (data: PersonWork, projectId: string | null | undefined) => {
 function PersonWeek({ data }: { data: PersonWork }) {
   return (
     <>
+      {!!data.byClient?.length && (
+        <>
+          <h3 className="firm-heading">Clients</h3>
+          <ul className="firm-list">
+            {data.byClient.map((client) => (
+              <li key={client.clientId ?? ''}>
+                <span className="grow">{client.name}</span>
+                {time(client.seconds)}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
       <h3 className="firm-heading">Work</h3>
       <ul className="firm-list">
         {data.byProject.map((p) => (

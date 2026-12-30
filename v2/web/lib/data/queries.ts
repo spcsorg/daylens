@@ -237,7 +237,14 @@ export function person(t: Tables, session: Session | null, args: Range & { membe
   const blocks = [...work, ...own.filter((b) => b.kind !== "work").map(clip)].sort((a, b) => a.start - b.start);
 
   const byProject = new Map<string | null, number>();
-  for (const r of rows) byProject.set(r.projectId ?? null, (byProject.get(r.projectId ?? null) ?? 0) + r.seconds);
+  const byClient = new Map<string | null, number>();
+  const projectClients = new Map(t.projects.map((p) => [p.id, p.clientId]));
+  const clients = new Map(t.clients.map((c) => [c.id, c]));
+  for (const r of rows) {
+    const clientId = (r.projectId ? projectClients.get(r.projectId) : r.clientId) ?? null;
+    byProject.set(r.projectId ?? null, (byProject.get(r.projectId ?? null) ?? 0) + r.seconds);
+    byClient.set(clientId, (byClient.get(clientId) ?? 0) + r.seconds);
+  }
   const referenced = new Set([...rows, ...work].flatMap((r) => (r.projectId ? [r.projectId] : [])));
   const seconds = sum(rows, (r) => r.seconds);
   const withProject = sum(rows.filter((r) => r.projectId), (r) => r.seconds);
@@ -253,6 +260,10 @@ export function person(t: Tables, session: Session | null, args: Range & { membe
       withProjectSeconds: withProject,
       idleSeconds: sum(rows, (r) => r.idleSeconds),
     },
+    byClient: [...byClient].filter(([, s]) => s > 0).map(([clientId, seconds]) => {
+      const client = clientId ? clients.get(clientId) : null;
+      return { clientId, name: client?.name ?? "No client", internal: client?.billable === false, seconds };
+    }).sort((a, b) => b.seconds - a.seconds),
     byProject: [...byProject].filter(([, s]) => s > 0).map(([projectId, s]) => ({ projectId, seconds: s })).sort((a, b) => b.seconds - a.seconds),
     days: datesBetween(args.from, args.to).map((date) => {
       const day = rows.filter((r) => r.date === date);
@@ -262,7 +273,7 @@ export function person(t: Tables, session: Session | null, args: Range & { membe
     entries: timeline(blocks),
     firstSeen: work[0]?.start ?? null,
     lastSeen: work.at(-1)?.end ?? null,
-    apps: totalsBy(work, (b) => b.app, 7),
+    apps: totalsBy(work, (b) => b.app, Infinity),
     sites: totalsBy(work, (b) => b.siteDomain, 5),
     documents: totalsBy(work, (b) => (b.siteDomain ? undefined : b.title), 5).map((d) => ({ ...d, app: work.find((b) => b.title === d.name)?.app ?? "" })),
     timesheet: sheet

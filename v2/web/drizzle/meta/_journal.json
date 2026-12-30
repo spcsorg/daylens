@@ -316,6 +316,13 @@
       "when": 1798671302692,
       "tag": "0044_hr_catalogue",
       "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "7",
+      "when": 1798671371506,
+      "tag": "0045_scoped_dashboard",
+      "breakpoints": true
     }
   ]
 }

@@ -2,8 +2,8 @@
 
 import { AskMotion } from "../../../../app/renderer/src/screens/ask/AskMotion";
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState } from "react";
-import { replayAsk, type Answer } from "@/lib/data/askReports";
+import { useEffect, useRef, useState } from "react";
+import type { Answer } from "@/lib/data/askReports";
 import { addDays } from "@/lib/domain/time";
 import { dayRange, hoursText, hrs } from "@/lib/format";
 import { webEvent } from "@/lib/productEvents";
@@ -19,6 +19,24 @@ function AnswerView({ answer, last }: { answer: Answer; last: string }) {
   const [asc, setAsc] = useState(false);
   const visible = rows?.slice(0, 4) ?? [];
   const max = visible.reduce((n, r) => Math.max(n, r.seconds, r.previousSeconds), 1) * 1.04;
+  if (answer.evidence?.people.length) {
+    const { people, range, from } = answer.evidence;
+    return (
+      <div className="report-answer">
+        <div className="report-comparison">
+          <table aria-label="Recorded time by person">
+            <thead><tr><th>People</th><th>Recorded time</th></tr></thead>
+            <tbody>{people.map(p => (
+              <tr key={p.id}>
+                <td><Link href={`/people/${p.id}?range=${range}&date=${from}`}>{p.name}</Link></td>
+                <td>{hrs(p.seconds)}</td>
+              </tr>
+            ))}</tbody>
+          </table>
+        </div>
+      </div>
+    );
+  }
   if (!metric && !rows?.length) return null;
   return (
     <div className="report-answer">
@@ -53,64 +71,80 @@ function AnswerView({ answer, last }: { answer: Answer; last: string }) {
   );
 }
 
-/** Questions about one week's report, answered from its numbers. */
+/** Each answer comes back with the same scope and totals used to write its audit entry. */
 export function IntelligenceScreen({ data, now, team, client }: ReportProps) {
   const { weekStart } = data;
   const last = lastWeek(data);
-  const [answered, setAnswered] = useState(false);
+  const [pending, setPending] = useState("");
   const [question, setQuestion] = useState("");
-  const [questions, setQuestions] = useState<string[]>([]);
-  const [unlogged, setUnlogged] = useState(false);
-  const chat = useMemo(() => replayAsk(data, questions), [questions, data]);
+  const [error, setError] = useState("");
+  const [chat, setChat] = useState<{ question: string; answer: Answer }[]>([]);
   const input = useRef<HTMLInputElement>(null);
   const messages = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     input.current?.focus();
     if (messages.current) messages.current.scrollTop = messages.current.scrollHeight;
-  }, [chat]);
+  }, [chat, pending]);
 
-  function ask(text: string) {
-    if (!text.trim()) return;
+  async function ask(text: string) {
+    const question = text.trim();
+    if (!question || pending) return;
     void webEvent("reports_asked");
-    setAnswered(true);
-    const next = [...questions, text.trim()];
-    setQuestions(next);
+    setError("");
+    setPending(question);
     setQuestion("");
-    void logAsk({ date: weekStart, team, client, questions: next }).then((r) => r.ok || setUnlogged(true), () => setUnlogged(true));
+    const previous = chat.slice(chat.findLastIndex(message => message.answer.evidence) + 1);
+    try {
+      const result = await logAsk({ date: weekStart, team, client, questions: [...previous.map(m => m.question), question] });
+      if (result.ok) setChat([...chat, { question, answer: result.answer }]);
+      else {
+        setError(result.error);
+        setQuestion(question);
+      }
+    } catch {
+      setError("Daylens couldn’t reach the report. Check your connection and try again.");
+      setQuestion(question);
+    } finally {
+      setPending("");
+    }
   }
 
   return (
     <div className="reports report-ask">
       <Header title="Intelligence" sub={reportSub({ data, now, team, client })}>
-        {answered && <AskMotion key={chat.length} stage="answered" />}
+        {(pending || chat.length > 0) && <AskMotion key={chat.length} stage={pending ? "thinking" : "answered"} />}
         <ReportFilters path="/intelligence" data={data} now={now} team={team} client={client} />
       </Header>
       <div ref={messages} className="report-messages" role="log" aria-label="Conversation">
-        {!chat.length && <>
-          <p>Ask about {dayRange(weekStart, addDays(weekStart, 6))} or the week before.</p>
-          {["How many hours did the firm record?", "Which client grew most this week?", "Who recorded the most hours?", "How much was billable?"].map((q) => (
+        {!chat.length && !pending && <>
+          <p>Ask about {dayRange(weekStart, addDays(weekStart, 6))} or the week before. You can also ask who worked on a client last month.</p>
+          {["How many hours did we record?", "Which client grew most this week?", "Who recorded the most hours?", "How much was billable?", "Which app did we use most?", ...(data.people[0] ? [`How many hours did ${data.people[0].name} work?`] : [])].map((q) => (
             <button key={q} onClick={() => ask(q)}>{q}</button>
           ))}
         </>}
         {chat.map(({ question, answer }, i) => (
           <div key={i}>
             <p className="report-question">{question}</p>
-            <p className={answered && i === chat.length - 1 ? "report-reply" : undefined}>{answer.text}</p>
+            <p className={!pending && i === chat.length - 1 ? "report-reply" : undefined}>{answer.text}</p>
             <AnswerView answer={answer} last={last} />
+            {!answer.personId && !answer.client && (answer.metric || answer.rows) &&
+              <Link href={`/reports?${reportQuery({ date: weekStart, team, client })}`}>See the report for {dayRange(weekStart, addDays(weekStart, 6))}</Link>}
+            {answer.personId && <Link href={`/people/${answer.personId}?range=week&date=${weekStart}`}>See the full week in People</Link>}
             {answer.client && <Link href={`/reports?${reportQuery({ date: weekStart, team, client: answer.client.id ?? "unattributed" })}`}>See {answer.client.name} in Reports</Link>}
-            {i === chat.length - 1 && <>
+            {!pending && i === chat.length - 1 && <>
               {answer.metric && !answer.comparison && <button onClick={() => ask("Compare that with last week")}>Compare with last week</button>}
               {answer.topic === "client" && <button onClick={() => ask("Show projects")}>Show projects</button>}
               {answer.topic === "projects" && <button onClick={() => ask("Who worked on it?")}>Who worked on it?</button>}
             </>}
           </div>
         ))}
+        {pending && <div><p className="report-question">{pending}</p><p role="status">Checking recorded time…</p></div>}
       </div>
-      {unlogged && <p className="faint" role="status">Daylens couldn’t add a question from this conversation to your firm’s log.</p>}
+      {error && <p className="faint" role="alert">{error}</p>}
       <form onSubmit={(e) => { e.preventDefault(); ask(question); }}>
-        <input ref={input} value={question} onChange={(e) => setQuestion(e.target.value)} aria-label="Ask a question" placeholder="Ask a question" maxLength={500} />
-        <button aria-label="Send question" disabled={!question.trim()}><Icon name="arrow-right" /></button>
+        <input readOnly={!!pending} ref={input} value={question} onChange={(e) => setQuestion(e.target.value)} aria-label="Ask a question" placeholder="Ask a question" maxLength={500} />
+        <button aria-label="Send question" disabled={!!pending || !question.trim()}><Icon name="arrow-right" /></button>
       </form>
     </div>
   );
