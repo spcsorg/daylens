@@ -207,7 +207,9 @@ export function SessionCard({ s, from, onClose, onAsk, onMark }: Props & { s: Se
   const close = useCallback(() => {
     if (closing || !card.current) return onClose()
     setClosing(true)
-    void Promise.all(grow(false).map((m) => m.finished)).then(onClose, onClose)
+    // A quick calendar change can unmount this card before its exit finishes.
+    const finish = () => { if (card.current) onClose() }
+    void Promise.all(grow(false).map((m) => m.finished)).then(finish, finish)
   }, [closing, grow, onClose])
 
   useEffect(() => {

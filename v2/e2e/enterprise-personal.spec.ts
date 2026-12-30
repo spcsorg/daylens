@@ -60,6 +60,24 @@ test('a signed-in employee finds and edits past work offline and finds the saved
     const reopened = await find(again, 'volume rebate', title, 'summary-after-restart')
     await shows(reopened, [title, note])
     await attach(again, 'reopened')
+    // Hold the outgoing animation while a quick click changes the calendar scope.
+    const closing = await reopened.evaluateHandle(async (card) => {
+      await Promise.allSettled(card.getAnimations().map((move) => move.finished))
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+      const moves = card.parentElement!.getAnimations({ subtree: true })
+      moves.forEach((move) => move.pause())
+      return moves
+    })
+    expect(await closing.evaluate((moves) => moves.length)).toBeGreaterThan(0)
+    await again.window.getByRole('button', { name: 'Month', exact: true }).click()
+    await expect(reopened).toHaveCount(0)
+    await closing.evaluate(async (moves) => {
+      moves.forEach((move) => move.finish())
+      await Promise.allSettled(moves.map((move) => move.finished))
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+    })
+    await expect(again.window.getByRole('main').getByRole('heading', { level: 1 })).toHaveText('March 2031')
+    await attach(again, 'month-after-search')
     expect(takeErrors(again)).toEqual([])
   } finally {
     await close(again ?? d)
