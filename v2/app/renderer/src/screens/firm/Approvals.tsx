@@ -38,8 +38,8 @@ export function Approvals({ nav, setNav, admin, timeZone }: { nav: FirmNav; setN
         {data && !rows.length && <EmptyState>No one has sent you a timesheet for this week.</EmptyState>}
         {data && selected && (
           <div className="apps-layout">
-            <SlidingList of={data} selected={selected.memberId}>
-              {rows.map((r) => (
+            <SlidingList of={data} selected={selected.memberId} count={rows.length}>
+              {(first, end) => rows.slice(first, end).map((r) => (
                 <FirmRow
                   key={r.memberId}
                   name={r.name}
@@ -71,7 +71,9 @@ function flags(r: QueueRow): string[] {
 }
 
 function Sheet({ row, admin, timeZone }: { row: QueueRow; admin: boolean; timeZone: string }) {
-  const { data, error, refetch } = useFirm(row.sheet ? 'approval' : null, row.sheet ? { id: row.sheet.id } : undefined)
+  const { data: preview, error, refetch } = useFirm(row.sheet ? 'approval' : null, row.sheet ? { id: row.sheet.id } : undefined)
+  const stale = preview && row.sheet && (preview.id !== row.sheet.id || preview.version < row.sheet.version)
+  const data = stale ? null : preview
   const [busy, setBusy] = useState(false)
   const [asking, setAsking] = useState<'send-back' | 'reopen' | null>(null)
   const toast = useToast()
@@ -116,7 +118,7 @@ function Sheet({ row, admin, timeZone }: { row: QueueRow; admin: boolean; timeZo
         </div>
       )}
       {!row.sheet && <p className="muted">{first} hasn’t started this week’s timesheet.</p>}
-      {row.sheet && !data && <NotYet error={error} what="this timesheet" refetch={refetch} />}
+      {row.sheet && !data && <NotYet error={stale ? "stale" : error} what="this timesheet" refetch={refetch} />}
       {data && (data.rows.length ? <Hours review={data} /> : <p className="muted">Nothing on it yet.</p>)}
       {data?.approved && <p className="muted">Approved{data.approved.by ? ` by ${data.approved.by}` : ''} on {firmTime(data.approved.at, timeZone, true)}.</p>}
       {data && asking && <Reason asking={asking} first={first} review={data} onClose={() => setAsking(null)} />}

@@ -97,6 +97,29 @@ function projects(r: Rig, names: string[]): void {
   new AgentStore(r.store.database).apply('codex', names.flatMap((name) => [ran(name, 1), ran(name, 2)].flat()))
 }
 
+test('Today, Week and Month count past project turns once until the record changes', async t => {
+  const r = rig()
+  t.after(() => r.close())
+  projects(r, ['orchard'])
+  r.store.database.exec(`
+    WITH RECURSIVE days(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM days WHERE n < 365)
+    INSERT INTO agent_turns(agent, turn_key, session_id, project_dir, opened_by, start_wall_ms, last_activity_wall_ms, recorded_wall_ms)
+      SELECT 'codex', 'past-' || n, 'orchard-1', '/code/orchard', 'user', ${T0}-n*86400000, ${T0}-n*86400000, ${T0} FROM days
+  `)
+  await read(r, reader => {
+    const queries = t.mock.method(reader.db, 'prepare')
+    const counts = () => queries.mock.calls.filter(c => /GROUP BY project_dir/i.test(c.arguments[0])).length
+    dayOf(reader)
+    sessionsWeek(reader, DAY)
+    monthView(reader, DAY.slice(0, 7))
+    assert.deepEqual(reader.agentProjects(), [{ dir: '/code/orchard', n: 367 }])
+    assert.equal(counts(), 1)
+    projects(r, ['meadow'])
+    assert.equal(new Projects(reader).named('Meadow orders'), 'meadow')
+    assert.equal(counts(), 2)
+  })
+})
+
 test('a day’s total is all the time recorded, the same in Today, Week, Month and Apps, however its sessions round', async () => {
   resetSeq()
   const r = rig()

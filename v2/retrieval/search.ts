@@ -2,7 +2,7 @@
 // listed once, with every hour it was seen in, and says how it opens. Full-text only; no AI.
 import { isSystemWindow } from '../capture/defaults.ts'
 import { fileNames } from '../storage/derive.ts'
-import { readHour, type HourField } from '../storage/hours.ts'
+import type { HourField } from '../storage/hours.ts'
 import { pendingTombstones, searchFence } from '../storage/rules.ts'
 import type { Reader, Sighting } from './reader.ts'
 
@@ -218,12 +218,17 @@ function searchWith(reader: Reader, text: string, opts: SearchOptions, match: 'a
 
     const out: SearchResults = { pages: [], files: [], windows: [], hours: [], more: GROUPS.filter(full), looser: false }
     for (const g of out.more) chosen.get(g)!.delete([...chosen.get(g)!.keys()].at(-1)!)
-    const hourIdAt = db.prepare('SELECT id FROM hours WHERE start_wall_ms = ?').pluck()
+    const seen = new Map<number, SeenIn>()
+    const hourAt = (start: number): SeenIn => {
+      let hour = seen.get(start)
+      if (!hour) seen.set(start, (hour = { hour_start_wall_ms: start, hour_id: null }))
+      return hour
+    }
     for (const g of GROUPS) {
       for (const first of chosen.get(g)!.values()) {
         if (g === 'hours') {
-          const h = readHour(db, first.hour_id!)
-          if (!h || !reader.hourAt(h.start_wall_ms)?.hour) continue
+          const h = reader.hourAt(first.hour_start_wall_ms)?.hour
+          if (!h || h.id !== first.hour_id) continue
           out.hours.push({
             kind: 'hour', hour_id: h.id, start_wall_ms: h.start_wall_ms, end_wall_ms: h.end_wall_ms, status: h.status, title: h.title, summary: h.summary, corrected: h.corrected,
             open: { kind: 'hour', hour_start_wall_ms: h.start_wall_ms, hour_id: h.id },
@@ -239,13 +244,19 @@ function searchWith(reader: Reader, text: string, opts: SearchOptions, match: 'a
           app_name: latest.app_name,
           first_wall_ms: Math.min(...docs.map((d) => d.first_wall_ms)),
           last_wall_ms: latest.last_wall_ms,
-          seen_in: starts.map((s) => ({ hour_start_wall_ms: s, hour_id: (hourIdAt.get(s) as number | undefined) ?? null })),
+          seen_in: starts.map(hourAt),
           sightings: docs.map((d) => ({ app_id: d.app_id, from_wall_ms: d.first_wall_ms, to_wall_ms: d.last_wall_ms })),
         }
         const app: OpenAction = { kind: 'app', app_id: latest.app_id, app_name: latest.app_name }
         if (g === 'pages') out.pages.push({ kind: 'page', ...item, url: latest.url, file: null, open: { kind: 'url', url: latest.url } })
         else if (g === 'files') out.files.push({ kind: 'file', ...item, url: null, file: latest.files, open: app })
         else out.windows.push({ kind: 'window', ...item, url: null, file: null, open: app })
+      }
+    }
+    if (seen.size) {
+      const hours = db.prepare('SELECT start_wall_ms, id FROM hours WHERE start_wall_ms IN (SELECT value FROM json_each(?))')
+      for (const h of hours.iterate(JSON.stringify([...seen.keys()])) as Iterable<{ start_wall_ms: number; id: number }>) {
+        seen.get(h.start_wall_ms)!.hour_id = h.id
       }
     }
     return out

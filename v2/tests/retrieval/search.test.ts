@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import path from 'node:path'
+import { search as screen } from '../../app/reader/search.ts'
 import { DB_FILE } from '../../capture/store.ts'
 import { Reader } from '../../retrieval/reader.ts'
 import { search } from '../../retrieval/search.ts'
@@ -27,6 +28,41 @@ function twoHours(r: ReturnType<typeof rig>): void {
 }
 
 const open = (r: { dir: string }) => Reader.open(path.join(r.dir, DB_FILE))
+
+test('opening Search has no index warm-up request before the first query', () => {
+  assert.equal('search_warm' in screen, false)
+})
+
+test('a window seen every day for a year resolves written and unwritten hours together', t => {
+  const r = rig()
+  t.after(() => r.close())
+  const db = r.storage.db
+  db.exec(`
+    WITH RECURSIVE days(n) AS (VALUES(0) UNION ALL SELECT n+1 FROM days WHERE n < 364)
+    INSERT INTO search_docs(kind, hour_start_wall_ms, app_id, title, first_wall_ms, last_wall_ms)
+      SELECT 'activity', ${T0}+n*86400000, 'notes', 'Orchard orders', ${T0}+n*86400000, ${T0 + MIN}+n*86400000 FROM days;
+    INSERT INTO hours(start_wall_ms, end_wall_ms, tz, status, updated_wall_ms)
+      VALUES (${T0}, ${T0 + HOUR}, 'Example/Town', 'facts', ${T0});
+  `)
+  const prepare = db.prepare.bind(db)
+  let reads = 0
+  db.prepare = ((sql: string) => {
+    const st = prepare(sql)
+    if (/FROM hours/i.test(sql)) {
+      const get = st.get.bind(st)
+      st.get = ((...args: unknown[]) => {
+        reads++
+        return get(...args)
+      }) as typeof st.get
+    }
+    return st
+  }) as typeof db.prepare
+  const seen = search(new Reader(db), 'Orchard', { perGroup: 5 }).windows[0]!.seen_in
+  assert.equal(seen.length, 365)
+  assert.equal(seen[0]!.hour_id, null)
+  assert.deepEqual(seen.at(-1), { hour_start_wall_ms: T0, hour_id: 1 })
+  assert.equal(reads, 0, 'no individual hour lookups')
+})
 
 test('results come grouped into pages, files, windows and hours, each item once with every hour it was seen in, and say how to open', () => {
   const r = rig()

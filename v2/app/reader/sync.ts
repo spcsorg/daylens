@@ -109,19 +109,18 @@ export class ReaderSync {
     const today = localDate(now, zone)
     const days = datesBetween(start, addDays(start, 6)).filter((date) => date <= today)
     if (!days.length) return []
-    const examples = this.examples(config)
     const here: DayBlock[] = []
     const matched: DayBlock[] = []
     const sent: DayBlock[] = []
     const from = dayStart(start, zone)
     const to = Math.min(now, dayStart(addDays(start, 7), zone))
     for (const date of datesBetween(dateOf(from), dateOf(to - 1))) {
-      const all = this.blocks(date, config, examples)
+      const all = this.blocks(date, config, [])
       const waiting = this.waiting(date, zone)
       here.push(...all.filter((b) => !b.clientId))
       if (waiting.length) {
         matched.push(...all.filter((b) => b.clientId))
-        sent.push(...this.blocks(date, config, examples, waiting).filter((b) => b.clientId))
+        sent.push(...this.blocks(date, config, [], waiting).filter((b) => b.clientId))
       }
     }
     return days.map((date) => {
@@ -139,9 +138,8 @@ export class ReaderSync {
     const config = this.queue.config()
     if (!config) return null
     const date = dateOf(startMs)
-    const examples = this.examples(config)
     const inside = (blocks: DayBlock[]) => blocks.filter((b) => b.clientId && b.startMs < endMs && b.endMs > startMs)
-    const matched = inside(this.blocks(date, config, examples))
+    const matched = inside(this.blocks(date, config, []))
     const kept = this.kept(date).some((k) => k.startMs < endMs && k.until > startMs)
     // Time that matches no client here any more can still be with the firm, and be kept private.
     if (!matched.length) return { state: kept ? 'private' : this.queue.held({ startMs, endMs }).length ? 'firm' : 'here', clients: [], waits: false }
@@ -149,7 +147,7 @@ export class ReaderSync {
     return {
       state: 'firm',
       clients: config.clients.filter((c) => ids.includes(c.id)).map((c) => c.name),
-      waits: !inside(this.blocks(date, config, examples, this.waiting(date, config.timeZone))).length,
+      waits: !inside(this.blocks(date, config, [], this.waiting(date, config.timeZone))).length,
     }
   }
 

@@ -7,7 +7,7 @@ import { test, type TestContext } from 'node:test'
 import { setImmediate } from 'node:timers/promises'
 import { SyncQueue } from '../../app/main/syncQueue.ts'
 import { startWorkSync } from '../../app/main/workSync.ts'
-import { Reader } from '../../app/reader/queries.ts'
+import { dateOf, Reader } from '../../app/reader/queries.ts'
 import { ReaderSync } from '../../app/reader/sync.ts'
 import type { SyncConfig } from '../../app/shared/desktopSync.ts'
 import { DB_FILE } from '../../capture/store.ts'
@@ -136,6 +136,30 @@ test('reader sync submits only corrected fields and reconciles older work before
   assert.equal(deletion.blocks[0]?.deleted, true)
   assert.equal(deletion.blocks[0]?.summary, null)
   assert.equal(deletion.blocks[0]?.revision, 5)
+})
+
+test('the timesheet and session read only the requested days after a year of corrections', t => {
+  const r = rig()
+  const queue = new SyncQueue(':memory:')
+  t.after(() => { queue.close(); r.close() })
+  queue.setConfig({ clients: [{ id: 'pine', name: 'Pine Works', code: 'PW', aliases: [], domains: [], emailDomains: [] }], projects: [], timeZone: 'Etc/GMT+5' })
+  const db = r.storage.db
+  const start = T0 + 9 * HOUR
+  db.exec(`
+    WITH RECURSIVE days(n) AS (VALUES(0) UNION ALL SELECT n+1 FROM days WHERE n < 364)
+    INSERT INTO hours(start_wall_ms,end_wall_ms,tz,status,updated_wall_ms)
+      SELECT ${start}+n*86400000, ${start + HOUR}+n*86400000, 'Example/Town', 'facts', ${start} FROM days;
+    INSERT INTO corrections(hour_id,field,text,created_wall_ms) SELECT id,'summary','Client: Pine Works',end_wall_ms FROM hours;
+    INSERT INTO intervals(obs_id,start_wall_ms,end_wall_ms,tz_offset_min,app_id,app_name,title,title_state)
+      SELECT id,start_wall_ms,end_wall_ms,-300,'notes','Notes','Weekly orders','ok' FROM hours;
+  `)
+  const last = start + 364 * 24 * HOUR
+  const reader = new Reader(db, () => last + 24 * HOUR)
+  const reads = t.mock.method(reader, 'spans')
+  const sync = new ReaderSync(reader, queue)
+  assert.equal(sync.days(dateOf(last - 6 * 24 * HOUR))!.filter(d => d.here_ms === 0).length, 7)
+  assert.deepEqual(sync.share(last, last + HOUR), { state: 'firm', clients: ['Pine Works'], waits: false })
+  assert.ok(reads.mock.callCount() <= 9, `${reads.mock.callCount()} span reads for one week and one session`)
 })
 
 test('two explicit corrections teach only future repeats in the same app, and undo removes the inference', async t => {

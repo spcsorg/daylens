@@ -158,9 +158,10 @@ export function columns(from: string, to: number, as?: PageUnit): { unit: PageUn
 export const totalOf = (spans: readonly Span[], from: string, end: number): PageBlock & { show: 'total' } => ({ show: 'total', ms: time(spans), days: spread(spans, columns(from, end, 'day').starts).filter((ms) => ms > 0).length })
 
 /** All the time in each column, and how much of it was `about`, when it is about something. */
-export function overTime(spans: readonly Span[], about: { spans: readonly Span[]; of: Omit<PageRow, 'ms'> } | null, from: string, end: number, title: string | ((unit: PageUnit) => string), as?: unknown): PageBlock & { show: 'over_time' } {
+export function overTime(spans: readonly Span[] | ((starts: number[]) => number[]), about: { spans: readonly Span[]; of: Omit<PageRow, 'ms'> } | null, from: string, end: number, title: string | ((unit: PageUnit) => string), as?: unknown): PageBlock & { show: 'over_time' } {
   const { unit, starts } = columns(from, end)
-  const [all, part] = [spread(spans, starts), about && spread(about.spans, starts)]
+  const all = typeof spans === 'function' ? spans(starts) : spread(spans, starts)
+  const part = about && spread(about.spans, starts)
   return { show: 'over_time', title: typeof title === 'string' ? title : title(unit), as: as === 'line' && starts.length > 2 ? 'line' : 'columns', unit, of: about?.of ?? null, columns: starts.map((s, i) => ({ from: dateOf(s), ms: all[i]!, part: part ? part[i]! : null })) }
 }
 

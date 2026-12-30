@@ -46,9 +46,33 @@ export function PlaceIcon({ place, size }: { place: Pick<Place, 'name' | 'app_id
   return place.site ? <SiteIcon site={place.site} size={size} /> : <OtherIcon size={size} />
 }
 
+// The app row is 60px tall, with 2px between rows. Keep a few more on each side for scrolling and Tab.
+const STEP = 62
+type ListRows = { count: number; children: (first: number, end: number) => ReactNode } | { count?: never; children: ReactNode }
+
 /** Rows to pick from, whose highlight slides from row to row instead of jumping. `of` is what they list. */
-export function SlidingList({ of, selected, children }: { of: unknown; selected: string | null; children: ReactNode }) {
+export function SlidingList({ of, selected, count, children }: { of: unknown; selected: string | null } & ListRows) {
   const list = useRef<HTMLDivElement>(null)
+  const [range, setRange] = useState({ first: 0, end: 16 })
+  useLayoutEffect(() => {
+    if (count === undefined) return
+    const el = list.current!
+    const measure = () => {
+      const first = Math.max(0, Math.floor(el.scrollTop / STEP) - 4)
+      const end = Math.ceil((el.scrollTop + el.clientHeight) / STEP) + 4
+      setRange(r => r.first === first && r.end === end ? r : { first, end })
+    }
+    const watch = new ResizeObserver(measure)
+    watch.observe(el)
+    el.addEventListener('scroll', measure)
+    measure()
+    return () => {
+      watch.disconnect()
+      el.removeEventListener('scroll', measure)
+    }
+  }, [count])
+  const first = Math.min(range.first, Math.max(0, (count ?? 0) - 1))
+  const end = Math.min(range.end, count ?? 0)
   const shown = useRef<{ selected: string | null; of: unknown } | null>(null)
   const [mark, setMark] = useState<{ y: number; h: number; slides: boolean } | null>(null)
   useLayoutEffect(() => {
@@ -57,11 +81,13 @@ export function SlidingList({ of, selected, children }: { of: unknown; selected:
     shown.current = { selected, of }
     const on = list.current?.querySelector<HTMLElement>('[aria-current="true"]')
     setMark(on ? { y: on.offsetTop, h: on.offsetHeight, slides } : null)
-  }, [selected, of])
+  }, [selected, of, first, end])
   return (
-    <div className="apps-list" ref={list}>
+    <div className="apps-list" ref={list} style={count === undefined ? undefined : { overflowAnchor: 'none' }}>
       {mark && <span className={`apps-list-mark${mark.slides ? ' slides' : ''}`} style={{ transform: `translateY(${mark.y}px)`, height: mark.h }} />}
-      {children}
+      {first > 0 && <div aria-hidden="true" style={{ flex: 'none', height: first * STEP - 2 }} />}
+      {typeof children === 'function' ? children(first, end) : children}
+      {count !== undefined && end < count && <div aria-hidden="true" style={{ flex: 'none', height: (count - end) * STEP - 2 }} />}
     </div>
   )
 }

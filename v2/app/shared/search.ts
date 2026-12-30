@@ -1,4 +1,4 @@
-// Search's reads: results across every day, and a warm-up when the overlay opens.
+// Search's reads: results across every day.
 import type { PageBlock } from './page.ts'
 import type { SearchResults } from '../../retrieval/search.ts'
 
@@ -25,10 +25,9 @@ export interface SearchTime {
   rows: { name: string; app_id: string | null; app_name: string | null; site: string | null; url: string | null; ms: number; last_ms: number | null }[]
 }
 
-export type SearchQuery = { q: 'search'; text: string; per_group: number } | { q: 'search_time'; text: string; days?: 7 | 30 | null } | { q: 'search_warm' }
+export type SearchQuery = { q: 'search'; text: string; per_group: number } | { q: 'search_time'; text: string; days?: 7 | 30 | null }
 
 export interface SearchResultsByQuery {
   search: SearchResults
   search_time: SearchTime | null
-  search_warm: number
 }

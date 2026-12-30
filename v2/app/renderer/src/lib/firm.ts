@@ -17,8 +17,8 @@ const answers = new Map<string, Answer>()
 const invalidated = new WeakSet<Answer>()
 const asking = new Map<string, Promise<void>>()
 const watching = new Set<() => void>()
-// Count what makes an answer asked for earlier out of date: a change made, a page closed, the account turned away.
-let changes = 0
+// A change can make a request already in flight out of date.
+const outdated = new Set<string>()
 let turnedAway = 0
 const closings = new Map<string, number>()
 
@@ -40,12 +40,13 @@ const split = (key: string) => {
 
 async function ask(page: FirmRead | '', query: Query = {}): Promise<void> {
   const key = keyOf(page, query)
-  const age = () => `${changes} ${page && (closings.get(pageOf(page)) ?? 0)}`
+  outdated.delete(key)
+  const age = () => page && closings.get(pageOf(page))
   const started = age()
   const account = turnedAway
   const r = await act({ a: 'firm_read', ...(page && { page, query }) }).catch(() => ({ ok: false as const, error: 'network' }))
   if (account !== turnedAway) return
-  if (started !== age()) return ask(page, query)
+  if (outdated.has(key) || started !== age()) return ask(page, query)
   const was = answers.get(key)
   if (r.ok) {
     const data = page ? (r.result as { data: unknown } | null)?.data : r.result
@@ -60,6 +61,7 @@ async function ask(page: FirmRead | '', query: Query = {}): Promise<void> {
   if (r.error === 'denied' || (!page && r.error === 'missing')) {
     turnedAway++
     asking.clear()
+    outdated.clear()
     answers.set(keyOf(FIRM), { data: null, error: 'missing', at: Date.now() })
     for (const k of answers.keys()) if (k !== keyOf(FIRM)) answers.delete(k)
     return say()
@@ -211,7 +213,9 @@ async function checkSend({ weekStart, version, lines, submit }: Extract<FirmChan
 /** Makes one change and waits until what it touched is up to date. Says what went wrong, in the server's words when it has them. */
 export async function change(what: FirmChange): Promise<string | null> {
   const r = await act({ a: 'firm_change', ...what }).catch(() => ({ ok: false as const, error: 'network', message: undefined }))
-  changes++
+  const sheets = what.change === 'my-week' ? [] : what.change === 'approve' ? what.body.sheets : [what.body.sheet]
+  const affected = (read: string, query: Query) => read !== 'approval' || sheets.some(s => s.id === query.id)
+  for (const key of asking.keys()) if (affected(...split(key))) outdated.add(key)
   if (!r.ok && r.error === 'network' && what.change === 'my-week') return checkSend(what.body)
   const page: FirmPage = what.change === 'my-week' ? 'my-week' : 'approvals'
   // A saved week comes back whole, so it is shown without asking for it again.
@@ -221,16 +225,17 @@ export async function change(what: FirmChange): Promise<string | null> {
     return checkSend(what.body)
   }
   if (r.ok || r.error === 'refused') {
-    const changed = !r.ok || what.change === 'my-week' ? [] : what.change === 'approve' ? what.body.sheets : [what.body.sheet]
+    const changed = r.ok ? sheets : []
     await Promise.all([...answers].map(([key, answer]) => {
       const [read, query] = split(key)
+      if (!affected(read, query)) return
       if (saved && read === 'my-week') {
         if ((answer.data as MyWeek | null)?.weekStart === saved.weekStart) answers.set(key, { data: saved, error: null, at: Date.now() })
         return
       }
       // A failed refresh must not bring back the actions for a sheet we just changed.
       if (read === 'approval' && changed.some((s) => s.id === query.id)) invalidated.add(answer)
-      if (read === 'approvals' && (answer.data as FirmAnswers['approvals'] | null)?.people.some((p) => changed.some((s) => s.id === p.sheet?.id))) invalidated.add(answer)
+      if (read === 'approvals' && (answer.data as FirmAnswers['approvals'] | null)?.people?.some((p) => changed.some((s) => s.id === p.sheet?.id))) invalidated.add(answer)
       if (!read || pageOf(read) === page) return load(read, query)
     }))
     say()

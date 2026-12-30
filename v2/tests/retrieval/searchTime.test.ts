@@ -51,6 +51,55 @@ function setup() {
 type Found = ReturnType<typeof searchTime>
 const total = (f: Found) => Math.round((f!.blocks.find((b) => b.show === 'total')?.ms ?? 0) / MIN)
 
+test('looking up an old app skips unrelated windows but counts their time in the chart', t => {
+  const r = rig()
+  t.after(() => r.close())
+  const db = r.storage.db
+  db.exec(`
+    WITH RECURSIVE days(n) AS (VALUES(0) UNION ALL SELECT n+1 FROM days WHERE n < 364)
+    INSERT INTO intervals(obs_id,start_wall_ms,end_wall_ms,tz_offset_min,app_id,app_name,title,title_state)
+      SELECT n, ${T0}+n*86400000, ${T0 + MIN}+n*86400000, -300,
+        CASE WHEN n=0 THEN 'archive' ELSE 'notes' END, CASE WHEN n=0 THEN 'Archive' ELSE 'Notes' END,
+        'Orders ' || n, 'ok' FROM days;
+  `)
+  const sr = new ScreenReader(db, () => T0 + 364 * DAY + HOUR)
+  const reads = t.mock.method(sr, 'spans')
+  const find = (text: string) => sr.read(() => searchTime(new Reader(db), sr, text))
+  assert.deepEqual(find('Archive today')?.blocks, [])
+  const found = find('Archive')!
+  assert.equal(total(found), 1)
+  const chart = found.blocks.find(b => b.show === 'over_time')!
+  assert.equal(chart.columns.reduce((n, c) => n + c.ms, 0), 365 * MIN)
+  assert.equal(chart.columns.reduce((n, c) => n + c.part!, 0), MIN)
+  assert.ok(reads.mock.calls.every(c => c.result!.length <= 1), 'window details belong to the named app only')
+})
+
+test('a year chart reads totals, cutting a crossing window at the week and time away', t => {
+  const r = rig()
+  t.after(() => r.close())
+  const db = r.storage.db
+  const monday = T0 + 3 * DAY - HOUR
+  r.feed(line('session', { state: 'locked', snapshot: false }, monday + MIN))
+  r.feed(line('session', { state: 'unlocked', snapshot: false }, monday + 2 * MIN))
+  r.store.flush()
+  db.exec(`
+    INSERT INTO intervals(obs_id,start_wall_ms,end_wall_ms,tz_offset_min,app_id,app_name) VALUES
+      (10, ${T0}, ${T0 + MIN}, -300, 'archive', 'Archive'),
+      (11, ${monday - MIN}, ${monday + 3 * MIN}, -300, 'notes', 'Notes'),
+      (12, ${monday + 4 * MIN}, ${monday + 5 * MIN}, -300, 'com.apple.loginwindow', 'System');
+    WITH RECURSIVE days(n) AS (VALUES(4) UNION ALL SELECT n+1 FROM days WHERE n < 364)
+    INSERT INTO intervals(obs_id,start_wall_ms,end_wall_ms,tz_offset_min,app_id,app_name)
+      SELECT 100+n, ${T0}+n*86400000, ${T0 + MIN}+n*86400000, -300, 'notes', 'Notes' FROM days;
+  `)
+  const sr = new ScreenReader(db, () => T0 + 364 * DAY + HOUR)
+  const prepare = t.mock.method(db, 'prepare')
+  const chart = sr.read(() => searchTime(new Reader(db), sr, 'Archive', null))!.blocks.find(b => b.show === 'over_time')!
+  assert.deepEqual(chart.columns.slice(0, 2).map(c => c.ms), [2 * MIN, 8 * MIN])
+  assert.equal(chart.columns.reduce((n, c) => n + c.ms, 0), 365 * MIN)
+  assert.equal(prepare.mock.calls.filter(c => /SELECT (?:DISTINCT )?app_id\b/i.test(c.arguments[0])).length, 1, 'reuse the app list for system windows')
+  assert.ok(prepare.mock.calls.some(c => /sum\(.*end_wall_ms/i.test(c.arguments[0])), 'SQLite totals the chart without returning every interval')
+})
+
 test('Google’s editors are each their own, though they share an address', () => {
   const s = setup()
   const use = (title: string, url: string, from: number, mins: number) => {
@@ -161,5 +210,23 @@ test('what is being deleted is not named', () => {
   s.r.storage.deleteSite('youtube.com')
   assert.equal(s.find('time in YouTube'), null)
   assert.deepEqual(s.find('kestrel')!.rows.map((r) => r.name), ['Claude', 'Gmail', 'X'])
+  const chart = s.find('odoo')!.blocks.find(b => b.show === 'over_time')!
+  assert.equal(chart.columns.reduce((n, c) => n + c.ms, 0), 45 * MIN, 'the year’s totals also hide the deleted site')
   s.close()
+})
+
+test('an advancing retention clock cannot make the selected app exceed the chart total', t => {
+  const r = rig()
+  t.after(() => r.close())
+  const db = r.storage.db
+  db.exec(`
+    INSERT OR REPLACE INTO settings(key,value,updated_wall_ms) VALUES ('retention_days','30',0);
+    INSERT INTO intervals(obs_id,start_wall_ms,end_wall_ms,tz_offset_min,app_id,app_name) VALUES
+      (1, ${T0}, ${T0+MIN}, -300, 'notes','Notes'),
+      (2, ${T0+2*MIN}, ${T0+3*MIN}, -300, 'notes','Notes');
+  `)
+  let now = T0 + 30 * DAY
+  const sr = new ScreenReader(db, () => ++now)
+  const chart = sr.read(() => searchTime(new Reader(db), sr, 'Notes', null))!.blocks.find(b => b.show === 'over_time')!
+  assert.equal(chart.columns.reduce((n,c) => n + c.ms, 0), chart.columns.reduce((n,c) => n + c.part!, 0))
 })

@@ -181,3 +181,40 @@ test('an empty success reply cannot discard edits', async () => {
   assert.match((await saving)!, /different version/)
   assert.deepEqual(stateOf(old.weekStart).draft?.lines, [entry])
 })
+
+test('approving one week refreshes the queue and that sheet even after previewing 100 people', async () => {
+  const sheets = Array.from({ length: 100 }, (_, i) => ({ id: String(i), version: 1 }))
+  firm.prepare('approvals')
+  for (const { id } of sheets) firm.prepare('approval', { id })
+  for (const a of asked.splice(0)) a.answer({ ok: true, result: { data: a.query ?? {} } })
+  await tick()
+
+  const sheet = sheets[42]!
+  const changed = firm.change({ change: 'approve', body: { sheets: [sheet] } })
+  ;(await next()).answer({ ok: true })
+  await tick()
+  const reads = asked.splice(0)
+  for (const a of reads) a.answer({ ok: true, result: { data: { status: 'approved' } } })
+  assert.equal(await changed, null)
+  assert.equal(reads.filter(a => a.page === 'approvals').length, 1)
+  assert.deepEqual(reads.filter(a => a.page === 'approval').map(a => a.query?.id), [sheet.id])
+  assert.equal(firm.known('approval', { id: sheet.id })?.status, 'approved')
+})
+
+test('only the changed sheet restarts a preview still loading during approval', async () => {
+  const sheet = { id: 'orchard', version: 1 }
+  firm.prepare('approval', { id: sheet.id })
+  firm.prepare('approval', { id: 'meadow' })
+  const previews = [await next('approval'), await next('approval')]
+  const changed = firm.change({ change: 'approve', body: { sheets: [sheet] } })
+  ;(await next()).answer({ ok: true })
+  await tick()
+  for (const a of asked.splice(0)) a.answer({ ok: true, result: { data: {} } })
+  for (const a of previews) a.answer({ ok: true, result: { data: { status: 'submitted' } } })
+  await tick()
+  const restarted = asked.splice(0)
+  for (const a of restarted) a.answer({ ok: true, result: { data: { status: 'approved' } } })
+  assert.equal(await changed, null)
+  assert.deepEqual(restarted.map(a => a.query?.id), [sheet.id])
+  assert.equal(firm.known('approval', { id: 'meadow' })?.status, 'submitted')
+})

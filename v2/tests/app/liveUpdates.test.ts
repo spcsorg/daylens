@@ -342,3 +342,30 @@ test('Escape pressed before a drag has drawn a frame still cancels it', async (t
   assert.equal(body.all('session-drag').length, 0)
   await s.close()
 })
+
+test('Approvals draws the visible part of a 100-person queue and opens the last sheet', async () => {
+  const { Approvals } = await load('screens/firm/Approvals.tsx')
+  const people = Array.from({ length: 100 }, (_, i) => ({
+    memberId: String(i), name: `Member ${i}`, status: i === 99 ? 'approved' : 'submitted', sheet: { id: String(i), version: i === 99 ? 2 : 1 },
+    hours: 8, billableHours: 8, trackedSeconds: 28800, unattributedSeconds: 0,
+  }))
+  Object.assign(win.daylens, { action: async ({ page, query }: { page: string; query: { id: string } }) => ({
+    ok: true, result: { data: page === 'approvals' ? { people, waitingElsewhere: [] } : { id: query.id, version: 1, status: 'submitted', rows: [] } },
+  }) })
+  let nav: { week: null; open: string | null } = { week: null, open: null }
+  const shown = await screen(() => createElement(Approvals, { nav, setNav: (n: typeof nav) => { nav = n }, admin: false, timeZone: 'UTC' }))
+  const list = body.all('apps-list')[0]!
+  list.clientHeight = 620
+  await act(async () => list.fire('scroll'))
+  assert.ok(list.all('firm-row').length >= 10 && list.all('firm-row').length < 25)
+  assert.equal(list.all('app-row-name')[0]!.textContent, 'Member 0')
+  list.scrollTop = 5578
+  await act(async () => list.fire('scroll'))
+  assert.equal(list.all('app-row-name').at(-1)!.textContent, 'Member 99')
+  list.all('firm-row').at(-1)!.props.onClick!({})
+  await shown.show()
+  assert.equal(body.all('app-name')[0]!.textContent, 'Member 99')
+  assert.doesNotMatch(body.all('app-detail')[0]!.textContent, /Send back/)
+  assert.match(body.all('app-detail')[0]!.textContent, /Try again/)
+  await shown.close()
+})

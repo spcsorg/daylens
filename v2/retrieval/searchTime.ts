@@ -1,6 +1,6 @@
 // The time on the app or site typed in Search, answered from the record as the person types. No AI.
 import type { SearchTime } from '../app/shared/search.ts'
-import { GOOGLE_EDITORS, siteKey, siteTitle } from '../app/shared/sites.ts'
+import { GOOGLE_EDITORS, siteHost, siteKey, siteTitle } from '../app/shared/sites.ts'
 import { dateOf, startOf, type Reader as ScreenReader, type Span } from '../app/reader/queries.ts'
 import { things } from './assistantTools.ts'
 import { byWhere, overTime, plainSite, sum, time, totalOf, within } from './chatPage.ts'
@@ -65,7 +65,7 @@ interface Named {
 }
 
 /** The apps and sites a name could mean. An app and a site of the same name are one thing. `loose` also takes a name with one letter wrong. */
-function named(reader: Reader, typed: string, loose: boolean): Named[] {
+function named(apps: ReturnType<Reader['apps']>, sites: string[], typed: string, loose: boolean): Named[] {
   const all = new Map<string, Named>()
   const add = (name: string, words: string[], of: { app: string } | { site: string }) => {
     const best = Math.min(...words.map((w) => fit(w, typed, loose) ?? Infinity))
@@ -77,8 +77,8 @@ function named(reader: Reader, typed: string, loose: boolean): Named[] {
     if ('site' in of) had.sites.add(of.site)
     else had.apps.add(of.app)
   }
-  for (const a of reader.apps()) if (a.app_name) add(a.app_name, [a.app_name], { app: a.app_id })
-  for (const site of reader.sites()) {
+  for (const a of apps) if (a.app_name) add(a.app_name, [a.app_name], { app: a.app_id })
+  for (const site of sites) {
     const parts = site.split('.')
     // "odoo" also means acme.odoo.com.
     for (let i = parts.length - 2; i > 0; i--) {
@@ -115,7 +115,8 @@ export function searchTime(reader: Reader, sr: ScreenReader, text: string, days?
   const asked = parse(text, now)
   const typed = plainSite(asked.name)
   if (!typed) return null
-  const could = named(reader, typed, asked.asked)
+  const apps = reader.apps()
+  const could = named(apps, reader.sites(), typed, asked.asked)
   if (could.length === 0) return null
   const first = sr.firstDay()
   if (!first) return null
@@ -136,15 +137,16 @@ export function searchTime(reader: Reader, sr: ScreenReader, text: string, days?
   let start = from
   // Choosing other days never changes whose time it is, so the name is always picked from the same ones.
   const usual = asked.from ?? back(30)
-  const wide = sr.spans(Math.min(from, usual), asked.to)
-  let spans = from > usual ? since(wide, from) : wide
+  const only = { apps: could.flatMap(n => [...n.apps]), sites: could.flatMap(n => [...n.sites].map(siteHost)) }
+  const wide = sr.spans(Math.min(from, usual), asked.to, only)
+  const spans = from > usual ? since(wide, from) : wide
   let found = most(usual > from ? since(wide, usual) : wide)
   let on = found ? spans.filter(isIn(found.n)) : []
   if (!found) {
-    const ever = from === all && asked.to === now ? spans : sr.spans(all, now)
+    const ever = from === all && asked.to === now ? spans : sr.spans(all, now, only)
     found = most(ever)
     if (!found) return null
-    if (asked.from === null && days !== 7 && days !== 30) [start, spans, on] = [all, ever, found.on]
+    if (asked.from === null && days !== 7 && days !== 30) [start, on] = [all, found.on]
   }
 
   const { n } = found
@@ -158,6 +160,7 @@ export function searchTime(reader: Reader, sr: ScreenReader, text: string, days?
     ? sum(on, byWhere).filter((r) => r.site).map((r) => ({ ...r, app_name: null, url: null, last_ms: null }))
     : things(sr, on).map((t) => ({ name: t.title, app_id: t.app_id, app_name: t.app, site: t.site, ms: t.ms, url: t.url, last_ms: t.last_ms }))
   const until = Math.max(asked.to, start + 1)
+  const background = (starts: number[]) => sr.activity(starts, until, apps)
   const total = totalOf(on, dateOf(start), until)
   const starts = n.name.toLowerCase().startsWith(typed) && text.toLowerCase().endsWith(typed)
   return {
@@ -170,7 +173,7 @@ export function searchTime(reader: Reader, sr: ScreenReader, text: string, days?
     to: dateOf(until - 1),
     days: start === all && days !== 7 && days !== 30 ? null : (days ?? 30),
     dated: asked.from !== null,
-    blocks: on.length === 0 ? [] : [total, ...(dateOf(start) === dateOf(until - 1) ? [] : [overTime(spans, { spans: on, of: { name: n.name, app_id, site } }, dateOf(start), until, '')])],
+    blocks: on.length === 0 ? [] : [total, ...(dateOf(start) === dateOf(until - 1) ? [] : [overTime(background, { spans: on, of: { name: n.name, app_id, site } }, dateOf(start), until, '')])],
     rows: listed.filter((r) => r.ms >= MINUTE).slice(0, ROWS),
   }
 }

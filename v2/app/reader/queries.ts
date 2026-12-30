@@ -4,7 +4,7 @@ import { MAX_ROW_SPAN_MS } from '../../capture/store.ts'
 import type Database from 'better-sqlite3'
 import { MAX_INTERVAL_MS, siteOf } from '../../storage/derive.ts'
 import { isSystemWindow } from '../../capture/defaults.ts'
-import { presenceFromCapture, presenceTimeline } from '../../capture/agents/attribution.ts'
+import { presenceFromCapture, presenceTimeline, subtractSorted } from '../../capture/agents/attribution.ts'
 import { PRESENCE_KINDS } from '../../storage/schema.ts'
 import { readHour } from '../../storage/hours.ts'
 import type { ProjectMerge } from '../../storage/index.ts'
@@ -34,6 +34,12 @@ export interface Span {
   site: string | null
 }
 
+interface SpanFilter {
+  asOf: number
+  apps: string[]
+  sites: string[]
+}
+
 interface VisitRow {
   t: number
   app_id: string
@@ -54,7 +60,7 @@ export function startOf(date: string, addDays = 0): number {
 }
 
 /** Adds each stretch of [spans] to the slots it falls in; `starts` are the slots' beginnings, in order. */
-export function spread(spans: readonly Span[], starts: readonly number[]): number[] {
+export function spread(spans: Iterable<Pick<Span, 's' | 'e'>>, starts: readonly number[]): number[] {
   const out = starts.map(() => 0)
   let i = 0
   for (const x of spans) {
@@ -110,34 +116,86 @@ export class Reader {
     return pendingTombstones(this.db)
   }
 
-  cutoff(): number | null {
+  cutoff(asOf?: number): number | null {
     if (this.retentionDays === undefined) {
       const r = this.db.prepare(`SELECT value FROM settings WHERE key = 'retention_days'`).get() as { value: string } | undefined
       this.retentionDays = r ? (JSON.parse(r.value) as number | null) : null
     }
-    return this.retentionDays === null ? null : this.now() - this.retentionDays * DAY_MS
+    return this.retentionDays === null ? null : (asOf ?? this.now()) - this.retentionDays * DAY_MS
   }
 
   /** Focus time in [from, to), clipped to it, with the system's own windows, pending deletions and time the person was away cut out. */
-  spans(from: number, to: number): Span[] {
-    return this.front(from, to, 'app_id IS NOT NULL') as Span[]
+  spans(from: number, to: number, only?: SpanFilter): Span[] {
+    return this.front(from, to, 'app_id IS NOT NULL', only) as Span[]
   }
 
-  private front(from: number, to: number, which: 'app_id IS NOT NULL' | 'app_id IS NULL'): (Omit<Span, 'app_id' | 'app_name'> & { app_id: string | null; app_name: string | null })[] {
-    const cutoff = this.cutoff()
+  /** Chart totals without bringing every window in the record into the reader. */
+  activity(starts: readonly number[], to: number, apps: readonly { app_id: string }[], from: number, asOf: number): number[] {
+    const totals = starts.map(() => 0)
+    const lo = Math.max(from, this.cutoff(asOf) ?? -Infinity)
+    if (lo >= to) return totals
+    const pending = this.tombstones()
+    if (pending.length) return spread(this.fencedActivity(lo, to, pending), starts)
+
+    const away = this.away(lo, to)
+    const ranges = starts.flatMap((s, i) =>
+      subtractSorted({ start: Math.max(lo, s), end: starts[i + 1] ?? to }, away).map(p => [i, p.start, p.end]))
+    const system = apps.map(a => a.app_id).filter(isSystemWindow)
+    // Limit each indexed seek to the longest actual interval that could cross its start.
+    const rows = this.db.prepare(`
+      WITH ranges(i, s, e) AS MATERIALIZED (SELECT value ->> 0, value ->> 1, value ->> 2 FROM json_each(?)),
+           longest(ms) AS MATERIALIZED (SELECT max(end_wall_ms - start_wall_ms) FROM intervals WHERE start_wall_ms >= ? AND start_wall_ms < ?)
+      SELECT i, (SELECT sum(min(end_wall_ms, e) - max(start_wall_ms, s)) FROM intervals
+                 WHERE start_wall_ms >= s - ms AND start_wall_ms < e AND end_wall_ms > s AND end_wall_ms > start_wall_ms
+                   AND app_id IS NOT NULL ${system.length ? 'AND app_id NOT IN (SELECT value FROM json_each(?))' : ''}) AS total
+      FROM ranges CROSS JOIN longest
+    `).all(JSON.stringify(ranges), lo - MAX_INTERVAL_MS, to, ...(system.length ? [JSON.stringify(system)] : [])) as { i: number; total: number | null }[]
+    for (const row of rows) totals[row.i]! += row.total ?? 0
+    return totals
+  }
+
+  // Pending deletions can cover only part of a site visit. Apply the same cuts as the calendar.
+  private *fencedActivity(lo: number, to: number, pending: Tombstone[]): Generator<Pick<Span, 's' | 'e'>> {
+    const visible = this.visible(lo, to, pending)
+    const rows = this.db.prepare(`SELECT start_wall_ms, end_wall_ms, app_id, url FROM intervals
+      WHERE start_wall_ms >= ? AND start_wall_ms < ? AND end_wall_ms > ? AND app_id IS NOT NULL ORDER BY start_wall_ms`)
+      .raw().iterate(lo - MAX_INTERVAL_MS, to, lo) as Iterable<[number, number, string, string | null]>
+    for (const [start, end, id, url] of rows) {
+      for (const [s, e] of visible(start, end, id, url)) yield { s, e }
+    }
+  }
+
+  private front(from: number, to: number, which: 'app_id IS NOT NULL' | 'app_id IS NULL', only?: SpanFilter): (Omit<Span, 'app_id' | 'app_name'> & { app_id: string | null; app_name: string | null })[] {
+    const cutoff = this.cutoff(only?.asOf)
     const lo = cutoff === null ? from : Math.max(from, cutoff)
     if (lo >= to) return []
+    // A common app can have a year of matches. For a short range, seek by date first.
+    const index = only && to - lo <= 31 * DAY_MS ? 'INDEXED BY intervals_start' : ''
+    const match = only ? 'AND (app_id IN (SELECT value FROM json_each(?)) OR site IN (SELECT value FROM json_each(?)))' : ''
     const rows = this.db
       .prepare(
-        `SELECT start_wall_ms AS s, end_wall_ms AS e, app_id, app_name, title, title_state, url, site FROM intervals
-         WHERE start_wall_ms >= ? AND start_wall_ms < ? AND end_wall_ms > ? AND ${which} ORDER BY start_wall_ms`,
+        `SELECT start_wall_ms AS s, end_wall_ms AS e, app_id, app_name, title, title_state, url, site FROM intervals ${index}
+         WHERE start_wall_ms >= ? AND start_wall_ms < ? AND end_wall_ms > ? AND ${which} ${match} ORDER BY start_wall_ms`,
       )
-      .all(lo - MAX_INTERVAL_MS, to, lo) as { s: number; e: number; app_id: string | null; app_name: string | null; title: string | null; title_state: string | null; url: string | null; site: string | null }[]
+      .all(lo - MAX_INTERVAL_MS, to, lo, ...(only ? [JSON.stringify(only.apps), JSON.stringify(only.sites)] : [])) as { s: number; e: number; app_id: string | null; app_name: string | null; title: string | null; title_state: string | null; url: string | null; site: string | null }[]
     if (rows.length === 0) return []
-    const pending = this.tombstones()
-    // A window in front while the screen was locked, the computer asleep or input idle is not time the person spent:
-    // agents and apps bring windows forward on their own.
-    const away = presenceTimeline(lo, to, presenceFromCapture(this.db, lo, to)).filter((p) => p.state === 'away' || p.state === 'asleep')
+    const visible = this.visible(lo, to, this.tombstones())
+    const out: ReturnType<Reader['front']> = []
+    for (const r of rows) {
+      for (const [s, e] of visible(r.s, r.e, r.app_id, r.url)) {
+        out.push({ s, e, app_id: r.app_id, app_name: r.app_name ?? r.app_id, title: r.title_state === 'ok' ? r.title : null, url: r.url, site: r.site })
+      }
+    }
+    return out
+  }
+
+  private away(lo: number, to: number) {
+    return presenceTimeline(lo, to, presenceFromCapture(this.db, lo, to)).filter((p) => p.state === 'away' || p.state === 'asleep')
+  }
+
+  // Read in start order so each stretch of time away can be skipped once it ends.
+  private visible(lo: number, to: number, pending: Tombstone[]) {
+    const away = this.away(lo, to)
     const cut = (parts: [number, number][], ts: number, te: number): [number, number][] =>
       parts.flatMap(([a, b]): [number, number][] => {
         if (te <= a || ts >= b) return [[a, b]]
@@ -146,23 +204,18 @@ export class Reader {
         if (te < b) keep.push([te, b])
         return keep
       })
-    const out: ReturnType<Reader['front']> = []
     let k = 0
-    for (const r of rows) {
-      if (isSystemWindow(r.app_id)) continue
-      const s = Math.max(r.s, lo), e = Math.min(r.e, to)
+    return (start: number, end: number, id: string | null, url: string | null): [number, number][] => {
+      const s = Math.max(start, lo), e = Math.min(end, to)
+      if (e <= s || isSystemWindow(id)) return []
       let parts: [number, number][] = [[s, e]]
       for (const t of pending) {
-        if (tombstoneMatches(t, r.app_id, r.url)) parts = cut(parts, t.from_wall_ms ?? Number.NEGATIVE_INFINITY, t.to_wall_ms ?? Number.POSITIVE_INFINITY)
+        if (tombstoneMatches(t, id, url)) parts = cut(parts, t.from_wall_ms ?? Number.NEGATIVE_INFINITY, t.to_wall_ms ?? Number.POSITIVE_INFINITY)
       }
       while (k < away.length && away[k]!.end <= s) k++
       for (let j = k; j < away.length && away[j]!.start < e; j++) parts = cut(parts, away[j]!.start, away[j]!.end)
-      for (const [a, b] of parts) {
-        if (b <= a) continue
-        out.push({ s: a, e: b, app_id: r.app_id, app_name: r.app_name ?? r.app_id, title: r.title_state === 'ok' ? r.title : null, url: r.url, site: r.site })
-      }
+      return parts
     }
-    return out
   }
 
   /** Pages opened in [from, to), from browser history, with pending deletions left out. */
@@ -338,10 +391,16 @@ export class Reader {
     }
   }
 
+  private projectCounts?: { revision: string; rows: { dir: string; n: number }[] }
+
   /** The folders agent sessions worked in, with how many turns each took. */
-  agentProjects(): { dir: string; n: number }[] {
+  agentProjects(): readonly { dir: string; n: number }[] {
+    const revision = this.revision()
+    if (this.projectCounts?.revision === revision) return this.projectCounts.rows
     try {
-      return this.db.prepare('SELECT project_dir AS dir, count(*) AS n FROM agent_turns WHERE project_dir IS NOT NULL GROUP BY project_dir').all() as { dir: string; n: number }[]
+      const rows = this.db.prepare('SELECT project_dir AS dir, count(*) AS n FROM agent_turns WHERE project_dir IS NOT NULL GROUP BY project_dir').all() as { dir: string; n: number }[]
+      this.projectCounts = { revision, rows }
+      return rows
     } catch {
       return []
     }

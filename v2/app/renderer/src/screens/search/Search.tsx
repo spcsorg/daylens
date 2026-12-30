@@ -3,7 +3,7 @@ import type { PageUnit } from '../../../../shared/page.ts'
 import type { FoundHour, FoundItem, SearchResults, SearchTime } from '../../../../shared/search.ts'
 import { siteName } from '../../../../shared/sites.ts'
 import type { Source } from '../../../../shared/types.ts'
-import { query, useQuery } from '../../lib/api.ts'
+import { useQuery } from '../../lib/api.ts'
 import { clock, duration, hourLabel, seenAt } from '../../lib/format.ts'
 import { Button, IconButton } from '../../ui/controls.tsx'
 import { Icon } from '../../ui/Icon.tsx'
@@ -99,7 +99,6 @@ export function SearchOverlay({ onClose, onOpenHour, onOpenDate, chat, other }: 
     // A list in the title bar closes as Search opens over it, so its icon takes the focus back.
     const icon = before?.closest('.chat-menu-at')?.querySelector<HTMLElement>('.icon-btn')
     input.current?.focus()
-    void query({ q: 'search_warm' }).catch(() => {})
     return () => {
       leaveAside()
       ;(before?.isConnected ? before : icon)?.focus()
