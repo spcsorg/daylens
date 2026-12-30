@@ -23,6 +23,7 @@ export interface ChatHarness {
   models: ChatModel[]
   // In a firm's Daylens, whose account it is signed in to, as far as it says.
   account?: string
+  firmOffer?: boolean
 }
 
 /** Something an answer cites, as the record holds it, so a click opens the thing itself. */

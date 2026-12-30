@@ -5,7 +5,7 @@ import type { ChatDay } from '../../../../shared/chat.ts'
 import { addDays, clock, dateKey, dayMonth } from '../../lib/format.ts'
 import { bridge, query } from '../../lib/api.ts'
 import { TopbarControls } from '../../shell/Topbar.tsx'
-import { IconButton } from '../../ui/controls.tsx'
+import { Button, IconButton } from '../../ui/controls.tsx'
 import { Icon } from '../../ui/Icon.tsx'
 import { useToast } from '../../ui/overlays.tsx'
 import { errorText } from '../../ui/status.tsx'
@@ -93,6 +93,8 @@ export function Chat({ draft, onMark }: { draft: { text: string; n: number } | n
   const empty = chat.exchanges.length === 0
   const waitingHere = chat.chat === null ? undefined : chat.next.get(chat.chat)
   const none = empty && (chat.pick ? chat.harnesses?.every((h) => h.state === 'off') : chat.harnesses !== null)
+  const firmOff = chat.harnesses?.some((h) => h.id === 'daylens' && h.state === 'off')
+  const needsNewChat = !empty && ((chat.harnesses?.length === 1 && !chat.pick) || chat.exchanges.some((x) => !x.previous && (x.harness === 'daylens') !== (chat.pick?.harness === 'daylens')))
   const composer = useSlide(empty)
   return (
     <div className="chat">
@@ -124,7 +126,12 @@ export function Chat({ draft, onMark }: { draft: { text: string; n: number } | n
             <>
               {empty ? <h1 className="chat-hello">What do you want to know?</h1> : <Thread key={chat.chat} exchanges={chat.exchanges} waiting={waitingHere === undefined ? undefined : { question: waitingHere, onEdit: () => unwait(chat.chat!) }} onOpenHour={(at) => void openSession(at)} />}
               <div className="chat-composer-slot" ref={composer}>
-                <Composer up={!empty} />
+                {firmOff ? <div className="chat-card" role="status">Your firm has turned off Chat.</div> : needsNewChat ? (
+                  <div className="chat-card">
+                    <span className="chat-card-text">This chat stays with the account you used to start it.</span>
+                    <Button onClick={() => go(null)}>Start a new chat</Button>
+                  </div>
+                ) : <Composer up={!empty} />}
               </div>
             </>
           )}

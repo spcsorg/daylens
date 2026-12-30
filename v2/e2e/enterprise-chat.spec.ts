@@ -12,7 +12,7 @@ import { attach, fakeServices, member, returning, signIn } from './work.ts'
 
 test.skip(process.env.VITE_DAYLENS_ENTERPRISE !== '1' || !!process.env.DAYLENS_E2E_APP, 'Enterprise source build only')
 
-async function start(chat: boolean, ai: 'claude' | null = null) {
+async function start(chat: boolean, ai: 'claude' | null = null, claudeFirst = false) {
   const d = await launch({}, (world) => {
     returning({ sawFirm: true })(world)
     if (ai) {
@@ -25,7 +25,7 @@ async function start(chat: boolean, ai: 'claude' | null = null) {
     }
   })
   const service = await fakeServices(d)
-  await service.evaluate((s, firm) => void (s.firm = firm), { firm: { ...firmOf('employee'), chat, ai }, answers })
+  await service.evaluate((s, firm) => void (s.firm = firm), { firm: { ...firmOf('employee'), chat, ai, claudeFirst }, answers })
   await sized(d, { width: 1280, height: 680 })
   await signIn(d)
   await expect(d.window.locator('.session').first()).toBeVisible()
@@ -77,6 +77,12 @@ test('Chat answers with no key and nothing to choose, and says when the month’
     await main.getByText('Sent to AI').click()
     await expect(main.getByText('Claude, through your firm’s Daylens').first()).toBeVisible()
     expect(await service.evaluate((s) => s.opened)).toEqual([])
+    await place(d, /^Chat/).click()
+    const sent = await service.evaluate((s) => s.asked.length)
+    await service.evaluate((s) => void (s.firm!.firm.chat = false))
+    await ask(d, 'What did I do last week?')
+    await expect(main.getByText('Your firm has turned off Chat.')).toBeVisible()
+    expect(await service.evaluate((s) => s.asked)).toHaveLength(sent)
     expect(takeErrors(d)).toEqual([])
   } finally {
     await close(d)
@@ -135,6 +141,47 @@ test('with Chat off for the firm, nothing offers it', async () => {
     await expect(d.window.getByRole('dialog').getByRole('button', { name: /^Ask/ })).toHaveCount(0)
     await d.window.keyboard.press('Escape')
     expect(await service.evaluate((s) => s.asked)).toEqual([])
+    expect(takeErrors(d)).toEqual([])
+  } finally {
+    await close(d)
+  }
+})
+
+test('Claude Code first asks before using firm Claude and keeps the conversations separate', async () => {
+  const { d, service } = await start(true, 'claude', true)
+  const p = d.window
+  const main = p.getByRole('main')
+  const firm = main.getByRole('button', { name: 'Use firm Claude' })
+  try {
+    await service.evaluate((s, chat) => void (s.chat = chat), [aiStream([{ type: 'text', text: 'You spent most of today on the pricing memo.' }])])
+    await place(d, /^Chat/).click()
+    await expect(firm).toBeVisible()
+    await expect(main.getByText(/Monthly limits apply/)).toBeVisible()
+    await expect(main.getByRole('textbox', { name: 'Ask anything' })).toHaveCount(0)
+    for (const colorScheme of ['light', 'dark'] as const) {
+      await p.emulateMedia({ colorScheme })
+      await attach(d, 'claude-choice-' + colorScheme)
+    }
+    await firm.click()
+    await expect(main.getByText(/Anthropic receives/)).toBeVisible()
+    expect(await service.evaluate((s) => s.asked)).toEqual([])
+    await ask(d, 'What did I work on today?')
+    await expect(main.locator('.chat-answer')).toHaveText('You spent most of today on the pricing memo.')
+    expect(await service.evaluate((s) => s.asked)).toMatchObject([{ model: 'claude-first' }])
+    await place(d, /, account$/).click()
+    await p.getByRole('menuitem', { name: 'What Example Firm sees' }).click()
+    await main.getByRole('button', { name: 'Sign in to Claude Code' }).click()
+    await expect(main.getByText('dana@example.com · Max plan')).toBeVisible()
+    await place(d, /^Chat/).click()
+    await expect(main.getByRole('button', { name: 'Retry' })).toHaveCount(0)
+    await expect(main.getByRole('button', { name: 'Start a new chat' })).toBeVisible()
+    await expect(p.getByText('Signed in as dana@example.com · Max plan')).toBeHidden()
+    await attach(d, 'claude-account-changed')
+    await main.getByRole('button', { name: 'Start a new chat' }).click()
+    await expect(firm).toHaveCount(0)
+    await ask(d, 'What did I work on today?')
+    await expect(main.locator('.chat-answer')).toContainText('Today was mostly the spring pricing memo.')
+    expect(await service.evaluate((s) => s.asked)).toHaveLength(1)
     expect(takeErrors(d)).toEqual([])
   } finally {
     await close(d)

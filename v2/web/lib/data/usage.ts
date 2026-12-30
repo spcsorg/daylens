@@ -31,6 +31,6 @@ export function getUsage(session: Session, date?: string, now = Date.now(), db: 
         (select count(distinct member_id)::int from daily_rollups
           where org_id = ${owner.id} and date between ${month.from} and ${month.to} and seconds > 0) as active
       from chat_calls where org_id = ${owner.id} and at >= ${from} and at < ${end}`);
-    return { ...rows[0]!, month, hosted: owner.policy.ai === "hosted" };
+    return { ...rows[0]!, month, hosted: owner.policy.ai === "hosted" || owner.policy.ai === "claude-first" };
   }, { isolationLevel: "repeatable read", accessMode: "read only" });
 }

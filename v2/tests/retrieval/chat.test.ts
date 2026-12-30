@@ -614,3 +614,19 @@ test('the instructions never show an answer saying more happened than was seen',
   assert.doesNotMatch(CHAT_PROMPT, /you (sent|finished|shared|replied|agreed|bought)/i)
   assert.match(CHAT_PROMPT, /not what happened in them/)
 })
+
+test('neither a follow-up nor a retry can move existing conversations between accounts', async () => {
+  const s = setup({ firm: true })
+  const hosted: Pick = { harness: 'daylens', model: 'claude-first', effort: null }
+  try {
+    for (const [first, next] of [[CLAUDE, hosted], [hosted, CLAUDE]] as const) {
+      const x = await s.ask('What did I do this morning?', null, first)
+      assert.throws(() => s.chats.ask(x.chat_id, 'Tell me more', next), /Start a new chat/)
+      assert.throws(() => s.chats.retry(x.id, next), /Start a new chat/)
+      assert.deepEqual(s.chats.read(x.chat_id), [x])
+    }
+    assert.equal(s.turns.length, 2)
+  } finally {
+    await s.close()
+  }
+})

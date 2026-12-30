@@ -5,7 +5,7 @@ import { Button } from '../../ui/controls.tsx'
 import { Icon } from '../../ui/Icon.tsx'
 import { useToast } from '../../ui/overlays.tsx'
 import { Logo } from './icons.tsx'
-import { choose, firstOf, get, loadHarnesses, useChat } from './store.ts'
+import { choose, firstOf, get, loadHarnesses, useChat, acceptFirmClaude } from './store.ts'
 import { INSTALL, NAME, needs, problem } from './words.ts'
 
 /** The one button that gets an AI ready: its own sign-in, or where to install it. */
@@ -63,9 +63,30 @@ export function AiRow({ id, h, chosen = false, onUse }: { id: Harness; h?: ChatH
 
 export function ChooseAi() {
   const { harnesses } = useChat()
-  if (harnesses?.every((h) => h.state === 'off')) return <h1 className="chat-hello">AI is off in Settings</h1>
+  if (harnesses?.every((h) => h.state === 'off')) return <h1 className="chat-hello">{harnesses[0]?.id === 'daylens' ? 'Your firm has turned off Chat.' : 'AI is off in Settings'}</h1>
   if (harnesses?.length === 1) {
     const [only] = harnesses as [ChatHarness]
+    if (only.firmOffer) return (
+      <div className="chat-choose chat-needs">
+        <h1 className="chat-hello">Which Claude account do you want to use?</h1>
+        <div className="chat-card chat-account-choice">
+          <Logo of="daylens" size={24} />
+          <span className="chat-card-text">
+            <span className="chat-card-title">Your firm pays</span>
+            <span className="chat-card-detail">Your firm’s server passes this chat and relevant activity to Anthropic. Monthly limits apply.</span>
+          </span>
+          <Button kind="primary" onClick={acceptFirmClaude}>Use firm Claude</Button>
+        </div>
+        <div className="chat-card chat-account-choice">
+          <Logo of="claude" size={24} />
+          <span className="chat-card-text">
+            <span className="chat-card-title">Your Claude Code account</span>
+            <span className="chat-card-detail">Use your own Claude subscription on this computer.</span>
+          </span>
+          <Fix h={only} />
+        </div>
+      </div>
+    )
     return (
       <div className="chat-choose chat-needs">
         <h1 className="chat-hello">{needs(only)}</h1>

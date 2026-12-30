@@ -11,6 +11,7 @@ import { findCli } from '../../retrieval/cli.ts'
 import type { Reader } from '../../retrieval/reader.ts'
 import { subscription } from '../main/subscriptions.ts'
 import type { ChatCommit, ChatHarness, ChatQuery, ChatResults, Cli, Pick } from '../shared/chat.ts'
+import { CLAUDE_FIRST, type Hosted } from '../shared/firm.ts'
 import type { Query, ReaderEvent } from '../shared/types.ts'
 import { Reader as ScreenReader } from './queries.ts'
 import { Projects } from './work.ts'
@@ -20,11 +21,13 @@ const WARM_MS = 5 * 60_000
 
 export const isChat = (q: Query): q is ChatQuery => q.q.startsWith('chat')
 
+type FirmChat = { post: Post; ai: Cli | null; hosted?: Hosted }
+
 export class ChatHost {
   private readonly store: AssistantStore
   private readonly chats: Chats
   private readonly off: () => boolean
-  private readonly firm: { post: Post; ai: Cli | null } | null
+  private readonly firm: FirmChat | null
   private codex: Promise<CodexChat> | null = null
   private server: CodexChat | null = null
   private listing: AbortController | null = null
@@ -34,12 +37,12 @@ export class ChatHost {
   private closed = false
   private cooling: NodeJS.Timeout | undefined
 
-  constructor(reader: Reader, file: string, off: () => boolean, emit: (e: ReaderEvent) => void, firm: { post: Post; ai: Cli | null } | null = null) {
+  constructor(reader: Reader, file: string, off: () => boolean, emit: (e: ReaderEvent) => void, firm: FirmChat | null = null) {
     this.store = AssistantStore.open(file)
     this.off = off
     this.firm = firm
     this.reader = reader
-    this.chats = new Chats({ reader, store: this.store, off, emit, firm: !!firm, onSend: () => emit({ e: 'ai_send' }), run: { claude: (t) => this.claude(t), codex: (t) => this.askCodex(t), ...(firm && { daylens: (t: Turn) => askDaylens(firm.post, t) }) } })
+    this.chats = new Chats({ reader, store: this.store, off, emit, firm: !!firm, onSend: () => emit({ e: 'ai_send' }), run: { claude: (t) => this.claude(t), codex: (t) => this.askCodex(t), ...(firm && { daylens: (t: Turn) => this.askFirm(t) }) } })
   }
 
   close(): void {
@@ -61,7 +64,8 @@ export class ChatHost {
   async handle(q: ChatQuery): Promise<ChatResults[ChatQuery['q']]> {
     switch (q.q) {
       case 'chat_harnesses':
-        if (this.firm?.ai) return [await firmHarness(this.firm.ai)]
+        if (this.firm?.ai) return [await firmHarness(this.firm.ai, this.firm.hosted === CLAUDE_FIRST)]
+        if (this.firm && this.firm.hosted !== 'daylens') return [{ id: 'daylens', state: 'off', models: [] }]
         if (this.firm) return [{ id: 'daylens', state: 'ready', models: [{ id: 'daylens', name: 'Daylens', efforts: [], is_default: true }] }]
         return Promise.all((['claude', 'codex'] as const).map((id) => (this.off() ? { id, state: 'off' as const, models: [] } : harness(id))))
       case 'chats':
@@ -69,10 +73,10 @@ export class ChatHost {
       case 'chat':
         return this.chats.read(q.chat_id)
       case 'chat_ask':
-        this.checkFirm(q.pick)
+        await this.checkFirm(q.pick)
         return this.chats.ask(q.chat_id, q.question, q.pick)
       case 'chat_retry':
-        this.checkFirm(q.pick)
+        await this.checkFirm(q.pick)
         return this.chats.retry(q.exchange_id, q.pick)
       case 'chat_stop':
         this.chats.stop(q.exchange_id)
@@ -95,16 +99,32 @@ export class ChatHost {
     }
   }
 
-  /** The firm picked another AI, or none. An answer being written goes on. */
-  follow(ai: Cli | null): void {
+  follow(ai: Cli | null, hosted: Hosted = null): void {
     if (!this.firm) return
+    if (this.firm.hosted && this.firm.hosted !== hosted) this.chats.close()
     this.firm.ai = ai
+    this.firm.hosted = hosted
     this.cool()
   }
 
+  private askFirm(turn: Turn): Promise<Outcome> {
+    return askDaylens(async (body, signal) => {
+      if (this.closed || signal.aborted || this.firm?.hosted !== turn.model) return Response.json({ error: 'off' }, { status: 403 })
+      return this.firm.post(body, signal)
+    }, turn)
+  }
+
   /** A firm's people ask only the AI it picked. */
-  private checkFirm(pick: Pick): void {
-    if (this.firm && pick?.harness !== (this.firm.ai ?? 'daylens')) throw new TypeError('Your firm changed the AI for Chat. Ask again.')
+  private async checkFirm(pick: Pick): Promise<void> {
+    if (!this.firm) return
+    const hosted = pick?.harness === 'daylens'
+    if (hosted ? !!this.firm.hosted && this.firm.hosted === pick.model : !!this.firm.ai && this.firm.ai === pick?.harness) {
+      if (this.firm.hosted !== CLAUDE_FIRST) return
+      const { status, slow, uncertain } = await subscription('claude')
+      if (status.signedIn === hosted || slow || uncertain) throw new TypeError('Check Claude Code again.')
+      if (!this.closed && this.firm.hosted === CLAUDE_FIRST) return
+    }
+    throw new TypeError('Your firm changed the AI for Chat. Ask again.')
   }
 
   /** Every AI kept ready goes, once nothing has been asked for a while. */
@@ -127,10 +147,10 @@ export class ChatHost {
 
   private async warm(pick: Pick): Promise<void> {
     this.chats.checkPick(pick)
-    this.checkFirm(pick)
     if (this.off()) return this.cool()
     const { harness: id, model, effort } = pick
-    if (id === 'daylens') return
+    if (id === 'daylens' || this.firm?.hosted === CLAUDE_FIRST) return
+    await this.checkFirm(pick)
     const setup = { ...this.chats.setup, model, effort }
     const command = await findCli(id)
     if (!command || this.closed) return
@@ -216,9 +236,10 @@ export class ChatHost {
 }
 
 /** The AI a firm picked, with whose account it is signed in to. */
-async function firmHarness(id: Cli): Promise<ChatHarness> {
-  const { status, email } = await subscription(id)
-  if (!status.signedIn) return { id, state: status.installed ? 'signed_out' : 'not_installed', models: [] }
+async function firmHarness(id: Cli, claudeFirst = false): Promise<ChatHarness> {
+  const { status, email, slow, uncertain } = await subscription(id)
+  if (claudeFirst && (slow || uncertain)) return { id, state: 'failed', models: [] }
+  if (!status.signedIn) return { id, state: status.installed ? 'signed_out' : 'not_installed', models: [], ...(claudeFirst && id === 'claude' && { firmOffer: true }) }
   try {
     const command = (await findCli(id))!
     const offer = id === 'claude' ? { models: await claudeModels(command), email, plan: status.plan } : await codexOffer(command)

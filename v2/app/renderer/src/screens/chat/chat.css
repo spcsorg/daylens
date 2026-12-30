@@ -1100,6 +1100,30 @@
   align-self: center;
 }
 
+.chat-account-choice .chat-card-detail {
+  white-space: normal;
+  text-wrap: pretty;
+  margin-top: 2px;
+}
+
+.chat-account-choice {
+  padding-block: 14px;
+}
+
+@container (max-width: 520px) {
+  .chat-account-choice {
+    flex-wrap: wrap;
+  }
+
+  .chat-account-choice .chat-card-text {
+    flex-basis: calc(100% - 36px);
+  }
+
+  .chat-account-choice .btn {
+    margin-left: 36px;
+  }
+}
+
 .chat-choice {
   transition: border-color 120ms var(--ease);
 }

@@ -9,6 +9,11 @@ import { useToast } from './overlays.tsx'
 
 export function errorText(code: string): string {
   switch (code) {
+    case 'Check Claude Code again.':
+      return 'Your Claude sign-in changed or couldn’t be checked. Open Chat again to check it.'
+    case 'Start a new chat to change accounts.':
+    case 'Your firm changed the AI for Chat. Ask again.':
+      return code
     case 'capture_stopped':
       return 'Daylens isn’t recording right now, so that couldn’t be saved. Restart recording and try again.'
     case 'no_helper':

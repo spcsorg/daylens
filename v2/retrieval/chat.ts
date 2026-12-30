@@ -244,7 +244,7 @@ export class Chats {
   ask(chat: number | null, question: string, pick: Pick): Exchange {
     if (typeof question !== 'string' || !question.trim()) throw new TypeError('Ask a question first.')
     this.checkPick(pick)
-    if (chat !== null) this.checkIdle(chat)
+    if (chat !== null) this.checkIdle(chat, pick)
     // A conversation deleted while its next question was typed starts again as a new one.
     if (chat !== null && !this.db.prepare('SELECT 1 FROM chats WHERE id = ?').get(chat)) chat = null
     const id = this.db.transaction(() => {
@@ -263,7 +263,7 @@ export class Chats {
     const row = this.row(id)
     if (!row) throw new Error('This question was deleted.')
     if (row.v1_role) throw new Error('Daylens 1 messages can’t be sent again.')
-    this.checkIdle(row.chat_id)
+    this.checkIdle(row.chat_id, pick)
     if (this.read(row.chat_id).at(-1)?.id !== id) throw new Error('Only the last question can be asked again.')
     this.db.transaction(() => {
       this.db.prepare('DELETE FROM chat_reads WHERE exchange_id = ?').run(id)
@@ -310,7 +310,8 @@ export class Chats {
     if (!p || !Object.hasOwn(this.o.run, p.harness) || typeof p.model !== 'string' || !/^[\w.:[\]-]+$/.test(p.model) || (p.effort !== null && !/^[a-z]+$/.test(p.effort))) throw new TypeError('Choose a model first.')
   }
 
-  private checkIdle(chat: number): void {
+  private checkIdle(chat: number, pick: Pick): void {
+    if (this.o.firm && this.db.prepare("SELECT 1 FROM chat_exchanges WHERE chat_id = ? AND v1_role IS NULL AND (harness = 'daylens') <> ? LIMIT 1").get(chat, Number(pick.harness === 'daylens'))) throw new Error('Start a new chat to change accounts.')
     if ([...this.running.values()].some((r) => r.chat === chat)) throw new Error('The last question is still being answered.')
   }
 

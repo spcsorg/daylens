@@ -8,6 +8,7 @@ import { Button } from '../../ui/controls.tsx'
 import { Icon } from '../../ui/Icon.tsx'
 import { pulse } from '../../ui/motion.ts'
 import { useToast } from '../../ui/overlays.tsx'
+import { errorText } from '../../ui/status.tsx'
 import { AppIcon, openThing, SiteIcon } from '../../ui/records.tsx'
 import { SessionCard } from './Agents.tsx'
 import { Fix } from './ChooseAi.tsx'
@@ -319,8 +320,9 @@ function Ending({ x, last }: { x: Exchange; last: boolean }) {
   const { harnesses, pick } = useChat()
   const toast = useToast()
   if (x.state === 'answering') return null
-  const other = harnesses?.find((h) => h.id !== x.harness && h.state === 'ready' && h.models.length > 0)
-  const again = (other?: ReturnType<typeof firstOf>) => void retry(x, other).catch(() => toast({ text: 'That didn’t work. Try again.', error: true }))
+  const canRetry = last && !!pick && (pick.harness === 'daylens') === (x.harness === 'daylens')
+  const other = harnesses?.find((h) => (h.id === 'daylens') === (x.harness === 'daylens') && h.id !== x.harness && h.state === 'ready' && h.models.length > 0)
+  const again = (other?: ReturnType<typeof firstOf>) => void retry(x, other).catch((err: Error) => toast({ text: errorText(err.message), error: true }))
   // The person writes it and sends it themselves: the answer is their private record, so none of it is filled in.
   // The address always shows: Windows can say an email app opened when none did.
   const report = () => {
@@ -328,7 +330,7 @@ function Ending({ x, last }: { x: Exchange; last: boolean }) {
     const copy = () => void navigator.clipboard.writeText(CONTACT_EMAIL).catch(() => toast({ text: `Couldn’t copy. Write to ${CONTACT_EMAIL}`, error: true }))
     toast({ text: `Write to ${CONTACT_EMAIL}`, action: { label: 'Copy', run: copy } })
   }
-  const retryButton = last && <Button onClick={() => again()}>Retry</Button>
+  const retryButton = canRetry && <Button onClick={() => again()}>Retry</Button>
   const useOther = last && other && <Button onClick={() => again(firstOf(other))}>Use {NAME[other.id]}</Button>
   const reportButton = (
     <button type="button" className="chat-icon-btn" title="Report" aria-label="Report" onClick={report}>
@@ -369,7 +371,7 @@ function Ending({ x, last }: { x: Exchange; last: boolean }) {
       <button type="button" className="chat-icon-btn" title="Copy" aria-label="Copy" onClick={copy}>
         <Icon name="copy" size={15} />
       </button>
-      {last && (
+      {canRetry && (
         <button type="button" className="chat-icon-btn" title="Retry" aria-label="Retry" onClick={() => again()}>
           <ChatIcon name="retry" size={15} />
         </button>

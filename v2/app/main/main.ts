@@ -50,7 +50,7 @@ import { daysOf, timesheetReminder } from './timesheetReminder.ts'
 import { addonOn, waylandDesktop } from './waylandWindows.ts'
 import { startWorkSync } from './workSync.ts'
 import { answerOver } from '../shared/chatPort.ts'
-import { pickedAi, type Firm } from '../shared/firm.ts'
+import { hostedFor, pickedAi, type Firm, type Hosted } from '../shared/firm.ts'
 import { keepAside, windowAt } from './windowAt.ts'
 import { OFFSET_ARG } from '../shared/clock.ts'
 
@@ -166,6 +166,7 @@ let loadedWindow: BrowserWindow | null = null
 // Held for the life of the app: a tray nothing references is collected and leaves the menu bar.
 let tray: Tray | null = null
 let reader: UtilityProcess | null = null
+let hosted: Hosted = null
 let sync: ReturnType<typeof startWorkSync> | undefined
 let quitting = false
 let updateReady: string | null = null
@@ -273,7 +274,7 @@ function startReader(): void {
   reader = utilityProcess.fork(paths.reader, [], { serviceName: 'Daylens Reader', stdio: 'inherit' })
   const toFirm = work && new MessageChannelMain()
   if (toFirm) answerOver(toFirm.port2, firmChat)
-  reader.postMessage({ type: 'init', dataDir: dataDir(), analytics: auth?.analytics, firmAi: prefs.firmAi }, toFirm ? [toFirm.port1] : [])
+  reader.postMessage({ type: 'init', dataDir: dataDir(), analytics: auth?.analytics, firmAi: prefs.firmAi, hosted }, toFirm ? [toFirm.port1] : [])
   configureReader()
   const { port1, port2 } = new MessageChannelMain()
   reader.postMessage({ type: 'port' }, [port1])
@@ -608,6 +609,7 @@ async function resumeWork(delay = 5_000): Promise<void> {
 function recheckWork(): void {
   clearTimeout(resumeTimer)
   verified = false
+  followFirm(null)
   void resumeWork()
 }
 
@@ -740,9 +742,11 @@ async function firmAction(path: string, body?: object): Promise<ActionResult> {
 /** Chat uses the AI the firm picked, from the next question on. It is kept, so Chat also works before the firm answers. */
 function followFirm(firm: Firm | null): void {
   const firmAi = pickedAi(firm) ?? undefined
-  if (firmAi === prefs.firmAi) return
-  savePrefs({ firmAi })
-  reader?.postMessage({ type: 'firm_ai', ai: firmAi })
+  const next = hostedFor(firm)
+  if (firmAi === prefs.firmAi && next === hosted) return
+  hosted = next
+  if (firmAi !== prefs.firmAi) savePrefs({ firmAi })
+  reader?.postMessage({ type: 'firm_ai', ai: firmAi, hosted })
 }
 
 /** One of Chat's calls to the firm's server. */
@@ -750,6 +754,14 @@ async function firmChat(body: string, signal: AbortSignal): Promise<Response> {
   if (!work?.member || !auth) return Response.json({ error: 'denied' }, { status: 401 })
   askFirm ??= auth.firm(work.member)
   try {
+    const off = () => Response.json({ error: 'off' }, { status: 403 })
+    const model = hosted
+    if (!model || quitting || signal.aborted || JSON.parse(body)?.model !== model) return off()
+    // Check with no conversation attached, including before sending results of a lookup.
+    const latest = await askFirm.page('') as Firm
+    if (quitting || signal.aborted || hosted !== model || !work.member) return off()
+    followFirm(latest)
+    if (hosted !== model) return off()
     return await askFirm.chat(body, signal)
   } catch (err) {
     if (workError(err) !== 'denied') throw err
@@ -1071,6 +1083,8 @@ function startRecording(): void {
 function signedIn(member: WorkMember, from?: number, saved = false): void {
   if (!work || work.member) return
   checked = verified = !saved
+  hosted = null
+  askFirm = undefined
   selectWorkMember(member)
   work.member = member
   delete work.error

@@ -240,6 +240,8 @@ export default function PrivacyPage() {
 
           <h3>When you use firm-hosted Chat in Enterprise</h3>
           <p>
+            If your firm offers both options, Daylens uses your signed-in Claude Code account or asks before using
+            firm-hosted Chat. Changing accounts starts a separate conversation.
             Your firm&rsquo;s server passes the conversation and relevant activity to Anthropic. This may include times,
             app names, window titles, web addresses, file names and details of coding sessions. The server records
             who used Chat, when, the model, token counts and cost. It keeps no questions or replies.

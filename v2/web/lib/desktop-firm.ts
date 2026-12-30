@@ -11,7 +11,7 @@ import { getMyRole, getMyWeek, saveMyWeek, type WeekInput } from "./data/my-week
 import type { Me } from "./data/queries";
 import { getReportPage } from "./data/reports";
 import type { Seen } from "./data/review";
-import type { FirmAi } from "./domain/model";
+import { localAi, type FirmAi } from "./domain/model";
 import { localDate, mondayOf } from "./domain/time";
 import { pages } from "./pages";
 import { period } from "./period";
@@ -35,6 +35,7 @@ export type Firm = {
   waiting: number | null;
   /** Whether Chat can answer this person through Daylens at all, whatever is left of this month's cap. */
   chat: boolean;
+  claudeFirst?: boolean;
   /** The AI the firm picked for Chat, which each person signs in to on their own computer. Nothing of it passes through here. */
   ai: FirmAi | null;
   /** An owner's or admin's rights, and the teams, clients and projects their filters offer. */
@@ -65,7 +66,10 @@ async function openTo(session: Session): Promise<Firm> {
 }
 
 export async function getFirm(session: Session): Promise<Firm> {
-  const firm = { ...(await openTo(session)), chat: await chatOn(session), ai: await getFirmAi(session) };
+  const pages = await openTo(session);
+  const choice = await getFirmAi(session);
+  const chat = (choice === "hosted" || choice === "claude-first") && await chatOn(session, undefined, choice);
+  const firm = { ...pages, chat, ai: localAi(choice), ...(chat && choice === "claude-first" && { claudeFirst: true }) };
   if (firm.me || !firm.pages.includes("approvals")) return firm;
   const waiting = await getWaitingForReviewer(session).catch(() => {
     serverFailure("NextRoute");

@@ -1,4 +1,5 @@
 import { and, eq, inArray, isNull } from "drizzle-orm";
+import { localAi } from "../domain/model";
 import { appDb } from "../db/client";
 import { clientTeams, folderChoices, members, orgs, teamMembers, teams } from "../db/schema";
 import { catalog } from "../desktop-sync";
@@ -14,7 +15,7 @@ export function myFolders({ memberId }: Session, input?: Record<string, unknown>
       .for("share", { of: members });
     if (!me) throw new AccessError("Sign in again to see your folders.");
     const { orgId, policy } = me;
-    const ai = policy.ai === "hosted" ? null : policy.ai ?? null;
+    const ai = localAi(policy.ai);
     const departments = await tx.select({ id: teams.id, name: teams.name }).from(teams)
       .innerJoin(teamMembers, and(eq(teamMembers.orgId, orgId), eq(teamMembers.teamId, teams.id)))
       .where(and(eq(teams.orgId, orgId), isNull(teams.departmentId), eq(teamMembers.memberId, memberId)))

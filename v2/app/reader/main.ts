@@ -13,6 +13,7 @@ import { ChangeWatcher } from '../../storage/changes.ts'
 import { SyncQueue } from '../main/syncQueue.ts'
 import { productEvents, type Project } from '../shared/productEvents.ts'
 import type { ChatQuery, Cli } from '../shared/chat.ts'
+import type { Hosted } from '../shared/firm.ts'
 import { askOver } from '../shared/chatPort.ts'
 import type { FirmQuery, FirmResults } from '../shared/firm.ts'
 import type { Query, ReaderEvent } from '../shared/types.ts'
@@ -29,8 +30,8 @@ import { ReaderSync, type SyncRequest } from './sync.ts'
 import { today } from './today.ts'
 
 // A firm's Daylens comes with a port to its server, for Chat, and the AI the firm picked, if any.
-type Init = { type: 'init'; dataDir: string; analytics?: Project; firmAi?: Cli }
-type Parent = Init | { type: 'firm_ai'; ai?: Cli } | { type: 'quit' } | { type: 'activity' } | { type: 'port' } | { type: 'ai'; revision: number; key: string | null; unread?: boolean; off: boolean; claude?: string } | SyncRequest
+type Init = { type: 'init'; dataDir: string; analytics?: Project; firmAi?: Cli; hosted: Hosted }
+type Parent = Init | { type: 'firm_ai'; ai?: Cli; hosted: Hosted } | { type: 'quit' } | { type: 'activity' } | { type: 'port' } | { type: 'ai'; revision: number; key: string | null; unread?: boolean; off: boolean; claude?: string } | SyncRequest
 
 let track = productEvents('desktop')
 let reader: Reader | null = null
@@ -43,6 +44,7 @@ let sync: ReaderSync | null = null
 let chat: ChatHost | null = null
 let firm: Post | null = null
 let firmAi: Cli | null = null
+let hosted: Hosted = null
 let aiOff = false
 let sending = Promise.resolve()
 const ports = new Set<MessagePortMain>()
@@ -98,7 +100,7 @@ function open(dataDir: string, waitMs = 50): void {
     db.pragma('query_only = ON')
     openLog(file)
     finder = new RetrievalReader(db)
-    chat = new ChatHost(finder, file, () => aiOff, broadcast, firm && { post: firm, ai: firmAi })
+    chat = new ChatHost(finder, file, () => aiOff, broadcast, firm && { post: firm, ai: firmAi, hosted })
   } catch {
     db?.close()
     db = null
@@ -158,10 +160,12 @@ process.parentPort.on('message', (e: { data: Parent; ports: MessagePortMain[] })
     track = productEvents('desktop', msg.analytics)
     if (e.ports[0]) firm = askOver(e.ports[0])
     firmAi = msg.firmAi ?? null
+    hosted = msg.hosted
     open(msg.dataDir)
   } else if (msg.type === 'firm_ai') {
     firmAi = msg.ai ?? null
-    chat?.follow(firmAi)
+    hosted = msg.hosted
+    chat?.follow(firmAi, hosted)
     broadcast({ e: 'chat_ai' })
   } else if (msg.type === 'quit') void stopClis().then(() => process.exit())
   else if (msg.type === 'activity') broadcast({ e: 'activity' })

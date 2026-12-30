@@ -1,6 +1,7 @@
 // Chat's state, kept outside the screen so an answer goes on arriving while another screen is open.
 import { useSyncExternalStore } from 'react'
 import type { ChatDay, ChatHarness, ChatSource, Exchange, Lookup, Pick } from '../../../../shared/chat.ts'
+import { CLAUDE_FIRST } from '../../../../shared/firm.ts'
 import { bridge, query } from '../../lib/api.ts'
 import { modelName } from './words.ts'
 
@@ -49,7 +50,8 @@ const PICK = 'daylens.chatPick'
 
 function savedPick(): NamedPick | null {
   try {
-    return JSON.parse(localStorage.getItem(PICK) ?? 'null') as NamedPick | null
+    const saved = JSON.parse(localStorage.getItem(PICK) ?? 'null') as NamedPick | null
+    return saved?.harness === 'daylens' ? null : saved
   } catch {
     return null
   }
@@ -88,7 +90,7 @@ bridge.onReader((e) => {
     void loadDays()
     follow(e.exchange)
     // Its list has changed since it was read: Retry then asks one still offered.
-    if (e.exchange.state === 'no_model') void loadHarnesses().catch(() => {})
+    if (e.exchange.state === 'no_model' || (e.exchange.state === 'signed_out' && e.exchange.harness === 'claude')) void loadHarnesses().catch(() => {})
   } else if (e.e === 'chat_ai') {
     void loadHarnesses().catch(() => {})
   } else if (e.e === 'changed' && e.kinds.some((k) => ['correction', 'deletion', 'retention', 'reset', 'connected'].includes(k))) {
@@ -128,6 +130,7 @@ export async function loadHarnesses(): Promise<void> {
 function settle(pick: NamedPick | null, all: ChatHarness[]): NamedPick | null {
   if (all.length === 1) {
     const [only] = all as [ChatHarness]
+    if (only.firmOffer && pick?.harness === 'daylens' && pick.model === CLAUDE_FIRST) return pick
     if (only.state !== 'ready' || !only.models.length) return null
     return pick?.harness === only.id && only.models.some((m) => m.id === pick.model) ? pick : firstOf(only)
   }
@@ -150,6 +153,11 @@ export function pickOf(h: ChatHarness, model: string, effort: string | null): Na
 /** Gets the picked AI started, so the next answer comes sooner. Its failures show when a question meets them. */
 export function warm(): void {
   if (state.pick) void query({ q: 'chat_warm', pick: wire(state.pick) }).catch(() => {})
+}
+
+// Accepting the firm's offer lasts only while this app is open and Claude Code stays signed out.
+export function acceptFirmClaude(): void {
+  if (state.harnesses?.[0]?.firmOffer) set({ pick: { harness: 'daylens', model: CLAUDE_FIRST, name: 'Firm Claude', effort: null } })
 }
 
 export function choose(pick: NamedPick): void {
@@ -257,7 +265,7 @@ export function unwait(chat: number): void {
 function follow({ chat_id: chat, state: ended }: Exchange): void {
   const question = state.next.get(chat)
   if (question === undefined) return
-  if (ended !== 'answered') return unwait(chat)
+  if (ended !== 'answered' || !state.pick) return unwait(chat)
   set({ next: without(state.next, chat) })
   ask(question, chat).catch((failed: Error) => {
     giveBack(question, chat)

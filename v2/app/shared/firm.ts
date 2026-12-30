@@ -4,12 +4,24 @@ export type FirmPage = 'my-week' | 'approvals' | 'clients' | 'people' | 'reports
 
 export type FirmAi = 'claude' | 'codex'
 
+// The desktop asks the server only after the person accepts its offer of firm Claude.
+export const CLAUDE_FIRST = 'claude-first'
+
+export type Hosted = 'daylens' | typeof CLAUDE_FIRST | null
+
+export function hostedFor(firm: Firm | null): Hosted {
+  if (firm?.chat !== true) return null
+  if (firm.ai == null) return 'daylens'
+  return firm.ai === 'claude' && firm.claudeFirst === true ? CLAUDE_FIRST : null
+}
+
 export interface Firm {
   pages: FirmPage[]
   // Timesheets waiting for this person; null when they couldn't be counted.
   waiting: number | null
   // Whether Chat can answer this person through the firm's server.
   chat: boolean
+  claudeFirst?: boolean
   // The AI the firm picked for Chat, which each person signs in to on their own computer. It comes before `chat`.
   ai?: FirmAi | null
   // An owner's or admin's own rights; null for everyone else.

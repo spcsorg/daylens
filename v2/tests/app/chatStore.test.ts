@@ -34,7 +34,7 @@ Object.assign(globalThis, {
     },
   },
 })
-const { ask, get, loadDays, loadHarnesses, open, remove, retry, set, start, type, unwait, wait } = await import('../../app/renderer/src/screens/chat/store.ts')
+const { acceptFirmClaude, ask, get, loadDays, loadHarnesses, open, remove, retry, set, start, type, unwait, wait } = await import('../../app/renderer/src/screens/chat/store.ts')
 
 test('the conversation clicked last is the one shown, whichever is read first', async () => {
   const [a, b] = [open(1), open(2)]
@@ -244,4 +244,24 @@ test('a list of AIs that comes back late never replaces a newer one', async () =
   late.resolve([{ id: 'codex', state: 'ready', models: [{ id: 'gpt', name: 'GPT', efforts: [], is_default: true }] }])
   await first
   assert.deepEqual([get().harnesses?.map((h) => h.id), get().pick?.harness], [['claude'], 'claude'])
+})
+
+test('offering firm Claude never sends a question and a sign-in ends the choice', async () => {
+  const before = asked.length
+  const absent = [{ id: 'claude', state: 'not_installed', models: [], firmOffer: true }]
+  offered = absent
+  await loadHarnesses()
+  assert.equal(get().pick, null)
+  await ask('What did I do today?')
+  acceptFirmClaude()
+  await loadHarnesses()
+  assert.equal(get().pick?.model, 'claude-first')
+  assert.equal(asked.length, before)
+  offered = [{ id: 'claude', state: 'ready', models: [{ id: 'opus', name: 'Opus', efforts: [], is_default: true }] }]
+  await loadHarnesses()
+  assert.equal(get().pick?.harness, 'claude')
+  offered = absent
+  await loadHarnesses()
+  assert.equal(get().pick, null)
+  assert.equal(asked.length, before)
 })

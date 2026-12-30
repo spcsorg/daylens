@@ -17,6 +17,8 @@ export type SetupStep = (typeof SETUP_STEPS)[number];
 
 /** The AI a firm's people ask in Chat, each signed in to their own account on their own computer. */
 export type FirmAi = "claude" | "codex";
+export type ChatChoice = FirmAi | "hosted" | "claude-first";
+export const localAi = (choice?: ChatChoice | null): FirmAi | null => choice === "claude-first" || choice === "claude" ? "claude" : choice === "codex" ? "codex" : null;
 
 export type Org = {
   id: string;
@@ -25,7 +27,7 @@ export type Org = {
   domains: string[];
   entraTenantId?: string | null;
   /** Timesheets are due on deadlineDay, the week's Monday being 1 and the Sunday after 14, at deadlineTime minutes after local midnight. */
-  policy: { appRules?: import("../../../app/shared/managedApps").AppRule[]; timeZone: string; coreStart: number; coreEnd: number; workingDays: number[]; leaveTypes: string[]; deadlineDay: number; deadlineTime: number; ai?: FirmAi | "hosted" };
+  policy: { appRules?: import("../../../app/shared/managedApps").AppRule[]; timeZone: string; coreStart: number; coreEnd: number; workingDays: number[]; leaveTypes: string[]; deadlineDay: number; deadlineTime: number; ai?: ChatChoice };
   retention: { activityMonths: number; timesheetYears: number };
   /** firstDay is when staff start using Daylens, as the owner picked it. */
   setup?: { done: SetupStep[]; firstDay?: string };

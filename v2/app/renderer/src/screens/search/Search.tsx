@@ -1,3 +1,4 @@
+import { CLAUDE_FIRST } from '../../../../shared/firm.ts'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import type { PageUnit } from '../../../../shared/page.ts'
 import type { FoundHour, FoundItem, SearchResults, SearchTime } from '../../../../shared/search.ts'
@@ -148,7 +149,8 @@ export function SearchOverlay({ onClose, onOpenHour, onOpenDate, chat, other }: 
   const asking = useRef(false)
   const askHere = (question: string) => {
     if (asking.current) return
-    if (!get().pick) return (close(), chat!.ask(question))
+    const pick = get().pick
+    if (!pick || (pick.harness === 'daylens' && pick.model === CLAUDE_FIRST && asked === null)) return (close(), chat!.ask(question))
     asking.current = true
     if (asked === null) {
       setAsked(question)

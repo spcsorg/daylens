@@ -330,3 +330,37 @@ it("sets a cap only for a firm that exists, and never a person's above the firm'
   for (const [firmDollars, person] of [[5, 6], [-1, -1], [Number.NaN, 1], [20_000, 1]] as const) await expect(cap(firmDollars, person)).rejects.toThrow();
   expect(await chatUse(env.db)).toMatchObject([{ firmCents: 5000, personCents: 500 }]);
 });
+
+it("requires owner opt-in, a provider and both caps to offer firm Claude alongside Claude Code", async () => {
+  const me = signIn("Grace Mukamana");
+  const offer = () => setFirmAi(owner(), "claude-first", env.db);
+  await setFirmAi(owner(), "claude", env.db);
+  await expect(setFirmAi(me, "claude-first", env.db)).rejects.toThrow();
+  for (const [firm, person] of [[0, 5], [50, 0]] as const) {
+    await cap(firm, person);
+    await expect(offer()).rejects.toThrow(/monthly caps/);
+  }
+  await cap(50, 5);
+  vi.stubEnv("DAYLENS_CHAT_API_KEY", "");
+  await expect(offer()).rejects.toThrow(/monthly caps/);
+  vi.stubEnv("DAYLENS_CHAT_API_KEY", KEY);
+  expect(await getFirm(me)).toMatchObject({ ai: "claude", chat: false });
+  const fallback = () => ask(body({ model: "claude-first" }));
+  expect((await fallback()).status).toBe(403);
+  await offer();
+  const desktop = await getFirm(me);
+  expect(desktop).toMatchObject({ ai: "claude", chat: true, claudeFirst: true });
+  expect(JSON.stringify(desktop)).not.toContain(KEY);
+  expect((await ask()).status).toBe(403);
+  expect(asked).toEqual([]);
+  expect(await (await fallback()).text()).toContain(WORDS);
+  expect(asked[0]!.body.model).toBe("claude-opus-5-6");
+  expect(await calls()).toMatchObject([{ cost: COST }]);
+  await cap(50, 0);
+  expect((await fallback()).status).toBe(403);
+  expect(await getFirm(me)).toMatchObject({ ai: "claude", chat: false });
+  await cap(50, 5);
+  await setFirmAi(owner(), "hosted", env.db);
+  expect((await fallback()).status).toBe(403);
+  expect(asked).toHaveLength(1);
+});

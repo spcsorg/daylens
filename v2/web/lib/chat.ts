@@ -1,4 +1,5 @@
 import "server-only";
+import { CLAUDE_FIRST } from "../../app/shared/firm";
 import { and, eq, gte, sql } from "drizzle-orm";
 import { claude, type ChatProvider } from "./chat-claude";
 import type { Session } from "./data/access";
@@ -46,18 +47,22 @@ export async function chatAvailable(session: Session, db: Db = appDb()): Promise
   return !!provider() && !!(await capOf(db, session));
 }
 
-export async function chatOn(session: Session, db: Db = appDb()): Promise<boolean> {
-  return !!provider() && (await capOf(db, session))?.policy.ai === "hosted";
+type HostedChoice = "hosted" | "claude-first";
+
+export async function chatOn(session: Session, db: Db = appDb(), expected?: HostedChoice): Promise<boolean> {
+  if (!provider()) return false;
+  const choice = (await capOf(db, session))?.policy.ai;
+  return (choice === "hosted" || choice === "claude-first") && (!expected || choice === expected);
 }
 
 type Reserved = { id: string } | { over: "person" | "firm"; resets: Date } | null;
 
 /** Sets aside the most a call can cost. One at a time for a firm, so calls made together can't pass a cap between them. */
-function reserve(db: Db, session: Session, model: string, most: number): Promise<Reserved> {
+function reserve(db: Db, session: Session, choice: HostedChoice, model: string, most: number): Promise<Reserved> {
   return db.transaction(async (tx) => {
     await tx.execute(sql`select 1 from chat_caps where org_id = (select org_id from members where id = ${session.memberId}) for update`);
     const cap = await capOf(tx, session);
-    if (cap?.policy.ai !== "hosted") return null;
+    if (cap?.policy.ai !== choice) return null;
     // Read after the wait for the lock, so a call that waited past midnight counts in the month it goes out.
     const now = Date.now();
     const { from, resets } = month(now, cap.policy.timeZone);
@@ -78,10 +83,11 @@ const neverSent = (e: unknown) => UNSENT.has(((e as Error)?.cause as { code?: st
 /** One call for one person, streamed as the AI sends it, or a refusal the app can show. */
 export async function answerChat(session: Session, body: unknown, db: Db = appDb()): Promise<Response> {
   const ai = provider();
-  if (!ai || (await capOf(db, session))?.policy.ai !== "hosted") return no(403, { error: "off" });
+  const choice = (body as { model?: unknown } | null)?.model === CLAUDE_FIRST ? "claude-first" : "hosted";
+  if (!ai || (await capOf(db, session))?.policy.ai !== choice) return no(403, { error: "off" });
   const call = ai.call(body);
   if (!call) return no(400, { error: "invalid" });
-  const reserved = await reserve(db, session, ai.model, call.most);
+  const reserved = await reserve(db, session, choice, ai.model, call.most);
   if (!reserved) return no(403, { error: "off" });
   if ("over" in reserved) {
     const whose = reserved.over === "person" ? "You’ve used your Chat for this month" : "Your firm has used its Chat for this month";
