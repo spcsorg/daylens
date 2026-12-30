@@ -125,32 +125,35 @@ function counter(): ChatAnswer {
   let started: Usage | null = null;
   let output: unknown;
   let ended = false;
+  let unreadable = false;
   return {
     add(part) {
       line += decoder.decode(part, { stream: true });
       const lines = line.split("\n");
       line = lines.pop()!;
       for (const l of lines) {
-        if (!l.startsWith("data:") || !/"message_(?:start|delta|stop)"/.test(l)) continue;
+        if (!l.startsWith("data:")) continue;
         try {
           const e = JSON.parse(l.slice(5)) as { type?: string; message?: { usage?: Usage }; usage?: Usage };
+          if (typeof e.type !== "string") throw new Unreadable();
           if (e.type === "message_start") started = e.message?.usage ?? null;
-          else if (e.type === "message_delta" && e.usage) {
-            output = e.usage.output_tokens ?? output;
+          else if (e.type === "message_delta" && e.usage !== undefined) {
+            if (!object(e.usage)) throw new Unreadable();
+            if ("output_tokens" in e.usage) output = e.usage.output_tokens;
             if (started) for (const field of ["input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"] as const) {
-              if (e.usage[field] != null) started[field] = e.usage[field];
+              if (field in e.usage) started[field] = e.usage[field];
             }
-          }
-          else if (e.type === "message_stop") ended = true;
+          } else if (e.type === "message_stop") ended = true;
         } catch {
-          // A line that can't be read leaves the call at the most it could cost.
+          // A lost correction makes earlier cumulative counts unreliable.
+          unreadable = true;
         }
       }
       return part;
     },
     used() {
       const { input_tokens: plain, cache_creation_input_tokens: written, cache_read_input_tokens: read } = started ?? {};
-      if (!ended || !isCount(plain) || !isCount(written) || !isCount(read) || !isCount(output)) return null;
+      if (unreadable || !ended || !isCount(plain) || !isCount(written) || !isCount(read) || !isCount(output)) return null;
       const cost = Math.ceil((plain + written * CACHE_WRITE + read * CACHE_READ) * MODEL.input + output * MODEL.output);
       return { inputTokens: plain + written + read, outputTokens: output, cost };
     },
