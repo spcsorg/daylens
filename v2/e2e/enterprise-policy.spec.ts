@@ -8,7 +8,7 @@ test('a firm exclusion is present at first recording and has no personal remove 
   const d = await launch({}, returning({ sawFirm: true }))
   try {
     const service = await fakeServices(d, false, { ...member, appRules: [{ name: 'Sample vault', from: 1 }] })
-    await sized(d, { width: 1280, height: 768 })
+    await sized(d, { width: 1280, height: 680 })
     await signIn(d)
     await d.window.getByRole('button', { name: member.name + ', account' }).click()
     await d.window.getByRole('menuitem', { name: 'Settings', exact: true }).click()
