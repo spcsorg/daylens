@@ -373,3 +373,77 @@ test('restart cleans a nested migration snapshot but leaves unrelated files alon
     r.close()
   }
 })
+
+for (const offset of [0, MIN]) {
+  test(`a longer saved focus adds only the uncovered tail (offset ${offset})`, () => {
+    const r = seed([T0])
+    const old = seed([T0 + offset])
+    try {
+      old.storage.db.prepare('UPDATE observations SET last_seen_wall_ms=?').run(T0 + 35 * MIN)
+      if (offset) old.storage.db.exec("UPDATE observations SET title='A different plan'")
+      const preview = r.storage.previewHistory(old.dir)
+      assert.equal(preview.records, 1)
+      r.storage.importHistory(preview.token)
+      const ranges = r.q('SELECT start_wall_ms AS s, end_wall_ms AS e FROM intervals ORDER BY s')
+      assert.deepEqual(ranges, [{ s: T0, e: T0 + 20 * MIN }, { s: T0 + 20 * MIN, e: T0 + 35 * MIN }])
+      assert.equal(r.storage.previewHistory(old.dir).records, 0)
+    } finally {
+      old.close()
+      r.close()
+    }
+  })
+}
+
+test('a saved sighting reaches past adjacent local intervals and a shorter saved sighting', () => {
+  const r = seed([T0, T0 + 20 * MIN])
+  const old = seed([T0, T0 + MIN])
+  try {
+    old.storage.db.prepare('UPDATE observations SET last_seen_wall_ms=? + (id * ?)').run(T0 + 35 * MIN, 10 * MIN)
+    const preview = r.storage.previewHistory(old.dir)
+    assert.equal(preview.records, 1)
+    r.storage.importHistory(preview.token)
+    assert.equal(r.q('SELECT sum(end_wall_ms-start_wall_ms) AS total FROM intervals')[0]?.total, 55 * MIN)
+    assert.equal(r.storage.previewHistory(old.dir).records, 0)
+  } finally {
+    old.close()
+    r.close()
+  }
+})
+
+test('a saved window fills every gap in one pass even with a visit at the edge and more work later', () => {
+  const r = seed([T0, T0 + 30 * MIN, T0 + 70 * MIN])
+  const old = seed([T0, T0 + 120 * MIN])
+  try {
+    r.storage.db.exec("UPDATE observations SET source='v1_history'; UPDATE intervals SET end_wall_ms=start_wall_ms+1200000")
+    old.storage.db.exec("UPDATE observations SET source='v1_history'")
+    old.storage.db.prepare('UPDATE observations SET last_seen_wall_ms=? WHERE event_wall_ms=?').run(T0 + 60 * MIN, T0)
+    r.storage.db.prepare(`INSERT INTO observations(id,run,seq,boot,platform,source,kind,event_wall_ms,event_mono_us,tz,tz_offset_min,recorded_wall_ms,last_seen_wall_ms)
+      SELECT ?,run,99,boot,platform,source,'visit',last_seen_wall_ms,event_mono_us,tz,tz_offset_min,recorded_wall_ms,last_seen_wall_ms FROM observations WHERE event_wall_ms=?`).run(r.store.allocateObservationId(), T0)
+    const p = r.storage.previewHistory(old.dir)
+    r.storage.importHistory(p.token)
+    assert.deepEqual(r.q('SELECT start_wall_ms AS s, end_wall_ms AS e FROM intervals WHERE end_wall_ms > start_wall_ms ORDER BY s'),
+      [[0, 20], [20, 30], [30, 50], [50, 60], [70, 90], [120, 140]].map(([s, e]) => ({ s: T0 + s! * MIN, e: T0 + e! * MIN })))
+    assert.equal(r.storage.previewHistory(old.dir).records, 0)
+  } finally {
+    old.close()
+    r.close()
+  }
+})
+
+for (const crossing of [false, true]) {
+  test(`import fills both sides of local work without shadowing a new saved window (crossing ${crossing})`, () => {
+    const r = seed([T0 + (crossing ? 10 : 0) * MIN])
+    const old = seed(crossing ? [T0] : [T0, T0 + 20 * MIN])
+    try {
+      old.storage.db.prepare('UPDATE observations SET last_seen_wall_ms=event_wall_ms+?').run((crossing ? 45 : 35) * MIN)
+      r.storage.importHistory(r.storage.previewHistory(old.dir).token)
+      const expected = crossing ? [[0,10],[10,30],[30,45]] : [[0,20],[20,55]]
+      assert.deepEqual(r.q('SELECT start_wall_ms AS s,end_wall_ms AS e FROM intervals ORDER BY s'),
+        expected.map(([s,e]) => ({ s: T0 + s! * MIN, e: T0 + e! * MIN })))
+      assert.equal(r.storage.previewHistory(old.dir).records, 0)
+    } finally {
+      old.close()
+      r.close()
+    }
+  })
+}

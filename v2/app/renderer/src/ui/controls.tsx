@@ -17,7 +17,7 @@ export function Button({ kind = 'secondary', size = 'small', loading = false, en
     if (!enter) return
     const onKey = (e: KeyboardEvent) => {
       // A focused field or button already handles Return itself.
-      if (e.key !== 'Enter' || e.defaultPrevented || e.repeat || (e.target as Element).closest('input, textarea, button, a')) return
+      if (e.key !== 'Enter' || e.defaultPrevented || e.repeat || document.querySelector('[aria-modal="true"]') || (e.target as Element).closest('input, textarea, button, a')) return
       e.preventDefault()
       self.current?.click()
     }

@@ -155,3 +155,23 @@
   .personal-start .ob-actions { margin-top: 4px; gap: 2px; }
   .personal-start .drag-tile { margin-top: 10px; padding-block: 10px; }
 }
+
+.ob-import {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 10px;
+  min-height: 32px;
+  color: var(--secondary);
+  font: var(--caption);
+}
+
+.ob-import button {
+  min-height: 32px;
+  color: var(--action);
+  font: var(--label);
+}
+
+.ob-import button:hover {
+  text-decoration: underline;
+}

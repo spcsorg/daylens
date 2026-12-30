@@ -404,7 +404,7 @@ jobs:
       - *sqlite-cache
       - *sqlite-build
       - *sqlite-check
-      - name: The installer, and the same one as a later version to update to
+      - name: Build the Windows installer and prepare the update test
         # Only main leaves the installer a release attaches. The test below opens it, so this machine can't reach either service.
         env:
           DAYLENS_POSTHOG_KEY: ${{ github.ref == 'refs/heads/main' && secrets.DAYLENS_POSTHOG_KEY || '' }}
@@ -418,6 +418,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           New-Item -ItemType Directory build\installer, build\next | Out-Null
           Move-Item build\release\Daylens-*-win-x64.exe, build\release\latest.yml build\installer
+          if (Test-Path build\installer\Daylens-2.0.0-beta.4-win-x64.exe) { exit 0 }
           npm version 2.0.0-beta.999 --no-git-tag-version
           npm run app:package -- --installer
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -441,6 +442,16 @@ jobs:
           Add-Content "$env:SystemRoot\System32\drivers\etc\hosts" "`r`n127.0.0.1 menu.example"
           $env:DAYLENS_INSTALLER = (Get-ChildItem build\installer\*.exe).FullName
           $env:DAYLENS_NEXT_INSTALLER = (Resolve-Path build\next).Path
+          if ((Split-Path -Leaf $env:DAYLENS_INSTALLER) -eq 'Daylens-2.0.0-beta.4-win-x64.exe') {
+            $name = 'Daylens-2.0.0-beta.3-win-x64.exe'
+            $env:DAYLENS_PREVIOUS_INSTALLER = Join-Path $env:RUNNER_TEMP $name
+            Invoke-WebRequest "https://github.com/spcsorg/daylens/releases/download/v2.0.0-beta.3/$name" -OutFile $env:DAYLENS_PREVIOUS_INSTALLER
+            if ((Get-FileHash $env:DAYLENS_PREVIOUS_INSTALLER).Hash -ne 'cadff7954880720e8b5e388082119a6cf90e37cb507d9fa9fc30c26a8b1da000') {
+              throw 'The published beta 3 installer did not match its checksum'
+            }
+            $env:DAYLENS_INSTALLER = $env:DAYLENS_PREVIOUS_INSTALLER
+            $env:DAYLENS_NEXT_INSTALLER = (Resolve-Path build\installer).Path
+          }
           npx playwright test --config e2e/playwright.config.ts windows-installer.spec.ts --output build/e2e/windows-installer
       - name: Nothing crashed
         if: always()

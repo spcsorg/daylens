@@ -37,7 +37,8 @@ function additions(p: HistoryPreview): string {
   return new Intl.ListFormat('en').format(items)
 }
 
-export function ImportHistory({ onImported }: { onImported: (date: string) => void }) {
+export function ImportHistory({ onImported, setup = false }: { onImported?: (date: string) => void; setup?: boolean }) {
+  const [done, setDone] = useState(false)
   const [open, setOpen] = useState(false)
   const [preview, setPreview] = useState<HistoryPreview>()
   const [busy, setBusy] = useState('')
@@ -72,8 +73,9 @@ export function ImportHistory({ onImported }: { onImported: (date: string) => vo
       }
       setOpen(false)
       setPreview(undefined)
-      toast({ text: 'History imported.' })
-      if (result.addedDay !== null) onImported(dateKey(new Date(result.addedDay)))
+      if (setup) setDone(true)
+      else toast({ text: 'History imported.' })
+      if (result.addedDay !== null) onImported?.(dateKey(new Date(result.addedDay)))
     } catch (error) {
       setPreview(undefined)
       setProblem(problems[(error as Error).message] ?? 'Daylens couldn’t finish the import. Reopen Daylens and try again.')
@@ -82,9 +84,18 @@ export function ImportHistory({ onImported }: { onImported: (date: string) => vo
     }
   }
   const hasNew = preview && (preview.records + preview.hours + preview.rules > 0)
-  return (
-    <Row label="From a saved copy">
-      <Button onClick={() => setOpen(true)}>Import history</Button>
+  const controls = (
+    <>
+      {setup ? (
+        <div className="ob-import">
+          {done ? <span role="status">History imported</span> : (
+            <>
+              <button type="button" onClick={() => setOpen(true)}>Import history</button>
+              <span>Also in Settings</span>
+            </>
+          )}
+        </div>
+      ) : <Button onClick={() => setOpen(true)}>Import history</Button>}
       {open && (
         <Dialog label="Import history" onClose={close}>
           <h2>Import history</h2>
@@ -112,6 +123,7 @@ export function ImportHistory({ onImported }: { onImported: (date: string) => vo
           )}
         </Dialog>
       )}
-    </Row>
+    </>
   )
+  return setup ? controls : <Row label="From a saved copy">{controls}</Row>
 }

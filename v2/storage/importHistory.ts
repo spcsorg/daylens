@@ -185,6 +185,9 @@ export class SavedHistory {
     const blocked = new Set<number>()
     const existing = db.prepare('SELECT * FROM observations WHERE event_wall_ms=?')
     const occupied = db.prepare('SELECT end_wall_ms FROM intervals WHERE start_wall_ms<=? ORDER BY start_wall_ms DESC, end_wall_ms DESC LIMIT 1').pluck()
+    const tails = new Map<number, Observation>()
+    const nextInterval = db.prepare('SELECT start_wall_ms FROM intervals WHERE start_wall_ms>? AND end_wall_ms>start_wall_ms ORDER BY start_wall_ms LIMIT 1').pluck()
+    const focusAt = db.prepare("SELECT 1 FROM observations WHERE event_wall_ms=? AND kind IN ('focus','page')")
     const seen = new Map<string, number>()
     let at: number | undefined
     let firstNew: number | undefined
@@ -215,12 +218,36 @@ export class SavedHistory {
         for (const o of existing.all(start) as Observation[]) remember(o, o.id)
       }
       const prior = seen.get(origin(row)) ?? seen.get(identity(row))
+      const until = row.kind === 'visit' ? undefined : occupied.get(start) as number | undefined
+      // A backup can contain a longer sighting of a window the local recorder already saw.
+      const covered = until !== undefined && until > start
+      const edge = covered ? until : row.kind === 'focus' ? nextInterval.get(start) as number | undefined : undefined
+      if (row.kind === 'focus' && edge !== undefined && end > edge &&
+          local.cut(start, end, row) === end && saved.cut(start, end, row) === end) {
+        let from = edge
+        while (from < end) {
+          const through = occupied.get(from) as number | undefined
+          if (through !== undefined && through > from) {
+            from = through
+            continue
+          }
+          const to = Math.min(end, (nextInterval.get(from) as number | undefined) ?? end)
+          if (!focusAt.get(from) && (tails.get(from)?.last_seen_wall_ms ?? -Infinity) < to) {
+            tails.set(from, {
+              ...row, event_wall_ms: from, last_seen_wall_ms: to, repeat_count: 0,
+              event_mono_us: row.event_mono_us + (from - start) * 1000,
+            })
+          }
+          from = to
+        }
+      }
       if (prior !== undefined) {
         ids.set(row.id, prior)
         continue
       }
       // A competing window or stop inside an existing interval would cut off the rest of that interval.
-      if (row.kind !== 'visit' && Number(occupied.get(start)) > start) continue
+      if (covered) continue
+      if (row.kind === 'focus') tails.delete(start)
       result.records++
       if (row.kind === 'focus' || row.kind === 'page' || row.kind === 'visit') added(start)
       const id = write ? live.allocateObservationId() : row.id
@@ -228,6 +255,18 @@ export class SavedHistory {
       remember(row, id)
       if (write) {
         insert.run({ ...row, id })
+        firstNew ??= id
+      }
+    }
+    const touched: number[] = []
+    for (const [from, row] of tails) {
+      const id = write ? live.allocateObservationId() : row.id
+      ids.set(row.id, id)
+      result.records++
+      added(from)
+      if (write) {
+        insert.run({ ...row, id })
+        touched.push(id)
         firstNew ??= id
       }
     }
@@ -240,7 +279,7 @@ export class SavedHistory {
       new Derived(db, {
         admit: row => row.id >= first,
         cut: (start, end, row) => saved.cut(start, local.cut(start, end, row), row),
-      }).refresh([first])
+      }).refresh([first, ...touched])
     }
     return result
   }

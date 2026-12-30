@@ -55,3 +55,46 @@ for (const appearance of ['light', 'dark'] as const) {
     }
   })
 }
+
+for (const appearance of ['light', 'dark'] as const) {
+  test(`setup keeps its place through cancel, failure and import in ${appearance}`, async ({}, info) => {
+    const backup = makeWorld({ now: '2031-03-04T00:30:00Z', zone: fixtures.zone })
+    const d = await launch({ world: 'empty', appearance, onboarded: false })
+    try {
+      await sized(d, { width: 1120, height: 680 })
+      await d.window.emulateMedia({ colorScheme: appearance })
+      const main = d.window.getByRole('main')
+      await main.getByRole('button', { name: 'Continue', exact: true }).click()
+      await expect(main.getByText('Also in Settings')).toBeVisible()
+      await d.window.screenshot({ path: info.outputPath('setup.png'), animations: 'disabled' })
+      await d.app.evaluate(({ dialog }, folder) => {
+        const picks = ['', folder + '/missing', folder]
+        dialog.showOpenDialog = async () => {
+          const file = picks.shift()
+          return { canceled: !file, filePaths: file ? [file] : [] }
+        }
+      }, backup.data)
+      const launchImport = main.getByRole('button', { name: 'Import history' })
+      await launchImport.click()
+      const dialog = d.window.getByRole('dialog', { name: 'Import history' })
+      const choose = dialog.getByRole('button', { name: 'Choose folder' })
+      await choose.click()
+      await dialog.getByRole('button', { name: 'Cancel' }).click()
+      await expect(launchImport).toBeVisible()
+      await launchImport.click()
+      await choose.click()
+      await expect(dialog.getByRole('alert')).toBeVisible()
+      await choose.click()
+      await expect(dialog).toContainText('activity record')
+      await d.window.screenshot({ path: info.outputPath('confirm.png'), animations: 'disabled' })
+      await dialog.getByRole('button', { name: 'Import', exact: true }).click()
+      await expect(main.getByText('History imported', { exact: true })).toBeVisible()
+      await main.getByRole('button', { name: 'Open Today' }).click()
+      await expect(d.window.getByRole('navigation')).toBeVisible()
+      expect(takeErrors(d)).toEqual([])
+    } finally {
+      await close(d)
+      rmSync(backup.root, { recursive: true, force: true })
+    }
+  })
+}
