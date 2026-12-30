@@ -1,0 +1,77 @@
+name: Enterprise dashboard on Windows
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [enterprise-wip]
+    paths:
+      - '.github/workflows/enterprise-roles.yml'
+      - 'v2/web/scripts/windows-roles.mjs'
+      - 'v2/web/app/**'
+      - 'v2/web/lib/data/**'
+      - 'v2/web/drizzle/**'
+      - 'v2/web/lib/db/**'
+
+permissions:
+  contents: read
+
+jobs:
+  roles:
+    runs-on: windows-2025
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: v2/web
+    env:
+      DATABASE_URL: postgres://fixture@127.0.0.1:55437/daylens_role_fixture
+      DAYLENS_DEV_SIGN_IN: '1'
+      NEXT_TELEMETRY_DISABLED: '1'
+      DAYLENS_PROOF_DIR: proof
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: v2/web/package-lock.json
+      - run: npm ci
+      - run: npm ci
+        working-directory: v2
+      - name: Create a disposable local Postgres database
+        run: |
+          $pg = Get-ChildItem "$env:ProgramFiles\PostgreSQL\*\bin\initdb.exe" | Sort-Object FullName -Descending | Select-Object -First 1
+          if (!$pg) { throw 'The runner has no PostgreSQL tools.' }
+          $env:PATH = "$($pg.DirectoryName);$env:PATH"
+          $data = Join-Path $env:RUNNER_TEMP 'role-data'
+          initdb -D $data -U fixture --encoding=UTF8 --locale=C --auth=trust
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          pg_ctl -D $data -l "$env:RUNNER_TEMP\role-postgres.log" -o "-h 127.0.0.1 -p 55437" -w start
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          createdb -h 127.0.0.1 -p 55437 -U fixture daylens_role_fixture
+      - run: npm run db:migrate
+      - run: npm run db:seed
+      - name: Check all five roles in Edge with invented work
+        run: |
+          $web = Start-Process node -ArgumentList 'node_modules/next/dist/bin/next dev -H 127.0.0.1 -p 3257' -PassThru
+          try {
+            for ($attempt = 0; $attempt -lt 60; $attempt++) {
+              if ($web.HasExited) { throw 'Dashboard did not start.' }
+              try {
+                $null = Invoke-WebRequest 'http://127.0.0.1:3257/sign-in' -TimeoutSec 60
+                break
+              } catch { Start-Sleep -Seconds 1 }
+            }
+            node --import tsx scripts/windows-roles.mjs
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          } finally {
+            if (!$web.HasExited) { $web.Kill($true) }
+          }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: Windows-dashboard-screens
+          path: v2/web/proof/*.png
+          if-no-files-found: error
+          retention-days: 7
