@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { FIRM_TRANSFER, FIRM_CHAT, FIRM_FOLDERS, FIRM_NEVER_SEES, FIRM_SEES, FIRM_WEEK, FIRM_WHEN, FIRM_WHO, firmSees } from "../../../app/renderer/src/screens/onboarding/copy";
+import { FIRM_TRANSFER, FIRM_CHAT, FIRM_FOLDERS, OFF_DASHBOARD, PRIVATE_ITEMS, FIRM_SEES, FIRM_WEEK, FIRM_WHEN, FIRM_WHO, firmSees } from "../../../app/renderer/src/screens/onboarding/copy";
+import { Icon } from "../ui/Icon";
 import { Dialog } from "../ui/controls";
 import type { WorkPlatform } from "../../../app/shared/workRelease";
 import { installerLink } from "./actions";
@@ -60,15 +61,25 @@ export function Download({ name, firm, email, ask, platform }: { platform: WorkP
       </div>
       {(downloaded || state === "failed") && ask && <p className="start-note">Can’t install it? Ask {ask}.</p>}
       {sees && (
-        <Dialog title={firmSees(firm)} onClose={() => setSees(false)} onSubmit={() => setSees(false)}>
-          <List title={`${firm} sees`} items={FIRM_SEES} />
-          <List title={`${firm} never sees`} items={FIRM_NEVER_SEES} />
+        <Dialog
+          title={firmSees(firm)}
+          heading={
+            <div className="dialog-head">
+              <h2 className="grow">{firmSees(firm)}</h2>
+              <button type="button" className="icon-btn" aria-label="Close" onClick={() => setSees(false)}><Icon name="x" /></button>
+            </div>
+          }
+          onClose={() => setSees(false)}
+          onSubmit={() => setSees(false)}
+        >
+          <List title="On the dashboard" items={FIRM_SEES} />
+          <List title={OFF_DASHBOARD} items={PRIVATE_ITEMS} />
           <p className="muted">{FIRM_WHO}</p>
           <p className="muted">{FIRM_WEEK} {FIRM_TRANSFER}</p>
           <p className="muted">{FIRM_FOLDERS}</p>
           <p className="muted">{FIRM_WHEN}</p>
           <p className="muted">{FIRM_CHAT}</p>
-          <div className="dialog-actions"><button type="submit" className="btn primary">Close</button></div>
+          <div className="dialog-actions"><button type="submit" className="btn primary">Done</button></div>
         </Dialog>
       )}
     </div>

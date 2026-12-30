@@ -20,7 +20,8 @@ export const FIRM_SEES = [
   ['directory', 'The client and project'],
   ['pencil', 'Anything you change or write in an entry'],
 ] as const
-export const FIRM_NEVER_SEES = [
+export const OFF_DASHBOARD = 'What stays off the dashboard'
+export const PRIVATE_ITEMS = [
   ['lock', 'Time that matches no client, unless you add it'],
   ['doc', 'Window titles or file names'],
   ['globe', 'Websites you visit'],

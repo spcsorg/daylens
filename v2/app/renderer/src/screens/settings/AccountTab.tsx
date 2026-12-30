@@ -10,7 +10,7 @@ import { Folders } from '../onboarding/Folders.tsx'
 import { Fix } from '../chat/ChooseAi.tsx'
 import { useChat } from '../chat/store.ts'
 import { NAME } from '../chat/words.ts'
-import { FIRM_TRANSFER, FIRM_CHAT, FIRM_FOLDERS, FIRM_NEVER_SEES, FIRM_SEES, FIRM_WEEK, FIRM_WHEN, FIRM_WHO, firmSees } from '../onboarding/copy.ts'
+import { FIRM_TRANSFER, FIRM_CHAT, FIRM_FOLDERS, OFF_DASHBOARD, PRIVATE_ITEMS, FIRM_SEES, FIRM_WEEK, FIRM_WHEN, FIRM_WHO, firmSees } from '../onboarding/copy.ts'
 import { Row, Section } from './Row.tsx'
 
 const SYNC: Record<Exclude<WorkSyncStatus['state'], 'synced'>, string> = {
@@ -57,8 +57,8 @@ export function AccountTab({ work }: { work: NonNullable<ShellState['workAccount
         <List items={FIRM_SEES} />
         <Row label="Daylens support" detail="Can open your firm’s dashboard to help, and sees what your firm sees. Your firm’s log shows each visit." />
       </Section>
-      <Section title={`What ${member.orgName} never sees`}>
-        <List items={FIRM_NEVER_SEES} />
+      <Section title={OFF_DASHBOARD}>
+        <List items={PRIVATE_ITEMS} />
       </Section>
       <p className="settings-note">{FIRM_WHO} {FIRM_WHEN}</p>
       <p className="settings-note">{FIRM_WEEK} {FIRM_TRANSFER}</p>
@@ -67,7 +67,7 @@ export function AccountTab({ work }: { work: NonNullable<ShellState['workAccount
   )
 }
 
-export function List({ items }: { items: typeof FIRM_SEES | typeof FIRM_NEVER_SEES }) {
+export function List({ items }: { items: typeof FIRM_SEES | typeof PRIVATE_ITEMS }) {
   return (
     <ul className="settings-list">
       {items.map(([icon, text]) => (

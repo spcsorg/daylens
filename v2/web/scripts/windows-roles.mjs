@@ -54,7 +54,10 @@ try {
       assert(text.length > 50 && !/Application error|Internal Server Error|couldn’t open this page/i.test(text), role + " " + path);
       if (path === "settings?tab=usage") assert.match(text, /Confirmed charges/);
       if (path === "roster") assert.match(text, /Missing/);
-      if (path === "start" && process.platform === "win32") await page.getByRole("button", { name: "Download for Windows" }).waitFor();
+
+      const windowsStart = path === "start" && process.platform === "win32";
+      const download = page.getByRole("button", { name: "Download for Windows" });
+      if (windowsStart) await download.waitFor();
       const capture = async (screen) => {
         for (const colorScheme of ["light", "dark"]) {
           await page.emulateMedia({ colorScheme });
@@ -64,6 +67,24 @@ try {
         }
       };
       await capture(path.replace("?tab=", "-"));
+      if (windowsStart) {
+        await page.getByRole("button", { name: /^What .* sees$/ }).click();
+        const dialog = page.getByRole("dialog");
+        await dialog.getByRole("heading", { name: "What stays off the dashboard" }).waitFor();
+        assert.match(await dialog.innerText(), /server passes the conversation and relevant activity to Anthropic/);
+        await dialog.getByRole("button", { name: "Close" }).waitFor();
+        assert(await dialog.getByRole("heading", { level: 2 }).evaluate((el) => el.getBoundingClientRect().top >= 0));
+        await capture("start-privacy");
+        const close = dialog.getByRole("button", { name: "Done" });
+        await close.scrollIntoViewIfNeeded();
+        await capture("start-sharing");
+        await close.click();
+        await dialog.waitFor({ state: "hidden" });
+        assert(!process.env.INSTALLER_BUCKET);
+        await download.click();
+        await page.getByText("The download didn’t start. Try again.").waitFor();
+        await capture("unpublished-installer");
+      }
       if (path === "team") {
         await page.getByRole("textbox", { name: "Team name" }).fill("Review group");
         await page.getByRole("button", { name: "Make team" }).click();

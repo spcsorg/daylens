@@ -1,7 +1,7 @@
 // What setup tells someone joining their firm: never a promise the app doesn't keep.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { FIRM_NEVER_SEES, FIRM_SEES, FIRM_WHEN, firmSees, resendIn, WELCOME_LEAD, WELCOME_ROWS, welcomeTitle, WRONG_CODE } from '../../app/renderer/src/screens/onboarding/copy.ts'
+import { OFF_DASHBOARD, PRIVATE_ITEMS, FIRM_CHAT, FIRM_SEES, FIRM_WHEN, firmSees, resendIn, WELCOME_LEAD, WELCOME_ROWS, welcomeTitle, WRONG_CODE } from '../../app/renderer/src/screens/onboarding/copy.ts'
 
 test('the welcome reads as it was drawn, and says nothing about what the firm sees', () => {
   assert.equal(WELCOME_LEAD, 'Daylens puts client work in your timesheet.')
@@ -18,10 +18,12 @@ test('the welcome greets someone by first name, or no one', () => {
   for (const name of [undefined, '', '  ', 'lio@example.com']) assert.equal(welcomeTitle(name), 'Welcome')
 })
 
-test('Settings and /start say what the firm sees and never sees', () => {
+test('Settings and /start distinguish the dashboard from hosted Chat', () => {
+  assert.equal(OFF_DASHBOARD, 'What stays off the dashboard')
+  assert.match(FIRM_CHAT, /server passes the conversation and relevant activity to Anthropic/)
   assert.equal(firmSees('Example Firm'), 'What Example Firm sees')
   assert.deepEqual(FIRM_SEES.map(([, text]) => text), ['When you work for a client, including right now', 'The app and the kind of work, like Excel or a meeting', 'The client and project', 'Anything you change or write in an entry'])
-  assert.deepEqual(FIRM_NEVER_SEES.map(([, text]) => text), ['Time that matches no client, unless you add it', 'Window titles or file names', 'Websites you visit', 'Screenshots, sound, or what you type in other apps'])
+  assert.deepEqual(PRIVATE_ITEMS.map(([, text]) => text), ['Time that matches no client, unless you add it', 'Window titles or file names', 'Websites you visit', 'Screenshots, sound, or what you type in other apps'])
   assert.match(FIRM_WHEN, /Keep any session private in Today. Pause any time in Settings/)
 })
 
