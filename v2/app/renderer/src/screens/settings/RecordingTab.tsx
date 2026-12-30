@@ -183,7 +183,7 @@ export function RecordingTab({ shell, rec, onImported, onDeleted }: { shell: She
         {shell && !shell.workAccount && <ImportHistory onImported={onImported} />}
         <PreviousRecords />
         <Row label="Keep history for">
-          <KeepHistory rec={rec} privacy={privacy} />
+          <KeepHistory rec={rec} privacy={privacy} firm={!!shell?.workAccount} />
         </Row>
         <Row label="Delete history">
           <Button onClick={() => setDeleting(true)}>Delete…</Button>
@@ -204,7 +204,7 @@ export function RecordingTab({ shell, rec, onImported, onDeleted }: { shell: She
 }
 
 /** How long history is kept: a menu of lengths, and a warning before a shorter one deletes days now. */
-function KeepHistory({ rec, privacy }: { rec: RecordingView | null; privacy: PrivacyView | null }) {
+function KeepHistory({ rec, privacy, firm }: { rec: RecordingView | null; privacy: PrivacyView | null; firm: boolean }) {
   const [open, setOpen] = useState(false)
   const [shorten, setShorten] = useState<{ days: number; label: string; deletes: string } | null>(null)
   const toast = useToast()
@@ -242,7 +242,7 @@ function KeepHistory({ rec, privacy }: { rec: RecordingView | null; privacy: Pri
       {shorten && (
         <Dialog onClose={() => setShorten(null)} label="Keep history for less">
           <p>
-            Keep history for {shorten.label.toLowerCase()}? Daylens deletes {shorten.deletes} from this computer now, and it can’t be brought back.
+            Keep history for {shorten.label.toLowerCase()}? Daylens deletes {shorten.deletes} from this computer now{firm && ' and from your firm'}, and it can’t be brought back.
           </p>
           <div className="dialog-actions">
             <Button

@@ -1,5 +1,5 @@
 import type { SyncRequest } from '../reader/sync.ts'
-import type { SyncBlock, SyncConfig, SyncPayload } from '../shared/desktopSync.ts'
+import type { HeldReceipt, SyncBlock, SyncConfig, SyncPayload } from '../shared/desktopSync.ts'
 import type { WorkSyncStatus } from '../shared/types.ts'
 import { WorkEmailError } from './workEmail.ts'
 
@@ -7,7 +7,7 @@ type Reply = { type: 'sync-batch'; deviceId: string; blocks: SyncBlock[] } | { t
 
 interface Options {
   config(signal: AbortSignal): Promise<SyncConfig>
-  upload(payload: SyncPayload, signal: AbortSignal): Promise<{ ok: true } | { error: 'invalid_attribution' }>
+  upload(payload: SyncPayload, signal: AbortSignal): Promise<{ ok: true; held?: HeldReceipt[] } | { error: 'invalid_attribution' }>
   read(message: SyncRequest, signal: AbortSignal): Promise<Reply>
   status(value: WorkSyncStatus): void
   appVersion: string
@@ -44,10 +44,13 @@ export function startWorkSync({ config, upload, read, status, appVersion, lastSy
       const { deviceId, blocks } = batch
       const result = await upload({ deviceId, blocks, appVersion, platform }, signal)
       signal.throwIfAborted()
-      if ('error' in result && result.error === 'invalid_attribution') return false
+      if ('error' in result && result.error === 'invalid_attribution') {
+        if ((await read({ type: 'sync-reject', blocks }, signal)).type !== 'sync-batch') throw new Error('sync_reader_failed')
+        return false
+      }
       if (!('ok' in result) || result.ok !== true) throw new Error('sync_failed')
       if (!blocks.length) return true
-      batch = await read({ type: 'sync-ack', blocks }, signal)
+      batch = await read({ type: 'sync-ack', blocks, ...(result.held && { held: result.held }) }, signal)
       if (batch.type === 'sync-batch' && !batch.blocks.length) return true
     }
     throw new Error('sync_reader_failed')

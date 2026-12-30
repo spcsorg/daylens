@@ -51,7 +51,7 @@ test('offline edits stay queued, a stale assignment forces a rescan, and only co
   clock.tick(15_000)
   await setImmediate()
   assert.equal(attempts, 4)
-  assert.deepEqual(reads.map(r => r.type), ['sync', 'sync', 'sync', 'sync', 'sync-ack'])
+  assert.deepEqual(reads.map(r => r.type), ['sync', 'sync', 'sync', 'sync-reject', 'sync', 'sync-ack'])
   assert.deepEqual(reads.at(-1), { type: 'sync-ack', blocks: [block] })
   assert.deepEqual(uploads.map(p => p.blocks), [[block], [block], [block]])
   assert.deepEqual(states.at(-1), { state: 'synced', lastSyncMs: 20_000 })

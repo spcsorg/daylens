@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict'
 import path from 'node:path'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import Database from 'better-sqlite3'
 import { test, type TestContext } from 'node:test'
 import { setImmediate } from 'node:timers/promises'
 import { SyncQueue } from '../../app/main/syncQueue.ts'
@@ -122,7 +125,7 @@ test('reader sync submits only corrected fields and reconciles older work before
   assert.equal(ack.blocks[0]?.summary, 'Checked delivery times.')
   assert.doesNotMatch(JSON.stringify(ack), /Generated|Route planning/)
   const removed = await run({ ...config, clients: [] })
-  assert.deepEqual([removed.blocks[0]?.deleted, removed.blocks[0]?.revision], [true, 3], 'what matches no client any more is taken back')
+  assert.deepEqual([removed.blocks[0]?.deleted, removed.blocks[0]?.revision, removed.blocks[0]?.clientId, removed.blocks[0]?.label], [false, 3, null, null], 'time of a client no longer theirs is still here, and says nothing else')
   assert.deepEqual((await sync.batch({ type: 'sync-ack', blocks: removed.blocks }, catchUp)).blocks, [])
 
   const again = await run(config)
@@ -339,4 +342,57 @@ test('web work not sent early goes once its day is over', async t => {
   assert.deepEqual(await send(), [])
   r.clock.t = T0 + 24 * HOUR
   assert.deepEqual(await send(), [[0, 20, false]])
+})
+
+test('a second client that fits takes back nothing the first one had', async t => {
+  const { sync, excel } = workday(t)
+  excel(0, 20)
+  const run = async (config: SyncConfig) => {
+    const { blocks } = await sync.batch({ type: 'sync', config }, () => {})
+    await sync.batch({ type: 'sync-ack', blocks }, () => {})
+    return blocks.map(b => [b.deleted, b.clientId, b.confidence])
+  }
+  assert.deepEqual(await run(PINE), [[false, 'pine', null]])
+  const second = { id: 'two', name: 'Schedules', code: 'SCH', aliases: [], domains: [], emailDomains: [] }
+  assert.deepEqual(await run({ ...PINE, clients: [...PINE.clients, second] }), [[false, null, null]])
+})
+
+test('time the firm holds for a lost client says so, can be kept private, and isn’t offered again', async t => {
+  const { nine, sync, excel, keep } = workday(t)
+  excel(0, 20)
+  const day = new Date(T0).toLocaleDateString('en-CA')
+  const run = async (config: SyncConfig) => {
+    const { blocks } = await sync.batch({ type: 'sync', config }, () => {})
+    await sync.batch({ type: 'sync-ack', blocks }, () => {})
+  }
+  await run(PINE)
+  await run({ ...PINE, clients: [] })
+  assert.deepEqual(sync.share(nine, nine + 20 * MIN), { state: 'firm', clients: [], waits: false })
+  assert.equal(sync.days(day)![0]!.here_ms, 0)
+  keep(0, 20)
+  await run({ ...PINE, clients: [] })
+  assert.equal(sync.share(nine, nine + 20 * MIN)!.state, 'private')
+})
+
+test('time an earlier version sent that never matched a client isn’t said to be with the firm', async t => {
+  resetSeq()
+  const r = rig()
+  const dir = mkdtempSync(path.join(tmpdir(), 'daylens-sync-'))
+  const file = path.join(dir, 'sync.db')
+  const nine = T0 + 9 * HOUR
+  const day = new Date(T0).toLocaleDateString('en-CA')
+  r.storage.db.prepare("INSERT INTO intervals (obs_id,start_wall_ms,end_wall_ms,tz_offset_min,app_id,app_name,title,title_state) VALUES (1,?,?,-300,'app.notes','Notes','Plans','ok')").run(nine, nine + 20 * MIN)
+  r.clock.t = nine + HOUR
+  const old = new Database(file)
+  old.exec('CREATE TABLE blocks (id TEXT PRIMARY KEY, day TEXT NOT NULL, startMs INTEGER NOT NULL, endMs INTEGER NOT NULL, kind TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 1, digest BLOB, pending TEXT)')
+  old.prepare("INSERT INTO blocks VALUES (?, ?, ?, ?, 'work', 1, x'00', NULL)").run(String(nine), day, nine, nine + 20 * MIN)
+  old.close()
+  const queue = new SyncQueue(file)
+  t.after(() => { queue.close(); r.close(); rmSync(dir, { recursive: true, force: true }) })
+  const sync = new ReaderSync(new Reader(r.storage.db, () => r.clock.t), queue)
+  const { blocks } = await sync.batch({ type: 'sync', config: PINE }, () => {})
+  assert.deepEqual(blocks.map(b => [b.deleted, b.clientId]), [[false, null]])
+  await sync.batch({ type: 'sync-ack', blocks }, () => {})
+  assert.equal(sync.share(nine, nine + 20 * MIN)!.state, 'here')
+  assert.equal(sync.days(day)![0]!.here_ms, 20 * MIN)
 })

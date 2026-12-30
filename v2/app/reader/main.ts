@@ -172,7 +172,7 @@ process.parentPort.on('message', (e: { data: Parent; ports: MessagePortMain[] })
     if (aiOff) chat?.turnedOff()
     setModel(msg.revision, msg.key, msg.claude, e.ports[0], msg.unread)
   }
-  else if (msg.type === 'sync' || msg.type === 'sync-ack') {
+  else if (msg.type === 'sync' || msg.type === 'sync-ack' || msg.type === 'sync-reject') {
     // Only the main process requests sync, after it has selected the verified member's folder.
     sending = sending.then(async () => {
       await ready()

@@ -24,6 +24,8 @@ export interface SyncBlock extends DayBlock {
   deleted: boolean
 }
 
+export type HeldReceipt = Pick<DayBlock, 'id' | 'startMs' | 'endMs'>
+
 export interface SyncPayload {
   deviceId: string
   platform: 'windows' | 'macos' | 'linux'

@@ -174,3 +174,152 @@ test('blocks from an earlier version’s queue are still taken back, even if its
   queue.replaceDay(day, [])
   assert.deepEqual(queue.pending().map((b) => [b.id, b.revision, b.deleted, b.endMs]), [['a', 3, true, block.endMs]])
 })
+
+const lostAt = Date.UTC(2031, 4, 7, 9)
+const lostBlock = (id: string, from: number, to: number) => ({
+  id, startMs: lostAt + from * 60_000, endMs: lostAt + to * 60_000, kind: 'work' as const, label: 'Ledger', summary: null,
+  app: 'Excel', clientId: 'gone', projectId: null, confidence: null, attribution: 'auto' as const,
+})
+
+test('what the firm has of a lost client is split around what is no longer here, and its pieces go in one upload', (t) => {
+  const queue = new SyncQueue(':memory:')
+  t.after(() => queue.close())
+  const earlier = Array.from({ length: 99 }, (_, i) => ({ ...lostBlock('e' + i, -200 + i, -199 + i), clientId: 'mine' }))
+  queue.setConfig({ clients: [{ id: 'mine', name: 'Mine', code: 'M', aliases: [], domains: [], emailDomains: [] }], projects: [], timeZone: 'Etc/UTC' })
+  queue.replaceDay('2031-05-07', [...earlier, lostBlock('a', 0, 60)])
+  queue.ack(queue.pending())
+  queue.ack(queue.pending())
+  const here = [{ startMs: lostAt, endMs: lostAt + 20 * 60_000 }, { startMs: lostAt + 30 * 60_000, endMs: lostAt + 60 * 60_000 }]
+  queue.replaceDay('2031-05-07', earlier.map((b) => ({ ...b, label: 'Edited' })), () => ({ here, hushed: [] }))
+  const first = queue.pending()
+  assert.equal(first.length, 99)
+  assert.ok(first.every((b) => b.label === 'Edited'))
+  queue.ack(first)
+  assert.deepEqual(queue.pending().map((b) => [b.id, (b.startMs - lostAt) / 60_000, (b.endMs - lostAt) / 60_000, b.deleted, b.clientId]), [
+    ['a', 0, 20, false, null], ['a+' + (lostAt + 30 * 60_000), 30, 60, false, null],
+  ])
+})
+
+test('a refused first upload cannot freeze an hour that never reached the firm', (t) => {
+  const queue = new SyncQueue(':memory:')
+  t.after(() => queue.close())
+  queue.setConfig(config)
+  queue.replaceDay(day, [block])
+  queue.reject(queue.pending())
+  queue.setConfig({ ...config, clients: [], projects: [] })
+  queue.replaceDay(day, [], () => ({ here: [block], hushed: [] }))
+  assert.deepEqual(queue.pending(), [])
+  assert.deepEqual(queue.held(block), [])
+  queue.setConfig(config)
+  queue.replaceDay(day, [block])
+  assert.equal(queue.pending()[0]?.clientId, block.clientId)
+})
+
+test('all fragments can consult their original even when more than 100 survive', (t) => {
+  const queue = new SyncQueue(':memory:')
+  t.after(() => queue.close())
+  queue.setConfig(config)
+  queue.replaceDay(day, [block])
+  queue.ack(queue.pending())
+  const here = Array.from({ length: 205 }, (_, i) => ({ startMs: startMs + i * 200, endMs: startMs + i * 200 + 100 }))
+  queue.replaceDay(day, [], () => ({ here, hushed: [] }))
+  for (const n of [100, 100, 5]) {
+    const batch = queue.pending()
+    assert.equal(batch.length, n)
+    assert.equal(batch.some((x) => x.id === block.id), n === 5)
+    assert.deepEqual(queue.pending(), batch)
+    queue.ack(batch)
+  }
+  assert.deepEqual(queue.pending(), [])
+})
+
+test('a beta 3 block cannot outvote a correction under a new ID', (t) => {
+  const queue = new SyncQueue(':memory:')
+  t.after(() => queue.close())
+  queue.replaceDay(day, [{ ...block, clientId: null, projectId: null }])
+  queue.ack(queue.pending())
+  queue.replaceDay(day, [{ ...block, id: 'edited', attribution: 'corrected' }])
+  assert.equal(queue.pending().find((b) => b.id === block.id)?.deleted, true)
+})
+
+test('a beta 3 anonymous receipt shows only the time the firm actually kept, even after restart', (t) => {
+  const dir = mkdtempSync(tmpdir() + '/daylens-receipt-')
+  const file = join(dir, 'queue.db')
+  let queue = new SyncQueue(file)
+  t.after(() => { queue.close(); rmSync(dir, { recursive: true, force: true }) })
+  queue.replaceDay(day, [{ ...block, clientId: null, projectId: null, label: null }])
+  const part = { startMs: startMs + 5000, endMs: block.endMs }
+  queue.ack(queue.pending(), [{ id: block.id, ...part }])
+  queue.close()
+  queue = new SyncQueue(file)
+  assert.deepEqual(queue.held(block), [part])
+  queue.replaceDay(day, [])
+  queue.ack(queue.pending())
+  assert.deepEqual(queue.held(block), [])
+})
+
+test('changing privacy repeatedly offline rebuilds from what was sent, including after undo', (t) => {
+  const queue = new SyncQueue(':memory:')
+  t.after(() => queue.close())
+  queue.setConfig(config)
+  queue.replaceDay(day, [block])
+  queue.ack(queue.pending())
+  queue.setConfig({ ...config, clients: [], projects: [] })
+  const edit = (...parts: number[][]) => {
+    const here = parts.map(([a, b]) => ({ startMs: startMs + a! * 1000, endMs: startMs + b! * 1000 }))
+    queue.replaceDay(day, [], () => ({ here, hushed: [] }))
+    return queue.pending(false).map((b) => [(b.startMs - startMs) / 1000, (b.endMs - startMs) / 1000, b.deleted])
+  }
+  edit([0, 20], [30, 60])
+  assert.deepEqual(edit([0, 20], [40, 60]), [[0, 20, false], [40, 60, false]])
+  assert.deepEqual(edit(), [[0, 60, true]])
+  assert.deepEqual(edit([0, 60]), [[0, 60, false]])
+})
+
+test('a longer automatic match on upgrade keeps the tail independent of a lost client', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'daylens-sync-'))
+  const file = join(dir, 'queue.db')
+  const old = new Database(file)
+  old.exec(`CREATE TABLE blocks (id TEXT PRIMARY KEY, day TEXT NOT NULL, startMs INTEGER NOT NULL, endMs INTEGER NOT NULL, kind TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 1, digest BLOB, pending TEXT);
+    INSERT INTO blocks VALUES ('a', '${day}', ${startMs}, ${startMs + 30_000}, 'work', 2, x'00', NULL);
+    INSERT INTO blocks VALUES ('${startMs + 30_000}', '${day}', ${startMs + 30_000}, ${block.endMs}, 'work', 2, x'00', NULL)`)
+  old.close()
+  const queue = new SyncQueue(file)
+  t.after(() => { queue.close(); rmSync(dir, { recursive: true, force: true }) })
+  const longer = { ...block, endMs: block.endMs + 60_000 }
+  queue.replaceDay(day, [longer])
+  assert.deepEqual(queue.pending().map(b => [b.startMs, b.endMs]), [[startMs, startMs + 30_000], [startMs + 30_000, block.endMs], [block.endMs, longer.endMs]])
+  queue.ack(queue.pending())
+  queue.replaceDay(day, [longer])
+  assert.deepEqual(queue.pending(), [])
+})
+
+test('refusing a replacement restores the original client and start', (t) => {
+  const queue = new SyncQueue(':memory:')
+  t.after(() => queue.close())
+  queue.setConfig(config)
+  queue.replaceDay(day, [block])
+  queue.ack(queue.pending())
+  queue.replaceDay(day, [{ ...block, clientId: 'removed', projectId: null }])
+  queue.reject(queue.pending())
+  queue.replaceDay(day, [block], () => ({ here: [block], hushed: [] }))
+  assert.equal(queue.pending()[0]?.clientId, block.clientId)
+})
+
+test('a refused mixed batch retries a valid replacement under its own client', (t) => {
+  const queue = new SyncQueue(':memory:')
+  t.after(() => queue.close())
+  queue.setConfig(config)
+  queue.replaceDay(day, [block])
+  queue.ack(queue.pending())
+  const replacement = { ...block, clientId: 'new', projectId: null }
+  const clients = [{ ...config.clients[0]!, id: 'new' }]
+  queue.setConfig({ ...config, clients: [...config.clients, ...clients] })
+  queue.replaceDay(day, [replacement, { ...block, id: 'other', startMs: block.endMs, endMs: block.endMs + 5000 }])
+  queue.reject(queue.pending())
+  queue.replaceDay(day, [replacement])
+  queue.ack(queue.pending())
+  queue.setConfig({ ...config, clients })
+  queue.replaceDay(day, [{ ...replacement, label: 'edited' }], () => ({ here: [block], hushed: [] }))
+  assert.equal(queue.pending()[0]?.clientId, 'new')
+})
