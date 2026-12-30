@@ -7,6 +7,7 @@ import { change, useFirm } from '../../lib/firm.ts'
 import { addDays, firmWeek, plainDay, rangeTitle } from '../../lib/format.ts'
 import { Button, IconButton } from '../../ui/controls.tsx'
 import { Icon } from '../../ui/Icon.tsx'
+import { EmptyState } from '../../ui/status.tsx'
 import { Dialog, Popover, useToast } from '../../ui/overlays.tsx'
 import { NotYet, time, WeekControls, weekQuery } from './parts.tsx'
 import { edit, save, useDraft } from './week.ts'
@@ -33,9 +34,26 @@ export function MyTimesheet({ week, onWeek }: { week: string | null; onWeek: (we
     <>
       <WeekControls current={current} read="my-week" week={week} onWeek={onWeek} />
       {data ? <Week key={data.weekStart} week={data} check={error ? refetch : undefined} /> : <WeekHeader monday={monday} />}
-      {!data && <NotYet error={error} what="your timesheet" refetch={refetch} />}
+      {!data && (error === 'network'
+        ? <OfflineWeek key={monday} weekStart={monday} retry={refetch} />
+        : <NotYet error={error} what="your timesheet" refetch={refetch} />)}
     </>
   )
+}
+
+// The firm hasn’t confirmed access yet. Acknowledge the local copy without displaying its contents.
+function OfflineWeek({ weekStart, retry }: { weekStart: string; retry: () => void }) {
+  const [message, setMessage] = useState('Couldn’t load your timesheet.')
+  useEffect(() => {
+    let active = true
+    void act({ a: 'firm_draft', weekStart }).catch(() => null).then((reply) => {
+      if (!active) return
+      if (!reply?.ok) setMessage('Couldn’t load your timesheet or check for a draft on this computer.')
+      else if (reply.result) setMessage('Your draft is on this computer. Reconnect to check this week with your firm.')
+    })
+    return () => { active = false }
+  }, [weekStart])
+  return <EmptyState action={<Button onClick={retry}>Try again</Button>}><span role="status">{message}</span></EmptyState>
 }
 
 function RequestChange({ week, onClose }: { week: MyWeek; onClose: () => void }) {

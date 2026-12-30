@@ -381,7 +381,12 @@
   margin-left: calc(-1 * var(--space-16));
 }
 
+.shell:has(.firm-foot) ~ .toast {
+  bottom: calc(anchor(--timesheet-actions top) + var(--space-12));
+}
+
 .firm-foot {
+  anchor-name: --timesheet-actions;
   flex: none;
   display: flex;
   align-items: center;
