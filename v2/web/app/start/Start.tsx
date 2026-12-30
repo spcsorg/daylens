@@ -3,16 +3,18 @@
 import { useState } from "react";
 import { FIRM_NEVER_SEES, FIRM_SEES, FIRM_WHO, firmSees } from "../../../app/renderer/src/screens/onboarding/copy";
 import { Dialog } from "../ui/controls";
+import type { WorkPlatform } from "../../../app/shared/workRelease";
 import { installerLink } from "./actions";
 
-export function Download({ name, firm, email, ask }: { name: string; firm: string; email: string; ask: string | null }) {
+export function Download({ name, firm, email, ask, platform }: { platform: WorkPlatform; name: string; firm: string; email: string; ask: string | null }) {
+  const mac = platform === "darwin";
   const [state, setState] = useState<"before" | "busy" | "started" | "failed">("before");
   const [downloaded, setDownloaded] = useState(false);
   const [sees, setSees] = useState(false);
   const download = async () => {
     if (state === "busy") return;
     setState("busy");
-    const url = await installerLink().catch(() => null);
+    const url = await installerLink(platform).catch(() => null);
     if (!url) return setState("failed");
     window.location.assign(url);
     setDownloaded(true);
@@ -24,7 +26,13 @@ export function Download({ name, firm, email, ask }: { name: string; firm: strin
         <h1>Get Daylens on this computer</h1>
         <p>{name}, {firm} uses Daylens to fill in timesheets.</p>
       </div>
-      {downloaded && (
+      {downloaded && (mac ? (
+        <ol className="start-steps">
+          <li>In Downloads, open the ZIP if your browser hasn’t unpacked it.</li>
+          <li>Move Daylens Enterprise to <b>Applications</b>.</li>
+          <li>Open it and sign in with {email}.</li>
+        </ol>
+      ) : (
         <ol className="start-steps">
           <li>Open the file you downloaded. If your browser stops it, choose <b>Keep</b>.</li>
           <li>
@@ -37,20 +45,20 @@ export function Download({ name, firm, email, ask }: { name: string; firm: strin
           </li>
           <li>Daylens opens. Sign in with {email}.</li>
         </ol>
-      )}
+      ))}
       <div className="wl-field">
         {state === "failed" && <p role="alert">The download didn’t start. Try again.</p>}
         <div className="wl-actions">
-          <button type="button" className={downloaded ? "btn quiet" : "btn primary wl-continue"} aria-busy={state === "busy" || undefined} disabled={state === "busy"} onClick={() => void download()}>
-            {downloaded ? "Download again" : "Download for Windows"}
+          <button type="button" className={downloaded ? "btn quiet" : "btn primary wl-continue"} aria-busy={state === "busy" || undefined} disabled={state === "busy"} onClick={download}>
+            {downloaded ? "Download again" : mac ? "Download for Mac" : "Download for Windows"}
           </button>
         </div>
-        {!downloaded && <p className="start-note">Windows 11 · for you only, no administrator needed</p>}
+        {!downloaded && <p className="start-note">{mac ? "Mac · Apple silicon and Intel" : "Windows 11 · for you only, no administrator needed"}</p>}
       </div>
       <div className="wl-code-links">
         <button type="button" onClick={() => setSees(true)}>{firmSees(firm)}</button>
       </div>
-      {downloaded && ask && <p className="start-note">Can’t install it? Ask {ask}.</p>}
+      {(downloaded || state === "failed") && ask && <p className="start-note">Can’t install it? Ask {ask}.</p>}
       {sees && (
         <Dialog title={firmSees(firm)} onClose={() => setSees(false)} onSubmit={() => setSees(false)}>
           <List title={`${firm} sees`} items={FIRM_SEES} />

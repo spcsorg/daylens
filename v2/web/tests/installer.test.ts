@@ -114,13 +114,16 @@ it("returns to sign-in if membership disappears after the session check", async 
   await expect(page()).rejects.toThrow("NEXT_REDIRECT");
 });
 
-it("offers the download on Windows only, and names the firm", async () => {
+it("offers the right download on Mac and Windows, and names the firm", async () => {
   const html = await page();
   expect(html).toContain("Get Daylens on this computer");
   expect(html).toContain("Download for Windows");
   expect(html).toContain(env.tables.orgs[0]!.name.replaceAll("&", "&amp;"));
   agent.value = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Safari/605.1.15";
-  expect(await page()).toContain("Open this on your Windows computer");
+  expect(await page()).toContain("Download for Mac");
+  expect(await installerLink("darwin")).toContain("Daylens-Enterprise-2.0.0-beta.4.zip");
+  agent.value = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15) Mobile/15E148";
+  expect(await page()).not.toContain("Download for Mac");
   agent.value = "Mozilla/5.0 (iPhone; CPU iPhone OS 19_0 like Mac OS X) Mobile/15E148";
   const phone = await page();
   expect(phone).toContain("Open this on your work computer");

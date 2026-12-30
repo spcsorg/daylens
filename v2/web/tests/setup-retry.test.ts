@@ -4,7 +4,8 @@ import { OdooTab } from "@/app/(admin)/settings/SettingsScreen";
 import { SetupStep } from "@/app/setup/SetupFrame";
 import { ShareStep } from "@/app/setup/share/ShareStep";
 import { PaperCalendar } from "@/app/setup/share/PaperCalendar";
-import { CopyLink } from "@/app/start/Start";
+import { CopyLink, Download } from "@/app/start/Start";
+import { installerLink } from "@/app/start/actions";
 import { CopyButton } from "@/app/ui/CopyButton";
 import { ExportButtons } from "@/app/ui/ExportButtons";
 import type { Setup } from "@/lib/data/setup";
@@ -153,4 +154,16 @@ it("reconfirms the displayed first day after a lost reply before finishing", asy
   await control(render, "button", "Continue").onClick();
   expect(firstDay).toHaveBeenLastCalledWith(today);
   expect(finish).toHaveBeenCalledWith("share");
+});
+
+it("gets the Mac archive and shows Mac setup steps", async () => {
+  const assign = vi.fn();
+  vi.stubGlobal("window", { location: { assign } });
+  vi.mocked(installerLink).mockResolvedValueOnce("https://downloads.example/fixture.zip");
+  const render = () => Download({ name: "River", email: "river@fixture.example", firm: "Meadow", ask: null, platform: "darwin" });
+  await control(render, "button", "Download for Mac").onClick();
+  expect(installerLink).toHaveBeenCalledWith("darwin");
+  expect(assign).toHaveBeenCalledWith("https://downloads.example/fixture.zip");
+  expect(control(render, "b", "Applications")).toBeDefined();
+  expect(control(render, "b", "Run anyway")).toBeUndefined();
 });

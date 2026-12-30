@@ -26,14 +26,15 @@ export default async function Start() {
     .from(members).innerJoin(orgs, eq(orgs.id, members.orgId)).where(eq(members.id, memberId));
   if (!me) redirect("/sign-in");
   const agent = (await headers()).get("user-agent") ?? "";
-  if (!/Windows NT/.test(agent)) {
-    const phone = /Mobi|Android|iPhone|iPad/.test(agent);
+  const phone = /Mobi|Android|iPhone|iPad/.test(agent);
+  const platform = phone ? null : /Windows NT/.test(agent) ? "win32" : /Macintosh/.test(agent) ? "darwin" : null;
+  if (!platform) {
     return (
       <SignInShell step="code">
         <div className="wl-content">
           <div className="wl-heading">
-            <h1>{phone ? "Open this on your work computer" : "Open this on your Windows computer"}</h1>
-            <p>{phone ? "Daylens runs on your computer, not your phone." : "Daylens for work runs on Windows for now."}</p>
+            <h1>Open this on your work computer</h1>
+            <p>Use a Mac or Windows PC.</p>
           </div>
           <CopyLink />
         </div>
@@ -44,7 +45,7 @@ export default async function Start() {
     .where(and(eq(members.orgId, me.orgId), eq(members.role, "owner"), eq(members.status, "active"))).orderBy(asc(members.name)).limit(1);
   return (
     <SignInShell step="code">
-      <Download name={me.name.split(" ")[0]!} firm={me.firm} email={me.email} ask={owner && owner.id !== memberId ? owner.name : null} />
+      <Download platform={platform} name={me.name.split(" ")[0]!} firm={me.firm} email={me.email} ask={owner && owner.id !== memberId ? owner.name : null} />
     </SignInShell>
   );
 }
