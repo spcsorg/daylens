@@ -2,7 +2,7 @@
 // in their own processes, and routes the interface's actions. It never opens the database.
 // First, so the environment and the clock are settled before any other module reads them.
 import { TEST_BUILD, testOffsetMs } from './testEnv.ts'
-import { BrowserWindow, Menu, MessageChannelMain, Notification, Tray, app, dialog, ipcMain, nativeImage, nativeTheme, net, powerMonitor, protocol, session, shell, utilityProcess, type UtilityProcess } from 'electron'
+import { BrowserWindow, Menu, MessageChannelMain, Notification, Tray, app, dialog, ipcMain, nativeImage, nativeTheme, net, powerMonitor, protocol, safeStorage, session, shell, utilityProcess, type UtilityProcess } from 'electron'
 import { execFile } from 'node:child_process'
 import { once } from 'node:events'
 import { existsSync, readFileSync } from 'node:fs'
@@ -10,6 +10,7 @@ import path from 'node:path'
 import os from 'node:os'
 import { setTimeout as wait } from 'node:timers/promises'
 import { registerMacBrowserHosts } from '../../capture/browserHosts.ts'
+import { keyStore } from '../../retrieval/apiKey.ts'
 import { resumeClis, stopClis } from '../../retrieval/cliProcess.ts'
 import { enterprise } from '../package/windowsEnterprise.ts'
 import { crashReporter, type Failure } from '../shared/crashReports.ts'
@@ -25,6 +26,7 @@ import { chrome, paintChrome } from './chrome.ts'
 import { aiConnection, aiUnavailable, checkAgain, keyNeeded, startAi } from './ipc/ai.ts'
 import { stopServer } from './subscriptions.ts'
 import { act } from './ipc/index.ts'
+import { savingWeek } from './ipc/firm.ts'
 import { clearPages } from './ipc/pages.ts'
 import type { Ctx } from './ipc/context.ts'
 import { openedAtLogin, opensAtLogin } from './loginItem.ts'
@@ -668,6 +670,18 @@ async function firmChat(body: string, signal: AbortSignal): Promise<Response> {
 const ctx: Ctx = {
   work: workAction,
   firm: firmAction,
+  weekDraft(weekStart, draft) {
+    if (!work?.member || !/^\d{4}-\d{2}-\d{2}$/.test(weekStart)) return { ok: false, error: 'denied' }
+    try {
+      const file = keyStore(path.join(dataDir(), 'draft-' + weekStart), safeStorage)
+      if (draft === undefined) return { ok: true, result: JSON.parse(file.load() ?? 'null') }
+      if (draft === null) file.clear()
+      else file.save(JSON.stringify(draft))
+      return { ok: true }
+    } catch {
+      return { ok: false, error: 'storage' }
+    }
+  },
   retryBrowserHosts: setupBrowserHosts,
   capture,
   win: () => win,
@@ -704,8 +718,19 @@ async function prepareToQuit(): Promise<void> {
   await stopServices()
 }
 
+function canQuit(): boolean {
+  if (quitting) return false
+  return !savingWeek() || dialog.showMessageBoxSync({
+    type: 'warning',
+    message: 'Your firm hasn’t confirmed your timesheet yet.',
+    detail: 'If you quit now, you could lose unsaved changes. Check My timesheet when you reopen Daylens.',
+    buttons: ['Keep open', 'Quit anyway'],
+    defaultId: 0, cancelId: 0,
+  }) === 1
+}
+
 async function quit(): Promise<void> {
-  if (quitting) return
+  if (!canQuit()) return
   await prepareToQuit()
   // Everything is saved. On a busy Mac app.exit() waits, sometimes for good, for Chromium's lowest-priority startup work.
   if (process.platform === 'darwin' && !BENCH) process.kill(process.pid, 'SIGKILL')
@@ -713,7 +738,7 @@ async function quit(): Promise<void> {
 }
 
 async function restartToUpdate(): Promise<void> {
-  if (quitting) return
+  if (!canQuit()) return
   await prepareToQuit()
   await installUpdate((err) => {
     log(`update install failed ${err.message}`)

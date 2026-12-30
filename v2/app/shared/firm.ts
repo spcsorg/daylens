@@ -149,7 +149,10 @@ export type FirmChange =
   | { change: 'send-back'; body: { sheet: { id: string; version: number }; comment: string } }
   | { change: 'reopen'; body: { sheet: { id: string; version: number }; reason: string } }
 
+export type WeekDraft = { version: number; lines: WeekLine[] }
+
 export type FirmAction =
+  | { a: 'firm_draft'; weekStart: string; draft?: WeekDraft | null }
   // Without a page, which pages this person has.
   | { a: 'firm_read'; page?: FirmRead; query?: Record<string, string> }
   | ({ a: 'firm_change' } & FirmChange)

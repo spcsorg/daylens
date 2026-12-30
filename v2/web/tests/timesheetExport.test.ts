@@ -2,7 +2,7 @@ import readXlsxFile from "read-excel-file/node";
 import { expect, it, vi } from "vitest";
 import { GET } from "@/app/export/[table]/route";
 import { AccessError } from "@/lib/data/access";
-import { Hours, timesheetProjectsTable } from "@/lib/tables";
+import { Hours, timesheetExportRows, timesheetProjectsTable, timesheetsTable } from "@/lib/tables";
 
 const owner = vi.hoisted(() => ({ memberId: "admin" }));
 vi.mock("@/lib/auth", () => ({ currentSession: async () => owner }));
@@ -43,6 +43,50 @@ it("exports the mixed approvals queue in review order without changing filtered 
   expect(await names("&tab=all")).toEqual(["submitted", "rejected", "approved", "draft", "missing"]);
   expect(await names("&tab=missing")).toEqual(["draft", "missing"]);
   expect(await names("")).toEqual(["submitted"]);
+});
+
+const approved = {
+  memberId: "a1111111", name: "Vélo, Léa", teams: ["Audit"], status: "approved" as const, late: false,
+  sheet: { id: "s1", version: 1, submittedAt: Date.parse("2031-12-29T08:00:00Z") },
+  hours: 16, billableHours: 16, trackedSeconds: 57600, unattributedSeconds: 0,
+};
+
+it("rounds 23 billable hours out of 40 from 57.5% to 58%", () => {
+  const summary = timesheetsTable([{ ...approved, hours: 40, billableHours: 23 }], "22 – 28 December", "Africa/Kigali");
+  expect(summary.rows[0]![4]).toBe(58);
+});
+
+it("keeps namesakes and identically named projects distinct when grouping the CSV by person and project", async () => {
+  const data = await import("@/lib/data");
+  const people = [approved, { ...approved, memberId: "b2222222", sheet: { ...approved.sheet, id: "s2" } }];
+  const lines = people.flatMap(({ memberId }) => [
+    { memberId, date: "2031-12-22", projectId: "p1", projectCode: "EAST", client: "Birch", project: "Audit", hours: 8, billable: true, description: "=1" },
+    { memberId, date: "2031-12-23", projectId: "p2", projectCode: "WEST", client: "Birch", project: "Audit", hours: 8, billable: true, description: "" },
+  ]);
+  const week = { queue: { people, waitingElsewhere: [], due: 0 }, lines };
+  vi.spyOn(data, "getTimesheetExport").mockResolvedValueOnce(week).mockResolvedValueOnce(week);
+  const summary = await csv("&tab=approved&sheet=summary");
+  const detail = await csv("&tab=approved");
+  expect(summary.rows.slice(1)).toEqual(people.map(({ memberId }) =>
+    `"Vélo, Léa (${memberId})",Audit,16.00,16.00,100,"Mon 29 Dec, 10:00 AM",,Approved`));
+  expect(detail.rows.slice(1)).toEqual(people.flatMap(({ memberId }) => [
+    `"Vélo, Léa (${memberId})",2031-12-22,Birch,EAST · Audit,8.00,Yes,'=1,Approved`,
+    `"Vélo, Léa (${memberId})",2031-12-23,Birch,WEST · Audit,8.00,Yes,,Approved`,
+  ]));
+});
+
+it("keeps PDF project totals separate even when one project is named like another's export label", () => {
+  const line = { memberId: approved.memberId, date: "2031-12-22", client: "Birch", project: "Audit", hours: 4, billable: true, description: "" };
+  const east = { ...line, projectId: "p1", projectCode: "EAST" };
+  const { rows, lines } = timesheetExportRows([approved], [
+    east, { ...east, date: "2031-12-23" },
+    { ...line, projectId: "p2", projectCode: "WEST" },
+    { ...line, projectId: "p3", projectCode: "OLD", project: "EAST · Audit" },
+  ]);
+  const totals = timesheetProjectsTable(rows, lines, "22 – 28 December");
+  expect(totals.rows.map(r => [r[2], r[4]])).toEqual([
+    ["EAST · Audit", new Hours(8)], ["OLD · EAST · Audit", new Hours(4)], ["WEST · Audit", new Hours(4)],
+  ]);
 });
 
 it("dates each sent week, so a file read later still says which day it was sent", async () => {

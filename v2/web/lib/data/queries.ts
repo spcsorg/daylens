@@ -423,7 +423,7 @@ export function sentLines(t: Tables, access: ReviewAccess, people: QueueRow[]) {
       .filter((l) => l.timesheetId === p.sheet!.id)
       .map((l) => {
         const project = detail?.projects?.[l.projectId] ?? projectLabel(t, l.projectId);
-        return { memberId: p.memberId, date: l.date, projectId: l.projectId, client: project.clientName, project: project.name, hours: l.hours, billable: project.billable, description: l.description.trim() };
+        return { memberId: p.memberId, date: l.date, projectId: l.projectId, projectCode: project.code, client: project.clientName, project: project.name, hours: l.hours, billable: project.billable, description: l.description.trim() };
       })
       .sort((a, b) => a.date.localeCompare(b.date) || a.client.localeCompare(b.client) || a.project.localeCompare(b.project));
   });

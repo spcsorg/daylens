@@ -280,3 +280,23 @@ test('a server from before these pages leaves them out', async () => {
     await close(d)
   }
 })
+
+test('a local edit survives a reload and discarding it clears the recovered copy', async () => {
+  const { d, service } = await start('employee')
+  try {
+    await place(d, 'My timesheet').click()
+    const hours = main(d).getByRole('region', { name: 'Tuesday 4 March' }).getByRole('spinbutton')
+    await hours.fill('6.5')
+    await expect(main(d).getByText('Not saved yet')).toBeVisible()
+    await d.window.reload()
+    await place(d, 'My timesheet').click()
+    await expect(hours).toHaveValue('6.5', { timeout: 3000 })
+    await main(d).getByRole('button', { name: 'Discard' }).click()
+    await d.window.reload()
+    await place(d, 'My timesheet').click()
+    await expect(hours).toHaveValue('7.5')
+    expect(await service.evaluate((s) => s.changes)).toEqual([])
+  } finally {
+    await close(d)
+  }
+})
