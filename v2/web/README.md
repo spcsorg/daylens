@@ -50,7 +50,9 @@ An owner, or an admin who may add clients, adds Daylens to their own Claude from
 
 ## Turn on Chat for a firm
 
-An owner must choose **Firm-hosted Claude** in Settings › Policy. Off, Claude and Codex all disable paid server calls. The choice appears only with `DAYLENS_CHAT_API_KEY` on the service and a monthly cap for the firm, in US dollars. With the firm database's `DATABASE_URL`:
+Chat starts off. For local use, an owner can choose **Claude** or **Codex** under Settings › Policy. **Claude Code first** uses a signed-in local account and lets someone without one choose whether to use the firm's service. **Firm-hosted Claude** uses the firm's service directly. Both hosted options need `DAYLENS_CHAT_API_KEY` on the server and positive monthly limits for the firm and each person. Never put this key in the app or its public build settings.
+
+Only configure spending with the firm's approval. Use the following examples with the firm's `DATABASE_URL`. Amounts are US dollars.
 
 ```sh
 npm run db:chat-cap                                                        # each firm's caps, and its cost this month
@@ -58,7 +60,7 @@ npm run db:chat-cap -- --name "Exact firm name" --firm 50 --person 5          # 
 npm run db:chat-cap -- --name "Exact firm name" --firm 50 --person 5 --apply  # sets it
 ```
 
-`--firm` is the most the whole firm can spend in a month and `--person` the most any one person can. Zero for either turns Chat off at once. The month follows the firm's own calendar.
+`--firm` is the most the whole firm can spend in a month and `--person` the most any one person can. Zero for either stops new hosted calls. If a provider may have charged for an interrupted answer, the reservation stays against the cap. The month follows the firm's own calendar.
 
 ## Set up a firm
 
@@ -106,6 +108,12 @@ npm run db:rebuild-totals -- --apply  # changes them
 ```
 
 Run it from a checkout of `v2/web` after `npm ci`, once the new dashboard is live. It only ever changes billable time, using each client's and project's billable setting as it is now, and adds a line to the firm's audit log when it does. If a firm's recorded, core or idle hours would change, it leaves that firm as it was, says so and exits with 1. Syncing waits for a moment while each firm is done.
+
+## Import confirmed orders from Odoo
+
+In Odoo, set up the service product to create a project and task when a sale is confirmed. In Daylens an owner can then use **Settings › Odoo › Import orders**. Run it again after new sales. The import reads confirmed orders with an active linked project. It leaves drafts alone. If an order has no project, check the service product and the project's status in Odoo before retrying.
+
+New clients stay private. Assign the right people in **Clients**, then check the project and task on the employee's week before approving it. The import keeps existing assignments. Resolve conflicting links before retrying an import. Only send approved work to the configured Odoo database. Test the full round trip on a disposable database before connecting a live one.
 
 ## Rotate the Odoo key secret
 
