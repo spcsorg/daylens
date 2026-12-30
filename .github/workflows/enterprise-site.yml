@@ -31,6 +31,8 @@ jobs:
       - run: npm install --no-package-lock --no-audit --no-fund
       - run: npm run typecheck
       - run: npm run build
+      - run: npm ci --ignore-scripts
+        working-directory: v2
       - name: Check the built privacy page
         run: |
           set -euo pipefail
@@ -39,3 +41,39 @@ jobs:
           trap 'kill "$server"' EXIT
           curl --retry 8 --retry-connrefused --max-time 20 -fsS http://127.0.0.1:3255/privacy > "$RUNNER_TEMP/privacy.html"
           grep -qi Enterprise "$RUNNER_TEMP/privacy.html"
+
+          cd ../../v2
+          node --input-type=module <<'JS'
+          import { chromium } from "playwright"
+          import assert from "node:assert/strict"
+          const browser = await chromium.launch({ channel: "chrome" })
+          try {
+            for (const width of [1366, 390]) {
+              const page = await browser.newPage({ viewport: { width, height: 900 }, reducedMotion: "reduce" })
+              await page.goto("http://127.0.0.1:3255/privacy")
+              await page.evaluate(() => document.fonts.ready)
+              assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+              for (const section of ["join a firm", "start Daylens in Enterprise", "use firm-hosted Chat"]) {
+                const title = page.getByRole("heading", { name: new RegExp(section, "i") })
+                const clip = await title.evaluate(el => {
+                  const top = Math.floor(el.getBoundingClientRect().top + scrollY) - 12
+                  let last = el
+                  while (last.nextElementSibling?.tagName === "P") last = last.nextElementSibling
+                  if (last === el) throw new Error("Missing disclosure")
+                  const bottom = Math.ceil(last.getBoundingClientRect().bottom + scrollY) + 12
+                  return { x: 0, y: top, width: innerWidth, height: bottom - top }
+                })
+                await page.screenshot({ fullPage: true, clip, path: process.env.RUNNER_TEMP + "/privacy/" + width + "-" + section.replaceAll(" ", "-") + ".png" })
+              }
+              await page.close()
+            }
+          } finally {
+            await browser.close()
+          }
+          JS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: Enterprise-privacy-screens
+          path: ${{ runner.temp }}/privacy/*.png
+          if-no-files-found: error
+          retention-days: 7
