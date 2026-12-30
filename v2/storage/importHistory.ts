@@ -2,6 +2,8 @@ import Database from 'better-sqlite3'
 import { randomUUID } from 'node:crypto'
 import { chmodSync, copyFileSync, mkdtempSync, rmSync, statSync } from 'node:fs'
 import path from 'node:path'
+import { dbHostLookup, resolveHost } from '../capture/agents/gate.ts'
+import type { Agent } from '../capture/agents/types.ts'
 import { LOCK_END, LOCK_START, lastInput } from '../capture/agents/attribution.ts'
 import {
   AGENT_MIGRATIONS, agentDeletedRecordsMigration, agentDeletedSessionsMigration, agentDeletedSpansMigration,
@@ -10,7 +12,7 @@ import {
 import type { ObservationRow } from '../capture/normalize.ts'
 import { DB_FILE, MAX_ROW_SPAN_MS, SCHEMA_VERSION, Store } from '../capture/store.ts'
 import { fenceEdges } from './deletion.ts'
-import { Derived, HOUR_MS, hoursOf } from './derive.ts'
+import { Derived, HOUR_MS, MAX_INTERVAL_MS, hoursOf } from './derive.ts'
 import { indexHour, pendingVerdict, type HourSource } from './hours.ts'
 import { applyMigrations } from './migrations.ts'
 import { Rules } from './rules.ts'
@@ -247,9 +249,11 @@ export class SavedHistory {
     const db = live.database
     const prior = db.prepare('SELECT 1 FROM capture_gaps WHERE start_wall_ms=@start_wall_ms AND end_wall_ms=@end_wall_ms AND reason=@reason AND scope=@scope')
     const insert = db.prepare('INSERT INTO capture_gaps(id,reason,scope,start_wall_ms,end_wall_ms) VALUES (@id,@reason,@scope,@start_wall_ms,@end_wall_ms)')
+    const occupied = db.prepare('SELECT 1 FROM intervals WHERE start_wall_ms >= ? AND start_wall_ms < ? AND end_wall_ms > ? LIMIT 1')
     const gaps = this.store.database.prepare('SELECT reason,scope,start_wall_ms,end_wall_ms FROM capture_gaps WHERE end_wall_ms IS NOT NULL')
     for (const gap of gaps.iterate() as Iterable<{ start_wall_ms: number; end_wall_ms: number }>) {
       const { start_wall_ms: start, end_wall_ms: end } = gap
+      if (occupied.get(start - MAX_INTERVAL_MS, end, start)) continue
       if (local.accepts(start, null, null) && local.mayCover(null, null, start, end - 1) && !prior.get(gap))
         insert.run({ ...gap, id: live.allocateGapId() })
     }
@@ -263,6 +267,8 @@ export class SavedHistory {
       ...(hasTable(conn, 'agent_deleted_records') ? [conn.prepare("SELECT 1 FROM agent_deleted_records WHERE agent=@agent AND kind='session' AND key=@session")] : []),
       ...(hasTable(conn, 'agent_deleted_spans') ? [conn.prepare('SELECT 1 FROM agent_deleted_spans WHERE agent=@agent AND session_id=@session AND from_wall_ms<@end AND to_wall_ms>@start')] : []),
     ])
+    const hosts = hasTable(source, 'agent_hosts') ? dbHostLookup(source) : null
+    const changes = hosts && source.prepare('SELECT from_wall_ms FROM agent_hosts WHERE agent=? AND session_id=? AND from_wall_ms>? AND from_wall_ms<?').pluck()
     const find = db.prepare('SELECT id, sources, observations FROM hours WHERE start_wall_ms=?')
     const corrections = source.prepare('SELECT * FROM corrections WHERE hour_id=? AND undone_wall_ms IS NULL ORDER BY id')
     const localFields = db.prepare('SELECT DISTINCT field FROM corrections WHERE hour_id=?').pluck()
@@ -270,22 +276,42 @@ export class SavedHistory {
       VALUES (@start_wall_ms,@end_wall_ms,@tz,@status,@title,@summary,@detail,@outcome,@sources,@observations,@suggestion,@writer,@version,@needs_rewrite,@updated_wall_ms)`)
     const correct = db.prepare(`INSERT INTO corrections(hour_id,field,text,created_wall_ms,edit_id,field_edited)
       VALUES (@hour_id,@field,@text,@created_wall_ms,@edit_id,@field_edited)`)
-    type SavedHour = { id: number; start_wall_ms: number; end_wall_ms: number; sources: string; observations: string }
+    type SavedHour = { id: number; start_wall_ms: number; end_wall_ms: number; sources: string; observations: string; updated_wall_ms: number }
     for (const h of source.prepare('SELECT * FROM hours ORDER BY id').iterate() as Iterable<SavedHour>) {
       const { start_wall_ms: start, end_wall_ms: end } = h
       if (!validTime(start) || end !== start + HOUR_MS) throw new ImportProblem('damaged_history')
       cover(start, end - 1)
       const sources = JSON.parse(h.sources) as HourSource[]
       const refs = (JSON.parse(h.observations) as number[]).map(id => ids.get(id))
-      // A summary or edit may repeat the very text withheld from the calendar.
-      if (blocked.has(start) || refs.includes(undefined) || !local.accepts(start, null, null) ||
-          pendingVerdict({ ...h, sources }, local.tombstones).verdict ||
-          sources.some(s => local.privacy.excludes(s.app_id ?? null, null) || local.privacy.siteExcluded(s.site ?? null) ||
-            (s.agent && s.session && deleted.some(q => q.get({ ...s, start, end }))))) continue
+      // A session can follow its parent between apps within the same hour.
+      const apps = new Set<string | null>([null])
+      const withheld = sources.some(s => {
+        if (s.app_id) apps.add(s.app_id)
+        if (local.privacy.excludes(s.app_id ?? null, null) || local.privacy.siteExcluded(s.site ?? null)) return true
+        if (!s.agent || !s.session) return false
+        const agent = s.agent as Agent
+        const seen = new Set<string>()
+        const times = new Set([start])
+        for (let session: string | null = s.session; session && !seen.has(session); session = hosts?.parent(agent, session) ?? null) {
+          seen.add(session)
+          if (deleted.some(q => q.get({ agent, session, start, end }))) return true
+          if (changes) for (const at of changes.all(agent, session, start, end) as number[]) times.add(at)
+        }
+        if (hosts) for (const at of times) {
+          const host = resolveHost(hosts, agent, s.session, at)
+          if (host?.excluded || (host && local.privacy.excludes(host.app_id, host.app_path))) return true
+          if (host?.app_id) apps.add(host.app_id)
+        }
+        return false
+      })
+      const allowedText = (written: number) => [...apps].every(app => local.mayCover(app, null, start, end - 1, written))
+      if (blocked.has(start) || refs.includes(undefined) || !local.accepts(start, null, null) || withheld ||
+          pendingVerdict({ ...h, sources }, local.tombstones).verdict || !allowedText(h.updated_wall_ms)) continue
       const prior = find.get(start) as SavedHour | undefined
       // Undo is a local decision too. Never reactivate a field the person undid here.
       const taken = new Set(prior ? localFields.all(prior.id) : [])
-      const edits = (corrections.all(h.id) as { field: string; edit_id: number | null }[]).filter(c => !taken.has(c.field))
+      const edits = (corrections.all(h.id) as { field: string; edit_id: number | null; created_wall_ms: number }[])
+        .filter(c => !taken.has(c.field) && allowedText(c.created_wall_ms))
       if (prior && !edits.length) continue
       result.hours++
       added(start)

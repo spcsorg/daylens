@@ -7,11 +7,17 @@ export function verifyDatabase(db: Database.Database): void {
 }
 
 export function clearUpgradeCopies(dir: string): void {
+  const stagingName = /^\.upgrade-[A-Za-z0-9]{6}$/
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    if (!entry.isDirectory() || !/^\.upgrade-[A-Za-z0-9]{6}$/.test(entry.name)) continue
+    if (!entry.isDirectory() || !stagingName.test(entry.name)) continue
     const staging = path.join(dir, entry.name)
     const files = readdirSync(staging, { withFileTypes: true })
-    if (files.every(f => f.isFile() && /^(?:(?:before|history|daylens-v2)\.sqlite(?:-wal|-shm|-journal)?|capture-writer\.lock(?:-journal)?|config\.json|result-\d+)$/.test(f.name))) rmSync(staging, { recursive: true })
+    if (files.every(f => {
+      // Migrating a private copy can leave one more snapshot inside it.
+      if (f.isDirectory() && stagingName.test(f.name))
+        return readdirSync(path.join(staging, f.name), { withFileTypes: true }).every(child => child.isFile() && /^before\.sqlite(?:-wal|-shm|-journal)?$/.test(child.name))
+      return f.isFile() && /^(?:(?:before|history|daylens-v2)\.sqlite(?:-wal|-shm|-journal)?|capture-writer\.lock(?:-journal)?|config\.json|result-\d+)$/.test(f.name)
+    })) rmSync(staging, { recursive: true })
   }
 }
 

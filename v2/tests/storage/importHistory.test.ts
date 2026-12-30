@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { chmodSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { test } from 'node:test'
 import Database from 'better-sqlite3'
@@ -283,6 +283,93 @@ test('an import with only deletion markers still protects sessions, time ranges 
     assert.equal(r.storage.previewHistory(old.dir).rules, 0)
   } finally {
     old.close()
+    r.close()
+  }
+})
+
+test('saved downtime never shortens a local interval when the next focus arrives', () => {
+  const old = seed([T0 + day])
+  const r = seed([T0])
+  try {
+    const gap = old.storage.db.prepare("INSERT INTO capture_gaps(reason, scope, start_wall_ms, end_wall_ms) VALUES ('service_down','all',?,?)")
+    gap.run(T0 + 5 * MIN, T0 + 10 * MIN)
+    gap.run(T0 + HOUR, T0 + 2 * HOUR)
+    r.storage.importHistory(r.storage.previewHistory(old.dir).token)
+    r.feed(focus(editor, 'Next order', T0 + 2 * HOUR))
+    assert.ok(Number(r.q('SELECT end_wall_ms FROM intervals WHERE start_wall_ms=?', T0)[0]?.end_wall_ms) >= T0 + 20 * MIN)
+    assert.deepEqual(r.q("SELECT start_wall_ms FROM capture_gaps WHERE reason='service_down'"), [{ start_wall_ms: T0 + HOUR }])
+  } finally {
+    old.close()
+    r.close()
+  }
+})
+
+test('saved hour text and edits respect a local pause, including hours with no observation links', () => {
+  const old = rig()
+  const r = rig()
+  try {
+    for (const start of [T0, T0 + HOUR]) {
+      old.storage.db.prepare("INSERT INTO hours(start_wall_ms,end_wall_ms,tz,status,title,updated_wall_ms) VALUES (?,?,'UTC','written',?,?)")
+        .run(start, start + HOUR, 'Bakery receipts', start === T0 ? start + MIN : start + HOUR)
+      old.clock.t = start + HOUR
+      old.storage.editHour(start, 'Packed parcels')
+      r.clock.t = start + 10 * MIN
+      r.storage.pause('until_resumed')
+      r.clock.t = start + 50 * MIN
+      r.storage.resume()
+    }
+    const p = r.storage.previewHistory(old.dir)
+    assert.equal(p.hours, 1)
+    r.storage.importHistory(p.token)
+    assert.equal(r.storage.hourAt(T0)?.title, 'Bakery receipts')
+    assert.equal(r.storage.hourAt(T0 + HOUR), null)
+    assert.equal(r.storage.search('parcels').length, 0)
+  } finally {
+    old.close()
+    r.close()
+  }
+})
+
+test('an hour citing a child session respects exclusions when its parent changes apps', () => {
+  const old = rig()
+  const r = rig()
+  try {
+    new AgentStore(old.storage.db)
+    old.storage.db.prepare("INSERT INTO agent_sessions(agent,session_id,origin,parent_session_id,first_wall_ms,last_wall_ms,recorded_wall_ms) VALUES ('codex','child','subagent','parent',?,?,?)")
+      .run(T0, T0 + HOUR, T0 + HOUR)
+    const host = old.storage.db.prepare("INSERT INTO agent_hosts(agent,session_id,app_id,basis,from_wall_ms) VALUES ('codex','parent',?,'process',?)")
+    host.run('example.editor', T0)
+    host.run('example.secret', T0 + 20 * MIN)
+    host.run('example.editor', T0 + 40 * MIN)
+    old.storage.db.prepare("INSERT INTO hours(start_wall_ms,end_wall_ms,tz,status,title,sources,updated_wall_ms) VALUES (?,?,'UTC','written','Hidden recipe',?,?)")
+      .run(T0, T0 + HOUR, JSON.stringify([{ agent: 'codex', session: 'child' }]), T0 + HOUR)
+    assert.equal(r.storage.previewHistory(old.dir).hours, 1)
+    r.storage.addExclusion({ match: 'app_id', value: 'example.secret', label: 'Secret' })
+    const p = r.storage.previewHistory(old.dir)
+    assert.equal(p.hours, 0)
+    r.storage.importHistory(p.token)
+    assert.equal(r.storage.search('recipe').length, 0)
+  } finally {
+    old.close()
+    r.close()
+  }
+})
+
+test('restart cleans a nested migration snapshot but leaves unrelated files alone', () => {
+  const dir = tmpDir()
+  const staging = path.join(dir, '.upgrade-abc123')
+  const nested = path.join(staging, '.upgrade-def456')
+  mkdirSync(nested, { recursive: true })
+  writeFileSync(path.join(nested, 'before.sqlite'), 'snapshot')
+  writeFileSync(path.join(staging, DB_FILE), 'copy')
+  const other = path.join(dir, '.upgrade-ghi789', '.upgrade-jkl012')
+  mkdirSync(other, { recursive: true })
+  writeFileSync(path.join(other, 'keep.txt'), 'keep')
+  const r = rig(dir)
+  try {
+    assert.equal(existsSync(staging), false)
+    assert.equal(readFileSync(path.join(other, 'keep.txt'), 'utf8'), 'keep')
+  } finally {
     r.close()
   }
 })

@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { rmSync } from 'node:fs'
+import { readdirSync, rmSync } from 'node:fs'
 import path from 'node:path'
 import { makeWorld, source } from '../app/tools/world.ts'
 import { DB_FILE } from '../capture/store.ts'
@@ -37,6 +37,17 @@ for (const appearance of ['light', 'dark'] as const) {
       await d.window.screenshot({ path: info.outputPath('imported.png'), animations: 'disabled' })
       await check()
       await expect(dialog).toContainText('nothing new')
+      await dialog.getByRole('button', { name: 'Done' }).click()
+      await d.window.getByRole('button', { name: 'Import history' }).click()
+      const general = await d.window.getByRole('tab', { name: 'General' }).elementHandle()
+      await dialog.getByRole('button', { name: 'Choose folder' }).evaluate((el, tab) => {
+        ;(el as HTMLElement).click()
+        ;(tab as HTMLElement).click()
+      }, general)
+      await expect(dialog).toBeHidden()
+      // A request queued behind the preview waits for the copy without cancelling its token.
+      await d.window.evaluate(() => (window as unknown as { daylens: { action(a: object): Promise<unknown> } }).daylens.action({ a: 'history_cancel', token: 'different' }))
+      await expect.poll(() => readdirSync(d.world.data).filter(f => f.startsWith('.upgrade-'))).toEqual([])
       expect(takeErrors(d)).toEqual([])
     } finally {
       await close(d)

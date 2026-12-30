@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import type { HistoryPreview } from '../../../../../storage/importHistory.ts'
 import { act } from '../../lib/api.ts'
 import { dateKey } from '../../lib/format.ts'
@@ -43,8 +43,13 @@ export function ImportHistory({ onImported }: { onImported: (date: string) => vo
   const [busy, setBusy] = useState('')
   const [problem, setProblem] = useState('')
   const toast = useToast()
-  useEffect(() => () => {
-    if (preview) void act({ a: 'history_cancel', token: preview.token })
+  const mounted = useRef(false)
+  useLayoutEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+      if (preview) void act({ a: 'history_cancel', token: preview.token })
+    }
   }, [preview])
   const close = () => {
     if (busy) return
@@ -60,7 +65,11 @@ export function ImportHistory({ onImported }: { onImported: (date: string) => vo
       if (!r.ok) throw new Error(r.error)
       if (!r.result) return
       const result = r.result as HistoryPreview
-      if (!preview) return setPreview(result)
+      if (!preview) {
+        if (mounted.current) setPreview(result)
+        else void act({ a: 'history_cancel', token: result.token })
+        return
+      }
       setOpen(false)
       setPreview(undefined)
       toast({ text: 'History imported.' })
