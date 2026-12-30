@@ -26,6 +26,7 @@ import { chrome, paintChrome } from './chrome.ts'
 import { aiConnection, aiUnavailable, checkAgain, keyNeeded, startAi } from './ipc/ai.ts'
 import { stopServer } from './subscriptions.ts'
 import { act } from './ipc/index.ts'
+import { cancelWorkClaude } from './ipc/onboarding.ts'
 import { savingWeek } from './ipc/firm.ts'
 import { clearPages } from './ipc/pages.ts'
 import type { Ctx } from './ipc/context.ts'
@@ -695,6 +696,7 @@ async function workAction(action: WorkAction): Promise<ActionResult> {
           } finally {
             browserAttempt = undefined
             if (!quitting) {
+              if (win?.isMinimized()) win.restore()
               win?.show()
               win?.focus()
             }
@@ -799,7 +801,10 @@ async function stopReader(): Promise<void> {
   child.kill()
 }
 
-const stopServices = () => Promise.all([capture.stop(), stopReader(), stopClis()])
+function stopServices() {
+  cancelWorkClaude()
+  return Promise.all([capture.stop(), stopReader(), stopClis()])
+}
 
 async function prepareToQuit(): Promise<void> {
   quitting = true

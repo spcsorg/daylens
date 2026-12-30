@@ -197,6 +197,8 @@ test('a sign-in that fails blames the connection only when the command does, not
   const says = (text: string) => writeFileSync(path.join(home, 'codex'), `#!/bin/sh\necho '${text}' >&2\nexit 1\n`, { mode: 0o755 })
   says('If your browser did not open, visit https://auth.example.com/authorize?scope=openid%20profile%20offline_access&state=x')
   assert.deepEqual(await login('codex', env), { ok: false, error: 'Codex couldn’t finish signing in. Try again in your terminal.' })
+  writeFileSync(path.join(home, 'claude'), '#!/bin/sh\necho "failed to open browser" >&2\nexit 1\n', { mode: 0o755 })
+  assert.deepEqual(await login('claude', env), { ok: false, error: 'Claude Code couldn’t open your browser. Check your default browser and try again.' })
   says('You are offline.')
   assert.deepEqual(await login('codex', env), { ok: false, error: 'Check your connection and sign in to Codex again.' })
 })

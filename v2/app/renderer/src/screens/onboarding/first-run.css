@@ -89,7 +89,7 @@
   font: var(--caption);
 }
 
-.welcome.painted .wl-sign-in .wl-continue:disabled:not([aria-busy='true']) {
+.welcome.painted .wl-continue:disabled:not([aria-busy='true']) {
   background: var(--action);
   color: var(--on-primary);
   opacity: 0.5;
@@ -123,4 +123,18 @@
 
 .fr-claude p[role='alert'] {
   color: var(--danger);
+}
+
+@media (max-height: 650px) {
+  .welcome.painted .paper-pane:has(.fr-claude) {
+    padding-block: 20px;
+  }
+
+  .painted .paper-pane > .wl-content:has(.fr-claude) {
+    gap: 12px;
+  }
+
+  .fr-card:has(.fr-claude) li {
+    padding-block: 10px;
+  }
 }

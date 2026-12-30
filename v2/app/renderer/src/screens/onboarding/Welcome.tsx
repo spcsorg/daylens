@@ -1,4 +1,4 @@
-import { useLayoutEffect, useState, type ReactNode } from 'react'
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { act, bridge } from '../../lib/api.ts'
 import { Button } from '../../ui/controls.tsx'
 import { Icon } from '../../ui/Icon.tsx'
@@ -34,12 +34,26 @@ export function FirstRun({ children }: { children: ReactNode }) {
 
 /** Sign-in, then Start Daylens. `started`: it was pressed before, and setup is only being finished. */
 export function Welcome({ claude, onStart, starting, started, auth, name, firm }: { claude?: boolean; onStart: () => void; starting: boolean; started: boolean; auth?: WelcomeAuth; name?: string; firm?: string }) {
-  const [connection, setConnection] = useState<'idle' | 'busy' | 'ready'>('idle')
+  const [connection, setConnection] = useState<'idle' | 'busy' | 'ready' | 'unavailable'>('idle')
   const [problem, setProblem] = useState('')
+  const attempt = useRef(0)
+  const busy = connection === 'busy'
+  const cancel = async () => {
+    const active = attempt.current
+    const result = await act({ a: 'work_cancel_claude' }).catch(() => null)
+    if (active !== attempt.current) return
+    if (!result?.ok) return setProblem('Couldn’t cancel setup. Try again.')
+    attempt.current++
+    setConnection('idle')
+    setProblem('')
+  }
   const connect = async () => {
+    const current = ++attempt.current
     setProblem('')
     setConnection('busy')
     const result = await act({ a: 'work_connect_claude' }).catch(() => ({ ok: false as const, error: 'Couldn’t connect to Claude Code. Try again.' }))
+    if (current !== attempt.current || (!result.ok && result.error === 'cancelled')) return
+    if (!result.ok && result.error === 'claude_unavailable') return setConnection('unavailable')
     setConnection(result.ok ? 'ready' : 'idle')
     if (!result.ok) setProblem(result.error)
   }
@@ -67,12 +81,17 @@ export function Welcome({ claude, onStart, starting, started, auth, name, firm }
             <li className="fr-claude">
               <Icon name={connection === 'ready' ? 'check' : 'ask'} size={20} />
               <div>
-                <strong aria-live="polite">{connection === 'ready' ? 'Claude Code is connected' : 'Use your Claude account'}</strong>
-                {connection !== 'ready' && (
+                {connection === 'unavailable' ? <p role="status">Your firm hasn’t chosen Claude Code. You can start Daylens without it.</p>
+                  : <strong aria-live="polite">{connection === 'ready' ? 'Claude Code is connected' : 'Use your Claude account'}</strong>}
+                {connection !== 'ready' && connection !== 'unavailable' && (
                   <>
-                    <p>{connection === 'busy' ? 'Finish signing in if your browser opens.' : bridge.platform === 'win32' ? 'Daylens installs Claude Code if needed. You can also do this later in Chat.' : 'Already have Claude Code? Connect it now or later in Chat.'}</p>
-                    <Button kind="secondary" loading={connection === 'busy'} onClick={connect}>Connect Claude Code</Button>
-                    {problem && <p role="alert">{problem}</p>}
+                    {problem ? <p role="alert">{problem}</p> : busy ? (
+                      <p role="status">Setting up Claude Code… Finish signing in if your browser opens.</p>
+                    ) : (
+                      <p>{bridge.platform === 'win32' ? 'Daylens installs Claude Code if needed. You can also connect later in Chat.' : 'Already have Claude Code? Connect it now or later in Chat.'}</p>
+                    )}
+                    {busy ? <Button kind="secondary" onClick={cancel}>Cancel setup</Button>
+                      : <Button kind="secondary" onClick={connect}>Connect Claude Code</Button>}
                   </>
                 )}
               </div>
@@ -81,7 +100,7 @@ export function Welcome({ claude, onStart, starting, started, auth, name, firm }
         </ul>
       </section>
       <div className="wl-actions">
-        <Button kind="primary" className="wl-continue" autoFocus loading={starting} onClick={onStart}>
+        <Button kind="primary" className="wl-continue" autoFocus disabled={busy} loading={starting} onClick={onStart}>
           {started ? 'Continue' : 'Start Daylens'}
         </Button>
       </div>

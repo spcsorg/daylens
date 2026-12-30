@@ -27,6 +27,7 @@ export async function fakeServices(d: Daylens, offline = false, person: typeof m
     const sync = { offline, removed: false, reads: 0, failed: [] as SyncPayload[], accepted: [] as SyncPayload[], opened: [] as string[], timesheet: null as TimesheetUnsent | null,
       // The firm's pages: none until a test gives them, as on a server from before them.
       firm: null as { firm: Firm; answers: Partial<Record<string, unknown>> } | null, firmMs: 0, read: [] as string[], changes: [] as { change: string; body: unknown }[], refuse: null as string | null, closed: [] as string[],
+      holdFolders: null as PromiseWithResolvers<void> | null,
       holdReview: null as PromiseWithResolvers<void> | null,
       holdApprovals: null as PromiseWithResolvers<void> | null,
       // Chat's replies in order: what the AI streams, or a refusal. And what was asked for each.
@@ -71,6 +72,7 @@ export async function fakeServices(d: Daylens, offline = false, person: typeof m
         const page = url.pathname.slice('/api/desktop/firm/'.length)
         if (request.method === 'GET') sync.read.push(page)
         if (!sync.firm) return new Response('<!doctype html>', { status: 404 })
+        if (page === 'folders' && sync.holdFolders) await sync.holdFolders.promise
         if (page === 'approval' && sync.holdReview) await sync.holdReview.promise
         if (page === 'approvals' && sync.holdApprovals) await sync.holdApprovals.promise
         if (sync.firmMs) await new Promise((resolve) => setTimeout(resolve, sync.firmMs))

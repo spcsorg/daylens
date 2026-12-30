@@ -22,7 +22,10 @@ export function Fix({ h, kind = 'secondary', onReady }: { h: Pick<ChatHarness, '
     const r = await act(install ? { a: 'work_connect_claude' } : { a: 'ai_login', provider: id })
       .catch(() => ({ ok: false as const, error: 'Couldn’t finish setup. Try again.' }))
     setBusy(false)
-    if (!r.ok) return toast({ text: r.error, error: true })
+    if (!r.ok) {
+      if (r.error === 'claude_unavailable') return toast({ text: 'Your firm hasn’t chosen Claude Code.', error: true })
+      return toast({ text: r.error, error: true })
+    }
     await loadHarnesses()
     const account = get().harnesses?.find((x) => x.id === id)?.account
     if (account) toast({ text: `Signed in as ${account}` })

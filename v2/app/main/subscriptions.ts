@@ -101,10 +101,10 @@ export async function login(provider: Subscription, env = cliEnv(), timeout = 30
   const name = provider === 'claude' ? 'Claude Code' : 'Codex'
   if (!file) return { ok: false, error: `Install ${name} before signing in.` }
   const args = provider === 'claude' ? ['auth', 'login', '--claudeai'] : ['login']
-  let error = `${name} couldn’t finish signing in. Try again in your terminal.`
+  let error = provider === 'claude' ? 'Claude Code couldn’t finish signing in. Check your browser and try again.' : `${name} couldn’t finish signing in. Try again in your terminal.`
   const result = await run(file, args, env, timeout, (part) => {
     if (/cancelled|canceled|access denied/i.test(part)) error = `${name} sign-in was cancelled.`
-    if (/could not open|failed to open|unable to open/i.test(part)) error = `${name} couldn’t open your browser. Sign in from your terminal.`
+    if (/could not open|failed to open|unable to open/i.test(part)) error = provider === 'claude' ? 'Claude Code couldn’t open your browser. Check your default browser and try again.' : `${name} couldn’t open your browser. Sign in from your terminal.`
     if (/network error|connection failed|\boffline\b/i.test(part)) error = `Check your connection and sign in to ${name} again.`
   }, signal)
   if (result === 'cancelled') return { ok: false, error: `${name} sign-in was cancelled.` }

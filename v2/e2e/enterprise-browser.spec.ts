@@ -34,9 +34,25 @@ test('a browser sign-in can be cancelled, then returns directly to the welcome w
     back.searchParams.set('code', 'x'.repeat(43))
     expect((await fetch(back)).status).toBe(404)
     back.searchParams.set('state', searchParams.get('state')!)
+    const returned = await d.app.evaluateHandle(({ BrowserWindow }) => {
+      const win = BrowserWindow.getAllWindows()[0]!
+      let minimized = true
+      const original = win.isMinimized.bind(win)
+      const restore = win.restore.bind(win)
+      win.isMinimized = () => minimized
+      win.restore = () => {
+        minimized = false
+        win.isMinimized = original
+        win.restore = restore
+      }
+      return () => !minimized
+    })
     const result = await fetch(back)
     expect(result.status).toBe(200)
-    expect(await result.text()).not.toContain('x'.repeat(43))
+    const confirmation = await result.text()
+    expect(confirmation).not.toContain('x'.repeat(43))
+    expect(confirmation).toContain('You can close this tab')
+    await expect.poll(() => returned.evaluate(check => check())).toBe(true)
     await expect.poll(shell).toMatchObject({ capture: 'stopped', helper: { running: false }, workAccount: { member } })
     await expect(page.getByRole('heading', { name: 'Welcome, Example' })).toBeVisible()
     expect(await service.evaluate((s) => s.reads)).toBe(0)

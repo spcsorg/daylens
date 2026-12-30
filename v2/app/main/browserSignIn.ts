@@ -24,10 +24,26 @@ export async function browserSignIn(origin: string, open: (url: string) => Promi
       'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'",
       Connection: 'close',
     })
-    response.end(`<!doctype html><html lang="en"><meta charset="utf-8"><title>Daylens</title>
-      <style>body{font:17px system-ui;color:#122b47;background:#f1f5fa;margin:18vh auto;padding:24px;max-width:440px}
-      h1{font-size:28px;letter-spacing:-.025em}p{line-height:1.55;color:#405a74}</style>
-      <h1>Return to Daylens</h1><p>You can close this tab. If the app didn’t come to the front, open Daylens Enterprise to finish signing in.</p></html>`)
+    response.end(`<!doctype html><html lang="en"><meta charset="utf-8">
+      <meta name="viewport" content="width=device-width, initial-scale=1">
+      <title>Return to Daylens Enterprise</title>
+      <style>
+        :root{color-scheme:light dark;--ink:#172d2c;--paper:#fafaf6;--muted:#506361;--accent:#146157}
+        @media(prefers-color-scheme:dark){:root{--ink:#edf6f2;--paper:#172021;--muted:#b6c8c4;--accent:#97dfca}}
+        body{margin:0;min-height:100vh;display:grid;place-items:center;background:var(--paper);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+        main{max-width:26em;text-align:center;padding:36px 24px}
+        header{display:flex;align-items:center;justify-content:center;gap:10px;color:var(--accent);font-weight:600;font-size:15px}
+        h1{font-size:clamp(25px,5vw,30px);line-height:1.2;letter-spacing:-.035em;margin:26px 0 12px}
+        p{margin:0;color:var(--muted);text-wrap:pretty}
+      </style>
+      <main><header><svg width="34" height="34" viewBox="0 0 34 34" aria-hidden="true">
+      <rect width="34" height="34" rx="10" fill="#c6e4e1"/>
+      <circle cx="21" cy="12" r="6" fill="#fff1b8"/>
+      <path d="M0 20Q10 12 21 19L34 15V24Q34 34 24 34H10Q0 34 0 24" fill="#76b2a5"/>
+      <path d="M0 18Q17 25 34 21V24Q34 34 24 34H10Q0 34 0 24" fill="#246d65"/>
+      </svg>Daylens Enterprise</header>
+      <h1>You can close this tab</h1>
+      <p>Daylens is finishing sign-in. If it doesn’t come to the front, open Daylens Enterprise to continue.</p></main></html>`)
     reply.resolve(code)
   })
   const cancel = () => reply.reject(signal.reason)

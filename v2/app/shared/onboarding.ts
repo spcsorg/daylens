@@ -37,4 +37,4 @@ export type WorkAction =
 // What is left to do in macOS's Accessibility list: turn Daylens on, add it, or remove an old entry first.
 export type AllowStep = 'switch' | 'add' | 'replace'
 
-export type OnboardingAction = { a: 'drag_helper' } | { a: 'onboarded' } | WorkAction | { a: 'work_folders'; selection?: FolderSelection } | { a: 'work_connect_claude' }
+export type OnboardingAction = { a: 'drag_helper' } | { a: 'onboarded' } | WorkAction | { a: 'work_folders'; selection?: FolderSelection } | { a: 'work_connect_claude' } | { a: 'work_cancel_claude' }
