@@ -100,6 +100,52 @@ test('an uncached week shows progress during the first read and a retry, then th
   }
 })
 
+test('an approver can see who still needs to send a week without changing anyone’s hours', async () => {
+  const { d, service } = await start('approver')
+  try {
+    await place(d, 'Approvals').click()
+    const filter = main(d).getByRole('group', { name: 'Timesheet status' })
+    await filter.getByRole('button', { name: 'With staff' }).click({ timeout: 3000 })
+    const rows = main(d).locator('.firm-row')
+    await expect(rows).toHaveCount(3)
+    for (const name of ['Elif Brandt', 'Dorian Pike', 'Felix Rowe']) await expect(rows.filter({ hasText: name })).toBeVisible()
+    await rows.filter({ hasText: 'Felix Rowe' }).click()
+    await expect(main(d).getByText(/hasn’t started/)).toBeVisible()
+    await expect(main(d).getByRole('button', { name: 'Approve', exact: true })).toHaveCount(0)
+    await filter.getByRole('button', { name: 'To review' }).click()
+    await expect(rows).toHaveCount(2)
+    await expect(main(d).getByRole('heading', { name: 'Amara Quill' })).toBeVisible()
+    await filter.getByRole('button', { name: 'Approved' }).click()
+    await expect(rows).toHaveCount(1)
+    await expect(main(d).getByRole('heading', { name: 'Cleo Marsh' })).toBeVisible()
+    await filter.getByRole('button', { name: 'All' }).click()
+    await expect(rows).toHaveCount(6)
+    expect(await service.evaluate((s) => s.changes)).toEqual([])
+    await done(d, service)
+  } finally {
+    await close(d)
+  }
+})
+
+test('a slow approval stays busy when switching status filters', async () => {
+  const { d, service } = await start('approver')
+  try {
+    await place(d, 'Approvals').click()
+    const approve = main(d).getByRole('button', { name: 'Approve', exact: true })
+    await expect(approve).toBeEnabled()
+    await service.evaluate((s) => void (s.firmMs = 2500))
+    await approve.click()
+    const filter = main(d).getByRole('group', { name: 'Timesheet status' })
+    await filter.getByRole('button', { name: 'With staff' }).click()
+    await filter.getByRole('button', { name: 'To review' }).click()
+    await expect(approve).toBeDisabled({ timeout: 800 })
+    await expect(main(d).getByRole('heading', { name: 'Benno Hale' })).toBeVisible({ timeout: 10000 })
+    expect(await service.evaluate((s) => s.changes.length)).toBe(1)
+  } finally {
+    await close(d)
+  }
+})
+
 test('an approver approves a week, sends one back with a reason, and moves on without the browser', async () => {
   const { d, service } = await start('approver')
   try {
@@ -140,26 +186,35 @@ test('an approver approves a week, sends one back with a reason, and moves on wi
   }
 })
 
-test('a refused send-back keeps the note but cannot retry it on a resubmission', async () => {
+for (const queueFirst of [true, false]) test(`a refused send-back keeps the note but cannot retry it on a resubmission (queue first: ${queueFirst})`, async () => {
   const { d, service } = await start('approver')
   try {
     await place(d, 'Approvals').click()
     await main(d).getByRole('button', { name: 'Send back' }).click()
     const dialog = d.window.getByRole('dialog', { name: 'Send back' })
     await dialog.getByRole('textbox').fill('Check Tuesday.')
-    await service.evaluate((s) => {
+    await service.evaluate((s, first) => {
       const answers = s.firm!.answers
       const review = answers['approval sheet-p1'] as Review
       review.version += 4
       review.rows[1]!.descriptions = ['Corrected Tuesday']
       const queue = answers.approvals as Approvals
       queue.people.find((p) => p.sheet?.id === review.id)!.hours = 99
+      if (first) {
+        queue.people.find((p) => p.sheet?.id === review.id)!.sheet!.version = review.version
+        s.holdReview = Promise.withResolvers<void>()
+      }
       s.refuse = 'The week changed.'
-    })
+    }, queueFirst)
     const submit = dialog.getByRole('button', { name: 'Send back' })
     await submit.click()
+    if (queueFirst) {
+      await expect(main(d).getByRole('button', { name: /^Amara Quill.*99h/ })).toBeVisible()
+      await expect(dialog.getByRole('textbox')).toHaveValue('Check Tuesday.')
+      await service.evaluate((s) => s.holdReview!.resolve())
+    }
     await expect(main(d).getByText('Corrected Tuesday')).toBeAttached()
-    await expect(main(d).getByText(/99h entered/)).toHaveCount(0)
+    if (!queueFirst) await expect(main(d).getByText(/99h entered/)).toHaveCount(0)
     await service.evaluate((s) => void (s.refuse = null))
     await expect(dialog.getByRole('alert')).toHaveText('This week changed. Cancel and check it again.')
     await expect(dialog.getByRole('textbox')).toHaveValue('Check Tuesday.')
