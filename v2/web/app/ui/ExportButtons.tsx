@@ -45,16 +45,20 @@ export function ExportButtons({ table, params, disabled }: { table: "people" | "
       if (sheet) query.set("sheet", sheet);
       else query.delete("sheet");
       const res = await fetch(`/export/${table}?${query}`);
-      if (!res.ok) throw new Error((await res.text()) || "Couldn’t export: the file didn’t build. Try again.");
-      if (!res.headers.get("content-disposition")?.startsWith("attachment;")) throw new Error("Couldn’t export. Check your sign-in and try again.");
+      if (!res.ok) {
+        const message = res.headers.get("content-type")?.startsWith("text/plain") ? await res.text() : "";
+        const text = /^Couldn’t export[.:] [^<>\r\n]+$/.test(message) ? message : "Couldn’t export: the file didn’t build. Try again.";
+        return notify({ text, error: true });
+      }
+      if (!res.headers.get("content-disposition")?.startsWith("attachment;")) return notify({ text: "Couldn’t export. Check your sign-in and try again.", error: true });
       const name = /filename="([^"]+)"/.exec(res.headers.get("content-disposition") ?? "")?.[1] ?? `${table}.${format}`;
       const url = URL.createObjectURL(await res.blob());
       const a = Object.assign(document.createElement("a"), { href: url, download: name });
       a.click();
       URL.revokeObjectURL(url);
       notify({ text: `Saved ${name}` });
-    } catch (e) {
-      notify({ text: e instanceof TypeError ? "Couldn’t export: Daylens didn’t answer. Try again." : (e as Error).message, error: true });
+    } catch {
+      notify({ text: "Couldn’t export: Daylens didn’t answer. Try again.", error: true });
     } finally {
       setBusy(null);
     }

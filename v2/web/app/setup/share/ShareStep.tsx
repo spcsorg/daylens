@@ -8,7 +8,7 @@ import { CopyButton } from "../../ui/CopyButton";
 import { ToastView, useToast } from "../../ui/controls";
 import { Icon } from "../../ui/Icon";
 import { finish, firstDay } from "../actions";
-import { Back, Narrow } from "../SetupFrame";
+import { Back, Narrow, saveFailed } from "../SetupFrame";
 import { Fold } from "../Sheet";
 import { PaperCalendar } from "./PaperCalendar";
 
@@ -43,16 +43,21 @@ export function ShareStep({ data, today, suggested, link }: { data: Setup; today
     // Words the owner has changed stay theirs; only the day in them moves.
     setEdited((words) => words?.replaceAll(longDate(before), longDate(next)) ?? null);
     start(async () => {
-      const r = await firstDay(next);
+      const r = await firstDay(next).catch(saveFailed);
       if (r.ok) return setSaved(next);
+      setSaved(null);
       setDay(before);
-      setEdited((words) => words?.replaceAll(longDate(next), longDate(before)) ?? null);
+      setEdited(edited);
       notify({ text: r.message, error: true });
     });
   };
   const carryOn = () => start(async () => {
-    const kept = saved === day ? { ok: true as const } : await firstDay(day);
-    const r = kept.ok ? await finish("share") : kept;
+    if (saved !== day) {
+      const kept = await firstDay(day).catch(saveFailed);
+      if (!kept.ok) return notify({ text: kept.message, error: true });
+      setSaved(day);
+    }
+    const r = await finish("share").catch(saveFailed);
     if (r.ok) setDone(true);
     else notify({ text: r.message, error: true });
   });
@@ -76,14 +81,14 @@ export function ShareStep({ data, today, suggested, link }: { data: Setup; today
             <h1>Share this link with your team</h1>
             <p>They sign in, download Daylens and start.</p>
           </div>
-          <div className="setup-sheet">
+          <div className="setup-sheet" inert={busy}>
             <div className="setup-row setup-link">
               <Icon name="link" size={20} />
               <b>{link.replace(/^https?:\/\//, "")}</b>
               {copied && <CopyButton text={link} className="btn quiet small">Copy</CopyButton>}
             </div>
             <Fold icon="calendar" title="First day" value={longDate(day)}>
-              <PaperCalendar value={day} today={today} workingDays={data.workingDays} onPick={pick} />
+              <PaperCalendar value={day} today={today} workingDays={data.workingDays} onPick={busy ? undefined : pick} />
             </Fold>
             <Fold icon="edit" title="Copy a message with it">
               <div className="setup-message">

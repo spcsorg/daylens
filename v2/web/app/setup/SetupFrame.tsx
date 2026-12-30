@@ -1,12 +1,14 @@
 "use client";
 
 import { usePathname, useRouter } from "next/navigation";
-import { useTransition, type ReactNode } from "react";
+import { useState, useTransition, type ReactNode } from "react";
 import { Daylight } from "../../../app/renderer/src/screens/onboarding/Daylight";
 import { ToastView, useToast } from "../ui/controls";
 import { Icon } from "../ui/Icon";
 import { finish } from "./actions";
 import { STEPS, SUN, stepHref, type Step } from "./steps";
+
+export const saveFailed = () => ({ ok: false as const, message: "We couldn’t save that. Check your connection and try again." });
 
 const useStep = () => {
   const name = usePathname().split("/")[2];
@@ -31,7 +33,7 @@ export function SetupFrame({ children }: { children: ReactNode }) {
         aria-busy={busy}
         disabled={busy}
         onClick={() => start(async () => {
-          const r = await finish("welcome");
+          const r = await finish("welcome").catch(saveFailed);
           if (r.ok) router.push("/overview");
           else notify({ text: r.message, error: true });
         })}
@@ -82,11 +84,16 @@ export function SetupStep({ title, line, tools, bar, go, skip, onBack, children 
   const [busy, start] = useTransition();
   const [toast, notify] = useToast();
   const back = stepHref(step, -1);
+  const [added, setAdded] = useState(false);
   const leave = (save?: Go["save"]) => start(async () => {
-    const saved = save ? await save() : true;
-    if (typeof saved === "string") return notify({ text: saved, error: true });
-    if (!saved) return;
-    const r = await finish(step!);
+    // Adding the list and finishing the step are separate requests. Retry only the one that failed.
+    if (save && !added) {
+      const saved = await save();
+      if (typeof saved === "string") return notify({ text: saved, error: true });
+      if (!saved) return;
+      setAdded(true);
+    }
+    const r = await finish(step!).catch(saveFailed);
     if (r.ok) router.push(stepHref(step, 1) ?? "/overview");
     else notify({ text: r.message, error: true });
   });
@@ -98,13 +105,13 @@ export function SetupStep({ title, line, tools, bar, go, skip, onBack, children 
             <h1>{title}</h1>
             {line && <p>{line}</p>}
           </div>
-          {tools}
-          <div className="setup-body">{children}</div>
-          {bar}
+          {tools && <div inert={busy || added}>{tools}</div>}
+          <div className="setup-body" inert={busy || added}>{children}</div>
+          {!busy && !added && bar}
           <div className="wl-actions">
             {(onBack || back) && <Back disabled={busy} onClick={onBack ?? (() => router.push(back!))} />}
             {skip && <button type="button" className="btn quiet" disabled={busy} onClick={() => leave()}>Skip for now</button>}
-            <button type="button" className="btn primary wl-continue" aria-busy={busy} disabled={busy || go?.disabled} onClick={() => leave(go?.save)}>{go?.label ?? "Continue"}</button>
+            <button type="button" className="btn primary wl-continue" aria-busy={busy} disabled={busy || (!added && go?.disabled)} onClick={() => leave(go?.save)}>{added ? "Continue" : go?.label ?? "Continue"}</button>
           </div>
         </div>
         <Progress step={step!} />

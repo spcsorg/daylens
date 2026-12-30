@@ -23,7 +23,7 @@ const TURNS_AT = 0.27;
 type Turning = { month: string; way: "on" | "back"; from: number };
 
 /** A month on a pad hanging from its rings. The arrows, or pulling the corner up, turn the page over them. */
-export function PaperCalendar({ value, today, workingDays, onPick }: { value: string; today: string; workingDays: number[]; onPick: (date: string) => void }) {
+export function PaperCalendar({ value, today, workingDays, onPick }: { value: string; today: string; workingDays: number[]; onPick?: (date: string) => void }) {
   const [month, setMonth] = useState(value.slice(0, 7));
   const [turning, setTurning] = useState<Turning | null>(null);
   const page = useRef<HTMLDivElement>(null);
@@ -90,8 +90,8 @@ export function PaperCalendar({ value, today, workingDays, onPick }: { value: st
               data-off={!workingDays.includes(isoWeekday(d))}
               aria-label={longDate(d)}
               aria-pressed={d === value}
-              disabled={d < today}
-              onClick={() => onPick(d)}
+              disabled={!onPick || d < today}
+              onClick={() => onPick?.(d)}
             >
               {Number(d.slice(8))}
             </button>

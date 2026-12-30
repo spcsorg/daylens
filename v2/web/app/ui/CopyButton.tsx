@@ -26,7 +26,7 @@ export function CopyButton({ text, className = "btn small secondary", children, 
       {refused && (
         <span className="copy-refused" role="alert">
           Select it and copy it yourself.
-          <textarea className="field" readOnly aria-label="To copy" value={text} rows={Math.min(8, text.split("\n").length)} ref={(x) => x?.select()} />
+          <textarea className="field" readOnly aria-label="To copy" value={text} onCopy={onCopied} rows={Math.min(8, text.split("\n").length)} ref={(x) => x?.select()} />
         </span>
       )}
     </>

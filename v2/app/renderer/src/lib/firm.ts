@@ -14,6 +14,7 @@ interface Answer {
 }
 
 const answers = new Map<string, Answer>()
+const invalidated = new WeakSet<Answer>()
 const asking = new Map<string, Promise<void>>()
 const watching = new Set<() => void>()
 // Count what makes an answer asked for earlier out of date: a change made, a page closed, the account turned away.
@@ -75,8 +76,16 @@ async function ask(page: FirmRead | '', query: Query = {}): Promise<void> {
     void load(FIRM)
   }
   const error = r.error === 'closed' || r.error === 'missing' ? r.error : 'network'
-  answers.set(key, { data: error === 'network' ? (was?.data ?? null) : null, error, at: Date.now() })
+  answers.set(key, { data: error === 'network' && was && !invalidated.has(was) ? was.data : null, error, at: Date.now() })
   say()
+}
+
+function answerFor(key: string) {
+  const answer = answers.get(key)
+  if (answer || asking.has(key)) return answer
+  // A refusal of the account cancels even the reads that haven't answered yet.
+  const firm = answers.get(keyOf(FIRM))
+  return firm?.error === 'missing' ? firm : undefined
 }
 
 function load(page: FirmRead | '', query?: Query): Promise<void> {
@@ -86,7 +95,12 @@ function load(page: FirmRead | '', query?: Query): Promise<void> {
   const next = ask(page, query).finally(() => {
     if (asking.get(key) === next) asking.delete(key)
   })
+  const retry = page && answerFor(key)?.data === null
   asking.set(key, next)
+  if (retry) {
+    answers.delete(key)
+    say()
+  }
   return next
 }
 
@@ -103,7 +117,7 @@ const FRESH = 60_000
 /** Asks once it opens and again when the window comes back, after a minute away. */
 function useAnswer(page: FirmRead | '' | null, query?: Query) {
   const key = page === null ? null : keyOf(page, query)
-  const answer = useSyncExternalStore(watch, () => (key === null ? undefined : answers.get(key)))
+  const answer = useSyncExternalStore(watch, () => (key === null ? undefined : answerFor(key)))
   const refetch = useCallback(() => {
     if (key !== null) void load(...split(key))
   }, [key])
@@ -207,12 +221,16 @@ export async function change(what: FirmChange): Promise<string | null> {
     return checkSend(what.body)
   }
   if (r.ok || r.error === 'refused') {
+    const changed = !r.ok || what.change === 'my-week' ? [] : what.change === 'approve' ? what.body.sheets : [what.body.sheet]
     await Promise.all([...answers].map(([key, answer]) => {
       const [read, query] = split(key)
       if (saved && read === 'my-week') {
         if ((answer.data as MyWeek | null)?.weekStart === saved.weekStart) answers.set(key, { data: saved, error: null, at: Date.now() })
         return
       }
+      // A failed refresh must not bring back the actions for a sheet we just changed.
+      if (read === 'approval' && changed.some((s) => s.id === query.id)) invalidated.add(answer)
+      if (read === 'approvals' && (answer.data as FirmAnswers['approvals'] | null)?.people.some((p) => changed.some((s) => s.id === p.sheet?.id))) invalidated.add(answer)
       if (!read || pageOf(read) === page) return load(read, query)
     }))
     say()

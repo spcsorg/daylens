@@ -65,14 +65,16 @@ it("stretches the hours to fit a week's earliest and latest blocks, so none draw
   for (const [top, height] of blocks) expect(top >= 0 && top + height <= column).toBe(true);
 });
 
-it("starts the hours no earlier than midnight where a day's midnight doesn't exist", async () => {
+it("keeps late Saturday work on Saturday when Sunday skips midnight", async () => {
   // Chile springs forward at midnight, so 6 September 2026 has no 00:00 there.
   extra.timeZone = "America/Santiago";
   extra.week = ["2026-08-31", "2026-09-01", "2026-09-02", "2026-09-03", "2026-09-04", "2026-09-05", "2026-09-06"];
   extra.entries = [{ kind: "work", start: Date.parse("2026-09-05T23:15:00-04:00"), end: Date.parse("2026-09-05T23:45:00-04:00"), label: "Saturday night upload", projectId: null, parts: [] }];
   const html = await render("2026-08-31");
   const hours = [...html.matchAll(/class="week-hour"[^>]*>([^<]+)</g)].map((m) => m[1]);
-  expect(hours[0]).toBe("12 AM");
+  expect(heads(html).at(-1)).toBe("Sat 5");
+  expect(html.match(/data-hour="2026-09-05-0"/g)).toHaveLength(2);
+  expect([hours[0], hours.at(-1)]).toEqual(["8 AM", "11 PM"]);
   const tops = [...html.matchAll(/class="week-block[^"]*"[^>]*style="top:(-?[\d.]+)px/g)].map((m) => Number(m[1]));
   expect(tops.every((top) => top >= 0)).toBe(true);
 });

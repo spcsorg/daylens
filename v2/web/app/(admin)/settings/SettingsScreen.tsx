@@ -195,7 +195,10 @@ export function OdooTab({ odoo, canEdit }: { odoo: Odoo; canEdit: boolean }) {
     run(async () => {
       const r = await saveOdooConnection({ url, database, login, apiKey }).catch(failed);
       setResult(r);
-      if (!r.ok) return;
+      if (!r.ok) {
+        if (!r.fields) notify({ text: r.message, error: true });
+        return;
+      }
       setApiKey("");
       pulsed();
       notify({ text: odoo ? "Saved. Odoo accepted the connection" : "Connected. Admins can send approved weeks from Approvals" });
