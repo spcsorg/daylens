@@ -72,7 +72,7 @@ function harness(env: Record<string, string>, opts: Partial<SupervisorOptions> =
 }
 
 test('a healthy helper: startup gap closes at hello, focus is stored, browser titles are not', async () => {
-  const h = harness({})
+  const h = harness({}, UNHURRIED)
   h.sup.start()
   await waitFor(() => h.sup.stats.lines > 20)
   const gaps = h.gaps()
