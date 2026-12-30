@@ -1,7 +1,7 @@
 name: Install and switch editions
 on:
   push:
-    branches: [main]
+    branches: [main, enterprise-wip]
     paths:
       - ".github/workflows/two-apps.yml"
       - ".github/switch.mjs"

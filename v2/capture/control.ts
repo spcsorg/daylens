@@ -15,7 +15,7 @@ export type DeleteWhat =
   | { kind: 'everything' }
 
 export type ControlMsg =
-  | { op: 'history_preview'; id: string; selected: string }
+  | { op: 'history_preview'; id: string; selected: string; transfer?: boolean }
   | { op: 'history_import' | 'history_cancel'; id: string; token: string }
   | { op: 'pause'; id: string; until: PauseFor }
   | { op: 'resume'; id: string }
@@ -95,7 +95,7 @@ export function handleControl(storage: Storage, raw: Record<string, unknown>, se
       case 'history_import':
       case 'history_cancel':
         try {
-          const result = msg.op === 'history_preview' ? storage.previewHistory(msg.selected)
+          const result = msg.op === 'history_preview' ? storage.previewHistory(msg.selected, msg.transfer === true)
             : msg.op === 'history_cancel' ? storage.discardHistory(msg.token) : storage.importHistory(msg.token)
           send({ op: 'reply', id, ok: true, result })
         } catch (error) {

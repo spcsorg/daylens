@@ -20,6 +20,7 @@ interface State {
   previous?: number
   waiting?: boolean
   cancelled?: boolean
+  review?: string
 }
 
 const FILES: Record<Edition, RegExp> = { personal: /^Daylens(\.app|\.exe)?$/, enterprise: /^Daylens Enterprise(\.app|\.exe)?$/ }
@@ -39,6 +40,7 @@ export function createHandOver({ dir, me, self, alive = isAlive, log = () => {},
   const file = dir && path.join(dir, 'open.json')
   let bounds: Bounds | undefined
   let switched = false
+  let review: string | undefined
   let previous: number | undefined
 
   function read<T>(name: string): T | null {
@@ -91,6 +93,8 @@ export function createHandOver({ dir, me, self, alive = isAlive, log = () => {},
     },
     /** The person switched here from the other. */
     switched: () => switched,
+    review: () => review,
+    dismissReview: () => { review = undefined },
 
     /** Takes over from the other and waits until it has stopped. False when both open at login and the other was the one in use. */
     async arrive(atLogin: boolean): Promise<boolean> {
@@ -101,6 +105,9 @@ export function createHandOver({ dir, me, self, alive = isAlive, log = () => {},
       const was = state()
       switched = was?.open === me && was.pid === 0 && !!was.bounds
       if (switched) bounds = was!.bounds
+      const source = was?.review
+      review = switched && !atLogin && was && was.at <= Date.now() + 1000 && was.at > Date.now() - 300_000 &&
+        typeof source === 'string' && (me === 'enterprise' ? source === 'personal' : /^[a-f0-9]{64}$/.test(source)) ? source : undefined
       previous = me === 'enterprise' && was?.open === me && was.pid === 0 ? was.previous : undefined
       if (!write('open.json', { open: me, pid: process.pid, at: Date.now(), waiting: !!previous } satisfies State)) return !previous
       if (running(was)) for (const until = Date.now() + quitMs; alive(was!.pid) && Date.now() < until; await wait(100));
@@ -139,11 +146,11 @@ export function createHandOver({ dir, me, self, alive = isAlive, log = () => {},
     },
 
     /** When personal opens Enterprise it keeps recording until Enterprise is ready. */
-    async leave(from: Bounds | undefined, open: (at: string) => Promise<void>, waitMs = openMs, onWaiting?: () => void): Promise<boolean> {
+    async leave(from: Bounds | undefined, open: (at: string) => Promise<void>, waitMs = openMs, onWaiting?: () => void, review?: string): Promise<boolean> {
       const at = other()
       if (!at) return false
       if (file) unwatchFile(file)
-      if (!write('open.json', { open: them, pid: 0, at: Date.now(), bounds: from, previous: onWaiting ? process.pid : undefined } satisfies State)) return false
+      if (!write('open.json', { open: them, pid: 0, at: Date.now(), bounds: from, review, previous: onWaiting ? process.pid : undefined } satisfies State)) return false
       try {
         await open(at)
       } catch (err) {

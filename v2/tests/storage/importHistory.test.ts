@@ -344,6 +344,10 @@ test('an hour citing a child session respects exclusions when its parent changes
     old.storage.db.prepare("INSERT INTO hours(start_wall_ms,end_wall_ms,tz,status,title,sources,updated_wall_ms) VALUES (?,?,'UTC','written','Hidden recipe',?,?)")
       .run(T0, T0 + HOUR, JSON.stringify([{ agent: 'codex', session: 'child' }]), T0 + HOUR)
     assert.equal(r.storage.previewHistory(old.dir).hours, 1)
+    old.storage.db.exec("UPDATE agent_hosts SET app_name='Secret Editor' WHERE app_id='example.secret'")
+    r.storage.setFirmApps([{ name: 'Secret Editor', from: T0 }])
+    assert.equal(r.storage.previewHistory(old.dir, true).hours, 0)
+    r.storage.setFirmApps([])
     r.storage.addExclusion({ match: 'app_id', value: 'example.secret', label: 'Secret' })
     const p = r.storage.previewHistory(old.dir)
     assert.equal(p.hours, 0)
@@ -447,3 +451,117 @@ for (const crossing of [false, true]) {
     }
   })
 }
+
+test('a consented edition transfer alone can cross a switch boundary, never a real pause, and replay adds nothing', () => {
+  const source = seed([T0, T0 + day])
+  const destination = rig()
+  try {
+    destination.storage.recordFrom(T0 + 2 * day)
+    destination.store.database.prepare('INSERT INTO pauses (since_wall_ms,ended_wall_ms) VALUES (?,?)').run(T0 + day, T0 + 2 * day)
+    destination.store.database.prepare('UPDATE pauses SET holder=NULL WHERE holder=?').run('edition')
+    destination.storage.rules.loadPauses()
+    assert.equal(destination.storage.previewHistory(source.dir).records, 0)
+    const preview = destination.storage.previewHistory(source.dir, true)
+    assert.equal(preview.records, 1)
+    assert.equal(destination.q('SELECT * FROM observations').length, 0)
+    destination.storage.importHistory(preview.token)
+    assert.equal(destination.q('SELECT * FROM intervals').length, 1)
+    assert.equal(destination.storage.previewHistory(source.dir, true).records, 0)
+    const back = source.storage.previewHistory(destination.dir, true)
+    assert.equal(back.records, 0)
+    assert.equal(back.rules, 1, 'only the user pause follows, never the other edition’s capture boundary')
+    assert.equal(destination.storage.rules.accepts(T0, null, null), false, 'late browser activity stays out')
+  } finally {
+    source.close()
+    destination.close()
+  }
+})
+
+for (const side of ['source', 'destination'] as const) {
+  test(`a closed ${side} rule protects a cited agent’s work and edits without observation links`, () => {
+    const source = rig()
+    const destination = rig()
+    try {
+      new AgentStore(source.storage.db)
+      source.storage.db.prepare("INSERT INTO agent_sessions(agent,session_id,origin,parent_session_id,first_wall_ms,last_wall_ms,recorded_wall_ms) VALUES ('codex','child','subagent','parent',?,?,?)")
+        .run(T0, T0 + 3 * HOUR, T0 + 3 * HOUR)
+      const host = source.storage.db.prepare("INSERT INTO agent_hosts(agent,session_id,app_id,app_name,basis,from_wall_ms) VALUES ('codex','parent',?,?,'process',?)")
+      host.run('sample.safe', 'Safe', T0)
+      host.run('sample.secret', 'Private Editor', T0 + 20 * MIN)
+      host.run('sample.safe', 'Safe', T0 + 40 * MIN)
+      const hour = source.storage.db.prepare("INSERT INTO hours(start_wall_ms,end_wall_ms,tz,status,title,summary,sources,updated_wall_ms) VALUES (?,?,'UTC','written','Session',?,?,?)")
+      const child = JSON.stringify([{ agent: 'codex', session: 'child' }])
+      hour.run(T0, T0 + HOUR, 'Withheld recipe', child, T0 + HOUR)
+      hour.run(T0 + HOUR, T0 + 2 * HOUR, 'Safe inventory', child, T0 + 2 * HOUR)
+      hour.run(T0 + 2 * HOUR, T0 + 3 * HOUR, 'Withheld receipt', JSON.stringify([{ app_id: 'Ledger.exe' }]), T0 + 3 * HOUR)
+      source.clock.t = T0 + 3 * HOUR
+      source.storage.editHour(T0, 'Withheld correction')
+      const controlled = side === 'source' ? source : destination
+      const adjacent = { name: 'Safe', from: T0 + 20 * MIN, to: T0 + 40 * MIN }
+      controlled.storage.setFirmApps([adjacent])
+      assert.equal(destination.storage.previewHistory(source.dir, true).hours, 3, 'the agent was in another app then')
+      controlled.storage.setFirmApps([
+        adjacent,
+        { name: 'Private Editor', from: T0 + 27 * MIN, to: T0 + 28 * MIN },
+        { name: 'Ledger', from: T0 + 2 * HOUR + MIN, to: T0 + 2 * HOUR + 2 * MIN },
+      ])
+      for (const transfer of [false, true]) {
+        const preview = destination.storage.previewHistory(source.dir, transfer)
+        assert.equal(preview.records, 0)
+        assert.equal(preview.hours, 1)
+        if (transfer) destination.storage.importHistory(preview.token)
+      }
+      assert.equal(destination.storage.hourAt(T0), null)
+      assert.equal(destination.storage.hourAt(T0 + HOUR)?.summary, 'Safe inventory')
+      assert.equal(destination.storage.hourAt(T0 + 2 * HOUR), null)
+      assert.equal(destination.storage.search('Withheld').length, 0)
+      assert.deepEqual(destination.q('SELECT * FROM corrections'), [])
+      assert.equal(destination.storage.previewHistory(source.dir, true).hours, 0)
+    } finally {
+      source.close()
+      destination.close()
+    }
+  })
+}
+
+test('a returning agent summary without its original host table honors known hosts on this computer', () => {
+  const source = rig()
+  const destination = rig()
+  try {
+    new AgentStore(destination.storage.db)
+    destination.storage.db.prepare("INSERT INTO agent_hosts(agent,session_id,app_id,app_name,basis,from_wall_ms) VALUES ('codex','original','sample.tool','Private Tool','process',?)").run(T0)
+    source.storage.db.prepare("INSERT INTO hours(start_wall_ms,end_wall_ms,tz,status,title,sources,updated_wall_ms) VALUES (?,?,'UTC','written','Private instructions',?,?)")
+      .run(T0, T0 + HOUR, JSON.stringify([{ agent: 'codex', session: 'original' }]), T0 + HOUR)
+    const preview = destination.storage.previewHistory(source.dir, true)
+    assert.equal(preview.hours, 1)
+    destination.storage.setFirmApps([{ name: 'Private Tool', from: T0 + MIN, to: T0 + 2 * MIN }])
+    assert.throws(() => destination.storage.importHistory(preview.token), /expired_history/)
+    assert.equal(destination.storage.previewHistory(source.dir, true).hours, 0)
+    assert.equal(destination.storage.search('instructions').length, 0)
+  } finally {
+    source.close()
+    destination.close()
+  }
+})
+
+test('an excluded parent host still protects the hour when only the other copy has the child link', () => {
+  const source = rig()
+  const destination = rig()
+  try {
+    new AgentStore(source.storage.db)
+    new AgentStore(destination.storage.db)
+    for (const store of [source.storage, destination.storage]) {
+      store.db.exec('DELETE FROM exclusions; DELETE FROM exclusion_periods')
+      store.rules.loadExclusions()
+    }
+    source.storage.db.prepare("INSERT INTO agent_sessions(agent,session_id,origin,parent_session_id,first_wall_ms,last_wall_ms,recorded_wall_ms) VALUES ('codex','child','subagent','parent',?,?,?)")
+      .run(T0, T0 + HOUR, T0 + HOUR)
+    source.storage.db.prepare("INSERT INTO hours(start_wall_ms,end_wall_ms,tz,status,title,sources,updated_wall_ms) VALUES (?,?,'UTC','written','Hidden note',?,?)")
+      .run(T0, T0 + HOUR, JSON.stringify([{ agent: 'codex', session: 'child' }]), T0 + HOUR)
+    destination.storage.db.prepare("INSERT INTO agent_hosts(agent,session_id,app_id,basis,from_wall_ms) VALUES ('codex','parent',NULL,'excluded',?)").run(T0 + MIN)
+    assert.equal(destination.storage.previewHistory(source.dir, true).hours, 0)
+  } finally {
+    source.close()
+    destination.close()
+  }
+})

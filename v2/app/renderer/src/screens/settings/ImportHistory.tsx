@@ -6,7 +6,7 @@ import { Button } from '../../ui/controls.tsx'
 import { Dialog, useToast } from '../../ui/overlays.tsx'
 import { Row } from './Row.tsx'
 
-const problems: Record<string, string> = {
+export const problems: Record<string, string> = {
   current_history: 'That’s the history you’re using. Choose a saved copy instead.',
   missing_history: 'Daylens couldn’t find daylens-v2.sqlite there. Choose the saved folder or the file inside it.',
   wrong_history: 'That file doesn’t contain Daylens V2 history. Choose daylens-v2.sqlite.',
@@ -18,7 +18,7 @@ const problems: Record<string, string> = {
   expired_history: 'Your history changed. Choose the file again to check what it will add.',
 }
 
-function dates({ first, last }: HistoryPreview): string {
+export function dates({ first, last }: HistoryPreview): string {
   if (first === null || last === null) return 'No recorded days'
   const date = (ms: number) => new Date(ms).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })
   return date(first) === date(last) ? date(first) : date(first) + ' – ' + date(last)
@@ -28,7 +28,7 @@ function count(n: number, what: string): string {
   return n.toLocaleString() + ' ' + what + (n === 1 ? '' : 's')
 }
 
-function additions(p: HistoryPreview): string {
+export function additions(p: HistoryPreview): string {
   const items = [
     p.records && count(p.records, 'activity record'),
     p.hours && count(p.hours, 'hour') + ' with saved text or edits',

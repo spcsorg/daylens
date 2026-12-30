@@ -141,7 +141,7 @@ function merge(src: Database.Database, storage: Storage, hidden: ReturnType<type
       window: null, pid: null, title: !browser && title ? cleanTitle(title).title : null, title_raw: null,
       title_state: browser ? 'withheld_browser' : title ? 'ok' : 'unavailable', detail: null, url,
     }
-    if ((kind === 'visit' && !url) || rules.excluded(row) || rules.visitExcluded(row, t) || !rules.accepts(t, id, url)) {
+    if ((kind === 'visit' && !url) || rules.excluded(row) || rules.visitExcluded(row, t, Math.max(t, end - 1)) || !rules.accepts(t, id, url)) {
       filtered++
       return
     }

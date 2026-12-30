@@ -886,3 +886,19 @@ test('400 imported days are visible to calendar, search and Chat without written
   assert.deepEqual(answer.results.hours.map(h => h.start_wall_ms), [start + 399 * day])
   read.close()
 })
+
+test('a closed firm rule in the middle of a legacy session keeps the excluded window out of the import', () => {
+  const { data, legacy, launch, open } = world()
+  legacy(root).db.close()
+  const r = rig(data)
+  r.storage.setFirmApps([{ name: 'Paint', from: start + 10000, to: start + 20000 }])
+  r.close()
+  const result = launch()
+  assert.equal(result.status, 0, result.stderr)
+  const db = open()
+  try {
+    assert.deepEqual(db.prepare("SELECT app_name FROM observations WHERE kind='focus'").pluck().all(), ['Write'])
+  } finally {
+    db.close()
+  }
+})

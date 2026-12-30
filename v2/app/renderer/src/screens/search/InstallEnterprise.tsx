@@ -1,4 +1,4 @@
-// The one step between Search's four Enters and Daylens Enterprise arriving on this computer.
+// The one step between Search and Daylens Enterprise arriving on this computer.
 import { useEffect, useRef, useState } from 'react'
 import type { InstallFailure, ShellState } from '../../../../shared/types.ts'
 import { Button } from '../../ui/controls.tsx'
@@ -19,7 +19,7 @@ const FAILED: Record<InstallFailure, string> = {
 export function InstallEnterprise({ install, onInstall, onClose }: { install: NonNullable<ShellState['enterprise_install']>; onInstall: () => void; onClose: () => void }) {
   const [sees, setSees] = useState(false)
   const box = useRef<HTMLDivElement>(null)
-  // No button has the focus, so another quick Enter after the four does nothing.
+  // Keep the Enter that opened the offer from accepting it.
   useEffect(() => box.current?.focus(), [])
   const { step, failed } = install
   const installing = step?.step === 'install'
@@ -27,7 +27,7 @@ export function InstallEnterprise({ install, onInstall, onClose }: { install: No
     <Dialog label="Install Daylens Enterprise" onClose={installing ? () => {} : onClose}>
       <div ref={box} tabIndex={-1} className="install-enterprise">
         <h2>Install Daylens Enterprise?</h2>
-        <p>Daylens downloads it and moves you there. Your personal history stays on this computer.</p>
+        <p>Daylens downloads it and moves you there. You can review your history there before importing anything.</p>
         <p>Personal Daylens keeps recording until you start Enterprise.</p>
         <button type="button" className="install-sees" aria-expanded={sees} onClick={() => setSees(!sees)}>
           {firmSees('your firm')}

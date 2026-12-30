@@ -71,19 +71,19 @@ function visit(title) {
   exec(`INSERT INTO urls (url, title) VALUES ('https://${title.replaceAll(' ', '-')}.example/', '${title}'); INSERT INTO visits (url, visit_time, transition) VALUES (last_insert_rowid(), ${at}, 805306368);`)
 }
 
-/** The word and Enter four times in Search. The answer is how long until the other's window was there. */
+/** The word and Enter in Search, then Switch only. The answer is how long until the other's window was there. */
 async function change(w, word, to) {
   const from = await w.at()
   await until('Search', () => w.press('Search'))
   await until('the field', () => w.js("document.activeElement?.tagName === 'INPUT'"))
   await w.type(word)
   await sleep(500)
-  for (let i = 0; i < 3; i++) await w.enter()
+  await w.enter()
   await sleep(800)
-  assert.ok(running(to === enterprise ? personal : enterprise) && !running(to), 'three presses do nothing')
+  assert.ok(running(to === enterprise ? personal : enterprise) && !running(to), 'the choice leaves both histories alone')
   forget(to)
   const began = Date.now()
-  void w.enter()
+  await until('Switch only', () => w.press('Switch only'))
   const next = await page(to)
   const took = Date.now() - began
   w.close()
@@ -113,7 +113,6 @@ try {
   await until('Search input', () => p.js("document.activeElement?.tagName === 'INPUT'"))
   await p.type('enterprise')
   await sleep(500)
-  for (let i = 0; i < 3; i++) await p.enter()
   assert.ok(!(await p.text()).includes('Install Daylens Enterprise?'))
   await p.enter()
   await until('Enterprise installer', () => p.press('Install'))
@@ -145,6 +144,7 @@ try {
     if (!(await e.press('Continue')) && !(await e.press('Continue without'))) await e.press('Open System Settings')
     await sleep(1500)
   })
+  await until('leave personal history behind', () => e.press('Skip'))
   visit('kestrel payroll')
   if (WIN) await sleep(70_000)
   else await until('Enterprise keeps its page', () => pages(enterprise).includes('kestrel payroll'), 120_000)
@@ -158,10 +158,10 @@ try {
   await until('Apps', () => e.press('Apps'))
   await e.js('resizeTo(1000, 640); moveTo(40, 50)')
   await sleep(1500)
-  let r = await change(e, 'personal', personal)
+  let r = await change(e, 'Individual', personal)
   p = r.next
   await until('personal records again', async () => (await p.shell()).capture === 'running')
-  say(`PASS Personal and Enter four times: personal opened in ${r.took} ms at ${r.at}`)
+  say(`PASS Individual and Switch only: personal opened in ${r.took} ms at ${r.at}`)
   const away = fingerprint(enterprise)
   assert.ok(Object.keys(away).length > 3)
   visit('seed shop')
@@ -177,12 +177,12 @@ try {
   await until('Enterprise records again', async () => (await e.shell()).capture === 'running')
   assert.equal(await e.screen(), 'Apps')
   assert.ok((await e.shell()).workAccount.member)
-  say(`PASS Enterprise and Enter four times: Enterprise opened in ${r.took} ms at ${r.at}, signed in, on Apps where it was left`)
+  say(`PASS Enterprise and Switch only: Enterprise opened in ${r.took} ms at ${r.at}, signed in, on Apps where it was left`)
   visit('kestrel invoices')
   if (WIN) await sleep(5000)
   else await until('Enterprise keeps its page', () => pages(enterprise).includes('kestrel invoices'), 120_000)
   assert.deepEqual(pages(enterprise), WIN ? [] : ['kestrel invoices', 'kestrel payroll'])
-  r = await change(e, 'personal', personal)
+  r = await change(e, 'Individual', personal)
   p = r.next
   await until('personal records again', async () => (await p.shell()).capture === 'running')
   assert.equal(await p.screen(), 'Chat')

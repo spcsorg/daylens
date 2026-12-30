@@ -31,6 +31,7 @@ export const FIRM_WEEK = 'Saving or sending a week shares its hours, tasks and n
 export const FIRM_FOLDERS = 'Your firm’s server saves your department and client choices to put your usual work first. They don’t change your assignments.'
 export const FIRM_CHAT = 'When you ask in firm-hosted Chat, your firm’s server passes the conversation and relevant activity to Anthropic. This can include titles, file names and web addresses. They stay out of the dashboard.'
 export const FIRM_WHEN = 'Keep any session private in Today. Pause any time in Settings. Recording & privacy lists the apps your firm excludes.'
+export const FIRM_TRANSFER = 'If you choose to add personal history, work that matches a client can sync to your firm, even from before you joined.'
 
 export const WRONG_CODE = 'That code didn’t work. Try the newest email.'
 

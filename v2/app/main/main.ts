@@ -36,7 +36,7 @@ import type { Exclusion } from '../shared/settings.ts'
 import { openedAtLogin, opensAtLogin, setOpensAtLogin } from './loginItem.ts'
 import { isDaylens } from './ownApp.ts'
 import { closeGuide } from './macAccess.ts'
-import { appData, dataDir, MOVE_FIRST, PACKAGED_HELPER, paths, selectWorkMember, STORE } from './paths.ts'
+import { appData, dataDir, otherHistory, MOVE_FIRST, PACKAGED_HELPER, paths, selectWorkMember, STORE } from './paths.ts'
 import { pauseReminders } from './pauseReminder.ts'
 import { loadPrefs, writePrefs, type Prefs } from './prefs.ts'
 import { createTray } from './tray.ts'
@@ -338,6 +338,7 @@ function shellState(): ShellState {
     wayland_addon: waylandAddon(),
     bench: BENCH,
     other_app: !!handOver.other(),
+    review_history: !!handOver.review() && started && (!work || verified),
     connecting: !!work?.member && !!prefs.onboarded && !started,
     ...(enterprise && { enterprise_install: { offered: (testInstall.pins ?? RELEASE_PINS).length > 0 || !!enterprise.installed(), ...installState } }),
     ...(handOver.switched() && prefs.place && { place: prefs.place }),
@@ -781,6 +782,7 @@ const ctx: Ctx = {
   sync: () => sync?.refresh(),
   quit: () => void quit(),
   switchApp,
+  transferHistory,
   installEnterprise,
   cancelEnterpriseInstall,
   requests,
@@ -841,7 +843,39 @@ const openOther = (to: string) => new Promise<void>((resolve, reject) => {
 })
 
 let switching = false
-async function switchApp(place: Place, waitMs?: number): Promise<ActionResult> {
+let transferToken: string | undefined
+let transferring = false
+async function transferHistory(action: Extract<Action, { a: 'transfer_history' }>): Promise<ActionResult> {
+  const source = handOver.review()
+  const selected = source && otherHistory(source)
+  if (!selected || !started || (work && (!verified || !work.member || work.sync?.state === 'denied'))) return { ok: false, error: 'denied' }
+  if (transferring || switching) return { ok: false, error: 'busy' }
+  transferring = true
+  try {
+    if (action.step === 'preview') {
+      const r = await capture.request({ op: 'history_preview', selected, transfer: true })
+      transferToken = r.ok ? (r.result as { token: string }).token : undefined
+      return r.ok ? { ok: true, result: r.result } : { ok: false, error: r.error ?? 'failed' }
+    }
+    const cancel = action.step === 'cancel'
+    if (!cancel && (action.step !== 'import' || !transferToken || action.token !== transferToken)) return { ok: false, error: 'expired_history' }
+    if (transferToken) {
+      const r = await capture.request({ op: cancel ? 'history_cancel' : 'history_import', token: transferToken })
+      transferToken = undefined
+      if (!r.ok) return { ok: false, error: r.error ?? 'failed' }
+      if (!cancel) sync?.refresh()
+    }
+    handOver.dismissReview()
+    pushShell()
+    return { ok: true }
+  } finally {
+    transferring = false
+  }
+}
+
+async function switchApp(place: Place, review = false, waitMs?: number): Promise<ActionResult> {
+  if (transferring || (review && (!started || (work && (!verified || !work.member || work.sync?.state === 'denied'))))) return { ok: false, error: 'denied' }
+  const source = review ? work ? path.basename(dataDir()) : 'personal' : undefined
   if (quitting || switching || !handOver.other()) return { ok: false, error: 'missing' }
   if (handOver.waiting()) {
     await quit()
@@ -858,7 +892,7 @@ async function switchApp(place: Place, waitMs?: number): Promise<ActionResult> {
       if (waitMs) { installState = { failed: 'failed' }; pushShell() }
       return { ok: false, error: 'failed' }
     }
-    const moved = await handOver.leave(from, openOther, waitMs, () => win?.hide())
+    const moved = await handOver.leave(from, openOther, waitMs, () => win?.hide(), source)
     if (quitting) return { ok: false, error: 'busy' }
     if (moved) {
       await prepareToQuit()
@@ -879,7 +913,7 @@ async function switchApp(place: Place, waitMs?: number): Promise<ActionResult> {
     return { ok: true }
   }
   await prepareToQuit()
-  if (await handOver.leave(from, openOther, waitMs)) exit()
+  if (await handOver.leave(from, openOther, waitMs, undefined, source)) exit()
   else {
     // The other never came, so this one opens again.
     reopen()
@@ -906,7 +940,7 @@ async function installEnterprise(place: Place): Promise<ActionResult> {
   }
   if (!handOver.found(result.app)) return fail('failed')
   // A new app's first launch is checked by the system and can take a while.
-  return switchApp(place, 120_000)
+  return switchApp(place, true, 120_000)
 }
 
 function cancelEnterpriseInstall(): void {

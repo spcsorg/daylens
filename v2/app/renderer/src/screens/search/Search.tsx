@@ -47,7 +47,7 @@ function rows(r: SearchResults, t: SearchTime | null, limit: Limit): { found: Ro
 /** Search across every day: the time on an app or site named, and what was seen, grouped as people remember it, each
  * opening the thing itself. Before anything is typed it offers where you left off, as Raycast and Linear offer recents.
  * With `chat`, a question is answered here: `ask` takes it to Chat when no AI has been chosen yet. `other`: typing its
- * word and pressing Enter four times opens the other Daylens on this computer. */
+ * word and pressing Enter opens the other Daylens on this computer. */
 export function SearchOverlay({ onClose, onOpenHour, onOpenDate, chat, other }: { other?: { word: string; open: () => void }; onClose: () => void; onOpenHour: (startMs: number) => void; onOpenDate: (unit: PageUnit, date: string) => void; chat?: { show: () => void; ask: (text: string) => void } }) {
   const [text, setText] = useState('')
   const [limit, setLimit] = useState<Limit>({ things: FIRST, hours: FIRST })
@@ -199,13 +199,12 @@ export function SearchOverlay({ onClose, onOpenHour, onOpenDate, chat, other }: 
   }
 
   const last = aside.at(-1)
-  const presses = useRef(0)
-  useEffect(() => void (presses.current = 0), [typed])
+  const command = other && (typed.toLowerCase() === other.word || (other.word === 'individual' && typed.toLowerCase() === 'personal')) ? other : undefined
   const onKey = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.nativeEvent.isComposing) return
-    if (other && e.key === 'Enter' && asked === null && typed.toLowerCase() === other.word) {
+    if (command && e.key === 'Enter') {
       e.preventDefault()
-      if (!e.repeat && ++presses.current === 4) other.open()
+      if (!e.repeat) command.open()
       return
     }
     if (asked !== null) {
@@ -284,12 +283,15 @@ export function SearchOverlay({ onClose, onOpenHour, onOpenDate, chat, other }: 
             )}
           </span>
         </div>
+        {command && <div className="search-results">
+          <SearchResult icon={tile(<Icon name="chevron-right" />)} title={command.word === 'individual' ? 'Switch to Individual' : 'Switch to Enterprise'} meta="Choose whether to bring your history" end={<kbd>Enter</kbd>} selected onHover={() => {}} onClick={command.open} />
+        </div>}
         {asked !== null && (
           <div className="search-answer">
             <Thread exchanges={aside} onOpenHour={(at) => (close(), onOpenHour(at))} />
           </div>
         )}
-        <div className={`search-results${stale ? ' stale' : ''}`} ref={list} hidden={asked !== null}>
+        <div className={`search-results${stale ? ' stale' : ''}`} ref={list} hidden={asked !== null || !!command}>
           {highlight && <span className="search-highlight" style={{ transform: `translateY(${highlight.top}px)`, height: highlight.height }} />}
           {!typed && recents.length > 0 && (
             <div className="search-group">

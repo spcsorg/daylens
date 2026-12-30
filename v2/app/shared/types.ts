@@ -128,7 +128,8 @@ type CoreAction =
   | { a: 'report_answer' }
   | { a: 'restart_capture' }
   // Closes this Daylens and opens the other on this computer in its place. `place`: where to come back to.
-  | { a: 'switch_app'; place: Place }
+  | { a: 'switch_app'; place: Place; review?: boolean }
+  | { a: 'transfer_history'; step: 'preview' | 'cancel' | 'import'; token?: string }
   | { a: 'install_enterprise'; place: Place }
   | { a: 'cancel_enterprise_install' }
   | { a: 'bench'; marks: Record<string, number> }
@@ -166,6 +167,7 @@ export interface ShellState {
   // Both personal Daylens and Daylens Enterprise are on this computer.
   connecting?: boolean
   other_app: boolean
+  review_history?: boolean
   /** Personal Daylens: whether Enterprise can be installed from here, and how an install is going. */
   enterprise_install?: { offered: boolean; step?: InstallStep; failed?: InstallFailure }
   // Where the person was when they last switched away, on switching back.

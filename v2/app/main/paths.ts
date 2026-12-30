@@ -42,10 +42,22 @@ export function selectWorkMember(member: WorkMember | null): void {
 export function dataDir(): string {
   if (memberDir === null) throw new Error('denied')
   if (memberDir) return memberDir
+  return personalData()
+}
+
+function personalData(): string {
   if (process.env.DAYLENS_V2_DATA_DIR) return process.env.DAYLENS_V2_DATA_DIR
   if (process.platform === 'darwin') return path.join(os.homedir(), 'Library', 'Application Support', DATA_NAME)
   if (process.platform === 'win32') return path.join(process.env.APPDATA ?? path.join(os.homedir(), 'AppData', 'Roaming'), DATA_NAME)
   return path.join(process.env.XDG_DATA_HOME ?? path.join(os.homedir(), '.local', 'share'), DATA_NAME.toLowerCase().replaceAll(' ', '-'))
+}
+
+// Resolve only the two local record layouts. The renderer never chooses a source path.
+export function otherHistory(source: string): string | undefined {
+  if (memberDir) return source === 'personal' ? personalData() : undefined
+  if (memberDir === null || !/^[a-f0-9]{64}$/.test(source)) return
+  const shell = process.env.DAYLENS_SHELL_DIR
+  return path.join(shell ? path.join(shell, 'Enterprise') : path.join(appData(), paths.shellName + ' Enterprise'), 'members', source)
 }
 
 // Electron's appData ignores HOME on macOS; this follows it, as dataDir() does, so a launch with another HOME keeps its

@@ -23,7 +23,8 @@ export interface Ctx {
   // Sends the firm what changed, rather than at the next quarter of an hour.
   sync(): void
   quit(): void
-  switchApp(place: Place): Promise<ActionResult>
+  switchApp(place: Place, review?: boolean): Promise<ActionResult>
+  transferHistory(action: Extract<Action, { a: 'transfer_history' }>): Promise<ActionResult>
   installEnterprise(place: Place): Promise<ActionResult>
   cancelEnterpriseInstall(): void
   requests: AssistantRequests

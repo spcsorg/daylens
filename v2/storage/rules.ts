@@ -100,6 +100,11 @@ export function searchFence(pending: readonly Tombstone[]): { sql: string; param
   return { sql: parts.length ? parts.join(' AND ') : '1', params }
 }
 
+function switchBoundary(p: PauseState): boolean {
+  // Older switches had no holder. Timed user pauses always have a gap, imported pauses have no until time.
+  return (p.holder === 'edition' || p.holder === null) && p.app_id === null && p.gap_id === null && p.ended_wall_ms !== null && p.until_wall_ms === p.ended_wall_ms
+}
+
 export class Rules {
   tombstones: Tombstone[] = []
   pauses: PauseState[] = []
@@ -139,6 +144,13 @@ export class Rules {
   removedObservation(run: string, seq: number): boolean {
     const max = this.deletedSeqs.get(run)
     return max !== undefined && seq <= max
+  }
+
+  // A switch blocks automatic backfill. Only the confirmed transfer can bring over the other edition’s rows.
+  forTransfer(): Rules {
+    const rules = new Rules(this.db, this.now)
+    rules.pauses = rules.pauses.filter(p => !switchBoundary(p))
+    return rules
   }
 
   loadPauses(): void {
@@ -189,8 +201,8 @@ export class Rules {
   }
 
   /** Paused, past retention, or deleted material is never written. */
-  accepts(eventWallMs: number, appId: string | null, url: string | null): boolean {
-    for (const p of this.pauses) if (eventWallMs >= p.since_wall_ms && eventWallMs < pauseEnd(p) && pauseCovers(p, appId)) return false
+  accepts(eventWallMs: number, appId: string | null, url: string | null, recorded = false): boolean {
+    for (const p of this.pauses) if (!(recorded && switchBoundary(p)) && eventWallMs >= p.since_wall_ms && eventWallMs < pauseEnd(p) && pauseCovers(p, appId)) return false
     if (this.retentionDays !== null && eventWallMs < this.now() - this.retentionDays * DAY_MS) return false
     for (const t of this.tombstones) {
       const inRange = (t.from_wall_ms === null || eventWallMs >= t.from_wall_ms) && (t.to_wall_ms === null || eventWallMs < t.to_wall_ms)

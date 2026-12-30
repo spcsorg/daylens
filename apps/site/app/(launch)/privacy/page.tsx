@@ -213,7 +213,9 @@ export default function PrivacyPage() {
           </p>
           <h3>When you start Daylens in Enterprise</h3>
           <p>
-            Recording starts when you press Start Daylens. The app sends a device ID, operating system, app version
+            Recording starts when you press Start Daylens. If you choose to import personal history when switching
+            editions, earlier work that matches a client can also sync to the firm. Daylens shows the dates and counts
+            for your approval. Your original history stays in place. The app sends a device ID, operating system, app version
             and last check-in to your firm. Work sync sends time matched to a client, the client and project,
             the app and kind of work, and changes you make to entries. Captured window titles, file names and
             web addresses stay out of work sync.

@@ -38,6 +38,7 @@ const route = async (req, res) => {
     'POST /v1/client/sign_ins/si_1/attempt_first_factor': { response: { id: 'si_1', status: 'complete', first_factor_verification: factor('verified'), created_session_id: 'sess_1' } },
     'POST /v1/client/sessions/sess_1/tokens': { jwt: 'invented-session' },
     'GET /api/desktop/me': member,
+    'GET /api/desktop/firm/folders': { data: { ai: null, departments: [], clients: [], selected: { departmentId: null, clientIds: [] } } },
     'GET /api/desktop/sync': { clients: [], projects: [], timeZone: 'America/Phoenix' },
     'POST /api/desktop/sync': { ok: true },
     'GET /api/desktop/update': {},

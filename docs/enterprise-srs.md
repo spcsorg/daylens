@@ -16,7 +16,7 @@ Sign-in, the welcome and, on a Mac, the window permission stand beside one paint
 
 After sign-in, pick a department and clients from your current assignments. The choices put your usual work first in the project picker and can be changed in Settings › Account. If your server predates folders, go straight to the welcome.
 
-The final page has a greeting by first name, the firm, what a week looks like, and Start Daylens. Before it is pressed no work is recorded, read or sent, and nothing from before then joins the record later (`recordFrom` in `v2/storage/index.ts`). Setup doesn't say what the firm sees. That list is whole in Settings › Account and behind the link on the web's /start; the words are `FIRM_SEES` and `FIRM_NEVER_SEES` in `v2/app/renderer/src/screens/onboarding/copy.ts`, and must agree with [Work account sync](privacy-and-security.md#work-account-sync).
+The final page has a greeting by first name, the firm, what a week looks like, and Start Daylens. Before it is pressed no work is recorded, read or sent, and nothing from before then joins the record automatically. After Start, a person can review and explicitly import older activity from personal Daylens. Client matches from this import can sync to the firm (`recordFrom` in `v2/storage/index.ts`). Setup doesn't say what the firm sees. That list is whole in Settings › Account and behind the link on the web's /start; the words are `FIRM_SEES` and `FIRM_NEVER_SEES` in `v2/app/renderer/src/screens/onboarding/copy.ts`, and must agree with [Work account sync](privacy-and-security.md#work-account-sync).
 
 ### Work email sign-in
 

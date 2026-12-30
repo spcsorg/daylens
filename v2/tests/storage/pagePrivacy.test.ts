@@ -82,3 +82,15 @@ test("one browser profile's resume, or its connecting unpaused, leaves another p
   assert.deepEqual(r.storage.pausedApps(), [], 'its own profile resumes it')
   r.close()
 })
+
+test('a delayed page import respects closed firm rules and their exact boundary', () => {
+  const r = rig()
+  try {
+    r.storage.setFirmApps([{ name: 'Browser', from: T0 + 10, to: T0 + 30 }])
+    const rows = [9, 10, 29, 30].map(n => page(T0 + n, 'https://example.org/', 'Page ' + n))
+    assert.deepEqual(r.storage.importObservations(rows), { imported: 2, refused: 2 })
+    assert.deepEqual(r.q("SELECT title FROM observations WHERE kind='page' ORDER BY event_wall_ms"), [{ title: 'Page 9' }, { title: 'Page 30' }])
+  } finally {
+    r.close()
+  }
+})

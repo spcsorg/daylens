@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { FIRM_CHAT, FIRM_FOLDERS, FIRM_NEVER_SEES, FIRM_SEES, FIRM_WEEK, FIRM_WHEN, FIRM_WHO, firmSees } from "../../../app/renderer/src/screens/onboarding/copy";
+import { FIRM_TRANSFER, FIRM_CHAT, FIRM_FOLDERS, FIRM_NEVER_SEES, FIRM_SEES, FIRM_WEEK, FIRM_WHEN, FIRM_WHO, firmSees } from "../../../app/renderer/src/screens/onboarding/copy";
 import { Dialog } from "../ui/controls";
 import type { WorkPlatform } from "../../../app/shared/workRelease";
 import { installerLink } from "./actions";
@@ -64,7 +64,7 @@ export function Download({ name, firm, email, ask, platform }: { platform: WorkP
           <List title={`${firm} sees`} items={FIRM_SEES} />
           <List title={`${firm} never sees`} items={FIRM_NEVER_SEES} />
           <p className="muted">{FIRM_WHO}</p>
-          <p className="muted">{FIRM_WEEK}</p>
+          <p className="muted">{FIRM_WEEK} {FIRM_TRANSFER}</p>
           <p className="muted">{FIRM_FOLDERS}</p>
           <p className="muted">{FIRM_WHEN}</p>
           <p className="muted">{FIRM_CHAT}</p>

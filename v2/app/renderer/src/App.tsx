@@ -6,6 +6,7 @@ import { act, bridge, query, useQuery, useShell } from './lib/api.ts'
 import { useFirmPages } from './lib/firm.ts'
 import { addDays, dateKey } from './lib/format.ts'
 import { Apps, type AppsNav } from './screens/apps/Apps.tsx'
+import { SwitchEdition, ReviewHistory } from './screens/search/SwitchEdition.tsx'
 import { AssistantRequests } from './screens/assistants/AssistantRequests.tsx'
 import { Chat } from './screens/chat/Chat.tsx'
 import { loadHarnesses } from './screens/chat/store.ts'
@@ -160,9 +161,11 @@ function Shell() {
     void runBench({ setScreen, setTodayNav })
   }, [shell?.bench])
 
-  const switchApp = async () => {
+  const [choosing, choose] = useState(false)
+  const switchApp = async (review = false) => {
+    choose(false)
     if (sending()) return toast({ text: 'Your timesheet is still being saved. Try again in a moment.', error: true })
-    const r = await act({ a: 'switch_app', place: { screen, date: todayNav.date, scope: todayNav.scope } }).catch(() => null)
+    const r = await act({ a: 'switch_app', review, place: { screen, date: todayNav.date, scope: todayNav.scope } }).catch(() => null)
     if (!r?.ok) toast({ text: 'The other Daylens couldn’t be opened.', error: true })
   }
   const [installing, setInstalling] = useState(false)
@@ -245,7 +248,13 @@ function Shell() {
           </div>
         </div>
       </TopbarSlot>
-      {search && <SearchOverlay onClose={() => setSearch(false)} onOpenHour={openHour} onOpenDate={openDate} chat={chats ? { show: () => setScreen('chat'), ask: askInChat } : undefined} other={toOther && { word: work ? 'personal' : 'enterprise', open: toOther }} />}
+      {search && <SearchOverlay onClose={() => setSearch(false)} onOpenHour={openHour} onOpenDate={openDate} chat={chats ? { show: () => setScreen('chat'), ask: askInChat } : undefined} other={toOther && { word: work ? 'individual' : 'enterprise', open: () => {
+        if (!shell.other_app) return toOther()
+        setSearch(false)
+        choose(true)
+      } }} />}
+      {choosing && <SwitchEdition work={!!work} onClose={() => choose(false)} onSwitch={switchApp} />}
+      {shell.review_history && <ReviewHistory firm={work?.member?.orgName} />}
       {install && (installing || install.step) && (
         <InstallEnterprise install={install} onInstall={installEnterprise} onClose={() => (setInstalling(false), void act({ a: 'cancel_enterprise_install' }))} />
       )}

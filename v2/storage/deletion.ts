@@ -683,7 +683,7 @@ export class Deleter {
       if (opts.stopAfter === step) throw new Error(`stopped after ${step}`)
     }
     const rules = new Rules(db, () => nowWallMs)
-    const derived = new Derived(db, { cut: (s, e, row) => rules.cut(s, e, row), admit: (row) => rules.accepts(row.event_wall_ms, row.app_id, row.url) })
+    const derived = new Derived(db, { cut: (s, e, row) => rules.cut(s, e, row), admit: (row) => rules.accepts(row.event_wall_ms, row.app_id, row.url, true) })
     const args = bounds(t)
     const { from, to } = args
     const bounded = t.from_wall_ms !== null && t.to_wall_ms !== null

@@ -9,8 +9,10 @@ import {
   AGENT_MIGRATIONS, agentDeletedRecordsMigration, agentDeletedSessionsMigration, agentDeletedSpansMigration,
   agentDeletedSpansAppMigration, agentDeletedSpansWholeRangeMigration,
 } from '../capture/agents/store.ts'
-import type { ObservationRow } from '../capture/normalize.ts'
+import { admitsSpan, type Span } from '../capture/agents/withheld.ts'
+import type { ObservationRow, Privacy } from '../capture/normalize.ts'
 import { DB_FILE, MAX_ROW_SPAN_MS, SCHEMA_VERSION, Store } from '../capture/store.ts'
+import { AgentPolicy } from './agentPolicy.ts'
 import { fenceEdges } from './deletion.ts'
 import { Derived, HOUR_MS, MAX_INTERVAL_MS, hoursOf } from './derive.ts'
 import { indexHour, pendingVerdict, type HourSource } from './hours.ts'
@@ -123,7 +125,7 @@ function unsafeStops(source: Database.Database, db: Database.Database, local: Ru
   return skip
 }
 
-export function openHistory(selected: string, live: Store, local: Rules): SavedHistory {
+export function openHistory(selected: string, live: Store, local: Rules, transfer = false): SavedHistory {
   const dir = mkdtempSync(path.join(path.dirname(live.file), '.upgrade-'))
   let store: Store | undefined
   try {
@@ -141,7 +143,7 @@ export function openHistory(selected: string, live: Store, local: Rules): SavedH
       for (const tombstone of local.tombstones) fenceEdges(copy.database, tombstone, () => copy.allocateObservationId())
     })()
     copy.database.pragma('query_only = ON')
-    return new SavedHistory(store)
+    return new SavedHistory(store, transfer)
   } catch (error) {
     store?.close()
     rmSync(dir, { recursive: true, force: true })
@@ -157,7 +159,10 @@ export class SavedHistory {
   readonly token = randomUUID()
   private readonly store: Store
 
-  constructor(store: Store) {
+  private readonly transfer: boolean
+
+  constructor(store: Store, transfer = false) {
+    this.transfer = transfer
     this.store = store
   }
 
@@ -171,7 +176,9 @@ export class SavedHistory {
     const db = live.database
     if (write && !db.inTransaction) throw new Error('transaction required')
     const source = this.store.database
-    const saved = new Rules(source, Date.now)
+    if (this.transfer) local = local.forTransfer()
+    const sourceRules = new Rules(source, Date.now)
+    const saved = this.transfer ? sourceRules.forTransfer() : sourceRules
     // The saved copy was pruned on its own clock. Only this computer's retention cutoff advances.
     saved.retentionDays = null
     const result: HistoryPreview = { token: this.token, first: null, last: null, addedDay: null, records: 0, hours: 0, rules: 0 }
@@ -306,8 +313,20 @@ export class SavedHistory {
       ...(hasTable(conn, 'agent_deleted_records') ? [conn.prepare("SELECT 1 FROM agent_deleted_records WHERE agent=@agent AND kind='session' AND key=@session")] : []),
       ...(hasTable(conn, 'agent_deleted_spans') ? [conn.prepare('SELECT 1 FROM agent_deleted_spans WHERE agent=@agent AND session_id=@session AND from_wall_ms<@end AND to_wall_ms>@start')] : []),
     ])
-    const hosts = hasTable(source, 'agent_hosts') ? dbHostLookup(source) : null
-    const changes = hosts && source.prepare('SELECT from_wall_ms FROM agent_hosts WHERE agent=? AND session_id=? AND from_wall_ms>? AND from_wall_ms<?').pluck()
+    const periods = [...local.exclusionPeriods, ...saved.exclusionPeriods]
+    const excluded = (id: string | null, path: string | null, name: string | null, site: string | null, from: number, to: number) => {
+      const matches = (privacy: Privacy) => privacy.excludes(id, path, null, name) || privacy.siteExcluded(site)
+      return matches(local.privacy) || periods.some(p => p.from < to && p.to > from && p.from < p.to && matches(p.privacy))
+    }
+    let unknown: Span[] | undefined
+    // A returning hour can cite an agent without carrying its original host table.
+    const traces = [source, db].filter(conn => hasTable(conn, 'agent_hosts')).map(conn => ({
+      hosts: dbHostLookup(conn),
+      changes: conn.prepare('SELECT from_wall_ms FROM agent_hosts WHERE agent=? AND session_id=? AND from_wall_ms>? AND from_wall_ms<?').pluck(),
+    }))
+    const lookups = traces.map(t => t.hosts)
+    // A parent link and its redacted host can be on opposite sides of a switch.
+    if (traces.length === 2) lookups.push(dbHostLookup(source, db), dbHostLookup(db, source))
     const find = db.prepare('SELECT id, sources, observations FROM hours WHERE start_wall_ms=?')
     const corrections = source.prepare('SELECT * FROM corrections WHERE hour_id=? AND undone_wall_ms IS NULL ORDER BY id')
     const localFields = db.prepare('SELECT DISTINCT field FROM corrections WHERE hour_id=?').pluck()
@@ -326,20 +345,34 @@ export class SavedHistory {
       const apps = new Set<string | null>([null])
       const withheld = sources.some(s => {
         if (s.app_id) apps.add(s.app_id)
-        if (local.privacy.excludes(s.app_id ?? null, null) || local.privacy.siteExcluded(s.site ?? null)) return true
+        if (excluded(s.app_id ?? null, s.app_id ?? null, null, s.site ?? null, start, end)) return true
         if (!s.agent || !s.session) return false
         const agent = s.agent as Agent
-        const seen = new Set<string>()
+        const sessions = new Set([s.session])
         const times = new Set([start])
-        for (let session: string | null = s.session; session && !seen.has(session); session = hosts?.parent(agent, session) ?? null) {
-          seen.add(session)
+        for (const session of sessions) {
           if (deleted.some(q => q.get({ agent, session, start, end }))) return true
-          if (changes) for (const at of changes.all(agent, session, start, end) as number[]) times.add(at)
+          for (const { hosts, changes } of traces) {
+            const parent = hosts.parent(agent, session)
+            if (parent) sessions.add(parent)
+            for (const at of changes.all(agent, session, start, end) as number[]) times.add(at)
+          }
         }
-        if (hosts) for (const at of times) {
-          const host = resolveHost(hosts, agent, s.session, at)
-          if (host?.excluded || (host && local.privacy.excludes(host.app_id, host.app_path))) return true
-          if (host?.app_id) apps.add(host.app_id)
+        const edges = [...times].sort((a, b) => a - b)
+        for (const [i, at] of edges.entries()) {
+          const until = edges[i + 1] ?? end
+          let known = false
+          for (const hosts of lookups) {
+            const host = resolveHost(hosts, agent, s.session, at)
+            if (!host) continue
+            known = true
+            if (host.excluded || excluded(host.app_id, host.app_path, host.app_name ?? null, null, at, until)) return true
+            if (host.app_id) apps.add(host.app_id)
+          }
+          if (!known) {
+            unknown ??= [source, db].flatMap(conn => [local, saved].flatMap(rules => new AgentPolicy(conn, rules, Date.now).hostRefused(null)))
+            if (!admitsSpan(unknown, at, until)) return true
+          }
         }
         return false
       })
@@ -420,7 +453,7 @@ function mergeRules(db: Database.Database, source: Database.Database, write: boo
     if (write) db.prepare('INSERT INTO exclusion_periods(match,value,from_wall_ms,to_wall_ms) VALUES (@match,@value,@from_wall_ms,@to_wall_ms)').run(p)
   }
   // Restore finished pause boundaries without pausing the new computer or reviving old browser holders.
-  for (const p of source.prepare('SELECT * FROM pauses WHERE ended_wall_ms IS NOT NULL').all() as object[]) {
+  for (const p of source.prepare("SELECT * FROM pauses WHERE ended_wall_ms IS NOT NULL AND (holder IS NOT NULL AND holder <> 'edition' OR app_id IS NOT NULL OR gap_id IS NOT NULL OR until_wall_ms IS NOT ended_wall_ms)").all() as object[]) {
     if (db.prepare('SELECT 1 FROM pauses WHERE since_wall_ms=@since_wall_ms AND ended_wall_ms=@ended_wall_ms AND app_id IS @app_id').get(p)) continue
     count++
     if (write) db.prepare('INSERT INTO pauses(since_wall_ms,ended_wall_ms,app_id) VALUES (@since_wall_ms,@ended_wall_ms,@app_id)').run(p)

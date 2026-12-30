@@ -228,7 +228,7 @@ export class Storage {
     // Derivation follows the same rules as admission, so a rebuild never brings back deleted or paused time.
     this.derived = new Derived(this.db, {
       cut: (s, e, row) => this.rules.cut(s, e, row),
-      admit: (row) => this.rules.accepts(row.event_wall_ms, row.app_id, row.url),
+      admit: (row) => this.rules.accepts(row.event_wall_ms, row.app_id, row.url, true),
     })
     this.deletions = new DeletionWorker(store.file, opts.deletionStallMs)
     // The worker's large writes would otherwise be checkpointed inside capture's next commit, on the capture thread;
@@ -356,7 +356,7 @@ export class Storage {
     if (this.rules.removedObservation(row.run, row.seq)) return false
     // A visit has no time of its own, so an excluded one leaves no excluded gap either.
     if (row.kind === 'visit' && (this.rules.excluded(row) || this.rules.visitExcluded(row, row.event_wall_ms))) return false
-    if (this.rules.excluded(row)) {
+    if (this.rules.excluded(row) || ((row.kind === 'focus' || row.kind === 'page') && this.rules.visitExcluded(row, row.event_wall_ms))) {
       if (this.rules.accepts(row.event_wall_ms, null, null)) {
         const gap = this.store.openGap({ reason: 'excluded', scope: 'all', run: row.run, start: this.point(row.event_wall_ms), detail: null })
         this.store.closeGap(gap, this.point(Math.max(row.event_wall_ms, row.last_seen_wall_ms ?? row.event_wall_ms)))
@@ -368,10 +368,10 @@ export class Storage {
 
   private history?: { copy: SavedHistory; preview: HistoryPreview }
 
-  previewHistory(selected: string): HistoryPreview {
+  previewHistory(selected: string, transfer = false): HistoryPreview {
     this.discardHistory()
     if (pendingTombstones(this.db).length) throw new ImportProblem('pending_history')
-    const copy = openHistory(selected, this.store, this.rules)
+    const copy = openHistory(selected, this.store, this.rules, transfer)
     try {
       const preview = this.db.transaction(() => copy.merge(this.store, this.rules, false))()
       this.history = { copy, preview }
@@ -1029,7 +1029,7 @@ export class Storage {
     this.privacyWrite(true, () => this.bus.commit(
       'pause',
       { since_wall_ms: since, until_wall_ms: from },
-      () => void this.db.prepare('INSERT INTO pauses (since_wall_ms, until_wall_ms, ended_wall_ms) VALUES (?, ?, ?)').run(since, from, from),
+      () => void this.db.prepare("INSERT INTO pauses (since_wall_ms, until_wall_ms, ended_wall_ms, holder) VALUES (?, ?, ?, 'edition')").run(since, from, from),
       () => this.installPauses(),
     ))
   }

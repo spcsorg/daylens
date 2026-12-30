@@ -1,4 +1,4 @@
-// With Daylens Enterprise on the same computer: its name in Search and Enter four times opens it in this one's place, and
+// With Daylens Enterprise on the same computer: its name in Search and Enter opens it in this one's place, and
 // coming back opens this one where the person was, with nothing recorded from between.
 import { expect, test } from '@playwright/test'
 import Database from 'better-sqlite3'
@@ -11,7 +11,7 @@ import { handBack, handed, installOther, recordedLast, switchDir } from './other
 
 test.skip(process.platform === 'win32', 'The stand-in for the other app is a shell script')
 
-test('Enterprise and Enter four times switches to it, and coming back returns to the same screen', async () => {
+test('Enterprise and Enter switches to it, and coming back returns to the same screen', async () => {
   let d = await launch({}, (w) => installOther(w, 'enterprise'))
   const { world } = d
   const last = () => {
@@ -30,20 +30,18 @@ test('Enterprise and Enter four times switches to it, and coming back returns to
     await screen(d.window, 'Chat')
     await openSearch(d)
     const field = d.window.getByRole('dialog', { name: 'Search' }).getByRole('textbox')
-    await field.fill('enterprise')
-    for (let i = 0; i < 3; i++) await field.press('Enter')
-    // Typing anything else starts the count again.
-    await field.fill('enterprises')
     await field.fill('Enterprise')
-    for (let i = 0; i < 3; i++) await field.press('Enter')
-    await expect(field).toHaveValue('Enterprise')
+    await expect(d.window.getByRole('button', { name: /Switch to Enterprise/ })).toBeVisible()
+    await field.press('Enter')
+    const choice = d.window.getByRole('dialog', { name: 'Switch to Enterprise' })
+    await expect(choice).toBeVisible()
     expect(takeErrors(d)).toEqual([])
     const bounds = await d.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.getNormalBounds())
     const left = await d.app.evaluate(() => Date.now())
     const exited = once(d.app.process(), 'exit')
-    await field.press('Enter').catch(() => {})
+    await choice.getByRole('button', { name: 'Review history' }).click().catch(() => {})
     await exited
-    expect(handed(world)).toMatchObject({ open: 'enterprise', pid: 0, bounds })
+    expect(handed(world)).toMatchObject({ open: 'enterprise', pid: 0, bounds, review: 'personal' })
     expect(recordedLast(world)).toBe('personal')
     expect(last().run, 'its record was closed first').toBe('service_stopped')
 
@@ -77,7 +75,7 @@ test('with switching disabled Enterprise is only a search', async () => {
   }
 })
 
-test('four Enters offer a missing Enterprise and cancelling leaves personal Daylens recording', async () => {
+test('one Enter offers a missing Enterprise and cancelling leaves personal Daylens recording', async () => {
   test.skip(process.platform !== 'darwin')
   const d = await launch({}, (w) => {
     w.env.DAYLENS_SWITCH_DIR = switchDir(w)
@@ -89,8 +87,6 @@ test('four Enters offer a missing Enterprise and cancelling leaves personal Dayl
     const field = d.window.getByRole('dialog', { name: 'Search' }).getByRole('textbox')
     await field.fill('enterprise')
     const offer = d.window.getByRole('dialog', { name: 'Install Daylens Enterprise' })
-    for (let i = 0; i < 3; i++) await field.press('Enter')
-    await expect(offer).toHaveCount(0)
     await field.press('Enter')
     await expect(offer).toBeVisible()
     await offer.getByRole('button', { name: 'Cancel' }).click()
@@ -111,7 +107,8 @@ test('back from sign-in leaves personal recording in the same window with curren
     await openSearch(d)
     const field = d.window.getByRole('dialog', { name: 'Search' }).getByRole('textbox')
     await field.fill('enterprise')
-    for (let i = 0; i < 4; i++) await field.press('Enter')
+    await field.press('Enter')
+    await d.window.getByRole('button', { name: 'Switch only' }).click()
     await expect.poll(() => existsSync(path.join(switchDir(d.world), 'handed.json'))).toBe(true)
     expect(existsSync(path.join(switchDir(d.world), 'carry.json'))).toBe(true)
     await expect.poll(() => existsSync(path.join(switchDir(d.world), 'carry.json'))).toBe(false)

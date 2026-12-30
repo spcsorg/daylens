@@ -142,3 +142,19 @@ test('personal stays when a returning account has no window yet', async () => {
   }, 220, () => {})
   assert.equal(await moved, false)
 })
+
+test('a history review follows the requested switch only, never a login, a restart or a file path', async () => {
+  const c = computer()
+  const bounds = { x: 1, y: 2, width: 900, height: 640 }
+  const hand = (review: string, at = Date.now()) => writeFileSync(path.join(c.dir, 'open.json'), JSON.stringify({ open: 'personal', at, pid: 0, bounds, review }))
+  const folder = 'a'.repeat(64)
+  hand(folder)
+  assert.equal((await c.run('personal')).review(), folder)
+  assert.equal((await c.run('personal')).review(), undefined)
+  hand('../../someone-else')
+  assert.equal((await c.run('personal')).review(), undefined)
+  hand(folder)
+  assert.equal((await c.run('personal', true)).review(), undefined)
+  hand(folder, Date.now() - 3_600_000)
+  assert.equal((await c.run('personal')).review(), undefined)
+})
