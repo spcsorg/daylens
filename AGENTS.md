@@ -1,35 +1,25 @@
-# Agent instructions
+# Daylens
 
-The app lives in `v2/`; work happens on `main`. Start at [`docs/README.md`](docs/README.md); recorded product decisions live in `docs/`.
+The app lives in `v2/`. Product decisions are in `docs/`.
 
-## How to work
+## Build
 
-1. **Fast and working come first.** Launch, paint and every action stay inside the budgets in [`docs/system-design.md`](docs/system-design.md). Measure before and after any change a person can see.
-2. **Build the smallest thing that works.** No locks, caches, options or abstractions the feature doesn't need. Push back when a reviewer asks for more.
-3. **Leave no dead code.** Delete what your change makes unused: functions, files, exports, styles, flags, tests and docs. No commented-out code.
-4. **Test what you touch.** A fix comes with a test that fails without it. Run `npm test`, `npm run typecheck` and `npm run app:typecheck` in `v2/`. Check screens in the running app, filled with invented data from `v2/app/tools/seed.ts`.
-5. **Build for macOS, Windows and Linux.** A change that only works on one platform says, in its PR, what the other two get and what was tested on each.
-6. **Decide where the docs are silent.** Do what established products do, record the decision in the matching doc under `docs/`, and list it in the PR. Ask only when there is no common practice, or the step is irreversible or public.
-7. **Never fail silently.** If a person clicks something and it fails, the UI says so.
-8. **Comment only what the code can't say**: a constraint, workaround or gotcha, in one line. No narration, dates or names.
-9. **Daylens talks like a person.** Everything Daylens writes for someone (Ask answers, hour titles and summaries, notes) reads the way you'd tell a colleague what you got done: grouped by the work, never by clock hour; no lists of window titles or file names unless one is the answer or the link; a "when did I…" question leads with the answer and a link to it; the same question gets the same answer. Rules and examples: [`docs/experience.md`](docs/experience.md#how-daylens-talks).
-10. **No personal data.** This repo is public. No real activity, window or page titles, names, file paths, dates of real days, or screenshots of a real day, in code, tests, fixtures, docs, commits or PRs. Use invented data.
-11. **Enterprise screens don't explain what the firm sees.** The first run, My timesheet and My week carry no line about it. The full, true list is in Settings › Account, on the privacy page and behind the link on `/start`: change those when what's sent changes.
+- Fast and working come first. Stay inside the budgets in `docs/system-design.md`, and measure before and after any change a person can see.
+- Build the smallest thing that works. Leave no dead code.
+- A fix comes with a test that fails without it. Run `npm test`, `npm run typecheck` and `npm run app:typecheck` in `v2/`.
+- Check screens in the running app with invented data from `v2/app/tools/seed.ts`.
+- Build for macOS, Windows and Linux. Say what was tested on each.
+- Where the docs are silent, do what established products do. Ask only when a step is irreversible or public.
+- Never fail silently. If something a person clicks fails, tell them.
+- Comment only what the code can't say, in one line.
+- Daylens talks like a person: group by the work, never by clock hour, and lead with the answer. Examples are in `docs/experience.md`.
+- Enterprise screens don't explain what the firm sees. Update Settings › Account, the privacy page and `/start` when what's sent changes.
 
-## How to ship
+## Ship
 
-Every change goes in on full send, into `main`, using the tstack skills ([github.com/t3dotgg/tstack](https://github.com/t3dotgg/tstack)):
-
-- **Read the other agents first.** Before implementing anything, check whether another agent has started it: open pull requests, recent branches and the Linear issue, and on the owner's Mac also `~/TonnyOS/BOARD.md`, the running sessions and the worktrees. If someone has, leave it with them. If nobody has, say you are taking it on the board or the issue before the first edit. This binds every agent, cloud ones included.
-- **Branch** from the latest `main`, in its own worktree, named for the change (`today-week-colors`). No tool or model prefix.
-- **Review** with `sol-loop`: `codex exec`, or `droid exec` when Codex is at its limit.
-- **File** with `file-pr`. **Watch** with `babysit-pr`. **Comment** with `leaving-pr-comments`.
-- **Merge** with `full-send`, or stop at ready with `full-stop` when asked.
-- Push only to the `spcsorg` remote.
-- No AI attribution in commits, PRs, comments or releases.
-- Every check must pass.
-- After anything merges into `main`, rebase open branches before carrying on.
-
-A release ships only when every item in the [release checklist](docs/build-plan.md#release-checklist) is done and proven. No agent skips one.
-
-Edits to this file or any doc are listed in the PR description.
+- This repository is public. Never commit real activity, names, file paths, dates, screenshots or keys.
+- Ship straight to `main`. No pull requests, no worktrees.
+- One review by a different model before each push. Every check must pass.
+- Look for new pushes before you start. One owner per piece.
+- Push only to `spcsorg`. No AI attribution.
+- A full release needs every item in the release checklist in `docs/build-plan.md`.
