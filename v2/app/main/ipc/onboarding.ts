@@ -2,6 +2,7 @@
 import { app } from 'electron'
 import type { OnboardingAction } from '../../shared/onboarding.ts'
 import { setOpensAtLogin } from '../loginItem.ts'
+import { closeGuide } from '../macAccess.ts'
 import { paths, STORE } from '../paths.ts'
 import { TEST_BUILD } from '../testEnv.ts'
 import type { ActionHandlers } from './context.ts'
@@ -16,6 +17,7 @@ export const onboarding: ActionHandlers<OnboardingAction> = {
     return { ok: true }
   },
   onboarded: async (ctx) => {
+    closeGuide()
     ctx.savePrefs({ onboarded: true })
     if (app.isPackaged && !TEST_BUILD && !STORE) setOpensAtLogin(true)
     ctx.pushShell()

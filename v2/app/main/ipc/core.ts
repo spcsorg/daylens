@@ -6,7 +6,7 @@ import { promisify } from 'node:util'
 import { app, shell } from 'electron'
 import { CONTACT_EMAIL } from '../../shared/contact.ts'
 import type { Action } from '../../shared/types.ts'
-import { readyAccess } from '../macAccess.ts'
+import { readyAccess, showGuide } from '../macAccess.ts'
 import { dataDir, paths } from '../paths.ts'
 import { capture, type ActionHandlers } from './context.ts'
 import { clearPages } from './pages.ts'
@@ -54,6 +54,7 @@ export const core: ActionHandlers<CoreAction> = {
   open_settings_privacy: async (ctx) => {
     const step = await readyAccess(ctx.capture)
     if (step) await shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility')
+    if (step === 'add') showGuide(ctx.capture)
     return { ok: true, result: step }
   },
   restart_capture: async (ctx) => {

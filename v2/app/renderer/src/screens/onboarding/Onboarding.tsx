@@ -86,7 +86,10 @@ export function Onboarding({ shell, onDone }: { shell: ShellState | null; onDone
     const timer = setTimeout(() => (bridge.platform === 'darwin' ? setStep('permission') : void finish()), 3000)
     return () => clearTimeout(timer)
   }, [permission, step])
-  // The drag tile closes once access arrives; it turns green by itself.
+  // The grant can arrive while System Settings is still opening.
+  useEffect(() => {
+    if (!ENTERPRISE && step === 'permission' && visited && allowed) setStep('ai')
+  }, [allowed, visited, step])
   useEffect(() => {
     if (allowed) setVisited(false)
   }, [allowed])
@@ -119,7 +122,9 @@ export function Onboarding({ shell, onDone }: { shell: ShellState | null; onDone
       <div className="chat-card">
         <img src="./app-icon.png" width={24} height={24} alt="" />
         <span className="chat-card-text">
-          <span className="chat-card-title">Accessibility</span>
+          <span className="chat-card-title">{shell?.appProtection ? 'System & App Protection Override' : 'Accessibility'}</span>
+          {!visited && <span className="chat-card-detail">Daylens uses window titles to tell tasks apart. It works without them.</span>}
+          {visited && allow.step === 'add' && <span className="chat-card-detail">Choose Apps limits access to the apps you select.</span>}
           {visited && !allowed && <span className="chat-card-detail">{drags ? 'Turn on Daylens in the list' : allow.text}</span>}
         </span>
         {allowed && (
@@ -139,7 +144,7 @@ export function Onboarding({ shell, onDone }: { shell: ShellState | null; onDone
             <Button kind="primary" size="large" enter={!ENTERPRISE} onClick={() => void openSettings()}>
               Open System Settings
             </Button>
-            {visited && (
+            {(!ENTERPRISE || visited) && (
               <Button kind="quiet" size="large" onClick={() => void goOn()}>
                 Continue without
               </Button>

@@ -994,3 +994,20 @@ test('a browser being deleted, or whose pages are, is not named while the deleti
   db.close()
   r.close()
 })
+
+test('title coverage counts readable titles today, including a window open across midnight', () => {
+  const r = rig()
+  r.storage.db.exec(`INSERT INTO capture_runs(run,platform,helper,version,pid,os,boot,started_wall_ms,permissions,config)
+    VALUES ('run-test','macos','test','test',1,'test','boot-test',0,'{}','{}')`)
+  r.feed(focus(notes, 'Plan', T0 - HOUR - MIN))
+  r.feed(focus(notes, 'Plan', T0, 'reconcile'))
+  r.feed(focus(sheets, 'Budget', T0 + MIN))
+  r.feed(focus(sheets, null, T0 + 2 * MIN))
+  const { reader, db } = readOnly(r)
+  try {
+    assert.deepEqual(reader.titleApps(), ['Notes', 'Sheets'])
+  } finally {
+    db.close()
+    r.close()
+  }
+})

@@ -4,6 +4,7 @@
 // the list: AXIsProcessTrusted stays true, and titles can still be read. A new process gets the real answer, so one is
 // asked whenever a privacy setting changes. While it gives none, no title is read, and it is asked again.
 
+import AppKit
 import ApplicationServices
 import CaptureCore
 import Foundation
@@ -142,3 +143,114 @@ final class Access {
 }
 
 let access = Access()
+
+struct GuidePlacement {
+  enum Step { case add, choose, review }
+  let step: Step
+  let frame: CGRect
+  let arrow: String
+
+  init(target: CGRect, screen: CGRect, sheet: Bool) {
+    step = !sheet ? .add : target.height > 480 ? .review : .choose
+    let w = min(396, screen.width), h: CGFloat = 104
+    let x = max(screen.minX, min(target.midX - w / 2, screen.maxX - w))
+    let y = max(screen.minY, min(target.midY - h / 2, screen.maxY - h))
+    if target.minY - h - 10 >= screen.minY {
+      frame = CGRect(x: x, y: target.minY - h - 10, width: w, height: h)
+      arrow = "arrow.up"
+    } else if target.maxY + h + 10 <= screen.maxY {
+      frame = CGRect(x: x, y: target.maxY + 10, width: w, height: h)
+      arrow = "arrow.down"
+    } else if target.maxX + w + 10 <= screen.maxX {
+      frame = CGRect(x: target.maxX + 10, y: y, width: w, height: h)
+      arrow = "arrow.left"
+    } else if target.minX - w - 10 >= screen.minX {
+      frame = CGRect(x: target.minX - w - 10, y: y, width: w, height: h)
+      arrow = "arrow.right"
+    } else {
+      frame = .zero
+      arrow = "arrow.down"
+    }
+  }
+}
+
+// Read window bounds only. The guide must work before the recorder can use Accessibility.
+final class AccessGuide: NSObject {
+  private let panel = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+  private let icon = NSImageView()
+  private let heading = NSTextField(labelWithString: "")
+  private let detail = NSTextField(wrappingLabelWithString: "")
+  private let started = Date()
+  private var seen = false
+  private let parent = getppid()
+
+  @objc private func closeGuide() { NSApp.terminate(nil) }
+
+  func run() {
+    panel.level = .floating
+    panel.isOpaque = false
+    panel.backgroundColor = .clear
+    panel.hasShadow = true
+    panel.hidesOnDeactivate = false
+    let card = NSVisualEffectView(frame: NSRect(x: 0, y: 0, width: 396, height: 104))
+    card.material = .popover
+    card.state = .active
+    card.wantsLayer = true
+    card.layer?.cornerRadius = 18
+    card.layer?.masksToBounds = true
+    panel.setContentSize(card.frame.size)
+    panel.contentView = card
+    icon.frame = NSRect(x: 14, y: 65, width: 22, height: 22)
+    icon.contentTintColor = .controlAccentColor
+    heading.frame = NSRect(x: 46, y: 64, width: 312, height: 22)
+    heading.font = .systemFont(ofSize: 14, weight: .semibold)
+    detail.frame = NSRect(x: 46, y: 9, width: 326, height: 52)
+    detail.font = .systemFont(ofSize: 13)
+    detail.textColor = .secondaryLabelColor
+    let close = NSButton(image: NSImage(systemSymbolName: "xmark", accessibilityDescription: "Close guide")!, target: self, action: #selector(closeGuide))
+    close.isBordered = false
+    close.frame = NSRect(x: 360, y: 64, width: 24, height: 24)
+    for view in [icon, heading, detail, close] { card.addSubview(view) }
+    _ = Timer.scheduledTimer(withTimeInterval: 0.35, repeats: true) { _ in self.update() }
+    NSApp.run()
+  }
+
+  private func update() {
+    guard parent == getppid(), Date().timeIntervalSince(started) < 600 else { return closeGuide() }
+    guard let app = NSWorkspace.shared.frontmostApplication, app.bundleIdentifier == "com.apple.systempreferences",
+          let top = NSScreen.screens.first?.frame.maxY,
+          let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]
+    else {
+      panel.orderOut(nil)
+      if seen || Date().timeIntervalSince(started) > 10 { closeGuide() }
+      return
+    }
+    seen = true
+    let frames = windows.compactMap { w -> CGRect? in
+      guard w[kCGWindowOwnerPID as String] as? Int32 == app.processIdentifier,
+            let bounds = w[kCGWindowBounds as String] as? NSDictionary,
+            var rect = CGRect(dictionaryRepresentation: bounds), rect.width > 300, rect.height > 140 else { return nil }
+      rect.origin.y = top - rect.maxY
+      return rect
+    }
+    guard let target = frames.first,
+          let screen = NSScreen.screens.first(where: { $0.frame.contains(CGPoint(x: target.midX, y: target.midY)) })
+    else { panel.orderOut(nil); return }
+    let p = GuidePlacement(target: target, screen: screen.visibleFrame, sheet: frames.dropFirst().contains { $0.intersects(target) })
+    guard !p.frame.isEmpty else { panel.orderOut(nil); return }
+    switch p.step {
+    case .add:
+      heading.stringValue = "Click + below the list"
+      detail.stringValue = "Press ⇧⌘G, paste the copied Daylens path and click Open. Choose Apps lets you limit access."
+    case .choose:
+      heading.stringValue = "Choose which apps share titles"
+      detail.stringValue = "Click Choose Apps and select the apps you want. Daylens works without overriding system protections."
+    case .review:
+      heading.stringValue = "Review what you’re allowing"
+      detail.stringValue = "Only allow access you’re comfortable with. You can cancel and use Choose Apps or skip this step."
+    }
+    icon.image = NSImage(systemSymbolName: p.arrow, accessibilityDescription: nil)
+    panel.setFrame(p.frame, display: true)
+    panel.orderFrontRegardless()
+  }
+}

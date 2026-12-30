@@ -74,6 +74,10 @@ export function RecordingTab({ shell, rec, onImported, onDeleted }: { shell: She
   const openPrivacy = useOpenPrivacy()
   const state = recordingState(shell, rec)
   const allow = useAllowStep(shell)
+  const limited = shell?.appProtection && shell.helper.accessibility === 'granted'
+  const titles = useQuery(limited ? { q: 'title_apps' } : null, { live: true })
+  const coverage = titles.error ? 'Couldn’t check window titles.' : !titles.data ? 'Checking titles…'
+    : titles.data.length ? 'Titles seen today in ' + names(titles.data) + '.' : 'No window titles seen today.'
   const [allowing, setAllowing] = useState(false)
   const quiet = useQuery({ q: 'quiet_browsers' }, { live: true }).data ?? []
   const run = async (p: Promise<{ ok: boolean; error?: string }>, success?: string) => {
@@ -97,7 +101,7 @@ export function RecordingTab({ shell, rec, onImported, onDeleted }: { shell: She
       <Section title="Recording">
         <Row
           label="Window titles"
-          detail={allow.text ?? undefined}
+          detail={allow.text ?? (limited ? coverage : undefined)}
           value={
             seesNoWindows(shell)
               ? noWindowsText(shell, true)
@@ -105,7 +109,7 @@ export function RecordingTab({ shell, rec, onImported, onDeleted }: { shell: She
                 ? 'Not recording'
                 : shell?.helper.accessibility === 'denied'
                   ? 'Not allowed'
-                  : 'Allowed'
+                  : limited ? undefined : 'Allowed'
           }
         >
           {state === 'stopped' ? (
@@ -113,14 +117,14 @@ export function RecordingTab({ shell, rec, onImported, onDeleted }: { shell: She
               Restart recording
             </Button>
           ) : (
-            shell?.helper.accessibility === 'denied' && (
+            (limited || shell?.helper.accessibility === 'denied') && (
               <Button loading={allowing} onClick={async () => {
                 setAllowing(true)
                 const r = await act({ a: 'open_settings_privacy' }).finally(() => setAllowing(false))
                 if (r.ok) allow.opened(r.result)
                 else toast({ text: errorText(r.error), error: true })
               }}>
-                {allow.text ? 'Open list' : 'Allow'}
+                {limited ? 'Manage' : allow.text ? 'Open list' : 'Allow'}
               </Button>
             )
           )}

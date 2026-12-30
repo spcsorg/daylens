@@ -16,7 +16,7 @@
 }
 
 /* Clear of the Mac's window buttons, however small the window. */
-.welcome.painted .daylight-brand {
+.welcome.painted:where(:not(.personal-start)) .daylight-brand {
   top: clamp(44px, 4vw, 52px);
 }
 
@@ -95,7 +95,7 @@
   opacity: 0.5;
 }
 
-.welcome.painted .chat-card {
+.welcome.painted:where(:not(.personal-start)) .chat-card {
   min-height: 62px;
   padding: 10px 17px;
   border: none;
@@ -103,16 +103,16 @@
   box-shadow: 0 0 0 1px var(--paper-line), 0 2px 3px #0b392507, 0 8px 16px -12px #0b392512;
 }
 
-.welcome.painted .chat-card-title {
+.welcome.painted:where(:not(.personal-start)) .chat-card-title {
   font: var(--body-strong);
 }
 
-.welcome.painted :is(.chat-card-detail, .ob-detail) {
+.welcome.painted:where(:not(.personal-start)) :is(.chat-card-detail, .ob-detail) {
   font: var(--caption);
   white-space: normal;
   color: var(--secondary);
 }
 
-.welcome.painted .ob-label {
+.welcome.painted:where(:not(.personal-start)) .ob-label {
   font: var(--body-strong);
 }

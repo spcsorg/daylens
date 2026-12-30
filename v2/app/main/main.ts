@@ -29,6 +29,7 @@ import { clearPages } from './ipc/pages.ts'
 import type { Ctx } from './ipc/context.ts'
 import { openedAtLogin, opensAtLogin } from './loginItem.ts'
 import { isDaylens } from './ownApp.ts'
+import { closeGuide } from './macAccess.ts'
 import { appData, dataDir, MOVE_FIRST, PACKAGED_HELPER, paths, selectWorkMember, STORE } from './paths.ts'
 import { pauseReminders } from './pauseReminder.ts'
 import { loadPrefs, writePrefs, type Prefs } from './prefs.ts'
@@ -278,6 +279,7 @@ function shellState(): ShellState {
   return {
     ...(work && { workAccount: work, saw_firm: prefs.sawFirm ?? false }),
     platform: process.platform,
+    appProtection: process.platform === 'darwin' && Number.parseInt(process.getSystemVersion()) >= 27,
     login_item: STORE ? null : opensAtLogin(),
     appearance: prefs.appearance,
     onboarded: prefs.onboarded,
@@ -329,6 +331,7 @@ function createWindow(): BrowserWindow {
   })
   // Login Items can change in System Settings while Daylens is in the background.
   w.on('focus', () => {
+    closeGuide()
     pushShell()
     checkAgain()
   })

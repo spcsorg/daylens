@@ -3,6 +3,22 @@ import XCTest
 @testable import DaylensCaptureMac
 
 final class AccessTests: XCTestCase {
+  func testGuideFollowsTheSettingsSheetAndLeavesRoomForItsButtons() {
+    let screen = CGRect(x: 0, y: 0, width: 1400, height: 900)
+    let list = CGRect(x: 300, y: 200, width: 800, height: 640)
+    let choice = CGRect(x: 400, y: 340, width: 600, height: 360)
+    let review = CGRect(x: 400, y: 0, width: 600, height: 740)
+    XCTAssertEqual(GuidePlacement(target: list, screen: screen, sheet: false).step, .add)
+    let pick = GuidePlacement(target: choice, screen: screen, sheet: true)
+    XCTAssertEqual(pick.step, .choose)
+    XCTAssertLessThan(pick.frame.maxY, choice.minY)
+    let warning = GuidePlacement(target: review, screen: screen, sheet: true)
+    XCTAssertEqual(warning.step, .review)
+    XCTAssertGreaterThan(warning.frame.minY, review.maxY)
+    XCTAssertTrue(screen.contains(warning.frame))
+    XCTAssertTrue(GuidePlacement(target: screen, screen: screen, sheet: true).frame.isEmpty)
+  }
+
   private let quick = Access.Timing(settle: 0.02, spacing: 0, answer: 5, retries: [0.02])
 
   private func eventually(_ what: String, _ test: () -> Bool) {

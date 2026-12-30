@@ -1,3 +1,4 @@
+import { MAX_ROW_SPAN_MS } from '../../capture/store.ts'
 // The screens' reads, on a read-only connection. Every read hides what a pending deletion covers and what is past the
 // retention cutoff, the same rules readHour and the search fence apply, so a deletion shows the moment it is in force.
 import type Database from 'better-sqlite3'
@@ -559,6 +560,18 @@ export class Reader {
     }
     // A day whose every interval a pending deletion covers is not marked.
     return [...days].filter((d) => d.startsWith(month) && (this.tombstones().length === 0 || this.spans(startOf(d), startOf(d, 1)).length > 0 || this.visits(startOf(d), startOf(d, 1)).length > 0)).sort()
+  }
+
+  titleApps(): string[] {
+    if (this.tombstones().length) return []
+    const now = this.now()
+    const today = startOf(dateOf(now))
+    return this.db.prepare(`SELECT DISTINCT app_name FROM observations
+        WHERE kind='focus' AND event_wall_ms BETWEEN ? AND ? AND last_seen_wall_ms >= ?
+          AND app_name IS NOT NULL AND title_state='ok' AND length(title)>0
+          AND run IN (SELECT run FROM capture_runs WHERE platform='macos')
+        ORDER BY app_name COLLATE NOCASE`)
+        .pluck().all(today - MAX_ROW_SPAN_MS, now, Math.max(today, this.cutoff() ?? today)) as string[]
   }
 
   recording(): RecordingView {

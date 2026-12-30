@@ -85,12 +85,13 @@ export interface RecordingView {
 }
 
 // Reads every screen or the shell makes; a screen's own reads are in its file.
-type CoreQuery = { q: 'day'; date: string } | { q: 'recorded_days'; month: string } | { q: 'recording' } | { q: 'quiet_browsers' } | { q: 'app_path'; id: string } | { q: 'site_icon'; site: string } | { q: 'document'; app_id: string; title: string }
+type CoreQuery = { q: 'day'; date: string } | { q: 'recorded_days'; month: string } | { q: 'recording' } | { q: 'title_apps' } | { q: 'quiet_browsers' } | { q: 'app_path'; id: string } | { q: 'site_icon'; site: string } | { q: 'document'; app_id: string; title: string }
 
 interface CoreResults {
   day: DayView
   recorded_days: string[]
   recording: RecordingView
+  title_apps: string[]
   quiet_browsers: string[]
   app_path: string | null
   // PNG or SVG bytes, as the browser kept them.
@@ -138,6 +139,7 @@ export interface WorkSyncStatus {
 export interface ShellState {
   workAccount?: { member: WorkMember | null; error?: string; sync?: WorkSyncStatus }
   platform: string
+  appProtection?: boolean
   // null when Windows owns it: the Store package's startup task, which only Windows Settings turns on and off. 'approval'
   // when macOS has it switched off in System Settings › Login Items.
   login_item: boolean | 'approval' | null

@@ -18,6 +18,10 @@ let readying: Promise<AllowStep | null> | undefined
 export const readyAccess = (capture: Capture) => (readying ??= ready(capture).finally(() => (readying = undefined)))
 
 async function ready(capture: Capture): Promise<AllowStep | null> {
+  if (Number.parseInt(process.getSystemVersion()) >= 27) {
+    clipboard.writeText(paths.helperDrag)
+    return 'add'
+  }
   let removed = true
   // A test build or a run from source has the installed Daylens's ID, and would take its access away.
   if (app.isPackaged && !TEST_BUILD && capture.helper.accessibility === 'denied') {
@@ -29,8 +33,29 @@ async function ready(capture: Capture): Promise<AllowStep | null> {
     if (access === 'granted') return null
     await once(capture, 'helper', { signal: AbortSignal.timeout(3000) }).catch(() => {})
   }
-  // From macOS 27 the list has no switches: what is missing is added with +.
-  if (removed && Number.parseInt(process.getSystemVersion()) < 27) return 'switch'
+  if (removed) return 'switch'
   clipboard.writeText(paths.helperDrag)
-  return removed ? 'add' : 'replace'
+  return 'replace'
+}
+
+let guide: childProcess.ChildProcess | undefined
+
+export function closeGuide() {
+  guide?.kill()
+  guide = undefined
+}
+
+export function showGuide(capture: Capture) {
+  if (!app.isPackaged || TEST_BUILD || guide || capture.helper.accessibility === 'granted') return
+  const child = childProcess.spawn(PACKAGED_HELPER, ['--access-guide'], { stdio: 'ignore' })
+  guide = child
+  const changed = () => {
+    if (guide === child && capture.helper.accessibility === 'granted') closeGuide()
+  }
+  capture.on('helper', changed)
+  child.once('error', () => console.warn('Could not open the window title guide'))
+  child.once('close', () => {
+    capture.off('helper', changed)
+    if (guide === child) guide = undefined
+  })
 }

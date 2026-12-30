@@ -48,6 +48,10 @@ const refuse = () => {
   throw new Error('This test starts no program')
 }
 for (const name of ['exec', 'execSync', 'execFileSync', 'spawn', 'spawnSync', 'fork'] as const) Object.assign(childProcess, { [name]: refuse })
+childProcess.spawn = ((file: string, args: string[]) => {
+  did.push([path.basename(file), ...args].join(' '))
+  return Object.assign(new EventEmitter(), { kill() {} })
+}) as never
 childProcess.execFile = standIn as never
 syncBuiltinESMExports()
 const { core } = await import('../../app/main/ipc/core.ts')
@@ -72,7 +76,7 @@ test('a refused recorder’s old entry is removed and the recorder starts again,
 test('from macOS 27, where the list has no switches, the recorder is copied ready to add with +', async () => {
   macos = '27.3'
   assert.deepEqual(await allow('denied'), { ok: true, result: 'add' })
-  assert.deepEqual(did, [CHECK, RESET, 'restart', COPY, LIST])
+  assert.deepEqual(did, [COPY, LIST, 'daylens-capture-macos --access-guide'])
 })
 
 test('access that has just been given is never taken away: recording starts again with it', async () => {

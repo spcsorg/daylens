@@ -53,6 +53,12 @@ if CommandLine.arguments.contains("--check-access") {
   exit(0)
 }
 
+if CommandLine.arguments.contains("--access-guide") {
+  NSApplication.shared.setActivationPolicy(.accessory)
+  AccessGuide().run()
+  exit(0)
+}
+
 let boot = bootIdentity()
 let emitter = Emitter(run: UUID().uuidString, boot: boot.id, platform: "macos", write: writeStdout)
 let titles = TitleWorker(emitter: emitter)

@@ -148,7 +148,7 @@ test('after a helper crash, the new helper\'s snapshot and heartbeats never reop
 
 test('when the display comes back on, the helper is asked for a fresh read of the window in front', async () => {
   const snapfile = path.join(tempDir('daylens-v2-snap-'), 'snaps')
-  const h = harness({ FAKE_MODE: 'display_cycle', FAKE_AFTER_MS: '200', FAKE_FOCUS_MS: '3600000', FAKE_SNAPFILE: snapfile })
+  const h = harness({ FAKE_MODE: 'display_cycle', FAKE_AFTER_MS: '200', FAKE_FOCUS_MS: '3600000', FAKE_SNAPFILE: snapfile }, UNHURRIED)
   h.sup.start()
   // The display the new helper reports clears the last stop, which asks for a snapshot of its own before the cycle.
   await waitFor(() => existsSync(snapfile) && readFileSync(snapfile, 'utf8').trim().split('\n').length >= 3)
