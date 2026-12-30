@@ -1,0 +1,60 @@
+name: Enterprise desktop check
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [enterprise-wip]
+    paths:
+      - 'v2/**'
+      - '!v2/e2e/standard-user.ps1'
+      - '!v2/e2e/installed-launch.ps1'
+      - '.github/workflows/enterprise-check.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: enterprise-desktop-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: v2
+    env:
+      VITE_DAYLENS_ENTERPRISE: '1'
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: v2/package-lock.json
+      - if: runner.os == 'Windows'
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          dotnet-version: 10.0.x
+      - run: npm ci
+      - run: npm run build:sqlite
+      - name: Check Mac capture and permission placement
+        if: runner.os == 'macOS'
+        run: swift test --package-path native/macos
+      - run: npm run app:build
+      - name: Join, restart, work offline and review a week with invented people
+        run: npm run e2e -- 'enterprise-.*\.spec\.ts$' --output build/e2e/enterprise
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: enterprise-${{ runner.os }}-screens
+          path: v2/build/e2e/enterprise
+          retention-days: 7
