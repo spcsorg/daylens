@@ -41,7 +41,7 @@ export class Capture extends EventEmitter {
   private init: UtilityProcess | null = null
   private readonly o: CaptureOptions
   private nextId = 1
-  private readonly pending = new Map<string, { resolve: (r: Reply) => void; timer: ReturnType<typeof setTimeout> }>()
+  private readonly pending = new Map<string, { resolve: (r: Reply) => void; timer: ReturnType<typeof setTimeout> | undefined }>()
   private readonly deletions = new Map<string, (state: string) => void>()
   private stopping = false
   private restarting = false
@@ -172,7 +172,8 @@ export class Capture extends EventEmitter {
     const id = String(this.nextId++)
     if (onDeletion) this.deletions.set(id, onDeletion)
     return new Promise((resolve) => {
-      const timer = setTimeout(() => {
+      // Large imports settle on the writer's reply or exit. Timing out could report a committed import as failed.
+      const timer = op.op === 'history_preview' || op.op === 'history_import' ? undefined : setTimeout(() => {
         this.pending.delete(id)
         resolve({ op: 'reply', id, ok: false, error: 'timeout' })
       }, 10_000)

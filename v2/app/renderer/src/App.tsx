@@ -209,7 +209,7 @@ function Shell() {
               {has('clients') && <Clients nav={firmAt('clients')} setNav={setFirmAt('clients')} reports={pages.includes('reports')} onPerson={openIn('people', 'clients')} />}
               {has('people') && <People nav={firmAt('people')} setNav={setFirmAt('people')} directory={pages.includes('directory')} timeZone={timeZone} />}
               {has('reports') && <Reports week={firmAt('reports').week} onWeek={(week) => setFirmAt('reports')({ week, open: null })} onClient={openIn('clients', 'reports')} onPerson={openIn('people', 'reports')} />}
-              {screen === 'settings' && <Settings key={settingsAt?.n} first={settingsAt?.tab} shell={shell} rec={rec} />}
+              {screen === 'settings' && <Settings onImported={date => openDate('day', date)} key={settingsAt?.n} first={settingsAt?.tab} shell={shell} rec={rec} />}
             </main>
           </div>
         </div>

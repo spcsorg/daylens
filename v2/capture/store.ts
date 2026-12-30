@@ -9,7 +9,7 @@ import { isBusy } from '../storage/tx.ts'
 import { checkedUpgrade, clearUpgradeCopies } from '../storage/upgrade.ts'
 
 export const DB_FILE = 'daylens-v2.sqlite'
-const SCHEMA_VERSION = 5
+export const SCHEMA_VERSION = 5
 const FLUSH_INTERVAL_MS = 1000
 // The longest a single row may span; a later sighting starts a new row. Deletion's edge scans rely on it.
 export const MAX_ROW_SPAN_MS = 7 * 86_400_000
@@ -662,7 +662,7 @@ export class Store implements Sink {
 
   // Written at once, inside the caller's transaction (storage's fence writes rows directly).
   private persistNextObsId(): void {
-    this.db.prepare(Store.NEXT_ID_SQL).run(String(this.nextObsId))
+    this.stmt(Store.NEXT_ID_SQL).run(String(this.nextObsId))
     this.persistedNextObsId = this.nextObsId
   }
 

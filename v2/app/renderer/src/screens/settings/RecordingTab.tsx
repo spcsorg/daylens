@@ -13,6 +13,7 @@ import { useOpenPrivacy } from './AiTab.tsx'
 import { WHAT_GOES_TO_AI } from './copy.ts'
 import { retentionCuts } from './retention.ts'
 import { Disclosure, Row, Section } from './Row.tsx'
+import { ImportHistory } from './ImportHistory.tsx'
 import { PreviousRecords } from './PreviousRecords.tsx'
 import { ShareRow } from './ShareUsage.tsx'
 
@@ -64,7 +65,7 @@ const KEEP: { days: number | null; label: string }[] = [
   { days: null, label: 'Keep everything' },
 ]
 
-export function RecordingTab({ shell, rec, onDeleted }: { shell: ShellState | null; rec: RecordingView | null; onDeleted: (text: string) => void }) {
+export function RecordingTab({ shell, rec, onImported, onDeleted }: { shell: ShellState | null; rec: RecordingView | null; onImported: (date: string) => void; onDeleted: (text: string) => void }) {
   const { data: privacy, error: privacyError } = useQuery({ q: 'privacy' })
   const [pauseOpen, setPauseOpen] = useState(false)
   const [deleting, setDeleting] = useState(false)
@@ -175,6 +176,7 @@ export function RecordingTab({ shell, rec, onDeleted }: { shell: ShellState | nu
         )}
       </Section>
       <Section title="History">
+        {shell && !shell.workAccount && <ImportHistory onImported={onImported} />}
         <PreviousRecords />
         <Row label="Keep history for">
           <KeepHistory rec={rec} privacy={privacy} />

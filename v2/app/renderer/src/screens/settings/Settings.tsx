@@ -21,7 +21,7 @@ const TABS: { value: SettingsTab; label: string; icon: IconName }[] = [
 ]
 
 /** `first`: the tab to open on. A firm's Daylens has an Account, and no Assistants or AI of the person's own, which the main process refuses there. */
-export function Settings({ shell, rec, first = 'recording' }: { shell: ShellState | null; rec: RecordingView | null; first?: SettingsTab }) {
+export function Settings({ shell, rec, onImported, first = 'recording' }: { shell: ShellState | null; rec: RecordingView | null; onImported: (date: string) => void; first?: SettingsTab }) {
   const [tab, setTab] = useState(first)
   const [done, setDone] = useState<string | null>(null)
   const work = shell?.workAccount
@@ -60,7 +60,7 @@ export function Settings({ shell, rec, first = 'recording' }: { shell: ShellStat
             </div>
           ) : (
             <>
-              {tab === 'recording' && <RecordingTab shell={shell} rec={rec} onDeleted={setDone} />}
+              {tab === 'recording' && <RecordingTab onImported={onImported} shell={shell} rec={rec} onDeleted={setDone} />}
               {tab === 'general' && <GeneralTab shell={shell} />}
               {tab === 'assistants' && <AssistantsTab />}
               {tab === 'ai' && (

@@ -434,6 +434,8 @@ export interface ApplyOptions {
   parents?: ReadonlyMap<string, string>
 }
 
+export const AGENT_MIGRATIONS = [agentSessionsMigration, agentSourcesTurnlessMigration, agentDeletedSessionsMigration, agentHostsMigration, agentDeletedSpansMigration, agentDeletedSpansAppMigration, agentDeletedSpansWholeRangeMigration, agentDeletedRecordsMigration, agentCopiesMigration, agentWaitUntilMigration, recheckCodexLogs]
+
 export class AgentStore implements GatePolicy {
   private readonly db: Database.Database
   private readonly now: () => number
@@ -459,7 +461,7 @@ export class AgentStore implements GatePolicy {
   constructor(db: Database.Database, now: () => number = Date.now) {
     this.db = db
     this.now = now
-    applyMigrations(db, [agentSessionsMigration, agentSourcesTurnlessMigration, agentDeletedSessionsMigration, agentHostsMigration, agentDeletedSpansMigration, agentDeletedSpansAppMigration, agentDeletedSpansWholeRangeMigration, agentDeletedRecordsMigration, agentCopiesMigration, agentWaitUntilMigration, recheckCodexLogs], now)
+    applyMigrations(db, AGENT_MIGRATIONS, now)
   }
 
   private stmt(sql: string): Database.Statement {
