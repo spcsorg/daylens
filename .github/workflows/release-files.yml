@@ -2,6 +2,16 @@ name: Release files
 
 # Installed copies on Windows look only at the newest release. One without the Windows files stops them all updating.
 on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Successful E2E run on main
+        required: true
+        type: string
+      draft_id:
+        description: Unpublished beta release ID targeting that commit
+        required: true
+        type: string
   release:
     types: [published, edited]
 
@@ -9,11 +19,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: release-files-${{ github.event.release.tag_name }}
+  group: release-files-${{ github.event.release.tag_name || inputs.draft_id }}
   cancel-in-progress: true
 
 jobs:
   windows:
+    if: github.event_name == 'release'
     name: Windows copies can update to it
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -34,3 +45,78 @@ jobs:
           trap 'rm -rf "$files"' EXIT
           gh release download "$TAG" --dir "$files" --pattern 'latest.yml' --pattern '*x64*.exe'
           node v2/app/package/checkUpdateFiles.ts "$TAG" "$files"
+
+  stage-windows:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: windows-2025
+    timeout-minutes: 15
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 24
+      - run: npm ci --omit=dev --ignore-scripts --no-audit --no-fund
+        working-directory: v2
+      - name: Attach only the tested installer and update feed to the matching draft
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ inputs.run_id }}
+          DRAFT: ${{ inputs.draft_id }}
+        run: |
+          set -euo pipefail
+          [[ "$RUN" =~ ^[0-9]+$ && "$DRAFT" =~ ^[0-9]+$ ]] || exit 1
+          repo="repos/$GITHUB_REPOSITORY"
+          sha=$(gh api "$repo/actions/runs/$RUN" --jq 'select(.path == ".github/workflows/e2e.yml" and .event == "push" and .head_branch == "main" and .conclusion == "success") | .head_sha' | tr -d '\r')
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || exit 1
+          tag=$(gh api "$repo/releases/$DRAFT" --jq "select(.draft and .prerelease and .target_commitish == \"$sha\") | .tag_name" | tr -d '\r')
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-beta\.[0-9]+$ ]] || exit 1
+          exe="Daylens-${tag#v}-win-x64.exe"
+          gh run download "$RUN" --name windows-installer --dir tested
+          node v2/app/package/checkUpdateFiles.ts "$tag" tested/installer
+          mkdir verified
+          for name in "$exe" latest.yml; do
+            file="tested/installer/$name"
+            test -f "$file" && test ! -L "$file" || exit 1
+            release=$(gh api "$repo/releases/$DRAFT")
+            [[ $(jq -br '.draft and .prerelease' <<< "$release") == true ]] || exit 1
+            [[ $(jq -br .target_commitish <<< "$release") == "$sha" && $(jq -br .tag_name <<< "$release") == "$tag" ]] || exit 1
+            id=$(jq -br --arg name "$name" '.assets[] | select(.name == $name) | .id' <<< "$release")
+            if [[ -z "$id" ]]; then
+              id=$(curl -fsS -H "Authorization: Bearer $GH_TOKEN" -H 'Content-Type: application/octet-stream' --data-binary "@$file" \
+                "https://uploads.github.com/$repo/releases/$DRAFT/assets?name=$name" | jq -br .id)
+            fi
+            [[ "$id" =~ ^[0-9]+$ ]] || exit 1
+            curl -fsSL -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/octet-stream' \
+              "https://api.github.com/$repo/releases/assets/$id" -o "verified/$name"
+            cmp "$file" "verified/$name"
+            sha256sum "verified/$name"
+          done
+          node v2/app/package/checkUpdateFiles.ts "$tag" verified
+          gh api "$repo/releases/$DRAFT" | jq -e --arg sha "$sha" --arg tag "$tag" '.draft and .prerelease and .target_commitish == $sha and .tag_name == $tag' > /dev/null
+      - name: Install the copy downloaded from the draft and open setup
+        env:
+          DAYLENS_POSTHOG_HOST: ${{ secrets.DAYLENS_POSTHOG_HOST }}
+          DAYLENS_SENTRY_DSN: ${{ secrets.DAYLENS_SENTRY_DSN }}
+        run: |
+          foreach ($url in $env:DAYLENS_POSTHOG_HOST, $env:DAYLENS_SENTRY_DSN) {
+            if ($url) { Add-Content "$env:SystemRoot\System32\drivers\etc\hosts" "`r`n127.0.0.1 $(([uri]$url).Host)" }
+          }
+          Remove-Item Env:DAYLENS_POSTHOG_HOST, Env:DAYLENS_SENTRY_DSN -ErrorAction SilentlyContinue
+          $installer = Get-Item verified\*.exe
+          $result = Start-Process -FilePath $installer.FullName -ArgumentList '/S' -PassThru
+          if (!$result.WaitForExit(120000)) { throw 'Installation timed out' }
+          if ($result.ExitCode -ne 0) { throw "Installation failed" }
+          $exe = Join-Path $env:LOCALAPPDATA 'Programs\daylens-v2\Daylens.exe'
+          if (!(Get-Process Daylens -ErrorAction SilentlyContinue)) { Start-Process -FilePath $exe }
+          for ($i = 0; $i -lt 60; $i++) {
+            if (Get-Process Daylens -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe -and $_.MainWindowHandle -ne 0 -and $_.MainWindowTitle -eq 'Daylens' }) { break }
+            Start-Sleep -Seconds 1
+          }
+          if ($i -eq 60) { throw "Setup did not open" }
+          Get-Process Daylens | Stop-Process -Force
