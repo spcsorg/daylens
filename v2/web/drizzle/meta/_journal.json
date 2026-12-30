@@ -260,6 +260,13 @@
       "when": 1798391145495,
       "tag": "0036_photos",
       "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1798640488763,
+      "tag": "0037_odoo_pending",
+      "breakpoints": true
     }
   ]
 }

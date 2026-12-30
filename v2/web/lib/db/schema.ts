@@ -362,7 +362,8 @@ export const odooLines = pgTable(
     timesheetId: uuid().notNull().references(() => timesheets.id, { onDelete: "cascade" }),
     date: date({ mode: "string" }).notNull(),
     projectId: uuid().notNull(),
-    odooId: integer().notNull(),
+    // Null from just before import until Odoo confirms the destination ID.
+    odooId: integer(),
   },
   (t) => [primaryKey({ columns: [t.timesheetId, t.date, t.projectId] })],
 );

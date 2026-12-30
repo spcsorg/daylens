@@ -1,0 +1,1 @@
+ALTER TABLE "odoo_lines" ALTER COLUMN "odoo_id" DROP NOT NULL;

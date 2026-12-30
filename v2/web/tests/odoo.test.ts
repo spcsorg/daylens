@@ -64,15 +64,37 @@ it.skipIf(!realOdoo)("sends an approved week twice to real Odoo 18 with exactly 
       order: "date, id",
     }) as Promise<{ id: number; date: string; name: string; unit_amount: number; project_id: [number, string]; employee_id: [number, string] }[]>;
     await saveOdoo(owner, connection, db);
-    expect(await read()).toEqual([]);
+    const initial = await read();
+    expect(initial.some((x) => x.employee_id[0] === employeeId)).toBe(false);
     const send = () => sendToOdoo(owner, { weekStart }, db);
     expect(await send()).toEqual({ sent: [], skipped: [] });
-    expect(await read()).toEqual([]);
+    expect(await read()).toEqual(initial);
     await approveTimesheets(owner, [sheet!], db);
     const result = { sent: [{ name: staff.name, lines: expected.length }], skipped: [] };
+    // Lose only the HTTP reply, after the disposable server has committed the first import.
+    const request = globalThis.fetch;
+    vi.stubGlobal("fetch", async (...args: Parameters<typeof fetch>) => {
+      const response = await request(...args);
+      const body = JSON.parse(String(args[1]?.body));
+      if (body.params?.args?.[4] === "load") {
+        const json = await response.json();
+        if (!json.result?.ids?.length) throw new Error("The test import did not commit");
+        throw new Error("Fixture lost the response");
+      }
+      return response;
+    });
+    try {
+      await expect(send()).rejects.toThrow("Fixture lost the response");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    const committed = (await read()).filter((x) => x.employee_id[0] === employeeId);
+    expect(committed).toHaveLength(1);
     expect(await send()).toEqual(result);
     const first = await read();
-    expect(first.map(({ date, name, unit_amount, project_id, employee_id }) => ({
+    expect(first.filter((x) => x.employee_id[0] !== employeeId)).toEqual(initial);
+    expect(first).toContainEqual(committed[0]);
+    expect(first.filter((x) => x.employee_id[0] === employeeId).map(({ date, name, unit_amount, project_id, employee_id }) => ({
       date, name, unit_amount, project_id: project_id[0], employee_id: employee_id[0],
     }))).toEqual(expected);
     expect(await send()).toEqual(result);
@@ -154,6 +176,11 @@ it("refuses a rename or switch after sending, preserving the original lines and 
     const send = () => sendToOdoo(owner, { weekStart: WEEK }, isolated.db);
     const ids = async () => (await isolated.pool.query("select odoo_id from odoo_lines order by odoo_id")).rows;
     await save(first.odoo.url);
+    first.odoo.loseLineReply = 1;
+    await expect(send()).rejects.toThrow(/Couldn’t reach Odoo/);
+    expect(await ids()).toEqual([{ odoo_id: null }]);
+    expect(first.odoo.lines.size).toBe(1);
+    await expect(save(second.odoo.url)).rejects.toThrow("Keep the same Odoo address and database");
     await send();
     const original = await ids();
     expect(original.length).toBeGreaterThan(0);
@@ -283,11 +310,43 @@ describe("the stored API key", () => {
 });
 
 describe("sending approved timesheets", () => {
-  it("creates each line once, mapping projects by code and people by work email, and lists who it couldn't send", async () => {
+  const send = () => sendToOdoo({ memberId: env.tables.members.find((m) => m.role === "owner")!.id }, { weekStart: WEEK }, env.db);
+  async function unconfirmed(method: string, result: unknown, message = /Odoo didn’t confirm/) {
+    odoo.lineReply = { method, result };
+    try {
+      await expect(send()).rejects.toThrow(message);
+    } finally {
+      odoo.lineReply = null;
+    }
+  }
+
+  it("shows a refused import without counting the line as sent", async () => {
+    const pending = async () => (await env.pool.query("select 1 from odoo_lines where odoo_id is null")).rowCount;
+    await unconfirmed("load", { ids: false, messages: [{ type: "error", message: "Invalid hours" }] }, /Odoo said: Invalid hours/);
+    expect(await pending()).toBe(0);
+    await unconfirmed("load", { ids: [1], messages: [{ type: "error", message: "Invalid hours" }] }, /Odoo said: Invalid hours/);
+    expect(await pending()).toBe(1);
+    await unconfirmed("load", { ids: [1, 2], messages: [] });
+    await unconfirmed("load", { ids: [1], messages: [{ type: "error", message: "Invalid hours" }] }, /Odoo said: Invalid hours/);
+    odoo.refuse = { model: "account.analytic.line", method: "load", name: "ValidationError", message: "The week is locked." };
+    try {
+      await expect(sendToOdoo(as("Paul Mwangi"), { weekStart: WEEK }, env.db)).rejects.toThrow("Odoo said: The week is locked.");
+      expect(odoo.lines.size).toBe(0);
+    } finally {
+      odoo.refuse = null;
+    }
+  });
+
+  it("finishes a partial send after a lost reply, keeping each line once and listing who it couldn't send", async () => {
     const sheets = await approved();
     const missing = sheets[0]!;
     odoo.employees = odoo.employees.filter((e) => e.work_email.toLowerCase() !== missing.email.toLowerCase());
+    odoo.loseLineReply = 2;
+    await expect(sendToOdoo(as("Paul Mwangi"), { weekStart: WEEK }, env.db)).rejects.toThrow(/Couldn’t reach Odoo/);
+    expect(odoo.lines.size).toBe(2);
+    const accepted = [...odoo.lines.keys()];
     const result = await sendToOdoo(as("Paul Mwangi"), { weekStart: WEEK }, env.db);
+    expect([...odoo.lines.keys()]).toEqual(expect.arrayContaining(accepted));
     expect(result.sent.map((s) => s.name).sort()).toEqual(sheets.slice(1).map((s) => s.name).sort());
     expect(result.skipped).toEqual([{ name: missing.name, reason: `Odoo has no employee with the work email ${missing.email}.` }]);
 
@@ -302,16 +361,38 @@ describe("sending approved timesheets", () => {
     await sendToOdoo(as("Paul Mwangi"), { weekStart: WEEK }, env.db);
     expect([...odoo.lines.keys()]).toEqual(ids);
     expect(odoo.calls).not.toContain("account.analytic.line.create");
+    expect(odoo.calls).not.toContain("account.analytic.line.load");
     const audits = (await env.db.execute(sql`select target from audit_log where action = 'timesheet.sent_to_odoo'`)).rows as { target: string }[];
     expect(new Set(audits.map((a) => a.target))).toEqual(new Set(sheets.slice(1).map((s) => "timesheet:" + s.id)));
   });
 
-  it("after a reopen and a change, updates and removes lines, and recreates one deleted in Odoo", async () => {
+  it("keeps older lines without external IDs when Odoo doesn't confirm the lookup or update", async () => {
+    const ids = [...odoo.lines.keys()];
+    const legacy = ids.at(-1)!;
+    odoo.externalIds.delete(legacy);
+    await unconfirmed("search", null);
+    await unconfirmed("write", false);
+    await send();
+    expect([...odoo.lines.keys()]).toEqual(ids);
+  });
+
+  it("removes the unconfirmed line even when the employee was replaced, and resends edits and missing lines", async () => {
     const [changed, other] = (await approved()).slice(1);
     const before = await lines([changed!.id]);
     expect(before.length).toBeGreaterThan(1);
-    await reopenTimesheet(as("Paul Mwangi"), { id: changed!.id, version: changed!.version }, "Wrong client on Tuesday", env.db);
     const [gone, kept] = before;
+    const lost = [...odoo.lines.values()].find((l) => l.employee_id === odooEmployee(changed!.email) && l.date === gone!.date && l.project_id === odooProject(projectCode(gone!.project_id)))!;
+    odoo.lines.delete(lost.id);
+    const manual = { ...lost, id: odoo.next++ };
+    odoo.lines.set(manual.id, manual);
+    odoo.externalIds.set(manual.id, `__import__.daylens_${changed!.id}_${gone!.date}_${randomUUID()}`);
+    odoo.loseLineReply = 1;
+    await expect(sendToOdoo(as("Paul Mwangi"), { weekStart: WEEK }, env.db)).rejects.toThrow(/Couldn’t reach Odoo/);
+    const original = odoo.employees.find((e) => e.id === lost.employee_id)!;
+    original.active = false;
+    odoo.employees.unshift({ id: 898, work_email: original.work_email });
+    original.work_email = "former@example.com";
+    await reopenTimesheet(as("Paul Mwangi"), { id: changed!.id, version: changed!.version }, "Wrong client on Tuesday", env.db);
     await env.pool.query("delete from timesheet_lines where timesheet_id = $1 and date = $2 and project_id = $3", [changed!.id, gone!.date, gone!.project_id]);
     await env.pool.query("update timesheet_lines set hours = 0.25 where timesheet_id = $1 and date = $2 and project_id = $3", [changed!.id, kept!.date, kept!.project_id]);
     const { version } = (await env.pool.query("select version from timesheets where id = $1", [changed!.id])).rows[0];
@@ -319,7 +400,12 @@ describe("sending approved timesheets", () => {
     const deleted = [...odoo.lines.values()].find((l) => l.employee_id === odooEmployee(other!.email))!;
     odoo.lines.delete(deleted.id);
 
-    await sendToOdoo(as("Paul Mwangi"), { weekStart: WEEK }, env.db);
+    await unconfirmed("get_external_id", {});
+    await unconfirmed("unlink", false);
+    expect((await env.pool.query("select odoo_id from odoo_lines where timesheet_id = $1 and odoo_id is null", [changed!.id])).rowCount).toBe(1);
+    await send();
+    expect([...odoo.lines.values()].filter((l) => l.employee_id === original.id)).toEqual([manual]);
+    odoo.lines.delete(manual.id);
     const mine = [...odoo.lines.values()].filter((l) => l.employee_id === odooEmployee(changed!.email));
     expect(sorted(mine.map((l) => [l.date, l.unit_amount]))).toEqual(sorted((await lines([changed!.id])).map((l) => [l.date, l.hours])));
     expect([...odoo.lines.values()].some((l) => l.employee_id === deleted.employee_id && l.date === deleted.date && l.project_id === deleted.project_id)).toBe(true);
