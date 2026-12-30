@@ -580,9 +580,13 @@ function detail(r: Reader, startMs: number, endMs: number): SessionDetail {
 
 export const sessions: Handlers<SessionsQuery> = {
   sessions: ({ record }, q) => {
-    const day = days(record, q.date, 1).days
-    applyTimes(record, day, q.times)
-    return { today: dateOf(record.now()), ...day[0]! }
+    const rows = days(record, q.date, 1).days
+    applyTimes(record, rows, q.times)
+    const day = rows[0]!
+    const today = dateOf(record.now())
+    const empty = !day.sessions.length && !day.total_ms
+    const downtime = day.date === today ? record.downtime() : empty ? record.downtime(day.date) : null
+    return { today, ...day, downtime }
   },
   sessions_week: ({ record }, q) => sessionsWeek(record, q.start, q.times),
   session: ({ record }, q) => {

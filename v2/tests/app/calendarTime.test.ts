@@ -1,11 +1,42 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { adjust, lanes, replaceTime, STEP } from '../../app/renderer/src/screens/today/calendarTime.ts'
+import { adjust, downtimeNotice, emptyDayText, lanes, replaceTime, STEP } from '../../app/renderer/src/screens/today/calendarTime.ts'
 import type { SessionView } from '../../app/shared/sessions.ts'
 
 const date = '2031-02-10'
 const midnight = Date.parse(`${date}T00:00:00`)
 const now = midnight + 180 * STEP
+
+const downtime = { start_ms: Date.parse('2031-02-07T19:26:00'), end_ms: Date.parse('2031-02-11T20:48:00') }
+
+test('the notice names both ends in local time and stays dismissed until another gap', () => {
+  const today = '2031-02-11'
+  assert.deepEqual(downtimeNotice(downtime, today, 0, false), {
+    text: 'Daylens wasn’t running from Friday 7:26 PM to today 8:48 PM.',
+    request: { a: 'login_item', on: true },
+  })
+  assert.equal(downtimeNotice(downtime, '2031-02-12', 0, false)?.text, 'Daylens wasn’t running from Friday 7:26 PM to Tuesday 8:48 PM.')
+  assert.equal(downtimeNotice(downtime, today, downtime.end_ms, false), null)
+  assert.ok(downtimeNotice(downtime, today, downtime.start_ms, false))
+})
+
+test('every login setting gets the line, and only one that is off or needs approval gets Turn on', () => {
+  const at = (login: boolean | 'approval' | null) => downtimeNotice(downtime, '2031-02-11', 0, login)
+  const text = 'Daylens wasn’t running from Friday 7:26 PM to today 8:48 PM.'
+  assert.deepEqual(at(true), { text, request: undefined })
+  assert.deepEqual(at(false), { text, request: { a: 'login_item', on: true } })
+  assert.deepEqual(at('approval'), { text, request: { a: 'open_login_items' } })
+  assert.deepEqual(at(null), { text, request: undefined })
+})
+
+test('only an empty missed day replaces Nothing recorded', () => {
+  const day = { date, today: '2031-02-11', sessions: [], total_ms: 0, downtime }
+  assert.equal(emptyDayText(day), 'Daylens wasn’t running')
+  assert.equal(emptyDayText({ ...day, downtime: null }), 'Nothing recorded')
+  assert.equal(emptyDayText({ ...day, date: day.today }), 'Nothing recorded yet')
+  assert.equal(emptyDayText({ ...day, total_ms: STEP }), 'No sessions on this day')
+})
+
 const s: SessionView = {
   start_ms: midnight + 96 * STEP,
   end_ms: midnight + 108 * STEP,
