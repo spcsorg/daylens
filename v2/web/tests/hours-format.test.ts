@@ -3,7 +3,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { askReports } from "@/lib/data/askReports";
 import { toCsv } from "@/lib/export";
-import { hoursText, hrs, roundHours } from "@/lib/format";
+import { hoursText, hrs, roundHours, usd } from "@/lib/format";
 import { Hours, hours, peopleTable } from "@/lib/tables";
 
 const root = path.resolve(__dirname, "..");
@@ -91,4 +91,9 @@ describe("hours format", () => {
     const found = [...sources("app"), ...sources("lib")].flatMap((file) => strays(file.split(path.sep).join("/"), readFileSync(path.join(root, file), "utf8")));
     expect(found).toEqual([]);
   });
+});
+
+it("keeps sub-cent usage visible and shows whole dollars with cents", () => {
+  expect(usd(0.000001)).toBe("$0.000001");
+  expect(usd(10)).toBe("$10.00");
 });

@@ -55,3 +55,6 @@ export function dayRange(from: string, to: string): string {
   if (from.slice(0, 7) === to.slice(0, 7)) return `${dayOfMonth(from)} – ${dayOfMonth(to)} ${monthName(to)}`;
   return `${dayOfMonth(from)} ${monthName(from)} – ${dayOfMonth(to)} ${monthName(to)}`;
 }
+
+const dollars = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 6 });
+export const usd = (amount: number) => dollars.format(amount);
