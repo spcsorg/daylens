@@ -81,6 +81,51 @@ jobs:
       - run: npm run lint
       - run: npm run db:migrate
       - run: npm test
+      - name: Send an approved week to Odoo 18 twice
+        timeout-minutes: 10
+        run: |
+          network=daylens-odoo-test
+          database=daylens-odoo-postgres
+          server=daylens-odoo
+          cleanup() {
+            docker rm -fv "$server" "$server-init" "$server-key" "$database" >/dev/null 2>&1 || true
+            docker volume rm "$server-data" >/dev/null 2>&1 || true
+            docker network rm "$network" >/dev/null 2>&1 || true
+          }
+          docker network create "$network"
+          trap cleanup EXIT
+          docker volume create "$server-data"
+
+          password=$(openssl rand -hex 32)
+          echo "::add-mask::$password"
+          docker run -d --name "$database" --network "$network" \
+            -e POSTGRES_USER=odoo -e POSTGRES_PASSWORD="$password" postgres:17
+          odoo_args=(--network "$network" -v "$server-data:/var/lib/odoo" -e HOST="$database" -e USER=odoo -e PASSWORD="$password")
+          docker run --rm --name "$server-init" "${odoo_args[@]}" odoo:18.0 -d daylens_fixture \
+            -i hr_timesheet --without-demo=all --stop-after-init --no-http
+          key=$(openssl rand -hex 32)
+          echo "::add-mask::$key"
+          docker run --rm -i --name "$server-key" "${odoo_args[@]}" -e FIXTURE_PASSWORD="$key" \
+            odoo:18.0 odoo shell -d daylens_fixture --no-http \
+            --db_host="$database" --db_user=odoo --db_password="$password" <<'PY'
+          import os
+          env.ref("base.user_admin").password = os.environ["FIXTURE_PASSWORD"]
+          env.cr.commit()
+          PY
+
+          docker run -d "${odoo_args[@]}" --name "$server" -p 127.0.0.1::8069 \
+            odoo:18.0 -d daylens_fixture --no-database-list --max-cron-threads=0
+          url="http://$(docker port "$server" 8069/tcp)"
+          for attempt in {1..60}; do
+            if curl -fsS --max-time 2 "$url/web/health?db_server_status=1" >/dev/null 2>&1; then
+              DAYLENS_TEST_REAL_ODOO=1 DAYLENS_TEST_ODOO_URL="$url" DAYLENS_TEST_ODOO_KEY="$key" \
+                npm test -- tests/odoo.test.ts -t 'real Odoo 18'
+              exit
+            fi
+            sleep 1
+          done
+          docker logs "$server"
+          exit 1
       - run: npm run build
       - name: Build the dashboard's image
         working-directory: v2

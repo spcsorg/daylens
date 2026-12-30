@@ -5,12 +5,87 @@ import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { approveTimesheets, reopenTimesheet, ValidationError } from "@/lib/data";
 import { AccessError } from "@/lib/data/access";
-import { getOdoo, saveOdoo, sendToOdoo } from "@/lib/data/odoo";
-import { asAdmin } from "@/lib/db/client";
+import { connect as connectOdoo, getOdoo, saveOdoo, sendToOdoo } from "@/lib/data/odoo";
+import { asAdmin, connect } from "@/lib/db/client";
+import * as schema from "@/lib/db/schema";
 import { migrateDb } from "@/lib/db/ops";
 import { openKey } from "@/lib/odoo-key";
-import { seededDatabase } from "./db";
+import { freshDatabase, seededDatabase } from "./db";
 import { mockOdoo } from "./odoo-mock";
+
+const realOdoo = process.env.GITHUB_ACTIONS === "true" && process.env.DAYLENS_TEST_REAL_ODOO === "1";
+
+it.skipIf(!realOdoo)("sends an approved week twice to real Odoo 18 with exactly one copy of each line", async () => {
+  const url = process.env.DAYLENS_TEST_ODOO_URL ?? "";
+  const apiKey = process.env.DAYLENS_TEST_ODOO_KEY;
+  if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(url) || !apiKey) throw new Error("The real Odoo test requires the runner's loopback Odoo and an API key.");
+
+  const { url: dbUrl, drop } = await freshDatabase();
+  const { db, pool } = connect(dbUrl);
+  vi.stubEnv("ODOO_KEY_SECRET", randomBytes(32).toString("base64"));
+  try {
+    await migrateDb(dbUrl);
+    const [orgId, ownerId, staffId, clientId, sheetId] = Array.from({ length: 5 }, () => randomUUID());
+    const owner = { memberId: ownerId! };
+    const staff = { name: "Fixture Staff", email: "staff@odoo-fixture.example" };
+    const weekStart = "2024-01-08";
+    const projects = [
+      { id: randomUUID(), name: "Fixture Survey", code: "FIX-SURVEY", date: weekStart, hours: 1.25, description: "Check survey notes" },
+      { id: randomUUID(), name: "Fixture Plan", code: "FIX-PLAN", date: "2024-01-09", hours: 2.5, description: "Draft site plan" },
+    ];
+    await db.insert(schema.orgs).values({
+      id: orgId!, name: "Fixture Firm", shortName: "Fixture", domains: ["odoo-fixture.example"],
+      policy: { timeZone: "UTC", coreStart: 9 * 60, coreEnd: 17 * 60, workingDays: [1, 2, 3, 4, 5], leaveTypes: [], deadlineDay: 5, deadlineTime: 17 * 60 },
+      retention: { activityMonths: 12, timesheetYears: 7 },
+    });
+    await db.insert(schema.members).values([
+      { id: ownerId!, orgId: orgId!, name: "Fixture Owner", email: "owner@odoo-fixture.example", title: "", role: "owner", status: "active" },
+      { id: staffId!, orgId: orgId!, ...staff, title: "", role: "employee", status: "active" },
+    ]);
+    await db.insert(schema.clients).values({ id: clientId!, orgId: orgId!, name: "Fixture Client", code: "FIX", aliases: [], domains: [], billable: true });
+    await db.insert(schema.projects).values(projects.map(({ id, name, code }) => ({ id, orgId: orgId!, clientId: clientId!, name, code, keywords: [], billable: true })));
+    await db.insert(schema.timesheets).values({ id: sheetId!, orgId: orgId!, memberId: staffId!, weekStart, status: "submitted", submittedAt: new Date() });
+    await db.insert(schema.timesheetLines).values(projects.map(({ id, date, hours, description }) => ({ timesheetId: sheetId!, projectId: id, date, hours, description })));
+    const { rows: [sheet] } = await pool.query<{ id: string; version: number }>("select id, version from timesheets where id = $1", [sheetId]);
+
+    const connection = { url, database: "daylens_fixture", login: "admin", apiKey };
+    const { call } = await connectOdoo(connection);
+    const employeeId = await call("hr.employee", "create", [{ name: staff.name, work_email: staff.email.toUpperCase() }]) as number;
+    const expected = [];
+    for (const project of projects) {
+      const projectId = await call("project.project", "create", [{ name: project.name, allow_timesheets: true }]) as number;
+      const [{ account_id: [accountId] }] = await call("project.project", "read", [[projectId]], { fields: ["account_id"] }) as [{ account_id: [number, string] }];
+      await call("account.analytic.account", "write", [[accountId], { code: project.code }]);
+      expected.push({ date: project.date, name: project.description, unit_amount: project.hours, project_id: projectId, employee_id: employeeId });
+    }
+
+    const read = () => call("account.analytic.line", "search_read", [[]], {
+      fields: ["id", "date", "name", "unit_amount", "project_id", "employee_id"],
+      order: "date, id",
+    }) as Promise<{ id: number; date: string; name: string; unit_amount: number; project_id: [number, string]; employee_id: [number, string] }[]>;
+    await saveOdoo(owner, connection, db);
+    expect(await read()).toEqual([]);
+    const send = () => sendToOdoo(owner, { weekStart }, db);
+    expect(await send()).toEqual({ sent: [], skipped: [] });
+    expect(await read()).toEqual([]);
+    await approveTimesheets(owner, [sheet!], db);
+    const result = { sent: [{ name: staff.name, lines: expected.length }], skipped: [] };
+    expect(await send()).toEqual(result);
+    const first = await read();
+    expect(first.map(({ date, name, unit_amount, project_id, employee_id }) => ({
+      date, name, unit_amount, project_id: project_id[0], employee_id: employee_id[0],
+    }))).toEqual(expected);
+    expect(await send()).toEqual(result);
+    expect(await read()).toEqual(first);
+  } finally {
+    vi.unstubAllEnvs();
+    try {
+      await pool.end();
+    } finally {
+      await drop();
+    }
+  }
+}, 180_000);
 
 let env: Awaited<ReturnType<typeof seededDatabase>>;
 const login = { database: "sample-firm", login: "api@example.com", apiKey: "sample-key-1" };
@@ -42,6 +117,7 @@ const stored = async () => (await env.pool.query("select org_id, url, api_key fr
 const opened = async () => { const row = await stored(); return openKey(row.api_key, row.org_id, row.url); };
 
 beforeAll(async () => {
+  if (realOdoo) return;
   process.env.ODOO_KEY_SECRET = secret;
   env = await seededDatabase();
   await mock.start();
@@ -53,6 +129,7 @@ beforeAll(async () => {
 }, 600_000);
 
 afterAll(async () => {
+  if (realOdoo) return;
   delete process.env.ODOO_KEY_SECRET;
   await mock.stop();
   await env.pool.end();
