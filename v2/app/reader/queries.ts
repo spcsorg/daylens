@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { MAX_ROW_SPAN_MS } from '../../capture/store.ts'
 // The screens' reads, on a read-only connection. Every read hides what a pending deletion covers and what is past the
 // retention cutoff, the same rules readHour and the search fence apply, so a deletion shows the moment it is in force.
@@ -11,6 +12,7 @@ import type { ProjectMerge } from '../../storage/index.ts'
 import type { Reader as Finder } from '../../retrieval/reader.ts'
 import { DAY_MS, pendingTombstones, tombstoneMatches, type Tombstone } from '../../storage/rules.ts'
 import { STATUS_KEY } from '../../capture/history.ts'
+import type { Downtime } from '../shared/sessions.ts'
 import type { AppTime, DayView, GapReason, HourFacts, HourRow, Query, QueryResult, RecordingView, Source } from '../shared/types.ts'
 
 export const HOUR_MS = 3_600_000
@@ -330,6 +332,30 @@ export class Reader {
   private emptyHour(from: number, to: number, current: boolean): GapReason | null {
     const reason = this.gapReason(from, to)
     return current && reason === 'nothing' ? null : reason
+  }
+
+  /** Imported gaps have no local stop details. A pause can outlast a whole shutdown. */
+  downtime(day?: string): Downtime | null {
+    const now = this.now()
+    const gap = this.db.prepare(`SELECT id, start_wall_ms AS start_ms, end_wall_ms AS end_ms,
+        json_extract(detail, '$.uncertain') AS uncertain FROM capture_gaps g
+      WHERE reason = 'service_down' AND scope = 'all' AND end_wall_ms <= ?
+        AND json_valid(detail) AND json_extract(detail, '$.clean_stop') IS NOT NULL
+        AND ${day ? 'start_wall_ms <= ? AND end_wall_ms >= ?' : 'end_wall_ms - start_wall_ms >= ? AND end_wall_ms > ?'}
+        AND NOT EXISTS (SELECT 1 FROM capture_gaps p WHERE p.reason = 'paused' AND p.scope = 'all'
+          AND p.start_wall_ms <= g.start_wall_ms AND (p.end_wall_ms IS NULL OR p.end_wall_ms >= g.end_wall_ms))
+      ORDER BY start_wall_ms DESC LIMIT 1`)
+      .get(now, ...(day ? [startOf(day), startOf(day, 1)] : [DAY_MS, now - 7 * DAY_MS])) as
+        { id: number; start_ms: number; end_ms: number; uncertain: number | null } | undefined
+    if (!gap || gap.start_ms < (this.cutoff(now) ?? -Infinity)) return null
+    const { id, start_ms, end_ms, uncertain } = gap
+    // A deletion can split a gap. Neither edge of the cut is a time Daylens started or stopped.
+    if (this.db.prepare(`SELECT 1 FROM deletions WHERE kind = 'range'
+        AND (from_wall_ms IS NULL OR from_wall_ms <= ?) AND (to_wall_ms IS NULL OR to_wall_ms >= ?)
+        LIMIT 1`).get(end_ms, start_ms)) return null
+    // Gap IDs can be reused after deletion. Keep the dismissal separate without saving the restart time.
+    const token = createHash('sha256').update(`${id}/${end_ms}`).digest('hex')
+    return { start_ms, end_ms, token, uncertain: !!uncertain }
   }
 
   private stoppedSince(): number | null {

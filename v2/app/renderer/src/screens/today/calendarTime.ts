@@ -1,11 +1,29 @@
-import type { Interval, SessionView, TimeCorrection } from '../../../../shared/sessions.ts'
-import { dateKey, parseKey } from '../../lib/format.ts'
+import type { DaySessions, Downtime, Interval, SessionView, TimeCorrection } from '../../../../shared/sessions.ts'
+import type { Action, ShellState } from '../../../../shared/types.ts'
+import { dateKey, dayAndTime, parseKey } from '../../lib/format.ts'
 
 export const HOUR_PX = 62
 export const STEP = 5 * 60_000
 export type Edge = 'move' | 'start' | 'end'
 export const identity = (s: SessionView) => s.recorded?.start_ms ?? s.start_ms
 export const dayOf = (ms: number) => dateKey(new Date(ms))
+
+export function downtimeNotice(gap: Downtime, today: string, dismissed: string | null, login: ShellState['login_item']): { text: string; action?: string; request?: Action } | null {
+  if (gap.token === dismissed) return null
+  const end = dayAndTime(gap.end_ms, today)
+  const text = gap.uncertain
+    ? `Daylens wasn’t running for at least a day before ${end}.`
+    : `Daylens wasn’t running from ${dayAndTime(gap.start_ms, today)} to ${end}.`
+  if (login === false) return { text, action: 'Open at login', request: { a: 'login_item', on: true } }
+  if (login === 'approval') return { text, action: 'Open Login Items', request: { a: 'open_login_items' } }
+  return { text }
+}
+
+export function emptyDayText(day: DaySessions): string {
+  if (day.total_ms > 0) return 'No sessions on this day'
+  if (day.date === day.today) return 'Nothing recorded yet'
+  return day.downtime ? 'Daylens wasn’t running' : 'Nothing recorded'
+}
 
 export function adjust(s: Interval, edge: Edge, steps: number, date: string, now: number): Interval | null {
   const day = parseKey(date)
