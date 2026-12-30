@@ -18,7 +18,7 @@ The app lives in `v2/`. Product decisions are in `docs/`.
 ## Ship
 
 - This repository is public. Never commit real activity, names, file paths, dates, screenshots or keys.
-- Ship straight to `main`. No pull requests, no worktrees.
+- Ship straight to `main`. No pull requests.
 - One review by a different model before each push. Every check must pass.
 - Look for new pushes before you start. One owner per piece.
 - Push only to `spcsorg`. No AI attribution.
