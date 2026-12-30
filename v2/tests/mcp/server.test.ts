@@ -1,7 +1,7 @@
 import { after, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
-import { symlinkSync } from 'node:fs'
+import { readFileSync, symlinkSync } from 'node:fs'
 import { once } from 'node:events'
 import path from 'node:path'
 import { createInterface } from 'node:readline'
@@ -117,6 +117,19 @@ test('the server exits the moment its client closes stdin', async () => {
   r.close()
 })
 
+// A container's PID 1 may leave an exited orphan in the process table.
+function exitedOrphan(pid: number) {
+  try {
+    process.kill(pid, 0)
+    if (process.platform !== 'linux') return false
+    return /^State:\s+Z\b/m.test(readFileSync(`/proc/${pid}/status`, 'utf8'))
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code
+    if (code === 'ESRCH' || code === 'ENOENT') return true
+    throw error
+  }
+}
+
 test('the server exits when the process that started it dies, even while its stdin stays open', { skip: process.platform === 'win32' && 'needs a named pipe' }, async () => {
   const r = seeded()
   const fifo = path.join(tmpDir(), 'stdin')
@@ -138,15 +151,11 @@ test('the server exits when the process that started it dies, even while its std
   const [line] = (await once(createInterface({ input: parent.stderr! }), 'line')) as [string]
   const pid = Number(/server (\d+)/.exec(line)![1])
   await new Promise((resolve) => setTimeout(resolve, 500))
-  assert.doesNotThrow(() => process.kill(pid, 0), 'the server is running')
+  assert.equal(exitedOrphan(pid), false, 'the server is running')
   parent.kill('SIGKILL')
   const gone = async () => {
     for (let i = 0; i < 50; i++) {
-      try {
-        process.kill(pid, 0)
-      } catch {
-        return true
-      }
+      if (exitedOrphan(pid)) return true
       await new Promise((resolve) => setTimeout(resolve, 100))
     }
     return false
@@ -222,11 +231,7 @@ test('a server whose parent died while it started exits too', { skip: process.pl
   let gone = false
   for (let i = 0; i < 30 && !gone; i++) {
     await new Promise((resolve) => setTimeout(resolve, 100))
-    try {
-      process.kill(pid, 0)
-    } catch {
-      gone = true
-    }
+    gone = exitedOrphan(pid)
   }
   if (!gone) process.kill(pid, 'SIGKILL')
   assert.ok(gone, 'the server outlived a parent that died before it started')
