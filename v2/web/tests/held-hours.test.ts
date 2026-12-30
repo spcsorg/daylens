@@ -1,15 +1,19 @@
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { daySnapshot } from "../../app/main/attributeWork.ts";
-import { SyncQueue } from "../../app/main/syncQueue.ts";
-import { updateClient } from "@/lib/data";
-import { appDb } from "@/lib/db/client";
+import { publicSpans, SyncQueue } from "../../app/main/syncQueue.ts";
+import { approveTimesheets, updateClient } from "@/lib/data";
+import { getMyWeek, saveMyWeek } from "@/lib/data/my-week";
+import { connect as connectOdoo, saveOdoo, sendToOdoo } from "@/lib/data/odoo";
+import * as schema from "@/lib/db/schema";
+import { migrateDb } from "@/lib/db/ops";
+import { appDb, connect } from "@/lib/db/client";
 import { desktopSync } from "@/lib/desktop-sync";
 import { countOnce } from "@/lib/domain/rollup";
-import { NOW, seededDatabase } from "./db";
+import { freshDatabase, NOW, seededDatabase } from "./db";
 import Database from "./sqlite";
 
 // The app's matcher and queue against the dashboard's own sync and database, with an invented firm.
@@ -24,15 +28,16 @@ let env: Awaited<ReturnType<typeof seededDatabase>>;
 let n = 0;
 
 beforeAll(async () => {
-  env = await seededDatabase();
+  if (!realOdoo) env = await seededDatabase();
 });
 beforeEach(() => {
   vi.spyOn(Date, "now").mockReturnValue(NOW);
-  vi.mocked(appDb).mockReturnValue(env.db);
+  if (!realOdoo) vi.mocked(appDb).mockReturnValue(env.db);
 });
 afterAll(async () => {
   vi.restoreAllMocks();
   rmSync(folder, { recursive: true, force: true });
+  if (realOdoo) return;
   await env.pool.end();
   await env.drop();
 });
@@ -75,7 +80,7 @@ function computer(who: Person, file = path.join(folder, randomUUID() + ".db")) {
     const config = { clients, projects, timeZone };
     queue.setConfig(config);
     const snapshot = () => {
-      const open = queue.kept().reduce((left, k) => left.flatMap((x) => (x.e <= k.startMs || x.s >= k.until ? [x] : [{ ...x, e: k.startMs }, { ...x, s: k.until }].filter((p) => p.e > p.s))), spans);
+      const open = publicSpans(spans, queue.kept());
       const hours = [...new Set(spans.flatMap((x) => Array.from({ length: Math.ceil((x.e - nine) / HOUR) }, (_, i) => nine + i * HOUR)))]
         .map((start_ms) => ({ start_ms, end_ms: start_ms + HOUR, recorded_until_ms: null, gap: false, from_history: false, title: null, edited: written.has(start_ms), summary: written.get(start_ms) ?? null, facts: { apps: [] } }));
       return daySnapshot({ hours } as never, config, [], open);
@@ -368,3 +373,170 @@ it("withdraws both halves after beta 3 merged two lost clients and one became av
   await desktopSync(who, batchOf(deviceId, old3(0, 60, 3, null, true)));
   expect([await firm(who, a), await firm(who, b)]).toEqual([0, 0]);
 });
+
+const realOdoo = process.env.GITHUB_ACTIONS === "true" && process.env.DAYLENS_TEST_REAL_ODOO === "1";
+
+it.skipIf(!realOdoo)("records five days, submits edits and retries an approved week in real Odoo 18 without duplicates", async () => {
+  const url = process.env.DAYLENS_TEST_ODOO_URL ?? "";
+  const apiKey = process.env.DAYLENS_TEST_ODOO_KEY;
+  if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(url) || !apiKey) throw new Error("The real Odoo test requires the runner's loopback Odoo and an API key.");
+
+  const { url: dbUrl, drop } = await freshDatabase();
+  const { db, pool } = connect(dbUrl);
+  vi.stubEnv("ODOO_KEY_SECRET", randomBytes(32).toString("base64"));
+  try {
+    await migrateDb(dbUrl);
+    vi.mocked(appDb).mockReturnValue(db);
+    const orgId = randomUUID(), ownerId = randomUUID(), staffId = randomUUID();
+    const scope = { orgId, memberId: staffId };
+    const teamId = randomUUID(), nextTeam = randomUUID();
+    const owner = { memberId: ownerId };
+    const staff = { name: "Fixture Staff", email: "staff@odoo-fixture.example" };
+    const weekStart = "2026-11-16";
+    const projects = ["Survey", "Plan"].map((name) => ({
+      id: randomUUID(), clientId: randomUUID(), name: "Fixture " + name, code: "FIX-" + name.toUpperCase(),
+    }));
+    const days = ["16", "17", "18", "19", "20"].map((day, i) => ({
+      date: "2026-11-" + day, project: projects[i % 2]!, hours: i === 4 ? 7.75 : 8, description: "Review drawings " + (i + 1),
+    }));
+    await db.insert(schema.orgs).values({
+      id: orgId, name: "Fixture Firm", shortName: "Fixture", domains: ["odoo-fixture.example"],
+      policy: { timeZone: "UTC", coreStart: 9 * 60, coreEnd: 17 * 60, workingDays: [1, 2, 3, 4, 5], leaveTypes: [], deadlineDay: 5, deadlineTime: 17 * 60 },
+      retention: { activityMonths: 12, timesheetYears: 7 },
+    });
+    await db.insert(schema.members).values([
+      { id: ownerId, orgId: orgId, name: "Fixture Owner", email: "owner@odoo-fixture.example", title: "", role: "owner", status: "active" },
+      { id: staffId, orgId: orgId, ...staff, title: "", role: "employee", status: "active" },
+    ]);
+    await db.insert(schema.teams).values([{ id: teamId, orgId, name: "Survey team" }, { id: nextTeam, orgId, name: "Planning team" }]);
+    await db.insert(schema.teamMembers).values({ ...scope, teamId });
+    await db.insert(schema.clients).values(projects.map((p, i) => ({
+      id: p.clientId, orgId, name: "Fixture client " + i, code: "CLIENT" + i, aliases: [], domains: [], billable: true,
+    })));
+    await db.insert(schema.projects).values(projects.map((p) => ({ ...p, orgId, keywords: [], billable: true })));
+    await db.insert(schema.assignments).values(projects.map((p) => ({ orgId, teamId, projectId: p.id })));
+    const catalog = await desktopSync(scope);
+    if (!("clients" in catalog)) throw new Error("Missing desktop catalog");
+    const file = path.join(folder, randomUUID() + ".db");
+    let queue = new SyncQueue(file);
+    try {
+      queue.setConfig(catalog);
+      for (const { date, hours, project } of days) {
+        const start = Date.parse(date + "T08:00:00Z");
+        const spans = Array.from({ length: 9 }, (_, i) => ({
+          s: start + i * HOUR, e: start + (i === 8 ? hours + 1 : i + 1) * HOUR, app_id: "app.editor", app_name: "Editor",
+          title: project.name + (i === 4 ? " private appointment" : " drawings"), site: null, url: null,
+        }));
+        queue.keep({ startMs: start + 4 * HOUR, endMs: start + 5 * HOUR }, true);
+        const open = publicSpans(spans, queue.kept());
+        const rows = spans.map(({ s, e }) => ({ start_ms: s, end_ms: e, recorded_until_ms: null, gap: false, from_history: false,
+          title: null, edited: false, summary: null, facts: { apps: [] } }));
+        const blocks = daySnapshot({ hours: rows } as never, catalog, [], open);
+        expect(blocks).toHaveLength(8);
+        expect(blocks.every((b) => b.projectId === project.id && b.clientId === project.clientId)).toBe(true);
+        queue.replaceDay(date, blocks);
+      }
+      const offline = queue.pending(false);
+      expect(offline).toHaveLength(40);
+      queue.close();
+      queue = new SyncQueue(file);
+      const payload = { deviceId: queue.deviceId, platform: "windows", appVersion: "2.0.0-beta.4", blocks: queue.pending() };
+      expect(payload.blocks).toEqual(offline);
+      await desktopSync(scope, payload);
+      queue.close();
+      queue = new SyncQueue(file);
+      expect(queue.pending()).toEqual(offline);
+      await desktopSync(scope, payload);
+      queue.ack(payload.blocks);
+      expect(queue.pending()).toEqual([]);
+      const draft = await getMyWeek(scope, weekStart, db);
+      expect(draft.tracked.map((d) => d.seconds)).toEqual([...days.map((d) => d.hours * 3600), 0, 0]);
+      expect(draft.lines.map((l) => [l.date, l.projectId, l.hours])).toEqual(days.map((d) => [d.date, d.project.id, d.hours]));
+      const lines = draft.lines.map((l, i) => ({ ...l, hours: 8, description: days[i]!.description }));
+      const saved = await saveMyWeek(scope, { weekStart, submit: false, version: draft.version, lines }, db);
+      expect((await getMyWeek(scope, weekStart, db)).lines).toEqual(lines);
+      const submitted = await saveMyWeek(scope, { weekStart, submit: true, version: saved.version, lines }, db);
+      expect(submitted.status).toBe("submitted");
+      await pool.query("update clients set archived_at = now() where id = $1", [projects[0]!.clientId]);
+      await pool.query("update team_members set team_id = $1 where member_id = $2", [nextTeam, staffId]);
+      const updated = await desktopSync(scope);
+      if (!("clients" in updated)) throw new Error("Missing refreshed catalog");
+      expect(updated.projects).toHaveLength(0);
+      queue.setConfig(updated);
+      for (const { date } of days) queue.replaceDay(date, [], () => ({
+        here: offline.filter((b) => new Date(b.startMs).toISOString().startsWith(date)), hushed: [],
+      }));
+      const changed = queue.pending();
+      expect(changed).toHaveLength(40);
+      await desktopSync(scope, { ...payload, blocks: changed });
+      queue.ack(changed);
+      const after = await getMyWeek(scope, weekStart, db);
+      expect(after.lines).toEqual(lines);
+      expect(after.tracked.map((d) => d.seconds)).toEqual(draft.tracked.map((d) => d.seconds));
+    } finally {
+      queue.close();
+    }
+    const { rows: [sheet] } = await pool.query<{ id: string; version: number }>("select id, version from timesheets where member_id = $1", [staffId]);
+
+    const connection = { url, database: "daylens_fixture", login: "admin", apiKey };
+    const { call } = await connectOdoo(connection);
+    const employeeId = await call("hr.employee", "create", [{ name: staff.name, work_email: staff.email.toUpperCase() }]) as number;
+    const remote = new Map<string, number>();
+    for (const project of projects) {
+      const projectId = await call("project.project", "create", [{ name: project.name, allow_timesheets: true }]) as number;
+      const [{ account_id: [accountId] }] = await call("project.project", "read", [[projectId]], { fields: ["account_id"] }) as [{ account_id: [number, string] }];
+      await call("account.analytic.account", "write", [[accountId], { code: project.code }]);
+      remote.set(project.id, projectId);
+      await call("project.task", "create", [{ name: "Review drawings", project_id: projectId }]);
+    }
+
+    const expected = days.map((d) => ({ date: d.date, name: d.description, unit_amount: 8, project_id: remote.get(d.project.id), employee_id: employeeId }));
+    const read = () => call("account.analytic.line", "search_read", [[]], {
+      fields: ["id", "date", "name", "unit_amount", "project_id", "employee_id"],
+      order: "date, id",
+    }) as Promise<{ id: number; date: string; name: string; unit_amount: number; project_id: [number, string]; employee_id: [number, string] }[]>;
+    await saveOdoo(owner, connection, db);
+    const initial = await read();
+    expect(initial.some((x) => x.employee_id[0] === employeeId)).toBe(false);
+    const send = () => sendToOdoo(owner, { weekStart }, db);
+    expect(await send()).toEqual({ sent: [], skipped: [] });
+    expect(await read()).toEqual(initial);
+    await approveTimesheets(owner, [sheet!], db);
+    const result = { sent: [{ name: staff.name, lines: expected.length }], skipped: [] };
+    // Lose only the HTTP reply, after the disposable server has committed the first import.
+    const request = globalThis.fetch;
+    vi.stubGlobal("fetch", async (...args: Parameters<typeof fetch>) => {
+      const response = await request(...args);
+      const body = JSON.parse(String(args[1]?.body));
+      if (body.params?.args?.[4] === "load") {
+        const json = await response.json();
+        if (!json.result?.ids?.length) throw new Error("The test import did not commit");
+        throw new Error("Fixture lost the response");
+      }
+      return response;
+    });
+    try {
+      await expect(send()).rejects.toThrow("Fixture lost the response");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    const committed = (await read()).filter((x) => x.employee_id[0] === employeeId);
+    expect(committed).toHaveLength(1);
+    expect(await send()).toEqual(result);
+    const first = await read();
+    expect(first.filter((x) => x.employee_id[0] !== employeeId)).toEqual(initial);
+    expect(first).toContainEqual(committed[0]);
+    expect(first.filter((x) => x.employee_id[0] === employeeId).map(({ date, name, unit_amount, project_id, employee_id }) => ({
+      date, name, unit_amount, project_id: project_id[0], employee_id: employee_id[0],
+    }))).toEqual(expected);
+    expect(await send()).toEqual(result);
+    expect(await read()).toEqual(first);
+  } finally {
+    vi.unstubAllEnvs();
+    try {
+      await pool.end();
+    } finally {
+      await drop();
+    }
+  }
+}, 180_000);

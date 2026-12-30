@@ -125,7 +125,7 @@ jobs:
           for attempt in {1..60}; do
             if curl -fsS --max-time 2 "$url/web/health?db_server_status=1" >/dev/null 2>&1; then
               DAYLENS_TEST_REAL_ODOO=1 DAYLENS_TEST_ODOO_URL="$url" DAYLENS_TEST_ODOO_KEY="$key" \
-                npm test -- tests/odoo.test.ts -t 'real Odoo 18'
+                npm test -- tests/held-hours.test.ts -t 'real Odoo 18'
               exit
             fi
             sleep 1

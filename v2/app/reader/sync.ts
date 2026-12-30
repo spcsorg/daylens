@@ -2,7 +2,7 @@ import { setImmediate } from 'node:timers/promises'
 import { readHour } from '../../storage/hours.ts'
 import type { Change } from '../../storage/changes.ts'
 import { correctionExample, daySnapshot, type AttributionCorrection } from '../main/attributeWork.ts'
-import { inside, type Interval, type Kept, type SyncQueue } from '../main/syncQueue.ts'
+import { inside, publicSpans, type Interval, type Kept, type SyncQueue } from '../main/syncQueue.ts'
 import type { DayBlock, HeldReceipt, SyncBlock, SyncConfig } from '../shared/desktopSync.ts'
 import type { FirmDay, FirmShare } from '../shared/firm.ts'
 import { HOUR_MS, dateOf, startOf, type Reader, type Span } from './queries.ts'
@@ -12,14 +12,6 @@ import { isBrowser } from './work.ts'
 export type SyncRequest = { type: 'sync'; config: SyncConfig | null } | { type: 'sync-reject'; blocks: SyncBlock[] } | { type: 'sync-ack'; blocks: SyncBlock[]; held?: HeldReceipt[] }
 
 const web = (x: Span) => x.site !== null || isBrowser(x)
-
-/** The spans outside the stretches the person kept private. */
-function without(spans: readonly Span[], kept: readonly Kept[]): Span[] {
-  let left = [...spans]
-  for (const { startMs, until } of kept)
-    left = left.flatMap((x) => (x.e <= startMs || x.s >= until ? [x] : [{ ...x, e: startMs }, { ...x, s: until }].filter((p) => p.e > p.s)))
-  return left
-}
 
 const length = (blocks: readonly Interval[]) => blocks.reduce((n, b) => n + b.endMs - b.startMs, 0)
 
@@ -86,7 +78,7 @@ export class ReaderSync {
   private blocks(date: string, config: SyncConfig, examples: AttributionCorrection[], webUntil: number, loud = false): DayBlock[] {
     const spans = this.reader.spans(startOf(date), Math.min(this.reader.now(), startOf(date, 1)))
     const kept = this.kept(date)
-    const open = without(spans.flatMap((x) => (!web(x) || x.e <= webUntil ? [x] : x.s < webUntil ? [{ ...x, e: webUntil }] : [])), kept)
+    const open = publicSpans(spans.flatMap((x) => (!web(x) || x.e <= webUntil ? [x] : x.s < webUntil ? [{ ...x, e: webUntil }] : [])), kept)
     // What someone wrote about an hour can be about the part they kept private.
     const quiet = (h: { start_ms: number }) => kept.some((k) => k.startMs < h.start_ms + HOUR_MS && k.until > h.start_ms)
     return daySnapshot(this.reader.day(date, { spans }), config, examples, open, loud ? undefined : quiet)

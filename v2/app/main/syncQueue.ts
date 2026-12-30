@@ -12,6 +12,14 @@ type Identity = Pick<DayBlock, 'id' | 'startMs' | 'endMs' | 'kind' | 'clientId' 
 /** A day as it is now: every stretch still here and not kept private, matched or not, and those matched only by words that stay here. */
 export type DayNow = { here: readonly Interval[]; hushed: readonly Interval[] }
 
+/** The spans outside the stretches the person kept private. */
+export function publicSpans<T extends { s: number; e: number }>(spans: readonly T[], kept: readonly Kept[]): T[] {
+  let left = [...spans]
+  for (const { startMs, until } of kept)
+    left = left.flatMap((x) => (x.e <= startMs || x.s >= until ? [x] : [{ ...x, e: startMs }, { ...x, s: until }].filter((p) => p.e > p.s)))
+  return left
+}
+
 const HOUR_MS = 3_600_000
 const overlaps = (a: Interval, b: Interval) => a.startMs < b.endMs && a.endMs > b.startMs
 
