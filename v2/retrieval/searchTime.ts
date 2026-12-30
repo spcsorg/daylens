@@ -137,7 +137,7 @@ export function searchTime(reader: Reader, sr: ScreenReader, text: string, days?
   let start = from
   // Choosing other days never changes whose time it is, so the name is always picked from the same ones.
   const usual = asked.from ?? back(30)
-  const only = { apps: could.flatMap(n => [...n.apps]), sites: could.flatMap(n => [...n.sites].map(siteHost)) }
+  const only = { asOf: now, apps: could.flatMap(n => [...n.apps]), sites: could.flatMap(n => [...n.sites].map(siteHost)) }
   const wide = sr.spans(Math.min(from, usual), asked.to, only)
   const spans = from > usual ? since(wide, from) : wide
   let found = most(usual > from ? since(wide, usual) : wide)
@@ -160,7 +160,7 @@ export function searchTime(reader: Reader, sr: ScreenReader, text: string, days?
     ? sum(on, byWhere).filter((r) => r.site).map((r) => ({ ...r, app_name: null, url: null, last_ms: null }))
     : things(sr, on).map((t) => ({ name: t.title, app_id: t.app_id, app_name: t.app, site: t.site, ms: t.ms, url: t.url, last_ms: t.last_ms }))
   const until = Math.max(asked.to, start + 1)
-  const background = (starts: number[]) => sr.activity(starts, until, apps)
+  const background = (starts: number[]) => sr.activity(starts, until, apps, Math.min(start, usual), now)
   const total = totalOf(on, dateOf(start), until)
   const starts = n.name.toLowerCase().startsWith(typed) && text.toLowerCase().endsWith(typed)
   return {
