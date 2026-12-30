@@ -342,6 +342,21 @@ describe("sending approved timesheets", () => {
     }
   });
 
+  it("holds the sheet if two projects share an analytic account", async () => {
+    const sheet = (await approved())[0]!;
+    const code = projectCode((await lines([sheet.id]))[0]!.project_id);
+    const account = odoo.accounts.find((a) => a.code === code)!;
+    odoo.projects.push({ id: 898, account_id: account.id });
+    try {
+      const owner = env.tables.members.find((m) => m.role === "owner")!;
+      const result = await sendToOdoo({ memberId: owner.id }, { weekStart: WEEK }, env.db);
+      expect(result.skipped).toContainEqual({ name: sheet.name, reason: `Multiple projects in Odoo use the code ${code}.` });
+      expect(result.sent.map((s) => s.name)).not.toContain(sheet.name);
+    } finally {
+      odoo.projects.pop();
+    }
+  });
+
   it("says when someone's employee is archived in Odoo, and sends to the active one when there are both", async () => {
     const gone = (await approved()).at(-1)!;
     const employee = odoo.employees.find((e) => e.work_email.toLowerCase() === gone.email.toLowerCase())!;

@@ -550,6 +550,17 @@ it.skipIf(!realOdoo)("records five days, submits edits and retries an approved w
     expect(await send()).toEqual({ sent: [], skipped: [] });
     expect(await read()).toEqual(initial);
     await approveTimesheets(owner, [sheet!], db);
+    const duplicate = await call("hr.employee", "create", [{ name: "Fixture alternate", work_email: staff.email }]) as number;
+    expect(await send()).toEqual({ sent: [], skipped: [{ name: staff.name, reason: `Multiple active employees in Odoo use ${staff.email}.` }] });
+    expect(await read()).toEqual(initial);
+    await call("hr.employee", "write", [[duplicate], { active: false }]);
+    const other = await call("project.project", "create", [{ name: "Fixture alternate project", allow_timesheets: true }]) as number;
+    const [{ account_id: [account] }] = await call("project.project", "read", [[other]], { fields: ["account_id"] }) as [{ account_id: [number, string] }];
+    const code = days[1]!.project.code;
+    await call("account.analytic.account", "write", [[account], { code }]);
+    expect(await send()).toEqual({ sent: [], skipped: [{ name: staff.name, reason: `Multiple projects in Odoo use the code ${code}.` }] });
+    expect(await read()).toEqual(initial);
+    await call("account.analytic.account", "write", [[account], { code: "OTHER" }]);
     const result = { sent: [{ name: staff.name, lines: expected.length }], skipped: [] };
     // Lose only the HTTP reply, after the disposable server has committed the first import.
     const request = globalThis.fetch;

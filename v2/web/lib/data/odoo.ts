@@ -175,14 +175,21 @@ async function send(session: Session, args: { weekStart: string; teamId?: string
   const accounts = await call("account.analytic.account", "search_read", [[["code", "in", codes]]], { fields: ["id", "code"] }) as { id: number; code: string }[];
   const field = "account_id" in (await call("project.project", "fields_get", [], { attributes: ["type"] }) as object) ? "account_id" : "analytic_account_id";
   const projects = await call("project.project", "search_read", [[[field, "in", accounts.map((a) => a.id)]]], { fields: ["id", field] }) as Record<string, unknown>[];
-  const projectByCode = new Map(accounts.flatMap((a) => {
-    const p = projects.find((x) => m2o(x[field]) === a.id);
-    return p ? [[a.code, p.id as number]] : [];
-  }));
+  const projectByCode = new Map<string, number | null>();
+  const accountCodes = new Map(accounts.map((a) => [a.id, a.code]));
+  for (const project of projects) {
+    const code = accountCodes.get(m2o(project[field]));
+    if (code !== undefined) projectByCode.set(code, projectByCode.has(code) ? null : project.id as number);
+  }
   const emails = [...new Set(plan.sheets.map((x) => x.email))];
   const domain = [...emails.slice(1).map(() => "|"), ...emails.map((e) => ["work_email", "=ilike", e])];
   const employees = await call("hr.employee", "search_read", [domain], { fields: ["id", "work_email", "active"], context: { active_test: false } }) as { id: number; work_email: string; active: boolean }[];
-  const employeeByEmail = new Map(employees.filter((e) => e.active).map((e) => [String(e.work_email).toLowerCase(), e.id]));
+  const employeeByEmail = new Map<string, number | null>();
+  for (const employee of employees) {
+    if (!employee.active) continue;
+    const email = String(employee.work_email).toLowerCase();
+    employeeByEmail.set(email, employeeByEmail.has(email) ? null : employee.id);
+  }
   const recorded = new Set(plan.sent.flatMap((r) => r.odooId === null ? [] : [r.odooId]));
   const days = Array.from({ length: 7 }, (_, i) => addDays(args.weekStart, i));
   const unconfirmed = { form: "Odoo didn’t confirm the timesheet line. Try again." };
@@ -203,10 +210,12 @@ async function send(session: Session, args: { weekStart: string; teamId?: string
   const record = (fn: Parameters<typeof asWriter>[2]) => asWriter(session, db, fn);
   for (const sheet of plan.sheets) {
     const employee = employeeByEmail.get(sheet.email.toLowerCase());
-    const missing = sheet.lines.find((l) => !projectByCode.has(l.project.code));
+    const missing = sheet.lines.find((l) => !projectByCode.get(l.project.code));
     const archived = !employee && employees.some((e) => String(e.work_email).toLowerCase() === sheet.email.toLowerCase());
-    if (archived) result.skipped.push({ name: sheet.name, reason: `The employee with the work email ${sheet.email} is archived in Odoo.` });
+    if (employee === null) result.skipped.push({ name: sheet.name, reason: `Multiple active employees in Odoo use ${sheet.email}.` });
+    else if (archived) result.skipped.push({ name: sheet.name, reason: `The employee with the work email ${sheet.email} is archived in Odoo.` });
     else if (!employee) result.skipped.push({ name: sheet.name, reason: `Odoo has no employee with the work email ${sheet.email}.` });
+    else if (missing && projectByCode.has(missing.project.code)) result.skipped.push({ name: sheet.name, reason: `Multiple projects in Odoo use the code ${missing.project.code}.` });
     else if (missing) result.skipped.push({ name: sheet.name, reason: `Odoo has no project with the code ${missing.project.code}.` });
     if (!employee || missing) continue;
     const before = plan.sent.filter((r) => r.timesheetId === sheet.id);
